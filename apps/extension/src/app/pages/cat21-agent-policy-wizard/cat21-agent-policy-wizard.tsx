@@ -131,7 +131,7 @@ export function Cat21AgentPolicyWizard() {
                     onChange={handleChange}
                   />
                   <Cat21FormField
-                    label="Per-action cap (sats)"
+                    label="Per-action cap (sat)"
                     name="maxSpendPerActionSats"
                     type="number"
                     value={values.maxSpendPerActionSats}
@@ -139,7 +139,7 @@ export function Cat21AgentPolicyWizard() {
                     error={fieldErrors?.maxSpendPerActionSats}
                   />
                   <Cat21FormField
-                    label="Daily cap (sats)"
+                    label="Daily cap (sat)"
                     name="dailyCapSats"
                     type="number"
                     value={values.dailyCapSats}
@@ -156,7 +156,7 @@ export function Cat21AgentPolicyWizard() {
                     error={fieldErrors?.maxFeeRateSatPerVbyte}
                   />
                   <Cat21FormField
-                    label="Floor price per cat (sats)"
+                    label="Floor price per cat (sat)"
                     name="floorPriceSatsPerCat"
                     type="number"
                     value={values.floorPriceSatsPerCat}

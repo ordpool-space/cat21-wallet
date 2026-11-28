@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 import { Flex, styled } from 'leather-styles/jsx';
 
-import { type CostLineModel, formatCostAmount } from './cat21-cost-line.model';
+import { type CostLineModel, costLineTipText, formatCostAmount } from './cat21-cost-line.model';
 import { truncateMiddle } from './cat21-funding-notice.model';
 
 interface Cat21CostLineProps {
@@ -31,6 +31,11 @@ export function Cat21CostLine({ model, fiat, onChangeCoin }: Cat21CostLineProps)
       <Flex justifyContent="space-between" alignItems="baseline" gap="space.03">
         <styled.span textStyle="label.01" data-testid="cat21-cost-you-pay">
           You pay {formatCostAmount(model.youPaySats, fiat(model.youPaySats))}
+          {model.tip == null ? null : (
+            <styled.span title={model.tip.address} data-testid="cat21-cost-tip">
+              {costLineTipText(model.tip)}
+            </styled.span>
+          )}
         </styled.span>
         <styled.span textStyle="caption.01" color="ink.text-subdued" data-testid="cat21-cost-vsize">
           {formatVsize(model.vsize)}
@@ -55,7 +60,7 @@ export function Cat21CostLine({ model, fiat, onChangeCoin }: Cat21CostLineProps)
               <styled.span textStyle="caption.01" color="ink.text-subdued">
                 {part.label}
               </styled.span>
-              <styled.span textStyle="caption.01" data-testid={part.testId}>
+              <styled.span textStyle="caption.01" title={part.title} data-testid={part.testId}>
                 {formatCostAmount(part.sats, fiat(part.sats))}
               </styled.span>
             </Flex>

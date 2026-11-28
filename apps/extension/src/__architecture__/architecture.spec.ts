@@ -1336,6 +1336,9 @@ describe('funding-safety notice — the manual pre-approve funding preview', () 
     );
     expect(src).toContain('copy={{ ...copy, approveButtonLabel: approveLabel }}');
     expect(src).toContain('onChooseCoin={() => setPickerOpen(true)}');
+    // A tipped mint without its cost line waits: the line is where the tip is read.
+    expect(src).toContain('const tipHeld = tipHoldsApprove(intent, costLineModel);');
+    expect(src).toContain('const approveDisabled = isApproveBlocked(fundingModel) || tipHeld;');
     // Where neither "Change" nor the notice action exists, the dialog's own
     // "Choose a coin" keeps the list reachable.
     expect(src).toMatch(

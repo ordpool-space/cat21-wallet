@@ -142,7 +142,7 @@ export function validateAndCoerceWizardValues(
   ): number | null {
     const n = Number(raw);
     if (!Number.isFinite(n) || !Number.isInteger(n) || n <= 0) {
-      errors.errors[field] = `${label} must be a positive integer (sats)`;
+      errors.errors[field] = `${label} must be a positive integer (sat)`;
       return null;
     }
     return n;

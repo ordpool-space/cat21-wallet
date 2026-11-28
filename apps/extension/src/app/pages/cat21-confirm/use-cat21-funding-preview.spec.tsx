@@ -15,6 +15,7 @@ import {
   fundingPreviewCoin,
   isApproveBlocked,
   outpointOf,
+  truncateMiddle,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 import type { Cat21AccountContext, Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 import type {
@@ -442,7 +443,7 @@ describe('describeCostLine over the real SDK simulation', () => {
     [
       'mint with a tip',
       { ...MINT, tip: { address: OTHER_ADDR, value: 1_000 } },
-      ['Sats the new cat lives on', 'Tip', 'Network fee'],
+      ['Sats the new cat lives on', `Tip to ${truncateMiddle(OTHER_ADDR)}`, 'Network fee'],
     ],
     ['buy', BUY, ['Price', 'Sats the cat lives on, yours with the cat', 'Network fee']],
   ] as const)('%s: the parts add up to what leaves the coin', async (_name, intent, labels) => {

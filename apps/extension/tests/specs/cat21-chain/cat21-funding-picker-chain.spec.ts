@@ -16,6 +16,7 @@ import {
   installRegtestRoutes,
   mine,
   newCapture,
+  newRegtestAddress,
   readReceiveAddress,
   stashCat21Request,
   switchToRegtestNetwork,
@@ -45,10 +46,20 @@ const OUT_DIR =
   process.env.CAT21_UX_CAPTURE_DIR ?? path.join(here, '../../../playwright-report/ux-capture');
 
 /** Stash a manual mint intent and open its dialog at the popup width. */
-async function openMintDialog(page: Page, extensionId: string, recipient: string): Promise<void> {
+async function openMintDialog(
+  page: Page,
+  extensionId: string,
+  recipient: string,
+  tip?: { address: string; value: number }
+): Promise<void> {
   const requestId = `funding-picker-${Date.now()}`;
   // mode:'manual' so the route renders the human dialog and waits for a click.
-  await stashCat21Request(page, requestId, { recipient, feeRate: 5, mode: 'manual' }, 'popup');
+  await stashCat21Request(
+    page,
+    requestId,
+    { recipient, feeRate: 5, mode: 'manual', ...(tip ? { tip } : {}) },
+    'popup'
+  );
   await page.setViewportSize({ width: 420, height: 1100 });
   await page.goto(
     `chrome-extension://${extensionId}/action-popup.html#/cat21-mint-confirm?cat21RequestId=${requestId}`
@@ -174,6 +185,35 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     // The mint dialog prices its amounts at the same rate.
     await openMintDialog(page, extensionId, recipient);
     await expectCostLine(page, ['cat21-cost-part-cat', 'cat21-cost-part-fee'], 'Mint for');
+  });
+
+  test('a tipped mint names the tip and where it goes in the cost line itself', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    const capture = newCapture();
+    await installRegtestRoutes(context, capture);
+
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await onboardingPage.signInExistingUser(generateMnemonic(wordlist));
+    await switchToRegtestNetwork(page, extensionId);
+    const fundingAddress = await readReceiveAddress(page, extensionId, 'btc');
+    const recipient = await readReceiveAddress(page, extensionId, 'btc-taproot');
+    await fundCleanCoin(fundingAddress, 0.001);
+
+    const tipAddress = newRegtestAddress('bech32');
+    await openMintDialog(page, extensionId, recipient, { address: tipAddress, value: 500 });
+    const tip = page.getByTestId('cat21-cost-tip');
+    // Closed Details: the line still says that a tip goes, how much, and where.
+    await expect(tip).toHaveText(
+      `, incl. 500 sat tip to ${tipAddress.slice(0, 8)}…${tipAddress.slice(-8)}`,
+      { timeout: 30_000 }
+    );
+    await expect(tip).toHaveAttribute('title', tipAddress);
+    await expect(page.getByTestId('cat21-cost-details')).toHaveCount(0);
+    await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
   });
 
   test('a dialog opened right after a new coin arrives offers that coin', async ({

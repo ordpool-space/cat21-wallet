@@ -81,7 +81,7 @@ export function Cat21MintPage() {
                     error={fieldErrors?.tipAddress}
                   />
                   <Cat21FormField
-                    label="Tip value in sats (optional)"
+                    label="Tip (sat, optional)"
                     name="tipValueSats"
                     type="number"
                     value={values.tipValueSats}

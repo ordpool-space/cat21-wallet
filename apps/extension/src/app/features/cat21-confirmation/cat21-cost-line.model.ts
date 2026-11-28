@@ -2,13 +2,15 @@ import { CAT21_POSTAGE_SATS } from 'ordpool-sdk/core';
 
 import type { Cat21Intent } from '@background/cat21/types';
 
-import type { FundingPreviewState } from './cat21-funding-notice.model';
+import { type FundingPreviewState, truncateMiddle } from './cat21-funding-notice.model';
 
 /** One part of what the person pays, in sats. */
 interface CostPart {
   label: string;
   sats: number;
   testId: string;
+  /** Where the part goes, shown on hover (a tip's address). */
+  title?: string;
 }
 
 /**
@@ -26,6 +28,12 @@ export interface CostLineModel {
   changeSats: number;
   /** The coin the transaction is paid from. */
   paidFrom: { txid: string; vout: number };
+  /**
+   * A mint's tip, named in the line itself (not only in Details): a payment
+   * to an address the intent names, which an agent may have filled in, so
+   * where it goes is read before the click.
+   */
+  tip: { sats: number; address: string } | null;
 }
 
 /**
@@ -60,6 +68,7 @@ export function describeCostLine(
   };
 
   let parts: CostPart[];
+  let tip: CostLineModel['tip'] = null;
   if ('bidSats' in intent) {
     if (costs.catSats == null) return null;
     parts = [
@@ -83,7 +92,17 @@ export function describeCostLine(
         testId: 'cat21-cost-part-cat',
       },
     ];
-    if (tipSats > 0) parts.push({ label: 'Tip', sats: tipSats, testId: 'cat21-cost-part-tip' });
+    if (intent.tip && tipSats > 0) {
+      tip = { sats: tipSats, address: intent.tip.address };
+      // Where the tip goes, as text (shortened, the full address on hover),
+      // so it is read without a hover.
+      parts.push({
+        label: `Tip to ${truncateMiddle(intent.tip.address)}`,
+        sats: tipSats,
+        testId: 'cat21-cost-part-tip',
+        title: intent.tip.address,
+      });
+    }
     parts.push(fee);
   } else {
     return null;
@@ -97,6 +116,7 @@ export function describeCostLine(
     parts,
     changeSats,
     paidFrom: { txid: fundingUtxo.txid, vout: fundingUtxo.vout },
+    tip,
   };
 }
 
@@ -158,4 +178,23 @@ export function approveLabelWithAmount(
   if ('catId' in intent) return `Send cat for ${formatCostSats(costLine.youPaySats)}`;
   if ('recipient' in intent) return `Mint for ${formatCostSats(costLine.youPaySats)}`;
   return null;
+}
+
+/**
+ * Whether a mint's tip holds Approve: a tip pays an address the intent names,
+ * and the cost line is where the person reads it before the click. Without the
+ * line (no simulated transaction, or numbers that do not add up) the tip is
+ * nowhere on screen, so the mint waits.
+ */
+export function tipHoldsApprove(
+  intent: Cat21Intent | undefined,
+  costLine: CostLineModel | null
+): boolean {
+  if (intent == null || !('recipient' in intent) || 'catId' in intent) return false;
+  return intent.tip != null && intent.tip.value > 0 && costLine == null;
+}
+
+/** The tip as the cost line names it: ", incl. 500 sat tip to bc1qw508…7kv8f3t4". */
+export function costLineTipText(tip: { sats: number; address: string }): string {
+  return `, incl. ${formatCostSats(tip.sats)} tip to ${truncateMiddle(tip.address)}`;
 }

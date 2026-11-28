@@ -4,10 +4,12 @@ import type { Cat21MintIntent, Cat21TransferIntent } from '@background/cat21/typ
 
 import {
   approveLabelWithAmount,
+  costLineTipText,
   describeCostLine,
   describeProceedsLine,
   formatCostAmount,
   formatCostSats,
+  tipHoldsApprove,
 } from './cat21-cost-line.model';
 import type { FundingPreviewState } from './cat21-funding-notice.model';
 
@@ -49,6 +51,7 @@ describe('describeCostLine', () => {
       ],
       changeSats: 8_500,
       paidFrom: { txid: 'aa'.repeat(32), vout: 0 },
+      tip: null,
     });
   });
 
@@ -61,8 +64,24 @@ describe('describeCostLine', () => {
     );
     expect(line?.parts.map(part => [part.label, part.sats])).toEqual([
       ['Sats the new cat lives on', 546],
-      ['Tip', 500],
+      ['Tip to bc1qw508…7kv8f3t4', 500],
       ['Network fee', 954],
+    ]);
+    // The line itself names the tip and where it goes, not only Details.
+    expect(line?.tip).toEqual({ sats: 500, address: ADDR });
+    // Where the tip goes: shortened in the label, in full on hover.
+    expect(line?.parts.find(part => part.testId === 'cat21-cost-part-tip')?.title).toBe(ADDR);
+  });
+
+  it('names no tip part for a zero tip', () => {
+    const zeroTip: Cat21MintIntent = { ...MINT, tip: { address: ADDR, value: 0 } };
+    const line = describeCostLine(
+      zeroTip,
+      readyState({ vsize: 191, feeSats: 954, changeSats: 8_500 })
+    );
+    expect(line?.parts.map(part => part.testId)).toEqual([
+      'cat21-cost-part-cat',
+      'cat21-cost-part-fee',
     ]);
   });
 
@@ -161,6 +180,7 @@ describe('approveLabelWithAmount', () => {
     parts: [],
     changeSats: 0,
     paidFrom: { txid: 'aa', vout: 0 },
+    tip: null,
   };
   const CAT_ID = `${'01'.repeat(32)}i0`;
 
@@ -196,5 +216,27 @@ describe('approveLabelWithAmount', () => {
   it('has no label while the amount is unknown', () => {
     expect(approveLabelWithAmount(MINT, null, null)).toBeNull();
     expect(approveLabelWithAmount(undefined, line, null)).toBeNull();
+  });
+});
+
+describe('the tip in the line and the Approve hold', () => {
+  it('names the tip and its shortened address in the line', () => {
+    expect(costLineTipText({ sats: 500, address: ADDR })).toBe(
+      ', incl. 500 sat tip to bc1qw508…7kv8f3t4'
+    );
+  });
+
+  it('holds Approve for a tipped mint without a cost line, and only then', () => {
+    const tipped: Cat21MintIntent = { ...MINT, tip: { address: ADDR, value: 500 } };
+    const line = describeCostLine(
+      tipped,
+      readyState({ vsize: 222, feeSats: 954, changeSats: 8_000 })
+    );
+    expect(line).not.toBeNull();
+    expect(tipHoldsApprove(tipped, null)).toBe(true);
+    expect(tipHoldsApprove(tipped, line)).toBe(false);
+    expect(tipHoldsApprove(MINT, null)).toBe(false);
+    expect(tipHoldsApprove({ ...MINT, tip: { address: ADDR, value: 0 } }, null)).toBe(false);
+    expect(tipHoldsApprove(TRANSFER, null)).toBe(false);
   });
 });

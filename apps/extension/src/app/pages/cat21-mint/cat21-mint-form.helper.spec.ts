@@ -141,7 +141,7 @@ describe('validateAndCoerceMintForm', () => {
         tipValueSats: '0',
       });
       expect(zero.ok).toBe(false);
-      if (!zero.ok) expect(zero.errors.tipValueSats).toMatch(/positive integer/);
+      if (!zero.ok) expect(zero.errors.tipValueSats).toBe('Tip must be a positive integer (sat)');
 
       const frac = validateAndCoerceMintForm({
         recipient: 'bc1qaaa',

@@ -22,6 +22,8 @@ import {
   approveLabelWithAmount,
   describeCostLine,
   describeProceedsLine,
+  formatCostSats,
+  tipHoldsApprove,
 } from '@app/features/cat21-confirmation/cat21-cost-line.model';
 import { humanizeCat21Error } from '@app/features/cat21-confirmation/cat21-error-copy';
 import { Cat21FundingNotice } from '@app/features/cat21-confirmation/cat21-funding-notice';
@@ -487,8 +489,8 @@ function Cat21ConfirmRoute() {
         <Flex direction="column" gap="space.05" px="space.05" data-testid="cat21-bid-posted">
           <styled.h1 textStyle="heading.03">Bid posted</styled.h1>
           <styled.p textStyle="body.02">
-            You bid {bidPosted.bidSats.toLocaleString()} sats for Cat #{bidPosted.catNumber}. The
-            seller can now accept it — you'll pay only if they do.
+            You bid {formatCostSats(bidPosted.bidSats)} for Cat #{bidPosted.catNumber}. The seller
+            can now accept it — you'll pay only if they do.
           </styled.p>
           <Button
             variant="solid"
@@ -542,6 +544,19 @@ function Cat21ConfirmRoute() {
       );
     }
     if (proceedsModel != null) return <Cat21ProceedsLine model={proceedsModel} fiat={fiatOf} />;
+    // A tipped mint whose preview is done but whose cost the line refused:
+    // say why Approve waits (while the preview runs, its notice says so).
+    if (
+      tipHoldsApprove(intent, costLineModel) &&
+      (fundingState.status === 'ready' || fundingState.status === 'asset-notice')
+    ) {
+      return (
+        <styled.p textStyle="body.02" data-testid="cat21-cost-tip-held">
+          This mint pays a tip, and what it costs could not be worked out, so it cannot be approved.
+          Try again in a moment.
+        </styled.p>
+      );
+    }
     return undefined;
   }
   function fiatOf(sats: number): string | null {
@@ -606,7 +621,9 @@ function Cat21ConfirmRoute() {
         ) : null}
       </>
     );
-  const approveDisabled = isApproveBlocked(fundingModel);
+  // A mint's tip is read in the cost line; without the line the mint waits.
+  const tipHeld = tipHoldsApprove(intent, costLineModel);
+  const approveDisabled = isApproveBlocked(fundingModel) || tipHeld;
   // The button names the action and its amount once the amount is known.
   const approveLabel =
     approveLabelWithAmount(intent, costLineModel, proceedsModel) ?? copy.approveButtonLabel;

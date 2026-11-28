@@ -81,7 +81,7 @@ describe('validateAndCoerceBuyForm', () => {
     const result = validateAndCoerceBuyForm(args({ bidSats: '0' }));
     expect(result.ok).toBe(false);
     if (result.ok) throw new Error('expected error');
-    expect(result.errors.bidSats).toBeDefined();
+    expect(result.errors.bidSats).toBe('Bid must be a positive integer (sat)');
   });
 
   it('rejects a fractional bid', () => {

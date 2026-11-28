@@ -24,19 +24,21 @@ describe('makeCat21ConfirmationCopy', () => {
       ]);
     });
 
-    it('appends a tip-mention paragraph when intent carries a positive tip', () => {
+    it('gives a tip no paragraph of its own: it is a part of the cost line', () => {
+      // The tip is named "Tip" in the cost line's details, with its address
+      // (cat21-cost-line.model.spec.ts); the dialog's text stays about the cat.
       const copy = makeCat21ConfirmationCopy({
         recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
         feeRate: 5,
         mode: 'manual',
         tip: { address: 'bc1qrecipientttippp', value: 21 },
       });
-      expect(copy.paragraphs.length).toBe(2);
-      expect(copy.paragraphs[1]).toMatch(/21 sat tip/);
-      expect(copy.paragraphs[1]).toMatch(/bc1qreci…ntttippp/);
+      expect(copy.paragraphs).toEqual([
+        'You create a brand-new cat. It goes to the address below and is yours as soon as the transaction confirms.',
+      ]);
     });
 
-    it('omits the tip paragraph when tip.value is zero', () => {
+    it('has no tip paragraph for a zero tip either', () => {
       const copy = makeCat21ConfirmationCopy({
         recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
         feeRate: 5,
@@ -365,14 +367,19 @@ describe('makeCat21ConfirmationCopy', () => {
       }
     });
 
-    it('still truncates the optional tip address in the paragraph (not a value the flow commits to a destination row)', () => {
+    it('does not turn the optional tip address into a destination row', () => {
+      // The tip is a part of the cost line (its address on hover there), not a
+      // destination the person verifies like the recipient.
       const copy = makeCat21ConfirmationCopy({
         recipient: FULL,
         feeRate: 5,
         mode: 'manual',
         tip: { address: 'bc1qrecipientttippp', value: 21 },
       });
-      expect(copy.paragraphs[1]).toMatch(/bc1qreci…ntttippp/);
+      expect(copy.rows.filter(r => r.verify).map(r => r.value)).toEqual([
+        copy.rows.find(r => r.label === 'Goes to')?.value,
+      ]);
+      expect(copy.rows.some(r => r.value.includes('bc1qrecipientttippp'))).toBe(false);
     });
 
     it('formats catId as `<8 chars>…<i suffix>` (compact, not a verify row)', () => {

@@ -85,15 +85,11 @@ export function makeCat21ConfirmationCopy(intent: Cat21Intent): Cat21Confirmatio
 }
 
 function mintCopy(intent: Cat21MintIntent): Cat21ConfirmationCopy {
-  const { tip } = intent;
+  // A tip has no paragraph of its own: it is one part of what the person
+  // pays, named in the cost line's details with where it goes.
   const paragraphs = [
     'You create a brand-new cat. It goes to the address below and is yours as soon as the transaction confirms.',
   ];
-  if (tip && tip.value > 0) {
-    paragraphs.push(
-      `This also sends a ${formatSats(tip.value)} sat tip to ${formatAddress(tip.address)}.`
-    );
-  }
   return {
     title: 'Mint a cat',
     paragraphs,

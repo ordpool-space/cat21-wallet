@@ -10,6 +10,7 @@ import { RouteUrls } from '@shared/route-urls';
 
 import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
+import { formatCostSats } from '@app/features/cat21-confirmation/cat21-cost-line.model';
 
 import { Cat21FormField } from '../cat21-shared/cat21-form-field';
 import {
@@ -111,7 +112,7 @@ export function Cat21BuyPage() {
           >
             <styled.p textStyle="label.02">Cat #{ready.catNumber}</styled.p>
             {ready.askSats != null ? (
-              <styled.p textStyle="body.02">Asking {ready.askSats.toLocaleString()} sats</styled.p>
+              <styled.p textStyle="body.02">Asking {formatCostSats(ready.askSats)}</styled.p>
             ) : (
               <styled.p textStyle="body.02" color="ink.text-subdued">
                 No active listing — you can still bid.
@@ -157,7 +158,7 @@ export function Cat21BuyPage() {
                 <Form data-testid="cat21-buy-form">
                   <Flex direction="column" gap="space.04">
                     <Cat21FormField
-                      label="Your bid (sats)"
+                      label="Your bid (sat)"
                       name="bidSats"
                       type="number"
                       value={values.bidSats}

@@ -106,7 +106,7 @@ export function validateAndCoerceBuyForm(args: {
 
   const bidSats = Number(args.values.bidSats);
   if (!Number.isFinite(bidSats) || !Number.isInteger(bidSats) || bidSats <= 0) {
-    errors.errors.bidSats = 'Bid must be a positive integer (sats)';
+    errors.errors.bidSats = 'Bid must be a positive integer (sat)';
   }
 
   const feeRate = Number(args.values.feeRate);

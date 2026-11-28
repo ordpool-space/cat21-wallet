@@ -75,7 +75,8 @@ describe('validateAndCoerceCreateOfferForm', () => {
         paymentAddress: 'bc1qaaa',
       });
       expect(result.ok).toBe(false);
-      if (!result.ok) expect(result.errors.priceSats).toMatch(/postage floor/);
+      if (!result.ok)
+        expect(result.errors.priceSats).toBe('Price must be at least 546 sat (postage floor)');
     });
 
     it('rejects a fractional price', () => {
@@ -85,7 +86,8 @@ describe('validateAndCoerceCreateOfferForm', () => {
         paymentAddress: 'bc1qaaa',
       });
       expect(result.ok).toBe(false);
-      if (!result.ok) expect(result.errors.priceSats).toMatch(/positive integer/);
+      if (!result.ok)
+        expect(result.errors.priceSats).toBe('Price must be a positive integer (sat)');
     });
 
     it('rejects a non-positive price', () => {

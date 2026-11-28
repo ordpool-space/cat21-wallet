@@ -87,7 +87,7 @@ export function validateAndCoerceMintForm(values: Cat21MintFormValues): Cat21Min
   if (!tipPartial && tipAddress.length > 0 && tipValueRaw.length > 0) {
     const tipValue = Number(tipValueRaw);
     if (!Number.isFinite(tipValue) || !Number.isInteger(tipValue) || tipValue <= 0) {
-      errors.errors.tipValueSats = 'Tip value must be a positive integer (sats)';
+      errors.errors.tipValueSats = 'Tip must be a positive integer (sat)';
     } else {
       tip = { address: tipAddress, value: tipValue };
     }

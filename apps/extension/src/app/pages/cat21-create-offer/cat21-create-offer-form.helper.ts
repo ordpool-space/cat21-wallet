@@ -52,9 +52,9 @@ export function validateAndCoerceCreateOfferForm(
 
   const priceSats = Number(values.priceSats);
   if (!Number.isFinite(priceSats) || !Number.isInteger(priceSats) || priceSats <= 0) {
-    errors.errors.priceSats = 'Price must be a positive integer (sats)';
+    errors.errors.priceSats = 'Price must be a positive integer (sat)';
   } else if (priceSats < CAT21_POSTAGE_SATS) {
-    errors.errors.priceSats = `Price must be at least ${CAT21_POSTAGE_SATS} sats (postage floor)`;
+    errors.errors.priceSats = `Price must be at least ${CAT21_POSTAGE_SATS} sat (postage floor)`;
   }
 
   const paymentAddress = values.paymentAddress.trim();

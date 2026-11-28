@@ -65,7 +65,9 @@ describe('validateAndCoerceWizardValues', () => {
       });
       expect(result.ok).toBe(false);
       if (!result.ok) {
-        expect(result.errors.dailyCapSats).toMatch(/Daily cap/);
+        expect(result.errors.dailyCapSats).toMatch(
+          /^Daily cap .*must be a positive integer \(sat\)$/
+        );
       }
     });
 
