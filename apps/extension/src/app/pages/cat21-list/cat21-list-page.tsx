@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router';
 import { useQueries } from '@tanstack/react-query';
 import { Flex, styled } from 'leather-styles/jsx';
 
-import { getCat21OrdApiClient } from '@leather.io/services';
+import { getCat21OrdApiClient, mapOrdCat21ToCat21Asset } from '@leather.io/services';
 import { Button } from '@leather.io/ui';
 
 import { RouteUrls } from '@shared/route-urls';
@@ -15,7 +15,7 @@ import { useCurrentAccountId } from '@app/store/accounts/account';
 import { useNativeSegwitAccountIndexAddressIndexZero } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
 import { useCurrentAccountTaprootPayer } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
 
-import { mergeAccountCats } from './cat21-list-cats';
+import { catCardHeading, mergeAccountCats } from './cat21-list-cats';
 
 /**
  * "My CAT-21 cats" list page (iter 13f). Queries the active
@@ -27,11 +27,8 @@ import { mergeAccountCats } from './cat21-list-cats';
  * Read-only at this layer — all mutating flows still route through
  * the existing form → confirm → SDK-gate → sign → broadcast pipeline.
  *
- * The page deliberately does not try to render cat IMAGES (would
- * require recursive ord content fetching + sandboxing); a textual
- * row with the truncated cat id is enough to make the actions
- * reachable. A future iteration can plug in `mooncat-parser` from
- * `ordpool-parser` for the SVG render.
+ * Each card leads with the cat's image (drawn locally from the cat's
+ * cat21-ord data) and "Cat #N"; the id follows, shortened, as muted text.
  */
 export function Cat21ListPage() {
   const navigate = useNavigate();
@@ -65,6 +62,15 @@ export function Cat21ListPage() {
     void paymentQuery.refetch();
   }
   const cats = mergeAccountCats(ordinalsQuery.data?.cats ?? [], paymentQuery.data?.cats ?? []);
+  // Each cat's own record, for its number and image. Same query key as the
+  // confirm dialog, so opening a cat's action reuses what the list loaded.
+  const catQueries = useQueries({
+    queries: cats.map(({ catId }) => ({
+      queryKey: ['cat21-ord-cat', catId],
+      queryFn: () => cat21OrdClient.fetchCat21(catId),
+      staleTime: 30_000,
+    })),
+  });
 
   function renderBody() {
     if (paymentAddress == null) {
@@ -100,66 +106,92 @@ export function Cat21ListPage() {
     }
     return (
       <Flex direction="column" gap="space.03" data-testid="cat21-list-rows">
-        {cats.map(({ catId, movable }) => (
-          <Flex
-            key={catId}
-            direction="column"
-            gap="space.02"
-            p="space.03"
-            borderColor="ink.border-default"
-            borderWidth="1px"
-            borderRadius="xs"
-            data-testid={`cat21-list-card-${catId}`}
-          >
-            {/* The id shortened in the middle, the full id on hover (FAMILY_UX). */}
-            <styled.code
-              textStyle="label.02"
-              title={catId}
-              data-testid={`cat21-list-cat-id-${catId}`}
+        {cats.map(({ catId, movable }, idx) => {
+          const cat = catQueries[idx]?.data;
+          const imageSrc = cat ? mapOrdCat21ToCat21Asset(cat).thumbnailSrc : undefined;
+          return (
+            <Flex
+              key={catId}
+              direction="column"
+              gap="space.02"
+              p="space.03"
+              borderColor="ink.border-default"
+              borderWidth="1px"
+              borderRadius="xs"
+              data-testid={`cat21-list-card-${catId}`}
             >
-              {truncateMiddle(catId)}
-            </styled.code>
-            {movable ? (
-              // The two actions share the card's width and wrap rather than
-              // run past its edge on a narrow popup.
-              <Flex gap="space.02" flexWrap="wrap">
-                <Button
-                  variant="outline"
-                  flex="1 1 auto"
-                  type="button"
-                  data-testid={`cat21-list-transfer-${catId}`}
-                  onClick={() =>
-                    void navigate(RouteUrls.Cat21Transfer, {
-                      state: { prefilledCatId: catId },
-                    })
-                  }
-                >
-                  Transfer
-                </Button>
-                <Button
-                  variant="outline"
-                  flex="1 1 auto"
-                  type="button"
-                  data-testid={`cat21-list-list-${catId}`}
-                  onClick={() =>
-                    void navigate(RouteUrls.Cat21CreateOffer, {
-                      state: {
-                        prefilledCatId: catId,
-                        prefilledPaymentAddress: paymentAddress,
-                      },
-                    })
-                  }
-                >
-                  List for sale
-                </Button>
+              <Flex gap="space.03" alignItems="center">
+                {imageSrc ? (
+                  <styled.img
+                    src={imageSrc}
+                    alt=""
+                    width="48px"
+                    height="48px"
+                    borderRadius="xs"
+                    backgroundColor="ink.background-secondary"
+                    data-testid={`cat21-list-cat-image-${catId}`}
+                  />
+                ) : null}
+                <Flex direction="column" gap="space.00" minWidth="0">
+                  <styled.p textStyle="label.01" data-testid={`cat21-list-cat-name-${catId}`}>
+                    {catCardHeading(cat?.number ?? null)}
+                  </styled.p>
+                  {/* The id shortened in the middle, the full id on hover (FAMILY_UX). */}
+                  <styled.code
+                    textStyle="caption.01"
+                    color="ink.text-subdued"
+                    title={catId}
+                    data-testid={`cat21-list-cat-id-${catId}`}
+                  >
+                    {truncateMiddle(catId)}
+                  </styled.code>
+                </Flex>
               </Flex>
-            ) : (
-              <styled.p textStyle="caption.01" data-testid={`cat21-list-payment-address-${catId}`}>
-                At your payment address: no transfer or listing from here.
-              </styled.p>
-            )}
-          </Flex>
-        ))}
+              {movable ? (
+                // The two actions share the card's width and wrap rather than
+                // run past its edge on a narrow popup.
+                <Flex gap="space.02" flexWrap="wrap">
+                  <Button
+                    variant="outline"
+                    flex="1 1 auto"
+                    type="button"
+                    data-testid={`cat21-list-transfer-${catId}`}
+                    onClick={() =>
+                      void navigate(RouteUrls.Cat21Transfer, {
+                        state: { prefilledCatId: catId },
+                      })
+                    }
+                  >
+                    Transfer
+                  </Button>
+                  <Button
+                    variant="outline"
+                    flex="1 1 auto"
+                    type="button"
+                    data-testid={`cat21-list-list-${catId}`}
+                    onClick={() =>
+                      void navigate(RouteUrls.Cat21CreateOffer, {
+                        state: {
+                          prefilledCatId: catId,
+                          prefilledPaymentAddress: paymentAddress,
+                        },
+                      })
+                    }
+                  >
+                    List for sale
+                  </Button>
+                </Flex>
+              ) : (
+                <styled.p
+                  textStyle="caption.01"
+                  data-testid={`cat21-list-payment-address-${catId}`}
+                >
+                  At your payment address: no transfer or listing from here.
+                </styled.p>
+              )}
+            </Flex>
+          );
+        })}
       </Flex>
     );
   }
@@ -168,9 +200,8 @@ export function Cat21ListPage() {
     <Content>
       <Flex direction="column" gap="space.05" px="space.05">
         <styled.h1 textStyle="heading.03">My CAT-21 cats</styled.h1>
-        <styled.p textStyle="body.02">
-          Cats held by this account, sourced from cat21-ord. Pick an action per cat to start a
-          manual transfer or listing.
+        <styled.p textStyle="body.02" data-testid="cat21-list-intro">
+          Your cats. Transfer one or list it for sale.
         </styled.p>
         {renderBody()}
       </Flex>

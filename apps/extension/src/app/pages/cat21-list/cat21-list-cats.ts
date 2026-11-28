@@ -36,3 +36,12 @@ export function mergeAccountCats(
   }
   return cats;
 }
+
+/**
+ * A card's heading: "Cat #N" with the number cat21-ord reported for the cat
+ * (FAMILY_UX names a cat by its number). Without that number (still loading,
+ * or cat21-ord unreachable) the heading is "Cat", never a guessed number.
+ */
+export function catCardHeading(catNumber: number | null): string {
+  return catNumber == null ? 'Cat' : `Cat #${catNumber}`;
+}

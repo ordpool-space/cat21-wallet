@@ -291,7 +291,20 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
       .toBe(true);
     await expect(page.getByTestId(`cat21-list-transfer-${taprootCatId}`)).toBeVisible();
     await expect(page.getByTestId(`cat21-list-list-${taprootCatId}`)).toBeVisible();
-    // The id is shortened in the middle, the full id on hover.
+    // A card leads with the cat's image and its number from cat21-ord; the id,
+    // shortened in the middle with the full id on hover, follows muted.
+    await expect(page.getByTestId('cat21-list-intro')).toHaveText(
+      'Your cats. Transfer one or list it for sale.'
+    );
+    for (const catId of [taprootCatId, paymentCatId]) {
+      await expect(page.getByTestId(`cat21-list-cat-name-${catId}`)).toHaveText(
+        `Cat #${await getCatNumber(catId)}`
+      );
+      await expect(page.getByTestId(`cat21-list-cat-image-${catId}`)).toHaveAttribute(
+        'src',
+        /^data:image\/svg\+xml/u
+      );
+    }
     await expect(taprootCatRow).toHaveText(`${taprootCatId.slice(0, 8)}…${taprootCatId.slice(-8)}`);
     await expect(taprootCatRow).toHaveAttribute('title', taprootCatId);
     // Both actions stay inside the card.
