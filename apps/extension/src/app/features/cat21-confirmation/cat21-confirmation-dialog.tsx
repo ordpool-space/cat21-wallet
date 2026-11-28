@@ -241,14 +241,14 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
             {copy.rejectButtonLabel}
           </Button>
           <Button
-            // De-emphasise the primary action once an error is showing. It
-            // stays LIVE on purpose (a policy block can clear if the user
-            // raises the cap in another window, then this retry succeeds —
-            // the caps gate re-reads current policy), but a solid button under
-            // a red "you can't continue" message reads as a confident "go" it
-            // is not. Outline signals "not the confident action" while keeping
-            // the retry path open.
+            // Outlined once an error shows: a solid button under a red "you
+            // can't continue" reads as a confident "go" it is not. An error a
+            // retry can fix leaves it live; a held action (funding, a policy
+            // refusal) disables it, drawn faded so it does not read like
+            // Cancel beside it.
             variant={submitError || approveDisabled ? 'outline' : 'solid'}
+            opacity={approveDisabled ? 0.4 : 1}
+            cursor={approveDisabled ? 'not-allowed' : 'pointer'}
             flexGrow={1}
             onClick={onApprove}
             disabled={isSubmitting || approveDisabled}

@@ -138,6 +138,20 @@ async function catsToTradeFrom(ordinalsAddress: string) {
   };
 }
 
+/**
+ * Approve is disabled and drawn faded against Cancel beside it, so a refused
+ * action does not look like one that can still go.
+ */
+async function expectApproveHeld(page: Page): Promise<void> {
+  await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
+  expect(await computedOpacity(page, 'cat21-confirmation-approve')).toBeLessThanOrEqual(0.5);
+  expect(await computedOpacity(page, 'cat21-confirmation-reject')).toBe(1);
+}
+
+async function computedOpacity(page: Page, testId: string): Promise<number> {
+  return page.getByTestId(testId).evaluate(el => Number(getComputedStyle(el).opacity));
+}
+
 /** The dialog shows the asset notice naming the rare sat, Approve live. */
 async function expectAssetNotice(page: Page): Promise<void> {
   const notice = page.getByTestId('cat21-funding-notice');
@@ -460,9 +474,10 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     await openDialog(page, extensionId, 'cat21-buy-confirm', { ...buy, bidSats: 20_000 });
     await page.getByTestId('cat21-confirmation-approve').click();
     await expect(page.getByTestId('cat21-confirmation-error')).toHaveText(
-      'This is over your per-action spending limit. Raise it in settings to continue.',
+      'This is over your per-action spending limit. Raise it in settings, then start again.',
       { timeout: 30_000 }
     );
+    await expectApproveHeld(page);
     await shoot(page, 'policy-abgelehnt-limit.png');
 
     // A bid under the cap to a seller not on the allowlist is refused too.
@@ -471,12 +486,13 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     // The refusal names the address to add, shortened, the full one on hover.
     const refusal = page.getByTestId('cat21-confirmation-error');
     await expect(refusal).toHaveText(
-      /^The address bcrt1[0-9a-z]{3}…[0-9a-z]{8} is not on your allowed list\. Add it in settings to continue\.$/u,
+      /^The address bcrt1[0-9a-z]{3}…[0-9a-z]{8} is not on your allowed list\. Add it in settings, then start again\.$/u,
       { timeout: 30_000 }
     );
     const fullAddress = (await refusal.getAttribute('title')) ?? '';
     expect(fullAddress).toMatch(/^bcrt1[0-9a-z]{30,}$/u);
     await expect(refusal).toContainText(`${fullAddress.slice(0, 8)}…${fullAddress.slice(-8)}`);
+    await expectApproveHeld(page);
     await shoot(page, 'policy-abgelehnt-allowlist.png');
   });
 

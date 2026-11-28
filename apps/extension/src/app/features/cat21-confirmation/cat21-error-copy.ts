@@ -27,14 +27,14 @@ const POLICY_COPY: Record<AgentPolicyDenyReason, string> = {
   'agent-disabled':
     'Agent mode is off for this account. Turn it on in settings to let an agent do this.',
   'spend-above-action-cap':
-    'This is over your per-action spending limit. Raise it in settings to continue.',
+    'This is over your per-action spending limit. Raise it in settings, then start again.',
   'spend-above-daily-cap':
-    'This is over your daily spending limit. Raise it in settings, or try again tomorrow.',
+    'This is over your daily spending limit. Raise it in settings and start again, or try tomorrow.',
   'fee-rate-above-ceiling':
-    'This fee is above your limit. Lower the fee, or raise the limit in settings.',
-  'price-below-floor': 'This price is below your floor. Raise the price to continue.',
+    'This fee is above your limit. Lower the fee, or raise the limit in settings, then start again.',
+  'price-below-floor': 'This price is below your floor. Raise the price, then start again.',
   'counterparty-not-allowed':
-    'This address is not on your allowed list. Add it in settings to continue.',
+    'This address is not on your allowed list. Add it in settings, then start again.',
   'malformed-numeric-field':
     'This request carries a number that is not valid, so it was not carried out. Start it again.',
 };
@@ -53,7 +53,7 @@ const GATE_COPY: Record<Cat21GateRejectReason, string> = {
   'intent-not-an-object': MALFORMED_REQUEST,
   'unsupported-operation-kind': MALFORMED_REQUEST,
   'operation-kind-not-allowed':
-    'Your agent settings do not allow this action. Turn it on in settings to continue.',
+    'Your agent settings do not allow this action. Turn it on in settings, then start again.',
   'recipient-not-a-bitcoin-address': NOT_AN_ADDRESS,
   'recipient-wrong-network': WRONG_NETWORK,
   'recipient-not-allowed': POLICY_COPY['counterparty-not-allowed'],
@@ -202,7 +202,7 @@ export function humanizeCat21Error(
   // The allowlist names the address it refused; the person adds that one.
   const refused = refusedAllowlistAddress(detail);
   if (refused != null) {
-    return `The address ${truncateMiddle(refused)} is not on your allowed list. Add it in settings to continue.`;
+    return `The address ${truncateMiddle(refused)} is not on your allowed list. Add it in settings, then start again.`;
   }
   if (has('counterparty-not-allowed: script:')) {
     return 'This action pays an output that is not an address, so your allowed list cannot let it through.';
@@ -230,4 +230,16 @@ export function humanizeCat21Error(
   }
   // Validation or anything unmapped: still a plain sentence, never the code.
   return 'This could not be completed. Refresh and try again.';
+}
+
+/**
+ * Whether a refusal holds Approve until the dialog opens again: one by the
+ * person's own limits (the policy gate's caps, floor and allowlist under
+ * `policy-denied`; the operation gate's allowed actions). HARD RULE #12 binds
+ * both modes with no override, so the same click cannot succeed; the person
+ * changes the limit and starts again. A different funding coin can change the
+ * fee and so the spend, which is why picking one releases the hold.
+ */
+export function refusalHoldsApprove(reason: string, detail: string | undefined): boolean {
+  return reason === 'policy-denied' || (detail ?? '').includes('operation-kind-not-allowed');
 }

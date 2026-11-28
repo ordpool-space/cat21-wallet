@@ -1340,7 +1340,13 @@ describe('funding-safety notice — the manual pre-approve funding preview', () 
     expect(src).toContain("requestedByAgent={transport === 'mcp-nmh'}");
     // A tipped mint without its cost line waits: the line is where the tip is read.
     expect(src).toContain('const tipHeld = tipHoldsApprove(intent, costLineModel);');
-    expect(src).toContain('const approveDisabled = isApproveBlocked(fundingModel) || tipHeld;');
+    // A policy refusal holds Approve too (HARD RULE #12).
+    expect(src).toContain(
+      'const approveDisabled = isApproveBlocked(fundingModel) || tipHeld || policyRefused;'
+    );
+    expect(src).toContain('setPolicyRefused(refusalHoldsApprove(reason, detail));');
+    // Another coin releases the hold: the fee, and so the spend, can change.
+    expect(src).toMatch(/setPickedCoin\(coin\);\s*\/\/[^\n]*\n\s*setPolicyRefused\(false\);/);
     // Where neither "Change" nor the notice action exists, the dialog's own
     // "Choose a coin" keeps the list reachable.
     expect(src).toMatch(

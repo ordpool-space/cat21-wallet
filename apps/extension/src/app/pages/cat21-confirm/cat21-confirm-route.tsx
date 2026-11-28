@@ -27,6 +27,7 @@ import {
 } from '@app/features/cat21-confirmation/cat21-cost-line.model';
 import {
   humanizeCat21Error,
+  refusalHoldsApprove,
   refusedAllowlistAddress,
 } from '@app/features/cat21-confirmation/cat21-error-copy';
 import { Cat21FundingNotice } from '@app/features/cat21-confirmation/cat21-funding-notice';
@@ -101,6 +102,10 @@ function Cat21ConfirmRoute() {
   const [error, setError] = useState<string | null>(null);
   // The full address a refusal names, shown on hover over the error line.
   const [errorTitle, setErrorTitle] = useState<string | null>(null);
+  // A refusal by the person's own limits (caps, allowlist; HARD RULE #12 binds
+  // both modes, no override): Approve stays disabled until the dialog opens
+  // again, after the limit is changed.
+  const [policyRefused, setPolicyRefused] = useState(false);
   // Set on a successful `cat21_buy` (Path 2). The service already POSTed
   // the bid to the Bazaar; this renders the "bid posted" acknowledgement
   // instead of silently navigating away.
@@ -342,6 +347,7 @@ function Cat21ConfirmRoute() {
       // block's copy follows its structured cause, not the SDK's wording.
       setError(humanizeCat21Error(reason, detail, funding?.cause));
       setErrorTitle(refusedAllowlistAddress(detail));
+      setPolicyRefused(refusalHoldsApprove(reason, detail));
     })();
   }
 
@@ -588,7 +594,13 @@ function Cat21ConfirmRoute() {
     const row = pickerModel?.rows.find(r => r.outpoint === outpoint);
     if (row == null || row.unpickable != null) return;
     const coin = fundingState.picker.candidates.find(c => outpointOf(c) === outpoint);
-    if (coin) setPickedCoin(coin);
+    if (coin) {
+      setPickedCoin(coin);
+      // Another coin can change the fee and so the spend a limit refused.
+      setPolicyRefused(false);
+      setError(null);
+      setErrorTitle(null);
+    }
   }
   const fundingNotice =
     shownNotice.kind === 'none' && pickerModel == null ? undefined : (
@@ -630,7 +642,7 @@ function Cat21ConfirmRoute() {
     );
   // A mint's tip is read in the cost line; without the line the mint waits.
   const tipHeld = tipHoldsApprove(intent, costLineModel);
-  const approveDisabled = isApproveBlocked(fundingModel) || tipHeld;
+  const approveDisabled = isApproveBlocked(fundingModel) || tipHeld || policyRefused;
   // The button names the action and its amount once the amount is known.
   const approveLabel =
     approveLabelWithAmount(intent, costLineModel, proceedsModel) ?? copy.approveButtonLabel;

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { humanizeCat21Error, refusedAllowlistAddress } from './cat21-error-copy';
+import {
+  humanizeCat21Error,
+  refusalHoldsApprove,
+  refusedAllowlistAddress,
+} from './cat21-error-copy';
 
 describe('humanizeCat21Error', () => {
   it('maps insufficient-funds to an actionable "add funds" step', () => {
@@ -171,7 +175,7 @@ describe('humanizeCat21Error', () => {
         'counterparty-not-allowed: bcrt1qgg9xq4u8dmyl7jzgkh3ew0rv0frwsn55pn38v'
       )
     ).toBe(
-      'The address bcrt1qgg…n55pn38v is not on your allowed list. Add it in settings to continue.'
+      'The address bcrt1qgg…n55pn38v is not on your allowed list. Add it in settings, then start again.'
     );
     // An action whose parties are missing names none.
     expect(
@@ -179,19 +183,21 @@ describe('humanizeCat21Error', () => {
         'policy-denied',
         'counterparty-not-allowed: (missing counterparty address)'
       )
-    ).toBe('This address is not on your allowed list. Add it in settings to continue.');
+    ).toBe('This address is not on your allowed list. Add it in settings, then start again.');
     expect(humanizeCat21Error('policy-denied', 'spend-above-daily-cap: 15000 + 9000 > 20000')).toBe(
-      'This is over your daily spending limit. Raise it in settings, or try again tomorrow.'
+      'This is over your daily spending limit. Raise it in settings and start again, or try tomorrow.'
     );
     expect(humanizeCat21Error('policy-denied', 'spend-above-action-cap: 26200 > 10000')).toBe(
-      'This is over your per-action spending limit. Raise it in settings to continue.'
+      'This is over your per-action spending limit. Raise it in settings, then start again.'
     );
   });
 
   it('names each operation-gate refusal as it arrives (intent-invariant-violated: reason: detail)', () => {
     expect(
       humanizeCat21Error('intent-invariant-violated', 'operation-kind-not-allowed: cat21_buy')
-    ).toBe('Your agent settings do not allow this action. Turn it on in settings to continue.');
+    ).toBe(
+      'Your agent settings do not allow this action. Turn it on in settings, then start again.'
+    );
     expect(humanizeCat21Error('intent-invariant-violated', 'fee-rate-above-cap: 2000 > 1000')).toBe(
       'This fee rate is above what the wallet allows. Lower it and try again.'
     );
@@ -297,5 +303,15 @@ describe('humanizeCat21Error', () => {
         }
       }
     });
+  });
+
+  it("holds Approve after a refusal by the person's own limits, not after one a retry can fix", () => {
+    expect(refusalHoldsApprove('policy-denied', 'spend-above-action-cap: 2 > 1')).toBe(true);
+    expect(
+      refusalHoldsApprove('intent-invariant-violated', 'operation-kind-not-allowed: cat21_buy')
+    ).toBe(true);
+    expect(refusalHoldsApprove('intent-invariant-violated', 'funding-pick-failed: x')).toBe(false);
+    expect(refusalHoldsApprove('broadcast-failed', 'min relay fee not met')).toBe(false);
+    expect(refusalHoldsApprove('agent-disabled', 'wallet-locked')).toBe(false);
   });
 });
