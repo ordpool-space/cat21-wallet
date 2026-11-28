@@ -68,7 +68,7 @@ function parseUrl(raw: string, base: string | undefined): URL | null {
  * @knipignore -- the spec builds fake scopes against it; knip does not scan specs.
  */
 export interface StacksSwitchOffScope {
-  fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+  fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response>;
   XMLHttpRequest?: { prototype: { open: XMLHttpRequest['open'] } };
   location?: { href: string };
 }
