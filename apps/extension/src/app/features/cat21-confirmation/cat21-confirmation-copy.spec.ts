@@ -34,7 +34,7 @@ describe('makeCat21ConfirmationCopy', () => {
         tip: { address: 'bc1qrecipientttippp', value: 21 },
       });
       expect(copy.paragraphs).toEqual([
-        'You create a brand-new cat. It goes to the address below and is yours as soon as the transaction confirms.',
+        'You create a new cat that belongs to the address below once the transaction confirms.',
       ]);
     });
 
@@ -169,6 +169,42 @@ describe('makeCat21ConfirmationCopy', () => {
     });
   });
 
+  it('puts one sentence under every title (the rest sits behind "Why?")', () => {
+    const ADDR = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
+    const CAT = 'aaai0';
+    const all = [
+      makeCat21ConfirmationCopy({ recipient: ADDR, feeRate: 5, mode: 'manual' }),
+      makeCat21ConfirmationCopy({ catId: CAT, recipient: ADDR, feeRate: 5, mode: 'manual' }),
+      makeCat21ConfirmationCopy({
+        catId: CAT,
+        priceSats: 21_000,
+        paymentAddress: ADDR,
+        mode: 'manual',
+      }),
+      makeCat21ConfirmationCopy({
+        offerPsbt: 'aabbcc',
+        expectedCatId: CAT,
+        expectedPriceSats: 21_000,
+        expectedSellerUtxo: { txid: 'a'.repeat(64), vout: 0 },
+        mode: 'manual',
+      }),
+      makeCat21ConfirmationCopy({
+        catId: CAT,
+        catNumber: 7,
+        bidSats: 50_000,
+        sellerPaymentAddress: ADDR,
+        feeRate: 5,
+        mode: 'manual',
+      }),
+    ];
+    for (const copy of all) {
+      const first = copy.paragraphs[0] ?? '';
+      // One sentence: it ends with its only full stop.
+      expect(first.endsWith('.')).toBe(true);
+      expect(first.slice(0, -1)).not.toMatch(/[.!?] /u);
+    }
+  });
+
   describe('money direction is correct where money moves', () => {
     // The one class of copy bug that costs a user money rather than merely
     // confusing them: telling a buyer "You get: 50,000" (income) when they are
@@ -195,6 +231,8 @@ describe('makeCat21ConfirmationCopy', () => {
       expect(buy.rows.find(r => r.label === 'Price')?.value).toBe('50 000 sat');
       expect(buy.rows.some(r => r.label === 'You get')).toBe(false);
       expect(buy.paragraphs.join(' ')).toMatch(/you pay/i);
+      // The bid's commitment is read before the click, not behind "Why?".
+      expect(buy.paragraphs[0]).toMatch(/without being asked again/);
     });
 
     it('sell/accept: the price the seller is paid, never "You pay"', () => {

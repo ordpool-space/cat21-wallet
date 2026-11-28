@@ -41,7 +41,9 @@ describe('cat21-confirmation-dialog (structural contract)', () => {
     // changes the data shape (e.g. moves rows into a nested object)
     // must update both the helper and the dialog in the same commit.
     expect(src).toMatch(/copy\.rows\.map/);
-    expect(src).toMatch(/copy\.paragraphs\.map/);
+    // The first paragraph under the title, the rest behind "Why?".
+    expect(src).toMatch(/<IntroWithWhy paragraphs=\{copy\.paragraphs\} \/>/);
+    expect(src).toMatch(/rest\.map\(/);
     expect(src).toMatch(/copy\.title/);
     expect(src).toMatch(/copy\.approveButtonLabel/);
     expect(src).toMatch(/copy\.rejectButtonLabel/);

@@ -31,9 +31,10 @@ export interface Cat21ConfirmationCopy {
   /** Dialog title shown at the top, e.g. "Mint a cat". */
   title: string;
   /**
-   * One paragraph each, displayed in order. Each is short so the dialog
-   * stays scannable without scrolling on the extension's narrow popup
-   * width.
+   * The first is the one sentence under the title (FORM-CONCEPT), and it
+   * carries every fact a person needs before the click; any others sit
+   * behind the dialog's "Why?". Each is short so the dialog stays one
+   * screen.
    */
   paragraphs: string[];
   /**
@@ -88,7 +89,7 @@ function mintCopy(intent: Cat21MintIntent): Cat21ConfirmationCopy {
   // A tip has no paragraph of its own: it is one part of what the person
   // pays, named in the cost line's details with where it goes.
   const paragraphs = [
-    'You create a brand-new cat. It goes to the address below and is yours as soon as the transaction confirms.',
+    'You create a new cat that belongs to the address below once the transaction confirms.',
   ];
   return {
     title: 'Mint a cat',
@@ -106,7 +107,8 @@ function transferCopy(intent: Cat21TransferIntent): Cat21ConfirmationCopy {
   return {
     title: 'Send your cat',
     paragraphs: [
-      'You send this cat to the address below. You pay a network fee; the cat itself travels intact.',
+      'You send this cat to the address below and pay only the network fee.',
+      'The cat travels intact, on the same sats.',
     ],
     rows: [
       { label: 'Cat', value: formatCatId(intent.catId), title: intent.catId },
@@ -122,8 +124,8 @@ function createOfferCopy(intent: Cat21CreateOfferIntent): Cat21ConfirmationCopy 
   return {
     title: 'List your cat for sale',
     paragraphs: [
-      'You list this cat for sale at the price below. Nothing moves on-chain yet: a buyer has to accept your price before the cat changes hands.',
-      'You sign once to prove the cat is yours, then it appears on the marketplace. You can re-list at a new price or take it down any time.',
+      'You list this cat for sale at the price below; nothing moves on-chain yet.',
+      'A buyer has to accept your price before the cat changes hands. You sign once to prove the cat is yours, then it appears on the marketplace; you can re-list at a new price or take it down any time.',
     ],
     rows: [
       { label: 'Cat', value: formatCatId(intent.catId), title: intent.catId },
@@ -139,8 +141,8 @@ function acceptOfferCopy(intent: Cat21AcceptOfferIntent): Cat21ConfirmationCopy 
   return {
     title: 'Sell your cat',
     paragraphs: [
-      'A buyer offered to buy this cat. When you approve, the cat goes to them and you are paid the amount below.',
-      'Check the cat and the amount, then approve. It goes through right away.',
+      'A buyer offers the amount below for this cat; when you approve, the cat goes to them and you are paid.',
+      'It goes through right away, in one transaction.',
     ],
     rows: [
       { label: 'Cat', value: formatCatId(intent.expectedCatId), title: intent.expectedCatId },
@@ -157,7 +159,7 @@ function buyCopy(intent: Cat21BuyIntent): Cat21ConfirmationCopy {
   return {
     title: `Bid on Cat #${intent.catNumber}`,
     paragraphs: [
-      `You offer to buy Cat #${intent.catNumber} for the amount below. If the seller accepts, you pay them and the cat lands in your wallet.`,
+      `You bid the amount below for Cat #${intent.catNumber}; if the seller accepts, you pay them without being asked again and the cat lands in your wallet.`,
       'Your funds are committed to this bid now. Nothing moves until the seller accepts, and another buyer could outbid you first.',
     ],
     rows: [

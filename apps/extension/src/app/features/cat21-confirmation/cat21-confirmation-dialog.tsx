@@ -111,6 +111,49 @@ interface Cat21ConfirmationDialogProps {
  *   - Dialog renders title, paragraphs, definition-list rows, action
  *     buttons. That's it.
  */
+interface IntroWithWhyProps {
+  paragraphs: string[];
+}
+
+/**
+ * One sentence under the title (FORM-CONCEPT); the rest behind one "Why?"
+ * disclosure, so the dialog stays short and nothing is lost.
+ */
+function IntroWithWhy({ paragraphs }: IntroWithWhyProps) {
+  const [open, setOpen] = useState(false);
+  const [first, ...rest] = paragraphs;
+  return (
+    <>
+      <styled.p textStyle="body.02" data-testid="cat21-confirmation-intro">
+        {first}
+      </styled.p>
+      {rest.length === 0 ? null : (
+        <>
+          <styled.button
+            type="button"
+            textStyle="caption.01"
+            textDecoration="underline"
+            alignSelf="flex-start"
+            cursor="pointer"
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+            data-testid="cat21-confirmation-why-toggle"
+          >
+            Why?
+          </styled.button>
+          {open
+            ? rest.map((paragraph, idx) => (
+                <styled.p key={idx} textStyle="body.02" data-testid="cat21-confirmation-why">
+                  {paragraph}
+                </styled.p>
+              ))
+            : null}
+        </>
+      )}
+    </>
+  );
+}
+
 export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
   const {
     copy,
@@ -153,11 +196,7 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
           />
         ) : null}
         <Flex direction="column" gap="space.03">
-          {copy.paragraphs.map((paragraph, idx) => (
-            <styled.p key={idx} textStyle="body.02">
-              {paragraph}
-            </styled.p>
-          ))}
+          <IntroWithWhy paragraphs={copy.paragraphs} />
         </Flex>
         <Flex
           direction="column"

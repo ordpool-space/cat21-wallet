@@ -379,7 +379,14 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
 
     await openDialog(page, extensionId, 'cat21-buy-confirm', buy);
     await expectNoNotice(page);
+    // One sentence under the title; what a bid commits sits behind "Why?".
+    await expect(page.getByTestId('cat21-confirmation-why')).toHaveCount(0);
     await shoot(page, 'confirm-buy-ohne-hinweis.png');
+    await page.getByTestId('cat21-confirmation-why-toggle').click();
+    await expect(page.getByTestId('cat21-confirmation-why')).toHaveText(
+      'Your funds are committed to this bid now. Nothing moves until the seller accepts, and another buyer could outbid you first.'
+    );
+    await page.getByTestId('cat21-confirmation-why-toggle').click();
     await expectCostLine(
       page,
       ['cat21-cost-part-price', 'cat21-cost-part-cat', 'cat21-cost-part-fee'],
