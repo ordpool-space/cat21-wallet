@@ -426,6 +426,14 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     await expect(page.locator('input[name="dailyCapSats"]')).toHaveValue('50000');
     await expect(page.locator('[name="allowedCounterpartiesRaw"]')).toHaveValue(allowed);
     await expect(page.getByTestId('cat21-agent-policy-allowlist-note')).toBeVisible();
+    // The agent-mode checkbox sits in front of its label, on the same row.
+    const box = await page.locator('input[name="enabled"]').boundingBox();
+    const label = await page.locator('label[for="enabled"]').boundingBox();
+    if (box == null || label == null) throw new Error('agent-mode checkbox or label not laid out');
+    expect(box.x + box.width).toBeLessThanOrEqual(label.x);
+    expect(Math.abs(box.y + box.height / 2 - (label.y + label.height / 2))).toBeLessThan(
+      box.height
+    );
     await shoot(page, 'agent-policy-gesetzt.png');
 
     // A bid over the per-action cap is refused with what to do.

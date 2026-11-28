@@ -29,6 +29,27 @@ interface Cat21FormFieldProps {
 
 export function Cat21FormField(props: Cat21FormFieldProps) {
   const { label, name, type, step, as, value, checked, onChange, error } = props;
+  // A checkbox sits in front of its label on one row, as a checkbox list does;
+  // in the column below it would stretch and float under the label.
+  if (type === 'checkbox') {
+    return (
+      <Flex direction="column" gap="space.01">
+        <Flex alignItems="center" gap="space.02">
+          <styled.input
+            id={name}
+            name={name}
+            type="checkbox"
+            checked={checked}
+            onChange={onChange}
+          />
+          <styled.label htmlFor={name} textStyle="label.02">
+            {label}
+          </styled.label>
+        </Flex>
+        {error ? <ErrorLabel>{error}</ErrorLabel> : null}
+      </Flex>
+    );
+  }
   return (
     <Flex direction="column" gap="space.01">
       <styled.label htmlFor={name} textStyle="label.02">
@@ -53,8 +74,7 @@ export function Cat21FormField(props: Cat21FormFieldProps) {
           name={name}
           type={type ?? 'text'}
           step={step}
-          value={type === 'checkbox' ? undefined : value}
-          checked={type === 'checkbox' ? checked : undefined}
+          value={value}
           onChange={onChange}
           padding="space.02"
           borderColor="ink.border-default"
