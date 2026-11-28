@@ -115,11 +115,11 @@ export function Cat21AgentPolicyWizard() {
           <Content>
             <Flex direction="column" gap="space.05" px="space.05">
               <styled.h1 textStyle="heading.03">CAT-21 agent mode</styled.h1>
-              <styled.p textStyle="body.02">
-                Configure the caps an MCP-host agent must obey to mint, transfer, list, or accept
-                CAT-21 cats from this account without prompting you. Conservative defaults are
-                pre-filled; tighten or loosen as needed. You can turn agent mode off without losing
-                the caps.
+              <styled.p textStyle="body.02" data-testid="cat21-agent-policy-intro">
+                Set what AI agents you connect to this wallet may do with your cats without asking
+                you each time: how much they may spend, at what fee rate, with whom, and the lowest
+                price they may sell at. These limits also apply when you mint, send, list or buy
+                cats yourself in this wallet. Turning agent mode off keeps them.
               </styled.p>
               <Form data-testid="cat21-agent-policy-form">
                 <Flex direction="column" gap="space.04">

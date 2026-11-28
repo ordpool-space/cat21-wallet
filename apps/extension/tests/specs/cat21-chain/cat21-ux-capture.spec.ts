@@ -442,6 +442,10 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     await expect(page.locator('input[name="dailyCapSats"]')).toHaveValue('50000');
     await expect(page.locator('[name="allowedCounterpartiesRaw"]')).toHaveValue(allowed);
     await expect(page.getByTestId('cat21-agent-policy-allowlist-note')).toBeVisible();
+    // Plain words, and the limits bind the person's own actions too (HARD RULE #12).
+    await expect(page.getByTestId('cat21-agent-policy-intro')).toHaveText(
+      'Set what AI agents you connect to this wallet may do with your cats without asking you each time: how much they may spend, at what fee rate, with whom, and the lowest price they may sell at. These limits also apply when you mint, send, list or buy cats yourself in this wallet. Turning agent mode off keeps them.'
+    );
     // The agent-mode checkbox sits in front of its label, on the same row.
     const box = await page.locator('input[name="enabled"]').boundingBox();
     const label = await page.locator('label[for="enabled"]').boundingBox();
