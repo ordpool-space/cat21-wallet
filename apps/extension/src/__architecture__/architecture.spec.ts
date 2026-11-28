@@ -1393,6 +1393,48 @@ describe('funding-safety notice — the manual pre-approve funding preview', () 
     expect(src).toMatch(/humanizeCat21Error\(reason,\s*detail,\s*funding\?\.cause\)/);
   });
 
+  it('the BTC fee inputs take fractional rates and the replacement fee follows the SDK rules', () => {
+    // Code only: an upstream rule kept inside a HACK comment does not count.
+    function code(path: string): string {
+      return read(join(EXTENSION_ROOT, path)).replace(/\/\*[\s\S]*?\*\//g, '');
+    }
+    const customFee = code('src/app/components/bitcoin-custom-fee/bitcoin-custom-fee.tsx');
+    expect(customFee).not.toMatch(/\.integer\(/);
+    expect(customFee).toMatch(/test: value => isRelayableFeeRate\(value\)/);
+    const rbf = code(
+      'src/app/features/dialogs/transaction-action-dialog/hooks/use-btc-increase-fee.ts'
+    );
+    expect(rbf).not.toMatch(/\.integer\(/);
+    expect(rbf).toMatch(
+      /const newFee = replacementFeeSats\(feeVsize, Number\(payload\.feeRate\)\)/
+    );
+    expect(rbf).toMatch(/const error = replacementFeeRateError\(\{/);
+    expect(rbf).toMatch(/replacementVsize: feeVsize,/);
+    // The original's real size, and the single change output the increase comes from.
+    expect(rbf).toMatch(/const feeVsize = replacementVsize\(btcTx\.weight, btcTx\.vin\.length\)/);
+    expect(rbf).toMatch(/change: replacementChange,/);
+  });
+
+  it('every fee-rate field takes a fractional rate (no browser step of 1)', () => {
+    for (const page of [
+      'src/app/pages/cat21-mint/cat21-mint-page.tsx',
+      'src/app/pages/cat21-transfer/cat21-transfer-page.tsx',
+      'src/app/pages/cat21-buy/cat21-buy-page.tsx',
+    ]) {
+      expect(read(join(EXTENSION_ROOT, page))).toMatch(
+        /name="feeRate"\s+type="number"\s+step="any"/
+      );
+    }
+    expect(
+      read(
+        join(
+          EXTENSION_ROOT,
+          'src/app/pages/cat21-agent-policy-wizard/cat21-agent-policy-wizard.tsx'
+        )
+      )
+    ).toMatch(/name="maxFeeRateSatPerVbyte"\s+type="number"\s+step="any"/);
+  });
+
   it('every confirm route mounts a fresh dialog, so no pick or state carries into another action', () => {
     const routes = read(join(EXTENSION_ROOT, 'src/app/routes/app-routes.tsx'));
     expect(routes.match(/<Cat21ConfirmDialogRoute \/>/g)).toHaveLength(5);

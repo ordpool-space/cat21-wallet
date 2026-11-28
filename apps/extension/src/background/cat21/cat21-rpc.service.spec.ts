@@ -648,6 +648,22 @@ describe('Cat21RpcService.mint', () => {
       }
     });
 
+    it('names a signer refusal that is a plain object by its message, not [object Object]', async () => {
+      // A wallet RPC error arrives as `{ code, message }`, not as an Error.
+      deps = makeDeps({
+        signWithConfirmation: vi
+          .fn()
+          .mockRejectedValue({ code: 4001, message: 'User rejected the request' }),
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.mint(makeIntent(), 'popup');
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.value.reason).toBe('broadcast-failed');
+        expect(result.value.detail).toContain('User rejected the request');
+      }
+    });
+
     it('returns "broadcast-failed" when the broadcaster throws', async () => {
       deps = makeDeps({
         broadcast: vi.fn(() => Promise.reject(new Error('mempool rejected'))),

@@ -99,7 +99,7 @@ function mintCopy(intent: Cat21MintIntent): Cat21ConfirmationCopy {
     paragraphs,
     rows: [
       verifyAddressRow('Goes to', intent.recipient),
-      { label: 'Fee rate', value: `${intent.feeRate} sat/vB` },
+      { label: 'Fee rate', value: `${formatFeeRate(intent.feeRate)} sat/vB` },
     ],
     approveButtonLabel: 'Mint cat',
     rejectButtonLabel: 'Cancel',
@@ -115,7 +115,7 @@ function transferCopy(intent: Cat21TransferIntent): Cat21ConfirmationCopy {
     rows: [
       { label: 'Cat', value: formatCatId(intent.catId), title: intent.catId },
       verifyAddressRow('Goes to', intent.recipient),
-      { label: 'Fee rate', value: `${intent.feeRate} sat/vB` },
+      { label: 'Fee rate', value: `${formatFeeRate(intent.feeRate)} sat/vB` },
     ],
     approveButtonLabel: 'Send cat',
     rejectButtonLabel: 'Cancel',
@@ -166,7 +166,7 @@ function buyCopy(intent: Cat21BuyIntent): Cat21ConfirmationCopy {
       { label: 'Cat', value: `#${intent.catNumber}` },
       { label: 'You pay', value: `${formatSats(intent.bidSats)} sats` },
       revealAddressRow("Seller's address", intent.sellerPaymentAddress),
-      { label: 'Fee rate', value: `${intent.feeRate} sat/vB` },
+      { label: 'Fee rate', value: `${formatFeeRate(intent.feeRate)} sat/vB` },
     ],
     approveButtonLabel: 'Place bid',
     rejectButtonLabel: 'Cancel',
@@ -222,6 +222,15 @@ function groupAddress(addr: string): string {
  * fixed 'en-US' grouping is rewritten to a space so every browser shows
  * the same thing. Matches the "21 000 sats" house style.
  */
+/**
+ * A fee rate as the person reads it: at most three decimals, the 0.001 sat/vB
+ * resolution Core counts fee rates in (sat/kvB), so a computed rate such as
+ * 0.30000000000000004 reads 0.3.
+ */
+function formatFeeRate(rate: number): string {
+  return String(Number(rate.toFixed(3)));
+}
+
 function formatSats(n: number): string {
   return n.toLocaleString('en-US').replace(/,/gu, ' ');
 }

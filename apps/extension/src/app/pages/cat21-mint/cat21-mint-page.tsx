@@ -68,6 +68,7 @@ export function Cat21MintPage() {
                     label="Fee rate (sat/vB)"
                     name="feeRate"
                     type="number"
+                    step="any"
                     value={values.feeRate}
                     onChange={handleChange}
                     error={fieldErrors?.feeRate}

@@ -73,6 +73,23 @@ describe('makeCat21ConfirmationCopy', () => {
     });
   });
 
+  describe('fee rate row', () => {
+    it.each([
+      [0.30000000000000004, '0.3 sat/vB'],
+      [2.5, '2.5 sat/vB'],
+      [0.1, '0.1 sat/vB'],
+      [5, '5 sat/vB'],
+    ])('shows %s as %s', (feeRate, text) => {
+      const copy = makeCat21ConfirmationCopy({
+        catId: '98316dcb21daaa221865208fe0323616ee6dd84e6020b78bc6908e914ac03892i0',
+        recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
+        feeRate,
+        mode: 'manual',
+      });
+      expect(copy.rows.find(r => r.label === 'Fee rate')?.value).toBe(text);
+    });
+  });
+
   describe('create-offer', () => {
     it('emits the list-cat copy with cat id, price, paid-to', () => {
       const copy = makeCat21ConfirmationCopy({

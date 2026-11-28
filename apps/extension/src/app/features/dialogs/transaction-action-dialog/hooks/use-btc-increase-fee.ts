@@ -1,14 +1,20 @@
 import { useNavigate } from 'react-router';
 
 import * as btc from '@scure/btc-signer';
+/* HACK -- Cat21: used only by the upstream validation commented out below.
 import BigNumber from 'bignumber.js';
+*/
+import { changeDustFloor } from 'ordpool-sdk/core';
 import * as yup from 'yup';
 
 import { getSizeInfo, isTaprootPayer } from '@leather.io/bitcoin';
 import { keyOriginToDerivationPath } from '@leather.io/crypto';
 import type { BitcoinTx } from '@leather.io/models';
 import { emptyUtxos } from '@leather.io/services';
+/* HACK -- Cat21: `sumMoney` served only the balance check commented out below. Upstream:
 import { createMoney, isError, sumMoney } from '@leather.io/utils';
+*/
+import { createMoney, isError } from '@leather.io/utils';
 
 import type { BitcoinInputSigningConfig } from '@shared/crypto/bitcoin/signer-config';
 import { RouteUrls } from '@shared/route-urls';
@@ -17,7 +23,9 @@ import { analytics } from '@shared/utils/analytics';
 import { queryClient } from '@app/common/persistence';
 import { MAX_FEE_RATE_MULTIPLIER } from '@app/components/bitcoin-custom-fee/hooks/use-bitcoin-custom-fee';
 import { useToast } from '@app/features/toasts/use-toast';
+/* HACK -- Cat21: served only the balance check commented out below.
 import { useCurrentBtcBalanceWithFallback } from '@app/query/bitcoin/balance/btc-balance.hooks';
+*/
 import { useBitcoinFeeRates } from '@app/query/bitcoin/fees/bitcoin-fee-rates.hooks';
 import { useBitcoinBroadcastTransaction } from '@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction';
 import { useCurrentNativeSegwitUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
@@ -26,6 +34,15 @@ import { useBitcoinPayerFromInput } from '@app/store/accounts/blockchain/bitcoin
 import { useSignBitcoinTx } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 import { useCurrentAccountNativeSegwitIndexZeroPayer } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
 
+/* HACK -- Cat21: the replacement's fee follows Bitcoin Core's rules through the
+ * SDK (fractional rates, fees rounded up in sats, the incremental relay fee),
+ * extracted so it is unit-tested on its own. */
+import {
+  minimumReplacementFeeRate,
+  replacementFeeRateError,
+  replacementFeeSats,
+  replacementVsize,
+} from './cat21-rbf-fee';
 /* HACK -- Cat21: the RBF locktime + sequence invariants (WAL HARD RULE #1),
  * extracted so they are unit-tested on their own. */
 import {
@@ -63,10 +80,32 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
     isSendMax: false,
   });
 
+  /* HACK -- Cat21: the replacement adds no inputs, so its fee increase is paid
+   * from its own change output (`replacementChange` below), not from the
+   * account balance. Upstream:
   const { btc: balance } = useCurrentBtcBalanceWithFallback();
   const rbfAvailableBalance = sumMoney([balance.availableBalance, balance.outboundBalance]);
+  */
 
   const { data: feeRates } = useBitcoinFeeRates();
+  /* HACK -- Cat21: the size the replacement fee is computed for (the original's
+   * real vsize plus room for longer signatures), the change output the fee
+   * increase comes out of (exactly one output to this address, or none
+   * usable), and the lowest rate that replaces it (cat21-rbf-fee.ts). */
+  const originalVsize = Math.ceil(btcTx.weight / 4);
+  const feeVsize = replacementVsize(btcTx.weight, btcTx.vin.length);
+  const changeOutputs = btcTx.vout.filter(
+    output => output.scriptpubkey_address === currentBitcoinAddress
+  );
+  const replacementChange =
+    changeOutputs.length === 1
+      ? { valueSats: changeOutputs[0].value, dustFloorSats: changeDustFloor(currentBitcoinAddress) }
+      : null;
+  const minimumFeeRate = minimumReplacementFeeRate({
+    originalFeeSats: btcTx.fee,
+    originalVsize,
+    replacementVsize: feeVsize,
+  });
 
   function generateUnsignedTx(payload: { feeRate: string; tx: BitcoinTx }) {
     /* HACK -- Cat21: preserve nLockTime through RBF per CLAUDE.md HARD RULE #1.
@@ -121,7 +160,10 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
       });
     });
 
+    /* HACK -- Cat21: rounded up for the replacement's real size. Upstream:
     const newFee = Math.ceil(sizeInfo.txVBytes * Number(payload.feeRate));
+    */
+    const newFee = replacementFeeSats(feeVsize, Number(payload.feeRate));
     const feeDiff = newFee - prevFee;
 
     vout.forEach(output => {
@@ -190,35 +232,59 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
     void navigate(RouteUrls.Home);
   }
 
+  /* HACK -- Cat21: one test in sats of the fee the replacement pays, through
+   * the SDK's replacement rules (cat21-rbf-fee.ts). Upstream accepted whole
+   * rates only, checked only "more than the previous fee" and compared the
+   * RATE against fee and balance amounts in sats:
+    const validationSchema = yup.object({
+      feeRate: yup
+        .number()
+        .integer('Fee must be a whole number')
+        .required('Fee is required')
+        .test({
+          message: 'Fee rate cannot be less or equal to previous',
+          test(value) {
+            const bnValue = new BigNumber(value);
+            const prevFee = new BigNumber(btcTx.fee);
+
+            return prevFee.isLessThan(bnValue.multipliedBy(sizeInfo.txVBytes));
+          },
+        })
+        .test({
+          message: 'Fee is too high',
+          test(value) {
+            const bnValue = new BigNumber(value);
+
+            const highestFeeRate =
+              (feeRates?.high.rate ?? 10) * sizeInfo.txVBytes * MAX_FEE_RATE_MULTIPLIER;
+
+            // check if fee is higher than 50 times the highest fee
+            if (feeRates && bnValue.isGreaterThan(highestFeeRate)) {
+              return false;
+            }
+
+            // check if fee is higher than the available balance
+            return bnValue.isLessThanOrEqualTo(rbfAvailableBalance.amount);
+          },
+        }),
+    });
+  */
   const validationSchema = yup.object({
     feeRate: yup
       .number()
-      .integer('Fee must be a whole number')
       .required('Fee is required')
       .test({
-        message: 'Fee rate cannot be less or equal to previous',
-        test(value) {
-          const bnValue = new BigNumber(value);
-          const prevFee = new BigNumber(btcTx.fee);
-
-          return prevFee.isLessThan(bnValue.multipliedBy(sizeInfo.txVBytes));
-        },
-      })
-      .test({
-        message: 'Fee is too high',
-        test(value) {
-          const bnValue = new BigNumber(value);
-
-          const highestFeeRate =
-            (feeRates?.high.rate ?? 10) * sizeInfo.txVBytes * MAX_FEE_RATE_MULTIPLIER;
-
-          // check if fee is higher than 50 times the highest fee
-          if (feeRates && bnValue.isGreaterThan(highestFeeRate)) {
-            return false;
-          }
-
-          // check if fee is higher than the available balance
-          return bnValue.isLessThanOrEqualTo(rbfAvailableBalance.amount);
+        test(value, context) {
+          const error = replacementFeeRateError({
+            feeRate: value,
+            originalFeeSats: btcTx.fee,
+            originalVsize,
+            replacementVsize: feeVsize,
+            highestRecommendedRate: feeRates ? feeRates.high.rate : null,
+            maxFeeMultiplier: MAX_FEE_RATE_MULTIPLIER,
+            change: replacementChange,
+          });
+          return error == null ? true : context.createError({ message: error });
         },
       }),
   });
@@ -231,5 +297,7 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
     onSubmit,
     validationSchema,
     recipients,
+    /* HACK -- Cat21: the lowest rate that replaces the transaction, the form's start value. */
+    minimumFeeRate,
   };
 }

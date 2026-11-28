@@ -28,6 +28,7 @@ import {
   // listing, cat21_create_offer).
   createOffer as createBuyOffer,
   createOfferCounterparties,
+  errorMessage,
   executeMint,
   executeTransfer,
   isAssetSpendNotPermittedError,
@@ -1050,9 +1051,13 @@ function modeResolverReasonToRpcReason(
   return rejection;
 }
 
+/**
+ * A thrown value as text, through the SDK's `errorMessage`: an `Error`'s
+ * message, or the `message` of a plain object (a wallet RPC error arrives as
+ * `{ code, message }`), never `[object Object]`.
+ */
 function errorDetail(err: unknown): string {
-  if (err instanceof Error) return err.message;
-  return String(err);
+  return errorMessage(err);
 }
 
 /**

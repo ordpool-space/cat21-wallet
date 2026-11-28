@@ -18,6 +18,8 @@ interface Cat21FormFieldProps {
   label: string;
   name: string;
   type?: 'text' | 'number' | 'checkbox';
+  /** `any` for a number that may be fractional (a fee rate); the browser's default step of 1 would refuse 2.5 on a native submit. */
+  step?: 'any';
   as?: 'textarea';
   value?: string;
   checked?: boolean;
@@ -26,7 +28,7 @@ interface Cat21FormFieldProps {
 }
 
 export function Cat21FormField(props: Cat21FormFieldProps) {
-  const { label, name, type, as, value, checked, onChange, error } = props;
+  const { label, name, type, step, as, value, checked, onChange, error } = props;
   return (
     <Flex direction="column" gap="space.01">
       <styled.label htmlFor={name} textStyle="label.02">
@@ -50,6 +52,7 @@ export function Cat21FormField(props: Cat21FormFieldProps) {
           id={name}
           name={name}
           type={type ?? 'text'}
+          step={step}
           value={type === 'checkbox' ? undefined : value}
           checked={type === 'checkbox' ? checked : undefined}
           onChange={onChange}

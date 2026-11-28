@@ -92,6 +92,23 @@ describe('validateAndCoerceWizardValues', () => {
       }
     });
 
+    it('accepts a fractional fee-rate ceiling and rejects one below the 0.1 sat/vB minimum', () => {
+      const fractional = validateAndCoerceWizardValues({
+        ...DEFAULT_WIZARD_VALUES,
+        maxFeeRateSatPerVbyte: '0.5',
+      });
+      expect(fractional.ok).toBe(true);
+      if (fractional.ok) expect(fractional.policy.maxFeeRateSatPerVbyte).toBe(0.5);
+      const below = validateAndCoerceWizardValues({
+        ...DEFAULT_WIZARD_VALUES,
+        maxFeeRateSatPerVbyte: '0.09',
+      });
+      expect(below.ok).toBe(false);
+      if (!below.ok) {
+        expect(below.errors.maxFeeRateSatPerVbyte).toBe('Max fee-rate must be at least 0.1 sat/vB');
+      }
+    });
+
     it('returns ALL field errors at once (not just the first)', () => {
       // Wizard UX preference: show every error simultaneously so the
       // user can fix the whole form in one pass.

@@ -150,6 +150,7 @@ export function Cat21AgentPolicyWizard() {
                     label="Max fee-rate (sat/vB)"
                     name="maxFeeRateSatPerVbyte"
                     type="number"
+                    step="any"
                     value={values.maxFeeRateSatPerVbyte}
                     onChange={handleChange}
                     error={fieldErrors?.maxFeeRateSatPerVbyte}

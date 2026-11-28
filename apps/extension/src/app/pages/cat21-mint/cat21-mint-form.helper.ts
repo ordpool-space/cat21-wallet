@@ -1,3 +1,5 @@
+import { BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE, isRelayableFeeRate } from 'ordpool-sdk/core';
+
 import type { Cat21MintIntent } from '@background/cat21/types';
 
 /**
@@ -41,8 +43,9 @@ type Cat21MintFormResult =
  * Rules:
  *   - recipient: non-empty after trim; address-shape validation
  *     lives in the SDK gate.
- *   - feeRate: positive integer (decimals reject — the SDK gate
- *     wouldn't accept a fractional rate anyway).
+ *   - feeRate: a relayable rate, from the minimum relay fee up
+ *     (`isRelayableFeeRate`, the SDK gate's own floor); fractional
+ *     rates are valid, the fee in sats is rounded up when built.
  *   - tip: BOTH address and value are required if EITHER is present.
  *     Empty value AND empty address = no tip. Value 0 with a
  *     non-empty address rejects (use empty value instead).
@@ -65,8 +68,8 @@ export function validateAndCoerceMintForm(values: Cat21MintFormValues): Cat21Min
 
   const feeRate = Number(values.feeRate);
   let feeRateValid = true;
-  if (!Number.isFinite(feeRate) || !Number.isInteger(feeRate) || feeRate <= 0) {
-    errors.errors.feeRate = 'Fee rate must be a positive integer (sat/vB)';
+  if (!isRelayableFeeRate(feeRate)) {
+    errors.errors.feeRate = `Fee rate must be at least ${BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE} sat/vB`;
     feeRateValid = false;
   }
 

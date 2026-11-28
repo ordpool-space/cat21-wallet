@@ -69,15 +69,28 @@ describe('validateAndCoerceMintForm', () => {
       }
     });
 
-    it('rejects a non-integer fee rate', () => {
+    it.each([
+      ['1.5', 1.5],
+      ['0.1', 0.1],
+    ])('accepts the fractional fee rate %s', (input, rate) => {
       const result = validateAndCoerceMintForm({
         ...DEFAULT_MINT_FORM_VALUES,
         recipient: 'bc1qaaa',
-        feeRate: '1.5',
+        feeRate: input,
+      });
+      expect(result.ok).toBe(true);
+      if (result.ok) expect(result.intent.feeRate).toBe(rate);
+    });
+
+    it('rejects a fee rate below the minimum relay fee of 0.1 sat/vB', () => {
+      const result = validateAndCoerceMintForm({
+        ...DEFAULT_MINT_FORM_VALUES,
+        recipient: 'bc1qaaa',
+        feeRate: '0.09',
       });
       expect(result.ok).toBe(false);
       if (!result.ok) {
-        expect(result.errors.feeRate).toMatch(/positive integer/);
+        expect(result.errors.feeRate).toBe('Fee rate must be at least 0.1 sat/vB');
       }
     });
 
@@ -89,7 +102,7 @@ describe('validateAndCoerceMintForm', () => {
       });
       expect(result.ok).toBe(false);
       if (!result.ok) {
-        expect(result.errors.feeRate).toMatch(/positive integer/);
+        expect(result.errors.feeRate).toBe('Fee rate must be at least 0.1 sat/vB');
       }
     });
 

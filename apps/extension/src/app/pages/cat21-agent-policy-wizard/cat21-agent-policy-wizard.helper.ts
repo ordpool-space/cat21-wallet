@@ -1,4 +1,9 @@
-import type { AgentActionKind, AgentPolicy } from 'ordpool-sdk/core';
+import {
+  type AgentActionKind,
+  type AgentPolicy,
+  BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE,
+  isRelayableFeeRate,
+} from 'ordpool-sdk/core';
 
 /**
  * The operation kinds the wizard's allowlist UI offers. Order is fixed
@@ -103,8 +108,10 @@ export function coerceAllowedOperations(
  * strings the wizard can drop next to each input.
  *
  * Rules:
- *   - all four sat fields: positive integer (parseable as a Number AND
+ *   - the three sat fields: positive integer (parseable as a Number AND
  *     `Number.isInteger` AND > 0)
+ *   - the fee-rate ceiling: a relayable rate, fractional allowed, from the
+ *     minimum relay fee up (`isRelayableFeeRate`, the SDK gate's own floor)
  *   - `allowedCounterpartiesRaw`: split on `,` and `\n`, trim, drop
  *     empties. Non-empty entries pass through verbatim — address-shape
  *     validation lives elsewhere (the SDK's offer validator checks
@@ -147,11 +154,15 @@ export function validateAndCoerceWizardValues(
     'Per-action cap'
   );
   const dailyCapSats = coercePositiveInt(values.dailyCapSats, 'dailyCapSats', 'Daily cap');
-  const maxFeeRateSatPerVbyte = coercePositiveInt(
-    values.maxFeeRateSatPerVbyte,
-    'maxFeeRateSatPerVbyte',
-    'Max fee-rate'
-  );
+  function coerceFeeRate(raw: string): number | null {
+    const n = Number(raw);
+    if (!isRelayableFeeRate(n)) {
+      errors.errors.maxFeeRateSatPerVbyte = `Max fee-rate must be at least ${BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE} sat/vB`;
+      return null;
+    }
+    return n;
+  }
+  const maxFeeRateSatPerVbyte = coerceFeeRate(values.maxFeeRateSatPerVbyte);
   const floorPriceSatsPerCat = coercePositiveInt(
     values.floorPriceSatsPerCat,
     'floorPriceSatsPerCat',

@@ -3,6 +3,7 @@ import { Dispatch, SetStateAction, useCallback, useRef } from 'react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { Form, Formik } from 'formik';
 import { Stack, styled } from 'leather-styles/jsx';
+import { BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE, isRelayableFeeRate } from 'ordpool-sdk/core';
 import * as yup from 'yup';
 
 import type { BtcFeeType } from '@leather.io/models';
@@ -61,7 +62,14 @@ export function BitcoinCustomFee({
     feeRate: yup
       .number()
       .required('Fee is required')
+      /* HACK -- Cat21: fractional rates from the minimum relay fee up (SDK
+         `isRelayableFeeRate`); the fee in sats is rounded up when built. Upstream:
       .integer('Fee must be a whole number')
+      */
+      .test({
+        message: `Fee rate must be at least ${BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE} sat/vB`,
+        test: value => isRelayableFeeRate(value),
+      })
       .test({
         message: 'Fee is too high',
         test: value => {
