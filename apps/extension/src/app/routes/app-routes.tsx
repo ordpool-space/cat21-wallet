@@ -30,7 +30,7 @@ import { useFlags } from '@app/features/feature-flags';
 import { TokenDetails } from '@app/features/token/token-details';
 import { Cat21AgentPolicyWizard } from '@app/pages/cat21-agent-policy-wizard/cat21-agent-policy-wizard';
 import { Cat21BuyPage } from '@app/pages/cat21-buy/cat21-buy-page';
-import { Cat21ConfirmRoute } from '@app/pages/cat21-confirm/cat21-confirm-route';
+import { Cat21ConfirmDialogRoute } from '@app/pages/cat21-confirm/cat21-confirm-route';
 import { Cat21CreateOfferPage } from '@app/pages/cat21-create-offer/cat21-create-offer-page';
 import { Cat21ListPage } from '@app/pages/cat21-list/cat21-list-page';
 import { Cat21MintPage } from '@app/pages/cat21-mint/cat21-mint-page';
@@ -339,7 +339,7 @@ function useAppRoutes() {
             path={RouteUrls.Cat21MintConfirm}
             element={
               <AccountGate>
-                <Cat21ConfirmRoute />
+                <Cat21ConfirmDialogRoute />
               </AccountGate>
             }
           />
@@ -347,7 +347,7 @@ function useAppRoutes() {
             path={RouteUrls.Cat21TransferConfirm}
             element={
               <AccountGate>
-                <Cat21ConfirmRoute />
+                <Cat21ConfirmDialogRoute />
               </AccountGate>
             }
           />
@@ -355,7 +355,7 @@ function useAppRoutes() {
             path={RouteUrls.Cat21CreateOfferConfirm}
             element={
               <AccountGate>
-                <Cat21ConfirmRoute />
+                <Cat21ConfirmDialogRoute />
               </AccountGate>
             }
           />
@@ -363,7 +363,7 @@ function useAppRoutes() {
             path={RouteUrls.Cat21AcceptOfferConfirm}
             element={
               <AccountGate>
-                <Cat21ConfirmRoute />
+                <Cat21ConfirmDialogRoute />
               </AccountGate>
             }
           />
@@ -371,7 +371,7 @@ function useAppRoutes() {
             path={RouteUrls.Cat21BuyConfirm}
             element={
               <AccountGate>
-                <Cat21ConfirmRoute />
+                <Cat21ConfirmDialogRoute />
               </AccountGate>
             }
           />

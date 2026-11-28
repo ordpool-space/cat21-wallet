@@ -1393,6 +1393,15 @@ describe('funding-safety notice — the manual pre-approve funding preview', () 
     expect(src).toMatch(/humanizeCat21Error\(reason,\s*detail,\s*funding\?\.cause\)/);
   });
 
+  it('every confirm route mounts a fresh dialog, so no pick or state carries into another action', () => {
+    const routes = read(join(EXTENSION_ROOT, 'src/app/routes/app-routes.tsx'));
+    expect(routes.match(/<Cat21ConfirmDialogRoute \/>/g)).toHaveLength(5);
+    expect(routes).not.toMatch(/<Cat21ConfirmRoute \/>/);
+    expect(read(join(REPO_ROOT, ROUTE))).toMatch(
+      /<Cat21ConfirmRoute key=\{`\$\{location\.key\}\|\$\{location\.pathname\}\$\{location\.search\}`\} \/>/
+    );
+  });
+
   it('the confirm route pins the previewed coin into mint, transfer AND buy', () => {
     const src = read(join(REPO_ROOT, ROUTE));
     // A picked coin is pinned too, so execution spends the coin the person chose.

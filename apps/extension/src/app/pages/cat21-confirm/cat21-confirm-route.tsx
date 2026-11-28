@@ -184,7 +184,8 @@ export function Cat21ConfirmRoute() {
   const [pickedCoin, setPickedCoin] = useState<FundingCandidate | null>(null);
   // Whether the coin list is open. Held here because the picker unmounts while
   // the preview re-runs after a pick; it opens on its own while Approve waits
-  // for a pick (`mustChoose`).
+  // for a pick (`mustChoose`). Both belong to one dialog: the route is mounted
+  // fresh per dialog (`Cat21ConfirmDialogRoute`).
   const [pickerOpen, setPickerOpen] = useState(false);
   const fundingState = useCat21FundingPreview(
     intent,
@@ -538,4 +539,19 @@ export function Cat21ConfirmRoute() {
       }}
     />
   );
+}
+
+/**
+ * The confirm route as the router mounts it: one fresh `Cat21ConfirmRoute` per
+ * dialog. Without the key React keeps one instance across confirm
+ * navigations (a transfer dialog, then a buy dialog in the same popup), and
+ * its state (the picked funding coin, an open coin list, a posted bid, an
+ * error) would carry into the next action. The dialog is the navigation key
+ * plus path and query: an in-app navigation changes the key, while a hash
+ * change made outside the app can leave the key as it was, so the path and the
+ * request id in the query tell those dialogs apart.
+ */
+export function Cat21ConfirmDialogRoute() {
+  const location = useLocation();
+  return <Cat21ConfirmRoute key={`${location.key}|${location.pathname}${location.search}`} />;
 }

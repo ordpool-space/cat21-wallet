@@ -1,0 +1,354 @@
+import { type Page, expect } from '@playwright/test';
+import { generateMnemonic } from '@scure/bip39';
+import { wordlist } from '@scure/bip39/wordlists/english';
+import { HomePageSelectors } from '@tests/selectors/home.selectors';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { seedDirtyCoin } from 'ordpool-sdk/e2e';
+
+import { test } from '../../fixtures/fixtures';
+import {
+  fundAddress,
+  getCatIdAtOutput,
+  getCatNumber,
+  getEsploraTx,
+  installRegtestRoutes,
+  mine,
+  mintCatViaRawTx,
+  newCapture,
+  newRegtestAddress,
+  readReceiveAddress,
+  stashCat21Request,
+  switchToRegtestNetwork,
+  waitElectrsSynced,
+  waitOutpointClassifiedClean,
+  waitOutpointClassifiedDirty,
+  waitOutputIndexed,
+} from './regtest-harness';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+/**
+ * Screenshots of the wallet's cat screens for the family UX review, in the
+ * popup size, with the real extension on regtest. Each state is first
+ * asserted by its test id, so a picture never shows a state other than the
+ * one its name says. File names follow the review folder's scheme
+ * (`<screen>-<state>.png`), so a later run writes the same names.
+ *
+ *   1. Home of a wallet that holds a cat, the "My cats" list, the agent-policy
+ *      screen.
+ *   2. Transfer and buy with an asset notice: the only covering coin carries a
+ *      rare sat.
+ *   3. Transfer and buy without a notice (a clean coin covers too), with the
+ *      coin picker open; then the bid posted. A wallet of its own, so no
+ *      earlier dialog's coin set is in play.
+ *   4. A listing published to the Bazaar.
+ *
+ * Mint and transfer have no success screen of their own: after the broadcast
+ * the dialog returns to the page it was opened from.
+ *
+ * Prereq: regtest stack with full ord, cat21-ord and the cat21-indexer backend
+ * (see cat21-buy-chain.spec.ts).
+ */
+
+const OUT_DIR =
+  process.env.CAT21_UX_CAPTURE_DIR ?? path.join(here, '../../../playwright-report/ux-capture');
+
+const DIRTY_SATS = 30_000; // covers a transfer fee and a bid of BID_SATS + the cat + fee
+const BID_SATS = 8_000;
+const PRICE_SATS = 50_000;
+
+/**
+ * A full-page picture with CSS animations stopped at their end state: the
+ * fixture's animation-off style is gone after the first navigation, and a
+ * fade-in caught mid-way shows the page washed out.
+ */
+async function shoot(page: Page, name: string): Promise<void> {
+  await page.screenshot({ path: path.join(OUT_DIR, name), fullPage: true, animations: 'disabled' });
+}
+
+async function signInFresh(
+  page: Page,
+  extensionId: string,
+  signIn: (mnemonic: string) => Promise<void>
+): Promise<{ fundingAddress: string; ordinalsAddress: string }> {
+  await page.setViewportSize({ width: 420, height: 860 });
+  await page.goto(`chrome-extension://${extensionId}/index.html`);
+  await signIn(generateMnemonic(wordlist));
+  await switchToRegtestNetwork(page, extensionId);
+  return {
+    fundingAddress: await readReceiveAddress(page, extensionId, 'btc'),
+    ordinalsAddress: await readReceiveAddress(page, extensionId, 'btc-taproot'),
+  };
+}
+
+/** Open a manual (Path 2) confirm dialog for a stashed intent. */
+async function openDialog(
+  page: Page,
+  extensionId: string,
+  route: string,
+  intent: Record<string, unknown>
+): Promise<void> {
+  const requestId = `ux-capture-${route}-${Date.now()}`;
+  await stashCat21Request(page, requestId, { ...intent, mode: 'manual' }, 'popup');
+  await page.goto(
+    `chrome-extension://${extensionId}/action-popup.html#/${route}?cat21RequestId=${requestId}`
+  );
+  await page.getByTestId('cat21-confirmation-approve').waitFor({ state: 'visible' });
+}
+
+/** Mint a cat to `address` and return its inscription id once cat21-ord knows it. */
+async function catAt(address: string): Promise<string> {
+  const mintTxid = mintCatViaRawTx(address);
+  await waitElectrsSynced();
+  return getCatIdAtOutput(mintTxid, 0);
+}
+
+/** A funding coin carrying a named rare sat, indexed and scanned as dirty. */
+async function seedRareSatCoin(fundingAddress: string): Promise<void> {
+  const dirty = await seedDirtyCoin({
+    asset: 'rareSat',
+    address: fundingAddress,
+    valueSats: DIRTY_SATS,
+  });
+  mine(3);
+  await waitElectrsSynced();
+  await waitOutputIndexed(dirty.txid, dirty.vout);
+  await waitOutpointClassifiedDirty(dirty.outpoint);
+}
+
+/** A cat this wallet owns (to transfer) and one someone else owns (to bid on). */
+async function catsToTradeFrom(ordinalsAddress: string) {
+  const ownCatId = await catAt(ordinalsAddress);
+  const foreignCatId = await catAt(newRegtestAddress('bech32m'));
+  const foreignCatNumber = await getCatNumber(foreignCatId);
+  return {
+    transfer: { catId: ownCatId, recipient: newRegtestAddress('bech32m'), feeRate: 5 },
+    buy: {
+      catId: foreignCatId,
+      catNumber: foreignCatNumber,
+      bidSats: BID_SATS,
+      sellerPaymentAddress: newRegtestAddress('bech32'),
+      feeRate: 5,
+    },
+  };
+}
+
+/** The dialog shows the asset notice naming the rare sat, Approve live. */
+async function expectAssetNotice(page: Page): Promise<void> {
+  const notice = page.getByTestId('cat21-funding-notice');
+  await notice.waitFor({ state: 'visible', timeout: 30_000 });
+  await expect(notice.getByTestId('cat21-funding-notice-asset')).toHaveCount(1);
+  await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
+}
+
+/** The dialog shows no notice and the collapsed picker, Approve live. */
+async function expectNoNotice(page: Page): Promise<void> {
+  await page
+    .getByTestId('cat21-funding-picker-toggle')
+    .waitFor({ state: 'visible', timeout: 30_000 });
+  await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
+  await expect(page.getByTestId('cat21-funding-notice')).toHaveCount(0);
+  await expect(page.getByTestId('cat21-funding-notice-insufficient')).toHaveCount(0);
+  await expect(page.getByTestId('cat21-funding-notice-unavailable')).toHaveCount(0);
+}
+
+/**
+ * Open the picker: two coins listed, the clean one recommended AND selected.
+ * Each dialog starts collapsed with the SDK's own choice: the confirm route
+ * stays mounted between dialogs, and an earlier dialog's open list or picked
+ * coin must not carry into this one.
+ */
+async function openPicker(page: Page): Promise<void> {
+  const toggle = page.getByTestId('cat21-funding-picker-toggle');
+  await expect(toggle).toHaveText('Change funding coin');
+  await toggle.click();
+  await expect(page.getByTestId('cat21-funding-picker-row')).toHaveCount(2);
+  const recommended = page
+    .getByTestId('cat21-funding-picker-row')
+    .filter({ has: page.getByTestId('cat21-funding-picker-recommended') });
+  await expect(recommended).toHaveCount(1);
+  await expect(recommended).toHaveAttribute('data-selected', 'true');
+}
+
+/** Click Approve until `done` shows, over the transient funding/cat loading races only. */
+async function approveUntil(page: Page, done: string): Promise<void> {
+  const approve = page.getByTestId('cat21-confirmation-approve');
+  const errorLabel = page.getByTestId('cat21-confirmation-error');
+  const target = page.getByTestId(done);
+  await expect
+    .poll(
+      async () => {
+        if (await target.isVisible().catch(() => false)) return true;
+        if (
+          await page
+            .getByTestId('bazaar-publish-error-close')
+            .isVisible()
+            .catch(() => false)
+        ) {
+          throw new Error('bazaar publish reported an error');
+        }
+        if (await errorLabel.isVisible().catch(() => false)) {
+          const detail = (await errorLabel.textContent()) ?? '';
+          if (
+            !/funding-pick-failed|Insufficient funds|cat-utxo-resolve-failed|cat-data-not-loaded/.test(
+              detail
+            )
+          ) {
+            throw new Error(`action rejected: ${detail}`);
+          }
+        }
+        if (await approve.isEnabled().catch(() => false)) {
+          await approve.click().catch(() => undefined);
+        }
+        return false;
+      },
+      { timeout: 90_000, intervals: [1500], message: `never reached ${done}` }
+    )
+    .toBe(true);
+}
+
+test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
+  test('home with a cat, the My cats list, the agent policy', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+    await installRegtestRoutes(context, newCapture());
+    const { fundingAddress } = await signInFresh(page, extensionId, m =>
+      onboardingPage.signInExistingUser(m)
+    );
+    fundAddress(fundingAddress, 0.001);
+    mine(1);
+    // "My cats" lists the cats at the PAYMENT address (cat21-list-page.tsx); a
+    // cat at the Taproot address, where the wallet receives cats, does not
+    // show there. So the pictured cat sits at the payment address.
+    const catId = await catAt(fundingAddress);
+    // The list reads cat21-ord's address index, which lists a confirmed cat.
+    mine(1);
+    await waitElectrsSynced();
+
+    await page.goto(`chrome-extension://${extensionId}/index.html#/`);
+    await page.getByTestId(HomePageSelectors.HomePageContainer).waitFor({ state: 'visible' });
+    await expect(page.getByTestId('cat21-list-home-button')).toBeVisible();
+    await expect(page.getByTestId('cat21-mint-home-button')).toBeVisible();
+    await shoot(page, 'home-mit-katzen.png');
+
+    await page.getByTestId('cat21-list-home-button').click();
+    const catRow = page.getByTestId(`cat21-list-cat-id-${catId}`);
+    await expect
+      .poll(
+        async () => {
+          if (await catRow.isVisible().catch(() => false)) return true;
+          await page.reload();
+          await page.waitForLoadState('domcontentloaded');
+          return false;
+        },
+        { timeout: 90_000, intervals: [3000], message: 'the cat never appeared in My cats' }
+      )
+      .toBe(true);
+    await expect(page.getByTestId('cat21-list-rows')).toBeVisible();
+    await shoot(page, 'meine-katzen-liste.png');
+
+    await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-agent-policy`);
+    await page.getByTestId('cat21-agent-policy-form').waitFor({ state: 'visible' });
+    await expect(page.getByTestId('cat21-agent-policy-save')).toBeVisible();
+    await shoot(page, 'agent-policy.png');
+  });
+
+  test('transfer and buy with an asset notice: the only covering coin carries a rare sat', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+    await installRegtestRoutes(context, newCapture());
+    const { fundingAddress, ordinalsAddress } = await signInFresh(page, extensionId, m =>
+      onboardingPage.signInExistingUser(m)
+    );
+    await seedRareSatCoin(fundingAddress);
+    const { transfer, buy } = await catsToTradeFrom(ordinalsAddress);
+
+    await openDialog(page, extensionId, 'cat21-transfer-confirm', transfer);
+    await expectAssetNotice(page);
+    await shoot(page, 'confirm-transfer-asset-notice-raresat.png');
+
+    await openDialog(page, extensionId, 'cat21-buy-confirm', buy);
+    await expectAssetNotice(page);
+    await shoot(page, 'confirm-buy-asset-notice-raresat.png');
+  });
+
+  test('transfer and buy without a notice, with the picker open, then the bid posted', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+    await installRegtestRoutes(context, newCapture());
+    const { fundingAddress, ordinalsAddress } = await signInFresh(page, extensionId, m =>
+      onboardingPage.signInExistingUser(m)
+    );
+    // A clean coin and a rare-sat coin both cover: no notice, two picker rows.
+    await seedRareSatCoin(fundingAddress);
+    const cleanTxid = fundAddress(fundingAddress, 0.001);
+    mine(1);
+    await waitElectrsSynced();
+    const cleanVout = (await getEsploraTx(cleanTxid)).vout.findIndex(
+      o => o.scriptpubkey_address === fundingAddress
+    );
+    expect(cleanVout).toBeGreaterThanOrEqual(0);
+    await waitOutputIndexed(cleanTxid, cleanVout);
+    await waitOutpointClassifiedClean(`${cleanTxid}:${cleanVout}`);
+    const { transfer, buy } = await catsToTradeFrom(ordinalsAddress);
+
+    await openDialog(page, extensionId, 'cat21-transfer-confirm', transfer);
+    await expectNoNotice(page);
+    await shoot(page, 'confirm-transfer-ohne-hinweis.png');
+    await openPicker(page);
+    await shoot(page, 'confirm-transfer-picker-offen.png');
+    // Pick the other coin here. The buy dialog below must start from the SDK's
+    // own choice again: a pick belongs to the dialog it was made in.
+    const otherRow = page
+      .getByTestId('cat21-funding-picker-row')
+      .filter({ hasNot: page.getByTestId('cat21-funding-picker-recommended') });
+    await otherRow.getByTestId('cat21-funding-picker-pick').click();
+    await expect(otherRow).toHaveAttribute('data-selected', 'true');
+
+    await openDialog(page, extensionId, 'cat21-buy-confirm', buy);
+    await expectNoNotice(page);
+    await shoot(page, 'confirm-buy-ohne-hinweis.png');
+    await openPicker(page);
+    await shoot(page, 'confirm-buy-picker-offen.png');
+
+    // The bid goes out: the acknowledgement replaces the dialog.
+    await approveUntil(page, 'cat21-bid-posted');
+    await shoot(page, 'erfolg-buy-gebot-gesendet.png');
+  });
+
+  test('a listing published to the Bazaar', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+    await installRegtestRoutes(context, newCapture());
+    const { fundingAddress, ordinalsAddress } = await signInFresh(page, extensionId, m =>
+      onboardingPage.signInExistingUser(m)
+    );
+    const catId = await catAt(ordinalsAddress);
+
+    await openDialog(page, extensionId, 'cat21-create-offer-confirm', {
+      catId,
+      priceSats: PRICE_SATS,
+      paymentAddress: fundingAddress,
+    });
+    await approveUntil(page, 'bazaar-publish-done');
+    await shoot(page, 'erfolg-listing-veroeffentlicht.png');
+  });
+});
