@@ -6,6 +6,8 @@ import {
   describeTxFailure,
 } from 'ordpool-sdk/core';
 
+import { truncateMiddle } from './cat21-funding-notice.model';
+
 /** One sentence per SDK funding-block cause. None is a lack of funds. */
 const FUNDING_BLOCK_COPY: Record<ExpertRequiredCause, string> = {
   'unknown-content':
@@ -97,6 +99,19 @@ function copyForCode(copy: Record<string, string>, haystack: string): string | n
 }
 
 /**
+ * The full address an allowlist refusal names (`counterparty-not-allowed:
+ * <address>`, the policy gate's detail), for the dialog to show in full on
+ * hover: the list matches exactly, so the person needs the whole string. Null
+ * when the refusal names none (missing parties) or names a script that is no
+ * address (`script:<hex>`), which no list entry can match.
+ */
+export function refusedAllowlistAddress(detail: string | undefined): string | null {
+  const refused = /counterparty-not-allowed: (\S+)/u.exec(detail ?? '')?.[1];
+  if (refused == null || refused.startsWith('(') || refused.startsWith('script:')) return null;
+  return refused;
+}
+
+/**
  * Turn a Cat21 rpc failure into ONE actionable, second-person sentence a
  * person can act on: "Add funds to your wallet, then try again." never
  * "funding-pick-failed: Insufficient funds".
@@ -184,6 +199,14 @@ export function humanizeCat21Error(
   }
   // The person cancelled: not really an error.
   if (has('user-rejected')) return 'You cancelled this. Start again when you are ready.';
+  // The allowlist names the address it refused; the person adds that one.
+  const refused = refusedAllowlistAddress(detail);
+  if (refused != null) {
+    return `The address ${truncateMiddle(refused)} is not on your allowed list. Add it in settings to continue.`;
+  }
+  if (has('counterparty-not-allowed: script:')) {
+    return 'This action pays an output that is not an address, so your allowed list cannot let it through.';
+  }
   // The SDK's two gates, by the code they report (`reason: detail`): the
   // agent policy (its limits, the allowlist) and the operation gate (an
   // intent's shape, the wallet's own limits, the allowed actions).

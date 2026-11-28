@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { humanizeCat21Error } from './cat21-error-copy';
+import { humanizeCat21Error, refusedAllowlistAddress } from './cat21-error-copy';
 
 describe('humanizeCat21Error', () => {
   it('maps insufficient-funds to an actionable "add funds" step', () => {
@@ -164,8 +164,21 @@ describe('humanizeCat21Error', () => {
 
   it('names each policy refusal as the gate reports it (reason: detail)', () => {
     // mode-resolver's describePolicyDenial: `${reason}: ${detail}`.
+    // The refused address is named, shortened, so the person knows which to add.
     expect(
-      humanizeCat21Error('policy-denied', 'counterparty-not-allowed: bcrt1qnq7x0example')
+      humanizeCat21Error(
+        'policy-denied',
+        'counterparty-not-allowed: bcrt1qgg9xq4u8dmyl7jzgkh3ew0rv0frwsn55pn38v'
+      )
+    ).toBe(
+      'The address bcrt1qgg…n55pn38v is not on your allowed list. Add it in settings to continue.'
+    );
+    // An action whose parties are missing names none.
+    expect(
+      humanizeCat21Error(
+        'policy-denied',
+        'counterparty-not-allowed: (missing counterparty address)'
+      )
     ).toBe('This address is not on your allowed list. Add it in settings to continue.');
     expect(humanizeCat21Error('policy-denied', 'spend-above-daily-cap: 15000 + 9000 > 20000')).toBe(
       'This is over your daily spending limit. Raise it in settings, or try again tomorrow.'
@@ -196,6 +209,22 @@ describe('humanizeCat21Error', () => {
     ).toBe('This offer could not be read. Ask the seller for a fresh link.');
     expect(humanizeCat21Error('intent-invariant-violated', 'recipient-wrong-network: tb1q')).toBe(
       'This address is for another Bitcoin network. Check it and try again.'
+    );
+  });
+
+  it('reads the full refused address for the hover, and none for a script or a missing party', () => {
+    expect(
+      refusedAllowlistAddress('counterparty-not-allowed: 1BoatSLRHtKNngkdXEeobR76b53LETtpyT')
+    ).toBe('1BoatSLRHtKNngkdXEeobR76b53LETtpyT');
+    expect(refusedAllowlistAddress('counterparty-not-allowed: script:6a0401020304')).toBeNull();
+    expect(
+      refusedAllowlistAddress('counterparty-not-allowed: (missing counterparty address)')
+    ).toBeNull();
+    expect(refusedAllowlistAddress('spend-above-action-cap: 2 > 1')).toBeNull();
+    expect(
+      humanizeCat21Error('policy-denied', 'counterparty-not-allowed: script:6a0401020304')
+    ).toBe(
+      'This action pays an output that is not an address, so your allowed list cannot let it through.'
     );
   });
 

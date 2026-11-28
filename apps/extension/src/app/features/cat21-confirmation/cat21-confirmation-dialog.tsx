@@ -90,6 +90,8 @@ interface Cat21ConfirmationDialogProps {
    * retry by clicking approve again.
    */
   submitError?: string | null;
+  /** The full value the error names in short (a refused address), on hover. */
+  submitErrorTitle?: string | null;
 }
 
 /**
@@ -118,6 +120,7 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
     onReject,
     isSubmitting,
     submitError,
+    submitErrorTitle,
   } = props;
   return (
     <Content>
@@ -210,7 +213,9 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
         {costLine}
         {fundingNotice}
         {submitError ? (
-          <ErrorLabel data-testid="cat21-confirmation-error">{submitError}</ErrorLabel>
+          <ErrorLabel data-testid="cat21-confirmation-error" title={submitErrorTitle ?? undefined}>
+            {submitError}
+          </ErrorLabel>
         ) : null}
         <ButtonRow flexDirection="row" pt="space.05">
           <Button

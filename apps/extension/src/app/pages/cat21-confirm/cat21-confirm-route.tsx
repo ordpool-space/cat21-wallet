@@ -25,7 +25,10 @@ import {
   formatCostSats,
   tipHoldsApprove,
 } from '@app/features/cat21-confirmation/cat21-cost-line.model';
-import { humanizeCat21Error } from '@app/features/cat21-confirmation/cat21-error-copy';
+import {
+  humanizeCat21Error,
+  refusedAllowlistAddress,
+} from '@app/features/cat21-confirmation/cat21-error-copy';
 import { Cat21FundingNotice } from '@app/features/cat21-confirmation/cat21-funding-notice';
 import {
   type FundingCandidate,
@@ -96,6 +99,8 @@ function Cat21ConfirmRoute() {
   const navigate = useNavigate();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The full address a refusal names, shown on hover over the error line.
+  const [errorTitle, setErrorTitle] = useState<string | null>(null);
   // Set on a successful `cat21_buy` (Path 2). The service already POSTed
   // the bid to the Bazaar; this renders the "bid posted" acknowledgement
   // instead of silently navigating away.
@@ -291,6 +296,7 @@ function Cat21ConfirmRoute() {
   function confirm(action: DeclaredCat21Intent) {
     setIsSubmitting(true);
     setError(null);
+    setErrorTitle(null);
     void (async () => {
       const result = await runService(action);
       setIsSubmitting(false);
@@ -335,6 +341,7 @@ function Cat21ConfirmRoute() {
       // not a crash, so the Approve button stays live for a retry. A funding
       // block's copy follows its structured cause, not the SDK's wording.
       setError(humanizeCat21Error(reason, detail, funding?.cause));
+      setErrorTitle(refusedAllowlistAddress(detail));
     })();
   }
 
@@ -637,6 +644,7 @@ function Cat21ConfirmRoute() {
       approveDisabled={approveDisabled}
       isSubmitting={isSubmitting}
       submitError={error}
+      submitErrorTitle={errorTitle}
       onApprove={() => confirm(declared)}
       onReject={() => {
         if (urlRequest.status === 'ready') {
