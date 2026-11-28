@@ -69,24 +69,26 @@ export interface FundingPickerSource {
 }
 
 /**
- * The coin the confirm route pins into execution.
+ * The coin the confirm route pins into execution: the coin the preview showed,
+ * so the coin spent is the coin shown.
  *
  * - An `asset-notice` coin, the one the human was shown WITH the assets it
- *   carries, because pinning is what lets execution spend an asset coin
+ *   carries; pinning is what lets execution spend an asset coin
  *   (`'after-notice'`).
- * - A `ready` coin only when the human picked a coin in the picker
- *   (`picked`): execution then spends that coin and not the one it would
- *   choose itself.
+ * - A `ready` coin, the SDK's own choice or the one the human picked in the
+ *   picker. The pin carries what the preview saw on it (clean), so a coin on
+ *   which the click-time scan finds more is refused (`contents-changed`), and
+ *   a coin gone from the set by the click is refused too: both deny
+ *   `funding-selection-changed` before anything is signed.
  *
- * Every other state pins nothing, so execution runs under the `'refuse'`
- * policy: a clean coin is auto-selected and an asset coin is refused.
+ * Every other state pins nothing (no coin was resolved), so execution runs
+ * under the `'refuse'` policy: a clean coin is auto-selected and an asset coin
+ * is refused.
  */
 export function fundingPreviewCoin(
-  state: FundingPreviewState,
-  picked: boolean
+  state: FundingPreviewState
 ): (CoreFundingUtxo & FundingPinContent) | null {
-  if (state.status === 'asset-notice') return state.fundingUtxo;
-  if (state.status === 'ready' && picked) return state.fundingUtxo;
+  if (state.status === 'asset-notice' || state.status === 'ready') return state.fundingUtxo;
   return null;
 }
 

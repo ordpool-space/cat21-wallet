@@ -224,13 +224,15 @@ function Cat21ConfirmRoute() {
 
   async function runService(action: DeclaredCat21Intent): Promise<Cat21RpcResult> {
     const service = new Cat21RpcService(deps);
-    // mint, transfer and buy pin the asset coin the notice named and the human
-    // confirmed, and the coin the human picked in the picker, so execution
-    // spends exactly that coin. On a dropped pin the service denies
-    // `funding-selection-changed` and nothing is signed. Every other preview
-    // state (ready without a pick, blocked, autonomous) pins nothing, so the
-    // service runs under the `'refuse'` policy, which refuses any asset coin.
-    const previewCoin = fundingPreviewCoin(fundingState, pickedCoin != null);
+    // mint, transfer and buy pin the coin the preview showed (the asset coin
+    // the notice named, the SDK's choice or the human's pick), so execution
+    // spends exactly that coin, the one the cost line describes. On a dropped
+    // pin (gone from the set, or carrying more than shown) the service denies
+    // `funding-selection-changed` and nothing is signed; the fresh set that
+    // execution read then re-runs the preview. Every other preview state
+    // (blocked, insufficient, autonomous) pins nothing, so the service runs
+    // under the `'refuse'` policy, which refuses any asset coin.
+    const previewCoin = fundingPreviewCoin(fundingState);
     // The declared action, exhaustively: a sixth action is a compile error here.
     switch (action.kind) {
       case 'mint':

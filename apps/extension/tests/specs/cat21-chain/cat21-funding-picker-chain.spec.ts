@@ -67,6 +67,20 @@ async function fundCleanCoin(address: string, amountBtc: number): Promise<string
   return `${txid}:${vout}`;
 }
 
+/**
+ * The outpoint of the coin the dialog's cost line says it pays from, or null
+ * while there is no line. Opens Details when it is closed (the line remounts
+ * whenever the preview runs again).
+ */
+async function paidFrom(page: Page): Promise<string | null> {
+  const toggle = page.getByTestId('cat21-cost-details-toggle');
+  if ((await toggle.count()) === 0) return null;
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  const coin = page.getByTestId('cat21-cost-paid-from');
+  if ((await coin.count()) === 0) return null;
+  return coin.getAttribute('title');
+}
+
 function pickerRow(page: Page, outpoint: string) {
   return page.locator(`[data-testid="cat21-funding-picker-row"][data-outpoint="${outpoint}"]`);
 }
@@ -166,6 +180,48 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     await expect(page.getByTestId('cat21-funding-picker-row')).toHaveCount(2);
     await expect(pickerRow(page, first)).toBeVisible();
     await expect(pickerRow(page, second)).toBeVisible();
+  });
+
+  test('a coin spent by another dialog since the preview is refused, not spent again', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    const capture = newCapture();
+    await installRegtestRoutes(context, capture);
+
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await onboardingPage.signInExistingUser(generateMnemonic(wordlist));
+    await switchToRegtestNetwork(page, extensionId);
+    const fundingAddress = await readReceiveAddress(page, extensionId, 'btc');
+    const recipient = await readReceiveAddress(page, extensionId, 'btc-taproot');
+    // Two clean coins that both cover a mint; best fit recommends the smaller.
+    const small = await fundCleanCoin(fundingAddress, 0.0003);
+    const large = await fundCleanCoin(fundingAddress, 0.001);
+
+    // Dialog B previews the small coin and waits.
+    const second = await context.newPage();
+    await second.goto(`chrome-extension://${extensionId}/index.html`);
+    await openMintDialog(second, extensionId, recipient);
+    await expect.poll(() => paidFrom(second), { timeout: 30_000 }).toBe(small);
+
+    // Dialog A spends that same coin.
+    await openMintDialog(page, extensionId, recipient);
+    const firstMint = await approveUntilBroadcast(page, capture);
+    const firstTx = await getEsploraTx(firstMint);
+    expect(firstTx.vin.map(input => `${input.txid}:${input.vout}`)).toEqual([small]);
+
+    // Dialog B still shows the spent coin. Its click reads the set fresh, finds
+    // the pinned coin gone, and refuses: nothing is signed or broadcast.
+    const broadcastsBefore = capture.txids.length;
+    await second.getByTestId('cat21-confirmation-approve').click();
+    await expect(second.getByTestId('cat21-confirmation-error')).toHaveText(
+      'The funding coin changed since you reviewed it. Check the details and approve again.'
+    );
+    expect(capture.txids.length).toBe(broadcastsBefore);
+    // The preview runs again on the fresh set: it now pays from the large coin.
+    await expect.poll(() => paidFrom(second), { timeout: 30_000 }).toBe(large);
   });
 
   test('the picker names what a coin carries and marks the recommended coin', async ({

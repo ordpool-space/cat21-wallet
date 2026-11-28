@@ -3,6 +3,11 @@ import * as btc from '@scure/btc-signer';
 import { CAT21_POSTAGE_SATS, type UtxoClassification, getDummyKeypair } from 'ordpool-sdk/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  type FundingPreviewState,
+  fundingPreviewCoin,
+} from '@app/features/cat21-confirmation/cat21-funding-notice.model';
+
 import type { Cat21OfferValidation } from './builders/accept-offer-validator';
 import {
   BroadcastResult,
@@ -17,6 +22,7 @@ import type {
   Cat21CreateOfferIntent,
   Cat21Intent,
   Cat21MintIntent,
+  Cat21RpcResult,
   Cat21TransferIntent,
 } from './types';
 
@@ -176,6 +182,20 @@ function spentTxids(psbt: Uint8Array): string[] {
     if (txid) txids.push(hex.encode(txid));
   }
   return txids;
+}
+
+/** Runs one of the three funding actions with the coin the dialog pinned. */
+function runFunded(
+  service: Cat21RpcService,
+  kind: 'mint' | 'transfer' | 'buy',
+  pin: ReturnType<typeof fundingPreviewCoin>
+): Promise<Cat21RpcResult> {
+  const run = {
+    mint: () => service.mint(makeIntent(), 'popup', pin),
+    transfer: () => service.transfer(makeTransferIntent(), 'popup', pin),
+    buy: () => service.buy(makeBuyIntent(), 'popup', pin),
+  };
+  return run[kind]();
 }
 
 function makeDeps(overrides: Partial<Cat21RpcDeps> = {}): SpyDeps {
@@ -415,6 +435,38 @@ describe('Cat21RpcService.mint', () => {
       }
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
     });
+
+    // The seam between the dialog and the service: the dialog pins the coin a
+    // ready preview showed, annotated clean (`fundingPreviewCoin`). If the coin
+    // carries assets by the click, every funding action refuses it before
+    // signing; the pin never lets an unshown asset be spent.
+    it.each(['mint', 'transfer', 'buy'] as const)(
+      "MANUAL %s: a ready preview's clean pin on a coin that now carries assets is refused, never signed",
+      async kind => {
+        const readyPreview: FundingPreviewState = {
+          status: 'ready',
+          assets: null,
+          fundingUtxo: { ...FUNDING_COIN, bucket: 'clean' },
+          cause: null,
+          picker: { candidates: [], recommended: null, candidateFees: [], droppedSelection: null },
+          costs: { vsize: 200, feeSats: 1_000, changeSats: null, catSats: null },
+        };
+        const pin = fundingPreviewCoin(readyPreview);
+        expect(pin).toMatchObject({ txid: FUNDING_COIN.txid, bucket: 'clean' });
+        deps = makeDeps({ classifyOutpoint: vi.fn(() => Promise.resolve(NAMED_ASSETS)) });
+        service = new Cat21RpcService(deps);
+        const result = await runFunded(service, kind, pin);
+        expect(result).toMatchObject({
+          ok: false,
+          value: {
+            reason: 'funding-selection-changed',
+            fundingSelectionChanged: { droppedSelection: { reason: 'contents-changed' } },
+          },
+        });
+        expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+        expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+      }
+    );
 
     it('MANUAL: proceeds on the previewed named-asset coin (notice-and-proceed)', async () => {
       // The dialog previewed asset-notice, named the assets and hands that coin

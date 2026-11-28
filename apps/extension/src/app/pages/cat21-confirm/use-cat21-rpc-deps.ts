@@ -133,6 +133,11 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
   const accountKey = accountIdToSliceKey(currentAccount);
   const bitcoinClient = useBitcoinClient();
   const utxoQuery = useCurrentNativeSegwitUtxos();
+  // The funding pick reads the set as the network has it at that moment (see
+  // `spendableUtxos`). Held in a ref so the deps object stays stable: the
+  // read function is a new closure every render.
+  const readFreshUtxosRef = useRef(utxoQuery.readFreshUtxos);
+  readFreshUtxosRef.current = utxoQuery.readFreshUtxos;
 
   // Pre-fetch the cat the popup is about to act on. The service-side
   // `resolveCatUtxo` is synchronous by contract (the rpc-service spec
@@ -247,11 +252,15 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
       // list. The SDK core does its own content-checked selection + fee
       // over this — the wallet no longer size-heuristic-picks. Native
       // segwit needs no `transactionHex` (witnessUtxo suffices).
-      spendableUtxos: (_address: string): Promise<CoreFundingUtxo[]> => {
-        const available = utxoQuery.isLoading ? [] : utxoQuery.utxos.available;
-        return Promise.resolve(
-          available.map(u => ({ txid: u.txid, vout: u.vout, value: u.value }))
-        );
+      // Read fresh at every pick, the preview's and the click's: a coin spent
+      // since the dialog opened (another dialog's broadcast) is then gone from
+      // the set, so a pinned coin that vanished is refused
+      // (`funding-selection-changed`) instead of being spent a second time,
+      // which with RBF would replace our own pending transaction. A failed read
+      // rejects, and the action fails with it.
+      spendableUtxos: async (_address: string): Promise<CoreFundingUtxo[]> => {
+        const utxos = await readFreshUtxosRef.current();
+        return utxos.available.map(u => ({ txid: u.txid, vout: u.vout, value: u.value }));
       },
       // Four-class funding-safety scan — the last line of defence in autonomous
       // mode (no confirmation dialog). The SDK's `classifyOutpoint` merges the
@@ -394,8 +403,6 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
     networkLabel,
     accountKey,
     bitcoinClient,
-    utxoQuery.utxos,
-    utxoQuery.isLoading,
     signBitcoinTx,
     addMissingTapInternalKeys,
     getAssumedSigningConfig,

@@ -337,23 +337,22 @@ describe('fundingPreviewCoin', () => {
 
   it('pins the asset-notice coin, the one the human was shown with its assets', () => {
     expect(
-      fundingPreviewCoin(
-        {
-          status: 'asset-notice',
-          assets: null,
-          fundingUtxo: coin,
-          cause: null,
-          picker: NO_PICKER,
-          costs: NO_COSTS,
-        },
-        false
-      )
+      fundingPreviewCoin({
+        status: 'asset-notice',
+        assets: null,
+        fundingUtxo: coin,
+        cause: null,
+        picker: NO_PICKER,
+        costs: NO_COSTS,
+      })
     ).toBe(coin);
   });
 
-  it('does NOT pin a ready coin, so a later asset finding on it is refused, not spent', () => {
-    // A pin lets execution spend the coin whatever a click-time scan says; a
-    // clean preview named nothing, so the `'refuse'` policy must decide.
+  it('pins a ready coin, the one the preview showed; a later asset finding on it is refused, not spent', () => {
+    // The pin carries what the preview saw on the coin (clean). A click-time
+    // scan that finds more drops the pin as `contents-changed` and the service
+    // denies before signing: cat21-rpc.service.spec.ts, "a BARE pin (outpoint
+    // only) of an asset coin is refused contents-changed, never signed".
     const state: FundingPreviewState = {
       status: 'ready',
       assets: null,
@@ -362,7 +361,7 @@ describe('fundingPreviewCoin', () => {
       picker: NO_PICKER,
       costs: NO_COSTS,
     };
-    expect(fundingPreviewCoin(state, false)).toBeNull();
+    expect(fundingPreviewCoin(state)).toBe(coin);
   });
 
   it('pins a ready coin the human picked, so execution spends that coin and not its own choice', () => {
@@ -374,28 +373,25 @@ describe('fundingPreviewCoin', () => {
       picker: NO_PICKER,
       costs: NO_COSTS,
     };
-    expect(fundingPreviewCoin(state, true)).toBe(coin);
+    expect(fundingPreviewCoin(state)).toBe(coin);
   });
 
   it('returns null when the preview has no pick (blocked) or is not a preview state', () => {
     // Blocked / insufficient previews resolved no coin.
     expect(
-      fundingPreviewCoin(
-        {
-          status: 'expert-required',
-          assets: null,
-          fundingUtxo: null,
-          cause: null,
-          picker: NO_PICKER,
-          costs: NO_COSTS,
-        },
-        true
-      )
+      fundingPreviewCoin({
+        status: 'expert-required',
+        assets: null,
+        fundingUtxo: null,
+        cause: null,
+        picker: NO_PICKER,
+        costs: NO_COSTS,
+      })
     ).toBeNull();
     // The non-MintStatus states carry no coin, so a caller pins nothing.
-    expect(fundingPreviewCoin({ status: 'not-applicable' }, true)).toBeNull();
-    expect(fundingPreviewCoin({ status: 'loading' }, true)).toBeNull();
-    expect(fundingPreviewCoin({ status: 'error' }, true)).toBeNull();
+    expect(fundingPreviewCoin({ status: 'not-applicable' })).toBeNull();
+    expect(fundingPreviewCoin({ status: 'loading' })).toBeNull();
+    expect(fundingPreviewCoin({ status: 'error' })).toBeNull();
   });
 });
 

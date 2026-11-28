@@ -398,14 +398,16 @@ export class Cat21RpcService {
     intent: Cat21MintIntent,
     transport: Cat21Transport,
     /**
-     * The asset coin the manual pre-approve notice named and the human
-     * confirmed (see `fundingSelection`). Pinned into `executeMint` so
-     * execution spends exactly that coin; if it is gone, no longer covers, or
-     * now carries anything the notice did not name (`contents-changed`), the SDK
-     * throws `FundingSelectionChangedError` BEFORE signing rather than
-     * substituting another coin the user never saw. Omitted or `null` means the
-     * `'refuse'` policy: an asset coin is refused. Only the manual confirm route
-     * supplies it; autonomous has no preview, so it pins nothing.
+     * The coin the manual pre-approve preview showed (see `fundingSelection`):
+     * the asset coin the notice named, the SDK's own choice, or the coin the
+     * human picked, each with what the preview saw on it. Pinned into
+     * `executeMint` so execution spends exactly that coin; if it is gone, no
+     * longer covers, or now carries anything the preview did not show
+     * (`contents-changed`), the SDK throws `FundingSelectionChangedError`
+     * BEFORE signing rather than substituting another coin the user never saw.
+     * Omitted or `null` means the `'refuse'` policy: an asset coin is refused.
+     * Only the manual confirm route supplies it; autonomous has no preview, so
+     * it pins nothing.
      */
     selectedFundingUtxo?: FundingPinCoin | null
   ): Promise<Cat21RpcResult> {
@@ -463,8 +465,8 @@ export class Cat21RpcService {
     intent: Cat21TransferIntent,
     transport: Cat21Transport,
     /**
-     * The asset fee coin the manual pre-approve notice named and the human
-     * confirmed; same contract as `mint`'s pin. Only the manual confirm route
+     * The fee coin the manual pre-approve preview showed; same contract as
+     * `mint`'s pin. Only the manual confirm route
      * supplies it; autonomous has no preview, so it pins nothing.
      */
     selectedFundingUtxo?: FundingPinCoin | null
@@ -702,8 +704,8 @@ export class Cat21RpcService {
     intent: Cat21BuyIntent,
     transport: Cat21Transport,
     /**
-     * The asset buyer coin the manual pre-approve notice named and the human
-     * confirmed; same contract as `mint`'s pin. Only the manual confirm
+     * The buyer coin the manual pre-approve preview showed; same contract as
+     * `mint`'s pin. Only the manual confirm
      * route supplies it; autonomous has no preview, so it pins nothing.
      */
     selectedFundingUtxo?: FundingPinCoin | null
@@ -987,12 +989,14 @@ export function resolveWalletFundingTopology(
  * `asset-notice` for both). Whether that coin may be SPENT is the SDK's
  * `assetSpend` policy:
  *   - `'after-notice'` only on the manual path, together with the coin the
- *     pre-approve notice named WITH its assets, pinned (its bucket and assets
- *     ride along, so the SDK refuses it with `contents-changed` if it now
- *     carries anything the notice did not name).
+ *     pre-approve preview showed, pinned: the asset coin the notice named WITH
+ *     its assets, or a clean coin (the SDK's choice or the human's pick). Its
+ *     bucket and assets ride along, so the SDK refuses it with
+ *     `contents-changed` if it now carries anything the preview did not show;
+ *     a clean pin is therefore never spent once it carries assets.
  *   - `'refuse'` everywhere else: autonomous (no owner opt-in for spending
- *     asset coins exists, HQ), and a manual click whose preview named no coin
- *     (ready, insufficient). An asset coin then throws
+ *     asset coins exists, HQ), and a manual click whose preview resolved no
+ *     coin (insufficient, blocked). An asset coin then throws
  *     `AssetSpendNotPermittedError` before anything is signed; a clean coin is
  *     still auto-selected.
  */

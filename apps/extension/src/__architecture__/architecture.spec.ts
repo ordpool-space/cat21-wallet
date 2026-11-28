@@ -1501,10 +1501,13 @@ describe('funding-safety notice — the manual pre-approve funding preview', () 
 
   it('the confirm route pins the previewed coin into mint, transfer AND buy', () => {
     const src = read(join(REPO_ROOT, ROUTE));
-    // A picked coin is pinned too, so execution spends the coin the person chose.
-    expect(src).toMatch(
-      /const previewCoin = fundingPreviewCoin\(fundingState, pickedCoin != null\)/
-    );
+    // The coin the preview showed, picked or the SDK's own choice, is pinned,
+    // so execution spends the coin the dialog and its cost line name.
+    expect(src).toMatch(/const previewCoin = fundingPreviewCoin\(fundingState\)/);
+    // The funding pick reads the set fresh, so a pinned coin that vanished
+    // since the preview is refused instead of being spent again.
+    const deps = read(join(EXTENSION_ROOT, 'src/app/pages/cat21-confirm/use-cat21-rpc-deps.ts'));
+    expect(deps).toContain('const utxos = await readFreshUtxosRef.current();');
     expect(src).toMatch(/service\.buy\(action\.intent,\s*transport,\s*previewCoin\)/);
     expect(src).toMatch(/service\.transfer\(action\.intent,\s*transport,\s*previewCoin\)/);
     expect(src).toMatch(/service\.mint\(action\.intent,\s*transport,\s*previewCoin\)/);

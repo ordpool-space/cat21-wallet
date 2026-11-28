@@ -195,7 +195,7 @@ describe('simulateFundingPreview', () => {
         previewDeps([asset], () => Promise.resolve(NAMED)),
         null
       );
-      expect(fundingPreviewCoin(state, false)).toMatchObject({
+      expect(fundingPreviewCoin(state)).toMatchObject({
         txid: asset.txid,
         bucket: 'assets',
         assets: { inscriptionIds: [INSCRIPTION_ID] },
@@ -343,11 +343,11 @@ describe('simulateFundingPreview', () => {
     if (!picked) throw new Error('expected the large coin among the candidates');
     const state = await simulateFundingPreview(MINT, previewDeps([large, small]), picked);
     expect(state).toMatchObject({ status: 'ready', fundingUtxo: { txid: large.txid } });
-    expect(fundingPreviewCoin(state, true)).toMatchObject({ txid: large.txid, bucket: 'clean' });
+    expect(fundingPreviewCoin(state)).toMatchObject({ txid: large.txid, bucket: 'clean' });
     const picker = describeFundingPicker(state);
     expect(picker?.rows.find(r => r.selected)?.outpoint).toBe(outpointOf(large));
-    // Without the pick flag a ready coin is not pinned: the SDK chooses again.
-    expect(fundingPreviewCoin(state, false)).toBeNull();
+    // Without a pick the SDK's own choice is the coin shown, and it is pinned too.
+    expect(fundingPreviewCoin(first)).toMatchObject({ txid: small.txid, bucket: 'clean' });
   });
 
   it('PICKER, ONE-ADDRESS wallet: blocked until a named-asset coin is picked, then a notice names it and Approve is live', async () => {
@@ -380,7 +380,7 @@ describe('simulateFundingPreview', () => {
     const notice = describeFundingNotice(state);
     expect(notice.kind).toBe('assets');
     expect(isApproveBlocked(notice)).toBe(false);
-    expect(fundingPreviewCoin(state, true)).toMatchObject({
+    expect(fundingPreviewCoin(state)).toMatchObject({
       txid: asset.txid,
       bucket: 'assets',
       assets: { inscriptionIds: [INSCRIPTION_ID] },

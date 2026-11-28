@@ -56,6 +56,9 @@ export function useCat21FundingPreview(
       fundingSetKey,
     ],
     enabled: applies && !fundingLoading && !catLoading,
+    // Each run reads the coin set from the network; a window focus is no
+    // reason to read it again.
+    refetchOnWindowFocus: false,
     queryFn: (): Promise<FundingPreviewState> =>
       intent
         ? simulateFundingPreview(intent, deps, selection)
