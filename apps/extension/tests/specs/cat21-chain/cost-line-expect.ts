@@ -23,7 +23,12 @@ export function usdAtFixturePrice(sats: number): number {
  * fixture's dollar price, the size, and behind Details the parts, which add up
  * to the total, each with its dollar value.
  */
-export async function expectCostLine(page: Page, partTestIds: string[]): Promise<void> {
+export async function expectCostLine(
+  page: Page,
+  partTestIds: string[],
+  /** The button's action, e.g. "Mint for"; it names the total too. */
+  approveAction: string
+): Promise<void> {
   // The fiat half appears once the price has loaded; wait for it, not only
   // for the line.
   const withFiat = /^[\d ]+ sat \(\$[\d,]+\.\d{2}\)$/u;
@@ -35,6 +40,9 @@ export async function expectCostLine(page: Page, partTestIds: string[]): Promise
   expect(youPayText.startsWith('You pay ')).toBe(true);
   const [totalSats, totalUsd] = parseAmount(youPayText.slice('You pay '.length));
   expect(totalUsd).toBe(usdAtFixturePrice(totalSats));
+  await expect(page.getByTestId('cat21-confirmation-approve')).toHaveText(
+    `${approveAction} ${totalSats.toLocaleString('en-US').replace(/,/gu, ' ')} sat`
+  );
   await expect(page.getByTestId('cat21-cost-vsize')).toHaveText(/^[1-9][\d ]* vB$/u);
 
   await page.getByTestId('cat21-cost-details-toggle').click();
@@ -57,11 +65,31 @@ export async function expectCostLine(page: Page, partTestIds: string[]): Promise
  * The line of a listing or an accept: what the person gets in sats and in the
  * fixture's dollar price, and no size (they pay nothing).
  */
-export async function expectProceedsLine(page: Page, youGetSats: number): Promise<void> {
+export async function expectProceedsLine(
+  page: Page,
+  youGetSats: number,
+  /** The button's action, "List for" or "Accept for". */
+  approveAction: string
+): Promise<void> {
   const youGet = page.getByTestId('cat21-proceeds-you-get');
   await expect(youGet).toHaveText(/^You get [\d ]+ sat \(\$[\d,]+\.\d{2}\)$/u, { timeout: 30_000 });
   const [sats, usd] = parseAmount(((await youGet.textContent()) ?? '').slice('You get '.length));
   expect(sats).toBe(youGetSats);
   expect(usd).toBe(usdAtFixturePrice(sats));
+  await expect(page.getByTestId('cat21-confirmation-approve')).toHaveText(
+    `${approveAction} ${youGetSats.toLocaleString('en-US').replace(/,/gu, ' ')} sat`
+  );
   await expect(page.getByTestId('cat21-cost-vsize')).toHaveCount(0);
+}
+
+/**
+ * Opens the coin list from "Change" beside the coin the cost line pays from
+ * (Details opened first when closed), and waits for its rows.
+ */
+export async function openCoinList(page: Page): Promise<void> {
+  const details = page.getByTestId('cat21-cost-details-toggle');
+  await details.waitFor({ state: 'visible', timeout: 30_000 });
+  if ((await details.getAttribute('aria-expanded')) !== 'true') await details.click();
+  await page.getByTestId('cat21-cost-change-coin').click();
+  await page.getByTestId('cat21-funding-picker-row').first().waitFor({ state: 'visible' });
 }

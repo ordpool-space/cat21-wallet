@@ -136,3 +136,26 @@ export function describeProceedsLine(
   }
   return null;
 }
+
+/**
+ * The approve button's label with the action and its amount (FORM-CONCEPT):
+ * what the person pays for a mint, a transfer and a bid, what they get for a
+ * listing and an accept. Null while that amount is not known yet; the button
+ * then keeps its plain label.
+ */
+export function approveLabelWithAmount(
+  intent: Cat21Intent | undefined,
+  costLine: CostLineModel | null,
+  proceeds: ProceedsLineModel | null
+): string | null {
+  if (intent == null) return null;
+  if (proceeds != null) {
+    if ('priceSats' in intent) return `List for ${formatCostSats(proceeds.youGetSats)}`;
+    if ('expectedPriceSats' in intent) return `Accept for ${formatCostSats(proceeds.youGetSats)}`;
+  }
+  if (costLine == null) return null;
+  if ('bidSats' in intent) return `Place bid for ${formatCostSats(costLine.youPaySats)}`;
+  if ('catId' in intent) return `Send cat for ${formatCostSats(costLine.youPaySats)}`;
+  if ('recipient' in intent) return `Mint for ${formatCostSats(costLine.youPaySats)}`;
+  return null;
+}

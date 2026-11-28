@@ -19,6 +19,7 @@ import { makeCat21ConfirmationCopy } from '@app/features/cat21-confirmation/cat2
 import { Cat21ConfirmationDialog } from '@app/features/cat21-confirmation/cat21-confirmation-dialog';
 import { Cat21CostLine } from '@app/features/cat21-confirmation/cat21-cost-line';
 import {
+  approveLabelWithAmount,
   describeCostLine,
   describeProceedsLine,
 } from '@app/features/cat21-confirmation/cat21-cost-line.model';
@@ -26,6 +27,7 @@ import { humanizeCat21Error } from '@app/features/cat21-confirmation/cat21-error
 import { Cat21FundingNotice } from '@app/features/cat21-confirmation/cat21-funding-notice';
 import {
   type FundingCandidate,
+  coinListOpener,
   describeFundingNotice,
   describeFundingPicker,
   fundingPreviewCoin,
@@ -575,13 +577,27 @@ function Cat21ConfirmRoute() {
             linkForTxid={linkForTxid}
             linkForSat={linkForSat}
             ordBaseUrl={getOrdpoolOrdBasePath()}
+            onChooseCoin={() => setPickerOpen(true)}
           />
         )}
+        {coinListOpener(pickerModel, costLineModel != null, shownNotice) === 'own' &&
+        !pickerOpen ? (
+          <styled.button
+            type="button"
+            onClick={() => setPickerOpen(true)}
+            textStyle="label.02"
+            textDecoration="underline"
+            cursor="pointer"
+            alignSelf="flex-start"
+            data-testid="cat21-funding-choose-coin"
+          >
+            Choose a coin
+          </styled.button>
+        ) : null}
         {pickerModel ? (
           <Cat21FundingPicker
             model={pickerModel}
             open={pickerOpen || pickerModel.mustChoose}
-            onToggle={() => setPickerOpen(!pickerOpen)}
             onPick={pickCoin}
             linkForTxid={linkForTxid}
             linkForSat={linkForSat}
@@ -591,10 +607,13 @@ function Cat21ConfirmRoute() {
       </>
     );
   const approveDisabled = isApproveBlocked(fundingModel);
+  // The button names the action and its amount once the amount is known.
+  const approveLabel =
+    approveLabelWithAmount(intent, costLineModel, proceedsModel) ?? copy.approveButtonLabel;
 
   return (
     <Cat21ConfirmationDialog
-      copy={copy}
+      copy={{ ...copy, approveButtonLabel: approveLabel }}
       catImageSrc={catImageSrc}
       costLine={renderCostLine()}
       fundingNotice={fundingNotice}

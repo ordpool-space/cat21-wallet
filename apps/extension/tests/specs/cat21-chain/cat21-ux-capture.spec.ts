@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { seedDirtyCoin } from 'ordpool-sdk/e2e';
 
 import { test } from '../../fixtures/fixtures';
-import { expectCostLine, expectProceedsLine } from './cost-line-expect';
+import { expectCostLine, expectProceedsLine, openCoinList } from './cost-line-expect';
 import {
   fundAddress,
   getCatIdAtOutput,
@@ -142,13 +142,22 @@ async function expectAssetNotice(page: Page): Promise<void> {
   await notice.waitFor({ state: 'visible', timeout: 30_000 });
   await expect(notice.getByTestId('cat21-funding-notice-asset')).toHaveCount(1);
   await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
+  await expect(notice.getByTestId('cat21-funding-notice-choose-coin')).toHaveText(
+    'Choose another coin'
+  );
+  await expect(page.getByTestId('cat21-funding-picker-row')).toHaveCount(0);
 }
 
-/** The dialog shows no notice and the collapsed picker, Approve live. */
+/** The notice's action opens the coin list. */
+async function expectNoticeOpensCoinList(page: Page): Promise<void> {
+  await page.getByTestId('cat21-funding-notice-choose-coin').click();
+  await expect(page.getByTestId('cat21-funding-picker-row').first()).toBeVisible();
+}
+
+/** The dialog shows no notice, its cost line and a closed coin list, Approve live. */
 async function expectNoNotice(page: Page): Promise<void> {
-  await page
-    .getByTestId('cat21-funding-picker-toggle')
-    .waitFor({ state: 'visible', timeout: 30_000 });
+  await page.getByTestId('cat21-cost-you-pay').waitFor({ state: 'visible', timeout: 30_000 });
+  await expect(page.getByTestId('cat21-funding-picker-row')).toHaveCount(0);
   await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
   await expect(page.getByTestId('cat21-funding-notice')).toHaveCount(0);
   await expect(page.getByTestId('cat21-funding-notice-insufficient')).toHaveCount(0);
@@ -162,9 +171,7 @@ async function expectNoNotice(page: Page): Promise<void> {
  * coin must not carry into this one.
  */
 async function openPicker(page: Page): Promise<void> {
-  const toggle = page.getByTestId('cat21-funding-picker-toggle');
-  await expect(toggle).toHaveText('Change funding coin');
-  await toggle.click();
+  await openCoinList(page);
   await expect(page.getByTestId('cat21-funding-picker-row')).toHaveCount(2);
   const recommended = page
     .getByTestId('cat21-funding-picker-row')
@@ -295,10 +302,12 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     await openDialog(page, extensionId, 'cat21-transfer-confirm', transfer);
     await expectAssetNotice(page);
     await shoot(page, 'confirm-transfer-asset-notice-raresat.png');
+    await expectNoticeOpensCoinList(page);
 
     await openDialog(page, extensionId, 'cat21-buy-confirm', buy);
     await expectAssetNotice(page);
     await shoot(page, 'confirm-buy-asset-notice-raresat.png');
+    await expectNoticeOpensCoinList(page);
   });
 
   test('transfer and buy without a notice, with the picker open, then the bid posted', async ({
@@ -328,7 +337,7 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     await openDialog(page, extensionId, 'cat21-transfer-confirm', transfer);
     await expectNoNotice(page);
     await shoot(page, 'confirm-transfer-ohne-hinweis.png');
-    await expectCostLine(page, ['cat21-cost-part-fee']);
+    await expectCostLine(page, ['cat21-cost-part-fee'], 'Send cat for');
     await shoot(page, 'confirm-transfer-kosten-details.png');
     await openPicker(page);
     await shoot(page, 'confirm-transfer-picker-offen.png');
@@ -343,11 +352,11 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     await openDialog(page, extensionId, 'cat21-buy-confirm', buy);
     await expectNoNotice(page);
     await shoot(page, 'confirm-buy-ohne-hinweis.png');
-    await expectCostLine(page, [
-      'cat21-cost-part-price',
-      'cat21-cost-part-cat',
-      'cat21-cost-part-fee',
-    ]);
+    await expectCostLine(
+      page,
+      ['cat21-cost-part-price', 'cat21-cost-part-cat', 'cat21-cost-part-fee'],
+      'Place bid for'
+    );
     await shoot(page, 'confirm-buy-kosten-details.png');
     await openPicker(page);
     await shoot(page, 'confirm-buy-picker-offen.png');
@@ -380,7 +389,7 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
       priceSats: PRICE_SATS,
       paymentAddress: fundingAddress,
     });
-    await expectProceedsLine(page, PRICE_SATS);
+    await expectProceedsLine(page, PRICE_SATS, 'List for');
     // Details name the cat's own sats, which the sale pays back.
     await page.getByTestId('cat21-proceeds-details-toggle').click();
     await expect(page.getByTestId('cat21-proceeds-cat-sats')).toHaveText(

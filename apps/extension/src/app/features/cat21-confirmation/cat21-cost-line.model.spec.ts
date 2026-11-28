@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { Cat21MintIntent, Cat21TransferIntent } from '@background/cat21/types';
 
 import {
+  approveLabelWithAmount,
   describeCostLine,
   describeProceedsLine,
   formatCostAmount,
@@ -150,5 +151,50 @@ describe('formatCostSats', () => {
   it('groups thousands with a space and names the unit', () => {
     expect(formatCostSats(3_916)).toBe('3 916 sat');
     expect(formatCostSats(546)).toBe('546 sat');
+  });
+});
+
+describe('approveLabelWithAmount', () => {
+  const line = {
+    youPaySats: 1_311,
+    vsize: 153,
+    parts: [],
+    changeSats: 0,
+    paidFrom: { txid: 'aa', vout: 0 },
+  };
+  const CAT_ID = `${'01'.repeat(32)}i0`;
+
+  it('names the action and what the person pays', () => {
+    expect(approveLabelWithAmount(MINT, line, null)).toBe('Mint for 1 311 sat');
+    expect(approveLabelWithAmount(TRANSFER, line, null)).toBe('Send cat for 1 311 sat');
+    const bid = {
+      catId: CAT_ID,
+      catNumber: 7,
+      bidSats: 50_000,
+      sellerPaymentAddress: ADDR,
+      feeRate: 5,
+    };
+    expect(approveLabelWithAmount(bid, line, null)).toBe('Place bid for 1 311 sat');
+  });
+
+  it('names the action and what the person gets', () => {
+    const listing = { catId: CAT_ID, priceSats: 50_000, paymentAddress: ADDR };
+    expect(approveLabelWithAmount(listing, null, { youGetSats: 50_000, catSats: 546 })).toBe(
+      'List for 50 000 sat'
+    );
+    const accept = {
+      offerPsbt: 'aabb',
+      expectedCatId: CAT_ID,
+      expectedPriceSats: 21_000,
+      expectedSellerUtxo: { txid: 'aa'.repeat(32), vout: 0 },
+    };
+    expect(approveLabelWithAmount(accept, null, { youGetSats: 21_500, catSats: null })).toBe(
+      'Accept for 21 500 sat'
+    );
+  });
+
+  it('has no label while the amount is unknown', () => {
+    expect(approveLabelWithAmount(MINT, null, null)).toBeNull();
+    expect(approveLabelWithAmount(undefined, line, null)).toBeNull();
   });
 });

@@ -16,7 +16,6 @@ interface Cat21FundingPickerProps {
    * back the way the person left it.
    */
   open: boolean;
-  onToggle(): void;
   /** The person picked the coin at this outpoint. */
   onPick(outpoint: string): void;
   /** Explorer link for a txid; `null` where the network has no public explorer. */
@@ -63,15 +62,15 @@ function formatSats(sats: number): string {
 /**
  * The coin picker of the confirm dialog (mint, transfer, buy): every covering
  * funding coin with its amount, the fee it would pay, the assets it carries
- * (named and linked) and which one is recommended. Collapsed behind a link
- * while the wallet's own choice may proceed; open on its own when Approve is
- * held until the person picks. Which coin is spent and what may be picked is
+ * (named and linked) and which one is recommended. Closed while the wallet's
+ * own choice may proceed; it opens from "Change" beside the coin the cost line
+ * says it pays from, from the asset notice's action, and on its own when
+ * Approve is held until the person picks. Which coin is spent and what may be picked is
  * decided by the SDK and `describeFundingPicker`; this only renders it.
  */
 export function Cat21FundingPicker({
   model,
   open,
-  onToggle,
   onPick,
   linkForTxid,
   linkForSat,
@@ -90,19 +89,6 @@ export function Cat21FundingPicker({
           {model.dropped}
         </styled.p>
       ) : null}
-      {model.mustChoose ? null : (
-        <styled.button
-          type="button"
-          onClick={onToggle}
-          textStyle="label.02"
-          textDecoration="underline"
-          cursor="pointer"
-          alignSelf="flex-start"
-          data-testid="cat21-funding-picker-toggle"
-        >
-          {open ? 'Hide funding coins' : 'Change funding coin'}
-        </styled.button>
-      )}
       {open ? (
         <Flex direction="column" gap="space.02" role="radiogroup" aria-label="Funding coin">
           {model.rows.map(row => (

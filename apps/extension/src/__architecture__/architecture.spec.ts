@@ -1329,6 +1329,20 @@ describe('funding-safety notice — the manual pre-approve funding preview', () 
     expect(src).toContain('new Cat21RpcService(deps).acceptOfferProceeds(intent)');
     expect(src).toContain('<Cat21ProceedsLine model={proceedsModel} fiat={fiatOf} />');
     expect(src).toContain('costLine={renderCostLine()}');
+    // The button names the action and its amount; the coin list opens from
+    // the cost line's "Change", the notice's action, and on its own when held.
+    expect(src).toMatch(
+      /approveLabelWithAmount\(intent, costLineModel, proceedsModel\) \?\? copy\.approveButtonLabel/
+    );
+    expect(src).toContain('copy={{ ...copy, approveButtonLabel: approveLabel }}');
+    expect(src).toContain('onChooseCoin={() => setPickerOpen(true)}');
+    // Where neither "Change" nor the notice action exists, the dialog's own
+    // "Choose a coin" keeps the list reachable.
+    expect(src).toMatch(
+      /coinListOpener\(pickerModel, costLineModel != null, shownNotice\) === 'own' &&\s*!pickerOpen/
+    );
+    expect(src).toContain('data-testid="cat21-funding-choose-coin"');
+    expect(src).toContain('open={pickerOpen || pickerModel.mustChoose}');
     expect(src).toContain('const fundingUtxos = useFreshFundingUtxos();');
     expect(src).toContain('const fundingQueryLoading = fundingUtxos.loading;');
     expect(src).toMatch(/pickedCoin,\s*fundingUtxos\.setKey,\s*fundingUtxos\.readFailed\s*\)/);

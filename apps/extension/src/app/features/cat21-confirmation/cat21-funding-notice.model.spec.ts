@@ -5,6 +5,7 @@ import {
   type FundingCosts,
   type FundingPickerSource,
   type FundingPreviewState,
+  coinListOpener,
   describeFundingNotice,
   describeFundingPicker,
   fundingPreviewCoin,
@@ -425,12 +426,14 @@ describe('named-notice render decisions', () => {
     expect(namedNoticeChrome(blocked)).toEqual({
       testId: 'cat21-funding-notice-blocked',
       heading: 'This payment uses a coin that carries assets',
+      action: 'Choose a coin',
     });
     const notice = describeFundingNotice(assetNotice(assets));
     if (notice.kind !== 'assets') throw new Error(`expected assets, got ${notice.kind}`);
     expect(namedNoticeChrome(notice)).toEqual({
       testId: 'cat21-funding-notice',
       heading: 'This payment uses a coin that carries assets',
+      action: 'Choose another coin',
     });
   });
 
@@ -654,5 +657,38 @@ describe('noticeBesideError', () => {
     for (const model of [unavailable, checking, blocked, assets]) {
       expect(noticeBesideError(model, true)).toBe(model);
     }
+  });
+});
+
+describe('coinListOpener: the coin list stays reachable', () => {
+  const row = describeFundingPicker({
+    status: 'ready',
+    assets: null,
+    fundingUtxo: { txid: 'aa'.repeat(32), vout: 0, value: 50_000 },
+    cause: null,
+    picker: {
+      ...NO_PICKER,
+      candidates: [{ txid: 'aa'.repeat(32), vout: 0, value: 50_000, bucket: 'clean' }],
+    },
+    costs: NO_COSTS,
+  });
+  const none = describeFundingNotice({ status: 'not-applicable' });
+  const assets = describeFundingNotice(assetNotice({ inscriptionIds: [INSCRIPTION_ID] }));
+
+  it('opens from the cost line, else the asset notice, else its own control', () => {
+    expect(row?.rows.length).toBe(1);
+    expect(coinListOpener(row, true, none)).toBe('cost-line');
+    expect(coinListOpener(row, false, assets)).toBe('notice');
+    // No cost line and no asset notice: the dialog's own "Choose a coin".
+    expect(coinListOpener(row, false, none)).toBe('own');
+    const unavailable = describeFundingNotice({ status: 'error' });
+    expect(coinListOpener(row, false, unavailable)).toBe('own');
+  });
+
+  it('is open on its own while Approve waits for a pick, and absent without coins', () => {
+    if (row == null) throw new Error('expected a picker');
+    expect(coinListOpener({ ...row, mustChoose: true }, false, none)).toBe('open');
+    expect(coinListOpener(null, true, none)).toBe('none');
+    expect(coinListOpener({ ...row, rows: [] }, true, none)).toBe('none');
   });
 });

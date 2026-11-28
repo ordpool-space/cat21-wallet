@@ -131,7 +131,7 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
     // A listing pays the person: "You get", no size. (The accept below carries
     // a placeholder offer, which acceptOffer would refuse, so it has no line;
     // the accept chain spec checks the line on a real offer.)
-    await expectProceedsLine(page, PRICE_SATS);
+    await expectProceedsLine(page, PRICE_SATS, 'List for');
     await shoot('accept-offer', ROUTE.acceptOffer, {
       offerPsbt: 'ab'.repeat(120),
       expectedCatId: CAT_ID,

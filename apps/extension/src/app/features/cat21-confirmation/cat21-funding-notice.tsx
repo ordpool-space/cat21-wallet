@@ -21,6 +21,8 @@ interface Cat21FundingNoticeProps {
   linkForSat(sat: string): string | null;
   /** Base URL of an ord JSON instance, to resolve a rune's etching transaction. */
   ordBaseUrl: string;
+  /** Opens the coin list, from the box's action. */
+  onChooseCoin(): void;
 }
 
 /**
@@ -125,6 +127,7 @@ export function Cat21FundingNotice({
   linkForTxid,
   linkForSat,
   ordBaseUrl,
+  onChooseCoin,
 }: Cat21FundingNoticeProps) {
   const runeTxids = useRuneEtchingTxids(noticeRuneNames(model), ordBaseUrl);
 
@@ -175,9 +178,6 @@ export function Cat21FundingNotice({
       data-testid={chrome.testId}
     >
       <styled.span textStyle="label.01">{chrome.heading}</styled.span>
-      <styled.p textStyle="body.02" color="ink.text-subdued">
-        {model.intro}
-      </styled.p>
       <Flex direction="column" gap="space.02">
         {model.rows.map(row => (
           <AssetLine
@@ -189,6 +189,20 @@ export function Cat21FundingNotice({
           />
         ))}
       </Flex>
+      <styled.p textStyle="body.02" color="ink.text-subdued">
+        {model.intro}
+      </styled.p>
+      <styled.button
+        type="button"
+        onClick={onChooseCoin}
+        textStyle="label.02"
+        textDecoration="underline"
+        cursor="pointer"
+        alignSelf="flex-start"
+        data-testid="cat21-funding-notice-choose-coin"
+      >
+        {chrome.action}
+      </styled.button>
     </Flex>
   );
 }

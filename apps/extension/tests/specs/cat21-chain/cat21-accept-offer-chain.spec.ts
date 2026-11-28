@@ -136,7 +136,7 @@ test.describe('CAT-21 accept offer (regtest chain truth)', () => {
     );
     // The dialog says what the offer pays, read from the offer itself, and
     // behind Details the cat's own sats, which come back with the price.
-    await expectProceedsLine(page, PRICE_SATS);
+    await expectProceedsLine(page, PRICE_SATS, 'Accept for');
     await page.getByTestId('cat21-proceeds-details-toggle').click();
     await expect(page.getByTestId('cat21-proceeds-cat-sats')).toHaveText(
       new RegExp(`^${catValue.toLocaleString('en-US').replace(/,/gu, ' ')} sat \\(\\$`, 'u')

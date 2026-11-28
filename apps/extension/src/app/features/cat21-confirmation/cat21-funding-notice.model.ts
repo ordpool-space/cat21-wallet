@@ -116,13 +116,15 @@ export type FundingNoticeModel =
 export function namedNoticeChrome(model: { kind: 'assets' | 'assets-blocked' }): {
   testId: string;
   heading: string;
+  /** The box's one action, which opens the coin list (FORM-CONCEPT "The notice box"). */
+  action: string;
 } {
   // One title for both (FORM-CONCEPT "The notice box"); the testid tells the
   // blocked state apart.
   const heading = 'This payment uses a coin that carries assets';
   return model.kind === 'assets-blocked'
-    ? { testId: 'cat21-funding-notice-blocked', heading }
-    : { testId: 'cat21-funding-notice', heading };
+    ? { testId: 'cat21-funding-notice-blocked', heading, action: 'Choose a coin' }
+    : { testId: 'cat21-funding-notice', heading, action: 'Choose another coin' };
 }
 
 /** Rune names whose etching links the component resolves: every named notice. */
@@ -402,4 +404,25 @@ export function noticeBesideError(
 ): FundingNoticeModel {
   if (hasError && model.kind === 'insufficient') return { kind: 'none' };
   return model;
+}
+
+/**
+ * Where the coin list opens from, so it stays reachable whenever there are
+ * coins to choose (HQ: the picker stays REACHABLE): `'open'` when Approve
+ * waits for a pick (it is open on its own), `'cost-line'` when the cost line's
+ * "Change" is there, `'notice'` when the asset notice's action is there, and
+ * `'own'` when neither is (no cost line and no asset notice, e.g. a preview
+ * whose numbers the line refuses, or coins the scan could not name), so the
+ * dialog shows its own "Choose a coin". `'none'` without coins to list.
+ */
+export function coinListOpener(
+  picker: FundingPickerModel | null,
+  hasCostLine: boolean,
+  notice: FundingNoticeModel
+): 'open' | 'cost-line' | 'notice' | 'own' | 'none' {
+  if (picker == null || picker.rows.length === 0) return 'none';
+  if (picker.mustChoose) return 'open';
+  if (hasCostLine) return 'cost-line';
+  if (notice.kind === 'assets' || notice.kind === 'assets-blocked') return 'notice';
+  return 'own';
 }

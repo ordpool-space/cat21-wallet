@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { seedDirtyCoin } from 'ordpool-sdk/e2e';
 
 import { test } from '../../fixtures/fixtures';
-import { expectCostLine, usdAtFixturePrice } from './cost-line-expect';
+import { expectCostLine, openCoinList, usdAtFixturePrice } from './cost-line-expect';
 import {
   approveUntilBroadcast,
   fundAddress,
@@ -111,11 +111,10 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
 
     await openMintDialog(page, extensionId, recipient);
 
-    // Collapsed while the wallet's own choice may proceed.
-    const toggle = page.getByTestId('cat21-funding-picker-toggle');
-    await toggle.waitFor({ state: 'visible', timeout: 30_000 });
-    await expect(toggle).toHaveText('Change funding coin');
-    await toggle.click();
+    // Closed while the wallet's own choice may proceed; "Change" opens it.
+    await page.getByTestId('cat21-cost-you-pay').waitFor({ state: 'visible', timeout: 30_000 });
+    await expect(page.getByTestId('cat21-funding-picker-row')).toHaveCount(0);
+    await openCoinList(page);
 
     await expect(page.getByTestId('cat21-funding-picker-row')).toHaveCount(2);
     await expect(
@@ -174,7 +173,7 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
 
     // The mint dialog prices its amounts at the same rate.
     await openMintDialog(page, extensionId, recipient);
-    await expectCostLine(page, ['cat21-cost-part-cat', 'cat21-cost-part-fee']);
+    await expectCostLine(page, ['cat21-cost-part-cat', 'cat21-cost-part-fee'], 'Mint for');
   });
 
   test('a dialog opened right after a new coin arrives offers that coin', async ({
@@ -196,9 +195,7 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     // The first dialog reads (and caches) a set of one coin.
     const first = await fundCleanCoin(fundingAddress, 0.0003);
     await openMintDialog(page, extensionId, recipient);
-    const toggle = page.getByTestId('cat21-funding-picker-toggle');
-    await toggle.waitFor({ state: 'visible', timeout: 30_000 });
-    await toggle.click();
+    await openCoinList(page);
     await expect(page.getByTestId('cat21-funding-picker-row')).toHaveCount(1);
     await expect(pickerRow(page, first)).toBeVisible();
 
@@ -216,8 +213,7 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     await openMintDialog(page, extensionId, recipient);
     // The dialog asked the node for the set again.
     await expect.poll(() => capture.utxoResponses).toBeGreaterThan(utxoReadsBefore);
-    await toggle.waitFor({ state: 'visible', timeout: 30_000 });
-    await toggle.click();
+    await openCoinList(page);
     await expect(page.getByTestId('cat21-funding-picker-row')).toHaveCount(2);
     await expect(pickerRow(page, first)).toBeVisible();
     await expect(pickerRow(page, second)).toBeVisible();
@@ -295,9 +291,7 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     await waitOutpointClassifiedDirty(dirty.outpoint);
 
     await openMintDialog(page, extensionId, recipient);
-    const toggle = page.getByTestId('cat21-funding-picker-toggle');
-    await toggle.waitFor({ state: 'visible', timeout: 30_000 });
-    await toggle.click();
+    await openCoinList(page);
 
     await expect(page.getByTestId('cat21-funding-picker-row')).toHaveCount(2);
     await expect(
