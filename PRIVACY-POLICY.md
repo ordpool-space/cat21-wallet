@@ -44,8 +44,14 @@ service that receives it.
 | **GitHub** (`https://raw.githubusercontent.com/leather-io/extension`, production builds only) | A request for Leather's public wallet configuration                                                                                                                                                                                                             | Leather controls settings of the wallet through this file, see below                                                  |
 
 Features inherited from Leather that CAT-21 wallet does not change (for
-example Stacks, swaps, sBTC and buying bitcoin through Onramper) contact
-their own providers, such as `https://api.hiro.so`, when they run.
+example buying bitcoin through Onramper) contact their own providers when
+they run.
+
+Stacks is switched off. The wallet makes no request to Hiro (`hiro.so`),
+the BNS name service (`bnsv2.com`), Gamma (`gamma.io`) or Leather's content
+service Sanity (`sanity.io`), and shows no Stacks balance, swap or link to
+them. A request to one of these hosts that any part of the wallet's code
+would make is refused before it is sent.
 
 The service endpoints are fixed in the wallet; there is no setting to
 point the wallet at your own instance of any of them.

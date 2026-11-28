@@ -123,11 +123,13 @@ rules), never in this repo.
 - `notifications` — for cat-received notifications
 - `nativeMessaging` — for the MCP NMH bridge (Cat21-specific addition)
 
-`host_permissions` is narrowed to 13 explicit patterns
-(cat21-ord, ordpool, mempool, slipstream, ord.io, ordinals.com,
-ordinals.hiro.so, api.leather.io for market data, api.hiro.so for
-shared fee endpoints, localhost). Anything we missed surfaces as a
-blocked fetch in DevTools.
+`host_permissions` is narrowed to 12 explicit patterns
+(cat21-ord, ordpool, the Bazaar, ord.io, ordinals.com, mempool,
+blockstream, slipstream, api.leather.io for market data, localhost).
+No Hiro host is among them: Stacks is switched off
+(`src/shared/stacks-switched-off.ts`). `host_permissions` does not cap the
+network: the production CSP is `connect-src *`, so a host missing from the
+list is still reachable wherever its CORS allows.
 
 ## 7. axios is the only HTTP client in our new code (per ADR-11)
 

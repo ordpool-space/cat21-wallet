@@ -20,7 +20,11 @@ import { fileURLToPath } from 'node:url';
      - unstubbed: aborted, and reported through `onUnstubbed`, so the test
        fails. Adding a stub means capturing the real response first.
    Spec routes registered later (the regtest harness) take precedence, so a
-   rewrite to a local service never reaches this handler. */
+   rewrite to a local service never reaches this handler.
+
+   Every fixture a request was answered from is reported through `onServed`
+   (`<match> <METHOD> <url>`), so a run shows which captured hosts the
+   extension still asks and a fixture no test is served can be dropped. */
 
 interface LiveNetStub {
   match: 'exact' | 'template';
@@ -81,7 +85,8 @@ export function liveNetKey(method: string, url: URL): string {
 
 export async function installLiveNetStubs(
   context: BrowserContext,
-  onUnstubbed: (key: string) => void
+  onUnstubbed: (key: string) => void,
+  onServed: (stubKey: string) => void
 ): Promise<void> {
   await context.route(isRemoteHttp, async (route: Route) => {
     const request = route.request();
@@ -91,6 +96,7 @@ export async function installLiveNetStubs(
       STUBS.get(`exact ${method} ${url.href}`) ??
       STUBS.get(`template ${method} ${liveNetTemplateOf(url.href)}`);
     if (stub) {
+      onServed(`${stub.match} ${stub.method} ${stub.url}`);
       await route.fulfill({
         status: stub.status,
         contentType: stub.contentType,

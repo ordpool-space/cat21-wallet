@@ -201,8 +201,9 @@ No endpoint is configurable in the wallet; each is a constant.
 | `https://api.leather.io` | UTXOs and history per account descriptor (mainnet, testnet), market data, fees |
 | `https://slipstream.mara.com` | oversize CAT-21 transactions, direct-to-miner |
 | `raw.githubusercontent.com/leather-io/extension` | Leather's remote wallet config (production builds) |
-| `api.hiro.so` | inherited Leather features (Stacks, swaps, sBTC) |
-| `ord.io`, `ordinals.com`, `ordinals.hiro.so` | in `host_permissions`; no current code path fetches from them |
+| `ord.io`, `ordinals.com` | in `host_permissions`; no current code path fetches from them |
+
+Stacks is off: `src/shared/stacks-switched-off.ts` refuses every `fetch` and `XMLHttpRequest` to `hiro.so`, `bnsv2.com`, `gamma.io` and `sanity.io` (subdomains included) in the popup and the service worker (installed by each entry's first import), and the Stacks callers and surfaces of the rendered screens (account addresses, account names, activity, learn sections, restore, home tokens, Swap, Receive, empty collectibles, the error support link) are switched off at their source (`HACK -- Cat21: Stacks off in cat21-wallet`, the surfaces gated on `stacksSwitchedOff`). The guard does not see image loads or navigations, which is why the links are gated. The e2e fixture fails a test whose pages or service worker hit the guard; the "Stacks off" block in `architecture.spec.ts` pins each switch.
 
 `host_permissions` does not cap the network: the production CSP is `connect-src *`, so a host missing from the list is still reachable wherever its CORS allows (raw.githubusercontent.com is one). Check the code, not the manifest, before claiming a host is not contacted.
 

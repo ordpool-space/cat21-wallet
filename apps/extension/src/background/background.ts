@@ -1,6 +1,11 @@
 //
 // This file is the entrypoint to the extension's background script
 // https://developer.chrome.com/docs/extensions/mv3/architecture-overview/#background_script
+/* HACK -- Cat21: Stacks off in cat21-wallet. First import, so the guard is in
+   place before any other module of the service worker is evaluated: no request
+   of it reaches Hiro, BNS v2, Gamma or Sanity (see stacks-switched-off.ts). */
+import '@shared/install-stacks-switch-off';
+
 import type { RpcRequests } from '@leather.io/rpc';
 import { getCat21OrdApiClient } from '@leather.io/services';
 

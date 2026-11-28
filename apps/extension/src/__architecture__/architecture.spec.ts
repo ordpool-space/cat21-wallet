@@ -1625,6 +1625,126 @@ describe('iter 12g-prep3 — decodeWalletProbeState fail-closed contract', () =>
   });
 });
 
+describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or Sanity', () => {
+  // The Stacks plumbing inherited from Leather sends nothing. Two layers: the
+  // guard in src/shared/stacks-switched-off.ts refuses every fetch and XHR to
+  // those hosts in the popup and the service worker, and every caller and
+  // surface the wallet renders is switched off at its source, so the guard
+  // never has to fire and no Stacks number or link is shown. An upstream
+  // Leather sync that restores any of these lines turns this block red.
+
+  /**
+   * Code only: an upstream line kept inside a HACK comment does not count.
+   * Block comments are removed only where they open a line (`/*` inside a
+   * string such as `'https://host/*'` is not a comment), line comments only
+   * as whole lines.
+   */
+  function code(path: string): string {
+    return read(join(EXTENSION_ROOT, path))
+      .replace(/^\s*(?:\{\s*)?\/\*[\s\S]*?\*\/(?:\s*\})?/gm, '')
+      .replace(/^\s*\/\/.*$/gm, '');
+  }
+
+  it('the guard covers the four switched-off hosts', () => {
+    const src = code('src/shared/stacks-switched-off.ts');
+    expect(src).toMatch(
+      /switchedOffHostSuffixes = \['hiro\.so', 'bnsv2\.com', 'gamma\.io', 'sanity\.io'\]/
+    );
+    expect(src).toContain('export const stacksSwitchedOff = true;');
+  });
+
+  it.each(['src/app/index.tsx', 'src/background/background.ts'])(
+    '%s installs the guard with its first import',
+    entry => {
+      const firstImport = code(entry).match(/^import .*$/m);
+      expect(firstImport?.[0]).toBe("import '@shared/install-stacks-switch-off';");
+    }
+  );
+
+  it('the install module installs the guard', () => {
+    expect(code('src/shared/install-stacks-switch-off.ts')).toMatch(
+      /^installStacksSwitchOff\(\);$/m
+    );
+  });
+
+  it('account addresses carry no Stacks address, so the services skip their Stacks half', () => {
+    const src = code('src/app/services/accounts/use-account-addresses.ts');
+    expect(src).toContain('createAccountAddresses(accountId, accountXpubs);');
+    expect(src).not.toContain('useStacksAccount(');
+  });
+
+  it('both BNS account-name queries are disabled', () => {
+    const src = code('src/app/common/hooks/account/use-account-names.ts');
+    expect(src.match(/enabled: false,/g)).toHaveLength(2);
+  });
+
+  it('both Sanity learn sections are disabled', () => {
+    for (const path of [
+      'src/app/pages/home/components/tokens-learn.tsx',
+      'src/app/features/collectibles/components/collectibles-learn.tsx',
+    ]) {
+      expect(code(path)).toMatch(/createLearnSectionQueryConfig\('[a-z-]+'\),\s*enabled: false,/);
+    }
+  });
+
+  it('the restore lookup decides the account count from BTC alone', () => {
+    const src = code('src/app/store/software-keys/software-key.actions.ts');
+    expect(src).toContain('return hasBtcBalance;');
+    expect(src).not.toContain('getStxAddressBalance');
+    expect(src).not.toContain('fetchNamesForAddress');
+  });
+
+  it.each([
+    // [file, how many Stacks surfaces it gates]
+    ['src/app/features/asset-list/token-list.tsx', 3],
+    ['src/app/pages/home/components/account-actions-current/account-actions.tsx', 1],
+    ['src/app/features/collectibles/components/collectibles-empty.tsx', 1],
+    ['src/app/components/generic-error/generic-error.layout.tsx', 1],
+    ['src/app/pages/receive/components/receive-tokens.tsx', 2],
+    ['src/app/pages/receive/components/receive-collectibles.tsx', 1],
+  ])('%s gates its Stacks surfaces on the switch', (path, count) => {
+    expect(code(path).match(/\{!stacksSwitchedOff &&/g)).toHaveLength(count);
+  });
+
+  it('the legacy activity list gives its Stacks and sBTC queries no address', () => {
+    const src = code('src/app/features/activity-list/activity-list-legacy.tsx');
+    expect(src).toContain("const stxAddress = stacksSwitchedOff ? '' : currentStxAddress;");
+  });
+
+  it.each([
+    'src/app/query/sbtc/sbtc-deposits.query.ts',
+    'src/app/query/common/alex-sdk/alex-sdk.hooks.ts',
+  ])('%s never fetches its Stacks list', path => {
+    expect(code(path)).toContain('enabled: !stacksSwitchedOff,');
+  });
+
+  it('the manifest asks for no Hiro host permission', async () => {
+    const { default: generateManifest } = await import('../../scripts/generate-manifest.js');
+    expect(generateManifest('0.0.0').host_permissions).toEqual([
+      'https://ord.cat21.space/*',
+      'https://*.ordpool.space/*',
+      'https://backend2.cat21.space/*',
+      'https://ord.io/*',
+      'https://ordinals.com/*',
+      'https://mempool.space/*',
+      'https://*.mempool.space/*',
+      'https://blockstream.info/*',
+      'https://slipstream.mara.com/*',
+      'https://api.leather.io/*',
+      'http://localhost/*',
+      'http://127.0.0.1/*',
+    ]);
+  });
+
+  it('the e2e fixture fails a test whose run hit the guard, in a page or the service worker', () => {
+    const src = code('tests/fixtures/fixtures.ts');
+    expect(src).toContain('text.startsWith(stacksSwitchedOffLogPrefix)');
+    expect(src).toContain('for (const worker of context.serviceWorkers()) {');
+    expect(src).toMatch(/worker\.evaluate\([\s\S]*?stacksRefusalsKey/);
+    expect(src).toContain('if (refusedStacks.length > 0) {');
+  });
+});
+
 describe('CLAUDE.md still pins the rules these specs encode', () => {
   it('lists every HARD RULE referenced by these specs', () => {
     const claude = read(join(REPO_ROOT, 'CLAUDE.md'));

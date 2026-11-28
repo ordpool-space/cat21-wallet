@@ -26,7 +26,14 @@ function toLearnItems(items: ResolvedLearnItem[]): LearnItem[] {
 }
 
 export function TokensLearn() {
+  /* HACK -- Cat21: Stacks off in cat21-wallet. Leather's Sanity CMS is not
+     asked; the section shows the bundled default items. Upstream:
   const { data } = useQuery(createLearnSectionQueryConfig('extension-tokens'));
+  */
+  const { data } = useQuery({
+    ...createLearnSectionQueryConfig('extension-tokens'),
+    enabled: false,
+  });
   const items = toLearnItems(data ?? defaultItems);
   return <LearnLayout items={items} data-testid="tokens-learn" />;
 }

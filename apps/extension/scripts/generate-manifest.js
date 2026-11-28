@@ -115,7 +115,11 @@ const manifest = {
     // ord proxy + content (cat content bytes; recursive inscriptions).
     'https://ord.io/*',
     'https://ordinals.com/*',
+    /* HACK -- Cat21: Stacks off in cat21-wallet; every hiro.so host is refused
+       (src/shared/stacks-switched-off.ts), so the wallet asks for no Hiro
+       permission.
     'https://ordinals.hiro.so/*',
+    */
     // Bitcoin mempool + broadcast.
     'https://mempool.space/*',
     'https://*.mempool.space/*',
@@ -124,9 +128,13 @@ const manifest = {
     'https://slipstream.mara.com/*',
     // Leather upstream plumbing still firing in the background:
     //   - api.leather.io: market data, fee rates, native-token price list
+    /* HACK -- Cat21: Stacks off in cat21-wallet (see ordinals.hiro.so above).
     //   - api.hiro.so: Bitcoin tx + fee endpoints reused from Stacks path
+    */
     'https://api.leather.io/*',
+    /* HACK -- Cat21: Stacks off in cat21-wallet (see ordinals.hiro.so above).
     'https://api.hiro.so/*',
+    */
     // The inpage script is injected into every page; the content-script
     // injection itself is governed by the content_scripts.matches field
     // and not by host_permissions, but dapps that talk back to their own
