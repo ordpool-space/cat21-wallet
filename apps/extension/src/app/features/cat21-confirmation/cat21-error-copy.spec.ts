@@ -86,7 +86,9 @@ describe('humanizeCat21Error', () => {
   it('maps policy limits to a settings step, per limit', () => {
     expect(humanizeCat21Error('spend-above-action-cap')).toMatch(/spending limit/);
     expect(humanizeCat21Error('fee-rate-above-ceiling')).toMatch(/fee is above your limit/);
-    expect(humanizeCat21Error('counterparty-not-allowlisted')).toMatch(/allowed list/);
+    expect(humanizeCat21Error('policy-denied', 'counterparty-not-allowed: bcrt1qexample')).toMatch(
+      /allowed list/
+    );
   });
 
   it('maps a missing cat to a refresh step', () => {
@@ -160,6 +162,43 @@ describe('humanizeCat21Error', () => {
     );
   });
 
+  it('names each policy refusal as the gate reports it (reason: detail)', () => {
+    // mode-resolver's describePolicyDenial: `${reason}: ${detail}`.
+    expect(
+      humanizeCat21Error('policy-denied', 'counterparty-not-allowed: bcrt1qnq7x0example')
+    ).toBe('This address is not on your allowed list. Add it in settings to continue.');
+    expect(humanizeCat21Error('policy-denied', 'spend-above-daily-cap: 15000 + 9000 > 20000')).toBe(
+      'This is over your daily spending limit. Raise it in settings, or try again tomorrow.'
+    );
+    expect(humanizeCat21Error('policy-denied', 'spend-above-action-cap: 26200 > 10000')).toBe(
+      'This is over your per-action spending limit. Raise it in settings to continue.'
+    );
+  });
+
+  it('names each operation-gate refusal as it arrives (intent-invariant-violated: reason: detail)', () => {
+    expect(
+      humanizeCat21Error('intent-invariant-violated', 'operation-kind-not-allowed: cat21_buy')
+    ).toBe('Your agent settings do not allow this action. Turn it on in settings to continue.');
+    expect(humanizeCat21Error('intent-invariant-violated', 'fee-rate-above-cap: 2000 > 1000')).toBe(
+      'This fee rate is above what the wallet allows. Lower it and try again.'
+    );
+    expect(humanizeCat21Error('intent-invariant-violated', 'self-send: recipient')).toBe(
+      'This sends to your own address. Choose another recipient.'
+    );
+    expect(humanizeCat21Error('policy-denied', 'malformed-numeric-field: action.spendSats')).toBe(
+      'This request carries a number that is not valid, so it was not carried out. Start it again.'
+    );
+  });
+
+  it('names an unreadable offer and an address for another network', () => {
+    expect(
+      humanizeCat21Error('intent-invariant-violated', 'offer-psbt-missing-magic-bytes: 0x00')
+    ).toBe('This offer could not be read. Ask the seller for a fresh link.');
+    expect(humanizeCat21Error('intent-invariant-violated', 'recipient-wrong-network: tb1q')).toBe(
+      'This address is for another Bitcoin network. Check it and try again.'
+    );
+  });
+
   it('falls back to a plain sentence for an unknown reason, never the code', () => {
     const out = humanizeCat21Error('some-brand-new-reason', 'weird detail');
     expect(out).toBe('This could not be completed. Refresh and try again.');
@@ -173,9 +212,12 @@ describe('humanizeCat21Error', () => {
       'agent-disabled',
       'asset-spend-not-permitted',
       'broadcast-failed',
-      'counterparty-not-allowlisted',
+      'counterparty-not-allowed',
+      'spend-above-daily-cap',
       'fee-rate-above-ceiling',
-      'floor-price-violation',
+      'operation-kind-not-allowed',
+      'expected-price-not-positive',
+      'malformed-numeric-field',
       'intent-invariant-violated',
       'payment-output-wrong-address',
       'policy-denied',

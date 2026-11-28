@@ -1,5 +1,7 @@
 import {
+  type AgentPolicyDenyReason,
   BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE,
+  type Cat21GateRejectReason,
   type ExpertRequiredCause,
   describeTxFailure,
 } from 'ordpool-sdk/core';
@@ -13,6 +15,86 @@ const FUNDING_BLOCK_COPY: Record<ExpertRequiredCause, string> = {
   'named-assets':
     'The only coins that can pay for this carry assets, so none was spent. Send plain Bitcoin to your wallet, then try again.',
 };
+
+/**
+ * One sentence per reason the SDK's agent-policy gate denies with. Keyed by
+ * the SDK's type, so a reason it does not emit, or a new one it adds, fails
+ * the type check instead of reading the generic sentence.
+ */
+const POLICY_COPY: Record<AgentPolicyDenyReason, string> = {
+  'agent-disabled':
+    'Agent mode is off for this account. Turn it on in settings to let an agent do this.',
+  'spend-above-action-cap':
+    'This is over your per-action spending limit. Raise it in settings to continue.',
+  'spend-above-daily-cap':
+    'This is over your daily spending limit. Raise it in settings, or try again tomorrow.',
+  'fee-rate-above-ceiling':
+    'This fee is above your limit. Lower the fee, or raise the limit in settings.',
+  'price-below-floor': 'This price is below your floor. Raise the price to continue.',
+  'counterparty-not-allowed':
+    'This address is not on your allowed list. Add it in settings to continue.',
+  'malformed-numeric-field':
+    'This request carries a number that is not valid, so it was not carried out. Start it again.',
+};
+
+const MALFORMED_REQUEST =
+  'This request is not well formed, so it was not carried out. Start it again.';
+const NOT_AN_ADDRESS = 'This is not a Bitcoin address. Check it and try again.';
+const WRONG_NETWORK = 'This address is for another Bitcoin network. Check it and try again.';
+const UNREADABLE_OFFER = 'This offer could not be read. Ask the seller for a fresh link.';
+
+/**
+ * One sentence per reason the SDK's operation gate refuses an intent with,
+ * keyed by its type for the same reason as POLICY_COPY.
+ */
+const GATE_COPY: Record<Cat21GateRejectReason, string> = {
+  'intent-not-an-object': MALFORMED_REQUEST,
+  'unsupported-operation-kind': MALFORMED_REQUEST,
+  'operation-kind-not-allowed':
+    'Your agent settings do not allow this action. Turn it on in settings to continue.',
+  'recipient-not-a-bitcoin-address': NOT_AN_ADDRESS,
+  'recipient-wrong-network': WRONG_NETWORK,
+  'recipient-not-allowed': POLICY_COPY['counterparty-not-allowed'],
+  'self-send': 'This sends to your own address. Choose another recipient.',
+  'tip-address-not-a-bitcoin-address': NOT_AN_ADDRESS,
+  'tip-address-wrong-network': WRONG_NETWORK,
+  'payment-address-not-a-bitcoin-address': NOT_AN_ADDRESS,
+  'payment-address-wrong-network': WRONG_NETWORK,
+  'payment-address-not-allowed': POLICY_COPY['counterparty-not-allowed'],
+  'fee-rate-not-finite-number': MALFORMED_REQUEST,
+  'fee-rate-not-positive': MALFORMED_REQUEST,
+  'fee-rate-below-min-relay': `The fee rate is below what Bitcoin nodes accept. Use at least ${BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE} sat/vB.`,
+  'fee-rate-above-cap': 'This fee rate is above what the wallet allows. Lower it and try again.',
+  'tip-value-not-finite-number': MALFORMED_REQUEST,
+  'tip-value-not-integer': MALFORMED_REQUEST,
+  'tip-value-negative': MALFORMED_REQUEST,
+  'tip-value-above-cap': 'This tip is above what the wallet allows. Lower it and try again.',
+  'cat-id-malformed': MALFORMED_REQUEST,
+  'price-not-finite-number': MALFORMED_REQUEST,
+  'price-not-positive': MALFORMED_REQUEST,
+  'price-not-integer': MALFORMED_REQUEST,
+  'price-above-cap': 'This price is above what the wallet allows. Lower it and try again.',
+  'expected-cat-id-malformed': MALFORMED_REQUEST,
+  'expected-price-not-finite-number': MALFORMED_REQUEST,
+  'expected-price-not-positive': MALFORMED_REQUEST,
+  'expected-price-not-integer': MALFORMED_REQUEST,
+  'expected-seller-utxo-malformed': MALFORMED_REQUEST,
+  'offer-psbt-malformed': UNREADABLE_OFFER,
+  'offer-psbt-missing-magic-bytes': UNREADABLE_OFFER,
+  'offer-psbt-too-large': UNREADABLE_OFFER,
+};
+
+/**
+ * The sentence for the longest code of `copy` the text names. Longest first:
+ * a code can contain another ("expected-price-not-positive" contains
+ * "price-not-positive").
+ */
+function copyForCode(copy: Record<string, string>, haystack: string): string | null {
+  const match = Object.entries(copy)
+    .filter(([code]) => haystack.includes(code))
+    .sort(([a], [b]) => b.length - a.length)[0];
+  return match ? match[1] : null;
+}
 
 /**
  * Turn a Cat21 rpc failure into ONE actionable, second-person sentence a
@@ -95,10 +177,6 @@ export function humanizeCat21Error(
   if (has('funding-selection-changed')) {
     return 'The funding coin changed since you reviewed it. Check the details and approve again.';
   }
-  // The gate refuses a fee rate under the relay minimum before anything is built.
-  if (has('fee-rate-below-min-relay')) {
-    return `The fee rate is below what Bitcoin nodes accept. Use at least ${BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE} sat/vB.`;
-  }
   // Wallet not ready.
   if (has('wallet-locked')) return 'Unlock your wallet, then try again.';
   if (has('wiring-pending', 'wiring pending')) {
@@ -106,19 +184,11 @@ export function humanizeCat21Error(
   }
   // The person cancelled: not really an error.
   if (has('user-rejected')) return 'You cancelled this. Start again when you are ready.';
-  // Agent-policy limits.
-  if (has('spend-above-action-cap')) {
-    return 'This is over your per-action spending limit. Raise it in settings to continue.';
-  }
-  if (has('fee-rate-above-ceiling')) {
-    return 'This fee is above your limit. Lower the fee, or raise the limit in settings.';
-  }
-  if (has('counterparty-not-allowlisted')) {
-    return 'This address is not on your allowed list. Add it in settings to continue.';
-  }
-  if (has('floor-price-violation', 'price-below-floor')) {
-    return 'This price is below your floor. Raise the price to continue.';
-  }
+  // The SDK's two gates, by the code they report (`reason: detail`): the
+  // agent policy (its limits, the allowlist) and the operation gate (an
+  // intent's shape, the wallet's own limits, the allowed actions).
+  const gateSentence = copyForCode(POLICY_COPY, haystack) ?? copyForCode(GATE_COPY, haystack);
+  if (gateSentence != null) return gateSentence;
   if (has('policy-denied', 'agent-disabled')) {
     return 'Your agent settings blocked this. Update them to allow it.';
   }

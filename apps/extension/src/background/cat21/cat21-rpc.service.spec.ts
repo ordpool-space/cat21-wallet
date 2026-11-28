@@ -847,7 +847,7 @@ describe('Cat21RpcService.transfer', () => {
       deps = makeDeps({
         evaluateAgentPolicy: vi.fn(() => ({
           allowed: false as const,
-          reason: 'counterparty-not-allowlisted',
+          reason: 'counterparty-not-allowed',
           detail: 'bc1qfoo',
         })),
       });
@@ -856,7 +856,7 @@ describe('Cat21RpcService.transfer', () => {
       expect(result.ok).toBe(false);
       if (!result.ok) {
         expect(result.value.reason).toBe('policy-denied');
-        expect(result.value.detail).toContain('counterparty-not-allowlisted');
+        expect(result.value.detail).toContain('counterparty-not-allowed');
       }
     });
   });
@@ -1506,7 +1506,7 @@ describe('Cat21RpcService.acceptOffer', () => {
       deps = makeDeps({
         evaluateAgentPolicy: vi.fn(() => ({
           allowed: false as const,
-          reason: 'counterparty-not-allowlisted',
+          reason: 'counterparty-not-allowed',
         })),
       });
       service = new Cat21RpcService(deps);
