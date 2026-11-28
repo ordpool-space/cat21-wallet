@@ -91,7 +91,7 @@ function mintCopy(intent: Cat21MintIntent): Cat21ConfirmationCopy {
   ];
   if (tip && tip.value > 0) {
     paragraphs.push(
-      `This also sends a ${formatSats(tip.value)} sats tip to ${formatAddress(tip.address)}.`
+      `This also sends a ${formatSats(tip.value)} sat tip to ${formatAddress(tip.address)}.`
     );
   }
   return {
@@ -131,7 +131,7 @@ function createOfferCopy(intent: Cat21CreateOfferIntent): Cat21ConfirmationCopy 
     ],
     rows: [
       { label: 'Cat', value: formatCatId(intent.catId), title: intent.catId },
-      { label: 'Price', value: `${formatSats(intent.priceSats)} sats` },
+      { label: 'Price', value: `${formatSats(intent.priceSats)} sat` },
       verifyAddressRow('Paid to', intent.paymentAddress),
     ],
     approveButtonLabel: 'List cat',
@@ -148,7 +148,9 @@ function acceptOfferCopy(intent: Cat21AcceptOfferIntent): Cat21ConfirmationCopy 
     ],
     rows: [
       { label: 'Cat', value: formatCatId(intent.expectedCatId), title: intent.expectedCatId },
-      { label: 'You get', value: `${formatSats(intent.expectedPriceSats)} sats` },
+      // The price the listing asked. What the offer pays (it may pay more) is
+      // the line's "You get" under these rows.
+      { label: 'Price', value: `${formatSats(intent.expectedPriceSats)} sat` },
     ],
     approveButtonLabel: 'Sell cat',
     rejectButtonLabel: 'Reject offer',
@@ -166,7 +168,7 @@ function buyCopy(intent: Cat21BuyIntent): Cat21ConfirmationCopy {
       { label: 'Cat', value: `#${intent.catNumber}` },
       // The bid. What the buyer pays in all (bid, the cat's sats, the fee) is
       // the cost line's "You pay" under these rows.
-      { label: 'Price', value: `${formatSats(intent.bidSats)} sats` },
+      { label: 'Price', value: `${formatSats(intent.bidSats)} sat` },
       revealAddressRow("Seller's address", intent.sellerPaymentAddress),
       { label: 'Fee rate', value: `${formatFeeRate(intent.feeRate)} sat/vB` },
     ],
@@ -222,7 +224,7 @@ function groupAddress(addr: string): string {
  * browser locale, so the same value renders "21,000" in en-US but "21.000"
  * in de-DE, and "21.000" reads as twenty-one on a spending prompt. The
  * fixed 'en-US' grouping is rewritten to a space so every browser shows
- * the same thing. Matches the "21 000 sats" house style.
+ * the same thing, as in "21 000 sat".
  */
 /**
  * A fee rate as the person reads it: at most three decimals, the 0.001 sat/vB

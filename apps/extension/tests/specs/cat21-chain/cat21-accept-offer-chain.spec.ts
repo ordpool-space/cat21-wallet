@@ -2,6 +2,9 @@ import * as secp from '@noble/secp256k1';
 import { expect } from '@playwright/test';
 import { base64, hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { KnownOrdinalWalletType, Network, buildCat21BuyOfferPsbt } from 'ordpool-sdk/core';
 
 import { test } from '../../fixtures/fixtures';
@@ -22,6 +25,10 @@ import {
   waitForCatAtOutput,
   waitForUtxoAt,
 } from './regtest-harness';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const OUT_DIR =
+  process.env.CAT21_UX_CAPTURE_DIR ?? path.join(here, '../../../playwright-report/ux-capture');
 
 // @scure/btc-signer network descriptor for regtest (bcrt).
 const REGTEST = { bech32: 'bcrt', pubKeyHash: 0x6f, scriptHash: 0xc4, wif: 0xef };
@@ -141,6 +148,12 @@ test.describe('CAT-21 accept offer (regtest chain truth)', () => {
     await expect(page.getByTestId('cat21-proceeds-cat-sats')).toHaveText(
       new RegExp(`^${catValue.toLocaleString('en-US').replace(/,/gu, ' ')} sat \\(\\$`, 'u')
     );
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+    await page.screenshot({
+      path: path.join(OUT_DIR, 'confirm-accept-du-bekommst.png'),
+      fullPage: true,
+      animations: 'disabled',
+    });
 
     const settlementTxid = await approveUntilBroadcast(page, capture);
 

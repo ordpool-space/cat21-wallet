@@ -55,8 +55,9 @@ function feeText(row: FundingPickerRow): string {
   return `Fee ${formatSats(row.feeSats)}`;
 }
 
+/** "21 000 sat": the house style, thousands grouped by a space in every locale. */
 function formatSats(sats: number): string {
-  return `${sats.toLocaleString('en-US')} sats`;
+  return `${sats.toLocaleString('en-US').replace(/,/gu, ' ')} sat`;
 }
 
 /**
