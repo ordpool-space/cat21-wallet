@@ -173,8 +173,11 @@ export function Cat21AgentPolicyWizard() {
                   {/* HACK -- Cat21: what the counterparty allowlist checks,
                       per action (agent-policy-deps.ts). */}
                   <styled.p textStyle="body.02" data-testid="cat21-agent-policy-allowlist-note">
-                    Your own addresses always pass. Offers check the other party: a listing its
-                    payment address, an accepted offer its buyer, a bid the seller.
+                    Your own addresses always pass. Every address an action pays or trades with must
+                    be on the list, exactly as written: a mint&apos;s recipient and tip, a
+                    transfer&apos;s recipient, a listing&apos;s payment address, an accepted
+                    offer&apos;s buyer addresses, and for a bid the seller and the address the cat
+                    sits at.
                   </styled.p>
                   <Flex direction="column" gap="space.01">
                     <styled.label textStyle="label.02">

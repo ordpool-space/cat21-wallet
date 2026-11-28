@@ -42,10 +42,10 @@ test.describe('CAT-21 caps bind the real manual (Path 2) pipeline', () => {
     //    through the real agent-policy wizard. Persists to the real store.
     await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-agent-policy`);
     await page.getByTestId('cat21-agent-policy-form').waitFor();
-    // The policy screen says what the allowlist checks on offers
-    // (agent-policy-deps.ts: listing payment address, accept buyers, bid seller).
+    // The policy screen says what the allowlist checks for each action
+    // (agent-policy-deps.ts, and the cat's address a bid resolves).
     await expect(page.getByTestId('cat21-agent-policy-allowlist-note')).toHaveText(
-      'Your own addresses always pass. Offers check the other party: a listing its payment address, an accepted offer its buyer, a bid the seller.'
+      "Your own addresses always pass. Every address an action pays or trades with must be on the list, exactly as written: a mint's recipient and tip, a transfer's recipient, a listing's payment address, an accepted offer's buyer addresses, and for a bid the seller and the address the cat sits at."
     );
     const capField = page.locator('[name="maxSpendPerActionSats"]');
     await capField.fill('200');
