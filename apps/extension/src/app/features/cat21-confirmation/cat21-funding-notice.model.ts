@@ -139,7 +139,7 @@ const UNNAMED_ASSETS_REASON =
 // order through the outputs). The notice does not resolve that per asset, so
 // it names the three places an asset can go and claims none of them.
 const ASSET_NOTICE_INTRO =
-  'No plain Bitcoin coin covers this action, so it spends the coin below with everything on it. Those assets leave the coin: depending on where they sit in it, they go to whoever this transaction pays, back to you as change, or to the miners. Continue only if you mean to.';
+  'They leave the coin and go to whoever this transaction pays, back to you as change, or to the miners.';
 const ASSETS_BLOCKED_INTRO =
   'No plain Bitcoin coin covers this action. Every coin that does carries assets, and this wallet keeps assets and payments on one address, so none is spent unless you pick one in the list below. Or send plain Bitcoin to the address and try again.';
 

@@ -238,7 +238,7 @@ describe('describeFundingNotice', () => {
     const model = describeFundingNotice(assetNotice({ inscriptionIds: [INSCRIPTION_ID] }));
     if (model.kind !== 'assets') throw new Error(`expected assets, got ${model.kind}`);
     expect(model.intro).toBe(
-      'No plain Bitcoin coin covers this action, so it spends the coin below with everything on it. Those assets leave the coin: depending on where they sit in it, they go to whoever this transaction pays, back to you as change, or to the miners. Continue only if you mean to.'
+      'They leave the coin and go to whoever this transaction pays, back to you as change, or to the miners.'
     );
   });
 
