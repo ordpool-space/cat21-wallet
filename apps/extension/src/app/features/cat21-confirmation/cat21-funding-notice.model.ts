@@ -36,7 +36,21 @@ export type FundingPreviewState =
       fundingUtxo: (CoreFundingUtxo & FundingPinContent) | null;
       cause: ExpertRequiredCause | null;
       picker: FundingPickerSource;
+      costs: FundingCosts;
     };
+
+/**
+ * The numbers of the simulated transaction, as the SDK's simulate returns
+ * them (null where the simulation built nothing, e.g. without a covering
+ * coin), plus the sats the target cat sits on for a buy (the seller's cat
+ * UTXO value), which the buyer pays back to the seller with the price.
+ */
+export interface FundingCosts {
+  vsize: number | null;
+  feeSats: number | null;
+  changeSats: number | null;
+  catSats: number | null;
+}
 
 /** A funding candidate as the SDK annotates it: the coin plus its scan bucket and named assets. */
 export type FundingCandidate = CoreFundingUtxo & AnnotatedFundingUtxo;
@@ -101,9 +115,12 @@ export function namedNoticeChrome(model: { kind: 'assets' | 'assets-blocked' }):
   testId: string;
   heading: string;
 } {
+  // One title for both (FORM-CONCEPT "The notice box"); the testid tells the
+  // blocked state apart.
+  const heading = 'This payment uses a coin that carries assets';
   return model.kind === 'assets-blocked'
-    ? { testId: 'cat21-funding-notice-blocked', heading: 'The recommended coin carries assets' }
-    : { testId: 'cat21-funding-notice', heading: 'This funding coin carries assets' };
+    ? { testId: 'cat21-funding-notice-blocked', heading }
+    : { testId: 'cat21-funding-notice', heading };
 }
 
 /** Rune names whose etching links the component resolves: every named notice. */

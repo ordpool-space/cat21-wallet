@@ -154,7 +154,7 @@ describe('makeCat21ConfirmationCopy', () => {
       expect(copy.approveButtonLabel).toBe('Place bid');
       expect(copy.rows).toEqual([
         { label: 'Cat', value: '#42' },
-        { label: 'You pay', value: '50 000 sats' },
+        { label: 'Price', value: '50 000 sats' },
         // Seller payout arrived from the offer: truncated by default, full
         // grouped form on demand (the person has nothing to compare it to).
         {
@@ -188,8 +188,9 @@ describe('makeCat21ConfirmationCopy', () => {
       mode: 'manual',
     });
 
-    it('buy: the amount is "You pay" (money leaves), never "You get"', () => {
-      expect(buy.rows.find(r => r.label === 'You pay')?.value).toBe('50 000 sats');
+    it('buy: the bid is the "Price" the buyer pays (money leaves), never "You get"', () => {
+      // The total the buyer pays is the cost line's "You pay"; the row names the bid.
+      expect(buy.rows.find(r => r.label === 'Price')?.value).toBe('50 000 sats');
       expect(buy.rows.some(r => r.label === 'You get')).toBe(false);
       expect(buy.paragraphs.join(' ')).toMatch(/you pay/i);
     });
@@ -216,7 +217,7 @@ describe('makeCat21ConfirmationCopy', () => {
         feeRate: 5,
         mode: 'manual',
       });
-      const amount = copy.rows.find(r => r.label === 'You pay')?.value;
+      const amount = copy.rows.find(r => r.label === 'Price')?.value;
       expect(amount).toBe('1 234 567 sats');
       expect(amount).not.toContain(',');
       expect(amount).not.toContain('.');

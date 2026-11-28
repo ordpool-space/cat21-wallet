@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { seedDirtyCoin } from 'ordpool-sdk/e2e';
 
 import { test } from '../../fixtures/fixtures';
+import { expectCostLine } from './cost-line-expect';
 import {
   fundAddress,
   getCatIdAtOutput,
@@ -327,6 +328,8 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     await openDialog(page, extensionId, 'cat21-transfer-confirm', transfer);
     await expectNoNotice(page);
     await shoot(page, 'confirm-transfer-ohne-hinweis.png');
+    await expectCostLine(page, ['cat21-cost-part-fee']);
+    await shoot(page, 'confirm-transfer-kosten-details.png');
     await openPicker(page);
     await shoot(page, 'confirm-transfer-picker-offen.png');
     // Pick the other coin here. The buy dialog below must start from the SDK's
@@ -340,6 +343,12 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     await openDialog(page, extensionId, 'cat21-buy-confirm', buy);
     await expectNoNotice(page);
     await shoot(page, 'confirm-buy-ohne-hinweis.png');
+    await expectCostLine(page, [
+      'cat21-cost-part-price',
+      'cat21-cost-part-cat',
+      'cat21-cost-part-fee',
+    ]);
+    await shoot(page, 'confirm-buy-kosten-details.png');
     await openPicker(page);
     await shoot(page, 'confirm-buy-picker-offen.png');
 

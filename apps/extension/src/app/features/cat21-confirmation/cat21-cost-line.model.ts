@@ -1,0 +1,111 @@
+import { CAT21_POSTAGE_SATS } from 'ordpool-sdk/core';
+
+import type { Cat21Intent } from '@background/cat21/types';
+
+import type { FundingPreviewState } from './cat21-funding-notice.model';
+
+/** One part of what the person pays, in sats. */
+interface CostPart {
+  label: string;
+  sats: number;
+  testId: string;
+}
+
+/**
+ * The cost line of a confirm dialog (FORM-CONCEPT "Cost line"): what the
+ * person pays and the size of the transaction, and behind "Details" each part
+ * of the price, the change that comes back and the coin it is paid from.
+ */
+export interface CostLineModel {
+  /** What leaves the coin that pays: the funding coin's value less the change. */
+  youPaySats: number;
+  vsize: number;
+  /** The parts of `youPaySats`; they add up to it. */
+  parts: CostPart[];
+  /** Change back to the person; not part of what they pay. */
+  changeSats: number;
+  /** The coin the transaction is paid from. */
+  paidFrom: { txid: string; vout: number };
+}
+
+/**
+ * The cost line for a preview, or null while there is none to show: no
+ * simulated transaction (still checking, nothing covers, the coin list must be
+ * used first), or an action that funds nothing (a listing, an accept).
+ *
+ * Every number is the SDK simulation's or derived from it. What the person
+ * pays is what leaves the funding coin, its value less the change; the parts
+ * are the network fee, the price and the tip the intent names, and the sats
+ * the cat lives on. For a mint those are the new cat's output, which the SDK
+ * creates at `CAT21_POSTAGE_SATS`; for a buy, the seller's cat UTXO value,
+ * which the buyer pays the seller with the price (ord's offer: output 1 is the
+ * price plus that value) and gets back as the cat's UTXO. When the parts do
+ * not add up to what leaves the coin, no line is shown: a wrong number is
+ * worse than none.
+ */
+export function describeCostLine(
+  intent: Cat21Intent | undefined,
+  state: FundingPreviewState
+): CostLineModel | null {
+  if (intent == null) return null;
+  if (state.status !== 'ready' && state.status !== 'asset-notice') return null;
+  const { fundingUtxo, costs } = state;
+  if (fundingUtxo == null || costs.vsize == null || costs.feeSats == null) return null;
+  const changeSats = costs.changeSats ?? 0;
+  const youPaySats = fundingUtxo.value - changeSats;
+  const fee: CostPart = {
+    label: 'Network fee',
+    sats: costs.feeSats,
+    testId: 'cat21-cost-part-fee',
+  };
+
+  let parts: CostPart[];
+  if ('bidSats' in intent) {
+    if (costs.catSats == null) return null;
+    parts = [
+      { label: 'Price', sats: intent.bidSats, testId: 'cat21-cost-part-price' },
+      {
+        label: 'Sats the cat lives on, yours with the cat',
+        sats: costs.catSats,
+        testId: 'cat21-cost-part-cat',
+      },
+      fee,
+    ];
+  } else if ('catId' in intent) {
+    if ('priceSats' in intent) return null;
+    parts = [fee];
+  } else if ('recipient' in intent) {
+    const tipSats = intent.tip && intent.tip.value > 0 ? intent.tip.value : 0;
+    parts = [
+      {
+        label: 'Sats the new cat lives on',
+        sats: CAT21_POSTAGE_SATS,
+        testId: 'cat21-cost-part-cat',
+      },
+    ];
+    if (tipSats > 0) parts.push({ label: 'Tip', sats: tipSats, testId: 'cat21-cost-part-tip' });
+    parts.push(fee);
+  } else {
+    return null;
+  }
+
+  const sum = parts.reduce((total, part) => total + part.sats, 0);
+  if (sum !== youPaySats || parts.some(part => part.sats <= 0)) return null;
+  return {
+    youPaySats,
+    vsize: costs.vsize,
+    parts,
+    changeSats,
+    paidFrom: { txid: fundingUtxo.txid, vout: fundingUtxo.vout },
+  };
+}
+
+/** Sats with a thin space between thousands, as the dialog rows show them. */
+export function formatCostSats(sats: number): string {
+  return `${sats.toLocaleString('en-US').replace(/,/gu, ' ')} sat`;
+}
+
+/** An amount in sats with its fiat value in brackets, or sats alone without a price. */
+export function formatCostAmount(sats: number, fiat: string | null): string {
+  return fiat == null ? formatCostSats(sats) : `${formatCostSats(sats)} (${fiat})`;
+}

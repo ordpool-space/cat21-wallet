@@ -164,7 +164,9 @@ function buyCopy(intent: Cat21BuyIntent): Cat21ConfirmationCopy {
     ],
     rows: [
       { label: 'Cat', value: `#${intent.catNumber}` },
-      { label: 'You pay', value: `${formatSats(intent.bidSats)} sats` },
+      // The bid. What the buyer pays in all (bid, the cat's sats, the fee) is
+      // the cost line's "You pay" under these rows.
+      { label: 'Price', value: `${formatSats(intent.bidSats)} sats` },
       revealAddressRow("Seller's address", intent.sellerPaymentAddress),
       { label: 'Fee rate', value: `${formatFeeRate(intent.feeRate)} sat/vB` },
     ],

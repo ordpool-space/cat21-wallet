@@ -14,7 +14,10 @@ import {
   simulateTransfer,
 } from 'ordpool-sdk/core';
 
-import type { FundingPreviewState } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
+import type {
+  FundingCosts,
+  FundingPreviewState,
+} from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 import {
   type Cat21RpcDeps,
   resolveWalletFundingTopology,
@@ -76,8 +79,9 @@ function toPreviewState(sim: {
   recommendation: FundingRecommendation<CoreFundingUtxo & AnnotatedFundingUtxo>;
   candidateFees: CandidateFeeRow[];
   droppedSelection: DroppedSelection | null;
+  costs: FundingCosts;
 }): FundingPreviewState {
-  const { status, pick, recommendation } = sim;
+  const { status, pick, recommendation, costs } = sim;
   const picker = {
     candidates: recommendation.candidates,
     recommended: recommendation.recommended,
@@ -91,6 +95,7 @@ function toPreviewState(sim: {
       fundingUtxo: pick,
       cause: expertRequiredCause(recommendation),
       picker,
+      costs,
     };
   }
   return {
@@ -99,6 +104,7 @@ function toPreviewState(sim: {
     fundingUtxo: pick,
     cause: null,
     picker,
+    costs,
   };
 }
 
@@ -173,6 +179,12 @@ export async function simulateFundingPreview(
       recommendation: sim.recommendation,
       candidateFees: sim.candidateFees,
       droppedSelection: sim.droppedSelection,
+      costs: {
+        vsize: sim.vsize,
+        feeSats: sim.feeSats,
+        changeSats: sim.changeSats,
+        catSats: cat.value,
+      },
     });
   }
 
@@ -199,6 +211,7 @@ export async function simulateFundingPreview(
       recommendation: sim.recommendation,
       candidateFees: sim.candidateFees,
       droppedSelection: sim.droppedSelection,
+      costs: { vsize: sim.vsize, feeSats: sim.feeSats, changeSats: sim.changeSats, catSats: null },
     });
   }
 
@@ -222,5 +235,6 @@ export async function simulateFundingPreview(
     recommendation: sim.recommendation,
     candidateFees: sim.candidateFees,
     droppedSelection: sim.droppedSelection,
+    costs: { vsize: sim.vsize, feeSats: sim.feeSats, changeSats: sim.changeSats, catSats: null },
   });
 }

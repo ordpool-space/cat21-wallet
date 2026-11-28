@@ -1315,6 +1315,13 @@ describe('funding-safety notice — the manual pre-approve funding preview', () 
     expect(src).toMatch(/const shownNotice = noticeBesideError\(fundingModel, error != null\)/);
     // The dialog funds from a coin set read fresh on open, and the preview
     // re-runs whenever that set changes.
+    // The cost line comes from the same preview as the notice, its fiat from
+    // the wallet's one BTC price.
+    expect(src).toContain('const costLineModel = describeCostLine(intent, fundingState);');
+    expect(src).toContain("const btcMarketData = useCryptoCurrencyMarketDataMeanAverage('BTC');");
+    expect(src).toMatch(
+      /<Cat21CostLine\s+model=\{costLineModel\}\s+fiat=\{fiatOf\}\s+onChangeCoin=\{\(\) => setPickerOpen\(true\)\}/
+    );
     expect(src).toContain('const fundingUtxos = useFreshFundingUtxos();');
     expect(src).toContain('const fundingQueryLoading = fundingUtxos.loading;');
     expect(src).toMatch(/pickedCoin,\s*fundingUtxos\.setKey,\s*fundingUtxos\.readFailed\s*\)/);

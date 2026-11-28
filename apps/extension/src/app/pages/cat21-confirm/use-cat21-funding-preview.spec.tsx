@@ -8,6 +8,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { type CoreFundingUtxo, type UtxoClassification, getDummyKeypair } from 'ordpool-sdk/core';
 import { describe, expect, it, vi } from 'vitest';
 
+import { describeCostLine } from '@app/features/cat21-confirmation/cat21-cost-line.model';
 import {
   describeFundingNotice,
   describeFundingPicker,
@@ -431,6 +432,43 @@ function wrapper() {
     return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   };
 }
+
+describe('describeCostLine over the real SDK simulation', () => {
+  // What leaves the paying coin (its value less the change) must equal the
+  // parts the line names, for every action; the SDK numbers decide.
+  it.each([
+    ['mint', MINT, ['Sats the new cat lives on', 'Network fee']],
+    ['transfer', TRANSFER, ['Network fee']],
+    [
+      'mint with a tip',
+      { ...MINT, tip: { address: OTHER_ADDR, value: 1_000 } },
+      ['Sats the new cat lives on', 'Tip', 'Network fee'],
+    ],
+    ['buy', BUY, ['Price', 'Sats the cat lives on, yours with the cat', 'Network fee']],
+  ] as const)('%s: the parts add up to what leaves the coin', async (_name, intent, labels) => {
+    const state = await simulateFundingPreview(intent, previewDeps([coin('c', 100_000)]), null);
+    if (state.status !== 'ready') throw new Error(`expected ready, got ${state.status}`);
+    const line = describeCostLine(intent, state);
+    if (line == null) throw new Error('expected a cost line');
+    expect(line.parts.map(part => part.label)).toEqual(labels);
+    expect(line.youPaySats).toBe(100_000 - (state.costs.changeSats ?? 0));
+    expect(line.parts.reduce((total, part) => total + part.sats, 0)).toBe(line.youPaySats);
+    expect(line.vsize).toBe(state.costs.vsize);
+    expect(line.parts.find(part => part.label === 'Network fee')?.sats).toBe(state.costs.feeSats);
+  });
+
+  it('a mint pays the new cat its 546 sats, a buy pays the seller the cat UTXO value', async () => {
+    const coins = [coin('c', 100_000)];
+    const mint = await simulateFundingPreview(MINT, previewDeps(coins), null);
+    const buy = await simulateFundingPreview(BUY, previewDeps(coins), null);
+    expect(describeCostLine(MINT, mint)?.parts[0]?.sats).toBe(546);
+    expect(
+      describeCostLine(BUY, buy)
+        ?.parts.slice(0, 2)
+        .map(part => part.sats)
+    ).toEqual([BUY.bidSats, CAT_UTXO.value]);
+  });
+});
 
 describe('useCat21FundingPreview', () => {
   it('holds a transfer preview at loading while the cat loads, then previews it once the cat lands', async () => {

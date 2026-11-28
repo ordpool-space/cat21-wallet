@@ -11,10 +11,14 @@ import {
   mapOrdCat21ToCat21Asset,
 } from '@leather.io/services';
 import { Button } from '@leather.io/ui';
+import { baseCurrencyAmountInQuote, createMoney } from '@leather.io/utils';
 
+import { formatCurrency } from '@app/common/currency-formatter';
 import { Content } from '@app/components/layout';
 import { makeCat21ConfirmationCopy } from '@app/features/cat21-confirmation/cat21-confirmation-copy';
 import { Cat21ConfirmationDialog } from '@app/features/cat21-confirmation/cat21-confirmation-dialog';
+import { Cat21CostLine } from '@app/features/cat21-confirmation/cat21-cost-line';
+import { describeCostLine } from '@app/features/cat21-confirmation/cat21-cost-line.model';
 import { humanizeCat21Error } from '@app/features/cat21-confirmation/cat21-error-copy';
 import { Cat21FundingNotice } from '@app/features/cat21-confirmation/cat21-funding-notice';
 import {
@@ -27,6 +31,7 @@ import {
   outpointOf,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 import { Cat21FundingPicker } from '@app/features/cat21-confirmation/cat21-funding-picker';
+import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
 import { useHasActiveInMemoryWalletSecretKey } from '@app/store/in-memory-key/in-memory-key.selectors';
 import { useCurrentNetworkState } from '@app/store/networks/networks.hooks';
 import { postCat21Result } from '@background/cat21/cat21-result-bus';
@@ -158,6 +163,8 @@ function Cat21ConfirmRoute() {
   // (`useFreshFundingUtxos`), so it never funds from a set cached before the
   // account's last broadcast.
   const fundingUtxos = useFreshFundingUtxos();
+  // The wallet's BTC price, for the cost line's fiat half.
+  const btcMarketData = useCryptoCurrencyMarketDataMeanAverage('BTC');
   const fundingQueryLoading = fundingUtxos.loading;
   const intentNeedsFunding =
     urlRequest.status === 'ready' &&
@@ -498,6 +505,13 @@ function Cat21ConfirmRoute() {
   // gate below still reads the full model.
   const shownNotice = noticeBesideError(fundingModel, error != null);
   const pickerModel = describeFundingPicker(fundingState);
+  // What the person pays and the size, from the same preview, in sats and in
+  // the wallet's BTC price (no price: sats only).
+  const costLineModel = describeCostLine(intent, fundingState);
+  function fiatOf(sats: number): string | null {
+    if (!btcMarketData.price.amount.isGreaterThan(0)) return null;
+    return formatCurrency(baseCurrencyAmountInQuote(createMoney(sats, 'BTC'), btcMarketData));
+  }
   function linkForTxid(txid: string) {
     return getBitcoinExplorerLink({
       id: txid,
@@ -548,6 +562,15 @@ function Cat21ConfirmRoute() {
     <Cat21ConfirmationDialog
       copy={copy}
       catImageSrc={catImageSrc}
+      costLine={
+        costLineModel == null ? undefined : (
+          <Cat21CostLine
+            model={costLineModel}
+            fiat={fiatOf}
+            onChangeCoin={() => setPickerOpen(true)}
+          />
+        )
+      }
       fundingNotice={fundingNotice}
       approveDisabled={approveDisabled}
       isSubmitting={isSubmitting}

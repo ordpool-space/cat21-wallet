@@ -68,6 +68,9 @@ interface Cat21ConfirmationDialogProps {
    * for mint (no cat yet) or when the cat cannot be drawn.
    */
   catImageSrc?: string;
+  /** What the person pays and the size, rendered under the rows. Absent when
+   * the action funds nothing or no transaction is simulated yet. */
+  costLine?: ReactNode;
   /** Funding-safety notice, rendered between the rows and the buttons. Absent on
    * a clean funding. */
   fundingNotice?: ReactNode;
@@ -108,6 +111,7 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
   const {
     copy,
     catImageSrc,
+    costLine,
     fundingNotice,
     approveDisabled,
     onApprove,
@@ -203,6 +207,7 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
             );
           })}
         </Flex>
+        {costLine}
         {fundingNotice}
         {submitError ? (
           <ErrorLabel data-testid="cat21-confirmation-error">{submitError}</ErrorLabel>

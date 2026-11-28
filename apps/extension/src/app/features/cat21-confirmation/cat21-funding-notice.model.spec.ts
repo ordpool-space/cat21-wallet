@@ -2,6 +2,7 @@ import type { ExpertRequiredCause, UtxoAssetDetail } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
 import {
+  type FundingCosts,
   type FundingPickerSource,
   type FundingPreviewState,
   describeFundingNotice,
@@ -50,6 +51,7 @@ const NO_PICKER: FundingPickerSource = {
   candidateFees: [],
   droppedSelection: null,
 };
+const NO_COSTS: FundingCosts = { vsize: null, feeSats: null, changeSats: null, catSats: null };
 const CAT_ID = `${'cd'.repeat(32)}i0`;
 
 function assetNotice(assets: Partial<UtxoAssetDetail>): FundingPreviewState {
@@ -59,6 +61,7 @@ function assetNotice(assets: Partial<UtxoAssetDetail>): FundingPreviewState {
     fundingUtxo: null,
     cause: null,
     picker: NO_PICKER,
+    costs: NO_COSTS,
   };
 }
 
@@ -72,6 +75,7 @@ describe('describeFundingNotice', () => {
       fundingUtxo: null,
       cause: null,
       picker: NO_PICKER,
+      costs: NO_COSTS,
     });
     expect(model).toEqual({ kind: 'none' });
     expect(isApproveBlocked(model)).toBe(false);
@@ -107,6 +111,7 @@ describe('describeFundingNotice', () => {
       fundingUtxo: null,
       cause: null,
       picker: NO_PICKER,
+      costs: NO_COSTS,
     });
     expect(model.kind).toBe('unavailable');
     if (model.kind === 'unavailable') expect(model.reason).toMatch(/content-checked/u);
@@ -121,7 +126,14 @@ describe('describeFundingNotice', () => {
     cause: ExpertRequiredCause | null,
     assets: UtxoAssetDetail | null = null
   ): FundingPreviewState {
-    return { status: 'expert-required', assets, fundingUtxo: null, cause, picker: NO_PICKER };
+    return {
+      status: 'expert-required',
+      assets,
+      fundingUtxo: null,
+      cause,
+      picker: NO_PICKER,
+      costs: NO_COSTS,
+    };
   }
 
   it('expert-required, cause unknown-content: CTA HELD', () => {
@@ -193,6 +205,7 @@ describe('describeFundingNotice', () => {
       fundingUtxo: null,
       cause: null,
       picker: NO_PICKER,
+      costs: NO_COSTS,
     });
     expect(model).toEqual({ kind: 'checking' });
     expect(isApproveBlocked(model)).toBe(true);
@@ -210,6 +223,7 @@ describe('describeFundingNotice', () => {
       fundingUtxo: null,
       cause: null,
       picker: NO_PICKER,
+      costs: NO_COSTS,
     });
     expect(model.kind).toBe('insufficient');
     if (model.kind === 'insufficient') expect(model.reason).toMatch(/Add funds/u);
@@ -311,6 +325,7 @@ describe('describeFundingNotice', () => {
       fundingUtxo: null,
       cause: null,
       picker: NO_PICKER,
+      costs: NO_COSTS,
     });
     if (model.kind !== 'assets') throw new Error('expected assets');
     expect(model.rows.map(r => r.label)).toEqual(['Inscription', 'Rune', 'Cat', 'Rare sat']);
@@ -323,7 +338,14 @@ describe('fundingPreviewCoin', () => {
   it('pins the asset-notice coin, the one the human was shown with its assets', () => {
     expect(
       fundingPreviewCoin(
-        { status: 'asset-notice', assets: null, fundingUtxo: coin, cause: null, picker: NO_PICKER },
+        {
+          status: 'asset-notice',
+          assets: null,
+          fundingUtxo: coin,
+          cause: null,
+          picker: NO_PICKER,
+          costs: NO_COSTS,
+        },
         false
       )
     ).toBe(coin);
@@ -338,6 +360,7 @@ describe('fundingPreviewCoin', () => {
       fundingUtxo: coin,
       cause: null,
       picker: NO_PICKER,
+      costs: NO_COSTS,
     };
     expect(fundingPreviewCoin(state, false)).toBeNull();
   });
@@ -349,6 +372,7 @@ describe('fundingPreviewCoin', () => {
       fundingUtxo: coin,
       cause: null,
       picker: NO_PICKER,
+      costs: NO_COSTS,
     };
     expect(fundingPreviewCoin(state, true)).toBe(coin);
   });
@@ -363,6 +387,7 @@ describe('fundingPreviewCoin', () => {
           fundingUtxo: null,
           cause: null,
           picker: NO_PICKER,
+          costs: NO_COSTS,
         },
         true
       )
@@ -397,18 +422,19 @@ describe('named-notice render decisions', () => {
       fundingUtxo: null,
       cause: 'named-assets',
       picker: NO_PICKER,
+      costs: NO_COSTS,
     });
     if (blocked.kind !== 'assets-blocked')
       throw new Error(`expected assets-blocked, got ${blocked.kind}`);
     expect(namedNoticeChrome(blocked)).toEqual({
       testId: 'cat21-funding-notice-blocked',
-      heading: 'The recommended coin carries assets',
+      heading: 'This payment uses a coin that carries assets',
     });
     const notice = describeFundingNotice(assetNotice(assets));
     if (notice.kind !== 'assets') throw new Error(`expected assets, got ${notice.kind}`);
     expect(namedNoticeChrome(notice)).toEqual({
       testId: 'cat21-funding-notice',
-      heading: 'This funding coin carries assets',
+      heading: 'This payment uses a coin that carries assets',
     });
   });
 
@@ -419,6 +445,7 @@ describe('named-notice render decisions', () => {
       fundingUtxo: null,
       cause: 'named-assets',
       picker: NO_PICKER,
+      costs: NO_COSTS,
     });
     expect(noticeRuneNames(blocked)).toEqual(['UNCOMMON•GOODS']);
     expect(noticeRuneNames(describeFundingNotice(assetNotice(assets)))).toEqual(['UNCOMMON•GOODS']);
@@ -461,6 +488,7 @@ describe('describeFundingPicker', () => {
       fundingUtxo: CLEAN,
       cause: null,
       picker: { ...NO_PICKER, ...picker },
+      costs: NO_COSTS,
     };
   }
 
@@ -553,6 +581,7 @@ describe('describeFundingPicker', () => {
       fundingUtxo: null,
       cause: 'named-assets',
       picker: { ...NO_PICKER, ...source },
+      costs: NO_COSTS,
     };
     expect(describeFundingPicker(blocked)?.mustChoose).toBe(true);
     expect(describeFundingPicker({ ...blocked, cause: 'unknown-content' })?.mustChoose).toBe(false);
@@ -595,6 +624,7 @@ describe('noticeBesideError', () => {
     fundingUtxo: null,
     cause: null,
     picker: NO_PICKER,
+    costs: NO_COSTS,
   });
   const assets = describeFundingNotice(assetNotice({ inscriptionIds: [INSCRIPTION_ID] }));
 
@@ -617,6 +647,7 @@ describe('noticeBesideError', () => {
       fundingUtxo: null,
       cause: 'named-assets',
       picker: NO_PICKER,
+      costs: NO_COSTS,
     });
     expect([unavailable.kind, checking.kind, blocked.kind, assets.kind]).toEqual([
       'unavailable',
