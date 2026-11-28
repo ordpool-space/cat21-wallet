@@ -6,6 +6,12 @@ import { BitcoinTx } from '@leather.io/models';
 import { UtxoResponseItem } from '../../types/utxo';
 import { getBitcoinRatelimiter } from '../bitcoin-rate-limiter';
 
+/* HACK -- Cat21: the part of esplora's `/address/<a>` answer the restore lookup reads. */
+interface EsploraAddressStats {
+  chain_stats?: { tx_count?: number };
+  mempool_stats?: { tx_count?: number };
+}
+
 function AddressApi(basePath: string) {
   const rateLimiter = getBitcoinRatelimiter(basePath);
   return {
@@ -15,6 +21,24 @@ function AddressApi(basePath: string) {
         { signal, throwOnTimeout: true }
       );
       return resp.data;
+    },
+    /* HACK -- Cat21: an address's transaction count, confirmed plus mempool,
+       from the esplora `/address/<a>` stats. The wallet's restore lookup
+       counts an account as used when either of its addresses has any history
+       (BIP44's gap rule), so an account whose coins have moved on is found. A
+       response without both counts throws rather than answer "no history": a
+       guessed zero would end the account search there without a word. */
+    async getAddressTransactionCount(address: string, signal?: AbortSignal): Promise<number> {
+      const resp = await rateLimiter.add(
+        () => axios.get<EsploraAddressStats>(`${basePath}/address/${address}`, { signal }),
+        { signal, priority: 1, throwOnTimeout: true }
+      );
+      const confirmed = resp.data?.chain_stats?.tx_count;
+      const pending = resp.data?.mempool_stats?.tx_count;
+      if (typeof confirmed !== 'number' || typeof pending !== 'number') {
+        throw new Error(`No transaction counts in ${basePath}/address/${address}`);
+      }
+      return confirmed + pending;
     },
     async getUtxosByAddress(address: string, signal?: AbortSignal): Promise<UtxoResponseItem[]> {
       const resp = await rateLimiter.add(

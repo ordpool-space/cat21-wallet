@@ -4,8 +4,23 @@ import { useSelector } from 'react-redux';
 import { createSelector } from '@reduxjs/toolkit';
 import { Psbt } from 'bitcoinjs-lib';
 
+/* HACK -- Cat21: `deriveAddressIndexZeroFromAccount`, `deriveTaprootAccount` and
+   `deriveRootKeychainFromMnemonicSync` serve getTaprootMainnetAddressFromMnemonic below.
+   Upstream:
 import { ecdsaPublicKeyToSchnorr, getTaprootPaymentFromAddressIndex } from '@leather.io/bitcoin';
 import { extractAddressIndexFromPath, extractChangeIndexFromPath } from '@leather.io/crypto';
+*/
+import {
+  deriveAddressIndexZeroFromAccount,
+  deriveTaprootAccount,
+  ecdsaPublicKeyToSchnorr,
+  getTaprootPaymentFromAddressIndex,
+} from '@leather.io/bitcoin';
+import {
+  deriveRootKeychainFromMnemonicSync,
+  extractAddressIndexFromPath,
+  extractChangeIndexFromPath,
+} from '@leather.io/crypto';
 import { type AccountId } from '@leather.io/models';
 
 import { BitcoinInputSigningConfig } from '@shared/crypto/bitcoin/signer-config';
@@ -39,6 +54,22 @@ const selectCurrentTaprootAccount = createSelector(
     });
   }
 );
+
+/* HACK -- Cat21: the account's first Taproot receive address (BIP86,
+   m/86'/0'/<account>'/0/0) on mainnet, the Taproot twin of
+   getNativeSegwitMainnetAddressFromMnemonic. The restore lookup asks for its
+   history too: cats and inscriptions live on the Taproot address, so an
+   account that only ever held them is found. */
+export function getTaprootMainnetAddressFromMnemonic(secretKey: string) {
+  return (accountIndex: number) => {
+    const rootNode = deriveRootKeychainFromMnemonicSync(secretKey);
+    const account = deriveTaprootAccount(rootNode, 'mainnet')(accountIndex);
+    return getTaprootPaymentFromAddressIndex(
+      deriveAddressIndexZeroFromAccount(account.keychain),
+      'mainnet'
+    );
+  };
+}
 
 export function useCurrentTaprootAccount() {
   return useSelector(selectCurrentTaprootAccount);

@@ -1687,9 +1687,9 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     }
   });
 
-  it('the restore lookup decides the account count from BTC alone', () => {
+  it('the restore lookup decides the account count from both BTC addresses alone', () => {
     const src = code('src/app/store/software-keys/software-key.actions.ts');
-    expect(src).toContain('return hasBtcBalance;');
+    expect(src).toContain('return hasNativeSegwitHistory || hasTaprootHistory;');
     expect(src).not.toContain('getStxAddressBalance');
     expect(src).not.toContain('fetchNamesForAddress');
   });
