@@ -83,8 +83,9 @@ async function restore(addressesWithHistory: string[]) {
   function dispatchedActions() {
     return dispatch.mock.calls.map(([action]): unknown => action).filter(isPlainAction);
   }
-  await vi.waitFor(() =>
-    expect(dispatchedActions().map(action => action.type)).toContain(restoreType)
+  await vi.waitFor(
+    () => expect(dispatchedActions().map(action => action.type)).toContain(restoreType),
+    { timeout: 25_000 }
   );
   const restored = dispatchedActions().find(action => action.type === restoreType);
   // Hiro and BNS v2 go through axios; it has no answer configured, so any
@@ -97,7 +98,9 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe('restore account lookup', () => {
+// Real key derivation: the native-segwit address of every probed account is a
+// PBKDF2 stretch of the mnemonic (upstream's helper), slow under coverage.
+describe('restore account lookup', { timeout: 30_000 }, () => {
   it('derives the BIP84 and BIP86 reference addresses for account 0', () => {
     // BIP84 and BIP86 test vectors for this mnemonic, m/84'/0'/0'/0/0 and m/86'/0'/0'/0/0.
     expect(nativeSegwitAddress(0)).toBe('bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu');

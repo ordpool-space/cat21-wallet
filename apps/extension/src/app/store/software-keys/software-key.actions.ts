@@ -105,6 +105,8 @@ function setWalletEncryptionPassword(args: {
       return resp.length > 0;
     }
     */
+    const nativeSegwitAddressOf = getNativeSegwitMainnetAddressFromMnemonic(secretKey);
+    const taprootAddressOf = getTaprootMainnetAddressFromMnemonic(secretKey);
     async function doesBitcoinAddressHaveHistory(address: string | undefined) {
       if (!address) throw new Error('Restore lookup: an account address could not be derived');
       return (await btcClient.addressApi.getAddressTransactionCount(address)) > 0;
@@ -135,12 +137,8 @@ function setWalletEncryptionPassword(args: {
           const hasBtcBalance = await doesBitcoinAddressHaveBalance(btcAddress.address!);
           */
           const [hasNativeSegwitHistory, hasTaprootHistory] = await Promise.all([
-            doesBitcoinAddressHaveHistory(
-              getNativeSegwitMainnetAddressFromMnemonic(secretKey)(index).address
-            ),
-            doesBitcoinAddressHaveHistory(
-              getTaprootMainnetAddressFromMnemonic(secretKey)(index).address
-            ),
+            doesBitcoinAddressHaveHistory(nativeSegwitAddressOf(index).address),
+            doesBitcoinAddressHaveHistory(taprootAddressOf(index).address),
           ]);
           /* HACK -- Cat21: Stacks off in cat21-wallet. Upstream:
           return hasStxBalance || hasNames || hasBtcBalance;

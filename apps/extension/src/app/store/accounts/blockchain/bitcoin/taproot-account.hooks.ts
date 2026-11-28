@@ -59,10 +59,11 @@ const selectCurrentTaprootAccount = createSelector(
    m/86'/0'/<account>'/0/0) on mainnet, the Taproot twin of
    getNativeSegwitMainnetAddressFromMnemonic. The restore lookup asks for its
    history too: cats and inscriptions live on the Taproot address, so an
-   account that only ever held them is found. */
+   account that only ever held them is found. The root keychain (a PBKDF2
+   stretch of the mnemonic) is derived once per call, not once per account. */
 export function getTaprootMainnetAddressFromMnemonic(secretKey: string) {
+  const rootNode = deriveRootKeychainFromMnemonicSync(secretKey);
   return (accountIndex: number) => {
-    const rootNode = deriveRootKeychainFromMnemonicSync(secretKey);
     const account = deriveTaprootAccount(rootNode, 'mainnet')(accountIndex);
     return getTaprootPaymentFromAddressIndex(
       deriveAddressIndexZeroFromAccount(account.keychain),

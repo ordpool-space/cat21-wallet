@@ -182,9 +182,13 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
     // ellipsis; built here from the id, not with the UI's own helper.
     const notice = page.getByTestId('cat21-funding-notice');
     await notice.waitFor({ state: 'visible', timeout: 30_000 });
+    // The coin can carry more than the inscription (on regtest its sat is often
+    // an uncommon one, which gets its own row), so the inscription row is found
+    // by its text: exactly one, and first, as the notice lists inscriptions first.
+    const shortId = `${dirty.assetId.slice(0, 8)}…${dirty.assetId.slice(-8)}`;
     const rows = notice.getByTestId('cat21-funding-notice-asset');
-    await expect(rows).toHaveCount(1);
-    await expect(rows).toHaveText(`${dirty.assetId.slice(0, 8)}…${dirty.assetId.slice(-8)}`);
+    await expect(rows.filter({ hasText: shortId })).toHaveCount(1);
+    await expect(rows.first()).toHaveText(shortId);
     // The gate: a separate-payment-address wallet may proceed after the notice.
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
     await page.screenshot({ path: path.join(OUT_DIR, 'mint-notice-inscription-popup-390.png') });
