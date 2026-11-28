@@ -89,10 +89,12 @@ async function openDialog(
   page: Page,
   extensionId: string,
   route: string,
-  intent: Record<string, unknown>
+  intent: Record<string, unknown>,
+  /** 'popup' for the person's own dialog, 'mcp-nmh' for an agent's intent. */
+  transport: 'popup' | 'mcp-nmh' = 'popup'
 ): Promise<void> {
   const requestId = `ux-capture-${route}-${Date.now()}`;
-  await stashCat21Request(page, requestId, { ...intent, mode: 'manual' }, 'popup');
+  await stashCat21Request(page, requestId, { ...intent, mode: 'manual' }, transport);
   await page.goto(
     `chrome-extension://${extensionId}/action-popup.html#/${route}?cat21RequestId=${requestId}`
   );
@@ -364,6 +366,85 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     // The bid goes out: the acknowledgement replaces the dialog.
     await approveUntil(page, 'cat21-bid-posted');
     await shoot(page, 'erfolg-buy-gebot-gesendet.png');
+  });
+
+  test('an agent intent whose only covering coin carries assets, as the person sees it', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+    await installRegtestRoutes(context, newCapture());
+    const { fundingAddress } = await signInFresh(page, extensionId, m =>
+      onboardingPage.signInExistingUser(m)
+    );
+    await seedRareSatCoin(fundingAddress);
+    const recipient = newRegtestAddress('bech32m');
+
+    // The intent arrives over the agent's bridge in manual mode: the wallet
+    // shows the person the same dialog, naming the asset on the coin.
+    await openDialog(page, extensionId, 'cat21-mint-confirm', { recipient, feeRate: 5 }, 'mcp-nmh');
+    await expectAssetNotice(page);
+    await expect(page.getByTestId('cat21-funding-notice')).toContainText(
+      'This payment uses a coin that carries assets'
+    );
+    await shoot(page, 'agent-intent-asset-notice.png');
+  });
+
+  test('the agent policy with caps and an allowlist, and the intents it refuses', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+    await installRegtestRoutes(context, newCapture());
+    const { fundingAddress, ordinalsAddress } = await signInFresh(page, extensionId, m =>
+      onboardingPage.signInExistingUser(m)
+    );
+    fundAddress(fundingAddress, 0.001);
+    mine(1);
+    await waitElectrsSynced();
+    const { buy } = await catsToTradeFrom(ordinalsAddress);
+    const allowed = newRegtestAddress('bech32');
+
+    // Caps and an allowlist set through the real policy screen.
+    await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-agent-policy`);
+    await page.getByTestId('cat21-agent-policy-form').waitFor({ state: 'visible' });
+    // A bid spends the price, the sats the cat lives on and the fee.
+    await page.locator('input[name="maxSpendPerActionSats"]').fill('10000');
+    await page.locator('input[name="dailyCapSats"]').fill('50000');
+    await page.locator('[name="allowedCounterpartiesRaw"]').fill(allowed);
+    await page.getByTestId('cat21-agent-policy-save').click();
+    await page.getByTestId('cat21-agent-policy-form').waitFor({ state: 'detached' });
+
+    // Opened again, the screen shows what is set and what the policy checks.
+    await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-agent-policy`);
+    await page.getByTestId('cat21-agent-policy-form').waitFor({ state: 'visible' });
+    await expect(page.locator('input[name="maxSpendPerActionSats"]')).toHaveValue('10000');
+    await expect(page.locator('input[name="dailyCapSats"]')).toHaveValue('50000');
+    await expect(page.locator('[name="allowedCounterpartiesRaw"]')).toHaveValue(allowed);
+    await expect(page.getByTestId('cat21-agent-policy-allowlist-note')).toBeVisible();
+    await shoot(page, 'agent-policy-gesetzt.png');
+
+    // A bid over the per-action cap is refused with what to do.
+    await openDialog(page, extensionId, 'cat21-buy-confirm', { ...buy, bidSats: 20_000 });
+    await page.getByTestId('cat21-confirmation-approve').click();
+    await expect(page.getByTestId('cat21-confirmation-error')).toHaveText(
+      'This is over your per-action spending limit. Raise it in settings to continue.',
+      { timeout: 30_000 }
+    );
+    await shoot(page, 'policy-abgelehnt-limit.png');
+
+    // A bid under the cap to a seller not on the allowlist is refused too.
+    await openDialog(page, extensionId, 'cat21-buy-confirm', { ...buy, bidSats: 1_000 });
+    await page.getByTestId('cat21-confirmation-approve').click();
+    await expect(page.getByTestId('cat21-confirmation-error')).toHaveText(
+      'This address is not on your allowed list. Add it in settings to continue.',
+      { timeout: 30_000 }
+    );
+    await shoot(page, 'policy-abgelehnt-allowlist.png');
   });
 
   test('a listing published to the Bazaar', async ({
