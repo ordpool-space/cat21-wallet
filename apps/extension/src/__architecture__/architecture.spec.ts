@@ -1828,6 +1828,22 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     expect(code(path)).toContain('enabled: !stacksSwitchedOff,');
   });
 
+  it('the BTC price comes from ordpool’s API only, no price vendor is asked', () => {
+    const hooks = code('src/app/query/common/market-data/market-data.hooks.ts');
+    expect(hooks).toContain('const { data: ordpool } = useOrdpoolMarketDataQuery(currency);');
+    expect(hooks).toContain('{ result: ordpool, selector: selectOrdpoolUsdPrice },');
+    expect(hooks).not.toMatch(/useCoinGeckoMarketDataQuery|useBinanceMarketDataQuery/);
+    for (const vendor of ['binance', 'coingecko']) {
+      // The upstream vendor files are kept, wholly commented out.
+      expect(
+        code(`src/app/query/common/market-data/vendors/${vendor}-market-data.query.ts`).trim()
+      ).toBe('');
+    }
+    expect(code('src/app/query/common/market-data/vendors/ordpool-market-data.query.ts')).toContain(
+      "const ordpoolPricesUrl = 'https://api.ordpool.space/api/v1/prices';"
+    );
+  });
+
   it('the wallet config is bundled: nothing is fetched from Leather’s GitHub', () => {
     // The remote config can put text into the wallet (in-app messages) and
     // switch BTC send off; the wallet serves its bundled values instead.

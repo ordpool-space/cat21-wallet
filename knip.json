@@ -48,7 +48,11 @@
     // HACK -- Cat21: Stacks off in cat21-wallet. The only caller of this file,
     // the Stacks half of the restore lookup, is commented out; the file stays
     // for the upstream sync.
-    "apps/extension/src/app/store/accounts/blockchain/stacks/stacks-keychain.ts"
+    "apps/extension/src/app/store/accounts/blockchain/stacks/stacks-keychain.ts",
+    // HACK -- Cat21: the wallet asks no price vendor (ordpool-market-data.query.ts);
+    // the upstream vendor files stay, wholly commented out, for the upstream sync.
+    "apps/extension/src/app/query/common/market-data/vendors/binance-market-data.query.ts",
+    "apps/extension/src/app/query/common/market-data/vendors/coingecko-market-data.query.ts"
   ],
   "workspaces": {
     "apps/extension": {

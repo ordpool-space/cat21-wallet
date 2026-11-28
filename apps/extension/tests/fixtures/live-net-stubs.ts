@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url';
 
    Every request to a non-loopback http(s) host that no spec route answered
    reaches this context route and gets one of three answers:
-     - a captured response from tests/fixtures/live-net/ (each file names the
-       CI run it was captured in and when). An EXACT fixture matches method +
+     - a captured response from tests/fixtures/live-net/ (each file names
+       where it was captured, a CI run or a curl call, and when). An EXACT fixture matches method +
        full URL (the fixed mainnet test account, constant URLs). A TEMPLATE
        fixture matches the URL with its account part replaced by a placeholder
        (a fresh wallet's address, xpub descriptor or Stacks principal), so one
