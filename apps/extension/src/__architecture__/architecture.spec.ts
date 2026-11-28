@@ -1336,6 +1336,8 @@ describe('funding-safety notice — the manual pre-approve funding preview', () 
     );
     expect(src).toContain('copy={{ ...copy, approveButtonLabel: approveLabel }}');
     expect(src).toContain('onChooseCoin={() => setPickerOpen(true)}');
+    // An agent's intent says so at the top of the dialog.
+    expect(src).toContain("requestedByAgent={transport === 'mcp-nmh'}");
     // A tipped mint without its cost line waits: the line is where the tip is read.
     expect(src).toContain('const tipHeld = tipHoldsApprove(intent, costLineModel);');
     expect(src).toContain('const approveDisabled = isApproveBlocked(fundingModel) || tipHeld;');

@@ -92,6 +92,8 @@ interface Cat21ConfirmationDialogProps {
   submitError?: string | null;
   /** The full value the error names in short (a refused address), on hover. */
   submitErrorTitle?: string | null;
+  /** The intent came from an agent over the wallet's bridge, not from the person's click. */
+  requestedByAgent?: boolean;
 }
 
 /**
@@ -121,10 +123,20 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
     isSubmitting,
     submitError,
     submitErrorTitle,
+    requestedByAgent,
   } = props;
   return (
     <Content>
       <Flex direction="column" gap="space.05" px="space.05">
+        {requestedByAgent ? (
+          <styled.p
+            textStyle="caption.01"
+            color="ink.text-subdued"
+            data-testid="cat21-confirmation-requested-by-agent"
+          >
+            Requested by your agent
+          </styled.p>
+        ) : null}
         <styled.h1 textStyle="heading.03" data-testid="cat21-confirmation-title">
           {copy.title}
         </styled.h1>

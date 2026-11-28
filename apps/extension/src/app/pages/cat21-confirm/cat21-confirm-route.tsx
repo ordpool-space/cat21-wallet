@@ -645,6 +645,8 @@ function Cat21ConfirmRoute() {
       isSubmitting={isSubmitting}
       submitError={error}
       submitErrorTitle={errorTitle}
+      // An intent over the agent bridge: the person did not click it themselves.
+      requestedByAgent={transport === 'mcp-nmh'}
       onApprove={() => confirm(declared)}
       onReject={() => {
         if (urlRequest.status === 'ready') {

@@ -159,6 +159,8 @@ async function expectNoticeOpensCoinList(page: Page): Promise<void> {
 /** The dialog shows no notice, its cost line and a closed coin list, Approve live. */
 async function expectNoNotice(page: Page): Promise<void> {
   await page.getByTestId('cat21-cost-you-pay').waitFor({ state: 'visible', timeout: 30_000 });
+  // The person's own action: no agent line.
+  await expect(page.getByTestId('cat21-confirmation-requested-by-agent')).toHaveCount(0);
   await expect(page.getByTestId('cat21-funding-picker-row')).toHaveCount(0);
   await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
   await expect(page.getByTestId('cat21-funding-notice')).toHaveCount(0);
@@ -396,6 +398,10 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     // shows the person the same dialog, naming the asset on the coin.
     await openDialog(page, extensionId, 'cat21-mint-confirm', { recipient, feeRate: 5 }, 'mcp-nmh');
     await expectAssetNotice(page);
+    // The person sees that an agent asked for this, not their own click.
+    await expect(page.getByTestId('cat21-confirmation-requested-by-agent')).toHaveText(
+      'Requested by your agent'
+    );
     await expect(page.getByTestId('cat21-funding-notice')).toContainText(
       'This payment uses a coin that carries assets'
     );
