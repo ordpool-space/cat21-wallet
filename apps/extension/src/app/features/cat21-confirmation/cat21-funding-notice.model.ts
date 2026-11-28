@@ -99,8 +99,11 @@ const SCAN_FAILED_REASON =
   'A funding coin could not be content-checked (the ord index is unreachable), so it is not safe to spend automatically. Try again in a moment.';
 const UNNAMED_ASSETS_REASON =
   'The only coins that cover this action carry assets the scan could not identify, so they are not spent automatically. Send plain Bitcoin to the payment address and try again.';
+// Where an asset lands depends on where it sits in the coin (sats flow in
+// order through the outputs). The notice does not resolve that per asset, so
+// it names the three places an asset can go and claims none of them.
 const ASSET_NOTICE_INTRO =
-  'No plain Bitcoin coin covers this action, so it would spend the coin below to the miners along with everything on it. Continue only if you mean to.';
+  'No plain Bitcoin coin covers this action, so it spends the coin below with everything on it. Those assets leave the coin: depending on where they sit in it, they go to whoever this transaction pays, back to you as change, or to the miners. Continue only if you mean to.';
 const ASSETS_BLOCKED_INTRO =
   'No plain Bitcoin coin covers this action. Every coin that does carries assets (the recommended one is below), and this wallet keeps assets and payments on one address, so none is spent. Send plain Bitcoin to the address and try again.';
 

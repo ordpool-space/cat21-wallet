@@ -215,6 +215,16 @@ describe('describeFundingNotice', () => {
     expect(isApproveBlocked(model)).toBe(false);
   });
 
+  it('pins the asset-notice wording: the assets leave the coin, to the payee, the change or the miners', () => {
+    // Where an asset lands depends on where it sits in the coin, which the scan
+    // does not report: a mint can carry it to the recipient with the new cat.
+    const model = describeFundingNotice(assetNotice({ inscriptionIds: [INSCRIPTION_ID] }));
+    if (model.kind !== 'assets') throw new Error(`expected assets, got ${model.kind}`);
+    expect(model.intro).toBe(
+      'No plain Bitcoin coin covers this action, so it spends the coin below with everything on it. Those assets leave the coin: depending on where they sit in it, they go to whoever this transaction pays, back to you as change, or to the miners. Continue only if you mean to.'
+    );
+  });
+
   it('NAMES a rune by its ord spelling and defers its link to async resolution', () => {
     const model = describeFundingNotice(assetNotice({ runeNames: ['UNCOMMON•GOODS'] }));
     if (model.kind !== 'assets') throw new Error('expected assets');
