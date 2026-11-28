@@ -77,7 +77,7 @@ import { useCat21RpcDeps } from './use-cat21-rpc-deps';
  *     wallet rejects autonomous calls before any signature happens.
  */
 
-export function Cat21ConfirmRoute() {
+function Cat21ConfirmRoute() {
   const location = useLocation();
   const navigate = useNavigate();
   const [isSubmitting, setIsSubmitting] = useState(false);
