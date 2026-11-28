@@ -5,6 +5,7 @@ import * as btc from '@scure/btc-signer';
 import { KnownOrdinalWalletType, Network, buildCat21BuyOfferPsbt } from 'ordpool-sdk/core';
 
 import { test } from '../../fixtures/fixtures';
+import { expectProceedsLine } from './cost-line-expect';
 import {
   approveUntilBroadcast,
   fundAddress,
@@ -132,6 +133,13 @@ test.describe('CAT-21 accept offer (regtest chain truth)', () => {
     });
     await page.goto(
       `chrome-extension://${extensionId}/index.html#/cat21-accept-offer-confirm?cat21RequestId=${requestId}`
+    );
+    // The dialog says what the offer pays, read from the offer itself, and
+    // behind Details the cat's own sats, which come back with the price.
+    await expectProceedsLine(page, PRICE_SATS);
+    await page.getByTestId('cat21-proceeds-details-toggle').click();
+    await expect(page.getByTestId('cat21-proceeds-cat-sats')).toHaveText(
+      new RegExp(`^${catValue.toLocaleString('en-US').replace(/,/gu, ' ')} sat \\(\\$`, 'u')
     );
 
     const settlementTxid = await approveUntilBroadcast(page, capture);

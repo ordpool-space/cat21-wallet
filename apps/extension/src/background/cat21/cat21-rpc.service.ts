@@ -845,6 +845,28 @@ export class Cat21RpcService {
     return this.resolvePipelineMode(gated, operation.intent, transport, resolved);
   }
 
+  /**
+   * What an inbound offer pays this account, as `acceptOffer` validates it
+   * (the same gate and the same SDK validation), or null when acceptOffer
+   * would refuse the offer. An offer may pay more than the intent's floor, so
+   * this, not `expectedPriceSats`, is what the person gets. Reads only: no
+   * policy, no signing.
+   */
+  acceptOfferProceeds(intent: Cat21AcceptOfferIntent): number | null {
+    const gated = this.gatePipeline({ kind: 'accept_offer', intent });
+    if ('result' in gated) return null;
+    const validation = validateAcceptOffer(
+      {
+        intent,
+        psbtBytes: gated.resources.offerPsbtBytes,
+        expectedSellerPaymentAddress: gated.accountCtx.paymentAddress,
+        network: gated.accountCtx.network,
+      },
+      this.deps.validateBuyOfferPsbt
+    );
+    return validation.ok ? validation.pricePaidSats : null;
+  }
+
   /** The SDK gate alone, for a kind that resolves facts before the policy. */
   private gatePipeline<K extends Cat21OperationKind>(
     operation: Cat21OperationOfKind<K>

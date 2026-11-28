@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import type { Cat21MintIntent, Cat21TransferIntent } from '@background/cat21/types';
 
-import { describeCostLine, formatCostAmount, formatCostSats } from './cat21-cost-line.model';
+import {
+  describeCostLine,
+  describeProceedsLine,
+  formatCostAmount,
+  formatCostSats,
+} from './cat21-cost-line.model';
 import type { FundingPreviewState } from './cat21-funding-notice.model';
 
 const ADDR = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
@@ -101,6 +106,36 @@ describe('describeCostLine', () => {
     expect(
       describeCostLine(undefined, readyState({ vsize: 1, feeSats: 1, changeSats: 1 }))
     ).toBeNull();
+  });
+});
+
+describe('describeProceedsLine', () => {
+  const CAT_ID = `${'01'.repeat(32)}i0`;
+
+  it('a listing gets the price the person sets, and the cat’s own sats back', () => {
+    const listing = { catId: CAT_ID, priceSats: 50_000, paymentAddress: ADDR };
+    expect(describeProceedsLine(listing, 546, null)).toEqual({ youGetSats: 50_000, catSats: 546 });
+  });
+
+  it('an accept gets what the offer pays, which may be more than the floor', () => {
+    const accept = {
+      offerPsbt: 'aabb',
+      expectedCatId: CAT_ID,
+      expectedPriceSats: 21_000,
+      expectedSellerUtxo: { txid: 'aa'.repeat(32), vout: 0 },
+    };
+    // The offer pays 21 500 against a 21 000 floor; the line says 21 500.
+    expect(describeProceedsLine(accept, 9_000, 21_500)).toEqual({
+      youGetSats: 21_500,
+      catSats: 9_000,
+    });
+    // An offer acceptOffer would refuse (or not read yet) has no line.
+    expect(describeProceedsLine(accept, 9_000, null)).toBeNull();
+  });
+
+  it('has no line for an action the person pays for', () => {
+    expect(describeProceedsLine(MINT, null, null)).toBeNull();
+    expect(describeProceedsLine(TRANSFER, 546, 1_000)).toBeNull();
   });
 });
 

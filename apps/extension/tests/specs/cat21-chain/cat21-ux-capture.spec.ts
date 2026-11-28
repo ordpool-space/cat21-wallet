@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { seedDirtyCoin } from 'ordpool-sdk/e2e';
 
 import { test } from '../../fixtures/fixtures';
-import { expectCostLine } from './cost-line-expect';
+import { expectCostLine, expectProceedsLine } from './cost-line-expect';
 import {
   fundAddress,
   getCatIdAtOutput,
@@ -368,13 +368,25 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     const { fundingAddress, ordinalsAddress } = await signInFresh(page, extensionId, m =>
       onboardingPage.signInExistingUser(m)
     );
-    const catId = await catAt(ordinalsAddress);
+    const mintTxid = mintCatViaRawTx(ordinalsAddress);
+    await waitElectrsSynced();
+    const catId = await getCatIdAtOutput(mintTxid, 0);
+    // The sats the cat's UTXO holds, as the chain has them.
+    const catSats = (await getEsploraTx(mintTxid)).vout[0]?.value;
+    if (catSats == null) throw new Error('the cat mint has no output 0');
 
     await openDialog(page, extensionId, 'cat21-create-offer-confirm', {
       catId,
       priceSats: PRICE_SATS,
       paymentAddress: fundingAddress,
     });
+    await expectProceedsLine(page, PRICE_SATS);
+    // Details name the cat's own sats, which the sale pays back.
+    await page.getByTestId('cat21-proceeds-details-toggle').click();
+    await expect(page.getByTestId('cat21-proceeds-cat-sats')).toHaveText(
+      new RegExp(`^${catSats.toLocaleString('en-US').replace(/,/gu, ' ')} sat \\(\\$`, 'u')
+    );
+    await shoot(page, 'confirm-listing-du-bekommst.png');
     await approveUntil(page, 'bazaar-publish-done');
     await shoot(page, 'erfolg-listing-veroeffentlicht.png');
   });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 import { useQuery } from '@tanstack/react-query';
@@ -18,7 +18,10 @@ import { Content } from '@app/components/layout';
 import { makeCat21ConfirmationCopy } from '@app/features/cat21-confirmation/cat21-confirmation-copy';
 import { Cat21ConfirmationDialog } from '@app/features/cat21-confirmation/cat21-confirmation-dialog';
 import { Cat21CostLine } from '@app/features/cat21-confirmation/cat21-cost-line';
-import { describeCostLine } from '@app/features/cat21-confirmation/cat21-cost-line.model';
+import {
+  describeCostLine,
+  describeProceedsLine,
+} from '@app/features/cat21-confirmation/cat21-cost-line.model';
 import { humanizeCat21Error } from '@app/features/cat21-confirmation/cat21-error-copy';
 import { Cat21FundingNotice } from '@app/features/cat21-confirmation/cat21-funding-notice';
 import {
@@ -31,6 +34,7 @@ import {
   outpointOf,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 import { Cat21FundingPicker } from '@app/features/cat21-confirmation/cat21-funding-picker';
+import { Cat21ProceedsLine } from '@app/features/cat21-confirmation/cat21-proceeds-line';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
 import { useHasActiveInMemoryWalletSecretKey } from '@app/store/in-memory-key/in-memory-key.selectors';
 import { useCurrentNetworkState } from '@app/store/networks/networks.hooks';
@@ -163,6 +167,15 @@ function Cat21ConfirmRoute() {
   // (`useFreshFundingUtxos`), so it never funds from a set cached before the
   // account's last broadcast.
   const fundingUtxos = useFreshFundingUtxos();
+  // What an inbound offer pays, as acceptOffer validates it (null for every
+  // other action, or an offer it would refuse).
+  const acceptProceedsSats = useMemo(
+    () =>
+      intent != null && 'expectedPriceSats' in intent
+        ? new Cat21RpcService(deps).acceptOfferProceeds(intent)
+        : null,
+    [intent, deps]
+  );
   // The wallet's BTC price, for the cost line's fiat half.
   const btcMarketData = useCryptoCurrencyMarketDataMeanAverage('BTC');
   const fundingQueryLoading = fundingUtxos.loading;
@@ -508,6 +521,25 @@ function Cat21ConfirmRoute() {
   // What the person pays and the size, from the same preview, in sats and in
   // the wallet's BTC price (no price: sats only).
   const costLineModel = describeCostLine(intent, fundingState);
+  // A listing or an accept pays the person; their line says what they get.
+  const proceedsModel = describeProceedsLine(
+    intent,
+    catQuery.data?.value ?? null,
+    acceptProceedsSats
+  );
+  function renderCostLine() {
+    if (costLineModel != null) {
+      return (
+        <Cat21CostLine
+          model={costLineModel}
+          fiat={fiatOf}
+          onChangeCoin={() => setPickerOpen(true)}
+        />
+      );
+    }
+    if (proceedsModel != null) return <Cat21ProceedsLine model={proceedsModel} fiat={fiatOf} />;
+    return undefined;
+  }
   function fiatOf(sats: number): string | null {
     if (!btcMarketData.price.amount.isGreaterThan(0)) return null;
     return formatCurrency(baseCurrencyAmountInQuote(createMoney(sats, 'BTC'), btcMarketData));
@@ -562,15 +594,7 @@ function Cat21ConfirmRoute() {
     <Cat21ConfirmationDialog
       copy={copy}
       catImageSrc={catImageSrc}
-      costLine={
-        costLineModel == null ? undefined : (
-          <Cat21CostLine
-            model={costLineModel}
-            fiat={fiatOf}
-            onChangeCoin={() => setPickerOpen(true)}
-          />
-        )
-      }
+      costLine={renderCostLine()}
       fundingNotice={fundingNotice}
       approveDisabled={approveDisabled}
       isSubmitting={isSubmitting}

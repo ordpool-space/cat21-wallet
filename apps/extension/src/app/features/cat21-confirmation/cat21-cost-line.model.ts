@@ -109,3 +109,30 @@ export function formatCostSats(sats: number): string {
 export function formatCostAmount(sats: number, fiat: string | null): string {
   return fiat == null ? formatCostSats(sats) : `${formatCostSats(sats)} (${fiat})`;
 }
+
+/**
+ * The line of a dialog in which the person pays nothing and is paid: a listing
+ * (the price they set) and an accept (what the offer pays them, read from the
+ * offer as `acceptOffer` validates it, `acceptProceedsSats`; null while that
+ * is unknown or the offer would be refused, and then no line). No size: the
+ * buyer builds and pays for the transaction. `catSats` is what the cat's own
+ * UTXO holds, which the sale pays back to the seller with the price (ord's
+ * offer: output 1 is the price plus that value); null while unknown.
+ */
+export interface ProceedsLineModel {
+  youGetSats: number;
+  catSats: number | null;
+}
+
+export function describeProceedsLine(
+  intent: Cat21Intent | undefined,
+  catSats: number | null,
+  acceptProceedsSats: number | null
+): ProceedsLineModel | null {
+  if (intent == null) return null;
+  if ('priceSats' in intent) return { youGetSats: intent.priceSats, catSats };
+  if ('expectedPriceSats' in intent) {
+    return acceptProceedsSats == null ? null : { youGetSats: acceptProceedsSats, catSats };
+  }
+  return null;
+}

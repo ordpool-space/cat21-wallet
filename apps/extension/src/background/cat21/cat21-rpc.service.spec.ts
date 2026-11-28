@@ -1324,6 +1324,39 @@ describe('Cat21RpcService.acceptOffer', () => {
     service = new Cat21RpcService(deps);
   });
 
+  describe('acceptOfferProceeds: what the dialog says the person gets', () => {
+    function validatorPaying(pricePaidSats: number) {
+      return vi.fn(
+        (): Cat21OfferValidation => ({
+          ok: true,
+          pricePaidSats,
+          postageSats: 546,
+          buyerAddresses: [OFFER_BUYER],
+        })
+      );
+    }
+
+    it('is what the offer pays, more than the floor when it pays more', () => {
+      const floor = makeAcceptOfferIntent().expectedPriceSats;
+      deps = makeDeps({ validateBuyOfferPsbt: validatorPaying(floor + 20_000) });
+      expect(new Cat21RpcService(deps).acceptOfferProceeds(makeAcceptOfferIntent())).toBe(
+        floor + 20_000
+      );
+    });
+
+    it('is null for an offer acceptOffer refuses: one that pays less, or one the SDK rejects', () => {
+      const floor = makeAcceptOfferIntent().expectedPriceSats;
+      deps = makeDeps({ validateBuyOfferPsbt: validatorPaying(floor - 1) });
+      expect(new Cat21RpcService(deps).acceptOfferProceeds(makeAcceptOfferIntent())).toBeNull();
+      deps = makeDeps({
+        validateBuyOfferPsbt: vi.fn(
+          (): Cat21OfferValidation => ({ ok: false, reason: 'wrong-price', detail: 'x' })
+        ),
+      });
+      expect(new Cat21RpcService(deps).acceptOfferProceeds(makeAcceptOfferIntent())).toBeNull();
+    });
+  });
+
   describe('policy counterparties', () => {
     it('hands the buyers the validated offer names to the policy gate', async () => {
       // The allowlist checks who receives the outputs that are not the

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { test } from '../../fixtures/fixtures';
+import { expectProceedsLine } from './cost-line-expect';
 import { readReceiveAddress } from './regtest-harness';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -103,18 +104,13 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
       await page.getByTestId('cat21-confirmation-approve').waitFor({ state: 'visible' });
       await page.getByTestId('cat21-confirmation-title').waitFor({ state: 'visible' });
       await page.getByTestId('cat21-confirmation-rows').waitFor({ state: 'visible' });
-      // A cat-touching action draws the cat once its cat21-ord data resolves.
-      // Wait for it so the frame captures the image rather than racing the (cold,
-      // first-fetch) query; mint has no cat and renders none. TOLERANT: the cat
-      // is fetched from the real ord.cat21.space (this capture installs no
-      // regtest routes), so if that host is slow or unreachable in CI, shoot the
-      // dialog without the image rather than failing the lane. The dialog is
-      // fully functional without it; the image is an enhancement.
+      // A cat-touching action draws the cat once its cat21-ord data resolves
+      // (served from the captured live-net fixture); wait for it so the frame
+      // shows the image. Mint has no cat and renders none.
       if (intent.catId != null || intent.expectedCatId != null) {
         await page
           .getByTestId('cat21-confirmation-cat-image')
-          .waitFor({ state: 'visible', timeout: 15_000 })
-          .catch(() => undefined);
+          .waitFor({ state: 'visible', timeout: 15_000 });
       }
       await page.screenshot({ path: path.join(OUT_DIR, `${name}-popup-390.png`) });
     }
@@ -132,6 +128,10 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
       priceSats: PRICE_SATS,
       paymentAddress: taproot,
     });
+    // A listing pays the person: "You get", no size. (The accept below carries
+    // a placeholder offer, which acceptOffer would refuse, so it has no line;
+    // the accept chain spec checks the line on a real offer.)
+    await expectProceedsLine(page, PRICE_SATS);
     await shoot('accept-offer', ROUTE.acceptOffer, {
       offerPsbt: 'ab'.repeat(120),
       expectedCatId: CAT_ID,

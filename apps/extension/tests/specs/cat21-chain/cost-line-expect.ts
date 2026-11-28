@@ -52,3 +52,16 @@ export async function expectCostLine(page: Page, partTestIds: string[]): Promise
   );
   await expect(page.getByTestId('cat21-cost-change-coin')).toBeVisible();
 }
+
+/**
+ * The line of a listing or an accept: what the person gets in sats and in the
+ * fixture's dollar price, and no size (they pay nothing).
+ */
+export async function expectProceedsLine(page: Page, youGetSats: number): Promise<void> {
+  const youGet = page.getByTestId('cat21-proceeds-you-get');
+  await expect(youGet).toHaveText(/^You get [\d ]+ sat \(\$[\d,]+\.\d{2}\)$/u, { timeout: 30_000 });
+  const [sats, usd] = parseAmount(((await youGet.textContent()) ?? '').slice('You get '.length));
+  expect(sats).toBe(youGetSats);
+  expect(usd).toBe(usdAtFixturePrice(sats));
+  await expect(page.getByTestId('cat21-cost-vsize')).toHaveCount(0);
+}
