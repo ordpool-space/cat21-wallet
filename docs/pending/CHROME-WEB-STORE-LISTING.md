@@ -65,10 +65,8 @@ What it touches on the network:
   broadcast and transaction status
 - Marathon Slipstream for CAT-21 transactions too large for standard
   relay (routed there by size)
-- In production builds, Leather's public wallet configuration from
-  GitHub (raw.githubusercontent.com/leather-io/extension), through which
-  Leather controls settings such as bitcoin sending, banners and in-app
-  messages
+- No remote configuration: the wallet's settings are built into it, so
+  no third party can switch a feature off or show a message in the wallet
 - No analytics. No third-party scripts.
 
 Read the privacy policy in this repo (PRIVACY-POLICY.md) and the

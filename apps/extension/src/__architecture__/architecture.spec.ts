@@ -1803,6 +1803,18 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     expect(code(path)).toContain('enabled: !stacksSwitchedOff,');
   });
 
+  it('the wallet config is bundled: nothing is fetched from Leather’s GitHub', () => {
+    // The remote config can put text into the wallet (in-app messages) and
+    // switch BTC send off; the wallet serves its bundled values instead.
+    const src = code('src/app/query/common/remote-config/remote-config.query.ts');
+    expect(src).toMatch(
+      /function fetchLeatherConfig\(\): Promise<RemoteConfig> \{\s*return Promise\.resolve\(cat21WalletConfig\);\s*\}/
+    );
+    expect(src).toContain('queryFn: () => fetchLeatherConfig(),');
+    expect(src).not.toContain('githubusercontent');
+    expect(src).not.toMatch(/^import axios/m);
+  });
+
   it('the manifest asks for no Hiro host permission', async () => {
     const { default: generateManifest } = await import('../../scripts/generate-manifest.js');
     expect(generateManifest('0.0.0').host_permissions).toEqual([

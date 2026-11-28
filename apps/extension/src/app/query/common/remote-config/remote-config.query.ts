@@ -1,23 +1,33 @@
 import { useMemo } from 'react';
 
 import { useQuery } from '@tanstack/react-query';
+/* HACK -- Cat21: the wallet config is bundled (cat21-wallet-config.ts), not fetched. Upstream:
 import axios from 'axios';
+*/
 import get from 'lodash.get';
 
 import { HiroMessage, type RemoteConfig } from '@leather.io/query';
 import { getPrincipalFromAssetString } from '@leather.io/stacks';
 
+/* HACK -- Cat21: served only the remote fetch commented out below. Upstream:
 import { GITHUB_ORG, GITHUB_REPO } from '@shared/constants';
 import { IS_DEV_ENV, IS_TEST_ENV } from '@shared/environment';
+*/
 
 import { useWalletType } from '@app/common/use-wallet-type';
 import { useHasCurrentBitcoinAccount } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 
+/* HACK -- Cat21: served only the remote fetch commented out below. Upstream:
 import walletConfig from '../../../../../config/wallet-config.json';
+*/
+import { cat21WalletConfig } from './cat21-wallet-config';
 
 export { HiroMessage } from '@leather.io/query';
 
+/* HACK -- Cat21: Leather's config file on GitHub can put text into the wallet
+   (in-app messages) and switch BTC send off, so the wallet reads no remote
+   config: it uses its bundled values (cat21-wallet-config.ts). Upstream:
 async function fetchLeatherConfig(): Promise<RemoteConfig> {
   // TODO: BRANCH_NAME is not working here for config changes on PR branches
   // Playwright tests fail with config changes not on main
@@ -31,6 +41,10 @@ async function fetchLeatherConfig(): Promise<RemoteConfig> {
   }
   const resp = await axios.get(githubWalletConfigRawUrl);
   return resp.data;
+}
+*/
+function fetchLeatherConfig(): Promise<RemoteConfig> {
+  return Promise.resolve(cat21WalletConfig);
 }
 
 export function useConfigBitcoinSendEnabled() {
@@ -89,6 +103,8 @@ function useRemoteConfig() {
     queryKey: ['walletConfig'],
     queryFn: () => fetchLeatherConfig(),
     // initialData: walletConfig as RemoteConfig,
+    /* HACK -- Cat21: nothing is fetched (fetchLeatherConfig serves the bundled
+       config); the timings below are upstream's and harmless. */
     // As we're fetching from Github, a third-party, we want
     // to avoid any unnecessary stress on their services, so
     // we use quite slow stale/retry times
