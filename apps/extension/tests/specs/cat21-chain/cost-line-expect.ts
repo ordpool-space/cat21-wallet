@@ -14,7 +14,7 @@ function parseAmount(text: string): [number, number] {
 }
 
 /** The dollars `sats` are worth at the fixture's price, in whole cents. */
-function usdAtFixturePrice(sats: number): number {
+export function usdAtFixturePrice(sats: number): number {
   return Math.round((sats * FIXTURE_USD_PER_BTC) / 1_000_000) / 100;
 }
 

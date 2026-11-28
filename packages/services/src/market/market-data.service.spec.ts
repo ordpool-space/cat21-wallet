@@ -4,8 +4,27 @@ import { initBigNumber } from '@leather.io/utils';
 
 import type { FungibleAssetService } from '../assets/fungible-asset.service';
 import { LeatherApiClient } from '../infrastructure/api/leather/leather-api.client';
+import { resetOrdpoolPricesCache } from '../infrastructure/api/ordpool/ordpool-prices';
 import { SettingsService } from '../infrastructure/settings/settings.service';
 import { MarketDataService } from './market-data.service';
+
+/* HACK -- Cat21: the BTC price comes from ordpool's API (ordpool-prices.ts),
+   answered here with a real response captured 2026-11-28T15:38:39Z with curl;
+   STX keeps Leather's price map. */
+const CAPTURED_ORDPOOL_PRICES =
+  '{"time":1795878000,"USD":59273,"EUR":54255,"GBP":45345,"CAD":84461,"CHF":49623,"AUD":89221,"JPY":9461860}';
+
+beforeEach(() => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => Promise.resolve(new Response(CAPTURED_ORDPOOL_PRICES, { status: 200 })))
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  resetOrdpoolPricesCache();
+});
 
 describe(MarketDataService.name, () => {
   const mockSettingsService = {
@@ -56,7 +75,10 @@ describe(MarketDataService.name, () => {
 
       expect(btcMarketData.pair.base).toEqual('BTC');
       expect(btcMarketData.pair.quote).toEqual('USD');
+      /* HACK -- Cat21: ordpool's 59 273 USD, in cents. Upstream:
       expect(btcMarketData.price.amount).toEqual(initBigNumber(10000000));
+      */
+      expect(btcMarketData.price.amount).toEqual(initBigNumber(5927300));
       expect(btcMarketData.price.symbol).toEqual('USD');
     });
 
@@ -118,7 +140,10 @@ describe(MarketDataService.name, () => {
       const btcUsdExchangeRate = await marketDataService.getUsdExchangeRate('BTC');
       expect(btcUsdExchangeRate.pair.base).toEqual('BTC');
       expect(btcUsdExchangeRate.pair.quote).toEqual('USD');
+      /* HACK -- Cat21: ordpool's 59 273 USD, in cents. Upstream:
       expect(btcUsdExchangeRate.price.amount).toEqual(initBigNumber(10000000));
+      */
+      expect(btcUsdExchangeRate.price.amount).toEqual(initBigNumber(5927300));
       expect(btcUsdExchangeRate.price.symbol).toEqual('USD');
 
       const usdUsdExchangeRate = await marketDataService.getUsdExchangeRate('USD');

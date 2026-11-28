@@ -35,6 +35,8 @@ export * from './infrastructure/auth/sign-in.service';
 export * from './infrastructure/settings/settings.service';
 export * from './inversify.config';
 export * from './market/market-data.service';
+// HACK -- Cat21: the wallet's BTC price source.
+export * from './infrastructure/api/ordpool/ordpool-prices';
 export * from './market/market-stats.service';
 export * from './multisig/multisig.service';
 export * from './protocols/stacks-protocol.service';

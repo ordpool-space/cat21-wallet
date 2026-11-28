@@ -1856,9 +1856,23 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
         code(`src/app/query/common/market-data/vendors/${vendor}-market-data.query.ts`).trim()
       ).toBe('');
     }
+    expect(
+      read(join(REPO_ROOT, 'packages/services/src/infrastructure/api/ordpool/ordpool-prices.ts'))
+    ).toContain("const ordpoolPricesUrl = 'https://api.ordpool.space/api/v1/prices';");
     expect(code('src/app/query/common/market-data/vendors/ordpool-market-data.query.ts')).toContain(
-      "const ordpoolPricesUrl = 'https://api.ordpool.space/api/v1/prices';"
+      'queryFn: () => fetchOrdpoolPrices(),'
     );
+  });
+
+  it('the balance and the service worker take the BTC price from the same ordpool source', () => {
+    const service = read(join(REPO_ROOT, 'packages/services/src/market/market-data.service.ts'));
+    expect(service.match(/await fetchOrdpoolPrices\(\)/g)).toHaveLength(2);
+    expect(code('src/background/monitors/address-monitors/bitcoin-transaction-monitor.ts')).toMatch(
+      /fetchOrdpoolPrices\(\)\s*\.then\(prices =>\s*sendNotification\(title, `\$\{text\} \(\$\$\{\(btcValue \* prices\.USD\)\.toFixed\(2\)\}\)`\)/
+    );
+    expect(
+      code('src/background/monitors/address-monitors/bitcoin-transaction-monitor.ts')
+    ).not.toContain('readMempooWsBtcPriceUsd');
   });
 
   it('the wallet config is bundled: nothing is fetched from Leather’s GitHub', () => {

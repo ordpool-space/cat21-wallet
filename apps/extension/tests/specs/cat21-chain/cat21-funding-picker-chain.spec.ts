@@ -1,12 +1,14 @@
 import { type Page, expect } from '@playwright/test';
 import { generateMnemonic } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english';
+import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { seedDirtyCoin } from 'ordpool-sdk/e2e';
 
 import { test } from '../../fixtures/fixtures';
+import { expectCostLine, usdAtFixturePrice } from './cost-line-expect';
 import {
   approveUntilBroadcast,
   fundAddress,
@@ -134,6 +136,45 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     const mintTxid = await approveUntilBroadcast(page, capture);
     const mintTx = await getEsploraTx(mintTxid);
     expect(mintTx.vin.map(input => `${input.txid}:${input.vout}`)).toEqual([large]);
+  });
+
+  test('the balance and the dialog price the same sats at the same rate', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    const capture = newCapture();
+    await installRegtestRoutes(context, capture);
+
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await onboardingPage.signInExistingUser(generateMnemonic(wordlist));
+    await switchToRegtestNetwork(page, extensionId);
+    const fundingAddress = await readReceiveAddress(page, extensionId, 'btc');
+    const recipient = await readReceiveAddress(page, extensionId, 'btc-taproot');
+    // One coin of 100 000 sat is the whole balance.
+    await fundCleanCoin(fundingAddress, 0.001);
+
+    // Home prices it at the one rate the wallet has, the fixture's ordpool price.
+    await page.goto(`chrome-extension://${extensionId}/index.html#/`);
+    const balance = page.getByTestId(SharedComponentsSelectors.AccountCardBalanceText).first();
+    const expected = usdAtFixturePrice(100_000).toLocaleString('en-US', {
+      style: 'currency',
+      currency: 'USD',
+    });
+    await expect
+      .poll(
+        async () => {
+          await page.reload();
+          return ((await balance.textContent()) ?? '').trim();
+        },
+        { timeout: 60_000, intervals: [3000], message: 'the balance never showed the funded coin' }
+      )
+      .toBe(expected);
+
+    // The mint dialog prices its amounts at the same rate.
+    await openMintDialog(page, extensionId, recipient);
+    await expectCostLine(page, ['cat21-cost-part-cat', 'cat21-cost-part-fee']);
   });
 
   test('a dialog opened right after a new coin arrives offers that coin', async ({
