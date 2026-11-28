@@ -1,7 +1,10 @@
 import { hex } from '@scure/base';
 import {
   type AnnotatedFundingUtxo,
+  type CandidateFeeRow,
   type CoreFundingUtxo,
+  type DroppedSelection,
+  type FundingPinContent,
   type FundingRecommendation,
   KnownOrdinalWalletType,
   type MintStatus,
@@ -71,14 +74,23 @@ function toPreviewState(sim: {
   status: MintStatus;
   pick: (CoreFundingUtxo & AnnotatedFundingUtxo) | null;
   recommendation: FundingRecommendation<CoreFundingUtxo & AnnotatedFundingUtxo>;
+  candidateFees: CandidateFeeRow[];
+  droppedSelection: DroppedSelection | null;
 }): FundingPreviewState {
   const { status, pick, recommendation } = sim;
+  const picker = {
+    candidates: recommendation.candidates,
+    recommended: recommendation.recommended,
+    candidateFees: sim.candidateFees,
+    droppedSelection: sim.droppedSelection,
+  };
   if (status === 'expert-required') {
     return {
       status,
       assets: recommendation.recommended?.assets ?? null,
       fundingUtxo: pick,
       cause: expertRequiredCause(recommendation),
+      picker,
     };
   }
   return {
@@ -86,6 +98,7 @@ function toPreviewState(sim: {
     assets: status === 'asset-notice' ? (pick?.assets ?? null) : null,
     fundingUtxo: pick,
     cause: null,
+    picker,
   };
 }
 
@@ -105,10 +118,15 @@ function resolveCatOrNull(deps: Cat21RpcDeps, catId: string) {
   }
 }
 
-/** Run the preview for one intent. */
+/**
+ * Run the preview for one intent. `selection` is the coin the person picked in
+ * the coin picker, or null; the SDK resolves it (`describeFundingPick`) and
+ * reports in `droppedSelection` when it had to replace it.
+ */
 export async function simulateFundingPreview(
   intent: Cat21Intent,
-  deps: Cat21RpcDeps
+  deps: Cat21RpcDeps,
+  selection: (CoreFundingUtxo & FundingPinContent) | null
 ): Promise<FundingPreviewState> {
   const classified = intent.mode === 'autonomous' ? null : classifyFundingIntent(intent);
   if (classified == null) return { status: 'not-applicable' };
@@ -124,6 +142,7 @@ export async function simulateFundingPreview(
     paymentPublicKey: hex.decode(ctx.paymentPublicKey),
     paymentAddress: ctx.paymentAddress,
     fundingTopology: resolveWalletFundingTopology(ctx.paymentAddress, ctx.ordinalsAddress),
+    selectedFundingUtxo: selection,
   };
 
   if (classified.kind === 'buy') {
@@ -152,6 +171,8 @@ export async function simulateFundingPreview(
       status: sim.status,
       pick: sim.buyerFundingUtxo,
       recommendation: sim.recommendation,
+      candidateFees: sim.candidateFees,
+      droppedSelection: sim.droppedSelection,
     });
   }
 
@@ -176,6 +197,8 @@ export async function simulateFundingPreview(
       status: sim.status,
       pick: sim.fundingUtxo,
       recommendation: sim.recommendation,
+      candidateFees: sim.candidateFees,
+      droppedSelection: sim.droppedSelection,
     });
   }
 
@@ -197,5 +220,7 @@ export async function simulateFundingPreview(
     status: sim.status,
     pick: sim.fundingUtxo,
     recommendation: sim.recommendation,
+    candidateFees: sim.candidateFees,
+    droppedSelection: sim.droppedSelection,
   });
 }

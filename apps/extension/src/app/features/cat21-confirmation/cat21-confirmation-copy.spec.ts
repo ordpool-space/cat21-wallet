@@ -58,7 +58,12 @@ describe('makeCat21ConfirmationCopy', () => {
       });
       expect(copy.title).toBe('Send your cat');
       expect(copy.approveButtonLabel).toBe('Send cat');
-      expect(copy.rows[0]).toEqual({ label: 'Cat', value: '98316dcb…i0' });
+      // Shortened on screen, the full id on hover.
+      expect(copy.rows[0]).toEqual({
+        label: 'Cat',
+        value: '98316dcb…i0',
+        title: '98316dcb21daaa221865208fe0323616ee6dd84e6020b78bc6908e914ac03892i0',
+      });
       expect(copy.rows[1]).toEqual({
         label: 'Goes to',
         value: 'bc1q w508 d6qe jxtd g4y5 r3za rvar y0c5 xw7k v8f3 t4',
@@ -78,6 +83,7 @@ describe('makeCat21ConfirmationCopy', () => {
       });
       expect(copy.title).toBe('List your cat for sale');
       expect(copy.approveButtonLabel).toBe('List cat');
+      expect(copy.rows[0]).toEqual({ label: 'Cat', value: 'aaa…i0', title: 'aaai0' });
       expect(copy.rows[1]).toEqual({ label: 'Price', value: '21 000 sats' });
       expect(copy.rows[2]).toEqual({
         label: 'Paid to',
@@ -111,7 +117,7 @@ describe('makeCat21ConfirmationCopy', () => {
       expect(copy.rejectButtonLabel).toBe('Reject offer');
       // The user's decision input is the money they receive, not a byte count.
       expect(copy.rows).toEqual([
-        { label: 'Cat', value: 'cat-bein…i3' },
+        { label: 'Cat', value: 'cat-bein…i3', title: 'cat-being-soldi3' },
         { label: 'You get', value: '21 000 sats' },
       ]);
     });

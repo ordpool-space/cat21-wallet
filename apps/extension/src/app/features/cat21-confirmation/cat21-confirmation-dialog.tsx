@@ -194,6 +194,7 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
                   textStyle="mono.02"
                   fontFamily="monospace"
                   textAlign="right"
+                  title={row.title}
                   data-testid={testId}
                 >
                   {row.value}

@@ -1281,11 +1281,15 @@ describe('funding-safety notice — the manual pre-approve funding preview', () 
     // The preview is held until the funding UTXO query settles (3rd arg), so a
     // funded wallet never caches a wrong `insufficient` from the loading set,
     // and until the cat-metadata query settles (4th arg), because transfer and
-    // buy resolve their cat inside the preview.
+    // buy resolve their cat inside the preview. The 5th arg is the coin the
+    // person picked, so the notice describes the coin that will be spent.
     expect(src).toMatch(
-      /useCat21FundingPreview\(\s*intent,\s*deps,\s*fundingQueryLoading,\s*catQueryLoading\s*\)/
+      /useCat21FundingPreview\(\s*intent,\s*deps,\s*fundingQueryLoading,\s*catQueryLoading,\s*pickedCoin\s*\)/
     );
     expect(src).toMatch(/describeFundingNotice\(fundingState\)/);
+    // The coin picker comes from the same preview state, never a second source.
+    expect(src).toMatch(/describeFundingPicker\(fundingState\)/);
+    expect(src).toMatch(/<Cat21FundingPicker/);
     expect(src).toMatch(/fundingNotice=\{fundingNotice\}/);
     expect(src).toMatch(/approveDisabled=\{approveDisabled\}/);
     // The CTA gate is `isApproveBlocked(model)` — which holds the button while
@@ -1391,7 +1395,10 @@ describe('funding-safety notice — the manual pre-approve funding preview', () 
 
   it('the confirm route pins the previewed coin into mint, transfer AND buy', () => {
     const src = read(join(REPO_ROOT, ROUTE));
-    expect(src).toMatch(/const previewCoin = fundingPreviewCoin\(fundingState\)/);
+    // A picked coin is pinned too, so execution spends the coin the person chose.
+    expect(src).toMatch(
+      /const previewCoin = fundingPreviewCoin\(fundingState, pickedCoin != null\)/
+    );
     expect(src).toMatch(/service\.buy\(action\.intent,\s*transport,\s*previewCoin\)/);
     expect(src).toMatch(/service\.transfer\(action\.intent,\s*transport,\s*previewCoin\)/);
     expect(src).toMatch(/service\.mint\(action\.intent,\s*transport,\s*previewCoin\)/);

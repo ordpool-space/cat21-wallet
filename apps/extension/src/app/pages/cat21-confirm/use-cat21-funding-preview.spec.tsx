@@ -8,7 +8,13 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { type CoreFundingUtxo, type UtxoClassification, getDummyKeypair } from 'ordpool-sdk/core';
 import { describe, expect, it, vi } from 'vitest';
 
-import { fundingPreviewCoin } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
+import {
+  describeFundingNotice,
+  describeFundingPicker,
+  fundingPreviewCoin,
+  isApproveBlocked,
+  outpointOf,
+} from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 import type { Cat21AccountContext, Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 import type {
   Cat21AcceptOfferIntent,
@@ -165,7 +171,7 @@ describe('simulateFundingPreview', () => {
   it('transfer: a named-asset-only fee coin previews asset-notice, names the asset, returns the coin to pin', async () => {
     const asset = coin('d', 100_000);
     const d = previewDeps([asset], () => Promise.resolve(NAMED));
-    const state = await simulateFundingPreview(TRANSFER, d);
+    const state = await simulateFundingPreview(TRANSFER, d, null);
     expect(state).toMatchObject({ status: 'asset-notice', fundingUtxo: { txid: asset.txid } });
     if (!('assets' in state)) throw new Error('expected a resolved preview');
     expect(state.assets?.inscriptionIds).toEqual([INSCRIPTION_ID]);
@@ -184,9 +190,10 @@ describe('simulateFundingPreview', () => {
       const asset = coin('d', 100_000);
       const state = await simulateFundingPreview(
         intent,
-        previewDeps([asset], () => Promise.resolve(NAMED))
+        previewDeps([asset], () => Promise.resolve(NAMED)),
+        null
       );
-      expect(fundingPreviewCoin(state)).toMatchObject({
+      expect(fundingPreviewCoin(state, false)).toMatchObject({
         txid: asset.txid,
         bucket: 'assets',
         assets: { inscriptionIds: [INSCRIPTION_ID] },
@@ -204,7 +211,7 @@ describe('simulateFundingPreview', () => {
       const d = previewDeps([coin('c', 100_000)], undefined, () => {
         throw new Error('cat-data-not-loaded');
       });
-      expect(await simulateFundingPreview(intent, d)).toEqual({ status: 'not-applicable' });
+      expect(await simulateFundingPreview(intent, d, null)).toEqual({ status: 'not-applicable' });
       expect(d.resolveCatUtxo).toHaveBeenCalledWith(CAT_ID);
     }
   });
@@ -213,16 +220,16 @@ describe('simulateFundingPreview', () => {
     // 10_000 sats covers a mint (546 + fee) but not a 21_000 bid + 546 cat + fee.
     // A buy that fell through to the mint simulate would preview `ready` here.
     const small = coin('5', 10_000);
-    const state = await simulateFundingPreview(BUY, previewDeps([small]));
+    const state = await simulateFundingPreview(BUY, previewDeps([small]), null);
     expect(state.status).toBe('insufficient');
-    const mintState = await simulateFundingPreview(MINT, previewDeps([small]));
+    const mintState = await simulateFundingPreview(MINT, previewDeps([small]), null);
     expect(mintState).toMatchObject({ status: 'ready', fundingUtxo: { txid: small.txid } });
   });
 
   it('buy: a named-asset-only buyer coin previews asset-notice from the BUYER coin, returned to pin', async () => {
     const asset = coin('d', 100_000);
     const d = previewDeps([asset], () => Promise.resolve(NAMED));
-    const state = await simulateFundingPreview(BUY, d);
+    const state = await simulateFundingPreview(BUY, d, null);
     expect(state).toMatchObject({ status: 'asset-notice', fundingUtxo: { txid: asset.txid } });
     if (!('assets' in state)) throw new Error('expected a resolved preview');
     expect(state.assets?.inscriptionIds).toEqual([INSCRIPTION_ID]);
@@ -232,7 +239,7 @@ describe('simulateFundingPreview', () => {
   it('mint: a clean coin previews ready and returns it to pin, with no cat lookup', async () => {
     const clean = coin('c', 100_000);
     const d = previewDeps([clean]);
-    const state = await simulateFundingPreview(MINT, d);
+    const state = await simulateFundingPreview(MINT, d, null);
     expect(state).toMatchObject({
       status: 'ready',
       assets: null,
@@ -258,7 +265,7 @@ describe('simulateFundingPreview', () => {
         () => oneAddressCat,
         oneAddress
       );
-      const state = await simulateFundingPreview(intent, d);
+      const state = await simulateFundingPreview(intent, d, null);
       expect(state).toMatchObject({ status: 'expert-required', fundingUtxo: null });
     }
   });
@@ -279,7 +286,7 @@ describe('simulateFundingPreview', () => {
         () => oneAddressCat,
         oneAddress
       );
-      const state = await simulateFundingPreview(intent, d);
+      const state = await simulateFundingPreview(intent, d, null);
       expect(state).toMatchObject({ status: 'expert-required', cause: 'named-assets' });
       if (!('assets' in state)) throw new Error('expected a resolved preview');
       expect(state.assets?.inscriptionIds).toEqual([INSCRIPTION_ID]);
@@ -288,7 +295,7 @@ describe('simulateFundingPreview', () => {
 
   it('a covering coin whose assets the scan did not name previews expert-required with cause unnamed-assets', async () => {
     const d = previewDeps([coin('d', 100_000)], () => Promise.resolve('has-assets'));
-    const state = await simulateFundingPreview(TRANSFER, d);
+    const state = await simulateFundingPreview(TRANSFER, d, null);
     expect(state).toMatchObject({
       status: 'expert-required',
       cause: 'unnamed-assets',
@@ -296,10 +303,122 @@ describe('simulateFundingPreview', () => {
     });
   });
 
+  it('PICKER: lists every candidate with the fee it would pay and marks the recommended coin', async () => {
+    // The SDK recommends the smallest covering clean coin (ord's best fit).
+    const small = coin('a', 30_000);
+    const large = coin('b', 100_000);
+    const state = await simulateFundingPreview(MINT, previewDeps([large, small]), null);
+    const picker = describeFundingPicker(state);
+    if (!picker) throw new Error('expected a picker');
+    const byOutpoint = Object.fromEntries(picker.rows.map(r => [r.outpoint, r]));
+    expect(byOutpoint[outpointOf(small)]).toMatchObject({
+      valueSats: 30_000,
+      recommended: true,
+      selected: true,
+      clean: true,
+      unpickable: null,
+    });
+    expect(byOutpoint[outpointOf(large)]).toMatchObject({
+      valueSats: 100_000,
+      recommended: false,
+      selected: false,
+      clean: true,
+      unpickable: null,
+    });
+    // Every row carries a real fee from the SDK, and the coin it spends pays the
+    // same fee the preview resolved for it.
+    for (const row of picker.rows) expect(row.feeSats).toBeGreaterThan(0);
+    expect(picker.mustChoose).toBe(false);
+    expect(picker.dropped).toBeNull();
+  });
+
+  it('PICKER: a picked clean coin that is not the recommended one is the coin the route pins', async () => {
+    const small = coin('a', 30_000);
+    const large = coin('b', 100_000);
+    const first = await simulateFundingPreview(MINT, previewDeps([large, small]), null);
+    if (!('picker' in first)) throw new Error('expected a resolved preview');
+    const picked = first.picker.candidates.find(c => c.txid === large.txid);
+    if (!picked) throw new Error('expected the large coin among the candidates');
+    const state = await simulateFundingPreview(MINT, previewDeps([large, small]), picked);
+    expect(state).toMatchObject({ status: 'ready', fundingUtxo: { txid: large.txid } });
+    expect(fundingPreviewCoin(state, true)).toMatchObject({ txid: large.txid, bucket: 'clean' });
+    const picker = describeFundingPicker(state);
+    expect(picker?.rows.find(r => r.selected)?.outpoint).toBe(outpointOf(large));
+    // Without the pick flag a ready coin is not pinned: the SDK chooses again.
+    expect(fundingPreviewCoin(state, false)).toBeNull();
+  });
+
+  it('PICKER, ONE-ADDRESS wallet: blocked until a named-asset coin is picked, then a notice names it and Approve is live', async () => {
+    const oneAddress: Cat21AccountContext = {
+      ...ctx(),
+      ordinalsAddress: PAYMENT_ADDR,
+      ordinalsPublicKey: hex.encode(accountKey),
+    };
+    const asset = coin('d', 100_000);
+    function deps() {
+      return previewDeps(
+        [asset],
+        () => Promise.resolve(NAMED),
+        () => CAT_UTXO,
+        oneAddress
+      );
+    }
+    const blocked = await simulateFundingPreview(MINT, deps(), null);
+    expect(blocked).toMatchObject({ status: 'expert-required', cause: 'named-assets' });
+    const blockedPicker = describeFundingPicker(blocked);
+    expect(blockedPicker?.mustChoose).toBe(true);
+    expect(isApproveBlocked(describeFundingNotice(blocked))).toBe(true);
+    // The picker names the coin's assets on its row.
+    expect(blockedPicker?.rows[0].assets.map(a => a.label)).toEqual(['Inscription']);
+    expect(blockedPicker?.rows[0].unpickable).toBeNull();
+
+    if (!('picker' in blocked)) throw new Error('expected a resolved preview');
+    const state = await simulateFundingPreview(MINT, deps(), blocked.picker.candidates[0]);
+    expect(state).toMatchObject({ status: 'asset-notice', fundingUtxo: { txid: asset.txid } });
+    const notice = describeFundingNotice(state);
+    expect(notice.kind).toBe('assets');
+    expect(isApproveBlocked(notice)).toBe(false);
+    expect(fundingPreviewCoin(state, true)).toMatchObject({
+      txid: asset.txid,
+      bucket: 'assets',
+      assets: { inscriptionIds: [INSCRIPTION_ID] },
+    });
+  });
+
+  it('PICKER: a picked coin that left the wallet is replaced, and the picker says so', async () => {
+    const small = coin('a', 30_000);
+    const large = coin('b', 100_000);
+    const first = await simulateFundingPreview(MINT, previewDeps([large, small]), null);
+    if (!('picker' in first)) throw new Error('expected a resolved preview');
+    const picked = first.picker.candidates.find(c => c.txid === large.txid);
+    if (!picked) throw new Error('expected the large coin among the candidates');
+    // The large coin is spent elsewhere before the preview re-runs.
+    const state = await simulateFundingPreview(MINT, previewDeps([small]), picked);
+    expect(state).toMatchObject({ status: 'ready', fundingUtxo: { txid: small.txid } });
+    expect(describeFundingPicker(state)?.dropped).toBe(
+      'The coin you picked is no longer in the wallet, so it was replaced.'
+    );
+  });
+
+  it('PICKER: a coin whose assets the scan could not name is listed but cannot be picked', async () => {
+    const unnamed = coin('e', 100_000);
+    const clean = coin('f', 50_000);
+    const state = await simulateFundingPreview(
+      MINT,
+      previewDeps([unnamed, clean], op =>
+        Promise.resolve(op.startsWith(unnamed.txid) ? 'has-assets' : 'clean')
+      ),
+      null
+    );
+    const row = describeFundingPicker(state)?.rows.find(r => r.outpoint === outpointOf(unnamed));
+    expect(row?.unpickable).toBe('unnamed-assets');
+  });
+
   it('autonomous transfer is not-applicable even when called directly', async () => {
     const state = await simulateFundingPreview(
       { ...TRANSFER, mode: 'autonomous' },
-      previewDeps([coin('c', 100_000)])
+      previewDeps([coin('c', 100_000)]),
+      null
     );
     expect(state).toEqual({ status: 'not-applicable' });
   });
@@ -320,7 +439,7 @@ describe('useCat21FundingPreview', () => {
       return CAT_UTXO;
     });
     const { result, rerender } = renderHook(
-      ({ catLoading }) => useCat21FundingPreview(TRANSFER, deps, false, catLoading),
+      ({ catLoading }) => useCat21FundingPreview(TRANSFER, deps, false, catLoading, null),
       { wrapper: wrapper(), initialProps: { catLoading: true } }
     );
     expect(result.current).toEqual({ status: 'loading' });
@@ -338,7 +457,7 @@ describe('useCat21FundingPreview', () => {
     const coins: CoreFundingUtxo[] = [];
     const deps = previewDeps(coins);
     const { result, rerender } = renderHook(
-      ({ fundingLoading }) => useCat21FundingPreview(MINT, deps, fundingLoading, false),
+      ({ fundingLoading }) => useCat21FundingPreview(MINT, deps, fundingLoading, false, null),
       { wrapper: wrapper(), initialProps: { fundingLoading: true } }
     );
     expect(result.current).toEqual({ status: 'loading' });
@@ -351,7 +470,7 @@ describe('useCat21FundingPreview', () => {
   it('is not-applicable for an autonomous transfer (no dialog, no simulate)', () => {
     const deps = previewDeps([coin('c', 100_000)]);
     const { result } = renderHook(
-      () => useCat21FundingPreview({ ...TRANSFER, mode: 'autonomous' }, deps, false, false),
+      () => useCat21FundingPreview({ ...TRANSFER, mode: 'autonomous' }, deps, false, false, null),
       { wrapper: wrapper() }
     );
     expect(result.current).toEqual({ status: 'not-applicable' });

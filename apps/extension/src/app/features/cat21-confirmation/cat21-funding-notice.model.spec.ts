@@ -2,8 +2,10 @@ import type { ExpertRequiredCause, UtxoAssetDetail } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
 import {
+  type FundingPickerSource,
   type FundingPreviewState,
   describeFundingNotice,
+  describeFundingPicker,
   fundingPreviewCoin,
   isApproveBlocked,
   namedNoticeChrome,
@@ -19,8 +21,8 @@ import {
  * notice and the button from disagreeing. Each case is mutation-checkable here
  * without a render harness:
  *
- *   - `ready` / `not-applicable` → `none`, CTA live. The byte-identity guarantee:
- *     a clean funding leaves the dialog exactly as the shipped safe screenshot.
+ *   - `ready` / `not-applicable` → `none`, CTA live: a clean funding shows no
+ *     notice (only the collapsed coin picker link, `describeFundingPicker`).
  *   - `loading`  → `checking`, CTA HELD. Funding safety isn't known yet, so a
  *     click must not be able to outrun the answer and spend an asset coin.
  *   - `error`    → `blocked`, CTA HELD. Fail closed on a scan/simulate failure.
@@ -39,6 +41,14 @@ const empty: UtxoAssetDetail = {
 };
 
 const INSCRIPTION_ID = `${'ab'.repeat(32)}i0`;
+
+/** A preview whose picker has nothing to list: the notice tests do not read it. */
+const NO_PICKER: FundingPickerSource = {
+  candidates: [],
+  recommended: null,
+  candidateFees: [],
+  droppedSelection: null,
+};
 const CAT_ID = `${'cd'.repeat(32)}i0`;
 
 function assetNotice(assets: Partial<UtxoAssetDetail>): FundingPreviewState {
@@ -47,6 +57,7 @@ function assetNotice(assets: Partial<UtxoAssetDetail>): FundingPreviewState {
     assets: { ...empty, ...assets },
     fundingUtxo: null,
     cause: null,
+    picker: NO_PICKER,
   };
 }
 
@@ -59,6 +70,7 @@ describe('describeFundingNotice', () => {
       assets: null,
       fundingUtxo: null,
       cause: null,
+      picker: NO_PICKER,
     });
     expect(model).toEqual({ kind: 'none' });
     expect(isApproveBlocked(model)).toBe(false);
@@ -93,6 +105,7 @@ describe('describeFundingNotice', () => {
       assets: null,
       fundingUtxo: null,
       cause: null,
+      picker: NO_PICKER,
     });
     expect(model.kind).toBe('unavailable');
     if (model.kind === 'unavailable') expect(model.reason).toMatch(/content-checked/u);
@@ -107,7 +120,7 @@ describe('describeFundingNotice', () => {
     cause: ExpertRequiredCause | null,
     assets: UtxoAssetDetail | null = null
   ): FundingPreviewState {
-    return { status: 'expert-required', assets, fundingUtxo: null, cause };
+    return { status: 'expert-required', assets, fundingUtxo: null, cause, picker: NO_PICKER };
   }
 
   it('expert-required, cause unknown-content: CTA HELD', () => {
@@ -158,7 +171,7 @@ describe('describeFundingNotice', () => {
     expect(blocked.rows).toEqual(notice.rows);
     expect(blocked.rows.map(r => r.label)).toEqual(['Inscription', 'Rune', 'Cat', 'Rare sat']);
     // It says why nothing is spent, not "continue only if you mean to".
-    expect(blocked.intro).toMatch(/none is spent/u);
+    expect(blocked.intro).toMatch(/none is spent unless you pick one in the list below/u);
     expect(blocked.intro).not.toBe(notice.intro);
   });
 
@@ -178,6 +191,7 @@ describe('describeFundingNotice', () => {
       assets: null,
       fundingUtxo: null,
       cause: null,
+      picker: NO_PICKER,
     });
     expect(model).toEqual({ kind: 'checking' });
     expect(isApproveBlocked(model)).toBe(true);
@@ -194,6 +208,7 @@ describe('describeFundingNotice', () => {
       assets: null,
       fundingUtxo: null,
       cause: null,
+      picker: NO_PICKER,
     });
     expect(model.kind).toBe('insufficient');
     if (model.kind === 'insufficient') expect(model.reason).toMatch(/Add funds/u);
@@ -208,6 +223,7 @@ describe('describeFundingNotice', () => {
     expect(model.rows[0]).toMatchObject({
       label: 'Inscription',
       name: truncateMiddle(INSCRIPTION_ID),
+      title: INSCRIPTION_ID,
       linkTxid: txidOfInscriptionId(INSCRIPTION_ID),
     });
     expect(model.rows[0].linkTxid).toBe('ab'.repeat(32));
@@ -268,7 +284,7 @@ describe('describeFundingNotice', () => {
     expect(model.rows[0].name).toBe(truncateMiddle(CAT_ID));
   });
 
-  it('NAMES a rare sat by rarity + block, with no link', () => {
+  it('NAMES a rare sat by rarity + block, with no tx link but its sat for the sat page', () => {
     const model = describeFundingNotice(
       assetNotice({ rareSat: { sat: '123456', block: 840000, rarity: 'uncommon' } })
     );
@@ -277,6 +293,7 @@ describe('describeFundingNotice', () => {
     expect(model.rows[0].name).toContain('uncommon');
     expect(model.rows[0].name).toContain('840000');
     expect(model.rows[0].linkTxid).toBeNull();
+    expect(model.rows[0].linkSat).toBe('123456');
   });
 
   it('lists every asset class present on one coin, in inscription/rune/cat/rare-sat order', () => {
@@ -292,6 +309,7 @@ describe('describeFundingNotice', () => {
       },
       fundingUtxo: null,
       cause: null,
+      picker: NO_PICKER,
     });
     if (model.kind !== 'assets') throw new Error('expected assets');
     expect(model.rows.map(r => r.label)).toEqual(['Inscription', 'Rune', 'Cat', 'Rare sat']);
@@ -303,7 +321,10 @@ describe('fundingPreviewCoin', () => {
 
   it('pins the asset-notice coin, the one the human was shown with its assets', () => {
     expect(
-      fundingPreviewCoin({ status: 'asset-notice', assets: null, fundingUtxo: coin, cause: null })
+      fundingPreviewCoin(
+        { status: 'asset-notice', assets: null, fundingUtxo: coin, cause: null, picker: NO_PICKER },
+        false
+      )
     ).toBe(coin);
   });
 
@@ -315,24 +336,40 @@ describe('fundingPreviewCoin', () => {
       assets: null,
       fundingUtxo: coin,
       cause: null,
+      picker: NO_PICKER,
     };
-    expect(fundingPreviewCoin(state)).toBeNull();
+    expect(fundingPreviewCoin(state, false)).toBeNull();
+  });
+
+  it('pins a ready coin the human picked, so execution spends that coin and not its own choice', () => {
+    const state: FundingPreviewState = {
+      status: 'ready',
+      assets: null,
+      fundingUtxo: coin,
+      cause: null,
+      picker: NO_PICKER,
+    };
+    expect(fundingPreviewCoin(state, true)).toBe(coin);
   });
 
   it('returns null when the preview has no pick (blocked) or is not a preview state', () => {
     // Blocked / insufficient previews resolved no coin.
     expect(
-      fundingPreviewCoin({
-        status: 'expert-required',
-        assets: null,
-        fundingUtxo: null,
-        cause: null,
-      })
+      fundingPreviewCoin(
+        {
+          status: 'expert-required',
+          assets: null,
+          fundingUtxo: null,
+          cause: null,
+          picker: NO_PICKER,
+        },
+        true
+      )
     ).toBeNull();
     // The non-MintStatus states carry no coin, so a caller pins nothing.
-    expect(fundingPreviewCoin({ status: 'not-applicable' })).toBeNull();
-    expect(fundingPreviewCoin({ status: 'loading' })).toBeNull();
-    expect(fundingPreviewCoin({ status: 'error' })).toBeNull();
+    expect(fundingPreviewCoin({ status: 'not-applicable' }, true)).toBeNull();
+    expect(fundingPreviewCoin({ status: 'loading' }, true)).toBeNull();
+    expect(fundingPreviewCoin({ status: 'error' }, true)).toBeNull();
   });
 });
 
@@ -358,6 +395,7 @@ describe('named-notice render decisions', () => {
       assets,
       fundingUtxo: null,
       cause: 'named-assets',
+      picker: NO_PICKER,
     });
     if (blocked.kind !== 'assets-blocked')
       throw new Error(`expected assets-blocked, got ${blocked.kind}`);
@@ -379,6 +417,7 @@ describe('named-notice render decisions', () => {
       assets,
       fundingUtxo: null,
       cause: 'named-assets',
+      picker: NO_PICKER,
     });
     expect(noticeRuneNames(blocked)).toEqual(['UNCOMMON•GOODS']);
     expect(noticeRuneNames(describeFundingNotice(assetNotice(assets)))).toEqual(['UNCOMMON•GOODS']);
@@ -399,5 +438,151 @@ describe('truncateMiddle', () => {
 describe('txidOfInscriptionId', () => {
   it('strips the iN suffix', () => {
     expect(txidOfInscriptionId(`${'ff'.repeat(32)}i12`)).toBe('ff'.repeat(32));
+  });
+});
+
+describe('describeFundingPicker', () => {
+  const CLEAN = { txid: '1'.repeat(64), vout: 0, value: 40_000, bucket: 'clean' as const };
+  const FAILED = { txid: '2'.repeat(64), vout: 1, value: 90_000, bucket: 'failed' as const };
+  const NAMED_COIN = {
+    txid: '3'.repeat(64),
+    vout: 2,
+    value: 70_000,
+    bucket: 'assets' as const,
+    assets: { ...empty, runeNames: ['UNCOMMON•GOODS'] },
+  };
+  const TOO_SMALL = { txid: '4'.repeat(64), vout: 0, value: 600, bucket: 'clean' as const };
+
+  function ready(picker: Partial<FundingPickerSource>): FundingPreviewState {
+    return {
+      status: 'ready',
+      assets: null,
+      fundingUtxo: CLEAN,
+      cause: null,
+      picker: { ...NO_PICKER, ...picker },
+    };
+  }
+
+  function fee(coin: { txid: string; vout: number }, finalFeeSats: number | null) {
+    return { txid: coin.txid, vout: coin.vout, finalFeeSats, vsize: null, absorbedSubDustSats: 0 };
+  }
+
+  it('lists each coin with its amount, fee, assets, and whether it is recommended and spent', () => {
+    const model = describeFundingPicker(
+      ready({
+        candidates: [CLEAN, NAMED_COIN],
+        recommended: CLEAN,
+        candidateFees: [fee(CLEAN, 1_234), fee(NAMED_COIN, 1_300)],
+      })
+    );
+    expect(model?.rows).toEqual([
+      {
+        outpoint: `${CLEAN.txid}:0`,
+        valueSats: 40_000,
+        feeSats: 1_234,
+        feeState: 'normal',
+        absorbedSubDustSats: 0,
+        unavailableReason: null,
+        clean: true,
+        assets: [],
+        recommended: true,
+        selected: true,
+        unpickable: null,
+      },
+      {
+        outpoint: `${NAMED_COIN.txid}:2`,
+        valueSats: 70_000,
+        feeSats: 1_300,
+        feeState: 'normal',
+        absorbedSubDustSats: 0,
+        unavailableReason: null,
+        clean: false,
+        assets: [
+          {
+            key: 'rune-UNCOMMON•GOODS',
+            label: 'Rune',
+            name: 'UNCOMMON•GOODS',
+            title: null,
+            linkTxid: null,
+            linkSat: null,
+            runeName: 'UNCOMMON•GOODS',
+          },
+        ],
+        recommended: false,
+        selected: false,
+        unpickable: null,
+      },
+    ]);
+  });
+
+  it('a coin whose scan failed, or that cannot pay the fee, is listed but not pickable', () => {
+    const model = describeFundingPicker(
+      ready({
+        candidates: [CLEAN, FAILED, TOO_SMALL],
+        recommended: CLEAN,
+        candidateFees: [fee(CLEAN, 1_000), fee(FAILED, 1_000), fee(TOO_SMALL, null)],
+      })
+    );
+    expect(model?.rows.map(r => r.unpickable)).toEqual([null, 'unknown-content', 'cannot-fund']);
+  });
+
+  it('carries the SDK reading of each fee: over-pay, and why the builder refused a coin', () => {
+    const OVERPAY = { txid: '5'.repeat(64), vout: 0, value: 2_000, bucket: 'clean' as const };
+    const model = describeFundingPicker(
+      ready({
+        candidates: [OVERPAY, TOO_SMALL],
+        recommended: OVERPAY,
+        candidateFees: [
+          { ...fee(OVERPAY, 1_454), absorbedSubDustSats: 210 },
+          { ...fee(TOO_SMALL, null), unavailableReason: 'output below the dust floor' },
+        ],
+      })
+    );
+    expect(model?.rows.map(r => [r.feeState, r.absorbedSubDustSats, r.unavailableReason])).toEqual([
+      ['overpay', 210, null],
+      ['unavailable', 0, 'output below the dust floor'],
+    ]);
+  });
+
+  it('opens on its own only when Approve waits for a pick (named assets, one address)', () => {
+    const source = { candidates: [NAMED_COIN], recommended: NAMED_COIN };
+    const blocked: FundingPreviewState = {
+      status: 'expert-required',
+      assets: NAMED_COIN.assets,
+      fundingUtxo: null,
+      cause: 'named-assets',
+      picker: { ...NO_PICKER, ...source },
+    };
+    expect(describeFundingPicker(blocked)?.mustChoose).toBe(true);
+    expect(describeFundingPicker({ ...blocked, cause: 'unknown-content' })?.mustChoose).toBe(false);
+    expect(describeFundingPicker(ready(source))?.mustChoose).toBe(false);
+  });
+
+  it.each([
+    ['gone', 'The coin you picked is no longer in the wallet, so it was replaced.'],
+    [
+      'below-requirement',
+      'The coin you picked no longer covers this action at this fee rate, so it was replaced.',
+    ],
+    [
+      'contents-changed',
+      'The coin you picked now carries something it did not when you picked it, so it was replaced.',
+    ],
+  ] as const)('says why a pick was replaced (%s)', (reason, text) => {
+    const model = describeFundingPicker(
+      ready({
+        candidates: [CLEAN],
+        recommended: CLEAN,
+        droppedSelection: { txid: FAILED.txid, vout: 1, reason },
+      })
+    );
+    expect(model?.dropped).toBe(text);
+  });
+
+  it('has nothing to show before the preview settles, or with no covering coin', () => {
+    expect(describeFundingPicker({ status: 'loading' })).toBeNull();
+    expect(describeFundingPicker({ status: 'not-applicable' })).toBeNull();
+    expect(describeFundingPicker({ status: 'error' })).toBeNull();
+    expect(describeFundingPicker(ready({ candidates: [] }))).toBeNull();
   });
 });

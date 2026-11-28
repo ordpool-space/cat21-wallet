@@ -1,6 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
+import type { CoreFundingUtxo, FundingPinContent } from 'ordpool-sdk/core';
 
-import type { FundingPreviewState } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
+import {
+  type FundingPreviewState,
+  outpointOf,
+} from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 import type { Cat21Intent } from '@background/cat21/types';
 
@@ -29,17 +33,21 @@ export function useCat21FundingPreview(
    * `not-applicable` for a cat that is merely still loading, so the notice for
    * an asset coin would never appear. False for mint (no cat).
    */
-  catLoading: boolean
+  catLoading: boolean,
+  /** The coin the person picked in the coin picker, or null for the SDK's own choice. */
+  selection: (CoreFundingUtxo & FundingPinContent) | null
 ): FundingPreviewState {
   const applies = fundingPreviewApplies(intent);
   const query = useQuery({
     // Key varies on the intent; deps' ports are stable memoised. The enabled
     // gate holds the query until funding and the cat have loaded.
     // eslint-disable-next-line @tanstack/query/exhaustive-deps
-    queryKey: ['cat21-funding-preview', intent],
+    queryKey: ['cat21-funding-preview', intent, selection ? outpointOf(selection) : null],
     enabled: applies && !fundingLoading && !catLoading,
     queryFn: (): Promise<FundingPreviewState> =>
-      intent ? simulateFundingPreview(intent, deps) : Promise.resolve({ status: 'not-applicable' }),
+      intent
+        ? simulateFundingPreview(intent, deps, selection)
+        : Promise.resolve({ status: 'not-applicable' }),
   });
 
   if (!applies) return { status: 'not-applicable' };

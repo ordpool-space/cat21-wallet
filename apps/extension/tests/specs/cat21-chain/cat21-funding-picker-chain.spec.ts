@@ -1,0 +1,172 @@
+import { type Page, expect } from '@playwright/test';
+import { generateMnemonic } from '@scure/bip39';
+import { wordlist } from '@scure/bip39/wordlists/english';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { seedDirtyCoin } from 'ordpool-sdk/e2e';
+
+import { test } from '../../fixtures/fixtures';
+import {
+  approveUntilBroadcast,
+  fundAddress,
+  getEsploraTx,
+  installRegtestRoutes,
+  mine,
+  newCapture,
+  readReceiveAddress,
+  stashCat21Request,
+  switchToRegtestNetwork,
+  waitElectrsSynced,
+  waitOutpointClassifiedClean,
+  waitOutpointClassifiedDirty,
+  waitOutputIndexed,
+} from './regtest-harness';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+/**
+ * The coin picker of the manual confirm dialog, with the real extension on
+ * regtest. The SDK recommends a coin (ord's best fit: the smallest covering
+ * clean coin) and the picker lets the person choose another.
+ *
+ *   1. The mint spends the coin the person PICKED, not the recommended one:
+ *      read back from the broadcast transaction's inputs.
+ *   2. The picker NAMES what a coin carries (here a rare sat) and marks the
+ *      recommended coin, before anything is chosen.
+ *
+ * Fresh mnemonic per test. Prereq: regtest stack with full ord (:8081),
+ * `--with-ord-stock`.
+ */
+
+const OUT_DIR =
+  process.env.CAT21_UX_CAPTURE_DIR ?? path.join(here, '../../../playwright-report/ux-capture');
+
+/** Stash a manual mint intent and open its dialog at the popup width. */
+async function openMintDialog(page: Page, extensionId: string, recipient: string): Promise<void> {
+  const requestId = `funding-picker-${Date.now()}`;
+  // mode:'manual' so the route renders the human dialog and waits for a click.
+  await stashCat21Request(page, requestId, { recipient, feeRate: 5, mode: 'manual' }, 'popup');
+  await page.setViewportSize({ width: 420, height: 1100 });
+  await page.goto(
+    `chrome-extension://${extensionId}/action-popup.html#/cat21-mint-confirm?cat21RequestId=${requestId}`
+  );
+  await page.getByTestId('cat21-confirmation-approve').waitFor({ state: 'visible' });
+}
+
+/** Fund the address with one coin, wait until electrs and ord have indexed it clean. */
+async function fundCleanCoin(address: string, amountBtc: number): Promise<string> {
+  const txid = fundAddress(address, amountBtc);
+  mine(1);
+  await waitElectrsSynced();
+  const tx = await getEsploraTx(txid);
+  const vout = tx.vout.findIndex(o => o.scriptpubkey_address === address);
+  expect(vout).toBeGreaterThanOrEqual(0);
+  await waitOutputIndexed(txid, vout);
+  await waitOutpointClassifiedClean(`${txid}:${vout}`);
+  return `${txid}:${vout}`;
+}
+
+function pickerRow(page: Page, outpoint: string) {
+  return page.locator(`[data-testid="cat21-funding-picker-row"][data-outpoint="${outpoint}"]`);
+}
+
+test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () => {
+  test('the mint spends the coin the person picked, not the recommended one', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+    const capture = newCapture();
+    await installRegtestRoutes(context, capture);
+
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await onboardingPage.signInExistingUser(generateMnemonic(wordlist));
+    await switchToRegtestNetwork(page, extensionId);
+
+    const fundingAddress = await readReceiveAddress(page, extensionId, 'btc');
+    const recipient = await readReceiveAddress(page, extensionId, 'btc-taproot');
+
+    // Two clean coins that both cover a mint. Best fit recommends the smaller.
+    const small = await fundCleanCoin(fundingAddress, 0.0003);
+    const large = await fundCleanCoin(fundingAddress, 0.001);
+
+    await openMintDialog(page, extensionId, recipient);
+
+    // Collapsed while the wallet's own choice may proceed.
+    const toggle = page.getByTestId('cat21-funding-picker-toggle');
+    await toggle.waitFor({ state: 'visible', timeout: 30_000 });
+    await expect(toggle).toHaveText('Change funding coin');
+    await toggle.click();
+
+    await expect(page.getByTestId('cat21-funding-picker-row')).toHaveCount(2);
+    await expect(
+      pickerRow(page, small).getByTestId('cat21-funding-picker-recommended')
+    ).toBeVisible();
+    await expect(pickerRow(page, small)).toHaveAttribute('data-selected', 'true');
+    await expect(
+      pickerRow(page, large).getByTestId('cat21-funding-picker-recommended')
+    ).toHaveCount(0);
+
+    await pickerRow(page, large).getByTestId('cat21-funding-picker-pick').click();
+    // The preview re-runs with the pick; the large coin is now the one spent.
+    await expect(pickerRow(page, large)).toHaveAttribute('data-selected', 'true');
+    await expect(pickerRow(page, small)).toHaveAttribute('data-selected', 'false');
+    await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
+    await page.screenshot({ path: path.join(OUT_DIR, 'mint-picker-picked-390.png') });
+
+    const mintTxid = await approveUntilBroadcast(page, capture);
+    const mintTx = await getEsploraTx(mintTxid);
+    expect(mintTx.vin.map(input => `${input.txid}:${input.vout}`)).toEqual([large]);
+  });
+
+  test('the picker names what a coin carries and marks the recommended coin', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+    await installRegtestRoutes(context, newCapture());
+
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await onboardingPage.signInExistingUser(generateMnemonic(wordlist));
+    await switchToRegtestNetwork(page, extensionId);
+
+    const fundingAddress = await readReceiveAddress(page, extensionId, 'btc');
+    const recipient = await readReceiveAddress(page, extensionId, 'btc-taproot');
+
+    const clean = await fundCleanCoin(fundingAddress, 0.001);
+    // A smaller coin carrying a rare sat: the clean coin is still recommended,
+    // and the picker lists the rare-sat coin with what it carries.
+    const dirty = await seedDirtyCoin({
+      asset: 'rareSat',
+      address: fundingAddress,
+      valueSats: 10_000,
+    });
+    mine(3);
+    await waitElectrsSynced();
+    await waitOutputIndexed(dirty.txid, dirty.vout);
+    await waitOutpointClassifiedDirty(dirty.outpoint);
+
+    await openMintDialog(page, extensionId, recipient);
+    const toggle = page.getByTestId('cat21-funding-picker-toggle');
+    await toggle.waitFor({ state: 'visible', timeout: 30_000 });
+    await toggle.click();
+
+    await expect(page.getByTestId('cat21-funding-picker-row')).toHaveCount(2);
+    await expect(
+      pickerRow(page, clean).getByTestId('cat21-funding-picker-recommended')
+    ).toBeVisible();
+    await expect(pickerRow(page, clean)).toContainText('Plain Bitcoin, carries no assets');
+    const dirtyRow = pickerRow(page, dirty.outpoint);
+    await expect(dirtyRow.getByTestId('cat21-funding-picker-asset')).toHaveCount(1);
+    await expect(dirtyRow.getByTestId('cat21-funding-picker-asset')).toContainText('· block');
+    await expect(dirtyRow).toContainText('Rare sat');
+    // A named-asset coin may be picked: the person decides with the facts in view.
+    await expect(dirtyRow.getByTestId('cat21-funding-picker-pick')).toBeEnabled();
+    await page.screenshot({ path: path.join(OUT_DIR, 'mint-picker-open-390.png') });
+  });
+});

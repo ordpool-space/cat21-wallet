@@ -17,6 +17,8 @@ interface Cat21FundingNoticeProps {
   /** Explorer link for a txid; `null` where the network has no public explorer
    * (regtest), so the asset renders named but unlinked. */
   linkForTxid(txid: string): string | null;
+  /** Sat page for a rare sat; `null` where there is none (off mainnet). */
+  linkForSat(sat: string): string | null;
   /** Base URL of an ord JSON instance, to resolve a rune's etching transaction. */
   ordBaseUrl: string;
 }
@@ -26,7 +28,7 @@ interface Cat21FundingNoticeProps {
  * unknown, or not yet resolved: `resolveRuneEtchingTxid` returns `null` for all
  * three) renders as plain text. `null` is not cached, so a transient miss retries.
  */
-function useRuneEtchingTxids(
+export function useRuneEtchingTxids(
   runeNames: readonly string[],
   ordBaseUrl: string
 ): Record<string, string> {
@@ -50,8 +52,24 @@ function useRuneEtchingTxids(
   return query.data ?? {};
 }
 
+interface AssetLineProps {
+  label: string;
+  name: string;
+  /** The full value behind a shortened `name`, shown on hover. */
+  title: string | null;
+  href: string | null;
+  /** The notice's rows and the picker's rows are told apart in e2e. */
+  testId?: string;
+}
+
 /** One named asset line: a label plus, when there is a tx to point at, a link. */
-function AssetLine({ label, name, href }: { label: string; name: string; href: string | null }) {
+export function AssetLine({
+  label,
+  name,
+  title,
+  href,
+  testId = 'cat21-funding-notice-asset',
+}: AssetLineProps) {
   return (
     <Flex justifyContent="space-between" gap="space.04" alignItems="baseline">
       <styled.span textStyle="label.02" color="ink.text-subdued" flexShrink={0}>
@@ -66,7 +84,8 @@ function AssetLine({ label, name, href }: { label: string; name: string; href: s
           textDecoration="underline"
           cursor="pointer"
           textAlign="right"
-          data-testid="cat21-funding-notice-asset"
+          title={title ?? undefined}
+          data-testid={testId}
         >
           {name}
         </styled.button>
@@ -75,7 +94,8 @@ function AssetLine({ label, name, href }: { label: string; name: string; href: s
           textStyle="mono.02"
           fontFamily="monospace"
           textAlign="right"
-          data-testid="cat21-funding-notice-asset"
+          title={title ?? undefined}
+          data-testid={testId}
         >
           {name}
         </styled.span>
@@ -84,18 +104,28 @@ function AssetLine({ label, name, href }: { label: string; name: string; href: s
   );
 }
 
-/** The synchronous txid link for a row, upgraded with the async rune etching. */
-function hrefForRow(
+/**
+ * A row's link: the sat page for a rare sat, otherwise the synchronous txid
+ * link, upgraded with the async rune etching.
+ */
+export function hrefForRow(
   row: FundingAssetRow,
   runeTxids: Record<string, string>,
-  linkForTxid: (txid: string) => string | null
+  linkForTxid: (txid: string) => string | null,
+  linkForSat: (sat: string) => string | null
 ): string | null {
+  if (row.linkSat != null) return linkForSat(row.linkSat);
   const txid = row.runeName ? runeTxids[row.runeName] : row.linkTxid;
   if (!txid) return null;
   return linkForTxid(txid);
 }
 
-export function Cat21FundingNotice({ model, linkForTxid, ordBaseUrl }: Cat21FundingNoticeProps) {
+export function Cat21FundingNotice({
+  model,
+  linkForTxid,
+  linkForSat,
+  ordBaseUrl,
+}: Cat21FundingNoticeProps) {
   const runeTxids = useRuneEtchingTxids(noticeRuneNames(model), ordBaseUrl);
 
   if (model.kind === 'none') return null;
@@ -154,7 +184,8 @@ export function Cat21FundingNotice({ model, linkForTxid, ordBaseUrl }: Cat21Fund
             key={row.key}
             label={row.label}
             name={row.name}
-            href={hrefForRow(row, runeTxids, linkForTxid)}
+            title={row.title}
+            href={hrefForRow(row, runeTxids, linkForTxid, linkForSat)}
           />
         ))}
       </Flex>

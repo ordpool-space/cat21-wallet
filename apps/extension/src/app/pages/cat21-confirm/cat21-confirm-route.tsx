@@ -18,10 +18,14 @@ import { Cat21ConfirmationDialog } from '@app/features/cat21-confirmation/cat21-
 import { humanizeCat21Error } from '@app/features/cat21-confirmation/cat21-error-copy';
 import { Cat21FundingNotice } from '@app/features/cat21-confirmation/cat21-funding-notice';
 import {
+  type FundingCandidate,
   describeFundingNotice,
+  describeFundingPicker,
   fundingPreviewCoin,
   isApproveBlocked,
+  outpointOf,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
+import { Cat21FundingPicker } from '@app/features/cat21-confirmation/cat21-funding-picker';
 import { useCurrentNativeSegwitUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import { useHasActiveInMemoryWalletSecretKey } from '@app/store/in-memory-key/in-memory-key.selectors';
 import { useCurrentNetworkState } from '@app/store/networks/networks.hooks';
@@ -175,17 +179,30 @@ export function Cat21ConfirmRoute() {
   // Gate on fundingQueryLoading: a preview over the still-loading empty utxo set
   // caches a wrong `insufficient` for a funded wallet. Gate on catQueryLoading:
   // transfer and buy resolve their cat inside the preview.
-  const fundingState = useCat21FundingPreview(intent, deps, fundingQueryLoading, catQueryLoading);
+  // The coin the person picked in the coin picker; null keeps the SDK's own
+  // choice. The preview re-runs with it, and execution pins what it resolved.
+  const [pickedCoin, setPickedCoin] = useState<FundingCandidate | null>(null);
+  // Whether the coin list is open. Held here because the picker unmounts while
+  // the preview re-runs after a pick; it opens on its own while Approve waits
+  // for a pick (`mustChoose`).
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const fundingState = useCat21FundingPreview(
+    intent,
+    deps,
+    fundingQueryLoading,
+    catQueryLoading,
+    pickedCoin
+  );
 
   async function runService(action: DeclaredCat21Intent): Promise<Cat21RpcResult> {
     const service = new Cat21RpcService(deps);
     // mint, transfer and buy pin the asset coin the notice named and the human
-    // confirmed, so execution spends exactly that coin and no other asset coin.
-    // On a dropped pin the service denies `funding-selection-changed` and nothing
-    // is signed. Every other preview state (ready, blocked, autonomous) pins
-    // nothing, so the service runs under the `'refuse'` policy, which refuses
-    // any asset coin.
-    const previewCoin = fundingPreviewCoin(fundingState);
+    // confirmed, and the coin the human picked in the picker, so execution
+    // spends exactly that coin. On a dropped pin the service denies
+    // `funding-selection-changed` and nothing is signed. Every other preview
+    // state (ready without a pick, blocked, autonomous) pins nothing, so the
+    // service runs under the `'refuse'` policy, which refuses any asset coin.
+    const previewCoin = fundingPreviewCoin(fundingState, pickedCoin != null);
     // The declared action, exhaustively: a sixth action is a compile error here.
     switch (action.kind) {
       case 'mint':
@@ -454,19 +471,50 @@ export function Cat21ConfirmRoute() {
   // buy have a preview; create-offer and accept-offer spend no funding coin and
   // are `not-applicable` (no notice, CTA ungated).
   const fundingModel = describeFundingNotice(fundingState);
+  const pickerModel = describeFundingPicker(fundingState);
+  function linkForTxid(txid: string) {
+    return getBitcoinExplorerLink({
+      id: txid,
+      type: 'tx',
+      networkPreference: chain.bitcoin.bitcoinNetwork,
+    });
+  }
+  // A rare sat links to its cat21.space sat page, which covers mainnet only.
+  function linkForSat(sat: string) {
+    return chain.bitcoin.bitcoinNetwork === 'mainnet' ? `https://cat21.space/sat/${sat}` : null;
+  }
+  function pickCoin(outpoint: string) {
+    if (fundingState.status === 'not-applicable' || fundingState.status === 'loading') return;
+    if (fundingState.status === 'error') return;
+    // Only a row the picker offers as pickable is taken, not just any outpoint.
+    const row = pickerModel?.rows.find(r => r.outpoint === outpoint);
+    if (row == null || row.unpickable != null) return;
+    const coin = fundingState.picker.candidates.find(c => outpointOf(c) === outpoint);
+    if (coin) setPickedCoin(coin);
+  }
   const fundingNotice =
-    fundingModel.kind === 'none' ? undefined : (
-      <Cat21FundingNotice
-        model={fundingModel}
-        linkForTxid={txid =>
-          getBitcoinExplorerLink({
-            id: txid,
-            type: 'tx',
-            networkPreference: chain.bitcoin.bitcoinNetwork,
-          })
-        }
-        ordBaseUrl={getOrdpoolOrdBasePath()}
-      />
+    fundingModel.kind === 'none' && pickerModel == null ? undefined : (
+      <>
+        {fundingModel.kind === 'none' ? null : (
+          <Cat21FundingNotice
+            model={fundingModel}
+            linkForTxid={linkForTxid}
+            linkForSat={linkForSat}
+            ordBaseUrl={getOrdpoolOrdBasePath()}
+          />
+        )}
+        {pickerModel ? (
+          <Cat21FundingPicker
+            model={pickerModel}
+            open={pickerOpen || pickerModel.mustChoose}
+            onToggle={() => setPickerOpen(!pickerOpen)}
+            onPick={pickCoin}
+            linkForTxid={linkForTxid}
+            linkForSat={linkForSat}
+            ordBaseUrl={getOrdpoolOrdBasePath()}
+          />
+        ) : null}
+      </>
     );
   const approveDisabled = isApproveBlocked(fundingModel);
 

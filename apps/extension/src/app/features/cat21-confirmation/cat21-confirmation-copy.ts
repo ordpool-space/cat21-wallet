@@ -54,7 +54,7 @@ export interface Cat21ConfirmationCopy {
    *     little; it renders truncated with `value`, and `reveal` holds the
    *     full grouped form shown on demand.
    */
-  rows: { label: string; value: string; verify?: boolean; reveal?: string }[];
+  rows: { label: string; value: string; verify?: boolean; reveal?: string; title?: string }[];
   /** Label on the "yes, do it" button. */
   approveButtonLabel: string;
   /** Label on the "no, cancel" button. */
@@ -113,7 +113,7 @@ function transferCopy(intent: Cat21TransferIntent): Cat21ConfirmationCopy {
       'You send this cat to the address below. You pay a network fee; the cat itself travels intact.',
     ],
     rows: [
-      { label: 'Cat', value: formatCatId(intent.catId) },
+      { label: 'Cat', value: formatCatId(intent.catId), title: intent.catId },
       verifyAddressRow('Goes to', intent.recipient),
       { label: 'Fee rate', value: `${intent.feeRate} sat/vB` },
     ],
@@ -130,7 +130,7 @@ function createOfferCopy(intent: Cat21CreateOfferIntent): Cat21ConfirmationCopy 
       'You sign once to prove the cat is yours, then it appears on the marketplace. You can re-list at a new price or take it down any time.',
     ],
     rows: [
-      { label: 'Cat', value: formatCatId(intent.catId) },
+      { label: 'Cat', value: formatCatId(intent.catId), title: intent.catId },
       { label: 'Price', value: `${formatSats(intent.priceSats)} sats` },
       verifyAddressRow('Paid to', intent.paymentAddress),
     ],
@@ -147,7 +147,7 @@ function acceptOfferCopy(intent: Cat21AcceptOfferIntent): Cat21ConfirmationCopy 
       'Check the cat and the amount, then approve. It goes through right away.',
     ],
     rows: [
-      { label: 'Cat', value: formatCatId(intent.expectedCatId) },
+      { label: 'Cat', value: formatCatId(intent.expectedCatId), title: intent.expectedCatId },
       { label: 'You get', value: `${formatSats(intent.expectedPriceSats)} sats` },
     ],
     approveButtonLabel: 'Sell cat',

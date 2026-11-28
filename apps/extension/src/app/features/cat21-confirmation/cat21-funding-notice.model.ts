@@ -1,9 +1,15 @@
-import type {
-  CoreFundingUtxo,
-  ExpertRequiredCause,
-  FundingPinContent,
-  MintStatus,
-  UtxoAssetDetail,
+import {
+  type AnnotatedFundingUtxo,
+  type CandidateFeeRow,
+  type CandidateFeeState,
+  type CoreFundingUtxo,
+  type DroppedSelection,
+  type ExpertRequiredCause,
+  type FundingPinContent,
+  type MintStatus,
+  type UtxoAssetDetail,
+  classifyCandidateFee,
+  namesAssets,
 } from 'ordpool-sdk/core';
 
 /**
@@ -17,6 +23,8 @@ import type {
  * spent, on `expert-required` the recommended coin that is blocked. `cause` is
  * the SDK's `expertRequiredCause` on `expert-required` (why the coin is
  * blocked), `null` on every other status.
+ *
+ * `picker` is what the coin picker lists, straight from the SDK's simulate.
  */
 export type FundingPreviewState =
   | { status: 'not-applicable' }
@@ -27,21 +35,45 @@ export type FundingPreviewState =
       assets: UtxoAssetDetail | null;
       fundingUtxo: (CoreFundingUtxo & FundingPinContent) | null;
       cause: ExpertRequiredCause | null;
+      picker: FundingPickerSource;
     };
 
+/** A funding candidate as the SDK annotates it: the coin plus its scan bucket and named assets. */
+export type FundingCandidate = CoreFundingUtxo & AnnotatedFundingUtxo;
+
 /**
- * The coin the confirm route pins into execution: only an `asset-notice` coin,
- * the one the human was shown WITH the assets it carries, because pinning is
- * what lets execution spend an asset coin (`'after-notice'`). Every other state
- * pins nothing, so execution runs under the `'refuse'` policy: a clean coin is
- * auto-selected and an asset coin is refused. A `ready` coin needs no pin: under
- * `'refuse'` no asset coin can be spent, and a clean coin chosen at click time
- * carries nothing a notice should have named.
+ * The picker's input, as the SDK's simulate returns it: every covering
+ * candidate (`recommendation.candidates`), the coin it recommends, the fee each
+ * candidate would pay (`candidateFees`), and the explicit pick it replaced
+ * (`droppedSelection`, null when the pick held or none was made).
+ */
+export interface FundingPickerSource {
+  candidates: readonly FundingCandidate[];
+  recommended: FundingCandidate | null;
+  candidateFees: readonly CandidateFeeRow[];
+  droppedSelection: DroppedSelection | null;
+}
+
+/**
+ * The coin the confirm route pins into execution.
+ *
+ * - An `asset-notice` coin, the one the human was shown WITH the assets it
+ *   carries, because pinning is what lets execution spend an asset coin
+ *   (`'after-notice'`).
+ * - A `ready` coin only when the human picked a coin in the picker
+ *   (`picked`): execution then spends that coin and not the one it would
+ *   choose itself.
+ *
+ * Every other state pins nothing, so execution runs under the `'refuse'`
+ * policy: a clean coin is auto-selected and an asset coin is refused.
  */
 export function fundingPreviewCoin(
-  state: FundingPreviewState
+  state: FundingPreviewState,
+  picked: boolean
 ): (CoreFundingUtxo & FundingPinContent) | null {
-  return state.status === 'asset-notice' ? state.fundingUtxo : null;
+  if (state.status === 'asset-notice') return state.fundingUtxo;
+  if (state.status === 'ready' && picked) return state.fundingUtxo;
+  return null;
 }
 
 /**
@@ -86,9 +118,13 @@ export interface FundingAssetRow {
   label: 'Inscription' | 'Rune' | 'Cat' | 'Rare sat';
   /** Display text: a truncated id, a rune name, or a rare-sat description. */
   name: string;
+  /** The full value behind a shortened `name` (the inscription or cat id), for the tooltip. */
+  title: string | null;
   /** Sync tx link (inscription/cat ids embed a txid). `null` for a rare sat and
    * for a rune (etching tx resolved async by the component). */
   linkTxid: string | null;
+  /** The sat a rare-sat row names, for a link to its sat page; null on every other row. */
+  linkSat: string | null;
   /** Set for a rune row so the component can resolve its etching-tx link. */
   runeName?: string;
 }
@@ -105,7 +141,7 @@ const UNNAMED_ASSETS_REASON =
 const ASSET_NOTICE_INTRO =
   'No plain Bitcoin coin covers this action, so it spends the coin below with everything on it. Those assets leave the coin: depending on where they sit in it, they go to whoever this transaction pays, back to you as change, or to the miners. Continue only if you mean to.';
 const ASSETS_BLOCKED_INTRO =
-  'No plain Bitcoin coin covers this action. Every coin that does carries assets (the recommended one is below), and this wallet keeps assets and payments on one address, so none is spent. Send plain Bitcoin to the address and try again.';
+  'No plain Bitcoin coin covers this action. Every coin that does carries assets, and this wallet keeps assets and payments on one address, so none is spent unless you pick one in the list below. Or send plain Bitcoin to the address and try again.';
 
 /** Head…tail so a 64-hex id fits one popup line while staying recognisable. */
 export function truncateMiddle(value: string, head = 8, tail = 8): string {
@@ -161,11 +197,21 @@ function assetRows(assets: UtxoAssetDetail | null): FundingAssetRow[] {
       key: `insc-${id}`,
       label: 'Inscription',
       name: truncateMiddle(id),
+      title: id,
       linkTxid: txidOfInscriptionId(id),
+      linkSat: null,
     });
   }
   for (const name of assets?.runeNames ?? []) {
-    rows.push({ key: `rune-${name}`, label: 'Rune', name, linkTxid: null, runeName: name });
+    rows.push({
+      key: `rune-${name}`,
+      label: 'Rune',
+      name,
+      title: null,
+      linkTxid: null,
+      linkSat: null,
+      runeName: name,
+    });
   }
   for (const id of assets?.catIds ?? []) {
     // "Cat #1234" when the scan looked the cat number up; the inscription id
@@ -176,7 +222,9 @@ function assetRows(assets: UtxoAssetDetail | null): FundingAssetRow[] {
       key: `cat-${id}`,
       label: 'Cat',
       name: number != null ? `Cat #${number}` : truncateMiddle(id),
+      title: id,
       linkTxid: txidOfInscriptionId(id),
+      linkSat: null,
     });
   }
   const rareSat = assets?.rareSat ?? null;
@@ -185,7 +233,9 @@ function assetRows(assets: UtxoAssetDetail | null): FundingAssetRow[] {
       key: 'raresat',
       label: 'Rare sat',
       name: `${rareSat.rarity} · block ${rareSat.block}`,
+      title: null,
       linkTxid: null,
+      linkSat: rareSat.sat,
     });
   }
   return rows;
@@ -201,5 +251,118 @@ function assetRows(assets: UtxoAssetDetail | null): FundingAssetRow[] {
 export function isApproveBlocked(model: FundingNoticeModel): boolean {
   return (
     model.kind === 'checking' || model.kind === 'unavailable' || model.kind === 'assets-blocked'
+  );
+}
+
+/** `<txid>:<vout>`, the key a picker row and a selection share. */
+export function outpointOf(coin: { txid: string; vout: number }): string {
+  return `${coin.txid}:${coin.vout}`;
+}
+
+/**
+ * Why a listed coin cannot be picked. A person may only choose what can be
+ * named: a coin whose scan failed or named nothing carries something nobody can
+ * see, and a coin the SDK cannot fund the action with at this fee rate covers
+ * nothing.
+ */
+export type FundingPickerUnpickable = 'unknown-content' | 'unnamed-assets' | 'cannot-fund';
+
+export interface FundingPickerRow {
+  outpoint: string;
+  valueSats: number;
+  /** The miner fee if this coin funds the action, from the SDK; null when it cannot. */
+  feeSats: number | null;
+  /** The SDK's reading of that fee (`classifyCandidateFee`). */
+  feeState: CandidateFeeState;
+  /** Of the fee, the change too small to send back (`overpay`), from the SDK. */
+  absorbedSubDustSats: number | null;
+  /** Why the transaction builder refused this coin, verbatim; null when it was priced. */
+  unavailableReason: string | null;
+  /** The scan found nothing on the coin. */
+  clean: boolean;
+  /** The named assets on the coin, in the notice's order; empty for a clean coin. */
+  assets: FundingAssetRow[];
+  recommended: boolean;
+  /** The coin execution will spend: the explicit pick, or the SDK's own pick. */
+  selected: boolean;
+  unpickable: FundingPickerUnpickable | null;
+}
+
+export interface FundingPickerModel {
+  rows: FundingPickerRow[];
+  /** Approve is held until the person picks: the picker opens on its own. */
+  mustChoose: boolean;
+  /** Why the coin the person picked was replaced, or null. */
+  dropped: string | null;
+}
+
+const DROPPED_REASON: Record<DroppedSelection['reason'], string> = {
+  gone: 'The coin you picked is no longer in the wallet, so it was replaced.',
+  'below-requirement':
+    'The coin you picked no longer covers this action at this fee rate, so it was replaced.',
+  'contents-changed':
+    'The coin you picked now carries something it did not when you picked it, so it was replaced.',
+};
+
+function unpickableReason(
+  candidate: FundingCandidate,
+  feeSats: number | null
+): FundingPickerUnpickable | null {
+  if (candidate.bucket === 'failed') return 'unknown-content';
+  if (candidate.bucket === 'assets' && !namesAssets(candidate.assets)) return 'unnamed-assets';
+  if (feeSats == null) return 'cannot-fund';
+  return null;
+}
+
+/**
+ * The coin picker, decided purely from the preview (the SDK's candidates,
+ * recommendation, per-coin fees and resolved pick). `null` when there is
+ * nothing to choose from: no settled preview, or no covering coin.
+ */
+export function describeFundingPicker(state: FundingPreviewState): FundingPickerModel | null {
+  if (
+    state.status === 'not-applicable' ||
+    state.status === 'loading' ||
+    state.status === 'error' ||
+    state.status === 'scanning'
+  ) {
+    return null;
+  }
+  const { candidates, recommended, candidateFees, droppedSelection } = state.picker;
+  if (candidates.length === 0) return null;
+  const spent = state.fundingUtxo ? outpointOf(state.fundingUtxo) : null;
+  const recommendedOutpoint = recommended ? outpointOf(recommended) : null;
+  const rows = candidates.map(candidate => {
+    const outpoint = outpointOf(candidate);
+    const feeRow = candidateFees.find(
+      fee => fee.txid === candidate.txid && fee.vout === candidate.vout
+    );
+    const feeSats = feeRow?.finalFeeSats ?? null;
+    return {
+      outpoint,
+      valueSats: candidate.value,
+      feeSats,
+      // No fee row means the SDK did not price the coin: unavailable, never free.
+      feeState: feeRow ? classifyCandidateFee(feeRow) : 'unavailable',
+      absorbedSubDustSats: feeRow?.absorbedSubDustSats ?? null,
+      unavailableReason: feeRow?.unavailableReason ?? null,
+      clean: candidate.bucket === 'clean',
+      assets: candidate.bucket === 'assets' ? assetRows(candidate.assets ?? null) : [],
+      recommended: outpoint === recommendedOutpoint,
+      selected: outpoint === spent,
+      unpickable: unpickableReason(candidate, feeSats),
+    };
+  });
+  return {
+    rows,
+    mustChoose: state.status === 'expert-required' && state.cause === 'named-assets',
+    dropped: droppedSelection ? DROPPED_REASON[droppedSelection.reason] : null,
+  };
+}
+
+/** Rune names whose etching links the picker resolves: every row's runes. */
+export function pickerRuneNames(model: FundingPickerModel): string[] {
+  return model.rows.flatMap(row =>
+    row.assets.flatMap(asset => (asset.runeName ? [asset.runeName] : []))
   );
 }

@@ -189,6 +189,8 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
     const rows = notice.getByTestId('cat21-funding-notice-asset');
     await expect(rows.filter({ hasText: shortId })).toHaveCount(1);
     await expect(rows.first()).toHaveText(shortId);
+    // The full id is one hover away (FAMILY_UX: shortened in the middle, full in `title`).
+    await expect(rows.first()).toHaveAttribute('title', dirty.assetId);
     // The gate: a separate-payment-address wallet may proceed after the notice.
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
     await page.screenshot({ path: path.join(OUT_DIR, 'mint-notice-inscription-popup-390.png') });
