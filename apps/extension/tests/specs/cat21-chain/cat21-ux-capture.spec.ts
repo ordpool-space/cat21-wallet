@@ -218,15 +218,17 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
   }) => {
     fs.mkdirSync(OUT_DIR, { recursive: true });
     await installRegtestRoutes(context, newCapture());
-    const { fundingAddress } = await signInFresh(page, extensionId, m =>
+    const { fundingAddress, ordinalsAddress } = await signInFresh(page, extensionId, m =>
       onboardingPage.signInExistingUser(m)
     );
     fundAddress(fundingAddress, 0.001);
     mine(1);
-    // "My cats" lists the cats at the PAYMENT address (cat21-list-page.tsx); a
-    // cat at the Taproot address, where the wallet receives cats, does not
-    // show there. So the pictured cat sits at the payment address.
-    const catId = await catAt(fundingAddress);
+    // "My cats" lists the cats at both addresses of the account: a cat at the
+    // Taproot address, where the wallet receives cats, with its actions, and a
+    // cat at the payment address with a note instead, since the wallet
+    // transfers and lists a cat only from the Taproot address.
+    const taprootCatId = await catAt(ordinalsAddress);
+    const paymentCatId = await catAt(fundingAddress);
     // The list reads cat21-ord's address index, which lists a confirmed cat.
     mine(1);
     await waitElectrsSynced();
@@ -238,19 +240,27 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     await shoot(page, 'home-mit-katzen.png');
 
     await page.getByTestId('cat21-list-home-button').click();
-    const catRow = page.getByTestId(`cat21-list-cat-id-${catId}`);
+    const taprootCatRow = page.getByTestId(`cat21-list-cat-id-${taprootCatId}`);
+    const paymentCatRow = page.getByTestId(`cat21-list-cat-id-${paymentCatId}`);
     await expect
       .poll(
         async () => {
-          if (await catRow.isVisible().catch(() => false)) return true;
+          if ((await taprootCatRow.count()) === 1 && (await paymentCatRow.count()) === 1) {
+            return true;
+          }
           await page.reload();
           await page.waitForLoadState('domcontentloaded');
           return false;
         },
-        { timeout: 90_000, intervals: [3000], message: 'the cat never appeared in My cats' }
+        { timeout: 90_000, intervals: [3000], message: 'the cats never appeared in My cats' }
       )
       .toBe(true);
-    await expect(page.getByTestId('cat21-list-rows')).toBeVisible();
+    await expect(page.getByTestId(`cat21-list-transfer-${taprootCatId}`)).toBeVisible();
+    await expect(page.getByTestId(`cat21-list-list-${taprootCatId}`)).toBeVisible();
+    await expect(page.getByTestId(`cat21-list-payment-address-${paymentCatId}`)).toHaveText(
+      'At your payment address: no transfer or listing from here.'
+    );
+    await expect(page.getByTestId(`cat21-list-transfer-${paymentCatId}`)).toHaveCount(0);
     await shoot(page, 'meine-katzen-liste.png');
 
     await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-agent-policy`);

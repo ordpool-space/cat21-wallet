@@ -1110,10 +1110,22 @@ describe('iter 13f — My cats list page + per-cat action wire', () => {
     expect(src).toMatch(/prefilledPaymentAddress:\s*paymentAddress/);
   });
 
-  it('list page queries cat21-ord with the active account address', () => {
+  it('list page queries cat21-ord with both addresses of the active account', () => {
     const src = read(join(REPO_ROOT, LIST));
-    expect(src).toMatch(/fetchAddressCat21s\(paymentAddress/);
-    expect(src).toMatch(/enabled:\s*paymentAddress\s*!=\s*null/);
+    // The ordinals (Taproot) address, where the wallet receives cats, and the
+    // payment address; each query waits for its address.
+    expect(src).toMatch(/\[ordinalsAddress, paymentAddress\]\.map\(address =>/);
+    expect(src).toMatch(/fetchAddressCat21s\(address\)/);
+    expect(src).toMatch(/enabled:\s*address\s*!=\s*null/);
+    // Without Taproot keys the ordinals query never runs; the page still
+    // lists the payment-address cats instead of waiting for it.
+    expect(src).toMatch(
+      /const isPending = \(ordinalsAddress != null && ordinalsQuery\.isPending\) \|\| paymentQuery\.isPending;/
+    );
+    expect(src).toMatch(/if \(paymentAddress == null\) \{/);
+    expect(src).toMatch(
+      /mergeAccountCats\(ordinalsQuery\.data\?\.cats \?\? \[\], paymentQuery\.data\?\.cats \?\? \[\]\)/
+    );
   });
 });
 

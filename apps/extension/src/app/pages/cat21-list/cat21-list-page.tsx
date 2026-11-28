@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router';
 
-import { useQuery } from '@tanstack/react-query';
+import { useQueries } from '@tanstack/react-query';
 import { Flex, styled } from 'leather-styles/jsx';
 
 import { getCat21OrdApiClient } from '@leather.io/services';
@@ -12,6 +12,9 @@ import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
 import { useCurrentAccountId } from '@app/store/accounts/account';
 import { useNativeSegwitAccountIndexAddressIndexZero } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
+import { useCurrentAccountTaprootPayer } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
+
+import { mergeAccountCats } from './cat21-list-cats';
 
 /**
  * "My CAT-21 cats" list page (iter 13f). Queries the active
@@ -33,22 +36,34 @@ export function Cat21ListPage() {
   const navigate = useNavigate();
   const currentAccount = useCurrentAccountId();
   const paymentAddress = useNativeSegwitAccountIndexAddressIndexZero(currentAccount);
+  // The ordinals (Taproot) address, where the wallet receives cats and the
+  // only address transfer and listing spend a cat from.
+  const createTaprootPayer = useCurrentAccountTaprootPayer();
+  const ordinalsAddress = createTaprootPayer?.({ addressIndex: 0, changeIndex: 0 }).payment.address;
   const cat21OrdClient = getCat21OrdApiClient();
 
-  const {
-    data: cats,
-    isPending,
-    isError,
-    refetch,
-  } = useQuery({
-    queryKey: ['cat21-ord-address-cat21s', paymentAddress],
-    queryFn: () => {
-      if (paymentAddress == null) throw new Error('paymentAddress not yet derived');
-      return cat21OrdClient.fetchAddressCat21s(paymentAddress);
-    },
-    enabled: paymentAddress != null,
-    staleTime: 30_000,
+  // Both addresses of the account: a cat can sit at either.
+  const [ordinalsQuery, paymentQuery] = useQueries({
+    queries: [ordinalsAddress, paymentAddress].map(address => ({
+      queryKey: ['cat21-ord-address-cat21s', address],
+      queryFn: () => {
+        if (address == null) throw new Error('address not yet derived');
+        return cat21OrdClient.fetchAddressCat21s(address);
+      },
+      enabled: address != null,
+      staleTime: 30_000,
+    })),
   });
+  // An account without Taproot keys (a Ledger with native-segwit keys only)
+  // has no ordinals address; its query stays disabled, and a disabled query
+  // reads as pending forever, so only the queries that run are waited for.
+  const isPending = (ordinalsAddress != null && ordinalsQuery.isPending) || paymentQuery.isPending;
+  const isError = ordinalsQuery.isError || paymentQuery.isError;
+  function refetch() {
+    void ordinalsQuery.refetch();
+    void paymentQuery.refetch();
+  }
+  const cats = mergeAccountCats(ordinalsQuery.data?.cats ?? [], paymentQuery.data?.cats ?? []);
 
   function renderBody() {
     if (paymentAddress == null) {
@@ -69,22 +84,22 @@ export function Cat21ListPage() {
       return (
         <Flex direction="column" gap="space.02" data-testid="cat21-list-error">
           <ErrorLabel>Could not reach cat21-ord. Try again.</ErrorLabel>
-          <Button variant="outline" onClick={() => void refetch()} type="button">
+          <Button variant="outline" onClick={refetch} type="button">
             Retry
           </Button>
         </Flex>
       );
     }
-    if (cats.cats.length === 0) {
+    if (cats.length === 0) {
       return (
         <styled.p textStyle="body.02" data-testid="cat21-list-empty">
-          No cats at this address yet. Mint your first one from the home screen.
+          No cats in this account yet. Mint your first one from the home screen.
         </styled.p>
       );
     }
     return (
       <Flex direction="column" gap="space.03" data-testid="cat21-list-rows">
-        {cats.cats.map(catId => (
+        {cats.map(({ catId, movable }) => (
           <Flex
             key={catId}
             direction="column"
@@ -101,37 +116,43 @@ export function Cat21ListPage() {
             >
               {catId}
             </styled.code>
-            <Flex gap="space.02">
-              <Button
-                variant="outline"
-                fullWidth
-                type="button"
-                data-testid={`cat21-list-transfer-${catId}`}
-                onClick={() =>
-                  void navigate(RouteUrls.Cat21Transfer, {
-                    state: { prefilledCatId: catId },
-                  })
-                }
-              >
-                Transfer
-              </Button>
-              <Button
-                variant="outline"
-                fullWidth
-                type="button"
-                data-testid={`cat21-list-list-${catId}`}
-                onClick={() =>
-                  void navigate(RouteUrls.Cat21CreateOffer, {
-                    state: {
-                      prefilledCatId: catId,
-                      prefilledPaymentAddress: paymentAddress,
-                    },
-                  })
-                }
-              >
-                List for sale
-              </Button>
-            </Flex>
+            {movable ? (
+              <Flex gap="space.02">
+                <Button
+                  variant="outline"
+                  fullWidth
+                  type="button"
+                  data-testid={`cat21-list-transfer-${catId}`}
+                  onClick={() =>
+                    void navigate(RouteUrls.Cat21Transfer, {
+                      state: { prefilledCatId: catId },
+                    })
+                  }
+                >
+                  Transfer
+                </Button>
+                <Button
+                  variant="outline"
+                  fullWidth
+                  type="button"
+                  data-testid={`cat21-list-list-${catId}`}
+                  onClick={() =>
+                    void navigate(RouteUrls.Cat21CreateOffer, {
+                      state: {
+                        prefilledCatId: catId,
+                        prefilledPaymentAddress: paymentAddress,
+                      },
+                    })
+                  }
+                >
+                  List for sale
+                </Button>
+              </Flex>
+            ) : (
+              <styled.p textStyle="caption.01" data-testid={`cat21-list-payment-address-${catId}`}>
+                At your payment address: no transfer or listing from here.
+              </styled.p>
+            )}
           </Flex>
         ))}
       </Flex>
