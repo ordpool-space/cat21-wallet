@@ -1,4 +1,8 @@
-import type { ExpertRequiredCause } from 'ordpool-sdk/core';
+import {
+  BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE,
+  type ExpertRequiredCause,
+  describeTxFailure,
+} from 'ordpool-sdk/core';
 
 /** One sentence per SDK funding-block cause. None is a lack of funds. */
 const FUNDING_BLOCK_COPY: Record<ExpertRequiredCause, string> = {
@@ -40,10 +44,33 @@ export function humanizeCat21Error(
     return needles.some(n => haystack.includes(n));
   }
 
+  // A failed broadcast is decided first: a node's text carries words the
+  // rules below match (Core's replacement refusal reads "insufficient fee").
+  if (reason === 'broadcast-failed') {
+    // A listing the person did not confirm, or a bid the Bazaar did not take:
+    // no transaction was involved.
+    if (has('listing-cancelled')) {
+      return 'The listing was not published. Start again when you are ready.';
+    }
+    if (has('bid-post-failed')) {
+      return 'Your bid could not be posted to the Bazaar. Nothing was sent. Try again in a moment.';
+    }
+    // Signing, relaying or broadcasting failed: the SDK names the node's or
+    // the wallet's reason in one sentence with what to do (Bitcoin Core
+    // v30.2's reject reasons). The raw text stays in `detail` for agents.
+    return describeTxFailure(detail ?? '').userMessage;
+  }
+
   // The coin that would pay carries assets and this path may not spend one
   // (an agent, or a click whose check named no coin): nothing was signed.
   if (has('asset-spend-not-permitted')) {
     return 'The only coin that can pay for this carries assets, so it was not spent. Send plain Bitcoin to your wallet, then try again.';
+  }
+
+  // The coin set could not be read for the funding pick; matched before the
+  // funding-pick texts it may ride behind, since it is no lack of funds.
+  if (has('funding-read-failed')) {
+    return 'Your coins could not be read. Check your connection, then try again.';
   }
 
   // The SDK's expert-required funding blocks (each text starts "Select a
@@ -67,6 +94,10 @@ export function humanizeCat21Error(
   // spent, so nothing was signed: ask for a fresh look before approving.
   if (has('funding-selection-changed')) {
     return 'The funding coin changed since you reviewed it. Check the details and approve again.';
+  }
+  // The gate refuses a fee rate under the relay minimum before anything is built.
+  if (has('fee-rate-below-min-relay')) {
+    return `The fee rate is below what Bitcoin nodes accept. Use at least ${BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE} sat/vB.`;
   }
   // Wallet not ready.
   if (has('wallet-locked')) return 'Unlock your wallet, then try again.';
@@ -103,10 +134,6 @@ export function humanizeCat21Error(
   // Arrived on a channel that cannot approve on its own.
   if (has('transport-not-trusted-for-autonomous')) {
     return 'This needs your approval. Open it from the wallet to continue.';
-  }
-  // Network rejected the broadcast.
-  if (has('broadcast-failed')) {
-    return 'The network did not accept this. Wait a moment, then try again.';
   }
   // Validation or anything unmapped: still a plain sentence, never the code.
   return 'This could not be completed. Refresh and try again.';

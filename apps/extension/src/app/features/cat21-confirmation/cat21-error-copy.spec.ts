@@ -95,9 +95,68 @@ describe('humanizeCat21Error', () => {
     );
   });
 
-  it('maps a broadcast failure to a wait-and-retry step', () => {
+  it('names the node’s or the wallet’s reason for a failed broadcast, with what to do', () => {
+    // Bitcoin Core v30.2 reject texts as electrs wraps them; the sentence is
+    // the SDK's (`describeTxFailure`).
+    expect(
+      humanizeCat21Error(
+        'broadcast-failed',
+        'sendrawtransaction RPC error: {"code":-26,"message":"min relay fee not met, 100 < 141"}'
+      )
+    ).toBe(
+      'The fee rate is below what Bitcoin nodes accept right now. Nothing was sent. Raise the fee rate and try again.'
+    );
+    expect(
+      humanizeCat21Error(
+        'broadcast-failed',
+        'sendrawtransaction RPC error: {"code":-25,"message":"bad-txns-inputs-missingorspent"}'
+      )
+    ).toBe(
+      'A coin this transaction spends is already spent or no longer available. Nothing was sent. Refresh your wallet and try again.'
+    );
+    expect(humanizeCat21Error('broadcast-failed', 'sign-failed: User rejected the request')).toBe(
+      'The signature was declined in the wallet. Nothing was sent.'
+    );
+    // Core's replacement refusal says "insufficient fee": no lack of funds.
+    expect(
+      humanizeCat21Error(
+        'broadcast-failed',
+        'sendrawtransaction RPC error: {"code":-26,"message":"insufficient fee, rejecting replacement abc; new feerate 0.0001 <= old feerate 0.0002"}'
+      )
+    ).toBe(
+      'This replaces a pending transaction and has to pay more than it did. Nothing was sent. Raise the fee rate and try again.'
+    );
+    // The agent relay could not reach the popup.
+    expect(humanizeCat21Error('broadcast-failed', 'relay-error: Failed to fetch')).toBe(
+      'The network could not be reached, so the transaction may not have been sent. Check your connection and your wallet history, then try again.'
+    );
     expect(humanizeCat21Error('broadcast-failed', 'mempool rejected')).toBe(
-      'The network did not accept this. Wait a moment, then try again.'
+      'Something went wrong and the transaction was not sent. Try again, and report it if it keeps happening.'
+    );
+  });
+
+  it('a listing not confirmed or a bid the Bazaar did not take is not a network refusal', () => {
+    expect(humanizeCat21Error('broadcast-failed', 'listing-cancelled: closed')).toBe(
+      'The listing was not published. Start again when you are ready.'
+    );
+    expect(humanizeCat21Error('broadcast-failed', 'bid-post-failed: HTTP 503')).toBe(
+      'Your bid could not be posted to the Bazaar. Nothing was sent. Try again in a moment.'
+    );
+  });
+
+  it('names an unreadable coin set and a fee rate under the relay minimum', () => {
+    expect(humanizeCat21Error('build-failed', 'funding-read-failed: Failed to fetch')).toBe(
+      'Your coins could not be read. Check your connection, then try again.'
+    );
+    // Also behind a funding-pick failure: it is no lack of funds.
+    expect(
+      humanizeCat21Error(
+        'intent-invariant-violated',
+        'funding-pick-failed: funding-read-failed: Failed to fetch'
+      )
+    ).toBe('Your coins could not be read. Check your connection, then try again.');
+    expect(humanizeCat21Error('intent-invariant-violated', 'fee-rate-below-min-relay')).toBe(
+      'The fee rate is below what Bitcoin nodes accept. Use at least 0.1 sat/vB.'
     );
   });
 
