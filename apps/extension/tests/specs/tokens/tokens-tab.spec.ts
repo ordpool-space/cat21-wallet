@@ -52,8 +52,13 @@ test.describe('Tokens tab', () => {
       const learn = page.getByTestId('tokens-learn');
       await expect(learn).toBeVisible();
       await expect(page.getByText('Getting Started with Leather')).toBeVisible();
+      /* HACK -- Cat21: Stacks off in cat21-wallet, so the learn section carries no
+         sBTC or Stacking guide. Upstream:
       await expect(page.getByText('What is sBTC?')).toBeVisible();
       await expect(page.getByText('Learn more about stacking')).toBeVisible();
+      */
+      await expect(learn.getByText('What is sBTC?')).toHaveCount(0);
+      await expect(learn.getByText('Learn more about stacking')).toHaveCount(0);
     });
   });
 

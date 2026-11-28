@@ -10,8 +10,9 @@
  *     name, learn-section, sBTC-deposit and ALEX queries disabled, the restore
  *     lookup BTC-only, and the Stacks rows, buttons and links of the rendered
  *     screens (home tokens, Swap, Receive, empty collectibles, the error
- *     support link) gated on `stacksSwitchedOff`. So the screens stay
- *     deterministic and no Stacks number is shown.
+ *     support link, Leather's promo cards on home, the sBTC and Stacking
+ *     guides of the tokens learn section) gated on `stacksSwitchedOff`. So the
+ *     screens stay deterministic and no Stacks number is shown.
  *   - The backstop for every other path, including the upstream Stacks code
  *     that stays in the bundle: `installStacksSwitchOff` replaces `fetch` and
  *     `XMLHttpRequest.prototype.open` in one global scope, so a request to a

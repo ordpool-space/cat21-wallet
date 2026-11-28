@@ -1761,6 +1761,16 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     }
   });
 
+  it('the tokens learn section drops the sBTC and Stacking guides on the switch', () => {
+    const src = code('src/app/pages/home/components/tokens-learn.tsx');
+    expect(src).toContain(
+      'const stacksLearnUrls: string[] = [LEATHER_SBTC_URL, LEATHER_STACKING_URL];'
+    );
+    expect(src).toContain(
+      '.filter(item => !stacksSwitchedOff || !stacksLearnUrls.includes(item.url))'
+    );
+  });
+
   it('the restore lookup decides the account count from both BTC addresses alone', () => {
     const src = code('src/app/store/software-keys/software-key.actions.ts');
     expect(src).toContain('return hasNativeSegwitHistory || hasTaprootHistory;');
@@ -1776,6 +1786,7 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     ['src/app/components/generic-error/generic-error.layout.tsx', 1],
     ['src/app/pages/receive/components/receive-tokens.tsx', 2],
     ['src/app/pages/receive/components/receive-collectibles.tsx', 1],
+    ['src/app/pages/home/home.tsx', 1],
   ])('%s gates its Stacks surfaces on the switch', (path, count) => {
     expect(code(path).match(/\{!stacksSwitchedOff &&/g)).toHaveLength(count);
   });
