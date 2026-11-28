@@ -1,0 +1,88 @@
+import { useEffect } from 'react';
+
+import { act, renderHook } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { useFreshFundingUtxos } from './use-fresh-funding-utxos';
+
+const mocks = vi.hoisted(() => ({
+  utxos: {
+    isLoading: false,
+    isError: false,
+    utxos: { available: [{ txid: 'aa', vout: 0, value: 1000 }] },
+    refetchUtxos: vi.fn<() => Promise<void>>(),
+  },
+}));
+
+vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
+  useCurrentNativeSegwitUtxos: () => mocks.utxos,
+}));
+
+// The real `useOnMount` runs its callback once after the first render.
+vi.mock('@leather.io/ui', () => ({
+  useOnMount(fn: () => void) {
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    useEffect(fn, []);
+  },
+}));
+
+/** A promise the test settles by hand. The executor runs at construction, so the handlers are set on return. */
+function deferred() {
+  const handlers = {
+    resolve: (): void => undefined,
+    reject: (_err: Error): void => undefined,
+  };
+  const promise = new Promise<void>((resolve, reject) => {
+    handlers.resolve = resolve;
+    handlers.reject = reject;
+  });
+  return { promise, ...handlers };
+}
+
+describe('useFreshFundingUtxos', () => {
+  beforeEach(() => {
+    mocks.utxos.isLoading = false;
+    mocks.utxos.isError = false;
+    mocks.utxos.refetchUtxos.mockReset();
+  });
+
+  it('reads the set again on open and reports loading until that read is in', async () => {
+    const read = deferred();
+    mocks.utxos.refetchUtxos.mockReturnValue(read.promise);
+    const { result } = renderHook(() => useFreshFundingUtxos());
+
+    // The cached set is there, but the dialog waits for its own read.
+    expect(result.current.loading).toBe(true);
+    expect(mocks.utxos.refetchUtxos).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      read.resolve();
+      await read.promise;
+    });
+    expect(result.current).toEqual({ loading: false, readFailed: false, setKey: 'aa:0:1000' });
+  });
+
+  it('reports a failed fetch, which leaves the query in error, as a failed read', async () => {
+    mocks.utxos.refetchUtxos.mockResolvedValue(undefined);
+    mocks.utxos.isLoading = true;
+    mocks.utxos.isError = true;
+    const { result } = renderHook(() => useFreshFundingUtxos());
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.readFailed).toBe(true);
+  });
+
+  it('reports a failed cache clear as a failed read', async () => {
+    const read = deferred();
+    mocks.utxos.refetchUtxos.mockReturnValue(read.promise);
+    const { result } = renderHook(() => useFreshFundingUtxos());
+    await act(async () => {
+      read.reject(new Error('cache clear failed'));
+      await expect(read.promise).rejects.toThrow('cache clear failed');
+    });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.readFailed).toBe(true);
+  });
+});

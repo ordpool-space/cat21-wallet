@@ -1250,7 +1250,7 @@ describe('audit H1 — Path 3 autoconfirm gated on wallet-unlocked state', () =>
   it('autoconfirm effect re-runs on unlock + session-key + funding-query + cat-query state (no false-deny/false-reject latch)', () => {
     const src = read(join(REPO_ROOT, ROUTE));
     expect(src).toMatch(
-      /\}\s*,\s*\[\s*urlRequest\.status,\s*isWalletUnlocked,\s*hasSessionKey,\s*intentNeedsFunding,\s*fundingQueryLoading,\s*catIdHint,\s*catQueryLoading,?\s*\]\)/
+      /\}\s*,\s*\[\s*urlRequest\.status,\s*isWalletUnlocked,\s*hasSessionKey,\s*intentNeedsFunding,\s*fundingQueryLoading,\s*fundingUtxos\.readFailed,\s*catIdHint,\s*catQueryLoading,?\s*\]\)/
     );
   });
 
@@ -1259,10 +1259,13 @@ describe('audit H1 — Path 3 autoconfirm gated on wallet-unlocked state', () =>
     // A funding intent (mint/transfer/buy) must not fire the single-shot
     // autoconfirm while the native-segwit UTXO query is still loading, or the
     // funding pick reads an empty spendable set and false-rejects.
+    // The set is the one read fresh when the dialog opens; a failed read
+    // answers the agent with a typed denial instead.
     expect(src).toMatch(/if\s*\(intentNeedsFunding\s*&&\s*fundingQueryLoading\)\s*return;/);
     expect(src).toMatch(
-      /const\s+fundingQueryLoading\s*=\s*useCurrentNativeSegwitUtxos\(\)\.isLoading/
+      /if\s*\(intentNeedsFunding\s*&&\s*fundingUtxos\.readFailed\)\s*\{[\s\S]{0,300}detail:\s*'funding-read-failed/
     );
+    expect(src).toMatch(/const\s+fundingQueryLoading\s*=\s*fundingUtxos\.loading/);
   });
 
   it('waits for the cat-metadata query before a cat-bearing autoconfirm (no cat-data-not-loaded false-reject)', () => {
@@ -1296,7 +1299,7 @@ describe('funding-safety notice — the manual pre-approve funding preview', () 
     // buy resolve their cat inside the preview. The 5th arg is the coin the
     // person picked, so the notice describes the coin that will be spent.
     expect(src).toMatch(
-      /useCat21FundingPreview\(\s*intent,\s*deps,\s*fundingQueryLoading,\s*catQueryLoading,\s*pickedCoin\s*\)/
+      /useCat21FundingPreview\(\s*intent,\s*deps,\s*fundingQueryLoading,\s*catQueryLoading,\s*pickedCoin,\s*fundingUtxos\.setKey,\s*fundingUtxos\.readFailed\s*\)/
     );
     expect(src).toMatch(/describeFundingNotice\(fundingState\)/);
     // The coin picker comes from the same preview state, never a second source.
@@ -1310,6 +1313,28 @@ describe('funding-safety notice — the manual pre-approve funding preview', () 
     // The notice shown beside a click's error is one problem box; the gate
     // above still reads the full model.
     expect(src).toMatch(/const shownNotice = noticeBesideError\(fundingModel, error != null\)/);
+    // The dialog funds from a coin set read fresh on open, and the preview
+    // re-runs whenever that set changes.
+    expect(src).toContain('const fundingUtxos = useFreshFundingUtxos();');
+    expect(src).toContain('const fundingQueryLoading = fundingUtxos.loading;');
+    expect(src).toMatch(/pickedCoin,\s*fundingUtxos\.setKey,\s*fundingUtxos\.readFailed\s*\)/);
+    const fresh = read(
+      join(EXTENSION_ROOT, 'src/app/pages/cat21-confirm/use-fresh-funding-utxos.ts')
+    );
+    expect(fresh).toMatch(/useOnMount\(\(\) => \{\s*refetchUtxos\(\)\.then\(/);
+    // The refetch drops the cached answers of both sources of the set: the
+    // Leather API and, on regtest, the mempool API.
+    const utxosHooks = read(join(EXTENSION_ROOT, 'src/app/query/bitcoin/utxos/utxos.hooks.ts'));
+    for (const key of [
+      'leather-api-utxos',
+      'leather-api-bitcoin-descriptor-transactions',
+      'mempool-api-address-utxos',
+      'mempool-api-address-transactions',
+    ]) {
+      expect(utxosHooks).toContain(`getHttpCacheService().clear('${key}')`);
+    }
+    expect(fresh).toContain("loading: read === 'reading' || (isLoading && !isError),");
+    expect(fresh).toContain("readFailed: read === 'failed' || (read === 'fresh' && isError),");
     expect(src).toMatch(/model=\{shownNotice\}/);
   });
 

@@ -35,14 +35,26 @@ export function useCat21FundingPreview(
    */
   catLoading: boolean,
   /** The coin the person picked in the coin picker, or null for the SDK's own choice. */
-  selection: (CoreFundingUtxo & FundingPinContent) | null
+  selection: (CoreFundingUtxo & FundingPinContent) | null,
+  /**
+   * The spendable coin set as a key (`fundingSetKey`): the preview re-runs
+   * whenever the set changes, so it never shows a coin the set no longer has.
+   */
+  fundingSetKey: string,
+  /** The dialog's fresh read of the coin set failed, so the set may be stale. */
+  fundingReadFailed: boolean
 ): FundingPreviewState {
   const applies = fundingPreviewApplies(intent);
   const query = useQuery({
     // Key varies on the intent; deps' ports are stable memoised. The enabled
     // gate holds the query until funding and the cat have loaded.
     // eslint-disable-next-line @tanstack/query/exhaustive-deps
-    queryKey: ['cat21-funding-preview', intent, selection ? outpointOf(selection) : null],
+    queryKey: [
+      'cat21-funding-preview',
+      intent,
+      selection ? outpointOf(selection) : null,
+      fundingSetKey,
+    ],
     enabled: applies && !fundingLoading && !catLoading,
     queryFn: (): Promise<FundingPreviewState> =>
       intent
@@ -51,6 +63,7 @@ export function useCat21FundingPreview(
   });
 
   if (!applies) return { status: 'not-applicable' };
+  if (fundingReadFailed) return { status: 'error' };
   if (fundingLoading || catLoading) return { status: 'loading' };
   if (query.isError) return { status: 'error' };
   if (query.data) return query.data;

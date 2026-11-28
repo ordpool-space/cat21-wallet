@@ -27,7 +27,6 @@ import {
   outpointOf,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 import { Cat21FundingPicker } from '@app/features/cat21-confirmation/cat21-funding-picker';
-import { useCurrentNativeSegwitUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import { useHasActiveInMemoryWalletSecretKey } from '@app/store/in-memory-key/in-memory-key.selectors';
 import { useCurrentNetworkState } from '@app/store/networks/networks.hooks';
 import { postCat21Result } from '@background/cat21/cat21-result-bus';
@@ -44,6 +43,7 @@ import { extractCatIdHint } from './extract-cat-id-hint';
 import { useCat21FundingPreview } from './use-cat21-funding-preview';
 import { useCat21RequestFromUrl } from './use-cat21-request-from-url';
 import { useCat21RpcDeps } from './use-cat21-rpc-deps';
+import { useFreshFundingUtxos } from './use-fresh-funding-utxos';
 
 /**
  * Generic container for the five Cat21 confirmation popups
@@ -153,8 +153,12 @@ function Cat21ConfirmRoute() {
   // instead of firing on the still-empty set and false-rejecting a fundable
   // action as "insufficient funds". createOffer + acceptOffer take no funding,
   // so they are not gated on it. (Same React-Query cache key as the deps hook —
-  // this second call dedupes, no extra fetch.)
-  const fundingQueryLoading = useCurrentNativeSegwitUtxos().isLoading;
+  // this second call dedupes, no extra fetch.) The dialog reads the set fresh
+  // when it opens and counts as loading until that read is in
+  // (`useFreshFundingUtxos`), so it never funds from a set cached before the
+  // account's last broadcast.
+  const fundingUtxos = useFreshFundingUtxos();
+  const fundingQueryLoading = fundingUtxos.loading;
   const intentNeedsFunding =
     urlRequest.status === 'ready' &&
     declared != null &&
@@ -193,7 +197,9 @@ function Cat21ConfirmRoute() {
     deps,
     fundingQueryLoading,
     catQueryLoading,
-    pickedCoin
+    pickedCoin,
+    fundingUtxos.setKey,
+    fundingUtxos.readFailed
   );
 
   async function runService(action: DeclaredCat21Intent): Promise<Cat21RpcResult> {
@@ -369,6 +375,19 @@ function Cat21ConfirmRoute() {
     // dep array), and a genuinely unfunded wallet still reaches a real
     // insufficient-funds rejection once the query settles.
     if (intentNeedsFunding && fundingQueryLoading) return;
+    // A failed read of the coin set is a terminal answer, not a wait: there is
+    // no set to fund from, so the agent is told instead of left waiting.
+    if (intentNeedsFunding && fundingUtxos.readFailed) {
+      autoConfirmedRef.current = true;
+      void finalisePath3(urlRequest.requestId, {
+        ok: false,
+        value: {
+          reason: 'intent-invariant-violated',
+          detail: 'funding-read-failed: the coin set could not be read',
+        },
+      });
+      return;
+    }
     // Cat-bearing autonomous actions (transfer / acceptOffer) must not fire
     // before the cat UTXO is resolvable; otherwise the service rejects with
     // `cat-data-not-loaded`. WAIT, do not deny: the effect re-runs when
@@ -388,6 +407,7 @@ function Cat21ConfirmRoute() {
     hasSessionKey,
     intentNeedsFunding,
     fundingQueryLoading,
+    fundingUtxos.readFailed,
     catIdHint,
     catQueryLoading,
   ]);

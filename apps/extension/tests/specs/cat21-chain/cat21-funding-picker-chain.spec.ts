@@ -122,6 +122,52 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     expect(mintTx.vin.map(input => `${input.txid}:${input.vout}`)).toEqual([large]);
   });
 
+  test('a dialog opened right after a new coin arrives offers that coin', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    const capture = newCapture();
+    await installRegtestRoutes(context, capture);
+
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await onboardingPage.signInExistingUser(generateMnemonic(wordlist));
+    await switchToRegtestNetwork(page, extensionId);
+
+    const fundingAddress = await readReceiveAddress(page, extensionId, 'btc');
+    const recipient = await readReceiveAddress(page, extensionId, 'btc-taproot');
+
+    // The first dialog reads (and caches) a set of one coin.
+    const first = await fundCleanCoin(fundingAddress, 0.0003);
+    await openMintDialog(page, extensionId, recipient);
+    const toggle = page.getByTestId('cat21-funding-picker-toggle');
+    await toggle.waitFor({ state: 'visible', timeout: 30_000 });
+    await toggle.click();
+    await expect(page.getByTestId('cat21-funding-picker-row')).toHaveCount(1);
+    await expect(pickerRow(page, first)).toBeVisible();
+
+    // A second coin arrives; the next dialog, opened at once, lists it: the
+    // dialog reads the set fresh instead of serving the cached one.
+    const secondTxid = fundAddress(fundingAddress, 0.001);
+    mine(1);
+    await waitElectrsSynced();
+    const secondTx = await getEsploraTx(secondTxid);
+    const secondVout = secondTx.vout.findIndex(o => o.scriptpubkey_address === fundingAddress);
+    expect(secondVout).toBeGreaterThanOrEqual(0);
+    const second = `${secondTxid}:${secondVout}`;
+
+    const utxoReadsBefore = capture.utxoResponses;
+    await openMintDialog(page, extensionId, recipient);
+    // The dialog asked the node for the set again.
+    await expect.poll(() => capture.utxoResponses).toBeGreaterThan(utxoReadsBefore);
+    await toggle.waitFor({ state: 'visible', timeout: 30_000 });
+    await toggle.click();
+    await expect(page.getByTestId('cat21-funding-picker-row')).toHaveCount(2);
+    await expect(pickerRow(page, first)).toBeVisible();
+    await expect(pickerRow(page, second)).toBeVisible();
+  });
+
   test('the picker names what a coin carries and marks the recommended coin', async ({
     context,
     page,

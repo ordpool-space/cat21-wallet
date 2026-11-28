@@ -24,6 +24,7 @@ import type {
   Cat21TransferIntent,
 } from '@background/cat21/types';
 
+import { fundingSetKey } from './funding-set-key';
 import { fundingPreviewApplies, simulateFundingPreview } from './simulate-funding-preview';
 import { useCat21FundingPreview } from './use-cat21-funding-preview';
 
@@ -439,7 +440,8 @@ describe('useCat21FundingPreview', () => {
       return CAT_UTXO;
     });
     const { result, rerender } = renderHook(
-      ({ catLoading }) => useCat21FundingPreview(TRANSFER, deps, false, catLoading, null),
+      ({ catLoading }) =>
+        useCat21FundingPreview(TRANSFER, deps, false, catLoading, null, '', false),
       { wrapper: wrapper(), initialProps: { catLoading: true } }
     );
     expect(result.current).toEqual({ status: 'loading' });
@@ -457,7 +459,8 @@ describe('useCat21FundingPreview', () => {
     const coins: CoreFundingUtxo[] = [];
     const deps = previewDeps(coins);
     const { result, rerender } = renderHook(
-      ({ fundingLoading }) => useCat21FundingPreview(MINT, deps, fundingLoading, false, null),
+      ({ fundingLoading }) =>
+        useCat21FundingPreview(MINT, deps, fundingLoading, false, null, '', false),
       { wrapper: wrapper(), initialProps: { fundingLoading: true } }
     );
     expect(result.current).toEqual({ status: 'loading' });
@@ -470,9 +473,53 @@ describe('useCat21FundingPreview', () => {
   it('is not-applicable for an autonomous transfer (no dialog, no simulate)', () => {
     const deps = previewDeps([coin('c', 100_000)]);
     const { result } = renderHook(
-      () => useCat21FundingPreview({ ...TRANSFER, mode: 'autonomous' }, deps, false, false, null),
+      () =>
+        useCat21FundingPreview(
+          { ...TRANSFER, mode: 'autonomous' },
+          deps,
+          false,
+          false,
+          null,
+          '',
+          false
+        ),
       { wrapper: wrapper() }
     );
     expect(result.current).toEqual({ status: 'not-applicable' });
+  });
+
+  it('re-runs the preview when the coin set changes', async () => {
+    // An empty set previews `insufficient`; once the set carries a coin (a
+    // new key), the preview runs again and is ready.
+    const coins: CoreFundingUtxo[] = [];
+    const deps = previewDeps(coins);
+    const { result, rerender } = renderHook(
+      ({ setKey }) => useCat21FundingPreview(MINT, deps, false, false, null, setKey, false),
+      { wrapper: wrapper(), initialProps: { setKey: fundingSetKey(coins) } }
+    );
+    await waitFor(() => expect(result.current.status).toBe('insufficient'));
+
+    coins.push(coin('c', 100_000));
+    rerender({ setKey: fundingSetKey(coins) });
+    await waitFor(() => expect(result.current.status).toBe('ready'));
+  });
+
+  it('reports an error when the fresh read of the coin set failed', () => {
+    const deps = previewDeps([coin('c', 100_000)]);
+    const { result } = renderHook(
+      () => useCat21FundingPreview(MINT, deps, false, false, null, '', true),
+      { wrapper: wrapper() }
+    );
+    expect(result.current).toEqual({ status: 'error' });
+  });
+});
+
+describe('fundingSetKey', () => {
+  it('names each coin by outpoint and value, in a stable order', () => {
+    const a = { txid: 'aa', vout: 0, value: 1000 };
+    const b = { txid: 'bb', vout: 1, value: 2000 };
+    expect(fundingSetKey([b, a])).toBe('aa:0:1000,bb:1:2000');
+    expect(fundingSetKey([a, b])).toBe(fundingSetKey([b, a]));
+    expect(fundingSetKey([{ ...a, value: 999 }, b])).not.toBe(fundingSetKey([a, b]));
   });
 });
