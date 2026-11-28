@@ -934,8 +934,12 @@ export function walletNetworkToSdkNetwork(net: 'mainnet' | 'testnet' | 'regtest'
  * NAMED assets proceed as `asset-notice`; `one-address-for-everything` keeps
  * that coin behind the `expert-required` block. A covering coin whose assets
  * are unnamed, or whose scan failed, is `expert-required` on either layout
- * (`expertRequiredCause`). Derived via `isOneAddressWallet`; no ordinals
- * address falls back to separate-address. Every funding execute and the
+ * (`expertRequiredCause`). Derived via `isOneAddressWallet`. Without an
+ * ordinals address (missing or empty) the two cannot be compared, so the
+ * answer is the blocking one-address layout: fail closed, as HQ's funding rule
+ * gives the blocking answer to a caller that omits the topology. Every
+ * software account has one; only an account without a Taproot payer (a Ledger
+ * account without Taproot keys, its onboarding hidden) would lack it. Every funding execute and the
  * preview pass it (HQ: topology is passed by every caller), so a person and an
  * agent get the same answer; whether an asset coin may then be SPENT is the
  * separate `assetSpend` policy (`fundingSelection`).
@@ -944,7 +948,7 @@ export function resolveWalletFundingTopology(
   paymentAddress: string,
   ordinalsAddress: string | undefined
 ): WalletAddressTopology {
-  if (ordinalsAddress == null) return 'separate-payment-address';
+  if (!ordinalsAddress) return 'one-address-for-everything';
   return isOneAddressWallet({ paymentAddress, ordinalsAddress })
     ? 'one-address-for-everything'
     : 'separate-payment-address';

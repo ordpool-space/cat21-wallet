@@ -10,7 +10,8 @@ import { resolveWalletFundingTopology } from './cat21-rpc.service';
  * to `asset-notice` (proceed, but name what the coin carries) instead of the
  * one-address `expert-required` block. cat21-wallet keeps a native-segwit
  * payment address apart from its taproot ordinals address, so the real answer is
- * always `separate-payment-address`; these pin that, plus the two edges.
+ * always `separate-payment-address`; these pin that, plus the edges: a missing
+ * or empty ordinals address fails closed to the blocking layout.
  *
  * Uses the SDK's real `isOneAddressWallet` (not a stub), so a change in what the
  * SDK counts as one-address is caught here.
@@ -30,11 +31,17 @@ describe('resolveWalletFundingTopology', () => {
     expect(resolveWalletFundingTopology(same, same)).toBe('one-address-for-everything');
   });
 
-  it('falls back to separate-payment-address when there is no ordinals address to compare', () => {
-    // No ordinals address in context: default to the wallet's real separate
-    // shape rather than the blocking one-address branch.
+  // No ordinals address to compare: the blocking answer, never the permissive
+  // separate-address one. The popup passes '' when there is no Taproot payer.
+  it('is one-address-for-everything when there is no ordinals address (undefined)', () => {
     expect(resolveWalletFundingTopology('bc1qpaymentonlyxxxxxxxxxxxxxxxxxxxxxxxx', undefined)).toBe(
-      'separate-payment-address'
+      'one-address-for-everything'
+    );
+  });
+
+  it('is one-address-for-everything when the ordinals address is empty', () => {
+    expect(resolveWalletFundingTopology('bc1qpaymentonlyxxxxxxxxxxxxxxxxxxxxxxxx', '')).toBe(
+      'one-address-for-everything'
     );
   });
 });

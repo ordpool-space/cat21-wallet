@@ -114,8 +114,8 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
   const paymentAddress = useNativeSegwitAccountIndexAddressIndexZero(currentAccount);
   // Ordinals (taproot) address — where a bought cat lands (buy flow).
   // Resolved render-safe (no throw): a missing taproot payer leaves it
-  // empty, and `Cat21RpcService.buy` fails closed with a typed reason.
-  // mint / transfer / offer never read it.
+  // empty. Buy and transfer then deny with a typed reason, and the funding
+  // topology (resolveWalletFundingTopology) fails closed to one-address.
   const createTaprootPayer = useCurrentAccountTaprootPayer();
   const taprootPayer = createTaprootPayer?.({ addressIndex: 0, changeIndex: 0 });
   const ordinalsAddress = taprootPayer?.payment.address ?? '';
