@@ -1295,6 +1295,10 @@ describe('funding-safety notice — the manual pre-approve funding preview', () 
     // The CTA gate is `isApproveBlocked(model)` — which holds the button while
     // loading (checking) and on any blocked status, not only insufficient.
     expect(src).toMatch(/approveDisabled\s*=\s*isApproveBlocked\(fundingModel\)/);
+    // The notice shown beside a click's error is one problem box; the gate
+    // above still reads the full model.
+    expect(src).toMatch(/const shownNotice = noticeBesideError\(fundingModel, error != null\)/);
+    expect(src).toMatch(/model=\{shownNotice\}/);
   });
 
   it('the preview runs the SAME simulate the execute repeats, per funding action (mint, transfer, buy)', () => {

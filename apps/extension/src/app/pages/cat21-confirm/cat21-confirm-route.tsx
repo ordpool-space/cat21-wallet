@@ -23,6 +23,7 @@ import {
   describeFundingPicker,
   fundingPreviewCoin,
   isApproveBlocked,
+  noticeBesideError,
   outpointOf,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 import { Cat21FundingPicker } from '@app/features/cat21-confirmation/cat21-funding-picker';
@@ -472,6 +473,10 @@ function Cat21ConfirmRoute() {
   // buy have a preview; create-offer and accept-offer spend no funding coin and
   // are `not-applicable` (no notice, CTA ungated).
   const fundingModel = describeFundingNotice(fundingState);
+  // The notice shown: one problem box per decision, so a click's error
+  // replaces the "can't fund" notice beside it (`noticeBesideError`). The CTA
+  // gate below still reads the full model.
+  const shownNotice = noticeBesideError(fundingModel, error != null);
   const pickerModel = describeFundingPicker(fundingState);
   function linkForTxid(txid: string) {
     return getBitcoinExplorerLink({
@@ -494,11 +499,11 @@ function Cat21ConfirmRoute() {
     if (coin) setPickedCoin(coin);
   }
   const fundingNotice =
-    fundingModel.kind === 'none' && pickerModel == null ? undefined : (
+    shownNotice.kind === 'none' && pickerModel == null ? undefined : (
       <>
-        {fundingModel.kind === 'none' ? null : (
+        {shownNotice.kind === 'none' ? null : (
           <Cat21FundingNotice
-            model={fundingModel}
+            model={shownNotice}
             linkForTxid={linkForTxid}
             linkForSat={linkForSat}
             ordBaseUrl={getOrdpoolOrdBasePath()}

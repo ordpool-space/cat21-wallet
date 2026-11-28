@@ -222,10 +222,16 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
       `chrome-extension://${extensionId}/action-popup.html#${ROUTE.buy}?cat21RequestId=${requestId}`
     );
     await page.getByTestId('cat21-confirmation-approve').waitFor({ state: 'visible' });
+    // Before the click the preview says the wallet cannot fund the bid.
+    const cannotFund = page.getByTestId('cat21-funding-notice-insufficient');
+    await cannotFund.waitFor({ state: 'visible', timeout: 30_000 });
     await page.getByTestId('cat21-confirmation-approve').click();
 
     const errorLabel = page.getByTestId('cat21-confirmation-error');
     await errorLabel.waitFor({ state: 'visible' });
+    // One problem box: the click's error (the cap, checked before funding)
+    // replaces the preview's "can't fund" notice.
+    await expect(cannotFund).toHaveCount(0);
     const errorText = (await errorLabel.textContent()) ?? '';
     // eslint-disable-next-line no-console
     console.log(`[capture] denial error slot reads: ${errorText}`);

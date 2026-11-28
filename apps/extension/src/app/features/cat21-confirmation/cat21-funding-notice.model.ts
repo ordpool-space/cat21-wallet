@@ -366,3 +366,21 @@ export function pickerRuneNames(model: FundingPickerModel): string[] {
     row.assets.flatMap(asset => (asset.runeName ? [asset.runeName] : []))
   );
 }
+
+/**
+ * The notice to show beside the error of a click, so the dialog carries one
+ * problem box per decision (FAMILY_UX "a screen stays calm"). The click's
+ * error is the answer to that attempt: a cap error from the policy gate
+ * (checked before anything is funded), or the funding error, which says what
+ * the "can't fund" notice says. So an `insufficient` notice steps back while
+ * the error shows; the error clears on the next Approve. Every other notice
+ * stays: `checking` and `unavailable` say why Approve is held, and the asset
+ * notices name what a click would spend.
+ */
+export function noticeBesideError(
+  model: FundingNoticeModel,
+  hasError: boolean
+): FundingNoticeModel {
+  if (hasError && model.kind === 'insufficient') return { kind: 'none' };
+  return model;
+}
