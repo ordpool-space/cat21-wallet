@@ -10,6 +10,7 @@ import { RouteUrls } from '@shared/route-urls';
 
 import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
+import { truncateMiddle } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 import { useCurrentAccountId } from '@app/store/accounts/account';
 import { useNativeSegwitAccountIndexAddressIndexZero } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
 import { useCurrentAccountTaprootPayer } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
@@ -108,19 +109,23 @@ export function Cat21ListPage() {
             borderColor="ink.border-default"
             borderWidth="1px"
             borderRadius="xs"
+            data-testid={`cat21-list-card-${catId}`}
           >
+            {/* The id shortened in the middle, the full id on hover (FAMILY_UX). */}
             <styled.code
               textStyle="label.02"
-              wordBreak="break-all"
+              title={catId}
               data-testid={`cat21-list-cat-id-${catId}`}
             >
-              {catId}
+              {truncateMiddle(catId)}
             </styled.code>
             {movable ? (
-              <Flex gap="space.02">
+              // The two actions share the card's width and wrap rather than
+              // run past its edge on a narrow popup.
+              <Flex gap="space.02" flexWrap="wrap">
                 <Button
                   variant="outline"
-                  fullWidth
+                  flex="1 1 auto"
                   type="button"
                   data-testid={`cat21-list-transfer-${catId}`}
                   onClick={() =>
@@ -133,7 +138,7 @@ export function Cat21ListPage() {
                 </Button>
                 <Button
                   variant="outline"
-                  fullWidth
+                  flex="1 1 auto"
                   type="button"
                   data-testid={`cat21-list-list-${catId}`}
                   onClick={() =>

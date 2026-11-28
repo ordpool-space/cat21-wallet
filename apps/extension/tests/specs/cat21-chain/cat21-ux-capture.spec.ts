@@ -275,6 +275,16 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
       .toBe(true);
     await expect(page.getByTestId(`cat21-list-transfer-${taprootCatId}`)).toBeVisible();
     await expect(page.getByTestId(`cat21-list-list-${taprootCatId}`)).toBeVisible();
+    // The id is shortened in the middle, the full id on hover.
+    await expect(taprootCatRow).toHaveText(`${taprootCatId.slice(0, 8)}…${taprootCatId.slice(-8)}`);
+    await expect(taprootCatRow).toHaveAttribute('title', taprootCatId);
+    // Both actions stay inside the card.
+    const card = await page.getByTestId(`cat21-list-card-${taprootCatId}`).boundingBox();
+    for (const action of ['transfer', 'list']) {
+      const button = await page.getByTestId(`cat21-list-${action}-${taprootCatId}`).boundingBox();
+      if (card == null || button == null) throw new Error('the card or its action is not laid out');
+      expect(button.x + button.width).toBeLessThanOrEqual(card.x + card.width);
+    }
     await expect(page.getByTestId(`cat21-list-payment-address-${paymentCatId}`)).toHaveText(
       'At your payment address: no transfer or listing from here.'
     );
