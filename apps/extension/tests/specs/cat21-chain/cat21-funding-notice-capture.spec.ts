@@ -29,12 +29,16 @@ const here = path.dirname(fileURLToPath(import.meta.url));
  * regtest data (production `useCat21FundingPreview` -> `simulateMint`):
  *   1. SAFE (`ready`): clean coin, no notice, Approve live.
  *   2. NOTICE (`asset-notice`): sole covering coin is a RARE SAT, named, Approve
- *      live. Rare sat (not inscription): its seed builds a raw tx that does not
- *      collide with the multiclass spec's ord wallet, and it is not cat-protected
- *      so it reaches the preview. A one-address block cannot arise on this
- *      separate-address wallet; the blocks that can (a coin whose scan failed,
+ *      live. A rare sat is not cat-protected, so it reaches the preview. A
+ *      one-address block cannot arise on this separate-address wallet; the
+ *      blocks that can (a coin whose scan failed,
  *      or whose assets the scan did not name) are pinned at the wallet <-> SDK
  *      seam by `funding-topology-contract.spec.ts`.
+ *   2b. NOTICE (inscription): sole covering coin carries an inscription; the
+ *      notice names it by its id (shortened in the middle, as the dialog shows
+ *      it) and Approve stays live. `seedDirtyCoin` seeds it through an ord
+ *      wallet of its own (a name unique to the call), so it draws on no other
+ *      spec's coins.
  *   3. INSUFFICIENT: no covering coin, add-funds notice, Approve live.
  *
  * Fresh mnemonic per test. Prereq: regtest stack with full ord (:8081),
@@ -118,9 +122,8 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
     const fundingAddress = await readReceiveAddress(page, extensionId, 'btc');
     const recipient = await readReceiveAddress(page, extensionId, 'btc-taproot');
 
-    // ONLY coin in the pool: a rare-sat coin that covers the mint. rareSat (not
-    // inscription) avoids the multiclass spec's ord-wallet collision and is not
-    // cat-protected, so it reaches the preview and the four-class scan flags it.
+    // ONLY coin in the pool: a rare-sat coin that covers the mint. A rare sat is
+    // not cat-protected, so it reaches the preview and the four-class scan flags it.
     const dirty = await seedDirtyCoin({
       asset: 'rareSat',
       address: fundingAddress,
@@ -141,6 +144,50 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
     // A separate-payment-address wallet proceeds: Approve stays live.
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
     await page.screenshot({ path: path.join(OUT_DIR, 'mint-notice-popup-390.png') });
+  });
+
+  test('NOTICE (inscription): the only covering coin carries an inscription, named by its id, Approve live', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+    await installRegtestRoutes(context, newCapture());
+
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await onboardingPage.signInExistingUser(generateMnemonic(wordlist));
+    await switchToRegtestNetwork(page, extensionId);
+
+    const fundingAddress = await readReceiveAddress(page, extensionId, 'btc');
+    const recipient = await readReceiveAddress(page, extensionId, 'btc-taproot');
+
+    // ONLY coin in the pool: an inscription coin that covers the mint, so the
+    // preview's sole candidate is the dirty coin and the notice must name it.
+    const dirty = await seedDirtyCoin({
+      asset: 'inscription',
+      address: fundingAddress,
+      valueSats: DIRTY_SATS,
+    });
+    expect(dirty.assetId).toMatch(/^[0-9a-f]{64}i\d+$/);
+    mine(3);
+    await waitElectrsSynced();
+    await waitOutputIndexed(dirty.txid, dirty.vout);
+    await waitOutpointClassifiedDirty(dirty.outpoint);
+
+    await openMintDialog(page, extensionId, recipient);
+
+    // The justification: the notice names THIS inscription. The dialog shows its
+    // id shortened in the middle, first and last eight characters around an
+    // ellipsis; built here from the id, not with the UI's own helper.
+    const notice = page.getByTestId('cat21-funding-notice');
+    await notice.waitFor({ state: 'visible', timeout: 30_000 });
+    const rows = notice.getByTestId('cat21-funding-notice-asset');
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toHaveText(`${dirty.assetId.slice(0, 8)}…${dirty.assetId.slice(-8)}`);
+    // The gate: a separate-payment-address wallet may proceed after the notice.
+    await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
+    await page.screenshot({ path: path.join(OUT_DIR, 'mint-notice-inscription-popup-390.png') });
   });
 
   test('INSUFFICIENT: no covering coin — add-funds notice, Approve live', async ({
