@@ -6,13 +6,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NBSP, formatRunePile } from 'ordpool-sdk/core';
-import { ORD_STOCK_URL, seedDirtyCoin, seedRuneCoin } from 'ordpool-sdk/e2e';
+import { ORD_STOCK_URL, fundCommonSats, seedDirtyCoin, seedRuneCoin } from 'ordpool-sdk/e2e';
 
 import { test } from '../../fixtures/fixtures';
 import { expectCostLine, openCoinList, usdAtFixturePrice } from './cost-line-expect';
 import {
   approveUntilBroadcast,
   fundAddress,
+  getAddressUtxos,
   getEsploraTx,
   installRegtestRoutes,
   mine,
@@ -68,17 +69,24 @@ async function openMintDialog(
   await page.getByTestId('cat21-confirmation-approve').waitFor({ state: 'visible' });
 }
 
-/** Fund the address with one coin, wait until electrs and ord have indexed it clean. */
+/**
+ * Fund the address with one coin on common sats, wait until electrs and ord
+ * have indexed it clean. A regtest coinbase's first sat is uncommon, and a
+ * plain send can drop it onto the payment output; the SDK's `fundCommonSats`
+ * puts the change first, so that sat stays in the change.
+ */
 async function fundCleanCoin(address: string, amountBtc: number): Promise<string> {
-  const txid = fundAddress(address, amountBtc);
-  mine(1);
-  await waitElectrsSynced();
-  const tx = await getEsploraTx(txid);
-  const vout = tx.vout.findIndex(o => o.scriptpubkey_address === address);
-  expect(vout).toBeGreaterThanOrEqual(0);
-  await waitOutputIndexed(txid, vout);
-  await waitOutpointClassifiedClean(`${txid}:${vout}`);
-  return `${txid}:${vout}`;
+  const before = new Set((await getAddressUtxos(address)).map(u => `${u.txid}:${u.vout}`));
+  await fundCommonSats(address, amountBtc);
+  const sats = Math.round(amountBtc * 1e8);
+  const coin = (await getAddressUtxos(address)).find(
+    u => u.value === sats && !before.has(`${u.txid}:${u.vout}`)
+  );
+  if (!coin) throw new Error(`fundCleanCoin: no new ${sats}-sat coin at ${address}`);
+  const outpoint = `${coin.txid}:${coin.vout}`;
+  await waitOutputIndexed(coin.txid, coin.vout);
+  await waitOutpointClassifiedClean(outpoint);
+  return outpoint;
 }
 
 /**
