@@ -4,7 +4,7 @@ import { defineRpcRequestHandler } from '../rpc-message-handler';
 import { getTabIdFromPort } from '../rpc-request-utils';
 
 /**
- * `getInfo` — product info for a connecting dapp: the extension version (from
+ * `getInfo`: product info for a connecting dapp: the extension version (from
  * the manifest, the single source of truth) and the platform. Account-
  * independent, so it needs no connecting-app context.
  *

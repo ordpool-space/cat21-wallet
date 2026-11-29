@@ -90,7 +90,7 @@ describe('installCat21NmhAgent', () => {
     expect(connectNative).toHaveBeenCalledWith('space.cat21.wallet');
   });
 
-  it('attaches the relay on the live port — fresh-port onMessage subscriber lands on the relay handler', () => {
+  it('attaches the relay on the live port: the fresh-port onMessage subscriber lands on the relay handler', () => {
     const port = makeFakePort();
     const connectNative = vi.fn(() => port);
     installCat21NmhAgent({

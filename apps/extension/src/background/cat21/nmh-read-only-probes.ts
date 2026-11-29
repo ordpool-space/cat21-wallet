@@ -1,7 +1,7 @@
 /**
  * Read-only NMH probe handler. The MCP host sends three read-only
  * messages whose replies don't require the keychain or popup
- * confirmation — `list_cats`, `wallet_status`, `cat21_ord_status` —
+ * confirmation (`list_cats`, `wallet_status`, `cat21_ord_status`)
  * and expects a `{type, payload}` reply over the NMH port. This
  * module is the wallet-side handler.
  *
@@ -33,7 +33,7 @@
  * connected to. The point of cat-21 mode is that the agent can
  * orient itself without bothering the user.
  */
-/** Reply envelope shape — the host parses `type.endsWith(':result')`. */
+/** Reply envelope shape; the host parses `type.endsWith(':result')`. */
 // HACK -- Cat21: removed `export` (post-message envelope shape; consumers construct inline). HARD RULE #5.
 interface ReadOnlyProbeReply {
   type:
@@ -59,7 +59,7 @@ export function isReadOnlyProbeRequest(msg: unknown): msg is ReadOnlyProbeReques
 }
 
 /**
- * Public wallet-status snapshot. Deliberately tiny — the agent needs
+ * Public wallet-status snapshot. Deliberately tiny: the agent needs
  * to know what account it's operating on and whether autonomous mode
  * is enabled before it bothers posting a mutating call. Nothing else
  * is the agent's business. `accountId` is the
@@ -74,7 +74,7 @@ interface WalletStatusSnapshot {
 }
 
 /**
- * cat21-ord status — what the indexer reports about itself.
+ * cat21-ord status: what the indexer reports about itself.
  * Production reads cat21-ord's `/status` endpoint. The probe surfaces
  * the four fields an agent might care about; everything else stays
  * private to the wallet.
@@ -98,7 +98,7 @@ interface HandleReadOnlyProbeDeps {
 /**
  * Run one probe end-to-end and return the reply the NMH attach
  * should post back over the port. The caller is responsible for the
- * actual `port.postMessage(reply)` — keeps this module testable
+ * actual `port.postMessage(reply)`, which keeps this module testable
  * without a fake port and lets the attach add the response id
  * verbatim.
  *

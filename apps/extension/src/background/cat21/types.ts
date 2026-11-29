@@ -2,8 +2,8 @@
  * Shared types for the internal Cat21 RPC surface.
  *
  * The four mutating cat21 operations have protocol-level intent
- * shapes — `Cat21MintIntent`, `Cat21TransferIntent`,
- * `Cat21CreateOfferIntent`, `Cat21AcceptOfferIntent` — defined in
+ * shapes (`Cat21MintIntent`, `Cat21TransferIntent`,
+ * `Cat21CreateOfferIntent`, `Cat21AcceptOfferIntent`) defined in
  * `ordpool-sdk/core`. The wallet imports them verbatim and adds an
  * optional `mode` tag (manual vs autonomous) that's the wallet's
  * transport-routing concern, not part of the protocol.
@@ -13,7 +13,7 @@
  * named variant; the downstream rpc-service maps SDK reasons onto
  * its own `Cat21RpcDenyReason` union. The discriminated-union
  * return type from the gate is the runtime witness that validation
- * ran — no branded type or out-of-band marker needed.
+ * ran; no branded type or out-of-band marker needed.
  *
  * Per CLAUDE.md HARD RULE #6, the typed `cat21_*` actions live on the
  * internal `Cat21RpcService` only, reachable from two transports:
@@ -46,10 +46,10 @@ export type Cat21AcceptOfferIntent = SdkCat21AcceptOfferIntent & WalletModeTag;
 
 /**
  * Wallet buy intent = the SDK's `Cat21BuyIntent` (catId, bidSats,
- * sellerPaymentAddress, feeRate — the fields the SDK gate validates)
+ * sellerPaymentAddress, feeRate: the fields the SDK gate validates)
  * plus two wallet-only fields:
- *   - `mode` — transport-routing hint (manual vs autonomous).
- *   - `catNumber` — the headline cat number, known from the ask-link /
+ *   - `mode`: transport-routing hint (manual vs autonomous).
+ *   - `catNumber`: the headline cat number, known from the ask-link /
  *     by-number lookup on the buy page. The SDK intent carries only the
  *     inscription id (`catId`); the Bazaar bid DTO needs the cat number
  *     for display + the buyer-observed `cats` bundle (a 546-sat cat UTXO
@@ -85,17 +85,17 @@ export interface Cat21ResolvedActionFacts {
 /**
  * Discriminated success union. Mint, transfer, and accept-offer return a
  * `broadcast` outcome (txid + channel). `cat21_create_offer` returns a
- * `listing` outcome — it does NOT broadcast, it emits a structured listing
+ * `listing` outcome: it does NOT broadcast, it emits a structured listing
  * the agent can publish to a marketplace. Buyers later send back a
  * buy-offer PSBT, which the seller signs+broadcasts via cat21_accept_offer.
- * `cat21_buy` returns a `bid` outcome — the wallet built + buyer-signed a
+ * `cat21_buy` returns a `bid` outcome: the wallet built + buyer-signed a
  * buy-offer PSBT and POSTed it to the Bazaar as a bid. No chain broadcast;
  * the seller accepts + broadcasts.
  */
-// HACK -- Cat21: removed `export` (pre-wired for iter 10/11 consumers (popup pages + agent-policy store); restore on wire-up). HARD RULE #5 — restore on consumer wire-up.
+// HACK -- Cat21: removed `export` (pre-wired for iter 10/11 consumers (popup pages + agent-policy store); restore on wire-up). HARD RULE #5: restore on consumer wire-up.
 type Cat21RpcSuccess = Cat21RpcBroadcastSuccess | Cat21RpcListingSuccess | Cat21RpcBidSuccess;
 
-// HACK -- Cat21: removed `export` (pre-wired for iter 10/11 consumers (popup pages + agent-policy store); restore on wire-up). HARD RULE #5 — restore on consumer wire-up.
+// HACK -- Cat21: removed `export` (pre-wired for iter 10/11 consumers (popup pages + agent-policy store); restore on wire-up). HARD RULE #5: restore on consumer wire-up.
 interface Cat21RpcBroadcastSuccess {
   kind: 'broadcast';
   txid: string;
@@ -106,9 +106,9 @@ interface Cat21RpcBroadcastSuccess {
  * `cat21_buy` outcome. The wallet built a buy-offer PSBT (input 0 = the
  * seller's cat, unsigned; inputs 1..N = buyer-funded, SIGHASH_ALL-signed),
  * signed the buyer's inputs, and POSTed it to the Bazaar as a bid. The
- * seller later accepts + broadcasts it. Not a chain tx — there is no txid
+ * seller later accepts + broadcasts it. Not a chain tx: there is no txid
  * yet; the `psbtBase64` is the artifact the seller signs, and doubles as a
- * shareable accept-link (offers are public — SDK/HQ HARD RULE).
+ * shareable accept-link (offers are public, SDK/HQ HARD RULE).
  */
 export interface Cat21RpcBidSuccess {
   kind: 'bid';
@@ -128,7 +128,7 @@ export interface Cat21RpcListingSuccess {
   /**
    * The buyer reconstructs the seller-input bytes (`value`, `scriptPubKey`)
    * from cat21-ord's `/output/<txid>:<vout>` before constructing a buy-offer
-   * PSBT. That's deliberate — the buyer must not trust seller-asserted UTXO
+   * PSBT. That's deliberate: the buyer must not trust seller-asserted UTXO
    * bytes; verifying against chain is the right cryptographic posture, and
    * keeps the listing shape minimal. Publishing this listing publishes the
    * ownership outpoint pre-trade (a buyer can resolve `catId → outpoint`
@@ -161,7 +161,7 @@ export type Cat21RpcDenyReason =
   | 'asset-spend-not-permitted'
   | 'broadcast-failed';
 
-// HACK -- Cat21: removed `export` (pre-wired for iter 10/11 consumers (popup pages + agent-policy store); restore on wire-up). HARD RULE #5 — restore on consumer wire-up.
+// HACK -- Cat21: removed `export` (pre-wired for iter 10/11 consumers (popup pages + agent-policy store); restore on wire-up). HARD RULE #5: restore on consumer wire-up.
 interface Cat21RpcDenied {
   reason: Cat21RpcDenyReason;
   detail?: string;

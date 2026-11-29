@@ -29,8 +29,8 @@ import type {
  * The slice of `Cat21RpcDeps` owned by iter 10's agent-policy Redux
  * slice. Produces the three deps that hang off the per-account policy:
  *
- *   - `agentMode.enabled`     — read from `selectIsAgentModeEnabledForAccount`
- *   - `evaluateAgentPolicy()` — translates a `Cat21Intent` into the
+ *   - `agentMode.enabled`:     read from `selectIsAgentModeEnabledForAccount`
+ *   - `evaluateAgentPolicy()`: translates a `Cat21Intent` into the
  *                               SDK's `AgentActionContext` and enforces the
  *                               per-account CAPS (via the SDK's
  *                               `evaluateAgentPolicyCaps`). Caps only, no
@@ -38,7 +38,7 @@ import type {
  *                               manual and autonomous flows. The resolver's
  *                               `agentMode.enabled` guard is what gates
  *                               silent-sign, not this.
- *   - `recordSpend(sats)`     — dispatches `incrementSpentToday`
+ *   - `recordSpend(sats)`:     dispatches `incrementSpentToday`
  *
  * Wiring this together with the keychain / sign / broadcast deps is the
  * dispatcher-construction caller's job (in `wire-cat21-dispatcher.ts`).
@@ -47,15 +47,15 @@ import type {
  *
  * `dayKeyFn` is injected so tests can pin a deterministic day; production
  * passes `() => new Date().toISOString().slice(0, 10)` (UTC) or a
- * local-tz variant — the slice itself doesn't care.
+ * local-tz variant; the slice itself doesn't care.
  */
 
-// HACK -- Cat21: removed `export` (consumed by the next dispatcher-wiring slice). HARD RULE #5 — restore on wire-up.
+// HACK -- Cat21: removed `export` (consumed by the next dispatcher-wiring slice). HARD RULE #5: restore on wire-up.
 interface AgentPolicyDepsArgs {
   /**
    * Pure-function snapshot reader. The dispatcher is called outside the
    * React tree, so it can't `useSelector`. Instead it takes a function
-   * that returns the current store state — typically `() => store.getState()`.
+   * that returns the current store state, typically `() => store.getState()`.
    */
   getState(): RootState;
   /** `() => store.dispatch(action)` so we don't import the store directly. */
@@ -80,12 +80,12 @@ interface AgentPolicyDepsArgs {
 /**
  * Result shape returned by `makeAgentPolicyDeps`. Matches the three
  * keys in `Cat21RpcDeps` this module owns. The `evaluateAgentPolicy`
- * signature mirrors the deps' callback contract — it receives a
+ * signature mirrors the deps' callback contract: it receives a
  * `Cat21Intent` (typed-policy gate consumes the same shape the rest
  * of the dispatcher sees) and returns a decision the mode-resolver
  * can fold into rpc-result `denied(...)` payloads.
  */
-// HACK -- Cat21: removed `export` (consumed by the next dispatcher-wiring slice). HARD RULE #5 — restore on wire-up.
+// HACK -- Cat21: removed `export` (consumed by the next dispatcher-wiring slice). HARD RULE #5: restore on wire-up.
 interface AgentPolicyDeps {
   agentMode: { enabled: boolean };
   evaluateAgentPolicy(
@@ -106,7 +106,7 @@ interface AgentPolicyDeps {
  * SDK kind mapping in one place.
  */
 function detectIntentKind(intent: Cat21Intent): AgentActionKind {
-  // `bidSats` is unique to buy — checked before `catId` (buy carries it too).
+  // `bidSats` is unique to buy, so it is checked before `catId` (buy carries it too).
   if ('bidSats' in intent) return 'cat21_buy';
   if ('priceSats' in intent) return 'cat21_create_offer';
   if ('offerPsbt' in intent) return 'cat21_accept_offer';
@@ -116,7 +116,7 @@ function detectIntentKind(intent: Cat21Intent): AgentActionKind {
 
 /**
  * Translate a Cat21Intent into the SDK's `AgentActionContext`. The
- * `spendSats` derivation is conservative — we hand the SDK a value
+ * `spendSats` derivation is conservative: we hand the SDK a value
  * that's correct-or-low so a policy that allows X never sees Y > X
  * masked by a downstream undercount. The conservative defaults:
  *
@@ -142,7 +142,7 @@ function detectIntentKind(intent: Cat21Intent): AgentActionKind {
  *
  * Spend amounts:
  *
- *   - mint: `CAT21_POSTAGE_SATS + tip.value` — the fresh cat's postage
+ *   - mint: `CAT21_POSTAGE_SATS + tip.value`: the fresh cat's postage
  *     plus the optional tip output. The tip is an arbitrary
  *     `{address, value}` output, so counting it here is what bounds it
  *     under the per-action and daily caps (a mint with a large tip to an
@@ -240,7 +240,7 @@ function cat21IntentToAgentContext(
     }
     case 'cat21_buy': {
       // buy commits bidSats (+ fee) to the seller. bidSats is the
-      // dominant, known term — use it as spendSats so the per-action +
+      // dominant, known term; use it as spendSats so the per-action +
       // daily caps gate on the real outflow (the exact fee is added
       // post-simulation and tracked via recordSpend). The counterparty
       // is the seller we pay, plus what the service resolved for it.
@@ -255,7 +255,7 @@ function cat21IntentToAgentContext(
     default: {
       // `kind` is exhaustively typed `AgentActionKind`; this branch is
       // unreachable. The eslint `default-case` rule requires it
-      // explicitly. `satisfies never` enforces the exhaustiveness — a
+      // explicitly. `satisfies never` enforces the exhaustiveness: a
       // future intent kind added to `AgentActionKind` lights this up
       // at compile time.
       const exhaustive: never = kind;
@@ -266,7 +266,7 @@ function cat21IntentToAgentContext(
 
 /**
  * Build the three agent-policy deps that read/write the slice. The
- * factory is "live" — each call to `evaluateAgentPolicy` reads the
+ * factory is "live": each call to `evaluateAgentPolicy` reads the
  * latest store state, so a policy change in the settings UI is picked
  * up by the next action without dispatcher reconstruction.
  *
@@ -305,7 +305,7 @@ export function makeAgentPolicyDeps(args: AgentPolicyDepsArgs): AgentPolicyDeps 
       const context = cat21IntentToAgentContext(intent, spentToday, ownAddresses, resolved);
       // Caps ONLY (no `enabled` gate): a configured cap binds BOTH manual and
       // autonomous flows, with no override. `enabled` decides silent-sign in
-      // the mode resolver, never whether the caps apply — so an account that
+      // the mode resolver, never whether the caps apply, so an account that
       // kept its caps but turned agent mode off still has them enforced on a
       // manual action.
       const decision: AgentPolicyDecision = sdkEvaluateAgentPolicyCaps(policy, context);

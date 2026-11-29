@@ -1,5 +1,5 @@
 /**
- * Path 3 background entrypoint — listens on the NMH port and relays
+ * Path 3 background entrypoint: listens on the NMH port and relays
  * every cat21_* mutating request through the popup-side
  * `Cat21RpcService`. Replaces the iter-9 `attachNativeHostToDispatcher`
  * everywhere a signing operation is required.
@@ -14,7 +14,7 @@
  *     `chrome.runtime.onMessage`
  *
  * For dispatch, the function validates the inbound message shape
- * inline (same predicate as the iter-9 attach) — a non-cat21_*
+ * inline (same predicate as the iter-9 attach); a non-cat21_*
  * envelope is silently dropped (the MCP host answers read-only
  * queries on its own).
  *
@@ -63,7 +63,7 @@ function isNmhMutatingRequest(msg: unknown): msg is NmhMutatingRequest {
  *   - `storage`: thin adapter around `chrome.storage.session`
  *   - `triggerPopupOpen`: `triggerRequestPopupWindowOpen` (must
  *     match the type `(RouteUrls, URLSearchParams) => Promise<...>`
- *     — the relay only awaits the call, doesn't read the return)
+ *     since the relay only awaits the call, doesn't read the return)
  *   - `onMessage`: `chrome.runtime.onMessage` (the
  *     {addListener, removeListener} pair `subscribeToCat21Result`
  *     needs)
@@ -82,7 +82,7 @@ function isNmhMutatingRequest(msg: unknown): msg is NmhMutatingRequest {
  *
  * If a future read-only probe (`validate_intent` dry-run, etc.) lands,
  * it adds a method to this deps object plus a case in
- * `handleReadOnlyProbe` — the route shape here doesn't change.
+ * `handleReadOnlyProbe`; the route shape here doesn't change.
  */
 interface ReadOnlyProbeWires {
   listCatsAtActiveAccount(): Promise<string[]>;
@@ -145,7 +145,7 @@ function relayDeps(args: AttachArgs) {
 /**
  * One mutating round-trip that NEVER rejects, so it is safe to chain onto the
  * autonomous serialization queue. A throw (or, when `bounded`, the timeout)
- * becomes a typed `broadcast-failed` denial over the port — the agent sees a
+ * becomes a typed `broadcast-failed` denial over the port: the agent sees a
  * result rather than a hang, and the queue advances.
  */
 async function relayOneMutatingRequest(
@@ -199,13 +199,13 @@ export function attachNativeHostToPopupRelay(args: AttachArgs): void {
   // window at the source. Only `mode: 'autonomous'` requests are queued: they
   // auto-confirm and reliably post a result, so the queue never
   // head-of-line-blocks on a human. Manual (human-confirmed) NMH requests and
-  // read-only probes stay concurrent — a human cannot rapid-fire concurrent
+  // read-only probes stay concurrent: a human cannot rapid-fire concurrent
   // approvals, and a timeout on a human-paced popup could mis-report a real
   // broadcast as failed.
   let autonomousQueue: Promise<void> = Promise.resolve();
 
   args.port.onMessage.addListener(msg => {
-    // Route 1 — read-only probe (list_cats / wallet_status /
+    // Route 1: read-only probe (list_cats / wallet_status /
     // cat21_ord_status). No popup, no keychain, just a one-shot
     // reply over the port. The probe handler catches its own
     // throws and encodes them inline on the payload.
@@ -217,8 +217,8 @@ export function attachNativeHostToPopupRelay(args: AttachArgs): void {
       return;
     }
     if (!isNmhMutatingRequest(msg)) {
-      // Not a cat21_* mutating call and not a known read-only probe
-      // — silently ignore. Future probes / mutating methods that
+      // Not a cat21_* mutating call and not a known read-only probe:
+      // silently ignore. Future probes / mutating methods that
       // need wallet involvement get a branch here.
       return;
     }

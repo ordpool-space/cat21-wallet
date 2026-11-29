@@ -1,5 +1,5 @@
 /**
- * Path 3 (NMH) ⇄ Path 2 (popup) bridge — the chrome.storage.session-
+ * Path 3 (NMH) ⇄ Path 2 (popup) bridge: the chrome.storage.session-
  * backed protocol that lets an external MCP agent's cat21_* call be
  * served by the same popup that serves Path 2's manual flows.
  *
@@ -63,7 +63,7 @@ import type { Cat21Intent } from './types';
  * (`'mcp-nmh'`) or wait for a user click (`'popup'`); the mode
  * resolver further gates whether autonomous signing is permitted.
  */
-// HACK -- Cat21: removed `export` (pre-wired for iter 12 NMH listener + popup-side hook; restore on wire-up). HARD RULE #5 — restore on consumer wire-up.
+// HACK -- Cat21: removed `export` (pre-wired for iter 12 NMH listener + popup-side hook; restore on wire-up). HARD RULE #5: restore on consumer wire-up.
 interface Cat21StashedRequest {
   intent: Cat21Intent;
   transport: Cat21Transport;
@@ -74,7 +74,7 @@ interface Cat21StashedRequest {
 /**
  * Minimal storage shim. Production passes the global
  * `chrome.storage.session`; specs pass an in-memory record. We deliberately
- * narrow the shape — only the three calls we use — so the production
+ * narrow the shape (only the three calls we use) so the production
  * type doesn't drag the whole `chrome` types into the test runtime.
  */
 export interface SessionStorageLike {
@@ -101,7 +101,7 @@ export function cat21RequestStorageKey(requestId: string): string {
  * `popupRequestId → nmhRequestId` so it can write the result back
  * over the right NMH port-message id.
  */
-// HACK -- Cat21: removed `export` (consumed inline by stashCat21Request; restore if the NMH listener wants the type directly). HARD RULE #5 — restore on consumer wire-up.
+// HACK -- Cat21: removed `export` (consumed inline by stashCat21Request; restore if the NMH listener wants the type directly). HARD RULE #5: restore on consumer wire-up.
 interface StashCat21RequestArgs {
   intent: Cat21Intent;
   transport: Cat21Transport;
@@ -112,7 +112,7 @@ interface StashCat21RequestArgs {
   now?(): number;
 }
 
-// HACK -- Cat21: removed `export` (return type of stashCat21Request; consumers read fields via inference). HARD RULE #5 — restore on consumer wire-up.
+// HACK -- Cat21: removed `export` (return type of stashCat21Request; consumers read fields via inference). HARD RULE #5: restore on consumer wire-up.
 interface StashCat21RequestResult {
   /** The popup-side request id; goes into the URL as `cat21RequestId`. */
   requestId: string;
@@ -140,7 +140,7 @@ export async function stashCat21Request(
 /**
  * Read back the stashed intent. The popup calls this from
  * `Cat21ConfirmRoute` when the URL carries a `cat21RequestId` query
- * param. Returns `null` when the key is missing — most often because
+ * param. Returns `null` when the key is missing, most often because
  * the wallet was restarted between popup-open and popup-load; the
  * route surfaces that as "request expired" rather than a crash.
  */
@@ -169,7 +169,7 @@ export async function clearCat21Request(
  * URLs exist only so an open popup can be visually identified by its
  * URL bar during dev.
  *
- * Throws on an unknown method — the NMH dispatcher checks the type
+ * Throws on an unknown method. The NMH dispatcher checks the type
  * union upstream, but this is the second-line defence: a future MCP
  * tool the host adds (`cat21_burn`?) without updating this map would
  * crash here rather than silently navigating to the wrong popup.

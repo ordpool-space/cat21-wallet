@@ -26,7 +26,7 @@
  *   - a thin `chrome.storage.session` adapter
  *   - `chrome.runtime.onMessage` (`add/removeListener`)
  *   - a function that reads the wallet's Redux state (the
- *     background-side getState — likely a thin wrapper over
+ *     background-side getState, likely a thin wrapper over
  *     `chrome.storage.local` for the redux-persist'd slices)
  *   - the DI'd `Cat21OrdApiClient` via getCat21OrdApiClient
  *   - the `triggerRequestPopupWindowOpen` import
@@ -60,7 +60,7 @@ interface BackgroundProbeState {
 }
 
 /**
- * Read-only probe wires shape — copied here from
+ * Read-only probe wires shape, copied here from
  * `make-read-only-probe-wires.ts` to avoid the dep just to lift
  * the type. (The factory itself lives there and is what
  * production callers use; this module is the glue that hands the
@@ -120,7 +120,7 @@ interface InstallCat21NmhAgentArgs {
 
 /**
  * Wire the cat21 NMH agent surface and return a teardown handle.
- * Idempotent w.r.t. multiple calls — the lifecycle's
+ * Idempotent w.r.t. multiple calls: the lifecycle's
  * `ensureConnected` is no-op when a port is alive. Teardown stops
  * any pending reconnect and detaches the current port.
  */

@@ -15,7 +15,7 @@ import { clearPolicyForAccount, setPolicyForAccount } from './agent-policy.slice
 /**
  * React hook layer over the agent-policy slice. Consumers:
  *   - apps/extension/src/app/pages/cat21-agent-policy-wizard/
- *     cat21-agent-policy-wizard.tsx (iter 10c — first-run wizard form)
+ *     cat21-agent-policy-wizard.tsx (iter 10c, first-run wizard form)
  *   - (future) the settings page entry for editing an existing policy
  *
  * Wallet boundary: each hook resolves the current account from the
@@ -62,7 +62,7 @@ export function useAgentPolicyForCurrentAccount(): AgentPolicy | undefined {
  * Returns `true` iff the current account has a stored policy with
  * `enabled: true`. Convenient for UI toggles (`Agent mode is ON`).
  */
-// HACK -- Cat21: removed `export` (settings-page consumer lands later; wizard uses `useAgentPolicyForCurrentAccount` to detect existing). HARD RULE #5 — restore on wire-up.
+// HACK -- Cat21: removed `export` (settings-page consumer lands later; wizard uses `useAgentPolicyForCurrentAccount` to detect existing). HARD RULE #5: restore on wire-up.
 // @ts-expect-error TS6133 -- HACK keeps declaration alive; remove with the `export` restore.
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- HACK companion to the @ts-expect-error above.
 function useIsAgentModeEnabledForCurrentAccount(): boolean {
@@ -94,7 +94,7 @@ export function useSetAgentPolicyForCurrentAccount(): (policy: AgentPolicy) => v
  * (and its rolling spentToday total). Used by the "Turn off agent mode
  * for this account" affordance in the settings page.
  */
-// HACK -- Cat21: removed `export` (settings-page "Turn off" consumer lands later). HARD RULE #5 — restore on wire-up.
+// HACK -- Cat21: removed `export` (settings-page "Turn off" consumer lands later). HARD RULE #5: restore on wire-up.
 // @ts-expect-error TS6133 -- HACK keeps declaration alive; remove with the `export` restore.
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- HACK companion to the @ts-expect-error above.
 function useClearAgentPolicyForCurrentAccount(): () => void {

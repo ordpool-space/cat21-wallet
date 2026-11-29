@@ -54,7 +54,7 @@ describe('relayNmhMessageThroughPopup', () => {
       {
         storage,
         triggerPopupOpen(route, urlParams) {
-          // At this point the stash MUST already be on disk —
+          // At this point the stash MUST already be on disk;
           // otherwise the popup races and reads `{}` from storage.
           const stashedKeys = Object.keys(storage.state);
           calls.push(`open(${route},${urlParams.get('cat21RequestId')})`);

@@ -1,20 +1,20 @@
 /**
  * Two halves of the cat21_* result channel:
  *
- *   Popup side (`postCat21Result`) — when `Cat21ConfirmRoute`
+ *   Popup side (`postCat21Result`): when `Cat21ConfirmRoute`
  *     finishes running the rpc service for a request that came in
  *     via the NMH bridge (URL carried `cat21RequestId`), it shouts
  *     the result via `chrome.runtime.sendMessage` with a tagged
  *     envelope.
  *
- *   Background side (`subscribeToCat21Result`) — the NMH relay
+ *   Background side (`subscribeToCat21Result`): the NMH relay
  *     (`nmh-popup-relay.ts → relayNmhMessageThroughPopup`) awaits
  *     this. It returns a Promise that resolves on the first matching
  *     envelope and tears down the listener.
  *
  * Why a tagged envelope rather than chrome.runtime.connect ports:
  * the popup opens fresh per request, the NMH relay opens its
- * waiter before that — using a port would force a handshake. A
+ * waiter before that; using a port would force a handshake. A
  * one-shot `sendMessage` from the popup is single-step and
  * matches Leather's finalize-* messaging pattern.
  *
@@ -38,37 +38,37 @@ import type { Cat21RpcResult } from './types';
 /**
  * Envelope written by the popup, read by the background. Inline-typed
  * because consumers either dispatch on `source` (background) or
- * construct it once (popup) — the type doesn't need to be exported.
+ * construct it once (popup), so the type doesn't need to be exported.
  */
 const CAT21_RESULT_BUS_SOURCE = 'cat21-result-bus' as const;
 
 /**
- * Minimal `chrome.runtime.sendMessage` shape — only the call we make.
+ * Minimal `chrome.runtime.sendMessage` shape: only the call we make.
  * Production passes `(msg) => chrome.runtime.sendMessage(msg)`. Specs
  * pass an in-memory fanout that the matching `RuntimeOnMessageLike`
  * subscriber pulls from.
  */
-// HACK -- Cat21: removed `export` (internal seam — caller wires inline). HARD RULE #5.
+// HACK -- Cat21: removed `export` (internal seam, caller wires inline). HARD RULE #5.
 type RuntimeSendMessageLike = (msg: unknown) => Promise<void>;
 
 /**
- * Minimal `chrome.runtime.onMessage` shape — `addListener` /
+ * Minimal `chrome.runtime.onMessage` shape: `addListener` /
  * `removeListener`. Production passes
  * `{ addListener: chrome.runtime.onMessage.addListener.bind(chrome.runtime.onMessage), removeListener: ... }`.
  *
  * The 2-arg listener form mirrors Chrome's real signature; the
  * second arg is `chrome.runtime.MessageSender` (or a spec fake).
- * Subscribers can use it for sender verification — see
+ * Subscribers can use it for sender verification; see
  * `subscribeToCat21Result`'s `verifySender` arg.
  */
-// HACK -- Cat21: removed `export` (internal seam — caller wires inline). HARD RULE #5.
+// HACK -- Cat21: removed `export` (internal seam, caller wires inline). HARD RULE #5.
 interface RuntimeOnMessageLike {
   addListener(listener: (msg: unknown, sender?: SenderLike) => void): void;
   removeListener(listener: (msg: unknown, sender?: SenderLike) => void): void;
 }
 
 /**
- * Narrow shape of `chrome.runtime.MessageSender` — only the fields we
+ * Narrow shape of `chrome.runtime.MessageSender`: only the fields we
  * actually inspect for the same-extension-page integrity check.
  *
  * - `id`: extension id of the SENDING extension. For a message sent
@@ -92,7 +92,7 @@ export interface SenderLike {
  * Popup → background. Resolves once `sendMessage` returns; the
  * background's listener is fire-and-forget from the popup's
  * perspective. If sendMessage rejects (eg. background unresponsive),
- * caller decides what to do — typically the popup just navigates
+ * caller decides what to do; typically the popup just navigates
  * back; the NMH-side caller times out separately.
  */
 export async function postCat21Result(

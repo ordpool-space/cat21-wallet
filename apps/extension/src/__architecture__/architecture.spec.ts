@@ -3,12 +3,12 @@
  *
  * These tests pin the HARD RULES from `CLAUDE.md` as executable checks
  * against the source tree. They protect against architectural drift more
- * reliably than a human reviewer can — if a future commit violates the
+ * reliably than a human reviewer can: if a future commit violates the
  * boundary between Path 1 (Leather-compatible browser surface) and
  * Path 2/3 (internal `Cat21RpcService`), one of these specs goes red.
  *
  * The rules tested here mirror the wallet's `CLAUDE.md` numbered HARD
- * RULES. When a rule changes, the spec changes too — together, in the
+ * RULES. When a rule changes, the spec changes too, together, in the
  * same commit.
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs';
@@ -60,7 +60,7 @@ function findFiles(roots: string[], extensions: string[]): string[] {
 
 const SOURCE_EXTS = ['.ts', '.tsx', '.js', '.jsx'];
 
-describe('HARD RULE #6 — browser surface is Leather, cat21_* is internal-only', () => {
+describe('HARD RULE #6: browser surface is Leather, cat21_* is internal-only', () => {
   it('browser RPC registry contains exactly the Leather-compatible methods', () => {
     const src = read(join(EXTENSION_ROOT, 'src/background/messaging/rpc-message-handler.ts'));
 
@@ -131,7 +131,7 @@ describe('HARD RULE #6 — browser surface is Leather, cat21_* is internal-only'
   // inpage provider, nor the provider package may import it: publishing
   // a listing is a user-facing UI action gated by the sell form, not a
   // background/dapp capability. Path 3 (MCP agents) forwards the listing
-  // payload itself via cat21_create_offer — it never touches this client.
+  // payload itself via cat21_create_offer; it never touches this client.
   const NON_UI_ROOTS = [
     join(EXTENSION_ROOT, 'src/background'),
     join(EXTENSION_ROOT, 'src/inpage'),
@@ -159,7 +159,7 @@ describe('HARD RULE #6 — browser surface is Leather, cat21_* is internal-only'
   });
 });
 
-describe('HARD RULE #1 — nLockTime=21 cannot be silently dropped', () => {
+describe('HARD RULE #1: nLockTime=21 cannot be silently dropped', () => {
   it('the increase-fee hook copies the original locktime onto the replacement tx', () => {
     const src = read(
       join(
@@ -193,7 +193,7 @@ describe('HARD RULE #1 — nLockTime=21 cannot be silently dropped', () => {
   });
 });
 
-describe('HARD RULE — mint logic lives in the SDK, not inline in the wallet', () => {
+describe('HARD RULE: mint logic lives in the SDK, not inline in the wallet', () => {
   it('the wallet has NO inline mint-builder file (deleted; SDK is authority)', () => {
     expect(() =>
       read(join(EXTENSION_ROOT, 'src/background/cat21/builders/mint-builder.ts'))
@@ -224,12 +224,12 @@ describe('HARD RULE — mint logic lives in the SDK, not inline in the wallet', 
   });
 });
 
-describe('HARD RULE — acceptOffer signs ONLY input 0 (the seller cat input)', () => {
+describe('HARD RULE: acceptOffer signs ONLY input 0 (the seller cat input)', () => {
   // Each rpc method declares its `inputIndexes` choice in its call to
   // the shared `signAndBroadcast` helper; the helper threads that
   // verbatim into `signWithConfirmation` / `signSilently`. The pins
-  // below check BOTH layers — the per-method declaration AND the
-  // helper's pass-through — so a refactor cannot accidentally
+  // below check BOTH layers (the per-method declaration AND the
+  // helper's pass-through), so a refactor cannot accidentally
   // decouple them.
 
   it('acceptOffer body declares inputIndexes: [0] (not "all")', () => {
@@ -276,7 +276,7 @@ describe('HARD RULE — acceptOffer signs ONLY input 0 (the seller cat input)', 
   });
 });
 
-describe('HARD RULE — createOffer never builds a tx, never broadcasts, never signs', () => {
+describe('HARD RULE: createOffer never builds a tx, never broadcasts, never signs', () => {
   it('Cat21RpcService.createOffer body does NOT call broadcast, signSilently, or signWithConfirmation', () => {
     const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
     const match = src.match(/async createOffer\([^)]*\)[^{]*\{([\s\S]*?)\n {2}\}\n/);
@@ -297,7 +297,7 @@ describe('HARD RULE — createOffer never builds a tx, never broadcasts, never s
   });
 });
 
-describe('HARD RULE — transfer logic lives in the SDK, not inline in the wallet', () => {
+describe('HARD RULE: transfer logic lives in the SDK, not inline in the wallet', () => {
   it('the wallet has NO inline transfer-builder file (deleted; SDK is authority)', () => {
     expect(() =>
       read(join(EXTENSION_ROOT, 'src/background/cat21/builders/transfer-builder.ts'))
@@ -326,7 +326,7 @@ describe('HARD RULE — transfer logic lives in the SDK, not inline in the walle
   });
 });
 
-describe('HARD RULE — every wallet SDK import comes from ordpool-sdk/core, not bare ordpool-sdk', () => {
+describe('HARD RULE: every wallet SDK import comes from ordpool-sdk/core, not bare ordpool-sdk', () => {
   it('no source file imports from bare "ordpool-sdk" (must use /core to avoid Angular pull-in)', () => {
     const files = findFiles([join(EXTENSION_ROOT, 'src')], SOURCE_EXTS);
     const offenders: string[] = [];
@@ -350,14 +350,14 @@ describe('HARD RULE — every wallet SDK import comes from ordpool-sdk/core, not
   });
 });
 
-describe('HARD RULE — every cat21_* RPC method has a documented SDK / wallet handler binding', () => {
+describe('HARD RULE: every cat21_* RPC method has a documented SDK / wallet handler binding', () => {
   // Round-2 audit Finding 6 asked the wallet-side architecture spec to
   // require that every name in KnownCat21RpcMethod has a matching SDK
   // module-level export. Concretely: when someone adds a fifth cat21_*
   // action, this spec goes red until they wire it through to either an
   // SDK helper or a documented wallet-local builder.
   //
-  // The contract is hardcoded here as a table — the spec is the
+  // The contract is hardcoded here as a table: the spec is the
   // source of truth for "what RPC methods exist + what each one is
   // bound to". A new method without a row fails the iteration; an old
   // method whose binding drifts (the imported SDK symbol disappears,
@@ -529,7 +529,7 @@ describe('HARD RULE — every cat21_* RPC method has a documented SDK / wallet h
   });
 });
 
-describe('HARD RULE #2 — cat-bearing UTXOs are never picked by BTC coin selection', () => {
+describe('HARD RULE #2: cat-bearing UTXOs are never picked by BTC coin selection', () => {
   it('utxos.service folds the protected bucket into unspendable downstream', () => {
     // The protected bucket exists in UtxoTotals and gets populated when
     // cat-bearing UTXOs are detected. Downstream balance code adds it
@@ -547,7 +547,7 @@ describe('HARD RULE #2 — cat-bearing UTXOs are never picked by BTC coin select
   });
 });
 
-describe('HARD RULE #5 — comments in upstream files stay; HACK markers carve out our edits', () => {
+describe('HARD RULE #5: comments in upstream files stay; HACK markers carve out our edits', () => {
   it('every modification to upstream files is annotated with a HACK -- Cat21 marker', () => {
     // Sample of files we touched: the comment marker must appear.
     const touchedFiles = [
@@ -567,10 +567,10 @@ describe('HARD RULE #5 — comments in upstream files stay; HACK markers carve o
   });
 });
 
-describe('iter 10 — per-account agent-policy slice + dispatcher deps', () => {
+describe('iter 10: per-account agent-policy slice + dispatcher deps', () => {
   it('the agent-policy slice wires four reducers and the expected state shape', () => {
-    // Pins the iter 10a contract: changing the slice shape — adding a
-    // policy field, dropping a reducer, renaming a key — must visibly
+    // Pins the iter 10a contract: changing the slice shape (adding a
+    // policy field, dropping a reducer, renaming a key) must visibly
     // touch this spec. The wizard / settings UI reads through the
     // slice; the dispatcher reads through the slice; downstream
     // refactors that desync the slice from its readers are caught
@@ -594,7 +594,7 @@ describe('iter 10 — per-account agent-policy slice + dispatcher deps', () => {
     // The wallet's `RootState` shape carries `agentPolicy`. Without
     // this wire-up, `selectAgentPolicyForAccount` reads `undefined`
     // and the dispatcher refuses every autonomous call as
-    // 'agent-disabled' — silent failure mode that this spec catches.
+    // 'agent-disabled', a silent failure mode that this spec catches.
     const src = read(join(REPO_ROOT, 'apps/extension/src/app/store/index.ts'));
     expect(src).toMatch(/import\s+\{\s*agentPolicySlice\s*\}/);
     expect(src).toMatch(/agentPolicy:\s*ReturnType<typeof agentPolicySlice\.reducer>/);
@@ -604,7 +604,7 @@ describe('iter 10 — per-account agent-policy slice + dispatcher deps', () => {
   it('the makeAgentPolicyDeps factory translates Cat21Intent → AgentActionContext', () => {
     // The mode resolver passes `Cat21Intent` to `evaluateAgentPolicy`.
     // The SDK's `evaluateAgentPolicy` consumes `AgentActionContext`.
-    // The wallet's agent-policy-deps factory owns that translation —
+    // The wallet's agent-policy-deps factory owns that translation:
     // any future change to either union shape must update the
     // translation OR this spec catches the desync.
     const src = read(join(REPO_ROOT, 'apps/extension/src/background/cat21/agent-policy-deps.ts'));
@@ -635,7 +635,7 @@ describe('iter 10 — per-account agent-policy slice + dispatcher deps', () => {
   it('accountIdToSliceKey formats with `<fingerprint>:<accountIndex>` (slice key contract)', () => {
     // The slice keys policies by string; the wallet's `useCurrentAccountId`
     // returns `{ fingerprint, accountIndex }`. `accountIdToSliceKey` is
-    // the bridge — changing the format would silently invalidate every
+    // the bridge; changing the format would silently invalidate every
     // stored policy at runtime (rehydrated keys no longer match newly-
     // computed ones). Pin the format here.
     const src = read(
@@ -650,7 +650,7 @@ describe('iter 10 — per-account agent-policy slice + dispatcher deps', () => {
     // half is wired through `makeAgentPolicyDeps` and only the
     // sign/broadcast deps fall through to `makeWiringPendingDeps`.
     // The moment a real `signWithConfirmation` lands, the
-    // wiring-pending reference here disappears too — and we update
+    // wiring-pending reference here disappears too, and we update
     // this assertion in the same commit.
     const src = read(
       join(REPO_ROOT, 'apps/extension/src/background/cat21/wire-cat21-dispatcher.ts')
@@ -668,13 +668,13 @@ describe('popup-side deps wire every Cat21RpcDeps field', () => {
   // The popup-side `useCat21RpcDeps` hook is the load-bearing wiring
   // for Path 2 (manual cat-flow in the wallet popup). Every dep on
   // the `Cat21RpcDeps` interface MUST be wired here to a real
-  // hook / SDK call / Leather signer — never a `wiringPending` stub.
+  // hook / SDK call / Leather signer, never a `wiringPending` stub.
   //
   // The background-side `wireCat21Dispatcher` (Path 3 / NMH) still
   // has stubs for the keychain-dependent deps because the MV3
   // service worker can't reach the unlocked keychain directly;
   // Path 3's real wiring goes via `triggerRequestPopupWindowOpen`
-  // which lands the autonomous call back in the popup — and the
+  // which lands the autonomous call back in the popup, and the
   // popup runs THIS hook. So the structural pin is "the hook wires
   // everything," not "every entrypoint wires everything."
 
@@ -708,7 +708,7 @@ describe('popup-side deps wire every Cat21RpcDeps field', () => {
     for (const f of fields) {
       // Each dep name appears as an object-literal key in the hook's
       // returned deps object. Pattern accepts `<f>:` (object key with
-      // colon) and `<f>(` (method shorthand) — both forms are valid TS
+      // colon) and `<f>(` (method shorthand); both forms are valid TS
       // for the deps interface.
       expect(src).toMatch(new RegExp(`(^|\\s)${f}\\s*[(:]`, 'm'));
     }
@@ -718,8 +718,8 @@ describe('popup-side deps wire every Cat21RpcDeps field', () => {
     // The keychain integration: both signWithConfirmation and
     // signSilently MUST go through Leather's existing
     // `useSignBitcoinTx()` (which dispatches Ledger vs software).
-    // Bypassing this — for example by stuffing a raw private key in
-    // — would break HARD RULE #10 (SDK does heavy lifting) AND
+    // Bypassing this (for example by stuffing a raw private key in)
+    // would break HARD RULE #10 (SDK does heavy lifting) AND
     // introduce a parallel signing path the extension team would
     // have to maintain forever.
     const src = read(join(REPO_ROOT, HOOK_PATH));
@@ -750,7 +750,7 @@ describe('popup-side deps wire every Cat21RpcDeps field', () => {
     expect(src).not.toMatch(/value:\s*CAT21_POSTAGE_SATS/);
   });
 
-  it('the popup route only constructs Cat21RpcService — not Cat21Dispatcher (no double-dispatch)', () => {
+  it('the popup route only constructs Cat21RpcService, not Cat21Dispatcher (no double-dispatch)', () => {
     // Path 2's pipeline is `popup → useCat21RpcDeps → new
     // Cat21RpcService(deps).method(intent, 'popup')`. Re-introducing
     // `Cat21Dispatcher` here would route the message through the
@@ -765,7 +765,7 @@ describe('popup-side deps wire every Cat21RpcDeps field', () => {
   });
 });
 
-describe('iter 12 — Path 3 NMH bridge plumbing (popup-mediated MCP autonomous)', () => {
+describe('iter 12: Path 3 NMH bridge plumbing (popup-mediated MCP autonomous)', () => {
   // The architectural pivot iter 11 made was: the dispatcher runs IN
   // THE POPUP, not the background. Path 3 (NMH-driven) reaches the
   // popup via `triggerRequestPopupWindowOpen` with the intent stashed
@@ -778,7 +778,7 @@ describe('iter 12 — Path 3 NMH bridge plumbing (popup-mediated MCP autonomous)
   const RESULT_BUS = 'apps/extension/src/background/cat21/cat21-result-bus.ts';
   const RELAY_ATTACH = 'apps/extension/src/background/cat21/attach-native-host-to-popup-relay.ts';
 
-  it('popup-bridge uses chrome.storage.session (NOT chrome.storage.local) — PSBT bytes never persist to disk', () => {
+  it('popup-bridge uses chrome.storage.session (NOT chrome.storage.local): PSBT bytes never persist to disk', () => {
     // The bridge stashes intents that can carry unsigned PSBT bytes.
     // Persisting those to disk via chrome.storage.local would leak
     // them across sessions; session storage is cleared at session
@@ -791,12 +791,12 @@ describe('iter 12 — Path 3 NMH bridge plumbing (popup-mediated MCP autonomous)
     expect(src).not.toMatch(/chrome\.storage\.local/);
   });
 
-  it('cat21RequestStorageKey is namespaced (`cat21-request-<id>`) — collision-safe with other wallet keys', () => {
+  it('cat21RequestStorageKey is namespaced (`cat21-request-<id>`), collision-safe with other wallet keys', () => {
     const src = read(join(REPO_ROOT, POPUP_BRIDGE));
     expect(src).toMatch(/`cat21-request-\$\{requestId\}`/);
   });
 
-  it('relayNmhMessageThroughPopup clears storage in a finally — popup crash cannot leak intents', () => {
+  it('relayNmhMessageThroughPopup clears storage in a finally, so a popup crash cannot leak intents', () => {
     const src = read(join(REPO_ROOT, NMH_RELAY));
     // Match `} finally {` (formatter-stable) followed by clear.
     expect(src).toMatch(/\}\s*finally\s*\{[\s\S]*?clearCat21Request/);
@@ -864,7 +864,7 @@ describe('iter 12 — Path 3 NMH bridge plumbing (popup-mediated MCP autonomous)
   });
 });
 
-describe('iter 14 — NMH read-only probes route inline (no popup for orientation queries)', () => {
+describe('iter 14: NMH read-only probes route inline (no popup for orientation queries)', () => {
   // The three read-only probes (list_cats, wallet_status,
   // cat21_ord_status) carry no secret and change no chain state. They
   // must be answered inline by the background so an agent can orient
@@ -890,7 +890,7 @@ describe('iter 14 — NMH read-only probes route inline (no popup for orientatio
 
   it('the three probe branches each catch and encode errors inline on the payload', () => {
     // Pinned because "silent empty array" is a confusing failure
-    // signal for an agent — an empty cats array could mean "no cats"
+    // signal for an agent: an empty cats array could mean "no cats"
     // OR "cat21-ord offline". Encoding the error inline removes the
     // ambiguity.
     const src = read(join(REPO_ROOT, PROBE_HANDLER));
@@ -903,7 +903,7 @@ describe('iter 14 — NMH read-only probes route inline (no popup for orientatio
   });
 });
 
-describe('iter 14e — NMH connection lifecycle (idempotent connect, backoff reconnect, install detection)', () => {
+describe('iter 14e: NMH connection lifecycle (idempotent connect, backoff reconnect, install detection)', () => {
   // The connection harness is the foundation of Path 3 boot-time
   // wiring. Three structural pins prevent regressions:
   //
@@ -936,13 +936,13 @@ describe('iter 14e — NMH connection lifecycle (idempotent connect, backoff rec
   it('reconnect scheduling uses setTimeoutFn (injectable) not setTimeout directly', () => {
     const src = read(join(REPO_ROOT, LIFECYCLE));
     // Pin the injectable test seam: the reconnect schedule reads
-    // setTimeoutFn, not the global setTimeout — without this, specs
+    // setTimeoutFn, not the global setTimeout; without this, specs
     // can't drive virtual time.
     expect(src).toMatch(/pendingReconnect\s*=\s*setTimeoutFn\(/);
   });
 });
 
-describe('iter 12g-prep — background-side wiring glue + state cache', () => {
+describe('iter 12g-prep: background-side wiring glue + state cache', () => {
   // Three modules round out everything iter 12g needs from
   // /background/cat21/. The pins below prevent silent drift:
   //
@@ -974,7 +974,7 @@ describe('iter 12g-prep — background-side wiring glue + state cache', () => {
   it('installCat21NmhAgent calls lifecycle.ensureConnected() at boot (not a passive factory)', () => {
     // Without the boot-time ensureConnected, the entrypoint could
     // call installCat21NmhAgent and silently have NO connectNative
-    // port open — the agent surface would be live in source but
+    // port open: the agent surface would be live in source but
     // dead at runtime. Pin the boot call here.
     const src = read(join(REPO_ROOT, INSTALL_AGENT));
     expect(src).toMatch(/lifecycle\.ensureConnected\(\)/);
@@ -991,10 +991,10 @@ describe('iter 12g-prep — background-side wiring glue + state cache', () => {
   });
 });
 
-describe('iter 13c — Mint page + home action wire', () => {
+describe('iter 13c: Mint page + home action wire', () => {
   // Without these pins a future refactor that drops the action
   // button or unregisters the route silently strands Path 2's
-  // mint flow — the SDK gate + sign-and-broadcast pipeline stays
+  // mint flow: the SDK gate + sign-and-broadcast pipeline stays
   // alive in source but unreachable from the wallet UI.
 
   it('RouteUrls registers Cat21Mint', () => {
@@ -1026,7 +1026,7 @@ describe('iter 13c — Mint page + home action wire', () => {
   });
 });
 
-describe('iter 13de — Transfer + Create-Offer form pages', () => {
+describe('iter 13de: Transfer + Create-Offer form pages', () => {
   // Mirror of iter-13c's wiring pins for the other two manual flows.
 
   it('RouteUrls registers Cat21Transfer and Cat21CreateOffer', () => {
@@ -1069,10 +1069,10 @@ describe('iter 13de — Transfer + Create-Offer form pages', () => {
   });
 });
 
-describe('iter 13f — My cats list page + per-cat action wire', () => {
+describe('iter 13f: My cats list page + per-cat action wire', () => {
   // Without this pin a future refactor that drops the per-cat
   // navigation calls leaves Transfer/Sell reachable only by direct
-  // URL — the natural per-cat entry point disappears.
+  // URL, and the natural per-cat entry point disappears.
 
   const LIST = 'apps/extension/src/app/pages/cat21-list/cat21-list-page.tsx';
 
@@ -1129,10 +1129,10 @@ describe('iter 13f — My cats list page + per-cat action wire', () => {
   });
 });
 
-describe('iter 13b — wizard form surfaces allowedOperations', () => {
+describe('iter 13b: wizard form surfaces allowedOperations', () => {
   // Without this pin, a future refactor that drops the checkbox group
   // from the wizard form would leave allowedOperations settable only
-  // via direct Redux mutation — the iter-16b end-to-end wire becomes
+  // via direct Redux mutation, and the iter-16b end-to-end wire becomes
   // unreachable for non-engineer users.
 
   const WIZARD =
@@ -1169,12 +1169,12 @@ describe('iter 13b — wizard form surfaces allowedOperations', () => {
   });
 });
 
-describe('audit C1 — telemetry stack is stubbed out (zero bytes ship)', () => {
+describe('audit C1: telemetry stack is stubbed out (zero bytes ship)', () => {
   // PRIVACY-POLICY.md commits the wallet to zero telemetry. The
   // upstream Leather stack (Sentry + Mixpanel + LaunchDarkly) was
   // shipping balances + xpub-derived identifier + route history when
   // env vars were populated. The stubs replace every vendor SDK at
-  // bundle time via webpack `resolve.alias` — the real packages
+  // bundle time via webpack `resolve.alias`, so the real packages
   // never reach the production bundle.
 
   it('webpack aliases @sentry/react and @sentry/browser to the local stub', () => {
@@ -1220,7 +1220,7 @@ describe('audit C1 — telemetry stack is stubbed out (zero bytes ship)', () => 
   });
 });
 
-describe('audit H1 — Path 3 autoconfirm gated on wallet-unlocked state', () => {
+describe('audit H1: Path 3 autoconfirm gated on wallet-unlocked state', () => {
   // Without this gate, an AFK user (wallet unlocked earlier in
   // session, then walked away) could be silent-signed by an MCP
   // agent: the keychain still holds keys in memory, signBitcoinTx
@@ -1273,7 +1273,7 @@ describe('audit H1 — Path 3 autoconfirm gated on wallet-unlocked state', () =>
     // transfer / acceptOffer resolve a cat UTXO synchronously in the deps'
     // resolveCatUtxo (backed by the cached /cat/<id> fetch). On a cold NMH boot
     // that fetch may not have landed when the funding gate opens, so the
-    // autoconfirm must WAIT for it too — otherwise it fires early and the
+    // autoconfirm must WAIT for it too; otherwise it fires early and the
     // service rejects with `cat-data-not-loaded`. Regression guard for the bug
     // the autonomous transfer/accept chain-truth specs caught on regtest.
     expect(src).toMatch(/if\s*\(catIdHint\s*!=\s*null\s*&&\s*catQueryLoading\)\s*return;/);
@@ -1284,7 +1284,7 @@ describe('audit H1 — Path 3 autoconfirm gated on wallet-unlocked state', () =>
   });
 });
 
-describe('funding-safety notice — the manual pre-approve funding preview', () => {
+describe('funding-safety notice: the manual pre-approve funding preview', () => {
   const ROUTE = 'apps/extension/src/app/pages/cat21-confirm/cat21-confirm-route.tsx';
   const PREVIEW = 'apps/extension/src/app/pages/cat21-confirm/simulate-funding-preview.ts';
   const SERVICE = 'apps/extension/src/background/cat21/cat21-rpc.service.ts';
@@ -1307,7 +1307,7 @@ describe('funding-safety notice — the manual pre-approve funding preview', () 
     expect(src).toMatch(/<Cat21FundingPicker/);
     expect(src).toMatch(/fundingNotice=\{fundingNotice\}/);
     expect(src).toMatch(/approveDisabled=\{approveDisabled\}/);
-    // The CTA gate is `isApproveBlocked(model)` — which holds the button while
+    // The CTA gate is `isApproveBlocked(model)`, which holds the button while
     // loading (checking) and on any blocked status, not only insufficient.
     expect(src).toMatch(/approveDisabled\s*=\s*isApproveBlocked\(fundingModel\)/);
     // The notice shown beside a click's error is one problem box; the gate
@@ -1539,11 +1539,11 @@ describe('funding-safety notice — the manual pre-approve funding preview', () 
   });
 });
 
-describe('audit H4 — cat21-ord query cache keys are NOT persisted to disk', () => {
+describe('audit H4: cat21-ord query cache keys are NOT persisted to disk', () => {
   // Without this filter the wallet writes a permanent on-disk log of
   // which BTC addresses the user has viewed and which cats live
   // there (cache key starts with the address). PRIVACY-POLICY claims
-  // "nothing identifies users by address" — the
+  // "nothing identifies users by address", and the
   // shouldDehydrateQuery predicate is where that promise lives.
   const PERSISTENCE = 'apps/extension/src/app/common/persistence.ts';
 
@@ -1566,7 +1566,7 @@ describe('audit H4 — cat21-ord query cache keys are NOT persisted to disk', ()
   });
 });
 
-describe('audit H2 — agentPolicy slice is persisted across MV3 suspend', () => {
+describe('audit H2: agentPolicy slice is persisted across MV3 suspend', () => {
   // Without this, `spentToday` resets to `{}` on every service-worker
   // wake; an agent could blow through the daily cap by triggering
   // worker idle. The persist whitelist is the single point that
@@ -1577,9 +1577,9 @@ describe('audit H2 — agentPolicy slice is persisted across MV3 suspend', () =>
   });
 });
 
-describe('iter 13a — Settings menu surfaces the Cat21 Agent Mode entry', () => {
+describe('iter 13a: Settings menu surfaces the Cat21 Agent Mode entry', () => {
   // Without this pin, a future refactor that drops the settings link
-  // would leave the wizard reachable only by typing the route URL —
+  // would leave the wizard reachable only by typing the route URL, and
   // the per-account policy (spend caps, fee ceiling, counterparty
   // allowlist, operation allowlist) becomes invisible to users.
 
@@ -1596,9 +1596,9 @@ describe('iter 13a — Settings menu surfaces the Cat21 Agent Mode entry', () =>
   });
 });
 
-describe('iter 12g — background.ts wires installCat21NmhAgent at boot', () => {
+describe('iter 12g: background.ts wires installCat21NmhAgent at boot', () => {
   // Without these pins, a future refactor that strips the boot call
-  // from background.ts leaves Path 3 silently dead — the surface
+  // from background.ts leaves Path 3 silently dead: the surface
   // exists in source but no connectNative port ever opens.
 
   const BACKGROUND = 'apps/extension/src/background/background.ts';
@@ -1626,7 +1626,7 @@ describe('iter 12g — background.ts wires installCat21NmhAgent at boot', () => 
   });
 });
 
-describe('iter 16 — SDK validateCat21Operation is the single gate (no consumer-side invariants)', () => {
+describe('iter 16: SDK validateCat21Operation is the single gate (no consumer-side invariants)', () => {
   // The wallet used to have an `invariants/` folder with four
   // per-flow gates and a `Validated<I>` brand. Both were deleted
   // when validateCat21Operation landed in ordpool-sdk. These pins
@@ -1723,7 +1723,7 @@ describe('iter 16 — SDK validateCat21Operation is the single gate (no consumer
   });
 });
 
-describe('iter 12g-prep3 — decodeWalletProbeState fail-closed contract', () => {
+describe('iter 12g-prep3: decodeWalletProbeState fail-closed contract', () => {
   // The decoder's whole purpose is to fail closed at every step:
   // missing slice, malformed JSON, wrong shape → return DEFAULT_STATE.
   // A future "make it strict" refactor would silently break the
@@ -1754,7 +1754,7 @@ describe('iter 12g-prep3 — decodeWalletProbeState fail-closed contract', () =>
 
   it('activeAccountAddress is unconditionally returned as undefined (popup-tied derivation)', () => {
     // Pinning this prevents a well-meaning future commit from
-    // accidentally returning '' or a default address — the probe
+    // accidentally returning '' or a default address; the probe
     // contract relies on undefined to skip the cat21-ord query.
     const src = read(join(REPO_ROOT, DECODER));
     expect(src).toMatch(/activeAccountAddress:\s*undefined/);

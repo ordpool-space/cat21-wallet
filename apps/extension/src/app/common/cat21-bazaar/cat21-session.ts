@@ -13,7 +13,7 @@
  *
  * The signer is dependency-injected: the caller provides an async
  * `signBip322` callback (wired to the wallet's own taproot keychain
- * via `signBip322MessageSimple` — NOT the dapp RPC popup; this is
+ * via `signBip322MessageSimple`, NOT the dapp RPC popup; this is
  * the wallet's own UI, the user's consent is the sell-form submit).
  *
  * Mirrors cat21-indexer frontend/src/app/shared/cat21-session.service.ts.
@@ -27,7 +27,7 @@ import {
 import { CachedCat21Session, Cat21SessionHeaders } from './cat21-bazaar.types';
 
 /**
- * Discard a cached token with less than this much validity left —
+ * Discard a cached token with less than this much validity left:
  * a token that expires mid-flight helps nobody.
  */
 const SESSION_GRACE_MS = 60_000;

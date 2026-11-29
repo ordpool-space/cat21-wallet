@@ -15,8 +15,8 @@
  * `'persist:root'` key whose value is a JSON string mapping
  * slice-name → JSON-encoded slice (redux-persist v6 default). The
  * caller passes a `decode` callback that pulls the four fields we
- * surface — network, accountId, activeAccountAddress,
- * agentModeEnabled — out of that envelope. Keeping the decode
+ * surface (network, accountId, activeAccountAddress,
+ * agentModeEnabled) out of that envelope. Keeping the decode
  * pluggable means we don't bind this module to the wallet's
  * internal slice shape; the entrypoint owns the schema.
  *
@@ -28,13 +28,13 @@
  * empty fallback iter 14d added).
  *
  * Specs drive the bootstrap + change-listener with in-memory
- * storage fakes — no chrome.* globals.
+ * storage fakes, with no chrome.* globals.
  */
 import { type SessionStorageLike } from './popup-bridge';
 
 /**
- * Same shape as `make-read-only-probe-wires.ts`'s `ProbeStateLike`
- * — kept duplicated so neither module depends on the other (the
+ * Same shape as `make-read-only-probe-wires.ts`'s `ProbeStateLike`,
+ * kept duplicated so neither module depends on the other (the
  * background entrypoint is the join point).
  */
 // HACK -- Cat21: removed `export` (the cache surface returns this; consumers read via inference). HARD RULE #5.
@@ -52,7 +52,7 @@ interface BackgroundProbeState {
  * `chrome` types into the test runtime.
  *
  * (Reuses `SessionStorageLike` from `popup-bridge.ts` because the
- * shape happens to match — they're both
+ * shape happens to match: they're both
  * `chrome.storage.StorageArea`-shaped.)
  */
 // HACK -- Cat21: removed `export` (local-storage shape mirrors SessionStorageLike). HARD RULE #5.

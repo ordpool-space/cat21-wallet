@@ -51,7 +51,7 @@ describe('buildCreateListingRequest', () => {
     expect(() => buildCreateListingRequest({ ...BASE, catTxid: 'nothex' })).toThrow(/catTxid/);
   });
 
-  it('accepts catNumber 0 — the Genesis Cat is listable', () => {
+  it('accepts catNumber 0: the Genesis Cat is listable', () => {
     const req = buildCreateListingRequest({ ...BASE, catNumber: 0, bundleCatNumbers: [0] });
     expect(req.catNumber).toBe(0);
     expect(req.cats).toEqual([0]);

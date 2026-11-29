@@ -25,7 +25,7 @@ import { useCurrentNativeSegwitAccount } from '../../store/accounts/blockchain/b
 // scriptPubKey, confirm the current account's native segwit xpub is one of its
 // keys, attach the witness script to every input the descriptor locks, and build
 // a signing config targeting those inputs at address index 0. The plan is
-// wallet-agnostic — software signs it directly, Ledger signs it on-device.
+// wallet-agnostic: software signs it directly, Ledger signs it on-device.
 function useGetDescriptorSigningPlan() {
   const network = useCurrentNetwork();
   const accountId = useCurrentAccountId();
@@ -90,7 +90,7 @@ export function useSignDescriptorPsbt() {
         // Ledger can only register a wallet policy whose keys are extended keys
         // (`[fingerprint/path]xpub`). We convert the account's key, but a co-signer
         // supplied as a raw public key has no xpub/origin and cannot be expressed
-        // in a Ledger policy — fail fast with a clear message instead of a masked
+        // in a Ledger policy: fail fast with a clear message instead of a masked
         // on-device rejection.
         if (keys.some(key => key !== accountKey && !key.bip32))
           throw new Error(

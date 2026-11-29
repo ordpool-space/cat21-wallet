@@ -16,7 +16,7 @@
  *        b. calls the injected `triggerPopupOpen(route, urlParams)`
  *           (production wires `triggerRequestPopupWindowOpen` from
  *           `background/messaging/rpc-request-utils.ts`)
- *        c. awaits `waitForPopupResult(requestId)` — the listener for
+ *        c. awaits `waitForPopupResult(requestId)`, the listener for
  *           chrome.runtime messages carrying the popup's
  *           Cat21RpcResult (wired in iter 12d's background message
  *           handler)
@@ -51,7 +51,7 @@ import type { Cat21RpcResult } from './types';
  * The NMH mutating request types we relay into the popup, one per
  * mutating method the MCP host exposes (`tools/src/mcp-host/protocol.ts`).
  */
-// HACK -- Cat21: removed `export` (used as the parameter shape; consumers read fields via inference). HARD RULE #5 — restore on broader use.
+// HACK -- Cat21: removed `export` (used as the parameter shape; consumers read fields via inference). HARD RULE #5: restore on broader use.
 interface RelayableNmhRequest {
   id: string;
   type: 'cat21_mint' | 'cat21_transfer' | 'cat21_create_offer' | 'cat21_accept_offer' | 'cat21_buy';
@@ -59,7 +59,7 @@ interface RelayableNmhRequest {
 }
 
 /**
- * The minimal NMH port surface this module touches — only
+ * The minimal NMH port surface this module touches: only
  * `postMessage`. Defined locally so tests can use the same
  * in-memory fake as `connect-native-host.spec.ts`.
  */

@@ -4,7 +4,7 @@
  *
  * `makeBackgroundProbeStateCache` calls this on every chrome.storage
  * change event for the redux-persist root key. The input is whatever
- * the wallet wrote there — typically a JSON string mapping slice
+ * the wallet wrote there, typically a JSON string mapping slice
  * names → JSON-encoded slices (redux-persist v6 default). This module
  * pulls out the four fields we surface to agents:
  *
@@ -15,7 +15,7 @@
  *
  * **Fails closed.** Every step is defensive: any missing slice,
  * malformed JSON, unexpected shape, etc. returns `DEFAULT_STATE`
- * rather than throwing. The probes catch their own errors too —
+ * rather than throwing. The probes catch their own errors too,
  * but pushing the failure mode into "return defaults" here means
  * a slice-shape drift surfaces as "agent thinks the wallet is
  * empty / agent-disabled" instead of "probes silently throw and
@@ -36,7 +36,7 @@
  *     from
  *     `apps/extension/src/app/store/agent-policy/agent-policy.slice.ts`.
  *   - `activeAccountAddress`: native-segwit address at index 0 for
- *     the active account. Currently NOT picked from the slice — the
+ *     the active account. Currently NOT picked from the slice: the
  *     wallet's native-segwit address derivation runs in popup-tied
  *     React hooks (`useNativeSegwitAccountIndexAddressIndexZero`),
  *     not in persisted state. The cutover commit either:
@@ -73,7 +73,7 @@ const DEFAULT_STATE: BackgroundProbeState = {
 
 /**
  * Decode the redux-persist root payload. `raw` is whatever
- * `chrome.storage.local.get('persist:root')` returned — usually a
+ * `chrome.storage.local.get('persist:root')` returned, usually a
  * JSON string with one entry per slice, each entry itself a JSON
  * string. Both layers can be missing / malformed; the decoder
  * falls back to defaults at every step.
@@ -120,7 +120,7 @@ function decodeNetwork(value: unknown): 'mainnet' | 'testnet' {
 /**
  * Read the active fingerprint + accountIndex from the persisted
  * `active` slice and look up `agentPolicy.policies[<accountId>].enabled`.
- * The accountId format is `${fingerprint}:${accountIndex}` —
+ * The accountId format is `${fingerprint}:${accountIndex}`, which
  * matches `accountIdToSliceKey` so the popup-side selectors and
  * the background-side probes share one identity.
  *

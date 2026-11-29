@@ -2,13 +2,13 @@
  * Pure assembly of the Bazaar POST body from wallet-side facts.
  *
  * Kept free of hooks/HTTP so the whole DTO shape is pinned by unit
- * specs (the React hook that calls this is thin glue — see
+ * specs (the React hook that calls this is thin glue, see
  * use-publish-to-bazaar.ts).
  *
  * Bundle semantics: a UTXO can carry multiple cats (consolidation).
  * The caller resolves the live bundle from cat21-ord's
  * `/output/<outpoint>` (inscription-id strings) and maps each id to
- * its cat number via `/cat/<id>` — under `--index-cat21` the
+ * its cat number via `/cat/<id>`: under `--index-cat21` the
  * inscription number IS the cat number. This function only
  * validates + orders what it is handed.
  */
@@ -17,7 +17,7 @@ import { Cat21BazaarCreateListingRequest } from './cat21-bazaar.types';
 interface BuildCreateListingRequestArgs {
   /** Headline cat (the one the user clicked "sell" on). */
   catNumber: number;
-  /** Every cat number on the UTXO — any order; deduped + sorted here. */
+  /** Every cat number on the UTXO, in any order; deduped + sorted here. */
   bundleCatNumbers: number[];
   askSats: number;
   /** Wallet's native-segwit payment address (proceeds). */
@@ -38,12 +38,12 @@ interface BuildCreateListingRequestArgs {
 
 /**
  * Throws on structurally invalid input (headline not in bundle,
- * non-positive ask, malformed txid) — these are programmer errors
+ * non-positive ask, malformed txid); these are programmer errors
  * at the call site, not user-input errors (the form validates ask
  * before this runs). The network tag comes from the caller (the wallet's
  * active network); production is always 'mainnet' per ADR-7.
  *
- * catNumber 0 is valid — the Genesis Cat is a real, owned UTXO and
+ * catNumber 0 is valid: the Genesis Cat is a real, owned UTXO and
  * per the workspace HARD RULE its one canonical listing must be
  * signable.
  */

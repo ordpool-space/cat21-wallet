@@ -3,7 +3,7 @@ import type { Cat21Dispatcher, Cat21DispatcherMessage } from './cat21-dispatcher
 /**
  * The shape of a `chrome.runtime.Port`-like object that this module needs.
  * Defined locally (rather than relying on the global `chrome` types) so
- * the routing logic can be unit-tested against an in-memory fake port —
+ * the routing logic can be unit-tested against an in-memory fake port, with
  * no jsdom shim of `chrome.runtime.connectNative` required.
  *
  * Production passes the real `chrome.runtime.Port` returned by
@@ -23,7 +23,7 @@ export interface NativeHostPortLike {
  * Production callers pass the real Chrome API at the wallet's background
  * entrypoint; the factory is called lazily inside `attachToNativeHost`.
  */
-// HACK -- Cat21: removed `export` (used internally as the connectToNativeHost arg type; background entrypoint passes `chrome.runtime.connectNative` directly). HARD RULE #5 — restore on broader use.
+// HACK -- Cat21: removed `export` (used internally as the connectToNativeHost arg type; background entrypoint passes `chrome.runtime.connectNative` directly). HARD RULE #5: restore on broader use.
 interface ConnectNativeFn {
   (application: string): NativeHostPortLike;
 }
@@ -42,7 +42,7 @@ interface ConnectNativeFn {
  *   { type: 'cat21_accept_offer', id: '<req>', payload: Cat21AcceptOfferIntent }
  *
  * Anything else is forwarded to other wallet subsystems (cat data read,
- * status pings, etc.) by the caller — this module is the cat21_*
+ * status pings, etc.) by the caller; this module is the cat21_*
  * mutating slice only.
  */
 interface NmhMutatingRequest {
@@ -83,7 +83,7 @@ export function attachNativeHostToDispatcher(
 ): void {
   port.onMessage.addListener(async msg => {
     if (!isNmhMutatingRequest(msg)) {
-      // Not a cat21_* mutating call — silently ignore. The MCP host
+      // Not a cat21_* mutating call: silently ignore. The MCP host
       // handles read-only queries against the wallet's other state
       // channels; we don't need to send a denial.
       return;
@@ -111,7 +111,7 @@ export function attachNativeHostToDispatcher(
  *
  * Native-host application name MUST match the manifest at
  * `tools/src/mcp-host/native-manifests/cat21-wallet.mac-linux.json.template`
- * — currently `'space.cat21.wallet'` — and the manifest's
+ * (currently `'space.cat21.wallet'`), and the manifest's
  * `allowed_origins` MUST contain this extension's id (Chrome enforces
  * the allowlist before spawning the binary).
  */

@@ -44,7 +44,7 @@ const ACCOUNT_PAYMENT_ADDR = p2wpkhAccount.address!;
 // The buyer the SDK validator names on a valid offer (`buyerAddresses`).
 const OFFER_BUYER = 'offer-buyer-address';
 
-// Taproot ordinals (receive) address for the buy flow — where a bought
+// Taproot ordinals (receive) address for the buy flow, where a bought
 // cat lands. x-only key derived from the dummy keypair's 33-byte pubkey.
 const p2trOrdinals = btc.p2tr(dummyPublicKey.slice(1), undefined, btc.NETWORK);
 const ACCOUNT_ORDINALS_ADDR = p2trOrdinals.address!;
@@ -77,7 +77,7 @@ function defaultCatUtxo() {
     txid: 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210',
     vout: 0,
     value: 546,
-    // The cat lives at the account's ordinals (taproot) address — the
+    // The cat lives at the account's ordinals (taproot) address; the
     // transfer guard requires this; the SDK core derives input 0 from it.
     scriptPubKey: p2trOrdinals.script,
   };
@@ -1722,7 +1722,7 @@ describe('Cat21RpcService.acceptOffer', () => {
     });
   });
 
-  describe('signer scope (HARD RULE — only input 0)', () => {
+  describe('signer scope (HARD RULE: only input 0)', () => {
     it('passes inputIndexes=[0] to signWithConfirmation in manual mode', async () => {
       await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
       const callArgs = deps.signWithConfirmation.mock.calls[0];
@@ -1819,7 +1819,7 @@ describe('Cat21RpcService.buy', () => {
         { allowUnknownInputs: true }
       );
       expect(offerTx.inputsLength).toBe(2);
-      // Buyer inputs are 1..N — one funding UTXO ⇒ index [1]. Input 0
+      // Buyer inputs are 1..N, so one funding UTXO ⇒ index [1]. Input 0
       // (the seller's cat) is NEVER signed by the buyer.
       const signArgs = deps.signBuyOfferInputs.mock.calls[0];
       expect(signArgs[1]).toEqual([1]);

@@ -15,12 +15,12 @@ export type Cat21OfferValidation = SdkCat21OfferValidation;
  * wires `Cat21RpcDeps.validateBuyOfferPsbt` to ordpool-sdk's
  * `validateCat21BuyOfferPsbt` at startup; tests stub the callback.
  */
-// HACK -- Cat21: removed `export` (pre-wired for iter 10/11 consumers (popup pages + agent-policy store); restore on wire-up). HARD RULE #5 — restore on consumer wire-up.
+// HACK -- Cat21: removed `export` (pre-wired for iter 10/11 consumers (popup pages + agent-policy store); restore on wire-up). HARD RULE #5: restore on consumer wire-up.
 interface ValidateAcceptOfferArgs {
   intent: Cat21AcceptOfferIntent;
   /** Decoded PSBT bytes (the invariants gate decoded base64/hex once). */
   psbtBytes: Uint8Array;
-  /** Wallet's own payment address — Output 1 of the PSBT MUST land here. */
+  /** Wallet's own payment address. Output 1 of the PSBT MUST land here. */
   expectedSellerPaymentAddress: string;
   network: 'mainnet' | 'testnet' | 'regtest';
 }
@@ -29,7 +29,7 @@ interface ValidateAcceptOfferArgs {
  * Thin orchestration wrapper around the SDK validator. Builds the SDK's
  * `ValidateCat21BuyOfferArgs` shape from the local args, delegates to the
  * injected callback, then cross-checks the SDK's `pricePaidSats` against
- * the intent's `expectedPriceSats` — equality, not just ≥ floor. The
+ * the intent's `expectedPriceSats`: equality, not just ≥ floor. The
  * wallet's contract is "the intent's expected values pin the deal"; any
  * mismatch surfaces as `wrong-price` even if the SDK accepted it against
  * a lower `floorPriceSats`.

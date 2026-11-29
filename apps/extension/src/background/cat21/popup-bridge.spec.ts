@@ -82,7 +82,7 @@ describe('stashCat21Request', () => {
     expect(result.urlParams.get('cat21RequestId')).toBe('pinned-id-42');
   });
 
-  it('uses crypto.randomUUID by default — the generateId injection is a test seam, not a runtime knob', async () => {
+  it('uses crypto.randomUUID by default: the generateId injection is a test seam, not a runtime knob', async () => {
     const storage = makeFakeStorage();
     const spy = vi.spyOn(crypto, 'randomUUID');
     await stashCat21Request({ intent: mintIntent, transport: 'mcp-nmh', storage });

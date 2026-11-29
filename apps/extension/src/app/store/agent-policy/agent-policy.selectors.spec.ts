@@ -24,7 +24,7 @@ function policy(overrides: Partial<AgentPolicy> = {}): AgentPolicy {
 
 /**
  * Wrap an agent-policy slice state into a `RootState`-shaped object the
- * selectors can read. Only `agentPolicy` is populated — the selectors
+ * selectors can read. Only `agentPolicy` is populated; the selectors
  * never look at other slices. We cast through `unknown` because typing
  * the full RootState here would pull in every other slice for no benefit.
  */

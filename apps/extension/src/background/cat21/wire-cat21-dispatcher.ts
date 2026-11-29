@@ -25,10 +25,10 @@ import type { Cat21RpcDeps } from './cat21-rpc.service';
  * sign/broadcast machinery in later iterations.
  *
  * When iter 11+ lands the sign/broadcast deps, they replace the
- * `wiringPending` lines below — the agent-policy half stays untouched.
+ * `wiringPending` lines below; the agent-policy half stays untouched.
  */
 
-// HACK -- Cat21: removed `export` (consumed by background entrypoint in a later slice). HARD RULE #5 — restore on wire-up.
+// HACK -- Cat21: removed `export` (consumed by background entrypoint in a later slice). HARD RULE #5: restore on wire-up.
 interface WireCat21DispatcherArgs {
   getState(): RootState;
   dispatch(action: ReturnType<typeof incrementSpentToday>): void;

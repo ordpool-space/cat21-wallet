@@ -81,12 +81,12 @@ export function feedbackIntegration(_options?: unknown): {
  * No-op `wrapCreateBrowserRouterV7`. The real Sentry function wraps a
  * router-creator (e.g. `createHashRouter`) with tracing instrumentation;
  * the wrapper still returns a router. Without telemetry, the identity
- * transform is the right no-op — `Sentry.wrapCreateBrowserRouterV7(
+ * transform is the right no-op: `Sentry.wrapCreateBrowserRouterV7(
  * createHashRouter)(routes)` becomes `createHashRouter(routes)`.
  *
  * Caller: `app-routes.tsx:85`. Missing this stub before iter X meant
  * the wallet bundle crashed at boot with "wrapCreateBrowserRouterV7
- * is not a function" — the page rendered blank and onboarding never
+ * is not a function", so the page rendered blank and onboarding never
  * reached its first testid.
  */
 export function wrapCreateBrowserRouterV7<T>(create: T): T {
@@ -95,8 +95,8 @@ export function wrapCreateBrowserRouterV7<T>(create: T): T {
 
 // Some upstream call sites use `Sentry.captureException(...)` via
 // `import * as Sentry from '@sentry/react'`. The namespace import
-// resolves these names from the module's exports — which we provide
-// above — so the `* as Sentry` form just works.
+// resolves these names from the module's exports (which we provide
+// above), so the `* as Sentry` form just works.
 
 // Default export for `import Sentry from '...'` style (rare but
 // possible).

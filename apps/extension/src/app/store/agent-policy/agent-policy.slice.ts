@@ -4,7 +4,7 @@ import type { AgentPolicy } from 'ordpool-sdk/core';
 /**
  * Per-account CAT-21 agent-policy state.
  *
- * Path 3 (YOLO / agent mode — see `/Work/ordpool/cat21-wallet/CLAUDE.md`)
+ * Path 3 (YOLO / agent mode, see `/Work/ordpool/cat21-wallet/CLAUDE.md`)
  * delegates high-frequency cat trading to an MCP-host bridge. The bridge
  * calls into the wallet's typed Cat21 RPC methods; the wallet evaluates
  * the user-configured `AgentPolicy` and either signs silently (allowed)
@@ -14,7 +14,7 @@ import type { AgentPolicy } from 'ordpool-sdk/core';
  *
  * `spentToday` is the rolling sat total per (accountId, dayKey). The day
  * key is an `YYYY-MM-DD` string in the wallet's local timezone, computed
- * fresh by the consumer when reading — we don't persist a date, we just
+ * fresh by the consumer when reading; we don't persist a date, we just
  * key on whatever day-string the consumer hands us. Once a new day-key
  * arrives, prior entries are stale but harmless; `selectSpentTodayForAccount`
  * returns 0 for any (account, day) it hasn't seen.
@@ -25,7 +25,7 @@ import type { AgentPolicy } from 'ordpool-sdk/core';
  * The first-run wizard sets the initial entry; afterwards the settings
  * page lets the user adjust it.
  */
-// HACK -- Cat21: removed `export` keyword (consumed by iter 11 wizard UI + future settings page). HARD RULE #5 — restore on wire-up.
+// HACK -- Cat21: removed `export` keyword (consumed by iter 11 wizard UI + future settings page). HARD RULE #5: restore on wire-up.
 interface AgentPolicyState {
   /**
    * `accountId` → `AgentPolicy`. The accountId is the wallet-side string
@@ -61,7 +61,7 @@ export const agentPolicySlice = createSlice({
 
     /**
      * Remove an account's policy. Used when a user "turns off agent mode
-     * for this account" — distinct from setting `enabled: false` because
+     * for this account", distinct from setting `enabled: false` because
      * it tears down the whole policy struct rather than leaving stale
      * caps lying around for a future re-enable.
      */
@@ -103,7 +103,7 @@ export const agentPolicySlice = createSlice({
 });
 
 // `setPolicyForAccount` + `clearPolicyForAccount` reach the wizard
-// hooks via the normal import graph — no @knipignore needed.
+// hooks via the normal import graph, no @knipignore needed.
 export const { setPolicyForAccount, clearPolicyForAccount } = agentPolicySlice.actions;
 
 export const { incrementSpentToday } = agentPolicySlice.actions;

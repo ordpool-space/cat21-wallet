@@ -99,7 +99,7 @@ describe('publishCat21Listing', () => {
 /**
  * The NestJS ValidationPipe returns `message` as a string[] on a bad DTO. This
  * is the real 400 body captured live from backend2.cat21.space
- * (POST /api/v1/listings with an invalid catNumber), not a hand-written mock —
+ * (POST /api/v1/listings with an invalid catNumber), not a hand-written mock:
  * the array branch in mapHttpError only exists because the server emits this.
  */
 const REAL_VALIDATION_ARRAY_BODY = {
@@ -112,7 +112,7 @@ const REAL_VALIDATION_ARRAY_BODY = {
   statusCode: 400,
 };
 
-describe('publishCat21Listing error mapping — shapes verified against the real backend', () => {
+describe('publishCat21Listing error mapping: shapes verified against the real backend', () => {
   it('maps a NestJS validation array body to rejected with the first message as detail', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.post).mockRejectedValueOnce(axiosError(400, REAL_VALIDATION_ARRAY_BODY));
@@ -206,7 +206,7 @@ describe('fetchCat21ListingForCat', () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.get).mockRejectedValueOnce(axiosError(500, undefined));
     const res = await fetchCat21ListingForCat({ catNumber: 42 });
-    // Must NOT collapse to value:null — that would hide an outage as "unlisted".
+    // Must NOT collapse to value:null; that would hide an outage as "unlisted".
     expect(res).toEqual({ ok: false, error: { code: 'rejected', detail: 'http-500' } });
   });
 

@@ -7,7 +7,7 @@
  * allowlist doesn't apply.
  *
  * Error mapping is exhaustive on our side: every failure lands in
- * the `Cat21BazaarErrorCode` union — UI copy renders from codes,
+ * the `Cat21BazaarErrorCode` union: UI copy renders from codes,
  * never raw HTTP statuses. On 401 the caller is expected to
  * `clearCat21Session` + optionally retry once with a fresh token.
  */
@@ -110,12 +110,12 @@ function mapBidHttpError(err: unknown): Cat21BazaarBidError {
 }
 
 /**
- * POST /api/v1/bids — publish (or overwrite) a buyer's bid on a cat
+ * POST /api/v1/bids: publish (or overwrite) a buyer's bid on a cat
  * UTXO. Auth is twofold: the half-signed PSBT's SIGHASH_ALL signatures
  * commit the funds (the backend verifies them cryptographically against
  * the chain), AND a session token proving control of the buyer's
  * ordinals address, so a bid can only be filed under an address the
- * caller owns — the backend upserts on
+ * caller owns: the backend upserts on
  * `(network, cat_txid, cat_vout, buyer_ordinals_address)`, so without
  * this anyone could overwrite a rival's bid on the same cat. Session
  * headers are built by the caller via `getOrCreateCat21Session`, same
@@ -138,7 +138,7 @@ export async function postBidToCat21Bazaar(args: {
 }
 
 /**
- * POST /api/v1/listings — create or overwrite the listing for
+ * POST /api/v1/listings: create or overwrite the listing for
  * `request.catNumber`. Re-POSTing with a new price is the supported
  * "edit" path (backend upserts).
  */
@@ -159,7 +159,7 @@ export async function publishCat21Listing(args: {
 }
 
 /**
- * DELETE /api/v1/listings/cat/:catNumber — seller unlists. Same
+ * DELETE /api/v1/listings/cat/:catNumber: seller unlists. Same
  * session-header auth as POST; backend checks the session address
  * matches the listing's seller.
  */
@@ -180,7 +180,7 @@ export async function unlistCat21(args: {
 }
 
 /**
- * GET /api/v1/listings/cat/:catNumber — public read, no auth.
+ * GET /api/v1/listings/cat/:catNumber: public read, no auth.
  * `null` when the cat has no active listing: the backend answers 200 with a
  * `null` body. Used to render the "already listed for X sats" state on the
  * sell form.

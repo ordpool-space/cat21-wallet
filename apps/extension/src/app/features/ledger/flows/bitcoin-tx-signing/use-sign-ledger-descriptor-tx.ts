@@ -25,7 +25,7 @@ import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 // Signs the PSBT input(s) controlled by a `wsh(...)` miniscript descriptor with a
 // Ledger device. Ledger can only sign such inputs through a registered
 // (non-standard) wallet policy, so per request we register a fresh policy (no
-// HMAC is persisted — `ledgerState` is created here and discarded) and then sign.
+// HMAC is persisted; `ledgerState` is created here and discarded) and then sign.
 // `@bitcoinerlab/descriptors` converts the descriptor into the Ledger
 // template/keyRoots, registers it, and merges the device's partial signatures
 // back into the PSBT.
@@ -75,7 +75,7 @@ export function useSignLedgerDescriptorTx() {
 
     // Ledger needs the full previous transaction to verify each segwit input's
     // amount; without it the device signs but warns "Unverified inputs". Adding
-    // it is best-effort — signing still succeeds (with the warning) if it fails.
+    // it is best-effort: signing still succeeds (with the warning) if it fails.
     try {
       await addNonWitnessUtxo(psbt, signingConfig);
     } catch {

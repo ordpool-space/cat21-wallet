@@ -95,7 +95,7 @@ describe('validateAcceptOffer', () => {
   });
 
   it('accepts overpay: SDK ok with pricePaidSats > expectedPriceSats is a tip, not a mismatch', () => {
-    // Overpay is benign — the buyer's SIGHASH_ALL signature commits to
+    // Overpay is benign: the buyer's SIGHASH_ALL signature commits to
     // every byte, so the seller's signature can't be diverted; a higher
     // priceSats output just sends the seller more BTC.
     function delegate(): Cat21OfferValidation {

@@ -7,7 +7,7 @@ const ADDR = 'bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxq7pkrz9';
 const ADDR_B = 'bc1pw508d6qejxtdg4y5r3zarvary0c5xw7kw508d6qejxtdg4y5r3zarvary0c5xw7kqzk5jj0';
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
-/** In-memory Storage stand-in — only the 3 methods the module touches. */
+/** In-memory Storage stand-in: only the 3 methods the module touches. */
 function makeStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> & {
   map: Map<string, string>;
 } {
@@ -62,7 +62,7 @@ describe('getOrCreateCat21Session', () => {
     expect(delta).toBe(DAY_MS);
   });
 
-  it('second call within validity returns the cached token — signer called exactly once', async () => {
+  it('second call within validity returns the cached token: signer called exactly once', async () => {
     const storage = makeStorage();
     const nowMs = 1_700_000_000_000;
     const signBip322 = vi.fn(() => Promise.resolve('SIG_BASE64'));
@@ -85,7 +85,7 @@ describe('getOrCreateCat21Session', () => {
     const signBip322 = vi.fn(() => Promise.resolve('SIG_BASE64'));
 
     await getOrCreateCat21Session({ address: ADDR, signBip322, nowMs: signAt, storage });
-    // 30s before expiry — inside the 60s grace window → must re-sign.
+    // 30s before expiry, inside the 60s grace window → must re-sign.
     const nearExpiry = signAt + DAY_MS - 30_000;
     await getOrCreateCat21Session({ address: ADDR, signBip322, nowMs: nearExpiry, storage });
 
@@ -163,7 +163,7 @@ describe('clearCat21Session', () => {
     const bAfter = await getOrCreateCat21Session({
       address: ADDR_B,
       signBip322: () =>
-        Promise.reject(new Error('B should have been served from cache — signer must not run')),
+        Promise.reject(new Error('B should have been served from cache, signer must not run')),
       nowMs,
       storage,
     });

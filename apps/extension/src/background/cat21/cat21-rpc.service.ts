@@ -72,13 +72,13 @@ type FundingPinCoin = CoreFundingUtxo & FundingPinContent;
  * to type-check without churn. New code should use the SDK type
  * directly.
  */
-// HACK -- Cat21: removed `export` (pre-wired for iter 10/11 consumers (popup pages + agent-policy store); restore on wire-up). HARD RULE #5 — restore on consumer wire-up.
+// HACK -- Cat21: removed `export` (pre-wired for iter 10/11 consumers (popup pages + agent-policy store); restore on wire-up). HARD RULE #5: restore on consumer wire-up.
 type TransferUtxo = Cat21TransferCatInput;
 
 /**
  * Active-account context the service needs to build a signable PSBT.
  * The dispatcher (background page) resolves this at call time from the
- * wallet's Redux state and passes it in — keeps `Cat21RpcService`
+ * wallet's Redux state and passes it in, which keeps `Cat21RpcService`
  * pure-functional in its dependencies.
  */
 export interface Cat21AccountContext {
@@ -157,7 +157,7 @@ export interface Cat21RpcDeps {
   /**
    * The account's spendable funding UTXOs (the `available` bucket, not
    * cat-bearing). The SDK core does its own content-checked selection +
-   * fee over this list — so the wallet no longer size-heuristic-picks.
+   * fee over this list, so the wallet never picks by a size heuristic.
    * Backs the core's `UtxosPort`.
    */
   spendableUtxos(address: string): Promise<CoreFundingUtxo[]>;
@@ -185,13 +185,13 @@ export interface Cat21RpcDeps {
    *
    * Pass `'all'` for mint and transfer: those PSBTs are wallet-built,
    * every input is one of ours, every input is meant to be signed.
-   * (Both flows are CAT-21 mints — `lockTime=21` set by their builder
-   * — so SIGHASH_ALL on every input also locks the marker in.)
+   * (Both flows are CAT-21 mints, `lockTime=21` set by their builder,
+   * so SIGHASH_ALL on every input also locks the marker in.)
    *
    * Pass `[0]` for accept-offer: the PSBT comes from a buyer, the
    * seller's key must touch ONLY the cat-bearing input at index 0.
    * Whatever lockTime the buyer set is committed to by the seller's
-   * signature too — that's by design; per the policy in HARD RULE #1,
+   * signature too; that's by design; per the policy in HARD RULE #1,
    * we accept inbound as-is.
    */
   signWithConfirmation(
@@ -223,7 +223,7 @@ export interface Cat21RpcDeps {
   /**
    * Autonomous-mode signer: signs without prompting.
    *
-   * Same `inputIndexes` semantics as `signWithConfirmation` — `'all'`
+   * Same `inputIndexes` semantics as `signWithConfirmation`: `'all'`
    * for wallet-built CAT-21 mint txs (mint, transfer); `[0]` for
    * accept-offer where the PSBT was buyer-built.
    */
@@ -231,7 +231,7 @@ export interface Cat21RpcDeps {
   /**
    * Buy-offer signer. Signs ONLY the buyer's funding inputs
    * (`inputIndexes` = 1..N) with SIGHASH_ALL and returns the
-   * HALF-signed PSBT bytes. Does NOT finalize — input 0 (the seller's
+   * HALF-signed PSBT bytes. Does NOT finalize: input 0 (the seller's
    * cat) stays unsigned for the seller to sign at accept time. Never
    * broadcasts; the artifact is a bid, not a chain tx.
    *
@@ -244,7 +244,7 @@ export interface Cat21RpcDeps {
    */
   signBuyOfferInputs(psbt: Uint8Array, inputIndexes: number[]): Promise<Uint8Array>;
   /**
-   * Broadcast dispatcher — one-to-one with the core's `BroadcastPort`
+   * Broadcast dispatcher, one-to-one with the core's `BroadcastPort`
    * (finalized-tx hex in, `{txid, channel}` out). The wiring re-derives
    * the weight from the hex for the mempool-vs-Slipstream channel choice.
    */
@@ -265,22 +265,22 @@ export interface Cat21RpcDeps {
 /**
  * Arguments the service hands `postBid`. Field-for-field the Bazaar
  * bid DTO minus the network-string ↔ enum translation the client does.
- * Internal to the `Cat21RpcDeps.postBid` signature — the popup wiring
+ * Internal to the `Cat21RpcDeps.postBid` signature: the popup wiring
  * infers the shape from the interface, so it isn't exported.
  */
 interface Cat21PostBidArgs {
   network: 'mainnet' | 'testnet' | 'regtest';
   catTxid: string;
   catVout: number;
-  /** Cat numbers on the UTXO (buyer-observed, from cat21-ord's index — not a size heuristic). */
+  /** Cat numbers on the UTXO (buyer-observed, from cat21-ord's index, not a size heuristic). */
   cats: number[];
   headlineCatNumber: number;
   bidSats: number;
-  /** Where the cat lands (buy-offer output 0) — the buyer's ordinals address. */
+  /** Where the cat lands (buy-offer output 0): the buyer's ordinals address. */
   buyerOrdinalsAddress: string;
-  /** Where buyer change lands (output 2) — the buyer's payment address. */
+  /** Where buyer change lands (output 2): the buyer's payment address. */
   buyerPaymentAddress: string;
-  /** Where the sale proceeds land (output 1) — from the listing/permalink. */
+  /** Where the sale proceeds land (output 1), from the listing/permalink. */
   sellerPaymentAddress: string;
   /** The buyer-signed buy-offer PSBT, base64. */
   psbtBase64: string;
@@ -300,11 +300,11 @@ interface Cat21PostBidArgs {
  * Every method follows the same pipeline (CLAUDE.md "Cat21 RPC
  * architecture"):
  *
- *   1. runGate — SDK validateCat21Operation; returns discriminated resources
- *   2. resolveModeOrFail — autonomous vs manual, gated by policy + transport
+ *   1. runGate: SDK validateCat21Operation; returns discriminated resources
+ *   2. resolveModeOrFail: autonomous vs manual, gated by policy + transport
  *   3. Build PSBT via the SDK builder (wallet owns the bytes)
  *   4. Post-build assertions (already inside the builder)
- *   5. signAndBroadcast — sign (silent or popup-confirmed) then dispatch
+ *   5. signAndBroadcast: sign (silent or popup-confirmed) then dispatch
  *
  * Every method takes a `transport` argument because the mode resolver
  * needs it. The dispatcher computes transport from the chrome.runtime
@@ -350,7 +350,7 @@ export class Cat21RpcService {
   }
 
   /**
-   * Broadcast adapter — one-to-one with the core's `BroadcastPort`
+   * Broadcast adapter, one-to-one with the core's `BroadcastPort`
    * (hex in, `{txid, channel}` out). The mempool-vs-Slipstream weight
    * re-derivation lives in the production `deps.broadcast` wiring, not
    * here. A broadcast failure is wrapped as `BroadcastError`.
@@ -369,7 +369,7 @@ export class Cat21RpcService {
 
   /**
    * Buy-offer signer: signs ONLY the buyer's funding inputs (1..N)
-   * without finalizing — input 0 (the seller's cat) stays unsigned for
+   * without finalizing: input 0 (the seller's cat) stays unsigned for
    * the seller. Used by the core's `createOffer` (the `cat21_buy` path).
    */
   private offerCreateSignPort(): OfferCreateSignPort {
@@ -385,7 +385,7 @@ export class Cat21RpcService {
   }
 
   /**
-   * `cat21_mint` — delegates the full select → fee → build → sign →
+   * `cat21_mint` delegates the full select → fee → build → sign →
    * broadcast sequence to the SDK core's `executeMint`. The core runs
    * content-checked funding selection over whatever the wallet's
    * `ContentScanPort` reports; the wallet wires the four-class scan
@@ -455,7 +455,7 @@ export class Cat21RpcService {
   }
 
   /**
-   * `cat21_transfer` — delegates the full select → fee → build → sign →
+   * `cat21_transfer` delegates the full select → fee → build → sign →
    * broadcast sequence to the SDK core's `executeTransfer`. The cat UTXO
    * rides input 0 (at the ordinals address) and is preserved whole; the
    * fee comes from a content-checked funding coin at inputs 1..N. The
@@ -549,13 +549,13 @@ export class Cat21RpcService {
   }
 
   /**
-   * `cat21_create_offer` — publishes a structured listing for an owned
+   * `cat21_create_offer` publishes a structured listing for an owned
    * cat. Does NOT broadcast a Bitcoin transaction. Pipeline:
    *
    *   1. validateCat21Operation({ kind: 'create_offer', intent })
    *   2. resolveSigningMode(...)
-   *   3. resolveCatUtxo(catId) — proves wallet owns the cat
-   *   4. confirmListingPublication(intent) — manual mode only
+   *   3. resolveCatUtxo(catId): proves wallet owns the cat
+   *   4. confirmListingPublication(intent): manual mode only
    *   5. buildListing({ intent, sellerUtxo })
    *   6. Return `{ ok: true, value: { kind: 'listing', listing: { ... } } }`.
    *
@@ -595,14 +595,14 @@ export class Cat21RpcService {
   }
 
   /**
-   * `cat21_accept_offer` — wallet receives a buy-offer PSBT from a buyer,
+   * `cat21_accept_offer`: the wallet receives a buy-offer PSBT from a buyer,
    * validates it against the seller's expected deal (`expectedCatId`,
    * `expectedPriceSats`, `expectedSellerUtxo`), signs input 0 (the
    * seller's cat input) with SIGHASH_ALL, and broadcasts.
    *
    * DELIBERATELY NOT migrated to the SDK core's `acceptOffer` (unlike
    * mint / transfer / buy). The core's `acceptOffer` signs via the SDK's
-   * cat21wallet signer, which calls `window.Cat21Provider` — the
+   * cat21wallet signer, which calls `window.Cat21Provider`, the
    * dapp-injected provider, absent in the extension background where this
    * service runs. accept-offer also has NO coin selection (the buyer
    * already funded the offer), so it gains nothing from the core's
@@ -622,9 +622,9 @@ export class Cat21RpcService {
 
     // Re-confirm wallet ownership of the cat. Catches three attacks
     // the SDK validator (input 0 == expectedSellerUtxo) cannot:
-    //   1. Stale listings — seller transferred the cat between publishing
+    //   1. Stale listings: seller transferred the cat between publishing
     //      the listing and signing acceptance; UTXO is now somewhere else.
-    //   2. Wrong-cat listings — seller named cat #42 in the intent but
+    //   2. Wrong-cat listings: seller named cat #42 in the intent but
     //      the UTXO at expectedSellerUtxo actually holds cat #7.
     //   3. cat21-ord disagreeing with the seller's expectation.
     // The SDK validator pins INBOUND ↔ INTENT; this check pins
@@ -681,22 +681,22 @@ export class Cat21RpcService {
   }
 
   /**
-   * `cat21_buy` — the BUYER side of the Bazaar. The wallet builds a
+   * `cat21_buy`: the BUYER side of the Bazaar. The wallet builds a
    * buy-offer PSBT for a listed cat, funds it from the buyer's own
-   * UTXOs, signs ONLY the buyer inputs (1..N — input 0 is the seller's
+   * UTXOs, signs ONLY the buyer inputs (1..N; input 0 is the seller's
    * cat, left unsigned), and POSTs the half-signed PSBT to the Bazaar
    * as a bid. It does NOT broadcast; the seller accepts + broadcasts.
    *
    *   1. validateCat21Operation({ kind: 'buy', intent })
-   *   2. resolveCatUtxo(catId) — the seller's cat UTXO on-chain (value
+   *   2. resolveCatUtxo(catId): the seller's cat UTXO on-chain (value
    *      PRESERVED from cat21-ord + scriptPubKey)
    *   3. resolveSigningMode(...), the policy gate checking the seller's
    *      payment address and the cat's address (createOfferCounterparties)
-   *   4. createBuyOffer(...) via the SDK core — content-checked buyer
+   *   4. createBuyOffer(...) via the SDK core: content-checked buyer
    *      funding selection, two-pass fee, buy-offer PSBT, and buyer-input
    *      signing (SIGHASH_ALL on inputs 1..N; input 0 stays for the
-   *      seller). No broadcast — the artifact is a bid.
-   *   5. postBid(...) — SIGHASH_ALL sigs auth the spend; the POST is
+   *      seller). No broadcast; the artifact is a bid.
+   *   5. postBid(...): SIGHASH_ALL sigs auth the spend; the POST is
    *      session-guarded (BIP-322 token = the buyer's ordinals address)
    *   6. Return `{ kind: 'bid', ... }`.
    */
@@ -714,7 +714,7 @@ export class Cat21RpcService {
     if ('result' in gated) return gated.result;
 
     // The seller's cat UTXO, resolved on-chain by cat21-ord (current
-    // location + the seller's scriptPubKey — this is NOT our own cat).
+    // location + the seller's scriptPubKey; this is NOT our own cat).
     // That resolver is authoritative for where the cat lives right now,
     // so there's no separate "expected outpoint" to cross-check against
     // (unlike acceptOffer, where the seller declares expectedSellerUtxo).
@@ -741,7 +741,7 @@ export class Cat21RpcService {
 
     const paymentPublicKey = accountCtx.paymentPublicKey;
     // The cat lands at the buyer's ordinals (taproot) address. Fail
-    // closed if the account has none — never route a cat to a payment
+    // closed if the account has none, and never route a cat to a payment
     // address (would contaminate ordinal-safety accounting).
     const buyerReceiveAddress = accountCtx.ordinalsAddress;
     if (!paymentPublicKey) {
@@ -757,7 +757,7 @@ export class Cat21RpcService {
     // The SDK core builds + buyer-signs the offer: content-checked buyer
     // funding selection, two-pass fee, buy-offer PSBT, and buyer-input
     // signing (SIGHASH_ALL on inputs 1..N; input 0 stays for the seller).
-    // No broadcast — the artifact is a bid.
+    // No broadcast: the artifact is a bid.
     const funding = fundingSelection(mode, accountCtx, selectedFundingUtxo);
     let artifact: CreateOfferArtifact;
     try {
@@ -1105,7 +1105,7 @@ class BroadcastError extends Error {}
  *     PLUS the structured `funding` field (cause, recommended coin, every
  *     candidate), so an agent gets the same facts a person's picker shows.
  *   - the remaining funding throws that are not a blocked recommendation
- *     (nothing covers, insufficient funds — a plain `Error` whose message
+ *     (nothing covers, insufficient funds: a plain `Error` whose message
  *     starts `Insufficient funds`/`nothing covers`) →
  *     `intent-invariant-violated: funding-pick-failed: <the SDK message>`,
  *     no `funding` (there is no coin to decide about)
@@ -1148,7 +1148,7 @@ function mapCoreError(err: unknown): Cat21RpcResult {
 /**
  * Wallet-side operation union. Same discriminants as the SDK's
  * `Cat21Operation`, but each `intent` is the WALLET type (SDK intent +
- * the `mode` tag, and — for buy — the wallet-only `catNumber`). The
+ * the `mode` tag, and (for buy) the wallet-only `catNumber`). The
  * pipeline is typed on this so `operation.intent` narrows to the wallet
  * intent (which `resolveSigningMode` consumes). Every wallet intent is
  * a structural superset of its SDK counterpart, so a wallet operation
@@ -1203,7 +1203,7 @@ function runGate<K extends Cat21OperationKind>(
 const WALLET_GATE_CAPS = {
   /** Real congestion has peaked ~700 sat/vB. 1000 is "you typed it wrong". */
   maxFeeRatePerVbyte: 1000,
-  /** 21 BTC × 10 — fat-finger backstop. */
+  /** 21 BTC × 10, a fat-finger backstop. */
   maxPriceSats: 21_000_000_000,
 } as const;
 

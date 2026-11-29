@@ -87,7 +87,7 @@ describe('wireCat21Dispatcher', () => {
     const reply = await dispatcher.handle(autonomousMintMessage(5), 'mcp-nmh');
     expect(reply.result.ok).toBe(false);
     if (!reply.result.ok) {
-      // Not the policy gate — must be a downstream wiring-pending failure.
+      // Not the policy gate: must be a downstream wiring-pending failure.
       expect(reply.result.value.reason).not.toBe('agent-disabled');
       expect(reply.result.value.reason).not.toBe('policy-denied');
     }

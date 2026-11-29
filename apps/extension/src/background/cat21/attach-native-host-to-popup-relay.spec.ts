@@ -92,7 +92,7 @@ function makeFakeOnMessage() {
   };
 }
 
-/** Default verifier these specs wire — accepts the spec's own-ext id. */
+/** Default verifier these specs wire: accepts the spec's own-ext id. */
 function acceptOwnSpecExt(sender: FakeSender | undefined): boolean {
   return sender?.id === 'own-ext-id' && sender?.tab === undefined;
 }
@@ -289,7 +289,7 @@ describe('attachNativeHostToPopupRelay', () => {
         readOnlyProbes: throwingProbes(),
         verifyResultBusSender: acceptOwnSpecExt,
         triggerPopupOpen(_route, urlParams) {
-          // Open the popup but never deliver a result — simulate a crash.
+          // Open the popup but never deliver a result, simulating a crash.
           openedRequestIds.push(urlParams.get('cat21RequestId') ?? '');
           return Promise.resolve();
         },

@@ -2,13 +2,13 @@
  * Bridges chrome.runtime + chrome.runtime.connectNative messages into
  * `Cat21RpcService` method calls. Two transports, one handler:
  *
- *   Path 2 — wallet popup UI sends an internal chrome.runtime.sendMessage
+ *   Path 2: wallet popup UI sends an internal chrome.runtime.sendMessage
  *            of shape `{ type: 'cat21:<method>', intent, requestId }`.
  *            Transport is forced to `'popup'`; `mode: 'autonomous'` from
  *            the popup will be rejected by the mode resolver, surfacing
  *            as `'transport-not-trusted-for-autonomous'` denial.
  *
- *   Path 3 — MCP NMH host (tools/src/mcp-host) opens a Native Messaging
+ *   Path 3: MCP NMH host (tools/src/mcp-host) opens a Native Messaging
  *            port; we attach the listener at startup. Messages come in
  *            as `{ id, type: '<cat21_method>', payload: <intent> }`.
  *            Transport is forced to `'mcp-nmh'`. Replies go back as
@@ -36,7 +36,7 @@ import type {
  * `tools/cat21-wallet-mcp-host.<platform>.json` and the
  * `chrome.runtime.connectNative` argument the wallet opens at startup.
  */
-// HACK -- Cat21: removed `export` (pre-wired for iter 10/11 consumers (popup pages + agent-policy store); restore on wire-up). HARD RULE #5 — restore on consumer wire-up.
+// HACK -- Cat21: removed `export` (pre-wired for iter 10/11 consumers (popup pages + agent-policy store); restore on wire-up). HARD RULE #5: restore on consumer wire-up.
 // @ts-expect-error TS6133 -- HACK keeps declaration alive; remove with the `export` restore.
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- HACK companion to the @ts-expect-error above.
 const CAT21_NMH_HOST_NAME = 'space.cat21.wallet';
@@ -52,7 +52,7 @@ export interface Cat21DispatcherMessage {
   intent: Cat21Intent;
 }
 
-// HACK -- Cat21: removed `export` (pre-wired for iter 10/11 consumers (popup pages + agent-policy store); restore on wire-up). HARD RULE #5 — restore on consumer wire-up.
+// HACK -- Cat21: removed `export` (pre-wired for iter 10/11 consumers (popup pages + agent-policy store); restore on wire-up). HARD RULE #5: restore on consumer wire-up.
 interface Cat21DispatcherReply {
   type:
     | 'cat21_mint:result'
@@ -124,7 +124,7 @@ export function createCat21Dispatcher(deps: Cat21RpcDeps): Cat21Dispatcher {
 /**
  * Stub deps that reject every action with a "wiring-pending" denial.
  * The dispatcher is constructable AND callable even before iter 10
- * wires the real Redux/keychain backends — the MCP host's `tools/list`
+ * wires the real Redux/keychain backends: the MCP host's `tools/list`
  * works, but `tools/call` on any cat21_* method returns a typed denial.
  */
 export function makeWiringPendingDeps(): Cat21RpcDeps {

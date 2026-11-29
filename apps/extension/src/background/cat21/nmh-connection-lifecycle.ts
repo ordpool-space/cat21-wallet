@@ -128,7 +128,7 @@ export function createNmhLifecycle(args: NmhLifecycleArgs): NmhLifecycle {
     lastConnectStartAt = now();
     const fresh = args.connectNative(args.applicationName);
     fresh.onDisconnect.addListener(() => {
-      // The disconnect-fires-immediately heuristic — if Chrome
+      // The disconnect-fires-immediately heuristic: if Chrome
       // closes the port within `installDetectionMs` of the connect
       // call, the host isn't installed (no binary to spawn).
       const elapsed = now() - lastConnectStartAt;
@@ -142,7 +142,7 @@ export function createNmhLifecycle(args: NmhLifecycleArgs): NmhLifecycle {
         args.onHostNotInstalled?.();
         return;
       }
-      // Genuine disconnect after a working connection — schedule a
+      // Genuine disconnect after a working connection: schedule a
       // backoff reconnect. The first one uses `initialBackoffMs`;
       // subsequent disconnects-without-success double up to
       // `maxBackoffMs`.

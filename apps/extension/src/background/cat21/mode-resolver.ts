@@ -10,7 +10,7 @@ import type { Cat21Intent, Cat21ResolvedActionFacts } from './types';
  *
  * Closed union by design. The background dispatcher must determine
  * transport at message-receive time from the port object; if it
- * cannot, that's a programming bug and the dispatcher throws — the
+ * cannot, that's a programming bug and the dispatcher throws, so the
  * resolver never sees an unrecognised value.
  */
 export type Cat21Transport = 'popup' | 'mcp-nmh';
@@ -42,7 +42,7 @@ export interface AgentModeFlag {
  * Either way the caller learns about the rejection via a typed error
  * and decides for itself whether to retry with `mode: 'manual'`.
  */
-// HACK -- Cat21: removed `export` (pre-wired for iter 10/11 consumers (popup pages + agent-policy store); restore on wire-up). HARD RULE #5 — restore on consumer wire-up.
+// HACK -- Cat21: removed `export` (pre-wired for iter 10/11 consumers (popup pages + agent-policy store); restore on wire-up). HARD RULE #5: restore on consumer wire-up.
 type ModeResolverRejection =
   | 'transport-not-trusted-for-autonomous'
   | 'agent-disabled'

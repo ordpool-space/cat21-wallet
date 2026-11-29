@@ -5,7 +5,7 @@ import { createNmhLifecycle } from './nmh-connection-lifecycle';
 /**
  * In-memory port + connectNative + setTimeout/clearTimeout fakes.
  * Each test instantiates a fresh `Env` so state never leaks
- * between assertions. Time is virtual — `tick(ms)` fires timers
+ * between assertions. Time is virtual: `tick(ms)` fires timers
  * whose deadline falls within the elapsed window.
  */
 function makeEnv() {
@@ -103,7 +103,7 @@ describe('createNmhLifecycle.ensureConnected', () => {
     expect(lc.state()).toBe('connected');
   });
 
-  it('is idempotent — a second call while connected does NOT connectNative again', () => {
+  it('is idempotent: a second call while connected does NOT connectNative again', () => {
     const env = makeEnv();
     const lc = createNmhLifecycle({
       applicationName: 'space.cat21.wallet',
@@ -195,7 +195,7 @@ describe('createNmhLifecycle disconnect handling', () => {
       onHostNotInstalled: env.onHostNotInstalled,
     });
     lc.ensureConnected();
-    // Disconnect fires within the install-detection window — heuristic
+    // Disconnect fires within the install-detection window: the heuristic
     // says "host isn't installed", harness gives up.
     env.tick(10);
     env.ports[0].disconnect();

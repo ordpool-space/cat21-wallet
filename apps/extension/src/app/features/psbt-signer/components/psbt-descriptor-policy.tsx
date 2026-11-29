@@ -33,7 +33,7 @@ function AmountWithFiat({ value }: { value: Money }) {
 }
 
 const policyWarningIntro =
-  'This spends from a shared policy (descriptor), not your personal wallet. Leather is adding your signature for the input(s) you control — other signers or spending conditions may also apply.';
+  'This spends from a shared policy (descriptor), not your personal wallet. Leather is adding your signature for the input(s) you control; other signers or spending conditions may also apply.';
 const broadcastWarning =
   'If your signature completes the policy, Leather will broadcast this transaction immediately and it cannot be undone.';
 const trustNote = 'Only approve if you understand and trust this contract.';

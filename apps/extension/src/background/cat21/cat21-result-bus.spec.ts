@@ -59,7 +59,7 @@ describe('cat21-result-bus round-trip', () => {
       ok: false,
       value: { reason: 'agent-disabled' },
     });
-    // Still pending — racing it with an immediate timeout proves so.
+    // Still pending: racing it with an immediate timeout proves so.
     const won = await Promise.race([waiter, Promise.resolve('still-pending')]);
     expect(won).toBe('still-pending');
   });
@@ -86,7 +86,7 @@ describe('cat21-result-bus round-trip', () => {
     expect(bus.listenerCount()).toBe(before);
   });
 
-  it('subscribe handles a denied result identically — round-trip works for failure outcomes too', async () => {
+  it('subscribe handles a denied result identically: round-trip works for failure outcomes too', async () => {
     const bus = makeRuntimeFake();
     const denied: Cat21RpcResult = {
       ok: false,
@@ -154,7 +154,7 @@ describe('cat21-result-bus sender integrity check (audit C2)', () => {
 
   it('verifySender is consulted before the source / requestId predicates', async () => {
     // If the order was reversed, the rejection wouldn't matter for
-    // garbage envelopes — but for the *correct* envelope shape from
+    // garbage envelopes, but for the *correct* envelope shape from
     // the wrong sender it does. This is the load-bearing case.
     const bus = makeRuntimeFake();
     let verifierCalls = 0;

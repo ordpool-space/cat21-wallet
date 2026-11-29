@@ -36,7 +36,7 @@ import { type Cat21OrdApiClient } from '@leather.io/services';
 
 /**
  * Subset of the wallet's Redux state shape we read for the probe
- * answers. Kept narrow on purpose — the background entrypoint
+ * answers. Kept narrow on purpose: the background entrypoint
  * widens to the real RootState before passing the getState
  * callback in.
  */

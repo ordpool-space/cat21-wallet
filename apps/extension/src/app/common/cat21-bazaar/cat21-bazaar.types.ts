@@ -1,5 +1,5 @@
 /**
- * Types + constants for the wallet's CAT-21 Bazaar client (Path 2 —
+ * Types + constants for the wallet's CAT-21 Bazaar client (Path 2,
  * in-wallet sell flow).
  *
  * The Bazaar is the cat orderbook served by cat21-indexer at
@@ -7,7 +7,7 @@
  * cat21.space does, so wallet-originated and site-originated asks
  * are indistinguishable on the orderbook:
  *
- *   - Auth: session-token headers — a BIP-322 signature (ordinals /
+ *   - Auth: session-token headers, from a BIP-322 signature (ordinals /
  *     taproot key) over the SDK's canonical session message. One
  *     signature authorises mutations for up to 24 h; no per-listing
  *     signature (the backend re-verifies ownership against cat21-ord
@@ -27,7 +27,7 @@
 export const CAT21_BAZAAR_BASE_URL = 'https://backend2.cat21.space';
 
 /**
- * POST /api/v1/listings request body — field-for-field mirror of the
+ * POST /api/v1/listings request body, field-for-field mirror of the
  * backend's CreateListingDto. The backend cross-checks every claim
  * against cat21-ord (current owner, live cats bundle, outpoint), so
  * a stale or dishonest body is rejected, never trusted.
@@ -37,7 +37,7 @@ export interface Cat21BazaarCreateListingRequest {
   catNumber: number;
   /** Every cat number on the UTXO, ascending. Backend re-derives + rejects drift. */
   cats: number[];
-  /** Network tag ('mainnet' — ADR-7 wallet). */
+  /** Network tag ('mainnet', ADR-7 wallet). */
   network: string;
   /** Ask price in sats. 1 .. MAX_ASK_SATS. */
   askSats: number;
@@ -52,11 +52,11 @@ export interface Cat21BazaarCreateListingRequest {
 }
 
 /**
- * POST /api/v1/bids request body — field-for-field mirror of the
+ * POST /api/v1/bids request body, field-for-field mirror of the
  * backend's CreateBidDto. UNAUTHENTICATED: the buyer's SIGHASH_ALL
  * signatures on the PSBT's inputs 1..N ARE the auth, so no session
  * token. The backend re-parses the PSBT and cross-checks every claim
- * (outpoint, output addresses, price, cats bundle vs ord) — a
+ * (outpoint, output addresses, price, cats bundle vs ord); a
  * dishonest body is rejected, never trusted.
  *
  * Mirrors: cat21-indexer backend/src/modules/bids/dto/create-bid.dto.ts.
@@ -74,9 +74,9 @@ export interface Cat21BazaarCreateBidRequest {
   headlineCatNumber: number;
   /** Bid price in sats (what the seller receives). 1 .. MAX_ASK_SATS. */
   bidSats: number;
-  /** Buyer's ordinals address — the cat lands here (output 0). Buyer identity. */
+  /** Buyer's ordinals address: the cat lands here (output 0). Buyer identity. */
   buyerOrdinalsAddress: string;
-  /** Buyer's payment address — the change output (output 2). */
+  /** Buyer's payment address: the change output (output 2). */
   buyerPaymentAddress: string;
   /** Seller's payout address (output 1); baked into the signed PSBT. */
   sellerPaymentAddress: string;
@@ -106,9 +106,9 @@ export type Cat21BazaarBidErrorCode =
   | 'ord-lookup-failed'
   | 'cat-not-found'
   | 'cats-bundle-drift'
-  /** 429 — rate limited (5 bid posts/min/IP). */
+  /** 429: rate limited (5 bid posts/min/IP). */
   | 'rate-limited'
-  /** 401 — the session token is missing, expired or invalid; re-sign and retry. */
+  /** 401: the session token is missing, expired or invalid; re-sign and retry. */
   | 'session-rejected'
   /** Anything else the backend rejected (bad DTO, unknown code, 403 address mismatch). */
   | 'rejected'
@@ -146,7 +146,7 @@ export interface CachedCat21Session {
  * maps from these; never from raw HTTP statuses.
  */
 export type Cat21BazaarErrorCode =
-  /** 401 — session token rejected; cache is cleared, caller may retry once. */
+  /** 401: session token rejected; cache is cleared, caller may retry once. */
   | 'session-rejected'
   /** Backend ownership/bundle cross-check failed (422-class codes). */
   | 'not-current-owner'
@@ -154,7 +154,7 @@ export type Cat21BazaarErrorCode =
   | 'outpoint-mismatch'
   | 'cat-not-found'
   | 'network-mismatch'
-  /** 429 — rate limited (5 mutations/min/IP). */
+  /** 429: rate limited (5 mutations/min/IP). */
   | 'rate-limited'
   /** Anything else the backend rejected (bad DTO, unknown code). */
   | 'rejected'
