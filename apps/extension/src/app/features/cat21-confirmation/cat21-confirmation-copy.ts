@@ -1,3 +1,6 @@
+import { formatSatAmount } from 'ordpool-sdk/core';
+
+import { noBreakSpace } from '@app/common/no-break-space';
 import type {
   Cat21AcceptOfferIntent,
   Cat21BuyIntent,
@@ -96,7 +99,7 @@ function mintCopy(intent: Cat21MintIntent): Cat21ConfirmationCopy {
     paragraphs,
     rows: [
       verifyAddressRow('Goes to', intent.recipient),
-      { label: 'Fee rate', value: `${formatFeeRate(intent.feeRate)} sat/vB` },
+      { label: 'Fee rate', value: `${formatFeeRate(intent.feeRate)}${noBreakSpace}sat/vB` },
     ],
     approveButtonLabel: 'Mint cat',
     rejectButtonLabel: 'Cancel',
@@ -113,7 +116,7 @@ function transferCopy(intent: Cat21TransferIntent): Cat21ConfirmationCopy {
     rows: [
       { label: 'Cat', value: formatCatId(intent.catId), title: intent.catId },
       verifyAddressRow('Goes to', intent.recipient),
-      { label: 'Fee rate', value: `${formatFeeRate(intent.feeRate)} sat/vB` },
+      { label: 'Fee rate', value: `${formatFeeRate(intent.feeRate)}${noBreakSpace}sat/vB` },
     ],
     approveButtonLabel: 'Send cat',
     rejectButtonLabel: 'Cancel',
@@ -129,7 +132,7 @@ function createOfferCopy(intent: Cat21CreateOfferIntent): Cat21ConfirmationCopy 
     ],
     rows: [
       { label: 'Cat', value: formatCatId(intent.catId), title: intent.catId },
-      { label: 'Price', value: `${formatSats(intent.priceSats)} sat` },
+      { label: 'Price', value: formatSatAmount(intent.priceSats) },
       verifyAddressRow('Paid to', intent.paymentAddress),
     ],
     approveButtonLabel: 'List cat',
@@ -148,7 +151,7 @@ function acceptOfferCopy(intent: Cat21AcceptOfferIntent): Cat21ConfirmationCopy 
       { label: 'Cat', value: formatCatId(intent.expectedCatId), title: intent.expectedCatId },
       // The price the listing asked. What the offer pays (it may pay more) is
       // the line's "You get" under these rows.
-      { label: 'Price', value: `${formatSats(intent.expectedPriceSats)} sat` },
+      { label: 'Price', value: formatSatAmount(intent.expectedPriceSats) },
     ],
     approveButtonLabel: 'Sell cat',
     rejectButtonLabel: 'Reject offer',
@@ -157,18 +160,18 @@ function acceptOfferCopy(intent: Cat21AcceptOfferIntent): Cat21ConfirmationCopy 
 
 function buyCopy(intent: Cat21BuyIntent): Cat21ConfirmationCopy {
   return {
-    title: `Bid on Cat #${intent.catNumber}`,
+    title: `Bid on Cat${noBreakSpace}#${intent.catNumber}`,
     paragraphs: [
-      `You bid the amount below for Cat #${intent.catNumber}; if the seller accepts, you pay them without being asked again and the cat lands in your wallet.`,
+      `You bid the amount below for Cat${noBreakSpace}#${intent.catNumber}; if the seller accepts, you pay them without being asked again and the cat lands in your wallet.`,
       'Your funds are committed to this bid now. Nothing moves until the seller accepts, and another buyer could outbid you first.',
     ],
     rows: [
       { label: 'Cat', value: `#${intent.catNumber}` },
       // The bid. What the buyer pays in all (bid, the cat's sats, the fee) is
       // the cost line's "You pay" under these rows.
-      { label: 'Price', value: `${formatSats(intent.bidSats)} sat` },
+      { label: 'Price', value: formatSatAmount(intent.bidSats) },
       revealAddressRow("Seller's address", intent.sellerPaymentAddress),
-      { label: 'Fee rate', value: `${formatFeeRate(intent.feeRate)} sat/vB` },
+      { label: 'Fee rate', value: `${formatFeeRate(intent.feeRate)}${noBreakSpace}sat/vB` },
     ],
     approveButtonLabel: 'Place bid',
     rejectButtonLabel: 'Cancel',
@@ -217,24 +220,12 @@ function groupAddress(addr: string): string {
 }
 
 /**
- * Group a sats amount in threes with a space: 21000 -> "21 000".
- * Locale-independent on purpose: a bare `.toLocaleString()` follows the
- * browser locale, so the same value renders "21,000" in en-US but "21.000"
- * in de-DE, and "21.000" reads as twenty-one on a spending prompt. The
- * fixed 'en-US' grouping is rewritten to a space so every browser shows
- * the same thing, as in "21 000 sat".
- */
-/**
  * A fee rate as the person reads it: at most three decimals, the 0.001 sat/vB
  * resolution Core counts fee rates in (sat/kvB), so a computed rate such as
  * 0.30000000000000004 reads 0.3.
  */
 function formatFeeRate(rate: number): string {
   return String(Number(rate.toFixed(3)));
-}
-
-function formatSats(n: number): string {
-  return n.toLocaleString('en-US').replace(/,/gu, ' ');
 }
 
 function formatAddress(addr: string): string {

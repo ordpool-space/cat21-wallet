@@ -1,4 +1,4 @@
-import { CAT21_POSTAGE_SATS } from 'ordpool-sdk/core';
+import { CAT21_POSTAGE_SATS, formatSatAmount } from 'ordpool-sdk/core';
 
 import type { Cat21Intent } from '@background/cat21/types';
 
@@ -120,14 +120,9 @@ export function describeCostLine(
   };
 }
 
-/** Sats with a thin space between thousands, as the dialog rows show them. */
-export function formatCostSats(sats: number): string {
-  return `${sats.toLocaleString('en-US').replace(/,/gu, ' ')} sat`;
-}
-
 /** An amount in sats with its fiat value in brackets, or sats alone without a price. */
 export function formatCostAmount(sats: number, fiat: string | null): string {
-  return fiat == null ? formatCostSats(sats) : `${formatCostSats(sats)} (${fiat})`;
+  return fiat == null ? formatSatAmount(sats) : `${formatSatAmount(sats)} (${fiat})`;
 }
 
 /**
@@ -170,13 +165,13 @@ export function approveLabelWithAmount(
 ): string | null {
   if (intent == null) return null;
   if (proceeds != null) {
-    if ('priceSats' in intent) return `List for ${formatCostSats(proceeds.youGetSats)}`;
-    if ('expectedPriceSats' in intent) return `Accept for ${formatCostSats(proceeds.youGetSats)}`;
+    if ('priceSats' in intent) return `List for ${formatSatAmount(proceeds.youGetSats)}`;
+    if ('expectedPriceSats' in intent) return `Accept for ${formatSatAmount(proceeds.youGetSats)}`;
   }
   if (costLine == null) return null;
-  if ('bidSats' in intent) return `Place bid for ${formatCostSats(costLine.youPaySats)}`;
-  if ('catId' in intent) return `Send cat for ${formatCostSats(costLine.youPaySats)}`;
-  if ('recipient' in intent) return `Mint for ${formatCostSats(costLine.youPaySats)}`;
+  if ('bidSats' in intent) return `Place bid for ${formatSatAmount(costLine.youPaySats)}`;
+  if ('catId' in intent) return `Send cat for ${formatSatAmount(costLine.youPaySats)}`;
+  if ('recipient' in intent) return `Mint for ${formatSatAmount(costLine.youPaySats)}`;
   return null;
 }
 
@@ -196,5 +191,5 @@ export function tipHoldsApprove(
 
 /** The tip as the cost line names it: ", incl. 500 sat tip to bc1qw508…7kv8f3t4". */
 export function costLineTipText(tip: { sats: number; address: string }): string {
-  return `, incl. ${formatCostSats(tip.sats)} tip to ${truncateMiddle(tip.address)}`;
+  return `, incl. ${formatSatAmount(tip.sats)} tip to ${truncateMiddle(tip.address)}`;
 }

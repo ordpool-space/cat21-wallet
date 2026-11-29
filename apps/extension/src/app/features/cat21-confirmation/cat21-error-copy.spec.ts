@@ -162,7 +162,7 @@ describe('humanizeCat21Error', () => {
       )
     ).toBe('Your coins could not be read. Check your connection, then try again.');
     expect(humanizeCat21Error('intent-invariant-violated', 'fee-rate-below-min-relay')).toBe(
-      'The fee rate is below what Bitcoin nodes accept. Use at least 0.1 sat/vB.'
+      'The fee rate is below what Bitcoin nodes accept. Use at least 0.1\u00A0sat/vB.'
     );
   });
 

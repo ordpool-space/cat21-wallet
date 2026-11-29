@@ -1,6 +1,9 @@
 import { useState } from 'react';
 
 import { Flex, styled } from 'leather-styles/jsx';
+import { formatSats } from 'ordpool-sdk/core';
+
+import { noBreakSpace } from '@app/common/no-break-space';
 
 import { type CostLineModel, costLineTipText, formatCostAmount } from './cat21-cost-line.model';
 import { truncateMiddle } from './cat21-funding-notice.model';
@@ -14,7 +17,7 @@ interface Cat21CostLineProps {
 }
 
 function formatVsize(vsize: number): string {
-  return `${vsize.toLocaleString('en-US').replace(/,/gu, ' ')} vB`;
+  return `${formatSats(vsize)}${noBreakSpace}vB`;
 }
 
 /**

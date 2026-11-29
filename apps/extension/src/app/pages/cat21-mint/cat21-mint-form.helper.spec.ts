@@ -90,7 +90,7 @@ describe('validateAndCoerceMintForm', () => {
       });
       expect(result.ok).toBe(false);
       if (!result.ok) {
-        expect(result.errors.feeRate).toBe('Fee rate must be at least 0.1 sat/vB');
+        expect(result.errors.feeRate).toBe('Fee rate must be at least 0.1\u00A0sat/vB');
       }
     });
 
@@ -102,7 +102,7 @@ describe('validateAndCoerceMintForm', () => {
       });
       expect(result.ok).toBe(false);
       if (!result.ok) {
-        expect(result.errors.feeRate).toBe('Fee rate must be at least 0.1 sat/vB');
+        expect(result.errors.feeRate).toBe('Fee rate must be at least 0.1\u00A0sat/vB');
       }
     });
 

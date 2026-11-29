@@ -14,6 +14,8 @@ import {
   namesAssets,
 } from 'ordpool-sdk/core';
 
+import { noBreakSpace } from '@app/common/no-break-space';
+
 /**
  * The funding preview state: the resolved `MintStatus`, plus `not-applicable`
  * (no preview wired), `loading` (simulate in flight), and `error` (scan failed).
@@ -246,7 +248,7 @@ function assetRows(assets: UtxoAssetDetail | null): FundingAssetRow[] {
     rows.push({
       key: `cat-${id}`,
       label: 'Cat',
-      name: number != null ? `Cat #${number}` : truncateMiddle(id),
+      name: number != null ? `Cat${noBreakSpace}#${number}` : truncateMiddle(id),
       title: id,
       linkTxid: txidOfInscriptionId(id),
       linkSat: null,
@@ -257,7 +259,7 @@ function assetRows(assets: UtxoAssetDetail | null): FundingAssetRow[] {
     rows.push({
       key: 'raresat',
       label: 'Rare sat',
-      name: `${rareSat.rarity} · block ${rareSat.block}`,
+      name: `${rareSat.rarity} · block${noBreakSpace}${rareSat.block}`,
       title: null,
       linkTxid: null,
       linkSat: rareSat.sat,

@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router';
 
 import { useQuery } from '@tanstack/react-query';
 import { Flex, styled } from 'leather-styles/jsx';
+import { formatSatAmount } from 'ordpool-sdk/core';
 
 import { getBitcoinExplorerLink } from '@leather.io/features';
 import {
@@ -14,6 +15,7 @@ import { Button } from '@leather.io/ui';
 import { baseCurrencyAmountInQuote, createMoney } from '@leather.io/utils';
 
 import { formatCurrency } from '@app/common/currency-formatter';
+import { noBreakSpace } from '@app/common/no-break-space';
 import { Content } from '@app/components/layout';
 import { makeCat21ConfirmationCopy } from '@app/features/cat21-confirmation/cat21-confirmation-copy';
 import { Cat21ConfirmationDialog } from '@app/features/cat21-confirmation/cat21-confirmation-dialog';
@@ -22,7 +24,6 @@ import {
   approveLabelWithAmount,
   describeCostLine,
   describeProceedsLine,
-  formatCostSats,
   tipHoldsApprove,
 } from '@app/features/cat21-confirmation/cat21-cost-line.model';
 import {
@@ -511,8 +512,8 @@ function Cat21ConfirmRoute() {
         <Flex direction="column" gap="space.05" px="space.05" data-testid="cat21-bid-posted">
           <styled.h1 textStyle="heading.03">Bid posted</styled.h1>
           <styled.p textStyle="body.02">
-            You bid {formatCostSats(bidPosted.bidSats)} for Cat #{bidPosted.catNumber}. The seller
-            can now accept it — you'll pay only if they do.
+            You bid {formatSatAmount(bidPosted.bidSats)} for Cat{noBreakSpace}#{bidPosted.catNumber}
+            . The seller can now accept it — you'll pay only if they do.
           </styled.p>
           <Button
             variant="solid"

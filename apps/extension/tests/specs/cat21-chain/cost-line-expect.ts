@@ -6,11 +6,14 @@ import { type Page, expect } from '@playwright/test';
  */
 const FIXTURE_USD_PER_BTC = 59_273;
 
-/** "1 234 sat ($0.73)" → [1234, 0.73]; the fiat half must be there. */
+/**
+ * "1 234 sat ($0.73)" → [1234, 0.73]; the fiat half must be there. `\s`
+ * accepts the space and the no-break space between digits and unit alike.
+ */
 function parseAmount(text: string): [number, number] {
-  const match = /^([\d ]+) sat \(\$([\d,]+\.\d{2})\)$/u.exec(text.trim());
+  const match = /^([\d\s]+)\ssat\s\(\$([\d,]+\.\d{2})\)$/u.exec(text.trim());
   if (match == null) throw new Error(`not an amount with fiat: ${text}`);
-  return [Number(match[1].replace(/ /gu, '')), Number(match[2].replace(/,/gu, ''))];
+  return [Number(match[1].replace(/\s/gu, '')), Number(match[2].replace(/,/gu, ''))];
 }
 
 /** The dollars `sats` are worth at the fixture's price, in whole cents. */
@@ -31,9 +34,9 @@ export async function expectCostLine(
 ): Promise<void> {
   // The fiat half appears once the price has loaded; wait for it, not only
   // for the line.
-  const withFiat = /^[\d ]+ sat \(\$[\d,]+\.\d{2}\)$/u;
+  const withFiat = /^[\d\s]+\ssat\s\(\$[\d,]+\.\d{2}\)$/u;
   const youPay = page.getByTestId('cat21-cost-you-pay');
-  await expect(youPay).toHaveText(/^You pay [\d ]+ sat \(\$[\d,]+\.\d{2}\)$/u, {
+  await expect(youPay).toHaveText(/^You pay [\d\s]+\ssat\s\(\$[\d,]+\.\d{2}\)$/u, {
     timeout: 30_000,
   });
   const youPayText = (await youPay.textContent()) ?? '';
@@ -43,7 +46,7 @@ export async function expectCostLine(
   await expect(page.getByTestId('cat21-confirmation-approve')).toHaveText(
     `${approveAction} ${totalSats.toLocaleString('en-US').replace(/,/gu, ' ')} sat`
   );
-  await expect(page.getByTestId('cat21-cost-vsize')).toHaveText(/^[1-9][\d ]* vB$/u);
+  await expect(page.getByTestId('cat21-cost-vsize')).toHaveText(/^[1-9][\d\s]*\svB$/u);
 
   await page.getByTestId('cat21-cost-details-toggle').click();
   let sum = 0;
@@ -72,7 +75,9 @@ export async function expectProceedsLine(
   approveAction: string
 ): Promise<void> {
   const youGet = page.getByTestId('cat21-proceeds-you-get');
-  await expect(youGet).toHaveText(/^You get [\d ]+ sat \(\$[\d,]+\.\d{2}\)$/u, { timeout: 30_000 });
+  await expect(youGet).toHaveText(/^You get [\d\s]+\ssat\s\(\$[\d,]+\.\d{2}\)$/u, {
+    timeout: 30_000,
+  });
   const [sats, usd] = parseAmount(((await youGet.textContent()) ?? '').slice('You get '.length));
   expect(sats).toBe(youGetSats);
   expect(usd).toBe(usdAtFixturePrice(sats));

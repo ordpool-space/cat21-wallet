@@ -20,7 +20,7 @@ describe('makeCat21ConfirmationCopy', () => {
           value: 'bc1q w508 d6qe jxtd g4y5 r3za rvar y0c5 xw7k v8f3 t4',
           verify: true,
         },
-        { label: 'Fee rate', value: '5 sat/vB' },
+        { label: 'Fee rate', value: '5\u00A0sat/vB' },
       ]);
     });
 
@@ -71,16 +71,16 @@ describe('makeCat21ConfirmationCopy', () => {
         value: 'bc1q w508 d6qe jxtd g4y5 r3za rvar y0c5 xw7k v8f3 t4',
         verify: true,
       });
-      expect(copy.rows[2]).toEqual({ label: 'Fee rate', value: '5 sat/vB' });
+      expect(copy.rows[2]).toEqual({ label: 'Fee rate', value: '5\u00A0sat/vB' });
     });
   });
 
   describe('fee rate row', () => {
     it.each([
-      [0.30000000000000004, '0.3 sat/vB'],
-      [2.5, '2.5 sat/vB'],
-      [0.1, '0.1 sat/vB'],
-      [5, '5 sat/vB'],
+      [0.30000000000000004, '0.3\u00A0sat/vB'],
+      [2.5, '2.5\u00A0sat/vB'],
+      [0.1, '0.1\u00A0sat/vB'],
+      [5, '5\u00A0sat/vB'],
     ])('shows %s as %s', (feeRate, text) => {
       const copy = makeCat21ConfirmationCopy({
         catId: '98316dcb21daaa221865208fe0323616ee6dd84e6020b78bc6908e914ac03892i0',
@@ -152,7 +152,7 @@ describe('makeCat21ConfirmationCopy', () => {
         feeRate: 5,
         mode: 'manual',
       });
-      expect(copy.title).toBe('Bid on Cat #42');
+      expect(copy.title).toBe('Bid on Cat\u00A0#42');
       expect(copy.approveButtonLabel).toBe('Place bid');
       expect(copy.rows).toEqual([
         { label: 'Cat', value: '#42' },
@@ -164,7 +164,7 @@ describe('makeCat21ConfirmationCopy', () => {
           value: 'bc1qsell…mentaddr',
           reveal: 'bc1q sell erpa ymen tadd r',
         },
-        { label: 'Fee rate', value: '5 sat/vB' },
+        { label: 'Fee rate', value: '5\u00A0sat/vB' },
       ]);
     });
   });

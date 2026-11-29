@@ -3,14 +3,15 @@ import { useLocation, useNavigate } from 'react-router';
 
 import { Form, Formik } from 'formik';
 import { Flex, styled } from 'leather-styles/jsx';
+import { formatSatAmount } from 'ordpool-sdk/core';
 
 import { Button } from '@leather.io/ui';
 
 import { RouteUrls } from '@shared/route-urls';
 
+import { noBreakSpace } from '@app/common/no-break-space';
 import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
-import { formatCostSats } from '@app/features/cat21-confirmation/cat21-cost-line.model';
 
 import { Cat21FormField } from '../cat21-shared/cat21-form-field';
 import {
@@ -110,9 +111,11 @@ export function Cat21BuyPage() {
             borderRadius="sm"
             data-testid="cat21-buy-target-ready"
           >
-            <styled.p textStyle="label.02">Cat #{ready.catNumber}</styled.p>
+            <styled.p textStyle="label.02">
+              Cat{noBreakSpace}#{ready.catNumber}
+            </styled.p>
             {ready.askSats != null ? (
-              <styled.p textStyle="body.02">Asking {formatCostSats(ready.askSats)}</styled.p>
+              <styled.p textStyle="body.02">Asking {formatSatAmount(ready.askSats)}</styled.p>
             ) : (
               <styled.p textStyle="body.02" color="ink.text-subdued">
                 No active listing — you can still bid.

@@ -1,3 +1,4 @@
+import { formatSatAmount } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
 import type { Cat21MintIntent, Cat21TransferIntent } from '@background/cat21/types';
@@ -8,7 +9,6 @@ import {
   describeCostLine,
   describeProceedsLine,
   formatCostAmount,
-  formatCostSats,
   tipHoldsApprove,
 } from './cat21-cost-line.model';
 import type { FundingPickerSource, FundingPreviewState } from './cat21-funding-notice.model';
@@ -172,10 +172,13 @@ describe('formatCostAmount', () => {
   });
 });
 
-describe('formatCostSats', () => {
-  it('groups thousands with a space and names the unit', () => {
-    expect(formatCostSats(3_916)).toBe('3 916 sat');
-    expect(formatCostSats(546)).toBe('546 sat');
+describe('sat amounts come from the SDK formatter', () => {
+  it('formats every amount the cost line and the button show with formatSatAmount', () => {
+    expect(formatCostAmount(3_916, null)).toBe(formatSatAmount(3_916));
+    expect(formatCostAmount(546, '$0.33')).toBe(`${formatSatAmount(546)} ($0.33)`);
+    expect(costLineTipText({ sats: 500, address: ADDR })).toBe(
+      `, incl. ${formatSatAmount(500)} tip to bc1qw508…7kv8f3t4`
+    );
   });
 });
 

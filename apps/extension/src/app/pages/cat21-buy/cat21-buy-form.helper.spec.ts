@@ -95,7 +95,7 @@ describe('validateAndCoerceBuyForm', () => {
     const result = validateAndCoerceBuyForm(args({ feeRate: '0' }));
     expect(result.ok).toBe(false);
     if (result.ok) throw new Error('expected error');
-    expect(result.errors.feeRate).toBe('Fee rate must be at least 0.1 sat/vB');
+    expect(result.errors.feeRate).toBe('Fee rate must be at least 0.1\u00A0sat/vB');
   });
 
   it('accepts the fractional fee rate at the 0.1 sat/vB minimum and rejects just below it', () => {

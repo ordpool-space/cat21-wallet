@@ -5,6 +5,8 @@ import {
   isRelayableFeeRate,
 } from 'ordpool-sdk/core';
 
+import { noBreakSpace } from '@app/common/no-break-space';
+
 /**
  * The operation kinds the wizard's allowlist UI offers. Order is fixed
  * so the rendered checkboxes match the mental model of the pipeline
@@ -157,7 +159,7 @@ export function validateAndCoerceWizardValues(
   function coerceFeeRate(raw: string): number | null {
     const n = Number(raw);
     if (!isRelayableFeeRate(n)) {
-      errors.errors.maxFeeRateSatPerVbyte = `Max fee-rate must be at least ${BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE} sat/vB`;
+      errors.errors.maxFeeRateSatPerVbyte = `Max fee-rate must be at least ${BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE}${noBreakSpace}sat/vB`;
       return null;
     }
     return n;

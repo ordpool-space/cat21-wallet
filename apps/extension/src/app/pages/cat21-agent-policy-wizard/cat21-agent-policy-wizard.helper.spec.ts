@@ -107,7 +107,9 @@ describe('validateAndCoerceWizardValues', () => {
       });
       expect(below.ok).toBe(false);
       if (!below.ok) {
-        expect(below.errors.maxFeeRateSatPerVbyte).toBe('Max fee-rate must be at least 0.1 sat/vB');
+        expect(below.errors.maxFeeRateSatPerVbyte).toBe(
+          'Max fee-rate must be at least 0.1\u00A0sat/vB'
+        );
       }
     });
 

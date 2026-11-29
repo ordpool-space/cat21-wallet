@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router';
 
 import { Form, Formik } from 'formik';
 import { Flex, styled } from 'leather-styles/jsx';
+import { formatSatAmount } from 'ordpool-sdk/core';
 
 import { Button } from '@leather.io/ui';
 
@@ -10,7 +11,6 @@ import { RouteUrls } from '@shared/route-urls';
 
 import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
-import { formatCostSats } from '@app/features/cat21-confirmation/cat21-cost-line.model';
 
 import { Cat21FormField } from '../cat21-shared/cat21-form-field';
 import {
@@ -93,7 +93,7 @@ export function Cat21CreateOfferPage() {
                   data-testid="cat21-already-listed"
                 >
                   <styled.p textStyle="label.02">
-                    Currently listed for {formatCostSats(listing.view.askSats)}
+                    Currently listed for {formatSatAmount(listing.view.askSats)}
                   </styled.p>
                   <Button
                     variant="outline"

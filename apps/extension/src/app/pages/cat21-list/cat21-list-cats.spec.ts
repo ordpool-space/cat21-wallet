@@ -29,8 +29,8 @@ describe('mergeAccountCats', () => {
 
 describe('catCardHeading', () => {
   it('names a cat by its number, and only by the number cat21-ord reported', () => {
-    expect(catCardHeading(0)).toBe('Cat #0');
-    expect(catCardHeading(1_234)).toBe('Cat #1234');
+    expect(catCardHeading(0)).toBe('Cat\u00A0#0');
+    expect(catCardHeading(1_234)).toBe('Cat\u00A0#1234');
     // Not loaded or not reachable: no number, never a guessed one.
     expect(catCardHeading(null)).toBe('Cat');
   });

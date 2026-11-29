@@ -1,5 +1,6 @@
 import { BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE, isRelayableFeeRate } from 'ordpool-sdk/core';
 
+import { noBreakSpace } from '@app/common/no-break-space';
 import type { Cat21MintIntent } from '@background/cat21/types';
 
 /**
@@ -69,7 +70,7 @@ export function validateAndCoerceMintForm(values: Cat21MintFormValues): Cat21Min
   const feeRate = Number(values.feeRate);
   let feeRateValid = true;
   if (!isRelayableFeeRate(feeRate)) {
-    errors.errors.feeRate = `Fee rate must be at least ${BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE} sat/vB`;
+    errors.errors.feeRate = `Fee rate must be at least ${BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE}${noBreakSpace}sat/vB`;
     feeRateValid = false;
   }
 

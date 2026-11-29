@@ -290,7 +290,7 @@ describe('describeFundingNotice', () => {
     if (model.kind !== 'assets') throw new Error('expected assets');
     expect(model.rows[0]).toMatchObject({
       label: 'Cat',
-      name: 'Cat #1234',
+      name: 'Cat\u00A0#1234',
       linkTxid: 'cd'.repeat(32),
     });
   });

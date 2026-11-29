@@ -76,7 +76,7 @@ describe('validateAndCoerceCreateOfferForm', () => {
       });
       expect(result.ok).toBe(false);
       if (!result.ok)
-        expect(result.errors.priceSats).toBe('Price must be at least 546 sat (postage floor)');
+        expect(result.errors.priceSats).toBe('Price must be at least 546\u00A0sat (postage floor)');
     });
 
     it('rejects a fractional price', () => {
