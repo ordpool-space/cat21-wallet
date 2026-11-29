@@ -33,7 +33,8 @@ export function Cat21CostLine({ model, fiat, onChangeCoin }: Cat21CostLineProps)
     <Flex direction="column" gap="space.02" data-testid="cat21-cost-line">
       <Flex justifyContent="space-between" alignItems="baseline" gap="space.03">
         <styled.span textStyle="label.01" data-testid="cat21-cost-you-pay">
-          You pay {formatCostAmount(model.youPaySats, fiat(model.youPaySats))}
+          You pay{noBreakSpace}
+          {formatCostAmount(model.youPaySats, fiat(model.youPaySats))}
           {model.tip == null ? null : (
             <styled.span title={model.tip.address} data-testid="cat21-cost-tip">
               {costLineTipText(model.tip)}
@@ -102,7 +103,8 @@ export function Cat21CostLine({ model, fiat, onChangeCoin }: Cat21CostLineProps)
             </Flex>
           </Flex>
           <styled.span textStyle="caption.01" color="ink.text-subdued">
-            Size {formatVsize(model.vsize)}
+            Size{noBreakSpace}
+            {formatVsize(model.vsize)}
           </styled.span>
         </Flex>
       ) : null}

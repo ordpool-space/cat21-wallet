@@ -56,7 +56,7 @@ describe('resolveListingBundle', () => {
     const result = await resolveListingBundle(ord, { catId: HEADLINE_ID, sellerUtxo: SELLER_UTXO });
 
     expect(result).toEqual({ headlineNumber: 42, bundleCatNumbers: [42, 100] });
-    // The sibling id — a STRING like "<txid>i0" — is forwarded verbatim, never
+    // The sibling id (a STRING like "<txid>i0") is forwarded verbatim, never
     // coerced to a number. This is the getCatsAtOutput guard.
     expect(fetchCat21).toHaveBeenCalledWith(SIBLING_ID);
     expect(typeof fetchCat21.mock.calls[fetchCat21.mock.calls.length - 1][0]).toBe('string');

@@ -9,7 +9,7 @@
  * and `unlistCat21` (session-authed DELETE).
  *
  * Uses the shared `useCat21SessionSigner` so the unlist DELETE reuses
- * the same cached 24 h session token as publishing — no extra
+ * the same cached 24 h session token as publishing, no extra
  * signature prompt when the seller already listed in this window.
  */
 import { useCallback, useEffect, useState } from 'react';

@@ -70,6 +70,9 @@ const OTHER_ADDR = addressOf(btc.p2wpkh(dummyPublicKey, btc.NETWORK));
 const CAT_ID = `${'01'.repeat(32)}i0`;
 const INSCRIPTION_ID = `${'ab'.repeat(32)}i0`;
 
+/** The SDK card's fee/outpoint separator, as in cat21-funding-notice.model.spec.ts. */
+const sdkCardSeparator = ` ${String.fromCharCode(0xb7)} `;
+
 /** A coin carrying a NAMED inscription, in the production port's object form. */
 const NAMED: UtxoClassification = {
   verdict: 'has-assets',
@@ -335,7 +338,7 @@ describe('simulateFundingPreview', () => {
         outpoint: outpointOf(small),
         amountLabel: '30 000 sat',
         badge: 'Recommended',
-        metaLine: `Fee ${feeOf(small)} · aaaaaaaa…aaaaaaaa:0`,
+        metaLine: `Fee ${feeOf(small)}${sdkCardSeparator}aaaaaaaa…aaaaaaaa:0`,
         outpointTitle: outpointOf(small),
         contentLines: [{ text: 'Plain bitcoin', title: null, href: null }],
         disabledReason: null,
@@ -350,7 +353,7 @@ describe('simulateFundingPreview', () => {
       card: {
         amountLabel: '100 000 sat',
         badge: null,
-        metaLine: `Fee ${feeOf(large)} · bbbbbbbb…bbbbbbbb:0`,
+        metaLine: `Fee ${feeOf(large)}${sdkCardSeparator}bbbbbbbb…bbbbbbbb:0`,
         picked: false,
       },
       pickable: true,

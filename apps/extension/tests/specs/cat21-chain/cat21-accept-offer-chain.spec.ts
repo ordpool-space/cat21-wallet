@@ -146,7 +146,10 @@ test.describe('CAT-21 accept offer (regtest chain truth)', () => {
     await expectProceedsLine(page, PRICE_SATS, 'Accept for');
     await page.getByTestId('cat21-proceeds-details-toggle').click();
     await expect(page.getByTestId('cat21-proceeds-cat-sats')).toHaveText(
-      new RegExp(`^${catValue.toLocaleString('en-US').replace(/,/gu, ' ')} sat \\(\\$`, 'u')
+      new RegExp(
+        `^${catValue.toLocaleString('en-US').replace(/,/gu, '[ \\u00A0]')}[ \\u00A0]sat \\(\\$`,
+        'u'
+      )
     );
     fs.mkdirSync(OUT_DIR, { recursive: true });
     await page.screenshot({

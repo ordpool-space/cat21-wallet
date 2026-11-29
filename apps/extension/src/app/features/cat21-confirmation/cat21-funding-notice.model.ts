@@ -170,6 +170,11 @@ const ASSET_NOTICE_INTRO =
 const ASSETS_BLOCKED_INTRO =
   'No plain Bitcoin coin covers this action. Every coin that does carries assets, and this wallet keeps assets and payments on one address, so none is spent unless you pick one in the list below. Or send plain Bitcoin to the address and try again.';
 
+/** "uncommon" -> "Uncommon": ord's rarity names are lowercase. */
+function capitalize(word: string): string {
+  return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
 /** Head…tail so a 64-hex id fits one popup line while staying recognisable. */
 export function truncateMiddle(value: string, head = 8, tail = 8): string {
   if (value.length <= head + tail + 1) return value;
@@ -259,7 +264,8 @@ function assetRows(assets: UtxoAssetDetail | null): FundingAssetRow[] {
     rows.push({
       key: 'raresat',
       label: 'Rare sat',
-      name: `${rareSat.rarity} · block${noBreakSpace}${rareSat.block}`,
+      // The family wording (FORM-CONCEPT "The notice box"): "Uncommon sat from block 73".
+      name: `${capitalize(rareSat.rarity)} sat from block${noBreakSpace}${rareSat.block}`,
       title: null,
       linkTxid: null,
       linkSat: rareSat.sat,

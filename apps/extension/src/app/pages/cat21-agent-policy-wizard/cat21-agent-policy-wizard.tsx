@@ -38,7 +38,7 @@ const OPERATION_LABELS: Record<AgentActionKind, string> = {
  * Cat21 agent-policy wizard (iter 10c).
  *
  * Lets the user configure or re-configure the per-account `AgentPolicy`
- * that gates Path 3 (YOLO / agent mode — see CLAUDE.md). The wizard
+ * that gates Path 3 (YOLO / agent mode, see CLAUDE.md). The wizard
  * lands at `RouteUrls.Cat21AgentPolicy` (registered in routes.tsx in a
  * later slice); for now the component is mountable from
  * the settings page once the route entry lands.

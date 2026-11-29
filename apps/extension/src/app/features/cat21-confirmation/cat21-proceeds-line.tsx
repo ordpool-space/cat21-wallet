@@ -2,6 +2,8 @@ import { useState } from 'react';
 
 import { Flex, styled } from 'leather-styles/jsx';
 
+import { noBreakSpace } from '@app/common/no-break-space';
+
 import { type ProceedsLineModel, formatCostAmount } from './cat21-cost-line.model';
 
 interface Cat21ProceedsLineProps {
@@ -20,7 +22,8 @@ export function Cat21ProceedsLine({ model, fiat }: Cat21ProceedsLineProps) {
   return (
     <Flex direction="column" gap="space.02" data-testid="cat21-proceeds-line">
       <styled.span textStyle="label.01" data-testid="cat21-proceeds-you-get">
-        You get {formatCostAmount(model.youGetSats, fiat(model.youGetSats))}
+        You get{noBreakSpace}
+        {formatCostAmount(model.youGetSats, fiat(model.youGetSats))}
       </styled.span>
       {model.catSats == null ? null : (
         <>

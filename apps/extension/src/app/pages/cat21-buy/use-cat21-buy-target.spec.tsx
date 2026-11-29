@@ -3,7 +3,7 @@
  * Behaviour spec for `useCat21BuyTarget`. The load-bearing rules it encodes:
  *
  *   - The ask price and seller payout address come from the shared LINK first,
- *     then fall back to the Bazaar listing — NEVER from an on-chain owner lookup
+ *     then fall back to the Bazaar listing, NEVER from an on-chain owner lookup
  *     (payment-address-provenance HARD RULE). This spec pins that precedence:
  *     when a link value and a listing value disagree, the link wins.
  *   - cat21-ord not knowing the number is `not-found`, not an error.
@@ -90,7 +90,7 @@ describe('useCat21BuyTarget', () => {
 
     await waitFor(() => expect(result.current.view.step).toBe('ready'));
     if (result.current.view.step !== 'ready') throw new Error('narrowing');
-    // Link wins on both — the value the seller pinned in the shared link.
+    // Link wins on both: the value the seller pinned in the shared link.
     expect(result.current.view.askSats).toBe(21_000);
     expect(result.current.view.sellerPaymentAddress).toBe('bc1qfromlink');
   });

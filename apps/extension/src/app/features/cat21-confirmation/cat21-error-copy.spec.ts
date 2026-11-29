@@ -262,7 +262,7 @@ describe('humanizeCat21Error', () => {
       'transport-not-trusted-for-autonomous',
       'wiring-pending',
       'wrong-price',
-      // Unlisted reasons — the real risk (a lookup + guard can both pass while
+      // Unlisted reasons: the real risk (a lookup + guard can both pass while
       // the FALLBACK is the thing that leaks). Including these makes the
       // fallback path itself subject to the no-raw-code guard: mutating the
       // fallback to `return reason` turns this red on exactly these rows.

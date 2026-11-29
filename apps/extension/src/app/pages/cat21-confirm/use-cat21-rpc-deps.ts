@@ -54,43 +54,43 @@ import { resolveCatFundingUtxo } from './resolve-cat-funding-utxo';
 
 /**
  * Build the popup-side `Cat21RpcDeps` for `Cat21RpcService`. Every
- * dep on the interface now has a real wiring chain — the popup runs
+ * dep on the interface has a real wiring chain: the popup runs
  * the full mint / transfer / create-offer / accept-offer pipelines
  * against Leather's keychain + electrs + mempool layers.
  *
  * Wired deps:
- *   - `getAccountContext()` — current account's native-segwit address
+ *   - `getAccountContext()`: current account's native-segwit address
  *     (index 0) and the active network's mainnet/testnet flag
- *   - `agentMode.enabled` — reads the per-account policy from the store
- *   - `evaluateAgentPolicy(intent)` — `makeAgentPolicyDeps` factory from
+ *   - `agentMode.enabled`: reads the per-account policy from the store
+ *   - `evaluateAgentPolicy(intent)`: `makeAgentPolicyDeps` factory from
  *     iter 10
- *   - `recordSpend(sats)` — dispatches `incrementSpentToday` so the
+ *   - `recordSpend(sats)`: dispatches `incrementSpentToday` so the
  *     daily cap survives across messages
- *   - `validateBuyOfferPsbt(args)` — pure SDK call; the deps arg shape
+ *   - `validateBuyOfferPsbt(args)`: pure SDK call; the deps arg shape
  *     mirrors the SDK input one-to-one, only the network string ↔ enum
  *     translation is local
- *   - `broadcast(signedTxHex)` — re-derives the weight from the hex, then
+ *   - `broadcast(signedTxHex)`: re-derives the weight from the hex, then
  *     SDK's `broadcastCat21` decides mempool-vs-slipstream by weight;
  *     mempool path goes through Leather's existing
  *     `transactionsApi.broadcastTransaction`
- *   - `spendableUtxos(address)` — the native-segwit spendable bucket as a
+ *   - `spendableUtxos(address)`: the native-segwit spendable bucket as a
  *     `CoreFundingUtxo[]`; the SDK core selects + fees over it
- *   - `classifyOutpoint(outpoint)` — four-class funding-safety scan via the
+ *   - `classifyOutpoint(outpoint)`: four-class funding-safety scan via the
  *     SDK's `classifyOutpoint` (full ord for inscriptions + runes + rare sats,
  *     cat21-ord for cats); rejects on scan failure (core treats it as not-auto)
- *   - `resolveCatUtxo(catId)` — synchronous lookup against a React-
+ *   - `resolveCatUtxo(catId)`: synchronous lookup against a React-
  *     Query-cached `/cat/<id>` response that the popup pre-fetches via
  *     the `catIdHint` argument. Maps the OrdCat21 to a
  *     `Cat21TransferCatInput` via `resolveCatFundingUtxo`, PRESERVING
- *     the cat's real UTXO `value` (a cat is not always 546 — SDK HARD
+ *     the cat's real UTXO `value` (a cat is not always 546, SDK HARD
  *     RULE), with `txid`/`vout` parsed out of `satpoint` and
  *     `scriptPubKey` decoded from the cat's current `address`.
- *   - `confirmListingPublication()` — resolves immediately. The popup
+ *   - `confirmListingPublication()`: resolves immediately. The popup
  *     IS the user's listing-publish consent: the dialog they clicked
  *     to land here already named the cat, the price, and the seller
  *     payment address. A second prompt would be pure ceremony in
  *     Path 2; in Path 3 the service skips this callback entirely.
- *   - `signWithConfirmation` / `signSilently` — both route to Leather's
+ *   - `signWithConfirmation` / `signSilently`: both route to Leather's
  *     `useSignBitcoinTx()` for software wallets, `ledgerNavigate` for
  *     Ledger. `'all' | number[]` input-indexes map to its
  *     `undefined | number[]` convention. Signed tx is finalised then
@@ -112,7 +112,7 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
   const dispatch = useAppDispatch();
   const currentAccount = useCurrentAccountId();
   const paymentAddress = useNativeSegwitAccountIndexAddressIndexZero(currentAccount);
-  // Ordinals (taproot) address — where a bought cat lands (buy flow).
+  // Ordinals (taproot) address: where a bought cat lands (buy flow).
   // Resolved render-safe (no throw): a missing taproot payer leaves it
   // empty. Buy and transfer then deny with a typed reason, and the funding
   // topology (resolveWalletFundingTopology) fails closed to one-address.
@@ -157,7 +157,7 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
   const signBip322Ref = useRef(signBip322);
   signBip322Ref.current = signBip322;
   // A buy-offer PSBT arrives with the seller's cat input (input 0) carrying
-  // only its witnessUtxo — the buyer who built it cannot know the seller's
+  // only its witnessUtxo; the buyer who built it cannot know the seller's
   // taproot internal key, so a taproot cat input has no `tapInternalKey`. The
   // software signer can't key-path-sign (and finalize) without it. Inject the
   // wallet's own internal key for any bare taproot input before signing, the
@@ -250,7 +250,7 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
       },
       // The account's spendable (non-cat) native-segwit bucket as a plain
       // list. The SDK core does its own content-checked selection + fee
-      // over this — the wallet no longer size-heuristic-picks. Native
+      // over this; the wallet picks no coin of its own. Native
       // segwit needs no `transactionHex` (witnessUtxo suffices).
       // Read fresh at every pick, the preview's and the click's: a coin spent
       // since the dialog opened (another dialog's broadcast) is then gone from
@@ -262,7 +262,7 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
         const utxos = await readFreshUtxosRef.current();
         return utxos.available.map(u => ({ txid: u.txid, vout: u.vout, value: u.value }));
       },
-      // Four-class funding-safety scan — the last line of defence in autonomous
+      // Four-class funding-safety scan, the last line of defence in autonomous
       // mode (no confirmation dialog). The SDK's `classifyOutpoint` merges the
       // full ord (inscriptions + runes + rare sats) and cat21-ord (cats); a
       // non-2xx from either REJECTS (the core then never auto-picks the coin).
@@ -289,7 +289,7 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
       //     before the cat fetch returned),
       //   - the query errored,
       //   - the helper rejects the cat (no address / no value / bad
-      //     satpoint) — see resolve-cat-funding-utxo.ts.
+      //     satpoint); see resolve-cat-funding-utxo.ts.
       resolveCatUtxo: catId => {
         if (catIdHint == null || catId !== catIdHint) {
           throw new Error(
@@ -301,7 +301,7 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
         return resolveCatFundingUtxo(catQuery.data, networkLabel);
       },
       // The popup dialog the user clicked Confirm on already states
-      // the cat, price, and payment address — it IS the consent. No
+      // the cat, price, and payment address: it IS the consent. No
       // second prompt; resolve immediately so the service moves on
       // to building the listing. Autonomous mode skips the callback
       // upstream in cat21-rpc.service.ts.
@@ -312,7 +312,7 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
       // multi-step Ledger flow per `whenWallet({ software, ledger })`.
       //
       // In popup context, the user already approved at the parent
-      // dialog level, so the two paths converge — `signWithConfirmation`
+      // dialog level, so the two paths converge: `signWithConfirmation`
       // doesn't show an extra prompt and `signSilently` doesn't need
       // to skip one. The mode-resolver still gates which one the
       // service picks: the popup transport forces `'manual'`, so
@@ -343,7 +343,7 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
       },
       // Buy-offer signer: signs ONLY the buyer's funding inputs
       // (`inputIndexes` = 1..N) and returns the half-signed PSBT bytes
-      // WITHOUT finalizing — input 0 (the seller's cat) stays unsigned
+      // WITHOUT finalizing: input 0 (the seller's cat) stays unsigned
       // for the seller to sign at accept time. `toPSBT()` serialises the
       // buyer's partial signatures; the seller loads it, signs input 0,
       // finalises, broadcasts.

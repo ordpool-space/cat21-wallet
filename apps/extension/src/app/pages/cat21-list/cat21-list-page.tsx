@@ -24,7 +24,7 @@ import { catCardHeading, mergeAccountCats } from './cat21-list-cats';
  * pages with `prefilledCatId` (and `prefilledPaymentAddress` for
  * Create-Offer) in `location.state`.
  *
- * Read-only at this layer — all mutating flows still route through
+ * Read-only at this layer: all mutating flows still route through
  * the existing form → confirm → SDK-gate → sign → broadcast pipeline.
  *
  * Each card leads with the cat's image (drawn locally from the cat's

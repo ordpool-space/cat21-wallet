@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 /**
  * The dialog component (`cat21-confirmation-dialog.tsx`) is a thin
  * presentational shell over `Cat21ConfirmationCopy`. We don't mount it
- * here — react-testing-library + jsdom adds 5-10s of test cost for
+ * here: react-testing-library + jsdom adds 5-10s of test cost for
  * each render, and the dialog has no business logic to test (the copy
  * derivation is already covered by `cat21-confirmation-copy.spec.ts`).
  *
@@ -57,8 +57,8 @@ describe('cat21-confirmation-dialog (structural contract)', () => {
     // full and wrap, so address poisoning (which forges only the head and
     // tail) can't hide the swapped middle behind a right-aligned truncation.
     // The dialog branches on `row.verify` and renders that value with word
-    // wrapping. Removing the branch — folding verify rows back into the
-    // `textAlign="right"` path — makes this red.
+    // wrapping. Removing the branch (folding verify rows back into the
+    // `textAlign="right"` path) makes this red.
     expect(src).toMatch(/row\.verify/);
     expect(src).toMatch(/wordBreak/);
   });
@@ -86,8 +86,8 @@ describe('cat21-confirmation-dialog (structural contract)', () => {
     // the primary action must not read as a confident solid "go". Its variant
     // flips to outline in either case. On an ERROR it stays enabled (retry can
     // succeed once the block clears); a FUNDING block additionally disables it
-    // (see the disabled assertion below). Removing the conditional — hardcoding
-    // variant="solid" — makes this red.
+    // (see the disabled assertion below). Removing the conditional (hardcoding
+    // variant="solid") makes this red.
     const approveBlock =
       src.match(/[\s\S]{0,400}data-testid="cat21-confirmation-approve"/u)?.[0] ?? '';
     expect(approveBlock).toMatch(
@@ -101,7 +101,7 @@ describe('cat21-confirmation-dialog (structural contract)', () => {
     );
     // Approve honours `isSubmitting` (double-click guard) AND `approveDisabled`
     // (funding can't proceed: insufficient funds / a coin couldn't be content-
-    // checked). Reject must NOT honour `approveDisabled` — a user must always be
+    // checked). Reject must NOT honour `approveDisabled`: a user must always be
     // able to back out of a blocked action. Walk backwards from each testid to
     // the enclosing <Button ...>.
     const approveBlock =

@@ -18,7 +18,7 @@ import { DEFAULT_MINT_FORM_VALUES, validateAndCoerceMintForm } from './cat21-min
  * Manual Mint form (iter 13c). Lets a wallet user start a CAT-21
  * mint without going through cat21.space or an MCP agent. Submit
  * navigates to `RouteUrls.Cat21MintConfirm` with the parsed intent
- * in `location.state.intent` — the confirm route runs the SDK gate,
+ * in `location.state.intent`; the confirm route runs the SDK gate,
  * builds the PSBT, opens the Cat21-themed confirm dialog, and on
  * approval signs + broadcasts.
  *

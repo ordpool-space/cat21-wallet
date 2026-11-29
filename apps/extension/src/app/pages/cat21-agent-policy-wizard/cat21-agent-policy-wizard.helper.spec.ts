@@ -238,7 +238,7 @@ describe('coerceAllowedOperations', () => {
   });
 });
 
-describe('validateAndCoerceWizardValues — allowedOperations', () => {
+describe('validateAndCoerceWizardValues: allowedOperations', () => {
   it('default wizard values (all four checked) produce a policy without allowedOperations field', () => {
     const result = validateAndCoerceWizardValues(DEFAULT_WIZARD_VALUES);
     expect(result.ok).toBe(true);

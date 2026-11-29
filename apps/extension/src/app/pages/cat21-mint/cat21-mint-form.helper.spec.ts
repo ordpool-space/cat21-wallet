@@ -155,7 +155,7 @@ describe('validateAndCoerceMintForm', () => {
   });
 
   describe('default values', () => {
-    it('default values produce an error (empty recipient) — user must type one', () => {
+    it('default values produce an error (empty recipient); the user must type one', () => {
       const result = validateAndCoerceMintForm(DEFAULT_MINT_FORM_VALUES);
       expect(result.ok).toBe(false);
     });

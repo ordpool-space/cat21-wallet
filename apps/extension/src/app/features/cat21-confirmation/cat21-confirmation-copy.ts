@@ -21,7 +21,7 @@ import type {
  *
  * Why split this out from the React component:
  *   - the logic is the testable risk surface (wrong title, wrong cap
- *     number, wrong recipient address) — easy to unit-test without
+ *     number, wrong recipient address), easy to unit-test without
  *     mounting a tree
  *   - the five dialog variants (mint / transfer / create-offer /
  *     accept-offer / buy) collapse to a single switch over the intent's
@@ -47,12 +47,12 @@ export interface Cat21ConfirmationCopy {
    *
    * Addresses split by COMPARABILITY, which is what actually defends against
    * poisoning (§7.14 / §7.19):
-   *   - `verify` — a destination the person CHOSE or that is their OWN
+   *   - `verify`: a destination the person CHOSE or that is their OWN
    *     (mint / transfer recipient, offer payout). They can compare it to
    *     what they intended, so it renders in FULL, space-grouped, never
-   *     truncated — a forgery that matches only the head and tail is then
+   *     truncated, so a forgery that matches only the head and tail is then
    *     visible. `value` is the full grouped address.
-   *   - `reveal` — a counterparty address that arrived from an offer
+   *   - `reveal`: a counterparty address that arrived from an offer
    *     (buy's seller payout). The person has nothing to compare it
    *     against, and the bytes are sighash-committed, so full display buys
    *     little; it renders truncated with `value`, and `reveal` holds the
@@ -234,7 +234,7 @@ function formatAddress(addr: string): string {
 }
 
 function formatCatId(catId: string): string {
-  // `{txid}i{index}` — show first 8 chars of txid + index suffix.
+  // `{txid}i{index}`: show first 8 chars of txid + index suffix.
   const iIdx = catId.lastIndexOf('i');
   if (iIdx <= 0 || iIdx === catId.length - 1) return formatAddress(catId);
   const txid = catId.slice(0, iIdx);

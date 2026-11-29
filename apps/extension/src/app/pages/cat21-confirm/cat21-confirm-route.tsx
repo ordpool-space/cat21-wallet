@@ -94,7 +94,7 @@ import { useFreshFundingUtxos } from './use-fresh-funding-utxos';
  *     port to the MCP agent. Storage is cleared on completion.
  *
  *     The popup may briefly flash visible for the user; that's by
- *     design — Chrome lets the user see (and intercept) any
+ *     design: Chrome lets the user see (and intercept) any
  *     keychain-touching operation an agent triggers. The keychain
  *     itself requires the wallet to be unlocked, so a sleeping
  *     wallet rejects autonomous calls before any signature happens.
@@ -180,7 +180,7 @@ function Cat21ConfirmRoute() {
   // that query is still loading, so the single-shot autoconfirm must WAIT for it
   // instead of firing on the still-empty set and false-rejecting a fundable
   // action as "insufficient funds". createOffer + acceptOffer take no funding,
-  // so they are not gated on it. (Same React-Query cache key as the deps hook —
+  // so they are not gated on it. (Same React-Query cache key as the deps hook;
   // this second call dedupes, no extra fetch.) The dialog reads the set fresh
   // when it opens and counts as loading until that read is in
   // (`useFreshFundingUtxos`), so it never funds from a set cached before the
@@ -209,7 +209,7 @@ function Cat21ConfirmRoute() {
   // `/cat/<id>` fetch keyed on `catIdHint`. On a cold NMH boot that fetch may
   // not have landed when the funding gate opens, so a funding-gated autoconfirm
   // would fire early and the service would reject with `cat-data-not-loaded`.
-  // WAIT for it too (same query key as the deps hook — this dedupes, no extra
+  // WAIT for it too (same query key as the deps hook; this dedupes, no extra
   // fetch). Intents with no cat (mint) pass `catIdHint === undefined`, are not
   // enabled, and skip the gate.
   const catQuery = useQuery({
@@ -278,7 +278,7 @@ function Cat21ConfirmRoute() {
 
   // Path 3 finalisation: post the rpc result onto the result bus so
   // the NMH listener's `subscribeToCat21Result` resolves; then clear
-  // the storage entry (defence in depth — the relay's `finally` also
+  // the storage entry (defence in depth: the relay's `finally` also
   // clears, but if the popup was killed mid-flight we still clean up).
   async function finalisePath3(requestId: string, result: Cat21RpcResult): Promise<void> {
     await postCat21Result(msg => chrome.runtime.sendMessage(msg), requestId, result);
@@ -307,7 +307,7 @@ function Cat21ConfirmRoute() {
   // just-validated listing is published to the Bazaar and the popup
   // renders the publish state machine (resolving → signing-session →
   // posting → success | error). Path 3 keeps the return-the-payload
-  // contract — the agent forwards the listing itself.
+  // contract: the agent forwards the listing itself.
   function confirm(action: DeclaredCat21Intent) {
     setIsSubmitting(true);
     setError(null);
@@ -368,7 +368,7 @@ function Cat21ConfirmRoute() {
   // (policy refused / agent-mode off), and either outcome is what
   // gets posted back to the agent.
   //
-  // The dep array reads `urlRequest.status` only — the `transport`
+  // The dep array reads `urlRequest.status` only; the `transport`
   // field exists only on the `'ready'` variant of the union, so we
   // narrow inside the body and use `transport` (already narrowed
   // above) which TypeScript can index safely.
@@ -397,7 +397,7 @@ function Cat21ConfirmRoute() {
     // human-confirm dialog below (see `mayAutoConfirm`).
     if (!mayAutoConfirm(urlRequest)) return;
     if (autoConfirmedRef.current) return;
-    // Audit H1 — locked-wallet gate. Never let the autoconfirm reach a service
+    // Audit H1: locked-wallet gate. Never let the autoconfirm reach a service
     // call (and therefore any keychain access) while the wallet is not unlocked.
     if (!isWalletUnlocked) {
       // But a fresh popup boot derives the in-memory key ASYNC from the session
@@ -498,13 +498,13 @@ function Cat21ConfirmRoute() {
     );
   }
 
-  // Bazaar publish in flight or settled — replaces the confirmation
+  // Bazaar publish in flight or settled: replaces the confirmation
   // dialog once the createOffer gate has succeeded (Path 2 only).
   if (bazaar.state.step !== 'idle') {
     return <Cat21BazaarPublishStatus state={bazaar.state} onClose={() => void navigate(-1)} />;
   }
 
-  // Bid posted (Path 2 buy success) — the service already published the
+  // Bid posted (Path 2 buy success): the service already published the
   // bid to the Bazaar. Acknowledge and let the buyer close.
   if (bidPosted) {
     return (
@@ -512,8 +512,9 @@ function Cat21ConfirmRoute() {
         <Flex direction="column" gap="space.05" px="space.05" data-testid="cat21-bid-posted">
           <styled.h1 textStyle="heading.03">Bid posted</styled.h1>
           <styled.p textStyle="body.02">
-            You bid {formatSatAmount(bidPosted.bidSats)} for Cat{noBreakSpace}#{bidPosted.catNumber}
-            . The seller can now accept it — you'll pay only if they do.
+            You bid{noBreakSpace}
+            {formatSatAmount(bidPosted.bidSats)} for Cat{noBreakSpace}#{bidPosted.catNumber}. The
+            seller can now accept it. You'll pay only if they do.
           </styled.p>
           <Button
             variant="solid"

@@ -21,7 +21,7 @@ import {
 
 /**
  * `describeFundingNotice` + `isApproveBlocked` are the pure decision behind the
- * funding-safety notice AND the CTA gate — the single most safety-relevant
+ * funding-safety notice AND the CTA gate, the single most safety-relevant
  * branch in the manual cat flow. Deriving both from ONE model is what stops the
  * notice and the button from disagreeing. Each case is mutation-checkable here
  * without a render harness:
@@ -46,6 +46,13 @@ const empty: UtxoAssetDetail = {
 };
 
 const INSCRIPTION_ID = `${'ab'.repeat(32)}i0`;
+
+/**
+ * The separator the SDK's coin card puts between the fee and the outpoint
+ * (`coinCardView().metaLine`), written as an escape: the cat21 folders carry no
+ * middle dot of their own (`cat21-typography.spec.ts`).
+ */
+const sdkCardSeparator = ` ${String.fromCharCode(0xb7)} `;
 
 /** A preview whose picker has nothing to list: the notice tests do not read it. */
 const NO_PICKER: FundingPickerSource = {
@@ -108,7 +115,7 @@ describe('describeFundingNotice', () => {
     expect(isApproveBlocked(model)).toBe(true);
   });
 
-  it('HOLDS the CTA on expert-required (a scan miss — contents unknown)', () => {
+  it('HOLDS the CTA on expert-required (a scan miss, contents unknown)', () => {
     const model = describeFundingNotice({
       status: 'expert-required',
       assets: null,
@@ -216,7 +223,7 @@ describe('describeFundingNotice', () => {
   });
 
   it('shows "add funds" on insufficient but LEAVES the CTA live (no coin to lose)', () => {
-    // There is provably no covering coin, so a click cannot lose an asset — the
+    // There is provably no covering coin, so a click cannot lose an asset: the
     // service blocks it, and a cap violation (checked before funding) surfaces
     // first. Disabling here would hide that more-actionable message AND break the
     // real-extension caps-manual-rejection proof, which clicks Approve on an
@@ -309,8 +316,7 @@ describe('describeFundingNotice', () => {
     );
     if (model.kind !== 'assets') throw new Error('expected assets');
     expect(model.rows[0].label).toBe('Rare sat');
-    expect(model.rows[0].name).toContain('uncommon');
-    expect(model.rows[0].name).toContain('840000');
+    expect(model.rows[0].name).toBe('Uncommon sat from block\u00A0840000');
     expect(model.rows[0].linkTxid).toBeNull();
     expect(model.rows[0].linkSat).toBe('123456');
   });
@@ -520,7 +526,7 @@ describe('describeFundingPicker', () => {
           outpoint: `${CLEAN.txid}:0`,
           amountLabel: '40 000 sat',
           badge: 'Recommended',
-          metaLine: 'Fee 1 234 sat · 11111111…11111111:0',
+          metaLine: `Fee 1 234 sat${sdkCardSeparator}11111111…11111111:0`,
           outpointTitle: `${CLEAN.txid}:0`,
           contentLines: [{ text: 'Plain bitcoin', title: null, href: null }],
           disabledReason: null,
@@ -536,7 +542,7 @@ describe('describeFundingPicker', () => {
           outpoint: `${NAMED_COIN.txid}:2`,
           amountLabel: '70 000 sat',
           badge: null,
-          metaLine: 'Fee 1 300 sat · 33333333…33333333:2',
+          metaLine: `Fee 1 300 sat${sdkCardSeparator}33333333…33333333:2`,
           outpointTitle: `${NAMED_COIN.txid}:2`,
           contentLines: [
             {
@@ -566,7 +572,7 @@ describe('describeFundingPicker', () => {
       MAINNET
     );
     expect(model?.rows[0].card.metaLine).toBe(
-      'Fee 1 454 sat, including 210 sat of change too small to send back · 11111111…11111111:0'
+      `Fee 1 454 sat, including 210 sat of change too small to send back${sdkCardSeparator}11111111…11111111:0`
     );
   });
 

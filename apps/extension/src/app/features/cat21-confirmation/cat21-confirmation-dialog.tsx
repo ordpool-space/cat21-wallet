@@ -13,7 +13,7 @@ import type { Cat21ConfirmationCopy } from './cat21-confirmation-copy';
  * A counterparty address (buy's seller payout) that arrived from an offer.
  * The person has nothing to compare it against, so it shows truncated by
  * default; "Show full" reveals the full grouped form, wrapping, still
- * byte-complete. Local state only — never touches the signed intent.
+ * byte-complete. Local state only: never touches the signed intent.
  */
 function RevealAddressRow(props: {
   label: string;
@@ -98,7 +98,7 @@ interface Cat21ConfirmationDialogProps {
 
 /**
  * Generic Cat21 confirmation popup body. Renders the copy produced by
- * `makeCat21ConfirmationCopy` — the four flavours (mint / transfer /
+ * `makeCat21ConfirmationCopy`: the four flavours (mint / transfer /
  * create-offer / accept-offer) share this presentational shell, only
  * the inbound `copy` struct differs.
  *

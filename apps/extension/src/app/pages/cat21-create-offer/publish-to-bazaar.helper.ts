@@ -6,7 +6,7 @@
  * The load-bearing piece is `resolveListingBundle`: it turns cat21-ord's
  * `/output/<outpoint>.cats` into the cat NUMBERS the Bazaar DTO expects.
  * cat21-ord emits those as inscription-id STRINGS (e.g. "<txid>i0"), never
- * numbers — treating them as numbers is the exact production bug the
+ * numbers; treating them as numbers is the exact production bug the
  * cat21-indexer `getCatsAtOutput` regression documents. This helper only ever
  * compares them as strings and resolves each id to a number via `/cat/<id>`
  * (under `--index-cat21` the inscription number IS the cat number).

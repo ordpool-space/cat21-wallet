@@ -28,11 +28,11 @@ import type { Cat21Intent } from '@background/cat21/types';
  * `transport === 'mcp-nmh'`.
  *
  * `status === 'expired'` is "URL has a cat21RequestId, but storage
- * doesn't" — most commonly because the wallet restarted between
+ * doesn't", most commonly because the wallet restarted between
  * popup-open and popup-load. The dialog surfaces a clean
  * "request expired" message instead of crashing.
  */
-// HACK -- Cat21: removed `export` (the hook returns this; consumers read fields via inference). HARD RULE #5 — restore on direct use.
+// HACK -- Cat21: removed `export` (the hook returns this; consumers read fields via inference). HARD RULE #5: restore on direct use.
 type Cat21RequestFromUrlState =
   | { status: 'idle' }
   | { status: 'loading'; requestId: string }
@@ -46,7 +46,7 @@ type Cat21RequestFromUrlState =
   | { status: 'error'; requestId: string; message: string };
 
 /**
- * Default storage shim — reads from `chrome.storage.session` in
+ * Default storage shim: reads from `chrome.storage.session` in
  * production. Specs / tests inject a fake via the `storage` arg so
  * they don't need to mock the global `chrome` object.
  *
@@ -72,10 +72,10 @@ function defaultStorage(): SessionStorageLike {
 /**
  * Reads `cat21RequestId` from the current location's search params
  * and resolves the stashed intent from `chrome.storage.session` via
- * `fetchCat21Request`. Idempotent w.r.t. re-renders — the effect
+ * `fetchCat21Request`. Idempotent w.r.t. re-renders: the effect
  * only re-fires when the request id itself changes.
  *
- * The `storage` arg is the testing seam — tests pass an in-memory
+ * The `storage` arg is the testing seam: tests pass an in-memory
  * fake; production lets the default `chrome.storage.session` shim
  * flow through. Without the seam every spec would need to monkey-
  * patch the global `chrome` object.

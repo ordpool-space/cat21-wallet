@@ -28,7 +28,7 @@ import { useCat21ListingFor } from './use-cat21-listing';
  * per-cat action buttons (iter 13f) can deep-link with both fields
  * already populated.
  *
- * Note: this flow does NOT broadcast a Bitcoin tx — it emits a
+ * Note: this flow does NOT broadcast a Bitcoin tx; it emits a
  * structured listing the user / agent publishes off-chain. The
  * SDK's `createOffer` RPC returns `{ kind: 'listing', listing }`
  * and the confirm route shows the listing details.

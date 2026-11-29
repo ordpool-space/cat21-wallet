@@ -23,7 +23,7 @@ import {
 import { useCat21BuyTarget } from './use-cat21-buy-target';
 
 /**
- * Manual Buy form — the BUYER side of the Bazaar. Discovery is
+ * Manual Buy form: the BUYER side of the Bazaar. Discovery is
  * "permalink + by-number" (the chosen v1 UX): the buyer pastes a
  * shared ask link OR types a cat number, the page resolves the cat +
  * any listing, and the buyer sets a bid. Submitting lands on
@@ -63,8 +63,7 @@ export function Cat21BuyPage() {
         <styled.h1 textStyle="heading.03">Buy a CAT-21 cat</styled.h1>
         <styled.p textStyle="body.02">
           Paste a shared ask link, or enter a cat number to look it up on the Bazaar. Your bid is a
-          signed buy-offer the seller can accept — you commit funds now, nothing moves until they
-          do.
+          signed buy-offer the seller can accept. You commit funds now; nothing moves until they do.
         </styled.p>
 
         <Flex direction="column" gap="space.03">
@@ -115,10 +114,13 @@ export function Cat21BuyPage() {
               Cat{noBreakSpace}#{ready.catNumber}
             </styled.p>
             {ready.askSats != null ? (
-              <styled.p textStyle="body.02">Asking {formatSatAmount(ready.askSats)}</styled.p>
+              <styled.p textStyle="body.02">
+                Asking{noBreakSpace}
+                {formatSatAmount(ready.askSats)}
+              </styled.p>
             ) : (
               <styled.p textStyle="body.02" color="ink.text-subdued">
-                No active listing — you can still bid.
+                No active listing. You can still bid.
               </styled.p>
             )}
             {sellerPaymentAddress === null ? (

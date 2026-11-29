@@ -9,8 +9,8 @@ import type { OrdCat21 } from '@leather.io/services';
  * transfer or a buy-offer.
  *
  * The UTXO value is PRESERVED from `cat.value` ("sats held by the cat's
- * current output"), never assumed to be 546. Per the SDK HARD RULE "cat
- * UTXO size — set ONCE at mint, PRESERVED by every later operation", a
+ * current output"), never assumed to be 546. Per the HQ rule "A cat UTXO's
+ * size is set once at mint and preserved by every later operation", a
  * cat can ride an any-size UTXO: an external `nLockTime=21` mint, a
  * grown cat, or an inscription-that-is-also-a-cat. The core commits
  * `value` as the input-0 witnessUtxo amount, so a wrong value produces
@@ -20,7 +20,7 @@ import type { OrdCat21 } from '@leather.io/services';
  * Throws (caught one frame up as `cat-utxo-resolve-failed`) when the cat
  * is not in a movable on-chain state: no `address` (unconfirmed / spent),
  * no `value`, or a `satpoint` that does not parse into `txid:vout`. A
- * 546-sat fallback is deliberately NOT used — that is the bug this
+ * 546-sat fallback is deliberately NOT used: that is the bug this
  * helper exists to prevent.
  */
 export function resolveCatFundingUtxo(

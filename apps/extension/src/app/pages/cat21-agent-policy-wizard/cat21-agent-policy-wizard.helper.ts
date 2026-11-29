@@ -52,11 +52,11 @@ export interface AgentPolicyWizardValues {
  * a user who clicks-through-without-thinking gets a "small dosage" of
  * autonomy rather than a wide-open agent.
  *
- *   - per-action cap 10 000 sats — about a single mint at 5 sat/vB
- *   - daily cap     100 000 sats — ten mints / day
- *   - fee-rate       50 sat/vB    — well above current mainnet floors
- *                                   without being a runaway-bid surface
- *   - floor price   21 000 sats   — anchored to CAT-21 lore
+ *   - per-action cap: 10 000 sats, about a single mint at 5 sat/vB
+ *   - daily cap: 100 000 sats, ten mints / day
+ *   - fee-rate: 50 sat/vB, well above current mainnet floors without
+ *     being a runaway-bid surface
+ *   - floor price: 21 000 sats, anchored to CAT-21 lore
  */
 export const DEFAULT_WIZARD_VALUES: AgentPolicyWizardValues = {
   enabled: true,
@@ -84,7 +84,7 @@ type AgentPolicyValidationResult =
 /**
  * Collapse the checkbox map into the SDK's allowlist shape. Returns
  * `undefined` (= field omitted on AgentPolicy) when ALL kinds are
- * checked OR none are checked — both are "no restriction". The
+ * checked OR none are checked; both are "no restriction". The
  * settings UI treats those two extremes as equivalent so a user
  * staring at four checked checkboxes doesn't have to learn that
  * "all four checked" and "all four unchecked" behave the same.
@@ -115,7 +115,7 @@ export function coerceAllowedOperations(
  *   - the fee-rate ceiling: a relayable rate, fractional allowed, from the
  *     minimum relay fee up (`isRelayableFeeRate`, the SDK gate's own floor)
  *   - `allowedCounterpartiesRaw`: split on `,` and `\n`, trim, drop
- *     empties. Non-empty entries pass through verbatim — address-shape
+ *     empties. Non-empty entries pass through verbatim; address-shape
  *     validation lives elsewhere (the SDK's offer validator checks
  *     `seller === buyer` and similar at sign time).
  *   - `enabled === false` is allowed (lets the user "save off" a policy

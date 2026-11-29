@@ -22,7 +22,7 @@ const PROGRESS_COPY: Record<'resolving' | 'signing-session' | 'posting', string>
   posting: 'Listing on the Bazaar…',
 };
 
-/** Human-readable line per Bazaar error code — never the raw code. */
+/** Human-readable line per Bazaar error code, never the raw code. */
 function errorCopy(error: Cat21BazaarError): string {
   switch (error.code) {
     case 'session-rejected':
@@ -50,7 +50,7 @@ function errorCopy(error: Cat21BazaarError): string {
 /**
  * Renders the in-wallet Bazaar publish flow after the createOffer
  * gate has succeeded: a progress line while resolving / signing /
- * posting, then a terminal success or error card. Presentational —
+ * posting, then a terminal success or error card. Presentational:
  * the container (`Cat21ConfirmRoute`) owns the state machine and the
  * close navigation.
  */

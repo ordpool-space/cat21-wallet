@@ -546,7 +546,10 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     // Details name the cat's own sats, which the sale pays back.
     await page.getByTestId('cat21-proceeds-details-toggle').click();
     await expect(page.getByTestId('cat21-proceeds-cat-sats')).toHaveText(
-      new RegExp(`^${catSats.toLocaleString('en-US').replace(/,/gu, ' ')} sat \\(\\$`, 'u')
+      new RegExp(
+        `^${catSats.toLocaleString('en-US').replace(/,/gu, '[ \\u00A0]')}[ \\u00A0]sat \\(\\$`,
+        'u'
+      )
     );
     await shoot(page, 'confirm-listing-du-bekommst.png');
     await approveUntil(page, 'bazaar-publish-done');

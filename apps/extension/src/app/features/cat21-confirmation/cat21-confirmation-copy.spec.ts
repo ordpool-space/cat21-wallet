@@ -249,9 +249,9 @@ describe('makeCat21ConfirmationCopy', () => {
   describe('sats amounts are locale-independent', () => {
     // A bare `.toLocaleString()` groups by the browser locale: "1,234,567"
     // in en-US, "1.234.567" in de-DE. On a spending prompt "21.000" reads as
-    // twenty-one. Amounts must group with a plain space regardless of locale.
-    // Reverting `formatSats` to `n.toLocaleString()` makes this red on any
-    // runner: en-US emits commas, de-DE emits dots, neither is a space.
+    // twenty-one. Amounts group with a space regardless of locale, through the
+    // SDK's `formatSatAmount`; a row formatted with `n.toLocaleString()` makes
+    // this red on any runner: en-US emits commas, de-DE emits dots.
     it('groups thousands with a space, never a locale comma or dot', () => {
       const copy = makeCat21ConfirmationCopy({
         catId: 'aaai0',
@@ -371,7 +371,7 @@ describe('makeCat21ConfirmationCopy', () => {
     it("buy's seller address is a reveal row: truncated by default, FULL grouped form still byte-complete", () => {
       // The seller payout arrived from the offer; the person has nothing to
       // compare it against, so it is truncated by default. The full grouped
-      // form must still be present and byte-complete in `reveal` — never a
+      // form must still be present and byte-complete in `reveal`, never a
       // second truncation. Dropping the full form (e.g. reveal === value)
       // makes the strip-restores assertion red.
       const copy = makeCat21ConfirmationCopy({

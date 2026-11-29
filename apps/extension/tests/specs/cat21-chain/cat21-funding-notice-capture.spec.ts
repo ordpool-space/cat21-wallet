@@ -106,7 +106,7 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
     await expect(page.getByTestId('cat21-funding-notice-checking')).toHaveCount(0);
     await page.screenshot({ path: path.join(OUT_DIR, 'mint-safe-popup-390.png') });
     await expectCostLine(page, ['cat21-cost-part-cat', 'cat21-cost-part-fee'], 'Mint for');
-    await expect(page.getByTestId('cat21-cost-part-cat')).toHaveText(/^546 sat \(/u);
+    await expect(page.getByTestId('cat21-cost-part-cat')).toHaveText(/^546[ \u00A0]sat \(/u);
     await page.screenshot({ path: path.join(OUT_DIR, 'mint-kosten-details-390.png') });
   });
 

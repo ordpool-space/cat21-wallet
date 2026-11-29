@@ -29,7 +29,7 @@ type Cat21TransferFormResult =
 const CAT_ID_RE = /^[0-9a-f]{64}i\d+$/u;
 
 /**
- * Coerce + validate the Transfer form. Form-level only — the SDK
+ * Coerce + validate the Transfer form. Form-level only: the SDK
  * gate re-validates everything (address shape, network match,
  * fee-rate caps) at the confirm step. The catId regex matches the
  * SDK gate's `<64-hex>i<vout>` pattern so the user gets a clean

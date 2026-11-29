@@ -10,18 +10,18 @@ import type { Cat21BuyIntent } from '@background/cat21/types';
 /**
  * Pure helpers for the Cat21 Buy page. Two jobs:
  *
- *   1. `parseBuyTargetInput` — turn the single discovery field (a bare
+ *   1. `parseBuyTargetInput`: turn the single discovery field (a bare
  *      cat number OR a shared ask link / query string) into the
  *      target's cat number + any ask price + seller payment address
  *      the link carried.
- *   2. `validateAndCoerceBuyForm` — turn the resolved target + the bid
+ *   2. `validateAndCoerceBuyForm`: turn the resolved target + the bid
  *      / fee inputs into a `Cat21BuyIntent`, catching obvious mistakes.
  *
  * The SDK gate (`validateBuy`) is the security boundary; this helper
  * only produces field-level errors so the form is pleasant to use.
  *
  * The seller payment address ALWAYS comes from the link's `payTo` or
- * the Bazaar listing — NEVER from an on-chain owner lookup (payment-
+ * the Bazaar listing, NEVER from an on-chain owner lookup (payment-
  * address-provenance HARD RULE). This helper only parses what the
  * link carried; it never derives an address.
  */

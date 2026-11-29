@@ -350,13 +350,13 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     // The fee and the shortened outpoint, so two cards can be told apart.
     const meta = cleanRow.getByTestId('cat21-funding-picker-meta');
     await expect(meta).toHaveText(
-      new RegExp(`^Fee\\s\\d[\\d\\s]*\\ssat · ${shortOutpoint(clean)}$`)
+      new RegExp(`^Fee[ \\u00A0]\\d[\\d \\u00A0]*[ \\u00A0]sat · ${shortOutpoint(clean)}$`)
     );
     await expect(meta).toHaveAttribute('title', clean);
     const dirtyRow = pickerRow(page, dirty.outpoint);
     await expect(dirtyRow.getByTestId('cat21-funding-picker-asset')).toHaveCount(1);
     await expect(dirtyRow.getByTestId('cat21-funding-picker-asset')).toHaveText(
-      /^Rare sat · [a-z]+ · block\s\d+$/
+      /^Rare sat · [a-z]+ · block[ \u00A0]\d+$/
     );
     // A named-asset coin may be picked: the person decides with the facts in view.
     await expect(dirtyRow.getByTestId('cat21-funding-picker-pick')).toBeEnabled();

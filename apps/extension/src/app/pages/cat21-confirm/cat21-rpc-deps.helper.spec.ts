@@ -15,8 +15,8 @@ import {
  * unclassifiable coin can be auto-spent for fees with no prompt; the assets are
  * what let the manual notice name WHICH asset. So every branch is money-path.
  * The regtest e2e proves the clean/has-assets paths end to end but always
- * against a fully-indexed ord, so the reject-on-unindexed branch — the one that
- * stops a lagging / reorged ord from reading an asset coin as clean — has no
+ * against a fully-indexed ord, so the reject-on-unindexed branch (the one that
+ * stops a lagging / reorged ord from reading an asset coin as clean) has no
  * on-chain coverage. These pin it.
  */
 type OrdClassification = Parameters<typeof classifyOutpointVerdict>[1];
@@ -38,7 +38,7 @@ function classification(over: Partial<OrdClassification> = {}): OrdClassificatio
 describe('classifyOutpointVerdict', () => {
   it('rejects an unindexed output (ord "no answer" is not clean)', () => {
     // Disabling the `!indexed` guard makes this return has-assets instead of
-    // throwing — the money-path regression the branch exists to stop.
+    // throwing: the money-path regression the branch exists to stop.
     expect(() =>
       classifyOutpointVerdict('abc:0', classification({ indexed: false, clean: false }))
     ).toThrow(/has not indexed/);

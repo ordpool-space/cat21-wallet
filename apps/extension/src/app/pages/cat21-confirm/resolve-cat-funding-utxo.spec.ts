@@ -60,7 +60,7 @@ describe('resolveCatFundingUtxo', () => {
       makeCat({ address: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4' }),
       'mainnet'
     );
-    // BIP173 P2WPKH test vector — a published known-answer, not the
+    // BIP173 P2WPKH test vector, a published known-answer, not the
     // helper's own output fed back in.
     expect(hex.encode(utxo.scriptPubKey)).toBe('0014751e76e8199196d454941c45d1b3a323f1433bd6');
   });

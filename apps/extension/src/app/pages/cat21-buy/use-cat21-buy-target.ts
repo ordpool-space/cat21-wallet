@@ -4,12 +4,12 @@
  * Given a cat number (parsed from a bare number OR a shared ask link),
  * this fetches two things:
  *   - the cat's inscription id + current existence, from cat21-ord
- *     (`fetchCat21`) — the `catId` the SDK gate + buy builder need;
- *   - the cat's active Bazaar listing (`fetchCat21ListingForCat`) —
+ *     (`fetchCat21`): the `catId` the SDK gate + buy builder need;
+ *   - the cat's active Bazaar listing (`fetchCat21ListingForCat`):
  *     the ask price + seller payment address, when the cat is listed.
  *
  * The seller payment address comes from the ask link's `payTo` (when
- * the buyer pasted a link) OR the listing's `payTo` (by-number path) —
+ * the buyer pasted a link) OR the listing's `payTo` (by-number path),
  * NEVER from an on-chain owner lookup (payment-address-provenance
  * HARD RULE). If neither carries it, the target resolves `ready` with
  * `sellerPaymentAddress: null` and the page asks the buyer to paste a
@@ -73,7 +73,7 @@ export function useCat21BuyTarget(): UseCat21BuyTargetResult {
       }
 
       // The Bazaar listing is best-effort context (ask + payTo). A
-      // missing listing is not an error — the buyer may be bidding off
+      // missing listing is not an error: the buyer may be bidding off
       // a shared link, or bidding unsolicited.
       let listingAsk: number | null = null;
       let listingPayTo: string | null = null;
