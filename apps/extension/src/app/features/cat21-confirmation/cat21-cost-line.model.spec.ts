@@ -1,13 +1,19 @@
-import { LEDGER_LABELS, formatSatAmount } from 'ordpool-sdk/core';
+import BigNumber from 'bignumber.js';
+import { LEDGER_LABELS, formatFiatAmount, formatSatAmount } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
+
+import { currencyDecimalsMap } from '@leather.io/constants';
+import { convertAmountToFractionalUnit, createMoney } from '@leather.io/utils';
 
 import type { Cat21MintIntent, Cat21TransferIntent } from '@background/cat21/types';
 
 import {
   approveLabelWithAmount,
+  costLedger,
   costLineTipText,
   describeCostLine,
   describeProceedsLine,
+  fiatAtPrice,
   formatCostAmount,
   tipHoldsApprove,
 } from './cat21-cost-line.model';
@@ -132,6 +138,74 @@ describe('describeCostLine', () => {
     expect(
       describeCostLine(undefined, readyState({ vsize: 1, feeSats: 1, changeSats: 1 }))
     ).toBeNull();
+  });
+});
+
+/**
+ * A BTC price in dollars as the wallet's price hook hands it over: a USD
+ * `Money` in cents (`pullPriceDataFromAvailableResponses` converts to the
+ * fractional unit before `createMoney`).
+ */
+function usdPrice(dollarsPerBtc: number) {
+  return createMoney(
+    convertAmountToFractionalUnit(new BigNumber(dollarsPerBtc), currencyDecimalsMap.USD),
+    'USD'
+  );
+}
+
+describe('fiatAtPrice', () => {
+  it('formats the fiat value with the SDK formatter at the price in dollars, not cents', () => {
+    expect(fiatAtPrice(usdPrice(65_000))(5_800)).toBe(
+      formatFiatAmount(5_800, 65_000, { currency: 'USD' })
+    );
+    expect(fiatAtPrice(usdPrice(65_000))(5_800)).toBe('$3.77');
+  });
+
+  it('has no fiat for the zero price the hook gives without an answer', () => {
+    expect(fiatAtPrice(usdPrice(0))(5_800)).toBeNull();
+  });
+});
+
+describe('costLedger', () => {
+  const line = describeCostLine(MINT, readyState({ vsize: 191, feeSats: 954, changeSats: 8_500 }));
+  if (line == null) throw new Error('expected a cost line');
+
+  it('has one row per part and the change, each with sat and fiat cells', () => {
+    const ledger = costLedger(line, fiatAtPrice(usdPrice(65_000)));
+    expect(ledger.fiatColumn).toBe(true);
+    expect(ledger.rows).toEqual([
+      {
+        label: LEDGER_LABELS.newAsset('cat'),
+        sat: formatSatAmount(546),
+        fiat: formatFiatAmount(546, 65_000, { currency: 'USD' }),
+        testId: 'cat21-cost-part-cat',
+        title: undefined,
+      },
+      {
+        label: LEDGER_LABELS.networkFee,
+        sat: formatSatAmount(954),
+        fiat: formatFiatAmount(954, 65_000, { currency: 'USD' }),
+        testId: 'cat21-cost-part-fee',
+        title: undefined,
+      },
+      {
+        label: LEDGER_LABELS.change,
+        sat: formatSatAmount(8_500),
+        fiat: formatFiatAmount(8_500, 65_000, { currency: 'USD' }),
+        testId: 'cat21-cost-part-change',
+        title: undefined,
+      },
+    ]);
+  });
+
+  it('drops the fiat column without a rate, so the sats end on the right edge', () => {
+    const ledger = costLedger(line, fiatAtPrice(usdPrice(0)));
+    expect(ledger.fiatColumn).toBe(false);
+    expect(ledger.rows.map(row => [row.sat, row.fiat])).toEqual([
+      [formatSatAmount(546), null],
+      [formatSatAmount(954), null],
+      [formatSatAmount(8_500), null],
+    ]);
   });
 });
 

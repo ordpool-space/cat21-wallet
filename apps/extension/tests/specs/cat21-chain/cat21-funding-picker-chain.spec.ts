@@ -236,6 +236,19 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     await expect(tip).toHaveAttribute('title', tipAddress);
     await expect(page.getByTestId('cat21-cost-details')).toHaveCount(0);
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
+    // Details names the tip as its own row, its label in full at popup width.
+    await expectCostLine(
+      page,
+      [
+        { testId: 'cat21-cost-part-cat', label: LEDGER_LABELS.newAsset('cat') },
+        {
+          testId: 'cat21-cost-part-tip',
+          label: `Tip to ${tipAddress.slice(0, 8)}…${tipAddress.slice(-8)}`,
+        },
+        { testId: 'cat21-cost-part-fee', label: LEDGER_LABELS.networkFee },
+      ],
+      'Mint for'
+    );
   });
 
   test('a dialog opened right after a new coin arrives offers that coin', async ({

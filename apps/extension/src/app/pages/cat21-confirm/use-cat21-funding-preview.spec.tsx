@@ -24,7 +24,6 @@ import {
   fundingPreviewCoin,
   isApproveBlocked,
   outpointOf,
-  truncateMiddle,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 import type { Cat21AccountContext, Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 import type {
@@ -503,13 +502,9 @@ describe('describeCostLine over the real SDK simulation', () => {
     [
       'mint with a tip',
       { ...MINT, tip: { address: OTHER_ADDR, value: 1_000 } },
-      [
-        LEDGER_LABELS.newAsset('cat'),
-        `Tip to ${truncateMiddle(OTHER_ADDR)}`,
-        LEDGER_LABELS.networkFee,
-      ],
+      [LEDGER_LABELS.newAsset('cat'), LEDGER_LABELS.tipTo(OTHER_ADDR), LEDGER_LABELS.networkFee],
     ],
-    ['buy', BUY, ['Price', 'Sats the cat lives on, yours with the cat', LEDGER_LABELS.networkFee]],
+    ['buy', BUY, [LEDGER_LABELS.price, LEDGER_LABELS.newAsset('cat'), LEDGER_LABELS.networkFee]],
   ] as const)('%s: the parts add up to what leaves the coin', async (_name, intent, labels) => {
     const state = await simulateFundingPreview(intent, previewDeps([coin('c', 100_000)]), null);
     if (state.status !== 'ready') throw new Error(`expected ready, got ${state.status}`);

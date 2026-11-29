@@ -114,7 +114,9 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
       ],
       'Mint for'
     );
-    await expect(page.getByTestId('cat21-cost-part-cat')).toHaveText(/^546[ \u00A0]sat \(/u);
+    // The new cat's sats in their own cell, their fiat value in the next.
+    await expect(page.getByTestId('cat21-cost-part-cat')).toHaveText(/^546[ \u00A0]sat$/u);
+    await expect(page.getByTestId('cat21-cost-part-cat-fiat')).toHaveText(/^\$\d+\.\d{2}$/u);
     await page.screenshot({ path: path.join(OUT_DIR, 'mint-kosten-details-390.png') });
   });
 

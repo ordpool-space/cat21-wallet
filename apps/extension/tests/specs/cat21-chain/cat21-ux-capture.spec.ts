@@ -411,8 +411,8 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     await expectCostLine(
       page,
       [
-        { testId: 'cat21-cost-part-price', label: 'Price' },
-        { testId: 'cat21-cost-part-cat', label: 'Sats the cat lives on, yours with the cat' },
+        { testId: 'cat21-cost-part-price', label: LEDGER_LABELS.price },
+        { testId: 'cat21-cost-part-cat', label: LEDGER_LABELS.newAsset('cat') },
         { testId: 'cat21-cost-part-fee', label: LEDGER_LABELS.networkFee },
       ],
       'Place bid for'

@@ -1,4 +1,11 @@
-import { CAT21_POSTAGE_SATS, LEDGER_LABELS, formatSatAmount } from 'ordpool-sdk/core';
+import {
+  CAT21_POSTAGE_SATS,
+  LEDGER_LABELS,
+  formatFiatAmount,
+  formatSatAmount,
+} from 'ordpool-sdk/core';
+
+import type { Money } from '@leather.io/models';
 
 import type { Cat21Intent } from '@background/cat21/types';
 
@@ -72,9 +79,9 @@ export function describeCostLine(
   if ('bidSats' in intent) {
     if (costs.catSats == null) return null;
     parts = [
-      { label: 'Price', sats: intent.bidSats, testId: 'cat21-cost-part-price' },
+      { label: LEDGER_LABELS.price, sats: intent.bidSats, testId: 'cat21-cost-part-price' },
       {
-        label: 'Sats the cat lives on, yours with the cat',
+        label: LEDGER_LABELS.newAsset('cat'),
         sats: costs.catSats,
         testId: 'cat21-cost-part-cat',
       },
@@ -97,7 +104,7 @@ export function describeCostLine(
       // Where the tip goes, as text (shortened, the full address on hover),
       // so it is read without a hover.
       parts.push({
-        label: `Tip to ${truncateMiddle(intent.tip.address)}`,
+        label: LEDGER_LABELS.tipTo(intent.tip.address),
         sats: tipSats,
         testId: 'cat21-cost-part-tip',
         title: intent.tip.address,
@@ -118,6 +125,57 @@ export function describeCostLine(
     paidFrom: { txid: fundingUtxo.txid, vout: fundingUtxo.vout },
     tip,
   };
+}
+
+/** One row of the Details table: its label, the sat cell and the fiat cell. */
+interface CostLedgerRow {
+  label: string;
+  sat: string;
+  /** Null when the table has no fiat column. */
+  fiat: string | null;
+  testId: string;
+  /** Where the row's sats go, shown on hover (a tip's address). */
+  title?: string;
+}
+
+/**
+ * The Details table under the cost line (FORM-CONCEPT "Cost line"): one row
+ * per part and one for the change, each with a sat and a fiat cell. Without a
+ * rate there is no fiat column at all, because an empty column would hold the
+ * sats off the right edge. "Paid from" follows as its own row and is not part
+ * of this list.
+ */
+export function costLedger(
+  model: CostLineModel,
+  fiat: (sats: number) => string | null
+): { rows: CostLedgerRow[]; fiatColumn: boolean } {
+  const fiatColumn = fiat(model.youPaySats) != null;
+  const entries = [
+    ...model.parts,
+    { label: LEDGER_LABELS.change, sats: model.changeSats, testId: 'cat21-cost-part-change' },
+  ];
+  return {
+    fiatColumn,
+    rows: entries.map(entry => ({
+      label: entry.label,
+      sat: formatSatAmount(entry.sats),
+      fiat: fiatColumn ? fiat(entry.sats) : null,
+      testId: entry.testId,
+      title: 'title' in entry ? entry.title : undefined,
+    })),
+  };
+}
+
+/**
+ * The fiat value of a sat amount at the wallet's BTC price, formatted by the
+ * SDK. The price hook hands over a `Money` in the currency's fractional unit
+ * (cents for USD), so it is shifted by its decimals to a price per BTC first.
+ * Without a price (the zero the hook gives without an answer) there is none.
+ */
+export function fiatAtPrice(price: Money): (sats: number) => string | null {
+  const perBtc = price.amount.shiftedBy(-price.decimals).toNumber();
+  const rate = perBtc > 0 ? perBtc : null;
+  return sats => formatFiatAmount(sats, rate, { currency: price.symbol });
 }
 
 /** An amount in sats with its fiat value in brackets, or sats alone without a price. */

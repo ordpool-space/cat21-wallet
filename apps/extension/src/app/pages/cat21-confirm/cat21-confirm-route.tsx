@@ -12,9 +12,7 @@ import {
   mapOrdCat21ToCat21Asset,
 } from '@leather.io/services';
 import { Button } from '@leather.io/ui';
-import { baseCurrencyAmountInQuote, createMoney } from '@leather.io/utils';
 
-import { formatCurrency } from '@app/common/currency-formatter';
 import { Content } from '@app/components/layout';
 import { makeCat21ConfirmationCopy } from '@app/features/cat21-confirmation/cat21-confirmation-copy';
 import { Cat21ConfirmationDialog } from '@app/features/cat21-confirmation/cat21-confirmation-dialog';
@@ -23,6 +21,7 @@ import {
   approveLabelWithAmount,
   describeCostLine,
   describeProceedsLine,
+  fiatAtPrice,
   tipHoldsApprove,
 } from '@app/features/cat21-confirmation/cat21-cost-line.model';
 import {
@@ -198,6 +197,7 @@ function Cat21ConfirmRoute() {
   );
   // The wallet's BTC price, for the cost line's fiat half.
   const btcMarketData = useCryptoCurrencyMarketDataMeanAverage('BTC');
+  const fiatOf = fiatAtPrice(btcMarketData.price);
   const fundingQueryLoading = fundingUtxos.loading;
   const intentNeedsFunding =
     urlRequest.status === 'ready' &&
@@ -603,10 +603,6 @@ function Cat21ConfirmRoute() {
       );
     }
     return undefined;
-  }
-  function fiatOf(sats: number): string | null {
-    if (!btcMarketData.price.amount.isGreaterThan(0)) return null;
-    return formatCurrency(baseCurrencyAmountInQuote(createMoney(sats, 'BTC'), btcMarketData));
   }
   function linkForTxid(txid: string) {
     return getBitcoinExplorerLink({
