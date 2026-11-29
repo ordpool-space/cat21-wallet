@@ -1,5 +1,10 @@
 import BigNumber from 'bignumber.js';
-import { LEDGER_LABELS, formatFiatAmount, formatSatAmount } from 'ordpool-sdk/core';
+import {
+  type CandidateFeeRow,
+  LEDGER_LABELS,
+  formatFiatAmount,
+  formatSatAmount,
+} from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
 import { currencyDecimalsMap } from '@leather.io/constants';
@@ -15,6 +20,7 @@ import {
   describeProceedsLine,
   fiatAtPrice,
   formatCostAmount,
+  proceedsLedger,
   tipHoldsApprove,
 } from './cat21-cost-line.model';
 import type { FundingPickerSource, FundingPreviewState } from './cat21-funding-notice.model';
@@ -37,14 +43,15 @@ const NO_PICKER: FundingPickerSource = {
 function readyState(
   costs: { vsize: number | null; feeSats: number | null; changeSats: number | null },
   value = 10_000,
-  status: 'ready' | 'asset-notice' = 'ready'
+  status: 'ready' | 'asset-notice' = 'ready',
+  candidateFees: CandidateFeeRow[] = []
 ): FundingPreviewState {
   return {
     status,
     assets: null,
     fundingUtxo: { txid: 'aa'.repeat(32), vout: 0, value },
     cause: null,
-    picker: NO_PICKER,
+    picker: { ...NO_PICKER, candidateFees },
     costs: { ...costs, catSats: null },
   };
 }
@@ -64,6 +71,7 @@ describe('describeCostLine', () => {
       changeSats: 8_500,
       paidFrom: { txid: 'aa'.repeat(32), vout: 0 },
       tip: null,
+      leftoverSats: null,
     });
   });
 
@@ -209,6 +217,88 @@ describe('costLedger', () => {
   });
 });
 
+describe('the leftover to the miners', () => {
+  // A 1 500 sat coin pays the 546 sat cat and a 954 sat fee with no change
+  // output; the fee row of that coin says how much of the fee is sub-dust
+  // change the miners keep.
+  function feeRow(finalFeeSats: number, absorbedSubDustSats: number): CandidateFeeRow {
+    return { txid: 'aa'.repeat(32), vout: 0, finalFeeSats, vsize: 160, absorbedSubDustSats };
+  }
+  function noChange(row: CandidateFeeRow) {
+    return readyState({ vsize: 160, feeSats: 954, changeSats: 0 }, 1_500, 'ready', [row]);
+  }
+
+  it('names the leftover in place of the change, with the amount the SDK reports', () => {
+    const line = describeCostLine(MINT, noChange(feeRow(954, 46)));
+    if (line == null) throw new Error('expected a cost line');
+    expect(line.leftoverSats).toBe(46);
+    const ledger = costLedger(line, fiatAtPrice(usdPrice(0)));
+    expect(ledger.rows.map(row => [row.label, row.sat, row.testId])).toEqual([
+      [LEDGER_LABELS.newAsset('cat'), formatSatAmount(546), 'cat21-cost-part-cat'],
+      [LEDGER_LABELS.networkFee, formatSatAmount(954), 'cat21-cost-part-fee'],
+      [LEDGER_LABELS.leftoverToMiners, formatSatAmount(46), 'cat21-cost-part-leftover'],
+    ]);
+  });
+
+  it('shows neither change nor leftover when nothing is left over', () => {
+    const line = describeCostLine(MINT, noChange(feeRow(954, 0)));
+    if (line == null) throw new Error('expected a cost line');
+    expect(costLedger(line, fiatAtPrice(usdPrice(0))).rows.map(row => row.testId)).toEqual([
+      'cat21-cost-part-cat',
+      'cat21-cost-part-fee',
+    ]);
+  });
+
+  it('claims no leftover from a fee row that is not the simulated fee', () => {
+    const line = describeCostLine(MINT, noChange(feeRow(900, 46)));
+    expect(line?.leftoverSats).toBeNull();
+    if (line == null) throw new Error('expected a cost line');
+    expect(costLedger(line, fiatAtPrice(usdPrice(0))).rows.map(row => row.testId)).toEqual([
+      'cat21-cost-part-cat',
+      'cat21-cost-part-fee',
+    ]);
+  });
+});
+
+describe('proceedsLedger', () => {
+  it("has one row for the cat's sats back to the seller, with sat and fiat cells", () => {
+    const ledger = proceedsLedger(
+      { youGetSats: 50_000, catSats: 546 },
+      fiatAtPrice(usdPrice(65_000))
+    );
+    expect(ledger).toEqual({
+      fiatColumn: true,
+      rows: [
+        {
+          label: "Cat's sats back to you",
+          sat: formatSatAmount(546),
+          fiat: formatFiatAmount(546, 65_000, { currency: 'USD' }),
+          testId: 'cat21-proceeds-cat-sats',
+          title: undefined,
+        },
+      ],
+    });
+  });
+
+  it('drops the fiat column without a price and has no row while the cat is unknown', () => {
+    expect(proceedsLedger({ youGetSats: 50_000, catSats: 546 }, fiatAtPrice(usdPrice(0)))).toEqual({
+      fiatColumn: false,
+      rows: [
+        {
+          label: "Cat's sats back to you",
+          sat: formatSatAmount(546),
+          fiat: null,
+          testId: 'cat21-proceeds-cat-sats',
+          title: undefined,
+        },
+      ],
+    });
+    expect(
+      proceedsLedger({ youGetSats: 50_000, catSats: null }, fiatAtPrice(usdPrice(0))).rows
+    ).toEqual([]);
+  });
+});
+
 describe('describeProceedsLine', () => {
   const CAT_ID = `${'01'.repeat(32)}i0`;
 
@@ -262,6 +352,7 @@ describe('approveLabelWithAmount', () => {
     vsize: 153,
     parts: [],
     changeSats: 0,
+    leftoverSats: null,
     paidFrom: { txid: 'aa', vout: 0 },
     tip: null,
   };

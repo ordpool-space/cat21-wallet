@@ -6,6 +6,7 @@ import * as btc from '@scure/btc-signer';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import {
+  CAT21_POSTAGE_SATS,
   type CoreFundingUtxo,
   LEDGER_LABELS,
   type UtxoClassification,
@@ -15,7 +16,10 @@ import {
 } from 'ordpool-sdk/core';
 import { describe, expect, it, vi } from 'vitest';
 
-import { describeCostLine } from '@app/features/cat21-confirmation/cat21-cost-line.model';
+import {
+  costLedger,
+  describeCostLine,
+} from '@app/features/cat21-confirmation/cat21-cost-line.model';
 import {
   type FundingViewContext,
   describeFundingNotice,
@@ -529,6 +533,36 @@ describe('describeCostLine over the real SDK simulation', () => {
         ?.parts.slice(0, 2)
         .map(part => part.sats)
     ).toEqual([BUY.bidSats, CAT_UTXO.value]);
+  });
+});
+
+describe('the leftover to the miners over the real SDK simulation', () => {
+  // Seam test: the leftover amount is the SDK's `absorbedSubDustSats` on the
+  // fee row of the coin the simulation spends; the wallet only looks it up.
+  // A library suite cannot see this lookup, so it is pinned here.
+  it('a coin one sat above the fee a roomy coin pays has no change output and names the leftover', async () => {
+    const roomy = await simulateFundingPreview(MINT, previewDeps([coin('c', 100_000)]), null);
+    if (roomy.status !== 'ready' || roomy.costs.feeSats == null) throw new Error('expected ready');
+    // The cat, the fee the roomy coin pays and one sat: too little for a
+    // change output at any dust floor, so the remainder goes to the miners.
+    const tight = coin('d', CAT21_POSTAGE_SATS + roomy.costs.feeSats + 1);
+    const state = await simulateFundingPreview(MINT, previewDeps([tight]), null);
+    if (state.status !== 'ready') throw new Error(`expected ready, got ${state.status}`);
+    const row = state.picker.candidateFees.find(
+      fee => fee.txid === tight.txid && fee.vout === tight.vout
+    );
+    const absorbed = row?.absorbedSubDustSats ?? null;
+    if (absorbed == null) throw new Error('expected the SDK to report the leftover');
+    expect(absorbed).toBeGreaterThan(0);
+    const line = describeCostLine(MINT, state);
+    if (line == null) throw new Error('expected a cost line');
+    expect(line.changeSats).toBe(0);
+    expect(line.leftoverSats).toBe(absorbed);
+    expect(costLedger(line, () => null).rows.map(r => [r.label, r.sat])).toEqual([
+      [LEDGER_LABELS.newAsset('cat'), formatSatAmount(CAT21_POSTAGE_SATS)],
+      [LEDGER_LABELS.networkFee, formatSatAmount(state.costs.feeSats ?? 0)],
+      [LEDGER_LABELS.leftoverToMiners, formatSatAmount(absorbed)],
+    ]);
   });
 });
 

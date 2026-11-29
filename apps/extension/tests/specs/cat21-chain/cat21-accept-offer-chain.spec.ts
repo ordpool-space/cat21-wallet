@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { KnownOrdinalWalletType, Network, buildCat21BuyOfferPsbt } from 'ordpool-sdk/core';
 
 import { test } from '../../fixtures/fixtures';
-import { expectProceedsLine } from './cost-line-expect';
+import { expectProceedsDetails, expectProceedsLine } from './cost-line-expect';
 import {
   approveUntilBroadcast,
   fundAddress,
@@ -144,13 +144,7 @@ test.describe('CAT-21 accept offer (regtest chain truth)', () => {
     // The dialog says what the offer pays, read from the offer itself, and
     // behind Details the cat's own sats, which come back with the price.
     await expectProceedsLine(page, PRICE_SATS, 'Accept for');
-    await page.getByTestId('cat21-proceeds-details-toggle').click();
-    await expect(page.getByTestId('cat21-proceeds-cat-sats')).toHaveText(
-      new RegExp(
-        `^${catValue.toLocaleString('en-US').replace(/,/gu, '[ \\u00A0]')}[ \\u00A0]sat \\(\\$`,
-        'u'
-      )
-    );
+    await expectProceedsDetails(page, catValue);
     fs.mkdirSync(OUT_DIR, { recursive: true });
     await page.screenshot({
       path: path.join(OUT_DIR, 'confirm-accept-du-bekommst.png'),

@@ -9,7 +9,12 @@ import { LEDGER_LABELS } from 'ordpool-sdk/core';
 import { seedDirtyCoin } from 'ordpool-sdk/e2e';
 
 import { test } from '../../fixtures/fixtures';
-import { expectCostLine, expectProceedsLine, openCoinList } from './cost-line-expect';
+import {
+  expectCostLine,
+  expectProceedsDetails,
+  expectProceedsLine,
+  openCoinList,
+} from './cost-line-expect';
 import {
   fundAddress,
   getCatIdAtOutput,
@@ -553,13 +558,7 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     });
     await expectProceedsLine(page, PRICE_SATS, 'List for');
     // Details name the cat's own sats, which the sale pays back.
-    await page.getByTestId('cat21-proceeds-details-toggle').click();
-    await expect(page.getByTestId('cat21-proceeds-cat-sats')).toHaveText(
-      new RegExp(
-        `^${catSats.toLocaleString('en-US').replace(/,/gu, '[ \\u00A0]')}[ \\u00A0]sat \\(\\$`,
-        'u'
-      )
-    );
+    await expectProceedsDetails(page, catSats);
     await shoot(page, 'confirm-listing-du-bekommst.png');
     await approveUntil(page, 'bazaar-publish-done');
     await shoot(page, 'erfolg-listing-veroeffentlicht.png');

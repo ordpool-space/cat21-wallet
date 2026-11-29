@@ -1,9 +1,10 @@
 import { useState } from 'react';
 
-import { Flex, styled } from 'leather-styles/jsx';
 import { NBSP } from 'ordpool-sdk/core';
 
-import { type ProceedsLineModel, formatCostAmount } from './cat21-cost-line.model';
+import { type ProceedsLineModel, formatCostAmount, proceedsLedger } from './cat21-cost-line.model';
+import { Cat21LedgerTable } from './cat21-ledger-table';
+import { cat21Ledger } from './cat21-ledger.recipe';
 
 interface Cat21ProceedsLineProps {
   model: ProceedsLineModel;
@@ -14,46 +15,40 @@ interface Cat21ProceedsLineProps {
 /**
  * The line of a listing or an accept (FORM-CONCEPT "Cost line"): what the
  * person gets, in sats and fiat, and no size, since they pay nothing; behind
- * "Details" the cat's own sats, which come back with the price.
+ * "Details" the ledger table (`Cat21LedgerTable`, `cat21Ledger`) with the
+ * cat's sats, which come back with the price.
  */
 export function Cat21ProceedsLine({ model, fiat }: Cat21ProceedsLineProps) {
   const [open, setOpen] = useState(false);
+  const ledger = proceedsLedger(model, fiat);
+  const styles = cat21Ledger({ fiat: ledger.fiatColumn });
   return (
-    <Flex direction="column" gap="space.02" data-testid="cat21-proceeds-line">
-      <styled.span textStyle="label.01" data-testid="cat21-proceeds-you-get">
+    <div className={styles.line} data-testid="cat21-proceeds-line">
+      <span className={styles.total} data-testid="cat21-proceeds-you-get">
         You get{NBSP}
         {formatCostAmount(model.youGetSats, fiat(model.youGetSats))}
-      </styled.span>
-      {model.catSats == null ? null : (
+      </span>
+      {ledger.rows.length === 0 ? null : (
         <>
-          <styled.button
+          <button
             type="button"
-            textStyle="caption.01"
-            textDecoration="underline"
-            alignSelf="flex-start"
-            cursor="pointer"
+            className={styles.toggle}
             aria-expanded={open}
             onClick={() => setOpen(!open)}
             data-testid="cat21-proceeds-details-toggle"
           >
             Details
-          </styled.button>
+          </button>
           {open ? (
-            <Flex
-              justifyContent="space-between"
-              gap="space.03"
-              data-testid="cat21-proceeds-details"
-            >
-              <styled.span textStyle="caption.01" color="ink.text-subdued">
-                The cat's own sats, paid back to you
-              </styled.span>
-              <styled.span textStyle="caption.01" data-testid="cat21-proceeds-cat-sats">
-                {formatCostAmount(model.catSats, fiat(model.catSats))}
-              </styled.span>
-            </Flex>
+            <Cat21LedgerTable
+              rows={ledger.rows}
+              fiatColumn={ledger.fiatColumn}
+              ariaLabel="Proceeds details"
+              testId="cat21-proceeds-details"
+            />
           ) : null}
         </>
       )}
-    </Flex>
+    </div>
   );
 }

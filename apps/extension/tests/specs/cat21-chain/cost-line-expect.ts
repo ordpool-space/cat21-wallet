@@ -148,6 +148,34 @@ async function wrappedRowViolations(
   });
 }
 
+/**
+ * The cost line's type sizes (FORM-CONCEPT "Three sizes"): the total, ledger
+ * labels and values in one size, body; the vB size, "Details" and "Paid from"
+ * in one smaller size, small.
+ */
+async function ledgerSizes(page: Page): Promise<{ body: string[]; small: string[] }> {
+  async function sizeOf(testIds: string[]): Promise<string[]> {
+    const sizes = await Promise.all(
+      testIds.map(id => page.getByTestId(id).evaluate(el => getComputedStyle(el).fontSize))
+    );
+    return [...new Set(sizes)];
+  }
+  return {
+    body: await sizeOf([
+      'cat21-cost-part-fee-label',
+      'cat21-cost-part-fee',
+      'cat21-cost-part-fee-fiat',
+      'cat21-cost-you-pay',
+    ]),
+    small: await sizeOf([
+      'cat21-cost-vsize',
+      'cat21-cost-details-toggle',
+      'cat21-cost-paid-from-label',
+      'cat21-cost-change-coin',
+    ]),
+  };
+}
+
 /** The labels of the table whose text does not fit their cell. */
 async function clippedLabels(ledger: Locator): Promise<string[]> {
   return ledger.evaluate(el =>
@@ -161,8 +189,9 @@ async function clippedLabels(ledger: Locator): Promise<string[]> {
  * The cost line of a funded dialog: what the person pays in sats and in the
  * fixture's dollar price, the size, and behind Details a table: the parts,
  * which add up to the total, each with its label, sat and dollar cell, then
- * the change and the coin it is paid from under the SDK's ledger labels, the
- * numbers ending on the table's right edge.
+ * the change, or with no change output the leftover to the miners, and the
+ * coin it is paid from under the SDK's ledger labels, the numbers ending on
+ * the table's right edge.
  */
 export async function expectCostLine(
   page: Page,
@@ -199,12 +228,35 @@ export async function expectCostLine(
     sum += sats;
   }
   expect(sum).toBe(totalSats);
-  await expect(page.getByTestId('cat21-cost-part-change-label')).toHaveText(LEDGER_LABELS.change);
-  await expectLedgerCells(page, 'cat21-cost-part-change');
+  // What happens to the rest of the coin: change back, or with no change
+  // output the leftover the miners keep, which is part of the fee.
+  if ((await page.getByTestId('cat21-cost-part-change').count()) > 0) {
+    await expect(page.getByTestId('cat21-cost-part-change-label')).toHaveText(LEDGER_LABELS.change);
+    await expectLedgerCells(page, 'cat21-cost-part-change');
+  } else {
+    await expect(page.getByTestId('cat21-cost-part-leftover-label')).toHaveText(
+      LEDGER_LABELS.leftoverToMiners
+    );
+    await expectLedgerCells(page, 'cat21-cost-part-leftover');
+  }
   await expect(page.getByTestId('cat21-cost-paid-from-label')).toHaveText(LEDGER_LABELS.paidFrom);
   await expect(page.getByTestId('cat21-cost-paid-from')).toHaveText(
     /^[0-9a-f]{8}…[0-9a-f]{8}:\d+$/u
   );
+
+  const sizes = await ledgerSizes(page);
+  expect(sizes.body).toHaveLength(1);
+  expect(sizes.small).toHaveLength(1);
+  expect(parseFloat(sizes.small[0])).toBeLessThan(parseFloat(sizes.body[0]));
+  // The size check can fail: one ledger label in another size is named.
+  const feeLabel = page.getByTestId('cat21-cost-part-fee-label');
+  await feeLabel.evaluate((el: HTMLElement, small: string) => {
+    el.style.fontSize = small;
+  }, sizes.small[0]);
+  expect((await ledgerSizes(page)).body).toHaveLength(2);
+  await feeLabel.evaluate((el: HTMLElement) => {
+    el.style.fontSize = '';
+  });
 
   // The numbers end on the table's right edge, each column right-aligned;
   // the check turns red when they stop 4 px short or one number leaves its
@@ -258,6 +310,17 @@ export async function expectCostLine(
   expect(narrow.wrappedLabels).toBeGreaterThan(0);
   expect(await ledgerTextEdgeViolations(ledger)).toEqual([]);
   expect(await clippedLabels(ledger)).toEqual([]);
+  // The wrap check can fail: labels held on one line wrap nowhere and stick
+  // out of their cells.
+  const labels = ledger.locator('[role="row"] [data-testid$="-label"]');
+  await labels.evaluateAll((els: HTMLElement[]) => {
+    for (const el of els) el.style.whiteSpace = 'nowrap';
+  });
+  expect((await wrappedRowViolations(ledger)).wrappedLabels).toBe(0);
+  expect(await clippedLabels(ledger)).not.toEqual([]);
+  await labels.evaluateAll((els: HTMLElement[]) => {
+    for (const el of els) el.style.whiteSpace = '';
+  });
   await ledger.evaluate((el: HTMLElement) => {
     el.style.width = '';
   });
@@ -289,6 +352,44 @@ export async function expectProceedsLine(
     `${approveAction} ${youGetSats.toLocaleString('en-US').replace(/,/gu, ' ')} sat`
   );
   await expect(page.getByTestId('cat21-cost-vsize')).toHaveCount(0);
+}
+
+/**
+ * The Details table of a listing or an accept: one row, "Cat's sats back to
+ * you", with the cat's sats and their fiat value, the numbers on the table's
+ * right edge (red when they stop 4 px short), and the label wrapping between
+ * words in a 200 px column with the amounts whole on its first line.
+ */
+export async function expectProceedsDetails(page: Page, catSats: number): Promise<void> {
+  await page.getByTestId('cat21-proceeds-details-toggle').click();
+  await expect(page.getByTestId('cat21-proceeds-cat-sats-label')).toHaveText(
+    "Cat's sats back to you"
+  );
+  expect(await expectLedgerCells(page, 'cat21-proceeds-cat-sats')).toBe(catSats);
+  const ledger = page.getByTestId('cat21-proceeds-details');
+  expect(await ledgerTextEdgeViolations(ledger)).toEqual([]);
+  await ledger.evaluate((el: HTMLElement) => {
+    el.style.paddingRight = '4px';
+  });
+  expect(await ledgerTextEdgeViolations(ledger)).toContainEqual(
+    expect.stringContaining('end 4.0 px before its right edge')
+  );
+  await ledger.evaluate((el: HTMLElement) => {
+    el.style.paddingRight = '';
+  });
+  expect((await wrappedRowViolations(ledger)).violations).toEqual([]);
+  expect(await clippedLabels(ledger)).toEqual([]);
+  await ledger.evaluate((el: HTMLElement) => {
+    el.style.width = '200px';
+  });
+  const narrow = await wrappedRowViolations(ledger);
+  expect(narrow.violations).toEqual([]);
+  expect(narrow.wrappedLabels).toBe(1);
+  expect(await ledgerTextEdgeViolations(ledger)).toEqual([]);
+  expect(await clippedLabels(ledger)).toEqual([]);
+  await ledger.evaluate((el: HTMLElement) => {
+    el.style.width = '';
+  });
 }
 
 /**

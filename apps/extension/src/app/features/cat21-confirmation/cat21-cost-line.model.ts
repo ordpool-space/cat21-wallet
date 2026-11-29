@@ -23,7 +23,8 @@ interface CostPart {
 /**
  * The cost line of a confirm dialog (FORM-CONCEPT "Cost line"): what the
  * person pays and the size of the transaction, and behind "Details" each part
- * of the price, the change that comes back and the coin it is paid from.
+ * of the price, then the change that comes back or, with no change output,
+ * the leftover the miners keep, and the coin it is paid from.
  */
 export interface CostLineModel {
   /** What leaves the coin that pays: the funding coin's value less the change. */
@@ -33,6 +34,12 @@ export interface CostLineModel {
   parts: CostPart[];
   /** Change back to the person; not part of what they pay. */
   changeSats: number;
+  /**
+   * With no change output, the sub-dust remainder the miners keep, already
+   * inside the network fee: the SDK's `absorbedSubDustSats` on the fee row of
+   * the coin spent. Null when that row is missing or prices another fee.
+   */
+  leftoverSats: number | null;
   /** The coin the transaction is paid from. */
   paidFrom: { txid: string; vout: number };
   /**
@@ -117,18 +124,23 @@ export function describeCostLine(
 
   const sum = parts.reduce((total, part) => total + part.sats, 0);
   if (sum !== youPaySats || parts.some(part => part.sats <= 0)) return null;
+  const feeRow = state.picker.candidateFees.find(
+    row => row.txid === fundingUtxo.txid && row.vout === fundingUtxo.vout
+  );
   return {
     youPaySats,
     vsize: costs.vsize,
     parts,
     changeSats,
+    leftoverSats:
+      feeRow != null && feeRow.finalFeeSats === costs.feeSats ? feeRow.absorbedSubDustSats : null,
     paidFrom: { txid: fundingUtxo.txid, vout: fundingUtxo.vout },
     tip,
   };
 }
 
-/** One row of the Details table: its label, the sat cell and the fiat cell. */
-interface CostLedgerRow {
+/** One row of a Details table: its label, the sat cell and the fiat cell. */
+export interface LedgerRow {
   label: string;
   sat: string;
   /** Null when the table has no fiat column. */
@@ -138,22 +150,24 @@ interface CostLedgerRow {
   title?: string;
 }
 
+interface LedgerEntry {
+  label: string;
+  sats: number;
+  testId: string;
+  title?: string;
+}
+
 /**
- * The Details table under the cost line (FORM-CONCEPT "Cost line"): one row
- * per part and one for the change, each with a sat and a fiat cell. Without a
- * rate there is no fiat column at all, because an empty column would hold the
- * sats off the right edge. "Paid from" follows as its own row and is not part
- * of this list.
+ * A Details table (FORM-CONCEPT "Cost line"): each entry as a row with a sat
+ * and a fiat cell. Without a price there is no fiat column at all, because an
+ * empty column would hold the sats off the right edge.
  */
-export function costLedger(
-  model: CostLineModel,
-  fiat: (sats: number) => string | null
-): { rows: CostLedgerRow[]; fiatColumn: boolean } {
-  const fiatColumn = fiat(model.youPaySats) != null;
-  const entries = [
-    ...model.parts,
-    { label: LEDGER_LABELS.change, sats: model.changeSats, testId: 'cat21-cost-part-change' },
-  ];
+function ledger(
+  entries: LedgerEntry[],
+  fiat: (sats: number) => string | null,
+  totalSats: number
+): { rows: LedgerRow[]; fiatColumn: boolean } {
+  const fiatColumn = fiat(totalSats) != null;
   return {
     fiatColumn,
     rows: entries.map(entry => ({
@@ -161,9 +175,56 @@ export function costLedger(
       sat: formatSatAmount(entry.sats),
       fiat: fiatColumn ? fiat(entry.sats) : null,
       testId: entry.testId,
-      title: 'title' in entry ? entry.title : undefined,
+      title: entry.title,
     })),
   };
+}
+
+/**
+ * The Details table under the cost line: one row per part, then what happens
+ * to the rest of the coin. Change comes back as "Change back to you"; with no
+ * change output a sub-dust remainder the miners keep is "Leftover to the
+ * miners" (it is inside the network fee, so it is not one of the parts); with
+ * neither there is no such row. "Paid from" follows as its own row.
+ */
+export function costLedger(
+  model: CostLineModel,
+  fiat: (sats: number) => string | null
+): { rows: LedgerRow[]; fiatColumn: boolean } {
+  const entries: LedgerEntry[] = [...model.parts];
+  if (model.changeSats > 0) {
+    entries.push({
+      label: LEDGER_LABELS.change,
+      sats: model.changeSats,
+      testId: 'cat21-cost-part-change',
+    });
+  } else if (model.leftoverSats != null && model.leftoverSats > 0) {
+    entries.push({
+      label: LEDGER_LABELS.leftoverToMiners,
+      sats: model.leftoverSats,
+      testId: 'cat21-cost-part-leftover',
+    });
+  }
+  return ledger(entries, fiat, model.youPaySats);
+}
+
+/**
+ * The seller's row for a listing or an accept (FORM-CONCEPT "Cost line"):
+ * the sats the cat sat on, which the sale pays back with the price. The word
+ * is the one FORM-CONCEPT names; the SDK label for it is on order.
+ */
+const catSatsBackLabel = "Cat's sats back to you";
+
+/** The Details table of a listing or an accept: the cat's sats back, once known. */
+export function proceedsLedger(
+  model: ProceedsLineModel,
+  fiat: (sats: number) => string | null
+): { rows: LedgerRow[]; fiatColumn: boolean } {
+  const entries: LedgerEntry[] =
+    model.catSats == null
+      ? []
+      : [{ label: catSatsBackLabel, sats: model.catSats, testId: 'cat21-proceeds-cat-sats' }];
+  return ledger(entries, fiat, model.youGetSats);
 }
 
 /**
