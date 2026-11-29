@@ -1,4 +1,4 @@
-import { CAT21_POSTAGE_SATS, formatSatAmount } from 'ordpool-sdk/core';
+import { CAT21_POSTAGE_SATS, LEDGER_LABELS, formatSatAmount } from 'ordpool-sdk/core';
 
 import type { Cat21Intent } from '@background/cat21/types';
 
@@ -62,7 +62,7 @@ export function describeCostLine(
   const changeSats = costs.changeSats ?? 0;
   const youPaySats = fundingUtxo.value - changeSats;
   const fee: CostPart = {
-    label: 'Network fee',
+    label: LEDGER_LABELS.networkFee,
     sats: costs.feeSats,
     testId: 'cat21-cost-part-fee',
   };
@@ -87,7 +87,7 @@ export function describeCostLine(
     const tipSats = intent.tip && intent.tip.value > 0 ? intent.tip.value : 0;
     parts = [
       {
-        label: 'Sats the new cat lives on',
+        label: LEDGER_LABELS.newAsset('cat'),
         sats: CAT21_POSTAGE_SATS,
         testId: 'cat21-cost-part-cat',
       },

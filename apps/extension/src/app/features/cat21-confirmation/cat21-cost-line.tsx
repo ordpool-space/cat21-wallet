@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import { Flex, styled } from 'leather-styles/jsx';
-import { NBSP, formatSats } from 'ordpool-sdk/core';
+import { LEDGER_LABELS, NBSP, formatSats } from 'ordpool-sdk/core';
 
 import { type CostLineModel, costLineTipText, formatCostAmount } from './cat21-cost-line.model';
 import { truncateMiddle } from './cat21-funding-notice.model';
@@ -59,7 +59,11 @@ export function Cat21CostLine({ model, fiat, onChangeCoin }: Cat21CostLineProps)
         <Flex direction="column" gap="space.01" data-testid="cat21-cost-details">
           {model.parts.map(part => (
             <Flex key={part.testId} justifyContent="space-between" gap="space.03">
-              <styled.span textStyle="caption.01" color="ink.text-subdued">
+              <styled.span
+                textStyle="caption.01"
+                color="ink.text-subdued"
+                data-testid={`${part.testId}-label`}
+              >
                 {part.label}
               </styled.span>
               <styled.span textStyle="caption.01" title={part.title} data-testid={part.testId}>
@@ -68,16 +72,24 @@ export function Cat21CostLine({ model, fiat, onChangeCoin }: Cat21CostLineProps)
             </Flex>
           ))}
           <Flex justifyContent="space-between" gap="space.03">
-            <styled.span textStyle="caption.01" color="ink.text-subdued">
-              Change back to you
+            <styled.span
+              textStyle="caption.01"
+              color="ink.text-subdued"
+              data-testid="cat21-cost-part-change-label"
+            >
+              {LEDGER_LABELS.change}
             </styled.span>
             <styled.span textStyle="caption.01" data-testid="cat21-cost-part-change">
               {formatCostAmount(model.changeSats, fiat(model.changeSats))}
             </styled.span>
           </Flex>
           <Flex justifyContent="space-between" gap="space.03">
-            <styled.span textStyle="caption.01" color="ink.text-subdued">
-              Paid from
+            <styled.span
+              textStyle="caption.01"
+              color="ink.text-subdued"
+              data-testid="cat21-cost-paid-from-label"
+            >
+              {LEDGER_LABELS.paidFrom}
             </styled.span>
             <Flex gap="space.02" alignItems="baseline">
               <styled.span

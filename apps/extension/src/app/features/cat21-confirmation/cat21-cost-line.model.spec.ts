@@ -1,4 +1,4 @@
-import { formatSatAmount } from 'ordpool-sdk/core';
+import { LEDGER_LABELS, formatSatAmount } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
 import type { Cat21MintIntent, Cat21TransferIntent } from '@background/cat21/types';
@@ -52,8 +52,8 @@ describe('describeCostLine', () => {
       youPaySats: 1_500,
       vsize: 191,
       parts: [
-        { label: 'Sats the new cat lives on', sats: 546, testId: 'cat21-cost-part-cat' },
-        { label: 'Network fee', sats: 954, testId: 'cat21-cost-part-fee' },
+        { label: LEDGER_LABELS.newAsset('cat'), sats: 546, testId: 'cat21-cost-part-cat' },
+        { label: LEDGER_LABELS.networkFee, sats: 954, testId: 'cat21-cost-part-fee' },
       ],
       changeSats: 8_500,
       paidFrom: { txid: 'aa'.repeat(32), vout: 0 },
@@ -69,9 +69,9 @@ describe('describeCostLine', () => {
       readyState({ vsize: 222, feeSats: 954, changeSats: 8_000 })
     );
     expect(line?.parts.map(part => [part.label, part.sats])).toEqual([
-      ['Sats the new cat lives on', 546],
+      [LEDGER_LABELS.newAsset('cat'), 546],
       ['Tip to bc1qw508…7kv8f3t4', 500],
-      ['Network fee', 954],
+      [LEDGER_LABELS.networkFee, 954],
     ]);
     // The line itself names the tip and where it goes, not only Details.
     expect(line?.tip).toEqual({ sats: 500, address: ADDR });

@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import {
   type CoreFundingUtxo,
+  LEDGER_LABELS,
   type UtxoClassification,
   defaultCoinLink,
   formatSatAmount,
@@ -497,14 +498,18 @@ describe('describeCostLine over the real SDK simulation', () => {
   // What leaves the paying coin (its value less the change) must equal the
   // parts the line names, for every action; the SDK numbers decide.
   it.each([
-    ['mint', MINT, ['Sats the new cat lives on', 'Network fee']],
-    ['transfer', TRANSFER, ['Network fee']],
+    ['mint', MINT, [LEDGER_LABELS.newAsset('cat'), LEDGER_LABELS.networkFee]],
+    ['transfer', TRANSFER, [LEDGER_LABELS.networkFee]],
     [
       'mint with a tip',
       { ...MINT, tip: { address: OTHER_ADDR, value: 1_000 } },
-      ['Sats the new cat lives on', `Tip to ${truncateMiddle(OTHER_ADDR)}`, 'Network fee'],
+      [
+        LEDGER_LABELS.newAsset('cat'),
+        `Tip to ${truncateMiddle(OTHER_ADDR)}`,
+        LEDGER_LABELS.networkFee,
+      ],
     ],
-    ['buy', BUY, ['Price', 'Sats the cat lives on, yours with the cat', 'Network fee']],
+    ['buy', BUY, ['Price', 'Sats the cat lives on, yours with the cat', LEDGER_LABELS.networkFee]],
   ] as const)('%s: the parts add up to what leaves the coin', async (_name, intent, labels) => {
     const state = await simulateFundingPreview(intent, previewDeps([coin('c', 100_000)]), null);
     if (state.status !== 'ready') throw new Error(`expected ready, got ${state.status}`);
@@ -514,7 +519,9 @@ describe('describeCostLine over the real SDK simulation', () => {
     expect(line.youPaySats).toBe(100_000 - (state.costs.changeSats ?? 0));
     expect(line.parts.reduce((total, part) => total + part.sats, 0)).toBe(line.youPaySats);
     expect(line.vsize).toBe(state.costs.vsize);
-    expect(line.parts.find(part => part.label === 'Network fee')?.sats).toBe(state.costs.feeSats);
+    expect(line.parts.find(part => part.label === LEDGER_LABELS.networkFee)?.sats).toBe(
+      state.costs.feeSats
+    );
   });
 
   it('a mint pays the new cat its 546 sats, a buy pays the seller the cat UTXO value', async () => {

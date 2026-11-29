@@ -5,6 +5,7 @@ import { HomePageSelectors } from '@tests/selectors/home.selectors';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { LEDGER_LABELS } from 'ordpool-sdk/core';
 import { seedDirtyCoin } from 'ordpool-sdk/e2e';
 
 import { test } from '../../fixtures/fixtures';
@@ -381,7 +382,11 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     await openDialog(page, extensionId, 'cat21-transfer-confirm', transfer);
     await expectNoNotice(page);
     await shoot(page, 'confirm-transfer-ohne-hinweis.png');
-    await expectCostLine(page, ['cat21-cost-part-fee'], 'Send cat for');
+    await expectCostLine(
+      page,
+      [{ testId: 'cat21-cost-part-fee', label: LEDGER_LABELS.networkFee }],
+      'Send cat for'
+    );
     await shoot(page, 'confirm-transfer-kosten-details.png');
     await openPicker(page);
     await shoot(page, 'confirm-transfer-picker-offen.png');
@@ -405,7 +410,11 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     await page.getByTestId('cat21-confirmation-why-toggle').click();
     await expectCostLine(
       page,
-      ['cat21-cost-part-price', 'cat21-cost-part-cat', 'cat21-cost-part-fee'],
+      [
+        { testId: 'cat21-cost-part-price', label: 'Price' },
+        { testId: 'cat21-cost-part-cat', label: 'Sats the cat lives on, yours with the cat' },
+        { testId: 'cat21-cost-part-fee', label: LEDGER_LABELS.networkFee },
+      ],
       'Place bid for'
     );
     await shoot(page, 'confirm-buy-kosten-details.png');

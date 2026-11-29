@@ -4,6 +4,7 @@ import { wordlist } from '@scure/bip39/wordlists/english';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { LEDGER_LABELS } from 'ordpool-sdk/core';
 import { seedDirtyCoin } from 'ordpool-sdk/e2e';
 
 import { test } from '../../fixtures/fixtures';
@@ -105,7 +106,14 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
     await expect(page.getByTestId('cat21-funding-notice-unavailable')).toHaveCount(0);
     await expect(page.getByTestId('cat21-funding-notice-checking')).toHaveCount(0);
     await page.screenshot({ path: path.join(OUT_DIR, 'mint-safe-popup-390.png') });
-    await expectCostLine(page, ['cat21-cost-part-cat', 'cat21-cost-part-fee'], 'Mint for');
+    await expectCostLine(
+      page,
+      [
+        { testId: 'cat21-cost-part-cat', label: LEDGER_LABELS.newAsset('cat') },
+        { testId: 'cat21-cost-part-fee', label: LEDGER_LABELS.networkFee },
+      ],
+      'Mint for'
+    );
     await expect(page.getByTestId('cat21-cost-part-cat')).toHaveText(/^546[ \u00A0]sat \(/u);
     await page.screenshot({ path: path.join(OUT_DIR, 'mint-kosten-details-390.png') });
   });

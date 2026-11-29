@@ -1,4 +1,5 @@
 import { type Page, expect } from '@playwright/test';
+import { LEDGER_LABELS } from 'ordpool-sdk/core';
 
 /**
  * The BTC price in the captured ordpool answer the live-net fixture serves
@@ -21,14 +22,21 @@ export function usdAtFixturePrice(sats: number): number {
   return Math.round((sats * FIXTURE_USD_PER_BTC) / 1_000_000) / 100;
 }
 
+/** One row of the cost line's Details: its test id and the label it reads. */
+interface CostPartExpect {
+  testId: string;
+  label: string;
+}
+
 /**
  * The cost line of a funded dialog: what the person pays in sats and in the
  * fixture's dollar price, the size, and behind Details the parts, which add up
- * to the total, each with its dollar value.
+ * to the total, each with its dollar value and label, then the change and the
+ * coin it is paid from under the SDK's ledger labels.
  */
 export async function expectCostLine(
   page: Page,
-  partTestIds: string[],
+  parts: CostPartExpect[],
   /** The button's action, e.g. "Mint for"; it names the total too. */
   approveAction: string
 ): Promise<void> {
@@ -53,14 +61,17 @@ export async function expectCostLine(
 
   await page.getByTestId('cat21-cost-details-toggle').click();
   let sum = 0;
-  for (const testId of partTestIds) {
+  for (const { testId, label } of parts) {
+    await expect(page.getByTestId(`${testId}-label`)).toHaveText(label);
     await expect(page.getByTestId(testId)).toHaveText(withFiat);
     const [sats, usd] = parseAmount((await page.getByTestId(testId).textContent()) ?? '');
     expect(usd).toBe(usdAtFixturePrice(sats));
     sum += sats;
   }
   expect(sum).toBe(totalSats);
+  await expect(page.getByTestId('cat21-cost-part-change-label')).toHaveText(LEDGER_LABELS.change);
   await expect(page.getByTestId('cat21-cost-part-change')).toHaveText(withFiat);
+  await expect(page.getByTestId('cat21-cost-paid-from-label')).toHaveText(LEDGER_LABELS.paidFrom);
   await expect(page.getByTestId('cat21-cost-paid-from')).toHaveText(
     /^[0-9a-f]{8}…[0-9a-f]{8}:\d+$/u
   );

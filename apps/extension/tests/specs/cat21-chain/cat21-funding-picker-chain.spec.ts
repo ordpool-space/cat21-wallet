@@ -5,7 +5,7 @@ import { SharedComponentsSelectors } from '@tests/selectors/shared-component.sel
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { NBSP, formatRunePile } from 'ordpool-sdk/core';
+import { LEDGER_LABELS, NBSP, formatRunePile } from 'ordpool-sdk/core';
 import { ORD_STOCK_URL, fundCommonSats, seedDirtyCoin, seedRuneCoin } from 'ordpool-sdk/e2e';
 
 import { test } from '../../fixtures/fixtures';
@@ -199,7 +199,14 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
 
     // The mint dialog prices its amounts at the same rate.
     await openMintDialog(page, extensionId, recipient);
-    await expectCostLine(page, ['cat21-cost-part-cat', 'cat21-cost-part-fee'], 'Mint for');
+    await expectCostLine(
+      page,
+      [
+        { testId: 'cat21-cost-part-cat', label: LEDGER_LABELS.newAsset('cat') },
+        { testId: 'cat21-cost-part-fee', label: LEDGER_LABELS.networkFee },
+      ],
+      'Mint for'
+    );
   });
 
   test('a tipped mint names the tip and where it goes in the cost line itself', async ({
