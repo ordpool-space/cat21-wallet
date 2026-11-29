@@ -2,10 +2,9 @@ import {
   type AgentActionKind,
   type AgentPolicy,
   BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE,
+  NBSP,
   isRelayableFeeRate,
 } from 'ordpool-sdk/core';
-
-import { noBreakSpace } from '@app/common/no-break-space';
 
 /**
  * The operation kinds the wizard's allowlist UI offers. Order is fixed
@@ -159,7 +158,7 @@ export function validateAndCoerceWizardValues(
   function coerceFeeRate(raw: string): number | null {
     const n = Number(raw);
     if (!isRelayableFeeRate(n)) {
-      errors.errors.maxFeeRateSatPerVbyte = `Max fee-rate must be at least ${BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE}${noBreakSpace}sat/vB`;
+      errors.errors.maxFeeRateSatPerVbyte = `Max fee-rate must be at least ${BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE}${NBSP}sat/vB`;
       return null;
     }
     return n;

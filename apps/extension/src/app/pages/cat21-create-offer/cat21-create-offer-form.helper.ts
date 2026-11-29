@@ -1,6 +1,5 @@
-import { CAT21_POSTAGE_SATS } from 'ordpool-sdk/core';
+import { CAT21_POSTAGE_SATS, NBSP } from 'ordpool-sdk/core';
 
-import { noBreakSpace } from '@app/common/no-break-space';
 import type { Cat21CreateOfferIntent } from '@background/cat21/types';
 
 /**
@@ -55,7 +54,7 @@ export function validateAndCoerceCreateOfferForm(
   if (!Number.isFinite(priceSats) || !Number.isInteger(priceSats) || priceSats <= 0) {
     errors.errors.priceSats = 'Price must be a positive integer (sat)';
   } else if (priceSats < CAT21_POSTAGE_SATS) {
-    errors.errors.priceSats = `Price must be at least ${CAT21_POSTAGE_SATS}${noBreakSpace}sat (postage floor)`;
+    errors.errors.priceSats = `Price must be at least ${CAT21_POSTAGE_SATS}${NBSP}sat (postage floor)`;
   }
 
   const paymentAddress = values.paymentAddress.trim();

@@ -1,4 +1,4 @@
-import { noBreakSpace } from '@app/common/no-break-space';
+import { NBSP } from 'ordpool-sdk/core';
 
 /** A cat of the account as "My cats" lists it. */
 interface AccountCat {
@@ -45,5 +45,5 @@ export function mergeAccountCats(
  * or cat21-ord unreachable) the heading is "Cat", never a guessed number.
  */
 export function catCardHeading(catNumber: number | null): string {
-  return catNumber == null ? 'Cat' : `Cat${noBreakSpace}#${catNumber}`;
+  return catNumber == null ? 'Cat' : `Cat${NBSP}#${catNumber}`;
 }

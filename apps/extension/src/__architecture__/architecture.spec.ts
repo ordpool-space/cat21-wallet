@@ -1303,7 +1303,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     );
     expect(src).toMatch(/describeFundingNotice\(fundingState\)/);
     // The coin picker comes from the same preview state, never a second source.
-    expect(src).toMatch(/describeFundingPicker\(fundingState, \{/);
+    expect(src).toMatch(/describeFundingPicker\(fundingState, fundingViewContext\)/);
     expect(src).toMatch(/<Cat21FundingPicker/);
     expect(src).toMatch(/fundingNotice=\{fundingNotice\}/);
     expect(src).toMatch(/approveDisabled=\{approveDisabled\}/);

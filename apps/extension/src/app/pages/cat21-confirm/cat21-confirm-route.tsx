@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Flex, styled } from 'leather-styles/jsx';
-import { formatSatAmount } from 'ordpool-sdk/core';
+import { NBSP, formatSatAmount } from 'ordpool-sdk/core';
 
 import { getBitcoinExplorerLink } from '@leather.io/features';
 import {
@@ -15,7 +15,6 @@ import { Button } from '@leather.io/ui';
 import { baseCurrencyAmountInQuote, createMoney } from '@leather.io/utils';
 
 import { formatCurrency } from '@app/common/currency-formatter';
-import { noBreakSpace } from '@app/common/no-break-space';
 import { Content } from '@app/components/layout';
 import { makeCat21ConfirmationCopy } from '@app/features/cat21-confirmation/cat21-confirmation-copy';
 import { Cat21ConfirmationDialog } from '@app/features/cat21-confirmation/cat21-confirmation-dialog';
@@ -37,6 +36,7 @@ import {
 } from '@app/features/cat21-confirmation/cat21-funding-notice';
 import {
   type FundingCandidate,
+  type FundingViewContext,
   coinListOpener,
   describeFundingNotice,
   describeFundingPicker,
@@ -45,6 +45,7 @@ import {
   isApproveBlocked,
   noticeBesideError,
   outpointOf,
+  walletCoinLink,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 import { Cat21FundingPicker } from '@app/features/cat21-confirmation/cat21-funding-picker';
 import { Cat21ProceedsLine } from '@app/features/cat21-confirmation/cat21-proceeds-line';
@@ -52,7 +53,7 @@ import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market
 import { useHasActiveInMemoryWalletSecretKey } from '@app/store/in-memory-key/in-memory-key.selectors';
 import { useCurrentNetworkState } from '@app/store/networks/networks.hooks';
 import { postCat21Result } from '@background/cat21/cat21-result-bus';
-import { Cat21RpcService } from '@background/cat21/cat21-rpc.service';
+import { Cat21RpcService, resolveWalletFundingTopology } from '@background/cat21/cat21-rpc.service';
 import type { Cat21Transport } from '@background/cat21/mode-resolver';
 import { cat21ActionForRoute, clearCat21Request } from '@background/cat21/popup-bridge';
 import type { Cat21Intent, Cat21RpcBidSuccess, Cat21RpcResult } from '@background/cat21/types';
@@ -245,6 +246,13 @@ function Cat21ConfirmRoute() {
     fundingPickerRuneNames(fundingState),
     getOrdpoolOrdBasePath()
   );
+  // A card's "Check again" scans the coins once more. The preview is reset, not
+  // only refetched, so the dialog shows "Checking…" and holds Approve until the
+  // fresh answer is in.
+  const queryClient = useQueryClient();
+  function rescanFundingCoins() {
+    void queryClient.resetQueries({ queryKey: ['cat21-funding-preview'] });
+  }
 
   async function runService(action: DeclaredCat21Intent): Promise<Cat21RpcResult> {
     const service = new Cat21RpcService(deps);
@@ -512,9 +520,9 @@ function Cat21ConfirmRoute() {
         <Flex direction="column" gap="space.05" px="space.05" data-testid="cat21-bid-posted">
           <styled.h1 textStyle="heading.03">Bid posted</styled.h1>
           <styled.p textStyle="body.02">
-            You bid{noBreakSpace}
-            {formatSatAmount(bidPosted.bidSats)} for Cat{noBreakSpace}#{bidPosted.catNumber}. The
-            seller can now accept it. You'll pay only if they do.
+            You bid{NBSP}
+            {formatSatAmount(bidPosted.bidSats)} for Cat{NBSP}#{bidPosted.catNumber}. The seller can
+            now accept it. You'll pay only if they do.
           </styled.p>
           <Button
             variant="solid"
@@ -547,11 +555,20 @@ function Cat21ConfirmRoute() {
   // replaces the "can't fund" notice beside it (`noticeBesideError`). The CTA
   // gate below still reads the full model.
   const shownNotice = noticeBesideError(fundingModel, error != null);
-  const pickerModel = describeFundingPicker(fundingState, {
+  const accountContext = deps.getAccountContext();
+  const fundingViewContext: FundingViewContext = {
     feeRate: 'feeRate' in intent ? intent.feeRate : null,
-    mainnet: chain.bitcoin.bitcoinNetwork === 'mainnet',
-    runeEtchingTxids: pickerRuneTxids,
-  });
+    linkFor: walletCoinLink({
+      mainnet: chain.bitcoin.bitcoinNetwork === 'mainnet',
+      runeEtchingTxid: name => pickerRuneTxids[name] ?? null,
+      txLink: linkForTxid,
+    }),
+    topology: resolveWalletFundingTopology(
+      accountContext.paymentAddress,
+      accountContext.ordinalsAddress
+    ),
+  };
+  const pickerModel = describeFundingPicker(fundingState, fundingViewContext);
   // What the person pays and the size, from the same preview, in sats and in
   // the wallet's BTC price (no price: sats only).
   const costLineModel = describeCostLine(intent, fundingState);
@@ -598,10 +615,6 @@ function Cat21ConfirmRoute() {
       networkPreference: chain.bitcoin.bitcoinNetwork,
     });
   }
-  // A rare sat links to its cat21.space sat page, which covers mainnet only.
-  function linkForSat(sat: string) {
-    return chain.bitcoin.bitcoinNetwork === 'mainnet' ? `https://cat21.space/sat/${sat}` : null;
-  }
   function pickCoin(outpoint: string) {
     if (fundingState.status === 'not-applicable' || fundingState.status === 'loading') return;
     if (fundingState.status === 'error') return;
@@ -623,9 +636,7 @@ function Cat21ConfirmRoute() {
         {shownNotice.kind === 'none' ? null : (
           <Cat21FundingNotice
             model={shownNotice}
-            linkForTxid={linkForTxid}
-            linkForSat={linkForSat}
-            ordBaseUrl={getOrdpoolOrdBasePath()}
+            context={fundingViewContext}
             onChooseCoin={() => setPickerOpen(true)}
           />
         )}
@@ -648,6 +659,7 @@ function Cat21ConfirmRoute() {
             model={pickerModel}
             open={pickerOpen || pickerModel.mustChoose}
             onPick={pickCoin}
+            onScan={rescanFundingCoins}
           />
         ) : null}
       </>

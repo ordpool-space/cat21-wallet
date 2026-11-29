@@ -8,6 +8,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import {
   type CoreFundingUtxo,
   type UtxoClassification,
+  defaultCoinLink,
   formatSatAmount,
   getDummyKeypair,
 } from 'ordpool-sdk/core';
@@ -15,8 +16,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { describeCostLine } from '@app/features/cat21-confirmation/cat21-cost-line.model';
 import {
+  type FundingViewContext,
   describeFundingNotice,
   describeFundingPicker,
+  fundingNoticeText,
   fundingPreviewCoin,
   isApproveBlocked,
   outpointOf,
@@ -70,9 +73,6 @@ const OTHER_ADDR = addressOf(btc.p2wpkh(dummyPublicKey, btc.NETWORK));
 const CAT_ID = `${'01'.repeat(32)}i0`;
 const INSCRIPTION_ID = `${'ab'.repeat(32)}i0`;
 
-/** The SDK card's fee/outpoint separator, as in cat21-funding-notice.model.spec.ts. */
-const sdkCardSeparator = ` ${String.fromCharCode(0xb7)} `;
-
 /** A coin carrying a NAMED inscription, in the production port's object form. */
 const NAMED: UtxoClassification = {
   verdict: 'has-assets',
@@ -83,6 +83,7 @@ const NAMED: UtxoClassification = {
     cats: [],
     catSat: null,
     rareSat: null,
+    runeBalances: null,
   },
 };
 
@@ -141,8 +142,12 @@ function previewDeps(
 }
 
 const MINT: Cat21MintIntent = { recipient: OTHER_ADDR, feeRate: 5 };
-/** The picker context the route passes for these intents on mainnet, before any rune link resolves. */
-const PICKER_CONTEXT = { feeRate: 5, mainnet: true, runeEtchingTxids: {} };
+/** The view context the route passes for these intents on mainnet, before any rune link resolves. */
+const PICKER_CONTEXT: FundingViewContext = {
+  feeRate: 5,
+  linkFor: (kind, ref) => defaultCoinLink(kind, ref),
+  topology: 'separate-payment-address',
+};
 const TRANSFER: Cat21TransferIntent = { catId: CAT_ID, recipient: OTHER_ADDR, feeRate: 5 };
 const BUY: Cat21BuyIntent = {
   catId: CAT_ID,
@@ -336,24 +341,26 @@ describe('simulateFundingPreview', () => {
     expect(cards[outpointOf(small)]).toEqual({
       card: {
         outpoint: outpointOf(small),
-        amountLabel: '30 000 sat',
+        amountLabel: '30\u00A0000\u00A0sat',
         badge: 'Recommended',
-        metaLine: `Fee ${feeOf(small)}${sdkCardSeparator}aaaaaaaa…aaaaaaaa:0`,
+        feeLine: `Fee\u00A0${feeOf(small)}`,
+        outpointLine: 'aaaaaaaa…aaaaaaaa:0',
         outpointTitle: outpointOf(small),
         contentLines: [{ text: 'Plain bitcoin', title: null, href: null }],
         disabledReason: null,
         statusNotes: [],
         picked: true,
+        scanAction: null,
       },
       pickable: true,
-      held: null,
       namedAssets: false,
     });
     expect(cards[outpointOf(large)]).toMatchObject({
       card: {
-        amountLabel: '100 000 sat',
+        amountLabel: '100\u00A0000\u00A0sat',
         badge: null,
-        metaLine: `Fee ${feeOf(large)}${sdkCardSeparator}bbbbbbbb…bbbbbbbb:0`,
+        feeLine: `Fee\u00A0${feeOf(large)}`,
+        outpointLine: 'bbbbbbbb…bbbbbbbb:0',
         picked: false,
       },
       pickable: true,
@@ -401,7 +408,7 @@ describe('simulateFundingPreview', () => {
     // The picker names the coin's assets on its card, and the blocked best fit
     // is a hint, not a pick.
     expect(blockedPicker?.rows[0].card.contentLines.map(l => l.text)).toEqual([
-      'Inscription abababab…abababi0',
+      'Inscription\u00A0abababab…abababi0',
     ]);
     expect(blockedPicker?.rows[0].card.badge).toBe('Best fit, not picked');
     expect(blockedPicker?.rows[0].pickable).toBe(true);
@@ -434,25 +441,34 @@ describe('simulateFundingPreview', () => {
     );
   });
 
-  it('PICKER: a coin whose assets the scan could not name is listed but cannot be picked', async () => {
+  it('PICKER: a coin whose assets the scan could not name is pickable, and once picked the notice says so', async () => {
+    // SEAM: the real simulate honours a deliberate pick of an unnamed coin
+    // (asset-notice), and the box the wallet renders for it is the SDK's
+    // "could not be named" one, never "carries assets" over an empty list.
     const unnamed = coin('e', 100_000);
-    const clean = coin('f', 50_000);
-    const state = await simulateFundingPreview(
-      MINT,
-      previewDeps([unnamed, clean], op =>
-        Promise.resolve(op.startsWith(unnamed.txid) ? 'has-assets' : 'clean')
-      ),
-      null
-    );
-    const row = describeFundingPicker(state, PICKER_CONTEXT)?.rows.find(
-      r => r.card.outpoint === outpointOf(unnamed)
-    );
-    // The SDK card says what is unknown; the wallet holds the radio until the
-    // notice for such a pick names what is unknown about it.
+    function deps() {
+      return previewDeps([unnamed], () => Promise.resolve('has-assets'));
+    }
+    const blocked = await simulateFundingPreview(MINT, deps(), null);
+    expect(blocked).toMatchObject({ status: 'expert-required', cause: 'unnamed-assets' });
+    const picker = describeFundingPicker(blocked, PICKER_CONTEXT);
+    const row = picker?.rows.find(r => r.card.outpoint === outpointOf(unnamed));
     expect(row?.card.contentLines).toEqual([
       { text: 'It carries assets that could not be named.', title: null, href: null },
     ]);
-    expect(row).toMatchObject({ pickable: false, held: 'unknown-content' });
+    expect(row?.pickable).toBe(true);
+    // The SDK stopped, so the list opens on its own.
+    expect(picker?.mustChoose).toBe(true);
+
+    if (!('picker' in blocked)) throw new Error('expected a resolved preview');
+    const picked = await simulateFundingPreview(MINT, deps(), blocked.picker.candidates[0]);
+    expect(picked).toMatchObject({ status: 'asset-notice', fundingUtxo: { txid: unnamed.txid } });
+    const notice = describeFundingNotice(picked);
+    if (notice.kind !== 'assets') throw new Error(`expected assets, got ${notice.kind}`);
+    expect(fundingNoticeText(notice, PICKER_CONTEXT)?.heading).toBe(
+      'This payment uses a coin with assets that could not be named'
+    );
+    expect(isApproveBlocked(notice)).toBe(false);
   });
 
   it('autonomous transfer is not-applicable even when called directly', async () => {

@@ -3,11 +3,11 @@
  * hook so they are unit-testable without the React/Redux/inversify harness the
  * hook needs. The hook keeps the IO wiring; these keep the translation rules.
  */
-import type {
-  AgentActionKind,
-  CatOnOutpoint,
-  UtxoAssetDetail,
-  UtxoClassification,
+import {
+  type AgentActionKind,
+  type OutpointClassification,
+  type UtxoClassification,
+  assetDetailOfClassification,
 } from 'ordpool-sdk/core';
 
 /**
@@ -28,36 +28,19 @@ import type {
  * Returns the OBJECT form of `UtxoClassification` (`{ verdict, assets }`), not a
  * bare string, so the named assets ride through the core onto the funding
  * recommendation and the confirmation notice can say WHICH inscription / rune /
- * cat / rare sat is on the coin, not merely that assets are present. `runeNames`
- * are the keys of ord's `runes` map (ord's spelling, spacers included). `cats`
- * carries each cat with the number the SDK looked up (null when the lookup
- * failed), which is how the notice names a cat as "Cat #N"; `catSat` is the sat
- * the cats sit on (null when there are no cats or no sat ranges).
+ * cat / rare sat is on the coin, not merely that assets are present. The detail
+ * is the SDK's own projection (`assetDetailOfClassification`), the one the
+ * sites' scanner uses: rune names in ord's spelling with their balances, the
+ * cats with the numbers the SDK looked up, the sat the cats sit on.
  */
 export function classifyOutpointVerdict(
   outpoint: string,
-  classification: {
-    indexed: boolean;
-    clean: boolean;
-    inscriptionIds: string[];
-    runes: Record<string, unknown> | null;
-    catIds: string[];
-    cats: CatOnOutpoint[];
-    catSat: number | null;
-    rareSat: UtxoAssetDetail['rareSat'];
-  }
+  classification: OutpointClassification
 ): UtxoClassification {
   if (!classification.indexed) {
     throw new Error(`ord has not indexed ${outpoint}; cannot classify funding coin`);
   }
-  const assets: UtxoAssetDetail = {
-    inscriptionIds: classification.inscriptionIds,
-    runeNames: Object.keys(classification.runes ?? {}),
-    catIds: classification.catIds,
-    cats: classification.cats,
-    catSat: classification.catSat,
-    rareSat: classification.rareSat,
-  };
+  const assets = assetDetailOfClassification(classification);
   return { verdict: classification.clean ? 'clean' : 'has-assets', assets };
 }
 

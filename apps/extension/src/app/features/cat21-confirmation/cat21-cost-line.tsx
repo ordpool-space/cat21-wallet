@@ -1,9 +1,7 @@
 import { useState } from 'react';
 
 import { Flex, styled } from 'leather-styles/jsx';
-import { formatSats } from 'ordpool-sdk/core';
-
-import { noBreakSpace } from '@app/common/no-break-space';
+import { NBSP, formatSats } from 'ordpool-sdk/core';
 
 import { type CostLineModel, costLineTipText, formatCostAmount } from './cat21-cost-line.model';
 import { truncateMiddle } from './cat21-funding-notice.model';
@@ -17,7 +15,7 @@ interface Cat21CostLineProps {
 }
 
 function formatVsize(vsize: number): string {
-  return `${formatSats(vsize)}${noBreakSpace}vB`;
+  return `${formatSats(vsize)}${NBSP}vB`;
 }
 
 /**
@@ -33,7 +31,7 @@ export function Cat21CostLine({ model, fiat, onChangeCoin }: Cat21CostLineProps)
     <Flex direction="column" gap="space.02" data-testid="cat21-cost-line">
       <Flex justifyContent="space-between" alignItems="baseline" gap="space.03">
         <styled.span textStyle="label.01" data-testid="cat21-cost-you-pay">
-          You pay{noBreakSpace}
+          You pay{NBSP}
           {formatCostAmount(model.youPaySats, fiat(model.youPaySats))}
           {model.tip == null ? null : (
             <styled.span title={model.tip.address} data-testid="cat21-cost-tip">
@@ -103,7 +101,7 @@ export function Cat21CostLine({ model, fiat, onChangeCoin }: Cat21CostLineProps)
             </Flex>
           </Flex>
           <styled.span textStyle="caption.01" color="ink.text-subdued">
-            Size{noBreakSpace}
+            Size{NBSP}
             {formatVsize(model.vsize)}
           </styled.span>
         </Flex>

@@ -1,10 +1,10 @@
 import {
   BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE,
+  NBSP,
   isRelayableFeeRate,
   parseBuyOfferQueryParams,
 } from 'ordpool-sdk/core';
 
-import { noBreakSpace } from '@app/common/no-break-space';
 import type { Cat21BuyIntent } from '@background/cat21/types';
 
 /**
@@ -112,7 +112,7 @@ export function validateAndCoerceBuyForm(args: {
 
   const feeRate = Number(args.values.feeRate);
   if (!isRelayableFeeRate(feeRate)) {
-    errors.errors.feeRate = `Fee rate must be at least ${BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE}${noBreakSpace}sat/vB`;
+    errors.errors.feeRate = `Fee rate must be at least ${BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE}${NBSP}sat/vB`;
   }
 
   if (Object.values(errors.errors).some(v => v !== undefined)) {

@@ -192,7 +192,8 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
     const shortId = `${dirty.assetId.slice(0, 8)}…${dirty.assetId.slice(-8)}`;
     const rows = notice.getByTestId('cat21-funding-notice-asset');
     await expect(rows.filter({ hasText: shortId })).toHaveCount(1);
-    await expect(rows.first()).toHaveText(shortId);
+    // The SDK's line names the class first: "Inscription <id>".
+    await expect(rows.first()).toHaveText(`Inscription ${shortId}`);
     // The full id is one hover away (FAMILY_UX: shortened in the middle, full in `title`).
     await expect(rows.first()).toHaveAttribute('title', dirty.assetId);
     // The gate: a separate-payment-address wallet may proceed after the notice.

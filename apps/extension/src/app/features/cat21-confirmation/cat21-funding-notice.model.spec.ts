@@ -1,4 +1,4 @@
-import type { ExpertRequiredCause, UtxoAssetDetail } from 'ordpool-sdk/core';
+import { type ExpertRequiredCause, type UtxoAssetDetail, defaultCoinLink } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -6,17 +6,19 @@ import {
   type FundingCosts,
   type FundingPickerSource,
   type FundingPreviewState,
+  type FundingViewContext,
+  assetNoticeChrome,
   coinListOpener,
   describeFundingNotice,
   describeFundingPicker,
+  fundingNoticeText,
   fundingPickerRuneNames,
   fundingPreviewCoin,
   isApproveBlocked,
-  namedNoticeChrome,
   noticeBesideError,
-  noticeRuneNames,
   truncateMiddle,
   txidOfInscriptionId,
+  walletCoinLink,
 } from './cat21-funding-notice.model';
 
 /**
@@ -43,16 +45,29 @@ const empty: UtxoAssetDetail = {
   cats: [],
   catSat: null,
   rareSat: null,
+  runeBalances: null,
 };
 
-const INSCRIPTION_ID = `${'ab'.repeat(32)}i0`;
-
 /**
- * The separator the SDK's coin card puts between the fee and the outpoint
- * (`coinCardView().metaLine`), written as an escape: the cat21 folders carry no
- * middle dot of their own (`cat21-typography.spec.ts`).
+ * The mainnet view context, as the route passes it: the SDK's family links,
+ * no rune etching resolved yet, a wallet with a separate payment address.
  */
-const sdkCardSeparator = ` ${String.fromCharCode(0xb7)} `;
+const MAINNET: FundingViewContext = {
+  feeRate: 5,
+  linkFor: (kind, ref) => defaultCoinLink(kind, ref),
+  topology: 'separate-payment-address',
+};
+
+/** The mainnet context once a rune's etching txid has resolved, as the route's `linkFor` does. */
+function withRuneEtching(runeName: string, etchingTxid: string): FundingViewContext {
+  return {
+    ...MAINNET,
+    linkFor: (kind, ref) =>
+      defaultCoinLink(kind, ref, name => (name === runeName ? etchingTxid : null)),
+  };
+}
+
+const INSCRIPTION_ID = `${'ab'.repeat(32)}i0`;
 
 /** A preview whose picker has nothing to list: the notice tests do not read it. */
 const NO_PICKER: FundingPickerSource = {
@@ -65,11 +80,19 @@ const NO_PICKER: FundingPickerSource = {
 const NO_COSTS: FundingCosts = { vsize: null, feeSats: null, changeSats: null, catSats: null };
 const CAT_ID = `${'cd'.repeat(32)}i0`;
 
+/** The preview of a coin carrying `assets` that the action will spend (asset-notice). */
 function assetNotice(assets: Partial<UtxoAssetDetail>): FundingPreviewState {
+  const detail = { ...empty, ...assets };
   return {
     status: 'asset-notice',
-    assets: { ...empty, ...assets },
-    fundingUtxo: null,
+    assets: detail,
+    fundingUtxo: {
+      txid: 'ef'.repeat(32),
+      vout: 0,
+      value: 20_000,
+      bucket: 'assets',
+      assets: detail,
+    },
     cause: null,
     picker: NO_PICKER,
     costs: NO_COSTS,
@@ -178,7 +201,7 @@ describe('describeFundingNotice', () => {
     expect(isApproveBlocked(model)).toBe(true);
   });
 
-  it('expert-required, cause named-assets (one-address account): a held notice that NAMES each asset with the same rows as asset-notice', () => {
+  it('expert-required, cause named-assets (one-address account): a held notice that NAMES each asset with the same lines as asset-notice', () => {
     const assets: UtxoAssetDetail = {
       inscriptionIds: [INSCRIPTION_ID],
       runeNames: ['UNCOMMON•GOODS'],
@@ -186,17 +209,19 @@ describe('describeFundingNotice', () => {
       cats: [{ id: CAT_ID, number: null }],
       catSat: null,
       rareSat: { sat: '1', block: 5, rarity: 'epic' },
+      runeBalances: null,
     };
     const blocked = describeFundingNotice(expertRequired('named-assets', assets));
     const notice = describeFundingNotice(assetNotice(assets));
     if (blocked.kind !== 'assets-blocked' || notice.kind !== 'assets') {
       throw new Error(`expected assets-blocked + assets, got ${blocked.kind} + ${notice.kind}`);
     }
-    expect(blocked.rows).toEqual(notice.rows);
-    expect(blocked.rows.map(r => r.label)).toEqual(['Inscription', 'Rune', 'Cat', 'Rare sat']);
-    // It says why nothing is spent, not "continue only if you mean to".
-    expect(blocked.intro).toMatch(/none is spent unless you pick one in the list below/u);
-    expect(blocked.intro).not.toBe(notice.intro);
+    const oneAddress = { ...MAINNET, topology: 'one-address-for-everything' as const };
+    const blockedText = fundingNoticeText(blocked, oneAddress);
+    expect(blockedText?.assetLines).toEqual(fundingNoticeText(notice, MAINNET)?.assetLines);
+    expect(blockedText?.heading).toBe('This payment uses a coin that carries assets');
+    // The layout line says why nothing is spent on its own.
+    expect(blockedText?.layoutLine).toBe('Your wallet keeps coins and cats at one address.');
   });
 
   it('expert-required, cause null: CTA HELD', () => {
@@ -243,16 +268,14 @@ describe('describeFundingNotice', () => {
 
   it('NAMES an inscription, links it to its tx, and leaves the CTA live', () => {
     const model = describeFundingNotice(assetNotice({ inscriptionIds: [INSCRIPTION_ID] }));
-    expect(model.kind).toBe('assets');
-    if (model.kind !== 'assets') return;
-    expect(model.rows).toHaveLength(1);
-    expect(model.rows[0]).toMatchObject({
-      label: 'Inscription',
-      name: truncateMiddle(INSCRIPTION_ID),
-      title: INSCRIPTION_ID,
-      linkTxid: txidOfInscriptionId(INSCRIPTION_ID),
-    });
-    expect(model.rows[0].linkTxid).toBe('ab'.repeat(32));
+    if (model.kind !== 'assets') throw new Error(`expected assets, got ${model.kind}`);
+    expect(fundingNoticeText(model, MAINNET)?.assetLines).toEqual([
+      {
+        text: 'Inscription\u00A0abababab…abababi0',
+        title: INSCRIPTION_ID,
+        href: `https://ordpool.space/tx/${'ab'.repeat(32)}?artifact=${INSCRIPTION_ID}`,
+      },
+    ]);
     // Named, not blocked: the human may proceed after seeing it.
     expect(isApproveBlocked(model)).toBe(false);
   });
@@ -262,44 +285,52 @@ describe('describeFundingNotice', () => {
     // does not report: a mint can carry it to the recipient with the new cat.
     const model = describeFundingNotice(assetNotice({ inscriptionIds: [INSCRIPTION_ID] }));
     if (model.kind !== 'assets') throw new Error(`expected assets, got ${model.kind}`);
-    expect(model.intro).toBe(
+    const text = fundingNoticeText(model, MAINNET);
+    expect(text?.heading).toBe('This payment uses a coin that carries assets');
+    expect(text?.sentence).toBe(
       'They leave the coin and go to whoever this transaction pays, back to you as change, or to the miners.'
     );
+    expect(text?.layoutLine).toBe('Your wallet pays from a separate payment address.');
   });
 
-  it('NAMES a rune by its ord spelling and defers its link to async resolution', () => {
+  it('NAMES a rune with its amount, from the balance the scan read', () => {
+    const model = describeFundingNotice(
+      assetNotice({
+        runeNames: ['UNCOMMON•GOODS'],
+        runeBalances: { 'UNCOMMON•GOODS': { amount: '100050', divisibility: 2, symbol: '⧉' } },
+      })
+    );
+    if (model.kind !== 'assets') throw new Error('expected assets');
+    const context = withRuneEtching('UNCOMMON•GOODS', 'ee'.repeat(32));
+    expect(fundingNoticeText(model, context)?.assetLines).toEqual([
+      {
+        text: 'Rune UNCOMMON•GOODS\u00A01000.5\u00A0⧉',
+        title: 'Rune UNCOMMON•GOODS\u00A01000.5\u00A0⧉',
+        href: `https://ordpool.space/tx/${'ee'.repeat(32)}?artifact=UNCOMMON%E2%80%A2GOODS`,
+      },
+    ]);
+  });
+
+  it('NAMES a rune without a readable balance as amount unknown, unlinked until its etching resolves', () => {
     const model = describeFundingNotice(assetNotice({ runeNames: ['UNCOMMON•GOODS'] }));
     if (model.kind !== 'assets') throw new Error('expected assets');
-    expect(model.rows[0]).toMatchObject({
-      label: 'Rune',
-      name: 'UNCOMMON•GOODS',
-      // No synchronous link: the etching tx is resolved by the component. A
-      // reserved rune resolves to null there, so the row stays plain text.
-      linkTxid: null,
-      runeName: 'UNCOMMON•GOODS',
-    });
+    expect(fundingNoticeText(model, MAINNET)?.assetLines).toEqual([
+      {
+        text: 'Rune UNCOMMON•GOODS, amount unknown',
+        title: 'Rune UNCOMMON•GOODS, amount unknown',
+        href: null,
+      },
+    ]);
   });
 
-  it('NAMES a cat and links it to its tx', () => {
-    const model = describeFundingNotice(assetNotice({ catIds: [CAT_ID] }));
-    if (model.kind !== 'assets') throw new Error('expected assets');
-    expect(model.rows[0]).toMatchObject({
-      label: 'Cat',
-      name: truncateMiddle(CAT_ID),
-      linkTxid: 'cd'.repeat(32),
-    });
-  });
-
-  it('NAMES a cat by its number when the scan looked it up, still linked to its tx', () => {
+  it('NAMES a cat by its number when the scan looked it up, linked to its cat page', () => {
     const model = describeFundingNotice(
       assetNotice({ catIds: [CAT_ID], cats: [{ id: CAT_ID, number: 1234 }] })
     );
     if (model.kind !== 'assets') throw new Error('expected assets');
-    expect(model.rows[0]).toMatchObject({
-      label: 'Cat',
-      name: 'Cat\u00A0#1234',
-      linkTxid: 'cd'.repeat(32),
-    });
+    expect(fundingNoticeText(model, MAINNET)?.assetLines).toEqual([
+      { text: 'Cat\u00A0#1234', title: CAT_ID, href: 'https://cat21.space/cat/1234' },
+    ]);
   });
 
   it('falls back to the inscription id when the cat number lookup failed', () => {
@@ -307,38 +338,83 @@ describe('describeFundingNotice', () => {
       assetNotice({ catIds: [CAT_ID], cats: [{ id: CAT_ID, number: null }] })
     );
     if (model.kind !== 'assets') throw new Error('expected assets');
-    expect(model.rows[0].name).toBe(truncateMiddle(CAT_ID));
+    // No number and no sat to point at: the cat links to the inscription's tx.
+    expect(fundingNoticeText(model, MAINNET)?.assetLines[0]).toEqual({
+      text: 'Cat\u00A0cdcdcdcd…cdcdcdi0',
+      title: CAT_ID,
+      href: `https://ordpool.space/tx/${'cd'.repeat(32)}?artifact=${CAT_ID}`,
+    });
   });
 
-  it('NAMES a rare sat by rarity + block, with no tx link but its sat for the sat page', () => {
+  it('NAMES a rare sat in the family wording, linked to its sat page', () => {
     const model = describeFundingNotice(
       assetNotice({ rareSat: { sat: '123456', block: 840000, rarity: 'uncommon' } })
     );
     if (model.kind !== 'assets') throw new Error('expected assets');
-    expect(model.rows[0].label).toBe('Rare sat');
-    expect(model.rows[0].name).toBe('Uncommon sat from block\u00A0840000');
-    expect(model.rows[0].linkTxid).toBeNull();
-    expect(model.rows[0].linkSat).toBe('123456');
+    const line = fundingNoticeText(model, MAINNET)?.assetLines[0];
+    expect(line?.text).toBe('Uncommon sat from block\u00A0840000');
+    expect(line?.href).toBe('https://cat21.space/sat/123456');
   });
 
   it('lists every asset class present on one coin, in inscription/rune/cat/rare-sat order', () => {
-    const model = describeFundingNotice({
-      status: 'asset-notice',
-      assets: {
+    const model = describeFundingNotice(
+      assetNotice({
         inscriptionIds: [INSCRIPTION_ID],
         runeNames: ['UNCOMMON•GOODS'],
         catIds: [CAT_ID],
         cats: [{ id: CAT_ID, number: null }],
-        catSat: null,
         rareSat: { sat: '1', block: 5, rarity: 'epic' },
-      },
-      fundingUtxo: null,
+      })
+    );
+    if (model.kind !== 'assets') throw new Error('expected assets');
+    expect(fundingNoticeText(model, MAINNET)?.assetLines.map(line => line.text)).toEqual([
+      'Inscription\u00A0abababab…abababi0',
+      'Rune UNCOMMON•GOODS, amount unknown',
+      'Cat\u00A0cdcdcdcd…cdcdcdi0',
+      'Epic sat from block\u00A05',
+    ]);
+  });
+
+  it('a deliberately picked coin whose scan failed: the box says its contents are unknown, CTA live', () => {
+    const state: FundingPreviewState = {
+      status: 'asset-notice',
+      assets: null,
+      fundingUtxo: { txid: 'ef'.repeat(32), vout: 0, value: 20_000, bucket: 'failed' },
       cause: null,
       picker: NO_PICKER,
       costs: NO_COSTS,
-    });
-    if (model.kind !== 'assets') throw new Error('expected assets');
-    expect(model.rows.map(r => r.label)).toEqual(['Inscription', 'Rune', 'Cat', 'Rare sat']);
+    };
+    const model = describeFundingNotice(state);
+    if (model.kind !== 'assets') throw new Error(`expected assets, got ${model.kind}`);
+    const text = fundingNoticeText(model, MAINNET);
+    expect(text?.heading).toBe('This payment uses a coin whose contents could not be checked');
+    expect(text?.assetLines).toEqual([]);
+    expect(text?.sentence).toBe(
+      'Whatever it carries leaves the coin and goes to whoever this transaction pays, back to you as change, or to the miners.'
+    );
+    expect(isApproveBlocked(model)).toBe(false);
+  });
+
+  it('a deliberately picked coin whose assets were not named: the box says so', () => {
+    const state: FundingPreviewState = {
+      status: 'asset-notice',
+      assets: empty,
+      fundingUtxo: {
+        txid: 'ef'.repeat(32),
+        vout: 0,
+        value: 20_000,
+        bucket: 'assets',
+        assets: empty,
+      },
+      cause: null,
+      picker: NO_PICKER,
+      costs: NO_COSTS,
+    };
+    const model = describeFundingNotice(state);
+    if (model.kind !== 'assets') throw new Error(`expected assets, got ${model.kind}`);
+    expect(fundingNoticeText(model, MAINNET)?.heading).toBe(
+      'This payment uses a coin with assets that could not be named'
+    );
   });
 });
 
@@ -418,10 +494,10 @@ describe('fail closed on a status the model does not know', () => {
   });
 });
 
-describe('named-notice render decisions', () => {
+describe('asset-notice render decisions', () => {
   const assets: UtxoAssetDetail = { ...empty, runeNames: ['UNCOMMON•GOODS'] };
 
-  it('the held notice carries its own testid and heading, so the CTA gate is observable', () => {
+  it('the held notice carries its own testid and action, so the CTA gate is observable', () => {
     const blocked = describeFundingNotice({
       status: 'expert-required',
       assets,
@@ -432,32 +508,16 @@ describe('named-notice render decisions', () => {
     });
     if (blocked.kind !== 'assets-blocked')
       throw new Error(`expected assets-blocked, got ${blocked.kind}`);
-    expect(namedNoticeChrome(blocked)).toEqual({
+    expect(assetNoticeChrome(blocked)).toEqual({
       testId: 'cat21-funding-notice-blocked',
-      heading: 'This payment uses a coin that carries assets',
       action: 'Choose a coin',
     });
     const notice = describeFundingNotice(assetNotice(assets));
     if (notice.kind !== 'assets') throw new Error(`expected assets, got ${notice.kind}`);
-    expect(namedNoticeChrome(notice)).toEqual({
+    expect(assetNoticeChrome(notice)).toEqual({
       testId: 'cat21-funding-notice',
-      heading: 'This payment uses a coin that carries assets',
       action: 'Choose another coin',
     });
-  });
-
-  it('resolves rune etching links for the held notice as for the proceed-able one', () => {
-    const blocked = describeFundingNotice({
-      status: 'expert-required',
-      assets,
-      fundingUtxo: null,
-      cause: 'named-assets',
-      picker: NO_PICKER,
-      costs: NO_COSTS,
-    });
-    expect(noticeRuneNames(blocked)).toEqual(['UNCOMMON•GOODS']);
-    expect(noticeRuneNames(describeFundingNotice(assetNotice(assets)))).toEqual(['UNCOMMON•GOODS']);
-    expect(noticeRuneNames({ kind: 'checking' })).toEqual([]);
   });
 });
 
@@ -478,23 +538,36 @@ describe('txidOfInscriptionId', () => {
 });
 
 describe('describeFundingPicker', () => {
-  const CLEAN = { txid: '1'.repeat(64), vout: 0, value: 40_000, bucket: 'clean' as const };
-  const FAILED = { txid: '2'.repeat(64), vout: 1, value: 90_000, bucket: 'failed' as const };
-  const NAMED_COIN = {
+  const CLEAN: FundingCandidate = { txid: '1'.repeat(64), vout: 0, value: 40_000, bucket: 'clean' };
+  const FAILED: FundingCandidate = {
+    txid: '2'.repeat(64),
+    vout: 1,
+    value: 90_000,
+    bucket: 'failed',
+  };
+  const NAMED_COIN: FundingCandidate = {
     txid: '3'.repeat(64),
     vout: 2,
     value: 70_000,
-    bucket: 'assets' as const,
-    assets: { ...empty, runeNames: ['UNCOMMON•GOODS'] },
+    bucket: 'assets',
+    assets: {
+      ...empty,
+      runeNames: ['UNCOMMON•GOODS'],
+      runeBalances: { 'UNCOMMON•GOODS': { amount: '100050', divisibility: 2, symbol: '⧉' } },
+    },
   };
-  const TOO_SMALL = { txid: '4'.repeat(64), vout: 0, value: 600, bucket: 'clean' as const };
+  const TOO_SMALL: FundingCandidate = {
+    txid: '4'.repeat(64),
+    vout: 0,
+    value: 600,
+    bucket: 'clean',
+  };
   const UNNAMED: FundingCandidate = {
     txid: '6'.repeat(64),
     vout: 0,
     value: 80_000,
     bucket: 'assets',
   };
-  const MAINNET = { feeRate: 5, mainnet: true, runeEtchingTxids: {} };
 
   function ready(picker: Partial<FundingPickerSource>): FundingPreviewState {
     return {
@@ -511,52 +584,54 @@ describe('describeFundingPicker', () => {
     return { txid: coin.txid, vout: coin.vout, finalFeeSats, vsize: null, absorbedSubDustSats: 0 };
   }
 
-  it('renders each coin from the SDK card: amount, fee and outpoint, content, badge, the pick', () => {
+  it('renders each coin from the SDK card: amount, fee, outpoint, content with rune amount, badge, the pick', () => {
     const model = describeFundingPicker(
       ready({
         candidates: [CLEAN, NAMED_COIN],
         recommended: CLEAN,
         candidateFees: [fee(CLEAN, 1_234), fee(NAMED_COIN, 1_300)],
       }),
-      { ...MAINNET, runeEtchingTxids: { 'UNCOMMON•GOODS': '7'.repeat(64) } }
+      withRuneEtching('UNCOMMON•GOODS', '7'.repeat(64))
     );
     expect(model?.rows).toEqual([
       {
         card: {
           outpoint: `${CLEAN.txid}:0`,
-          amountLabel: '40 000 sat',
+          amountLabel: '40\u00A0000\u00A0sat',
           badge: 'Recommended',
-          metaLine: `Fee 1 234 sat${sdkCardSeparator}11111111…11111111:0`,
+          feeLine: 'Fee\u00A01\u00A0234\u00A0sat',
+          outpointLine: '11111111…11111111:0',
           outpointTitle: `${CLEAN.txid}:0`,
           contentLines: [{ text: 'Plain bitcoin', title: null, href: null }],
           disabledReason: null,
           statusNotes: [],
           picked: true,
+          scanAction: null,
         },
         pickable: true,
-        held: null,
         namedAssets: false,
       },
       {
         card: {
           outpoint: `${NAMED_COIN.txid}:2`,
-          amountLabel: '70 000 sat',
+          amountLabel: '70\u00A0000\u00A0sat',
           badge: null,
-          metaLine: `Fee 1 300 sat${sdkCardSeparator}33333333…33333333:2`,
+          feeLine: 'Fee\u00A01\u00A0300\u00A0sat',
+          outpointLine: '33333333…33333333:2',
           outpointTitle: `${NAMED_COIN.txid}:2`,
           contentLines: [
             {
-              text: 'Rune UNCOMMON•GOODS',
-              title: 'Rune UNCOMMON•GOODS',
+              text: 'Rune UNCOMMON•GOODS\u00A01000.5\u00A0⧉',
+              title: 'Rune UNCOMMON•GOODS\u00A01000.5\u00A0⧉',
               href: `https://ordpool.space/tx/${'7'.repeat(64)}?artifact=UNCOMMON%E2%80%A2GOODS`,
             },
           ],
           disabledReason: null,
           statusNotes: [],
           picked: false,
+          scanAction: null,
         },
         pickable: true,
-        held: null,
         namedAssets: true,
       },
     ]);
@@ -571,12 +646,12 @@ describe('describeFundingPicker', () => {
       }),
       MAINNET
     );
-    expect(model?.rows[0].card.metaLine).toBe(
-      `Fee 1 454 sat, including 210 sat of change too small to send back${sdkCardSeparator}11111111…11111111:0`
+    expect(model?.rows[0].card.feeLine).toBe(
+      'Fee\u00A01\u00A0454\u00A0sat, including\u00A0210\u00A0sat of change too small to send back'
     );
   });
 
-  it('a coin that cannot pay is held with the SDK reason, naming the rate or the builder reason', () => {
+  it('a coin that cannot pay is not pickable, with the SDK reason naming the rate or the builder reason', () => {
     const model = describeFundingPicker(
       ready({
         candidates: [CLEAN, TOO_SMALL],
@@ -586,12 +661,8 @@ describe('describeFundingPicker', () => {
       MAINNET
     );
     expect(model?.rows[1]).toMatchObject({
-      card: {
-        metaLine: '44444444…44444444:0',
-        disabledReason: 'Can’t be picked: too small at 5 sat/vB.',
-      },
+      card: { feeLine: null, disabledReason: 'Can’t be picked: too small at\u00A05\u00A0sat/vB.' },
       pickable: false,
-      held: 'cannot-fund',
     });
     const refused = describeFundingPicker(
       ready({
@@ -611,7 +682,7 @@ describe('describeFundingPicker', () => {
     );
   });
 
-  it('holds a coin whose scan failed or named nothing, with the SDK content line as the reason', () => {
+  it('a coin whose scan failed or named nothing is pickable deliberately, and its card says what is unknown', () => {
     const model = describeFundingPicker(
       ready({
         candidates: [CLEAN, FAILED, UNNAMED],
@@ -620,22 +691,20 @@ describe('describeFundingPicker', () => {
       }),
       MAINNET
     );
-    expect(
-      model?.rows.map(r => [r.card.contentLines.map(l => l.text), r.pickable, r.held])
-    ).toEqual([
-      [['Plain bitcoin'], true, null],
-      [['What it carries could not be checked.'], false, 'unknown-content'],
-      [['It carries assets that could not be named.'], false, 'unknown-content'],
+    expect(model?.rows.map(r => [r.card.contentLines.map(l => l.text), r.pickable])).toEqual([
+      [['Plain bitcoin'], true],
+      [['What it carries could not be checked.'], true],
+      [['It carries assets that could not be named.'], true],
     ]);
-    // The SDK card itself offers both; the hold is the wallet's, not a reason line.
-    expect(model?.rows[1].card.disabledReason).toBeNull();
+    // A failed scan offers a fresh one.
+    expect(model?.rows[1].card.scanAction).toEqual({ label: 'Check again' });
   });
 
-  it('marks the blocked best fit as a hint, and opens on its own only when Approve waits for a pick', () => {
+  it('opens on its own whenever the SDK stops, and the best-fit hint goes once a coin is picked', () => {
     const source = { candidates: [NAMED_COIN], recommended: NAMED_COIN };
     const blocked: FundingPreviewState = {
       status: 'expert-required',
-      assets: NAMED_COIN.assets,
+      assets: NAMED_COIN.assets ?? null,
       fundingUtxo: null,
       cause: 'named-assets',
       picker: { ...NO_PICKER, ...source, recommendationStatus: 'expert-required' },
@@ -646,18 +715,27 @@ describe('describeFundingPicker', () => {
     expect(model?.rows[0].card).toMatchObject({ badge: 'Best fit, not picked', picked: false });
     expect(
       describeFundingPicker({ ...blocked, cause: 'unknown-content' }, MAINNET)?.mustChoose
-    ).toBe(false);
+    ).toBe(true);
     expect(describeFundingPicker(ready(source), MAINNET)?.mustChoose).toBe(false);
+    // Picked on a one-address wallet: the recommendation still says expert-required.
+    const picked = describeFundingPicker(
+      { ...blocked, status: 'asset-notice', cause: null, fundingUtxo: NAMED_COIN },
+      MAINNET
+    );
+    expect(picked?.rows[0].card).toMatchObject({ badge: null, picked: true });
   });
 
-  it('links nothing off mainnet: the SDK links point at the mainnet explorers', () => {
+  it('links an asset line through the context linkFor, so testnet and signet get their own links', () => {
     const model = describeFundingPicker(
       ready({ candidates: [NAMED_COIN], recommended: NAMED_COIN }),
-      { feeRate: 5, mainnet: false, runeEtchingTxids: { 'UNCOMMON•GOODS': '7'.repeat(64) } }
+      {
+        ...MAINNET,
+        linkFor: (kind, ref) => (kind === 'rune' ? `https://explorer.test/rune/${ref}` : null),
+      }
     );
-    expect(model?.rows[0].card.contentLines).toEqual([
-      { text: 'Rune UNCOMMON•GOODS', title: 'Rune UNCOMMON•GOODS', href: null },
-    ]);
+    expect(model?.rows[0].card.contentLines[0].href).toBe(
+      'https://explorer.test/rune/UNCOMMON•GOODS'
+    );
   });
 
   it.each([
@@ -694,6 +772,64 @@ describe('describeFundingPicker', () => {
       'UNCOMMON•GOODS',
     ]);
     expect(fundingPickerRuneNames({ status: 'loading' })).toEqual([]);
+  });
+
+  it('resolves rune etching links for the held notice as for the proceed-able one', () => {
+    // The notice's coin is always a listed candidate: the blocked state names the
+    // recommended coin, an asset-notice the picked one. So its runes are resolved too.
+    const held: FundingPreviewState = {
+      status: 'expert-required',
+      assets: NAMED_COIN.assets ?? null,
+      fundingUtxo: null,
+      cause: 'named-assets',
+      picker: {
+        ...NO_PICKER,
+        candidates: [NAMED_COIN],
+        recommended: NAMED_COIN,
+        recommendationStatus: 'expert-required',
+      },
+      costs: NO_COSTS,
+    };
+    expect(fundingPickerRuneNames(held)).toEqual(['UNCOMMON•GOODS']);
+    expect(
+      fundingPickerRuneNames({
+        ...held,
+        status: 'asset-notice',
+        cause: null,
+        fundingUtxo: NAMED_COIN,
+      })
+    ).toEqual(['UNCOMMON•GOODS']);
+  });
+});
+
+describe('walletCoinLink', () => {
+  const ETCHING = 'ee'.repeat(32);
+  function txLink(txid: string) {
+    return `https://explorer.test/tx/${txid}`;
+  }
+  function runeEtchingTxid(name: string) {
+    return name === 'UNCOMMON•GOODS' ? ETCHING : null;
+  }
+
+  it('on mainnet links to the family pages, a rune through its resolved etching', () => {
+    const link = walletCoinLink({ mainnet: true, runeEtchingTxid, txLink });
+    expect(link('cat', '1234')).toBe('https://cat21.space/cat/1234');
+    expect(link('sat', '99')).toBe('https://cat21.space/sat/99');
+    expect(link('inscription', INSCRIPTION_ID)).toBe(
+      `https://ordpool.space/tx/${'ab'.repeat(32)}?artifact=${INSCRIPTION_ID}`
+    );
+    expect(link('rune', 'UNCOMMON•GOODS')).toBe(
+      `https://ordpool.space/tx/${ETCHING}?artifact=UNCOMMON%E2%80%A2GOODS`
+    );
+  });
+
+  it('off mainnet never links to the mainnet family pages: the explorer for a tx, nothing else', () => {
+    const link = walletCoinLink({ mainnet: false, runeEtchingTxid, txLink });
+    expect(link('inscription', INSCRIPTION_ID)).toBe(`https://explorer.test/tx/${'ab'.repeat(32)}`);
+    expect(link('rune', 'UNCOMMON•GOODS')).toBe(`https://explorer.test/tx/${ETCHING}`);
+    expect(link('rune', 'OTHER•RUNE')).toBeNull();
+    expect(link('cat', '1234')).toBeNull();
+    expect(link('sat', '99')).toBeNull();
   });
 });
 
@@ -755,7 +891,7 @@ describe('coinListOpener: the coin list stays reachable', () => {
       },
       costs: NO_COSTS,
     },
-    { feeRate: 5, mainnet: true, runeEtchingTxids: {} }
+    MAINNET
   );
   const none = describeFundingNotice({ status: 'not-applicable' });
   const assets = describeFundingNotice(assetNotice({ inscriptionIds: [INSCRIPTION_ID] }));

@@ -1,8 +1,7 @@
 import { useState } from 'react';
 
 import { Flex, styled } from 'leather-styles/jsx';
-
-import { noBreakSpace } from '@app/common/no-break-space';
+import { NBSP } from 'ordpool-sdk/core';
 
 import { type ProceedsLineModel, formatCostAmount } from './cat21-cost-line.model';
 
@@ -22,7 +21,7 @@ export function Cat21ProceedsLine({ model, fiat }: Cat21ProceedsLineProps) {
   return (
     <Flex direction="column" gap="space.02" data-testid="cat21-proceeds-line">
       <styled.span textStyle="label.01" data-testid="cat21-proceeds-you-get">
-        You get{noBreakSpace}
+        You get{NBSP}
         {formatCostAmount(model.youGetSats, fiat(model.youGetSats))}
       </styled.span>
       {model.catSats == null ? null : (

@@ -23,8 +23,10 @@ type OrdClassification = Parameters<typeof classifyOutpointVerdict>[1];
 function classification(over: Partial<OrdClassification> = {}): OrdClassification {
   // Defaults to a fully-indexed, empty (clean) coin.
   return {
+    outpoint: 'abc:0',
     indexed: true,
     clean: true,
+    rarityChecked: true,
     inscriptionIds: [],
     runes: null,
     catIds: [],
@@ -62,6 +64,7 @@ describe('classifyOutpointVerdict', () => {
         cats: [],
         catSat: null,
         rareSat: null,
+        runeBalances: null,
       },
     });
   });
@@ -76,7 +79,8 @@ describe('classifyOutpointVerdict', () => {
         classification({
           clean: false,
           inscriptionIds: ['dead'.repeat(16) + 'i0'],
-          runes: { 'UNCOMMON•GOODS': { amount: 1 } },
+          // ord's balance object, as /output/<outpoint> serialises it.
+          runes: { 'UNCOMMON•GOODS': { amount: 100_050, divisibility: 2, symbol: '⧉' } },
           catIds: ['cafe'.repeat(16) + 'i0'],
           cats: [{ id: 'cafe'.repeat(16) + 'i0', number: 2121 }],
           catSat: 1_234_567_890,
@@ -92,6 +96,8 @@ describe('classifyOutpointVerdict', () => {
         cats: [{ id: 'cafe'.repeat(16) + 'i0', number: 2121 }],
         catSat: 1_234_567_890,
         rareSat,
+        // The balances ride along, so the card and the notice show the amount.
+        runeBalances: { 'UNCOMMON•GOODS': { amount: '100050', divisibility: 2, symbol: '⧉' } },
       },
     });
   });

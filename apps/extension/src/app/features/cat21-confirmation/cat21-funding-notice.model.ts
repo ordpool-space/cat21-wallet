@@ -2,19 +2,23 @@ import {
   type AnnotatedFundingUtxo,
   type CandidateFeeRow,
   type CoinCardView,
+  type CoinLinkFor,
   type CoreFundingUtxo,
   type DroppedSelection,
   type ExpertRequiredCause,
+  type FundingNoticePick,
+  type FundingNoticeView,
   type FundingPinContent,
   type FundingRecommendationStatus,
   type MintStatus,
   type UtxoAssetDetail,
+  type WalletAddressTopology,
   coinCardView,
+  defaultCoinLink,
   droppedPickLine,
+  fundingNoticeView,
   namesAssets,
 } from 'ordpool-sdk/core';
-
-import { noBreakSpace } from '@app/common/no-break-space';
 
 /**
  * The funding preview state: the resolved `MintStatus`, plus `not-applicable`
@@ -100,60 +104,85 @@ export function fundingPreviewCoin(
 
 /**
  * What the notice renders, decided purely so it is unit-testable without a
- * render harness (vitest can't resolve `leather-styles/jsx`). The component adds
- * only the async rune etching link on top.
+ * render harness (vitest can't resolve `leather-styles/jsx`). The two asset
+ * kinds carry the coin the box is about; its words come from the SDK
+ * (`fundingNoticeText`).
  */
+/**
+ * The coin an asset notice is about. Never a clean coin: the SDK has nothing to
+ * say about one (`fundingNoticeView` returns null), so a box built for it would
+ * render empty while Approve is live.
+ */
+type NoticeCoin = FundingNoticePick & { bucket: Exclude<FundingNoticePick['bucket'], 'clean'> };
+
 export type FundingNoticeModel =
   | { kind: 'none' }
   | { kind: 'checking' }
   | { kind: 'insufficient'; reason: string }
   | { kind: 'unavailable'; reason: string }
-  | { kind: 'assets'; intro: string; rows: FundingAssetRow[] }
+  /** The coin the action will spend carries assets, or content that is unknown. */
+  | { kind: 'assets'; pick: NoticeCoin }
   /** Every covering coin carries NAMED assets and this wallet may not spend
-   * them (one address for everything): the SDK's recommended coin is named
-   * like `assets`, CTA held. */
-  | { kind: 'assets-blocked'; intro: string; rows: FundingAssetRow[] };
+   * them (one address for everything): the box is about the SDK's recommended
+   * coin, CTA held. */
+  | { kind: 'assets-blocked'; pick: NoticeCoin };
 
 /**
- * The render decisions of the two named-asset notices, kept here (not in the
- * component) so they are unit-testable: vitest can't resolve the component's
- * `leather-styles/jsx`. The testid is what makes the CTA gate observable in e2e.
+ * What the notice box and the coin cards need besides the preview: the fee rate
+ * the coins are priced at (named in "too small at 5 sat/vB"), where an asset
+ * line links (`linkFor`; it resolves a rune's etching itself, because the SDK
+ * consults only `linkFor` once one is given), and the wallet's address layout
+ * for the box's layout line.
  */
-export function namedNoticeChrome(model: { kind: 'assets' | 'assets-blocked' }): {
+export interface FundingViewContext {
+  feeRate: number | null;
+  linkFor: CoinLinkFor;
+  topology: WalletAddressTopology;
+}
+
+/** The box's words for an asset notice, from the SDK (`fundingNoticeView`). */
+export function fundingNoticeText(
+  model: { pick: NoticeCoin },
+  context: FundingViewContext
+): FundingNoticeView | null {
+  return fundingNoticeView(model.pick, { linkFor: context.linkFor, topology: context.topology });
+}
+
+/**
+ * Where an asset line links, for the wallet's network. On mainnet the SDK's
+ * family pages (`defaultCoinLink`, a rune via its resolved etching); elsewhere
+ * those pages do not exist, so an inscription and a rune etching link to the
+ * network's explorer (`txLink`), a cat and a sat link nowhere. The SDK consults
+ * only this function once one is given, so the rune etching is resolved here.
+ */
+export function walletCoinLink(options: {
+  mainnet: boolean;
+  runeEtchingTxid(runeName: string): string | null;
+  txLink(txid: string): string | null;
+}): CoinLinkFor {
+  return (kind, ref) => {
+    if (options.mainnet) return defaultCoinLink(kind, ref, options.runeEtchingTxid);
+    if (kind === 'inscription') return options.txLink(txidOfInscriptionId(ref));
+    if (kind === 'rune') {
+      const etching = options.runeEtchingTxid(ref);
+      return etching ? options.txLink(etching) : null;
+    }
+    return null;
+  };
+}
+
+/**
+ * The testid and the one action of the two asset notices. The testid is what
+ * makes the CTA gate observable in e2e.
+ */
+export function assetNoticeChrome(model: { kind: 'assets' | 'assets-blocked' }): {
   testId: string;
-  heading: string;
   /** The box's one action, which opens the coin list (FORM-CONCEPT "The notice box"). */
   action: string;
 } {
-  // One title for both (FORM-CONCEPT "The notice box"); the testid tells the
-  // blocked state apart.
-  const heading = 'This payment uses a coin that carries assets';
   return model.kind === 'assets-blocked'
-    ? { testId: 'cat21-funding-notice-blocked', heading, action: 'Choose a coin' }
-    : { testId: 'cat21-funding-notice', heading, action: 'Choose another coin' };
-}
-
-/** Rune names whose etching links the component resolves: every named notice. */
-export function noticeRuneNames(model: FundingNoticeModel): string[] {
-  if (model.kind !== 'assets' && model.kind !== 'assets-blocked') return [];
-  return model.rows.flatMap(row => (row.runeName ? [row.runeName] : []));
-}
-
-export interface FundingAssetRow {
-  /** Stable React key. */
-  key: string;
-  label: 'Inscription' | 'Rune' | 'Cat' | 'Rare sat';
-  /** Display text: a truncated id, a rune name, or a rare-sat description. */
-  name: string;
-  /** The full value behind a shortened `name` (the inscription or cat id), for the tooltip. */
-  title: string | null;
-  /** Sync tx link (inscription/cat ids embed a txid). `null` for a rare sat and
-   * for a rune (etching tx resolved async by the component). */
-  linkTxid: string | null;
-  /** The sat a rare-sat row names, for a link to its sat page; null on every other row. */
-  linkSat: string | null;
-  /** Set for a rune row so the component can resolve its etching-tx link. */
-  runeName?: string;
+    ? { testId: 'cat21-funding-notice-blocked', action: 'Choose a coin' }
+    : { testId: 'cat21-funding-notice', action: 'Choose another coin' };
 }
 
 const INSUFFICIENT_REASON =
@@ -162,19 +191,6 @@ const SCAN_FAILED_REASON =
   'A funding coin could not be content-checked (the ord index is unreachable), so it is not safe to spend automatically. Try again in a moment.';
 const UNNAMED_ASSETS_REASON =
   'The only coins that cover this action carry assets the scan could not identify, so they are not spent automatically. Send plain Bitcoin to the payment address and try again.';
-// Where an asset lands depends on where it sits in the coin (sats flow in
-// order through the outputs). The notice does not resolve that per asset, so
-// it names the three places an asset can go and claims none of them.
-const ASSET_NOTICE_INTRO =
-  'They leave the coin and go to whoever this transaction pays, back to you as change, or to the miners.';
-const ASSETS_BLOCKED_INTRO =
-  'No plain Bitcoin coin covers this action. Every coin that does carries assets, and this wallet keeps assets and payments on one address, so none is spent unless you pick one in the list below. Or send plain Bitcoin to the address and try again.';
-
-/** "uncommon" -> "Uncommon": ord's rarity names are lowercase. */
-function capitalize(word: string): string {
-  return word.charAt(0).toUpperCase() + word.slice(1);
-}
-
 /** Head…tail so a 64-hex id fits one popup line while staying recognisable. */
 export function truncateMiddle(value: string, head = 8, tail = 8): string {
   if (value.length <= head + tail + 1) return value;
@@ -197,8 +213,8 @@ export function describeFundingNotice(state: FundingPreviewState): FundingNotice
     // The SDK's cause, not a guess from the bucket: a named-asset block names
     // each asset; unnamed assets get their own reason; a failed scan (or no
     // cause at all) fails closed to the scan-failure reason.
-    if (state.cause === 'named-assets') {
-      return { kind: 'assets-blocked', intro: ASSETS_BLOCKED_INTRO, rows: assetRows(state.assets) };
+    if (state.cause === 'named-assets' && state.assets) {
+      return { kind: 'assets-blocked', pick: { bucket: 'assets', assets: state.assets } };
     }
     if (state.cause === 'unnamed-assets') {
       return { kind: 'unavailable', reason: UNNAMED_ASSETS_REASON };
@@ -207,7 +223,13 @@ export function describeFundingNotice(state: FundingPreviewState): FundingNotice
   }
   if (state.status === 'scanning') return { kind: 'checking' };
   if (state.status === 'asset-notice') {
-    return { kind: 'assets', intro: ASSET_NOTICE_INTRO, rows: assetRows(state.assets) };
+    // The coin being spent, with its scan answer: a deliberately picked coin
+    // whose content is unknown gets the SDK's "could not be checked" box.
+    const pick = state.fundingUtxo;
+    if (pick?.bucket == null || pick.bucket === 'clean') {
+      return { kind: 'unavailable', reason: SCAN_FAILED_REASON };
+    }
+    return { kind: 'assets', pick: { bucket: pick.bucket, assets: pick.assets } };
   }
   return failClosedOnUnknownStatus(state.status);
 }
@@ -219,59 +241,6 @@ export function describeFundingNotice(state: FundingPreviewState): FundingNotice
  */
 function failClosedOnUnknownStatus(_status: never): FundingNoticeModel {
   return { kind: 'unavailable', reason: SCAN_FAILED_REASON };
-}
-
-/** One row per named asset, in inscription / rune / cat / rare-sat order. */
-function assetRows(assets: UtxoAssetDetail | null): FundingAssetRow[] {
-  const rows: FundingAssetRow[] = [];
-  for (const id of assets?.inscriptionIds ?? []) {
-    rows.push({
-      key: `insc-${id}`,
-      label: 'Inscription',
-      name: truncateMiddle(id),
-      title: id,
-      linkTxid: txidOfInscriptionId(id),
-      linkSat: null,
-    });
-  }
-  for (const name of assets?.runeNames ?? []) {
-    rows.push({
-      key: `rune-${name}`,
-      label: 'Rune',
-      name,
-      title: null,
-      linkTxid: null,
-      linkSat: null,
-      runeName: name,
-    });
-  }
-  for (const id of assets?.catIds ?? []) {
-    // "Cat #1234" when the scan looked the cat number up; the inscription id
-    // otherwise (no number, or a lookup that failed). `catIds` stays the source
-    // of truth for which cats are on the coin.
-    const number = assets?.cats?.find(cat => cat.id === id)?.number ?? null;
-    rows.push({
-      key: `cat-${id}`,
-      label: 'Cat',
-      name: number != null ? `Cat${noBreakSpace}#${number}` : truncateMiddle(id),
-      title: id,
-      linkTxid: txidOfInscriptionId(id),
-      linkSat: null,
-    });
-  }
-  const rareSat = assets?.rareSat ?? null;
-  if (rareSat) {
-    rows.push({
-      key: 'raresat',
-      label: 'Rare sat',
-      // The family wording (FORM-CONCEPT "The notice box"): "Uncommon sat from block 73".
-      name: `${capitalize(rareSat.rarity)} sat from block${noBreakSpace}${rareSat.block}`,
-      title: null,
-      linkTxid: null,
-      linkSat: rareSat.sat,
-    });
-  }
-  return rows;
 }
 
 /**
@@ -292,29 +261,15 @@ export function outpointOf(coin: { txid: string; vout: number }): string {
   return `${coin.txid}:${coin.vout}`;
 }
 
-/**
- * What a coin card needs besides the preview: the fee rate the coins are priced
- * at (named in "too small at 5 sat/vB"), whether the SDK's links may be shown
- * (they point at the mainnet explorers, cat21.space and ordpool.space), and the
- * rune etching txids resolved so far (a rune line links once its etching is known).
- */
-interface FundingPickerContext {
-  feeRate: number | null;
-  mainnet: boolean;
-  runeEtchingTxids: Readonly<Record<string, string>>;
-}
-
 export interface FundingPickerRow {
   /** Every string of the card, from the SDK (`coinCardView`), rendered verbatim. */
   card: CoinCardView;
-  /** Whether the radio is enabled. */
-  pickable: boolean;
   /**
-   * Why the radio is disabled: `'cannot-fund'` with the SDK's
-   * `disabledReason`, or `'unknown-content'` for a coin whose scan failed or
-   * named nothing, whose card content line already says so.
+   * Whether the radio is enabled: every coin the SDK can fund the action with.
+   * A coin whose scan failed or named nothing is pickable deliberately, and
+   * the notice for it then says what is unknown (`fundingNoticeView`).
    */
-  held: 'cannot-fund' | 'unknown-content' | null;
+  pickable: boolean;
   /** The content lines name assets (not "Plain bitcoin" or what is unknown about the coin). */
   namedAssets: boolean;
 }
@@ -328,26 +283,15 @@ export interface FundingPickerModel {
 }
 
 /**
- * A coin whose scan failed or named nothing stays unpickable here, though the
- * SDK card offers it: once picked, the dialog's notice for that coin would
- * name no asset, and a notice that does not say what is on the coin is not a
- * notice (HQ "Never let a user spend an asset to the miners by accident"). It
- * becomes pickable when the notice for such a pick says what is unknown about it.
- */
-function contentUnknown(candidate: FundingCandidate): boolean {
-  if (candidate.bucket === 'failed') return true;
-  return candidate.bucket === 'assets' && !namesAssets(candidate.assets);
-}
-
-/**
  * The coin picker, decided purely from the preview (the SDK's candidates,
  * recommendation, per-coin fees and resolved pick) and rendered from the SDK's
  * `coinCardView`. `null` when there is nothing to choose from: no settled
- * preview, or no covering coin.
+ * preview, or no covering coin. It opens by itself whenever the SDK stops
+ * (`expert-required`): a deliberate pick is the way on.
  */
 export function describeFundingPicker(
   state: FundingPreviewState,
-  context: FundingPickerContext
+  context: FundingViewContext
 ): FundingPickerModel | null {
   if (
     state.status === 'not-applicable' ||
@@ -365,31 +309,21 @@ export function describeFundingPicker(
   const rows = candidates.map(candidate => {
     const fee =
       candidateFees.find(row => row.txid === candidate.txid && row.vout === candidate.vout) ?? null;
-    const view = coinCardView(candidate, {
+    const card = coinCardView(candidate, {
       feeRate: context.feeRate,
       recommendation,
       pickedOutpoint,
       fee,
-      runeEtchingTxid: name => context.runeEtchingTxids[name] ?? null,
+      linkFor: context.linkFor,
     });
-    const card = context.mainnet
-      ? view
-      : { ...view, contentLines: view.contentLines.map(line => ({ ...line, href: null })) };
-    const held = pickerHold(card, candidate);
     const namedAssets = candidate.bucket === 'assets' && namesAssets(candidate.assets);
-    return { card, pickable: held == null, held, namedAssets };
+    return { card, pickable: card.disabledReason == null, namedAssets };
   });
   return {
     rows,
-    mustChoose: state.status === 'expert-required' && state.cause === 'named-assets',
+    mustChoose: state.status === 'expert-required',
     dropped: droppedPickLine(droppedSelection),
   };
-}
-
-function pickerHold(card: CoinCardView, candidate: FundingCandidate): FundingPickerRow['held'] {
-  if (card.disabledReason != null) return 'cannot-fund';
-  if (contentUnknown(candidate)) return 'unknown-content';
-  return null;
 }
 
 /** Rune names whose etching links the picker resolves: the runes on every candidate. */

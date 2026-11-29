@@ -3,13 +3,12 @@ import { useLocation, useNavigate } from 'react-router';
 
 import { Form, Formik } from 'formik';
 import { Flex, styled } from 'leather-styles/jsx';
-import { formatSatAmount } from 'ordpool-sdk/core';
+import { NBSP, formatSatAmount } from 'ordpool-sdk/core';
 
 import { Button } from '@leather.io/ui';
 
 import { RouteUrls } from '@shared/route-urls';
 
-import { noBreakSpace } from '@app/common/no-break-space';
 import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
 
@@ -111,11 +110,11 @@ export function Cat21BuyPage() {
             data-testid="cat21-buy-target-ready"
           >
             <styled.p textStyle="label.02">
-              Cat{noBreakSpace}#{ready.catNumber}
+              Cat{NBSP}#{ready.catNumber}
             </styled.p>
             {ready.askSats != null ? (
               <styled.p textStyle="body.02">
-                Asking{noBreakSpace}
+                Asking{NBSP}
                 {formatSatAmount(ready.askSats)}
               </styled.p>
             ) : (

@@ -3,10 +3,9 @@ import {
   BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE,
   type Cat21GateRejectReason,
   type ExpertRequiredCause,
+  NBSP,
   describeTxFailure,
 } from 'ordpool-sdk/core';
-
-import { noBreakSpace } from '@app/common/no-break-space';
 
 import { truncateMiddle } from './cat21-funding-notice.model';
 
@@ -67,7 +66,7 @@ const GATE_COPY: Record<Cat21GateRejectReason, string> = {
   'payment-address-not-allowed': POLICY_COPY['counterparty-not-allowed'],
   'fee-rate-not-finite-number': MALFORMED_REQUEST,
   'fee-rate-not-positive': MALFORMED_REQUEST,
-  'fee-rate-below-min-relay': `The fee rate is below what Bitcoin nodes accept. Use at least ${BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE}${noBreakSpace}sat/vB.`,
+  'fee-rate-below-min-relay': `The fee rate is below what Bitcoin nodes accept. Use at least ${BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE}${NBSP}sat/vB.`,
   'fee-rate-above-cap': 'This fee rate is above what the wallet allows. Lower it and try again.',
   'tip-value-not-finite-number': MALFORMED_REQUEST,
   'tip-value-not-integer': MALFORMED_REQUEST,

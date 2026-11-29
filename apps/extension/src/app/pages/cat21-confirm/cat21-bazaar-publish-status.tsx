@@ -1,4 +1,5 @@
 import { Flex, styled } from 'leather-styles/jsx';
+import { NBSP } from 'ordpool-sdk/core';
 
 import { Button } from '@leather.io/ui';
 
@@ -6,7 +7,6 @@ import {
   Cat21BazaarError,
   Cat21BazaarPublishState,
 } from '@app/common/cat21-bazaar/cat21-bazaar.types';
-import { noBreakSpace } from '@app/common/no-break-space';
 import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
 
@@ -61,8 +61,8 @@ export function Cat21BazaarPublishStatus({ state, onClose }: Cat21BazaarPublishS
         <Flex flexDirection="column" gap="space.04" p="space.05">
           <styled.h1 textStyle="heading.03">Listed on the Bazaar</styled.h1>
           <styled.p textStyle="body.02" color="ink.text-subdued">
-            Cat{noBreakSpace}#{state.catNumber} is now for sale. Anyone can find it on the orderbook
-            and buy it at your asking price.
+            Cat{NBSP}#{state.catNumber} is now for sale. Anyone can find it on the orderbook and buy
+            it at your asking price.
           </styled.p>
           <Button fullWidth onClick={onClose} data-testid="bazaar-publish-done">
             Done

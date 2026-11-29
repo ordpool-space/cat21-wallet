@@ -1,8 +1,7 @@
 import { Flex, styled } from 'leather-styles/jsx';
-import { COIN_LIST_ARIA_LABEL, COIN_LIST_TITLE, type CoinCardContentLine } from 'ordpool-sdk/core';
+import { COIN_LIST_ARIA_LABEL, COIN_LIST_TITLE } from 'ordpool-sdk/core';
 
-import { openInNewTab } from '@app/common/utils/open-in-new-tab';
-
+import { Cat21CoinContentLine } from './cat21-coin-content-line';
 import type { FundingPickerModel, FundingPickerRow } from './cat21-funding-notice.model';
 
 /** A card whose coin cannot pay for the action is dimmed (FORM-CONCEPT "The coin list"). */
@@ -18,6 +17,8 @@ interface Cat21FundingPickerProps {
   open: boolean;
   /** The person picked the coin at this outpoint. */
   onPick(outpoint: string): void;
+  /** The card's "Check again": scan the coins once more (re-runs the preview). */
+  onScan(): void;
 }
 
 /**
@@ -30,7 +31,7 @@ interface Cat21FundingPickerProps {
  * Approve is held until the person picks. Which coin is spent and what may be
  * picked is decided by the SDK and `describeFundingPicker`.
  */
-export function Cat21FundingPicker({ model, open, onPick }: Cat21FundingPickerProps) {
+export function Cat21FundingPicker({ model, open, onPick, onScan }: Cat21FundingPickerProps) {
   return (
     <Flex direction="column" gap="space.03" data-testid="cat21-funding-picker">
       {model.dropped ? (
@@ -54,7 +55,7 @@ export function Cat21FundingPicker({ model, open, onPick }: Cat21FundingPickerPr
             aria-label={COIN_LIST_ARIA_LABEL}
           >
             {model.rows.map(row => (
-              <PickerRow key={row.card.outpoint} row={row} onPick={onPick} />
+              <PickerRow key={row.card.outpoint} row={row} onPick={onPick} onScan={onScan} />
             ))}
           </Flex>
         </Flex>
@@ -66,15 +67,12 @@ export function Cat21FundingPicker({ model, open, onPick }: Cat21FundingPickerPr
 interface PickerRowProps {
   row: FundingPickerRow;
   onPick(outpoint: string): void;
+  onScan(): void;
 }
 
-function PickerRow({ row, onPick }: PickerRowProps) {
+function PickerRow({ row, onPick, onScan }: PickerRowProps) {
   const { card } = row;
   const reasonId = `cat21-funding-picker-reason-${card.outpoint}`;
-  // A coin of unknown content is held with its content line as the reason, so
-  // that line is what the radio points at; a coin that cannot fund points at
-  // the SDK's "Can’t be picked: " line.
-  const contentId = row.held === 'unknown-content' ? reasonId : undefined;
   return (
     <Flex
       direction="column"
@@ -82,7 +80,7 @@ function PickerRow({ row, onPick }: PickerRowProps) {
       p="space.03"
       borderRadius="sm"
       border="default"
-      opacity={row.held === 'cannot-fund' ? cannotFundOpacity : undefined}
+      opacity={row.pickable ? undefined : cannotFundOpacity}
       backgroundColor={card.picked ? 'ink.background-secondary' : undefined}
       data-testid="cat21-funding-picker-row"
       data-outpoint={card.outpoint}
@@ -114,20 +112,37 @@ function PickerRow({ row, onPick }: PickerRowProps) {
             </styled.span>
           ) : null}
         </Flex>
+        {card.feeLine ? (
+          <styled.span
+            display="block"
+            textStyle="body.02"
+            color="ink.text-subdued"
+            data-testid="cat21-funding-picker-fee"
+          >
+            {card.feeLine}
+          </styled.span>
+        ) : null}
         <styled.span
           display="block"
           textStyle="body.02"
           color="ink.text-subdued"
           title={card.outpointTitle}
-          data-testid="cat21-funding-picker-meta"
+          data-testid="cat21-funding-picker-outpoint"
         >
-          {card.metaLine}
+          {card.outpointLine}
         </styled.span>
       </styled.button>
       {card.contentLines.length > 0 ? (
-        <Flex direction="column" gap="space.01" id={contentId}>
+        <Flex direction="column" gap="space.01">
           {card.contentLines.map(line => (
-            <ContentLine key={line.text} line={line} asset={row.namedAssets} />
+            <Cat21CoinContentLine
+              key={line.text}
+              line={line}
+              asset={row.namedAssets}
+              testId={
+                row.namedAssets ? 'cat21-funding-picker-asset' : 'cat21-funding-picker-content'
+              }
+            />
           ))}
         </Flex>
       ) : null}
@@ -141,7 +156,20 @@ function PickerRow({ row, onPick }: PickerRowProps) {
           {note}
         </styled.span>
       ))}
-      {row.held === 'cannot-fund' ? (
+      {card.scanAction ? (
+        <styled.button
+          type="button"
+          onClick={onScan}
+          textStyle="body.02"
+          textDecoration="underline"
+          cursor="pointer"
+          alignSelf="flex-start"
+          data-testid="cat21-funding-picker-scan"
+        >
+          {card.scanAction.label}
+        </styled.button>
+      ) : null}
+      {card.disabledReason ? (
         <styled.span
           id={reasonId}
           textStyle="body.02"
@@ -152,43 +180,5 @@ function PickerRow({ row, onPick }: PickerRowProps) {
         </styled.span>
       ) : null}
     </Flex>
-  );
-}
-
-interface ContentLineProps {
-  line: CoinCardContentLine;
-  /** A named asset, in the normal colour; "Plain bitcoin" and the unknown-content sentences are muted. */
-  asset: boolean;
-}
-
-/** One line of what a coin carries, linked where the SDK gives a link. */
-function ContentLine({ line, asset }: ContentLineProps) {
-  const testId = asset ? 'cat21-funding-picker-asset' : 'cat21-funding-picker-content';
-  if (line.href) {
-    const href = line.href;
-    return (
-      <styled.button
-        type="button"
-        onClick={() => openInNewTab(href)}
-        textStyle="body.02"
-        textDecoration="underline"
-        cursor="pointer"
-        textAlign="left"
-        title={line.title ?? undefined}
-        data-testid={testId}
-      >
-        {line.text}
-      </styled.button>
-    );
-  }
-  return (
-    <styled.span
-      textStyle="body.02"
-      color={asset ? undefined : 'ink.text-subdued'}
-      title={line.title ?? undefined}
-      data-testid={testId}
-    >
-      {line.text}
-    </styled.span>
   );
 }

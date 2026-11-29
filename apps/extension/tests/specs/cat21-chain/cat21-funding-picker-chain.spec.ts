@@ -5,7 +5,8 @@ import { SharedComponentsSelectors } from '@tests/selectors/shared-component.sel
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { seedDirtyCoin } from 'ordpool-sdk/e2e';
+import { NBSP, formatRunePile } from 'ordpool-sdk/core';
+import { ORD_STOCK_URL, seedDirtyCoin, seedRuneCoin } from 'ordpool-sdk/e2e';
 
 import { test } from '../../fixtures/fixtures';
 import { expectCostLine, openCoinList, usdAtFixturePrice } from './cost-line-expect';
@@ -347,19 +348,93 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
       'Recommended'
     );
     await expect(cleanRow.getByTestId('cat21-funding-picker-content')).toHaveText('Plain bitcoin');
-    // The fee and the shortened outpoint, so two cards can be told apart.
-    const meta = cleanRow.getByTestId('cat21-funding-picker-meta');
-    await expect(meta).toHaveText(
-      new RegExp(`^Fee[ \\u00A0]\\d[\\d \\u00A0]*[ \\u00A0]sat · ${shortOutpoint(clean)}$`)
+    // The fee and the shortened outpoint on lines of their own, so two cards
+    // can be told apart.
+    await expect(cleanRow.getByTestId('cat21-funding-picker-fee')).toHaveText(
+      /^Fee[ \u00A0]\d[\d \u00A0]*[ \u00A0]sat$/u
     );
-    await expect(meta).toHaveAttribute('title', clean);
+    const outpointLine = cleanRow.getByTestId('cat21-funding-picker-outpoint');
+    await expect(outpointLine).toHaveText(shortOutpoint(clean));
+    await expect(outpointLine).toHaveAttribute('title', clean);
     const dirtyRow = pickerRow(page, dirty.outpoint);
     await expect(dirtyRow.getByTestId('cat21-funding-picker-asset')).toHaveCount(1);
     await expect(dirtyRow.getByTestId('cat21-funding-picker-asset')).toHaveText(
-      /^Rare sat · [a-z]+ · block[ \u00A0]\d+$/
+      /^[A-Z][a-z]+ sat from block[ \u00A0]\d+$/u
     );
     // A named-asset coin may be picked: the person decides with the facts in view.
     await expect(dirtyRow.getByTestId('cat21-funding-picker-pick')).toBeEnabled();
     await page.screenshot({ path: path.join(OUT_DIR, 'mint-picker-open-390.png') });
+  });
+
+  test('a rune coin shows its amount on the card and, once picked, in the notice', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+    await installRegtestRoutes(context, newCapture());
+
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await onboardingPage.signInExistingUser(generateMnemonic(wordlist));
+    await switchToRegtestNetwork(page, extensionId);
+
+    const fundingAddress = await readReceiveAddress(page, extensionId, 'btc');
+    const recipient = await readReceiveAddress(page, extensionId, 'btc-taproot');
+
+    const clean = await fundCleanCoin(fundingAddress, 0.001);
+    // A real etched rune on a smaller funding coin: the clean coin stays the
+    // recommendation, the rune coin is listed with its balance.
+    const rune = await seedRuneCoin({ address: fundingAddress, valueSats: 10_000 });
+    const runeOutpoint = `${rune.txid}:${rune.vout}`;
+    mine(3);
+    await waitElectrsSynced();
+    await waitOutputIndexed(rune.txid, rune.vout);
+    await waitOutpointClassifiedDirty(runeOutpoint);
+
+    // The balance ord reports for THIS coin, rendered as ord renders the pile
+    // (formatRunePile). Divisibility above 0, so the decimal shift is part of
+    // what is checked.
+    const output: {
+      runes?: Record<string, { amount: number; divisibility: number; symbol: string }>;
+    } = await (
+      await fetch(`${ORD_STOCK_URL}/output/${runeOutpoint}`, {
+        headers: { Accept: 'application/json' },
+      })
+    ).json();
+    const balance = output.runes?.[rune.runeName];
+    if (!balance) throw new Error(`ord reports no ${rune.runeName} balance on ${runeOutpoint}`);
+    expect(balance.divisibility).toBeGreaterThan(0);
+    const pile = formatRunePile({
+      amount: String(balance.amount),
+      divisibility: balance.divisibility,
+      symbol: balance.symbol,
+    });
+    const runeLine = `Rune ${rune.runeName}${NBSP}${pile}`;
+
+    await openMintDialog(page, extensionId, recipient);
+    await openCoinList(page);
+    await expect(pickerRow(page, clean).getByTestId('cat21-funding-picker-recommended')).toHaveText(
+      'Recommended'
+    );
+    const runeRow = pickerRow(page, runeOutpoint);
+    const runeAssets = runeRow.getByTestId('cat21-funding-picker-asset');
+    // The rune line is the coin's only named asset on this seed; a second line
+    // (a rare sat under it) would change what this test proves.
+    await expect(runeAssets).toHaveCount(1);
+    await expect(runeAssets).toHaveText(runeLine);
+    await page.screenshot({ path: path.join(OUT_DIR, 'mint-picker-rune-390.png') });
+
+    // Picked deliberately: the notice names the same coin with the same amount.
+    await runeRow.getByTestId('cat21-funding-picker-pick').click();
+    const notice = page.getByTestId('cat21-funding-notice');
+    await expect(notice).toBeVisible({ timeout: 30_000 });
+    await expect(notice.getByTestId('cat21-funding-notice-heading')).toHaveText(
+      'This payment uses a coin that carries assets'
+    );
+    await expect(notice.getByTestId('cat21-funding-notice-asset')).toHaveCount(1);
+    await expect(notice.getByTestId('cat21-funding-notice-asset')).toHaveText(runeLine);
+    await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
+    await page.screenshot({ path: path.join(OUT_DIR, 'mint-notice-rune-390.png') });
   });
 });

@@ -29,7 +29,6 @@ const OWNED_FOLDERS = ['app/store/agent-policy', '__architecture__'];
  */
 const OWNED_FILES = [
   'app/common/hooks/account/use-account-names.spec.tsx',
-  'app/common/no-break-space.ts',
   'app/features/ledger/flows/bitcoin-tx-signing/bitcoin-tx-signing-event-listeners.spec.ts',
   'app/features/ledger/flows/bitcoin-tx-signing/use-sign-ledger-descriptor-tx.spec.ts',
   'app/features/ledger/flows/bitcoin-tx-signing/use-sign-ledger-descriptor-tx.ts',

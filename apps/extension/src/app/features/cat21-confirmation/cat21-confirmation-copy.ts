@@ -1,6 +1,5 @@
-import { formatSatAmount } from 'ordpool-sdk/core';
+import { NBSP, formatSatAmount } from 'ordpool-sdk/core';
 
-import { noBreakSpace } from '@app/common/no-break-space';
 import type {
   Cat21AcceptOfferIntent,
   Cat21BuyIntent,
@@ -99,7 +98,7 @@ function mintCopy(intent: Cat21MintIntent): Cat21ConfirmationCopy {
     paragraphs,
     rows: [
       verifyAddressRow('Goes to', intent.recipient),
-      { label: 'Fee rate', value: `${formatFeeRate(intent.feeRate)}${noBreakSpace}sat/vB` },
+      { label: 'Fee rate', value: `${formatFeeRate(intent.feeRate)}${NBSP}sat/vB` },
     ],
     approveButtonLabel: 'Mint cat',
     rejectButtonLabel: 'Cancel',
@@ -116,7 +115,7 @@ function transferCopy(intent: Cat21TransferIntent): Cat21ConfirmationCopy {
     rows: [
       { label: 'Cat', value: formatCatId(intent.catId), title: intent.catId },
       verifyAddressRow('Goes to', intent.recipient),
-      { label: 'Fee rate', value: `${formatFeeRate(intent.feeRate)}${noBreakSpace}sat/vB` },
+      { label: 'Fee rate', value: `${formatFeeRate(intent.feeRate)}${NBSP}sat/vB` },
     ],
     approveButtonLabel: 'Send cat',
     rejectButtonLabel: 'Cancel',
@@ -160,9 +159,9 @@ function acceptOfferCopy(intent: Cat21AcceptOfferIntent): Cat21ConfirmationCopy 
 
 function buyCopy(intent: Cat21BuyIntent): Cat21ConfirmationCopy {
   return {
-    title: `Bid on Cat${noBreakSpace}#${intent.catNumber}`,
+    title: `Bid on Cat${NBSP}#${intent.catNumber}`,
     paragraphs: [
-      `You bid the amount below for Cat${noBreakSpace}#${intent.catNumber}; if the seller accepts, you pay them without being asked again and the cat lands in your wallet.`,
+      `You bid the amount below for Cat${NBSP}#${intent.catNumber}; if the seller accepts, you pay them without being asked again and the cat lands in your wallet.`,
       'Your funds are committed to this bid now. Nothing moves until the seller accepts, and another buyer could outbid you first.',
     ],
     rows: [
@@ -171,7 +170,7 @@ function buyCopy(intent: Cat21BuyIntent): Cat21ConfirmationCopy {
       // the cost line's "You pay" under these rows.
       { label: 'Price', value: formatSatAmount(intent.bidSats) },
       revealAddressRow("Seller's address", intent.sellerPaymentAddress),
-      { label: 'Fee rate', value: `${formatFeeRate(intent.feeRate)}${noBreakSpace}sat/vB` },
+      { label: 'Fee rate', value: `${formatFeeRate(intent.feeRate)}${NBSP}sat/vB` },
     ],
     approveButtonLabel: 'Place bid',
     rejectButtonLabel: 'Cancel',

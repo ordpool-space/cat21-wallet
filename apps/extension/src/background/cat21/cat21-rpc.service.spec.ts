@@ -141,6 +141,7 @@ const NAMED_ASSETS: UtxoClassification = {
     cats: [],
     catSat: null,
     rareSat: null,
+    runeBalances: null,
   },
 };
 
@@ -155,6 +156,7 @@ const NAMED_DETAIL = {
   cats: [],
   catSat: null,
   rareSat: null,
+  runeBalances: null,
 };
 
 /**
