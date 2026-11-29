@@ -85,6 +85,7 @@ function toPreviewState(sim: {
   const picker = {
     candidates: recommendation.candidates,
     recommended: recommendation.recommended,
+    recommendationStatus: recommendation.status,
     candidateFees: sim.candidateFees,
     droppedSelection: sim.droppedSelection,
   };

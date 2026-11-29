@@ -5,7 +5,12 @@ import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
-import { type CoreFundingUtxo, type UtxoClassification, getDummyKeypair } from 'ordpool-sdk/core';
+import {
+  type CoreFundingUtxo,
+  type UtxoClassification,
+  formatSatAmount,
+  getDummyKeypair,
+} from 'ordpool-sdk/core';
 import { describe, expect, it, vi } from 'vitest';
 
 import { describeCostLine } from '@app/features/cat21-confirmation/cat21-cost-line.model';
@@ -133,6 +138,8 @@ function previewDeps(
 }
 
 const MINT: Cat21MintIntent = { recipient: OTHER_ADDR, feeRate: 5 };
+/** The picker context the route passes for these intents on mainnet, before any rune link resolves. */
+const PICKER_CONTEXT = { feeRate: 5, mainnet: true, runeEtchingTxids: {} };
 const TRANSFER: Cat21TransferIntent = { catId: CAT_ID, recipient: OTHER_ADDR, feeRate: 5 };
 const BUY: Cat21BuyIntent = {
   catId: CAT_ID,
@@ -307,30 +314,47 @@ describe('simulateFundingPreview', () => {
   });
 
   it('PICKER: lists every candidate with the fee it would pay and marks the recommended coin', async () => {
+    // SEAM: the SDK's simulate feeds the wallet's picker, which renders the SDK's
+    // coin card. Every card string below is the SDK's, so the assertion pins that
+    // the wallet hands the card the right fee row, recommendation and pick.
     // The SDK recommends the smallest covering clean coin (ord's best fit).
     const small = coin('a', 30_000);
     const large = coin('b', 100_000);
     const state = await simulateFundingPreview(MINT, previewDeps([large, small]), null);
-    const picker = describeFundingPicker(state);
-    if (!picker) throw new Error('expected a picker');
-    const byOutpoint = Object.fromEntries(picker.rows.map(r => [r.outpoint, r]));
-    expect(byOutpoint[outpointOf(small)]).toMatchObject({
-      valueSats: 30_000,
-      recommended: true,
-      selected: true,
-      clean: true,
-      unpickable: null,
+    const picker = describeFundingPicker(state, PICKER_CONTEXT);
+    if (!picker || !('picker' in state)) throw new Error('expected a picker');
+    const fees = state.picker.candidateFees;
+    function feeOf(c: CoreFundingUtxo) {
+      const sats = fees.find(f => f.txid === c.txid)?.finalFeeSats;
+      if (sats == null) throw new Error('expected the SDK to price every covering coin');
+      return formatSatAmount(sats);
+    }
+    const cards = Object.fromEntries(picker.rows.map(r => [r.card.outpoint, r]));
+    expect(cards[outpointOf(small)]).toEqual({
+      card: {
+        outpoint: outpointOf(small),
+        amountLabel: '30 000 sat',
+        badge: 'Recommended',
+        metaLine: `Fee ${feeOf(small)} · aaaaaaaa…aaaaaaaa:0`,
+        outpointTitle: outpointOf(small),
+        contentLines: [{ text: 'Plain bitcoin', title: null, href: null }],
+        disabledReason: null,
+        statusNotes: [],
+        picked: true,
+      },
+      pickable: true,
+      held: null,
+      namedAssets: false,
     });
-    expect(byOutpoint[outpointOf(large)]).toMatchObject({
-      valueSats: 100_000,
-      recommended: false,
-      selected: false,
-      clean: true,
-      unpickable: null,
+    expect(cards[outpointOf(large)]).toMatchObject({
+      card: {
+        amountLabel: '100 000 sat',
+        badge: null,
+        metaLine: `Fee ${feeOf(large)} · bbbbbbbb…bbbbbbbb:0`,
+        picked: false,
+      },
+      pickable: true,
     });
-    // Every row carries a real fee from the SDK, and the coin it spends pays the
-    // same fee the preview resolved for it.
-    for (const row of picker.rows) expect(row.feeSats).toBeGreaterThan(0);
     expect(picker.mustChoose).toBe(false);
     expect(picker.dropped).toBeNull();
   });
@@ -345,8 +369,8 @@ describe('simulateFundingPreview', () => {
     const state = await simulateFundingPreview(MINT, previewDeps([large, small]), picked);
     expect(state).toMatchObject({ status: 'ready', fundingUtxo: { txid: large.txid } });
     expect(fundingPreviewCoin(state)).toMatchObject({ txid: large.txid, bucket: 'clean' });
-    const picker = describeFundingPicker(state);
-    expect(picker?.rows.find(r => r.selected)?.outpoint).toBe(outpointOf(large));
+    const picker = describeFundingPicker(state, PICKER_CONTEXT);
+    expect(picker?.rows.find(r => r.card.picked)?.card.outpoint).toBe(outpointOf(large));
     // Without a pick the SDK's own choice is the coin shown, and it is pinned too.
     expect(fundingPreviewCoin(first)).toMatchObject({ txid: small.txid, bucket: 'clean' });
   });
@@ -368,12 +392,16 @@ describe('simulateFundingPreview', () => {
     }
     const blocked = await simulateFundingPreview(MINT, deps(), null);
     expect(blocked).toMatchObject({ status: 'expert-required', cause: 'named-assets' });
-    const blockedPicker = describeFundingPicker(blocked);
+    const blockedPicker = describeFundingPicker(blocked, PICKER_CONTEXT);
     expect(blockedPicker?.mustChoose).toBe(true);
     expect(isApproveBlocked(describeFundingNotice(blocked))).toBe(true);
-    // The picker names the coin's assets on its row.
-    expect(blockedPicker?.rows[0].assets.map(a => a.label)).toEqual(['Inscription']);
-    expect(blockedPicker?.rows[0].unpickable).toBeNull();
+    // The picker names the coin's assets on its card, and the blocked best fit
+    // is a hint, not a pick.
+    expect(blockedPicker?.rows[0].card.contentLines.map(l => l.text)).toEqual([
+      'Inscription abababab…abababi0',
+    ]);
+    expect(blockedPicker?.rows[0].card.badge).toBe('Best fit, not picked');
+    expect(blockedPicker?.rows[0].pickable).toBe(true);
 
     if (!('picker' in blocked)) throw new Error('expected a resolved preview');
     const state = await simulateFundingPreview(MINT, deps(), blocked.picker.candidates[0]);
@@ -398,7 +426,7 @@ describe('simulateFundingPreview', () => {
     // The large coin is spent elsewhere before the preview re-runs.
     const state = await simulateFundingPreview(MINT, previewDeps([small]), picked);
     expect(state).toMatchObject({ status: 'ready', fundingUtxo: { txid: small.txid } });
-    expect(describeFundingPicker(state)?.dropped).toBe(
+    expect(describeFundingPicker(state, PICKER_CONTEXT)?.dropped).toBe(
       'The coin you picked is no longer in the wallet, so it was replaced.'
     );
   });
@@ -413,8 +441,15 @@ describe('simulateFundingPreview', () => {
       ),
       null
     );
-    const row = describeFundingPicker(state)?.rows.find(r => r.outpoint === outpointOf(unnamed));
-    expect(row?.unpickable).toBe('unnamed-assets');
+    const row = describeFundingPicker(state, PICKER_CONTEXT)?.rows.find(
+      r => r.card.outpoint === outpointOf(unnamed)
+    );
+    // The SDK card says what is unknown; the wallet holds the radio until the
+    // notice for such a pick names what is unknown about it.
+    expect(row?.card.contentLines).toEqual([
+      { text: 'It carries assets that could not be named.', title: null, href: null },
+    ]);
+    expect(row).toMatchObject({ pickable: false, held: 'unknown-content' });
   });
 
   it('autonomous transfer is not-applicable even when called directly', async () => {

@@ -2,12 +2,14 @@ import type { ExpertRequiredCause, UtxoAssetDetail } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
 import {
+  type FundingCandidate,
   type FundingCosts,
   type FundingPickerSource,
   type FundingPreviewState,
   coinListOpener,
   describeFundingNotice,
   describeFundingPicker,
+  fundingPickerRuneNames,
   fundingPreviewCoin,
   isApproveBlocked,
   namedNoticeChrome,
@@ -49,6 +51,7 @@ const INSCRIPTION_ID = `${'ab'.repeat(32)}i0`;
 const NO_PICKER: FundingPickerSource = {
   candidates: [],
   recommended: null,
+  recommendationStatus: 'insufficient',
   candidateFees: [],
   droppedSelection: null,
 };
@@ -479,6 +482,13 @@ describe('describeFundingPicker', () => {
     assets: { ...empty, runeNames: ['UNCOMMON•GOODS'] },
   };
   const TOO_SMALL = { txid: '4'.repeat(64), vout: 0, value: 600, bucket: 'clean' as const };
+  const UNNAMED: FundingCandidate = {
+    txid: '6'.repeat(64),
+    vout: 0,
+    value: 80_000,
+    bucket: 'assets',
+  };
+  const MAINNET = { feeRate: 5, mainnet: true, runeEtchingTxids: {} };
 
   function ready(picker: Partial<FundingPickerSource>): FundingPreviewState {
     return {
@@ -486,7 +496,7 @@ describe('describeFundingPicker', () => {
       assets: null,
       fundingUtxo: CLEAN,
       cause: null,
-      picker: { ...NO_PICKER, ...picker },
+      picker: { ...NO_PICKER, recommendationStatus: 'auto', ...picker },
       costs: NO_COSTS,
     };
   }
@@ -495,96 +505,153 @@ describe('describeFundingPicker', () => {
     return { txid: coin.txid, vout: coin.vout, finalFeeSats, vsize: null, absorbedSubDustSats: 0 };
   }
 
-  it('lists each coin with its amount, fee, assets, and whether it is recommended and spent', () => {
+  it('renders each coin from the SDK card: amount, fee and outpoint, content, badge, the pick', () => {
     const model = describeFundingPicker(
       ready({
         candidates: [CLEAN, NAMED_COIN],
         recommended: CLEAN,
         candidateFees: [fee(CLEAN, 1_234), fee(NAMED_COIN, 1_300)],
-      })
+      }),
+      { ...MAINNET, runeEtchingTxids: { 'UNCOMMON•GOODS': '7'.repeat(64) } }
     );
     expect(model?.rows).toEqual([
       {
-        outpoint: `${CLEAN.txid}:0`,
-        valueSats: 40_000,
-        feeSats: 1_234,
-        feeState: 'normal',
-        absorbedSubDustSats: 0,
-        unavailableReason: null,
-        clean: true,
-        assets: [],
-        recommended: true,
-        selected: true,
-        unpickable: null,
+        card: {
+          outpoint: `${CLEAN.txid}:0`,
+          amountLabel: '40 000 sat',
+          badge: 'Recommended',
+          metaLine: 'Fee 1 234 sat · 11111111…11111111:0',
+          outpointTitle: `${CLEAN.txid}:0`,
+          contentLines: [{ text: 'Plain bitcoin', title: null, href: null }],
+          disabledReason: null,
+          statusNotes: [],
+          picked: true,
+        },
+        pickable: true,
+        held: null,
+        namedAssets: false,
       },
       {
-        outpoint: `${NAMED_COIN.txid}:2`,
-        valueSats: 70_000,
-        feeSats: 1_300,
-        feeState: 'normal',
-        absorbedSubDustSats: 0,
-        unavailableReason: null,
-        clean: false,
-        assets: [
-          {
-            key: 'rune-UNCOMMON•GOODS',
-            label: 'Rune',
-            name: 'UNCOMMON•GOODS',
-            title: null,
-            linkTxid: null,
-            linkSat: null,
-            runeName: 'UNCOMMON•GOODS',
-          },
-        ],
-        recommended: false,
-        selected: false,
-        unpickable: null,
+        card: {
+          outpoint: `${NAMED_COIN.txid}:2`,
+          amountLabel: '70 000 sat',
+          badge: null,
+          metaLine: 'Fee 1 300 sat · 33333333…33333333:2',
+          outpointTitle: `${NAMED_COIN.txid}:2`,
+          contentLines: [
+            {
+              text: 'Rune UNCOMMON•GOODS',
+              title: 'Rune UNCOMMON•GOODS',
+              href: `https://ordpool.space/tx/${'7'.repeat(64)}?artifact=UNCOMMON%E2%80%A2GOODS`,
+            },
+          ],
+          disabledReason: null,
+          statusNotes: [],
+          picked: false,
+        },
+        pickable: true,
+        held: null,
+        namedAssets: true,
       },
     ]);
   });
 
-  it('a coin whose scan failed, or that cannot pay the fee, is listed but not pickable', () => {
+  it('names the change too small to send back, from the SDK fee row', () => {
     const model = describeFundingPicker(
       ready({
-        candidates: [CLEAN, FAILED, TOO_SMALL],
+        candidates: [CLEAN],
         recommended: CLEAN,
-        candidateFees: [fee(CLEAN, 1_000), fee(FAILED, 1_000), fee(TOO_SMALL, null)],
-      })
+        candidateFees: [{ ...fee(CLEAN, 1_454), absorbedSubDustSats: 210 }],
+      }),
+      MAINNET
     );
-    expect(model?.rows.map(r => r.unpickable)).toEqual([null, 'unknown-content', 'cannot-fund']);
+    expect(model?.rows[0].card.metaLine).toBe(
+      'Fee 1 454 sat, including 210 sat of change too small to send back · 11111111…11111111:0'
+    );
   });
 
-  it('carries the SDK reading of each fee: over-pay, and why the builder refused a coin', () => {
-    const OVERPAY = { txid: '5'.repeat(64), vout: 0, value: 2_000, bucket: 'clean' as const };
+  it('a coin that cannot pay is held with the SDK reason, naming the rate or the builder reason', () => {
     const model = describeFundingPicker(
       ready({
-        candidates: [OVERPAY, TOO_SMALL],
-        recommended: OVERPAY,
-        candidateFees: [
-          { ...fee(OVERPAY, 1_454), absorbedSubDustSats: 210 },
-          { ...fee(TOO_SMALL, null), unavailableReason: 'output below the dust floor' },
-        ],
-      })
+        candidates: [CLEAN, TOO_SMALL],
+        recommended: CLEAN,
+        candidateFees: [fee(CLEAN, 1_000), { ...fee(TOO_SMALL, null), absorbedSubDustSats: null }],
+      }),
+      MAINNET
     );
-    expect(model?.rows.map(r => [r.feeState, r.absorbedSubDustSats, r.unavailableReason])).toEqual([
-      ['overpay', 210, null],
-      ['unavailable', 0, 'output below the dust floor'],
-    ]);
+    expect(model?.rows[1]).toMatchObject({
+      card: {
+        metaLine: '44444444…44444444:0',
+        disabledReason: 'Can’t be picked: too small at 5 sat/vB.',
+      },
+      pickable: false,
+      held: 'cannot-fund',
+    });
+    const refused = describeFundingPicker(
+      ready({
+        candidates: [TOO_SMALL],
+        candidateFees: [
+          {
+            ...fee(TOO_SMALL, null),
+            absorbedSubDustSats: null,
+            unavailableReason: 'output below the dust floor',
+          },
+        ],
+      }),
+      MAINNET
+    );
+    expect(refused?.rows[0].card.disabledReason).toBe(
+      'Can’t be picked: output below the dust floor'
+    );
   });
 
-  it('opens on its own only when Approve waits for a pick (named assets, one address)', () => {
+  it('holds a coin whose scan failed or named nothing, with the SDK content line as the reason', () => {
+    const model = describeFundingPicker(
+      ready({
+        candidates: [CLEAN, FAILED, UNNAMED],
+        recommended: CLEAN,
+        candidateFees: [fee(CLEAN, 1_000), fee(FAILED, 1_000), fee(UNNAMED, 1_000)],
+      }),
+      MAINNET
+    );
+    expect(
+      model?.rows.map(r => [r.card.contentLines.map(l => l.text), r.pickable, r.held])
+    ).toEqual([
+      [['Plain bitcoin'], true, null],
+      [['What it carries could not be checked.'], false, 'unknown-content'],
+      [['It carries assets that could not be named.'], false, 'unknown-content'],
+    ]);
+    // The SDK card itself offers both; the hold is the wallet's, not a reason line.
+    expect(model?.rows[1].card.disabledReason).toBeNull();
+  });
+
+  it('marks the blocked best fit as a hint, and opens on its own only when Approve waits for a pick', () => {
     const source = { candidates: [NAMED_COIN], recommended: NAMED_COIN };
     const blocked: FundingPreviewState = {
       status: 'expert-required',
       assets: NAMED_COIN.assets,
       fundingUtxo: null,
       cause: 'named-assets',
-      picker: { ...NO_PICKER, ...source },
+      picker: { ...NO_PICKER, ...source, recommendationStatus: 'expert-required' },
       costs: NO_COSTS,
     };
-    expect(describeFundingPicker(blocked)?.mustChoose).toBe(true);
-    expect(describeFundingPicker({ ...blocked, cause: 'unknown-content' })?.mustChoose).toBe(false);
-    expect(describeFundingPicker(ready(source))?.mustChoose).toBe(false);
+    const model = describeFundingPicker(blocked, MAINNET);
+    expect(model?.mustChoose).toBe(true);
+    expect(model?.rows[0].card).toMatchObject({ badge: 'Best fit, not picked', picked: false });
+    expect(
+      describeFundingPicker({ ...blocked, cause: 'unknown-content' }, MAINNET)?.mustChoose
+    ).toBe(false);
+    expect(describeFundingPicker(ready(source), MAINNET)?.mustChoose).toBe(false);
+  });
+
+  it('links nothing off mainnet: the SDK links point at the mainnet explorers', () => {
+    const model = describeFundingPicker(
+      ready({ candidates: [NAMED_COIN], recommended: NAMED_COIN }),
+      { feeRate: 5, mainnet: false, runeEtchingTxids: { 'UNCOMMON•GOODS': '7'.repeat(64) } }
+    );
+    expect(model?.rows[0].card.contentLines).toEqual([
+      { text: 'Rune UNCOMMON•GOODS', title: 'Rune UNCOMMON•GOODS', href: null },
+    ]);
   });
 
   it.each([
@@ -603,16 +670,24 @@ describe('describeFundingPicker', () => {
         candidates: [CLEAN],
         recommended: CLEAN,
         droppedSelection: { txid: FAILED.txid, vout: 1, reason },
-      })
+      }),
+      MAINNET
     );
     expect(model?.dropped).toBe(text);
   });
 
   it('has nothing to show before the preview settles, or with no covering coin', () => {
-    expect(describeFundingPicker({ status: 'loading' })).toBeNull();
-    expect(describeFundingPicker({ status: 'not-applicable' })).toBeNull();
-    expect(describeFundingPicker({ status: 'error' })).toBeNull();
-    expect(describeFundingPicker(ready({ candidates: [] }))).toBeNull();
+    expect(describeFundingPicker({ status: 'loading' }, MAINNET)).toBeNull();
+    expect(describeFundingPicker({ status: 'not-applicable' }, MAINNET)).toBeNull();
+    expect(describeFundingPicker({ status: 'error' }, MAINNET)).toBeNull();
+    expect(describeFundingPicker(ready({ candidates: [] }), MAINNET)).toBeNull();
+  });
+
+  it('resolves rune links for the runes on every listed coin', () => {
+    expect(fundingPickerRuneNames(ready({ candidates: [CLEAN, NAMED_COIN, FAILED] }))).toEqual([
+      'UNCOMMON•GOODS',
+    ]);
+    expect(fundingPickerRuneNames({ status: 'loading' })).toEqual([]);
   });
 });
 
@@ -661,17 +736,21 @@ describe('noticeBesideError', () => {
 });
 
 describe('coinListOpener: the coin list stays reachable', () => {
-  const row = describeFundingPicker({
-    status: 'ready',
-    assets: null,
-    fundingUtxo: { txid: 'aa'.repeat(32), vout: 0, value: 50_000 },
-    cause: null,
-    picker: {
-      ...NO_PICKER,
-      candidates: [{ txid: 'aa'.repeat(32), vout: 0, value: 50_000, bucket: 'clean' }],
+  const row = describeFundingPicker(
+    {
+      status: 'ready',
+      assets: null,
+      fundingUtxo: { txid: 'aa'.repeat(32), vout: 0, value: 50_000 },
+      cause: null,
+      picker: {
+        ...NO_PICKER,
+        recommendationStatus: 'auto',
+        candidates: [{ txid: 'aa'.repeat(32), vout: 0, value: 50_000, bucket: 'clean' }],
+      },
+      costs: NO_COSTS,
     },
-    costs: NO_COSTS,
-  });
+    { feeRate: 5, mainnet: true, runeEtchingTxids: {} }
+  );
   const none = describeFundingNotice({ status: 'not-applicable' });
   const assets = describeFundingNotice(assetNotice({ inscriptionIds: [INSCRIPTION_ID] }));
 

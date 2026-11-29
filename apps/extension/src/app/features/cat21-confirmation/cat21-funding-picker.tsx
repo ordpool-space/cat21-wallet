@@ -1,12 +1,12 @@
 import { Flex, styled } from 'leather-styles/jsx';
+import { COIN_LIST_ARIA_LABEL, COIN_LIST_TITLE, type CoinCardContentLine } from 'ordpool-sdk/core';
 
-import { AssetLine, hrefForRow, useRuneEtchingTxids } from './cat21-funding-notice';
-import {
-  type FundingPickerModel,
-  type FundingPickerRow,
-  type FundingPickerUnpickable,
-  pickerRuneNames,
-} from './cat21-funding-notice.model';
+import { openInNewTab } from '@app/common/utils/open-in-new-tab';
+
+import type { FundingPickerModel, FundingPickerRow } from './cat21-funding-notice.model';
+
+/** A card whose coin cannot pay for the action is dimmed (FORM-CONCEPT "The coin list"). */
+const cannotFundOpacity = 0.5;
 
 interface Cat21FundingPickerProps {
   model: FundingPickerModel;
@@ -18,67 +18,19 @@ interface Cat21FundingPickerProps {
   open: boolean;
   /** The person picked the coin at this outpoint. */
   onPick(outpoint: string): void;
-  /** Explorer link for a txid; `null` where the network has no public explorer. */
-  linkForTxid(txid: string): string | null;
-  /** Sat page for a rare sat; `null` where there is none (off mainnet). */
-  linkForSat(sat: string): string | null;
-  /** Base URL of an ord JSON instance, to resolve a rune's etching transaction. */
-  ordBaseUrl: string;
-}
-
-const UNPICKABLE_TEXT: Record<Exclude<FundingPickerUnpickable, 'cannot-fund'>, string> = {
-  'unknown-content': 'Can’t be picked: what this coin carries could not be checked.',
-  'unnamed-assets': 'Can’t be picked: this coin carries assets that could not be named.',
-};
-
-/**
- * Why a row cannot be picked. A coin the SDK could not fund the action with is
- * told apart by the SDK's own reason: with one, the transaction builder refused
- * the coin and no fee rate helps; without one, a lower fee rate may bring it
- * back.
- */
-function unpickableText(row: FundingPickerRow): string {
-  if (row.unpickable === 'cannot-fund') {
-    return row.unavailableReason
-      ? `Can’t be picked: ${row.unavailableReason}`
-      : 'Can’t be picked: it does not cover this action at this fee rate. A lower fee rate may change that.';
-  }
-  return row.unpickable ? UNPICKABLE_TEXT[row.unpickable] : '';
-}
-
-/** The fee line, from the SDK's reading of the fee (`classifyCandidateFee`). */
-function feeText(row: FundingPickerRow): string {
-  if (row.feeSats == null || row.feeState === 'unavailable') return 'No fee at this rate';
-  if (row.feeState === 'overpay' && row.absorbedSubDustSats != null) {
-    return `Fee ${formatSats(row.feeSats)}, including ${formatSats(row.absorbedSubDustSats)} of change too small to send back`;
-  }
-  return `Fee ${formatSats(row.feeSats)}`;
-}
-
-/** "21 000 sat": the house style, thousands grouped by a space in every locale. */
-function formatSats(sats: number): string {
-  return `${sats.toLocaleString('en-US').replace(/,/gu, ' ')} sat`;
 }
 
 /**
- * The coin picker of the confirm dialog (mint, transfer, buy): every covering
- * funding coin with its amount, the fee it would pay, the assets it carries
- * (named and linked) and which one is recommended. Closed while the wallet's
+ * The coin picker of the confirm dialog (mint, transfer, buy): one card per
+ * covering funding coin. Every string on a card comes from the SDK's
+ * `coinCardView` (HQ FORM-CONCEPT.md, "The coin list") and is rendered
+ * verbatim; this owns only the layout and the radio. Closed while the wallet's
  * own choice may proceed; it opens from "Change" beside the coin the cost line
  * says it pays from, from the asset notice's action, and on its own when
- * Approve is held until the person picks. Which coin is spent and what may be picked is
- * decided by the SDK and `describeFundingPicker`; this only renders it.
+ * Approve is held until the person picks. Which coin is spent and what may be
+ * picked is decided by the SDK and `describeFundingPicker`.
  */
-export function Cat21FundingPicker({
-  model,
-  open,
-  onPick,
-  linkForTxid,
-  linkForSat,
-  ordBaseUrl,
-}: Cat21FundingPickerProps) {
-  const runeTxids = useRuneEtchingTxids(pickerRuneNames(model), ordBaseUrl);
-
+export function Cat21FundingPicker({ model, open, onPick }: Cat21FundingPickerProps) {
   return (
     <Flex direction="column" gap="space.03" data-testid="cat21-funding-picker">
       {model.dropped ? (
@@ -91,17 +43,20 @@ export function Cat21FundingPicker({
         </styled.p>
       ) : null}
       {open ? (
-        <Flex direction="column" gap="space.02" role="radiogroup" aria-label="Funding coin">
-          {model.rows.map(row => (
-            <PickerRow
-              key={row.outpoint}
-              row={row}
-              onPick={onPick}
-              runeTxids={runeTxids}
-              linkForTxid={linkForTxid}
-              linkForSat={linkForSat}
-            />
-          ))}
+        <Flex direction="column" gap="space.02">
+          <styled.span textStyle="label.02" data-testid="cat21-funding-picker-title">
+            {COIN_LIST_TITLE}
+          </styled.span>
+          <Flex
+            direction="column"
+            gap="space.02"
+            role="radiogroup"
+            aria-label={COIN_LIST_ARIA_LABEL}
+          >
+            {model.rows.map(row => (
+              <PickerRow key={row.card.outpoint} row={row} onPick={onPick} />
+            ))}
+          </Flex>
         </Flex>
       ) : null}
     </Flex>
@@ -111,14 +66,15 @@ export function Cat21FundingPicker({
 interface PickerRowProps {
   row: FundingPickerRow;
   onPick(outpoint: string): void;
-  runeTxids: Record<string, string>;
-  linkForTxid(txid: string): string | null;
-  linkForSat(sat: string): string | null;
 }
 
-function PickerRow({ row, onPick, runeTxids, linkForTxid, linkForSat }: PickerRowProps) {
-  const pickable = row.unpickable == null;
-  const reasonId = `cat21-funding-picker-reason-${row.outpoint}`;
+function PickerRow({ row, onPick }: PickerRowProps) {
+  const { card } = row;
+  const reasonId = `cat21-funding-picker-reason-${card.outpoint}`;
+  // A coin of unknown content is held with its content line as the reason, so
+  // that line is what the radio points at; a coin that cannot fund points at
+  // the SDK's "Can’t be picked: " line.
+  const contentId = row.held === 'unknown-content' ? reasonId : undefined;
   return (
     <Flex
       direction="column"
@@ -126,67 +82,113 @@ function PickerRow({ row, onPick, runeTxids, linkForTxid, linkForSat }: PickerRo
       p="space.03"
       borderRadius="sm"
       border="default"
-      backgroundColor={row.selected ? 'ink.background-secondary' : undefined}
+      opacity={row.held === 'cannot-fund' ? cannotFundOpacity : undefined}
+      backgroundColor={card.picked ? 'ink.background-secondary' : undefined}
       data-testid="cat21-funding-picker-row"
-      data-outpoint={row.outpoint}
-      data-selected={row.selected}
+      data-outpoint={card.outpoint}
+      data-selected={card.picked}
     >
       <styled.button
         type="button"
         role="radio"
-        aria-checked={row.selected}
-        aria-describedby={pickable ? undefined : reasonId}
-        disabled={!pickable}
-        onClick={() => onPick(row.outpoint)}
+        aria-checked={card.picked}
+        aria-describedby={row.pickable ? undefined : reasonId}
+        disabled={!row.pickable}
+        onClick={() => onPick(card.outpoint)}
         textAlign="left"
-        cursor={pickable ? 'pointer' : 'not-allowed'}
+        cursor={row.pickable ? 'pointer' : 'not-allowed'}
         data-testid="cat21-funding-picker-pick"
       >
         <Flex justifyContent="space-between" gap="space.03" alignItems="baseline">
-          <styled.span textStyle="label.02">
-            <span aria-hidden="true">{row.selected ? '● ' : '○ '}</span>
-            {formatSats(row.valueSats)}
+          <styled.span textStyle="body.02" data-testid="cat21-funding-picker-amount">
+            <span aria-hidden="true">{card.picked ? '● ' : '○ '}</span>
+            {card.amountLabel}
           </styled.span>
-          {row.recommended ? (
+          {card.badge ? (
             <styled.span
               textStyle="label.03"
               color="ink.text-subdued"
               data-testid="cat21-funding-picker-recommended"
             >
-              Recommended
+              {card.badge}
             </styled.span>
           ) : null}
         </Flex>
-        <styled.span textStyle="body.02" color="ink.text-subdued">
-          {feeText(row)}
+        <styled.span
+          display="block"
+          textStyle="body.02"
+          color="ink.text-subdued"
+          title={card.outpointTitle}
+          data-testid="cat21-funding-picker-meta"
+        >
+          {card.metaLine}
         </styled.span>
       </styled.button>
-      {row.clean ? (
-        <styled.span textStyle="body.02" color="ink.text-subdued">
-          Plain Bitcoin, carries no assets
+      {card.contentLines.length > 0 ? (
+        <Flex direction="column" gap="space.01" id={contentId}>
+          {card.contentLines.map(line => (
+            <ContentLine key={line.text} line={line} asset={row.namedAssets} />
+          ))}
+        </Flex>
+      ) : null}
+      {card.statusNotes.map(note => (
+        <styled.span
+          key={note}
+          textStyle="body.02"
+          color="ink.text-subdued"
+          data-testid="cat21-funding-picker-status"
+        >
+          {note}
         </styled.span>
-      ) : (
-        row.assets.map(asset => (
-          <AssetLine
-            key={asset.key}
-            label={asset.label}
-            name={asset.name}
-            title={asset.title}
-            href={hrefForRow(asset, runeTxids, linkForTxid, linkForSat)}
-            testId="cat21-funding-picker-asset"
-          />
-        ))
-      )}
-      {row.unpickable ? (
+      ))}
+      {row.held === 'cannot-fund' ? (
         <styled.span
           id={reasonId}
           textStyle="body.02"
           color="ink.text-subdued"
           data-testid="cat21-funding-picker-unpickable"
         >
-          {unpickableText(row)}
+          {card.disabledReason}
         </styled.span>
       ) : null}
     </Flex>
+  );
+}
+
+interface ContentLineProps {
+  line: CoinCardContentLine;
+  /** A named asset, in the normal colour; "Plain bitcoin" and the unknown-content sentences are muted. */
+  asset: boolean;
+}
+
+/** One line of what a coin carries, linked where the SDK gives a link. */
+function ContentLine({ line, asset }: ContentLineProps) {
+  const testId = asset ? 'cat21-funding-picker-asset' : 'cat21-funding-picker-content';
+  if (line.href) {
+    const href = line.href;
+    return (
+      <styled.button
+        type="button"
+        onClick={() => openInNewTab(href)}
+        textStyle="body.02"
+        textDecoration="underline"
+        cursor="pointer"
+        textAlign="left"
+        title={line.title ?? undefined}
+        data-testid={testId}
+      >
+        {line.text}
+      </styled.button>
+    );
+  }
+  return (
+    <styled.span
+      textStyle="body.02"
+      color={asset ? undefined : 'ink.text-subdued'}
+      title={line.title ?? undefined}
+      data-testid={testId}
+    >
+      {line.text}
+    </styled.span>
   );
 }

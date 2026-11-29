@@ -1,14 +1,16 @@
 import {
   type AnnotatedFundingUtxo,
   type CandidateFeeRow,
-  type CandidateFeeState,
+  type CoinCardView,
   type CoreFundingUtxo,
   type DroppedSelection,
   type ExpertRequiredCause,
   type FundingPinContent,
+  type FundingRecommendationStatus,
   type MintStatus,
   type UtxoAssetDetail,
-  classifyCandidateFee,
+  coinCardView,
+  droppedPickLine,
   namesAssets,
 } from 'ordpool-sdk/core';
 
@@ -57,13 +59,15 @@ export type FundingCandidate = CoreFundingUtxo & AnnotatedFundingUtxo;
 
 /**
  * The picker's input, as the SDK's simulate returns it: every covering
- * candidate (`recommendation.candidates`), the coin it recommends, the fee each
- * candidate would pay (`candidateFees`), and the explicit pick it replaced
+ * candidate (`recommendation.candidates`), the coin it recommends and the
+ * recommendation's status (which badge that coin gets), the fee each candidate
+ * would pay (`candidateFees`), and the explicit pick it replaced
  * (`droppedSelection`, null when the pick held or none was made).
  */
 export interface FundingPickerSource {
   candidates: readonly FundingCandidate[];
   recommended: FundingCandidate | null;
+  recommendationStatus: FundingRecommendationStatus;
   candidateFees: readonly CandidateFeeRow[];
   droppedSelection: DroppedSelection | null;
 }
@@ -281,66 +285,62 @@ export function outpointOf(coin: { txid: string; vout: number }): string {
 }
 
 /**
- * Why a listed coin cannot be picked. A person may only choose what can be
- * named: a coin whose scan failed or named nothing carries something nobody can
- * see, and a coin the SDK cannot fund the action with at this fee rate covers
- * nothing.
+ * What a coin card needs besides the preview: the fee rate the coins are priced
+ * at (named in "too small at 5 sat/vB"), whether the SDK's links may be shown
+ * (they point at the mainnet explorers, cat21.space and ordpool.space), and the
+ * rune etching txids resolved so far (a rune line links once its etching is known).
  */
-export type FundingPickerUnpickable = 'unknown-content' | 'unnamed-assets' | 'cannot-fund';
+interface FundingPickerContext {
+  feeRate: number | null;
+  mainnet: boolean;
+  runeEtchingTxids: Readonly<Record<string, string>>;
+}
 
 export interface FundingPickerRow {
-  outpoint: string;
-  valueSats: number;
-  /** The miner fee if this coin funds the action, from the SDK; null when it cannot. */
-  feeSats: number | null;
-  /** The SDK's reading of that fee (`classifyCandidateFee`). */
-  feeState: CandidateFeeState;
-  /** Of the fee, the change too small to send back (`overpay`), from the SDK. */
-  absorbedSubDustSats: number | null;
-  /** Why the transaction builder refused this coin, verbatim; null when it was priced. */
-  unavailableReason: string | null;
-  /** The scan found nothing on the coin. */
-  clean: boolean;
-  /** The named assets on the coin, in the notice's order; empty for a clean coin. */
-  assets: FundingAssetRow[];
-  recommended: boolean;
-  /** The coin execution will spend: the explicit pick, or the SDK's own pick. */
-  selected: boolean;
-  unpickable: FundingPickerUnpickable | null;
+  /** Every string of the card, from the SDK (`coinCardView`), rendered verbatim. */
+  card: CoinCardView;
+  /** Whether the radio is enabled. */
+  pickable: boolean;
+  /**
+   * Why the radio is disabled: `'cannot-fund'` with the SDK's
+   * `disabledReason`, or `'unknown-content'` for a coin whose scan failed or
+   * named nothing, whose card content line already says so.
+   */
+  held: 'cannot-fund' | 'unknown-content' | null;
+  /** The content lines name assets (not "Plain bitcoin" or what is unknown about the coin). */
+  namedAssets: boolean;
 }
 
 export interface FundingPickerModel {
   rows: FundingPickerRow[];
   /** Approve is held until the person picks: the picker opens on its own. */
   mustChoose: boolean;
-  /** Why the coin the person picked was replaced, or null. */
+  /** Why the coin the person picked was replaced, or null (`droppedPickLine`). */
   dropped: string | null;
 }
 
-const DROPPED_REASON: Record<DroppedSelection['reason'], string> = {
-  gone: 'The coin you picked is no longer in the wallet, so it was replaced.',
-  'below-requirement':
-    'The coin you picked no longer covers this action at this fee rate, so it was replaced.',
-  'contents-changed':
-    'The coin you picked now carries something it did not when you picked it, so it was replaced.',
-};
-
-function unpickableReason(
-  candidate: FundingCandidate,
-  feeSats: number | null
-): FundingPickerUnpickable | null {
-  if (candidate.bucket === 'failed') return 'unknown-content';
-  if (candidate.bucket === 'assets' && !namesAssets(candidate.assets)) return 'unnamed-assets';
-  if (feeSats == null) return 'cannot-fund';
-  return null;
+/**
+ * A coin whose scan failed or named nothing stays unpickable here, though the
+ * SDK card offers it: once picked, the dialog's notice for that coin would
+ * name no asset, and a notice that does not say what is on the coin is not a
+ * notice (HQ "Never let a user spend an asset to the miners by accident"). It
+ * becomes pickable when the notice for such a pick says what is unknown about it.
+ */
+function contentUnknown(candidate: FundingCandidate): boolean {
+  if (candidate.bucket === 'failed') return true;
+  return candidate.bucket === 'assets' && !namesAssets(candidate.assets);
 }
 
 /**
  * The coin picker, decided purely from the preview (the SDK's candidates,
- * recommendation, per-coin fees and resolved pick). `null` when there is
- * nothing to choose from: no settled preview, or no covering coin.
+ * recommendation, per-coin fees and resolved pick) and rendered from the SDK's
+ * `coinCardView`. `null` when there is nothing to choose from: no settled
+ * preview, or no covering coin.
  */
-export function describeFundingPicker(state: FundingPreviewState): FundingPickerModel | null {
+export function describeFundingPicker(
+  state: FundingPreviewState,
+  context: FundingPickerContext
+): FundingPickerModel | null {
   if (
     state.status === 'not-applicable' ||
     state.status === 'loading' ||
@@ -349,42 +349,46 @@ export function describeFundingPicker(state: FundingPreviewState): FundingPicker
   ) {
     return null;
   }
-  const { candidates, recommended, candidateFees, droppedSelection } = state.picker;
+  const { candidates, recommended, recommendationStatus, candidateFees, droppedSelection } =
+    state.picker;
   if (candidates.length === 0) return null;
-  const spent = state.fundingUtxo ? outpointOf(state.fundingUtxo) : null;
-  const recommendedOutpoint = recommended ? outpointOf(recommended) : null;
+  const pickedOutpoint = state.fundingUtxo ? outpointOf(state.fundingUtxo) : null;
+  const recommendation = { status: recommendationStatus, recommended };
   const rows = candidates.map(candidate => {
-    const outpoint = outpointOf(candidate);
-    const feeRow = candidateFees.find(
-      fee => fee.txid === candidate.txid && fee.vout === candidate.vout
-    );
-    const feeSats = feeRow?.finalFeeSats ?? null;
-    return {
-      outpoint,
-      valueSats: candidate.value,
-      feeSats,
-      // No fee row means the SDK did not price the coin: unavailable, never free.
-      feeState: feeRow ? classifyCandidateFee(feeRow) : 'unavailable',
-      absorbedSubDustSats: feeRow?.absorbedSubDustSats ?? null,
-      unavailableReason: feeRow?.unavailableReason ?? null,
-      clean: candidate.bucket === 'clean',
-      assets: candidate.bucket === 'assets' ? assetRows(candidate.assets ?? null) : [],
-      recommended: outpoint === recommendedOutpoint,
-      selected: outpoint === spent,
-      unpickable: unpickableReason(candidate, feeSats),
-    };
+    const fee =
+      candidateFees.find(row => row.txid === candidate.txid && row.vout === candidate.vout) ?? null;
+    const view = coinCardView(candidate, {
+      feeRate: context.feeRate,
+      recommendation,
+      pickedOutpoint,
+      fee,
+      runeEtchingTxid: name => context.runeEtchingTxids[name] ?? null,
+    });
+    const card = context.mainnet
+      ? view
+      : { ...view, contentLines: view.contentLines.map(line => ({ ...line, href: null })) };
+    const held = pickerHold(card, candidate);
+    const namedAssets = candidate.bucket === 'assets' && namesAssets(candidate.assets);
+    return { card, pickable: held == null, held, namedAssets };
   });
   return {
     rows,
     mustChoose: state.status === 'expert-required' && state.cause === 'named-assets',
-    dropped: droppedSelection ? DROPPED_REASON[droppedSelection.reason] : null,
+    dropped: droppedPickLine(droppedSelection),
   };
 }
 
-/** Rune names whose etching links the picker resolves: every row's runes. */
-export function pickerRuneNames(model: FundingPickerModel): string[] {
-  return model.rows.flatMap(row =>
-    row.assets.flatMap(asset => (asset.runeName ? [asset.runeName] : []))
+function pickerHold(card: CoinCardView, candidate: FundingCandidate): FundingPickerRow['held'] {
+  if (card.disabledReason != null) return 'cannot-fund';
+  if (contentUnknown(candidate)) return 'unknown-content';
+  return null;
+}
+
+/** Rune names whose etching links the picker resolves: the runes on every candidate. */
+export function fundingPickerRuneNames(state: FundingPreviewState): string[] {
+  if (!('picker' in state)) return [];
+  return state.picker.candidates.flatMap(candidate =>
+    candidate.bucket === 'assets' ? (candidate.assets?.runeNames ?? []) : []
   );
 }
 

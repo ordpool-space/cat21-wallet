@@ -11,7 +11,7 @@ import {
   formatCostSats,
   tipHoldsApprove,
 } from './cat21-cost-line.model';
-import type { FundingPreviewState } from './cat21-funding-notice.model';
+import type { FundingPickerSource, FundingPreviewState } from './cat21-funding-notice.model';
 
 const ADDR = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
 const MINT: Cat21MintIntent = { recipient: ADDR, feeRate: 5 };
@@ -20,7 +20,13 @@ const TRANSFER: Cat21TransferIntent = {
   recipient: ADDR,
   feeRate: 5,
 };
-const NO_PICKER = { candidates: [], recommended: null, candidateFees: [], droppedSelection: null };
+const NO_PICKER: FundingPickerSource = {
+  candidates: [],
+  recommended: null,
+  recommendationStatus: 'auto',
+  candidateFees: [],
+  droppedSelection: null,
+};
 
 function readyState(
   costs: { vsize: number | null; feeSats: number | null; changeSats: number | null },

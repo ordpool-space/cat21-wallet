@@ -448,7 +448,13 @@ describe('Cat21RpcService.mint', () => {
           assets: null,
           fundingUtxo: { ...FUNDING_COIN, bucket: 'clean' },
           cause: null,
-          picker: { candidates: [], recommended: null, candidateFees: [], droppedSelection: null },
+          picker: {
+            candidates: [],
+            recommended: null,
+            recommendationStatus: 'auto',
+            candidateFees: [],
+            droppedSelection: null,
+          },
           costs: { vsize: 200, feeSats: 1_000, changeSats: null, catSats: null },
         };
         const pin = fundingPreviewCoin(readyPreview);

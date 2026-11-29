@@ -65,7 +65,7 @@ interface AssetLineProps {
 }
 
 /** One named asset line: a label plus, when there is a tx to point at, a link. */
-export function AssetLine({
+function AssetLine({
   label,
   name,
   title,
@@ -110,7 +110,7 @@ export function AssetLine({
  * A row's link: the sat page for a rare sat, otherwise the synchronous txid
  * link, upgraded with the async rune etching.
  */
-export function hrefForRow(
+function hrefForRow(
   row: FundingAssetRow,
   runeTxids: Record<string, string>,
   linkForTxid: (txid: string) => string | null,

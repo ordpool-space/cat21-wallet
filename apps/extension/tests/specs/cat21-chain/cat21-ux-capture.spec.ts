@@ -195,6 +195,9 @@ async function openPicker(page: Page): Promise<void> {
     .getByTestId('cat21-funding-picker-row')
     .filter({ has: page.getByTestId('cat21-funding-picker-recommended') });
   await expect(recommended).toHaveCount(1);
+  await expect(recommended.getByTestId('cat21-funding-picker-recommended')).toHaveText(
+    'Recommended'
+  );
   await expect(recommended).toHaveAttribute('data-selected', 'true');
 }
 

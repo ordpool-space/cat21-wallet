@@ -94,6 +94,12 @@ async function paidFrom(page: Page): Promise<string | null> {
   return coin.getAttribute('title');
 }
 
+/** `<txid>:<vout>` as a coin card shortens it: the txid's first and last eight around one ellipsis. */
+function shortOutpoint(outpoint: string): string {
+  const [txid, vout] = outpoint.split(':');
+  return `${txid.slice(0, 8)}…${txid.slice(-8)}:${vout}`;
+}
+
 function pickerRow(page: Page, outpoint: string) {
   return page.locator(`[data-testid="cat21-funding-picker-row"][data-outpoint="${outpoint}"]`);
 }
@@ -334,14 +340,22 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     await openCoinList(page);
 
     await expect(page.getByTestId('cat21-funding-picker-row')).toHaveCount(2);
-    await expect(
-      pickerRow(page, clean).getByTestId('cat21-funding-picker-recommended')
-    ).toBeVisible();
-    await expect(pickerRow(page, clean)).toContainText('Plain Bitcoin, carries no assets');
+    // Every card string is the SDK's coinCardView, rendered verbatim.
+    await expect(page.getByTestId('cat21-funding-picker-title')).toHaveText('Pay from');
+    const cleanRow = pickerRow(page, clean);
+    await expect(cleanRow.getByTestId('cat21-funding-picker-recommended')).toHaveText(
+      'Recommended'
+    );
+    await expect(cleanRow.getByTestId('cat21-funding-picker-content')).toHaveText('Plain bitcoin');
+    // The fee and the shortened outpoint, so two cards can be told apart.
+    const meta = cleanRow.getByTestId('cat21-funding-picker-meta');
+    await expect(meta).toHaveText(new RegExp(`^Fee \\d[\\d ]* sat · ${shortOutpoint(clean)}$`));
+    await expect(meta).toHaveAttribute('title', clean);
     const dirtyRow = pickerRow(page, dirty.outpoint);
     await expect(dirtyRow.getByTestId('cat21-funding-picker-asset')).toHaveCount(1);
-    await expect(dirtyRow.getByTestId('cat21-funding-picker-asset')).toContainText('· block');
-    await expect(dirtyRow).toContainText('Rare sat');
+    await expect(dirtyRow.getByTestId('cat21-funding-picker-asset')).toHaveText(
+      /^Rare sat · [a-z]+ · block \d+$/
+    );
     // A named-asset coin may be picked: the person decides with the facts in view.
     await expect(dirtyRow.getByTestId('cat21-funding-picker-pick')).toBeEnabled();
     await page.screenshot({ path: path.join(OUT_DIR, 'mint-picker-open-390.png') });

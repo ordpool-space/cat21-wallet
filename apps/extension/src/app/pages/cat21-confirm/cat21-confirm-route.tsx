@@ -30,12 +30,16 @@ import {
   refusalHoldsApprove,
   refusedAllowlistAddress,
 } from '@app/features/cat21-confirmation/cat21-error-copy';
-import { Cat21FundingNotice } from '@app/features/cat21-confirmation/cat21-funding-notice';
+import {
+  Cat21FundingNotice,
+  useRuneEtchingTxids,
+} from '@app/features/cat21-confirmation/cat21-funding-notice';
 import {
   type FundingCandidate,
   coinListOpener,
   describeFundingNotice,
   describeFundingPicker,
+  fundingPickerRuneNames,
   fundingPreviewCoin,
   isApproveBlocked,
   noticeBesideError,
@@ -234,6 +238,11 @@ function Cat21ConfirmRoute() {
     pickedCoin,
     fundingUtxos.setKey,
     fundingUtxos.readFailed
+  );
+  // Rune etching links for the coin cards, resolved for every rune on a listed coin.
+  const pickerRuneTxids = useRuneEtchingTxids(
+    fundingPickerRuneNames(fundingState),
+    getOrdpoolOrdBasePath()
   );
 
   async function runService(action: DeclaredCat21Intent): Promise<Cat21RpcResult> {
@@ -536,7 +545,11 @@ function Cat21ConfirmRoute() {
   // replaces the "can't fund" notice beside it (`noticeBesideError`). The CTA
   // gate below still reads the full model.
   const shownNotice = noticeBesideError(fundingModel, error != null);
-  const pickerModel = describeFundingPicker(fundingState);
+  const pickerModel = describeFundingPicker(fundingState, {
+    feeRate: 'feeRate' in intent ? intent.feeRate : null,
+    mainnet: chain.bitcoin.bitcoinNetwork === 'mainnet',
+    runeEtchingTxids: pickerRuneTxids,
+  });
   // What the person pays and the size, from the same preview, in sats and in
   // the wallet's BTC price (no price: sats only).
   const costLineModel = describeCostLine(intent, fundingState);
@@ -591,8 +604,8 @@ function Cat21ConfirmRoute() {
     if (fundingState.status === 'not-applicable' || fundingState.status === 'loading') return;
     if (fundingState.status === 'error') return;
     // Only a row the picker offers as pickable is taken, not just any outpoint.
-    const row = pickerModel?.rows.find(r => r.outpoint === outpoint);
-    if (row == null || row.unpickable != null) return;
+    const row = pickerModel?.rows.find(r => r.card.outpoint === outpoint);
+    if (row == null || !row.pickable) return;
     const coin = fundingState.picker.candidates.find(c => outpointOf(c) === outpoint);
     if (coin) {
       setPickedCoin(coin);
@@ -633,9 +646,6 @@ function Cat21ConfirmRoute() {
             model={pickerModel}
             open={pickerOpen || pickerModel.mustChoose}
             onPick={pickCoin}
-            linkForTxid={linkForTxid}
-            linkForSat={linkForSat}
-            ordBaseUrl={getOrdpoolOrdBasePath()}
           />
         ) : null}
       </>
