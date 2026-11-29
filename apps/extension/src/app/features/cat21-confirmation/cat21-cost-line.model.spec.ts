@@ -219,8 +219,8 @@ describe('costLedger', () => {
 
 describe('the leftover to the miners', () => {
   // A 1 500 sat coin pays the 546 sat cat and a 954 sat fee with no change
-  // output; the fee row of that coin says how much of the fee is sub-dust
-  // change the miners keep.
+  // output; the fee row of that coin says how much of the fee goes to the
+  // miners beyond the rate.
   function feeRow(finalFeeSats: number, absorbedSubDustSats: number): CandidateFeeRow {
     return { txid: 'aa'.repeat(32), vout: 0, finalFeeSats, vsize: 160, absorbedSubDustSats };
   }

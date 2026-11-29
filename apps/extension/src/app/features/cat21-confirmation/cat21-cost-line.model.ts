@@ -35,9 +35,11 @@ export interface CostLineModel {
   /** Change back to the person; not part of what they pay. */
   changeSats: number;
   /**
-   * With no change output, the sub-dust remainder the miners keep, already
-   * inside the network fee: the SDK's `absorbedSubDustSats` on the fee row of
-   * the coin spent. Null when that row is missing or prices another fee.
+   * With no change output, what the network fee pays the miners beyond the
+   * rate at the size built (the remainder that could not come back as
+   * change): the SDK's `absorbedSubDustSats` on the fee row of the coin spent,
+   * already inside the network fee. Null when that row is missing or prices
+   * another fee.
    */
   leftoverSats: number | null;
   /** The coin the transaction is paid from. */
@@ -183,7 +185,7 @@ function ledger(
 /**
  * The Details table under the cost line: one row per part, then what happens
  * to the rest of the coin. Change comes back as "Change back to you"; with no
- * change output a sub-dust remainder the miners keep is "Leftover to the
+ * change output, what the fee pays beyond the rate is "Leftover to the
  * miners" (it is inside the network fee, so it is not one of the parts); with
  * neither there is no such row. "Paid from" follows as its own row.
  */

@@ -11,6 +11,7 @@ import {
   LEDGER_LABELS,
   type UtxoClassification,
   defaultCoinLink,
+  feeSatsAtRate,
   formatSatAmount,
   getDummyKeypair,
 } from 'ordpool-sdk/core';
@@ -563,6 +564,29 @@ describe('the leftover to the miners over the real SDK simulation', () => {
       [LEDGER_LABELS.networkFee, formatSatAmount(state.costs.feeSats ?? 0)],
       [LEDGER_LABELS.leftoverToMiners, formatSatAmount(absorbed)],
     ]);
+  });
+
+  it('a coin below the fee a change output needs pays no change and names what goes over the rate', async () => {
+    const roomy = await simulateFundingPreview(MINT, previewDeps([coin('c', 100_000)]), null);
+    if (roomy.status !== 'ready' || roomy.costs.feeSats == null) throw new Error('expected ready');
+    // One sat short of the cat plus the roomy coin's fee: no change output
+    // fits, so the whole remainder is the fee, above the rate for the size
+    // actually built.
+    const short = coin('e', CAT21_POSTAGE_SATS + roomy.costs.feeSats - 1);
+    const state = await simulateFundingPreview(MINT, previewDeps([short]), null);
+    if (state.status !== 'ready') throw new Error(`expected ready, got ${state.status}`);
+    const { feeSats, vsize } = state.costs;
+    if (feeSats == null || vsize == null) throw new Error('expected a simulated transaction');
+    const overRate = feeSats - feeSatsAtRate(vsize, MINT.feeRate);
+    expect(overRate).toBeGreaterThan(0);
+    const line = describeCostLine(MINT, state);
+    if (line == null) throw new Error('expected a cost line');
+    expect(line.changeSats).toBe(0);
+    expect(line.leftoverSats).toBe(overRate);
+    expect(costLedger(line, () => null).rows.at(-1)).toMatchObject({
+      label: LEDGER_LABELS.leftoverToMiners,
+      sat: formatSatAmount(overRate),
+    });
   });
 });
 
