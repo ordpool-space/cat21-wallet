@@ -412,7 +412,7 @@ describe('simulateFundingPreview', () => {
     // The picker names the coin's assets on its card, and the blocked best fit
     // is a hint, not a pick.
     expect(blockedPicker?.rows[0].card.contentLines.map(l => l.text)).toEqual([
-      'Inscription\u00A0abababab…abababi0',
+      'Inscription abababab…abababi0',
     ]);
     expect(blockedPicker?.rows[0].card.badge).toBe('Best fit, not picked');
     expect(blockedPicker?.rows[0].pickable).toBe(true);

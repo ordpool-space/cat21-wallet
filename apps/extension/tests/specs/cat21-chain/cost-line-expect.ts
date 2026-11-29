@@ -355,15 +355,16 @@ export async function expectProceedsLine(
 }
 
 /**
- * The Details table of a listing or an accept: one row, "Cat's sats back to
- * you", with the cat's sats and their fiat value, the numbers on the table's
- * right edge (red when they stop 4 px short), and the label wrapping between
- * words in a 200 px column with the amounts whole on its first line.
+ * The Details table of a listing or an accept: one row,
+ * `LEDGER_LABELS.catSatsBack`, with the cat's sats and their fiat value, the
+ * numbers on the table's right edge (red when they stop 4 px short), and the
+ * label wrapping between words in a 200 px column with the amounts whole on
+ * its first line.
  */
 export async function expectProceedsDetails(page: Page, catSats: number): Promise<void> {
   await page.getByTestId('cat21-proceeds-details-toggle').click();
   await expect(page.getByTestId('cat21-proceeds-cat-sats-label')).toHaveText(
-    "Cat's sats back to you"
+    LEDGER_LABELS.catSatsBack
   );
   expect(await expectLedgerCells(page, 'cat21-proceeds-cat-sats')).toBe(catSats);
   const ledger = page.getByTestId('cat21-proceeds-details');

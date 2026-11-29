@@ -270,7 +270,7 @@ describe('proceedsLedger', () => {
       fiatColumn: true,
       rows: [
         {
-          label: "Cat's sats back to you",
+          label: LEDGER_LABELS.catSatsBack,
           sat: formatSatAmount(546),
           fiat: formatFiatAmount(546, 65_000, { currency: 'USD' }),
           testId: 'cat21-proceeds-cat-sats',
@@ -285,7 +285,7 @@ describe('proceedsLedger', () => {
       fiatColumn: false,
       rows: [
         {
-          label: "Cat's sats back to you",
+          label: LEDGER_LABELS.catSatsBack,
           sat: formatSatAmount(546),
           fiat: null,
           testId: 'cat21-proceeds-cat-sats',

@@ -346,7 +346,7 @@ describe('describeFundingNotice', () => {
     if (model.kind !== 'assets') throw new Error(`expected assets, got ${model.kind}`);
     expect(fundingNoticeText(model, MAINNET)?.assetLines).toEqual([
       {
-        text: 'Inscription\u00A0abababab…abababi0',
+        text: 'Inscription abababab…abababi0',
         title: INSCRIPTION_ID,
         href: `https://ordpool.space/tx/${'ab'.repeat(32)}?artifact=${INSCRIPTION_ID}`,
       },
@@ -379,8 +379,8 @@ describe('describeFundingNotice', () => {
     const context = withRuneEtching('UNCOMMON•GOODS', 'ee'.repeat(32));
     expect(fundingNoticeText(model, context)?.assetLines).toEqual([
       {
-        text: 'Rune\u00A0UNCOMMON•GOODS\u00A01000.5\u00A0⧉',
-        title: 'Rune\u00A0UNCOMMON•GOODS\u00A01000.5\u00A0⧉',
+        text: 'Rune UNCOMMON•GOODS 1000.5\u00A0⧉',
+        title: 'Rune UNCOMMON•GOODS 1000.5\u00A0⧉',
         href: `https://ordpool.space/tx/${'ee'.repeat(32)}?artifact=UNCOMMON%E2%80%A2GOODS`,
       },
     ]);
@@ -391,8 +391,8 @@ describe('describeFundingNotice', () => {
     if (model.kind !== 'assets') throw new Error('expected assets');
     expect(fundingNoticeText(model, MAINNET)?.assetLines).toEqual([
       {
-        text: 'Rune\u00A0UNCOMMON•GOODS, amount unknown',
-        title: 'Rune\u00A0UNCOMMON•GOODS, amount unknown',
+        text: 'Rune UNCOMMON•GOODS, amount unknown',
+        title: 'Rune UNCOMMON•GOODS, amount unknown',
         href: null,
       },
     ]);
@@ -415,7 +415,7 @@ describe('describeFundingNotice', () => {
     if (model.kind !== 'assets') throw new Error('expected assets');
     // No number and no sat to point at: the cat links to the inscription's tx.
     expect(fundingNoticeText(model, MAINNET)?.assetLines[0]).toEqual({
-      text: 'Cat\u00A0cdcdcdcd…cdcdcdi0',
+      text: 'Cat cdcdcdcd…cdcdcdi0',
       title: CAT_ID,
       href: `https://ordpool.space/tx/${'cd'.repeat(32)}?artifact=${CAT_ID}`,
     });
@@ -443,9 +443,9 @@ describe('describeFundingNotice', () => {
     );
     if (model.kind !== 'assets') throw new Error('expected assets');
     expect(fundingNoticeText(model, MAINNET)?.assetLines.map(line => line.text)).toEqual([
-      'Inscription\u00A0abababab…abababi0',
-      'Rune\u00A0UNCOMMON•GOODS, amount unknown',
-      'Cat\u00A0cdcdcdcd…cdcdcdi0',
+      'Inscription abababab…abababi0',
+      'Rune UNCOMMON•GOODS, amount unknown',
+      'Cat cdcdcdcd…cdcdcdi0',
       'Epic sat from block\u00A05',
     ]);
   });
@@ -696,8 +696,8 @@ describe('describeFundingPicker', () => {
           outpointTitle: `${NAMED_COIN.txid}:2`,
           contentLines: [
             {
-              text: 'Rune\u00A0UNCOMMON•GOODS\u00A01000.5\u00A0⧉',
-              title: 'Rune\u00A0UNCOMMON•GOODS\u00A01000.5\u00A0⧉',
+              text: 'Rune UNCOMMON•GOODS 1000.5\u00A0⧉',
+              title: 'Rune UNCOMMON•GOODS 1000.5\u00A0⧉',
               href: `https://ordpool.space/tx/${'7'.repeat(64)}?artifact=UNCOMMON%E2%80%A2GOODS`,
             },
           ],

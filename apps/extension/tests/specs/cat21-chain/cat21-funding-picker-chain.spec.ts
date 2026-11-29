@@ -1,4 +1,4 @@
-import { type Page, expect } from '@playwright/test';
+import { type Locator, type Page, expect } from '@playwright/test';
 import { generateMnemonic } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
@@ -101,6 +101,34 @@ async function paidFrom(page: Page): Promise<string | null> {
   const coin = page.getByTestId('cat21-cost-paid-from');
   if ((await coin.count()) === 0) return null;
   return coin.getAttribute('title');
+}
+
+/**
+ * The longest rune name ord allows, u128::MAX as ord displays it (28
+ * letters, `cat21-ord/crates/ordinals/src/rune.rs`), with a "•" between every
+ * two letters, has no break point; written into an asset line for the
+ * measurement and put back after, it must stay inside its card (FORM-CONCEPT
+ * 8e5971a: asset lines break anywhere). Names the line when its text runs past
+ * the card, or when there is no text to measure.
+ */
+async function longRuneNameOverflow(line: Locator, card: Locator): Promise<string[]> {
+  const cardBox = await card.boundingBox();
+  if (cardBox == null) throw new Error('the card is not on screen');
+  return line.evaluate((el, cardRight) => {
+    const original = el.textContent;
+    el.textContent = `Rune ${'BCGDENLQRQWDSLRUGSNLBTMFIJAV'.split('').join('\u2022')} 999.5\u00a0@`;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const rects = [...range.getClientRects()].filter(r => r.width > 0);
+    const out: string[] = [];
+    const textRight = Math.max(...rects.map(r => r.right));
+    if (rects.length === 0) out.push('the asset line shows no text to measure');
+    else if (textRight > cardRight + 0.5) {
+      out.push(`the asset line runs ${(textRight - cardRight).toFixed(1)} px past its card`);
+    }
+    el.textContent = original;
+    return out;
+  }, cardBox.x + cardBox.width);
 }
 
 /** `<txid>:<vout>` as a coin card shortens it: the txid's first and last eight around one ellipsis. */
@@ -447,7 +475,8 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     });
     // The seeder's rune: divisibility 2, symbol "@"; 99950 base units read 999.5.
     expect(pile).toBe(`999.5${NBSP}@`);
-    const runeLine = `Rune${NBSP}${rune.runeName}${NBSP}${pile}`;
+    // An ordinary space before the name and the pile, the pile's own NBSP inside.
+    const runeLine = `Rune ${rune.runeName} ${pile}`;
 
     await openMintDialog(page, extensionId, recipient);
     await openCoinList(page);
@@ -460,7 +489,10 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     // (a rare sat under it) would change what this test proves.
     await expect(runeAssets).toHaveCount(1);
     await expect(runeAssets).toHaveText(runeLine);
+    // toHaveText folds every space kind into one; the exact text pins which.
+    expect(await runeAssets.textContent()).toBe(runeLine);
     await page.screenshot({ path: path.join(OUT_DIR, 'mint-picker-rune-390.png') });
+    expect(await longRuneNameOverflow(runeAssets, runeRow)).toEqual([]);
 
     // Picked deliberately: the notice names the same coin with the same amount.
     await runeRow.getByTestId('cat21-funding-picker-pick').click();
@@ -471,6 +503,9 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     );
     await expect(notice.getByTestId('cat21-funding-notice-asset')).toHaveCount(1);
     await expect(notice.getByTestId('cat21-funding-notice-asset')).toHaveText(runeLine);
+    expect(
+      await longRuneNameOverflow(notice.getByTestId('cat21-funding-notice-asset'), notice)
+    ).toEqual([]);
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
     await page.screenshot({ path: path.join(OUT_DIR, 'mint-notice-rune-390.png') });
   });

@@ -209,13 +209,9 @@ export function costLedger(
 }
 
 /**
- * The seller's row for a listing or an accept (FORM-CONCEPT "Cost line"):
- * the sats the cat sat on, which the sale pays back with the price. The word
- * is the one FORM-CONCEPT names; the SDK label for it is on order.
+ * The Details table of a listing or an accept: the sats the cat sat on, which
+ * the sale pays back with the price, once known.
  */
-const catSatsBackLabel = "Cat's sats back to you";
-
-/** The Details table of a listing or an accept: the cat's sats back, once known. */
 export function proceedsLedger(
   model: ProceedsLineModel,
   fiat: (sats: number) => string | null
@@ -223,7 +219,13 @@ export function proceedsLedger(
   const entries: LedgerEntry[] =
     model.catSats == null
       ? []
-      : [{ label: catSatsBackLabel, sats: model.catSats, testId: 'cat21-proceeds-cat-sats' }];
+      : [
+          {
+            label: LEDGER_LABELS.catSatsBack,
+            sats: model.catSats,
+            testId: 'cat21-proceeds-cat-sats',
+          },
+        ];
   return ledger(entries, fiat, model.youGetSats);
 }
 
