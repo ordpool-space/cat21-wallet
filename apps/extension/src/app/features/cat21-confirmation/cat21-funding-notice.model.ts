@@ -58,6 +58,8 @@ export interface FundingCosts {
   vsize: number | null;
   feeSats: number | null;
   changeSats: number | null;
+  /** Of `feeSats`, what the coin spent pays over the rate; null with no coin picked. */
+  absorbedSubDustSats: number | null;
   catSats: number | null;
 }
 

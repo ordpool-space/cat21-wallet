@@ -457,7 +457,13 @@ describe('Cat21RpcService.mint', () => {
             candidateFees: [],
             droppedSelection: null,
           },
-          costs: { vsize: 200, feeSats: 1_000, changeSats: null, catSats: null },
+          costs: {
+            vsize: 200,
+            feeSats: 1_000,
+            changeSats: null,
+            absorbedSubDustSats: null,
+            catSats: null,
+          },
         };
         const pin = fundingPreviewCoin(readyPreview);
         expect(pin).toMatchObject({ txid: FUNDING_COIN.txid, bucket: 'clean' });

@@ -37,9 +37,8 @@ export interface CostLineModel {
   /**
    * With no change output, what the network fee pays the miners beyond the
    * rate at the size built (the remainder that could not come back as
-   * change): the SDK's `absorbedSubDustSats` on the fee row of the coin spent,
-   * already inside the network fee. Null when that row is missing or prices
-   * another fee.
+   * change): the SDK simulation's `absorbedSubDustSats` for the coin spent,
+   * already inside the network fee. Null when the simulation reports none.
    */
   leftoverSats: number | null;
   /** The coin the transaction is paid from. */
@@ -126,30 +125,31 @@ export function describeCostLine(
 
   const sum = parts.reduce((total, part) => total + part.sats, 0);
   if (sum !== youPaySats || parts.some(part => part.sats <= 0)) return null;
-  const feeRow = state.picker.candidateFees.find(
-    row => row.txid === fundingUtxo.txid && row.vout === fundingUtxo.vout
-  );
   return {
     youPaySats,
     vsize: costs.vsize,
     parts,
     changeSats,
-    leftoverSats:
-      feeRow != null && feeRow.finalFeeSats === costs.feeSats ? feeRow.absorbedSubDustSats : null,
+    leftoverSats: costs.absorbedSubDustSats,
     paidFrom: { txid: fundingUtxo.txid, vout: fundingUtxo.vout },
     tip,
   };
 }
 
-/** One row of a Details table: its label, the sat cell and the fiat cell. */
+/** One row of a Details table: its label, its sats and their fiat value. */
 export interface LedgerRow {
   label: string;
   sat: string;
-  /** Null when the table has no fiat column. */
+  /** Null when the table shows no fiat (no price). */
   fiat: string | null;
   testId: string;
   /** Where the row's sats go, shown on hover (a tip's address). */
   title?: string;
+  /**
+   * A sub-row of the row above it, part of its amount, not a row that adds to
+   * the total (the leftover under the network fee).
+   */
+  sub: boolean;
 }
 
 interface LedgerEntry {
@@ -157,27 +157,29 @@ interface LedgerEntry {
   sats: number;
   testId: string;
   title?: string;
+  sub?: boolean;
 }
 
 /**
- * A Details table (FORM-CONCEPT "Cost line"): each entry as a row with a sat
- * and a fiat cell. Without a price there is no fiat column at all, because an
- * empty column would hold the sats off the right edge.
+ * A Details table (FORM-CONCEPT "Cost line"): each entry as a row with its
+ * sats and, with a price, their fiat value. Without a price no row shows a
+ * fiat value, rather than one that is stale or zero.
  */
 function ledger(
   entries: LedgerEntry[],
   fiat: (sats: number) => string | null,
   totalSats: number
-): { rows: LedgerRow[]; fiatColumn: boolean } {
-  const fiatColumn = fiat(totalSats) != null;
+): { rows: LedgerRow[]; showFiat: boolean } {
+  const showFiat = fiat(totalSats) != null;
   return {
-    fiatColumn,
+    showFiat,
     rows: entries.map(entry => ({
       label: entry.label,
       sat: formatSatAmount(entry.sats),
-      fiat: fiatColumn ? fiat(entry.sats) : null,
+      fiat: showFiat ? fiat(entry.sats) : null,
       testId: entry.testId,
       title: entry.title,
+      sub: entry.sub ?? false,
     })),
   };
 }
@@ -186,13 +188,16 @@ function ledger(
  * The Details table under the cost line: one row per part, then what happens
  * to the rest of the coin. Change comes back as "Change back to you"; with no
  * change output, what the fee pays beyond the rate is "Leftover to the
- * miners" (it is inside the network fee, so it is not one of the parts); with
- * neither there is no such row. "Paid from" follows as its own row.
+ * miners", a sub-row directly under the network fee, which already contains
+ * it (FORM-CONCEPT "Cost line"), so the main rows still add up to what the
+ * person pays; with neither there is no such row. The network fee is always
+ * the last part, so the sub-row follows it. "Paid from" follows as its own
+ * row.
  */
 export function costLedger(
   model: CostLineModel,
   fiat: (sats: number) => string | null
-): { rows: LedgerRow[]; fiatColumn: boolean } {
+): { rows: LedgerRow[]; showFiat: boolean } {
   const entries: LedgerEntry[] = [...model.parts];
   if (model.changeSats > 0) {
     entries.push({
@@ -205,6 +210,7 @@ export function costLedger(
       label: LEDGER_LABELS.leftoverToMiners,
       sats: model.leftoverSats,
       testId: 'cat21-cost-part-leftover',
+      sub: true,
     });
   }
   return ledger(entries, fiat, model.youPaySats);
@@ -217,7 +223,7 @@ export function costLedger(
 export function proceedsLedger(
   model: ProceedsLineModel,
   fiat: (sats: number) => string | null
-): { rows: LedgerRow[]; fiatColumn: boolean } {
+): { rows: LedgerRow[]; showFiat: boolean } {
   const entries: LedgerEntry[] =
     model.catSats == null
       ? []

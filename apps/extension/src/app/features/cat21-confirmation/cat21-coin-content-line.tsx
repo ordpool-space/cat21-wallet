@@ -14,7 +14,7 @@ interface Cat21CoinContentLineProps {
  * One line of what a coin carries, as the SDK words it (`coinAssetLines`), on
  * a coin card and in the notice box alike: linked where the SDK gives a link,
  * the full value in `title` where the text shortens it. A line may break
- * anywhere (FORM-CONCEPT 8e5971a): a rune name joined by "•" has no break
+ * anywhere (FORM-CONCEPT, coin cards): a rune name joined by "•" has no break
  * point and would otherwise run out of a 390 px card.
  */
 export function Cat21CoinContentLine({ line, asset, testId }: Cat21CoinContentLineProps) {

@@ -184,6 +184,7 @@ export async function simulateFundingPreview(
         vsize: sim.vsize,
         feeSats: sim.feeSats,
         changeSats: sim.changeSats,
+        absorbedSubDustSats: sim.absorbedSubDustSats,
         catSats: cat.value,
       },
     });
@@ -212,7 +213,13 @@ export async function simulateFundingPreview(
       recommendation: sim.recommendation,
       candidateFees: sim.candidateFees,
       droppedSelection: sim.droppedSelection,
-      costs: { vsize: sim.vsize, feeSats: sim.feeSats, changeSats: sim.changeSats, catSats: null },
+      costs: {
+        vsize: sim.vsize,
+        feeSats: sim.feeSats,
+        changeSats: sim.changeSats,
+        absorbedSubDustSats: sim.absorbedSubDustSats,
+        catSats: null,
+      },
     });
   }
 
@@ -236,6 +243,12 @@ export async function simulateFundingPreview(
     recommendation: sim.recommendation,
     candidateFees: sim.candidateFees,
     droppedSelection: sim.droppedSelection,
-    costs: { vsize: sim.vsize, feeSats: sim.feeSats, changeSats: sim.changeSats, catSats: null },
+    costs: {
+      vsize: sim.vsize,
+      feeSats: sim.feeSats,
+      changeSats: sim.changeSats,
+      absorbedSubDustSats: sim.absorbedSubDustSats,
+      catSats: null,
+    },
   });
 }

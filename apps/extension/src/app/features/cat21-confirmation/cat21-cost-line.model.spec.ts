@@ -41,7 +41,12 @@ const NO_PICKER: FundingPickerSource = {
 };
 
 function readyState(
-  costs: { vsize: number | null; feeSats: number | null; changeSats: number | null },
+  costs: {
+    vsize: number | null;
+    feeSats: number | null;
+    changeSats: number | null;
+    absorbedSubDustSats?: number | null;
+  },
   value = 10_000,
   status: 'ready' | 'asset-notice' = 'ready',
   candidateFees: CandidateFeeRow[] = []
@@ -52,7 +57,7 @@ function readyState(
     fundingUtxo: { txid: 'aa'.repeat(32), vout: 0, value },
     cause: null,
     picker: { ...NO_PICKER, candidateFees },
-    costs: { ...costs, catSats: null },
+    costs: { absorbedSubDustSats: null, ...costs, catSats: null },
   };
 }
 
@@ -180,7 +185,7 @@ describe('costLedger', () => {
 
   it('has one row per part and the change, each with sat and fiat cells', () => {
     const ledger = costLedger(line, fiatAtPrice(usdPrice(65_000)));
-    expect(ledger.fiatColumn).toBe(true);
+    expect(ledger.showFiat).toBe(true);
     expect(ledger.rows).toEqual([
       {
         label: LEDGER_LABELS.newAsset('cat'),
@@ -188,6 +193,7 @@ describe('costLedger', () => {
         fiat: formatFiatAmount(546, 65_000, { currency: 'USD' }),
         testId: 'cat21-cost-part-cat',
         title: undefined,
+        sub: false,
       },
       {
         label: LEDGER_LABELS.networkFee,
@@ -195,6 +201,7 @@ describe('costLedger', () => {
         fiat: formatFiatAmount(954, 65_000, { currency: 'USD' }),
         testId: 'cat21-cost-part-fee',
         title: undefined,
+        sub: false,
       },
       {
         label: LEDGER_LABELS.change,
@@ -202,13 +209,14 @@ describe('costLedger', () => {
         fiat: formatFiatAmount(8_500, 65_000, { currency: 'USD' }),
         testId: 'cat21-cost-part-change',
         title: undefined,
+        sub: false,
       },
     ]);
   });
 
   it('drops the fiat column without a rate, so the sats end on the right edge', () => {
     const ledger = costLedger(line, fiatAtPrice(usdPrice(0)));
-    expect(ledger.fiatColumn).toBe(false);
+    expect(ledger.showFiat).toBe(false);
     expect(ledger.rows.map(row => [row.sat, row.fiat])).toEqual([
       [formatSatAmount(546), null],
       [formatSatAmount(954), null],
@@ -219,17 +227,19 @@ describe('costLedger', () => {
 
 describe('the leftover to the miners', () => {
   // A 1 500 sat coin pays the 546 sat cat and a 954 sat fee with no change
-  // output; the fee row of that coin says how much of the fee goes to the
-  // miners beyond the rate.
-  function feeRow(finalFeeSats: number, absorbedSubDustSats: number): CandidateFeeRow {
-    return { txid: 'aa'.repeat(32), vout: 0, finalFeeSats, vsize: 160, absorbedSubDustSats };
-  }
-  function noChange(row: CandidateFeeRow) {
-    return readyState({ vsize: 160, feeSats: 954, changeSats: 0 }, 1_500, 'ready', [row]);
+  // output; the simulation says how much of the fee goes to the miners beyond
+  // the rate.
+  function noChange(absorbedSubDustSats: number | null, candidateFees: CandidateFeeRow[] = []) {
+    return readyState(
+      { vsize: 160, feeSats: 954, changeSats: 0, absorbedSubDustSats },
+      1_500,
+      'ready',
+      candidateFees
+    );
   }
 
   it('names the leftover in place of the change, with the amount the SDK reports', () => {
-    const line = describeCostLine(MINT, noChange(feeRow(954, 46)));
+    const line = describeCostLine(MINT, noChange(46));
     if (line == null) throw new Error('expected a cost line');
     expect(line.leftoverSats).toBe(46);
     const ledger = costLedger(line, fiatAtPrice(usdPrice(0)));
@@ -238,10 +248,14 @@ describe('the leftover to the miners', () => {
       [LEDGER_LABELS.networkFee, formatSatAmount(954), 'cat21-cost-part-fee'],
       [LEDGER_LABELS.leftoverToMiners, formatSatAmount(46), 'cat21-cost-part-leftover'],
     ]);
+    // The leftover is part of the fee: a sub-row under it, never a row of
+    // its own that adds to the total; the main rows add up to "You pay".
+    expect(ledger.rows.map(row => row.sub)).toEqual([false, false, true]);
+    expect(line.parts.reduce((sum, part) => sum + part.sats, 0)).toBe(line.youPaySats);
   });
 
   it('shows neither change nor leftover when nothing is left over', () => {
-    const line = describeCostLine(MINT, noChange(feeRow(954, 0)));
+    const line = describeCostLine(MINT, noChange(0));
     if (line == null) throw new Error('expected a cost line');
     expect(costLedger(line, fiatAtPrice(usdPrice(0))).rows.map(row => row.testId)).toEqual([
       'cat21-cost-part-cat',
@@ -249,8 +263,21 @@ describe('the leftover to the miners', () => {
     ]);
   });
 
-  it('claims no leftover from a fee row that is not the simulated fee', () => {
-    const line = describeCostLine(MINT, noChange(feeRow(900, 46)));
+  it('takes the leftover from the simulation result, not from a coin list row', () => {
+    // The picker's row for the same coin says something else; the
+    // simulation of the coin actually spent decides.
+    const row: CandidateFeeRow = {
+      txid: 'aa'.repeat(32),
+      vout: 0,
+      finalFeeSats: 954,
+      vsize: 160,
+      absorbedSubDustSats: 99,
+    };
+    expect(describeCostLine(MINT, noChange(46, [row]))?.leftoverSats).toBe(46);
+  });
+
+  it('claims no leftover when the simulation reports none', () => {
+    const line = describeCostLine(MINT, noChange(null));
     expect(line?.leftoverSats).toBeNull();
     if (line == null) throw new Error('expected a cost line');
     expect(costLedger(line, fiatAtPrice(usdPrice(0))).rows.map(row => row.testId)).toEqual([
@@ -267,7 +294,7 @@ describe('proceedsLedger', () => {
       fiatAtPrice(usdPrice(65_000))
     );
     expect(ledger).toEqual({
-      fiatColumn: true,
+      showFiat: true,
       rows: [
         {
           label: LEDGER_LABELS.catSatsBack,
@@ -275,6 +302,7 @@ describe('proceedsLedger', () => {
           fiat: formatFiatAmount(546, 65_000, { currency: 'USD' }),
           testId: 'cat21-proceeds-cat-sats',
           title: undefined,
+          sub: false,
         },
       ],
     });
@@ -282,7 +310,7 @@ describe('proceedsLedger', () => {
 
   it('drops the fiat column without a price and has no row while the cat is unknown', () => {
     expect(proceedsLedger({ youGetSats: 50_000, catSats: 546 }, fiatAtPrice(usdPrice(0)))).toEqual({
-      fiatColumn: false,
+      showFiat: false,
       rows: [
         {
           label: LEDGER_LABELS.catSatsBack,
@@ -290,6 +318,7 @@ describe('proceedsLedger', () => {
           fiat: null,
           testId: 'cat21-proceeds-cat-sats',
           title: undefined,
+          sub: false,
         },
       ],
     });

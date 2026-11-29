@@ -29,8 +29,8 @@ interface CostPartExpect {
 }
 
 /**
- * One row of the Details table: the sat cell, and the fiat cell at the
- * fixture's price. Returns the row's sats.
+ * One row of the Details table: its sats, and under them their fiat value at
+ * the fixture's price. Returns the row's sats.
  */
 async function expectLedgerCells(page: Page, testId: string): Promise<number> {
   const satCell = page.getByTestId(testId);
@@ -46,9 +46,9 @@ async function expectLedgerCells(page: Page, testId: string): Promise<number> {
 /**
  * The table's numbers end on its right edge (HQ FORM-CONCEPT.md, "One right
  * edge"): the rightmost glyph of its value cells, measured with a Range on
- * the text, not the cell box, stands where the table's box ends; and within
- * each column (sat, fiat) every number ends on the same x, so each column is
- * right-aligned. An empty fiat column would hold the numbers off the edge
+ * the text, not the cell box, stands where the table's box ends; and every
+ * sat amount and every fiat amount ends on the same x, so the amounts are
+ * right-aligned. A gap kept after the amounts would hold them off the edge
  * while every box still lines up, which only the text measurement sees. The
  * "Paid from" row has no value cells; its "Change" link ends on the edge
  * either way.
@@ -87,7 +87,7 @@ async function ledgerTextEdgeViolations(ledger: Locator): Promise<string[]> {
       for (const c of cells) {
         if (columnRight - c.right > 0.5) {
           out.push(
-            `${c.testId} ends ${(columnRight - c.right).toFixed(1)} px left of the ${column} column's edge`
+            `${c.testId} ends ${(columnRight - c.right).toFixed(1)} px left of the other ${column} amounts`
           );
         }
       }
@@ -113,9 +113,9 @@ async function paidFromPlacement(page: Page): Promise<{ rightOff: number; wrappe
 }
 
 /**
- * Rows whose amounts are not on the label's first line, or break across
- * lines themselves (FORM-CONCEPT "Cost line": the label wraps between words,
- * the amounts stay whole on its first line). Also says how many labels wrap.
+ * Rows whose sats are not on the label's first line, or break across lines
+ * themselves (FORM-CONCEPT "Cost line": the label wraps between words, the
+ * amount stays whole on its first line). Also says how many labels wrap.
  */
 async function wrappedRowViolations(
   ledger: Locator
@@ -130,7 +130,7 @@ async function wrappedRowViolations(
     let wrappedLabels = 0;
     for (const row of el.querySelectorAll('[role="row"]')) {
       const label = row.querySelector('[data-testid$="-label"]');
-      const values = [...row.querySelectorAll('[data-ledger-value]')];
+      const values = [...row.querySelectorAll('[data-ledger-value="sat"]')];
       if (label == null || values.length === 0) continue;
       const labelTops = [...new Set(lineTops(label))];
       if (labelTops.length > 1) wrappedLabels += 1;
@@ -149,9 +149,116 @@ async function wrappedRowViolations(
 }
 
 /**
+ * Fiat amounts that are not on their own line directly under their sats,
+ * flush right with them, in one piece (FORM-CONCEPT "Cost line": below 576 px
+ * the fiat amount stands under the sat amount in the same cell).
+ */
+async function fiatUnderSatViolations(ledger: Locator): Promise<string[]> {
+  return ledger.evaluate(el => {
+    const range = document.createRange();
+    function rects(node: Element): DOMRect[] {
+      range.selectNodeContents(node);
+      return [...range.getClientRects()].filter(r => r.width > 0);
+    }
+    const out: string[] = [];
+    for (const fiat of el.querySelectorAll('[data-ledger-value="fiat"]')) {
+      const name = fiat.getAttribute('data-testid') ?? '';
+      const sat = fiat.parentElement?.querySelector('[data-ledger-value="sat"]');
+      if (sat == null) {
+        out.push(`${name} has no sat amount beside it`);
+        continue;
+      }
+      const fiatRects = rects(fiat);
+      const satRects = rects(sat);
+      if (fiatRects.length === 0 || satRects.length === 0) {
+        out.push(`${name} or its sats show no text`);
+        continue;
+      }
+      if (new Set(fiatRects.map(r => Math.round(r.top))).size > 1) {
+        out.push(`${name} breaks across lines`);
+      }
+      const satBottom = Math.max(...satRects.map(r => r.bottom));
+      const fiatTop = Math.min(...fiatRects.map(r => r.top));
+      if (fiatTop < satBottom - 1) out.push(`${name} is not under its sats`);
+      const satRight = Math.max(...satRects.map(r => r.right));
+      const fiatRight = Math.max(...fiatRects.map(r => r.right));
+      if (Math.abs(satRight - fiatRight) > 0.5) {
+        out.push(`${name} ends ${(satRight - fiatRight).toFixed(1)} px off its sats' right edge`);
+      }
+    }
+    return out;
+  });
+}
+
+/**
+ * Where the leftover row sits: the row right after the network fee, its label
+ * text starting further right than the fee label's text (a Range on the text,
+ * since an indent by padding leaves both boxes on the same column line), its
+ * label and amount in the font size and colour of "Paid from".
+ */
+async function leftoverPlacement(page: Page): Promise<{
+  followsFee: boolean;
+  indented: boolean;
+  small: boolean;
+  muted: boolean;
+}> {
+  return page.getByTestId('cat21-cost-details').evaluate(el => {
+    function find(testId: string): Element {
+      const found = el.querySelector(`[data-testid="${testId}"]`);
+      if (found == null) throw new Error(`${testId} is not in the ledger`);
+      return found;
+    }
+    function textLeft(node: Element): number {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const first = [...range.getClientRects()].find(r => r.width > 0);
+      if (first == null) throw new Error('a label shows no text');
+      return first.left;
+    }
+    const fee = find('cat21-cost-part-fee-label');
+    const leftover = find('cat21-cost-part-leftover-label');
+    const amount = find('cat21-cost-part-leftover');
+    const paidFrom = getComputedStyle(find('cat21-cost-paid-from-label'));
+    const feeRow = fee.closest('[role="row"]');
+    const parts = [getComputedStyle(leftover), getComputedStyle(amount)];
+    return {
+      followsFee: feeRow?.nextElementSibling?.contains(leftover) ?? false,
+      indented: textLeft(leftover) > textLeft(fee) + 1,
+      small: parts.every(style => style.fontSize === paidFrom.fontSize),
+      muted: parts.every(style => style.color === paidFrom.color),
+    };
+  });
+}
+
+/**
+ * The fonts Chromium actually draws an element's text with (DevTools
+ * `CSS.getPlatformFontsForNode`), sorted: a computed `font-family` cannot show
+ * a fallback font picked for glyphs the first family lacks.
+ */
+async function renderedFonts(page: Page, testId: string): Promise<string> {
+  const client = await page.context().newCDPSession(page);
+  try {
+    await client.send('DOM.enable');
+    await client.send('CSS.enable');
+    const { root } = await client.send('DOM.getDocument', { depth: -1 });
+    const { nodeId } = await client.send('DOM.querySelector', {
+      nodeId: root.nodeId,
+      selector: `[data-testid="${testId}"]`,
+    });
+    const { fonts } = await client.send('CSS.getPlatformFontsForNode', { nodeId });
+    return fonts
+      .map(font => font.familyName)
+      .sort()
+      .join(', ');
+  } finally {
+    await client.detach();
+  }
+}
+
+/**
  * The cost line's type sizes (FORM-CONCEPT "Three sizes"): the total, ledger
- * labels and values in one size, body; the vB size, "Details" and "Paid from"
- * in one smaller size, small.
+ * labels and sat amounts in one size, body; the fiat amount under the sats,
+ * the vB size, "Details" and "Paid from" in one smaller size, small.
  */
 async function ledgerSizes(page: Page): Promise<{ body: string[]; small: string[] }> {
   async function sizeOf(testIds: string[]): Promise<string[]> {
@@ -161,13 +268,9 @@ async function ledgerSizes(page: Page): Promise<{ body: string[]; small: string[
     return [...new Set(sizes)];
   }
   return {
-    body: await sizeOf([
-      'cat21-cost-part-fee-label',
-      'cat21-cost-part-fee',
-      'cat21-cost-part-fee-fiat',
-      'cat21-cost-you-pay',
-    ]),
+    body: await sizeOf(['cat21-cost-part-fee-label', 'cat21-cost-part-fee', 'cat21-cost-you-pay']),
     small: await sizeOf([
+      'cat21-cost-part-fee-fiat',
       'cat21-cost-vsize',
       'cat21-cost-details-toggle',
       'cat21-cost-paid-from-label',
@@ -188,7 +291,7 @@ async function clippedLabels(ledger: Locator): Promise<string[]> {
 /**
  * The cost line of a funded dialog: what the person pays in sats and in the
  * fixture's dollar price, the size, and behind Details a table: the parts,
- * which add up to the total, each with its label, sat and dollar cell, then
+ * which add up to the total, each with its label, sats and dollar value, then
  * the change, or with no change output the leftover to the miners, and the
  * coin it is paid from under the SDK's ledger labels, the numbers ending on
  * the table's right edge.
@@ -220,7 +323,10 @@ export async function expectCostLine(
   );
   await expect(page.getByTestId('cat21-cost-vsize')).toHaveText(/^[1-9][\d \u00A0]*[ \u00A0]vB$/u);
 
-  await page.getByTestId('cat21-cost-details-toggle').click();
+  // Open Details unless it is open already (a pick can leave it open).
+  const toggle = page.getByTestId('cat21-cost-details-toggle');
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(page.getByTestId('cat21-cost-details')).toBeVisible();
   let sum = 0;
   for (const { testId, label } of parts) {
     await expect(page.getByTestId(`${testId}-label`)).toHaveText(label);
@@ -238,6 +344,36 @@ export async function expectCostLine(
       LEDGER_LABELS.leftoverToMiners
     );
     await expectLedgerCells(page, 'cat21-cost-part-leftover');
+    // Part of the network fee, not a row of its own (FORM-CONCEPT "Cost
+    // line"): the row right after the fee, its label text indented, small and
+    // muted like "Paid from".
+    expect(await leftoverPlacement(page)).toEqual({
+      followsFee: true,
+      indented: true,
+      small: true,
+      muted: true,
+    });
+    // The placement check can fail: without its indent the label is named.
+    const leftoverLabel = page.getByTestId('cat21-cost-part-leftover-label');
+    await leftoverLabel.evaluate((el: HTMLElement) => {
+      el.style.paddingLeft = '0';
+    });
+    expect((await leftoverPlacement(page)).indented).toBe(false);
+    await leftoverLabel.evaluate((el: HTMLElement) => {
+      el.style.paddingLeft = '';
+    });
+    // ... and when its amount is in the body size.
+    const leftoverAmount = page.getByTestId('cat21-cost-part-leftover');
+    const bodySize = await page
+      .getByTestId('cat21-cost-part-fee')
+      .evaluate(el => getComputedStyle(el).fontSize);
+    await leftoverAmount.evaluate((el: HTMLElement, size: string) => {
+      el.style.fontSize = size;
+    }, bodySize);
+    expect((await leftoverPlacement(page)).small).toBe(false);
+    await leftoverAmount.evaluate((el: HTMLElement) => {
+      el.style.fontSize = '';
+    });
   }
   await expect(page.getByTestId('cat21-cost-paid-from-label')).toHaveText(LEDGER_LABELS.paidFrom);
   await expect(page.getByTestId('cat21-cost-paid-from')).toHaveText(
@@ -248,6 +384,21 @@ export async function expectCostLine(
   expect(sizes.body).toHaveLength(1);
   expect(sizes.small).toHaveLength(1);
   expect(parseFloat(sizes.small[0])).toBeLessThan(parseFloat(sizes.body[0]));
+  // One element, one font: the sats and the fiat value draw with the font of
+  // their label.
+  const labelFont = await renderedFonts(page, 'cat21-cost-part-fee-label');
+  expect(labelFont).not.toBe('');
+  expect(await renderedFonts(page, 'cat21-cost-part-fee'), 'sat amount font').toBe(labelFont);
+  const fiatCell = page.getByTestId('cat21-cost-part-fee-fiat');
+  expect(await renderedFonts(page, 'cat21-cost-part-fee-fiat'), 'fiat amount font').toBe(labelFont);
+  // The font check can fail: a fiat value in another family is named.
+  await fiatCell.evaluate((el: HTMLElement) => {
+    el.style.fontFamily = 'monospace';
+  });
+  expect(await renderedFonts(page, 'cat21-cost-part-fee-fiat')).not.toBe(labelFont);
+  await fiatCell.evaluate((el: HTMLElement) => {
+    el.style.fontFamily = '';
+  });
   // The size check can fail: one ledger label in another size is named.
   const feeLabel = page.getByTestId('cat21-cost-part-fee-label');
   await feeLabel.evaluate((el: HTMLElement, small: string) => {
@@ -258,9 +409,9 @@ export async function expectCostLine(
     el.style.fontSize = '';
   });
 
-  // The numbers end on the table's right edge, each column right-aligned;
-  // the check turns red when they stop 4 px short or one number leaves its
-  // column's edge.
+  // The numbers end on the table's right edge, every amount right-aligned;
+  // the check turns red when they stop 4 px short or one amount leaves the
+  // others' edge.
   const ledger = page.getByTestId('cat21-cost-details');
   expect(await ledgerTextEdgeViolations(ledger)).toEqual([]);
   await ledger.evaluate((el: HTMLElement) => {
@@ -272,15 +423,55 @@ export async function expectCostLine(
   await ledger.evaluate((el: HTMLElement) => {
     el.style.paddingRight = '';
   });
-  const firstSat = ledger.locator('[data-ledger-value="sat"]').first();
-  await firstSat.evaluate((el: HTMLElement) => {
-    el.style.textAlign = 'left';
+  // The alignment check can fail: the sat amount with the narrowest text,
+  // moved to its cell's left, leaves the other sat amounts' edge. It must be
+  // narrower than the widest, or moving it shows nothing.
+  const satCells = ledger.locator('[data-ledger-value="sat"]');
+  const widths = await satCells.evaluateAll(cells =>
+    cells.map(cell => {
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      return range.getBoundingClientRect().width;
+    })
+  );
+  const narrowest = widths.indexOf(Math.min(...widths));
+  expect(
+    Math.max(...widths) - widths[narrowest],
+    'a sat amount narrower than the widest'
+  ).toBeGreaterThan(1);
+  const narrowSat = satCells.nth(narrowest);
+  await narrowSat.evaluate((el: HTMLElement) => {
+    el.style.alignSelf = 'flex-start';
   });
   expect(await ledgerTextEdgeViolations(ledger)).toContainEqual(
-    expect.stringContaining("left of the sat column's edge")
+    expect.stringContaining('left of the other sat amounts')
   );
-  await firstSat.evaluate((el: HTMLElement) => {
-    el.style.textAlign = '';
+  await narrowSat.evaluate((el: HTMLElement) => {
+    el.style.alignSelf = '';
+  });
+  // Each fiat amount on its own line under its sats, flush right; the check
+  // turns red when the fiat amount stands beside the sats.
+  expect(await fiatUnderSatViolations(ledger)).toEqual([]);
+  const feeAmount = page.getByTestId('cat21-cost-part-fee').locator('xpath=..');
+  await feeAmount.evaluate((el: HTMLElement) => {
+    el.style.flexDirection = 'row';
+  });
+  expect(await fiatUnderSatViolations(ledger)).toContainEqual(
+    expect.stringContaining('cat21-cost-part-fee-fiat is not under its sats')
+  );
+  await feeAmount.evaluate((el: HTMLElement) => {
+    el.style.flexDirection = '';
+  });
+  // ... and when the fiat value under the sats leaves their right edge.
+  const feeFiat = page.getByTestId('cat21-cost-part-fee-fiat');
+  await feeFiat.evaluate((el: HTMLElement) => {
+    el.style.alignSelf = 'flex-start';
+  });
+  expect(await fiatUnderSatViolations(ledger)).toContainEqual(
+    expect.stringContaining('cat21-cost-part-fee-fiat ends')
+  );
+  await feeFiat.evaluate((el: HTMLElement) => {
+    el.style.alignSelf = '';
   });
   // "Paid from" on one line, the outpoint and "Change" on the right edge.
   const oneLine = await paidFromPlacement(page);
@@ -300,16 +491,32 @@ export async function expectCostLine(
   const wrapped = await paidFromPlacement(page);
   expect(wrapped.wrapped).toBe(true);
   expect(wrapped.rightOff).toBeLessThanOrEqual(0.5);
-  // In a column of 200 px a label wraps between words; the amounts stay
-  // whole on its first line, and the numbers still end on the right edge.
+  // In a column of 200 px a label wraps between words; the sats stay whole
+  // on its first line with the fiat value under them, and the numbers still
+  // end on the right edge.
   await ledger.evaluate((el: HTMLElement) => {
     el.style.width = '200px';
   });
   const narrow = await wrappedRowViolations(ledger);
   expect(narrow.violations).toEqual([]);
   expect(narrow.wrappedLabels).toBeGreaterThan(0);
+  expect(await fiatUnderSatViolations(ledger)).toEqual([]);
   expect(await ledgerTextEdgeViolations(ledger)).toEqual([]);
   expect(await clippedLabels(ledger)).toEqual([]);
+  // The first-line check can fail: sats shifted down by a line leave the
+  // label's first line.
+  const feeSats = page.getByTestId('cat21-cost-part-fee');
+  await feeSats.evaluate((el: HTMLElement) => {
+    el.style.position = 'relative';
+    el.style.top = '30px';
+  });
+  expect((await wrappedRowViolations(ledger)).violations).toContainEqual(
+    expect.stringContaining("cat21-cost-part-fee is not on its label's first line")
+  );
+  await feeSats.evaluate((el: HTMLElement) => {
+    el.style.position = '';
+    el.style.top = '';
+  });
   // The wrap check can fail: labels held on one line wrap nowhere and stick
   // out of their cells.
   const labels = ledger.locator('[role="row"] [data-testid$="-label"]');
@@ -357,9 +564,9 @@ export async function expectProceedsLine(
 /**
  * The Details table of a listing or an accept: one row,
  * `LEDGER_LABELS.catSatsBack`, with the cat's sats and their fiat value, the
- * numbers on the table's right edge (red when they stop 4 px short), and the
- * label wrapping between words in a 200 px column with the amounts whole on
- * its first line.
+ * numbers on the table's right edge (red when they stop 4 px short), the fiat
+ * value under the sats, and the label wrapping between words in a 200 px
+ * column with the sats whole on its first line.
  */
 export async function expectProceedsDetails(page: Page, catSats: number): Promise<void> {
   await page.getByTestId('cat21-proceeds-details-toggle').click();
@@ -379,6 +586,7 @@ export async function expectProceedsDetails(page: Page, catSats: number): Promis
     el.style.paddingRight = '';
   });
   expect((await wrappedRowViolations(ledger)).violations).toEqual([]);
+  expect(await fiatUnderSatViolations(ledger)).toEqual([]);
   expect(await clippedLabels(ledger)).toEqual([]);
   await ledger.evaluate((el: HTMLElement) => {
     el.style.width = '200px';
@@ -386,6 +594,7 @@ export async function expectProceedsDetails(page: Page, catSats: number): Promis
   const narrow = await wrappedRowViolations(ledger);
   expect(narrow.violations).toEqual([]);
   expect(narrow.wrappedLabels).toBe(1);
+  expect(await fiatUnderSatViolations(ledger)).toEqual([]);
   expect(await ledgerTextEdgeViolations(ledger)).toEqual([]);
   expect(await clippedLabels(ledger)).toEqual([]);
   await ledger.evaluate((el: HTMLElement) => {

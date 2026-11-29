@@ -11,12 +11,19 @@ import { sva } from 'leather-styles/css';
  * - `total`: "You pay …" / "You get …", body size, medium weight.
  * - `size`: the transaction's size in vB, small and muted.
  * - `toggle`: the "Details" disclosure, small.
- * - `table`, `row`: a grid of label, sat and fiat columns (`fiat: false`
- *   drops the fiat column, so the sats end on the right edge), rows aligned on
+ * - `table`, `row`: a grid of a label and an amount column, rows aligned on
  *   their first baseline; a row is a grid-transparent `role="row"` wrapper.
+ *   The popup is narrower than 576 px, so the fiat amount stands under the
+ *   sats in the same cell (FORM-CONCEPT "Cost line"), not in a column of its
+ *   own.
  * - `label`, `value`: body size. A label wraps between words where the column
  *   cannot hold it; a value never breaks and stays right-aligned in tabular
  *   figures.
+ * - `amount`: the amount cell, its lines stacked and flush right.
+ * - `fiat`: the fiat amount under the sats, small and muted.
+ * - `subLabel`, `subValue`: a sub-row that is part of the row above it (the
+ *   leftover to the miners under the network fee), small and muted, the label
+ *   indented one step.
  * - `wideRow`, `wideLabel`, `wideUnit`, `outpoint`, `link`: "Paid from"
  *   across the columns, small, the label muted; the outpoint (monospace) and
  *   the "Change" link move below as one unit, flush right, when the row cannot
@@ -33,6 +40,10 @@ export const cat21Ledger = sva({
     'row',
     'label',
     'value',
+    'amount',
+    'fiat',
+    'subLabel',
+    'subValue',
     'wideRow',
     'wideLabel',
     'wideUnit',
@@ -67,6 +78,7 @@ export const cat21Ledger = sva({
     },
     table: {
       display: 'grid',
+      gridTemplateColumns: 'minmax(0, 1fr) auto',
       alignItems: 'baseline',
       columnGap: 'space.03',
       rowGap: 'space.01',
@@ -81,6 +93,30 @@ export const cat21Ledger = sva({
     },
     value: {
       textStyle: 'body.02',
+      textAlign: 'right',
+      whiteSpace: 'nowrap',
+      fontVariantNumeric: 'tabular-nums',
+    },
+    amount: {
+      display: 'flex',
+      flexDirection: 'column',
+      alignItems: 'flex-end',
+    },
+    fiat: {
+      textStyle: 'caption.01',
+      color: 'ink.text-subdued',
+      whiteSpace: 'nowrap',
+      fontVariantNumeric: 'tabular-nums',
+    },
+    subLabel: {
+      textStyle: 'caption.01',
+      color: 'ink.text-subdued',
+      overflowWrap: 'anywhere',
+      paddingLeft: 'space.04',
+    },
+    subValue: {
+      textStyle: 'caption.01',
+      color: 'ink.text-subdued',
       textAlign: 'right',
       whiteSpace: 'nowrap',
       fontVariantNumeric: 'tabular-nums',
@@ -113,12 +149,6 @@ export const cat21Ledger = sva({
       textStyle: 'caption.01',
       textDecoration: 'underline',
       cursor: 'pointer',
-    },
-  },
-  variants: {
-    fiat: {
-      true: { table: { gridTemplateColumns: 'minmax(0, 1fr) auto auto' } },
-      false: { table: { gridTemplateColumns: 'minmax(0, 1fr) auto' } },
     },
   },
 });

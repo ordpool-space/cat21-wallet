@@ -5,7 +5,7 @@ import { cat21Ledger } from './cat21-ledger.recipe';
 
 interface Cat21LedgerTableProps {
   rows: LedgerRow[];
-  fiatColumn: boolean;
+  showFiat: boolean;
   /** What a screen reader announces for the table. */
   ariaLabel: string;
   testId: string;
@@ -14,50 +14,52 @@ interface Cat21LedgerTableProps {
 }
 
 /**
- * The table behind "Details" (`cat21Ledger`): each row a label, its sats and,
- * with a price, its fiat value, as table, row and cell roles. Value cells
- * carry `data-ledger-value` ("sat" or "fiat") for the alignment checks.
+ * The table behind "Details" (`cat21Ledger`): each row a label and its
+ * amount, the sats and, with a price, the fiat value under them, as table,
+ * row and cell roles; a sub-row (the leftover under the network fee) small,
+ * muted and indented. The sat and fiat lines carry `data-ledger-value` ("sat"
+ * or "fiat") for the alignment checks.
  */
 export function Cat21LedgerTable({
   rows,
-  fiatColumn,
+  showFiat,
   ariaLabel,
   testId,
   children,
 }: Cat21LedgerTableProps) {
-  const styles = cat21Ledger({ fiat: fiatColumn });
+  const styles = cat21Ledger();
   return (
     <div className={styles.table} role="table" aria-label={ariaLabel} data-testid={testId}>
-      {rows.map(row => (
-        <div key={row.testId} className={styles.row} role="row">
-          <span
-            className={styles.label}
-            role="cell"
-            title={row.title}
-            data-testid={`${row.testId}-label`}
-          >
-            {row.label}
-          </span>
-          <span
-            className={styles.value}
-            role="cell"
-            data-ledger-value="sat"
-            data-testid={row.testId}
-          >
-            {row.sat}
-          </span>
-          {fiatColumn ? (
+      {rows.map(row => {
+        const labelClass = row.sub ? styles.subLabel : styles.label;
+        const valueClass = row.sub ? styles.subValue : styles.value;
+        return (
+          <div key={row.testId} className={styles.row} role="row">
             <span
-              className={styles.value}
+              className={labelClass}
               role="cell"
-              data-ledger-value="fiat"
-              data-testid={`${row.testId}-fiat`}
+              title={row.title}
+              data-testid={`${row.testId}-label`}
             >
-              {row.fiat}
+              {row.label}
             </span>
-          ) : null}
-        </div>
-      ))}
+            <span className={styles.amount} role="cell">
+              <span className={valueClass} data-ledger-value="sat" data-testid={row.testId}>
+                {row.sat}
+              </span>
+              {showFiat ? (
+                <span
+                  className={styles.fiat}
+                  data-ledger-value="fiat"
+                  data-testid={`${row.testId}-fiat`}
+                >
+                  {row.fiat}
+                </span>
+              ) : null}
+            </span>
+          </div>
+        );
+      })}
       {children}
     </div>
   );

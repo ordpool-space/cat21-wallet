@@ -35,7 +35,7 @@ function formatVsize(vsize: number): string {
 export function Cat21CostLine({ model, fiat, onChangeCoin }: Cat21CostLineProps) {
   const [open, setOpen] = useState(false);
   const ledger = costLedger(model, fiat);
-  const styles = cat21Ledger({ fiat: ledger.fiatColumn });
+  const styles = cat21Ledger();
   return (
     <div className={styles.line} data-testid="cat21-cost-line">
       <div className={styles.totalRow}>
@@ -64,7 +64,7 @@ export function Cat21CostLine({ model, fiat, onChangeCoin }: Cat21CostLineProps)
       {open ? (
         <Cat21LedgerTable
           rows={ledger.rows}
-          fiatColumn={ledger.fiatColumn}
+          showFiat={ledger.showFiat}
           ariaLabel="Cost details"
           testId="cat21-cost-details"
         >

@@ -21,7 +21,7 @@ interface Cat21ProceedsLineProps {
 export function Cat21ProceedsLine({ model, fiat }: Cat21ProceedsLineProps) {
   const [open, setOpen] = useState(false);
   const ledger = proceedsLedger(model, fiat);
-  const styles = cat21Ledger({ fiat: ledger.fiatColumn });
+  const styles = cat21Ledger();
   return (
     <div className={styles.line} data-testid="cat21-proceeds-line">
       <span className={styles.total} data-testid="cat21-proceeds-you-get">
@@ -42,7 +42,7 @@ export function Cat21ProceedsLine({ model, fiat }: Cat21ProceedsLineProps) {
           {open ? (
             <Cat21LedgerTable
               rows={ledger.rows}
-              fiatColumn={ledger.fiatColumn}
+              showFiat={ledger.showFiat}
               ariaLabel="Proceeds details"
               testId="cat21-proceeds-details"
             />

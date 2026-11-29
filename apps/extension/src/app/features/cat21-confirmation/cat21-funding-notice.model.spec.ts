@@ -77,7 +77,13 @@ const NO_PICKER: FundingPickerSource = {
   candidateFees: [],
   droppedSelection: null,
 };
-const NO_COSTS: FundingCosts = { vsize: null, feeSats: null, changeSats: null, catSats: null };
+const NO_COSTS: FundingCosts = {
+  vsize: null,
+  feeSats: null,
+  changeSats: null,
+  absorbedSubDustSats: null,
+  catSats: null,
+};
 const CAT_ID = `${'cd'.repeat(32)}i0`;
 
 /** The preview of a coin carrying `assets` that the action will spend (asset-notice). */

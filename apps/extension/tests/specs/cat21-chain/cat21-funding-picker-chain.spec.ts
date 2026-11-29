@@ -5,7 +5,13 @@ import { SharedComponentsSelectors } from '@tests/selectors/shared-component.sel
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LEDGER_LABELS, NBSP, formatRunePile } from 'ordpool-sdk/core';
+import {
+  CAT21_POSTAGE_SATS,
+  LEDGER_LABELS,
+  NBSP,
+  feeSatsAtRate,
+  formatRunePile,
+} from 'ordpool-sdk/core';
 import { ORD_STOCK_URL, fundCommonSats, seedDirtyCoin, seedRuneCoin } from 'ordpool-sdk/e2e';
 
 import { test } from '../../fixtures/fixtures';
@@ -47,6 +53,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT_DIR =
   process.env.CAT21_UX_CAPTURE_DIR ?? path.join(here, '../../../playwright-report/ux-capture');
 
+/** The fee rate every mint dialog in this spec asks for, in sat/vB. */
+const MINT_FEE_RATE = 5;
+
 /** Stash a manual mint intent and open its dialog at the popup width. */
 async function openMintDialog(
   page: Page,
@@ -59,7 +68,7 @@ async function openMintDialog(
   await stashCat21Request(
     page,
     requestId,
-    { recipient, feeRate: 5, mode: 'manual', ...(tip ? { tip } : {}) },
+    { recipient, feeRate: MINT_FEE_RATE, mode: 'manual', ...(tip ? { tip } : {}) },
     'popup'
   );
   await page.setViewportSize({ width: 420, height: 1100 });
@@ -107,8 +116,8 @@ async function paidFrom(page: Page): Promise<string | null> {
  * The longest rune name ord allows, u128::MAX as ord displays it (28
  * letters, `cat21-ord/crates/ordinals/src/rune.rs`), with a "•" between every
  * two letters, has no break point; written into an asset line for the
- * measurement and put back after, it must stay inside its card (FORM-CONCEPT
- * 8e5971a: asset lines break anywhere). Names the line when its text runs past
+ * measurement and put back after, it must stay inside its card (FORM-CONCEPT:
+ * asset lines break anywhere). Names the line when its text runs past
  * the card, or when there is no text to measure.
  */
 async function longRuneNameOverflow(line: Locator, card: Locator): Promise<string[]> {
@@ -129,6 +138,13 @@ async function longRuneNameOverflow(line: Locator, card: Locator): Promise<strin
     el.textContent = original;
     return out;
   }, cardBox.x + cardBox.width);
+}
+
+/** The number in "1 311 sat" or "153 vB" (spaces and no-break spaces between groups). */
+function satsOf(text: string): number {
+  const digits = text.replace(/[^\d]/gu, '');
+  if (digits === '') throw new Error(`no number in "${text}"`);
+  return Number(digits);
 }
 
 /** `<txid>:<vout>` as a coin card shortens it: the txid's first and last eight around one ellipsis. */
@@ -277,6 +293,62 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
       ],
       'Mint for'
     );
+  });
+
+  test('a coin too small for a change output shows the leftover under the network fee', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    const capture = newCapture();
+    await installRegtestRoutes(context, capture);
+
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await onboardingPage.signInExistingUser(generateMnemonic(wordlist));
+    await switchToRegtestNetwork(page, extensionId);
+    const fundingAddress = await readReceiveAddress(page, extensionId, 'btc');
+    const recipient = await readReceiveAddress(page, extensionId, 'btc-taproot');
+
+    // The fee a roomy coin pays for the mint, as the dialog shows it.
+    await fundCleanCoin(fundingAddress, 0.001);
+    await openMintDialog(page, extensionId, recipient);
+    await page.getByTestId('cat21-cost-you-pay').waitFor({ state: 'visible', timeout: 30_000 });
+    await page.getByTestId('cat21-cost-details-toggle').click();
+    const roomyFee = satsOf((await page.getByTestId('cat21-cost-part-fee').textContent()) ?? '');
+
+    // One sat short of the cat plus that fee: no change output fits, so the
+    // fee takes the whole remainder, more than the rate asks for.
+    const tightSats = CAT21_POSTAGE_SATS + roomyFee - 1;
+    const tight = await fundCleanCoin(fundingAddress, tightSats / 1e8);
+    await openMintDialog(page, extensionId, recipient);
+    await openCoinList(page);
+    await pickerRow(page, tight).getByTestId('cat21-funding-picker-pick').click();
+    await expect(pickerRow(page, tight)).toHaveAttribute('data-selected', 'true');
+    // The cost line pays from the picked coin (Details opened when closed:
+    // the line re-renders with the new preview).
+    await expect.poll(() => paidFrom(page), { timeout: 30_000 }).toBe(tight);
+
+    // The main rows add up to "You pay"; the leftover sits under the fee.
+    await expectCostLine(
+      page,
+      [
+        { testId: 'cat21-cost-part-cat', label: LEDGER_LABELS.newAsset('cat') },
+        { testId: 'cat21-cost-part-fee', label: LEDGER_LABELS.networkFee },
+      ],
+      'Mint for'
+    );
+    await expect(page.getByTestId('cat21-cost-part-change')).toHaveCount(0);
+    // What the fee pays over the rate at the size built, from the dialog's
+    // own fee and size and the intent's rate.
+    const fee = satsOf((await page.getByTestId('cat21-cost-part-fee').textContent()) ?? '');
+    const vsize = satsOf((await page.getByTestId('cat21-cost-vsize').textContent()) ?? '');
+    const leftover = satsOf(
+      (await page.getByTestId('cat21-cost-part-leftover').textContent()) ?? ''
+    );
+    expect(leftover).toBe(fee - feeSatsAtRate(vsize, MINT_FEE_RATE));
+    expect(leftover).toBeGreaterThan(0);
+    await page.screenshot({ path: path.join(OUT_DIR, 'mint-leftover-390.png') });
   });
 
   test('a dialog opened right after a new coin arrives offers that coin', async ({

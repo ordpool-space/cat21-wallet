@@ -538,9 +538,49 @@ describe('describeCostLine over the real SDK simulation', () => {
 });
 
 describe('the leftover to the miners over the real SDK simulation', () => {
-  // Seam test: the leftover amount is the SDK's `absorbedSubDustSats` on the
-  // fee row of the coin the simulation spends; the wallet only looks it up.
-  // A library suite cannot see this lookup, so it is pinned here.
+  // Seam test: the leftover amount is the SDK simulation's
+  // `absorbedSubDustSats` for the coin it spends, carried through the
+  // wallet's preview into the cost line. A library suite cannot see that
+  // wiring, so it is pinned here, for each action that funds a coin.
+  it.each([
+    ['mint', MINT],
+    ['transfer', TRANSFER],
+    ['buy', BUY],
+  ] as const)(
+    '%s: a roomy coin pays the rate, the preview carries a leftover of 0',
+    async (_name, intent) => {
+      const state = await simulateFundingPreview(intent, previewDeps([coin('c', 100_000)]), null);
+      if (state.status !== 'ready') throw new Error(`expected ready, got ${state.status}`);
+      expect(state.costs.absorbedSubDustSats).toBe(0);
+      expect(describeCostLine(intent, state)?.leftoverSats).toBe(0);
+    }
+  );
+
+  it.each([
+    ['mint', MINT],
+    ['transfer', TRANSFER],
+    ['buy', BUY],
+  ] as const)(
+    '%s: a coin one sat short of what a roomy coin spends carries the leftover over the rate',
+    async (_name, intent) => {
+      const roomy = await simulateFundingPreview(intent, previewDeps([coin('c', 100_000)]), null);
+      if (roomy.status !== 'ready') throw new Error(`expected ready, got ${roomy.status}`);
+      const roomyLine = describeCostLine(intent, roomy);
+      if (roomyLine == null) throw new Error('expected a cost line');
+      // What the roomy coin spends (its value less the change), less one sat:
+      // no change output fits, so the fee takes the remainder.
+      const tight = coin('f', roomyLine.youPaySats - 1);
+      const state = await simulateFundingPreview(intent, previewDeps([tight]), null);
+      if (state.status !== 'ready') throw new Error(`expected ready, got ${state.status}`);
+      const { feeSats, vsize } = state.costs;
+      if (feeSats == null || vsize == null) throw new Error('expected a simulated transaction');
+      const overRate = feeSats - feeSatsAtRate(vsize, intent.feeRate);
+      expect(overRate).toBeGreaterThan(0);
+      expect(state.costs.absorbedSubDustSats).toBe(overRate);
+      expect(describeCostLine(intent, state)?.leftoverSats).toBe(overRate);
+    }
+  );
+
   it('a coin one sat above the fee a roomy coin pays has no change output and names the leftover', async () => {
     const roomy = await simulateFundingPreview(MINT, previewDeps([coin('c', 100_000)]), null);
     if (roomy.status !== 'ready' || roomy.costs.feeSats == null) throw new Error('expected ready');
@@ -549,10 +589,7 @@ describe('the leftover to the miners over the real SDK simulation', () => {
     const tight = coin('d', CAT21_POSTAGE_SATS + roomy.costs.feeSats + 1);
     const state = await simulateFundingPreview(MINT, previewDeps([tight]), null);
     if (state.status !== 'ready') throw new Error(`expected ready, got ${state.status}`);
-    const row = state.picker.candidateFees.find(
-      fee => fee.txid === tight.txid && fee.vout === tight.vout
-    );
-    const absorbed = row?.absorbedSubDustSats ?? null;
+    const absorbed = state.costs.absorbedSubDustSats;
     if (absorbed == null) throw new Error('expected the SDK to report the leftover');
     expect(absorbed).toBeGreaterThan(0);
     const line = describeCostLine(MINT, state);
