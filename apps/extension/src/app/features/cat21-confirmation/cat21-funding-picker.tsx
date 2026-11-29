@@ -45,6 +45,11 @@ export function Cat21FundingPicker({ model, open, onPick, onScan }: Cat21Funding
       ) : null}
       {open ? (
         <Flex direction="column" gap="space.02">
+          {model.listLine ? (
+            <styled.p textStyle="body.02" data-testid="cat21-funding-picker-list-line">
+              {model.listLine}
+            </styled.p>
+          ) : null}
           <styled.span textStyle="label.02" data-testid="cat21-funding-picker-title">
             {COIN_LIST_TITLE}
           </styled.span>

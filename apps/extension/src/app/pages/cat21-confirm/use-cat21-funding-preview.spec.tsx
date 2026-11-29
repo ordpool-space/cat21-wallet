@@ -457,8 +457,13 @@ describe('simulateFundingPreview', () => {
       { text: 'It carries assets that could not be named.', title: null, href: null },
     ]);
     expect(row?.pickable).toBe(true);
-    // The SDK stopped, so the list opens on its own.
+    // The SDK stopped, so the list opens on its own and says how to go on; no
+    // box, Approve held until the pick.
     expect(picker?.mustChoose).toBe(true);
+    expect(picker?.listLine).toMatch(/^No plain coin covers this\. Pick one of the coins below/u);
+    const held = describeFundingNotice(blocked);
+    expect(held).toEqual({ kind: 'pick-required' });
+    expect(isApproveBlocked(held)).toBe(true);
 
     if (!('picker' in blocked)) throw new Error('expected a resolved preview');
     const picked = await simulateFundingPreview(MINT, deps(), blocked.picker.candidates[0]);

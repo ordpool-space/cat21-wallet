@@ -16,6 +16,7 @@ import {
   coinCardView,
   defaultCoinLink,
   droppedPickLine,
+  expertRequiredListLine,
   fundingNoticeView,
   namesAssets,
 } from 'ordpool-sdk/core';
@@ -120,6 +121,13 @@ export type FundingNoticeModel =
   | { kind: 'checking' }
   | { kind: 'insufficient'; reason: string }
   | { kind: 'unavailable'; reason: string }
+  /**
+   * The SDK stopped because the covering coins' assets could not be named, or
+   * their scan failed, so no box can name what they carry. The opened coin
+   * list says how to go on (`expertRequiredListLine`); no box, CTA held until a
+   * deliberate pick.
+   */
+  | { kind: 'pick-required' }
   /** The coin the action will spend carries assets, or content that is unknown. */
   | { kind: 'assets'; pick: NoticeCoin }
   /** Every covering coin carries NAMED assets and this wallet may not spend
@@ -189,8 +197,7 @@ const INSUFFICIENT_REASON =
   'Not enough spendable Bitcoin to cover this action’s postage and network fee. Add funds to the payment address and try again.';
 const SCAN_FAILED_REASON =
   'A funding coin could not be content-checked (the ord index is unreachable), so it is not safe to spend automatically. Try again in a moment.';
-const UNNAMED_ASSETS_REASON =
-  'The only coins that cover this action carry assets the scan could not identify, so they are not spent automatically. Send plain Bitcoin to the payment address and try again.';
+
 /** Head…tail so a 64-hex id fits one popup line while staying recognisable. */
 export function truncateMiddle(value: string, head = 8, tail = 8): string {
   if (value.length <= head + tail + 1) return value;
@@ -211,13 +218,15 @@ export function describeFundingNotice(state: FundingPreviewState): FundingNotice
   if (state.status === 'insufficient') return { kind: 'insufficient', reason: INSUFFICIENT_REASON };
   if (state.status === 'expert-required') {
     // The SDK's cause, not a guess from the bucket: a named-asset block names
-    // each asset; unnamed assets get their own reason; a failed scan (or no
-    // cause at all) fails closed to the scan-failure reason.
+    // each asset in the box. Unnamed assets or a failed scan leave the words to
+    // the opened coin list, and the gate is held on exactly the line the list
+    // shows (`pickerListLine`), so Approve is never held without it. No line,
+    // or no coin to list, fails closed to the scan-failure reason.
     if (state.cause === 'named-assets' && state.assets) {
       return { kind: 'assets-blocked', pick: { bucket: 'assets', assets: state.assets } };
     }
-    if (state.cause === 'unnamed-assets') {
-      return { kind: 'unavailable', reason: UNNAMED_ASSETS_REASON };
+    if (state.picker.candidates.length > 0 && pickerListLine(state.picker, null) != null) {
+      return { kind: 'pick-required' };
     }
     return { kind: 'unavailable', reason: SCAN_FAILED_REASON };
   }
@@ -245,14 +254,18 @@ function failClosedOnUnknownStatus(_status: never): FundingNoticeModel {
 
 /**
  * Hold the CTA whenever a click could spend a coin the human may not spend:
- * `checking` (scan in flight), `unavailable` (scan failed, or assets the scan
- * could not name) and `assets-blocked` (named assets on a one-address wallet).
+ * `checking` (scan in flight), `unavailable` (scan failed), `pick-required`
+ * (the covering coins' content is unknown or unnamed, until a deliberate pick)
+ * and `assets-blocked` (named assets on a one-address wallet).
  * `insufficient` stays live: no covering coin exists to lose, and the service
  * blocks the click.
  */
 export function isApproveBlocked(model: FundingNoticeModel): boolean {
   return (
-    model.kind === 'checking' || model.kind === 'unavailable' || model.kind === 'assets-blocked'
+    model.kind === 'checking' ||
+    model.kind === 'unavailable' ||
+    model.kind === 'pick-required' ||
+    model.kind === 'assets-blocked'
   );
 }
 
@@ -280,6 +293,8 @@ export interface FundingPickerModel {
   mustChoose: boolean;
   /** Why the coin the person picked was replaced, or null (`droppedPickLine`). */
   dropped: string | null;
+  /** The line above the opened list when the SDK stopped on unknown or unnamed content (`expertRequiredListLine`). */
+  listLine: string | null;
 }
 
 /**
@@ -323,7 +338,21 @@ export function describeFundingPicker(
     rows,
     mustChoose: state.status === 'expert-required',
     dropped: droppedPickLine(droppedSelection),
+    listLine: pickerListLine(state.picker, pickedOutpoint),
   };
+}
+
+/**
+ * The SDK's line above the opened list (`expertRequiredListLine`) while nothing
+ * is picked. After a deliberate pick the recommendation still says
+ * expert-required, but "pick one below" no longer applies.
+ */
+function pickerListLine(source: FundingPickerSource, pickedOutpoint: string | null): string | null {
+  if (pickedOutpoint != null) return null;
+  return expertRequiredListLine({
+    status: source.recommendationStatus,
+    recommended: source.recommended,
+  });
 }
 
 /** Rune names whose etching links the picker resolves: the runes on every candidate. */
@@ -341,7 +370,8 @@ export function fundingPickerRuneNames(state: FundingPreviewState): string[] {
  * (checked before anything is funded), or the funding error, which says what
  * the "can't fund" notice says. So an `insufficient` notice steps back while
  * the error shows; the error clears on the next Approve. Every other notice
- * stays: `checking` and `unavailable` say why Approve is held, and the asset
+ * stays: `checking`, `unavailable` and `pick-required` (with the list's line)
+ * say why Approve is held, and the asset
  * notices name what a click would spend.
  */
 export function noticeBesideError(

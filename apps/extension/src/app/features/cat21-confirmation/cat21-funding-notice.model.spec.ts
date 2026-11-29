@@ -170,28 +170,103 @@ describe('describeFundingNotice', () => {
     };
   }
 
-  it('expert-required, cause unknown-content: CTA HELD', () => {
-    expect(isApproveBlocked(describeFundingNotice(expertRequired('unknown-content')))).toBe(true);
+  /** A blocked preview whose covering coin is listed, as the simulate reports it. */
+  function blockedWithCoin(
+    cause: 'unknown-content' | 'unnamed-assets',
+    coin: FundingCandidate
+  ): FundingPreviewState {
+    return {
+      status: 'expert-required',
+      assets: null,
+      fundingUtxo: null,
+      cause,
+      costs: NO_COSTS,
+      picker: {
+        ...NO_PICKER,
+        candidates: [coin],
+        recommended: coin,
+        recommendationStatus: 'expert-required',
+      },
+    };
+  }
+  const FAILED_COIN: FundingCandidate = {
+    txid: '2'.repeat(64),
+    vout: 0,
+    value: 90_000,
+    bucket: 'failed',
+  };
+  const UNNAMED_COIN: FundingCandidate = {
+    txid: '6'.repeat(64),
+    vout: 0,
+    value: 80_000,
+    bucket: 'assets',
+  };
+
+  it('expert-required, cause unknown-content: no box, CTA HELD until a deliberate pick', () => {
+    const model = describeFundingNotice(blockedWithCoin('unknown-content', FAILED_COIN));
+    expect(model).toEqual({ kind: 'pick-required' });
+    expect(isApproveBlocked(model)).toBe(true);
   });
 
-  it('expert-required, cause unknown-content: unavailable with the scan-failed reason', () => {
-    const model = describeFundingNotice(expertRequired('unknown-content'));
-    expect(model.kind).toBe('unavailable');
-    if (model.kind === 'unavailable') expect(model.reason).toMatch(/could not be content-checked/u);
+  it('expert-required, cause unknown-content: the opened list says how to go on, in the SDK words', () => {
+    const picker = describeFundingPicker(blockedWithCoin('unknown-content', FAILED_COIN), MAINNET);
+    expect(picker?.mustChoose).toBe(true);
+    expect(picker?.listLine).toBe(
+      'What these coins carry could not be checked. Check again, or pick one below to pay with it anyway.'
+    );
   });
 
-  it('expert-required, cause unnamed-assets: CTA HELD', () => {
-    expect(isApproveBlocked(describeFundingNotice(expertRequired('unnamed-assets')))).toBe(true);
+  it('expert-required, cause unnamed-assets: no box, CTA HELD until a deliberate pick', () => {
+    const model = describeFundingNotice(blockedWithCoin('unnamed-assets', UNNAMED_COIN));
+    expect(model).toEqual({ kind: 'pick-required' });
+    expect(isApproveBlocked(model)).toBe(true);
   });
 
-  it('expert-required, cause unnamed-assets: unavailable with its own reason (assets found, none named)', () => {
-    const model = describeFundingNotice(expertRequired('unnamed-assets'));
-    expect(model.kind).toBe('unavailable');
-    if (model.kind !== 'unavailable') return;
-    // Not the scan-failure text: the scan worked and found assets it could not
-    // identify, so "the index is unreachable" would be false.
-    expect(model.reason).toMatch(/could not identify/u);
-    expect(model.reason).not.toMatch(/unreachable/u);
+  it('expert-required, cause unnamed-assets: the opened list says how to go on, in the SDK words', () => {
+    const picker = describeFundingPicker(blockedWithCoin('unnamed-assets', UNNAMED_COIN), MAINNET);
+    expect(picker?.listLine).toBe(
+      'No plain coin covers this. Pick one of the coins below to pay with it anyway, or send plain bitcoin to your payment address.'
+    );
+  });
+
+  it.each(['unknown-content', 'unnamed-assets'] as const)(
+    'expert-required, %s, with no coin to list: fails closed to the scan-failure box, CTA HELD',
+    cause => {
+      const model = describeFundingNotice(expertRequired(cause));
+      expect(model.kind).toBe('unavailable');
+      if (model.kind === 'unavailable')
+        expect(model.reason).toMatch(/could not be content-checked/u);
+      expect(isApproveBlocked(model)).toBe(true);
+    }
+  );
+
+  it('whenever pick-required holds Approve, the opened list carries the line that says why', () => {
+    for (const state of [
+      blockedWithCoin('unknown-content', FAILED_COIN),
+      blockedWithCoin('unnamed-assets', UNNAMED_COIN),
+    ]) {
+      expect(describeFundingNotice(state)).toEqual({ kind: 'pick-required' });
+      const picker = describeFundingPicker(state, MAINNET);
+      expect(picker?.mustChoose).toBe(true);
+      expect(picker?.listLine).toEqual(expect.any(String));
+    }
+  });
+
+  it('the list line goes once a coin is picked: "pick one below" no longer applies', () => {
+    const picked: FundingPreviewState = {
+      status: 'asset-notice',
+      assets: null,
+      fundingUtxo: UNNAMED_COIN,
+      cause: null,
+      costs: NO_COSTS,
+      picker: {
+        ...NO_PICKER,
+        candidates: [UNNAMED_COIN],
+        recommended: UNNAMED_COIN,
+        recommendationStatus: 'expert-required',
+      },
+    };
+    expect(describeFundingPicker(picked, MAINNET)?.listLine).toBeNull();
   });
 
   it('expert-required, cause named-assets (one-address account): CTA HELD', () => {
@@ -221,7 +296,7 @@ describe('describeFundingNotice', () => {
     expect(blockedText?.assetLines).toEqual(fundingNoticeText(notice, MAINNET)?.assetLines);
     expect(blockedText?.heading).toBe('This payment uses a coin that carries assets');
     // The layout line says why nothing is spent on its own.
-    expect(blockedText?.layoutLine).toBe('Your wallet keeps coins and cats at one address.');
+    expect(blockedText?.layoutLine).toBe('Your wallet keeps bitcoin and assets at one address.');
   });
 
   it('expert-required, cause null: CTA HELD', () => {
@@ -304,8 +379,8 @@ describe('describeFundingNotice', () => {
     const context = withRuneEtching('UNCOMMON•GOODS', 'ee'.repeat(32));
     expect(fundingNoticeText(model, context)?.assetLines).toEqual([
       {
-        text: 'Rune UNCOMMON•GOODS\u00A01000.5\u00A0⧉',
-        title: 'Rune UNCOMMON•GOODS\u00A01000.5\u00A0⧉',
+        text: 'Rune\u00A0UNCOMMON•GOODS\u00A01000.5\u00A0⧉',
+        title: 'Rune\u00A0UNCOMMON•GOODS\u00A01000.5\u00A0⧉',
         href: `https://ordpool.space/tx/${'ee'.repeat(32)}?artifact=UNCOMMON%E2%80%A2GOODS`,
       },
     ]);
@@ -316,8 +391,8 @@ describe('describeFundingNotice', () => {
     if (model.kind !== 'assets') throw new Error('expected assets');
     expect(fundingNoticeText(model, MAINNET)?.assetLines).toEqual([
       {
-        text: 'Rune UNCOMMON•GOODS, amount unknown',
-        title: 'Rune UNCOMMON•GOODS, amount unknown',
+        text: 'Rune\u00A0UNCOMMON•GOODS, amount unknown',
+        title: 'Rune\u00A0UNCOMMON•GOODS, amount unknown',
         href: null,
       },
     ]);
@@ -369,7 +444,7 @@ describe('describeFundingNotice', () => {
     if (model.kind !== 'assets') throw new Error('expected assets');
     expect(fundingNoticeText(model, MAINNET)?.assetLines.map(line => line.text)).toEqual([
       'Inscription\u00A0abababab…abababi0',
-      'Rune UNCOMMON•GOODS, amount unknown',
+      'Rune\u00A0UNCOMMON•GOODS, amount unknown',
       'Cat\u00A0cdcdcdcd…cdcdcdi0',
       'Epic sat from block\u00A05',
     ]);
@@ -621,8 +696,8 @@ describe('describeFundingPicker', () => {
           outpointTitle: `${NAMED_COIN.txid}:2`,
           contentLines: [
             {
-              text: 'Rune UNCOMMON•GOODS\u00A01000.5\u00A0⧉',
-              title: 'Rune UNCOMMON•GOODS\u00A01000.5\u00A0⧉',
+              text: 'Rune\u00A0UNCOMMON•GOODS\u00A01000.5\u00A0⧉',
+              title: 'Rune\u00A0UNCOMMON•GOODS\u00A01000.5\u00A0⧉',
               href: `https://ordpool.space/tx/${'7'.repeat(64)}?artifact=UNCOMMON%E2%80%A2GOODS`,
             },
           ],

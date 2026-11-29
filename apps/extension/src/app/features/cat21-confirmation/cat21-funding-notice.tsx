@@ -49,7 +49,8 @@ export function useRuneEtchingTxids(
 }
 
 export function Cat21FundingNotice({ model, context, onChooseCoin }: Cat21FundingNoticeProps) {
-  if (model.kind === 'none') return null;
+  // `pick-required` has no box: the opened coin list carries its words.
+  if (model.kind === 'none' || model.kind === 'pick-required') return null;
 
   if (model.kind === 'checking') {
     return (

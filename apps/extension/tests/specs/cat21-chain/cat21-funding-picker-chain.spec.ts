@@ -393,7 +393,12 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     const clean = await fundCleanCoin(fundingAddress, 0.001);
     // A real etched rune on a smaller funding coin: the clean coin stays the
     // recommendation, the rune coin is listed with its balance.
-    const rune = await seedRuneCoin({ address: fundingAddress, valueSats: 10_000 });
+    // 999.5 of the 1000.00 premine, so the pile shows a fractional digit.
+    const rune = await seedRuneCoin({
+      address: fundingAddress,
+      valueSats: 10_000,
+      sendAmount: '999.5',
+    });
     const runeOutpoint = `${rune.txid}:${rune.vout}`;
     mine(3);
     await waitElectrsSynced();
@@ -413,12 +418,16 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     const balance = output.runes?.[rune.runeName];
     if (!balance) throw new Error(`ord reports no ${rune.runeName} balance on ${runeOutpoint}`);
     expect(balance.divisibility).toBeGreaterThan(0);
+    // The coin holds what was sent: 999.5 at divisibility 2 is 99950 base units.
+    expect(balance.amount).toBe(99_950);
     const pile = formatRunePile({
       amount: String(balance.amount),
       divisibility: balance.divisibility,
       symbol: balance.symbol,
     });
-    const runeLine = `Rune ${rune.runeName}${NBSP}${pile}`;
+    // The seeder's rune: divisibility 2, symbol "@"; 99950 base units read 999.5.
+    expect(pile).toBe(`999.5${NBSP}@`);
+    const runeLine = `Rune${NBSP}${rune.runeName}${NBSP}${pile}`;
 
     await openMintDialog(page, extensionId, recipient);
     await openCoinList(page);
