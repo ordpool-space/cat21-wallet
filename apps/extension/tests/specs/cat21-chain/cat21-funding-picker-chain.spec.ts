@@ -585,6 +585,8 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     );
     await expect(notice.getByTestId('cat21-funding-notice-asset')).toHaveCount(1);
     await expect(notice.getByTestId('cat21-funding-notice-asset')).toHaveText(runeLine);
+    // A rune line carries no identifier, so nothing in it is set apart.
+    await expect(notice.getByTestId('cat21-funding-notice-asset-id')).toHaveCount(0);
     expect(
       await longRuneNameOverflow(notice.getByTestId('cat21-funding-notice-asset'), notice)
     ).toEqual([]);

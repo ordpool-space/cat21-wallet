@@ -8,7 +8,7 @@ import { LEDGER_LABELS } from 'ordpool-sdk/core';
 import { seedDirtyCoin } from 'ordpool-sdk/e2e';
 
 import { test } from '../../fixtures/fixtures';
-import { expectCostLine } from './cost-line-expect';
+import { expectCostLine, expectIdentifierFace, renderedFontsOf } from './cost-line-expect';
 import {
   fundAddress,
   getEsploraTx,
@@ -206,6 +206,18 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
     await expect(rows.first()).toHaveText(`Inscription ${shortId}`);
     // The full id is one hover away (FAMILY_UX: shortened in the middle, full in `title`).
     await expect(rows.first()).toHaveAttribute('title', dirty.assetId);
+    // The shortened id is an identifier (FORM-CONCEPT "Identifiers"): Fira Code,
+    // its label "Inscription" stays in the line's own face.
+    const idPart = rows.first().getByTestId('cat21-funding-notice-asset-id');
+    await expect(idPart).toHaveText(shortId);
+    await expectIdentifierFace(idPart);
+    // The line draws in exactly two faces: the notice sentence's (body.02) for
+    // "Inscription", Fira Code for the id. A label in Fira Code would leave
+    // the body face out.
+    const bodyFace = await renderedFontsOf(notice.getByTestId('cat21-funding-notice-layout'));
+    const idFace = await renderedFontsOf(idPart);
+    expect(bodyFace).not.toContain('Fira Code');
+    expect(await renderedFontsOf(rows.first())).toBe([bodyFace, idFace].sort().join(', '));
     // The gate: a separate-payment-address wallet may proceed after the notice.
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
     await page.screenshot({ path: path.join(OUT_DIR, 'mint-notice-inscription-popup-390.png') });

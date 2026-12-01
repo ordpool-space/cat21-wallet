@@ -243,9 +243,11 @@ async function renderedFonts(page: Page, testId: string): Promise<string> {
 
 /**
  * `renderedFonts` for any locator: the element is tagged with a value of its
- * own for the DevTools query, which must find exactly that one element.
+ * own for the DevTools query, which must find exactly that one element. The
+ * fonts are those of all text inside the element, its child elements
+ * included (observed: a line with a Fira Code span reports both faces).
  */
-async function renderedFontsOf(target: Locator): Promise<string> {
+export async function renderedFontsOf(target: Locator): Promise<string> {
   const page = target.page();
   const tag = `probe-${Math.random().toString(36).slice(2)}`;
   const client = await page.context().newCDPSession(page);

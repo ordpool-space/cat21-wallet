@@ -140,11 +140,12 @@ function PickerRow({ row, onPick, onScan }: PickerRowProps) {
       </styled.button>
       {card.contentLines.length > 0 ? (
         <Flex direction="column" gap="space.01">
-          {card.contentLines.map(line => (
+          {card.contentLines.map((line, index) => (
             <Cat21CoinContentLine
               key={line.text}
               line={line}
               asset={row.namedAssets}
+              part={row.assetParts[index]}
               testId={
                 row.namedAssets ? 'cat21-funding-picker-asset' : 'cat21-funding-picker-content'
               }
