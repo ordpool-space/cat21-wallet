@@ -136,9 +136,11 @@ export function Cat21ListPage() {
                   <styled.p textStyle="label.01" data-testid={`cat21-list-cat-name-${catId}`}>
                     {catCardHeading(cat?.number ?? null)}
                   </styled.p>
-                  {/* The id shortened in the middle, the full id on hover (FAMILY_UX). */}
+                  {/* The id shortened in the middle, the full id on hover (FAMILY_UX),
+                      in the identifier face (FORM-CONCEPT "Identifiers"). */}
                   <styled.code
                     textStyle="caption.01"
+                    fontFamily="'Fira Code', monospace"
                     color="ink.text-subdued"
                     title={catId}
                     data-testid={`cat21-list-cat-id-${catId}`}

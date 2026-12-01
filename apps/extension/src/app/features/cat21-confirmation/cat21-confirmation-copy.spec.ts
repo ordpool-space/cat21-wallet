@@ -162,7 +162,7 @@ describe('makeCat21ConfirmationCopy', () => {
       expect(copy.title).toBe('Bid on Cat\u00A0#42');
       expect(copy.approveButtonLabel).toBe('Place bid');
       expect(copy.rows).toEqual([
-        { label: 'Cat', value: '#42', identifier: true },
+        { label: 'Cat', value: '#42' },
         { label: 'Price', value: '50\u00A0000\u00A0sat' },
         // Seller payout arrived from the offer: truncated by default, full
         // grouped form on demand (the person has nothing to compare it to).
@@ -212,8 +212,8 @@ describe('makeCat21ConfirmationCopy', () => {
     }
   });
 
-  it('marks the cat row as an identifier in every action, and no amount row', () => {
-    // The dialog sets an identifier (cat id, cat number, address) in the code
+  it('marks a cat inscription id as an identifier, a cat number and amounts not', () => {
+    // The dialog sets an identifier (inscription id, address) in the code
     // face and an amount in the body face with tabular figures, so which row
     // is which is part of the copy (FORM-CONCEPT "Identifiers").
     const ADDR = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
@@ -257,7 +257,8 @@ describe('makeCat21ConfirmationCopy', () => {
       transfer: ['Cat:identifier', 'Goes to:other', 'Fee rate:other'],
       list: ['Cat:identifier', 'Price:other', 'Paid to:other'],
       accept: ['Cat:identifier', 'Price:other'],
-      bid: ['Cat:identifier', 'Price:other', "Seller's address:other", 'Fee rate:other'],
+      // A cat number is a name, not compared character by character.
+      bid: ['Cat:other', 'Price:other', "Seller's address:other", 'Fee rate:other'],
     });
   });
 

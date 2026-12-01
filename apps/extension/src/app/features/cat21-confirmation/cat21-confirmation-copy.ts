@@ -42,9 +42,9 @@ export interface Cat21ConfirmationCopy {
   /**
    * Up to four summary rows ("Goes to: bc1q…", "Fee rate: 5 sat/vB").
    * Renders as a definition list at body size (`cat21ConfirmationRows`): an
-   * `identifier` (a cat id, and every address) in the code face, an amount
-   * with its unit in the body face with tabular figures. Compact rows
-   * (amounts, fee, cat id) stay on one line.
+   * `identifier` (a cat's inscription id, and every address) in the code
+   * face, an amount with its unit or a cat number in the body face with
+   * tabular figures. Compact rows (amounts, fee, cat id) stay on one line.
    *
    * Addresses split by COMPARABILITY, which is what actually defends against
    * poisoning (§7.14 / §7.19):
@@ -62,7 +62,11 @@ export interface Cat21ConfirmationCopy {
   rows: {
     label: string;
     value: string;
-    /** A cat id or cat number: set in the identifier face like an address. */
+    /**
+     * A cat's inscription id, compared character by character: set in the
+     * identifier face like an address. A cat number ("#42") is a name and
+     * keeps the body face, as in the title and the intro sentence.
+     */
     identifier?: boolean;
     verify?: boolean;
     reveal?: string;
@@ -180,7 +184,7 @@ function buyCopy(intent: Cat21BuyIntent): Cat21ConfirmationCopy {
       'Your funds are committed to this bid now. Nothing moves until the seller accepts, and another buyer could outbid you first.',
     ],
     rows: [
-      { label: 'Cat', value: `#${intent.catNumber}`, identifier: true },
+      { label: 'Cat', value: `#${intent.catNumber}` },
       // The bid. What the buyer pays in all (bid, the cat's sats, the fee) is
       // the cost line's "You pay" under these rows.
       { label: 'Price', value: formatSatAmount(intent.bidSats) },

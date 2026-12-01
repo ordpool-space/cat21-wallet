@@ -11,6 +11,7 @@ import { seedDirtyCoin } from 'ordpool-sdk/e2e';
 import { test } from '../../fixtures/fixtures';
 import {
   expectCostLine,
+  expectIdentifierFace,
   expectProceedsDetails,
   expectProceedsLine,
   openCoinList,
@@ -316,6 +317,8 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     }
     await expect(taprootCatRow).toHaveText(`${taprootCatId.slice(0, 8)}…${taprootCatId.slice(-8)}`);
     await expect(taprootCatRow).toHaveAttribute('title', taprootCatId);
+    // The id is an identifier: Fira Code (the face only).
+    await expectIdentifierFace(taprootCatRow);
     // Both actions stay inside the card.
     const card = await page.getByTestId(`cat21-list-card-${taprootCatId}`).boundingBox();
     for (const action of ['transfer', 'list']) {

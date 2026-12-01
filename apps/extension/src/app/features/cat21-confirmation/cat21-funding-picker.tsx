@@ -130,6 +130,7 @@ function PickerRow({ row, onPick, onScan }: PickerRowProps) {
         <styled.span
           display="block"
           textStyle="body.02"
+          fontFamily="'Fira Code', monospace"
           color="ink.text-subdued"
           title={card.outpointTitle}
           data-testid="cat21-funding-picker-outpoint"

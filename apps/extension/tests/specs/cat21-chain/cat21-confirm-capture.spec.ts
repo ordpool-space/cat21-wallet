@@ -151,8 +151,8 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
       feeRate: 5,
     });
     await expectConfirmRowFaces(page, {
-      identifiers: ['cat', "seller's-address"],
-      amounts: ['price', 'fee-rate'],
+      identifiers: ["seller's-address"],
+      amounts: ['cat', 'price', 'fee-rate'],
     });
 
     // Buy's seller address is a reveal row (offer-derived, non-comparable):
@@ -164,8 +164,8 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
     await revealBtn.click();
     await page.getByTestId('cat21-confirmation-rows').waitFor({ state: 'visible' });
     await expectConfirmRowFaces(page, {
-      identifiers: ['cat', "seller's-address"],
-      amounts: ['price', 'fee-rate'],
+      identifiers: ["seller's-address"],
+      amounts: ['cat', 'price', 'fee-rate'],
     });
     await page.screenshot({ path: path.join(OUT_DIR, 'buy-revealed-popup-390.png') });
 

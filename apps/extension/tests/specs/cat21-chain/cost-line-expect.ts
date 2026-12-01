@@ -238,28 +238,72 @@ async function leftoverPlacement(page: Page): Promise<{
  * a fallback font picked for glyphs the first family lacks.
  */
 async function renderedFonts(page: Page, testId: string): Promise<string> {
+  return renderedFontsOf(page.getByTestId(testId));
+}
+
+/**
+ * `renderedFonts` for any locator: the element is tagged with a value of its
+ * own for the DevTools query, which must find exactly that one element.
+ */
+async function renderedFontsOf(target: Locator): Promise<string> {
+  const page = target.page();
+  const tag = `probe-${Math.random().toString(36).slice(2)}`;
   const client = await page.context().newCDPSession(page);
   try {
+    await target.evaluate((el, value) => el.setAttribute('data-face-probe', value), tag);
     await client.send('DOM.enable');
     await client.send('CSS.enable');
     const { root } = await client.send('DOM.getDocument', { depth: -1 });
-    const { nodeId } = await client.send('DOM.querySelector', {
+    const { nodeIds } = await client.send('DOM.querySelectorAll', {
       nodeId: root.nodeId,
-      selector: `[data-testid="${testId}"]`,
+      selector: `[data-face-probe="${tag}"]`,
     });
-    const { fonts } = await client.send('CSS.getPlatformFontsForNode', { nodeId });
+    expect(nodeIds, 'the probe tags exactly one element').toHaveLength(1);
+    const { fonts } = await client.send('CSS.getPlatformFontsForNode', {
+      nodeId: nodeIds[0] ?? 0,
+    });
     return fonts
       .map(font => font.familyName)
       .sort()
       .join(', ');
   } finally {
     await client.detach();
+    await target.evaluate(el => el.removeAttribute('data-face-probe'));
   }
+}
+
+/** What keeps an identifier from its face (FORM-CONCEPT "Identifiers"), or nothing. */
+async function identifierFaceViolations(target: Locator): Promise<string[]> {
+  const family = await target.evaluate(el => getComputedStyle(el).fontFamily.trim());
+  const rendered = await renderedFontsOf(target);
+  const violations: string[] = [];
+  if (family === 'monospace') violations.push('bare monospace');
+  if (!rendered.includes('Fira Code')) violations.push(`drawn in ${rendered}, not Fira Code`);
+  return violations;
+}
+
+/**
+ * An identifier outside the summary rows (a coin's outpoint, a cat's id on
+ * the list) drawn in Fira Code. Only the face is checked; size and colour
+ * are the element's own. The check names both faults when the element is set
+ * to the bare generic family.
+ */
+export async function expectIdentifierFace(target: Locator): Promise<void> {
+  expect(await identifierFaceViolations(target)).toEqual([]);
+  await target.evaluate((el: HTMLElement) => {
+    el.style.fontFamily = 'monospace';
+  });
+  const broken = await identifierFaceViolations(target);
+  expect(broken).toContain('bare monospace');
+  expect(broken.some(v => v.endsWith('not Fira Code'))).toBe(true);
+  await target.evaluate((el: HTMLElement) => {
+    el.style.fontFamily = '';
+  });
 }
 
 /**
  * The summary rows above the line (FORM-CONCEPT "Three sizes", "Identifiers"):
- * every value at body size; an identifier (cat id or number, an address) drawn
+ * every value at body size; an identifier (an inscription id, an address) drawn
  * in Fira Code, an amount in the body face, the face of the intro sentence
  * (body.02 too). No value carries the generic `monospace` family alone, which
  * Chrome draws at 13/16 of an inherited size in whatever face the system has.

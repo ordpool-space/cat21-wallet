@@ -15,7 +15,12 @@ import {
 import { ORD_STOCK_URL, fundCommonSats, seedDirtyCoin, seedRuneCoin } from 'ordpool-sdk/e2e';
 
 import { test } from '../../fixtures/fixtures';
-import { expectCostLine, openCoinList, usdAtFixturePrice } from './cost-line-expect';
+import {
+  expectCostLine,
+  expectIdentifierFace,
+  openCoinList,
+  usdAtFixturePrice,
+} from './cost-line-expect';
 import {
   approveUntilBroadcast,
   fundAddress,
@@ -484,6 +489,8 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     const outpointLine = cleanRow.getByTestId('cat21-funding-picker-outpoint');
     await expect(outpointLine).toHaveText(shortOutpoint(clean));
     await expect(outpointLine).toHaveAttribute('title', clean);
+    // The outpoint is an identifier: Fira Code (the face only).
+    await expectIdentifierFace(outpointLine);
     const dirtyRow = pickerRow(page, dirty.outpoint);
     await expect(dirtyRow.getByTestId('cat21-funding-picker-asset')).toHaveCount(1);
     await expect(dirtyRow.getByTestId('cat21-funding-picker-asset')).toHaveText(
