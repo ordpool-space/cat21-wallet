@@ -19,7 +19,10 @@ export default defineConfig({
   // truely new context is used each time
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 2 : 0,
+  /* HACK -- Cat21: no retries, in CI either. A test that passes only on a
+     retry hides a defect; a red attempt is reported as red.
+  retries: process.env.CI ? 2 : 0, */
+  retries: 0,
   workers: process.env.CI ? 1 : undefined,
   reporter: [
     [process.env.CI ? 'github' : 'list'],
@@ -28,7 +31,10 @@ export default defineConfig({
   use: {
     // Traces are heavy so we want to use them sparingly, but having full trace
     // to reference of the latest dev build is useful to inspect.
-    trace: process.env.BRANCH_NAME === 'dev' ? 'on' : 'on-first-retry',
+    /* HACK -- Cat21: with no retries, a trace kept on failure is the trace of
+       the one attempt there is; test-results uploads it.
+    trace: process.env.BRANCH_NAME === 'dev' ? 'on' : 'on-first-retry', */
+    trace: process.env.BRANCH_NAME === 'dev' ? 'on' : 'retain-on-failure',
   },
   projects: [
     {

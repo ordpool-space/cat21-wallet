@@ -38,7 +38,9 @@ export default defineConfig({
   workers: 1,
   reporter: [[process.env.CI ? 'github' : 'list']],
   use: {
-    trace: 'on-first-retry',
+    // With no retries the one attempt is the only one, so its trace is kept
+    // when it fails; the lane uploads test-results.
+    trace: 'retain-on-failure',
   },
   projects: [
     {
