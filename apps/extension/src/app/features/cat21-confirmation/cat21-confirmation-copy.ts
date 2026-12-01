@@ -149,7 +149,7 @@ function acceptOfferCopy(intent: Cat21AcceptOfferIntent): Cat21ConfirmationCopy 
     rows: [
       { label: 'Cat', value: formatCatId(intent.expectedCatId), title: intent.expectedCatId },
       // The price the listing asked. What the offer pays (it may pay more) is
-      // the line's "You get" under these rows.
+      // the line's "You receive" under these rows.
       { label: 'Price', value: formatSatAmount(intent.expectedPriceSats) },
     ],
     approveButtonLabel: 'Sell cat',

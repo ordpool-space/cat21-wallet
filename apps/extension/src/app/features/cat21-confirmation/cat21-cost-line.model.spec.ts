@@ -290,7 +290,7 @@ describe('the leftover to the miners', () => {
 describe('proceedsLedger', () => {
   it("has one row for the cat's sats back to the seller, with sat and fiat cells", () => {
     const ledger = proceedsLedger(
-      { youGetSats: 50_000, catSats: 546 },
+      { youReceiveSats: 50_000, catSats: 546 },
       fiatAtPrice(usdPrice(65_000))
     );
     expect(ledger).toEqual({
@@ -309,7 +309,9 @@ describe('proceedsLedger', () => {
   });
 
   it('drops the fiat column without a price and has no row while the cat is unknown', () => {
-    expect(proceedsLedger({ youGetSats: 50_000, catSats: 546 }, fiatAtPrice(usdPrice(0)))).toEqual({
+    expect(
+      proceedsLedger({ youReceiveSats: 50_000, catSats: 546 }, fiatAtPrice(usdPrice(0)))
+    ).toEqual({
       showFiat: false,
       rows: [
         {
@@ -323,7 +325,7 @@ describe('proceedsLedger', () => {
       ],
     });
     expect(
-      proceedsLedger({ youGetSats: 50_000, catSats: null }, fiatAtPrice(usdPrice(0))).rows
+      proceedsLedger({ youReceiveSats: 50_000, catSats: null }, fiatAtPrice(usdPrice(0))).rows
     ).toEqual([]);
   });
 });
@@ -333,7 +335,10 @@ describe('describeProceedsLine', () => {
 
   it('a listing gets the price the person sets, and the cat’s own sats back', () => {
     const listing = { catId: CAT_ID, priceSats: 50_000, paymentAddress: ADDR };
-    expect(describeProceedsLine(listing, 546, null)).toEqual({ youGetSats: 50_000, catSats: 546 });
+    expect(describeProceedsLine(listing, 546, null)).toEqual({
+      youReceiveSats: 50_000,
+      catSats: 546,
+    });
   });
 
   it('an accept gets what the offer pays, which may be more than the floor', () => {
@@ -345,7 +350,7 @@ describe('describeProceedsLine', () => {
     };
     // The offer pays 21 500 against a 21 000 floor; the line says 21 500.
     expect(describeProceedsLine(accept, 9_000, 21_500)).toEqual({
-      youGetSats: 21_500,
+      youReceiveSats: 21_500,
       catSats: 9_000,
     });
     // An offer acceptOffer would refuse (or not read yet) has no line.
@@ -402,7 +407,7 @@ describe('approveLabelWithAmount', () => {
 
   it('names the action and what the person gets', () => {
     const listing = { catId: CAT_ID, priceSats: 50_000, paymentAddress: ADDR };
-    expect(approveLabelWithAmount(listing, null, { youGetSats: 50_000, catSats: 546 })).toBe(
+    expect(approveLabelWithAmount(listing, null, { youReceiveSats: 50_000, catSats: 546 })).toBe(
       'List for 50\u00A0000\u00A0sat'
     );
     const accept = {
@@ -411,7 +416,7 @@ describe('approveLabelWithAmount', () => {
       expectedPriceSats: 21_000,
       expectedSellerUtxo: { txid: 'aa'.repeat(32), vout: 0 },
     };
-    expect(approveLabelWithAmount(accept, null, { youGetSats: 21_500, catSats: null })).toBe(
+    expect(approveLabelWithAmount(accept, null, { youReceiveSats: 21_500, catSats: null })).toBe(
       'Accept for 21\u00A0500\u00A0sat'
     );
   });

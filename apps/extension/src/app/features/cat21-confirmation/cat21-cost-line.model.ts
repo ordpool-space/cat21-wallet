@@ -234,7 +234,7 @@ export function proceedsLedger(
             testId: 'cat21-proceeds-cat-sats',
           },
         ];
-  return ledger(entries, fiat, model.youGetSats);
+  return ledger(entries, fiat, model.youReceiveSats);
 }
 
 /**
@@ -264,7 +264,7 @@ export function formatCostAmount(sats: number, fiat: string | null): string {
  * offer: output 1 is the price plus that value); null while unknown.
  */
 export interface ProceedsLineModel {
-  youGetSats: number;
+  youReceiveSats: number;
   catSats: number | null;
 }
 
@@ -274,17 +274,17 @@ export function describeProceedsLine(
   acceptProceedsSats: number | null
 ): ProceedsLineModel | null {
   if (intent == null) return null;
-  if ('priceSats' in intent) return { youGetSats: intent.priceSats, catSats };
+  if ('priceSats' in intent) return { youReceiveSats: intent.priceSats, catSats };
   if ('expectedPriceSats' in intent) {
-    return acceptProceedsSats == null ? null : { youGetSats: acceptProceedsSats, catSats };
+    return acceptProceedsSats == null ? null : { youReceiveSats: acceptProceedsSats, catSats };
   }
   return null;
 }
 
 /**
  * The approve button's label with the action and its amount (FORM-CONCEPT):
- * what the person pays for a mint, a transfer and a bid, what they get for a
- * listing and an accept. Null while that amount is not known yet; the button
+ * what the person pays for a mint, a transfer and a bid, what they receive for
+ * a listing and an accept. Null while that amount is not known yet; the button
  * then keeps its plain label.
  */
 export function approveLabelWithAmount(
@@ -294,8 +294,9 @@ export function approveLabelWithAmount(
 ): string | null {
   if (intent == null) return null;
   if (proceeds != null) {
-    if ('priceSats' in intent) return `List for ${formatSatAmount(proceeds.youGetSats)}`;
-    if ('expectedPriceSats' in intent) return `Accept for ${formatSatAmount(proceeds.youGetSats)}`;
+    if ('priceSats' in intent) return `List for ${formatSatAmount(proceeds.youReceiveSats)}`;
+    if ('expectedPriceSats' in intent)
+      return `Accept for ${formatSatAmount(proceeds.youReceiveSats)}`;
   }
   if (costLine == null) return null;
   if ('bidSats' in intent) return `Place bid for ${formatSatAmount(costLine.youPaySats)}`;

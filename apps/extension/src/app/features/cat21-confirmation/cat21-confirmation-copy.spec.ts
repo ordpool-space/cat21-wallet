@@ -1,3 +1,4 @@
+import { COST_LINE_LABELS } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
 import type { Cat21Intent } from '@background/cat21/types';
@@ -207,7 +208,7 @@ describe('makeCat21ConfirmationCopy', () => {
 
   describe('money direction is correct where money moves', () => {
     // The one class of copy bug that costs a user money rather than merely
-    // confusing them: telling a buyer "You get: 50,000" (income) when they are
+    // confusing them: telling a buyer "You receive: 50,000" (income) when they are
     // in fact paying, or a seller "You pay" when they are being paid. Pin the
     // direction on both money-moving dialogs.
     const buy = makeCat21ConfirmationCopy({
@@ -226,22 +227,22 @@ describe('makeCat21ConfirmationCopy', () => {
       mode: 'manual',
     });
 
-    it('buy: the bid is the "Price" the buyer pays (money leaves), never "You get"', () => {
+    it('buy: the bid is the "Price" the buyer pays (money leaves), never "You receive"', () => {
       // The total the buyer pays is the cost line's "You pay"; the row names the bid.
       expect(buy.rows.find(r => r.label === 'Price')?.value).toBe('50\u00A0000\u00A0sat');
-      expect(buy.rows.some(r => r.label === 'You get')).toBe(false);
+      expect(buy.rows.some(r => r.label === COST_LINE_LABELS.receive)).toBe(false);
       expect(buy.paragraphs.join(' ')).toMatch(/you pay/i);
       // The bid's commitment is read before the click, not behind "Why?".
       expect(buy.paragraphs[0]).toMatch(/without being asked again/);
     });
 
     it('sell/accept: the price the seller is paid, never "You pay"', () => {
-      // What the offer pays is the line's "You get"; the row names the price asked.
+      // What the offer pays is the line's "You receive"; the row names the price asked.
       expect(sell.rows.find(r => r.label === 'Price')?.value).toBe('21\u00A0000\u00A0sat');
-      expect(sell.rows.some(r => r.label === 'You pay')).toBe(false);
-      // One "You get" only, the line's: a row saying it too would contradict
+      expect(sell.rows.some(r => r.label === COST_LINE_LABELS.pay)).toBe(false);
+      // One "You receive" only, the line's: a row saying it too would contradict
       // it whenever the offer pays more than the price asked.
-      expect(sell.rows.some(r => r.label === 'You get')).toBe(false);
+      expect(sell.rows.some(r => r.label === COST_LINE_LABELS.receive)).toBe(false);
       expect(sell.paragraphs.join(' ')).toMatch(/you are paid|you get/i);
     });
   });

@@ -128,7 +128,7 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
       priceSats: PRICE_SATS,
       paymentAddress: taproot,
     });
-    // A listing pays the person: "You get", no size. (The accept below carries
+    // A listing pays the person: "You receive", no size. (The accept below carries
     // a placeholder offer, which acceptOffer would refuse, so it has no line;
     // the accept chain spec checks the line on a real offer.)
     await expectProceedsLine(page, PRICE_SATS, 'List for');

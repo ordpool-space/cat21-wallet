@@ -1,5 +1,5 @@
 import { type Locator, type Page, expect } from '@playwright/test';
-import { LEDGER_LABELS } from 'ordpool-sdk/core';
+import { COST_LINE_LABELS, LEDGER_LABELS } from 'ordpool-sdk/core';
 
 /**
  * The BTC price in the captured ordpool answer the live-net fixture serves
@@ -307,15 +307,18 @@ export async function expectCostLine(
   const youPay = page.getByTestId('cat21-cost-you-pay');
   // A tipped mint adds ", incl. 500 sat tip to …" after the amount.
   await expect(youPay).toHaveText(
-    /^You pay[ \u00A0][\d \u00A0]+[ \u00A0]sat \(\$[\d,]+\.\d{2}\)(?:, incl\. .+)?$/u,
+    new RegExp(
+      `^${COST_LINE_LABELS.pay}[ \u00A0][\\d \u00A0]+[ \u00A0]sat \\(\\$[\\d,]+\\.\\d{2}\\)(?:, incl\\. .+)?$`,
+      'u'
+    ),
     {
       timeout: 30_000,
     }
   );
   const youPayText = (await youPay.textContent()) ?? '';
-  expect(youPayText).toMatch(/^You pay[ \u00A0]/u);
+  expect(youPayText).toMatch(new RegExp(`^${COST_LINE_LABELS.pay}[ \u00A0]`, 'u'));
   const [totalSats, totalUsd] = parseAmount(
-    youPayText.slice('You pay '.length).replace(/, incl\. .+$/u, '')
+    youPayText.slice(`${COST_LINE_LABELS.pay} `.length).replace(/, incl\. .+$/u, '')
   );
   expect(totalUsd).toBe(usdAtFixturePrice(totalSats));
   await expect(page.getByTestId('cat21-confirmation-approve')).toHaveText(
@@ -325,8 +328,14 @@ export async function expectCostLine(
 
   // Open Details unless it is open already (a pick can leave it open).
   const toggle = page.getByTestId('cat21-cost-details-toggle');
+  await expect(toggle).toHaveText(COST_LINE_LABELS.details);
+  await expect(page.getByRole('button', { name: COST_LINE_LABELS.payDetailsAria })).toHaveAttribute(
+    'data-testid',
+    'cat21-cost-details-toggle'
+  );
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
   await expect(page.getByTestId('cat21-cost-details')).toBeVisible();
+  await expect(page.getByRole('table', { name: COST_LINE_LABELS.payDetailsAria })).toBeVisible();
   let sum = 0;
   for (const { testId, label } of parts) {
     await expect(page.getByTestId(`${testId}-label`)).toHaveText(label);
@@ -536,27 +545,32 @@ export async function expectCostLine(
 }
 
 /**
- * The line of a listing or an accept: what the person gets in sats and in the
+ * The line of a listing or an accept: what the person receives in sats and in the
  * fixture's dollar price, and no size (they pay nothing).
  */
 export async function expectProceedsLine(
   page: Page,
-  youGetSats: number,
+  youReceiveSats: number,
   /** The button's action, "List for" or "Accept for". */
   approveAction: string
 ): Promise<void> {
-  const youGet = page.getByTestId('cat21-proceeds-you-get');
-  await expect(youGet).toHaveText(
-    /^You get[ \u00A0][\d \u00A0]+[ \u00A0]sat \(\$[\d,]+\.\d{2}\)$/u,
+  const youReceive = page.getByTestId('cat21-proceeds-you-receive');
+  await expect(youReceive).toHaveText(
+    new RegExp(
+      `^${COST_LINE_LABELS.receive}[ \u00A0][\\d \u00A0]+[ \u00A0]sat \\(\\$[\\d,]+\\.\\d{2}\\)$`,
+      'u'
+    ),
     {
       timeout: 30_000,
     }
   );
-  const [sats, usd] = parseAmount(((await youGet.textContent()) ?? '').slice('You get '.length));
-  expect(sats).toBe(youGetSats);
+  const [sats, usd] = parseAmount(
+    ((await youReceive.textContent()) ?? '').slice(`${COST_LINE_LABELS.receive} `.length)
+  );
+  expect(sats).toBe(youReceiveSats);
   expect(usd).toBe(usdAtFixturePrice(sats));
   await expect(page.getByTestId('cat21-confirmation-approve')).toHaveText(
-    `${approveAction} ${youGetSats.toLocaleString('en-US').replace(/,/gu, ' ')} sat`
+    `${approveAction} ${youReceiveSats.toLocaleString('en-US').replace(/,/gu, ' ')} sat`
   );
   await expect(page.getByTestId('cat21-cost-vsize')).toHaveCount(0);
 }
@@ -569,7 +583,15 @@ export async function expectProceedsLine(
  * column with the sats whole on its first line.
  */
 export async function expectProceedsDetails(page: Page, catSats: number): Promise<void> {
-  await page.getByTestId('cat21-proceeds-details-toggle').click();
+  const toggle = page.getByTestId('cat21-proceeds-details-toggle');
+  await expect(toggle).toHaveText(COST_LINE_LABELS.details);
+  await expect(
+    page.getByRole('button', { name: COST_LINE_LABELS.receiveDetailsAria })
+  ).toHaveAttribute('data-testid', 'cat21-proceeds-details-toggle');
+  await toggle.click();
+  await expect(
+    page.getByRole('table', { name: COST_LINE_LABELS.receiveDetailsAria })
+  ).toBeVisible();
   await expect(page.getByTestId('cat21-proceeds-cat-sats-label')).toHaveText(
     LEDGER_LABELS.catSatsBack
   );

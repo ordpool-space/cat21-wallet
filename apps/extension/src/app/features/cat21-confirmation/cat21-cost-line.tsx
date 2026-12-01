@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { LEDGER_LABELS, NBSP, formatSats } from 'ordpool-sdk/core';
+import { COST_LINE_LABELS, LEDGER_LABELS, NBSP, formatSats } from 'ordpool-sdk/core';
 
 import {
   type CostLineModel,
@@ -40,7 +40,8 @@ export function Cat21CostLine({ model, fiat, onChangeCoin }: Cat21CostLineProps)
     <div className={styles.line} data-testid="cat21-cost-line">
       <div className={styles.totalRow}>
         <span className={styles.total} data-testid="cat21-cost-you-pay">
-          You pay{NBSP}
+          {COST_LINE_LABELS.pay}
+          {NBSP}
           {formatCostAmount(model.youPaySats, fiat(model.youPaySats))}
           {model.tip == null ? null : (
             <span title={model.tip.address} data-testid="cat21-cost-tip">
@@ -56,16 +57,17 @@ export function Cat21CostLine({ model, fiat, onChangeCoin }: Cat21CostLineProps)
         type="button"
         className={styles.toggle}
         aria-expanded={open}
+        aria-label={COST_LINE_LABELS.payDetailsAria}
         onClick={() => setOpen(!open)}
         data-testid="cat21-cost-details-toggle"
       >
-        Details
+        {COST_LINE_LABELS.details}
       </button>
       {open ? (
         <Cat21LedgerTable
           rows={ledger.rows}
           showFiat={ledger.showFiat}
-          ariaLabel="Cost details"
+          ariaLabel={COST_LINE_LABELS.payDetailsAria}
           testId="cat21-cost-details"
         >
           <div className={styles.wideRow} role="row" data-testid="cat21-cost-paid-from-row">

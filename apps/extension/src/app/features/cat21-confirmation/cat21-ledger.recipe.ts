@@ -8,7 +8,7 @@ import { sva } from 'leather-styles/css';
  *
  * - `line`, `totalRow`: the line and its first row, the total on the left and
  *   the size on the right edge.
- * - `total`: "You pay …" / "You get …", body size, medium weight.
+ * - `total`: "You pay …" / "You receive …" (`COST_LINE_LABELS`), body size, medium weight.
  * - `size`: the transaction's size in vB, small and muted.
  * - `toggle`: the "Details" disclosure, small.
  * - `table`, `row`: a grid of a label and an amount column, rows aligned on
