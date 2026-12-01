@@ -41,8 +41,10 @@ export interface Cat21ConfirmationCopy {
   paragraphs: string[];
   /**
    * Up to four summary rows ("Goes to: bc1q…", "Fee rate: 5 sat/vB").
-   * Renders as a definition list, monospaced value. Compact rows (amounts,
-   * fee, cat id) stay on one line.
+   * Renders as a definition list at body size (`cat21ConfirmationRows`): an
+   * `identifier` (a cat id, and every address) in the code face, an amount
+   * with its unit in the body face with tabular figures. Compact rows
+   * (amounts, fee, cat id) stay on one line.
    *
    * Addresses split by COMPARABILITY, which is what actually defends against
    * poisoning (§7.14 / §7.19):
@@ -57,7 +59,15 @@ export interface Cat21ConfirmationCopy {
    *     little; it renders truncated with `value`, and `reveal` holds the
    *     full grouped form shown on demand.
    */
-  rows: { label: string; value: string; verify?: boolean; reveal?: string; title?: string }[];
+  rows: {
+    label: string;
+    value: string;
+    /** A cat id or cat number: set in the identifier face like an address. */
+    identifier?: boolean;
+    verify?: boolean;
+    reveal?: string;
+    title?: string;
+  }[];
   /** Label on the "yes, do it" button. */
   approveButtonLabel: string;
   /** Label on the "no, cancel" button. */
@@ -113,7 +123,7 @@ function transferCopy(intent: Cat21TransferIntent): Cat21ConfirmationCopy {
       'The cat travels intact, on the same sats.',
     ],
     rows: [
-      { label: 'Cat', value: formatCatId(intent.catId), title: intent.catId },
+      { label: 'Cat', value: formatCatId(intent.catId), title: intent.catId, identifier: true },
       verifyAddressRow('Goes to', intent.recipient),
       { label: 'Fee rate', value: `${formatFeeRate(intent.feeRate)}${NBSP}sat/vB` },
     ],
@@ -130,7 +140,7 @@ function createOfferCopy(intent: Cat21CreateOfferIntent): Cat21ConfirmationCopy 
       'A buyer has to accept your price before the cat changes hands. You sign once to prove the cat is yours, then it appears on the marketplace; you can re-list at a new price or take it down any time.',
     ],
     rows: [
-      { label: 'Cat', value: formatCatId(intent.catId), title: intent.catId },
+      { label: 'Cat', value: formatCatId(intent.catId), title: intent.catId, identifier: true },
       { label: 'Price', value: formatSatAmount(intent.priceSats) },
       verifyAddressRow('Paid to', intent.paymentAddress),
     ],
@@ -147,7 +157,12 @@ function acceptOfferCopy(intent: Cat21AcceptOfferIntent): Cat21ConfirmationCopy 
       'It goes through right away, in one transaction.',
     ],
     rows: [
-      { label: 'Cat', value: formatCatId(intent.expectedCatId), title: intent.expectedCatId },
+      {
+        label: 'Cat',
+        value: formatCatId(intent.expectedCatId),
+        title: intent.expectedCatId,
+        identifier: true,
+      },
       // The price the listing asked. What the offer pays (it may pay more) is
       // the line's "You receive" under these rows.
       { label: 'Price', value: formatSatAmount(intent.expectedPriceSats) },
@@ -165,7 +180,7 @@ function buyCopy(intent: Cat21BuyIntent): Cat21ConfirmationCopy {
       'Your funds are committed to this bid now. Nothing moves until the seller accepts, and another buyer could outbid you first.',
     ],
     rows: [
-      { label: 'Cat', value: `#${intent.catNumber}` },
+      { label: 'Cat', value: `#${intent.catNumber}`, identifier: true },
       // The bid. What the buyer pays in all (bid, the cat's sats, the fee) is
       // the cost line's "You pay" under these rows.
       { label: 'Price', value: formatSatAmount(intent.bidSats) },

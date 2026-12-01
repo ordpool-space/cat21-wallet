@@ -25,7 +25,7 @@ import { sva } from 'leather-styles/css';
  *   leftover to the miners under the network fee), small and muted, the label
  *   indented one step.
  * - `wideRow`, `wideLabel`, `wideUnit`, `outpoint`, `link`: "Paid from"
- *   across the columns, small, the label muted; the outpoint (monospace) and
+ *   across the columns, small, the label muted; the outpoint (in the identifier face, Fira Code) and
  *   the "Change" link move below as one unit, flush right, when the row cannot
  *   hold them.
  */
@@ -143,7 +143,7 @@ export const cat21Ledger = sva({
       textStyle: 'caption.01',
     },
     outpoint: {
-      fontFamily: 'monospace',
+      fontFamily: "'Fira Code', monospace",
     },
     link: {
       textStyle: 'caption.01',

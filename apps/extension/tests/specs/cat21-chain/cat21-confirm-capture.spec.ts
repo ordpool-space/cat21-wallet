@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { test } from '../../fixtures/fixtures';
-import { expectProceedsLine } from './cost-line-expect';
+import { expectConfirmRowFaces, expectProceedsLine } from './cost-line-expect';
 import { readReceiveAddress } from './regtest-harness';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -123,6 +123,7 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
     // and this one captures the four cat-touching dialogs (whose funding preview
     // is not wired yet, so they render identically here).
     await shoot('transfer', ROUTE.transfer, { catId: CAT_ID, recipient: taproot, feeRate: 5 });
+    await expectConfirmRowFaces(page, { identifiers: ['cat', 'goes-to'], amounts: ['fee-rate'] });
     await shoot('create-offer', ROUTE.createOffer, {
       catId: CAT_ID,
       priceSats: PRICE_SATS,
@@ -132,12 +133,14 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
     // a placeholder offer, which acceptOffer would refuse, so it has no line;
     // the accept chain spec checks the line on a real offer.)
     await expectProceedsLine(page, PRICE_SATS, 'List for');
+    await expectConfirmRowFaces(page, { identifiers: ['cat', 'paid-to'], amounts: ['price'] });
     await shoot('accept-offer', ROUTE.acceptOffer, {
       offerPsbt: 'ab'.repeat(120),
       expectedCatId: CAT_ID,
       expectedPriceSats: PRICE_SATS,
       expectedSellerUtxo: { txid: 'a'.repeat(64), vout: 0 },
     });
+    await expectConfirmRowFaces(page, { identifiers: ['cat'], amounts: ['price'] });
     // Buy is the tallest dialog (four rows + two paragraphs) and carries both
     // the widest amount and a full seller address — the worst-case frame.
     await shoot('buy', ROUTE.buy, {
@@ -146,6 +149,10 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
       bidSats: BID_SATS,
       sellerPaymentAddress: taproot,
       feeRate: 5,
+    });
+    await expectConfirmRowFaces(page, {
+      identifiers: ['cat', "seller's-address"],
+      amounts: ['price', 'fee-rate'],
     });
 
     // Buy's seller address is a reveal row (offer-derived, non-comparable):
@@ -156,6 +163,10 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
     await revealBtn.waitFor({ state: 'visible' });
     await revealBtn.click();
     await page.getByTestId('cat21-confirmation-rows').waitFor({ state: 'visible' });
+    await expectConfirmRowFaces(page, {
+      identifiers: ['cat', "seller's-address"],
+      amounts: ['price', 'fee-rate'],
+    });
     await page.screenshot({ path: path.join(OUT_DIR, 'buy-revealed-popup-390.png') });
 
     // Finding #1 (focus): on a spending prompt, focus must never land on the

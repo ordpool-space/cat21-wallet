@@ -1,6 +1,8 @@
 import { type Locator, type Page, expect } from '@playwright/test';
 import { COST_LINE_LABELS, LEDGER_LABELS } from 'ordpool-sdk/core';
 
+import { getWebTextVariants } from '@leather.io/tokens';
+
 /**
  * The BTC price in the captured ordpool answer the live-net fixture serves
  * (tests/fixtures/live-net/api.ordpool.space-GET-exact-6d1ff313a8b1.json).
@@ -256,6 +258,68 @@ async function renderedFonts(page: Page, testId: string): Promise<string> {
 }
 
 /**
+ * The summary rows above the line (FORM-CONCEPT "Three sizes", "Identifiers"):
+ * every value at body size; an identifier (cat id or number, an address) drawn
+ * in Fira Code, an amount in the body face, the face of the intro sentence
+ * (body.02 too). No value carries the generic `monospace` family alone, which
+ * Chrome draws at 13/16 of an inherited size in whatever face the system has.
+ */
+export async function expectConfirmRowFaces(
+  page: Page,
+  rows: { identifiers: [string, ...string[]]; amounts: string[] }
+): Promise<void> {
+  // body.02's size in @leather.io/tokens, in rem, resolved against the root.
+  const bodyRem = parseFloat(String(getWebTextVariants()['body.02'].value.fontSize));
+  const bodyPx = await page.evaluate(
+    rem => `${parseFloat(getComputedStyle(document.documentElement).fontSize) * rem}px`,
+    bodyRem
+  );
+  const bodyFace = await renderedFonts(page, 'cat21-confirmation-intro');
+  expect(bodyFace).not.toBe('');
+  expect(bodyFace).not.toContain('Fira Code');
+
+  /** What is wrong with one row value's face, or nothing. */
+  async function faceViolations(row: string, face: 'identifier' | 'amount'): Promise<string[]> {
+    const testId = `cat21-confirmation-row-${row}`;
+    const style = await page.getByTestId(testId).evaluate(el => ({
+      size: getComputedStyle(el).fontSize,
+      family: getComputedStyle(el).fontFamily.trim(),
+    }));
+    const rendered = await renderedFonts(page, testId);
+    const violations: string[] = [];
+    if (style.size !== bodyPx) violations.push(`${row}: size ${style.size}, not ${bodyPx}`);
+    if (style.family === 'monospace') violations.push(`${row}: bare monospace`);
+    if (face === 'identifier' && !rendered.includes('Fira Code')) {
+      violations.push(`${row}: drawn in ${rendered}, not Fira Code`);
+    }
+    if (face === 'amount' && rendered !== bodyFace) {
+      violations.push(`${row}: drawn in ${rendered}, not ${bodyFace}`);
+    }
+    return violations;
+  }
+
+  for (const row of rows.identifiers) expect(await faceViolations(row, 'identifier')).toEqual([]);
+  for (const row of rows.amounts) expect(await faceViolations(row, 'amount')).toEqual([]);
+
+  // The check can fail: an identifier set the old way (the bare generic
+  // family at an inherited size) is named for its size and its face.
+  const [first] = rows.identifiers;
+  const value = page.getByTestId(`cat21-confirmation-row-${first}`);
+  await value.evaluate((el: HTMLElement) => {
+    el.style.fontFamily = 'monospace';
+    el.style.fontSize = 'inherit';
+  });
+  const broken = await faceViolations(first, 'identifier');
+  expect(broken.some(v => v.includes(': size '))).toBe(true);
+  expect(broken).toContain(`${first}: bare monospace`);
+  expect(broken.some(v => v.includes('not Fira Code'))).toBe(true);
+  await value.evaluate((el: HTMLElement) => {
+    el.style.fontFamily = '';
+    el.style.fontSize = '';
+  });
+}
+
+/**
  * The cost line's type sizes (FORM-CONCEPT "Three sizes"): the total, ledger
  * labels and sat amounts in one size, body; the fiat amount under the sats,
  * the vB size, "Details" and "Paid from" in one smaller size, small.
@@ -395,6 +459,8 @@ export async function expectCostLine(
   expect(parseFloat(sizes.small[0])).toBeLessThan(parseFloat(sizes.body[0]));
   // One element, one font: the sats and the fiat value draw with the font of
   // their label.
+  // The outpoint is an identifier: Fira Code, like the rows above the line.
+  expect(await renderedFonts(page, 'cat21-cost-paid-from'), 'outpoint face').toContain('Fira Code');
   const labelFont = await renderedFonts(page, 'cat21-cost-part-fee-label');
   expect(labelFont).not.toBe('');
   expect(await renderedFonts(page, 'cat21-cost-part-fee'), 'sat amount font').toBe(labelFont);

@@ -66,6 +66,7 @@ describe('makeCat21ConfirmationCopy', () => {
         label: 'Cat',
         value: '98316dcb…i0',
         title: '98316dcb21daaa221865208fe0323616ee6dd84e6020b78bc6908e914ac03892i0',
+        identifier: true,
       });
       expect(copy.rows[1]).toEqual({
         label: 'Goes to',
@@ -103,7 +104,12 @@ describe('makeCat21ConfirmationCopy', () => {
       });
       expect(copy.title).toBe('List your cat for sale');
       expect(copy.approveButtonLabel).toBe('List cat');
-      expect(copy.rows[0]).toEqual({ label: 'Cat', value: 'aaa…i0', title: 'aaai0' });
+      expect(copy.rows[0]).toEqual({
+        label: 'Cat',
+        value: 'aaa…i0',
+        title: 'aaai0',
+        identifier: true,
+      });
       expect(copy.rows[1]).toEqual({ label: 'Price', value: '21\u00A0000\u00A0sat' });
       expect(copy.rows[2]).toEqual({
         label: 'Paid to',
@@ -137,7 +143,7 @@ describe('makeCat21ConfirmationCopy', () => {
       expect(copy.rejectButtonLabel).toBe('Reject offer');
       // The user's decision input is the money they receive, not a byte count.
       expect(copy.rows).toEqual([
-        { label: 'Cat', value: 'cat-bein…i3', title: 'cat-being-soldi3' },
+        { label: 'Cat', value: 'cat-bein…i3', title: 'cat-being-soldi3', identifier: true },
         { label: 'Price', value: '21\u00A0000\u00A0sat' },
       ]);
     });
@@ -156,7 +162,7 @@ describe('makeCat21ConfirmationCopy', () => {
       expect(copy.title).toBe('Bid on Cat\u00A0#42');
       expect(copy.approveButtonLabel).toBe('Place bid');
       expect(copy.rows).toEqual([
-        { label: 'Cat', value: '#42' },
+        { label: 'Cat', value: '#42', identifier: true },
         { label: 'Price', value: '50\u00A0000\u00A0sat' },
         // Seller payout arrived from the offer: truncated by default, full
         // grouped form on demand (the person has nothing to compare it to).
@@ -204,6 +210,55 @@ describe('makeCat21ConfirmationCopy', () => {
       expect(first.endsWith('.')).toBe(true);
       expect(first.slice(0, -1)).not.toMatch(/[.!?] /u);
     }
+  });
+
+  it('marks the cat row as an identifier in every action, and no amount row', () => {
+    // The dialog sets an identifier (cat id, cat number, address) in the code
+    // face and an amount in the body face with tabular figures, so which row
+    // is which is part of the copy (FORM-CONCEPT "Identifiers").
+    const ADDR = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
+    const CAT = 'aaai0';
+    const all = {
+      transfer: makeCat21ConfirmationCopy({
+        catId: CAT,
+        recipient: ADDR,
+        feeRate: 5,
+        mode: 'manual',
+      }),
+      list: makeCat21ConfirmationCopy({
+        catId: CAT,
+        priceSats: 21_000,
+        paymentAddress: ADDR,
+        mode: 'manual',
+      }),
+      accept: makeCat21ConfirmationCopy({
+        offerPsbt: 'aabbcc',
+        expectedCatId: CAT,
+        expectedPriceSats: 21_000,
+        expectedSellerUtxo: { txid: 'a'.repeat(64), vout: 0 },
+        mode: 'manual',
+      }),
+      bid: makeCat21ConfirmationCopy({
+        catId: CAT,
+        catNumber: 7,
+        bidSats: 50_000,
+        sellerPaymentAddress: ADDR,
+        feeRate: 5,
+        mode: 'manual',
+      }),
+    };
+    const kinds = Object.fromEntries(
+      Object.entries(all).map(([action, copy]) => [
+        action,
+        copy.rows.map(r => `${r.label}:${r.identifier === true ? 'identifier' : 'other'}`),
+      ])
+    );
+    expect(kinds).toEqual({
+      transfer: ['Cat:identifier', 'Goes to:other', 'Fee rate:other'],
+      list: ['Cat:identifier', 'Price:other', 'Paid to:other'],
+      accept: ['Cat:identifier', 'Price:other'],
+      bid: ['Cat:identifier', 'Price:other', "Seller's address:other", 'Fee rate:other'],
+    });
   });
 
   describe('money direction is correct where money moves', () => {

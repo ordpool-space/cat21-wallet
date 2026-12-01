@@ -8,6 +8,7 @@ import { ErrorLabel } from '@app/components/error-label';
 import { ButtonRow, Content } from '@app/components/layout';
 
 import type { Cat21ConfirmationCopy } from './cat21-confirmation-copy';
+import { cat21ConfirmationRows } from './cat21-confirmation-rows.recipe';
 
 /**
  * A counterparty address (buy's seller payout) that arrived from an offer.
@@ -23,23 +24,19 @@ function RevealAddressRow(props: {
 }) {
   const { label, truncated, full, testId } = props;
   const [shown, setShown] = useState(false);
+  const values = cat21ConfirmationRows();
   return (
     <Flex direction="column" gap="space.01">
       <styled.span textStyle="label.02" color="ink.text-subdued">
         {label}
       </styled.span>
       {shown ? (
-        <styled.span
-          textStyle="mono.02"
-          fontFamily="monospace"
-          wordBreak="break-word"
-          data-testid={testId}
-        >
+        <styled.span className={values.identifier} wordBreak="break-word" data-testid={testId}>
           {full}
         </styled.span>
       ) : (
         <Flex justifyContent="space-between" gap="space.04" alignItems="baseline">
-          <styled.span textStyle="mono.02" fontFamily="monospace" data-testid={testId}>
+          <styled.span className={values.identifier} data-testid={testId}>
             {truncated}
           </styled.span>
           <styled.button
@@ -168,6 +165,7 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
     submitErrorTitle,
     requestedByAgent,
   } = props;
+  const rowValues = cat21ConfirmationRows();
   return (
     <Content>
       <Flex direction="column" gap="space.05" px="space.05">
@@ -220,8 +218,7 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
                     {row.label}
                   </styled.span>
                   <styled.span
-                    textStyle="mono.02"
-                    fontFamily="monospace"
+                    className={rowValues.identifier}
                     wordBreak="break-word"
                     data-testid={testId}
                   >
@@ -249,8 +246,7 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
                   {row.label}
                 </styled.span>
                 <styled.span
-                  textStyle="mono.02"
-                  fontFamily="monospace"
+                  className={row.identifier ? rowValues.identifier : rowValues.amount}
                   textAlign="right"
                   title={row.title}
                   data-testid={testId}
