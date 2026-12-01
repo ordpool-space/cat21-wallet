@@ -186,9 +186,10 @@ function Cat21ConfirmRoute() {
   // (`useFreshFundingUtxos`), so it never funds from a set cached before the
   // account's last broadcast.
   const fundingUtxos = useFreshFundingUtxos();
-  // What an inbound offer pays, as acceptOffer validates it (null for every
-  // other action, or an offer it would refuse).
-  const acceptProceedsSats = useMemo(
+  // What an inbound offer pays and the seller input it pays back, as
+  // acceptOffer validates it (null for every other action, or an offer it
+  // would refuse).
+  const acceptOfferProceeds = useMemo(
     () =>
       intent != null && 'expectedPriceSats' in intent
         ? new Cat21RpcService(deps).acceptOfferProceeds(intent)
@@ -572,11 +573,13 @@ function Cat21ConfirmRoute() {
   // What the person pays and the size, from the same preview, in sats and in
   // the wallet's BTC price (no price: sats only).
   const costLineModel = describeCostLine(intent, fundingState);
-  // A listing or an accept pays the person; their line says what they get.
+  // A listing or an accept pays the person; their line says what they
+  // receive. A listing's seller input is the cat's coin, the value
+  // `resolveCatUtxo` builds the listing on (the same cached /cat/<id>).
   const proceedsModel = describeProceedsLine(
     intent,
     catQuery.data?.value ?? null,
-    acceptProceedsSats
+    acceptOfferProceeds
   );
   function renderCostLine() {
     if (costLineModel != null) {

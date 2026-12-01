@@ -9,6 +9,7 @@ import {
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 
 import type { Cat21OfferValidation } from './builders/accept-offer-validator';
+import { validateBuyOfferPsbtWithSdk } from './builders/validate-buy-offer-psbt';
 import {
   BroadcastResult,
   Cat21AccountContext,
@@ -220,6 +221,7 @@ function makeDeps(overrides: Partial<Cat21RpcDeps> = {}): SpyDeps {
         ok: true,
         pricePaidSats: 100_000,
         postageSats: 546,
+        sellerInputValueSats: 546,
         buyerAddresses: [OFFER_BUYER],
       })
     ),
@@ -1390,13 +1392,14 @@ describe('Cat21RpcService.acceptOffer', () => {
     service = new Cat21RpcService(deps);
   });
 
-  describe('acceptOfferProceeds: what the dialog says the person gets', () => {
-    function validatorPaying(pricePaidSats: number) {
+  describe('acceptOfferProceeds: what the dialog says the person receives', () => {
+    function validatorPaying(pricePaidSats: number, postageSats = 546, sellerInputValueSats = 546) {
       return vi.fn(
         (): Cat21OfferValidation => ({
           ok: true,
           pricePaidSats,
-          postageSats: 546,
+          postageSats,
+          sellerInputValueSats,
           buyerAddresses: [OFFER_BUYER],
         })
       );
@@ -1405,9 +1408,56 @@ describe('Cat21RpcService.acceptOffer', () => {
     it('is what the offer pays, more than the floor when it pays more', () => {
       const floor = makeAcceptOfferIntent().expectedPriceSats;
       deps = makeDeps({ validateBuyOfferPsbt: validatorPaying(floor + 20_000) });
-      expect(new Cat21RpcService(deps).acceptOfferProceeds(makeAcceptOfferIntent())).toBe(
-        floor + 20_000
-      );
+      expect(new Cat21RpcService(deps).acceptOfferProceeds(makeAcceptOfferIntent())).toEqual({
+        pricePaidSats: floor + 20_000,
+        sellerInputValueSats: 546,
+      });
+    });
+
+    it("pays back the seller input's value, not output 0's, when the two differ", () => {
+      // Output 0 (where the cat lands for the buyer) holds 400, the seller's
+      // coin 546; output 1 pays the price plus the 546.
+      const floor = makeAcceptOfferIntent().expectedPriceSats;
+      deps = makeDeps({ validateBuyOfferPsbt: validatorPaying(floor, 400, 546) });
+      expect(new Cat21RpcService(deps).acceptOfferProceeds(makeAcceptOfferIntent())).toEqual({
+        pricePaidSats: floor,
+        sellerInputValueSats: 546,
+      });
+    });
+
+    it('SEAM, real SDK validator: an offer landing the cat on 400 sats pays back the 546-sat seller coin', () => {
+      // Load-bearing: the only test that runs acceptOfferProceeds against the
+      // real validator, so a service handing on output 0 (postageSats) as the
+      // seller input is caught on a real offer, not only on a stub.
+      const sellerUtxo = { txid: 'fe'.repeat(32), vout: 0 };
+      const price = 100_000;
+      const tx = new btc.Transaction({ lockTime: 21, allowUnknownInputs: true });
+      tx.addInput({
+        txid: sellerUtxo.txid,
+        index: sellerUtxo.vout,
+        witnessUtxo: { script: p2wpkhAccount.script, amount: 546n },
+      });
+      tx.addInput({
+        txid: 'ab'.repeat(32),
+        index: 1,
+        witnessUtxo: { script: p2wpkhMainnet.script, amount: 200_000n },
+      });
+      tx.addOutputAddress(p2wpkhMainnet.address!, 400n, btc.NETWORK);
+      tx.addOutputAddress(ACCOUNT_PAYMENT_ADDR, BigInt(price) + 546n, btc.NETWORK);
+      // The buyer's finalised input, set last: a finalised input freezes the outputs.
+      tx.updateInput(1, {
+        finalScriptWitness: [new Uint8Array([0x30, 0x01]), new Uint8Array(33)],
+      });
+      deps = makeDeps({ validateBuyOfferPsbt: validateBuyOfferPsbtWithSdk });
+      const intent = makeAcceptOfferIntent({
+        offerPsbt: hex.encode(tx.toPSBT()),
+        expectedPriceSats: price,
+        expectedSellerUtxo: sellerUtxo,
+      });
+      expect(new Cat21RpcService(deps).acceptOfferProceeds(intent)).toEqual({
+        pricePaidSats: price,
+        sellerInputValueSats: 546,
+      });
     });
 
     it('is null for an offer acceptOffer refuses: one that pays less, or one the SDK rejects', () => {
@@ -1433,6 +1483,7 @@ describe('Cat21RpcService.acceptOffer', () => {
             ok: true,
             pricePaidSats: 100_000,
             postageSats: 546,
+            sellerInputValueSats: 546,
             buyerAddresses: ['buyer-landing-address', 'buyer-change-address'],
           })
         ),
@@ -1613,6 +1664,7 @@ describe('Cat21RpcService.acceptOffer', () => {
             ok: true,
             pricePaidSats: 90_000,
             postageSats: 546,
+            sellerInputValueSats: 546,
             buyerAddresses: [OFFER_BUYER],
           })
         ),
@@ -1663,6 +1715,7 @@ describe('Cat21RpcService.acceptOffer', () => {
               ok: true,
               pricePaidSats: 90_000,
               postageSats: 546,
+              sellerInputValueSats: 546,
               buyerAddresses: [OFFER_BUYER],
             })
           ),
@@ -1695,6 +1748,7 @@ describe('Cat21RpcService.acceptOffer', () => {
             ok: true,
             pricePaidSats: 110_000,
             postageSats: 546,
+            sellerInputValueSats: 546,
             buyerAddresses: [OFFER_BUYER],
           })
         ),

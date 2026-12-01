@@ -16,7 +16,7 @@ interface Cat21ProceedsLineProps {
  * The line of a listing or an accept (FORM-CONCEPT "Cost line"): what the
  * person receives, in sats and fiat, and no size, since they pay nothing; behind
  * "Details" the ledger table (`Cat21LedgerTable`, `cat21Ledger`) with the
- * cat's sats, which come back with the price.
+ * price and the cat's sats, which come back with it.
  */
 export function Cat21ProceedsLine({ model, fiat }: Cat21ProceedsLineProps) {
   const [open, setOpen] = useState(false);
@@ -27,7 +27,7 @@ export function Cat21ProceedsLine({ model, fiat }: Cat21ProceedsLineProps) {
       <span className={styles.total} data-testid="cat21-proceeds-you-receive">
         {COST_LINE_LABELS.receive}
         {NBSP}
-        {formatCostAmount(model.youReceiveSats, fiat(model.youReceiveSats))}
+        {formatCostAmount(model.totalSats, fiat(model.totalSats))}
       </span>
       {ledger.rows.length === 0 ? null : (
         <>

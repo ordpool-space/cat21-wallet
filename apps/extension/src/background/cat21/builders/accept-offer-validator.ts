@@ -5,8 +5,8 @@ import type { Cat21AcceptOfferIntent } from '../types';
 /**
  * The SDK's offer-validation result, used as-is so the union stays in
  * lockstep with the SDK (rejection reasons, and on success `pricePaidSats`,
- * `postageSats` and `buyerAddresses`, the parties the policy allowlist
- * checks). Imported as a type from `ordpool-sdk/core`, so nothing is bundled.
+ * `postageSats`, `sellerInputValueSats` and `buyerAddresses`, the parties the
+ * policy allowlist checks). Imported as a type from `ordpool-sdk/core`, so nothing is bundled.
  */
 export type Cat21OfferValidation = SdkCat21OfferValidation;
 

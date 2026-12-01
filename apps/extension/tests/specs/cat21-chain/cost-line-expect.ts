@@ -651,7 +651,7 @@ export async function expectCostLine(
     el.style.width = '';
   });
   expect(await clippedLabels(ledger)).toEqual([]);
-  await expect(page.getByTestId('cat21-cost-change-coin')).toBeVisible();
+  await expect(page.getByTestId('cat21-cost-change-coin')).toHaveText(COST_LINE_LABELS.changeCoin);
 }
 
 /**
@@ -686,13 +686,18 @@ export async function expectProceedsLine(
 }
 
 /**
- * The Details table of a listing or an accept: one row,
- * `LEDGER_LABELS.catSatsBack`, with the cat's sats and their fiat value, the
+ * The Details table of a listing or an accept: the SDK's rows,
+ * `LEDGER_LABELS.price` with the price, then `LEDGER_LABELS.catSatsBack` with
+ * the seller coin's sats, each with its fiat value; the
  * numbers on the table's right edge (red when they stop 4 px short), the fiat
  * value under the sats, and the label wrapping between words in a 200 px
  * column with the sats whole on its first line.
  */
-export async function expectProceedsDetails(page: Page, catSats: number): Promise<void> {
+export async function expectProceedsDetails(
+  page: Page,
+  priceSats: number,
+  catSats: number
+): Promise<void> {
   const toggle = page.getByTestId('cat21-proceeds-details-toggle');
   await expect(toggle).toHaveText(COST_LINE_LABELS.details);
   await expect(
@@ -702,6 +707,8 @@ export async function expectProceedsDetails(page: Page, catSats: number): Promis
   await expect(
     page.getByRole('table', { name: COST_LINE_LABELS.receiveDetailsAria })
   ).toBeVisible();
+  await expect(page.getByTestId('cat21-proceeds-price-label')).toHaveText(LEDGER_LABELS.price);
+  expect(await expectLedgerCells(page, 'cat21-proceeds-price')).toBe(priceSats);
   await expect(page.getByTestId('cat21-proceeds-cat-sats-label')).toHaveText(
     LEDGER_LABELS.catSatsBack
   );

@@ -288,14 +288,26 @@ describe('the leftover to the miners', () => {
 });
 
 describe('proceedsLedger', () => {
-  it("has one row for the cat's sats back to the seller, with sat and fiat cells", () => {
-    const ledger = proceedsLedger(
-      { youReceiveSats: 50_000, catSats: 546 },
-      fiatAtPrice(usdPrice(65_000))
-    );
-    expect(ledger).toEqual({
+  const PROCEEDS = {
+    totalSats: 50_000,
+    rows: [
+      { label: LEDGER_LABELS.price, sats: 50_000 },
+      { label: LEDGER_LABELS.catSatsBack, sats: 546, back: true as const },
+    ],
+  };
+
+  it("has the price, then the cat's sats back to the seller, with sat and fiat cells", () => {
+    expect(proceedsLedger(PROCEEDS, fiatAtPrice(usdPrice(65_000)))).toEqual({
       showFiat: true,
       rows: [
+        {
+          label: LEDGER_LABELS.price,
+          sat: formatSatAmount(50_000),
+          fiat: formatFiatAmount(50_000, 65_000, { currency: 'USD' }),
+          testId: 'cat21-proceeds-price',
+          title: undefined,
+          sub: false,
+        },
         {
           label: LEDGER_LABELS.catSatsBack,
           sat: formatSatAmount(546),
@@ -308,12 +320,18 @@ describe('proceedsLedger', () => {
     });
   });
 
-  it('drops the fiat column without a price and has no row while the cat is unknown', () => {
-    expect(
-      proceedsLedger({ youReceiveSats: 50_000, catSats: 546 }, fiatAtPrice(usdPrice(0)))
-    ).toEqual({
+  it('drops the fiat column without a price', () => {
+    expect(proceedsLedger(PROCEEDS, fiatAtPrice(usdPrice(0)))).toEqual({
       showFiat: false,
       rows: [
+        {
+          label: LEDGER_LABELS.price,
+          sat: formatSatAmount(50_000),
+          fiat: null,
+          testId: 'cat21-proceeds-price',
+          title: undefined,
+          sub: false,
+        },
         {
           label: LEDGER_LABELS.catSatsBack,
           sat: formatSatAmount(546),
@@ -324,42 +342,52 @@ describe('proceedsLedger', () => {
         },
       ],
     });
-    expect(
-      proceedsLedger({ youReceiveSats: 50_000, catSats: null }, fiatAtPrice(usdPrice(0))).rows
-    ).toEqual([]);
   });
 });
 
 describe('describeProceedsLine', () => {
   const CAT_ID = `${'01'.repeat(32)}i0`;
+  const ACCEPT = {
+    offerPsbt: 'aabb',
+    expectedCatId: CAT_ID,
+    expectedPriceSats: 21_000,
+    expectedSellerUtxo: { txid: 'aa'.repeat(32), vout: 0 },
+  };
 
-  it('a listing gets the price the person sets, and the cat’s own sats back', () => {
+  it('a listing gets the price the person sets, and the cat’s own coin back with it', () => {
     const listing = { catId: CAT_ID, priceSats: 50_000, paymentAddress: ADDR };
     expect(describeProceedsLine(listing, 546, null)).toEqual({
-      youReceiveSats: 50_000,
-      catSats: 546,
+      totalSats: 50_000,
+      rows: [
+        { label: LEDGER_LABELS.price, sats: 50_000 },
+        { label: LEDGER_LABELS.catSatsBack, sats: 546, back: true },
+      ],
     });
+    // No line while the coin's value is unknown: no number is guessed.
+    expect(describeProceedsLine(listing, null, null)).toBeNull();
   });
 
-  it('an accept gets what the offer pays, which may be more than the floor', () => {
-    const accept = {
-      offerPsbt: 'aabb',
-      expectedCatId: CAT_ID,
-      expectedPriceSats: 21_000,
-      expectedSellerUtxo: { txid: 'aa'.repeat(32), vout: 0 },
-    };
-    // The offer pays 21 500 against a 21 000 floor; the line says 21 500.
-    expect(describeProceedsLine(accept, 9_000, 21_500)).toEqual({
-      youReceiveSats: 21_500,
-      catSats: 9_000,
+  it('an accept gets what the offer pays, and the seller input the offer names', () => {
+    // The offer pays 21 500 against a 21 000 floor, and its seller input holds
+    // 546; the cat index's 9 000 for the cat is not what this offer pays back.
+    expect(
+      describeProceedsLine(ACCEPT, 9_000, { pricePaidSats: 21_500, sellerInputValueSats: 546 })
+    ).toEqual({
+      totalSats: 21_500,
+      rows: [
+        { label: LEDGER_LABELS.price, sats: 21_500 },
+        { label: LEDGER_LABELS.catSatsBack, sats: 546, back: true },
+      ],
     });
     // An offer acceptOffer would refuse (or not read yet) has no line.
-    expect(describeProceedsLine(accept, 9_000, null)).toBeNull();
+    expect(describeProceedsLine(ACCEPT, 9_000, null)).toBeNull();
   });
 
   it('has no line for an action the person pays for', () => {
     expect(describeProceedsLine(MINT, null, null)).toBeNull();
-    expect(describeProceedsLine(TRANSFER, 546, 1_000)).toBeNull();
+    expect(
+      describeProceedsLine(TRANSFER, 546, { pricePaidSats: 1_000, sellerInputValueSats: 546 })
+    ).toBeNull();
   });
 });
 
@@ -405,18 +433,17 @@ describe('approveLabelWithAmount', () => {
     expect(approveLabelWithAmount(bid, line, null)).toBe('Place bid for 1\u00A0311\u00A0sat');
   });
 
-  it('names the action and what the person gets', () => {
+  it('names the action and what the person receives', () => {
     const listing = { catId: CAT_ID, priceSats: 50_000, paymentAddress: ADDR };
-    expect(approveLabelWithAmount(listing, null, { youReceiveSats: 50_000, catSats: 546 })).toBe(
-      'List for 50\u00A0000\u00A0sat'
-    );
+    const listed = { totalSats: 50_000, rows: [] };
+    expect(approveLabelWithAmount(listing, null, listed)).toBe('List for 50\u00A0000\u00A0sat');
     const accept = {
       offerPsbt: 'aabb',
       expectedCatId: CAT_ID,
       expectedPriceSats: 21_000,
       expectedSellerUtxo: { txid: 'aa'.repeat(32), vout: 0 },
     };
-    expect(approveLabelWithAmount(accept, null, { youReceiveSats: 21_500, catSats: null })).toBe(
+    expect(approveLabelWithAmount(accept, null, { totalSats: 21_500, rows: [] })).toBe(
       'Accept for 21\u00A0500\u00A0sat'
     );
   });

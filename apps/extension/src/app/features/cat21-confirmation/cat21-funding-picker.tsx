@@ -1,5 +1,5 @@
 import { Flex, styled } from 'leather-styles/jsx';
-import { COIN_LIST_ARIA_LABEL, COIN_LIST_TITLE } from 'ordpool-sdk/core';
+import { COIN_LIST_ARIA_LABEL, COST_LINE_LABELS } from 'ordpool-sdk/core';
 
 import { Cat21CoinContentLine } from './cat21-coin-content-line';
 import type { FundingPickerModel, FundingPickerRow } from './cat21-funding-notice.model';
@@ -51,7 +51,7 @@ export function Cat21FundingPicker({ model, open, onPick, onScan }: Cat21Funding
             </styled.p>
           ) : null}
           <styled.span textStyle="label.02" data-testid="cat21-funding-picker-title">
-            {COIN_LIST_TITLE}
+            {COST_LINE_LABELS.payFromHeading}
           </styled.span>
           <Flex
             direction="column"

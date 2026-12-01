@@ -1,11 +1,10 @@
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
-import { toPaymentAddress, validateCat21BuyOfferPsbt } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
-import { walletNetworkToSdkNetwork } from '../cat21-rpc.service';
 import type { Cat21AcceptOfferIntent } from '../types';
 import { validateAcceptOffer } from './accept-offer-validator';
+import { validateBuyOfferPsbtWithSdk } from './validate-buy-offer-psbt';
 
 /**
  * SEAM test (audit T6, load-bearing: do not delete as redundant with the
@@ -83,15 +82,8 @@ function accept(lockTime: number) {
       expectedSellerPaymentAddress: addressOf(SELLER_PAYMENT),
       network: 'mainnet',
     },
-    // The production adapter (use-cat21-rpc-deps.ts), so the seam is the real one.
-    args =>
-      validateCat21BuyOfferPsbt({
-        psbt: args.psbt,
-        expectedSellerUtxo: args.expectedSellerUtxo,
-        floorPriceSats: args.floorPriceSats,
-        expectedSellerPaymentAddress: toPaymentAddress(args.expectedSellerPaymentAddress),
-        network: walletNetworkToSdkNetwork(args.network),
-      })
+    // The production adapter (use-cat21-rpc-deps.ts wires the same function).
+    validateBuyOfferPsbtWithSdk
   );
 }
 

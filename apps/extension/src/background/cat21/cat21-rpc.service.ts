@@ -7,6 +7,7 @@ import {
   CAT21_POSTAGE_SATS,
   Cat21GateResources,
   Cat21OfferValidation,
+  type Cat21OfferValidationResult,
   Cat21OperationGateConfig,
   Cat21TransferCatInput,
   type ContentScanPort,
@@ -310,6 +311,16 @@ interface Cat21PostBidArgs {
  * needs it. The dispatcher computes transport from the chrome.runtime
  * port object; the service does NOT trust the caller to declare it.
  */
+/**
+ * What an accepted offer pays the seller, as `acceptOffer` validates it: the
+ * price, and the value of the seller's input, the coin the cat sits on, which
+ * output 1 pays back with the price (`buildProceedsLedger` takes both).
+ */
+export type AcceptOfferProceeds = Pick<
+  Cat21OfferValidationResult,
+  'pricePaidSats' | 'sellerInputValueSats'
+>;
+
 export class Cat21RpcService {
   constructor(private readonly deps: Cat21RpcDeps) {}
 
@@ -850,11 +861,12 @@ export class Cat21RpcService {
   /**
    * What an inbound offer pays this account, as `acceptOffer` validates it
    * (the same gate and the same SDK validation), or null when acceptOffer
-   * would refuse the offer. An offer may pay more than the intent's floor, so
-   * this, not `expectedPriceSats`, is what the person gets. Reads only: no
-   * policy, no signing.
+   * would refuse the offer: the price it pays, which may be more than the
+   * intent's floor, and the value of the seller's input, the coin the cat sits
+   * on, which output 1 pays back with the price (`buildProceedsLedger` takes
+   * both). Reads only: no policy, no signing.
    */
-  acceptOfferProceeds(intent: Cat21AcceptOfferIntent): number | null {
+  acceptOfferProceeds(intent: Cat21AcceptOfferIntent): AcceptOfferProceeds | null {
     const gated = this.gatePipeline({ kind: 'accept_offer', intent });
     if ('result' in gated) return null;
     const validation = validateAcceptOffer(
@@ -866,7 +878,12 @@ export class Cat21RpcService {
       },
       this.deps.validateBuyOfferPsbt
     );
-    return validation.ok ? validation.pricePaidSats : null;
+    return validation.ok
+      ? {
+          pricePaidSats: validation.pricePaidSats,
+          sellerInputValueSats: validation.sellerInputValueSats,
+        }
+      : null;
   }
 
   /** The SDK gate alone, for a kind that resolves facts before the policy. */

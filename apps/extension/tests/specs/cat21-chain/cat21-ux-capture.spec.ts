@@ -560,8 +560,8 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
       paymentAddress: fundingAddress,
     });
     await expectProceedsLine(page, PRICE_SATS, 'List for');
-    // Details name the cat's own sats, which the sale pays back.
-    await expectProceedsDetails(page, catSats);
+    // Details name the price and the cat's own sats, which the sale pays back.
+    await expectProceedsDetails(page, PRICE_SATS, catSats);
     await shoot(page, 'confirm-listing-du-bekommst.png');
     await approveUntil(page, 'bazaar-publish-done');
     await shoot(page, 'erfolg-listing-veroeffentlicht.png');

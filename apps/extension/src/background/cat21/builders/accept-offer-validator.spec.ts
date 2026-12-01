@@ -33,6 +33,7 @@ describe('validateAcceptOffer', () => {
       ok: true,
       pricePaidSats: 100_000,
       postageSats: 546,
+      sellerInputValueSats: 546,
       buyerAddresses: [OFFER_BUYER],
     }));
     const psbt = new Uint8Array([0x70, 0x73, 0x62, 0x74, 0xff]);
@@ -59,6 +60,7 @@ describe('validateAcceptOffer', () => {
       ok: true,
       pricePaidSats: 75_000,
       postageSats: 546,
+      sellerInputValueSats: 546,
       buyerAddresses: [OFFER_BUYER],
     }));
     validateAcceptOffer(
@@ -75,7 +77,13 @@ describe('validateAcceptOffer', () => {
 
   it('returns the SDK ok-success verbatim when SDK accepts AND pricePaidSats equals expected', () => {
     function delegate(): Cat21OfferValidation {
-      return { ok: true, pricePaidSats: 100_000, postageSats: 546, buyerAddresses: [OFFER_BUYER] };
+      return {
+        ok: true,
+        pricePaidSats: 100_000,
+        postageSats: 546,
+        sellerInputValueSats: 546,
+        buyerAddresses: [OFFER_BUYER],
+      };
     }
     const result = validateAcceptOffer(
       {
@@ -90,6 +98,7 @@ describe('validateAcceptOffer', () => {
       ok: true,
       pricePaidSats: 100_000,
       postageSats: 546,
+      sellerInputValueSats: 546,
       buyerAddresses: [OFFER_BUYER],
     });
   });
@@ -99,7 +108,13 @@ describe('validateAcceptOffer', () => {
     // every byte, so the seller's signature can't be diverted; a higher
     // priceSats output just sends the seller more BTC.
     function delegate(): Cat21OfferValidation {
-      return { ok: true, pricePaidSats: 110_000, postageSats: 546, buyerAddresses: [OFFER_BUYER] };
+      return {
+        ok: true,
+        pricePaidSats: 110_000,
+        postageSats: 546,
+        sellerInputValueSats: 546,
+        buyerAddresses: [OFFER_BUYER],
+      };
     }
     const result = validateAcceptOffer(
       {
@@ -114,6 +129,7 @@ describe('validateAcceptOffer', () => {
       ok: true,
       pricePaidSats: 110_000,
       postageSats: 546,
+      sellerInputValueSats: 546,
       buyerAddresses: [OFFER_BUYER],
     });
   });
@@ -123,7 +139,13 @@ describe('validateAcceptOffer', () => {
     // (the wallet passed expectedPriceSats as floorPriceSats so SDK should
     // also catch this, but defence-in-depth here).
     function delegate(): Cat21OfferValidation {
-      return { ok: true, pricePaidSats: 90_000, postageSats: 546, buyerAddresses: [OFFER_BUYER] };
+      return {
+        ok: true,
+        pricePaidSats: 90_000,
+        postageSats: 546,
+        sellerInputValueSats: 546,
+        buyerAddresses: [OFFER_BUYER],
+      };
     }
     const result = validateAcceptOffer(
       {
@@ -170,6 +192,7 @@ describe('validateAcceptOffer', () => {
       ok: true,
       pricePaidSats: 100_000,
       postageSats: 546,
+      sellerInputValueSats: 546,
       buyerAddresses: [OFFER_BUYER],
     }));
     validateAcceptOffer(

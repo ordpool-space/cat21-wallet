@@ -144,7 +144,7 @@ test.describe('CAT-21 accept offer (regtest chain truth)', () => {
     // The dialog says what the offer pays, read from the offer itself, and
     // behind Details the cat's own sats, which come back with the price.
     await expectProceedsLine(page, PRICE_SATS, 'Accept for');
-    await expectProceedsDetails(page, catValue);
+    await expectProceedsDetails(page, PRICE_SATS, catValue);
     fs.mkdirSync(OUT_DIR, { recursive: true });
     await page.screenshot({
       path: path.join(OUT_DIR, 'confirm-accept-du-bekommst.png'),

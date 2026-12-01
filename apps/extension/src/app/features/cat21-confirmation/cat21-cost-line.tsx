@@ -88,7 +88,7 @@ export function Cat21CostLine({ model, fiat, onChangeCoin }: Cat21CostLineProps)
                 onClick={onChangeCoin}
                 data-testid="cat21-cost-change-coin"
               >
-                Change
+                {COST_LINE_LABELS.changeCoin}
               </button>
             </span>
           </div>

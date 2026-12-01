@@ -1,12 +1,15 @@
 import {
   CAT21_POSTAGE_SATS,
   LEDGER_LABELS,
+  type ProceedsLedger,
+  buildProceedsLedger,
   formatFiatAmount,
   formatSatAmount,
 } from 'ordpool-sdk/core';
 
 import type { Money } from '@leather.io/models';
 
+import type { AcceptOfferProceeds } from '@background/cat21/cat21-rpc.service';
 import type { Cat21Intent } from '@background/cat21/types';
 
 import { type FundingPreviewState, truncateMiddle } from './cat21-funding-notice.model';
@@ -216,25 +219,27 @@ export function costLedger(
   return ledger(entries, fiat, model.youPaySats);
 }
 
+/** A proceeds row's test id by the SDK label it carries, by position for any other. */
+function proceedsRowTestId(label: string, index: number): string {
+  if (label === LEDGER_LABELS.price) return 'cat21-proceeds-price';
+  if (label === LEDGER_LABELS.catSatsBack) return 'cat21-proceeds-cat-sats';
+  return `cat21-proceeds-row-${index}`;
+}
+
 /**
- * The Details table of a listing or an accept: the sats the cat sat on, which
- * the sale pays back with the price, once known.
+ * The Details table of a listing or an accept: the SDK's rows, the price and
+ * then the cat's sats that come back with it (`back`, not part of the total).
  */
 export function proceedsLedger(
   model: ProceedsLineModel,
   fiat: (sats: number) => string | null
 ): { rows: LedgerRow[]; showFiat: boolean } {
-  const entries: LedgerEntry[] =
-    model.catSats == null
-      ? []
-      : [
-          {
-            label: LEDGER_LABELS.catSatsBack,
-            sats: model.catSats,
-            testId: 'cat21-proceeds-cat-sats',
-          },
-        ];
-  return ledger(entries, fiat, model.youReceiveSats);
+  const entries: LedgerEntry[] = model.rows.map((row, index) => ({
+    label: row.label,
+    sats: row.sats,
+    testId: proceedsRowTestId(row.label, index),
+  }));
+  return ledger(entries, fiat, model.totalSats);
 }
 
 /**
@@ -255,28 +260,36 @@ export function formatCostAmount(sats: number, fiat: string | null): string {
 }
 
 /**
- * The line of a dialog in which the person pays nothing and is paid: a listing
- * (the price they set) and an accept (what the offer pays them, read from the
- * offer as `acceptOffer` validates it, `acceptProceedsSats`; null while that
- * is unknown or the offer would be refused, and then no line). No size: the
- * buyer builds and pays for the transaction. `catSats` is what the cat's own
- * UTXO holds, which the sale pays back to the seller with the price (ord's
- * offer: output 1 is the price plus that value); null while unknown.
+ * The line of a dialog in which the person pays nothing and is paid, a
+ * listing or an accept: the SDK's `buildProceedsLedger`, so the wallet shows
+ * the same total and rows as cat21.space. No size: the buyer builds and pays
+ * for the transaction.
  */
-export interface ProceedsLineModel {
-  youReceiveSats: number;
-  catSats: number | null;
-}
+export type ProceedsLineModel = ProceedsLedger;
 
+/**
+ * A listing: the price set, and the cat's own coin as the seller input of the
+ * sale (`catValueSats`, the value the listing is built on); no line while
+ * that value is unknown. An accept: the offer as validated, its seller input
+ * read from the offer itself; no line while unknown or when the offer would be
+ * refused.
+ */
 export function describeProceedsLine(
   intent: Cat21Intent | undefined,
-  catSats: number | null,
-  acceptProceedsSats: number | null
+  catValueSats: number | null,
+  acceptOffer: AcceptOfferProceeds | null
 ): ProceedsLineModel | null {
   if (intent == null) return null;
-  if ('priceSats' in intent) return { youReceiveSats: intent.priceSats, catSats };
+  if ('priceSats' in intent) {
+    return catValueSats == null
+      ? null
+      : buildProceedsLedger({
+          pricePaidSats: intent.priceSats,
+          sellerInputValueSats: catValueSats,
+        });
+  }
   if ('expectedPriceSats' in intent) {
-    return acceptProceedsSats == null ? null : { youReceiveSats: acceptProceedsSats, catSats };
+    return acceptOffer == null ? null : buildProceedsLedger(acceptOffer);
   }
   return null;
 }
@@ -294,9 +307,8 @@ export function approveLabelWithAmount(
 ): string | null {
   if (intent == null) return null;
   if (proceeds != null) {
-    if ('priceSats' in intent) return `List for ${formatSatAmount(proceeds.youReceiveSats)}`;
-    if ('expectedPriceSats' in intent)
-      return `Accept for ${formatSatAmount(proceeds.youReceiveSats)}`;
+    if ('priceSats' in intent) return `List for ${formatSatAmount(proceeds.totalSats)}`;
+    if ('expectedPriceSats' in intent) return `Accept for ${formatSatAmount(proceeds.totalSats)}`;
   }
   if (costLine == null) return null;
   if ('bidSats' in intent) return `Place bid for ${formatSatAmount(costLine.youPaySats)}`;

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   CAT21_POSTAGE_SATS,
+  COST_LINE_LABELS,
   LEDGER_LABELS,
   NBSP,
   feeSatsAtRate,
@@ -475,7 +476,9 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
 
     await expect(page.getByTestId('cat21-funding-picker-row')).toHaveCount(2);
     // Every card string is the SDK's coinCardView, rendered verbatim.
-    await expect(page.getByTestId('cat21-funding-picker-title')).toHaveText('Pay from');
+    await expect(page.getByTestId('cat21-funding-picker-title')).toHaveText(
+      COST_LINE_LABELS.payFromHeading
+    );
     const cleanRow = pickerRow(page, clean);
     await expect(cleanRow.getByTestId('cat21-funding-picker-recommended')).toHaveText(
       'Recommended'
