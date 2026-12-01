@@ -15,7 +15,6 @@ import {
   fundingPickerRuneNames,
   fundingPreviewCoin,
   isApproveBlocked,
-  noticeAssetParts,
   noticeBesideError,
   truncateMiddle,
   txidOfInscriptionId,
@@ -356,6 +355,7 @@ describe('describeFundingNotice', () => {
         text: 'Inscription abababab…abababi0',
         title: INSCRIPTION_ID,
         href: `https://ordpool.space/tx/${'ab'.repeat(32)}?artifact=${INSCRIPTION_ID}`,
+        parts: { label: 'Inscription', id: INSCRIPTION_ID, short: 'abababab…abababi0' },
       },
     ]);
     // Named, not blocked: the human may proceed after seeing it.
@@ -368,22 +368,20 @@ describe('describeFundingNotice', () => {
       assetNotice({ inscriptionIds: [INSCRIPTION_ID], runeNames: ['UNCOMMON•GOODS'] })
     );
     if (model.kind !== 'assets') throw new Error(`expected assets, got ${model.kind}`);
-    const parts = noticeAssetParts(model, MAINNET);
-    expect(parts.map(p => [p.label, p.id, p.short])).toEqual([
-      ['Inscription', INSCRIPTION_ID, 'abababab…abababi0'],
-      ['Rune UNCOMMON•GOODS, amount unknown', null, null],
+    const lines = fundingNoticeText(model, MAINNET)?.assetLines ?? [];
+    expect(lines.map(line => line.parts)).toEqual([
+      { label: 'Inscription', id: INSCRIPTION_ID, short: 'abababab…abababi0' },
+      { label: 'Rune UNCOMMON•GOODS, amount unknown', id: null, short: null },
     ]);
-    expect(parts.map(p => (p.short == null ? p.label : `${p.label} ${p.short}`))).toEqual(
-      fundingNoticeText(model, MAINNET)?.assetLines.map(line => line.text)
-    );
   });
 
   it('has no parts for a coin whose assets are not named', () => {
-    // An asset coin the scan could not name: the parts are empty, not guessed.
+    // An asset coin the scan could not name has no asset line, so nothing to
+    // set apart and no part guessed.
     const model = describeFundingNotice(assetNotice({}));
     expect(model.kind).toBe('assets');
     if (model.kind !== 'assets') throw new Error(`expected assets, got ${model.kind}`);
-    expect(noticeAssetParts(model, MAINNET)).toEqual([]);
+    expect(fundingNoticeText(model, MAINNET)?.assetLines).toEqual([]);
   });
 
   it('pins the asset-notice wording: the assets leave the coin, to the payee, the change or the miners', () => {
@@ -413,6 +411,7 @@ describe('describeFundingNotice', () => {
         text: 'Rune UNCOMMON•GOODS 1000.5\u00A0⧉',
         title: 'Rune UNCOMMON•GOODS 1000.5\u00A0⧉',
         href: `https://ordpool.space/tx/${'ee'.repeat(32)}?artifact=UNCOMMON%E2%80%A2GOODS`,
+        parts: { label: 'Rune UNCOMMON•GOODS 1000.5\u00A0⧉', id: null, short: null },
       },
     ]);
   });
@@ -425,6 +424,7 @@ describe('describeFundingNotice', () => {
         text: 'Rune UNCOMMON•GOODS, amount unknown',
         title: 'Rune UNCOMMON•GOODS, amount unknown',
         href: null,
+        parts: { label: 'Rune UNCOMMON•GOODS, amount unknown', id: null, short: null },
       },
     ]);
   });
@@ -435,7 +435,12 @@ describe('describeFundingNotice', () => {
     );
     if (model.kind !== 'assets') throw new Error('expected assets');
     expect(fundingNoticeText(model, MAINNET)?.assetLines).toEqual([
-      { text: 'Cat\u00A0#1234', title: CAT_ID, href: 'https://cat21.space/cat/1234' },
+      {
+        text: 'Cat\u00A0#1234',
+        title: CAT_ID,
+        href: 'https://cat21.space/cat/1234',
+        parts: { label: 'Cat\u00A0#1234', id: null, short: null },
+      },
     ]);
   });
 
@@ -449,6 +454,7 @@ describe('describeFundingNotice', () => {
       text: 'Cat cdcdcdcd…cdcdcdi0',
       title: CAT_ID,
       href: `https://ordpool.space/tx/${'cd'.repeat(32)}?artifact=${CAT_ID}`,
+      parts: { label: 'Cat', id: CAT_ID, short: 'cdcdcdcd…cdcdcdi0' },
     });
   });
 
@@ -716,7 +722,6 @@ describe('describeFundingPicker', () => {
         },
         pickable: true,
         namedAssets: false,
-        assetParts: [],
       },
       {
         card: {
@@ -731,6 +736,8 @@ describe('describeFundingPicker', () => {
               text: 'Rune UNCOMMON•GOODS 1000.5\u00A0⧉',
               title: 'Rune UNCOMMON•GOODS 1000.5\u00A0⧉',
               href: `https://ordpool.space/tx/${'7'.repeat(64)}?artifact=UNCOMMON%E2%80%A2GOODS`,
+              // The rune line has no identifier: label only, no id.
+              parts: { label: 'Rune UNCOMMON•GOODS 1000.5\u00A0⧉', id: null, short: null },
             },
           ],
           disabledReason: null,
@@ -740,16 +747,6 @@ describe('describeFundingPicker', () => {
         },
         pickable: true,
         namedAssets: true,
-        // The rune line has no identifier: label only, no id.
-        assetParts: [
-          {
-            label: 'Rune UNCOMMON•GOODS 1000.5\u00A0⧉',
-            id: null,
-            short: null,
-            href: `https://ordpool.space/tx/${'7'.repeat(64)}?artifact=UNCOMMON%E2%80%A2GOODS`,
-            title: 'Rune UNCOMMON•GOODS 1000.5\u00A0⧉',
-          },
-        ],
       },
     ]);
   });

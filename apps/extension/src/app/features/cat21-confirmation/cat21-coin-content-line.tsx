@@ -1,5 +1,5 @@
 import { styled } from 'leather-styles/jsx';
-import type { CoinAssetPart, CoinCardContentLine } from 'ordpool-sdk/core';
+import type { CoinCardContentLine } from 'ordpool-sdk/core';
 
 import { openInNewTab } from '@app/common/utils/open-in-new-tab';
 
@@ -7,26 +7,24 @@ interface Cat21CoinContentLineProps {
   line: CoinCardContentLine;
   /** A named asset, in the normal colour; "Plain bitcoin" and what is unknown about a coin are muted. */
   asset: boolean;
-  /** The same line in parts (`coinAssetParts`), or none: its identifier is set apart. */
-  part?: CoinAssetPart;
   testId: string;
 }
 
 /**
  * The line's words, with its identifier in the identifier face (FORM-CONCEPT
  * "Identifiers"): Fira Code for the shortened inscription id, the text face
- * for the label. A line without an identifier (a numbered cat, a rune, a rare
- * sat), or one whose parts do not spell its text, stays as the SDK words it.
+ * for the label, from the line's own `parts` (the SDK's `text` is the label,
+ * a space and the short id). A line without an identifier (a numbered cat, a
+ * rune, a rare sat) or without parts ("Plain bitcoin") stays as `text`.
  */
-function lineContent(line: CoinCardContentLine, part: CoinAssetPart | undefined, testId: string) {
-  if (part == null || part.short == null || `${part.label} ${part.short}` !== line.text) {
-    return line.text;
-  }
+function lineContent(line: CoinCardContentLine, testId: string) {
+  const short = line.parts?.short;
+  if (line.parts == null || short == null) return line.text;
   return (
     <>
-      {part.label}{' '}
+      {line.parts.label}{' '}
       <styled.span fontFamily="'Fira Code', monospace" data-testid={`${testId}-id`}>
-        {part.short}
+        {short}
       </styled.span>
     </>
   );
@@ -39,7 +37,7 @@ function lineContent(line: CoinCardContentLine, part: CoinAssetPart | undefined,
  * anywhere (FORM-CONCEPT, coin cards): a rune name joined by "•" has no break
  * point and would otherwise run out of a 390 px card.
  */
-export function Cat21CoinContentLine({ line, asset, part, testId }: Cat21CoinContentLineProps) {
+export function Cat21CoinContentLine({ line, asset, testId }: Cat21CoinContentLineProps) {
   if (line.href) {
     const href = line.href;
     return (
@@ -54,7 +52,7 @@ export function Cat21CoinContentLine({ line, asset, part, testId }: Cat21CoinCon
         title={line.title ?? undefined}
         data-testid={testId}
       >
-        {lineContent(line, part, testId)}
+        {lineContent(line, testId)}
       </styled.button>
     );
   }
@@ -66,7 +64,7 @@ export function Cat21CoinContentLine({ line, asset, part, testId }: Cat21CoinCon
       title={line.title ?? undefined}
       data-testid={testId}
     >
-      {lineContent(line, part, testId)}
+      {lineContent(line, testId)}
     </styled.span>
   );
 }

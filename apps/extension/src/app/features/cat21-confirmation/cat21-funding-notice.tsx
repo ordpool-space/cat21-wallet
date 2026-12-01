@@ -8,7 +8,6 @@ import {
   type FundingViewContext,
   assetNoticeChrome,
   fundingNoticeText,
-  noticeAssetParts,
 } from './cat21-funding-notice.model';
 
 /** Funding-safety notice, rendered from the `FundingNoticeModel`. */
@@ -90,7 +89,6 @@ export function Cat21FundingNotice({ model, context, onChooseCoin }: Cat21Fundin
   const chrome = assetNoticeChrome(model);
   const view = fundingNoticeText(model, context);
   if (view == null) return null;
-  const parts = noticeAssetParts(model, context);
   return (
     <Flex
       direction="column"
@@ -105,12 +103,11 @@ export function Cat21FundingNotice({ model, context, onChooseCoin }: Cat21Fundin
       </styled.span>
       {view.assetLines.length > 0 ? (
         <Flex direction="column" gap="space.02">
-          {view.assetLines.map((line, index) => (
+          {view.assetLines.map(line => (
             <Cat21CoinContentLine
               key={line.text}
               line={line}
               asset
-              part={parts[index]}
               testId="cat21-funding-notice-asset"
             />
           ))}

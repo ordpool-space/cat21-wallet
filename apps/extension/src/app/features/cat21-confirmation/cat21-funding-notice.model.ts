@@ -1,7 +1,6 @@
 import {
   type AnnotatedFundingUtxo,
   type CandidateFeeRow,
-  type CoinAssetPart,
   type CoinCardView,
   type CoinLinkFor,
   type CoreFundingUtxo,
@@ -14,7 +13,6 @@ import {
   type MintStatus,
   type UtxoAssetDetail,
   type WalletAddressTopology,
-  coinAssetParts,
   coinCardView,
   defaultCoinLink,
   droppedPickLine,
@@ -150,19 +148,6 @@ export interface FundingViewContext {
   feeRate: number | null;
   linkFor: CoinLinkFor;
   topology: WalletAddressTopology;
-}
-
-/**
- * The notice's asset lines in parts (`coinAssetParts`, same order and links as
- * its `assetLines`), so the box can set each identifier apart; none when the
- * coin's assets are not named.
- */
-export function noticeAssetParts(
-  model: { pick: NoticeCoin },
-  context: FundingViewContext
-): CoinAssetPart[] {
-  const assets = model.pick.assets;
-  return assets && namesAssets(assets) ? coinAssetParts(assets, { linkFor: context.linkFor }) : [];
 }
 
 /** The box's words for an asset notice, from the SDK (`fundingNoticeView`). */
@@ -302,11 +287,6 @@ export interface FundingPickerRow {
   pickable: boolean;
   /** The content lines name assets (not "Plain bitcoin" or what is unknown about the coin). */
   namedAssets: boolean;
-  /**
-   * The content lines in parts (`coinAssetParts`) when they name assets, so
-   * the card can set each identifier apart; none otherwise.
-   */
-  assetParts: CoinAssetPart[];
 }
 
 export interface FundingPickerModel {
@@ -354,11 +334,7 @@ export function describeFundingPicker(
       linkFor: context.linkFor,
     });
     const namedAssets = candidate.bucket === 'assets' && namesAssets(candidate.assets);
-    const assetParts =
-      namedAssets && candidate.assets
-        ? coinAssetParts(candidate.assets, { linkFor: context.linkFor })
-        : [];
-    return { card, pickable: card.disabledReason == null, namedAssets, assetParts };
+    return { card, pickable: card.disabledReason == null, namedAssets };
   });
   return {
     rows,

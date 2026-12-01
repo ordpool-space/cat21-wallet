@@ -359,7 +359,6 @@ describe('simulateFundingPreview', () => {
       },
       pickable: true,
       namedAssets: false,
-      assetParts: [],
     });
     expect(cards[outpointOf(large)]).toMatchObject({
       card: {

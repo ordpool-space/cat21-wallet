@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react';
-import { type UtxoAssetDetail, coinAssetParts, defaultCoinLink } from 'ordpool-sdk/core';
+import { type UtxoAssetDetail, coinAssetLines, defaultCoinLink } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { Cat21CoinContentLine } from './cat21-coin-content-line';
@@ -111,29 +111,50 @@ describe('coin content lines on a picker card', () => {
 });
 
 describe('Cat21CoinContentLine', () => {
-  const [inscriptionPart] = coinAssetParts({ ...empty, inscriptionIds: [INSCRIPTION_ID] });
-  const line = {
-    text: `Inscription ${short(INSCRIPTION_ID)}`,
-    title: INSCRIPTION_ID,
-    href: null,
-  };
+  const [inscriptionLine] = coinAssetLines({ ...empty, inscriptionIds: [INSCRIPTION_ID] });
 
-  it('keeps the plain text when the part does not spell the line', () => {
+  it('sets the id of a line that carries one apart, from the line’s own parts', () => {
+    if (inscriptionLine == null) throw new Error('an inscription gives a line');
+    render(<Cat21CoinContentLine line={inscriptionLine} asset testId="probe" />);
+    expect(screen.getByTestId('probe').tagName).toBe('BUTTON');
+    expect(screen.getByTestId('probe').textContent).toBe(inscriptionLine.text);
+    expect(screen.getByTestId('probe-id').textContent).toBe(short(INSCRIPTION_ID));
+  });
+
+  it('sets the id apart on a line without a link too (rendered as text, as on regtest)', () => {
+    if (inscriptionLine == null) throw new Error('an inscription gives a line');
+    render(<Cat21CoinContentLine line={{ ...inscriptionLine, href: null }} asset testId="probe" />);
+    expect(screen.getByTestId('probe').tagName).toBe('SPAN');
+    expect(screen.getByTestId('probe').textContent).toBe(inscriptionLine.text);
+    expect(screen.getByTestId('probe-id').textContent).toBe(short(INSCRIPTION_ID));
+  });
+
+  it('keeps the plain text for parts without an id (a numbered cat)', () => {
     render(
       <Cat21CoinContentLine
-        line={{ ...line, text: 'Something else' }}
+        line={{
+          text: 'Cat\u00A0#7',
+          title: NUMBERED_CAT_ID,
+          href: null,
+          parts: { label: 'Cat\u00A0#7', id: null, short: null },
+        }}
         asset
-        part={inscriptionPart}
         testId="probe"
       />
     );
-    expect(screen.getByTestId('probe').textContent).toBe('Something else');
+    expect(screen.getByTestId('probe').textContent).toBe('Cat\u00A0#7');
     expect(screen.queryByTestId('probe-id')).toBeNull();
   });
 
-  it('keeps the plain text without a part', () => {
-    render(<Cat21CoinContentLine line={line} asset testId="probe" />);
-    expect(screen.getByTestId('probe').textContent).toBe(line.text);
+  it('keeps the plain text for a line without parts ("Plain bitcoin")', () => {
+    render(
+      <Cat21CoinContentLine
+        line={{ text: 'Plain bitcoin', title: null, href: null }}
+        asset={false}
+        testId="probe"
+      />
+    );
+    expect(screen.getByTestId('probe').textContent).toBe('Plain bitcoin');
     expect(screen.queryByTestId('probe-id')).toBeNull();
   });
 });
