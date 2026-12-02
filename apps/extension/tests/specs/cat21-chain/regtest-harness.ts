@@ -217,23 +217,43 @@ async function fetchText(url: string): Promise<string> {
   return await resp.text();
 }
 
-async function fetchJson<T>(url: string): Promise<T> {
-  return JSON.parse(await fetchText(url)) as T;
+function parseJson<T>(text: string): T {
+  return JSON.parse(text) as T;
 }
 
-/** Poll until electrs has indexed up to bitcoind's current tip height. */
+async function fetchJson<T>(url: string): Promise<T> {
+  return parseJson<T>(await fetchText(url));
+}
+
+/**
+ * Poll until electrs serves bitcoind's tip: its height, and the tip block's
+ * transaction list. electrs applies a block's header (which
+ * `/blocks/tip/height` reads) before it writes the block's transactions, so
+ * the height alone can be reported while `/tx/<txid>` for a transaction in
+ * that block still answers 404. Address history is indexed after that again,
+ * so address reads keep their own waits (`waitForUtxoAt`).
+ */
 export async function waitElectrsSynced(timeoutMs = 60_000): Promise<void> {
   const target = blockHeight();
+  const tipHash = bitcoinCli(['getbestblockhash']);
   const deadline = Date.now() + timeoutMs;
+  let lastFailure = 'no answer yet';
   for (;;) {
     try {
       const tip = Number(await fetchText(`${ELECTRS_BASE}/blocks/tip/height`));
-      if (tip >= target) return;
-    } catch {
-      /* electrs still starting / mid-reorg; retry */
+      if (tip >= target) {
+        await fetchText(`${ELECTRS_BASE}/block/${tipHash}/txids`);
+        return;
+      }
+      lastFailure = `tip height ${tip}`;
+    } catch (error) {
+      // electrs still starting, or the tip block's transactions not written yet.
+      lastFailure = error instanceof Error ? error.message : String(error);
     }
     if (Date.now() > deadline) {
-      throw new Error(`electrs did not reach height ${target} within ${timeoutMs}ms`);
+      throw new Error(
+        `electrs did not serve tip ${target} (${tipHash}) within ${timeoutMs}ms; last: ${lastFailure}`
+      );
     }
     await sleep(500);
   }
@@ -247,8 +267,27 @@ export interface EsploraTx {
   status: { confirmed: boolean; block_height?: number };
 }
 
-export async function getEsploraTx(txid: string): Promise<EsploraTx> {
-  return fetchJson<EsploraTx>(`${ELECTRS_BASE}/tx/${txid}`);
+/**
+ * The transaction as electrs serves it. A transaction that reached electrs
+ * only through a block (sendtoaddress, then mine) is served once electrs has
+ * written that block's transactions, which `waitElectrsSynced` waits for; a
+ * 404 is still waited out until `timeoutMs` as a guard, any other status
+ * fails at once.
+ */
+export async function getEsploraTx(txid: string, timeoutMs = 30_000): Promise<EsploraTx> {
+  const url = `${ELECTRS_BASE}/tx/${txid}`;
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const resp = await fetch(url, { headers: { Accept: 'application/json' } });
+    if (resp.ok) return parseJson<EsploraTx>(await resp.text());
+    if (resp.status !== 404) throw new Error(`GET ${url} -> HTTP ${resp.status}`);
+    if (Date.now() > deadline) {
+      throw new Error(
+        `electrs does not serve tx ${txid} after ${timeoutMs}ms (last GET ${url} -> 404)`
+      );
+    }
+    await sleep(500);
+  }
 }
 
 export interface EsploraUtxo {
