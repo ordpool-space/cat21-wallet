@@ -1,0 +1,11 @@
+{
+  "match": "exact",
+  "method": "GET",
+  "url": "https://api.ordpool.space/api/v1/prices",
+  "source": "curl from the maintainer's workstation, request header Origin: chrome-extension://nbooeiaddbkoiekkahgekialhahgpboe",
+  "capturedAt": "2026-11-28T15:38:39Z",
+  "status": 200,
+  "contentType": "application/json; charset=utf-8",
+  "bodyEncoding": "utf8",
+  "body": "{\"time\":1795878000,\"USD\":59273,\"EUR\":54255,\"GBP\":45345,\"CAD\":84461,\"CHF\":49623,\"AUD\":89221,\"JPY\":9461860}"
+}

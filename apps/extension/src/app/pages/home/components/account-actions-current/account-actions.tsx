@@ -4,6 +4,7 @@ import { HomePageSelectors } from '@tests/selectors/home.selectors';
 import { Flex } from 'leather-styles/jsx';
 
 import { RouteUrls } from '@shared/route-urls';
+import { stacksSwitchedOff } from '@shared/stacks-switched-off';
 import { replaceRouteParams } from '@shared/utils/replace-route-params';
 
 import { useConfigSwapsEnabled } from '@app/query/common/remote-config/remote-config.query';
@@ -37,16 +38,45 @@ export function AccountActions() {
       <FundButtons />
       <TransferButtons />
 
-      <BasicTooltip label={swapsEnabled ? '' : <SwapsDisabledTooltipLabel />} side="left" asChild>
-        <ActionButton
-          data-testid={HomePageSelectors.SwapBtn}
-          disabled={swapsBtnDisabled}
-          onClick={navigateToDefaultSwapRoute}
-          variant="outline"
-        >
-          Swap
-        </ActionButton>
-      </BasicTooltip>
+      {/* HACK -- Cat21: Mint entry on the home action row. Lands on
+          RouteUrls.Cat21Mint, a recipient + feeRate form that submits
+          to Cat21MintConfirm (the existing SDK-gated confirm route).
+          Sits before Swap so the cat-flow buttons cluster ahead of
+          upstream Leather actions. */}
+      <ActionButton
+        data-testid="cat21-mint-home-button"
+        onClick={() => void navigate(RouteUrls.Cat21Mint)}
+        variant="outline"
+      >
+        Mint cat
+      </ActionButton>
+
+      {/* HACK -- Cat21: My-cats list entry on the home action row
+          (iter 13f). Lists cats at the active account from cat21-ord;
+          per-row Transfer / List-for-sale buttons deep-link the
+          iter-13d/e form pages with the catId prefilled. */}
+      <ActionButton
+        data-testid="cat21-list-home-button"
+        onClick={() => void navigate(RouteUrls.Cat21List)}
+        variant="outline"
+      >
+        My cats
+      </ActionButton>
+
+      {/* HACK -- Cat21: Stacks off in cat21-wallet. Swaps trade Stacks assets
+          and need the account's Stacks address, so there is no Swap button. */}
+      {!stacksSwitchedOff && (
+        <BasicTooltip label={swapsEnabled ? '' : <SwapsDisabledTooltipLabel />} side="left" asChild>
+          <ActionButton
+            data-testid={HomePageSelectors.SwapBtn}
+            disabled={swapsBtnDisabled}
+            onClick={navigateToDefaultSwapRoute}
+            variant="outline"
+          >
+            Swap
+          </ActionButton>
+        </BasicTooltip>
+      )}
     </Flex>
   );
 }

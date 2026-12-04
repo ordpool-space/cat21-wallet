@@ -20,6 +20,8 @@ import {
   sortAssetsByName,
 } from '@leather.io/utils';
 
+import { stacksSwitchedOff } from '@shared/stacks-switched-off';
+
 import { useStxAddressAvailableUnlockedBalance } from '@app/query/stacks/balance/stx-balance.hooks';
 import { useSip10AddressTransferableTokenBalances } from '@app/query/stacks/sip10/sip10-balance.hooks';
 
@@ -107,6 +109,9 @@ export function useAlexSwappableAssets(address: string) {
   const createSwapAsset = useCreateSwapAsset(address);
   return useQuery({
     ...createGetAlexSwappableCurrenciesQueryOptions(),
+    /* HACK -- Cat21: Stacks off in cat21-wallet. ALEX lists Stacks assets;
+       the list is never fetched. */
+    enabled: !stacksSwitchedOff,
     select: resp => sortAssetsByName(resp.map(createSwapAsset).filter(isDefined)),
   });
 }

@@ -26,7 +26,11 @@ export function IncreaseBtcFeeSheet() {
 
   const btcTx = tx;
   const { btc: balance } = useCurrentBtcBalanceWithFallback();
+  /* HACK -- Cat21: `minimumFeeRate` is the form's start value (see below). Upstream:
   const { isBroadcasting, sizeInfo, onSubmit, validationSchema, recipients } =
+    useBtcIncreaseFee(btcTx);
+  */
+  const { isBroadcasting, onSubmit, validationSchema, recipients, minimumFeeRate } =
     useBtcIncreaseFee(btcTx);
 
   const btcBalance = formatCurrency(sumMoney([balance.availableBalance, balance.outboundBalance]));
@@ -37,7 +41,11 @@ export function IncreaseBtcFeeSheet() {
 
   if (!tx) return null;
 
+  /* HACK -- Cat21: start at the lowest rate that replaces the transaction; the
+     original's own rate (upstream, rounded to a whole number) never does. Upstream:
   const initialFeeRate = `${(tx.fee / sizeInfo.txVBytes).toFixed(0)}`;
+  */
+  const initialFeeRate = `${minimumFeeRate}`;
 
   return (
     <>

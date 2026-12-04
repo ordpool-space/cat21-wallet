@@ -71,9 +71,20 @@ export function WelcomeLayout({
             >
               Use existing key
             </Button>
-            <Button variant="outline" fullWidth flex={1} onClick={onSelectConnectLedger}>
-              Use Ledger
-            </Button>
+            {/* HACK -- Cat21: Ledger entry hidden per ADR-7. CAT-21 wallet is a hot
+                wallet by design; hardware-wallet flows are incompatible with the
+                agent-mode auto-confirm path. Prop kept on the layout so callers
+                (welcome.tsx) compile unchanged. Before it comes back: a coin picker
+                in cat21-confirmation, because an account without an ordinals
+                address funds fail-closed as one-address (resolveWalletFundingTopology)
+                and the HQ funding rule (HQ CLAUDE.md, "Never let a user spend an
+                asset to the miners by accident") requires the picker there; tracked
+                in HQ TODOS.md.
+                Original:
+                <Button variant="outline" fullWidth flex={1} onClick={onSelectConnectLedger}>
+                  Use Ledger
+                </Button> */}
+            {void onSelectConnectLedger}
           </Flex>
         </Flex>
       </Flex>

@@ -1,9 +1,12 @@
+/* HACK -- Cat21: Stacks off in cat21-wallet; used only by the Stacks restore
+   checks that are commented out below.
 import { AddressVersion } from '@stacks/transactions';
-
+*/
 import {
   deriveRootKeychainFromMnemonicSync,
   getMnemonicRootKeyFingerprint,
 } from '@leather.io/crypto';
+/* HACK -- Cat21: Stacks off in cat21-wallet. Upstream:
 import {
   type BitcoinClient,
   type BnsV2Client,
@@ -11,6 +14,8 @@ import {
   type StacksClient,
   fetchNamesForAddress,
 } from '@leather.io/query';
+*/
+import { type BitcoinClient, type BnsV2Client, type StacksClient } from '@leather.io/query';
 import { fingerprintMigration, userAddsWallet, userRemovesWallet } from '@leather.io/state/wallet';
 
 import { decryptMnemonic, encryptMnemonic } from '@shared/crypto/mnemonic-encryption';
@@ -19,12 +24,17 @@ import { assumedZeroFingerprint } from '@shared/utils';
 import { identifyUser } from '@shared/utils/analytics';
 
 import { recurseAccountsForActivity } from '@app/common/account-restoration/account-restore';
+/* HACK -- Cat21: Stacks off in cat21-wallet; used only by the BNS restore check.
 import { queryClient } from '@app/common/persistence';
+*/
 import { AppThunk } from '@app/store';
 import { initalizeWalletSession } from '@app/store/session-restore';
 
 import { getNativeSegwitMainnetAddressFromMnemonic } from '../accounts/blockchain/bitcoin/native-segwit-account.hooks';
+import { getTaprootMainnetAddressFromMnemonic } from '../accounts/blockchain/bitcoin/taproot-account.hooks';
+/* HACK -- Cat21: Stacks off in cat21-wallet; used only by the Stacks restore checks.
 import { getStacksAddressByIndex } from '../accounts/blockchain/stacks/stacks-keychain';
+*/
 import { stxChainSlice } from '../chains/stx-chain.slice';
 import { selectActiveWalletKey } from '../in-memory-key/in-memory-key.selectors';
 import { inMemoryKeySlice } from '../in-memory-key/in-memory-key.slice';
@@ -38,7 +48,11 @@ function setWalletEncryptionPassword(args: {
   btcClient: BitcoinClient;
   bnsV2Client: BnsV2Client;
 }): AppThunk {
+  /* HACK -- Cat21: Stacks off in cat21-wallet; the Stacks clients stay in the
+     signature for the callers and are not used. Upstream:
   const { password, stxClient, btcClient, bnsV2Client } = args;
+  */
+  const { password, btcClient } = args;
 
   return async (dispatch, getState) => {
     const secretKey = selectActiveWalletKey(getState());
@@ -57,6 +71,11 @@ function setWalletEncryptionPassword(args: {
     //
     // Recursive account activity lookup functions
     // -------------------------------------------
+    /* HACK -- Cat21: Stacks off in cat21-wallet. The restore lookup asks only
+       Bitcoin, the history of an account's two addresses (see
+       doesBitcoinAddressHaveHistory); the two Stacks checks below
+       (Hiro STX balance, BNS v2 names) are not called, so how many accounts
+       are restored depends on Bitcoin alone.
     async function doesStacksAddressHaveBalance(address: string) {
       const controller = new AbortController();
       const resp = await stxClient.getStxAddressBalance(address, controller.signal);
@@ -74,10 +93,23 @@ function setWalletEncryptionPassword(args: {
       queryClient.setQueryData([BnsV2QueryPrefixes.GetBnsNamesByAddress, address], resp);
       return resp.names.length > 0;
     }
+    */
 
+    /* HACK -- Cat21: an account counts as used when its native-segwit OR its
+       Taproot address has ever had a transaction (confirmed or in the
+       mempool), BIP44's gap rule, so an account whose coins moved on, or that
+       only ever held cats and inscriptions on Taproot, is restored. Upstream
+       asked the native-segwit address for current UTXOs:
     async function doesBitcoinAddressHaveBalance(address: string) {
       const resp = await btcClient.addressApi.getUtxosByAddress(address);
       return resp.length > 0;
+    }
+    */
+    const nativeSegwitAddressOf = getNativeSegwitMainnetAddressFromMnemonic(secretKey);
+    const taprootAddressOf = getTaprootMainnetAddressFromMnemonic(secretKey);
+    async function doesBitcoinAddressHaveHistory(address: string | undefined) {
+      if (!address) throw new Error('Restore lookup: an account address could not be derived');
+      return (await btcClient.addressApi.getAddressTransactionCount(address)) > 0;
     }
 
     // Performs a recursive check for account activity. When activity is found
@@ -91,30 +123,48 @@ function setWalletEncryptionPassword(args: {
 
       void recurseAccountsForActivity({
         async doesAddressHaveActivityFn(index) {
+          /* HACK -- Cat21: Stacks off in cat21-wallet (see the lookup functions above).
           const stxAddress = getStacksAddressByIndex(
             secretKey,
             AddressVersion.MainnetSingleSig
           )(index);
           const hasStxBalance = await doesStacksAddressHaveBalance(stxAddress);
           const hasNames = await doesStacksAddressHaveBnsName(stxAddress);
+          */
 
+          /* HACK -- Cat21: both addresses' history (see the lookup functions above). Upstream:
           const btcAddress = getNativeSegwitMainnetAddressFromMnemonic(secretKey)(index);
           const hasBtcBalance = await doesBitcoinAddressHaveBalance(btcAddress.address!);
+          */
+          const [hasNativeSegwitHistory, hasTaprootHistory] = await Promise.all([
+            doesBitcoinAddressHaveHistory(nativeSegwitAddressOf(index).address),
+            doesBitcoinAddressHaveHistory(taprootAddressOf(index).address),
+          ]);
+          /* HACK -- Cat21: Stacks off in cat21-wallet. Upstream:
           return hasStxBalance || hasNames || hasBtcBalance;
+          */
+          return hasNativeSegwitHistory || hasTaprootHistory;
         },
-      }).then(recursiveActivityIndex => {
-        dispatch(
-          stxChainSlice.actions.restoreAccountIndex({
-            fingerprint,
-            accountIndex: recursiveActivityIndex,
-          })
-        );
-        const end = performance.now();
-        logger.info('Found account activity at higher index', {
-          recursiveActivityIndex,
-          time: (end - start) / 1000 + ' seconds',
+      })
+        .then(recursiveActivityIndex => {
+          dispatch(
+            stxChainSlice.actions.restoreAccountIndex({
+              fingerprint,
+              accountIndex: recursiveActivityIndex,
+            })
+          );
+          const end = performance.now();
+          logger.info('Found account activity at higher index', {
+            recursiveActivityIndex,
+            time: (end - start) / 1000 + ' seconds',
+          });
+        })
+        /* HACK -- Cat21: one failed probe rejects the whole lookup and no
+           account above the first is restored; say so instead of leaving an
+           unhandled rejection. */
+        .catch((error: unknown) => {
+          logger.error('Recursive account activity lookup failed', { error: String(error) });
         });
-      });
     } catch {
       // Errors during account restore are non-critical and can fail silently
     }

@@ -1,0 +1,11 @@
+{
+  "match": "template",
+  "method": "GET",
+  "url": "https://leather.mempool.space/api/address/<btc-address>",
+  "source": "curl of https://leather.mempool.space/api/address/bc1qgs6970w2qck8ghxjyh6794t9k94vhy0fwthlq7 (a random, never-used P2WPKH address), the request the restore lookup makes for each account address",
+  "capturedAt": "2026-11-28T09:20:49Z",
+  "status": 200,
+  "contentType": "application/json",
+  "bodyEncoding": "utf8",
+  "body": "{\"address\":\"bc1qgs6970w2qck8ghxjyh6794t9k94vhy0fwthlq7\",\"chain_stats\":{\"funded_txo_count\":0,\"funded_txo_sum\":0,\"spent_txo_count\":0,\"spent_txo_sum\":0,\"tx_count\":0},\"mempool_stats\":{\"funded_txo_count\":0,\"funded_txo_sum\":0,\"spent_txo_count\":0,\"spent_txo_sum\":0,\"tx_count\":0}}"
+}

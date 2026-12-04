@@ -1,0 +1,1957 @@
+/**
+ * Architectural fitness specs.
+ *
+ * These tests pin the HARD RULES from `CLAUDE.md` as executable checks
+ * against the source tree. They protect against architectural drift more
+ * reliably than a human reviewer can: if a future commit violates the
+ * boundary between Path 1 (Leather-compatible browser surface) and
+ * Path 2/3 (internal `Cat21RpcService`), one of these specs goes red.
+ *
+ * The rules tested here mirror the wallet's `CLAUDE.md` numbered HARD
+ * RULES. When a rule changes, the spec changes too, together, in the
+ * same commit.
+ */
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+const REPO_ROOT = join(fileURLToPath(import.meta.url), '../../../../..');
+const EXTENSION_ROOT = join(REPO_ROOT, 'apps/extension');
+
+function read(path: string): string {
+  return readFileSync(path, 'utf8');
+}
+
+/**
+ * Zero-dependency recursive file walker. Reaches into all subdirectories
+ * under `roots`, returns files matching one of the `extensions`, skips
+ * common build/dep folders. Kept inline to avoid pulling fast-glob into
+ * the extension's test runtime.
+ */
+function findFiles(roots: string[], extensions: string[]): string[] {
+  const SKIP_DIRS = new Set(['node_modules', 'dist', '.cache', 'RESCUE']);
+  const out: string[] = [];
+  function walk(dir: string) {
+    let entries;
+    try {
+      entries = readdirSync(dir);
+    } catch {
+      return;
+    }
+    for (const name of entries) {
+      if (SKIP_DIRS.has(name)) continue;
+      const full = join(dir, name);
+      let s;
+      try {
+        s = statSync(full);
+      } catch {
+        continue;
+      }
+      if (s.isDirectory()) walk(full);
+      else if (extensions.some(ext => name.endsWith(ext)) && !name.endsWith('.snap')) {
+        out.push(full);
+      }
+    }
+  }
+  for (const r of roots) walk(r);
+  return out;
+}
+
+const SOURCE_EXTS = ['.ts', '.tsx', '.js', '.jsx'];
+
+describe('HARD RULE #6: browser surface is Leather, cat21_* is internal-only', () => {
+  it('browser RPC registry contains exactly the Leather-compatible methods', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/background/messaging/rpc-message-handler.ts'));
+
+    // Each registered handler is one `registerRpcRequestHandler(...xxxHandler);` line.
+    const registered = Array.from(
+      src.matchAll(/^registerRpcRequestHandler\(\.\.\.(\w+)Handler\);$/gm),
+      m => m[1]
+    );
+
+    expect(registered.sort()).toEqual([
+      'getAddresses',
+      'getInfo',
+      'open',
+      'openSwap',
+      'sendTransfer',
+      'signMessage',
+      'signPsbt',
+      'supportedMethods',
+    ]);
+  });
+
+  it('browser RPC registry registers NO cat21_* method', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/background/messaging/rpc-message-handler.ts'));
+    // Match active (non-comment) handler registrations.
+    const activeLines = src.split('\n').filter(l => /^registerRpcRequestHandler\(/.test(l));
+    for (const line of activeLines) {
+      expect(line).not.toMatch(/cat21_/i);
+    }
+  });
+
+  const BROWSER_SURFACE_ROOTS = [
+    join(EXTENSION_ROOT, 'src/inpage'),
+    join(EXTENSION_ROOT, 'src/content-scripts'),
+    join(REPO_ROOT, 'packages/provider/src'),
+  ];
+
+  it('browser-side code does not reference cat21_* method names', () => {
+    const files = findFiles(BROWSER_SURFACE_ROOTS, SOURCE_EXTS);
+    for (const file of files) {
+      const src = read(file);
+      const hits = src.match(/cat21_(mint|transfer|create_offer|accept_offer|buy)/g);
+      expect({ file: relative(REPO_ROOT, file), hits }).toEqual({
+        file: relative(REPO_ROOT, file),
+        hits: null,
+      });
+    }
+  });
+
+  it('browser-side code does not import the internal Cat21RpcService', () => {
+    const files = findFiles(BROWSER_SURFACE_ROOTS, SOURCE_EXTS);
+    for (const file of files) {
+      const src = read(file);
+      expect({ file: relative(REPO_ROOT, file), match: src.includes('Cat21RpcService') }).toEqual({
+        file: relative(REPO_ROOT, file),
+        match: false,
+      });
+      expect({ file: relative(REPO_ROOT, file), match: src.includes('cat21-rpc.service') }).toEqual(
+        {
+          file: relative(REPO_ROOT, file),
+          match: false,
+        }
+      );
+    }
+  });
+
+  // The in-wallet Bazaar client (Path 2 sell-from-UI) is popup-only.
+  // Neither the background service worker, the content scripts, the
+  // inpage provider, nor the provider package may import it: publishing
+  // a listing is a user-facing UI action gated by the sell form, not a
+  // background/dapp capability. Path 3 (MCP agents) forwards the listing
+  // payload itself via cat21_create_offer; it never touches this client.
+  const NON_UI_ROOTS = [
+    join(EXTENSION_ROOT, 'src/background'),
+    join(EXTENSION_ROOT, 'src/inpage'),
+    join(EXTENSION_ROOT, 'src/content-scripts'),
+    join(REPO_ROOT, 'packages/provider/src'),
+  ];
+
+  it('non-UI code does not import the Bazaar client or session helpers', () => {
+    const files = findFiles(NON_UI_ROOTS, SOURCE_EXTS);
+    for (const file of files) {
+      const src = read(file);
+      const hit = src.includes('cat21-bazaar') || src.includes('cat21-session');
+      expect({ file: relative(REPO_ROOT, file), importsBazaar: hit }).toEqual({
+        file: relative(REPO_ROOT, file),
+        importsBazaar: false,
+      });
+    }
+  });
+
+  it('the Bazaar POST targets backend2.cat21.space and that host is in the manifest', () => {
+    const client = read(join(EXTENSION_ROOT, 'src/app/common/cat21-bazaar/cat21-bazaar.types.ts'));
+    expect(client).toContain("'https://backend2.cat21.space'");
+    const manifest = read(join(EXTENSION_ROOT, 'scripts/generate-manifest.js'));
+    expect(manifest).toContain("'https://backend2.cat21.space/*'");
+  });
+});
+
+describe('HARD RULE #1: nLockTime=21 cannot be silently dropped', () => {
+  it('the increase-fee hook copies the original locktime onto the replacement tx', () => {
+    const src = read(
+      join(
+        EXTENSION_ROOT,
+        'src/app/features/dialogs/transaction-action-dialog/hooks/use-btc-increase-fee.ts'
+      )
+    );
+    // The replacement is built from the original's locktime, and the post-build
+    // assert refuses to sign on mismatch. What the two helpers DO is unit-tested
+    // with a locktime-21 fixture (cat21-rbf-replacement.spec.ts); this pins that
+    // the hook calls them with the original's values.
+    expect(src).toMatch(
+      /const newTx = createLocktimePreservingReplacement\(payload\.tx\.locktime\);/
+    );
+    expect(src).toMatch(/assertReplacementKeepsLocktime\(newTx, payload\.tx\.locktime\);/);
+    expect(src).not.toMatch(/new btc\.Transaction\(/);
+  });
+
+  it('the increase-fee hook clamps the bumped sequence so locktime stays enforced', () => {
+    const src = read(
+      join(
+        EXTENSION_ROOT,
+        'src/app/features/dialogs/transaction-action-dialog/hooks/use-btc-increase-fee.ts'
+      )
+    );
+    // The clamp below 0xffffffff (which disables locktime) is unit-tested in
+    // cat21-rbf-replacement.spec.ts; this pins that every input's sequence goes
+    // through it.
+    expect(src).toMatch(/const bumpedSequence = bumpRbfSequence\(input\.sequence\);/);
+    expect(src).toMatch(/sequence: bumpedSequence,/);
+  });
+});
+
+describe('HARD RULE: mint logic lives in the SDK, not inline in the wallet', () => {
+  it('the wallet has NO inline mint-builder file (deleted; SDK is authority)', () => {
+    expect(() =>
+      read(join(EXTENSION_ROOT, 'src/background/cat21/builders/mint-builder.ts'))
+    ).toThrow();
+  });
+
+  it('Cat21RpcService imports executeMint from ordpool-sdk/core', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
+    expect(src).toMatch(/executeMint[\s\S]{0,400}from\s+['"]ordpool-sdk\/core['"]/);
+  });
+
+  it('Cat21RpcService.mint body delegates to the SDK core executeMint (not a local build)', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
+    const match = src.match(/async mint\([\s\S]*?\)[^{]*\{([\s\S]*?)\n {2}\}\n/);
+    expect(match).not.toBeNull();
+    expect(match![1]).toMatch(/executeMint\(/);
+  });
+
+  it('Cat21RpcService.mint passes walletType=KnownOrdinalWalletType.cat21wallet', () => {
+    // The cat21wallet path uses 0xfffffffd sequence in the SDK helper. If
+    // a future refactor accidentally drops the walletType arg, the SDK
+    // defaults to the non-cat21wallet path (0xfffffffe) and the 2024
+    // Xverse-style breakage returns. Pin it positively here.
+    const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
+    // At least two occurrences: mint + transfer.
+    const matches = src.match(/walletType:\s*KnownOrdinalWalletType\.cat21wallet/g) ?? [];
+    expect(matches.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('HARD RULE: acceptOffer signs ONLY input 0 (the seller cat input)', () => {
+  // Each rpc method declares its `inputIndexes` choice in its call to
+  // the shared `signAndBroadcast` helper; the helper threads that
+  // verbatim into `signWithConfirmation` / `signSilently`. The pins
+  // below check BOTH layers (the per-method declaration AND the
+  // helper's pass-through), so a refactor cannot accidentally
+  // decouple them.
+
+  it('acceptOffer body declares inputIndexes: [0] (not "all")', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
+    const match = src.match(/async acceptOffer\([^)]*\)[^{]*\{([\s\S]*?)\n {2}\}\n/);
+    expect(match).not.toBeNull();
+    const body = match![1];
+    expect(body).toMatch(/inputIndexes:\s*\[0\]/);
+    // Strong negative: acceptOffer must NOT pass 'all' anywhere.
+    const allOccurrences = body.match(/'all'/g) ?? [];
+    expect(allOccurrences.length).toBe(0);
+  });
+
+  it("mint hands executeMint the mode-aware SignPort (which signs 'all' inside the SDK)", () => {
+    // Post-core-migration: the 'all' input-index for mint lives inside
+    // the SDK's executeMint (it calls sign(psbt, 'all')). The wallet's
+    // guarantee is that it hands executeMint the mode-aware SignPort.
+    const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
+    const mintMatch = src.match(/async mint\([^)]*\)[^{]*\{([\s\S]*?)\n {2}\}\n/);
+    expect(mintMatch).not.toBeNull();
+    expect(mintMatch![1]).toMatch(/sign:\s*this\.signPort\(mode,\s*intent\)/);
+  });
+
+  it('transfer hands executeTransfer the mode-aware SignPort (which signs all inputs in the SDK)', () => {
+    // Post-core-migration: transfer signs every wallet-owned input inside
+    // the SDK's executeTransfer (cat input 0 + funding 1..N). The wallet's
+    // guarantee is that it hands executeTransfer the mode-aware SignPort.
+    const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
+    const transferMatch = src.match(/async transfer\([\s\S]*?\)[^{]*\{([\s\S]*?)\n {2}\}\n/);
+    expect(transferMatch).not.toBeNull();
+    expect(transferMatch![1]).toMatch(/sign:\s*this\.signPort\(mode,\s*intent\)/);
+  });
+
+  it('signAndBroadcast threads inputIndexes verbatim into both signers', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
+    expect(src).toMatch(/signWithConfirmation\([^)]*,\s*args\.inputIndexes\s*\)/);
+    expect(src).toMatch(/signSilently\([^)]*args\.inputIndexes\s*\)/);
+  });
+
+  it('Cat21RpcDeps signWithConfirmation + signSilently carry an inputIndexes parameter', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
+    expect(src).toMatch(/signWithConfirmation\s*\([\s\S]*?inputIndexes:\s*'all'\s*\|\s*number\[\]/);
+    expect(src).toMatch(/signSilently\s*\([\s\S]*?inputIndexes:\s*'all'\s*\|\s*number\[\]/);
+  });
+});
+
+describe('HARD RULE: createOffer never builds a tx, never broadcasts, never signs', () => {
+  it('Cat21RpcService.createOffer body does NOT call broadcast, signSilently, or signWithConfirmation', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
+    const match = src.match(/async createOffer\([^)]*\)[^{]*\{([\s\S]*?)\n {2}\}\n/);
+    expect(match).not.toBeNull();
+    const body = match![1];
+    expect(body).not.toMatch(/this\.deps\.broadcast\s*\(/);
+    expect(body).not.toMatch(/this\.deps\.signSilently\s*\(/);
+    expect(body).not.toMatch(/this\.deps\.signWithConfirmation\s*\(/);
+    expect(body).not.toMatch(/this\.deps\.recordSpend\s*\(/);
+  });
+
+  it('listing-builder source contains no PSBT construction primitives', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/background/cat21/builders/listing-builder.ts'));
+    expect(src).not.toMatch(/btc\./); // No @scure/btc-signer use.
+    expect(src).not.toMatch(/Transaction/);
+    expect(src).not.toMatch(/toPSBT/);
+    expect(src).not.toMatch(/addInput|addOutput/);
+  });
+});
+
+describe('HARD RULE: transfer logic lives in the SDK, not inline in the wallet', () => {
+  it('the wallet has NO inline transfer-builder file (deleted; SDK is authority)', () => {
+    expect(() =>
+      read(join(EXTENSION_ROOT, 'src/background/cat21/builders/transfer-builder.ts'))
+    ).toThrow();
+  });
+
+  it('Cat21RpcService imports executeTransfer from ordpool-sdk/core', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
+    expect(src).toMatch(/executeTransfer[\s\S]{0,400}from\s+['"]ordpool-sdk\/core['"]/);
+  });
+
+  it('Cat21RpcService.transfer body delegates to the SDK core executeTransfer', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
+    const match = src.match(/async transfer\([\s\S]*?\)[^{]*\{([\s\S]*?)\n {2}\}\n/);
+    expect(match).not.toBeNull();
+    expect(match![1]).toMatch(/executeTransfer\(/);
+  });
+
+  it('Cat21RpcService.transfer passes walletType=KnownOrdinalWalletType.cat21wallet', () => {
+    // The cat21wallet path uses 0xfffffffd sequence in the SDK helper. If
+    // a future refactor accidentally drops the walletType arg, the SDK
+    // defaults to the non-cat21wallet path (0xfffffffe), breaking our
+    // own RBF flow. Pin it positively here.
+    const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
+    expect(src).toMatch(/walletType:\s*KnownOrdinalWalletType\.cat21wallet/);
+  });
+});
+
+describe('HARD RULE: every wallet SDK import comes from ordpool-sdk/core, not bare ordpool-sdk', () => {
+  it('no source file imports from bare "ordpool-sdk" (must use /core to avoid Angular pull-in)', () => {
+    const files = findFiles([join(EXTENSION_ROOT, 'src')], SOURCE_EXTS);
+    const offenders: string[] = [];
+    for (const file of files) {
+      const src = read(file);
+      // Match real ES import/export forms only:
+      //   import ... from 'ordpool-sdk'
+      //   import 'ordpool-sdk'
+      //   export ... from 'ordpool-sdk'
+      // Each pattern requires the literal string at start-of-line (with
+      // optional whitespace) so that the rule's own description text
+      // inside this spec doesn't self-trip.
+      const hasBareImport =
+        /^\s*import[^'"]*['"]ordpool-sdk['"]/m.test(src) ||
+        /^\s*export[^'"]*from\s+['"]ordpool-sdk['"]/m.test(src);
+      if (hasBareImport) {
+        offenders.push(relative(EXTENSION_ROOT, file));
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe('HARD RULE: every cat21_* RPC method has a documented SDK / wallet handler binding', () => {
+  // Round-2 audit Finding 6 asked the wallet-side architecture spec to
+  // require that every name in KnownCat21RpcMethod has a matching SDK
+  // module-level export. Concretely: when someone adds a fifth cat21_*
+  // action, this spec goes red until they wire it through to either an
+  // SDK helper or a documented wallet-local builder.
+  //
+  // The contract is hardcoded here as a table: the spec is the
+  // source of truth for "what RPC methods exist + what each one is
+  // bound to". A new method without a row fails the iteration; an old
+  // method whose binding drifts (the imported SDK symbol disappears,
+  // the wallet-local file is deleted) fails the per-row assertions.
+
+  interface Cat21RpcMethodBinding {
+    /** Wire-level method name (matches MCP tool name + chrome.runtime message type). */
+    methodName:
+      | 'cat21_mint'
+      | 'cat21_transfer'
+      | 'cat21_create_offer'
+      | 'cat21_accept_offer'
+      | 'cat21_buy';
+    /** Cat21RpcService method that handles it. */
+    serviceMethod: 'mint' | 'transfer' | 'createOffer' | 'acceptOffer' | 'buy';
+    /**
+     * Either an SDK symbol the service imports from `ordpool-sdk/core`,
+     * OR a path to a wallet-local builder file. SDK is preferred per the
+     * "concentrate logic in the SDK" workspace rule; wallet-local is
+     * acceptable when the SDK has no equivalent yet (currently:
+     * listing-builder for create_offer, accept-offer-validator wrapper
+     * for accept_offer which delegates to the SDK validator via the
+     * Cat21RpcDeps.validateBuyOfferPsbt callback).
+     */
+    handlerBinding:
+      | { kind: 'sdk-symbol'; symbol: string }
+      | { kind: 'wallet-local-file'; relativePath: string }
+      | { kind: 'dep-callback'; depName: string };
+  }
+
+  const KNOWN_CAT21_RPC_METHODS: Cat21RpcMethodBinding[] = [
+    {
+      methodName: 'cat21_mint',
+      serviceMethod: 'mint',
+      handlerBinding: { kind: 'sdk-symbol', symbol: 'executeMint' },
+    },
+    {
+      methodName: 'cat21_transfer',
+      serviceMethod: 'transfer',
+      handlerBinding: { kind: 'sdk-symbol', symbol: 'executeTransfer' },
+    },
+    {
+      methodName: 'cat21_create_offer',
+      serviceMethod: 'createOffer',
+      // create_offer publishes a structured listing, NOT a PSBT. The
+      // SDK's buildCat21BuyOfferPsbt is the BUYER-side builder (used
+      // by cat21.space or any non-wallet buyer), not the seller-side
+      // listing publisher we run here.
+      handlerBinding: {
+        kind: 'wallet-local-file',
+        relativePath: 'src/background/cat21/builders/listing-builder.ts',
+      },
+    },
+    {
+      methodName: 'cat21_accept_offer',
+      serviceMethod: 'acceptOffer',
+      // accept-offer signs an inbound buyer-built PSBT. The validation
+      // delegates to the SDK's validateCat21BuyOfferPsbt via the
+      // Cat21RpcDeps.validateBuyOfferPsbt callback (so the wallet
+      // stays untyped against ordpool-sdk's exports here). The
+      // wallet-local accept-offer-validator file wraps the call.
+      handlerBinding: {
+        kind: 'dep-callback',
+        depName: 'validateBuyOfferPsbt',
+      },
+    },
+    {
+      methodName: 'cat21_buy',
+      serviceMethod: 'buy',
+      // buy is the BUYER side: the SDK core's createOffer (imported as
+      // createBuyOffer, distinct from this service's SELL createOffer)
+      // does content-checked funding selection + buyer-signs the offer;
+      // the wallet POSTs it to the Bazaar as a bid (postBid dep-callback).
+      handlerBinding: { kind: 'sdk-symbol', symbol: 'createBuyOffer' },
+    },
+  ];
+
+  it('the table covers all five wallet RPC methods (no more, no less)', () => {
+    const names = KNOWN_CAT21_RPC_METHODS.map(m => m.methodName).sort();
+    expect(names).toEqual([
+      'cat21_accept_offer',
+      'cat21_buy',
+      'cat21_create_offer',
+      'cat21_mint',
+      'cat21_transfer',
+    ]);
+  });
+
+  it.each(KNOWN_CAT21_RPC_METHODS)(
+    'Cat21RpcService implements the $serviceMethod method for $methodName',
+    binding => {
+      const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
+      // Allow the method to be async (which it is for all four today)
+      // OR sync (so a future contributor doesn't break the spec on a
+      // stylistic refactor).
+      const methodRegex = new RegExp(`\\b(async\\s+)?${binding.serviceMethod}\\s*\\(`);
+      expect(src).toMatch(methodRegex);
+    }
+  );
+
+  it.each(KNOWN_CAT21_RPC_METHODS)(
+    '$methodName binding is wired ($handlerBinding.kind)',
+    binding => {
+      if (binding.handlerBinding.kind === 'sdk-symbol') {
+        // SDK-symbol bindings: the service imports the symbol from
+        // 'ordpool-sdk/core' AND the corresponding service method body
+        // references it.
+        const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
+        const sym = binding.handlerBinding.symbol;
+        // Import statement contains the symbol and resolves through
+        // 'ordpool-sdk/core'.
+        expect(src).toMatch(new RegExp(`${sym}[\\s\\S]{0,400}from\\s+['"]ordpool-sdk/core['"]`));
+        // The corresponding method body actually calls it.
+        const methodMatch = src.match(
+          new RegExp(
+            `\\b(?:async\\s+)?${binding.serviceMethod}\\([\\s\\S]*?\\)[^{]*\\{([\\s\\S]*?)\\n {2}\\}\\n`
+          )
+        );
+        expect(methodMatch).not.toBeNull();
+        expect(methodMatch![1]).toMatch(new RegExp(`${sym}\\(`));
+      } else if (binding.handlerBinding.kind === 'wallet-local-file') {
+        // Wallet-local-file bindings: the named file must exist.
+        const path = join(EXTENSION_ROOT, binding.handlerBinding.relativePath);
+        expect(() => read(path)).not.toThrow();
+      } else {
+        // Dep-callback bindings: the Cat21RpcDeps interface MUST declare
+        // the callback, and the service method body MUST call it through
+        // `this.deps.<depName>(`.
+        const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
+        const dep = binding.handlerBinding.depName;
+        // Interface declaration.
+        expect(src).toMatch(new RegExp(`${dep}\\s*\\(`));
+        // Method body call site.
+        const methodMatch = src.match(
+          new RegExp(
+            `\\b(?:async\\s+)?${binding.serviceMethod}\\([\\s\\S]*?\\)[^{]*\\{([\\s\\S]*?)\\n {2}\\}\\n`
+          )
+        );
+        expect(methodMatch).not.toBeNull();
+        // Allow either direct dep usage or wrapper helper that uses it.
+        const accessesDep =
+          new RegExp(`this\\.deps\\.${dep}\\b`).test(methodMatch![1]) ||
+          new RegExp(`${dep}\\b`).test(methodMatch![1]);
+        expect(accessesDep).toBe(true);
+      }
+    }
+  );
+
+  it('AgentActionKind on the SDK side uses the literal four wallet RPC names', () => {
+    // Pins that the SDK's policy gate `kind` union is the identity
+    // function of the wallet's RPC method names. A future SDK rename
+    // (e.g. back to 'mint' / 'sell-accept') turns this red.
+    //
+    // Reads the SHA-pinned SDK from `node_modules/ordpool-sdk/dist/` (the SDK
+    // collapsed its dist-core build into a single dist/; the .d.ts is emitted
+    // there by the install-time prepare build; safe to read at test time).
+    // The pre-SHA-pin path `../ordpool-sdk/src/agent-mode/agent-policy.types.ts`
+    // would only work on a maintainer's disk; CI doesn't have the
+    // sibling-repo clone.
+    const src = read(
+      join(EXTENSION_ROOT, 'node_modules/ordpool-sdk/dist/agent-mode/agent-policy.types.d.ts')
+    );
+    expect(src).toMatch(/'cat21_mint'/);
+    expect(src).toMatch(/'cat21_transfer'/);
+    expect(src).toMatch(/'cat21_create_offer'/);
+    expect(src).toMatch(/'cat21_accept_offer'/);
+    // Negative: the old names are gone.
+    expect(src).not.toMatch(/['"]sell-accept['"]/);
+  });
+});
+
+describe('HARD RULE #2: cat-bearing UTXOs are never picked by BTC coin selection', () => {
+  it('utxos.service folds the protected bucket into unspendable downstream', () => {
+    // The protected bucket exists in UtxoTotals and gets populated when
+    // cat-bearing UTXOs are detected. Downstream balance code adds it
+    // to `unspendable` so coin selection never sees those UTXOs.
+    const utxosService = read(join(REPO_ROOT, 'packages/services/src/utxos/utxos.service.ts'));
+    expect(utxosService).toMatch(/protected/);
+    expect(utxosService).toMatch(/fetchCatBearingUtxoIds/);
+
+    const balances = read(
+      join(REPO_ROOT, 'packages/services/src/balances/btc-balances.service.ts')
+    );
+    expect(balances).toMatch(
+      /sumUtxoValues\(\s*\[\s*\.\.\.utxos\.unspendable\s*,\s*\.\.\.utxos\.protected\s*\]/
+    );
+  });
+});
+
+describe('HARD RULE #5: comments in upstream files stay; HACK markers carve out our edits', () => {
+  it('every modification to upstream files is annotated with a HACK -- Cat21 marker', () => {
+    // Sample of files we touched: the comment marker must appear.
+    const touchedFiles = [
+      'apps/extension/src/background/messaging/rpc-message-handler.ts',
+      'apps/extension/src/app/routes/app-routes.tsx',
+      'apps/extension/scripts/generate-manifest.js',
+      'packages/provider/src/index.ts',
+      'packages/services/src/utxos/utxos.service.ts',
+    ];
+    for (const rel of touchedFiles) {
+      const src = read(join(REPO_ROOT, rel));
+      expect({ file: rel, hasHackMarker: /HACK\s*--\s*Cat21/i.test(src) }).toEqual({
+        file: rel,
+        hasHackMarker: true,
+      });
+    }
+  });
+});
+
+describe('iter 10: per-account agent-policy slice + dispatcher deps', () => {
+  it('the agent-policy slice wires four reducers and the expected state shape', () => {
+    // Pins the iter 10a contract: changing the slice shape (adding a
+    // policy field, dropping a reducer, renaming a key) must visibly
+    // touch this spec. The wizard / settings UI reads through the
+    // slice; the dispatcher reads through the slice; downstream
+    // refactors that desync the slice from its readers are caught
+    // here before they hit users.
+    const src = read(
+      join(REPO_ROOT, 'apps/extension/src/app/store/agent-policy/agent-policy.slice.ts')
+    );
+    // The two state buckets keyed by accountId.
+    expect(src).toMatch(/policies:\s*Record<string,\s*AgentPolicy>/);
+    expect(src).toMatch(
+      /spentToday:\s*Record<string,\s*\{\s*sats:\s*number;\s*dayKey:\s*string\s*\}>/
+    );
+    // The four reducers iter 10b + future settings UI rely on.
+    expect(src).toMatch(/setPolicyForAccount/);
+    expect(src).toMatch(/clearPolicyForAccount/);
+    expect(src).toMatch(/incrementSpentToday/);
+    expect(src).toMatch(/resetSpentTodayForAccount/);
+  });
+
+  it('the slice is registered in the root reducer under `agentPolicy`', () => {
+    // The wallet's `RootState` shape carries `agentPolicy`. Without
+    // this wire-up, `selectAgentPolicyForAccount` reads `undefined`
+    // and the dispatcher refuses every autonomous call as
+    // 'agent-disabled', a silent failure mode that this spec catches.
+    const src = read(join(REPO_ROOT, 'apps/extension/src/app/store/index.ts'));
+    expect(src).toMatch(/import\s+\{\s*agentPolicySlice\s*\}/);
+    expect(src).toMatch(/agentPolicy:\s*ReturnType<typeof agentPolicySlice\.reducer>/);
+    expect(src).toMatch(/agentPolicy:\s*agentPolicySlice\.reducer/);
+  });
+
+  it('the makeAgentPolicyDeps factory translates Cat21Intent → AgentActionContext', () => {
+    // The mode resolver passes `Cat21Intent` to `evaluateAgentPolicy`.
+    // The SDK's `evaluateAgentPolicy` consumes `AgentActionContext`.
+    // The wallet's agent-policy-deps factory owns that translation:
+    // any future change to either union shape must update the
+    // translation OR this spec catches the desync.
+    const src = read(join(REPO_ROOT, 'apps/extension/src/background/cat21/agent-policy-deps.ts'));
+    // The four intent-kind branches in the translator.
+    expect(src).toMatch(/case\s+'cat21_mint':/);
+    expect(src).toMatch(/case\s+'cat21_transfer':/);
+    expect(src).toMatch(/case\s+'cat21_create_offer':/);
+    expect(src).toMatch(/case\s+'cat21_accept_offer':/);
+    // The factory's three exposed deps (matches Cat21RpcDeps shape).
+    expect(src).toMatch(/agentMode:\s*\{/);
+    expect(src).toMatch(/evaluateAgentPolicy\(/);
+    expect(src).toMatch(/recordSpend\(/);
+  });
+
+  it("the popup passes the signing account's payment AND ordinals address as own addresses", () => {
+    // Own addresses pass a configured counterparty allowlist. The factory's
+    // unit tests inject them, so only this pin proves the popup wires the
+    // real pair: with the ordinals address missing, a mint to the account's
+    // own ordinals address would be denied under any allowlist.
+    const src = read(
+      join(REPO_ROOT, 'apps/extension/src/app/pages/cat21-confirm/use-cat21-rpc-deps.ts')
+    );
+    expect(src).toMatch(
+      /getOwnAddresses:\s*\(\)\s*=>\s*\[paymentAddress \?\? '', ordinalsAddress\]/
+    );
+  });
+
+  it('accountIdToSliceKey formats with `<fingerprint>:<accountIndex>` (slice key contract)', () => {
+    // The slice keys policies by string; the wallet's `useCurrentAccountId`
+    // returns `{ fingerprint, accountIndex }`. `accountIdToSliceKey` is
+    // the bridge; changing the format would silently invalidate every
+    // stored policy at runtime (rehydrated keys no longer match newly-
+    // computed ones). Pin the format here.
+    const src = read(
+      join(REPO_ROOT, 'apps/extension/src/app/store/agent-policy/agent-policy.hooks.ts')
+    );
+    expect(src).toMatch(/`\$\{accountId\.fingerprint\}:\$\{accountId\.accountIndex\}`/);
+  });
+
+  it('wireCat21Dispatcher composes the real agent-policy deps with wiring-pending sign/broadcast stubs', () => {
+    // The dispatcher entrypoint factory. Until iter 11+ lands real
+    // sign/broadcast, this is the structural pin: the agent-policy
+    // half is wired through `makeAgentPolicyDeps` and only the
+    // sign/broadcast deps fall through to `makeWiringPendingDeps`.
+    // The moment a real `signWithConfirmation` lands, the
+    // wiring-pending reference here disappears too, and we update
+    // this assertion in the same commit.
+    const src = read(
+      join(REPO_ROOT, 'apps/extension/src/background/cat21/wire-cat21-dispatcher.ts')
+    );
+    expect(src).toMatch(/makeAgentPolicyDeps\s*\(/);
+    expect(src).toMatch(/makeWiringPendingDeps\s*\(/);
+    // Real deps: the three agent-policy keys come from agentPolicyDeps.
+    expect(src).toMatch(/agentMode:\s*agentPolicyDeps\.agentMode/);
+    expect(src).toMatch(/evaluateAgentPolicy:\s*agentPolicyDeps\.evaluateAgentPolicy/);
+    expect(src).toMatch(/recordSpend:\s*agentPolicyDeps\.recordSpend/);
+  });
+});
+
+describe('popup-side deps wire every Cat21RpcDeps field', () => {
+  // The popup-side `useCat21RpcDeps` hook is the load-bearing wiring
+  // for Path 2 (manual cat-flow in the wallet popup). Every dep on
+  // the `Cat21RpcDeps` interface MUST be wired here to a real
+  // hook / SDK call / Leather signer, never a `wiringPending` stub.
+  //
+  // The background-side `wireCat21Dispatcher` (Path 3 / NMH) still
+  // has stubs for the keychain-dependent deps because the MV3
+  // service worker can't reach the unlocked keychain directly;
+  // Path 3's real wiring goes via `triggerRequestPopupWindowOpen`
+  // which lands the autonomous call back in the popup, and the
+  // popup runs THIS hook. So the structural pin is "the hook wires
+  // everything," not "every entrypoint wires everything."
+
+  const HOOK_PATH = 'apps/extension/src/app/pages/cat21-confirm/use-cat21-rpc-deps.ts';
+  const CAT_UTXO_HELPER_PATH =
+    'apps/extension/src/app/pages/cat21-confirm/resolve-cat-funding-utxo.ts';
+
+  it('the hook does not import makeWiringPendingDeps', () => {
+    const src = read(join(REPO_ROOT, HOOK_PATH));
+    expect(src).not.toMatch(/makeWiringPendingDeps/);
+  });
+
+  it('every Cat21RpcDeps field has a wired implementation in the hook', () => {
+    const src = read(join(REPO_ROOT, HOOK_PATH));
+    const fields = [
+      'getAccountContext',
+      'agentMode',
+      'evaluateAgentPolicy',
+      'recordSpend',
+      'validateBuyOfferPsbt',
+      'broadcast',
+      'spendableUtxos',
+      'classifyOutpoint',
+      'resolveCatUtxo',
+      'confirmListingPublication',
+      'signWithConfirmation',
+      'signSilently',
+      'signBuyOfferInputs',
+      'postBid',
+    ];
+    for (const f of fields) {
+      // Each dep name appears as an object-literal key in the hook's
+      // returned deps object. Pattern accepts `<f>:` (object key with
+      // colon) and `<f>(` (method shorthand); both forms are valid TS
+      // for the deps interface.
+      expect(src).toMatch(new RegExp(`(^|\\s)${f}\\s*[(:]`, 'm'));
+    }
+  });
+
+  it('the hook routes signers through Leather`s useSignBitcoinTx', () => {
+    // The keychain integration: both signWithConfirmation and
+    // signSilently MUST go through Leather's existing
+    // `useSignBitcoinTx()` (which dispatches Ledger vs software).
+    // Bypassing this (for example by stuffing a raw private key in)
+    // would break HARD RULE #10 (SDK does heavy lifting) AND
+    // introduce a parallel signing path the extension team would
+    // have to maintain forever.
+    const src = read(join(REPO_ROOT, HOOK_PATH));
+    // useSignBitcoinTx may be imported alongside sibling signing hooks
+    // (e.g. useAddTapInternalKeysIfMissing), so match it within the import
+    // block, not as the sole specifier.
+    expect(src).toMatch(/import\s*\{[^}]*\buseSignBitcoinTx\b/);
+    expect(src).toMatch(/const\s+signBitcoinTx\s*=\s*useSignBitcoinTx\(\)/);
+  });
+
+  it('the hook resolves cat UTXOs through cat21-ord (HARD RULE: cat21-ord is the sole authority)', () => {
+    const src = read(join(REPO_ROOT, HOOK_PATH));
+    expect(src).toMatch(/getCat21OrdApiClient/);
+    expect(src).toMatch(/fetchCat21\(/);
+    // The OrdCat21 → Cat21TransferCatInput mapping is the pure,
+    // unit-tested helper (not inlined + not a 546 hardcode).
+    expect(src).toMatch(/resolveCatFundingUtxo\(/);
+  });
+
+  it('the cat-UTXO helper PRESERVES the cat value, never hardcodes 546 (SDK HARD RULE: cat size preserved)', () => {
+    // The SDK core commits `value` as the input-0 witnessUtxo amount, so
+    // a cat on a >546-sat UTXO (external nLockTime=21 mint / grown cat /
+    // inscription-cat) MUST carry its real size or the signature is
+    // invalid. Pin that the helper reads cat.value and does NOT rewrite
+    // the cat value to the postage constant.
+    const src = read(join(REPO_ROOT, CAT_UTXO_HELPER_PATH));
+    expect(src).toMatch(/value:\s*cat\.value/);
+    expect(src).not.toMatch(/value:\s*CAT21_POSTAGE_SATS/);
+  });
+
+  it('the popup route only constructs Cat21RpcService, not Cat21Dispatcher (no double-dispatch)', () => {
+    // Path 2's pipeline is `popup → useCat21RpcDeps → new
+    // Cat21RpcService(deps).method(intent, 'popup')`. Re-introducing
+    // `Cat21Dispatcher` here would route the message through the
+    // background's NMH-shaped channel for no benefit and a worse
+    // failure mode (round-trip latency, MV3 eviction, lost
+    // chrome.runtime port).
+    const src = read(
+      join(REPO_ROOT, 'apps/extension/src/app/pages/cat21-confirm/cat21-confirm-route.tsx')
+    );
+    expect(src).toMatch(/new\s+Cat21RpcService\(/);
+    expect(src).not.toMatch(/Cat21Dispatcher/);
+  });
+});
+
+describe('iter 12: Path 3 NMH bridge plumbing (popup-mediated MCP autonomous)', () => {
+  // The architectural pivot iter 11 made was: the dispatcher runs IN
+  // THE POPUP, not the background. Path 3 (NMH-driven) reaches the
+  // popup via `triggerRequestPopupWindowOpen` with the intent stashed
+  // in chrome.storage.session. These specs pin the structural pieces
+  // so a future refactor can't accidentally route Path 3 back through
+  // a background-resident keychain (which doesn't exist).
+
+  const POPUP_BRIDGE = 'apps/extension/src/background/cat21/popup-bridge.ts';
+  const NMH_RELAY = 'apps/extension/src/background/cat21/nmh-popup-relay.ts';
+  const RESULT_BUS = 'apps/extension/src/background/cat21/cat21-result-bus.ts';
+  const RELAY_ATTACH = 'apps/extension/src/background/cat21/attach-native-host-to-popup-relay.ts';
+
+  it('popup-bridge uses chrome.storage.session (NOT chrome.storage.local): PSBT bytes never persist to disk', () => {
+    // The bridge stashes intents that can carry unsigned PSBT bytes.
+    // Persisting those to disk via chrome.storage.local would leak
+    // them across sessions; session storage is cleared at session
+    // end. The pin: the module must only mention .session in its
+    // JSDoc and the helper's body must take a `SessionStorageLike`
+    // (the field-name carries the constraint).
+    const src = read(join(REPO_ROOT, POPUP_BRIDGE));
+    expect(src).toMatch(/SessionStorageLike/);
+    expect(src).toMatch(/chrome\.storage\.session/);
+    expect(src).not.toMatch(/chrome\.storage\.local/);
+  });
+
+  it('cat21RequestStorageKey is namespaced (`cat21-request-<id>`), collision-safe with other wallet keys', () => {
+    const src = read(join(REPO_ROOT, POPUP_BRIDGE));
+    expect(src).toMatch(/`cat21-request-\$\{requestId\}`/);
+  });
+
+  it('relayNmhMessageThroughPopup clears storage in a finally, so a popup crash cannot leak intents', () => {
+    const src = read(join(REPO_ROOT, NMH_RELAY));
+    // Match `} finally {` (formatter-stable) followed by clear.
+    expect(src).toMatch(/\}\s*finally\s*\{[\s\S]*?clearCat21Request/);
+  });
+
+  it('cat21-result-bus envelopes carry a `source: cat21-result-bus` tag', () => {
+    // Without the source tag, any other chrome.runtime.sendMessage
+    // traffic (Leather's finalize-psbt, etc.) with a matching
+    // requestId could resolve the wrong promise. Pin the tag.
+    const src = read(join(REPO_ROOT, RESULT_BUS));
+    expect(src).toMatch(/CAT21_RESULT_BUS_SOURCE\s*=\s*'cat21-result-bus'/);
+  });
+
+  it('subscribeToCat21Result removes its listener after the matching envelope (no leak)', () => {
+    const src = read(join(REPO_ROOT, RESULT_BUS));
+    expect(src).toMatch(/onMessage\.removeListener\(listener\)/);
+  });
+
+  it('subscribeToCat21Result requires a sender-verifier and consults it before resolving (audit C2)', () => {
+    // Without this check, any extension page or co-resident extension
+    // that learns the requestId can inject a forged broadcast result.
+    // The verifier closure (production wires `sender.id ===
+    // chrome.runtime.id && sender.tab === undefined`) is the
+    // load-bearing integrity check.
+    const src = read(join(REPO_ROOT, RESULT_BUS));
+    expect(src).toMatch(/verifySender:\s*\(sender:[^)]*\)\s*=>\s*boolean/);
+    expect(src).toMatch(/if\s*\(!verifySender\(sender\)\)\s*return/);
+  });
+
+  it('background.ts wires the production sender verifier with chrome.runtime.id (audit C2)', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/background/background.ts'));
+    expect(src).toMatch(
+      /verifyResultBusSender:\s*sender\s*=>[\s\S]{0,200}chrome\.runtime\.id[\s\S]{0,200}sender\?\.tab\s*===\s*undefined/
+    );
+  });
+
+  it('attachNativeHostToPopupRelay translates relay errors into typed broadcast-failed denials', () => {
+    // The pin: the attach catches any throw and posts a denial with
+    // `reason: 'broadcast-failed'` + `detail: 'relay-error: ...'`.
+    // Without this the agent would hang on a popup-open failure
+    // instead of learning the call failed.
+    const src = read(join(REPO_ROOT, RELAY_ATTACH));
+    expect(src).toMatch(/reason:\s*'broadcast-failed'/);
+    expect(src).toMatch(/relay-error/);
+  });
+
+  it('Cat21ConfirmRoute reads the intent from URL (Path 3) AND location.state (Path 2)', () => {
+    // Both reads exist; URL wins when present. This is the protocol
+    // contract: Path 3's stash-and-open dance only works if the URL
+    // path is honored over a stale location.state.
+    const src = read(
+      join(REPO_ROOT, 'apps/extension/src/app/pages/cat21-confirm/cat21-confirm-route.tsx')
+    );
+    expect(src).toMatch(/useCat21RequestFromUrl/);
+    expect(src).toMatch(/location\.state/);
+    // URL-wins comment OR direct ternary that picks the URL branch.
+    expect(src).toMatch(/urlRequest\.status === 'ready'/);
+  });
+
+  it('Cat21ConfirmRoute posts result back via postCat21Result for Path 3 (no result-leak)', () => {
+    const src = read(
+      join(REPO_ROOT, 'apps/extension/src/app/pages/cat21-confirm/cat21-confirm-route.tsx')
+    );
+    expect(src).toMatch(/postCat21Result/);
+  });
+});
+
+describe('iter 14: NMH read-only probes route inline (no popup for orientation queries)', () => {
+  // The three read-only probes (list_cats, wallet_status,
+  // cat21_ord_status) carry no secret and change no chain state. They
+  // must be answered inline by the background so an agent can orient
+  // itself without bothering the user. The pin: the attach handler
+  // checks `isReadOnlyProbeRequest` BEFORE `isNmhMutatingRequest`, so
+  // a probe never lands in the popup-relay path.
+
+  const RELAY_ATTACH = 'apps/extension/src/background/cat21/attach-native-host-to-popup-relay.ts';
+  const PROBE_HANDLER = 'apps/extension/src/background/cat21/nmh-read-only-probes.ts';
+
+  it('the attach routes read-only probes BEFORE the mutating predicate (probes never reach popup)', () => {
+    const src = read(join(REPO_ROOT, RELAY_ATTACH));
+    const roIdx = src.indexOf('isReadOnlyProbeRequest');
+    const mutIdx = src.indexOf('isNmhMutatingRequest');
+    expect(roIdx).toBeGreaterThan(0);
+    expect(mutIdx).toBeGreaterThan(roIdx);
+  });
+
+  it('handleReadOnlyProbe has exhaustive switch (a new probe type without an arm trips TS, not runtime)', () => {
+    const src = read(join(REPO_ROOT, PROBE_HANDLER));
+    expect(src).toMatch(/const\s+exhaustive:\s*never\s*=\s*req\.type/);
+  });
+
+  it('the three probe branches each catch and encode errors inline on the payload', () => {
+    // Pinned because "silent empty array" is a confusing failure
+    // signal for an agent: an empty cats array could mean "no cats"
+    // OR "cat21-ord offline". Encoding the error inline removes the
+    // ambiguity.
+    const src = read(join(REPO_ROOT, PROBE_HANDLER));
+    // Three try/catch blocks (one per branch), each encoding `error`
+    // on the payload.
+    const tryCount = (src.match(/try\s*\{/g) ?? []).length;
+    expect(tryCount).toBe(3);
+    expect(src).toMatch(/payload:\s*\{\s*error:\s*errorMessage\(err\)\s*\}/);
+    expect(src).toMatch(/reachable:\s*false,\s*error:\s*errorMessage\(err\)/);
+  });
+});
+
+describe('iter 14e: NMH connection lifecycle (idempotent connect, backoff reconnect, install detection)', () => {
+  // The connection harness is the foundation of Path 3 boot-time
+  // wiring. Three structural pins prevent regressions:
+  //
+  //   - install-detection heuristic must STAY (without it, a
+  //     missing host binary causes a tight-loop reconnect on
+  //     every wallet boot)
+  //   - successful-reconnect-resets-backoff must STAY (without it,
+  //     a long-lived port that briefly disconnects punishes the
+  //     user with growing reconnect delays for the rest of the
+  //     wallet session)
+  //   - the disconnect listener fires the FSM transition (the
+  //     port's onDisconnect is what schedules reconnect, not a
+  //     polling loop)
+
+  const LIFECYCLE = 'apps/extension/src/background/cat21/nmh-connection-lifecycle.ts';
+
+  it('install-detection heuristic gives up when port closes within installDetectionMs', () => {
+    const src = read(join(REPO_ROOT, LIFECYCLE));
+    expect(src).toMatch(/elapsed\s*<\s*installWindow/);
+    expect(src).toMatch(/fsm\s*=\s*'gave-up'/);
+    expect(src).toMatch(/onHostNotInstalled\?\.\(\)/);
+  });
+
+  it('successful connect resets backoffMs to initial (long-lived port heals the budget)', () => {
+    const src = read(join(REPO_ROOT, LIFECYCLE));
+    // After fsm flips to 'connected' the next line resets backoff.
+    expect(src).toMatch(/fsm\s*=\s*'connected'[\s\S]{0,200}backoffMs\s*=\s*initial/);
+  });
+
+  it('reconnect scheduling uses setTimeoutFn (injectable) not setTimeout directly', () => {
+    const src = read(join(REPO_ROOT, LIFECYCLE));
+    // Pin the injectable test seam: the reconnect schedule reads
+    // setTimeoutFn, not the global setTimeout; without this, specs
+    // can't drive virtual time.
+    expect(src).toMatch(/pendingReconnect\s*=\s*setTimeoutFn\(/);
+  });
+});
+
+describe('iter 12g-prep: background-side wiring glue + state cache', () => {
+  // Three modules round out everything iter 12g needs from
+  // /background/cat21/. The pins below prevent silent drift:
+  //
+  //   - install-cat21-nmh-agent.ts must continue to call BOTH
+  //     createNmhLifecycle AND attachNativeHostToPopupRelay (it's
+  //     the glue that joins them; deleting either reference would
+  //     mean a different glue function is being used somewhere)
+  //   - background-probe-state.ts must filter chrome.storage
+  //     events to areaName === 'local' (defence against
+  //     accidentally consuming session-storage writes the popup
+  //     does for cat21-request stashing)
+  //   - the cache's DEFAULT_STATE must keep activeAccountAddress
+  //     as undefined (boot-race contract with the probes)
+
+  const INSTALL_AGENT = 'apps/extension/src/background/cat21/install-cat21-nmh-agent.ts';
+  const PROBE_STATE = 'apps/extension/src/background/cat21/background-probe-state.ts';
+
+  it('installCat21NmhAgent wires createNmhLifecycle + attachNativeHostToPopupRelay (joins iter 14e + iter 12c)', () => {
+    const src = read(join(REPO_ROOT, INSTALL_AGENT));
+    expect(src).toMatch(/createNmhLifecycle\s*\(/);
+    expect(src).toMatch(/attachNativeHostToPopupRelay\s*\(/);
+  });
+
+  it('installCat21NmhAgent uses the pinned application name `space.cat21.wallet` (matches the NMH manifest)', () => {
+    const src = read(join(REPO_ROOT, INSTALL_AGENT));
+    expect(src).toMatch(/'space\.cat21\.wallet'/);
+  });
+
+  it('installCat21NmhAgent calls lifecycle.ensureConnected() at boot (not a passive factory)', () => {
+    // Without the boot-time ensureConnected, the entrypoint could
+    // call installCat21NmhAgent and silently have NO connectNative
+    // port open: the agent surface would be live in source but
+    // dead at runtime. Pin the boot call here.
+    const src = read(join(REPO_ROOT, INSTALL_AGENT));
+    expect(src).toMatch(/lifecycle\.ensureConnected\(\)/);
+  });
+
+  it('background-probe-state.ts filters chrome.storage events to local area (ignores session/sync)', () => {
+    const src = read(join(REPO_ROOT, PROBE_STATE));
+    expect(src).toMatch(/areaName\s*!==\s*'local'/);
+  });
+
+  it("DEFAULT_STATE keeps activeAccountAddress: undefined (boot-race contract with list_cats' empty fallback)", () => {
+    const src = read(join(REPO_ROOT, PROBE_STATE));
+    expect(src).toMatch(/DEFAULT_STATE[\s\S]{0,300}activeAccountAddress:\s*undefined/);
+  });
+});
+
+describe('iter 13c: Mint page + home action wire', () => {
+  // Without these pins a future refactor that drops the action
+  // button or unregisters the route silently strands Path 2's
+  // mint flow: the SDK gate + sign-and-broadcast pipeline stays
+  // alive in source but unreachable from the wallet UI.
+
+  it('RouteUrls registers Cat21Mint', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/shared/route-urls.ts'));
+    expect(src).toMatch(/Cat21Mint\s*=\s*'\/cat21-mint'/);
+  });
+
+  it('app-routes.tsx registers the Cat21Mint route under AccountGate', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/app/routes/app-routes.tsx'));
+    expect(src).toMatch(/path=\{RouteUrls\.Cat21Mint\}[\s\S]{0,200}Cat21MintPage/);
+  });
+
+  it('account-actions surfaces the Mint cat button (Path 2 entry)', () => {
+    const src = read(
+      join(
+        EXTENSION_ROOT,
+        'src/app/pages/home/components/account-actions-current/account-actions.tsx'
+      )
+    );
+    expect(src).toMatch(/data-testid="cat21-mint-home-button"/);
+    expect(src).toMatch(/navigate\(RouteUrls\.Cat21Mint\)/);
+  });
+
+  it('mint page submit navigates to Cat21MintConfirm with intent in location.state', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/app/pages/cat21-mint/cat21-mint-page.tsx'));
+    expect(src).toMatch(
+      /navigate\(RouteUrls\.Cat21MintConfirm,\s*\{\s*state:\s*\{\s*intent:\s*result\.intent\s*\}\s*\}\)/
+    );
+  });
+});
+
+describe('iter 13de: Transfer + Create-Offer form pages', () => {
+  // Mirror of iter-13c's wiring pins for the other two manual flows.
+
+  it('RouteUrls registers Cat21Transfer and Cat21CreateOffer', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/shared/route-urls.ts'));
+    expect(src).toMatch(/Cat21Transfer\s*=\s*'\/cat21-transfer'/);
+    expect(src).toMatch(/Cat21CreateOffer\s*=\s*'\/cat21-create-offer'/);
+  });
+
+  it('app-routes.tsx mounts both pages under AccountGate', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/app/routes/app-routes.tsx'));
+    expect(src).toMatch(/path=\{RouteUrls\.Cat21Transfer\}[\s\S]{0,200}Cat21TransferPage/);
+    expect(src).toMatch(/path=\{RouteUrls\.Cat21CreateOffer\}[\s\S]{0,200}Cat21CreateOfferPage/);
+  });
+
+  it('Transfer page submit navigates to Cat21TransferConfirm with intent in location.state', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/app/pages/cat21-transfer/cat21-transfer-page.tsx'));
+    expect(src).toMatch(
+      /navigate\(RouteUrls\.Cat21TransferConfirm,\s*\{\s*state:\s*\{\s*intent:\s*result\.intent\s*\}\s*\}\)/
+    );
+  });
+
+  it('Create-Offer page submit navigates to Cat21CreateOfferConfirm with intent in location.state', () => {
+    const src = read(
+      join(EXTENSION_ROOT, 'src/app/pages/cat21-create-offer/cat21-create-offer-page.tsx')
+    );
+    expect(src).toMatch(
+      /navigate\(RouteUrls\.Cat21CreateOfferConfirm,\s*\{\s*state:\s*\{\s*intent:\s*result\.intent\s*\}\s*\}\)/
+    );
+  });
+
+  it('Both pages read prefilledCatId from location.state for iter-13f deep-linking', () => {
+    const transferSrc = read(
+      join(EXTENSION_ROOT, 'src/app/pages/cat21-transfer/cat21-transfer-page.tsx')
+    );
+    const offerSrc = read(
+      join(EXTENSION_ROOT, 'src/app/pages/cat21-create-offer/cat21-create-offer-page.tsx')
+    );
+    expect(transferSrc).toMatch(/prefilledCatId\??/);
+    expect(offerSrc).toMatch(/prefilledCatId\??/);
+  });
+});
+
+describe('iter 13f: My cats list page + per-cat action wire', () => {
+  // Without this pin a future refactor that drops the per-cat
+  // navigation calls leaves Transfer/Sell reachable only by direct
+  // URL, and the natural per-cat entry point disappears.
+
+  const LIST = 'apps/extension/src/app/pages/cat21-list/cat21-list-page.tsx';
+
+  it('RouteUrls registers Cat21List', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/shared/route-urls.ts'));
+    expect(src).toMatch(/Cat21List\s*=\s*'\/cat21-list'/);
+  });
+
+  it('app-routes.tsx mounts the Cat21List page under AccountGate', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/app/routes/app-routes.tsx'));
+    expect(src).toMatch(/path=\{RouteUrls\.Cat21List\}[\s\S]{0,200}Cat21ListPage/);
+  });
+
+  it('account-actions surfaces the My cats button', () => {
+    const src = read(
+      join(
+        EXTENSION_ROOT,
+        'src/app/pages/home/components/account-actions-current/account-actions.tsx'
+      )
+    );
+    expect(src).toMatch(/data-testid="cat21-list-home-button"/);
+    expect(src).toMatch(/navigate\(RouteUrls\.Cat21List\)/);
+  });
+
+  it('list page deep-links Transfer with prefilledCatId in location.state', () => {
+    const src = read(join(REPO_ROOT, LIST));
+    expect(src).toMatch(/navigate\(RouteUrls\.Cat21Transfer,[\s\S]{0,200}prefilledCatId:\s*catId/);
+  });
+
+  it('list page deep-links Create-Offer with prefilledCatId + prefilledPaymentAddress', () => {
+    const src = read(join(REPO_ROOT, LIST));
+    expect(src).toMatch(
+      /navigate\(RouteUrls\.Cat21CreateOffer,[\s\S]{0,400}prefilledCatId:\s*catId/
+    );
+    expect(src).toMatch(/prefilledPaymentAddress:\s*paymentAddress/);
+  });
+
+  it('list page queries cat21-ord with both addresses of the active account', () => {
+    const src = read(join(REPO_ROOT, LIST));
+    // The ordinals (Taproot) address, where the wallet receives cats, and the
+    // payment address; each query waits for its address.
+    expect(src).toMatch(/\[ordinalsAddress, paymentAddress\]\.map\(address =>/);
+    expect(src).toMatch(/fetchAddressCat21s\(address\)/);
+    expect(src).toMatch(/enabled:\s*address\s*!=\s*null/);
+    // Without Taproot keys the ordinals query never runs; the page still
+    // lists the payment-address cats instead of waiting for it.
+    expect(src).toMatch(
+      /const isPending = \(ordinalsAddress != null && ordinalsQuery\.isPending\) \|\| paymentQuery\.isPending;/
+    );
+    expect(src).toMatch(/if \(paymentAddress == null\) \{/);
+    expect(src).toMatch(
+      /mergeAccountCats\(ordinalsQuery\.data\?\.cats \?\? \[\], paymentQuery\.data\?\.cats \?\? \[\]\)/
+    );
+  });
+});
+
+describe('iter 13b: wizard form surfaces allowedOperations', () => {
+  // Without this pin, a future refactor that drops the checkbox group
+  // from the wizard form would leave allowedOperations settable only
+  // via direct Redux mutation, and the iter-16b end-to-end wire becomes
+  // unreachable for non-engineer users.
+
+  const WIZARD =
+    'apps/extension/src/app/pages/cat21-agent-policy-wizard/cat21-agent-policy-wizard.tsx';
+  const HELPER =
+    'apps/extension/src/app/pages/cat21-agent-policy-wizard/cat21-agent-policy-wizard.helper.ts';
+
+  it('wizard renders a checkbox per AGENT_OPERATION_KINDS entry', () => {
+    const src = read(join(REPO_ROOT, WIZARD));
+    expect(src).toMatch(/AGENT_OPERATION_KINDS\.map\(kind =>/);
+    expect(src).toMatch(/name=\{`allowedOperations\.\$\{kind\}`\}/);
+  });
+
+  it('helper exposes AGENT_OPERATION_KINDS as the canonical four-kind list', () => {
+    const src = read(join(REPO_ROOT, HELPER));
+    // Accept either historical syntax: ReadonlyArray<AgentActionKind> or
+    // the eslint-canonical `readonly AgentActionKind[]` (typescript-eslint's
+    // array-type rule rejects the generic form).
+    expect(src).toMatch(
+      /AGENT_OPERATION_KINDS:\s*(?:ReadonlyArray<AgentActionKind>|readonly AgentActionKind\[\])/
+    );
+    expect(src).toMatch(/'cat21_mint'/);
+    expect(src).toMatch(/'cat21_transfer'/);
+    expect(src).toMatch(/'cat21_create_offer'/);
+    expect(src).toMatch(/'cat21_accept_offer'/);
+  });
+
+  it('coerceAllowedOperations collapses all-checked / none-checked to undefined', () => {
+    const src = read(join(REPO_ROOT, HELPER));
+    // The collapse rule is the load-bearing UX: a settings page that
+    // can leak "all four checked != permissive" creates confusing
+    // behaviour where the gate rejects ops the UI shows as allowed.
+    expect(src).toMatch(/length === 0 \|\| picked\.length === AGENT_OPERATION_KINDS\.length/);
+  });
+});
+
+describe('audit C1: telemetry stack is stubbed out (zero bytes ship)', () => {
+  // PRIVACY-POLICY.md commits the wallet to zero telemetry. The
+  // upstream Leather stack (Sentry + Mixpanel + LaunchDarkly) was
+  // shipping balances + xpub-derived identifier + route history when
+  // env vars were populated. The stubs replace every vendor SDK at
+  // bundle time via webpack `resolve.alias`, so the real packages
+  // never reach the production bundle.
+
+  it('webpack aliases @sentry/react and @sentry/browser to the local stub', () => {
+    const src = read(join(EXTENSION_ROOT, 'webpack/webpack.config.base.js'));
+    expect(src).toMatch(
+      /'@sentry\/react\$':\s*path\.resolve\(['"]\.\/src\/shared\/telemetry-stubs\/sentry\.ts/
+    );
+    expect(src).toMatch(
+      /'@sentry\/browser\$':\s*path\.resolve\(['"]\.\/src\/shared\/telemetry-stubs\/sentry\.ts/
+    );
+  });
+
+  it('webpack aliases mixpanel-browser to the local stub', () => {
+    const src = read(join(EXTENSION_ROOT, 'webpack/webpack.config.base.js'));
+    expect(src).toMatch(
+      /'mixpanel-browser\$':\s*path\.resolve\(['"]\.\/src\/shared\/telemetry-stubs\/mixpanel\.ts/
+    );
+  });
+
+  it('webpack aliases launchdarkly-react-client-sdk to the local stub', () => {
+    const src = read(join(EXTENSION_ROOT, 'webpack/webpack.config.base.js'));
+    expect(src).toMatch(/'launchdarkly-react-client-sdk\$'/);
+    expect(src).toMatch(/telemetry-stubs\/launchdarkly\.tsx/);
+  });
+
+  it('analytics.ts is a no-op shim (no real @sentry/* or mixpanel imports)', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/shared/utils/analytics.ts'));
+    expect(src).not.toMatch(/from\s+['"]@sentry\//);
+    expect(src).not.toMatch(/from\s+['"]mixpanel-browser['"]/);
+  });
+
+  it('feature-flags is a no-op shim (no real launchdarkly import)', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/app/features/feature-flags/index.tsx'));
+    expect(src).not.toMatch(/from\s+['"]launchdarkly-react-client-sdk['"]/);
+  });
+
+  it('webpack.config.prod.js does NOT import @sentry/webpack-plugin (no source-map upload)', () => {
+    const src = read(join(EXTENSION_ROOT, 'webpack/webpack.config.prod.js'));
+    // The IMPORT must be gone; an explanatory HACK comment about the
+    // historical block stays as a marker for the upstream sync.
+    expect(src).not.toMatch(/^import\s.*sentryWebpackPlugin/m);
+    expect(src).not.toMatch(/from\s+['"]@sentry\/webpack-plugin['"]/);
+  });
+});
+
+describe('audit H1: Path 3 autoconfirm gated on wallet-unlocked state', () => {
+  // Without this gate, an AFK user (wallet unlocked earlier in
+  // session, then walked away) could be silent-signed by an MCP
+  // agent: the keychain still holds keys in memory, signBitcoinTx
+  // proceeds. The lock guard never lets the autoconfirm reach a
+  // service call while the wallet is not unlocked. On a fresh popup
+  // boot the in-memory key derives ASYNC, so the guard WAITS for
+  // derivation (session encryptionKey present) rather than false-
+  // denying a legitimately-unlockable wallet, and fail-closes with a
+  // terminal wallet-locked denial only when genuinely logged out.
+  const ROUTE = 'apps/extension/src/app/pages/cat21-confirm/cat21-confirm-route.tsx';
+
+  it('Cat21ConfirmRoute reads useHasActiveInMemoryWalletSecretKey', () => {
+    const src = read(join(REPO_ROOT, ROUTE));
+    expect(src).toMatch(/useHasActiveInMemoryWalletSecretKey\(\)/);
+  });
+
+  it('locked branch WAITS while deriving, then fail-closes wallet-locked only when logged out', () => {
+    const src = read(join(REPO_ROOT, ROUTE));
+    // Inside `if (!isWalletUnlocked)`: the wait-guard (`hasSessionKey !== false
+    // → return`) precedes the terminal agent-disabled / wallet-locked denial,
+    // so a still-deriving wallet is never denied.
+    expect(src).toMatch(
+      /if\s*\(!isWalletUnlocked\)\s*\{[\s\S]{0,1400}if\s*\(hasSessionKey\s*!==\s*false\)\s*return;[\s\S]{0,400}reason:\s*'agent-disabled'[\s\S]{0,120}detail:\s*'wallet-locked'/
+    );
+  });
+
+  it('autoconfirm effect re-runs on unlock + session-key + funding-query + cat-query state (no false-deny/false-reject latch)', () => {
+    const src = read(join(REPO_ROOT, ROUTE));
+    expect(src).toMatch(
+      /\}\s*,\s*\[\s*urlRequest\.status,\s*isWalletUnlocked,\s*hasSessionKey,\s*intentNeedsFunding,\s*fundingQueryLoading,\s*fundingUtxos\.readFailed,\s*catIdHint,\s*catQueryLoading,?\s*\]\)/
+    );
+  });
+
+  it('waits for the funding UTXO query before a funding-requiring autoconfirm (no empty-set false-reject)', () => {
+    const src = read(join(REPO_ROOT, ROUTE));
+    // A funding intent (mint/transfer/buy) must not fire the single-shot
+    // autoconfirm while the native-segwit UTXO query is still loading, or the
+    // funding pick reads an empty spendable set and false-rejects.
+    // The set is the one read fresh when the dialog opens; a failed read
+    // answers the agent with a typed denial instead.
+    expect(src).toMatch(/if\s*\(intentNeedsFunding\s*&&\s*fundingQueryLoading\)\s*return;/);
+    expect(src).toMatch(
+      /if\s*\(intentNeedsFunding\s*&&\s*fundingUtxos\.readFailed\)\s*\{[\s\S]{0,300}detail:\s*'funding-read-failed/
+    );
+    expect(src).toMatch(/const\s+fundingQueryLoading\s*=\s*fundingUtxos\.loading/);
+  });
+
+  it('waits for the cat-metadata query before a cat-bearing autoconfirm (no cat-data-not-loaded false-reject)', () => {
+    const src = read(join(REPO_ROOT, ROUTE));
+    // transfer / acceptOffer resolve a cat UTXO synchronously in the deps'
+    // resolveCatUtxo (backed by the cached /cat/<id> fetch). On a cold NMH boot
+    // that fetch may not have landed when the funding gate opens, so the
+    // autoconfirm must WAIT for it too; otherwise it fires early and the
+    // service rejects with `cat-data-not-loaded`. Regression guard for the bug
+    // the autonomous transfer/accept chain-truth specs caught on regtest.
+    expect(src).toMatch(/if\s*\(catIdHint\s*!=\s*null\s*&&\s*catQueryLoading\)\s*return;/);
+    // The metadata query is held as `catQuery` (its `.data` also draws the cat
+    // image on the confirmation); `catQueryLoading` is its loading flag.
+    expect(src).toMatch(/const\s+catQuery\s*=\s*useQuery\(/);
+    expect(src).toMatch(/const\s+catQueryLoading\s*=\s*catQuery\.isLoading/);
+  });
+});
+
+describe('funding-safety notice: the manual pre-approve funding preview', () => {
+  const ROUTE = 'apps/extension/src/app/pages/cat21-confirm/cat21-confirm-route.tsx';
+  const PREVIEW = 'apps/extension/src/app/pages/cat21-confirm/simulate-funding-preview.ts';
+  const SERVICE = 'apps/extension/src/background/cat21/cat21-rpc.service.ts';
+
+  it('the confirm route derives the notice AND the CTA gate from ONE preview model', () => {
+    // The notice text and the approve-disable must come from the same model so
+    // they cannot disagree (a notice with no gate, or a gate with no reason).
+    const src = read(join(REPO_ROOT, ROUTE));
+    // The preview is held until the funding UTXO query settles (3rd arg), so a
+    // funded wallet never caches a wrong `insufficient` from the loading set,
+    // and until the cat-metadata query settles (4th arg), because transfer and
+    // buy resolve their cat inside the preview. The 5th arg is the coin the
+    // person picked, so the notice describes the coin that will be spent.
+    expect(src).toMatch(
+      /useCat21FundingPreview\(\s*intent,\s*deps,\s*fundingQueryLoading,\s*catQueryLoading,\s*pickedCoin,\s*fundingUtxos\.setKey,\s*fundingUtxos\.readFailed\s*\)/
+    );
+    expect(src).toMatch(/describeFundingNotice\(fundingState\)/);
+    // The coin picker comes from the same preview state, never a second source.
+    expect(src).toMatch(/describeFundingPicker\(fundingState, fundingViewContext\)/);
+    expect(src).toMatch(/<Cat21FundingPicker/);
+    expect(src).toMatch(/fundingNotice=\{fundingNotice\}/);
+    expect(src).toMatch(/approveDisabled=\{approveDisabled\}/);
+    // The CTA gate is `isApproveBlocked(model)`, which holds the button while
+    // loading (checking) and on any blocked status, not only insufficient.
+    expect(src).toMatch(/approveDisabled\s*=\s*isApproveBlocked\(fundingModel\)/);
+    // The notice shown beside a click's error is one problem box; the gate
+    // above still reads the full model.
+    expect(src).toMatch(/const shownNotice = noticeBesideError\(fundingModel, error != null\)/);
+    // The dialog funds from a coin set read fresh on open, and the preview
+    // re-runs whenever that set changes.
+    // The cost line comes from the same preview as the notice, its fiat from
+    // the wallet's one BTC price.
+    expect(src).toContain('const costLineModel = describeCostLine(intent, fundingState);');
+    expect(src).toContain("const btcMarketData = useCryptoCurrencyMarketDataMeanAverage('BTC');");
+    expect(src).toMatch(
+      /<Cat21CostLine\s+model=\{costLineModel\}\s+fiat=\{fiatOf\}\s+onChangeCoin=\{\(\) => setPickerOpen\(true\)\}/
+    );
+    expect(src).toMatch(
+      /const proceedsModel = describeProceedsLine\(\s*intent,\s*catQuery\.data\?\.value \?\? null,\s*acceptOfferProceeds\s*\)/
+    );
+    // An accept's price and seller input come from the service's own validation.
+    expect(src).toContain('new Cat21RpcService(deps).acceptOfferProceeds(intent)');
+    expect(src).toContain('<Cat21ProceedsLine model={proceedsModel} fiat={fiatOf} />');
+    expect(src).toContain('costLine={renderCostLine()}');
+    // The button names the action and its amount; the coin list opens from
+    // the cost line's "Change", the notice's action, and on its own when held.
+    expect(src).toMatch(
+      /approveLabelWithAmount\(intent, costLineModel, proceedsModel\) \?\? copy\.approveButtonLabel/
+    );
+    expect(src).toContain('copy={{ ...copy, approveButtonLabel: approveLabel }}');
+    expect(src).toContain('onChooseCoin={() => setPickerOpen(true)}');
+    // An agent's intent says so at the top of the dialog.
+    expect(src).toContain("requestedByAgent={transport === 'mcp-nmh'}");
+    // A tipped mint without its cost line waits: the line is where the tip is read.
+    expect(src).toContain('const tipHeld = tipHoldsApprove(intent, costLineModel);');
+    // A policy refusal holds Approve too (HARD RULE #12).
+    expect(src).toContain(
+      'const approveDisabled = isApproveBlocked(fundingModel) || tipHeld || policyRefused;'
+    );
+    expect(src).toContain('setPolicyRefused(refusalHoldsApprove(reason, detail));');
+    // Another coin releases the hold: the fee, and so the spend, can change.
+    expect(src).toMatch(/setPickedCoin\(coin\);\s*\/\/[^\n]*\n\s*setPolicyRefused\(false\);/);
+    // Where neither "Change" nor the notice action exists, the dialog's own
+    // "Choose a coin" keeps the list reachable.
+    expect(src).toMatch(
+      /coinListOpener\(pickerModel, costLineModel != null, shownNotice\) === 'own' &&\s*!pickerOpen/
+    );
+    expect(src).toContain('data-testid="cat21-funding-choose-coin"');
+    expect(src).toContain('open={pickerOpen || pickerModel.mustChoose}');
+    expect(src).toContain('const fundingUtxos = useFreshFundingUtxos();');
+    expect(src).toContain('const fundingQueryLoading = fundingUtxos.loading;');
+    expect(src).toMatch(/pickedCoin,\s*fundingUtxos\.setKey,\s*fundingUtxos\.readFailed\s*\)/);
+    const fresh = read(
+      join(EXTENSION_ROOT, 'src/app/pages/cat21-confirm/use-fresh-funding-utxos.ts')
+    );
+    expect(fresh).toMatch(/useOnMount\(\(\) => \{\s*refetchUtxos\(\)\.then\(/);
+    // The refetch drops the cached answers of both sources of the set: the
+    // Leather API and, on regtest, the mempool API.
+    const utxosHooks = read(join(EXTENSION_ROOT, 'src/app/query/bitcoin/utxos/utxos.hooks.ts'));
+    for (const key of [
+      'leather-api-utxos',
+      'leather-api-bitcoin-descriptor-transactions',
+      'mempool-api-address-utxos',
+      'mempool-api-address-transactions',
+    ]) {
+      expect(utxosHooks).toContain(`getHttpCacheService().clear('${key}')`);
+    }
+    expect(fresh).toContain("loading: read === 'reading' || (isLoading && !isError),");
+    expect(fresh).toContain("readFailed: read === 'failed' || (read === 'fresh' && isError),");
+    expect(src).toMatch(/model=\{shownNotice\}/);
+  });
+
+  it('the preview runs the SAME simulate the execute repeats, per funding action (mint, transfer, buy)', () => {
+    // The dialog and the click must agree: each funding action goes through the
+    // SDK core with the same inputs its execute uses. A mint tip changes the
+    // funding target + coin pick, and a bid's price is part of what the buyer
+    // coin must cover, so the preview MUST pass them or the notice/CTA can
+    // diverge from what Approve funds. The manual surface threads its topology
+    // so an asset coin becomes a notice the human can act on rather than an
+    // opaque block.
+    const src = read(join(REPO_ROOT, PREVIEW));
+    expect(src).toMatch(/simulateMint\(/);
+    expect(src).toMatch(/recipientAddress:\s*mint\.recipient/);
+    expect(src).toMatch(/feeRatePerVbyte:\s*mint\.feeRate/);
+    expect(src).toMatch(/tip:\s*\n?\s*mint\.tip/);
+    expect(src).toMatch(/simulateTransfer\(/);
+    expect(src).toMatch(/recipientAddress:\s*transfer\.recipient/);
+    expect(src).toMatch(/simulateCreateOffer\(/);
+    expect(src).toMatch(/priceSats:\s*buy\.bidSats/);
+    expect(src).toMatch(/sellerPaymentAddress:\s*buy\.sellerPaymentAddress/);
+    // The buy preview reads the BUYER's resolved coin, the one createOffer spends.
+    expect(src).toMatch(/sim\.buyerFundingUtxo/);
+    expect(src).toMatch(/fundingTopology:\s*resolveWalletFundingTopology\(/);
+  });
+
+  // Audit step 1.5 (maintainer decision): the agent gets the same funding answer
+  // as a person, and the agent policy refuses to SPEND an asset coin, because
+  // the owner opt-in for that does not exist (HQ). The gate and its
+  // justification are two tests.
+  it('GATE: every funding execute takes topology, pin and assetSpend from ONE helper; after-notice only with a previewed coin', () => {
+    // Three funding executes exist (executeMint, executeTransfer, the
+    // buyer-side createOffer). Each spreads the helper's params and passes its
+    // options; no `assetSpend:` or `fundingTopology:` literal outside the
+    // helper can bypass it. `'after-notice'` (spend the asset coin the human
+    // was shown) only on the manual path WITH the previewed coin; every other
+    // path is `'refuse'`.
+    const src = read(join(REPO_ROOT, SERVICE));
+    expect(
+      src.match(/const funding = fundingSelection\(mode,\s*accountCtx,\s*selectedFundingUtxo\)/g)
+    ).toHaveLength(3);
+    expect(src.match(/\.\.\.funding\.params,/g)).toHaveLength(3);
+    expect(src.match(/\n\s*funding\.options\n\s*\);/g)).toHaveLength(3);
+    expect(src).toMatch(
+      /if \(mode === 'manual' && previewCoin != null\) \{\s*return \{\s*params: \{ fundingTopology, selectedFundingUtxo: previewCoin \},\s*options: \{ assetSpend: 'after-notice' \},/
+    );
+    expect(src).toMatch(
+      /params: \{ fundingTopology, selectedFundingUtxo: null \},\s*options: \{ assetSpend: 'refuse' \},/
+    );
+    // The helper's two returns are the only places a policy is chosen.
+    expect(src.match(/assetSpend: '/g)).toHaveLength(2);
+  });
+
+  it('JUSTIFICATION: an asset-spend refusal reaches the caller as its own typed reason with the coin and its assets', () => {
+    // A refusal that drops the facts would leave an agent unable to see what
+    // the notice shows a person, so mapCoreError maps the SDK error by `code`
+    // to `asset-spend-not-permitted` carrying its plain-JSON `toJSON()`.
+    const src = read(join(REPO_ROOT, SERVICE));
+    expect(src).toMatch(
+      /if \(isAssetSpendNotPermittedError\(err\)\) \{\s*return deniedAssetSpend\(err\.toJSON\(\)\);/
+    );
+    expect(src).toMatch(
+      /reason: 'asset-spend-not-permitted',[\s\S]{0,80}assetSpendNotPermitted: json/
+    );
+  });
+
+  it('the confirm route executes the action its route DECLARES, never one inferred from the payload shape (HARD RULE #6)', () => {
+    // The background opens the route for the NMH method name and each Path-2
+    // page navigates to its own route, so the route is the declaration. The
+    // payload is bound to it (`declaredCat21Intent`) and dispatched on the
+    // declared kind; a shape that is not the declared action is refused.
+    const src = read(join(REPO_ROOT, ROUTE));
+    expect(src).toMatch(/cat21ActionForRoute\(location\.pathname\)/);
+    expect(src).toMatch(/declaredCat21Intent\(declaredAction,\s*requestedIntent\)/);
+    expect(src).toMatch(/switch \(action\.kind\)/);
+    expect(src).toMatch(/reason: 'intent-shape-invalid'/);
+    // No shape sniffing picks the service method.
+    expect(src).not.toMatch(/'(bidSats|priceSats|offerPsbt|catId)' in action/);
+  });
+
+  it('the Path-3 autoconfirm signs without a click ONLY for an NMH request declaring mode autonomous (audit T1)', () => {
+    // Without this guard the route auto-signs every NMH request, so an agent
+    // could move cats or funds silently, agent mode on or off, by omitting
+    // `mode`. The predicate is unit-tested (auto-confirm-gate.spec.ts); this pins
+    // that the autoconfirm effect consults it before it confirms.
+    const src = read(join(REPO_ROOT, ROUTE));
+    expect(src).toMatch(
+      /\n\s+if \(!mayAutoConfirm\(urlRequest\)\) return;[\s\S]{0,4000}confirm\(declaredRequest\);/
+    );
+    expect(src.match(/confirm\(declaredRequest\);/g)).toHaveLength(1);
+  });
+
+  it('the confirm route renders a funding-block denial from its structured cause, not the SDK wording', () => {
+    // The SDK documents branching on `cause`; the text match in the copy is only
+    // the fallback for a denial without it.
+    const src = read(join(REPO_ROOT, ROUTE));
+    expect(src).toMatch(/humanizeCat21Error\(reason,\s*detail,\s*funding\?\.cause\)/);
+  });
+
+  it('the BTC fee inputs take fractional rates and the replacement fee follows the SDK rules', () => {
+    // Code only: an upstream rule kept inside a HACK comment does not count.
+    function code(path: string): string {
+      return read(join(EXTENSION_ROOT, path)).replace(/\/\*[\s\S]*?\*\//g, '');
+    }
+    const customFee = code('src/app/components/bitcoin-custom-fee/bitcoin-custom-fee.tsx');
+    expect(customFee).not.toMatch(/\.integer\(/);
+    expect(customFee).toMatch(/test: value => isRelayableFeeRate\(value\)/);
+    const rbf = code(
+      'src/app/features/dialogs/transaction-action-dialog/hooks/use-btc-increase-fee.ts'
+    );
+    expect(rbf).not.toMatch(/\.integer\(/);
+    expect(rbf).toMatch(
+      /const newFee = replacementFeeSats\(feeVsize, Number\(payload\.feeRate\)\)/
+    );
+    expect(rbf).toMatch(/const error = replacementFeeRateError\(\{/);
+    expect(rbf).toMatch(/replacementVsize: feeVsize,/);
+    // The original's real size, and the single change output the increase comes from.
+    expect(rbf).toMatch(/const feeVsize = replacementVsize\(btcTx\.weight, btcTx\.vin\.length\)/);
+    expect(rbf).toMatch(/change: replacementChange,/);
+  });
+
+  it('every fee-rate field takes a fractional rate (no browser step of 1)', () => {
+    for (const page of [
+      'src/app/pages/cat21-mint/cat21-mint-page.tsx',
+      'src/app/pages/cat21-transfer/cat21-transfer-page.tsx',
+      'src/app/pages/cat21-buy/cat21-buy-page.tsx',
+    ]) {
+      expect(read(join(EXTENSION_ROOT, page))).toMatch(
+        /name="feeRate"\s+type="number"\s+step="any"/
+      );
+    }
+    expect(
+      read(
+        join(
+          EXTENSION_ROOT,
+          'src/app/pages/cat21-agent-policy-wizard/cat21-agent-policy-wizard.tsx'
+        )
+      )
+    ).toMatch(/name="maxFeeRateSatPerVbyte"\s+type="number"\s+step="any"/);
+  });
+
+  it('every confirm route mounts a fresh dialog, so no pick or state carries into another action', () => {
+    const routes = read(join(EXTENSION_ROOT, 'src/app/routes/app-routes.tsx'));
+    expect(routes.match(/<Cat21ConfirmDialogRoute \/>/g)).toHaveLength(5);
+    expect(routes).not.toMatch(/<Cat21ConfirmRoute \/>/);
+    expect(read(join(REPO_ROOT, ROUTE))).toMatch(
+      /<Cat21ConfirmRoute key=\{`\$\{location\.key\}\|\$\{location\.pathname\}\$\{location\.search\}`\} \/>/
+    );
+  });
+
+  it('the confirm route pins the previewed coin into mint, transfer AND buy', () => {
+    const src = read(join(REPO_ROOT, ROUTE));
+    // The coin the preview showed, picked or the SDK's own choice, is pinned,
+    // so execution spends the coin the dialog and its cost line name.
+    expect(src).toMatch(/const previewCoin = fundingPreviewCoin\(fundingState\)/);
+    // The funding pick reads the set fresh, so a pinned coin that vanished
+    // since the preview is refused instead of being spent again.
+    const deps = read(join(EXTENSION_ROOT, 'src/app/pages/cat21-confirm/use-cat21-rpc-deps.ts'));
+    expect(deps).toContain('const utxos = await readFreshUtxosRef.current();');
+    expect(src).toMatch(/service\.buy\(action\.intent,\s*transport,\s*previewCoin\)/);
+    expect(src).toMatch(/service\.transfer\(action\.intent,\s*transport,\s*previewCoin\)/);
+    expect(src).toMatch(/service\.mint\(action\.intent,\s*transport,\s*previewCoin\)/);
+  });
+});
+
+describe('audit H4: cat21-ord query cache keys are NOT persisted to disk', () => {
+  // Without this filter the wallet writes a permanent on-disk log of
+  // which BTC addresses the user has viewed and which cats live
+  // there (cache key starts with the address). PRIVACY-POLICY claims
+  // "nothing identifies users by address", and the
+  // shouldDehydrateQuery predicate is where that promise lives.
+  const PERSISTENCE = 'apps/extension/src/app/common/persistence.ts';
+
+  it('persistQueryClient passes dehydrateOptions.shouldDehydrateQuery', () => {
+    const src = read(join(REPO_ROOT, PERSISTENCE));
+    expect(src).toMatch(/dehydrateOptions:\s*\{[\s\S]{0,200}shouldDehydrateQuery:/);
+  });
+
+  it('CAT21_PRIVACY_LEAK_KEY_PREFIXES lists cat21-ord-* (the primary address-shaped key)', () => {
+    const src = read(join(REPO_ROOT, PERSISTENCE));
+    expect(src).toMatch(/CAT21_PRIVACY_LEAK_KEY_PREFIXES[\s\S]{0,400}'cat21-ord-'/);
+    expect(src).toMatch(/CAT21_PRIVACY_LEAK_KEY_PREFIXES[\s\S]{0,400}'http-cat21-ord-'/);
+  });
+
+  it('CAT21_PRIVACY_LEAK_KEY_PREFIXES lists cat21-funding-preview (its intent key carries the recipient address)', () => {
+    // The funding-safety preview query keys on the intent, whose `recipient` is
+    // a destination address. Persisting it would leak who the user pays to disk.
+    const src = read(join(REPO_ROOT, PERSISTENCE));
+    expect(src).toMatch(/CAT21_PRIVACY_LEAK_KEY_PREFIXES[\s\S]{0,600}'cat21-funding-preview'/);
+  });
+});
+
+describe('audit H2: agentPolicy slice is persisted across MV3 suspend', () => {
+  // Without this, `spentToday` resets to `{}` on every service-worker
+  // wake; an agent could blow through the daily cap by triggering
+  // worker idle. The persist whitelist is the single point that
+  // determines what survives suspend.
+  it('redux-persist whitelist includes agentPolicy', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/shared/storage/redux-persist.ts'));
+    expect(src).toMatch(/whitelist:[\s\S]{0,800}'agentPolicy'/);
+  });
+});
+
+describe('iter 13a: Settings menu surfaces the Cat21 Agent Mode entry', () => {
+  // Without this pin, a future refactor that drops the settings link
+  // would leave the wizard reachable only by typing the route URL, and
+  // the per-account policy (spend caps, fee ceiling, counterparty
+  // allowlist, operation allowlist) becomes invisible to users.
+
+  const MENU = 'apps/extension/src/app/pages/settings/menu-buttons.tsx';
+
+  it('settings menu links to RouteUrls.Cat21AgentPolicy', () => {
+    const src = read(join(REPO_ROOT, MENU));
+    expect(src).toMatch(/navigate\(RouteUrls\.Cat21AgentPolicy\)/);
+  });
+
+  it('settings entry carries a stable data-testid for E2E hooks', () => {
+    const src = read(join(REPO_ROOT, MENU));
+    expect(src).toMatch(/data-testid="cat21-agent-mode-settings-button"/);
+  });
+});
+
+describe('iter 12g: background.ts wires installCat21NmhAgent at boot', () => {
+  // Without these pins, a future refactor that strips the boot call
+  // from background.ts leaves Path 3 silently dead: the surface
+  // exists in source but no connectNative port ever opens.
+
+  const BACKGROUND = 'apps/extension/src/background/background.ts';
+
+  it('background.ts calls installCat21NmhAgent (Path 3 boot wire)', () => {
+    const src = read(join(REPO_ROOT, BACKGROUND));
+    expect(src).toMatch(/installCat21NmhAgent\s*\(/);
+  });
+
+  it('background.ts bootstraps the probe-state cache before the install (cache.read returns DEFAULT_STATE until then)', () => {
+    const src = read(join(REPO_ROOT, BACKGROUND));
+    expect(src).toMatch(/makeBackgroundProbeStateCache\s*\(/);
+    expect(src).toMatch(/cat21ProbeStateCache\.bootstrap\(\)/);
+  });
+
+  it('background.ts hands cat21OrdClient + cache into makeReadOnlyProbeWires', () => {
+    const src = read(join(REPO_ROOT, BACKGROUND));
+    expect(src).toMatch(/makeReadOnlyProbeWires\s*\(/);
+    expect(src).toMatch(/cat21OrdClient:\s*getCat21OrdApiClient\(\)/);
+  });
+
+  it('background.ts uses triggerRequestPopupWindowOpen as the popup-open mechanism', () => {
+    const src = read(join(REPO_ROOT, BACKGROUND));
+    expect(src).toMatch(/triggerPopupOpen:\s*triggerRequestPopupWindowOpen/);
+  });
+});
+
+describe('iter 16: SDK validateCat21Operation is the single gate (no consumer-side invariants)', () => {
+  // The wallet used to have an `invariants/` folder with four
+  // per-flow gates and a `Validated<I>` brand. Both were deleted
+  // when validateCat21Operation landed in ordpool-sdk. These pins
+  // prevent a future commit from quietly bringing them back.
+
+  it('the wallet has NO invariants/ folder (deleted; SDK gate is authority)', () => {
+    expect(() =>
+      read(join(EXTENSION_ROOT, 'src/background/cat21/invariants/mint-invariants.ts'))
+    ).toThrow();
+    expect(() =>
+      read(join(EXTENSION_ROOT, 'src/background/cat21/invariants/transfer-invariants.ts'))
+    ).toThrow();
+    expect(() =>
+      read(join(EXTENSION_ROOT, 'src/background/cat21/invariants/create-offer-invariants.ts'))
+    ).toThrow();
+    expect(() =>
+      read(join(EXTENSION_ROOT, 'src/background/cat21/invariants/accept-offer-invariants.ts'))
+    ).toThrow();
+  });
+
+  it('the wallet does not export a Validated<I> brand from types.ts', () => {
+    // The phantom Validated<I> brand is gone; the discriminated-union
+    // return type from validateCat21Operation IS the runtime witness
+    // that the gate ran. A regression that re-adds the brand also
+    // re-introduces the layer the gate replaced.
+    const src = read(join(EXTENSION_ROOT, 'src/background/cat21/types.ts'));
+    expect(src).not.toMatch(/export type Validated/);
+    expect(src).not.toMatch(/ValidatedBrand/);
+  });
+
+  it('cat21-rpc.service.ts imports validateCat21Operation from ordpool-sdk/core', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
+    expect(src).toMatch(/validateCat21Operation[\s\S]{0,400}from\s+['"]ordpool-sdk\/core['"]/);
+  });
+
+  it('every Cat21RpcService method runs the SDK gate before any other work', () => {
+    // The contract pin: the SDK gate runs FIRST in every rpc method body.
+    // mint, transfer and create_offer go through `openPipeline` (gate, then
+    // signing mode). accept_offer and buy go through `gatePipeline` alone,
+    // resolve what the policy checks (the offer's validated buyers, the
+    // seller's cat address), then `resolvePipelineMode`. Both helpers reach
+    // `runGate` through `gatePipeline`. A refactor that inlines or skips the
+    // gate breaks these regexes.
+    const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
+    for (const kind of ['mint', 'transfer', 'create_offer']) {
+      expect(src).toMatch(new RegExp(`openPipeline\\(\\s*\\{\\s*kind:\\s*'${kind}'`));
+    }
+    for (const kind of ['accept_offer', 'buy']) {
+      expect(src).toMatch(new RegExp(`gatePipeline\\(\\s*\\{\\s*kind:\\s*'${kind}'`));
+    }
+    // openPipeline gates through gatePipeline, which calls runGate (no
+    // slip-around path).
+    expect(src).toMatch(/const gated = this\.gatePipeline\(operation\);/);
+    expect(src).toMatch(/runGate\(operation,/);
+  });
+
+  it('cat21-rpc.service.ts has no `enforce*Invariants` references (no fallback path)', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
+    expect(src).not.toMatch(/enforce[A-Z]\w+Invariants/);
+  });
+
+  it('gateConfig wires ownPaymentAddress + cap defaults (no self-send + fee/price ceilings)', () => {
+    // Pin the three pieces of wallet policy the gate config encodes.
+    // Without these, an agent could silently mint to the wallet's own
+    // change address, run the fee rate above congestion peaks, or
+    // create an offer with a fat-finger 21000000000 sats price.
+    const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
+    expect(src).toMatch(/ownPaymentAddress:\s*accountCtx\.paymentAddress/);
+    expect(src).toMatch(/maxFeeRatePerVbyte:\s*1000/);
+    expect(src).toMatch(/maxPriceSats:\s*21_000_000_000/);
+  });
+
+  it('gateConfig forwards accountCtx.allowedOperations to the SDK gate when set', () => {
+    // Pin the iter-16b wire: the per-account agent-policy's
+    // operation-kind allowlist must reach the SDK structural gate.
+    // Without this, a "mint only" agent policy would be silently
+    // ineffective at the structural gate (the agent-policy
+    // evaluator might also enforce, but the structural gate runs
+    // first and gives the cleanest deny reason).
+    const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
+    expect(src).toMatch(/allowedOperations:\s*accountCtx\.allowedOperations/);
+  });
+
+  it('use-cat21-rpc-deps reads allowedOperations from selectAgentPolicyForAccount and strips the cat21_ prefix', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/app/pages/cat21-confirm/use-cat21-rpc-deps.ts'));
+    expect(src).toMatch(/selectAgentPolicyForAccount/);
+    expect(src).toMatch(/stripCat21Prefix\(/);
+    // The prefix-strip implementation lives in the sibling helper (unit-tested
+    // in cat21-rpc-deps.helper.spec.ts); the hook imports and calls it.
+    const helper = read(
+      join(EXTENSION_ROOT, 'src/app/pages/cat21-confirm/cat21-rpc-deps.helper.ts')
+    );
+    expect(helper).toMatch(/'cat21_'\.length/);
+  });
+});
+
+describe('iter 12g-prep3: decodeWalletProbeState fail-closed contract', () => {
+  // The decoder's whole purpose is to fail closed at every step:
+  // missing slice, malformed JSON, wrong shape → return DEFAULT_STATE.
+  // A future "make it strict" refactor would silently break the
+  // agent's graceful-degradation contract. These specs pin the
+  // structural shape that keeps the decoder defensive.
+
+  const DECODER = 'apps/extension/src/background/cat21/decode-wallet-probe-state.ts';
+
+  it('isRecord guard rejects arrays and null before dereferencing slice fields', () => {
+    // Without `!Array.isArray(value)` the decoder would happily treat
+    // a top-level array as an object; without `value !== null` it
+    // would crash on `outer.networks` for a JSON `null` envelope.
+    const src = read(join(REPO_ROOT, DECODER));
+    expect(src).toMatch(/value\s*!==\s*null/);
+    expect(src).toMatch(/!Array\.isArray\(value\)/);
+  });
+
+  it('parseInnerJson catches throws so a malformed slice cannot crash the whole decode', () => {
+    // The slice payloads are JSON-in-JSON. Without the catch, one
+    // bad slice (e.g. networks: 'malformed{') would propagate and
+    // the agent would see "could not read request from storage"
+    // instead of DEFAULT_STATE.
+    const src = read(join(REPO_ROOT, DECODER));
+    expect(src).toMatch(
+      /function\s+parseInnerJson\([\s\S]{0,300}try\s*\{[\s\S]{0,200}\}\s*catch\s*\{/
+    );
+  });
+
+  it('activeAccountAddress is unconditionally returned as undefined (popup-tied derivation)', () => {
+    // Pinning this prevents a well-meaning future commit from
+    // accidentally returning '' or a default address; the probe
+    // contract relies on undefined to skip the cat21-ord query.
+    const src = read(join(REPO_ROOT, DECODER));
+    expect(src).toMatch(/activeAccountAddress:\s*undefined/);
+  });
+
+  it('network normalisation is binary mainnet-vs-everything-else (regtest, signet, etc. fold to testnet)', () => {
+    const src = read(join(REPO_ROOT, DECODER));
+    expect(src).toMatch(/id\s*===\s*'mainnet'\s*\?\s*'mainnet'\s*:\s*'testnet'/);
+  });
+});
+
+describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or Sanity', () => {
+  // The Stacks plumbing inherited from Leather sends nothing. Two layers: the
+  // guard in src/shared/stacks-switched-off.ts refuses every fetch and XHR to
+  // those hosts in the popup and the service worker, and every caller and
+  // surface the wallet renders is switched off at its source, so the guard
+  // never has to fire and no Stacks number or link is shown. An upstream
+  // Leather sync that restores any of these lines turns this block red.
+
+  /**
+   * Code only: an upstream line kept inside a HACK comment does not count.
+   * Block comments are removed only where they open a line (`/*` inside a
+   * string such as `'https://host/*'` is not a comment), line comments only
+   * as whole lines.
+   */
+  function code(path: string): string {
+    return read(join(EXTENSION_ROOT, path))
+      .replace(/^\s*(?:\{\s*)?\/\*[\s\S]*?\*\/(?:\s*\})?/gm, '')
+      .replace(/^\s*\/\/.*$/gm, '');
+  }
+
+  it('the guard covers the four switched-off hosts', () => {
+    const src = code('src/shared/stacks-switched-off.ts');
+    expect(src).toMatch(
+      /switchedOffHostSuffixes = \['hiro\.so', 'bnsv2\.com', 'gamma\.io', 'sanity\.io'\]/
+    );
+    expect(src).toContain('export const stacksSwitchedOff = true;');
+  });
+
+  it.each(['src/app/index.tsx', 'src/background/background.ts'])(
+    '%s installs the guard with its first import',
+    entry => {
+      const firstImport = code(entry).match(/^import .*$/m);
+      expect(firstImport?.[0]).toBe("import '@shared/install-stacks-switch-off';");
+    }
+  );
+
+  it('the install module installs the guard', () => {
+    expect(code('src/shared/install-stacks-switch-off.ts')).toMatch(
+      /^installStacksSwitchOff\(\);$/m
+    );
+  });
+
+  it('account addresses carry no Stacks address, so the services skip their Stacks half', () => {
+    const src = code('src/app/services/accounts/use-account-addresses.ts');
+    expect(src).toContain('createAccountAddresses(accountId, accountXpubs);');
+    expect(src).not.toContain('useStacksAccount(');
+  });
+
+  it('both BNS account-name queries are disabled', () => {
+    const src = code('src/app/common/hooks/account/use-account-names.ts');
+    expect(src.match(/enabled: false,/g)).toHaveLength(2);
+  });
+
+  it('both Sanity learn sections are disabled', () => {
+    for (const path of [
+      'src/app/pages/home/components/tokens-learn.tsx',
+      'src/app/features/collectibles/components/collectibles-learn.tsx',
+    ]) {
+      expect(code(path)).toMatch(/createLearnSectionQueryConfig\('[a-z-]+'\),\s*enabled: false,/);
+    }
+  });
+
+  it('the tokens learn section drops the sBTC and Stacking guides on the switch', () => {
+    const src = code('src/app/pages/home/components/tokens-learn.tsx');
+    expect(src).toContain(
+      'const stacksLearnUrls: string[] = [LEATHER_SBTC_URL, LEATHER_STACKING_URL];'
+    );
+    expect(src).toContain(
+      '.filter(item => !stacksSwitchedOff || !stacksLearnUrls.includes(item.url))'
+    );
+  });
+
+  it('the restore lookup decides the account count from both BTC addresses alone', () => {
+    const src = code('src/app/store/software-keys/software-key.actions.ts');
+    expect(src).toContain('return hasNativeSegwitHistory || hasTaprootHistory;');
+    expect(src).not.toContain('getStxAddressBalance');
+    expect(src).not.toContain('fetchNamesForAddress');
+  });
+
+  it.each([
+    // [file, how many Stacks surfaces it gates]
+    ['src/app/features/asset-list/token-list.tsx', 3],
+    ['src/app/pages/home/components/account-actions-current/account-actions.tsx', 1],
+    ['src/app/features/collectibles/components/collectibles-empty.tsx', 1],
+    ['src/app/components/generic-error/generic-error.layout.tsx', 1],
+    ['src/app/pages/receive/components/receive-tokens.tsx', 2],
+    ['src/app/pages/receive/components/receive-collectibles.tsx', 1],
+    ['src/app/pages/home/home.tsx', 1],
+  ])('%s gates its Stacks surfaces on the switch', (path, count) => {
+    expect(code(path).match(/\{!stacksSwitchedOff &&/g)).toHaveLength(count);
+  });
+
+  it('the legacy activity list gives its Stacks and sBTC queries no address', () => {
+    const src = code('src/app/features/activity-list/activity-list-legacy.tsx');
+    expect(src).toContain("const stxAddress = stacksSwitchedOff ? '' : currentStxAddress;");
+  });
+
+  it.each([
+    'src/app/query/sbtc/sbtc-deposits.query.ts',
+    'src/app/query/common/alex-sdk/alex-sdk.hooks.ts',
+  ])('%s never fetches its Stacks list', path => {
+    expect(code(path)).toContain('enabled: !stacksSwitchedOff,');
+  });
+
+  it('the BTC price comes from ordpool’s API only, no price vendor is asked', () => {
+    const hooks = code('src/app/query/common/market-data/market-data.hooks.ts');
+    expect(hooks).toContain('const { data: ordpool } = useOrdpoolMarketDataQuery(currency);');
+    expect(hooks).toContain('{ result: ordpool, selector: selectOrdpoolUsdPrice },');
+    expect(hooks).not.toMatch(/useCoinGeckoMarketDataQuery|useBinanceMarketDataQuery/);
+    for (const vendor of ['binance', 'coingecko']) {
+      // The upstream vendor files are kept, wholly commented out.
+      expect(
+        code(`src/app/query/common/market-data/vendors/${vendor}-market-data.query.ts`).trim()
+      ).toBe('');
+    }
+    expect(
+      read(join(REPO_ROOT, 'packages/services/src/infrastructure/api/ordpool/ordpool-prices.ts'))
+    ).toContain("const ordpoolPricesUrl = 'https://api.ordpool.space/api/v1/prices';");
+    expect(code('src/app/query/common/market-data/vendors/ordpool-market-data.query.ts')).toContain(
+      'queryFn: () => fetchOrdpoolPrices(),'
+    );
+  });
+
+  it('the balance and the service worker take the BTC price from the same ordpool source', () => {
+    const service = read(join(REPO_ROOT, 'packages/services/src/market/market-data.service.ts'));
+    expect(service.match(/await fetchOrdpoolPrices\(\)/g)).toHaveLength(2);
+    expect(code('src/background/monitors/address-monitors/bitcoin-transaction-monitor.ts')).toMatch(
+      /fetchOrdpoolPrices\(\)\s*\.then\(prices =>\s*sendNotification\(title, `\$\{text\} \(\$\$\{\(btcValue \* prices\.USD\)\.toFixed\(2\)\}\)`\)/
+    );
+    expect(
+      code('src/background/monitors/address-monitors/bitcoin-transaction-monitor.ts')
+    ).not.toContain('readMempooWsBtcPriceUsd');
+  });
+
+  it('the wallet config is bundled: nothing is fetched from Leather’s GitHub', () => {
+    // The remote config can put text into the wallet (in-app messages) and
+    // switch BTC send off; the wallet serves its bundled values instead.
+    const src = code('src/app/query/common/remote-config/remote-config.query.ts');
+    expect(src).toMatch(
+      /function fetchLeatherConfig\(\): Promise<RemoteConfig> \{\s*return Promise\.resolve\(cat21WalletConfig\);\s*\}/
+    );
+    expect(src).toContain('queryFn: () => fetchLeatherConfig(),');
+    expect(src).not.toContain('githubusercontent');
+    expect(src).not.toMatch(/^import axios/m);
+  });
+
+  it('the manifest asks for no Hiro host permission', async () => {
+    const { default: generateManifest } = await import('../../scripts/generate-manifest.js');
+    expect(generateManifest('0.0.0').host_permissions).toEqual([
+      'https://ord.cat21.space/*',
+      'https://*.ordpool.space/*',
+      'https://backend2.cat21.space/*',
+      'https://ord.io/*',
+      'https://ordinals.com/*',
+      'https://mempool.space/*',
+      'https://*.mempool.space/*',
+      'https://blockstream.info/*',
+      'https://slipstream.mara.com/*',
+      'https://api.leather.io/*',
+      'http://localhost/*',
+      'http://127.0.0.1/*',
+    ]);
+  });
+
+  it('the e2e fixture fails a test whose run hit the guard, in a page or the service worker', () => {
+    const src = code('tests/fixtures/fixtures.ts');
+    expect(src).toContain('text.startsWith(stacksSwitchedOffLogPrefix)');
+    expect(src).toContain('for (const worker of context.serviceWorkers()) {');
+    expect(src).toMatch(/worker\.evaluate\([\s\S]*?stacksRefusalsKey/);
+    expect(src).toContain('if (refusedStacks.length > 0) {');
+  });
+});
+
+describe('CLAUDE.md still pins the rules these specs encode', () => {
+  it('lists every HARD RULE referenced by these specs', () => {
+    const claude = read(join(REPO_ROOT, 'CLAUDE.md'));
+    for (let i = 1; i <= 10; i++) {
+      expect(claude).toMatch(new RegExp(`HARD RULE #${i}:`));
+    }
+  });
+
+  it('records the Cat21 RPC method names verbatim', () => {
+    const claude = read(join(REPO_ROOT, 'CLAUDE.md'));
+    expect(claude).toMatch(/cat21_mint/);
+    expect(claude).toMatch(/cat21_transfer/);
+    expect(claude).toMatch(/cat21_create_offer/);
+    expect(claude).toMatch(/cat21_accept_offer/);
+  });
+});

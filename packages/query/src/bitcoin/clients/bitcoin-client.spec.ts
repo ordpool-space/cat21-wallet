@@ -1,0 +1,85 @@
+import axios from 'axios';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+
+import { bitcoinClient } from './bitcoin-client';
+
+vi.mock('axios');
+
+describe('broadcastTransaction', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  test('that it posts the raw transaction hex with a text/plain content type', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('txid'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const client = bitcoinClient({ networkName: 'mainnet', basePath: 'https://example.com/api' });
+    await client.transactionsApi.broadcastTransaction('0200000001abcdef');
+
+    expect(fetchMock).toHaveBeenCalledWith('https://example.com/api/tx', {
+      method: 'POST',
+      body: '0200000001abcdef',
+      headers: {
+        'Content-Type': 'text/plain',
+      },
+    });
+  });
+});
+
+/* HACK -- Cat21: the transaction count the restore lookup reads. */
+describe('getAddressTransactionCount', () => {
+  // leather.mempool.space/api/address/<a> for the BIP84 reference address of
+  // the all-"abandon" mnemonic, fetched 2026-11-28: 180 transactions, every
+  // output spent, so it has history and no coins.
+  const USED_ADDRESS = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
+  const USED_ADDRESS_STATS = {
+    address: USED_ADDRESS,
+    chain_stats: {
+      funded_txo_count: 90,
+      funded_txo_sum: 4083249,
+      spent_txo_count: 90,
+      spent_txo_sum: 4083249,
+      tx_count: 180,
+    },
+    mempool_stats: {
+      funded_txo_count: 0,
+      funded_txo_sum: 0,
+      spent_txo_count: 0,
+      spent_txo_sum: 0,
+      tx_count: 0,
+    },
+  };
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  test('asks esplora `/address/<a>` and adds the confirmed and mempool counts', async () => {
+    vi.mocked(axios.get).mockResolvedValue({
+      data: {
+        ...USED_ADDRESS_STATS,
+        mempool_stats: { ...USED_ADDRESS_STATS.mempool_stats, tx_count: 1 },
+      },
+    });
+    const client = bitcoinClient({ networkName: 'mainnet', basePath: 'https://example.com/api' });
+    await expect(client.addressApi.getAddressTransactionCount(USED_ADDRESS)).resolves.toBe(181);
+    expect(vi.mocked(axios.get).mock.calls.map(([url]) => url)).toEqual([
+      `https://example.com/api/address/${USED_ADDRESS}`,
+    ]);
+  });
+
+  test('counts history of an address whose coins are all spent', async () => {
+    vi.mocked(axios.get).mockResolvedValue({ data: USED_ADDRESS_STATS });
+    const client = bitcoinClient({ networkName: 'mainnet', basePath: 'https://example.com/api' });
+    await expect(client.addressApi.getAddressTransactionCount(USED_ADDRESS)).resolves.toBe(180);
+  });
+
+  test('throws on an answer without both counts rather than guess a zero', async () => {
+    vi.mocked(axios.get).mockResolvedValue({ data: { address: USED_ADDRESS, chain_stats: {} } });
+    const client = bitcoinClient({ networkName: 'mainnet', basePath: 'https://example.com/api' });
+    await expect(client.addressApi.getAddressTransactionCount(USED_ADDRESS)).rejects.toThrow(
+      `No transaction counts in https://example.com/api/address/${USED_ADDRESS}`
+    );
+  });
+});

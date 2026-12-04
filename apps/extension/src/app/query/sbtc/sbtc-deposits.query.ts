@@ -5,6 +5,8 @@ import axios from 'axios';
 
 import { isDefined } from '@leather.io/utils';
 
+import { stacksSwitchedOff } from '@shared/stacks-switched-off';
+
 import { useConfigSbtc } from '../common/remote-config/remote-config.query';
 import { type StacksBlock, useGetStacksBlocks } from './get-stacks-block.query';
 
@@ -41,6 +43,9 @@ function useGetSbtcDeposits(stxAddress: string, status: string) {
   return useQuery({
     queryKey: ['get-sbtc-deposits', emilyApiUrl, stxAddress, status],
     queryFn: () => getSbtcDeposits(emilyApiUrl, status),
+    /* HACK -- Cat21: Stacks off in cat21-wallet. sBTC deposits are Stacks
+       deposits; the list is never fetched. */
+    enabled: !stacksSwitchedOff,
     select: resp =>
       resp.deposits.filter(deposit => {
         const recipient = addressToString(

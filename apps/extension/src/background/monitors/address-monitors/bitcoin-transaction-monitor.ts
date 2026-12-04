@@ -1,15 +1,24 @@
+/* HACK -- Cat21: served only the price fetch commented out below. Upstream:
 import axios from 'axios';
-
+*/
+import { fetchOrdpoolPrices } from '@leather.io/services';
 import { isDefined } from '@leather.io/utils';
 
 import { DEBUG_TX_MONITOR } from '@shared/environment';
 import { logger } from '@shared/logger';
 
 import type { AddressMonitor, MonitoredAddress } from '../address-monitor';
+/* HACK -- Cat21: `MempoolWsBtcPrice` and `readMempooWsBtcPriceUsd` served
+   only the Leather price commented out below. Upstream:
 import {
   type MempoolWsBitcoinTxMessage,
   type MempoolWsBtcPrice,
   readMempooWsBtcPriceUsd,
+  readMempoolWsBitcoinTxAddressResult,
+} from './bitcoin-transaction-monitor/mempool-ws';
+*/
+import {
+  type MempoolWsBitcoinTxMessage,
   readMempoolWsBitcoinTxAddressResult,
 } from './bitcoin-transaction-monitor/mempool-ws';
 
@@ -22,7 +31,9 @@ export function createBitcoinTransactionMonitor(addresses: MonitoredAddress[]): 
   let _ws: WebSocket | null = null;
   let _addresses: MonitoredAddress[];
   let _keepAliveInterval: NodeJS.Timeout | null = null;
+  /* HACK -- Cat21: the price is read per notification. Upstream:
   let _btcPriceUsd = 0;
+  */
 
   _addresses = filterAddresses(addresses);
 
@@ -99,7 +110,9 @@ export function createBitcoinTransactionMonitor(addresses: MonitoredAddress[]): 
       logTxMonitorEvent('Connected to Mempool WebSocket');
       sendWsTrackAddressSubscribe();
       startKeepAlive();
+      /* HACK -- Cat21: the price is read per notification. Upstream:
       fetchBtcPrice();
+      */
     };
 
     _ws.onmessage = event => {
@@ -120,6 +133,9 @@ export function createBitcoinTransactionMonitor(addresses: MonitoredAddress[]): 
     };
   }
 
+  /* HACK -- Cat21: the BTC price is ordpool's (`fetchOrdpoolPrices`), the one
+     price the wallet shows everywhere, read when a notification goes out
+     (see `handleTransactionMessage`). Upstream:
   function fetchBtcPrice() {
     axios
       .get<MempoolWsBtcPrice>('https://leather.mempool.space/api/v1/prices')
@@ -130,14 +146,19 @@ export function createBitcoinTransactionMonitor(addresses: MonitoredAddress[]): 
         logTxMonitorEvent('Unable to fetch BTC price, ', e);
       });
   }
+  */
 
   function handleMessageEvent(event: MessageEvent<any>) {
     const message = JSON.parse(event.data);
     if (message['multi-address-transactions']) {
       handleTransactionMessage(message);
+    }
+    /* HACK -- Cat21: the price stays ordpool's; the WebSocket's conversions
+       (Leather's mempool) do not overwrite it. Upstream:
     } else if (message['conversions']) {
       _btcPriceUsd = readMempooWsBtcPriceUsd(message['conversions']);
     }
+    */
   }
 
   function handleTransactionMessage(msg: MempoolWsBitcoinTxMessage) {
@@ -150,6 +171,9 @@ export function createBitcoinTransactionMonitor(addresses: MonitoredAddress[]): 
 
         const result = readMempoolWsBitcoinTxAddressResult(address.address, transaction);
 
+        /* HACK -- Cat21: the price is read when the notification goes out (one
+           shared answer a minute), and without one the dollar part is left
+           out rather than shown as $0.00. Upstream:
         if (result.satValue > 0) {
           const btcValue = result.satValue / 100_000_000;
           const usdValue = btcValue * _btcPriceUsd;
@@ -158,6 +182,20 @@ export function createBitcoinTransactionMonitor(addresses: MonitoredAddress[]): 
             `Account ${address.accountIndex + 1} ${result.isSender ? 'sent' : 'received'} ${btcValue} BTC ($${usdValue.toFixed(2)})`
           );
         }
+        */
+        if (result.satValue > 0) {
+          const btcValue = result.satValue / 100_000_000;
+          const title = `You ${result.isSender ? 'sent' : 'received'} Bitcoin!`;
+          const text = `Account ${address.accountIndex + 1} ${result.isSender ? 'sent' : 'received'} ${btcValue} BTC`;
+          fetchOrdpoolPrices()
+            .then(prices =>
+              sendNotification(title, `${text} ($${(btcValue * prices.USD).toFixed(2)})`)
+            )
+            .catch((e: unknown) => {
+              logTxMonitorEvent('Unable to fetch BTC price, ', e);
+              sendNotification(title, text);
+            });
+        }
       }
     } catch (e) {
       logger.error('Unable to handle WS message: ', e);
@@ -165,7 +203,7 @@ export function createBitcoinTransactionMonitor(addresses: MonitoredAddress[]): 
   }
 
   function sendNotification(title: string, message: string) {
-    const iconUrl = chrome.runtime.getURL('assets/icons/leather-icon-128.png');
+    const iconUrl = chrome.runtime.getURL('assets/icons/cat21-icon-128.png');
     chrome.notifications.create({
       type: 'basic',
       iconUrl,
