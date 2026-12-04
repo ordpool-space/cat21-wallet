@@ -2,6 +2,7 @@ import { type BrowserContext, type Page, type Route, expect } from '@playwright/
 import { getTestSoftwareAccountDefaultWalletState } from '@tests/page-object-models/onboarding.page';
 import { execFileSync } from 'node:child_process';
 import { classifyOutpoint } from 'ordpool-sdk/core';
+import { waitForElectrsBlock } from 'ordpool-sdk/e2e';
 
 /**
  * A route can fire while the context is being torn down: the test body finished,
@@ -226,37 +227,15 @@ async function fetchJson<T>(url: string): Promise<T> {
 }
 
 /**
- * Poll until electrs serves bitcoind's tip: its height, and the tip block's
- * transaction list. electrs applies a block's header (which
- * `/blocks/tip/height` reads) before it writes the block's transactions, so
- * the height alone can be reported while `/tx/<txid>` for a transaction in
- * that block still answers 404. Address history is indexed after that again,
- * so address reads keep their own waits (`waitForUtxoAt`).
+ * Poll until electrs serves bitcoind's tip: its height and the tip block's
+ * transactions (the SDK's `waitForElectrsBlock`, which names what is still
+ * missing on timeout). Address history is indexed after that, so address
+ * reads keep their own waits (`waitForUtxoAt`).
  */
 export async function waitElectrsSynced(timeoutMs = 60_000): Promise<void> {
-  const target = blockHeight();
-  const tipHash = bitcoinCli(['getbestblockhash']);
-  const deadline = Date.now() + timeoutMs;
-  let lastFailure = 'no answer yet';
-  for (;;) {
-    try {
-      const tip = Number(await fetchText(`${ELECTRS_BASE}/blocks/tip/height`));
-      if (tip >= target) {
-        await fetchText(`${ELECTRS_BASE}/block/${tipHash}/txids`);
-        return;
-      }
-      lastFailure = `tip height ${tip}`;
-    } catch (error) {
-      // electrs still starting, or the tip block's transactions not written yet.
-      lastFailure = error instanceof Error ? error.message : String(error);
-    }
-    if (Date.now() > deadline) {
-      throw new Error(
-        `electrs did not serve tip ${target} (${tipHash}) within ${timeoutMs}ms; last: ${lastFailure}`
-      );
-    }
-    await sleep(500);
-  }
+  const height = blockHeight();
+  const blockHash = bitcoinCli(['getblockhash', String(height)]);
+  await waitForElectrsBlock({ electrsUrl: ELECTRS_BASE, height, blockHash, timeoutMs });
 }
 
 export interface EsploraTx {
