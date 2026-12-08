@@ -18,7 +18,7 @@ const query = vi.hoisted(() => {
   return stub;
 });
 vi.mock('@app/query/bitcoin/balance/btc-balance.query', () => ({
-  useGetBtcAccountBalanceQuery: () => query.current,
+  useGetBtcAccountBalanceWithoutQuoteQuery: () => query.current,
 }));
 const coinQuery = vi.hoisted(() => {
   const stub: { current: object } = { current: {} };
@@ -67,11 +67,7 @@ const knownBalance = {
   isFetching: false,
   error: null,
   refetch: () => Promise.resolve(),
-  data: {
-    account: {},
-    btc: createBtcBalance(createMoney(12_345, 'BTC')),
-    quote: createBtcBalance(createMoney(1, 'USD')),
-  },
+  data: createBtcBalance(createMoney(12_345, 'BTC')),
 };
 const knownCoins = {
   isLoading: false,

@@ -14,7 +14,7 @@ import { BtcBalance } from './btc-balance';
    boundary with the fields `toFetchState` reads. */
 
 interface BalanceQueryStub {
-  data?: { account: object; btc: BtcBalanceAmounts; quote: BtcBalanceAmounts };
+  data?: BtcBalanceAmounts;
   isLoading: boolean;
   isError: boolean;
   error: Error | null;
@@ -29,7 +29,7 @@ const query = vi.hoisted(() => {
 });
 
 vi.mock('@app/query/bitcoin/balance/btc-balance.query', () => ({
-  useGetBtcAccountBalanceQuery: () => query.current,
+  useGetBtcAccountBalanceWithoutQuoteQuery: () => query.current,
 }));
 // The account's addresses load the signing libraries, which jsdom cannot run.
 vi.mock('@app/services/accounts/use-account-addresses', () => ({
@@ -66,11 +66,7 @@ describe('BtcBalance', () => {
       ...query.current,
       isError: false,
       error: null,
-      data: {
-        account: {},
-        btc: createBtcBalance(createMoney(12_345, 'BTC')),
-        quote: createBtcBalance(createMoney(1, 'USD')),
-      },
+      data: createBtcBalance(createMoney(12_345, 'BTC')),
     };
     renderBalance();
     expect(screen.getByText('0.00012345 BTC')).toBeTruthy();

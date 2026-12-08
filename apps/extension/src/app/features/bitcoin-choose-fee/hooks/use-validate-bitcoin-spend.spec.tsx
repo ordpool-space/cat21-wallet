@@ -13,7 +13,7 @@ import { useValidateBitcoinSpend } from './use-validate-bitcoin-spend';
    reads. */
 
 interface BalanceQueryStub {
-  data?: { account: object; btc: BtcBalance; quote: BtcBalance };
+  data?: BtcBalance;
   isLoading: boolean;
   isError: boolean;
   error: Error | null;
@@ -28,7 +28,7 @@ const query = vi.hoisted(() => {
 });
 
 vi.mock('@app/query/bitcoin/balance/btc-balance.query', () => ({
-  useGetBtcAccountBalanceQuery: () => query.current,
+  useGetBtcAccountBalanceWithoutQuoteQuery: () => query.current,
 }));
 // The account's addresses load the signing libraries, which jsdom cannot run.
 vi.mock('@app/services/accounts/use-account-addresses', () => ({
@@ -62,11 +62,7 @@ describe('useValidateBitcoinSpend', () => {
       ...query.current,
       isError: false,
       error: null,
-      data: {
-        account: {},
-        btc: createBtcBalance(createMoney(100_000, 'BTC')),
-        quote: createBtcBalance(createMoney(1, 'USD')),
-      },
+      data: createBtcBalance(createMoney(100_000, 'BTC')),
     };
     const { result } = renderHook(() => useValidateBitcoinSpend(amount, false));
     expect(result.current.onValidateBitcoinAmountSpend(100)).toBe(true);
@@ -75,11 +71,7 @@ describe('useValidateBitcoinSpend', () => {
   it('flags a spend above the known balance as a shortfall', () => {
     query.current = {
       ...query.current,
-      data: {
-        account: {},
-        btc: createBtcBalance(createMoney(10_500, 'BTC')),
-        quote: createBtcBalance(createMoney(1, 'USD')),
-      },
+      data: createBtcBalance(createMoney(10_500, 'BTC')),
     };
     const { result } = renderHook(() => useValidateBitcoinSpend(amount, false));
     let ok = true;

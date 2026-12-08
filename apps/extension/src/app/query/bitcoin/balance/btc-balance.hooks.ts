@@ -9,23 +9,28 @@ import { useAccountAddresses } from '@app/services/accounts/use-account-addresse
 import { useAccountRequest } from '@app/services/accounts/use-account-request';
 import { toFetchState } from '@app/services/fetch-state';
 
-import { useGetBtcAccountBalanceQuery } from './btc-balance.query';
+import {
+  useGetBtcAccountBalanceQuery,
+  useGetBtcAccountBalanceWithoutQuoteQuery,
+} from './btc-balance.query';
 
 /* HACK -- Cat21: the current account's balance in three states. A balance that
    could not be read is `unknown`, never 0: a 0 reads as an empty account and
    caps a send at nothing. Every screen that shows or spends the balance reads
-   this. */
+   this. It holds BTC only: no screen reading it shows the balance in fiat, and
+   it needs no price, so a price outage leaves it known. */
 export type CurrentBtcBalance =
   | { state: 'loading' }
   | { state: 'unknown'; errorMessage: string; isRetrying: boolean; retry(): void }
-  | { state: 'known'; btc: BtcBalance; quote: BtcBalance };
+  | { state: 'known'; btc: BtcBalance };
 
 export function useCurrentBtcBalance(): CurrentBtcBalance {
   const request = useAccountRequest();
-  const query = useGetBtcAccountBalanceQuery(request);
+  // The BTC-only balance: a price outage leaves it known, and sending possible.
+  const query = useGetBtcAccountBalanceWithoutQuoteQuery(request);
   // A balance read once stays known when a later background read fails: the
   // screen keeps what the user entered, and the next read replaces it.
-  if (query.data) return { state: 'known', btc: query.data.btc, quote: query.data.quote };
+  if (query.data) return { state: 'known', btc: query.data };
   const balance = toFetchState(query);
   if (balance.state === 'loading') return { state: 'loading' };
   return {

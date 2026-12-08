@@ -25,6 +25,24 @@ export function createBtcBalanceQueryConfig(request: AccountRequest, settings: U
   };
 }
 
+/* HACK -- Cat21: the account's BTC balance alone, with no price read, so it
+   stays known while the price service is down. */
+export function createBtcBalanceWithoutQuoteQueryConfig(
+  request: AccountRequest,
+  settings: UserSettings
+) {
+  return {
+    queryKey: createServiceQueryKey(
+      'btc-balances-service--get-btc-account-balance-without-quote',
+      [request],
+      settings
+    ),
+    queryFn: ({ signal }: QueryFunctionContext) =>
+      getBtcBalancesService().getBtcAccountBalanceWithoutQuote(request, signal),
+    ...balanceQueryOptions,
+  };
+}
+
 export function createBtcAggregateBalanceQueryKey(
   requests: AccountRequest[],
   settings: UserSettings

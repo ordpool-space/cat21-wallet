@@ -12,7 +12,7 @@ import { useCurrentBtcBalance } from './btc-balance.hooks';
    its boundary with the fields `toFetchState` reads. */
 
 interface BalanceQueryStub {
-  data?: { account: object; btc: BtcBalance; quote: BtcBalance };
+  data?: BtcBalance;
   isLoading: boolean;
   isError: boolean;
   isFetching: boolean;
@@ -33,7 +33,9 @@ const query = vi.hoisted(() => {
   return stub;
 });
 
-vi.mock('./btc-balance.query', () => ({ useGetBtcAccountBalanceQuery: () => query.current }));
+vi.mock('./btc-balance.query', () => ({
+  useGetBtcAccountBalanceWithoutQuoteQuery: () => query.current,
+}));
 // The account's addresses load the signing libraries, which jsdom cannot run.
 vi.mock('@app/services/accounts/use-account-addresses', () => ({
   useAccountAddresses: () => ({}),
@@ -81,15 +83,14 @@ describe('useCurrentBtcBalance', () => {
 
   it('stays known with the last read when a later background read fails', () => {
     const btc = createBtcBalance(createMoney(12_345, 'BTC'));
-    const quote = createBtcBalance(createMoney(1_234, 'USD'));
     query.current = {
       ...query.current,
       isError: true,
       error: new Error('utxos: HTTP 503'),
-      data: { account: {}, btc, quote },
+      data: btc,
     };
     const { result } = renderHook(() => useCurrentBtcBalance());
-    expect(result.current).toEqual({ state: 'known', btc, quote });
+    expect(result.current).toEqual({ state: 'known', btc });
   });
 
   it('is unknown when the read ended with no balance and no error', () => {
@@ -103,11 +104,12 @@ describe('useCurrentBtcBalance', () => {
     expect(result.current).toEqual({ state: 'loading' });
   });
 
-  it('is known with the amounts the read returned', () => {
+  // The service's BTC-only balance is handed on as it is: the one sum both
+  // balance methods share (btc-balances.service.spec.ts) is the only sum.
+  it('is known with the amounts the read returned, unchanged', () => {
     const btc = createBtcBalance(createMoney(12_345, 'BTC'));
-    const quote = createBtcBalance(createMoney(1_234, 'USD'));
-    query.current = { ...query.current, data: { account: {}, btc, quote } };
+    query.current = { ...query.current, data: btc };
     const { result } = renderHook(() => useCurrentBtcBalance());
-    expect(result.current).toEqual({ state: 'known', btc, quote });
+    expect(result.current).toEqual({ state: 'known', btc });
   });
 });

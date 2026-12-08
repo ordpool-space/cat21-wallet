@@ -24,11 +24,17 @@ interface BitcoinTokenDetailsLayoutProps {
   totalBalance: Money;
   fiatBalance: Money;
   price: Money;
+  /* HACK -- Cat21: undefined when the 24h change could not be read. Upstream:
   changePercent: number;
+  */
+  changePercent: number | undefined;
   priceChangeDelta?: string;
   descriptionText: string;
   balances: BalanceEntry[];
+  /* HACK -- Cat21: or the reason the activity read failed. Upstream:
   activity: ActivityView[];
+  */
+  activity: ActivityView[] | { unavailable: string };
 }
 
 export function BitcoinTokenDetailsLayout({

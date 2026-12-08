@@ -26,7 +26,7 @@ const coinQuery = vi.hoisted(() => {
 });
 
 vi.mock('@app/query/bitcoin/balance/btc-balance.query', () => ({
-  useGetBtcAccountBalanceQuery: () => balanceQuery.current,
+  useGetBtcAccountBalanceWithoutQuoteQuery: () => balanceQuery.current,
 }));
 vi.mock('@app/query/bitcoin/utxos/utxos.query', () => ({
   useGetAccountUtxosQuery: () => coinQuery.current,
@@ -76,11 +76,7 @@ const knownBalance = {
   ...failedRead,
   isError: false,
   error: null,
-  data: {
-    account: {},
-    btc: createBtcBalance(createMoney(12_345, 'BTC')),
-    quote: createBtcBalance(createMoney(1, 'USD')),
-  },
+  data: createBtcBalance(createMoney(12_345, 'BTC')),
 };
 const knownCoins = {
   ...failedRead,
@@ -97,7 +93,7 @@ afterEach(() => {
 /** What the form reads from `useBtcSendForm`, for the case it renders. */
 function formHookResult() {
   return {
-    balance: knownBalance.data.btc,
+    balance: knownBalance.data,
     calcMaxSpend: () => ({ spendableBitcoin: { toNumber: () => 0 } }),
     chooseTransactionFee: () => Promise.resolve(),
     currentNetwork: { chain: { bitcoin: { mode: 'mainnet' } } },
@@ -144,7 +140,7 @@ describe('BtcSendForm', () => {
     useBtcSendForm.mockReturnValue(formHookResult());
     renderPage();
     expect(screen.getByTestId(SendCryptoAssetSelectors.SendForm)).toBeTruthy();
-    expect(useBtcSendForm).toHaveBeenCalledWith(knownBalance.data.btc);
+    expect(useBtcSendForm).toHaveBeenCalledWith(knownBalance.data);
     expect(screen.queryByTestId(SendCryptoAssetSelectors.BtcBalanceUnknown)).toBeNull();
   });
 

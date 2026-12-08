@@ -3,19 +3,10 @@ import { Flex, HStack, Stack, styled } from 'leather-styles/jsx';
 
 import { Button, Callout } from '@leather.io/ui';
 
+import { readFailureReason } from '@app/common/read-failure-reason';
 import { LoadingSpinner } from '@app/components/loading-spinner';
 import type { CurrentBtcBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
 import type { CoinSetState } from '@app/query/bitcoin/utxos/utxos.hooks';
-
-// Scheme and host of a URL, then its path and query: no space, and parentheses
-// only in balanced pairs (a descriptor such as `wpkh(xpub...)`), so the
-// parenthesis that closes the text around the URL stays.
-const urlWithPath = /(https?:\/\/[^/\s()]+)(?:[^\s()]|\([^\s()]*\))*/gu;
-
-/** The read's error message with every URL cut to its host: the path names the account (its descriptor or an address). */
-function readFailureReason(errorMessage: string): string {
-  return errorMessage.replace(urlWithPath, '$1');
-}
 
 type NotKnownBtcBalance = Exclude<CurrentBtcBalance | CoinSetState, { state: 'known' }>;
 

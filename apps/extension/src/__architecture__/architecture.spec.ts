@@ -60,6 +60,11 @@ function findFiles(roots: string[], extensions: string[]): string[] {
 
 const SOURCE_EXTS = ['.ts', '.tsx', '.js', '.jsx'];
 
+/** Source with block and line comments removed, so commented-out upstream lines do not count. */
+function liveCode(src: string): string {
+  return src.replace(/\/\*[\s\S]*?\*\//gu, '').replace(/^\s*\/\/.*$/gmu, '');
+}
+
 describe('HARD RULE #6: browser surface is Leather, cat21_* is internal-only', () => {
   it('browser RPC registry contains exactly the Leather-compatible methods', () => {
     const src = read(join(EXTENSION_ROOT, 'src/background/messaging/rpc-message-handler.ts'));
@@ -530,11 +535,6 @@ describe('HARD RULE: every cat21_* RPC method has a documented SDK / wallet hand
 });
 
 describe('HQ: a balance that could not be read is unknown, never 0', () => {
-  /** Source with block and line comments removed, so commented-out upstream lines do not count. */
-  function liveCode(src: string): string {
-    return src.replace(/\/\*[\s\S]*?\*\//gu, '').replace(/^\s*\/\/.*$/gmu, '');
-  }
-
   it('only the bitcoin swap reads the balance with the 0 fallback', () => {
     // Any live mention counts, so an aliased import is caught as well as a call.
     const users = findFiles([join(EXTENSION_ROOT, 'src')], SOURCE_EXTS)
@@ -567,8 +567,9 @@ describe('HARD RULE #2: cat-bearing UTXOs are never picked by BTC coin selection
     expect(utxosService).toMatch(/protected/);
     expect(utxosService).toMatch(/fetchCatBearingUtxoIds/);
 
-    const balances = read(
-      join(REPO_ROOT, 'packages/services/src/balances/btc-balances.service.ts')
+    // Live code only: the upstream body kept as a comment must not satisfy it.
+    const balances = liveCode(
+      read(join(REPO_ROOT, 'packages/services/src/balances/btc-balances.service.ts'))
     );
     expect(balances).toMatch(
       /sumUtxoValues\(\s*\[\s*\.\.\.utxos\.unspendable\s*,\s*\.\.\.utxos\.protected\s*\]/

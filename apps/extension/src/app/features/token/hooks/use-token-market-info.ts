@@ -12,7 +12,10 @@ function calculatePriceChangeDelta(price: Money, changePercent: number): Money {
 }
 interface TokenMarketInfo {
   price?: Money;
+  /* HACK -- Cat21: undefined when the 24h change could not be read. Upstream:
   changePercent: number;
+  */
+  changePercent: number | undefined;
   priceChangeDelta?: string;
   descriptionText: string;
   isLoading: boolean;
@@ -28,7 +31,10 @@ export function useTokenMarketInfo(asset: FungibleCryptoAsset): TokenMarketInfo 
   const hasError = marketData.state === 'error';
 
   const price = marketData.state === 'success' ? marketData.value.price : undefined;
+  /* HACK -- Cat21: a failed read is no change of 0%. Upstream:
   const changePercent = priceChange.state === 'success' ? priceChange.value : 0;
+  */
+  const changePercent = priceChange.state === 'success' ? priceChange.value : undefined;
   const descriptionText =
     description.state === 'success' ? (description.value.description ?? '') : '';
 

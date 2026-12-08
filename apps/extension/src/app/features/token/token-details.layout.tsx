@@ -10,6 +10,8 @@ import {
 import type { Money } from '@leather.io/models';
 
 import { formatCurrency } from '@app/common/currency-formatter';
+// HACK -- Cat21: a failed read's reason without the account in its URL.
+import { readFailureReason } from '@app/common/read-failure-reason';
 
 import { ActivityItem } from '../activity-list/components/activity-item';
 import { type SwapChain, TokenDetailsActionsRow } from './components/token-details-actions';
@@ -28,13 +30,19 @@ interface TokenDetailsLayoutProps {
   fiatBalance: Money;
   name: string;
   price?: Money;
+  /* HACK -- Cat21: undefined when the 24h change could not be read. Upstream:
   changePercent: number;
+  */
+  changePercent: number | undefined;
   priceChangeDelta?: string;
   layer: string;
   contractDetails?: string;
   descriptionText?: string;
   balancesContent?: ReactNode;
+  /* HACK -- Cat21: or the reason the activity read failed. Upstream:
   activity: ActivityView[];
+  */
+  activity: ActivityView[] | { unavailable: string };
   isBuyEnabled?: boolean;
   isSwapEnabled?: boolean;
 }
@@ -100,9 +108,20 @@ export function TokenDetailsLayout({
         <TokenDetailsRow
           label="Price change (24hr)"
           value={
+            /* HACK -- Cat21: "Unknown" for a change that could not be read. Upstream:
             <styled.span textStyle="caption.01" color={getPriceChangeColor(changePercent)}>
               {formatPriceChangeText({ changePercent, priceChangeDelta })}
             </styled.span>
+            */
+            changePercent === undefined ? (
+              <styled.span textStyle="caption.01" color="ink.text-subdued">
+                Unknown
+              </styled.span>
+            ) : (
+              <styled.span textStyle="caption.01" color={getPriceChangeColor(changePercent)}>
+                {formatPriceChangeText({ changePercent, priceChangeDelta })}
+              </styled.span>
+            )
           }
           testId="token-details-price-change"
         />
@@ -114,7 +133,28 @@ export function TokenDetailsLayout({
         <TokenDetailsSection title="Balances">{balancesContent}</TokenDetailsSection>
       ) : null}
 
+      {/* HACK -- Cat21: a failed activity read says so, with its reason, instead
+          of looking like an account with no activity. Upstream:
       {activity.length > 0 ? (
+      */}
+      {'unavailable' in activity ? (
+        <TokenDetailsSection title="Activity">
+          <Box px="space.05" pb="space.03" data-testid="token-details-activity-unavailable">
+            <styled.p textStyle="label.02" margin="0">
+              Activity unavailable
+            </styled.p>
+            <styled.p
+              textStyle="caption.02"
+              color="ink.text-subdued"
+              margin="0"
+              overflowWrap="anywhere"
+            >
+              Reason: {readFailureReason(activity.unavailable)}
+            </styled.p>
+          </Box>
+        </TokenDetailsSection>
+      ) : null}
+      {!('unavailable' in activity) && activity.length > 0 ? (
         <TokenDetailsSection title="Activity">
           {activity.map(item => (
             <ActivityItem key={item.key} item={item} formatCurrency={formatCurrency} />

@@ -29,7 +29,7 @@ const coinQuery = vi.hoisted(() => {
 });
 
 vi.mock('@app/query/bitcoin/balance/btc-balance.query', () => ({
-  useGetBtcAccountBalanceQuery: () => balanceQuery.current,
+  useGetBtcAccountBalanceWithoutQuoteQuery: () => balanceQuery.current,
 }));
 // The native segwit request (the replacement's signing coins) excludes taproot.
 vi.mock('@app/query/bitcoin/utxos/utxos.query', () => ({
@@ -86,11 +86,7 @@ const knownBalance = {
   ...failedRead,
   isError: false,
   error: null,
-  data: {
-    account: {},
-    btc: createBtcBalance(createMoney(12_345, 'BTC')),
-    quote: createBtcBalance(createMoney(1, 'USD')),
-  },
+  data: createBtcBalance(createMoney(12_345, 'BTC')),
 };
 const knownCoins = {
   ...failedRead,
