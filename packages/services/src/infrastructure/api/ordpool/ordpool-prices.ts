@@ -10,7 +10,9 @@ import { ORDPOOL_API_URL } from '@leather.io/models';
 
 const ordpoolPricesUrl = `${ORDPOOL_API_URL}/api/v1/prices`;
 
-const ordpoolPricesSchema = z.object({ USD: z.number().positive() });
+/* `time`: when the backend took the price, Unix seconds; the 24h change asks
+   for the price a day before it. */
+const ordpoolPricesSchema = z.object({ time: z.number().int(), USD: z.number().positive() });
 
 export type OrdpoolPrices = z.infer<typeof ordpoolPricesSchema>;
 

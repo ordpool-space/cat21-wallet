@@ -1,4 +1,4 @@
-import { btcAsset } from '@leather.io/constants';
+import { btcAsset, stxAsset } from '@leather.io/constants';
 import {
   CryptoAssetProtocols,
   FungibleCryptoAsset,
@@ -58,6 +58,8 @@ describe(MarketHistoryService.name, () => {
   );
 
   describe('getPriceChangePercentage', () => {
+    /* HACK -- Cat21: the BTC change over a day comes from ordpool
+       (market-history.service.btc-change.spec.ts); STX keeps Leather's. Upstream:
     it('should return the price change percentage from the Leather API', async () => {
       const contractId = 'contractId';
       const signal = new AbortController().signal;
@@ -68,6 +70,17 @@ describe(MarketHistoryService.name, () => {
         period,
         signal
       );
+    */
+    it('should return the price change percentage from the Leather API', async () => {
+      const contractId = 'contractId';
+      const signal = new AbortController().signal;
+      const period = '1d';
+
+      const nativeAssetPriceChange = await marketHistoryService.getPriceChangePercentage(
+        stxAsset,
+        period,
+        signal
+      );
       const sip10AssetPriceChange = await marketHistoryService.getPriceChangePercentage(
         { contractId, protocol: CryptoAssetProtocols.sip10 } as Sip10Asset,
         period,
@@ -75,7 +88,7 @@ describe(MarketHistoryService.name, () => {
       );
 
       expect(mockLeatherApiClient.fetchNativeTokenHistory).toHaveBeenCalledWith(
-        btcAsset.symbol,
+        stxAsset.symbol,
         period,
         {
           signal,

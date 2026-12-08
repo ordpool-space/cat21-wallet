@@ -45,4 +45,18 @@ describe('useTokenMarketInfo', () => {
     const { result } = renderHook(() => useTokenMarketInfo(btcAsset));
     expect(result.current.changePercent).toBe(0);
   });
+
+  // The price is $1 000.00 now (the mocked market data); +25 % means $800.00 a
+  // day before, so the change is $200.00, not 25 % of today's price.
+  it('gives the change in dollars against the price a day before', () => {
+    change.current = { state: 'success', value: 25 };
+    const { result } = renderHook(() => useTokenMarketInfo(btcAsset));
+    expect(result.current.priceChangeDelta).toBe('$200.00');
+  });
+
+  it('gives no dollar change for a fall of 100 %, with no price a day before to measure', () => {
+    change.current = { state: 'success', value: -100 };
+    const { result } = renderHook(() => useTokenMarketInfo(btcAsset));
+    expect(result.current.priceChangeDelta).toBeUndefined();
+  });
 });

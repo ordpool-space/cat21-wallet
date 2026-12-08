@@ -13,8 +13,8 @@ const OUT_DIR =
 
 /**
  * Real-extension proof that a 24h price change the wallet could not read is
- * shown as "Unknown" on the BTC details page, never as 0%. The price history
- * read (`/v1/market/prices/native/BTC/history`) answers 503 for the whole test.
+ * shown as "Unknown" on the BTC details page, never as 0%. The past price read
+ * (`api.ordpool.space/api/v1/historical-price`) answers 503 for the whole test.
  */
 test.describe('BTC details with an unread 24h change', () => {
   test('says the 24h change is unknown', async ({
@@ -26,16 +26,10 @@ test.describe('BTC details with an unread 24h change', () => {
   }) => {
     fs.mkdirSync(OUT_DIR, { recursive: true });
     let failedHistoryReads = 0;
-    await context.route('**/v1/market/prices/native/*/history**', route => {
+    await context.route('**/api/v1/historical-price**', route => {
       failedHistoryReads += 1;
       return route.fulfill({ status: 503, body: 'unavailable' });
     });
-
-    // The details page also reads the BTC description, which no stub holds;
-    // it answers 503 too, and the page shows no description.
-    await context.route('**/v1/tokens/native/BTC/description**', route =>
-      route.fulfill({ status: 503, body: 'unavailable' })
-    );
 
     await page.goto(`chrome-extension://${extensionId}/index.html`);
     await onboardingPage.signInWithTestAccount(extensionId);
