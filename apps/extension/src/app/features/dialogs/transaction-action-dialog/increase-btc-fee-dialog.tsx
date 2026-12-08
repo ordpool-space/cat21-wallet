@@ -12,15 +12,31 @@ import { RouteUrls } from '@shared/route-urls';
 
 import { formatCurrency } from '@app/common/currency-formatter';
 import { useLocationStateWithCache } from '@app/common/hooks/use-location-state';
+// HACK -- Cat21: the notice while the coins the dialog reads are unread.
+import { BtcBalanceNotKnown } from '@app/components/balance/btc-balance-not-known';
 import { BitcoinCustomFeeInput } from '@app/components/bitcoin-custom-fee/bitcoin-custom-fee-input';
 import { BitcoinTransactionItem } from '@app/components/bitcoin-transaction-item/bitcoin-transaction-item';
 /* HACK -- Cat21: the three-state balance, shown as unknown when unread. Upstream:
 import { useCurrentBtcBalanceWithFallback } from '@app/query/bitcoin/balance/btc-balance.hooks';
 */
 import { useCurrentBtcBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
+// HACK -- Cat21: the coins the dialog reads.
+import {
+  type CoinSetState,
+  useCurrentNativeSegwitUtxos,
+  useCurrentUtxos,
+} from '@app/query/bitcoin/utxos/utxos.hooks';
 
 import { TransactionActions } from './components/transaction-actions';
 import { useBtcIncreaseFee } from './hooks/use-btc-increase-fee';
+
+/* HACK -- Cat21: the first of two coin sets that is not known, or null once
+   both are. */
+function firstNotKnown(first: CoinSetState, second: CoinSetState) {
+  if (first.state !== 'known') return first;
+  if (second.state !== 'known') return second;
+  return null;
+}
 
 export function IncreaseBtcFeeSheet() {
   const tx = useLocationStateWithCache('btcTx') as BitcoinTx;
@@ -32,6 +48,13 @@ export function IncreaseBtcFeeSheet() {
   const { btc: balance } = useCurrentBtcBalanceWithFallback();
   */
   const balance = useCurrentBtcBalance();
+  /* HACK -- Cat21: the replacement names each input's signing key from the
+     native segwit coins; the fee preview and the taproot check before the
+     broadcast read the whole account's. With either unread it offers no
+     replacement. */
+  const { coinState: signingCoins } = useCurrentNativeSegwitUtxos();
+  const { coinState: accountCoins } = useCurrentUtxos();
+  const unknownCoins = firstNotKnown(signingCoins, accountCoins);
   /* HACK -- Cat21: `minimumFeeRate` is the form's start value (see below). Upstream:
   const { isBroadcasting, sizeInfo, onSubmit, validationSchema, recipients } =
     useBtcIncreaseFee(btcTx);
@@ -79,7 +102,10 @@ export function IncreaseBtcFeeSheet() {
               header={<SheetHeader title="Increase fee" />}
               footer={
                 <TransactionActions
+                  /* HACK -- Cat21: Upstream:
                   isDisabled={isBroadcasting}
+                  */
+                  isDisabled={isBroadcasting || unknownCoins !== null}
                   isBroadcasting={isBroadcasting}
                   onSubmit={submitForm}
                   onCancel={() => navigate(RouteUrls.Home)}
@@ -101,14 +127,20 @@ export function IncreaseBtcFeeSheet() {
                   <Stack gap="space.06">
                     {btcTx && <BitcoinTransactionItem transaction={btcTx} />}
                     <Stack gap="space.04">
-                      <Stack gap="space.01">
-                        <BitcoinCustomFeeInput
-                          isSendingMax={false}
-                          recipients={recipients}
-                          hasInsufficientBalanceError={false}
-                          customFeeInitialValue={initialFeeRate}
-                        />
-                      </Stack>
+                      {/* HACK -- Cat21: the fee input only on known coins. */}
+                      {unknownCoins && (
+                        <BtcBalanceNotKnown balance={unknownCoins} subject="coins" />
+                      )}
+                      {!unknownCoins && (
+                        <Stack gap="space.01">
+                          <BitcoinCustomFeeInput
+                            isSendingMax={false}
+                            recipients={recipients}
+                            hasInsufficientBalanceError={false}
+                            customFeeInitialValue={initialFeeRate}
+                          />
+                        </Stack>
+                      )}
 
                       {/* HACK -- Cat21: no line while the balance loads. Upstream:
                       {balance && <Caption>Balance: {btcBalance}</Caption>}

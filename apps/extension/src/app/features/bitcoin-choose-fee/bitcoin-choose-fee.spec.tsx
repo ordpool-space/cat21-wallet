@@ -20,6 +20,21 @@ const query = vi.hoisted(() => {
 vi.mock('@app/query/bitcoin/balance/btc-balance.query', () => ({
   useGetBtcAccountBalanceQuery: () => query.current,
 }));
+const coinQuery = vi.hoisted(() => {
+  const stub: { current: object } = { current: {} };
+  return stub;
+});
+vi.mock('@app/query/bitcoin/utxos/utxos.query', () => ({
+  useGetAccountUtxosQuery: () => coinQuery.current,
+}));
+vi.mock('@leather.io/services', () => ({
+  emptyUtxos: { available: [], confirmed: [], inbound: [], outbound: [] },
+  getHttpCacheService: () => ({ clear: () => Promise.resolve() }),
+  getUtxosService: () => ({ getAccountUtxos: () => Promise.resolve() }),
+}));
+vi.mock('@app/services/accounts/use-native-segwit-account-request', () => ({
+  useNativeSegwitAccountRequest: () => ({ account: {} }),
+}));
 // The account's addresses load the signing libraries, which jsdom cannot run.
 vi.mock('@app/services/accounts/use-account-addresses', () => ({
   useAccountAddresses: () => ({}),
@@ -44,6 +59,27 @@ const failedRead = {
   isFetching: false,
   error: new Error('utxos: HTTP 503'),
   refetch: () => Promise.resolve(),
+};
+
+const knownBalance = {
+  isLoading: false,
+  isError: false,
+  isFetching: false,
+  error: null,
+  refetch: () => Promise.resolve(),
+  data: {
+    account: {},
+    btc: createBtcBalance(createMoney(12_345, 'BTC')),
+    quote: createBtcBalance(createMoney(1, 'USD')),
+  },
+};
+const knownCoins = {
+  isLoading: false,
+  isError: false,
+  isFetching: false,
+  error: null,
+  refetch: () => Promise.resolve(),
+  data: { available: [], confirmed: [], inbound: [], outbound: [] },
 };
 
 afterEach(cleanup);
@@ -71,25 +107,26 @@ function renderChooseFee() {
 describe('BitcoinChooseFee', () => {
   it('says the balance is unknown and offers no fee', () => {
     query.current = failedRead;
+    coinQuery.current = knownCoins;
     renderChooseFee();
     expect(screen.getByTestId(SendCryptoAssetSelectors.BtcBalanceUnknown)).toBeTruthy();
     expect(screen.queryByTestId('fee-choice')).toBeNull();
   });
 
-  it('offers the fees and shows the available balance once the balance is known', () => {
-    query.current = {
-      ...failedRead,
-      isError: false,
-      error: null,
-      data: {
-        account: {},
-        btc: createBtcBalance(createMoney(12_345, 'BTC')),
-        quote: createBtcBalance(createMoney(1, 'USD')),
-      },
-    };
+  it('offers the fees and shows the available balance once balance and coins are known', () => {
+    query.current = knownBalance;
+    coinQuery.current = knownCoins;
     renderChooseFee();
     expect(screen.getByTestId('fee-choice')).toBeTruthy();
     expect(screen.getByText('0.00012345 BTC')).toBeTruthy();
     expect(screen.queryByTestId(SendCryptoAssetSelectors.BtcBalanceUnknown)).toBeNull();
+  });
+
+  it('offers no fee while the coins are unread, even with a known balance', () => {
+    query.current = knownBalance;
+    coinQuery.current = failedRead;
+    renderChooseFee();
+    expect(screen.getByTestId(SendCryptoAssetSelectors.BtcBalanceUnknown)).toBeTruthy();
+    expect(screen.queryByTestId('fee-choice')).toBeNull();
   });
 });

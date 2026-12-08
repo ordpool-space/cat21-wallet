@@ -17,6 +17,8 @@ import { OnChooseFeeArgs } from '@app/components/bitcoin-fees-list/bitcoin-fees-
 import { AvailableBalance, Card } from '@app/components/layout';
 import { LoadingSpinner } from '@app/components/loading-spinner';
 import { useCurrentBtcBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
+// HACK -- Cat21: the coin set the screen also waits on.
+import { useCurrentUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import { useIsPrivateMode } from '@app/store/settings/settings.selectors';
 
 import { ChooseFeeAmount } from './components/choose-fee-amount';
@@ -57,6 +59,8 @@ export function BitcoinChooseFee({
   const { btc: balance } = useCurrentBtcBalanceWithFallback();
   */
   const balanceState = useCurrentBtcBalance();
+  // HACK -- Cat21: the coin set, known or not; see the gate below.
+  const { coinState } = useCurrentUtxos();
   const hasAmount = amount.amount.isGreaterThan(0);
   const [customFeeInitialValue, setCustomFeeInitialValue] = useState(recommendedFeeRate);
   const isPrivate = useIsPrivateMode();
@@ -69,9 +73,13 @@ export function BitcoinChooseFee({
     );
   }
 
-  /* HACK -- Cat21: no fee is offered against a balance that is not known:
-     the fee list and the custom fee both check the spend against it. */
-  if (balanceState.state !== 'known') return <BtcBalanceNotKnown balance={balanceState} />;
+  /* HACK -- Cat21: no fee is offered against a balance or coin set that is
+     not known: the fee list checks the spend against the balance, the custom
+     fee prices it from the coins. */
+  if (balanceState.state !== 'known')
+    return <BtcBalanceNotKnown balance={balanceState} subject="balance" />;
+  if (coinState.state !== 'known')
+    return <BtcBalanceNotKnown balance={coinState} subject="coins" />;
   const balance = balanceState.btc;
 
   return (

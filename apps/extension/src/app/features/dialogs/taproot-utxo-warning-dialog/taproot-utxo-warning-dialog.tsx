@@ -15,8 +15,20 @@ interface TaprootUtxoWarningResponse {
   userAcceptedRisk: boolean;
 }
 
+/* HACK -- Cat21: why the dialog shows: a taproot coin among the inputs, or
+   coins the wallet does not know (unread or still loading), so it cannot
+   tell. */
+interface WarningProps {
+  reason: 'taproot' | 'coins-unknown';
+}
+
+/* HACK -- Cat21: takes the reason. Upstream:
 export const TaprootUtxoWarningDialog = createCallable<void, TaprootUtxoWarningResponse>(
   ({ call }) => {
+    useOnMount(() => analytics.track('taproot_utxo_warning_dialog_displayed'));
+*/
+export const TaprootUtxoWarningDialog = createCallable<WarningProps, TaprootUtxoWarningResponse>(
+  ({ call, reason }) => {
     useOnMount(() => analytics.track('taproot_utxo_warning_dialog_displayed'));
     return (
       <Sheet
@@ -52,11 +64,26 @@ export const TaprootUtxoWarningDialog = createCallable<void, TaprootUtxoWarningR
               company's inbox); points to our own public repo issues instead. */}
           <styled.h3 textStyle="heading.05">This wallet only indexes cats</styled.h3>
 
-          <styled.p textStyle="body.02" color="ink.text-subdued">
-            You're spending taproot coins. This wallet indexes cats and nothing else, so it can't
-            see inscriptions, runes, rare sats or stamps: if one of these coins holds one, this
-            transaction could spend it by accident.
-          </styled.p>
+          {/* HACK -- Cat21: the first paragraph names why the dialog shows. */}
+          {reason === 'coins-unknown' && (
+            <styled.p
+              textStyle="body.02"
+              color="ink.text-subdued"
+              data-testid={SendCryptoAssetSelectors.TaprootUtxoWarningCoinsUnknown}
+            >
+              The wallet does not know your coins right now, so it can't tell whether this
+              transaction spends taproot coins. This wallet indexes cats and nothing else, so it
+              can't see inscriptions, runes, rare sats or stamps: if a coin spent here holds one,
+              this transaction could spend it by accident.
+            </styled.p>
+          )}
+          {reason === 'taproot' && (
+            <styled.p textStyle="body.02" color="ink.text-subdued">
+              You're spending taproot coins. This wallet indexes cats and nothing else, so it can't
+              see inscriptions, runes, rare sats or stamps: if one of these coins holds one, this
+              transaction could spend it by accident.
+            </styled.p>
+          )}
           <styled.p textStyle="body.02" color="ink.text-subdued">
             If you're not sure what's on these coins, cancel and move them to a wallet built for
             those assets first.

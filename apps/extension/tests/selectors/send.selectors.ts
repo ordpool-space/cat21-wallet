@@ -6,6 +6,8 @@ export enum SendCryptoAssetSelectors {
   BtcBalanceUnknownCaption = 'btc-balance-unknown-caption',
   BtcBalanceUnknownReason = 'btc-balance-unknown-reason',
   BtcBalanceLoading = 'btc-balance-loading',
+  BtcBalanceReject = 'btc-balance-reject',
+  TaprootUtxoWarningCoinsUnknown = 'taproot-utxo-warning-coins-unknown',
   AmountFieldInputErrorLabel = 'amount-field-input-error-label',
   ConfirmationDetails = 'confirmation-details',
   ConfirmSendTxBtn = 'confirm-send-tx-btn',

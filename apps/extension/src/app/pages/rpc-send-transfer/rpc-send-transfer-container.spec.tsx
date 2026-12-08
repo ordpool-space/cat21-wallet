@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { MemoryRouter } from 'react-router';
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,6 +21,26 @@ const query = vi.hoisted(() => {
 });
 vi.mock('@app/query/bitcoin/balance/btc-balance.query', () => ({
   useGetBtcAccountBalanceQuery: () => query.current,
+}));
+const coinQuery = vi.hoisted(() => {
+  const stub: { current: object } = { current: {} };
+  return stub;
+});
+vi.mock('@app/query/bitcoin/utxos/utxos.query', () => ({
+  useGetAccountUtxosQuery: () => coinQuery.current,
+}));
+vi.mock('@leather.io/services', () => ({
+  emptyUtxos: { available: [], confirmed: [], inbound: [], outbound: [] },
+  getHttpCacheService: () => ({ clear: () => Promise.resolve() }),
+  getUtxosService: () => ({ getAccountUtxos: () => Promise.resolve() }),
+}));
+vi.mock('@app/services/accounts/use-native-segwit-account-request', () => ({
+  useNativeSegwitAccountRequest: () => ({ account: {} }),
+}));
+const closeWindow = vi.hoisted(() => vi.fn());
+vi.mock('@shared/utils', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  closeWindow,
 }));
 // The account's addresses load the signing libraries, which jsdom cannot run.
 vi.mock('@app/services/accounts/use-account-addresses', () => ({
@@ -48,6 +68,27 @@ const failedRead = {
   refetch: () => Promise.resolve(),
 };
 
+const knownBalance = {
+  isLoading: false,
+  isError: false,
+  isFetching: false,
+  error: null,
+  refetch: () => Promise.resolve(),
+  data: {
+    account: {},
+    btc: createBtcBalance(createMoney(12_345, 'BTC')),
+    quote: createBtcBalance(createMoney(1, 'USD')),
+  },
+};
+const knownCoins = {
+  isLoading: false,
+  isError: false,
+  isFetching: false,
+  error: null,
+  refetch: () => Promise.resolve(),
+  data: { available: [], confirmed: [], inbound: [], outbound: [] },
+};
+
 afterEach(cleanup);
 
 function renderContainer() {
@@ -61,24 +102,45 @@ function renderContainer() {
 describe('RpcSendTransferContainer', () => {
   it('says the balance is unknown and shows no send request', () => {
     query.current = failedRead;
+    coinQuery.current = knownCoins;
     renderContainer();
     expect(screen.getByTestId(SendCryptoAssetSelectors.BtcBalanceUnknown)).toBeTruthy();
     expect(screen.queryByTestId('rpc-send-form')).toBeNull();
   });
 
-  it('shows the send request once the balance is known', () => {
-    query.current = {
-      ...failedRead,
-      isError: false,
-      error: null,
-      data: {
-        account: {},
-        btc: createBtcBalance(createMoney(12_345, 'BTC')),
-        quote: createBtcBalance(createMoney(1, 'USD')),
-      },
-    };
+  it('shows the send request once the balance and the coins are known', () => {
+    query.current = knownBalance;
+    coinQuery.current = knownCoins;
     renderContainer();
     expect(screen.getByTestId('rpc-send-form')).toBeTruthy();
     expect(screen.queryByTestId(SendCryptoAssetSelectors.BtcBalanceUnknown)).toBeNull();
+  });
+
+  it('shows no send request while the coins are unread, even with a known balance', () => {
+    query.current = knownBalance;
+    coinQuery.current = failedRead;
+    renderContainer();
+    expect(screen.getByTestId(SendCryptoAssetSelectors.BtcBalanceUnknown)).toBeTruthy();
+    expect(screen.queryByTestId('rpc-send-form')).toBeNull();
+  });
+
+  // Closing the window is how the site gets its rejection (the background
+  // answers a request whose window closed); "Reject" takes the same path.
+  it('rejects the site request on "Reject" by closing the window', () => {
+    closeWindow.mockClear();
+    query.current = failedRead;
+    coinQuery.current = knownCoins;
+    renderContainer();
+    fireEvent.click(screen.getByTestId(SendCryptoAssetSelectors.BtcBalanceReject));
+    expect(closeWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects the site request on "Reject" while the coins are unread', () => {
+    closeWindow.mockClear();
+    query.current = knownBalance;
+    coinQuery.current = failedRead;
+    renderContainer();
+    fireEvent.click(screen.getByTestId(SendCryptoAssetSelectors.BtcBalanceReject));
+    expect(closeWindow).toHaveBeenCalledTimes(1);
   });
 });

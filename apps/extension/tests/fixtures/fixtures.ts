@@ -97,7 +97,8 @@ export const test = base.extend<TestFixtures>({
           const response = await request.response();
           const peer = response ? await response.serverAddr() : null;
           if (peer == null) return; // fulfilled by a route, never left the box
-          if (peer.ipAddress === '127.0.0.1' || peer.ipAddress === '::1') return;
+          // Playwright reports the IPv6 loopback in brackets (`[::1]`).
+          if (['127.0.0.1', '::1', '[::1]'].includes(peer.ipAddress)) return;
           liveRequests.add(key);
         })().catch(() => {
           // The response could not be read (e.g. its page closed): keep the

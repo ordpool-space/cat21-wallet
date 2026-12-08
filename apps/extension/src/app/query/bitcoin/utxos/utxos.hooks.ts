@@ -25,9 +25,20 @@ async function clearUtxoHttpCaches(): Promise<void> {
   ]);
 }
 
+/* HACK -- Cat21: the account's coin set in three states. A set that could not
+   be read is `unknown`, never empty: an empty set reads as "no coins", which
+   turns a send limit into nothing and lets the taproot check pass. A failed
+   later read makes it unknown too: the last set may still list a coin a
+   broadcast spent, and a send picking it would replace that broadcast. */
+export type CoinSetState =
+  | { state: 'loading' }
+  | { state: 'unknown'; errorMessage: string; isRetrying: boolean; retry(): void }
+  | { state: 'known' };
+
 function useUtxos(request: AccountRequest) {
   const query = useGetAccountUtxosQuery(request);
   const utxos = toFetchState(query);
+  const coinState = readCoinSetState(query, utxos);
 
   const refetchUtxos = useCallback(async () => {
     /* HACK -- Cat21: the cached answers are dropped by `clearUtxoHttpCaches`,
@@ -59,6 +70,8 @@ function useUtxos(request: AccountRequest) {
   }, [query, request]);
 
   return {
+    // HACK -- Cat21: loading, unknown (with the reason) or known; see `CoinSetState`.
+    coinState,
     isLoading: utxos.state !== 'success',
     /* HACK -- Cat21: a failed read, which `isLoading` alone reports as loading
        for good; the cat21 confirm dialog shows it as an error. */
@@ -66,6 +79,23 @@ function useUtxos(request: AccountRequest) {
     utxos: utxos.value ?? emptyUtxos,
     refetchUtxos,
     readFreshUtxos,
+  };
+}
+
+// HACK -- Cat21: the `CoinSetState` of the account's coin query.
+function readCoinSetState(
+  query: ReturnType<typeof useGetAccountUtxosQuery>,
+  utxos: ReturnType<typeof toFetchState>
+): CoinSetState {
+  if (utxos.state === 'success') return { state: 'known' };
+  if (utxos.state === 'loading') return { state: 'loading' };
+  return {
+    state: 'unknown',
+    errorMessage: utxos.state === 'error' ? utxos.errorMessage : '',
+    isRetrying: query.isFetching,
+    retry() {
+      void query.refetch();
+    },
   };
 }
 

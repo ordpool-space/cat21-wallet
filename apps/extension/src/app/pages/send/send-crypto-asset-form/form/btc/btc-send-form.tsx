@@ -17,6 +17,8 @@ import { AvailableBalance, ButtonRow, Card, Content, Page } from '@app/component
 import { PageHeader } from '@app/features/container/headers/page.header';
 // HACK -- Cat21: the three-state balance the form waits on.
 import { useCurrentBtcBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
+// HACK -- Cat21: the coin set the form also waits on.
+import { useCurrentUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
 import { useIsPrivateMode } from '@app/store/settings/settings.selectors';
 
@@ -31,18 +33,28 @@ import { useBtcSendForm } from './use-btc-send-form';
 
 const symbol: CryptoCurrency = 'BTC';
 
-/* HACK -- Cat21: the form opens only on a known balance, which sets its send
-   limit; while the balance loads or could not be read, the page says so in
-   its place. */
+/* HACK -- Cat21: the form opens only on a known balance and coin set, which
+   set its send limit and the coins it pays from; while either loads or could
+   not be read, the page says so in its place. */
 export function BtcSendForm() {
   const balance = useCurrentBtcBalance();
-  if (balance.state === 'known') return <BtcSendFormWithBalance balance={balance.btc} />;
+  const { coinState } = useCurrentUtxos();
+  if (balance.state !== 'known') return <BtcSendFormNotKnown balance={balance} subject="balance" />;
+  if (coinState.state !== 'known')
+    return <BtcSendFormNotKnown balance={coinState} subject="coins" />;
+  return <BtcSendFormWithBalance balance={balance.btc} />;
+}
+
+function BtcSendFormNotKnown({
+  balance,
+  subject,
+}: React.ComponentProps<typeof BtcBalanceNotKnown>) {
   return (
     <>
       <PageHeader title="Send" />
       <Content>
         <Page>
-          <BtcBalanceNotKnown balance={balance} />
+          <BtcBalanceNotKnown balance={balance} subject={subject} />
         </Page>
       </Content>
     </>

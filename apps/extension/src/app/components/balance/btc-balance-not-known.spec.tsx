@@ -15,6 +15,7 @@ describe('BtcBalanceNotKnown', () => {
     const retry = vi.fn();
     render(
       <BtcBalanceNotKnown
+        subject="balance"
         balance={{ state: 'unknown', errorMessage: 'utxos: HTTP 503', isRetrying: false, retry }}
       />
     );
@@ -31,6 +32,7 @@ describe('BtcBalanceNotKnown', () => {
       'Leather API (https://staging.api.leather.io/v1/utxos/wpkh(xpub6BuKrNqTrGfsy8VAAdUW2KCxbHywuSKjg7hZuAXERXDv7GfuxUgUWdVRKNsgujcwdjEHCjaXWouPKi1m5gMgdWX8JpRcyMkrSxPe4Da3Lx8)?network=mainnet): 503 Service Unavailable';
     render(
       <BtcBalanceNotKnown
+        subject="balance"
         balance={{ state: 'unknown', errorMessage: message, isRetrying: false, retry: vi.fn() }}
       />
     );
@@ -42,6 +44,7 @@ describe('BtcBalanceNotKnown', () => {
   it('keeps only the host of an address URL in the reason', () => {
     render(
       <BtcBalanceNotKnown
+        subject="balance"
         balance={{
           state: 'unknown',
           errorMessage:
@@ -59,6 +62,7 @@ describe('BtcBalanceNotKnown', () => {
   it('shows "Try again" busy while a new read runs', () => {
     render(
       <BtcBalanceNotKnown
+        subject="balance"
         balance={{
           state: 'unknown',
           errorMessage: 'utxos: HTTP 503',
@@ -73,11 +77,38 @@ describe('BtcBalanceNotKnown', () => {
   });
 
   it('shows a spinner and no notice while the balance loads', () => {
-    render(<BtcBalanceNotKnown balance={{ state: 'loading' }} />);
+    render(<BtcBalanceNotKnown balance={{ state: 'loading' }} subject="balance" />);
     // The spinner's own label, read by screen readers.
     expect(screen.getByTestId(SendCryptoAssetSelectors.BtcBalanceLoading).textContent).toBe(
       'Loading...'
     );
     expect(screen.queryByTestId(SendCryptoAssetSelectors.BtcBalanceUnknown)).toBeNull();
+  });
+
+  it('offers "Reject" only when the screen has a request to reject', () => {
+    const onReject = vi.fn();
+    const balance = {
+      state: 'unknown' as const,
+      errorMessage: '',
+      isRetrying: false,
+      retry: vi.fn(),
+    };
+    const { rerender } = render(<BtcBalanceNotKnown balance={balance} subject="balance" />);
+    expect(screen.queryByTestId(SendCryptoAssetSelectors.BtcBalanceReject)).toBeNull();
+    rerender(<BtcBalanceNotKnown balance={balance} subject="balance" onReject={onReject} />);
+    fireEvent.click(screen.getByTestId(SendCryptoAssetSelectors.BtcBalanceReject));
+    expect(onReject).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the coins, not the balance, when the coins could not be read', () => {
+    render(
+      <BtcBalanceNotKnown
+        subject="coins"
+        balance={{ state: 'unknown', errorMessage: '', isRetrying: false, retry: vi.fn() }}
+      />
+    );
+    const notice = screen.getByTestId(SendCryptoAssetSelectors.BtcBalanceUnknown).textContent;
+    expect(notice).toContain('Coins unknown');
+    expect(notice).toContain('could not read this account’s coins');
   });
 });
