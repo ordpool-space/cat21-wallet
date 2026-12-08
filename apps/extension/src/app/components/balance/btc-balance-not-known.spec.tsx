@@ -31,7 +31,7 @@ describe('BtcBalanceNotKnown', () => {
       'Leather API (https://staging.api.leather.io/v1/utxos/wpkh(xpub6BuKrNqTrGfsy8VAAdUW2KCxbHywuSKjg7hZuAXERXDv7GfuxUgUWdVRKNsgujcwdjEHCjaXWouPKi1m5gMgdWX8JpRcyMkrSxPe4Da3Lx8)?network=mainnet): 503 Service Unavailable';
     render(
       <BtcBalanceNotKnown
-        balance={{ state: 'unknown', errorMessage: message, isRetrying: false, retry() {} }}
+        balance={{ state: 'unknown', errorMessage: message, isRetrying: false, retry: vi.fn() }}
       />
     );
     expect(screen.getByTestId(SendCryptoAssetSelectors.BtcBalanceUnknownReason).textContent).toBe(
@@ -47,7 +47,7 @@ describe('BtcBalanceNotKnown', () => {
           errorMessage:
             'request to http://localhost:3010/api/proxy/address/bcrt1qxyz/utxo failed: HTTP 500',
           isRetrying: false,
-          retry() {},
+          retry: vi.fn(),
         }}
       />
     );
@@ -63,7 +63,7 @@ describe('BtcBalanceNotKnown', () => {
           state: 'unknown',
           errorMessage: 'utxos: HTTP 503',
           isRetrying: true,
-          retry() {},
+          retry: vi.fn(),
         }}
       />
     );
