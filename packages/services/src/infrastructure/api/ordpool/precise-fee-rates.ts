@@ -37,7 +37,7 @@ const publicTestFeesUrls: Record<'testnet3' | 'testnet4' | 'signet', string> = {
   signet: `${MEMPOOL_BASE_URL}/signet/api/v1/fees/precise`,
 };
 
-export interface PreciseFeeRates {
+interface PreciseFeeRates {
   high: { rate: number };
   standard: { rate: number };
   low: { rate: number };
