@@ -64,24 +64,25 @@ that the wallet handles (see `packages/services/src/index.ts` and
 - `signPsbt`
 - `signMessage`
 - `sendTransfer`
+- `openSwap`
 
 Stacks RPCs are NOT registered. Calls to `stx_*` methods get a typed
 `METHOD_NOT_FOUND` response, not a hang.
 
 ## MCP host tools
 
-The CAT-21 wallet's MCP host at `tools/src/mcp-host/` exposes seven
+The CAT-21 wallet's MCP host at `tools/src/mcp-host/` exposes eight
 tools to local MCP clients (Claude Desktop, Cursor): three read-only
-probes plus the four cat-flow mutating actions.
+probes plus the five cat-flow mutating actions.
 
-**Read-only probes** — answered inline by the wallet's background,
+**Read-only probes**: answered inline by the wallet's background,
 no popup involvement, no keychain access:
 
 - `list_cats` → cat ids the active account holds
 - `wallet_status` → `{ network, accountId, agentMode.enabled }`
 - `cat21_ord_status` → cat21-ord's `/status` snapshot
 
-**Mutating actions** — route through the popup-side
+**Mutating actions**: route through the popup-side
 `Cat21RpcService` via the iter-12 NMH⇄popup bridge
 (`apps/extension/src/background/cat21/attach-native-host-to-popup-relay.ts`).
 The agent never reaches the keychain directly; the popup is the
@@ -92,13 +93,14 @@ trusted boundary that signs.
 - `cat21_create_offer(catId, priceSats, paymentAddress, mode?)`
 - `cat21_accept_offer(offerPsbt, expectedCatId, expectedPriceSats,
   expectedSellerUtxo, mode?)`
+- `cat21_buy(catId, catNumber, bidSats, sellerPaymentAddress, feeRate, mode?)`
 
 Each mutating call returns one of:
 
 - `{ ok: true, value: { kind: 'broadcast', txid, channel } }`
   (`channel: 'mempool' | 'slipstream'`)
-- `{ ok: true, value: { kind: 'listing', listing: { ... } } }` —
-  `cat21_create_offer` only, no broadcast
+- `{ ok: true, value: { kind: 'listing', listing: { ... } } }`
+  (`cat21_create_offer` only, no broadcast)
 - `{ ok: false, value: { reason, detail? } }` where `reason` is
   one of: `intent-shape-invalid`, `intent-invariant-violated`,
   `agent-disabled`, `policy-denied`,
@@ -108,11 +110,11 @@ Each mutating call returns one of:
 `mode: 'autonomous'` is honored only when (a) the call arrived
 over NMH, (b) the user has agent-mode enabled for the active
 account, and (c) the agent-policy gate accepts the intent. Any
-guard miss surfaces as a typed denial — never a silent downgrade
+guard miss surfaces as a typed denial, never a silent downgrade
 to manual.
 
 Mutating actions can ALSO reach the wallet through the standard
-`signPsbt` RPC on `window.Cat21Provider` — that's Path 1 (third-
+`signPsbt` RPC on `window.Cat21Provider`: that's Path 1 (third-
 party-wallet users go through `cat21.space`, which builds the PSBT
 via ordpool-sdk and asks the wallet to sign it). The wallet itself
 does not infer cat-shape from a generic signPsbt payload (HARD
@@ -170,7 +172,7 @@ What the wallet IS responsible for (NOT intent inference):
 The provider object carries `isCat21: true` and (because CAT-21 wallet is
 forked from Leather and reuses the Leather RPC contract for the Bitcoin
 methods) also `isLeather: true`. SDKs should key off `isCat21` for
-positive identification, not `isLeather` — `isLeather: true` would also
+positive identification, not `isLeather`: `isLeather: true` would also
 match real Leather, while `isCat21: true` would not.
 
 ## Verifying a CAT-21 wallet build

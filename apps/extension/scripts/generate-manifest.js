@@ -96,7 +96,8 @@ const manifest = {
       description: 'Opens CAT-21 wallet',
     },
   },
-  /* HACK -- Cat21: narrowed host_permissions per SECURITY-REVIEW.md Phase 8.
+  /* HACK -- Cat21: narrowed host_permissions per SECURITY-REVIEW.md section 6
+   * ("Chrome extension manifest permissions are minimal").
    * Each pattern is justified below. Anything we missed manifests as a
    * blocked fetch in DevTools - easier to discover than an undetected
    * outbound call. Leather upstream uses an open host pattern because it

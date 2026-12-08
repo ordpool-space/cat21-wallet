@@ -6,14 +6,14 @@ Single source of truth for the CAT-21 wallet (a non-fork clone of Leather `leath
 
 ## HARD RULE #1: every cat-touching tx we build carries nLockTime=21
 <!-- long-rule: per-operation enforcement table is the load-bearing part -->
-- Protocol-vs-convention split lives in HQ `CLAUDE.md` "nLockTime=21 is PROTOCOL for MINT, CONVENTION for everything else". Do not restate it here.
+- Protocol-vs-convention split lives in HQ `CLAUDE.md` "`nLockTime=21` is PROTOCOL for a mint, CONVENTION everywhere else". Do not restate it here.
 - Local enforcement:
 
 | Operation | Rule | Where |
 |---|---|---|
 | mint / transfer / buy-offer build | post-build assert: `lockTime=21` + sequence + `SIGHASH_ALL` on inputs | `ordpool-sdk/src/cat21-{mint,transfer,offer}/*.helper.ts` |
 | input sequence, tx we build | `CAT21_WALLET_INPUT_SEQUENCE=0xfffffffd` (RBF on) | `ordpool-sdk/src/cat21-protocol/cat21-sequence.ts` |
-| other-wallet MINT input | `CAT21_OTHER_WALLET_MINT_INPUT_SEQUENCE=0xfffffffe` (RBF off), mint-only via `resolveCat21MintInputSequence`. Transfers+offers RBF-on for all wallets since SDK `703f90b`. | same |
+| other-wallet MINT input | `CAT21_OTHER_WALLET_MINT_INPUT_SEQUENCE=0xfffffffe` (RBF off), mint-only via `resolveCat21MintInputSequence`. Transfers and offers signal RBF for every wallet. | same |
 | RBF replace our tx | replacement keeps `lockTime=21`, assert | `apps/extension/src/app/features/dialogs/transaction-action-dialog/hooks/use-btc-increase-fee.ts` |
 | cat UTXO in BTC send | refused; `protected` bucket | `packages/services/src/utxos/utxos.service.ts` |
 | inbound buy-offer accept | sign as-is, any lockTime; the popup shows the cat and the price, never the lockTime (no protocol vocabulary reaches the user); an inbound lockTime other than 21 costs the buyer the bonus mint, not the seller anything | `apps/extension/src/background/cat21/builders/accept-offer-validator.ts`, `cat21-rpc.service.ts → acceptOffer` |
@@ -28,7 +28,7 @@ Why: skipping 21 on a non-mint costs a bonus mint, not the cat (ordinal theory);
 
 ## HARD RULE #3: We do not auto-update from upstream Leather
 - Upstream sync is manual, quarterly, maintainer-only. `upstream` remote = `https://github.com/leather-io/mono`; pull to review, never auto-apply.
-- Every sync re-checks the inscription stack (revived from #2358's parent) was not re-deleted.
+- Every sync checks that the inscription stack is still present, because upstream Leather removes it (#2358).
 Why: Dependabot is org-banned (HQ); auto-merging upstream is a supply-chain door.
 
 ## HARD RULE #4: axios is allowed in this repo (ADR-11)
@@ -57,22 +57,22 @@ Why: a second mutating browser surface is a Sisyphean defense for no UX gain; ca
 ## HARD RULE #8: Process discipline - plan first, independent review
 - Non-trivial change (> one-line fix):
   1. Spec commit first (test stubs + type signatures + interface sketches), maintainer signs off, then the implementation commit. If shapes can't model a problem, raise it; do not silently redesign.
-  2. Independent review of every implementation commit: spawn a `general-purpose` agent with no session context, hand it `git diff HEAD~1..HEAD` + this file, ask which rules the diff violates; paste its output into the next commit message.
+  2. Independent review of every implementation commit: spawn a `general-purpose` agent with no session context, hand it `git diff HEAD~1..HEAD` + this file, ask which rules the diff violates; paste its output into the body of the next commit message.
   3. `__architecture__/architecture.spec.ts` is executable law; change it in the same commit as the rule it encodes.
   4. `.husky/cat21-architecture-guard.js` is the pre-commit gate; `--no-verify` needs written justification in the commit.
 - Diff size is uncapped; a coherent feature lands as one reviewed commit. Fix a caught violation in the same commit, never "later".
 
 ## HARD RULE #9: The architecture spec is the contract
-- `apps/extension/src/__architecture__/architecture.spec.ts` encodes these rules as Vitest checks: browser RPC registry = the eight Leather methods (no cat21_*); browser code must not name any cat21_* or import `Cat21RpcService`; increase-fee hook copies + asserts locktime; BTC balances fold `utxos.protected` into unspendable; every modified upstream file carries a `HACK -- Cat21` marker; this file keeps the HARD RULES + four RPC method names by literal string.
+- `apps/extension/src/__architecture__/architecture.spec.ts` encodes these rules as Vitest checks: browser RPC registry = the eight Leather methods (no cat21_*); browser code must not name any cat21_* or import `Cat21RpcService`; increase-fee hook copies + asserts locktime; BTC balances fold `utxos.protected` into unspendable; every modified upstream file carries a `HACK -- Cat21` marker; this file keeps the headings `HARD RULE #1:` to `HARD RULE #10:` and the names `cat21_mint`, `cat21_transfer`, `cat21_create_offer`, `cat21_accept_offer` by literal string.
 - Change a HARD RULE here → change its spec assertion in the same commit.
 
 ## HARD RULE #10: PSBT logic comes from ordpool-sdk, imported via `/core`
 <!-- long-rule: SDK core API + port mapping contract -->
-- Every CAT-21 PSBT is built by `ordpool-sdk`; the wallet keeps no copies. Import from `'ordpool-sdk/core'`, never bare `'ordpool-sdk'` (the architecture spec rejects bare imports; bare drags the stateful RxJS service classes + `rxjs` into the bundle).
+- Every CAT-21 PSBT is built by `ordpool-sdk`; the wallet keeps no copies. Import from `'ordpool-sdk/core'`, never bare `'ordpool-sdk'` (the architecture spec rejects bare imports; the bare entry adds the stateful service classes).
 - mint / transfer / buy delegate select→fee→build→sign→broadcast to the core orchestrators (`executeMint`, `executeTransfer`, `createOffer`) via injected ports. `accept_offer` stays keychain-based (validate via `validateCat21BuyOfferPsbt`, sign input 0, broadcast); do NOT route it through the core (the SDK's cat21wallet signer needs `window.Cat21Provider`, absent in the background).
 - The core runs content-checked funding selection over whatever `ContentScanPort` reports; the wallet wires the four-class scan (`classifyOutpoint` → full ord + cat21-ord).
 - The input adapter derives the input shape from `paymentPublicKey + paymentAddress` (legacy P2PKH via `nonWitnessUtxo`); `Cat21AccountContext` carries `paymentPublicKey` (hex).
-- Buy-offer / sell-accept PSBTs sign every input `SIGHASH_ALL`: once the seller signs, every byte is committed, so a public offer cannot be spliced (sniping-proof). See HQ "Offers can be shared in the wild".
+- Buy-offer / sell-accept PSBTs sign every input `SIGHASH_ALL`: once the seller signs, every byte is committed, so a public offer cannot be spliced (sniping-proof). See HQ "Offers are public, share them anywhere".
 
 | Core fn (`ordpool-sdk/core`) | Returns |
 |---|---|
@@ -90,13 +90,13 @@ Why: a second mutating browser surface is a Sisyphean defense for no UX gain; ca
 | `OfferCreateSignPort.signBuyerInputs` | `deps.signBuyOfferInputs` |
 
 - SDK is SHA-pinned in `apps/extension/package.json` (`github:ordpool-space/ordpool-sdk#<sha>`), same as other consumers; `dist/` is not checked in (generated by the SDK `prepare` hook at install; needs `ignore-scripts=false`, set workspace-wide). `dist` is ESM (`dist/package.json` `{"type":"module"}`), Webpack consumes it via the `exports` map. Bump: edit sha → `pnpm install` → `typecheck` + `test:unit` → commit both `package.json` + `pnpm-lock.yaml`. Live iteration: `npm link` a pre-built SDK.
-- Pin `@scure/btc-signer` to `1.6.0` EXACTLY, never a range: it is a peer of the SDK, so a range lets npm dedup it DOWN to a wrong version (a bump that broke three sibling repos left cat21-wallet correct only because of the exact pin). Must match `@leather.io/bitcoin`; no override needed. See HQ "Pinning a sha pins neither what it runs against nor, sometimes, itself".
-- New pure helper: add under `ordpool-sdk/src/`, re-export from `core.ts`, `npm run build`, bump the wallet sha. Stateful (`rxjs`) classes (`Cat21Service`, `Cat21MintOrchestrator`, `Cat21ApiService`, `UtxoContentScannerService`) stay out of `core.ts`.
+- Pin `@scure/btc-signer` to `1.6.0` EXACTLY, never a range: it is a peer of the SDK, so a range lets the package manager resolve a different version for the whole tree. Must match `@leather.io/bitcoin`; no override needed. See HQ "Pinning a sha pins neither what it runs against nor, sometimes, itself".
+- New pure helper: add under `ordpool-sdk/src/`, re-export from `core.ts`, `npm run build`, bump the wallet sha. The stateful service classes (`WalletService`, `Cat21Service`, `Cat21ApiService`, `UtxoContentScanner`) stay out of `core.ts`; the subscribe-based orchestrators (`Cat21MintOrchestrator` and its siblings) are part of `/core`.
 
 ## HARD RULE #11: Default branch is `main`; commit often, no PR ceremony
 - Default branch `main`. Small commits land directly; no feature branches, no PRs. Review via the RULE #8 agent, not GitHub threads.
 - CI triggers on `main`. A `production` branch is cut from a tagged `main` when we ship to the Chrome Web Store.
-- Long-lived risky refactor only: `feat/<topic>` from `main`, merge back `--no-ff`; squash when intermediate steps carry no independent audit value.
+- A long-lived risky refactor goes on `feat/<topic>` from `main` only when the maintainer asks for it; merge back `--no-ff`, or squash when intermediate steps carry no independent audit value.
 
 ## HARD RULE #12: Caps apply to BOTH modes, no override
 - The per-account agent-policy caps gate (`evaluateAgentPolicyCaps`, run in `resolveSigningMode` before the manual/autonomous split) binds Path 2 and Path 3. To raise a cap, change the policy value; there is no bypass.
@@ -137,7 +137,7 @@ Pinned; any change needs a new HARD RULE.
 
 - Naming: `cat21_<verb>`, snake_case. `mode` defaults `'manual'`; `'autonomous'` honoured only when all mode-resolution guards pass.
 - Pipeline (every method): parse+validate intent → enforce invariants → resolve what the policy checks and the intent lacks (transfer: the cat UTXO value; accept: the validated offer's `buyerAddresses`; buy: the seller's cat UTXO) → resolve mode (declared + transport + `policy.enabled` + `policy.evaluate`) → build via SDK → post-build assert → sign (manual = confirm dialog; autonomous = silent) → broadcast (mempool, Slipstream on >400k weight) → `{ txid }`.
-- Pinned decisions: agent-mode ON by default after a first-run wizard; policy stored per-account (Redux, seed-encrypted) with fields `maxSpendPerActionSats`, `dailyCapSats`, `maxFeeRateSatPerVbyte`, `floorPriceSatsPerCat`, `allowedCounterparties`, `enabled`; NMH single-tenant (one binary, one `allowed_origins` = our extension id); manual confirm is cat21-themed (cat SVG via mooncat-parser, rarity badge, truncated counterparty + copy, plain headline).
+- Pinned decisions: agent mode is off for an account until it saves a policy in the agent-policy wizard (Settings), whose form starts with agent mode enabled; policy stored per-account (Redux, seed-encrypted) with fields `maxSpendPerActionSats`, `dailyCapSats`, `maxFeeRateSatPerVbyte`, `floorPriceSatsPerCat`, `allowedCounterparties`, `enabled`; NMH single-tenant (one binary, one `allowed_origins` = our extension id); manual confirm is cat21-themed (cat SVG via mooncat-parser, rarity badge, truncated counterparty + copy, plain headline).
 - Counterparty allowlist: every address an action pays must be listed, except the signing account's own payment and ordinals addresses (`getOwnAddresses` in `agent-policy-deps.ts`). A mint counts its recipient and a paying tip, a transfer its recipient, a listing (create-offer) its payment address, an accept the buyers the SDK's validated offer names (`buyerAddresses`), a buy the seller's payment address and the address the cat sits at (`createOfferCounterparties`). Offers check the counterparty in both modes; an accept whose buyers are not resolved lists none and is denied (fail closed). The policy screen says what it checks.
 - Endpoints: cat indexer `https://ord.cat21.space`; funding-coin content scan `https://ord.ordpool.space`; mempool and broadcast Leather's `https://leather.mempool.space`; test-network fee rates the public `https://mempool.space` test APIs; UTXOs, history and market data `https://api.leather.io`; the BTC price and the mainnet fee rates `https://api.ordpool.space` (`/api/v1/prices`, `/api/v1/fees/precise`); Slipstream fallback `https://slipstream.mara.com`. Our own infra is preferred, so moving the Leather-hosted parts to `api.ordpool.space` is the direction. Any new outbound endpoint is a HARD-RULE question; every endpoint is listed in `PRIVACY-POLICY.md`.
 
@@ -154,7 +154,8 @@ apps/extension/src/background/cat21/
 apps/extension/src/app/pages/cat21-confirm/
   cat21-confirm-route.tsx     ← container; intent from URL (Path 3) or location.state (Path 2)
   use-cat21-rpc-deps.ts       ← wires all Cat21RpcDeps to keychain + cat21-ord + mempool
-apps/extension/src/app/store/agent-policy/                           ← per-account policy + wizard
+apps/extension/src/app/store/agent-policy/                           ← per-account policy (Redux)
+apps/extension/src/app/pages/cat21-agent-policy-wizard/              ← policy wizard (Settings)
 ```
 
 Path-3 round trip: agent → MCP `tools/src/mcp-host/host.ts` → NMH stdio → background `attachNativeHostToPopupRelay` → read-only probes reply inline; mutating cat21_* stash intent → open popup `?cat21RequestId=<id>` → `Cat21ConfirmRoute` auto-confirms if `mcp-nmh` → sign + broadcast → `postCat21Result` → port reply → clear storage.
@@ -164,10 +165,14 @@ Path-3 round trip: agent → MCP `tools/src/mcp-host/host.ts` → NMH stdio → 
 ## Repo layout (Turborepo, `@leather.io/*`)
 ```
 apps/extension/   ← ships     apps/mobile/ ← bonus target     apps/web/ ← NOT shipped
-packages/bitcoin (PSBT builders incl cat21) · models (Cat21Asset) · utils · features · services (cat21-ord client + AgentPolicyService) · provider (window.Cat21Provider + WBIP004) · ui/rpc/query/state
-tools/src/mcp-host/   ← the NMH bridge binary
+packages/bitcoin     ← Leather PSBT and address helpers; CAT-21 PSBTs come from ordpool-sdk
+packages/models      ← Cat21Asset
+packages/services    ← cat21-ord client (Cat21OrdApiClient), Cat21AssetService
+packages/provider    ← window.Cat21Provider + WBIP004
+packages/utils, features, ui, rpc, query, state
+tools/src/mcp-host/  ← the NMH bridge binary
 ```
-Files to know: `SECURITY-REVIEW.md` (invariants with file:line), `PRIVACY-POLICY.md`, `INTEGRATION-ORDPOOL-SDK.md`, `docs/pending/CHROME-WEB-STORE-LISTING.md`, `/Work/ordpool/CAT21-WALLET-FORK-PLAN.md` (ADR history).
+Files to know: `SECURITY-REVIEW.md` (the security invariants and where each is enforced), `PRIVACY-POLICY.md`, `INTEGRATION-ORDPOOL-SDK.md`, `docs/pending/CHROME-WEB-STORE-LISTING.md`, `/Work/ordpool/CAT21-WALLET-FORK-PLAN.md` (ADR history).
 
 ## Development workflow
 ```sh
@@ -176,16 +181,16 @@ pnpm dev                   # load apps/extension/dist as unpacked; dev id nbooei
 ```
 Verify before commit: `pnpm format`, `pnpm lint`, `pnpm typecheck`, `pnpm knip`, `pnpm --filter @leather.io/extension lint:unused-exports`. Per-package: `pnpm --filter @leather.io/{pkg} {typecheck|test:unit}`.
 - `@tanstack/query/exhaustive-deps` and `no-duplicate-imports` fire only in the turbo `repo:code-checks` lint, not the filtered `pnpm --filter … lint`. Clear `.eslintcache` before trusting a local lint pass.
-- Commits: Conventional Commits, imperative, no body unless asked. HACK markers `/* HACK -- Cat21: <reason> */`; never delete upstream code, comment it out with a marker.
+- Commits: Conventional Commits, imperative. A body only for what HARD RULES #5 and #8 require (the review output, a changed upstream comment, a `--no-verify` reason) or what the maintainer asks for. HACK markers `/* HACK -- Cat21: <reason> */`; never delete upstream code, comment it out with a marker.
 
 ## CI and trusted builds
-- Active safety net: `extension:code-checks`, `extension:pr-build`, `extension:cat21-e2e` (the real extension on a mainnet test account; every non-local request is answered from captured fixtures in `tests/fixtures/live-net/` or blocked, and a test fails on any live or unstubbed request, see `tests/fixtures/live-net-stubs.ts`), `extension:cat21-chain-e2e` (real regtest + backend), `repo:code-checks`, `repo:all-checks-pass`, `repo:workflow-checks`, `check-locktime-framing` (greps banned nLockTime framing, sibling of cat21-indexer + ordpool-sdk).
-- Tag-gated trusted build: `.github/workflows/extension:trusted-build.yml` (GitHub-hosted only, sha-pinned actions, `--frozen-lockfile`, sigstore attestation via `actions/attest-build-provenance@v1.4.0`). Verify a zip: `gh attestation verify cat21-wallet-extension.zip --repo ordpool-space/cat21-wallet`.
-- Disabled (`workflow_dispatch` / `disabled_manually`): `extension:publish-extensions.yml`, `web:deploy.yml`, `extension:integration-tests.yml` (needs `EXTENSION_INTEGRATION_TEST_MNEMONIC`). Add any new workflow to one of these buckets and update this section.
+- Active safety net: `extension:code-checks`, `extension:pr-build`, `extension:cat21-e2e` (the real extension on a mainnet test account; every non-local request is answered from captured fixtures in `tests/fixtures/live-net/` or blocked, and a test fails on any live or unstubbed request, see `tests/fixtures/live-net-stubs.ts`), `extension:cat21-chain-e2e` (real regtest + backend), `extension:cat21-dupes` (jscpd duplicate check over the cat21 code), `repo:code-checks`, `repo:all-checks-pass`, `repo:workflow-checks`, `check-locktime-framing` (greps banned nLockTime framing, sibling of cat21-indexer + ordpool-sdk).
+- Tag-gated trusted build: `.github/workflows/extension:trusted-build.yml` (GitHub-hosted only, sha-pinned actions, `--frozen-lockfile`, sigstore attestation via `actions/attest-build-provenance`, sha-pinned to v1.3.3). Verify a zip: `gh attestation verify cat21-wallet-extension.zip --repo ordpool-space/cat21-wallet`.
+- Disabled (`workflow_dispatch` only, or `disabled_manually`): `extension:publish-extensions.yml`, `web:deploy.yml`, `extension:integration-tests.yml` (needs `EXTENSION_INTEGRATION_TEST_MNEMONIC`), `mobile:code-checks.yml`, `mobile:deploy-production.yml`, `mobile:lingui-checks.yml`, `packages:release-please.yml`, `packages:sanity-studio.yml`, `repo:claude-code-review.yml`, `web:check-security-headers.yml`, `web:integration-tests.yml`, `web:staging-build.yml`. Add any new workflow to one of these buckets and update this section.
 
 ## RPC surface + window providers
 - `window.Cat21Provider` always present (`isCat21:true`, `isLeather:true`, `getProductInfo().name==='CAT-21 wallet'`). `window.LeatherProvider` only when real Leather is absent. `window.btc_providers` (WBIP004) always has a Cat21 entry. Contract: `INTEGRATION-ORDPOOL-SDK.md`.
-- Handled RPCs: `open, getInfo, supportedMethods, getAddresses, signPsbt, signMessage, sendTransfer`. `stx_*` → `METHOD_NOT_FOUND`.
+- Handled RPCs: the eight in HARD RULE #6 (`open, getInfo, supportedMethods, getAddresses, signPsbt, signMessage, sendTransfer, openSwap`). `stx_*` → `METHOD_NOT_FOUND`.
 
 ## Network surfaces
 Prefer our infra; Leather public endpoints will not tolerate us long-term. `host_permissions` narrowed by `generate-manifest.js`. HQ `CLAUDE.md` "No mainnet dependency on mempool.space" bans `leather.mempool.space` on every network; the rows below that still name it are open work: mainnet moves to `api.ordpool.space`, the test networks to the public mempool.space paths.
@@ -203,7 +208,7 @@ No endpoint is configurable in the wallet; each is a constant. The wallet config
 | `https://api.ordpool.space` | BTC price (`/api/v1/prices`) for sends, fees and the cat21 dialogs; no price vendor (Coingecko, Binance) is asked; and the precise mainnet fee rates (`/api/v1/fees/precise`) |
 | `ord.io`, `ordinals.com` | in `host_permissions`; no current code path fetches from them |
 
-Stacks is off: `src/shared/stacks-switched-off.ts` refuses every `fetch` and `XMLHttpRequest` to `hiro.so`, `bnsv2.com`, `gamma.io` and `sanity.io` (subdomains included) in the popup and the service worker (installed by each entry's first import), and the Stacks callers and surfaces of the rendered screens (account addresses, account names, activity, learn sections including the sBTC and Stacking cards, Leather's promo cards on Home, restore, home tokens, Swap, Receive, empty collectibles, the error support link) are switched off at their source (`HACK -- Cat21: Stacks off in cat21-wallet`, the surfaces gated on `stacksSwitchedOff`). The guard does not see image loads or navigations, which is why the links are gated. The e2e fixture fails a test whose pages or service worker hit the guard; the "Stacks off" block in `architecture.spec.ts` pins each switch.
+Stacks is off: `apps/extension/src/shared/stacks-switched-off.ts` refuses every `fetch` and `XMLHttpRequest` to `hiro.so`, `bnsv2.com`, `gamma.io` and `sanity.io` (subdomains included) in the popup and the service worker (installed by each entry's first import), and the Stacks callers and surfaces of the rendered screens (account addresses, account names, activity, learn sections including the sBTC and Stacking cards, Leather's promo cards on Home, restore, home tokens, Swap, Receive, empty collectibles, the error support link) are switched off at their source (`HACK -- Cat21: Stacks off in cat21-wallet`, the surfaces gated on `stacksSwitchedOff`). The guard does not see image loads or navigations, which is why the links are gated. The e2e fixture fails a test whose pages or service worker hit the guard; the "Stacks off" block in `architecture.spec.ts` pins each switch.
 
 `host_permissions` does not cap the network: the production CSP is `connect-src *`, so a host missing from the list is still reachable wherever its CORS allows. Check the code, not the manifest, before claiming a host is not contacted.
 
@@ -214,7 +219,7 @@ Stacks is off: `src/shared/stacks-switched-off.ts` refuses every `fetch` and `XM
 ## Code style (inherited from Leather; HQ workspace rules also apply)
 - No enums. `interface` for object shapes; props named `ComponentNameProps`, destructured in the signature.
 - `function` declarations for top-level fns + components; arrow only for callbacks.
-- No `as` casts, no `!` non-null assertions, no `any` (HQ "No Non-Null-`!`-Cheat"): use guards, type guards, or `unknown` + narrowing. Discriminated unions over `?:`-fields callers must `!`-through.
+- No `as` casts, no `!` non-null assertions, no `any` (HQ "No non-null `!` to silence the type-checker"): use guards, type guards, or `unknown` + narrowing. Discriminated unions over `?:`-fields callers must `!`-through.
 - Prefer Remeda for typed/non-trivial transforms; native for trivial. Prefer `const`; named constants over magic values. No nested ternaries. Object method shorthand.
 - camelCase file-level constants; SCREAMING_SNAKE_CASE in `constants` packages. Kebab-case filenames (convention-named configs exempt, e.g. `babel.config.cjs`, `tsconfig.json`); platform suffixes `.web.tsx/.native.tsx/.shared.ts`; `*.spec.ts(x)` co-located; no `index.ts(x)` except barrels / router.
 
