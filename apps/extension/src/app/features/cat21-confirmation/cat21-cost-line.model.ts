@@ -246,9 +246,10 @@ export function proceedsLedger(
  * The fiat value of a sat amount at the wallet's BTC price, formatted by the
  * SDK. The price hook hands over a `Money` in the currency's fractional unit
  * (cents for USD), so it is shifted by its decimals to a price per BTC first.
- * Without a price (the zero the hook gives without an answer) there is none.
+ * Without a price (null, or a price that is not above zero) there is none.
  */
-export function fiatAtPrice(price: Money): (sats: number) => string | null {
+export function fiatAtPrice(price: Money | null): (sats: number) => string | null {
+  if (!price) return () => null;
   const perBtc = price.amount.shiftedBy(-price.decimals).toNumber();
   const rate = perBtc > 0 ? perBtc : null;
   return sats => formatFiatAmount(sats, rate, { currency: price.symbol });

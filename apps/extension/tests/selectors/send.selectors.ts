@@ -8,6 +8,7 @@ export enum SendCryptoAssetSelectors {
   BtcBalanceLoading = 'btc-balance-loading',
   BtcBalanceReject = 'btc-balance-reject',
   TaprootUtxoWarningCoinsUnknown = 'taproot-utxo-warning-coins-unknown',
+  SendFiatValue = 'send-fiat-value',
   AmountFieldInputErrorLabel = 'amount-field-input-error-label',
   ConfirmationDetails = 'confirmation-details',
   ConfirmSendTxBtn = 'confirm-send-tx-btn',

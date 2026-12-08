@@ -4,6 +4,8 @@ import type { Money } from '@leather.io/models';
 import { Callout } from '@leather.io/ui';
 
 import { formatCurrency } from '@app/common/currency-formatter';
+// HACK -- Cat21: the fiat half is empty when no BTC price is known.
+import { formatFiat } from '@app/common/fiat-value';
 import { useCalculateBitcoinFiatValue } from '@app/query/common/market-data/market-data.hooks';
 
 import type { DescriptorPsbtDetails } from '../hooks/use-descriptor-psbt-details';
@@ -22,12 +24,12 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 function AmountWithFiat({ value }: { value: Money }) {
   const calculateBitcoinFiatValue = useCalculateBitcoinFiatValue();
+  // No fiat line when no price is known.
+  const fiatValue = formatFiat(calculateBitcoinFiatValue(value));
   return (
     <Stack alignItems="flex-end" gap="space.01">
       <styled.span textStyle="label.01">{formatCurrency(value)}</styled.span>
-      <styled.span textStyle="caption.01">
-        {formatCurrency(calculateBitcoinFiatValue(value))}
-      </styled.span>
+      {fiatValue ? <styled.span textStyle="caption.01">{fiatValue}</styled.span> : null}
     </Stack>
   );
 }

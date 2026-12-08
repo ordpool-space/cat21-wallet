@@ -11,17 +11,22 @@ import get from 'lodash.get';
 import { decodeBitcoinTx } from '@leather.io/bitcoin';
 import type { CryptoCurrency } from '@leather.io/models';
 import { Button } from '@leather.io/ui';
+/* HACK -- Cat21: the fiat value comes from `fiatValueOf`. Upstream:
 import {
   baseCurrencyAmountInQuote,
   createMoney,
   createMoneyFromDecimal,
   satToBtc,
 } from '@leather.io/utils';
+*/
+import { createMoney, createMoneyFromDecimal, satToBtc } from '@leather.io/utils';
 
 import { RouteUrls } from '@shared/route-urls';
 import { analytics } from '@shared/utils/analytics';
 
 import { formatCurrency } from '@app/common/currency-formatter';
+// HACK -- Cat21: the fiat half, empty when no price is known.
+import { fiatValueOf, formatFiat } from '@app/common/fiat-value';
 import { queryClient } from '@app/common/persistence';
 import { FormAddressDisplayer } from '@app/components/address-displayer/form-address-displayer';
 import {
@@ -67,10 +72,17 @@ export function BtcSendFormConfirmation() {
   const nav = useSendFormNavigate();
 
   const transferAmount = satToBtc(decodedTx.outputs[0].amount.toString()).toString();
+  /* HACK -- Cat21: no fiat value (and no symbol) when no price is known; the
+     card then shows the BTC amount alone. Upstream:
   const txFiatValue = formatCurrency(
     baseCurrencyAmountInQuote(createMoneyFromDecimal(Number(transferAmount), symbol), btcMarketData)
   );
   const txFiatValueSymbol = btcMarketData.price.symbol;
+  */
+  const txFiatValue = formatFiat(
+    fiatValueOf(createMoneyFromDecimal(Number(transferAmount), symbol), btcMarketData)
+  );
+  const txFiatValueSymbol = btcMarketData?.price.symbol ?? '';
 
   const feeInBtc = satToBtc(fee);
   const totalSpend = formatCurrency(

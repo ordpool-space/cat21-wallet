@@ -50,7 +50,10 @@ export function FeesListItem({
               `roundFeeRate`). Upstream:
           {`${feeFiatValue} | ${feeRate} sats/vB | ${feeAmount}`}
           */}
-          {`${feeFiatValue} | ${roundFeeRate(feeRate)} sats/vB | ${feeAmount}`}
+          {/* HACK -- Cat21: no fiat segment when no price is known. */}
+          {[feeFiatValue, `${roundFeeRate(feeRate)} sats/vB`, feeAmount]
+            .filter(part => part !== '')
+            .join(' | ')}
         </styled.span>
       </Flex>
     </styled.button>

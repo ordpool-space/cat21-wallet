@@ -1349,6 +1349,8 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // the wallet's one BTC price.
     expect(src).toContain('const costLineModel = describeCostLine(intent, fundingState);');
     expect(src).toContain("const btcMarketData = useCryptoCurrencyMarketDataMeanAverage('BTC');");
+    // Without a BTC price (null) the cost line shows sats alone.
+    expect(src).toContain('const fiatOf = fiatAtPrice(btcMarketData?.price ?? null);');
     expect(src).toMatch(
       /<Cat21CostLine\s+model=\{costLineModel\}\s+fiat=\{fiatOf\}\s+onChangeCoin=\{\(\) => setPickerOpen\(true\)\}/
     );

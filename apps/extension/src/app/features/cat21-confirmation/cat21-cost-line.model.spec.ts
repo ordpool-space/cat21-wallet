@@ -174,7 +174,11 @@ describe('fiatAtPrice', () => {
     expect(fiatAtPrice(usdPrice(65_000))(5_800)).toBe('$3.77');
   });
 
-  it('has no fiat for the zero price the hook gives without an answer', () => {
+  it('has no fiat without a price', () => {
+    expect(fiatAtPrice(null)(5_800)).toBeNull();
+  });
+
+  it('has no fiat for a price that is not above zero', () => {
     expect(fiatAtPrice(usdPrice(0))(5_800)).toBeNull();
   });
 });

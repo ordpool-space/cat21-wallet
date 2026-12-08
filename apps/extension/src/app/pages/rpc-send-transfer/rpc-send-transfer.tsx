@@ -3,11 +3,16 @@ import { useMemo } from 'react';
 import { Box } from 'leather-styles/jsx';
 
 import { Approver, BtcAvatarIcon } from '@leather.io/ui';
+/* HACK -- Cat21: the fiat value comes from `fiatValueOf`. Upstream:
 import { baseCurrencyAmountInQuote, sumMoney } from '@leather.io/utils';
+*/
+import { sumMoney } from '@leather.io/utils';
 
 import { analytics } from '@shared/utils/analytics';
 
+/* HACK -- Cat21: the total's text comes from `totalSpendText`. Upstream:
 import { formatCurrency } from '@app/common/currency-formatter';
+*/
 import { focusTabAndWindow } from '@app/common/focus-tab';
 import { useConvertCryptoCurrencyToFiatAmount } from '@app/common/hooks/use-convert-to-fiat-amount';
 import { AccountBitcoinAddress } from '@app/components/account/account-bitcoin-address';
@@ -24,6 +29,8 @@ import { useBreakOnNonCompliantEntity } from '@app/query/common/compliance-check
 import { useCurrentAccountId } from '@app/store/accounts/account';
 
 import { useRpcSendTransferContext } from './rpc-send-transfer.context';
+// HACK -- Cat21: the total in fiat, or in BTC when no price is known.
+import { totalSpendText } from './total-spend-text';
 import { useRpcSendTransferActions } from './use-rpc-send-transfer-actions';
 
 export function RpcSendTransfer() {
@@ -44,7 +51,10 @@ export function RpcSendTransfer() {
   const totalFiatValue = useMemo(() => {
     const fee = selectedFee?.txFee;
     if (!fee) return '';
+    /* HACK -- Cat21: the total in BTC when no price is known. Upstream:
     return formatCurrency(baseCurrencyAmountInQuote(sumMoney([amount, fee]), marketData));
+    */
+    return totalSpendText(sumMoney([amount, fee]), marketData);
   }, [amount, marketData, selectedFee?.txFee]);
 
   return (

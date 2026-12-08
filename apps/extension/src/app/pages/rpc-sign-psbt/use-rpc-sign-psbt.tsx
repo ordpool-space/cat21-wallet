@@ -14,6 +14,8 @@ import { closeWindow } from '@shared/utils';
 import { analytics } from '@shared/utils/analytics';
 
 import { formatCurrency } from '@app/common/currency-formatter';
+// HACK -- Cat21: the fiat half, empty when no price is known.
+import { formatFiat } from '@app/common/fiat-value';
 import { SignPsbtArgs } from '@app/common/psbt/requests';
 import { useRpcSignPsbtParams } from '@app/common/psbt/use-psbt-request-params';
 import { useDescriptorPsbtDetails } from '@app/features/psbt-signer/hooks/use-descriptor-psbt-details';
@@ -83,8 +85,13 @@ export function useRpcSignPsbt() {
           fee: formatCurrency(fee, { preset: 'pad-decimals' }),
           sendingValue: formatCurrency(transferTotalAsMoney),
           totalSpend: formatCurrency(sumMoney([transferTotalAsMoney, fee])),
+          /* HACK -- Cat21: no fiat value (and no symbol) when no price is
+             known. Upstream:
           txFiatValue: formatCurrency(calculateBitcoinFiatValue(transferTotalAsMoney)),
           txFiatValueSymbol: btcMarketData.price.symbol,
+          */
+          txFiatValue: formatFiat(calculateBitcoinFiatValue(transferTotalAsMoney)),
+          txFiatValueSymbol: btcMarketData?.price.symbol ?? '',
           txId: txid,
           txLink: {
             blockchain: 'bitcoin',

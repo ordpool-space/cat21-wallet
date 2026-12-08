@@ -27,7 +27,13 @@ export function useSip10FiatMarketData() {
           ? getPrincipalFromAssetString(identifier)
           : identifier;
 
+        /* HACK -- Cat21: sBTC takes the BTC price only when one is known.
+           Upstream:
         if (isSbtcContract(lookupIdentifier)) {
+          return castBitcoinMarketDataToSbtcMarketData(bitcoinMarketData);
+        }
+        */
+        if (isSbtcContract(lookupIdentifier) && bitcoinMarketData) {
           return castBitcoinMarketDataToSbtcMarketData(bitcoinMarketData);
         }
 

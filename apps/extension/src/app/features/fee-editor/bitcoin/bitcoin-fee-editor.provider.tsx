@@ -12,7 +12,10 @@ interface BitcoinFeeEditorProviderProps extends HasChildren {
   account: AccountRequest;
   availableBalance: Money;
   isSendingMax?: boolean;
+  /* HACK -- Cat21: null when no price is known. Upstream:
   marketData: MarketData;
+  */
+  marketData: MarketData | null;
   onGoBack(): void;
   recipients: TransferRecipient[];
   utxos: OwnedUtxo[];

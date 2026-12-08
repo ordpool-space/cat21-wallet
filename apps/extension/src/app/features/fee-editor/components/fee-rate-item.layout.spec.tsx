@@ -41,4 +41,16 @@ describe('FeeRateItemLayout', () => {
     );
     expect(screen.getByText(content => content.startsWith('undefined sats/vB | '))).toBeTruthy();
   });
+
+  // HACK -- Cat21: no fiat segment, and no bar before it, without a price.
+  it('shows the rate alone when no price is known', () => {
+    render(
+      <FeeRateItemLayout
+        fee={{ priority: 'slow', feeRate: 0.373, txFee: createMoney(500, 'BTC'), time: '' }}
+        marketData={null}
+      />
+    );
+    expect(screen.getByText('0.37 sats/vB')).toBeTruthy();
+    expect(screen.queryByText(content => content.includes('$'))).toBeNull();
+  });
 });

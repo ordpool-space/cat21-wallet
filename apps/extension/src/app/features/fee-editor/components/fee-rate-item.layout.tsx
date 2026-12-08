@@ -1,11 +1,18 @@
 /* HACK -- Cat21: roundFeeRate for the fee rate shown. */
 import { roundFeeRate } from 'ordpool-sdk/core';
 
+/* HACK -- Cat21: `Money` types the caption helper. Upstream:
 import type { CryptoCurrency, MarketData } from '@leather.io/models';
+*/
+import type { CryptoCurrency, MarketData, Money } from '@leather.io/models';
 import { ItemLayout } from '@leather.io/ui';
+/* HACK -- Cat21: the fiat value comes from `fiatValueOf`. Upstream:
 import { baseCurrencyAmountInQuote, capitalize, createMoney } from '@leather.io/utils';
+*/
+import { capitalize, createMoney } from '@leather.io/utils';
 
 import { formatCurrency } from '@app/common/currency-formatter';
+import { fiatValueOf, formatFiat } from '@app/common/fiat-value';
 
 import type { Fee } from '../fee-editor.context';
 import { FeeItemIcon } from './fee-item-icon';
@@ -15,9 +22,22 @@ const feeSymbolToFractionalUnitMap: Record<CryptoCurrency, string> = {
   STX: 'uSTX',
 };
 
+/* HACK -- Cat21: the rate, and after a vertical bar the fee's fiat value,
+   which is left out when no price is known. */
+function feeRateCaption(feeRate: number | undefined, txFee: Money, marketData: MarketData | null) {
+  const rate = `${feeRate} ${feeSymbolToFractionalUnitMap[txFee.symbol]}/vB`;
+  const fiat = formatFiat(
+    fiatValueOf(createMoney(Math.ceil(txFee.amount.toNumber()), txFee.symbol), marketData)
+  );
+  return fiat ? `${rate} | ${fiat}` : rate;
+}
+
 interface FeeRateItemLayoutProps {
   fee: Fee;
+  /* HACK -- Cat21: null when no price is known. Upstream:
   marketData: MarketData;
+  */
+  marketData: MarketData | null;
   showChevron?: boolean;
 }
 export function FeeRateItemLayout({ fee, marketData, showChevron }: FeeRateItemLayoutProps) {
@@ -45,16 +65,7 @@ export function FeeRateItemLayout({ fee, marketData, showChevron }: FeeRateItemL
           : null
       }
       */
-      captionRight={
-        txFee
-          ? `${shownFeeRate} ${feeSymbolToFractionalUnitMap[txFee.symbol]}/vB | ${formatCurrency(
-              baseCurrencyAmountInQuote(
-                createMoney(Math.ceil(txFee.amount.toNumber()), txFee.symbol),
-                marketData
-              )
-            )}`
-          : null
-      }
+      captionRight={txFee ? feeRateCaption(shownFeeRate, txFee, marketData) : null}
     />
   );
 }

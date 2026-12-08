@@ -17,11 +17,23 @@ export function convertSwapAssetBalanceToFiat(asset: SwapAsset) {
       !isMoneyGreaterThanZero(asset.marketData.price))
   )
     // adjustment for assets with balance but no price data
+    /* HACK -- Cat21: no fiat value, not a dash, when no price is known
+       (FAMILY_UX money format). Upstream:
     return '-';
+    */
+    return '';
   return formatCurrency(baseCurrencyAmountInQuote(asset.balance, asset.marketData));
 }
 
+/* HACK -- Cat21: no fiat value when no price is known. Upstream:
 export function convertInputAmountValueToFiat(balance: Money, price: MarketData, value: string) {
+*/
+export function convertInputAmountValueToFiat(
+  balance: Money,
+  price: MarketData | null,
+  value: string
+) {
+  if (!price) return;
   const valueAsMoney = createMoney(
     unitToFractionalUnit(balance.decimals)(value),
     balance.symbol,

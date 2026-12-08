@@ -198,7 +198,7 @@ function Cat21ConfirmRoute() {
   );
   // The wallet's BTC price, for the cost line's fiat half.
   const btcMarketData = useCryptoCurrencyMarketDataMeanAverage('BTC');
-  const fiatOf = fiatAtPrice(btcMarketData.price);
+  const fiatOf = fiatAtPrice(btcMarketData?.price ?? null);
   const fundingQueryLoading = fundingUtxos.loading;
   const intentNeedsFunding =
     urlRequest.status === 'ready' &&

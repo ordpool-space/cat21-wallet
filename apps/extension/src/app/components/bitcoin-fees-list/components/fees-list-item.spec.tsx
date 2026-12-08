@@ -29,4 +29,21 @@ describe('FeesListItem', () => {
       text
     );
   });
+
+  // HACK -- Cat21: no fiat segment, and no bar before it, without a price.
+  it('shows rate and amount alone when no price is known', () => {
+    render(
+      <FeesListItem
+        arrivesIn="~30 min"
+        feeAmount="100 sats"
+        feeFiatValue=""
+        feeRate={0.373}
+        feeType="Standard"
+        onClick={() => undefined}
+      />
+    );
+    expect(screen.getByTestId(SharedComponentsSelectors.FeesListItemFeeValue).textContent).toBe(
+      '0.37 sats/vB | 100 sats'
+    );
+  });
 });

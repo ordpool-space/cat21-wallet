@@ -26,10 +26,16 @@ import {
   useOrdpoolMarketDataQuery,
 } from './vendors/ordpool-market-data.query';
 
+/* HACK -- Cat21: null when no price is known; a screen then leaves the fiat
+   part out (FAMILY_UX money format), never 0. Upstream:
 export function useCryptoCurrencyMarketDataMeanAverage(currency: CryptoCurrency): MarketData {
+*/
+export function useCryptoCurrencyMarketDataMeanAverage(
+  currency: CryptoCurrency
+): MarketData | null {
   /* HACK -- Cat21: the BTC price comes from ordpool's own API, so the
-     user's IP goes to no price vendor; without an answer there is no price
-     (the average of nothing is 0). Upstream:
+     user's IP goes to no price vendor; without an answer there is no price.
+     Upstream:
   const { data: coingecko } = useCoinGeckoMarketDataQuery(currency);
   const { data: binance } = useBinanceMarketDataQuery(currency);
 
@@ -45,17 +51,30 @@ export function useCryptoCurrencyMarketDataMeanAverage(currency: CryptoCurrency)
     const priceData = pullPriceDataFromAvailableResponses([
       { result: ordpool, selector: selectOrdpoolUsdPrice },
     ]);
+    // HACK -- Cat21: no answer means no price, not a mean of nothing (0).
+    if (priceData.length === 0) return null;
     const meanPrice = calculateMeanAverage(priceData);
 
     return createMarketData(createMarketPair(currency, 'USD'), createMoney(meanPrice, 'USD'));
   }, [ordpool, currency]);
 }
 
+/* HACK -- Cat21: the fiat value is null when no BTC price is known. Upstream:
 export function useCalculateBitcoinFiatValue() {
   const btcMarketData = useCryptoCurrencyMarketDataMeanAverage('BTC');
 
   return useCallback(
     (value: Money) => baseCurrencyAmountInQuote(value, btcMarketData),
+    [btcMarketData]
+  );
+}
+*/
+export function useCalculateBitcoinFiatValue() {
+  const btcMarketData = useCryptoCurrencyMarketDataMeanAverage('BTC');
+
+  return useCallback(
+    (value: Money): Money | null =>
+      btcMarketData ? baseCurrencyAmountInQuote(value, btcMarketData) : null,
     [btcMarketData]
   );
 }

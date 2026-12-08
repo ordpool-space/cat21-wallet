@@ -11,8 +11,15 @@ export function useConvertCryptoCurrencyToFiatAmount(currency: CryptoCurrency) {
     currency as 'BTC' | 'STX'
   );
 
+  /* HACK -- Cat21: null when no price is known. Upstream:
   return useCallback(
     (value: Money) => baseCurrencyAmountInQuote(value, cryptoCurrencyMarketData),
+    [cryptoCurrencyMarketData]
+  );
+  */
+  return useCallback(
+    (value: Money): Money | null =>
+      cryptoCurrencyMarketData ? baseCurrencyAmountInQuote(value, cryptoCurrencyMarketData) : null,
     [cryptoCurrencyMarketData]
   );
 }

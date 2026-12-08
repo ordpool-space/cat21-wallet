@@ -4,6 +4,8 @@ import type { Money } from '@leather.io/models';
 import { Approver, Caption, ItemLayout, SkeletonLoader } from '@leather.io/ui';
 
 import { formatCurrency } from '@app/common/currency-formatter';
+// HACK -- Cat21: the fiat half is empty when no price is known.
+import { formatFiat } from '@app/common/fiat-value';
 import { useAccountDisplayName } from '@app/common/hooks/account/use-account-names';
 import { AccountNameLayout } from '@app/components/account/account-name';
 import { useCurrentStacksAccount } from '@app/store/accounts/blockchain/stacks/stacks-account.hooks';
@@ -12,7 +14,10 @@ import { AccountAvatarItem } from '@app/ui/components/account/account-avatar/acc
 interface SigningAccountCardProps {
   address: React.ReactNode;
   availableBalance: Money;
+  /* HACK -- Cat21: null when no price is known. Upstream:
   fiatBalance: Money;
+  */
+  fiatBalance: Money | null;
   isLoadingBalance: boolean;
 }
 export function SigningAccountCard({
@@ -39,7 +44,10 @@ export function SigningAccountCard({
 
   const captionRight = (
     <SkeletonLoader isLoading={isLoadingBalance} width="48px">
+      {/* HACK -- Cat21: no fiat line when no price is known. Upstream:
       <Caption>{formatCurrency(fiatBalance)}</Caption>
+      */}
+      {fiatBalance ? <Caption>{formatFiat(fiatBalance)}</Caption> : null}
     </SkeletonLoader>
   );
 
