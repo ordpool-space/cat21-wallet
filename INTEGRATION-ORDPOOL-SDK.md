@@ -101,6 +101,9 @@ Each mutating call returns one of:
   (`channel: 'mempool' | 'slipstream'`)
 - `{ ok: true, value: { kind: 'listing', listing: { ... } } }`
   (`cat21_create_offer` only, no broadcast)
+- `{ ok: true, value: { kind: 'bid', catNumber, bidSats, catTxid, catVout, psbtBase64 } }`
+  (`cat21_buy` only: the buyer-signed buy-offer PSBT posted to the Bazaar as a
+  bid, no broadcast; the seller accepts and broadcasts it)
 - `{ ok: false, value: { reason, detail? } }` where `reason` is
   one of: `intent-shape-invalid`, `intent-invariant-violated`,
   `agent-disabled`, `policy-denied`,

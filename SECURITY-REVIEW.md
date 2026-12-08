@@ -131,15 +131,17 @@ No Hiro host is among them: Stacks is switched off
 network: the production CSP is `connect-src *`, so a host missing from the
 list is still reachable wherever its CORS allows.
 
-## 7. axios is the only HTTP client in our new code (per ADR-11)
+## 7. New code uses native fetch; upstream Leather code keeps axios
 
-**Status:** verified.
+**Status:** verified 2026-12-08 for the call sites named here.
 
-axios appears in `cat21-ord-api.client.ts` and nowhere else in our new
-code. The MCP host binary does no HTTP (all I/O is stdio framing). Per
-ADR-11 the Leather fork keeps axios unrestricted; this audit confirms
-we did not accidentally introduce a raw `fetch` or third-party HTTP
-lib.
+Code we write uses native `fetch` (HQ rule), as in
+`packages/services/src/infrastructure/api/ordpool/precise-fee-rates.ts` and
+`ordpool-prices.ts`. Two cat21 call sites still use axios,
+`cat21-ord-api.client.ts` and `cat21-bazaar-client.ts`; they move to `fetch`
+when they are next touched. Upstream Leather code keeps axios (ADR-11), since
+rewriting it creates merge conflicts with no gain. The MCP host binary does no
+HTTP (all I/O is stdio framing).
 
 ## 8. Conservative failure modes everywhere
 

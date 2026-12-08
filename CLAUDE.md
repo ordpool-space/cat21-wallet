@@ -31,9 +31,9 @@ Why: skipping 21 on a non-mint costs a bonus mint, not the cat (ordinal theory);
 - Every sync checks that the inscription stack is still present, because upstream Leather removes it (#2358).
 Why: Dependabot is org-banned (HQ); auto-merging upstream is a supply-chain door.
 
-## HARD RULE #4: axios is allowed in this repo (ADR-11)
-- The HQ "no axios in code we own" rule does NOT apply here. Leather and our revived helpers use axios; keep it.
-Why: rewriting `a6460b4d` helpers to fetch creates merge conflicts with no gain. Supply-chain audit happens at the lockfile during quarterly sync.
+## HARD RULE #4: axios stays in upstream code, new code uses fetch
+- Upstream Leather code keeps axios. New code we write uses native `fetch` (HQ rule). Existing cat21 call sites on axios (`cat21-bazaar-client.ts`, `cat21-ord-api.client.ts`) move to `fetch` when touched.
+Why: rewriting upstream Leather code to fetch creates merge conflicts with no gain; code we own follows the HQ rule. Supply-chain audit happens at the lockfile during quarterly sync.
 
 ## HARD RULE #5: Do not modify existing comments - except HACK markers
 - Existing upstream comments (no HACK marker): leave exactly as written, punctuation and whitespace included.

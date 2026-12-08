@@ -1,7 +1,8 @@
 /**
  * HTTP client for the CAT-21 Bazaar (backend2.cat21.space).
  *
- * axios per repo HARD RULE #4 (Leather fork keeps axios). The
+ * Uses axios; it moves to native `fetch` when this client is next
+ * reworked (repo HARD RULE #4). The
  * extension's `https://backend2.cat21.space/*` host permission
  * exempts these calls from CORS, so the backend's browser-origin
  * allowlist doesn't apply.
