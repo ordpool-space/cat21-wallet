@@ -83,3 +83,33 @@ describe('getAddressTransactionCount', () => {
     );
   });
 });
+
+/* HACK -- Cat21: the precise fee rates of mobile's fee estimates. */
+describe('getFeeEstimatesFromMempoolSpaceApi', () => {
+  // A real answer of https://api.ordpool.space/api/v1/fees/precise,
+  // captured 2026-12-08T15:06:23Z with curl.
+  const CAPTURED_PRECISE_FEES = {
+    fastestFee: 1.501,
+    halfHourFee: 0.834,
+    hourFee: 0.373,
+    economyFee: 0.2,
+    minimumFee: 0.1,
+  };
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  test.each([
+    ['main', 'https://api.ordpool.space/api/v1/fees/precise'],
+    ['test3', 'https://mempool.space/testnet/api/v1/fees/precise'],
+    ['test4', 'https://mempool.space/testnet4/api/v1/fees/precise'],
+  ] as const)('asks %s for the precise rates and keeps every fraction', async (network, url) => {
+    vi.mocked(axios.get).mockResolvedValue({ data: CAPTURED_PRECISE_FEES });
+    const client = bitcoinClient({ networkName: 'mainnet', basePath: 'https://example.com/api' });
+    await expect(
+      client.feeEstimatesApi.getFeeEstimatesFromMempoolSpaceApi(network)
+    ).resolves.toEqual({ fast: 1.501, medium: 0.834, slow: 0.373 });
+    expect(vi.mocked(axios.get).mock.calls.map(([requested]) => requested)).toEqual([url]);
+  });
+});

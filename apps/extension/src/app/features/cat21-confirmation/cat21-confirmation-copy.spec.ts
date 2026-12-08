@@ -83,6 +83,10 @@ describe('makeCat21ConfirmationCopy', () => {
       [2.5, '2.5\u00A0sat/vB'],
       [0.1, '0.1\u00A0sat/vB'],
       [5, '5\u00A0sat/vB'],
+      // At most two decimals, rounded half up (SDK `roundFeeRate`).
+      [0.373, '0.37\u00A0sat/vB'],
+      [2.795, '2.8\u00A0sat/vB'],
+      [1.005, '1.01\u00A0sat/vB'],
     ])('shows %s as %s', (feeRate, text) => {
       const copy = makeCat21ConfirmationCopy({
         catId: '98316dcb21daaa221865208fe0323616ee6dd84e6020b78bc6908e914ac03892i0',

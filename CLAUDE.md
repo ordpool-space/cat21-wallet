@@ -139,7 +139,7 @@ Pinned; any change needs a new HARD RULE.
 - Pipeline (every method): parse+validate intent → enforce invariants → resolve what the policy checks and the intent lacks (transfer: the cat UTXO value; accept: the validated offer's `buyerAddresses`; buy: the seller's cat UTXO) → resolve mode (declared + transport + `policy.enabled` + `policy.evaluate`) → build via SDK → post-build assert → sign (manual = confirm dialog; autonomous = silent) → broadcast (mempool, Slipstream on >400k weight) → `{ txid }`.
 - Pinned decisions: agent-mode ON by default after a first-run wizard; policy stored per-account (Redux, seed-encrypted) with fields `maxSpendPerActionSats`, `dailyCapSats`, `maxFeeRateSatPerVbyte`, `floorPriceSatsPerCat`, `allowedCounterparties`, `enabled`; NMH single-tenant (one binary, one `allowed_origins` = our extension id); manual confirm is cat21-themed (cat SVG via mooncat-parser, rarity badge, truncated counterparty + copy, plain headline).
 - Counterparty allowlist: every address an action pays must be listed, except the signing account's own payment and ordinals addresses (`getOwnAddresses` in `agent-policy-deps.ts`). A mint counts its recipient and a paying tip, a transfer its recipient, a listing (create-offer) its payment address, an accept the buyers the SDK's validated offer names (`buyerAddresses`), a buy the seller's payment address and the address the cat sits at (`createOfferCounterparties`). Offers check the counterparty in both modes; an accept whose buyers are not resolved lists none and is denied (fail closed). The policy screen says what it checks.
-- Endpoints: cat indexer `https://ord.cat21.space`; funding-coin content scan `https://ord.ordpool.space`; mempool + broadcast Leather's `https://leather.mempool.space`; UTXOs, history, market data and fees `https://api.leather.io`; the BTC price for sends, fees and the cat21 dialogs `https://api.ordpool.space/api/v1/prices`; Slipstream fallback `https://slipstream.mara.com`. Our own infra is preferred, so moving the Leather-hosted parts to `api.ordpool.space` is the direction. Any new outbound endpoint is a HARD-RULE question; every endpoint is listed in `PRIVACY-POLICY.md`.
+- Endpoints: cat indexer `https://ord.cat21.space`; funding-coin content scan `https://ord.ordpool.space`; mempool and broadcast Leather's `https://leather.mempool.space`; test-network fee rates the public `https://mempool.space` test APIs; UTXOs, history and market data `https://api.leather.io`; the BTC price and the mainnet fee rates `https://api.ordpool.space` (`/api/v1/prices`, `/api/v1/fees/precise`); Slipstream fallback `https://slipstream.mara.com`. Our own infra is preferred, so moving the Leather-hosted parts to `api.ordpool.space` is the direction. Any new outbound endpoint is a HARD-RULE question; every endpoint is listed in `PRIVACY-POLICY.md`.
 
 ### Layout
 ```
@@ -188,7 +188,7 @@ Verify before commit: `pnpm format`, `pnpm lint`, `pnpm typecheck`, `pnpm knip`,
 - Handled RPCs: `open, getInfo, supportedMethods, getAddresses, signPsbt, signMessage, sendTransfer`. `stx_*` → `METHOD_NOT_FOUND`.
 
 ## Network surfaces
-Prefer our infra; Leather public endpoints will not tolerate us long-term. `host_permissions` narrowed by `generate-manifest.js`. The mempool.space carve-out (API free-riding stays, user-facing links go to ordpool.space) lives in HQ `CLAUDE.md`.
+Prefer our infra; Leather public endpoints will not tolerate us long-term. `host_permissions` narrowed by `generate-manifest.js`. HQ `CLAUDE.md` "No mainnet dependency on mempool.space" bans `leather.mempool.space` on every network; the rows below that still name it are open work: mainnet moves to `api.ordpool.space`, the test networks to the public mempool.space paths.
 
 No endpoint is configurable in the wallet; each is a constant. The wallet config is bundled (`fetchLeatherConfig` returns the bundled `cat21WalletConfig`); Leather's remote config on GitHub is never fetched, so no third party can switch features or push messages into the wallet.
 
@@ -197,10 +197,10 @@ No endpoint is configurable in the wallet; each is a constant. The wallet config
 | `https://ord.cat21.space` | cat21-ord; sole cat authority |
 | `https://ord.ordpool.space` | full ord: funding-coin content scan (inscriptions, runes, rare sats), rune etching links |
 | `https://backend2.cat21.space` | CAT-21 Bazaar: listings and bids |
-| `https://leather.mempool.space` | mempool API and broadcast (mainnet, testnet3/4); `mempool.space` for signet |
-| `https://api.leather.io` | UTXOs and history per account descriptor (mainnet, testnet), market data, fees |
+| `https://leather.mempool.space` | mempool API and broadcast (mainnet, testnet3/4); `mempool.space` for signet and for the precise fee rates of testnet3/4 and signet |
+| `https://api.leather.io` | UTXOs and history per account descriptor (mainnet, testnet), market data |
 | `https://slipstream.mara.com` | oversize CAT-21 transactions, direct-to-miner |
-| `https://api.ordpool.space` | BTC price (`/api/v1/prices`) for sends, fees and the cat21 dialogs; no price vendor (Coingecko, Binance) is asked |
+| `https://api.ordpool.space` | BTC price (`/api/v1/prices`) for sends, fees and the cat21 dialogs; no price vendor (Coingecko, Binance) is asked; and the precise mainnet fee rates (`/api/v1/fees/precise`) |
 | `ord.io`, `ordinals.com` | in `host_permissions`; no current code path fetches from them |
 
 Stacks is off: `src/shared/stacks-switched-off.ts` refuses every `fetch` and `XMLHttpRequest` to `hiro.so`, `bnsv2.com`, `gamma.io` and `sanity.io` (subdomains included) in the popup and the service worker (installed by each entry's first import), and the Stacks callers and surfaces of the rendered screens (account addresses, account names, activity, learn sections including the sBTC and Stacking cards, Leather's promo cards on Home, restore, home tokens, Swap, Receive, empty collectibles, the error support link) are switched off at their source (`HACK -- Cat21: Stacks off in cat21-wallet`, the surfaces gated on `stacksSwitchedOff`). The guard does not see image loads or navigations, which is why the links are gated. The e2e fixture fails a test whose pages or service worker hit the guard; the "Stacks off" block in `architecture.spec.ts` pins each switch.

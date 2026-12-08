@@ -10,6 +10,10 @@ export const HIRO_API_BASE_URL_NAKAMOTO_TESTNET = 'https://api.nakamoto.testnet.
 export const HIRO_API_BASE_URL_MAINNET_EXTENDED = 'https://api.hiro.so/extended/v1';
 export const HIRO_API_BASE_URL_TESTNET_EXTENDED = 'https://api.testnet.hiro.so/extended';
 
+/* HACK -- Cat21: ordpool's own API (a mempool-compatible backend), the source
+   of the wallet's BTC price and mainnet fee rates. One constant, so a host
+   change is one line. */
+export const ORDPOOL_API_URL = 'https://api.ordpool.space';
 export const BITCOIN_API_BASE_URL_MAINNET = 'https://leather.mempool.space/api';
 export const BITCOIN_API_BASE_URL_TESTNET3 = 'https://leather.mempool.space/testnet/api';
 export const BITCOIN_API_BASE_URL_TESTNET4 = 'https://leather.mempool.space/testnet4/api';

@@ -10,8 +10,11 @@ import { HttpCacheService } from '../../cache/http-cache.service';
 import type { Environment } from '../../environment';
 import { leatherApiPriorities } from '../../rate-limiter/leather-rate-limiter';
 import { RateLimiterService, RateLimiterType } from '../../rate-limiter/rate-limiter.service';
-import { selectBitcoinNetwork } from '../../settings/settings.selectors';
+/* HACK -- Cat21: selectBitcoinApiUrl, preciseFeesUrl and fetchPreciseFeeRates
+   for the precise fee rates of `fetchBitcoinFeeRates`. */
+import { selectBitcoinApiUrl, selectBitcoinNetwork } from '../../settings/settings.selectors';
 import type { SettingsService } from '../../settings/settings.service';
+import { fetchPreciseFeeRates, preciseFeesUrl } from '../ordpool/precise-fee-rates';
 import { ApiRequestOptions } from '../types';
 import { LeatherApiError } from './leather-api.error';
 import { LeatherApiPageRequest, getPageRequestQueryParams } from './leather-api.pagination';
@@ -200,6 +203,10 @@ export class LeatherApiClient {
     signal,
     skipCache,
   }: ApiRequestOptions = {}): Promise<LeatherApiBitcoinFeeRates> {
+    /* HACK -- Cat21: the precise rates of ordpool's API on mainnet and of the
+       network's own bitcoin API on a test network (`precise-fee-rates.ts`), so
+       every fee the wallet offers keeps its fraction. Upstream asked Leather's
+       backend:
     const network = selectBitcoinNetwork(this.settingsService.getSettings());
     const fetchFn = async () => {
       const { data } = await this.rateLimiter.add(
@@ -216,6 +223,15 @@ export class LeatherApiClient {
     return skipCache
       ? await fetchFn()
       : await this.cacheService.fetchWithCache(['leather-api-bitcoin-fee-rates', network], fetchFn);
+    */
+    const settings = this.settingsService.getSettings();
+    const url = preciseFeesUrl(selectBitcoinNetwork(settings), selectBitcoinApiUrl(settings));
+    function fetchFn() {
+      return fetchPreciseFeeRates(url, signal);
+    }
+    return skipCache
+      ? await fetchFn()
+      : await this.cacheService.fetchWithCache(['leather-api-bitcoin-fee-rates', url], fetchFn);
   }
 
   async fetchNativeTokenPriceList({ signal, skipCache }: ApiRequestOptions = {}) {

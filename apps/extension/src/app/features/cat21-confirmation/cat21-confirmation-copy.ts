@@ -1,4 +1,4 @@
-import { NBSP, formatSatAmount } from 'ordpool-sdk/core';
+import { NBSP, formatSatAmount, roundFeeRate } from 'ordpool-sdk/core';
 
 import type {
   Cat21AcceptOfferIntent,
@@ -238,12 +238,12 @@ function groupAddress(addr: string): string {
 }
 
 /**
- * A fee rate as the person reads it: at most three decimals, the 0.001 sat/vB
- * resolution Core counts fee rates in (sat/kvB), so a computed rate such as
- * 0.30000000000000004 reads 0.3.
+ * A fee rate as the person reads it: at most two decimals, rounded half up
+ * (SDK `roundFeeRate`, the rule every ordpool-family page shows fee rates by),
+ * so a computed rate such as 0.30000000000000004 reads 0.3.
  */
 function formatFeeRate(rate: number): string {
-  return String(Number(rate.toFixed(3)));
+  return String(roundFeeRate(rate));
 }
 
 function formatAddress(addr: string): string {

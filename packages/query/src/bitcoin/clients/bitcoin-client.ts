@@ -1,7 +1,8 @@
 import axios from 'axios';
 
 import { MEMPOOL_BASE_URL } from '@leather.io/constants';
-import { BitcoinTx } from '@leather.io/models';
+/* HACK -- Cat21: ORDPOOL_API_URL for the mainnet fee rates. */
+import { BitcoinTx, ORDPOOL_API_URL } from '@leather.io/models';
 
 import { UtxoResponseItem } from '../../types/utxo';
 import { getBitcoinRatelimiter } from '../bitcoin-rate-limiter';
@@ -98,11 +99,22 @@ function FeeEstimatesApi() {
     async getFeeEstimatesFromMempoolSpaceApi(
       network: 'main' | 'test3' | 'test4'
     ): Promise<FeeResult> {
+      /* HACK -- Cat21: precise rates keep the fraction of every tier;
+         `/fees/recommended` rounds each up to a whole sat/vB. Mainnet asks
+         ordpool's API, the source ordpool.space reads; ordpool serves mainnet
+         only, so the test networks ask mempool. Upstream:
       const networkApi = {
         main: `${MEMPOOL_BASE_URL}/api/v1/fees/recommended`,
         test3: `${MEMPOOL_BASE_URL}/testnet/api/v1/fees/recommended`,
         test4: `${MEMPOOL_BASE_URL}/testnet4/api/v1/fees/recommended`,
         signet: `${MEMPOOL_BASE_URL}/signet/api/v1/fees/recommended`,
+      }[network];
+      */
+      const networkApi = {
+        main: `${ORDPOOL_API_URL}/api/v1/fees/precise`,
+        test3: `${MEMPOOL_BASE_URL}/testnet/api/v1/fees/precise`,
+        test4: `${MEMPOOL_BASE_URL}/testnet4/api/v1/fees/precise`,
+        signet: `${MEMPOOL_BASE_URL}/signet/api/v1/fees/precise`,
       }[network];
       const resp = await axios.get<FeeEstimateMempoolSpaceApiResponse>(networkApi);
       const { fastestFee, halfHourFee, hourFee } = resp.data;

@@ -1883,7 +1883,10 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     }
     expect(
       read(join(REPO_ROOT, 'packages/services/src/infrastructure/api/ordpool/ordpool-prices.ts'))
-    ).toContain("const ordpoolPricesUrl = 'https://api.ordpool.space/api/v1/prices';");
+    ).toContain('const ordpoolPricesUrl = `${ORDPOOL_API_URL}/api/v1/prices`;');
+    expect(read(join(REPO_ROOT, 'packages/models/src/network/network.model.ts'))).toContain(
+      "export const ORDPOOL_API_URL = 'https://api.ordpool.space';"
+    );
     expect(code('src/app/query/common/market-data/vendors/ordpool-market-data.query.ts')).toContain(
       'queryFn: () => fetchOrdpoolPrices(),'
     );

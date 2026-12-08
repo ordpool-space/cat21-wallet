@@ -1,7 +1,7 @@
 import { type BrowserContext, type Page, type Route, expect } from '@playwright/test';
 import { getTestSoftwareAccountDefaultWalletState } from '@tests/page-object-models/onboarding.page';
 import { execFileSync } from 'node:child_process';
-import { classifyOutpoint } from 'ordpool-sdk/core';
+import { classifyOutpoint, preciseFeesFixture } from 'ordpool-sdk/core';
 import { waitForElectrsBlock } from 'ordpool-sdk/e2e';
 
 /**
@@ -638,8 +638,8 @@ export function newCapture(): BroadcastCapture {
  *   - localhost:18443  -> localhost:3010  (wallet Bitcoin client -> electrs)
  *   - ord.cat21.space  -> localhost:8080  (wallet cat21-ord client)
  *   - ord.ordpool.space -> localhost:8081 (wallet full-ord classify scan)
- *   - mempool.space fee endpoint -> a static regtest fee (avoids a hang if
- *     the wallet prefetches recommended fees; the mint uses the form's rate)
+ *   - the precise fee endpoint -> the SDK's captured answer (electrs has no
+ *     fee endpoint; the mint uses the form's rate)
  *
  * The interceptor proxies via `route.fetch` (server-side) and fulfils with
  * the fetched response, capturing the broadcast txid on the `POST /tx` path.
@@ -722,20 +722,16 @@ export async function installRegtestRoutes(
     })
   );
 
-  // Static fee estimate: keep the popup responsive if it prefetches fees.
+  // Fee rates: the wallet asks the network's bitcoin API for `/v1/fees/precise`,
+  // which electrs does not serve; the SDK's real capture of that endpoint
+  // answers instead. Registered after the electrs route, so it takes precedence.
   await context.route(
-    url => url.pathname.includes('/fees/recommended'),
+    url => url.pathname.endsWith('/v1/fees/precise'),
     ignoreClosedContext(async route => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({
-          fastestFee: 5,
-          halfHourFee: 5,
-          hourFee: 4,
-          economyFee: 2,
-          minimumFee: 1,
-        }),
+        body: JSON.stringify(preciseFeesFixture()),
       });
     })
   );

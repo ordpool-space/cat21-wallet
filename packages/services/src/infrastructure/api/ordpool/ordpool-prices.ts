@@ -1,12 +1,14 @@
 import { z } from 'zod';
 
+import { ORDPOOL_API_URL } from '@leather.io/models';
+
 /* HACK -- Cat21: the BTC price of the CAT-21 wallet, from ordpool's own API
    (`/api/v1/prices`, the mempool price feed: BTC in USD, EUR and other fiat
    currencies, whole units). It is the wallet's one price source, so the
    balance, the send and fee screens and the cat21 dialogs show the same fiat
    value for the same sats, and the user's IP goes to no price vendor. */
 
-const ordpoolPricesUrl = 'https://api.ordpool.space/api/v1/prices';
+const ordpoolPricesUrl = `${ORDPOOL_API_URL}/api/v1/prices`;
 
 const ordpoolPricesSchema = z.object({ USD: z.number().positive() });
 
