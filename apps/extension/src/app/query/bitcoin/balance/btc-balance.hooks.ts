@@ -1,4 +1,7 @@
+/* HACK -- Cat21: `BtcBalance` types the three-state balance below. Upstream:
 import type { AccountId } from '@leather.io/models';
+*/
+import type { AccountId, BtcBalance } from '@leather.io/models';
 import type { AccountRequest } from '@leather.io/services';
 import { createBtcBalance, createMoney } from '@leather.io/utils';
 
@@ -8,6 +11,36 @@ import { toFetchState } from '@app/services/fetch-state';
 
 import { useGetBtcAccountBalanceQuery } from './btc-balance.query';
 
+/* HACK -- Cat21: the current account's balance in three states. A balance that
+   could not be read is `unknown`, never 0: a 0 reads as an empty account and
+   caps a send at nothing. Every screen that shows or spends the balance reads
+   this. */
+export type CurrentBtcBalance =
+  | { state: 'loading' }
+  | { state: 'unknown'; errorMessage: string; isRetrying: boolean; retry(): void }
+  | { state: 'known'; btc: BtcBalance; quote: BtcBalance };
+
+export function useCurrentBtcBalance(): CurrentBtcBalance {
+  const request = useAccountRequest();
+  const query = useGetBtcAccountBalanceQuery(request);
+  // A balance read once stays known when a later background read fails: the
+  // screen keeps what the user entered, and the next read replaces it.
+  if (query.data) return { state: 'known', btc: query.data.btc, quote: query.data.quote };
+  const balance = toFetchState(query);
+  if (balance.state === 'loading') return { state: 'loading' };
+  return {
+    state: 'unknown',
+    errorMessage: balance.state === 'error' ? balance.errorMessage : '',
+    isRetrying: query.isFetching,
+    retry() {
+      void query.refetch();
+    },
+  };
+}
+
+/* HACK -- Cat21: the 0 fallback below serves only the bitcoin swap
+   (`use-bitcoin-bridge-assets.tsx`); the architecture spec keeps every other
+   screen on `useCurrentBtcBalance`. */
 const fallbackBtcBalance = createBtcBalance(createMoney(0, 'BTC'));
 const fallbackQuoteBalance = createBtcBalance(createMoney(0, 'USD'));
 

@@ -14,7 +14,10 @@ import { formatCurrency } from '@app/common/currency-formatter';
 import { useLocationStateWithCache } from '@app/common/hooks/use-location-state';
 import { BitcoinCustomFeeInput } from '@app/components/bitcoin-custom-fee/bitcoin-custom-fee-input';
 import { BitcoinTransactionItem } from '@app/components/bitcoin-transaction-item/bitcoin-transaction-item';
+/* HACK -- Cat21: the three-state balance, shown as unknown when unread. Upstream:
 import { useCurrentBtcBalanceWithFallback } from '@app/query/bitcoin/balance/btc-balance.hooks';
+*/
+import { useCurrentBtcBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
 
 import { TransactionActions } from './components/transaction-actions';
 import { useBtcIncreaseFee } from './hooks/use-btc-increase-fee';
@@ -25,7 +28,10 @@ export function IncreaseBtcFeeSheet() {
   const location = useLocation();
 
   const btcTx = tx;
+  /* HACK -- Cat21: Upstream:
   const { btc: balance } = useCurrentBtcBalanceWithFallback();
+  */
+  const balance = useCurrentBtcBalance();
   /* HACK -- Cat21: `minimumFeeRate` is the form's start value (see below). Upstream:
   const { isBroadcasting, sizeInfo, onSubmit, validationSchema, recipients } =
     useBtcIncreaseFee(btcTx);
@@ -33,7 +39,15 @@ export function IncreaseBtcFeeSheet() {
   const { isBroadcasting, onSubmit, validationSchema, recipients, minimumFeeRate } =
     useBtcIncreaseFee(btcTx);
 
+  /* HACK -- Cat21: the balance line reads "Balance unknown" for an unread
+     balance; the fee increase itself comes out of the transaction's own
+     change. Upstream:
   const btcBalance = formatCurrency(sumMoney([balance.availableBalance, balance.outboundBalance]));
+  */
+  const balanceLine =
+    balance.state === 'known'
+      ? `Balance: ${formatCurrency(sumMoney([balance.btc.availableBalance, balance.btc.outboundBalance]))}`
+      : 'Balance unknown';
 
   function onClose() {
     void navigate(RouteUrls.Home);
@@ -96,7 +110,10 @@ export function IncreaseBtcFeeSheet() {
                         />
                       </Stack>
 
+                      {/* HACK -- Cat21: no line while the balance loads. Upstream:
                       {balance && <Caption>Balance: {btcBalance}</Caption>}
+                      */}
+                      {balance.state !== 'loading' && <Caption>{balanceLine}</Caption>}
                     </Stack>
                   </Stack>
                 </Suspense>

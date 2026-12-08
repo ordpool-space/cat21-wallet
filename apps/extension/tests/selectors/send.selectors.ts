@@ -1,5 +1,11 @@
 export enum SendCryptoAssetSelectors {
   AmountFieldInput = 'amount-field-input',
+  // HACK -- Cat21: the notice in place of a send form while the balance is unknown.
+  BtcBalanceUnknown = 'btc-balance-unknown',
+  BtcBalanceRetry = 'btc-balance-retry',
+  BtcBalanceUnknownCaption = 'btc-balance-unknown-caption',
+  BtcBalanceUnknownReason = 'btc-balance-unknown-reason',
+  BtcBalanceLoading = 'btc-balance-loading',
   AmountFieldInputErrorLabel = 'amount-field-input-error-label',
   ConfirmationDetails = 'confirmation-details',
   ConfirmSendTxBtn = 'confirm-send-tx-btn',

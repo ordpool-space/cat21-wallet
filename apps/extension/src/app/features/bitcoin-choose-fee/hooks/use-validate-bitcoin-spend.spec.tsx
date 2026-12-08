@@ -1,0 +1,92 @@
+// @vitest-environment jsdom
+import { act, renderHook } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+
+import type { BtcBalance } from '@leather.io/models';
+import { createBtcBalance, createMoney } from '@leather.io/utils';
+
+import { useValidateBitcoinSpend } from './use-validate-bitcoin-spend';
+
+/* HACK -- Cat21: while the balance is unknown no spend passes, and the screen
+   does not claim the balance is too low: it does not know the balance. The
+   balance query is mocked at its boundary with the fields `toFetchState`
+   reads. */
+
+interface BalanceQueryStub {
+  data?: { account: object; btc: BtcBalance; quote: BtcBalance };
+  isLoading: boolean;
+  isError: boolean;
+  error: Error | null;
+  refetch(): Promise<unknown>;
+}
+
+const query = vi.hoisted(() => {
+  const stub: { current: BalanceQueryStub } = {
+    current: { isLoading: false, isError: false, error: null, refetch: () => Promise.resolve() },
+  };
+  return stub;
+});
+
+vi.mock('@app/query/bitcoin/balance/btc-balance.query', () => ({
+  useGetBtcAccountBalanceQuery: () => query.current,
+}));
+// The account's addresses load the signing libraries, which jsdom cannot run.
+vi.mock('@app/services/accounts/use-account-addresses', () => ({
+  useAccountAddresses: () => ({}),
+}));
+vi.mock('@app/services/accounts/use-account-request', () => ({
+  useAccountRequest: () => ({ account: {} }),
+}));
+
+// Amounts in sats, as `createMoney` takes a number.
+const amount = createMoney(10_000, 'BTC');
+
+describe('useValidateBitcoinSpend', () => {
+  it('passes no spend while the balance is unknown and claims no shortfall', () => {
+    query.current = { ...query.current, isError: true, error: new Error('utxos: HTTP 503') };
+    const { result } = renderHook(() => useValidateBitcoinSpend(amount, false));
+
+    let amountOk = true;
+    let feeOk = true;
+    act(() => {
+      amountOk = result.current.onValidateBitcoinAmountSpend(100);
+      feeOk = result.current.onValidateBitcoinFeeSpend(100);
+    });
+
+    expect([amountOk, feeOk]).toEqual([false, false]);
+    expect(result.current.showInsufficientBalanceError).toBe(false);
+  });
+
+  it('passes a spend the known balance covers', () => {
+    query.current = {
+      ...query.current,
+      isError: false,
+      error: null,
+      data: {
+        account: {},
+        btc: createBtcBalance(createMoney(100_000, 'BTC')),
+        quote: createBtcBalance(createMoney(1, 'USD')),
+      },
+    };
+    const { result } = renderHook(() => useValidateBitcoinSpend(amount, false));
+    expect(result.current.onValidateBitcoinAmountSpend(100)).toBe(true);
+  });
+
+  it('flags a spend above the known balance as a shortfall', () => {
+    query.current = {
+      ...query.current,
+      data: {
+        account: {},
+        btc: createBtcBalance(createMoney(10_500, 'BTC')),
+        quote: createBtcBalance(createMoney(1, 'USD')),
+      },
+    };
+    const { result } = renderHook(() => useValidateBitcoinSpend(amount, false));
+    let ok = true;
+    act(() => {
+      ok = result.current.onValidateBitcoinAmountSpend(1_000);
+    });
+    expect(ok).toBe(false);
+    expect(result.current.showInsufficientBalanceError).toBe(true);
+  });
+});

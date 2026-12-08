@@ -4,6 +4,8 @@ import { FormikHelpers, FormikProps } from 'formik';
 import * as yup from 'yup';
 
 import { bitcoinNetworkModeToCoreNetworkMode } from '@leather.io/bitcoin';
+// HACK -- Cat21: types the known balance `BtcSendForm` hands in.
+import type { BtcBalance } from '@leather.io/models';
 
 import {
   btcAddressNetworkValidator,
@@ -24,19 +26,27 @@ import {
   currencyAmountValidator,
 } from '@app/common/validation/forms/currency-validators';
 import { useUpdatePersistedSendFormValues } from '@app/features/popup-send-form-restoration/use-update-persisted-send-form-values';
+/* HACK -- Cat21: the balance comes in as a known one (`BtcSendForm`). Upstream:
 import { useCurrentBtcBalanceWithFallback } from '@app/query/bitcoin/balance/btc-balance.hooks';
+*/
 import { useCurrentUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 
 import { useCalculateMaxBitcoinSpend } from '../../../../../common/hooks/balance/use-calculate-max-spend';
 import { useSendFormNavigate } from '../../hooks/use-send-form-navigate';
 
+/* HACK -- Cat21: takes the account balance, which `BtcSendForm` has read as
+   known; the form never runs against an unread one. Upstream:
 export function useBtcSendForm() {
+*/
+export function useBtcSendForm(balance: BtcBalance) {
   const [isSendingMax, setIsSendingMax] = useState(false);
   const formRef = useRef<FormikProps<BitcoinSendFormValues>>(null);
   const currentNetwork = useCurrentNetwork();
   const { utxos, refetchUtxos } = useCurrentUtxos();
+  /* HACK -- Cat21: Upstream:
   const { btc: balance } = useCurrentBtcBalanceWithFallback();
+  */
   const sendFormNavigate = useSendFormNavigate();
   const calcMaxSpend = useCalculateMaxBitcoinSpend();
   const { onFormStateChange } = useUpdatePersistedSendFormValues();

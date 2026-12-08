@@ -7,12 +7,16 @@ import type { BtcFeeType, Money } from '@leather.io/models';
 import type { TransferRecipient } from '@shared/models/form.model';
 
 import { formatCurrency } from '@app/common/currency-formatter';
+/* HACK -- Cat21: the three-state balance; the fee choice waits for a known one. Upstream:
+import { useCurrentBtcBalanceWithFallback } from '@app/query/bitcoin/balance/btc-balance.hooks';
+*/
+import { BtcBalanceNotKnown } from '@app/components/balance/btc-balance-not-known';
 import { BitcoinCustomFee } from '@app/components/bitcoin-custom-fee/bitcoin-custom-fee';
 import { MAX_FEE_RATE_MULTIPLIER } from '@app/components/bitcoin-custom-fee/hooks/use-bitcoin-custom-fee';
 import { OnChooseFeeArgs } from '@app/components/bitcoin-fees-list/bitcoin-fees-list';
 import { AvailableBalance, Card } from '@app/components/layout';
 import { LoadingSpinner } from '@app/components/loading-spinner';
-import { useCurrentBtcBalanceWithFallback } from '@app/query/bitcoin/balance/btc-balance.hooks';
+import { useCurrentBtcBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
 import { useIsPrivateMode } from '@app/store/settings/settings.selectors';
 
 import { ChooseFeeAmount } from './components/choose-fee-amount';
@@ -49,7 +53,10 @@ export function BitcoinChooseFee({
   maxRecommendedFeeRate = 0,
   ...rest
 }: BitcoinChooseFeeProps) {
+  /* HACK -- Cat21: Upstream:
   const { btc: balance } = useCurrentBtcBalanceWithFallback();
+  */
+  const balanceState = useCurrentBtcBalance();
   const hasAmount = amount.amount.isGreaterThan(0);
   const [customFeeInitialValue, setCustomFeeInitialValue] = useState(recommendedFeeRate);
   const isPrivate = useIsPrivateMode();
@@ -61,6 +68,11 @@ export function BitcoinChooseFee({
       </Flex>
     );
   }
+
+  /* HACK -- Cat21: no fee is offered against a balance that is not known:
+     the fee list and the custom fee both check the spend against it. */
+  if (balanceState.state !== 'known') return <BtcBalanceNotKnown balance={balanceState} />;
+  const balance = balanceState.btc;
 
   return (
     <Card

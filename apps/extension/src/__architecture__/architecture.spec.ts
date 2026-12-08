@@ -529,6 +529,35 @@ describe('HARD RULE: every cat21_* RPC method has a documented SDK / wallet hand
   });
 });
 
+describe('HQ: a balance that could not be read is unknown, never 0', () => {
+  /** Source with block and line comments removed, so commented-out upstream lines do not count. */
+  function liveCode(src: string): string {
+    return src.replace(/\/\*[\s\S]*?\*\//gu, '').replace(/^\s*\/\/.*$/gmu, '');
+  }
+
+  it('only the bitcoin swap reads the balance with the 0 fallback', () => {
+    // Any live mention counts, so an aliased import is caught as well as a call.
+    const users = findFiles([join(EXTENSION_ROOT, 'src')], SOURCE_EXTS)
+      .filter(file => !file.endsWith('.spec.ts') && !file.endsWith('.spec.tsx'))
+      .filter(file => /\buseCurrentBtcBalanceWithFallback\b/u.test(liveCode(read(file))))
+      .map(file => relative(EXTENSION_ROOT, file))
+      .sort();
+    expect(users).toEqual([
+      'src/app/pages/swap-legacy/hooks/use-bitcoin-bridge-assets.tsx',
+      'src/app/query/bitcoin/balance/btc-balance.hooks.ts',
+    ]);
+  });
+
+  it('the comment filter keeps a live call and drops a commented one', () => {
+    const probe = [
+      '/* const { btc } = useCurrentBtcBalanceWithFallback(); */',
+      '  // useCurrentBtcBalanceWithFallback();',
+      'const live = useCurrentBtcBalanceWithFallback();',
+    ].join('\n');
+    expect(liveCode(probe).match(/useCurrentBtcBalanceWithFallback\(/gu)).toHaveLength(1);
+  });
+});
+
 describe('HARD RULE #2: cat-bearing UTXOs are never picked by BTC coin selection', () => {
   it('utxos.service folds the protected bucket into unspendable downstream', () => {
     // The protected bucket exists in UtxoTotals and gets populated when

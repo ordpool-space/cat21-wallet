@@ -4,12 +4,19 @@ import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { Form, Formik } from 'formik';
 import { Box } from 'leather-styles/jsx';
 
+/* HACK -- Cat21: `BtcBalance` types the known balance the form opens on. Upstream:
 import type { CryptoCurrency } from '@leather.io/models';
+*/
+import type { BtcBalance, CryptoCurrency } from '@leather.io/models';
 import { BtcAvatarIcon, Button, Callout, Link } from '@leather.io/ui';
 
 import { formatCurrency } from '@app/common/currency-formatter';
+// HACK -- Cat21: the page in place of the form while the balance is not known.
+import { BtcBalanceNotKnown } from '@app/components/balance/btc-balance-not-known';
 import { AvailableBalance, ButtonRow, Card, Content, Page } from '@app/components/layout';
 import { PageHeader } from '@app/features/container/headers/page.header';
+// HACK -- Cat21: the three-state balance the form waits on.
+import { useCurrentBtcBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
 import { useIsPrivateMode } from '@app/store/settings/settings.selectors';
 
@@ -24,7 +31,32 @@ import { useBtcSendForm } from './use-btc-send-form';
 
 const symbol: CryptoCurrency = 'BTC';
 
+/* HACK -- Cat21: the form opens only on a known balance, which sets its send
+   limit; while the balance loads or could not be read, the page says so in
+   its place. */
 export function BtcSendForm() {
+  const balance = useCurrentBtcBalance();
+  if (balance.state === 'known') return <BtcSendFormWithBalance balance={balance.btc} />;
+  return (
+    <>
+      <PageHeader title="Send" />
+      <Content>
+        <Page>
+          <BtcBalanceNotKnown balance={balance} />
+        </Page>
+      </Content>
+    </>
+  );
+}
+
+interface BtcSendFormWithBalanceProps {
+  balance: BtcBalance;
+}
+/* HACK -- Cat21: the upstream form, on the known balance `BtcSendForm` hands
+   it. Upstream:
+export function BtcSendForm() {
+*/
+function BtcSendFormWithBalance({ balance: knownBalance }: BtcSendFormWithBalanceProps) {
   const routeState = useSendFormRouteState();
   const isPrivate = useIsPrivateMode();
   const marketData = useCryptoCurrencyMarketDataMeanAverage('BTC');
@@ -39,7 +71,10 @@ export function BtcSendForm() {
     onSetIsSendingMax,
     utxos,
     validationSchema,
+    /* HACK -- Cat21: Upstream:
   } = useBtcSendForm();
+  */
+  } = useBtcSendForm(knownBalance);
 
   return (
     <>
