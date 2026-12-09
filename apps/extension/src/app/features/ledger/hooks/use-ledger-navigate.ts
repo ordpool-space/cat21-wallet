@@ -41,22 +41,17 @@ export function useLedgerNavigate() {
         fromLocation?: typeof location,
         descriptor?: string
       ) {
-        return navigate(
-          location.pathname.includes('/swap/bitcoin')
-            ? `${location.pathname}/${RouteUrls.ConnectLedger}`
-            : RouteUrls.ConnectLedger,
-          {
-            replace: true,
-            relative: 'route',
-            state: {
-              tx: bytesToHex(psbt),
-              inputsToSign,
-              descriptor,
-              backgroundLocation: { pathname: RouteUrls.Home },
-              fromLocation,
-            },
-          }
-        );
+        return navigate(RouteUrls.ConnectLedger, {
+          replace: true,
+          relative: 'route',
+          state: {
+            tx: bytesToHex(psbt),
+            inputsToSign,
+            descriptor,
+            backgroundLocation: { pathname: RouteUrls.Home },
+            fromLocation,
+          },
+        });
       },
 
       toConnectAndSignMessageStep(message: UnsignedMessage) {

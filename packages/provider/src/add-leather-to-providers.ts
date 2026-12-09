@@ -26,7 +26,6 @@ const LEATHER_PROVIDER: WalletProvider = {
     'open',
     'getInfo',
     'supportedMethods',
-    'openSwap',
     'getAddresses',
     'stx_updateProfile',
     'stx_signMessage',

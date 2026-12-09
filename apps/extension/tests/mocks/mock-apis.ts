@@ -7,7 +7,6 @@ import {
   mockMainnetAlexTokenPricesRequest,
 } from './mock-alex-assets';
 import { mockBitcoinFeeRequests } from './mock-bitcoin-fees';
-import { mockBitflowRequests } from './mock-bitflow';
 import { mockLaunchDarkly } from './mock-launchdarkly';
 import { mockLeatherApiRequests } from './mock-leather-api';
 import { mockMarketDataRequests } from './mock-market-data';
@@ -54,6 +53,5 @@ export async function setupMockApis(page: Page) {
     mockMainnetTestAccountSbtcDepositRequests(page),
     mockLaunchDarkly(page),
     mockBnsV2NamesRequestEmpty(page),
-    mockBitflowRequests(page),
   ]);
 }

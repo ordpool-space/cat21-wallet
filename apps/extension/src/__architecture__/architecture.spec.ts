@@ -67,7 +67,10 @@ function liveCode(src: string): string {
 
 describe('HARD RULE #6: browser surface is Leather, cat21_* is internal-only', () => {
   it('browser RPC registry contains exactly the Leather-compatible methods', () => {
-    const src = read(join(EXTENSION_ROOT, 'src/background/messaging/rpc-message-handler.ts'));
+    // Live code only: a registration kept as a comment registers nothing.
+    const src = liveCode(
+      read(join(EXTENSION_ROOT, 'src/background/messaging/rpc-message-handler.ts'))
+    );
 
     // Each registered handler is one `registerRpcRequestHandler(...xxxHandler);` line.
     const registered = Array.from(
@@ -79,12 +82,32 @@ describe('HARD RULE #6: browser surface is Leather, cat21_* is internal-only', (
       'getAddresses',
       'getInfo',
       'open',
-      'openSwap',
       'sendTransfer',
       'signMessage',
       'signPsbt',
       'supportedMethods',
     ]);
+  });
+
+  // The wallet has no swap: no swap route, and openSwap is neither registered
+  // nor advertised to websites.
+  it('the app routes render no swap route and the route table has none', () => {
+    const routes = liveCode(read(join(EXTENSION_ROOT, 'src/app/routes/app-routes.tsx')));
+    expect(routes).not.toMatch(/swap/iu);
+    const routeUrls = liveCode(read(join(EXTENSION_ROOT, 'src/shared/route-urls.ts')));
+    expect(routeUrls).not.toMatch(/'\/swap/u);
+  });
+
+  it('no method list advertises openSwap', () => {
+    for (const file of [
+      join(EXTENSION_ROOT, 'src/background/messaging/rpc-methods/supported-methods.ts'),
+      join(REPO_ROOT, 'packages/provider/src/add-leather-to-providers.ts'),
+    ]) {
+      expect({ file, openSwap: liveCode(read(file)).includes('openSwap') }).toEqual({
+        file,
+        openSwap: false,
+      });
+    }
   });
 
   it('browser RPC registry registers NO cat21_* method', () => {
@@ -535,17 +558,14 @@ describe('HARD RULE: every cat21_* RPC method has a documented SDK / wallet hand
 });
 
 describe('HQ: a balance that could not be read is unknown, never 0', () => {
-  it('only the bitcoin swap reads the balance with the 0 fallback', () => {
+  it('no screen reads the balance with the 0 fallback', () => {
     // Any live mention counts, so an aliased import is caught as well as a call.
     const users = findFiles([join(EXTENSION_ROOT, 'src')], SOURCE_EXTS)
       .filter(file => !file.endsWith('.spec.ts') && !file.endsWith('.spec.tsx'))
       .filter(file => /\buseCurrentBtcBalanceWithFallback\b/u.test(liveCode(read(file))))
       .map(file => relative(EXTENSION_ROOT, file))
       .sort();
-    expect(users).toEqual([
-      'src/app/pages/swap-legacy/hooks/use-bitcoin-bridge-assets.tsx',
-      'src/app/query/bitcoin/balance/btc-balance.hooks.ts',
-    ]);
+    expect(users).toEqual([]);
   });
 
   it('the comment filter keeps a live call and drops a commented one', () => {
@@ -1880,7 +1900,6 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
   it.each([
     // [file, how many Stacks surfaces it gates]
     ['src/app/features/asset-list/token-list.tsx', 3],
-    ['src/app/pages/home/components/account-actions-current/account-actions.tsx', 1],
     ['src/app/features/collectibles/components/collectibles-empty.tsx', 1],
     ['src/app/components/generic-error/generic-error.layout.tsx', 1],
     ['src/app/pages/receive/components/receive-tokens.tsx', 2],
@@ -1888,6 +1907,14 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     ['src/app/pages/home/home.tsx', 1],
   ])('%s gates its Stacks surfaces on the switch', (path, count) => {
     expect(code(path).match(/\{!stacksSwitchedOff &&/g)).toHaveLength(count);
+  });
+
+  // The Home action row's one Stacks surface was the Swap button; the swap is
+  // deleted, so the row has neither a Swap button nor a Stacks gate.
+  it('the Home action row has no Swap button', () => {
+    const src = code('src/app/pages/home/components/account-actions-current/account-actions.tsx');
+    expect(src).not.toMatch(/Swap/u);
+    expect(src).not.toMatch(/stacksSwitchedOff/u);
   });
 
   it('the legacy activity list gives its Stacks and sBTC queries no address', () => {

@@ -30,7 +30,6 @@ interface FeatureFlags {
   releaseOnramperSell: boolean;
   assetsRevamp: boolean;
   activityRevamp: boolean;
-  swapRevamp: boolean;
   releaseTrendingTokens: boolean;
 }
 
@@ -39,7 +38,6 @@ const ALL_FLAGS_DISABLED: FeatureFlags = {
   releaseOnramperSell: false,
   assetsRevamp: false,
   activityRevamp: false,
-  swapRevamp: false,
   releaseTrendingTokens: false,
 };
 

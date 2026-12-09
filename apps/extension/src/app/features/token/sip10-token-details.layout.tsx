@@ -43,7 +43,6 @@ export function Sip10TokenDetailsLayout({
       title={name}
       symbol={symbol}
       receivePath={`/${RouteUrls.ReceiveStx}`}
-      swapChain="stacks"
       availableBalance={availableBalance}
       fiatBalance={fiatBalance}
       name={`${name} (${symbol})`}

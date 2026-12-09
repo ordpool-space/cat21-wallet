@@ -109,13 +109,6 @@ export enum RouteUrls {
   SentBtcTxSummary = '/sent/btc/:txId',
   SentStxTxSummary = '/sent/:symbol/:txid',
 
-  // Swap routes
-  Swap = '/swap/{chain}/:base/:quote?',
-  SwapAssetSelectBase = 'select-base',
-  SwapAssetSelectQuote = 'select-quote',
-  SwapReview = '/swap/{chain}/:base/:quote/review',
-  SwapError = '/swap/error',
-
   // Legacy request routes
   PsbtRequest = '/psbt',
   SignatureRequest = '/signature',

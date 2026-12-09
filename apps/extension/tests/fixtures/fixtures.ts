@@ -5,7 +5,6 @@ import { NetworkPage } from '@tests/page-object-models/network.page';
 import { OnboardingPage } from '@tests/page-object-models/onboarding.page';
 import { SendPage } from '@tests/page-object-models/send.page';
 import { SettingsPage } from '@tests/page-object-models/settings.page';
-import { SwapPage } from '@tests/page-object-models/swap.page';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -21,7 +20,6 @@ interface TestFixtures {
   homePage: HomePage;
   onboardingPage: OnboardingPage;
   sendPage: SendPage;
-  swapPage: SwapPage;
   networkPage: NetworkPage;
   settingsPage: SettingsPage;
 }
@@ -196,9 +194,6 @@ export const test = base.extend<TestFixtures>({
   },
   sendPage: async ({ page }, use) => {
     await use(new SendPage(page));
-  },
-  swapPage: async ({ page }, use) => {
-    await use(new SwapPage(page));
   },
   networkPage: async ({ page }, use) => {
     await use(new NetworkPage(page));

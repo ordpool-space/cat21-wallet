@@ -153,9 +153,6 @@ importers:
       '@bitcoinerlab/secp256k1':
         specifier: 1.0.2
         version: 1.0.2
-      '@bitflowlabs/core-sdk':
-        specifier: 2.4.0
-        version: 2.4.0(encoding@0.1.13)
       '@blockstack/stacks-transactions':
         specifier: 0.7.0
         version: 0.7.0(encoding@0.1.13)
@@ -228,9 +225,6 @@ importers:
       '@octokit/types':
         specifier: 12.4.0
         version: 12.4.0
-      '@radix-ui/react-dialog':
-        specifier: 1.0.5
-        version: 1.0.5(@types/react-dom@19.1.11(@types/react@19.1.17))(@types/react@19.1.17)(react-dom@19.1.0(react@19.1.0))(react@19.1.0)
       '@radix-ui/react-tooltip':
         specifier: 1.0.7
         version: 1.0.7(@types/react-dom@19.1.11(@types/react@19.1.17))(@types/react@19.1.17)(react-dom@19.1.0(react@19.1.0))(react@19.1.0)
@@ -453,9 +447,6 @@ importers:
       rxjs:
         specifier: 7.8.1
         version: 7.8.1
-      sbtc:
-        specifier: 0.3.2
-        version: 0.3.2(encoding@0.1.13)
       style-loader:
         specifier: 4.0.0
         version: 4.0.0(webpack@5.105.2)

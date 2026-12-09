@@ -39,10 +39,6 @@ export const supportedMethodsHandler = defineRpcRequestHandler(
               docsUrl:
                 'https://leather.gitbook.io/developers/bitcoin/sign-transactions/partially-signed-bitcoin-transactions-psbts',
             },
-            {
-              name: 'openSwap',
-              docsUrl: 'https://leather.gitbook.io/developers/bitcoin/swaps/open-swap',
-            },
           ],
         },
       })

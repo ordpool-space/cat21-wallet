@@ -12,7 +12,6 @@ export enum HomePageSelectors {
   TokensTabBtn = 'tab-tokens',
   CollectiblesTabBtn = 'tab-collectibles',
   ActivityTabBtn = 'tab-activity',
-  SwapBtn = 'swap-btn',
   FundAccountBtn = 'fund-account-btn',
   SellBtn = 'sell-btn',
   ManageTokensBtn = 'manage-tokens-btn',

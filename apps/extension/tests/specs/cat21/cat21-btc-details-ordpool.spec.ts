@@ -54,6 +54,8 @@ test.describe('BTC details from ordpool and the bundled description', () => {
     await expect(change).toContainText('$253.00');
     await expect(page.getByText(/peer-to-peer electronic cash system/u)).toBeVisible();
     expect(historicalReads).toBeGreaterThan(0);
+    // The wallet has no swap.
+    await expect(page.getByTestId('token-details-swap-btn')).toHaveCount(0);
 
     await page.setViewportSize({ width: 390, height: 900 });
     await change.scrollIntoViewIfNeeded();

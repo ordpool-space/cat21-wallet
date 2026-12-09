@@ -59,9 +59,6 @@ import { SellPage } from '@app/pages/sell/sell';
  */
 import { sendCryptoAssetFormRoutes } from '@app/pages/send/send-crypto-asset-form/send-crypto-asset-form.routes';
 import { SettingsPage } from '@app/pages/settings/settings';
-/* HACK -- Cat21: stacksSwapLegacyRoutes import hidden per ADR-1 (non-BTC-L1). */
-import { bitcoinSwapLegacyRoutes } from '@app/pages/swap-legacy/swap.routes';
-import { swapRoutes } from '@app/pages/swap/swap.routes';
 import { SelectTheme } from '@app/pages/theme/select-theme';
 import { UnauthorizedRequest } from '@app/pages/unauthorized-request/unauthorized-request';
 import { Unlock } from '@app/pages/unlock';
@@ -96,7 +93,7 @@ export const homePageModalRoutes = (
 );
 
 function useAppRoutes() {
-  const { releaseOnramperBuy, releaseOnramperSell, swapRevamp } = useFlags();
+  const { releaseOnramperBuy, releaseOnramperSell } = useFlags();
 
   return sentryCreateBrowserRouter(
     createRoutesFromElements(
@@ -195,9 +192,6 @@ function useAppRoutes() {
               </AccountGate>
             }
           />
-
-          {swapRevamp ? swapRoutes : bitcoinSwapLegacyRoutes}
-          {/* HACK -- Cat21: stacksSwapLegacyRoutes hidden per ADR-1 (non-BTC-L1). */}
 
           {/* OnBoarding Routes */}
           <Route

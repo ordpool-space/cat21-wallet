@@ -36,17 +36,14 @@ test.describe('A site send request with an unread balance', () => {
     await page.goto('localhost:3000', { waitUntil: 'networkidle' });
 
     const popupOpened = context.waitForEvent('page');
+    // Evaluated in the page as a website would call it: the provider object
+    // exists there only, so the call is written as page script.
+    const request = JSON.stringify({
+      recipients: [{ address: RECIPIENT, amount: '800' }],
+      network: 'mainnet',
+    });
     const answer = page.evaluate(
-      recipient =>
-        (
-          window as unknown as {
-            LeatherProvider: { request(m: string, p: object): Promise<object> };
-          }
-        ).LeatherProvider.request('sendTransfer', {
-          recipients: [{ address: recipient, amount: '800' }],
-          network: 'mainnet',
-        }).catch((e: object) => e),
-      RECIPIENT
+      `window.LeatherProvider.request('sendTransfer', ${request}).catch(e => e)`
     );
     const popup = await popupOpened;
 

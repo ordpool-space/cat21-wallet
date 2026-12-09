@@ -14,7 +14,7 @@ import { formatCurrency } from '@app/common/currency-formatter';
 import { readFailureReason } from '@app/common/read-failure-reason';
 
 import { ActivityItem } from '../activity-list/components/activity-item';
-import { type SwapChain, TokenDetailsActionsRow } from './components/token-details-actions';
+import { TokenDetailsActionsRow } from './components/token-details-actions';
 import { TokenDetailsRow } from './components/token-details-row';
 import { TokenDetailsScreen } from './components/token-details-screen';
 import { TokenDetailsSection } from './components/token-details-section';
@@ -25,7 +25,6 @@ interface TokenDetailsLayoutProps {
   title: string;
   symbol: string;
   receivePath: string;
-  swapChain: SwapChain;
   availableBalance: Money;
   fiatBalance: Money;
   name: string;
@@ -44,7 +43,6 @@ interface TokenDetailsLayoutProps {
   */
   activity: ActivityView[] | { unavailable: string };
   isBuyEnabled?: boolean;
-  isSwapEnabled?: boolean;
 }
 
 export function TokenDetailsLayout({
@@ -52,7 +50,6 @@ export function TokenDetailsLayout({
   title,
   symbol,
   receivePath,
-  swapChain,
   availableBalance,
   fiatBalance,
   name,
@@ -65,7 +62,6 @@ export function TokenDetailsLayout({
   balancesContent,
   activity,
   isBuyEnabled = true,
-  isSwapEnabled = true,
 }: TokenDetailsLayoutProps) {
   return (
     <TokenDetailsScreen
@@ -76,15 +72,7 @@ export function TokenDetailsLayout({
           availableBalance={availableBalance}
           symbol={symbol}
           fiatBalance={fiatBalance}
-          actions={
-            <TokenDetailsActionsRow
-              symbol={symbol}
-              receivePath={receivePath}
-              swapChain={swapChain}
-              isBuyEnabled={isBuyEnabled}
-              isSwapEnabled={isSwapEnabled}
-            />
-          }
+          actions={<TokenDetailsActionsRow receivePath={receivePath} isBuyEnabled={isBuyEnabled} />}
         />
       }
     >

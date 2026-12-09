@@ -54,7 +54,6 @@ export function BitcoinTokenDetailsLayout({
       title="Bitcoin"
       symbol="BTC"
       receivePath={`/${RouteUrls.ReceiveBtc}`}
-      swapChain="bitcoin"
       availableBalance={totalBalance}
       fiatBalance={fiatBalance}
       name="Bitcoin (BTC)"

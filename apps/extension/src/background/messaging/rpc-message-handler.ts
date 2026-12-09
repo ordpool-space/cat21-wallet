@@ -12,7 +12,6 @@ import { getAddressesHandler } from './rpc-methods/get-addresses';
  * Original: `import { getAddressesHandler, stxGetAddressesHandler } from './rpc-methods/get-addresses';` */
 import { getInfoHandler } from './rpc-methods/get-info';
 import { openHandler } from './rpc-methods/open';
-import { openSwapHandler } from './rpc-methods/open-swap';
 import { sendTransferHandler } from './rpc-methods/send-transfer';
 import { signMessageHandler } from './rpc-methods/sign-message';
 import { signPsbtHandler } from './rpc-methods/sign-psbt';
@@ -84,7 +83,6 @@ export async function rpcMessageHandler(request: RpcRequests, port: chrome.runti
 registerRpcRequestHandler(...getAddressesHandler);
 registerRpcRequestHandler(...getInfoHandler);
 registerRpcRequestHandler(...openHandler);
-registerRpcRequestHandler(...openSwapHandler);
 registerRpcRequestHandler(...sendTransferHandler);
 registerRpcRequestHandler(...signMessageHandler);
 registerRpcRequestHandler(...signPsbtHandler);

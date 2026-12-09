@@ -37,7 +37,6 @@ export function StacksTokenDetailsLayout({
       title="Stacks"
       symbol="STX"
       receivePath={`/${RouteUrls.ReceiveStx}`}
-      swapChain="stacks"
       availableBalance={availableBalance}
       fiatBalance={fiatBalance}
       name="Stacks (STX)"

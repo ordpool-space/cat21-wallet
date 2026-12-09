@@ -120,11 +120,6 @@ export function useRemoteLeatherMessages(): HiroMessage[] {
   return get(config, 'messages.global', []);
 }
 
-export function useConfigSwapsEnabled() {
-  const config = useRemoteConfig();
-  return get(config, 'swapsEnabled', false);
-}
-
 export function useConfigSpamFilterWhitelist(): string[] {
   const config = useRemoteConfig();
   return get(config, 'spamFilterWhitelist', []);

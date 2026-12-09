@@ -64,7 +64,6 @@ that the wallet handles (see `packages/services/src/index.ts` and
 - `signPsbt`
 - `signMessage`
 - `sendTransfer`
-- `openSwap`
 
 Stacks RPCs are NOT registered. Calls to `stx_*` methods get a typed
 `METHOD_NOT_FOUND` response, not a hang.

@@ -136,11 +136,6 @@ export async function triggerRequestPopupWindowOpen(path: RouteUrls, urlParams: 
   return popup({ url: `/popup.html#${path}?${urlParams.toString()}` });
 }
 
-export async function triggerSwapWindowOpen(path: To, urlParams: URLSearchParams) {
-  if (IS_TEST_ENV) return openRequestInFullPage(path, urlParams);
-  return popup({ url: `/popup.html#${path}?${urlParams.toString()}` });
-}
-
 type ValidationResult = 'success' | 'failure';
 
 interface ValidateRequestParamsArgs {

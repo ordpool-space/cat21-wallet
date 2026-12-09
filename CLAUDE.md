@@ -42,7 +42,7 @@ Why: rewriting upstream Leather code to fetch creates merge conflicts with no ga
 - If a refactor forces changing a non-HACK upstream comment (rare), call it out in the commit message.
 
 ## HARD RULE #6: The browser surface is Leather; cat21_* is internal
-- Browser (`window.Cat21Provider`): Leather-compatible RPCs only - `open, getInfo, supportedMethods, getAddresses, signPsbt, signMessage, sendTransfer, openSwap`. Dapps do CAT-21 via `signPsbt` with PSBTs cat21.space built + validated. Stacks `stx_*` → `METHOD_NOT_FOUND`.
+- Browser (`window.Cat21Provider`): Leather-compatible RPCs only - `open, getInfo, supportedMethods, getAddresses, signPsbt, signMessage, sendTransfer`. The wallet has no swap: `openSwap` → `METHOD_NOT_FOUND`. Dapps do CAT-21 via `signPsbt` with PSBTs cat21.space built + validated. Stacks `stx_*` → `METHOD_NOT_FOUND`.
 - The wallet does NOT expose `cat21_mint/transfer/create_offer/accept_offer/buy` to dapps.
 - Internal `Cat21RpcService` (background) exposes the typed `cat21_*` actions, reached by two transports, never the browser:
   - Path 2 - popup UI over `chrome.runtime`.
@@ -63,7 +63,7 @@ Why: a second mutating browser surface is a Sisyphean defense for no UX gain; ca
 - Diff size is uncapped; a coherent feature lands as one reviewed commit. Fix a caught violation in the same commit, never "later".
 
 ## HARD RULE #9: The architecture spec is the contract
-- `apps/extension/src/__architecture__/architecture.spec.ts` encodes these rules as Vitest checks: browser RPC registry = the eight Leather methods (no cat21_*); browser code must not name any cat21_* or import `Cat21RpcService`; increase-fee hook copies + asserts locktime; BTC balances fold `utxos.protected` into unspendable; every modified upstream file carries a `HACK -- Cat21` marker; this file keeps the headings `HARD RULE #1:` to `HARD RULE #10:` and the names `cat21_mint`, `cat21_transfer`, `cat21_create_offer`, `cat21_accept_offer` by literal string.
+- `apps/extension/src/__architecture__/architecture.spec.ts` encodes these rules as Vitest checks: browser RPC registry = the seven Leather methods (no cat21_*); browser code must not name any cat21_* or import `Cat21RpcService`; increase-fee hook copies + asserts locktime; BTC balances fold `utxos.protected` into unspendable; every modified upstream file carries a `HACK -- Cat21` marker; this file keeps the headings `HARD RULE #1:` to `HARD RULE #10:` and the names `cat21_mint`, `cat21_transfer`, `cat21_create_offer`, `cat21_accept_offer` by literal string.
 - Change a HARD RULE here → change its spec assertion in the same commit.
 
 ## HARD RULE #10: PSBT logic comes from ordpool-sdk, imported via `/core`
@@ -181,7 +181,7 @@ pnpm dev                   # load apps/extension/dist as unpacked; dev id nbooei
 ```
 Verify before commit: `pnpm format`, `pnpm lint`, `pnpm typecheck`, `pnpm knip`, `pnpm --filter @leather.io/extension lint:unused-exports`. Per-package: `pnpm --filter @leather.io/{pkg} {typecheck|test:unit}`.
 - `@tanstack/query/exhaustive-deps` and `no-duplicate-imports` fire only in the turbo `repo:code-checks` lint, not the filtered `pnpm --filter … lint`. Clear `.eslintcache` before trusting a local lint pass.
-- Commits: Conventional Commits, imperative. A body only for what HARD RULES #5 and #8 require (the review output, a changed upstream comment, a `--no-verify` reason) or what the maintainer asks for. HACK markers `/* HACK -- Cat21: <reason> */`; never delete upstream code, comment it out with a marker.
+- Commits: Conventional Commits, imperative. A body only for what HARD RULES #5 and #8 require (the review output, a changed upstream comment, a `--no-verify` reason) or what the maintainer asks for. HACK markers `/* HACK -- Cat21: <reason> */`; never delete upstream code you change but keep; comment it out with a marker.
 
 ## CI and trusted builds
 - Active safety net: `extension:code-checks`, `extension:pr-build`, `extension:cat21-e2e` (the real extension on a mainnet test account; every non-local request is answered from captured fixtures in `tests/fixtures/live-net/` or blocked, and a test fails on any live or unstubbed request, see `tests/fixtures/live-net-stubs.ts`), `extension:cat21-chain-e2e` (real regtest + backend), `extension:cat21-dupes` (jscpd duplicate check over the cat21 code), `repo:code-checks`, `repo:all-checks-pass`, `repo:workflow-checks`, `check-locktime-framing` (greps banned nLockTime framing, sibling of cat21-indexer + ordpool-sdk).
@@ -190,7 +190,7 @@ Verify before commit: `pnpm format`, `pnpm lint`, `pnpm typecheck`, `pnpm knip`,
 
 ## RPC surface + window providers
 - `window.Cat21Provider` always present (`isCat21:true`, `isLeather:true`, `getProductInfo().name==='CAT-21 wallet'`). `window.LeatherProvider` only when real Leather is absent. `window.btc_providers` (WBIP004) always has a Cat21 entry. Contract: `INTEGRATION-ORDPOOL-SDK.md`.
-- Handled RPCs: the eight in HARD RULE #6 (`open, getInfo, supportedMethods, getAddresses, signPsbt, signMessage, sendTransfer, openSwap`). `stx_*` → `METHOD_NOT_FOUND`.
+- Handled RPCs: the seven in HARD RULE #6 (`open, getInfo, supportedMethods, getAddresses, signPsbt, signMessage, sendTransfer`). `stx_*` → `METHOD_NOT_FOUND`.
 
 ## Network surfaces
 Prefer our infra; Leather public endpoints will not tolerate us long-term. `host_permissions` narrowed by `generate-manifest.js`. HQ `CLAUDE.md` "No mainnet dependency on mempool.space" bans `leather.mempool.space` on every network; the rows below that still name it are open work: mainnet moves to `api.ordpool.space`, the test networks to the public mempool.space paths.
@@ -215,6 +215,7 @@ Stacks is off: `apps/extension/src/shared/stacks-switched-off.ts` refuses every 
 ## Reviving / hiding an upstream file
 - Revive: `git checkout a6460b4d -- <file>`, re-add HACK markers (why hid + why un-hid), `pnpm --filter @leather.io/<pkg> build`, typecheck the consumer.
 - Hide: never delete; `/* HACK -- Cat21: ... */`, update routes/exports/DI to skip the symbol, re-run verification.
+- Remove: a feature the maintainer removes (swap; next Stacks/SIP-10, DeFi, multisig, notifications from Leather) is deleted, not commented out: its files, the orphans knip and ts-unused-exports then report, and its dependencies. Tests of it go only with the maintainer's yes. Why: deleted code needs no maintenance through upstream merges (maintainer, 2026-12-09).
 
 ## Code style (inherited from Leather; HQ workspace rules also apply)
 - No enums. `interface` for object shapes; props named `ComponentNameProps`, destructured in the signature.
