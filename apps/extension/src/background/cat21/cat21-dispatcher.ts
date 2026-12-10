@@ -157,6 +157,13 @@ export function makeWiringPendingDeps(): Cat21RpcDeps {
         new Error('cat21-dispatcher: classifyOutpoint not yet wired (iter 10)')
       );
     },
+    catUtxoContent: {
+      inspectCatUtxo() {
+        return Promise.reject(
+          new Error('cat21-dispatcher: catUtxoContent not yet wired (iter 10)')
+        );
+      },
+    },
     resolveCatUtxo() {
       return rejectFn('resolveCatUtxo');
     },

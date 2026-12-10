@@ -2,6 +2,7 @@ import { hex } from '@scure/base';
 import {
   type AnnotatedFundingUtxo,
   type CandidateFeeRow,
+  CatUtxoRefusedError,
   type CoreFundingUtxo,
   type DroppedSelection,
   type FundingPinContent,
@@ -135,6 +136,23 @@ export async function simulateFundingPreview(
   deps: Cat21RpcDeps,
   selection: (CoreFundingUtxo & FundingPinContent) | null
 ): Promise<FundingPreviewState> {
+  try {
+    return await simulateFundingPreviewOrThrow(intent, deps, selection);
+  } catch (err) {
+    // A cat UTXO the SDK refuses to move funds nothing, and the preview's read
+    // may refuse while the cat line's read did not (a failed `/inscription`
+    // read is unknown content): hold Approve like any failed preview. When the
+    // cat line shows the refusal, the dialog shows that line alone.
+    if (err instanceof CatUtxoRefusedError) return { status: 'error' };
+    throw err;
+  }
+}
+
+async function simulateFundingPreviewOrThrow(
+  intent: Cat21Intent,
+  deps: Cat21RpcDeps,
+  selection: (CoreFundingUtxo & FundingPinContent) | null
+): Promise<FundingPreviewState> {
   const classified = intent.mode === 'autonomous' ? null : classifyFundingIntent(intent);
   if (classified == null) return { status: 'not-applicable' };
   const ctx = deps.getAccountContext();
@@ -142,6 +160,7 @@ export async function simulateFundingPreview(
   const ports = {
     utxos: { spendableUtxos: deps.spendableUtxos },
     scan: { classify: deps.classifyOutpoint },
+    catUtxoContent: deps.catUtxoContent,
   };
   const common = {
     walletType: KnownOrdinalWalletType.cat21wallet,

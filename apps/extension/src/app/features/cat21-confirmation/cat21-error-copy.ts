@@ -71,6 +71,8 @@ const GATE_COPY: Record<Cat21GateRejectReason, string> = {
   'tip-value-not-finite-number': MALFORMED_REQUEST,
   'tip-value-not-integer': MALFORMED_REQUEST,
   'tip-value-negative': MALFORMED_REQUEST,
+  'tip-value-below-dust':
+    'This tip is too small for its address: the Bitcoin network refuses an output that small. Raise the tip or leave it out.',
   'tip-value-above-cap': 'This tip is above what the wallet allows. Lower it and try again.',
   'cat-id-malformed': MALFORMED_REQUEST,
   'price-not-finite-number': MALFORMED_REQUEST,
@@ -158,6 +160,10 @@ export function humanizeCat21Error(
     // v30.2's reject reasons). The raw text stays in `detail` for agents.
     return describeTxFailure(detail ?? '').userMessage;
   }
+
+  // The cat UTXO carries something ord would not move with the cat: the SDK's
+  // sentence names what is on the coin and why it stays.
+  if (reason === 'cat-utxo-refused' && detail) return detail;
 
   // The coin that would pay carries assets and this path may not spend one
   // (an agent, or a click whose check named no coin): nothing was signed.

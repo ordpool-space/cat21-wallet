@@ -134,6 +134,18 @@ function previewDeps(
     // ran are not visible to that query.
     spendableUtxos: () => Promise.resolve([...coins]),
     classifyOutpoint: classify,
+    // The cat UTXO carries only its cat, on the cat's sat: the preview's
+    // simulate reads it like the execute does.
+    catUtxoContent: {
+      inspectCatUtxo: (outpoint: string) =>
+        Promise.resolve({
+          indexed: true,
+          assets: [
+            { kind: 'cat' as const, id: CAT_ID, number: 7, satpoint: `${outpoint}:0`, sat: null },
+          ],
+          runeNames: [],
+        }),
+    },
     resolveCatUtxo: vi.fn(resolveCatUtxo),
     signWithConfirmation: vi.fn(),
     confirmListingPublication: vi.fn(),
@@ -236,6 +248,40 @@ describe('simulateFundingPreview', () => {
       });
       expect(await simulateFundingPreview(intent, d, null)).toEqual({ status: 'not-applicable' });
       expect(d.resolveCatUtxo).toHaveBeenCalledWith(CAT_ID);
+    }
+  });
+
+  it('transfer and buy: a cat UTXO the SDK refuses to move previews error, so Approve stays held', async () => {
+    const fee = coin('9', 50_000);
+    for (const intent of [TRANSFER, BUY]) {
+      const d = {
+        ...previewDeps([fee]),
+        // An ord inscription on another sat of the cat's coin.
+        catUtxoContent: {
+          inspectCatUtxo: (outpoint: string) =>
+            Promise.resolve({
+              indexed: true,
+              assets: [
+                {
+                  kind: 'cat' as const,
+                  id: CAT_ID,
+                  number: 7,
+                  satpoint: `${outpoint}:0`,
+                  sat: null,
+                },
+                {
+                  kind: 'inscription' as const,
+                  id: `${'d3'.repeat(32)}i0`,
+                  number: 9,
+                  satpoint: `${outpoint}:200`,
+                  sat: null,
+                },
+              ],
+              runeNames: [],
+            }),
+        },
+      };
+      expect(await simulateFundingPreview(intent, d, null)).toEqual({ status: 'error' });
     }
   });
 

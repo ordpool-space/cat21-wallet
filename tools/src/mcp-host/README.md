@@ -70,15 +70,19 @@ trusted boundary that signs.
 
 Each mutating call returns one of:
 
-- `{ ok: true, value: { kind: 'broadcast', txid, channel } }`
-  (`channel: 'mempool' | 'slipstream'`)
+- `{ ok: true, value: { kind: 'broadcast', txid, channel, catUtxoAssets? } }`
+  (`channel: 'mempool' | 'slipstream'`; `catUtxoAssets` on a transfer and an
+  accept: every cat and ord inscription on the cat's sat, which moved with it)
 - `{ ok: true, value: { kind: 'listing', listing: { … } } }` — only
   for `cat21_create_offer`; no Bitcoin tx is broadcast, the listing is
   data the agent forwards to a marketplace.
 - `{ ok: false, value: { reason, detail? } }` where `reason` is one of:
   `intent-shape-invalid`, `intent-invariant-violated`, `agent-disabled`,
   `policy-denied`, `transport-not-trusted-for-autonomous`,
-  `inbound-offer-mismatch`, `broadcast-failed`.
+  `inbound-offer-mismatch`, `funding-selection-changed`,
+  `asset-spend-not-permitted`, `cat-utxo-refused`, `broadcast-failed`. A
+  `cat-utxo-refused` denial carries `catUtxoRefused: { outpoint, reason,
+  message, assets, runeNames }`, the same facts the dialog shows.
 
 `mode: 'autonomous'` is honored only when ALL three guards pass: (a)
 the call arrived over NMH, (b) the active account has agent-mode

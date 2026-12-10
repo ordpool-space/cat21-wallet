@@ -96,18 +96,23 @@ trusted boundary that signs.
 
 Each mutating call returns one of:
 
-- `{ ok: true, value: { kind: 'broadcast', txid, channel } }`
-  (`channel: 'mempool' | 'slipstream'`)
+- `{ ok: true, value: { kind: 'broadcast', txid, channel, catUtxoAssets? } }`
+  (`channel: 'mempool' | 'slipstream'`; `catUtxoAssets` on a transfer and an
+  accept: every cat and ord inscription on the cat's sat, which moved with it)
 - `{ ok: true, value: { kind: 'listing', listing: { ... } } }`
   (`cat21_create_offer` only, no broadcast)
-- `{ ok: true, value: { kind: 'bid', catNumber, bidSats, catTxid, catVout, psbtBase64 } }`
+- `{ ok: true, value: { kind: 'bid', catNumber, bidSats, catTxid, catVout, psbtBase64, catUtxoAssets } }`
   (`cat21_buy` only: the buyer-signed buy-offer PSBT posted to the Bazaar as a
   bid, no broadcast; the seller accepts and broadcasts it)
 - `{ ok: false, value: { reason, detail? } }` where `reason` is
   one of: `intent-shape-invalid`, `intent-invariant-violated`,
   `agent-disabled`, `policy-denied`,
   `transport-not-trusted-for-autonomous`, `inbound-offer-mismatch`,
-  `broadcast-failed`
+  `funding-selection-changed`, `asset-spend-not-permitted`,
+  `cat-utxo-refused`, `broadcast-failed`. A `cat-utxo-refused` denial
+  carries `catUtxoRefused: { outpoint, reason, message, assets, runeNames }`:
+  the cat's coin holds something on another sat than the cat, runes, no
+  cat, or content the indexes cannot place, and nothing was signed
 
 `mode: 'autonomous'` is honored only when (a) the call arrived
 over NMH, (b) the user has agent-mode enabled for the active

@@ -10,6 +10,8 @@ import {
   type Cat21OfferValidationResult,
   Cat21OperationGateConfig,
   Cat21TransferCatInput,
+  type CatUtxoContentPort,
+  CatUtxoRefusedError,
   type ContentScanPort,
   type CoreFundingUtxo,
   type CreateOfferArtifact,
@@ -36,6 +38,7 @@ import {
   isFundingBlockedError,
   isFundingSelectionChangedError,
   isOneAddressWallet,
+  readOfferCatUtxo,
   toScureNetwork,
   validateCat21Operation,
 } from 'ordpool-sdk/core';
@@ -171,6 +174,16 @@ export interface Cat21RpcDeps {
    * the core's `ContentScanPort`.
    */
   classifyOutpoint(outpoint: string): Promise<UtxoClassification>;
+  /**
+   * Reads what sits on a cat UTXO (every cat and ord inscription with its
+   * satpoint, and the runes), from both indexes: the SDK's
+   * `inspectCatUtxoViaOrd`. Transfer, buy and accept refuse a cat UTXO that
+   * carries anything on another sat than the cat, runes, or content the
+   * indexes cannot place (`assertCatUtxoMovable`). Rejects on a read failure,
+   * which the SDK refuses like unknown content. Backs the core's
+   * `CatUtxoContentPort`.
+   */
+  catUtxoContent: CatUtxoContentPort;
   /**
    * Looks up the wallet's UTXO that carries the given cat. Throws if the
    * active account does not own this cat (cat21-ord lookup mismatch).
@@ -526,7 +539,7 @@ export class Cat21RpcService {
     }
 
     const funding = fundingSelection(mode, accountCtx, selectedFundingUtxo);
-    let out: BroadcastOutcome & { feeSats: number };
+    let out: Awaited<ReturnType<typeof executeTransfer>>;
     try {
       out = await executeTransfer(
         {
@@ -544,6 +557,7 @@ export class Cat21RpcService {
         {
           utxos: this.utxosPort(),
           scan: this.contentScanPort(),
+          catUtxoContent: this.deps.catUtxoContent,
           sign: this.signPort(mode, intent),
           broadcast: this.broadcastPort(),
         },
@@ -556,7 +570,15 @@ export class Cat21RpcService {
     // The cat UTXO (typically 546) moves to the recipient; the wallet's
     // outflow is that postage plus the realised miner fee.
     this.deps.recordSpend(catUtxo.value + out.feeSats);
-    return { ok: true, value: { kind: 'broadcast', txid: out.txid, channel: out.channel } };
+    return {
+      ok: true,
+      value: {
+        kind: 'broadcast',
+        txid: out.txid,
+        channel: out.channel,
+        catUtxoAssets: out.catUtxoContent.assets,
+      },
+    };
   }
 
   /**
@@ -669,6 +691,19 @@ export class Cat21RpcService {
       return denied('inbound-offer-mismatch', `${validation.reason}: ${validation.detail ?? ''}`);
     }
 
+    // What the seller hands over with the cat: everything on the cat's sat
+    // moves as one unit; anything on another sat, runes or unknown content
+    // refuses before any dialog or signature (`readOfferCatUtxo`).
+    let catUtxoContent: Awaited<ReturnType<typeof readOfferCatUtxo>>;
+    try {
+      catUtxoContent = await readOfferCatUtxo(
+        { expectedSellerUtxo: intent.expectedSellerUtxo },
+        this.deps.catUtxoContent
+      );
+    } catch (err) {
+      return mapCoreError(err);
+    }
+
     const opened = this.resolvePipelineMode(gated, intent, transport, {
       counterpartyAddresses: validation.buyerAddresses,
     });
@@ -682,13 +717,15 @@ export class Cat21RpcService {
     // and gates it on the floor price, not the spend cap). Record 0 so a day of
     // selling cannot burn the spend budget and block real mints/transfers/buys.
     // Capping accept VOLUME, if ever wanted, needs its own counter.
-    return this.signAndBroadcast({
+    const result = await this.signAndBroadcast({
       mode,
       psbt: psbtBytes,
       intent,
       inputIndexes: [0],
       spendSats: 0,
     });
+    if (!result.ok || result.value.kind !== 'broadcast') return result;
+    return { ok: true, value: { ...result.value, catUtxoAssets: catUtxoContent.assets } };
   }
 
   /**
@@ -793,6 +830,7 @@ export class Cat21RpcService {
         {
           utxos: this.utxosPort(),
           scan: this.contentScanPort(),
+          catUtxoContent: this.deps.catUtxoContent,
           signOffer: this.offerCreateSignPort(),
         },
         funding.options
@@ -831,6 +869,7 @@ export class Cat21RpcService {
         catTxid: sellerCatUtxo.txid,
         catVout: sellerCatUtxo.vout,
         psbtBase64,
+        catUtxoAssets: artifact.catUtxoContent.assets,
       },
     };
   }
@@ -1077,6 +1116,23 @@ function deniedSelectionChanged(json: FundingSelectionChangedErrorJson): Cat21Rp
  * that would have been spent with its named assets, and the recommendation with
  * every candidate, the same facts a person's notice shows.
  */
+function deniedCatUtxoRefused(err: CatUtxoRefusedError): Cat21RpcResult {
+  return {
+    ok: false,
+    value: {
+      reason: 'cat-utxo-refused',
+      detail: err.message,
+      catUtxoRefused: {
+        outpoint: err.outpoint,
+        reason: err.reason,
+        message: err.message,
+        assets: err.content?.assets ?? [],
+        runeNames: err.content?.runeNames ?? [],
+      },
+    },
+  };
+}
+
 function deniedAssetSpend(json: AssetSpendNotPermittedErrorJson): Cat21RpcResult {
   return {
     ok: false,
@@ -1129,6 +1185,9 @@ class BroadcastError extends Error {}
  *   - anything else → `intent-invariant-violated: build-failed`
  */
 function mapCoreError(err: unknown): Cat21RpcResult {
+  // A cat UTXO ord would not move (something on another sat, runes, no cat,
+  // unknown content): stopped before signing, with what was read on it.
+  if (err instanceof CatUtxoRefusedError) return deniedCatUtxoRefused(err);
   if (err instanceof SignError) return denied('broadcast-failed', `sign-failed: ${err.message}`);
   if (err instanceof BroadcastError) return denied('broadcast-failed', err.message);
   // A pinned preview coin the plan dropped (gone, or no longer covers at this

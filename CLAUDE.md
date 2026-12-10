@@ -76,15 +76,17 @@ Why: a second mutating browser surface is a Sisyphean defense for no UX gain; ca
 
 | Core fn (`ordpool-sdk/core`) | Returns |
 |---|---|
-| `executeMint / executeTransfer` | `{ txid, channel, feeSats }` |
+| `executeMint` | `{ txid, channel, feeSats }` |
+| `executeTransfer` | `{ txid, channel, feeSats, catUtxoContent }` |
 | `createOffer` (= `cat21_buy`) | `CreateOfferArtifact`, no broadcast |
-| `acceptOffer` | `{ txid, channel }` |
-| `simulateMint/Transfer/CreateOffer/Inscribe(params,{utxos,scan})` | preview, no signing |
+| `acceptOffer` | `{ txid, channel, catUtxoContent }`; the wallet's own accept path reads the same content via `readOfferCatUtxo` |
+| `simulateMint/Inscribe(params,{utxos,scan})`, `simulateTransfer/CreateOffer(params,{utxos,scan,catUtxoContent})` | preview, no signing |
 
 | Core port | Built from `Cat21RpcDeps` |
 |---|---|
 | `UtxosPort.spendableUtxos` | `spendableUtxos(addr)` (the `available` bucket) |
 | `ContentScanPort.classify` | `classifyOutpoint(op)` (four-class: full ord + cat21-ord) |
+| `CatUtxoContentPort.inspectCatUtxo` | `catUtxoContent` (`inspectCatUtxoViaOrd`: full ord + cat21-ord); transfer, buy and accept move everything on the cat's sat as one unit and refuse anything on another sat, runes or unknown content (`cat-utxo-refused`) |
 | `SignPort.sign` | mode-aware: `signWithConfirmation` (manual) / `signSilently` (autonomous) |
 | `BroadcastPort.broadcast` | `deps.broadcast({hex,weight})`, re-derive weight from hex |
 | `OfferCreateSignPort.signBuyerInputs` | `deps.signBuyOfferInputs` |

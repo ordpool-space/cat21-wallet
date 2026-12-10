@@ -8,6 +8,7 @@ import {
   type CoreFundingUtxo,
   type UtxoClassification,
   broadcastCat21,
+  inspectCatUtxoViaOrd,
   classifyOutpoint as sdkClassifyOutpoint,
 } from 'ordpool-sdk/core';
 
@@ -77,6 +78,10 @@ import { resolveCatFundingUtxo } from './resolve-cat-funding-utxo';
  *   - `classifyOutpoint(outpoint)`: four-class funding-safety scan via the
  *     SDK's `classifyOutpoint` (full ord for inscriptions + runes + rare sats,
  *     cat21-ord for cats); rejects on scan failure (core treats it as not-auto)
+ *   - `catUtxoContent.inspectCatUtxo(outpoint)`: what sits on a cat UTXO
+ *     (cats, ord inscriptions with their satpoints, runes) via the SDK's
+ *     `inspectCatUtxoViaOrd`; transfer, buy and accept refuse a coin with
+ *     anything on another sat than the cat
  *   - `resolveCatUtxo(catId)`: synchronous lookup against a React-
  *     Query-cached `/cat/<id>` response that the popup pre-fetches via
  *     the `catIdHint` argument. Maps the OrdCat21 to a
@@ -262,6 +267,17 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
             cat21OrdApiUrl: getCat21OrdBasePath(),
           })
         ),
+      // What sits on a cat UTXO, from the same two indexes: every cat and ord
+      // inscription with its satpoint, and the runes. The SDK refuses to move
+      // a coin with anything on another sat than the cat; a failed read
+      // rejects and is refused as unknown content, never read as "only the cat".
+      catUtxoContent: {
+        inspectCatUtxo: (outpoint: string) =>
+          inspectCatUtxoViaOrd(outpoint, {
+            ordApiUrl: getOrdpoolOrdBasePath(),
+            cat21OrdApiUrl: getCat21OrdBasePath(),
+          }),
+      },
       // Synchronous answer from the React-Query cache populated by the
       // hook above. The hook-state guards run here; the OrdCat21 →
       // Cat21TransferCatInput mapping (address, value PRESERVE, satpoint

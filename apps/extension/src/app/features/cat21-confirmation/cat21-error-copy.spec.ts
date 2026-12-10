@@ -67,6 +67,14 @@ describe('humanizeCat21Error', () => {
     );
   });
 
+  it("shows the SDK's sentence for a refused cat UTXO, naming what is on the coin", () => {
+    // The sentence `CatUtxoRefusedError` carries (SDK cat-utxo-content.ts), as the
+    // service puts it in `detail`.
+    const sentence =
+      'ab:0 carries Cat #2 and, on another sat, Cat #4. Moving it would move all of them.';
+    expect(humanizeCat21Error('cat-utxo-refused', sentence)).toBe(sentence);
+  });
+
   it('maps asset-spend-not-permitted to its own step, not add funds', () => {
     const copy = humanizeCat21Error(
       'asset-spend-not-permitted',

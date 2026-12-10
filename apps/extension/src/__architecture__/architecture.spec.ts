@@ -1339,6 +1339,20 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
   const PREVIEW = 'apps/extension/src/app/pages/cat21-confirm/simulate-funding-preview.ts';
   const SERVICE = 'apps/extension/src/background/cat21/cat21-rpc.service.ts';
 
+  it('the confirm route names what sits on the cat UTXO and holds Approve on it', () => {
+    // A transfer, buy or accept moves a cat UTXO: the dialog reads it with the
+    // SDK's rule (everything on the cat's sat moves as one unit, anything else
+    // refuses), shows that in the notice slot and holds Approve while it is
+    // read or refused (cat21-cat-unit.model.spec.ts pins the rule itself).
+    const src = read(join(REPO_ROOT, ROUTE));
+    expect(src).toMatch(/useCat21CatUnit\(declared, deps, catQueryLoading\)/);
+    expect(src).toMatch(/describeCatUnit\(catUnit, fundingViewContext\.linkFor\)/);
+    expect(src).toMatch(/<Cat21CatUnitNotice view=\{catUnitView\} \/>/);
+    // A refused cat coin funds nothing: its sentence stands alone.
+    expect(src).toContain("{catUnitView.kind === 'refused' ? null : fundingBox}");
+    expect(src).toMatch(/\|\| catUnitHoldsApprove\(catUnit\)/);
+  });
+
   it('the confirm route derives the notice AND the CTA gate from ONE preview model', () => {
     // The notice text and the approve-disable must come from the same model so
     // they cannot disagree (a notice with no gate, or a gate with no reason).
@@ -1392,9 +1406,10 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(src).toContain("requestedByAgent={transport === 'mcp-nmh'}");
     // A tipped mint without its cost line waits: the line is where the tip is read.
     expect(src).toContain('const tipHeld = tipHoldsApprove(intent, costLineModel);');
-    // A policy refusal holds Approve too (HARD RULE #12).
-    expect(src).toContain(
-      'const approveDisabled = isApproveBlocked(fundingModel) || tipHeld || policyRefused;'
+    // A policy refusal holds Approve too (HARD RULE #12), and so does a cat
+    // UTXO still being read or refused.
+    expect(src).toMatch(
+      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\| tipHeld \|\| policyRefused \|\| catUnitHoldsApprove\(catUnit\);/
     );
     expect(src).toContain('setPolicyRefused(refusalHoldsApprove(reason, detail));');
     // Another coin releases the hold: the fee, and so the spend, can change.
@@ -1615,6 +1630,14 @@ describe('audit H4: cat21-ord query cache keys are NOT persisted to disk', () =>
     // a destination address. Persisting it would leak who the user pays to disk.
     const src = read(join(REPO_ROOT, PERSISTENCE));
     expect(src).toMatch(/CAT21_PRIVACY_LEAK_KEY_PREFIXES[\s\S]{0,600}'cat21-funding-preview'/);
+  });
+
+  it('CAT21_PRIVACY_LEAK_KEY_PREFIXES lists cat21-cat-unit (an outpoint and the cats on it)', () => {
+    // The dialog's cat line keys on the cat UTXO's outpoint and holds the cats
+    // on it. Persisted, it would log which coin the user moved and could stand
+    // in for the fresh read the next dialog's Approve depends on.
+    const src = read(join(REPO_ROOT, PERSISTENCE));
+    expect(src).toMatch(/CAT21_PRIVACY_LEAK_KEY_PREFIXES[\s\S]{0,800}'cat21-cat-unit'/);
   });
 });
 

@@ -22,6 +22,8 @@
  */
 import type {
   AssetSpendNotPermittedErrorJson,
+  CatUtxoAsset,
+  CatUtxoRefusalReason,
   FundingBlockedErrorJson,
   FundingSelectionChangedErrorJson,
   Cat21AcceptOfferIntent as SdkCat21AcceptOfferIntent,
@@ -100,6 +102,13 @@ interface Cat21RpcBroadcastSuccess {
   kind: 'broadcast';
   txid: string;
   channel: 'mempool' | 'slipstream';
+  /**
+   * What moved with the cat: every cat and ord inscription on the cat's sat,
+   * as the SDK read it before signing (`CatUtxoContent.assets`). Set on a
+   * transfer and an accept; a mint moves no cat UTXO and has none. A person
+   * sees the same list in the dialog before approving.
+   */
+  catUtxoAssets?: CatUtxoAsset[];
 }
 
 /**
@@ -121,6 +130,8 @@ export interface Cat21RpcBidSuccess {
   catVout: number;
   /** The buyer-signed buy-offer PSBT, base64. */
   psbtBase64: string;
+  /** What the bid buys with the cat: every cat and ord inscription on its sat (`CatUtxoContent.assets`). */
+  catUtxoAssets: CatUtxoAsset[];
 }
 
 export interface Cat21RpcListingSuccess {
@@ -159,7 +170,22 @@ export type Cat21RpcDenyReason =
   | 'inbound-offer-mismatch'
   | 'funding-selection-changed'
   | 'asset-spend-not-permitted'
+  | 'cat-utxo-refused'
   | 'broadcast-failed';
+
+/**
+ * Why a cat UTXO did not move, with what was read on it: the SDK's
+ * `CatUtxoRefusedError` as data. `message` is the SDK's sentence naming the
+ * assets; a person sees it in the dialog, an agent gets the same fields.
+ */
+interface Cat21CatUtxoRefusal {
+  outpoint: string;
+  reason: CatUtxoRefusalReason;
+  message: string;
+  /** Every asset read on the coin; empty when the read itself failed. */
+  assets: CatUtxoAsset[];
+  runeNames: string[];
+}
 
 // HACK -- Cat21: removed `export` (pre-wired for iter 10/11 consumers (popup pages + agent-policy store); restore on wire-up). HARD RULE #5: restore on consumer wire-up.
 interface Cat21RpcDenied {
@@ -191,6 +217,12 @@ interface Cat21RpcDenied {
    * the SDK's `AssetSpendNotPermittedError.toJSON()`.
    */
   assetSpendNotPermitted?: AssetSpendNotPermittedErrorJson;
+  /**
+   * Structured facts for a `cat-utxo-refused` denial: the cat UTXO carries
+   * something on another sat than the cat, runes, no cat, or content the
+   * indexes cannot place, so nothing was signed.
+   */
+  catUtxoRefused?: Cat21CatUtxoRefusal;
 }
 
 export type Cat21RpcResult =

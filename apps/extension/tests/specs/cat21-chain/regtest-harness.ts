@@ -166,6 +166,97 @@ export function mintCatViaRawTx(address: string, amountBtc = 0.00005): string {
   return txid;
 }
 
+/**
+ * Spend miner-owned coins (`inputs`, in this order) into ONE output to
+ * `address` worth `amountBtc`, with `lockTime`; the miner wallet adds a fee
+ * coin after them and puts its change at position 1. Input order is the sat
+ * order of output 0 (ordinal theory: first in, first out), so the first input's
+ * first sat is output 0's offset 0. Returns the txid.
+ */
+function spendIntoOneOutput(
+  inputs: { txid: string; vout: number }[],
+  address: string,
+  amountBtc: number,
+  lockTime: number
+): string {
+  const raw = bitcoinCli(
+    [
+      'createrawtransaction',
+      JSON.stringify(inputs),
+      JSON.stringify([{ [address]: amountBtc }]),
+      String(lockTime),
+    ],
+    MINER_WALLET
+  );
+  const funded = hexField(
+    bitcoinCli(
+      ['-named', 'fundrawtransaction', `hexstring=${raw}`, 'options={"changePosition":1}'],
+      MINER_WALLET
+    )
+  );
+  const signed = hexField(bitcoinCli(['signrawtransactionwithwallet', funded], MINER_WALLET));
+  const txid = bitcoinCli(['sendrawtransaction', signed]);
+  mine(1);
+  return txid;
+}
+
+/** The `hex` field of a bitcoin-cli JSON answer (fundrawtransaction, signrawtransactionwithwallet). */
+function hexField(answer: string): string {
+  const parsed: unknown = JSON.parse(answer);
+  if (
+    typeof parsed === 'object' &&
+    parsed !== null &&
+    'hex' in parsed &&
+    typeof parsed.hex === 'string'
+  ) {
+    return parsed.hex;
+  }
+  throw new Error(`bitcoin-cli answer has no hex field: ${answer}`);
+}
+
+/**
+ * A cat and its bonus cat on ONE sat, at `address`: cat A is minted to a miner
+ * address, then moved to `address` by an nLockTime=21 transaction. That move is
+ * itself a CAT-21 mint, and its cat (B) is born on output 0, offset 0: the sat
+ * cat A already sits on, as every cat21-wallet transfer does it. The coin is
+ * `<moveTxid>:0`; cat A's id is `<firstMintTxid>i0`, cat B's `<moveTxid>i0`.
+ */
+export function catWithBonusCatOnOneSat(address: string): {
+  firstMintTxid: string;
+  moveTxid: string;
+} {
+  const amountBtc = 0.00005;
+  const firstMintTxid = mintCatViaRawTx(newRegtestAddress('bech32m'), amountBtc);
+  const moveTxid = spendIntoOneOutput([{ txid: firstMintTxid, vout: 0 }], address, amountBtc, 21);
+  return { firstMintTxid, moveTxid };
+}
+
+/**
+ * Two cats on two sats of ONE coin at `address`: cats A and C are minted to
+ * miner addresses, then merged into one output by a lockTime 0 transaction (no
+ * new cat). Cat A rides offset 0, cat C the first sat after cat A's coin.
+ * The coin is `<mergeTxid>:0`.
+ */
+export function twoCatsOnTwoSats(address: string): {
+  firstMintTxid: string;
+  secondMintTxid: string;
+  mergeTxid: string;
+} {
+  const amountBtc = 0.00005;
+  const firstMintTxid = mintCatViaRawTx(newRegtestAddress('bech32m'), amountBtc);
+  const secondMintTxid = mintCatViaRawTx(newRegtestAddress('bech32m'), amountBtc);
+  const mergeTxid = spendIntoOneOutput(
+    [
+      { txid: firstMintTxid, vout: 0 },
+      { txid: secondMintTxid, vout: 0 },
+    ],
+    address,
+    amountBtc * 2,
+    0
+  );
+  return { firstMintTxid, secondMintTxid, mergeTxid };
+}
+
 /** Wait for cat21-ord to index the output, then return its cat inscription id. */
 export async function getCatIdAtOutput(txid: string, vout: number): Promise<string> {
   const out = await waitForCatAtOutput(txid, vout);

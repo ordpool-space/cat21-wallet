@@ -14,6 +14,11 @@ import {
 import { Button } from '@leather.io/ui';
 
 import { Content } from '@app/components/layout';
+import { Cat21CatUnitNotice } from '@app/features/cat21-confirmation/cat21-cat-unit-notice';
+import {
+  catUnitHoldsApprove,
+  describeCatUnit,
+} from '@app/features/cat21-confirmation/cat21-cat-unit.model';
 import { makeCat21ConfirmationCopy } from '@app/features/cat21-confirmation/cat21-confirmation-copy';
 import { Cat21ConfirmationDialog } from '@app/features/cat21-confirmation/cat21-confirmation-dialog';
 import { Cat21CostLine } from '@app/features/cat21-confirmation/cat21-cost-line';
@@ -62,6 +67,7 @@ import { mayAutoConfirm } from './auto-confirm-gate';
 import { Cat21BazaarPublishStatus } from './cat21-bazaar-publish-status';
 import { type DeclaredCat21Intent, declaredCat21Intent } from './declared-cat21-intent';
 import { extractCatIdHint } from './extract-cat-id-hint';
+import { useCat21CatUnit } from './use-cat21-cat-unit';
 import { useCat21FundingPreview } from './use-cat21-funding-preview';
 import { useCat21RequestFromUrl } from './use-cat21-request-from-url';
 import { useCat21RpcDeps } from './use-cat21-rpc-deps';
@@ -242,6 +248,10 @@ function Cat21ConfirmRoute() {
     fundingUtxos.setKey,
     fundingUtxos.readFailed
   );
+  // What sits on the cat UTXO a transfer, buy or accept moves: everything on
+  // the cat's sat moves as one unit and is named; a coin the SDK refuses holds
+  // Approve with the SDK's sentence.
+  const catUnit = useCat21CatUnit(declared, deps, catQueryLoading);
   // Rune etching links for the coin cards, resolved for every rune on a listed coin.
   const pickerRuneTxids = useRuneEtchingTxids(
     fundingPickerRuneNames(fundingState),
@@ -629,7 +639,8 @@ function Cat21ConfirmRoute() {
       setErrorTitle(null);
     }
   }
-  const fundingNotice =
+  const catUnitView = describeCatUnit(catUnit, fundingViewContext.linkFor);
+  const fundingBox =
     shownNotice.kind === 'none' && pickerModel == null ? undefined : (
       <>
         {shownNotice.kind === 'none' ? null : (
@@ -663,9 +674,21 @@ function Cat21ConfirmRoute() {
         ) : null}
       </>
     );
+  // What sits on the cat's coin comes first, then the funding coin. A refused
+  // cat coin funds nothing, so its sentence stands alone.
+  const fundingNotice =
+    catUnitView == null ? (
+      fundingBox
+    ) : (
+      <>
+        <Cat21CatUnitNotice view={catUnitView} />
+        {catUnitView.kind === 'refused' ? null : fundingBox}
+      </>
+    );
   // A mint's tip is read in the cost line; without the line the mint waits.
   const tipHeld = tipHoldsApprove(intent, costLineModel);
-  const approveDisabled = isApproveBlocked(fundingModel) || tipHeld || policyRefused;
+  const approveDisabled =
+    isApproveBlocked(fundingModel) || tipHeld || policyRefused || catUnitHoldsApprove(catUnit);
   // The button names the action and its amount once the amount is known.
   const approveLabel =
     approveLabelWithAmount(intent, costLineModel, proceedsModel) ?? copy.approveButtonLabel;
