@@ -138,7 +138,8 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
       offerPsbt: 'ab'.repeat(120),
       expectedCatId: CAT_ID,
       expectedPriceSats: PRICE_SATS,
-      expectedSellerUtxo: { txid: 'a'.repeat(64), vout: 0 },
+      // The cat's real coin (captured live-net fixture), so the cat line reads it.
+      expectedSellerUtxo: { txid: CAT_ID.slice(0, 64), vout: 0 },
     });
     await expectConfirmRowFaces(page, { identifiers: ['cat'], amounts: ['price'] });
     // Buy is the tallest dialog (four rows + two paragraphs) and carries both
