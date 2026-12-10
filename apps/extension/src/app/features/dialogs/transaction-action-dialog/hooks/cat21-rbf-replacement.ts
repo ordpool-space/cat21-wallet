@@ -10,22 +10,22 @@ import * as btc from '@scure/btc-signer';
  * RBF builds its replacement with lockTime 0; these keep the original's.
  */
 
-/** The highest input sequence that keeps the transaction-level nLockTime enforced. */
-const MAX_LOCKTIME_ENFORCING_SEQUENCE = 0xfffffffe;
+/**
+ * The input sequence of every replacement input: it signals RBF (BIP125,
+ * <= 0xfffffffd), carries the BIP68 disable flag (bit 31), so no relative lock
+ * holds the replacement back, and stays below 0xffffffff, so consensus
+ * enforces the transaction's nLockTime.
+ */
+const REPLACEMENT_INPUT_SEQUENCE = 0xfffffffd;
 
 /** A new, empty replacement transaction carrying the original's nLockTime. */
 export function createLocktimePreservingReplacement(originalLocktime: number): btc.Transaction {
   return new btc.Transaction({ lockTime: originalLocktime });
 }
 
-/**
- * The bumped input sequence for a replacement, clamped below `0xffffffff`. A
- * sequence of `0xffffffff` on every input marks the transaction final and makes
- * consensus ignore nLockTime, so a locktime-bearing replacement must never
- * reach it, however many times it is bumped.
- */
-export function bumpRbfSequence(sequence: number): number {
-  return Math.min(sequence + 1, MAX_LOCKTIME_ENFORCING_SEQUENCE);
+/** The input sequence of every replacement input (see REPLACEMENT_INPUT_SEQUENCE). */
+export function replacementInputSequence(): number {
+  return REPLACEMENT_INPUT_SEQUENCE;
 }
 
 /** Refuse to sign a replacement whose nLockTime differs from the original's. */

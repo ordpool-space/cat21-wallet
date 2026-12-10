@@ -41,6 +41,51 @@ function generate10kSpendWithDummyUtxoSet(recipient: string) {
 }
 
 describe(determineUtxosForSpend.name, () => {
+  /* HACK -- Cat21: Bitcoin Core counts an output as dust when its value is
+     below the threshold (`IsDust`: value < GetDustThreshold), and 294 sats is
+     the P2WPKH threshold, so change of exactly 294 sats is kept, not given to
+     the miner. The fee is read from the same selection with a larger coin, so
+     the coin below leaves exactly 294 sats of change. */
+  describe('change at the P2WPKH dust threshold', () => {
+    const amount = createMoney(40_000, 'BTC');
+    const recipients = [{ address: recipientAddress, amount }];
+    const probe = determineUtxosForSpend({
+      utxos: [{ txid: 'd1', value: 100_000, address: recipientAddress }],
+      recipients,
+      feeRate: 1,
+    });
+    const fee = probe.fee.amount.toNumber();
+
+    test('keeps change of exactly 294 sats', () => {
+      const selection = determineUtxosForSpend({
+        utxos: [
+          { txid: 'd2', value: 40_000 + fee + BTC_P2WPKH_DUST_AMOUNT, address: recipientAddress },
+        ],
+        recipients,
+        feeRate: 1,
+      });
+      expect(selection.outputs.map(output => output.value)).toEqual([
+        40_000n,
+        BigInt(BTC_P2WPKH_DUST_AMOUNT),
+      ]);
+    });
+
+    test('drops change of 293 sats, below the threshold', () => {
+      const selection = determineUtxosForSpend({
+        utxos: [
+          {
+            txid: 'd3',
+            value: 40_000 + fee + BTC_P2WPKH_DUST_AMOUNT - 1,
+            address: recipientAddress,
+          },
+        ],
+        recipients,
+        feeRate: 1,
+      });
+      expect(selection.outputs.map(output => output.value)).toEqual([40_000n]);
+    });
+  });
+
   describe('Estimated size', () => {
     test('that Native Segwit, 1 input 2 outputs weighs 140 vBytes', () => {
       const estimation = determineUtxosForSpend({

@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   assertReplacementKeepsLocktime,
-  bumpRbfSequence,
   createLocktimePreservingReplacement,
+  replacementInputSequence,
 } from './cat21-rbf-replacement';
 
 /**
@@ -22,19 +22,23 @@ describe('createLocktimePreservingReplacement', () => {
   });
 });
 
-describe('bumpRbfSequence', () => {
-  it('bumps the wallet mint sequence 0xfffffffd to 0xfffffffe', () => {
-    expect(bumpRbfSequence(CAT21_WALLET_SEQUENCE)).toBe(0xfffffffe);
+/* Every replacement input takes sequence 0xfffffffd, whatever the original
+   input had. It signals RBF (BIP125: <= 0xfffffffd), sets the BIP68 disable
+   flag (bit 31; a sequence without it on a version-2 transaction is a relative
+   lock), and stays below 0xffffffff, so nLockTime is enforced. */
+describe('replacementInputSequence', () => {
+  it('is 0xfffffffd for the wallet mint sequence 0xfffffffd, so it still signals RBF', () => {
+    expect(replacementInputSequence()).toBe(CAT21_WALLET_SEQUENCE);
   });
 
-  it('never reaches the final 0xffffffff, however often it is bumped', () => {
-    let sequence = CAT21_WALLET_SEQUENCE;
-    for (let i = 0; i < 5; i++) sequence = bumpRbfSequence(sequence);
-    expect(sequence).toBe(0xfffffffe);
+  it('stays below the final 0xffffffff and within the BIP125 signalling range', () => {
+    expect(replacementInputSequence()).toBeLessThan(0xffffffff);
+    expect(replacementInputSequence()).toBeLessThanOrEqual(0xfffffffd);
   });
 
-  it('bumps a low sequence by one', () => {
-    expect(bumpRbfSequence(0)).toBe(1);
+  it('carries the BIP68 disable flag, so no relative lock applies', () => {
+    // BIP68: bit 31 set disables the relative lock-time meaning of the sequence.
+    expect(replacementInputSequence() & 0x80000000).not.toBe(0);
   });
 });
 

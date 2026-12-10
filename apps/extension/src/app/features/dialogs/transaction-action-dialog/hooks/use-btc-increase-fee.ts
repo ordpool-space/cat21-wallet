@@ -47,8 +47,8 @@ import {
  * extracted so they are unit-tested on their own. */
 import {
   assertReplacementKeepsLocktime,
-  bumpRbfSequence,
   createLocktimePreservingReplacement,
+  replacementInputSequence,
 } from './cat21-rbf-replacement';
 
 export function useBtcIncreaseFee(btcTx: BitcoinTx) {
@@ -132,18 +132,17 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
         ? { tapInternalKey: payer.payment.tapInternalKey }
         : {};
 
-      /* HACK -- Cat21: clamp the bumped sequence so it never reaches
-       * 0xffffffff (which would mark the input final-for-locktime and ignore
-       * the transaction-level nLockTime). For non-locktime txs this clamp
-       * is a no-op; for locktime-bearing txs (CAT-21 mints) it keeps the
-       * locktime honored across an arbitrary number of replacements
-       * (`bumpRbfSequence`, cat21-rbf-replacement.ts, unit-tested). */
-      const bumpedSequence = bumpRbfSequence(input.sequence);
+      /* HACK -- Cat21: every replacement input takes sequence 0xfffffffd
+       * (`replacementInputSequence`, cat21-rbf-replacement.ts, unit-tested):
+       * it signals RBF, carries the BIP68 disable flag so no relative lock
+       * holds the replacement back, and stays below 0xffffffff so the
+       * transaction's nLockTime (21 on a CAT-21 mint) is enforced. */
+      const replacementSequence = replacementInputSequence();
 
       newTx.addInput({
         txid: input.txid,
         index: input.vout,
-        sequence: bumpedSequence,
+        sequence: replacementSequence,
         witnessUtxo: {
           // script = 0014 + pubKeyHash
           script: payer ? payer.payment.script : p2wpkh.script,

@@ -206,18 +206,18 @@ describe('HARD RULE #1: nLockTime=21 cannot be silently dropped', () => {
     expect(src).not.toMatch(/new btc\.Transaction\(/);
   });
 
-  it('the increase-fee hook clamps the bumped sequence so locktime stays enforced', () => {
+  it('the increase-fee hook gives every input the replacement sequence', () => {
     const src = read(
       join(
         EXTENSION_ROOT,
         'src/app/features/dialogs/transaction-action-dialog/hooks/use-btc-increase-fee.ts'
       )
     );
-    // The clamp below 0xffffffff (which disables locktime) is unit-tested in
-    // cat21-rbf-replacement.spec.ts; this pins that every input's sequence goes
-    // through it.
-    expect(src).toMatch(/const bumpedSequence = bumpRbfSequence\(input\.sequence\);/);
-    expect(src).toMatch(/sequence: bumpedSequence,/);
+    // The sequence (0xfffffffd: RBF, no BIP68 lock, nLockTime enforced) is
+    // unit-tested in cat21-rbf-replacement.spec.ts; this pins that every input
+    // of the replacement takes it.
+    expect(src).toMatch(/const replacementSequence = replacementInputSequence\(\);/);
+    expect(src).toMatch(/sequence: replacementSequence,/);
   });
 });
 

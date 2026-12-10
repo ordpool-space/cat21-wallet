@@ -21,9 +21,10 @@ constructs the replacement Transaction with
 tx's locktime is copied verbatim, so a CAT-21 mint (locktime=21) replaced
 via this flow stays a CAT-21 mint.
 
-Each input's bumped sequence goes through `bumpRbfSequence`, clamped to
-`0xfffffffe` so locktime remains honored across an arbitrary number of
-replacements. `assertReplacementKeepsLocktime(newTx, payload.tx.locktime)`
+Every replacement input takes sequence `0xfffffffd`
+(`replacementInputSequence`): it signals RBF, sets the BIP68 disable flag so
+no relative lock holds the replacement back, and stays below `0xffffffff`, so
+the locktime is honored across any number of replacements. `assertReplacementKeepsLocktime(newTx, payload.tx.locktime)`
 at the end of `generateUnsignedTx` throws if the replacement's locktime
 differs, before anything is signed. Refusing to sign in that case is the
 right default: per CLAUDE.md HARD RULE #1, losing nLockTime on a CAT-21
