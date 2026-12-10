@@ -45,7 +45,7 @@
     "@stacks/transactions": "7.4.0",
     "@velarprotocol/velar-sdk": "0.7.5-beta",
     "alex-sdk": "3.1.0",
-    "axios": "1.16.1",
+    "axios": "1.21.1",
     "bignumber.js": "9.1.2",
     "inversify": "7.1.0",
     "openapi-fetch": "0.13.5",
@@ -53,7 +53,7 @@
     "reflect-metadata": "0.2.2",
     "remeda": "2.21.2",
     "uuid": "11.1.0",
-    "zod": "4.0.17"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@leather.io/prettier-config": "workspace:*",
