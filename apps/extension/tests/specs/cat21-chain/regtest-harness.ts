@@ -993,6 +993,23 @@ export async function readReceiveAddress(
 }
 
 /**
+ * Every result the popup posted for `requestId`, in arrival order, as the
+ * listener `captureCat21Result` installs records them. More than one means
+ * the request ran more than once (a reload while it was in flight).
+ */
+export async function readCat21ResultHistory(
+  context: BrowserContext,
+  requestId: string
+): Promise<unknown[]> {
+  const [sw] = context.serviceWorkers();
+  if (!sw) return [];
+  return sw.evaluate((rid: string) => {
+    const g = self as unknown as { __cat21ResultHistory?: Record<string, unknown[]> };
+    return g.__cat21ResultHistory?.[rid] ?? [];
+  }, requestId);
+}
+
+/**
  * Capture the Path-3 result envelope the popup posts on
  * `chrome.runtime.sendMessage` (source `cat21-result-bus`) when the autoconfirm
  * finalises. This is how payload-returning actions (create-offer -> a listing,
@@ -1015,15 +1032,21 @@ export async function captureCat21Result(
   await sw.evaluate(() => {
     const g = self as unknown as {
       __cat21Results?: Record<string, unknown>;
+      __cat21ResultHistory?: Record<string, unknown[]>;
       __cat21ResultListenerInstalled?: boolean;
     };
     g.__cat21Results = g.__cat21Results ?? {};
+    g.__cat21ResultHistory = g.__cat21ResultHistory ?? {};
     if (!g.__cat21ResultListenerInstalled) {
       g.__cat21ResultListenerInstalled = true;
       chrome.runtime.onMessage.addListener((msg: unknown) => {
         const m = msg as { source?: string; requestId?: string; result?: unknown };
         if (m && m.source === 'cat21-result-bus' && typeof m.requestId === 'string') {
-          (g.__cat21Results as Record<string, unknown>)[m.requestId] = m.result;
+          const results = g.__cat21Results as Record<string, unknown>;
+          const history = g.__cat21ResultHistory as Record<string, unknown[]>;
+          results[m.requestId] = m.result;
+          // Every result in arrival order (`readCat21ResultHistory`).
+          history[m.requestId] = [...(history[m.requestId] ?? []), m.result];
         }
         return undefined;
       });
