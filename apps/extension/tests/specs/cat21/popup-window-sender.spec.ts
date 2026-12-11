@@ -33,12 +33,19 @@ test('accepts the sender Chrome reports for a wallet page in a popup window', as
     });
   });
 
-  const popupPage = context.waitForEvent('page');
+  // The probe's own URL marks its window: on a fresh profile the wallet can
+  // open other pages of its own (onboarding), which `waitForEvent('page')`
+  // could catch instead.
+  const probeUrl = `chrome-extension://${extensionId}/index.html?senderProbe=1#/`;
   await worker.evaluate(
     url => chrome.windows.create({ url, type: 'popup', width: 400, height: 600 }),
-    `chrome-extension://${extensionId}/index.html#/`
+    probeUrl
   );
-  const page = await popupPage;
+  await expect
+    .poll(() => context.pages().some(p => p.url().startsWith(probeUrl.split('#')[0])))
+    .toBe(true);
+  const page = context.pages().find(p => p.url().startsWith(probeUrl.split('#')[0]));
+  if (!page) throw new Error('the probe window did not open');
   await page.waitForLoadState('domcontentloaded');
   await page.evaluate(() => chrome.runtime.sendMessage({ senderProbe: true }));
 
@@ -51,7 +58,9 @@ test('accepts the sender Chrome reports for a wallet page in a popup window', as
   // Chrome gives the popup window's page a tab, so the tab cannot tell our
   // page from a content script; the URL can, and the result bus accepts the
   // sender exactly as Chrome reports it.
-  expect(sender.url).toBe(`chrome-extension://${extensionId}/index.html#/`);
+  expect(sender.url?.startsWith(`chrome-extension://${extensionId}/index.html?senderProbe=1`)).toBe(
+    true
+  );
   expect(typeof sender.tab?.id).toBe('number');
   expect(isOwnExtensionPageSender(sender, extensionId)).toBe(true);
 });
