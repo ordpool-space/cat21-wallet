@@ -452,6 +452,18 @@ export async function mockPendingBitcoinTransactions(page: Page, txs: BitcoinTx[
     `**/api.ordpool.space/api/address/${TEST_ACCOUNT_1_TAPROOT_ADDRESS}/txs`,
     route => route.fulfill({ json: txs })
   );
+  // HACK -- Cat21: the increase-fee dialog reads which transactions spend the
+  // one it replaces (esplora /txs/outspends). Each pending transaction here
+  // has nothing spending it; a txid not in the list gets [], as electrs
+  // answers for a transaction it does not know.
+  await page.route('**/api/txs/outspends?*', route => {
+    const txids = new URL(route.request().url()).searchParams.get('txids')?.split(',') ?? [];
+    return route.fulfill({
+      json: txids.map(
+        txid => txs.find(tx => tx.txid === txid)?.vout.map(() => ({ spent: false })) ?? []
+      ),
+    });
+  });
 }
 
 export async function mockBitcoinMainnetBroadcast(page: Page) {
