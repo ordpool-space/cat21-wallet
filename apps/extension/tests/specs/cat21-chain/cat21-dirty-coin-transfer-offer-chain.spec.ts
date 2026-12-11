@@ -94,7 +94,12 @@ function expectAssetSpendRefusal(
   dirtyTxid: string
 ): void {
   expect(result.ok).toBe(false);
-  expect(result.value?.reason).toBe('asset-spend-not-permitted');
+  // Another refusal names its cause in the failure message (a cat-utxo-refused
+  // carries the reason and the SDK's sentence).
+  expect(
+    result.value?.reason,
+    JSON.stringify(result.value?.catUtxoRefused ?? result.value?.detail ?? null)
+  ).toBe('asset-spend-not-permitted');
   const facts = result.value?.assetSpendNotPermitted as
     | { coin?: { txid?: string; assets?: { rareSat?: unknown } } }
     | undefined;
