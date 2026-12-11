@@ -82,7 +82,10 @@ Each mutating call returns one of:
   `inbound-offer-mismatch`, `funding-selection-changed`,
   `asset-spend-not-permitted`, `cat-utxo-refused`, `broadcast-failed`. A
   `cat-utxo-refused` denial carries `catUtxoRefused: { outpoint, reason,
-  message, assets, runeNames }`, the same facts the dialog shows.
+  message, assets, runeNames }`, the same facts the dialog shows. A
+  `broadcast-failed` denial carries `broadcastNotSent: { retryAfterSeconds }`
+  when the bitcoin API was busy and the node never received the transaction:
+  calling again after those seconds is safe (`null` when the API named none).
 - `{ ok: false, value: { reason: 'result-unknown', detail } }` when the host
   stopped waiting (`CAT21_MCP_TIMEOUT_MS`, 60 s by default): the request
   reached the wallet, whose popup can still sign and broadcast it. Check the

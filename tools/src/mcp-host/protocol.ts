@@ -101,7 +101,9 @@ export interface McpJsonRpcResponse {
  */
 const RESULT_UNKNOWN_NOTE =
   ' If the answer has reason result-unknown, the wallet may still carry the request out: ' +
-  "check the wallet's transactions before calling again, or it may happen twice.";
+  "check the wallet's transactions before calling again, or it may happen twice." +
+  ' If a broadcast-failed answer has broadcastNotSent, nothing reached the node: calling again ' +
+  'after its retryAfterSeconds is safe.';
 
 export const CAT21_MCP_TOOLS = [
   {

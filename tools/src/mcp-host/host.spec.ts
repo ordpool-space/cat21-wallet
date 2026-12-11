@@ -148,6 +148,15 @@ describe('MCP host request handler', () => {
     });
   });
 
+  it('tells an agent on every mutating tool when a broadcast-failed answer is safe to repeat', () => {
+    for (const name of CAT21_MUTATING_TOOLS) {
+      const tool = CAT21_MCP_TOOLS.find(t => t.name === name);
+      expect(tool?.description).toContain(
+        'If a broadcast-failed answer has broadcastNotSent, nothing reached the node: calling again after its retryAfterSeconds is safe'
+      );
+    }
+  });
+
   it('tells an agent on every mutating tool what result-unknown means', () => {
     for (const name of CAT21_MUTATING_TOOLS) {
       const tool = CAT21_MCP_TOOLS.find(t => t.name === name);

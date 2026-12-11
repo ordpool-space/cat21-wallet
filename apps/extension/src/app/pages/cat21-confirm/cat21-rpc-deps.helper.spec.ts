@@ -1,7 +1,8 @@
-import type { AgentActionKind } from 'ordpool-sdk/core';
-import { describe, expect, it } from 'vitest';
+import { type AgentActionKind, BroadcastNotSentError } from 'ordpool-sdk/core';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
+  broadcastViaBitcoinApi,
   classifyOutpointVerdict,
   stripCat21Prefix,
   toBidNetwork,
@@ -179,5 +180,31 @@ describe('toBidNetwork', () => {
     // Note the target differs from toNetworkLabel: the bid DTO enum uses testnet3.
     expect(toBidNetwork('testnet')).toBe('testnet3');
     expect(toBidNetwork('signet')).toBe('testnet3');
+  });
+});
+
+/**
+ * The CAT-21 broadcast port's reading of the bitcoin API's answer
+ * (`useCat21RpcDeps` → `broadcastCat21`). Load-bearing seam: the service maps a
+ * `BroadcastNotSentError` to the agent's `broadcastNotSent` facts only if this
+ * reading lets it through.
+ */
+describe('broadcastViaBitcoinApi', () => {
+  it('returns the txid of an accepted broadcast', async () => {
+    const send = broadcastViaBitcoinApi(() => Promise.resolve(new Response('b'.repeat(64))));
+    await expect(send('hex')).resolves.toBe('b'.repeat(64));
+  });
+
+  it('lets a busy API through as BroadcastNotSentError, sent once', async () => {
+    const post = vi.fn(() =>
+      Promise.resolve(
+        new Response('busy, retry shortly', { status: 503, headers: { 'Retry-After': '7' } })
+      )
+    );
+    const error = await broadcastViaBitcoinApi(post)('hex').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(BroadcastNotSentError);
+    expect(error instanceof BroadcastNotSentError ? error.retryAfterSeconds : null).toBe(7);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith('hex');
   });
 });

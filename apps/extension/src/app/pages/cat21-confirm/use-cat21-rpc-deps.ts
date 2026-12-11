@@ -44,6 +44,7 @@ import { validateBuyOfferPsbtWithSdk } from '@background/cat21/builders/validate
 import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 
 import {
+  broadcastViaBitcoinApi,
   classifyOutpointVerdict,
   stripCat21Prefix,
   toBidNetwork,
@@ -229,13 +230,9 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
         const weight = btc.Transaction.fromRaw(hex.decode(signedTxHex)).weight;
         const result = await broadcastCat21(
           { hex: signedTxHex, weight },
-          async (rawHex: string) => {
-            const resp = await bitcoinClient.transactionsApi.broadcastTransaction(rawHex);
-            if (!resp.ok) {
-              throw new Error(`broadcast HTTP ${resp.status}: ${await resp.text()}`);
-            }
-            return await resp.text();
-          }
+          broadcastViaBitcoinApi(rawHex =>
+            bitcoinClient.transactionsApi.broadcastTransaction(rawHex)
+          )
         );
         return { txid: result.txid, channel: result.channel };
       },

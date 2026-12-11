@@ -1,6 +1,7 @@
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import {
+  BroadcastNotSentError,
   CAT21_POSTAGE_SATS,
   type CatUtxoAsset,
   type CatUtxoContent,
@@ -915,6 +916,34 @@ describe('Cat21RpcService.mint', () => {
       service = new Cat21RpcService(deps);
       await service.mint(makeIntent(), 'popup');
       expect(deps.recordSpend).not.toHaveBeenCalled();
+    });
+
+    it('tells an agent the busy API took nothing, and when to send again', async () => {
+      deps = makeDeps({
+        broadcast: vi.fn(() => Promise.reject(new BroadcastNotSentError(10))),
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.mint(makeIntent(), 'mcp-nmh');
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.value.reason).toBe('broadcast-failed');
+        expect(result.value.detail).toBe(
+          'The network is busy and did not take the transaction. Nothing was sent. Try again in 10 seconds.'
+        );
+        expect(result.value.broadcastNotSent).toEqual({ retryAfterSeconds: 10 });
+      }
+      expect(deps.broadcast).toHaveBeenCalledTimes(1);
+      expect(deps.recordSpend).not.toHaveBeenCalled();
+    });
+
+    it('carries no not-sent facts for a broadcast the node may have seen', async () => {
+      deps = makeDeps({
+        broadcast: vi.fn(() => Promise.reject(new Error('broadcast HTTP 503: <html>'))),
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.mint(makeIntent(), 'popup');
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.value.broadcastNotSent).toBeUndefined();
     });
   });
 
@@ -2214,6 +2243,21 @@ describe('Cat21RpcService.acceptOffer', () => {
       const result = await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.value.reason).toBe('broadcast-failed');
+    });
+    it('tells an agent the busy API took nothing when an accept broadcast finds it busy', async () => {
+      deps = makeAcceptDeps({
+        broadcast: vi.fn(() => Promise.reject(new BroadcastNotSentError(null))),
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.value.reason).toBe('broadcast-failed');
+        expect(result.value.detail).toBe(
+          'The network is busy and did not take the transaction. Nothing was sent. Try again shortly.'
+        );
+        expect(result.value.broadcastNotSent).toEqual({ retryAfterSeconds: null });
+      }
     });
   });
 

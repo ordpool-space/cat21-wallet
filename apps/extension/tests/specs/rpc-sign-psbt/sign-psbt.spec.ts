@@ -17,6 +17,11 @@ import { RpcErrorCode, type RpcParams, type signPsbt } from '@leather.io/rpc';
 
 import { test } from '../../fixtures/fixtures';
 
+// HACK -- Cat21: a broadcast answer counts only when it is a txid (64 hex,
+// ordpool-sdk's txidFromBroadcastResponse), so the mocked answer is one; the
+// upstream string 'not-a-real-txid-response' is not.
+const BROADCAST_TXID = 'f'.repeat(64);
+
 function createKeychainFromTestMnmeonic() {
   const seed = mnemonicToSeedSync(TEST_ACCOUNT_SECRET_KEY);
   const keychain = HDKey.fromMasterSeed(seed);
@@ -150,7 +155,7 @@ test.describe('Sign PSBT', () => {
     const psbt = createTestPsbt();
     const reqPromise = interceptBroadcastRequest(context, route =>
       route.fulfill({
-        body: 'not-a-real-txid-response',
+        body: BROADCAST_TXID,
       })
     );
     const [result] = await Promise.all([
@@ -168,9 +173,7 @@ test.describe('Sign PSBT', () => {
 
     psbt.sign(addressKeychain.privateKey!);
 
-    test
-      .expect(result)
-      .toEqual(createExpectedResult(bytesToHex(psbt.toPSBT()), 'not-a-real-txid-response'));
+    test.expect(result).toEqual(createExpectedResult(bytesToHex(psbt.toPSBT()), BROADCAST_TXID));
   });
 
   test('that only requested inputs are signed', async ({ page, context }) => {
@@ -196,7 +199,7 @@ test.describe('Sign PSBT', () => {
     const psbt = createTestPsbt();
     const requestPromise = interceptBroadcastRequest(context, route =>
       route.fulfill({
-        body: 'not-a-real-txid-response',
+        body: BROADCAST_TXID,
       })
     );
 
@@ -220,15 +223,13 @@ test.describe('Sign PSBT', () => {
       .toEqual(
         createExpectedResult(
           '70736274ff01007b02000000025f9f604745537f28f9ea6a963c35355dd60696a52d909c528b0212a062dc65290100000000fffffffffe690823a3d0fec1513ac8f40e3a3672208a08919fff13763ae01a38ef368d2f0100000000ffffffff01e803000000000000160014a8113965cee4d5ffa2d9996a204866a58200131d000000000001011fc512000000000000160014a8113965cee4d5ffa2d9996a204866a58200131d220203fe21e3444109e30ff7d19da0f530c344cad2e35fbee89afb2413858e4a9d7aa5483045022100d3019073de66ea52a3c93edc9a1b8bb1c9f64902ade9983c588abb45ee5db04d02201011e4b245b115c6f5a80c3ae540f4a9e8c0fa52ca0a459d461917907385cfa7010001011f7feff10000000000160014a8113965cee4d5ffa2d9996a204866a58200131d220203fe21e3444109e30ff7d19da0f530c344cad2e35fbee89afb2413858e4a9d7aa54730440220092a70ffba140cf72576969b22e7da9b510ece28365f558724aab1b80daf952c0220524f8dff67bc5661f5c95043e02ffd926bc9ee53042195fcbd7cd6aad37848dc010000',
-          'not-a-real-txid-response'
+          BROADCAST_TXID
         )
       );
 
     psbt.sign(addressKeychain.privateKey!);
 
-    test
-      .expect(result)
-      .toEqual(createExpectedResult(bytesToHex(psbt.toPSBT()), 'not-a-real-txid-response'));
+    test.expect(result).toEqual(createExpectedResult(bytesToHex(psbt.toPSBT()), BROADCAST_TXID));
 
     const request = await requestPromise;
     const requestBody = request.postDataBuffer();
@@ -362,7 +363,7 @@ test.describe('Sign PSBT', () => {
       const psbt = createTaprootTestPsbt();
       const reqPromise = interceptBroadcastRequest(context, route =>
         route.fulfill({
-          body: 'not-a-real-txid-response',
+          body: BROADCAST_TXID,
         })
       );
       const [result] = await Promise.all([
@@ -380,7 +381,7 @@ test.describe('Sign PSBT', () => {
 
       test.expect(result.jsonrpc).toEqual('2.0');
       test.expect(result.result).toBeDefined();
-      test.expect(result.result.txid).toEqual('not-a-real-txid-response');
+      test.expect(result.result.txid).toEqual(BROADCAST_TXID);
 
       const signedTx = btc.Transaction.fromPSBT(hexToBytes(result.result.hex));
       test.expect(signedTx.getInput(0).tapKeySig).toBeDefined();
@@ -416,7 +417,7 @@ test.describe('Sign PSBT', () => {
       const psbt = createTaprootTestPsbtWithoutTapInternalKey();
       const reqPromise = interceptBroadcastRequest(context, route =>
         route.fulfill({
-          body: 'not-a-real-txid-response',
+          body: BROADCAST_TXID,
         })
       );
       const [result] = await Promise.all([
@@ -434,7 +435,7 @@ test.describe('Sign PSBT', () => {
 
       test.expect(result.result).toBeDefined();
       test.expect(result.result.hex).toBeTruthy();
-      test.expect(result.result.txid).toEqual('not-a-real-txid-response');
+      test.expect(result.result.txid).toEqual(BROADCAST_TXID);
     });
 
     test('that taproot signing request can be canceled', async ({ page, context }) => {
@@ -490,7 +491,7 @@ test.describe('Sign PSBT', () => {
       const psbt = createMixedTestPsbt();
       const reqPromise = interceptBroadcastRequest(context, route =>
         route.fulfill({
-          body: 'not-a-real-txid-response',
+          body: BROADCAST_TXID,
         })
       );
       const [result] = await Promise.all([
@@ -508,7 +509,7 @@ test.describe('Sign PSBT', () => {
 
       test.expect(result.jsonrpc).toEqual('2.0');
       test.expect(result.result).toBeDefined();
-      test.expect(result.result.txid).toEqual('not-a-real-txid-response');
+      test.expect(result.result.txid).toEqual(BROADCAST_TXID);
 
       const signedTx = btc.Transaction.fromPSBT(hexToBytes(result.result.hex));
       test.expect(signedTx.getInput(0).partialSig).toBeDefined();
@@ -638,7 +639,7 @@ test.describe('Sign PSBT', () => {
     }) => {
       const psbt = createSingleKeyDescriptorPsbt();
       const requestPromise = interceptBroadcastRequest(context, route =>
-        route.fulfill({ body: 'not-a-real-txid-response' })
+        route.fulfill({ body: BROADCAST_TXID })
       );
 
       const [result] = await Promise.all([
@@ -657,7 +658,7 @@ test.describe('Sign PSBT', () => {
 
       test.expect(result.jsonrpc).toEqual('2.0');
       test.expect(result.result).toBeDefined();
-      test.expect(result.result.txid).toEqual('not-a-real-txid-response');
+      test.expect(result.result.txid).toEqual(BROADCAST_TXID);
 
       const signedTx = btc.Transaction.fromPSBT(hexToBytes(result.result.hex));
       const partialSig = signedTx.getInput(0).partialSig;

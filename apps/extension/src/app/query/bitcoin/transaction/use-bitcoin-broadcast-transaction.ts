@@ -1,5 +1,7 @@
 import { useCallback, useState } from 'react';
 
+import { txidFromBroadcastResponse } from 'ordpool-sdk/core';
+
 import { decodeBitcoinTx } from '@leather.io/bitcoin';
 import { delay } from '@leather.io/utils';
 
@@ -39,8 +41,13 @@ export function useBitcoinBroadcastTransaction() {
         const resp = await client.transactionsApi.broadcastTransaction(tx);
         // simulate slower broadcast time to allow mempool refresh
         await delay(delayTime);
+        /* HACK -- Cat21: the SDK reads the answer: a txid only from a 2xx with
+           a txid, a busy API as BroadcastNotSentError (nothing sent, when to try
+           again), anything else as an error naming status and body. Upstream:
         if (!resp.ok) throw new Error(await resp.text());
         const txid = await resp.text();
+        */
+        const txid = await txidFromBroadcastResponse(resp);
         onSuccess?.(txid);
         return txid;
       } catch (e) {

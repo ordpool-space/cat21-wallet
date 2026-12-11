@@ -201,6 +201,15 @@ interface Cat21CatUtxoRefusal {
   unknownCause: CatUtxoUnknownCause | null;
 }
 
+/**
+ * The busy API took nothing: the node never received the transaction, so
+ * sending it again after `retryAfterSeconds` is safe (the SDK's
+ * `BroadcastNotSentError`; null seconds when the API named none).
+ */
+export interface Cat21BroadcastNotSent {
+  retryAfterSeconds: number | null;
+}
+
 // HACK -- Cat21: removed `export` (pre-wired for iter 10/11 consumers (popup pages + agent-policy store); restore on wire-up). HARD RULE #5: restore on consumer wire-up.
 interface Cat21RpcDenied {
   reason: Cat21RpcDenyReason;
@@ -237,6 +246,12 @@ interface Cat21RpcDenied {
    * indexes cannot place, so nothing was signed.
    */
   catUtxoRefused?: Cat21CatUtxoRefusal;
+  /**
+   * Set on a `broadcast-failed` denial when the API was busy and the node never
+   * received the transaction: an agent may send it again after the seconds, as
+   * the person's sentence in `detail` says.
+   */
+  broadcastNotSent?: Cat21BroadcastNotSent;
 }
 
 export type Cat21RpcResult =

@@ -2,6 +2,7 @@ import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import {
   type AssetSpendNotPermittedErrorJson,
+  BroadcastNotSentError,
   type BroadcastOutcome,
   type BroadcastPort,
   CAT21_POSTAGE_SATS,
@@ -54,6 +55,7 @@ import {
 } from './mode-resolver';
 import type {
   Cat21AcceptOfferIntent,
+  Cat21BroadcastNotSent,
   Cat21BuyIntent,
   Cat21CreateOfferIntent,
   Cat21Intent,
@@ -386,7 +388,7 @@ export class Cat21RpcService {
         try {
           return await this.deps.broadcast(signedTxHex);
         } catch (err) {
-          throw new BroadcastError(errorDetail(err));
+          throw new BroadcastError(errorDetail(err), notSentFacts(err));
         }
       },
     };
@@ -1016,7 +1018,7 @@ export class Cat21RpcService {
     try {
       result = await this.deps.broadcast(signed.hex);
     } catch (err) {
-      return denied('broadcast-failed', errorDetail(err));
+      return deniedBroadcast(errorDetail(err), notSentFacts(err));
     }
 
     this.deps.recordSpend(args.spendSats);
@@ -1198,8 +1200,36 @@ function errorDetail(err: unknown): string {
  * funding/selection reason.
  */
 class SignError extends Error {}
-/** Broadcast-port failure (electrs / Slipstream rejected the tx). */
-class BroadcastError extends Error {}
+/**
+ * Broadcast-port failure (electrs / Slipstream rejected the tx). `notSent` is
+ * set when the API was busy and the node never received it (the SDK's
+ * `BroadcastNotSentError`).
+ */
+class BroadcastError extends Error {
+  constructor(
+    message: string,
+    readonly notSent: Cat21BroadcastNotSent | null
+  ) {
+    super(message);
+  }
+}
+
+/** The not-sent facts of a broadcast failure, or null when the node may have seen the tx. */
+function notSentFacts(err: unknown): Cat21BroadcastNotSent | null {
+  return err instanceof BroadcastNotSentError ? { retryAfterSeconds: err.retryAfterSeconds } : null;
+}
+
+/** `broadcast-failed`, with the not-sent facts when the busy API took nothing. */
+function deniedBroadcast(detail: string, notSent: Cat21BroadcastNotSent | null): Cat21RpcResult {
+  return {
+    ok: false,
+    value: {
+      reason: 'broadcast-failed',
+      detail,
+      ...(notSent ? { broadcastNotSent: notSent } : {}),
+    },
+  };
+}
 
 /**
  * Map a thrown SDK-core error to a typed `Cat21RpcResult` denial.
@@ -1222,7 +1252,7 @@ function mapCoreError(err: unknown): Cat21RpcResult {
   // unknown content): stopped before signing, with what was read on it.
   if (err instanceof CatUtxoRefusedError) return deniedCatUtxoRefused(err);
   if (err instanceof SignError) return denied('broadcast-failed', `sign-failed: ${err.message}`);
-  if (err instanceof BroadcastError) return denied('broadcast-failed', err.message);
+  if (err instanceof BroadcastError) return deniedBroadcast(err.message, err.notSent);
   // A pinned preview coin the plan dropped (gone, or no longer covers at this
   // rate): the execute path stopped BEFORE signing rather than substitute a coin
   // the user never confirmed. Its own reason with the structured facts (dropped
