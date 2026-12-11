@@ -28,6 +28,11 @@ import {
 } from '@app/query/bitcoin/utxos/utxos.hooks';
 
 import { TransactionActions } from './components/transaction-actions';
+// HACK -- Cat21: why no replacement is offered while descendants are unread.
+import {
+  droppedDescendantsMessage,
+  replacementDescendantsMessage,
+} from './hooks/cat21-rbf-descendants';
 import { useBtcIncreaseFee } from './hooks/use-btc-increase-fee';
 
 /* HACK -- Cat21: the first of two coin sets that is not known, or null once
@@ -36,6 +41,12 @@ function firstNotKnown(first: CoinSetState, second: CoinSetState) {
   if (first.state !== 'known') return first;
   if (second.state !== 'known') return second;
   return null;
+}
+
+/* HACK -- Cat21: the transactions the replacement drops, named before Submit. */
+function DroppedDescendants({ message }: { message: string | null }) {
+  if (message == null) return null;
+  return <Caption data-testid="increase-fee-descendants-dropped">{message}</Caption>;
 }
 
 export function IncreaseBtcFeeSheet() {
@@ -59,7 +70,7 @@ export function IncreaseBtcFeeSheet() {
   const { isBroadcasting, sizeInfo, onSubmit, validationSchema, recipients } =
     useBtcIncreaseFee(btcTx);
   */
-  const { isBroadcasting, onSubmit, validationSchema, recipients, minimumFeeRate } =
+  const { isBroadcasting, onSubmit, validationSchema, recipients, minimumFeeRate, descendants } =
     useBtcIncreaseFee(btcTx);
 
   /* HACK -- Cat21: the balance line reads "Balance unknown" for an unread
@@ -87,6 +98,9 @@ export function IncreaseBtcFeeSheet() {
   return (
     <>
       <Formik
+        /* HACK -- Cat21: a fresh form once the descendants are read, so it
+           starts at the minimum that includes their fees. */
+        key={`${descendants.status}-${initialFeeRate}`}
         initialValues={{ feeRate: initialFeeRate }}
         onSubmit={onSubmit}
         validateOnChange={false}
@@ -105,7 +119,9 @@ export function IncreaseBtcFeeSheet() {
                   /* HACK -- Cat21: Upstream:
                   isDisabled={isBroadcasting}
                   */
-                  isDisabled={isBroadcasting || unknownCoins !== null}
+                  isDisabled={
+                    isBroadcasting || unknownCoins !== null || descendants.status !== 'known'
+                  }
                   isBroadcasting={isBroadcasting}
                   onSubmit={submitForm}
                   onCancel={() => navigate(RouteUrls.Home)}
@@ -131,7 +147,17 @@ export function IncreaseBtcFeeSheet() {
                       {unknownCoins && (
                         <BtcBalanceNotKnown balance={unknownCoins} subject="coins" />
                       )}
-                      {!unknownCoins && (
+                      {/* HACK -- Cat21: the descendants the replacement must pay for are unread or unreadable. */}
+                      {!unknownCoins && descendants.status !== 'known' && (
+                        <Caption data-testid="increase-fee-descendants-blocked">
+                          {replacementDescendantsMessage(descendants)}
+                        </Caption>
+                      )}
+                      {/* HACK -- Cat21: what the replacement drops along with the original. */}
+                      {!unknownCoins && descendants.status === 'known' && (
+                        <DroppedDescendants message={droppedDescendantsMessage(descendants)} />
+                      )}
+                      {!unknownCoins && descendants.status === 'known' && (
                         <Stack gap="space.01">
                           <BitcoinCustomFeeInput
                             isSendingMax={false}

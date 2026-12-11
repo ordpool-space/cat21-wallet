@@ -117,6 +117,8 @@ const CAT21_PRIVACY_LEAK_KEY_PREFIXES = [
   // Its key holds a cat UTXO's outpoint, its data the cats on it; a stored read
   // would also stand in for the fresh one the next dialog needs.
   'cat21-cat-unit',
+  // Its key holds the txid of the account's own pending transaction.
+  'cat21-replacement-descendants',
 ];
 
 function isPrivacyLeakingQueryKey(queryKey: readonly unknown[]): boolean {

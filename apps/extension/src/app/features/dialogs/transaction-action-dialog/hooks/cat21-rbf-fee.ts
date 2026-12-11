@@ -49,6 +49,11 @@ interface ReplacementFeeRateCheck {
   feeRate: number;
   /** The fee the transaction being replaced pays, in sats. */
   originalFeeSats: number;
+  /**
+   * The summed fee of its unconfirmed descendants (`readUnconfirmedDescendants`),
+   * which the replacement evicts and so must pay too (BIP125 rules 3 and 4).
+   */
+  descendantFeeSats: number;
   /** The vsize of the transaction being replaced. */
   originalVsize: number;
   /** The vsize of the replacement (`replacementVsize`). */
@@ -74,8 +79,12 @@ export function replacementFeeRateError(check: ReplacementFeeRateCheck): string 
     return 'This transaction has no single change output to pay a higher fee from.';
   }
   const feeSats = replacementFeeSats(check.replacementVsize, feeRate);
+  // The SDK's documented use with descendants: their fees join the original's
+  // (rules 3 and 4); its rate rule then compares against the summed fee over
+  // the original's vsize, stricter than Core's, so it can over-pay, never
+  // under-pay.
   const rules = checkReplacementFee({
-    originalFeeSats: check.originalFeeSats,
+    originalFeeSats: check.originalFeeSats + check.descendantFeeSats,
     originalVsize: check.originalVsize,
     replacementVsize: check.replacementVsize,
     replacementFeeSats: feeSats,
@@ -90,6 +99,8 @@ export function replacementFeeRateError(check: ReplacementFeeRateCheck): string 
     );
     if (feeSats > highestFeeSats) return 'Fee is too high';
   }
+  // The change pays the increase over the original's own fee; the descendants'
+  // fees come from their own inputs.
   const changeLeft = check.change.valueSats - (feeSats - check.originalFeeSats);
   if (changeLeft < check.change.dustFloorSats) {
     return 'Fee is too high: the change in this transaction cannot pay it.';
@@ -106,9 +117,15 @@ export function replacementFeeRateError(check: ReplacementFeeRateCheck): string 
  */
 export function minimumReplacementFeeRate(args: {
   originalFeeSats: number;
+  /** The summed fee of the original's unconfirmed descendants. */
+  descendantFeeSats: number;
   originalVsize: number;
   replacementVsize: number;
 }): number {
-  const minimumFeeSats = minReplacementFeeSats(args);
+  const minimumFeeSats = minReplacementFeeSats({
+    originalFeeSats: args.originalFeeSats + args.descendantFeeSats,
+    originalVsize: args.originalVsize,
+    replacementVsize: args.replacementVsize,
+  });
   return (Math.floor(((minimumFeeSats - 1) * 1000) / args.replacementVsize) + 1) / 1000;
 }

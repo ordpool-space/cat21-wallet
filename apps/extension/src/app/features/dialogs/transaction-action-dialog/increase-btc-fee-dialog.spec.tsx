@@ -54,6 +54,10 @@ vi.mock('@app/services/accounts/use-native-segwit-account-request', () => ({
 vi.mock('@app/common/hooks/use-location-state', () => ({
   useLocationStateWithCache: () => ({ txid: 'aa', fee: 200, vin: [], vout: [] }),
 }));
+/** The unconfirmed descendants the hook read; `known` with none unless a test sets it. */
+const descendantsState: { current: unknown } = {
+  current: { status: 'known', descendants: [], feeSats: 0 },
+};
 vi.mock('./hooks/use-btc-increase-fee', () => ({
   useBtcIncreaseFee: () => ({
     isBroadcasting: false,
@@ -61,6 +65,7 @@ vi.mock('./hooks/use-btc-increase-fee', () => ({
     validationSchema: undefined,
     recipients: [],
     minimumFeeRate: 2,
+    descendants: descendantsState.current,
   }),
 }));
 vi.mock('@app/components/bitcoin-transaction-item/bitcoin-transaction-item', () => ({
@@ -95,7 +100,10 @@ const knownCoins = {
   data: { available: [], confirmed: [], inbound: [], outbound: [] },
 };
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  descendantsState.current = { status: 'known', descendants: [], feeSats: 0 };
+});
 
 function renderSheet() {
   render(
@@ -149,5 +157,57 @@ describe('IncreaseBtcFeeSheet', () => {
     );
     expect(screen.queryByTestId('fee-input')).toBeNull();
     expect(screen.getByTestId('bump-submit').hasAttribute('disabled')).toBe(true);
+  });
+
+  // The replacement must pay its unconfirmed descendants' fees (BIP125 rules 3
+  // and 4): until they are read, or when they cannot be, nothing is offered.
+  it('offers no replacement while the transactions spending it are read', () => {
+    balanceQuery.current = knownBalance;
+    coinQuery.current = knownCoins;
+    coinQuery.signing = knownCoins;
+    descendantsState.current = { status: 'loading' };
+    renderSheet();
+    expect(screen.getByTestId('increase-fee-descendants-blocked').textContent).toBe(
+      'Checking for transactions that spend this one…'
+    );
+    expect(screen.queryByTestId('fee-input')).toBeNull();
+    expect(screen.getByTestId('bump-submit').hasAttribute('disabled')).toBe(true);
+  });
+
+  it('offers no replacement, and says why, when the transactions spending it cannot be read', () => {
+    balanceQuery.current = knownBalance;
+    coinQuery.current = knownCoins;
+    coinQuery.signing = knownCoins;
+    descendantsState.current = { status: 'blocked', reason: 'read-failed', detail: 'HTTP 503' };
+    renderSheet();
+    expect(screen.getByTestId('increase-fee-descendants-blocked').textContent).toBe(
+      'The transactions that spend this one could not be checked, so its fee cannot be raised safely now. Close this and try again in a moment.'
+    );
+    expect(screen.queryByTestId('fee-input')).toBeNull();
+    expect(screen.getByTestId('bump-submit').hasAttribute('disabled')).toBe(true);
+  });
+
+  it('names the transactions the replacement drops before Submit', () => {
+    balanceQuery.current = knownBalance;
+    coinQuery.current = knownCoins;
+    coinQuery.signing = knownCoins;
+    descendantsState.current = {
+      status: 'known',
+      descendants: [{ txid: 'bb'.repeat(32), feeSats: 1_000 }],
+      feeSats: 1_000,
+    };
+    renderSheet();
+    expect(screen.getByTestId('increase-fee-descendants-dropped').textContent).toContain(
+      'also replaces the transaction that spends this one (bbbbbbbb…bbbbbbbb)'
+    );
+    expect(screen.getByTestId('fee-input')).toBeTruthy();
+  });
+
+  it('adds no notice when nothing spends the transaction', () => {
+    balanceQuery.current = knownBalance;
+    coinQuery.current = knownCoins;
+    coinQuery.signing = knownCoins;
+    renderSheet();
+    expect(screen.queryByTestId('increase-fee-descendants-dropped')).toBeNull();
   });
 });

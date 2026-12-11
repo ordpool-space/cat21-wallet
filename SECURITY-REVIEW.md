@@ -32,6 +32,13 @@ mint is the worst class of bug this wallet can ship. The three helpers
 live in `cat21-rbf-replacement.ts` next to the hook and are unit-tested
 with a locktime-21 fixture (`cat21-rbf-replacement.spec.ts`).
 
+The replacement also pays the fees of every unconfirmed descendant of the
+original, which Core evicts with it (BIP125 rules 3 and 4):
+`readUnconfirmedDescendants` (`cat21-rbf-descendants.ts`) walks
+`/txs/outspends` and `/tx/:txid` and fails closed. A read that fails, an
+answer it cannot read, or more than 100 transactions to evict (rule 5) leave
+the dialog without a replacement and with the reason.
+
 This is the single nLockTime invariant the wallet enforces. The mint
 builder itself lives in ordpool-sdk; whatever locktime the SDK puts on
 a PSBT, the wallet preserves it through RBF.

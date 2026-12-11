@@ -1,0 +1,197 @@
+/**
+ * The unconfirmed descendants of a transaction about to be replaced.
+ *
+ * Bitcoin Core v30.2 evicts the replaced transaction together with every
+ * descendant (`validation.cpp:1130-1132` sums their fees into the conflicts'
+ * fees), so a replacement must pay at least the original's fee plus every
+ * descendant's (BIP125 rule 3) and the incremental relay fee on top (rule 4),
+ * and may evict at most `MAX_REPLACEMENT_CANDIDATES` transactions (rule 5).
+ *
+ * The walk reads esplora's `GET /txs/outspends?txids=…` level by level and
+ * `GET /tx/:txid` for each unconfirmed spender's fee and weight. It fails
+ * closed: a read that fails or answers in a shape it cannot read, and a set
+ * larger than rule 5 allows, block the replacement with the reason; it never
+ * goes on as if there were no descendants.
+ */
+
+/** Core v30.2 `src/policy/rbf.h:26`: the most transactions one replacement may evict. */
+const MAX_REPLACEMENT_CANDIDATES = 100;
+
+/** ordpool-electrs `src/rest.rs:1602`: `/txs/outspends` answers 400 above 50 txids. */
+const OUTSPENDS_BATCH_LIMIT = 50;
+
+/** The esplora reads the walk needs, as parsed JSON. */
+export interface DescendantReadPort {
+  /** `GET /txs/outspends?txids=<a,b,…>`: per txid, the spend of each output. */
+  outspends(txids: string[]): Promise<unknown>;
+  /** `GET /tx/:txid`. */
+  tx(txid: string): Promise<unknown>;
+}
+
+interface UnconfirmedDescendant {
+  txid: string;
+  feeSats: number;
+}
+
+export type ReplacementDescendants =
+  | { status: 'known'; descendants: UnconfirmedDescendant[]; feeSats: number }
+  | { status: 'blocked'; reason: 'read-failed' | 'too-many'; detail: string };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+/**
+ * The txids of the unconfirmed transactions spending outputs of one
+ * transaction. The answer lists one entry per output; electrs answers `[]` for
+ * a txid it does not know, so a count that differs from the transaction's
+ * outputs is unreadable, never "nothing spends it".
+ */
+function unconfirmedSpenders(spends: unknown, outputCount: number): string[] | null {
+  if (!Array.isArray(spends) || spends.length !== outputCount) return null;
+  const txids: string[] = [];
+  for (const spend of spends) {
+    if (!isRecord(spend) || typeof spend.spent !== 'boolean') return null;
+    if (!spend.spent) continue;
+    const status = spend.status;
+    if (typeof spend.txid !== 'string' || !isRecord(status)) return null;
+    if (typeof status.confirmed !== 'boolean') return null;
+    if (!status.confirmed) txids.push(spend.txid);
+  }
+  return txids;
+}
+
+/** A descendant's fee and its number of outputs, which its outspends answer must match. */
+function descendantOf(
+  txid: string,
+  tx: unknown
+): (UnconfirmedDescendant & { outputCount: number }) | null {
+  if (!isRecord(tx) || tx.txid !== txid) return null;
+  if (typeof tx.fee !== 'number' || !Number.isSafeInteger(tx.fee) || tx.fee < 0) return null;
+  if (!Array.isArray(tx.vout) || tx.vout.length === 0) return null;
+  return { txid, feeSats: tx.fee, outputCount: tx.vout.length };
+}
+
+function blocked(reason: 'read-failed' | 'too-many', detail: string): ReplacementDescendants {
+  return { status: 'blocked', reason, detail };
+}
+
+function chunks<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+/** The spenders of each txid in `level`, read in batches the endpoint accepts. */
+async function spendersOfLevel(
+  level: string[],
+  outputCounts: Map<string, number>,
+  port: DescendantReadPort
+): Promise<string[] | ReplacementDescendants> {
+  const found: string[] = [];
+  for (const batch of chunks(level, OUTSPENDS_BATCH_LIMIT)) {
+    let answer: unknown;
+    try {
+      answer = await port.outspends(batch);
+    } catch (err) {
+      return blocked(
+        'read-failed',
+        `outspends: ${err instanceof Error ? err.message : String(err)}`
+      );
+    }
+    if (!Array.isArray(answer) || answer.length !== batch.length) {
+      return blocked('read-failed', 'outspends: an answer per txid was expected');
+    }
+    for (const [i, spends] of answer.entries()) {
+      const txids = unconfirmedSpenders(spends, outputCounts.get(batch[i]) ?? 0);
+      if (txids === null) return blocked('read-failed', 'outspends: unreadable spend');
+      found.push(...txids);
+    }
+  }
+  return found;
+}
+
+/**
+ * Every unconfirmed descendant of `rootTxid` with its fee, and their summed
+ * fee, or why the replacement is blocked. `rootOutputCount` is the number of
+ * outputs of the transaction being replaced.
+ */
+export async function readUnconfirmedDescendants(
+  rootTxid: string,
+  rootOutputCount: number,
+  port: DescendantReadPort
+): Promise<ReplacementDescendants> {
+  const seen = new Set([rootTxid]);
+  const outputCounts = new Map([[rootTxid, rootOutputCount]]);
+  const descendants: UnconfirmedDescendant[] = [];
+  let level = [rootTxid];
+  while (level.length > 0) {
+    const spenders = await spendersOfLevel(level, outputCounts, port);
+    if (!Array.isArray(spenders)) return spenders;
+    // A child spending two outputs of one parent is listed twice.
+    const next = [...new Set(spenders)].filter(txid => !seen.has(txid));
+    for (const txid of next) seen.add(txid);
+    // The original plus its descendants are what the replacement evicts.
+    if (seen.size > MAX_REPLACEMENT_CANDIDATES) {
+      return blocked(
+        'too-many',
+        `more than ${MAX_REPLACEMENT_CANDIDATES} transactions would be replaced`
+      );
+    }
+    for (const txid of next) {
+      let tx: unknown;
+      try {
+        tx = await port.tx(txid);
+      } catch (err) {
+        return blocked(
+          'read-failed',
+          `tx ${txid}: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
+      const descendant = descendantOf(txid, tx);
+      if (descendant === null) return blocked('read-failed', `tx ${txid}: unreadable`);
+      outputCounts.set(txid, descendant.outputCount);
+      descendants.push({ txid, feeSats: descendant.feeSats });
+    }
+    level = next;
+  }
+  return {
+    status: 'known',
+    descendants,
+    feeSats: descendants.reduce((sum, d) => sum + d.feeSats, 0),
+  };
+}
+
+/**
+ * Why the dialog offers no replacement while the descendants are being read or
+ * cannot be, as the sentence it shows.
+ */
+export function replacementDescendantsMessage(
+  state: { status: 'loading' } | Extract<ReplacementDescendants, { status: 'blocked' }>
+): string {
+  if (state.status === 'loading') return 'Checking for transactions that spend this one…';
+  if (state.reason === 'too-many') {
+    return `Raising this fee would replace more than ${MAX_REPLACEMENT_CANDIDATES} transactions at once, more than the network accepts.`;
+  }
+  return 'The transactions that spend this one could not be checked, so its fee cannot be raised safely now. Close this and try again in a moment.';
+}
+
+function shortTxid(txid: string): string {
+  return `${txid.slice(0, 8)}…${txid.slice(-8)}`;
+}
+
+/**
+ * What raising the fee drops, as the sentence the dialog shows before Submit,
+ * or null when nothing spends the transaction. The network evicts every
+ * descendant with the original; a payment the person made from its change
+ * does not happen unless it is sent again.
+ */
+export function droppedDescendantsMessage(
+  state: Extract<ReplacementDescendants, { status: 'known' }>
+): string | null {
+  const count = state.descendants.length;
+  if (count === 0) return null;
+  const txids = state.descendants.map(d => shortTxid(d.txid)).join(', ');
+  const which = count === 1 ? 'transaction that spends' : `${count} transactions that spend`;
+  return `Raising this fee also replaces the ${which} this one (${txids}). The network drops them; anything you sent in them has to be sent again.`;
+}

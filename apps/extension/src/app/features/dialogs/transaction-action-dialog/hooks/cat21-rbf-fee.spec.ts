@@ -22,6 +22,7 @@ function check(
   return replacementFeeRateError({
     feeRate,
     originalFeeSats: 1000,
+    descendantFeeSats: 0,
     originalVsize: 200,
     replacementVsize: 200,
     highestRecommendedRate: null,
@@ -107,12 +108,67 @@ describe('minimumReplacementFeeRate', () => {
     // Original 1000 sats over 200 vB, replacement 202 vB: Core requires
     // 1000 + 0.1 sat/vB × 202 vB rounded up = 1021 sats. 5.050 × 202 is 1020.1,
     // rounded up to 1021; 5.049 × 202 is 1019.9, rounded up to 1020.
-    const args = { originalFeeSats: 1000, originalVsize: 200, replacementVsize: 202 };
+    const args = {
+      originalFeeSats: 1000,
+      descendantFeeSats: 0,
+      originalVsize: 200,
+      replacementVsize: 202,
+    };
     const rate = minimumReplacementFeeRate(args);
     expect(rate).toBe(5.05);
     expect(check(rate, { replacementVsize: 202 })).toBeNull();
     expect(check(5.049, { replacementVsize: 202 })).toBe(
       'This fee is too low to replace the transaction. It needs at least 1021 sats.'
     );
+  });
+});
+
+/**
+ * With unconfirmed descendants Core evicts them along with the original, so
+ * the replacement pays their fees too (BIP125 rules 3 and 4,
+ * cat21-rbf-descendants.ts). The change output pays only the increase over
+ * the original's OWN fee, because the descendants' fees are paid by their own
+ * inputs, not by this transaction's change.
+ *
+ * The SDK takes the summed fee for its rate rule too (its documented scope):
+ * stricter than Core, which compares the rate against the direct conflict
+ * alone, so the minimum can be above Core's, never below.
+ */
+describe('a replacement of a transaction with unconfirmed descendants', () => {
+  // Original 1000 sats over 200 vB, replacement 202 vB, descendants paying 3500.
+  // Rules 3 and 4: 1000 + 3500 + 0.1 sat/vB × 202 vB rounded up = 4521 sats.
+  // The SDK's rate rule over the summed fee: F × 200 > 4500 × 202, F >= 4546.
+  const withDescendants = { descendantFeeSats: 3500, replacementVsize: 202 };
+
+  it('starts the form at the lowest rate that also pays the descendants’ fees', () => {
+    const rate = minimumReplacementFeeRate({
+      originalFeeSats: 1000,
+      descendantFeeSats: 3500,
+      originalVsize: 200,
+      replacementVsize: 202,
+    });
+    // 22.501 × 202 is 4545.2, rounded up to 4546; 22.5 × 202 is exactly 4545.
+    expect(rate).toBe(22.501);
+    expect(check(rate, withDescendants)).toBeNull();
+  });
+
+  it('refuses a rate that would have replaced the original alone, naming the minimum', () => {
+    expect(check(5.05, withDescendants)).toBe(
+      'This fee is too low to replace the transaction. It needs at least 4546 sats.'
+    );
+    expect(check(22.5, withDescendants)).toBe(
+      'This fee is too low to replace the transaction. It needs at least 4546 sats.'
+    );
+  });
+
+  it('takes the fee increase over the original’s own fee from the change', () => {
+    // 4546 sats replace a 1000-sat original: the change gives 3546, so 3800 sats
+    // of change leave 254, below its 300-sat dust floor, and 3846 leave 300.
+    expect(
+      check(22.501, { ...withDescendants, change: { valueSats: 3800, dustFloorSats: 300 } })
+    ).toBe('Fee is too high: the change in this transaction cannot pay it.');
+    expect(
+      check(22.501, { ...withDescendants, change: { valueSats: 3846, dustFloorSats: 300 } })
+    ).toBeNull();
   });
 });

@@ -257,6 +257,35 @@ export function twoCatsOnTwoSats(address: string): {
   return { firstMintTxid, secondMintTxid, mergeTxid };
 }
 
+/**
+ * An unconfirmed child of `parentTxid`: the miner wallet spends output `vout`
+ * of it (an output paying a miner address) together with coins of its own, at
+ * `feeRate` sat/vB, and broadcasts without mining. Returns the child's txid.
+ */
+export function spendUnconfirmedOutput(parentTxid: string, vout: number, feeRate: number): string {
+  const raw = bitcoinCli(
+    [
+      'createrawtransaction',
+      JSON.stringify([{ txid: parentTxid, vout }]),
+      JSON.stringify([{ [newRegtestAddress('bech32')]: 0.00001 }]),
+    ],
+    MINER_WALLET
+  );
+  const funded = hexField(
+    bitcoinCli(
+      [
+        '-named',
+        'fundrawtransaction',
+        `hexstring=${raw}`,
+        `options={"changePosition":1,"fee_rate":${feeRate}}`,
+      ],
+      MINER_WALLET
+    )
+  );
+  const signed = hexField(bitcoinCli(['signrawtransactionwithwallet', funded], MINER_WALLET));
+  return bitcoinCli(['sendrawtransaction', signed]);
+}
+
 /** Wait for cat21-ord to index the output, then return its cat inscription id. */
 export async function getCatIdAtOutput(txid: string, vout: number): Promise<string> {
   const out = await waitForCatAtOutput(txid, vout);
@@ -335,6 +364,9 @@ export interface EsploraTx {
   vin: { txid: string; vout: number }[];
   vout: { scriptpubkey?: string; scriptpubkey_address?: string; value: number }[];
   status: { confirmed: boolean; block_height?: number };
+  /** Fee paid, in sats. */
+  fee: number;
+  weight: number;
 }
 
 /**

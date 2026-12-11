@@ -206,6 +206,31 @@ describe('HARD RULE #1: nLockTime=21 cannot be silently dropped', () => {
     expect(src).not.toMatch(/new btc\.Transaction\(/);
   });
 
+  it('the increase-fee hook pays the unconfirmed descendants and offers nothing until they are read', () => {
+    // The walk and the fee rules are unit-tested (cat21-rbf-descendants.spec.ts,
+    // cat21-rbf-fee.spec.ts); this pins that the hook feeds the descendants'
+    // fees into both the start rate and the form's check, and that the dialog
+    // holds Submit while they are unread or unreadable.
+    const hook = read(
+      join(
+        EXTENSION_ROOT,
+        'src/app/features/dialogs/transaction-action-dialog/hooks/use-btc-increase-fee.ts'
+      )
+    );
+    expect(hook).toMatch(
+      /const descendants = useReplacementDescendants\(btcTx\.txid, btcTx\.vout\.length\);/
+    );
+    expect(hook.match(/^\s*descendantFeeSats,$/gm)).toHaveLength(2);
+    expect(hook).toMatch(/if \(descendants\.status !== 'known'\) \{/);
+    const dialog = read(
+      join(
+        EXTENSION_ROOT,
+        'src/app/features/dialogs/transaction-action-dialog/increase-btc-fee-dialog.tsx'
+      )
+    );
+    expect(dialog).toMatch(/\|\| descendants\.status !== 'known'/);
+  });
+
   it('the increase-fee hook gives every input the replacement sequence', () => {
     const src = read(
       join(
@@ -1630,6 +1655,13 @@ describe('audit H4: cat21-ord query cache keys are NOT persisted to disk', () =>
     // a destination address. Persisting it would leak who the user pays to disk.
     const src = read(join(REPO_ROOT, PERSISTENCE));
     expect(src).toMatch(/CAT21_PRIVACY_LEAK_KEY_PREFIXES[\s\S]{0,600}'cat21-funding-preview'/);
+  });
+
+  it("CAT21_PRIVACY_LEAK_KEY_PREFIXES lists cat21-replacement-descendants (the account's own txid)", () => {
+    const src = read(join(REPO_ROOT, PERSISTENCE));
+    expect(src).toMatch(
+      /CAT21_PRIVACY_LEAK_KEY_PREFIXES[\s\S]{0,1000}'cat21-replacement-descendants'/
+    );
   });
 
   it('CAT21_PRIVACY_LEAK_KEY_PREFIXES lists cat21-cat-unit (an outpoint and the cats on it)', () => {

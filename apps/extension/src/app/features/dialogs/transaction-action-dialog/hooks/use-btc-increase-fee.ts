@@ -34,6 +34,8 @@ import { useBitcoinPayerFromInput } from '@app/store/accounts/blockchain/bitcoin
 import { useSignBitcoinTx } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 import { useCurrentAccountNativeSegwitIndexZeroPayer } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
 
+// HACK -- Cat21: the replacement pays its unconfirmed descendants' fees too.
+import { replacementDescendantsMessage } from './cat21-rbf-descendants';
 /* HACK -- Cat21: the replacement's fee follows Bitcoin Core's rules through the
  * SDK (fractional rates, fees rounded up in sats, the incremental relay fee),
  * extracted so it is unit-tested on its own. */
@@ -50,6 +52,7 @@ import {
   createLocktimePreservingReplacement,
   replacementInputSequence,
 } from './cat21-rbf-replacement';
+import { useReplacementDescendants } from './use-replacement-descendants';
 
 export function useBtcIncreaseFee(btcTx: BitcoinTx) {
   const toast = useToast();
@@ -101,8 +104,15 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
     changeOutputs.length === 1
       ? { valueSats: changeOutputs[0].value, dustFloorSats: changeDustFloor(currentBitcoinAddress) }
       : null;
+  /* HACK -- Cat21: Core evicts the original with every unconfirmed descendant,
+   * so the replacement pays their fees too (BIP125 rules 3 and 4,
+   * cat21-rbf-descendants.ts). Until they are read, or when they cannot be,
+   * the dialog offers no replacement (`descendants.status !== 'known'`). */
+  const descendants = useReplacementDescendants(btcTx.txid, btcTx.vout.length);
+  const descendantFeeSats = descendants.status === 'known' ? descendants.feeSats : 0;
   const minimumFeeRate = minimumReplacementFeeRate({
     originalFeeSats: btcTx.fee,
+    descendantFeeSats,
     originalVsize,
     replacementVsize: feeVsize,
   });
@@ -274,9 +284,13 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
       .required('Fee is required')
       .test({
         test(value, context) {
+          if (descendants.status !== 'known') {
+            return context.createError({ message: replacementDescendantsMessage(descendants) });
+          }
           const error = replacementFeeRateError({
             feeRate: value,
             originalFeeSats: btcTx.fee,
+            descendantFeeSats,
             originalVsize,
             replacementVsize: feeVsize,
             highestRecommendedRate: feeRates ? feeRates.high.rate : null,
@@ -298,5 +312,7 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
     recipients,
     /* HACK -- Cat21: the lowest rate that replaces the transaction, the form's start value. */
     minimumFeeRate,
+    /* HACK -- Cat21: the unconfirmed descendants the replacement evicts, or why it is blocked. */
+    descendants,
   };
 }
