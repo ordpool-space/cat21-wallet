@@ -246,6 +246,49 @@ describe('HARD RULE #1: nLockTime=21 cannot be silently dropped', () => {
   });
 });
 
+describe("the wallet's request channels are its own, not Leather's", () => {
+  /** The live `name = 'value'` lines of an enum (commented-out upstream lines skipped). */
+  function enumValues(src: string, enumHead: string): Record<string, string> {
+    const body = liveCode(
+      src.slice(src.indexOf(enumHead), src.indexOf('}', src.indexOf(enumHead)))
+    );
+    return Object.fromEntries(
+      [...body.matchAll(/^\s*(\w+) = '([^']+)',$/gm)].map(m => [m[1], m[2]])
+    );
+  }
+  const LEATHER_DOM_EVENTS = [
+    'request',
+    'hiroWalletStacksAuthenticationRequest',
+    'hiroWalletSignatureRequest',
+    'hiroWalletStructuredDataSignatureRequest',
+    'hiroWalletStacksTransactionRequest',
+    'hiroWalletPsbtRequest',
+  ];
+
+  it('no DOM event the inpage script and content script share carries a Leather name', () => {
+    // With real Leather next to it, a shared event would reach both wallets
+    // (cat21-request-channel.spec.ts proves it for `request` on the real extension).
+    const content = enumValues(
+      read(join(EXTENSION_ROOT, 'src/shared/inpage-types.ts')),
+      'export enum DomEventName {'
+    );
+    const provider = enumValues(
+      read(join(REPO_ROOT, 'packages/provider/src/legacy-requests.ts')),
+      'enum DomEventName {'
+    );
+    expect(Object.keys(content)).toHaveLength(6);
+    expect(provider).toEqual(content);
+    for (const value of Object.values(content)) expect(LEATHER_DOM_EVENTS).not.toContain(value);
+  });
+
+  it('inpage and content script send and listen on DomEventName.request', () => {
+    const inpage = read(join(EXTENSION_ROOT, 'src/inpage/inpage.ts'));
+    expect(inpage).toContain('new CustomEvent(DomEventName.request, { detail: rpcRequest })');
+    const content = read(join(EXTENSION_ROOT, 'src/content-scripts/content-script.ts'));
+    expect(content).toContain('document.addEventListener(DomEventName.request,');
+  });
+});
+
 describe('HARD RULE: mint logic lives in the SDK, not inline in the wallet', () => {
   it('the wallet has NO inline mint-builder file (deleted; SDK is authority)', () => {
     expect(() =>
