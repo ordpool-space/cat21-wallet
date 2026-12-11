@@ -22,6 +22,9 @@ export const signatureHash = {
   SINGLE_ANYONECANPAY: 0x83,
 } as const;
 
+// HACK -- Cat21: allowedSighash takes only real sighash values (port of upstream
+// 9b4d0f46d). Upstream:
+// allowedSighash: z.array(z.any()).optional(),
 const validSighashValues: number[] = Object.values(signatureHash);
 
 const signPsbtRequestParamsSchema = z.object({

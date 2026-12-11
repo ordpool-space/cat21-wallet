@@ -124,6 +124,8 @@ export const signPsbtHandler = defineRpcRequestHandler(signPsbt.method, async (r
       requestParams.push(['signAtIndex', index.toString()])
     );
 
+  // HACK -- Cat21: the sighash types the request allows reach the signer (port of
+  // upstream 9b4d0f46d); upstream a6460b4d passes none.
   if (isDefined(request.params.allowedSighash))
     request.params.allowedSighash.forEach(sighash =>
       requestParams.push(['allowedSighash', sighash.toString()])

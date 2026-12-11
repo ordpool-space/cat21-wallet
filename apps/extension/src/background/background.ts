@@ -118,7 +118,7 @@ cat21ProbeStateCache.bootstrap().catch(e => {
 //   - Run 28154386200 (wallet HEAD 6716baf7f, this setTimeout(0)
 //     wrapper): GREEN.
 //
-// Why setTimeout(0) fixes it: connectNative('cat21-nmh-app') starts
+// Why setTimeout(0) fixes it: connectNative('space.cat21.wallet') starts
 // a synchronous-from-Chrome's-perspective NMH host lookup. Until
 // that lookup completes (or fails fast on "host not installed"),
 // the SW's port-routing pipeline doesn't drain new content-script
