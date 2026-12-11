@@ -96,8 +96,17 @@ enabled; it can never act while the wallet is locked.
 
 ## Data sharing
 
-Apart from what the services listed above receive, no data leaves your
-machine. Your wallet itself lives only on your machine.
+Apart from what the services listed above receive and what you approve
+for a site, no data leaves your machine. Your wallet itself lives only on your machine.
+
+A site you connect (an approved `getAddresses` request) receives the
+native-segwit and Taproot address of your current account with their
+public keys and derivation paths, and the account's Stacks address and
+public key where it has one. No connection request gives a site your
+extended public key, so a site cannot derive the account's other
+addresses or follow their history. A request you approve to sign returns
+its signature or signed transaction to the site. Account avatars and the
+icons of requesting sites are drawn in the wallet and fetched from no service.
 
 ## Open source
 

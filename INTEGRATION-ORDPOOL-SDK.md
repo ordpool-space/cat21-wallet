@@ -128,6 +128,16 @@ pages, so a dapp written for Leather works unchanged:
   Stacks account, although the wallet's Stacks surface is switched off
   (`apps/extension/src/app/pages/rpc-get-addresses/use-get-addresses.ts`).
 
+### Deliberate deviation from Leather and WBIP003
+
+`getAddresses` sends each address's `descriptor` empty. A descriptor carries
+the account's extended public key, from which a site derives every address of
+the account; WBIP003 asks that the user control whether keys leave the wallet.
+The address, public key and derivation path a PSBT needs stay in the answer.
+A dapp that reads `descriptor` receives `''`, which Leather's schema accepts
+(`apps/extension/src/app/pages/rpc-get-addresses/use-get-addresses.ts`, pinned
+by `tests/specs/cat21/get-addresses-no-xpub.spec.ts`).
+
 ## MCP host tools
 
 The CAT-21 wallet's MCP host at `tools/src/mcp-host/` exposes eight

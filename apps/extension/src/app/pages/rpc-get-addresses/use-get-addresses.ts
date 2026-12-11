@@ -1,7 +1,10 @@
 import { bytesToHex } from '@stacks/common';
 import { z } from 'zod';
 
+/* HACK -- Cat21: no account descriptor in the answer (see useGetDescriptors below).
 import { ecdsaPublicKeyToSchnorr, encodeExtendedPublicKeyForNetwork } from '@leather.io/bitcoin';
+*/
+import { ecdsaPublicKeyToSchnorr } from '@leather.io/bitcoin';
 import { keyOriginToDerivationPath } from '@leather.io/crypto';
 import {
   type BtcAddress,
@@ -21,6 +24,7 @@ import { analytics } from '@shared/utils/analytics';
 import { focusTabAndWindow } from '@app/common/focus-tab';
 import { useRpcRequestParams } from '@app/common/hooks/use-rpc-request-params';
 import { initialSearchParams } from '@app/common/initial-search-params';
+/* HACK -- Cat21: no account descriptor (see useGetDescriptors below).
 import {
   useCurrentAccountNativeSegwitPayer,
   useCurrentNativeSegwitAccount,
@@ -29,9 +33,15 @@ import {
   useCurrentAccountTaprootPayer,
   useCurrentTaprootAccount,
 } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
+*/
+import { useCurrentAccountNativeSegwitPayer } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
+import { useCurrentAccountTaprootPayer } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
 import { useCurrentStacksAccount } from '@app/store/accounts/blockchain/stacks/stacks-account.hooks';
 import { useAppPermissions } from '@app/store/app-permissions/app-permissions.slice';
+
+/* HACK -- Cat21: no account descriptor (see useGetDescriptors below).
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
+*/
 
 // We reuse this flow for both of these requests, so here we make a union of two
 // possible requests
@@ -45,6 +55,13 @@ function useGetAddressesParams() {
   return { frameId, tabId, origin, request: decode(request) };
 }
 
+/* HACK -- Cat21: no xpub leaves the wallet. A descriptor carries the account's
+   extended public key, from which a site derives every address of the account
+   and follows its whole history; no site the wallet serves reads it. The
+   answer keeps each address, public key and derivation path, which a PSBT
+   needs, and sends the descriptor empty (WBIP003: the user SHOULD control
+   whether keys leave the wallet; deliberate deviation in
+   INTEGRATION-ORDPOOL-SDK.md).
 function useGetDescriptors() {
   const nativeSegwitAccount = useCurrentNativeSegwitAccount();
   const taprootAccount = useCurrentTaprootAccount();
@@ -61,6 +78,7 @@ function useGetDescriptors() {
       : null,
   };
 }
+*/
 
 export function useGetAddresses() {
   const permissions = useAppPermissions();
@@ -68,7 +86,9 @@ export function useGetAddresses() {
   const createNativeSegwitPayer = useCurrentAccountNativeSegwitPayer();
   const createTaprootPayer = useCurrentAccountTaprootPayer();
   const stacksAccount = useCurrentStacksAccount();
+  /* HACK -- Cat21: no account descriptor (see useGetDescriptors above).
   const { nativeSegwitDescriptor, taprootDescriptor } = useGetDescriptors();
+  */
 
   function focusInitiatingTab() {
     analytics.track('user_clicked_requested_by_link', { endpoint: request.method });
@@ -102,7 +122,10 @@ export function useGetAddresses() {
           address: nativeSegwitSigner.address,
           publicKey: bytesToHex(nativeSegwitSigner.publicKey),
           derivationPath: keyOriginToDerivationPath(nativeSegwitSigner.keyOrigin),
+          /* HACK -- Cat21: no account descriptor (see useGetDescriptors above).
           descriptor: nativeSegwitDescriptor ?? '',
+          */
+          descriptor: '',
         };
 
         keysToIncludeInResponse.push(nativeSegwitAddressResponse);
@@ -117,7 +140,10 @@ export function useGetAddresses() {
           publicKey: bytesToHex(taprootPayer.publicKey),
           tweakedPublicKey: bytesToHex(ecdsaPublicKeyToSchnorr(taprootPayer.publicKey)),
           derivationPath: keyOriginToDerivationPath(taprootPayer.keyOrigin),
+          /* HACK -- Cat21: no account descriptor (see useGetDescriptors above).
           descriptor: taprootDescriptor ?? '',
+          */
+          descriptor: '',
         };
         keysToIncludeInResponse.push(taprootAddressResponse);
       }
