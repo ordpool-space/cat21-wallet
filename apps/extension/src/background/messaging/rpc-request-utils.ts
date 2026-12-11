@@ -58,9 +58,20 @@ export function getHostnameFromPort(port: chrome.runtime.Port) {
 //
 // Playwright does not currently support Chrome extension popup testing:
 // https://github.com/microsoft/playwright/issues/5593
+/* HACK -- Cat21: the request opens in a window of its own, so the id the
+   caller watches with chrome.windows.onRemoved is a window id and closing it
+   answers USER_REJECTION, as the popup does. Upstream opens a tab, whose id
+   onRemoved never reports:
 async function openRequestInFullPage(path: string | To, urlParams: URLSearchParams) {
   return chrome.tabs.create({
     url: chrome.runtime.getURL(`index.html#${path}?${urlParams.toString()}`),
+  });
+}
+*/
+async function openRequestInFullPage(path: string | To, urlParams: URLSearchParams) {
+  return chrome.windows.create({
+    url: chrome.runtime.getURL(`index.html#${path}?${urlParams.toString()}`),
+    type: 'normal',
   });
 }
 
