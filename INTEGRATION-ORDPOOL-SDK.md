@@ -122,7 +122,9 @@ Each mutating call returns one of:
   `cat-utxo-refused`, `broadcast-failed`. A `cat-utxo-refused` denial
   carries `catUtxoRefused: { outpoint, reason, message, assets, runeNames }`:
   the cat's coin holds something on another sat than the cat, runes, no
-  cat, or content the indexes cannot place, and nothing was signed
+  cat, or content the indexes cannot place, and nothing was signed. Over
+  MCP the host adds `result-unknown` when it stopped waiting: the wallet
+  may still carry the request out, so the agent checks before retrying
 
 `mode: 'autonomous'` is honored only when (a) the call arrived
 over NMH, (b) the user has agent-mode enabled for the active

@@ -303,14 +303,18 @@ describe('attachNativeHostToPopupRelay', () => {
       await vi.advanceTimersByTimeAsync(0);
       expect(openedRequestIds).toHaveLength(1);
 
-      // Past the 120s bound: the first is denied and the queue advances.
+      // Past the 120s bound: the first is answered result-unknown (its popup
+      // can still sign, so it is no failure to retry) and the queue advances.
       await vi.advanceTimersByTimeAsync(120_000);
       expect(port.postMessage).toHaveBeenCalledWith({
         type: 'cat21_mint:result',
         id: 'auto-stuck',
         payload: {
           ok: false,
-          value: { reason: 'broadcast-failed', detail: expect.stringContaining('exceeded') },
+          value: {
+            reason: 'result-unknown',
+            detail: expect.stringMatching(/exceeded .*may still carry it out/),
+          },
         },
       });
       expect(openedRequestIds).toHaveLength(2);

@@ -83,6 +83,11 @@ Each mutating call returns one of:
   `asset-spend-not-permitted`, `cat-utxo-refused`, `broadcast-failed`. A
   `cat-utxo-refused` denial carries `catUtxoRefused: { outpoint, reason,
   message, assets, runeNames }`, the same facts the dialog shows.
+- `{ ok: false, value: { reason: 'result-unknown', detail } }` when the host
+  stopped waiting (`CAT21_MCP_TIMEOUT_MS`, 60 s by default): the request
+  reached the wallet, whose popup can still sign and broadcast it. Check the
+  wallet's transactions before trying again; a retry can mint, transfer or
+  bid twice. A request that never left the host is `broadcast-failed`.
 
 `mode: 'autonomous'` is honored only when ALL three guards pass: (a)
 the call arrived over NMH, (b) the active account has agent-mode

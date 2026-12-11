@@ -144,10 +144,21 @@ function relayDeps(args: AttachArgs) {
 
 /**
  * One mutating round-trip that NEVER rejects, so it is safe to chain onto the
- * autonomous serialization queue. A throw (or, when `bounded`, the timeout)
- * becomes a typed `broadcast-failed` denial over the port: the agent sees a
+ * autonomous serialization queue. A throw becomes a typed `broadcast-failed`
+ * denial over the port; when `bounded`, the timeout becomes `result-unknown`,
+ * because the popup it leaves open can still sign. Either way the agent sees a
  * result rather than a hang, and the queue advances.
  */
+/** The bounded round-trip ran out; its popup may still sign and broadcast. */
+class RelayTimeoutError extends Error {
+  constructor(ms: number) {
+    super(
+      `relay round-trip exceeded ${ms}ms; the wallet may still carry it out. Check the wallet's transactions before trying again.`
+    );
+    this.name = 'RelayTimeoutError';
+  }
+}
+
 async function relayOneMutatingRequest(
   msg: NmhMutatingRequest,
   args: AttachArgs,
@@ -162,20 +173,25 @@ async function relayOneMutatingRequest(
     }
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(
-        () =>
-          reject(new Error(`relay round-trip exceeded ${RELAY_AUTONOMOUS_ROUNDTRIP_TIMEOUT_MS}ms`)),
+        () => reject(new RelayTimeoutError(RELAY_AUTONOMOUS_ROUNDTRIP_TIMEOUT_MS)),
         RELAY_AUTONOMOUS_ROUNDTRIP_TIMEOUT_MS
       );
     });
     await Promise.race([roundTrip, timeout]);
   } catch (err) {
-    const denied: Cat21RpcResult = {
-      ok: false,
-      value: {
-        reason: 'broadcast-failed',
-        detail: `relay-error: ${err instanceof Error ? err.message : String(err)}`,
-      },
-    };
+    // A timeout leaves the popup open, where it can still sign and broadcast:
+    // the outcome is unknown, and an agent retrying on a failure would mint,
+    // transfer or bid twice. Anything else stopped before signing.
+    const denied: Cat21RpcResult =
+      err instanceof RelayTimeoutError
+        ? { ok: false, value: { reason: 'result-unknown', detail: `relay-error: ${err.message}` } }
+        : {
+            ok: false,
+            value: {
+              reason: 'broadcast-failed',
+              detail: `relay-error: ${err instanceof Error ? err.message : String(err)}`,
+            },
+          };
     try {
       args.port.postMessage({ type: `${msg.type}:result`, id: msg.id, payload: denied });
     } catch {

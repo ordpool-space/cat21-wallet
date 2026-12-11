@@ -171,6 +171,12 @@ export type Cat21RpcDenyReason =
   | 'funding-selection-changed'
   | 'asset-spend-not-permitted'
   | 'cat-utxo-refused'
+  /**
+   * The request is out but its answer did not come in time (the background
+   * relay's bound, or the MCP host's): the popup can still sign and
+   * broadcast it. Check the wallet's transactions before trying again.
+   */
+  | 'result-unknown'
   | 'broadcast-failed';
 
 /**

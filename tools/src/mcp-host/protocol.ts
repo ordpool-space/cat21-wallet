@@ -95,6 +95,14 @@ export interface McpJsonRpcResponse {
   error?: { code: number; message: string };
 }
 
+/**
+ * Said on every mutating tool: when the host stops waiting the request is
+ * still in the wallet, whose popup can sign and broadcast it later.
+ */
+const RESULT_UNKNOWN_NOTE =
+  ' If the answer has reason result-unknown, the wallet may still carry the request out: ' +
+  "check the wallet's transactions before calling again, or it may happen twice.";
+
 export const CAT21_MCP_TOOLS = [
   {
     name: 'list_cats',
@@ -117,7 +125,7 @@ export const CAT21_MCP_TOOLS = [
     name: 'cat21_mint',
     description:
       'Mint a new cat. The wallet builds and signs a CAT-21 mint transaction ' +
-      '(nLockTime=21). Returns { txid, channel } on success.',
+      '(nLockTime=21). Returns { txid, channel } on success.' + RESULT_UNKNOWN_NOTE,
     inputSchema: {
       type: 'object',
       required: ['recipient', 'feeRate'],
@@ -139,7 +147,7 @@ export const CAT21_MCP_TOOLS = [
     name: 'cat21_transfer',
     description:
       'Transfer an owned cat to a recipient. The wallet builds a transfer tx ' +
-      'that preserves the cat on output 0. Returns { txid, channel } on success.',
+      'that preserves the cat on output 0. Returns { txid, channel } on success.' + RESULT_UNKNOWN_NOTE,
     inputSchema: {
       type: 'object',
       required: ['catId', 'recipient', 'feeRate'],
@@ -156,7 +164,7 @@ export const CAT21_MCP_TOOLS = [
     description:
       'Publish a structured sell-listing for an owned cat. Does NOT broadcast ' +
       'a tx; returns { catId, sellerUtxo, priceSats, paymentAddress } for the ' +
-      'agent to forward to a marketplace.',
+      'agent to forward to a marketplace.' + RESULT_UNKNOWN_NOTE,
     inputSchema: {
       type: 'object',
       required: ['catId', 'priceSats', 'paymentAddress'],
@@ -173,7 +181,7 @@ export const CAT21_MCP_TOOLS = [
     description:
       'Sign + broadcast an inbound buy-offer PSBT. The wallet validates the ' +
       'PSBT against expectedCatId / expectedPriceSats / expectedSellerUtxo, ' +
-      'signs only input 0, and broadcasts. Returns { txid, channel } on success.',
+      'signs only input 0, and broadcasts. Returns { txid, channel } on success.' + RESULT_UNKNOWN_NOTE,
     inputSchema: {
       type: 'object',
       required: ['offerPsbt', 'expectedCatId', 'expectedPriceSats', 'expectedSellerUtxo'],
@@ -200,7 +208,7 @@ export const CAT21_MCP_TOOLS = [
       'buy-offer PSBT, funds it from the buyer wallet, signs only the buyer ' +
       'inputs (1..N), and POSTs the half-signed PSBT to the Bazaar as a bid. ' +
       'Does NOT broadcast — the seller accepts + broadcasts. Returns ' +
-      '{ catNumber, bidSats, catTxid, catVout, psbtBase64 } on success.',
+      '{ catNumber, bidSats, catTxid, catVout, psbtBase64 } on success.' + RESULT_UNKNOWN_NOTE,
     inputSchema: {
       type: 'object',
       required: ['catId', 'catNumber', 'bidSats', 'sellerPaymentAddress', 'feeRate'],

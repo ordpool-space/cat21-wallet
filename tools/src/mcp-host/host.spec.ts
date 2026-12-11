@@ -148,37 +148,119 @@ describe('MCP host request handler', () => {
     });
   });
 
-  it('mutating call times out and surfaces a broadcast-failed denial', async () => {
-    // Drive the real timeout path (host.ts: setTimeout → reject → the `.catch`
-    // that maps to a broadcast-failed denial) with fake timers, so we exercise
-    // it deterministically without waiting the full MUTATION_TIMEOUT_MS and
-    // without changing production. The extension NEVER replies, so only the
-    // timer resolves the pending call.
+  it('tells an agent on every mutating tool what result-unknown means', () => {
+    for (const name of CAT21_MUTATING_TOOLS) {
+      const tool = CAT21_MCP_TOOLS.find(t => t.name === name);
+      expect(tool?.description).toContain(
+        "If the answer has reason result-unknown, the wallet may still carry the request out: check the wallet's transactions before calling again"
+      );
+    }
+  });
+
+  it('mutating call times out and reports result-unknown, never broadcast-failed', async () => {
+    // Drive the real timeout path with fake timers. The extension NEVER replies,
+    // so only the timer ends the call. The wallet's popup can still sign and
+    // broadcast after the host gave up, so the agent must not read the timeout
+    // as a failure and retry: that would mint, transfer or bid twice.
     vi.useFakeTimers();
     try {
       handleExtensionMessage({ type: 'hello' });
-      const corrId = 'timeout-mint';
       const callPromise = handleMcpRequest({
         jsonrpc: '2.0',
-        id: corrId,
+        id: 'timeout-mint',
         method: 'tools/call',
         params: { name: 'cat21_mint', arguments: { mode: 'autonomous' } },
       });
-      // Advance past the module's MUTATION_TIMEOUT_MS (60_000ms default, read at
-      // load with no CAT21_MCP_TIMEOUT_MS set) to fire the pending timer.
+      // Past the module's MUTATION_TIMEOUT_MS (60_000 ms default, read at load
+      // with no CAT21_MCP_TIMEOUT_MS set).
       await vi.advanceTimersByTimeAsync(60_000);
       const res = await callPromise;
       const text = res.result?.content?.[0]?.text;
       expect(typeof text).toBe('string');
       const parsed = JSON.parse(text);
-      // Must be a broadcast-failed denial whose detail names the timeout — a
-      // mutation that drops the `.catch`, changes the reason, or never fires the
-      // timer breaks this (no silent placeholder-green).
       expect(parsed.ok).toBe(false);
-      expect(parsed.value.reason).toBe('broadcast-failed');
+      expect(parsed.value.reason).toBe('result-unknown');
       expect(parsed.value.detail).toMatch(/cat21_mint timed out after \d+ms/);
+      expect(parsed.value.detail).toMatch(/may still carry it out/);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it('a call that never reached the wallet is broadcast-failed, not result-unknown', async () => {
+    // Writing to the extension fails before the request is out: nothing can
+    // have been signed, so the agent may try again.
+    handleExtensionMessage({ type: 'hello' });
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => {
+      throw new Error('EPIPE');
+    });
+    try {
+      const res = await handleMcpRequest({
+        jsonrpc: '2.0',
+        id: 'unsent-mint',
+        method: 'tools/call',
+        params: { name: 'cat21_mint', arguments: { mode: 'autonomous' } },
+      });
+      const parsed = JSON.parse(res.result?.content?.[0]?.text);
+      expect(parsed).toEqual({
+        ok: false,
+        value: { reason: 'broadcast-failed', detail: 'Error: EPIPE' },
+      });
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  it('logs a mutating reply that arrives after the timeout, the outcome the agent checks for', async () => {
+    vi.useFakeTimers();
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      handleExtensionMessage({ type: 'hello' });
+      const callPromise = handleMcpRequest({
+        jsonrpc: '2.0',
+        id: 'late-transfer',
+        method: 'tools/call',
+        params: { name: 'cat21_transfer', arguments: { mode: 'autonomous' } },
+      });
+      await vi.advanceTimersByTimeAsync(60_000);
+      await callPromise;
+      handleExtensionMessage({
+        type: 'cat21_transfer:result',
+        id: 'late-transfer',
+        payload: { ok: true, value: { kind: 'broadcast', txid: 'abc', channel: 'mempool' } },
+      });
+      expect(stderr).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'late result for cat21_transfer id=late-transfer: {"ok":true,"value":{"kind":"broadcast","txid":"abc","channel":"mempool"}}'
+        )
+      );
+    } finally {
+      stderr.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a read-only probe reply for the probe tool', async () => {
+    handleExtensionMessage({ type: 'hello' });
+    handleExtensionMessage({
+      type: 'cat21_ord_status:result',
+      id: 'probe-1',
+      payload: { reachable: true, height: 900_000 },
+    });
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      const res = await handleMcpRequest({
+        jsonrpc: '2.0',
+        id: 'probe-2',
+        method: 'tools/call',
+        params: { name: 'cat21_ord_status' },
+      });
+      expect(JSON.parse(res.result?.content?.[0]?.text)).toEqual({
+        reachable: true,
+        height: 900_000,
+      });
+    } finally {
+      write.mockRestore();
     }
   });
 });

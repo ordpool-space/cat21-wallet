@@ -94,6 +94,14 @@ function handleExtensionMessage(msg: unknown) {
       pending.resolve(m.payload);
       return;
     }
+    // A mutating tool's reply after the host stopped waiting: the agent was
+    // told `result-unknown`, and this is the outcome it was told to check for.
+    // Read-only probes answer through `extensionState` below.
+    const tool = m.type.slice(0, -':result'.length);
+    if (CAT21_MUTATING_TOOLS.some(t => t === tool)) {
+      log(`late result for ${tool} id=${m.id}: ${JSON.stringify(m.payload)}`);
+      return;
+    }
   }
   extensionState.set(m.type, m.payload);
 }
@@ -207,13 +215,30 @@ async function handleMutatingToolCall(
   // trips numbers as numbers, but the pendingMutations key uses string).
   const corrId = String(id);
 
+  // A timeout is not a failure: the request is out, and the wallet's popup can
+  // still sign and broadcast it after the host stopped waiting. The agent gets
+  // `result-unknown` so it checks before retrying, never a failure it would
+  // retry into a second mint, transfer or bid. A request that never left the
+  // host (a failed write) is a failure, `broadcast-failed`.
   const rpcResult = await new Promise<unknown>((resolve, reject) => {
     const timer = setTimeout(() => {
       pendingMutations.delete(corrId);
-      reject(new Error(`${name} timed out after ${MUTATION_TIMEOUT_MS}ms`));
+      resolve({
+        ok: false,
+        value: {
+          reason: 'result-unknown',
+          detail: `${name} timed out after ${MUTATION_TIMEOUT_MS}ms; the wallet may still carry it out. Check the wallet's transactions before trying again.`,
+        },
+      });
     }, MUTATION_TIMEOUT_MS);
     pendingMutations.set(corrId, { resolve, timer });
-    sendToExtension({ id: corrId, type: name, payload: args });
+    try {
+      sendToExtension({ id: corrId, type: name, payload: args });
+    } catch (err) {
+      clearTimeout(timer);
+      pendingMutations.delete(corrId);
+      reject(err);
+    }
   }).catch(err => ({ ok: false, value: { reason: 'broadcast-failed', detail: String(err) } }));
 
   return {
