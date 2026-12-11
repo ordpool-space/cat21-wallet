@@ -191,7 +191,7 @@ Verify before commit: `pnpm format`, `pnpm lint`, `pnpm typecheck`, `pnpm knip`,
 - Disabled (`workflow_dispatch` only, or `disabled_manually`): `extension:publish-extensions.yml`, `web:deploy.yml`, `extension:integration-tests.yml` (needs `EXTENSION_INTEGRATION_TEST_MNEMONIC`), `mobile:code-checks.yml`, `mobile:deploy-production.yml`, `mobile:lingui-checks.yml`, `packages:release-please.yml`, `packages:sanity-studio.yml`, `repo:claude-code-review.yml`, `web:check-security-headers.yml`, `web:integration-tests.yml`, `web:staging-build.yml`. Add any new workflow to one of these buckets and update this section.
 
 ## RPC surface + window providers
-- `window.Cat21Provider` always present (`isCat21:true`, `isLeather:true`, `getProductInfo().name==='CAT-21 wallet'`). `window.LeatherProvider` only when real Leather is absent. `window.btc_providers` (WBIP004) always has a Cat21 entry. Contract: `INTEGRATION-ORDPOOL-SDK.md`.
+- `window.Cat21Provider` always present (`isCat21:true`, `isLeather:true`, `getProductInfo().name==='CAT-21 wallet'`). `window.LeatherProvider` only while real Leather is absent: the slot is configurable, so Leather's own inpage script takes it in either injection order; `window.btc_providers` lists this wallet as "CAT-21 wallet" only. Contract: `INTEGRATION-ORDPOOL-SDK.md`.
 - Handled RPCs: the seven in HARD RULE #6 (`open, getInfo, supportedMethods, getAddresses, signPsbt, signMessage, sendTransfer`). `stx_*` → `METHOD_NOT_FOUND`.
 
 ## Network surfaces

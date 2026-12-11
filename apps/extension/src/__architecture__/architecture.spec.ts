@@ -281,6 +281,15 @@ describe("the wallet's request channels are its own, not Leather's", () => {
     for (const value of Object.values(content)) expect(LEATHER_DOM_EVENTS).not.toContain(value);
   });
 
+  it('the content script shows the Leather notice in the top frame only', () => {
+    // It runs in every frame (all_frames); the notice belongs to the page, and
+    // leather-notice.spec.ts / cat21-leather-notice.spec.ts pin its behaviour.
+    const content = read(join(EXTENSION_ROOT, 'src/content-scripts/content-script.ts'));
+    expect(content).toContain(
+      'if (window.top === window) installLeatherNotice(document, chrome.storage.local);'
+    );
+  });
+
   it('inpage and content script send and listen on DomEventName.request', () => {
     const inpage = read(join(EXTENSION_ROOT, 'src/inpage/inpage.ts'));
     expect(inpage).toContain('new CustomEvent(DomEventName.request, { detail: rpcRequest })');
