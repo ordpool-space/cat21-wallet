@@ -5,7 +5,7 @@ import {
   createRpcErrorResponse,
   sendTransfer,
 } from '@leather.io/rpc';
-import { isUndefined } from '@leather.io/utils';
+import { isDefined, isUndefined } from '@leather.io/utils';
 
 /* HACK -- Cat21: answers only the requesting frame (upstream 2fd3af365, frameId). Upstream
  * a6460b4d answers with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
@@ -81,7 +81,13 @@ export const sendTransferHandler = defineRpcRequestHandler(
       ['requestId', request.id],
     ];
 
+    /* HACK -- Cat21: account 0 is an account like any other, so it is passed
+       on (as signPsbt does). Upstream:
     if (params.account) {
+      requestParams.push(['accountIndex', params.account.toString()]);
+    }
+    */
+    if (isDefined(params.account)) {
       requestParams.push(['accountIndex', params.account.toString()]);
     }
 

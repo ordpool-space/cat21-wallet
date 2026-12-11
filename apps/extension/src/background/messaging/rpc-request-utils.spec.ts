@@ -5,6 +5,7 @@ import { RpcErrorCode, type RpcRequests } from '@leather.io/rpc';
 
 import {
   createConnectingAppMetadataSearchParams,
+  createConnectingAppSearchParamsWithLastKnownAccount,
   getOriginatingFrameFromPort,
   listenForPopupClose,
   sendErrorResponseOnUserPopupClose,
@@ -12,6 +13,7 @@ import {
 } from './rpc-request-utils';
 
 const mocks = vi.hoisted(() => ({
+  getPermissionsByOrigin: vi.fn(),
   sendMessage: vi.fn(),
   addWindowRemovedListener: vi.fn(),
   trackRpcRequestError: vi.fn(),
@@ -23,6 +25,10 @@ vi.mock('./rpc-helpers', () => ({
 
 vi.mock('@background/popup', () => ({
   popup: vi.fn(),
+}));
+
+vi.mock('@shared/permissions/permission.helpers', () => ({
+  getPermissionsByOrigin: mocks.getPermissionsByOrigin,
 }));
 
 const hostname = 'app.example.com';
@@ -170,5 +176,27 @@ describe('rpc-request-utils: answers reach only the requesting frame', () => {
       }),
       { frameId }
     );
+  });
+});
+
+describe('rpc-request-utils: the account a request names', () => {
+  // The app was last connected with account 0; this request names account 3.
+  beforeEach(() => {
+    mocks.getPermissionsByOrigin.mockResolvedValue({ accountIndex: 0, fingerprint: 'abcd1234' });
+  });
+
+  test('keeps the account index a request names over the last connected one', async () => {
+    const { urlParams } = await createConnectingAppSearchParamsWithLastKnownAccount(
+      buildFramePort(),
+      [['accountIndex', '3']]
+    );
+    expect(urlParams.getAll('accountIndex')).toEqual(['3']);
+    expect(urlParams.get('fingerprint')).toBe('abcd1234');
+  });
+
+  test('takes the last connected account when the request names none', async () => {
+    const { urlParams } =
+      await createConnectingAppSearchParamsWithLastKnownAccount(buildFramePort());
+    expect(urlParams.getAll('accountIndex')).toEqual(['0']);
   });
 });

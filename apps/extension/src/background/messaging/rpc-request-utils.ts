@@ -149,7 +149,11 @@ export async function createConnectingAppSearchParamsWithLastKnownAccount(
   if (origin) {
     const appPermissions = await getPermissionsByOrigin(getHostnameFromPort(port));
     if (appPermissions) {
-      urlParams.set('accountIndex', appPermissions.accountIndex.toString());
+      // HACK -- Cat21: an account the request names stays; the last connected
+      // one only fills in (upstream 0acc820215). Upstream:
+      // urlParams.set('accountIndex', appPermissions.accountIndex.toString());
+      if (!urlParams.has('accountIndex'))
+        urlParams.set('accountIndex', appPermissions.accountIndex.toString());
       urlParams.set('fingerprint', appPermissions.fingerprint);
     }
   }
