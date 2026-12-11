@@ -79,25 +79,32 @@ export function replacementFeeRateError(check: ReplacementFeeRateCheck): string 
     return 'This transaction has no single change output to pay a higher fee from.';
   }
   const feeSats = replacementFeeSats(check.replacementVsize, feeRate);
-  // Core's rules: 3 and 4 count the original's fee plus its descendants'; the
-  // rate rule compares against the original's own fee and vsize only.
-  const rules = checkReplacementFee({
+  const highestFeeSats =
+    check.highestRecommendedRate == null
+      ? null
+      : replacementFeeSats(
+          check.replacementVsize,
+          check.highestRecommendedRate * check.maxFeeMultiplier
+        );
+  const replacement = {
     originalFeeSats: check.originalFeeSats,
     descendantFeeSats: check.descendantFeeSats,
     originalVsize: check.originalVsize,
     replacementVsize: check.replacementVsize,
-    replacementFeeSats: feeSats,
-  });
+  };
+  // When Core's minimum is above the limit, no rate passes both: say so, never
+  // "too low" for a fee the limit would then refuse as "too high".
+  const minimumFeeSats = minReplacementFeeSats(replacement);
+  if (highestFeeSats != null && minimumFeeSats > highestFeeSats) {
+    return `This transaction cannot be replaced within the fee limit: replacing it needs at least ${minimumFeeSats} sats, and the limit is ${highestFeeSats} sats (${check.maxFeeMultiplier} times the highest recommended fee rate).`;
+  }
+  // Core's rules: 3 and 4 count the original's fee plus its descendants'; the
+  // rate rule compares against the original's own fee and vsize only.
+  const rules = checkReplacementFee({ ...replacement, replacementFeeSats: feeSats });
   if (!rules.ok) {
     return `This fee is too low to replace the transaction. It needs at least ${rules.minimumFeeSats} sats.`;
   }
-  if (check.highestRecommendedRate != null) {
-    const highestFeeSats = replacementFeeSats(
-      check.replacementVsize,
-      check.highestRecommendedRate * check.maxFeeMultiplier
-    );
-    if (feeSats > highestFeeSats) return 'Fee is too high';
-  }
+  if (highestFeeSats != null && feeSats > highestFeeSats) return 'Fee is too high';
   // The change pays the increase over the original's own fee; the descendants'
   // fees come from their own inputs.
   const changeLeft = check.change.valueSats - (feeSats - check.originalFeeSats);

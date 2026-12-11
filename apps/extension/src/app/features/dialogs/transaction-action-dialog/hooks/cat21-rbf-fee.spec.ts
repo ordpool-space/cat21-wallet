@@ -85,6 +85,23 @@ describe('replacementFeeRateError', () => {
     expect(check(500, { highestRecommendedRate: 10 })).toBeNull();
   });
 
+  it('says when the replacement minimum is above the fee limit, for any rate', () => {
+    // 1 sat/vB highest × 2 over 200 vB caps the fee at 400 sats, below the
+    // 1020 sats Core requires to replace a 1000-sat original. No rate passes
+    // both, so the form says why instead of "too low" or "too high".
+    const highLimit = { highestRecommendedRate: 1, maxFeeMultiplier: 2 };
+    const sentence =
+      'This transaction cannot be replaced within the fee limit: replacing it needs at least 1020 sats, and the limit is 400 sats (2 times the highest recommended fee rate).';
+    expect(check(3, highLimit)).toBe(sentence);
+    expect(check(5.1, highLimit)).toBe(sentence);
+    expect(check(10, highLimit)).toBe(sentence);
+  });
+
+  it('accepts the minimum when the limit equals it exactly', () => {
+    // 5.1 sat/vB highest × 1 over 200 vB is a 1020-sat limit, Core's minimum.
+    expect(check(5.1, { highestRecommendedRate: 5.1, maxFeeMultiplier: 1 })).toBeNull();
+  });
+
   it('rejects a fee whose increase would leave the change output below its dust floor', () => {
     // 30 sat/vB over 200 vB is 6000 sats, an increase of 5000 over the
     // original's 1000: a 5000-sat change would be left with 0, under its 300
