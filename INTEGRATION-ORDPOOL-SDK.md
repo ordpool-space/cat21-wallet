@@ -12,8 +12,8 @@ Two namespaces live on `window` when CAT-21 wallet is installed:
 | Slot | When | Purpose |
 |---|---|---|
 | `window.Cat21Provider` | Always | Canonical CAT-21 wallet provider. Use this. |
-| `window.LeatherProvider` | Only when real Leather is NOT installed | Backwards-compat shim. We do not claim this slot if real Leather is on the page. See "Politeness model" below. |
-| `window.btc_providers[]` | Always | WBIP004 array. CAT-21 wallet pushes a `{ id: 'Cat21Provider', name: 'CAT-21 wallet', ... }` entry. Leather entry only pushed if no other Leather entry exists. |
+| `window.LeatherProvider` | Only when real Leather is NOT installed | Backwards-compat shim for pages that know only Leather. With real Leather installed the slot is Leather's, whichever inpage script runs first. See "Politeness model" below. |
+| `window.btc_providers[]` | Always | WBIP004 array. CAT-21 wallet pushes a `{ id: 'Cat21Provider', name: 'CAT-21 wallet', ... }` entry and no "Leather" entry; real Leather lists itself. |
 
 ### Recommended SDK detection (read this carefully)
 
@@ -40,12 +40,27 @@ We are forked from Leather; we owe upstream the courtesy of not squatting
 on the `LeatherProvider` global if the real binary is on the page. The
 extension implements this in two places:
 
-- `packages/provider/src/index.ts` only calls `Object.defineProperty(
-  window, 'LeatherProvider', ...)` if `typeof window.LeatherProvider ===
-  'undefined'`.
-- `packages/provider/src/add-leather-to-providers.ts` only pushes the
-  Leather WBIP004 entry if no entry with `id === 'LeatherProvider'`
-  exists in `window.btc_providers`.
+- `packages/provider/src/index.ts` defines `window.LeatherProvider` only if
+  it is undefined, and with `configurable: true`. Both extensions inject
+  their inpage script at document_start in an order Chrome does not fix:
+  when Leather's runs first the slot is taken and we leave it; when ours
+  runs first, Leather's own `Object.defineProperty` (which has no
+  `configurable`) replaces ours. Either way the slot is Leather's
+  (`packages/provider/src/inpage-slots.spec.ts`, both orders).
+- `packages/provider/src/add-leather-to-providers.ts` pushes only the
+  `Cat21Provider` entry to `window.btc_providers`, never a "Leather" one.
+
+Three gaps stay:
+
+- A page that reads `window.LeatherProvider` after our script and before
+  Leather's keeps our provider object (`getProductInfo().name === 'CAT-21
+  wallet'`, `isCat21: true`).
+- When our script runs first, Leather's slot stays configurable after
+  Leather takes it (its descriptor names no `configurable`, so ours stays),
+  so a later script could take it from Leather again. Leather alone would
+  lock it.
+- The deprecated `window.btc` object goes to whichever script runs first:
+  ours and Leather's both set it only when it is undefined.
 
 The same logic guards `window.StacksProvider` and `window.HiroWalletProvider`
 since CAT-21 wallet doesn't ship a Stacks surface anyway.

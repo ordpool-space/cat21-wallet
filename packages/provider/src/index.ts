@@ -127,10 +127,12 @@ export function initInpageProvider({ onDispatch, env }: initInpageProviderArgs) 
    * but the @leather.io/provider package still injects these because
    * upstream Leather supports Stacks. We never claim either if real
    * Leather (or any other StacksProvider-aware extension) is already
-   * present on the page. */
+   * present on the page, and claim them configurable, so Leather's own
+   * defineProperty replaces ours when its inpage script runs after ours. */
   if (typeof (window as any).StacksProvider === 'undefined') {
     try {
       Object.defineProperty(window, 'StacksProvider', {
+        configurable: true,
         get: () => warnAboutDeprecatedProvider(provider),
         // eslint-disable-next-line @typescript-eslint/no-empty-function
         set: () => {},
@@ -144,6 +146,7 @@ export function initInpageProvider({ onDispatch, env }: initInpageProviderArgs) 
   if (typeof (window as any).HiroWalletProvider === 'undefined') {
     try {
       Object.defineProperty(window, 'HiroWalletProvider', {
+        configurable: true,
         get: () => warnAboutDeprecatedProvider(provider),
         // eslint-disable-next-line @typescript-eslint/no-empty-function
         set: () => {},
@@ -163,7 +166,7 @@ export function initInpageProvider({ onDispatch, env }: initInpageProviderArgs) 
    *     and dapps that look up `LeatherProvider` reach the actual Leather
    *     binary, not us. This is the same coexistence model real wallets
    *     use among each other (see Xverse, Unisat, OKX) and respects the
-   *     fact that this codebase is a Leather fork — we owe upstream the
+   *     fact that this codebase is a Leather fork: we owe upstream the
    *     courtesy of not squatting on their identity. */
   const win = window as unknown as Window & {
     LeatherProvider?: unknown;
@@ -181,9 +184,14 @@ export function initInpageProvider({ onDispatch, env }: initInpageProviderArgs) 
     console.warn('Unable to set Cat21Provider');
   }
 
+  /* HACK -- Cat21: the slot is ours only while real Leather is absent. It is
+     configurable, so Leather's own defineProperty, which comes without
+     `configurable`, replaces it when Leather's inpage script runs after ours;
+     when Leather's runs first, the slot is taken and we leave it. */
   if (typeof win.LeatherProvider === 'undefined') {
     try {
       Object.defineProperty(win, 'LeatherProvider', {
+        configurable: true,
         get: () => provider,
         // eslint-disable-next-line @typescript-eslint/no-empty-function
         set: () => {},

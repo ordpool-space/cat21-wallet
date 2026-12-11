@@ -12,6 +12,8 @@ interface WalletProvider {
   methods?: string[];
 }
 
+/* HACK -- Cat21: this wallet adds no "Leather" entry (`addLeatherToProviders`
+   below); the upstream entry stays here for the upstream sync. Upstream:
 const LEATHER_PROVIDER: WalletProvider = {
   id: 'LeatherProvider',
   name: 'Leather',
@@ -43,6 +45,7 @@ const LEATHER_PROVIDER: WalletProvider = {
     // Better to import a type than a variable from @leather.io/rpc to save a lot of space in the injected provider script
   ] satisfies RpcMethodNames[],
 };
+*/
 
 /* HACK -- Cat21: dedicated Cat21Provider entry per WBIP004. Always added
  * to btc_providers regardless of whether Leather is present. methods list
@@ -67,15 +70,9 @@ const CAT21_PROVIDER: WalletProvider = {
 };
 
 /**
- * Registers Cat21 (and Leather, if no other Leather is present) in the
- * `window.btc_providers` discovery array per WBIP004.
- *
- * Politeness rules:
- *
- *   - Cat21 entry is always pushed (no other extension uses this id).
- *   - Leather entry is pushed ONLY if no other entry with `id ===
- *     'LeatherProvider'` is already in the array. If real Leather already
- *     advertised itself, we defer to it.
+ * Registers the CAT-21 wallet in the `window.btc_providers` discovery array per
+ * WBIP004, once (no other extension uses the id `Cat21Provider`). It adds no
+ * "Leather" entry: real Leather lists itself.
  *
  * https://wbips.netlify.app/wbips/WBIP004
  */
@@ -84,9 +81,14 @@ export function addLeatherToProviders() {
 
   if (!win.btc_providers) win.btc_providers = [];
 
-  const hasLeather = win.btc_providers.some(p => p.id === 'LeatherProvider');
   const hasCat21 = win.btc_providers.some(p => p.id === 'Cat21Provider');
 
   if (!hasCat21) win.btc_providers.push(CAT21_PROVIDER);
+  /* HACK -- Cat21: no "Leather" entry: this wallet is listed as "CAT-21
+     wallet" only. A Leather entry of ours would point a wallet picker at
+     `window.LeatherProvider`, which is Leather's own once Leather is
+     installed, and would name this wallet "Leather" when it is not. Upstream:
+  const hasLeather = win.btc_providers.some(p => p.id === 'LeatherProvider');
   if (!hasLeather) win.btc_providers.push(LEATHER_PROVIDER);
+  */
 }
