@@ -72,6 +72,26 @@ function loadStubs(): Map<string, LiveNetStub> {
 
 const STUBS = loadStubs();
 
+/** The hosts of the test environment: this machine. */
+const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+
+/**
+ * Chromium launch arguments that let no host but loopback resolve. A route
+ * answers or aborts a request before its host is resolved, so the stubs and a
+ * spec's routes keep working; a request no route takes, and a WebSocket,
+ * which no route sees, cannot leave this machine. The second line of defence
+ * behind the guard below and the fixture's checks.
+ */
+export const browserLockArgs = [
+  '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE 127.0.0.2, EXCLUDE ::1',
+];
+
+/** True when `url` points outside this machine (a loopback address is inside). */
+export function isOutsideTestEnvironment(url: URL): boolean {
+  if (LOOPBACK_HOSTS.includes(url.hostname)) return false;
+  return !/^127\.\d+\.\d+\.\d+$/.test(url.hostname);
+}
+
 function isRemoteHttp(url: URL): boolean {
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
   return !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);

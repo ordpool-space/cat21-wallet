@@ -8,9 +8,15 @@ import { SettingsPage } from '@tests/page-object-models/settings.page';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { monitorSocketLogKey } from '@shared/monitor-socket-log';
 import { stacksRefusalsKey, stacksSwitchedOffLogPrefix } from '@shared/stacks-switched-off';
 
-import { installLiveNetStubs, liveNetKey } from './live-net-stubs';
+import {
+  browserLockArgs,
+  installLiveNetStubs,
+  isOutsideTestEnvironment,
+  liveNetKey,
+} from './live-net-stubs';
 
 interface TestFixtures {
   context: BrowserContext;
@@ -53,7 +59,21 @@ export const test = base.extend<TestFixtures>({
         `--disable-extensions-except=${pathToExtension}`,
         `--load-extension=${pathToExtension}`,
         ...(overrideExe ? [] : ['--use-gl=egl']),
+        // HACK -- Cat21: no host but loopback resolves (live-net-stubs.ts).
+        ...browserLockArgs,
       ],
+    });
+    /* HACK -- Cat21: notifications start off. With them on, the service
+       worker's transaction monitor opens a WebSocket for the wallet's
+       addresses as soon as they exist, which no route sees; a test of the
+       monitor turns them on itself. Written before any page of the wallet
+       loads; `persist:root` merges over the defaults (redux-persist
+       autoMergeLevel2), so only this setting changes. */
+    let [extensionWorker] = context.serviceWorkers();
+    if (!extensionWorker) extensionWorker = await context.waitForEvent('serviceworker');
+    await extensionWorker.evaluate(state => chrome.storage.local.set({ 'persist:root': state }), {
+      settings: { isNotificationsEnabled: false },
+      _persist: { version: 3, rehydrated: true },
     });
     /* HACK -- Cat21: live-network guard (audit T11). HQ: no test talks to a
        real system. `installLiveNetStubs` answers every non-local request no
@@ -112,8 +132,33 @@ export const test = base.extend<TestFixtures>({
     // out and restarted starts a fresh list, so this reads what the current
     // instance refused; its page-side twin is the console listener above.
     const workerErrors: string[] = [];
+    // HACK -- Cat21: what the transaction monitor's socket list says (below).
+    const outsideSockets = new Set<string>();
+    const monitorErrors: string[] = [];
     for (const worker of context.serviceWorkers()) {
       if (!worker.url().startsWith('chrome-extension://')) continue;
+      /* HACK -- Cat21: every WebSocket the transaction monitor tried
+         (src/shared/monitor-socket-log.ts). One outside this machine fails
+         the test, a failed attempt included. */
+      let sockets: unknown;
+      try {
+        sockets = await worker.evaluate(key => Reflect.get(globalThis, key), monitorSocketLogKey);
+      } catch (error) {
+        monitorErrors.push(
+          `the service worker ${worker.url()} stopped before its monitor socket list was read: ${String(error)}`
+        );
+      }
+      if (Array.isArray(sockets)) {
+        for (const socket of sockets) {
+          const url = String(socket);
+          // An unreadable URL is not known to be inside, so it counts as outside.
+          if (!URL.canParse(url) || isOutsideTestEnvironment(new URL(url))) outsideSockets.add(url);
+        }
+      } else if (monitorErrors.length === 0) {
+        monitorErrors.push(
+          `the service worker ${worker.url()} has no transaction monitor socket list (${monitorSocketLogKey} missing)`
+        );
+      }
       try {
         const recorded: unknown = await worker.evaluate(
           key => Reflect.get(globalThis, key),
@@ -151,6 +196,16 @@ export const test = base.extend<TestFixtures>({
         `This test reached the network outside the stubs (tests/fixtures/live-net-stubs.ts). ` +
           `Live: ${JSON.stringify(live)}. Unstubbed (aborted): ${JSON.stringify(unstubbed)}.`
       );
+    }
+    // HACK -- Cat21: the transaction monitor's socket list (above).
+    if (outsideSockets.size > 0) {
+      throw new Error(
+        `The transaction monitor tried a WebSocket outside the test environment: ` +
+          JSON.stringify([...outsideSockets].sort())
+      );
+    }
+    if (monitorErrors.length > 0) {
+      throw new Error(`Transaction monitor socket check: ${monitorErrors.join('; ')}.`);
     }
     if (workerErrors.length > 0) {
       throw new Error(`Stacks switch-off check: ${workerErrors.join('; ')}.`);
