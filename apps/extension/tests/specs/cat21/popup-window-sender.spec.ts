@@ -33,21 +33,20 @@ test('accepts the sender Chrome reports for a wallet page in a popup window', as
     });
   });
 
-  // The probe's own URL marks its window: on a fresh profile the wallet can
-  // open other pages of its own (onboarding), which `waitForEvent('page')`
-  // could catch instead.
+  // The probe's own URL marks its window. The message goes out from an init
+  // script at the start of the document: the wallet app can close a window it
+  // was not asked to show (closeWindow), and in CI it does so before a later
+  // page.evaluate could run.
   const probeUrl = `chrome-extension://${extensionId}/index.html?senderProbe=1#/`;
+  await context.addInitScript(() => {
+    if (location.search.includes('senderProbe=1')) {
+      void chrome.runtime.sendMessage({ senderProbe: true });
+    }
+  });
   await worker.evaluate(
     url => chrome.windows.create({ url, type: 'popup', width: 400, height: 600 }),
     probeUrl
   );
-  await expect
-    .poll(() => context.pages().some(p => p.url().startsWith(probeUrl.split('#')[0])))
-    .toBe(true);
-  const page = context.pages().find(p => p.url().startsWith(probeUrl.split('#')[0]));
-  if (!page) throw new Error('the probe window did not open');
-  await page.waitForLoadState('domcontentloaded');
-  await page.evaluate(() => chrome.runtime.sendMessage({ senderProbe: true }));
 
   await expect
     .poll(() => worker.evaluate(() => Reflect.get(globalThis, 'cat21SenderProbe')))
