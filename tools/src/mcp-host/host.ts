@@ -44,8 +44,16 @@ let extensionConnected = false;
  */
 const pendingMutations = new Map<
   string,
-  { resolve: (payload: unknown) => void; timer: NodeJS.Timeout }
+  { name: Cat21MutatingTool; resolve: (payload: unknown) => void; timer: NodeJS.Timeout }
 >();
+
+/**
+ * Ids of mutating calls that timed out and whose answer has not arrived. The
+ * wallet can still answer one of them, and a new call under the same id would
+ * take that late answer as its own, so the id stays taken until the late
+ * answer is in or the connection closes.
+ */
+const awaitingLateAnswer = new Set<string>();
 
 /**
  * Per-call ceiling for mutating-tool round-trips. The wallet may pop a
@@ -71,6 +79,34 @@ process.stdin.on('data', (chunk: Buffer) => {
   }
 });
 
+// Chrome closes the host's stdin when the extension's port goes away.
+process.stdin.on('end', handleExtensionDisconnect);
+process.stdin.on('close', handleExtensionDisconnect);
+
+// A write to a closed pipe fails as an asynchronous 'error' event, never as a
+// throw from write(), and an unhandled 'error' event ends the process.
+process.stdout.on('error', (err: Error) => {
+  log(`stdout error: ${String(err)}`);
+  handleExtensionDisconnect();
+});
+
+/**
+ * The extension is gone. Every mutating call in flight was sent, so the wallet
+ * may still carry it out: each gets `result-unknown` now instead of after its
+ * timeout. Later calls get "extension not connected".
+ */
+function handleExtensionDisconnect() {
+  extensionConnected = false;
+  awaitingLateAnswer.clear();
+  for (const [corrId, pending] of pendingMutations) {
+    clearTimeout(pending.timer);
+    pendingMutations.delete(corrId);
+    pending.resolve(
+      resultUnknown(`${pending.name}: the connection closed before the wallet's answer`)
+    );
+  }
+}
+
 function sendToExtension(message: unknown) {
   process.stdout.write(encodeNmhMessage(message));
 }
@@ -88,7 +124,9 @@ function handleExtensionMessage(msg: unknown) {
   // the pending promise so handleMutatingToolCall can return.
   if (typeof m.id === 'string' && m.type.endsWith(':result')) {
     const pending = pendingMutations.get(m.id);
-    if (pending) {
+    // Probes share the MCP id space, so only the pending tool's own answer
+    // settles it.
+    if (pending && m.type === `${pending.name}:result`) {
       clearTimeout(pending.timer);
       pendingMutations.delete(m.id);
       pending.resolve(m.payload);
@@ -99,6 +137,7 @@ function handleExtensionMessage(msg: unknown) {
     // Read-only probes answer through `extensionState` below.
     const tool = m.type.slice(0, -':result'.length);
     if (CAT21_MUTATING_TOOLS.some(t => t === tool)) {
+      awaitingLateAnswer.delete(m.id);
       log(`late result for ${tool} id=${m.id}: ${JSON.stringify(m.payload)}`);
       return;
     }
@@ -215,23 +254,29 @@ async function handleMutatingToolCall(
   // trips numbers as numbers, but the pendingMutations key uses string).
   const corrId = String(id);
 
+  // JSON-RPC ids are unique among requests in flight. The wallet's answer
+  // carries only the id, so a reused one would settle the wrong call.
+  if (pendingMutations.has(corrId) || awaitingLateAnswer.has(corrId)) {
+    return jsonRpcError(
+      id,
+      -32600,
+      `request id ${corrId} is still waiting for the wallet; use a new id`
+    );
+  }
+
   // A timeout is not a failure: the request is out, and the wallet's popup can
   // still sign and broadcast it after the host stopped waiting. The agent gets
   // `result-unknown` so it checks before retrying, never a failure it would
   // retry into a second mint, transfer or bid. A request that never left the
-  // host (a failed write) is a failure, `broadcast-failed`.
+  // host (it cannot be encoded, over Chrome's message ceiling) is a failure,
+  // `broadcast-failed`.
   const rpcResult = await new Promise<unknown>((resolve, reject) => {
     const timer = setTimeout(() => {
       pendingMutations.delete(corrId);
-      resolve({
-        ok: false,
-        value: {
-          reason: 'result-unknown',
-          detail: `${name} timed out after ${MUTATION_TIMEOUT_MS}ms; the wallet may still carry it out. Check the wallet's transactions before trying again.`,
-        },
-      });
+      awaitingLateAnswer.add(corrId);
+      resolve(resultUnknown(`${name} timed out after ${MUTATION_TIMEOUT_MS}ms`));
     }, MUTATION_TIMEOUT_MS);
-    pendingMutations.set(corrId, { resolve, timer });
+    pendingMutations.set(corrId, { name, resolve, timer });
     try {
       sendToExtension({ id: corrId, type: name, payload: args });
     } catch (err) {
@@ -246,6 +291,17 @@ async function handleMutatingToolCall(
     id,
     result: {
       content: [{ type: 'text', text: JSON.stringify(rpcResult) }],
+    },
+  };
+}
+
+/** The request is out and its answer did not come: the agent checks before retrying. */
+function resultUnknown(cause: string) {
+  return {
+    ok: false,
+    value: {
+      reason: 'result-unknown',
+      detail: `${cause}; the wallet may still carry it out. Check the wallet's transactions before trying again.`,
     },
   };
 }

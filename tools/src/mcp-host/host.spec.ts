@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { handleExtensionMessage, handleMcpRequest } from './host.js';
-import { CAT21_MCP_TOOLS, CAT21_MUTATING_TOOLS } from './protocol.js';
+import { CAT21_MCP_TOOLS, CAT21_MUTATING_TOOLS, NMH_MAX_MESSAGE_BYTES } from './protocol.js';
 
 describe('MCP host request handler', () => {
   it('lists the v1 tool surface', async () => {
@@ -259,6 +259,246 @@ describe('MCP host request handler', () => {
         reachable: true,
         height: 900_000,
       });
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  it('refuses a mutating call whose id is still in flight, and the first call keeps its answer', async () => {
+    // JSON-RPC ids are unique among requests in flight. A reused id would let
+    // the wallet's one answer settle the wrong call, so the second call is
+    // refused before anything reaches the wallet.
+    handleExtensionMessage({ type: 'hello' });
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      const first = handleMcpRequest({
+        jsonrpc: '2.0',
+        id: 'dup-mint',
+        method: 'tools/call',
+        params: { name: 'cat21_mint', arguments: { mode: 'autonomous' } },
+      });
+      await Promise.resolve();
+      const writesBefore = write.mock.calls.length;
+      const second = await handleMcpRequest({
+        jsonrpc: '2.0',
+        id: 'dup-mint',
+        method: 'tools/call',
+        params: { name: 'cat21_mint', arguments: { mode: 'autonomous' } },
+      });
+      expect(second.error).toEqual({
+        code: -32600,
+        message: 'request id dup-mint is still waiting for the wallet; use a new id',
+      });
+      expect(write.mock.calls.length).toBe(writesBefore);
+      handleExtensionMessage({
+        type: 'cat21_mint:result',
+        id: 'dup-mint',
+        payload: { ok: true, value: { kind: 'broadcast', txid: 'first', channel: 'mempool' } },
+      });
+      expect(JSON.parse((await first).result?.content?.[0]?.text)).toEqual({
+        ok: true,
+        value: { kind: 'broadcast', txid: 'first', channel: 'mempool' },
+      });
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  it('refuses to reuse the id of a timed-out call until its late answer arrives', async () => {
+    // After a timeout the wallet can still answer. A new call under the same id
+    // would take that late answer as its own, so the id stays taken until the
+    // late answer is in.
+    vi.useFakeTimers();
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      handleExtensionMessage({ type: 'hello' });
+      const timedOut = handleMcpRequest({
+        jsonrpc: '2.0',
+        id: 'reuse-transfer',
+        method: 'tools/call',
+        params: { name: 'cat21_transfer', arguments: { mode: 'autonomous' } },
+      });
+      await vi.advanceTimersByTimeAsync(60_000);
+      await timedOut;
+      const reused = await handleMcpRequest({
+        jsonrpc: '2.0',
+        id: 'reuse-transfer',
+        method: 'tools/call',
+        params: { name: 'cat21_transfer', arguments: { mode: 'autonomous' } },
+      });
+      expect(reused.error?.code).toBe(-32600);
+      handleExtensionMessage({
+        type: 'cat21_transfer:result',
+        id: 'reuse-transfer',
+        payload: { ok: true, value: { kind: 'broadcast', txid: 'late', channel: 'mempool' } },
+      });
+      const fresh = handleMcpRequest({
+        jsonrpc: '2.0',
+        id: 'reuse-transfer',
+        method: 'tools/call',
+        params: { name: 'cat21_transfer', arguments: { mode: 'autonomous' } },
+      });
+      await Promise.resolve();
+      handleExtensionMessage({
+        type: 'cat21_transfer:result',
+        id: 'reuse-transfer',
+        payload: { ok: false, value: { reason: 'policy-denied', detail: 'fresh' } },
+      });
+      expect(JSON.parse((await fresh).result?.content?.[0]?.text)).toEqual({
+        ok: false,
+        value: { reason: 'policy-denied', detail: 'fresh' },
+      });
+    } finally {
+      stderr.mockRestore();
+      write.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('answers a call in flight with result-unknown when the extension closes stdin, then reports it disconnected', async () => {
+    // Chrome closes the host's stdin when the port goes away. The request is
+    // out, so the wallet may still carry it out: result-unknown, at once
+    // instead of after the timeout. Later calls learn the extension is gone.
+    handleExtensionMessage({ type: 'hello' });
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      const inFlight = handleMcpRequest({
+        jsonrpc: '2.0',
+        id: 'closed-mint',
+        method: 'tools/call',
+        params: { name: 'cat21_mint', arguments: { mode: 'autonomous' } },
+      });
+      await Promise.resolve();
+      process.stdin.emit('end');
+      const parsed = JSON.parse((await inFlight).result?.content?.[0]?.text);
+      expect(parsed).toEqual({
+        ok: false,
+        value: {
+          reason: 'result-unknown',
+          detail:
+            "cat21_mint: the connection closed before the wallet's answer; the wallet may still carry it out. Check the wallet's transactions before trying again.",
+        },
+      });
+      const status = await handleMcpRequest({
+        jsonrpc: '2.0',
+        id: 'closed-status',
+        method: 'tools/call',
+        params: { name: 'wallet_status' },
+      });
+      expect(JSON.parse(status.result?.content?.[0]?.text)).toEqual({ extensionConnected: false });
+      const next = await handleMcpRequest({
+        jsonrpc: '2.0',
+        id: 'closed-next',
+        method: 'tools/call',
+        params: { name: 'cat21_mint', arguments: { mode: 'autonomous' } },
+      });
+      expect(next.error).toEqual({ code: -32603, message: 'extension not connected' });
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  it('survives a broken stdout pipe: logs it and answers the call in flight with result-unknown', async () => {
+    // Node reports a write to a closed pipe as an asynchronous 'error' event,
+    // never as a throw from write(). Unhandled, that event ends the process.
+    handleExtensionMessage({ type: 'hello' });
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      const inFlight = handleMcpRequest({
+        jsonrpc: '2.0',
+        id: 'epipe-buy',
+        method: 'tools/call',
+        params: { name: 'cat21_buy', arguments: { mode: 'autonomous' } },
+      });
+      await Promise.resolve();
+      process.stdout.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
+      const parsed = JSON.parse((await inFlight).result?.content?.[0]?.text);
+      expect(parsed.value.reason).toBe('result-unknown');
+      expect(parsed.value.detail).toContain('cat21_buy: the connection closed');
+      expect(stderr).toHaveBeenCalledWith(
+        expect.stringContaining('stdout error: Error: write EPIPE')
+      );
+    } finally {
+      stderr.mockRestore();
+      write.mockRestore();
+    }
+  });
+
+  it('answers a call in flight when stdin closes without an end event', async () => {
+    handleExtensionMessage({ type: 'hello' });
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      const inFlight = handleMcpRequest({
+        jsonrpc: '2.0',
+        id: 'close-accept',
+        method: 'tools/call',
+        params: { name: 'cat21_accept_offer', arguments: { mode: 'autonomous' } },
+      });
+      await Promise.resolve();
+      process.stdin.emit('close');
+      const parsed = JSON.parse((await inFlight).result?.content?.[0]?.text);
+      expect(parsed.value.reason).toBe('result-unknown');
+      expect(parsed.value.detail).toContain('cat21_accept_offer: the connection closed');
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  it("settles a mutating call only with its own tool's answer, never a probe reply under the same id", async () => {
+    // Probes and mutating calls share the MCP id space. A probe reply under a
+    // mint's id must not settle the mint: the agent would get no ok and no
+    // result-unknown and could retry into a second mint.
+    handleExtensionMessage({ type: 'hello' });
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      const mint = handleMcpRequest({
+        jsonrpc: '2.0',
+        id: 'shared-7',
+        method: 'tools/call',
+        params: { name: 'cat21_mint', arguments: { mode: 'autonomous' } },
+      });
+      await Promise.resolve();
+      handleExtensionMessage({
+        type: 'cat21_ord_status:result',
+        id: 'shared-7',
+        payload: { reachable: true, height: 900_001 },
+      });
+      handleExtensionMessage({
+        type: 'cat21_mint:result',
+        id: 'shared-7',
+        payload: { ok: true, value: { kind: 'broadcast', txid: 'own', channel: 'mempool' } },
+      });
+      expect(JSON.parse((await mint).result?.content?.[0]?.text)).toEqual({
+        ok: true,
+        value: { kind: 'broadcast', txid: 'own', channel: 'mempool' },
+      });
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  it('a request too large to encode never leaves the host and is broadcast-failed', async () => {
+    // Chrome's message ceiling is NMH_MAX_MESSAGE_BYTES; encoding a larger
+    // request throws before any byte is written, so nothing can be signed.
+    handleExtensionMessage({ type: 'hello' });
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      const res = await handleMcpRequest({
+        jsonrpc: '2.0',
+        id: 'oversize-accept',
+        method: 'tools/call',
+        params: {
+          name: 'cat21_accept_offer',
+          arguments: { offerPsbt: 'a'.repeat(NMH_MAX_MESSAGE_BYTES), mode: 'autonomous' },
+        },
+      });
+      const parsed = JSON.parse(res.result?.content?.[0]?.text);
+      expect(parsed.ok).toBe(false);
+      expect(parsed.value.reason).toBe('broadcast-failed');
+      expect(parsed.value.detail).toContain('NMH message exceeds Chrome limit');
+      expect(write).not.toHaveBeenCalled();
     } finally {
       write.mockRestore();
     }
