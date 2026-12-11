@@ -1,9 +1,9 @@
 {
   "match": "template",
   "method": "GET",
-  "url": "https://leather.mempool.space/api/address/<btc-address>",
-  "source": "curl of https://leather.mempool.space/api/address/bc1qgs6970w2qck8ghxjyh6794t9k94vhy0fwthlq7 (a random, never-used P2WPKH address), the request the restore lookup makes for each account address",
-  "capturedAt": "2026-11-28T09:20:49Z",
+  "url": "https://api.ordpool.space/api/address/<btc-address>",
+  "source": "curl of https://api.ordpool.space/api/address/bc1qgs6970w2qck8ghxjyh6794t9k94vhy0fwthlq7 (a random, never-used P2WPKH address) from the maintainer's workstation, request header Origin: chrome-extension://nbooeiaddbkoiekkahgekialhahgpboe; the request the restore lookup makes for each account address",
+  "capturedAt": "2026-12-11T13:15:04Z",
   "status": 200,
   "contentType": "application/json",
   "bodyEncoding": "utf8",

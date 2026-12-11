@@ -14,9 +14,17 @@ export const HIRO_API_BASE_URL_TESTNET_EXTENDED = 'https://api.testnet.hiro.so/e
    of the wallet's BTC price and mainnet fee rates. One constant, so a host
    change is one line. */
 export const ORDPOOL_API_URL = 'https://api.ordpool.space';
-export const BITCOIN_API_BASE_URL_MAINNET = 'https://leather.mempool.space/api';
-export const BITCOIN_API_BASE_URL_TESTNET3 = 'https://leather.mempool.space/testnet/api';
-export const BITCOIN_API_BASE_URL_TESTNET4 = 'https://leather.mempool.space/testnet4/api';
+/* HACK -- Cat21: the Bitcoin API (REST and broadcast) is ordpool's on
+   mainnet and mempool.space's public paths on the test networks, never
+   Leather's own mempool instance. The upstream lines below write that host as
+   <leather-mempool-host>, because the host is banned in this repo. Upstream:
+export const BITCOIN_API_BASE_URL_MAINNET = 'https://<leather-mempool-host>/api';
+export const BITCOIN_API_BASE_URL_TESTNET3 = 'https://<leather-mempool-host>/testnet/api';
+export const BITCOIN_API_BASE_URL_TESTNET4 = 'https://<leather-mempool-host>/testnet4/api';
+*/
+export const BITCOIN_API_BASE_URL_MAINNET = `${ORDPOOL_API_URL}/api`;
+export const BITCOIN_API_BASE_URL_TESTNET3 = 'https://mempool.space/testnet/api';
+export const BITCOIN_API_BASE_URL_TESTNET4 = 'https://mempool.space/testnet4/api';
 export const BITCOIN_API_BASE_URL_SIGNET = 'https://mempool.space/signet/api';
 
 export const BNS_V2_API_BASE_URL = 'https://api.bnsv2.com';

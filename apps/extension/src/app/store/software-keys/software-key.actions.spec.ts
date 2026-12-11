@@ -44,7 +44,7 @@ vi.mock('../in-memory-key/in-memory-key.selectors', async importOriginal => ({
 // BIP-39 reference mnemonic (the all-"abandon" test vector).
 const MNEMONIC =
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
-const BITCOIN_API = 'https://leather.mempool.space/api';
+const BITCOIN_API = 'https://api.ordpool.space/api';
 
 function nativeSegwitAddress(index: number) {
   return getNativeSegwitMainnetAddressFromMnemonic(MNEMONIC)(index).address ?? '';

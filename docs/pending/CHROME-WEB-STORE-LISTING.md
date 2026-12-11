@@ -61,8 +61,11 @@ What it touches on the network:
   receives your account's extended-public-key descriptor (all addresses
   of the account) for balances and transaction history, plus a random
   per-start client id
-- Leather's mempool instance at https://leather.mempool.space for
-  broadcast and transaction status
+- ordpool's API at https://api.ordpool.space for broadcast and
+  transaction status on mainnet, mempool.space's public test-network
+  APIs on the test networks
+- Leather's mempool instance for the notifications' WebSocket (your
+  mainnet addresses, while notifications are on)
 - Marathon Slipstream for CAT-21 transactions too large for standard
   relay (routed there by size)
 - No remote configuration: the wallet's settings are built into it, so

@@ -219,7 +219,7 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
       validateBuyOfferPsbt: validateBuyOfferPsbtWithSdk,
       // Wallet-routed broadcast via Leather's existing
       // `transactionsApi.broadcastTransaction` (the network's bitcoin API,
-      // `BITCOIN_API_BASE_URL_MAINNET` = leather.mempool.space on
+      // `BITCOIN_API_BASE_URL_MAINNET` = api.ordpool.space on
       // mainnet). Channel-decision delegated to the
       // SDK's `broadcastCat21` so oversize CAT-21 txs route to
       // Slipstream automatically.

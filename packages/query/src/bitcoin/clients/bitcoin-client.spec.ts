@@ -29,8 +29,9 @@ describe('broadcastTransaction', () => {
 
 /* HACK -- Cat21: the transaction count the restore lookup reads. */
 describe('getAddressTransactionCount', () => {
-  // leather.mempool.space/api/address/<a> for the BIP84 reference address of
-  // the all-"abandon" mnemonic, fetched 2026-11-28: 180 transactions, every
+  // Esplora's /api/address/<a> for the BIP84 reference address of the
+  // all-"abandon" mnemonic, fetched from Leather's mempool instance
+  // 2026-11-28: 180 transactions, every
   // output spent, so it has history and no coins.
   const USED_ADDRESS = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
   const USED_ADDRESS_STATS = {

@@ -28,7 +28,7 @@ const STACKS_URLS = [
 ];
 
 const BITCOIN_URLS = [
-  'https://leather.mempool.space/api/v1/prices',
+  'https://api.ordpool.space/api/v1/prices',
   'https://ord.cat21.space/address/bc1q530dz4h80kwlzywlhx2qn0k6vdtftd93c499yq',
   'https://api.leather.io/v1/app-config',
   // Suffix match on a label boundary only: these merely end in the same letters.

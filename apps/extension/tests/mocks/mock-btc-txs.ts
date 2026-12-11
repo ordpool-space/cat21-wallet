@@ -1,3 +1,5 @@
+// HACK -- Cat21: the mainnet Bitcoin API is api.ordpool.space
+// (BITCOIN_API_BASE_URL_MAINNET), so the routes match that host.
 import type { Page } from '@playwright/test';
 
 import type { BitcoinTx } from '@leather.io/models';
@@ -437,25 +439,25 @@ export const mockPendingInboundBtcTx: BitcoinTx = {
 };
 
 export async function mockPendingBitcoinTransactions(page: Page, txs: BitcoinTx[]) {
-  await page.unroute('**/leather.mempool.space/api/address/*/txs');
+  await page.unroute('**/api.ordpool.space/api/address/*/txs');
 
-  await page.route('**/leather.mempool.space/api/address/*/txs', route =>
+  await page.route('**/api.ordpool.space/api/address/*/txs', route =>
     route.fulfill({ json: [] })
   );
 
   await page.route(
-    `**/leather.mempool.space/api/address/${TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS}/txs`,
+    `**/api.ordpool.space/api/address/${TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS}/txs`,
     route => route.fulfill({ json: txs })
   );
 
   await page.route(
-    `**/leather.mempool.space/api/address/${TEST_ACCOUNT_1_TAPROOT_ADDRESS}/txs`,
+    `**/api.ordpool.space/api/address/${TEST_ACCOUNT_1_TAPROOT_ADDRESS}/txs`,
     route => route.fulfill({ json: txs })
   );
 }
 
 export async function mockBitcoinMainnetBroadcast(page: Page) {
-  await page.route('**/leather.mempool.space/api/tx', route =>
+  await page.route('**/api.ordpool.space/api/tx', route =>
     route.fulfill({
       body: 'aabb1122334455667788990011223344aabb1122334455667788990011223344',
     })
