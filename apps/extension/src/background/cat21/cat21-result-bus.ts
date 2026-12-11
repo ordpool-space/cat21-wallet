@@ -75,17 +75,33 @@ interface RuntimeOnMessageLike {
  *   from one of OUR own extension pages via `chrome.runtime.sendMessage`,
  *   this equals `chrome.runtime.id`. For a message sent from a
  *   *different* extension, this is that other extension's id.
- * - `tab`: defined ONLY when the sender is a content script running
- *   in a tab. Our popup is an extension page (not a content script),
- *   so a legitimate cat21-result-bus message has `tab === undefined`.
+ * - `tab`: set for a sender in a tab, which includes OUR page in a
+ *   `chrome.windows.create` popup window (popup-window-sender.spec.ts
+ *   records it in a real browser), so it cannot tell our page from a
+ *   content script.
  * - `url`: the sender page's URL. For our popup this starts with
- *   `chrome-extension://<our-id>/index.html`. For a content script
- *   on a dapp page, this would be the dapp's `https://...` URL.
+ *   `chrome-extension://<our-id>/`. For a content script on a dapp
+ *   page, it is the dapp's `https://...` URL. This is what the check
+ *   reads.
  */
 export interface SenderLike {
   id?: string;
   tab?: unknown;
   url?: string;
+}
+
+/**
+ * Whether `sender` is one of our own extension pages: the extension's id
+ * and a URL on its own origin. A content script of ours runs with the
+ * site's URL, another extension with its own id; a sender without either
+ * field is refused.
+ */
+export function isOwnExtensionPageSender(
+  sender: SenderLike | undefined,
+  extensionId: string
+): boolean {
+  if (sender?.id !== extensionId || typeof sender.url !== 'string') return false;
+  return sender.url.startsWith(`chrome-extension://${extensionId}/`);
 }
 
 /**
@@ -125,7 +141,7 @@ export async function postCat21Result(
  *
  *   ```ts
  *   subscribeToCat21Result(onMessage, requestId, sender =>
- *     sender?.id === chrome.runtime.id && sender?.tab === undefined
+ *     isOwnExtensionPageSender(sender, chrome.runtime.id)
  *   )
  *   ```
  *

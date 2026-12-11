@@ -954,10 +954,13 @@ describe('iter 12: Path 3 NMH bridge plumbing (popup-mediated MCP autonomous)', 
   });
 
   it('background.ts wires the production sender verifier with chrome.runtime.id (audit C2)', () => {
+    // Our id and our origin (isOwnExtensionPageSender). Not the tab: Chrome
+    // gives a page in the agent's popup window a tab (popup-window-sender.spec.ts).
     const src = read(join(EXTENSION_ROOT, 'src/background/background.ts'));
     expect(src).toMatch(
-      /verifyResultBusSender:\s*sender\s*=>[\s\S]{0,200}chrome\.runtime\.id[\s\S]{0,200}sender\?\.tab\s*===\s*undefined/
+      /verifyResultBusSender:\s*sender\s*=>\s*isOwnExtensionPageSender\(sender,\s*chrome\.runtime\.id\)/
     );
+    expect(src).not.toMatch(/verifyResultBusSender:[^\n]*sender\?\.tab/);
   });
 
   it('attachNativeHostToPopupRelay translates relay errors into typed broadcast-failed denials', () => {

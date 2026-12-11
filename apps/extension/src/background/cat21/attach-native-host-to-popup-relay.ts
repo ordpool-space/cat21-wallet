@@ -110,8 +110,8 @@ interface AttachArgs {
   /**
    * Integrity check on every cat21-result-bus message. Production
    * closes over `chrome.runtime.id` and asserts the sender is one of
-   * our own extension pages (`sender.id === chrome.runtime.id` AND
-   * `sender.tab === undefined`). Without this check, any extension
+   * our own extension pages (`isOwnExtensionPageSender`: our id and a
+   * URL on our own origin). Without this check, any extension
    * page or co-resident extension that learns the `requestId` could
    * inject a forged `result` and the relay would propagate the fake
    * reply to the MCP agent.

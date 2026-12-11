@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { type SenderLike, postCat21Result, subscribeToCat21Result } from './cat21-result-bus';
+import {
+  type SenderLike,
+  isOwnExtensionPageSender,
+  postCat21Result,
+  subscribeToCat21Result,
+} from './cat21-result-bus';
 import type { Cat21RpcResult } from './types';
 
 /**
@@ -13,7 +18,12 @@ import type { Cat21RpcResult } from './types';
  * messages arriving from different origins (own popup vs another
  * extension vs a content script).
  */
-function makeRuntimeFake(defaultSender: SenderLike = { id: 'own-ext-id' }) {
+function makeRuntimeFake(
+  defaultSender: SenderLike = {
+    id: 'own-ext-id',
+    url: 'chrome-extension://own-ext-id/index.html#/cat21-mint-confirm',
+  }
+) {
   const listeners = new Set<(msg: unknown, sender?: SenderLike) => void>();
   return {
     sendMessage(msg: unknown, sender: SenderLike = defaultSender): Promise<void> {
@@ -36,7 +46,7 @@ function makeRuntimeFake(defaultSender: SenderLike = { id: 'own-ext-id' }) {
 
 /** Production-shaped verifier closure: accepts only own-extension page senders. */
 function acceptOwnExtensionOnly(sender: SenderLike | undefined): boolean {
-  return sender?.id === 'own-ext-id' && sender?.tab === undefined;
+  return isOwnExtensionPageSender(sender, 'own-ext-id');
 }
 
 const okResult: Cat21RpcResult = {
@@ -128,7 +138,35 @@ describe('cat21-result-bus sender integrity check (audit C2)', () => {
     expect(won).toBe('still-pending');
   });
 
-  it('rejects envelopes from a content script (sender.tab defined)', async () => {
+  it('accepts a result from our own page in a popup window, whose sender has a tab', async () => {
+    // The sender Chrome reports for a wallet page in a chrome.windows.create
+    // popup window: the extension's id, its own URL, and a tab
+    // (popup-window-sender.spec.ts records it in a real browser).
+    const bus = makeRuntimeFake();
+    const waiter = subscribeToCat21Result(bus.onMessage, 'req-1', acceptOwnExtensionOnly);
+    await bus.sendMessage(
+      { source: 'cat21-result-bus', requestId: 'req-1', result: okResult },
+      {
+        id: 'own-ext-id',
+        url: 'chrome-extension://own-ext-id/index.html#/cat21-mint-confirm',
+        tab: { id: 5 },
+      }
+    );
+    expect(await waiter).toEqual(okResult);
+  });
+
+  it('rejects a content script of our extension, whose sender carries the site URL', async () => {
+    const bus = makeRuntimeFake();
+    const waiter = subscribeToCat21Result(bus.onMessage, 'req-1', acceptOwnExtensionOnly);
+    await bus.sendMessage(
+      { source: 'cat21-result-bus', requestId: 'req-1', result: okResult },
+      { id: 'own-ext-id', url: 'https://evil.example/page', tab: { id: 42 } }
+    );
+    const won = await Promise.race([waiter, Promise.resolve('still-pending')]);
+    expect(won).toBe('still-pending');
+  });
+
+  it('rejects envelopes from a content script whose sender has no extension url', async () => {
     const bus = makeRuntimeFake();
     const waiter = subscribeToCat21Result(bus.onMessage, 'req-1', acceptOwnExtensionOnly);
     await bus.sendMessage(
@@ -160,7 +198,7 @@ describe('cat21-result-bus sender integrity check (audit C2)', () => {
     let verifierCalls = 0;
     function verifier(s: SenderLike | undefined): boolean {
       verifierCalls++;
-      return s?.id === 'own-ext-id' && s?.tab === undefined;
+      return isOwnExtensionPageSender(s, 'own-ext-id');
     }
     const waiter = subscribeToCat21Result(bus.onMessage, 'req-1', verifier);
 

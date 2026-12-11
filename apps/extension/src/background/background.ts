@@ -16,6 +16,7 @@ import { warnUsersAboutDevToolsDangers } from '@shared/utils/dev-tools-warning-l
 
 import { queueAnalyticsRequest } from './background-analytics';
 import { makeBackgroundProbeStateCache } from './cat21/background-probe-state';
+import { isOwnExtensionPageSender } from './cat21/cat21-result-bus';
 import { decodeWalletProbeState } from './cat21/decode-wallet-probe-state';
 import { installCat21NmhAgent } from './cat21/install-cat21-nmh-agent';
 import { makeReadOnlyProbeWires } from './cat21/make-read-only-probe-wires';
@@ -138,11 +139,10 @@ setTimeout(() => {
       getState: cat21ProbeStateCache.read,
       cat21OrdClient: getCat21OrdApiClient(),
     }),
-    // cat21-result-bus integrity check: accept only messages whose
-    // sender is one of our own extension pages. `sender.id ===
-    // chrome.runtime.id` rules out other extensions; `sender.tab ===
-    // undefined` rules out content scripts running in a tab.
-    verifyResultBusSender: sender => sender?.id === chrome.runtime.id && sender?.tab === undefined,
+    // cat21-result-bus integrity check: accept only messages from one of
+    // our own extension pages (isOwnExtensionPageSender: our id and our
+    // origin). A page in the agent's popup window has a tab too.
+    verifyResultBusSender: sender => isOwnExtensionPageSender(sender, chrome.runtime.id),
     onHostNotInstalled: () => logger.info('cat21 NMH host not installed — Path 3 disabled'),
   });
 }, 0);
