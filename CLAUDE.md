@@ -113,7 +113,7 @@ Bitcoin-L1-only browser-extension wallet serving three paths for mint / transfer
 
 - **Path 1** - third-party-wallet users reach the wallet only as `signPsbt`; cat21.space built + validated the PSBT. Upstream-Leather behaviour.
 - **Path 2** - cat21-wallet manual mode: typed `cat21_*` via popup UI, cat21-themed confirm dialog, click before signing. The path the maintainer uses for deals worth human attention.
-- **Path 3** - cat21-wallet YOLO / agent mode (the Bazaar): an MCP bot over the NMH bridge invokes the same `cat21_*`; when transport is NMH + agent-mode enabled + policy allows, sign silently. Any guard failure = typed rejection, never a silent downgrade. `mode:'autonomous'` must be explicit.
+- **Path 3** - cat21-wallet YOLO / agent mode (the Bazaar): an MCP bot over the NMH bridge invokes the same `cat21_*`; when transport is NMH + agent-mode enabled + policy allows, sign silently. Any guard failure = typed rejection, never a silent downgrade. `mode:'autonomous'` must be explicit. Not connected yet (bridge pending): the MCP host and the host process Chrome spawns are two processes with no connection, and the extension never sends the host's `hello`, so Path 3 over MCP does not work end to end today.
 
 Across all paths: display cats from cat21-ord, refuse to spend cat UTXOs (RULE #2), set `nLockTime=21` (RULE #1).
 
@@ -160,7 +160,7 @@ apps/extension/src/app/store/agent-policy/                           ← per-acc
 apps/extension/src/app/pages/cat21-agent-policy-wizard/              ← policy wizard (Settings)
 ```
 
-Path-3 round trip: agent → MCP `tools/src/mcp-host/host.ts` → NMH stdio → background `attachNativeHostToPopupRelay` → read-only probes reply inline; mutating cat21_* stash intent → open popup `?cat21RequestId=<id>` → `Cat21ConfirmRoute` auto-confirms if `mcp-nmh` → sign + broadcast → `postCat21Result` → port reply → clear storage.
+Path-3 round trip: agent → MCP `tools/src/mcp-host/host.ts` → NMH stdio → background `attachNativeHostToPopupRelay` → read-only probes reply inline; mutating cat21_* stash intent → open popup `?cat21RequestId=<id>` → `Cat21ConfirmRoute` auto-confirms if `mcp-nmh` → sign + broadcast → `postCat21Result` → port reply → clear storage. This is the intended round trip; the MCP-to-NMH link is not connected yet (see Path 3 above).
 
 ---
 
@@ -192,7 +192,7 @@ Verify before commit: `pnpm format`, `pnpm lint`, `pnpm typecheck`, `pnpm knip`,
 
 ## RPC surface + window providers
 - `window.Cat21Provider` always present (`isCat21:true`, `isLeather:true`, `getProductInfo().name==='CAT-21 wallet'`). `window.LeatherProvider` only while real Leather is absent: the slot is configurable, so Leather's own inpage script takes it in either injection order; `window.btc_providers` lists this wallet as "CAT-21 wallet" only. Contract: `INTEGRATION-ORDPOOL-SDK.md`.
-- Handled RPCs: the seven in HARD RULE #6 (`open, getInfo, supportedMethods, getAddresses, signPsbt, signMessage, sendTransfer`). `stx_*` → `METHOD_NOT_FOUND`.
+- Handled RPCs: the seven in HARD RULE #6 (`open, getInfo, supportedMethods, getAddresses, signPsbt, signMessage, sendTransfer`), named by both the handler registry (`rpc-message-handler.ts`) and the WBIP004 entry's `methods` (`add-leather-to-providers.ts`). The `supportedMethods` answer (`rpc-methods/supported-methods.ts`) lists only the five action methods (`open, getAddresses, signMessage, sendTransfer, signPsbt`), not `getInfo` and `supportedMethods` themselves. `openSwap` and `stx_*` → `METHOD_NOT_FOUND`. Deliberate deviations from WBIP: `INTEGRATION-ORDPOOL-SDK.md`.
 
 ## Network surfaces
 Prefer our infra; Leather public endpoints will not tolerate us long-term. `host_permissions` narrowed by `generate-manifest.js`. HQ `CLAUDE.md` "No mainnet dependency on mempool.space" bans Leather's mempool instance on every network. The bitcoin API, the transaction monitor's WebSocket included, is `api.ordpool.space` on mainnet and the public mempool.space paths on the test networks.

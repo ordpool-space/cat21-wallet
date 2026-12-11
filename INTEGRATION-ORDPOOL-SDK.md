@@ -12,7 +12,7 @@ Two namespaces live on `window` when CAT-21 wallet is installed:
 | Slot | When | Purpose |
 |---|---|---|
 | `window.Cat21Provider` | Always | Canonical CAT-21 wallet provider. Use this. |
-| `window.LeatherProvider` | Only when real Leather is NOT installed | Backwards-compat shim for pages that know only Leather. With real Leather installed the slot is Leather's, whichever inpage script runs first. See "Politeness model" below. |
+| `window.LeatherProvider` | Only while real Leather is absent | Backwards-compat shim for pages that know only Leather. Leather's own inpage script takes the slot in either injection order (`packages/provider/src/index.ts`). See "Politeness model" below. |
 | `window.btc_providers[]` | Always | WBIP004 array. CAT-21 wallet pushes a `{ id: 'Cat21Provider', name: 'CAT-21 wallet', ... }` entry and no "Leather" entry; real Leather lists itself. |
 
 ### Recommended SDK detection (read this carefully)
@@ -24,9 +24,13 @@ function getCat21Wallet(): Provider | undefined {
   const direct = (window as any).Cat21Provider;
   if (direct?.isCat21) return direct;
   // 2. WBIP004 lookup. Survives CAT-21 wallet sharing a page with other
-  //    Bitcoin extensions.
+  //    Bitcoin extensions. The entry is a descriptor (id, name, icon,
+  //    methods); per WBIP004 its `id` names the global that holds the
+  //    provider, so resolve `window[entry.id]`.
   const list = (window as any).btc_providers as { id: string }[] | undefined;
-  return list?.find(p => p.id === 'Cat21Provider') as any;
+  const entry = list?.find(p => p.id === 'Cat21Provider');
+  const provider = entry ? (window as any)[entry.id] : undefined;
+  return provider?.isCat21 ? provider : undefined;
 }
 ```
 
@@ -78,9 +82,10 @@ Sites and the SDK never fire the event themselves; they call
 ## API surface
 
 CAT-21 wallet's provider implements the same JSON-RPC contract as Leather
-for the Bitcoin subset, minus Stacks methods. The relevant `RpcMethodNames`
-that the wallet handles (see `packages/services/src/index.ts` and
-`add-leather-to-providers.ts`):
+for the Bitcoin subset, minus Stacks methods. The handler registry
+(`apps/extension/src/background/messaging/rpc-message-handler.ts`) and the
+WBIP004 entry's `methods` (`packages/provider/src/add-leather-to-providers.ts`)
+both name these:
 
 - `open`
 - `getInfo`
@@ -90,8 +95,38 @@ that the wallet handles (see `packages/services/src/index.ts` and
 - `signMessage`
 - `sendTransfer`
 
-Stacks RPCs are NOT registered. Calls to `stx_*` methods get a typed
-`METHOD_NOT_FOUND` response, not a hang.
+The `supportedMethods` answer
+(`apps/extension/src/background/messaging/rpc-methods/supported-methods.ts`)
+lists the five action methods with their docs links (`open`, `getAddresses`,
+`signMessage`, `sendTransfer`, `signPsbt`), not `getInfo` and
+`supportedMethods` themselves.
+
+Stacks RPCs are NOT registered, and the wallet has no swap. Calls to `stx_*`
+methods and to `openSwap` get a typed `METHOD_NOT_FOUND` response, not a hang.
+
+### Deliberate deviations from WBIP
+
+The browser surface keeps Leather's contract where it differs from the WBIP
+pages, so a dapp written for Leather works unchanged:
+
+- The discovery array is `window.btc_providers` (Leather's name), not the
+  `window.wbip_providers` the WBIP004 page names
+  (`packages/provider/src/add-leather-to-providers.ts`).
+- `openSwap` is neither registered nor advertised; the WBIP004 entry lists
+  only the methods above.
+- `signPsbt` takes Leather's parameters `{ hex, signAtIndex?, allowedSighash?,
+  broadcast?, network?, account?, descriptor? }` and answers `{ hex, txid? }`
+  (`packages/rpc/src/methods/bitcoin/sign-psbt.ts`), not WBIP006's
+  `{ psbt, signInputs?, finalize? }`; a WBIP006-shaped call fails schema
+  validation with `INVALID_PARAMS`.
+- `getInfo` answers Leather's `{ version, platform }`
+  (`packages/rpc/src/methods/get-info.ts`,
+  `apps/extension/src/background/messaging/rpc-methods/get-info.ts`), and
+  `getAddresses` answers Leather's `{ addresses: [...] }` with `BtcAddress`
+  entries (`p2wpkh`, `p2tr`) (`packages/rpc/src/methods/get-addresses.ts`).
+- `getAddresses` adds a `symbol: 'STX'` entry whenever the account has a
+  Stacks account, although the wallet's Stacks surface is switched off
+  (`apps/extension/src/app/pages/rpc-get-addresses/use-get-addresses.ts`).
 
 ## MCP host tools
 
@@ -99,12 +134,18 @@ The CAT-21 wallet's MCP host at `tools/src/mcp-host/` exposes eight
 tools to local MCP clients (Claude Desktop, Cursor): three read-only
 probes plus the five cat-flow mutating actions.
 
-**Read-only probes**: answered inline by the wallet's background,
-no popup involvement, no keychain access:
+Not connected yet (bridge pending): the MCP host and the host process Chrome
+spawns for the extension are two processes with no connection, and the
+extension never sends the host's `hello`, so this path does not work end to
+end today. The rest of this section describes the intended design.
 
-- `list_cats` → cat ids the active account holds
-- `wallet_status` → `{ network, accountId, agentMode.enabled }`
-- `cat21_ord_status` → cat21-ord's `/status` snapshot
+**Read-only probes**: no popup involvement, no keychain access:
+
+- `list_cats` → the cats the extension last pushed (`[]` before any push and
+  while the extension is not connected, so `[]` does not mean no cats)
+- `wallet_status` → `{ extensionConnected }`, answered by the host itself
+- `cat21_ord_status` → cat21-ord's `/status` snapshot as the extension last
+  pushed it (a JSON-RPC error "extension not connected" while it is not connected)
 
 **Mutating actions**: route through the popup-side
 `Cat21RpcService` via the iter-12 NMH⇄popup bridge
@@ -119,27 +160,38 @@ trusted boundary that signs.
   expectedSellerUtxo, mode?)`
 - `cat21_buy(catId, catNumber, bidSats, sellerPaymentAddress, feeRate, mode?)`
 
-Each mutating call returns one of:
+The text of each mutating call's answer is the JSON of the whole result,
+one of:
 
 - `{ ok: true, value: { kind: 'broadcast', txid, channel, catUtxoAssets? } }`
   (`channel: 'mempool' | 'slipstream'`; `catUtxoAssets` on a transfer and an
   accept: every cat and ord inscription on the cat's sat, which moved with it)
-- `{ ok: true, value: { kind: 'listing', listing: { ... } } }`
+- `{ ok: true, value: { kind: 'listing', listing: { catId, sellerUtxo, priceSats, paymentAddress } } }`
   (`cat21_create_offer` only, no broadcast)
 - `{ ok: true, value: { kind: 'bid', catNumber, bidSats, catTxid, catVout, psbtBase64, catUtxoAssets } }`
   (`cat21_buy` only: the buyer-signed buy-offer PSBT posted to the Bazaar as a
   bid, no broadcast; the seller accepts and broadcasts it)
-- `{ ok: false, value: { reason, detail? } }` where `reason` is
-  one of: `intent-shape-invalid`, `intent-invariant-violated`,
-  `agent-disabled`, `policy-denied`,
+- `{ ok: false, value: { reason, detail?, ... } }` where `reason` is
+  one of the `Cat21RpcDenyReason` union
+  (`apps/extension/src/background/cat21/types.ts`): `intent-shape-invalid`,
+  `intent-invariant-violated`, `agent-disabled`, `policy-denied`,
   `transport-not-trusted-for-autonomous`, `inbound-offer-mismatch`,
   `funding-selection-changed`, `asset-spend-not-permitted`,
-  `cat-utxo-refused`, `broadcast-failed`. A `cat-utxo-refused` denial
-  carries `catUtxoRefused: { outpoint, reason, message, assets, runeNames }`:
-  the cat's coin holds something on another sat than the cat, runes, no
-  cat, or content the indexes cannot place, and nothing was signed. Over
-  MCP the host adds `result-unknown` when it stopped waiting: the wallet
-  may still carry the request out, so the agent checks before retrying
+  `cat-utxo-refused`, `result-unknown`, `broadcast-failed`. Structured
+  fields ride on the denial: `funding` (a funding block: cause, recommended
+  coin, every candidate), `fundingSelectionChanged` (the previewed funding
+  coin is gone or no longer covers, with the fresh recommendation),
+  `assetSpendNotPermitted` (the funding coin carries assets and the policy
+  refuses, with the coin's named assets), `catUtxoRefused: { outpoint,
+  reason, message, assets, runeNames, unknownCause }` (the cat's coin holds
+  something on another sat than the cat, runes, no cat, or content the
+  indexes cannot place, and nothing was signed), and `broadcastNotSent:
+  { retryAfterSeconds }` on a `broadcast-failed` whose transaction never
+  reached the node (calling again after those seconds is safe).
+  `result-unknown` means the request is out and its answer did not come
+  (the host or the background relay stopped waiting, or the bitcoin API's answer leaves open
+  whether the node took the transaction): the wallet may still carry it
+  out, so the agent checks the wallet's transactions before retrying.
 
 `mode: 'autonomous'` is honored only when (a) the call arrived
 over NMH, (b) the user has agent-mode enabled for the active

@@ -82,13 +82,19 @@ the Chrome layer, by Chrome's design.
 
 **Status:** spec'd; implementation in progress.
 
-The MCP host exposes seven tools:
+The MCP host exposes eight tools (`CAT21_MCP_TOOLS` in
+`tools/src/mcp-host/protocol.ts`):
 
 - read-only probes: `list_cats`, `wallet_status`, `cat21_ord_status`
-- mutating Cat21 actions: `cat21_mint`, `cat21_transfer`,
-  `cat21_create_offer`, `cat21_accept_offer`
+- mutating Cat21 actions (`CAT21_MUTATING_TOOLS`): `cat21_mint`,
+  `cat21_transfer`, `cat21_create_offer`, `cat21_accept_offer`, `cat21_buy`
 
-The four mutating tools share the same `Cat21RpcService` handler that
+Not connected yet (bridge pending): the MCP host and the host process Chrome
+spawns for the extension are two processes with no connection, and the
+extension never sends the host's `hello`, so Path 3 over MCP does not work
+end to end today. The paragraphs below describe the intended design.
+
+The five mutating tools share the same `Cat21RpcService` handler that
 serves Path 2 via the wallet popup UI over Chrome's internal
 `chrome.runtime` channel. The MCP-host process translates
 `tools/call name=… arguments=…` into a Native Messaging message,
@@ -112,9 +118,17 @@ the caller may request `mode: 'autonomous'`.
 
 Grep across `packages/services/src`, `apps/extension/src`, `tools/src` for
 common secret patterns (`ghp_`, `ghs_`, `sk-`, `TEST_PRIVATE_KEY=` with
-hex payload) finds zero matches in our source. The only `process.env.*`
-reads in our new code are `MCP_STDIN_DIRECT` (host binary) and
-`WALLET_ENVIRONMENT` / `TARGET_BROWSER` (manifest generator).
+hex payload) finds zero matches in our source. Our own code reads two
+`process.env.*` values, both in the host binary (`tools/src/mcp-host/host.ts`):
+`MCP_STDIN_DIRECT` and `CAT21_MCP_TIMEOUT_MS`. Every other read in
+`apps/extension` is Leather's build-time configuration, present in upstream
+`a6460b4d`: `WALLET_ENVIRONMENT` (`src/shared/environment.ts` and the files that branch on
+it), `TEST_ENV` (`background/messaging/rpc-request-utils.ts`),
+`REACT_QUERY_DEVTOOLS_ENABLED` (`src/app/app.tsx`), `DEBUG_PREVENT_WINDOW_CLOSE`
+(`src/shared/utils.ts`), the build metadata, a debug flag and the service keys in
+`src/shared/environment.ts` (each key defaults to empty when unset), and
+`WALLET_ENVIRONMENT` / `PREVIEW_RELEASE` / `TARGET_BROWSER` in the manifest
+generator (`apps/extension/scripts/generate-manifest.js`).
 
 The hans-crypto PAT lives only in the headquarter (per workspace CLAUDE.md
 rules), never in this repo.

@@ -5,6 +5,12 @@ The Native Messaging Host (NMH) binary that bridges:
 - the CAT-21 wallet Chrome extension (over Chrome's NMH stdio framing), and
 - MCP clients (Claude Desktop, Cursor, custom) over MCP JSON-RPC.
 
+Not connected yet (bridge pending): Chrome spawns its own host process with
+stdin/stdout to the extension, an MCP client runs another one, and the
+extension never sends the host's `hello`, so an agent cannot reach the wallet
+through this host end to end today. The sections below describe the intended
+design.
+
 ## Install (macOS / Linux)
 
 1. Build the binary:
@@ -45,19 +51,23 @@ in MCP-stdin-direct mode:
 MCP_STDIN_DIRECT=1 node dist/mcp-host/host.js
 ```
 
-Only `wallet_status` will report sensibly (says `extensionConnected: false`).
-The cat-data tools degrade gracefully.
+Only `wallet_status` reports sensibly (`{ "extensionConnected": false }`).
+`list_cats` answers `[]` without an error, which does not mean the account
+holds no cats; `cat21_ord_status` and every mutating tool answer the JSON-RPC
+error "extension not connected".
 
 ## Tool surface
 
-**Read-only probes** — answered inline by the extension background, no
-popup involvement, no keychain access:
+**Read-only probes**: no popup involvement, no keychain access:
 
-- `list_cats` — cats held by the active CAT-21 wallet account.
-- `wallet_status` — `{ network, accountId, agentMode.enabled }`.
-- `cat21_ord_status` — forwarded `GET /status` from cat21-ord.
+- `list_cats`: cats held by the active CAT-21 wallet account, as the extension
+  last pushed them (`list_cats:result`); `[]` before any push and while the
+  extension is not connected.
+- `wallet_status`: answered by the host itself, `{ extensionConnected }`.
+- `cat21_ord_status`: forwarded `GET /status` from cat21-ord, as the extension
+  last pushed it; `{ reachable: false }` before any push.
 
-**Mutating actions** — route through the popup-side `Cat21RpcService`
+**Mutating actions**: route through the popup-side `Cat21RpcService`
 via the iter-12 NMH ⇄ popup bridge in
 `apps/extension/src/background/cat21/attach-native-host-to-popup-relay.ts`.
 The agent never touches the keychain directly; the popup is the
@@ -67,22 +77,34 @@ trusted boundary that signs.
 - `cat21_transfer(catId, recipient, feeRate, mode?)`
 - `cat21_create_offer(catId, priceSats, paymentAddress, mode?)`
 - `cat21_accept_offer(offerPsbt, expectedCatId, expectedPriceSats, expectedSellerUtxo, mode?)`
+- `cat21_buy(catId, catNumber, bidSats, sellerPaymentAddress, feeRate, mode?)`
 
-Each mutating call returns one of:
+The text of each mutating call's answer is the JSON of the whole result, one of:
 
 - `{ ok: true, value: { kind: 'broadcast', txid, channel, catUtxoAssets? } }`
   (`channel: 'mempool' | 'slipstream'`; `catUtxoAssets` on a transfer and an
   accept: every cat and ord inscription on the cat's sat, which moved with it)
-- `{ ok: true, value: { kind: 'listing', listing: { … } } }` — only
-  for `cat21_create_offer`; no Bitcoin tx is broadcast, the listing is
+- `{ ok: true, value: { kind: 'listing', listing: { catId, sellerUtxo, priceSats, paymentAddress } } }`:
+  only for `cat21_create_offer`; no Bitcoin tx is broadcast, the listing is
   data the agent forwards to a marketplace.
-- `{ ok: false, value: { reason, detail? } }` where `reason` is one of:
+- `{ ok: true, value: { kind: 'bid', catNumber, bidSats, catTxid, catVout, psbtBase64, catUtxoAssets } }`:
+  only for `cat21_buy`; the buyer-signed buy-offer PSBT posted to the Bazaar
+  as a bid, no broadcast; the seller accepts and broadcasts it.
+- `{ ok: false, value: { reason, detail?, ... } }` where `reason` is one of
+  the `Cat21RpcDenyReason` union
+  (`apps/extension/src/background/cat21/types.ts`):
   `intent-shape-invalid`, `intent-invariant-violated`, `agent-disabled`,
   `policy-denied`, `transport-not-trusted-for-autonomous`,
   `inbound-offer-mismatch`, `funding-selection-changed`,
-  `asset-spend-not-permitted`, `cat-utxo-refused`, `broadcast-failed`. A
-  `cat-utxo-refused` denial carries `catUtxoRefused: { outpoint, reason,
-  message, assets, runeNames }`, the same facts the dialog shows. A
+  `asset-spend-not-permitted`, `cat-utxo-refused`, `result-unknown`,
+  `broadcast-failed`. Structured fields ride on the denial so an agent
+  decides from data, not from the prose in `detail`: `funding` (a funding
+  block: cause, recommended coin, every candidate), `fundingSelectionChanged`
+  (the previewed funding coin is gone or no longer covers, with the fresh
+  recommendation), `assetSpendNotPermitted` (the funding coin carries assets
+  and the policy refuses, with the coin's named assets), `catUtxoRefused:
+  { outpoint, reason, message, assets, runeNames, unknownCause }` (the same
+  facts the dialog shows), and `broadcastNotSent`. A
   `broadcast-failed` denial carries `broadcastNotSent: { retryAfterSeconds }`
   when the bitcoin API was busy and the node never received the transaction:
   calling again after those seconds is safe (`null` when the API named none).

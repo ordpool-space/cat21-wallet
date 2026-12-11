@@ -10,13 +10,20 @@
  * over stdio using MCP JSON-RPC. We multiplex: one side is the extension
  * (NMH framing), the other side is the MCP client (JSON-RPC).
  *
- * v1 tool surface is read-only (see CAT21_MCP_TOOLS in protocol.ts).
- * Mutating tools wait until the agent-mode policy gate has a UX path.
+ * The tool surface (CAT21_MCP_TOOLS in protocol.ts) holds read-only probes
+ * and the mutating cat21_* actions; a mutating call is forwarded to the
+ * extension and answered with a whole Cat21RpcResult.
+ *
+ * The two sides are not connected yet (bridge pending): Chrome spawns its own
+ * instance with stdin/stdout to the extension, an MCP client runs another one
+ * (MCP_STDIN_DIRECT=1), and the extension never sends `hello`. So an agent
+ * cannot reach the wallet through this host end to end today.
  *
  * Auth: the NMH manifest pins our extension ID, so only Chrome processes
  * running the CAT-21 wallet extension can connect over NMH. Any other
- * spawned instance is treated as a pure MCP server (no extension peer)
- * and the cat-data tools return "extension not connected".
+ * spawned instance is treated as a pure MCP server (no extension peer):
+ * `list_cats` answers `[]`, `cat21_ord_status` and the mutating tools answer
+ * "extension not connected".
  */
 /* eslint-disable @typescript-eslint/no-explicit-any, no-console */
 
@@ -148,11 +155,10 @@ function handleExtensionMessage(msg: unknown) {
 /* ------------------------------ MCP side ------------------------------ */
 
 /**
- * MCP clients live on a separate fd in production setups. When stdin is
- * Chrome's NMH side, MCP clients connect over `chrome.runtime.sendMessage`-
- * proxied calls. For local dev (claude.desktop standalone), the same binary
- * can be run with `MCP_STDIN_DIRECT=1` to skip the NMH decoder and consume
- * stdin as MCP JSON-RPC directly.
+ * MCP requests reach this handler only in `MCP_STDIN_DIRECT=1` mode, where
+ * stdin carries MCP JSON-RPC instead of Chrome's NMH frames. The process
+ * Chrome spawns for the extension reads NMH frames and has no MCP client;
+ * the bridge between the two processes is pending (see the header).
  */
 async function handleMcpRequest(req: McpJsonRpcRequest): Promise<McpJsonRpcResponse> {
   if (req.method === 'tools/list') {

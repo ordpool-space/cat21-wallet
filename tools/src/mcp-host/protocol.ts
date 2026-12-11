@@ -96,6 +96,14 @@ export interface McpJsonRpcResponse {
 }
 
 /**
+ * Said on every mutating tool: the text an agent receives is the wallet's
+ * whole `Cat21RpcResult`, not only its `value`.
+ */
+const RESULT_SHAPE_NOTE =
+  ' The answer text is the JSON of the whole result: { ok: true, value } on success, ' +
+  'or { ok: false, value: { reason, detail?, ... } } on a denial.';
+
+/**
  * Said on every mutating tool: when the host stops waiting the request is
  * still in the wallet, whose popup can sign and broadcast it later.
  */
@@ -127,7 +135,9 @@ export const CAT21_MCP_TOOLS = [
     name: 'cat21_mint',
     description:
       'Mint a new cat. The wallet builds and signs a CAT-21 mint transaction ' +
-      '(nLockTime=21). Returns { txid, channel } on success.' + RESULT_UNKNOWN_NOTE,
+      "(nLockTime=21). On success value is { kind: 'broadcast', txid, channel }." +
+      RESULT_SHAPE_NOTE +
+      RESULT_UNKNOWN_NOTE,
     inputSchema: {
       type: 'object',
       required: ['recipient', 'feeRate'],
@@ -149,7 +159,10 @@ export const CAT21_MCP_TOOLS = [
     name: 'cat21_transfer',
     description:
       'Transfer an owned cat to a recipient. The wallet builds a transfer tx ' +
-      'that preserves the cat on output 0. Returns { txid, channel } on success.' + RESULT_UNKNOWN_NOTE,
+      'that preserves the cat on output 0. On success value is ' +
+      "{ kind: 'broadcast', txid, channel, catUtxoAssets }." +
+      RESULT_SHAPE_NOTE +
+      RESULT_UNKNOWN_NOTE,
     inputSchema: {
       type: 'object',
       required: ['catId', 'recipient', 'feeRate'],
@@ -165,8 +178,10 @@ export const CAT21_MCP_TOOLS = [
     name: 'cat21_create_offer',
     description:
       'Publish a structured sell-listing for an owned cat. Does NOT broadcast ' +
-      'a tx; returns { catId, sellerUtxo, priceSats, paymentAddress } for the ' +
-      'agent to forward to a marketplace.' + RESULT_UNKNOWN_NOTE,
+      "a tx; on success value is { kind: 'listing', listing: { catId, sellerUtxo, " +
+      'priceSats, paymentAddress } } for the agent to forward to a marketplace.' +
+      RESULT_SHAPE_NOTE +
+      RESULT_UNKNOWN_NOTE,
     inputSchema: {
       type: 'object',
       required: ['catId', 'priceSats', 'paymentAddress'],
@@ -183,7 +198,10 @@ export const CAT21_MCP_TOOLS = [
     description:
       'Sign + broadcast an inbound buy-offer PSBT. The wallet validates the ' +
       'PSBT against expectedCatId / expectedPriceSats / expectedSellerUtxo, ' +
-      'signs only input 0, and broadcasts. Returns { txid, channel } on success.' + RESULT_UNKNOWN_NOTE,
+      'signs only input 0, and broadcasts. On success value is ' +
+      "{ kind: 'broadcast', txid, channel, catUtxoAssets }." +
+      RESULT_SHAPE_NOTE +
+      RESULT_UNKNOWN_NOTE,
     inputSchema: {
       type: 'object',
       required: ['offerPsbt', 'expectedCatId', 'expectedPriceSats', 'expectedSellerUtxo'],
@@ -209,8 +227,10 @@ export const CAT21_MCP_TOOLS = [
       'Bid on a listed cat (BUYER side of the Bazaar). The wallet builds a ' +
       'buy-offer PSBT, funds it from the buyer wallet, signs only the buyer ' +
       'inputs (1..N), and POSTs the half-signed PSBT to the Bazaar as a bid. ' +
-      'Does NOT broadcast — the seller accepts + broadcasts. Returns ' +
-      '{ catNumber, bidSats, catTxid, catVout, psbtBase64 } on success.' + RESULT_UNKNOWN_NOTE,
+      'Does NOT broadcast: the seller accepts + broadcasts. On success value is ' +
+      "{ kind: 'bid', catNumber, bidSats, catTxid, catVout, psbtBase64, catUtxoAssets }." +
+      RESULT_SHAPE_NOTE +
+      RESULT_UNKNOWN_NOTE,
     inputSchema: {
       type: 'object',
       required: ['catId', 'catNumber', 'bidSats', 'sellerPaymentAddress', 'feeRate'],

@@ -71,7 +71,7 @@ describe('MCP host request handler', () => {
     expect(res.error?.message).toContain('unknown tool');
   });
 
-  it('lists all 4 cat21_* mutating tools in the v1 surface', async () => {
+  it('lists every cat21_* mutating tool in the tool surface', async () => {
     const res = await handleMcpRequest({ jsonrpc: '2.0', id: 100, method: 'tools/list' });
     const names = (res.result?.tools as { name: string }[]).map(t => t.name);
     for (const tool of CAT21_MUTATING_TOOLS) {
@@ -153,6 +153,16 @@ describe('MCP host request handler', () => {
       const tool = CAT21_MCP_TOOLS.find(t => t.name === name);
       expect(tool?.description).toContain(
         'If a broadcast-failed answer has broadcastNotSent, nothing reached the node: calling again after its retryAfterSeconds is safe'
+      );
+    }
+  });
+
+  it('tells an agent on every mutating tool that the answer is the whole { ok, value } result', () => {
+    for (const name of CAT21_MUTATING_TOOLS) {
+      const tool = CAT21_MCP_TOOLS.find(t => t.name === name);
+      expect(tool?.description).toContain(
+        'The answer text is the JSON of the whole result: { ok: true, value } on success, ' +
+          'or { ok: false, value: { reason, detail?, ... } } on a denial.'
       );
     }
   });
