@@ -194,6 +194,17 @@ Verify before commit: `pnpm format`, `pnpm lint`, `pnpm typecheck`, `pnpm knip`,
 - `window.Cat21Provider` always present (`isCat21:true`, `isLeather:true`, `getProductInfo().name==='CAT-21 wallet'`). `window.LeatherProvider` only while real Leather is absent: the slot is configurable, so Leather's own inpage script takes it in either injection order; `window.btc_providers` lists this wallet as "CAT-21 wallet" only. Contract: `INTEGRATION-ORDPOOL-SDK.md`.
 - Handled RPCs: the seven in HARD RULE #6 (`open, getInfo, supportedMethods, getAddresses, signPsbt, signMessage, sendTransfer`), named by both the handler registry (`rpc-message-handler.ts`) and the WBIP004 entry's `methods` (`add-leather-to-providers.ts`). The `supportedMethods` answer (`rpc-methods/supported-methods.ts`) lists only the five action methods (`open, getAddresses, signMessage, sendTransfer, signPsbt`), not `getInfo` and `supportedMethods` themselves. `openSwap` and `stx_*` → `METHOD_NOT_FOUND`. Deliberate deviations from WBIP: `INTEGRATION-ORDPOOL-SDK.md`.
 
+## Mappings of foreign sources of truth
+These mappings are binding. Code follows them. Deviations and changes only with the maintainer's explicit yes. Read the mapping before any change in its area.
+
+| Mapping | Area |
+|---|---|
+| [`docs/cat21-wallet-protocols-mapping.md`](docs/cat21-wallet-protocols-mapping.md) | WBIP provider discovery and request API, Leather RPC handlers, MCP host, Native Messaging bridge, hosts against `PRIVACY-POLICY.md`, repo documents against the code |
+| [`docs/core-policy-mapping.md`](docs/core-policy-mapping.md) | Bitcoin Core relay and fee rules: plain BTC send, fee rates, fee bump (RBF) |
+| [`docs/ord-json-api-mapping.md`](docs/ord-json-api-mapping.md) | cat21-ord's JSON API as the wallet's cat21-ord client reads it |
+
+- The same rows live as a typed code table in `apps/extension/src/__mapping__/cat21-wallet-mapping.ts`; `mapping-doc-sync.spec.ts` there fails when a doc row and the table differ in id, value, status or ref. Change both in the same commit.
+
 ## Network surfaces
 Prefer our infra; Leather public endpoints will not tolerate us long-term. `host_permissions` narrowed by `generate-manifest.js`. HQ `CLAUDE.md` "No mainnet dependency on mempool.space" bans Leather's mempool instance on every network. The bitcoin API, the transaction monitor's WebSocket included, is `api.ordpool.space` on mainnet and the public mempool.space paths on the test networks.
 

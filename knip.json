@@ -52,7 +52,10 @@
     // HACK -- Cat21: the wallet asks no price vendor (ordpool-market-data.query.ts);
     // the upstream vendor files stay, wholly commented out, for the upstream sync.
     "apps/extension/src/app/query/common/market-data/vendors/binance-market-data.query.ts",
-    "apps/extension/src/app/query/common/market-data/vendors/coingecko-market-data.query.ts"
+    "apps/extension/src/app/query/common/market-data/vendors/coingecko-market-data.query.ts",
+    // HACK -- Cat21: the mapping code table and its row type are read only by
+    // the doc sync spec (spec files are ignored above), so knip sees no importer.
+    "apps/extension/src/__mapping__/**"
   ],
   "workspaces": {
     "apps/extension": {
