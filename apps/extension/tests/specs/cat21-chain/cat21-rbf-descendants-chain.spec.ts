@@ -63,7 +63,9 @@ async function mintToMiner(
 /** Opens the increase-fee dialog of the one pending transaction in the activity list. */
 async function openIncreaseFee(page: Page, extensionId: string) {
   await page.goto(`chrome-extension://${extensionId}/index.html#/activity`);
-  const increaseFee = page.getByRole('button', { name: 'Increase fee' });
+  // Exact: the activity row is itself a button whose name contains its
+  // "Increase fee" button's name.
+  const increaseFee = page.getByRole('button', { name: 'Increase fee', exact: true });
   await expect(increaseFee).toHaveCount(1, { timeout: 60_000 });
   await increaseFee.click();
 }
