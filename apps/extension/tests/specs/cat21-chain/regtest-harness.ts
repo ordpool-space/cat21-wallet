@@ -74,6 +74,14 @@ function ignoreClosedContext(
 // nothing changes for a local run.
 const BITCOIND_CONTAINER = process.env.E2E_BITCOIND_CONTAINER ?? 'ordpool-e2e-bitcoind';
 const MINER_WALLET = 'e2e-miner';
+/**
+ * Funds cat mints only. Specs send cats to miner addresses, so a miner coin
+ * can carry a cat; a mint funded from one would put that cat on the new cat's
+ * coin, on another sat, and the wallet refuses such a coin (cat-utxo-refused).
+ * This wallet holds coinbase rewards and the change of its own mints, whose
+ * cat always takes output 0, so its coins never carry a cat.
+ */
+const MINTER_WALLET = 'e2e-cat-minter';
 const ELECTRS_BASE = process.env.E2E_ELECTRS_URL ?? 'http://localhost:3010';
 const CAT21_ORD_BASE = process.env.E2E_CAT21_ORD_URL ?? 'http://localhost:8080';
 // The full ord (`--index-sats --index-runes`, NO --index-cat21), the second
@@ -144,26 +152,44 @@ export function newRegtestAddress(kind: 'bech32' | 'bech32m' = 'bech32m'): strin
  * transaction (output 0 = the cat; change forced to position 1). This mints a
  * cat OWNED by an address the wallet controls, so transfer/offer flows have a
  * cat to act on without first driving the mint UI. Mirrors how an external
- * minter (or ord) would create a cat. Returns the mint txid; the cat's
- * inscription id is `<txid>i0`.
+ * minter (or ord) would create a cat. Funded from the minter wallet
+ * (`MINTER_WALLET`), so the new cat's coin carries no other cat. Returns the
+ * mint txid; the cat's inscription id is `<txid>i0`.
  */
 export function mintCatViaRawTx(address: string, amountBtc = 0.00005): string {
-  ensureSpendableMinerFunds();
+  ensureMinterFunds();
   const raw = bitcoinCli(
     ['createrawtransaction', '[]', JSON.stringify([{ [address]: amountBtc }]), '21'],
-    MINER_WALLET
+    MINTER_WALLET
   );
-  const funded = JSON.parse(
+  const funded = hexField(
     bitcoinCli(
       ['-named', 'fundrawtransaction', `hexstring=${raw}`, 'options={"changePosition":1}'],
-      MINER_WALLET
+      MINTER_WALLET
     )
-  ).hex as string;
-  const signed = JSON.parse(bitcoinCli(['signrawtransactionwithwallet', funded], MINER_WALLET))
-    .hex as string;
+  );
+  const signed = hexField(bitcoinCli(['signrawtransactionwithwallet', funded], MINTER_WALLET));
   const txid = bitcoinCli(['sendrawtransaction', signed]);
   mine(1);
   return txid;
+}
+
+/** Create or load the minter wallet and give it mature coinbase coins once. */
+function ensureMinterFunds(): void {
+  ensureSpendableMinerFunds();
+  try {
+    bitcoinCli(['createwallet', MINTER_WALLET]);
+  } catch {
+    try {
+      bitcoinCli(['loadwallet', MINTER_WALLET]);
+    } catch {
+      /* already loaded */
+    }
+  }
+  if (Number(bitcoinCli(['getbalance'], MINTER_WALLET)) > 0) return;
+  // Coinbase rewards mature after 100 confirmations.
+  const addr = bitcoinCli(['getnewaddress'], MINTER_WALLET);
+  bitcoinCli(['generatetoaddress', '101', addr]);
 }
 
 /**
