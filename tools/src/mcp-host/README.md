@@ -90,7 +90,9 @@ Each mutating call returns one of:
   stopped waiting (`CAT21_MCP_TIMEOUT_MS`, 60 s by default): the request
   reached the wallet, whose popup can still sign and broadcast it. Check the
   wallet's transactions before trying again; a retry can mint, transfer or
-  bid twice. A request that never left the host is `broadcast-failed`.
+  bid twice. The wallet answers the same reason when the bitcoin API's answer
+  to the broadcast leaves open whether the node took the transaction. A
+  request that never left the host is `broadcast-failed`.
 
 `mode: 'autonomous'` is honored only when ALL three guards pass: (a)
 the call arrived over NMH, (b) the active account has agent-mode

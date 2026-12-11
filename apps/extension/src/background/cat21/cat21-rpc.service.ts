@@ -4,6 +4,7 @@ import {
   type AssetSpendNotPermittedErrorJson,
   BroadcastNotSentError,
   type BroadcastOutcome,
+  BroadcastOutcomeUnknownError,
   type BroadcastPort,
   CAT21_POSTAGE_SATS,
   Cat21GateResources,
@@ -388,7 +389,11 @@ export class Cat21RpcService {
         try {
           return await this.deps.broadcast(signedTxHex);
         } catch (err) {
-          throw new BroadcastError(errorDetail(err), notSentFacts(err));
+          throw new BroadcastError(
+            errorDetail(err),
+            notSentFacts(err),
+            err instanceof BroadcastOutcomeUnknownError
+          );
         }
       },
     };
@@ -1018,6 +1023,12 @@ export class Cat21RpcService {
     try {
       result = await this.deps.broadcast(signed.hex);
     } catch (err) {
+      if (err instanceof BroadcastOutcomeUnknownError) {
+        // The transaction may have gone out: the daily cap counts it (HARD RULE
+        // #12), with the amount known before the broadcast.
+        this.deps.recordSpend(args.spendSats);
+        return denied('result-unknown', errorDetail(err));
+      }
       return deniedBroadcast(errorDetail(err), notSentFacts(err));
     }
 
@@ -1208,7 +1219,9 @@ class SignError extends Error {}
 class BroadcastError extends Error {
   constructor(
     message: string,
-    readonly notSent: Cat21BroadcastNotSent | null
+    readonly notSent: Cat21BroadcastNotSent | null,
+    /** The node may have taken the transaction (the SDK's `BroadcastOutcomeUnknownError`). */
+    readonly outcomeUnknown: boolean
   ) {
     super(message);
   }
@@ -1235,7 +1248,9 @@ function deniedBroadcast(detail: string, notSent: Cat21BroadcastNotSent | null):
  * Map a thrown SDK-core error to a typed `Cat21RpcResult` denial.
  *
  *   - `SignError`      → `broadcast-failed: sign-failed`
- *   - `BroadcastError` → `broadcast-failed`
+ *   - `BroadcastError` → `result-unknown` when the node may have taken the
+ *     transaction, else `broadcast-failed` (with `broadcastNotSent` when the
+ *     busy API took nothing)
  *   - `FundingBlockedError` (expert-required: a coin carries assets, or its
  *     scan failed) → `intent-invariant-violated: funding-pick-failed: <msg>`
  *     PLUS the structured `funding` field (cause, recommended coin, every
@@ -1252,6 +1267,9 @@ function mapCoreError(err: unknown): Cat21RpcResult {
   // unknown content): stopped before signing, with what was read on it.
   if (err instanceof CatUtxoRefusedError) return deniedCatUtxoRefused(err);
   if (err instanceof SignError) return denied('broadcast-failed', `sign-failed: ${err.message}`);
+  // A broadcast the node may have taken is not a failure an agent may repeat.
+  if (err instanceof BroadcastError && err.outcomeUnknown)
+    return denied('result-unknown', err.message);
   if (err instanceof BroadcastError) return deniedBroadcast(err.message, err.notSent);
   // A pinned preview coin the plan dropped (gone, or no longer covers at this
   // rate): the execute path stopped BEFORE signing rather than substitute a coin

@@ -1427,7 +1427,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(src).toMatch(/<Cat21CatUnitNotice view=\{catUnitView\} \/>/);
     // A refused cat coin funds nothing: its sentence stands alone.
     expect(src).toContain("{catUnitView.kind === 'refused' ? null : fundingBox}");
-    expect(src).toMatch(/\|\| catUnitHoldsApprove\(catUnit\)/);
+    expect(src).toMatch(/\|\|\s*catUnitHoldsApprove\(catUnit\)/);
   });
 
   it('the confirm route derives the notice AND the CTA gate from ONE preview model', () => {
@@ -1483,11 +1483,16 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(src).toContain("requestedByAgent={transport === 'mcp-nmh'}");
     // A tipped mint without its cost line waits: the line is where the tip is read.
     expect(src).toContain('const tipHeld = tipHoldsApprove(intent, costLineModel);');
-    // A policy refusal holds Approve too (HARD RULE #12), and so does a cat
+    // A policy refusal holds Approve too (HARD RULE #12), so does an answer
+    // that leaves open whether the transaction went out, and so does a cat
     // UTXO still being read or refused.
     expect(src).toMatch(
-      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\| tipHeld \|\| policyRefused \|\| catUnitHoldsApprove\(catUnit\);/
+      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\|\s*tipHeld \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\);/
     );
+    // The transaction may have gone out: the hold stays for this dialog, a
+    // coin pick never releases it (a second transaction with other coins).
+    expect(src).toContain('if (outcomeHoldsApprove(reason)) setOutcomeUnknown(true);');
+    expect(src).not.toMatch(/setOutcomeUnknown\(false\)/);
     expect(src).toContain('setPolicyRefused(refusalHoldsApprove(reason, detail));');
     // Another coin releases the hold: the fee, and so the spend, can change.
     expect(src).toMatch(/setPickedCoin\(coin\);\s*\/\/[^\n]*\n\s*setPolicyRefused\(false\);/);

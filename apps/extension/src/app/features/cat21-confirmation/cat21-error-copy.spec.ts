@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   humanizeCat21Error,
+  outcomeHoldsApprove,
   refusalHoldsApprove,
   refusedAllowlistAddress,
 } from './cat21-error-copy';
@@ -332,5 +333,22 @@ describe('humanizeCat21Error', () => {
     expect(refusalHoldsApprove('intent-invariant-violated', 'funding-pick-failed: x')).toBe(false);
     expect(refusalHoldsApprove('broadcast-failed', 'min relay fee not met')).toBe(false);
     expect(refusalHoldsApprove('agent-disabled', 'wallet-locked')).toBe(false);
+  });
+
+  it('says a transaction that may have gone out may have been sent, and holds Approve', () => {
+    // The bitcoin API's answer left open whether the node took it, or the
+    // answer did not come in time: approving again could send it twice.
+    for (const detail of [
+      'The transaction may have been sent. Check your wallet activity before you try again. (broadcast HTTP 502: bad gateway)',
+      'cat21_mint timed out after 120000ms',
+    ]) {
+      expect(humanizeCat21Error('result-unknown', detail)).toBe(
+        'The transaction may have been sent. Check your activity before you try again.'
+      );
+      expect(outcomeHoldsApprove('result-unknown')).toBe(true);
+      // Not a limit refusal: picking another coin must not release it.
+      expect(refusalHoldsApprove('result-unknown', detail)).toBe(false);
+    }
+    expect(outcomeHoldsApprove('broadcast-failed')).toBe(false);
   });
 });

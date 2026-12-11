@@ -2,6 +2,7 @@ import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import {
   BroadcastNotSentError,
+  BroadcastOutcomeUnknownError,
   CAT21_POSTAGE_SATS,
   type CatUtxoAsset,
   type CatUtxoContent,
@@ -934,6 +935,24 @@ describe('Cat21RpcService.mint', () => {
       }
       expect(deps.broadcast).toHaveBeenCalledTimes(1);
       expect(deps.recordSpend).not.toHaveBeenCalled();
+    });
+
+    it('reports result-unknown when the node may have taken the transaction', async () => {
+      deps = makeDeps({
+        broadcast: vi.fn(() =>
+          Promise.reject(new BroadcastOutcomeUnknownError('broadcast HTTP 502: bad gateway'))
+        ),
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.mint(makeIntent(), 'mcp-nmh');
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.value.reason).toBe('result-unknown');
+        expect(result.value.detail).toBe(
+          'The transaction may have been sent. Check your wallet activity before you try again. (broadcast HTTP 502: bad gateway)'
+        );
+        expect(result.value.broadcastNotSent).toBeUndefined();
+      }
     });
 
     it('carries no not-sent facts for a broadcast the node may have seen', async () => {
@@ -2244,6 +2263,23 @@ describe('Cat21RpcService.acceptOffer', () => {
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.value.reason).toBe('broadcast-failed');
     });
+    it('reports result-unknown when an accept broadcast may have reached the node', async () => {
+      deps = makeAcceptDeps({
+        broadcast: vi.fn(() =>
+          Promise.reject(
+            new BroadcastOutcomeUnknownError('broadcast HTTP 200 without a txid: <html>')
+          )
+        ),
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.value.reason).toBe('result-unknown');
+      // The amount is known before the broadcast: the daily cap counts what may
+      // have gone out.
+      expect(deps.recordSpend).toHaveBeenCalledTimes(1);
+    });
+
     it('tells an agent the busy API took nothing when an accept broadcast finds it busy', async () => {
       deps = makeAcceptDeps({
         broadcast: vi.fn(() => Promise.reject(new BroadcastNotSentError(null))),

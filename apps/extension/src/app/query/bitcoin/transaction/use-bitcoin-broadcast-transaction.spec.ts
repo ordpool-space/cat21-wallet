@@ -60,11 +60,13 @@ describe('useBitcoinBroadcastTransaction', () => {
     expect(onError.mock.calls[0]?.[0]?.message).toContain('min relay fee not met');
   });
 
-  it('never reads a 200 without a txid as a broadcast', async () => {
+  it('never reads a 200 without a txid as a broadcast, and says it may have been sent', async () => {
     const { onSuccess, onError } = await broadcast(
       new Response('<!doctype html>', { status: 200 })
     );
     expect(onSuccess).not.toHaveBeenCalled();
-    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError.mock.calls[0]?.[0]?.message).toMatch(
+      /^The transaction may have been sent\. Check your wallet activity before you try again\./
+    );
   });
 });

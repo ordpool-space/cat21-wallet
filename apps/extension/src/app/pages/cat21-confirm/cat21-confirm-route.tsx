@@ -31,6 +31,7 @@ import {
 } from '@app/features/cat21-confirmation/cat21-cost-line.model';
 import {
   humanizeCat21Error,
+  outcomeHoldsApprove,
   refusalHoldsApprove,
   refusedAllowlistAddress,
 } from '@app/features/cat21-confirmation/cat21-error-copy';
@@ -117,6 +118,9 @@ function Cat21ConfirmRoute() {
   // both modes, no override): Approve stays disabled until the dialog opens
   // again, after the limit is changed.
   const [policyRefused, setPolicyRefused] = useState(false);
+  // The transaction may have gone out: Approve stays held in this dialog, a
+  // coin pick does not release it (outcomeHoldsApprove).
+  const [outcomeUnknown, setOutcomeUnknown] = useState(false);
   // Set on a successful `cat21_buy` (Path 2). The service already POSTed
   // the bid to the Bazaar; this renders the "bid posted" acknowledgement
   // instead of silently navigating away.
@@ -377,6 +381,7 @@ function Cat21ConfirmRoute() {
       setError(humanizeCat21Error(reason, detail, funding?.cause));
       setErrorTitle(refusedAllowlistAddress(detail));
       setPolicyRefused(refusalHoldsApprove(reason, detail));
+      if (outcomeHoldsApprove(reason)) setOutcomeUnknown(true);
     })();
   }
 
@@ -688,7 +693,11 @@ function Cat21ConfirmRoute() {
   // A mint's tip is read in the cost line; without the line the mint waits.
   const tipHeld = tipHoldsApprove(intent, costLineModel);
   const approveDisabled =
-    isApproveBlocked(fundingModel) || tipHeld || policyRefused || catUnitHoldsApprove(catUnit);
+    isApproveBlocked(fundingModel) ||
+    tipHeld ||
+    policyRefused ||
+    outcomeUnknown ||
+    catUnitHoldsApprove(catUnit);
   // The button names the action and its amount once the amount is known.
   const approveLabel =
     approveLabelWithAmount(intent, costLineModel, proceedsModel) ?? copy.approveButtonLabel;

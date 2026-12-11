@@ -43,7 +43,8 @@ export function useBitcoinBroadcastTransaction() {
         await delay(delayTime);
         /* HACK -- Cat21: the SDK reads the answer: a txid only from a 2xx with
            a txid, a busy API as BroadcastNotSentError (nothing sent, when to try
-           again), anything else as an error naming status and body. Upstream:
+           again), a refusal (4xx) as an error naming status and body, anything
+           else as BroadcastOutcomeUnknownError (it may have been sent). Upstream:
         if (!resp.ok) throw new Error(await resp.text());
         const txid = await resp.text();
         */

@@ -173,9 +173,12 @@ export type Cat21RpcDenyReason =
   | 'asset-spend-not-permitted'
   | 'cat-utxo-refused'
   /**
-   * The request is out but its answer did not come in time (the background
-   * relay's bound, or the MCP host's): the popup can still sign and
-   * broadcast it. Check the wallet's transactions before trying again.
+   * Whether the transaction went out is unknown: the request is out but its
+   * answer did not come in time (the background relay's bound, or the MCP
+   * host's), so the popup can still sign and broadcast it; or the bitcoin API
+   * answered a broadcast in a way the node may have taken (the SDK's
+   * `BroadcastOutcomeUnknownError`). Check the wallet's transactions before
+   * trying again.
    */
   | 'result-unknown'
   | 'broadcast-failed';

@@ -166,6 +166,12 @@ export function humanizeCat21Error(
     return describeTxFailure(detail ?? '').userMessage;
   }
 
+  // Whether the transaction went out is unknown (the node may have taken it, or
+  // the answer did not come in time): approving again could send it twice.
+  if (reason === 'result-unknown') {
+    return 'The transaction may have been sent. Check your activity before you try again.';
+  }
+
   // The cat UTXO carries something ord would not move with the cat: the SDK's
   // sentence names what is on the coin and why it stays.
   if (reason === 'cat-utxo-refused' && detail) return detail;
@@ -254,4 +260,14 @@ export function humanizeCat21Error(
  */
 export function refusalHoldsApprove(reason: string, detail: string | undefined): boolean {
   return reason === 'policy-denied' || (detail ?? '').includes('operation-kind-not-allowed');
+}
+
+/**
+ * Whether an answer holds Approve for good in this dialog: a `result-unknown`,
+ * where the transaction may have gone out. Another click, or another funding
+ * coin, could send a second transaction; the person checks the activity and
+ * starts again.
+ */
+export function outcomeHoldsApprove(reason: string): boolean {
+  return reason === 'result-unknown';
 }
