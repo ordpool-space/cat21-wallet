@@ -286,9 +286,40 @@ export function spendUnconfirmedOutput(parentTxid: string, vout: number, feeRate
   return bitcoinCli(['sendrawtransaction', signed]);
 }
 
-/** Wait for cat21-ord to index the output, then return its cat inscription id. */
+/**
+ * Wait until the full ord (`ORD_STOCK_BASE`) has indexed the output. A cat move
+ * reads the cat's coin from both indexes (`inspectCatUtxoViaOrd`) and refuses a
+ * coin either has not indexed yet as unknown content, so a spec that moves a
+ * cat waits for both.
+ */
+export async function waitOrdStockIndexed(
+  txid: string,
+  vout: number,
+  timeoutMs = 60_000
+): Promise<void> {
+  const url = `${ORD_STOCK_BASE}/output/${txid}:${vout}`;
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      const out = await fetchJson<{ indexed?: boolean }>(url);
+      if (out.indexed) return;
+    } catch {
+      /* not indexed yet; retry */
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`the full ord did not index ${txid}:${vout} within ${timeoutMs}ms`);
+    }
+    await sleep(1000);
+  }
+}
+
+/**
+ * Wait for cat21-ord to list a cat on the output and for the full ord to index
+ * it (see `waitOrdStockIndexed`), then return the cat's inscription id.
+ */
 export async function getCatIdAtOutput(txid: string, vout: number): Promise<string> {
   const out = await waitForCatAtOutput(txid, vout);
+  await waitOrdStockIndexed(txid, vout);
   return out.cats[0];
 }
 

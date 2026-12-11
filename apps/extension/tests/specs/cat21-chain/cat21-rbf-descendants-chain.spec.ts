@@ -95,11 +95,15 @@ test.describe('Increase fee with unconfirmed descendants (regtest chain truth)',
     await expect(page.getByTestId('increase-fee-descendants-dropped')).toContainText(
       `${childTxid.slice(0, 8)}…${childTxid.slice(-8)}`
     );
-    // The replacement is at least as large as the original, so a start rate
-    // that pays both fees over the original's vsize pays them over its own.
+    // The form's start rate pays the mint's and the child's fee over the
+    // replacement's vsize, which is the mint's plus room for longer signatures
+    // (half a vbyte per input, rounded up): at most the mint's plus one vbyte
+    // per input. Without the child's fee the start rate is far below this.
     const startRate = Number(await feeInput.inputValue());
-    const mintVsize = Math.ceil(mintTx.weight / 4);
-    expect(startRate * mintVsize).toBeGreaterThanOrEqual(mintTx.fee + childTx.fee);
+    const replacementVsizeBound = Math.ceil(mintTx.weight / 4) + mintTx.vin.length;
+    expect(Math.ceil(startRate * replacementVsizeBound)).toBeGreaterThanOrEqual(
+      mintTx.fee + childTx.fee
+    );
 
     const before = broadcasts.txids.length;
     await page.getByTestId(ActivitySelectors.TransactionSubmitAction).click();

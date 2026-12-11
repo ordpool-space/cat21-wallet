@@ -25,6 +25,7 @@ import {
   waitElectrsSynced,
   waitForCatAtOutput,
   waitForUtxoAt,
+  waitOrdStockIndexed,
 } from './regtest-harness';
 
 /**
@@ -58,13 +59,14 @@ const PRICE_SATS = 50_000;
 const FEE_SATS = 1_000;
 const BUYER_PRIV = hex.decode('1122334455667788990011223344556677889900112233445566778899001122');
 
-/** Wait until cat21-ord lists every one of `catIds` on the output. */
+/** Wait until cat21-ord lists every one of `catIds` on the output and the full ord indexed it. */
 async function waitForCatsAtOutput(txid: string, vout: number, catIds: string[]) {
   await expect
     .poll(async () => (await waitForCatAtOutput(txid, vout)).cats.slice().sort(), {
       message: `cat21-ord never listed ${catIds.join(', ')} on ${txid}:${vout}`,
     })
     .toEqual(catIds.slice().sort());
+  await waitOrdStockIndexed(txid, vout);
 }
 
 /** The dialog's cat line names exactly these labels, in any order. */
