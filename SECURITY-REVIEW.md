@@ -164,7 +164,7 @@ HTTP (all I/O is stdio framing).
   checks ord's accept runs after signing.
 - **Cat UTXO carries anything besides what sits on the cat's sat, or its
   content is unknown** → transfer, buy and accept refuse it before
-  signing (`cat-utxo-refused`).
+  signing, a listing before it is published (`cat-utxo-refused`).
 
 ## Audit metadata
 

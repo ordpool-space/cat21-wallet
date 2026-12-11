@@ -1410,6 +1410,81 @@ describe('Cat21RpcService.createOffer', () => {
     };
   }
 
+  describe('the cat UTXO: a listing offers only what moves as one unit', () => {
+    it('reads the content of the coin the cat sits on and lists it', async () => {
+      const result = await service.createOffer(makeCreateOfferIntent(), 'popup');
+      expect(result.ok).toBe(true);
+      const cat = defaultCatUtxo();
+      expect(deps.catUtxoContent.inspectCatUtxo).toHaveBeenCalledWith(`${cat.txid}:${cat.vout}`);
+    });
+
+    it('refuses to list a cat UTXO with an inscription on another sat, before the dialog', async () => {
+      deps = makeDeps({
+        catUtxoContent: {
+          inspectCatUtxo: vi.fn((outpoint: string) =>
+            Promise.resolve(catAt(outpoint, inscriptionOnAnotherSat(outpoint)))
+          ),
+        },
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.createOffer(makeCreateOfferIntent(), 'popup');
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.value.reason).toBe('cat-utxo-refused');
+      expect(result.value.catUtxoRefused?.assets.map(a => a.id)).toEqual([
+        VALID_CAT_ID,
+        OTHER_SAT_INSCRIPTION_ID,
+      ]);
+      expect(result.value.detail).toContain(`inscription ${OTHER_SAT_INSCRIPTION_ID}`);
+      expect(deps.confirmListingPublication).not.toHaveBeenCalled();
+    });
+
+    it('lists a cat with its bonus cat on the same sat', async () => {
+      deps = makeDeps({
+        catUtxoContent: {
+          inspectCatUtxo: vi.fn((outpoint: string) =>
+            Promise.resolve(catAt(outpoint, bonusCatOn(outpoint)))
+          ),
+        },
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.createOffer(makeCreateOfferIntent(), 'popup');
+      expect(result.ok).toBe(true);
+      expect(deps.confirmListingPublication).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses a listing whose coin cannot be read, as unknown content', async () => {
+      deps = makeDeps({
+        catUtxoContent: {
+          inspectCatUtxo: vi.fn(() => Promise.reject(new Error('ord unreachable'))),
+        },
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.createOffer(makeCreateOfferIntent(), 'popup');
+      expect(result).toMatchObject({
+        ok: false,
+        value: { reason: 'cat-utxo-refused', catUtxoRefused: { reason: 'content-unknown' } },
+      });
+      expect(deps.confirmListingPublication).not.toHaveBeenCalled();
+    });
+
+    it('refuses an autonomous listing of such a coin the same way', async () => {
+      deps = makeDeps({
+        catUtxoContent: {
+          inspectCatUtxo: vi.fn((outpoint: string) =>
+            Promise.resolve(catAt(outpoint, inscriptionOnAnotherSat(outpoint)))
+          ),
+        },
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.createOffer(
+        makeCreateOfferIntent({ mode: 'autonomous' }),
+        'mcp-nmh'
+      );
+      expect(result).toMatchObject({ ok: false, value: { reason: 'cat-utxo-refused' } });
+    });
+  });
+
   describe('happy paths', () => {
     it('returns a listing success on the happy path (manual mode, popup)', async () => {
       const result = await service.createOffer(makeCreateOfferIntent(), 'popup');

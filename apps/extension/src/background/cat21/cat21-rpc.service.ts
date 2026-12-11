@@ -589,9 +589,11 @@ export class Cat21RpcService {
    *   1. validateCat21Operation({ kind: 'create_offer', intent })
    *   2. resolveSigningMode(...)
    *   3. resolveCatUtxo(catId): proves wallet owns the cat
-   *   4. confirmListingPublication(intent): manual mode only
-   *   5. buildListing({ intent, sellerUtxo })
-   *   6. Return `{ ok: true, value: { kind: 'listing', listing: { ... } } }`.
+   *   4. readOfferCatUtxo(cat UTXO): the accept's cat-unit check, so a coin
+   *      an accept would refuse is never listed (`cat-utxo-refused`)
+   *   5. confirmListingPublication(intent): manual mode only
+   *   6. buildListing({ intent, sellerUtxo })
+   *   7. Return `{ ok: true, value: { kind: 'listing', listing: { ... } } }`.
    *
    * No signature, no PSBT, no broadcast. The listing is data the agent
    * publishes to a marketplace; buyers later construct a buy-offer PSBT
@@ -610,6 +612,19 @@ export class Cat21RpcService {
       catUtxo = this.deps.resolveCatUtxo(intent.catId);
     } catch (err) {
       return denied('intent-invariant-violated', `cat-utxo-resolve-failed: ${errorDetail(err)}`);
+    }
+
+    // A listing offers the coin an accept will hand over, so it passes the
+    // check the accept runs (`readOfferCatUtxo`): everything on the cat's sat
+    // moves as one unit; anything on another sat, runes or unknown content
+    // refuses now, before the listing is published, not when a buyer pays.
+    try {
+      await readOfferCatUtxo(
+        { expectedSellerUtxo: { txid: catUtxo.txid, vout: catUtxo.vout } },
+        this.deps.catUtxoContent
+      );
+    } catch (err) {
+      return mapCoreError(err);
     }
 
     if (mode === 'manual') {

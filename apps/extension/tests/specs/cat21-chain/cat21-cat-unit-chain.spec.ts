@@ -10,6 +10,7 @@ import { KnownOrdinalWalletType, Network, buildCat21BuyOfferPsbt } from 'ordpool
 import { test } from '../../fixtures/fixtures';
 import {
   approveUntilBroadcast,
+  captureCat21Result,
   catWithBonusCatOnOneSat,
   fundAddress,
   getCatNumber,
@@ -242,6 +243,92 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     await expect(refused).toContainText(`on another sat, Cat #${otherCatNumber}`);
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
     await capture(page, 'cat-unit-refused-two-sats.png');
+    expect(broadcasts.txids).toHaveLength(0);
+  });
+
+  test('a listing of a coin with a second cat on another sat shows the refusal, Approve held', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    const broadcasts = newCapture();
+    await installRegtestRoutes(context, broadcasts);
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await onboardingPage.signInWithTestAccount(extensionId);
+    await switchToRegtestNetwork(page, extensionId);
+
+    const paymentAddress = await readReceiveAddress(page, extensionId, 'btc');
+    const ordinalsAddress = await readReceiveAddress(page, extensionId, 'btc-taproot');
+    const { firstMintTxid, secondMintTxid, mergeTxid } = twoCatsOnTwoSats(ordinalsAddress);
+    await waitElectrsSynced();
+    const catId = `${firstMintTxid}i0`;
+    const otherCatId = `${secondMintTxid}i0`;
+    await waitForCatsAtOutput(mergeTxid, 0, [catId, otherCatId]);
+    const catNumber = await getCatNumber(catId);
+    const otherCatNumber = await getCatNumber(otherCatId);
+
+    await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-create-offer`);
+    await page.getByTestId('cat21-create-offer-form').waitFor({ state: 'visible' });
+    await page.locator('input[name="catId"]').fill(catId);
+    await page.locator('input[name="priceSats"]').fill('50000');
+    await page.locator('input[name="paymentAddress"]').fill(paymentAddress);
+    await page.getByTestId('cat21-create-offer-form-submit').click();
+
+    const refused = page.getByTestId('cat21-cat-unit-refused');
+    await expect(refused).toBeVisible();
+    await expect(refused).toContainText(`Cat #${catNumber}`);
+    await expect(refused).toContainText(`on another sat, Cat #${otherCatNumber}`);
+    await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
+    await capture(page, 'cat-unit-listing-refused-two-sats.png');
+    expect(broadcasts.txids).toHaveLength(0);
+  });
+
+  test('refuses to list a coin with a second cat on another sat, naming both', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    const broadcasts = newCapture();
+    await installRegtestRoutes(context, broadcasts);
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await onboardingPage.signInWithTestAccount(extensionId);
+    await switchToRegtestNetwork(page, extensionId);
+
+    const ordinalsAddress = await readReceiveAddress(page, extensionId, 'btc-taproot');
+    const { firstMintTxid, secondMintTxid, mergeTxid } = twoCatsOnTwoSats(ordinalsAddress);
+    await waitElectrsSynced();
+    const catId = `${firstMintTxid}i0`;
+    const otherCatId = `${secondMintTxid}i0`;
+    await waitForCatsAtOutput(mergeTxid, 0, [catId, otherCatId]);
+    const catNumber = await getCatNumber(catId);
+    const otherCatNumber = await getCatNumber(otherCatId);
+
+    // Agent mode on with the default policy, so the listing runs without a click.
+    await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-agent-policy`);
+    await page.getByTestId('cat21-agent-policy-form').waitFor({ state: 'visible' });
+    await page.getByTestId('cat21-agent-policy-save').click();
+
+    const requestId = 'e2e-cat-unit-listing-refused';
+    const resultPromise = captureCat21Result(context, requestId);
+    await stashCat21Request(page, requestId, {
+      catId,
+      priceSats: 50_000,
+      paymentAddress: newRegtestAddress('bech32'),
+      mode: 'autonomous',
+    });
+    await page.goto(
+      `chrome-extension://${extensionId}/index.html#/cat21-create-offer-confirm?cat21RequestId=${requestId}`
+    );
+    await page.reload();
+
+    const result = await resultPromise;
+    expect(result.ok).toBe(false);
+    expect(result.value?.reason).toBe('cat-utxo-refused');
+    const detail = String(result.value?.detail);
+    expect(detail).toContain(`Cat #${catNumber}`);
+    expect(detail).toContain(`on another sat, Cat #${otherCatNumber}`);
     expect(broadcasts.txids).toHaveLength(0);
   });
 });

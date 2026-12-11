@@ -86,7 +86,7 @@ Why: a second mutating browser surface is a Sisyphean defense for no UX gain; ca
 |---|---|
 | `UtxosPort.spendableUtxos` | `spendableUtxos(addr)` (the `available` bucket) |
 | `ContentScanPort.classify` | `classifyOutpoint(op)` (four-class: full ord + cat21-ord) |
-| `CatUtxoContentPort.inspectCatUtxo` | `catUtxoContent` (`inspectCatUtxoViaOrd`: full ord + cat21-ord); transfer, buy and accept move everything on the cat's sat as one unit and refuse anything on another sat, runes or unknown content (`cat-utxo-refused`) |
+| `CatUtxoContentPort.inspectCatUtxo` | `catUtxoContent` (`inspectCatUtxoViaOrd`: full ord + cat21-ord); transfer, buy, accept and listing (create-offer) move everything on the cat's sat as one unit and refuse anything on another sat, runes or unknown content (`cat-utxo-refused`) |
 | `SignPort.sign` | mode-aware: `signWithConfirmation` (manual) / `signSilently` (autonomous) |
 | `BroadcastPort.broadcast` | `deps.broadcast({hex,weight})`, re-derive weight from hex |
 | `OfferCreateSignPort.signBuyerInputs` | `deps.signBuyOfferInputs` |

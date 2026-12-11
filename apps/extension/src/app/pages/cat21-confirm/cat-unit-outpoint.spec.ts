@@ -49,14 +49,17 @@ describe('catUnitOutpoint', () => {
     expect(catUnitOutpoint(accept, noLookup)).toBe(`${SELLER_UTXO.txid}:3`);
   });
 
-  it('reads nothing for an action that moves no cat UTXO', () => {
-    const mint: DeclaredCat21Intent = { kind: 'mint', intent: { recipient: ADDRESS, feeRate: 5 } };
+  it('reads the cat UTXO a listing offers, resolved from cat21-ord', () => {
     const listing: DeclaredCat21Intent = {
       kind: 'create_offer',
       intent: { catId: CAT_ID, priceSats: 100_000, paymentAddress: ADDRESS },
     };
+    expect(catUnitOutpoint(listing, resolves)).toBe(`${RESOLVED.txid}:1`);
+  });
+
+  it('reads nothing for an action that involves no cat UTXO', () => {
+    const mint: DeclaredCat21Intent = { kind: 'mint', intent: { recipient: ADDRESS, feeRate: 5 } };
     expect(catUnitOutpoint(mint, resolves)).toBeNull();
-    expect(catUnitOutpoint(listing, resolves)).toBeNull();
     expect(catUnitOutpoint(null, resolves)).toBeNull();
   });
 

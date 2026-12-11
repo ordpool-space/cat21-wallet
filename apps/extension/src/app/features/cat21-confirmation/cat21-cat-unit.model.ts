@@ -9,15 +9,15 @@ import {
 } from 'ordpool-sdk/core';
 
 /**
- * What sits on the cat UTXO a transfer, a buy or an accept moves, as the
- * dialog shows it before Approve. Everything on the cat's sat (its bonus
+ * What sits on the cat UTXO a transfer, a buy or an accept moves, or a listing
+ * offers, as the dialog shows it before Approve. Everything on the cat's sat (its bonus
  * cats, an ord inscription on the same sat) is one unit and moves together;
  * anything on another sat, runes, a coin without a cat or content the indexes
  * cannot place refuses the action (the SDK's `assertCatUtxoMovable`). The
  * same read runs again at execute, so what the dialog names is what moves.
  */
 export type CatUnitState =
-  /** The action moves no cat UTXO (a mint, a listing). */
+  /** The action involves no cat UTXO (a mint). */
   | { status: 'not-applicable' }
   | { status: 'loading' }
   | { status: 'movable'; outpoint: string; assets: CatUtxoAsset[] }

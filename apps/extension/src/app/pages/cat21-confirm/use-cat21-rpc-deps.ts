@@ -80,8 +80,8 @@ import { resolveCatFundingUtxo } from './resolve-cat-funding-utxo';
  *     cat21-ord for cats); rejects on scan failure (core treats it as not-auto)
  *   - `catUtxoContent.inspectCatUtxo(outpoint)`: what sits on a cat UTXO
  *     (cats, ord inscriptions with their satpoints, runes) via the SDK's
- *     `inspectCatUtxoViaOrd`; transfer, buy and accept refuse a coin with
- *     anything on another sat than the cat
+ *     `inspectCatUtxoViaOrd`; transfer, buy, accept and listing refuse a
+ *     coin with anything on another sat than the cat
  *   - `resolveCatUtxo(catId)`: synchronous lookup against a React-
  *     Query-cached `/cat/<id>` response that the popup pre-fetches via
  *     the `catIdHint` argument. Maps the OrdCat21 to a
