@@ -24,6 +24,7 @@ import type {
   AssetSpendNotPermittedErrorJson,
   CatUtxoAsset,
   CatUtxoRefusalReason,
+  CatUtxoUnknownCause,
   FundingBlockedErrorJson,
   FundingSelectionChangedErrorJson,
   Cat21AcceptOfferIntent as SdkCat21AcceptOfferIntent,
@@ -191,6 +192,13 @@ interface Cat21CatUtxoRefusal {
   /** Every asset read on the coin; empty when the read itself failed. */
   assets: CatUtxoAsset[];
   runeNames: string[];
+  /**
+   * Why the content is unknown, set exactly for `content-unknown`: the read got
+   * no answer, an index answered with an error status, an index has not
+   * indexed the coin, or an asset has no place on it. Null for every other
+   * reason. Only `not-indexed` means waiting for the indexes helps.
+   */
+  unknownCause: CatUtxoUnknownCause | null;
 }
 
 // HACK -- Cat21: removed `export` (pre-wired for iter 10/11 consumers (popup pages + agent-policy store); restore on wire-up). HARD RULE #5: restore on consumer wire-up.

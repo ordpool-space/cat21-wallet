@@ -1135,12 +1135,10 @@ function deniedSelectionChanged(json: FundingSelectionChangedErrorJson): Cat21Rp
 }
 
 /**
- * Denial for a funding coin that carries assets under the `'refuse'` policy
- * (audit step 1.5): no owner opt-in for spending asset coins exists, so an
- * agent, and a manual click whose notice named no coin, are refused before
- * signing. Carries the SDK's `AssetSpendNotPermittedError.toJSON()`: the coin
- * that would have been spent with its named assets, and the recommendation with
- * every candidate, the same facts a person's notice shows.
+ * Denial for a cat UTXO the SDK refuses to move (`CatUtxoRefusedError`): the
+ * SDK's sentence, the outpoint, every asset read on it, its runes, and for
+ * unknown content the `unknownCause`, so an agent sees the same facts and the
+ * same reason a person reads in the dialog.
  */
 function deniedCatUtxoRefused(err: CatUtxoRefusedError): Cat21RpcResult {
   return {
@@ -1154,11 +1152,20 @@ function deniedCatUtxoRefused(err: CatUtxoRefusedError): Cat21RpcResult {
         message: err.message,
         assets: err.content?.assets ?? [],
         runeNames: err.content?.runeNames ?? [],
+        unknownCause: err.unknownCause,
       },
     },
   };
 }
 
+/**
+ * Denial for a funding coin that carries assets under the `'refuse'` policy
+ * (audit step 1.5): no owner opt-in for spending asset coins exists, so an
+ * agent, and a manual click whose notice named no coin, are refused before
+ * signing. Carries the SDK's `AssetSpendNotPermittedError.toJSON()`: the coin
+ * that would have been spent with its named assets, and the recommendation with
+ * every candidate, the same facts a person's notice shows.
+ */
 function deniedAssetSpend(json: AssetSpendNotPermittedErrorJson): Cat21RpcResult {
   return {
     ok: false,

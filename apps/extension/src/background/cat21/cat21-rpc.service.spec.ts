@@ -4,6 +4,7 @@ import {
   CAT21_POSTAGE_SATS,
   type CatUtxoAsset,
   type CatUtxoContent,
+  OrdHttpStatusError,
   type UtxoClassification,
   defaultCoinLink,
   getDummyKeypair,
@@ -1368,6 +1369,8 @@ describe('Cat21RpcService.transfer', () => {
       expect(result.ok).toBe(false);
       if (result.ok) return;
       expect(result.value.catUtxoRefused?.reason).toBe('multiple-cats');
+      // A coin whose content was read has no unknown cause.
+      expect(result.value.catUtxoRefused?.unknownCause).toBeNull();
       // The SDK's sentence names the cat's unit first, then what sits on the other sat.
       expect(result.value.detail).toContain('carries Cat #2 and, on another sat, Cat #4.');
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
@@ -1384,8 +1387,64 @@ describe('Cat21RpcService.transfer', () => {
       if (result.ok) return;
       expect(result.value.reason).toBe('cat-utxo-refused');
       expect(result.value.catUtxoRefused?.reason).toBe('content-unknown');
+      // A read that got no answer says so, and does not blame the indexes.
+      expect(result.value.catUtxoRefused?.unknownCause).toEqual({
+        kind: 'read-failed',
+        detail: 'ord 503',
+      });
+      expect(result.value.detail).toBe(
+        'This coin could not be read, so it cannot be moved safely. Try again.'
+      );
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
       expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+    });
+
+    it('names the status when an index answers the cat UTXO read with an error', async () => {
+      const url = 'http://ord.test/output/x:0';
+      deps = makeDeps({
+        catUtxoContent: {
+          inspectCatUtxo: vi.fn(() =>
+            Promise.reject(new OrdHttpStatusError(`${url} returned 503`, 503, url))
+          ),
+        },
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.transfer(makeTransferIntent(), 'popup');
+      expect(result).toMatchObject({
+        ok: false,
+        value: {
+          reason: 'cat-utxo-refused',
+          catUtxoRefused: {
+            reason: 'content-unknown',
+            unknownCause: { kind: 'http-status', status: 503 },
+          },
+        },
+      });
+      if (result.ok) return;
+      expect(result.value.detail).toContain('the index answered 503');
+      expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+    });
+
+    it('says the indexes have not caught up only when an index has not indexed the coin', async () => {
+      deps = makeDeps({
+        catUtxoContent: {
+          inspectCatUtxo: vi.fn(() =>
+            Promise.resolve({ indexed: false, assets: [], runeNames: [] })
+          ),
+        },
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.transfer(makeTransferIntent(), 'popup');
+      expect(result).toMatchObject({
+        ok: false,
+        value: {
+          reason: 'cat-utxo-refused',
+          catUtxoRefused: { reason: 'content-unknown', unknownCause: { kind: 'not-indexed' } },
+        },
+      });
+      if (result.ok) return;
+      expect(result.value.detail).toContain('Try again once the indexes have caught up.');
+      expect(deps.signWithConfirmation).not.toHaveBeenCalled();
     });
   });
 });
