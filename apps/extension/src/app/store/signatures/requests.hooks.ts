@@ -7,20 +7,23 @@ import { initialSearchParams } from '@app/common/initial-search-params';
 import { getGenericSignaturePayloadFromToken } from '@app/common/signature/requests';
 import { useStacksAccounts } from '@app/store/accounts/blockchain/stacks/stacks-account.hooks';
 
+/* HACK -- Cat21: carries the requesting frame's frameId (upstream 2fd3af365) so the answer
+ * reaches only that frame, not every frame of the tab. */
 export function useSignatureRequestSearchParams() {
-  const { origin, tabId } = useDefaultRequestParams();
+  const { frameId, origin, tabId } = useDefaultRequestParams();
 
   return useMemo(() => {
     const requestToken = initialSearchParams.get('request');
     const messageType = initialSearchParams.get('messageType') as SignedMessageType;
 
     return {
+      frameId,
       tabId,
       requestToken,
       origin,
       messageType,
     };
-  }, [origin, tabId]);
+  }, [frameId, origin, tabId]);
 }
 
 function useSignatureRequestState() {

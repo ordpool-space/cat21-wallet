@@ -33,6 +33,8 @@ interface UseStacksBroadcastTransactionArgs {
 /**
  * @deprecated Use new version from `@app/common/transactions/stacks`
  */
+/* HACK -- Cat21: carries the requesting frame's frameId (upstream 2fd3af365) so the answer
+ * reaches only that frame, not every frame of the tab. */
 export function useStacksBroadcastTransaction({
   actionType,
   token,
@@ -40,7 +42,7 @@ export function useStacksBroadcastTransaction({
 }: UseStacksBroadcastTransactionArgs) {
   const signStacksTransaction = useSignStacksTransaction();
   const [isBroadcasting, setIsBroadcasting] = useState(false);
-  const { tabId } = useDefaultRequestParams();
+  const { frameId, tabId } = useDefaultRequestParams();
   const requestToken = useTransactionRequest();
 
   const navigate = useNavigate();
@@ -60,6 +62,7 @@ export function useStacksBroadcastTransaction({
     function handlePreviewSuccess(signedTx: StacksTransactionWire, txid?: string) {
       if (requestToken && tabId) {
         finalizeTxSignature({
+          frameId,
           requestPayload: requestToken,
           tabId,
           data: {
@@ -135,6 +138,7 @@ export function useStacksBroadcastTransaction({
   }, [
     isBroadcasting,
     requestToken,
+    frameId,
     tabId,
     redirectToSuccessPage,
     navigate,

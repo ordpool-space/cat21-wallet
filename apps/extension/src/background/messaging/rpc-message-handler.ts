@@ -6,6 +6,7 @@ import {
 } from '@leather.io/rpc';
 
 import { logger } from '@shared/logger';
+import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 
 import { getAddressesHandler } from './rpc-methods/get-addresses';
 /* HACK -- Cat21: stxGetAddressesHandler import dropped per ADR-1 + ADR-7 hide non-BTC-L1.
@@ -26,7 +27,10 @@ import { signPsbtHandler } from './rpc-methods/sign-psbt';
  * import { stxTransferSip10FtHandler } from './rpc-methods/stx-transfer-sip10-ft';
  * import { stxTransferStxHandler } from './rpc-methods/stx-transfer-stx'; */
 import { supportedMethodsHandler } from './rpc-methods/supported-methods';
-import { getTabIdFromPort, listenForOriginTabClose } from './rpc-request-utils';
+/* HACK -- Cat21: answers only the requesting frame (upstream 2fd3af365, frameId). Original:
+ * `import { getTabIdFromPort, listenForOriginTabClose } from './rpc-request-utils';`
+ * `void chrome.tabs.sendMessage(getTabIdFromPort(port), ...)` for METHOD_NOT_FOUND. */
+import { getOriginatingFrameFromPort, listenForOriginTabClose } from './rpc-request-utils';
 
 type RpcHandler<T> = (request: T, port: chrome.runtime.Port) => Promise<void> | void;
 
@@ -68,8 +72,8 @@ export async function rpcMessageHandler(request: RpcRequests, port: chrome.runti
 
   if (handler) return await handler(request, port);
 
-  void chrome.tabs.sendMessage(
-    getTabIdFromPort(port),
+  void sendMessageToOriginatingFrame(
+    getOriginatingFrameFromPort(port),
     createRpcErrorResponse(request.method, {
       id: request.id,
       error: {

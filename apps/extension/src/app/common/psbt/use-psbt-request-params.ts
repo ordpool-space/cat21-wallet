@@ -6,8 +6,10 @@ import { useDefaultRequestParams } from '../hooks/use-default-request-search-par
 import { initialSearchParams } from '../initial-search-params';
 import { getPsbtPayloadFromToken } from './requests';
 
+/* HACK -- Cat21: carries the requesting frame's frameId (upstream 2fd3af365) so the answer
+ * reaches only that frame, not every frame of the tab. */
 export function usePsbtRequestSearchParams() {
-  const { origin, tabId } = useDefaultRequestParams();
+  const { frameId, origin, tabId } = useDefaultRequestParams();
   const requestToken = initialSearchParams.get('request');
 
   if (!requestToken) throw new Error('Cannot decode psbt without request token');
@@ -17,6 +19,7 @@ export function usePsbtRequestSearchParams() {
   return useMemo(
     () => ({
       appName: payload?.appDetails?.name,
+      frameId,
       origin,
       payload,
       requestToken,
@@ -25,12 +28,12 @@ export function usePsbtRequestSearchParams() {
         : undefined,
       tabId: tabId ?? 1,
     }),
-    [origin, payload, requestToken, tabId]
+    [frameId, origin, payload, requestToken, tabId]
   );
 }
 
 export function useRpcSignPsbtParams() {
-  const { origin, tabId } = useDefaultRequestParams();
+  const { frameId, origin, tabId } = useDefaultRequestParams();
   const allowedSighash = initialSearchParams.getAll('allowedSighash');
   const broadcast = initialSearchParams.get('broadcast');
   const descriptor = initialSearchParams.get('descriptor');
@@ -43,12 +46,13 @@ export function useRpcSignPsbtParams() {
       allowedSighash: undefinedIfLengthZero(ensureArray(allowedSighash).map(h => Number(h))),
       broadcast: broadcast === 'true',
       descriptor: descriptor ?? undefined,
+      frameId,
       origin,
       psbtHex,
       requestId,
       signAtIndex: undefinedIfLengthZero(ensureArray(signAtIndex).map(h => Number(h))),
       tabId: tabId ?? 0,
     }),
-    [allowedSighash, broadcast, descriptor, origin, psbtHex, requestId, signAtIndex, tabId]
+    [allowedSighash, broadcast, descriptor, frameId, origin, psbtHex, requestId, signAtIndex, tabId]
   );
 }

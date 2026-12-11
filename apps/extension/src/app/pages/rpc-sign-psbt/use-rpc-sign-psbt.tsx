@@ -8,6 +8,9 @@ import type { Money } from '@leather.io/models';
 import { RpcErrorCode, createRpcErrorResponse, createRpcSuccessResponse } from '@leather.io/rpc';
 import { createMoney, isError, sumMoney } from '@leather.io/utils';
 
+/* HACK -- Cat21: answers only the requesting frame (upstream 2fd3af365, frameId). Upstream
+ * a6460b4d answers with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
+import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 import { RouteUrls } from '@shared/route-urls';
 import { RpcErrorMessage } from '@shared/rpc/methods/validation.utils';
 import { closeWindow } from '@shared/utils';
@@ -39,8 +42,17 @@ interface BroadcastSignedPsbtTxArgs {
 }
 export function useRpcSignPsbt() {
   const navigate = useNavigate();
-  const { allowedSighash, broadcast, descriptor, origin, psbtHex, requestId, signAtIndex, tabId } =
-    useRpcSignPsbtParams();
+  const {
+    allowedSighash,
+    broadcast,
+    descriptor,
+    frameId,
+    origin,
+    psbtHex,
+    requestId,
+    signAtIndex,
+    tabId,
+  } = useRpcSignPsbtParams();
   const { signPsbt, getPsbtAsTransaction } = usePsbtSigner();
   const signDescriptorPsbt = useSignDescriptorPsbt();
   const descriptorDetails = useDescriptorPsbtDetails(psbtHex ?? '', descriptor ?? '');
@@ -71,8 +83,8 @@ export function useRpcSignPsbt() {
       async onSuccess(txid) {
         if (!requestId) throw new Error('Invalid request id');
 
-        void chrome.tabs.sendMessage(
-          tabId,
+        void sendMessageToOriginatingFrame(
+          { frameId, tabId },
           createRpcSuccessResponse('signPsbt', {
             id: requestId,
             result: { hex: psbt, txid },
@@ -105,8 +117,8 @@ export function useRpcSignPsbt() {
       onError(e) {
         if (!requestId) throw new Error('Invalid request id');
 
-        void chrome.tabs.sendMessage(
-          tabId,
+        void sendMessageToOriginatingFrame(
+          { frameId, tabId },
           createRpcErrorResponse('signPsbt', {
             id: requestId,
             error: {
@@ -165,8 +177,8 @@ export function useRpcSignPsbt() {
             }
           }
 
-          void chrome.tabs.sendMessage(
-            tabId,
+          void sendMessageToOriginatingFrame(
+            { frameId, tabId },
             createRpcSuccessResponse('signPsbt', {
               id: requestId,
               result: { hex: signedPsbtHex },
@@ -175,8 +187,8 @@ export function useRpcSignPsbt() {
           closeWindow();
           return;
         } catch (e) {
-          void chrome.tabs.sendMessage(
-            tabId,
+          void sendMessageToOriginatingFrame(
+            { frameId, tabId },
             createRpcErrorResponse('signPsbt', {
               id: requestId,
               error: {
@@ -209,8 +221,8 @@ export function useRpcSignPsbt() {
         const psbt = signedTx.toPSBT();
 
         if (!broadcast) {
-          void chrome.tabs.sendMessage(
-            tabId,
+          void sendMessageToOriginatingFrame(
+            { frameId, tabId },
             createRpcSuccessResponse('signPsbt', {
               id: requestId,
               result: { hex: bytesToHex(psbt) },
@@ -251,8 +263,8 @@ export function useRpcSignPsbt() {
       }
     },
     onCancel() {
-      void chrome.tabs.sendMessage(
-        tabId,
+      void sendMessageToOriginatingFrame(
+        { frameId, tabId },
         createRpcErrorResponse('signPsbt', {
           id: requestId,
           error: {

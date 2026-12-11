@@ -1,7 +1,9 @@
 import { createRpcSuccessResponse, getInfo } from '@leather.io/rpc';
 
+import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
+
 import { defineRpcRequestHandler } from '../rpc-message-handler';
-import { getTabIdFromPort } from '../rpc-request-utils';
+import { getOriginatingFrameFromPort } from '../rpc-request-utils';
 
 /**
  * `getInfo`: product info for a connecting dapp: the extension version (from
@@ -12,13 +14,12 @@ import { getTabIdFromPort } from '../rpc-request-utils';
  * `supportedMethods` RPC is the authority for the method list, so duplicating
  * it here would be a second list that drifts from the handler registry.
  *
- * Advertised in `CAT21_PROVIDER.methods` (and HARD RULE #6) but previously
- * unregistered, so a `request('getInfo')` returned METHOD_NOT_FOUND. This
- * handler closes that gap.
+ * Advertised in `CAT21_PROVIDER.methods` (and HARD RULE #6). The answer goes
+ * to the requesting frame only, never to every frame of the tab.
  */
 export const getInfoHandler = defineRpcRequestHandler(getInfo.method, (request, port) => {
-  void chrome.tabs.sendMessage(
-    getTabIdFromPort(port),
+  void sendMessageToOriginatingFrame(
+    getOriginatingFrameFromPort(port),
     createRpcSuccessResponse(getInfo.method, {
       id: request.id,
       result: {

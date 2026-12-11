@@ -18,6 +18,9 @@ import {
 import { StxAvatarIcon } from '@leather.io/ui';
 import { createMoney, isString } from '@leather.io/utils';
 
+/* HACK -- Cat21: answers only the requesting frame (upstream 2fd3af365, frameId). Upstream
+ * a6460b4d answers with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
+import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 import { RpcErrorMessage } from '@shared/rpc/methods/validation.utils';
 import { closeWindow } from '@shared/utils';
 
@@ -45,7 +48,8 @@ import {
 } from './rpc-stx-sign-transaction.utils';
 
 export function RpcStxSignTransaction() {
-  const { address, isLoadingBalance, requestId, tabId } = useStacksRpcTransactionRequestContext();
+  const { address, frameId, isLoadingBalance, requestId, tabId } =
+    useStacksRpcTransactionRequestContext();
   const {
     availableBalance,
     isLoadingFees,
@@ -81,8 +85,8 @@ export function RpcStxSignTransaction() {
     const signedTransaction = await signStacksTx(unsignedTxForBroadcast);
 
     if (!signedTransaction) {
-      void chrome.tabs.sendMessage(
-        tabId,
+      void sendMessageToOriginatingFrame(
+        { frameId, tabId },
         createRpcErrorResponse('stx_signTransaction', {
           id: requestId,
           error: {
@@ -94,8 +98,8 @@ export function RpcStxSignTransaction() {
       throw new Error('Error signing stacks transaction');
     }
 
-    void chrome.tabs.sendMessage(
-      tabId,
+    void sendMessageToOriginatingFrame(
+      { frameId, tabId },
       createRpcSuccessResponse('stx_signTransaction', {
         id: requestId,
         result: {

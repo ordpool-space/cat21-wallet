@@ -5,6 +5,7 @@ import {
   open,
 } from '@leather.io/rpc';
 
+import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 import { hasRequestedAccountPermission } from '@shared/permissions/permission.helpers';
 import { RouteUrls } from '@shared/route-urls';
 import { getRootState, sendMissingStateErrorToTab } from '@shared/storage/get-root-state';
@@ -17,24 +18,27 @@ import {
   triggerRequestPopupWindowOpen,
 } from '../rpc-request-utils';
 
+/* HACK -- Cat21: answers only the requesting frame (upstream 2fd3af365, frameId). Upstream
+ * a6460b4d answers with `chrome.tabs.sendMessage(tabId, ...)`. */
 export const openHandler = defineRpcRequestHandler(open.method, async (request, port) => {
-  const { urlParams, tabId } = await createConnectingAppSearchParamsWithLastKnownAccount(port, [
-    ['requestId', request.id],
-  ]);
+  const { frameId, urlParams, tabId } = await createConnectingAppSearchParamsWithLastKnownAccount(
+    port,
+    [['requestId', request.id]]
+  );
 
   const state = await getRootState();
   const hostname = getHostnameFromPort(port);
 
   if (!state) {
-    void sendMissingStateErrorToTab({ tabId, method: request.method, id: request.id });
+    void sendMissingStateErrorToTab({ frameId, tabId, method: request.method, id: request.id });
     return;
   }
 
   const originPermissions = state.appPermissions.entities[hostname];
 
   if (!originPermissions || !hasRequestedAccountPermission(originPermissions)) {
-    void chrome.tabs.sendMessage(
-      tabId,
+    void sendMessageToOriginatingFrame(
+      { frameId, tabId },
       createRpcErrorResponse('open', {
         id: request.id,
         error: {
@@ -58,8 +62,8 @@ export const openHandler = defineRpcRequestHandler(open.method, async (request, 
 
   void trackRpcRequestSuccess({ endpoint: request.method });
 
-  void chrome.tabs.sendMessage(
-    tabId,
+  void sendMessageToOriginatingFrame(
+    { frameId, tabId },
     createRpcSuccessResponse('open', {
       id: request.id,
       result: { success: true },

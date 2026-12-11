@@ -57,6 +57,8 @@ async function trackLegacyRequestInitiated(args: TrackLegacyRequestInitiatedArgs
   return queueAnalyticsRequest('legacy_request_initiated', { ...args });
 }
 
+/* HACK -- Cat21: carries the requesting frame's frameId (upstream 2fd3af365) so the answer
+ * reaches only that frame, not every frame of the tab. */
 export async function handleLegacyExternalMethodFormat(
   message: LegacyMessageFromContentScript,
   port: chrome.runtime.Port
@@ -69,13 +71,15 @@ export async function handleLegacyExternalMethodFormat(
     case ExternalMethods.authenticationRequest: {
       void trackLegacyRequestInitiated({ method: ExternalMethods.authenticationRequest, origin });
 
-      const { urlParams, tabId } = await createConnectingAppSearchParamsWithLastKnownAccount(port, [
-        ['authRequest', payload],
-        ['flow', ExternalMethods.authenticationRequest],
-      ]);
+      const { frameId, urlParams, tabId } =
+        await createConnectingAppSearchParamsWithLastKnownAccount(port, [
+          ['authRequest', payload],
+          ['flow', ExternalMethods.authenticationRequest],
+        ]);
 
       const { id } = await triggerRequestPopupWindowOpen(RouteUrls.ChooseAccount, urlParams);
       listenForPopupClose({
+        frameId,
         id,
         tabId,
         response: formatAuthResponse({ request: payload, response: 'cancel' }),
@@ -87,14 +91,16 @@ export async function handleLegacyExternalMethodFormat(
     case ExternalMethods.transactionRequest: {
       void trackLegacyRequestInitiated({ method: ExternalMethods.transactionRequest, origin });
 
-      const { urlParams, tabId } = await createConnectingAppSearchParamsWithLastKnownAccount(port, [
-        ['request', payload],
-        ['flow', ExternalMethods.transactionRequest],
-        ...getNetworkParamsFromPayload(payload),
-      ]);
+      const { frameId, urlParams, tabId } =
+        await createConnectingAppSearchParamsWithLastKnownAccount(port, [
+          ['request', payload],
+          ['flow', ExternalMethods.transactionRequest],
+          ...getNetworkParamsFromPayload(payload),
+        ]);
 
       const { id } = await triggerRequestPopupWindowOpen(RouteUrls.TransactionRequest, urlParams);
       listenForPopupClose({
+        frameId,
         id,
         tabId,
         response: formatTxSignatureResponse({ payload, response: 'cancel' }),
@@ -106,15 +112,17 @@ export async function handleLegacyExternalMethodFormat(
     case ExternalMethods.signatureRequest: {
       void trackLegacyRequestInitiated({ method: ExternalMethods.signatureRequest, origin });
 
-      const { urlParams, tabId } = await createConnectingAppSearchParamsWithLastKnownAccount(port, [
-        ['request', payload],
-        ['messageType', 'utf8'],
-        ['flow', ExternalMethods.signatureRequest],
-        ...getNetworkParamsFromPayload(payload),
-      ]);
+      const { frameId, urlParams, tabId } =
+        await createConnectingAppSearchParamsWithLastKnownAccount(port, [
+          ['request', payload],
+          ['messageType', 'utf8'],
+          ['flow', ExternalMethods.signatureRequest],
+          ...getNetworkParamsFromPayload(payload),
+        ]);
 
       const { id } = await triggerRequestPopupWindowOpen(RouteUrls.SignatureRequest, urlParams);
       listenForPopupClose({
+        frameId,
         id,
         tabId,
         response: formatMessageSigningResponse({ request: payload, response: 'cancel' }),
@@ -129,15 +137,17 @@ export async function handleLegacyExternalMethodFormat(
         origin,
       });
 
-      const { urlParams, tabId } = await createConnectingAppSearchParamsWithLastKnownAccount(port, [
-        ['request', payload],
-        ['messageType', 'structured'],
-        ['flow', ExternalMethods.structuredDataSignatureRequest],
-        ...getNetworkParamsFromPayload(payload),
-      ]);
+      const { frameId, urlParams, tabId } =
+        await createConnectingAppSearchParamsWithLastKnownAccount(port, [
+          ['request', payload],
+          ['messageType', 'structured'],
+          ['flow', ExternalMethods.structuredDataSignatureRequest],
+          ...getNetworkParamsFromPayload(payload),
+        ]);
 
       const { id } = await triggerRequestPopupWindowOpen(RouteUrls.SignatureRequest, urlParams);
       listenForPopupClose({
+        frameId,
         id,
         tabId,
         response: formatMessageSigningResponse({ request: payload, response: 'cancel' }),
@@ -149,13 +159,15 @@ export async function handleLegacyExternalMethodFormat(
     case ExternalMethods.psbtRequest: {
       void trackLegacyRequestInitiated({ method: ExternalMethods.psbtRequest, origin });
 
-      const { urlParams, tabId } = await createConnectingAppSearchParamsWithLastKnownAccount(port, [
-        ['request', payload],
-        ['flow', ExternalMethods.psbtRequest],
-      ]);
+      const { frameId, urlParams, tabId } =
+        await createConnectingAppSearchParamsWithLastKnownAccount(port, [
+          ['request', payload],
+          ['flow', ExternalMethods.psbtRequest],
+        ]);
 
       const { id } = await triggerRequestPopupWindowOpen(RouteUrls.PsbtRequest, urlParams);
       listenForPopupClose({
+        frameId,
         id,
         tabId,
         response: formatPsbtResponse({ request: payload, response: 'cancel' }),

@@ -29,13 +29,15 @@ function parseAuthRequestValues(authRequest: string | null, origin: string | nul
   };
 }
 
+/* HACK -- Cat21: carries the requesting frame's frameId (upstream 2fd3af365) so the answer
+ * reaches only that frame, not every frame of the tab. */
 export function useAuthRequestParams() {
-  const { origin, tabId } = useDefaultRequestParams();
+  const { frameId, origin, tabId } = useDefaultRequestParams();
 
   return useMemo(() => {
     const authRequest = initialSearchParams.get('authRequest');
     const authDetails = parseAuthRequestValues(authRequest, origin);
 
-    return { origin, tabId, authRequest, authDetails };
-  }, [origin, tabId]);
+    return { frameId, origin, tabId, authRequest, authDetails };
+  }, [frameId, origin, tabId]);
 }

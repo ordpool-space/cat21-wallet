@@ -34,6 +34,8 @@ import {
 } from './jwt-signing.utils';
 import { LedgerJwtSigningContext, LedgerJwtSigningProvider } from './ledger-sign-jwt.context';
 
+/* HACK -- Cat21: carries the requesting frame's frameId (upstream 2fd3af365) so the answer
+ * reaches only that frame, not every frame of the tab. */
 export function LedgerSignJwtContainer() {
   const location = useLocation();
   const ledgerNavigate = useLedgerNavigate();
@@ -59,7 +61,7 @@ export function LedgerSignJwtContainer() {
   const [awaitingDeviceConnection, setAwaitingDeviceConnection] = useState(false);
 
   const [jwtPayloadHash, setJwtPayloadHash] = useState<null | string>(null);
-  const { origin, tabId } = useDefaultRequestParams();
+  const { frameId, origin, tabId } = useDefaultRequestParams();
 
   const chain = 'stacks';
 
@@ -151,6 +153,7 @@ export function LedgerSignJwtContainer() {
 
       finalizeAuthResponse({
         decodedAuthRequest,
+        frameId,
         authRequest,
         authResponse,
         requestingOrigin: origin,

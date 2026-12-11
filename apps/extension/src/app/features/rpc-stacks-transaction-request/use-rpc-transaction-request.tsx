@@ -11,7 +11,10 @@ import { useRpcRequestParams } from '@app/common/hooks/use-rpc-request-params';
 
 type TransactionStatus = 'idle' | 'broadcasting' | 'submitted' | 'pending' | 'error';
 
+/* HACK -- Cat21: carries the requesting frame's frameId (upstream 2fd3af365) so the answer
+ * reaches only that frame, not every frame of the tab. */
 export interface RpcTransactionRequest {
+  frameId: number;
   origin: string;
   requestId: string;
   tabId: number;
@@ -21,7 +24,7 @@ export interface RpcTransactionRequest {
 }
 export function useRpcTransactionRequest(): RpcTransactionRequest {
   const [status, setStatus] = useState<TransactionStatus>('idle');
-  const { origin, requestId, tabId } = useRpcRequestParams();
+  const { frameId, origin, requestId, tabId } = useRpcRequestParams();
 
   if (origin === null) {
     closeWindow();
@@ -36,6 +39,7 @@ export function useRpcTransactionRequest(): RpcTransactionRequest {
   }
 
   return {
+    frameId,
     origin,
     requestId,
     tabId,

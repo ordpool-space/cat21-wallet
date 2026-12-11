@@ -1,14 +1,18 @@
 import { createRpcSuccessResponse, supportedMethods } from '@leather.io/rpc';
 
+/* HACK -- Cat21: answers only the requesting frame (upstream 2fd3af365, frameId). Upstream
+ * a6460b4d answers with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
+import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
+
 import { defineRpcRequestHandler } from '../rpc-message-handler';
 import { createConnectingAppSearchParamsWithLastKnownAccount } from '../rpc-request-utils';
 
 export const supportedMethodsHandler = defineRpcRequestHandler(
   supportedMethods.method,
   async (request, port) => {
-    const { tabId } = await createConnectingAppSearchParamsWithLastKnownAccount(port);
-    void chrome.tabs.sendMessage(
-      tabId,
+    const { frameId, tabId } = await createConnectingAppSearchParamsWithLastKnownAccount(port);
+    void sendMessageToOriginatingFrame(
+      { frameId, tabId },
       createRpcSuccessResponse(supportedMethods.method, {
         id: request.id,
         result: {
