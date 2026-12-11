@@ -4,7 +4,7 @@ This mapping is binding (see `CLAUDE.md`, section "Mappings of foreign sources o
 
 It covers the rows whose code lives in this repo: the wallet's cat21-ord client and schemas in `packages/services/src/infrastructure/api/cat21-ord/`. The ord instances that answer and the other consumers have their own mappings.
 
-Each table row is mirrored in the code table `apps/extension/src/__mapping__/cat21-wallet-mapping.ts` and checked by `apps/extension/src/__mapping__/mapping-doc-sync.spec.ts`: ID, Value, Status and Ref must match. Status is `match`, `resolved`, `deliberate`, `open` or `unverified`, as in `docs/cat21-wallet-protocols-mapping.md`. Ref names the id in the deviation list, `-` if none. "Our code" cites the code at `14c86eb5c`; `W/` stands for `packages/services/src/infrastructure/api/cat21-ord/`.
+Each table row is mirrored in the code table `apps/extension/src/__mapping__/cat21-wallet-mapping.ts` and checked by `apps/extension/src/__mapping__/mapping-doc-sync.spec.ts`: ID, Value, Status and Ref must match. Status is `match`, `deliberate`, `open` or `unverified`, as in `docs/cat21-wallet-protocols-mapping.md`. Ref names the id in the deviation list, `-` if none. "Our code" cites the code at `14c86eb5c`; `W/` stands for `packages/services/src/infrastructure/api/cat21-ord/`.
 
 ## Sources
 

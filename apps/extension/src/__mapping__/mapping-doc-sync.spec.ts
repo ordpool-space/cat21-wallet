@@ -15,13 +15,7 @@ import type { MappingRow, MappingStatus } from './mapping-row';
  */
 const REPO_ROOT = join(fileURLToPath(import.meta.url), '../../../../..');
 const ROW_ID = /^[A-Z][A-Z0-9]*-\d+[a-z]?$/;
-const STATUSES: readonly MappingStatus[] = [
-  'match',
-  'resolved',
-  'deliberate',
-  'open',
-  'unverified',
-];
+const STATUSES: readonly MappingStatus[] = ['match', 'deliberate', 'open', 'unverified'];
 
 function isMappingStatus(value: string): value is MappingStatus {
   return STATUSES.some(status => status === value);

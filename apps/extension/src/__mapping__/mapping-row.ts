@@ -8,11 +8,9 @@
 export type MappingStatus =
   /** Our code does what the source prescribes. */
   | 'match'
-  /** A deviation the code no longer has; the doc row names the commit that removed it. */
-  | 'resolved'
   /** A recorded, maintainer-approved deviation. */
   | 'deliberate'
-  /** A deviation the code still has. */
+  /** A deviation the code has; the doc row describes it. */
   | 'open'
   /** The row could not be checked against the code; the doc row says what is missing. */
   | 'unverified';
@@ -23,7 +21,7 @@ export interface MappingRow {
   /** The decisive value of the row, compared verbatim with the doc's Value column. */
   value: string;
   status: MappingStatus;
-  /** Deviation-list id(s) the row resolves, records or leaves open (`B-31`), or `-`. */
+  /** Deviation-list id(s) the row belongs to (`B-31`), `X-06 follow-up`, or `-`. */
   ref: string;
 }
 
