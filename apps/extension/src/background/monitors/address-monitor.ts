@@ -5,6 +5,8 @@ export interface MonitoredAddress {
   accountIndex: number;
   isCurrent: boolean;
   address: string;
+  /** HACK -- Cat21: the active network's Bitcoin API; the monitor tracks the address on its WebSocket. */
+  bitcoinUrl: string;
 }
 
 export interface AddressMonitor {
