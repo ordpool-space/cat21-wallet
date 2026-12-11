@@ -185,7 +185,7 @@ export const CAT21_WALLET_MAPPING: readonly MappingArea[] = [
         ref: 'C-27',
       },
       { id: 'PRIV-07', value: 'mempool.space test paths', status: 'match', ref: '-' },
-      { id: 'PRIV-08', value: 'slipstream.mara.com via the SDK', status: 'match', ref: '-' },
+      { id: 'PRIV-08', value: 'bitcoin API only', status: 'match', ref: '-' },
       { id: 'PRIV-09', value: 'images.leather.io', status: 'open', ref: 'C-27' },
       { id: 'PRIV-10', value: 'avatar.vercel.sh', status: 'open', ref: 'C-27' },
       { id: 'PRIV-11', value: 'frame-src *.onramper.com', status: 'match', ref: '-' },

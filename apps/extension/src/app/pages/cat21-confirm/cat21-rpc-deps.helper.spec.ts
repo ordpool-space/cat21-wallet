@@ -189,14 +189,18 @@ describe('toBidNetwork', () => {
 
 /**
  * The CAT-21 broadcast port's reading of the bitcoin API's answer
- * (`useCat21RpcDeps` → `broadcastCat21`). Load-bearing seam: the service maps a
+ * (`useCat21RpcDeps` → the core's `BroadcastPort`). Load-bearing seam: the service maps a
  * `BroadcastNotSentError` to the agent's `broadcastNotSent` facts only if this
  * reading lets it through.
  */
 describe('broadcastViaBitcoinApi', () => {
-  it('returns the txid of an accepted broadcast', async () => {
-    const send = broadcastViaBitcoinApi(() => Promise.resolve(new Response('b'.repeat(64))));
-    await expect(send('hex')).resolves.toBe('b'.repeat(64));
+  it('returns the txid of an accepted broadcast, sent through the bitcoin API', async () => {
+    const post = vi.fn(() => Promise.resolve(new Response('b'.repeat(64))));
+    await expect(broadcastViaBitcoinApi(post)('hex')).resolves.toEqual({
+      txid: 'b'.repeat(64),
+      channel: 'mempool',
+    });
+    expect(post).toHaveBeenCalledWith('hex');
   });
 
   it('lets a busy API through as BroadcastNotSentError, sent once', async () => {
@@ -210,6 +214,21 @@ describe('broadcastViaBitcoinApi', () => {
     expect(error instanceof BroadcastNotSentError ? error.retryAfterSeconds : null).toBe(7);
     expect(post).toHaveBeenCalledTimes(1);
     expect(post).toHaveBeenCalledWith('hex');
+  });
+
+  it('reads a refusal of the node as not sent, sent once', async () => {
+    const post = vi.fn(() =>
+      Promise.resolve(
+        new Response('sendrawtransaction RPC error: {"code":-26,"message":"tx-size"}', {
+          status: 400,
+        })
+      )
+    );
+    const error = await broadcastViaBitcoinApi(post)('hex').catch((e: unknown) => e);
+    expect(error).not.toBeInstanceOf(BroadcastOutcomeUnknownError);
+    expect(error).not.toBeInstanceOf(BroadcastNotSentError);
+    expect(error instanceof Error ? error.message : '').toMatch(/broadcast HTTP 400.*tx-size/);
+    expect(post).toHaveBeenCalledTimes(1);
   });
 
   it('reads a failed request as one the node may have taken', async () => {

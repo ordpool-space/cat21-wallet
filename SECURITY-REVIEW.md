@@ -8,8 +8,8 @@ The wallet's responsibilities (see CLAUDE.md → "What this repo is — scope"):
   (a) display cats and respect nLockTime=21
   (b) offer an MCP server
 
-PSBT construction, broadcast orchestration, agent-mode policy, and
-Slipstream fallback live in `ordpool-sdk`.
+PSBT construction, the reading of a broadcast's answer and agent-mode
+policy live in `ordpool-sdk`.
 
 ## 1. RBF replacement preserves nLockTime
 
@@ -145,9 +145,9 @@ rules), never in this repo.
 - `notifications` — for cat-received notifications
 - `nativeMessaging` — for the MCP NMH bridge (Cat21-specific addition)
 
-`host_permissions` is narrowed to 12 explicit patterns
+`host_permissions` is narrowed to 11 explicit patterns
 (cat21-ord, ordpool, the Bazaar, ord.io, ordinals.com, mempool,
-blockstream, slipstream, api.leather.io for market data, localhost).
+blockstream, api.leather.io for market data, localhost).
 No Hiro host is among them: Stacks is switched off
 (`src/shared/stacks-switched-off.ts`). `host_permissions` does not cap the
 network: the production CSP is `connect-src *`, so a host missing from the

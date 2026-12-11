@@ -2100,7 +2100,6 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
       'https://mempool.space/*',
       'https://*.mempool.space/*',
       'https://blockstream.info/*',
-      'https://slipstream.mara.com/*',
       'https://api.leather.io/*',
       'http://localhost/*',
       'http://127.0.0.1/*',
@@ -2113,6 +2112,29 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     expect(src).toContain('for (const worker of context.serviceWorkers()) {');
     expect(src).toMatch(/worker\.evaluate\([\s\S]*?stacksRefusalsKey/);
     expect(src).toContain('if (refusedStacks.length > 0) {');
+  });
+});
+
+describe('a CAT-21 broadcast goes to the bitcoin API only', () => {
+  // The wallet holds no Slipstream token, and a transaction the node refuses
+  // as non-standard is answered as not sent; nothing routes a signed
+  // transaction to a third-party miner service.
+  it('no wallet source uses the SDK broadcast dispatcher or its Slipstream client', () => {
+    const roots = [
+      join(EXTENSION_ROOT, 'src'),
+      join(EXTENSION_ROOT, 'scripts'),
+      join(REPO_ROOT, 'packages'),
+      join(REPO_ROOT, 'tools/src'),
+    ];
+    for (const root of roots) expect(statSync(root).isDirectory()).toBe(true);
+    const hits = findFiles(roots, ['.ts', '.tsx', '.js'])
+      .filter(f => !f.endsWith('architecture.spec.ts'))
+      .filter(f =>
+        /\b(broadcastCat21|decideBroadcastChannel|submitToSlipstream|forceChannel)\b|slipstream\.mara\.com/.test(
+          read(f)
+        )
+      );
+    expect(hits).toEqual([]);
   });
 });
 

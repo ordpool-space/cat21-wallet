@@ -125,8 +125,6 @@ const manifest = {
     'https://mempool.space/*',
     'https://*.mempool.space/*',
     'https://blockstream.info/*',
-    // Slipstream direct-to-miner fallback per ADR-6.
-    'https://slipstream.mara.com/*',
     // Leather upstream plumbing still firing in the background:
     //   - api.leather.io: market data, fee rates, native-token price list
     /* HACK -- Cat21: Stacks off in cat21-wallet (see ordinals.hiro.so above).

@@ -65,8 +65,6 @@ What it touches on the network:
   transaction status and the notifications' WebSocket (your addresses,
   while notifications are on) on mainnet, mempool.space's public
   test-network APIs on the test networks
-- Marathon Slipstream for CAT-21 transactions too large for standard
-  relay (routed there by size)
 - No remote configuration: the wallet's settings are built into it, so
   no third party can switch a feature off or show a message in the wallet
 - No analytics. No third-party scripts.
@@ -97,8 +95,7 @@ permission?":
   manifest pins our extension ID; no other extension can reach the host.
 - `host_permissions`: a fixed list (see
   `apps/extension/scripts/generate-manifest.js`): the CAT-21 project's
-  cat21-ord, ord and Bazaar hosts, the Bitcoin mempool APIs, Marathon
-  Slipstream, the Leather and Hiro APIs the fork still uses, and
+  cat21-ord, ord and Bazaar hosts, the Bitcoin mempool APIs, the Leather and Hiro APIs the fork still uses, and
   localhost for dapp development.
 
 ## Assets to upload

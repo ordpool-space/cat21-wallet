@@ -140,7 +140,7 @@ export interface SignedTx {
 
 export interface BroadcastResult {
   txid: string;
-  channel: 'mempool' | 'slipstream';
+  channel: 'mempool';
 }
 
 /**
@@ -263,8 +263,8 @@ export interface Cat21RpcDeps {
   signBuyOfferInputs(psbt: Uint8Array, inputIndexes: number[]): Promise<Uint8Array>;
   /**
    * Broadcast dispatcher, one-to-one with the core's `BroadcastPort`
-   * (finalized-tx hex in, `{txid, channel}` out). The wiring re-derives
-   * the weight from the hex for the mempool-vs-Slipstream channel choice.
+   * (finalized-tx hex in, `{txid, channel}` out). The wiring sends it to
+   * the network's bitcoin API.
    */
   broadcast(signedTxHex: string): Promise<BroadcastResult>;
   /**
@@ -379,9 +379,8 @@ export class Cat21RpcService {
 
   /**
    * Broadcast adapter, one-to-one with the core's `BroadcastPort`
-   * (hex in, `{txid, channel}` out). The mempool-vs-Slipstream weight
-   * re-derivation lives in the production `deps.broadcast` wiring, not
-   * here. A broadcast failure is wrapped as `BroadcastError`.
+   * (hex in, `{txid, channel}` out). A broadcast failure is wrapped as
+   * `BroadcastError`.
    */
   private broadcastPort(): BroadcastPort {
     return {
@@ -1212,7 +1211,7 @@ function errorDetail(err: unknown): string {
  */
 class SignError extends Error {}
 /**
- * Broadcast-port failure (electrs / Slipstream rejected the tx). `notSent` is
+ * Broadcast-port failure (the bitcoin API rejected the tx). `notSent` is
  * set when the API was busy and the node never received it (the SDK's
  * `BroadcastNotSentError`).
  */

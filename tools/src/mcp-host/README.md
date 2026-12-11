@@ -82,7 +82,7 @@ trusted boundary that signs.
 The text of each mutating call's answer is the JSON of the whole result, one of:
 
 - `{ ok: true, value: { kind: 'broadcast', txid, channel, catUtxoAssets? } }`
-  (`channel: 'mempool' | 'slipstream'`; `catUtxoAssets` on a transfer and an
+  (`channel` is always `'mempool'`; `catUtxoAssets` on a transfer and an
   accept: every cat and ord inscription on the cat's sat, which moved with it)
 - `{ ok: true, value: { kind: 'listing', listing: { catId, sellerUtxo, priceSats, paymentAddress } } }`:
   only for `cat21_create_offer`; no Bitcoin tx is broadcast, the listing is

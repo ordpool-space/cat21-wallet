@@ -164,7 +164,7 @@ The text of each mutating call's answer is the JSON of the whole result,
 one of:
 
 - `{ ok: true, value: { kind: 'broadcast', txid, channel, catUtxoAssets? } }`
-  (`channel: 'mempool' | 'slipstream'`; `catUtxoAssets` on a transfer and an
+  (`channel` is always `'mempool'`; `catUtxoAssets` on a transfer and an
   accept: every cat and ord inscription on the cat's sat, which moved with it)
 - `{ ok: true, value: { kind: 'listing', listing: { catId, sellerUtxo, priceSats, paymentAddress } } }`
   (`cat21_create_offer` only, no broadcast)
@@ -216,8 +216,6 @@ the SDK delivers; dapps and bots integrate against the SDK directly.
 |---|---|---|
 | `src/cat21-mint/cat21.service.helper.ts` | `createTransaction`, `simulateMintTransaction` | Mint transaction with lockTime=21; the per-wallet input sequence (CAT-21 wallet → 0xfffffffd RBF-signaling, others → 0xfffffffe non-RBF) comes from `resolveCat21MintInputSequence` in `src/cat21-protocol/cat21-sequence.ts` |
 | `src/cat21-offer/cat21-offer.helper.ts` (+ `cat21-offer.types.ts`) | `buildCat21BuyOfferPsbt`, `validateCat21BuyOfferPsbt`, `CAT21_OFFER_POSTAGE_SATS` (types) | ord-style buyer-initiated offer + seller-side validator (defence in depth) |
-| `src/cat21-broadcast/broadcast.helper.ts` | `broadcastCat21`, `decideBroadcastChannel`, `STANDARD_TX_WEIGHT_LIMIT` | Weight-based mempool/Slipstream dispatcher |
-| `src/cat21-broadcast/slipstream.helper.ts` | `submitToSlipstream`, `SLIPSTREAM_DEFAULT_BASE_URL` | Marathon direct-to-miner submission with `fetch + AbortController` |
 | `src/agent-mode/agent-policy.helper.ts` | `evaluateAgentPolicy`, types | Pure-functional autonomous-action gate (per-action cap, daily cap, fee ceiling, floor price, counterparty allowlist) |
 
 See [ordpool-sdk README](https://github.com/ordpool-space/ordpool-sdk#readme)

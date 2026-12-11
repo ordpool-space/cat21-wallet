@@ -16,8 +16,8 @@ export { mapOrdCat21ToCat21Asset } from './collectibles/collectibles.utils';
 export * from './infrastructure/api/cat21-ord/cat21-ord-api.client';
 export * from './infrastructure/api/cat21-ord/cat21-ord-api.schema';
 export * from './infrastructure/api/cat21-ord/cat21-ord-api.utils';
-/* HACK -- Cat21: Slipstream, broadcast dispatcher, and agent-mode policy
- * moved to ordpool-sdk per CLAUDE.md scope cut (2026-06-14). */
+/* HACK -- Cat21: the reading of a broadcast's answer and the agent-mode
+ * policy live in ordpool-sdk (CLAUDE.md scope cut). */
 export * from './coin-selection/bitcoin-coin-selection.service';
 export * from './fees/bitcoin-transaction-fees.service';
 export * from './fees/stacks-transaction-fees.service';

@@ -7,7 +7,6 @@ import { useQuery } from '@tanstack/react-query';
 import {
   type CoreFundingUtxo,
   type UtxoClassification,
-  broadcastCat21,
   inspectCatUtxoViaOrd,
   classifyOutpoint as sdkClassifyOutpoint,
 } from 'ordpool-sdk/core';
@@ -70,10 +69,8 @@ import { resolveCatFundingUtxo } from './resolve-cat-funding-utxo';
  *   - `validateBuyOfferPsbt(args)`: pure SDK call; the deps arg shape
  *     mirrors the SDK input one-to-one, only the network string ↔ enum
  *     translation is local
- *   - `broadcast(signedTxHex)`: re-derives the weight from the hex, then
- *     SDK's `broadcastCat21` decides mempool-vs-slipstream by weight;
- *     mempool path goes through Leather's existing
- *     `transactionsApi.broadcastTransaction`
+ *   - `broadcast(signedTxHex)`: the network's bitcoin API through
+ *     Leather's existing `transactionsApi.broadcastTransaction`
  *   - `spendableUtxos(address)`: the native-segwit spendable bucket as a
  *     `CoreFundingUtxo[]`; the SDK core selects + fees over it
  *   - `classifyOutpoint(outpoint)`: four-class funding-safety scan via the
@@ -220,22 +217,10 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
       validateBuyOfferPsbt: validateBuyOfferPsbtWithSdk,
       // Wallet-routed broadcast via Leather's existing
       // `transactionsApi.broadcastTransaction` (the network's bitcoin API,
-      // `BITCOIN_API_BASE_URL_MAINNET` = api.ordpool.space on
-      // mainnet). Channel-decision delegated to the
-      // SDK's `broadcastCat21` so oversize CAT-21 txs route to
-      // Slipstream automatically.
-      broadcast: async signedTxHex => {
-        // The core's BroadcastPort hands us hex only; re-derive the weight
-        // for broadcastCat21's mempool-vs-Slipstream channel choice.
-        const weight = btc.Transaction.fromRaw(hex.decode(signedTxHex)).weight;
-        const result = await broadcastCat21(
-          { hex: signedTxHex, weight },
-          broadcastViaBitcoinApi(rawHex =>
-            bitcoinClient.transactionsApi.broadcastTransaction(rawHex)
-          )
-        );
-        return { txid: result.txid, channel: result.channel };
-      },
+      // `BITCOIN_API_BASE_URL_MAINNET` = api.ordpool.space on mainnet).
+      broadcast: broadcastViaBitcoinApi(rawHex =>
+        bitcoinClient.transactionsApi.broadcastTransaction(rawHex)
+      ),
       // The account's spendable (non-cat) native-segwit bucket as a plain
       // list. The SDK core does its own content-checked selection + fee
       // over this; the wallet picks no coin of its own. Native
@@ -323,7 +308,7 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
       // `undefined` (its convention for "sign every input"); a numeric
       // array passes through verbatim. After signing, `finalize()`
       // assembles witness data into the tx; `hex` + `weight` go to
-      // the service for broadcast-channel decision and submission.
+      // the service for submission.
       signWithConfirmation: async (psbt, _intent, inputIndexes) => {
         const inputsToSign = inputIndexes === 'all' ? undefined : inputIndexes;
         const tx = btc.Transaction.fromPSBT(psbt);
