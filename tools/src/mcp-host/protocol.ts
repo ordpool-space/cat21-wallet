@@ -59,22 +59,50 @@ export function encodeNmhMessage(message: unknown): Buffer {
  */
 export class NmhMessageDecoder {
   private buffer = Buffer.alloc(0);
+  /** Bytes of an oversized frame's body still to drop as they arrive. */
+  private skip = 0;
 
-  public feed(chunk: Buffer): unknown[] {
+  /**
+   * Decodes every complete frame in what has arrived. A frame whose body is
+   * not JSON, and an oversized frame (whose body is dropped as it arrives, so
+   * the framing stays in step), go to `onError`, and the frames around them
+   * still come back. Without `onError` the first such error is thrown, with
+   * the broken frame already consumed; frames decoded before it in the same
+   * feed are lost then, and later ones come out on the next feed.
+   */
+  public feed(chunk: Buffer, onError: (error: Error) => void = rethrow): unknown[] {
     this.buffer = Buffer.concat([this.buffer, chunk]);
     const messages: unknown[] = [];
-    while (this.buffer.byteLength >= 4) {
+    for (;;) {
+      if (this.skip > 0) {
+        const dropped = Math.min(this.skip, this.buffer.byteLength);
+        this.buffer = this.buffer.subarray(dropped);
+        this.skip -= dropped;
+        if (this.skip > 0) break;
+      }
+      if (this.buffer.byteLength < 4) break;
       const length = this.buffer.readUInt32LE(0);
       if (length > NMH_MAX_MESSAGE_BYTES) {
-        throw new Error(`NMH frame size ${length} exceeds limit`);
+        this.buffer = this.buffer.subarray(4);
+        this.skip = length;
+        onError(new Error(`NMH frame size ${length} exceeds limit`));
+        continue;
       }
       if (this.buffer.byteLength < 4 + length) break;
       const body = this.buffer.subarray(4, 4 + length);
-      messages.push(JSON.parse(body.toString('utf8')));
       this.buffer = this.buffer.subarray(4 + length);
+      try {
+        messages.push(JSON.parse(body.toString('utf8')));
+      } catch (error) {
+        onError(error instanceof Error ? error : new Error(String(error)));
+      }
     }
     return messages;
   }
+}
+
+function rethrow(error: Error): never {
+  throw error;
 }
 
 /**

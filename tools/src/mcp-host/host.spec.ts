@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { handleExtensionMessage, handleMcpRequest } from './host.js';
-import { CAT21_MCP_TOOLS, CAT21_MUTATING_TOOLS, NMH_MAX_MESSAGE_BYTES } from './protocol.js';
+import {
+  CAT21_MCP_TOOLS,
+  CAT21_MUTATING_TOOLS,
+  NMH_MAX_MESSAGE_BYTES,
+  encodeNmhMessage,
+} from './protocol.js';
 
 describe('MCP host request handler', () => {
   it('lists the v1 tool surface', async () => {
@@ -520,6 +525,32 @@ describe('MCP host request handler', () => {
       expect(write).not.toHaveBeenCalled();
     } finally {
       write.mockRestore();
+    }
+  });
+
+  it('handles the good frames of a stdin chunk around a broken one, and logs the broken one', async () => {
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      process.stdin.emit('end');
+      const bad = Buffer.from('{not json', 'utf8');
+      const badHeader = Buffer.alloc(4);
+      badHeader.writeUInt32LE(bad.byteLength, 0);
+      process.stdin.emit(
+        'data',
+        Buffer.concat([badHeader, bad, encodeNmhMessage({ type: 'hello' })])
+      );
+      const status = await handleMcpRequest({
+        jsonrpc: '2.0',
+        id: 'after-broken-frame',
+        method: 'tools/call',
+        params: { name: 'wallet_status' },
+      });
+      expect(JSON.parse(status.result?.content?.[0]?.text)).toEqual({ extensionConnected: true });
+      expect(stderr).toHaveBeenCalledWith(expect.stringContaining('NMH decode error'));
+    } finally {
+      write.mockRestore();
+      stderr.mockRestore();
     }
   });
 });

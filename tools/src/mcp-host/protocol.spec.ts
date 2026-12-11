@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  NMH_MAX_MESSAGE_BYTES,
-  NmhMessageDecoder,
-  encodeNmhMessage,
-} from './protocol.js';
+import { NMH_MAX_MESSAGE_BYTES, NmhMessageDecoder, encodeNmhMessage } from './protocol.js';
 
 describe('NMH framing', () => {
   it('roundtrips a small JSON message', () => {
@@ -55,5 +51,67 @@ describe('NMH framing', () => {
 
     const decoder = new NmhMessageDecoder();
     expect(() => decoder.feed(evilHeader)).toThrowError(/frame size .* exceeds limit/);
+  });
+
+  it('decodes the next frame after one whose body is not JSON', () => {
+    const body = Buffer.from('{not json', 'utf8');
+    const header = Buffer.alloc(4);
+    header.writeUInt32LE(body.byteLength, 0);
+    const decoder = new NmhMessageDecoder();
+    expect(() => decoder.feed(Buffer.concat([header, body]))).toThrowError();
+    expect(decoder.feed(encodeNmhMessage({ type: 'hello' }))).toEqual([{ type: 'hello' }]);
+  });
+
+  it('returns every good frame of a chunk and reports the broken one in between', () => {
+    const bad = Buffer.from('{not json', 'utf8');
+    const badHeader = Buffer.alloc(4);
+    badHeader.writeUInt32LE(bad.byteLength, 0);
+    const errors: unknown[] = [];
+    const decoder = new NmhMessageDecoder();
+    const messages = decoder.feed(
+      Buffer.concat([
+        encodeNmhMessage({ type: 'first' }),
+        badHeader,
+        bad,
+        encodeNmhMessage({ type: 'last' }),
+      ]),
+      error => errors.push(error)
+    );
+    expect(messages).toEqual([{ type: 'first' }, { type: 'last' }]);
+    expect(errors).toHaveLength(1);
+  });
+
+  it('skips the body of an oversized frame as it arrives, then decodes the next frame', () => {
+    // An honest header over the limit: its body follows over several chunks.
+    const size = NMH_MAX_MESSAGE_BYTES + 10;
+    const header = Buffer.alloc(4);
+    header.writeUInt32LE(size, 0);
+    const errors: unknown[] = [];
+    const decoder = new NmhMessageDecoder();
+    function feed(chunk: Buffer) {
+      return decoder.feed(chunk, error => errors.push(error));
+    }
+    expect(feed(Buffer.concat([header, Buffer.alloc(100)]))).toEqual([]);
+    expect(feed(Buffer.alloc(size - 100 - 5))).toEqual([]);
+    expect(feed(Buffer.concat([Buffer.alloc(5), encodeNmhMessage({ type: 'after' })]))).toEqual([
+      { type: 'after' },
+    ]);
+    expect(errors).toHaveLength(1);
+  });
+
+  it('resumes when an oversized body ends inside the next frame header', () => {
+    const size = NMH_MAX_MESSAGE_BYTES + 1;
+    const header = Buffer.alloc(4);
+    header.writeUInt32LE(size, 0);
+    const next = encodeNmhMessage({ type: 'next' });
+    const errors: unknown[] = [];
+    const decoder = new NmhMessageDecoder();
+    function feed(chunk: Buffer) {
+      return decoder.feed(chunk, error => errors.push(error));
+    }
+    // The body ends, then two of the next header's four bytes arrive.
+    expect(feed(Buffer.concat([header, Buffer.alloc(size), next.subarray(0, 2)]))).toEqual([]);
+    expect(feed(next.subarray(2))).toEqual([{ type: 'next' }]);
+    expect(errors).toHaveLength(1);
   });
 });

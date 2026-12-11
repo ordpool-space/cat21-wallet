@@ -76,13 +76,9 @@ const MUTATION_TIMEOUT_MS = (() => {
 /* ------------------------------ NMH side ------------------------------ */
 
 process.stdin.on('data', (chunk: Buffer) => {
-  try {
-    const messages = decoder.feed(chunk);
-    for (const msg of messages) {
-      handleExtensionMessage(msg);
-    }
-  } catch (err) {
-    log(`NMH decode error: ${String(err)}`);
+  const messages = decoder.feed(chunk, err => log(`NMH decode error: ${String(err)}`));
+  for (const msg of messages) {
+    handleExtensionMessage(msg);
   }
 });
 
