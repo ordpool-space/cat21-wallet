@@ -1,4 +1,4 @@
-import { type Page, expect } from '@playwright/test';
+import { type BrowserContext, type Page, expect } from '@playwright/test';
 import { generateMnemonic } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english';
 import { seedDirtyCoin } from 'ordpool-sdk/e2e';
@@ -88,17 +88,64 @@ async function enableAgentMode(page: Page, extensionId: string): Promise<void> {
   await page.getByTestId('cat21-agent-policy-save').click();
 }
 
+/**
+ * Every answer the wallet's pages get for `/output/<outpoint>` from the two
+ * indexes (cat21-ord, full ord): the status, or the failure, and for a 200
+ * whether the index calls the output indexed, how many sat ranges it sends
+ * and which cats. The SDK refuses the cat's coin as unknown content when
+ * either index has not caught up or the read fails; these lines say which.
+ */
+function recordOutputReads(context: BrowserContext, outpoint: string): string[] {
+  const reads: string[] = [];
+  function isRead(url: string): boolean {
+    return (
+      /^https?:\/\/ord\.(cat21|ordpool)\.space\//.test(url) && url.endsWith(`/output/${outpoint}`)
+    );
+  }
+  context.on('response', response => {
+    if (!isRead(response.url())) return;
+    const host = new URL(response.url()).hostname;
+    void response
+      .json()
+      .then((body: { indexed?: unknown; sat_ranges?: unknown[]; cats?: unknown }) =>
+        reads.push(
+          `${host} ${response.status()} indexed=${String(body.indexed)} ` +
+            `sat_ranges=${body.sat_ranges?.length ?? 'none'} cats=${JSON.stringify(body.cats ?? null)}`
+        )
+      )
+      .catch((err: unknown) =>
+        reads.push(`${host} ${response.status()} body unreadable: ${String(err)}`)
+      );
+  });
+  context.on('requestfailed', request => {
+    if (isRead(request.url())) {
+      reads.push(
+        `${new URL(request.url()).hostname} failed: ${request.failure()?.errorText ?? 'unknown'}`
+      );
+    }
+  });
+  return reads;
+}
+
 /** The denial an autonomous request must end in: refused, naming the dirty coin. */
 function expectAssetSpendRefusal(
   result: { ok: boolean; value?: Record<string, unknown> },
-  dirtyTxid: string
+  dirtyTxid: string,
+  catCoinReads: string[]
 ): void {
+  // Printed on every run, so a green lane shows the recording sees the reads.
+  // eslint-disable-next-line no-console
+  console.log(`cat coin reads: ${JSON.stringify(catCoinReads)}`);
   expect(result.ok).toBe(false);
   // Another refusal names its cause in the failure message (a cat-utxo-refused
-  // carries the reason and the SDK's sentence).
+  // carries the reason and the SDK's sentence), with what the indexes answered
+  // the wallet for the cat's coin.
   expect(
     result.value?.reason,
-    JSON.stringify(result.value?.catUtxoRefused ?? result.value?.detail ?? null)
+    JSON.stringify({
+      refusal: result.value?.catUtxoRefused ?? result.value?.detail ?? null,
+      catCoinReads,
+    })
   ).toBe('asset-spend-not-permitted');
   const facts = result.value?.assetSpendNotPermitted as
     | { coin?: { txid?: string; assets?: { rareSat?: unknown } } }
@@ -124,6 +171,7 @@ test.describe('CAT-21 dirty-coin funding for transfer and buy (regtest)', () => 
     await waitElectrsSynced();
     const catId = await getCatIdAtOutput(catMintTxid, 0);
     await enableAgentMode(page, extensionId);
+    const catCoinReads = recordOutputReads(context, `${catMintTxid}:0`);
 
     const requestId = 'e2e-dirty-coin-autonomous-transfer';
     const answer = captureCat21Result(context, requestId);
@@ -138,7 +186,7 @@ test.describe('CAT-21 dirty-coin funding for transfer and buy (regtest)', () => 
     );
     await page.reload();
 
-    expectAssetSpendRefusal(await answer, wallet.dirtyTxid);
+    expectAssetSpendRefusal(await answer, wallet.dirtyTxid, catCoinReads);
     // The refusal happened before signing, so nothing reached the network.
     expect(capture.txids).toEqual([]);
   });
@@ -158,6 +206,7 @@ test.describe('CAT-21 dirty-coin funding for transfer and buy (regtest)', () => 
     const catId = await getCatIdAtOutput(catMintTxid, 0);
     const catNumber = await getCatNumber(catId);
     await enableAgentMode(page, extensionId);
+    const catCoinReads = recordOutputReads(context, `${catMintTxid}:0`);
 
     const requestId = 'e2e-dirty-coin-autonomous-buy';
     const answer = captureCat21Result(context, requestId);
@@ -176,7 +225,7 @@ test.describe('CAT-21 dirty-coin funding for transfer and buy (regtest)', () => 
 
     // A refused bid is never signed, so it is never posted: the answer is a
     // denial, not a `{ kind: 'bid' }`.
-    expectAssetSpendRefusal(await answer, wallet.dirtyTxid);
+    expectAssetSpendRefusal(await answer, wallet.dirtyTxid, catCoinReads);
   });
 
   test('MANUAL transfer: the notice NAMES the rare sat on the fee coin, Approve live', async ({
