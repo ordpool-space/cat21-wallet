@@ -8,6 +8,7 @@ import {
   installRegtestRoutes,
   mintCatViaRawTx,
   newCapture,
+  openCat21RequestPopup,
   readReceiveAddress,
   stashCat21Request,
   switchToRegtestNetwork,
@@ -98,13 +99,15 @@ test.describe('CAT-21 dirty-coin funding safety (Path 3 autonomous, regtest)', (
       feeRate: 5,
       mode: 'autonomous',
     });
-    await page.goto(
-      `chrome-extension://${extensionId}/index.html#/cat21-mint-confirm?cat21RequestId=${requestId}`
+    const popup = await openCat21RequestPopup(
+      context,
+      extensionId,
+      'cat21-mint-confirm',
+      requestId
     );
-    await page.reload();
 
     // 1. SILENT: the autoconfirm broadcasts a mint with no click.
-    const errorLabel = page.getByTestId('cat21-confirmation-error');
+    const errorLabel = popup.getByTestId('cat21-confirmation-error');
     await expect
       .poll(
         async () => {

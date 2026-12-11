@@ -8,6 +8,7 @@ import {
   mintCatViaRawTx,
   newCapture,
   newRegtestAddress,
+  openCat21RequestPopup,
   readReceiveAddress,
   stashCat21Request,
   switchToRegtestNetwork,
@@ -29,7 +30,8 @@ const PRICE_SATS = 77_000;
  * With agent mode on, the spec stashes an AUTONOMOUS create-offer intent as the
  * NMH host does, arms a real capture of the result envelope the popup posts on
  * `chrome.runtime.sendMessage` (no mock — a listener in the extension's own
- * service worker), opens the confirm route + reloads, and issues NO click. We
+ * service worker), opens the confirm route in a fresh popup page, and issues NO
+ * click. We
  * prove:
  *
  *   1. SILENT   — the autoconfirm finalises a `kind: 'listing'` result with zero
@@ -75,17 +77,14 @@ test.describe('CAT-21 autonomous create offer (Path 3 / NMH, regtest)', () => {
     const requestId = 'e2e-autonomous-create-offer';
     const resultPromise = captureCat21Result(context, requestId);
 
-    // Stash an AUTONOMOUS create-offer intent as the NMH host does; open + reload.
+    // Stash an AUTONOMOUS create-offer intent as the NMH host does; open it in a fresh popup page.
     await stashCat21Request(page, requestId, {
       catId,
       priceSats: PRICE_SATS,
       paymentAddress: payoutAddress,
       mode: 'autonomous',
     });
-    await page.goto(
-      `chrome-extension://${extensionId}/index.html#/cat21-create-offer-confirm?cat21RequestId=${requestId}`
-    );
-    await page.reload();
+    await openCat21RequestPopup(context, extensionId, 'cat21-create-offer-confirm', requestId);
 
     // 1. SILENT: the autoconfirm posts a listing result with no click.
     const result = await resultPromise;

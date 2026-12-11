@@ -13,6 +13,7 @@ import {
   mintCatViaRawTx,
   newCapture,
   newRegtestAddress,
+  openCat21RequestPopup,
   readCat21ResultHistory,
   readReceiveAddress,
   stashCat21Request,
@@ -95,11 +96,12 @@ async function enableAgentMode(page: Page, extensionId: string): Promise<void> {
  * the wallet's pages send to the two indexes (cat21-ord, full ord), its
  * answer (status, and for a 200 whether the index calls the output indexed,
  * how many sat ranges it sends and which cats) or its failure, and every
- * navigation of the page. The SDK refuses the cat's coin as unknown content
- * when either index has not caught up or the read fails; these lines say
- * which, and whether a reload cut a read short.
+ * main-frame navigation of a page opened after recording started (the request
+ * popup). The SDK refuses the cat's coin as unknown content when either index
+ * has not caught up or the read fails; these lines say which, and whether a
+ * navigation cut a read short.
  */
-function recordCatCoinActivity(context: BrowserContext, page: Page, outpoint: string): string[] {
+function recordCatCoinActivity(context: BrowserContext, outpoint: string): string[] {
   const lines: string[] = [];
   const start = Date.now();
   function log(line: string) {
@@ -134,8 +136,10 @@ function recordCatCoinActivity(context: BrowserContext, page: Page, outpoint: st
       log(`${hostOf(request.url())} failed: ${request.failure()?.errorText ?? 'unknown'}`);
     }
   });
-  page.on('framenavigated', frame => {
-    if (frame === page.mainFrame()) log(`navigated ${frame.url()}`);
+  context.on('page', page => {
+    page.on('framenavigated', frame => {
+      if (frame === page.mainFrame()) log(`navigated ${frame.url()}`);
+    });
   });
   return lines;
 }
@@ -197,7 +201,7 @@ test.describe('CAT-21 dirty-coin funding for transfer and buy (regtest)', () => 
     await waitElectrsSynced();
     const catId = await getCatIdAtOutput(catMintTxid, 0);
     await enableAgentMode(page, extensionId);
-    const catCoinActivity = recordCatCoinActivity(context, page, `${catMintTxid}:0`);
+    const catCoinActivity = recordCatCoinActivity(context, `${catMintTxid}:0`);
 
     const requestId = 'e2e-dirty-coin-autonomous-transfer';
     const answer = captureCat21Result(context, requestId);
@@ -207,10 +211,7 @@ test.describe('CAT-21 dirty-coin funding for transfer and buy (regtest)', () => 
       feeRate: 5,
       mode: 'autonomous',
     });
-    await page.goto(
-      `chrome-extension://${extensionId}/index.html#/cat21-transfer-confirm?cat21RequestId=${requestId}`
-    );
-    await page.reload();
+    await openCat21RequestPopup(context, extensionId, 'cat21-transfer-confirm', requestId);
 
     expectAssetSpendRefusal(
       await answer,
@@ -237,7 +238,7 @@ test.describe('CAT-21 dirty-coin funding for transfer and buy (regtest)', () => 
     const catId = await getCatIdAtOutput(catMintTxid, 0);
     const catNumber = await getCatNumber(catId);
     await enableAgentMode(page, extensionId);
-    const catCoinActivity = recordCatCoinActivity(context, page, `${catMintTxid}:0`);
+    const catCoinActivity = recordCatCoinActivity(context, `${catMintTxid}:0`);
 
     const requestId = 'e2e-dirty-coin-autonomous-buy';
     const answer = captureCat21Result(context, requestId);
@@ -249,10 +250,7 @@ test.describe('CAT-21 dirty-coin funding for transfer and buy (regtest)', () => 
       feeRate: 5,
       mode: 'autonomous',
     });
-    await page.goto(
-      `chrome-extension://${extensionId}/index.html#/cat21-buy-confirm?cat21RequestId=${requestId}`
-    );
-    await page.reload();
+    await openCat21RequestPopup(context, extensionId, 'cat21-buy-confirm', requestId);
 
     // A refused bid is never signed, so it is never posted: the answer is a
     // denial, not a `{ kind: 'bid' }`.

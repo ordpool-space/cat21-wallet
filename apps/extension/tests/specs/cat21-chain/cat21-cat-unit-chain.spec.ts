@@ -19,6 +19,7 @@ import {
   mine,
   newCapture,
   newRegtestAddress,
+  openCat21RequestPopup,
   readReceiveAddress,
   stashCat21Request,
   switchToRegtestNetwork,
@@ -318,10 +319,7 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
       paymentAddress: newRegtestAddress('bech32'),
       mode: 'autonomous',
     });
-    await page.goto(
-      `chrome-extension://${extensionId}/index.html#/cat21-create-offer-confirm?cat21RequestId=${requestId}`
-    );
-    await page.reload();
+    await openCat21RequestPopup(context, extensionId, 'cat21-create-offer-confirm', requestId);
 
     const result = await resultPromise;
     expect(result.ok).toBe(false);

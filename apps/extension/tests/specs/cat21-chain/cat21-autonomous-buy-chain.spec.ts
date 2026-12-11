@@ -13,6 +13,7 @@ import {
   mintCatViaRawTx,
   newCapture,
   newRegtestAddress,
+  openCat21RequestPopup,
   readReceiveAddress,
   stashCat21Request,
   switchToRegtestNetwork,
@@ -50,7 +51,7 @@ function scriptHexFor(address: string): string {
  * Setup mints a cat owned by a SELLER (non-wallet). Agent mode on, an AUTONOMOUS
  * buy intent stashed as the NMH host does (the seller payout address is carried
  * in the intent, per "never derive a payment address from an on-chain lookup").
- * Open the confirm route + reload, NO click. NO STUB: backend2.cat21.space is
+ * Open the confirm route in a fresh popup page, NO click. NO STUB: backend2.cat21.space is
  * forwarded to the real cat21-indexer backend on regtest, which validates the
  * bid's buyer inputs against electrs + the cat against cat21-ord before
  * persisting. We prove:
@@ -108,8 +109,8 @@ test.describe('CAT-21 autonomous buy (Path 3 / NMH, regtest chain truth)', () =>
     await page.getByTestId('cat21-agent-policy-save').click();
 
     // Stash an AUTONOMOUS buy intent as the NMH host does; open the confirm route
-    // + reload for a cold boot. NO click from here — the autoconfirm resolves the
-    // cat, builds + signs the buy-offer, and POSTs the bid.
+    // in a fresh popup page for a cold boot. NO click from here: the autoconfirm
+    // resolves the cat, builds + signs the buy-offer, and POSTs the bid.
     const requestId = 'e2e-autonomous-buy';
     const resultPromise = captureCat21Result(context, requestId);
     await stashCat21Request(page, requestId, {
@@ -120,10 +121,7 @@ test.describe('CAT-21 autonomous buy (Path 3 / NMH, regtest chain truth)', () =>
       feeRate: 5,
       mode: 'autonomous',
     });
-    await page.goto(
-      `chrome-extension://${extensionId}/index.html#/cat21-buy-confirm?cat21RequestId=${requestId}`
-    );
-    await page.reload();
+    await openCat21RequestPopup(context, extensionId, 'cat21-buy-confirm', requestId);
 
     // 1. SILENT: the autoconfirm finalises a result on the bus with no click.
     // Assert it succeeded with a bid; a policy/build denial surfaces its exact

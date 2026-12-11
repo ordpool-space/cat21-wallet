@@ -10,6 +10,7 @@ import {
   mintCatViaRawTx,
   newCapture,
   newRegtestAddress,
+  openCat21RequestPopup,
   readReceiveAddress,
   stashCat21Request,
   switchToRegtestNetwork,
@@ -33,7 +34,7 @@ import {
  * preserved), mint a cat the wallet owns (raw nLockTime=21 to its taproot
  * address), enable agent mode with the default permissive policy, then stash an
  * AUTONOMOUS transfer intent exactly as the native-messaging host does, open the
- * transfer-confirm route and RELOAD (fresh popup boot, cold React-Query cache).
+ * transfer-confirm route in a fresh popup page (cold React-Query cache).
  * NO click is issued. We prove:
  *
  *   1. SILENT   — a real broadcast happens with zero clicks on the approve
@@ -84,7 +85,7 @@ test.describe('CAT-21 autonomous transfer (Path 3 / NMH, regtest chain truth)', 
     await page.getByTestId('cat21-agent-policy-save').click();
 
     // Stash an AUTONOMOUS transfer intent as the NMH host does, open the confirm
-    // route, then reload for a cold boot. From here NO click: the route resolves
+    // route in a fresh popup page for a cold boot. From here NO click: the route resolves
     // the cat via the catId hint, waits for the funding gate, then silent-signs.
     const requestId = 'e2e-autonomous-transfer';
     await stashCat21Request(page, requestId, {
@@ -93,13 +94,15 @@ test.describe('CAT-21 autonomous transfer (Path 3 / NMH, regtest chain truth)', 
       feeRate: 5,
       mode: 'autonomous',
     });
-    await page.goto(
-      `chrome-extension://${extensionId}/index.html#/cat21-transfer-confirm?cat21RequestId=${requestId}`
+    const popup = await openCat21RequestPopup(
+      context,
+      extensionId,
+      'cat21-transfer-confirm',
+      requestId
     );
-    await page.reload();
 
     // 1. SILENT: auto-confirm broadcasts with no click on the approve button.
-    const errorLabel = page.getByTestId('cat21-confirmation-error');
+    const errorLabel = popup.getByTestId('cat21-confirmation-error');
     await expect
       .poll(
         async () => {

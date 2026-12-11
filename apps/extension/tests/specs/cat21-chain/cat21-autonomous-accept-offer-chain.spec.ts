@@ -13,6 +13,7 @@ import {
   mine,
   mintCatViaRawTx,
   newCapture,
+  openCat21RequestPopup,
   readReceiveAddress,
   stashCat21Request,
   switchToRegtestNetwork,
@@ -41,8 +42,8 @@ const BUYER_PRIV = hex.decode('2233445566778899001122334455667788990011223344556
  * The wallet is the SELLER. A synthetic BUYER (a keypair funded on-chain) builds
  * an ord-style buy-offer PSBT via the SDK and signs only its own funding input;
  * input 0 (the seller's cat) is left unsigned. That offer is stashed as an
- * AUTONOMOUS accept intent, the accept-offer-confirm route is opened + reloaded
- * (fresh NMH boot), and NO click is issued. The seller-side spend is zero (the
+ * AUTONOMOUS accept intent, the accept-offer-confirm route is opened in a fresh
+ * popup page (`openCat21RequestPopup`, a cold NMH boot), and NO click is issued. The seller-side spend is zero (the
  * seller RECEIVES the price), so the default per-action cap never binds it — the
  * autonomous gate opens on agent-mode + within-policy. We prove:
  *
@@ -127,7 +128,7 @@ test.describe('CAT-21 autonomous accept offer (Path 3 / NMH, regtest chain truth
     await page.getByTestId('cat21-agent-policy-save').click();
 
     // Stash an AUTONOMOUS accept intent as the NMH host does, open the confirm
-    // route, reload for a cold boot. NO click from here.
+    // route in a fresh popup page for a cold boot. NO click from here.
     const requestId = 'e2e-autonomous-accept';
     await stashCat21Request(page, requestId, {
       offerPsbt: offerPsbtBase64,
@@ -136,13 +137,15 @@ test.describe('CAT-21 autonomous accept offer (Path 3 / NMH, regtest chain truth
       expectedSellerUtxo: { txid: catMintTxid, vout: 0 },
       mode: 'autonomous',
     });
-    await page.goto(
-      `chrome-extension://${extensionId}/index.html#/cat21-accept-offer-confirm?cat21RequestId=${requestId}`
+    const popup = await openCat21RequestPopup(
+      context,
+      extensionId,
+      'cat21-accept-offer-confirm',
+      requestId
     );
-    await page.reload();
 
     // 1. SILENT: auto-confirm settles with no click on approve.
-    const errorLabel = page.getByTestId('cat21-confirmation-error');
+    const errorLabel = popup.getByTestId('cat21-confirmation-error');
     await expect
       .poll(
         async () => {

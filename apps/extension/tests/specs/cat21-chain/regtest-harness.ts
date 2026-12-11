@@ -971,6 +971,33 @@ export async function stashCat21Request(
 }
 
 /**
+ * Open the confirm route for a stashed request in a NEW page, the way the NMH
+ * relay opens a fresh popup window for it, and return that page. The route
+ * loads exactly once.
+ *
+ * Never open it with `goto` plus `reload`: an autonomous request auto-confirms
+ * in the first document, the reload unloads that document while a read is in
+ * flight, and the cut read ends in a denial. The popup still posts that denial
+ * to the result bus before the reload commits and then clears the stash, so
+ * the reloaded page finds the request expired and the denial is the only
+ * result. Traced in cat21-wallet run 48750029266: the cat coin's `/output`
+ * read never left, the denial was `cat-utxo-refused` (unknown content), and it
+ * arrived 2 ms before the reload's navigation committed.
+ */
+export async function openCat21RequestPopup(
+  context: BrowserContext,
+  extensionId: string,
+  route: string,
+  requestId: string
+): Promise<Page> {
+  const popup = await context.newPage();
+  await popup.goto(
+    `chrome-extension://${extensionId}/index.html#/${route}?cat21RequestId=${requestId}`
+  );
+  return popup;
+}
+
+/**
  * Read the wallet's own regtest address from the Receive UI (ground truth —
  * whatever the keychain actually derives on regtest, no assumptions about
  * coin type). `kind` selects the native-segwit funding address (`btc`) or
@@ -995,7 +1022,7 @@ export async function readReceiveAddress(
 /**
  * Every result the popup posted for `requestId`, in arrival order, as the
  * listener `captureCat21Result` installs records them. More than one means
- * the request ran more than once (a reload while it was in flight).
+ * the request ran more than once.
  */
 export async function readCat21ResultHistory(
   context: BrowserContext,
