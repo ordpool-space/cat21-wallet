@@ -47,7 +47,7 @@ interface ReplacementChange {
 
 interface ReplacementFeeRateCheck {
   feeRate: number;
-  /** The fee the transaction being replaced pays, in sats. */
+  /** The fee the transaction being replaced pays itself, in sats, without its descendants. */
   originalFeeSats: number;
   /**
    * The summed fee of its unconfirmed descendants (`readUnconfirmedDescendants`),
@@ -79,12 +79,11 @@ export function replacementFeeRateError(check: ReplacementFeeRateCheck): string 
     return 'This transaction has no single change output to pay a higher fee from.';
   }
   const feeSats = replacementFeeSats(check.replacementVsize, feeRate);
-  // The SDK's documented use with descendants: their fees join the original's
-  // (rules 3 and 4); its rate rule then compares against the summed fee over
-  // the original's vsize, stricter than Core's, so it can over-pay, never
-  // under-pay.
+  // Core's rules: 3 and 4 count the original's fee plus its descendants'; the
+  // rate rule compares against the original's own fee and vsize only.
   const rules = checkReplacementFee({
-    originalFeeSats: check.originalFeeSats + check.descendantFeeSats,
+    originalFeeSats: check.originalFeeSats,
+    descendantFeeSats: check.descendantFeeSats,
     originalVsize: check.originalVsize,
     replacementVsize: check.replacementVsize,
     replacementFeeSats: feeSats,
@@ -123,7 +122,8 @@ export function minimumReplacementFeeRate(args: {
   replacementVsize: number;
 }): number {
   const minimumFeeSats = minReplacementFeeSats({
-    originalFeeSats: args.originalFeeSats + args.descendantFeeSats,
+    originalFeeSats: args.originalFeeSats,
+    descendantFeeSats: args.descendantFeeSats,
     originalVsize: args.originalVsize,
     replacementVsize: args.replacementVsize,
   });
