@@ -441,9 +441,7 @@ export const mockPendingInboundBtcTx: BitcoinTx = {
 export async function mockPendingBitcoinTransactions(page: Page, txs: BitcoinTx[]) {
   await page.unroute('**/api.ordpool.space/api/address/*/txs');
 
-  await page.route('**/api.ordpool.space/api/address/*/txs', route =>
-    route.fulfill({ json: [] })
-  );
+  await page.route('**/api.ordpool.space/api/address/*/txs', route => route.fulfill({ json: [] }));
 
   await page.route(
     `**/api.ordpool.space/api/address/${TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS}/txs`,

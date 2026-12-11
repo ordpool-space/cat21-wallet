@@ -114,12 +114,10 @@ export async function mockMainnetTestAccountBitcoinRequests(page: Page) {
         json: [],
       })
     ),
-    page.route(
-      `**/api.ordpool.space/api/address/${TEST_ACCOUNT_1_TAPROOT_ADDRESS}/utxo`,
-      route =>
-        route.fulfill({
-          json: mockTaprootUtxosE2e,
-        })
+    page.route(`**/api.ordpool.space/api/address/${TEST_ACCOUNT_1_TAPROOT_ADDRESS}/utxo`, route =>
+      route.fulfill({
+        json: mockTaprootUtxosE2e,
+      })
     ),
     page.route(
       `**/api.ordpool.space/api/address/${TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS}/txs`,
@@ -132,9 +130,7 @@ export async function mockMainnetTestAccountBitcoinRequests(page: Page) {
 }
 
 export async function mockWildcardBitcoinTxsRequests(page: Page) {
-  await page.route('**/api.ordpool.space/api/address/*/txs', route =>
-    route.fulfill({ json: [] })
-  );
+  await page.route('**/api.ordpool.space/api/address/*/txs', route => route.fulfill({ json: [] }));
 }
 
 export async function mockTestnetTestAccountEmptyUtxosRequests(page: Page) {
@@ -149,9 +145,7 @@ export async function mockTestnetTestAccountEmptyUtxosRequests(page: Page) {
 export async function mockMainnetTestAccountEmptyUtxosRequests(page: Page) {
   await page.unroute(`**/api.ordpool.space/api/address/${TEST_ACCOUNT_1_TAPROOT_ADDRESS}/utxo`);
   await Promise.all([
-    page.route('**/api.ordpool.space/api/address/**/utxo', route =>
-      route.fulfill({ json: [] })
-    ),
+    page.route('**/api.ordpool.space/api/address/**/utxo', route => route.fulfill({ json: [] })),
     page.route('**/v1/utxos/**', route => route.fulfill({ json: [] })),
 
     page.route('**/v1/transactions/**', route =>

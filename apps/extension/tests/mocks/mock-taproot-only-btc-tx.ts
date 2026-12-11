@@ -113,9 +113,7 @@ export async function mockTaprootOnlyBitcoinTransactions(page: Page, txs: Bitcoi
     `**/api.ordpool.space/api/address/${TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS}/txs`
   );
 
-  await page.route('**/api.ordpool.space/api/address/*/txs', route =>
-    route.fulfill({ json: [] })
-  );
+  await page.route('**/api.ordpool.space/api/address/*/txs', route => route.fulfill({ json: [] }));
 
   await page.route(
     `**/api.ordpool.space/api/address/${TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS}/txs`,
