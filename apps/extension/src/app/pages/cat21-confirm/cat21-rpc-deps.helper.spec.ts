@@ -1,4 +1,8 @@
-import { type AgentActionKind, BroadcastNotSentError } from 'ordpool-sdk/core';
+import {
+  type AgentActionKind,
+  BroadcastNotSentError,
+  BroadcastOutcomeUnknownError,
+} from 'ordpool-sdk/core';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -206,5 +210,12 @@ describe('broadcastViaBitcoinApi', () => {
     expect(error instanceof BroadcastNotSentError ? error.retryAfterSeconds : null).toBe(7);
     expect(post).toHaveBeenCalledTimes(1);
     expect(post).toHaveBeenCalledWith('hex');
+  });
+
+  it('reads a failed request as one the node may have taken', async () => {
+    const error = await broadcastViaBitcoinApi(() =>
+      Promise.reject(new TypeError('Failed to fetch'))
+    )('hex').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(BroadcastOutcomeUnknownError);
   });
 });

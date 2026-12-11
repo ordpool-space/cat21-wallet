@@ -8,7 +8,7 @@ import {
   type OutpointClassification,
   type UtxoClassification,
   assetDetailOfClassification,
-  txidFromBroadcastResponse,
+  broadcastVia,
 } from 'ordpool-sdk/core';
 
 /**
@@ -89,12 +89,13 @@ export function stripCat21Prefix(
 }
 
 /**
- * The CAT-21 broadcast port's sender: posts the raw transaction with `post`
- * (the bitcoin API's POST /tx) and reads the answer with the SDK. A busy API
- * comes back as `BroadcastNotSentError` (nothing sent, when to send again),
- * which the service turns into the agent's `broadcastNotSent` facts; it is
- * sent once, never again on its own.
+ * The CAT-21 broadcast port's sender: ordpool-sdk's `broadcastVia` over `post`
+ * (the bitcoin API's POST /tx). A busy API comes back as
+ * `BroadcastNotSentError` (nothing sent, when to send again), an answer or a
+ * failed request the node may have taken as `BroadcastOutcomeUnknownError`;
+ * the service turns them into `broadcastNotSent` facts and `result-unknown`.
+ * It is sent once, never again on its own.
  */
 export function broadcastViaBitcoinApi(post: (rawHex: string) => Promise<Response>) {
-  return async (rawHex: string) => txidFromBroadcastResponse(await post(rawHex));
+  return broadcastVia(post);
 }

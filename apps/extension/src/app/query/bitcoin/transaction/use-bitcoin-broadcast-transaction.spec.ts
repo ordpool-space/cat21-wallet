@@ -15,9 +15,10 @@ vi.mock('./use-check-taproot-utxos', () => ({
 
 const TXID = 'a'.repeat(64);
 
-async function broadcast(response: Response) {
+async function broadcast(response: Response | Error) {
   broadcastTransaction.mockReset();
-  broadcastTransaction.mockResolvedValue(response);
+  if (response instanceof Error) broadcastTransaction.mockRejectedValue(response);
+  else broadcastTransaction.mockResolvedValue(response);
   const onSuccess = vi.fn();
   const onError = vi.fn();
   const { result } = renderHook(() => useBitcoinBroadcastTransaction());
@@ -68,5 +69,11 @@ describe('useBitcoinBroadcastTransaction', () => {
     expect(onError.mock.calls[0]?.[0]?.message).toMatch(
       /^The transaction may have been sent\. Check your wallet activity before you try again\./
     );
+  });
+
+  it('says a failed request may have been sent', async () => {
+    const { onSuccess, onError } = await broadcast(new TypeError('Failed to fetch'));
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(onError.mock.calls[0]?.[0]?.message).toMatch(/^The transaction may have been sent\./);
   });
 });

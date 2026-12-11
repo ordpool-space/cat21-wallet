@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 
-import { txidFromBroadcastResponse } from 'ordpool-sdk/core';
+import { broadcastVia } from 'ordpool-sdk/core';
 
 import { decodeBitcoinTx } from '@leather.io/bitcoin';
 import { delay } from '@leather.io/utils';
@@ -38,17 +38,23 @@ export function useBitcoinBroadcastTransaction() {
         }
 
         setIsBroadcasting(true);
+        /* HACK -- Cat21: ordpool-sdk's broadcastVia sends and reads the answer:
+           a txid only from a 2xx with a txid, a busy API as
+           BroadcastNotSentError (nothing sent, when to try again), a refusal
+           (4xx) as an error naming status and body, a failed request or any
+           other answer as BroadcastOutcomeUnknownError (it may have been sent).
+           Upstream:
         const resp = await client.transactionsApi.broadcastTransaction(tx);
         // simulate slower broadcast time to allow mempool refresh
         await delay(delayTime);
-        /* HACK -- Cat21: the SDK reads the answer: a txid only from a 2xx with
-           a txid, a busy API as BroadcastNotSentError (nothing sent, when to try
-           again), a refusal (4xx) as an error naming status and body, anything
-           else as BroadcastOutcomeUnknownError (it may have been sent). Upstream:
         if (!resp.ok) throw new Error(await resp.text());
         const txid = await resp.text();
         */
-        const txid = await txidFromBroadcastResponse(resp);
+        const txid = await broadcastVia(raw => client.transactionsApi.broadcastTransaction(raw))(
+          tx
+        );
+        // simulate slower broadcast time to allow mempool refresh
+        await delay(delayTime);
         onSuccess?.(txid);
         return txid;
       } catch (e) {
