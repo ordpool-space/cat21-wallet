@@ -1614,6 +1614,44 @@ describe('Cat21RpcService.createOffer', () => {
   });
 });
 
+/**
+ * The settle a signer returns for an offer: the offer's transaction with the
+ * seller input (0) signed, serialized like a broadcastable tx. `sign` false
+ * leaves input 0 unsigned; `swapInput0` spends another outpoint there.
+ */
+function settleOf(
+  psbt: Uint8Array,
+  opts: { sign?: boolean; swapInput0?: boolean; changeBuyerSignature?: boolean } = {}
+): SignedTx {
+  const offer = btc.Transaction.fromPSBT(psbt, { allowUnknownInputs: true });
+  const tx = new btc.Transaction({ allowUnknownInputs: true, allowUnknownOutputs: true });
+  for (let i = 0; i < offer.outputsLength; i++) tx.addOutput(offer.getOutput(i));
+  for (let i = 0; i < offer.inputsLength; i++) {
+    const input = offer.getInput(i);
+    const txid = i === 0 && opts.swapInput0 ? new Uint8Array(32).fill(7) : input.txid;
+    tx.addInput({ txid, index: input.index, witnessUtxo: input.witnessUtxo });
+  }
+  if (opts.sign !== false) {
+    tx.updateInput(0, { finalScriptWitness: [new Uint8Array(71), new Uint8Array(33)] }, true);
+  }
+  for (let i = 1; i < offer.inputsLength; i++) {
+    const buyerWitness = opts.changeBuyerSignature
+      ? [new Uint8Array(71).fill(9), new Uint8Array(33)]
+      : offer.getInput(i).finalScriptWitness;
+    if (buyerWitness) tx.updateInput(i, { finalScriptWitness: buyerWitness }, true);
+  }
+  return { hex: hex.encode(tx.toBytes(true, true)), weight: 600 };
+}
+
+/** Deps for accepting an offer: the signer returns the signed settle of the offer it got. */
+function makeAcceptDeps(overrides: Partial<Cat21RpcDeps> = {}): SpyDeps {
+  return makeDeps({
+    signWithConfirmation: vi.fn((psbt: Uint8Array) => Promise.resolve(settleOf(psbt))),
+    signSilently: vi.fn((psbt: Uint8Array) => Promise.resolve(settleOf(psbt))),
+    ...overrides,
+  });
+}
+
 describe('Cat21RpcService.acceptOffer', () => {
   let deps: SpyDeps;
   let service: Cat21RpcService;
@@ -1649,7 +1687,7 @@ describe('Cat21RpcService.acceptOffer', () => {
   }
 
   beforeEach(() => {
-    deps = makeDeps();
+    deps = makeAcceptDeps();
     service = new Cat21RpcService(deps);
   });
 
@@ -1668,7 +1706,7 @@ describe('Cat21RpcService.acceptOffer', () => {
 
     it('is what the offer pays, more than the floor when it pays more', () => {
       const floor = makeAcceptOfferIntent().expectedPriceSats;
-      deps = makeDeps({ validateBuyOfferPsbt: validatorPaying(floor + 20_000) });
+      deps = makeAcceptDeps({ validateBuyOfferPsbt: validatorPaying(floor + 20_000) });
       expect(new Cat21RpcService(deps).acceptOfferProceeds(makeAcceptOfferIntent())).toEqual({
         pricePaidSats: floor + 20_000,
         sellerInputValueSats: 546,
@@ -1679,7 +1717,7 @@ describe('Cat21RpcService.acceptOffer', () => {
       // Output 0 (where the cat lands for the buyer) holds 400, the seller's
       // coin 546; output 1 pays the price plus the 546.
       const floor = makeAcceptOfferIntent().expectedPriceSats;
-      deps = makeDeps({ validateBuyOfferPsbt: validatorPaying(floor, 400, 546) });
+      deps = makeAcceptDeps({ validateBuyOfferPsbt: validatorPaying(floor, 400, 546) });
       expect(new Cat21RpcService(deps).acceptOfferProceeds(makeAcceptOfferIntent())).toEqual({
         pricePaidSats: floor,
         sellerInputValueSats: 546,
@@ -1709,7 +1747,7 @@ describe('Cat21RpcService.acceptOffer', () => {
       tx.updateInput(1, {
         finalScriptWitness: [new Uint8Array([0x30, 0x01]), new Uint8Array(33)],
       });
-      deps = makeDeps({ validateBuyOfferPsbt: validateBuyOfferPsbtWithSdk });
+      deps = makeAcceptDeps({ validateBuyOfferPsbt: validateBuyOfferPsbtWithSdk });
       const intent = makeAcceptOfferIntent({
         offerPsbt: hex.encode(tx.toPSBT()),
         expectedPriceSats: price,
@@ -1723,9 +1761,9 @@ describe('Cat21RpcService.acceptOffer', () => {
 
     it('is null for an offer acceptOffer refuses: one that pays less, or one the SDK rejects', () => {
       const floor = makeAcceptOfferIntent().expectedPriceSats;
-      deps = makeDeps({ validateBuyOfferPsbt: validatorPaying(floor - 1) });
+      deps = makeAcceptDeps({ validateBuyOfferPsbt: validatorPaying(floor - 1) });
       expect(new Cat21RpcService(deps).acceptOfferProceeds(makeAcceptOfferIntent())).toBeNull();
-      deps = makeDeps({
+      deps = makeAcceptDeps({
         validateBuyOfferPsbt: vi.fn(
           (): Cat21OfferValidation => ({ ok: false, reason: 'wrong-price', detail: 'x' })
         ),
@@ -1738,7 +1776,7 @@ describe('Cat21RpcService.acceptOffer', () => {
     it('hands the buyers the validated offer names to the policy gate', async () => {
       // The allowlist checks who receives the outputs that are not the
       // seller's payment; only the SDK validator names them.
-      deps = makeDeps({
+      deps = makeAcceptDeps({
         validateBuyOfferPsbt: vi.fn(
           (): Cat21OfferValidation => ({
             ok: true,
@@ -1759,7 +1797,7 @@ describe('Cat21RpcService.acceptOffer', () => {
     });
 
     it('denies with the gate reason when a named buyer is not allowed, and signs nothing', async () => {
-      deps = makeDeps({
+      deps = makeAcceptDeps({
         evaluateAgentPolicy: vi.fn(() => ({
           allowed: false as const,
           reason: 'counterparty-not-allowed',
@@ -1818,7 +1856,7 @@ describe('Cat21RpcService.acceptOffer', () => {
     });
 
     it('returns "agent-disabled" when autonomous but agent mode off', async () => {
-      deps = makeDeps({ agentMode: { enabled: false } });
+      deps = makeAcceptDeps({ agentMode: { enabled: false } });
       service = new Cat21RpcService(deps);
       const result = await service.acceptOffer(
         makeAcceptOfferIntent({ mode: 'autonomous' }),
@@ -1829,7 +1867,7 @@ describe('Cat21RpcService.acceptOffer', () => {
     });
 
     it('returns "policy-denied" when policy gate denies', async () => {
-      deps = makeDeps({
+      deps = makeAcceptDeps({
         evaluateAgentPolicy: vi.fn(() => ({
           allowed: false as const,
           reason: 'counterparty-not-allowed',
@@ -1868,7 +1906,7 @@ describe('Cat21RpcService.acceptOffer', () => {
     });
 
     it('returns "intent-invariant-violated" when wallet cannot resolve the cat UTXO', async () => {
-      deps = makeDeps({
+      deps = makeAcceptDeps({
         resolveCatUtxo: vi.fn(() => {
           throw new Error('cat not owned');
         }),
@@ -1882,7 +1920,7 @@ describe('Cat21RpcService.acceptOffer', () => {
 
   describe('inbound-offer-mismatch', () => {
     it('returns "inbound-offer-mismatch" when cat21-ord disagrees with intent.expectedSellerUtxo', async () => {
-      deps = makeDeps({
+      deps = makeAcceptDeps({
         resolveCatUtxo: vi.fn(() => ({
           txid: '00'.repeat(32),
           vout: 9,
@@ -1900,7 +1938,7 @@ describe('Cat21RpcService.acceptOffer', () => {
     });
 
     it('returns "inbound-offer-mismatch" when SDK validator rejects the PSBT', async () => {
-      deps = makeDeps({
+      deps = makeAcceptDeps({
         validateBuyOfferPsbt: vi.fn(
           (): Cat21OfferValidation => ({
             ok: false,
@@ -1919,7 +1957,7 @@ describe('Cat21RpcService.acceptOffer', () => {
     });
 
     it('returns "inbound-offer-mismatch" with reason=wrong-price when buyer underpays', async () => {
-      deps = makeDeps({
+      deps = makeAcceptDeps({
         validateBuyOfferPsbt: vi.fn(
           (): Cat21OfferValidation => ({
             ok: true,
@@ -1986,7 +2024,7 @@ describe('Cat21RpcService.acceptOffer', () => {
     ])(
       'AUTONOMOUS: denies inbound-offer-mismatch when %s, never signs silently',
       async (_case, overrides, detail) => {
-        deps = makeDeps(overrides());
+        deps = makeAcceptDeps(overrides());
         service = new Cat21RpcService(deps);
         const result = await service.acceptOffer(
           makeAcceptOfferIntent({ mode: 'autonomous' }),
@@ -2003,7 +2041,7 @@ describe('Cat21RpcService.acceptOffer', () => {
     );
 
     it('ACCEPTS overpay: pricePaidSats > expectedPriceSats is a tip the seller pockets', async () => {
-      deps = makeDeps({
+      deps = makeAcceptDeps({
         validateBuyOfferPsbt: vi.fn(
           (): Cat21OfferValidation => ({
             ok: true,
@@ -2022,7 +2060,7 @@ describe('Cat21RpcService.acceptOffer', () => {
 
   describe('signer / broadcast failures', () => {
     it('returns "broadcast-failed" on signer throw', async () => {
-      deps = makeDeps({
+      deps = makeAcceptDeps({
         signWithConfirmation: vi.fn(() => Promise.reject(new Error('user cancelled'))),
       });
       service = new Cat21RpcService(deps);
@@ -2035,7 +2073,7 @@ describe('Cat21RpcService.acceptOffer', () => {
     });
 
     it('returns "broadcast-failed" on broadcaster throw', async () => {
-      deps = makeDeps({
+      deps = makeAcceptDeps({
         broadcast: vi.fn(() => Promise.reject(new Error('mempool rejected'))),
       });
       service = new Cat21RpcService(deps);
@@ -2082,7 +2120,7 @@ describe('Cat21RpcService.acceptOffer', () => {
     });
 
     it('cat-UTXO resolution + SDK validation run BEFORE signing', async () => {
-      deps = makeDeps({
+      deps = makeAcceptDeps({
         validateBuyOfferPsbt: vi.fn(
           (): Cat21OfferValidation => ({ ok: false, reason: 'sighash-not-all' })
         ),
@@ -2094,9 +2132,115 @@ describe('Cat21RpcService.acceptOffer', () => {
     });
   });
 
+  describe('the signed settle is checked against the offer before broadcast (ord accept)', () => {
+    /** An offer with the seller input 0 and a buyer input 1 the buyer already signed. */
+    function offerWithBuyerInput(): string {
+      const tx = new btc.Transaction({ allowUnknownInputs: true });
+      tx.addInput({
+        txid: 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210',
+        index: 0,
+        witnessUtxo: { script: p2wpkhMainnet.script, amount: 546n },
+        sighashType: btc.SigHash.ALL,
+      });
+      tx.addOutputAddress(p2wpkhMainnet.address!, 546n, btc.NETWORK);
+      tx.addOutputAddress(p2wpkhMainnet.address!, 100_000n, btc.NETWORK);
+      tx.addInput({
+        txid: 'ab'.repeat(32),
+        index: 1,
+        witnessUtxo: { script: p2wpkhMainnet.script, amount: 200_000n },
+        finalScriptWitness: [new Uint8Array(71).fill(1), new Uint8Array(33)],
+      });
+      return hex.encode(tx.toPSBT());
+    }
+
+    it('broadcasts the settle of an offer with a buyer input whose signature is unchanged', async () => {
+      const result = await service.acceptOffer(
+        makeAcceptOfferIntent({ offerPsbt: offerWithBuyerInput() }),
+        'popup'
+      );
+      expect(result.ok).toBe(true);
+      expect(deps.broadcast).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses a settle whose buyer signature changed after signing, broadcasting nothing', async () => {
+      deps = makeAcceptDeps({
+        signWithConfirmation: vi.fn((psbt: Uint8Array) =>
+          Promise.resolve(settleOf(psbt, { changeBuyerSignature: true }))
+        ),
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.acceptOffer(
+        makeAcceptOfferIntent({ offerPsbt: offerWithBuyerInput() }),
+        'popup'
+      );
+      expect(result).toMatchObject({
+        ok: false,
+        value: { reason: 'broadcast-failed', detail: expect.stringContaining('signature changed') },
+      });
+      expect(deps.broadcast).not.toHaveBeenCalled();
+    });
+
+    it('checks an autonomous accept the same way', async () => {
+      deps = makeAcceptDeps({
+        signSilently: vi.fn((psbt: Uint8Array) => Promise.resolve(settleOf(psbt, { sign: false }))),
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.acceptOffer(
+        makeAcceptOfferIntent({ mode: 'autonomous' }),
+        'mcp-nmh'
+      );
+      expect(result).toMatchObject({ ok: false, value: { reason: 'broadcast-failed' } });
+      expect(deps.signSilently).toHaveBeenCalled();
+      expect(deps.broadcast).not.toHaveBeenCalled();
+    });
+
+    it("broadcasts a settle that spends the offer's inputs with the seller input signed", async () => {
+      const result = await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
+      expect(result.ok).toBe(true);
+      expect(deps.broadcast).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses a settle whose seller input came back unsigned, broadcasting nothing', async () => {
+      deps = makeAcceptDeps({
+        signWithConfirmation: vi.fn((psbt: Uint8Array) =>
+          Promise.resolve(settleOf(psbt, { sign: false }))
+        ),
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
+      expect(result).toMatchObject({
+        ok: false,
+        value: {
+          reason: 'broadcast-failed',
+          // The prefix selects the dialog's sentence (humanizeCat21Error).
+          detail: 'settle-refused: Settle refused: the seller input was not signed by the wallet',
+        },
+      });
+      expect(deps.broadcast).not.toHaveBeenCalled();
+    });
+
+    it('refuses a settle that spends another outpoint than the offer, broadcasting nothing', async () => {
+      deps = makeAcceptDeps({
+        signWithConfirmation: vi.fn((psbt: Uint8Array) =>
+          Promise.resolve(settleOf(psbt, { swapInput0: true }))
+        ),
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
+      expect(result).toMatchObject({
+        ok: false,
+        value: {
+          reason: 'broadcast-failed',
+          detail: expect.stringContaining('different outpoint'),
+        },
+      });
+      expect(deps.broadcast).not.toHaveBeenCalled();
+    });
+  });
+
   describe("the cat UTXO: everything on the cat's sat moves as one unit", () => {
     it('moves a cat with its bonus cat on the same sat and names both in the result', async () => {
-      deps = makeDeps({
+      deps = makeAcceptDeps({
         catUtxoContent: {
           inspectCatUtxo: vi.fn((outpoint: string) =>
             Promise.resolve(catAt(outpoint, bonusCatOn(outpoint)))
@@ -2111,7 +2255,7 @@ describe('Cat21RpcService.acceptOffer', () => {
     });
 
     it('refuses a cat UTXO with an inscription on another sat, naming it, before signing', async () => {
-      deps = makeDeps({
+      deps = makeAcceptDeps({
         catUtxoContent: {
           inspectCatUtxo: vi.fn((outpoint: string) =>
             Promise.resolve(catAt(outpoint, inscriptionOnAnotherSat(outpoint)))
@@ -2135,7 +2279,7 @@ describe('Cat21RpcService.acceptOffer', () => {
     });
 
     it('through the real ord reader: a cat and its bonus cat on one sat move, both named', async () => {
-      deps = makeDeps({ catUtxoContent: ordReaderPort(CAT_AND_BONUS_CAT_ON_ONE_SAT) });
+      deps = makeAcceptDeps({ catUtxoContent: ordReaderPort(CAT_AND_BONUS_CAT_ON_ONE_SAT) });
       service = new Cat21RpcService(deps);
       const result = await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
       expect(result.ok).toBe(true);
@@ -2149,7 +2293,7 @@ describe('Cat21RpcService.acceptOffer', () => {
     });
 
     it("through the real ord reader: an ord inscription on the cat's sat moves with it, both named", async () => {
-      deps = makeDeps({
+      deps = makeAcceptDeps({
         catUtxoContent: ordReaderPort(
           [{ id: VALID_CAT_ID, number: 2, offset: 0 }],
           LOCKTIME_21_INSCRIPTION
@@ -2166,7 +2310,7 @@ describe('Cat21RpcService.acceptOffer', () => {
     });
 
     it('through the real ord reader: cats on two sats refuse, naming both cats', async () => {
-      deps = makeDeps({ catUtxoContent: ordReaderPort(CATS_ON_TWO_SATS) });
+      deps = makeAcceptDeps({ catUtxoContent: ordReaderPort(CATS_ON_TWO_SATS) });
       service = new Cat21RpcService(deps);
       const result = await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
       expect(result.ok).toBe(false);
@@ -2179,7 +2323,7 @@ describe('Cat21RpcService.acceptOffer', () => {
     });
 
     it('refuses when the cat UTXO cannot be read, as unknown content', async () => {
-      deps = makeDeps({
+      deps = makeAcceptDeps({
         catUtxoContent: { inspectCatUtxo: vi.fn(() => Promise.reject(new Error('ord 503'))) },
       });
       service = new Cat21RpcService(deps);

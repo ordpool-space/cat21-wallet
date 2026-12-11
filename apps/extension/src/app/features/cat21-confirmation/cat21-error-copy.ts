@@ -155,6 +155,11 @@ export function humanizeCat21Error(
     if (has('bid-post-failed')) {
       return 'Your bid could not be posted to the Bazaar. Nothing was sent. Try again in a moment.';
     }
+    // The signed settle did not match the offer: nothing was sent, and the
+    // same offer refuses again.
+    if (has('settle-refused')) {
+      return 'The signed transaction did not match the offer, so nothing was sent. Ask the buyer for a fresh offer.';
+    }
     // Signing, relaying or broadcasting failed: the SDK names the node's or
     // the wallet's reason in one sentence with what to do (Bitcoin Core
     // v30.2's reject reasons). The raw text stays in `detail` for agents.

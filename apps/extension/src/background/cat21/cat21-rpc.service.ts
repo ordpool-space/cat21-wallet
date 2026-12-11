@@ -26,6 +26,7 @@ import {
   type UtxoClassification,
   type UtxosPort,
   type WalletAddressTopology,
+  assertSettleMatchesOffer,
   // Aliased: the SDK's createOffer is the BUYER-side buy-offer builder
   // (cat21_buy), distinct from this service's own createOffer (the SELL
   // listing, cat21_create_offer).
@@ -965,9 +966,9 @@ export class Cat21RpcService {
   }
 
   /**
-   * Pipeline tail: sign (silent or popup-confirmed) then dispatch to
-   * the broadcaster. Always records `spendSats` against the daily cap
-   * on success.
+   * The accept pipeline's tail: sign the offer (silent or popup-confirmed),
+   * check the signed settle against the offer, then dispatch to the
+   * broadcaster. Always records `spendSats` against the daily cap on success.
    */
   private async signAndBroadcast(args: {
     mode: 'autonomous' | 'manual';
@@ -984,6 +985,16 @@ export class Cat21RpcService {
           : await this.deps.signSilently(args.psbt, args.inputIndexes);
     } catch (err) {
       return denied('broadcast-failed', `sign-failed: ${errorDetail(err)}`);
+    }
+
+    // The checks ord's accept runs after signing: the settle spends the
+    // offer's inputs in order, the seller input is signed, and no buyer
+    // signature changed (the SDK's `assertSettleMatchesOffer`, the same check
+    // its `acceptOffer` core runs). A settle that fails it is never sent.
+    try {
+      assertSettleMatchesOffer(args.psbt, signed.hex);
+    } catch (err) {
+      return denied('broadcast-failed', `settle-refused: ${errorDetail(err)}`);
     }
 
     let result: BroadcastResult;

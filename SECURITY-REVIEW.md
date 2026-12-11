@@ -158,6 +158,13 @@ HTTP (all I/O is stdio framing).
 - **/status reports wrong chain or missing index flag** → Zod schema
   throws; UI degrades to "indexer unavailable" mode.
 - **RBF replacement locktime mismatch** → assert throws before signing.
+- **Accepted offer's signed settle differs from the offer** (another
+  input, the seller input unsigned, a buyer signature changed) → the
+  SDK's `assertSettleMatchesOffer` refuses it before broadcast, the
+  checks ord's accept runs after signing.
+- **Cat UTXO carries anything besides what sits on the cat's sat, or its
+  content is unknown** → transfer, buy and accept refuse it before
+  signing (`cat-utxo-refused`).
 
 ## Audit metadata
 

@@ -75,6 +75,17 @@ describe('humanizeCat21Error', () => {
     expect(humanizeCat21Error('cat-utxo-refused', sentence)).toBe(sentence);
   });
 
+  it('tells a refused settle that nothing was sent and the offer needs renewing', () => {
+    expect(
+      humanizeCat21Error(
+        'broadcast-failed',
+        'settle-refused: Settle refused: the seller input was not signed by the wallet'
+      )
+    ).toBe(
+      'The signed transaction did not match the offer, so nothing was sent. Ask the buyer for a fresh offer.'
+    );
+  });
+
   it('maps asset-spend-not-permitted to its own step, not add funds', () => {
     const copy = humanizeCat21Error(
       'asset-spend-not-permitted',
