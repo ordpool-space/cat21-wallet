@@ -2115,6 +2115,37 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
   });
 });
 
+describe('an agent request reaches signing only through the popup relay', () => {
+  // A native-host message goes to attachNativeHostToPopupRelay, which opens the
+  // popup where a person or the agent policy approves it; nothing hands it to
+  // the dispatcher directly, and one predicate reads the mutating envelope.
+  const background = join(EXTENSION_ROOT, 'src/background');
+  function sources() {
+    return findFiles([background], ['.ts']).filter(f => !f.endsWith('.spec.ts'));
+  }
+
+  it('no background source attaches a native-host port to the dispatcher', () => {
+    const hits = sources().filter(f =>
+      /\b(attachNativeHostToDispatcher|connectToNativeHost)\b/.test(read(f))
+    );
+    expect(hits).toEqual([]);
+  });
+
+  it('no background source but its own factory imports the dispatcher', () => {
+    const hits = sources()
+      .filter(f => /from '\.\/(cat21-dispatcher|wire-cat21-dispatcher)'/.test(read(f)))
+      .map(f => f.slice(background.length + 1));
+    expect(hits).toEqual(['cat21/wire-cat21-dispatcher.ts']);
+  });
+
+  it('one predicate reads the mutating NMH envelope, in the popup relay attach', () => {
+    const hits = sources()
+      .filter(f => /function isNmhMutatingRequest\(/.test(read(f)))
+      .map(f => f.slice(background.length + 1));
+    expect(hits).toEqual(['cat21/attach-native-host-to-popup-relay.ts']);
+  });
+});
+
 describe('a CAT-21 broadcast goes to the bitcoin API only', () => {
   // The wallet holds no Slipstream token, and a transaction the node refuses
   // as non-standard is answered as not sent; nothing routes a signed

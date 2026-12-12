@@ -1,8 +1,7 @@
 /**
  * Bridges an inbound NMH cat21_* mutating request into the popup-side
- * Cat21RpcService that actually owns the keychain. Replaces the
- * iter-9 direct-dispatch path (`attachNativeHostToDispatcher`)
- * everywhere a real signing operation is required.
+ * Cat21RpcService that owns the keychain; every signing operation an
+ * agent asks for goes this way.
  *
  * Lifecycle of one cat21_* call from an MCP agent:
  *
@@ -61,7 +60,7 @@ interface RelayableNmhRequest {
 /**
  * The minimal NMH port surface this module touches: only
  * `postMessage`. Defined locally so tests can use the same
- * in-memory fake as `connect-native-host.spec.ts`.
+ * in-memory fake as `attach-native-host-to-popup-relay.spec.ts`.
  */
 // HACK -- Cat21: removed `export` (internal port-fake contract). HARD RULE #5.
 interface NmhPortPostMessage {

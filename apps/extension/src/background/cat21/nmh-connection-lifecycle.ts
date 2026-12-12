@@ -38,10 +38,11 @@
 
 /**
  * The shape this module needs from a `chrome.runtime.Port`. Same
- * interface as `connect-native-host.ts → NativeHostPortLike` so
- * the attach can consume the harness's output directly.
+ * interface as `NativeHostPortLike` in
+ * `attach-native-host-to-popup-relay.ts`, so the attach can consume the
+ * harness's output directly.
  */
-// HACK -- Cat21: removed `export` (internal port type, mirrors NativeHostPortLike from connect-native-host.ts). HARD RULE #5.
+// HACK -- Cat21: removed `export` (internal port type, mirrors NativeHostPortLike in attach-native-host-to-popup-relay.ts). HARD RULE #5.
 interface PortLike {
   postMessage(message: unknown): void;
   onMessage: { addListener(cb: (msg: unknown) => void): void };

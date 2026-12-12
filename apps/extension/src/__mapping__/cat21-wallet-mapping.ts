@@ -167,7 +167,7 @@ export const CAT21_WALLET_MAPPING: readonly MappingArea[] = [
       { id: 'NMH-17', value: '5 mutating types incl. cat21_buy', status: 'match', ref: '-' },
       { id: 'NMH-18', value: 'our id and our extension origin', status: 'match', ref: 'X-08' },
       { id: 'NMH-19', value: 'nativeMessaging', status: 'match', ref: '-' },
-      { id: 'NMH-20', value: 'second predicate without cat21_buy', status: 'open', ref: 'D-24' },
+      { id: 'NMH-20', value: 'one predicate', status: 'match', ref: '-' },
       { id: 'PRIV-01', value: 'ord.cat21.space', status: 'match', ref: '-' },
       { id: 'PRIV-02', value: 'ord.ordpool.space', status: 'match', ref: '-' },
       {

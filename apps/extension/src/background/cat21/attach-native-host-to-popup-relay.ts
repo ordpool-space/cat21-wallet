@@ -1,8 +1,8 @@
 /**
  * Path 3 background entrypoint: listens on the NMH port and relays
  * every cat21_* mutating request through the popup-side
- * `Cat21RpcService`. Replaces the iter-9 `attachNativeHostToDispatcher`
- * everywhere a signing operation is required.
+ * `Cat21RpcService`, where a person or the agent policy approves it
+ * before anything is signed.
  *
  * Wires the three Chrome-runtime callbacks `relayNmhMessageThroughPopup`
  * needs:
@@ -14,7 +14,7 @@
  *     `chrome.runtime.onMessage`
  *
  * For dispatch, the function validates the inbound message shape
- * inline (same predicate as the iter-9 attach); a non-cat21_*
+ * with the mutating-envelope predicate below; a non-cat21_*
  * envelope is silently dropped (the MCP host answers read-only
  * queries on its own).
  *
@@ -25,16 +25,25 @@
 import { type RouteUrls } from '@shared/route-urls';
 
 import { subscribeToCat21Result } from './cat21-result-bus';
-import { type NativeHostPortLike } from './connect-native-host';
 import { relayNmhMessageThroughPopup } from './nmh-popup-relay';
 import { handleReadOnlyProbe, isReadOnlyProbeRequest } from './nmh-read-only-probes';
 import { type SessionStorageLike } from './popup-bridge';
 import type { Cat21Intent, Cat21RpcResult } from './types';
 
 /**
- * Inbound MCP-host envelope. Same predicate as `connect-native-host.ts`
- * uses; kept here so the relay-attach is self-contained and the
- * iter-9 path can be retired in one delete.
+ * The `chrome.runtime.Port` surface the attach needs. Production passes the
+ * port `chrome.runtime.connectNative('space.cat21.wallet')` returns; specs pass
+ * an in-memory fake that records `postMessage` and fires `onMessage`.
+ */
+interface NativeHostPortLike {
+  postMessage(message: unknown): void;
+  onMessage: { addListener(cb: (msg: unknown) => void): void };
+  onDisconnect: { addListener(cb: () => void): void };
+}
+
+/**
+ * Inbound MCP-host envelope: the one predicate for a mutating cat21_*
+ * request (mapping NMH-20).
  */
 interface NmhMutatingRequest {
   type: 'cat21_mint' | 'cat21_transfer' | 'cat21_create_offer' | 'cat21_accept_offer' | 'cat21_buy';

@@ -6,7 +6,7 @@ name: extension:cat21-dupes
 # Runs via npx on Node 22 (jscpd@4 needs Node >= 20; no pnpm devDep, so the large
 # monorepo lockfile is untouched).
 #
-# .jscpd.json's ignore list excludes six deliberately parallel plumbing files,
+# .jscpd.json's ignore list excludes five deliberately parallel plumbing files,
 # so the gate holds the rest of the cat21 code at zero while accepting these:
 #   - common/cat21-bazaar/cat21-bazaar-client.ts: mapBidHttpError mirrors
 #     mapHttpError as a per-endpoint error contract (distinct bid-rejection code
@@ -14,9 +14,8 @@ name: extension:cat21-dupes
 #   - background/cat21/cat21-rpc.service.ts: per-operation RPC handlers share a
 #     build/validate/dispatch shape; each cat21 action stays its own typed method.
 #   - background/cat21/{attach-native-host-to-popup-relay,install-cat21-nmh-agent,
-#     make-read-only-probe-wires,connect-native-host}.ts: the same NMH transport
-#     plumbing wired per consumer lifecycle (agent install, popup relay, read-only
-#     probe, direct connect).
+#     make-read-only-probe-wires}.ts: the same NMH transport plumbing wired per
+#     consumer lifecycle (agent install, popup relay, read-only probe).
 
 on:
   workflow_dispatch:

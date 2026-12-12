@@ -22,8 +22,7 @@
     "**/background/cat21/cat21-rpc.service.ts",
     "**/background/cat21/attach-native-host-to-popup-relay.ts",
     "**/background/cat21/install-cat21-nmh-agent.ts",
-    "**/background/cat21/make-read-only-probe-wires.ts",
-    "**/background/cat21/connect-native-host.ts"
+    "**/background/cat21/make-read-only-probe-wires.ts"
   ],
   "minLines": 5,
   "minTokens": 50,

@@ -238,9 +238,9 @@ async function handleToolCall(
  * Translate a cat21_* MCP tool call into an NMH message for the extension,
  * await the typed Cat21RpcResult, and surface it back to the MCP client.
  *
- * The extension's background dispatcher (iter 9) takes the NMH message,
- * routes the typed intent through Cat21RpcService (Path 3 — mcp-nmh
- * transport, autonomous mode honored), and replies with `{ type:
+ * The extension's popup relay (`attachNativeHostToPopupRelay`) runs the
+ * typed intent through Cat21RpcService in the popup (Path 3, mcp-nmh
+ * transport, autonomous mode honored) and replies with `{ type:
  * '<tool>:result', id, payload: Cat21RpcResult }`.
  */
 async function handleMutatingToolCall(
