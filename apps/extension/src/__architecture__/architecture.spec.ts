@@ -1892,7 +1892,7 @@ describe('iter 16: SDK validateCat21Operation is the single gate (no consumer-si
 
 describe('iter 12g-prep3: decodeWalletProbeState fail-closed contract', () => {
   // The decoder's whole purpose is to fail closed at every step:
-  // missing slice, malformed JSON, wrong shape → return DEFAULT_STATE.
+  // missing slice, malformed slice, wrong shape → return DEFAULT_STATE.
   // A future "make it strict" refactor would silently break the
   // agent's graceful-degradation contract. These specs pin the
   // structural shape that keeps the decoder defensive.
@@ -1908,14 +1908,14 @@ describe('iter 12g-prep3: decodeWalletProbeState fail-closed contract', () => {
     expect(src).toMatch(/!Array\.isArray\(value\)/);
   });
 
-  it('parseInnerJson catches throws so a malformed slice cannot crash the whole decode', () => {
-    // The slice payloads are JSON-in-JSON. Without the catch, one
-    // bad slice (e.g. networks: 'malformed{') would propagate and
-    // the agent would see "could not read request from storage"
-    // instead of DEFAULT_STATE.
+  it('sliceOf passes on only an object, so a malformed slice cannot crash the whole decode', () => {
+    // The slices are stored as objects (redux-persist, serialize: false).
+    // Without the guard, one bad slice (e.g. networks: 'malformed{') would
+    // be dereferenced and the agent would see "could not read request from
+    // storage" instead of DEFAULT_STATE.
     const src = read(join(REPO_ROOT, DECODER));
     expect(src).toMatch(
-      /function\s+parseInnerJson\([\s\S]{0,300}try\s*\{[\s\S]{0,200}\}\s*catch\s*\{/
+      /function\s+sliceOf\([\s\S]{0,120}return\s+isRecord\(value\)\s*\?\s*value\s*:\s*undefined/
     );
   });
 

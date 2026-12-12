@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { defaultCurrentNetwork } from '@leather.io/models';
+
 import { makeBackgroundProbeStateCache } from './background-probe-state';
 import { type SessionStorageLike } from './popup-bridge';
 
@@ -60,6 +62,7 @@ function passthroughDecode(raw: unknown) {
     return {
       network: 'mainnet' as const,
       bitcoinNetwork: null,
+      networkConfiguration: defaultCurrentNetwork,
       accountId: '',
       activeAccountAddress: undefined,
       agentModeEnabled: false,
@@ -68,6 +71,7 @@ function passthroughDecode(raw: unknown) {
   return JSON.parse(raw) as {
     network: 'mainnet' | 'testnet';
     bitcoinNetwork: null;
+    networkConfiguration: typeof defaultCurrentNetwork;
     accountId: string;
     activeAccountAddress: string | undefined;
     agentModeEnabled: boolean;
@@ -84,6 +88,7 @@ describe('makeBackgroundProbeStateCache', () => {
     expect(cache.read()).toEqual({
       network: 'mainnet',
       bitcoinNetwork: null,
+      networkConfiguration: defaultCurrentNetwork,
       accountId: '',
       activeAccountAddress: undefined,
       agentModeEnabled: false,

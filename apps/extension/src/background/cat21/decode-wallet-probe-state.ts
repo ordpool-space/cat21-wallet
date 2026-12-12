@@ -4,18 +4,19 @@
  *
  * `makeBackgroundProbeStateCache` calls this on every chrome.storage
  * change event for the redux-persist root key. The input is whatever
- * the wallet wrote there, typically a JSON string mapping slice
- * names → JSON-encoded slices (redux-persist v6 default). This module
- * pulls out the four fields we surface to agents:
+ * the wallet wrote there: an object mapping slice names to the slice
+ * objects (`redux-persist.ts` stores without serialising). This module
+ * pulls out the fields we surface to agents:
  *
  *   - `network`            → 'mainnet' | 'testnet'
  *   - `bitcoinNetwork`     → the active configuration's Bitcoin network
+ *   - `networkConfiguration` → the active network configuration
  *   - `accountId`          → `<fingerprint>:<accountIndex>`
  *   - `activeAccountAddress` → native-segwit address at index 0
  *   - `agentModeEnabled`   → `policies[accountId].enabled` flag
  *
  * **Fails closed.** Every step is defensive: any missing slice,
- * malformed JSON, unexpected shape, etc. returns `DEFAULT_STATE`
+ * malformed slice, unexpected shape, etc. returns `DEFAULT_STATE`
  * rather than throwing. The probes catch their own errors too,
  * but pushing the failure mode into "return defaults" here means
  * a slice-shape drift surfaces as "agent thinks the wallet is
@@ -50,7 +51,7 @@
  *     agent.
  *
  * **Why a defensive decoder instead of a strict one.** The whole
- * chrome.storage envelope is JSON the wallet wrote. A schema
+ * chrome.storage envelope is what the wallet wrote. A schema
  * regression in any of the picked slices would otherwise cascade
  * into the agent surface. Returning DEFAULT_STATE on any mismatch
  * keeps the agent's view of the wallet honest: "I can't see your
@@ -59,10 +60,13 @@
  */
 import {
   type BitcoinNetwork,
-  bitcoinNetworks,
+  type NetworkConfiguration,
   defaultCurrentNetwork,
   defaultNetworksKeyedById,
 } from '@leather.io/models';
+
+import type { PersistedNetworkConfiguration } from '@app/store/networks/networks.slice';
+import { transformNetworkStateToMultichainStucture } from '@app/store/networks/networks.utils';
 
 interface BackgroundProbeState {
   network: 'mainnet' | 'testnet';
@@ -72,6 +76,8 @@ interface BackgroundProbeState {
    * cannot be read.
    */
   bitcoinNetwork: BitcoinNetwork | null;
+  /** The active network configuration, resolved as the popup's `selectCurrentNetwork` does. */
+  networkConfiguration: NetworkConfiguration;
   accountId: string;
   activeAccountAddress: string | undefined;
   agentModeEnabled: boolean;
@@ -80,6 +86,7 @@ interface BackgroundProbeState {
 const DEFAULT_STATE: BackgroundProbeState = {
   network: 'mainnet',
   bitcoinNetwork: null,
+  networkConfiguration: defaultCurrentNetwork,
   accountId: '',
   activeAccountAddress: undefined,
   agentModeEnabled: false,
@@ -87,28 +94,22 @@ const DEFAULT_STATE: BackgroundProbeState = {
 
 /**
  * Decode the redux-persist root payload. `raw` is whatever
- * `chrome.storage.local.get('persist:root')` returned, usually a
- * JSON string with one entry per slice, each entry itself a JSON
- * string. Both layers can be missing / malformed; the decoder
- * falls back to defaults at every step.
+ * `chrome.storage.local.get('persist:root')` returned: an object with one
+ * entry per slice, each entry the slice object itself (`redux-persist.ts`
+ * stores without serialising, `serialize: false`). A missing or malformed
+ * root or slice falls back to the defaults.
  */
 export function decodeWalletProbeState(raw: unknown): BackgroundProbeState {
-  if (typeof raw !== 'string') return DEFAULT_STATE;
-  let outer: unknown;
-  try {
-    outer = JSON.parse(raw);
-  } catch {
-    return DEFAULT_STATE;
-  }
-  if (!isRecord(outer)) return DEFAULT_STATE;
+  if (!isRecord(raw)) return DEFAULT_STATE;
 
-  const network = decodeNetwork(outer.networks);
-  const bitcoinNetwork = decodeBitcoinNetwork(outer.networks);
-  const { accountId, agentModeEnabled } = decodeAccountAndAgentMode(outer);
+  const network = decodeNetwork(raw.networks);
+  const { configuration, known } = decodeNetworkConfiguration(raw.networks);
+  const { accountId, agentModeEnabled } = decodeAccountAndAgentMode(raw);
 
   return {
     network,
-    bitcoinNetwork,
+    bitcoinNetwork: known ? configuration.chain.bitcoin.bitcoinNetwork : null,
+    networkConfiguration: configuration,
     accountId,
     activeAccountAddress: undefined,
     agentModeEnabled,
@@ -116,14 +117,13 @@ export function decodeWalletProbeState(raw: unknown): BackgroundProbeState {
 }
 
 /**
- * `outer.networks` is a JSON string (per redux-persist's
- * default per-slice serialisation). Its inner shape is an
- * EntityAdapter state plus `currentNetworkId`. We only need
- * `currentNetworkId`; the inverse 'mainnet' check is enough to
- * collapse the eight-network enum into our binary label.
+ * `outer.networks` is the networks slice: an EntityAdapter state plus
+ * `currentNetworkId`. We only need `currentNetworkId`; the inverse
+ * 'mainnet' check is enough to collapse the eight-network enum into our
+ * binary label.
  */
 function decodeNetwork(value: unknown): 'mainnet' | 'testnet' {
-  const slice = parseInnerJson(value);
+  const slice = sliceOf(value);
   if (!isRecord(slice)) return DEFAULT_STATE.network;
   const id = slice.currentNetworkId;
   // currentNetworkId missing / undefined → default to mainnet (the
@@ -134,30 +134,60 @@ function decodeNetwork(value: unknown): 'mainnet' | 'testnet' {
 }
 
 /**
- * The Bitcoin network behind `currentNetworkId`: a network the user added
- * carries it in `entities[id].chain.bitcoin.bitcoinNetwork`, a built-in one in
- * `defaultNetworksKeyedById`. The regtest harness, for one, runs on the
- * built-in `sbtcDevenv` id, whose Bitcoin network is `regtest`. A missing
- * `currentNetworkId` is the install default, mainnet. Anything unreadable is
- * `null`.
+ * The active network configuration, resolved as the popup's
+ * `selectCurrentNetwork` does, minus its app-requested override (a network a
+ * popup window's URL asks for, which the service worker cannot see): the
+ * built-in networks, overlaid with the ones the user added (stored flat,
+ * `PersistedNetworkConfiguration`, and turned into the multichain shape by the
+ * popup's own `transformNetworkStateToMultichainStucture`), looked up by
+ * `currentNetworkId`. The regtest harness, for one, runs on the built-in
+ * `sbtcDevenv` id, whose Bitcoin network is `regtest`.
+ *
+ * `known` is false when that lookup finds nothing (an unknown id, or
+ * an added network stored without the fields below). The configuration is then
+ * the install default, mainnet, as the popup falls back to, but the Bitcoin
+ * network counts as unknown: the extension announces none rather than a
+ * network it is not sure of.
  */
-function decodeBitcoinNetwork(value: unknown): BitcoinNetwork | null {
-  const slice = parseInnerJson(value);
-  if (!isRecord(slice)) return null;
+function decodeNetworkConfiguration(value: unknown): {
+  configuration: NetworkConfiguration;
+  known: boolean;
+} {
+  const unknown = { configuration: defaultCurrentNetwork, known: false };
+  const slice = sliceOf(value);
+  if (!isRecord(slice)) return unknown;
   const id = slice.currentNetworkId;
-  if (id == null) return defaultCurrentNetwork.chain.bitcoin.bitcoinNetwork;
-  if (typeof id !== 'string') return null;
-  const entity = isRecord(slice.entities) ? slice.entities[id] : undefined;
-  const chain = isRecord(entity) ? entity.chain : undefined;
-  const bitcoin = isRecord(chain) ? chain.bitcoin : undefined;
-  const fromEntity = isRecord(bitcoin) ? bitcoin.bitcoinNetwork : undefined;
-  if (isBitcoinNetwork(fromEntity)) return fromEntity;
-  const builtIn = Object.entries(defaultNetworksKeyedById).find(([key]) => key === id);
-  return builtIn ? builtIn[1].chain.bitcoin.bitcoinNetwork : null;
+  // A slice without an id is the install state: the networks slice starts on mainnet.
+  if (id === undefined) return { configuration: defaultCurrentNetwork, known: true };
+  if (typeof id !== 'string') return unknown;
+  const added: Record<string, PersistedNetworkConfiguration> = {};
+  if (isRecord(slice.entities)) {
+    for (const [key, entity] of Object.entries(slice.entities)) {
+      if (isPersistedNetwork(entity)) added[key] = entity;
+    }
+  }
+  const networks: Record<string, NetworkConfiguration> = {
+    ...defaultNetworksKeyedById,
+    ...transformNetworkStateToMultichainStucture(added),
+  };
+  // Own keys only: an id such as `constructor` must not reach the prototype.
+  if (!Object.hasOwn(networks, id)) return unknown;
+  return { configuration: networks[id], known: true };
 }
 
-function isBitcoinNetwork(value: unknown): value is BitcoinNetwork {
-  return bitcoinNetworks.some(n => n === value);
+/**
+ * An added network the decoder reads: stricter than the popup, which hands
+ * every stored entity to the transform. One without these fields is skipped,
+ * so its network counts as unknown instead of being guessed.
+ */
+function isPersistedNetwork(value: unknown): value is PersistedNetworkConfiguration {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.name === 'string' &&
+    typeof value.url === 'string' &&
+    typeof value.chainId === 'number'
+  );
 }
 
 /**
@@ -167,7 +197,7 @@ function isBitcoinNetwork(value: unknown): value is BitcoinNetwork {
  * matches `accountIdToSliceKey` so the popup-side selectors and
  * the background-side probes share one identity.
  *
- * Every step fails closed: missing slice / malformed JSON /
+ * Every step fails closed: missing slice / malformed slice /
  * shape drift returns the boot-race-friendly defaults.
  */
 function decodeAccountAndAgentMode(outer: Record<string, unknown>): {
@@ -179,7 +209,7 @@ function decodeAccountAndAgentMode(outer: Record<string, unknown>): {
     return { accountId, agentModeEnabled: false };
   }
 
-  const agentPolicySlice = parseInnerJson(outer.agentPolicy);
+  const agentPolicySlice = sliceOf(outer.agentPolicy);
   if (!isRecord(agentPolicySlice)) {
     return { accountId, agentModeEnabled: false };
   }
@@ -195,13 +225,13 @@ function decodeAccountAndAgentMode(outer: Record<string, unknown>): {
 }
 
 /**
- * `outer.active` is the JSON-serialised `active` slice. Its shape
+ * `outer.active` is the `active` slice. Its shape
  * is `{ account: { fingerprint, accountIndex } | null }`. Returns
  * the default sentinel for a missing slice / null account / malformed
  * fingerprint, so downstream lookups miss safely instead of crashing.
  */
 function decodeActiveAccountId(value: unknown): string {
-  const slice = parseInnerJson(value);
+  const slice = sliceOf(value);
   if (!isRecord(slice)) return DEFAULT_STATE.accountId;
   const account = slice.account;
   if (!isRecord(account)) return DEFAULT_STATE.accountId;
@@ -215,13 +245,8 @@ function decodeActiveAccountId(value: unknown): string {
   return `${fingerprint}:${accountIndex}`;
 }
 
-function parseInnerJson(value: unknown): unknown {
-  if (typeof value !== 'string') return undefined;
-  try {
-    return JSON.parse(value);
-  } catch {
-    return undefined;
-  }
+function sliceOf(value: unknown): Record<string, unknown> | undefined {
+  return isRecord(value) ? value : undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

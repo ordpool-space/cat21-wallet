@@ -12,8 +12,8 @@
  *   - expose `read()` as the sync getState the wires need
  *
  * The expected shape of the persisted Redux is a single
- * `'persist:root'` key whose value is a JSON string mapping
- * slice-name → JSON-encoded slice (redux-persist v6 default). The
+ * `'persist:root'` key whose value is an object mapping slice name to
+ * slice object (`redux-persist.ts` stores without serialising). The
  * caller passes a `decode` callback that pulls the four fields we
  * surface (network, accountId, activeAccountAddress,
  * agentModeEnabled) out of that envelope. Keeping the decode
@@ -30,7 +30,11 @@
  * Specs drive the bootstrap + change-listener with in-memory
  * storage fakes, with no chrome.* globals.
  */
-import { type BitcoinNetwork } from '@leather.io/models';
+import {
+  type BitcoinNetwork,
+  type NetworkConfiguration,
+  defaultCurrentNetwork,
+} from '@leather.io/models';
 
 import { type SessionStorageLike } from './popup-bridge';
 
@@ -44,6 +48,8 @@ interface BackgroundProbeState {
   network: 'mainnet' | 'testnet';
   /** The Bitcoin network the extension names in its `hello`; `null` while unreadable. */
   bitcoinNetwork: BitcoinNetwork | null;
+  /** The active network configuration, as the popup resolves it. */
+  networkConfiguration: NetworkConfiguration;
   accountId: string;
   activeAccountAddress: string | undefined;
   agentModeEnabled: boolean;
@@ -98,6 +104,7 @@ interface MakeBackgroundProbeStateArgs {
 const DEFAULT_STATE: BackgroundProbeState = {
   network: 'mainnet',
   bitcoinNetwork: null,
+  networkConfiguration: defaultCurrentNetwork,
   accountId: '',
   activeAccountAddress: undefined,
   agentModeEnabled: false,

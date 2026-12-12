@@ -1,16 +1,10 @@
 import { describe, it } from 'vitest';
 
 // Spec stubs for B-31 (docs/plans/2026-12-12-001-feat-b31-agent-trading-plan.md,
-// "The background runs the agent, without a popup"): the agent surface starts in
-// the real extension, and key access, the autonomous signer and the read API run
-// in the background.
-
-describe('the agent surface starts in the background', () => {
-  it.todo('initialises the services container in the background without the popup');
-  it.todo('starts the native host connection at service-worker start in the real extension');
-  it.todo('decodes the stored wallet state in the object form redux-persist writes');
-  it.todo('the decoder specs take that form from a captured persist:root of a regtest run');
-});
+// "The background runs the agent, without a popup"): key access, the autonomous
+// signer and the read API run in the background. That the agent surface starts in
+// the real extension is proven by tests/specs/cat21/native-host-boot.spec.ts,
+// init-background-services.spec.ts and decode-wallet-probe-state.spec.ts.
 
 describe('key access', () => {
   it.todo('is the only background module that reads the value of encryptionKey');

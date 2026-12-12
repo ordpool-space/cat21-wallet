@@ -18,6 +18,7 @@ import { queueAnalyticsRequest } from './background-analytics';
 import { makeBackgroundProbeStateCache } from './cat21/background-probe-state';
 import { isOwnExtensionPageSender } from './cat21/cat21-result-bus';
 import { decodeWalletProbeState } from './cat21/decode-wallet-probe-state';
+import { initBackgroundServices } from './cat21/init-background-services';
 import { installCat21NmhAgent } from './cat21/install-cat21-nmh-agent';
 import { makeReadOnlyProbeWires } from './cat21/make-read-only-probe-wires';
 import { initContextMenuActions } from './init-context-menus';
@@ -107,6 +108,11 @@ const cat21ProbeStateCache = makeBackgroundProbeStateCache({
 cat21ProbeStateCache.bootstrap().catch(e => {
   logger.error('cat21 probe-state bootstrap failed: ', e);
 });
+// HACK -- Cat21: the services the agent surface reads through (cat21-ord, and
+// the read tools) come from the services container, which the popup builds for
+// itself; the service worker builds its own, on the network the stored wallet
+// state names.
+initBackgroundServices(() => cat21ProbeStateCache.read().networkConfiguration);
 // HACK -- Cat21 (defer NMH boot off the SW critical path): wiring
 // `installCat21NmhAgent` inline at module init breaks the dapp's
 // `chrome.runtime.connect({name:'content-script'})` flow under

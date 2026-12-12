@@ -1,50 +1,63 @@
+import { ChainId } from '@stacks/network';
 import { describe, expect, it } from 'vitest';
 
+import { defaultCurrentNetwork, defaultNetworksKeyedById } from '@leather.io/models';
+
 import { decodeWalletProbeState } from './decode-wallet-probe-state';
+import capturedRoot from './fixtures/persist-root.captured.json';
 
 const DEFAULT_STATE = {
   network: 'mainnet' as const,
   bitcoinNetwork: null,
+  networkConfiguration: defaultCurrentNetwork,
   accountId: '',
   activeAccountAddress: undefined,
   agentModeEnabled: false,
 };
 
 /**
- * Builder for a redux-persist'd root JSON envelope. Each slice gets
- * inner-serialised (JSON inside JSON) to match the v6 default.
+ * A stored root as redux-persist writes it here: one entry per slice, each
+ * the slice object itself (`redux-persist.ts`, `serialize: false`), the form
+ * `fixtures/persist-root.captured.json` shows.
  */
-function persistedRoot(slices: Record<string, unknown>): string {
-  const out: Record<string, string> = {};
-  for (const [name, content] of Object.entries(slices)) {
-    out[name] = JSON.stringify(content);
-  }
-  return JSON.stringify(out);
+function persistedRoot(slices: Record<string, unknown>): Record<string, unknown> {
+  return { ...slices };
 }
 
+describe('decodeWalletProbeState on a root captured from the built extension', () => {
+  it('reads network, active account and agent mode from the stored object form', () => {
+    expect(decodeWalletProbeState(capturedRoot)).toEqual({
+      network: 'mainnet',
+      bitcoinNetwork: 'mainnet',
+      networkConfiguration: defaultNetworksKeyedById.mainnet,
+      accountId: 'e87a850b:0',
+      activeAccountAddress: undefined,
+      agentModeEnabled: false,
+    });
+  });
+});
+
 describe('decodeWalletProbeState fail-closed behaviour', () => {
-  it('returns DEFAULT_STATE when input is not a string (the storage key was missing)', () => {
+  it('returns DEFAULT_STATE when the stored root is missing or not an object of slices', () => {
     expect(decodeWalletProbeState(undefined)).toEqual(DEFAULT_STATE);
     expect(decodeWalletProbeState(null)).toEqual(DEFAULT_STATE);
     expect(decodeWalletProbeState({ wrong: 'shape' })).toEqual(DEFAULT_STATE);
     expect(decodeWalletProbeState(42)).toEqual(DEFAULT_STATE);
   });
 
-  it('returns DEFAULT_STATE when input is a string but not JSON', () => {
+  it('returns DEFAULT_STATE for a string, which is not the stored form', () => {
     expect(decodeWalletProbeState('not-json')).toEqual(DEFAULT_STATE);
     expect(decodeWalletProbeState('{malformed')).toEqual(DEFAULT_STATE);
   });
 
-  it('returns DEFAULT_STATE when parsed JSON is not an object', () => {
-    expect(decodeWalletProbeState('[]')).toEqual(DEFAULT_STATE);
-    expect(decodeWalletProbeState('"a-string-value"')).toEqual(DEFAULT_STATE);
-    expect(decodeWalletProbeState('null')).toEqual(DEFAULT_STATE);
+  it('returns DEFAULT_STATE when the stored root is an array or a primitive', () => {
+    expect(decodeWalletProbeState([])).toEqual(DEFAULT_STATE);
+    expect(decodeWalletProbeState('a-string-value')).toEqual(DEFAULT_STATE);
+    expect(decodeWalletProbeState(0)).toEqual(DEFAULT_STATE);
   });
 
-  it('returns DEFAULT_STATE when the inner slice JSON is malformed', () => {
-    expect(decodeWalletProbeState(JSON.stringify({ networks: 'malformed{' }))).toEqual(
-      DEFAULT_STATE
-    );
+  it('returns DEFAULT_STATE when a slice is not an object', () => {
+    expect(decodeWalletProbeState({ networks: 'malformed{' })).toEqual(DEFAULT_STATE);
   });
 
   it('returns DEFAULT_STATE for an empty envelope (fresh-install wallet)', () => {
@@ -163,14 +176,27 @@ describe('decodeWalletProbeState bitcoinNetwork (the network named in the hello)
     expect(decodeWalletProbeState(root).bitcoinNetwork).toBe(expected);
   });
 
-  it('reads the Bitcoin network of a network the user added from its entity', () => {
+  it('reads a network the user added from its stored flat entity, as the popup does', () => {
     const root = persistedRoot({
       networks: {
         currentNetworkId: 'my-node',
-        entities: { 'my-node': { chain: { bitcoin: { bitcoinNetwork: 'signet' } } } },
+        ids: ['my-node'],
+        entities: {
+          'my-node': {
+            id: 'my-node',
+            name: 'My node',
+            chainId: ChainId.Testnet,
+            url: 'http://localhost:3999',
+            bitcoinNetwork: 'signet',
+            mode: 'signet',
+            bitcoinUrl: 'http://localhost:3002/api',
+          },
+        },
       },
     });
-    expect(decodeWalletProbeState(root).bitcoinNetwork).toBe('signet');
+    const state = decodeWalletProbeState(root);
+    expect(state.bitcoinNetwork).toBe('signet');
+    expect(state.networkConfiguration.chain.bitcoin.bitcoinUrl).toBe('http://localhost:3002/api');
   });
 
   it('reads a missing currentNetworkId as the install default, mainnet', () => {
@@ -181,5 +207,26 @@ describe('decodeWalletProbeState bitcoinNetwork (the network named in the hello)
   it('is null for an unknown network id without an entity', () => {
     const root = persistedRoot({ networks: { currentNetworkId: 'nowhere' } });
     expect(decodeWalletProbeState(root).bitcoinNetwork).toBeNull();
+  });
+
+  it('resolves the configuration of an unknown id to the install default, as the popup does', () => {
+    const root = persistedRoot({ networks: { currentNetworkId: 'nowhere' } });
+    expect(decodeWalletProbeState(root).networkConfiguration).toBe(defaultCurrentNetwork);
+  });
+
+  it('is null for an id that names a property of every object, not a network', () => {
+    const root = persistedRoot({ networks: { currentNetworkId: 'constructor' } });
+    expect(decodeWalletProbeState(root).bitcoinNetwork).toBeNull();
+  });
+
+  it('is null for an added network stored without its fields, instead of a guessed network', () => {
+    const root = persistedRoot({
+      networks: { currentNetworkId: 'odd', entities: { odd: { id: 'odd' } } },
+    });
+    expect(decodeWalletProbeState(root).bitcoinNetwork).toBeNull();
+  });
+
+  it('is null while the networks slice is missing', () => {
+    expect(decodeWalletProbeState(persistedRoot({})).bitcoinNetwork).toBeNull();
   });
 });

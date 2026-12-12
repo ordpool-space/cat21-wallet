@@ -1,0 +1,63 @@
+{
+  "_capture": {
+    "source": "chrome.storage.local[\"persist:root\"] of the built test extension (pnpm build:test) after onboardingPage.signInWithTestAccount, e2e fixture with live-net stubs; softwareKeys removed",
+    "capturedAt": "2026-12-12"
+  },
+  "_persist": {
+    "rehydrated": true,
+    "version": 3
+  },
+  "active": {
+    "account": {
+      "accountIndex": 0,
+      "fingerprint": "e87a850b"
+    }
+  },
+  "agentPolicy": {
+    "policies": {},
+    "spentToday": {}
+  },
+  "appPermissions": {
+    "entities": {},
+    "ids": []
+  },
+  "chains": {
+    "stx": {
+      "e87a850b": {
+        "currentAccountStacksDescriptor": "",
+        "highestAccountIndex": 2
+      }
+    }
+  },
+  "keychains": {
+    "entities": {},
+    "ids": []
+  },
+  "manageTokens": {
+    "entities": {},
+    "ids": []
+  },
+  "networks": {
+    "currentNetworkId": "mainnet",
+    "entities": {},
+    "ids": []
+  },
+  "settings": {
+    "discardedInscriptions": [],
+    "dismissedMessages": [],
+    "dismissedPromoIndexes": [],
+    "isNotificationsEnabled": false,
+    "userSelectedTheme": "system"
+  },
+  "wallets": {
+    "entities": {
+      "e87a850b": {
+        "createdOn": null,
+        "fingerprint": "e87a850b",
+        "name": "Wallet 1",
+        "type": "software"
+      }
+    },
+    "ids": ["e87a850b"]
+  }
+}

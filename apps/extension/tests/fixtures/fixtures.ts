@@ -5,6 +5,8 @@ import { NetworkPage } from '@tests/page-object-models/network.page';
 import { OnboardingPage } from '@tests/page-object-models/onboarding.page';
 import { SendPage } from '@tests/page-object-models/send.page';
 import { SettingsPage } from '@tests/page-object-models/settings.page';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -32,16 +34,48 @@ interface TestFixtures {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+/* HACK -- Cat21: a test of the native-messaging path installs a host. Chrome
+   finds a host's manifest in the profile's own NativeMessagingHosts directory,
+   so such a test runs in a fresh profile directory that carries it. The id is
+   the one the dev key in scripts/generate-manifest.js pins. */
+const EXTENSION_ID = 'nbooeiaddbkoiekkahgekialhahgpboe';
+
+interface TestOptions {
+  /** Absolute path of an executable native host for `space.cat21.wallet`, or null for none. */
+  nativeHostPath: string | null;
+}
+
+function profileWithNativeHost(hostPath: string): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cat21-profile-'));
+  mkdirSync(path.join(dir, 'NativeMessagingHosts'));
+  writeFileSync(
+    path.join(dir, 'NativeMessagingHosts', 'space.cat21.wallet.json'),
+    JSON.stringify({
+      name: 'space.cat21.wallet',
+      description: 'CAT-21 wallet native host (test)',
+      path: hostPath,
+      type: 'stdio',
+      allowed_origins: [`chrome-extension://${EXTENSION_ID}/`],
+    })
+  );
+  return dir;
+}
+
 /**
  * Loads the extension into the browser context. Use this test function with
  * Playwright to avoid having to manually load the extension into the browser
  * context in each test. Created by following,
  * https://playwright.dev/docs/chrome-extensions
  */
+/* HACK -- Cat21: the context takes the native-host option. Upstream:
 export const test = base.extend<TestFixtures>({
   // Playwright always needs object destructuring for fixtures https://github.com/microsoft/playwright/issues/14590
   // eslint-disable-next-line no-empty-pattern
   context: async ({}, use, testInfo) => {
+*/
+export const test = base.extend<TestFixtures & TestOptions>({
+  nativeHostPath: [null, { option: true }],
+  context: async ({ nativeHostPath }, use, testInfo) => {
     const pathToExtension = path.join(__dirname, '../../dist');
     /* HACK -- Cat21: PW_CHROMIUM_EXE lets a local run point at an
        already-installed Chrome-for-Testing binary (e.g. a newer revision
@@ -51,7 +85,13 @@ export const test = base.extend<TestFixtures>({
        On macOS the Linux-only `--use-gl=egl` crashes the GPU process, so it
        is dropped when an override binary is supplied (local dev). */
     const overrideExe = process.env.PW_CHROMIUM_EXE || undefined;
+    /* HACK -- Cat21: a test with a native host runs in a profile that carries
+       its manifest; every other test keeps Playwright's own temporary profile.
+       Upstream:
     const context = await chromium.launchPersistentContext('', {
+    */
+    const userDataDir = nativeHostPath ? profileWithNativeHost(nativeHostPath) : '';
+    const context = await chromium.launchPersistentContext(userDataDir, {
       headless: false,
       permissions: ['clipboard-read'],
       ...(overrideExe ? { executablePath: overrideExe } : {}),
@@ -190,6 +230,8 @@ export const test = base.extend<TestFixtures>({
       `LIVE-NET ${testInfo.titlePath.join(' > ')} :: ${JSON.stringify({ live, unstubbed, refusedStacks, served })}`
     );
     await context.close();
+    // HACK -- Cat21: the profile made for a native host is ours to remove.
+    if (userDataDir) rmSync(userDataDir, { recursive: true, force: true });
     await context.browser()?.close();
     if (live.length > 0 || unstubbed.length > 0) {
       throw new Error(
