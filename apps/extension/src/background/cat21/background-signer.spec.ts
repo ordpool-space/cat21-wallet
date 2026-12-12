@@ -27,6 +27,16 @@ const ORDINALS = btc.OutScript.encode(btc.Address(btc.NETWORK).decode(BIP86_FIRS
 const FOREIGN = btc.OutScript.encode(btc.Address(btc.NETWORK).decode(BIP84_SECOND_ADDRESS));
 const RECIPIENT = 'bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g';
 
+/** `psbtOf` spends txid `01…01`:0 as input 0: the cat's coin in the cat fixtures. */
+const CAT_OUTPOINT = { txid: '01'.repeat(32), vout: 0 };
+const NO_CAT = { kind: 'no-cat' } as const;
+const SALE = { kind: 'cat-sale', catOutpoint: CAT_OUTPOINT, priceSats: 30_000 } as const;
+const TRANSFER = {
+  kind: 'cat-transfer',
+  catOutpoint: CAT_OUTPOINT,
+  recipientAddress: RECIPIENT,
+} as const;
+
 const POLICY: AgentPolicy = {
   enabled: true,
   maxSpendPerActionSats: 50_000,
@@ -74,6 +84,10 @@ function psbtOf(inputs: Input[], outputs: { script: Uint8Array; amount: number }
   return tx.toPSBT();
 }
 
+/** The BIP173 example address: neither this account's nor the recipient's. */
+const ELSEWHERE = btc.OutScript.encode(
+  btc.Address(btc.NETWORK).decode('bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4')
+);
 const RECIPIENT_SCRIPT = btc.OutScript.encode(btc.Address(btc.NETWORK).decode(RECIPIENT));
 
 async function setup(opts: { policy?: AgentPolicy | undefined; root?: unknown } = {}) {
@@ -113,15 +127,15 @@ describe('background signer: a wallet-built transaction (mint, transfer)', () =>
     const signSpy = vi.spyOn(btc.Transaction.prototype, 'signIdx');
     const psbt = psbtOf(
       [
-        { script: PAYMENT, amount: 20_000 },
         { script: ORDINALS, amount: 546 },
+        { script: PAYMENT, amount: 20_000 },
       ],
       [
         { script: RECIPIENT_SCRIPT, amount: 546 },
         { script: PAYMENT, amount: 19_000 },
       ]
     );
-    const signed = await signer.signSilently(psbt, 'all');
+    const signed = await signer.signSilently(psbt, 'all', TRANSFER);
     const tx = btc.Transaction.fromRaw(hex.decode(signed.hex));
     expect(tx.inputsLength).toBe(2);
     expect(signed.weight).toBeGreaterThan(0);
@@ -139,7 +153,7 @@ describe('background signer: a wallet-built transaction (mint, transfer)', () =>
         { script: PAYMENT, amount: 19_000 },
       ]
     );
-    await signer.signSilently(psbt, 'all');
+    await signer.signSilently(psbt, 'all', NO_CAT);
     expect(booked).toHaveBeenCalledWith(ACCOUNT_0.accountId, 1_000, expect.any(Function));
     expect(booked.mock.invocationCallOrder[0]).toBeLessThan(
       keyAccess.withAccountKeys.mock.invocationCallOrder[0]
@@ -154,7 +168,9 @@ describe('background signer: a wallet-built transaction (mint, transfer)', () =>
       [{ script: PAYMENT, amount: 20_000 }],
       [{ script: RECIPIENT_SCRIPT, amount: 15_000 }]
     );
-    await expect(signer.signSilently(psbt, 'all')).rejects.toEqual(new SignerError('sign-failed'));
+    await expect(signer.signSilently(psbt, 'all', NO_CAT)).rejects.toEqual(
+      new SignerError('sign-failed')
+    );
     expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(20_000);
   });
 
@@ -164,7 +180,9 @@ describe('background signer: a wallet-built transaction (mint, transfer)', () =>
       [{ script: PAYMENT, amount: 60_000 }],
       [{ script: RECIPIENT_SCRIPT, amount: 59_000 }]
     );
-    await expect(signer.signSilently(psbt, 'all')).rejects.toEqual(new SignerError('over-limit'));
+    await expect(signer.signSilently(psbt, 'all', NO_CAT)).rejects.toEqual(
+      new SignerError('over-limit')
+    );
     expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
     expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(0);
   });
@@ -176,7 +194,9 @@ describe('background signer: a wallet-built transaction (mint, transfer)', () =>
       [{ script: PAYMENT, amount: 40_000 }],
       [{ script: RECIPIENT_SCRIPT, amount: 39_000 }]
     );
-    await expect(signer.signSilently(psbt, 'all')).rejects.toEqual(new SignerError('over-limit'));
+    await expect(signer.signSilently(psbt, 'all', NO_CAT)).rejects.toEqual(
+      new SignerError('over-limit')
+    );
     expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
     expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(70_000);
   });
@@ -184,7 +204,9 @@ describe('background signer: a wallet-built transaction (mint, transfer)', () =>
   it('refuses without a policy for the account', async () => {
     const { signer, keyAccess } = await setup({ policy: undefined });
     const psbt = psbtOf([{ script: PAYMENT, amount: 2_000 }], [{ script: PAYMENT, amount: 1_000 }]);
-    await expect(signer.signSilently(psbt, 'all')).rejects.toEqual(new SignerError('no-policy'));
+    await expect(signer.signSilently(psbt, 'all', NO_CAT)).rejects.toEqual(
+      new SignerError('no-policy')
+    );
     expect(keyAccess.readAccountPublic).not.toHaveBeenCalled();
     expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
   });
@@ -198,7 +220,7 @@ describe('background signer: a wallet-built transaction (mint, transfer)', () =>
       ],
       [{ script: RECIPIENT_SCRIPT, amount: 39_000 }]
     );
-    await expect(signer.signSilently(psbt, 'all')).rejects.toEqual(
+    await expect(signer.signSilently(psbt, 'all', NO_CAT)).rejects.toEqual(
       new SignerError('foreign-input-named')
     );
     expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
@@ -210,7 +232,7 @@ describe('background signer: a wallet-built transaction (mint, transfer)', () =>
       [{ script: PAYMENT, amount: 20_000, noUtxo: true }],
       [{ script: RECIPIENT_SCRIPT, amount: 19_000 }]
     );
-    await expect(signer.signSilently(psbt, 'all')).rejects.toEqual(
+    await expect(signer.signSilently(psbt, 'all', NO_CAT)).rejects.toEqual(
       new SignerError('unknown-input')
     );
     expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
@@ -219,7 +241,7 @@ describe('background signer: a wallet-built transaction (mint, transfer)', () =>
   it.each([[[-1]], [[1]], [[0, 0]], [[0.5]], [[]]])('refuses the input list %j', async indexes => {
     const { signer, keyAccess } = await setup();
     const psbt = psbtOf([{ script: PAYMENT, amount: 2_000 }], [{ script: PAYMENT, amount: 1_000 }]);
-    await expect(signer.signSilently(psbt, indexes)).rejects.toEqual(
+    await expect(signer.signSilently(psbt, indexes, NO_CAT)).rejects.toEqual(
       new SignerError('invalid-indexes')
     );
     expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
@@ -227,33 +249,30 @@ describe('background signer: a wallet-built transaction (mint, transfer)', () =>
 
   it('refuses a PSBT it cannot read', async () => {
     const { signer } = await setup();
-    await expect(signer.signSilently(new Uint8Array([1, 2, 3]), 'all')).rejects.toEqual(
+    await expect(signer.signSilently(new Uint8Array([1, 2, 3]), 'all', NO_CAT)).rejects.toEqual(
       new SignerError('invalid-psbt')
     );
   });
 });
 
-describe('background signer: a buyer-built offer the seller accepts (accept_bid)', () => {
-  function offer(extra: Input[] = []) {
-    return psbtOf(
-      [
-        { script: ORDINALS, amount: 546 },
-        { script: FOREIGN, amount: 50_000, final: true },
-        ...extra,
-      ],
-      [
-        { script: FOREIGN, amount: 546 },
-        { script: PAYMENT, amount: 30_546 },
-        { script: FOREIGN, amount: 19_000 },
-      ]
-    );
-  }
+/** A buyer's offer for the cat on input 0 (price 30,000), the buyer's input final. */
+function offer(extra: Input[] = []) {
+  return psbtOf(
+    [{ script: ORDINALS, amount: 546 }, { script: FOREIGN, amount: 50_000, final: true }, ...extra],
+    [
+      { script: FOREIGN, amount: 546 },
+      { script: PAYMENT, amount: 30_546 },
+      { script: FOREIGN, amount: 19_000 },
+    ]
+  );
+}
 
+describe('background signer: a buyer-built offer the seller accepts (accept_bid)', () => {
   it("signs only the seller's input 0, leaves the buyer's alone, and books nothing for a sale", async () => {
     const { signer, ledger } = await setup();
     const booked = vi.spyOn(ledger, 'bookIfAllowed');
     const signSpy = vi.spyOn(btc.Transaction.prototype, 'signIdx');
-    const signed = await signer.signSilently(offer(), [0]);
+    const signed = await signer.signSilently(offer(), [0], SALE);
     expect(btc.Transaction.fromRaw(hex.decode(signed.hex)).inputsLength).toBe(2);
     expect(signSpy.mock.calls.map(call => call[1])).toEqual([0]);
     expect(booked).not.toHaveBeenCalled();
@@ -262,17 +281,354 @@ describe('background signer: a buyer-built offer the seller accepts (accept_bid)
   it('refuses an offer that names another input of this wallet, before the keys are touched', async () => {
     const { signer, keyAccess } = await setup();
     await expect(
-      signer.signSilently(offer([{ script: PAYMENT, amount: 10_000 }]), [0])
+      signer.signSilently(offer([{ script: PAYMENT, amount: 10_000 }]), [0], SALE)
     ).rejects.toEqual(new SignerError('own-input-not-named'));
     expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
   });
 
   it("refuses to sign the buyer's input", async () => {
     const { signer, keyAccess } = await setup();
-    await expect(signer.signSilently(offer(), [0, 1])).rejects.toEqual(
+    await expect(signer.signSilently(offer(), [0, 1], SALE)).rejects.toEqual(
       new SignerError('foreign-input-named')
     );
     expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
+  });
+});
+
+describe('background signer: a cat leaves only with a typed purpose', () => {
+  /** The cat on input 0 (546 on the ordinals address), funding on input 1. */
+  function catSpend(outputs: { script: Uint8Array; amount: number }[]) {
+    return psbtOf(
+      [
+        { script: ORDINALS, amount: 546 },
+        { script: PAYMENT, amount: 20_000 },
+      ],
+      outputs
+    );
+  }
+
+  it('refuses an own cat input without a cat purpose, even when its value comes back', async () => {
+    const { signer, keyAccess, ledger } = await setup();
+    const psbt = catSpend([
+      { script: FOREIGN, amount: 546 },
+      { script: PAYMENT, amount: 19_546 },
+    ]);
+    await expect(signer.signSilently(psbt, 'all', NO_CAT)).rejects.toEqual(
+      new SignerError('cat-input-without-intent')
+    );
+    expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(0);
+  });
+
+  it('refuses an own cat input in a bid: buying never spends a cat', async () => {
+    const { signer, keyAccess } = await setup();
+    const psbt = psbtOf(
+      [
+        { script: FOREIGN, amount: 546 },
+        { script: ORDINALS, amount: 546 },
+        { script: PAYMENT, amount: 40_000 },
+      ],
+      [{ script: PAYMENT, amount: 9_000 }]
+    );
+    await expect(signer.signBuyOfferInputs(psbt, [1, 2])).rejects.toEqual(
+      new SignerError('cat-input-without-intent')
+    );
+    expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
+  });
+
+  it('refuses a sale below the floor', async () => {
+    const { signer, keyAccess } = await setup();
+    const psbt = psbtOf(
+      [
+        { script: ORDINALS, amount: 546 },
+        { script: FOREIGN, amount: 50_000, final: true },
+      ],
+      [
+        { script: FOREIGN, amount: 546 },
+        { script: PAYMENT, amount: 1_546 },
+      ]
+    );
+    await expect(
+      signer.signSilently(psbt, [0], { ...SALE, priceSats: POLICY.floorPriceSatsPerCat - 1 })
+    ).rejects.toEqual(new SignerError('below-floor'));
+    expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
+  });
+
+  it('refuses a sale whose PSBT pays the payment address less than the price', async () => {
+    const { signer, keyAccess } = await setup();
+    const psbt = psbtOf(
+      [
+        { script: ORDINALS, amount: 546 },
+        { script: FOREIGN, amount: 50_000, final: true },
+      ],
+      [
+        { script: FOREIGN, amount: 546 },
+        { script: PAYMENT, amount: 29_999 },
+      ]
+    );
+    await expect(signer.signSilently(psbt, [0], SALE)).rejects.toEqual(
+      new SignerError('price-not-paid')
+    );
+    expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
+  });
+
+  it('refuses a sale that names another coin than its cat, or the cat not on input 0', async () => {
+    const { signer } = await setup();
+    await expect(
+      signer.signSilently(offer(), [0], {
+        ...SALE,
+        catOutpoint: { txid: '01'.repeat(32), vout: 1 },
+      })
+    ).rejects.toEqual(new SignerError('cat-input-mismatch'));
+    const catSecond = psbtOf(
+      [
+        { script: FOREIGN, amount: 50_000, final: true },
+        { script: ORDINALS, amount: 546 },
+      ],
+      [
+        { script: FOREIGN, amount: 546 },
+        { script: PAYMENT, amount: 30_546 },
+      ]
+    );
+    await expect(
+      signer.signSilently(catSecond, [1], {
+        ...SALE,
+        catOutpoint: { txid: '02'.repeat(32), vout: 0 },
+      })
+    ).rejects.toEqual(new SignerError('cat-input-mismatch'));
+  });
+
+  it("refuses a sale whose named outpoint is another party's input 0 and whose own cat sits behind it", async () => {
+    const { signer } = await setup();
+    const psbt = psbtOf(
+      [
+        { script: FOREIGN, amount: 546, final: true },
+        { script: ORDINALS, amount: 546 },
+      ],
+      [
+        { script: FOREIGN, amount: 546 },
+        { script: PAYMENT, amount: 30_546 },
+      ]
+    );
+    await expect(signer.signSilently(psbt, [1], SALE)).rejects.toEqual(
+      new SignerError('cat-input-mismatch')
+    );
+  });
+
+  it('counts only what the buyer pays: own payment coins that come back are not the price', async () => {
+    const { signer } = await setup();
+    const psbt = psbtOf(
+      [
+        { script: ORDINALS, amount: 546 },
+        { script: PAYMENT, amount: 30_000 },
+        { script: FOREIGN, amount: 50_000, final: true },
+      ],
+      [
+        { script: FOREIGN, amount: 546 },
+        { script: PAYMENT, amount: 30_546 },
+      ]
+    );
+    await expect(signer.signSilently(psbt, [0, 1], SALE)).rejects.toEqual(
+      new SignerError('price-not-paid')
+    );
+  });
+
+  it("needs the price on top of the cat coin, as ord's offer format pays it", async () => {
+    const { signer } = await setup();
+    const priceOnly = psbtOf(
+      [
+        { script: ORDINALS, amount: 546 },
+        { script: FOREIGN, amount: 50_000, final: true },
+      ],
+      [
+        { script: FOREIGN, amount: 546 },
+        { script: PAYMENT, amount: 30_000 },
+      ]
+    );
+    await expect(signer.signSilently(priceOnly, [0], SALE)).rejects.toEqual(
+      new SignerError('price-not-paid')
+    );
+  });
+
+  it('refuses a sale whose large cat coin pays its own price', async () => {
+    const { signer } = await setup();
+    const psbt = psbtOf(
+      [
+        { script: ORDINALS, amount: 30_546 },
+        { script: FOREIGN, amount: 1_000, final: true },
+      ],
+      [
+        { script: FOREIGN, amount: 546 },
+        { script: PAYMENT, amount: 30_000 },
+      ]
+    );
+    await expect(signer.signSilently(psbt, [0], SALE)).rejects.toEqual(
+      new SignerError('price-not-paid')
+    );
+  });
+
+  it('refuses an output 0 without value, which would move the cat to output 1', async () => {
+    const { signer } = await setup();
+    const psbt = psbtOf(
+      [
+        { script: ORDINALS, amount: 546 },
+        { script: FOREIGN, amount: 50_000, final: true },
+      ],
+      [
+        { script: btc.Script.encode(['RETURN']), amount: 0 },
+        { script: PAYMENT, amount: 30_546 },
+      ]
+    );
+    await expect(signer.signSilently(psbt, [0], SALE)).rejects.toEqual(
+      new SignerError('cat-output-mismatch')
+    );
+  });
+
+  it.each([Number.NaN, 30_000.5])('refuses the price %s', async priceSats => {
+    const { signer } = await setup();
+    await expect(signer.signSilently(offer(), [0], { ...SALE, priceSats })).rejects.toEqual(
+      new SignerError('below-floor')
+    );
+  });
+
+  it('compares the outpoint in display order, the order a txid is written in', async () => {
+    const { signer } = await setup();
+    const display = Array.from({ length: 32 }, (_, i) => i.toString(16).padStart(2, '0')).join('');
+    const reversed = hex.encode(hex.decode(display).reverse());
+    function sale() {
+      const tx = new btc.Transaction({ allowUnknownInputs: true, allowUnknownOutputs: true });
+      tx.addInput({
+        txid: hex.decode(display),
+        index: 0,
+        witnessUtxo: { script: ORDINALS, amount: 546n },
+      });
+      tx.addInput({
+        txid: hex.decode('02'.repeat(32)),
+        index: 0,
+        witnessUtxo: { script: FOREIGN, amount: 50_000n },
+      });
+      tx.addOutput({ script: FOREIGN, amount: 546n });
+      tx.addOutput({ script: PAYMENT, amount: 30_546n });
+      tx.updateInput(1, { finalScriptWitness: [new Uint8Array(71), new Uint8Array(33)] });
+      return tx.toPSBT();
+    }
+    await expect(
+      signer.signSilently(sale(), [0], { ...SALE, catOutpoint: { txid: reversed, vout: 0 } })
+    ).rejects.toEqual(new SignerError('cat-input-mismatch'));
+    const signed = await signer.signSilently(sale(), [0], {
+      ...SALE,
+      catOutpoint: { txid: display, vout: 0 },
+    });
+    const input = btc.Transaction.fromRaw(hex.decode(signed.hex)).getInput(0);
+    expect(hex.encode(input.txid ?? new Uint8Array())).toBe(display);
+  });
+
+  it('signs the sale with SIGHASH_DEFAULT: a 64-byte key-path signature, over every input and output', async () => {
+    const { signer } = await setup();
+    const signed = await signer.signSilently(offer(), [0], SALE);
+    const witness = btc.Transaction.fromRaw(hex.decode(signed.hex)).getInput(0).finalScriptWitness;
+    expect(witness?.map(item => item.length)).toEqual([64]);
+  });
+
+  it('refuses a second own cat input next to the named cat', async () => {
+    const { signer } = await setup();
+    await expect(
+      signer.signSilently(offer([{ script: ORDINALS, amount: 546 }]), [0, 2], SALE)
+    ).rejects.toEqual(new SignerError('cat-input-mismatch'));
+  });
+
+  it("refuses a sale or transfer that sends the cat to the wallet's own payment address", async () => {
+    const { signer } = await setup();
+    const sale = psbtOf(
+      [
+        { script: ORDINALS, amount: 546 },
+        { script: FOREIGN, amount: 50_000, final: true },
+      ],
+      [{ script: PAYMENT, amount: 30_546 }]
+    );
+    await expect(signer.signSilently(sale, [0], SALE)).rejects.toEqual(
+      new SignerError('cat-to-payment')
+    );
+    const transfer = catSpend([
+      { script: PAYMENT, amount: 546 },
+      { script: PAYMENT, amount: 19_000 },
+    ]);
+    await expect(
+      signer.signSilently(transfer, 'all', { ...TRANSFER, recipientAddress: BIP84_FIRST_ADDRESS })
+    ).rejects.toEqual(new SignerError('cat-to-payment'));
+  });
+
+  it("refuses a transfer whose output 0 is not the cat's whole coin to the named recipient", async () => {
+    const { signer } = await setup();
+    const elsewhere = catSpend([
+      { script: ELSEWHERE, amount: 546 },
+      { script: PAYMENT, amount: 19_000 },
+    ]);
+    await expect(signer.signSilently(elsewhere, 'all', TRANSFER)).rejects.toEqual(
+      new SignerError('cat-output-mismatch')
+    );
+    const shrunk = catSpend([
+      { script: RECIPIENT_SCRIPT, amount: 330 },
+      { script: PAYMENT, amount: 19_000 },
+    ]);
+    await expect(signer.signSilently(shrunk, 'all', TRANSFER)).rejects.toEqual(
+      new SignerError('cat-output-mismatch')
+    );
+  });
+
+  it('a transfer goes only to a counterparty a non-empty allowlist names, or to the own ordinals address', async () => {
+    const listed = { ...POLICY, allowedCounterparties: [BIP84_SECOND_ADDRESS] };
+    const toRecipient = catSpend([
+      { script: RECIPIENT_SCRIPT, amount: 546 },
+      { script: PAYMENT, amount: 19_000 },
+    ]);
+    const { signer } = await setup({
+      policy: { ...POLICY, allowedCounterparties: ['bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4'] },
+    });
+    await expect(signer.signSilently(toRecipient, 'all', TRANSFER)).rejects.toEqual(
+      new SignerError('counterparty-not-allowed')
+    );
+    const allowed = await setup({ policy: listed });
+    await expect(allowed.signer.signSilently(toRecipient, 'all', TRANSFER)).resolves.toMatchObject({
+      hex: expect.any(String),
+    });
+    const home = await setup({ policy: listed });
+    const toOrdinals = catSpend([
+      { script: ORDINALS, amount: 546 },
+      { script: PAYMENT, amount: 19_000 },
+    ]);
+    await expect(
+      home.signer.signSilently(toOrdinals, 'all', {
+        ...TRANSFER,
+        recipientAddress: BIP86_FIRST_ADDRESS,
+      })
+    ).resolves.toMatchObject({ hex: expect.any(String) });
+  });
+
+  it('a transfer books the cat coin and the fee', async () => {
+    const { signer, ledger } = await setup();
+    const psbt = catSpend([
+      { script: RECIPIENT_SCRIPT, amount: 546 },
+      { script: PAYMENT, amount: 19_000 },
+    ]);
+    await signer.signSilently(psbt, 'all', TRANSFER);
+    expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(1_546);
+  });
+
+  it('signs a sale only with SIGHASH_ALL', async () => {
+    const { signer } = await setup();
+    const tx = new btc.Transaction({ allowUnknownInputs: true, allowUnknownOutputs: true });
+    tx.addInput({
+      txid: hex.decode(CAT_OUTPOINT.txid),
+      index: 0,
+      witnessUtxo: { script: ORDINALS, amount: 546n },
+      sighashType: btc.SigHash.SINGLE_ANYONECANPAY,
+    });
+    tx.addOutput({ script: FOREIGN, amount: 546n });
+    tx.addOutput({ script: PAYMENT, amount: 30_546n });
+    await expect(signer.signSilently(tx.toPSBT(), [0], SALE)).rejects.toEqual(
+      new SignerError('sign-failed')
+    );
   });
 });
 
@@ -342,7 +698,7 @@ describe('background signer: what the PSBT says about its inputs', () => {
     tx.addInput(spendOfPreviousTx(FOREIGN, 30_000n));
     tx.addOutput({ script: RECIPIENT_SCRIPT, amount: 49_000n });
     // the foreign input is read from its previous transaction and named
-    await expect(signer.signSilently(tx.toPSBT(), [0, 1])).rejects.toEqual(
+    await expect(signer.signSilently(tx.toPSBT(), [0, 1], NO_CAT)).rejects.toEqual(
       new SignerError('foreign-input-named')
     );
     expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
@@ -355,7 +711,7 @@ describe('background signer: what the PSBT says about its inputs', () => {
     tx.addInput({ txid: real.txid, index: 0, witnessUtxo: { script: PAYMENT, amount: 1_000n } });
     tx.addOutput({ script: RECIPIENT_SCRIPT, amount: 900n });
     await expect(
-      signer.signSilently(withPreviousTx(tx.toPSBT(), real.nonWitnessUtxo), 'all')
+      signer.signSilently(withPreviousTx(tx.toPSBT(), real.nonWitnessUtxo), 'all', NO_CAT)
     ).rejects.toEqual(new SignerError('unknown-input'));
     expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
     expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(0);
@@ -370,7 +726,7 @@ describe('background signer: what the PSBT says about its inputs', () => {
       witnessUtxo: { script: PAYMENT, amount: 2n ** 60n },
     });
     tx.addOutput({ script: RECIPIENT_SCRIPT, amount: 1_000n });
-    await expect(signer.signSilently(tx.toPSBT(), 'all')).rejects.toEqual(
+    await expect(signer.signSilently(tx.toPSBT(), 'all', NO_CAT)).rejects.toEqual(
       new SignerError('unknown-input')
     );
   });
@@ -396,7 +752,7 @@ describe('background signer: what the PSBT says about its inputs', () => {
       ...extra,
     });
     tx.addOutput({ script: RECIPIENT_SCRIPT, amount: 19_000n });
-    await expect(signer.signSilently(tx.toPSBT(), 'all')).rejects.toEqual(
+    await expect(signer.signSilently(tx.toPSBT(), 'all', NO_CAT)).rejects.toEqual(
       new SignerError('unsupported-input')
     );
     expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
@@ -405,7 +761,7 @@ describe('background signer: what the PSBT says about its inputs', () => {
   it("refuses 'all' on a PSBT without inputs, before the keys", async () => {
     const { signer, keyAccess } = await setup();
     const psbt = psbtOf([], [{ script: RECIPIENT_SCRIPT, amount: 1_000 }]);
-    await expect(signer.signSilently(psbt, 'all')).rejects.toEqual(
+    await expect(signer.signSilently(psbt, 'all', NO_CAT)).rejects.toEqual(
       new SignerError('invalid-indexes')
     );
     expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
@@ -420,7 +776,7 @@ describe('background signer: what the PSBT says about its inputs', () => {
         { script: PAYMENT, amount: 19_000 },
       ]
     );
-    await signer.signSilently(psbt, 'all');
+    await signer.signSilently(psbt, 'all', NO_CAT);
     expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(1_000);
   });
 
@@ -430,7 +786,7 @@ describe('background signer: what the PSBT says about its inputs', () => {
       [{ script: PAYMENT, amount: 20_000 }],
       [{ script: RECIPIENT_SCRIPT, amount: 19_000 }]
     );
-    const signing = signer.signSilently(psbt, 'all');
+    const signing = signer.signSilently(psbt, 'all', NO_CAT);
     psbt.fill(0);
     const tx = btc.Transaction.fromRaw(hex.decode((await signing).hex));
     expect(tx.getOutput(0).amount).toBe(19_000n);
@@ -441,7 +797,7 @@ describe('background signer: errors', () => {
   it('passes the reason of key access and the ledger on as its own type, and nothing else', async () => {
     const { signer } = await setup({ root: await storedRoot({ walletType: 'ledger' }) });
     const psbt = psbtOf([{ script: PAYMENT, amount: 2_000 }], [{ script: PAYMENT, amount: 1_000 }]);
-    const refusal: unknown = await signer.signSilently(psbt, 'all').catch(e => e);
+    const refusal: unknown = await signer.signSilently(psbt, 'all', NO_CAT).catch(e => e);
     expect(refusal).toEqual(new SignerError('ledger-account'));
     expect(refusal instanceof Error ? refusal.cause : 'no error').toBeUndefined();
   });
@@ -453,7 +809,7 @@ describe('background signer: errors', () => {
       [{ script: PAYMENT, amount: 20_000 }],
       [{ script: RECIPIENT_SCRIPT, amount: 19_000 }]
     );
-    await expect(signer.signSilently(psbt, 'all')).rejects.toEqual(
+    await expect(signer.signSilently(psbt, 'all', NO_CAT)).rejects.toEqual(
       new SignerError('persist-failed')
     );
   });
@@ -468,7 +824,7 @@ describe('background signer: errors', () => {
       [{ script: PAYMENT, amount: 20_000 }],
       [{ script: RECIPIENT_SCRIPT, amount: 19_000 }]
     );
-    await expect(signer.signSilently(psbt, 'all')).rejects.toEqual(
+    await expect(signer.signSilently(psbt, 'all', NO_CAT)).rejects.toEqual(
       new SignerError('account-changed')
     );
   });
@@ -481,7 +837,7 @@ describe('background signer: errors', () => {
       [{ script: PAYMENT, amount: 20_000 }],
       [{ script: RECIPIENT_SCRIPT, amount: 19_000 }]
     );
-    await expect(signer.signSilently(psbt, 'all')).rejects.toEqual(
+    await expect(signer.signSilently(psbt, 'all', NO_CAT)).rejects.toEqual(
       new SignerError('account-changed')
     );
     expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
@@ -494,7 +850,7 @@ describe('background signer: errors', () => {
       [{ script: PAYMENT, amount: 20_000 }],
       [{ script: RECIPIENT_SCRIPT, amount: 19_000 }]
     );
-    const refusal: unknown = await signer.signSilently(psbt, 'all').catch(e => e);
+    const refusal: unknown = await signer.signSilently(psbt, 'all', NO_CAT).catch(e => e);
     const text =
       refusal instanceof Error ? `${refusal.name} ${refusal.message} ${String(refusal.cause)}` : '';
     expect(text).not.toMatch(/abandon|about|session-key/);

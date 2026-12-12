@@ -22,14 +22,18 @@
  *      so is an input of this account the list leaves out
  *      (`own-input-not-named`), the case of a buyer's offer that slips in
  *      another coin of the seller's;
- *   5. the spend, booked with the limits in one step
+ *   5. the cat: an own input on the ordinals address leaves only for the
+ *      typed purpose the caller declares (`SignPurpose`: sale at or above
+ *      the floor and paid, or transfer of the whole coin to a named
+ *      recipient), never to the payment address;
+ *   6. the spend, booked with the limits in one step
  *      (`SpendLedger.bookIfAllowed`): the account's inputs minus what goes
  *      back to its payment address. An output to its ordinals address counts
  *      as spent, so a self-mint books its postage and a bid the seller's coin
  *      the cat sits on: spending stops early, never late. A sale (accept)
  *      spends nothing and books nothing. The booking stays when anything
  *      after it fails;
- *   6. the keys (`withAccountKeys`, pinned to the same account and network),
+ *   7. the keys (`withAccountKeys`, pinned to the same account and network),
  *      checked to be the account of step 2, sign the list.
  *
  * Errors leave as `SignerError` with a fixed reason: its own, or the reason of
@@ -61,6 +65,13 @@ type SignerRefusal =
   | 'unknown-input'
   | 'foreign-input-named'
   | 'own-input-not-named'
+  | 'cat-input-without-intent'
+  | 'cat-input-mismatch'
+  | 'cat-output-mismatch'
+  | 'cat-to-payment'
+  | 'below-floor'
+  | 'price-not-paid'
+  | 'counterparty-not-allowed'
   | 'account-changed'
   | 'sign-failed'
   | KeyAccessRefusal
@@ -72,6 +83,34 @@ export class SignerError extends Error {
     this.name = 'SignerError';
   }
 }
+
+/**
+ * What a signature may do with a cat. Every own input on the ordinals address
+ * is a cat leaving the wallet, whatever its sat value, so it is signed only
+ * for the purpose the caller declares:
+ *   - `no-cat` (mint, buy): no own ordinals input at all;
+ *   - `cat-sale` (accept_bid): the cat on input 0 at `catOutpoint`, a price at
+ *     or above the policy's floor, and the seller's balance grows by at least
+ *     that price: what the PSBT pays the payment address minus every own
+ *     input, the cat coin included, as ord's `wallet offer accept` checks
+ *     (`balance_change == amount`), so output 1 pays price plus the cat coin;
+ *   - `cat-transfer`: the cat on input 0 at `catOutpoint`, its whole coin as
+ *     output 0 to `recipientAddress`, which a non-empty counterparty
+ *     allowlist must name (the account's ordinals address always passes).
+ * Either way output 0 carries at least one sat, so the cat's first sat lands
+ * there, and never goes to the payment address, where the cat would be spent
+ * as a fee later. What this module cannot see: further cats or inscriptions on
+ * the same coin (the pipeline's cat UTXO content check refuses those) and a
+ * cat on the payment address (the protected bucket of the BTC send flow).
+ */
+type SignPurpose =
+  | { kind: 'no-cat' }
+  | { kind: 'cat-sale'; catOutpoint: { txid: string; vout: number }; priceSats: number }
+  | {
+      kind: 'cat-transfer';
+      catOutpoint: { txid: string; vout: number };
+      recipientAddress: string;
+    };
 
 interface BackgroundSignerDeps {
   keyAccess: {
@@ -167,6 +206,70 @@ function explicitIndexes(inputIndexes: 'all' | number[], inputsLength: number): 
   return [...listed];
 }
 
+/** The checks of `SignPurpose` on a PSBT whose own inputs are already known. */
+function checkCatPurpose(
+  tx: btc.Transaction,
+  args: {
+    purpose: SignPurpose;
+    ownCats: number[];
+    payment: string;
+    ordinals: string;
+    balanceChangeSats: number;
+    policy: AgentPolicy;
+    account: AccountPublic;
+  }
+): void {
+  const { purpose, ownCats, payment } = args;
+  if (purpose.kind === 'no-cat') {
+    if (ownCats.length > 0) throw new SignerError('cat-input-without-intent');
+    return;
+  }
+  const catInput = tx.getInput(0);
+  const isTheCat =
+    ownCats.length === 1 &&
+    ownCats[0] === 0 &&
+    catInput.txid !== undefined &&
+    hex.encode(catInput.txid) === purpose.catOutpoint.txid &&
+    catInput.index === purpose.catOutpoint.vout;
+  if (!isTheCat) throw new SignerError('cat-input-mismatch');
+
+  const catOutput = tx.outputsLength > 0 ? tx.getOutput(0) : undefined;
+  if (!catOutput?.script || (catOutput.amount ?? 0n) < 1n) {
+    throw new SignerError('cat-output-mismatch');
+  }
+  if (hex.encode(catOutput.script) === payment) throw new SignerError('cat-to-payment');
+
+  if (purpose.kind === 'cat-sale') {
+    if (
+      !Number.isSafeInteger(purpose.priceSats) ||
+      purpose.priceSats < args.policy.floorPriceSatsPerCat
+    ) {
+      throw new SignerError('below-floor');
+    }
+    if (args.balanceChangeSats < purpose.priceSats) throw new SignerError('price-not-paid');
+    return;
+  }
+  const recipient = scriptOf(purpose.recipientAddress, args.account);
+  const allowed = args.policy.allowedCounterparties;
+  if (
+    allowed.length > 0 &&
+    recipient !== args.ordinals &&
+    !allowed.includes(purpose.recipientAddress)
+  ) {
+    throw new SignerError('counterparty-not-allowed');
+  }
+  if (
+    hex.encode(catOutput.script) !== recipient ||
+    catOutput.amount !== previousOutputAmount(tx, 0)
+  ) {
+    throw new SignerError('cat-output-mismatch');
+  }
+}
+
+function previousOutputAmount(tx: btc.Transaction, index: number): bigint {
+  return BigInt(previousOutput(tx, index).sats);
+}
+
 interface SigningPlan {
   expected: ExpectedAccount;
   account: AccountPublic;
@@ -176,7 +279,11 @@ interface SigningPlan {
 }
 
 export function createBackgroundSigner(deps: BackgroundSignerDeps) {
-  async function plan(psbt: Uint8Array, inputIndexes: 'all' | number[]): Promise<SigningPlan> {
+  async function plan(
+    psbt: Uint8Array,
+    inputIndexes: 'all' | number[],
+    purpose: SignPurpose
+  ): Promise<SigningPlan> {
     const expected = deps.expected();
     const policy = deps.policy(expected.accountId);
     if (!policy) throw new SignerError('no-policy');
@@ -186,11 +293,15 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
     const payment = scriptOf(account.paymentAddress, account);
     const ordinals = scriptOf(account.ordinalsAddress, account);
     const own: number[] = [];
+    const ownCats: number[] = [];
     let ownSats = 0;
     for (let i = 0; i < tx.inputsLength; i++) {
       const prev = previousOutput(tx, i);
       const script = hex.encode(prev.script);
-      if (script === ordinals) checkOwnTaproot(tx, i, account.ordinalsPublicKey);
+      if (script === ordinals) {
+        checkOwnTaproot(tx, i, account.ordinalsPublicKey);
+        ownCats.push(i);
+      }
       if (script === payment || script === ordinals) {
         own.push(i);
         ownSats += prev.sats;
@@ -208,13 +319,26 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
         backSats += Number(output.amount ?? 0n);
       }
     }
+    checkCatPurpose(tx, {
+      purpose,
+      ownCats,
+      payment,
+      ordinals,
+      balanceChangeSats: backSats - ownSats,
+      policy,
+      account,
+    });
     return { expected, account, indexes, spendSats: ownSats - backSats, policy };
   }
 
-  async function sign(given: Uint8Array, inputIndexes: 'all' | number[]): Promise<btc.Transaction> {
+  async function sign(
+    given: Uint8Array,
+    inputIndexes: 'all' | number[],
+    purpose: SignPurpose
+  ): Promise<btc.Transaction> {
     // A copy: the bytes checked are the bytes signed, whatever the caller does with its buffer.
     const psbt = given.slice();
-    const p = await plan(psbt, inputIndexes);
+    const p = await plan(psbt, inputIndexes, purpose);
     if (p.spendSats > 0) {
       await deps.ledger.bookIfAllowed(
         p.expected.accountId,
@@ -236,9 +360,13 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
 
   return {
     /** Signs and finalises a transaction to broadcast: mint, transfer, accept. */
-    signSilently(psbt: Uint8Array, inputIndexes: 'all' | number[]): Promise<SignedTx> {
+    signSilently(
+      psbt: Uint8Array,
+      inputIndexes: 'all' | number[],
+      purpose: SignPurpose
+    ): Promise<SignedTx> {
       return refusing(async () => {
-        const tx = await sign(psbt, inputIndexes);
+        const tx = await sign(psbt, inputIndexes, purpose);
         finalizeRemainingInputs(tx);
         return { hex: tx.hex, weight: tx.weight };
       });
@@ -246,7 +374,7 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
 
     /** Signs a bid's buyer inputs and returns the PSBT, not finalised: input 0 is the seller's. */
     signBuyOfferInputs(psbt: Uint8Array, inputIndexes: number[]): Promise<Uint8Array> {
-      return refusing(async () => (await sign(psbt, inputIndexes)).toPSBT());
+      return refusing(async () => (await sign(psbt, inputIndexes, { kind: 'no-cat' })).toPSBT());
     },
   };
 }
