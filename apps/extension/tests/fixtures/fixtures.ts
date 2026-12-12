@@ -5,7 +5,8 @@ import { NetworkPage } from '@tests/page-object-models/network.page';
 import { OnboardingPage } from '@tests/page-object-models/onboarding.page';
 import { SendPage } from '@tests/page-object-models/send.page';
 import { SettingsPage } from '@tests/page-object-models/settings.page';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,17 +36,38 @@ interface TestFixtures {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 /* HACK -- Cat21: a test of the native-messaging path installs a host. Chrome
-   finds a host's manifest in the profile's own NativeMessagingHosts directory,
-   so such a test runs in a fresh profile directory that carries it. The id is
-   the one the dev key in scripts/generate-manifest.js pins. */
-const EXTENSION_ID = 'nbooeiaddbkoiekkahgekialhahgpboe';
+   finds a host's manifest in the profile's own NativeMessagingHosts directory
+   (chrome_paths.cc, DIR_USER_NATIVE_MESSAGING = DIR_USER_DATA), so such a test
+   runs in a fresh profile directory that carries it. The manifest names the
+   extension's id, which must be known before the browser starts: Chrome derives
+   an unpacked extension's id from the manifest's public key when it has one
+   (the dev key, scripts/generate-manifest.js), and from the extension's path
+   otherwise (a checkout without .keys/, as in CI): the first 32 hex digits of
+   the SHA-256, each mapped 0-f to a-p. The fixture checks the derived id
+   against the one Chrome reports. */
+function unpackedExtensionId(pathToExtension: string): string {
+  const manifest: unknown = JSON.parse(
+    readFileSync(path.join(pathToExtension, 'manifest.json'), 'utf8')
+  );
+  const key =
+    typeof manifest === 'object' && manifest !== null && 'key' in manifest
+      ? manifest.key
+      : undefined;
+  const source =
+    typeof key === 'string' ? Buffer.from(key, 'base64') : Buffer.from(pathToExtension);
+  return createHash('sha256')
+    .update(source)
+    .digest('hex')
+    .slice(0, 32)
+    .replace(/[0-9a-f]/g, digit => String.fromCharCode(97 + parseInt(digit, 16)));
+}
 
 interface TestOptions {
   /** Absolute path of an executable native host for `space.cat21.wallet`, or null for none. */
   nativeHostPath: string | null;
 }
 
-function profileWithNativeHost(hostPath: string): string {
+function profileWithNativeHost(hostPath: string, extensionId: string): string {
   const dir = mkdtempSync(path.join(tmpdir(), 'cat21-profile-'));
   mkdirSync(path.join(dir, 'NativeMessagingHosts'));
   writeFileSync(
@@ -55,7 +77,7 @@ function profileWithNativeHost(hostPath: string): string {
       description: 'CAT-21 wallet native host (test)',
       path: hostPath,
       type: 'stdio',
-      allowed_origins: [`chrome-extension://${EXTENSION_ID}/`],
+      allowed_origins: [`chrome-extension://${extensionId}/`],
     })
   );
   return dir;
@@ -90,7 +112,10 @@ export const test = base.extend<TestFixtures & TestOptions>({
        Upstream:
     const context = await chromium.launchPersistentContext('', {
     */
-    const userDataDir = nativeHostPath ? profileWithNativeHost(nativeHostPath) : '';
+    const expectedExtensionId = unpackedExtensionId(pathToExtension);
+    const userDataDir = nativeHostPath
+      ? profileWithNativeHost(nativeHostPath, expectedExtensionId)
+      : '';
     const context = await chromium.launchPersistentContext(userDataDir, {
       headless: false,
       permissions: ['clipboard-read'],
@@ -111,6 +136,14 @@ export const test = base.extend<TestFixtures & TestOptions>({
        autoMergeLevel2), so only this setting changes. */
     let [extensionWorker] = context.serviceWorkers();
     if (!extensionWorker) extensionWorker = await context.waitForEvent('serviceworker');
+    // HACK -- Cat21: the host manifest names the derived id; a different one
+    // would leave the extension without its host and the test without a cause.
+    const actualExtensionId = new URL(extensionWorker.url()).host;
+    if (nativeHostPath && actualExtensionId !== expectedExtensionId) {
+      throw new Error(
+        `the native host manifest names ${expectedExtensionId}, Chrome loaded the extension as ${actualExtensionId}`
+      );
+    }
     await extensionWorker.evaluate(state => chrome.storage.local.set({ 'persist:root': state }), {
       settings: { isNotificationsEnabled: false },
       _persist: { version: 3, rehydrated: true },
