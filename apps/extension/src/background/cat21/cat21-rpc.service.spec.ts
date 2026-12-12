@@ -362,6 +362,26 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/**
+ * A signer that hands back the transaction it was given with the built inputs
+ * and outputs, each input finalised with placeholder witness bytes (no real
+ * signing), so the SDK can read the signed hex and derive a spend from it; the
+ * spend reads values only, never witnesses.
+ */
+function signsAsBuilt(psbt: Uint8Array): Promise<SignedTx> {
+  const tx = btc.Transaction.fromPSBT(psbt, { allowUnknownInputs: true });
+  for (let i = 0; i < tx.inputsLength; i++) {
+    tx.updateInput(i, { finalScriptWitness: [new Uint8Array(71), new Uint8Array(33)] });
+  }
+  return Promise.resolve({ hex: hex.encode(tx.extract()), weight: tx.weight });
+}
+
+/** Both signers as `signsAsBuilt`. */
+const asBuilt = {
+  signWithConfirmation: vi.fn(signsAsBuilt),
+  signSilently: vi.fn(signsAsBuilt),
+};
+
 function makeDeps(overrides: Partial<Cat21RpcDeps> = {}): SpyDeps {
   const signedTx: SignedTx = { hex: 'deadbeef', weight: 600 };
   const broadcastResult: BroadcastResult = { txid: 'tx-abc', channel: 'mempool' };
@@ -954,6 +974,58 @@ describe('Cat21RpcService.mint', () => {
         expect(result.value.broadcastNotSent).toBeUndefined();
       }
     });
+
+    // A mint or transfer the node may have taken counts against the daily cap
+    // like a sent one: the SDK derives fee and amount from the signed
+    // transaction. Cases with a tip and with a cat UTXO other than 546.
+    const TIP_ADDRESS = 'bc1q530dz4h80kwlzywlhx2qn0k6vdtftd93c499yq';
+    it.each([
+      {
+        name: 'a mint',
+        run: (svc: Cat21RpcService) => svc.mint(makeIntent({ feeRate: 5 }), 'mcp-nmh'),
+        overrides: {},
+      },
+      {
+        name: 'a mint with a tip',
+        run: (svc: Cat21RpcService) =>
+          svc.mint(
+            makeIntent({ feeRate: 5, tip: { address: TIP_ADDRESS, value: 1_000 } }),
+            'mcp-nmh'
+          ),
+        overrides: {},
+      },
+      {
+        name: 'a transfer',
+        run: (svc: Cat21RpcService) => svc.transfer(makeTransferIntent(), 'mcp-nmh'),
+        overrides: {},
+      },
+      {
+        name: 'a transfer of a 3000-sat cat',
+        run: (svc: Cat21RpcService) => svc.transfer(makeTransferIntent(), 'mcp-nmh'),
+        overrides: { resolveCatUtxo: vi.fn(() => ({ ...defaultCatUtxo(), value: 3_000 })) },
+      },
+    ])(
+      'records the same spend as for $name sent, when the node may have taken it',
+      async ({ run, overrides }) => {
+        const sent = makeDeps({ ...asBuilt, ...overrides });
+        await run(new Cat21RpcService(sent));
+        expect(sent.recordSpend).toHaveBeenCalledTimes(1);
+        const sentSpend = sent.recordSpend.mock.calls[0][0];
+
+        deps = makeDeps({
+          ...asBuilt,
+          ...overrides,
+          broadcast: vi.fn(() =>
+            Promise.reject(new BroadcastOutcomeUnknownError('broadcast HTTP 502: bad gateway'))
+          ),
+        });
+        const result = await run(new Cat21RpcService(deps));
+        expect(result.ok).toBe(false);
+        if (!result.ok) expect(result.value.reason).toBe('result-unknown');
+        expect(deps.recordSpend).toHaveBeenCalledTimes(1);
+        expect(deps.recordSpend).toHaveBeenCalledWith(sentSpend);
+      }
+    );
 
     it('carries no not-sent facts for a broadcast the node may have seen', async () => {
       deps = makeDeps({
