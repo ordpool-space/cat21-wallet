@@ -102,7 +102,7 @@ type Cat21RpcSuccess = Cat21RpcBroadcastSuccess | Cat21RpcListingSuccess | Cat21
 interface Cat21RpcBroadcastSuccess {
   kind: 'broadcast';
   txid: string;
-  channel: 'mempool' | 'slipstream';
+  channel: 'mempool';
   /**
    * What moved with the cat: every cat and ord inscription on the cat's sat,
    * as the SDK read it before signing (`CatUtxoContent.assets`). Set on a
