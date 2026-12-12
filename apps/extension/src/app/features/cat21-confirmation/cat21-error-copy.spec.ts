@@ -156,8 +156,9 @@ describe('humanizeCat21Error', () => {
     expect(humanizeCat21Error('broadcast-failed', 'relay-error: Failed to fetch')).toBe(
       'The network could not be reached, so the transaction may not have been sent. Check your connection and your wallet history, then try again.'
     );
+    // An answer the SDK cannot read says nothing about whether the node took it.
     expect(humanizeCat21Error('broadcast-failed', 'mempool rejected')).toBe(
-      'Something went wrong and the transaction was not sent. Try again, and report it if it keeps happening.'
+      'Something went wrong. Check your wallet activity before you try again.'
     );
   });
 
