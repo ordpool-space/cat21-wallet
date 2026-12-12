@@ -17,7 +17,12 @@ import {
   validateRequestParams,
 } from '../rpc-request-utils';
 
-export const stxSignTransactionHandler = defineRpcRequestHandler(
+/* HACK -- Cat21: carries the requesting document's documentId (upstream 2fd3af365 carries the
+ * frameId) so the answer reaches only that document, not every frame of the tab. */
+// HACK -- Cat21: removed `export` (upstream Stacks/Ledger/Network/Swap surface unrouted by ADR-1 BTC-L1-only scope). HARD RULE #5 — restore on consumer wire-up.
+// @ts-expect-error TS6133 -- HACK keeps declaration alive; remove with the `export` restore.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- HACK companion to the @ts-expect-error above.
+const stxSignTransactionHandler = defineRpcRequestHandler(
   stxSignTransaction.method,
   async (request, port) => {
     const { id: requestId, method, params } = request;
@@ -29,10 +34,11 @@ export const stxSignTransactionHandler = defineRpcRequestHandler(
       schema: stxSignTransaction.params,
     });
     if (status === 'failure') return;
-    const { tabId, urlParams } = await createConnectingAppSearchParamsWithLastKnownAccount(port, [
-      ['requestId', request.id],
-      ['rpcRequest', encodeBase64Json(request)],
-    ]);
+    const { documentId, tabId, urlParams } =
+      await createConnectingAppSearchParamsWithLastKnownAccount(port, [
+        ['requestId', request.id],
+        ['rpcRequest', encodeBase64Json(request)],
+      ]);
 
     if (request.params && request.params.network) {
       urlParams.append('network', request.params.network);
@@ -41,6 +47,7 @@ export const stxSignTransactionHandler = defineRpcRequestHandler(
     void trackRpcRequestSuccess({ endpoint: request.method });
 
     listenForPopupClose({
+      documentId,
       tabId,
       id,
       response: createRpcErrorResponse(method, {

@@ -2,9 +2,14 @@ import { type StacksTransactionWire, isTokenTransferPayload } from '@stacks/tran
 import { type UseQueryResult } from '@tanstack/react-query';
 
 import { type FtAssetResponse } from '@leather.io/query';
+/* HACK -- Cat21: the fiat value comes from `fiatValueOf`. Upstream:
 import { baseCurrencyAmountInQuote, createMoney, sumMoney } from '@leather.io/utils';
+*/
+import { createMoney, sumMoney } from '@leather.io/utils';
 
 import { formatCurrency } from '@app/common/currency-formatter';
+// HACK -- Cat21: the fiat half, empty when no price is known.
+import { fiatValueOf, formatFiat } from '@app/common/fiat-value';
 import {
   getContractAddressFromContractCallPayload,
   getNonceFromStacksTransaction,
@@ -38,7 +43,10 @@ export function StxSentSummary({ txid, tx }: StacksChainSummaryProps) {
     throw new Error('Impossible state, STX transfers are always of type `token_transfer`');
 
   const amount = getTokenTransferAmount(tx.payload);
+  /* HACK -- Cat21: null when no price is known. Upstream:
   const fiatAmount = baseCurrencyAmountInQuote(amount, tokenMarketData);
+  */
+  const fiatAmount = fiatValueOf(amount, tokenMarketData);
   const fee = getStacksTransactionFee(tx);
   const total = sumMoney([amount, fee]);
   const memo = getTokenTransferMemoDisplayText(tx.payload) || '—';
@@ -46,7 +54,10 @@ export function StxSentSummary({ txid, tx }: StacksChainSummaryProps) {
   return (
     <StacksChainTxSummaryLayout
       value={amount}
+      /* HACK -- Cat21: Upstream:
       txFiatValue={formatCurrency(fiatAmount)}
+      */
+      txFiatValue={formatFiat(fiatAmount)}
       recipient={safeAddressToString(tx.payload.recipient.value) ?? undefined}
       token="STX"
       txid={txid}

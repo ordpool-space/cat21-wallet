@@ -7,6 +7,9 @@ import {
 } from '@leather.io/rpc';
 import { isDefined, isUndefined } from '@leather.io/utils';
 
+/* HACK -- Cat21: answers only the requesting document (documentId; 2fd3af365: frameId). Upstream
+ * a6460b4d answers with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
+import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 import { RouteUrls } from '@shared/route-urls';
 import {
   getRpcSignMessageParamErrors,
@@ -18,7 +21,7 @@ import { defineRpcRequestHandler } from '../rpc-message-handler';
 import {
   RequestParams,
   createConnectingAppSearchParamsWithLastKnownAccount,
-  getTabIdFromPort,
+  getOriginatingFrameFromPort,
   sendErrorResponseOnUserPopupClose,
   triggerRequestPopupWindowOpen,
 } from '../rpc-request-utils';
@@ -28,8 +31,8 @@ export const signMessageHandler = defineRpcRequestHandler(
   async (request, port) => {
     if (isUndefined(request.params)) {
       void trackRpcRequestError({ endpoint: 'signMessage', error: 'Undefined parameters' });
-      void chrome.tabs.sendMessage(
-        getTabIdFromPort(port),
+      void sendMessageToOriginatingFrame(
+        getOriginatingFrameFromPort(port),
         createRpcErrorResponse('signMessage', {
           id: request.id,
           error: { code: RpcErrorCode.INVALID_REQUEST, message: 'Parameters undefined' },
@@ -41,8 +44,8 @@ export const signMessageHandler = defineRpcRequestHandler(
     if (!validateRpcSignMessageParams(request.params)) {
       void trackRpcRequestError({ endpoint: 'signMessage', error: 'Invalid parameters' });
 
-      void chrome.tabs.sendMessage(
-        getTabIdFromPort(port),
+      void sendMessageToOriginatingFrame(
+        getOriginatingFrameFromPort(port),
         createRpcErrorResponse('signMessage', {
           id: request.id,
           error: {
@@ -60,8 +63,8 @@ export const signMessageHandler = defineRpcRequestHandler(
     if (!isSupportedMessageSigningPaymentType(paymentType)) {
       void trackRpcRequestError({ endpoint: 'signMessage', error: 'Unsupported payment type' });
 
-      void chrome.tabs.sendMessage(
-        getTabIdFromPort(port),
+      void sendMessageToOriginatingFrame(
+        getOriginatingFrameFromPort(port),
         createRpcErrorResponse('signMessage', {
           id: request.id,
           error: {
@@ -87,12 +90,10 @@ export const signMessageHandler = defineRpcRequestHandler(
       requestParams.push(['accountIndex', (request.params as any).account.toString()]);
     }
 
-    const { urlParams, tabId } = await createConnectingAppSearchParamsWithLastKnownAccount(
-      port,
-      requestParams
-    );
+    const { documentId, urlParams, tabId } =
+      await createConnectingAppSearchParamsWithLastKnownAccount(port, requestParams);
     const { id } = await triggerRequestPopupWindowOpen(RouteUrls.RpcSignBip322Message, urlParams);
 
-    sendErrorResponseOnUserPopupClose({ tabId, id, request });
+    sendErrorResponseOnUserPopupClose({ documentId, tabId, id, request });
   }
 );

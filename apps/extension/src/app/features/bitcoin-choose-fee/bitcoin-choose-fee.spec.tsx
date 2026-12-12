@@ -1,0 +1,128 @@
+// @vitest-environment jsdom
+import * as RadixTooltip from '@radix-ui/react-tooltip';
+import { cleanup, render, screen } from '@testing-library/react';
+import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { createBtcBalance, createMoney } from '@leather.io/utils';
+
+import { BitcoinChooseFee } from './bitcoin-choose-fee';
+
+/* HACK -- Cat21: no fee is offered against a balance that could not be read;
+   the screen says the balance is unknown instead. The balance query is mocked
+   at its boundary with the fields `toFetchState` reads; the fee tabs are
+   mocked as the screen's collaborator. */
+
+const query = vi.hoisted(() => {
+  const stub: { current: object } = { current: {} };
+  return stub;
+});
+vi.mock('@app/query/bitcoin/balance/btc-balance.query', () => ({
+  useGetBtcAccountBalanceWithoutQuoteQuery: () => query.current,
+}));
+const coinQuery = vi.hoisted(() => {
+  const stub: { current: object } = { current: {} };
+  return stub;
+});
+vi.mock('@app/query/bitcoin/utxos/utxos.query', () => ({
+  useGetAccountUtxosQuery: () => coinQuery.current,
+}));
+vi.mock('@leather.io/services', () => ({
+  emptyUtxos: { available: [], confirmed: [], inbound: [], outbound: [] },
+  getHttpCacheService: () => ({ clear: () => Promise.resolve() }),
+  getUtxosService: () => ({ getAccountUtxos: () => Promise.resolve() }),
+}));
+vi.mock('@app/services/accounts/use-native-segwit-account-request', () => ({
+  useNativeSegwitAccountRequest: () => ({ account: {} }),
+}));
+// The account's addresses load the signing libraries, which jsdom cannot run.
+vi.mock('@app/services/accounts/use-account-addresses', () => ({
+  useAccountAddresses: () => ({}),
+}));
+vi.mock('@app/services/accounts/use-account-request', () => ({
+  useAccountRequest: () => ({ account: {} }),
+}));
+vi.mock('@app/store/settings/settings.selectors', () => ({ useIsPrivateMode: () => false }));
+vi.mock('@app/components/bitcoin-custom-fee/bitcoin-custom-fee', () => ({
+  BitcoinCustomFee: () => null,
+}));
+vi.mock('@app/components/bitcoin-custom-fee/hooks/use-bitcoin-custom-fee', () => ({
+  MAX_FEE_RATE_MULTIPLIER: 50,
+}));
+vi.mock('./components/choose-fee-tabs', () => ({
+  ChooseFeeTabs: () => <div data-testid="fee-choice" />,
+}));
+
+const failedRead = {
+  isLoading: false,
+  isError: true,
+  isFetching: false,
+  error: new Error('utxos: HTTP 503'),
+  refetch: () => Promise.resolve(),
+};
+
+const knownBalance = {
+  isLoading: false,
+  isError: false,
+  isFetching: false,
+  error: null,
+  refetch: () => Promise.resolve(),
+  data: createBtcBalance(createMoney(12_345, 'BTC')),
+};
+const knownCoins = {
+  isLoading: false,
+  isError: false,
+  isFetching: false,
+  error: null,
+  refetch: () => Promise.resolve(),
+  data: { available: [], confirmed: [], inbound: [], outbound: [] },
+};
+
+afterEach(cleanup);
+
+function renderChooseFee() {
+  render(
+    <RadixTooltip.Provider>
+      <BitcoinChooseFee
+        amount={createMoney(10_000, 'BTC')}
+        defaultToCustomFee={false}
+        feesList={<div />}
+        isLoading={false}
+        isSendingMax={false}
+        onChooseFee={() => Promise.resolve()}
+        onSetSelectedFeeType={() => undefined}
+        onValidateBitcoinSpend={() => false}
+        recipients={[]}
+        recommendedFeeRate="1"
+        showError={false}
+      />
+    </RadixTooltip.Provider>
+  );
+}
+
+describe('BitcoinChooseFee', () => {
+  it('says the balance is unknown and offers no fee', () => {
+    query.current = failedRead;
+    coinQuery.current = knownCoins;
+    renderChooseFee();
+    expect(screen.getByTestId(SendCryptoAssetSelectors.BtcBalanceUnknown)).toBeTruthy();
+    expect(screen.queryByTestId('fee-choice')).toBeNull();
+  });
+
+  it('offers the fees and shows the available balance once balance and coins are known', () => {
+    query.current = knownBalance;
+    coinQuery.current = knownCoins;
+    renderChooseFee();
+    expect(screen.getByTestId('fee-choice')).toBeTruthy();
+    expect(screen.getByText('0.00012345 BTC')).toBeTruthy();
+    expect(screen.queryByTestId(SendCryptoAssetSelectors.BtcBalanceUnknown)).toBeNull();
+  });
+
+  it('offers no fee while the coins are unread, even with a known balance', () => {
+    query.current = knownBalance;
+    coinQuery.current = failedRead;
+    renderChooseFee();
+    expect(screen.getByTestId(SendCryptoAssetSelectors.BtcBalanceUnknown)).toBeTruthy();
+    expect(screen.queryByTestId('fee-choice')).toBeNull();
+  });
+});

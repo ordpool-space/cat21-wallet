@@ -1,0 +1,44 @@
+import { useQuery } from '@tanstack/react-query';
+
+import {
+  type CatUnitState,
+  readCatUnit,
+} from '@app/features/cat21-confirmation/cat21-cat-unit.model';
+import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
+
+import { catUnitOutpoint } from './cat-unit-outpoint';
+import type { DeclaredCat21Intent } from './declared-cat21-intent';
+
+/**
+ * What sits on the cat UTXO the dialog's action moves, read before Approve
+ * (`readCatUnit`): the assets that move with the cat, or the SDK's refusal.
+ */
+export function useCat21CatUnit(
+  declared: DeclaredCat21Intent | null,
+  deps: Cat21RpcDeps,
+  /**
+   * Whether the cat-metadata query behind `deps.resolveCatUtxo` is still
+   * loading: until it lands a transfer or buy cannot name its cat UTXO.
+   */
+  catLoading: boolean
+): CatUnitState {
+  const waitsForCat = catLoading && (declared?.kind === 'transfer' || declared?.kind === 'buy');
+  const outpoint = waitsForCat ? null : catUnitOutpoint(declared, deps);
+  const query = useQuery({
+    queryKey: ['cat21-cat-unit', outpoint, deps.catUtxoContent],
+    enabled: outpoint != null,
+    // Read fresh for every dialog: a coin's content can change between two
+    // dialogs, and Approve must never stand on an earlier read.
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    queryFn: () =>
+      outpoint == null
+        ? Promise.resolve<CatUnitState>({ status: 'not-applicable' })
+        : readCatUnit(deps.catUtxoContent, outpoint),
+  });
+
+  if (waitsForCat && declared?.intent.mode !== 'autonomous') return { status: 'loading' };
+  if (outpoint == null) return { status: 'not-applicable' };
+  // Until the read is in, Approve waits (`catUnitHoldsApprove`).
+  return query.data ?? { status: 'loading' };
+}

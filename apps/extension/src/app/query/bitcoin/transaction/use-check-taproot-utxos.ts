@@ -14,16 +14,28 @@ function isTaprootAddress(address: string) {
 
 export function useCheckTaprootUtxos() {
   const [isLoading, setIsLoading] = useState(false);
+  /* HACK -- Cat21: the coin state, so the check fails closed. Upstream:
   const { utxos: walletUtxos } = useCurrentUtxos();
+  */
+  const { utxos: walletUtxos, coinState } = useCurrentUtxos();
+  const coinsKnown = coinState.state === 'known';
 
   const checkIfInputsIncludeTaproot = useCallback(
     async (inputs: TransactionInput[]) => {
       setIsLoading(true);
 
       try {
+        /* HACK -- Cat21: with the coins not read the wallet cannot tell whether
+           an input is a taproot coin, so it warns rather than staying quiet. */
+        if (!coinsKnown) {
+          const { userAcceptedRisk } = await TaprootUtxoWarningDialog.call({
+            reason: 'coins-unknown',
+          });
+          return !userAcceptedRisk;
+        }
+
         const allWalletUtxos = [
           ...walletUtxos.confirmed,
-          ...walletUtxos.protected,
           ...walletUtxos.inbound,
           ...walletUtxos.available,
         ];
@@ -37,13 +49,19 @@ export function useCheckTaprootUtxos() {
 
         if (!hasTaprootUtxos) return false;
 
+        /* HACK -- Cat21: names why it warns. Upstream:
         const { userAcceptedRisk } = await TaprootUtxoWarningDialog.call();
+        */
+        const { userAcceptedRisk } = await TaprootUtxoWarningDialog.call({ reason: 'taproot' });
         return !userAcceptedRisk;
       } finally {
         setIsLoading(false);
       }
     },
+    /* HACK -- Cat21: Upstream:
     [walletUtxos]
+    */
+    [walletUtxos, coinsKnown]
   );
 
   return { checkIfInputsIncludeTaproot, isLoading };

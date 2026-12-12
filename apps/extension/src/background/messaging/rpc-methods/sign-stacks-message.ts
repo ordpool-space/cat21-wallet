@@ -10,6 +10,9 @@ import {
 } from '@leather.io/rpc';
 import { isDefined, isString, isUndefined } from '@leather.io/utils';
 
+/* HACK -- Cat21: answers only the requesting document (documentId; 2fd3af365: frameId). Upstream
+ * a6460b4d answers with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
+import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 import { RouteUrls } from '@shared/route-urls';
 import {
   getRpcSignStacksMessageParamErrors,
@@ -21,7 +24,7 @@ import { defineRpcRequestHandler } from '../rpc-message-handler';
 import {
   RequestParams,
   createConnectingAppSearchParamsWithLastKnownAccount,
-  getTabIdFromPort,
+  getOriginatingFrameFromPort,
   sendErrorResponseOnUserPopupClose,
   triggerRequestPopupWindowOpen,
 } from '../rpc-request-utils';
@@ -34,8 +37,8 @@ async function handleRpcSignStacksMessage(
 ) {
   if (isUndefined(request.params)) {
     void trackRpcRequestError({ endpoint: method, error: 'Undefined parameters' });
-    void chrome.tabs.sendMessage(
-      getTabIdFromPort(port),
+    void sendMessageToOriginatingFrame(
+      getOriginatingFrameFromPort(port),
       createRpcErrorResponse(method, {
         id: request.id,
         error: { code: RpcErrorCode.INVALID_REQUEST, message: 'Parameters undefined' },
@@ -46,8 +49,8 @@ async function handleRpcSignStacksMessage(
 
   if (!validateRpcSignStacksMessageParams(request.params)) {
     void trackRpcRequestError({ endpoint: method, error: 'Invalid parameters' });
-    void chrome.tabs.sendMessage(
-      getTabIdFromPort(port),
+    void sendMessageToOriginatingFrame(
+      getOriginatingFrameFromPort(port),
       createRpcErrorResponse(method, {
         id: request.id,
         error: {
@@ -61,15 +64,16 @@ async function handleRpcSignStacksMessage(
 
   void trackRpcRequestSuccess({ endpoint: method });
 
-  const { urlParams, tabId } = await createConnectingAppSearchParamsWithLastKnownAccount(
-    port,
-    requestParams
-  );
+  const { documentId, urlParams, tabId } =
+    await createConnectingAppSearchParamsWithLastKnownAccount(port, requestParams);
 
   const { id } = await triggerRequestPopupWindowOpen(RouteUrls.RpcStacksSignature, urlParams);
-  sendErrorResponseOnUserPopupClose({ tabId, id, request });
+  sendErrorResponseOnUserPopupClose({ documentId, tabId, id, request });
 }
-export const stxSignMessageHandler = defineRpcRequestHandler(
+// HACK -- Cat21: removed `export` (upstream Stacks/Ledger/Network/Swap surface unrouted by ADR-1 BTC-L1-only scope). HARD RULE #5 — restore on consumer wire-up.
+// @ts-expect-error TS6133 -- HACK keeps declaration alive; remove with the `export` restore.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- HACK companion to the @ts-expect-error above.
+const stxSignMessageHandler = defineRpcRequestHandler(
   stxSignMessage.method,
   async (request, port) => {
     const requestParams: RequestParams = [
@@ -93,7 +97,10 @@ export const stxSignMessageHandler = defineRpcRequestHandler(
   }
 );
 
-export const stxSignStructuredMessageHandler = defineRpcRequestHandler(
+// HACK -- Cat21: removed `export` (upstream Stacks/Ledger/Network/Swap surface unrouted by ADR-1 BTC-L1-only scope). HARD RULE #5 — restore on consumer wire-up.
+// @ts-expect-error TS6133 -- HACK keeps declaration alive; remove with the `export` restore.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- HACK companion to the @ts-expect-error above.
+const stxSignStructuredMessageHandler = defineRpcRequestHandler(
   stxSignStructuredMessage.method,
   async (request, port) => {
     const requestParams: RequestParams = [

@@ -1,4 +1,6 @@
 import type { Page } from '@playwright/test';
+// HACK -- Cat21: preciseFeesFixture for the fee-rate route.
+import { preciseFeesFixture } from 'ordpool-sdk/core';
 
 import { TEST_TESTNET_ACCOUNT_2_TAPROOT_ADDRESS } from './constants';
 
@@ -113,15 +115,19 @@ export async function mockEmptyLeatherApiUtxosRequest(page: Page) {
 }
 
 export async function mockLeatherApiRequests(page: Page) {
-  await page.route('**/v1/market/bitcoin/fees**', route =>
-    route.fulfill({
-      json: {
-        low: { rate: 1 },
-        standard: { rate: 5 },
-        high: { rate: 10 },
-      },
-    })
-  );
+  // HACK -- Cat21: the wallet reads its fee rates from the precise fee
+  // endpoint (ordpool's API on mainnet, the network's bitcoin API on a test
+  // network), answered here with the SDK's real capture. Upstream:
+  // await page.route('**/v1/market/bitcoin/fees**', route =>
+  //   route.fulfill({
+  //     json: {
+  //       low: { rate: 1 },
+  //       standard: { rate: 5 },
+  //       high: { rate: 10 },
+  //     },
+  //   })
+  // );
+  await page.route('**/v1/fees/precise', route => route.fulfill({ json: preciseFeesFixture() }));
 
   await page.route('**/v1/tokens/sip10s?format=map', route =>
     route.fulfill({

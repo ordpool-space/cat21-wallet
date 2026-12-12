@@ -33,7 +33,8 @@ test.describe('App with Ledger', () => {
       test('that homepage renders correctly', async ({ homePage }) => {
         await test.expect(homePage.page.locator('text="Send"').first()).toBeVisible();
         await test.expect(homePage.page.locator('text="Receive"').first()).toBeVisible();
-        await test.expect(homePage.page.locator('text="Swap"').first()).toBeVisible();
+        // HACK -- Cat21: the wallet has no swap.
+        await test.expect(homePage.page.locator('text="Swap"')).toHaveCount(0);
       });
 
       test('receive modal opens', async ({ homePage }) => {

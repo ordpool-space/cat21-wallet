@@ -112,8 +112,13 @@ export function determineUtxosForSpend<T extends InputData>({
   const changeAmount =
     BigInt(getUtxoTotal(neededUtxos).toString()) - BigInt(amount.amount.toNumber()) - BigInt(fee);
 
-  const changeUtxos: CoinSelectionOutput[] =
+  /* HACK -- Cat21: Bitcoin Core counts an output as dust when its value is
+     below the threshold (`IsDust`: value < GetDustThreshold); 294 sats is the
+     P2WPKH threshold, so change of exactly 294 sats is kept. Upstream:
     changeAmount > BTC_P2WPKH_DUST_AMOUNT
+  */
+  const changeUtxos: CoinSelectionOutput[] =
+    changeAmount >= BTC_P2WPKH_DUST_AMOUNT
       ? [
           {
             value: changeAmount,

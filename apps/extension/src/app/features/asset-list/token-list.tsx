@@ -10,6 +10,8 @@ import {
 } from '@leather.io/ui';
 import type { SerializedCryptoAssetId } from '@leather.io/utils';
 
+import { stacksSwitchedOff } from '@shared/stacks-switched-off';
+
 import { BtcAssetItemBalanceLoader } from '@app/components/loaders/btc-balance-loader';
 import { StxAssetItemBalanceLoader } from '@app/components/loaders/stx-balance-loader';
 import { UsdcxAssetItemBalanceLoader } from '@app/components/loaders/usdcx-balance-loader';
@@ -82,7 +84,11 @@ export function TokenList({
           )
         ))}
 
-      {showUnmanageableTokens &&
+      {/* HACK -- Cat21: Stacks off in cat21-wallet. No STX, USDCx or SIP-10 row:
+          their balances are not fetched, so a row would show a number nobody
+          measured. */}
+      {!stacksSwitchedOff &&
+        showUnmanageableTokens &&
         (currentStacksAccount ? (
           <StxAssetItemBalanceLoader accountId={currentAccount}>
             {(balance, isLoading) => (
@@ -108,7 +114,7 @@ export function TokenList({
           )
         ))}
 
-      {showUnmanageableTokens && currentStacksAccount && (
+      {!stacksSwitchedOff && showUnmanageableTokens && currentStacksAccount && (
         <UsdcxAssetItemBalanceLoader accountId={currentAccount}>
           {balance => (
             <Sip10TokenItem
@@ -121,7 +127,7 @@ export function TokenList({
         </UsdcxAssetItemBalanceLoader>
       )}
 
-      {currentStacksAccount && (
+      {!stacksSwitchedOff && currentStacksAccount && (
         <Sip10TokenAssetList
           accountId={currentAccount}
           assetFilter={filter}

@@ -1,3 +1,5 @@
+// HACK -- Cat21: the mainnet Bitcoin API is api.ordpool.space
+// (BITCOIN_API_BASE_URL_MAINNET), so the routes match that host.
 import type { Page } from '@playwright/test';
 
 import { BITCOIN_API_BASE_URL_TESTNET4 } from '@leather.io/models';
@@ -107,20 +109,18 @@ export const mockTaprootUtxosE2e = [
 
 export async function mockMainnetTestAccountBitcoinRequests(page: Page) {
   await Promise.all([
-    page.route('**/leather.mempool.space/api/address/**/utxo', route =>
+    page.route('**/api.ordpool.space/api/address/**/utxo', route =>
       route.fulfill({
         json: [],
       })
     ),
-    page.route(
-      `**/leather.mempool.space/api/address/${TEST_ACCOUNT_1_TAPROOT_ADDRESS}/utxo`,
-      route =>
-        route.fulfill({
-          json: mockTaprootUtxosE2e,
-        })
+    page.route(`**/api.ordpool.space/api/address/${TEST_ACCOUNT_1_TAPROOT_ADDRESS}/utxo`, route =>
+      route.fulfill({
+        json: mockTaprootUtxosE2e,
+      })
     ),
     page.route(
-      `**/leather.mempool.space/api/address/${TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS}/txs`,
+      `**/api.ordpool.space/api/address/${TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS}/txs`,
       route =>
         route.fulfill({
           json: mockMainnetNsTransactionsTestAccount,
@@ -130,9 +130,7 @@ export async function mockMainnetTestAccountBitcoinRequests(page: Page) {
 }
 
 export async function mockWildcardBitcoinTxsRequests(page: Page) {
-  await page.route('**/leather.mempool.space/api/address/*/txs', route =>
-    route.fulfill({ json: [] })
-  );
+  await page.route('**/api.ordpool.space/api/address/*/txs', route => route.fulfill({ json: [] }));
 }
 
 export async function mockTestnetTestAccountEmptyUtxosRequests(page: Page) {
@@ -145,11 +143,9 @@ export async function mockTestnetTestAccountEmptyUtxosRequests(page: Page) {
 }
 
 export async function mockMainnetTestAccountEmptyUtxosRequests(page: Page) {
-  await page.unroute(`**/leather.mempool.space/api/address/${TEST_ACCOUNT_1_TAPROOT_ADDRESS}/utxo`);
+  await page.unroute(`**/api.ordpool.space/api/address/${TEST_ACCOUNT_1_TAPROOT_ADDRESS}/utxo`);
   await Promise.all([
-    page.route('**/leather.mempool.space/api/address/**/utxo', route =>
-      route.fulfill({ json: [] })
-    ),
+    page.route('**/api.ordpool.space/api/address/**/utxo', route => route.fulfill({ json: [] })),
     page.route('**/v1/utxos/**', route => route.fulfill({ json: [] })),
 
     page.route('**/v1/transactions/**', route =>

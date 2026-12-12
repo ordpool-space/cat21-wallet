@@ -12,12 +12,22 @@ import type { Platform } from './types';
  * Inpage Script (LeatherProvider) <-> Content Script
  */
 enum DomEventName {
+  /* HACK -- Cat21: request channels of its own, so a page's request to real
+     Leather never reaches this wallet too. The values must match
+     `apps/extension/src/shared/inpage-types.ts`. Upstream:
   request = 'request',
   authenticationRequest = 'hiroWalletStacksAuthenticationRequest',
   signatureRequest = 'hiroWalletSignatureRequest',
   structuredDataSignatureRequest = 'hiroWalletStructuredDataSignatureRequest',
   transactionRequest = 'hiroWalletStacksTransactionRequest',
   psbtRequest = 'hiroWalletPsbtRequest',
+  */
+  request = 'cat21WalletRequest',
+  authenticationRequest = 'cat21WalletStacksAuthenticationRequest',
+  signatureRequest = 'cat21WalletSignatureRequest',
+  structuredDataSignatureRequest = 'cat21WalletStructuredDataSignatureRequest',
+  transactionRequest = 'cat21WalletStacksTransactionRequest',
+  psbtRequest = 'cat21WalletPsbtRequest',
 }
 
 interface AuthenticationRequestEventDetails {

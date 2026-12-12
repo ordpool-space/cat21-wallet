@@ -7,9 +7,13 @@ import {
   btcTxTimeMap,
 } from '@leather.io/models';
 import type { AccountRequest } from '@leather.io/services';
+
+/* HACK -- Cat21: the fiat value comes from `fiatValueOf`. Upstream:
 import { baseCurrencyAmountInQuote } from '@leather.io/utils';
+*/
 
 import { formatCurrency } from '@app/common/currency-formatter';
+import { fiatValueOf, formatFiat } from '@app/common/fiat-value';
 import { useBitcoinTransactionFees } from '@app/query/bitcoin/fees/bitcoin-transaction-fees.hooks';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
 
@@ -52,8 +56,14 @@ export function useBitcoinFeesList({
   });
 
   const feesList: FeesListItem[] = useMemo(() => {
+    /* HACK -- Cat21: empty when no price is known. Upstream:
     function getFiatFeeValue(fee: Money) {
       return `~ ${formatCurrency(baseCurrencyAmountInQuote(fee, btcMarketData))}`;
+    }
+    */
+    function getFiatFeeValue(fee: Money) {
+      const fiat = formatFiat(fiatValueOf(fee, btcMarketData));
+      return fiat ? `~ ${fiat}` : '';
     }
 
     if (!feeRates) return [];

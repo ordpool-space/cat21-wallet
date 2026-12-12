@@ -5,6 +5,9 @@ import { createRpcSuccessResponse } from '@leather.io/rpc';
 import { delay } from '@leather.io/utils';
 
 import { logger } from '@shared/logger';
+/* HACK -- Cat21: answers only the requesting document (documentId; 2fd3af365: frameId). Upstream
+ * a6460b4d answers with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
+import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 import { RouteUrls } from '@shared/route-urls';
 import { closeWindow } from '@shared/utils';
 import { analytics } from '@shared/utils/analytics';
@@ -19,7 +22,7 @@ import { useRpcSendTransferContext } from './rpc-send-transfer.context';
 
 export function useRpcSendTransferActions() {
   const { availableBalance, selectedFee } = useFeeEditorContext();
-  const { amount, isLoadingBalance, recipients, requestId, tabId, utxos } =
+  const { amount, documentId, isLoadingBalance, recipients, requestId, tabId, utxos } =
     useRpcSendTransferContext();
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [isBroadcasting, setIsBroadcasting] = useState(false);
@@ -68,8 +71,8 @@ export function useRpcSendTransferActions() {
               amount: amount.amount.toNumber(),
             });
 
-            void chrome.tabs.sendMessage(
-              tabId ?? 0,
+            void sendMessageToOriginatingFrame(
+              { documentId, tabId },
               createRpcSuccessResponse('sendTransfer', {
                 id: requestId,
                 result: { txid },
@@ -106,6 +109,7 @@ export function useRpcSendTransferActions() {
     selectedFee?.feeRate,
     generateTx,
     amount,
+    documentId,
     recipients,
     utxos,
     signTransaction,

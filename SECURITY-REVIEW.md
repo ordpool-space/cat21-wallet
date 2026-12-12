@@ -1,0 +1,201 @@
+# CAT-21 wallet — Security Review
+
+This audit walks each invariant the wallet is responsible for. Every
+claim cites file + line.
+
+The wallet's responsibilities (see CLAUDE.md → "What this repo is — scope"):
+
+  (a) display cats and respect nLockTime=21
+  (b) offer an MCP server
+
+PSBT construction, the reading of a broadcast's answer and agent-mode
+policy live in `ordpool-sdk`.
+
+## 1. RBF replacement preserves nLockTime
+
+**Status:** verified.
+
+`apps/extension/src/app/features/dialogs/transaction-action-dialog/hooks/use-btc-increase-fee.ts`
+constructs the replacement Transaction with
+`createLocktimePreservingReplacement(payload.tx.locktime)`. The original
+tx's locktime is copied verbatim, so a CAT-21 mint (locktime=21) replaced
+via this flow stays a CAT-21 mint.
+
+Every replacement input takes sequence `0xfffffffd`
+(`replacementInputSequence`): it signals RBF, sets the BIP68 disable flag so
+no relative lock holds the replacement back, and stays below `0xffffffff`, so
+the locktime is honored across any number of replacements. `assertReplacementKeepsLocktime(newTx, payload.tx.locktime)`
+at the end of `generateUnsignedTx` throws if the replacement's locktime
+differs, before anything is signed. Refusing to sign in that case is the
+right default: per CLAUDE.md HARD RULE #1, losing nLockTime on a CAT-21
+mint is the worst class of bug this wallet can ship. The three helpers
+live in `cat21-rbf-replacement.ts` next to the hook and are unit-tested
+with a locktime-21 fixture (`cat21-rbf-replacement.spec.ts`).
+
+The replacement also pays the fees of every unconfirmed descendant of the
+original, which Core evicts with it (BIP125 rules 3 and 4):
+`readUnconfirmedDescendants` (`cat21-rbf-descendants.ts`) walks
+`/txs/outspends` and `/tx/:txid` and fails closed. A read that fails, an
+answer it cannot read, or more than 100 transactions to evict (rule 5) leave
+the dialog without a replacement and with the reason. So does a descendant
+that spends an output of the evicted set into an ord envelope, a pending
+inscription reveal (ordpool-sdk `spendsOutputIntoEnvelope`, which also blocks
+on an input it cannot read): replacing the set would invalidate the signed
+reveal, which can leave the funds locked in its commit output.
+
+This is the single nLockTime invariant the wallet enforces. The mint
+builder itself lives in ordpool-sdk; whatever locktime the SDK puts on
+a PSBT, the wallet preserves it through RBF.
+
+## 2. Cat-bearing UTXOs are protected from the BTC send flow
+
+**Status:** verified, with conservative failure mode.
+
+`packages/services/src/utxos/utxos.service.ts` calls
+`fetchCatBearingUtxoIds` on every UTXO before classification. The
+per-output `/output/<txid>:<vout>` probe asks cat21-ord whether the
+UTXO holds inscriptions; if yes the UTXO lands in the `protected`
+bucket and is folded into `unspendable` so the BTC send flow never
+picks it.
+
+**Failure mode (intentional):** if cat21-ord is unreachable or the
+per-UTXO probe throws, `fetchCatBearingUtxoIds` returns the UTXO as
+cat-bearing (file: `cat21-ord-api.client.ts`). This means a cat21-ord
+outage cannot accidentally cause a cat to be spent; the BTC send
+simply sees fewer available UTXOs. The user-visible cost is a balance
+that appears lower until cat21-ord recovers — a UX issue, not a
+safety issue.
+
+## 3. NMH `allowed_origins` pins our extension ID
+
+**Status:** verified, template enforces the rule.
+
+`tools/src/mcp-host/native-manifests/cat21-wallet.mac-linux.json.template`
+ships with `"allowed_origins": ["chrome-extension://REPLACE_ME_EXTENSION_ID/"]`.
+The README (`tools/src/mcp-host/README.md`) directs operators to replace
+that placeholder with the deterministic extension ID
+(`nbooeiaddbkoiekkahgekialhahgpboe` for the dev key in
+`apps/extension/scripts/generate-manifest.js`).
+
+The host binary itself (`tools/src/mcp-host/host.ts`) does not check
+which Chrome instance opened the stdio pipe — Chrome enforces the
+`allowed_origins` match before spawning the host. The defense lives at
+the Chrome layer, by Chrome's design.
+
+## 4. MCP tool calls route through the same security pipeline as JS-side RPC
+
+**Status:** spec'd; implementation in progress.
+
+The MCP host exposes eight tools (`CAT21_MCP_TOOLS` in
+`tools/src/mcp-host/protocol.ts`):
+
+- read-only probes: `list_cats`, `wallet_status`, `cat21_ord_status`
+- mutating Cat21 actions (`CAT21_MUTATING_TOOLS`): `cat21_mint`,
+  `cat21_transfer`, `cat21_create_offer`, `cat21_accept_offer`, `cat21_buy`
+
+The host process Chrome spawns for the extension listens on the wallet socket;
+the host process an MCP client spawns connects to it and forwards the client's
+tool calls (`tools/src/mcp-host/socket-bridge.ts`, `mcp-forwarder.ts`). Only
+the same OS user reaches the socket: its directory is 0700 and the socket file
+0600 (bound under umask 0177, so it never exists with wider rights); the
+directory is checked before listening, the socket file right after binding, and
+both again on every accepted connection, and a deviation stops the host. Node exposes no peer credentials on a Unix socket, so these
+checks stand in for a peer uid check. The extension counts as connected only
+after its `hello` with the host's wire protocol version; the network it names
+there serves only the `CAT21_REQUIRE_NETWORK` guard of agent runs, while policy
+and signing read the network from the wallet's own state.
+
+The five mutating tools share the same `Cat21RpcService` handler that
+serves Path 2 via the wallet popup UI over Chrome's internal
+`chrome.runtime` channel. The MCP-host process translates
+`tools/call name=… arguments=…` into a Native Messaging message,
+which the extension background dispatches to the same handler.
+
+**Neither transport is the browser provider.** `window.Cat21Provider`
+stays Leather-compatible (signPsbt, sendTransfer, etc.) — typed
+cat21_* methods are NOT exposed to dapps. cat21.space and other
+dapps build PSBTs via ordpool-sdk and call the standard signPsbt RPC,
+identical to how they reach Xverse / Leather / Unisat.
+
+The security boundary is the internal pipeline (intent parse → hard
+invariants → mode resolver → agent-policy gate → SDK PSBT build →
+post-build asserts → sign → broadcast), not the transport. The
+mode-resolver uses transport (NMH vs popup) only to decide whether
+the caller may request `mode: 'autonomous'`.
+
+## 5. No hardcoded secrets in source
+
+**Status:** verified.
+
+Grep across `packages/services/src`, `apps/extension/src`, `tools/src` for
+common secret patterns (`ghp_`, `ghs_`, `sk-`, `TEST_PRIVATE_KEY=` with
+hex payload) finds zero matches in our source. Our own code reads five
+`process.env.*` values, all in the host binary (`tools/src/mcp-host/host.ts`,
+`socket-bridge.ts`): `MCP_STDIN_DIRECT`, `CAT21_MCP_TIMEOUT_MS`,
+`CAT21_WALLET_SOCKET`, `XDG_RUNTIME_DIR` and `CAT21_REQUIRE_NETWORK`. Every other read in
+`apps/extension` is Leather's build-time configuration, present in upstream
+`a6460b4d`: `WALLET_ENVIRONMENT` (`src/shared/environment.ts` and the files that branch on
+it), `TEST_ENV` (`background/messaging/rpc-request-utils.ts`),
+`REACT_QUERY_DEVTOOLS_ENABLED` (`src/app/app.tsx`), `DEBUG_PREVENT_WINDOW_CLOSE`
+(`src/shared/utils.ts`), the build metadata, a debug flag and the service keys in
+`src/shared/environment.ts` (each key defaults to empty when unset), and
+`WALLET_ENVIRONMENT` / `PREVIEW_RELEASE` / `TARGET_BROWSER` in the manifest
+generator (`apps/extension/scripts/generate-manifest.js`).
+
+The hans-crypto PAT lives only in the headquarter (per workspace CLAUDE.md
+rules), never in this repo.
+
+## 6. Chrome extension manifest permissions are minimal
+
+**Status:** verified, host_permissions deliberately broad.
+
+`apps/extension/scripts/generate-manifest.js` requests:
+
+- `contextMenus` — for the wallet's right-click menu (inherited from Leather)
+- `storage` — for wallet state
+- `unlimitedStorage` — for cached cat21-ord responses + ord JSON
+- `notifications` — for cat-received notifications
+- `nativeMessaging` — for the MCP NMH bridge (Cat21-specific addition)
+
+`host_permissions` is narrowed to 11 explicit patterns
+(cat21-ord, ordpool, the Bazaar, ord.io, ordinals.com, mempool,
+blockstream, api.leather.io for market data, localhost).
+No Hiro host is among them: Stacks is switched off
+(`src/shared/stacks-switched-off.ts`). `host_permissions` does not cap the
+network: the production CSP is `connect-src *`, so a host missing from the
+list is still reachable wherever its CORS allows.
+
+## 7. New code uses native fetch; upstream Leather code keeps axios
+
+**Status:** verified 2026-12-08 for the call sites named here.
+
+Code we write uses native `fetch` (HQ rule), as in
+`packages/services/src/infrastructure/api/ordpool/precise-fee-rates.ts` and
+`ordpool-prices.ts`. Two cat21 call sites still use axios,
+`cat21-ord-api.client.ts` and `cat21-bazaar-client.ts`; they move to `fetch`
+when they are next touched. Upstream Leather code keeps axios (ADR-11), since
+rewriting it creates merge conflicts with no gain. The MCP host binary does no
+HTTP (all I/O is stdio framing).
+
+## 8. Conservative failure modes everywhere
+
+- **cat21-ord unreachable** → treat UTXOs as cat-bearing (UTXOs can't
+  be spent vs cats accidentally spent).
+- **/status reports wrong chain or missing index flag** → Zod schema
+  throws; UI degrades to "indexer unavailable" mode.
+- **RBF replacement locktime mismatch** → assert throws before signing.
+- **Accepted offer's signed settle differs from the offer** (another
+  input, the seller input unsigned, a buyer signature changed) → the
+  SDK's `assertSettleMatchesOffer` refuses it before broadcast, the
+  checks ord's accept runs after signing.
+- **Cat UTXO carries anything besides what sits on the cat's sat, or its
+  content is unknown** → transfer, buy and accept refuse it before
+  signing, a listing before it is published (`cat-utxo-refused`).
+
+## Audit metadata
+
+- Performed: 2026-06-14.
+- Audit script: this document; spot checks in
+  `packages/bitcoin/src/`, `packages/services/src/`,
+  `tools/src/mcp-host/`, `apps/extension/src/app/features/dialogs/`.
+- Reviewer: hans-crypto.

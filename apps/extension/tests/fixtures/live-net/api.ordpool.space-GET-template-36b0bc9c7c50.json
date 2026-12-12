@@ -1,0 +1,11 @@
+{
+  "match": "template",
+  "method": "GET",
+  "url": "https://api.ordpool.space/api/address/<btc-address>/utxo",
+  "source": "curl of https://api.ordpool.space/api/address/bc1qgs6970w2qck8ghxjyh6794t9k94vhy0fwthlq7/utxo (a random, never-used P2WPKH address) from the maintainer's workstation, request header Origin: chrome-extension://nbooeiaddbkoiekkahgekialhahgpboe; the answer for a fresh empty wallet's address",
+  "capturedAt": "2026-12-11T13:15:11Z",
+  "status": 200,
+  "contentType": "application/json",
+  "bodyEncoding": "utf8",
+  "body": "[]"
+}

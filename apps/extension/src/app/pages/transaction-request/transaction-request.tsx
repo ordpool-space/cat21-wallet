@@ -54,9 +54,11 @@ import {
   useUnsignedStacksTransactionBaseState,
 } from '@app/store/transactions/transaction.hooks';
 
+/* HACK -- Cat21: carries the requesting document's documentId (upstream 2fd3af365 carries the
+ * frameId) so the answer reaches only that document, not every frame of the tab. */
 function TransactionRequestBase() {
   const sbtcConfig = useConfigSbtc();
-  const { origin, flow, tabId } = useDefaultRequestParams();
+  const { documentId, origin, flow, tabId } = useDefaultRequestParams();
   const requestToken = useTransactionRequest();
 
   const transactionRequest = useTransactionRequestState();
@@ -104,6 +106,7 @@ function TransactionRequestBase() {
         }
         if (requestToken && tabId) {
           finalizeTxSignature({
+            documentId,
             requestPayload: requestToken,
             tabId: tabId,
             data: {

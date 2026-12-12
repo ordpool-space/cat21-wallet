@@ -22,7 +22,10 @@ interface FeeEditorContext {
   loadedFee: Fee;
   isLoadingFees: boolean;
   isSponsored: boolean;
+  /* HACK -- Cat21: null when no price is known. Upstream:
   marketData: MarketData;
+  */
+  marketData: MarketData | null;
   fees: Fees;
   selectedFee: Fee;
   getCustomFee(rate: number): Fee;

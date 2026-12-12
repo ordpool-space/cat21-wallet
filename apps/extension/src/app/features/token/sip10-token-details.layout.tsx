@@ -14,7 +14,10 @@ interface Sip10TokenDetailsLayoutProps {
   availableBalance: Money;
   fiatBalance: Money;
   price?: Money;
+  /* HACK -- Cat21: undefined when the 24h change could not be read. Upstream:
   changePercent: number;
+  */
+  changePercent: number | undefined;
   priceChangeDelta?: string;
   descriptionText: string;
   contractDetails: string;
@@ -40,7 +43,6 @@ export function Sip10TokenDetailsLayout({
       title={name}
       symbol={symbol}
       receivePath={`/${RouteUrls.ReceiveStx}`}
-      swapChain="stacks"
       availableBalance={availableBalance}
       fiatBalance={fiatBalance}
       name={`${name} (${symbol})`}

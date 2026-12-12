@@ -1,0 +1,273 @@
+import { hex } from '@scure/base';
+import {
+  type AnnotatedFundingUtxo,
+  type CandidateFeeRow,
+  CatUtxoRefusedError,
+  type CoreFundingUtxo,
+  type DroppedSelection,
+  type FundingPinContent,
+  type FundingRecommendation,
+  KnownOrdinalWalletType,
+  type MintStatus,
+  expertRequiredCause,
+  simulateCreateOffer,
+  simulateMint,
+  simulateTransfer,
+} from 'ordpool-sdk/core';
+
+import type {
+  FundingCosts,
+  FundingPreviewState,
+} from '@app/features/cat21-confirmation/cat21-funding-notice.model';
+import {
+  type Cat21RpcDeps,
+  resolveWalletFundingTopology,
+  walletNetworkToSdkNetwork,
+} from '@background/cat21/cat21-rpc.service';
+import type {
+  Cat21BuyIntent,
+  Cat21Intent,
+  Cat21MintIntent,
+  Cat21TransferIntent,
+} from '@background/cat21/types';
+
+/**
+ * The manual pre-approve funding preview for the three actions that spend a
+ * funding coin: mint, transfer and buy. Each runs the SDK `simulate*` with the
+ * same inputs its execute repeats (`executeMint` / `executeTransfer` /
+ * `createOffer`), so the notice and the CTA gate describe exactly what Approve
+ * funds. The resolved coin is returned for the confirm route to pin into that
+ * execute. create-offer (a listing) and accept-offer (the buyer funded it) spend
+ * no funding coin, so they have no preview.
+ *
+ * The confirm route hands over only an intent already bound to its declared
+ * action (`declaredCat21Intent`), so telling the kinds apart by shape here
+ * (`bidSats` → buy, `priceSats` / `offerPsbt` → no funding coin, `catId` →
+ * transfer, else mint) agrees with that declaration.
+ */
+
+type FundingPreviewIntent =
+  | { kind: 'mint'; intent: Cat21MintIntent }
+  | { kind: 'transfer'; intent: Cat21TransferIntent }
+  | { kind: 'buy'; intent: Cat21BuyIntent };
+
+function classifyFundingIntent(intent: Cat21Intent): FundingPreviewIntent | null {
+  if ('bidSats' in intent) return { kind: 'buy', intent };
+  if ('priceSats' in intent || 'offerPsbt' in intent) return null;
+  if ('catId' in intent) return { kind: 'transfer', intent };
+  return { kind: 'mint', intent };
+}
+
+/**
+ * Whether the manual preview runs for this intent. The preview drives the human
+ * dialog only; an autonomous intent auto-confirms without it, so previewing it
+ * is a wasted simulate + scan.
+ */
+export function fundingPreviewApplies(intent: Cat21Intent | undefined): intent is Cat21Intent {
+  return intent != null && intent.mode !== 'autonomous' && classifyFundingIntent(intent) != null;
+}
+
+/**
+ * Notice data. On `asset-notice` it comes from the coin that will ACTUALLY be
+ * spent (the simulate's resolved pick), not from the recommendation; the two
+ * differ once an explicit pick exists. On `expert-required` nothing is spent,
+ * so it comes from the recommended coin the block is about, together with the
+ * SDK's cause for the block.
+ */
+function toPreviewState(sim: {
+  status: MintStatus;
+  pick: (CoreFundingUtxo & AnnotatedFundingUtxo) | null;
+  recommendation: FundingRecommendation<CoreFundingUtxo & AnnotatedFundingUtxo>;
+  candidateFees: CandidateFeeRow[];
+  droppedSelection: DroppedSelection | null;
+  costs: FundingCosts;
+}): FundingPreviewState {
+  const { status, pick, recommendation, costs } = sim;
+  const picker = {
+    candidates: recommendation.candidates,
+    recommended: recommendation.recommended,
+    recommendationStatus: recommendation.status,
+    candidateFees: sim.candidateFees,
+    droppedSelection: sim.droppedSelection,
+  };
+  if (status === 'expert-required') {
+    return {
+      status,
+      assets: recommendation.recommended?.assets ?? null,
+      fundingUtxo: pick,
+      cause: expertRequiredCause(recommendation),
+      picker,
+      costs,
+    };
+  }
+  return {
+    status,
+    assets: status === 'asset-notice' ? (pick?.assets ?? null) : null,
+    fundingUtxo: pick,
+    cause: null,
+    picker,
+    costs,
+  };
+}
+
+/**
+ * The transfer/buy cat, or `null` when it cannot be resolved (not owned, data
+ * failed to load). The preview then has nothing to fund, and the service
+ * resolves the same cat before any funding step and refuses with a typed
+ * `cat-utxo-resolve-failed`, which the dialog renders as a refresh step. No coin
+ * can be spent on that path, so the preview stays out of the way rather than
+ * holding the CTA behind a misleading scan-failure message.
+ */
+function resolveCatOrNull(deps: Cat21RpcDeps, catId: string) {
+  try {
+    return deps.resolveCatUtxo(catId);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Run the preview for one intent. `selection` is the coin the person picked in
+ * the coin picker, or null; the SDK resolves it (`describeFundingPick`) and
+ * reports in `droppedSelection` when it had to replace it.
+ */
+export async function simulateFundingPreview(
+  intent: Cat21Intent,
+  deps: Cat21RpcDeps,
+  selection: (CoreFundingUtxo & FundingPinContent) | null
+): Promise<FundingPreviewState> {
+  try {
+    return await simulateFundingPreviewOrThrow(intent, deps, selection);
+  } catch (err) {
+    // A cat UTXO the SDK refuses to move funds nothing, and the preview's read
+    // may refuse while the cat line's read did not (a failed `/inscription`
+    // read is unknown content): hold Approve like any failed preview. When the
+    // cat line shows the refusal, the dialog shows that line alone.
+    if (err instanceof CatUtxoRefusedError) return { status: 'error' };
+    throw err;
+  }
+}
+
+async function simulateFundingPreviewOrThrow(
+  intent: Cat21Intent,
+  deps: Cat21RpcDeps,
+  selection: (CoreFundingUtxo & FundingPinContent) | null
+): Promise<FundingPreviewState> {
+  const classified = intent.mode === 'autonomous' ? null : classifyFundingIntent(intent);
+  if (classified == null) return { status: 'not-applicable' };
+  const ctx = deps.getAccountContext();
+  if (!ctx.paymentPublicKey) return { status: 'not-applicable' };
+  const ports = {
+    utxos: { spendableUtxos: deps.spendableUtxos },
+    scan: { classify: deps.classifyOutpoint },
+    catUtxoContent: deps.catUtxoContent,
+  };
+  const common = {
+    walletType: KnownOrdinalWalletType.cat21wallet,
+    network: walletNetworkToSdkNetwork(ctx.network),
+    paymentPublicKey: hex.decode(ctx.paymentPublicKey),
+    paymentAddress: ctx.paymentAddress,
+    fundingTopology: resolveWalletFundingTopology(ctx.paymentAddress, ctx.ordinalsAddress),
+    selectedFundingUtxo: selection,
+  };
+
+  if (classified.kind === 'buy') {
+    const buy = classified.intent;
+    // The cat lands at the buyer's ordinals address; execute denies without one.
+    if (!ctx.ordinalsAddress) return { status: 'not-applicable' };
+    const cat = resolveCatOrNull(deps, buy.catId);
+    if (cat == null) return { status: 'not-applicable' };
+    const sim = await simulateCreateOffer(
+      {
+        ...common,
+        buyerReceiveAddress: ctx.ordinalsAddress,
+        sellerPaymentAddress: buy.sellerPaymentAddress,
+        targetCat: {
+          txid: cat.txid,
+          vout: cat.vout,
+          value: cat.value,
+          scriptPubKey: cat.scriptPubKey,
+        },
+        priceSats: buy.bidSats,
+        feeRatePerVbyte: buy.feeRate,
+      },
+      ports
+    );
+    return toPreviewState({
+      status: sim.status,
+      pick: sim.buyerFundingUtxo,
+      recommendation: sim.recommendation,
+      candidateFees: sim.candidateFees,
+      droppedSelection: sim.droppedSelection,
+      costs: {
+        vsize: sim.vsize,
+        feeSats: sim.feeSats,
+        changeSats: sim.changeSats,
+        absorbedSubDustSats: sim.absorbedSubDustSats,
+        catSats: cat.value,
+      },
+    });
+  }
+
+  if (classified.kind === 'transfer') {
+    const transfer = classified.intent;
+    // The cat rides input 0 at the ordinals address; execute denies without it.
+    if (!ctx.ordinalsPublicKey || !ctx.ordinalsAddress) return { status: 'not-applicable' };
+    const cat = resolveCatOrNull(deps, transfer.catId);
+    if (cat == null) return { status: 'not-applicable' };
+    const sim = await simulateTransfer(
+      {
+        ...common,
+        ordinalsPublicKey: hex.decode(ctx.ordinalsPublicKey),
+        ordinalsAddress: ctx.ordinalsAddress,
+        catUtxo: { txid: cat.txid, vout: cat.vout, value: cat.value },
+        recipientAddress: transfer.recipient,
+        feeRatePerVbyte: transfer.feeRate,
+      },
+      ports
+    );
+    return toPreviewState({
+      status: sim.status,
+      pick: sim.fundingUtxo,
+      recommendation: sim.recommendation,
+      candidateFees: sim.candidateFees,
+      droppedSelection: sim.droppedSelection,
+      costs: {
+        vsize: sim.vsize,
+        feeSats: sim.feeSats,
+        changeSats: sim.changeSats,
+        absorbedSubDustSats: sim.absorbedSubDustSats,
+        catSats: null,
+      },
+    });
+  }
+
+  const mint = classified.intent;
+  const sim = await simulateMint(
+    {
+      ...common,
+      recipientAddress: mint.recipient,
+      feeRatePerVbyte: mint.feeRate,
+      // A tip changes the coverage target and coin pick; mirror execute.
+      tip:
+        mint.tip && mint.tip.value > 0
+          ? { address: mint.tip.address, valueSats: mint.tip.value }
+          : undefined,
+    },
+    ports
+  );
+  return toPreviewState({
+    status: sim.status,
+    pick: sim.fundingUtxo,
+    recommendation: sim.recommendation,
+    candidateFees: sim.candidateFees,
+    droppedSelection: sim.droppedSelection,
+    costs: {
+      vsize: sim.vsize,
+      feeSats: sim.feeSats,
+      changeSats: sim.changeSats,
+      absorbedSubDustSats: sim.absorbedSubDustSats,
+      catSats: null,
+    },
+  });
+}

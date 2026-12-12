@@ -3,12 +3,18 @@ import { useCallback } from 'react';
 import { useFormikContext } from 'formik';
 import { Flex } from 'leather-styles/jsx';
 
+/* HACK -- Cat21: the presets take the wallet's own network constants; mempool's public
+   API is reached only through the test-network constants. Upstream:
 import { MEMPOOL_BASE_URL } from '@leather.io/constants';
+*/
 import {
   BITCOIN_API_BASE_URL_MAINNET,
+  BITCOIN_API_BASE_URL_SIGNET,
   BITCOIN_API_BASE_URL_TESTNET3,
   BITCOIN_API_BASE_URL_TESTNET4,
   type BitcoinNetwork,
+  WalletDefaultNetworkConfigurationIds,
+  defaultNetworksKeyedById,
 } from '@leather.io/models';
 import { assertUnreachable } from '@leather.io/utils';
 
@@ -55,11 +61,22 @@ export function NetworkFormFields({ isEditNetworkMode }: NetworkFormFieldsProps)
         break;
       case 'signet':
         setStacksUrl('https://api.testnet.hiro.so');
+        /* HACK -- Cat21: the wallet's signet constant (same URL). Upstream:
         setBitcoinUrl(`${MEMPOOL_BASE_URL}/signet/api`);
+        */
+        setBitcoinUrl(BITCOIN_API_BASE_URL_SIGNET);
         break;
       case 'regtest':
         setStacksUrl('https://api.testnet.hiro.so');
+        /* HACK -- Cat21: a regtest network is local, never a public test
+           network; the preset is the URL of the built-in regtest network, so
+           the form and that network agree. Upstream:
         setBitcoinUrl(`${MEMPOOL_BASE_URL}/testnet/api`);
+        */
+        setBitcoinUrl(
+          defaultNetworksKeyedById[WalletDefaultNetworkConfigurationIds.regtest].chain.bitcoin
+            .bitcoinUrl
+        );
         break;
       default:
         assertUnreachable(value);

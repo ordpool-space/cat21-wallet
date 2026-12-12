@@ -9,9 +9,14 @@ export const RpcErrorMessage = {
   UndefinedTransaction: 'Error generating unsigned transaction',
   UnsignedTransaction: 'Error signing transaction',
   BroadcastError: 'Error broadcasting transaction',
+  DisallowedSighash:
+    'Request rejected: an input to sign uses a sighash type not covered by allowedSighash',
 } as const;
 
-export const accountSchema = z.number().int();
+// HACK -- Cat21: an account index is a position in the wallet, never below 0.
+// Upstream:
+// export const accountSchema = z.number().int();
+export const accountSchema = z.number().int().nonnegative();
 
 export function validateRpcParams(obj: unknown, validator: z.ZodSchema) {
   try {

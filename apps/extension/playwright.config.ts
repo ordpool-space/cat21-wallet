@@ -6,6 +6,12 @@ import { defineConfig, devices } from '@playwright/test';
 export default defineConfig({
   globalSetup: './tests/global-playwright-setup.js',
   testDir: './tests',
+  // The cat21-chain/ chain-truth specs need a live regtest stack (bitcoind +
+  // electrs + cat21-ord) and run via playwright.config.chain.ts, NOT here. The
+  // CI caps lane invokes `playwright test tests/specs/cat21`, whose path filter
+  // also prefix-matches `tests/specs/cat21-chain/`; ignore them so that lane
+  // never tries to run them without the stack.
+  testIgnore: ['**/cat21-chain/**'],
   timeout: 30 * 1000,
   expect: { timeout: 5000 },
   // Extensions live cross-worker meaning `chrome.storage` is shared. Disabling
@@ -13,7 +19,10 @@ export default defineConfig({
   // truely new context is used each time
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 2 : 0,
+  /* HACK -- Cat21: no retries, in CI either. A test that passes only on a
+     retry hides a defect; a red attempt is reported as red.
+  retries: process.env.CI ? 2 : 0, */
+  retries: 0,
   workers: process.env.CI ? 1 : undefined,
   reporter: [
     [process.env.CI ? 'github' : 'list'],
@@ -22,7 +31,10 @@ export default defineConfig({
   use: {
     // Traces are heavy so we want to use them sparingly, but having full trace
     // to reference of the latest dev build is useful to inspect.
-    trace: process.env.BRANCH_NAME === 'dev' ? 'on' : 'on-first-retry',
+    /* HACK -- Cat21: with no retries, a trace kept on failure is the trace of
+       the one attempt there is; test-results uploads it.
+    trace: process.env.BRANCH_NAME === 'dev' ? 'on' : 'on-first-retry', */
+    trace: process.env.BRANCH_NAME === 'dev' ? 'on' : 'retain-on-failure',
   },
   projects: [
     {

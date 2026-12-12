@@ -10,13 +10,22 @@ export const HIRO_API_BASE_URL_NAKAMOTO_TESTNET = 'https://api.nakamoto.testnet.
 export const HIRO_API_BASE_URL_MAINNET_EXTENDED = 'https://api.hiro.so/extended/v1';
 export const HIRO_API_BASE_URL_TESTNET_EXTENDED = 'https://api.testnet.hiro.so/extended';
 
-export const BITCOIN_API_BASE_URL_MAINNET = 'https://leather.mempool.space/api';
-export const BITCOIN_API_BASE_URL_TESTNET3 = 'https://leather.mempool.space/testnet/api';
-export const BITCOIN_API_BASE_URL_TESTNET4 = 'https://leather.mempool.space/testnet4/api';
+/* HACK -- Cat21: ordpool's own API (a mempool-compatible backend), the source
+   of the wallet's BTC price and mainnet fee rates. One constant, so a host
+   change is one line. */
+export const ORDPOOL_API_URL = 'https://api.ordpool.space';
+/* HACK -- Cat21: the Bitcoin API (REST and broadcast) is ordpool's on
+   mainnet and mempool.space's public paths on the test networks, never
+   Leather's own mempool instance. The upstream lines below write that host as
+   <leather-mempool-host>, because the host is banned in this repo. Upstream:
+export const BITCOIN_API_BASE_URL_MAINNET = 'https://<leather-mempool-host>/api';
+export const BITCOIN_API_BASE_URL_TESTNET3 = 'https://<leather-mempool-host>/testnet/api';
+export const BITCOIN_API_BASE_URL_TESTNET4 = 'https://<leather-mempool-host>/testnet4/api';
+*/
+export const BITCOIN_API_BASE_URL_MAINNET = `${ORDPOOL_API_URL}/api`;
+export const BITCOIN_API_BASE_URL_TESTNET3 = 'https://mempool.space/testnet/api';
+export const BITCOIN_API_BASE_URL_TESTNET4 = 'https://mempool.space/testnet4/api';
 export const BITCOIN_API_BASE_URL_SIGNET = 'https://mempool.space/signet/api';
-
-export const BESTINSLOT_API_BASE_URL_MAINNET = 'https://leatherapi.bestinslot.xyz/v3';
-export const BESTINSLOT_API_BASE_URL_TESTNET = 'https://leatherapi_testnet.bestinslot.xyz/v3';
 
 export const BNS_V2_API_BASE_URL = 'https://api.bnsv2.com';
 
@@ -38,6 +47,14 @@ export enum WalletDefaultNetworkConfigurationIds {
   sbtcTestnet = 'sbtcTestnet',
   sbtcDevenv = 'sbtcDevenv',
   devnet = 'devnet',
+  // HACK -- Cat21: `regtest` is the Bitcoin-standard name for the
+  // same network upstream Leather calls `devnet` (devnet is a
+  // Stacks-isms artifact). Both slots exist side by side: `regtest`
+  // is the primary entry CAT-21 wallet uses going forward; `devnet`
+  // stays for Leather-RPC-compat with dapps written against the
+  // upstream surface. Both target the same bcrt-HRP regtest
+  // Bitcoin chain — see `networkRegtest` below.
+  regtest = 'regtest',
 }
 
 export const defaultNetworkConfigurationsSchema = z.enum([
@@ -48,6 +65,8 @@ export const defaultNetworkConfigurationsSchema = z.enum([
   'sbtcTestnet',
   'sbtcDevenv',
   'devnet',
+  // HACK -- Cat21: see `WalletDefaultNetworkConfigurationIds.regtest`.
+  'regtest',
 ]);
 export type DefaultNetworkConfigurations = z.infer<typeof defaultNetworkConfigurationsSchema>;
 
@@ -210,7 +229,7 @@ const networkSbtcDevenv: NetworkConfiguration = {
       blockchain: 'bitcoin',
       bitcoinNetwork: 'regtest',
       mode: 'regtest',
-      bitcoinUrl: 'http://localhost:3000/api/proxy',
+      bitcoinUrl: 'http://localhost:3010/api/proxy',
     },
   },
 };
@@ -218,6 +237,31 @@ const networkSbtcDevenv: NetworkConfiguration = {
 const networkDevnet: NetworkConfiguration = {
   id: WalletDefaultNetworkConfigurationIds.devnet,
   name: 'Devnet',
+  chain: {
+    stacks: {
+      blockchain: 'stacks',
+      chainId: ChainId.Testnet,
+      url: 'http://localhost:3999',
+    },
+    bitcoin: {
+      blockchain: 'bitcoin',
+      bitcoinNetwork: 'regtest',
+      mode: 'regtest',
+      bitcoinUrl: 'http://localhost:18443',
+    },
+  },
+};
+
+// HACK -- Cat21: Bitcoin-standard `regtest` slot. Identical
+// underlying chain config to `networkDevnet` (same RPC URL, same
+// bcrt HRP, same regtest mode) — they target the same bitcoind. The
+// duplication is a compatibility seam: CAT-21 wallet and ordpool-sdk
+// use `regtest` going forward; dapps built against upstream Leather's
+// RPC contract can still pass `network: 'devnet'` and get the same
+// addresses back. Both slots stay in `defaultNetworksKeyedById`.
+const networkRegtest: NetworkConfiguration = {
+  id: WalletDefaultNetworkConfigurationIds.regtest,
+  name: 'Regtest',
   chain: {
     stacks: {
       blockchain: 'stacks',
@@ -246,4 +290,6 @@ export const defaultNetworksKeyedById: Record<
   [WalletDefaultNetworkConfigurationIds.sbtcTestnet]: networkSbtcTestnet,
   [WalletDefaultNetworkConfigurationIds.sbtcDevenv]: networkSbtcDevenv,
   [WalletDefaultNetworkConfigurationIds.devnet]: networkDevnet,
+  // HACK -- Cat21: Bitcoin-standard regtest slot; see `networkRegtest`.
+  [WalletDefaultNetworkConfigurationIds.regtest]: networkRegtest,
 };

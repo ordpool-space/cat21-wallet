@@ -1,0 +1,291 @@
+# Integration contract: ordpool-sdk ⇄ CAT-21 wallet
+
+This file describes the surface CAT-21 wallet exposes for `ordpool-sdk` (and
+any other consumer) to discover and talk to the extension. It is the source
+of truth ordpool-sdk should code against. Changes here are coordinated with
+the SDK side via the workspace's `PROTOCOL.md`.
+
+## Discovery
+
+Two namespaces live on `window` when CAT-21 wallet is installed:
+
+| Slot | When | Purpose |
+|---|---|---|
+| `window.Cat21Provider` | Always | Canonical CAT-21 wallet provider. Use this. |
+| `window.LeatherProvider` | Only while real Leather is absent | Backwards-compat shim for pages that know only Leather. Leather's own inpage script takes the slot in either injection order (`packages/provider/src/index.ts`). See "Politeness model" below. |
+| `window.btc_providers[]` | Always | WBIP004 array. CAT-21 wallet pushes a `{ id: 'Cat21Provider', name: 'CAT-21 wallet', ... }` entry and no "Leather" entry; real Leather lists itself. |
+
+### Recommended SDK detection (read this carefully)
+
+```ts
+function getCat21Wallet(): Provider | undefined {
+  if (typeof window === 'undefined') return undefined;
+  // 1. Direct slot. Always present when CAT-21 wallet is installed.
+  const direct = (window as any).Cat21Provider;
+  if (direct?.isCat21) return direct;
+  // 2. WBIP004 lookup. Survives CAT-21 wallet sharing a page with other
+  //    Bitcoin extensions. The entry is a descriptor (id, name, icon,
+  //    methods); per WBIP004 its `id` names the global that holds the
+  //    provider, so resolve `window[entry.id]`.
+  const list = (window as any).btc_providers as { id: string }[] | undefined;
+  const entry = list?.find(p => p.id === 'Cat21Provider');
+  const provider = entry ? (window as any)[entry.id] : undefined;
+  return provider?.isCat21 ? provider : undefined;
+}
+```
+
+Do NOT assume `window.LeatherProvider === CAT-21 wallet`. If real Leather is
+co-installed, `LeatherProvider` is real Leather. CAT-21 wallet always lives
+at `window.Cat21Provider` and identifies itself with `isCat21: true`.
+
+## Politeness model
+
+We are forked from Leather; we owe upstream the courtesy of not squatting
+on the `LeatherProvider` global if the real binary is on the page. The
+extension implements this in two places:
+
+- `packages/provider/src/index.ts` defines `window.LeatherProvider` only if
+  it is undefined, and with `configurable: true`. Both extensions inject
+  their inpage script at document_start in an order Chrome does not fix:
+  when Leather's runs first the slot is taken and we leave it; when ours
+  runs first, Leather's own `Object.defineProperty` (which has no
+  `configurable`) replaces ours. Either way the slot is Leather's
+  (`packages/provider/src/inpage-slots.spec.ts`, both orders).
+- `packages/provider/src/add-leather-to-providers.ts` pushes only the
+  `Cat21Provider` entry to `window.btc_providers`, never a "Leather" one.
+
+Three gaps stay:
+
+- A page that reads `window.LeatherProvider` after our script and before
+  Leather's keeps our provider object (`getProductInfo().name === 'CAT-21
+  wallet'`, `isCat21: true`).
+- When our script runs first, Leather's slot stays configurable after
+  Leather takes it (its descriptor names no `configurable`, so ours stays),
+  so a later script could take it from Leather again. Leather alone would
+  lock it.
+- The deprecated `window.btc` object goes to whichever script runs first:
+  ours and Leather's both set it only when it is undefined.
+
+The same logic guards `window.StacksProvider` and `window.HiroWalletProvider`
+since CAT-21 wallet doesn't ship a Stacks surface anyway.
+
+The request channels are our own too: the inpage script hands a provider's
+requests to the content script as `cat21WalletRequest` DOM events, not as
+Leather's `request` event, and the legacy requests as `cat21Wallet…` events
+instead of Leather's `hiroWallet…` ones
+(`apps/extension/src/shared/inpage-types.ts`).
+With real Leather on the page, a request a site sends to one wallet reaches
+that wallet only, so one `sendTransfer` cannot open an approval in both.
+Sites and the SDK never fire the event themselves; they call
+`window.Cat21Provider.request`.
+
+## API surface
+
+CAT-21 wallet's provider implements the same JSON-RPC contract as Leather
+for the Bitcoin subset, minus Stacks methods. The handler registry
+(`apps/extension/src/background/messaging/rpc-message-handler.ts`) and the
+WBIP004 entry's `methods` (`packages/provider/src/add-leather-to-providers.ts`)
+both name these:
+
+- `open`
+- `getInfo`
+- `supportedMethods`
+- `getAddresses`
+- `signPsbt`
+- `signMessage`
+- `sendTransfer`
+
+The `supportedMethods` answer
+(`apps/extension/src/background/messaging/rpc-methods/supported-methods.ts`)
+lists the five action methods with their docs links (`open`, `getAddresses`,
+`signMessage`, `sendTransfer`, `signPsbt`), not `getInfo` and
+`supportedMethods` themselves.
+
+Stacks RPCs are NOT registered, and the wallet has no swap. Calls to `stx_*`
+methods and to `openSwap` get a typed `METHOD_NOT_FOUND` response, not a hang.
+
+### Deliberate deviations from WBIP
+
+The browser surface keeps Leather's contract where it differs from the WBIP
+pages, so a dapp written for Leather works unchanged:
+
+- The discovery array is `window.btc_providers` (Leather's name), not the
+  `window.wbip_providers` the WBIP004 page names
+  (`packages/provider/src/add-leather-to-providers.ts`).
+- `openSwap` is neither registered nor advertised; the WBIP004 entry lists
+  only the methods above.
+- `signPsbt` takes Leather's parameters `{ hex, signAtIndex?, allowedSighash?,
+  broadcast?, network?, account?, descriptor? }` and answers `{ hex, txid? }`
+  (`packages/rpc/src/methods/bitcoin/sign-psbt.ts`), not WBIP006's
+  `{ psbt, signInputs?, finalize? }`; a WBIP006-shaped call fails schema
+  validation with `INVALID_PARAMS`.
+- `getInfo` answers Leather's `{ version, platform }`
+  (`packages/rpc/src/methods/get-info.ts`,
+  `apps/extension/src/background/messaging/rpc-methods/get-info.ts`), and
+  `getAddresses` answers Leather's `{ addresses: [...] }` with `BtcAddress`
+  entries (`p2wpkh`, `p2tr`) (`packages/rpc/src/methods/get-addresses.ts`).
+- `getAddresses` adds a `symbol: 'STX'` entry whenever the account has a
+  Stacks account, although the wallet's Stacks surface is switched off
+  (`apps/extension/src/app/pages/rpc-get-addresses/use-get-addresses.ts`).
+
+### Deliberate deviation from Leather and WBIP003
+
+`getAddresses` sends each address's `descriptor` empty. A descriptor carries
+the account's extended public key, from which a site derives every address of
+the account; WBIP003 asks that the user control whether keys leave the wallet.
+The address, public key and derivation path a PSBT needs stay in the answer.
+A dapp that reads `descriptor` receives `''`, which Leather's schema accepts
+(`apps/extension/src/app/pages/rpc-get-addresses/use-get-addresses.ts`, pinned
+by `tests/specs/cat21/get-addresses-no-xpub.spec.ts`).
+
+## MCP host tools
+
+The CAT-21 wallet's MCP host at `tools/src/mcp-host/` exposes eight
+tools to local MCP clients (Claude Desktop, Cursor): three read-only
+probes plus the five cat-flow mutating actions.
+
+Not connected yet (bridge pending): the MCP host and the host process Chrome
+spawns for the extension are two processes with no connection, and the
+extension never sends the host's `hello`, so this path does not work end to
+end today. The rest of this section describes the intended design.
+
+**Read-only probes**: no popup involvement, no keychain access:
+
+- `list_cats` → the cats the extension last pushed (`[]` before any push and
+  while the extension is not connected, so `[]` does not mean no cats)
+- `wallet_status` → `{ extensionConnected }`, answered by the host itself
+- `cat21_ord_status` → cat21-ord's `/status` snapshot as the extension last
+  pushed it (a JSON-RPC error "extension not connected" while it is not connected)
+
+**Mutating actions**: route through the popup-side
+`Cat21RpcService` via the iter-12 NMH⇄popup bridge
+(`apps/extension/src/background/cat21/attach-native-host-to-popup-relay.ts`).
+The agent never reaches the keychain directly; the popup is the
+trusted boundary that signs.
+
+- `cat21_mint(recipient, feeRate, tip?, mode?)`
+- `cat21_transfer(catId, recipient, feeRate, mode?)`
+- `cat21_create_offer(catId, priceSats, paymentAddress, mode?)`
+- `cat21_accept_offer(offerPsbt, expectedCatId, expectedPriceSats,
+  expectedSellerUtxo, mode?)`
+- `cat21_buy(catId, catNumber, bidSats, sellerPaymentAddress, feeRate, mode?)`
+
+The text of each mutating call's answer is the JSON of the whole result,
+one of:
+
+- `{ ok: true, value: { kind: 'broadcast', txid, channel, catUtxoAssets? } }`
+  (`channel` is always `'mempool'`; `catUtxoAssets` on a transfer and an
+  accept: every cat and ord inscription on the cat's sat, which moved with it)
+- `{ ok: true, value: { kind: 'listing', listing: { catId, sellerUtxo, priceSats, paymentAddress } } }`
+  (`cat21_create_offer` only, no broadcast)
+- `{ ok: true, value: { kind: 'bid', catNumber, bidSats, catTxid, catVout, psbtBase64, catUtxoAssets } }`
+  (`cat21_buy` only: the buyer-signed buy-offer PSBT posted to the Bazaar as a
+  bid, no broadcast; the seller accepts and broadcasts it)
+- `{ ok: false, value: { reason, detail?, ... } }` where `reason` is
+  one of the `Cat21RpcDenyReason` union
+  (`apps/extension/src/background/cat21/types.ts`): `intent-shape-invalid`,
+  `intent-invariant-violated`, `agent-disabled`, `policy-denied`,
+  `transport-not-trusted-for-autonomous`, `inbound-offer-mismatch`,
+  `funding-selection-changed`, `asset-spend-not-permitted`,
+  `cat-utxo-refused`, `result-unknown`, `broadcast-failed`. Structured
+  fields ride on the denial: `funding` (a funding block: cause, recommended
+  coin, every candidate), `fundingSelectionChanged` (the previewed funding
+  coin is gone or no longer covers, with the fresh recommendation),
+  `assetSpendNotPermitted` (the funding coin carries assets and the policy
+  refuses, with the coin's named assets), `catUtxoRefused: { outpoint,
+  reason, message, assets, runeNames, unknownCause }` (the cat's coin holds
+  something on another sat than the cat, runes, no cat, or content the
+  indexes cannot place, and nothing was signed), and `broadcastNotSent:
+  { retryAfterSeconds }` on a `broadcast-failed` whose transaction never
+  reached the node (calling again after those seconds is safe).
+  `result-unknown` means the request is out and its answer did not come
+  (the host or the background relay stopped waiting, or the bitcoin API's answer leaves open
+  whether the node took the transaction): the wallet may still carry it
+  out, so the agent checks the wallet's transactions before retrying.
+
+`mode: 'autonomous'` is honored only when (a) the call arrived
+over NMH, (b) the user has agent-mode enabled for the active
+account, and (c) the agent-policy gate accepts the intent. Any
+guard miss surfaces as a typed denial, never a silent downgrade
+to manual.
+
+Mutating actions can ALSO reach the wallet through the standard
+`signPsbt` RPC on `window.Cat21Provider`: that's Path 1 (third-
+party-wallet users go through `cat21.space`, which builds the PSBT
+via ordpool-sdk and asks the wallet to sign it). The wallet itself
+does not infer cat-shape from a generic signPsbt payload (HARD
+RULE #6); cat21.space owns Path 1's UX.
+
+## SDK-side surface that consumers build with
+
+PSBT construction, broadcast orchestration, offer validation, and the
+agent-mode policy gate all live in ordpool-sdk. The wallet signs what
+the SDK delivers; dapps and bots integrate against the SDK directly.
+
+| SDK module | Exports | Purpose |
+|---|---|---|
+| `src/cat21-mint/cat21.service.helper.ts` | `createTransaction`, `simulateMintTransaction` | Mint transaction with lockTime=21; the per-wallet input sequence (CAT-21 wallet → 0xfffffffd RBF-signaling, others → 0xfffffffe non-RBF) comes from `resolveCat21MintInputSequence` in `src/cat21-protocol/cat21-sequence.ts` |
+| `src/cat21-offer/cat21-offer.helper.ts` (+ `cat21-offer.types.ts`) | `buildCat21BuyOfferPsbt`, `validateCat21BuyOfferPsbt`, `CAT21_OFFER_POSTAGE_SATS` (types) | ord-style buyer-initiated offer + seller-side validator (defence in depth) |
+| `src/agent-mode/agent-policy.helper.ts` | `evaluateAgentPolicy`, types | Pure-functional autonomous-action gate (per-action cap, daily cap, fee ceiling, floor price, counterparty allowlist) |
+
+See [ordpool-sdk README](https://github.com/ordpool-space/ordpool-sdk#readme)
+for the per-module API examples and the layered security model that
+governs which validation step belongs where.
+
+## Layered security: the wallet is the last dumb step
+
+CAT-21 safety is enforced **upstream** of the wallet. The five-step chain:
+
+1. Agent / dapp DECLARES intent (e.g. `AgentActionContext { kind: 'buy', spendSats, counterparty }`)
+2. `evaluateAgentPolicy(policy, action)` gates the declared intent
+3. SDK builds the PSBT from the validated intent (`buildCat21BuyOfferPsbt`)
+4. SDK consumer optionally re-validates the PSBT matches intent (`validateCat21BuyOfferPsbt`) before handing bytes to the wallet
+5. Wallet shows Leather's standard signPsbt confirmation UI, user clicks, wallet signs
+
+The wallet does NOT inspect PSBT bytes to figure out intent. By the time
+bytes reach the wallet, the security gate is already closed upstream.
+See `cat21-wallet/CLAUDE.md` HARD RULE #6 for the wallet-side framing.
+
+What the wallet IS responsible for (NOT intent inference):
+
+- Cat-bearing UTXO protection (BTC send never picks a UTXO holding a cat)
+- nLockTime preservation through RBF (replacement carries original locktime verbatim, hard-assert)
+
+## Versioning
+
+`window.Cat21Provider.getProductInfo()` returns:
+
+```ts
+{
+  version: string;
+  name: 'CAT-21 wallet';
+  meta: { tag: string; commit: string };
+}
+```
+
+The provider object carries `isCat21: true` and (because CAT-21 wallet is
+forked from Leather and reuses the Leather RPC contract for the Bitcoin
+methods) also `isLeather: true`. SDKs should key off `isCat21` for
+positive identification, not `isLeather`: `isLeather: true` would also
+match real Leather, while `isCat21: true` would not.
+
+## Verifying a CAT-21 wallet build
+
+When ordpool-sdk wants to confirm a CAT-21 wallet build is the trusted CI
+output rather than a side-loaded development copy:
+
+```sh
+gh attestation verify cat21-wallet-extension.zip \
+  --repo ordpool-space/cat21-wallet
+```
+
+The trusted-build workflow in `.github/workflows/extension:trusted-build.yml`
+produces the attestation. A pass means GitHub's OIDC identity signed a
+provenance saying this exact byte sequence came out of this exact commit
+in this exact repository on a GitHub-hosted runner.
+
+## Workspace cross-reference
+
+- ordpool-sdk integration code: `ordpool-sdk/` in the workspace
+- CAT-21 wallet plan: `CAT21-WALLET-FORK-PLAN.md` in the workspace
+- This file: lives in the wallet repo because the wallet owns the contract

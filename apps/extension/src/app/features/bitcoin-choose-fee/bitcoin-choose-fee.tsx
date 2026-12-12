@@ -7,12 +7,18 @@ import type { BtcFeeType, Money } from '@leather.io/models';
 import type { TransferRecipient } from '@shared/models/form.model';
 
 import { formatCurrency } from '@app/common/currency-formatter';
+/* HACK -- Cat21: the three-state balance; the fee choice waits for a known one. Upstream:
+import { useCurrentBtcBalanceWithFallback } from '@app/query/bitcoin/balance/btc-balance.hooks';
+*/
+import { BtcBalanceNotKnown } from '@app/components/balance/btc-balance-not-known';
 import { BitcoinCustomFee } from '@app/components/bitcoin-custom-fee/bitcoin-custom-fee';
 import { MAX_FEE_RATE_MULTIPLIER } from '@app/components/bitcoin-custom-fee/hooks/use-bitcoin-custom-fee';
 import { OnChooseFeeArgs } from '@app/components/bitcoin-fees-list/bitcoin-fees-list';
 import { AvailableBalance, Card } from '@app/components/layout';
 import { LoadingSpinner } from '@app/components/loading-spinner';
-import { useCurrentBtcBalanceWithFallback } from '@app/query/bitcoin/balance/btc-balance.hooks';
+import { useCurrentBtcBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
+// HACK -- Cat21: the coin set the screen also waits on.
+import { useCurrentUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import { useIsPrivateMode } from '@app/store/settings/settings.selectors';
 
 import { ChooseFeeAmount } from './components/choose-fee-amount';
@@ -49,7 +55,12 @@ export function BitcoinChooseFee({
   maxRecommendedFeeRate = 0,
   ...rest
 }: BitcoinChooseFeeProps) {
+  /* HACK -- Cat21: Upstream:
   const { btc: balance } = useCurrentBtcBalanceWithFallback();
+  */
+  const balanceState = useCurrentBtcBalance();
+  // HACK -- Cat21: the coin set, known or not; see the gate below.
+  const { coinState } = useCurrentUtxos();
   const hasAmount = amount.amount.isGreaterThan(0);
   const [customFeeInitialValue, setCustomFeeInitialValue] = useState(recommendedFeeRate);
   const isPrivate = useIsPrivateMode();
@@ -61,6 +72,15 @@ export function BitcoinChooseFee({
       </Flex>
     );
   }
+
+  /* HACK -- Cat21: no fee is offered against a balance or coin set that is
+     not known: the fee list checks the spend against the balance, the custom
+     fee prices it from the coins. */
+  if (balanceState.state !== 'known')
+    return <BtcBalanceNotKnown balance={balanceState} subject="balance" />;
+  if (coinState.state !== 'known')
+    return <BtcBalanceNotKnown balance={coinState} subject="coins" />;
+  const balance = balanceState.btc;
 
   return (
     <Card

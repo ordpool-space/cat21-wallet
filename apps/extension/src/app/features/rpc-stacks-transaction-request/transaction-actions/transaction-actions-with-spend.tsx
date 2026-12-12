@@ -29,6 +29,9 @@ export function TransactionActionsWithSpend({
   const { availableBalance, marketData, selectedFee } = useFeeEditorContext();
   const { status } = useRpcTransactionRequest();
 
+  /* HACK -- Cat21: without a price the total stays in the token's own unit,
+     and the balance comparison below (fiat against the token balance, an
+     upstream defect listed for the Stacks removal) is not made. Upstream:
   const totalSpend = useMemo(() => {
     const fee = selectedFee?.txFee;
     if (!fee) return txAmount;
@@ -38,6 +41,19 @@ export function TransactionActionsWithSpend({
   // TODO LEA-2537: Refactor error state
   const isInsufficientBalance =
     !isSponsored && availableBalance.amount.isLessThan(totalSpend.amount);
+  */
+  const totalSpend = useMemo(() => {
+    const fee = selectedFee?.txFee;
+    if (!fee) return txAmount;
+    if (!marketData) return sumMoney([txAmount, fee]);
+    return baseCurrencyAmountInQuote(sumMoney([txAmount, fee]), marketData);
+  }, [marketData, selectedFee?.txFee, txAmount]);
+
+  // TODO LEA-2537: Refactor error state
+  const isInsufficientBalance =
+    !isSponsored &&
+    (marketData !== null || !selectedFee?.txFee) &&
+    availableBalance.amount.isLessThan(totalSpend.amount);
 
   return (
     <Approver.Actions

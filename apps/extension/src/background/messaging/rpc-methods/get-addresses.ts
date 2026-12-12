@@ -10,11 +10,13 @@ import {
   triggerRequestPopupWindowOpen,
 } from '../rpc-request-utils';
 
+/* HACK -- Cat21: carries the requesting document's documentId (upstream 2fd3af365 carries the
+ * frameId) so the answer reaches only that document, not every frame of the tab. */
 async function sharedGetAddressesHandler(
   request: RpcRequest<typeof getAddresses> | RpcRequest<typeof stxGetAddresses>,
   port: chrome.runtime.Port
 ) {
-  const { urlParams, tabId } = createConnectingAppMetadataSearchParams(port, [
+  const { documentId, urlParams, tabId } = createConnectingAppMetadataSearchParams(port, [
     ['requestId', request.id],
     ['rpcRequest', encodeBase64Json(request)],
   ]);
@@ -26,7 +28,7 @@ async function sharedGetAddressesHandler(
   const { id } = await triggerRequestPopupWindowOpen(RouteUrls.RpcGetAddresses, urlParams);
   void trackRpcRequestSuccess({ endpoint: request.method });
 
-  sendErrorResponseOnUserPopupClose({ tabId, id, request });
+  sendErrorResponseOnUserPopupClose({ documentId, tabId, id, request });
 }
 
 export const getAddressesHandler = defineRpcRequestHandler(
@@ -34,7 +36,10 @@ export const getAddressesHandler = defineRpcRequestHandler(
   sharedGetAddressesHandler
 );
 
-export const stxGetAddressesHandler = defineRpcRequestHandler(
+// HACK -- Cat21: removed `export` (upstream Stacks/Ledger/Network/Swap surface unrouted by ADR-1 BTC-L1-only scope). HARD RULE #5 — restore on consumer wire-up.
+// @ts-expect-error TS6133 -- HACK keeps declaration alive; remove with the `export` restore.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- HACK companion to the @ts-expect-error above.
+const stxGetAddressesHandler = defineRpcRequestHandler(
   stxGetAddresses.method,
   sharedGetAddressesHandler
 );

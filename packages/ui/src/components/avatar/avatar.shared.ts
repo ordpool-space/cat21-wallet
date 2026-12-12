@@ -46,10 +46,16 @@ export function getSip10AvatarImage({
   return getAvatarUrl(contractId || name);
 }
 
+/* HACK -- Cat21: no remote avatar. A third-party image service learns the
+   user's IP each time an avatar renders; the Avatar shows its fallback or icon.
 export function getAvatarUrl(inputString: string | undefined, size = 48): string {
   // https://avatar.vercel.sh/ generates a random avatar based on the input string
   const avatar = getAvatarFallbackText(inputString);
   return `https://avatar.vercel.sh/${avatar}?size=${size}`;
+}
+*/
+export function getAvatarUrl(_inputString: string | undefined, _size = 48): string {
+  return '';
 }
 
 export function getAvatarFallbackText(inputString: string | undefined): string {

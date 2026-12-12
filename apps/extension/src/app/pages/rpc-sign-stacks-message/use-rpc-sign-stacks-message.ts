@@ -5,6 +5,9 @@ import { deserializeCV } from '@stacks/transactions';
 
 import { RpcErrorCode, createRpcErrorResponse, createRpcSuccessResponse } from '@leather.io/rpc';
 
+/* HACK -- Cat21: answers only the requesting document (documentId; 2fd3af365: frameId). Upstream
+ * a6460b4d answers with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
+import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 import {
   isSignableMessageType,
   isStructuredMessageType,
@@ -60,7 +63,7 @@ export function useRpcStacksMessagePayload() {
 }
 
 export function useRpcSignStacksMessageParams() {
-  const { origin, tabId } = useDefaultRequestParams();
+  const { documentId, origin, tabId } = useDefaultRequestParams();
   const requestId = initialSearchParams.get('requestId');
   const network = initialSearchParams.get('network');
   const appName = initialSearchParams.get('appName');
@@ -74,6 +77,7 @@ export function useRpcSignStacksMessageParams() {
   return useMemo(
     () => ({
       origin,
+      documentId,
       tabId: tabId ?? 0,
       requestId,
       network,
@@ -82,18 +86,18 @@ export function useRpcSignStacksMessageParams() {
       appName,
       domain,
     }),
-    [origin, requestId, network, message, messageType, tabId, appName, domain]
+    [origin, documentId, requestId, network, message, messageType, tabId, appName, domain]
   );
 }
 
 export function useRpcSignStacksMessage() {
-  const { tabId, requestId } = useRpcSignStacksMessageParams();
+  const { documentId, tabId, requestId } = useRpcSignStacksMessageParams();
   if (!tabId) throw new Error('Requests can only be made with corresponding tab');
 
   const { isLoading, signMessage } = useSignStacksMessage({
     onSignMessageCompleted(messageSignature) {
-      void chrome.tabs.sendMessage(
-        tabId,
+      void sendMessageToOriginatingFrame(
+        { documentId, tabId },
         createRpcSuccessResponse('stx_signMessage', {
           id: requestId,
           result: {
@@ -110,8 +114,8 @@ export function useRpcSignStacksMessage() {
   function onCancelMessageSigning() {
     if (!requestId || !tabId) return;
     analytics.track('request_signature_cancel');
-    void chrome.tabs.sendMessage(
-      tabId,
+    void sendMessageToOriginatingFrame(
+      { documentId, tabId },
       createRpcErrorResponse('stx_signMessage', {
         id: requestId,
         error: {

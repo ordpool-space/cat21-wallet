@@ -12,6 +12,10 @@ import { isUndefined } from '@leather.io/utils';
 
 import { InternalMethods } from '@shared/message-types';
 import { sendMessage } from '@shared/messages';
+import {
+  type OriginatingFrame,
+  sendMessageToOriginatingFrame,
+} from '@shared/messaging/send-message-to-originating-frame';
 import { getPermissionsByOrigin } from '@shared/permissions/permission.helpers';
 import { RouteUrls } from '@shared/route-urls';
 import {
@@ -25,8 +29,33 @@ import { popup } from '@background/popup';
 
 import { trackRpcRequestError } from './rpc-helpers';
 
-export function getTabIdFromPort(port: chrome.runtime.Port) {
+/* HACK -- Cat21: answers only the requesting document (documentId; upstream 2fd3af365 addresses
+ * the frame by frameId). Every answer goes through `getOriginatingFrameFromPort`, so the tab id
+ * alone is module-private.
+ * Original: `export function getTabIdFromPort(port: chrome.runtime.Port) {` */
+function getTabIdFromPort(port: chrome.runtime.Port) {
   return port.sender?.tab?.id ?? 0;
+}
+
+/* HACK -- Cat21: the gate of the content-script port listener (background.ts). A sender without a
+ * documentId, a frameId or a tab names no frame that could be answered, so its request is dropped,
+ * never answered to the top frame. frameId 0 is the top frame and counts as present. */
+export function originatingFrameOf(
+  sender: chrome.runtime.MessageSender | undefined
+): OriginatingFrame | null {
+  const documentId = sender?.documentId;
+  const tabId = sender?.tab?.id;
+  if (!documentId) return null;
+  if (typeof sender?.frameId !== 'number') return null;
+  if (!tabId) return null;
+  return { documentId, tabId };
+}
+
+// Runs only after the content-script port listener's gate, which drops a sender without one.
+export function getOriginatingFrameFromPort(port: chrome.runtime.Port): OriginatingFrame {
+  const frame = originatingFrameOf(port.sender);
+  if (!frame) throw new Error('Port sender has no documentId, frameId or tab id');
+  return frame;
 }
 
 export function getOriginFromPort(port: chrome.runtime.Port) {
@@ -43,9 +72,20 @@ export function getHostnameFromPort(port: chrome.runtime.Port) {
 //
 // Playwright does not currently support Chrome extension popup testing:
 // https://github.com/microsoft/playwright/issues/5593
+/* HACK -- Cat21: the request opens in a window of its own, so the id the
+   caller watches with chrome.windows.onRemoved is a window id and closing it
+   answers USER_REJECTION, as the popup does. Upstream opens a tab, whose id
+   onRemoved never reports:
 async function openRequestInFullPage(path: string | To, urlParams: URLSearchParams) {
   return chrome.tabs.create({
     url: chrome.runtime.getURL(`index.html#${path}?${urlParams.toString()}`),
+  });
+}
+*/
+async function openRequestInFullPage(path: string | To, urlParams: URLSearchParams) {
+  return chrome.windows.create({
+    url: chrome.runtime.getURL(`index.html#${path}?${urlParams.toString()}`),
+    type: 'normal',
   });
 }
 
@@ -54,29 +94,37 @@ interface ListenForPopupCloseArgs {
   id?: number;
   // TabID from requesting tab, to which request should be returned
   tabId?: number;
+  documentId: string;
   response: any;
 }
-export function listenForPopupClose({ id, tabId, response }: ListenForPopupCloseArgs) {
+/* HACK -- Cat21: answers only the requesting document (documentId; upstream 2fd3af365 addresses
+ * the frame by frameId). Original:
+ * `export function listenForPopupClose({ id, tabId, response }: ListenForPopupCloseArgs) {`
+ * `void chrome.tabs.sendMessage(tabId, responseMessage);` */
+export function listenForPopupClose({ documentId, id, tabId, response }: ListenForPopupCloseArgs) {
   chrome.windows.onRemoved.addListener(winId => {
     if (winId !== id || !tabId) return;
     const responseMessage = response;
-    void chrome.tabs.sendMessage(tabId, responseMessage);
+    void sendMessageToOriginatingFrame({ documentId, tabId }, responseMessage);
   });
 }
 
 interface SendErrorResponseOnUserPopupCloseArgs {
   tabId?: number;
+  documentId: string;
   id: number;
   request: RpcRequests;
   message?: string;
 }
 export function sendErrorResponseOnUserPopupClose({
+  documentId,
   tabId,
   id,
   message,
   request,
 }: SendErrorResponseOnUserPopupCloseArgs) {
   listenForPopupClose({
+    documentId,
     tabId,
     id,
     response: createRpcErrorResponse(request.method, {
@@ -108,35 +156,40 @@ export function createConnectingAppMetadataSearchParams(
   const urlParams = new URLSearchParams();
   const origin = getOriginFromPort(port);
   const tabId = getTabIdFromPort(port);
+  // HACK -- Cat21: the requesting document goes to the popup, so its answer reaches only it.
+  const { documentId } = getOriginatingFrameFromPort(port);
   urlParams.set('origin', origin ?? '');
+  urlParams.set('documentId', documentId);
   urlParams.set('tabId', tabId.toString());
   otherParams.forEach(([key, value]) => urlParams.append(key, value));
-  return { urlParams, origin, tabId };
+  return { urlParams, origin, documentId, tabId };
 }
 
 export async function createConnectingAppSearchParamsWithLastKnownAccount(
   port: chrome.runtime.Port,
   otherParams: RequestParams = []
 ) {
-  const { urlParams, origin, tabId } = createConnectingAppMetadataSearchParams(port, otherParams);
+  const { urlParams, origin, documentId, tabId } = createConnectingAppMetadataSearchParams(
+    port,
+    otherParams
+  );
   if (origin) {
     const appPermissions = await getPermissionsByOrigin(getHostnameFromPort(port));
     if (appPermissions) {
-      urlParams.set('accountIndex', appPermissions.accountIndex.toString());
+      // HACK -- Cat21: an account the request names stays; the last connected
+      // one only fills in (upstream 0acc820215). Upstream:
+      // urlParams.set('accountIndex', appPermissions.accountIndex.toString());
+      if (!urlParams.has('accountIndex'))
+        urlParams.set('accountIndex', appPermissions.accountIndex.toString());
       urlParams.set('fingerprint', appPermissions.fingerprint);
     }
   }
-  return { urlParams, origin, tabId };
+  return { urlParams, origin, documentId, tabId };
 }
 
 const IS_TEST_ENV = process.env.TEST_ENV === 'true';
 
 export async function triggerRequestPopupWindowOpen(path: RouteUrls, urlParams: URLSearchParams) {
-  if (IS_TEST_ENV) return openRequestInFullPage(path, urlParams);
-  return popup({ url: `/popup.html#${path}?${urlParams.toString()}` });
-}
-
-export async function triggerSwapWindowOpen(path: To, urlParams: URLSearchParams) {
   if (IS_TEST_ENV) return openRequestInFullPage(path, urlParams);
   return popup({ url: `/popup.html#${path}?${urlParams.toString()}` });
 }
@@ -159,8 +212,8 @@ export function validateRequestParams({
 }: ValidateRequestParamsArgs): { status: ValidationResult } {
   if (isUndefined(params)) {
     void trackRpcRequestError({ endpoint: method, error: RpcErrorMessage.UndefinedParams });
-    void chrome.tabs.sendMessage(
-      getTabIdFromPort(port),
+    void sendMessageToOriginatingFrame(
+      getOriginatingFrameFromPort(port),
       createRpcErrorResponse(method, {
         id,
         error: { code: RpcErrorCode.INVALID_REQUEST, message: RpcErrorMessage.UndefinedParams },
@@ -172,8 +225,8 @@ export function validateRequestParams({
   if (!validateRpcParams(params, schema)) {
     void trackRpcRequestError({ endpoint: method, error: RpcErrorMessage.InvalidParams });
 
-    void chrome.tabs.sendMessage(
-      getTabIdFromPort(port),
+    void sendMessageToOriginatingFrame(
+      getOriginatingFrameFromPort(port),
       createRpcErrorResponse(method, {
         id,
         error: {
