@@ -1,8 +1,8 @@
 name: repo:check-banned-hosts
 
 # Fails the build if a tracked file names a host the wallet must never use
-# (Leather's own mempool instance; HQ rule "No mainnet dependency on
-# mempool.space"). The list and the reasons are in
+# (Leather's own mempool instance; HQ CLAUDE.md, the rule against a mainnet
+# dependency on mempool). The list and the reasons are in
 # scripts/check-banned-hosts.sh; its selftest proves the guard can fail.
 
 on:

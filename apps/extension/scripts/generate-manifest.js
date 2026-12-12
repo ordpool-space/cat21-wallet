@@ -123,7 +123,11 @@ const manifest = {
     */
     // Bitcoin mempool + broadcast.
     'https://mempool.space/*',
+    /* HACK -- Cat21: no wildcard; it also covers Leather's enterprise mempool
+       instance, which the wallet never contacts (HQ CLAUDE.md). The test
+       networks need mempool's own host only. Upstream:
     'https://*.mempool.space/*',
+    */
     'https://blockstream.info/*',
     // Leather upstream plumbing still firing in the background:
     //   - api.leather.io: market data, fee rates, native-token price list

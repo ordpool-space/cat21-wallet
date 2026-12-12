@@ -2098,12 +2098,47 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
       'https://ord.io/*',
       'https://ordinals.com/*',
       'https://mempool.space/*',
-      'https://*.mempool.space/*',
       'https://blockstream.info/*',
       'https://api.leather.io/*',
       'http://localhost/*',
       'http://127.0.0.1/*',
     ]);
+  });
+
+  it('MEMPOOL_BASE_URL is joined only with a test-network path, so no request or link reaches mempool on mainnet', () => {
+    // The family guard (scripts/check-mempool-space.sh) reads host names in the
+    // text; a URL built from this constant names none, so this check reads the
+    // path each live use appends. Upstream lines kept in a HACK comment do not count.
+    const files = findFiles(
+      [join(REPO_ROOT, 'apps/extension/src'), join(REPO_ROOT, 'packages')],
+      SOURCE_EXTS
+    ).filter(f => !/\.spec\.tsx?$/u.test(f));
+    const offenders: string[] = [];
+    for (const file of files) {
+      const src = read(file)
+        .replace(/^\s*(?:\{\s*)?\/\*[\s\S]*?\*\/(?:\s*\})?/gm, '')
+        .replace(/^\s*\/\/.*$/gm, '');
+      // Every other mention of the name must be its import or its definition,
+      // so a form this check cannot read (`href={MEMPOOL_BASE_URL}`,
+      // `MEMPOOL_BASE_URL + '/api'`, `new URL(p, MEMPOOL_BASE_URL)`) fails too.
+      const rest = src
+        .replace(/^import[^;]*?\bfrom\s+'[^']+';/gmsu, '')
+        .replace(/^export const MEMPOOL_BASE_URL = /mu, '')
+        .replace(/\$\{MEMPOOL_BASE_URL\}\/(?:testnet4|testnet|signet)\//gu, '');
+      for (const m of rest.matchAll(/.{0,30}\bMEMPOOL_BASE_URL\b.{0,30}/gu)) {
+        offenders.push(`${relative(REPO_ROOT, file)}: ${m[0].trim()}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it('the regtest preset of the network form takes the built-in regtest network, not a test network', () => {
+    const src = read(
+      join(EXTENSION_ROOT, 'src/app/pages/network/components/network-form-fields.tsx')
+    ).replace(/^\s*(?:\{\s*)?\/\*[\s\S]*?\*\/(?:\s*\})?/gm, '');
+    expect(src).toMatch(
+      /case 'regtest':\s*setStacksUrl\([^)]*\);\s*setBitcoinUrl\(\s*defaultNetworksKeyedById\[WalletDefaultNetworkConfigurationIds\.regtest\]\s*\.chain\s*\.bitcoin\s*\.bitcoinUrl\s*\);/u
+    );
   });
 
   it('the e2e fixture fails a test whose run hit the guard, in a page or the service worker', () => {
