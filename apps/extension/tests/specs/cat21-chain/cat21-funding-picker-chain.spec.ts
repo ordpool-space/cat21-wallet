@@ -13,7 +13,7 @@ import {
   feeSatsAtRate,
   formatRunePile,
 } from 'ordpool-sdk/core';
-import { ORD_STOCK_URL, fundCommonSats, seedDirtyCoin, seedRuneCoin } from 'ordpool-sdk/e2e';
+import { ORD_STOCK_URL, seedDirtyCoin, seedRuneCoin } from 'ordpool-sdk/e2e';
 
 import { test } from '../../fixtures/fixtures';
 import {
@@ -25,7 +25,7 @@ import {
 import {
   approveUntilBroadcast,
   fundAddress,
-  getAddressUtxos,
+  fundCleanCoin,
   getEsploraTx,
   installRegtestRoutes,
   mine,
@@ -35,7 +35,6 @@ import {
   stashCat21Request,
   switchToRegtestNetwork,
   waitElectrsSynced,
-  waitOutpointClassifiedClean,
   waitOutpointClassifiedDirty,
   waitOutputIndexed,
 } from './regtest-harness';
@@ -82,26 +81,6 @@ async function openMintDialog(
     `chrome-extension://${extensionId}/action-popup.html#/cat21-mint-confirm?cat21RequestId=${requestId}`
   );
   await page.getByTestId('cat21-confirmation-approve').waitFor({ state: 'visible' });
-}
-
-/**
- * Fund the address with one coin on common sats, wait until electrs and ord
- * have indexed it clean. A regtest coinbase's first sat is uncommon, and a
- * plain send can drop it onto the payment output; the SDK's `fundCommonSats`
- * puts the change first, so that sat stays in the change.
- */
-async function fundCleanCoin(address: string, amountBtc: number): Promise<string> {
-  const before = new Set((await getAddressUtxos(address)).map(u => `${u.txid}:${u.vout}`));
-  await fundCommonSats(address, amountBtc);
-  const sats = Math.round(amountBtc * 1e8);
-  const coin = (await getAddressUtxos(address)).find(
-    u => u.value === sats && !before.has(`${u.txid}:${u.vout}`)
-  );
-  if (!coin) throw new Error(`fundCleanCoin: no new ${sats}-sat coin at ${address}`);
-  const outpoint = `${coin.txid}:${coin.vout}`;
-  await waitOutputIndexed(coin.txid, coin.vout);
-  await waitOutpointClassifiedClean(outpoint);
-  return outpoint;
 }
 
 /**
@@ -182,8 +161,8 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     const recipient = await readReceiveAddress(page, extensionId, 'btc-taproot');
 
     // Two clean coins that both cover a mint. Best fit recommends the smaller.
-    const small = await fundCleanCoin(fundingAddress, 0.0003);
-    const large = await fundCleanCoin(fundingAddress, 0.001);
+    const small = (await fundCleanCoin(fundingAddress, 0.0003)).outpoint;
+    const large = (await fundCleanCoin(fundingAddress, 0.001)).outpoint;
 
     await openMintDialog(page, extensionId, recipient);
 
@@ -326,7 +305,7 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     // One sat short of the cat plus that fee: no change output fits, so the
     // fee takes the whole remainder, more than the rate asks for.
     const tightSats = CAT21_POSTAGE_SATS + roomyFee - 1;
-    const tight = await fundCleanCoin(fundingAddress, tightSats / 1e8);
+    const tight = (await fundCleanCoin(fundingAddress, tightSats / 1e8)).outpoint;
     await openMintDialog(page, extensionId, recipient);
     await openCoinList(page);
     await pickerRow(page, tight).getByTestId('cat21-funding-picker-pick').click();
@@ -374,7 +353,7 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     const recipient = await readReceiveAddress(page, extensionId, 'btc-taproot');
 
     // The first dialog reads (and caches) a set of one coin.
-    const first = await fundCleanCoin(fundingAddress, 0.0003);
+    const first = (await fundCleanCoin(fundingAddress, 0.0003)).outpoint;
     await openMintDialog(page, extensionId, recipient);
     await openCoinList(page);
     await expect(page.getByTestId('cat21-funding-picker-row')).toHaveCount(1);
@@ -415,8 +394,8 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     const fundingAddress = await readReceiveAddress(page, extensionId, 'btc');
     const recipient = await readReceiveAddress(page, extensionId, 'btc-taproot');
     // Two clean coins that both cover a mint; best fit recommends the smaller.
-    const small = await fundCleanCoin(fundingAddress, 0.0003);
-    const large = await fundCleanCoin(fundingAddress, 0.001);
+    const small = (await fundCleanCoin(fundingAddress, 0.0003)).outpoint;
+    const large = (await fundCleanCoin(fundingAddress, 0.001)).outpoint;
 
     // Dialog B previews the small coin and waits.
     const second = await context.newPage();
@@ -458,7 +437,7 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     const fundingAddress = await readReceiveAddress(page, extensionId, 'btc');
     const recipient = await readReceiveAddress(page, extensionId, 'btc-taproot');
 
-    const clean = await fundCleanCoin(fundingAddress, 0.001);
+    const clean = (await fundCleanCoin(fundingAddress, 0.001)).outpoint;
     // A smaller coin carrying a rare sat: the clean coin is still recommended,
     // and the picker lists the rare-sat coin with what it carries.
     const dirty = await seedDirtyCoin({
@@ -520,7 +499,7 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     const fundingAddress = await readReceiveAddress(page, extensionId, 'btc');
     const recipient = await readReceiveAddress(page, extensionId, 'btc-taproot');
 
-    const clean = await fundCleanCoin(fundingAddress, 0.001);
+    const clean = (await fundCleanCoin(fundingAddress, 0.001)).outpoint;
     // A real etched rune on a smaller funding coin: the clean coin stays the
     // recommendation, the rune coin is listed with its balance.
     // 999.5 of the 1000.00 premine, so the pile shows a fractional digit.

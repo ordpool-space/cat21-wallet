@@ -5,7 +5,7 @@ import { type DirtyCoinAsset, seedDirtyCoin } from 'ordpool-sdk/e2e';
 
 import { test } from '../../fixtures/fixtures';
 import {
-  fundAddress,
+  fundCleanCoin,
   getEsploraTx,
   installRegtestRoutes,
   mine,
@@ -101,7 +101,10 @@ test.describe('CAT-21 four-class dirty-coin funding safety (Path 3 autonomous, r
       const recipientAddress = await readReceiveAddress(page, extensionId, 'btc-taproot');
 
       // Clean coin, well above the mint's funding need.
-      const cleanTxid = fundAddress(fundingAddress, CLEAN_FUNDING_BTC);
+      const { txid: cleanTxid, vout: cleanVout } = await fundCleanCoin(
+        fundingAddress,
+        CLEAN_FUNDING_BTC
+      );
       // Dirty coin: a real, indexed asset on the SAME native-segwit funding
       // address, below the clean coin — the coin best-fit would pick.
       const dirty = await seedDirtyCoin({
@@ -122,10 +125,6 @@ test.describe('CAT-21 four-class dirty-coin funding safety (Path 3 autonomous, r
       mine(3);
 
       await waitElectrsSynced();
-      const cleanTx = await getEsploraTx(cleanTxid);
-      const cleanVout = cleanTx.vout.findIndex(o => o.scriptpubkey_address === fundingAddress);
-      expect(cleanVout).toBeGreaterThanOrEqual(0);
-      await waitOutputIndexed(cleanTxid, cleanVout);
       await waitOutputIndexed(dirty.txid, dirty.vout);
       // Precondition: the guard's own merged classify sees the asset before the
       // mint runs, so a slow ord-stock read can't let a genuinely dirty coin

@@ -18,6 +18,7 @@ import {
 } from './cost-line-expect';
 import {
   fundAddress,
+  fundCleanCoin,
   getCatIdAtOutput,
   getCatNumber,
   getEsploraTx,
@@ -30,7 +31,6 @@ import {
   stashCat21Request,
   switchToRegtestNetwork,
   waitElectrsSynced,
-  waitOutpointClassifiedClean,
   waitOutpointClassifiedDirty,
   waitOutputIndexed,
 } from './regtest-harness';
@@ -376,15 +376,7 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     );
     // A clean coin and a rare-sat coin both cover: no notice, two picker rows.
     await seedRareSatCoin(fundingAddress);
-    const cleanTxid = fundAddress(fundingAddress, 0.001);
-    mine(1);
-    await waitElectrsSynced();
-    const cleanVout = (await getEsploraTx(cleanTxid)).vout.findIndex(
-      o => o.scriptpubkey_address === fundingAddress
-    );
-    expect(cleanVout).toBeGreaterThanOrEqual(0);
-    await waitOutputIndexed(cleanTxid, cleanVout);
-    await waitOutpointClassifiedClean(`${cleanTxid}:${cleanVout}`);
+    await fundCleanCoin(fundingAddress, 0.001);
     const { transfer, buy } = await catsToTradeFrom(ordinalsAddress);
 
     await openDialog(page, extensionId, 'cat21-transfer-confirm', transfer);

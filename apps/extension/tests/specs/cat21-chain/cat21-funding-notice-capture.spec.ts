@@ -10,8 +10,7 @@ import { seedDirtyCoin } from 'ordpool-sdk/e2e';
 import { test } from '../../fixtures/fixtures';
 import { expectCostLine, expectIdentifierFace, renderedFontsOf } from './cost-line-expect';
 import {
-  fundAddress,
-  getEsploraTx,
+  fundCleanCoin,
   installRegtestRoutes,
   mine,
   newCapture,
@@ -84,16 +83,10 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
     const fundingAddress = await readReceiveAddress(page, extensionId, 'btc');
     const recipient = await readReceiveAddress(page, extensionId, 'btc-taproot');
 
-    const cleanTxid = fundAddress(fundingAddress, CLEAN_FUNDING_BTC);
-    mine(3);
-    await waitElectrsSynced();
-    const cleanTx = await getEsploraTx(cleanTxid);
-    const cleanVout = cleanTx.vout.findIndex(o => o.scriptpubkey_address === fundingAddress);
-    expect(cleanVout).toBeGreaterThanOrEqual(0);
-    await waitOutputIndexed(cleanTxid, cleanVout);
+    const clean = await fundCleanCoin(fundingAddress, CLEAN_FUNDING_BTC);
     // The preview reads `ready` only once ord has indexed the coin as clean;
     // wait for that so the popup does not race an unindexed read into a block.
-    await waitOutpointClassifiedClean(`${cleanTxid}:${cleanVout}`);
+    await waitOutpointClassifiedClean(clean.outpoint);
 
     await openMintDialog(page, extensionId, recipient);
 

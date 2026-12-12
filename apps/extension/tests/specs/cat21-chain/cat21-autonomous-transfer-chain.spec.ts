@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 
 import { test } from '../../fixtures/fixtures';
 import {
-  fundAddress,
+  fundCleanCoin,
   getCatIdAtOutput,
   getEsploraTx,
   installRegtestRoutes,
@@ -16,7 +16,6 @@ import {
   switchToRegtestNetwork,
   waitElectrsSynced,
   waitForCatAtOutput,
-  waitOutputIndexed,
 } from './regtest-harness';
 
 /**
@@ -64,13 +63,10 @@ test.describe('CAT-21 autonomous transfer (Path 3 / NMH, regtest chain truth)', 
     const ordinalsAddress = await readReceiveAddress(page, extensionId, 'btc-taproot');
 
     // Fund the fee source and mint a wallet-owned cat.
-    const fundingTxid = fundAddress(fundingAddress, 0.001);
+    // The autonomous guard refuses a dirty coin, so this one is funded clean.
+    await fundCleanCoin(fundingAddress, 0.001);
     const catMintTxid = mintCatViaRawTx(ordinalsAddress);
     await waitElectrsSynced();
-    const fundingTx = await getEsploraTx(fundingTxid);
-    const fundingVout = fundingTx.vout.findIndex(o => o.scriptpubkey_address === fundingAddress);
-    expect(fundingVout).toBeGreaterThanOrEqual(0);
-    await waitOutputIndexed(fundingTxid, fundingVout);
     const catId = await getCatIdAtOutput(catMintTxid, 0);
     expect(catId).toMatch(/^[0-9a-f]{64}i\d+$/);
 

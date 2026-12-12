@@ -5,10 +5,9 @@ import * as btc from '@scure/btc-signer';
 import { test } from '../../fixtures/fixtures';
 import {
   captureCat21Result,
-  fundAddress,
+  fundCleanCoin,
   getCatIdAtOutput,
   getCatNumber,
-  getEsploraTx,
   installRegtestRoutes,
   mintCatViaRawTx,
   newCapture,
@@ -19,7 +18,6 @@ import {
   switchToRegtestNetwork,
   waitElectrsSynced,
   waitForBackendBids,
-  waitOutputIndexed,
 } from './regtest-harness';
 
 // An autonomous buy commits bidSats, so — unlike accept-offer, where the seller
@@ -87,18 +85,13 @@ test.describe('CAT-21 autonomous buy (Path 3 / NMH, regtest chain truth)', () =>
     const buyerOrdinalsAddress = await readReceiveAddress(page, extensionId, 'btc-taproot');
 
     // Fund the buyer (the wallet). Mint a cat owned by a SELLER (non-wallet).
-    const fundingTxid = fundAddress(buyerFundingAddress, 0.001);
+    // The autonomous guard refuses a dirty coin, so this one is funded clean.
+    await fundCleanCoin(buyerFundingAddress, 0.001);
     const sellerCatAddress = newRegtestAddress('bech32m');
     const sellerPaymentAddress = newRegtestAddress('bech32');
     const catMintTxid = mintCatViaRawTx(sellerCatAddress);
 
     await waitElectrsSynced();
-    const fundingTx = await getEsploraTx(fundingTxid);
-    const fundingVout = fundingTx.vout.findIndex(
-      o => o.scriptpubkey_address === buyerFundingAddress
-    );
-    expect(fundingVout).toBeGreaterThanOrEqual(0);
-    await waitOutputIndexed(fundingTxid, fundingVout);
     const catId = await getCatIdAtOutput(catMintTxid, 0);
     const catNumber = await getCatNumber(catId);
 

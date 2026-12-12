@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 
 import { test } from '../../fixtures/fixtures';
 import {
-  fundAddress,
+  fundCleanCoin,
   getCatIdAtOutput,
   getEsploraTx,
   installRegtestRoutes,
@@ -69,16 +69,12 @@ test.describe('CAT-21 dirty-coin funding safety (Path 3 autonomous, regtest)', (
     const recipientAddress = await readReceiveAddress(page, extensionId, 'btc-taproot');
 
     // Clean coin, well above the mint's funding need.
-    const cleanTxid = fundAddress(fundingAddress, CLEAN_FUNDING_BTC);
+    await fundCleanCoin(fundingAddress, CLEAN_FUNDING_BTC);
     // Dirty coin: a real cat (nLockTime=21) on the SAME native-segwit funding
     // address, at the smallest covering value — the coin best-fit would pick.
     const dirtyCatTxid = mintCatViaRawTx(fundingAddress, DIRTY_CAT_SATS / 100_000_000);
 
     await waitElectrsSynced();
-    const cleanTx = await getEsploraTx(cleanTxid);
-    const cleanVout = cleanTx.vout.findIndex(o => o.scriptpubkey_address === fundingAddress);
-    expect(cleanVout).toBeGreaterThanOrEqual(0);
-    await waitOutputIndexed(cleanTxid, cleanVout);
     // Confirm the dirty coin is genuinely a cat (so classify will flag it) and is
     // the smallest covering candidate.
     const dirtyCatId = await getCatIdAtOutput(dirtyCatTxid, 0);

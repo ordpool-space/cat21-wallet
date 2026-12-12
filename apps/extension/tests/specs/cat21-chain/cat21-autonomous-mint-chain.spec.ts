@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 
 import { test } from '../../fixtures/fixtures';
 import {
-  fundAddress,
+  fundCleanCoin,
   getEsploraTx,
   installRegtestRoutes,
   mine,
@@ -13,7 +13,6 @@ import {
   switchToRegtestNetwork,
   waitElectrsSynced,
   waitForCatAtOutput,
-  waitOutputIndexed,
 } from './regtest-harness';
 
 /**
@@ -56,12 +55,9 @@ test.describe('CAT-21 autonomous mint (Path 3 / NMH, regtest chain truth)', () =
     const recipientAddress = await readReceiveAddress(page, extensionId, 'btc-taproot');
 
     // Fund + wait for the funding output to be indexed (mint content-scan).
-    const fundingTxid = fundAddress(fundingAddress, 0.001);
+    // The autonomous guard refuses a dirty coin, so this one is funded clean.
+    await fundCleanCoin(fundingAddress, 0.001);
     await waitElectrsSynced();
-    const fundingTx = await getEsploraTx(fundingTxid);
-    const fundingVout = fundingTx.vout.findIndex(o => o.scriptpubkey_address === fundingAddress);
-    expect(fundingVout).toBeGreaterThanOrEqual(0);
-    await waitOutputIndexed(fundingTxid, fundingVout);
 
     // Enable agent mode with the default permissive policy (enabled=true;
     // per-action cap 10000 > the 546-sat mint; fee cap 50 > 5). Just save the

@@ -2,7 +2,7 @@ import { type BrowserContext, type Page, type Route, expect } from '@playwright/
 import { getTestSoftwareAccountDefaultWalletState } from '@tests/page-object-models/onboarding.page';
 import { execFileSync } from 'node:child_process';
 import { classifyOutpoint, preciseFeesFixture } from 'ordpool-sdk/core';
-import { waitForElectrsBlock } from 'ordpool-sdk/e2e';
+import { fundCommonSats, waitForElectrsBlock, waitForUtxoMatching } from 'ordpool-sdk/e2e';
 
 /**
  * A route can fire while the context is being torn down: the test body finished,
@@ -606,6 +606,34 @@ export async function waitOutpointClassifiedClean(
     }
     await sleep(400);
   }
+}
+
+/**
+ * Fund the address with one coin on common sats and wait until electrs and ord
+ * have indexed it clean; returns the coin's txid, vout and outpoint. A plain
+ * `sendtoaddress` from the miner wallet can drop a coinbase's first sat (an
+ * uncommon sat) or a cat a spec sent to a miner address onto the payment
+ * output, which then reads dirty. The SDK's `fundCommonSats` sends from its own
+ * wallet with the change first, so the input's first sats stay in the change.
+ */
+export async function fundCleanCoin(
+  address: string,
+  amountBtc: number
+): Promise<{ txid: string; vout: number; outpoint: string }> {
+  const before = new Set((await getAddressUtxos(address)).map(u => `${u.txid}:${u.vout}`));
+  await fundCommonSats(address, amountBtc);
+  const sats = Math.round(amountBtc * 1e8);
+  // An older coin of the same value satisfies fundCommonSats' own wait, so poll
+  // until the new one is in electrs' address index.
+  const coin = await waitForUtxoMatching(
+    address,
+    u => u.value === sats && !before.has(`${u.txid}:${u.vout}`),
+    `a new ${sats}-sat coin`
+  );
+  const outpoint = `${coin.txid}:${coin.vout}`;
+  await waitOutputIndexed(coin.txid, coin.vout);
+  await waitOutpointClassifiedClean(outpoint);
+  return { txid: coin.txid, vout: coin.vout, outpoint };
 }
 
 /**
