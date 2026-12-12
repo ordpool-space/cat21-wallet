@@ -1,0 +1,266 @@
+/**
+ * The agent's spend ledger: what each account spent on the current UTC day,
+ * which the daily cap (HARD RULE #12) is checked against (B-31, plan "The
+ * background runs the agent, without a popup").
+ *
+ * It lives in its own key, `chrome.storage.local['cat21:spend-ledger']`, with
+ * the service worker as its only writer: one ledger instance, created by the
+ * background (pinned by the architecture spec). The popup persists its whole
+ * redux root at every change, so a total kept there would be overwritten by any
+ * open popup with its older copy; the popup books through the service worker
+ * and only reads. Sign-out (`clearChromeStorage`) removes every other key and
+ * never writes this one.
+ *
+ * The API can only add: `book` and `bookIfAllowed` take a whole number of sats
+ * above zero and at most the 21 million bitcoin there can be; nothing lowers,
+ * resets or sets a total. A new UTC day starts at zero; the day only moves
+ * forward, so a clock set back keeps the stored day and its total. A clock that
+ * ran ahead and is corrected keeps that later day, and every booking until then
+ * counts against it: spending stops early, never late. Bookings run one at a
+ * time: `bookIfAllowed` reads the total, asks the caller's check, books, writes
+ * and reads the write back, all before the caller signs. A write that fails or
+ * does not read back as booked refuses (`persist-failed`), and a stored ledger
+ * of the wrong shape refuses (`read-failed`) instead of being read as empty:
+ * nothing is signed on a total that is not stored as booked. A ledger of the
+ * wrong shape keeps agent spending stopped until someone looks at it: the
+ * remedy is removing the extension (sign-out keeps the ledger), never a reset
+ * from inside it.
+ *
+ * Residual risk, accepted: `chrome.storage.local` is writable from every
+ * extension context, content scripts included, so a defect in one could
+ * overwrite the ledger; web pages cannot reach it. `chrome.storage.session`
+ * would keep content scripts out but loses its entries when the browser
+ * restarts, which would reset the cap. The architecture spec pins that no
+ * content-script or inpage module names the ledger key.
+ *
+ * Carry-over: while the ledger is absent, its first read takes, per account,
+ * the popup's `agentPolicy.spentToday` of today (or of a later day the clock
+ * already passed), and records that it carried over.
+ */
+import { SPEND_LEDGER_KEY } from '@shared/storage/spend-ledger-key';
+
+const ROOT_KEY = 'persist:root';
+/** 21 million bitcoin in sats: no booking or total can exceed what exists. */
+const MAX_MONEY_SATS = 2_100_000_000_000_000;
+/** `<fingerprint hex>:<account index>`, as the agent policy keys accounts. */
+const ACCOUNT_ID = /^[0-9a-f]{8}:(0|[1-9]\d{0,8})$/u;
+
+type SpendLedgerFailure =
+  | 'invalid-amount'
+  | 'invalid-account'
+  | 'over-limit'
+  | 'persist-failed'
+  | 'read-failed';
+
+export class SpendLedgerError extends Error {
+  constructor(
+    public readonly reason: SpendLedgerFailure,
+    options?: { cause: unknown }
+  ) {
+    super(reason, options);
+    this.name = 'SpendLedgerError';
+  }
+}
+
+interface LedgerEntry {
+  dayKey: string;
+  sats: number;
+}
+
+interface StoredLedger {
+  accounts: Map<string, LedgerEntry>;
+}
+
+interface LocalAreaLike {
+  get(key: string): Promise<Record<string, unknown>>;
+  set(items: Record<string, unknown>): Promise<void>;
+}
+
+/** The UTC day of `now`, `YYYY-MM-DD`; the daily cap counts per UTC day. */
+export function utcDayKey(now: Date): string {
+  return now.toISOString().slice(0, 10);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isSats(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isSafeInteger(value) &&
+    value >= 0 &&
+    value <= MAX_MONEY_SATS
+  );
+}
+
+function isBooking(value: unknown): value is number {
+  return isSats(value) && value > 0;
+}
+
+function isEntry(value: unknown): value is LedgerEntry {
+  return (
+    isRecord(value) &&
+    typeof value.dayKey === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/u.test(value.dayKey) &&
+    isSats(value.sats)
+  );
+}
+
+/** The total of `entry` on `today`: a stored later day (clock set back) still counts. */
+function totalOn(entry: LedgerEntry | undefined, today: string): number {
+  if (!entry) return 0;
+  return entry.dayKey >= today ? entry.sats : 0;
+}
+
+function laterDay(a: string, b: string): string {
+  return a > b ? a : b;
+}
+
+export function createSpendLedger(deps: { local: LocalAreaLike; now(): Date }) {
+  let queue: Promise<unknown> = Promise.resolve();
+
+  /** Runs `step` after every earlier one; its result and failure go to its caller. */
+  function oneAtATime<T>(step: () => Promise<T>): Promise<T> {
+    const result = queue.then(step);
+    // The queue only orders the steps; each caller gets its own outcome.
+    queue = result.then(
+      () => undefined,
+      () => undefined
+    );
+    return result;
+  }
+
+  async function readKey(key: string): Promise<unknown> {
+    try {
+      return (await deps.local.get(key))[key];
+    } catch (cause) {
+      throw new SpendLedgerError('read-failed', { cause });
+    }
+  }
+
+  /** The stored ledger, `null` while absent; any other shape refuses. */
+  async function readStored(): Promise<StoredLedger | null> {
+    const stored = await readKey(SPEND_LEDGER_KEY);
+    if (stored === undefined) return null;
+    if (!isRecord(stored) || stored.carriedOver !== true || !isRecord(stored.accounts)) {
+      throw new SpendLedgerError('read-failed');
+    }
+    const accounts = new Map<string, LedgerEntry>();
+    for (const [accountId, entry] of Object.entries(stored.accounts)) {
+      if (!ACCOUNT_ID.test(accountId) || !isEntry(entry)) {
+        throw new SpendLedgerError('read-failed');
+      }
+      accounts.set(accountId, { dayKey: entry.dayKey, sats: entry.sats });
+    }
+    return { accounts };
+  }
+
+  /** Writes the ledger and checks, by value, that what is stored is what was booked. */
+  async function write(ledger: StoredLedger): Promise<void> {
+    try {
+      await deps.local.set({
+        [SPEND_LEDGER_KEY]: { carriedOver: true, accounts: Object.fromEntries(ledger.accounts) },
+      });
+    } catch (cause) {
+      throw new SpendLedgerError('persist-failed', { cause });
+    }
+    let stored: StoredLedger | null;
+    try {
+      stored = await readStored();
+    } catch (cause) {
+      throw new SpendLedgerError('persist-failed', { cause });
+    }
+    const same =
+      stored !== null &&
+      stored.accounts.size === ledger.accounts.size &&
+      [...ledger.accounts].every(([accountId, entry]) => {
+        const back = stored?.accounts.get(accountId);
+        return back?.dayKey === entry.dayKey && back.sats === entry.sats;
+      });
+    if (!same) throw new SpendLedgerError('persist-failed');
+  }
+
+  async function carryOver(today: string): Promise<StoredLedger> {
+    const root = await readKey(ROOT_KEY);
+    const policy = isRecord(root) ? root.agentPolicy : undefined;
+    const spent = isRecord(policy) ? policy.spentToday : undefined;
+    const accounts = new Map<string, LedgerEntry>();
+    if (isRecord(spent)) {
+      for (const [accountId, old] of Object.entries(spent)) {
+        if (!ACCOUNT_ID.test(accountId) || !isEntry(old) || old.dayKey < today) continue;
+        accounts.set(accountId, { dayKey: old.dayKey, sats: old.sats });
+      }
+    }
+    const ledger = { accounts };
+    await write(ledger);
+    return ledger;
+  }
+
+  async function read(today: string): Promise<StoredLedger> {
+    return (await readStored()) ?? carryOver(today);
+  }
+
+  async function addTo(
+    ledger: StoredLedger,
+    accountId: string,
+    sats: number,
+    today: string
+  ): Promise<number> {
+    const entry = ledger.accounts.get(accountId);
+    const total = totalOn(entry, today) + sats;
+    if (!isSats(total)) throw new SpendLedgerError('invalid-amount');
+    const accounts = new Map(ledger.accounts);
+    accounts.set(accountId, { dayKey: laterDay(entry?.dayKey ?? today, today), sats: total });
+    await write({ accounts });
+    return total;
+  }
+
+  return {
+    /** What `accountId` spent on the current UTC day. */
+    spentToday(accountId: string): Promise<number> {
+      if (!ACCOUNT_ID.test(accountId)) {
+        return Promise.reject(new SpendLedgerError('invalid-account'));
+      }
+      return oneAtATime(async () => {
+        const today = utcDayKey(deps.now());
+        return totalOn((await read(today)).accounts.get(accountId), today);
+      });
+    },
+
+    /** Adds `sats` to today's total of `accountId` and returns the new total. */
+    book(accountId: string, sats: unknown): Promise<number> {
+      if (!ACCOUNT_ID.test(accountId)) {
+        return Promise.reject(new SpendLedgerError('invalid-account'));
+      }
+      if (!isBooking(sats)) return Promise.reject(new SpendLedgerError('invalid-amount'));
+      return oneAtATime(async () => {
+        const today = utcDayKey(deps.now());
+        return addTo(await read(today), accountId, sats, today);
+      });
+    },
+
+    /**
+     * Books `sats` only if `allow(spentToday, sats)` says so, both in one step,
+     * so no other booking runs in between; refuses with `over-limit` otherwise.
+     */
+    bookIfAllowed(
+      accountId: string,
+      sats: unknown,
+      allow: (spentToday: number, sats: number) => boolean
+    ): Promise<number> {
+      if (!ACCOUNT_ID.test(accountId)) {
+        return Promise.reject(new SpendLedgerError('invalid-account'));
+      }
+      if (!isBooking(sats)) return Promise.reject(new SpendLedgerError('invalid-amount'));
+      return oneAtATime(async () => {
+        const today = utcDayKey(deps.now());
+        const ledger = await read(today);
+        if (!allow(totalOn(ledger.accounts.get(accountId), today), sats)) {
+          throw new SpendLedgerError('over-limit');
+        }
+        return addTo(ledger, accountId, sats, today);
+      });
+    },
+  };
+}

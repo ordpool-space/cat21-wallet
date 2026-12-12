@@ -2285,3 +2285,55 @@ describe('B-31: key access is the one place in the background that reaches the s
     expect(calling).toEqual([]);
   });
 });
+
+describe('B-31: the spend ledger has one writer, the service worker', () => {
+  const SRC = join(EXTENSION_ROOT, 'src');
+  const files = findFiles([SRC], SOURCE_EXTS).filter(f => !/\.spec\.tsx?$/u.test(f));
+  function rel(f: string) {
+    return relative(SRC, f);
+  }
+
+  it('no content-script or inpage module names the ledger or its key', () => {
+    const contentScriptFiles = files.filter(
+      f => rel(f).startsWith('content-scripts/') || rel(f).startsWith('inpage/')
+    );
+    const naming = contentScriptFiles
+      .filter(f => /cat21:spend-ledger|spend-ledger/u.test(liveCode(read(f))))
+      .map(rel);
+    expect(contentScriptFiles.length).toBeGreaterThan(0);
+    expect(naming).toEqual([]);
+  });
+
+  it('no popup module imports the ledger: the popup books through the service worker', () => {
+    const importing = files
+      .filter(f => rel(f).startsWith('app/'))
+      .filter(f => /['"][^'"]*\/spend-ledger['"]/u.test(liveCode(read(f))))
+      .map(rel);
+    expect(importing).toEqual([]);
+  });
+
+  it('createSpendLedger is called at most once, at the top level of a background module, so all bookings share one queue', () => {
+    const calls = files
+      .filter(f => rel(f) !== 'background/cat21/spend-ledger.ts')
+      .flatMap(f =>
+        liveCode(read(f))
+          .split('\n')
+          .filter(line => /\bcreateSpendLedger\(/u.test(line))
+          .map(line => ({ file: rel(f), line }))
+      );
+    expect(calls.length).toBeLessThanOrEqual(1);
+    for (const call of calls) {
+      expect(call.file.startsWith('background/')).toBe(true);
+      expect(call.line).toMatch(/^(export )?const \w+ = createSpendLedger\(/u);
+    }
+  });
+
+  it('outside the ledger, only sign-out names its key, and it never writes it', () => {
+    const naming = files
+      .filter(f => !rel(f).startsWith('background/cat21/spend-ledger'))
+      .filter(f => /\bSPEND_LEDGER_KEY\b|cat21:spend-ledger/u.test(liveCode(read(f))))
+      .map(rel)
+      .filter(f => f !== 'shared/storage/spend-ledger-key.ts');
+    expect(naming).toEqual(['shared/storage/redux-persist.ts']);
+  });
+});

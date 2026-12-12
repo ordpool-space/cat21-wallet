@@ -5,7 +5,8 @@ import { getHiroApiRateLimiter } from '@leather.io/query';
 
 import { logger } from '@shared/logger';
 import { getLogsFromBrowserStorage } from '@shared/logger-storage';
-import { persistConfig } from '@shared/storage/redux-persist';
+// HACK -- Cat21: clearChromeStorage keeps the agent's spend ledger.
+import { clearChromeStorage, persistConfig } from '@shared/storage/redux-persist';
 
 import { queryClient } from './common/persistence';
 import { store } from './store';
@@ -54,7 +55,10 @@ const debug = {
     queryClient.clear();
   },
   clearChromeStorage() {
+    /* HACK -- Cat21: keeps the agent's spend ledger, as sign-out does. Upstream:
     void chrome.storage.local.clear();
+    */
+    void clearChromeStorage();
     void chrome.storage.session.clear();
   },
   /* HACK -- Cat21: turns notifications off and keeps them off for the life of

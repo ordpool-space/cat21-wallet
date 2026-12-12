@@ -12,6 +12,9 @@ describe('key access', () => {
 });
 
 describe('the autonomous signer', () => {
+  it.todo('passes key access only the explicit input indexes of the validated plan, never all');
+  it.todo('refuses an accept_bid PSBT that names another wallet input before key access is called');
+  it.todo('types its own errors; no seed or key in any error text');
   it.todo(
     'decrypts only after NMH origin, active agent mode, policy and limits pass and the wallet is unlocked'
   );
@@ -38,6 +41,9 @@ describe('nothing outside the NMH port reaches it', () => {
 });
 
 describe('the read API', () => {
+  it.todo(
+    'the cost of one read (seed decryption plus PBKDF2) is measured, and a per-connection rate limit holds if needed'
+  );
   it.todo('answers with the same UtxosService and cat protection as the popup');
   it.todo('never reports a cat UTXO as available');
 });
