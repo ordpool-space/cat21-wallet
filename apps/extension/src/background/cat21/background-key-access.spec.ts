@@ -1,23 +1,14 @@
 import { describe, it } from 'vitest';
 
 // Spec stubs for B-31 (docs/plans/2026-12-12-001-feat-b31-agent-trading-plan.md,
-// "The background runs the agent, without a popup"): key access, the autonomous
-// signer and the read API run in the background. That the agent surface starts in
-// the real extension is proven by tests/specs/cat21/native-host-boot.spec.ts,
-// init-background-services.spec.ts and decode-wallet-probe-state.spec.ts.
+// "The background runs the agent, without a popup"): the autonomous signer and the
+// read API in the background. Proven elsewhere: the agent surface starts in the real
+// extension (tests/specs/cat21/native-host-boot.spec.ts, init-background-services.spec.ts,
+// decode-wallet-probe-state.spec.ts); key access (key-access.spec.ts and the
+// "key access is the one place" block of architecture.spec.ts).
 
 describe('key access', () => {
-  it.todo('is the only background module that reads the value of encryptionKey');
-  it.todo('the seed decryption is imported only by the popup session restore and key access');
   it.todo('serves a read tool only after the call is proven to come from the NMH port');
-  it.todo(
-    'hands a read tool only public values: addresses, descriptors without private parts, balances'
-  );
-  it.todo('keeps no account, key, seed or descriptor after the call, in module state or a closure');
-  it.todo('overwrites key bytes with fill(0) after use where the SDK allows');
-  it.todo('turns SDK and decryption errors into typed errors without their raw text');
-  it.todo('answers locked while chrome.storage.session holds no encryptionKey');
-  it.todo('leaves chrome.storage.session at its default access level, trusted contexts');
 });
 
 describe('the autonomous signer', () => {
@@ -35,7 +26,6 @@ describe('the autonomous signer', () => {
     'opens no window in autonomous mode: chrome.windows.create and tabs.create are not called'
   );
   it.todo('the manual mode over MCP still opens the confirm dialog');
-  it.todo('refuses a Ledger account with a typed error');
   it.todo('no error text and no log line contains a seed or a key');
 });
 

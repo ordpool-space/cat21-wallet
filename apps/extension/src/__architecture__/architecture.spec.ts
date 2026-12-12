@@ -2231,3 +2231,57 @@ describe('CLAUDE.md still pins the rules these specs encode', () => {
     expect(claude).toMatch(/cat21_accept_offer/);
   });
 });
+
+describe('B-31: key access is the one place in the background that reaches the seed', () => {
+  const SRC = join(EXTENSION_ROOT, 'src');
+  const files = findFiles([SRC], SOURCE_EXTS).filter(f => !/\.spec\.tsx?$/u.test(f));
+  function rel(f: string) {
+    return relative(SRC, f);
+  }
+  // The seed decryption, under its own name or an alias.
+  const DECRYPTION =
+    /import\s*\{[^}]*\bdecryptMnemonic\b[^}]*\}\s*from '(?:@stacks\/encryption|@shared\/crypto\/mnemonic-encryption)'/u;
+
+  it('only these modules import the seed decryption: the popup unlock and session restore, and key access', () => {
+    const importers = files
+      .filter(f => DECRYPTION.test(liveCode(read(f))))
+      .map(rel)
+      .sort();
+    expect(importers).toEqual([
+      'app/store/session-restore.ts',
+      'app/store/software-keys/software-key.actions.ts',
+      'background/cat21/key-access.ts',
+      'shared/crypto/mnemonic-encryption.ts',
+    ]);
+  });
+
+  it('no background module but key access loads @stacks/encryption, in any import form', () => {
+    const loading = files
+      .filter(f => rel(f).startsWith('background/'))
+      .filter(f =>
+        /(?:from|import\(|require\()\s*['"]@stacks\/encryption['"]/u.test(liveCode(read(f)))
+      )
+      .map(rel);
+    expect(loading).toEqual(['background/cat21/key-access.ts']);
+  });
+
+  it('no background module but key access names the session key', () => {
+    const naming = files
+      .filter(f => rel(f).startsWith('background/'))
+      .filter(f => liveCode(read(f)).includes('encryptionKey'))
+      .map(rel);
+    expect(naming).toEqual(['background/cat21/key-access.ts']);
+  });
+
+  it('key access is imported by no module yet: the autonomous signer and the read API are its only callers to come', () => {
+    const importers = files
+      .filter(f => /['"][^'"]*\/key-access['"]/u.test(liveCode(read(f))))
+      .map(rel);
+    expect(importers).toEqual([]);
+  });
+
+  it('chrome.storage.session keeps its default access level (trusted contexts): nothing calls setAccessLevel', () => {
+    const calling = files.filter(f => liveCode(read(f)).includes('setAccessLevel')).map(rel);
+    expect(calling).toEqual([]);
+  });
+});
