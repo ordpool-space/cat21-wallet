@@ -59,6 +59,7 @@ function passthroughDecode(raw: unknown) {
   if (typeof raw !== 'string') {
     return {
       network: 'mainnet' as const,
+      bitcoinNetwork: null,
       accountId: '',
       activeAccountAddress: undefined,
       agentModeEnabled: false,
@@ -66,6 +67,7 @@ function passthroughDecode(raw: unknown) {
   }
   return JSON.parse(raw) as {
     network: 'mainnet' | 'testnet';
+    bitcoinNetwork: null;
     accountId: string;
     activeAccountAddress: string | undefined;
     agentModeEnabled: boolean;
@@ -81,6 +83,7 @@ describe('makeBackgroundProbeStateCache', () => {
     });
     expect(cache.read()).toEqual({
       network: 'mainnet',
+      bitcoinNetwork: null,
       accountId: '',
       activeAccountAddress: undefined,
       agentModeEnabled: false,
@@ -158,5 +161,29 @@ describe('makeBackgroundProbeStateCache', () => {
     });
     await cache.bootstrap();
     expect(cache.read().accountId).toBe('fp:1');
+  });
+});
+
+describe('makeBackgroundProbeStateCache subscribe', () => {
+  it('calls a subscriber after every update until it unsubscribes', async () => {
+    const onChanged = makeFakeOnChanged();
+    const cache = makeBackgroundProbeStateCache({
+      storage: makeFakeStorage({ 'persist:root': sampleEncoded }),
+      onChanged,
+      decode: passthroughDecode,
+    });
+    const calls: string[] = [];
+    const unsubscribe = cache.subscribe(() => calls.push(cache.read().accountId));
+    await cache.bootstrap();
+    onChanged.fire(
+      { 'persist:root': { newValue: JSON.stringify({ accountId: 'fp:2' }) } },
+      'local'
+    );
+    unsubscribe();
+    onChanged.fire(
+      { 'persist:root': { newValue: JSON.stringify({ accountId: 'fp:3' }) } },
+      'local'
+    );
+    expect(calls).toEqual(['fp:1', 'fp:2']);
   });
 });

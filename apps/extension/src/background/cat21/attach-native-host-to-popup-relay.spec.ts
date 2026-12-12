@@ -6,6 +6,9 @@ import { attachNativeHostToPopupRelay } from './attach-native-host-to-popup-rela
 import { type SessionStorageLike } from './popup-bridge';
 import type { Cat21BuyIntent, Cat21MintIntent } from './types';
 
+/** No readable network, so no hello: the relay's other behaviour, unchanged. */
+const NO_HELLO = { readNetwork: () => null, subscribe: () => () => undefined };
+
 function makeFakePort() {
   const listeners: ((msg: unknown) => void)[] = [];
   const postMessage = vi.fn();
@@ -118,6 +121,7 @@ describe('attachNativeHostToPopupRelay', () => {
     const openedRoutes: RouteUrls[] = [];
 
     attachNativeHostToPopupRelay({
+      hello: NO_HELLO,
       port,
       storage,
       onMessage: bus.onMessage,
@@ -175,6 +179,7 @@ describe('attachNativeHostToPopupRelay', () => {
     const openedRoutes: RouteUrls[] = [];
 
     attachNativeHostToPopupRelay({
+      hello: NO_HELLO,
       port,
       storage,
       onMessage: bus.onMessage,
@@ -226,6 +231,7 @@ describe('attachNativeHostToPopupRelay', () => {
     const openedRequestIds: string[] = [];
 
     attachNativeHostToPopupRelay({
+      hello: NO_HELLO,
       port,
       storage,
       onMessage: bus.onMessage,
@@ -283,6 +289,7 @@ describe('attachNativeHostToPopupRelay', () => {
       const openedRequestIds: string[] = [];
 
       attachNativeHostToPopupRelay({
+        hello: NO_HELLO,
         port,
         storage,
         onMessage: bus.onMessage,
@@ -329,6 +336,7 @@ describe('attachNativeHostToPopupRelay', () => {
     const bus = makeFakeOnMessage();
 
     attachNativeHostToPopupRelay({
+      hello: NO_HELLO,
       port,
       storage,
       onMessage: bus.onMessage,
@@ -365,6 +373,7 @@ describe('attachNativeHostToPopupRelay', () => {
     const bus = makeFakeOnMessage();
 
     attachNativeHostToPopupRelay({
+      hello: NO_HELLO,
       port,
       storage,
       onMessage: bus.onMessage,
@@ -388,6 +397,7 @@ describe('attachNativeHostToPopupRelay', () => {
     let popupOpened = false;
 
     attachNativeHostToPopupRelay({
+      hello: NO_HELLO,
       port,
       storage,
       onMessage: bus.onMessage,
@@ -427,6 +437,7 @@ describe('attachNativeHostToPopupRelay', () => {
     const bus = makeFakeOnMessage();
 
     attachNativeHostToPopupRelay({
+      hello: NO_HELLO,
       port,
       storage,
       onMessage: bus.onMessage,
@@ -462,6 +473,7 @@ describe('attachNativeHostToPopupRelay', () => {
     const bus = makeFakeOnMessage();
 
     attachNativeHostToPopupRelay({
+      hello: NO_HELLO,
       port,
       storage,
       onMessage: bus.onMessage,
@@ -487,5 +499,82 @@ describe('attachNativeHostToPopupRelay', () => {
       id: 'probe-3',
       payload: { reachable: false, error: 'ECONNREFUSED' },
     });
+  });
+});
+
+describe('attachNativeHostToPopupRelay hello', () => {
+  function setup(initialNetwork: string | null) {
+    let network = initialNetwork;
+    const subscribers = new Set<() => void>();
+    const disconnectListeners: (() => void)[] = [];
+    const postMessage = vi.fn();
+    const port = {
+      postMessage,
+      onMessage: { addListener: vi.fn() },
+      onDisconnect: {
+        addListener(l: () => void) {
+          disconnectListeners.push(l);
+        },
+      },
+    };
+    attachNativeHostToPopupRelay({
+      hello: {
+        readNetwork: () => network,
+        subscribe(listener) {
+          subscribers.add(listener);
+          return () => subscribers.delete(listener);
+        },
+      },
+      port,
+      storage: makeFakeStorage(),
+      onMessage: makeFakeOnMessage().onMessage,
+      triggerPopupOpen: () => Promise.resolve(),
+      readOnlyProbes: throwingProbes(),
+      verifyResultBusSender: () => true,
+    });
+    return {
+      postMessage,
+      setNetwork(next: string | null) {
+        network = next;
+        for (const s of [...subscribers]) s();
+      },
+      disconnect() {
+        for (const l of disconnectListeners) l();
+      },
+      subscriberCount: () => subscribers.size,
+    };
+  }
+
+  it('sends hello with the protocol version and the network on connect', () => {
+    const { postMessage } = setup('regtest');
+    expect(postMessage.mock.calls).toEqual([
+      [{ type: 'hello', payload: { protocolVersion: 1, network: 'regtest' } }],
+    ]);
+  });
+
+  it('sends a fresh hello when the network changes, and none when it stays the same', () => {
+    const { postMessage, setNetwork } = setup('regtest');
+    setNetwork('regtest');
+    setNetwork('mainnet');
+    expect(postMessage.mock.calls).toEqual([
+      [{ type: 'hello', payload: { protocolVersion: 1, network: 'regtest' } }],
+      [{ type: 'hello', payload: { protocolVersion: 1, network: 'mainnet' } }],
+    ]);
+  });
+
+  it('sends no hello while the network is unreadable, and one as soon as it is known', () => {
+    const { postMessage, setNetwork } = setup(null);
+    expect(postMessage).not.toHaveBeenCalled();
+    setNetwork('signet');
+    expect(postMessage.mock.calls).toEqual([
+      [{ type: 'hello', payload: { protocolVersion: 1, network: 'signet' } }],
+    ]);
+  });
+
+  it('stops listening for network changes when the port disconnects', () => {
+    const { disconnect, subscriberCount } = setup('regtest');
+    expect(subscriberCount()).toBe(1);
+    disconnect();
+    expect(subscriberCount()).toBe(0);
   });
 });

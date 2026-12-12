@@ -40,6 +40,28 @@ interface NmhMessage<T = unknown> {
  */
 export const NMH_MAX_MESSAGE_BYTES = 1_000_000;
 
+/**
+ * The MCP revision this host speaks: the `initialize` handshake of
+ * 2025-11-25 `basic/lifecycle.md`, `ping` of `basic/utilities/ping.md`.
+ */
+export const MCP_PROTOCOL_VERSION = '2025-11-25';
+
+/**
+ * Version of our own wire contract between the extension and the host
+ * (`hello`, probes, mutating envelopes). The extension sends it in `hello` as
+ * `CAT21_NMH_PROTOCOL_VERSION`; a different value is refused, so a host and an
+ * extension from different releases never talk past each other.
+ */
+export const NMH_PROTOCOL_VERSION = 1;
+
+/** The Bitcoin networks a `hello` may name (`bitcoinNetworks` in `@leather.io/models`). */
+export const HELLO_NETWORKS = ['mainnet', 'testnet3', 'testnet4', 'regtest', 'signet'] as const;
+export type HelloNetwork = (typeof HELLO_NETWORKS)[number];
+
+/** The probe tools the extension answers inline, without a popup. */
+export const CAT21_PROBE_TOOLS = ['list_cats', 'cat21_ord_status'] as const;
+export type Cat21ProbeTool = (typeof CAT21_PROBE_TOOLS)[number];
+
 export function encodeNmhMessage(message: unknown): Buffer {
   const body = Buffer.from(JSON.stringify(message), 'utf8');
   if (body.byteLength > NMH_MAX_MESSAGE_BYTES) {

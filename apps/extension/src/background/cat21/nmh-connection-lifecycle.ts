@@ -17,16 +17,16 @@
  *      back; subsequent disconnects reset the backoff to the
  *      initial value.
  *
- * Why not auto-connect at boot in the background entrypoint? The
- * connectNative call fires onDisconnect almost immediately when
- * no host binary is installed, and we don't want a tight reconnect
- * loop in that case. The harness distinguishes "host installed but
- * crashed" (reconnect) from "host never installed"
- * (stop after first attempt's quick onDisconnect). The signal: if
- * the port disconnects within `INSTALL_DETECTION_MS`, we assume
- * the host isn't installed and stop reconnecting. The wallet's
- * settings UI offers a manual "install MCP host" walkthrough; an
- * explicit user action (re-clicking that) restarts the lifecycle.
+ * Why a harness instead of a bare connectNative at boot? The
+ * background entrypoint connects once at every service-worker start
+ * (`installCat21NmhAgent`), and connectNative fires onDisconnect
+ * almost immediately when no host binary is installed; we don't want
+ * a tight reconnect loop in that case. The harness distinguishes
+ * "host installed but crashed" (reconnect) from "host never
+ * installed" (stop after first attempt's quick onDisconnect). The
+ * signal: if the port disconnects within `INSTALL_DETECTION_MS`, we
+ * assume the host isn't installed and stop reconnecting until the
+ * next service-worker start or an explicit `ensureConnected()`.
  *
  * Everything is dependency-injected so specs can drive the FSM
  * without a real Chrome runtime. Production calls:

@@ -9,6 +9,7 @@
  * pulls out the four fields we surface to agents:
  *
  *   - `network`            → 'mainnet' | 'testnet'
+ *   - `bitcoinNetwork`     → the active configuration's Bitcoin network
  *   - `accountId`          → `<fingerprint>:<accountIndex>`
  *   - `activeAccountAddress` → native-segwit address at index 0
  *   - `agentModeEnabled`   → `policies[accountId].enabled` flag
@@ -56,9 +57,21 @@
  * cats right now" rather than "your wallet broke in a way that
  * looks like 'you have no cats'".
  */
+import {
+  type BitcoinNetwork,
+  bitcoinNetworks,
+  defaultCurrentNetwork,
+  defaultNetworksKeyedById,
+} from '@leather.io/models';
 
 interface BackgroundProbeState {
   network: 'mainnet' | 'testnet';
+  /**
+   * The Bitcoin network of the active network configuration, as the
+   * extension names it in its `hello` to the native host; `null` while it
+   * cannot be read.
+   */
+  bitcoinNetwork: BitcoinNetwork | null;
   accountId: string;
   activeAccountAddress: string | undefined;
   agentModeEnabled: boolean;
@@ -66,6 +79,7 @@ interface BackgroundProbeState {
 
 const DEFAULT_STATE: BackgroundProbeState = {
   network: 'mainnet',
+  bitcoinNetwork: null,
   accountId: '',
   activeAccountAddress: undefined,
   agentModeEnabled: false,
@@ -89,10 +103,12 @@ export function decodeWalletProbeState(raw: unknown): BackgroundProbeState {
   if (!isRecord(outer)) return DEFAULT_STATE;
 
   const network = decodeNetwork(outer.networks);
+  const bitcoinNetwork = decodeBitcoinNetwork(outer.networks);
   const { accountId, agentModeEnabled } = decodeAccountAndAgentMode(outer);
 
   return {
     network,
+    bitcoinNetwork,
     accountId,
     activeAccountAddress: undefined,
     agentModeEnabled,
@@ -115,6 +131,33 @@ function decodeNetwork(value: unknown): 'mainnet' | 'testnet' {
   // id collapses to 'testnet'.
   if (id == null) return DEFAULT_STATE.network;
   return id === 'mainnet' ? 'mainnet' : 'testnet';
+}
+
+/**
+ * The Bitcoin network behind `currentNetworkId`: a network the user added
+ * carries it in `entities[id].chain.bitcoin.bitcoinNetwork`, a built-in one in
+ * `defaultNetworksKeyedById`. The regtest harness, for one, runs on the
+ * built-in `sbtcDevenv` id, whose Bitcoin network is `regtest`. A missing
+ * `currentNetworkId` is the install default, mainnet. Anything unreadable is
+ * `null`.
+ */
+function decodeBitcoinNetwork(value: unknown): BitcoinNetwork | null {
+  const slice = parseInnerJson(value);
+  if (!isRecord(slice)) return null;
+  const id = slice.currentNetworkId;
+  if (id == null) return defaultCurrentNetwork.chain.bitcoin.bitcoinNetwork;
+  if (typeof id !== 'string') return null;
+  const entity = isRecord(slice.entities) ? slice.entities[id] : undefined;
+  const chain = isRecord(entity) ? entity.chain : undefined;
+  const bitcoin = isRecord(chain) ? chain.bitcoin : undefined;
+  const fromEntity = isRecord(bitcoin) ? bitcoin.bitcoinNetwork : undefined;
+  if (isBitcoinNetwork(fromEntity)) return fromEntity;
+  const builtIn = Object.entries(defaultNetworksKeyedById).find(([key]) => key === id);
+  return builtIn ? builtIn[1].chain.bitcoin.bitcoinNetwork : null;
+}
+
+function isBitcoinNetwork(value: unknown): value is BitcoinNetwork {
+  return bitcoinNetworks.some(n => n === value);
 }
 
 /**

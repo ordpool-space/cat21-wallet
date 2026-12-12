@@ -5,8 +5,15 @@ import {
   CAT21_MCP_TOOLS,
   CAT21_MUTATING_TOOLS,
   NMH_MAX_MESSAGE_BYTES,
+  NMH_PROTOCOL_VERSION,
   encodeNmhMessage,
 } from './protocol.js';
+
+/** The extension's hello: our wire protocol version and its Bitcoin network. */
+const HELLO = {
+  type: 'hello',
+  payload: { protocolVersion: NMH_PROTOCOL_VERSION, network: 'regtest' },
+};
 
 describe('MCP host request handler', () => {
   it('lists the v1 tool surface', async () => {
@@ -101,7 +108,7 @@ describe('MCP host request handler', () => {
   it.each(CAT21_MUTATING_TOOLS)(
     '%s dispatches to the extension and surfaces the Cat21RpcResult when peer responds',
     async tool => {
-      handleExtensionMessage({ type: 'hello' });
+      handleExtensionMessage(HELLO);
       // Issue the call, then simulate the extension's reply.
       const corrId = `dispatch-${tool}`;
       const callPromise = handleMcpRequest({
@@ -130,7 +137,7 @@ describe('MCP host request handler', () => {
   );
 
   it('mutating call surfaces a denial payload verbatim', async () => {
-    handleExtensionMessage({ type: 'hello' });
+    handleExtensionMessage(HELLO);
     const corrId = 'denial-mint';
     const callPromise = handleMcpRequest({
       jsonrpc: '2.0',
@@ -188,7 +195,7 @@ describe('MCP host request handler', () => {
     // as a failure and retry: that would mint, transfer or bid twice.
     vi.useFakeTimers();
     try {
-      handleExtensionMessage({ type: 'hello' });
+      handleExtensionMessage(HELLO);
       const callPromise = handleMcpRequest({
         jsonrpc: '2.0',
         id: 'timeout-mint',
@@ -214,7 +221,7 @@ describe('MCP host request handler', () => {
   it('a call that never reached the wallet is broadcast-failed, not result-unknown', async () => {
     // Writing to the extension fails before the request is out: nothing can
     // have been signed, so the agent may try again.
-    handleExtensionMessage({ type: 'hello' });
+    handleExtensionMessage(HELLO);
     const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => {
       throw new Error('EPIPE');
     });
@@ -239,7 +246,7 @@ describe('MCP host request handler', () => {
     vi.useFakeTimers();
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
-      handleExtensionMessage({ type: 'hello' });
+      handleExtensionMessage(HELLO);
       const callPromise = handleMcpRequest({
         jsonrpc: '2.0',
         id: 'late-transfer',
@@ -264,8 +271,8 @@ describe('MCP host request handler', () => {
     }
   });
 
-  it('keeps a read-only probe reply for the probe tool', async () => {
-    handleExtensionMessage({ type: 'hello' });
+  it('answers a read tool with the reply to this call, never an earlier unrequested one', async () => {
+    handleExtensionMessage(HELLO);
     handleExtensionMessage({
       type: 'cat21_ord_status:result',
       id: 'probe-1',
@@ -273,18 +280,74 @@ describe('MCP host request handler', () => {
     });
     const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     try {
-      const res = await handleMcpRequest({
+      const call = handleMcpRequest({
         jsonrpc: '2.0',
         id: 'probe-2',
         method: 'tools/call',
         params: { name: 'cat21_ord_status' },
       });
-      expect(JSON.parse(res.result?.content?.[0]?.text)).toEqual({
+      await Promise.resolve();
+      expect(JSON.parse(String(write.mock.calls.at(-1)?.[0]).slice(4))).toEqual({
+        id: 'probe-2',
+        type: 'cat21_ord_status',
+      });
+      handleExtensionMessage({
+        type: 'cat21_ord_status:result',
+        id: 'probe-2',
+        payload: { reachable: true, height: 900_001 },
+      });
+      expect(JSON.parse((await call).result?.content?.[0]?.text)).toEqual({
         reachable: true,
-        height: 900_000,
+        height: 900_001,
       });
     } finally {
       write.mockRestore();
+    }
+  });
+
+  it('sends a probe with an integer MCP id to the extension as a string, and answers under the integer', async () => {
+    handleExtensionMessage(HELLO);
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      const call = handleMcpRequest({
+        jsonrpc: '2.0',
+        id: 42,
+        method: 'tools/call',
+        params: { name: 'list_cats' },
+      });
+      await Promise.resolve();
+      expect(JSON.parse(String(write.mock.calls.at(-1)?.[0]).slice(4))).toEqual({
+        id: '42',
+        type: 'list_cats',
+      });
+      handleExtensionMessage({ type: 'list_cats:result', id: '42', payload: ['cat-a'] });
+      const res = await call;
+      expect(res.id).toBe(42);
+      expect(JSON.parse(res.result?.content?.[0]?.text)).toEqual(['cat-a']);
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  it('answers a probe that gets no reply with an error naming the tool, after the timeout', async () => {
+    vi.useFakeTimers();
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      handleExtensionMessage(HELLO);
+      const call = handleMcpRequest({
+        jsonrpc: '2.0',
+        id: 'silent-probe',
+        method: 'tools/call',
+        params: { name: 'cat21_ord_status' },
+      });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect((await call).error).toEqual({
+        code: -32603,
+        message: 'cat21_ord_status timed out after 60000ms: the wallet did not answer',
+      });
+    } finally {
+      write.mockRestore();
+      vi.useRealTimers();
     }
   });
 
@@ -292,7 +355,7 @@ describe('MCP host request handler', () => {
     // JSON-RPC ids are unique among requests in flight. A reused id would let
     // the wallet's one answer settle the wrong call, so the second call is
     // refused before anything reaches the wallet.
-    handleExtensionMessage({ type: 'hello' });
+    handleExtensionMessage(HELLO);
     const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     try {
       const first = handleMcpRequest({
@@ -336,7 +399,7 @@ describe('MCP host request handler', () => {
     const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
-      handleExtensionMessage({ type: 'hello' });
+      handleExtensionMessage(HELLO);
       const timedOut = handleMcpRequest({
         jsonrpc: '2.0',
         id: 'reuse-transfer',
@@ -384,7 +447,7 @@ describe('MCP host request handler', () => {
     // Chrome closes the host's stdin when the port goes away. The request is
     // out, so the wallet may still carry it out: result-unknown, at once
     // instead of after the timeout. Later calls learn the extension is gone.
-    handleExtensionMessage({ type: 'hello' });
+    handleExtensionMessage(HELLO);
     const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     try {
       const inFlight = handleMcpRequest({
@@ -426,7 +489,7 @@ describe('MCP host request handler', () => {
   it('survives a broken stdout pipe: logs it and answers the call in flight with result-unknown', async () => {
     // Node reports a write to a closed pipe as an asynchronous 'error' event,
     // never as a throw from write(). Unhandled, that event ends the process.
-    handleExtensionMessage({ type: 'hello' });
+    handleExtensionMessage(HELLO);
     const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
@@ -451,7 +514,7 @@ describe('MCP host request handler', () => {
   });
 
   it('answers a call in flight when stdin closes without an end event', async () => {
-    handleExtensionMessage({ type: 'hello' });
+    handleExtensionMessage(HELLO);
     const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     try {
       const inFlight = handleMcpRequest({
@@ -474,7 +537,7 @@ describe('MCP host request handler', () => {
     // Probes and mutating calls share the MCP id space. A probe reply under a
     // mint's id must not settle the mint: the agent would get no ok and no
     // result-unknown and could retry into a second mint.
-    handleExtensionMessage({ type: 'hello' });
+    handleExtensionMessage(HELLO);
     const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     try {
       const mint = handleMcpRequest({
@@ -506,7 +569,7 @@ describe('MCP host request handler', () => {
   it('a request too large to encode never leaves the host and is broadcast-failed', async () => {
     // Chrome's message ceiling is NMH_MAX_MESSAGE_BYTES; encoding a larger
     // request throws before any byte is written, so nothing can be signed.
-    handleExtensionMessage({ type: 'hello' });
+    handleExtensionMessage(HELLO);
     const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     try {
       const res = await handleMcpRequest({
@@ -536,10 +599,7 @@ describe('MCP host request handler', () => {
       const bad = Buffer.from('{not json', 'utf8');
       const badHeader = Buffer.alloc(4);
       badHeader.writeUInt32LE(bad.byteLength, 0);
-      process.stdin.emit(
-        'data',
-        Buffer.concat([badHeader, bad, encodeNmhMessage({ type: 'hello' })])
-      );
+      process.stdin.emit('data', Buffer.concat([badHeader, bad, encodeNmhMessage(HELLO)]));
       const status = await handleMcpRequest({
         jsonrpc: '2.0',
         id: 'after-broken-frame',

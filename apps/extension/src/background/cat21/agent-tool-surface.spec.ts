@@ -4,11 +4,9 @@ import { describe, it } from 'vitest';
 // what an agent can read and do over MCP, and what it can never do.
 
 describe('connection', () => {
-  it.todo('connects at service-worker start and sends hello with protocolVersion and network');
   it.todo(
     'shows a missing host in the agent settings with install steps, once per service-worker start, without a reconnect loop'
   );
-  it.todo('answers a probe that carries an integer id');
 });
 
 describe('read tools', () => {

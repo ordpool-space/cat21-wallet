@@ -113,7 +113,7 @@ Bitcoin-L1-only browser-extension wallet serving three paths for mint / transfer
 
 - **Path 1** - third-party-wallet users reach the wallet only as `signPsbt`; cat21.space built + validated the PSBT. Upstream-Leather behaviour.
 - **Path 2** - cat21-wallet manual mode: typed `cat21_*` via popup UI, cat21-themed confirm dialog, click before signing. The path the maintainer uses for deals worth human attention.
-- **Path 3** - cat21-wallet YOLO / agent mode (the Bazaar): an MCP bot over the NMH bridge invokes the same `cat21_*`; when transport is NMH + agent-mode enabled + policy allows, sign silently. Any guard failure = typed rejection, never a silent downgrade. `mode:'autonomous'` must be explicit. Not connected yet (bridge pending): the MCP host and the host process Chrome spawns are two processes with no connection, and the extension never sends the host's `hello`, so Path 3 over MCP does not work end to end today.
+- **Path 3** - cat21-wallet YOLO / agent mode (the Bazaar): an MCP bot over the NMH bridge invokes the same `cat21_*`; when transport is NMH + agent-mode enabled + policy allows, sign silently. Any guard failure = typed rejection, never a silent downgrade. `mode:'autonomous'` must be explicit. The MCP host process an agent starts reaches the extension over the wallet socket of the host process Chrome starts (`tools/src/mcp-host/README.md`); `list_cats` and `wallet_status` still answer only part of what an agent needs (mapping B-32: NMH-14, NMH-15).
 
 Across all paths: display cats from cat21-ord, refuse to spend cat UTXOs (RULE #2), set `nLockTime=21` (RULE #1).
 
@@ -160,7 +160,7 @@ apps/extension/src/app/store/agent-policy/                           ← per-acc
 apps/extension/src/app/pages/cat21-agent-policy-wizard/              ← policy wizard (Settings)
 ```
 
-Path-3 round trip: agent → MCP `tools/src/mcp-host/host.ts` → NMH stdio → background `attachNativeHostToPopupRelay` → read-only probes reply inline; mutating cat21_* stash intent → open popup `?cat21RequestId=<id>` → `Cat21ConfirmRoute` auto-confirms if `mcp-nmh` → sign + broadcast → `postCat21Result` → port reply → clear storage. This is the intended round trip; the MCP-to-NMH link is not connected yet (see Path 3 above).
+Path-3 round trip: agent → MCP-mode `tools/src/mcp-host/host.ts` → wallet socket → NMH-mode host → NMH stdio → background `attachNativeHostToPopupRelay` → read-only probes reply inline; mutating cat21_* stash intent → open popup `?cat21RequestId=<id>` → `Cat21ConfirmRoute` auto-confirms if `mcp-nmh` → sign + broadcast → `postCat21Result` → port reply → clear storage. The MCP-mode host forwards each call over the wallet socket to the NMH-mode host; the extension's `hello` (protocol version, network) connects it.
 
 ---
 

@@ -30,6 +30,8 @@
  * Specs drive the bootstrap + change-listener with in-memory
  * storage fakes, with no chrome.* globals.
  */
+import { type BitcoinNetwork } from '@leather.io/models';
+
 import { type SessionStorageLike } from './popup-bridge';
 
 /**
@@ -40,6 +42,8 @@ import { type SessionStorageLike } from './popup-bridge';
 // HACK -- Cat21: removed `export` (the cache surface returns this; consumers read via inference). HARD RULE #5.
 interface BackgroundProbeState {
   network: 'mainnet' | 'testnet';
+  /** The Bitcoin network the extension names in its `hello`; `null` while unreadable. */
+  bitcoinNetwork: BitcoinNetwork | null;
   accountId: string;
   activeAccountAddress: string | undefined;
   agentModeEnabled: boolean;
@@ -93,6 +97,7 @@ interface MakeBackgroundProbeStateArgs {
 
 const DEFAULT_STATE: BackgroundProbeState = {
   network: 'mainnet',
+  bitcoinNetwork: null,
   accountId: '',
   activeAccountAddress: undefined,
   agentModeEnabled: false,
@@ -106,21 +111,34 @@ const DEFAULT_STATE: BackgroundProbeState = {
 export function makeBackgroundProbeStateCache(args: MakeBackgroundProbeStateArgs) {
   const rootKey = args.rootKey ?? 'persist:root';
   let cached: BackgroundProbeState = DEFAULT_STATE;
+  const listeners = new Set<() => void>();
+
+  function update(next: BackgroundProbeState) {
+    cached = next;
+    for (const listener of listeners) listener();
+  }
 
   args.onChanged.addListener((changes, areaName) => {
     if (areaName !== 'local') return;
     const change = changes[rootKey];
     if (!change || !('newValue' in change)) return;
-    cached = args.decode(change.newValue);
+    update(args.decode(change.newValue));
   });
 
   return {
     async bootstrap(): Promise<void> {
       const result = await args.storage.get(rootKey);
-      cached = args.decode(result[rootKey]);
+      update(args.decode(result[rootKey]));
     },
     read(): BackgroundProbeState {
       return cached;
+    },
+    /** Calls `listener` after every update of the cached state; returns the unsubscribe. */
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
     },
   };
 }

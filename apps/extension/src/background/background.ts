@@ -142,6 +142,7 @@ setTimeout(() => {
     onMessage: chrome.runtime.onMessage,
     triggerPopupOpen: triggerRequestPopupWindowOpen,
     getState: cat21ProbeStateCache.read,
+    subscribeToState: cat21ProbeStateCache.subscribe,
     readOnlyProbes: makeReadOnlyProbeWires({
       getState: cat21ProbeStateCache.read,
       cat21OrdClient: getCat21OrdApiClient(),

@@ -103,8 +103,29 @@ interface ReadOnlyProbeWires {
   readCat21OrdStatus(): Promise<{ reachable: boolean; height?: number; cats?: number }>;
 }
 
+/**
+ * Version of the wire contract between this extension and the native host.
+ * Sent in `hello`; the host refuses any other value. Kept equal to the host's
+ * `NMH_PROTOCOL_VERSION` (`tools/src/mcp-host/protocol.ts`), pinned by
+ * `tools/src/mcp-host/protocol-sync.spec.ts`.
+ */
+const CAT21_NMH_PROTOCOL_VERSION = 1;
+
+/**
+ * The extension's half of the handshake. `readNetwork` is the Bitcoin network
+ * of the active network configuration (`null` while unreadable); `subscribe`
+ * calls back on every wallet-state change, so a network switch sends a fresh
+ * `hello`. The host uses that network only for the `CAT21_REQUIRE_NETWORK`
+ * guard of agent runs; policy and signing read the network from the wallet.
+ */
+interface HelloWires {
+  readNetwork(): string | null;
+  subscribe(listener: () => void): () => void;
+}
+
 interface AttachArgs {
   port: NativeHostPortLike;
+  hello: HelloWires;
   storage: SessionStorageLike;
   triggerPopupOpen(route: RouteUrls, urlParams: URLSearchParams): Promise<unknown>;
   onMessage: {
@@ -228,6 +249,22 @@ export function attachNativeHostToPopupRelay(args: AttachArgs): void {
   // approvals, and a timeout on a human-paced popup could mis-report a real
   // broadcast as failed.
   let autonomousQueue: Promise<void> = Promise.resolve();
+
+  // The host treats the extension as connected only after a `hello` with our
+  // protocol version and the wallet's Bitcoin network. Sent on connect, and
+  // again whenever the network changes; nothing is sent while it is unreadable.
+  let announcedNetwork: string | null = null;
+  function sendHello() {
+    const network = args.hello.readNetwork();
+    if (network === null || network === announcedNetwork) return;
+    announcedNetwork = network;
+    args.port.postMessage({
+      type: 'hello',
+      payload: { protocolVersion: CAT21_NMH_PROTOCOL_VERSION, network },
+    });
+  }
+  sendHello();
+  args.port.onDisconnect.addListener(args.hello.subscribe(sendHello));
 
   args.port.onMessage.addListener(msg => {
     // Route 1: read-only probe (list_cats / wallet_status /

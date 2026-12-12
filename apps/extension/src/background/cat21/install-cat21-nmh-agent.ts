@@ -54,6 +54,8 @@ const CAT21_NMH_APPLICATION_NAME = 'space.cat21.wallet';
 // HACK -- Cat21: removed `export` (callers pass inline; restore on broader use). HARD RULE #5.
 interface BackgroundProbeState {
   network: 'mainnet' | 'testnet';
+  /** The Bitcoin network the extension names in its `hello`; `null` while unreadable. */
+  bitcoinNetwork: string | null;
   accountId: string;
   activeAccountAddress: string | undefined;
   agentModeEnabled: boolean;
@@ -105,6 +107,8 @@ interface InstallCat21NmhAgentArgs {
   triggerPopupOpen(route: RouteUrls, urlParams: URLSearchParams): Promise<unknown>;
   /** Reads the wallet's background-side state on each call. */
   getState(): BackgroundProbeState;
+  /** Calls back after every update of the state `getState` reads; returns the unsubscribe. */
+  subscribeToState(listener: () => void): () => void;
   /** Read-only probe wires produced by makeReadOnlyProbeWires. */
   readOnlyProbes: ReadOnlyProbeWiresLike;
   /**
@@ -135,6 +139,10 @@ export function installCat21NmhAgent(args: InstallCat21NmhAgentArgs): {
     attach(port) {
       attachNativeHostToPopupRelay({
         port,
+        hello: {
+          readNetwork: () => args.getState().bitcoinNetwork,
+          subscribe: args.subscribeToState,
+        },
         storage: args.storage,
         onMessage: args.onMessage,
         triggerPopupOpen: args.triggerPopupOpen,

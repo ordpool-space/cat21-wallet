@@ -93,10 +93,17 @@ The MCP host exposes eight tools (`CAT21_MCP_TOOLS` in
 - mutating Cat21 actions (`CAT21_MUTATING_TOOLS`): `cat21_mint`,
   `cat21_transfer`, `cat21_create_offer`, `cat21_accept_offer`, `cat21_buy`
 
-Not connected yet (bridge pending): the MCP host and the host process Chrome
-spawns for the extension are two processes with no connection, and the
-extension never sends the host's `hello`, so Path 3 over MCP does not work
-end to end today. The paragraphs below describe the intended design.
+The host process Chrome spawns for the extension listens on the wallet socket;
+the host process an MCP client spawns connects to it and forwards the client's
+tool calls (`tools/src/mcp-host/socket-bridge.ts`, `mcp-forwarder.ts`). Only
+the same OS user reaches the socket: its directory is 0700 and the socket file
+0600 (bound under umask 0177, so it never exists with wider rights); the
+directory is checked before listening, the socket file right after binding, and
+both again on every accepted connection, and a deviation stops the host. Node exposes no peer credentials on a Unix socket, so these
+checks stand in for a peer uid check. The extension counts as connected only
+after its `hello` with the host's wire protocol version; the network it names
+there serves only the `CAT21_REQUIRE_NETWORK` guard of agent runs, while policy
+and signing read the network from the wallet's own state.
 
 The five mutating tools share the same `Cat21RpcService` handler that
 serves Path 2 via the wallet popup UI over Chrome's internal
@@ -122,9 +129,10 @@ the caller may request `mode: 'autonomous'`.
 
 Grep across `packages/services/src`, `apps/extension/src`, `tools/src` for
 common secret patterns (`ghp_`, `ghs_`, `sk-`, `TEST_PRIVATE_KEY=` with
-hex payload) finds zero matches in our source. Our own code reads two
-`process.env.*` values, both in the host binary (`tools/src/mcp-host/host.ts`):
-`MCP_STDIN_DIRECT` and `CAT21_MCP_TIMEOUT_MS`. Every other read in
+hex payload) finds zero matches in our source. Our own code reads five
+`process.env.*` values, all in the host binary (`tools/src/mcp-host/host.ts`,
+`socket-bridge.ts`): `MCP_STDIN_DIRECT`, `CAT21_MCP_TIMEOUT_MS`,
+`CAT21_WALLET_SOCKET`, `XDG_RUNTIME_DIR` and `CAT21_REQUIRE_NETWORK`. Every other read in
 `apps/extension` is Leather's build-time configuration, present in upstream
 `a6460b4d`: `WALLET_ENVIRONMENT` (`src/shared/environment.ts` and the files that branch on
 it), `TEST_ENV` (`background/messaging/rpc-request-utils.ts`),

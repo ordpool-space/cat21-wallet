@@ -4,6 +4,7 @@ import { decodeWalletProbeState } from './decode-wallet-probe-state';
 
 const DEFAULT_STATE = {
   network: 'mainnet' as const,
+  bitcoinNetwork: null,
   accountId: '',
   activeAccountAddress: undefined,
   agentModeEnabled: false,
@@ -145,5 +146,40 @@ describe('decodeWalletProbeState always returns activeAccountAddress: undefined 
       agentPolicy: { policies: {}, spentToday: {} },
     });
     expect(decodeWalletProbeState(root).activeAccountAddress).toBeUndefined();
+  });
+});
+
+describe('decodeWalletProbeState bitcoinNetwork (the network named in the hello)', () => {
+  it.each([
+    ['mainnet', 'mainnet'],
+    ['testnet', 'testnet3'],
+    ['testnet4', 'testnet4'],
+    ['signet', 'signet'],
+    ['regtest', 'regtest'],
+    // The regtest harness runs the wallet on this built-in id.
+    ['sbtcDevenv', 'regtest'],
+  ])('reads the Bitcoin network of the built-in network %s as %s', (id, expected) => {
+    const root = persistedRoot({ networks: { currentNetworkId: id } });
+    expect(decodeWalletProbeState(root).bitcoinNetwork).toBe(expected);
+  });
+
+  it('reads the Bitcoin network of a network the user added from its entity', () => {
+    const root = persistedRoot({
+      networks: {
+        currentNetworkId: 'my-node',
+        entities: { 'my-node': { chain: { bitcoin: { bitcoinNetwork: 'signet' } } } },
+      },
+    });
+    expect(decodeWalletProbeState(root).bitcoinNetwork).toBe('signet');
+  });
+
+  it('reads a missing currentNetworkId as the install default, mainnet', () => {
+    const root = persistedRoot({ networks: { ids: [], entities: {} } });
+    expect(decodeWalletProbeState(root).bitcoinNetwork).toBe('mainnet');
+  });
+
+  it('is null for an unknown network id without an entity', () => {
+    const root = persistedRoot({ networks: { currentNetworkId: 'nowhere' } });
+    expect(decodeWalletProbeState(root).bitcoinNetwork).toBeNull();
   });
 });

@@ -56,6 +56,7 @@ function makeFakeOnMessage() {
 
 const sampleState = {
   network: 'mainnet' as const,
+  bitcoinNetwork: null,
   accountId: 'fp:0',
   activeAccountAddress: 'bc1qaaa',
   agentModeEnabled: false,
@@ -83,6 +84,7 @@ describe('installCat21NmhAgent', () => {
       onMessage: makeFakeOnMessage(),
       triggerPopupOpen: () => Promise.resolve(),
       getState: () => sampleState,
+      subscribeToState: () => () => undefined,
       readOnlyProbes: happyProbes(),
       verifyResultBusSender: () => true,
     });
@@ -99,6 +101,7 @@ describe('installCat21NmhAgent', () => {
       onMessage: makeFakeOnMessage(),
       triggerPopupOpen: () => Promise.resolve(),
       getState: () => sampleState,
+      subscribeToState: () => () => undefined,
       readOnlyProbes: happyProbes(),
       verifyResultBusSender: () => true,
     });
@@ -117,6 +120,7 @@ describe('installCat21NmhAgent', () => {
       onMessage: makeFakeOnMessage(),
       triggerPopupOpen: () => Promise.resolve(),
       getState: () => sampleState,
+      subscribeToState: () => () => undefined,
       readOnlyProbes: happyProbes(),
       verifyResultBusSender: () => true,
     });
@@ -127,5 +131,30 @@ describe('installCat21NmhAgent', () => {
     // lifecycle.
     port.fireDisconnect();
     expect(connectNative).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends hello with the network from the wallet state, and again when the state names another', () => {
+    const port = makeFakePort();
+    let state = { ...sampleState, bitcoinNetwork: 'regtest' };
+    const listeners: (() => void)[] = [];
+    installCat21NmhAgent({
+      connectNative: vi.fn(() => port),
+      storage: makeFakeStorage(),
+      onMessage: makeFakeOnMessage(),
+      triggerPopupOpen: () => Promise.resolve(),
+      getState: () => state,
+      subscribeToState(listener) {
+        listeners.push(listener);
+        return () => undefined;
+      },
+      readOnlyProbes: happyProbes(),
+      verifyResultBusSender: () => true,
+    });
+    state = { ...sampleState, bitcoinNetwork: 'signet' };
+    for (const l of listeners) l();
+    expect(port.postMessage.mock.calls).toEqual([
+      [{ type: 'hello', payload: { protocolVersion: 1, network: 'regtest' } }],
+      [{ type: 'hello', payload: { protocolVersion: 1, network: 'signet' } }],
+    ]);
   });
 });

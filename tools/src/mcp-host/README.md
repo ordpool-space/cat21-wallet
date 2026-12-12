@@ -5,11 +5,40 @@ The Native Messaging Host (NMH) binary that bridges:
 - the CAT-21 wallet Chrome extension (over Chrome's NMH stdio framing), and
 - MCP clients (Claude Desktop, Cursor, custom) over MCP JSON-RPC.
 
-Not connected yet (bridge pending): Chrome spawns its own host process with
-stdin/stdout to the extension, an MCP client runs another one, and the
-extension never sends the host's `hello`, so an agent cannot reach the wallet
-through this host end to end today. The sections below describe the intended
-design.
+## How the pieces connect
+
+One binary runs as two processes:
+
+- **NMH mode** (default): Chrome starts it when the extension connects. Its
+  stdin and stdout carry Chrome's length-prefixed frames to and from the
+  extension. It listens on the wallet socket for one MCP client at a time.
+- **MCP mode** (`MCP_STDIN_DIRECT=1`): the MCP client starts it. Its stdin and
+  stdout carry newline-delimited MCP JSON-RPC. It answers `initialize`,
+  `ping` and `tools/list` itself and forwards every tool call over the wallet
+  socket to the NMH-mode process.
+
+The extension sends `hello` with its wire protocol version and its Bitcoin
+network as soon as it connects, and again when the network changes. The host
+treats the wallet as connected only after a `hello` with its own protocol
+version; a host and an extension from different releases refuse each other.
+
+The wallet socket:
+
+- path: `CAT21_WALLET_SOCKET` if set; otherwise
+  `~/Library/Application Support/cat21-wallet/mcp.sock` on macOS and
+  `$XDG_RUNTIME_DIR/cat21-wallet/mcp.sock` on Linux. Without `XDG_RUNTIME_DIR`
+  the host stops instead of using a shared directory.
+- only the same OS user reaches it: the directory is 0700 and the socket file
+  0600; the directory is checked before listening, the socket file right after
+  binding, and both again on every connection; a deviation stops the host.
+- the NMH-mode host exits and removes the socket once the extension closes the
+  connection, so the host Chrome starts next can take it.
+- set `CAT21_WALLET_SOCKET` for both processes when one machine runs several
+  wallets (one per Chrome profile).
+
+`CAT21_REQUIRE_NETWORK=regtest` on the MCP-mode process makes the wallet
+refuse every tool call of that agent while the extension's `hello` names
+another network. Agent test runs use it so they never reach a real wallet.
 
 ## Install (macOS / Linux)
 
@@ -42,30 +71,36 @@ Windows uses a registry key per
 Template manifest is the same JSON, just at a Windows path. Not packaged in
 v1; pull-request welcome.
 
-## Use as a pure MCP server (no extension)
+## Connect an MCP client
 
-For testing or when the wallet is not the data source you can run the host
-in MCP-stdin-direct mode:
+The client starts the host in MCP mode, for example:
 
-```sh
-MCP_STDIN_DIRECT=1 node dist/mcp-host/host.js
+```json
+{
+  "command": "node",
+  "args": ["/absolute/path/to/dist/mcp-host/host.js"],
+  "env": { "MCP_STDIN_DIRECT": "1" }
+}
 ```
 
-Only `wallet_status` reports sensibly (`{ "extensionConnected": false }`).
-`list_cats` answers `[]` without an error, which does not mean the account
-holds no cats; `cat21_ord_status` and every mutating tool answer the JSON-RPC
-error "extension not connected".
+While no wallet answers on the socket (Chrome closed, extension not
+connected), only `wallet_status` reports sensibly
+(`{ "extensionConnected": false }`). `list_cats` answers `[]` without an error,
+which does not mean the account holds no cats; `cat21_ord_status` and every
+mutating tool answer the JSON-RPC error "extension not connected".
 
 ## Tool surface
 
 **Read-only probes**: no popup involvement, no keychain access:
 
-- `list_cats`: cats held by the active CAT-21 wallet account, as the extension
-  last pushed them (`list_cats:result`); `[]` before any push and while the
-  extension is not connected.
+- `list_cats`: cats held by the active CAT-21 wallet account, the extension's
+  answer to this call; `[]` while the extension is not connected.
 - `wallet_status`: answered by the host itself, `{ extensionConnected }`.
-- `cat21_ord_status`: forwarded `GET /status` from cat21-ord, as the extension
-  last pushed it; `{ reachable: false }` before any push.
+- `cat21_ord_status`: forwarded `GET /status` from cat21-ord, the extension's
+  answer to this call.
+
+A read tool the wallet does not answer within the per-call timeout gets a
+JSON-RPC error that names the tool.
 
 **Mutating actions**: route through the popup-side `Cat21RpcService`
 via the iter-12 NMH ⇄ popup bridge in
@@ -141,6 +176,5 @@ The wallet-side NMH connection is managed by
   capped at 60 s); successful reconnect resets the budget
 - install-detection heuristic: if the port disconnects within 250 ms
   of the connect call, the harness assumes the host binary isn't
-  installed and stops reconnecting (the wallet's Settings UI offers
-  a manual install walkthrough; explicit user re-triggers restart
-  the lifecycle).
+  installed and stops reconnecting until the next service-worker
+  start.
