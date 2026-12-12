@@ -2273,11 +2273,20 @@ describe('B-31: key access is the one place in the background that reaches the s
     expect(naming).toEqual(['background/cat21/key-access.ts']);
   });
 
-  it('key access is imported by no module yet: the autonomous signer and the read API are its only callers to come', () => {
+  it('key access is imported only by the background signer (the read API is its other caller to come)', () => {
     const importers = files
       .filter(f => /['"][^'"]*\/key-access['"]/u.test(liveCode(read(f))))
       .map(rel);
-    expect(importers).toEqual([]);
+    expect(importers).toEqual(['background/cat21/background-signer.ts']);
+  });
+
+  it('the background signer hands key access only an explicit list of inputs, never all', () => {
+    const signer = liveCode(read(join(SRC, 'background/cat21/background-signer.ts')));
+    expect(signer).toMatch(/keys\.signInputs\(psbt, p\.indexes\)/u);
+    const keyAccess = liveCode(read(join(SRC, 'background/cat21/key-access.ts')));
+    expect(keyAccess).toMatch(
+      /signInputs\(psbt: Uint8Array, inputIndexes: number\[\]\): btc\.Transaction;/u
+    );
   });
 
   it('chrome.storage.session keeps its default access level (trusted contexts): nothing calls setAccessLevel', () => {

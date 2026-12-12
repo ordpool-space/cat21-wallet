@@ -56,7 +56,7 @@ import { decodeWalletProbeState } from './decode-wallet-probe-state';
 const SESSION_KEY = 'encryptionKey';
 const ROOT_KEY = 'persist:root';
 
-type KeyAccessRefusal =
+export type KeyAccessRefusal =
   | 'locked'
   | 'storage-failed'
   | 'no-active-account'
@@ -92,7 +92,7 @@ interface KeyAccessDeps {
   local: StorageAreaLike;
 }
 
-interface AccountPublic {
+export interface AccountPublic {
   network: BitcoinNetworkModes;
   paymentAddress: string;
   /** 33-byte compressed public key, hex. */
@@ -102,18 +102,18 @@ interface AccountPublic {
   ordinalsPublicKey: string;
 }
 
-interface AccountSigning extends AccountPublic {
+export interface AccountSigning extends AccountPublic {
   /**
    * Signs the given inputs (or every input) of a PSBT with the account's keys
    * and returns the transaction, not finalized. Each input is signed with the
    * key its address type names: native segwit with the payment key, taproot
    * with the ordinals key (its internal key added when missing, as the popup
    * does). An input of any other type, or one this account cannot sign, is
-   * refused, so a PSBT with inputs of other parties names its own inputs
-   * exactly instead of 'all'. Valid only until the `withAccountKeys` callback
-   * returns.
+   * refused. The caller names every input to sign explicitly, after checking
+   * they are this account's (the background signer does). Valid only until the
+   * `withAccountKeys` callback returns.
    */
-  signInputs(psbt: Uint8Array, inputIndexes: number[] | 'all'): btc.Transaction;
+  signInputs(psbt: Uint8Array, inputIndexes: number[]): btc.Transaction;
 }
 
 /** Whether the wallet is unlocked: the session key exists. Its value is not read. */
@@ -195,7 +195,7 @@ function deriveLevels(parent: HDKey, path: string, keep: (key: HDKey) => void): 
 }
 
 /** The account (and its network) a caller checked policy and limits for. */
-interface ExpectedAccount {
+export interface ExpectedAccount {
   /** `<fingerprint>:<accountIndex>` */
   accountId: string;
   network: BitcoinNetworkModes;
@@ -313,9 +313,17 @@ export async function withAccountKeys<T>(
   return openAccount(deps, expected, run);
 }
 
-/** The active account's public values, for the read tools. Nothing private leaves. */
-export async function readAccountPublic(deps: KeyAccessDeps): Promise<AccountPublic> {
-  return openAccount(deps, null, account =>
+/**
+ * The public values of the active account, for the read tools (`expected`
+ * null) or pinned to the account and network a caller checked (`expected`
+ * set; another account or network is refused, `account-changed`). Nothing
+ * private leaves.
+ */
+export async function readAccountPublic(
+  deps: KeyAccessDeps,
+  expected: ExpectedAccount | null
+): Promise<AccountPublic> {
+  return openAccount(deps, expected, account =>
     Promise.resolve({
       network: account.network,
       paymentAddress: account.paymentAddress,
@@ -328,7 +336,7 @@ export async function readAccountPublic(deps: KeyAccessDeps): Promise<AccountPub
 
 function signWithAccount(
   psbt: Uint8Array,
-  inputIndexes: number[] | 'all',
+  inputIndexes: number[],
   args: {
     network: BitcoinNetworkModes;
     accountIndex: number;
@@ -348,7 +356,7 @@ function signWithAccount(
     configs = getAssumedZeroIndexSigningConfig({
       psbt,
       network: args.network,
-      indexesToSign: inputIndexes === 'all' ? undefined : inputIndexes,
+      indexesToSign: inputIndexes,
     }).forAccountIndex(args.accountIndex);
   } catch {
     // The helper names no address type but native segwit and taproot, and no

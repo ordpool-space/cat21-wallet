@@ -1,7 +1,16 @@
 import { hex } from '@scure/base';
 import { HDKey } from '@scure/bip32';
 import * as btc from '@scure/btc-signer';
-import { decryptMnemonic, encryptMnemonic } from '@stacks/encryption';
+import { decryptMnemonic } from '@stacks/encryption';
+import {
+  BIP84_FIRST_ADDRESS,
+  BIP84_SECOND_ADDRESS,
+  BIP86_FIRST_ADDRESS,
+  FINGERPRINT,
+  MNEMONIC,
+  areas,
+  storedRoot,
+} from '@tests/unit/key-access-fixtures';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -20,16 +29,6 @@ vi.mock('@stacks/encryption', async importOriginal => {
   return { ...actual, decryptMnemonic: vi.fn(actual.decryptMnemonic) };
 });
 
-// The BIP39 test mnemonic of BIP84 and BIP86. Their published receiving
-// addresses (m/84'/0'/0'/0/0, m/84'/0'/0'/0/1 and m/86'/0'/0'/0/0, mainnet)
-// are what the wallet's account 0 derives, or, for /0/1, does not sign for.
-const MNEMONIC =
-  'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
-const BIP84_FIRST_ADDRESS = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
-const BIP84_SECOND_ADDRESS = 'bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g';
-const BIP86_FIRST_ADDRESS = 'bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr';
-const SESSION_KEY = 'a-session-key-for-the-spec';
-const FINGERPRINT = '73c5da0a';
 const ACCOUNT_0 = { accountId: `${FINGERPRINT}:0`, network: 'mainnet' as const };
 const realDeriveChild = HDKey.prototype.deriveChild;
 
@@ -37,40 +36,6 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.mocked(decryptMnemonic).mockClear();
 });
-
-async function storedRoot(
-  opts: { walletType?: 'software' | 'ledger'; networkId?: string; accountIndex?: number } = {}
-) {
-  const encrypted = await encryptMnemonic(MNEMONIC, SESSION_KEY);
-  return {
-    networks: { currentNetworkId: opts.networkId ?? 'mainnet', ids: [], entities: {} },
-    active: { account: { fingerprint: FINGERPRINT, accountIndex: opts.accountIndex ?? 0 } },
-    wallets: {
-      ids: [FINGERPRINT],
-      entities: {
-        [FINGERPRINT]: { fingerprint: FINGERPRINT, type: opts.walletType ?? 'software' },
-      },
-    },
-    softwareKeys: {
-      ids: [FINGERPRINT],
-      entities: { [FINGERPRINT]: { id: FINGERPRINT, encryptedSecretKey: hex.encode(encrypted) } },
-    },
-  };
-}
-
-function areas(root: unknown, opts: { unlocked?: boolean; sessionKey?: string } = {}) {
-  const unlocked = opts.unlocked ?? true;
-  const session = {
-    getKeys: vi.fn(() => Promise.resolve(unlocked ? ['encryptionKey'] : [])),
-    get: vi.fn((key: string) =>
-      Promise.resolve(
-        unlocked && key === 'encryptionKey' ? { encryptionKey: opts.sessionKey ?? SESSION_KEY } : {}
-      )
-    ),
-  };
-  const local = { get: vi.fn((key: string) => Promise.resolve({ [key]: root })) };
-  return { session, local };
-}
 
 /**
  * Every HD key the module makes during a call: the root (`fromMasterSeed`) and
@@ -99,9 +64,18 @@ function watchHdKeys(failAt?: number) {
 }
 
 describe('key access: public values for the read tools', () => {
+  it('pinned to an account, refuses another active account', async () => {
+    const { session, local } = areas(await storedRoot({ accountIndex: 1 }));
+    await expect(readAccountPublic({ session, local }, ACCOUNT_0)).rejects.toEqual(
+      new KeyAccessError('account-changed')
+    );
+    const pinned = await readAccountPublic(areas(await storedRoot()), ACCOUNT_0);
+    expect(pinned.paymentAddress).toBe(BIP84_FIRST_ADDRESS);
+  });
+
   it('derives the account-0 payment and ordinals addresses of the stored seed, and only public values', async () => {
     const { session, local } = areas(await storedRoot());
-    const pub = await readAccountPublic({ session, local });
+    const pub = await readAccountPublic({ session, local }, null);
     expect(pub.paymentAddress).toBe(BIP84_FIRST_ADDRESS);
     expect(pub.ordinalsAddress).toBe(BIP86_FIRST_ADDRESS);
     expect(Object.keys(pub).sort()).toEqual([
@@ -123,7 +97,7 @@ describe('key access: public values for the read tools', () => {
     'on network %s (mode %s), account %i matches the derivation the popup uses',
     async (networkId, mode, accountIndex) => {
       const { session, local } = areas(await storedRoot({ networkId, accountIndex }));
-      const pub = await readAccountPublic({ session, local });
+      const pub = await readAccountPublic({ session, local }, null);
       const root = deriveRootKeychainFromMnemonicSync(MNEMONIC);
       const segwit = deriveNativeSegwitAccountFromRootKeychain(root, mode)(accountIndex);
       const taproot = deriveTaprootAccount(root, mode)(accountIndex);
@@ -143,7 +117,7 @@ describe('key access: public values for the read tools', () => {
 describe('key access: refusals', () => {
   it('answers locked while the session holds no encryptionKey, without reading a value or decrypting', async () => {
     const { session, local } = areas(await storedRoot(), { unlocked: false });
-    await expect(readAccountPublic({ session, local })).rejects.toEqual(
+    await expect(readAccountPublic({ session, local }, null)).rejects.toEqual(
       new KeyAccessError('locked')
     );
     expect(session.get).not.toHaveBeenCalled();
@@ -158,7 +132,7 @@ describe('key access: refusals', () => {
 
   it('refuses a Ledger account before decrypting', async () => {
     const { session, local } = areas(await storedRoot({ walletType: 'ledger' }));
-    await expect(readAccountPublic({ session, local })).rejects.toEqual(
+    await expect(readAccountPublic({ session, local }, null)).rejects.toEqual(
       new KeyAccessError('ledger-account')
     );
     expect(decryptMnemonic).not.toHaveBeenCalled();
@@ -166,7 +140,7 @@ describe('key access: refusals', () => {
 
   it('refuses a network it cannot name before decrypting, instead of mainnet keys', async () => {
     const { session, local } = areas(await storedRoot({ networkId: 'nowhere' }));
-    await expect(readAccountPublic({ session, local })).rejects.toEqual(
+    await expect(readAccountPublic({ session, local }, null)).rejects.toEqual(
       new KeyAccessError('unknown-network')
     );
     expect(decryptMnemonic).not.toHaveBeenCalled();
@@ -175,11 +149,13 @@ describe('key access: refusals', () => {
   it('refuses no-active-account and no-software-key from the stored state', async () => {
     const root = await storedRoot();
     const noAccount = areas({ ...root, active: { account: null } });
-    await expect(readAccountPublic(noAccount)).rejects.toEqual(
+    await expect(readAccountPublic(noAccount, null)).rejects.toEqual(
       new KeyAccessError('no-active-account')
     );
     const keyless = areas({ ...root, softwareKeys: { ids: [], entities: {} } });
-    await expect(readAccountPublic(keyless)).rejects.toEqual(new KeyAccessError('no-software-key'));
+    await expect(readAccountPublic(keyless, null)).rejects.toEqual(
+      new KeyAccessError('no-software-key')
+    );
   });
 
   it('refuses a signer for another account than the one the caller checked, before decrypting', async () => {
@@ -204,14 +180,14 @@ describe('key access: refusals', () => {
   it('turns a storage failure into a typed error', async () => {
     const { session } = areas(null);
     const local = { get: vi.fn(() => Promise.reject(new Error('quota'))) };
-    await expect(readAccountPublic({ session, local })).rejects.toEqual(
+    await expect(readAccountPublic({ session, local }, null)).rejects.toEqual(
       new KeyAccessError('storage-failed')
     );
   });
 
   it('a wrong session key is decrypt-failed', async () => {
     const { session, local } = areas(await storedRoot(), { sessionKey: 'not-the-key' });
-    await expect(readAccountPublic({ session, local })).rejects.toEqual(
+    await expect(readAccountPublic({ session, local }, null)).rejects.toEqual(
       new KeyAccessError('decrypt-failed')
     );
   });
@@ -219,7 +195,7 @@ describe('key access: refusals', () => {
   it('a decryption error leaves without its text', async () => {
     vi.mocked(decryptMnemonic).mockRejectedValueOnce(new Error(`bad key for ${MNEMONIC}`));
     const { session, local } = areas(await storedRoot());
-    const refusal: unknown = await readAccountPublic({ session, local }).catch(e => e);
+    const refusal: unknown = await readAccountPublic({ session, local }, null).catch(e => e);
     expect(refusal).toEqual(new KeyAccessError('decrypt-failed'));
     expect(String(refusal)).not.toContain('abandon');
     expect(refusal instanceof Error ? String(refusal.stack) : '').not.toContain('abandon');
@@ -250,7 +226,7 @@ describe('key access: nothing outlives the call', () => {
     const made = watchHdKeys();
     const { session, local } = areas(await storedRoot());
     await withAccountKeys({ session, local }, ACCOUNT_0, account => {
-      account.signInputs(spendOf([OWN]), 'all');
+      account.signInputs(spendOf([OWN]), [0]);
       return Promise.resolve();
     });
     // the 11 of the call, plus change and address level for the one input
@@ -278,12 +254,12 @@ describe('key access: nothing outlives the call', () => {
 
   it('a signer kept past its call refuses to sign', async () => {
     const { session, local } = areas(await storedRoot());
-    let kept: { signInputs(psbt: Uint8Array, i: 'all'): unknown } | null = null;
+    let kept: { signInputs(psbt: Uint8Array, i: number[]): unknown } | null = null;
     await withAccountKeys({ session, local }, ACCOUNT_0, account => {
       kept = account;
       return Promise.resolve();
     });
-    expect(() => kept?.signInputs(new Uint8Array(), 'all')).toThrow(
+    expect(() => kept?.signInputs(new Uint8Array(), [0])).toThrow(
       new KeyAccessError('signer-expired')
     );
   });
@@ -313,7 +289,7 @@ function spendOf(scripts: Uint8Array[], sighashType?: number) {
 
 describe('key access: signing', () => {
   async function signing(
-    check: (account: { signInputs(psbt: Uint8Array, i: number[] | 'all'): btc.Transaction }) => void
+    check: (account: { signInputs(psbt: Uint8Array, i: number[]): btc.Transaction }) => void
   ) {
     const { session, local } = areas(await storedRoot());
     await withAccountKeys({ session, local }, ACCOUNT_0, account => {
@@ -324,7 +300,7 @@ describe('key access: signing', () => {
 
   it('signs a native-segwit input with the payment key, so it finalizes', async () => {
     await signing(account => {
-      const tx = account.signInputs(spendOf([OWN]), 'all');
+      const tx = account.signInputs(spendOf([OWN]), [0]);
       tx.finalize();
       expect(tx.isFinal).toBe(true);
     });
@@ -332,7 +308,7 @@ describe('key access: signing', () => {
 
   it('signs a taproot input that lacks its internal key with the ordinals key, so it finalizes', async () => {
     await signing(account => {
-      const tx = account.signInputs(spendOf([OWN_TAPROOT]), 'all');
+      const tx = account.signInputs(spendOf([OWN_TAPROOT]), [0]);
       tx.finalize();
       expect(tx.isFinal).toBe(true);
     });
@@ -357,7 +333,7 @@ describe('key access: signing', () => {
   it('refuses an input whose sighash is outside the allowed list', async () => {
     await signing(account => {
       expect(() =>
-        account.signInputs(spendOf([OWN], btc.SigHash.SINGLE_ANYONECANPAY), 'all')
+        account.signInputs(spendOf([OWN], btc.SigHash.SINGLE_ANYONECANPAY), [0])
       ).toThrow(new KeyAccessError('sign-failed'));
     });
   });
@@ -371,7 +347,7 @@ describe('key access: signing', () => {
     await signing(account => {
       const refusal = (() => {
         try {
-          account.signInputs(spendOf([OWN_TAPROOT]), 'all');
+          account.signInputs(spendOf([OWN_TAPROOT]), [0]);
           return null;
         } catch (err) {
           return err;
@@ -387,13 +363,13 @@ describe('key access: signing', () => {
       btc.Address(btc.NETWORK).decode('1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH')
     );
     await signing(account => {
-      expect(() => account.signInputs(spendOf([p2pkh]), 'all')).toThrow(
+      expect(() => account.signInputs(spendOf([p2pkh]), [0])).toThrow(
         new KeyAccessError('unsupported-input')
       );
       expect(() => account.signInputs(spendOf([OWN]), [5])).toThrow(
         new KeyAccessError('unsupported-input')
       );
-      expect(() => account.signInputs(new Uint8Array([1, 2, 3]), 'all')).toThrow(
+      expect(() => account.signInputs(new Uint8Array([1, 2, 3]), [0])).toThrow(
         new KeyAccessError('invalid-psbt')
       );
     });

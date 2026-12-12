@@ -5,16 +5,15 @@ import { describe, it } from 'vitest';
 // read API in the background. Proven elsewhere: the agent surface starts in the real
 // extension (tests/specs/cat21/native-host-boot.spec.ts, init-background-services.spec.ts,
 // decode-wallet-probe-state.spec.ts); key access (key-access.spec.ts and the
-// "key access is the one place" block of architecture.spec.ts).
+// "key access is the one place" block of architecture.spec.ts); the signer's input
+// list, its refusals of foreign and unnamed own inputs, its booking before the
+// keys and its typed errors (background-signer.spec.ts).
 
 describe('key access', () => {
   it.todo('serves a read tool only after the call is proven to come from the NMH port');
 });
 
 describe('the autonomous signer', () => {
-  it.todo('passes key access only the explicit input indexes of the validated plan, never all');
-  it.todo('refuses an accept_bid PSBT that names another wallet input before key access is called');
-  it.todo('types its own errors; no seed or key in any error text');
   it.todo(
     'decrypts only after NMH origin, active agent mode, policy and limits pass and the wallet is unlocked'
   );
