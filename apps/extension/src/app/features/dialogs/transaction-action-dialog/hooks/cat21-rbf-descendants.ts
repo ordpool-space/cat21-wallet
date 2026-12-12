@@ -12,7 +12,14 @@
  * closed: a read that fails or answers in a shape it cannot read, and a set
  * larger than rule 5 allows, block the replacement with the reason; it never
  * goes on as if there were no descendants.
+ *
+ * A descendant that spends an output of the replaced set into an ord envelope
+ * is a pending inscription reveal: replacing the set invalidates the signed
+ * reveal, which can leave the funds in its commit output, so the walk blocks the
+ * replacement (`spendsOutputIntoEnvelope`, which fails closed on an input it
+ * cannot read, so an unreadable input blocks as a possible reveal).
  */
+import { spendsOutputIntoEnvelope } from 'ordpool-sdk/core';
 
 /** Core v30.2 `src/policy/rbf.h:26`: the most transactions one replacement may evict. */
 const MAX_REPLACEMENT_CANDIDATES = 100;
@@ -33,9 +40,11 @@ interface UnconfirmedDescendant {
   feeSats: number;
 }
 
+type BlockReason = 'read-failed' | 'too-many' | 'reveal';
+
 export type ReplacementDescendants =
   | { status: 'known'; descendants: UnconfirmedDescendant[]; feeSats: number }
-  | { status: 'blocked'; reason: 'read-failed' | 'too-many'; detail: string };
+  | { status: 'blocked'; reason: BlockReason; detail: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -72,7 +81,7 @@ function descendantOf(
   return { txid, feeSats: tx.fee, outputCount: tx.vout.length };
 }
 
-function blocked(reason: 'read-failed' | 'too-many', detail: string): ReplacementDescendants {
+function blocked(reason: BlockReason, detail: string): ReplacementDescendants {
   return { status: 'blocked', reason, detail };
 }
 
@@ -124,6 +133,9 @@ export async function readUnconfirmedDescendants(
   const seen = new Set([rootTxid]);
   const outputCounts = new Map([[rootTxid, rootOutputCount]]);
   const descendants: UnconfirmedDescendant[] = [];
+  // Each descendant's inputs, checked for a reveal once the whole set is known:
+  // a reveal can spend a shallower transaction too and be read before its commit.
+  const inputsOf = new Map<string, Parameters<typeof spendsOutputIntoEnvelope>[0]['vin']>();
   let level = [rootTxid];
   while (level.length > 0) {
     const spenders = await spendersOfLevel(level, outputCounts, port);
@@ -150,10 +162,29 @@ export async function readUnconfirmedDescendants(
       }
       const descendant = descendantOf(txid, tx);
       if (descendant === null) return blocked('read-failed', `tx ${txid}: unreadable`);
+      if (!isRecord(tx) || !Array.isArray(tx.vin))
+        return blocked('read-failed', `tx ${txid}: no inputs`);
+      const vin = tx.vin;
+      const parents = [...seen].filter(parent => parent !== txid);
+      // outspends named it a spender, so its inputs must spend the replaced set.
+      const spendsReplaced = vin.some(
+        input => isRecord(input) && typeof input.txid === 'string' && parents.includes(input.txid)
+      );
+      if (!spendsReplaced) {
+        return blocked('read-failed', `tx ${txid}: spends none of the replaced transactions`);
+      }
+      inputsOf.set(txid, vin);
       outputCounts.set(txid, descendant.outputCount);
       descendants.push({ txid, feeSats: descendant.feeSats });
     }
     level = next;
+  }
+  for (const [txid, vin] of inputsOf) {
+    for (const parent of seen) {
+      if (parent !== txid && spendsOutputIntoEnvelope({ vin }, parent)) {
+        return blocked('reveal', txid);
+      }
+    }
   }
   return {
     status: 'known',
@@ -170,6 +201,9 @@ export function replacementDescendantsMessage(
   state: { status: 'loading' } | Extract<ReplacementDescendants, { status: 'blocked' }>
 ): string {
   if (state.status === 'loading') return 'Checking for transactions that spend this one…';
+  if (state.reason === 'reveal') {
+    return `A transaction that spends this one (${shortTxid(state.detail)}) is, or may be, a pending inscription reveal. Raising this fee would replace it and invalidate the signed reveal, which can leave the funds locked in the inscription's commit output. Wait until it confirms.`;
+  }
   if (state.reason === 'too-many') {
     return `Raising this fee would replace more than ${MAX_REPLACEMENT_CANDIDATES} transactions at once, more than the network accepts.`;
   }

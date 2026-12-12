@@ -37,7 +37,11 @@ original, which Core evicts with it (BIP125 rules 3 and 4):
 `readUnconfirmedDescendants` (`cat21-rbf-descendants.ts`) walks
 `/txs/outspends` and `/tx/:txid` and fails closed. A read that fails, an
 answer it cannot read, or more than 100 transactions to evict (rule 5) leave
-the dialog without a replacement and with the reason.
+the dialog without a replacement and with the reason. So does a descendant
+that spends an output of the evicted set into an ord envelope, a pending
+inscription reveal (ordpool-sdk `spendsOutputIntoEnvelope`, which also blocks
+on an input it cannot read): replacing the set would invalidate the signed
+reveal, which can leave the funds locked in its commit output.
 
 This is the single nLockTime invariant the wallet enforces. The mint
 builder itself lives in ordpool-sdk; whatever locktime the SDK puts on

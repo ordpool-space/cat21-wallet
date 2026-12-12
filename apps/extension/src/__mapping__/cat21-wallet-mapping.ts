@@ -254,6 +254,7 @@ export const CAT21_WALLET_MAPPING: readonly MappingArea[] = [
       { id: 'RBF-06', value: '100 replaced at most', status: 'match', ref: '-' },
       { id: 'RBF-07', value: 'original inputs only', status: 'match', ref: '-' },
       { id: 'RBF-08', value: 'change at or above its floor', status: 'match', ref: '-' },
+      { id: 'RBF-09', value: 'no bump with a pending reveal', status: 'deliberate', ref: '-' },
       { id: 'LOCK-01', value: 'replacement keeps the locktime', status: 'deliberate', ref: 'D-11' },
       { id: 'LOCK-02', value: '0xfffffffd', status: 'match', ref: 'C-13' },
       { id: 'LOCK-03', value: 'replacement inputs 0xfffffffd', status: 'match', ref: 'A-10' },

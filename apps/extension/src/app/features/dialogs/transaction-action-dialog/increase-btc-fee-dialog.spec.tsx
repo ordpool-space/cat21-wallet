@@ -187,6 +187,22 @@ describe('IncreaseBtcFeeSheet', () => {
     expect(screen.getByTestId('bump-submit').hasAttribute('disabled')).toBe(true);
   });
 
+  // A pending inscription reveal hangs on this transaction: replacing its
+  // commit would invalidate the reveal and lock the funds in the commit output.
+  it('offers no replacement, and says why, when a reveal waits on the transaction', () => {
+    balanceQuery.current = knownBalance;
+    coinQuery.current = knownCoins;
+    coinQuery.signing = knownCoins;
+    const reveal = 'bb'.repeat(32);
+    descendantsState.current = { status: 'blocked', reason: 'reveal', detail: reveal };
+    renderSheet();
+    expect(screen.getByTestId('increase-fee-descendants-blocked').textContent).toBe(
+      `A transaction that spends this one (${reveal.slice(0, 8)}…${reveal.slice(-8)}) is, or may be, a pending inscription reveal. Raising this fee would replace it and invalidate the signed reveal, which can leave the funds locked in the inscription's commit output. Wait until it confirms.`
+    );
+    expect(screen.queryByTestId('fee-input')).toBeNull();
+    expect(screen.getByTestId('bump-submit').hasAttribute('disabled')).toBe(true);
+  });
+
   it('names the transactions the replacement drops before Submit', () => {
     balanceQuery.current = knownBalance;
     coinQuery.current = knownCoins;

@@ -8,6 +8,16 @@ const ROOT = 'aa'.repeat(32);
 const CHILD = 'bb'.repeat(32);
 const SECOND_CHILD = 'dd'.repeat(32);
 
+/** An esplora input: a P2WPKH key spend of `txid:vout` (signature, public key). */
+function p2wpkhSpend(txid: string, vout: number) {
+  return {
+    txid,
+    vout,
+    witness: ['30'.repeat(71), '02' + '11'.repeat(32)],
+    prevout: { scriptpubkey_type: 'v0_p2wpkh' },
+  };
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -39,6 +49,7 @@ describe('esploraDescendantPort', () => {
           txid: CHILD,
           fee: 1_000,
           weight: 437,
+          vin: [p2wpkhSpend(ROOT, 0)],
           vout: [{ value: 1_000 }],
           status: { confirmed: false },
         },
@@ -71,11 +82,23 @@ describe('esploraDescendantPort', () => {
       },
       [`${BASE}/tx/${CHILD}`]: {
         status: 200,
-        body: { txid: CHILD, fee: 1_000, weight: 437, vout: [{ value: 1_000 }] },
+        body: {
+          txid: CHILD,
+          fee: 1_000,
+          weight: 437,
+          vin: [p2wpkhSpend(ROOT, 0)],
+          vout: [{ value: 1_000 }],
+        },
       },
       [`${BASE}/tx/${SECOND_CHILD}`]: {
         status: 200,
-        body: { txid: SECOND_CHILD, fee: 2_000, weight: 437, vout: [{ value: 1_000 }] },
+        body: {
+          txid: SECOND_CHILD,
+          fee: 2_000,
+          weight: 437,
+          vin: [p2wpkhSpend(ROOT, 1)],
+          vout: [{ value: 1_000 }],
+        },
       },
     });
     expect(await readUnconfirmedDescendants(ROOT, 2, esploraDescendantPort(BASE))).toMatchObject({
