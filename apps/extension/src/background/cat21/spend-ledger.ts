@@ -31,7 +31,11 @@
  * overwrite the ledger; web pages cannot reach it. `chrome.storage.session`
  * would keep content scripts out but loses its entries when the browser
  * restarts, which would reset the cap. The architecture spec pins that no
- * content-script or inpage module names the ledger key.
+ * content-script or inpage module names the ledger key. The same residual
+ * risk covers a context that removes the key: the next read carries over
+ * again, from an `agentPolicy.spentToday` the popup no longer books, so that
+ * day's cap falls back to the older value. Removing the extension starts a new
+ * ledger; nothing inside the browser can keep a total across that.
  *
  * Carry-over: while the ledger is absent, its first read takes, per account,
  * the popup's `agentPolicy.spentToday` of today (or of a later day the clock
@@ -45,7 +49,7 @@ const MAX_MONEY_SATS = 2_100_000_000_000_000;
 /** `<fingerprint hex>:<account index>`, as the agent policy keys accounts. */
 const ACCOUNT_ID = /^[0-9a-f]{8}:(0|[1-9]\d{0,8})$/u;
 
-type SpendLedgerFailure =
+export type SpendLedgerFailure =
   | 'invalid-amount'
   | 'invalid-account'
   | 'over-limit'
@@ -216,6 +220,25 @@ export function createSpendLedger(deps: { local: LocalAreaLike; now(): Date }) {
     return total;
   }
 
+  function bookIfAllowed(
+    accountId: string,
+    sats: unknown,
+    allow: (spentToday: number, sats: number) => boolean
+  ): Promise<number> {
+    if (!ACCOUNT_ID.test(accountId)) {
+      return Promise.reject(new SpendLedgerError('invalid-account'));
+    }
+    if (!isBooking(sats)) return Promise.reject(new SpendLedgerError('invalid-amount'));
+    return oneAtATime(async () => {
+      const today = utcDayKey(deps.now());
+      const ledger = await read(today);
+      if (!allow(totalOn(ledger.accounts.get(accountId), today), sats)) {
+        throw new SpendLedgerError('over-limit');
+      }
+      return addTo(ledger, accountId, sats, today);
+    });
+  }
+
   return {
     /** What `accountId` spent on the current UTC day. */
     spentToday(accountId: string): Promise<number> {
@@ -230,37 +253,15 @@ export function createSpendLedger(deps: { local: LocalAreaLike; now(): Date }) {
 
     /** Adds `sats` to today's total of `accountId` and returns the new total. */
     book(accountId: string, sats: unknown): Promise<number> {
-      if (!ACCOUNT_ID.test(accountId)) {
-        return Promise.reject(new SpendLedgerError('invalid-account'));
-      }
-      if (!isBooking(sats)) return Promise.reject(new SpendLedgerError('invalid-amount'));
-      return oneAtATime(async () => {
-        const today = utcDayKey(deps.now());
-        return addTo(await read(today), accountId, sats, today);
-      });
+      return bookIfAllowed(accountId, sats, () => true);
     },
 
     /**
      * Books `sats` only if `allow(spentToday, sats)` says so, both in one step,
      * so no other booking runs in between; refuses with `over-limit` otherwise.
      */
-    bookIfAllowed(
-      accountId: string,
-      sats: unknown,
-      allow: (spentToday: number, sats: number) => boolean
-    ): Promise<number> {
-      if (!ACCOUNT_ID.test(accountId)) {
-        return Promise.reject(new SpendLedgerError('invalid-account'));
-      }
-      if (!isBooking(sats)) return Promise.reject(new SpendLedgerError('invalid-amount'));
-      return oneAtATime(async () => {
-        const today = utcDayKey(deps.now());
-        const ledger = await read(today);
-        if (!allow(totalOn(ledger.accounts.get(accountId), today), sats)) {
-          throw new SpendLedgerError('over-limit');
-        }
-        return addTo(ledger, accountId, sats, today);
-      });
-    },
+    bookIfAllowed,
   };
 }
+
+export type SpendLedger = ReturnType<typeof createSpendLedger>;
