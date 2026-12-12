@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { requesterInitial } from './favicon-displayer';
+import { requesterInitial } from './requester-initial';
 
 /** The connect screen's site tile, drawn locally from the requester. */
 describe('requesterInitial', () => {

@@ -4,21 +4,14 @@ import { css } from 'leather-styles/css';
 */
 import { Box } from 'leather-styles/jsx';
 
+import { requesterInitial } from './requester-initial';
+
 /* HACK -- Cat21: no favicon service (see above).
 import { Favicon } from '@leather.io/ui';
 */
 
 interface FaviconDisplayerProps {
   requester: string;
-}
-
-/** The first letter of the requesting site's host name, or of the text given. */
-export function requesterInitial(requester: string): string {
-  const host = URL.canParse(requester) ? new URL(requester).hostname : requester;
-  return host
-    .replace(/^www\./u, '')
-    .charAt(0)
-    .toUpperCase();
 }
 
 export function FaviconDisplayer({ requester }: FaviconDisplayerProps) {
