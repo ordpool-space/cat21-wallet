@@ -11,7 +11,7 @@ import {
 } from '@leather.io/rpc';
 import { delay, isString } from '@leather.io/utils';
 
-/* HACK -- Cat21: answers only the requesting frame (upstream 2fd3af365, frameId). Upstream
+/* HACK -- Cat21: answers only the requesting document (documentId; 2fd3af365: frameId). Upstream
  * a6460b4d answers with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
 import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 import { RouteUrls } from '@shared/route-urls';
@@ -29,7 +29,7 @@ import { useRpcTransactionRequest } from '../use-rpc-transaction-request';
 
 export function useSignAndBroadcastStacksTransaction(method: RpcMethodNames) {
   const { onSetTransactionStatus } = useRpcTransactionRequest();
-  const { frameId, tabId, requestId } = useRpcRequestParams();
+  const { documentId, tabId, requestId } = useRpcRequestParams();
   const signStacksTransaction = useSignStacksTransaction();
   const network = useCurrentStacksNetworkState();
   const navigate = useNavigate();
@@ -41,7 +41,7 @@ export function useSignAndBroadcastStacksTransaction(method: RpcMethodNames) {
 
       if (!signedTx) {
         void sendMessageToOriginatingFrame(
-          { frameId, tabId },
+          { documentId, tabId },
           createRpcErrorResponse(method, {
             id: requestId,
             error: {
@@ -60,7 +60,7 @@ export function useSignAndBroadcastStacksTransaction(method: RpcMethodNames) {
       const isSponsored = signedTx.auth?.authType === AuthType.Sponsored;
       if (isSponsored) {
         void sendMessageToOriginatingFrame(
-          { frameId, tabId },
+          { documentId, tabId },
           createRpcSuccessResponse(method, {
             id: requestId,
             result: {
@@ -84,7 +84,7 @@ export function useSignAndBroadcastStacksTransaction(method: RpcMethodNames) {
         onSetTransactionStatus('submitted');
 
         void sendMessageToOriginatingFrame(
-          { frameId, tabId },
+          { documentId, tabId },
           createRpcSuccessResponse(method, {
             id: requestId,
             result: {
@@ -103,7 +103,7 @@ export function useSignAndBroadcastStacksTransaction(method: RpcMethodNames) {
     },
     [
       method,
-      frameId,
+      documentId,
       navigate,
       network,
       onSetTransactionStatus,

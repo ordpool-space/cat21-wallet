@@ -23,7 +23,7 @@ vi.mock('@shared/messaging/send-message-to-originating-frame', () => ({
 
 vi.mock('../rpc-request-utils', () => ({
   createConnectingAppSearchParamsWithLastKnownAccount: mocks.createParams,
-  getOriginatingFrameFromPort: () => ({ frameId: 0, tabId: 7 }),
+  getOriginatingFrameFromPort: () => ({ documentId: 'DOC-4F2A', tabId: 7 }),
   sendErrorResponseOnUserPopupClose: vi.fn(),
   triggerRequestPopupWindowOpen: () => Promise.resolve({ id: 1 }),
 }));
@@ -45,7 +45,7 @@ function stubEvent() {
 function port(): chrome.runtime.Port {
   return {
     name: 'test-port',
-    sender: { frameId: 0, url: 'https://app.example.com/' },
+    sender: { documentId: 'DOC-4F2A', frameId: 0, url: 'https://app.example.com/' },
     postMessage: vi.fn(),
     disconnect: vi.fn(),
     onDisconnect: stubEvent(),
@@ -58,7 +58,7 @@ describe('sendTransfer', () => {
     mocks.createParams.mockReset();
     mocks.createParams.mockResolvedValue({
       urlParams: new URLSearchParams(),
-      frameId: 0,
+      documentId: 'DOC-4F2A',
       tabId: 7,
     });
   });

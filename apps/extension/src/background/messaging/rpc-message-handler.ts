@@ -27,7 +27,7 @@ import { signPsbtHandler } from './rpc-methods/sign-psbt';
  * import { stxTransferSip10FtHandler } from './rpc-methods/stx-transfer-sip10-ft';
  * import { stxTransferStxHandler } from './rpc-methods/stx-transfer-stx'; */
 import { supportedMethodsHandler } from './rpc-methods/supported-methods';
-/* HACK -- Cat21: answers only the requesting frame (upstream 2fd3af365, frameId). Original:
+/* HACK -- Cat21: answers only the requesting document (documentId; 2fd3af365: frameId). Original:
  * `import { getTabIdFromPort, listenForOriginTabClose } from './rpc-request-utils';`
  * `void chrome.tabs.sendMessage(getTabIdFromPort(port), ...)` for METHOD_NOT_FOUND. */
 import { getOriginatingFrameFromPort, listenForOriginTabClose } from './rpc-request-utils';

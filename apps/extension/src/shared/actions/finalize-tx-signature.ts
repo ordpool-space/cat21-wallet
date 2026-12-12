@@ -1,6 +1,6 @@
 import { logger } from '@shared/logger';
 import { TxResult } from '@shared/message-types';
-/* HACK -- Cat21: answers only the requesting frame (upstream 2fd3af365, frameId). Upstream
+/* HACK -- Cat21: answers only the requesting document (documentId; 2fd3af365: frameId). Upstream
  * a6460b4d answers with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
 import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 import { closeWindow } from '@shared/utils';
@@ -11,19 +11,19 @@ import { formatTxSignatureResponse } from './finalize-tx-signature-format';
 interface FinalizeTxSignatureArgs {
   requestPayload: string;
   data: TxResult | 'cancel';
-  frameId: number;
+  documentId: string;
   tabId: number;
 }
 
 export function finalizeTxSignature({
   requestPayload,
   data,
-  frameId,
+  documentId,
   tabId,
 }: FinalizeTxSignatureArgs) {
   try {
     const responseMessage = formatTxSignatureResponse({ payload: requestPayload, response: data });
-    void sendMessageToOriginatingFrame({ frameId, tabId }, responseMessage);
+    void sendMessageToOriginatingFrame({ documentId, tabId }, responseMessage);
     closeWindow();
   } catch (e) {
     // EXPERIMENT:

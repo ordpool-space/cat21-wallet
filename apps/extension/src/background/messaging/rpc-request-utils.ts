@@ -29,19 +29,33 @@ import { popup } from '@background/popup';
 
 import { trackRpcRequestError } from './rpc-helpers';
 
-/* HACK -- Cat21: answers only the requesting frame (upstream 2fd3af365, frameId). Every answer
- * goes through `getOriginatingFrameFromPort`, so the tab id alone is module-private.
+/* HACK -- Cat21: answers only the requesting document (documentId; upstream 2fd3af365 addresses
+ * the frame by frameId). Every answer goes through `getOriginatingFrameFromPort`, so the tab id
+ * alone is module-private.
  * Original: `export function getTabIdFromPort(port: chrome.runtime.Port) {` */
 function getTabIdFromPort(port: chrome.runtime.Port) {
   return port.sender?.tab?.id ?? 0;
 }
 
-function getFrameIdFromPort(port: chrome.runtime.Port) {
-  return port.sender?.frameId ?? 0;
+/* HACK -- Cat21: the gate of the content-script port listener (background.ts). A sender without a
+ * documentId, a frameId or a tab names no frame that could be answered, so its request is dropped,
+ * never answered to the top frame. frameId 0 is the top frame and counts as present. */
+export function originatingFrameOf(
+  sender: chrome.runtime.MessageSender | undefined
+): OriginatingFrame | null {
+  const documentId = sender?.documentId;
+  const tabId = sender?.tab?.id;
+  if (!documentId) return null;
+  if (typeof sender?.frameId !== 'number') return null;
+  if (!tabId) return null;
+  return { documentId, tabId };
 }
 
+// Runs only after the content-script port listener's gate, which drops a sender without one.
 export function getOriginatingFrameFromPort(port: chrome.runtime.Port): OriginatingFrame {
-  return { frameId: getFrameIdFromPort(port), tabId: getTabIdFromPort(port) };
+  const frame = originatingFrameOf(port.sender);
+  if (!frame) throw new Error('Port sender has no documentId, frameId or tab id');
+  return frame;
 }
 
 export function getOriginFromPort(port: chrome.runtime.Port) {
@@ -80,36 +94,37 @@ interface ListenForPopupCloseArgs {
   id?: number;
   // TabID from requesting tab, to which request should be returned
   tabId?: number;
-  frameId: number;
+  documentId: string;
   response: any;
 }
-/* HACK -- Cat21: answers only the requesting frame (upstream 2fd3af365, frameId). Original:
+/* HACK -- Cat21: answers only the requesting document (documentId; upstream 2fd3af365 addresses
+ * the frame by frameId). Original:
  * `export function listenForPopupClose({ id, tabId, response }: ListenForPopupCloseArgs) {`
  * `void chrome.tabs.sendMessage(tabId, responseMessage);` */
-export function listenForPopupClose({ frameId, id, tabId, response }: ListenForPopupCloseArgs) {
+export function listenForPopupClose({ documentId, id, tabId, response }: ListenForPopupCloseArgs) {
   chrome.windows.onRemoved.addListener(winId => {
     if (winId !== id || !tabId) return;
     const responseMessage = response;
-    void sendMessageToOriginatingFrame({ frameId, tabId }, responseMessage);
+    void sendMessageToOriginatingFrame({ documentId, tabId }, responseMessage);
   });
 }
 
 interface SendErrorResponseOnUserPopupCloseArgs {
   tabId?: number;
-  frameId: number;
+  documentId: string;
   id: number;
   request: RpcRequests;
   message?: string;
 }
 export function sendErrorResponseOnUserPopupClose({
-  frameId,
+  documentId,
   tabId,
   id,
   message,
   request,
 }: SendErrorResponseOnUserPopupCloseArgs) {
   listenForPopupClose({
-    frameId,
+    documentId,
     tabId,
     id,
     response: createRpcErrorResponse(request.method, {
@@ -141,19 +156,20 @@ export function createConnectingAppMetadataSearchParams(
   const urlParams = new URLSearchParams();
   const origin = getOriginFromPort(port);
   const tabId = getTabIdFromPort(port);
-  const frameId = getFrameIdFromPort(port);
+  // HACK -- Cat21: the requesting document goes to the popup, so its answer reaches only it.
+  const { documentId } = getOriginatingFrameFromPort(port);
   urlParams.set('origin', origin ?? '');
-  urlParams.set('frameId', frameId.toString());
+  urlParams.set('documentId', documentId);
   urlParams.set('tabId', tabId.toString());
   otherParams.forEach(([key, value]) => urlParams.append(key, value));
-  return { urlParams, origin, frameId, tabId };
+  return { urlParams, origin, documentId, tabId };
 }
 
 export async function createConnectingAppSearchParamsWithLastKnownAccount(
   port: chrome.runtime.Port,
   otherParams: RequestParams = []
 ) {
-  const { urlParams, origin, frameId, tabId } = createConnectingAppMetadataSearchParams(
+  const { urlParams, origin, documentId, tabId } = createConnectingAppMetadataSearchParams(
     port,
     otherParams
   );
@@ -168,7 +184,7 @@ export async function createConnectingAppSearchParamsWithLastKnownAccount(
       urlParams.set('fingerprint', appPermissions.fingerprint);
     }
   }
-  return { urlParams, origin, frameId, tabId };
+  return { urlParams, origin, documentId, tabId };
 }
 
 const IS_TEST_ENV = process.env.TEST_ENV === 'true';

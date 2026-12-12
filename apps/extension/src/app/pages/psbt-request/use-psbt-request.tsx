@@ -13,13 +13,13 @@ import { usePsbtRequestSearchParams } from '@app/common/psbt/use-psbt-request-pa
 import { usePsbtSigner } from '@app/features/psbt-signer/hooks/use-psbt-signer';
 import { useGetAssumedZeroIndexSigningConfig } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 
-/* HACK -- Cat21: carries the requesting frame's frameId (upstream 2fd3af365) so the answer
- * reaches only that frame, not every frame of the tab. */
+/* HACK -- Cat21: carries the requesting document's documentId (upstream 2fd3af365 carries the
+ * frameId) so the answer reaches only that document, not every frame of the tab. */
 export function usePsbtRequest() {
   const [isLoading, setIsLoading] = useState(false);
 
   const navigate = useNavigate();
-  const { appName, frameId, origin, payload, requestToken, signAtIndex, tabId } =
+  const { appName, documentId, origin, payload, requestToken, signAtIndex, tabId } =
     usePsbtRequestSearchParams();
   const { signPsbt, getRawPsbt, getPsbtAsTransaction } = usePsbtSigner();
   const getDefaultSigningConfig = useGetAssumedZeroIndexSigningConfig();
@@ -36,7 +36,7 @@ export function usePsbtRequest() {
         analytics.track('request_psbt_cancel');
         finalizePsbt({
           data: 'PSBT request was canceled',
-          frameId,
+          documentId,
           requestPayload: requestToken,
           tabId,
         });
@@ -57,7 +57,7 @@ export function usePsbtRequest() {
 
           finalizePsbt({
             data: { hex: bytesToHex(signedPsbt) },
-            frameId,
+            documentId,
             requestPayload: requestToken,
             tabId,
           });
@@ -73,7 +73,7 @@ export function usePsbtRequest() {
     signAtIndex,
     isLoading,
     getRawPsbt,
-    frameId,
+    documentId,
     origin,
     payload.hex,
     requestToken,

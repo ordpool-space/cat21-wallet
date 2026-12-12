@@ -21,7 +21,7 @@ export interface MappingRow {
   /** The decisive value of the row, compared verbatim with the doc's Value column. */
   value: string;
   status: MappingStatus;
-  /** Deviation-list id(s) the row belongs to (`B-31`), `X-06 follow-up`, or `-`. */
+  /** Deviation-list id(s) the row belongs to (`B-31`), or `-`. */
   ref: string;
 }
 

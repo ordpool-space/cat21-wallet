@@ -8,7 +8,7 @@ import type { Money } from '@leather.io/models';
 import { RpcErrorCode, createRpcErrorResponse, createRpcSuccessResponse } from '@leather.io/rpc';
 import { createMoney, isError, sumMoney } from '@leather.io/utils';
 
-/* HACK -- Cat21: answers only the requesting frame (upstream 2fd3af365, frameId). Upstream
+/* HACK -- Cat21: answers only the requesting document (documentId; 2fd3af365: frameId). Upstream
  * a6460b4d answers with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
 import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 import { RouteUrls } from '@shared/route-urls';
@@ -46,7 +46,7 @@ export function useRpcSignPsbt() {
     allowedSighash,
     broadcast,
     descriptor,
-    frameId,
+    documentId,
     origin,
     psbtHex,
     requestId,
@@ -84,7 +84,7 @@ export function useRpcSignPsbt() {
         if (!requestId) throw new Error('Invalid request id');
 
         void sendMessageToOriginatingFrame(
-          { frameId, tabId },
+          { documentId, tabId },
           createRpcSuccessResponse('signPsbt', {
             id: requestId,
             result: { hex: psbt, txid },
@@ -118,7 +118,7 @@ export function useRpcSignPsbt() {
         if (!requestId) throw new Error('Invalid request id');
 
         void sendMessageToOriginatingFrame(
-          { frameId, tabId },
+          { documentId, tabId },
           createRpcErrorResponse('signPsbt', {
             id: requestId,
             error: {
@@ -178,7 +178,7 @@ export function useRpcSignPsbt() {
           }
 
           void sendMessageToOriginatingFrame(
-            { frameId, tabId },
+            { documentId, tabId },
             createRpcSuccessResponse('signPsbt', {
               id: requestId,
               result: { hex: signedPsbtHex },
@@ -188,7 +188,7 @@ export function useRpcSignPsbt() {
           return;
         } catch (e) {
           void sendMessageToOriginatingFrame(
-            { frameId, tabId },
+            { documentId, tabId },
             createRpcErrorResponse('signPsbt', {
               id: requestId,
               error: {
@@ -222,7 +222,7 @@ export function useRpcSignPsbt() {
 
         if (!broadcast) {
           void sendMessageToOriginatingFrame(
-            { frameId, tabId },
+            { documentId, tabId },
             createRpcSuccessResponse('signPsbt', {
               id: requestId,
               result: { hex: bytesToHex(psbt) },
@@ -264,7 +264,7 @@ export function useRpcSignPsbt() {
     },
     onCancel() {
       void sendMessageToOriginatingFrame(
-        { frameId, tabId },
+        { documentId, tabId },
         createRpcErrorResponse('signPsbt', {
           id: requestId,
           error: {

@@ -7,7 +7,7 @@ import {
 } from '@leather.io/rpc';
 import { isDefined, isUndefined } from '@leather.io/utils';
 
-/* HACK -- Cat21: answers only the requesting frame (upstream 2fd3af365, frameId). Upstream
+/* HACK -- Cat21: answers only the requesting document (documentId; 2fd3af365: frameId). Upstream
  * a6460b4d answers with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
 import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 import { RouteUrls } from '@shared/route-urls';
@@ -91,13 +91,11 @@ export const sendTransferHandler = defineRpcRequestHandler(
       requestParams.push(['accountIndex', params.account.toString()]);
     }
 
-    const { frameId, urlParams, tabId } = await createConnectingAppSearchParamsWithLastKnownAccount(
-      port,
-      requestParams
-    );
+    const { documentId, urlParams, tabId } =
+      await createConnectingAppSearchParamsWithLastKnownAccount(port, requestParams);
 
     const { id } = await triggerRequestPopupWindowOpen(RouteUrls.RpcSendTransfer, urlParams);
 
-    sendErrorResponseOnUserPopupClose({ frameId, tabId, id, request });
+    sendErrorResponseOnUserPopupClose({ documentId, tabId, id, request });
   }
 );

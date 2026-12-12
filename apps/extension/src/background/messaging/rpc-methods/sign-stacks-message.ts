@@ -10,7 +10,7 @@ import {
 } from '@leather.io/rpc';
 import { isDefined, isString, isUndefined } from '@leather.io/utils';
 
-/* HACK -- Cat21: answers only the requesting frame (upstream 2fd3af365, frameId). Upstream
+/* HACK -- Cat21: answers only the requesting document (documentId; 2fd3af365: frameId). Upstream
  * a6460b4d answers with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
 import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 import { RouteUrls } from '@shared/route-urls';
@@ -64,13 +64,11 @@ async function handleRpcSignStacksMessage(
 
   void trackRpcRequestSuccess({ endpoint: method });
 
-  const { frameId, urlParams, tabId } = await createConnectingAppSearchParamsWithLastKnownAccount(
-    port,
-    requestParams
-  );
+  const { documentId, urlParams, tabId } =
+    await createConnectingAppSearchParamsWithLastKnownAccount(port, requestParams);
 
   const { id } = await triggerRequestPopupWindowOpen(RouteUrls.RpcStacksSignature, urlParams);
-  sendErrorResponseOnUserPopupClose({ frameId, tabId, id, request });
+  sendErrorResponseOnUserPopupClose({ documentId, tabId, id, request });
 }
 // HACK -- Cat21: removed `export` (upstream Stacks/Ledger/Network/Swap surface unrouted by ADR-1 BTC-L1-only scope). HARD RULE #5 — restore on consumer wire-up.
 // @ts-expect-error TS6133 -- HACK keeps declaration alive; remove with the `export` restore.

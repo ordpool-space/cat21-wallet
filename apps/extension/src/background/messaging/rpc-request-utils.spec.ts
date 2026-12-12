@@ -8,6 +8,7 @@ import {
   createConnectingAppSearchParamsWithLastKnownAccount,
   getOriginatingFrameFromPort,
   listenForPopupClose,
+  originatingFrameOf,
   sendErrorResponseOnUserPopupClose,
   validateRequestParams,
 } from './rpc-request-utils';
@@ -33,6 +34,7 @@ vi.mock('@shared/permissions/permission.helpers', () => ({
 
 const hostname = 'app.example.com';
 const frameId = 42;
+const documentId = 'DOC-4F2A';
 const tabId = 7;
 const popupWindowId = 99;
 const request: RpcRequests = { jsonrpc: '2.0', id: 'req-1', method: 'supportedMethods' };
@@ -65,7 +67,8 @@ function stubEvent() {
   };
 }
 
-// A content script in a child frame of tab 7 opened the port: `frameId` is that frame.
+// A content script in a child frame of tab 7 opened the port: `frameId` is that frame and
+// `documentId` the document loaded in it.
 function buildPort(sender: chrome.runtime.MessageSender): chrome.runtime.Port {
   return {
     name: 'test-port',
@@ -78,7 +81,12 @@ function buildPort(sender: chrome.runtime.MessageSender): chrome.runtime.Port {
 }
 
 function buildFramePort() {
-  return buildPort({ frameId, url: `https://${hostname}/embedded`, tab: buildTab(tabId) });
+  return buildPort({
+    documentId,
+    frameId,
+    url: `https://${hostname}/embedded`,
+    tab: buildTab(tabId),
+  });
 }
 
 function closePopupWindow(windowId: number) {
@@ -99,26 +107,27 @@ describe('rpc-request-utils: answers reach only the requesting frame', () => {
     vi.unstubAllGlobals();
   });
 
-  test('reads the frame and the tab of the port sender', () => {
-    expect(getOriginatingFrameFromPort(buildFramePort())).toEqual({ frameId, tabId });
+  test('reads the document and the tab of the port sender', () => {
+    expect(getOriginatingFrameFromPort(buildFramePort())).toEqual({ documentId, tabId });
   });
 
-  test('a sender without a frameId is the top frame (0)', () => {
-    const port = buildPort({ url: `https://${hostname}`, tab: buildTab(tabId) });
-    expect(getOriginatingFrameFromPort(port)).toEqual({ frameId: 0, tabId });
+  test('a sender without a documentId has no frame to answer and throws', () => {
+    const port = buildPort({ frameId: 0, url: `https://${hostname}`, tab: buildTab(tabId) });
+    expect(() => getOriginatingFrameFromPort(port)).toThrow('documentId');
   });
 
-  test('preserves the originating frame in popup request metadata', () => {
+  test('preserves the originating document in popup request metadata', () => {
     const result = createConnectingAppMetadataSearchParams(buildFramePort());
 
-    expect(result.frameId).toBe(frameId);
+    expect(result.documentId).toBe(documentId);
     expect(result.tabId).toBe(tabId);
-    expect(result.urlParams.get('frameId')).toBe(frameId.toString());
+    expect(result.urlParams.get('documentId')).toBe(documentId);
+    expect(result.urlParams.has('frameId')).toBe(false);
     expect(result.urlParams.get('tabId')).toBe(tabId.toString());
   });
 
   test('closing the popup sends the rejection to the requesting frame only', () => {
-    sendErrorResponseOnUserPopupClose({ frameId, tabId, id: popupWindowId, request });
+    sendErrorResponseOnUserPopupClose({ documentId, tabId, id: popupWindowId, request });
 
     closePopupWindow(popupWindowId);
 
@@ -128,12 +137,12 @@ describe('rpc-request-utils: answers reach only the requesting frame', () => {
         id: request.id,
         error: expect.objectContaining({ code: RpcErrorCode.USER_REJECTION }),
       }),
-      { frameId }
+      { documentId }
     );
   });
 
   test('closing another window sends nothing', () => {
-    listenForPopupClose({ frameId, tabId, id: popupWindowId, response: { id: 'x' } });
+    listenForPopupClose({ documentId, tabId, id: popupWindowId, response: { id: 'x' } });
 
     closePopupWindow(popupWindowId + 1);
 
@@ -155,7 +164,7 @@ describe('rpc-request-utils: answers reach only the requesting frame', () => {
       expect.objectContaining({
         error: expect.objectContaining({ code: RpcErrorCode.INVALID_REQUEST }),
       }),
-      { frameId }
+      { documentId }
     );
   });
 
@@ -174,8 +183,42 @@ describe('rpc-request-utils: answers reach only the requesting frame', () => {
       expect.objectContaining({
         error: expect.objectContaining({ code: RpcErrorCode.INVALID_PARAMS }),
       }),
-      { frameId }
+      { documentId }
     );
+  });
+});
+
+describe(originatingFrameOf.name, () => {
+  const url = `https://${hostname}/embedded`;
+
+  test('a complete sender names its document and tab', () => {
+    expect(originatingFrameOf({ documentId, frameId, url, tab: buildTab(tabId) })).toEqual({
+      documentId,
+      tabId,
+    });
+  });
+
+  test('the top frame (frameId 0) is a complete sender', () => {
+    expect(originatingFrameOf({ documentId, frameId: 0, url, tab: buildTab(tabId) })).toEqual({
+      documentId,
+      tabId,
+    });
+  });
+
+  test('a sender without a documentId is dropped', () => {
+    expect(originatingFrameOf({ frameId, url, tab: buildTab(tabId) })).toBeNull();
+  });
+
+  test('a sender without a frameId is dropped', () => {
+    expect(originatingFrameOf({ documentId, url, tab: buildTab(tabId) })).toBeNull();
+  });
+
+  test('a sender without a tab is dropped', () => {
+    expect(originatingFrameOf({ documentId, frameId, url })).toBeNull();
+  });
+
+  test('a missing sender is dropped', () => {
+    expect(originatingFrameOf(undefined)).toBeNull();
   });
 });
 

@@ -115,9 +115,8 @@ const singleSigDescriptor = `wsh(pk(${xpubA}/0/0))`;
 const multiSigDescriptor = `wsh(multi(2,${xpubB}/0/0,${xpubA}/0/0))`;
 const requestId = 'request-id';
 const origin = 'https://example.com';
-/* HACK -- Cat21: expects answers to the requesting frame only (upstream 2fd3af365,
- * frameId). */
-const frameId = 42;
+/* HACK -- Cat21: expects answers to the requesting document only (documentId). */
+const documentId = 'DOC-4F2A';
 const tabId = 7;
 
 function buildPolicyTx(descriptor: string, signWith: number[]) {
@@ -166,7 +165,7 @@ function setRpcSignPsbtParams({
   mocks.useRpcSignPsbtParams.mockReturnValue({
     broadcast,
     descriptor,
-    frameId,
+    documentId,
     origin,
     psbtHex,
     requestId,
@@ -208,7 +207,7 @@ describe(useRpcSignPsbt.name, () => {
     mocks.useRpcSignPsbtParams.mockReturnValue({
       broadcast: false,
       descriptor: undefined,
-      frameId,
+      documentId,
       origin,
       psbtHex: null,
       requestId,
@@ -241,7 +240,7 @@ describe(useRpcSignPsbt.name, () => {
         id: requestId,
         result: { hex: signedPsbtHex, txid: 'txid-123' },
       }),
-      { frameId }
+      { documentId }
     );
     expect(mocks.refetchUtxos).toHaveBeenCalled();
     expect(mocks.navigate).toHaveBeenCalledWith(
@@ -267,7 +266,7 @@ describe(useRpcSignPsbt.name, () => {
         id: requestId,
         result: { hex: signedPsbtHex },
       }),
-      { frameId }
+      { documentId }
     );
     expect(mocks.closeWindow).toHaveBeenCalled();
     expect(mocks.navigate).not.toHaveBeenCalled();
@@ -289,7 +288,7 @@ describe(useRpcSignPsbt.name, () => {
         id: requestId,
         result: { hex: signedPsbtHex },
       }),
-      { frameId }
+      { documentId }
     );
     expect(mocks.closeWindow).toHaveBeenCalled();
   });
@@ -311,7 +310,7 @@ describe(useRpcSignPsbt.name, () => {
           message: RpcErrorMessage.UnsignedTransaction,
         },
       }),
-      { frameId }
+      { documentId }
     );
     expect(mocks.navigate).toHaveBeenCalledWith(RouteUrls.RequestError, {
       state: { message: 'Ledger rejected', title: 'Failed to sign' },
@@ -340,7 +339,7 @@ describe(useRpcSignPsbt.name, () => {
           data: { hex: signedPsbtHex },
         },
       }),
-      { frameId }
+      { documentId }
     );
     expect(mocks.navigate).toHaveBeenCalledWith(RouteUrls.RequestError, {
       state: { message: 'mempool rejected', title: 'Failed to broadcast' },
@@ -367,7 +366,7 @@ describe(useRpcSignPsbt.name, () => {
         id: requestId,
         result: { hex: signedPsbtHex, txid: 'txid-456' },
       }),
-      { frameId }
+      { documentId }
     );
     expect(mocks.navigate).toHaveBeenCalledWith(
       RouteUrls.RpcSignPsbtSummary,
@@ -426,7 +425,7 @@ describe(useRpcSignPsbt.name, () => {
           message: 'User rejected signing PSBT request',
         },
       }),
-      { frameId }
+      { documentId }
     );
     expect(mocks.closeWindow).toHaveBeenCalled();
   });

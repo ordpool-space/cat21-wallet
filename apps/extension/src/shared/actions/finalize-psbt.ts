@@ -1,7 +1,7 @@
 import { PsbtData } from '@stacks/connect-jwt';
 
 import { ExternalMethods, MESSAGE_SOURCE, PsbtResponseMessage } from '@shared/message-types';
-/* HACK -- Cat21: answers only the requesting frame (upstream 2fd3af365, frameId). Upstream
+/* HACK -- Cat21: answers only the requesting document (documentId; 2fd3af365: frameId). Upstream
  * a6460b4d answers with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
 import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 import { closeWindow } from '@shared/utils';
@@ -26,12 +26,12 @@ export function formatPsbtResponse({
 
 interface FinalizePsbtArgs {
   data: PsbtData | string;
-  frameId: number;
+  documentId: string;
   requestPayload: string;
   tabId: number;
 }
-export function finalizePsbt({ data, frameId, requestPayload, tabId }: FinalizePsbtArgs) {
+export function finalizePsbt({ data, documentId, requestPayload, tabId }: FinalizePsbtArgs) {
   const responseMessage = formatPsbtResponse({ request: requestPayload, response: data });
-  void sendMessageToOriginatingFrame({ frameId, tabId }, responseMessage);
+  void sendMessageToOriginatingFrame({ documentId, tabId }, responseMessage);
   closeWindow();
 }

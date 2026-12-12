@@ -6,10 +6,10 @@ import { useDefaultRequestParams } from '../hooks/use-default-request-search-par
 import { initialSearchParams } from '../initial-search-params';
 import { getPsbtPayloadFromToken } from './requests';
 
-/* HACK -- Cat21: carries the requesting frame's frameId (upstream 2fd3af365) so the answer
- * reaches only that frame, not every frame of the tab. */
+/* HACK -- Cat21: carries the requesting document's documentId (upstream 2fd3af365 carries the
+ * frameId) so the answer reaches only that document, not every frame of the tab. */
 export function usePsbtRequestSearchParams() {
-  const { frameId, origin, tabId } = useDefaultRequestParams();
+  const { documentId, origin, tabId } = useDefaultRequestParams();
   const requestToken = initialSearchParams.get('request');
 
   if (!requestToken) throw new Error('Cannot decode psbt without request token');
@@ -19,7 +19,7 @@ export function usePsbtRequestSearchParams() {
   return useMemo(
     () => ({
       appName: payload?.appDetails?.name,
-      frameId,
+      documentId,
       origin,
       payload,
       requestToken,
@@ -28,12 +28,12 @@ export function usePsbtRequestSearchParams() {
         : undefined,
       tabId: tabId ?? 1,
     }),
-    [frameId, origin, payload, requestToken, tabId]
+    [documentId, origin, payload, requestToken, tabId]
   );
 }
 
 export function useRpcSignPsbtParams() {
-  const { frameId, origin, tabId } = useDefaultRequestParams();
+  const { documentId, origin, tabId } = useDefaultRequestParams();
   const allowedSighash = initialSearchParams.getAll('allowedSighash');
   const broadcast = initialSearchParams.get('broadcast');
   const descriptor = initialSearchParams.get('descriptor');
@@ -46,13 +46,23 @@ export function useRpcSignPsbtParams() {
       allowedSighash: undefinedIfLengthZero(ensureArray(allowedSighash).map(h => Number(h))),
       broadcast: broadcast === 'true',
       descriptor: descriptor ?? undefined,
-      frameId,
+      documentId,
       origin,
       psbtHex,
       requestId,
       signAtIndex: undefinedIfLengthZero(ensureArray(signAtIndex).map(h => Number(h))),
       tabId: tabId ?? 0,
     }),
-    [allowedSighash, broadcast, descriptor, frameId, origin, psbtHex, requestId, signAtIndex, tabId]
+    [
+      allowedSighash,
+      broadcast,
+      descriptor,
+      documentId,
+      origin,
+      psbtHex,
+      requestId,
+      signAtIndex,
+      tabId,
+    ]
   );
 }

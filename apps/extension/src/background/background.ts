@@ -27,7 +27,7 @@ import {
   isLegacyMessage,
 } from './messaging/legacy/legacy-external-message-handler';
 import { rpcMessageHandler } from './messaging/rpc-message-handler';
-import { triggerRequestPopupWindowOpen } from './messaging/rpc-request-utils';
+import { originatingFrameOf, triggerRequestPopupWindowOpen } from './messaging/rpc-request-utils';
 import { initAddressMonitor } from './monitors/address-monitor';
 
 // HACK -- Cat21 (MV3 listener-ordering rule): every chrome.runtime
@@ -43,8 +43,15 @@ chrome.runtime.onConnect.addListener(port => {
   if (port.name !== CONTENT_SCRIPT_PORT) return;
 
   port.onMessage.addListener((message: LegacyMessageFromContentScript | RpcRequests, port) => {
+    /* HACK -- Cat21: a request is answered only to the document that sent it, so a sender
+     * without a documentId, a frameId or a tab is dropped (`originatingFrameOf`). Original:
     if (!port.sender?.tab?.id)
       return logger.error('Message reached background script without a corresponding tab');
+    */
+    if (!originatingFrameOf(port.sender))
+      return logger.error(
+        'Message reached background script without a corresponding tab, frame or document'
+      );
 
     // Chromium/Firefox discrepancy
     const originUrl = port.sender?.origin ?? port.sender?.url;

@@ -1,6 +1,6 @@
 import { RpcErrorCode, type RpcMethodNames, createRpcErrorResponse } from '@leather.io/rpc';
 
-/* HACK -- Cat21: answers only the requesting frame (upstream 2fd3af365, frameId). Upstream
+/* HACK -- Cat21: answers only the requesting document (documentId; 2fd3af365: frameId). Upstream
  * a6460b4d answers with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
 import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 
@@ -13,19 +13,19 @@ export async function getRootState() {
 }
 
 interface SendMissingStateErrorToTabArgs {
-  frameId: number;
+  documentId: string;
   tabId: number;
   method: RpcMethodNames;
   id: string;
 }
 export function sendMissingStateErrorToTab({
-  frameId,
+  documentId,
   tabId,
   method,
   id,
 }: SendMissingStateErrorToTabArgs) {
   return sendMessageToOriginatingFrame(
-    { frameId, tabId },
+    { documentId, tabId },
     createRpcErrorResponse(method, {
       id,
       error: {

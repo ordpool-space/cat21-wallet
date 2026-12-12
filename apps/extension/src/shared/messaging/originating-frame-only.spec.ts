@@ -3,9 +3,11 @@ import { join, relative, resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
 
 // The content script runs in every frame of a tab and forwards each JSON-RPC message to its own
-// window. A `chrome.tabs.sendMessage(tabId, message)` without `{ frameId }` therefore reaches every
-// frame of the tab, foreign iframes included. Every answer to a page goes through
-// `sendMessageToOriginatingFrame`, the one place that calls `chrome.tabs.sendMessage`.
+// window. A `chrome.tabs.sendMessage(tabId, message)` without `{ documentId }` therefore reaches
+// every frame of the tab, foreign iframes included. A documentId names the one document that
+// asked; after its frame navigates, an answer addressed to it reaches nothing. Every answer to a
+// page goes through `sendMessageToOriginatingFrame`, the one place that calls
+// `chrome.tabs.sendMessage`.
 
 const srcRoot = resolve('./src');
 const helperFile = 'shared/messaging/send-message-to-originating-frame.ts';
@@ -39,11 +41,12 @@ describe('answers to a page reach only the requesting frame', () => {
     expect(offenders).toEqual([]);
   });
 
-  test('the helper passes the frameId to chrome.tabs.sendMessage', () => {
+  test('the helper passes the documentId, and only it, to chrome.tabs.sendMessage', () => {
     const helper = liveCode(readFileSync(join(srcRoot, helperFile), 'utf8'));
     expect(helper).toMatch(
-      /chrome\.tabs\.sendMessage\(\s*tabId,\s*message,\s*\{\s*frameId\s*\}\s*\)/u
+      /chrome\.tabs\.sendMessage\(\s*tabId,\s*message,\s*\{\s*documentId\s*\}\s*\)/u
     );
+    expect(helper).not.toMatch(/frameId/u);
   });
 
   test('the comment filter keeps a live call and drops a commented one', () => {

@@ -25,6 +25,7 @@ vi.mock('@background/popup', () => ({
 }));
 
 const frameId = 42;
+const documentId = 'DOC-4F2A';
 const tabId = 7;
 const popupWindowId = 99;
 const request: RpcRequest<typeof getAddresses> = {
@@ -65,7 +66,12 @@ function stubEvent() {
 function buildPort(): chrome.runtime.Port {
   return {
     name: 'test-port',
-    sender: { frameId, url: 'https://app.example.com/embedded', tab: buildTab(tabId) },
+    sender: {
+      documentId,
+      frameId,
+      url: 'https://app.example.com/embedded',
+      tab: buildTab(tabId),
+    },
     postMessage: vi.fn(),
     disconnect: vi.fn(),
     onDisconnect: stubEvent(),
@@ -93,7 +99,8 @@ describe('getAddressesHandler', () => {
 
     const [{ url }] = mocks.popup.mock.calls[0];
     const urlParams = new URLSearchParams(String(url).split('?')[1]);
-    expect(urlParams.get('frameId')).toBe(frameId.toString());
+    expect(urlParams.get('documentId')).toBe(documentId);
+    expect(urlParams.has('frameId')).toBe(false);
     expect(urlParams.get('tabId')).toBe(tabId.toString());
   });
 
@@ -110,7 +117,7 @@ describe('getAddressesHandler', () => {
         id: request.id,
         error: expect.objectContaining({ code: RpcErrorCode.USER_REJECTION }),
       }),
-      { frameId }
+      { documentId }
     );
   });
 });

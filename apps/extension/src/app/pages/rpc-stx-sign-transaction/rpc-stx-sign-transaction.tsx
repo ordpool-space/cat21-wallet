@@ -18,7 +18,7 @@ import {
 import { StxAvatarIcon } from '@leather.io/ui';
 import { createMoney, isString } from '@leather.io/utils';
 
-/* HACK -- Cat21: answers only the requesting frame (upstream 2fd3af365, frameId). Upstream
+/* HACK -- Cat21: answers only the requesting document (documentId; 2fd3af365: frameId). Upstream
  * a6460b4d answers with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
 import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 import { RpcErrorMessage } from '@shared/rpc/methods/validation.utils';
@@ -48,7 +48,7 @@ import {
 } from './rpc-stx-sign-transaction.utils';
 
 export function RpcStxSignTransaction() {
-  const { address, frameId, isLoadingBalance, requestId, tabId } =
+  const { address, documentId, isLoadingBalance, requestId, tabId } =
     useStacksRpcTransactionRequestContext();
   const {
     availableBalance,
@@ -86,7 +86,7 @@ export function RpcStxSignTransaction() {
 
     if (!signedTransaction) {
       void sendMessageToOriginatingFrame(
-        { frameId, tabId },
+        { documentId, tabId },
         createRpcErrorResponse('stx_signTransaction', {
           id: requestId,
           error: {
@@ -99,7 +99,7 @@ export function RpcStxSignTransaction() {
     }
 
     void sendMessageToOriginatingFrame(
-      { frameId, tabId },
+      { documentId, tabId },
       createRpcSuccessResponse('stx_signTransaction', {
         id: requestId,
         result: {

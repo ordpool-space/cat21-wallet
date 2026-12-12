@@ -16,7 +16,7 @@ import {
 } from '@leather.io/rpc';
 
 import { logger } from '@shared/logger';
-/* HACK -- Cat21: answers only the requesting frame (upstream 2fd3af365, frameId). Upstream
+/* HACK -- Cat21: answers only the requesting document (documentId; 2fd3af365: frameId). Upstream
  * a6460b4d answers with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
 import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 import { analytics } from '@shared/utils/analytics';
@@ -49,10 +49,10 @@ const getAddressesRequests = z.union([getAddresses.request, stxGetAddresses.requ
 const { decode } = createRequestEncoder(getAddressesRequests);
 
 function useGetAddressesParams() {
-  const { frameId, tabId, origin } = useRpcRequestParams();
+  const { documentId, tabId, origin } = useRpcRequestParams();
   const request = initialSearchParams.get('rpcRequest');
   if (!request) throw new Error('Missing rpcRequest');
-  return { frameId, tabId, origin, request: decode(request) };
+  return { documentId, tabId, origin, request: decode(request) };
 }
 
 /* HACK -- Cat21: no xpub leaves the wallet. A descriptor carries the account's
@@ -82,7 +82,7 @@ function useGetDescriptors() {
 
 export function useGetAddresses() {
   const permissions = useAppPermissions();
-  const { frameId, tabId, origin, request } = useGetAddressesParams();
+  const { documentId, tabId, origin, request } = useGetAddressesParams();
   const createNativeSegwitPayer = useCurrentAccountNativeSegwitPayer();
   const createTaprootPayer = useCurrentAccountTaprootPayer();
   const stacksAccount = useCurrentStacksAccount();
@@ -159,7 +159,7 @@ export function useGetAddresses() {
       }
 
       void sendMessageToOriginatingFrame(
-        { frameId, tabId },
+        { documentId, tabId },
         createRpcSuccessResponse(request.method, {
           id: request.id,
           result: { addresses: keysToIncludeInResponse },

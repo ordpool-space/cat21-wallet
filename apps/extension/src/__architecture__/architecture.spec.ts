@@ -2146,6 +2146,17 @@ describe('an agent request reaches signing only through the popup relay', () => 
   });
 });
 
+describe('a page request names its document, or it is dropped', () => {
+  // LRPC-16c: the content-script port listener drops a request whose sender
+  // has no document, frame or tab before any handler runs (originatingFrameOf).
+  it('the background port listener gates on originatingFrameOf', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/background/background.ts'));
+    expect(src).toMatch(
+      /port\.onMessage\.addListener\([\s\S]*?\n {4}if \(!originatingFrameOf\(port\.sender\)\)\n {6}return logger\.error\(/
+    );
+  });
+});
+
 describe('a CAT-21 broadcast goes to the bitcoin API only', () => {
   // The wallet holds no Slipstream token, and a transaction the node refuses
   // as non-standard is answered as not sent; nothing routes a signed

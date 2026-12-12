@@ -28,6 +28,7 @@ vi.mock('@shared/permissions/permission.helpers', () => ({
 }));
 
 const frameId = 42;
+const documentId = 'DOC-4F2A';
 const tabId = 7;
 const popupWindowId = 99;
 const payload = 'request-token';
@@ -64,7 +65,12 @@ function stubEvent() {
 function buildPort(): chrome.runtime.Port {
   return {
     name: 'test-port',
-    sender: { frameId, url: 'https://app.example.com/embedded', tab: buildTab(tabId) },
+    sender: {
+      documentId,
+      frameId,
+      url: 'https://app.example.com/embedded',
+      tab: buildTab(tabId),
+    },
     postMessage: vi.fn(),
     disconnect: vi.fn(),
     onDisconnect: stubEvent(),
@@ -100,7 +106,8 @@ describe(handleLegacyExternalMethodFormat.name, () => {
 
     const [{ url }] = mocks.popup.mock.calls[0];
     const urlParams = new URLSearchParams(String(url).split('?')[1]);
-    expect(urlParams.get('frameId')).toBe(frameId.toString());
+    expect(urlParams.get('documentId')).toBe(documentId);
+    expect(urlParams.has('frameId')).toBe(false);
   });
 
   test('a closed popup cancels to the requesting frame only', async () => {
@@ -112,7 +119,7 @@ describe(handleLegacyExternalMethodFormat.name, () => {
     expect(mocks.sendMessage).toHaveBeenCalledWith(
       tabId,
       expect.objectContaining({ method: ExternalMethods.psbtResponse, source: MESSAGE_SOURCE }),
-      { frameId }
+      { documentId }
     );
   });
 });

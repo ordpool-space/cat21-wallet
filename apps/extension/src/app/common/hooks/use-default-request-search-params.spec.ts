@@ -19,19 +19,28 @@ vi.mock('@app/common/initial-search-params', () => ({
 
 describe(useDefaultRequestParams.name, () => {
   test('reads the requesting frame the background put in the popup url', () => {
-    mocks.searchParams = new URLSearchParams('origin=https://app.example.com&frameId=42&tabId=7');
+    mocks.searchParams = new URLSearchParams(
+      'origin=https://app.example.com&documentId=DOC-4F2A&tabId=7'
+    );
 
     expect(useDefaultRequestParams()).toEqual({
       origin: 'https://app.example.com',
       flow: null,
-      frameId: 42,
+      documentId: 'DOC-4F2A',
       tabId: 7,
     });
   });
 
-  test('a url without a frameId answers the top frame (0)', () => {
-    mocks.searchParams = new URLSearchParams('origin=https://app.example.com&tabId=7');
+  // The empty documentId is never sent: `sendMessageToOriginatingFrame` drops it, so a url
+  // without the param answers no frame at all, never the top frame.
+  test('a url without a documentId yields an empty documentId, never a frame number', () => {
+    mocks.searchParams = new URLSearchParams('origin=https://app.example.com&frameId=0&tabId=7');
 
-    expect(useDefaultRequestParams()).toMatchObject({ frameId: 0, tabId: 7 });
+    expect(useDefaultRequestParams()).toEqual({
+      origin: 'https://app.example.com',
+      flow: null,
+      documentId: '',
+      tabId: 7,
+    });
   });
 });
