@@ -191,11 +191,42 @@ interface Cat21AcceptBidArgs {
 }
 ```
 
+## The background runs the agent, without a popup
+
+Decided by the maintainer on 2026-12-12 (a proper read API, route A; no popup in autonomous mode, not even to sign) and approved with the conditions below by the security session the same day.
+
+What the real extension does today, verified on the Mac mini (the unit tests drive the background with fakes and do not see it):
+
+| #   | Gap                                                                                                                                                                                                                                             | Where                                                                                |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| G11 | The agent surface never starts: `getCat21OrdApiClient()` needs the services container, which only the popup initialises, so the call throws before `installCat21NmhAgent` runs. With the host manifest installed, the extension starts no host. | `background.ts:148`, `inversify.config.ts:83-87, 199-201`, `init-app-services.ts:18` |
+| G12 | The probe state is never read: redux-persist stores the slices as objects (`serialize: false`), the decoder expects JSON strings and returns its defaults.                                                                                      | `redux-persist.ts:21-23`, `decode-wallet-probe-state.ts:96`                          |
+| G13 | A software wallet persists no public key material; descriptors are derived from the decrypted seed in the popup.                                                                                                                                | `software-key.slice.ts`, `in-memory-key.selectors.ts:42-51`                          |
+| G14 | Every autonomous call opens a popup window, which confirms itself and signs.                                                                                                                                                                    | `nmh-popup-relay.ts`, `cat21-confirm-route.tsx`                                      |
+
+Design:
+
+- The services container runs in the background too, with background implementations of the settings and cache services. The background answers with the same services the popup uses (`UtxosService` with its cat protection, `Cat21AssetService`, the fee client), so a person and an agent get one answer from one code path. No new host and no new host permission.
+- One background module, "key access", is the only place outside the popup's session restore that decrypts the seed: it reads `chrome.storage.session.encryptionKey`, decrypts `softwareKeys[].encryptedSecretKey` with the code `session-restore.ts` uses, and derives what the call needs. Signer and read tools share it.
+  - Read tools: only after the call is proven to come from the NMH port; only public values leave the module (addresses, descriptors without private parts, balances).
+  - Signer: in this order, and only then: the call comes from the NMH port, agent mode is active, policy and limits pass, the wallet is unlocked. A refused call never touches the secret.
+  - Nothing outlives the call: no memoised account, key, seed or descriptor, not in module state, closures or SDK singletons. Key bytes are `Uint8Array` and overwritten with `fill(0)` after use where the SDK allows; in JavaScript this is best effort, since strings cannot be wiped.
+  - SDK and decryption errors become typed errors of our own; their raw text never reaches the agent or a log.
+- Locked means no `encryptionKey` in `chrome.storage.session`: every call answers `locked`. Everywhere in the background outside the key-access module, only the existence of `encryptionKey` is checked, never its value. `chrome.storage.session` keeps its default access level (trusted contexts).
+- Autonomous signatures run one at a time: book the limit, sign, broadcast. Two concurrent calls cannot both pass the daily limit.
+- The manual mode over MCP keeps its confirm dialog in the popup, where a person clicks. The autonomous mode opens no window.
+- A Ledger account cannot sign autonomously and gets a typed refusal.
+- No handler for content scripts or web pages (`runtime.onMessage`, `onMessageExternal`, `onConnect`) reaches key access, the signer or the read API.
+- The probe-state decoder reads the object form redux-persist stores; its specs take that form from a captured `persist:root` of a regtest run (maintainer's yes to re-point them).
+- The rule "unlocked keys live only in the popup" (`architecture.spec.ts`, `popup-bridge.ts`) becomes: unlocked keys live in the popup, or for the duration of one autonomous call in the background's key access, nowhere else.
+
 ## Commits
 
 1. Spec commit: this plan, test stubs for every point, the two-agent e2e as a `fixme` skeleton.
 2. Bridge and protocol (G1 to G5).
-3. Read tools, publishing `cat21_create_offer`, `cat21_accept_bid` (G6 to G9).
-4. Agent mode from the start, start screen, README, HARD RULE #13.
-5. Two-agent e2e green. Each wallet takes the price from the captured fixture `tests/fixtures/live-net/api.ordpool.space-GET-exact-6d1ff313a8b1.json` (no real system in a test) and accepts the start dialog.
-6. Gemma run, and the tool and prompt changes it shows.
+3. The background starts the agent surface in the real extension (G11, G12): services container in the background, the decoder on the stored form, a real-Chrome test that the extension starts the host and the host sees its `hello`.
+4. Key access and the autonomous signer in the background, no popup (G13, G14), with every security test.
+5. Read tools, publishing `cat21_create_offer`, `cat21_accept_bid` (G6 to G9).
+6. Agent mode from the start, start screen, README, HARD RULE #13.
+7. Two-agent e2e green. Each wallet takes the price from the captured fixture `tests/fixtures/live-net/api.ordpool.space-GET-exact-6d1ff313a8b1.json` (no real system in a test) and accepts the start dialog.
+8. Gemma run, and the tool and prompt changes it shows.
