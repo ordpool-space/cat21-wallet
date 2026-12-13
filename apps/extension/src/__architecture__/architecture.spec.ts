@@ -2461,16 +2461,18 @@ describe('a refused form submit leaves the cat21 form usable', () => {
   });
 
   it.each([
-    'src/app/pages/cat21-mint/cat21-mint-page.tsx',
-    'src/app/pages/cat21-transfer/cat21-transfer-page.tsx',
-    'src/app/pages/cat21-create-offer/cat21-create-offer-page.tsx',
-    'src/app/pages/cat21-agent-policy-wizard/cat21-agent-policy-wizard.tsx',
-    'src/app/pages/cat21-buy/cat21-buy-page.tsx',
-  ])('%s shows the general note only while a field still has an error', file => {
+    ['src/app/pages/cat21-mint/cat21-mint-page.tsx', '!validation\\.ok'],
+    ['src/app/pages/cat21-transfer/cat21-transfer-page.tsx', '!validation\\.ok'],
+    // The sell form also refuses another payout address (`payoutError`).
+    [
+      'src/app/pages/cat21-create-offer/cat21-create-offer-page.tsx',
+      '\\(fieldErrors \\|\\| payoutError\\)',
+    ],
+    ['src/app/pages/cat21-agent-policy-wizard/cat21-agent-policy-wizard.tsx', '!validation\\.ok'],
+    ['src/app/pages/cat21-buy/cat21-buy-page.tsx', '!validation\\.ok'],
+  ])('%s shows the general note only while its submit would refuse', (file, condition) => {
     const src = read(join(EXTENSION_ROOT, file));
-    expect(src).toMatch(
-      /\{globalError && \(?(!validation\.ok|fieldErrors \|\| payoutError)\)? \?\s*\(?\s*<ErrorLabel>/
-    );
-    expect(src).not.toMatch(/\{globalError \?\s*\(?\s*<ErrorLabel>/);
+    expect(src).toMatch(new RegExp(`\\{globalError && ${condition} \\?\\s*\\(?\\s*<ErrorLabel>`));
+    expect(src).not.toMatch(/\{globalError \? <ErrorLabel>/);
   });
 });
