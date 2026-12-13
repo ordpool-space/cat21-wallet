@@ -120,7 +120,7 @@ describe('wireCat21Dispatcher', () => {
     }
   });
 
-  it('constructs without a dayKeyFn (defaults to UTC YYYY-MM-DD)', () => {
+  it("constructs with the ledger's day total", () => {
     const state = agentPolicySlice.reducer(undefined, { type: 'noop' });
     const dispatcher = wireCat21Dispatcher({
       getState: () => rootWith(state),
