@@ -67,6 +67,7 @@ function throwingProbes() {
     readWalletStatus: () => {
       throw new Error('probe should not be called by mutating spec');
     },
+    readFeeRates: () => Promise.reject(new Error('not called')),
     readCat21OrdStatus: () =>
       Promise.reject(new Error('probe should not be called by mutating spec')),
   };
@@ -482,6 +483,7 @@ describe('attachNativeHostToPopupRelay', () => {
         readWalletStatus: () => {
           throw new Error('not called');
         },
+        readFeeRates: () => Promise.reject(new Error('not called')),
         readCat21OrdStatus: () => Promise.reject(new Error('not called')),
       },
       verifyResultBusSender: acceptOwnSpecExt,
@@ -517,11 +519,13 @@ describe('attachNativeHostToPopupRelay', () => {
       triggerPopupOpen: () => Promise.reject(new Error('not called')),
       readOnlyProbes: {
         listCatsAtActiveAccount: () => Promise.reject(new Error('not called')),
-        readWalletStatus: () => ({
-          network: 'testnet',
-          accountId: 'fp:7',
-          agentMode: { enabled: false },
-        }),
+        readWalletStatus: () =>
+          Promise.resolve({
+            network: 'testnet',
+            accountId: 'fp:7',
+            agentMode: { enabled: false },
+          }),
+        readFeeRates: () => Promise.reject(new Error('not called')),
         readCat21OrdStatus: () => Promise.reject(new Error('not called')),
       },
       verifyResultBusSender: acceptOwnSpecExt,
@@ -557,6 +561,7 @@ describe('attachNativeHostToPopupRelay', () => {
         readWalletStatus: () => {
           throw new Error('not called');
         },
+        readFeeRates: () => Promise.reject(new Error('not called')),
         readCat21OrdStatus: () => Promise.reject(new Error('ECONNREFUSED')),
       },
       verifyResultBusSender: acceptOwnSpecExt,

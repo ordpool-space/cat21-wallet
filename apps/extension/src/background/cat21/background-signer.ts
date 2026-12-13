@@ -192,6 +192,18 @@ function samePolicy(a: AgentPolicy, b: AgentPolicy): boolean {
   );
 }
 
+/**
+ * The public values of the account a read tool reports (`wallet_status`,
+ * `list_cats`), pinned to the stored active account and network like a
+ * signature's. Key access decrypts to derive them; only public values leave.
+ */
+export function readPublicAccount(
+  keyAccess: { readAccountPublic(expected: ExpectedAccount): Promise<AccountPublic> },
+  expected: ExpectedAccount
+): Promise<AccountPublic> {
+  return refusing(() => keyAccess.readAccountPublic(expected));
+}
+
 /** Runs `step` and lets only a `SignerError` with a fixed reason out. */
 async function refusing<T>(step: () => Promise<T>): Promise<T> {
   try {

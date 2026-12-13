@@ -13,8 +13,9 @@
  * mode policy gate fires in the extension, not here — the host is just a
  * typed-tool front door.
  *
- *   - `list_cats`        : query the extension for cats held in the active wallet.
- *   - `wallet_status`    : reachability + which account is active.
+ *   - `wallet_status`    : connection, lock, network, agent mode, addresses, spendable sats, limits.
+ *   - `list_cats`        : the active account's cats (id, number, outpoint, value).
+ *   - `fee_rates`        : the wallet's fast, normal and slow fee rates.
  *   - `cat21_ord_status` : forward the /status response from cat21-ord.
  *   - `cat21_mint`         : mint a new cat with `nLockTime=21`.
  *   - `cat21_transfer`     : transfer an owned cat to a recipient address.
@@ -59,7 +60,12 @@ export const HELLO_NETWORKS = ['mainnet', 'testnet3', 'testnet4', 'regtest', 'si
 export type HelloNetwork = (typeof HELLO_NETWORKS)[number];
 
 /** The probe tools the extension answers inline, without a popup. */
-export const CAT21_PROBE_TOOLS = ['list_cats', 'cat21_ord_status'] as const;
+export const CAT21_PROBE_TOOLS = [
+  'wallet_status',
+  'list_cats',
+  'fee_rates',
+  'cat21_ord_status',
+] as const;
 export type Cat21ProbeTool = (typeof CAT21_PROBE_TOOLS)[number];
 
 export function encodeNmhMessage(message: unknown): Buffer {
@@ -165,13 +171,25 @@ const RESULT_UNKNOWN_NOTE =
 
 export const CAT21_MCP_TOOLS = [
   {
-    name: 'list_cats',
-    description: 'List cats held by the active CAT-21 wallet account.',
+    name: 'wallet_status',
+    description:
+      'Call this first. Answers connected, unlocked, network, agentMode (active or off), ' +
+      'paymentAddress, ordinalsAddress, spendableSats, limits { perActionSats, ' +
+      'remainingTodaySats } and next: one sentence saying what to do next.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
-    name: 'wallet_status',
-    description: 'Report whether the CAT-21 wallet extension is reachable.',
+    name: 'list_cats',
+    description:
+      "The wallet's cats: [{ catId, catNumber, outpoint { txid, vout }, valueSats }]. " +
+      'Use a catId with cat21_transfer or cat21_create_offer. An answer { error } names the fix.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'fee_rates',
+    description:
+      "The wallet's fee rates in sat/vB: { fastSatPerVb, normalSatPerVb, slowSatPerVb }. " +
+      'Pass one as feeRate to a cat21_* tool.',
     inputSchema: { type: 'object', properties: {} },
   },
   {

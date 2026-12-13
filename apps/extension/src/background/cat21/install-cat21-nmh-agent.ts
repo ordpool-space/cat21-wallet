@@ -13,9 +13,9 @@
  *     cat21_* to the background runner, the others through the
  *     popup-side Cat21RpcService.
  *
- *   - `makeReadOnlyProbeWires` (iter 14d) produces the three
- *     read-only probe callbacks from the wallet's Redux state +
- *     cat21OrdClient.
+ *   - `makeReadOnlyProbeWires` produces the read-only probe
+ *     callbacks from the stored wallet state, the spend ledger, key
+ *     access (public values) and cat21-ord.
  *
  *   - `triggerRequestPopupWindowOpen` (Leather upstream) is the
  *     mechanism the relay calls to open the popup with the
@@ -26,10 +26,9 @@
  *   - the `chrome.runtime.connectNative` callable
  *   - a thin `chrome.storage.session` adapter
  *   - `chrome.runtime.onMessage` (`add/removeListener`)
- *   - a function that reads the wallet's Redux state (the
- *     background-side getState, likely a thin wrapper over
- *     `chrome.storage.local` for the redux-persist'd slices)
- *   - the DI'd `Cat21OrdApiClient` via getCat21OrdApiClient
+ *   - a function that reads the cached probe state (the network the
+ *     extension names in its `hello`) and a subscription to its changes
+ *   - the read-only probe wires (`makeReadOnlyProbeWires`)
  *   - the `triggerRequestPopupWindowOpen` import
  *
  * Why a separate module: keeps the background entrypoint
@@ -72,12 +71,9 @@ interface BackgroundProbeState {
  */
 // HACK -- Cat21: removed `export` (mirrors AttachArgs.readOnlyProbes; consumers pass inline). HARD RULE #5.
 interface ReadOnlyProbeWiresLike {
-  listCatsAtActiveAccount(): Promise<string[]>;
-  readWalletStatus(): {
-    network: 'mainnet' | 'testnet';
-    accountId: string;
-    agentMode: { enabled: boolean };
-  };
+  listCatsAtActiveAccount(): Promise<unknown[]>;
+  readWalletStatus(): Promise<unknown>;
+  readFeeRates(): Promise<unknown>;
   readCat21OrdStatus(): Promise<{ reachable: boolean; height?: number; cats?: number }>;
 }
 
@@ -158,10 +154,6 @@ export function installCat21NmhAgent(args: InstallCat21NmhAgentArgs): {
     onHostNotInstalled: args.onHostNotInstalled,
   });
   lifecycle.ensureConnected();
-  // `getState` is captured by the readOnlyProbes the caller built;
-  // we mention it here only so the entrypoint's intent (lazy reads)
-  // is visible at the wiring site.
-  void args.getState;
   return {
     ensureConnected: () => lifecycle.ensureConnected(),
     teardown: () => lifecycle.disconnect(),

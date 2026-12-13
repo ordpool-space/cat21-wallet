@@ -161,8 +161,19 @@ export const CAT21_WALLET_MAPPING: readonly MappingArea[] = [
       { id: 'NMH-11', value: 'hello with protocol version and network', status: 'match', ref: '-' },
       { id: 'NMH-12', value: 'string ids on the wire', status: 'match', ref: '-' },
       { id: 'NMH-13', value: 'answer of this call', status: 'match', ref: '-' },
-      { id: 'NMH-14', value: 'always []', status: 'open', ref: 'B-32' },
-      { id: 'NMH-15', value: '{ extensionConnected } only', status: 'open', ref: 'B-32' },
+      {
+        id: 'NMH-14',
+        value: '[{ catId, catNumber, outpoint, valueSats }]',
+        status: 'match',
+        ref: '-',
+      },
+      {
+        id: 'NMH-15',
+        value:
+          '{ connected, unlocked, network, agentMode, paymentAddress, ordinalsAddress, spendableSats, limits, next }',
+        status: 'match',
+        ref: '-',
+      },
       { id: 'NMH-16', value: '{ reachable, height, cats }', status: 'match', ref: '-' },
       { id: 'NMH-17', value: '5 mutating types incl. cat21_buy', status: 'match', ref: '-' },
       { id: 'NMH-18', value: 'our id and our extension origin', status: 'match', ref: 'X-08' },
@@ -197,7 +208,7 @@ export const CAT21_WALLET_MAPPING: readonly MappingArea[] = [
       { id: 'PRIV-17', value: 'Chrome spawn only', status: 'match', ref: '-' },
       { id: 'PRIV-18', value: 'autonomous path gated on unlock', status: 'unverified', ref: '-' },
       { id: 'PRIV-19', value: 'no favicon service', status: 'match', ref: '-' },
-      { id: 'DOC-01', value: 'eight tools, five mutating', status: 'match', ref: 'C-26' },
+      { id: 'DOC-01', value: 'nine tools, five mutating', status: 'match', ref: 'C-26' },
       {
         id: 'DOC-02',
         value: 'five host env reads',
@@ -206,7 +217,7 @@ export const CAT21_WALLET_MAPPING: readonly MappingArea[] = [
       },
       {
         id: 'DOC-03',
-        value: 'wallet_status = { extensionConnected }',
+        value: 'wallet_status = { connected, ..., next }',
         status: 'match',
         ref: 'C-26',
       },

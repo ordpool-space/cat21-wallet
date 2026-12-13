@@ -317,29 +317,40 @@ async function handleToolCall(
   args: Record<string, unknown>
 ): Promise<McpJsonRpcResponse> {
   if (name === 'wallet_status') {
-    return {
-      jsonrpc: '2.0',
-      id,
-      result: {
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify({ extensionConnected }),
-          },
-        ],
-      },
-    };
-  }
-  if (name === 'list_cats') {
+    // Without the extension the host answers itself; with it, the wallet does.
     if (!extensionConnected) {
       return {
         jsonrpc: '2.0',
         id,
         result: {
-          content: [{ type: 'text', text: '[]' }],
-          isError: false,
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                connected: false,
+                next: 'The wallet extension is not connected: open Chrome with the CAT-21 wallet, then call wallet_status again.',
+              }),
+            },
+          ],
         },
       };
+    }
+    return handleProbeCall(id, name);
+  }
+  if (name === 'fee_rates') {
+    if (!extensionConnected) {
+      return jsonRpcError(id, -32603, 'extension not connected');
+    }
+    return handleProbeCall(id, name);
+  }
+  if (name === 'list_cats') {
+    // Never [] while disconnected: an empty list reads as "no cats".
+    if (!extensionConnected) {
+      return jsonRpcError(
+        id,
+        -32603,
+        'extension not connected: open Chrome with the CAT-21 wallet, then call list_cats again'
+      );
     }
     return handleProbeCall(id, name);
   }

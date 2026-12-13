@@ -1006,7 +1006,7 @@ describe('iter 12: Path 3 NMH bridge plumbing (popup-mediated MCP autonomous)', 
 });
 
 describe('iter 14: NMH read-only probes route inline (no popup for orientation queries)', () => {
-  // The three read-only probes (list_cats, wallet_status,
+  // The read-only probes (wallet_status, list_cats, fee_rates,
   // cat21_ord_status) carry no secret and change no chain state. They
   // must be answered inline by the background so an agent can orient
   // itself without bothering the user. The pin: the attach handler
@@ -1029,16 +1029,18 @@ describe('iter 14: NMH read-only probes route inline (no popup for orientation q
     expect(src).toMatch(/const\s+exhaustive:\s*never\s*=\s*req\.type/);
   });
 
-  it('the three probe branches each catch and encode errors inline on the payload', () => {
+  it('the probe branches each catch and encode errors inline on the payload', () => {
     // Pinned because "silent empty array" is a confusing failure
     // signal for an agent: an empty cats array could mean "no cats"
     // OR "cat21-ord offline". Encoding the error inline removes the
     // ambiguity.
     const src = read(join(REPO_ROOT, PROBE_HANDLER));
-    // Three try/catch blocks (one per branch), each encoding `error`
-    // on the payload.
+    // One try/catch block per probe branch, each encoding `error` on the
+    // payload.
     const tryCount = (src.match(/try\s*\{/g) ?? []).length;
-    expect(tryCount).toBe(3);
+    const branchCount = (src.match(/case '[a-z0-9_]+': \{/g) ?? []).length;
+    expect(branchCount).toBe(4);
+    expect(tryCount).toBe(branchCount);
     expect(src).toMatch(/payload:\s*\{\s*error:\s*errorMessage\(err\)\s*\}/);
     expect(src).toMatch(/reachable:\s*false,\s*error:\s*errorMessage\(err\)/);
   });

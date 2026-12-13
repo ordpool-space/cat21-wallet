@@ -15,6 +15,30 @@ const HELLO = {
   payload: { protocolVersion: NMH_PROTOCOL_VERSION, network: 'regtest' },
 };
 
+/**
+ * Answers the host's `wallet_status` request as a connected extension does
+ * (its answer carries `connected: true`), so a test sees the host forward it.
+ */
+function answerStatusAsExtension(write: {
+  mockImplementation(fn: (chunk: unknown) => boolean): unknown;
+}) {
+  write.mockImplementation(chunk => {
+    if (Buffer.isBuffer(chunk)) {
+      const frame: { type?: string; id?: string } = JSON.parse(chunk.subarray(4).toString('utf8'));
+      if (frame.type === 'wallet_status') {
+        queueMicrotask(() =>
+          handleExtensionMessage({
+            type: 'wallet_status:result',
+            id: frame.id,
+            payload: { connected: true },
+          })
+        );
+      }
+    }
+    return true;
+  });
+}
+
 describe('MCP host request handler', () => {
   it('lists the v1 tool surface', async () => {
     const res = await handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
@@ -38,7 +62,7 @@ describe('MCP host request handler', () => {
     expect(res.error?.message).toContain('missing name');
   });
 
-  it('wallet_status reports extensionConnected: false in fresh host', async () => {
+  it('wallet_status reports connected: false in fresh host, with what to do next', async () => {
     const res = await handleMcpRequest({
       jsonrpc: '2.0',
       id: 3,
@@ -48,17 +72,25 @@ describe('MCP host request handler', () => {
     const text = res.result?.content?.[0]?.text;
     expect(typeof text).toBe('string');
     const parsed = JSON.parse(text);
-    expect(parsed).toHaveProperty('extensionConnected');
+    expect(parsed).toMatchObject({
+      connected: false,
+      next: expect.stringMatching(/not connected/u),
+    });
   });
 
-  it('list_cats returns an empty list when extension is not connected', async () => {
+  it('list_cats refuses while the extension is not connected, naming the fix, never []', async () => {
     const res = await handleMcpRequest({
       jsonrpc: '2.0',
       id: 4,
       method: 'tools/call',
       params: { name: 'list_cats' },
     });
-    expect(res.result?.content?.[0]?.text).toBe('[]');
+    expect(res.result).toBeUndefined();
+    expect(res.error).toEqual({
+      code: -32603,
+      message:
+        'extension not connected: open Chrome with the CAT-21 wallet, then call list_cats again',
+    });
   });
 
   it('cat21_ord_status errors when extension is not connected', async () => {
@@ -473,7 +505,7 @@ describe('MCP host request handler', () => {
         method: 'tools/call',
         params: { name: 'wallet_status' },
       });
-      expect(JSON.parse(status.result?.content?.[0]?.text)).toEqual({ extensionConnected: false });
+      expect(JSON.parse(status.result?.content?.[0]?.text)).toMatchObject({ connected: false });
       const next = await handleMcpRequest({
         jsonrpc: '2.0',
         id: 'closed-next',
@@ -600,13 +632,14 @@ describe('MCP host request handler', () => {
       const badHeader = Buffer.alloc(4);
       badHeader.writeUInt32LE(bad.byteLength, 0);
       process.stdin.emit('data', Buffer.concat([badHeader, bad, encodeNmhMessage(HELLO)]));
+      answerStatusAsExtension(write);
       const status = await handleMcpRequest({
         jsonrpc: '2.0',
         id: 'after-broken-frame',
         method: 'tools/call',
         params: { name: 'wallet_status' },
       });
-      expect(JSON.parse(status.result?.content?.[0]?.text)).toEqual({ extensionConnected: true });
+      expect(JSON.parse(status.result?.content?.[0]?.text)).toEqual({ connected: true });
       expect(stderr).toHaveBeenCalledWith(expect.stringContaining('NMH decode error'));
     } finally {
       write.mockRestore();

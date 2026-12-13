@@ -10,7 +10,7 @@ import type { AgentPolicy } from 'ordpool-sdk/core';
 
 import { bitcoinClient } from '@leather.io/query';
 import type { RpcRequests } from '@leather.io/rpc';
-import { getCat21OrdApiClient, getUtxosService } from '@leather.io/services';
+import { getCat21OrdApiClient, getLeatherApiClient, getUtxosService } from '@leather.io/services';
 
 import { listenForSessionDurationPort } from '@shared/analytics/session-duration-tracking';
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
@@ -27,6 +27,7 @@ import {
   type ExpectedAccount,
   createBackgroundSigner,
   keyAccessOn,
+  readPublicAccount,
 } from './cat21/background-signer';
 import { ordContentPorts, postBidWithSession } from './cat21/cat21-deps-io';
 import { isOwnExtensionPageSender } from './cat21/cat21-result-bus';
@@ -183,6 +184,13 @@ function signerOnLedger(
   });
 }
 
+// HACK -- Cat21: the payment account's `available` coins (no cat, no asset),
+// from the same UTXO service the popup reads.
+async function readAvailableUtxos(fingerprint: string, descriptor: string) {
+  const utxos = await getUtxosService().getDescriptorUtxos(fingerprint, descriptor);
+  return utxos.available.map(u => ({ txid: u.txid, vout: u.vout, value: u.value }));
+}
+
 // HACK -- Cat21: a sender in the shape the own-page check reads.
 function isSenderLike(value: unknown): value is { id?: string; url?: string } {
   return typeof value === 'object' && value !== null;
@@ -198,10 +206,7 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
     signerFor: signerOnLedger,
     spentToday: accountId => spendLedger.spentToday(accountId),
     fetchCat: catId => getCat21OrdApiClient().fetchCat21(catId),
-    availableUtxos: async (fingerprint, descriptor) => {
-      const utxos = await getUtxosService().getDescriptorUtxos(fingerprint, descriptor);
-      return utxos.available.map(u => ({ txid: u.txid, vout: u.vout, value: u.value }));
-    },
+    availableUtxos: readAvailableUtxos,
     contentPorts: ordContentPorts,
     broadcaster: network =>
       broadcastViaBitcoinApi(rawHex =>
@@ -251,8 +256,13 @@ setTimeout(() => {
     getState: cat21ProbeStateCache.read,
     subscribeToState: cat21ProbeStateCache.subscribe,
     readOnlyProbes: makeReadOnlyProbeWires({
-      getState: cat21ProbeStateCache.read,
+      isUnlocked: () => keyAccess.isUnlocked(),
+      readRoot: readPersistedRoot,
+      readAccount: expected => readPublicAccount(keyAccess, expected),
+      spentToday: accountId => spendLedger.spentToday(accountId),
+      availableUtxos: readAvailableUtxos,
       cat21OrdClient: getCat21OrdApiClient(),
+      feeRates: () => getLeatherApiClient().fetchBitcoinFeeRates({ skipCache: true }),
     }),
     // cat21-result-bus integrity check: accept only messages from one of
     // our own extension pages (isOwnExtensionPageSender: our id and our

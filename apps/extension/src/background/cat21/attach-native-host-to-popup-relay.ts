@@ -15,10 +15,9 @@
  *   - `waitForPopupResult` → `subscribeToCat21Result` against
  *     `chrome.runtime.onMessage`
  *
- * For dispatch, the function validates the inbound message shape
- * with the mutating-envelope predicate below; a non-cat21_*
- * envelope is silently dropped (the MCP host answers read-only
- * queries on its own).
+ * For dispatch, a read-only probe is answered inline
+ * (`handleReadOnlyProbe`), a mutating cat21_* is recognised by the
+ * mutating-envelope predicate below, and anything else is dropped.
  *
  * Error reply: any throw from the relay bubbles up here and is
  * translated into a typed denied result over the NMH port so the
@@ -80,28 +79,20 @@ function isNmhMutatingRequest(msg: unknown): msg is NmhMutatingRequest {
  *     needs)
  */
 /**
- * Read-only probe deps (iter 14): `list_cats` / `wallet_status` /
+ * Read-only probe deps: `list_cats` / `wallet_status` / `fee_rates` /
  * `cat21_ord_status` are answered inline by the background without
  * involving the popup. The handler is dependency-injected on these
- * three callbacks so specs drive the round-trip with in-memory
- * stand-ins; production wires:
- *
- *   - `listCatsAtActiveAccount` = cat21-ord
- *     `/address/{activeAccountAddress}` via getCat21OrdApiClient
- *   - `readWalletStatus`        = Redux getState snapshot
- *   - `readCat21OrdStatus`      = cat21-ord `/status`
+ * callbacks so specs drive the round-trip with in-memory stand-ins;
+ * production passes `makeReadOnlyProbeWires`.
  *
  * If a future read-only probe (`validate_intent` dry-run, etc.) lands,
  * it adds a method to this deps object plus a case in
  * `handleReadOnlyProbe`; the route shape here doesn't change.
  */
 interface ReadOnlyProbeWires {
-  listCatsAtActiveAccount(): Promise<string[]>;
-  readWalletStatus(): {
-    network: 'mainnet' | 'testnet';
-    accountId: string;
-    agentMode: { enabled: boolean };
-  };
+  listCatsAtActiveAccount(): Promise<unknown[]>;
+  readWalletStatus(): Promise<unknown>;
+  readFeeRates(): Promise<unknown>;
   readCat21OrdStatus(): Promise<{ reachable: boolean; height?: number; cats?: number }>;
 }
 
@@ -288,10 +279,11 @@ export function attachNativeHostToPopupRelay(args: AttachArgs): void {
   args.port.onDisconnect.addListener(args.hello.subscribe(sendHello));
 
   args.port.onMessage.addListener(msg => {
-    // Route 1: read-only probe (list_cats / wallet_status /
-    // cat21_ord_status). No popup, no keychain, just a one-shot
-    // reply over the port. The probe handler catches its own
-    // throws and encodes them inline on the payload.
+    // Route 1: read-only probe (wallet_status / list_cats /
+    // fee_rates / cat21_ord_status). No popup and no signature; key
+    // access derives the public addresses, and only public values go
+    // back over the port. The probe handler catches its own throws and
+    // encodes them inline on the payload.
     if (isReadOnlyProbeRequest(msg)) {
       void (async () => {
         const reply = await handleReadOnlyProbe(msg, args.readOnlyProbes);

@@ -65,11 +65,13 @@ const sampleState = {
 function happyProbes() {
   return {
     listCatsAtActiveAccount: () => Promise.resolve(['cat-a']),
-    readWalletStatus: () => ({
-      network: 'mainnet' as const,
-      accountId: 'fp:0',
-      agentMode: { enabled: false },
-    }),
+    readWalletStatus: () =>
+      Promise.resolve({
+        network: 'mainnet' as const,
+        accountId: 'fp:0',
+        agentMode: { enabled: false },
+      }),
+    readFeeRates: () => Promise.reject(new Error('not called')),
     readCat21OrdStatus: () => Promise.resolve({ reachable: true }),
   };
 }

@@ -84,29 +84,37 @@ The client starts the host in MCP mode, for example:
 ```
 
 While no wallet answers on the socket (Chrome closed, extension not
-connected), only `wallet_status` reports sensibly
-(`{ "extensionConnected": false }`). `list_cats` answers `[]` without an error,
-which does not mean the account holds no cats; `cat21_ord_status` and every
-mutating tool answer the JSON-RPC error "extension not connected".
+connected), `wallet_status` answers `{ "connected": false, "next": "..." }`;
+`list_cats`, `fee_rates`, `cat21_ord_status` and every mutating tool answer a
+JSON-RPC error that starts "extension not connected". An agent run started with
+`CAT21_REQUIRE_NETWORK` gets the network guard's error instead of either,
+since no network is known without the extension.
 
 ## Tool surface
 
-**Read-only probes**: no popup involvement, no keychain access:
+**Read-only probes**: no popup, no signature; the extension's service worker
+answers each call when it comes:
 
-- `list_cats`: cats held by the active CAT-21 wallet account, the extension's
-  answer to this call; `[]` while the extension is not connected.
-- `wallet_status`: answered by the host itself, `{ extensionConnected }`.
+- `wallet_status`: `{ connected, unlocked, network, agentMode, paymentAddress,
+  ordinalsAddress, spendableSats, limits: { perActionSats, remainingTodaySats },
+  next }`, where `next` says in one sentence what to do next. While the
+  extension is not connected the host answers `{ connected: false, next }`.
+- `list_cats`: `[{ catId, catNumber, outpoint: { txid, vout }, valueSats }]`,
+  the account's cats; `{ error }` names the fix (a locked wallet: unlock it).
+  cat21-ord is the mainnet indexer on every network.
+- `fee_rates`: `{ fastSatPerVb, normalSatPerVb, slowSatPerVb }` from the
+  wallet's fee source.
 - `cat21_ord_status`: forwarded `GET /status` from cat21-ord, the extension's
   answer to this call.
 
 A read tool the wallet does not answer within the per-call timeout gets a
 JSON-RPC error that names the tool.
 
-**Mutating actions**: route through the popup-side `Cat21RpcService`
-via the iter-12 NMH ⇄ popup bridge in
-`apps/extension/src/background/cat21/attach-native-host-to-popup-relay.ts`.
-The agent never touches the keychain directly; the popup is the
-trusted boundary that signs.
+**Mutating actions**: `apps/extension/src/background/cat21/attach-native-host-to-popup-relay.ts`
+runs a call with `mode: 'autonomous'` in the service worker, with no window
+(`runAutonomousCat21Call`: agent mode, the policy's limits, the background
+signer, which books the spend before it signs), and opens the confirm dialog
+in the popup for any other call. The agent never touches the keys.
 
 - `cat21_mint(recipient, feeRate, tip?, mode?)`
 - `cat21_transfer(catId, recipient, feeRate, mode?)`

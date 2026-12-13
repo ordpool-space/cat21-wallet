@@ -26,6 +26,7 @@ describe('handleReadOnlyProbe', () => {
         readWalletStatus: () => {
           throw new Error('not called');
         },
+        readFeeRates: () => Promise.reject(new Error('not called')),
         readCat21OrdStatus: () => Promise.reject(new Error('not called')),
       }
     );
@@ -43,6 +44,7 @@ describe('handleReadOnlyProbe', () => {
         readWalletStatus: () => {
           throw new Error('not called');
         },
+        readFeeRates: () => Promise.reject(new Error('not called')),
         readCat21OrdStatus: () => Promise.reject(new Error('not called')),
       }
     );
@@ -57,11 +59,13 @@ describe('handleReadOnlyProbe', () => {
       { type: 'wallet_status', id: 'r1' },
       {
         listCatsAtActiveAccount: () => Promise.reject(new Error('not called')),
-        readWalletStatus: () => ({
-          network: 'mainnet',
-          accountId: 'fp:0',
-          agentMode: { enabled: true },
-        }),
+        readWalletStatus: () =>
+          Promise.resolve({
+            network: 'mainnet',
+            accountId: 'fp:0',
+            agentMode: { enabled: true },
+          }),
+        readFeeRates: () => Promise.reject(new Error('not called')),
         readCat21OrdStatus: () => Promise.reject(new Error('not called')),
       }
     );
@@ -79,6 +83,7 @@ describe('handleReadOnlyProbe', () => {
         readWalletStatus: () => {
           throw new Error('not called');
         },
+        readFeeRates: () => Promise.reject(new Error('not called')),
         readCat21OrdStatus: () => Promise.reject(new Error('ECONNREFUSED')),
       }
     );
@@ -86,6 +91,25 @@ describe('handleReadOnlyProbe', () => {
       type: 'cat21_ord_status:result',
       payload: { reachable: false, error: 'ECONNREFUSED' },
     });
+  });
+
+  it('fee_rates passes the tiers through, and a failure comes back as an error', async () => {
+    const deps = {
+      listCatsAtActiveAccount: () => Promise.reject(new Error('not called')),
+      readWalletStatus: () => Promise.reject(new Error('not called')),
+      readFeeRates: () => Promise.resolve({ fastSatPerVb: 9, normalSatPerVb: 4, slowSatPerVb: 1 }),
+      readCat21OrdStatus: () => Promise.reject(new Error('not called')),
+    };
+    expect(await handleReadOnlyProbe({ type: 'fee_rates', id: 'f1' }, deps)).toEqual({
+      type: 'fee_rates:result',
+      payload: { fastSatPerVb: 9, normalSatPerVb: 4, slowSatPerVb: 1 },
+    });
+    expect(
+      await handleReadOnlyProbe(
+        { type: 'fee_rates', id: 'f2' },
+        { ...deps, readFeeRates: () => Promise.reject(new Error('fee rates: HTTP 503')) }
+      )
+    ).toEqual({ type: 'fee_rates:result', payload: { error: 'fee rates: HTTP 503' } });
   });
 
   it('cat21_ord_status happy path passes the snapshot through', async () => {
@@ -96,6 +120,7 @@ describe('handleReadOnlyProbe', () => {
         readWalletStatus: () => {
           throw new Error('not called');
         },
+        readFeeRates: () => Promise.reject(new Error('not called')),
         readCat21OrdStatus: () => Promise.resolve({ reachable: true, height: 921234, cats: 75432 }),
       }
     );

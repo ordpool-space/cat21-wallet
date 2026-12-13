@@ -14,6 +14,30 @@ function framesWritten(write: { mock: { calls: unknown[][] } }): unknown[] {
   );
 }
 
+/**
+ * Answers the host's `wallet_status` request as a connected extension does
+ * (its answer carries `connected: true`), so a test sees the host forward it.
+ */
+function answerStatusAsExtension(write: {
+  mockImplementation(fn: (chunk: unknown) => boolean): unknown;
+}) {
+  write.mockImplementation(chunk => {
+    if (Buffer.isBuffer(chunk)) {
+      const frame: { type?: string; id?: string } = JSON.parse(chunk.subarray(4).toString('utf8'));
+      if (frame.type === 'wallet_status') {
+        queueMicrotask(() =>
+          handleExtensionMessage({
+            type: 'wallet_status:result',
+            id: frame.id,
+            payload: { connected: true },
+          })
+        );
+      }
+    }
+    return true;
+  });
+}
+
 describe('MCP protocol', () => {
   it('answers initialize with protocolVersion, tools capability and serverInfo', async () => {
     const res = await handleMcpRequest({
@@ -74,13 +98,14 @@ describe('extension handshake', () => {
       expect(framesWritten(write)).toEqual([
         { type: 'ack', payload: { ok: true, protocolVersion: NMH_PROTOCOL_VERSION } },
       ]);
+      answerStatusAsExtension(write);
       const status = await handleMcpRequest({
         jsonrpc: '2.0',
         id: 's',
         method: 'tools/call',
         params: { name: 'wallet_status' },
       });
-      expect(JSON.parse(status.result?.content?.[0]?.text)).toEqual({ extensionConnected: true });
+      expect(JSON.parse(status.result?.content?.[0]?.text)).toEqual({ connected: true });
     } finally {
       write.mockRestore();
     }
@@ -186,11 +211,51 @@ describe('network guard for agent runs', () => {
     const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     try {
       handleExtensionMessage(hello({ protocolVersion: NMH_PROTOCOL_VERSION, network: 'regtest' }));
+      answerStatusAsExtension(write);
       const res = await handleMcpRequest(
         { jsonrpc: '2.0', id: 'g2', method: 'tools/call', params: { name: 'wallet_status' } },
         { requireNetwork: 'regtest' }
       );
-      expect(JSON.parse(res.result?.content?.[0]?.text)).toEqual({ extensionConnected: true });
+      expect(JSON.parse(res.result?.content?.[0]?.text)).toEqual({ connected: true });
+    } finally {
+      write.mockRestore();
+    }
+  });
+});
+
+describe('fee_rates', () => {
+  it('asks the connected extension and answers its tiers', async () => {
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      handleExtensionMessage(hello({ protocolVersion: NMH_PROTOCOL_VERSION, network: 'regtest' }));
+      write.mockImplementation(chunk => {
+        if (Buffer.isBuffer(chunk)) {
+          const frame: { type?: string; id?: string } = JSON.parse(
+            chunk.subarray(4).toString('utf8')
+          );
+          if (frame.type === 'fee_rates') {
+            queueMicrotask(() =>
+              handleExtensionMessage({
+                type: 'fee_rates:result',
+                id: frame.id,
+                payload: { fastSatPerVb: 9, normalSatPerVb: 4, slowSatPerVb: 1 },
+              })
+            );
+          }
+        }
+        return true;
+      });
+      const res = await handleMcpRequest({
+        jsonrpc: '2.0',
+        id: 'fees',
+        method: 'tools/call',
+        params: { name: 'fee_rates' },
+      });
+      expect(JSON.parse(res.result?.content?.[0]?.text)).toEqual({
+        fastSatPerVb: 9,
+        normalSatPerVb: 4,
+        slowSatPerVb: 1,
+      });
     } finally {
       write.mockRestore();
     }
