@@ -2443,3 +2443,20 @@ describe('B-31: the spend ledger has one writer, the service worker', () => {
     expect(naming).toEqual(['shared/storage/redux-persist.ts']);
   });
 });
+
+describe('a refused form submit leaves the cat21 form usable', () => {
+  // Formik keeps isSubmitting true after a synchronous onSubmit; a refusal
+  // that does not reset it leaves the submit button disabled for good.
+  it.each([
+    'src/app/pages/cat21-mint/cat21-mint-page.tsx',
+    'src/app/pages/cat21-transfer/cat21-transfer-page.tsx',
+    'src/app/pages/cat21-create-offer/cat21-create-offer-page.tsx',
+    'src/app/pages/cat21-agent-policy-wizard/cat21-agent-policy-wizard.tsx',
+    'src/app/pages/cat21-buy/cat21-buy-page.tsx',
+  ])('%s resets isSubmitting before it returns on a refusal', file => {
+    const src = read(join(EXTENSION_ROOT, file));
+    expect(src).toMatch(
+      /setGlobalError\('Please fix the highlighted fields\.'\);[\s\S]{0,160}setSubmitting\(false\);\s*return;/
+    );
+  });
+});

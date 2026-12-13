@@ -96,10 +96,12 @@ export function Cat21AgentPolicyWizard() {
   return (
     <Formik
       initialValues={initialValues}
-      onSubmit={values => {
+      onSubmit={(values, { setSubmitting }) => {
         const result = validateAndCoerceWizardValues(values);
         if (!result.ok) {
           setGlobalError('Please fix the highlighted fields.');
+          // A refused submit leaves the form open: the button works again.
+          setSubmitting(false);
           return;
         }
         setPolicy(result.policy);

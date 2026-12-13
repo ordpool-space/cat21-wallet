@@ -82,10 +82,12 @@ export function Cat21CreateOfferPage() {
       // A new account starts the form again with its own payment address.
       key={ownPaymentAddress}
       initialValues={initialValues}
-      onSubmit={values => {
+      onSubmit={(values, { setSubmitting }) => {
         const result = validateAndCoerceCreateOfferForm(values);
         if (!result.ok || ownPayoutError(values.paymentAddress, ownPaymentAddress)) {
           setGlobalError('Please fix the highlighted fields.');
+          // A refused submit leaves the form open: the button works again.
+          setSubmitting(false);
           return;
         }
         setGlobalError(null);

@@ -134,7 +134,7 @@ export function Cat21BuyPage() {
           <Formik
             initialValues={initialValues}
             enableReinitialize
-            onSubmit={values => {
+            onSubmit={(values, { setSubmitting }) => {
               const result = validateAndCoerceBuyForm({
                 values,
                 catId: ready.catId,
@@ -143,6 +143,8 @@ export function Cat21BuyPage() {
               });
               if (!result.ok) {
                 setGlobalError('Please fix the highlighted fields.');
+                // A refused submit leaves the form open: the button works again.
+                setSubmitting(false);
                 return;
               }
               setGlobalError(null);

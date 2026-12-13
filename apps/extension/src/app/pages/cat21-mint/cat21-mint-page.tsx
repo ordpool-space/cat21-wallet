@@ -33,10 +33,12 @@ export function Cat21MintPage() {
   return (
     <Formik
       initialValues={DEFAULT_MINT_FORM_VALUES}
-      onSubmit={values => {
+      onSubmit={(values, { setSubmitting }) => {
         const result = validateAndCoerceMintForm(values);
         if (!result.ok) {
           setGlobalError('Please fix the highlighted fields.');
+          // A refused submit leaves the form open: the button works again.
+          setSubmitting(false);
           return;
         }
         setGlobalError(null);

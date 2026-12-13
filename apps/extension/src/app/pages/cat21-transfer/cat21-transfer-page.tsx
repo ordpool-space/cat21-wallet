@@ -41,10 +41,12 @@ export function Cat21TransferPage() {
   return (
     <Formik
       initialValues={initialValues}
-      onSubmit={values => {
+      onSubmit={(values, { setSubmitting }) => {
         const result = validateAndCoerceTransferForm(values);
         if (!result.ok) {
           setGlobalError('Please fix the highlighted fields.');
+          // A refused submit leaves the form open: the button works again.
+          setSubmitting(false);
           return;
         }
         setGlobalError(null);
