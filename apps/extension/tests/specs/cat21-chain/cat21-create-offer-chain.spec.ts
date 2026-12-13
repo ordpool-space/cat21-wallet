@@ -6,6 +6,7 @@ import {
   installRegtestRoutes,
   mintCatViaRawTx,
   newCapture,
+  newRegtestAddress,
   readReceiveAddress,
   switchToRegtestNetwork,
   waitElectrsSynced,
@@ -44,7 +45,7 @@ test.describe('CAT-21 create offer (regtest chain truth)', () => {
     page,
     extensionId,
     onboardingPage,
-  }) => {
+  }, testInfo) => {
     const capture = newCapture();
     await installRegtestRoutes(context, capture);
 
@@ -65,7 +66,27 @@ test.describe('CAT-21 create offer (regtest chain truth)', () => {
     await page.getByTestId('cat21-create-offer-form').waitFor({ state: 'visible' });
     await page.locator('input[name="catId"]').fill(catId);
     await page.locator('input[name="priceSats"]').fill(String(PRICE_SATS));
+
+    // A listing pays this wallet: the hint says so, another address is
+    // refused in the form with the address to use, and Review stays on the form.
+    await expect(page.getByTestId('cat21-create-offer-payout-hint')).toBeVisible();
+    await page.locator('input[name="paymentAddress"]').fill(newRegtestAddress('bech32'));
+    await expect(
+      page.getByText(`Use this wallet's payment address (${paymentAddress})`)
+    ).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath('create-offer-foreign-payout.png'),
+      fullPage: true,
+    });
+    await page.getByTestId('cat21-create-offer-form-submit').click();
+    await expect(page.getByTestId('cat21-create-offer-form')).toBeVisible();
+
     await page.locator('input[name="paymentAddress"]').fill(paymentAddress);
+    await expect(page.getByText("Use this wallet's payment address")).toHaveCount(0);
+    await page.screenshot({
+      path: testInfo.outputPath('create-offer-own-payout.png'),
+      fullPage: true,
+    });
     await page.getByTestId('cat21-create-offer-form-submit').click();
 
     // Approve → build listing → resolve cat → BIP-322 session sign → POST.

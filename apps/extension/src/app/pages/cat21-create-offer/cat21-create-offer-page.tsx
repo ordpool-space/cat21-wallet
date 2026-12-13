@@ -11,11 +11,14 @@ import { RouteUrls } from '@shared/route-urls';
 
 import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
+import { useCurrentAccountId } from '@app/store/accounts/account';
+import { useNativeSegwitAccountIndexAddressIndexZero } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
 
 import { Cat21FormField } from '../cat21-shared/cat21-form-field';
 import {
   type Cat21CreateOfferFormValues,
   DEFAULT_CREATE_OFFER_FORM_VALUES,
+  ownPayoutError,
   validateAndCoerceCreateOfferForm,
 } from './cat21-create-offer-form.helper';
 import { useCat21ListingFor } from './use-cat21-listing';
@@ -23,10 +26,11 @@ import { useCat21ListingFor } from './use-cat21-listing';
 /**
  * Manual Create-Offer form (iter 13e). Standalone form-only page;
  * routes through `Cat21CreateOfferConfirm` with the intent in
- * `location.state.intent`. Reads optional pre-fills from
- * `location.state.prefilledCatId` / `prefilledPaymentAddress` so
- * per-cat action buttons (iter 13f) can deep-link with both fields
- * already populated.
+ * `location.state.intent`. Reads the optional pre-fill
+ * `location.state.prefilledCatId` so per-cat action buttons can deep-link
+ * with the cat filled in. The payout is always the account's own payment
+ * address, the only one a listing may pay; a `prefilledPaymentAddress` in
+ * the state is that same address and not read.
  *
  * Note: this flow does NOT broadcast a Bitcoin tx; it emits a
  * structured listing the user / agent publishes off-chain. The
@@ -42,6 +46,12 @@ export function Cat21CreateOfferPage() {
       prefilledPaymentAddress?: string;
     } | null) ?? {};
   const [globalError, setGlobalError] = useState<string | null>(null);
+  // The listing's payout: this account's payment address, the only one the
+  // wallet settles a sale to. The hook answers undefined until the account's
+  // native segwit key is derived, its type notwithstanding.
+  const derivedPaymentAddress: unknown =
+    useNativeSegwitAccountIndexAddressIndexZero(useCurrentAccountId());
+  const ownPaymentAddress = typeof derivedPaymentAddress === 'string' ? derivedPaymentAddress : '';
 
   // Deep-linked from the cat list ("List for sale" on a specific cat)
   // → prefilledCatId. Look up any existing Bazaar listing for it so we
@@ -53,16 +63,28 @@ export function Cat21CreateOfferPage() {
   const initialValues: Cat21CreateOfferFormValues = {
     ...DEFAULT_CREATE_OFFER_FORM_VALUES,
     catId: state.prefilledCatId ?? '',
-    paymentAddress:
-      state.prefilledPaymentAddress ?? DEFAULT_CREATE_OFFER_FORM_VALUES.paymentAddress,
+    paymentAddress: ownPaymentAddress,
   };
+
+  if (ownPaymentAddress === '') {
+    return (
+      <Content>
+        <styled.p textStyle="body.02" px="space.05" data-testid="cat21-create-offer-no-address">
+          This account has no payment address yet. Open the wallet&apos;s receive screen once, then
+          come back to list a cat.
+        </styled.p>
+      </Content>
+    );
+  }
 
   return (
     <Formik
+      // A new account starts the form again with its own payment address.
+      key={ownPaymentAddress}
       initialValues={initialValues}
       onSubmit={values => {
         const result = validateAndCoerceCreateOfferForm(values);
-        if (!result.ok) {
+        if (!result.ok || ownPayoutError(values.paymentAddress, ownPaymentAddress)) {
           setGlobalError('Please fix the highlighted fields.');
           return;
         }
@@ -73,6 +95,8 @@ export function Cat21CreateOfferPage() {
       {({ handleChange, handleSubmit, values, isSubmitting }) => {
         const validation = validateAndCoerceCreateOfferForm(values);
         const fieldErrors = validation.ok ? null : validation.errors;
+        const payoutError =
+          fieldErrors?.paymentAddress ?? ownPayoutError(values.paymentAddress, ownPaymentAddress);
 
         return (
           <Content>
@@ -138,8 +162,16 @@ export function Cat21CreateOfferPage() {
                     name="paymentAddress"
                     value={values.paymentAddress}
                     onChange={handleChange}
-                    error={fieldErrors?.paymentAddress}
+                    error={payoutError}
                   />
+                  <styled.p
+                    textStyle="caption.01"
+                    color="ink.text-subdued"
+                    data-testid="cat21-create-offer-payout-hint"
+                  >
+                    The price is paid to this wallet&apos;s payment address. This wallet can only
+                    complete a sale that pays it there.
+                  </styled.p>
                   {globalError ? <ErrorLabel>{globalError}</ErrorLabel> : null}
                 </Flex>
               </Form>

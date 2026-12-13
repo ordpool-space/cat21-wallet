@@ -111,9 +111,10 @@ posted only while the policy checked at the start of the call still holds
 (`confirmPolicy` in `background-agent-call.ts`); the popup's autoconfirm path,
 which the e2e lanes drive, posts without that second read. A listing over MCP
 pays the account's own payment address and nothing else
-(`listing-payment-address-not-own`): the agent passes that address and chooses
-only the cat and the price, so no listing an agent publishes can point buyers
-elsewhere. The popup sell form lets the person choose another payout.
+(`listing-payment-address-not-own`), and so does one from the popup sell form:
+the agent passes that address and chooses only the cat and the price, and no
+listing under this wallet's session points buyers elsewhere, since the wallet
+settles a sale only to its own payment address.
 
 The host process Chrome spawns for the extension listens on the wallet socket;
 the host process an MCP client spawns connects to it and forwards the client's

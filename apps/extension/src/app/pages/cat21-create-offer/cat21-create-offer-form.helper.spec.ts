@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DEFAULT_CREATE_OFFER_FORM_VALUES,
+  ownPayoutError,
   validateAndCoerceCreateOfferForm,
 } from './cat21-create-offer-form.helper';
 
@@ -109,5 +110,19 @@ describe('validateAndCoerceCreateOfferForm', () => {
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.errors.paymentAddress).toMatch(/required/);
     });
+  });
+});
+
+describe('ownPayoutError: a listing pays this wallet', () => {
+  const OWN = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
+
+  it("accepts the wallet's own payment address, surrounding spaces aside", () => {
+    expect(ownPayoutError(` ${OWN} `, OWN)).toBeUndefined();
+  });
+
+  it('names the address to use when another one is entered', () => {
+    expect(ownPayoutError('bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g', OWN)).toBe(
+      `Use this wallet's payment address (${OWN}): a listing that pays elsewhere cannot be sold from this wallet.`
+    );
   });
 });

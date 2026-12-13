@@ -1526,10 +1526,12 @@ describe('Cat21RpcService.createOffer', () => {
   function makeCreateOfferIntent(
     overrides: Partial<Cat21CreateOfferIntent> = {}
   ): Cat21CreateOfferIntent {
+    // A listing pays the account's own payment address; tests of another
+    // payout pass it explicitly.
     return {
       catId: VALID_CAT_ID,
       priceSats: 100_000,
-      paymentAddress: p2wpkhMainnet.address!,
+      paymentAddress: ACCOUNT_PAYMENT_ADDR,
       ...overrides,
     };
   }
@@ -1648,7 +1650,7 @@ describe('Cat21RpcService.createOffer', () => {
             vout: expect.any(Number),
           }),
           priceSats: 100_000,
-          paymentAddress: p2wpkhMainnet.address!,
+          paymentAddress: ACCOUNT_PAYMENT_ADDR,
         });
       } else {
         throw new Error('expected listing success');
@@ -1668,7 +1670,10 @@ describe('Cat21RpcService.createOffer', () => {
     ])(
       '%s: a foreign payout address is refused before anyone is asked, nothing published',
       async (_label, mode) => {
-        const result = await service.createOffer(makeCreateOfferIntent({ mode }), 'mcp-nmh');
+        const result = await service.createOffer(
+          makeCreateOfferIntent({ mode, paymentAddress: p2wpkhMainnet.address }),
+          'mcp-nmh'
+        );
         expect(result).toMatchObject({
           ok: false,
           value: {
@@ -1681,12 +1686,20 @@ describe('Cat21RpcService.createOffer', () => {
       }
     );
 
-    it('the sell form (popup transport) may still pay another address of its choosing', async () => {
-      const result = await service.createOffer(makeCreateOfferIntent(), 'popup');
+    it('the sell form (popup transport) refuses another address, nothing confirmed or published', async () => {
+      const result = await service.createOffer(
+        makeCreateOfferIntent({ paymentAddress: p2wpkhMainnet.address }),
+        'popup'
+      );
       expect(result).toMatchObject({
-        ok: true,
-        value: { kind: 'listing', listing: { paymentAddress: p2wpkhMainnet.address } },
+        ok: false,
+        value: {
+          reason: 'intent-invariant-violated',
+          detail: expect.stringContaining('listing-payment-address-not-own'),
+        },
       });
+      expect(deps.confirmListingPublication).not.toHaveBeenCalled();
+      expect(deps.publishListing).not.toHaveBeenCalled();
     });
 
     it('autonomous: publishes once with the listing and the account ordinals address', async () => {

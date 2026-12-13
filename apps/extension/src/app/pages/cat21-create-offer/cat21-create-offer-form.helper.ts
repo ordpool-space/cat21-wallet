@@ -71,3 +71,16 @@ export function validateAndCoerceCreateOfferForm(
     intent: { catId, priceSats, paymentAddress },
   };
 }
+
+/**
+ * The payout of a listing is the account's own payment address: the wallet
+ * accepts only bids that pay it there, so a listing that pays elsewhere could
+ * never be settled from this wallet (the service refuses it as well).
+ */
+export function ownPayoutError(
+  paymentAddress: string,
+  ownPaymentAddress: string
+): string | undefined {
+  if (paymentAddress.trim() === ownPaymentAddress) return undefined;
+  return `Use this wallet's payment address (${ownPaymentAddress}): a listing that pays elsewhere cannot be sold from this wallet.`;
+}
