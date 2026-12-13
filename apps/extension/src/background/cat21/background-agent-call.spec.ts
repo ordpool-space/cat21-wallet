@@ -137,7 +137,11 @@ async function harness(
   function switchAgentModeOff() {
     root.agentPolicy.policies[ACCOUNT_ID] = { ...POLICY, enabled: false };
   }
-  return { wires, ledger, broadcast, postBid, switchAgentModeOff };
+  /** Stores another policy, as the settings screen would. */
+  function storePolicy(policy: AgentPolicy) {
+    root.agentPolicy.policies[ACCOUNT_ID] = policy;
+  }
+  return { wires, ledger, broadcast, postBid, switchAgentModeOff, storePolicy };
 }
 
 /** The account's spend in a signed transaction: its inputs minus what returns to its payment address. */
@@ -278,6 +282,48 @@ describe('a bid books before the buyer signs', () => {
     expect(booked).toBe(FUNDING.value - change);
     // bid + the seller's 546-sat cat coin + a positive fee
     expect(booked).toBeGreaterThan(30_000 + 546);
+  });
+});
+
+describe('the policy between the signed bid and its post', () => {
+  it.each([
+    ['agent mode switched off', { ...POLICY, enabled: false }, 'no-policy'],
+    ['a lower daily cap', { ...POLICY, dailyCapSats: 100_000 }, 'policy-changed'],
+  ])('%s: posts nothing, the booking stays', async (_label, stored, reason) => {
+    const sellerCat: OrdCat21 = { ...CAT, address: BIP84_SECOND_ADDRESS };
+    const { wires, ledger, postBid, storePolicy } = await harness({ cat: sellerCat });
+    const makeSigner = wires.signerFor;
+    wires.signerFor = (expected, readPolicy, checkedPolicy) => {
+      const signer = makeSigner(expected, readPolicy, checkedPolicy);
+      return {
+        ...signer,
+        signBuyOfferInputs: async (psbt, inputIndexes) => {
+          const signed = await signer.signBuyOfferInputs(psbt, inputIndexes);
+          storePolicy(stored);
+          return signed;
+        },
+      };
+    };
+    const result = await runAutonomousCat21Call(
+      {
+        type: 'cat21_buy',
+        payload: {
+          catId: CAT_ID,
+          catNumber: 7,
+          bidSats: 30_000,
+          sellerPaymentAddress: BIP84_SECOND_ADDRESS,
+          feeRate: 2,
+          mode: 'autonomous',
+        },
+      },
+      wires
+    );
+    expect(result).toEqual({
+      ok: false,
+      value: { reason: 'broadcast-failed', detail: `bid-post-failed: ${reason}` },
+    });
+    expect(postBid).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBeGreaterThan(30_000);
   });
 });
 

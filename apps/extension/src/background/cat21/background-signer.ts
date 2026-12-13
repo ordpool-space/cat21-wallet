@@ -492,6 +492,18 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
 
   return {
     /**
+     * The policy check of a signature, alone: agent mode still on and the
+     * policy unchanged since the call started, else `no-policy` or
+     * `policy-changed`. For a step after the signature that still sends
+     * something out, the bid post. Decrypts nothing.
+     */
+    confirmPolicy(): Promise<void> {
+      return refusing(async () => {
+        await activePolicy(deps.expected().accountId);
+      });
+    },
+
+    /**
      * The public values of the account and network the pipeline checked, for
      * building its transaction (addresses, public keys, the payment
      * descriptor). Refused without a policy, before anything is decrypted.

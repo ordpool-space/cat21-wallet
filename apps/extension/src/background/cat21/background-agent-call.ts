@@ -51,6 +51,7 @@ interface AgentCallSigner {
   ): ReturnType<Cat21RpcDeps['signSilently']>;
   signBuyOfferInputs(psbt: Uint8Array, inputIndexes: number[]): Promise<Uint8Array>;
   signBazaarSessionMessage(message: string): Promise<string>;
+  confirmPolicy(): Promise<void>;
 }
 
 export interface AgentCallWires {
@@ -150,6 +151,7 @@ export async function runAutonomousCat21Call(
         );
   const [fingerprint] = expected.accountId.split(':');
 
+  const postBid = wires.bidPoster(message => signer.signBazaarSessionMessage(message));
   const deps: Cat21RpcDeps = {
     getAccountContext: () => ({
       paymentAddress: account.paymentAddress,
@@ -195,7 +197,13 @@ export async function runAutonomousCat21Call(
     signWithConfirmation: () => Promise.reject(new Error('manual signing runs in the popup')),
     signSilently: (psbt, inputIndexes, purpose) => signer.signSilently(psbt, inputIndexes, purpose),
     signBuyOfferInputs: (psbt, inputIndexes) => signer.signBuyOfferInputs(psbt, inputIndexes),
-    postBid: wires.bidPoster(message => signer.signBazaarSessionMessage(message)),
+    // The signed bid leaves only while the policy still holds: agent mode
+    // switched off or the policy changed after the signature posts nothing
+    // (the booking stays).
+    postBid: async bid => {
+      await signer.confirmPolicy();
+      await postBid(bid);
+    },
     broadcast: wires.broadcaster(stored.networkConfiguration),
   };
 
