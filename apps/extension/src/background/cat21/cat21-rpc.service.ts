@@ -65,6 +65,7 @@ import type {
   Cat21RpcDenyReason,
   Cat21RpcResult,
   Cat21TransferIntent,
+  SignPurpose,
 } from './types';
 
 /**
@@ -243,9 +244,17 @@ export interface Cat21RpcDeps {
    *
    * Same `inputIndexes` semantics as `signWithConfirmation`: `'all'`
    * for wallet-built CAT-21 mint txs (mint, transfer); `[0]` for
-   * accept-offer where the PSBT was buyer-built.
+   * accept-offer where the PSBT was buyer-built. `purpose` says what the
+   * signature may do with a cat, derived by this service from the intent and
+   * what it resolved (`SignPurpose`): mint moves none, transfer moves the
+   * resolved cat coin to the intent's recipient, accept sells the seller's
+   * expected cat coin at the expected price.
    */
-  signSilently(psbt: Uint8Array, inputIndexes: 'all' | number[]): Promise<SignedTx>;
+  signSilently(
+    psbt: Uint8Array,
+    inputIndexes: 'all' | number[],
+    purpose: SignPurpose
+  ): Promise<SignedTx>;
   /**
    * Buy-offer signer. Signs ONLY the buyer's funding inputs
    * (`inputIndexes` = 1..N) with SIGHASH_ALL and returns the
@@ -366,13 +375,17 @@ export class Cat21RpcService {
    * A signer failure is wrapped as `SignError` so `mapCoreError` maps it
    * to `broadcast-failed` (not `funding-pick-failed`).
    */
-  private signPort(mode: 'autonomous' | 'manual', intent: Cat21Intent): SignPort {
+  private signPort(
+    mode: 'autonomous' | 'manual',
+    intent: Cat21Intent,
+    purpose: SignPurpose
+  ): SignPort {
     return {
       sign: async (psbt, inputIndexes) => {
         try {
           return mode === 'manual'
             ? await this.deps.signWithConfirmation(psbt, intent, inputIndexes)
-            : await this.deps.signSilently(psbt, inputIndexes);
+            : await this.deps.signSilently(psbt, inputIndexes, purpose);
         } catch (err) {
           throw new SignError(errorDetail(err));
         }
@@ -488,7 +501,8 @@ export class Cat21RpcService {
         {
           utxos: this.utxosPort(),
           scan: this.contentScanPort(),
-          sign: this.signPort(mode, intent),
+          // A mint moves no cat.
+          sign: this.signPort(mode, intent, { kind: 'no-cat' }),
           broadcast: this.broadcastPort(),
         },
         funding.options
@@ -582,7 +596,13 @@ export class Cat21RpcService {
           utxos: this.utxosPort(),
           scan: this.contentScanPort(),
           catUtxoContent: this.deps.catUtxoContent,
-          sign: this.signPort(mode, intent),
+          // The cat that leaves is the coin resolved above and built as input
+          // 0; it goes to the intent's recipient.
+          sign: this.signPort(mode, intent, {
+            kind: 'cat-transfer',
+            catOutpoint: { txid: catUtxo.txid, vout: catUtxo.vout },
+            recipientAddress: intent.recipient,
+          }),
           broadcast: this.broadcastPort(),
         },
         funding.options
@@ -762,6 +782,13 @@ export class Cat21RpcService {
       psbt: psbtBytes,
       intent,
       inputIndexes: [0],
+      // The cat sold is the coin cat21-ord sees the cat on now, checked above
+      // to be the seller's expected coin, at the price the seller expects.
+      purpose: {
+        kind: 'cat-sale',
+        catOutpoint: { txid: catUtxo.txid, vout: catUtxo.vout },
+        priceSats: intent.expectedPriceSats,
+      },
       spendSats: 0,
     });
     if (!result.ok || result.value.kind !== 'broadcast') return result;
@@ -1015,6 +1042,7 @@ export class Cat21RpcService {
     psbt: Uint8Array;
     intent: Cat21Intent;
     inputIndexes: 'all' | number[];
+    purpose: SignPurpose;
     spendSats: number;
   }): Promise<Cat21RpcResult> {
     let signed: SignedTx;
@@ -1022,7 +1050,7 @@ export class Cat21RpcService {
       signed =
         args.mode === 'manual'
           ? await this.deps.signWithConfirmation(args.psbt, args.intent, args.inputIndexes)
-          : await this.deps.signSilently(args.psbt, args.inputIndexes);
+          : await this.deps.signSilently(args.psbt, args.inputIndexes, args.purpose);
     } catch (err) {
       return denied('broadcast-failed', `sign-failed: ${errorDetail(err)}`);
     }

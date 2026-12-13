@@ -463,6 +463,11 @@ describe('Cat21RpcService.mint', () => {
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
     });
 
+    it('tells the silent signer that a mint moves no cat', async () => {
+      await service.mint(makeIntent({ mode: 'autonomous' }), 'mcp-nmh');
+      expect(deps.signSilently.mock.calls[0][2]).toEqual({ kind: 'no-cat' });
+    });
+
     it('records the spend (postage + tip + realised fee) on success', async () => {
       await service.mint(makeIntent({ feeRate: 5 }), 'popup');
       // executeMint returns the realised fee; recordSpend = 546 postage +
@@ -1115,6 +1120,17 @@ describe('Cat21RpcService.transfer', () => {
       expect(result.ok).toBe(true);
       expect(deps.signSilently).toHaveBeenCalled();
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+    });
+
+    it('tells the silent signer which cat leaves and to whom: the resolved cat coin, the intent recipient', async () => {
+      const recipient = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
+      deps.resolveCatUtxo.mockReturnValue({ ...defaultCatUtxo(), vout: 3 });
+      await service.transfer(makeTransferIntent({ mode: 'autonomous', recipient }), 'mcp-nmh');
+      expect(deps.signSilently.mock.calls[0][2]).toEqual({
+        kind: 'cat-transfer',
+        catOutpoint: { txid: defaultCatUtxo().txid, vout: 3 },
+        recipientAddress: recipient,
+      });
     });
 
     it('funds the fee via content-checked core selection (spendableUtxos)', async () => {
@@ -2380,6 +2396,21 @@ describe('Cat21RpcService.acceptOffer', () => {
       await service.acceptOffer(makeAcceptOfferIntent({ mode: 'autonomous' }), 'mcp-nmh');
       const callArgs = deps.signSilently.mock.calls[0];
       expect(callArgs[1]).toEqual([0]);
+    });
+
+    it("tells the silent signer the sale: the seller's expected cat coin and price", async () => {
+      await service.acceptOffer(
+        makeAcceptOfferIntent({ mode: 'autonomous', expectedPriceSats: 77_000 }),
+        'mcp-nmh'
+      );
+      expect(deps.signSilently.mock.calls[0][2]).toEqual({
+        kind: 'cat-sale',
+        catOutpoint: {
+          txid: 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210',
+          vout: 0,
+        },
+        priceSats: 77_000,
+      });
     });
   });
 

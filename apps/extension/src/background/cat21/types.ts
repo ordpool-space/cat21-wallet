@@ -83,6 +83,34 @@ export interface Cat21ResolvedActionFacts {
   counterpartyAddresses?: string[];
 }
 
+/**
+ * What a signature may do with a cat. Every own input on the ordinals address
+ * is a cat leaving the wallet, whatever its sat value, so it is signed only
+ * for the purpose the service declares, derived from the intent (`Cat21RpcService`):
+ *   - `no-cat` (mint, buy): no own ordinals input at all;
+ *   - `cat-sale` (accept_bid): the cat on input 0 at `catOutpoint`, a price at
+ *     or above the policy's floor, and the seller's balance grows by at least
+ *     that price: what the PSBT pays the payment address minus every own
+ *     input, the cat coin included, as ord's `wallet offer accept` checks
+ *     (`balance_change == amount`), so output 1 pays price plus the cat coin;
+ *   - `cat-transfer`: the cat on input 0 at `catOutpoint`, its whole coin as
+ *     output 0 to `recipientAddress`, which a non-empty counterparty
+ *     allowlist must name (the account's ordinals address always passes).
+ * Either way output 0 carries at least one sat, so the cat's first sat lands
+ * there, and never goes to the payment address, where the cat would be spent
+ * as a fee later. What the background signer cannot see: further cats or inscriptions on
+ * the same coin (the pipeline's cat UTXO content check refuses those) and a
+ * cat on the payment address (the protected bucket of the BTC send flow).
+ */
+export type SignPurpose =
+  | { kind: 'no-cat' }
+  | { kind: 'cat-sale'; catOutpoint: { txid: string; vout: number }; priceSats: number }
+  | {
+      kind: 'cat-transfer';
+      catOutpoint: { txid: string; vout: number };
+      recipientAddress: string;
+    };
+
 /* ----------------------------- Result types ---------------------------- */
 
 /**

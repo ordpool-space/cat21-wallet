@@ -355,7 +355,7 @@ describe('HARD RULE: acceptOffer signs ONLY input 0 (the seller cat input)', () 
     const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
     const mintMatch = src.match(/async mint\([^)]*\)[^{]*\{([\s\S]*?)\n {2}\}\n/);
     expect(mintMatch).not.toBeNull();
-    expect(mintMatch![1]).toMatch(/sign:\s*this\.signPort\(mode,\s*intent\)/);
+    expect(mintMatch?.[1]).toMatch(/sign:\s*this\.signPort\(mode,\s*intent,/);
   });
 
   it('transfer hands executeTransfer the mode-aware SignPort (which signs all inputs in the SDK)', () => {
@@ -365,13 +365,13 @@ describe('HARD RULE: acceptOffer signs ONLY input 0 (the seller cat input)', () 
     const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
     const transferMatch = src.match(/async transfer\([\s\S]*?\)[^{]*\{([\s\S]*?)\n {2}\}\n/);
     expect(transferMatch).not.toBeNull();
-    expect(transferMatch![1]).toMatch(/sign:\s*this\.signPort\(mode,\s*intent\)/);
+    expect(transferMatch?.[1]).toMatch(/sign:\s*this\.signPort\(mode,\s*intent,/);
   });
 
   it('signAndBroadcast threads inputIndexes verbatim into both signers', () => {
     const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
     expect(src).toMatch(/signWithConfirmation\([^)]*,\s*args\.inputIndexes\s*\)/);
-    expect(src).toMatch(/signSilently\([^)]*args\.inputIndexes\s*\)/);
+    expect(src).toMatch(/signSilently\([^)]*args\.inputIndexes,\s*args\.purpose\s*\)/);
   });
 
   it('Cat21RpcDeps signWithConfirmation + signSilently carry an inputIndexes parameter', () => {
