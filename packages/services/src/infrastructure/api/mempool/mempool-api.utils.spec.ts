@@ -51,6 +51,14 @@ describe(getMempoolUrlFromUserSettings.name, () => {
     ).toEqual(defaultNetworksKeyedById.sbtcDevenv.chain.bitcoin.bitcoinUrl);
   });
 
+  // HACK -- Cat21: the built-in regtest network reads its coins and history
+  // from the local regtest stack's electrs, its `bitcoinUrl`.
+  it('returns the configured bitcoin url for the built-in regtest network', () => {
+    expect(
+      getMempoolUrlFromUserSettings(makeUserSettings(defaultNetworksKeyedById.regtest))
+    ).toEqual('http://localhost:3010');
+  });
+
   it('returns the configured bitcoin url for user-added custom networks', () => {
     expect(getMempoolUrlFromUserSettings(makeUserSettings(customNetwork))).toEqual(
       'https://mempool.bitcoin.private-1.hiro.so/api'

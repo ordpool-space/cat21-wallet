@@ -55,10 +55,9 @@ function ignoreClosedContext(
  *   - We switch its `currentNetworkId` to the built-in `sbtcDevenv` config
  *     (mode='regtest', bitcoinUrl='http://localhost:3010/api/proxy'). That
  *     makes the keychain derive bcrt addresses AND makes the UTXO/broadcast
- *     clients resolve a real base URL. (The bare `regtest` built-in is NOT
- *     usable here: `getMempoolUrlFromUserSettings` returns its base URL only
- *     for custom networks / sbtcTestnet / sbtcDevenv, so `regtest` yields a
- *     `null` base and the UTXO fetch silently produces nothing.)
+ *     clients resolve a real base URL. (The built-in `regtest` reads electrs
+ *     at `http://localhost:3010` directly; the harness keeps `sbtcDevenv`,
+ *     whose `/api/proxy` prefix is what the interception below keys on.)
  *   - Every wallet Bitcoin request is `http://localhost:3010/api/proxy/...`;
  *     interception strips `/api/proxy` and forwards to electrs at :3000
  *     (identical Esplora path shapes: /address/:a/utxo, /tx, /tx/:id/hex,
@@ -843,7 +842,7 @@ export function newCapture(): BroadcastCapture {
 
 /**
  * Install the regtest route rewrites on the browser context:
- *   - localhost:18443  -> localhost:3010  (wallet Bitcoin client -> electrs)
+ *   - localhost:3010/api/proxy -> electrs (wallet Bitcoin client, sbtcDevenv)
  *   - ord.cat21.space  -> localhost:8080  (wallet cat21-ord client)
  *   - ord.ordpool.space -> localhost:8081 (wallet full-ord classify scan)
  *   - the precise fee endpoint -> the SDK's captured answer (electrs has no
@@ -946,11 +945,11 @@ export async function installRegtestRoutes(
 }
 
 /**
- * Switch the signed-in wallet to the built-in regtest network by patching
- * `currentNetworkId` in the persisted redux root, then reloading so
- * redux-persist rehydrates. The networks selector merges
- * `defaultNetworksKeyedById`, so `regtest` resolves to the built-in config
- * without adding a custom entity.
+ * Switch the signed-in wallet to the built-in regtest-mode network
+ * `REGTEST_NETWORK_ID` (`sbtcDevenv`) by patching `currentNetworkId` in the
+ * persisted redux root, then reloading so redux-persist rehydrates. The
+ * networks selector merges `defaultNetworksKeyedById`, so the id resolves to
+ * the built-in config without adding a custom entity.
  */
 export async function switchToRegtestNetwork(page: Page, extensionId: string): Promise<void> {
   await page.evaluate(async networkId => {

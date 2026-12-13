@@ -252,13 +252,14 @@ const networkDevnet: NetworkConfiguration = {
   },
 };
 
-// HACK -- Cat21: Bitcoin-standard `regtest` slot. Identical
-// underlying chain config to `networkDevnet` (same RPC URL, same
-// bcrt HRP, same regtest mode) — they target the same bitcoind. The
-// duplication is a compatibility seam: CAT-21 wallet and ordpool-sdk
-// use `regtest` going forward; dapps built against upstream Leather's
-// RPC contract can still pass `network: 'devnet'` and get the same
-// addresses back. Both slots stay in `defaultNetworksKeyedById`.
+// HACK -- Cat21: Bitcoin-standard `regtest` slot, the same bcrt HRP and
+// regtest mode as `networkDevnet`, so both derive the same addresses: CAT-21
+// wallet and ordpool-sdk use `regtest`; dapps built against upstream
+// Leather's RPC contract can still pass `network: 'devnet'`. Both slots stay
+// in `defaultNetworksKeyedById`. Its `bitcoinUrl` is the Esplora API the
+// wallet's bitcoin client speaks: the local regtest stack's electrs, which
+// ordpool-sdk's e2e/docker-compose.regtest.yml publishes on host port 3010
+// (`E2E_ELECTRS_HOST_PORT`, default 3010).
 const networkRegtest: NetworkConfiguration = {
   id: WalletDefaultNetworkConfigurationIds.regtest,
   name: 'Regtest',
@@ -272,7 +273,7 @@ const networkRegtest: NetworkConfiguration = {
       blockchain: 'bitcoin',
       bitcoinNetwork: 'regtest',
       mode: 'regtest',
-      bitcoinUrl: 'http://localhost:18443',
+      bitcoinUrl: 'http://localhost:3010',
     },
   },
 };
