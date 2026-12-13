@@ -132,7 +132,9 @@ in the popup for any other call. The agent never touches the keys.
 
 - `cat21_mint(recipient, feeRate, tip?, mode?)`
 - `cat21_transfer(catId, recipient, feeRate, mode?)`
-- `cat21_create_offer(catId, priceSats, paymentAddress, mode?)`
+- `cat21_create_offer(catId, priceSats, paymentAddress, mode?)`: `paymentAddress`
+  must be the wallet's own payment address (`wallet_status`); any other is
+  refused (`intent-invariant-violated`, `listing-payment-address-not-own`)
 - `cat21_accept_offer(offerPsbt, expectedCatId, expectedPriceSats, expectedSellerUtxo, mode?)`
 - `cat21_buy(catId, catNumber, bidSats, sellerPaymentAddress, feeRate, mode?)`
 

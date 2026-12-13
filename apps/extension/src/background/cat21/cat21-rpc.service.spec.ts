@@ -1623,8 +1623,9 @@ describe('Cat21RpcService.createOffer', () => {
     });
 
     it('returns a listing success on the happy path (autonomous mode, mcp-nmh)', async () => {
+      // Over MCP a listing pays the account's own payment address.
       const result = await service.createOffer(
-        makeCreateOfferIntent({ mode: 'autonomous' }),
+        makeCreateOfferIntent({ mode: 'autonomous', paymentAddress: ACCOUNT_PAYMENT_ADDR }),
         'mcp-nmh'
       );
       expect(result.ok).toBe(true);
@@ -1656,11 +1657,40 @@ describe('Cat21RpcService.createOffer', () => {
   });
 
   describe('over MCP the wallet publishes the listing to the Bazaar itself', () => {
+    /** A listing paying the account's own payment address, the only payout over MCP. */
+    function ownPayoutIntent(overrides: Partial<Cat21CreateOfferIntent> = {}) {
+      return makeCreateOfferIntent({ paymentAddress: ACCOUNT_PAYMENT_ADDR, ...overrides });
+    }
+
+    it.each([
+      ['autonomous', 'autonomous' as const],
+      ['manual', undefined],
+    ])(
+      '%s: a foreign payout address is refused before anyone is asked, nothing published',
+      async (_label, mode) => {
+        const result = await service.createOffer(makeCreateOfferIntent({ mode }), 'mcp-nmh');
+        expect(result).toMatchObject({
+          ok: false,
+          value: {
+            reason: 'intent-invariant-violated',
+            detail: expect.stringContaining('listing-payment-address-not-own'),
+          },
+        });
+        expect(deps.confirmListingPublication).not.toHaveBeenCalled();
+        expect(deps.publishListing).not.toHaveBeenCalled();
+      }
+    );
+
+    it('the sell form (popup transport) may still pay another address of its choosing', async () => {
+      const result = await service.createOffer(makeCreateOfferIntent(), 'popup');
+      expect(result).toMatchObject({
+        ok: true,
+        value: { kind: 'listing', listing: { paymentAddress: p2wpkhMainnet.address } },
+      });
+    });
+
     it('autonomous: publishes once with the listing and the account ordinals address', async () => {
-      const result = await service.createOffer(
-        makeCreateOfferIntent({ mode: 'autonomous' }),
-        'mcp-nmh'
-      );
+      const result = await service.createOffer(ownPayoutIntent({ mode: 'autonomous' }), 'mcp-nmh');
       expect(result.ok).toBe(true);
       const cat = defaultCatUtxo();
       expect(deps.publishListing).toHaveBeenCalledTimes(1);
@@ -1669,7 +1699,7 @@ describe('Cat21RpcService.createOffer', () => {
         catId: VALID_CAT_ID,
         sellerUtxo: { txid: cat.txid, vout: cat.vout },
         priceSats: 100_000,
-        paymentAddress: p2wpkhMainnet.address,
+        paymentAddress: ACCOUNT_PAYMENT_ADDR,
         ordinalsAddress: ACCOUNT_ORDINALS_ADDR,
       });
     });
@@ -1687,7 +1717,7 @@ describe('Cat21RpcService.createOffer', () => {
         }),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.createOffer(makeCreateOfferIntent(), 'mcp-nmh');
+      const result = await service.createOffer(ownPayoutIntent(), 'mcp-nmh');
       expect(result.ok).toBe(true);
       expect(order).toEqual(['confirm', 'publish']);
     });
@@ -1697,13 +1727,13 @@ describe('Cat21RpcService.createOffer', () => {
         confirmListingPublication: vi.fn(() => Promise.reject(new Error('cancelled'))),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.createOffer(makeCreateOfferIntent(), 'mcp-nmh');
+      const result = await service.createOffer(ownPayoutIntent(), 'mcp-nmh');
       expect(result.ok).toBe(false);
       expect(deps.publishListing).not.toHaveBeenCalled();
     });
 
     it('the popup transport leaves publishing to the sell form', async () => {
-      const result = await service.createOffer(makeCreateOfferIntent(), 'popup');
+      const result = await service.createOffer(ownPayoutIntent(), 'popup');
       expect(result.ok).toBe(true);
       expect(deps.publishListing).not.toHaveBeenCalled();
     });
@@ -1713,10 +1743,7 @@ describe('Cat21RpcService.createOffer', () => {
         publishListing: vi.fn(() => Promise.reject(new Error('cats-bundle-drift'))),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.createOffer(
-        makeCreateOfferIntent({ mode: 'autonomous' }),
-        'mcp-nmh'
-      );
+      const result = await service.createOffer(ownPayoutIntent({ mode: 'autonomous' }), 'mcp-nmh');
       expect(result).toMatchObject({
         ok: false,
         value: {
@@ -1731,13 +1758,13 @@ describe('Cat21RpcService.createOffer', () => {
         getAccountContext: vi.fn(() => ({ ...defaultAccountCtx(), ordinalsAddress: undefined })),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.createOffer(
-        makeCreateOfferIntent({ mode: 'autonomous' }),
-        'mcp-nmh'
-      );
+      const result = await service.createOffer(ownPayoutIntent({ mode: 'autonomous' }), 'mcp-nmh');
       expect(result).toMatchObject({
         ok: false,
-        value: { reason: 'intent-invariant-violated' },
+        value: {
+          reason: 'intent-invariant-violated',
+          detail: expect.stringContaining('no-ordinals-address'),
+        },
       });
       expect(deps.publishListing).not.toHaveBeenCalled();
     });
@@ -1751,10 +1778,7 @@ describe('Cat21RpcService.createOffer', () => {
         },
       });
       service = new Cat21RpcService(deps);
-      const result = await service.createOffer(
-        makeCreateOfferIntent({ mode: 'autonomous' }),
-        'mcp-nmh'
-      );
+      const result = await service.createOffer(ownPayoutIntent({ mode: 'autonomous' }), 'mcp-nmh');
       expect(result).toMatchObject({ ok: false, value: { reason: 'cat-utxo-refused' } });
       expect(deps.publishListing).not.toHaveBeenCalled();
     });
@@ -1767,10 +1791,7 @@ describe('Cat21RpcService.createOffer', () => {
         })),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.createOffer(
-        makeCreateOfferIntent({ mode: 'autonomous' }),
-        'mcp-nmh'
-      );
+      const result = await service.createOffer(ownPayoutIntent({ mode: 'autonomous' }), 'mcp-nmh');
       expect(result).toMatchObject({ ok: false, value: { reason: 'policy-denied' } });
       expect(deps.publishListing).not.toHaveBeenCalled();
     });
@@ -1780,8 +1801,14 @@ describe('Cat21RpcService.createOffer', () => {
         getAccountContext: vi.fn(() => ({ ...defaultAccountCtx(), ordinalsAddress: undefined })),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.createOffer(makeCreateOfferIntent(), 'mcp-nmh');
-      expect(result).toMatchObject({ ok: false, value: { reason: 'intent-invariant-violated' } });
+      const result = await service.createOffer(ownPayoutIntent(), 'mcp-nmh');
+      expect(result).toMatchObject({
+        ok: false,
+        value: {
+          reason: 'intent-invariant-violated',
+          detail: expect.stringContaining('no-ordinals-address'),
+        },
+      });
       expect(deps.confirmListingPublication).not.toHaveBeenCalled();
       expect(deps.publishListing).not.toHaveBeenCalled();
     });

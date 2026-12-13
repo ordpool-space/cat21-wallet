@@ -671,6 +671,15 @@ export class Cat21RpcService {
         'no-ordinals-address: active account has no taproot address to list under'
       );
     }
+    // Over MCP the proceeds go to the account's own payment address: a listing
+    // published under this wallet's session with a foreign payout would draw
+    // bids the wallet never accepts (acceptOffer pays only its own address).
+    if (transport === 'mcp-nmh' && intent.paymentAddress !== accountCtx.paymentAddress) {
+      return denied(
+        'intent-invariant-violated',
+        "listing-payment-address-not-own: over MCP a listing pays the account's own payment address"
+      );
+    }
 
     if (mode === 'manual') {
       try {

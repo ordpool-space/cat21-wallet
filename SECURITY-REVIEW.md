@@ -102,7 +102,11 @@ refuses any other text (`session-message-refused`), so no tool signs text an
 agent supplies. An autonomous listing or bid from the service worker is
 posted only while the policy checked at the start of the call still holds
 (`confirmPolicy` in `background-agent-call.ts`); the popup's autoconfirm path,
-which the e2e lanes drive, posts without that second read.
+which the e2e lanes drive, posts without that second read. A listing over MCP
+pays the account's own payment address and nothing else
+(`listing-payment-address-not-own`): the agent passes that address and chooses
+only the cat and the price, so no listing an agent publishes can point buyers
+elsewhere. The popup sell form lets the person choose another payout.
 
 The host process Chrome spawns for the extension listens on the wallet socket;
 the host process an MCP client spawns connects to it and forwards the client's

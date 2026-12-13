@@ -7,7 +7,6 @@ import {
   installRegtestRoutes,
   mintCatViaRawTx,
   newCapture,
-  newRegtestAddress,
   openCat21RequestPopup,
   readReceiveAddress,
   stashCat21Request,
@@ -70,8 +69,9 @@ test.describe('CAT-21 autonomous create offer (Path 3 / NMH, regtest)', () => {
     const catId = await getCatIdAtOutput(catMintTxid, 0);
     expect(catId).toMatch(/^[0-9a-f]{64}i\d+$/);
 
-    // Sanity: the price uses a real payout address distinct from the cat's owner.
-    const payoutAddress = newRegtestAddress('bech32') || paymentAddress;
+    // Over MCP a listing pays the account's own payment address, distinct
+    // from the ordinals address the cat sits on.
+    const payoutAddress = paymentAddress;
 
     // Enable agent mode with the default permissive policy.
     await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-agent-policy`);

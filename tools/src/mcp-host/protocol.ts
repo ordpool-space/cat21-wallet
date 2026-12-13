@@ -283,7 +283,11 @@ export const CAT21_MCP_TOOLS = [
       properties: {
         catId: { type: 'string' },
         priceSats: { type: 'number' },
-        paymentAddress: { type: 'string' },
+        paymentAddress: {
+          type: 'string',
+          description:
+            "The wallet's own payment address (wallet_status paymentAddress); any other is refused.",
+        },
         mode: { type: 'string', enum: ['manual', 'autonomous'] },
       },
     },
