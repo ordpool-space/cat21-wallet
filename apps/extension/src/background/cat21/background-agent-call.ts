@@ -80,6 +80,10 @@ export interface AgentCallWires {
   broadcaster(network: NetworkConfiguration): Cat21RpcDeps['broadcast'];
   /** The bid post, its session signed by `signBip322`. */
   bidPoster(signBip322: (message: string) => Promise<string>): Cat21RpcDeps['postBid'];
+  /** The listing publish, its Bazaar session signed with the given BIP-322 signer. */
+  listingPublisher(
+    signBip322: (message: string) => Promise<string>
+  ): Cat21RpcDeps['publishListing'];
 }
 
 /** The mutating NMH request types and the action each declares. */
@@ -152,6 +156,9 @@ export async function runAutonomousCat21Call(
   const [fingerprint] = expected.accountId.split(':');
 
   const postBid = wires.bidPoster(message => signer.signBazaarSessionMessage(message));
+  const publishListing = wires.listingPublisher(message =>
+    signer.signBazaarSessionMessage(message)
+  );
   const deps: Cat21RpcDeps = {
     getAccountContext: () => ({
       paymentAddress: account.paymentAddress,
@@ -189,8 +196,8 @@ export async function runAutonomousCat21Call(
       if ('error' in cat) throw cat.error;
       return resolveCatFundingUtxo(cat.found, networkLabel);
     },
-    // A listing in autonomous mode is published by the agent; the service
-    // asks for this consent only in manual mode, which runs in the popup.
+    // An autonomous listing needs no consent; the service asks for it only
+    // in manual mode, which runs in the popup.
     confirmListingPublication: () =>
       Promise.reject(new Error('manual confirmation runs in the popup')),
     validateBuyOfferPsbt: args => validateBuyOfferPsbtWithSdk(args),
@@ -203,6 +210,11 @@ export async function runAutonomousCat21Call(
     postBid: async bid => {
       await signer.confirmPolicy();
       await postBid(bid);
+    },
+    // A listing leaves only while the policy still holds, like a bid.
+    publishListing: async listing => {
+      await signer.confirmPolicy();
+      await publishListing(listing);
     },
     broadcast: wires.broadcaster(stored.networkConfiguration),
   };

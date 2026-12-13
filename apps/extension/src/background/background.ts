@@ -29,7 +29,12 @@ import {
   keyAccessOn,
   readPublicAccount,
 } from './cat21/background-signer';
-import { bazaarReads, ordContentPorts, postBidWithSession } from './cat21/cat21-deps-io';
+import {
+  bazaarReads,
+  ordContentPorts,
+  postBidWithSession,
+  publishListingWithSession,
+} from './cat21/cat21-deps-io';
 import { isOwnExtensionPageSender } from './cat21/cat21-result-bus';
 import { decodeWalletProbeState } from './cat21/decode-wallet-probe-state';
 import { initBackgroundServices } from './cat21/init-background-services';
@@ -216,6 +221,12 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
         }).transactionsApi.broadcastTransaction(rawHex)
       ),
     bidPoster: signBip322 => postBidWithSession({ signBip322, storage: bazaarSessionStorage }),
+    listingPublisher: signBip322 =>
+      publishListingWithSession({
+        ord: getCat21OrdApiClient(),
+        signBip322,
+        storage: bazaarSessionStorage,
+      }),
   });
 }
 

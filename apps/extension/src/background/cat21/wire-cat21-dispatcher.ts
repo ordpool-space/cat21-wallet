@@ -63,6 +63,7 @@ export function wireCat21Dispatcher(args: WireCat21DispatcherArgs): Cat21Dispatc
     signSilently: wiringPending.signSilently,
     signBuyOfferInputs: wiringPending.signBuyOfferInputs,
     postBid: wiringPending.postBid,
+    publishListing: wiringPending.publishListing,
     broadcast: wiringPending.broadcast,
   };
 

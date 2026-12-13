@@ -2,8 +2,8 @@
  * Pure assembly of the Bazaar POST body from wallet-side facts.
  *
  * Kept free of hooks/HTTP so the whole DTO shape is pinned by unit
- * specs (the React hook that calls this is thin glue, see
- * use-publish-to-bazaar.ts).
+ * specs (the caller is `listingPublisher` in
+ * background/cat21/cat21-deps-io.ts).
  *
  * Bundle semantics: a UTXO can carry multiple cats (consolidation).
  * The caller resolves the live bundle from cat21-ord's

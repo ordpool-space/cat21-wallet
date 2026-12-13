@@ -271,9 +271,10 @@ export const CAT21_MCP_TOOLS = [
   {
     name: 'cat21_create_offer',
     description:
-      'Publish a structured sell-listing for an owned cat. Does NOT broadcast ' +
-      "a tx; on success value is { kind: 'listing', listing: { catId, sellerUtxo, " +
-      'priceSats, paymentAddress } } for the agent to forward to a marketplace.' +
+      'List an owned cat for sale on the CAT-21 Bazaar. The wallet publishes the ' +
+      'listing itself; no tx is broadcast. On success value is { kind: ' +
+      "'listing', listing: { catId, sellerUtxo, priceSats, paymentAddress } }, " +
+      'already published.' +
       RESULT_SHAPE_NOTE +
       RESULT_UNKNOWN_NOTE,
     inputSchema: {

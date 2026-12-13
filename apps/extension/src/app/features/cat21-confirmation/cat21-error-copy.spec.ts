@@ -169,6 +169,11 @@ describe('humanizeCat21Error', () => {
     expect(humanizeCat21Error('broadcast-failed', 'bid-post-failed: HTTP 503')).toBe(
       'Your bid could not be posted to the Bazaar. Nothing was sent. Try again in a moment.'
     );
+    expect(
+      humanizeCat21Error('broadcast-failed', 'listing-publish-failed: network-error: timeout')
+    ).toBe(
+      'Your listing could not be published to the Bazaar. Nothing was sent. Try again in a moment.'
+    );
   });
 
   it('names an unreadable coin set and a fee rate under the relay minimum', () => {

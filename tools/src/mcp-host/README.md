@@ -142,8 +142,9 @@ The text of each mutating call's answer is the JSON of the whole result, one of:
   (`channel` is always `'mempool'`; `catUtxoAssets` on a transfer and an
   accept: every cat and ord inscription on the cat's sat, which moved with it)
 - `{ ok: true, value: { kind: 'listing', listing: { catId, sellerUtxo, priceSats, paymentAddress } } }`:
-  only for `cat21_create_offer`; no Bitcoin tx is broadcast, the listing is
-  data the agent forwards to a marketplace.
+  only for `cat21_create_offer`; no Bitcoin tx is broadcast, the wallet has
+  published the listing to the Bazaar (a listing the Bazaar does not take is
+  a `broadcast-failed` denial with `listing-publish-failed: <reason>`).
 - `{ ok: true, value: { kind: 'bid', catNumber, bidSats, catTxid, catVout, psbtBase64, catUtxoAssets } }`:
   only for `cat21_buy`; the buyer-signed buy-offer PSBT posted to the Bazaar
   as a bid, no broadcast; the seller accepts and broadcasts it.

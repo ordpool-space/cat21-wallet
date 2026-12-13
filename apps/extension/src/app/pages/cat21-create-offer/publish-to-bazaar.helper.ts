@@ -1,7 +1,8 @@
 /**
- * Pure logic behind `usePublishToBazaar`, lifted out of the hook so the
+ * Pure logic behind the listing publish (`listingPublisher`, used by
+ * `usePublishToBazaar` and `cat21_create_offer` over MCP), kept apart so the
  * shape-sensitive parts are unit-testable without a React/Redux/inversify
- * harness (the hook stays thin orchestration).
+ * harness.
  *
  * The load-bearing piece is `resolveListingBundle`: it turns cat21-ord's
  * `/output/<outpoint>.cats` into the cat NUMBERS the Bazaar DTO expects.
@@ -11,6 +12,11 @@
  * compares them as strings and resolves each id to a number via `/cat/<id>`
  * (under `--index-cat21` the inscription number IS the cat number).
  */
+import {
+  type Cat21BazaarError,
+  Cat21ListingPublishError,
+} from '@app/common/cat21-bazaar/cat21-bazaar.types';
+
 /** The request options the cat21-ord client accepts (mirrors its ApiRequestOptions). */
 interface OrdReadOptions {
   signal?: AbortSignal;
@@ -66,4 +72,13 @@ export async function resolveListingBundle(
     )
   );
   return { headlineNumber: headline.number, bundleCatNumbers };
+}
+
+/**
+ * The error the sell form shows for a failed publish: the Bazaar's own error
+ * when it refused the listing, otherwise a network error carrying the message.
+ */
+export function publishFailureOf(err: unknown): Cat21BazaarError {
+  if (err instanceof Cat21ListingPublishError) return err.bazaarError;
+  return { code: 'network-error', detail: err instanceof Error ? err.message : String(err) };
 }

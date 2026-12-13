@@ -167,6 +167,14 @@ export interface Cat21BazaarError {
   detail?: string;
 }
 
+/** A listing the Bazaar did not take, carrying its mapped error. */
+export class Cat21ListingPublishError extends Error {
+  constructor(readonly bazaarError: Cat21BazaarError) {
+    super(bazaarError.detail ? `${bazaarError.code}: ${bazaarError.detail}` : bazaarError.code);
+    this.name = 'Cat21ListingPublishError';
+  }
+}
+
 /**
  * State machine for the publish flow surfaced in the create-offer
  * confirm UI. Mirrors cat21.space's sell-modal states.

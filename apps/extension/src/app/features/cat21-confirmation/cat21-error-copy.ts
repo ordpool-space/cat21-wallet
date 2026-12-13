@@ -147,10 +147,13 @@ export function humanizeCat21Error(
   // A failed broadcast is decided first: a node's text carries words the
   // rules below match (Core's replacement refusal reads "insufficient fee").
   if (reason === 'broadcast-failed') {
-    // A listing the person did not confirm, or a bid the Bazaar did not take:
-    // no transaction was involved.
+    // A listing the person did not confirm, a listing or a bid the Bazaar did
+    // not take: no transaction was involved.
     if (has('listing-cancelled')) {
       return 'The listing was not published. Start again when you are ready.';
+    }
+    if (has('listing-publish-failed')) {
+      return 'Your listing could not be published to the Bazaar. Nothing was sent. Try again in a moment.';
     }
     if (has('bid-post-failed')) {
       return 'Your bid could not be posted to the Bazaar. Nothing was sent. Try again in a moment.';

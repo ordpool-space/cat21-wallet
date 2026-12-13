@@ -30,7 +30,11 @@ import { selectAgentPolicyForAccount } from '@app/store/agent-policy/agent-polic
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 import { makeAgentPolicyDeps } from '@background/cat21/agent-policy-deps';
 import { validateBuyOfferPsbtWithSdk } from '@background/cat21/builders/validate-buy-offer-psbt';
-import { ordContentPorts, postBidWithSession } from '@background/cat21/cat21-deps-io';
+import {
+  ordContentPorts,
+  postBidWithSession,
+  publishListingWithSession,
+} from '@background/cat21/cat21-deps-io';
 import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 
 import { broadcastViaBitcoinApi, stripCat21Prefix, toNetworkLabel } from './cat21-rpc-deps.helper';
@@ -344,6 +348,12 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
       // shared with the background's agent calls. The session is signed with
       // the latest signer off the ref when the post actually runs.
       postBid: postBidWithSession({ signBip322: message => signBip322Ref.current(message) }),
+      // A listing an agent asks for in manual mode is published here, after
+      // the person confirms it, through the same pipeline as the sell form.
+      publishListing: publishListingWithSession({
+        ord: getCat21OrdApiClient(),
+        signBip322: message => signBip322Ref.current(message),
+      }),
     };
     // tanstack-query returns a fresh result object on every render even
     // when the data didn't change. Depend on the load-bearing fields

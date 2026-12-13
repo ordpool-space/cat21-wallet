@@ -192,7 +192,13 @@ describe('HARD RULE #6: browser surface is Leather, cat21_* is internal-only', (
     ]
       .map(m => m[1])
       .sort();
-    expect(exported).toEqual(['bazaarReads', 'ordContentPorts', 'postBidWithSession']);
+    expect(exported).toEqual([
+      'bazaarReads',
+      'listingPublisher',
+      'ordContentPorts',
+      'postBidWithSession',
+      'publishListingWithSession',
+    ]);
   });
 
   it('the Bazaar POST targets backend2.cat21.space and that host is in the manifest', () => {

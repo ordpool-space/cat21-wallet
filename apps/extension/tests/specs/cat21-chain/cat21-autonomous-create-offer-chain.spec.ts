@@ -13,34 +13,39 @@ import {
   stashCat21Request,
   switchToRegtestNetwork,
   waitElectrsSynced,
+  waitForBackendListing,
 } from './regtest-harness';
 
 const PRICE_SATS = 77_000;
 
 /**
- * CAT-21 PATH-3 AUTONOMOUS CREATE OFFER — real-button-FREE proof.
+ * CAT-21 PATH-3 AUTONOMOUS CREATE OFFER: proof without a single click.
  *
- * cat21_create_offer is the one cat action that neither broadcasts nor signs: it
- * resolves the seller's cat UTXO from cat21-ord and returns a listing (catId,
- * sellerUtxo, priceSats, paymentAddress) the agent forwards to a marketplace. So
- * "chain truth" here is UTXO truth: on a real regtest cat, the autonomous silent
- * path must resolve the cat's REAL on-chain outpoint and emit a listing pinned to
- * it — no 546 placeholder, no wrong vout.
+ * cat21_create_offer broadcasts no transaction: it resolves the seller's cat
+ * UTXO from cat21-ord, publishes the listing to the Bazaar under a session for
+ * the account's ordinals address, and returns it (catId, sellerUtxo, priceSats,
+ * paymentAddress). So "chain truth" here is UTXO truth: on a real regtest cat,
+ * the autonomous silent path must resolve the cat's REAL on-chain outpoint and
+ * publish a listing pinned to it, no 546 placeholder, no wrong vout.
  *
  * With agent mode on, the spec stashes an AUTONOMOUS create-offer intent as the
  * NMH host does, arms a real capture of the result envelope the popup posts on
- * `chrome.runtime.sendMessage` (no mock — a listener in the extension's own
+ * `chrome.runtime.sendMessage` (no mock: a listener in the extension's own
  * service worker), opens the confirm route in a fresh popup page, and issues NO
  * click. We
  * prove:
  *
- *   1. SILENT   — the autoconfirm finalises a `kind: 'listing'` result with zero
+ *   1. SILENT: the autoconfirm finalises a `kind: 'listing'` result with zero
  *      clicks (the payload reached the agent bus).
- *   2. UTXO TRUTH — the listing's sellerUtxo is the cat's REAL mint outpoint
+ *   2. UTXO TRUTH: the listing's sellerUtxo is the cat's REAL mint outpoint
  *      (txid:0), and catId / priceSats / paymentAddress match the intent.
+ *   3. PUBLISHED: the real regtest Bazaar backend (cat21-indexer, which checks
+ *      the BIP-322 session and the cat's owner against the local cat21-ord)
+ *      stores the listing with the intent's price and payout, under the
+ *      wallet's ordinals address, on the cat's real outpoint.
  *
- * Prereqs/run: see cat21-mint-chain.spec.ts header (same stack/config). No
- * Bazaar backend needed — Path 3 returns the listing, it does not publish it.
+ * Prereqs/run: see cat21-mint-chain.spec.ts header (same stack/config,
+ * including the regtest Bazaar backend).
  */
 test.describe('CAT-21 autonomous create offer (Path 3 / NMH, regtest)', () => {
   test('silent-builds a listing pinned to the real cat UTXO with NO click', async ({
@@ -109,5 +114,18 @@ test.describe('CAT-21 autonomous create offer (Path 3 / NMH, regtest)', () => {
     expect(value.listing.sellerUtxo).toEqual({ txid: catMintTxid, vout: 0 });
     expect(value.listing.priceSats).toBe(PRICE_SATS);
     expect(value.listing.paymentAddress).toBe(payoutAddress);
+
+    // 3. PUBLISHED: read the listing back from the backend's database, not
+    // the request the wallet sent.
+    const listingPost = capture.bazaarPosts.find(p => p.path === '/api/v1/listings');
+    if (!listingPost) throw new Error('no listing was POSTed to the Bazaar backend');
+    const catNumber = (JSON.parse(listingPost.body) as { catNumber: number }).catNumber;
+    const stored = await waitForBackendListing(catNumber);
+    expect(stored.network).toBe('regtest');
+    expect(stored.askSats).toBe(PRICE_SATS);
+    expect(stored.payTo).toBe(payoutAddress);
+    expect(stored.ordinalsAddress).toBe(ordinalsAddress);
+    expect(stored.catTxid).toBe(catMintTxid);
+    expect(stored.catVout).toBe(0);
   });
 });

@@ -830,8 +830,8 @@ export interface BroadcastCapture {
   utxoResponses: number;
   /**
    * Bodies POSTed to the CAT-21 Bazaar (backend2.cat21.space), captured so a
-   * create-offer test can assert the published listing. The Bazaar backend is
-   * not part of the regtest stack, so its endpoints are stubbed to succeed.
+   * create-offer test can find the published listing; the request itself goes
+   * to the real regtest Bazaar backend (`BAZAAR_BACKEND_BASE`).
    */
   bazaarPosts: { path: string; body: string }[];
 }

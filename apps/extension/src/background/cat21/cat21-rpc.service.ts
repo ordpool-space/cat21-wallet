@@ -284,6 +284,24 @@ export interface Cat21RpcDeps {
    * it. Throws on rejection (mapped Bazaar error).
    */
   postBid(args: Cat21PostBidArgs): Promise<void>;
+  /**
+   * Publishes a listing to the CAT-21 Bazaar under a session token that
+   * proves control of the seller's ordinals address. The service calls it for
+   * `cat21_create_offer` over MCP, after the ownership and cat-unit checks;
+   * the sell form publishes through the same pipeline (`listingPublisher`)
+   * with its own progress screen. Throws when the Bazaar does not take it.
+   */
+  publishListing(args: Cat21PublishListingArgs): Promise<void>;
+}
+
+/** Arguments the service hands `publishListing`. */
+interface Cat21PublishListingArgs {
+  network: 'mainnet' | 'testnet' | 'regtest';
+  catId: string;
+  sellerUtxo: { txid: string; vout: number };
+  priceSats: number;
+  paymentAddress: string;
+  ordinalsAddress: string;
 }
 
 /**
@@ -598,8 +616,8 @@ export class Cat21RpcService {
   }
 
   /**
-   * `cat21_create_offer` publishes a structured listing for an owned
-   * cat. Does NOT broadcast a Bitcoin transaction. Pipeline:
+   * `cat21_create_offer` lists an owned cat for sale. Does NOT broadcast a
+   * Bitcoin transaction. Pipeline:
    *
    *   1. validateCat21Operation({ kind: 'create_offer', intent })
    *   2. resolveSigningMode(...)
@@ -608,11 +626,13 @@ export class Cat21RpcService {
    *      an accept would refuse is never listed (`cat-utxo-refused`)
    *   5. confirmListingPublication(intent): manual mode only
    *   6. buildListing({ intent, sellerUtxo })
-   *   7. Return `{ ok: true, value: { kind: 'listing', listing: { ... } } }`.
+   *   7. over MCP: publishListing(listing) to the Bazaar, under a session for
+   *      the account's ordinals address (the sell form publishes after this
+   *      returns, showing each step)
+   *   8. Return `{ ok: true, value: { kind: 'listing', listing: { ... } } }`.
    *
-   * No signature, no PSBT, no broadcast. The listing is data the agent
-   * publishes to a marketplace; buyers later construct a buy-offer PSBT
-   * the seller signs+broadcasts via cat21_accept_offer (iter 7).
+   * No PSBT, no broadcast. Buyers later construct a buy-offer PSBT the
+   * seller signs and broadcasts via cat21_accept_offer.
    */
   async createOffer(
     intent: Cat21CreateOfferIntent,
@@ -620,7 +640,7 @@ export class Cat21RpcService {
   ): Promise<Cat21RpcResult> {
     const opened = this.openPipeline({ kind: 'create_offer', intent }, transport);
     if ('result' in opened) return opened.result;
-    const { mode } = opened;
+    const { mode, accountCtx } = opened;
 
     let catUtxo: TransferUtxo;
     try {
@@ -642,6 +662,16 @@ export class Cat21RpcService {
       return mapCoreError(err);
     }
 
+    // Over MCP the wallet publishes under the account's ordinals address, so
+    // an account without one is refused before the person is asked.
+    const ordinalsAddress = accountCtx.ordinalsAddress;
+    if (transport === 'mcp-nmh' && !ordinalsAddress) {
+      return denied(
+        'intent-invariant-violated',
+        'no-ordinals-address: active account has no taproot address to list under'
+      );
+    }
+
     if (mode === 'manual') {
       try {
         await this.deps.confirmListingPublication(intent);
@@ -654,6 +684,24 @@ export class Cat21RpcService {
       intent,
       sellerUtxo: { txid: catUtxo.txid, vout: catUtxo.vout },
     });
+
+    // Over MCP the wallet publishes the listing itself, signing the Bazaar
+    // session over its own fixed message; the agent supplies no text to sign.
+    // The sell form publishes after this returns, showing each step.
+    if (transport === 'mcp-nmh' && ordinalsAddress) {
+      try {
+        await this.deps.publishListing({
+          network: accountCtx.network,
+          catId: listing.catId,
+          sellerUtxo: listing.sellerUtxo,
+          priceSats: listing.priceSats,
+          paymentAddress: listing.paymentAddress,
+          ordinalsAddress,
+        });
+      } catch (err) {
+        return denied('broadcast-failed', `listing-publish-failed: ${errorDetail(err)}`);
+      }
+    }
 
     return { ok: true, value: { kind: 'listing', listing } };
   }

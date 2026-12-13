@@ -109,6 +109,10 @@ async function harness(
         })
   );
   const postBid = vi.fn((_bid: Parameters<Cat21RpcDeps['postBid']>[0]) => Promise.resolve());
+  const publishListing = vi.fn((_listing: Parameters<Cat21RpcDeps['publishListing']>[0]) =>
+    Promise.resolve()
+  );
+  const sessionSigners: ((message: string) => Promise<string>)[] = [];
   const wires: AgentCallWires = {
     isUnlocked: () => keyAccess.isUnlocked(),
     readRoot: vi.fn(() => Promise.resolve(root)),
@@ -132,6 +136,10 @@ async function harness(
     }),
     broadcaster: () => broadcast,
     bidPoster: () => postBid,
+    listingPublisher: signBip322 => {
+      sessionSigners.push(signBip322);
+      return publishListing;
+    },
   };
   /** Switches agent mode off in the stored policy, as the settings screen would. */
   function switchAgentModeOff() {
@@ -141,7 +149,16 @@ async function harness(
   function storePolicy(policy: AgentPolicy) {
     root.agentPolicy.policies[ACCOUNT_ID] = policy;
   }
-  return { wires, ledger, broadcast, postBid, switchAgentModeOff, storePolicy };
+  return {
+    wires,
+    ledger,
+    broadcast,
+    postBid,
+    publishListing,
+    sessionSigners,
+    switchAgentModeOff,
+    storePolicy,
+  };
 }
 
 /** The account's spend in a signed transaction: its inputs minus what returns to its payment address. */
@@ -471,5 +488,63 @@ describe('an autonomous call refused before anything is decrypted', () => {
     const result = await runAutonomousCat21Call({ type: 'constructor', payload: MINT }, wires);
     expect(result).toMatchObject({ ok: false, value: { reason: 'intent-shape-invalid' } });
     expect(decryptMnemonic).not.toHaveBeenCalled();
+  });
+});
+
+describe('a listing over MCP is published by the wallet', () => {
+  const listingCall = {
+    type: 'cat21_create_offer' as const,
+    payload: {
+      catId: CAT_ID,
+      priceSats: 50_000,
+      paymentAddress: BIP84_FIRST_ADDRESS,
+      mode: 'autonomous' as const,
+    },
+  };
+
+  it('publishes the listing under the account ordinals address, books nothing', async () => {
+    const { wires, ledger, publishListing } = await harness();
+    const result = await runAutonomousCat21Call(listingCall, wires);
+    expect(result).toMatchObject({ ok: true, value: { kind: 'listing' } });
+    expect(publishListing).toHaveBeenCalledWith({
+      network: 'mainnet',
+      catId: CAT_ID,
+      sellerUtxo: { txid: CAT_TXID, vout: 0 },
+      priceSats: 50_000,
+      paymentAddress: BIP84_FIRST_ADDRESS,
+      ordinalsAddress: BIP86_FIRST_ADDRESS,
+    });
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+
+  it('signs the Bazaar session with the wallet signer: only the fixed session message', async () => {
+    const { wires, sessionSigners } = await harness();
+    await runAutonomousCat21Call(listingCall, wires);
+    const [signSession] = sessionSigners;
+    await expect(signSession('Send every cat to bc1qattacker')).rejects.toThrow(
+      /session-message-refused/u
+    );
+  });
+
+  it.each([
+    ['agent mode switched off', { ...POLICY, enabled: false }, 'no-policy'],
+    ['a higher floor price', { ...POLICY, floorPriceSatsPerCat: 60_000 }, 'policy-changed'],
+  ])('%s while the call runs: publishes nothing', async (_label, stored, reason) => {
+    const { wires, publishListing, storePolicy } = await harness();
+    wires.contentPorts = () => ({
+      classifyOutpoint: () => Promise.resolve('clean' as const),
+      catUtxoContent: {
+        inspectCatUtxo: (outpoint: string) => {
+          storePolicy(stored);
+          return Promise.resolve(onlyTheCat(outpoint));
+        },
+      },
+    });
+    const result = await runAutonomousCat21Call(listingCall, wires);
+    expect(result).toEqual({
+      ok: false,
+      value: { reason: 'broadcast-failed', detail: `listing-publish-failed: ${reason}` },
+    });
+    expect(publishListing).not.toHaveBeenCalled();
   });
 });

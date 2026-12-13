@@ -95,6 +95,15 @@ The MCP host exposes eleven tools (`CAT21_MCP_TOOLS` in
 - mutating Cat21 actions (`CAT21_MUTATING_TOOLS`): `cat21_mint`,
   `cat21_transfer`, `cat21_create_offer`, `cat21_accept_offer`, `cat21_buy`
 
+`cat21_create_offer` and `cat21_buy` publish to the CAT-21 Bazaar under a
+session for the account's ordinals address. The wallet signs that session over
+its own fixed message (`buildCat21SessionMessage`); the background signer
+refuses any other text (`session-message-refused`), so no tool signs text an
+agent supplies. An autonomous listing or bid from the service worker is
+posted only while the policy checked at the start of the call still holds
+(`confirmPolicy` in `background-agent-call.ts`); the popup's autoconfirm path,
+which the e2e lanes drive, posts without that second read.
+
 The host process Chrome spawns for the extension listens on the wallet socket;
 the host process an MCP client spawns connects to it and forwards the client's
 tool calls (`tools/src/mcp-host/socket-bridge.ts`, `mcp-forwarder.ts`). Only

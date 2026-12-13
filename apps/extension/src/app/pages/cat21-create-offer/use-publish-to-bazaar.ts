@@ -3,37 +3,22 @@
  *
  * Runs AFTER `Cat21RpcService.createOffer` succeeded, i.e. the
  * wallet's own gate already verified ownership via cat21-ord and the
- * user clicked through the sell form. This hook then:
- *
- *   1. `resolving`: fetchCat21(catId) → cat number; the outpoint comes
- *      from the RPC result's `sellerUtxo` (already ownership-checked);
- *      fetchOutput(outpoint) → bundle ids → fetchCat21(each) → cat numbers.
- *   2. `signing-session`: getOrCreateCat21Session (BIP-322 via the
- *      wallet's own taproot keychain; cached 24 h, so usually a no-op
- *      after the first sale).
- *   3. `posting`: publishCat21Listing; on 401 clears the session and
- *      retries exactly once.
- *   4. `success | error`:  rendered by the confirm page.
- *
- * Path 3 (MCP agents) is untouched: `cat21_create_offer` keeps
- * returning the listing payload for the agent to forward, per the
- * SDK gate contract ("emits a structured listing the agent forwards
- * to a marketplace"). This hook is popup-UI only; the architecture
- * spec pins that no background / content-script code imports the
- * bazaar client.
+ * user clicked through the sell form. The publish itself is
+ * `listingPublisher` (`cat21-deps-io.ts`), the one pipeline
+ * `cat21_create_offer` over MCP uses too; this hook adds the steps it
+ * reports (`resolving`, `signing-session`, `posting`) and the outcome
+ * (`success | error`) for the confirm page to render.
  */
 import { useRef, useState } from 'react';
 
 import { getCat21OrdApiClient } from '@leather.io/services';
 
-import { buildCreateListingRequest } from '@app/common/cat21-bazaar/build-create-listing-request';
-import { publishCat21Listing } from '@app/common/cat21-bazaar/cat21-bazaar-client';
 import { Cat21BazaarPublishState } from '@app/common/cat21-bazaar/cat21-bazaar.types';
-import { clearCat21Session, getOrCreateCat21Session } from '@app/common/cat21-bazaar/cat21-session';
 import { useCat21SessionSigner } from '@app/common/cat21-bazaar/use-cat21-session-signer';
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
+import { listingPublisher } from '@background/cat21/cat21-deps-io';
 
-import { resolveListingBundle, toListingNetwork } from './publish-to-bazaar.helper';
+import { publishFailureOf, toListingNetwork } from './publish-to-bazaar.helper';
 
 interface PublishToBazaarArgs {
   /** Inscription id of the headline cat (from the confirmed intent). */
@@ -62,56 +47,25 @@ export function usePublishToBazaar(): UsePublishToBazaarResult {
     if (runningRef.current) return;
     runningRef.current = true;
 
+    const publishListing = listingPublisher({
+      ord: getCat21OrdApiClient(),
+      signBip322,
+      onStep: step => setState({ step }),
+    });
+
     void (async () => {
       try {
-        // ─── resolve: headline number + live bundle numbers ───
-        setState({ step: 'resolving' });
-        const ord = getCat21OrdApiClient();
-        const { headlineNumber, bundleCatNumbers } = await resolveListingBundle(ord, {
+        const { catNumber } = await publishListing({
+          network: toListingNetwork(network.chain.bitcoin.mode),
           catId: args.catId,
           sellerUtxo: args.sellerUtxo,
-        });
-
-        const request = buildCreateListingRequest({
-          catNumber: headlineNumber,
-          bundleCatNumbers,
-          askSats: args.askSats,
+          priceSats: args.askSats,
           paymentAddress: args.paymentAddress,
           ordinalsAddress,
-          catTxid: args.sellerUtxo.txid,
-          catVout: args.sellerUtxo.vout,
-          network: toListingNetwork(network.chain.bitcoin.mode),
         });
-
-        // ─── session token (cached 24 h; signs on first sale only) ───
-        setState({ step: 'signing-session' });
-        const address = request.ordinalsAddress;
-        let headers = await getOrCreateCat21Session({ address, signBip322 });
-
-        // ─── POST; on 401 re-sign once ───
-        setState({ step: 'posting' });
-        let result = await publishCat21Listing({ request, headers });
-        if (!result.ok && result.error.code === 'session-rejected') {
-          clearCat21Session(address);
-          setState({ step: 'signing-session' });
-          headers = await getOrCreateCat21Session({ address, signBip322 });
-          setState({ step: 'posting' });
-          result = await publishCat21Listing({ request, headers });
-        }
-
-        if (result.ok) {
-          setState({ step: 'success', catNumber: request.catNumber });
-        } else {
-          setState({ step: 'error', error: result.error });
-        }
+        setState({ step: 'success', catNumber });
       } catch (err) {
-        setState({
-          step: 'error',
-          error: {
-            code: 'network-error',
-            detail: err instanceof Error ? err.message : String(err),
-          },
-        });
+        setState({ step: 'error', error: publishFailureOf(err) });
       } finally {
         runningRef.current = false;
       }

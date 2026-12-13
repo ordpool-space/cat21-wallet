@@ -140,6 +140,7 @@ interface SpyDeps extends Cat21RpcDeps {
   signSilently: ReturnType<typeof vi.fn> & Cat21RpcDeps['signSilently'];
   signBuyOfferInputs: ReturnType<typeof vi.fn> & Cat21RpcDeps['signBuyOfferInputs'];
   postBid: ReturnType<typeof vi.fn> & Cat21RpcDeps['postBid'];
+  publishListing: ReturnType<typeof vi.fn> & Cat21RpcDeps['publishListing'];
   broadcast: ReturnType<typeof vi.fn> & Cat21RpcDeps['broadcast'];
 }
 
@@ -404,6 +405,7 @@ function makeDeps(overrides: Partial<Cat21RpcDeps> = {}): SpyDeps {
       return Promise.resolve(tx.toPSBT());
     }),
     postBid: vi.fn(() => Promise.resolve()),
+    publishListing: vi.fn(() => Promise.resolve()),
     broadcast: vi.fn(() => Promise.resolve(broadcastResult)),
     ...overrides,
   };
@@ -1650,6 +1652,138 @@ describe('Cat21RpcService.createOffer', () => {
       } else {
         throw new Error('expected listing success');
       }
+    });
+  });
+
+  describe('over MCP the wallet publishes the listing to the Bazaar itself', () => {
+    it('autonomous: publishes once with the listing and the account ordinals address', async () => {
+      const result = await service.createOffer(
+        makeCreateOfferIntent({ mode: 'autonomous' }),
+        'mcp-nmh'
+      );
+      expect(result.ok).toBe(true);
+      const cat = defaultCatUtxo();
+      expect(deps.publishListing).toHaveBeenCalledTimes(1);
+      expect(deps.publishListing).toHaveBeenCalledWith({
+        network: 'mainnet',
+        catId: VALID_CAT_ID,
+        sellerUtxo: { txid: cat.txid, vout: cat.vout },
+        priceSats: 100_000,
+        paymentAddress: p2wpkhMainnet.address,
+        ordinalsAddress: ACCOUNT_ORDINALS_ADDR,
+      });
+    });
+
+    it('manual over MCP: publishes only after the person confirms', async () => {
+      const order: string[] = [];
+      deps = makeDeps({
+        confirmListingPublication: vi.fn(() => {
+          order.push('confirm');
+          return Promise.resolve();
+        }),
+        publishListing: vi.fn(() => {
+          order.push('publish');
+          return Promise.resolve();
+        }),
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.createOffer(makeCreateOfferIntent(), 'mcp-nmh');
+      expect(result.ok).toBe(true);
+      expect(order).toEqual(['confirm', 'publish']);
+    });
+
+    it('manual over MCP: a cancelled confirmation publishes nothing', async () => {
+      deps = makeDeps({
+        confirmListingPublication: vi.fn(() => Promise.reject(new Error('cancelled'))),
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.createOffer(makeCreateOfferIntent(), 'mcp-nmh');
+      expect(result.ok).toBe(false);
+      expect(deps.publishListing).not.toHaveBeenCalled();
+    });
+
+    it('the popup transport leaves publishing to the sell form', async () => {
+      const result = await service.createOffer(makeCreateOfferIntent(), 'popup');
+      expect(result.ok).toBe(true);
+      expect(deps.publishListing).not.toHaveBeenCalled();
+    });
+
+    it('a listing the Bazaar does not take is a typed denial, not a success', async () => {
+      deps = makeDeps({
+        publishListing: vi.fn(() => Promise.reject(new Error('cats-bundle-drift'))),
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.createOffer(
+        makeCreateOfferIntent({ mode: 'autonomous' }),
+        'mcp-nmh'
+      );
+      expect(result).toMatchObject({
+        ok: false,
+        value: {
+          reason: 'broadcast-failed',
+          detail: 'listing-publish-failed: cats-bundle-drift',
+        },
+      });
+    });
+
+    it('an account without an ordinals address publishes nothing and says why', async () => {
+      deps = makeDeps({
+        getAccountContext: vi.fn(() => ({ ...defaultAccountCtx(), ordinalsAddress: undefined })),
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.createOffer(
+        makeCreateOfferIntent({ mode: 'autonomous' }),
+        'mcp-nmh'
+      );
+      expect(result).toMatchObject({
+        ok: false,
+        value: { reason: 'intent-invariant-violated' },
+      });
+      expect(deps.publishListing).not.toHaveBeenCalled();
+    });
+
+    it('a coin the accept would refuse is never published', async () => {
+      deps = makeDeps({
+        catUtxoContent: {
+          inspectCatUtxo: vi.fn((outpoint: string) =>
+            Promise.resolve(catAt(outpoint, inscriptionOnAnotherSat(outpoint)))
+          ),
+        },
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.createOffer(
+        makeCreateOfferIntent({ mode: 'autonomous' }),
+        'mcp-nmh'
+      );
+      expect(result).toMatchObject({ ok: false, value: { reason: 'cat-utxo-refused' } });
+      expect(deps.publishListing).not.toHaveBeenCalled();
+    });
+
+    it('a policy denial publishes nothing', async () => {
+      deps = makeDeps({
+        evaluateAgentPolicy: vi.fn(() => ({
+          allowed: false as const,
+          reason: 'floor-price-violation',
+        })),
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.createOffer(
+        makeCreateOfferIntent({ mode: 'autonomous' }),
+        'mcp-nmh'
+      );
+      expect(result).toMatchObject({ ok: false, value: { reason: 'policy-denied' } });
+      expect(deps.publishListing).not.toHaveBeenCalled();
+    });
+
+    it('manual over MCP without an ordinals address: refused before the person is asked', async () => {
+      deps = makeDeps({
+        getAccountContext: vi.fn(() => ({ ...defaultAccountCtx(), ordinalsAddress: undefined })),
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.createOffer(makeCreateOfferIntent(), 'mcp-nmh');
+      expect(result).toMatchObject({ ok: false, value: { reason: 'intent-invariant-violated' } });
+      expect(deps.confirmListingPublication).not.toHaveBeenCalled();
+      expect(deps.publishListing).not.toHaveBeenCalled();
     });
   });
 

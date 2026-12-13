@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { resolveListingBundle, toListingNetwork } from './publish-to-bazaar.helper';
+import { Cat21ListingPublishError } from '@app/common/cat21-bazaar/cat21-bazaar.types';
+
+import {
+  publishFailureOf,
+  resolveListingBundle,
+  toListingNetwork,
+} from './publish-to-bazaar.helper';
 
 /**
  * The bundle resolver is the one place the wallet turns cat21-ord's
@@ -112,4 +118,21 @@ describe('toListingNetwork', () => {
       expect(toListingNetwork(mode)).toBe('testnet3');
     }
   );
+});
+
+describe('publishFailureOf: what the sell form shows for a failed publish', () => {
+  it("shows the Bazaar's own error when it refused the listing", () => {
+    expect(
+      publishFailureOf(
+        new Cat21ListingPublishError({ code: 'cats-bundle-drift', detail: 'bundle changed' })
+      )
+    ).toEqual({ code: 'cats-bundle-drift', detail: 'bundle changed' });
+  });
+
+  it('shows any other failure as a network error with its message', () => {
+    expect(publishFailureOf(new Error('cat21-ord unreachable'))).toEqual({
+      code: 'network-error',
+      detail: 'cat21-ord unreachable',
+    });
+  });
 });

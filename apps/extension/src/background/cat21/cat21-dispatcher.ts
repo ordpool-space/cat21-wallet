@@ -185,6 +185,9 @@ export function makeWiringPendingDeps(): Cat21RpcDeps {
     postBid() {
       return Promise.reject(new Error('postBid: wiring pending'));
     },
+    publishListing() {
+      return Promise.reject(new Error('publishListing: wiring pending'));
+    },
     broadcast() {
       return Promise.reject(new Error('broadcast: wiring pending'));
     },

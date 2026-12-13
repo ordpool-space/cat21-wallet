@@ -12,13 +12,22 @@ import {
 
 import { getCat21OrdBasePath, getOrdpoolOrdBasePath } from '@leather.io/services';
 
-import { postBidToCat21Bazaar } from '@app/common/cat21-bazaar/cat21-bazaar-client';
-import { CAT21_BAZAAR_BASE_URL } from '@app/common/cat21-bazaar/cat21-bazaar.types';
+import { buildCreateListingRequest } from '@app/common/cat21-bazaar/build-create-listing-request';
+import {
+  postBidToCat21Bazaar,
+  publishCat21Listing,
+} from '@app/common/cat21-bazaar/cat21-bazaar-client';
+import {
+  CAT21_BAZAAR_BASE_URL,
+  type Cat21BazaarPublishState,
+  Cat21ListingPublishError,
+} from '@app/common/cat21-bazaar/cat21-bazaar.types';
 import { clearCat21Session, getOrCreateCat21Session } from '@app/common/cat21-bazaar/cat21-session';
 import {
   classifyOutpointVerdict,
   toBidNetwork,
 } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
+import { resolveListingBundle } from '@app/pages/cat21-create-offer/publish-to-bazaar.helper';
 
 import type { Cat21RpcDeps } from './cat21-rpc.service';
 
@@ -109,6 +118,101 @@ export function postBidWithSession(session: {
  * waves of 4, so one slow read gives up well inside a call.
  */
 const BAZAAR_READ_TIMEOUT_MS = 10_000;
+
+/** The steps of a listing publish, for a screen that shows them. */
+type ListingPublishStep = Extract<
+  Cat21BazaarPublishState,
+  { step: 'resolving' | 'signing-session' | 'posting' }
+>['step'];
+
+/** The listing a publish sends, as the service and the sell form name it. */
+interface ListingToPublish {
+  /** The listing's network tag, as the Bazaar validates it against its deployment. */
+  network: 'mainnet' | 'testnet3' | 'testnet4' | 'signet' | 'regtest';
+  catId: string;
+  sellerUtxo: { txid: string; vout: number };
+  priceSats: number;
+  paymentAddress: string;
+  /** The seller's ordinals address: the session identity and the cat's owner. */
+  ordinalsAddress: string;
+}
+
+/**
+ * The session-authenticated listing POST to the Bazaar, the one pipeline the
+ * sell form and `cat21_create_offer` share:
+ *
+ *   1. `resolving`: the headline cat number and the live bundle on the
+ *      seller's coin from cat21-ord (`resolveListingBundle`).
+ *   2. `signing-session`: a session token for the ordinals address, signed
+ *      with BIP-322 over the wallet's own fixed message (cached per address).
+ *   3. `posting`: the POST; a session the Bazaar rejects is cleared, signed
+ *      afresh and the POST retried once.
+ *
+ * Resolves the headline cat number; rejects with the Bazaar's error code (and
+ * detail) when the listing is not published. `onStep` reports each step.
+ */
+export function listingPublisher(session: {
+  /** cat21-ord, for the headline number and the live bundle (`getCat21OrdApiClient()`). */
+  ord: Parameters<typeof resolveListingBundle>[0];
+  signBip322(message: string): Promise<string>;
+  storage?: SessionStorage;
+  onStep?(step: ListingPublishStep): void;
+}) {
+  function step(name: ListingPublishStep) {
+    session.onStep?.(name);
+  }
+  function signBip322(message: string) {
+    return session.signBip322(message);
+  }
+  return async function publishListing(listing: ListingToPublish): Promise<{ catNumber: number }> {
+    step('resolving');
+    const { headlineNumber, bundleCatNumbers } = await resolveListingBundle(session.ord, {
+      catId: listing.catId,
+      sellerUtxo: listing.sellerUtxo,
+    });
+    const request = buildCreateListingRequest({
+      catNumber: headlineNumber,
+      bundleCatNumbers,
+      askSats: listing.priceSats,
+      paymentAddress: listing.paymentAddress,
+      ordinalsAddress: listing.ordinalsAddress,
+      catTxid: listing.sellerUtxo.txid,
+      catVout: listing.sellerUtxo.vout,
+      network: listing.network,
+    });
+    const address = request.ordinalsAddress;
+    step('signing-session');
+    let headers = await getOrCreateCat21Session({ address, signBip322, storage: session.storage });
+    step('posting');
+    let result = await publishCat21Listing({ request, headers });
+    if (!result.ok && result.error.code === 'session-rejected') {
+      clearCat21Session(address, session.storage);
+      step('signing-session');
+      headers = await getOrCreateCat21Session({ address, signBip322, storage: session.storage });
+      step('posting');
+      result = await publishCat21Listing({ request, headers });
+    }
+    if (!result.ok) {
+      throw new Cat21ListingPublishError(result.error);
+    }
+    return { catNumber: request.catNumber };
+  };
+}
+
+/**
+ * The service's `publishListing` port over `listingPublisher`: the coarse
+ * network label of the account context becomes the listing's network tag.
+ */
+export function publishListingWithSession(session: {
+  ord: Parameters<typeof resolveListingBundle>[0];
+  signBip322(message: string): Promise<string>;
+  storage?: SessionStorage;
+}): Cat21RpcDeps['publishListing'] {
+  const publish = listingPublisher(session);
+  return async args => {
+    await publish({ ...args, network: toBidNetwork(args.network) });
+  };
+}
 
 /**
  * The Bazaar's public reads the agent's `bazaar_listings` and `bazaar_bids`

@@ -329,8 +329,8 @@ function Cat21ConfirmRoute() {
   // Path 2 createOffer success does NOT navigate away: instead the
   // just-validated listing is published to the Bazaar and the popup
   // renders the publish state machine (resolving → signing-session →
-  // posting → success | error). Path 3 keeps the return-the-payload
-  // contract: the agent forwards the listing itself.
+  // posting → success | error). On Path 3 the service has already
+  // published it (`publishListing`) before the result arrives here.
   function confirm(action: DeclaredCat21Intent) {
     setIsSubmitting(true);
     setError(null);
