@@ -90,7 +90,8 @@ export function Cat21MintPage() {
                     onChange={handleChange}
                     error={fieldErrors?.tipValueSats}
                   />
-                  {globalError ? <ErrorLabel>{globalError}</ErrorLabel> : null}
+                  {/* Shown while a field still has an error, so a fixed form reads clean. */}
+                  {globalError && !validation.ok ? <ErrorLabel>{globalError}</ErrorLabel> : null}
                 </Flex>
               </Form>
               <Flex gap="space.03" pt="space.05">

@@ -174,7 +174,10 @@ export function Cat21CreateOfferPage() {
                     The price is paid to this wallet&apos;s payment address. This wallet can only
                     complete a sale that pays it there.
                   </styled.p>
-                  {globalError ? <ErrorLabel>{globalError}</ErrorLabel> : null}
+                  {/* Shown while a field still has an error, so a fixed form reads clean. */}
+                  {globalError && (fieldErrors || payoutError) ? (
+                    <ErrorLabel>{globalError}</ErrorLabel>
+                  ) : null}
                 </Flex>
               </Form>
               <Flex gap="space.03" pt="space.05">

@@ -83,6 +83,7 @@ test.describe('CAT-21 create offer (regtest chain truth)', () => {
 
     await page.locator('input[name="paymentAddress"]').fill(paymentAddress);
     await expect(page.getByText("Use this wallet's payment address")).toHaveCount(0);
+    await expect(page.getByText('Please fix the highlighted fields.')).toHaveCount(0);
     await page.screenshot({
       path: testInfo.outputPath('create-offer-own-payout.png'),
       fullPage: true,
