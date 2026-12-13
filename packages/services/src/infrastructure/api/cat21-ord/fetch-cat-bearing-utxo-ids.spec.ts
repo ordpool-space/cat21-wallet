@@ -167,4 +167,47 @@ describe('fetchCatBearingUtxoIds', () => {
 
     expect(result[0]).toBe(A);
   });
+
+  it('keeps at most 8 probes open at once and answers every one of 30 utxos', async () => {
+    const utxos = Array.from({ length: 30 }, (_unused, index) => ({
+      txid: index.toString(16).padStart(2, '0').repeat(32),
+      vout: index,
+    }));
+    let open = 0;
+    let max = 0;
+    const fetchOutput = vi.fn(async (outpoint: string): Promise<OrdOutput> => {
+      open += 1;
+      max = Math.max(max, open);
+      // Later outpoints answer sooner, so finish order differs from input order.
+      const index = Number(outpoint.split(':')[1]);
+      await new Promise(resolve => setTimeout(resolve, 30 - index));
+      open -= 1;
+      return outputWith(index % 3 === 0 ? ['cat'] : []);
+    });
+
+    const result = await fetchCatBearingUtxoIds({ fetchOutput }, utxos);
+
+    expect(fetchOutput).toHaveBeenCalledTimes(30);
+    expect(max).toBe(8);
+    expect(result).toEqual(utxos.filter((_utxo, index) => index % 3 === 0));
+  });
+
+  it('under the limit, a failed or unindexed probe still withholds its utxo (fail closed)', async () => {
+    const utxos = Array.from({ length: 20 }, (_unused, index) => ({
+      txid: index.toString(16).padStart(2, '0').repeat(32),
+      vout: index,
+    }));
+    const fetchOutput = vi.fn(async (outpoint: string): Promise<OrdOutput> => {
+      const index = Number(outpoint.split(':')[1]);
+      await new Promise(resolve => setTimeout(resolve, 1));
+      if (index === 3) throw new Error('cat21-ord down');
+      if (index === 11) return outputWith([], false);
+      return outputWith([]);
+    });
+
+    const result = await fetchCatBearingUtxoIds({ fetchOutput }, utxos);
+
+    expect(result).toEqual([utxos[3], utxos[11]]);
+    expect(fetchOutput).toHaveBeenCalledTimes(20);
+  });
 });

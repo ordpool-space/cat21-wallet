@@ -13,15 +13,20 @@ export interface Cat21OutputProbe {
   fetchOutput(outpoint: string, options?: ApiRequestOptions): Promise<OrdOutput>;
 }
 
+/** `/output` probes one call keeps open at once against cat21-ord. */
+const maxOpenOutputProbes = 8;
+
 /**
  * Phase 3.0 safety helper: returns the subset of given UTXOs that hold cats.
  * Used by `UtxosService.getDescriptorUtxos` (mainnet) to ensure the BTC send
  * flow never picks a cat-bearing UTXO as a payment input.
  *
- * On the wire this is one `/output/<txid>:<vout>` query per UTXO, queued
- * through the cat21-ord rate-limiter. A per-UTXO probe is more conservative
- * than a per-address scan: it tolerates address-reuse, multi-cat outputs,
- * and not-yet-indexed receive addresses correctly.
+ * On the wire this is one `/output/<txid>:<vout>` query per UTXO, at most
+ * `maxOpenOutputProbes` open at once and queued through the cat21-ord
+ * rate-limiter, so a wallet with many UTXOs does not send them all at once.
+ * A per-UTXO probe is more conservative than a per-address scan: it
+ * tolerates address-reuse, multi-cat outputs, and not-yet-indexed receive
+ * addresses correctly.
  *
  * The `out.cats` check reads the wire field as cat21-ord actually emits it:
  * its response-rewriting middleware renames ord's `inscriptions` to `cats` in
@@ -49,16 +54,27 @@ export async function fetchCatBearingUtxoIds(
 ): Promise<{ txid: string; vout: number }[]> {
   if (utxos.length === 0) return [];
 
-  const checks = await Promise.all(
-    utxos.map(async utxo => {
-      try {
-        const out = await client.fetchOutput(`${utxo.txid}:${utxo.vout}`, options);
-        return { utxo, hasCat: out.indexed !== true || out.cats.length > 0 };
-      } catch {
-        return { utxo, hasCat: true };
-      }
-    })
-  );
+  async function hasCat(utxo: { txid: string; vout: number }): Promise<boolean> {
+    try {
+      const out = await client.fetchOutput(`${utxo.txid}:${utxo.vout}`, options);
+      return out.indexed !== true || out.cats.length > 0;
+    } catch {
+      return true;
+    }
+  }
 
-  return checks.filter(c => c.hasCat).map(c => c.utxo);
+  // `hasCat` never rejects, so every UTXO gets its answer, in input order.
+  const answers: boolean[] = [];
+  let next = 0;
+  async function worker(): Promise<void> {
+    while (next < utxos.length) {
+      const index = next;
+      next += 1;
+      answers[index] = await hasCat(utxos[index]);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(maxOpenOutputProbes, utxos.length) }, worker));
+
+  // Only an answer of `false` frees a UTXO; anything else withholds it.
+  return utxos.filter((_utxo, index) => answers[index] !== false);
 }
