@@ -86,14 +86,21 @@ the Chrome layer, by Chrome's design.
 
 **Status:** spec'd; implementation in progress.
 
-The MCP host exposes eleven tools (`CAT21_MCP_TOOLS` in
+The MCP host exposes twelve tools (`CAT21_MCP_TOOLS` in
 `tools/src/mcp-host/protocol.ts`):
 
 - read-only probes: `wallet_status`, `list_cats`, `fee_rates`,
   `bazaar_listings`, `bazaar_bids`, `cat21_ord_status` (Bazaar answers carry
   checked numbers, addresses and ids only, never Bazaar free text)
 - mutating Cat21 actions (`CAT21_MUTATING_TOOLS`): `cat21_mint`,
-  `cat21_transfer`, `cat21_create_offer`, `cat21_accept_offer`, `cat21_buy`
+  `cat21_transfer`, `cat21_create_offer`, `cat21_accept_offer`,
+  `cat21_accept_bid`, `cat21_buy`
+
+`cat21_accept_bid` names only a cat and an amount. The wallet reads the
+cat's coin from cat21-ord and the matching bid's PSBT from the Bazaar
+(`accept-bid-resolver.ts`) and runs it as `cat21_accept_offer`, whose
+validation is unchanged: the PSBT must spend that coin, pay the price to the
+account's own payment address, and only the cat input is signed.
 
 `cat21_create_offer` and `cat21_buy` publish to the CAT-21 Bazaar under a
 session for the account's ordinals address. The wallet signs that session over
@@ -120,7 +127,7 @@ after its `hello` with the host's wire protocol version; the network it names
 there serves only the `CAT21_REQUIRE_NETWORK` guard of agent runs, while policy
 and signing read the network from the wallet's own state.
 
-The five mutating tools share the same `Cat21RpcService` handler that
+The six mutating tools share the same `Cat21RpcService` handler that
 serves Path 2 via the wallet popup UI over Chrome's internal
 `chrome.runtime` channel. The MCP-host process translates
 `tools/call name=… arguments=…` into a Native Messaging message,

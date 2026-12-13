@@ -50,6 +50,37 @@ interface NmhMutatingRequest {
   type: 'cat21_mint' | 'cat21_transfer' | 'cat21_create_offer' | 'cat21_accept_offer' | 'cat21_buy';
   id: string;
   payload: Cat21Intent;
+  /** The tool the answer goes out under when it is not `type` (`cat21_accept_bid`). */
+  replyType?: string;
+}
+
+/**
+ * `cat21_accept_bid`: names a cat and an amount; the relay resolves it to the
+ * `cat21_accept_offer` intent of the matching bid (`resolveAcceptBid`) and
+ * runs that, answering under `cat21_accept_bid:result`.
+ */
+interface NmhAcceptBidRequest {
+  type: 'cat21_accept_bid';
+  id: string;
+  payload: unknown;
+}
+
+function isNmhAcceptBidRequest(msg: unknown): msg is NmhAcceptBidRequest {
+  if (typeof msg !== 'object' || msg === null) return false;
+  return (
+    'type' in msg &&
+    msg.type === 'cat21_accept_bid' &&
+    'id' in msg &&
+    typeof msg.id === 'string' &&
+    'payload' in msg
+  );
+}
+
+/** The mode an accept_bid asks for, read before it is resolved. */
+function requestedMode(payload: unknown): unknown {
+  return typeof payload === 'object' && payload !== null && 'mode' in payload
+    ? payload.mode
+    : undefined;
 }
 
 function isNmhMutatingRequest(msg: unknown): msg is NmhMutatingRequest {
@@ -147,6 +178,14 @@ interface AttachArgs {
    * result; production wires `runAutonomousCat21Call`. It opens no window.
    */
   runAutonomous(request: { type: string; payload: Cat21Intent }): Promise<Cat21RpcResult>;
+  /**
+   * Resolves a `cat21_accept_bid` call to the `cat21_accept_offer` intent of
+   * the matching bid, or the refusal to answer with; production wires
+   * `resolveAcceptBid` over cat21-ord and the Bazaar.
+   */
+  resolveAcceptBid(
+    payload: unknown
+  ): Promise<{ ok: true; intent: Cat21Intent } | { ok: false; result: Cat21RpcResult }>;
 }
 
 /**
@@ -200,7 +239,11 @@ async function runInBackground(
 ): Promise<void> {
   const result = await args.runAutonomous({ type: msg.type, payload: msg.payload });
   if (answered()) return;
-  args.port.postMessage({ type: `${msg.type}:result`, id: msg.id, payload: result });
+  args.port.postMessage({
+    type: `${msg.replyType ?? msg.type}:result`,
+    id: msg.id,
+    payload: result,
+  });
 }
 
 async function relayOneMutatingRequest(
@@ -241,7 +284,11 @@ async function relayOneMutatingRequest(
             },
           };
     try {
-      args.port.postMessage({ type: `${msg.type}:result`, id: msg.id, payload: denied });
+      args.port.postMessage({
+        type: `${msg.replyType ?? msg.type}:result`,
+        id: msg.id,
+        payload: denied,
+      });
     } catch {
       // The NMH port is gone (a disconnected port throws synchronously on
       // postMessage). There is no one to deliver to; swallow it so this
@@ -251,6 +298,79 @@ async function relayOneMutatingRequest(
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+/** The reads that find a bid ran out; nothing was signed. */
+class BidReadTimeoutError extends Error {
+  constructor(ms: number) {
+    super(`the bid could not be read within ${ms / 1000} s; nothing was signed. Try again later.`);
+    this.name = 'BidReadTimeoutError';
+  }
+}
+
+/**
+ * The bid resolution, under the autonomous bound when `bounded`: in the
+ * autonomous queue a read that never answers must not hold the calls behind
+ * it. A resolution that answers after the bound is dropped.
+ */
+async function resolveWithinBound(
+  msg: NmhAcceptBidRequest,
+  args: AttachArgs,
+  bounded: boolean
+): ReturnType<AttachArgs['resolveAcceptBid']> {
+  if (!bounded) return args.resolveAcceptBid(msg.payload);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new BidReadTimeoutError(RELAY_AUTONOMOUS_ROUNDTRIP_TIMEOUT_MS)),
+      RELAY_AUTONOMOUS_ROUNDTRIP_TIMEOUT_MS
+    );
+  });
+  try {
+    return await Promise.race([args.resolveAcceptBid(msg.payload), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Resolves a `cat21_accept_bid` and runs it as `cat21_accept_offer`, answering
+ * under `cat21_accept_bid:result`. Never rejects: a failed or timed-out read
+ * becomes a typed denial, as in `relayOneMutatingRequest`.
+ */
+async function relayAcceptBid(
+  msg: NmhAcceptBidRequest,
+  args: AttachArgs,
+  bounded: boolean
+): Promise<void> {
+  let resolution: Awaited<ReturnType<AttachArgs['resolveAcceptBid']>>;
+  try {
+    resolution = await resolveWithinBound(msg, args, bounded);
+  } catch (err) {
+    resolution = {
+      ok: false,
+      result: {
+        ok: false,
+        value: {
+          reason: 'broadcast-failed',
+          detail: `bid-read-failed: ${err instanceof Error ? err.message : String(err)}`,
+        },
+      },
+    };
+  }
+  if (!resolution.ok) {
+    try {
+      args.port.postMessage({ type: `${msg.type}:result`, id: msg.id, payload: resolution.result });
+    } catch {
+      // The NMH port is gone: nobody to answer, and this keeps never rejecting.
+    }
+    return;
+  }
+  await relayOneMutatingRequest(
+    { type: 'cat21_accept_offer', id: msg.id, payload: resolution.intent, replyType: msg.type },
+    args,
+    bounded
+  );
 }
 
 export function attachNativeHostToPopupRelay(args: AttachArgs): void {
@@ -291,6 +411,17 @@ export function attachNativeHostToPopupRelay(args: AttachArgs): void {
         const reply = await handleReadOnlyProbe(msg, args.readOnlyProbes);
         args.port.postMessage({ ...reply, id: msg.id });
       })();
+      return;
+    }
+    if (isNmhAcceptBidRequest(msg)) {
+      const bounded = requestedMode(msg.payload) === 'autonomous';
+      if (bounded) {
+        autonomousQueue = autonomousQueue
+          .then(() => relayAcceptBid(msg, args, true))
+          .catch(() => undefined);
+        return;
+      }
+      void relayAcceptBid(msg, args, false);
       return;
     }
     if (!isNmhMutatingRequest(msg)) {

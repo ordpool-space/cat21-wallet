@@ -136,6 +136,12 @@ in the popup for any other call. The agent never touches the keys.
   must be the wallet's own payment address (`wallet_status`); any other is
   refused (`intent-invariant-violated`, `listing-payment-address-not-own`)
 - `cat21_accept_offer(offerPsbt, expectedCatId, expectedPriceSats, expectedSellerUtxo, mode?)`
+- `cat21_accept_bid(catId, bidSats, bidId?, mode?)`: accepts the open Bazaar
+  bid of `bidSats` on the own cat `catId`, the one `bidId` names or else the
+  earliest of that amount; the wallet runs it as `cat21_accept_offer` with the
+  bid's PSBT, so the same checks apply. No matching bid:
+  `intent-shape-invalid`; the cat or the bid could not be read in time:
+  `broadcast-failed` with `bid-read-failed: ...`, nothing signed
 - `cat21_buy(catId, catNumber, bidSats, sellerPaymentAddress, feeRate, mode?)`
 
 The text of each mutating call's answer is the JSON of the whole result, one of:

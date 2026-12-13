@@ -436,6 +436,27 @@ describe('bazaar_listings: open listings, checked fields only', () => {
     expect((await probes.bazaarListings(1)).items.map(item => item.catNumber)).toEqual([0]);
   });
 
+  it("on testnet4, the Bazaar's testnet3 rows pass: it files every test network as testnet3", async () => {
+    const testPayTo = 'tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx';
+    const { probes, bazaar } = await wires({
+      root: {
+        ...(await storedRoot({ networkId: 'testnet4' })),
+        agentPolicy: { policies: {}, spentToday: {} },
+      },
+    });
+    bazaar.listingsPage.mockResolvedValueOnce({
+      total: 2,
+      items: [
+        listing({ network: 'testnet3', payTo: testPayTo }),
+        listing({ network: 'testnet4', payTo: testPayTo, askSats: 60_000 }),
+      ],
+    });
+    expect(await probes.bazaarListings(1)).toEqual({
+      items: [{ catId: CAT_A, catNumber: 7, priceSats: 50_000, sellerPaymentAddress: testPayTo }],
+      nextPage: null,
+    });
+  });
+
   it('on regtest, a bcrt address on a regtest listing passes and a mainnet one is left out', async () => {
     const regtestPayTo = 'bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080';
     const { probes, bazaar } = await wires({

@@ -79,6 +79,10 @@ function throwingProbes() {
  * Background-runner stand-in for the specs whose requests are not autonomous:
  * a request that reaches it fails the test loudly.
  */
+function noAcceptBid(): Promise<never> {
+  return Promise.reject(new Error('resolveAcceptBid should not be called by this spec'));
+}
+
 function noAutonomousCall(): Promise<never> {
   return Promise.reject(new Error('runAutonomous should not be called by this spec'));
 }
@@ -139,6 +143,7 @@ describe('attachNativeHostToPopupRelay', () => {
       readOnlyProbes: throwingProbes(),
       verifyResultBusSender: acceptOwnSpecExt,
       runAutonomous: noAutonomousCall,
+      resolveAcceptBid: noAcceptBid,
       triggerPopupOpen(route, urlParams) {
         openedRoutes.push(route);
         const requestId = urlParams.get('cat21RequestId');
@@ -198,6 +203,7 @@ describe('attachNativeHostToPopupRelay', () => {
       readOnlyProbes: throwingProbes(),
       verifyResultBusSender: acceptOwnSpecExt,
       runAutonomous: noAutonomousCall,
+      resolveAcceptBid: noAcceptBid,
       triggerPopupOpen(route, urlParams) {
         openedRoutes.push(route);
         const requestId = urlParams.get('cat21RequestId');
@@ -250,6 +256,7 @@ describe('attachNativeHostToPopupRelay', () => {
       readOnlyProbes: throwingProbes(),
       verifyResultBusSender: acceptOwnSpecExt,
       runAutonomous,
+      resolveAcceptBid: noAcceptBid,
       triggerPopupOpen,
     });
 
@@ -280,6 +287,7 @@ describe('attachNativeHostToPopupRelay', () => {
       readOnlyProbes: throwingProbes(),
       verifyResultBusSender: acceptOwnSpecExt,
       runAutonomous,
+      resolveAcceptBid: noAcceptBid,
       triggerPopupOpen(route) {
         openedRoutes.push(route);
         return Promise.resolve();
@@ -315,6 +323,7 @@ describe('attachNativeHostToPopupRelay', () => {
         started.push(request.type);
         return new Promise(resolve => finish.push(resolve));
       },
+      resolveAcceptBid: noAcceptBid,
       triggerPopupOpen: () => Promise.reject(new Error('no window in autonomous mode')),
     });
 
@@ -367,6 +376,7 @@ describe('attachNativeHostToPopupRelay', () => {
           started.push(request.type);
           return new Promise(resolve => finish.push(resolve));
         },
+        resolveAcceptBid: noAcceptBid,
         triggerPopupOpen: () => Promise.reject(new Error('no window in autonomous mode')),
       });
 
@@ -416,6 +426,7 @@ describe('attachNativeHostToPopupRelay', () => {
       readOnlyProbes: throwingProbes(),
       verifyResultBusSender: acceptOwnSpecExt,
       runAutonomous: noAutonomousCall,
+      resolveAcceptBid: noAcceptBid,
       triggerPopupOpen: () => Promise.reject(new Error('popup blocked by Chrome')),
     });
 
@@ -454,6 +465,7 @@ describe('attachNativeHostToPopupRelay', () => {
       readOnlyProbes: throwingProbes(),
       verifyResultBusSender: acceptOwnSpecExt,
       runAutonomous: noAutonomousCall,
+      resolveAcceptBid: noAcceptBid,
       triggerPopupOpen: () => Promise.resolve(),
     });
 
@@ -492,6 +504,7 @@ describe('attachNativeHostToPopupRelay', () => {
       },
       verifyResultBusSender: acceptOwnSpecExt,
       runAutonomous: noAutonomousCall,
+      resolveAcceptBid: noAcceptBid,
     });
 
     port.fire({ type: 'list_cats', id: 'probe-1' });
@@ -536,6 +549,7 @@ describe('attachNativeHostToPopupRelay', () => {
       },
       verifyResultBusSender: acceptOwnSpecExt,
       runAutonomous: noAutonomousCall,
+      resolveAcceptBid: noAcceptBid,
     });
 
     port.fire({ type: 'wallet_status', id: 'probe-2' });
@@ -574,6 +588,7 @@ describe('attachNativeHostToPopupRelay', () => {
       },
       verifyResultBusSender: acceptOwnSpecExt,
       runAutonomous: noAutonomousCall,
+      resolveAcceptBid: noAcceptBid,
     });
 
     port.fire({ type: 'cat21_ord_status', id: 'probe-3' });
@@ -620,6 +635,7 @@ describe('attachNativeHostToPopupRelay hello', () => {
       readOnlyProbes: throwingProbes(),
       verifyResultBusSender: () => true,
       runAutonomous: noAutonomousCall,
+      resolveAcceptBid: noAcceptBid,
     });
     return {
       postMessage,
@@ -665,5 +681,248 @@ describe('attachNativeHostToPopupRelay hello', () => {
     expect(subscriberCount()).toBe(1);
     disconnect();
     expect(subscriberCount()).toBe(0);
+  });
+});
+
+describe('cat21_accept_bid: resolved to the matching bid, run as cat21_accept_offer', () => {
+  const acceptIntent = {
+    offerPsbt: 'cHNidP8-bid',
+    expectedCatId: `${'aa'.repeat(32)}i0`,
+    expectedPriceSats: 40_000,
+    expectedSellerUtxo: { txid: 'cc'.repeat(32), vout: 1 },
+  };
+
+  async function drain(port: ReturnType<typeof makeFakePort>) {
+    for (let i = 0; i < 50 && port.postMessage.mock.calls.length === 0; i++) {
+      await new Promise(r => setTimeout(r, 0));
+    }
+  }
+
+  it('autonomous: runs the resolved accept in the background, answers as cat21_accept_bid', async () => {
+    const port = makeFakePort();
+    const answer = {
+      ok: true as const,
+      value: { kind: 'broadcast' as const, txid: 'aa', channel: 'mempool' as const },
+    };
+    const runAutonomous = vi.fn(() => Promise.resolve(answer));
+    const resolveAcceptBid = vi.fn((_payload: unknown) =>
+      Promise.resolve({
+        ok: true as const,
+        intent: { ...acceptIntent, mode: 'autonomous' as const },
+      })
+    );
+    attachNativeHostToPopupRelay({
+      hello: NO_HELLO,
+      port,
+      storage: makeFakeStorage(),
+      onMessage: makeFakeOnMessage().onMessage,
+      readOnlyProbes: throwingProbes(),
+      verifyResultBusSender: acceptOwnSpecExt,
+      runAutonomous,
+      resolveAcceptBid,
+      triggerPopupOpen: () => Promise.reject(new Error('no window in autonomous mode')),
+    });
+    const payload = { catId: acceptIntent.expectedCatId, bidSats: 40_000, mode: 'autonomous' };
+    port.fire({ type: 'cat21_accept_bid', id: 'bid-1', payload });
+    await drain(port);
+
+    expect(resolveAcceptBid).toHaveBeenCalledWith(payload);
+    expect(runAutonomous).toHaveBeenCalledWith({
+      type: 'cat21_accept_offer',
+      payload: { ...acceptIntent, mode: 'autonomous' },
+    });
+    expect(port.postMessage).toHaveBeenCalledWith({
+      type: 'cat21_accept_bid:result',
+      id: 'bid-1',
+      payload: answer,
+    });
+  });
+
+  it('manual: opens the accept-offer confirm with the resolved intent, answers as cat21_accept_bid', async () => {
+    const port = makeFakePort();
+    const storage = makeFakeStorage();
+    const bus = makeFakeOnMessage();
+    const openedRoutes: RouteUrls[] = [];
+    const stashed: unknown[] = [];
+    attachNativeHostToPopupRelay({
+      hello: NO_HELLO,
+      port,
+      storage,
+      onMessage: bus.onMessage,
+      readOnlyProbes: throwingProbes(),
+      verifyResultBusSender: acceptOwnSpecExt,
+      runAutonomous: noAutonomousCall,
+      resolveAcceptBid: () => Promise.resolve({ ok: true as const, intent: acceptIntent }),
+      triggerPopupOpen(route, urlParams) {
+        openedRoutes.push(route);
+        const requestId = urlParams.get('cat21RequestId');
+        stashed.push(...Object.values(storage.state));
+        setTimeout(() => {
+          bus.deliver({
+            source: 'cat21-result-bus',
+            requestId,
+            result: { ok: true, value: { kind: 'broadcast', txid: 'bb', channel: 'mempool' } },
+          });
+        }, 0);
+        return Promise.resolve();
+      },
+    });
+    port.fire({
+      type: 'cat21_accept_bid',
+      id: 'bid-2',
+      payload: { catId: acceptIntent.expectedCatId, bidSats: 40_000 },
+    });
+    await drain(port);
+
+    expect(openedRoutes).toEqual([Routes.Cat21AcceptOfferConfirm]);
+    expect(stashed).toEqual([
+      { intent: acceptIntent, transport: 'mcp-nmh', stashedAt: expect.any(Number) },
+    ]);
+    expect(port.postMessage).toHaveBeenCalledWith({
+      type: 'cat21_accept_bid:result',
+      id: 'bid-2',
+      payload: { ok: true, value: { kind: 'broadcast', txid: 'bb', channel: 'mempool' } },
+    });
+  });
+
+  it('a refused resolution is the answer: nothing runs, no window opens', async () => {
+    const port = makeFakePort();
+    const refusal = {
+      ok: false as const,
+      value: { reason: 'intent-shape-invalid' as const, detail: 'no open bid' },
+    };
+    attachNativeHostToPopupRelay({
+      hello: NO_HELLO,
+      port,
+      storage: makeFakeStorage(),
+      onMessage: makeFakeOnMessage().onMessage,
+      readOnlyProbes: throwingProbes(),
+      verifyResultBusSender: acceptOwnSpecExt,
+      runAutonomous: noAutonomousCall,
+      resolveAcceptBid: () => Promise.resolve({ ok: false as const, result: refusal }),
+      triggerPopupOpen: () => Promise.reject(new Error('no window for a refused bid')),
+    });
+    port.fire({ type: 'cat21_accept_bid', id: 'bid-3', payload: { mode: 'autonomous' } });
+    await drain(port);
+    expect(port.postMessage).toHaveBeenCalledTimes(1);
+    expect(port.postMessage).toHaveBeenCalledWith({
+      type: 'cat21_accept_bid:result',
+      id: 'bid-3',
+      payload: refusal,
+    });
+  });
+
+  it('a failed bid read is a typed denial, never a hang', async () => {
+    const port = makeFakePort();
+    attachNativeHostToPopupRelay({
+      hello: NO_HELLO,
+      port,
+      storage: makeFakeStorage(),
+      onMessage: makeFakeOnMessage().onMessage,
+      readOnlyProbes: throwingProbes(),
+      verifyResultBusSender: acceptOwnSpecExt,
+      runAutonomous: noAutonomousCall,
+      resolveAcceptBid: () => Promise.reject(new Error('The Bazaar answered HTTP 502')),
+      triggerPopupOpen: () => Promise.reject(new Error('no window')),
+    });
+    port.fire({ type: 'cat21_accept_bid', id: 'bid-4', payload: { mode: 'autonomous' } });
+    await drain(port);
+    expect(port.postMessage).toHaveBeenCalledWith({
+      type: 'cat21_accept_bid:result',
+      id: 'bid-4',
+      payload: {
+        ok: false,
+        value: {
+          reason: 'broadcast-failed',
+          detail: 'bid-read-failed: The Bazaar answered HTTP 502',
+        },
+      },
+    });
+  });
+
+  it('an autonomous accept_bid waits its turn in the queue behind the call before it', async () => {
+    const port = makeFakePort();
+    const started: string[] = [];
+    const finish: ((value: {
+      ok: true;
+      value: { kind: 'broadcast'; txid: string; channel: 'mempool' };
+    }) => void)[] = [];
+    attachNativeHostToPopupRelay({
+      hello: NO_HELLO,
+      port,
+      storage: makeFakeStorage(),
+      onMessage: makeFakeOnMessage().onMessage,
+      readOnlyProbes: throwingProbes(),
+      verifyResultBusSender: acceptOwnSpecExt,
+      runAutonomous(request) {
+        started.push(request.type);
+        return new Promise(resolve => finish.push(resolve));
+      },
+      resolveAcceptBid: () =>
+        Promise.resolve({
+          ok: true as const,
+          intent: { ...acceptIntent, mode: 'autonomous' as const },
+        }),
+      triggerPopupOpen: () => Promise.reject(new Error('no window in autonomous mode')),
+    });
+    port.fire({ type: 'cat21_mint', id: 'first', payload: { ...mintIntent, mode: 'autonomous' } });
+    port.fire({
+      type: 'cat21_accept_bid',
+      id: 'second',
+      payload: { catId: acceptIntent.expectedCatId, bidSats: 40_000, mode: 'autonomous' },
+    });
+    for (let i = 0; i < 10; i++) await new Promise(r => setTimeout(r, 0));
+    expect(started).toEqual(['cat21_mint']);
+    finish[0]({ ok: true, value: { kind: 'broadcast', txid: 'aa', channel: 'mempool' } });
+    for (let i = 0; i < 10; i++) await new Promise(r => setTimeout(r, 0));
+    expect(started).toEqual(['cat21_mint', 'cat21_accept_offer']);
+  });
+
+  it('a bid read that never answers ends after the bound, and the queue moves on', async () => {
+    vi.useFakeTimers();
+    try {
+      const port = makeFakePort();
+      const runAutonomous = vi.fn(() =>
+        Promise.resolve({
+          ok: true as const,
+          value: { kind: 'broadcast' as const, txid: 'aa', channel: 'mempool' as const },
+        })
+      );
+      attachNativeHostToPopupRelay({
+        hello: NO_HELLO,
+        port,
+        storage: makeFakeStorage(),
+        onMessage: makeFakeOnMessage().onMessage,
+        readOnlyProbes: throwingProbes(),
+        verifyResultBusSender: acceptOwnSpecExt,
+        runAutonomous,
+        resolveAcceptBid: () => new Promise(() => undefined),
+        triggerPopupOpen: () => Promise.reject(new Error('no window in autonomous mode')),
+      });
+      port.fire({ type: 'cat21_accept_bid', id: 'hung', payload: { mode: 'autonomous' } });
+      port.fire({ type: 'cat21_mint', id: 'next', payload: { ...mintIntent, mode: 'autonomous' } });
+      await vi.advanceTimersByTimeAsync(119_999);
+      expect(runAutonomous).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(port.postMessage).toHaveBeenCalledWith({
+        type: 'cat21_accept_bid:result',
+        id: 'hung',
+        payload: {
+          ok: false,
+          value: {
+            reason: 'broadcast-failed',
+            detail:
+              'bid-read-failed: the bid could not be read within 120 s; nothing was signed. Try again later.',
+          },
+        },
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(runAutonomous).toHaveBeenCalledWith({
+        type: 'cat21_mint',
+        payload: { ...mintIntent, mode: 'autonomous' },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

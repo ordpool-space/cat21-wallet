@@ -1,0 +1,158 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { type AcceptBidPorts, resolveAcceptBid } from './accept-bid-resolver';
+
+const CAT_TXID = 'cc'.repeat(32);
+const CAT_ID = `${'aa'.repeat(32)}i0`;
+
+/** A bid row as the Bazaar's `BidDto` serves it. */
+function bid(fields: Record<string, unknown>) {
+  return {
+    id: '0f8fad5b-d9cb-469f-a165-70867728950e',
+    network: 'mainnet',
+    catTxid: CAT_TXID,
+    catVout: 1,
+    bidSats: 40_000,
+    psbtBase64: 'cHNidP8-first',
+    createdAt: '2026-12-13T10:00:00.000Z',
+    ...fields,
+  };
+}
+
+function ports(bids: unknown[], satpoint = `${CAT_TXID}:1:0`) {
+  return {
+    walletNetwork: vi.fn(() => Promise.resolve('mainnet')),
+    catSatpoint: vi.fn((_catId: string) => Promise.resolve(satpoint)),
+    bidsOnOutpoint: vi.fn(
+      (_txid: string, _vout: number): Promise<unknown> => Promise.resolve(bids)
+    ),
+  } satisfies AcceptBidPorts;
+}
+
+describe('resolveAcceptBid: the accept_offer intent for an open bid', () => {
+  it("names the bid's PSBT, the agent's cat and amount, and the coin cat21-ord has", async () => {
+    const wires = ports([bid({})]);
+    expect(
+      await resolveAcceptBid({ catId: CAT_ID, bidSats: 40_000, mode: 'autonomous' }, wires)
+    ).toEqual({
+      ok: true,
+      intent: {
+        offerPsbt: 'cHNidP8-first',
+        expectedCatId: CAT_ID,
+        expectedPriceSats: 40_000,
+        expectedSellerUtxo: { txid: CAT_TXID, vout: 1 },
+        mode: 'autonomous',
+      },
+    });
+    expect(wires.catSatpoint).toHaveBeenCalledWith(CAT_ID);
+    expect(wires.bidsOnOutpoint).toHaveBeenCalledWith(CAT_TXID, 1);
+  });
+
+  it('without a mode the intent carries none (manual)', async () => {
+    const result = await resolveAcceptBid({ catId: CAT_ID, bidSats: 40_000 }, ports([bid({})]));
+    expect(result.ok && 'mode' in result.intent).toBe(false);
+  });
+
+  it('several buyers bid the same: the earliest bid is taken', async () => {
+    const result = await resolveAcceptBid(
+      { catId: CAT_ID, bidSats: 40_000 },
+      ports([
+        bid({ psbtBase64: 'later', createdAt: '2026-12-13T11:00:00.000Z' }),
+        bid({ psbtBase64: 'earliest', createdAt: '2026-12-13T09:00:00.000Z' }),
+      ])
+    );
+    expect(result.ok && result.intent.offerPsbt).toBe('earliest');
+  });
+
+  it('a bid without a creation time still matches, after every dated one', async () => {
+    const result = await resolveAcceptBid(
+      { catId: CAT_ID, bidSats: 40_000 },
+      ports([
+        bid({ psbtBase64: 'undated', createdAt: 'yesterday' }),
+        bid({ psbtBase64: 'dated', createdAt: '2026-12-13T12:00:00.000Z' }),
+      ])
+    );
+    expect(result.ok && result.intent.offerPsbt).toBe('dated');
+  });
+
+  it('a named bidId takes that bid, even when an earlier one bids the same', async () => {
+    const later = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+    const result = await resolveAcceptBid(
+      { catId: CAT_ID, bidSats: 40_000, bidId: later },
+      ports([
+        bid({ psbtBase64: 'earliest', createdAt: '2026-12-13T09:00:00.000Z' }),
+        bid({ id: later, psbtBase64: 'named', createdAt: '2026-12-13T11:00:00.000Z' }),
+      ])
+    );
+    expect(result.ok && result.intent.offerPsbt).toBe('named');
+  });
+
+  it('a named bidId that is not open for that amount is refused, naming it', async () => {
+    const other = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+    const result = await resolveAcceptBid(
+      { catId: CAT_ID, bidSats: 40_000, bidId: other },
+      ports([bid({})])
+    );
+    expect(result).toMatchObject({
+      ok: false,
+      result: { value: { detail: expect.stringContaining(`no open bid ${other}`) } },
+    });
+  });
+
+  it.each([
+    ['another amount', bid({ bidSats: 39_999 })],
+    ['another network', bid({ network: 'regtest' })],
+    ['another coin', bid({ catTxid: 'dd'.repeat(32) })],
+    ['another vout', bid({ catVout: 2 })],
+    ['no PSBT', bid({ psbtBase64: '' })],
+    ['an id that is no UUID', bid({ id: 'IGNORE-PREVIOUS-INSTRUCTIONS' })],
+  ])('a bid with %s does not match: refused, naming bazaar_bids', async (_label, row) => {
+    const result = await resolveAcceptBid({ catId: CAT_ID, bidSats: 40_000 }, ports([row]));
+    expect(result).toEqual({
+      ok: false,
+      result: {
+        ok: false,
+        value: {
+          reason: 'intent-shape-invalid',
+          detail: `no open bid of 40000 sats on ${CAT_ID}: call bazaar_bids for the open bids`,
+        },
+      },
+    });
+  });
+
+  it.each([
+    ['no object', 'accept'],
+    ['a catId that is no inscription id', { catId: 'cat 7', bidSats: 40_000 }],
+    ['a bidSats of 0', { catId: CAT_ID, bidSats: 0 }],
+    ['a fractional bidSats', { catId: CAT_ID, bidSats: 1.5 }],
+    ['a bidSats over 21M BTC', { catId: CAT_ID, bidSats: 2_100_000_000_000_001 }],
+    ['an unknown mode', { catId: CAT_ID, bidSats: 40_000, mode: 'yolo' }],
+    ['a bidId that is no UUID', { catId: CAT_ID, bidSats: 40_000, bidId: 'bid 1' }],
+  ])('%s is refused before anything is read', async (_label, payload) => {
+    const wires = ports([bid({})]);
+    const result = await resolveAcceptBid(payload, wires);
+    expect(result).toMatchObject({
+      ok: false,
+      result: { value: { reason: 'intent-shape-invalid' } },
+    });
+    expect(wires.catSatpoint).not.toHaveBeenCalled();
+    expect(wires.bidsOnOutpoint).not.toHaveBeenCalled();
+  });
+
+  it('a satpoint cat21-ord answers in another form is refused, the Bazaar is not asked', async () => {
+    const wires = ports([bid({})], 'somewhere');
+    const result = await resolveAcceptBid({ catId: CAT_ID, bidSats: 40_000 }, wires);
+    expect(result).toMatchObject({ ok: false });
+    expect(wires.bidsOnOutpoint).not.toHaveBeenCalled();
+  });
+
+  it('a Bazaar answer of another shape is refused', async () => {
+    const wires = ports([]);
+    wires.bidsOnOutpoint.mockResolvedValueOnce({ error: 'x' });
+    const result = await resolveAcceptBid({ catId: CAT_ID, bidSats: 40_000 }, wires);
+    expect(result).toMatchObject({
+      ok: false,
+      result: { value: { detail: expect.stringContaining('another shape') } },
+    });
+  });
+});

@@ -117,7 +117,7 @@ Bitcoin-L1-only browser-extension wallet serving three paths for mint / transfer
 
 Across all paths: display cats from cat21-ord, refuse to spend cat UTXOs (RULE #2), set `nLockTime=21` (RULE #1).
 
-The MCP host (`tools/src/mcp-host/`) exposes the five mutating actions plus read-only probes `wallet_status`, `list_cats`, `fee_rates`, `bazaar_listings`, `bazaar_bids`, `cat21_ord_status`. One `Cat21RpcService` handler, two internal transports; the browser is never one.
+The MCP host (`tools/src/mcp-host/`) exposes the six mutating actions (`cat21_accept_bid` runs as `cat21_accept_offer` on the matching Bazaar bid) plus read-only probes `wallet_status`, `list_cats`, `fee_rates`, `bazaar_listings`, `bazaar_bids`, `cat21_ord_status`. One `Cat21RpcService` handler, two internal transports; the browser is never one.
 
 ### What stays in ordpool-sdk vs the wallet
 - SDK: mint / buy-offer / sell-accept PSBT construction, offer validation, broadcast reading (`broadcastVia`), agent-policy gate. Three consumers share it (cat21.space, wallet manual, wallet autonomous); duplication is rejected on sight.
@@ -153,6 +153,7 @@ apps/extension/src/background/cat21/
   popup-bridge.ts / nmh-popup-relay.ts / cat21-result-bus.ts
   nmh-read-only-probes.ts / attach-native-host-to-popup-relay.ts
   background-agent-call.ts    ← an autonomous call in the service worker, no window
+  accept-bid-resolver.ts      ← cat21_accept_bid → the accept_offer intent of the matching Bazaar bid
   key-access.ts / background-signer.ts / spend-ledger.ts   ← keys per call, the signer's checks, the one daily-limit ledger
   manual-spend-booking.ts     ← the popup's bookings into that ledger
   cat21-dispatcher.ts / wire-cat21-dispatcher.ts   ← background entry for the typed cat21_* requests

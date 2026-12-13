@@ -120,6 +120,10 @@ interface InstallCat21NmhAgentArgs {
   verifyResultBusSender(sender: { id?: string; tab?: unknown; url?: string } | undefined): boolean;
   /** Runs an autonomous request in the background (`runAutonomousCat21Call`); opens no window. */
   runAutonomous(request: { type: string; payload: Cat21Intent }): Promise<Cat21RpcResult>;
+  /** Resolves a `cat21_accept_bid` to the accept intent of the matching bid (`resolveAcceptBid`). */
+  resolveAcceptBid(
+    payload: unknown
+  ): Promise<{ ok: true; intent: Cat21Intent } | { ok: false; result: Cat21RpcResult }>;
   /** Called when the harness gives up reconnecting (install detection). */
   onHostNotInstalled?(): void;
 }
@@ -151,6 +155,7 @@ export function installCat21NmhAgent(args: InstallCat21NmhAgentArgs): {
         readOnlyProbes: args.readOnlyProbes,
         verifyResultBusSender: args.verifyResultBusSender,
         runAutonomous: args.runAutonomous,
+        resolveAcceptBid: args.resolveAcceptBid,
       });
     },
     onHostNotInstalled: args.onHostNotInstalled,

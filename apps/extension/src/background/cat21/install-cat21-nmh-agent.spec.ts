@@ -92,6 +92,7 @@ describe('installCat21NmhAgent', () => {
       readOnlyProbes: happyProbes(),
       verifyResultBusSender: () => true,
       runAutonomous: () => Promise.reject(new Error('no autonomous call in this spec')),
+      resolveAcceptBid: () => Promise.reject(new Error('no accept_bid in this spec')),
     });
     expect(connectNative).toHaveBeenCalledTimes(1);
     expect(connectNative).toHaveBeenCalledWith('space.cat21.wallet');
@@ -110,6 +111,7 @@ describe('installCat21NmhAgent', () => {
       readOnlyProbes: happyProbes(),
       verifyResultBusSender: () => true,
       runAutonomous: () => Promise.reject(new Error('no autonomous call in this spec')),
+      resolveAcceptBid: () => Promise.reject(new Error('no accept_bid in this spec')),
     });
     // attachNativeHostToPopupRelay registers exactly one onMessage
     // listener on the port; if the lifecycle wires the attach
@@ -130,6 +132,7 @@ describe('installCat21NmhAgent', () => {
       readOnlyProbes: happyProbes(),
       verifyResultBusSender: () => true,
       runAutonomous: () => Promise.reject(new Error('no autonomous call in this spec')),
+      resolveAcceptBid: () => Promise.reject(new Error('no accept_bid in this spec')),
     });
     agent.teardown();
     expect(agent.state()).toBe('idle');
@@ -157,6 +160,7 @@ describe('installCat21NmhAgent', () => {
       readOnlyProbes: happyProbes(),
       verifyResultBusSender: () => true,
       runAutonomous: () => Promise.reject(new Error('no autonomous call in this spec')),
+      resolveAcceptBid: () => Promise.reject(new Error('no accept_bid in this spec')),
     });
     state = { ...sampleState, bitcoinNetwork: 'signet' };
     for (const l of listeners) l();

@@ -19,6 +19,8 @@ import { getBtcSignerLibNetworkConfigByMode } from '@leather.io/bitcoin';
 import { bitcoinNetworkToNetworkMode } from '@leather.io/models';
 import type { Cat21OrdApiClient } from '@leather.io/services';
 
+import { toBidNetwork } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
+
 import type { AccountPublic, ExpectedAccount } from './background-signer';
 import { storedAgentAccount } from './decode-agent-policy';
 import { decodeWalletProbeState } from './decode-wallet-probe-state';
@@ -284,15 +286,16 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
   }
 
   /**
-   * The wallet's Bitcoin network (the Bazaar's `network` field names the same
-   * values) and its scure form, for checking addresses.
+   * The wallet's network as the Bazaar's `network` field names it
+   * (`toBidNetwork`: every test network is `testnet3` there, as the wallet
+   * posts its bids and listings) and its scure form, for checking addresses.
    */
-  async function walletNetwork(): Promise<{ network: ScureNetwork; bitcoinNetwork: string }> {
+  async function walletNetwork(): Promise<{ network: ScureNetwork; bazaarNetwork: string }> {
     const bitcoinNetwork = decodeWalletProbeState(await args.readRoot()).bitcoinNetwork;
     if (bitcoinNetwork === null) throw new Error('The wallet is on no known network.');
     return {
       network: getBtcSignerLibNetworkConfigByMode(bitcoinNetworkToNetworkMode(bitcoinNetwork)),
-      bitcoinNetwork,
+      bazaarNetwork: toBidNetwork(bitcoinNetwork),
     };
   }
 
@@ -364,14 +367,14 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
 
     async bazaarListings(page: number): Promise<Page<BazaarListing>> {
       assertPage(page, 'bazaar_listings');
-      const { network, bitcoinNetwork } = await walletNetwork();
+      const { network, bazaarNetwork } = await walletNetwork();
       const answer = await bazaar.listingsPage(LISTINGS_PER_PAGE, page);
       if (!isRecord(answer) || !Array.isArray(answer.items) || !isCatNumber(answer.total)) {
         throw new Error('The Bazaar sent an answer of another shape: try again later.');
       }
       const checked = answer.items.flatMap(item =>
         isRecord(item) &&
-        item.network === bitcoinNetwork &&
+        item.network === bazaarNetwork &&
         isCatNumber(item.catNumber) &&
         isSats(item.askSats) &&
         isAddressOn(item.payTo, network) &&
@@ -420,7 +423,7 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
     async bazaarBids(page: number): Promise<Page<BazaarBid>> {
       assertPage(page, 'bazaar_bids');
       const { account } = await unlockedAccount();
-      const { network, bitcoinNetwork } = await walletNetwork();
+      const { network, bazaarNetwork } = await walletNetwork();
       // Read now, not from a cache: a cat that moved has its bids elsewhere.
       const { cats } = await ord.fetchAddressCat21s(account.ordinalsAddress, {
         skipCache: true,
@@ -435,7 +438,7 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
         }
         return bids.flatMap(bid =>
           isRecord(bid) &&
-          bid.network === bitcoinNetwork &&
+          bid.network === bazaarNetwork &&
           typeof bid.id === 'string' &&
           BID_ID.test(bid.id) &&
           isSats(bid.bidSats) &&

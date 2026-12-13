@@ -18,9 +18,13 @@ import { logger } from '@shared/logger';
 import { CONTENT_SCRIPT_PORT, type LegacyMessageFromContentScript } from '@shared/message-types';
 import { warnUsersAboutDevToolsDangers } from '@shared/utils/dev-tools-warning-log';
 
-import { broadcastViaBitcoinApi } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
+import {
+  broadcastViaBitcoinApi,
+  toBidNetwork,
+} from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
 
 import { queueAnalyticsRequest } from './background-analytics';
+import { resolveAcceptBid } from './cat21/accept-bid-resolver';
 import { runAutonomousCat21Call } from './cat21/background-agent-call';
 import { makeBackgroundProbeStateCache } from './cat21/background-probe-state';
 import {
@@ -204,13 +208,21 @@ function isSenderLike(value: unknown): value is { id?: string; url?: string } {
 // HACK -- Cat21: one autonomous agent call, run here with no window
 // (`runAutonomousCat21Call`): the stored wallet state, the background signer
 // with the ledger, and the same services and indexes the popup reads.
+/**
+ * How long the cat21-ord read of a `cat21_accept_bid` may take, as long as a
+ * Bazaar read (`cat21-deps-io.ts`): it runs in the autonomous queue, so a read
+ * that never answers must not hold the calls behind it.
+ */
+const CAT21_ORD_READ_TIMEOUT_MS = 10_000;
+
 function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
   return runAutonomousCat21Call(request, {
     isUnlocked: () => keyAccess.isUnlocked(),
     readRoot: readPersistedRoot,
     signerFor: signerOnLedger,
     spentToday: accountId => spendLedger.spentToday(accountId),
-    fetchCat: catId => getCat21OrdApiClient().fetchCat21(catId),
+    // Read now, not from a cache: a cat that moved is checked where it is.
+    fetchCat: catId => getCat21OrdApiClient().fetchCat21(catId, { skipCache: true }),
     availableUtxos: readAvailableUtxos,
     contentPorts: ordContentPorts,
     broadcaster: network =>
@@ -281,6 +293,30 @@ setTimeout(() => {
     // origin). A page in the agent's popup window has a tab too.
     verifyResultBusSender: sender => isOwnExtensionPageSender(sender, chrome.runtime.id),
     runAutonomous,
+    // cat21_accept_bid: the cat's coin from cat21-ord (uncached), the bids on
+    // it from the Bazaar, the network as the Bazaar names it.
+    resolveAcceptBid: payload =>
+      resolveAcceptBid(payload, {
+        walletNetwork: async () => {
+          const network = decodeWalletProbeState(await readPersistedRoot()).bitcoinNetwork;
+          if (network === null) throw new Error('The wallet is on no known network.');
+          return toBidNetwork(network);
+        },
+        catSatpoint: async catId => {
+          try {
+            const cat = await getCat21OrdApiClient().fetchCat21(catId, {
+              skipCache: true,
+              signal: AbortSignal.timeout(CAT21_ORD_READ_TIMEOUT_MS),
+            });
+            return cat.satpoint;
+          } catch {
+            throw new Error(
+              `cat21-ord did not answer for ${catId} in time or does not know it: take the id from list_cats and try again`
+            );
+          }
+        },
+        bidsOnOutpoint: (txid, vout) => bazaarReads().bidsOnOutpoint(txid, vout),
+      }),
     onHostNotInstalled: () => logger.info('cat21 NMH host not installed — Path 3 disabled'),
   });
 }, 0);

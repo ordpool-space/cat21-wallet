@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-import { HELLO_NETWORKS, NMH_PROTOCOL_VERSION } from './protocol.js';
+import { CAT21_MUTATING_TOOLS, HELLO_NETWORKS, NMH_PROTOCOL_VERSION } from './protocol.js';
 
 // The host and the extension are built separately and share no module, so the
 // two values both sides must agree on are compared at their source.
@@ -28,5 +28,17 @@ describe('host and extension agree on the wire contract', () => {
     const match = /export const bitcoinNetworks = \[([^\]]*)\] as const;/.exec(models);
     const names = (match?.[1] ?? '').split(',').map(s => s.trim().replace(/'/g, ''));
     expect(names).toEqual([...HELLO_NETWORKS]);
+  });
+
+  it('the extension takes every mutating tool the host sends, and no other', () => {
+    const relay = source(
+      'apps/extension/src/background/cat21/attach-native-host-to-popup-relay.ts'
+    );
+    const accepted = [
+      ...relay.matchAll(/m\.type === '(cat21_[a-z_]+)'|msg\.type === '(cat21_[a-z_]+)'/g),
+    ]
+      .map(match => match[1] ?? match[2])
+      .sort();
+    expect(accepted).toEqual([...CAT21_MUTATING_TOOLS].sort());
   });
 });

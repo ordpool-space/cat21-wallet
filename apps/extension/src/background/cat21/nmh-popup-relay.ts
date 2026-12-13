@@ -48,13 +48,19 @@ import type { Cat21RpcResult } from './types';
 
 /**
  * The NMH mutating request types we relay into the popup, one per
- * mutating method the MCP host exposes (`tools/src/mcp-host/protocol.ts`).
+ * `Cat21RpcService` method; the MCP host's `cat21_accept_bid` arrives here
+ * as `cat21_accept_offer` with its `replyType`.
  */
 // HACK -- Cat21: removed `export` (used as the parameter shape; consumers read fields via inference). HARD RULE #5: restore on broader use.
 interface RelayableNmhRequest {
   id: string;
   type: 'cat21_mint' | 'cat21_transfer' | 'cat21_create_offer' | 'cat21_accept_offer' | 'cat21_buy';
   payload: import('./types').Cat21Intent;
+  /**
+   * The tool the answer goes out under, when the request runs as another:
+   * `cat21_accept_bid` runs as `cat21_accept_offer`. Absent, it is `type`.
+   */
+  replyType?: string;
 }
 
 /**
@@ -106,7 +112,7 @@ export async function relayNmhMessageThroughPopup(
     await deps.triggerPopupOpen(routeForCat21IntentType(msg.type), urlParams);
     const result = await deps.waitForPopupResult(requestId);
     port.postMessage({
-      type: `${msg.type}:result`,
+      type: `${msg.replyType ?? msg.type}:result`,
       id: msg.id,
       payload: result,
     });

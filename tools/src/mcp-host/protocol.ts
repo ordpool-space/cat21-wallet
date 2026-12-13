@@ -23,6 +23,7 @@
  *   - `cat21_transfer`     : transfer an owned cat to a recipient address.
  *   - `cat21_create_offer` : publish a structured sell-listing.
  *   - `cat21_accept_offer` : sign + broadcast an inbound buy-offer PSBT.
+ *   - `cat21_accept_bid`   : accept an open Bazaar bid on an own cat.
  *   - `cat21_buy`          : bid on a listed cat (build + sign a buy-offer, post it).
  */
 
@@ -321,6 +322,31 @@ export const CAT21_MCP_TOOLS = [
     },
   },
   {
+    name: 'cat21_accept_bid',
+    description:
+      'Accept an open Bazaar bid on one of your cats (SELLER side). Name the cat and ' +
+      'the amount from bazaar_bids; the wallet finds that bid itself (the earliest ' +
+      'when several buyers bid the same), checks the buyer PSBT as cat21_accept_offer ' +
+      "does, signs only your cat's input and broadcasts. The cat goes to the buyer, " +
+      'the price to your own payment address, the buyer pays the fee. On success ' +
+      "value is { kind: 'broadcast', txid, channel, catUtxoAssets }." +
+      RESULT_SHAPE_NOTE +
+      RESULT_UNKNOWN_NOTE,
+    inputSchema: {
+      type: 'object',
+      required: ['catId', 'bidSats'],
+      properties: {
+        catId: { type: 'string', description: 'Your cat, <txid>i<index>, from bazaar_bids.' },
+        bidSats: { type: 'number', description: 'The bid amount in sats, from bazaar_bids.' },
+        bidId: {
+          type: 'string',
+          description: 'The bid id from bazaar_bids; left out, the earliest bid of bidSats.',
+        },
+        mode: { type: 'string', enum: ['manual', 'autonomous'] },
+      },
+    },
+  },
+  {
     name: 'cat21_buy',
     description:
       'Bid on a listed cat (BUYER side of the Bazaar). The wallet builds a ' +
@@ -358,6 +384,7 @@ export const CAT21_MUTATING_TOOLS = [
   'cat21_transfer',
   'cat21_create_offer',
   'cat21_accept_offer',
+  'cat21_accept_bid',
   'cat21_buy',
 ] as const;
 
