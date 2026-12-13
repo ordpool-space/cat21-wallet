@@ -86,11 +86,12 @@ the Chrome layer, by Chrome's design.
 
 **Status:** spec'd; implementation in progress.
 
-The MCP host exposes nine tools (`CAT21_MCP_TOOLS` in
+The MCP host exposes eleven tools (`CAT21_MCP_TOOLS` in
 `tools/src/mcp-host/protocol.ts`):
 
 - read-only probes: `wallet_status`, `list_cats`, `fee_rates`,
-  `cat21_ord_status`
+  `bazaar_listings`, `bazaar_bids`, `cat21_ord_status` (Bazaar answers carry
+  checked numbers, addresses and ids only, never Bazaar free text)
 - mutating Cat21 actions (`CAT21_MUTATING_TOOLS`): `cat21_mint`,
   `cat21_transfer`, `cat21_create_offer`, `cat21_accept_offer`, `cat21_buy`
 

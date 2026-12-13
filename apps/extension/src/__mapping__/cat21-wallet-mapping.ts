@@ -179,6 +179,18 @@ export const CAT21_WALLET_MAPPING: readonly MappingArea[] = [
       { id: 'NMH-18', value: 'our id and our extension origin', status: 'match', ref: 'X-08' },
       { id: 'NMH-19', value: 'nativeMessaging', status: 'match', ref: '-' },
       { id: 'NMH-20', value: 'one predicate', status: 'match', ref: '-' },
+      {
+        id: 'NMH-21',
+        value: '{ items: [{ catId, catNumber, priceSats, sellerPaymentAddress }], nextPage }',
+        status: 'match',
+        ref: '-',
+      },
+      {
+        id: 'NMH-22',
+        value: '{ items: [{ bidId, catId, bidSats, buyerOrdinalsAddress }], nextPage }',
+        status: 'match',
+        ref: '-',
+      },
       { id: 'PRIV-01', value: 'ord.cat21.space', status: 'match', ref: '-' },
       { id: 'PRIV-02', value: 'ord.ordpool.space', status: 'match', ref: '-' },
       {
@@ -208,7 +220,7 @@ export const CAT21_WALLET_MAPPING: readonly MappingArea[] = [
       { id: 'PRIV-17', value: 'Chrome spawn only', status: 'match', ref: '-' },
       { id: 'PRIV-18', value: 'autonomous path gated on unlock', status: 'unverified', ref: '-' },
       { id: 'PRIV-19', value: 'no favicon service', status: 'match', ref: '-' },
-      { id: 'DOC-01', value: 'nine tools, five mutating', status: 'match', ref: 'C-26' },
+      { id: 'DOC-01', value: 'eleven tools, five mutating', status: 'match', ref: 'C-26' },
       {
         id: 'DOC-02',
         value: 'five host env reads',

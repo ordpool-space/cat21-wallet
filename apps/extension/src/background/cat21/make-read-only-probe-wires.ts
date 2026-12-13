@@ -12,8 +12,11 @@
  * A locked wallet reports what it can without the keys (network, agent mode,
  * limits) and says to unlock it.
  */
+import * as btc from '@scure/btc-signer';
 import type { AgentPolicy, CoreFundingUtxo } from 'ordpool-sdk/core';
 
+import { getBtcSignerLibNetworkConfigByMode } from '@leather.io/bitcoin';
+import { bitcoinNetworkToNetworkMode } from '@leather.io/models';
 import type { Cat21OrdApiClient } from '@leather.io/services';
 
 import type { AccountPublic, ExpectedAccount } from './background-signer';
@@ -47,6 +50,28 @@ interface ListedCat {
   valueSats: number | null;
 }
 
+/** One open listing of `bazaar_listings`: checked fields only, no free text. */
+interface BazaarListing {
+  catId: string;
+  catNumber: number;
+  priceSats: number;
+  sellerPaymentAddress: string;
+}
+
+/** One open bid on the account's own cats, for `bazaar_bids`. */
+interface BazaarBid {
+  bidId: string;
+  catId: string;
+  bidSats: number;
+  buyerOrdinalsAddress: string;
+}
+
+/** A page of a paged answer; `nextPage` null on the last one. */
+interface Page<T> {
+  items: T[];
+  nextPage: number | null;
+}
+
 /** `fee_rates`: the wallet's three tiers, sat/vB. */
 interface FeeRatesAnswer {
   fastSatPerVb: number;
@@ -72,6 +97,51 @@ interface MakeProbeWiresArgs {
     standard: { rate: number };
     low: { rate: number };
   }>;
+  /** The Bazaar's public reads (`bazaarReads`), raw JSON. */
+  bazaar: {
+    listingsPage(itemsPerPage: number, page: number): Promise<unknown>;
+    bidsOnOutpoint(txid: string, vout: number): Promise<unknown>;
+  };
+}
+
+/** The `@scure/btc-signer` network an address is decoded on. */
+type ScureNetwork = ReturnType<typeof getBtcSignerLibNetworkConfigByMode>;
+
+/** Listings per `bazaar_listings` page (the Bazaar serves 1 to 100). */
+const LISTINGS_PER_PAGE = 25;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Bitcoin's 21 million BTC in sats; no amount is larger. */
+const MAX_MONEY_SATS = 2_100_000_000_000_000;
+
+function isSats(value: unknown): value is number {
+  return (
+    typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= MAX_MONEY_SATS
+  );
+}
+
+/** A bid id as the Bazaar assigns it: a UUID v4. */
+const BID_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+
+/** A cat id: the inscription id `<txid>i<index>`. */
+const CAT_ID = /^[0-9a-f]{64}i\d{1,10}$/u;
+
+function isCatNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+/** An address that decodes on `network`; anything else is refused. */
+function isAddressOn(value: unknown, network: ScureNetwork): value is string {
+  if (typeof value !== 'string' || value.length > 100) return false;
+  try {
+    btc.Address(network).decode(value);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function nextStep(unlocked: boolean, hasAccount: boolean, policy: AgentPolicy | null): string {
@@ -115,6 +185,19 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
     const read = args.readAccount(expected).finally(() => reading.delete(key));
     reading.set(key, read);
     return read;
+  }
+
+  /**
+   * The wallet's Bitcoin network (the Bazaar's `network` field names the same
+   * values) and its scure form, for checking addresses.
+   */
+  async function walletNetwork(): Promise<{ network: ScureNetwork; bitcoinNetwork: string }> {
+    const bitcoinNetwork = decodeWalletProbeState(await args.readRoot()).bitcoinNetwork;
+    if (bitcoinNetwork === null) throw new Error('The wallet is on no known network.');
+    return {
+      network: getBtcSignerLibNetworkConfigByMode(bitcoinNetworkToNetworkMode(bitcoinNetwork)),
+      bitcoinNetwork,
+    };
   }
 
   /** The unlocked account's public values, or a refusal that names the fix. */
@@ -183,6 +266,107 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
           };
         })
       );
+    },
+
+    async bazaarListings(page: number): Promise<Page<BazaarListing>> {
+      if (!Number.isSafeInteger(page) || page < 1) {
+        throw new Error('page is a whole number from 1: call bazaar_listings with page 1 first.');
+      }
+      const { network, bitcoinNetwork } = await walletNetwork();
+      const answer = await args.bazaar.listingsPage(LISTINGS_PER_PAGE, page);
+      if (!isRecord(answer) || !Array.isArray(answer.items) || !isCatNumber(answer.total)) {
+        throw new Error('The Bazaar sent an answer of another shape: try again later.');
+      }
+      const checked = answer.items.flatMap(item =>
+        isRecord(item) &&
+        item.network === bitcoinNetwork &&
+        isCatNumber(item.catNumber) &&
+        isSats(item.askSats) &&
+        isAddressOn(item.payTo, network) &&
+        typeof item.catTxid === 'string' &&
+        typeof item.catVout === 'number'
+          ? [
+              {
+                catNumber: item.catNumber,
+                priceSats: item.askSats,
+                payTo: item.payTo,
+                outpoint: `${item.catTxid}:${item.catVout}`,
+              },
+            ]
+          : []
+      );
+      // The cat id a buy needs, from cat21-ord by number (`/cat/<number>`),
+      // read now. A row whose cat cat21-ord cannot name, or that no longer sits
+      // on the listed coin (it moved), is left out like any row that fails.
+      const resolved = await Promise.all(
+        checked.map(async item => {
+          const cat = await args.cat21OrdClient
+            .fetchCat21(String(item.catNumber), { skipCache: true })
+            .catch(() => null);
+          if (
+            !cat ||
+            cat.number !== item.catNumber ||
+            !CAT_ID.test(cat.id) ||
+            !cat.satpoint.startsWith(`${item.outpoint}:`)
+          ) {
+            return [];
+          }
+          return [
+            {
+              catId: cat.id,
+              catNumber: item.catNumber,
+              priceSats: item.priceSats,
+              sellerPaymentAddress: item.payTo,
+            },
+          ];
+        })
+      );
+      return {
+        items: resolved.flat(),
+        nextPage: page * LISTINGS_PER_PAGE < answer.total ? page + 1 : null,
+      };
+    },
+
+    async bazaarBids(): Promise<Page<BazaarBid>> {
+      const { account } = await unlockedAccount();
+      const { network, bitcoinNetwork } = await walletNetwork();
+      // Read now, not from a cache: a cat that moved has its bids elsewhere.
+      const { cats } = await args.cat21OrdClient.fetchAddressCat21s(account.ordinalsAddress, {
+        skipCache: true,
+      });
+      const perCat = await Promise.all(
+        cats
+          .filter(catId => CAT_ID.test(catId))
+          .map(async catId => {
+            const outpoint = outpointOf(
+              (await args.cat21OrdClient.fetchCat21(catId, { skipCache: true })).satpoint
+            );
+            const bids = await args.bazaar.bidsOnOutpoint(outpoint.txid, outpoint.vout);
+            if (!Array.isArray(bids)) {
+              throw new Error('The Bazaar sent an answer of another shape: try again later.');
+            }
+            return bids.flatMap(bid =>
+              isRecord(bid) &&
+              bid.network === bitcoinNetwork &&
+              typeof bid.id === 'string' &&
+              BID_ID.test(bid.id) &&
+              isSats(bid.bidSats) &&
+              bid.catTxid === outpoint.txid &&
+              bid.catVout === outpoint.vout &&
+              isAddressOn(bid.buyerOrdinalsAddress, network)
+                ? [
+                    {
+                      bidId: bid.id,
+                      catId,
+                      bidSats: bid.bidSats,
+                      buyerOrdinalsAddress: bid.buyerOrdinalsAddress,
+                    },
+                  ]
+                : []
+            );
+          })
+      );
+      return { items: perCat.flat(), nextPage: null };
     },
 
     async readFeeRates(): Promise<FeeRatesAnswer> {

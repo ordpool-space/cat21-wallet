@@ -85,7 +85,8 @@ The client starts the host in MCP mode, for example:
 
 While no wallet answers on the socket (Chrome closed, extension not
 connected), `wallet_status` answers `{ "connected": false, "next": "..." }`;
-`list_cats`, `fee_rates`, `cat21_ord_status` and every mutating tool answer a
+`list_cats`, `fee_rates`, `bazaar_listings`, `bazaar_bids`, `cat21_ord_status`
+and every mutating tool answer a
 JSON-RPC error that starts "extension not connected". An agent run started with
 `CAT21_REQUIRE_NETWORK` gets the network guard's error instead of either,
 since no network is known without the extension.
@@ -104,8 +105,16 @@ answers each call when it comes:
   cat21-ord is the mainnet indexer on every network.
 - `fee_rates`: `{ fastSatPerVb, normalSatPerVb, slowSatPerVb }` from the
   wallet's fee source.
+- `bazaar_listings({ page? })`: `{ items: [{ catId, catNumber, priceSats,
+  sellerPaymentAddress }], nextPage }`, the Bazaar's open listings, 25 per page.
+- `bazaar_bids`: `{ items: [{ bidId, catId, bidSats, buyerOrdinalsAddress }],
+  nextPage }`, the open bids on the account's own cats.
 - `cat21_ord_status`: forwarded `GET /status` from cat21-ord, the extension's
   answer to this call.
+
+The Bazaar answers carry only checked fields (whole numbers, addresses that
+decode on the wallet's network, ids); a row that fails a check is left out,
+and no free text from the Bazaar reaches the agent.
 
 A read tool the wallet does not answer within the per-call timeout gets a
 JSON-RPC error that names the tool.

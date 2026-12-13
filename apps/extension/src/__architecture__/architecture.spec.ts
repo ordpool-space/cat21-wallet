@@ -184,7 +184,7 @@ describe('HARD RULE #6: browser surface is Leather, cat21_* is internal-only', (
     expect(importing).toEqual(['src/background/cat21/cat21-deps-io.ts']);
   });
 
-  it('cat21-deps-io hands out only its two factories, never the Bazaar client or session helpers', () => {
+  it('cat21-deps-io hands out only its factories, never the Bazaar client or session helpers', () => {
     const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-deps-io.ts'));
     expect(src).not.toMatch(/^export\s*(\*|\{|type\s*\{)/mu);
     const exported = [
@@ -192,7 +192,7 @@ describe('HARD RULE #6: browser surface is Leather, cat21_* is internal-only', (
     ]
       .map(m => m[1])
       .sort();
-    expect(exported).toEqual(['ordContentPorts', 'postBidWithSession']);
+    expect(exported).toEqual(['bazaarReads', 'ordContentPorts', 'postBidWithSession']);
   });
 
   it('the Bazaar POST targets backend2.cat21.space and that host is in the manifest', () => {
@@ -1039,7 +1039,7 @@ describe('iter 14: NMH read-only probes route inline (no popup for orientation q
     // payload.
     const tryCount = (src.match(/try\s*\{/g) ?? []).length;
     const branchCount = (src.match(/case '[a-z0-9_]+': \{/g) ?? []).length;
-    expect(branchCount).toBe(4);
+    expect(branchCount).toBe(6);
     expect(tryCount).toBe(branchCount);
     expect(src).toMatch(/payload:\s*\{\s*error:\s*errorMessage\(err\)\s*\}/);
     expect(src).toMatch(/reachable:\s*false,\s*error:\s*errorMessage\(err\)/);

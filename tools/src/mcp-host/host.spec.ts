@@ -505,7 +505,10 @@ describe('MCP host request handler', () => {
         method: 'tools/call',
         params: { name: 'wallet_status' },
       });
-      expect(JSON.parse(status.result?.content?.[0]?.text)).toMatchObject({ connected: false });
+      expect(JSON.parse(status.result?.content?.[0]?.text)).toEqual({
+        connected: false,
+        next: 'The wallet extension is not connected: open Chrome with the CAT-21 wallet, then call wallet_status again.',
+      });
       const next = await handleMcpRequest({
         jsonrpc: '2.0',
         id: 'closed-next',

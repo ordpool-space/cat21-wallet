@@ -16,6 +16,8 @@
  *   - `wallet_status`    : connection, lock, network, agent mode, addresses, spendable sats, limits.
  *   - `list_cats`        : the active account's cats (id, number, outpoint, value).
  *   - `fee_rates`        : the wallet's fast, normal and slow fee rates.
+ *   - `bazaar_listings`  : a page of the Bazaar's open listings.
+ *   - `bazaar_bids`      : the open bids on the account's own cats.
  *   - `cat21_ord_status` : forward the /status response from cat21-ord.
  *   - `cat21_mint`         : mint a new cat with `nLockTime=21`.
  *   - `cat21_transfer`     : transfer an owned cat to a recipient address.
@@ -64,6 +66,8 @@ export const CAT21_PROBE_TOOLS = [
   'wallet_status',
   'list_cats',
   'fee_rates',
+  'bazaar_listings',
+  'bazaar_bids',
   'cat21_ord_status',
 ] as const;
 export type Cat21ProbeTool = (typeof CAT21_PROBE_TOOLS)[number];
@@ -190,6 +194,24 @@ export const CAT21_MCP_TOOLS = [
     description:
       "The wallet's fee rates in sat/vB: { fastSatPerVb, normalSatPerVb, slowSatPerVb }. " +
       'Pass one as feeRate to a cat21_* tool.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'bazaar_listings',
+    description:
+      'Cats for sale on the Bazaar: { items: [{ catId, catNumber, priceSats, ' +
+      'sellerPaymentAddress }], nextPage }. To buy one, call cat21_buy with its catId, ' +
+      'catNumber, sellerPaymentAddress and a bidSats. nextPage null means the last page.',
+    inputSchema: {
+      type: 'object',
+      properties: { page: { type: 'number', description: 'Page from 1; 1 when omitted.' } },
+    },
+  },
+  {
+    name: 'bazaar_bids',
+    description:
+      "Open bids on the wallet's own cats: { items: [{ bidId, catId, bidSats, " +
+      'buyerOrdinalsAddress }], nextPage }.',
     inputSchema: { type: 'object', properties: {} },
   },
   {

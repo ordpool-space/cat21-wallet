@@ -335,30 +335,18 @@ async function handleToolCall(
         },
       };
     }
-    return handleProbeCall(id, name);
+    return handleProbeCall(id, name, undefined);
   }
-  if (name === 'fee_rates') {
-    if (!extensionConnected) {
-      return jsonRpcError(id, -32603, 'extension not connected');
-    }
-    return handleProbeCall(id, name);
-  }
-  if (name === 'list_cats') {
-    // Never [] while disconnected: an empty list reads as "no cats".
+  if (isProbeTool(name)) {
+    // Never an empty answer while disconnected: [] would read as "no cats".
     if (!extensionConnected) {
       return jsonRpcError(
         id,
         -32603,
-        'extension not connected: open Chrome with the CAT-21 wallet, then call list_cats again'
+        `extension not connected: open Chrome with the CAT-21 wallet, then call ${name} again`
       );
     }
-    return handleProbeCall(id, name);
-  }
-  if (name === 'cat21_ord_status') {
-    if (!extensionConnected) {
-      return jsonRpcError(id, -32603, 'extension not connected');
-    }
-    return handleProbeCall(id, name);
+    return handleProbeCall(id, name, args);
   }
   if (isMutatingTool(name)) {
     return handleMutatingToolCall(id, name, args);
@@ -416,13 +404,16 @@ function roundTrip(
  */
 async function handleProbeCall(
   id: number | string,
-  name: Cat21ProbeTool
+  name: Cat21ProbeTool,
+  args: Record<string, unknown> | undefined
 ): Promise<McpJsonRpcResponse> {
   const corrId = String(id);
   if (idInUse(corrId)) return idInUseError(id, corrId);
   let payload: unknown;
   try {
-    payload = await roundTrip(corrId, name, undefined, () =>
+    // The tool's arguments travel only when there are any.
+    const toolArgs = args && Object.keys(args).length > 0 ? args : undefined;
+    payload = await roundTrip(corrId, name, toolArgs, () =>
       probeFailure(`${name} timed out after ${MUTATION_TIMEOUT_MS}ms: the wallet did not answer`)
     );
   } catch (err) {

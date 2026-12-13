@@ -67,6 +67,8 @@ function throwingProbes() {
     readWalletStatus: () => {
       throw new Error('probe should not be called by mutating spec');
     },
+    bazaarListings: () => Promise.reject(new Error('not called')),
+    bazaarBids: () => Promise.reject(new Error('not called')),
     readFeeRates: () => Promise.reject(new Error('not called')),
     readCat21OrdStatus: () =>
       Promise.reject(new Error('probe should not be called by mutating spec')),
@@ -483,6 +485,8 @@ describe('attachNativeHostToPopupRelay', () => {
         readWalletStatus: () => {
           throw new Error('not called');
         },
+        bazaarListings: () => Promise.reject(new Error('not called')),
+        bazaarBids: () => Promise.reject(new Error('not called')),
         readFeeRates: () => Promise.reject(new Error('not called')),
         readCat21OrdStatus: () => Promise.reject(new Error('not called')),
       },
@@ -525,6 +529,8 @@ describe('attachNativeHostToPopupRelay', () => {
             accountId: 'fp:7',
             agentMode: { enabled: false },
           }),
+        bazaarListings: () => Promise.reject(new Error('not called')),
+        bazaarBids: () => Promise.reject(new Error('not called')),
         readFeeRates: () => Promise.reject(new Error('not called')),
         readCat21OrdStatus: () => Promise.reject(new Error('not called')),
       },
@@ -561,6 +567,8 @@ describe('attachNativeHostToPopupRelay', () => {
         readWalletStatus: () => {
           throw new Error('not called');
         },
+        bazaarListings: () => Promise.reject(new Error('not called')),
+        bazaarBids: () => Promise.reject(new Error('not called')),
         readFeeRates: () => Promise.reject(new Error('not called')),
         readCat21OrdStatus: () => Promise.reject(new Error('ECONNREFUSED')),
       },

@@ -117,7 +117,7 @@ Bitcoin-L1-only browser-extension wallet serving three paths for mint / transfer
 
 Across all paths: display cats from cat21-ord, refuse to spend cat UTXOs (RULE #2), set `nLockTime=21` (RULE #1).
 
-The MCP host (`tools/src/mcp-host/`) exposes the five mutating actions plus read-only probes `wallet_status`, `list_cats`, `fee_rates`, `cat21_ord_status`. One `Cat21RpcService` handler, two internal transports; the browser is never one.
+The MCP host (`tools/src/mcp-host/`) exposes the five mutating actions plus read-only probes `wallet_status`, `list_cats`, `fee_rates`, `bazaar_listings`, `bazaar_bids`, `cat21_ord_status`. One `Cat21RpcService` handler, two internal transports; the browser is never one.
 
 ### What stays in ordpool-sdk vs the wallet
 - SDK: mint / buy-offer / sell-accept PSBT construction, offer validation, broadcast reading (`broadcastVia`), agent-policy gate. Three consumers share it (cat21.space, wallet manual, wallet autonomous); duplication is rejected on sight.

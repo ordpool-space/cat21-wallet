@@ -29,7 +29,7 @@ import {
   keyAccessOn,
   readPublicAccount,
 } from './cat21/background-signer';
-import { ordContentPorts, postBidWithSession } from './cat21/cat21-deps-io';
+import { bazaarReads, ordContentPorts, postBidWithSession } from './cat21/cat21-deps-io';
 import { isOwnExtensionPageSender } from './cat21/cat21-result-bus';
 import { decodeWalletProbeState } from './cat21/decode-wallet-probe-state';
 import { initBackgroundServices } from './cat21/init-background-services';
@@ -263,6 +263,7 @@ setTimeout(() => {
       availableUtxos: readAvailableUtxos,
       cat21OrdClient: getCat21OrdApiClient(),
       feeRates: () => getLeatherApiClient().fetchBitcoinFeeRates({ skipCache: true }),
+      bazaar: bazaarReads(),
     }),
     // cat21-result-bus integrity check: accept only messages from one of
     // our own extension pages (isOwnExtensionPageSender: our id and our

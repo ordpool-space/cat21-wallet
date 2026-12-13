@@ -13,6 +13,7 @@ import {
 import { getCat21OrdBasePath, getOrdpoolOrdBasePath } from '@leather.io/services';
 
 import { postBidToCat21Bazaar } from '@app/common/cat21-bazaar/cat21-bazaar-client';
+import { CAT21_BAZAAR_BASE_URL } from '@app/common/cat21-bazaar/cat21-bazaar.types';
 import { clearCat21Session, getOrCreateCat21Session } from '@app/common/cat21-bazaar/cat21-session';
 import {
   classifyOutpointVerdict,
@@ -99,5 +100,38 @@ export function postBidWithSession(session: {
         result.error.detail ? `${result.error.code}: ${result.error.detail}` : result.error.code
       );
     }
+  };
+}
+
+/**
+ * The Bazaar's public reads the agent's `bazaar_listings` and `bazaar_bids`
+ * tools need, as raw JSON for `make-read-only-probe-wires.ts` to validate
+ * (it keeps structured, checked fields only, never free text). A non-2xx
+ * answer rejects with its status.
+ */
+export function bazaarReads() {
+  async function getJson(path: string): Promise<unknown> {
+    const response = await fetch(`${CAT21_BAZAAR_BASE_URL}${path}`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (!response.ok) {
+      throw new Error(`The Bazaar answered HTTP ${response.status}: try again later.`);
+    }
+    // A fixed message: a parser error quotes the body, which is Bazaar text.
+    try {
+      return await response.json();
+    } catch {
+      throw new Error('The Bazaar sent an answer that is not JSON: try again later.');
+    }
+  }
+  return {
+    /** `GET /api/v1/listings/:itemsPerPage/:currentPage`, the open orderbook. */
+    listingsPage(itemsPerPage: number, page: number): Promise<unknown> {
+      return getJson(`/api/v1/listings/${itemsPerPage}/${page}`);
+    },
+    /** `GET /api/v1/bids/outpoint/:catTxid/:catVout`, every open bid on one cat coin. */
+    bidsOnOutpoint(txid: string, vout: number): Promise<unknown> {
+      return getJson(`/api/v1/bids/outpoint/${txid}/${vout}`);
+    },
   };
 }

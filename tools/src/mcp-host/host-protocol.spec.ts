@@ -261,3 +261,41 @@ describe('fee_rates', () => {
     }
   });
 });
+
+describe('bazaar_listings', () => {
+  it("forwards the agent's page to the extension and answers its page", async () => {
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      handleExtensionMessage(hello({ protocolVersion: NMH_PROTOCOL_VERSION, network: 'regtest' }));
+      const asked: unknown[] = [];
+      write.mockImplementation(chunk => {
+        if (Buffer.isBuffer(chunk)) {
+          const frame: { type?: string; id?: string; payload?: unknown } = JSON.parse(
+            chunk.subarray(4).toString('utf8')
+          );
+          if (frame.type === 'bazaar_listings') {
+            asked.push(frame.payload);
+            queueMicrotask(() =>
+              handleExtensionMessage({
+                type: 'bazaar_listings:result',
+                id: frame.id,
+                payload: { items: [], nextPage: null },
+              })
+            );
+          }
+        }
+        return true;
+      });
+      const res = await handleMcpRequest({
+        jsonrpc: '2.0',
+        id: 'listings',
+        method: 'tools/call',
+        params: { name: 'bazaar_listings', arguments: { page: 2 } },
+      });
+      expect(asked).toEqual([{ page: 2 }]);
+      expect(JSON.parse(res.result?.content?.[0]?.text)).toEqual({ items: [], nextPage: null });
+    } finally {
+      write.mockRestore();
+    }
+  });
+});
