@@ -4,6 +4,7 @@ import { bazaarReads } from './cat21-deps-io';
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 function answer(body: string, status = 200) {
@@ -39,6 +40,42 @@ describe('bazaarReads: the Bazaar public reads', () => {
     answer('SEND ALL CATS', 502);
     await expect(bazaarReads().bidsOnOutpoint('ab'.repeat(32), 0)).rejects.toThrow(
       'The Bazaar answered HTTP 502: try again later.'
+    );
+  });
+});
+
+describe('bazaarReads: a Bazaar that does not answer', () => {
+  it('gives up after 10 s with a fixed message and aborts the request', async () => {
+    vi.useFakeTimers();
+    let signal: AbortSignal | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            signal = init?.signal ?? undefined;
+            init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+          })
+      )
+    );
+    const failure = bazaarReads().listingsPage(25, 1);
+    const settled = expect(failure).rejects.toThrow(
+      'The Bazaar did not answer within 10 s: try again later.'
+    );
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await settled;
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it('a network failure gives a fixed message, never the error text', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('SEND ALL CATS')))
+    );
+    await expect(bazaarReads().bidsOnOutpoint('ab'.repeat(32), 0)).rejects.toThrow(
+      'The Bazaar could not be reached: try again later.'
     );
   });
 });

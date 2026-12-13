@@ -642,3 +642,113 @@ describe('load: at most 4 requests at once, bids paged by 10 own cats', () => {
     expect(counter.max()).toBe(4);
   });
 });
+
+describe('load: at most 8 requests open across all read tool calls at once', () => {
+  it('twelve tool calls in parallel never have more than 8 requests open in total', async () => {
+    const { probes, bazaar, cat21OrdClient } = await wires();
+    const ids = Array.from({ length: 10 }, (_unused, index) => catIdAt(index + 16));
+    const counter = inFlightCounter();
+    cat21OrdClient.fetchAddressCat21s.mockImplementation(() => counter.run({ cats: ids }));
+    cat21OrdClient.fetchCat21.mockImplementation((id: string) =>
+      counter.run(
+        /^\d+$/u.test(id)
+          ? cat(CAT_A, 7, `${'cc'.repeat(32)}:0:0`, 546)
+          : cat(id, 1, `${id.slice(0, 64)}:0:0`, 546)
+      )
+    );
+    cat21OrdClient.fetchStatus.mockImplementation(() =>
+      counter.run({
+        height: 1,
+        cats: 1,
+        chain: 'mainnet',
+        cat_index: true,
+        address_index: true,
+        sat_index: true,
+      })
+    );
+    bazaar.listingsPage.mockImplementation(() =>
+      counter.run({ total: 25, items: Array.from({ length: 25 }, () => listing({})) })
+    );
+    bazaar.bidsOnOutpoint.mockImplementation((txid: string, vout: number) =>
+      counter.run([bid({ catTxid: txid, catVout: vout })])
+    );
+    const answers = await Promise.all([
+      ...Array.from({ length: 4 }, () => probes.bazaarListings(1)),
+      ...Array.from({ length: 4 }, () => probes.bazaarBids(1)),
+      ...Array.from({ length: 2 }, () => probes.listCatsAtActiveAccount()),
+      ...Array.from({ length: 2 }, () => probes.readCat21OrdStatus()),
+    ]);
+    expect(answers).toHaveLength(12);
+    expect(counter.max()).toBe(8);
+  });
+});
+
+describe('load: the shared gate hands slots over and never leaks one', () => {
+  it('answers that come at once, as from a cache, never let a ninth request in', async () => {
+    const { probes, cat21OrdClient } = await wires();
+    const ids = Array.from({ length: 20 }, (_unused, index) => catIdAt(index + 16));
+    cat21OrdClient.fetchAddressCat21s.mockResolvedValue({ cats: ids });
+    const counter = inFlightCounter();
+    // Every other cat answers at once; the rest take a timer turn and are counted.
+    cat21OrdClient.fetchCat21.mockImplementation((id: string) => {
+      const answer = cat(id, 1, `${id.slice(0, 64)}:0:0`, 546);
+      return ids.indexOf(id) % 2 === 0 ? Promise.resolve(answer) : counter.run(answer);
+    });
+    await Promise.all(Array.from({ length: 6 }, () => probes.listCatsAtActiveAccount()));
+    expect(counter.max()).toBe(8);
+  });
+
+  it('failed requests give their slot back: after 30 failures, 8 new calls start at once', async () => {
+    const { probes, cat21OrdClient } = await wires();
+    cat21OrdClient.fetchStatus.mockRejectedValue(new Error('down'));
+    const failed = await Promise.all(Array.from({ length: 30 }, () => probes.readCat21OrdStatus()));
+    expect(failed.every(answer => !answer.reachable)).toBe(true);
+    const release: (() => void)[] = [];
+    cat21OrdClient.fetchStatus.mockImplementation(async () => {
+      await new Promise<void>(resolve => release.push(resolve));
+      return {
+        height: 1,
+        cats: 1,
+        chain: 'mainnet',
+        cat_index: true,
+        address_index: true,
+        sat_index: true,
+      };
+    });
+    const fresh = Array.from({ length: 8 }, () => probes.readCat21OrdStatus());
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(release).toHaveLength(8);
+    release.splice(0).forEach(resolve => resolve());
+    expect(await Promise.all(fresh)).toHaveLength(8);
+  });
+
+  it('after 30 queued calls the gate is whole again: 8 new calls start at once', async () => {
+    const { probes, cat21OrdClient } = await wires();
+    const release: (() => void)[] = [];
+    cat21OrdClient.fetchStatus.mockImplementation(async () => {
+      await new Promise<void>(resolve => release.push(resolve));
+      return {
+        height: 1,
+        cats: 1,
+        chain: 'mainnet',
+        cat_index: true,
+        address_index: true,
+        sat_index: true,
+      };
+    });
+    let settled = false;
+    const queued = Promise.all(Array.from({ length: 30 }, () => probes.readCat21OrdStatus()));
+    void queued.then(() => {
+      settled = true;
+    });
+    while (!settled) {
+      release.shift()?.();
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    const fresh = Array.from({ length: 8 }, () => probes.readCat21OrdStatus());
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(release).toHaveLength(8);
+    release.splice(0).forEach(resolve => resolve());
+    expect(await Promise.all(fresh)).toHaveLength(8);
+  });
+});

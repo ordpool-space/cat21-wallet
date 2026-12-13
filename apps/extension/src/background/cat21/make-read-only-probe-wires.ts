@@ -117,6 +117,39 @@ const CATS_PER_BIDS_PAGE = 10;
 const MAX_PARALLEL_REQUESTS = 4;
 
 /**
+ * Requests open at once across every read tool call of the service worker,
+ * whatever number of calls an agent starts in parallel. The per-call limit
+ * above keeps one call from taking all of them.
+ */
+const MAX_OPEN_REQUESTS_TOTAL = 8;
+
+/**
+ * A gate that lets at most `limit` calls of `run` be open at once; the rest
+ * wait in order. A finished call hands its slot straight to the next waiter,
+ * so a caller arriving in between cannot take it as well.
+ */
+function openRequestGate(limit: number) {
+  let open = 0;
+  const waiting: (() => void)[] = [];
+  function release(): void {
+    const next = waiting.shift();
+    if (next) next();
+    else open -= 1;
+  }
+  return {
+    async run<R>(call: () => Promise<R>): Promise<R> {
+      if (open < limit) open += 1;
+      else await new Promise<void>(resolve => waiting.push(resolve));
+      try {
+        return await call();
+      } finally {
+        release();
+      }
+    },
+  };
+}
+
+/**
  * `items.map(fn)` with at most `limit` calls of `fn` running at once; the
  * answers keep the order of `items`. A rejection rejects the whole call and
  * starts no further call: nobody reads the answers of a failed call.
@@ -216,6 +249,27 @@ async function orNull<T>(read: () => Promise<T>): Promise<T | null> {
 }
 
 export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
+  // One gate for the wires' lifetime: the service worker builds them once.
+  const gate = openRequestGate(MAX_OPEN_REQUESTS_TOTAL);
+  const ord = {
+    fetchAddressCat21s(...call: Parameters<Cat21OrdApiClient['fetchAddressCat21s']>) {
+      return gate.run(() => args.cat21OrdClient.fetchAddressCat21s(...call));
+    },
+    fetchCat21(...call: Parameters<Cat21OrdApiClient['fetchCat21']>) {
+      return gate.run(() => args.cat21OrdClient.fetchCat21(...call));
+    },
+    fetchStatus() {
+      return gate.run(() => args.cat21OrdClient.fetchStatus());
+    },
+  };
+  const bazaar = {
+    listingsPage(itemsPerPage: number, page: number) {
+      return gate.run(() => args.bazaar.listingsPage(itemsPerPage, page));
+    },
+    bidsOnOutpoint(txid: string, vout: number) {
+      return gate.run(() => args.bazaar.bidsOnOutpoint(txid, vout));
+    },
+  };
   // Calls that overlap share one read of the account's public values, so a
   // burst of probes decrypts the seed once; the result lives only until that
   // read settles, nothing is kept between calls.
@@ -296,9 +350,9 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
 
     async listCatsAtActiveAccount(): Promise<ListedCat[]> {
       const { account } = await unlockedAccount();
-      const { cats } = await args.cat21OrdClient.fetchAddressCat21s(account.ordinalsAddress);
+      const { cats } = await ord.fetchAddressCat21s(account.ordinalsAddress);
       return mapLimited(cats, MAX_PARALLEL_REQUESTS, async catId => {
-        const cat = await args.cat21OrdClient.fetchCat21(catId);
+        const cat = await ord.fetchCat21(catId);
         return {
           catId,
           catNumber: cat.number,
@@ -311,7 +365,7 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
     async bazaarListings(page: number): Promise<Page<BazaarListing>> {
       assertPage(page, 'bazaar_listings');
       const { network, bitcoinNetwork } = await walletNetwork();
-      const answer = await args.bazaar.listingsPage(LISTINGS_PER_PAGE, page);
+      const answer = await bazaar.listingsPage(LISTINGS_PER_PAGE, page);
       if (!isRecord(answer) || !Array.isArray(answer.items) || !isCatNumber(answer.total)) {
         throw new Error('The Bazaar sent an answer of another shape: try again later.');
       }
@@ -337,7 +391,7 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
       // read now. A row whose cat cat21-ord cannot name, or that no longer sits
       // on the listed coin (it moved), is left out like any row that fails.
       const resolved = await mapLimited(checked, MAX_PARALLEL_REQUESTS, async item => {
-        const cat = await args.cat21OrdClient
+        const cat = await ord
           .fetchCat21(String(item.catNumber), { skipCache: true })
           .catch(() => null);
         if (
@@ -368,16 +422,14 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
       const { account } = await unlockedAccount();
       const { network, bitcoinNetwork } = await walletNetwork();
       // Read now, not from a cache: a cat that moved has its bids elsewhere.
-      const { cats } = await args.cat21OrdClient.fetchAddressCat21s(account.ordinalsAddress, {
+      const { cats } = await ord.fetchAddressCat21s(account.ordinalsAddress, {
         skipCache: true,
       });
       const ownCats = cats.filter(catId => CAT_ID.test(catId));
       const pageCats = ownCats.slice((page - 1) * CATS_PER_BIDS_PAGE, page * CATS_PER_BIDS_PAGE);
       const perCat = await mapLimited(pageCats, MAX_PARALLEL_REQUESTS, async catId => {
-        const outpoint = outpointOf(
-          (await args.cat21OrdClient.fetchCat21(catId, { skipCache: true })).satpoint
-        );
-        const bids = await args.bazaar.bidsOnOutpoint(outpoint.txid, outpoint.vout);
+        const outpoint = outpointOf((await ord.fetchCat21(catId, { skipCache: true })).satpoint);
+        const bids = await bazaar.bidsOnOutpoint(outpoint.txid, outpoint.vout);
         if (!Array.isArray(bids)) {
           throw new Error('The Bazaar sent an answer of another shape: try again later.');
         }
@@ -414,7 +466,7 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
 
     async readCat21OrdStatus() {
       try {
-        const status = await args.cat21OrdClient.fetchStatus();
+        const status = await ord.fetchStatus();
         return { reachable: true, height: status.height, cats: status.cats };
       } catch {
         return { reachable: false };

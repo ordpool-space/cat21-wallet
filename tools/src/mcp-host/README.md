@@ -117,7 +117,8 @@ answers each call when it comes:
 The Bazaar answers carry only checked fields (whole numbers, addresses that
 decode on the wallet's network, ids); a row that fails a check is left out,
 and no free text from the Bazaar reaches the agent. One read tool call has at
-most 4 requests open at once against cat21-ord and the Bazaar. An empty
+most 4 requests open at once against cat21-ord and the Bazaar, and all read
+tool calls together at most 8, however many an agent starts in parallel. An empty
 `items` with a `nextPage` is not the end; `nextPage` null is.
 
 A read tool the wallet does not answer within the per-call timeout gets a

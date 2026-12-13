@@ -104,6 +104,13 @@ export function postBidWithSession(session: {
 }
 
 /**
+ * How long one Bazaar read may take. The MCP host gives a read tool call 60 s
+ * (`MUTATION_TIMEOUT_MS`), and a `bazaar_bids` page makes its Bazaar reads in
+ * waves of 4, so one slow read gives up well inside a call.
+ */
+const BAZAAR_READ_TIMEOUT_MS = 10_000;
+
+/**
  * The Bazaar's public reads the agent's `bazaar_listings` and `bazaar_bids`
  * tools need, as raw JSON for `make-read-only-probe-wires.ts` to validate
  * (it keeps structured, checked fields only, never free text). A non-2xx
@@ -111,9 +118,25 @@ export function postBidWithSession(session: {
  */
 export function bazaarReads() {
   async function getJson(path: string): Promise<unknown> {
-    const response = await fetch(`${CAT21_BAZAAR_BASE_URL}${path}`, {
-      headers: { Accept: 'application/json' },
-    });
+    // A Bazaar that never answers would hold slots of the read tools' shared
+    // request gate and stall the cat21-ord reads waiting behind them.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), BAZAAR_READ_TIMEOUT_MS);
+    let response: Response;
+    try {
+      response = await fetch(`${CAT21_BAZAAR_BASE_URL}${path}`, {
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+    } catch {
+      throw new Error(
+        controller.signal.aborted
+          ? `The Bazaar did not answer within ${BAZAAR_READ_TIMEOUT_MS / 1000} s: try again later.`
+          : 'The Bazaar could not be reached: try again later.'
+      );
+    } finally {
+      clearTimeout(timer);
+    }
     if (!response.ok) {
       throw new Error(`The Bazaar answered HTTP ${response.status}: try again later.`);
     }
