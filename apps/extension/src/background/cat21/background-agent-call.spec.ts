@@ -285,6 +285,39 @@ describe('a bid books before the buyer signs', () => {
   });
 });
 
+describe('a bid whose booking with the cat coin and fee is over the per-action cap', () => {
+  it('is refused over-limit before anything is signed or posted, nothing booked', async () => {
+    // The caps check sees the bid alone (30 000 <= cap); the signer books the
+    // bid, the seller's 546-sat cat coin and a positive fee, which is over a
+    // cap of exactly bid + cat coin.
+    const sellerCat: OrdCat21 = { ...CAT, address: BIP84_SECOND_ADDRESS };
+    const { wires, ledger, postBid } = await harness({
+      cat: sellerCat,
+      policy: { ...POLICY, maxSpendPerActionSats: 30_000 + 546 },
+    });
+    const result = await runAutonomousCat21Call(
+      {
+        type: 'cat21_buy',
+        payload: {
+          catId: CAT_ID,
+          catNumber: 7,
+          bidSats: 30_000,
+          sellerPaymentAddress: BIP84_SECOND_ADDRESS,
+          feeRate: 2,
+          mode: 'autonomous',
+        },
+      },
+      wires
+    );
+    expect(result).toEqual({
+      ok: false,
+      value: { reason: 'broadcast-failed', detail: 'sign-failed: over-limit' },
+    });
+    expect(postBid).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+});
+
 describe('the policy between the signed bid and its post', () => {
   it.each([
     ['agent mode switched off', { ...POLICY, enabled: false }, 'no-policy'],

@@ -2408,6 +2408,24 @@ describe('B-31: the spend ledger has one writer, the service worker', () => {
     expect(answer).toMatch(/answerCat21SpendRequest\(message, port\.sender, wires\)/u);
   });
 
+  it('only the service worker listens on the spend port; the session tracker skips it', () => {
+    const listening = files
+      .filter(f => /port\.name !== CAT21_SPEND_PORT\)/u.test(liveCode(read(f))))
+      .map(rel);
+    expect(listening).toEqual(['background/background.ts']);
+    const naming = files
+      .filter(f => /\bCAT21_SPEND_PORT\b/u.test(liveCode(read(f))))
+      .map(rel)
+      .sort();
+    expect(naming).toEqual([
+      'background/background.ts',
+      'shared/analytics/session-duration-tracking.ts',
+      'shared/cat21-spend-messages.ts',
+    ]);
+    const tracker = liveCode(read(join(SRC, 'shared/analytics/session-duration-tracking.ts')));
+    expect(tracker).toMatch(/if \(port\.name === CAT21_SPEND_PORT\) return;/u);
+  });
+
   it('outside the ledger, only sign-out names its key, and it never writes it', () => {
     const naming = files
       .filter(f => !rel(f).startsWith('background/cat21/spend-ledger'))
