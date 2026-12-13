@@ -17,7 +17,7 @@
  *   - `list_cats`        : the active account's cats (id, number, outpoint, value).
  *   - `fee_rates`        : the wallet's fast, normal and slow fee rates.
  *   - `bazaar_listings`  : a page of the Bazaar's open listings.
- *   - `bazaar_bids`      : the open bids on the account's own cats.
+ *   - `bazaar_bids`      : the open bids on the account's own cats, paged.
  *   - `cat21_ord_status` : forward the /status response from cat21-ord.
  *   - `cat21_mint`         : mint a new cat with `nLockTime=21`.
  *   - `cat21_transfer`     : transfer an owned cat to a recipient address.
@@ -210,9 +210,13 @@ export const CAT21_MCP_TOOLS = [
   {
     name: 'bazaar_bids',
     description:
-      "Open bids on the wallet's own cats: { items: [{ bidId, catId, bidSats, " +
-      'buyerOrdinalsAddress }], nextPage }.',
-    inputSchema: { type: 'object', properties: {} },
+      "Open bids on the wallet's own cats, 10 cats per page: { items: [{ bidId, catId, " +
+      'bidSats, buyerOrdinalsAddress }], nextPage }. nextPage null means the last page. ' +
+      'The cat list is read again per page: after a transfer or an accept, start at page 1.',
+    inputSchema: {
+      type: 'object',
+      properties: { page: { type: 'number', description: 'Page from 1; 1 when omitted.' } },
+    },
   },
   {
     name: 'cat21_ord_status',

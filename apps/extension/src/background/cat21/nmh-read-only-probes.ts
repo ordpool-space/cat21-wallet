@@ -27,7 +27,7 @@
  *          payload: { items: [{ catId, catNumber, priceSats,
  *                               sellerPaymentAddress }], nextPage } }
  *
- *   in : { type: 'bazaar_bids',       id: string }
+ *   in : { type: 'bazaar_bids',       id: string, payload?: { page } }
  *   out: { type: 'bazaar_bids:result',
  *          payload: { items: [{ bidId, catId, bidSats,
  *                               buyerOrdinalsAddress }], nextPage } }
@@ -71,7 +71,7 @@ interface ReadOnlyProbeRequest {
     | 'bazaar_bids'
     | 'cat21_ord_status';
   id: string;
-  /** The tool's arguments (`bazaar_listings`: `{ page? }`). */
+  /** The tool's arguments (`bazaar_listings`, `bazaar_bids`: `{ page? }`). */
   payload?: unknown;
 }
 
@@ -111,8 +111,8 @@ interface HandleReadOnlyProbeDeps {
   readFeeRates(): Promise<unknown>;
   /** A page (from 1) of the Bazaar's open listings. */
   bazaarListings(page: number): Promise<unknown>;
-  /** The open bids on the account's own cats. */
-  bazaarBids(): Promise<unknown>;
+  /** A page (from 1, by own cats) of the open bids on the account's own cats. */
+  bazaarBids(page: number): Promise<unknown>;
   /** Returns the cat21-ord status snapshot, or `{reachable:false}` on error. */
   readCat21OrdStatus(): Promise<Cat21OrdStatusSnapshot>;
 }
@@ -170,7 +170,7 @@ export async function handleReadOnlyProbe(
     }
     case 'bazaar_bids': {
       try {
-        return { type: 'bazaar_bids:result', payload: await deps.bazaarBids() };
+        return { type: 'bazaar_bids:result', payload: await deps.bazaarBids(pageOf(req)) };
       } catch (err) {
         return { type: 'bazaar_bids:result', payload: { error: errorMessage(err) } };
       }

@@ -110,6 +110,48 @@ type ScureNetwork = ReturnType<typeof getBtcSignerLibNetworkConfigByMode>;
 /** Listings per `bazaar_listings` page (the Bazaar serves 1 to 100). */
 const LISTINGS_PER_PAGE = 25;
 
+/** Own cats per `bazaar_bids` page; each costs one cat21-ord and one Bazaar request. */
+const CATS_PER_BIDS_PAGE = 10;
+
+/** Requests one tool call has open at once against cat21-ord and the Bazaar. */
+const MAX_PARALLEL_REQUESTS = 4;
+
+/**
+ * `items.map(fn)` with at most `limit` calls of `fn` running at once; the
+ * answers keep the order of `items`. A rejection rejects the whole call and
+ * starts no further call: nobody reads the answers of a failed call.
+ */
+async function mapLimited<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results: R[] = [];
+  let next = 0;
+  let failed = false;
+  async function worker(): Promise<void> {
+    while (!failed && next < items.length) {
+      const index = next;
+      next += 1;
+      try {
+        results[index] = await fn(items[index]);
+      } catch (err) {
+        failed = true;
+        throw err;
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
+/** Refuses a page that is not a whole number from 1, naming the tool to call. */
+function assertPage(page: number, tool: string): void {
+  if (!Number.isSafeInteger(page) || page < 1) {
+    throw new Error(`page is a whole number from 1: call ${tool} with page 1 first.`);
+  }
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -255,23 +297,19 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
     async listCatsAtActiveAccount(): Promise<ListedCat[]> {
       const { account } = await unlockedAccount();
       const { cats } = await args.cat21OrdClient.fetchAddressCat21s(account.ordinalsAddress);
-      return Promise.all(
-        cats.map(async catId => {
-          const cat = await args.cat21OrdClient.fetchCat21(catId);
-          return {
-            catId,
-            catNumber: cat.number,
-            outpoint: outpointOf(cat.satpoint),
-            valueSats: cat.value ?? null,
-          };
-        })
-      );
+      return mapLimited(cats, MAX_PARALLEL_REQUESTS, async catId => {
+        const cat = await args.cat21OrdClient.fetchCat21(catId);
+        return {
+          catId,
+          catNumber: cat.number,
+          outpoint: outpointOf(cat.satpoint),
+          valueSats: cat.value ?? null,
+        };
+      });
     },
 
     async bazaarListings(page: number): Promise<Page<BazaarListing>> {
-      if (!Number.isSafeInteger(page) || page < 1) {
-        throw new Error('page is a whole number from 1: call bazaar_listings with page 1 first.');
-      }
+      assertPage(page, 'bazaar_listings');
       const { network, bitcoinNetwork } = await walletNetwork();
       const answer = await args.bazaar.listingsPage(LISTINGS_PER_PAGE, page);
       if (!isRecord(answer) || !Array.isArray(answer.items) || !isCatNumber(answer.total)) {
@@ -298,75 +336,75 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
       // The cat id a buy needs, from cat21-ord by number (`/cat/<number>`),
       // read now. A row whose cat cat21-ord cannot name, or that no longer sits
       // on the listed coin (it moved), is left out like any row that fails.
-      const resolved = await Promise.all(
-        checked.map(async item => {
-          const cat = await args.cat21OrdClient
-            .fetchCat21(String(item.catNumber), { skipCache: true })
-            .catch(() => null);
-          if (
-            !cat ||
-            cat.number !== item.catNumber ||
-            !CAT_ID.test(cat.id) ||
-            !cat.satpoint.startsWith(`${item.outpoint}:`)
-          ) {
-            return [];
-          }
-          return [
-            {
-              catId: cat.id,
-              catNumber: item.catNumber,
-              priceSats: item.priceSats,
-              sellerPaymentAddress: item.payTo,
-            },
-          ];
-        })
-      );
+      const resolved = await mapLimited(checked, MAX_PARALLEL_REQUESTS, async item => {
+        const cat = await args.cat21OrdClient
+          .fetchCat21(String(item.catNumber), { skipCache: true })
+          .catch(() => null);
+        if (
+          !cat ||
+          cat.number !== item.catNumber ||
+          !CAT_ID.test(cat.id) ||
+          !cat.satpoint.startsWith(`${item.outpoint}:`)
+        ) {
+          return [];
+        }
+        return [
+          {
+            catId: cat.id,
+            catNumber: item.catNumber,
+            priceSats: item.priceSats,
+            sellerPaymentAddress: item.payTo,
+          },
+        ];
+      });
       return {
         items: resolved.flat(),
         nextPage: page * LISTINGS_PER_PAGE < answer.total ? page + 1 : null,
       };
     },
 
-    async bazaarBids(): Promise<Page<BazaarBid>> {
+    async bazaarBids(page: number): Promise<Page<BazaarBid>> {
+      assertPage(page, 'bazaar_bids');
       const { account } = await unlockedAccount();
       const { network, bitcoinNetwork } = await walletNetwork();
       // Read now, not from a cache: a cat that moved has its bids elsewhere.
       const { cats } = await args.cat21OrdClient.fetchAddressCat21s(account.ordinalsAddress, {
         skipCache: true,
       });
-      const perCat = await Promise.all(
-        cats
-          .filter(catId => CAT_ID.test(catId))
-          .map(async catId => {
-            const outpoint = outpointOf(
-              (await args.cat21OrdClient.fetchCat21(catId, { skipCache: true })).satpoint
-            );
-            const bids = await args.bazaar.bidsOnOutpoint(outpoint.txid, outpoint.vout);
-            if (!Array.isArray(bids)) {
-              throw new Error('The Bazaar sent an answer of another shape: try again later.');
-            }
-            return bids.flatMap(bid =>
-              isRecord(bid) &&
-              bid.network === bitcoinNetwork &&
-              typeof bid.id === 'string' &&
-              BID_ID.test(bid.id) &&
-              isSats(bid.bidSats) &&
-              bid.catTxid === outpoint.txid &&
-              bid.catVout === outpoint.vout &&
-              isAddressOn(bid.buyerOrdinalsAddress, network)
-                ? [
-                    {
-                      bidId: bid.id,
-                      catId,
-                      bidSats: bid.bidSats,
-                      buyerOrdinalsAddress: bid.buyerOrdinalsAddress,
-                    },
-                  ]
-                : []
-            );
-          })
-      );
-      return { items: perCat.flat(), nextPage: null };
+      const ownCats = cats.filter(catId => CAT_ID.test(catId));
+      const pageCats = ownCats.slice((page - 1) * CATS_PER_BIDS_PAGE, page * CATS_PER_BIDS_PAGE);
+      const perCat = await mapLimited(pageCats, MAX_PARALLEL_REQUESTS, async catId => {
+        const outpoint = outpointOf(
+          (await args.cat21OrdClient.fetchCat21(catId, { skipCache: true })).satpoint
+        );
+        const bids = await args.bazaar.bidsOnOutpoint(outpoint.txid, outpoint.vout);
+        if (!Array.isArray(bids)) {
+          throw new Error('The Bazaar sent an answer of another shape: try again later.');
+        }
+        return bids.flatMap(bid =>
+          isRecord(bid) &&
+          bid.network === bitcoinNetwork &&
+          typeof bid.id === 'string' &&
+          BID_ID.test(bid.id) &&
+          isSats(bid.bidSats) &&
+          bid.catTxid === outpoint.txid &&
+          bid.catVout === outpoint.vout &&
+          isAddressOn(bid.buyerOrdinalsAddress, network)
+            ? [
+                {
+                  bidId: bid.id,
+                  catId,
+                  bidSats: bid.bidSats,
+                  buyerOrdinalsAddress: bid.buyerOrdinalsAddress,
+                },
+              ]
+            : []
+        );
+      });
+      return {
+        items: perCat.flat(),
+        nextPage: page * CATS_PER_BIDS_PAGE < ownCats.length ? page + 1 : null,
+      };
     },
 
     async readFeeRates(): Promise<FeeRatesAnswer> {

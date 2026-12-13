@@ -148,14 +148,17 @@ describe('handleReadOnlyProbe', () => {
       listCatsAtActiveAccount: () => Promise.reject(new Error('not called')),
       readWalletStatus: () => Promise.reject(new Error('not called')),
       bazaarListings: () => Promise.reject(new Error('not called')),
-      bazaarBids: () => Promise.resolve({ items: [], nextPage: null }),
+      bazaarBids: (page: number) => Promise.resolve({ items: [], nextPage: null, page }),
       readFeeRates: () => Promise.reject(new Error('not called')),
       readCat21OrdStatus: () => Promise.reject(new Error('not called')),
     };
     expect(await handleReadOnlyProbe({ type: 'bazaar_bids', id: 'b1' }, deps)).toEqual({
       type: 'bazaar_bids:result',
-      payload: { items: [], nextPage: null },
+      payload: { items: [], nextPage: null, page: 1 },
     });
+    expect(
+      await handleReadOnlyProbe({ type: 'bazaar_bids', id: 'b3', payload: { page: 2 } }, deps)
+    ).toEqual({ type: 'bazaar_bids:result', payload: { items: [], nextPage: null, page: 2 } });
     expect(
       await handleReadOnlyProbe(
         { type: 'bazaar_bids', id: 'b2' },

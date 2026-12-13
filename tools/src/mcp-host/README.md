@@ -107,14 +107,18 @@ answers each call when it comes:
   wallet's fee source.
 - `bazaar_listings({ page? })`: `{ items: [{ catId, catNumber, priceSats,
   sellerPaymentAddress }], nextPage }`, the Bazaar's open listings, 25 per page.
-- `bazaar_bids`: `{ items: [{ bidId, catId, bidSats, buyerOrdinalsAddress }],
-  nextPage }`, the open bids on the account's own cats.
+- `bazaar_bids({ page? })`: `{ items: [{ bidId, catId, bidSats,
+  buyerOrdinalsAddress }], nextPage }`, the open bids on the account's own
+  cats, 10 cats per page. The cat list is read again for each page: after a
+  transfer or an accept, start again at page 1.
 - `cat21_ord_status`: forwarded `GET /status` from cat21-ord, the extension's
   answer to this call.
 
 The Bazaar answers carry only checked fields (whole numbers, addresses that
 decode on the wallet's network, ids); a row that fails a check is left out,
-and no free text from the Bazaar reaches the agent.
+and no free text from the Bazaar reaches the agent. One read tool call has at
+most 4 requests open at once against cat21-ord and the Bazaar. An empty
+`items` with a `nextPage` is not the end; `nextPage` null is.
 
 A read tool the wallet does not answer within the per-call timeout gets a
 JSON-RPC error that names the tool.
