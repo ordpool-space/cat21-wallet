@@ -6,7 +6,6 @@ import {
   type BroadcastOutcome,
   BroadcastOutcomeUnknownError,
   type BroadcastPort,
-  CAT21_POSTAGE_SATS,
   Cat21GateResources,
   Cat21OfferValidation,
   type Cat21OfferValidationResult,
@@ -285,11 +284,6 @@ export interface Cat21RpcDeps {
    * it. Throws on rejection (mapped Bazaar error).
    */
   postBid(args: Cat21PostBidArgs): Promise<void>;
-  /**
-   * Per-account daily-spend tracker: updated on every accepted action, and on a
-   * mint, transfer or accept the node may have taken (`result-unknown`).
-   */
-  recordSpend(sats: number): void;
 }
 
 /**
@@ -396,9 +390,8 @@ export class Cat21RpcService {
   /**
    * Broadcast adapter, one-to-one with the core's `BroadcastPort`
    * (hex in, `{txid, channel}` out). A broadcast the node may have taken
-   * passes as the SDK's `BroadcastOutcomeUnknownError`, which the core then
-   * gives the spend it derives from the signed transaction; any other
-   * failure is wrapped as `BroadcastError`.
+   * passes as the SDK's `BroadcastOutcomeUnknownError` (`result-unknown`);
+   * any other failure is wrapped as `BroadcastError`.
    */
   private broadcastPort(): BroadcastPort {
     return {
@@ -411,20 +404,6 @@ export class Cat21RpcService {
         }
       },
     };
-  }
-
-  /**
-   * A mint or transfer the node may have taken counts against the daily cap:
-   * the SDK core's spend, derived from the signed transaction (the fee plus
-   * every output not paid back to the payment address). It equals the sent
-   * path's sum, except that a tip paid to the account's own payment address
-   * counts there and not here. Without a spend (an input of unknown value)
-   * nothing is counted, and nothing is guessed.
-   */
-  private recordUncertainSpend(err: unknown): void {
-    if (err instanceof BroadcastOutcomeUnknownError && err.spend) {
-      this.deps.recordSpend(err.spend.amountSats + err.spend.feeSats);
-    }
   }
 
   /**
@@ -451,8 +430,7 @@ export class Cat21RpcService {
    * `ContentScanPort` reports; the wallet wires the four-class scan
    * (`classifyOutpoint`: inscriptions, runes and rare sats from full ord,
    * cats from cat21-ord), so the core sees every named asset on a funding
-   * coin. `executeMint` returns the realised fee for the daily-cap
-   * accounting.
+   * coin. The daily cap is booked by the signer, before it signs.
    */
   async mint(
     intent: Cat21MintIntent,
@@ -480,7 +458,6 @@ export class Cat21RpcService {
       return denied('intent-invariant-violated', 'no-payment-public-key');
     }
 
-    const tipValue = intent.tip && intent.tip.value > 0 ? intent.tip.value : 0;
     const funding = fundingSelection(mode, accountCtx, selectedFundingUtxo);
     let out: BroadcastOutcome & { feeSats: number };
     try {
@@ -508,11 +485,9 @@ export class Cat21RpcService {
         funding.options
       );
     } catch (err) {
-      this.recordUncertainSpend(err);
       return mapCoreError(err);
     }
 
-    this.deps.recordSpend(CAT21_POSTAGE_SATS + tipValue + out.feeSats);
     return { ok: true, value: { kind: 'broadcast', txid: out.txid, channel: out.channel } };
   }
 
@@ -608,13 +583,9 @@ export class Cat21RpcService {
         funding.options
       );
     } catch (err) {
-      this.recordUncertainSpend(err);
       return mapCoreError(err);
     }
 
-    // The cat UTXO (typically 546) moves to the recipient; the wallet's
-    // outflow is that postage plus the realised miner fee.
-    this.deps.recordSpend(catUtxo.value + out.feeSats);
     return {
       ok: true,
       value: {
@@ -771,12 +742,9 @@ export class Cat21RpcService {
     const { mode } = opened;
 
     // Accepting a buy-offer is a RECEIVE: the seller gives up the cat and the
-    // buyer's inputs pay the fee, so the seller's BTC outflow is zero. It does
-    // not consume the daily SPEND cap (`spentToday` tracks outflow; the check
-    // side in `cat21IntentToAgentContext` already treats accept as a receive
-    // and gates it on the floor price, not the spend cap). Record 0 so a day of
-    // selling cannot burn the spend budget and block real mints/transfers/buys.
-    // Capping accept VOLUME, if ever wanted, needs its own counter.
+    // buyer's inputs pay the fee, so the seller's BTC outflow is zero, and the
+    // signer's booking (own inputs minus what returns to the payment address)
+    // books nothing for it. A day of selling cannot burn the spend budget.
     const result = await this.signAndBroadcast({
       mode,
       psbt: psbtBytes,
@@ -789,7 +757,6 @@ export class Cat21RpcService {
         catOutpoint: { txid: catUtxo.txid, vout: catUtxo.vout },
         priceSats: intent.expectedPriceSats,
       },
-      spendSats: 0,
     });
     if (!result.ok || result.value.kind !== 'broadcast') return result;
     return { ok: true, value: { ...result.value, catUtxoAssets: catUtxoContent.assets } };
@@ -925,8 +892,6 @@ export class Cat21RpcService {
       return denied('broadcast-failed', `bid-post-failed: ${errorDetail(err)}`);
     }
 
-    // Daily-cap accounting: the buyer commits bidSats + realised fee.
-    this.deps.recordSpend(intent.bidSats + artifact.feeSats);
     return {
       ok: true,
       value: {
@@ -1034,8 +999,7 @@ export class Cat21RpcService {
   /**
    * The accept pipeline's tail: sign the offer (silent or popup-confirmed),
    * check the signed settle against the offer, then dispatch to the
-   * broadcaster. Records `spendSats` against the daily cap on success and on
-   * `result-unknown`.
+   * broadcaster. The daily cap is booked by the signer, before it signs.
    */
   private async signAndBroadcast(args: {
     mode: 'autonomous' | 'manual';
@@ -1043,7 +1007,6 @@ export class Cat21RpcService {
     intent: Cat21Intent;
     inputIndexes: 'all' | number[];
     purpose: SignPurpose;
-    spendSats: number;
   }): Promise<Cat21RpcResult> {
     let signed: SignedTx;
     try {
@@ -1070,15 +1033,12 @@ export class Cat21RpcService {
       result = await this.deps.broadcast(signed.hex);
     } catch (err) {
       if (err instanceof BroadcastOutcomeUnknownError) {
-        // The transaction may have gone out: the daily cap counts it (HARD RULE
-        // #12), with the amount known before the broadcast.
-        this.deps.recordSpend(args.spendSats);
+        // The transaction may have gone out; the signer booked it before signing.
         return denied('result-unknown', errorDetail(err));
       }
       return deniedBroadcast(errorDetail(err), notSentFacts(err));
     }
 
-    this.deps.recordSpend(args.spendSats);
     return { ok: true, value: { kind: 'broadcast', txid: result.txid, channel: result.channel } };
   }
 }

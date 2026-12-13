@@ -1,5 +1,5 @@
 import type { AgentPolicy } from 'ordpool-sdk/core';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import type { RootState } from '@app/store';
 import { agentPolicySlice } from '@app/store/agent-policy/agent-policy.slice';
@@ -63,9 +63,8 @@ describe('makeAgentPolicyDeps', () => {
       let state = agentPolicySlice.reducer(undefined, { type: 'noop' });
       const deps = makeAgentPolicyDeps({
         getState: () => rootWith(state),
-        dispatch: vi.fn(),
         accountId: 'acct-a',
-        dayKeyFn: () => '2026-06-17',
+        spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
 
@@ -101,12 +100,43 @@ describe('makeAgentPolicyDeps', () => {
       const state = agentPolicySlice.reducer(undefined, { type: 'noop' });
       const deps = makeAgentPolicyDeps({
         getState: () => rootWith(state),
-        dispatch: vi.fn(),
         accountId: 'acct-a',
-        dayKeyFn: () => '2026-06-17',
+        spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
       expect(deps.evaluateAgentPolicy(mintIntent())).toEqual({ allowed: true });
+    });
+
+    it('reads no day total without a policy: an unread ledger blocks nothing', () => {
+      const state = agentPolicySlice.reducer(undefined, { type: 'noop' });
+      const deps = makeAgentPolicyDeps({
+        getState: () => rootWith(state),
+        accountId: 'acct-a',
+        spentToday: () => {
+          throw new Error('spend-ledger-not-read');
+        },
+        getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
+      });
+      expect(deps.evaluateAgentPolicy(mintIntent())).toEqual({ allowed: true });
+    });
+
+    it("checks the daily cap against the ledger's spend of the day", () => {
+      const state = agentPolicySlice.reducer(
+        undefined,
+        agentPolicySlice.actions.setPolicyForAccount({ accountId: 'acct-a', policy: policy() })
+      );
+      function depsAfter(spentTodaySats: number) {
+        return makeAgentPolicyDeps({
+          getState: () => rootWith(state),
+          accountId: 'acct-a',
+          spentToday: () => spentTodaySats,
+          getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
+        });
+      }
+      expect(depsAfter(0).evaluateAgentPolicy(mintIntent())).toEqual({ allowed: true });
+      expect(depsAfter(99_900).evaluateAgentPolicy(mintIntent())).toMatchObject({
+        allowed: false,
+      });
     });
 
     it('enforces caps even when the stored policy has enabled: false (caps bind manual)', () => {
@@ -122,9 +152,8 @@ describe('makeAgentPolicyDeps', () => {
       );
       const deps = makeAgentPolicyDeps({
         getState: () => rootWith(state),
-        dispatch: vi.fn(),
         accountId: 'acct-a',
-        dayKeyFn: () => '2026-06-17',
+        spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
       expect(deps.evaluateAgentPolicy(mintIntent({ feeRate: 5 }))).toMatchObject({
@@ -143,9 +172,8 @@ describe('makeAgentPolicyDeps', () => {
       );
       const deps = makeAgentPolicyDeps({
         getState: () => rootWith(state),
-        dispatch: vi.fn(),
         accountId: 'acct-a',
-        dayKeyFn: () => '2026-06-17',
+        spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
       expect(deps.evaluateAgentPolicy(mintIntent({ feeRate: 5 }))).toEqual({ allowed: true });
@@ -161,9 +189,8 @@ describe('makeAgentPolicyDeps', () => {
       );
       const deps = makeAgentPolicyDeps({
         getState: () => rootWith(state),
-        dispatch: vi.fn(),
         accountId: 'acct-a',
-        dayKeyFn: () => '2026-06-17',
+        spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
       expect(deps.evaluateAgentPolicy(mintIntent({ feeRate: 30 }))).toEqual({ allowed: true });
@@ -179,9 +206,8 @@ describe('makeAgentPolicyDeps', () => {
       );
       const deps = makeAgentPolicyDeps({
         getState: () => rootWith(state),
-        dispatch: vi.fn(),
         accountId: 'acct-a',
-        dayKeyFn: () => '2026-06-17',
+        spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
       expect(deps.evaluateAgentPolicy(mintIntent({ feeRate: 10 }))).toMatchObject({
@@ -200,9 +226,8 @@ describe('makeAgentPolicyDeps', () => {
       );
       const deps = makeAgentPolicyDeps({
         getState: () => rootWith(state),
-        dispatch: vi.fn(),
         accountId: 'acct-a',
-        dayKeyFn: () => '2026-06-17',
+        spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
       expect(deps.evaluateAgentPolicy(createOfferIntent({ priceSats: 21_000 }))).toMatchObject({
@@ -221,9 +246,8 @@ describe('makeAgentPolicyDeps', () => {
       );
       const deps = makeAgentPolicyDeps({
         getState: () => rootWith(state),
-        dispatch: vi.fn(),
         accountId: 'acct-a',
-        dayKeyFn: () => '2026-06-17',
+        spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
       expect(deps.evaluateAgentPolicy(createOfferIntent({ priceSats: 100_000 }))).toEqual({
@@ -241,9 +265,8 @@ describe('makeAgentPolicyDeps', () => {
       );
       const deps = makeAgentPolicyDeps({
         getState: () => rootWith(state),
-        dispatch: vi.fn(),
         accountId: 'acct-a',
-        dayKeyFn: () => '2026-06-17',
+        spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
       const transfer: Cat21TransferIntent = {
@@ -273,9 +296,8 @@ describe('makeAgentPolicyDeps', () => {
       );
       const deps = makeAgentPolicyDeps({
         getState: () => rootWith(state),
-        dispatch: vi.fn(),
         accountId: 'acct-a',
-        dayKeyFn: () => '2026-06-17',
+        spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
       const transfer: Cat21TransferIntent = {
@@ -296,9 +318,8 @@ describe('makeAgentPolicyDeps', () => {
       );
       const deps = makeAgentPolicyDeps({
         getState: () => rootWith(state),
-        dispatch: vi.fn(),
         accountId: 'acct-a',
-        dayKeyFn: () => '2026-06-17',
+        spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
       const accept: Cat21AcceptOfferIntent = {
@@ -331,9 +352,8 @@ describe('makeAgentPolicyDeps', () => {
       );
       return makeAgentPolicyDeps({
         getState: () => rootWith(state),
-        dispatch: vi.fn(),
         accountId: 'acct-a',
-        dayKeyFn: () => '2026-06-17',
+        spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
     }
@@ -420,9 +440,8 @@ describe('makeAgentPolicyDeps', () => {
       let own = [OWN_PAYMENT];
       const deps = makeAgentPolicyDeps({
         getState: () => rootWith(state),
-        dispatch: vi.fn(),
         accountId: 'acct-a',
-        dayKeyFn: () => '2026-06-17',
+        spentToday: () => 0,
         getOwnAddresses: () => own,
       });
       expect(deps.evaluateAgentPolicy(mintIntent({ recipient: OWN_ORDINALS }))).toMatchObject({
@@ -444,9 +463,8 @@ describe('makeAgentPolicyDeps', () => {
       );
       const deps = makeAgentPolicyDeps({
         getState: () => rootWith(state),
-        dispatch: vi.fn(),
         accountId: 'acct-a',
-        dayKeyFn: () => '2026-06-17',
+        spentToday: () => 0,
         // The popup passes `paymentAddress ?? ''` before the account loads.
         getOwnAddresses: () => ['', OWN_ORDINALS],
       });
@@ -533,47 +551,6 @@ describe('makeAgentPolicyDeps', () => {
         reason: 'counterparty-not-allowed',
         detail: FOREIGN,
       });
-    });
-  });
-
-  describe('recordSpend', () => {
-    it('dispatches incrementSpentToday with the right (accountId, sats, dayKey)', () => {
-      const state = agentPolicySlice.reducer(undefined, { type: 'noop' });
-      const dispatchSpy = vi.fn();
-      const deps = makeAgentPolicyDeps({
-        getState: () => rootWith(state),
-        dispatch: dispatchSpy,
-        accountId: 'acct-a',
-        dayKeyFn: () => '2026-06-17',
-        getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
-      });
-      deps.recordSpend(4_200);
-      expect(dispatchSpy).toHaveBeenCalledTimes(1);
-      expect(dispatchSpy.mock.calls[0][0]).toEqual(
-        agentPolicySlice.actions.incrementSpentToday({
-          accountId: 'acct-a',
-          sats: 4_200,
-          dayKey: '2026-06-17',
-        })
-      );
-    });
-
-    it('uses dayKeyFn fresh on each call (handles midnight crossing)', () => {
-      const state = agentPolicySlice.reducer(undefined, { type: 'noop' });
-      const dispatchSpy = vi.fn();
-      let day = '2026-06-17';
-      const deps = makeAgentPolicyDeps({
-        getState: () => rootWith(state),
-        dispatch: dispatchSpy,
-        accountId: 'acct-a',
-        dayKeyFn: () => day,
-        getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
-      });
-      deps.recordSpend(100);
-      day = '2026-06-18';
-      deps.recordSpend(200);
-      expect(dispatchSpy.mock.calls[0][0].payload.dayKey).toBe('2026-06-17');
-      expect(dispatchSpy.mock.calls[1][0].payload.dayKey).toBe('2026-06-18');
     });
   });
 });

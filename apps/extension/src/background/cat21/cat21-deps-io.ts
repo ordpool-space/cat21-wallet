@@ -1,0 +1,103 @@
+/**
+ * The IO halves of `Cat21RpcDeps` that the popup's deps (`useCat21RpcDeps`)
+ * and the background's agent calls (`runAutonomousCat21Call`) share, so a
+ * person and an agent read the same indexes and post bids the same way.
+ */
+import {
+  type CatUtxoContentPort,
+  type UtxoClassification,
+  inspectCatUtxoViaOrd,
+  classifyOutpoint as sdkClassifyOutpoint,
+} from 'ordpool-sdk/core';
+
+import { getCat21OrdBasePath, getOrdpoolOrdBasePath } from '@leather.io/services';
+
+import { postBidToCat21Bazaar } from '@app/common/cat21-bazaar/cat21-bazaar-client';
+import { clearCat21Session, getOrCreateCat21Session } from '@app/common/cat21-bazaar/cat21-session';
+import {
+  classifyOutpointVerdict,
+  toBidNetwork,
+} from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
+
+import type { Cat21RpcDeps } from './cat21-rpc.service';
+
+/**
+ * The two content reads, from full ord (inscriptions, runes, rare sats) and
+ * cat21-ord (cats):
+ *   - `classifyOutpoint`: the four-class funding-safety scan, the last line of
+ *     defence in autonomous mode (no confirmation dialog). A non-2xx from
+ *     either index REJECTS, so the core never auto-picks the coin; the
+ *     clean/has-assets/reject-on-unindexed decision is
+ *     `classifyOutpointVerdict`. Never catch-and-return-clean.
+ *   - `catUtxoContent`: what sits on a cat UTXO (every cat and ord inscription
+ *     with its satpoint, and the runes). The SDK refuses to move a coin with
+ *     anything on another sat than the cat; a failed read rejects and is
+ *     refused as unknown content, never read as "only the cat".
+ */
+export function ordContentPorts(): Pick<Cat21RpcDeps, 'classifyOutpoint' | 'catUtxoContent'> {
+  function indexes() {
+    return { ordApiUrl: getOrdpoolOrdBasePath(), cat21OrdApiUrl: getCat21OrdBasePath() };
+  }
+  const catUtxoContent: CatUtxoContentPort = {
+    inspectCatUtxo: (outpoint: string) => inspectCatUtxoViaOrd(outpoint, indexes()),
+  };
+  return {
+    classifyOutpoint: async (outpoint: string): Promise<UtxoClassification> =>
+      classifyOutpointVerdict(outpoint, await sdkClassifyOutpoint(outpoint, indexes())),
+    catUtxoContent,
+  };
+}
+
+type SessionStorage = Parameters<typeof clearCat21Session>[1];
+
+/**
+ * The session-authenticated bid POST to the Bazaar. The SIGHASH_ALL sigs
+ * commit the funds (the backend verifies them cryptographically), and a
+ * session token proves control of the buyer's ordinals address so the bid can
+ * only be filed under an address this wallet owns. Translates the wallet's
+ * coarse network label to the bid DTO's enum via `toBidNetwork`
+ * (mainnet⇒mainnet, regtest⇒regtest, any other⇒testnet3), so a regtest bid
+ * matches a BACKEND_NETWORK=regtest backend. Throws on rejection so the
+ * service's try/catch maps it to a typed 'broadcast-failed' denial.
+ *
+ * `signBip322` signs the session message with the ordinals key; `storage`
+ * caches the token per address (the popup's localStorage, or the service
+ * worker's memory).
+ */
+export function postBidWithSession(session: {
+  signBip322(message: string): Promise<string>;
+  storage?: SessionStorage;
+}): Cat21RpcDeps['postBid'] {
+  return async postArgs => {
+    const request = {
+      network: toBidNetwork(postArgs.network),
+      catTxid: postArgs.catTxid,
+      catVout: postArgs.catVout,
+      cats: postArgs.cats,
+      headlineCatNumber: postArgs.headlineCatNumber,
+      bidSats: postArgs.bidSats,
+      buyerOrdinalsAddress: postArgs.buyerOrdinalsAddress,
+      buyerPaymentAddress: postArgs.buyerPaymentAddress,
+      sellerPaymentAddress: postArgs.sellerPaymentAddress,
+      psbtBase64: postArgs.psbtBase64,
+    };
+    const address = postArgs.buyerOrdinalsAddress;
+    function signBip322(message: string) {
+      return session.signBip322(message);
+    }
+    let headers = await getOrCreateCat21Session({ address, signBip322, storage: session.storage });
+    let result = await postBidToCat21Bazaar({ request, headers });
+    // A cached token the backend rejects (expired, rotated): clear it, sign
+    // a fresh one once, retry. Same recovery the listing flow uses.
+    if (!result.ok && result.error.code === 'session-rejected') {
+      clearCat21Session(address, session.storage);
+      headers = await getOrCreateCat21Session({ address, signBip322, storage: session.storage });
+      result = await postBidToCat21Bazaar({ request, headers });
+    }
+    if (!result.ok) {
+      throw new Error(
+        result.error.detail ? `${result.error.code}: ${result.error.detail}` : result.error.code
+      );
+    }
+  };
+}

@@ -188,8 +188,5 @@ export function makeWiringPendingDeps(): Cat21RpcDeps {
     broadcast() {
       return Promise.reject(new Error('broadcast: wiring pending'));
     },
-    recordSpend() {
-      // No-op until iter 10's Redux slice exists.
-    },
   };
 }

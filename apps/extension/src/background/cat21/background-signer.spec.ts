@@ -9,7 +9,12 @@ import {
   areas,
   storedRoot,
 } from '@tests/unit/key-access-fixtures';
-import type { AgentPolicy } from 'ordpool-sdk/core';
+import {
+  type AgentPolicy,
+  CAT21_SESSION_VALIDITY_MS,
+  buildCat21SessionMessage,
+  verifyBip322Signature,
+} from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SignerError, createBackgroundSigner } from './background-signer';
@@ -36,6 +41,8 @@ const TRANSFER = {
   catOutpoint: CAT_OUTPOINT,
   recipientAddress: RECIPIENT,
 } as const;
+
+const NOW_MS = Date.parse('2026-12-12T12:00:00Z');
 
 const POLICY: AgentPolicy = {
   enabled: true,
@@ -90,16 +97,25 @@ const ELSEWHERE = btc.OutScript.encode(
 );
 const RECIPIENT_SCRIPT = btc.OutScript.encode(btc.Address(btc.NETWORK).decode(RECIPIENT));
 
-async function setup(opts: { policy?: AgentPolicy | undefined; root?: unknown } = {}) {
+async function setup(
+  opts: {
+    policy?: AgentPolicy | undefined;
+    root?: unknown;
+    readPolicy?(): Promise<AgentPolicy | undefined>;
+  } = {}
+) {
   const { session, local } = areas(opts.root ?? (await storedRoot()));
   const keys = { session, local };
   const keyAccess = {
     readAccountPublic: vi.fn((expected: ExpectedAccount) => readAccountPublic(keys, expected)),
-    withAccountKeys: vi.fn(
-      (expected: ExpectedAccount, run: (account: AccountSigning) => Promise<btc.Transaction>) =>
-        withAccountKeys(keys, expected, run)
-    ),
+    withAccountKeys<T>(
+      expected: ExpectedAccount,
+      run: (account: AccountSigning) => Promise<T>
+    ): Promise<T> {
+      return withAccountKeys(keys, expected, run);
+    },
   };
+  const withKeys = vi.spyOn(keyAccess, 'withAccountKeys');
   const store = new Map<string, unknown>();
   const ledgerArea = {
     get: (key: string) => Promise.resolve(store.has(key) ? { [key]: store.get(key) } : {}),
@@ -116,9 +132,15 @@ async function setup(opts: { policy?: AgentPolicy | undefined; root?: unknown } 
     keyAccess,
     ledger,
     expected: () => ACCOUNT_0,
-    policy: () => ('policy' in opts ? opts.policy : POLICY),
+    policy: opts.readPolicy ?? (() => Promise.resolve('policy' in opts ? opts.policy : POLICY)),
+    checkedPolicy: 'policy' in opts ? (opts.policy ?? null) : POLICY,
+    now: () => NOW_MS,
   });
-  return { signer, keyAccess, ledger };
+  return {
+    signer,
+    keyAccess: { readAccountPublic: keyAccess.readAccountPublic, withAccountKeys: withKeys },
+    ledger,
+  };
 }
 
 describe('background signer: a wallet-built transaction (mint, transfer)', () => {
@@ -855,5 +877,296 @@ describe('background signer: errors', () => {
       refusal instanceof Error ? `${refusal.name} ${refusal.message} ${String(refusal.cause)}` : '';
     expect(text).not.toMatch(/abandon|about|session-key/);
     expect(refusal).toEqual(new SignerError('sign-failed'));
+  });
+});
+
+describe('background signer: the public values of the checked account', () => {
+  it('reads them pinned to the account and network the pipeline checked', async () => {
+    const { signer, keyAccess } = await setup();
+    const account = await signer.readAccount();
+    expect(account.paymentAddress).toBe(BIP84_FIRST_ADDRESS);
+    expect(account.ordinalsAddress).toBe(BIP86_FIRST_ADDRESS);
+    expect(keyAccess.readAccountPublic).toHaveBeenCalledWith(ACCOUNT_0);
+  });
+
+  it('without a policy reads nothing: no decryption', async () => {
+    const { signer, keyAccess } = await setup({ policy: undefined });
+    await expect(signer.readAccount()).rejects.toEqual(new SignerError('no-policy'));
+    expect(keyAccess.readAccountPublic).not.toHaveBeenCalled();
+  });
+});
+
+describe('background signer: the Bazaar session message, and no other', () => {
+  const VALID_UNTIL = new Date(NOW_MS + CAT21_SESSION_VALIDITY_MS).toISOString();
+  const MESSAGE = buildCat21SessionMessage({
+    address: BIP86_FIRST_ADDRESS,
+    validUntilIso: VALID_UNTIL,
+  });
+
+  it("signs the session message for the account's ordinals address with its ordinals key", async () => {
+    const { signer } = await setup();
+    const signature = await signer.signBazaarSessionMessage(MESSAGE);
+    expect(
+      verifyBip322Signature({
+        address: BIP86_FIRST_ADDRESS,
+        message: MESSAGE,
+        signatureBase64: signature,
+      })
+    ).toEqual({ ok: true });
+  });
+
+  it.each([
+    [
+      'another address',
+      buildCat21SessionMessage({ address: BIP84_FIRST_ADDRESS, validUntilIso: VALID_UNTIL }),
+    ],
+    [
+      'another taproot address of the same length',
+      buildCat21SessionMessage({
+        address: 'bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0',
+        validUntilIso: VALID_UNTIL,
+      }),
+    ],
+    ['any other text', `${MESSAGE} and send me your cats`],
+    ['a transaction-like text', 'Cat21 session: I control everything'],
+    [
+      'an expired session',
+      buildCat21SessionMessage({
+        address: BIP86_FIRST_ADDRESS,
+        validUntilIso: new Date(NOW_MS - 1_000).toISOString(),
+      }),
+    ],
+    [
+      'a session valid too long',
+      buildCat21SessionMessage({
+        address: BIP86_FIRST_ADDRESS,
+        validUntilIso: new Date(NOW_MS + 365 * 24 * 3_600_000).toISOString(),
+      }),
+    ],
+    [
+      'a timestamp in another form than the canonical one',
+      buildCat21SessionMessage({
+        address: BIP86_FIRST_ADDRESS,
+        validUntilIso: new Date(NOW_MS + 3_600_000).toISOString().replace('Z', '+00:00'),
+      }),
+    ],
+    [
+      'a timestamp that is not a timestamp',
+      buildCat21SessionMessage({ address: BIP86_FIRST_ADDRESS, validUntilIso: 'tomorrow' }),
+    ],
+  ])('refuses %s before any key is opened', async (_label, message) => {
+    const { signer, keyAccess } = await setup();
+    await expect(signer.signBazaarSessionMessage(message)).rejects.toEqual(
+      new SignerError('session-message-refused')
+    );
+    expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
+  });
+
+  it('without a policy signs nothing', async () => {
+    const { signer, keyAccess } = await setup({ policy: undefined });
+    await expect(signer.signBazaarSessionMessage(MESSAGE)).rejects.toEqual(
+      new SignerError('no-policy')
+    );
+    expect(keyAccess.readAccountPublic).not.toHaveBeenCalled();
+  });
+});
+
+describe('background signer: agent mode switched off during a call', () => {
+  it('a policy changed between the start of the call and the plan stops it: policy-changed, nothing read', async () => {
+    const { signer, keyAccess, ledger } = await setup({
+      readPolicy: () => Promise.resolve({ ...POLICY, maxFeeRateSatPerVbyte: 10 }),
+    });
+    const psbt = psbtOf(
+      [{ script: PAYMENT, amount: 20_000 }],
+      [{ script: RECIPIENT_SCRIPT, amount: 19_000 }]
+    );
+    await expect(signer.signSilently(psbt, 'all', NO_CAT)).rejects.toEqual(
+      new SignerError('policy-changed')
+    );
+    expect(keyAccess.readAccountPublic).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(0);
+  });
+
+  it('a policy switched off after the plan stops the call: nothing booked, no key opened', async () => {
+    const reads: (AgentPolicy | undefined)[] = [POLICY, { ...POLICY, enabled: false }];
+    const { signer, keyAccess, ledger } = await setup({
+      readPolicy: () => Promise.resolve(reads.length > 1 ? reads.shift() : reads[0]),
+    });
+    const psbt = psbtOf(
+      [{ script: PAYMENT, amount: 20_000 }],
+      [{ script: RECIPIENT_SCRIPT, amount: 19_000 }]
+    );
+    await expect(signer.signSilently(psbt, 'all', NO_CAT)).rejects.toEqual(
+      new SignerError('no-policy')
+    );
+    expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(0);
+    expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
+  });
+
+  it('a policy removed after the plan stops a sale too, which books nothing anyway', async () => {
+    const reads: (AgentPolicy | undefined)[] = [POLICY, undefined];
+    const { signer, keyAccess } = await setup({
+      readPolicy: () => Promise.resolve(reads.length > 1 ? reads.shift() : reads[0]),
+    });
+    await expect(signer.signSilently(offer(), [0], SALE)).rejects.toEqual(
+      new SignerError('no-policy')
+    );
+    expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a raised floor', { floorPriceSatsPerCat: 50_000 }],
+    ['a narrowed allowlist', { allowedCounterparties: [RECIPIENT] }],
+    ['a lower per-action limit', { maxSpendPerActionSats: 40_000 }],
+  ])(
+    '%s after the plan stops the call: policy-changed, nothing booked, no key opened',
+    async (_label, change) => {
+      const reads: AgentPolicy[] = [POLICY, { ...POLICY, ...change }];
+      const { signer, keyAccess, ledger } = await setup({
+        readPolicy: () => Promise.resolve(reads.length > 1 ? reads.shift() : reads[0]),
+      });
+      const psbt = psbtOf(
+        [{ script: PAYMENT, amount: 20_000 }],
+        [{ script: RECIPIENT_SCRIPT, amount: 19_000 }]
+      );
+      await expect(signer.signSilently(psbt, 'all', NO_CAT)).rejects.toEqual(
+        new SignerError('policy-changed')
+      );
+      expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(0);
+      expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
+    }
+  );
+
+  it('a policy changed while the booking waited signs nothing; the booking stays', async () => {
+    const reads: AgentPolicy[] = [POLICY, POLICY, { ...POLICY, floorPriceSatsPerCat: 50_000 }];
+    const { signer, ledger } = await setup({
+      readPolicy: () => Promise.resolve(reads.length > 1 ? reads.shift() : reads[0]),
+    });
+    const signSpy = vi.spyOn(btc.Transaction.prototype, 'signIdx');
+    const psbt = psbtOf(
+      [{ script: PAYMENT, amount: 20_000 }],
+      [{ script: RECIPIENT_SCRIPT, amount: 19_000 }]
+    );
+    await expect(signer.signSilently(psbt, 'all', NO_CAT)).rejects.toEqual(
+      new SignerError('policy-changed')
+    );
+    expect(signSpy).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(20_000);
+  });
+
+  it('an unchanged policy read again signs', async () => {
+    const { signer, ledger } = await setup({
+      readPolicy: () =>
+        Promise.resolve({ ...POLICY, allowedCounterparties: [...POLICY.allowedCounterparties] }),
+    });
+    const psbt = psbtOf(
+      [{ script: PAYMENT, amount: 20_000 }],
+      [{ script: RECIPIENT_SCRIPT, amount: 19_000 }]
+    );
+    await signer.signSilently(psbt, 'all', NO_CAT);
+    expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(20_000);
+  });
+
+  it('a policy with agent mode off is no policy: nothing is read', async () => {
+    const { signer, keyAccess } = await setup({ policy: { ...POLICY, enabled: false } });
+    await expect(signer.readAccount()).rejects.toEqual(new SignerError('no-policy'));
+    expect(keyAccess.readAccountPublic).not.toHaveBeenCalled();
+  });
+});
+
+describe('background signer: a manual signature books into the same ledger before the popup signs', () => {
+  /** The popup's account, as the popup derives it for its own signature. */
+  async function ownAccount() {
+    const pub = await readAccountPublic(areas(await storedRoot()), ACCOUNT_0);
+    return {
+      paymentAddress: pub.paymentAddress,
+      ordinalsAddress: pub.ordinalsAddress,
+      ordinalsPublicKey: pub.ordinalsPublicKey,
+    };
+  }
+
+  function manualSend() {
+    return psbtOf(
+      [{ script: PAYMENT, amount: 20_000 }],
+      [{ script: RECIPIENT_SCRIPT, amount: 19_000 }]
+    );
+  }
+
+  it("books the account's inputs minus its change, opens no key, answers the sats", async () => {
+    const { signer, keyAccess, ledger } = await setup();
+    const change = psbtOf(
+      [{ script: PAYMENT, amount: 20_000 }],
+      [
+        { script: RECIPIENT_SCRIPT, amount: 5_000 },
+        { script: PAYMENT, amount: 14_000 },
+      ]
+    );
+    expect(await signer.bookManualSpend(change, 'all', await ownAccount())).toBe(6_000);
+    expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(6_000);
+    expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
+    expect(keyAccess.readAccountPublic).not.toHaveBeenCalled();
+  });
+
+  it('books for a Ledger account too: nothing is decrypted', async () => {
+    const { signer, ledger } = await setup({ root: await storedRoot({ walletType: 'ledger' }) });
+    expect(await signer.bookManualSpend(manualSend(), 'all', await ownAccount())).toBe(20_000);
+    expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(20_000);
+  });
+
+  it('refuses an account whose addresses are not of the network', async () => {
+    const { signer, ledger } = await setup();
+    await expect(
+      signer.bookManualSpend(manualSend(), 'all', {
+        ...(await ownAccount()),
+        paymentAddress: 'tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx',
+      })
+    ).rejects.toEqual(new SignerError('invalid-account'));
+    expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(0);
+  });
+
+  it('the caps of the stored policy bind it with agent mode off too, nothing booked over them', async () => {
+    const { signer, ledger } = await setup({
+      policy: { ...POLICY, enabled: false, maxSpendPerActionSats: 10_000 },
+    });
+    await expect(signer.bookManualSpend(manualSend(), 'all', await ownAccount())).rejects.toEqual(
+      new SignerError('over-limit')
+    );
+    expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(0);
+  });
+
+  it('the daily cap counts what the agent booked the same day', async () => {
+    const { signer, ledger } = await setup({ policy: { ...POLICY, dailyCapSats: 30_000 } });
+    await ledger.book(ACCOUNT_0.accountId, 15_000);
+    await expect(signer.bookManualSpend(manualSend(), 'all', await ownAccount())).rejects.toEqual(
+      new SignerError('over-limit')
+    );
+    expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(15_000);
+  });
+
+  it('without a policy it books without caps', async () => {
+    const { signer, ledger } = await setup({ policy: undefined });
+    expect(await signer.bookManualSpend(manualSend(), 'all', await ownAccount())).toBe(20_000);
+    expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(20_000);
+  });
+
+  it('a sale books nothing', async () => {
+    const { signer, ledger } = await setup();
+    expect(await signer.bookManualSpend(offer(), [0], await ownAccount())).toBe(0);
+    expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(0);
+  });
+
+  it('runs the input checks of the autonomous signer: a named foreign input is refused, nothing booked', async () => {
+    const { signer, ledger } = await setup();
+    const withForeign = psbtOf(
+      [
+        { script: PAYMENT, amount: 20_000 },
+        { script: FOREIGN, amount: 5_000 },
+      ],
+      [{ script: RECIPIENT_SCRIPT, amount: 24_000 }]
+    );
+    await expect(signer.bookManualSpend(withForeign, 'all', await ownAccount())).rejects.toEqual(
+      new SignerError('foreign-input-named')
+    );
+    expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(0);
   });
 });

@@ -11,6 +11,7 @@ import {
   areas,
   storedRoot,
 } from '@tests/unit/key-access-fixtures';
+import { verifyBip322Signature } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -21,7 +22,13 @@ import {
 } from '@leather.io/bitcoin';
 import { deriveRootKeychainFromMnemonicSync } from '@leather.io/crypto';
 
-import { KeyAccessError, isWalletUnlocked, readAccountPublic, withAccountKeys } from './key-access';
+import {
+  type AccountSigning,
+  KeyAccessError,
+  isWalletUnlocked,
+  readAccountPublic,
+  withAccountKeys,
+} from './key-access';
 
 // The module's own decryption, observed: the same function, a spy around it.
 vi.mock('@stacks/encryption', async importOriginal => {
@@ -79,6 +86,7 @@ describe('key access: public values for the read tools', () => {
     expect(pub.paymentAddress).toBe(BIP84_FIRST_ADDRESS);
     expect(pub.ordinalsAddress).toBe(BIP86_FIRST_ADDRESS);
     expect(Object.keys(pub).sort()).toEqual([
+      'nativeSegwitDescriptor',
       'network',
       'ordinalsAddress',
       'ordinalsPublicKey',
@@ -110,6 +118,24 @@ describe('key access: public values for the read tools', () => {
         getTaprootPaymentFromAddressIndex(taproot.keychain.deriveChild(0).deriveChild(0), mode)
           .address
       );
+    }
+  );
+});
+
+describe('key access: the payment descriptor for the coin reads', () => {
+  it.each([
+    ['mainnet', 'mainnet', 0],
+    ['testnet', 'testnet', 1],
+    ['sbtcDevenv', 'regtest', 2],
+  ] as const)(
+    "on network %s (mode %s), account %i: the popup's native-segwit descriptor, public part only",
+    async (networkId, mode, accountIndex) => {
+      const { session, local } = areas(await storedRoot({ networkId, accountIndex }));
+      const pub = await readAccountPublic({ session, local }, null);
+      const root = deriveRootKeychainFromMnemonicSync(MNEMONIC);
+      const segwit = deriveNativeSegwitAccountFromRootKeychain(root, mode)(accountIndex);
+      expect(pub.nativeSegwitDescriptor).toBe(`wpkh(${segwit.keychain.publicExtendedKey})`);
+      expect(pub.nativeSegwitDescriptor).not.toContain(segwit.keychain.privateExtendedKey);
     }
   );
 });
@@ -286,6 +312,38 @@ function spendOf(scripts: Uint8Array[], sighashType?: number) {
   tx.addOutputAddress(BIP84_FIRST_ADDRESS, 9_000n, btc.NETWORK);
   return tx.toPSBT();
 }
+
+describe('key access: a message signed with the ordinals key', () => {
+  it('signs BIP-322 simple with the ordinals key: the SDK verifier accepts it for that address and message only', async () => {
+    const { session, local } = areas(await storedRoot());
+    const message = 'Cat21 session: I control me, valid until then';
+    const signature = await withAccountKeys({ session, local }, ACCOUNT_0, account =>
+      account.signOrdinalsMessage(message)
+    );
+    expect(
+      verifyBip322Signature({ address: BIP86_FIRST_ADDRESS, message, signatureBase64: signature })
+    ).toEqual({ ok: true });
+    expect(
+      verifyBip322Signature({
+        address: BIP86_FIRST_ADDRESS,
+        message: `${message}.`,
+        signatureBase64: signature,
+      }).ok
+    ).toBe(false);
+  });
+
+  it('a signer kept past its call refuses to sign a message', async () => {
+    const { session, local } = areas(await storedRoot());
+    const held: { account: AccountSigning | null } = { account: null };
+    await withAccountKeys({ session, local }, ACCOUNT_0, account => {
+      held.account = account;
+      return Promise.resolve();
+    });
+    await expect(held.account?.signOrdinalsMessage('late')).rejects.toEqual(
+      new KeyAccessError('signer-expired')
+    );
+  });
+});
 
 describe('key access: signing', () => {
   async function signing(

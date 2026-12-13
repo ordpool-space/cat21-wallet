@@ -1,0 +1,219 @@
+/**
+ * One autonomous agent call, run in the service worker with no window (B-31,
+ * plan "The background runs the agent, without a popup"). The relay hands
+ * every NMH request that declares `mode: 'autonomous'` here; a manual request
+ * keeps its confirm dialog in the popup.
+ *
+ * Per call, in this order:
+ *   1. the payload has the declared action's shape (`declaredCat21Intent`),
+ *      else `intent-shape-invalid`, as the popup answers;
+ *   2. the wallet is unlocked (only the existence of the session key is
+ *      checked), else `agent-disabled: wallet-locked`;
+ *   3. the stored wallet state names the active account, its network and a
+ *      policy with agent mode on (`decodeAgentPolicy`), else
+ *      `agent-disabled`. Nothing is decrypted before this point;
+ *   4. the account's public values, pinned to that account and network
+ *      (`readAccount`, one decryption that hands out public values only), and
+ *      the day's spend from the ledger;
+ *   5. the cat the intent names, from cat21-ord (transfer, listing, accept,
+ *      buy);
+ *   6. `Cat21RpcService` on the `mcp-nmh` transport: the SDK gate, the mode
+ *      resolver with the caps, the build, then the background signer, which
+ *      books the spend in the ledger before it signs, and the broadcast.
+ *
+ * Everything the call reads lives in this call only: no account, key or
+ * snapshot is kept between calls.
+ */
+import type { AgentPolicy, CoreFundingUtxo } from 'ordpool-sdk/core';
+
+import type { NetworkConfiguration } from '@leather.io/models';
+import type { OrdCat21 } from '@leather.io/services';
+
+import { stripCat21Prefix, toNetworkLabel } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
+import { declaredCat21Intent } from '@app/pages/cat21-confirm/declared-cat21-intent';
+import { resolveCatFundingUtxo } from '@app/pages/cat21-confirm/resolve-cat-funding-utxo';
+
+import { evaluateCat21Caps } from './agent-policy-deps';
+import { type AccountPublic, type ExpectedAccount, SignerError } from './background-signer';
+import { validateBuyOfferPsbtWithSdk } from './builders/validate-buy-offer-psbt';
+import { type Cat21RpcDeps, Cat21RpcService } from './cat21-rpc.service';
+import { storedAgentAccount } from './decode-agent-policy';
+import type { Cat21ActionKind } from './popup-bridge';
+import type { Cat21Intent, Cat21RpcDenyReason, Cat21RpcResult, SignPurpose } from './types';
+
+/** The signer one call uses, pinned to the account and policy it checked. */
+interface AgentCallSigner {
+  readAccount(): Promise<AccountPublic>;
+  signSilently(
+    psbt: Uint8Array,
+    inputIndexes: 'all' | number[],
+    purpose: SignPurpose
+  ): ReturnType<Cat21RpcDeps['signSilently']>;
+  signBuyOfferInputs(psbt: Uint8Array, inputIndexes: number[]): Promise<Uint8Array>;
+  signBazaarSessionMessage(message: string): Promise<string>;
+}
+
+export interface AgentCallWires {
+  /** Whether `chrome.storage.session` holds the session key; its value is not read. */
+  isUnlocked(): Promise<boolean>;
+  /** The stored redux root (`persist:root`), as redux-persist stores it. */
+  readRoot(): Promise<unknown>;
+  /**
+   * The background signer for this call's account; `readPolicy` reads the
+   * account's stored policy fresh, and the signer refuses unless it equals
+   * `checkedPolicy`, the policy the caps checked at the call's start.
+   */
+  signerFor(
+    expected: ExpectedAccount,
+    readPolicy: () => Promise<AgentPolicy | undefined>,
+    checkedPolicy: AgentPolicy
+  ): AgentCallSigner;
+  /** The account's booked spend today (`SpendLedger.spentToday`). */
+  spentToday(accountId: string): Promise<number>;
+  /** cat21-ord's `/cat/<id>`. */
+  fetchCat(catId: string): Promise<OrdCat21>;
+  /** The `available` bucket (no cat, no asset) of the native-segwit descriptor. */
+  availableUtxos(fingerprint: string, nativeSegwitDescriptor: string): Promise<CoreFundingUtxo[]>;
+  contentPorts(): Pick<Cat21RpcDeps, 'classifyOutpoint' | 'catUtxoContent'>;
+  /** The broadcast to the network's bitcoin API. */
+  broadcaster(network: NetworkConfiguration): Cat21RpcDeps['broadcast'];
+  /** The bid post, its session signed by `signBip322`. */
+  bidPoster(signBip322: (message: string) => Promise<string>): Cat21RpcDeps['postBid'];
+}
+
+/** The mutating NMH request types and the action each declares. */
+const ACTION_OF_TYPE: Record<string, Cat21ActionKind> = {
+  cat21_mint: 'mint',
+  cat21_transfer: 'transfer',
+  cat21_create_offer: 'create_offer',
+  cat21_accept_offer: 'accept_offer',
+  cat21_buy: 'buy',
+};
+
+function denied(reason: Cat21RpcDenyReason, detail: string): Cat21RpcResult {
+  return { ok: false, value: { reason, detail } };
+}
+
+/** The cat id an intent acts on, or null for a mint. */
+function catIdOf(intent: Cat21Intent): string | null {
+  if ('expectedCatId' in intent) return intent.expectedCatId;
+  if ('catId' in intent) return intent.catId;
+  return null;
+}
+
+export async function runAutonomousCat21Call(
+  request: { type: string; payload: Cat21Intent },
+  wires: AgentCallWires
+): Promise<Cat21RpcResult> {
+  const kind = Object.hasOwn(ACTION_OF_TYPE, request.type) ? ACTION_OF_TYPE[request.type] : null;
+  const declared = kind ? declaredCat21Intent(kind, request.payload) : null;
+  if (!kind || !declared) {
+    return denied(
+      'intent-shape-invalid',
+      `declared-action-mismatch: the payload is not a ${kind ?? 'known'} intent`
+    );
+  }
+  if (declared.intent.mode !== 'autonomous') {
+    return denied('intent-shape-invalid', 'not-autonomous: the background runs autonomous calls');
+  }
+  if (!(await wires.isUnlocked())) return denied('agent-disabled', 'wallet-locked');
+
+  const root = await wires.readRoot();
+  const stored = storedAgentAccount(root, () => wires.readRoot());
+  if (!stored) return denied('agent-disabled', 'no-active-account');
+  const { expected, policy } = stored;
+  if (!policy || !policy.enabled) return denied('agent-disabled', 'agent mode is off');
+  const signer = wires.signerFor(expected, stored.readPolicy, policy);
+  let account: AccountPublic;
+  let spentTodaySats: number;
+  try {
+    account = await signer.readAccount();
+    spentTodaySats = await wires.spentToday(expected.accountId);
+  } catch (err) {
+    if (err instanceof SignerError && err.reason === 'locked') {
+      return denied('agent-disabled', 'wallet-locked');
+    }
+    return denied(
+      'intent-invariant-violated',
+      `account-read-failed: ${err instanceof SignerError ? err.reason : 'spend-ledger'}`
+    );
+  }
+
+  const networkLabel = toNetworkLabel(account.network);
+  const catId = catIdOf(declared.intent);
+  const cat =
+    catId === null
+      ? null
+      : await wires.fetchCat(catId).then(
+          found => ({ found }),
+          (error: unknown) => ({ error })
+        );
+  const [fingerprint] = expected.accountId.split(':');
+
+  const deps: Cat21RpcDeps = {
+    getAccountContext: () => ({
+      paymentAddress: account.paymentAddress,
+      paymentPublicKey: account.paymentPublicKey,
+      ordinalsAddress: account.ordinalsAddress,
+      ordinalsPublicKey: account.ordinalsPublicKey,
+      network: networkLabel,
+      allowedOperations: stripCat21Prefix(policy.allowedOperations),
+    }),
+    agentMode: { enabled: policy.enabled },
+    evaluateAgentPolicy: (intent, resolved) =>
+      evaluateCat21Caps(
+        {
+          policy,
+          spentToday: () => spentTodaySats,
+          ownAddresses: [account.paymentAddress, account.ordinalsAddress],
+        },
+        intent,
+        resolved
+      ),
+    spendableUtxos: async () => {
+      try {
+        return await wires.availableUtxos(fingerprint, account.nativeSegwitDescriptor);
+      } catch (err) {
+        throw new Error(`funding-read-failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+    ...wires.contentPorts(),
+    resolveCatUtxo: requested => {
+      if (cat === null || requested !== catId) {
+        throw new Error(
+          `catId mismatch: call names ${catId ?? '<none>'}, service asked for ${requested}`
+        );
+      }
+      if ('error' in cat) throw cat.error;
+      return resolveCatFundingUtxo(cat.found, networkLabel);
+    },
+    // A listing in autonomous mode is published by the agent; the service
+    // asks for this consent only in manual mode, which runs in the popup.
+    confirmListingPublication: () =>
+      Promise.reject(new Error('manual confirmation runs in the popup')),
+    validateBuyOfferPsbt: args => validateBuyOfferPsbtWithSdk(args),
+    signWithConfirmation: () => Promise.reject(new Error('manual signing runs in the popup')),
+    signSilently: (psbt, inputIndexes, purpose) => signer.signSilently(psbt, inputIndexes, purpose),
+    signBuyOfferInputs: (psbt, inputIndexes) => signer.signBuyOfferInputs(psbt, inputIndexes),
+    postBid: wires.bidPoster(message => signer.signBazaarSessionMessage(message)),
+    broadcast: wires.broadcaster(stored.networkConfiguration),
+  };
+
+  const service = new Cat21RpcService(deps);
+  switch (declared.kind) {
+    case 'mint':
+      return service.mint(declared.intent, 'mcp-nmh');
+    case 'transfer':
+      return service.transfer(declared.intent, 'mcp-nmh');
+    case 'create_offer':
+      return service.createOffer(declared.intent, 'mcp-nmh');
+    case 'accept_offer':
+      return service.acceptOffer(declared.intent, 'mcp-nmh');
+    case 'buy':
+      return service.buy(declared.intent, 'mcp-nmh');
+    default: {
+      const exhaustive: never = declared;
+      return exhaustive;
+    }
+  }
+}

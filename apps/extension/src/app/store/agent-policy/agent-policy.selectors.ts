@@ -4,7 +4,7 @@ import type { RootState } from '@app/store';
 
 /**
  * Selectors for the per-account agent-policy state. Each selector takes
- * the accountId / dayKey it cares about; we don't bake "active account"
+ * the accountId it cares about; we don't bake "active account"
  * resolution into the selector itself because the dispatcher (background-
  * side) doesn't go through the React `useActiveAccount` hook chain.
  *
@@ -24,23 +24,6 @@ export function selectAgentPolicyForAccount(
   accountId: string
 ): AgentPolicy | undefined {
   return state.agentPolicy.policies[accountId];
-}
-
-/**
- * Return the sats spent today for (account, dayKey). The consumer hands
- * us the day-key it considers "today" (typically `YYYY-MM-DD` in the
- * wallet's local timezone, computed fresh by `Date`). If the stored
- * entry's day-key doesn't match (yesterday's rollover), return 0: the
- * stale entry is harmless and will be overwritten on the next spend.
- */
-export function selectSpentTodayForAccount(
-  state: RootState,
-  accountId: string,
-  dayKey: string
-): number {
-  const entry = state.agentPolicy.spentToday[accountId];
-  if (!entry || entry.dayKey !== dayKey) return 0;
-  return entry.sats;
 }
 
 /**

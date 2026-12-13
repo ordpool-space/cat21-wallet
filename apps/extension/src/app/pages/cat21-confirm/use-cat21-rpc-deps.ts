@@ -4,25 +4,16 @@ import { useStore } from 'react-redux';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import { useQuery } from '@tanstack/react-query';
-import {
-  type CoreFundingUtxo,
-  type UtxoClassification,
-  inspectCatUtxoViaOrd,
-  classifyOutpoint as sdkClassifyOutpoint,
-} from 'ordpool-sdk/core';
+import { type CoreFundingUtxo } from 'ordpool-sdk/core';
 
-import {
-  getCat21OrdApiClient,
-  getCat21OrdBasePath,
-  getOrdpoolOrdBasePath,
-} from '@leather.io/services';
+import { getCat21OrdApiClient } from '@leather.io/services';
 
-import { postBidToCat21Bazaar } from '@app/common/cat21-bazaar/cat21-bazaar-client';
-import { clearCat21Session, getOrCreateCat21Session } from '@app/common/cat21-bazaar/cat21-session';
+import { askCat21Spend, bookOrRefuse } from '@shared/cat21-spend-messages';
+
 import { useCat21SessionSigner } from '@app/common/cat21-bazaar/use-cat21-session-signer';
 import { useBitcoinClient } from '@app/query/bitcoin/clients/bitcoin-client';
 import { useCurrentNativeSegwitUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
-import { type RootState, useAppDispatch } from '@app/store';
+import { type RootState } from '@app/store';
 import { useCurrentAccountId } from '@app/store/accounts/account';
 import {
   useAddTapInternalKeysIfMissing,
@@ -36,19 +27,13 @@ import {
 import { useCurrentAccountTaprootPayer } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
 import { accountIdToSliceKey } from '@app/store/agent-policy/agent-policy.hooks';
 import { selectAgentPolicyForAccount } from '@app/store/agent-policy/agent-policy.selectors';
-import { incrementSpentToday } from '@app/store/agent-policy/agent-policy.slice';
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 import { makeAgentPolicyDeps } from '@background/cat21/agent-policy-deps';
 import { validateBuyOfferPsbtWithSdk } from '@background/cat21/builders/validate-buy-offer-psbt';
+import { ordContentPorts, postBidWithSession } from '@background/cat21/cat21-deps-io';
 import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 
-import {
-  broadcastViaBitcoinApi,
-  classifyOutpointVerdict,
-  stripCat21Prefix,
-  toBidNetwork,
-  toNetworkLabel,
-} from './cat21-rpc-deps.helper';
+import { broadcastViaBitcoinApi, stripCat21Prefix, toNetworkLabel } from './cat21-rpc-deps.helper';
 import { finalizeRemainingInputs } from './finalize-remaining-inputs';
 import { resolveCatFundingUtxo } from './resolve-cat-funding-utxo';
 
@@ -62,10 +47,11 @@ import { resolveCatFundingUtxo } from './resolve-cat-funding-utxo';
  *   - `getAccountContext()`: current account's native-segwit address
  *     (index 0) and the active network's mainnet/testnet flag
  *   - `agentMode.enabled`: reads the per-account policy from the store
- *   - `evaluateAgentPolicy(intent)`: `makeAgentPolicyDeps` factory from
- *     iter 10
- *   - `recordSpend(sats)`: dispatches `incrementSpentToday` so the
- *     daily cap survives across messages
+ *   - `evaluateAgentPolicy(intent)`: `makeAgentPolicyDeps` factory, the
+ *     day's spend from the service worker's spend ledger
+ *   - every signer books what it is about to spend in that ledger first
+ *     (`bookBeforeSigning`), the one counter of manual and autonomous
+ *     actions
  *   - `validateBuyOfferPsbt(args)`: pure SDK call; the deps arg shape
  *     mirrors the SDK input one-to-one, only the network string ↔ enum
  *     translation is local
@@ -111,7 +97,6 @@ import { resolveCatFundingUtxo } from './resolve-cat-funding-utxo';
  */
 export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
   const store = useStore<RootState>();
-  const dispatch = useAppDispatch();
   const currentAccount = useCurrentAccountId();
   const paymentAddress = useNativeSegwitAccountIndexAddressIndexZero(currentAccount);
   // Ordinals (taproot) address: where a bought cat lands (buy flow).
@@ -168,6 +153,23 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
   const addMissingTapInternalKeys = useAddTapInternalKeysIfMissing();
   const getAssumedSigningConfig = useGetAssumedZeroIndexSigningConfig();
   const cat21OrdClient = getCat21OrdApiClient();
+  // The account's spend booked today in the spend ledger, for the caps check
+  // (`spentToday` below). Held in a ref so the deps object stays stable.
+  const spentTodayQuery = useQuery({
+    queryKey: ['cat21-spent-today', accountKey],
+    queryFn: async () => {
+      const reply = await askCat21Spend(message => chrome.runtime.sendMessage(message), {
+        source: 'cat21-spend',
+        kind: 'spent-today',
+        accountId: accountKey,
+      });
+      if (!reply.ok) throw new Error(`spend-ledger-refused: ${reply.reason}`);
+      return reply.sats;
+    },
+    staleTime: 0,
+  });
+  const spentTodayRef = useRef(spentTodayQuery.data);
+  spentTodayRef.current = spentTodayQuery.data;
   const catQuery = useQuery({
     queryKey: ['cat21-ord-cat', catIdHint],
     queryFn: () => cat21OrdClient.fetchCat21(catIdHint as string),
@@ -176,17 +178,38 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
   });
 
   return useMemo<Cat21RpcDeps>(() => {
+    const contentPorts = ordContentPorts();
     const agentPolicy = makeAgentPolicyDeps({
       getState: () => store.getState(),
-      dispatch: action => {
-        // The deps factory's dispatch type is narrow on
-        // incrementSpentToday; runtime is plain redux dispatch.
-        dispatch(action);
-      },
       accountId: accountKey,
-      dayKeyFn: () => new Date().toISOString().slice(0, 10),
+      // The day's spend from the spend ledger, read when the dialog opened; a
+      // dialog whose read has not answered refuses rather than count from 0.
+      // The booking before signing checks the limits again, in one step.
+      spentToday: () => {
+        const sats = spentTodayRef.current;
+        if (sats === undefined) throw new Error('spend-ledger-not-read');
+        return sats;
+      },
       getOwnAddresses: () => [paymentAddress ?? '', ordinalsAddress],
     });
+
+    // Books what the signature is about to spend in the service worker's
+    // spend ledger, the counter of the agent too, before anything is signed;
+    // a refusal (over a limit, a foreign input named) stops the signature.
+    async function bookBeforeSigning(psbt: Uint8Array, inputIndexes: 'all' | number[]) {
+      await bookOrRefuse(message => chrome.runtime.sendMessage(message), {
+        source: 'cat21-spend',
+        kind: 'book-manual',
+        accountId: accountKey,
+        psbtHex: hex.encode(psbt),
+        inputIndexes,
+        account: {
+          paymentAddress: paymentAddress ?? '',
+          ordinalsAddress,
+          ordinalsPublicKey,
+        },
+      });
+    }
 
     return {
       // ---- Real wires ----
@@ -203,15 +226,6 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
       },
       agentMode: agentPolicy.agentMode,
       evaluateAgentPolicy: agentPolicy.evaluateAgentPolicy,
-      recordSpend: sats => {
-        dispatch(
-          incrementSpentToday({
-            accountId: accountKey,
-            sats,
-            dayKey: new Date().toISOString().slice(0, 10),
-          })
-        );
-      },
       // The SDK validator behind the wallet's network and payment-address
       // translation, one function the seam specs call too.
       validateBuyOfferPsbt: validateBuyOfferPsbtWithSdk,
@@ -235,31 +249,10 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
         const utxos = await readFreshUtxosRef.current();
         return utxos.available.map(u => ({ txid: u.txid, vout: u.vout, value: u.value }));
       },
-      // Four-class funding-safety scan, the last line of defence in autonomous
-      // mode (no confirmation dialog). The SDK's `classifyOutpoint` merges the
-      // full ord (inscriptions + runes + rare sats) and cat21-ord (cats); a
-      // non-2xx from either REJECTS (the core then never auto-picks the coin).
-      // The clean/has-assets/reject-on-unindexed decision is `classifyOutpoint-
-      // Verdict` (unit-tested at the boundary). Do NOT catch-and-return-clean.
-      classifyOutpoint: async (outpoint: string): Promise<UtxoClassification> =>
-        classifyOutpointVerdict(
-          outpoint,
-          await sdkClassifyOutpoint(outpoint, {
-            ordApiUrl: getOrdpoolOrdBasePath(),
-            cat21OrdApiUrl: getCat21OrdBasePath(),
-          })
-        ),
-      // What sits on a cat UTXO, from the same two indexes: every cat and ord
-      // inscription with its satpoint, and the runes. The SDK refuses to move
-      // a coin with anything on another sat than the cat; a failed read
-      // rejects and is refused as unknown content, never read as "only the cat".
-      catUtxoContent: {
-        inspectCatUtxo: (outpoint: string) =>
-          inspectCatUtxoViaOrd(outpoint, {
-            ordApiUrl: getOrdpoolOrdBasePath(),
-            cat21OrdApiUrl: getCat21OrdBasePath(),
-          }),
-      },
+      // The four-class funding-safety scan and the cat UTXO content read,
+      // shared with the background's agent calls (`ordContentPorts`).
+      classifyOutpoint: contentPorts.classifyOutpoint,
+      catUtxoContent: contentPorts.catUtxoContent,
       // Synchronous answer from the React-Query cache populated by the
       // hook above. The hook-state guards run here; the OrdCat21 →
       // Cat21TransferCatInput mapping (address, value PRESERVE, satpoint
@@ -300,9 +293,10 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
       // doesn't show an extra prompt and `signSilently` doesn't need
       // to skip one. The mode-resolver still gates which one the
       // service picks: the popup transport forces `'manual'`, so
-      // `signSilently` is effectively unreachable from Path 2 today.
-      // Path 3 (NMH-driven autonomous) is the genuine `signSilently`
-      // caller and lands later via the background NMH listener.
+      // `signSilently` here serves only a stashed autonomous request the
+      // popup auto-confirms; the agent's autonomous calls over the NMH port
+      // run in the background (`runAutonomousCat21Call`) with its own signer.
+      // Every signer here books first (`bookBeforeSigning`).
       //
       // `inputIndexes === 'all'` is signalled to `useSignBitcoinTx` as
       // `undefined` (its convention for "sign every input"); a numeric
@@ -310,6 +304,7 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
       // assembles witness data into the tx; `hex` + `weight` go to
       // the service for submission.
       signWithConfirmation: async (psbt, _intent, inputIndexes) => {
+        await bookBeforeSigning(psbt, inputIndexes);
         const inputsToSign = inputIndexes === 'all' ? undefined : inputIndexes;
         const tx = btc.Transaction.fromPSBT(psbt);
         addMissingTapInternalKeys(tx, getAssumedSigningConfig(psbt, inputsToSign));
@@ -318,6 +313,7 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
         return { hex: signedTx.hex, weight: signedTx.weight };
       },
       signSilently: async (psbt, inputIndexes) => {
+        await bookBeforeSigning(psbt, inputIndexes);
         const inputsToSign = inputIndexes === 'all' ? undefined : inputIndexes;
         const tx = btc.Transaction.fromPSBT(psbt);
         addMissingTapInternalKeys(tx, getAssumedSigningConfig(psbt, inputsToSign));
@@ -332,46 +328,14 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
       // buyer's partial signatures; the seller loads it, signs input 0,
       // finalises, broadcasts.
       signBuyOfferInputs: async (psbt, inputIndexes) => {
+        await bookBeforeSigning(psbt, inputIndexes);
         const signedTx = await signBitcoinTx(psbt, inputIndexes);
         return signedTx.toPSBT();
       },
-      // Session-authenticated bid POST to the Bazaar. The SIGHASH_ALL sigs
-      // commit the funds (the backend verifies them cryptographically), and a
-      // session token proves control of the buyer's ordinals address so the
-      // bid can only be filed under an address this wallet owns. Translates the
-      // wallet's coarse network label to the bid DTO's enum via `toBidNetwork`
-      // (mainnet⇒mainnet, regtest⇒regtest, any other⇒testnet3), so a regtest
-      // bid matches a BACKEND_NETWORK=regtest backend. Throws on rejection so
-      // the service's try/catch maps it to a typed 'broadcast-failed' denial.
-      postBid: async postArgs => {
-        const request = {
-          network: toBidNetwork(postArgs.network),
-          catTxid: postArgs.catTxid,
-          catVout: postArgs.catVout,
-          cats: postArgs.cats,
-          headlineCatNumber: postArgs.headlineCatNumber,
-          bidSats: postArgs.bidSats,
-          buyerOrdinalsAddress: postArgs.buyerOrdinalsAddress,
-          buyerPaymentAddress: postArgs.buyerPaymentAddress,
-          sellerPaymentAddress: postArgs.sellerPaymentAddress,
-          psbtBase64: postArgs.psbtBase64,
-        };
-        const address = postArgs.buyerOrdinalsAddress;
-        let headers = await getOrCreateCat21Session({ address, signBip322: signBip322Ref.current });
-        let result = await postBidToCat21Bazaar({ request, headers });
-        // A cached token the backend rejects (expired, rotated): clear it, sign
-        // a fresh one once, retry. Same recovery the listing flow uses.
-        if (!result.ok && result.error.code === 'session-rejected') {
-          clearCat21Session(address);
-          headers = await getOrCreateCat21Session({ address, signBip322: signBip322Ref.current });
-          result = await postBidToCat21Bazaar({ request, headers });
-        }
-        if (!result.ok) {
-          throw new Error(
-            result.error.detail ? `${result.error.code}: ${result.error.detail}` : result.error.code
-          );
-        }
-      },
+      // Session-authenticated bid POST to the Bazaar (`postBidWithSession`),
+      // shared with the background's agent calls. The session is signed with
+      // the latest signer off the ref when the post actually runs.
+      postBid: postBidWithSession({ signBip322: message => signBip322Ref.current(message) }),
     };
     // tanstack-query returns a fresh result object on every render even
     // when the data didn't change. Depend on the load-bearing fields
@@ -379,7 +343,6 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
     // doesn't rebuild the deps and re-create the agent-policy gate.
   }, [
     store,
-    dispatch,
     paymentAddress,
     paymentPublicKey,
     ordinalsAddress,

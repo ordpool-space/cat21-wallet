@@ -1,13 +1,7 @@
 import type { AgentPolicy } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
-import {
-  agentPolicySlice,
-  clearPolicyForAccount,
-  incrementSpentToday,
-  resetSpentTodayForAccount,
-  setPolicyForAccount,
-} from './agent-policy.slice';
+import { agentPolicySlice, clearPolicyForAccount, setPolicyForAccount } from './agent-policy.slice';
 
 const reducer = agentPolicySlice.reducer;
 
@@ -66,10 +60,8 @@ describe('agentPolicySlice', () => {
         undefined,
         setPolicyForAccount({ accountId: 'acct-a', policy: policy() })
       );
-      state = reducer(
-        state,
-        incrementSpentToday({ accountId: 'acct-a', sats: 5_000, dayKey: '2026-06-17' })
-      );
+      // A stored total, as the ledger's one-time carry-over reads it.
+      state = { ...state, spentToday: { 'acct-a': { sats: 5_000, dayKey: '2026-06-17' } } };
       state = reducer(state, clearPolicyForAccount({ accountId: 'acct-a' }));
       expect(state.policies['acct-a']).toBeUndefined();
       expect(state.spentToday['acct-a']).toBeUndefined();
@@ -87,69 +79,6 @@ describe('agentPolicySlice', () => {
       state = reducer(state, clearPolicyForAccount({ accountId: 'acct-a' }));
       expect(state.policies['acct-a']).toBeUndefined();
       expect(state.policies['acct-b']?.dailyCapSats).toBe(7);
-    });
-  });
-
-  describe('incrementSpentToday', () => {
-    it('initialises the entry on first call', () => {
-      const next = reducer(
-        undefined,
-        incrementSpentToday({ accountId: 'acct-a', sats: 5_000, dayKey: '2026-06-17' })
-      );
-      expect(next.spentToday['acct-a']).toEqual({ sats: 5_000, dayKey: '2026-06-17' });
-    });
-
-    it('adds to the running total when the dayKey matches', () => {
-      let state = reducer(
-        undefined,
-        incrementSpentToday({ accountId: 'acct-a', sats: 5_000, dayKey: '2026-06-17' })
-      );
-      state = reducer(
-        state,
-        incrementSpentToday({ accountId: 'acct-a', sats: 3_000, dayKey: '2026-06-17' })
-      );
-      expect(state.spentToday['acct-a']).toEqual({ sats: 8_000, dayKey: '2026-06-17' });
-    });
-
-    it('resets the total when the dayKey changes (yesterday rollover)', () => {
-      let state = reducer(
-        undefined,
-        incrementSpentToday({ accountId: 'acct-a', sats: 90_000, dayKey: '2026-06-17' })
-      );
-      state = reducer(
-        state,
-        incrementSpentToday({ accountId: 'acct-a', sats: 1_000, dayKey: '2026-06-18' })
-      );
-      expect(state.spentToday['acct-a']).toEqual({ sats: 1_000, dayKey: '2026-06-18' });
-    });
-
-    it('tracks accounts independently', () => {
-      let state = reducer(
-        undefined,
-        incrementSpentToday({ accountId: 'acct-a', sats: 5_000, dayKey: '2026-06-17' })
-      );
-      state = reducer(
-        state,
-        incrementSpentToday({ accountId: 'acct-b', sats: 9_000, dayKey: '2026-06-17' })
-      );
-      expect(state.spentToday['acct-a']?.sats).toBe(5_000);
-      expect(state.spentToday['acct-b']?.sats).toBe(9_000);
-    });
-  });
-
-  describe('resetSpentTodayForAccount', () => {
-    it('removes the spentToday entry without touching the policy', () => {
-      let state = reducer(
-        undefined,
-        setPolicyForAccount({ accountId: 'acct-a', policy: policy({ dailyCapSats: 100_000 }) })
-      );
-      state = reducer(
-        state,
-        incrementSpentToday({ accountId: 'acct-a', sats: 5_000, dayKey: '2026-06-17' })
-      );
-      state = reducer(state, resetSpentTodayForAccount({ accountId: 'acct-a' }));
-      expect(state.spentToday['acct-a']).toBeUndefined();
-      expect(state.policies['acct-a']?.dailyCapSats).toBe(100_000);
     });
   });
 });

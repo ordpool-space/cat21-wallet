@@ -1,0 +1,396 @@
+import { hex } from '@scure/base';
+import * as btc from '@scure/btc-signer';
+import { decryptMnemonic } from '@stacks/encryption';
+import {
+  BIP84_FIRST_ADDRESS,
+  BIP84_SECOND_ADDRESS,
+  BIP86_FIRST_ADDRESS,
+  FINGERPRINT,
+  areas,
+  storedRoot,
+} from '@tests/unit/key-access-fixtures';
+import {
+  type AgentPolicy,
+  BroadcastOutcomeUnknownError,
+  type CatUtxoContent,
+} from 'ordpool-sdk/core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { OrdCat21 } from '@leather.io/services';
+
+import { type AgentCallWires, runAutonomousCat21Call } from './background-agent-call';
+import { type ExpectedAccount, createBackgroundSigner, keyAccessOn } from './background-signer';
+import type { Cat21RpcDeps } from './cat21-rpc.service';
+import { createSpendLedger } from './spend-ledger';
+import type { Cat21Intent } from './types';
+
+// The decryption key access runs, observed: the same function, a spy around it.
+vi.mock('@stacks/encryption', async importOriginal => {
+  const actual = await importOriginal<typeof import('@stacks/encryption')>();
+  return { ...actual, decryptMnemonic: vi.fn(actual.decryptMnemonic) };
+});
+
+afterEach(() => {
+  vi.mocked(decryptMnemonic).mockClear();
+});
+
+const ACCOUNT_ID = `${FINGERPRINT}:0`;
+const PAYMENT = btc.OutScript.encode(btc.Address(btc.NETWORK).decode(BIP84_FIRST_ADDRESS));
+const CAT_TXID = 'bb'.repeat(32);
+const CAT_ID = `${CAT_TXID}i0`;
+const FUNDING = { txid: 'aa'.repeat(32), vout: 1, value: 100_000 };
+const POLICY: AgentPolicy = {
+  enabled: true,
+  maxSpendPerActionSats: 100_000,
+  dailyCapSats: 500_000,
+  maxFeeRateSatPerVbyte: 50,
+  floorPriceSatsPerCat: 1_000,
+  allowedCounterparties: [],
+};
+
+/** cat21-ord's record of a cat on the account's ordinals address, a 546-sat coin. */
+const CAT: OrdCat21 = {
+  id: CAT_ID,
+  number: 7,
+  satpoint: `${CAT_TXID}:0:0`,
+  address: BIP86_FIRST_ADDRESS,
+  content_type: null,
+  height: 1,
+  fee: 1,
+  weight: 1,
+  value: 546,
+  block_hash: null,
+  timestamp: 0,
+};
+
+function onlyTheCat(outpoint: string): CatUtxoContent {
+  return {
+    indexed: true,
+    assets: [{ kind: 'cat', id: CAT_ID, number: 7, satpoint: `${outpoint}:0`, sat: 5_000 }],
+    runeNames: [],
+  };
+}
+
+async function harness(
+  opts: {
+    policy?: unknown;
+    unlocked?: boolean;
+    root?: Record<string, unknown>;
+    broadcastOutcomeUnknown?: boolean;
+    cat?: OrdCat21;
+  } = {}
+) {
+  const base = opts.root ?? (await storedRoot());
+  const root = {
+    ...base,
+    agentPolicy: {
+      policies: { [ACCOUNT_ID]: 'policy' in opts ? opts.policy : POLICY },
+      spentToday: {},
+    },
+  };
+  const keyAccess = keyAccessOn(areas(root, { unlocked: opts.unlocked }));
+  const store = new Map<string, unknown>();
+  const ledger = createSpendLedger({
+    local: {
+      get: (key: string) => Promise.resolve(store.has(key) ? { [key]: store.get(key) } : {}),
+      set: (items: Record<string, unknown>) => {
+        for (const [k, v] of Object.entries(items)) store.set(k, structuredClone(v));
+        return Promise.resolve();
+      },
+    },
+    now: () => new Date('2026-12-12T12:00:00Z'),
+  });
+  const broadcast = vi.fn((rawHex: string) =>
+    opts.broadcastOutcomeUnknown
+      ? Promise.reject(new BroadcastOutcomeUnknownError('broadcast HTTP 502: bad gateway'))
+      : Promise.resolve({
+          txid: btc.Transaction.fromRaw(hex.decode(rawHex)).id,
+          channel: 'mempool' as const,
+        })
+  );
+  const postBid = vi.fn((_bid: Parameters<Cat21RpcDeps['postBid']>[0]) => Promise.resolve());
+  const wires: AgentCallWires = {
+    isUnlocked: () => keyAccess.isUnlocked(),
+    readRoot: vi.fn(() => Promise.resolve(root)),
+    signerFor: (expected: ExpectedAccount, readPolicy, checkedPolicy) =>
+      createBackgroundSigner({
+        keyAccess,
+        ledger,
+        expected: () => expected,
+        policy: id => (id === expected.accountId ? readPolicy() : Promise.resolve(undefined)),
+        checkedPolicy,
+        now: () => Date.parse('2026-12-12T12:00:00Z'),
+      }),
+    spentToday: id => ledger.spentToday(id),
+    fetchCat: vi.fn(() => Promise.resolve(opts.cat ?? CAT)),
+    availableUtxos: vi.fn(() => Promise.resolve([FUNDING])),
+    contentPorts: () => ({
+      classifyOutpoint: () => Promise.resolve('clean' as const),
+      catUtxoContent: {
+        inspectCatUtxo: (outpoint: string) => Promise.resolve(onlyTheCat(outpoint)),
+      },
+    }),
+    broadcaster: () => broadcast,
+    bidPoster: () => postBid,
+  };
+  /** Switches agent mode off in the stored policy, as the settings screen would. */
+  function switchAgentModeOff() {
+    root.agentPolicy.policies[ACCOUNT_ID] = { ...POLICY, enabled: false };
+  }
+  return { wires, ledger, broadcast, postBid, switchAgentModeOff };
+}
+
+/** The account's spend in a signed transaction: its inputs minus what returns to its payment address. */
+function spendOf(rawHex: string, ownInputSats: number): number {
+  const tx = btc.Transaction.fromRaw(hex.decode(rawHex));
+  let back = 0;
+  for (let i = 0; i < tx.outputsLength; i++) {
+    const out = tx.getOutput(i);
+    if (out.script && hex.encode(out.script) === hex.encode(PAYMENT)) back += Number(out.amount);
+  }
+  return ownInputSats - back;
+}
+
+describe('an autonomous call runs in the background: the real service, signer, key access and ledger', () => {
+  it('a transfer: signed with the account keys, the cat whole to the recipient, booked before the broadcast', async () => {
+    const { wires, ledger, broadcast } = await harness();
+    const result = await runAutonomousCat21Call(
+      {
+        type: 'cat21_transfer',
+        payload: { catId: CAT_ID, recipient: BIP84_SECOND_ADDRESS, feeRate: 2, mode: 'autonomous' },
+      },
+      wires
+    );
+    expect(result).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
+    const rawHex = broadcast.mock.calls[0][0];
+    const tx = btc.Transaction.fromRaw(hex.decode(rawHex));
+    expect(hex.encode(tx.getInput(0).txid ?? new Uint8Array())).toBe(CAT_TXID);
+    expect(tx.getOutput(0).script).toEqual(
+      btc.OutScript.encode(btc.Address(btc.NETWORK).decode(BIP84_SECOND_ADDRESS))
+    );
+    expect(tx.getOutput(0).amount).toBe(546n);
+    for (let i = 0; i < tx.inputsLength; i++) {
+      expect(tx.getInput(i).finalScriptWitness?.length ?? 0).toBeGreaterThan(0);
+    }
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(spendOf(rawHex, 546 + FUNDING.value));
+  });
+
+  it('a mint to its own ordinals address: postage and fee booked once', async () => {
+    const { wires, ledger, broadcast } = await harness();
+    const result = await runAutonomousCat21Call(
+      {
+        type: 'cat21_mint',
+        payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2, mode: 'autonomous' },
+      },
+      wires
+    );
+    expect(result).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
+    const rawHex = broadcast.mock.calls[0][0];
+    expect(btc.Transaction.fromRaw(hex.decode(rawHex)).lockTime).toBe(21);
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(spendOf(rawHex, FUNDING.value));
+  });
+
+  it('a spend above the per-action limit is refused by the caps, nothing signed or booked', async () => {
+    const { wires, ledger, broadcast } = await harness({
+      policy: { ...POLICY, maxSpendPerActionSats: 500 },
+    });
+    const result = await runAutonomousCat21Call(
+      {
+        type: 'cat21_mint',
+        payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2, mode: 'autonomous' },
+      },
+      wires
+    );
+    expect(result).toMatchObject({ ok: false, value: { reason: 'policy-denied' } });
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+});
+
+describe('the booking of an autonomous call stays when the node may have taken it', () => {
+  const TIP_ADDRESS = 'bc1q530dz4h80kwlzywlhx2qn0k6vdtftd93c499yq';
+  it.each([
+    { name: 'a mint', payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2 }, cat: CAT },
+    {
+      name: 'a mint with a tip',
+      payload: {
+        recipient: BIP86_FIRST_ADDRESS,
+        feeRate: 2,
+        tip: { address: TIP_ADDRESS, value: 1_000 },
+      },
+      cat: CAT,
+    },
+    {
+      name: 'a transfer',
+      payload: { catId: CAT_ID, recipient: BIP84_SECOND_ADDRESS, feeRate: 2 },
+      cat: CAT,
+    },
+    {
+      name: 'a transfer of a 3000-sat cat',
+      payload: { catId: CAT_ID, recipient: BIP84_SECOND_ADDRESS, feeRate: 2 },
+      cat: { ...CAT, value: 3_000 },
+    },
+  ])('$name: result-unknown books what a sent one books', async ({ payload, cat }) => {
+    const type = 'catId' in payload ? 'cat21_transfer' : 'cat21_mint';
+    const sent = await harness({ cat });
+    await runAutonomousCat21Call({ type, payload: { ...payload, mode: 'autonomous' } }, sent.wires);
+    const sentSats = await sent.ledger.spentToday(ACCOUNT_ID);
+    expect(sentSats).toBeGreaterThan(0);
+
+    const unknown = await harness({ cat, broadcastOutcomeUnknown: true });
+    const result = await runAutonomousCat21Call(
+      { type, payload: { ...payload, mode: 'autonomous' } },
+      unknown.wires
+    );
+    expect(result).toMatchObject({ ok: false, value: { reason: 'result-unknown' } });
+    expect(await unknown.ledger.spentToday(ACCOUNT_ID)).toBe(sentSats);
+  });
+});
+
+describe('a bid books before the buyer signs', () => {
+  it("books the bid, the seller's cat coin and the fee: own inputs minus change", async () => {
+    const sellerCat: OrdCat21 = { ...CAT, address: BIP84_SECOND_ADDRESS };
+    const { wires, ledger, postBid } = await harness({ cat: sellerCat });
+    const result = await runAutonomousCat21Call(
+      {
+        type: 'cat21_buy',
+        payload: {
+          catId: CAT_ID,
+          catNumber: 7,
+          bidSats: 30_000,
+          sellerPaymentAddress: BIP84_SECOND_ADDRESS,
+          feeRate: 2,
+          mode: 'autonomous',
+        },
+      },
+      wires
+    );
+    expect(result).toMatchObject({ ok: true, value: { kind: 'bid' } });
+    const [posted] = postBid.mock.calls[0];
+    const offer = btc.Transaction.fromPSBT(Buffer.from(posted.psbtBase64, 'base64'));
+    let change = 0;
+    for (let i = 0; i < offer.outputsLength; i++) {
+      const out = offer.getOutput(i);
+      if (out.script && hex.encode(out.script) === hex.encode(PAYMENT))
+        change += Number(out.amount);
+    }
+    const booked = await ledger.spentToday(ACCOUNT_ID);
+    expect(booked).toBe(FUNDING.value - change);
+    // bid + the seller's 546-sat cat coin + a positive fee
+    expect(booked).toBeGreaterThan(30_000 + 546);
+  });
+});
+
+describe('agent mode switched off while a call runs', () => {
+  it('stops the call at the signer: nothing booked, nothing broadcast', async () => {
+    const { wires, ledger, broadcast, switchAgentModeOff } = await harness();
+    // The coin read happens after the account read and before the signer.
+    vi.mocked(wires.availableUtxos).mockImplementationOnce(() => {
+      switchAgentModeOff();
+      return Promise.resolve([FUNDING]);
+    });
+    const result = await runAutonomousCat21Call(
+      {
+        type: 'cat21_mint',
+        payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2, mode: 'autonomous' },
+      },
+      wires
+    );
+    expect(result).toEqual({
+      ok: false,
+      value: { reason: 'broadcast-failed', detail: 'sign-failed: no-policy' },
+    });
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+});
+
+describe("the caps see the day's booked spend from the ledger", () => {
+  it('a mint that would cross the daily cap is refused by the policy, before the signer', async () => {
+    const { wires, ledger, broadcast } = await harness();
+    await ledger.book(ACCOUNT_ID, POLICY.dailyCapSats - 100);
+    const result = await runAutonomousCat21Call(
+      {
+        type: 'cat21_mint',
+        payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2, mode: 'autonomous' },
+      },
+      wires
+    );
+    expect(result).toMatchObject({ ok: false, value: { reason: 'policy-denied' } });
+    expect(broadcast).not.toHaveBeenCalled();
+  });
+});
+
+describe('an autonomous call refused before anything is decrypted', () => {
+  const MINT: Cat21Intent = { recipient: BIP86_FIRST_ADDRESS, feeRate: 2, mode: 'autonomous' };
+
+  it.each([
+    ['the wallet is locked', { unlocked: false }, MINT, 'agent-disabled', 'wallet-locked'],
+    [
+      'the account has no policy',
+      { policy: undefined },
+      MINT,
+      'agent-disabled',
+      'agent mode is off',
+    ],
+    [
+      'agent mode is off in the policy',
+      { policy: { ...POLICY, enabled: false } },
+      MINT,
+      'agent-disabled',
+      'agent mode is off',
+    ],
+    [
+      'the stored policy is damaged',
+      { policy: { ...POLICY, dailyCapSats: '500000' } },
+      MINT,
+      'agent-disabled',
+      'agent mode is off',
+    ],
+    [
+      'the call is manual',
+      {},
+      { ...MINT, mode: 'manual' as const },
+      'intent-shape-invalid',
+      'not-autonomous: the background runs autonomous calls',
+    ],
+  ])('%s', async (_label, opts, payload, reason, detail) => {
+    const { wires, broadcast } = await harness(opts);
+    const result = await runAutonomousCat21Call({ type: 'cat21_mint', payload }, wires);
+    expect(result).toEqual({ ok: false, value: { reason, detail } });
+    expect(decryptMnemonic).not.toHaveBeenCalled();
+    expect(broadcast).not.toHaveBeenCalled();
+  });
+
+  it('a locked wallet reads no stored state at all', async () => {
+    const { wires } = await harness({ unlocked: false });
+    await runAutonomousCat21Call({ type: 'cat21_mint', payload: MINT }, wires);
+    expect(wires.readRoot).not.toHaveBeenCalled();
+  });
+
+  it('a payload of another action than its type declares', async () => {
+    const { wires } = await harness();
+    const result = await runAutonomousCat21Call(
+      {
+        type: 'cat21_mint',
+        payload: { catId: CAT_ID, recipient: BIP84_SECOND_ADDRESS, feeRate: 2, mode: 'autonomous' },
+      },
+      wires
+    );
+    expect(result).toEqual({
+      ok: false,
+      value: {
+        reason: 'intent-shape-invalid',
+        detail: 'declared-action-mismatch: the payload is not a mint intent',
+      },
+    });
+    expect(decryptMnemonic).not.toHaveBeenCalled();
+  });
+
+  it('a type that is no action', async () => {
+    const { wires } = await harness();
+    const result = await runAutonomousCat21Call({ type: 'constructor', payload: MINT }, wires);
+    expect(result).toMatchObject({ ok: false, value: { reason: 'intent-shape-invalid' } });
+    expect(decryptMnemonic).not.toHaveBeenCalled();
+  });
+});

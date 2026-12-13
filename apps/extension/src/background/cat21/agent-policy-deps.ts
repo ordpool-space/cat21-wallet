@@ -11,9 +11,7 @@ import type { RootState } from '@app/store';
 import {
   selectAgentPolicyForAccount,
   selectIsAgentModeEnabledForAccount,
-  selectSpentTodayForAccount,
 } from '@app/store/agent-policy/agent-policy.selectors';
-import { incrementSpentToday } from '@app/store/agent-policy/agent-policy.slice';
 
 import type {
   Cat21AcceptOfferIntent,
@@ -26,8 +24,8 @@ import type {
 } from './types';
 
 /**
- * The slice of `Cat21RpcDeps` owned by iter 10's agent-policy Redux
- * slice. Produces the three deps that hang off the per-account policy:
+ * The slice of `Cat21RpcDeps` owned by the agent-policy Redux slice. Produces
+ * the two deps that hang off the per-account policy:
  *
  *   - `agentMode.enabled`:     read from `selectIsAgentModeEnabledForAccount`
  *   - `evaluateAgentPolicy()`: translates a `Cat21Intent` into the
@@ -38,16 +36,14 @@ import type {
  *                               manual and autonomous flows. The resolver's
  *                               `agentMode.enabled` guard is what gates
  *                               silent-sign, not this.
- *   - `recordSpend(sats)`:     dispatches `incrementSpentToday`
+ *
+ * The day's spend the caps see is the spend ledger's (`spentToday`), the one
+ * counter both modes book into before they sign.
  *
  * Wiring this together with the keychain / sign / broadcast deps is the
- * dispatcher-construction caller's job (in `wire-cat21-dispatcher.ts`).
- * This module just makes the agent-policy half trivial to plug in and
- * impossible to get out of sync with the slice.
- *
- * `dayKeyFn` is injected so tests can pin a deterministic day; production
- * passes `() => new Date().toISOString().slice(0, 10)` (UTC) or a
- * local-tz variant; the slice itself doesn't care.
+ * dispatcher-construction caller's job. This module just makes the
+ * agent-policy half trivial to plug in and impossible to get out of sync with
+ * the slice.
  */
 
 // HACK -- Cat21: removed `export` (consumed by the next dispatcher-wiring slice). HARD RULE #5: restore on wire-up.
@@ -58,15 +54,13 @@ interface AgentPolicyDepsArgs {
    * that returns the current store state, typically `() => store.getState()`.
    */
   getState(): RootState;
-  /** `() => store.dispatch(action)` so we don't import the store directly. */
-  dispatch(action: ReturnType<typeof incrementSpentToday>): void;
   /** The accountId the dispatcher is acting on behalf of. */
   accountId: string;
   /**
-   * Returns the day-key the running total is attributed to. Production
-   * uses local-tz date; tests inject a fixed string.
+   * The account's spend booked today in the spend ledger (the background's
+   * `SpendLedger.spentToday`, read when the action starts).
    */
-  dayKeyFn(): string;
+  spentToday(): number;
   /**
    * The signing account's own addresses (payment and ordinals), read at
    * decision time. Value sent to them does not leave the wallet, so they pass
@@ -78,7 +72,7 @@ interface AgentPolicyDepsArgs {
 }
 
 /**
- * Result shape returned by `makeAgentPolicyDeps`. Matches the three
+ * Result shape returned by `makeAgentPolicyDeps`. Matches the two
  * keys in `Cat21RpcDeps` this module owns. The `evaluateAgentPolicy`
  * signature mirrors the deps' callback contract: it receives a
  * `Cat21Intent` (typed-policy gate consumes the same shape the rest
@@ -92,7 +86,6 @@ interface AgentPolicyDeps {
     intent: Cat21Intent,
     resolved?: Cat21ResolvedActionFacts
   ): { allowed: true } | { allowed: false; reason: string; detail?: string };
-  recordSpend(sats: number): void;
 }
 
 /**
@@ -241,8 +234,8 @@ function cat21IntentToAgentContext(
     case 'cat21_buy': {
       // buy commits bidSats (+ fee) to the seller. bidSats is the
       // dominant, known term; use it as spendSats so the per-action +
-      // daily caps gate on the real outflow (the exact fee is added
-      // post-simulation and tracked via recordSpend). The counterparty
+      // daily caps gate on the real outflow (the signer books the exact
+      // spend, fee included, before it signs). The counterparty
       // is the seller we pay, plus what the service resolved for it.
       const buyIntent = intent as Cat21BuyIntent;
       return {
@@ -265,7 +258,38 @@ function cat21IntentToAgentContext(
 }
 
 /**
- * Build the three agent-policy deps that read/write the slice. The
+ * The per-account caps decision for one intent, the one function the popup's
+ * deps and the background's agent calls share.
+ *
+ * No policy configured → no caps to enforce, so nothing to deny here. A manual
+ * action proceeds to the human-confirm dialog; an AUTONOMOUS action is still
+ * blocked by the mode resolver's `agentMode.enabled` guard (false when no
+ * policy exists).
+ *
+ * Caps ONLY (no `enabled` gate): a configured cap binds BOTH manual and
+ * autonomous flows, with no override. `enabled` decides silent-sign in the
+ * mode resolver, never whether the caps apply, so an account that kept its
+ * caps but turned agent mode off still has them enforced on a manual action.
+ * Empty own addresses (an account without one of them) are dropped. The day's
+ * spend is read only when a policy exists, so an account without one never
+ * depends on the ledger.
+ */
+export function evaluateCat21Caps(
+  account: { policy: AgentPolicy | undefined; spentToday(): number; ownAddresses: string[] },
+  intent: Cat21Intent,
+  resolved?: Cat21ResolvedActionFacts
+): { allowed: true } | { allowed: false; reason: string; detail?: string } {
+  if (!account.policy) {
+    return { allowed: true };
+  }
+  const ownAddresses = account.ownAddresses.filter(address => address.length > 0);
+  const context = cat21IntentToAgentContext(intent, account.spentToday(), ownAddresses, resolved);
+  const decision: AgentPolicyDecision = sdkEvaluateAgentPolicyCaps(account.policy, context);
+  return decision;
+}
+
+/**
+ * Build the two agent-policy deps that read the slice. The
  * factory is "live": each call to `evaluateAgentPolicy` reads the
  * latest store state, so a policy change in the settings UI is picked
  * up by the next action without dispatcher reconstruction.
@@ -278,7 +302,7 @@ function cat21IntentToAgentContext(
  * request proceeds to the human-confirm dialog.
  */
 export function makeAgentPolicyDeps(args: AgentPolicyDepsArgs): AgentPolicyDeps {
-  const { getState, dispatch, accountId, dayKeyFn, getOwnAddresses } = args;
+  const { getState, accountId, spentToday, getOwnAddresses } = args;
 
   return {
     agentMode: {
@@ -291,28 +315,15 @@ export function makeAgentPolicyDeps(args: AgentPolicyDepsArgs): AgentPolicyDeps 
       resolved?: Cat21ResolvedActionFacts
     ): { allowed: true } | { allowed: false; reason: string; detail?: string } {
       const state = getState();
-      const policy: AgentPolicy | undefined = selectAgentPolicyForAccount(state, accountId);
-      // No policy configured → no caps to enforce, so nothing to deny here.
-      // A manual action proceeds to the human-confirm dialog; an AUTONOMOUS
-      // action is still blocked by the mode resolver's `agentMode.enabled`
-      // guard (false when no policy exists).
-      if (!policy) {
-        return { allowed: true };
-      }
-      const dayKey = dayKeyFn();
-      const spentToday = selectSpentTodayForAccount(state, accountId, dayKey);
-      const ownAddresses = getOwnAddresses().filter(address => address.length > 0);
-      const context = cat21IntentToAgentContext(intent, spentToday, ownAddresses, resolved);
-      // Caps ONLY (no `enabled` gate): a configured cap binds BOTH manual and
-      // autonomous flows, with no override. `enabled` decides silent-sign in
-      // the mode resolver, never whether the caps apply, so an account that
-      // kept its caps but turned agent mode off still has them enforced on a
-      // manual action.
-      const decision: AgentPolicyDecision = sdkEvaluateAgentPolicyCaps(policy, context);
-      return decision;
-    },
-    recordSpend(sats: number): void {
-      dispatch(incrementSpentToday({ accountId, sats, dayKey: dayKeyFn() }));
+      return evaluateCat21Caps(
+        {
+          policy: selectAgentPolicyForAccount(state, accountId),
+          spentToday,
+          ownAddresses: getOwnAddresses(),
+        },
+        intent,
+        resolved
+      );
     },
   };
 }

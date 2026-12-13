@@ -152,6 +152,9 @@ apps/extension/src/background/cat21/
   agent-policy-deps.ts        ← Redux slice → SDK caps gate
   popup-bridge.ts / nmh-popup-relay.ts / cat21-result-bus.ts
   nmh-read-only-probes.ts / attach-native-host-to-popup-relay.ts
+  background-agent-call.ts    ← an autonomous call in the service worker, no window
+  key-access.ts / background-signer.ts / spend-ledger.ts   ← keys per call, the signer's checks, the one daily-limit ledger
+  manual-spend-booking.ts     ← the popup's bookings into that ledger
   cat21-dispatcher.ts / wire-cat21-dispatcher.ts   ← background entry for the typed cat21_* requests
 apps/extension/src/app/pages/cat21-confirm/
   cat21-confirm-route.tsx     ← container; intent from URL (Path 3) or location.state (Path 2)
@@ -160,7 +163,7 @@ apps/extension/src/app/store/agent-policy/                           ← per-acc
 apps/extension/src/app/pages/cat21-agent-policy-wizard/              ← policy wizard (Settings)
 ```
 
-Path-3 round trip: agent → MCP-mode `tools/src/mcp-host/host.ts` → wallet socket → NMH-mode host → NMH stdio → background `attachNativeHostToPopupRelay` → read-only probes reply inline; mutating cat21_* stash intent → open popup `?cat21RequestId=<id>` → `Cat21ConfirmRoute` auto-confirms if `mcp-nmh` → sign + broadcast → `postCat21Result` → port reply → clear storage. The MCP-mode host forwards each call over the wallet socket to the NMH-mode host; the extension's `hello` (protocol version, network) connects it.
+Path-3 round trip: agent → MCP-mode `tools/src/mcp-host/host.ts` → wallet socket → NMH-mode host → NMH stdio → background `attachNativeHostToPopupRelay` → read-only probes reply inline; an autonomous cat21_* runs in the service worker with no window (`runAutonomousCat21Call`: shape, unlocked, stored policy with agent mode on, then `Cat21RpcService` with the background signer, which books in the spend ledger before it signs) → port reply; a manual cat21_* stashes the intent → opens the popup `?cat21RequestId=<id>` → the person confirms → sign + broadcast → `postCat21Result` → port reply → clear storage. The MCP-mode host forwards each call over the wallet socket to the NMH-mode host; the extension's `hello` (protocol version, network) connects it. Both modes book the daily limits in one spend ledger in the service worker (`spend-ledger.ts`); the popup books through `manual-spend-booking.ts`.
 
 ---
 

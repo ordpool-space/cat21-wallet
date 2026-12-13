@@ -4,7 +4,11 @@
  * the pipeline checked mode and policy for one account.
  *
  * Per call, in this order, and nothing is signed if a step refuses:
- *   1. the account has a policy (its limits are what the booking checks);
+ *   1. the account has a policy with agent mode on (its limits are what the
+ *      booking checks) that equals the policy the pipeline checked at the
+ *      call's start, read again right before step 6: agent mode switched off
+ *      (`no-policy`) or any other field changed (`policy-changed`) since the
+ *      call started stops it before anything is booked or signed;
  *   2. the public values of the account and network the policy was checked
  *      for (`readAccountPublic`, pinned to both: another active account or
  *      network is refused). It decrypts the seed to derive them and hands
@@ -42,7 +46,11 @@
  */
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
-import type { AgentPolicy } from 'ordpool-sdk/core';
+import {
+  type AgentPolicy,
+  CAT21_SESSION_VALIDITY_MS,
+  buildCat21SessionMessage,
+} from 'ordpool-sdk/core';
 
 import { getBtcSignerLibNetworkConfigByMode } from '@leather.io/bitcoin';
 
@@ -55,6 +63,9 @@ import {
   type ExpectedAccount,
   KeyAccessError,
   type KeyAccessRefusal,
+  isWalletUnlocked,
+  readAccountPublic,
+  withAccountKeys,
 } from './key-access';
 import { type SpendLedger, SpendLedgerError, type SpendLedgerFailure } from './spend-ledger';
 import type { SignPurpose } from './types';
@@ -74,6 +85,9 @@ type SignerRefusal =
   | 'price-not-paid'
   | 'counterparty-not-allowed'
   | 'account-changed'
+  | 'invalid-account'
+  | 'policy-changed'
+  | 'session-message-refused'
   | 'sign-failed'
   | KeyAccessRefusal
   | SpendLedgerFailure;
@@ -88,15 +102,94 @@ export class SignerError extends Error {
 interface BackgroundSignerDeps {
   keyAccess: {
     readAccountPublic(expected: ExpectedAccount): Promise<AccountPublic>;
-    withAccountKeys(
+    withAccountKeys<T>(
       expected: ExpectedAccount,
-      run: (account: AccountSigning) => Promise<btc.Transaction>
-    ): Promise<btc.Transaction>;
+      run: (account: AccountSigning) => Promise<T>
+    ): Promise<T>;
   };
-  ledger: Pick<SpendLedger, 'bookIfAllowed'>;
+  ledger: Pick<SpendLedger, 'bookIfAllowed' | 'book'>;
   /** The account and network the pipeline checked mode and policy for. */
   expected(): ExpectedAccount;
-  policy(accountId: string): AgentPolicy | undefined;
+  /**
+   * The account's stored policy, read fresh at each call: the signer reads it
+   * at the start and again right before it books and signs, so agent mode
+   * switched off during a call stops that call.
+   */
+  policy(accountId: string): Promise<AgentPolicy | undefined>;
+  /**
+   * The policy the pipeline checked the call against (its caps, fee ceiling,
+   * allowlists), read at the call's start. Every later read must equal it,
+   * else `policy-changed`: a tightening while the call ran stops it. Null for
+   * a signer that only books manual signatures (`bookManualSpend`), whose
+   * autonomous methods then refuse with `no-policy`.
+   */
+  checkedPolicy: AgentPolicy | null;
+  /** Milliseconds since the epoch, for the session message's validity. */
+  now(): number;
+}
+
+/**
+ * The validity of a Bazaar session message, when the message is exactly the
+ * SDK's session message for `ordinalsAddress` with a canonical ISO timestamp
+ * after now and at most `CAT21_SESSION_VALIDITY_MS` ahead (the window the
+ * popup's session cache asks for); otherwise null.
+ */
+function sessionValidUntil(message: string, ordinalsAddress: string, nowMs: number): string | null {
+  const prefix = buildCat21SessionMessage({ address: ordinalsAddress, validUntilIso: '' });
+  if (!message.startsWith(prefix)) return null;
+  const validUntilIso = message.slice(prefix.length);
+  const validUntilMs = Date.parse(validUntilIso);
+  if (Number.isNaN(validUntilMs) || new Date(validUntilMs).toISOString() !== validUntilIso) {
+    return null;
+  }
+  if (validUntilMs <= nowMs || validUntilMs - nowMs > CAT21_SESSION_VALIDITY_MS) return null;
+  // The whole message, rebuilt by the SDK from the two values: while the
+  // timestamp ends the message this equals the prefix check; a format with
+  // anything after the timestamp fails here instead of being signed.
+  return message === buildCat21SessionMessage({ address: ordinalsAddress, validUntilIso })
+    ? validUntilIso
+    : null;
+}
+
+export type { AccountPublic, ExpectedAccount } from './key-access';
+
+/**
+ * Key access on the service worker's storage areas (`chrome.storage.session`
+ * and `.local`), in the form `createBackgroundSigner` takes, and whether the
+ * wallet is unlocked (the session key's existence, never its value). The one
+ * way the rest of the background reaches key access.
+ */
+export function keyAccessOn(areas: Parameters<typeof readAccountPublic>[0]) {
+  return {
+    readAccountPublic(expected: ExpectedAccount): Promise<AccountPublic> {
+      return readAccountPublic(areas, expected);
+    },
+    withAccountKeys<T>(
+      expected: ExpectedAccount,
+      run: (account: AccountSigning) => Promise<T>
+    ): Promise<T> {
+      return withAccountKeys(areas, expected, run);
+    },
+    isUnlocked(): Promise<boolean> {
+      return isWalletUnlocked(areas.session);
+    },
+  };
+}
+
+/** Whether two policies have the same value in every field the SDK names. */
+function samePolicy(a: AgentPolicy, b: AgentPolicy): boolean {
+  function sameList(x: readonly string[] | undefined, y: readonly string[] | undefined) {
+    return (x ?? []).length === (y ?? []).length && (x ?? []).every((v, i) => v === (y ?? [])[i]);
+  }
+  return (
+    a.enabled === b.enabled &&
+    a.maxSpendPerActionSats === b.maxSpendPerActionSats &&
+    a.dailyCapSats === b.dailyCapSats &&
+    a.maxFeeRateSatPerVbyte === b.maxFeeRateSatPerVbyte &&
+    a.floorPriceSatsPerCat === b.floorPriceSatsPerCat &&
+    sameList(a.allowedCounterparties, b.allowedCounterparties) &&
+    sameList(a.allowedOperations, b.allowedOperations)
+  );
 }
 
 /** Runs `step` and lets only a `SignerError` with a fixed reason out. */
@@ -163,7 +256,7 @@ function checkOwnTaproot(tx: btc.Transaction, index: number, ordinalsPublicKey: 
   }
 }
 
-function scriptOf(address: string, account: AccountPublic): string {
+function scriptOf(address: string, account: Pick<AccountPublic, 'network'>): string {
   const network = getBtcSignerLibNetworkConfigByMode(account.network);
   return hex.encode(btc.OutScript.encode(btc.Address(network).decode(address)));
 }
@@ -186,7 +279,7 @@ function checkCatPurpose(
     purpose: SignPurpose;
     ownCats: number[];
     payment: string;
-    ordinals: string;
+    ordinals: string | null;
     balanceChangeSats: number;
     policy: AgentPolicy;
     account: AccountPublic;
@@ -243,6 +336,72 @@ function previousOutputAmount(tx: btc.Transaction, index: number): bigint {
   return BigInt(previousOutput(tx, index).sats);
 }
 
+/** The public values of an account that tell which inputs are its own. */
+type OwnAccount = Pick<
+  AccountPublic,
+  'network' | 'paymentAddress' | 'ordinalsAddress' | 'ordinalsPublicKey'
+>;
+
+/**
+ * Which inputs are the account's and what a signature over the named ones
+ * spends: an input is the account's when its previous output pays the
+ * account's payment or ordinals script (an own taproot input must be a plain
+ * key-path spend of its key); the named list must be exactly the account's
+ * inputs; the spend is the account's inputs minus what goes back to its
+ * payment address.
+ */
+function ownSpend(
+  tx: btc.Transaction,
+  inputIndexes: 'all' | number[],
+  account: OwnAccount
+): {
+  indexes: number[];
+  ownCats: number[];
+  payment: string;
+  ordinals: string | null;
+  ownSats: number;
+  backSats: number;
+} {
+  let payment: string;
+  let ordinals: string | null;
+  try {
+    payment = scriptOf(account.paymentAddress, account);
+    // An account without a taproot address (a Ledger account without its
+    // taproot keys) owns no ordinals input.
+    ordinals = account.ordinalsAddress ? scriptOf(account.ordinalsAddress, account) : null;
+  } catch {
+    throw new SignerError('invalid-account');
+  }
+  const own: number[] = [];
+  const ownCats: number[] = [];
+  let ownSats = 0;
+  for (let i = 0; i < tx.inputsLength; i++) {
+    const prev = previousOutput(tx, i);
+    const script = hex.encode(prev.script);
+    if (script === ordinals) {
+      checkOwnTaproot(tx, i, account.ordinalsPublicKey);
+      ownCats.push(i);
+    }
+    if (script === payment || script === ordinals) {
+      own.push(i);
+      ownSats += prev.sats;
+    }
+  }
+
+  const indexes = explicitIndexes(inputIndexes, tx.inputsLength);
+  if (indexes.some(i => !own.includes(i))) throw new SignerError('foreign-input-named');
+  if (own.some(i => !indexes.includes(i))) throw new SignerError('own-input-not-named');
+
+  let backSats = 0;
+  for (let i = 0; i < tx.outputsLength; i++) {
+    const output = tx.getOutput(i);
+    if (output.script && hex.encode(output.script) === payment) {
+      backSats += Number(output.amount ?? 0n);
+    }
+  }
+  return { indexes, ownCats, payment, ordinals, ownSats, backSats };
+}
+
 interface SigningPlan {
   expected: ExpectedAccount;
   account: AccountPublic;
@@ -258,40 +417,15 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
     purpose: SignPurpose
   ): Promise<SigningPlan> {
     const expected = deps.expected();
-    const policy = deps.policy(expected.accountId);
-    if (!policy) throw new SignerError('no-policy');
+    const policy = await activePolicy(expected.accountId);
     const account = await deps.keyAccess.readAccountPublic(expected);
 
     const tx = readPsbt(psbt);
-    const payment = scriptOf(account.paymentAddress, account);
-    const ordinals = scriptOf(account.ordinalsAddress, account);
-    const own: number[] = [];
-    const ownCats: number[] = [];
-    let ownSats = 0;
-    for (let i = 0; i < tx.inputsLength; i++) {
-      const prev = previousOutput(tx, i);
-      const script = hex.encode(prev.script);
-      if (script === ordinals) {
-        checkOwnTaproot(tx, i, account.ordinalsPublicKey);
-        ownCats.push(i);
-      }
-      if (script === payment || script === ordinals) {
-        own.push(i);
-        ownSats += prev.sats;
-      }
-    }
-
-    const indexes = explicitIndexes(inputIndexes, tx.inputsLength);
-    if (indexes.some(i => !own.includes(i))) throw new SignerError('foreign-input-named');
-    if (own.some(i => !indexes.includes(i))) throw new SignerError('own-input-not-named');
-
-    let backSats = 0;
-    for (let i = 0; i < tx.outputsLength; i++) {
-      const output = tx.getOutput(i);
-      if (output.script && hex.encode(output.script) === payment) {
-        backSats += Number(output.amount ?? 0n);
-      }
-    }
+    const { indexes, ownCats, payment, ordinals, ownSats, backSats } = ownSpend(
+      tx,
+      inputIndexes,
+      account
+    );
     checkCatPurpose(tx, {
       purpose,
       ownCats,
@@ -312,26 +446,119 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
     // A copy: the bytes checked are the bytes signed, whatever the caller does with its buffer.
     const psbt = given.slice();
     const p = await plan(psbt, inputIndexes, purpose);
+    // Read again right before the booking and the keys: agent mode switched off
+    // while the call built its transaction stops it here, and so does any other
+    // change (limits, floor, allowlist), since the pipeline checked the old values.
+    const policy = await activePolicy(p.expected.accountId);
     if (p.spendSats > 0) {
       await deps.ledger.bookIfAllowed(
         p.expected.accountId,
         p.spendSats,
         (spentToday, sats) =>
-          sats <= p.policy.maxSpendPerActionSats && spentToday + sats <= p.policy.dailyCapSats
+          sats <= policy.maxSpendPerActionSats && spentToday + sats <= policy.dailyCapSats
       );
     }
-    return deps.keyAccess.withAccountKeys(p.expected, keys => {
+    return deps.keyAccess.withAccountKeys(p.expected, async keys => {
       if (
         keys.paymentAddress !== p.account.paymentAddress ||
         keys.ordinalsAddress !== p.account.ordinalsAddress
       ) {
         throw new SignerError('account-changed');
       }
-      return Promise.resolve(keys.signInputs(psbt, p.indexes));
+      // A last read after the booking, which may have waited in the ledger's
+      // queue: a policy changed meanwhile signs nothing (the booking stays).
+      await activePolicy(p.expected.accountId);
+      return keys.signInputs(psbt, p.indexes);
     });
   }
 
+  /**
+   * The account's policy with agent mode on, else `no-policy`, and equal to
+   * the policy the pipeline checked, else `policy-changed`.
+   */
+  async function activePolicy(accountId: string): Promise<AgentPolicy> {
+    const policy = await deps.policy(accountId);
+    if (!policy || !policy.enabled || !deps.checkedPolicy) throw new SignerError('no-policy');
+    if (!samePolicy(policy, deps.checkedPolicy)) throw new SignerError('policy-changed');
+    return policy;
+  }
+
+  /** The checked account's public values, after its active policy is found. */
+  async function checkedAccount(): Promise<{ expected: ExpectedAccount; account: AccountPublic }> {
+    const expected = deps.expected();
+    await activePolicy(expected.accountId);
+    return { expected, account: await deps.keyAccess.readAccountPublic(expected) };
+  }
+
   return {
+    /**
+     * The public values of the account and network the pipeline checked, for
+     * building its transaction (addresses, public keys, the payment
+     * descriptor). Refused without a policy, before anything is decrypted.
+     */
+    readAccount(): Promise<AccountPublic> {
+      return refusing(async () => (await checkedAccount()).account);
+    },
+
+    /**
+     * Signs the Bazaar's session message (BIP-322, ordinals key) that a bid post
+     * needs, and nothing else: the SDK's session message for this account's
+     * ordinals address, valid from now for at most the session window. Any
+     * other text is refused before a key is opened.
+     */
+    signBazaarSessionMessage(message: string): Promise<string> {
+      return refusing(async () => {
+        const { expected, account } = await checkedAccount();
+        if (sessionValidUntil(message, account.ordinalsAddress, deps.now()) === null) {
+          throw new SignerError('session-message-refused');
+        }
+        return deps.keyAccess.withAccountKeys(expected, keys => {
+          if (keys.ordinalsAddress !== account.ordinalsAddress) {
+            throw new SignerError('account-changed');
+          }
+          return keys.signOrdinalsMessage(message);
+        });
+      });
+    },
+
+    /**
+     * Books what a manual signature in the popup is about to spend, before the
+     * popup signs, into the same ledger as the agent's: the account's inputs
+     * minus what goes back to its payment address, with the same input checks
+     * as `signSilently`. `own` is the popup's account (its addresses and
+     * ordinals public key, which the popup derives for its own signature), so
+     * nothing is decrypted here and a Ledger account books too. The caps of a
+     * stored policy bind it, agent mode on or off (HARD RULE #12); without a
+     * policy it is booked without caps; a stored policy that cannot be read
+     * refuses (the `policy` reader throws). Answers the booked sats.
+     */
+    bookManualSpend(
+      given: Uint8Array,
+      inputIndexes: 'all' | number[],
+      own: Omit<OwnAccount, 'network'>
+    ): Promise<number> {
+      return refusing(async () => {
+        const psbt = given.slice();
+        const expected = deps.expected();
+        const account: OwnAccount = { ...own, network: expected.network };
+        const { ownSats, backSats } = ownSpend(readPsbt(psbt), inputIndexes, account);
+        const spendSats = ownSats - backSats;
+        if (spendSats <= 0) return 0;
+        const policy = await deps.policy(expected.accountId);
+        if (policy) {
+          await deps.ledger.bookIfAllowed(
+            expected.accountId,
+            spendSats,
+            (spentToday, sats) =>
+              sats <= policy.maxSpendPerActionSats && spentToday + sats <= policy.dailyCapSats
+          );
+        } else {
+          await deps.ledger.book(expected.accountId, spendSats);
+        }
+        return spendSats;
+      });
+    },
+
     /** Signs and finalises a transaction to broadcast: mint, transfer, accept. */
     signSilently(
       psbt: Uint8Array,

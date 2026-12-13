@@ -6,7 +6,6 @@ import type { RootState } from '@app/store';
 import {
   selectAgentPolicyForAccount,
   selectIsAgentModeEnabledForAccount,
-  selectSpentTodayForAccount,
 } from './agent-policy.selectors';
 import { agentPolicySlice } from './agent-policy.slice';
 
@@ -47,37 +46,6 @@ describe('selectAgentPolicyForAccount', () => {
   it('returns undefined for an account with no policy', () => {
     const state = agentPolicySlice.reducer(undefined, { type: 'noop' });
     expect(selectAgentPolicyForAccount(rootStateWith(state), 'acct-a')).toBeUndefined();
-  });
-});
-
-describe('selectSpentTodayForAccount', () => {
-  it('returns the running total when the dayKey matches', () => {
-    const state = agentPolicySlice.reducer(
-      undefined,
-      agentPolicySlice.actions.incrementSpentToday({
-        accountId: 'acct-a',
-        sats: 7_000,
-        dayKey: '2026-06-17',
-      })
-    );
-    expect(selectSpentTodayForAccount(rootStateWith(state), 'acct-a', '2026-06-17')).toBe(7_000);
-  });
-
-  it('returns 0 when the dayKey does not match (yesterday rollover)', () => {
-    const state = agentPolicySlice.reducer(
-      undefined,
-      agentPolicySlice.actions.incrementSpentToday({
-        accountId: 'acct-a',
-        sats: 7_000,
-        dayKey: '2026-06-17',
-      })
-    );
-    expect(selectSpentTodayForAccount(rootStateWith(state), 'acct-a', '2026-06-18')).toBe(0);
-  });
-
-  it('returns 0 for an account with no entry', () => {
-    const state = agentPolicySlice.reducer(undefined, { type: 'noop' });
-    expect(selectSpentTodayForAccount(rootStateWith(state), 'acct-a', '2026-06-17')).toBe(0);
   });
 });
 

@@ -11,9 +11,11 @@
  * hands the caller what it asked for, and drops everything when the call ends.
  *
  * What leaves the module:
- *   - `readAccountPublic`: public values only (addresses, public keys,
- *     network), for the read tools.
- *   - `withAccountKeys`: a signer that works only until its callback returns,
+ *   - `readAccountPublic`: public values only (addresses, public keys, the
+ *     native-segwit account descriptor, network), for the read tools and the
+ *     background's coin reads.
+ *   - `withAccountKeys`: a signer (transaction inputs, and BIP-322 messages
+ *     with the ordinals key) that works only until its callback returns,
  *     for the autonomous signer, which runs every check (NMH origin, agent
  *     mode, policy, limits) for one account before it calls this and names
  *     that account and its network; a switch in between is refused.
@@ -39,12 +41,14 @@ import * as btc from '@scure/btc-signer';
 import { decryptMnemonic } from '@stacks/encryption';
 
 import {
+  createBitcoinAddress,
   defaultAllowedSighashTypes,
   getInputPaymentType,
   getNativeSegwitPaymentFromAddressIndex,
   getTaprootPaymentFromAddressIndex,
   makeNativeSegwitAccountDerivationPath,
   makeTaprootAccountDerivationPath,
+  signBip322MessageSimple,
 } from '@leather.io/bitcoin';
 import { extractAddressIndexFromPath, extractChangeIndexFromPath } from '@leather.io/crypto';
 import { type BitcoinNetworkModes, bitcoinNetworkToNetworkMode } from '@leather.io/models';
@@ -100,6 +104,12 @@ export interface AccountPublic {
   ordinalsAddress: string;
   /** 33-byte compressed public key, hex. */
   ordinalsPublicKey: string;
+  /**
+   * `wpkh(<account xpub>)`, the native-segwit account's public descriptor in
+   * the form the popup hands the UTXO service, so the background reads the
+   * same coin set with the same cat protection. Public part only.
+   */
+  nativeSegwitDescriptor: string;
 }
 
 export interface AccountSigning extends AccountPublic {
@@ -114,6 +124,13 @@ export interface AccountSigning extends AccountPublic {
    * `withAccountKeys` callback returns.
    */
   signInputs(psbt: Uint8Array, inputIndexes: number[]): btc.Transaction;
+  /**
+   * A BIP-322 simple signature (base64) of `message` with the ordinals key, the
+   * key of `ordinalsAddress`. The caller decides which messages it signs (the
+   * background signer signs only the Bazaar's session message for this
+   * address). Valid only until the `withAccountKeys` callback returns.
+   */
+  signOrdinalsMessage(message: string): Promise<string>;
 }
 
 /** Whether the wallet is unlocked: the session key exists. Its value is not read. */
@@ -269,6 +286,7 @@ async function openAccount<T>(
         paymentPublicKey: hex.encode(segwitZero.publicKey),
         ordinalsAddress,
         ordinalsPublicKey: hex.encode(taprootZero.publicKey),
+        nativeSegwitDescriptor: `wpkh(${segwitAccount.publicExtendedKey})`,
         signInputs(psbt, inputIndexes) {
           if (!open) throw new KeyAccessError('signer-expired');
           try {
@@ -281,6 +299,32 @@ async function openAccount<T>(
             });
           } catch (err) {
             // A library error on the way to a signature: its text never leaves.
+            if (err instanceof KeyAccessError) throw err;
+            throw new KeyAccessError('sign-failed');
+          }
+        },
+        async signOrdinalsMessage(message) {
+          if (!open) throw new KeyAccessError('signer-expired');
+          try {
+            // The virtual BIP-322 transaction spends the ordinals address, so
+            // the account signer signs its one input with the ordinals key.
+            const { signature } = await signBip322MessageSimple({
+              message,
+              address: createBitcoinAddress(ordinalsAddress),
+              network: account.network,
+              signPsbt: virtualToSign =>
+                Promise.resolve(
+                  signWithAccount(virtualToSign.toBuffer(), [0], {
+                    network: account.network,
+                    accountIndex: account.accountIndex,
+                    segwitAccount,
+                    taprootAccount,
+                    keep,
+                  })
+                ),
+            });
+            return signature;
+          } catch (err) {
             if (err instanceof KeyAccessError) throw err;
             throw new KeyAccessError('sign-failed');
           }
@@ -330,6 +374,7 @@ export async function readAccountPublic(
       paymentPublicKey: account.paymentPublicKey,
       ordinalsAddress: account.ordinalsAddress,
       ordinalsPublicKey: account.ordinalsPublicKey,
+      nativeSegwitDescriptor: account.nativeSegwitDescriptor,
     })
   );
 }

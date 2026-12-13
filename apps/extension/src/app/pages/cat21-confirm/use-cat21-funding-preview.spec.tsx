@@ -154,7 +154,6 @@ function previewDeps(
     signBuyOfferInputs: vi.fn(),
     broadcast: vi.fn(),
     postBid: vi.fn(),
-    recordSpend: vi.fn(),
   } satisfies Cat21RpcDeps;
 }
 

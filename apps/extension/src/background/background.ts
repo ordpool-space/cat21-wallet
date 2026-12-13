@@ -6,21 +6,36 @@
    of it reaches Hiro, BNS v2, Gamma or Sanity (see stacks-switched-off.ts). */
 import '@shared/install-stacks-switch-off';
 
+import type { AgentPolicy } from 'ordpool-sdk/core';
+
+import { bitcoinClient } from '@leather.io/query';
 import type { RpcRequests } from '@leather.io/rpc';
-import { getCat21OrdApiClient } from '@leather.io/services';
+import { getCat21OrdApiClient, getUtxosService } from '@leather.io/services';
 
 import { listenForSessionDurationPort } from '@shared/analytics/session-duration-tracking';
+import { isCat21SpendRequest } from '@shared/cat21-spend-messages';
 import { logger } from '@shared/logger';
 import { CONTENT_SCRIPT_PORT, type LegacyMessageFromContentScript } from '@shared/message-types';
 import { warnUsersAboutDevToolsDangers } from '@shared/utils/dev-tools-warning-log';
 
+import { broadcastViaBitcoinApi } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
+
 import { queueAnalyticsRequest } from './background-analytics';
+import { runAutonomousCat21Call } from './cat21/background-agent-call';
 import { makeBackgroundProbeStateCache } from './cat21/background-probe-state';
+import {
+  type ExpectedAccount,
+  createBackgroundSigner,
+  keyAccessOn,
+} from './cat21/background-signer';
+import { ordContentPorts, postBidWithSession } from './cat21/cat21-deps-io';
 import { isOwnExtensionPageSender } from './cat21/cat21-result-bus';
 import { decodeWalletProbeState } from './cat21/decode-wallet-probe-state';
 import { initBackgroundServices } from './cat21/init-background-services';
 import { installCat21NmhAgent } from './cat21/install-cat21-nmh-agent';
 import { makeReadOnlyProbeWires } from './cat21/make-read-only-probe-wires';
+import { answerCat21SpendRequest } from './cat21/manual-spend-booking';
+import { createSpendLedger } from './cat21/spend-ledger';
 import { initContextMenuActions } from './init-context-menus';
 import { internalBackgroundMessageHandler } from './messaging/internal-methods/message-handler';
 import {
@@ -76,6 +91,17 @@ chrome.runtime.onConnect.addListener(port => {
 //
 // Events from the extension frames script
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  // HACK -- Cat21: the popup's spend questions go to the spend ledger, which
+  // answers only our own extension pages (`answerCat21SpendRequest`).
+  if (isCat21SpendRequest(message)) {
+    void answerCat21SpendRequest(message, sender, {
+      isOwnPage: s => isOwnExtensionPageSender(isSenderLike(s) ? s : undefined, chrome.runtime.id),
+      readRoot: readPersistedRoot,
+      signerFor: signerOnLedger,
+      spentToday: accountId => spendLedger.spentToday(accountId),
+    }).then(sendResponse);
+    return true;
+  }
   void internalBackgroundMessageHandler(message, sender, sendResponse);
   // Listener fn must return `true` to indicate the response will be async
   return true;
@@ -92,10 +118,10 @@ chrome.runtime.onInstalled.addListener(async details => {
 initContextMenuActions();
 warnUsersAboutDevToolsDangers();
 
-// Cat21 NMH agent surface (Path 3 — MCP host autonomous calls). The
-// dispatcher itself runs IN THE POPUP: this background module just
-// opens the connectNative port, routes read-only probes inline, and
-// relays mutating cat21_* through the popup-side Cat21RpcService via
+// Cat21 NMH agent surface (Path 3, MCP host calls). This background
+// module opens the connectNative port, routes read-only probes inline,
+// runs autonomous cat21_* here with no window (`runAutonomous` below),
+// and relays manual cat21_* through the popup-side Cat21RpcService via
 // `triggerRequestPopupWindowOpen`. Idempotent — no-op when the host
 // is unreachable (the lifecycle backs off and "gives up" without
 // throwing, so a missing native-messaging-host registration just
@@ -113,6 +139,78 @@ cat21ProbeStateCache.bootstrap().catch(e => {
 // itself; the service worker builds its own, on the network the stored wallet
 // state names.
 initBackgroundServices(() => cat21ProbeStateCache.read().networkConfiguration);
+// HACK -- Cat21: the agent's spend ledger, one per service worker, so every
+// booking of every call goes through its one queue.
+const spendLedger = createSpendLedger({ local: chrome.storage.local, now: () => new Date() });
+// HACK -- Cat21: key access on this worker's storage areas.
+const keyAccess = keyAccessOn({ session: chrome.storage.session, local: chrome.storage.local });
+// HACK -- Cat21: Bazaar session tokens of the agent's bids, kept in this
+// worker's memory (a token is a bearer capability for the Bazaar, no key).
+const bazaarSessions = new Map<string, string>();
+const bazaarSessionStorage = {
+  getItem: (key: string) => bazaarSessions.get(key) ?? null,
+  setItem: (key: string, value: string) => {
+    bazaarSessions.set(key, value);
+  },
+  removeItem: (key: string) => {
+    bazaarSessions.delete(key);
+  },
+};
+
+// HACK -- Cat21: the stored redux root, read per call.
+async function readPersistedRoot(): Promise<unknown> {
+  return (await chrome.storage.local.get('persist:root'))['persist:root'];
+}
+
+// HACK -- Cat21: the background signer for one account on this worker's
+// ledger, its policy read by `readPolicy` each time it asks.
+function signerOnLedger(
+  expected: ExpectedAccount,
+  readPolicy: () => Promise<AgentPolicy | undefined>,
+  checkedPolicy: AgentPolicy | null
+) {
+  return createBackgroundSigner({
+    keyAccess,
+    ledger: spendLedger,
+    expected: () => expected,
+    policy: accountId =>
+      accountId === expected.accountId ? readPolicy() : Promise.resolve(undefined),
+    checkedPolicy,
+    now: () => Date.now(),
+  });
+}
+
+// HACK -- Cat21: a sender in the shape the own-page check reads.
+function isSenderLike(value: unknown): value is { id?: string; url?: string } {
+  return typeof value === 'object' && value !== null;
+}
+
+// HACK -- Cat21: one autonomous agent call, run here with no window
+// (`runAutonomousCat21Call`): the stored wallet state, the background signer
+// with the ledger, and the same services and indexes the popup reads.
+function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
+  return runAutonomousCat21Call(request, {
+    isUnlocked: () => keyAccess.isUnlocked(),
+    readRoot: readPersistedRoot,
+    signerFor: signerOnLedger,
+    spentToday: accountId => spendLedger.spentToday(accountId),
+    fetchCat: catId => getCat21OrdApiClient().fetchCat21(catId),
+    availableUtxos: async (fingerprint, descriptor) => {
+      const utxos = await getUtxosService().getDescriptorUtxos(fingerprint, descriptor);
+      return utxos.available.map(u => ({ txid: u.txid, vout: u.vout, value: u.value }));
+    },
+    contentPorts: ordContentPorts,
+    broadcaster: network =>
+      broadcastViaBitcoinApi(rawHex =>
+        bitcoinClient({
+          networkName: network.chain.bitcoin.bitcoinNetwork,
+          basePath: network.chain.bitcoin.bitcoinUrl,
+        }).transactionsApi.broadcastTransaction(rawHex)
+      ),
+    bidPoster: signBip322 => postBidWithSession({ signBip322, storage: bazaarSessionStorage }),
+  });
+}
+
 // HACK -- Cat21 (defer NMH boot off the SW critical path): wiring
 // `installCat21NmhAgent` inline at module init breaks the dapp's
 // `chrome.runtime.connect({name:'content-script'})` flow under
@@ -157,6 +255,7 @@ setTimeout(() => {
     // our own extension pages (isOwnExtensionPageSender: our id and our
     // origin). A page in the agent's popup window has a tab too.
     verifyResultBusSender: sender => isOwnExtensionPageSender(sender, chrome.runtime.id),
+    runAutonomous,
     onHostNotInstalled: () => logger.info('cat21 NMH host not installed — Path 3 disabled'),
   });
 }, 0);

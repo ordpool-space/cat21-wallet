@@ -72,6 +72,14 @@ function throwingProbes() {
   };
 }
 
+/**
+ * Background-runner stand-in for the specs whose requests are not autonomous:
+ * a request that reaches it fails the test loudly.
+ */
+function noAutonomousCall(): Promise<never> {
+  return Promise.reject(new Error('runAutonomous should not be called by this spec'));
+}
+
 interface FakeSender {
   id?: string;
   tab?: unknown;
@@ -127,6 +135,7 @@ describe('attachNativeHostToPopupRelay', () => {
       onMessage: bus.onMessage,
       readOnlyProbes: throwingProbes(),
       verifyResultBusSender: acceptOwnSpecExt,
+      runAutonomous: noAutonomousCall,
       triggerPopupOpen(route, urlParams) {
         openedRoutes.push(route);
         const requestId = urlParams.get('cat21RequestId');
@@ -185,6 +194,7 @@ describe('attachNativeHostToPopupRelay', () => {
       onMessage: bus.onMessage,
       readOnlyProbes: throwingProbes(),
       verifyResultBusSender: acceptOwnSpecExt,
+      runAutonomous: noAutonomousCall,
       triggerPopupOpen(route, urlParams) {
         openedRoutes.push(route);
         const requestId = urlParams.get('cat21RequestId');
@@ -221,97 +231,149 @@ describe('attachNativeHostToPopupRelay', () => {
     expect(Object.keys(storage.state)).toEqual([]);
   });
 
-  it('serializes concurrent autonomous requests: the second popup opens only after the first round-trip completes', async () => {
-    // HARD RULE #12: two concurrent autonomous popups would each check a stale
-    // persisted spentToday before either records its spend, jointly breaching
-    // the daily cap. The relay drains autonomous round-trips one at a time.
+  it('runs an autonomous request in the background and opens no window', async () => {
     const port = makeFakePort();
-    const storage = makeFakeStorage();
-    const bus = makeFakeOnMessage();
-    const openedRequestIds: string[] = [];
-
+    const triggerPopupOpen = vi.fn(() => Promise.resolve());
+    const answer = {
+      ok: true as const,
+      value: { kind: 'broadcast' as const, txid: 'tx1', channel: 'mempool' as const },
+    };
+    const runAutonomous = vi.fn(() => Promise.resolve(answer));
     attachNativeHostToPopupRelay({
       hello: NO_HELLO,
       port,
-      storage,
-      onMessage: bus.onMessage,
+      storage: makeFakeStorage(),
+      onMessage: makeFakeOnMessage().onMessage,
       readOnlyProbes: throwingProbes(),
       verifyResultBusSender: acceptOwnSpecExt,
-      triggerPopupOpen(_route, urlParams) {
-        // Record only; the test delivers each result by hand to control timing.
-        openedRequestIds.push(urlParams.get('cat21RequestId') ?? '');
+      runAutonomous,
+      triggerPopupOpen,
+    });
+
+    const autoMint: Cat21MintIntent = { ...mintIntent, mode: 'autonomous' };
+    port.fire({ type: 'cat21_mint', id: 'auto-1', payload: autoMint });
+    for (let i = 0; i < 20 && port.postMessage.mock.calls.length === 0; i++) {
+      await new Promise(r => setTimeout(r, 0));
+    }
+
+    expect(runAutonomous).toHaveBeenCalledWith({ type: 'cat21_mint', payload: autoMint });
+    expect(port.postMessage).toHaveBeenCalledWith({
+      type: 'cat21_mint:result',
+      id: 'auto-1',
+      payload: answer,
+    });
+    expect(triggerPopupOpen).not.toHaveBeenCalled();
+  });
+
+  it('keeps the confirm dialog for a manual request over MCP, and runs nothing in the background', async () => {
+    const port = makeFakePort();
+    const runAutonomous = vi.fn(noAutonomousCall);
+    const openedRoutes: RouteUrls[] = [];
+    attachNativeHostToPopupRelay({
+      hello: NO_HELLO,
+      port,
+      storage: makeFakeStorage(),
+      onMessage: makeFakeOnMessage().onMessage,
+      readOnlyProbes: throwingProbes(),
+      verifyResultBusSender: acceptOwnSpecExt,
+      runAutonomous,
+      triggerPopupOpen(route) {
+        openedRoutes.push(route);
         return Promise.resolve();
       },
+    });
+
+    port.fire({ type: 'cat21_mint', id: 'manual-1', payload: { ...mintIntent, mode: 'manual' } });
+    for (let i = 0; i < 20 && openedRoutes.length === 0; i++) {
+      await new Promise(r => setTimeout(r, 0));
+    }
+
+    expect(openedRoutes).toEqual([Routes.Cat21MintConfirm]);
+    expect(runAutonomous).not.toHaveBeenCalled();
+  });
+
+  it('serializes concurrent autonomous requests: the second call starts only after the first answered', async () => {
+    // HARD RULE #12: the caps check of one call sees the spend the call before
+    // it booked. The relay drains autonomous calls one at a time.
+    const port = makeFakePort();
+    const started: string[] = [];
+    const finish: ((value: {
+      ok: true;
+      value: { kind: 'broadcast'; txid: string; channel: 'mempool' };
+    }) => void)[] = [];
+    attachNativeHostToPopupRelay({
+      hello: NO_HELLO,
+      port,
+      storage: makeFakeStorage(),
+      onMessage: makeFakeOnMessage().onMessage,
+      readOnlyProbes: throwingProbes(),
+      verifyResultBusSender: acceptOwnSpecExt,
+      runAutonomous(request) {
+        started.push(request.type);
+        return new Promise(resolve => finish.push(resolve));
+      },
+      triggerPopupOpen: () => Promise.reject(new Error('no window in autonomous mode')),
     });
 
     const autoMint: Cat21MintIntent = { ...mintIntent, mode: 'autonomous' };
     port.fire({ type: 'cat21_mint', id: 'auto-1', payload: autoMint });
     port.fire({ type: 'cat21_mint', id: 'auto-2', payload: autoMint });
 
-    // The first opens; the second stays queued (no result delivered yet).
-    for (let i = 0; i < 20 && openedRequestIds.length === 0; i++) {
+    // The first runs; the second waits behind it.
+    for (let i = 0; i < 20 && started.length === 0; i++) {
       await new Promise(r => setTimeout(r, 0));
     }
-    expect(openedRequestIds).toHaveLength(1);
+    await new Promise(r => setTimeout(r, 0));
+    expect(started).toHaveLength(1);
 
-    // Delivering the first's result advances the queue, opening the second.
-    bus.deliver({
-      source: 'cat21-result-bus',
-      requestId: openedRequestIds[0],
-      result: { ok: true, value: { kind: 'broadcast', txid: 'tx1', channel: 'mempool' } },
-    });
-    for (let i = 0; i < 20 && openedRequestIds.length === 1; i++) {
+    // The first's answer advances the queue.
+    finish[0]({ ok: true, value: { kind: 'broadcast', txid: 'tx1', channel: 'mempool' } });
+    for (let i = 0; i < 20 && started.length === 1; i++) {
       await new Promise(r => setTimeout(r, 0));
     }
-    expect(openedRequestIds).toHaveLength(2);
+    expect(started).toHaveLength(2);
 
-    // Delivering the second's result lets both round-trips post.
-    bus.deliver({
-      source: 'cat21-result-bus',
-      requestId: openedRequestIds[1],
-      result: { ok: true, value: { kind: 'broadcast', txid: 'tx2', channel: 'mempool' } },
-    });
+    finish[1]({ ok: true, value: { kind: 'broadcast', txid: 'tx2', channel: 'mempool' } });
     for (let i = 0; i < 20 && port.postMessage.mock.calls.length < 2; i++) {
       await new Promise(r => setTimeout(r, 0));
     }
     expect(port.postMessage).toHaveBeenCalledTimes(2);
   });
 
-  it('frees the autonomous queue with a denial when a round-trip never posts a result (120s timeout)', async () => {
-    // Guards the head-of-line-blocking branch: a crashed/abandoned autonomous
-    // popup never posts a result, so without the timeout the queue would stall
-    // every later autonomous request. The 120s bound frees it with a denial.
+  it('frees the autonomous queue with result-unknown when a call never answers (120s), and posts no second answer', async () => {
+    // Guards the head-of-line-blocking branch: a call whose read or broadcast
+    // never answers would stall every later autonomous request. The 120s bound
+    // frees the queue; the stalled call can still sign, so the outcome is
+    // unknown, and its own late answer is not posted a second time.
     vi.useFakeTimers();
     try {
       const port = makeFakePort();
-      const storage = makeFakeStorage();
-      const bus = makeFakeOnMessage();
-      const openedRequestIds: string[] = [];
-
+      const started: string[] = [];
+      const finish: ((value: {
+        ok: true;
+        value: { kind: 'broadcast'; txid: string; channel: 'mempool' };
+      }) => void)[] = [];
       attachNativeHostToPopupRelay({
         hello: NO_HELLO,
         port,
-        storage,
-        onMessage: bus.onMessage,
+        storage: makeFakeStorage(),
+        onMessage: makeFakeOnMessage().onMessage,
         readOnlyProbes: throwingProbes(),
         verifyResultBusSender: acceptOwnSpecExt,
-        triggerPopupOpen(_route, urlParams) {
-          // Open the popup but never deliver a result, simulating a crash.
-          openedRequestIds.push(urlParams.get('cat21RequestId') ?? '');
-          return Promise.resolve();
+        runAutonomous(request) {
+          started.push(request.type);
+          return new Promise(resolve => finish.push(resolve));
         },
+        triggerPopupOpen: () => Promise.reject(new Error('no window in autonomous mode')),
       });
 
       const autoMint: Cat21MintIntent = { ...mintIntent, mode: 'autonomous' };
       port.fire({ type: 'cat21_mint', id: 'auto-stuck', payload: autoMint });
       port.fire({ type: 'cat21_mint', id: 'auto-next', payload: autoMint });
 
-      // The first opens and hangs (no result); the second waits behind it.
       await vi.advanceTimersByTimeAsync(0);
-      expect(openedRequestIds).toHaveLength(1);
+      expect(started).toHaveLength(1);
 
-      // Past the 120s bound: the first is answered result-unknown (its popup
-      // can still sign, so it is no failure to retry) and the queue advances.
       await vi.advanceTimersByTimeAsync(120_000);
       expect(port.postMessage).toHaveBeenCalledWith({
         type: 'cat21_mint:result',
@@ -324,7 +386,15 @@ describe('attachNativeHostToPopupRelay', () => {
           },
         },
       });
-      expect(openedRequestIds).toHaveLength(2);
+      expect(started).toHaveLength(2);
+
+      // The stalled call answers late: nothing more goes out for its id.
+      finish[0]({ ok: true, value: { kind: 'broadcast', txid: 'late', channel: 'mempool' } });
+      await vi.advanceTimersByTimeAsync(0);
+      const forStuck = port.postMessage.mock.calls.filter(
+        ([msg]) => typeof msg === 'object' && msg !== null && 'id' in msg && msg.id === 'auto-stuck'
+      );
+      expect(forStuck).toHaveLength(1);
     } finally {
       vi.useRealTimers();
     }
@@ -342,6 +412,7 @@ describe('attachNativeHostToPopupRelay', () => {
       onMessage: bus.onMessage,
       readOnlyProbes: throwingProbes(),
       verifyResultBusSender: acceptOwnSpecExt,
+      runAutonomous: noAutonomousCall,
       triggerPopupOpen: () => Promise.reject(new Error('popup blocked by Chrome')),
     });
 
@@ -379,6 +450,7 @@ describe('attachNativeHostToPopupRelay', () => {
       onMessage: bus.onMessage,
       readOnlyProbes: throwingProbes(),
       verifyResultBusSender: acceptOwnSpecExt,
+      runAutonomous: noAutonomousCall,
       triggerPopupOpen: () => Promise.resolve(),
     });
 
@@ -413,6 +485,7 @@ describe('attachNativeHostToPopupRelay', () => {
         readCat21OrdStatus: () => Promise.reject(new Error('not called')),
       },
       verifyResultBusSender: acceptOwnSpecExt,
+      runAutonomous: noAutonomousCall,
     });
 
     port.fire({ type: 'list_cats', id: 'probe-1' });
@@ -452,6 +525,7 @@ describe('attachNativeHostToPopupRelay', () => {
         readCat21OrdStatus: () => Promise.reject(new Error('not called')),
       },
       verifyResultBusSender: acceptOwnSpecExt,
+      runAutonomous: noAutonomousCall,
     });
 
     port.fire({ type: 'wallet_status', id: 'probe-2' });
@@ -486,6 +560,7 @@ describe('attachNativeHostToPopupRelay', () => {
         readCat21OrdStatus: () => Promise.reject(new Error('ECONNREFUSED')),
       },
       verifyResultBusSender: acceptOwnSpecExt,
+      runAutonomous: noAutonomousCall,
     });
 
     port.fire({ type: 'cat21_ord_status', id: 'probe-3' });
@@ -531,6 +606,7 @@ describe('attachNativeHostToPopupRelay hello', () => {
       triggerPopupOpen: () => Promise.resolve(),
       readOnlyProbes: throwingProbes(),
       verifyResultBusSender: () => true,
+      runAutonomous: noAutonomousCall,
     });
     return {
       postMessage,

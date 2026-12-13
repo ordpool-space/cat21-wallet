@@ -1,5 +1,4 @@
 import type { RootState } from '@app/store';
-import { incrementSpentToday } from '@app/store/agent-policy/agent-policy.slice';
 
 import { makeAgentPolicyDeps } from './agent-policy-deps';
 import { Cat21Dispatcher, createCat21Dispatcher, makeWiringPendingDeps } from './cat21-dispatcher';
@@ -31,26 +30,18 @@ import type { Cat21RpcDeps } from './cat21-rpc.service';
 // HACK -- Cat21: removed `export` (consumed by background entrypoint in a later slice). HARD RULE #5: restore on wire-up.
 interface WireCat21DispatcherArgs {
   getState(): RootState;
-  dispatch(action: ReturnType<typeof incrementSpentToday>): void;
   accountId: string;
-  /**
-   * Returns the day-key (`YYYY-MM-DD`) the running spentToday total is
-   * attributed to. The default `() => new Date().toISOString().slice(0, 10)`
-   * (UTC) is fine; callers wanting a local-tz semantic can override.
-   */
-  dayKeyFn?(): string;
+  /** The account's spend booked today in the spend ledger (see `makeAgentPolicyDeps`). */
+  spentToday(): number;
   /** The account's own payment and ordinals addresses (see `makeAgentPolicyDeps`). */
   getOwnAddresses(): string[];
 }
 
 export function wireCat21Dispatcher(args: WireCat21DispatcherArgs): Cat21Dispatcher {
-  const dayKeyFn = args.dayKeyFn ?? (() => new Date().toISOString().slice(0, 10));
-
   const agentPolicyDeps = makeAgentPolicyDeps({
     getState: args.getState,
-    dispatch: args.dispatch,
     accountId: args.accountId,
-    dayKeyFn,
+    spentToday: args.spentToday,
     getOwnAddresses: args.getOwnAddresses,
   });
 
@@ -60,7 +51,6 @@ export function wireCat21Dispatcher(args: WireCat21DispatcherArgs): Cat21Dispatc
     // Agent-policy slice (real, iter 10a):
     agentMode: agentPolicyDeps.agentMode,
     evaluateAgentPolicy: agentPolicyDeps.evaluateAgentPolicy,
-    recordSpend: agentPolicyDeps.recordSpend,
     // Sign / broadcast / UTXO selection (wiring-pending, iter 11+):
     getAccountContext: wiringPending.getAccountContext,
     spendableUtxos: wiringPending.spendableUtxos,

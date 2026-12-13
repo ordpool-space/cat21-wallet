@@ -3,7 +3,6 @@ import * as btc from '@scure/btc-signer';
 import {
   BroadcastNotSentError,
   BroadcastOutcomeUnknownError,
-  CAT21_POSTAGE_SATS,
   type CatUtxoAsset,
   type CatUtxoContent,
   OrdHttpStatusError,
@@ -142,7 +141,6 @@ interface SpyDeps extends Cat21RpcDeps {
   signBuyOfferInputs: ReturnType<typeof vi.fn> & Cat21RpcDeps['signBuyOfferInputs'];
   postBid: ReturnType<typeof vi.fn> & Cat21RpcDeps['postBid'];
   broadcast: ReturnType<typeof vi.fn> & Cat21RpcDeps['broadcast'];
-  recordSpend: ReturnType<typeof vi.fn> & Cat21RpcDeps['recordSpend'];
 }
 
 /**
@@ -362,26 +360,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/**
- * A signer that hands back the transaction it was given with the built inputs
- * and outputs, each input finalised with placeholder witness bytes (no real
- * signing), so the SDK can read the signed hex and derive a spend from it; the
- * spend reads values only, never witnesses.
- */
-function signsAsBuilt(psbt: Uint8Array): Promise<SignedTx> {
-  const tx = btc.Transaction.fromPSBT(psbt, { allowUnknownInputs: true });
-  for (let i = 0; i < tx.inputsLength; i++) {
-    tx.updateInput(i, { finalScriptWitness: [new Uint8Array(71), new Uint8Array(33)] });
-  }
-  return Promise.resolve({ hex: hex.encode(tx.extract()), weight: tx.weight });
-}
-
-/** Both signers as `signsAsBuilt`. */
-const asBuilt = {
-  signWithConfirmation: vi.fn(signsAsBuilt),
-  signSilently: vi.fn(signsAsBuilt),
-};
-
 function makeDeps(overrides: Partial<Cat21RpcDeps> = {}): SpyDeps {
   const signedTx: SignedTx = { hex: 'deadbeef', weight: 600 };
   const broadcastResult: BroadcastResult = { txid: 'tx-abc', channel: 'mempool' };
@@ -427,7 +405,6 @@ function makeDeps(overrides: Partial<Cat21RpcDeps> = {}): SpyDeps {
     }),
     postBid: vi.fn(() => Promise.resolve()),
     broadcast: vi.fn(() => Promise.resolve(broadcastResult)),
-    recordSpend: vi.fn(),
     ...overrides,
   };
   return deps as SpyDeps;
@@ -468,12 +445,13 @@ describe('Cat21RpcService.mint', () => {
       expect(deps.signSilently.mock.calls[0][2]).toEqual({ kind: 'no-cat' });
     });
 
-    it('records the spend (postage + tip + realised fee) on success', async () => {
+    it('signs once, through the signer that books the spend before it signs', async () => {
+      // The booking (postage + tip + fee, as own inputs minus change) is the
+      // signer's: background-signer.spec.ts and the seam test in
+      // background-agent-call.spec.ts pin its amount on the real code.
       await service.mint(makeIntent({ feeRate: 5 }), 'popup');
-      // executeMint returns the realised fee; recordSpend = 546 postage +
-      // 0 tip + that fee, so it's strictly above the bare postage.
-      expect(deps.recordSpend).toHaveBeenCalledTimes(1);
-      expect(deps.recordSpend.mock.calls[0][0]).toBeGreaterThan(CAT21_POSTAGE_SATS);
+      expect(deps.signWithConfirmation).toHaveBeenCalledTimes(1);
+      expect(deps.broadcast).toHaveBeenCalledTimes(1);
     });
 
     it('mints via content-checked core selection (spendableUtxos + clean scan)', async () => {
@@ -935,13 +913,14 @@ describe('Cat21RpcService.mint', () => {
       }
     });
 
-    it('does NOT record spend when broadcast fails', async () => {
+    it("a broadcast that fails after the signature: signed once, the booking stays the signer's", async () => {
       deps = makeDeps({
         broadcast: vi.fn(() => Promise.reject(new Error('mempool rejected'))),
       });
       service = new Cat21RpcService(deps);
-      await service.mint(makeIntent(), 'popup');
-      expect(deps.recordSpend).not.toHaveBeenCalled();
+      const result = await service.mint(makeIntent(), 'popup');
+      expect(result).toMatchObject({ ok: false, value: { reason: 'broadcast-failed' } });
+      expect(deps.signWithConfirmation).toHaveBeenCalledTimes(1);
     });
 
     it('tells an agent the busy API took nothing, and when to send again', async () => {
@@ -959,7 +938,6 @@ describe('Cat21RpcService.mint', () => {
         expect(result.value.broadcastNotSent).toEqual({ retryAfterSeconds: 10 });
       }
       expect(deps.broadcast).toHaveBeenCalledTimes(1);
-      expect(deps.recordSpend).not.toHaveBeenCalled();
     });
 
     it('reports result-unknown when the node may have taken the transaction', async () => {
@@ -979,58 +957,6 @@ describe('Cat21RpcService.mint', () => {
         expect(result.value.broadcastNotSent).toBeUndefined();
       }
     });
-
-    // A mint or transfer the node may have taken counts against the daily cap
-    // like a sent one: the SDK derives fee and amount from the signed
-    // transaction. Cases with a tip and with a cat UTXO other than 546.
-    const TIP_ADDRESS = 'bc1q530dz4h80kwlzywlhx2qn0k6vdtftd93c499yq';
-    it.each([
-      {
-        name: 'a mint',
-        run: (svc: Cat21RpcService) => svc.mint(makeIntent({ feeRate: 5 }), 'mcp-nmh'),
-        overrides: {},
-      },
-      {
-        name: 'a mint with a tip',
-        run: (svc: Cat21RpcService) =>
-          svc.mint(
-            makeIntent({ feeRate: 5, tip: { address: TIP_ADDRESS, value: 1_000 } }),
-            'mcp-nmh'
-          ),
-        overrides: {},
-      },
-      {
-        name: 'a transfer',
-        run: (svc: Cat21RpcService) => svc.transfer(makeTransferIntent(), 'mcp-nmh'),
-        overrides: {},
-      },
-      {
-        name: 'a transfer of a 3000-sat cat',
-        run: (svc: Cat21RpcService) => svc.transfer(makeTransferIntent(), 'mcp-nmh'),
-        overrides: { resolveCatUtxo: vi.fn(() => ({ ...defaultCatUtxo(), value: 3_000 })) },
-      },
-    ])(
-      'records the same spend as for $name sent, when the node may have taken it',
-      async ({ run, overrides }) => {
-        const sent = makeDeps({ ...asBuilt, ...overrides });
-        await run(new Cat21RpcService(sent));
-        expect(sent.recordSpend).toHaveBeenCalledTimes(1);
-        const sentSpend = sent.recordSpend.mock.calls[0][0];
-
-        deps = makeDeps({
-          ...asBuilt,
-          ...overrides,
-          broadcast: vi.fn(() =>
-            Promise.reject(new BroadcastOutcomeUnknownError('broadcast HTTP 502: bad gateway'))
-          ),
-        });
-        const result = await run(new Cat21RpcService(deps));
-        expect(result.ok).toBe(false);
-        if (!result.ok) expect(result.value.reason).toBe('result-unknown');
-        expect(deps.recordSpend).toHaveBeenCalledTimes(1);
-        expect(deps.recordSpend).toHaveBeenCalledWith(sentSpend);
-      }
-    );
 
     it('carries no not-sent facts for a broadcast the node may have seen', async () => {
       deps = makeDeps({
@@ -1388,13 +1314,14 @@ describe('Cat21RpcService.transfer', () => {
       if (!result.ok) expect(result.value.reason).toBe('broadcast-failed');
     });
 
-    it('does NOT record spend when broadcast fails', async () => {
+    it("a broadcast that fails after the signature: signed once, the booking stays the signer's", async () => {
       deps = makeDeps({
         broadcast: vi.fn(() => Promise.reject(new Error('mempool rejected'))),
       });
       service = new Cat21RpcService(deps);
-      await service.transfer(makeTransferIntent(), 'popup');
-      expect(deps.recordSpend).not.toHaveBeenCalled();
+      const result = await service.transfer(makeTransferIntent(), 'popup');
+      expect(result).toMatchObject({ ok: false, value: { reason: 'broadcast-failed' } });
+      expect(deps.signWithConfirmation).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -1839,9 +1766,11 @@ describe('Cat21RpcService.createOffer', () => {
       expect(deps.signSilently).not.toHaveBeenCalled();
     });
 
-    it('does NOT call recordSpend (no satoshis leave the wallet)', async () => {
+    it('calls no signer, so nothing is booked (no satoshis leave the wallet)', async () => {
       await service.createOffer(makeCreateOfferIntent(), 'popup');
-      expect(deps.recordSpend).not.toHaveBeenCalled();
+      expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+      expect(deps.signSilently).not.toHaveBeenCalled();
+      expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
     });
   });
 
@@ -2105,13 +2034,14 @@ describe('Cat21RpcService.acceptOffer', () => {
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
     });
 
-    it('records spend=0 (accepting is a receive, not a spend, so it never consumes the daily spend cap)', async () => {
-      await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
+    it('signs the sale as a cat-sale, which books nothing (accepting is a receive, not a spend)', async () => {
       // The seller's BTC outflow is zero (ord's balance_change == amount is a
-      // receive; the buyer funds the fee). pricePaidSats=100_000 in makeDeps is
-      // the price the seller RECEIVES; it must not land in spentToday.
-      expect(deps.recordSpend).toHaveBeenCalledWith(0);
-      expect(deps.recordSpend).not.toHaveBeenCalledWith(100_000);
+      // receive; the buyer funds the fee), so the signer's booking, own inputs
+      // minus what returns to the payment address, is zero: background-signer
+      // spec "a sale books nothing".
+      await service.acceptOffer(makeAcceptOfferIntent({ mode: 'autonomous' }), 'mcp-nmh');
+      expect(deps.signSilently).toHaveBeenCalledTimes(1);
+      expect(deps.signSilently.mock.calls[0][2]).toMatchObject({ kind: 'cat-sale' });
     });
   });
 
@@ -2363,9 +2293,6 @@ describe('Cat21RpcService.acceptOffer', () => {
       const result = await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.value.reason).toBe('result-unknown');
-      // The amount is known before the broadcast: the daily cap counts what may
-      // have gone out.
-      expect(deps.recordSpend).toHaveBeenCalledTimes(1);
     });
 
     it('tells an agent the busy API took nothing when an accept broadcast finds it busy', async () => {
@@ -2730,12 +2657,12 @@ describe('Cat21RpcService.buy', () => {
       expect(postArgs.psbtBase64.length).toBeGreaterThan(0);
     });
 
-    it('records the spend (bid + fee) on success', async () => {
+    it("signs the buyer's inputs once, through the signer that books the spend before it signs", async () => {
+      // The booking (bid + the seller's cat coin + fee, as own inputs minus
+      // change) is the signer's: background-agent-call.spec.ts pins its
+      // amount on the real code.
       await service.buy(makeBuyIntent({ bidSats: 21_000 }), 'popup');
-      expect(deps.recordSpend).toHaveBeenCalledTimes(1);
-      // bidSats + a positive simulated fee.
-      const recorded = deps.recordSpend.mock.calls[0][0];
-      expect(recorded).toBeGreaterThan(21_000);
+      expect(deps.signBuyOfferInputs).toHaveBeenCalledTimes(1);
     });
 
     it('works in autonomous mode via the same no-finalize signer', async () => {
@@ -2913,7 +2840,6 @@ describe('Cat21RpcService.buy', () => {
       if (result.ok) throw new Error('expected denial');
       expect(result.value.detail).toContain('sign-failed');
       expect(deps.postBid).not.toHaveBeenCalled();
-      expect(deps.recordSpend).not.toHaveBeenCalled();
     });
 
     it('maps a bid-post rejection to broadcast-failed (bid-post-failed)', async () => {
@@ -2925,9 +2851,8 @@ describe('Cat21RpcService.buy', () => {
       expect(result).toMatchObject({ ok: false, value: { reason: 'broadcast-failed' } });
       if (result.ok) throw new Error('expected denial');
       expect(result.value.detail).toContain('bid-post-failed');
-      // The signer ran, but the spend is NOT recorded on a failed post.
+      // The signer ran and booked; a refused bid stays booked.
       expect(deps.signBuyOfferInputs).toHaveBeenCalledTimes(1);
-      expect(deps.recordSpend).not.toHaveBeenCalled();
     });
   });
 

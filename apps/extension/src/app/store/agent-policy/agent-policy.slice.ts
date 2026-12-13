@@ -12,12 +12,10 @@ import type { AgentPolicy } from 'ordpool-sdk/core';
  * policy so a single wallet can have one strict account, one permissive
  * account, etc.
  *
- * `spentToday` is the rolling sat total per (accountId, dayKey). The day
- * key is an `YYYY-MM-DD` string in the wallet's local timezone, computed
- * fresh by the consumer when reading; we don't persist a date, we just
- * key on whatever day-string the consumer hands us. Once a new day-key
- * arrives, prior entries are stale but harmless; `selectSpentTodayForAccount`
- * returns 0 for any (account, day) it hasn't seen.
+ * The daily spend of the caps is the service worker's spend ledger
+ * (`background/cat21/spend-ledger.ts`), not this slice. Nothing writes
+ * `spentToday` here; the ledger reads it once, to carry a total of today
+ * over when it starts.
  *
  * Policy is OPT-IN: an account with no entry in `policies` is considered
  * to have agent mode disabled. The dispatcher's `evaluateAgentPolicy`
@@ -33,10 +31,9 @@ interface AgentPolicyState {
    */
   policies: Record<string, AgentPolicy>;
   /**
-   * `accountId` → { sats spent today, day-key the sats are attributed to }.
-   * The consumer passes a `today` day-key when reading; if it doesn't
-   * match the stored day-key, the running total is treated as 0 (stale
-   * yesterday rollover) and overwritten on the next `recordSpend`.
+   * `accountId` → { sats spent, the day-key they belong to }: the stored
+   * total the spend ledger carries over once when it starts. Nothing writes
+   * it; `clearPolicyForAccount` drops an account's entry.
    */
   spentToday: Record<string, { sats: number; dayKey: string }>;
 }
@@ -69,44 +66,9 @@ export const agentPolicySlice = createSlice({
       delete state.policies[action.payload.accountId];
       delete state.spentToday[action.payload.accountId];
     },
-
-    /**
-     * Add to the rolling sat total for (account, dayKey). The wallet's
-     * `recordSpend` dep on `Cat21RpcDeps` dispatches this after a
-     * successful autonomous broadcast.
-     *
-     * If the stored entry's `dayKey` doesn't match the new payload, we
-     * treat the prior total as expired and start fresh at `sats`.
-     */
-    incrementSpentToday(
-      state,
-      action: PayloadAction<{ accountId: string; sats: number; dayKey: string }>
-    ) {
-      const { accountId, sats, dayKey } = action.payload;
-      const existing = state.spentToday[accountId];
-      if (!existing || existing.dayKey !== dayKey) {
-        state.spentToday[accountId] = { sats, dayKey };
-      } else {
-        state.spentToday[accountId] = { sats: existing.sats + sats, dayKey };
-      }
-    },
-
-    /**
-     * Manual reset for tests / "I changed my mind, give me a clean day"
-     * UI. Production flow relies on `dayKey` rollover; this action is
-     * here for completeness, not for the hot path.
-     */
-    resetSpentTodayForAccount(state, action: PayloadAction<{ accountId: string }>) {
-      delete state.spentToday[action.payload.accountId];
-    },
   },
 });
 
 // `setPolicyForAccount` + `clearPolicyForAccount` reach the wizard
 // hooks via the normal import graph, no @knipignore needed.
 export const { setPolicyForAccount, clearPolicyForAccount } = agentPolicySlice.actions;
-
-export const { incrementSpentToday } = agentPolicySlice.actions;
-
-/** @knipignore -- HACK Cat21: future settings-page "Reset today" affordance. */
-export const { resetSpentTodayForAccount } = agentPolicySlice.actions;

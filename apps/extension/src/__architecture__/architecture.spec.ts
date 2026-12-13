@@ -154,14 +154,11 @@ describe('HARD RULE #6: browser surface is Leather, cat21_* is internal-only', (
     }
   });
 
-  // The in-wallet Bazaar client (Path 2 sell-from-UI) is popup-only.
-  // Neither the background service worker, the content scripts, the
-  // inpage provider, nor the provider package may import it: publishing
-  // a listing is a user-facing UI action gated by the sell form, not a
-  // background/dapp capability. Path 3 (MCP agents) forwards the listing
-  // payload itself via cat21_create_offer; it never touches this client.
+  // The in-wallet Bazaar client is never a dapp capability: the content
+  // scripts, the inpage provider and the provider package may not import it.
+  // In the service worker one module reaches it, for an autonomous agent's
+  // bid after the pipeline's checks (next test).
   const NON_UI_ROOTS = [
-    join(EXTENSION_ROOT, 'src/background'),
     join(EXTENSION_ROOT, 'src/inpage'),
     join(EXTENSION_ROOT, 'src/content-scripts'),
     join(REPO_ROOT, 'packages/provider/src'),
@@ -177,6 +174,25 @@ describe('HARD RULE #6: browser surface is Leather, cat21_* is internal-only', (
         importsBazaar: false,
       });
     }
+  });
+
+  it('in the service worker only cat21-deps-io imports the Bazaar client or session helpers', () => {
+    const importing = findFiles([join(EXTENSION_ROOT, 'src/background')], SOURCE_EXTS)
+      .filter(f => !/\.spec\.tsx?$/u.test(f))
+      .filter(f => /['"][^'"]*\/cat21-(bazaar|session)[^'"]*['"]/u.test(read(f)))
+      .map(f => relative(EXTENSION_ROOT, f));
+    expect(importing).toEqual(['src/background/cat21/cat21-deps-io.ts']);
+  });
+
+  it('cat21-deps-io hands out only its two factories, never the Bazaar client or session helpers', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-deps-io.ts'));
+    expect(src).not.toMatch(/^export\s*(\*|\{|type\s*\{)/mu);
+    const exported = [
+      ...src.matchAll(/^export\s+(?:async\s+)?(?:function|const|let|class)\s+(\w+)/gmu),
+    ]
+      .map(m => m[1])
+      .sort();
+    expect(exported).toEqual(['ordContentPorts', 'postBidWithSession']);
   });
 
   it('the Bazaar POST targets backend2.cat21.space and that host is in the manifest', () => {
@@ -695,7 +711,7 @@ describe('HARD RULE #5: comments in upstream files stay; HACK markers carve out 
 });
 
 describe('iter 10: per-account agent-policy slice + dispatcher deps', () => {
-  it('the agent-policy slice wires four reducers and the expected state shape', () => {
+  it('the agent-policy slice wires two reducers and the expected state shape', () => {
     // Pins the iter 10a contract: changing the slice shape (adding a
     // policy field, dropping a reducer, renaming a key) must visibly
     // touch this spec. The wizard / settings UI reads through the
@@ -710,11 +726,9 @@ describe('iter 10: per-account agent-policy slice + dispatcher deps', () => {
     expect(src).toMatch(
       /spentToday:\s*Record<string,\s*\{\s*sats:\s*number;\s*dayKey:\s*string\s*\}>/
     );
-    // The four reducers iter 10b + future settings UI rely on.
+    // The two reducers the wizard and the settings UI rely on.
     expect(src).toMatch(/setPolicyForAccount/);
     expect(src).toMatch(/clearPolicyForAccount/);
-    expect(src).toMatch(/incrementSpentToday/);
-    expect(src).toMatch(/resetSpentTodayForAccount/);
   });
 
   it('the slice is registered in the root reducer under `agentPolicy`', () => {
@@ -740,10 +754,9 @@ describe('iter 10: per-account agent-policy slice + dispatcher deps', () => {
     expect(src).toMatch(/case\s+'cat21_transfer':/);
     expect(src).toMatch(/case\s+'cat21_create_offer':/);
     expect(src).toMatch(/case\s+'cat21_accept_offer':/);
-    // The factory's three exposed deps (matches Cat21RpcDeps shape).
+    // The factory's two exposed deps (matches Cat21RpcDeps shape).
     expect(src).toMatch(/agentMode:\s*\{/);
     expect(src).toMatch(/evaluateAgentPolicy\(/);
-    expect(src).toMatch(/recordSpend\(/);
   });
 
   it("the popup passes the signing account's payment AND ordinals address as own addresses", () => {
@@ -784,10 +797,9 @@ describe('iter 10: per-account agent-policy slice + dispatcher deps', () => {
     );
     expect(src).toMatch(/makeAgentPolicyDeps\s*\(/);
     expect(src).toMatch(/makeWiringPendingDeps\s*\(/);
-    // Real deps: the three agent-policy keys come from agentPolicyDeps.
+    // Real deps: the two agent-policy keys come from agentPolicyDeps.
     expect(src).toMatch(/agentMode:\s*agentPolicyDeps\.agentMode/);
     expect(src).toMatch(/evaluateAgentPolicy:\s*agentPolicyDeps\.evaluateAgentPolicy/);
-    expect(src).toMatch(/recordSpend:\s*agentPolicyDeps\.recordSpend/);
   });
 });
 
@@ -820,7 +832,6 @@ describe('popup-side deps wire every Cat21RpcDeps field', () => {
       'getAccountContext',
       'agentMode',
       'evaluateAgentPolicy',
-      'recordSpend',
       'validateBuyOfferPsbt',
       'broadcast',
       'spendableUtxos',
@@ -2280,6 +2291,25 @@ describe('B-31: key access is the one place in the background that reaches the s
     expect(importers).toEqual(['background/cat21/background-signer.ts']);
   });
 
+  it('only background.ts builds key access (keyAccessOn), and only the signer opens the keys', () => {
+    const building = files
+      .filter(f => rel(f) !== 'background/cat21/background-signer.ts')
+      .filter(f => /\bkeyAccessOn\(/u.test(liveCode(read(f))))
+      .map(rel);
+    expect(building).toEqual(['background/background.ts']);
+    const opening = files
+      .filter(
+        f =>
+          rel(f) !== 'background/cat21/background-signer.ts' &&
+          rel(f) !== 'background/cat21/key-access.ts'
+      )
+      .filter(f =>
+        /\.(withAccountKeys|readAccountPublic|signOrdinalsMessage)\(/u.test(liveCode(read(f)))
+      )
+      .map(rel);
+    expect(opening).toEqual([]);
+  });
+
   it('the background signer hands key access only an explicit list of inputs, never all', () => {
     const signer = liveCode(read(join(SRC, 'background/cat21/background-signer.ts')));
     expect(signer).toMatch(/keys\.signInputs\(psbt, p\.indexes\)/u);
@@ -2335,6 +2365,43 @@ describe('B-31: the spend ledger has one writer, the service worker', () => {
       expect(call.file.startsWith('background/')).toBe(true);
       expect(call.line).toMatch(/^(export )?const \w+ = createSpendLedger\(/u);
     }
+  });
+
+  it('only the background signer books into the ledger', () => {
+    const booking = files
+      .filter(f => rel(f) !== 'background/cat21/spend-ledger.ts')
+      .filter(f => /\.(bookIfAllowed|book)\(/u.test(liveCode(read(f))))
+      .map(rel);
+    expect(booking).toEqual(['background/cat21/background-signer.ts']);
+  });
+
+  it('the popup books only through the service worker, which answers only its own extension pages', () => {
+    const hook = liveCode(read(join(SRC, 'app/pages/cat21-confirm/use-cat21-rpc-deps.ts')));
+    expect(hook).toMatch(/kind: 'book-manual'/u);
+    // Every signature in the hook follows a booking, and the booking throws on
+    // any refusal (bookOrRefuse, cat21-spend-messages.spec.ts).
+    const signatures = hook.match(/(?<!use)signBitcoinTx\(/gu) ?? [];
+    const bookings = hook.match(/await bookBeforeSigning\(psbt, inputIndexes\);/gu) ?? [];
+    expect(signatures.length).toBeGreaterThan(0);
+    expect(bookings.length).toBe(signatures.length);
+    expect(hook).toMatch(/async function bookBeforeSigning\([^)]*\) \{\s*await bookOrRefuse\(/u);
+    // Each popup signer books first, before anything is signed.
+    for (const signer of ['signWithConfirmation', 'signSilently', 'signBuyOfferInputs']) {
+      expect(hook).toMatch(
+        new RegExp(
+          `${signer}: async \\([^)]*\\) => \\{\\s*await bookBeforeSigning\\(psbt, inputIndexes\\);`,
+          'u'
+        )
+      );
+    }
+    const background = liveCode(read(join(SRC, 'background/background.ts')));
+    expect(background).toMatch(
+      /isCat21SpendRequest\(message\)[\s\S]{0,400}isOwnPage: s => isOwnExtensionPageSender\(/u
+    );
+    const answer = liveCode(read(join(SRC, 'background/cat21/manual-spend-booking.ts')));
+    expect(answer).toMatch(
+      /if \(!wires\.isOwnPage\(sender\)\) return refused\('sender-refused'\);/u
+    );
   });
 
   it('outside the ledger, only sign-out names its key, and it never writes it', () => {

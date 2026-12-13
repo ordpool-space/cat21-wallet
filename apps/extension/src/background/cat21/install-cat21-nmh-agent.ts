@@ -9,8 +9,9 @@
  *
  *   - `attachNativeHostToPopupRelay` (iter 12+14) gets called by
  *     the lifecycle's `attach` callback on every fresh port. It
- *     routes inbound messages: read-only probes inline,
- *     mutating cat21_* through the popup-side Cat21RpcService.
+ *     routes inbound messages: read-only probes inline, autonomous
+ *     cat21_* to the background runner, the others through the
+ *     popup-side Cat21RpcService.
  *
  *   - `makeReadOnlyProbeWires` (iter 14d) produces the three
  *     read-only probe callbacks from the wallet's Redux state +
@@ -41,6 +42,7 @@ import { type RouteUrls } from '@shared/route-urls';
 import { attachNativeHostToPopupRelay } from './attach-native-host-to-popup-relay';
 import { createNmhLifecycle } from './nmh-connection-lifecycle';
 import { type SessionStorageLike } from './popup-bridge';
+import type { Cat21Intent, Cat21RpcResult } from './types';
 
 const CAT21_NMH_APPLICATION_NAME = 'space.cat21.wallet';
 
@@ -118,6 +120,8 @@ interface InstallCat21NmhAgentArgs {
    * AttachArgs.verifyResultBusSender`.
    */
   verifyResultBusSender(sender: { id?: string; tab?: unknown; url?: string } | undefined): boolean;
+  /** Runs an autonomous request in the background (`runAutonomousCat21Call`); opens no window. */
+  runAutonomous(request: { type: string; payload: Cat21Intent }): Promise<Cat21RpcResult>;
   /** Called when the harness gives up reconnecting (install detection). */
   onHostNotInstalled?(): void;
 }
@@ -148,6 +152,7 @@ export function installCat21NmhAgent(args: InstallCat21NmhAgentArgs): {
         triggerPopupOpen: args.triggerPopupOpen,
         readOnlyProbes: args.readOnlyProbes,
         verifyResultBusSender: args.verifyResultBusSender,
+        runAutonomous: args.runAutonomous,
       });
     },
     onHostNotInstalled: args.onHostNotInstalled,

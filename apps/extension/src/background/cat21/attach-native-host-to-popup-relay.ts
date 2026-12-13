@@ -1,7 +1,9 @@
 /**
- * Path 3 background entrypoint: listens on the NMH port and relays
- * every cat21_* mutating request through the popup-side
- * `Cat21RpcService`, where a person or the agent policy approves it
+ * Path 3 background entrypoint: listens on the NMH port. A mutating
+ * cat21_* request that declares `mode: 'autonomous'` runs in the
+ * background with no window (`runAutonomous`, the background's
+ * `Cat21RpcService` and signer); any other mutating request is relayed
+ * through the popup-side `Cat21RpcService`, where a person confirms it
  * before anything is signed.
  *
  * Wires the three Chrome-runtime callbacks `relayNmhMessageThroughPopup`
@@ -147,17 +149,21 @@ interface AttachArgs {
    * reply to the MCP agent.
    */
   verifyResultBusSender(sender: { id?: string; tab?: unknown; url?: string } | undefined): boolean;
+  /**
+   * Runs one autonomous request in the background and answers with its
+   * result; production wires `runAutonomousCat21Call`. It opens no window.
+   */
+  runAutonomous(request: { type: string; payload: Cat21Intent }): Promise<Cat21RpcResult>;
 }
 
 /**
- * Upper bound on a QUEUED (autonomous) round-trip. Past this it is treated as
- * an abandoned popup (crashed or killed, never posting a result), the
- * serialization queue is freed, and the agent gets a typed denial instead of a
- * stuck queue. Set above the MCP host's own 60s `MUTATION_TIMEOUT_MS` so it
- * never preempts a round-trip the host still legitimately awaits. Only
- * autonomous requests are bounded: they auto-confirm and never wait for a
- * human, so a timeout here means a genuine stall, never a slow human whose real
- * broadcast would then be mis-reported as failed.
+ * Upper bound on a QUEUED (autonomous) call. Past this it is treated as a
+ * stall (a read or a broadcast that never answers), the serialization queue is
+ * freed, and the agent gets a typed denial instead of a stuck queue. Set above
+ * the MCP host's own 60s `MUTATION_TIMEOUT_MS` so it never preempts a call the
+ * host still legitimately awaits. Only autonomous requests are bounded: they
+ * never wait for a human, so a timeout here means a genuine stall, never a slow
+ * human whose real broadcast would then be mis-reported as failed.
  */
 const RELAY_AUTONOMOUS_ROUNDTRIP_TIMEOUT_MS = 120_000;
 
@@ -176,10 +182,10 @@ function relayDeps(args: AttachArgs) {
  * One mutating round-trip that NEVER rejects, so it is safe to chain onto the
  * autonomous serialization queue. A throw becomes a typed `broadcast-failed`
  * denial over the port; when `bounded`, the timeout becomes `result-unknown`,
- * because the popup it leaves open can still sign. Either way the agent sees a
+ * because the call it leaves running can still sign. Either way the agent sees a
  * result rather than a hang, and the queue advances.
  */
-/** The bounded round-trip ran out; its popup may still sign and broadcast. */
+/** The bounded call ran out; it may still sign and broadcast. */
 class RelayTimeoutError extends Error {
   constructor(ms: number) {
     super(
@@ -189,29 +195,48 @@ class RelayTimeoutError extends Error {
   }
 }
 
+/**
+ * Runs an autonomous request in the background and posts its result over the
+ * port, unless the call was already answered (`answered()`: its timeout
+ * posted `result-unknown`), so the agent gets one answer per request.
+ */
+async function runInBackground(
+  msg: NmhMutatingRequest,
+  args: AttachArgs,
+  answered: () => boolean
+): Promise<void> {
+  const result = await args.runAutonomous({ type: msg.type, payload: msg.payload });
+  if (answered()) return;
+  args.port.postMessage({ type: `${msg.type}:result`, id: msg.id, payload: result });
+}
+
 async function relayOneMutatingRequest(
   msg: NmhMutatingRequest,
   args: AttachArgs,
   bounded: boolean
 ): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let timedOut = false;
   try {
-    const roundTrip = relayNmhMessageThroughPopup(msg, args.port, relayDeps(args));
+    // Autonomous requests run in the background, the others in the popup.
+    const roundTrip = bounded
+      ? runInBackground(msg, args, () => timedOut)
+      : relayNmhMessageThroughPopup(msg, args.port, relayDeps(args));
     if (!bounded) {
       await roundTrip;
       return;
     }
     const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(
-        () => reject(new RelayTimeoutError(RELAY_AUTONOMOUS_ROUNDTRIP_TIMEOUT_MS)),
-        RELAY_AUTONOMOUS_ROUNDTRIP_TIMEOUT_MS
-      );
+      timer = setTimeout(() => {
+        timedOut = true;
+        reject(new RelayTimeoutError(RELAY_AUTONOMOUS_ROUNDTRIP_TIMEOUT_MS));
+      }, RELAY_AUTONOMOUS_ROUNDTRIP_TIMEOUT_MS);
     });
     await Promise.race([roundTrip, timeout]);
   } catch (err) {
-    // A timeout leaves the popup open, where it can still sign and broadcast:
-    // the outcome is unknown, and an agent retrying on a failure would mint,
-    // transfer or bid twice. Anything else stopped before signing.
+    // A timeout leaves the call running, where it can still sign and
+    // broadcast: the outcome is unknown, and an agent retrying on a failure
+    // would mint, transfer or bid twice. Anything else stopped before signing.
     const denied: Cat21RpcResult =
       err instanceof RelayTimeoutError
         ? { ok: false, value: { reason: 'result-unknown', detail: `relay-error: ${err.message}` } }
@@ -236,18 +261,14 @@ async function relayOneMutatingRequest(
 }
 
 export function attachNativeHostToPopupRelay(args: AttachArgs): void {
-  // Autonomous mutating round-trips are drained one at a time. The per-account
-  // daily-spend cap is checked in the popup against a persisted `spentToday`
-  // snapshot and recorded only after broadcast, so two concurrent autonomous
-  // popups would both read a stale snapshot and could jointly breach the cap
-  // (HARD RULE #12). The background is the single point every Path-3 call
-  // passes through and is single-threaded, so serializing here closes that
-  // window at the source. Only `mode: 'autonomous'` requests are queued: they
-  // auto-confirm and reliably post a result, so the queue never
-  // head-of-line-blocks on a human. Manual (human-confirmed) NMH requests and
-  // read-only probes stay concurrent: a human cannot rapid-fire concurrent
-  // approvals, and a timeout on a human-paced popup could mis-report a real
-  // broadcast as failed.
+  // Autonomous calls run one at a time (book the limit, sign, broadcast), so
+  // the caps check of one call sees the spend the call before it booked
+  // (HARD RULE #12); the ledger's booking is atomic on its own as well. Only
+  // `mode: 'autonomous'` requests are queued: they never wait for a human, so
+  // the queue never head-of-line-blocks on one. Manual (human-confirmed) NMH
+  // requests and read-only probes stay concurrent: a human cannot rapid-fire
+  // concurrent approvals, and a timeout on a human-paced popup could
+  // mis-report a real broadcast as failed.
   let autonomousQueue: Promise<void> = Promise.resolve();
 
   // The host treats the extension as connected only after a `hello` with our

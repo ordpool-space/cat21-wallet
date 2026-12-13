@@ -1,5 +1,5 @@
 import type { AgentPolicy } from 'ordpool-sdk/core';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import type { RootState } from '@app/store';
 import { agentPolicySlice } from '@app/store/agent-policy/agent-policy.slice';
@@ -46,9 +46,8 @@ describe('wireCat21Dispatcher', () => {
     const state = agentPolicySlice.reducer(undefined, { type: 'noop' });
     const dispatcher = wireCat21Dispatcher({
       getState: () => rootWith(state),
-      dispatch: vi.fn(),
+      spentToday: () => 0,
       accountId: 'acct-fresh',
-      dayKeyFn: () => '2026-06-17',
       getOwnAddresses: () => [],
     });
 
@@ -78,9 +77,8 @@ describe('wireCat21Dispatcher', () => {
     );
     const dispatcher = wireCat21Dispatcher({
       getState: () => rootWith(state),
-      dispatch: vi.fn(),
+      spentToday: () => 0,
       accountId: 'acct-a',
-      dayKeyFn: () => '2026-06-17',
       getOwnAddresses: () => [],
     });
 
@@ -109,9 +107,8 @@ describe('wireCat21Dispatcher', () => {
     );
     const dispatcher = wireCat21Dispatcher({
       getState: () => rootWith(state),
-      dispatch: vi.fn(),
+      spentToday: () => 0,
       accountId: 'acct-a',
-      dayKeyFn: () => '2026-06-17',
       getOwnAddresses: () => [],
     });
 
@@ -127,7 +124,7 @@ describe('wireCat21Dispatcher', () => {
     const state = agentPolicySlice.reducer(undefined, { type: 'noop' });
     const dispatcher = wireCat21Dispatcher({
       getState: () => rootWith(state),
-      dispatch: vi.fn(),
+      spentToday: () => 0,
       accountId: 'acct-a',
       getOwnAddresses: () => [],
     });
