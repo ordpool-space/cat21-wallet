@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { bookOrRefuse } from './cat21-spend-messages';
+import { CAT21_SPEND_PORT, askOverCat21SpendPort, bookOrRefuse } from './cat21-spend-messages';
 
 const REQUEST = {
   source: 'cat21-spend' as const,
@@ -28,5 +28,38 @@ describe('bookOrRefuse: the popup signs only after the service worker booked', (
       const send = vi.fn(() => Promise.resolve(answer));
       await expect(bookOrRefuse(send, REQUEST)).rejects.toThrow('spend-refused: no-answer');
     }
+  });
+});
+
+function fakePort() {
+  const onMessage: ((message: unknown) => void)[] = [];
+  const onDisconnect: (() => void)[] = [];
+  return {
+    postMessage: vi.fn(),
+    disconnect: vi.fn(),
+    onMessage: { addListener: (l: (message: unknown) => void) => onMessage.push(l) },
+    onDisconnect: { addListener: (l: () => void) => onDisconnect.push(l) },
+    reply: (message: unknown) => onMessage.forEach(l => l(message)),
+    close: () => onDisconnect.forEach(l => l()),
+  };
+}
+
+describe('askOverCat21SpendPort: one question over its own port to the service worker', () => {
+  it('connects on the spend port, sends the question, answers the first reply and disconnects', async () => {
+    const port = fakePort();
+    const connect = vi.fn(() => port);
+    const answer = askOverCat21SpendPort(connect, REQUEST);
+    expect(connect).toHaveBeenCalledWith({ name: CAT21_SPEND_PORT });
+    expect(port.postMessage).toHaveBeenCalledWith(REQUEST);
+    port.reply({ ok: true, sats: 7 });
+    await expect(answer).resolves.toEqual({ ok: true, sats: 7 });
+    expect(port.disconnect).toHaveBeenCalled();
+  });
+
+  it('a port closed without a reply answers nothing, which bookOrRefuse refuses', async () => {
+    const port = fakePort();
+    const booking = bookOrRefuse(message => askOverCat21SpendPort(() => port, message), REQUEST);
+    port.close();
+    await expect(booking).rejects.toThrow('spend-refused: no-answer');
   });
 });

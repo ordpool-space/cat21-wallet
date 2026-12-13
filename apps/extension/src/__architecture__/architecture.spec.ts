@@ -2396,12 +2396,16 @@ describe('B-31: the spend ledger has one writer, the service worker', () => {
     }
     const background = liveCode(read(join(SRC, 'background/background.ts')));
     expect(background).toMatch(
-      /isCat21SpendRequest\(message\)[\s\S]{0,400}isOwnPage: s => isOwnExtensionPageSender\(/u
+      /port\.name !== CAT21_SPEND_PORT[\s\S]{0,120}answerCat21SpendPort\(port, \{\s*isOwnPage: s => isOwnExtensionPageSender\(/u
     );
+    // Over their own port: a broadcast runtime message is answered by every
+    // open extension page too, and their empty answer can win.
+    expect(hook).not.toMatch(/chrome\.runtime\.sendMessage/u);
     const answer = liveCode(read(join(SRC, 'background/cat21/manual-spend-booking.ts')));
     expect(answer).toMatch(
       /if \(!wires\.isOwnPage\(sender\)\) return refused\('sender-refused'\);/u
     );
+    expect(answer).toMatch(/answerCat21SpendRequest\(message, port\.sender, wires\)/u);
   });
 
   it('outside the ledger, only sign-out names its key, and it never writes it', () => {

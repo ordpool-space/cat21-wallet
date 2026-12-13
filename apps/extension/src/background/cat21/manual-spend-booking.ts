@@ -13,7 +13,11 @@
 import { hex } from '@scure/base';
 import type { AgentPolicy } from 'ordpool-sdk/core';
 
-import type { Cat21SpendReply, Cat21SpendRequest } from '@shared/cat21-spend-messages';
+import {
+  type Cat21SpendReply,
+  type Cat21SpendRequest,
+  isCat21SpendRequest,
+} from '@shared/cat21-spend-messages';
 
 import { type ExpectedAccount, SignerError } from './background-signer';
 import { storedAgentAccount } from './decode-agent-policy';
@@ -74,4 +78,36 @@ export async function answerCat21SpendRequest(
   } catch (err) {
     return refused(err instanceof SignerError ? err.reason : 'spend-ledger-failed');
   }
+}
+
+/** The parts of a `chrome.runtime.Port` the service worker answers on. */
+interface SpendPortLike {
+  sender?: unknown;
+  postMessage(message: unknown): void;
+  onMessage: { addListener(listener: (message: unknown) => void): void };
+}
+
+/**
+ * Answers every question on a `CAT21_SPEND_PORT` connection: a request of
+ * another shape is refused (`invalid-request`), a failure underneath answers
+ * `spend-ledger-failed`, so the asking page never waits on a silent port. A
+ * page that closed meanwhile (a disconnected port throws) gets no answer.
+ */
+export function answerCat21SpendPort(port: SpendPortLike, wires: Cat21SpendWires): void {
+  function answer(reply: Cat21SpendReply) {
+    try {
+      port.postMessage(reply);
+    } catch {
+      // The page is gone; nobody waits for the answer.
+    }
+  }
+  port.onMessage.addListener(message => {
+    if (!isCat21SpendRequest(message)) {
+      answer(refused('invalid-request'));
+      return;
+    }
+    void answerCat21SpendRequest(message, port.sender, wires).then(answer, () =>
+      answer(refused('spend-ledger-failed'))
+    );
+  });
 }

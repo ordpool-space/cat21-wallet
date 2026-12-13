@@ -18,7 +18,7 @@ import { deriveRootKeychainFromMnemonicSync } from '@leather.io/crypto';
 import { type Cat21SpendRequest, isCat21SpendRequest } from '@shared/cat21-spend-messages';
 
 import { type ExpectedAccount, createBackgroundSigner, keyAccessOn } from './background-signer';
-import { answerCat21SpendRequest } from './manual-spend-booking';
+import { answerCat21SpendPort, answerCat21SpendRequest } from './manual-spend-booking';
 import { createSpendLedger } from './spend-ledger';
 
 const ACCOUNT_ID = `${FINGERPRINT}:0`;
@@ -200,5 +200,75 @@ describe('isCat21SpendRequest', () => {
     expect(isCat21SpendRequest({ ...BOOK, kind: 'book-anything' })).toBe(false);
     expect(isCat21SpendRequest({ ...BOOK, inputIndexes: ['0'] })).toBe(false);
     expect(isCat21SpendRequest({ source: 'cat21-result-bus' })).toBe(false);
+  });
+});
+
+function portFrom(sender: unknown) {
+  const listeners: ((message: unknown) => void)[] = [];
+  return {
+    sender,
+    postMessage: vi.fn(),
+    onMessage: { addListener: (l: (message: unknown) => void) => listeners.push(l) },
+    ask: (message: unknown) => listeners.forEach(l => l(message)),
+  };
+}
+
+async function settled() {
+  for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 0));
+}
+
+describe('answerCat21SpendPort: the service worker answers on the spend port', () => {
+  it("answers the question with the port's sender, over that port", async () => {
+    const { wires, ledger } = await harness();
+    await ledger.book(ACCOUNT_ID, 4_000);
+    const port = portFrom(OWN_PAGE);
+    answerCat21SpendPort(port, wires);
+    port.ask({ source: 'cat21-spend', kind: 'spent-today', accountId: ACCOUNT_ID });
+    await settled();
+    expect(port.postMessage).toHaveBeenCalledWith({ ok: true, sats: 4_000 });
+  });
+
+  it("refuses another sender's port", async () => {
+    const { wires } = await harness();
+    const port = portFrom({ id: 'own', url: 'https://example.com/', tab: {} });
+    answerCat21SpendPort(port, wires);
+    port.ask({ source: 'cat21-spend', kind: 'spent-today', accountId: ACCOUNT_ID });
+    await settled();
+    expect(port.postMessage).toHaveBeenCalledWith({ ok: false, reason: 'sender-refused' });
+  });
+
+  it('refuses a request of another shape instead of leaving the page waiting', async () => {
+    const { wires } = await harness();
+    const port = portFrom(OWN_PAGE);
+    answerCat21SpendPort(port, wires);
+    port.ask({ source: 'cat21-spend', kind: 'book-anything' });
+    await settled();
+    expect(port.postMessage).toHaveBeenCalledWith({ ok: false, reason: 'invalid-request' });
+  });
+
+  it('answers a failure underneath as a refusal', async () => {
+    const { wires } = await harness();
+    const port = portFrom(OWN_PAGE);
+    answerCat21SpendPort(port, {
+      ...wires,
+      isOwnPage: () => {
+        throw new Error('boom');
+      },
+    });
+    port.ask({ source: 'cat21-spend', kind: 'spent-today', accountId: ACCOUNT_ID });
+    await settled();
+    expect(port.postMessage).toHaveBeenCalledWith({ ok: false, reason: 'spend-ledger-failed' });
+  });
+
+  it('a page that closed meanwhile gets no answer and breaks nothing', async () => {
+    const { wires } = await harness();
+    const port = portFrom(OWN_PAGE);
+    port.postMessage.mockImplementation(() => {
+      throw new Error('Attempting to use a disconnected port object');
+    });
+    answerCat21SpendPort(port, wires);
+    port.ask({ source: 'cat21-spend', kind: 'spent-today', accountId: ACCOUNT_ID });
+    await settled();
+    expect(port.postMessage).toHaveBeenCalledTimes(1);
   });
 });

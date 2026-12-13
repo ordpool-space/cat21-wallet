@@ -2,9 +2,13 @@
  * The popup's two questions to the service worker's spend ledger, the one
  * counter of the daily limits for manual and autonomous actions (HARD RULE
  * #12): the account's spend booked today, and booking what a manual signature
- * is about to spend, before the popup signs. The service worker answers only
- * its own extension pages (`answerCat21SpendRequest`).
+ * is about to spend, before the popup signs. They go over their own port
+ * (`CAT21_SPEND_PORT`), one question per connection the popup opens, so only
+ * the service worker answers: every open extension page answers a broadcast runtime
+ * message. The service worker answers only its own extension pages
+ * (`answerCat21SpendRequest`).
  */
+export const CAT21_SPEND_PORT = 'cat21-spend';
 export type Cat21SpendRequest =
   | { source: 'cat21-spend'; kind: 'spent-today'; accountId: string }
   | {
@@ -70,4 +74,32 @@ export async function bookOrRefuse(
 ): Promise<void> {
   const reply = await askCat21Spend(sendMessage, request);
   if (!reply.ok) throw new Error(`spend-refused: ${reply.reason}`);
+}
+
+/** The parts of a `chrome.runtime.Port` one question needs. */
+interface SpendPortLike {
+  postMessage(message: unknown): void;
+  disconnect(): void;
+  onMessage: { addListener(listener: (message: unknown) => void): void };
+  onDisconnect: { addListener(listener: () => void): void };
+}
+
+/**
+ * Asks one question over a fresh `CAT21_SPEND_PORT` connection and answers
+ * the first reply, or `undefined` when the port closes without one (which
+ * `askCat21Spend` reads as a refusal).
+ */
+export function askOverCat21SpendPort(
+  connect: (info: { name: string }) => SpendPortLike,
+  message: Cat21SpendRequest
+): Promise<unknown> {
+  return new Promise(resolve => {
+    const port = connect({ name: CAT21_SPEND_PORT });
+    port.onMessage.addListener(reply => {
+      resolve(reply);
+      port.disconnect();
+    });
+    port.onDisconnect.addListener(() => resolve(undefined));
+    port.postMessage(message);
+  });
 }

@@ -8,7 +8,7 @@ import { type CoreFundingUtxo } from 'ordpool-sdk/core';
 
 import { getCat21OrdApiClient } from '@leather.io/services';
 
-import { askCat21Spend, bookOrRefuse } from '@shared/cat21-spend-messages';
+import { askCat21Spend, askOverCat21SpendPort, bookOrRefuse } from '@shared/cat21-spend-messages';
 
 import { useCat21SessionSigner } from '@app/common/cat21-bazaar/use-cat21-session-signer';
 import { useBitcoinClient } from '@app/query/bitcoin/clients/bitcoin-client';
@@ -36,6 +36,11 @@ import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 import { broadcastViaBitcoinApi, stripCat21Prefix, toNetworkLabel } from './cat21-rpc-deps.helper';
 import { finalizeRemainingInputs } from './finalize-remaining-inputs';
 import { resolveCatFundingUtxo } from './resolve-cat-funding-utxo';
+
+/** A connection from this page to the service worker (`chrome.runtime.connect`). */
+function connectToServiceWorker(info: { name: string }) {
+  return chrome.runtime.connect(info);
+}
 
 /**
  * Build the popup-side `Cat21RpcDeps` for `Cat21RpcService`. Every
@@ -158,11 +163,14 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
   const spentTodayQuery = useQuery({
     queryKey: ['cat21-spent-today', accountKey],
     queryFn: async () => {
-      const reply = await askCat21Spend(message => chrome.runtime.sendMessage(message), {
-        source: 'cat21-spend',
-        kind: 'spent-today',
-        accountId: accountKey,
-      });
+      const reply = await askCat21Spend(
+        message => askOverCat21SpendPort(connectToServiceWorker, message),
+        {
+          source: 'cat21-spend',
+          kind: 'spent-today',
+          accountId: accountKey,
+        }
+      );
       if (!reply.ok) throw new Error(`spend-ledger-refused: ${reply.reason}`);
       return reply.sats;
     },
@@ -197,7 +205,7 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
     // spend ledger, the counter of the agent too, before anything is signed;
     // a refusal (over a limit, a foreign input named) stops the signature.
     async function bookBeforeSigning(psbt: Uint8Array, inputIndexes: 'all' | number[]) {
-      await bookOrRefuse(message => chrome.runtime.sendMessage(message), {
+      await bookOrRefuse(message => askOverCat21SpendPort(connectToServiceWorker, message), {
         source: 'cat21-spend',
         kind: 'book-manual',
         accountId: accountKey,

@@ -13,7 +13,7 @@ import type { RpcRequests } from '@leather.io/rpc';
 import { getCat21OrdApiClient, getUtxosService } from '@leather.io/services';
 
 import { listenForSessionDurationPort } from '@shared/analytics/session-duration-tracking';
-import { isCat21SpendRequest } from '@shared/cat21-spend-messages';
+import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
 import { logger } from '@shared/logger';
 import { CONTENT_SCRIPT_PORT, type LegacyMessageFromContentScript } from '@shared/message-types';
 import { warnUsersAboutDevToolsDangers } from '@shared/utils/dev-tools-warning-log';
@@ -34,7 +34,7 @@ import { decodeWalletProbeState } from './cat21/decode-wallet-probe-state';
 import { initBackgroundServices } from './cat21/init-background-services';
 import { installCat21NmhAgent } from './cat21/install-cat21-nmh-agent';
 import { makeReadOnlyProbeWires } from './cat21/make-read-only-probe-wires';
-import { answerCat21SpendRequest } from './cat21/manual-spend-booking';
+import { answerCat21SpendPort } from './cat21/manual-spend-booking';
 import { createSpendLedger } from './cat21/spend-ledger';
 import { initContextMenuActions } from './init-context-menus';
 import { internalBackgroundMessageHandler } from './messaging/internal-methods/message-handler';
@@ -88,20 +88,23 @@ chrome.runtime.onConnect.addListener(port => {
   });
 });
 
+// HACK -- Cat21: the popup's spend questions come over their own port, so only
+// the spend ledger answers them (a broadcast message would also reach every
+// open extension page, each of which answers any message), and the ledger
+// answers only our own extension pages (`answerCat21SpendRequest`).
+chrome.runtime.onConnect.addListener(port => {
+  if (port.name !== CAT21_SPEND_PORT) return;
+  answerCat21SpendPort(port, {
+    isOwnPage: s => isOwnExtensionPageSender(isSenderLike(s) ? s : undefined, chrome.runtime.id),
+    readRoot: readPersistedRoot,
+    signerFor: signerOnLedger,
+    spentToday: accountId => spendLedger.spentToday(accountId),
+  });
+});
+
 //
 // Events from the extension frames script
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  // HACK -- Cat21: the popup's spend questions go to the spend ledger, which
-  // answers only our own extension pages (`answerCat21SpendRequest`).
-  if (isCat21SpendRequest(message)) {
-    void answerCat21SpendRequest(message, sender, {
-      isOwnPage: s => isOwnExtensionPageSender(isSenderLike(s) ? s : undefined, chrome.runtime.id),
-      readRoot: readPersistedRoot,
-      signerFor: signerOnLedger,
-      spentToday: accountId => spendLedger.spentToday(accountId),
-    }).then(sendResponse);
-    return true;
-  }
   void internalBackgroundMessageHandler(message, sender, sendResponse);
   // Listener fn must return `true` to indicate the response will be async
   return true;
