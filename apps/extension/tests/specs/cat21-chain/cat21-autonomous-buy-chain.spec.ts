@@ -23,12 +23,13 @@ import {
 // An autonomous buy is bound by the per-action cap, unlike accept-offer, where
 // the seller spends nothing. The signer books the buyer's inputs minus the
 // change: the bid, the seller's cat coin (which output 0 pays to the buyer's
-// ordinals address) and the fee. The bid leaves room for both under the default
-// policy's per-action cap (10 000 sats) and stays above the backend's
+// ordinals address; `mintCatViaRawTx` mints it at 5 000 sats) and the fee. With
+// the bid, that is 7 000 sats before the fee under the default policy's
+// per-action cap (10 000 sats), and the bid stays above the backend's
 // marketplace spam floor (1 000 sats), so the default permissive policy applies
 // unchanged. The over-cap rejection is proven separately by
 // cat21-caps-autonomous-rejection.
-const BID_SATS = 5_000;
+const BID_SATS = 2_000;
 
 // @scure/btc-signer network descriptor for regtest (bcrt), for decoding the
 // bid PSBT's output scripts.
