@@ -11,6 +11,7 @@ import {
   type Cat21OfferValidationResult,
   Cat21OperationGateConfig,
   Cat21TransferCatInput,
+  type CatUtxoAsset,
   type CatUtxoContentPort,
   CatUtxoRefusedError,
   type ContentScanPort,
@@ -945,12 +946,32 @@ export class Cat21RpcService {
 
     const psbtBase64 = Buffer.from(artifact.offerPsbt).toString('base64');
 
+    // The Bazaar compares the bid's `cats` with every cat cat21-ord has on the
+    // coin, exactly, and needs the headline among them; a cat without a number
+    // leaves that bundle unknown.
+    const bundle = bidCatBundle(artifact.catUtxoContent.assets);
+    const headline = artifact.catUtxoContent.assets.find(
+      asset => asset.kind === 'cat' && asset.id.toLowerCase() === intent.catId.toLowerCase()
+    );
+    if (headline?.number !== intent.catNumber) {
+      return denied(
+        'intent-invariant-violated',
+        `bid-headline-mismatch: catNumber ${intent.catNumber} is not the number of cat ${intent.catId} on the coin (cat21-ord: ${headline?.number ?? 'none'})`
+      );
+    }
+    if (!bundle.ok) {
+      return denied(
+        'broadcast-failed',
+        `bid-bundle-unknown: cat21-ord gave no number for cat ${bundle.unnumberedCatId}`
+      );
+    }
+
     try {
       await this.deps.postBid({
         network: accountCtx.network,
         catTxid: sellerCatUtxo.txid,
         catVout: sellerCatUtxo.vout,
-        cats: [intent.catNumber],
+        cats: bundle.cats,
         headlineCatNumber: intent.catNumber,
         bidSats: intent.bidSats,
         buyerOrdinalsAddress: buyerReceiveAddress,
@@ -1221,6 +1242,22 @@ function deniedSelectionChanged(json: FundingSelectionChangedErrorJson): Cat21Rp
       fundingSelectionChanged: json,
     },
   };
+}
+
+/**
+ * The cat numbers a bid's `cats` bundle names: every cat on the seller's coin,
+ * sorted and each once, as the Bazaar compares them with cat21-ord's cats on
+ * that output. A cat whose number the lookup did not give makes the bundle
+ * unknown, so the bid is not posted.
+ */
+function bidCatBundle(
+  assets: readonly CatUtxoAsset[]
+): { ok: true; cats: number[] } | { ok: false; unnumberedCatId: string } {
+  const cats = assets.filter(asset => asset.kind === 'cat');
+  const unnumbered = cats.find(asset => asset.number === null);
+  if (unnumbered) return { ok: false, unnumberedCatId: unnumbered.id };
+  const numbers = cats.flatMap(asset => (asset.number === null ? [] : [asset.number]));
+  return { ok: true, cats: [...new Set(numbers)].sort((a, b) => a - b) };
 }
 
 /**

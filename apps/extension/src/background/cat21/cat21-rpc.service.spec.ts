@@ -3003,6 +3003,105 @@ describe('Cat21RpcService.buy', () => {
       expect(postArgs.psbtBase64.length).toBeGreaterThan(0);
     });
 
+    it('posts every cat number on a coin with a bonus cat as the bundle, sorted, headline the chosen cat', async () => {
+      deps = makeDeps({
+        catUtxoContent: {
+          inspectCatUtxo: vi.fn((outpoint: string) =>
+            Promise.resolve(catAt(outpoint, { ...bonusCatOn(outpoint), number: 7 }))
+          ),
+        },
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.buy(
+        makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
+        'popup'
+      );
+      expect(result.ok).toBe(true);
+      // The Bazaar compares `cats` with cat21-ord's cats on the coin exactly
+      // (400 cats-bundle-drift otherwise), so the bonus cat is in it.
+      expect(deps.postBid).toHaveBeenCalledWith({
+        network: 'mainnet',
+        catTxid: defaultCatUtxo().txid,
+        catVout: 0,
+        cats: [7, 42],
+        headlineCatNumber: 42,
+        bidSats: 21_000,
+        buyerOrdinalsAddress: ACCOUNT_ORDINALS_ADDR,
+        buyerPaymentAddress: ACCOUNT_PAYMENT_ADDR,
+        sellerPaymentAddress: p2wpkhMainnet.address,
+        psbtBase64: expect.stringMatching(/^cHNidP8/),
+      });
+    });
+
+    it('posts a cat the index lists twice once in the bundle', async () => {
+      deps = makeDeps({
+        catUtxoContent: {
+          inspectCatUtxo: vi.fn((outpoint: string) =>
+            Promise.resolve(catAt(outpoint, bonusCatOn(outpoint), bonusCatOn(outpoint)))
+          ),
+        },
+      });
+      service = new Cat21RpcService(deps);
+      await service.buy(
+        makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
+        'popup'
+      );
+      expect(deps.postBid.mock.calls[0][0].cats).toEqual([42, 4021]);
+    });
+
+    it('posts only cats in the bundle, never an ord inscription on the coin', async () => {
+      deps = makeDeps({
+        catUtxoContent: {
+          inspectCatUtxo: vi.fn((outpoint: string) =>
+            Promise.resolve(
+              catAt(outpoint, { ...inscriptionOnAnotherSat(outpoint), satpoint: `${outpoint}:0` })
+            )
+          ),
+        },
+      });
+      service = new Cat21RpcService(deps);
+      await service.buy(
+        makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID, OTHER_SAT_INSCRIPTION_ID] }),
+        'popup'
+      );
+      expect(deps.postBid.mock.calls[0][0].cats).toEqual([42]);
+    });
+
+    it('posts no bid whose catNumber is not the number cat21-ord has for its cat', async () => {
+      const result = await service.buy(makeBuyIntent({ catNumber: 41 }), 'popup');
+      expect(result).toEqual({
+        ok: false,
+        value: {
+          reason: 'intent-invariant-violated',
+          detail: `bid-headline-mismatch: catNumber 41 is not the number of cat ${VALID_CAT_ID} on the coin (cat21-ord: 42)`,
+        },
+      });
+      expect(deps.postBid).not.toHaveBeenCalled();
+    });
+
+    it('posts no bid when a cat on the coin has no number, saying the bundle is unknown', async () => {
+      deps = makeDeps({
+        catUtxoContent: {
+          inspectCatUtxo: vi.fn((outpoint: string) =>
+            Promise.resolve(catAt(outpoint, { ...bonusCatOn(outpoint), number: null }))
+          ),
+        },
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.buy(
+        makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
+        'popup'
+      );
+      expect(result).toEqual({
+        ok: false,
+        value: {
+          reason: 'broadcast-failed',
+          detail: `bid-bundle-unknown: cat21-ord gave no number for cat ${BONUS_CAT_ID}`,
+        },
+      });
+      expect(deps.postBid).not.toHaveBeenCalled();
+    });
+
     it("signs the buyer's inputs once, through the signer that books the spend before it signs", async () => {
       // The booking (bid + the seller's cat coin + fee, as own inputs minus
       // change) is the signer's: background-agent-call.spec.ts pins its
@@ -3335,7 +3434,11 @@ describe('Cat21RpcService.buy', () => {
       deps = makeDeps({ catUtxoContent: ordReaderPort(CAT_AND_BONUS_CAT_ON_ONE_SAT) });
       service = new Cat21RpcService(deps);
       const result = await service.buy(
-        makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
+        makeBuyIntent({
+          // cat21-ord's number for the cat (the real reader's fixture).
+          catNumber: 2,
+          expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID],
+        }),
         'popup'
       );
       expect(result.ok).toBe(true);
@@ -3357,7 +3460,11 @@ describe('Cat21RpcService.buy', () => {
       });
       service = new Cat21RpcService(deps);
       const result = await service.buy(
-        makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID, OTHER_SAT_INSCRIPTION_ID] }),
+        makeBuyIntent({
+          // cat21-ord's number for the cat (the real reader's fixture).
+          catNumber: 2,
+          expectedInscriptionIds: [VALID_CAT_ID, OTHER_SAT_INSCRIPTION_ID],
+        }),
         'popup'
       );
       expect(result.ok).toBe(true);

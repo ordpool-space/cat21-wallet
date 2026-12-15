@@ -57,9 +57,9 @@ export type Cat21AcceptOfferIntent = SdkCat21AcceptOfferIntent & WalletModeTag;
  *   - `catNumber`: the headline cat number, known from the ask-link /
  *     by-number lookup on the buy page. The SDK intent carries only the
  *     inscription id (`catId`); the Bazaar bid DTO needs the cat number
- *     for display and as the bid's `cats` bundle, which names the headline
- *     cat only (`[catNumber]`), while `expectedInscriptionIds` names
- *     everything on the coin. The SDK gate ignores this extra field.
+ *     for display and as the bid's `headlineCatNumber`; the bid's `cats`
+ *     bundle is every cat on the seller's coin (`bidCatBundle`). The SDK
+ *     gate ignores this extra field.
  */
 export type Cat21BuyIntent = SdkCat21BuyIntent & WalletModeTag & { catNumber: number };
 
