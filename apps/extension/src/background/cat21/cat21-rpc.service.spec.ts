@@ -2106,6 +2106,55 @@ function makeAcceptDeps(overrides: Partial<Cat21RpcDeps> = {}): SpyDeps {
   });
 }
 
+describe('Cat21RpcService.offerNames: the gate’s names for the dialog, read only', () => {
+  function listing(expectedInscriptionIds: string[], catId = VALID_CAT_ID) {
+    return {
+      kind: 'create_offer' as const,
+      intent: {
+        catId,
+        priceSats: 50_000,
+        paymentAddress: ACCOUNT_PAYMENT_ADDR,
+        expectedInscriptionIds,
+      },
+    };
+  }
+
+  it('gives the names in ord’s spelling and order', () => {
+    const deps = makeDeps();
+    const names = new Cat21RpcService(deps).offerNames(
+      listing([BONUS_CAT_ID, VALID_CAT_ID.toUpperCase().replace('I', 'i')])
+    );
+    // ord compares txids by their bytes in internal order, the displayed hex
+    // read from the end: VALID_CAT_ID's txid reads 'efcd…', BONUS_CAT_ID's
+    // 'b2b2…', so the bonus cat comes first.
+    expect(names).toEqual({ ok: true, names: [BONUS_CAT_ID, VALID_CAT_ID] });
+    expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+    expect(deps.signSilently).not.toHaveBeenCalled();
+  });
+
+  it('refuses a name given twice with the gate’s reason and the id', () => {
+    const names = new Cat21RpcService(makeDeps()).offerNames(listing([VALID_CAT_ID, VALID_CAT_ID]));
+    expect(names).toEqual({
+      ok: false,
+      result: {
+        ok: false,
+        value: {
+          reason: 'intent-invariant-violated',
+          detail: expect.stringMatching(/^expected-inscription-id-duplicate/),
+        },
+      },
+    });
+  });
+
+  it('refuses a malformed cat id with the gate’s reason', () => {
+    const names = new Cat21RpcService(makeDeps()).offerNames(listing(['not-an-id'], 'not-an-id'));
+    expect(names).toMatchObject({
+      ok: false,
+      result: { ok: false, value: { detail: expect.stringMatching(/^cat-id-malformed/) } },
+    });
+  });
+});
+
 describe('Cat21RpcService.acceptOffer', () => {
   let deps: SpyDeps;
   let service: Cat21RpcService;

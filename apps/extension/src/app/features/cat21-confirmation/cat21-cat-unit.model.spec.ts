@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   type CatUnitState,
+  type OfferNames,
   catUnitHoldsApprove,
   describeCatUnit,
   readCatUnit,
@@ -73,7 +74,12 @@ describe('readCatUnit', () => {
     expect(state.reason).toBe('additional-inscriptions');
     expect(state.message).toContain(`inscription ${INSCRIPTION_ID}`);
     expect(state.assets).toEqual(inscriptionOnAnotherSat.assets);
-    expect(describeCatUnit(state, linkFor)).toEqual({ kind: 'refused', message: state.message });
+    expect(describeCatUnit(state, linkFor)).toEqual({
+      kind: 'refused',
+      title: 'This cat’s coin can’t move',
+      message: state.message,
+      items: [],
+    });
     expect(catUnitHoldsApprove(state)).toBe(true);
   });
 
@@ -126,6 +132,100 @@ describe('describeCatUnit / catUnitHoldsApprove', () => {
           href: `https://ordpool.space/tx/${'d3'.repeat(32)}?artifact=${INSCRIPTION_ID}`,
         },
       ],
+    });
+  });
+});
+
+describe('readCatUnit for an offer: ord’s offer rule before the click', () => {
+  const onlyTheCat: CatUtxoContent = {
+    indexed: true,
+    assets: [{ kind: 'cat', id: CAT_ID, number: 12, satpoint: CAT_SATPOINT, sat: 1_000 }],
+    runeNames: [],
+    runeBalances: null,
+  };
+  const catAwayFromFirstSat: CatUtxoContent = {
+    indexed: true,
+    assets: [
+      { kind: 'cat', id: CAT_ID, number: 12, satpoint: CAT_SATPOINT, sat: 1_000 },
+      { kind: 'cat', id: BONUS_CAT_ID, number: 4021, satpoint: OTHER_SATPOINT, sat: 1_330 },
+    ],
+    runeNames: [],
+    runeBalances: null,
+  };
+  const listing: OfferNames = { source: 'coin', chosenCatId: CAT_ID };
+
+  it('a coin with only the chosen cat moves, so Approve is not held', async () => {
+    const state = await readCatUnit(portOf(onlyTheCat), OUTPOINT, listing);
+    expect(state).toEqual({ status: 'movable', outpoint: OUTPOINT, assets: onlyTheCat.assets });
+    expect(catUnitHoldsApprove(state)).toBe(false);
+  });
+
+  it('the popup’s own listing of a coin with a bonus cat on the cat’s sat moves, naming both', async () => {
+    const state = await readCatUnit(portOf(catAndBonusCat), OUTPOINT, listing);
+    expect(state).toEqual({ status: 'movable', outpoint: OUTPOINT, assets: catAndBonusCat.assets });
+  });
+
+  it('gate: a cat away from the coin’s first sat holds Approve', async () => {
+    const state = await readCatUnit(portOf(catAwayFromFirstSat), OUTPOINT, listing);
+    expect(state).toMatchObject({ status: 'refused', rule: 'offer', reason: 'offset-not-zero' });
+    expect(catUnitHoldsApprove(state)).toBe(true);
+  });
+
+  it('reason: the notice says which cat sits away from the first sat and names everything on the coin', async () => {
+    const state = await readCatUnit(portOf(catAwayFromFirstSat), OUTPOINT, listing);
+    expect(describeCatUnit(state, linkFor)).toEqual({
+      kind: 'refused',
+      title: 'This coin can’t be traded',
+      message:
+        'Cat #4021 does not sit on the first sat of this coin. A coin like this cannot be traded for now.',
+      items: [
+        { label: 'Cat #12', href: linkFor('cat', '12') },
+        { label: 'Cat #4021', href: linkFor('cat', '4021') },
+      ],
+    });
+  });
+
+  it('an agent’s request that leaves the bonus cat unnamed is refused before the click, naming it', async () => {
+    const state = await readCatUnit(portOf(catAndBonusCat), OUTPOINT, {
+      source: 'request',
+      names: [CAT_ID],
+    });
+    expect(state).toMatchObject({
+      status: 'refused',
+      reason: 'unexpected-inscriptions',
+      message: 'This coin also carries Cat #4021, which is not named. Moving it would move it too.',
+    });
+  });
+
+  it('an agent’s request naming both cats on one sat moves', async () => {
+    const state = await readCatUnit(portOf(catAndBonusCat), OUTPOINT, {
+      source: 'request',
+      names: [CAT_ID, BONUS_CAT_ID],
+    });
+    expect(state.status).toBe('movable');
+  });
+
+  it('names the gate refuses show its sentence before the click, with the coin’s items', async () => {
+    const state = await readCatUnit(portOf(onlyTheCat), OUTPOINT, {
+      source: 'invalid',
+      message: 'This request is not well formed, so it was not carried out. Start it again.',
+    });
+    expect(state).toEqual({
+      status: 'refused',
+      rule: 'offer',
+      outpoint: OUTPOINT,
+      reason: 'names-invalid',
+      message: 'This request is not well formed, so it was not carried out. Start it again.',
+      assets: onlyTheCat.assets,
+    });
+  });
+
+  it('a transfer of the same coin keeps the transfer rule and its notice lists no items', async () => {
+    const state = await readCatUnit(portOf(catAwayFromFirstSat), OUTPOINT);
+    expect(state).toMatchObject({ status: 'refused', rule: 'transfer', reason: 'multiple-cats' });
+    expect(describeCatUnit(state, linkFor)).toMatchObject({
+      title: 'This cat’s coin can’t move',
+      items: [],
     });
   });
 });

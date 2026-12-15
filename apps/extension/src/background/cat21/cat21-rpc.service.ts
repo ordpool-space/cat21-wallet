@@ -1055,6 +1055,20 @@ export class Cat21RpcService {
       : null;
   }
 
+  /**
+   * The names an offer carries, as the SDK gate checks and normalises them
+   * (ord's spelling and order), for the dialog's check of the coin before
+   * Approve; or the gate's denial, whose `detail` names the reason. Reads
+   * only: no policy, no signing.
+   */
+  offerNames(
+    operation: Cat21OperationOfKind<'create_offer' | 'accept_offer' | 'buy'>
+  ): { ok: true; names: string[] } | { ok: false; result: Cat21RpcResult } {
+    const gated = this.gatePipeline(operation);
+    if ('result' in gated) return { ok: false, result: gated.result };
+    return { ok: true, names: gated.resources.expectedInscriptionIds };
+  }
+
   /** The SDK gate alone, for a kind that resolves facts before the policy. */
   private gatePipeline<K extends Cat21OperationKind>(
     operation: Cat21OperationOfKind<K>

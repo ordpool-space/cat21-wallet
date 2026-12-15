@@ -55,6 +55,7 @@ describe('withShownCoinNames', () => {
     expect(
       withShownCoinNames(LISTING, {
         status: 'refused',
+        rule: 'offer',
         outpoint: OUTPOINT,
         reason: 'multiple-cats',
         message: 'This coin carries Cat #7 and, on another sat, Cat #4021.',

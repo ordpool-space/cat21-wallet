@@ -1439,12 +1439,22 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
   const SERVICE = 'apps/extension/src/background/cat21/cat21-rpc.service.ts';
 
   it('the confirm route names what sits on the cat UTXO and holds Approve on it', () => {
-    // A transfer, buy or accept moves a cat UTXO: the dialog reads it with the
-    // SDK's rule (everything on the cat's sat moves as one unit, anything else
-    // refuses), shows that in the notice slot and holds Approve while it is
-    // read or refused (cat21-cat-unit.model.spec.ts pins the rule itself).
+    // A transfer, listing, buy or accept moves a cat UTXO: the dialog reads it
+    // with the rule execute applies (a transfer: everything on the cat's sat
+    // moves as one unit; an offer: ord's offer rule against the names it
+    // carries, `offerNamesFor`), shows that in the notice slot and holds
+    // Approve while it is read or refused (cat21-cat-unit.model.spec.ts pins
+    // the rules themselves).
     const src = read(join(REPO_ROOT, ROUTE));
-    expect(src).toMatch(/useCat21CatUnit\(declared, deps, catQueryLoading\)/);
+    expect(src).toMatch(/offerNamesFor\(declared, transport, new Cat21RpcService\(deps\)\)/);
+    expect(src).toMatch(/useCat21CatUnit\(declared, deps, catQueryLoading, offerNames\)/);
+    const hook = read(join(EXTENSION_ROOT, 'src/app/pages/cat21-confirm/use-cat21-cat-unit.ts'));
+    expect(hook).toMatch(
+      /readCatUnit\(deps\.catUtxoContent, outpoint, offerNames \?\? undefined\)/
+    );
+    expect(hook).toMatch(
+      /queryKey: \['cat21-cat-unit', outpoint, deps\.catUtxoContent, offerNames\]/
+    );
     expect(src).toMatch(/describeCatUnit\(catUnit, fundingViewContext\.linkFor\)/);
     expect(src).toMatch(/<Cat21CatUnitNotice view=\{catUnitView\} \/>/);
     // A refused cat coin funds nothing: its sentence stands alone.

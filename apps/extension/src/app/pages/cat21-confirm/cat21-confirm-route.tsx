@@ -68,6 +68,7 @@ import { mayAutoConfirm } from './auto-confirm-gate';
 import { Cat21BazaarPublishStatus } from './cat21-bazaar-publish-status';
 import { type DeclaredCat21Intent, declaredCat21Intent } from './declared-cat21-intent';
 import { extractCatIdHint } from './extract-cat-id-hint';
+import { offerNamesFor } from './offer-names';
 import { useCat21CatUnit } from './use-cat21-cat-unit';
 import { useCat21FundingPreview } from './use-cat21-funding-preview';
 import { useCat21RequestFromUrl } from './use-cat21-request-from-url';
@@ -174,8 +175,14 @@ function Cat21ConfirmRoute() {
   // the one the payload's shape suggests (HARD RULE #6). A payload that does not
   // have the declared action's shape binds to nothing and is refused below.
   const declaredAction = cat21ActionForRoute(location.pathname);
-  const declared =
-    requestedIntent && declaredAction ? declaredCat21Intent(declaredAction, requestedIntent) : null;
+  // Memoised, so what is derived from it (the gate's names) is computed once per request.
+  const declared = useMemo(
+    () =>
+      requestedIntent && declaredAction
+        ? declaredCat21Intent(declaredAction, requestedIntent)
+        : null,
+    [requestedIntent, declaredAction]
+  );
   const intent = declared?.intent;
 
   // catId for the deps' cat21-ord pre-fetch (used by `resolveCatUtxo`).
@@ -253,10 +260,15 @@ function Cat21ConfirmRoute() {
     fundingUtxos.setKey,
     fundingUtxos.readFailed
   );
-  // What sits on the cat UTXO a transfer, buy or accept moves: everything on
-  // the cat's sat moves as one unit and is named; a coin the SDK refuses holds
-  // Approve with the SDK's sentence.
-  const catUnit = useCat21CatUnit(declared, deps, catQueryLoading);
+  // What sits on the cat UTXO a transfer, listing, buy or accept moves, under
+  // the rule its execute applies (an offer against the names it carries): every
+  // item is named, and a coin the SDK refuses holds Approve with the SDK's
+  // sentence before the click.
+  const offerNames = useMemo(
+    () => offerNamesFor(declared, transport, new Cat21RpcService(deps)),
+    [declared, transport, deps]
+  );
+  const catUnit = useCat21CatUnit(declared, deps, catQueryLoading, offerNames);
   // Rune etching links for the coin cards, resolved for every rune on a listed coin.
   const pickerRuneTxids = useRuneEtchingTxids(
     fundingPickerRuneNames(fundingState),

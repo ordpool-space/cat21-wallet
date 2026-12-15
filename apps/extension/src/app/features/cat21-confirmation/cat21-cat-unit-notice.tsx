@@ -37,8 +37,9 @@ interface Cat21CatUnitNoticeProps {
 /**
  * What sits on the cat UTXO the action moves (`describeCatUnit`): every asset
  * on the cat's sat, each named and linked, or the SDK's sentence for a coin
- * that does not move. Shown before Approve; Approve waits while the coin is
- * read and stays held on a refusal (`catUnitHoldsApprove`).
+ * that does not move, with everything on a refused offer's coin named. Shown
+ * before Approve; Approve waits while the coin is read and stays held on a
+ * refusal (`catUnitHoldsApprove`).
  */
 export function Cat21CatUnitNotice({ view }: Cat21CatUnitNoticeProps) {
   if (view.kind === 'checking') {
@@ -59,10 +60,18 @@ export function Cat21CatUnitNotice({ view }: Cat21CatUnitNoticeProps) {
         backgroundColor="ink.background-secondary"
         data-testid="cat21-cat-unit-refused"
       >
-        <styled.span textStyle="label.01">This cat’s coin can’t move</styled.span>
+        <styled.span textStyle="label.01">{view.title}</styled.span>
         <styled.p textStyle="body.02" overflowWrap="anywhere">
           {view.message}
         </styled.p>
+        {view.items.length > 0 ? (
+          <Flex direction="column" gap="space.01" data-testid="cat21-cat-unit-refused-items">
+            <styled.span textStyle="label.02">On this coin:</styled.span>
+            {view.items.map(item => (
+              <CatUnitItemLine key={item.label} item={item} />
+            ))}
+          </Flex>
+        ) : null}
       </Flex>
     );
   }
