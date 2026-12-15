@@ -2,6 +2,7 @@ import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import {
   type AssetSpendNotPermittedErrorJson,
+  type BidCatBundleRefusalReason,
   BroadcastNotSentError,
   type BroadcastOutcome,
   BroadcastOutcomeUnknownError,
@@ -11,7 +12,7 @@ import {
   type Cat21OfferValidationResult,
   Cat21OperationGateConfig,
   Cat21TransferCatInput,
-  type CatUtxoAsset,
+  type CatUtxoContent,
   type CatUtxoContentPort,
   CatUtxoRefusedError,
   type ContentScanPort,
@@ -29,6 +30,7 @@ import {
   type UtxosPort,
   type WalletAddressTopology,
   assertSettleMatchesOffer,
+  bidCatBundle,
   // Aliased: the SDK's createOffer is the BUYER-side buy-offer builder
   // (cat21_buy), distinct from this service's own createOffer (the SELL
   // listing, cat21_create_offer).
@@ -904,6 +906,26 @@ export class Cat21RpcService {
       );
     }
 
+    // Everything the bid can be refused for on the seller's coin is checked
+    // before the buyer signs, because signing books the spend: ord's offer
+    // rule with the bid's names first (as the core applies it), then the
+    // bundle the Bazaar needs (every cat on the coin in `cats`, the headline
+    // among them). A refusal here books nothing.
+    let sellerCoin: CatUtxoContent;
+    try {
+      sellerCoin = await readOfferCatUtxo(
+        {
+          expectedSellerUtxo: { txid: sellerCatUtxo.txid, vout: sellerCatUtxo.vout },
+          expectedInscriptionIds: gated.resources.expectedInscriptionIds,
+        },
+        this.deps.catUtxoContent
+      );
+    } catch (err) {
+      return mapCoreError(err);
+    }
+    const plannedBundle = bidBundleOf(sellerCoin, intent);
+    if (!plannedBundle.ok) return plannedBundle.result;
+
     // The SDK core builds + buyer-signs the offer: content-checked buyer
     // funding selection, two-pass fee, buy-offer PSBT, and buyer-input
     // signing (SIGHASH_ALL on inputs 1..N; input 0 stays for the seller).
@@ -946,25 +968,10 @@ export class Cat21RpcService {
 
     const psbtBase64 = Buffer.from(artifact.offerPsbt).toString('base64');
 
-    // The Bazaar compares the bid's `cats` with every cat cat21-ord has on the
-    // coin, exactly, and needs the headline among them; a cat without a number
-    // leaves that bundle unknown.
-    const bundle = bidCatBundle(artifact.catUtxoContent.assets);
-    const headline = artifact.catUtxoContent.assets.find(
-      asset => asset.kind === 'cat' && asset.id.toLowerCase() === intent.catId.toLowerCase()
-    );
-    if (headline?.number !== intent.catNumber) {
-      return denied(
-        'intent-invariant-violated',
-        `bid-headline-mismatch: catNumber ${intent.catNumber} is not the number of cat ${intent.catId} on the coin (cat21-ord: ${headline?.number ?? 'none'})`
-      );
-    }
-    if (!bundle.ok) {
-      return denied(
-        'broadcast-failed',
-        `bid-bundle-unknown: cat21-ord gave no number for cat ${bundle.unnumberedCatId}`
-      );
-    }
+    // The bundle again, from the coin the core read while it built the bid:
+    // what is posted names the coin as it was signed for.
+    const bundle = bidBundleOf(artifact.catUtxoContent, intent);
+    if (!bundle.ok) return bundle.result;
 
     try {
       await this.deps.postBid({
@@ -972,7 +979,7 @@ export class Cat21RpcService {
         catTxid: sellerCatUtxo.txid,
         catVout: sellerCatUtxo.vout,
         cats: bundle.cats,
-        headlineCatNumber: intent.catNumber,
+        headlineCatNumber: bundle.headlineCatNumber,
         bidSats: intent.bidSats,
         buyerOrdinalsAddress: buyerReceiveAddress,
         buyerPaymentAddress: accountCtx.paymentAddress,
@@ -1245,19 +1252,51 @@ function deniedSelectionChanged(json: FundingSelectionChangedErrorJson): Cat21Rp
 }
 
 /**
- * The cat numbers a bid's `cats` bundle names: every cat on the seller's coin,
- * sorted and each once, as the Bazaar compares them with cat21-ord's cats on
- * that output. A cat whose number the lookup did not give makes the bundle
- * unknown, so the bid is not posted.
+ * The `cats` bundle and headline a bid on the coin carries (the SDK's
+ * `bidCatBundle`: every cat number on the coin, ascending, each once), or the
+ * denial: the headline is not the intent's cat with the intent's number
+ * (`bid-headline-mismatch`), or the bundle cannot be named (`bid-bundle-unknown`:
+ * a cat without a number, no cat, or an unindexed coin).
  */
-function bidCatBundle(
-  assets: readonly CatUtxoAsset[]
-): { ok: true; cats: number[] } | { ok: false; unnumberedCatId: string } {
-  const cats = assets.filter(asset => asset.kind === 'cat');
-  const unnumbered = cats.find(asset => asset.number === null);
-  if (unnumbered) return { ok: false, unnumberedCatId: unnumbered.id };
-  const numbers = cats.flatMap(asset => (asset.number === null ? [] : [asset.number]));
-  return { ok: true, cats: [...new Set(numbers)].sort((a, b) => a - b) };
+function bidBundleOf(
+  content: CatUtxoContent,
+  intent: Cat21BuyIntent
+): { ok: true; cats: number[]; headlineCatNumber: number } | { ok: false; result: Cat21RpcResult } {
+  const bundle = bidCatBundle(content, intent.catId);
+  if (bundle.ok && bundle.headlineCatNumber === intent.catNumber) return bundle;
+  if (bundle.ok || bundle.reason === 'headline-cat-not-on-coin') {
+    const onCoin = bundle.ok ? bundle.headlineCatNumber : 'none';
+    return {
+      ok: false,
+      result: denied(
+        'intent-invariant-violated',
+        `bid-headline-mismatch: catNumber ${intent.catNumber} is not the number of cat ${intent.catId} on the coin (cat21-ord: ${onCoin})`
+      ),
+    };
+  }
+  return {
+    ok: false,
+    result: denied('broadcast-failed', `bid-bundle-unknown: ${bundleUnknownDetail(bundle)}`),
+  };
+}
+
+/** Why the bundle cannot be named; a refusal reason the SDK adds is a compile error here. */
+function bundleUnknownDetail(bundle: {
+  reason: BidCatBundleRefusalReason;
+  catIds: string[];
+}): string {
+  switch (bundle.reason) {
+    case 'cat-number-unknown':
+      return `cat21-ord gave no number for cat ${bundle.catIds.join(', ')}`;
+    case 'content-unknown':
+    case 'no-cats':
+    case 'headline-cat-not-on-coin':
+      return bundle.reason;
+    default: {
+      const unhandled: never = bundle.reason;
+      return unhandled;
+    }
+  }
 }
 
 /**

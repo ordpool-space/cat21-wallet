@@ -3077,6 +3077,34 @@ describe('Cat21RpcService.buy', () => {
         },
       });
       expect(deps.postBid).not.toHaveBeenCalled();
+      // Refused before the buyer signs: signing books the spend, so nothing is booked.
+      expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+    });
+
+    it('checks the bundle again on the coin the core read: a cat that lost its number since is not posted', async () => {
+      const read = vi
+        .fn<(outpoint: string) => Promise<CatUtxoContent>>()
+        .mockImplementationOnce((outpoint: string) =>
+          Promise.resolve(catAt(outpoint, bonusCatOn(outpoint)))
+        )
+        .mockImplementation((outpoint: string) =>
+          Promise.resolve(catAt(outpoint, { ...bonusCatOn(outpoint), number: null }))
+        );
+      deps = makeDeps({ catUtxoContent: { inspectCatUtxo: read } });
+      service = new Cat21RpcService(deps);
+      const result = await service.buy(
+        makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
+        'popup'
+      );
+      expect(result).toEqual({
+        ok: false,
+        value: {
+          reason: 'broadcast-failed',
+          detail: `bid-bundle-unknown: cat21-ord gave no number for cat ${BONUS_CAT_ID}`,
+        },
+      });
+      expect(deps.signBuyOfferInputs).toHaveBeenCalledTimes(1);
+      expect(deps.postBid).not.toHaveBeenCalled();
     });
 
     it('posts no bid when a cat on the coin has no number, saying the bundle is unknown', async () => {
@@ -3100,6 +3128,8 @@ describe('Cat21RpcService.buy', () => {
         },
       });
       expect(deps.postBid).not.toHaveBeenCalled();
+      // Refused before the buyer signs: signing books the spend, so nothing is booked.
+      expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
     });
 
     it("signs the buyer's inputs once, through the signer that books the spend before it signs", async () => {
