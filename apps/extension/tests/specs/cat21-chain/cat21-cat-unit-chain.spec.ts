@@ -217,13 +217,19 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
       `chrome-extension://${extensionId}/index.html#/cat21-accept-offer-confirm?cat21RequestId=${requestId}`
     );
 
-    await expectCatLineNames(page, [`Cat #${deal.catNumber}`, `Cat #${deal.bonusCatNumber}`]);
-    const approve = page.getByTestId('cat21-confirmation-approve');
-    await expect(approve).toBeEnabled();
-    await approve.click();
-    await expect(page.getByTestId('cat21-confirmation-error')).toHaveText(
+    // The dialog applies the rule execute applies, so the refusal shows before
+    // the click: the sentence names the bonus cat, the coin's items are listed,
+    // and Approve stays disabled.
+    const refused = page.getByTestId('cat21-cat-unit-refused');
+    await expect(refused).toContainText(
       `This coin also carries Cat #${deal.bonusCatNumber}, which is not named. Moving it would move it too.`
     );
+    const items = refused.getByTestId('cat21-cat-unit-item');
+    await expect(items).toHaveCount(2);
+    expect((await items.allTextContents()).slice().sort()).toEqual(
+      [`Cat #${deal.catNumber}`, `Cat #${deal.bonusCatNumber}`].sort()
+    );
+    await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
     await capture(page, 'cat-unit-accept-bonus-cat-unnamed.png');
     expect(broadcasts.txids).toHaveLength(0);
   });
@@ -337,7 +343,11 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     const refused = page.getByTestId('cat21-cat-unit-refused');
     await expect(refused).toBeVisible();
     await expect(refused).toContainText(`Cat #${catNumber}`);
-    await expect(refused).toContainText(`on another sat, Cat #${otherCatNumber}`);
+    // A listing follows ord's offer rule: the second cat sits away from the
+    // coin's first sat, which no offer may move for now.
+    await expect(refused).toContainText(
+      `Cat #${otherCatNumber} does not sit on the first sat of this coin. A coin like this cannot be traded for now.`
+    );
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
     await capture(page, 'cat-unit-listing-refused-two-sats.png');
     expect(broadcasts.txids).toHaveLength(0);
