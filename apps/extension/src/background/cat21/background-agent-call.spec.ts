@@ -68,6 +68,7 @@ function onlyTheCat(outpoint: string): CatUtxoContent {
     indexed: true,
     assets: [{ kind: 'cat', id: CAT_ID, number: 7, satpoint: `${outpoint}:0`, sat: 5_000 }],
     runeNames: [],
+    runeBalances: null,
   };
 }
 
@@ -277,6 +278,7 @@ describe('a bid books before the buyer signs', () => {
         type: 'cat21_buy',
         payload: {
           catId: CAT_ID,
+          expectedInscriptionIds: [CAT_ID],
           catNumber: 7,
           bidSats: 30_000,
           sellerPaymentAddress: BIP84_SECOND_ADDRESS,
@@ -317,6 +319,7 @@ describe('a bid whose booking with the cat coin and fee is over the per-action c
         type: 'cat21_buy',
         payload: {
           catId: CAT_ID,
+          expectedInscriptionIds: [CAT_ID],
           catNumber: 7,
           bidSats: 30_000,
           sellerPaymentAddress: BIP84_SECOND_ADDRESS,
@@ -359,6 +362,7 @@ describe('the policy between the signed bid and its post', () => {
         type: 'cat21_buy',
         payload: {
           catId: CAT_ID,
+          expectedInscriptionIds: [CAT_ID],
           catNumber: 7,
           bidSats: 30_000,
           sellerPaymentAddress: BIP84_SECOND_ADDRESS,
@@ -496,6 +500,7 @@ describe('a listing over MCP is published by the wallet', () => {
     type: 'cat21_create_offer' as const,
     payload: {
       catId: CAT_ID,
+      expectedInscriptionIds: [CAT_ID],
       priceSats: 50_000,
       paymentAddress: BIP84_FIRST_ADDRESS,
       mode: 'autonomous' as const,

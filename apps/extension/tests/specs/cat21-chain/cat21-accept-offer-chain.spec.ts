@@ -134,6 +134,7 @@ test.describe('CAT-21 accept offer (regtest chain truth)', () => {
     await stashCat21Request(page, requestId, {
       offerPsbt: offerPsbtBase64,
       expectedCatId: catId,
+      expectedInscriptionIds: [catId],
       expectedPriceSats: PRICE_SATS,
       expectedSellerUtxo: { txid: catMintTxid, vout: 0 },
       mode: 'manual',

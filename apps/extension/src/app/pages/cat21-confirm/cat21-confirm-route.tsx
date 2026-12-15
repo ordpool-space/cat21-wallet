@@ -73,6 +73,7 @@ import { useCat21FundingPreview } from './use-cat21-funding-preview';
 import { useCat21RequestFromUrl } from './use-cat21-request-from-url';
 import { useCat21RpcDeps } from './use-cat21-rpc-deps';
 import { useFreshFundingUtxos } from './use-fresh-funding-utxos';
+import { withShownCoinNames } from './with-shown-coin-names';
 
 /**
  * Generic container for the five Cat21 confirmation popups
@@ -280,6 +281,12 @@ function Cat21ConfirmRoute() {
     // (blocked, insufficient, autonomous) pins nothing, so the service runs
     // under the `'refuse'` policy, which refuses any asset coin.
     const previewCoin = fundingPreviewCoin(fundingState);
+    // A listing or bid from the popup's own forms names the chosen cat; the
+    // names of everything else on its coin are what this dialog showed. An
+    // agent's request (Path 3) keeps the names the agent gave.
+    function named<T extends { expectedInscriptionIds: string[] }>(offer: T): T {
+      return transport === 'popup' ? withShownCoinNames(offer, catUnit) : offer;
+    }
     // The declared action, exhaustively: a sixth action is a compile error here.
     switch (action.kind) {
       case 'mint':
@@ -287,9 +294,9 @@ function Cat21ConfirmRoute() {
       case 'transfer':
         return service.transfer(action.intent, transport, previewCoin);
       case 'buy':
-        return service.buy(action.intent, transport, previewCoin);
+        return service.buy(named(action.intent), transport, previewCoin);
       case 'create_offer':
-        return service.createOffer(action.intent, transport);
+        return service.createOffer(named(action.intent), transport);
       case 'accept_offer':
         return service.acceptOffer(action.intent, transport);
       default: {

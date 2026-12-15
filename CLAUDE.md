@@ -86,7 +86,7 @@ Why: a second mutating browser surface is a Sisyphean defense for no UX gain; ca
 |---|---|
 | `UtxosPort.spendableUtxos` | `spendableUtxos(addr)` (the `available` bucket) |
 | `ContentScanPort.classify` | `classifyOutpoint(op)` (four-class: full ord + cat21-ord) |
-| `CatUtxoContentPort.inspectCatUtxo` | `catUtxoContent` (`inspectCatUtxoViaOrd`: full ord + cat21-ord); transfer, buy, accept and listing (create-offer) move everything on the cat's sat as one unit and refuse anything on another sat, runes or unknown content (`cat-utxo-refused`; unknown content carries its `unknownCause`) |
+| `CatUtxoContentPort.inspectCatUtxo` | `catUtxoContent` (`inspectCatUtxoViaOrd`: full ord + cat21-ord); a transfer moves everything on the cat's sat as one unit and refuses anything on another sat, runes or unknown content; listing (create-offer), buy and accept follow ord's `offer accept` (`readOfferCatUtxo` with `expectedInscriptionIds`): every cat and ord inscription on the coin is named, and an unnamed or missing one, a name given twice, runes, an item away from the coin's first sat or unknown content is refused (`cat-utxo-refused`; unknown content carries its `unknownCause`). The popup's own listing and bid forms name the chosen cat; the confirm route adds what the dialog showed on the coin (`withShownCoinNames`) |
 | `SignPort.sign` | mode-aware: `signWithConfirmation` (manual) / `signSilently` (autonomous) |
 | `BroadcastPort.broadcast` | `deps.broadcast(hex)`: the network's bitcoin API (`broadcastViaBitcoinApi`) |
 | `OfferCreateSignPort.signBuyerInputs` | `deps.signBuyOfferInputs` |
@@ -133,9 +133,9 @@ Pinned; any change needs a new HARD RULE.
 |---|---|
 | `cat21_mint` | `{ recipient, feeRate, tip?, mode? }` |
 | `cat21_transfer` | `{ catId, recipient, feeRate, mode? }` |
-| `cat21_create_offer` | `{ catId, priceSats, paymentAddress, mode? }` |
-| `cat21_accept_offer` | `{ offerPsbt, expectedCatId, expectedPriceSats, expectedSellerUtxo, mode? }` |
-| `cat21_buy` | `{ catId, catNumber, bidSats, sellerPaymentAddress, feeRate, mode? }` |
+| `cat21_create_offer` | `{ catId, priceSats, paymentAddress, expectedInscriptionIds, mode? }` |
+| `cat21_accept_offer` | `{ offerPsbt, expectedCatId, expectedPriceSats, expectedSellerUtxo, expectedInscriptionIds, mode? }` |
+| `cat21_buy` | `{ catId, catNumber, bidSats, sellerPaymentAddress, feeRate, expectedInscriptionIds, mode? }` |
 
 - Naming: `cat21_<verb>`, snake_case. `mode` defaults `'manual'`; `'autonomous'` honoured only when all mode-resolution guards pass.
 - Pipeline (every method): parse+validate intent → enforce invariants → resolve what the policy checks and the intent lacks (transfer: the cat UTXO value; accept: the validated offer's `buyerAddresses`; buy: the seller's cat UTXO) → resolve mode (declared + transport + `policy.enabled` + `policy.evaluate`) → build via SDK → post-build assert → sign (manual = confirm dialog; autonomous = silent) → broadcast (the network's bitcoin API, nothing else) → `{ txid }`.

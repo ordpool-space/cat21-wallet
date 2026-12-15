@@ -126,6 +126,7 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
     await expectConfirmRowFaces(page, { identifiers: ['cat', 'goes-to'], amounts: ['fee-rate'] });
     await shoot('create-offer', ROUTE.createOffer, {
       catId: CAT_ID,
+      expectedInscriptionIds: [CAT_ID],
       priceSats: PRICE_SATS,
       paymentAddress: taproot,
     });
@@ -137,6 +138,7 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
     await shoot('accept-offer', ROUTE.acceptOffer, {
       offerPsbt: 'ab'.repeat(120),
       expectedCatId: CAT_ID,
+      expectedInscriptionIds: [CAT_ID],
       expectedPriceSats: PRICE_SATS,
       // The cat's real coin (captured live-net fixture), so the cat line reads it.
       expectedSellerUtxo: { txid: CAT_ID.slice(0, 64), vout: 0 },
@@ -146,6 +148,7 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
     // the widest amount and a full seller address — the worst-case frame.
     await shoot('buy', ROUTE.buy, {
       catId: CAT_ID,
+      expectedInscriptionIds: [CAT_ID],
       catNumber: CAT_NUMBER,
       bidSats: BID_SATS,
       sellerPaymentAddress: taproot,
@@ -218,6 +221,7 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
         {
           intent: {
             catId: CAT_ID,
+            expectedInscriptionIds: [CAT_ID],
             catNumber: CAT_NUMBER,
             bidSats: BID_SATS,
             sellerPaymentAddress: taproot,

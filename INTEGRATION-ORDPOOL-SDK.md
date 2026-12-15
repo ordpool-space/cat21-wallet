@@ -165,17 +165,22 @@ trusted boundary that signs.
 
 - `cat21_mint(recipient, feeRate, tip?, mode?)`
 - `cat21_transfer(catId, recipient, feeRate, mode?)`
-- `cat21_create_offer(catId, priceSats, paymentAddress, mode?)`
+- `cat21_create_offer(catId, priceSats, paymentAddress, expectedInscriptionIds,
+  mode?)`
 - `cat21_accept_offer(offerPsbt, expectedCatId, expectedPriceSats,
-  expectedSellerUtxo, mode?)`
-- `cat21_buy(catId, catNumber, bidSats, sellerPaymentAddress, feeRate, mode?)`
+  expectedSellerUtxo, expectedInscriptionIds, mode?)`
+- `cat21_buy(catId, catNumber, bidSats, sellerPaymentAddress, feeRate,
+  expectedInscriptionIds, mode?)`
+
+`expectedInscriptionIds` names every cat and ord inscription on the cat's
+coin, each once (ord's repeatable `offer accept --inscription`).
 
 The text of each mutating call's answer is the JSON of the whole result,
 one of:
 
 - `{ ok: true, value: { kind: 'broadcast', txid, channel, catUtxoAssets? } }`
   (`channel` is always `'mempool'`; `catUtxoAssets` on a transfer and an
-  accept: every cat and ord inscription on the cat's sat, which moved with it)
+  accept: every cat and ord inscription on the coin, which moved with it)
 - `{ ok: true, value: { kind: 'listing', listing: { catId, sellerUtxo, priceSats, paymentAddress } } }`
   (`cat21_create_offer` only, no broadcast)
 - `{ ok: true, value: { kind: 'bid', catNumber, bidSats, catTxid, catVout, psbtBase64, catUtxoAssets } }`
@@ -193,9 +198,11 @@ one of:
   coin is gone or no longer covers, with the fresh recommendation),
   `assetSpendNotPermitted` (the funding coin carries assets and the policy
   refuses, with the coin's named assets), `catUtxoRefused: { outpoint,
-  reason, message, assets, runeNames, unknownCause }` (the cat's coin holds
-  something on another sat than the cat, runes, no cat, or content the
-  indexes cannot place, and nothing was signed), and `broadcastNotSent:
+  reason, message, assets, runeNames, runeBalances, inscriptionIds,
+  unknownCause }` (a transfer's coin holds something on another sat than the
+  cat; an offer's coin carries a cat or inscription not named, misses a named
+  one, or carries one away from its first sat; or runes, no cat, or content
+  the indexes cannot place; nothing was signed), and `broadcastNotSent:
   { retryAfterSeconds }` on a `broadcast-failed` whose transaction never
   reached the node (calling again after those seconds is safe).
   `result-unknown` means the request is out and its answer did not come

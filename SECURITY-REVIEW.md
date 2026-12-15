@@ -212,8 +212,13 @@ HTTP (all I/O is stdio framing).
   SDK's `assertSettleMatchesOffer` refuses it before broadcast, the
   checks ord's accept runs after signing.
 - **Cat UTXO carries anything besides what sits on the cat's sat, or its
-  content is unknown** → transfer, buy and accept refuse it before
-  signing, a listing before it is published (`cat-utxo-refused`).
+  content is unknown** → a transfer refuses it before signing
+  (`cat-utxo-refused`).
+- **An offer's coin does not carry exactly the cats and inscriptions the
+  offer names, carries runes, carries one away from its first sat, or its
+  content is unknown** (ord's `offer accept`, `expectedInscriptionIds`) →
+  buy and accept refuse it before signing, a listing before it is
+  published (`cat-utxo-refused`).
 
 ## Audit metadata
 

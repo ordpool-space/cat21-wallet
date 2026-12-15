@@ -133,6 +133,7 @@ test.describe('CAT-21 autonomous accept offer (Path 3 / NMH, regtest chain truth
     await stashCat21Request(page, requestId, {
       offerPsbt: offerPsbtBase64,
       expectedCatId: catId,
+      expectedInscriptionIds: [catId],
       expectedPriceSats: PRICE_SATS,
       expectedSellerUtxo: { txid: catMintTxid, vout: 0 },
       mode: 'autonomous',

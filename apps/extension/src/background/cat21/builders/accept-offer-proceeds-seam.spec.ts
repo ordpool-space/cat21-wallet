@@ -78,6 +78,7 @@ function buyOffer(): Uint8Array {
 const intent: Cat21AcceptOfferIntent = {
   offerPsbt: hex.encode(buyOffer()),
   expectedCatId: `${'fe'.repeat(32)}i0`,
+  expectedInscriptionIds: [`${'fe'.repeat(32)}i0`],
   expectedPriceSats: PRICE_SATS,
   expectedSellerUtxo: SELLER_CAT,
 };

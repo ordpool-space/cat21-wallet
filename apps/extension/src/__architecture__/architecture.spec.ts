@@ -1704,7 +1704,11 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // since the preview is refused instead of being spent again.
     const deps = read(join(EXTENSION_ROOT, 'src/app/pages/cat21-confirm/use-cat21-rpc-deps.ts'));
     expect(deps).toContain('const utxos = await readFreshUtxosRef.current();');
-    expect(src).toMatch(/service\.buy\(action\.intent,\s*transport,\s*previewCoin\)/);
+    expect(src).toMatch(/service\.buy\(named\(action\.intent\),\s*transport,\s*previewCoin\)/);
+    // A listing or bid from the popup's own forms names what the dialog showed
+    // on its coin (`withShownCoinNames`); an agent's request keeps its names.
+    expect(src).toMatch(/service\.createOffer\(named\(action\.intent\),\s*transport\)/);
+    expect(src).toMatch(/transport === 'popup' \? withShownCoinNames\(offer, catUnit\) : offer/);
     expect(src).toMatch(/service\.transfer\(action\.intent,\s*transport,\s*previewCoin\)/);
     expect(src).toMatch(/service\.mint\(action\.intent,\s*transport,\s*previewCoin\)/);
   });

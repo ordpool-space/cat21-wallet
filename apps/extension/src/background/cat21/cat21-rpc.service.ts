@@ -622,8 +622,9 @@ export class Cat21RpcService {
    *   1. validateCat21Operation({ kind: 'create_offer', intent })
    *   2. resolveSigningMode(...)
    *   3. resolveCatUtxo(catId): proves wallet owns the cat
-   *   4. readOfferCatUtxo(cat UTXO): the accept's cat-unit check, so a coin
-   *      an accept would refuse is never listed (`cat-utxo-refused`)
+   *   4. readOfferCatUtxo(cat UTXO, expectedInscriptionIds): ord's accept
+   *      rule with the names the listing gives, so a coin an accept would
+   *      refuse is never listed (`cat-utxo-refused`)
    *   5. confirmListingPublication(intent): manual mode only
    *   6. buildListing({ intent, sellerUtxo })
    *   7. over MCP: publishListing(listing) to the Bazaar, under a session for
@@ -640,7 +641,7 @@ export class Cat21RpcService {
   ): Promise<Cat21RpcResult> {
     const opened = this.openPipeline({ kind: 'create_offer', intent }, transport);
     if ('result' in opened) return opened.result;
-    const { mode, accountCtx } = opened;
+    const { mode, accountCtx, resources } = opened;
 
     let catUtxo: TransferUtxo;
     try {
@@ -650,12 +651,16 @@ export class Cat21RpcService {
     }
 
     // A listing offers the coin an accept will hand over, so it passes the
-    // check the accept runs (`readOfferCatUtxo`): everything on the cat's sat
-    // moves as one unit; anything on another sat, runes or unknown content
-    // refuses now, before the listing is published, not when a buyer pays.
+    // rule the accept applies (`readOfferCatUtxo` with the names, ord's
+    // `offer accept`): every cat and ord inscription on the coin is named, no
+    // runes, nothing away from the coin's first sat. A coin the accept would
+    // refuse is refused now, before the listing is published.
     try {
       await readOfferCatUtxo(
-        { expectedSellerUtxo: { txid: catUtxo.txid, vout: catUtxo.vout } },
+        {
+          expectedSellerUtxo: { txid: catUtxo.txid, vout: catUtxo.vout },
+          expectedInscriptionIds: resources.expectedInscriptionIds,
+        },
         this.deps.catUtxoContent
       );
     } catch (err) {
@@ -779,13 +784,18 @@ export class Cat21RpcService {
       return denied('inbound-offer-mismatch', `${validation.reason}: ${validation.detail ?? ''}`);
     }
 
-    // What the seller hands over with the cat: everything on the cat's sat
-    // moves as one unit; anything on another sat, runes or unknown content
-    // refuses before any dialog or signature (`readOfferCatUtxo`).
+    // What the seller hands over: every cat and ord inscription on the coin,
+    // each named in the intent (ord's `offer accept` rule, `readOfferCatUtxo`
+    // with the names). Anything unnamed, a named one not on the coin, runes,
+    // an item away from the coin's first sat or unknown content refuses
+    // before any dialog or signature.
     let catUtxoContent: Awaited<ReturnType<typeof readOfferCatUtxo>>;
     try {
       catUtxoContent = await readOfferCatUtxo(
-        { expectedSellerUtxo: intent.expectedSellerUtxo },
+        {
+          expectedSellerUtxo: intent.expectedSellerUtxo,
+          expectedInscriptionIds: gated.resources.expectedInscriptionIds,
+        },
         this.deps.catUtxoContent
       );
     } catch (err) {
@@ -914,6 +924,9 @@ export class Cat21RpcService {
             value: sellerCatUtxo.value,
             scriptPubKey: sellerCatUtxo.scriptPubKey,
           },
+          // The bid names everything it buys (ord's `offer accept` rule, the
+          // one the seller's accept applies); the core refuses a mismatch.
+          expectedInscriptionIds: gated.resources.expectedInscriptionIds,
           priceSats: intent.bidSats,
           feeRatePerVbyte: intent.feeRate,
           ...funding.params,
@@ -1212,22 +1225,25 @@ function deniedSelectionChanged(json: FundingSelectionChangedErrorJson): Cat21Rp
 
 /**
  * Denial for a cat UTXO the SDK refuses to move (`CatUtxoRefusedError`): the
- * SDK's sentence, the outpoint, every asset read on it, its runes, and for
- * unknown content the `unknownCause`, so an agent sees the same facts and the
- * same reason a person reads in the dialog.
+ * SDK's sentence, the outpoint, every asset read on it, its runes with their
+ * amounts, the ids the reason is about, and for unknown content the
+ * `unknownCause`, so an agent sees the same facts and the same reason a person
+ * reads in the dialog.
  */
 function deniedCatUtxoRefused(err: CatUtxoRefusedError): Cat21RpcResult {
   return {
     ok: false,
     value: {
       reason: 'cat-utxo-refused',
-      detail: err.message,
+      detail: err.userMessage,
       catUtxoRefused: {
         outpoint: err.outpoint,
         reason: err.reason,
-        message: err.message,
+        message: err.userMessage,
         assets: err.content?.assets ?? [],
         runeNames: err.content?.runeNames ?? [],
+        runeBalances: err.content?.runeBalances ?? null,
+        inscriptionIds: err.inscriptionIds,
         unknownCause: err.unknownCause,
       },
     },

@@ -174,6 +174,22 @@ const RESULT_UNKNOWN_NOTE =
   ' If a broadcast-failed answer has broadcastNotSent, nothing reached the node: calling again ' +
   'after its retryAfterSeconds is safe.';
 
+/**
+ * The names an offer tool takes, ord's repeatable `offer accept --inscription`:
+ * the seller's coin goes to the buyer with everything on it, so every cat and
+ * ord inscription on it is named, the tool's own cat included.
+ */
+const EXPECTED_INSCRIPTION_IDS_PROPERTY = {
+  type: 'array',
+  items: { type: 'string' },
+  description:
+    "Every cat and ord inscription on the cat's coin, <txid>i<index> each, the tool's own " +
+    'cat included, each once. Your own cats on one coin share an outpoint in list_cats. A ' +
+    'coin that carries more than you named, or less, is refused with reason ' +
+    'cat-utxo-refused: its catUtxoRefused lists every asset on the coin (assets) and the ' +
+    'ids the refusal is about (inscriptionIds).',
+} as const;
+
 export const CAT21_MCP_TOOLS = [
   {
     name: 'wallet_status',
@@ -187,7 +203,9 @@ export const CAT21_MCP_TOOLS = [
     name: 'list_cats',
     description:
       "The wallet's cats: [{ catId, catNumber, outpoint { txid, vout }, valueSats }]. " +
-      'Use a catId with cat21_transfer or cat21_create_offer. An answer { error } names the fix.',
+      'Use a catId with cat21_transfer or cat21_create_offer; cats sharing an outpoint share ' +
+      'a coin, and an offer names them all (expectedInscriptionIds). An answer { error } names ' +
+      'the fix.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -202,7 +220,8 @@ export const CAT21_MCP_TOOLS = [
     description:
       'Cats for sale on the Bazaar: { items: [{ catId, catNumber, priceSats, ' +
       'sellerPaymentAddress }], nextPage }. To buy one, call cat21_buy with its catId, ' +
-      'catNumber, sellerPaymentAddress and a bidSats. nextPage null means the last page.',
+      'catNumber, sellerPaymentAddress, a bidSats and expectedInscriptionIds; a refusal ' +
+      'naming more on the coin lists them. nextPage null means the last page.',
     inputSchema: {
       type: 'object',
       properties: { page: { type: 'number', description: 'Page from 1; 1 when omitted.' } },
@@ -280,9 +299,10 @@ export const CAT21_MCP_TOOLS = [
       RESULT_UNKNOWN_NOTE,
     inputSchema: {
       type: 'object',
-      required: ['catId', 'priceSats', 'paymentAddress'],
+      required: ['catId', 'priceSats', 'paymentAddress', 'expectedInscriptionIds'],
       properties: {
         catId: { type: 'string' },
+        expectedInscriptionIds: EXPECTED_INSCRIPTION_IDS_PROPERTY,
         priceSats: { type: 'number' },
         paymentAddress: {
           type: 'string',
@@ -304,10 +324,17 @@ export const CAT21_MCP_TOOLS = [
       RESULT_UNKNOWN_NOTE,
     inputSchema: {
       type: 'object',
-      required: ['offerPsbt', 'expectedCatId', 'expectedPriceSats', 'expectedSellerUtxo'],
+      required: [
+        'offerPsbt',
+        'expectedCatId',
+        'expectedPriceSats',
+        'expectedSellerUtxo',
+        'expectedInscriptionIds',
+      ],
       properties: {
         offerPsbt: { type: 'string', description: 'Hex or base64 PSBT bytes.' },
         expectedCatId: { type: 'string' },
+        expectedInscriptionIds: EXPECTED_INSCRIPTION_IDS_PROPERTY,
         expectedPriceSats: { type: 'number' },
         expectedSellerUtxo: {
           type: 'object',
@@ -334,10 +361,11 @@ export const CAT21_MCP_TOOLS = [
       RESULT_UNKNOWN_NOTE,
     inputSchema: {
       type: 'object',
-      required: ['catId', 'bidSats'],
+      required: ['catId', 'bidSats', 'expectedInscriptionIds'],
       properties: {
         catId: { type: 'string', description: 'Your cat, <txid>i<index>, from bazaar_bids.' },
         bidSats: { type: 'number', description: 'The bid amount in sats, from bazaar_bids.' },
+        expectedInscriptionIds: EXPECTED_INSCRIPTION_IDS_PROPERTY,
         bidId: {
           type: 'string',
           description: 'The bid id from bazaar_bids; left out, the earliest bid of bidSats.',
@@ -358,9 +386,17 @@ export const CAT21_MCP_TOOLS = [
       RESULT_UNKNOWN_NOTE,
     inputSchema: {
       type: 'object',
-      required: ['catId', 'catNumber', 'bidSats', 'sellerPaymentAddress', 'feeRate'],
+      required: [
+        'catId',
+        'catNumber',
+        'bidSats',
+        'sellerPaymentAddress',
+        'feeRate',
+        'expectedInscriptionIds',
+      ],
       properties: {
         catId: { type: 'string', description: 'Cat id in <txid>i<index> form.' },
+        expectedInscriptionIds: EXPECTED_INSCRIPTION_IDS_PROPERTY,
         catNumber: { type: 'number', description: 'Headline cat number.' },
         bidSats: { type: 'number', description: 'Net sats offered to the seller.' },
         sellerPaymentAddress: {

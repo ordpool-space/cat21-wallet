@@ -9,7 +9,9 @@ import {
   type FundingRecommendation,
   KnownOrdinalWalletType,
   type MintStatus,
+  canonicalInscriptionIds,
   expertRequiredCause,
+  readOfferCatUtxo,
   simulateCreateOffer,
   simulateMint,
   simulateTransfer,
@@ -127,6 +129,27 @@ function resolveCatOrNull(deps: Cat21RpcDeps, catId: string) {
 }
 
 /**
+ * The names a bid's preview applies ord's accept rule with: everything on the
+ * seller's coin. What the rule still refuses then (runes, unknown content, an
+ * item away from the coin's first sat) holds Approve before the click. The
+ * names the bid carries are checked at execute, after the SDK gate has
+ * checked their shape; the preview never reads them, so an agent's malformed
+ * names reach the gate and its typed reason. The read is the SDK's
+ * (`readOfferCatUtxo` without names), so a failed read is refused as unknown
+ * content (`CatUtxoRefusedError`) like any refused coin.
+ */
+async function coinNames(
+  deps: Cat21RpcDeps,
+  cat: { txid: string; vout: number }
+): Promise<string[]> {
+  const content = await readOfferCatUtxo(
+    { expectedSellerUtxo: { txid: cat.txid, vout: cat.vout }, expectedInscriptionIds: null },
+    deps.catUtxoContent
+  );
+  return canonicalInscriptionIds(content.assets.map(asset => asset.id));
+}
+
+/**
  * Run the preview for one intent. `selection` is the coin the person picked in
  * the coin picker, or null; the SDK resolves it (`describeFundingPick`) and
  * reports in `droppedSelection` when it had to replace it.
@@ -188,6 +211,7 @@ async function simulateFundingPreviewOrThrow(
           value: cat.value,
           scriptPubKey: cat.scriptPubKey,
         },
+        expectedInscriptionIds: await coinNames(deps, cat),
         priceSats: buy.bidSats,
         feeRatePerVbyte: buy.feeRate,
       },

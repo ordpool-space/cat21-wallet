@@ -102,6 +102,7 @@ describe('makeCat21ConfirmationCopy', () => {
     it('emits the list-cat copy with cat id, price, paid-to', () => {
       const copy = makeCat21ConfirmationCopy({
         catId: 'aaai0',
+        expectedInscriptionIds: ['aaai0'],
         priceSats: 21_000,
         paymentAddress: 'bc1qpaymenttoseller',
         mode: 'manual',
@@ -125,6 +126,7 @@ describe('makeCat21ConfirmationCopy', () => {
     it('emphasises that nothing moves on-chain yet', () => {
       const copy = makeCat21ConfirmationCopy({
         catId: 'aaai0',
+        expectedInscriptionIds: ['aaai0'],
         priceSats: 21_000,
         paymentAddress: 'bc1qpayment',
         mode: 'manual',
@@ -138,6 +140,7 @@ describe('makeCat21ConfirmationCopy', () => {
       const copy = makeCat21ConfirmationCopy({
         offerPsbt: 'abcdef'.repeat(50),
         expectedCatId: 'cat-being-soldi3',
+        expectedInscriptionIds: ['cat-being-soldi3'],
         expectedPriceSats: 21_000,
         expectedSellerUtxo: { txid: 'a'.repeat(64), vout: 0 },
         mode: 'manual',
@@ -157,6 +160,7 @@ describe('makeCat21ConfirmationCopy', () => {
     it('emits the bid copy with cat number, amount paid, seller address, fee-rate', () => {
       const copy = makeCat21ConfirmationCopy({
         catId: 'aaai0',
+        expectedInscriptionIds: ['aaai0'],
         catNumber: 42,
         bidSats: 50_000,
         sellerPaymentAddress: 'bc1qsellerpaymentaddr',
@@ -188,6 +192,7 @@ describe('makeCat21ConfirmationCopy', () => {
       makeCat21ConfirmationCopy({ catId: CAT, recipient: ADDR, feeRate: 5, mode: 'manual' }),
       makeCat21ConfirmationCopy({
         catId: CAT,
+        expectedInscriptionIds: [CAT],
         priceSats: 21_000,
         paymentAddress: ADDR,
         mode: 'manual',
@@ -195,12 +200,14 @@ describe('makeCat21ConfirmationCopy', () => {
       makeCat21ConfirmationCopy({
         offerPsbt: 'aabbcc',
         expectedCatId: CAT,
+        expectedInscriptionIds: [CAT],
         expectedPriceSats: 21_000,
         expectedSellerUtxo: { txid: 'a'.repeat(64), vout: 0 },
         mode: 'manual',
       }),
       makeCat21ConfirmationCopy({
         catId: CAT,
+        expectedInscriptionIds: [CAT],
         catNumber: 7,
         bidSats: 50_000,
         sellerPaymentAddress: ADDR,
@@ -231,6 +238,7 @@ describe('makeCat21ConfirmationCopy', () => {
       }),
       list: makeCat21ConfirmationCopy({
         catId: CAT,
+        expectedInscriptionIds: [CAT],
         priceSats: 21_000,
         paymentAddress: ADDR,
         mode: 'manual',
@@ -238,12 +246,14 @@ describe('makeCat21ConfirmationCopy', () => {
       accept: makeCat21ConfirmationCopy({
         offerPsbt: 'aabbcc',
         expectedCatId: CAT,
+        expectedInscriptionIds: [CAT],
         expectedPriceSats: 21_000,
         expectedSellerUtxo: { txid: 'a'.repeat(64), vout: 0 },
         mode: 'manual',
       }),
       bid: makeCat21ConfirmationCopy({
         catId: CAT,
+        expectedInscriptionIds: [CAT],
         catNumber: 7,
         bidSats: 50_000,
         sellerPaymentAddress: ADDR,
@@ -273,6 +283,7 @@ describe('makeCat21ConfirmationCopy', () => {
     // direction on both money-moving dialogs.
     const buy = makeCat21ConfirmationCopy({
       catId: 'aaai0',
+      expectedInscriptionIds: ['aaai0'],
       catNumber: 7,
       bidSats: 50_000,
       sellerPaymentAddress: 'bc1qsellerpaymentaddr',
@@ -282,6 +293,7 @@ describe('makeCat21ConfirmationCopy', () => {
     const sell = makeCat21ConfirmationCopy({
       offerPsbt: 'aabbcc',
       expectedCatId: 'soldi3',
+      expectedInscriptionIds: ['soldi3'],
       expectedPriceSats: 21_000,
       expectedSellerUtxo: { txid: 'a'.repeat(64), vout: 0 },
       mode: 'manual',
@@ -316,6 +328,7 @@ describe('makeCat21ConfirmationCopy', () => {
     it('groups thousands with a space, never a locale comma or dot', () => {
       const copy = makeCat21ConfirmationCopy({
         catId: 'aaai0',
+        expectedInscriptionIds: ['aaai0'],
         catNumber: 7,
         bidSats: 1_234_567,
         sellerPaymentAddress: 'bc1qseller',
@@ -354,16 +367,24 @@ describe('makeCat21ConfirmationCopy', () => {
         tip: { address: 'bc1qtipaddress', value: 21 },
       },
       { catId: 'aaai0', recipient: 'bc1qrcp', feeRate: 5, mode: 'manual' },
-      { catId: 'aaai0', priceSats: 21_000, paymentAddress: 'bc1qpay', mode: 'manual' },
+      {
+        catId: 'aaai0',
+        expectedInscriptionIds: ['aaai0'],
+        priceSats: 21_000,
+        paymentAddress: 'bc1qpay',
+        mode: 'manual',
+      },
       {
         offerPsbt: 'aabbcc',
         expectedCatId: 'soldi3',
+        expectedInscriptionIds: ['soldi3'],
         expectedPriceSats: 21_000,
         expectedSellerUtxo: { txid: 'a'.repeat(64), vout: 0 },
         mode: 'manual',
       },
       {
         catId: 'aaai0',
+        expectedInscriptionIds: ['aaai0'],
         catNumber: 42,
         bidSats: 50_000,
         sellerPaymentAddress: 'bc1qseller',
@@ -417,7 +438,13 @@ describe('makeCat21ConfirmationCopy', () => {
       const intents: Cat21Intent[] = [
         { recipient: FULL, feeRate: 5, mode: 'manual' },
         { catId: 'aaai0', recipient: FULL, feeRate: 5, mode: 'manual' },
-        { catId: 'aaai0', priceSats: 21_000, paymentAddress: FULL, mode: 'manual' },
+        {
+          catId: 'aaai0',
+          expectedInscriptionIds: ['aaai0'],
+          priceSats: 21_000,
+          paymentAddress: FULL,
+          mode: 'manual',
+        },
       ];
       for (const intent of intents) {
         const copy = makeCat21ConfirmationCopy(intent);
@@ -437,6 +464,7 @@ describe('makeCat21ConfirmationCopy', () => {
       // makes the strip-restores assertion red.
       const copy = makeCat21ConfirmationCopy({
         catId: 'aaai0',
+        expectedInscriptionIds: ['aaai0'],
         catNumber: 42,
         bidSats: 50_000,
         sellerPaymentAddress: FULL,

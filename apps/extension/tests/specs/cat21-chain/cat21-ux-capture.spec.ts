@@ -137,6 +137,7 @@ async function catsToTradeFrom(ordinalsAddress: string) {
     transfer: { catId: ownCatId, recipient: newRegtestAddress('bech32m'), feeRate: 5 },
     buy: {
       catId: foreignCatId,
+      expectedInscriptionIds: [foreignCatId],
       catNumber: foreignCatNumber,
       bidSats: BID_SATS,
       sellerPaymentAddress: newRegtestAddress('bech32'),
@@ -548,6 +549,7 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
 
     await openDialog(page, extensionId, 'cat21-create-offer-confirm', {
       catId,
+      expectedInscriptionIds: [catId],
       priceSats: PRICE_SATS,
       paymentAddress: fundingAddress,
     });

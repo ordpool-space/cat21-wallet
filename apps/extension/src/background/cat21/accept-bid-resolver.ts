@@ -1,10 +1,14 @@
 /**
- * `cat21_accept_bid({ catId, bidSats, mode? })`: an agent accepts an open
- * Bazaar bid on one of its cats by naming the cat and the amount. The wallet
+ * `cat21_accept_bid({ catId, bidSats, expectedInscriptionIds, bidId?, mode? })`:
+ * an agent accepts an open Bazaar bid on one of its cats by naming the cat,
+ * the amount and everything on the cat's coin. The wallet
  * finds the bid itself and turns the call into the `cat21_accept_offer` intent
  * it already validates, so the accept runs unchanged:
  *
  *   - `expectedCatId` is the agent's cat, `expectedPriceSats` its `bidSats`;
+ *   - `expectedInscriptionIds` is passed on as the agent named it: every cat
+ *     and ord inscription on the coin (ord's repeatable `--inscription`); the
+ *     SDK gate checks its shape and the accept checks it against the coin;
  *   - `expectedSellerUtxo` is where cat21-ord has the cat now (read uncached),
  *     never a coin the Bazaar names;
  *   - `offerPsbt` is the buyer's half-signed PSBT of the matching bid: on the
@@ -66,9 +70,11 @@ export async function resolveAcceptBid(
   ports: AcceptBidPorts
 ): Promise<AcceptBidResolution> {
   if (!isRecord(payload)) {
-    return refused('cat21_accept_bid takes { catId, bidSats, bidId?, mode? }');
+    return refused(
+      'cat21_accept_bid takes { catId, bidSats, expectedInscriptionIds, bidId?, mode? }'
+    );
   }
-  const { catId, bidSats, bidId, mode } = payload;
+  const { catId, bidSats, expectedInscriptionIds, bidId, mode } = payload;
   if (typeof catId !== 'string' || !CAT_ID.test(catId)) {
     return refused('catId is the cat id <txid>i<index>: take it from list_cats or bazaar_bids');
   }
@@ -79,6 +85,14 @@ export async function resolveAcceptBid(
     bidSats > MAX_MONEY_SATS
   ) {
     return refused('bidSats is the bid in whole sats: take it from bazaar_bids');
+  }
+  if (
+    !Array.isArray(expectedInscriptionIds) ||
+    !expectedInscriptionIds.every((id): id is string => typeof id === 'string')
+  ) {
+    return refused(
+      'expectedInscriptionIds names every cat and ord inscription on the coin, <txid>i<index> each: the cats sharing its outpoint in list_cats, and any id a cat-utxo-refused answer names'
+    );
   }
   if (bidId !== undefined && (typeof bidId !== 'string' || !BID_ID.test(bidId))) {
     return refused('bidId is the bid id from bazaar_bids, or left out');
@@ -127,6 +141,7 @@ export async function resolveAcceptBid(
       expectedCatId: catId,
       expectedPriceSats: bidSats,
       expectedSellerUtxo: coin,
+      expectedInscriptionIds,
       ...(mode === undefined ? {} : { mode }),
     },
   };

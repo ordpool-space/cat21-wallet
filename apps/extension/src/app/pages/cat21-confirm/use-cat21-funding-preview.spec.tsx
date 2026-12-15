@@ -144,6 +144,7 @@ function previewDeps(
             { kind: 'cat' as const, id: CAT_ID, number: 7, satpoint: `${outpoint}:0`, sat: null },
           ],
           runeNames: [],
+          runeBalances: null,
         }),
     },
     resolveCatUtxo: vi.fn(resolveCatUtxo),
@@ -168,6 +169,7 @@ const PICKER_CONTEXT: FundingViewContext = {
 const TRANSFER: Cat21TransferIntent = { catId: CAT_ID, recipient: OTHER_ADDR, feeRate: 5 };
 const BUY: Cat21BuyIntent = {
   catId: CAT_ID,
+  expectedInscriptionIds: [CAT_ID],
   catNumber: 42,
   bidSats: 21_000,
   sellerPaymentAddress: OTHER_ADDR,
@@ -187,6 +189,7 @@ describe('fundingPreviewApplies', () => {
     expect(fundingPreviewApplies({ ...BUY, mode: 'autonomous' })).toBe(false);
     const listing: Cat21CreateOfferIntent = {
       catId: CAT_ID,
+      expectedInscriptionIds: [CAT_ID],
       priceSats: 10_000,
       paymentAddress: PAYMENT_ADDR,
     };
@@ -194,6 +197,7 @@ describe('fundingPreviewApplies', () => {
     const accept: Cat21AcceptOfferIntent = {
       offerPsbt: 'cHNidP8=',
       expectedCatId: CAT_ID,
+      expectedInscriptionIds: [CAT_ID],
       expectedPriceSats: 10_000,
       expectedSellerUtxo: { txid: CAT_UTXO.txid, vout: 0 },
     };
@@ -278,6 +282,7 @@ describe('simulateFundingPreview', () => {
                 },
               ],
               runeNames: [],
+              runeBalances: null,
             }),
         },
       };
@@ -293,6 +298,17 @@ describe('simulateFundingPreview', () => {
     expect(state.status).toBe('insufficient');
     const mintState = await simulateFundingPreview(MINT, previewDeps([small]), null);
     expect(mintState).toMatchObject({ status: 'ready', fundingUtxo: { txid: small.txid } });
+  });
+
+  it("buy: an agent's names that are not inscription ids do not stop the preview; the gate answers them at Approve", async () => {
+    // Path 3, manual: the agent's request is shown before the gate has run.
+    const small = coin('5', 10_000);
+    const state = await simulateFundingPreview(
+      { ...BUY, expectedInscriptionIds: ['not-an-inscription-id', CAT_ID, CAT_ID] },
+      previewDeps([small]),
+      null
+    );
+    expect(state.status).toBe('insufficient');
   });
 
   it('buy: a named-asset-only buyer coin previews asset-notice from the BUYER coin, returned to pin', async () => {

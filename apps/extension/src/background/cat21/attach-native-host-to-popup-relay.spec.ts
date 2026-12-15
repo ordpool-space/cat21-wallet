@@ -122,6 +122,7 @@ const mintIntent: Cat21MintIntent = {
 
 const buyIntent: Cat21BuyIntent = {
   catId: 'a'.repeat(64) + 'i0',
+  expectedInscriptionIds: ['a'.repeat(64) + 'i0'],
   bidSats: 50_000,
   sellerPaymentAddress: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
   feeRate: 7,
@@ -688,6 +689,7 @@ describe('cat21_accept_bid: resolved to the matching bid, run as cat21_accept_of
   const acceptIntent = {
     offerPsbt: 'cHNidP8-bid',
     expectedCatId: `${'aa'.repeat(32)}i0`,
+    expectedInscriptionIds: [`${'aa'.repeat(32)}i0`],
     expectedPriceSats: 40_000,
     expectedSellerUtxo: { txid: 'cc'.repeat(32), vout: 1 },
   };
@@ -722,7 +724,12 @@ describe('cat21_accept_bid: resolved to the matching bid, run as cat21_accept_of
       resolveAcceptBid,
       triggerPopupOpen: () => Promise.reject(new Error('no window in autonomous mode')),
     });
-    const payload = { catId: acceptIntent.expectedCatId, bidSats: 40_000, mode: 'autonomous' };
+    const payload = {
+      catId: acceptIntent.expectedCatId,
+      expectedInscriptionIds: [acceptIntent.expectedCatId],
+      bidSats: 40_000,
+      mode: 'autonomous',
+    };
     port.fire({ type: 'cat21_accept_bid', id: 'bid-1', payload });
     await drain(port);
 
@@ -770,7 +777,11 @@ describe('cat21_accept_bid: resolved to the matching bid, run as cat21_accept_of
     port.fire({
       type: 'cat21_accept_bid',
       id: 'bid-2',
-      payload: { catId: acceptIntent.expectedCatId, bidSats: 40_000 },
+      payload: {
+        catId: acceptIntent.expectedCatId,
+        expectedInscriptionIds: [acceptIntent.expectedCatId],
+        bidSats: 40_000,
+      },
     });
     await drain(port);
 
@@ -869,7 +880,12 @@ describe('cat21_accept_bid: resolved to the matching bid, run as cat21_accept_of
     port.fire({
       type: 'cat21_accept_bid',
       id: 'second',
-      payload: { catId: acceptIntent.expectedCatId, bidSats: 40_000, mode: 'autonomous' },
+      payload: {
+        catId: acceptIntent.expectedCatId,
+        expectedInscriptionIds: [acceptIntent.expectedCatId],
+        bidSats: 40_000,
+        mode: 'autonomous',
+      },
     });
     for (let i = 0; i < 10; i++) await new Promise(r => setTimeout(r, 0));
     expect(started).toEqual(['cat21_mint']);

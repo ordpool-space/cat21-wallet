@@ -74,6 +74,7 @@ describe('validateAndCoerceBuyForm', () => {
       bidSats: 21_000,
       sellerPaymentAddress: MAINNET_ADDR,
       feeRate: 5,
+      expectedInscriptionIds: [VALID_CAT_ID],
     });
   });
 

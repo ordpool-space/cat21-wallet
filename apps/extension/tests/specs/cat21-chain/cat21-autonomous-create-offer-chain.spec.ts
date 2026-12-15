@@ -85,6 +85,7 @@ test.describe('CAT-21 autonomous create offer (Path 3 / NMH, regtest)', () => {
     // Stash an AUTONOMOUS create-offer intent as the NMH host does; open it in a fresh popup page.
     await stashCat21Request(page, requestId, {
       catId,
+      expectedInscriptionIds: [catId],
       priceSats: PRICE_SATS,
       paymentAddress: payoutAddress,
       mode: 'autonomous',

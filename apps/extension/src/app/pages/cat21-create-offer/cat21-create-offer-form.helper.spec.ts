@@ -22,6 +22,7 @@ describe('validateAndCoerceCreateOfferForm', () => {
           catId: VALID_CAT_ID,
           priceSats: 50_000,
           paymentAddress: 'bc1qaaa',
+          expectedInscriptionIds: [VALID_CAT_ID],
         });
       }
     });

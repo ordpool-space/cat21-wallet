@@ -18,6 +18,7 @@ const buy: DeclaredCat21Intent = {
   kind: 'buy',
   intent: {
     catId: CAT_ID,
+    expectedInscriptionIds: [CAT_ID],
     catNumber: 42,
     bidSats: 21_000,
     sellerPaymentAddress: ADDRESS,
@@ -29,6 +30,7 @@ const accept: DeclaredCat21Intent = {
   intent: {
     offerPsbt: 'cHNidP8=',
     expectedCatId: CAT_ID,
+    expectedInscriptionIds: [CAT_ID],
     expectedPriceSats: 100_000,
     expectedSellerUtxo: SELLER_UTXO,
   },
@@ -52,7 +54,12 @@ describe('catUnitOutpoint', () => {
   it('reads the cat UTXO a listing offers, resolved from cat21-ord', () => {
     const listing: DeclaredCat21Intent = {
       kind: 'create_offer',
-      intent: { catId: CAT_ID, priceSats: 100_000, paymentAddress: ADDRESS },
+      intent: {
+        catId: CAT_ID,
+        expectedInscriptionIds: [CAT_ID],
+        priceSats: 100_000,
+        paymentAddress: ADDRESS,
+      },
     };
     expect(catUnitOutpoint(listing, resolves)).toBe(`${RESOLVED.txid}:1`);
   });

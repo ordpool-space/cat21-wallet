@@ -87,6 +87,13 @@ const GATE_COPY: Record<Cat21GateRejectReason, string> = {
   'offer-psbt-malformed': UNREADABLE_OFFER,
   'offer-psbt-missing-magic-bytes': UNREADABLE_OFFER,
   'offer-psbt-too-large': UNREADABLE_OFFER,
+  'expected-inscription-ids-not-an-array': MALFORMED_REQUEST,
+  'expected-inscription-ids-empty': MALFORMED_REQUEST,
+  'expected-inscription-id-malformed': MALFORMED_REQUEST,
+  'expected-inscription-id-duplicate':
+    'This request names the same cat or inscription twice. Name each once, then start again.',
+  'expected-inscription-ids-missing-cat':
+    'This request does not name the cat it is about among the items on its coin. Start it again.',
 };
 
 /**

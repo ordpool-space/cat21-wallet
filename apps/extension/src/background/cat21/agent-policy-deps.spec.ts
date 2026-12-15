@@ -46,6 +46,7 @@ function createOfferIntent(
 ): Cat21CreateOfferIntent {
   return {
     catId: 'abc',
+    expectedInscriptionIds: ['abc'],
     priceSats: 50_000,
     paymentAddress: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
     mode: 'autonomous',
@@ -325,6 +326,7 @@ describe('makeAgentPolicyDeps', () => {
       const accept: Cat21AcceptOfferIntent = {
         offerPsbt: 'cHNidP8=',
         expectedCatId: 'cat-1',
+        expectedInscriptionIds: ['cat-1'],
         expectedPriceSats: 21_000,
         expectedSellerUtxo: { txid: 'ab', vout: 0 },
         mode: 'autonomous',
@@ -415,6 +417,7 @@ describe('makeAgentPolicyDeps', () => {
     it('checks a buy against the seller being paid', () => {
       const buy: Cat21BuyIntent = {
         catId: 'cat-1',
+        expectedInscriptionIds: ['cat-1'],
         catNumber: 7,
         bidSats: 5_000,
         sellerPaymentAddress: LISTED,
@@ -479,6 +482,7 @@ describe('makeAgentPolicyDeps', () => {
       const accept: Cat21AcceptOfferIntent = {
         offerPsbt: 'cHNidP8=',
         expectedCatId: 'cat-1',
+        expectedInscriptionIds: ['cat-1'],
         expectedPriceSats: 100_000,
         expectedSellerUtxo: { txid: 'ab', vout: 0 },
       };
@@ -507,6 +511,7 @@ describe('makeAgentPolicyDeps', () => {
       const accept: Cat21AcceptOfferIntent = {
         offerPsbt: 'cHNidP8=',
         expectedCatId: 'cat-1',
+        expectedInscriptionIds: ['cat-1'],
         expectedPriceSats: 100_000,
         expectedSellerUtxo: { txid: 'ab', vout: 0 },
       };
@@ -527,6 +532,7 @@ describe('makeAgentPolicyDeps', () => {
     it('checks a buy against the resolved cat address as well as the seller', () => {
       const buy: Cat21BuyIntent = {
         catId: 'cat-1',
+        expectedInscriptionIds: ['cat-1'],
         catNumber: 7,
         bidSats: 5_000,
         sellerPaymentAddress: LISTED,
@@ -541,6 +547,7 @@ describe('makeAgentPolicyDeps', () => {
       // Resolved [] for a buy must not drop the intent's seller from the check.
       const buy: Cat21BuyIntent = {
         catId: 'cat-1',
+        expectedInscriptionIds: ['cat-1'],
         catNumber: 7,
         bidSats: 5_000,
         sellerPaymentAddress: FOREIGN,

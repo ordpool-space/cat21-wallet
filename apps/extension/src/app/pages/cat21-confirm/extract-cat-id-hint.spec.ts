@@ -20,12 +20,14 @@ const transfer: Cat21TransferIntent = {
 };
 const createOffer: Cat21CreateOfferIntent = {
   catId: 'cat-tx0i0',
+  expectedInscriptionIds: ['cat-tx0i0'],
   priceSats: 21000,
   paymentAddress: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
 };
 const acceptOffer: Cat21AcceptOfferIntent = {
   offerPsbt: 'deadbeef',
   expectedCatId: 'cat-tx0i0',
+  expectedInscriptionIds: ['cat-tx0i0'],
   expectedPriceSats: 21000,
   expectedSellerUtxo: { txid: 'a'.repeat(64), vout: 0 },
 };

@@ -354,12 +354,18 @@ describe('describeProceedsLine', () => {
   const ACCEPT = {
     offerPsbt: 'aabb',
     expectedCatId: CAT_ID,
+    expectedInscriptionIds: [CAT_ID],
     expectedPriceSats: 21_000,
     expectedSellerUtxo: { txid: 'aa'.repeat(32), vout: 0 },
   };
 
   it('a listing gets the price the person sets, and the cat’s own coin back with it', () => {
-    const listing = { catId: CAT_ID, priceSats: 50_000, paymentAddress: ADDR };
+    const listing = {
+      catId: CAT_ID,
+      expectedInscriptionIds: [CAT_ID],
+      priceSats: 50_000,
+      paymentAddress: ADDR,
+    };
     expect(describeProceedsLine(listing, 546, null)).toEqual({
       totalSats: 50_000,
       rows: [
@@ -429,6 +435,7 @@ describe('approveLabelWithAmount', () => {
     expect(approveLabelWithAmount(TRANSFER, line, null)).toBe('Send cat for 1\u00A0311\u00A0sat');
     const bid = {
       catId: CAT_ID,
+      expectedInscriptionIds: [CAT_ID],
       catNumber: 7,
       bidSats: 50_000,
       sellerPaymentAddress: ADDR,
@@ -438,12 +445,18 @@ describe('approveLabelWithAmount', () => {
   });
 
   it('names the action and what the person receives', () => {
-    const listing = { catId: CAT_ID, priceSats: 50_000, paymentAddress: ADDR };
+    const listing = {
+      catId: CAT_ID,
+      expectedInscriptionIds: [CAT_ID],
+      priceSats: 50_000,
+      paymentAddress: ADDR,
+    };
     const listed = { totalSats: 50_000, rows: [] };
     expect(approveLabelWithAmount(listing, null, listed)).toBe('List for 50\u00A0000\u00A0sat');
     const accept = {
       offerPsbt: 'aabb',
       expectedCatId: CAT_ID,
+      expectedInscriptionIds: [CAT_ID],
       expectedPriceSats: 21_000,
       expectedSellerUtxo: { txid: 'aa'.repeat(32), vout: 0 },
     };

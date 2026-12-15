@@ -9,6 +9,7 @@ const MAINNET_ADDR = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
 function validatedIntent(overrides: Partial<Cat21CreateOfferIntent> = {}): Cat21CreateOfferIntent {
   return {
     catId: VALID_CAT_ID,
+    expectedInscriptionIds: [VALID_CAT_ID],
     priceSats: 100_000,
     paymentAddress: MAINNET_ADDR,
     ...overrides,

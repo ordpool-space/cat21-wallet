@@ -23,6 +23,7 @@
 import type {
   AssetSpendNotPermittedErrorJson,
   CatUtxoAsset,
+  CatUtxoContent,
   CatUtxoRefusalReason,
   CatUtxoUnknownCause,
   FundingBlockedErrorJson,
@@ -49,15 +50,16 @@ export type Cat21AcceptOfferIntent = SdkCat21AcceptOfferIntent & WalletModeTag;
 
 /**
  * Wallet buy intent = the SDK's `Cat21BuyIntent` (catId, bidSats,
- * sellerPaymentAddress, feeRate: the fields the SDK gate validates)
+ * sellerPaymentAddress, feeRate, expectedInscriptionIds: the fields the SDK
+ * gate validates)
  * plus two wallet-only fields:
  *   - `mode`: transport-routing hint (manual vs autonomous).
  *   - `catNumber`: the headline cat number, known from the ask-link /
  *     by-number lookup on the buy page. The SDK intent carries only the
  *     inscription id (`catId`); the Bazaar bid DTO needs the cat number
- *     for display + the buyer-observed `cats` bundle (a 546-sat cat UTXO
- *     holds exactly one cat, so the bundle is `[catNumber]`). The SDK
- *     gate ignores this extra field.
+ *     for display and as the bid's `cats` bundle, which names the headline
+ *     cat only (`[catNumber]`), while `expectedInscriptionIds` names
+ *     everything on the coin. The SDK gate ignores this extra field.
  */
 export type Cat21BuyIntent = SdkCat21BuyIntent & WalletModeTag & { catNumber: number };
 
@@ -214,7 +216,9 @@ export type Cat21RpcDenyReason =
 /**
  * Why a cat UTXO did not move, with what was read on it: the SDK's
  * `CatUtxoRefusedError` as data. `message` is the SDK's sentence naming the
- * assets; a person sees it in the dialog, an agent gets the same fields.
+ * assets (`userMessage`, which names a cat by its number where ord's own
+ * wording names an id); a person sees it in the dialog as the denial's
+ * `detail`, an agent gets the same fields.
  */
 interface Cat21CatUtxoRefusal {
   outpoint: string;
@@ -223,6 +227,14 @@ interface Cat21CatUtxoRefusal {
   /** Every asset read on the coin; empty when the read itself failed. */
   assets: CatUtxoAsset[];
   runeNames: string[];
+  /** How much of each rune sits on the coin; null when ord reported no runes map. */
+  runeBalances: CatUtxoContent['runeBalances'];
+  /**
+   * The ids the reason is about, in ord's order: the one named twice, the
+   * ones on the coin but not named, the named ones not on it, the ones away
+   * from the coin's first sat. Empty on every other reason.
+   */
+  inscriptionIds: string[];
   /**
    * Why the content is unknown, set exactly for `content-unknown`: the read got
    * no answer, an index answered with an error status, an index has not

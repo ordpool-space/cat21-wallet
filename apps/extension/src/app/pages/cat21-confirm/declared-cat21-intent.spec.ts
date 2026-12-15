@@ -27,17 +27,20 @@ const mint: Cat21MintIntent = { recipient: ADDR, feeRate: 5 };
 const transfer: Cat21TransferIntent = { catId: CAT_ID, recipient: ADDR, feeRate: 5 };
 const createOffer: Cat21CreateOfferIntent = {
   catId: CAT_ID,
+  expectedInscriptionIds: [CAT_ID],
   priceSats: 10_000,
   paymentAddress: ADDR,
 };
 const acceptOffer: Cat21AcceptOfferIntent = {
   offerPsbt: 'cHNidP8=',
   expectedCatId: CAT_ID,
+  expectedInscriptionIds: [CAT_ID],
   expectedPriceSats: 10_000,
   expectedSellerUtxo: { txid: 'fe'.repeat(32), vout: 0 },
 };
 const buy: Cat21BuyIntent = {
   catId: CAT_ID,
+  expectedInscriptionIds: [CAT_ID],
   catNumber: 42,
   bidSats: 21_000,
   sellerPaymentAddress: ADDR,

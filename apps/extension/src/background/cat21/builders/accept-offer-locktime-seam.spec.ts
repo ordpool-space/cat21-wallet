@@ -72,6 +72,7 @@ function accept(lockTime: number) {
   const intent: Cat21AcceptOfferIntent = {
     offerPsbt: hex.encode(buyOffer(lockTime)),
     expectedCatId: `${'fe'.repeat(32)}i0`,
+    expectedInscriptionIds: [`${'fe'.repeat(32)}i0`],
     expectedPriceSats: PRICE_SATS,
     expectedSellerUtxo: SELLER_CAT,
   };

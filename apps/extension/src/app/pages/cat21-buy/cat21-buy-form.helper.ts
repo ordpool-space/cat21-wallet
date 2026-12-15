@@ -127,6 +127,9 @@ export function validateAndCoerceBuyForm(args: {
       bidSats,
       sellerPaymentAddress: args.sellerPaymentAddress,
       feeRate,
+      // The cat the buyer chose. The confirm dialog adds everything else on
+      // the seller's coin it shows before Approve (`withShownCoinNames`).
+      expectedInscriptionIds: [args.catId],
     },
   };
 }

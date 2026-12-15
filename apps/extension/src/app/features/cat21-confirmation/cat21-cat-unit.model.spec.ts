@@ -34,6 +34,7 @@ const catAndBonusCat: CatUtxoContent = {
     { kind: 'cat', id: BONUS_CAT_ID, number: 4021, satpoint: CAT_SATPOINT, sat: 1_000 },
   ],
   runeNames: [],
+  runeBalances: null,
 };
 
 const inscriptionOnAnotherSat: CatUtxoContent = {
@@ -43,6 +44,7 @@ const inscriptionOnAnotherSat: CatUtxoContent = {
     { kind: 'inscription', id: INSCRIPTION_ID, number: 7, satpoint: OTHER_SATPOINT, sat: 1_330 },
   ],
   runeNames: [],
+  runeBalances: null,
 };
 
 function linkFor(kind: Parameters<typeof defaultCoinLink>[0], ref: string) {

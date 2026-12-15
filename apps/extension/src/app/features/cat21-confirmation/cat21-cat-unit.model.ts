@@ -13,8 +13,11 @@ import {
  * offers, as the dialog shows it before Approve. Everything on the cat's sat (its bonus
  * cats, an ord inscription on the same sat) is one unit and moves together;
  * anything on another sat, runes, a coin without a cat or content the indexes
- * cannot place refuses the action (the SDK's `assertCatUtxoMovable`). The
- * same read runs again at execute, so what the dialog names is what moves.
+ * cannot place refuses the action (the SDK's `assertCatUtxoMovable`). At
+ * execute a transfer reads the coin again under the same rule; a listing, a
+ * buy or an accept reads it again under ord's offer rule with the names it
+ * carries, which also refuses an item away from the coin's first sat. What
+ * moves is never more than the dialog names.
  */
 export type CatUnitState =
   /** The action involves no cat UTXO (a mint). */

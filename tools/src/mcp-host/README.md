@@ -132,23 +132,30 @@ in the popup for any other call. The agent never touches the keys.
 
 - `cat21_mint(recipient, feeRate, tip?, mode?)`
 - `cat21_transfer(catId, recipient, feeRate, mode?)`
-- `cat21_create_offer(catId, priceSats, paymentAddress, mode?)`: `paymentAddress`
+- `cat21_create_offer(catId, priceSats, paymentAddress, expectedInscriptionIds, mode?)`: `paymentAddress`
   must be the wallet's own payment address (`wallet_status`); any other is
   refused (`intent-invariant-violated`, `listing-payment-address-not-own`)
-- `cat21_accept_offer(offerPsbt, expectedCatId, expectedPriceSats, expectedSellerUtxo, mode?)`
-- `cat21_accept_bid(catId, bidSats, bidId?, mode?)`: accepts the open Bazaar
+- `cat21_accept_offer(offerPsbt, expectedCatId, expectedPriceSats, expectedSellerUtxo, expectedInscriptionIds, mode?)`
+- `cat21_accept_bid(catId, bidSats, expectedInscriptionIds, bidId?, mode?)`: accepts the open Bazaar
   bid of `bidSats` on the own cat `catId`, the one `bidId` names or else the
   earliest of that amount; the wallet runs it as `cat21_accept_offer` with the
   bid's PSBT, so the same checks apply. No matching bid:
   `intent-shape-invalid`; the cat or the bid could not be read in time:
   `broadcast-failed` with `bid-read-failed: ...`, nothing signed
-- `cat21_buy(catId, catNumber, bidSats, sellerPaymentAddress, feeRate, mode?)`
+- `cat21_buy(catId, catNumber, bidSats, sellerPaymentAddress, feeRate, expectedInscriptionIds, mode?)`
+- The offer tools (`cat21_create_offer`, `cat21_accept_offer`,
+  `cat21_accept_bid`, `cat21_buy`) take `expectedInscriptionIds`: every cat
+  and ord inscription on the cat's coin, the tool's own cat included, each
+  once (ord's repeatable `offer accept --inscription`). A coin that carries
+  one not named, misses a named one, carries runes or carries an item away
+  from its first sat is refused (`cat-utxo-refused`, its `catUtxoRefused`
+  names the reason and the ids)
 
 The text of each mutating call's answer is the JSON of the whole result, one of:
 
 - `{ ok: true, value: { kind: 'broadcast', txid, channel, catUtxoAssets? } }`
   (`channel` is always `'mempool'`; `catUtxoAssets` on a transfer and an
-  accept: every cat and ord inscription on the cat's sat, which moved with it)
+  accept: every cat and ord inscription on the coin, which moved with it)
 - `{ ok: true, value: { kind: 'listing', listing: { catId, sellerUtxo, priceSats, paymentAddress } } }`:
   only for `cat21_create_offer`; no Bitcoin tx is broadcast, the wallet has
   published the listing to the Bazaar (a listing the Bazaar does not take is
@@ -169,7 +176,8 @@ The text of each mutating call's answer is the JSON of the whole result, one of:
   (the previewed funding coin is gone or no longer covers, with the fresh
   recommendation), `assetSpendNotPermitted` (the funding coin carries assets
   and the policy refuses, with the coin's named assets), `catUtxoRefused:
-  { outpoint, reason, message, assets, runeNames, unknownCause }` (the same
+  { outpoint, reason, message, assets, runeNames, runeBalances, inscriptionIds,
+  unknownCause }` (the same
   facts the dialog shows), and `broadcastNotSent`. A
   `broadcast-failed` denial carries `broadcastNotSent: { retryAfterSeconds }`
   when the bitcoin API was busy and the node never received the transaction:

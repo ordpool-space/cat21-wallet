@@ -68,7 +68,9 @@ export function validateAndCoerceCreateOfferForm(
 
   return {
     ok: true,
-    intent: { catId, priceSats, paymentAddress },
+    // The cat to list. The confirm dialog adds everything else on its coin it
+    // shows before Approve (`withShownCoinNames`).
+    intent: { catId, priceSats, paymentAddress, expectedInscriptionIds: [catId] },
   };
 }
 

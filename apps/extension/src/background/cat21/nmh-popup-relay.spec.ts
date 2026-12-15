@@ -163,6 +163,9 @@ describe('relayNmhMessageThroughPopup', () => {
         type: 'cat21_create_offer',
         payload: {
           catId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaai0',
+          expectedInscriptionIds: [
+            'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaai0',
+          ],
           priceSats: 21000,
           paymentAddress: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
         },
@@ -177,6 +180,9 @@ describe('relayNmhMessageThroughPopup', () => {
         payload: {
           offerPsbt: 'deadbeef',
           expectedCatId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaai0',
+          expectedInscriptionIds: [
+            'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaai0',
+          ],
           expectedPriceSats: 21000,
           expectedSellerUtxo: { txid: 'a'.repeat(64), vout: 0 },
         },

@@ -21,6 +21,7 @@ function brandIntent(overrides: Partial<Cat21AcceptOfferIntent> = {}): Cat21Acce
   return {
     offerPsbt: 'dummy-not-decoded-here',
     expectedCatId: VALID_CAT_ID,
+    expectedInscriptionIds: [VALID_CAT_ID],
     expectedPriceSats: 100_000,
     expectedSellerUtxo: { txid: VALID_TXID, vout: 0 },
     ...overrides,
