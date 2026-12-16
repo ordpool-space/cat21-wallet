@@ -573,7 +573,7 @@ function Cat21ConfirmRoute() {
     );
   }
 
-  const copy = makeCat21ConfirmationCopy(intent);
+  const copy = makeCat21ConfirmationCopy(intent, catQuery.data?.number ?? null);
 
   // The cat this action touches, drawn locally from txid + block hash (no
   // fetch). Shown so the user visually confirms WHICH cat they are selling /

@@ -1456,6 +1456,8 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
       /queryKey: \['cat21-cat-unit', outpoint, deps\.catUtxoContent, offerNames\]/
     );
     expect(src).toMatch(/describeCatUnit\(catUnit, fundingViewContext\.linkFor\)/);
+    // The Cat row names the cat by the number cat21-ord gives for it.
+    expect(src).toMatch(/makeCat21ConfirmationCopy\(intent, catQuery\.data\?\.number \?\? null\)/);
     expect(src).toMatch(/<Cat21CatUnitNotice view=\{catUnitView\} \/>/);
     // A refused cat coin funds nothing: its sentence stands alone.
     expect(src).toContain("{catUnitView.kind === 'refused' ? null : fundingBox}");

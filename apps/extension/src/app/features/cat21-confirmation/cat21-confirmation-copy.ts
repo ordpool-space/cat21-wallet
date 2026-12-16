@@ -93,12 +93,31 @@ export interface Cat21ConfirmationCopy {
  *   - accept-offer: a buyer offered; you sell and get paid
  *   - buy: you bid on a cat; the seller must accept
  */
-export function makeCat21ConfirmationCopy(intent: Cat21Intent): Cat21ConfirmationCopy {
+export function makeCat21ConfirmationCopy(
+  intent: Cat21Intent,
+  /**
+   * The cat's number from cat21-ord for a transfer, listing or accept, or null
+   * while it is not known; a buy carries its own (`catNumber`), a mint none.
+   */
+  catNumber: number | null
+): Cat21ConfirmationCopy {
   if ('bidSats' in intent) return buyCopy(intent);
-  if ('priceSats' in intent) return createOfferCopy(intent);
-  if ('offerPsbt' in intent) return acceptOfferCopy(intent);
-  if ('catId' in intent) return transferCopy(intent);
+  if ('priceSats' in intent) return createOfferCopy(intent, catNumber);
+  if ('offerPsbt' in intent) return acceptOfferCopy(intent, catNumber);
+  if ('catId' in intent) return transferCopy(intent, catNumber);
   return mintCopy(intent);
+}
+
+/**
+ * The Cat row: the cat by its number ("#N"), as the family names cats, with
+ * its inscription id in the title. While cat21-ord has not given the number,
+ * the shortened id stands in.
+ */
+function catRow(catId: string, catNumber: number | null): Cat21ConfirmationCopy['rows'][number] {
+  if (catNumber === null) {
+    return { label: 'Cat', value: formatCatId(catId), title: catId, identifier: true };
+  }
+  return { label: 'Cat', value: `#${catNumber}`, title: catId };
 }
 
 function mintCopy(intent: Cat21MintIntent): Cat21ConfirmationCopy {
@@ -119,7 +138,10 @@ function mintCopy(intent: Cat21MintIntent): Cat21ConfirmationCopy {
   };
 }
 
-function transferCopy(intent: Cat21TransferIntent): Cat21ConfirmationCopy {
+function transferCopy(
+  intent: Cat21TransferIntent,
+  catNumber: number | null
+): Cat21ConfirmationCopy {
   return {
     title: 'Send your cat',
     paragraphs: [
@@ -127,7 +149,7 @@ function transferCopy(intent: Cat21TransferIntent): Cat21ConfirmationCopy {
       'The cat travels intact, on the same sats.',
     ],
     rows: [
-      { label: 'Cat', value: formatCatId(intent.catId), title: intent.catId, identifier: true },
+      catRow(intent.catId, catNumber),
       verifyAddressRow('Goes to', intent.recipient),
       { label: 'Fee rate', value: `${formatFeeRate(intent.feeRate)}${NBSP}sat/vB` },
     ],
@@ -136,7 +158,10 @@ function transferCopy(intent: Cat21TransferIntent): Cat21ConfirmationCopy {
   };
 }
 
-function createOfferCopy(intent: Cat21CreateOfferIntent): Cat21ConfirmationCopy {
+function createOfferCopy(
+  intent: Cat21CreateOfferIntent,
+  catNumber: number | null
+): Cat21ConfirmationCopy {
   return {
     title: 'List your cat for sale',
     paragraphs: [
@@ -144,7 +169,7 @@ function createOfferCopy(intent: Cat21CreateOfferIntent): Cat21ConfirmationCopy 
       'A buyer has to accept your price before the cat changes hands. You sign once to prove the cat is yours, then it appears on the marketplace; you can re-list at a new price or take it down any time.',
     ],
     rows: [
-      { label: 'Cat', value: formatCatId(intent.catId), title: intent.catId, identifier: true },
+      catRow(intent.catId, catNumber),
       { label: 'Price', value: formatSatAmount(intent.priceSats) },
       verifyAddressRow('Paid to', intent.paymentAddress),
     ],
@@ -153,7 +178,10 @@ function createOfferCopy(intent: Cat21CreateOfferIntent): Cat21ConfirmationCopy 
   };
 }
 
-function acceptOfferCopy(intent: Cat21AcceptOfferIntent): Cat21ConfirmationCopy {
+function acceptOfferCopy(
+  intent: Cat21AcceptOfferIntent,
+  catNumber: number | null
+): Cat21ConfirmationCopy {
   return {
     title: 'Sell your cat',
     paragraphs: [
@@ -161,12 +189,7 @@ function acceptOfferCopy(intent: Cat21AcceptOfferIntent): Cat21ConfirmationCopy 
       'It goes through right away, in one transaction.',
     ],
     rows: [
-      {
-        label: 'Cat',
-        value: formatCatId(intent.expectedCatId),
-        title: intent.expectedCatId,
-        identifier: true,
-      },
+      catRow(intent.expectedCatId, catNumber),
       // The price the listing asked. What the offer pays (it may pay more) is
       // the line's "You receive" under these rows.
       { label: 'Price', value: formatSatAmount(intent.expectedPriceSats) },

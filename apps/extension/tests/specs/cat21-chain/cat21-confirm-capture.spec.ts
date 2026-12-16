@@ -1,4 +1,4 @@
-import { expect } from '@playwright/test';
+import { type Page, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,6 +55,16 @@ const ROUTE = {
   acceptOffer: '/cat21-accept-offer-confirm',
   buy: '/cat21-buy-confirm',
 } as const;
+
+/**
+ * The Cat row names the cat by its number, #0 for the captured fixture cat,
+ * and keeps the inscription id as the hover title.
+ */
+async function expectCatRowNumber(page: Page): Promise<void> {
+  const row = page.getByTestId('cat21-confirmation-row-cat');
+  await expect(row).toHaveText('#0');
+  await expect(row).toHaveAttribute('title', CAT_ID);
+}
 
 test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
   test('captures every cat approval dialog at popup + wide width', async ({
@@ -123,7 +133,8 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
     // and this one captures the four cat-touching dialogs (whose funding preview
     // is not wired yet, so they render identically here).
     await shoot('transfer', ROUTE.transfer, { catId: CAT_ID, recipient: taproot, feeRate: 5 });
-    await expectConfirmRowFaces(page, { identifiers: ['cat', 'goes-to'], amounts: ['fee-rate'] });
+    await expectConfirmRowFaces(page, { identifiers: ['goes-to'], amounts: ['cat', 'fee-rate'] });
+    await expectCatRowNumber(page);
     await shoot('create-offer', ROUTE.createOffer, {
       catId: CAT_ID,
       expectedInscriptionIds: [CAT_ID],
@@ -134,7 +145,8 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
     // a placeholder offer, which acceptOffer would refuse, so it has no line;
     // the accept chain spec checks the line on a real offer.)
     await expectProceedsLine(page, PRICE_SATS, 'List for');
-    await expectConfirmRowFaces(page, { identifiers: ['cat', 'paid-to'], amounts: ['price'] });
+    await expectConfirmRowFaces(page, { identifiers: ['paid-to'], amounts: ['cat', 'price'] });
+    await expectCatRowNumber(page);
     await shoot('accept-offer', ROUTE.acceptOffer, {
       offerPsbt: 'ab'.repeat(120),
       expectedCatId: CAT_ID,
@@ -143,7 +155,8 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
       // The cat's real coin (captured live-net fixture), so the cat line reads it.
       expectedSellerUtxo: { txid: CAT_ID.slice(0, 64), vout: 0 },
     });
-    await expectConfirmRowFaces(page, { identifiers: ['cat'], amounts: ['price'] });
+    await expectConfirmRowFaces(page, { identifiers: [], amounts: ['cat', 'price'] });
+    await expectCatRowNumber(page);
     // Buy is the tallest dialog (four rows + two paragraphs) and carries both
     // the widest amount and a full seller address — the worst-case frame.
     await shoot('buy', ROUTE.buy, {

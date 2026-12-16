@@ -303,17 +303,29 @@ export async function expectIdentifierFace(target: Locator): Promise<void> {
   });
 }
 
+/** The rows a dialog shows, by face; at least one row in all. */
+type ConfirmRows =
+  | { identifiers: [string, ...string[]]; amounts: string[] }
+  | { identifiers: []; amounts: [string, ...string[]] };
+
+/** The row the "check can fail" probe breaks, and the face it must have. */
+function probeRow(rows: ConfirmRows): { row: string; face: 'identifier' | 'amount' } {
+  const [identifier] = rows.identifiers;
+  if (identifier !== undefined) return { row: identifier, face: 'identifier' };
+  const [amount] = rows.amounts;
+  if (amount === undefined) throw new Error('a confirm dialog shows at least one row');
+  return { row: amount, face: 'amount' };
+}
+
 /**
  * The summary rows above the line (FORM-CONCEPT "Three sizes", "Identifiers"):
  * every value at body size; an identifier (an inscription id, an address) drawn
- * in Fira Code, an amount in the body face, the face of the intro sentence
- * (body.02 too). No value carries the generic `monospace` family alone, which
- * Chrome draws at 13/16 of an inherited size in whatever face the system has.
+ * in Fira Code, an amount or a cat number (`#0`) in the body face, the face
+ * of the intro sentence (body.02 too). No value carries the generic
+ * `monospace` family alone, which Chrome draws at 13/16 of an inherited size
+ * in whatever face the system has.
  */
-export async function expectConfirmRowFaces(
-  page: Page,
-  rows: { identifiers: [string, ...string[]]; amounts: string[] }
-): Promise<void> {
+export async function expectConfirmRowFaces(page: Page, rows: ConfirmRows): Promise<void> {
   // body.02's size in @leather.io/tokens, in rem, resolved against the root.
   const bodyRem = parseFloat(String(getWebTextVariants()['body.02'].value.fontSize));
   const bodyPx = await page.evaluate(
@@ -347,18 +359,21 @@ export async function expectConfirmRowFaces(
   for (const row of rows.identifiers) expect(await faceViolations(row, 'identifier')).toEqual([]);
   for (const row of rows.amounts) expect(await faceViolations(row, 'amount')).toEqual([]);
 
-  // The check can fail: an identifier set the old way (the bare generic
-  // family at an inherited size) is named for its size and its face.
-  const [first] = rows.identifiers;
-  const value = page.getByTestId(`cat21-confirmation-row-${first}`);
+  // The check can fail: a value set the old way (the bare generic family at
+  // an inherited size) is named for its size and its face. It runs on the
+  // first identifier row, or on the first amount row where a dialog has none.
+  const probe = probeRow(rows);
+  const value = page.getByTestId(`cat21-confirmation-row-${probe.row}`);
   await value.evaluate((el: HTMLElement) => {
     el.style.fontFamily = 'monospace';
     el.style.fontSize = 'inherit';
   });
-  const broken = await faceViolations(first, 'identifier');
+  const broken = await faceViolations(probe.row, probe.face);
   expect(broken.some(v => v.includes(': size '))).toBe(true);
-  expect(broken).toContain(`${first}: bare monospace`);
-  expect(broken.some(v => v.includes('not Fira Code'))).toBe(true);
+  expect(broken).toContain(`${probe.row}: bare monospace`);
+  expect(
+    broken.some(v => v.includes(probe.face === 'identifier' ? 'not Fira Code' : `not ${bodyFace}`))
+  ).toBe(true);
   await value.evaluate((el: HTMLElement) => {
     el.style.fontFamily = '';
     el.style.fontSize = '';

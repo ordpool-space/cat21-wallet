@@ -8,11 +8,14 @@ import { makeCat21ConfirmationCopy } from './cat21-confirmation-copy';
 describe('makeCat21ConfirmationCopy', () => {
   describe('mint', () => {
     it('produces the mint title + goes-to + fee-rate rows', () => {
-      const copy = makeCat21ConfirmationCopy({
-        recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
-        feeRate: 5,
-        mode: 'manual',
-      });
+      const copy = makeCat21ConfirmationCopy(
+        {
+          recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
+          feeRate: 5,
+          mode: 'manual',
+        },
+        null
+      );
       expect(copy.title).toBe('Mint a cat');
       expect(copy.approveButtonLabel).toBe('Mint cat');
       expect(copy.rows).toEqual([
@@ -28,24 +31,30 @@ describe('makeCat21ConfirmationCopy', () => {
     it('gives a tip no paragraph of its own: it is a part of the cost line', () => {
       // The tip is named "Tip" in the cost line's details, with its address
       // (cat21-cost-line.model.spec.ts); the dialog's text stays about the cat.
-      const copy = makeCat21ConfirmationCopy({
-        recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
-        feeRate: 5,
-        mode: 'manual',
-        tip: { address: 'bc1qrecipientttippp', value: 21 },
-      });
+      const copy = makeCat21ConfirmationCopy(
+        {
+          recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
+          feeRate: 5,
+          mode: 'manual',
+          tip: { address: 'bc1qrecipientttippp', value: 21 },
+        },
+        null
+      );
       expect(copy.paragraphs).toEqual([
         'You create a new cat that belongs to the address below once the transaction confirms.',
       ]);
     });
 
     it('has no tip paragraph for a zero tip either', () => {
-      const copy = makeCat21ConfirmationCopy({
-        recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
-        feeRate: 5,
-        mode: 'manual',
-        tip: { address: 'bc1qabc', value: 0 },
-      });
+      const copy = makeCat21ConfirmationCopy(
+        {
+          recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
+          feeRate: 5,
+          mode: 'manual',
+          tip: { address: 'bc1qabc', value: 0 },
+        },
+        null
+      );
       expect(copy.paragraphs.length).toBe(1);
       expect(copy.paragraphs[0]).not.toMatch(/tip/);
     });
@@ -53,12 +62,15 @@ describe('makeCat21ConfirmationCopy', () => {
 
   describe('transfer', () => {
     it('emits the send-cat copy with cat id, goes-to, fee-rate', () => {
-      const copy = makeCat21ConfirmationCopy({
-        catId: '98316dcb21daaa221865208fe0323616ee6dd84e6020b78bc6908e914ac03892i0',
-        recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
-        feeRate: 5,
-        mode: 'manual',
-      });
+      const copy = makeCat21ConfirmationCopy(
+        {
+          catId: '98316dcb21daaa221865208fe0323616ee6dd84e6020b78bc6908e914ac03892i0',
+          recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
+          feeRate: 5,
+          mode: 'manual',
+        },
+        null
+      );
       expect(copy.title).toBe('Send your cat');
       expect(copy.approveButtonLabel).toBe('Send cat');
       // Shortened on screen, the full id on hover.
@@ -88,25 +100,31 @@ describe('makeCat21ConfirmationCopy', () => {
       [2.795, '2.8\u00A0sat/vB'],
       [1.005, '1.01\u00A0sat/vB'],
     ])('shows %s as %s', (feeRate, text) => {
-      const copy = makeCat21ConfirmationCopy({
-        catId: '98316dcb21daaa221865208fe0323616ee6dd84e6020b78bc6908e914ac03892i0',
-        recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
-        feeRate,
-        mode: 'manual',
-      });
+      const copy = makeCat21ConfirmationCopy(
+        {
+          catId: '98316dcb21daaa221865208fe0323616ee6dd84e6020b78bc6908e914ac03892i0',
+          recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
+          feeRate,
+          mode: 'manual',
+        },
+        null
+      );
       expect(copy.rows.find(r => r.label === 'Fee rate')?.value).toBe(text);
     });
   });
 
   describe('create-offer', () => {
     it('emits the list-cat copy with cat id, price, paid-to', () => {
-      const copy = makeCat21ConfirmationCopy({
-        catId: 'aaai0',
-        expectedInscriptionIds: ['aaai0'],
-        priceSats: 21_000,
-        paymentAddress: 'bc1qpaymenttoseller',
-        mode: 'manual',
-      });
+      const copy = makeCat21ConfirmationCopy(
+        {
+          catId: 'aaai0',
+          expectedInscriptionIds: ['aaai0'],
+          priceSats: 21_000,
+          paymentAddress: 'bc1qpaymenttoseller',
+          mode: 'manual',
+        },
+        null
+      );
       expect(copy.title).toBe('List your cat for sale');
       expect(copy.approveButtonLabel).toBe('List cat');
       expect(copy.rows[0]).toEqual({
@@ -124,27 +142,33 @@ describe('makeCat21ConfirmationCopy', () => {
     });
 
     it('emphasises that nothing moves on-chain yet', () => {
-      const copy = makeCat21ConfirmationCopy({
-        catId: 'aaai0',
-        expectedInscriptionIds: ['aaai0'],
-        priceSats: 21_000,
-        paymentAddress: 'bc1qpayment',
-        mode: 'manual',
-      });
+      const copy = makeCat21ConfirmationCopy(
+        {
+          catId: 'aaai0',
+          expectedInscriptionIds: ['aaai0'],
+          priceSats: 21_000,
+          paymentAddress: 'bc1qpayment',
+          mode: 'manual',
+        },
+        null
+      );
       expect(copy.paragraphs[0]).toMatch(/[Nn]othing moves on-chain yet/);
     });
   });
 
   describe('accept-offer', () => {
     it('emits the sell-cat copy with cat id + the amount the seller gets', () => {
-      const copy = makeCat21ConfirmationCopy({
-        offerPsbt: 'abcdef'.repeat(50),
-        expectedCatId: 'cat-being-soldi3',
-        expectedInscriptionIds: ['cat-being-soldi3'],
-        expectedPriceSats: 21_000,
-        expectedSellerUtxo: { txid: 'a'.repeat(64), vout: 0 },
-        mode: 'manual',
-      });
+      const copy = makeCat21ConfirmationCopy(
+        {
+          offerPsbt: 'abcdef'.repeat(50),
+          expectedCatId: 'cat-being-soldi3',
+          expectedInscriptionIds: ['cat-being-soldi3'],
+          expectedPriceSats: 21_000,
+          expectedSellerUtxo: { txid: 'a'.repeat(64), vout: 0 },
+          mode: 'manual',
+        },
+        null
+      );
       expect(copy.title).toBe('Sell your cat');
       expect(copy.approveButtonLabel).toBe('Sell cat');
       expect(copy.rejectButtonLabel).toBe('Reject offer');
@@ -158,15 +182,18 @@ describe('makeCat21ConfirmationCopy', () => {
 
   describe('buy', () => {
     it('emits the bid copy with cat number, amount paid, seller address, fee-rate', () => {
-      const copy = makeCat21ConfirmationCopy({
-        catId: 'aaai0',
-        expectedInscriptionIds: ['aaai0'],
-        catNumber: 42,
-        bidSats: 50_000,
-        sellerPaymentAddress: 'bc1qsellerpaymentaddr',
-        feeRate: 5,
-        mode: 'manual',
-      });
+      const copy = makeCat21ConfirmationCopy(
+        {
+          catId: 'aaai0',
+          expectedInscriptionIds: ['aaai0'],
+          catNumber: 42,
+          bidSats: 50_000,
+          sellerPaymentAddress: 'bc1qsellerpaymentaddr',
+          feeRate: 5,
+          mode: 'manual',
+        },
+        null
+      );
       expect(copy.title).toBe('Bid on Cat\u00A0#42');
       expect(copy.approveButtonLabel).toBe('Place bid');
       expect(copy.rows).toEqual([
@@ -188,32 +215,41 @@ describe('makeCat21ConfirmationCopy', () => {
     const ADDR = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
     const CAT = 'aaai0';
     const all = [
-      makeCat21ConfirmationCopy({ recipient: ADDR, feeRate: 5, mode: 'manual' }),
-      makeCat21ConfirmationCopy({ catId: CAT, recipient: ADDR, feeRate: 5, mode: 'manual' }),
-      makeCat21ConfirmationCopy({
-        catId: CAT,
-        expectedInscriptionIds: [CAT],
-        priceSats: 21_000,
-        paymentAddress: ADDR,
-        mode: 'manual',
-      }),
-      makeCat21ConfirmationCopy({
-        offerPsbt: 'aabbcc',
-        expectedCatId: CAT,
-        expectedInscriptionIds: [CAT],
-        expectedPriceSats: 21_000,
-        expectedSellerUtxo: { txid: 'a'.repeat(64), vout: 0 },
-        mode: 'manual',
-      }),
-      makeCat21ConfirmationCopy({
-        catId: CAT,
-        expectedInscriptionIds: [CAT],
-        catNumber: 7,
-        bidSats: 50_000,
-        sellerPaymentAddress: ADDR,
-        feeRate: 5,
-        mode: 'manual',
-      }),
+      makeCat21ConfirmationCopy({ recipient: ADDR, feeRate: 5, mode: 'manual' }, null),
+      makeCat21ConfirmationCopy({ catId: CAT, recipient: ADDR, feeRate: 5, mode: 'manual' }, null),
+      makeCat21ConfirmationCopy(
+        {
+          catId: CAT,
+          expectedInscriptionIds: [CAT],
+          priceSats: 21_000,
+          paymentAddress: ADDR,
+          mode: 'manual',
+        },
+        null
+      ),
+      makeCat21ConfirmationCopy(
+        {
+          offerPsbt: 'aabbcc',
+          expectedCatId: CAT,
+          expectedInscriptionIds: [CAT],
+          expectedPriceSats: 21_000,
+          expectedSellerUtxo: { txid: 'a'.repeat(64), vout: 0 },
+          mode: 'manual',
+        },
+        null
+      ),
+      makeCat21ConfirmationCopy(
+        {
+          catId: CAT,
+          expectedInscriptionIds: [CAT],
+          catNumber: 7,
+          bidSats: 50_000,
+          sellerPaymentAddress: ADDR,
+          feeRate: 5,
+          mode: 'manual',
+        },
+        null
+      ),
     ];
     for (const copy of all) {
       const first = copy.paragraphs[0] ?? '';
@@ -230,36 +266,48 @@ describe('makeCat21ConfirmationCopy', () => {
     const ADDR = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
     const CAT = 'aaai0';
     const all = {
-      transfer: makeCat21ConfirmationCopy({
-        catId: CAT,
-        recipient: ADDR,
-        feeRate: 5,
-        mode: 'manual',
-      }),
-      list: makeCat21ConfirmationCopy({
-        catId: CAT,
-        expectedInscriptionIds: [CAT],
-        priceSats: 21_000,
-        paymentAddress: ADDR,
-        mode: 'manual',
-      }),
-      accept: makeCat21ConfirmationCopy({
-        offerPsbt: 'aabbcc',
-        expectedCatId: CAT,
-        expectedInscriptionIds: [CAT],
-        expectedPriceSats: 21_000,
-        expectedSellerUtxo: { txid: 'a'.repeat(64), vout: 0 },
-        mode: 'manual',
-      }),
-      bid: makeCat21ConfirmationCopy({
-        catId: CAT,
-        expectedInscriptionIds: [CAT],
-        catNumber: 7,
-        bidSats: 50_000,
-        sellerPaymentAddress: ADDR,
-        feeRate: 5,
-        mode: 'manual',
-      }),
+      transfer: makeCat21ConfirmationCopy(
+        {
+          catId: CAT,
+          recipient: ADDR,
+          feeRate: 5,
+          mode: 'manual',
+        },
+        null
+      ),
+      list: makeCat21ConfirmationCopy(
+        {
+          catId: CAT,
+          expectedInscriptionIds: [CAT],
+          priceSats: 21_000,
+          paymentAddress: ADDR,
+          mode: 'manual',
+        },
+        null
+      ),
+      accept: makeCat21ConfirmationCopy(
+        {
+          offerPsbt: 'aabbcc',
+          expectedCatId: CAT,
+          expectedInscriptionIds: [CAT],
+          expectedPriceSats: 21_000,
+          expectedSellerUtxo: { txid: 'a'.repeat(64), vout: 0 },
+          mode: 'manual',
+        },
+        null
+      ),
+      bid: makeCat21ConfirmationCopy(
+        {
+          catId: CAT,
+          expectedInscriptionIds: [CAT],
+          catNumber: 7,
+          bidSats: 50_000,
+          sellerPaymentAddress: ADDR,
+          feeRate: 5,
+          mode: 'manual',
+        },
+        null
+      ),
     };
     const kinds = Object.fromEntries(
       Object.entries(all).map(([action, copy]) => [
@@ -281,23 +329,29 @@ describe('makeCat21ConfirmationCopy', () => {
     // confusing them: telling a buyer "You receive: 50,000" (income) when they are
     // in fact paying, or a seller "You pay" when they are being paid. Pin the
     // direction on both money-moving dialogs.
-    const buy = makeCat21ConfirmationCopy({
-      catId: 'aaai0',
-      expectedInscriptionIds: ['aaai0'],
-      catNumber: 7,
-      bidSats: 50_000,
-      sellerPaymentAddress: 'bc1qsellerpaymentaddr',
-      feeRate: 5,
-      mode: 'manual',
-    });
-    const sell = makeCat21ConfirmationCopy({
-      offerPsbt: 'aabbcc',
-      expectedCatId: 'soldi3',
-      expectedInscriptionIds: ['soldi3'],
-      expectedPriceSats: 21_000,
-      expectedSellerUtxo: { txid: 'a'.repeat(64), vout: 0 },
-      mode: 'manual',
-    });
+    const buy = makeCat21ConfirmationCopy(
+      {
+        catId: 'aaai0',
+        expectedInscriptionIds: ['aaai0'],
+        catNumber: 7,
+        bidSats: 50_000,
+        sellerPaymentAddress: 'bc1qsellerpaymentaddr',
+        feeRate: 5,
+        mode: 'manual',
+      },
+      null
+    );
+    const sell = makeCat21ConfirmationCopy(
+      {
+        offerPsbt: 'aabbcc',
+        expectedCatId: 'soldi3',
+        expectedInscriptionIds: ['soldi3'],
+        expectedPriceSats: 21_000,
+        expectedSellerUtxo: { txid: 'a'.repeat(64), vout: 0 },
+        mode: 'manual',
+      },
+      null
+    );
 
     it('buy: the bid is the "Price" the buyer pays (money leaves), never "You receive"', () => {
       // The total the buyer pays is the cost line's "You pay"; the row names the bid.
@@ -326,15 +380,18 @@ describe('makeCat21ConfirmationCopy', () => {
     // SDK's `formatSatAmount`; a row formatted with `n.toLocaleString()` makes
     // this red on any runner: en-US emits commas, de-DE emits dots.
     it('groups thousands with a space, never a locale comma or dot', () => {
-      const copy = makeCat21ConfirmationCopy({
-        catId: 'aaai0',
-        expectedInscriptionIds: ['aaai0'],
-        catNumber: 7,
-        bidSats: 1_234_567,
-        sellerPaymentAddress: 'bc1qseller',
-        feeRate: 5,
-        mode: 'manual',
-      });
+      const copy = makeCat21ConfirmationCopy(
+        {
+          catId: 'aaai0',
+          expectedInscriptionIds: ['aaai0'],
+          catNumber: 7,
+          bidSats: 1_234_567,
+          sellerPaymentAddress: 'bc1qseller',
+          feeRate: 5,
+          mode: 'manual',
+        },
+        null
+      );
       const amount = copy.rows.find(r => r.label === 'Price')?.value;
       expect(amount).toBe('1\u00A0234\u00A0567\u00A0sat');
       expect(amount).not.toContain(',');
@@ -395,7 +452,7 @@ describe('makeCat21ConfirmationCopy', () => {
 
     it('no banned word appears in any title, paragraph, row, or button', () => {
       for (const intent of samples) {
-        const copy = makeCat21ConfirmationCopy(intent);
+        const copy = makeCat21ConfirmationCopy(intent, null);
         const surface = [
           copy.title,
           ...copy.paragraphs,
@@ -422,11 +479,14 @@ describe('makeCat21ConfirmationCopy', () => {
     const FULL = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
 
     it('marks the destination row as a verify row', () => {
-      const copy = makeCat21ConfirmationCopy({
-        recipient: FULL,
-        feeRate: 5,
-        mode: 'manual',
-      });
+      const copy = makeCat21ConfirmationCopy(
+        {
+          recipient: FULL,
+          feeRate: 5,
+          mode: 'manual',
+        },
+        null
+      );
       const dest = copy.rows.find(r => r.label === 'Goes to');
       expect(dest?.verify).toBe(true);
     });
@@ -447,7 +507,7 @@ describe('makeCat21ConfirmationCopy', () => {
         },
       ];
       for (const intent of intents) {
-        const copy = makeCat21ConfirmationCopy(intent);
+        const copy = makeCat21ConfirmationCopy(intent, null);
         const verifyRows = copy.rows.filter(r => r.verify);
         expect(verifyRows.length).toBe(1);
         expect(verifyRows[0].reveal).toBeUndefined();
@@ -462,15 +522,18 @@ describe('makeCat21ConfirmationCopy', () => {
       // form must still be present and byte-complete in `reveal`, never a
       // second truncation. Dropping the full form (e.g. reveal === value)
       // makes the strip-restores assertion red.
-      const copy = makeCat21ConfirmationCopy({
-        catId: 'aaai0',
-        expectedInscriptionIds: ['aaai0'],
-        catNumber: 42,
-        bidSats: 50_000,
-        sellerPaymentAddress: FULL,
-        feeRate: 5,
-        mode: 'manual',
-      });
+      const copy = makeCat21ConfirmationCopy(
+        {
+          catId: 'aaai0',
+          expectedInscriptionIds: ['aaai0'],
+          catNumber: 42,
+          bidSats: 50_000,
+          sellerPaymentAddress: FULL,
+          feeRate: 5,
+          mode: 'manual',
+        },
+        null
+      );
       const seller = copy.rows.find(r => r.label === "Seller's address");
       expect(seller?.verify).toBeUndefined();
       // Default display is truncated head…tail (that's the whole point of reveal).
@@ -480,11 +543,14 @@ describe('makeCat21ConfirmationCopy', () => {
     });
 
     it('groups the address in four-character chunks so a mid-string swap is visible', () => {
-      const copy = makeCat21ConfirmationCopy({
-        recipient: FULL,
-        feeRate: 5,
-        mode: 'manual',
-      });
+      const copy = makeCat21ConfirmationCopy(
+        {
+          recipient: FULL,
+          feeRate: 5,
+          mode: 'manual',
+        },
+        null
+      );
       const dest = copy.rows.find(r => r.label === 'Goes to');
       const value = dest?.value ?? '';
       expect(value).toBe('bc1q w508 d6qe jxtd g4y5 r3za rvar y0c5 xw7k v8f3 t4');
@@ -497,12 +563,15 @@ describe('makeCat21ConfirmationCopy', () => {
     it('does not turn the optional tip address into a destination row', () => {
       // The tip is a part of the cost line (its address on hover there), not a
       // destination the person verifies like the recipient.
-      const copy = makeCat21ConfirmationCopy({
-        recipient: FULL,
-        feeRate: 5,
-        mode: 'manual',
-        tip: { address: 'bc1qrecipientttippp', value: 21 },
-      });
+      const copy = makeCat21ConfirmationCopy(
+        {
+          recipient: FULL,
+          feeRate: 5,
+          mode: 'manual',
+          tip: { address: 'bc1qrecipientttippp', value: 21 },
+        },
+        null
+      );
       expect(copy.rows.filter(r => r.verify).map(r => r.value)).toEqual([
         copy.rows.find(r => r.label === 'Goes to')?.value,
       ]);
@@ -510,14 +579,61 @@ describe('makeCat21ConfirmationCopy', () => {
     });
 
     it('formats catId as `<8 chars>…<i suffix>` (compact, not a verify row)', () => {
-      const copy = makeCat21ConfirmationCopy({
-        catId: 'abcdef0123456789xxxxi42',
-        recipient: 'bc1qrcp',
-        feeRate: 5,
-        mode: 'manual',
-      });
+      const copy = makeCat21ConfirmationCopy(
+        {
+          catId: 'abcdef0123456789xxxxi42',
+          recipient: 'bc1qrcp',
+          feeRate: 5,
+          mode: 'manual',
+        },
+        null
+      );
       expect(copy.rows[0].value).toBe('abcdef01…i42');
       expect(copy.rows[0].verify).toBeUndefined();
     });
+  });
+});
+
+describe('the Cat row names the cat by its number, as everywhere in the family', () => {
+  const CAT = `${'ab'.repeat(32)}i0`;
+  const ADDR = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
+  const intents: Cat21Intent[] = [
+    { catId: CAT, recipient: ADDR, feeRate: 5, mode: 'manual' },
+    {
+      catId: CAT,
+      expectedInscriptionIds: [CAT],
+      priceSats: 21_000,
+      paymentAddress: ADDR,
+      mode: 'manual',
+    },
+    {
+      offerPsbt: 'aabbcc',
+      expectedCatId: CAT,
+      expectedInscriptionIds: [CAT],
+      expectedPriceSats: 21_000,
+      expectedSellerUtxo: { txid: 'a'.repeat(64), vout: 0 },
+      mode: 'manual',
+    },
+  ];
+
+  it('shows "#N" with the inscription id in the title once cat21-ord gave the number', () => {
+    for (const intent of intents) {
+      expect(makeCat21ConfirmationCopy(intent, 0).rows.find(r => r.label === 'Cat')).toEqual({
+        label: 'Cat',
+        value: '#0',
+        title: CAT,
+      });
+    }
+  });
+
+  it('shows the shortened id while the number is not known', () => {
+    for (const intent of intents) {
+      expect(
+        makeCat21ConfirmationCopy(intent, null).rows.find(r => r.label === 'Cat')
+      ).toMatchObject({
+        title: CAT,
+        identifier: true,
+      });
+    }
   });
 });

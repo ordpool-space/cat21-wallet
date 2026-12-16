@@ -57,7 +57,7 @@ function RevealAddressRow(props: {
 }
 
 interface Cat21ConfirmationDialogProps {
-  /** Result of `makeCat21ConfirmationCopy(intent)`. */
+  /** Result of `makeCat21ConfirmationCopy(intent, catNumber)`. */
   copy: Cat21ConfirmationCopy;
   /**
    * The cat this action touches, drawn locally as an SVG data URI. Shown so the
