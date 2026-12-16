@@ -23,8 +23,8 @@
 import { Cat21RpcDeps, Cat21RpcService } from './cat21-rpc.service';
 import { Cat21Transport } from './mode-resolver';
 import type {
-  Cat21AcceptOfferIntent,
-  Cat21CreateOfferIntent,
+  Cat21AcceptBidIntent,
+  Cat21CreateAskIntent,
   Cat21Intent,
   Cat21MintIntent,
   Cat21RpcResult,
@@ -47,7 +47,7 @@ const CAT21_NMH_HOST_NAME = 'space.cat21.wallet';
  * (string). The dispatcher normalises to `requestId`.
  */
 export interface Cat21DispatcherMessage {
-  type: 'cat21_mint' | 'cat21_transfer' | 'cat21_create_offer' | 'cat21_accept_offer';
+  type: 'cat21_mint' | 'cat21_transfer' | 'cat21_create_ask' | 'cat21_accept_bid';
   requestId: string;
   intent: Cat21Intent;
 }
@@ -57,8 +57,8 @@ interface Cat21DispatcherReply {
   type:
     | 'cat21_mint:result'
     | 'cat21_transfer:result'
-    | 'cat21_create_offer:result'
-    | 'cat21_accept_offer:result';
+    | 'cat21_create_ask:result'
+    | 'cat21_accept_bid:result';
   requestId: string;
   result: Cat21RpcResult;
 }
@@ -90,11 +90,11 @@ export class Cat21Dispatcher {
       case 'cat21_transfer':
         result = await this.service.transfer(msg.intent as Cat21TransferIntent, transport);
         break;
-      case 'cat21_create_offer':
-        result = await this.service.createOffer(msg.intent as Cat21CreateOfferIntent, transport);
+      case 'cat21_create_ask':
+        result = await this.service.createAsk(msg.intent as Cat21CreateAskIntent, transport);
         break;
-      case 'cat21_accept_offer':
-        result = await this.service.acceptOffer(msg.intent as Cat21AcceptOfferIntent, transport);
+      case 'cat21_accept_bid':
+        result = await this.service.acceptBid(msg.intent as Cat21AcceptBidIntent, transport);
         break;
       default: {
         const exhaustive: never = msg.type;
@@ -167,10 +167,10 @@ export function makeWiringPendingDeps(): Cat21RpcDeps {
     resolveCatUtxo() {
       return rejectFn('resolveCatUtxo');
     },
-    confirmListingPublication() {
-      return Promise.reject(new Error('confirmListingPublication: wiring pending'));
+    confirmAskPublication() {
+      return Promise.reject(new Error('confirmAskPublication: wiring pending'));
     },
-    validateBuyOfferPsbt() {
+    validateBidPsbt() {
       return { ok: false, reason: 'sighash-not-all', detail: 'wiring pending' };
     },
     signWithConfirmation() {
@@ -179,14 +179,14 @@ export function makeWiringPendingDeps(): Cat21RpcDeps {
     signSilently() {
       return Promise.reject(new Error('signSilently: wiring pending'));
     },
-    signBuyOfferInputs() {
-      return Promise.reject(new Error('signBuyOfferInputs: wiring pending'));
+    signBidInputs() {
+      return Promise.reject(new Error('signBidInputs: wiring pending'));
     },
     postBid() {
       return Promise.reject(new Error('postBid: wiring pending'));
     },
-    publishListing() {
-      return Promise.reject(new Error('publishListing: wiring pending'));
+    publishAsk() {
+      return Promise.reject(new Error('publishAsk: wiring pending'));
     },
     broadcast() {
       return Promise.reject(new Error('broadcast: wiring pending'));

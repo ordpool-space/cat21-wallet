@@ -2,10 +2,10 @@ import {
   BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE,
   NBSP,
   isRelayableFeeRate,
-  parseBuyOfferQueryParams,
+  parseBidQueryParams,
 } from 'ordpool-sdk/core';
 
-import type { Cat21BuyIntent } from '@background/cat21/types';
+import type { Cat21PlaceBidIntent } from '@background/cat21/types';
 
 /**
  * Pure helpers for the Cat21 Buy page. Two jobs:
@@ -15,13 +15,13 @@ import type { Cat21BuyIntent } from '@background/cat21/types';
  *      target's cat number + any ask price + seller payment address
  *      the link carried.
  *   2. `validateAndCoerceBuyForm`: turn the resolved target + the bid
- *      / fee inputs into a `Cat21BuyIntent`, catching obvious mistakes.
+ *      / fee inputs into a `Cat21PlaceBidIntent`, catching obvious mistakes.
  *
- * The SDK gate (`validateBuy`) is the security boundary; this helper
+ * The SDK gate (`validatePlaceBid`) is the security boundary; this helper
  * only produces field-level errors so the form is pleasant to use.
  *
  * The seller payment address ALWAYS comes from the link's `payTo` or
- * the Bazaar listing, NEVER from an on-chain owner lookup (payment-
+ * the orderbook ask, NEVER from an on-chain owner lookup (payment-
  * address-provenance HARD RULE). This helper only parses what the
  * link carried; it never derives an address.
  */
@@ -45,11 +45,11 @@ export interface ParsedBuyTarget {
 /**
  * Parse the discovery input. Accepts:
  *   - a bare cat number (`"42"`) → `{ catNumber: 42 }`, nothing else;
- *     the by-number path then looks the listing up on the Bazaar.
- *   - a shared buy-offer link or query string (the format cat21.space
+ *     the by-number path then looks the ask up on the orderbook.
+ *   - a shared ask link or query string (the format cat21.space
  *     produces for sharing to a buyer:
  *     `"https://…?catNumber=42&askPrice=21000&payTo=bc1…"` or the bare
- *     query string) → the SDK's `parseBuyOfferQueryParams` extracts
+ *     query string) → the SDK's `parseBidQueryParams` extracts
  *     every field the seller pinned.
  */
 export function parseBuyTargetInput(input: string): ParsedBuyTarget {
@@ -60,7 +60,7 @@ export function parseBuyTargetInput(input: string): ParsedBuyTarget {
   if (/^\d+$/u.test(trimmed)) {
     return { catNumber: Number(trimmed), askSats: null, sellerPaymentAddress: null };
   }
-  const parsed = parseBuyOfferQueryParams(extractQueryParams(trimmed));
+  const parsed = parseBidQueryParams(extractQueryParams(trimmed));
   return {
     catNumber: parsed.catNumber,
     askSats: parsed.askSats,
@@ -85,13 +85,13 @@ function extractQueryParams(input: string): URLSearchParams {
 }
 
 type Cat21BuyFormResult =
-  | { ok: true; intent: Cat21BuyIntent }
+  | { ok: true; intent: Cat21PlaceBidIntent }
   | { ok: false; errors: Record<keyof Cat21BuyFormValues, string | undefined> };
 
 /**
- * Coerce the resolved target + bid/fee inputs into a `Cat21BuyIntent`.
+ * Coerce the resolved target + bid/fee inputs into a `Cat21PlaceBidIntent`.
  * `catId` (inscription id), `catNumber`, and `sellerPaymentAddress`
- * are resolved upstream (cat21-ord + the link/listing); this validates
+ * are resolved upstream (cat21-ord + the link/ask); this validates
  * only the buyer-typed bid + fee.
  */
 export function validateAndCoerceBuyForm(args: {

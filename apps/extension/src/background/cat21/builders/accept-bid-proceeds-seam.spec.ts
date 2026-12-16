@@ -8,21 +8,21 @@ import {
   proceedsLedger,
 } from '@app/features/cat21-confirmation/cat21-cost-line.model';
 
-import type { Cat21AcceptOfferIntent } from '../types';
-import { validateAcceptOffer } from './accept-offer-validator';
-import { validateBuyOfferPsbtWithSdk } from './validate-buy-offer-psbt';
+import type { Cat21AcceptBidIntent } from '../types';
+import { validateAcceptBid } from './accept-bid-validator';
+import { validateBidPsbtWithSdk } from './validate-bid-psbt';
 
 /**
  * SEAM test, load-bearing (do not delete as redundant with the stubbed
- * validator specs): the seller's proceeds line for an offer whose output 0
- * differs from the seller's coin, through the wallet's `validateAcceptOffer`
- * wired to the REAL SDK `validateCat21BuyOfferPsbt` and the SDK's
+ * validator specs): the seller's proceeds line for a bid whose output 0
+ * differs from the seller's coin, through the wallet's `validateAcceptBid`
+ * wired to the REAL SDK `validateCat21BidPsbt` and the SDK's
  * `buildProceedsLedger` behind `describeProceedsLine`.
  *
  * Output 0 is where the cat lands for the buyer and only has to clear the
  * buyer address's dust floor; output 1 pays the seller the price plus the
  * value of the coin the cat sat on. "Cat's sats back to you" is that coin's
- * value, so an offer landing the cat on 400 sats from a 546-sat coin shows
+ * value, so a bid landing the cat on 400 sats from a 546-sat coin shows
  * 546, never 400.
  */
 
@@ -45,12 +45,12 @@ function addressOf(payment: { address?: string }): string {
 }
 
 /**
- * An ord-style buy offer whose output 0 holds less than the seller's coin:
+ * An ord-style bid whose output 0 holds less than the seller's coin:
  * input 0 the seller's (unsigned) 546-sat cat coin, input 1 the buyer's
  * funding coin, finalised; output 0 the cat to the buyer on 400 sats, output 1
  * the price plus the seller coin's 546 to the seller.
  */
-function buyOffer(): Uint8Array {
+function bid(): Uint8Array {
   const tx = new btc.Transaction({ lockTime: 21, allowUnknownInputs: true });
   tx.addInput({
     txid: SELLER_CAT.txid,
@@ -75,8 +75,8 @@ function buyOffer(): Uint8Array {
   return tx.toPSBT();
 }
 
-const intent: Cat21AcceptOfferIntent = {
-  offerPsbt: hex.encode(buyOffer()),
+const intent: Cat21AcceptBidIntent = {
+  bidPsbt: hex.encode(bid()),
   expectedCatId: `${'fe'.repeat(32)}i0`,
   expectedInscriptionIds: [`${'fe'.repeat(32)}i0`],
   expectedPriceSats: PRICE_SATS,
@@ -84,22 +84,22 @@ const intent: Cat21AcceptOfferIntent = {
 };
 
 function validate() {
-  return validateAcceptOffer(
+  return validateAcceptBid(
     {
       intent,
-      psbtBytes: buyOffer(),
+      psbtBytes: bid(),
       expectedSellerPaymentAddress: addressOf(SELLER_PAYMENT),
       network: 'mainnet',
     },
     // The production adapter (use-cat21-rpc-deps.ts wires the same function).
-    validateBuyOfferPsbtWithSdk
+    validateBidPsbtWithSdk
   );
 }
 
-describe('accept-offer seam: the cat sats back are the seller coin (real SDK validator)', () => {
+describe('accept-bid seam: the cat sats back are the seller coin (real SDK validator)', () => {
   it('reads output 0 and the seller input apart', () => {
     const result = validate();
-    if (!result.ok) throw new Error(`the offer was refused: ${result.reason}`);
+    if (!result.ok) throw new Error(`the bid was refused: ${result.reason}`);
     expect([result.pricePaidSats, result.postageSats, result.sellerInputValueSats]).toEqual([
       PRICE_SATS,
       400,
@@ -109,12 +109,12 @@ describe('accept-offer seam: the cat sats back are the seller coin (real SDK val
 
   it("shows the price and the seller coin's 546 as the cat's sats back, not output 0's 400", () => {
     const result = validate();
-    if (!result.ok) throw new Error(`the offer was refused: ${result.reason}`);
+    if (!result.ok) throw new Error(`the bid was refused: ${result.reason}`);
     const model = describeProceedsLine(intent, null, {
       pricePaidSats: result.pricePaidSats,
       sellerInputValueSats: result.sellerInputValueSats,
     });
-    if (model == null) throw new Error('an accepted offer has a proceeds line');
+    if (model == null) throw new Error('an accepted bid has a proceeds line');
     expect(model.totalSats).toBe(PRICE_SATS);
     expect(
       proceedsLedger(model, () => null).rows.map(row => [row.label, row.sat, row.testId])

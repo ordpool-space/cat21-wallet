@@ -1,16 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { Cat21ListingPublishError } from '@app/common/cat21-bazaar/cat21-bazaar.types';
+import { Cat21AskPublishError } from '@app/common/cat21-orderbook/cat21-orderbook.types';
 
-import {
-  publishFailureOf,
-  resolveListingBundle,
-  toListingNetwork,
-} from './publish-to-bazaar.helper';
+import { publishFailureOf, resolveAskBundle, toAskNetwork } from './publish-to-orderbook.helper';
 
 /**
  * The bundle resolver is the one place the wallet turns cat21-ord's
- * `/output.cats` into the cat NUMBERS the Bazaar DTO carries. cat21-ord emits
+ * `/output.cats` into the cat NUMBERS the orderbook DTO carries. cat21-ord emits
  * those entries as inscription-id STRINGS ("<txid>iN"); the cat21-indexer
  * `getCatsAtOutput` regression is exactly what happens when a consumer assumes
  * they are numbers. These tests pin that this resolver treats them as strings
@@ -34,18 +30,18 @@ function resolver(opts: { numbersById: Record<string, number>; outputCats: strin
   const fetchOutput = vi.fn(
     (): Promise<{ cats: string[] }> => Promise.resolve({ cats: opts.outputCats })
   );
-  // Structurally satisfies the resolver contract resolveListingBundle expects.
+  // Structurally satisfies the resolver contract resolveAskBundle expects.
   return { ord: { fetchCat21, fetchOutput }, fetchCat21, fetchOutput };
 }
 
-describe('resolveListingBundle', () => {
+describe('resolveAskBundle', () => {
   it('resolves a single-cat UTXO without a redundant /cat lookup for the headline', async () => {
     const { ord, fetchCat21 } = resolver({
       numbersById: { [HEADLINE_ID]: 42 },
       outputCats: [HEADLINE_ID],
     });
 
-    const result = await resolveListingBundle(ord, { catId: HEADLINE_ID, sellerUtxo: SELLER_UTXO });
+    const result = await resolveAskBundle(ord, { catId: HEADLINE_ID, sellerUtxo: SELLER_UTXO });
 
     expect(result).toEqual({ headlineNumber: 42, bundleCatNumbers: [42] });
     // headline resolved once; the bundle entry reuses it, so exactly one call.
@@ -59,7 +55,7 @@ describe('resolveListingBundle', () => {
       outputCats: [HEADLINE_ID, SIBLING_ID],
     });
 
-    const result = await resolveListingBundle(ord, { catId: HEADLINE_ID, sellerUtxo: SELLER_UTXO });
+    const result = await resolveAskBundle(ord, { catId: HEADLINE_ID, sellerUtxo: SELLER_UTXO });
 
     expect(result).toEqual({ headlineNumber: 42, bundleCatNumbers: [42, 100] });
     // The sibling id (a STRING like "<txid>i0") is forwarded verbatim, never
@@ -75,7 +71,7 @@ describe('resolveListingBundle', () => {
       outputCats: [SIBLING_ID, HEADLINE_ID],
     });
 
-    const result = await resolveListingBundle(ord, { catId: HEADLINE_ID, sellerUtxo: SELLER_UTXO });
+    const result = await resolveAskBundle(ord, { catId: HEADLINE_ID, sellerUtxo: SELLER_UTXO });
 
     expect(result.bundleCatNumbers).toEqual([7, 42]);
   });
@@ -86,7 +82,7 @@ describe('resolveListingBundle', () => {
       outputCats: [HEADLINE_ID],
     });
 
-    await resolveListingBundle(ord, {
+    await resolveAskBundle(ord, {
       catId: HEADLINE_ID,
       sellerUtxo: { txid: 'aa'.repeat(32), vout: 3 },
     });
@@ -101,30 +97,30 @@ describe('resolveListingBundle', () => {
     });
 
     await expect(
-      resolveListingBundle(ord, { catId: HEADLINE_ID, sellerUtxo: SELLER_UTXO })
+      resolveAskBundle(ord, { catId: HEADLINE_ID, sellerUtxo: SELLER_UTXO })
     ).rejects.toThrow();
   });
 });
 
-describe('toListingNetwork', () => {
+describe('toAskNetwork', () => {
   it('passes mainnet and regtest through unchanged', () => {
-    expect(toListingNetwork('mainnet')).toBe('mainnet');
-    expect(toListingNetwork('regtest')).toBe('regtest');
+    expect(toAskNetwork('mainnet')).toBe('mainnet');
+    expect(toAskNetwork('regtest')).toBe('regtest');
   });
 
   it.each(['testnet', 'testnet4', 'signet', 'anything-else', ''])(
     'collapses the non-mainnet, non-regtest mode %s to testnet3',
     mode => {
-      expect(toListingNetwork(mode)).toBe('testnet3');
+      expect(toAskNetwork(mode)).toBe('testnet3');
     }
   );
 });
 
 describe('publishFailureOf: what the sell form shows for a failed publish', () => {
-  it("shows the Bazaar's own error when it refused the listing", () => {
+  it("shows the orderbook's own error when it refused the ask", () => {
     expect(
       publishFailureOf(
-        new Cat21ListingPublishError({ code: 'cats-bundle-drift', detail: 'bundle changed' })
+        new Cat21AskPublishError({ code: 'cats-bundle-drift', detail: 'bundle changed' })
       )
     ).toEqual({ code: 'cats-bundle-drift', detail: 'bundle changed' });
   });

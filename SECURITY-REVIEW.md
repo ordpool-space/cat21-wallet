@@ -86,34 +86,35 @@ the Chrome layer, by Chrome's design.
 
 **Status:** spec'd; implementation in progress.
 
-The MCP host exposes twelve tools (`CAT21_MCP_TOOLS` in
+The MCP host exposes eleven tools (`CAT21_MCP_TOOLS` in
 `tools/src/mcp-host/protocol.ts`):
 
 - read-only probes: `wallet_status`, `list_cats`, `fee_rates`,
-  `bazaar_listings`, `bazaar_bids`, `cat21_ord_status` (Bazaar answers carry
-  checked numbers, addresses and ids only, never Bazaar free text)
+  `orderbook_asks`, `orderbook_bids`, `cat21_ord_status` (orderbook answers carry
+  checked numbers, addresses and ids only, never orderbook free text)
 - mutating Cat21 actions (`CAT21_MUTATING_TOOLS`): `cat21_mint`,
-  `cat21_transfer`, `cat21_create_offer`, `cat21_accept_offer`,
-  `cat21_accept_bid`, `cat21_buy`
+  `cat21_transfer`, `cat21_create_ask`, `cat21_accept_bid`,
+  `cat21_place_bid`
 
-`cat21_accept_bid` names only a cat and an amount. The wallet reads the
-cat's coin from cat21-ord and the matching bid's PSBT from the Bazaar
-(`accept-bid-resolver.ts`) and runs it as `cat21_accept_offer`, whose
+`cat21_accept_bid` takes a pasted bid PSBT, or names only a cat and an
+amount (orderbook form). For the orderbook form the wallet reads the
+cat's coin from cat21-ord and the matching bid's PSBT from the orderbook
+(`accept-bid-resolver.ts`) and runs it through the same accept as a pasted bid, whose
 validation is unchanged: the PSBT must spend that coin, pay the price to the
 account's own payment address, and only the cat input is signed.
 
-`cat21_create_offer` and `cat21_buy` publish to the CAT-21 Bazaar under a
+`cat21_create_ask` and `cat21_place_bid` publish to the CAT-21 Orderbook under a
 session for the account's ordinals address. The wallet signs that session over
 its own fixed message (`buildCat21SessionMessage`); the background signer
 refuses any other text (`session-message-refused`), so no tool signs text an
-agent supplies. An autonomous listing or bid from the service worker is
+agent supplies. An autonomous ask or bid from the service worker is
 posted only while the policy checked at the start of the call still holds
 (`confirmPolicy` in `background-agent-call.ts`); the popup's autoconfirm path,
-which the e2e lanes drive, posts without that second read. A listing over MCP
+which the e2e lanes drive, posts without that second read. An ask over MCP
 pays the account's own payment address and nothing else
-(`listing-payment-address-not-own`), and so does one from the popup sell form:
+(`ask-payment-address-not-own`), and so does one from the popup sell form:
 the agent passes that address and chooses only the cat and the price, and no
-listing under this wallet's session points buyers elsewhere, since the wallet
+ask under this wallet's session points buyers elsewhere, since the wallet
 settles a sale only to its own payment address.
 
 The host process Chrome spawns for the extension listens on the wallet socket;
@@ -128,7 +129,13 @@ after its `hello` with the host's wire protocol version; the network it names
 there serves only the `CAT21_REQUIRE_NETWORK` guard of agent runs, while policy
 and signing read the network from the wallet's own state.
 
-The six mutating tools share the same `Cat21RpcService` handler that
+Every intent carries only the fields of its own action: the agent policy
+tells the actions apart by shape, so a stray field of another action (an
+accept carrying `bidSats`) would be evaluated as that action. The service
+refuses any other field as `intent-shape-invalid` before the gate, the policy
+and the signer (`INTENT_FIELDS` in `cat21-rpc.service.ts`).
+
+The five mutating tools share the same `Cat21RpcService` handler that
 serves Path 2 via the wallet popup UI over Chrome's internal
 `chrome.runtime` channel. The MCP-host process translates
 `tools/call name=… arguments=…` into a Native Messaging message,
@@ -181,7 +188,7 @@ rules), never in this repo.
 - `nativeMessaging` — for the MCP NMH bridge (Cat21-specific addition)
 
 `host_permissions` is narrowed to 11 explicit patterns
-(cat21-ord, ordpool, the Bazaar, ord.io, ordinals.com, mempool,
+(cat21-ord, ordpool, the orderbook, ord.io, ordinals.com, mempool,
 blockstream, api.leather.io for market data, localhost).
 No Hiro host is among them: Stacks is switched off
 (`src/shared/stacks-switched-off.ts`). `host_permissions` does not cap the
@@ -195,7 +202,7 @@ list is still reachable wherever its CORS allows.
 Code we write uses native `fetch` (HQ rule), as in
 `packages/services/src/infrastructure/api/ordpool/precise-fee-rates.ts` and
 `ordpool-prices.ts`. Two cat21 call sites still use axios,
-`cat21-ord-api.client.ts` and `cat21-bazaar-client.ts`; they move to `fetch`
+`cat21-ord-api.client.ts` and `cat21-orderbook-client.ts`; they move to `fetch`
 when they are next touched. Upstream Leather code keeps axios (ADR-11), since
 rewriting it creates merge conflicts with no gain. The MCP host binary does no
 HTTP (all I/O is stdio framing).
@@ -207,17 +214,17 @@ HTTP (all I/O is stdio framing).
 - **/status reports wrong chain or missing index flag** → Zod schema
   throws; UI degrades to "indexer unavailable" mode.
 - **RBF replacement locktime mismatch** → assert throws before signing.
-- **Accepted offer's signed settle differs from the offer** (another
+- **Accepted bid's signed settle differs from the bid** (another
   input, the seller input unsigned, a buyer signature changed) → the
-  SDK's `assertSettleMatchesOffer` refuses it before broadcast, the
+  SDK's `assertSettleMatchesBid` refuses it before broadcast, the
   checks ord's accept runs after signing.
 - **Cat UTXO carries anything besides what sits on the cat's sat, or its
   content is unknown** → a transfer refuses it before signing
   (`cat-utxo-refused`).
-- **An offer's coin does not carry exactly the cats and inscriptions the
-  offer names, carries runes, carries one away from its first sat, or its
+- **A bid's coin does not carry exactly the cats and inscriptions the
+  bid names, carries runes, carries one away from its first sat, or its
   content is unknown** (ord's `offer accept`, `expectedInscriptionIds`) →
-  buy and accept refuse it before signing, a listing before it is
+  buy and accept refuse it before signing, an ask before it is
   published (`cat-utxo-refused`).
 
 ## Audit metadata

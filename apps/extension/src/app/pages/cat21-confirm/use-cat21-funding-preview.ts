@@ -14,7 +14,7 @@ import { fundingPreviewApplies, simulateFundingPreview } from './simulate-fundin
  * Funding preview for the manual confirm dialog (mint, transfer, buy) via the
  * SDK's `simulate*` (content-checked selection + fee, no signing), same inputs
  * as the execute so the notice matches Approve. Returns a `FundingPreviewState`
- * for `describeFundingNotice` / `isApproveBlocked`. create-offer, accept-offer
+ * for `describeFundingNotice` / `isApproveBlocked`. create-ask, accept-bid
  * and autonomous intents are `not-applicable`.
  */
 export function useCat21FundingPreview(

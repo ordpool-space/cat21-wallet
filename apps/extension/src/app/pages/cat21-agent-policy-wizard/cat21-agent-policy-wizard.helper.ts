@@ -15,9 +15,9 @@ import {
 export const AGENT_OPERATION_KINDS: readonly AgentActionKind[] = [
   'cat21_mint',
   'cat21_transfer',
-  'cat21_create_offer',
-  'cat21_accept_offer',
-  'cat21_buy',
+  'cat21_create_ask',
+  'cat21_accept_bid',
+  'cat21_place_bid',
 ];
 
 /**
@@ -70,9 +70,9 @@ export const DEFAULT_WIZARD_VALUES: AgentPolicyWizardValues = {
   allowedOperations: {
     cat21_mint: true,
     cat21_transfer: true,
-    cat21_create_offer: true,
-    cat21_accept_offer: true,
-    cat21_buy: true,
+    cat21_create_ask: true,
+    cat21_accept_bid: true,
+    cat21_place_bid: true,
   },
 };
 
@@ -115,7 +115,7 @@ export function coerceAllowedOperations(
  *     minimum relay fee up (`isRelayableFeeRate`, the SDK gate's own floor)
  *   - `allowedCounterpartiesRaw`: split on `,` and `\n`, trim, drop
  *     empties. Non-empty entries pass through verbatim; address-shape
- *     validation lives elsewhere (the SDK's offer validator checks
+ *     validation lives elsewhere (the SDK's bid validator checks
  *     `seller === buyer` and similar at sign time).
  *   - `enabled === false` is allowed (lets the user "save off" a policy
  *     with caps pre-set, ready to flip on later).

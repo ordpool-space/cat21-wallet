@@ -121,9 +121,9 @@ describe('routeForCat21IntentType', () => {
   it.each([
     ['cat21_mint', RouteUrls.Cat21MintConfirm],
     ['cat21_transfer', RouteUrls.Cat21TransferConfirm],
-    ['cat21_create_offer', RouteUrls.Cat21CreateOfferConfirm],
-    ['cat21_accept_offer', RouteUrls.Cat21AcceptOfferConfirm],
-    ['cat21_buy', RouteUrls.Cat21BuyConfirm],
+    ['cat21_create_ask', RouteUrls.Cat21CreateAskConfirm],
+    ['cat21_accept_bid', RouteUrls.Cat21AcceptBidConfirm],
+    ['cat21_place_bid', RouteUrls.Cat21BuyConfirm],
   ] as const)('routes %s → %s', (type, route) => {
     expect(routeForCat21IntentType(type)).toBe(route);
   });
@@ -136,9 +136,9 @@ describe('cat21ActionForRoute', () => {
   it.each([
     ['cat21_mint', 'mint'],
     ['cat21_transfer', 'transfer'],
-    ['cat21_create_offer', 'create_offer'],
-    ['cat21_accept_offer', 'accept_offer'],
-    ['cat21_buy', 'buy'],
+    ['cat21_create_ask', 'create_ask'],
+    ['cat21_accept_bid', 'accept_bid'],
+    ['cat21_place_bid', 'place_bid'],
   ] as const)('the %s route declares %s', (method, action) => {
     expect(cat21ActionForRoute(routeForCat21IntentType(method))).toBe(action);
   });

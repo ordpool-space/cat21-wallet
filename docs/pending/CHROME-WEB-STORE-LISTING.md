@@ -20,10 +20,10 @@ people who hold and trade CAT-21 cats. It is a fork of Leather Wallet,
 hidden down to BTC + cats only, with three features Leather does not
 have:
 
-1. **ord-style buyer-initiated offers.** Sniping-proof by construction
-   (every signature uses SIGHASH_ALL). Build an offer, paste it into
+1. **ord-style buyer-initiated bids (known as offers in ord).** Sniping-proof by construction
+   (every signature uses SIGHASH_ALL). Build a bid, paste it into
    whatever channel you use (Discord, Twitter DM, an ord-aware
-   marketplace), accept incoming offers with a single click after a
+   orderbook), accept incoming bids with a single click after a
    typed-error-key validator surfaces any structural problem.
 
 2. **CAT-21 mint flow with the right invariants.** nLockTime=21 is
@@ -55,7 +55,7 @@ What it touches on the network:
 - cat21-ord at https://ord.cat21.space and ord at https://ord.ordpool.space
   (both run by the CAT-21 project) for your cats and for checking a
   funding coin for assets before it is spent
-- The CAT-21 Bazaar at https://backend2.cat21.space when you list a cat
+- The CAT-21 orderbook at https://backend2.cat21.space when you list a cat
   or bid
 - Leather's API at https://api.leather.io: on mainnet and testnet it
   receives your account's extended-public-key descriptor (all addresses
@@ -95,7 +95,7 @@ permission?":
   manifest pins our extension ID; no other extension can reach the host.
 - `host_permissions`: a fixed list (see
   `apps/extension/scripts/generate-manifest.js`): the CAT-21 project's
-  cat21-ord, ord and Bazaar hosts, the Bitcoin mempool APIs, the Leather and Hiro APIs the fork still uses, and
+  cat21-ord, ord and orderbook hosts, the Bitcoin mempool APIs, the Leather and Hiro APIs the fork still uses, and
   localhost for dapp development.
 
 ## Assets to upload

@@ -5,23 +5,23 @@ import {
   CatUtxoRefusedError,
   type CoinLinkFor,
   assertCatUtxoMovable,
+  bidAcceptRefusal,
   canonicalInscriptionIds,
   catUtxoAssetLabel,
-  offerAcceptRefusal,
-  readOfferAcceptContent,
+  readBidAcceptContent,
 } from 'ordpool-sdk/core';
 
 /**
- * What sits on the cat UTXO a transfer, a buy or an accept moves, or a listing
- * offers, as the dialog shows it before Approve, under the rule execute
+ * What sits on the cat UTXO a transfer, a buy or an accept moves, or an ask
+ * bids, as the dialog shows it before Approve, under the rule execute
  * applies, so a refusal shows before the click:
  *
  * - transfer: everything on the cat's sat (its bonus cats, an ord inscription
  *   on the same sat) is one unit and moves together; anything on another sat,
  *   runes, a coin without a cat or content the indexes cannot place refuses
  *   (the SDK's `assertCatUtxoMovable`).
- * - listing, buy, accept: ord's offer rule (`offerAcceptRefusal`) with the
- *   names the action carries (`OfferNames`): an item not named or not on the
+ * - ask, buy, accept: ord's offer rule (`bidAcceptRefusal`) with the
+ *   names the action carries (`TradeNames`): an item not named or not on the
  *   coin, a name given twice, runes, an item away from the coin's first sat or
  *   unknown content refuses.
  *
@@ -35,8 +35,8 @@ export type CatUnitState =
   | { status: 'movable'; outpoint: string; assets: CatUtxoAsset[] }
   | {
       status: 'refused';
-      /** Which rule refused: a refused offer lists everything on the coin. */
-      rule: 'transfer' | 'offer';
+      /** Which rule refused: a refused bid lists everything on the coin. */
+      rule: 'transfer' | 'bid';
       outpoint: string;
       /** The SDK's reason, or `names-invalid` when the request's names are no list of ids. */
       reason: CatUtxoRefusalReason | 'names-invalid';
@@ -46,52 +46,52 @@ export type CatUnitState =
     };
 
 /**
- * The names an offer's coin is checked against:
+ * The names a bid's coin is checked against:
  *
- * - `coin`: the popup's own listing and bid forms, which name the chosen cat;
+ * - `coin`: the popup's own ask and bid forms, which name the chosen cat;
  *   everything else the dialog shows on the coin is named with it
  *   (`withShownCoinNames` does the same at Approve).
  * - `request`: an agent's request, its names as the SDK gate normalised them.
  * - `invalid`: an agent's request whose names the gate refuses; `message` is
  *   the sentence for it.
  */
-export type OfferNames =
+export type TradeNames =
   | { source: 'coin'; chosenCatId: string }
   | { source: 'request'; names: readonly string[] }
   | { source: 'invalid'; message: string };
 
 /**
  * Reads the cat UTXO through the port and applies the rule of the action:
- * the transfer rule without `offer`, ord's offer rule with it. A failed read
+ * the transfer rule without `bid`, ord's offer rule with it. A failed read
  * is refused as unknown content by the SDK, never read as "only the cat".
  */
 export async function readCatUnit(
   port: CatUtxoContentPort,
   outpoint: string,
-  offer?: OfferNames
+  bid?: TradeNames
 ): Promise<CatUnitState> {
-  const rule = offer ? 'offer' : 'transfer';
+  const rule = bid ? 'bid' : 'transfer';
   try {
-    if (!offer) {
+    if (!bid) {
       const content = await assertCatUtxoMovable(port, outpoint);
       return { status: 'movable', outpoint, assets: content.assets };
     }
-    const content = await readOfferAcceptContent(port, outpoint);
-    if (offer.source === 'invalid') {
+    const content = await readBidAcceptContent(port, outpoint);
+    if (bid.source === 'invalid') {
       return {
         status: 'refused',
         rule,
         outpoint,
         reason: 'names-invalid',
-        message: offer.message,
+        message: bid.message,
         assets: content.assets,
       };
     }
     const names =
-      offer.source === 'coin'
-        ? canonicalInscriptionIds([offer.chosenCatId, ...content.assets.map(asset => asset.id)])
-        : offer.names;
-    const refusal = offerAcceptRefusal(content, names);
+      bid.source === 'coin'
+        ? canonicalInscriptionIds([bid.chosenCatId, ...content.assets.map(asset => asset.id)])
+        : bid.names;
+    const refusal = bidAcceptRefusal(content, names);
     if (refusal) throw new CatUtxoRefusedError(outpoint, refusal);
     return { status: 'movable', outpoint, assets: content.assets };
   } catch (err) {
@@ -123,11 +123,11 @@ export type CatUnitView =
   | { kind: 'moves'; heading: string; items: CatUnitItem[] }
   | {
       kind: 'refused';
-      /** The notice's heading: a transfer's coin can't move, an offer's coin can't be traded. */
+      /** The notice's heading: a transfer's coin can't move, a bid's coin can't be traded. */
       title: string;
       /** The SDK's sentence, naming what is on the coin and why it stays. */
       message: string;
-      /** What a refused offer's coin carries, each named and linked; empty for a transfer. */
+      /** What a refused bid's coin carries, each named and linked; empty for a transfer. */
       items: CatUnitItem[];
     };
 
@@ -151,12 +151,12 @@ export function describeCatUnit(state: CatUnitState, linkFor: CoinLinkFor): CatU
   if (state.status === 'not-applicable') return null;
   if (state.status === 'loading') return { kind: 'checking' };
   if (state.status === 'refused') {
-    const offer = state.rule === 'offer';
+    const bid = state.rule === 'bid';
     return {
       kind: 'refused',
-      title: offer ? 'This coin can’t be traded' : 'This cat’s coin can’t move',
+      title: bid ? 'This coin can’t be traded' : 'This cat’s coin can’t move',
       message: state.message,
-      items: offer ? state.assets.map(asset => itemOf(asset, linkFor)) : [],
+      items: bid ? state.assets.map(asset => itemOf(asset, linkFor)) : [],
     };
   }
   return {

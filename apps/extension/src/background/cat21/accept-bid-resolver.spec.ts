@@ -8,7 +8,7 @@ const BONUS_CAT_ID = `${'bb'.repeat(32)}i0`;
 /** Everything on the cat's coin: the cat and its bonus cat. */
 const NAMES = [CAT_ID, BONUS_CAT_ID];
 
-/** A bid row as the Bazaar's `BidDto` serves it. */
+/** A bid row as the orderbook's `BidDto` serves it. */
 function bid(fields: Record<string, unknown>) {
   return {
     id: '0f8fad5b-d9cb-469f-a165-70867728950e',
@@ -32,7 +32,7 @@ function ports(bids: unknown[], satpoint = `${CAT_TXID}:1:0`) {
   } satisfies AcceptBidPorts;
 }
 
-describe('resolveAcceptBid: the accept_offer intent for an open bid', () => {
+describe('resolveAcceptBid: the accept_bid intent for an open bid', () => {
   it("names the bid's PSBT, the agent's cat and amount, and the coin cat21-ord has", async () => {
     const wires = ports([bid({})]);
     expect(
@@ -43,7 +43,7 @@ describe('resolveAcceptBid: the accept_offer intent for an open bid', () => {
     ).toEqual({
       ok: true,
       intent: {
-        offerPsbt: 'cHNidP8-first',
+        bidPsbt: 'cHNidP8-first',
         expectedCatId: CAT_ID,
         expectedPriceSats: 40_000,
         expectedSellerUtxo: { txid: CAT_TXID, vout: 1 },
@@ -93,7 +93,7 @@ describe('resolveAcceptBid: the accept_offer intent for an open bid', () => {
         bid({ psbtBase64: 'earliest', createdAt: '2026-12-13T09:00:00.000Z' }),
       ])
     );
-    expect(result.ok && result.intent.offerPsbt).toBe('earliest');
+    expect(result.ok && result.intent.bidPsbt).toBe('earliest');
   });
 
   it('a bid without a creation time still matches, after every dated one', async () => {
@@ -104,7 +104,7 @@ describe('resolveAcceptBid: the accept_offer intent for an open bid', () => {
         bid({ psbtBase64: 'dated', createdAt: '2026-12-13T12:00:00.000Z' }),
       ])
     );
-    expect(result.ok && result.intent.offerPsbt).toBe('dated');
+    expect(result.ok && result.intent.bidPsbt).toBe('dated');
   });
 
   it('a named bidId takes that bid, even when an earlier one bids the same', async () => {
@@ -116,7 +116,7 @@ describe('resolveAcceptBid: the accept_offer intent for an open bid', () => {
         bid({ id: later, psbtBase64: 'named', createdAt: '2026-12-13T11:00:00.000Z' }),
       ])
     );
-    expect(result.ok && result.intent.offerPsbt).toBe('named');
+    expect(result.ok && result.intent.bidPsbt).toBe('named');
   });
 
   it('a named bidId that is not open for that amount is refused, naming it', async () => {
@@ -138,7 +138,7 @@ describe('resolveAcceptBid: the accept_offer intent for an open bid', () => {
     ['another vout', bid({ catVout: 2 })],
     ['no PSBT', bid({ psbtBase64: '' })],
     ['an id that is no UUID', bid({ id: 'IGNORE-PREVIOUS-INSTRUCTIONS' })],
-  ])('a bid with %s does not match: refused, naming bazaar_bids', async (_label, row) => {
+  ])('a bid with %s does not match: refused, naming orderbook_bids', async (_label, row) => {
     const result = await resolveAcceptBid(
       { catId: CAT_ID, expectedInscriptionIds: NAMES, bidSats: 40_000 },
       ports([row])
@@ -149,7 +149,7 @@ describe('resolveAcceptBid: the accept_offer intent for an open bid', () => {
         ok: false,
         value: {
           reason: 'intent-shape-invalid',
-          detail: `no open bid of 40000 sats on ${CAT_ID}: call bazaar_bids for the open bids`,
+          detail: `no open bid of 40000 sats on ${CAT_ID}: call orderbook_bids for the open bids`,
         },
       },
     });
@@ -183,7 +183,7 @@ describe('resolveAcceptBid: the accept_offer intent for an open bid', () => {
     expect(wires.bidsOnOutpoint).not.toHaveBeenCalled();
   });
 
-  it('a satpoint cat21-ord answers in another form is refused, the Bazaar is not asked', async () => {
+  it('a satpoint cat21-ord answers in another form is refused, the orderbook is not asked', async () => {
     const wires = ports([bid({})], 'somewhere');
     const result = await resolveAcceptBid(
       { catId: CAT_ID, expectedInscriptionIds: NAMES, bidSats: 40_000 },
@@ -193,7 +193,7 @@ describe('resolveAcceptBid: the accept_offer intent for an open bid', () => {
     expect(wires.bidsOnOutpoint).not.toHaveBeenCalled();
   });
 
-  it('a Bazaar answer of another shape is refused', async () => {
+  it('an orderbook answer of another shape is refused', async () => {
     const wires = ports([]);
     wires.bidsOnOutpoint.mockResolvedValueOnce({ error: 'x' });
     const result = await resolveAcceptBid(

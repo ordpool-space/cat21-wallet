@@ -21,9 +21,9 @@ import { decodeWalletProbeState } from './decode-wallet-probe-state';
 const KINDS: readonly AgentActionKind[] = [
   'cat21_mint',
   'cat21_transfer',
-  'cat21_create_offer',
-  'cat21_accept_offer',
-  'cat21_buy',
+  'cat21_create_ask',
+  'cat21_accept_bid',
+  'cat21_place_bid',
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {

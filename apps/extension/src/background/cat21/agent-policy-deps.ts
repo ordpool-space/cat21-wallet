@@ -14,11 +14,11 @@ import {
 } from '@app/store/agent-policy/agent-policy.selectors';
 
 import type {
-  Cat21AcceptOfferIntent,
-  Cat21BuyIntent,
-  Cat21CreateOfferIntent,
+  Cat21AcceptBidIntent,
+  Cat21CreateAskIntent,
   Cat21Intent,
   Cat21MintIntent,
+  Cat21PlaceBidIntent,
   Cat21ResolvedActionFacts,
   Cat21TransferIntent,
 } from './types';
@@ -91,8 +91,8 @@ interface AgentPolicyDeps {
 /**
  * Detect which Cat21Intent variant we have via structural typing. The
  * Cat21Intent union does NOT carry a discriminator field, so we
- * introspect the shape: `priceSats` → create-offer, `offerPsbt` →
- * accept-offer, `catId` (no priceSats) → transfer, otherwise → mint.
+ * introspect the shape: `priceSats` → create-ask, `bidPsbt` →
+ * accept-bid, `catId` (no priceSats) → transfer, otherwise → mint.
  *
  * This intentionally lives next to the SDK translation so a future
  * intent kind drops in here with both the detection branch AND the
@@ -100,9 +100,9 @@ interface AgentPolicyDeps {
  */
 function detectIntentKind(intent: Cat21Intent): AgentActionKind {
   // `bidSats` is unique to buy, so it is checked before `catId` (buy carries it too).
-  if ('bidSats' in intent) return 'cat21_buy';
-  if ('priceSats' in intent) return 'cat21_create_offer';
-  if ('offerPsbt' in intent) return 'cat21_accept_offer';
+  if ('bidSats' in intent) return 'cat21_place_bid';
+  if ('priceSats' in intent) return 'cat21_create_ask';
+  if ('bidPsbt' in intent) return 'cat21_accept_bid';
   if ('catId' in intent) return 'cat21_transfer';
   return 'cat21_mint';
 }
@@ -119,19 +119,19 @@ function detectIntentKind(intent: Cat21Intent): AgentActionKind {
  *   - mint: the recipient (postage and the fresh cat) plus the tip address
  *     when the tip pays anything.
  *   - transfer: the recipient.
- *   - create-offer (a public listing): its payment address, where every
+ *   - create-ask (a public ask): its payment address, where every
  *     buyer's payment lands. The buyer is unknown until accept, which checks
  *     it.
  *   - buy: the seller's payment address from the intent, plus what the
  *     service resolved (`resolved.counterpartyAddresses`, the SDK's
- *     `createOfferCounterparties`: the seller's payment address and the
+ *     `createBidCounterparties`: the seller's payment address and the
  *     address the cat sits at).
- *   - accept-offer: only what the service resolved, the validated offer
+ *   - accept-bid: only what the service resolved, the validated bid
  *     PSBT's `buyerAddresses`. Without it the list is empty and an allowlist
  *     denies, fail closed.
  * Resolved addresses are added to the intent's, never substituted, so a
  * resolved list can only widen what the allowlist checks. Every kind accepts
- * them; the service resolves them for buy and accept-offer.
+ * them; the service resolves them for buy and accept-bid.
  *
  * Spend amounts:
  *
@@ -147,9 +147,9 @@ function detectIntentKind(intent: Cat21Intent): AgentActionKind {
  *     undercounted by a placeholder (a low count is permissive, not
  *     conservative). The recipient is also gated by the counterparty
  *     allowlist.
- *   - create-offer: `priceSats` is what we'd receive, not spend.
+ *   - create-ask: `priceSats` is what we'd receive, not spend.
  *     Used as `receivePriceSats` for the floor gate.
- *   - accept-offer: `receivePriceSats` = the seller's declared
+ *   - accept-bid: `receivePriceSats` = the seller's declared
  *     `expectedPriceSats`, checked against the floor. The inbound PSBT is
  *     separately validated to pay at least that, so the floor binds the
  *     real proceeds. No spend (the seller receives, not pays).
@@ -209,35 +209,35 @@ function cat21IntentToAgentContext(
         counterpartyAddresses: withResolved([transferIntent.recipient]),
       };
     }
-    case 'cat21_create_offer': {
-      const offerIntent = intent as Cat21CreateOfferIntent;
+    case 'cat21_create_ask': {
+      const askIntent = intent as Cat21CreateAskIntent;
       return {
         ...base,
-        receivePriceSats: offerIntent.priceSats,
-        counterpartyAddresses: withResolved([offerIntent.paymentAddress]),
+        receivePriceSats: askIntent.priceSats,
+        counterpartyAddresses: withResolved([askIntent.paymentAddress]),
       };
     }
-    case 'cat21_accept_offer': {
+    case 'cat21_accept_bid': {
       // The seller RECEIVES BTC (no spend). The floor gate checks the
       // seller's declared expectedPriceSats; the inbound PSBT is separately
-      // validated (validateBuyOfferPsbt) to pay at least that, so the floor
+      // validated (validateBidPsbt) to pay at least that, so the floor
       // binds the real proceeds. The buyers are named by the validated PSBT
       // (`resolved.counterpartyAddresses`); without them the list is empty and
       // an allowlist denies.
-      const acceptIntent = intent as Cat21AcceptOfferIntent;
+      const acceptIntent = intent as Cat21AcceptBidIntent;
       return {
         ...base,
         receivePriceSats: acceptIntent.expectedPriceSats,
         counterpartyAddresses: withResolved([]),
       };
     }
-    case 'cat21_buy': {
+    case 'cat21_place_bid': {
       // buy commits bidSats (+ fee) to the seller. bidSats is the
       // dominant, known term; use it as spendSats so the per-action +
       // daily caps gate on the real outflow (the signer books the exact
       // spend, fee included, before it signs). The counterparty
       // is the seller we pay, plus what the service resolved for it.
-      const buyIntent = intent as Cat21BuyIntent;
+      const buyIntent = intent as Cat21PlaceBidIntent;
       return {
         ...base,
         spendSats: buyIntent.bidSats,

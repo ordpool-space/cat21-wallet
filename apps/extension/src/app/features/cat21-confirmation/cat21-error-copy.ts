@@ -44,7 +44,7 @@ const MALFORMED_REQUEST =
   'This request is not well formed, so it was not carried out. Start it again.';
 const NOT_AN_ADDRESS = 'This is not a Bitcoin address. Check it and try again.';
 const WRONG_NETWORK = 'This address is for another Bitcoin network. Check it and try again.';
-const UNREADABLE_OFFER = 'This offer could not be read. Ask the seller for a fresh link.';
+const UNREADABLE_BID = 'This bid could not be read. Ask the buyer for a fresh link.';
 
 /**
  * One sentence per reason the SDK's operation gate refuses an intent with,
@@ -84,9 +84,9 @@ const GATE_COPY: Record<Cat21GateRejectReason, string> = {
   'expected-price-not-positive': MALFORMED_REQUEST,
   'expected-price-not-integer': MALFORMED_REQUEST,
   'expected-seller-utxo-malformed': MALFORMED_REQUEST,
-  'offer-psbt-malformed': UNREADABLE_OFFER,
-  'offer-psbt-missing-magic-bytes': UNREADABLE_OFFER,
-  'offer-psbt-too-large': UNREADABLE_OFFER,
+  'bid-psbt-malformed': UNREADABLE_BID,
+  'bid-psbt-missing-magic-bytes': UNREADABLE_BID,
+  'bid-psbt-too-large': UNREADABLE_BID,
   'expected-inscription-ids-not-an-array': MALFORMED_REQUEST,
   'expected-inscription-ids-empty': MALFORMED_REQUEST,
   'expected-inscription-id-malformed': MALFORMED_REQUEST,
@@ -154,21 +154,21 @@ export function humanizeCat21Error(
   // A failed broadcast is decided first: a node's text carries words the
   // rules below match (Core's replacement refusal reads "insufficient fee").
   if (reason === 'broadcast-failed') {
-    // A listing the person did not confirm, a listing or a bid the Bazaar did
+    // An ask the person did not confirm, an ask or a bid the orderbook did
     // not take: no transaction was involved.
-    if (has('listing-cancelled')) {
-      return 'The listing was not published. Start again when you are ready.';
+    if (has('ask-cancelled')) {
+      return 'The ask was not published. Start again when you are ready.';
     }
-    if (has('listing-publish-failed')) {
-      return 'Your listing could not be published to the Bazaar. Nothing was sent. Try again in a moment.';
+    if (has('ask-publish-failed')) {
+      return 'Your ask could not be published to the orderbook. Nothing was sent. Try again in a moment.';
     }
     if (has('bid-post-failed')) {
-      return 'Your bid could not be posted to the Bazaar. Nothing was sent. Try again in a moment.';
+      return 'Your bid could not be posted to the orderbook. Nothing was sent. Try again in a moment.';
     }
-    // The signed settle did not match the offer: nothing was sent, and the
-    // same offer refuses again.
+    // The signed settle did not match the bid: nothing was sent, and the
+    // same bid refuses again.
     if (has('settle-refused')) {
-      return 'The signed transaction did not match the offer, so nothing was sent. Ask the buyer for a fresh offer.';
+      return 'The signed transaction did not match the bid, so nothing was sent. Ask the buyer for a fresh bid.';
     }
     // Signing, relaying or broadcasting failed: the SDK names the node's or
     // the wallet's reason in one sentence with what to do (Bitcoin Core
@@ -243,10 +243,10 @@ export function humanizeCat21Error(
   if (has('policy-denied', 'agent-disabled')) {
     return 'Your agent settings blocked this. Update them to allow it.';
   }
-  // Offer and price mismatches.
-  if (has('wrong-price')) return 'The price does not match the offer. Refresh and try again.';
+  // Bid and price mismatches.
+  if (has('wrong-price')) return 'The price does not match the bid. Refresh and try again.';
   if (has('payment-output-wrong-address')) {
-    return 'This offer pays the wrong address. Ask the seller for a fresh link.';
+    return 'This bid pays the wrong address. Ask the buyer for a fresh bid.';
   }
   // Cat data could not load.
   if (has('cat-not-found', 'cat-utxo-resolve-failed', 'cat-data-not-loaded')) {

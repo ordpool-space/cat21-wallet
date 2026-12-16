@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type {
-  Cat21AcceptOfferIntent,
-  Cat21CreateOfferIntent,
+  Cat21AcceptBidIntent,
+  Cat21CreateAskIntent,
   Cat21MintIntent,
   Cat21TransferIntent,
 } from '@background/cat21/types';
@@ -18,14 +18,14 @@ const transfer: Cat21TransferIntent = {
   recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
   feeRate: 7,
 };
-const createOffer: Cat21CreateOfferIntent = {
+const createAsk: Cat21CreateAskIntent = {
   catId: 'cat-tx0i0',
   expectedInscriptionIds: ['cat-tx0i0'],
   priceSats: 21000,
   paymentAddress: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
 };
-const acceptOffer: Cat21AcceptOfferIntent = {
-  offerPsbt: 'deadbeef',
+const acceptBid: Cat21AcceptBidIntent = {
+  bidPsbt: 'deadbeef',
   expectedCatId: 'cat-tx0i0',
   expectedInscriptionIds: ['cat-tx0i0'],
   expectedPriceSats: 21000,
@@ -37,12 +37,12 @@ describe('extractCatIdHint', () => {
     expect(extractCatIdHint(transfer)).toBe('cat-tx0i0');
   });
 
-  it('returns the catId for a create-offer intent', () => {
-    expect(extractCatIdHint(createOffer)).toBe('cat-tx0i0');
+  it('returns the catId for a create-ask intent', () => {
+    expect(extractCatIdHint(createAsk)).toBe('cat-tx0i0');
   });
 
-  it('returns the expectedCatId for an accept-offer intent (different field name)', () => {
-    expect(extractCatIdHint(acceptOffer)).toBe('cat-tx0i0');
+  it('returns the expectedCatId for an accept-bid intent (different field name)', () => {
+    expect(extractCatIdHint(acceptBid)).toBe('cat-tx0i0');
   });
 
   it('returns undefined for a mint intent (no cat exists yet)', () => {

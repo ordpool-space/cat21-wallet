@@ -74,8 +74,8 @@ interface ReadOnlyProbeWiresLike {
   listCatsAtActiveAccount(): Promise<unknown[]>;
   readWalletStatus(): Promise<unknown>;
   readFeeRates(): Promise<unknown>;
-  bazaarListings(page: number): Promise<unknown>;
-  bazaarBids(page: number): Promise<unknown>;
+  orderbookAsks(page: number): Promise<unknown>;
+  orderbookBids(page: number): Promise<unknown>;
   readCat21OrdStatus(): Promise<{ reachable: boolean; height?: number; cats?: number }>;
 }
 

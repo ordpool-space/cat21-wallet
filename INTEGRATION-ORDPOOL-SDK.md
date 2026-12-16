@@ -165,11 +165,11 @@ trusted boundary that signs.
 
 - `cat21_mint(recipient, feeRate, tip?, mode?)`
 - `cat21_transfer(catId, recipient, feeRate, mode?)`
-- `cat21_create_offer(catId, priceSats, paymentAddress, expectedInscriptionIds,
+- `cat21_create_ask(catId, priceSats, paymentAddress, expectedInscriptionIds,
   mode?)`
-- `cat21_accept_offer(offerPsbt, expectedCatId, expectedPriceSats,
+- `cat21_accept_bid(bidPsbt, expectedCatId, expectedPriceSats,
   expectedSellerUtxo, expectedInscriptionIds, mode?)`
-- `cat21_buy(catId, catNumber, bidSats, sellerPaymentAddress, feeRate,
+- `cat21_place_bid(catId, catNumber, bidSats, sellerPaymentAddress, feeRate,
   expectedInscriptionIds, mode?)`
 
 `expectedInscriptionIds` names every cat and ord inscription on the cat's
@@ -181,16 +181,16 @@ one of:
 - `{ ok: true, value: { kind: 'broadcast', txid, channel, catUtxoAssets? } }`
   (`channel` is always `'mempool'`; `catUtxoAssets` on a transfer and an
   accept: every cat and ord inscription on the coin, which moved with it)
-- `{ ok: true, value: { kind: 'listing', listing: { catId, sellerUtxo, priceSats, paymentAddress } } }`
-  (`cat21_create_offer` only, no broadcast)
+- `{ ok: true, value: { kind: 'ask', ask: { catId, sellerUtxo, priceSats, paymentAddress } } }`
+  (`cat21_create_ask` only, no broadcast)
 - `{ ok: true, value: { kind: 'bid', catNumber, bidSats, catTxid, catVout, psbtBase64, catUtxoAssets } }`
-  (`cat21_buy` only: the buyer-signed buy-offer PSBT posted to the Bazaar as a
+  (`cat21_place_bid` only: the buyer-signed bid PSBT posted to the orderbook as a
   bid, no broadcast; the seller accepts and broadcasts it)
 - `{ ok: false, value: { reason, detail?, ... } }` where `reason` is
   one of the `Cat21RpcDenyReason` union
   (`apps/extension/src/background/cat21/types.ts`): `intent-shape-invalid`,
   `intent-invariant-violated`, `agent-disabled`, `policy-denied`,
-  `transport-not-trusted-for-autonomous`, `inbound-offer-mismatch`,
+  `transport-not-trusted-for-autonomous`, `inbound-bid-mismatch`,
   `funding-selection-changed`, `asset-spend-not-permitted`,
   `cat-utxo-refused`, `result-unknown`, `broadcast-failed`. Structured
   fields ride on the denial: `funding` (a funding block: cause, recommended
@@ -200,7 +200,7 @@ one of:
   refuses, with the coin's named assets), `catUtxoRefused: { outpoint,
   reason, message, assets, runeNames, runeBalances, inscriptionIds,
   unknownCause }` (a transfer's coin holds something on another sat than the
-  cat; an offer's coin carries a cat or inscription not named, misses a named
+  cat; a bid's coin carries a cat or inscription not named, misses a named
   one, or carries one away from its first sat; or runes, no cat, or content
   the indexes cannot place; nothing was signed), and `broadcastNotSent:
   { retryAfterSeconds }` on a `broadcast-failed` whose transaction never
@@ -225,14 +225,14 @@ RULE #6); cat21.space owns Path 1's UX.
 
 ## SDK-side surface that consumers build with
 
-PSBT construction, broadcast orchestration, offer validation, and the
+PSBT construction, broadcast orchestration, bid validation, and the
 agent-mode policy gate all live in ordpool-sdk. The wallet signs what
 the SDK delivers; dapps and bots integrate against the SDK directly.
 
 | SDK module | Exports | Purpose |
 |---|---|---|
 | `src/cat21-mint/cat21.service.helper.ts` | `createTransaction`, `simulateMintTransaction` | Mint transaction with lockTime=21; the per-wallet input sequence (CAT-21 wallet → 0xfffffffd RBF-signaling, others → 0xfffffffe non-RBF) comes from `resolveCat21MintInputSequence` in `src/cat21-protocol/cat21-sequence.ts` |
-| `src/cat21-offer/cat21-offer.helper.ts` (+ `cat21-offer.types.ts`) | `buildCat21BuyOfferPsbt`, `validateCat21BuyOfferPsbt`, `CAT21_OFFER_POSTAGE_SATS` (types) | ord-style buyer-initiated offer + seller-side validator (defence in depth) |
+| `src/cat21-bid/cat21-bid.helper.ts` (+ `cat21-bid.types.ts`) | `buildCat21BidPsbt`, `validateCat21BidPsbt`, `CAT21_BID_POSTAGE_SATS` (types) | ord-style buyer-initiated bid + seller-side validator (defence in depth) |
 | `src/agent-mode/agent-policy.helper.ts` | `evaluateAgentPolicy`, types | Pure-functional autonomous-action gate (per-action cap, daily cap, fee ceiling, floor price, counterparty allowlist) |
 
 See [ordpool-sdk README](https://github.com/ordpool-space/ordpool-sdk#readme)
@@ -243,10 +243,10 @@ governs which validation step belongs where.
 
 CAT-21 safety is enforced **upstream** of the wallet. The five-step chain:
 
-1. Agent / dapp DECLARES intent (e.g. `AgentActionContext { kind: 'buy', spendSats, counterparty }`)
+1. Agent / dapp DECLARES intent (e.g. `AgentActionContext { kind: 'cat21_place_bid', spendSats, counterparty }`)
 2. `evaluateAgentPolicy(policy, action)` gates the declared intent
-3. SDK builds the PSBT from the validated intent (`buildCat21BuyOfferPsbt`)
-4. SDK consumer optionally re-validates the PSBT matches intent (`validateCat21BuyOfferPsbt`) before handing bytes to the wallet
+3. SDK builds the PSBT from the validated intent (`buildCat21BidPsbt`)
+4. SDK consumer optionally re-validates the PSBT matches intent (`validateCat21BidPsbt`) before handing bytes to the wallet
 5. Wallet shows Leather's standard signPsbt confirmation UI, user clicks, wallet signs
 
 The wallet does NOT inspect PSBT bytes to figure out intent. By the time

@@ -20,9 +20,9 @@ import { test } from '../../fixtures/fixtures';
  * Steps, each over MCP only:
  *   1. both: initialize, wallet_status (connected, unlocked, regtest, agent mode on)
  *   2. A: fee_rates, cat21_mint (defaults), mine, list_cats shows the cat
- *   3. A: cat21_create_offer, the listing is on the Bazaar
- *   4. B: bazaar_listings finds it, cat21_buy, the bid is on the Bazaar
- *   5. A: bazaar_bids finds it, cat21_accept_bid, mine
+ *   3. A: cat21_create_ask, the ask is on the orderbook
+ *   4. B: orderbook_asks finds it, cat21_place_bid, the bid is on the orderbook
+ *   5. A: orderbook_bids finds it, cat21_accept_bid, mine
  *
  * Asserts on chain and indexer:
  *   - cat21-ord shows the cat at B's ordinals address

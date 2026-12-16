@@ -262,7 +262,7 @@ describe('fee_rates', () => {
   });
 });
 
-describe('bazaar_listings', () => {
+describe('orderbook_asks', () => {
   it("forwards the agent's page to the extension and answers its page", async () => {
     const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     try {
@@ -273,11 +273,11 @@ describe('bazaar_listings', () => {
           const frame: { type?: string; id?: string; payload?: unknown } = JSON.parse(
             chunk.subarray(4).toString('utf8')
           );
-          if (frame.type === 'bazaar_listings') {
+          if (frame.type === 'orderbook_asks') {
             asked.push(frame.payload);
             queueMicrotask(() =>
               handleExtensionMessage({
-                type: 'bazaar_listings:result',
+                type: 'orderbook_asks:result',
                 id: frame.id,
                 payload: { items: [], nextPage: null },
               })
@@ -288,9 +288,9 @@ describe('bazaar_listings', () => {
       });
       const res = await handleMcpRequest({
         jsonrpc: '2.0',
-        id: 'listings',
+        id: 'asks',
         method: 'tools/call',
-        params: { name: 'bazaar_listings', arguments: { page: 2 } },
+        params: { name: 'orderbook_asks', arguments: { page: 2 } },
       });
       expect(asked).toEqual([{ page: 2 }]);
       expect(JSON.parse(res.result?.content?.[0]?.text)).toEqual({ items: [], nextPage: null });

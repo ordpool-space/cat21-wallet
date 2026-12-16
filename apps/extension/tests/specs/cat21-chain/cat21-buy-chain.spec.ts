@@ -31,9 +31,9 @@ function scriptHexFor(address: string): string {
 }
 
 /**
- * CAT-21 BUY — real-button proof (the buyer side of the Bazaar).
+ * CAT-21 BUY — real-button proof (the buyer side of the orderbook).
  *
- * cat21_buy does not broadcast: the wallet builds an ord-style buy-offer PSBT,
+ * cat21_place_bid does not broadcast: the wallet builds an ord-style bid PSBT,
  * signs ONLY its own funding inputs (input 0, the seller's cat, stays unsigned
  * for the seller to accept), and POSTs it as a bid. Setup mints a cat owned by
  * a SELLER (a non-wallet address), then the spec drives the buy form via an ask
@@ -43,16 +43,16 @@ function scriptHexFor(address: string): string {
  *   1. OWNERSHIP TRUTH — the persisted bid points at the seller cat's real
  *      on-chain UTXO (the wallet reconstructed the seller input from cat21-ord).
  *   2. INTENT TRUTH    — bidSats / sellerPaymentAddress / network read back from
- *      the REAL backend match the ask + the wallet's addresses; the buy-offer
+ *      the REAL backend match the ask + the wallet's addresses; the bid
  *      PSBT is present.
  *
  * NO STUB: backend2.cat21.space is forwarded to the real cat21-indexer backend
  * running against regtest (the backend validates the bid's buyer inputs against
  * electrs + the cat against cat21-ord, then persists it). Prereqs: the regtest
- * stack AND the backend up (see cat21-create-offer-chain.spec.ts).
+ * stack AND the backend up (see cat21-create-ask-chain.spec.ts).
  */
 test.describe('CAT-21 buy (regtest chain truth)', () => {
-  test('bids on a listed cat: posts a real buy-offer to the Bazaar backend', async ({
+  test('bids on a listed cat: posts a real bid to the orderbook backend', async ({
     context,
     page,
     extensionId,
@@ -99,7 +99,7 @@ test.describe('CAT-21 buy (regtest chain truth)', () => {
     await page.locator('input[name="feeRate"]').fill('5');
     await page.getByTestId('cat21-buy-form-submit').click();
 
-    // Approve → build buy-offer + sign buyer inputs + POST the bid (no
+    // Approve → build bid + sign buyer inputs + POST the bid (no
     // broadcast). Retry over the async funding-pick race until the bid-posted
     // acknowledgement appears.
     const approve = page.getByTestId('cat21-confirmation-approve');

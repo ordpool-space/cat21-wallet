@@ -76,14 +76,14 @@ describe('humanizeCat21Error', () => {
     expect(humanizeCat21Error('cat-utxo-refused', sentence)).toBe(sentence);
   });
 
-  it('tells a refused settle that nothing was sent and the offer needs renewing', () => {
+  it('tells a refused settle that nothing was sent and the bid needs renewing', () => {
     expect(
       humanizeCat21Error(
         'broadcast-failed',
         'settle-refused: Settle refused: the seller input was not signed by the wallet'
       )
     ).toBe(
-      'The signed transaction did not match the offer, so nothing was sent. Ask the buyer for a fresh offer.'
+      'The signed transaction did not match the bid, so nothing was sent. Ask the buyer for a fresh bid.'
     );
   });
 
@@ -162,17 +162,17 @@ describe('humanizeCat21Error', () => {
     );
   });
 
-  it('a listing not confirmed or a bid the Bazaar did not take is not a network refusal', () => {
-    expect(humanizeCat21Error('broadcast-failed', 'listing-cancelled: closed')).toBe(
-      'The listing was not published. Start again when you are ready.'
+  it('an ask not confirmed or a bid the orderbook did not take is not a network refusal', () => {
+    expect(humanizeCat21Error('broadcast-failed', 'ask-cancelled: closed')).toBe(
+      'The ask was not published. Start again when you are ready.'
     );
     expect(humanizeCat21Error('broadcast-failed', 'bid-post-failed: HTTP 503')).toBe(
-      'Your bid could not be posted to the Bazaar. Nothing was sent. Try again in a moment.'
+      'Your bid could not be posted to the orderbook. Nothing was sent. Try again in a moment.'
     );
     expect(
-      humanizeCat21Error('broadcast-failed', 'listing-publish-failed: network-error: timeout')
+      humanizeCat21Error('broadcast-failed', 'ask-publish-failed: network-error: timeout')
     ).toBe(
-      'Your listing could not be published to the Bazaar. Nothing was sent. Try again in a moment.'
+      'Your ask could not be published to the orderbook. Nothing was sent. Try again in a moment.'
     );
   });
 
@@ -220,7 +220,7 @@ describe('humanizeCat21Error', () => {
 
   it('names each operation-gate refusal as it arrives (intent-invariant-violated: reason: detail)', () => {
     expect(
-      humanizeCat21Error('intent-invariant-violated', 'operation-kind-not-allowed: cat21_buy')
+      humanizeCat21Error('intent-invariant-violated', 'operation-kind-not-allowed: cat21_place_bid')
     ).toBe(
       'Your agent settings do not allow this action. Turn it on in settings, then start again.'
     );
@@ -235,10 +235,10 @@ describe('humanizeCat21Error', () => {
     );
   });
 
-  it('names an unreadable offer and an address for another network', () => {
+  it('names an unreadable bid and an address for another network', () => {
     expect(
-      humanizeCat21Error('intent-invariant-violated', 'offer-psbt-missing-magic-bytes: 0x00')
-    ).toBe('This offer could not be read. Ask the seller for a fresh link.');
+      humanizeCat21Error('intent-invariant-violated', 'bid-psbt-missing-magic-bytes: 0x00')
+    ).toBe('This bid could not be read. Ask the buyer for a fresh link.');
     expect(humanizeCat21Error('intent-invariant-violated', 'recipient-wrong-network: tb1q')).toBe(
       'This address is for another Bitcoin network. Check it and try again.'
     );
@@ -334,7 +334,10 @@ describe('humanizeCat21Error', () => {
   it("holds Approve after a refusal by the person's own limits, not after one a retry can fix", () => {
     expect(refusalHoldsApprove('policy-denied', 'spend-above-action-cap: 2 > 1')).toBe(true);
     expect(
-      refusalHoldsApprove('intent-invariant-violated', 'operation-kind-not-allowed: cat21_buy')
+      refusalHoldsApprove(
+        'intent-invariant-violated',
+        'operation-kind-not-allowed: cat21_place_bid'
+      )
     ).toBe(true);
     expect(refusalHoldsApprove('intent-invariant-violated', 'funding-pick-failed: x')).toBe(false);
     expect(refusalHoldsApprove('broadcast-failed', 'min relay fee not met')).toBe(false);

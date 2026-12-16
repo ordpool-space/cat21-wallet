@@ -1,8 +1,8 @@
 /**
- * Pure assembly of the Bazaar POST body from wallet-side facts.
+ * Pure assembly of the orderbook POST body from wallet-side facts.
  *
  * Kept free of hooks/HTTP so the whole DTO shape is pinned by unit
- * specs (the caller is `listingPublisher` in
+ * specs (the caller is `askPublisher` in
  * background/cat21/cat21-deps-io.ts).
  *
  * Bundle semantics: a UTXO can carry multiple cats (consolidation).
@@ -12,9 +12,9 @@
  * inscription number IS the cat number. This function only
  * validates + orders what it is handed.
  */
-import { Cat21BazaarCreateListingRequest } from './cat21-bazaar.types';
+import { Cat21OrderbookCreateAskRequest } from './cat21-orderbook.types';
 
-interface BuildCreateListingRequestArgs {
+interface BuildCreateAskRequestArgs {
   /** Headline cat (the one the user clicked "sell" on). */
   catNumber: number;
   /** Every cat number on the UTXO, in any order; deduped + sorted here. */
@@ -31,7 +31,7 @@ interface BuildCreateListingRequestArgs {
    * Network tag the backend validates against its own deployment
    * (`network-mismatch` otherwise). 'mainnet' in production (the wallet is
    * mainnet-only, ADR-7); the E2E chain-truth suite drives 'regtest' against
-   * a real regtest Bazaar backend.
+   * a real regtest orderbook backend.
    */
   network: 'mainnet' | 'testnet3' | 'testnet4' | 'signet' | 'regtest';
 }
@@ -44,12 +44,12 @@ interface BuildCreateListingRequestArgs {
  * active network); production is always 'mainnet' per ADR-7.
  *
  * catNumber 0 is valid: the Genesis Cat is a real, owned UTXO and
- * per the workspace HARD RULE its one canonical listing must be
+ * per the workspace HARD RULE its one canonical ask must be
  * signable.
  */
-export function buildCreateListingRequest(
-  args: BuildCreateListingRequestArgs
-): Cat21BazaarCreateListingRequest {
+export function buildCreateAskRequest(
+  args: BuildCreateAskRequestArgs
+): Cat21OrderbookCreateAskRequest {
   if (!Number.isInteger(args.catNumber) || args.catNumber < 0) {
     throw new Error(`catNumber must be a non-negative integer; got ${args.catNumber}`);
   }

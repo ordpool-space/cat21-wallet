@@ -1,9 +1,9 @@
 import { CAT21_POSTAGE_SATS, NBSP } from 'ordpool-sdk/core';
 
-import type { Cat21CreateOfferIntent } from '@background/cat21/types';
+import type { Cat21CreateAskIntent } from '@background/cat21/types';
 
 /**
- * Form-values shape for the Cat21 Create-Offer page. The SDK gate
+ * Form-values shape for the Cat21 Create-Ask page. The SDK gate
  * enforces:
  *   - catId regex (`<64-hex>i<vout>`)
  *   - priceSats >= 546 (postage floor)
@@ -13,28 +13,28 @@ import type { Cat21CreateOfferIntent } from '@background/cat21/types';
  * fractional price) so the form can surface field-level errors;
  * the SDK gate is the security boundary.
  */
-export interface Cat21CreateOfferFormValues {
+export interface Cat21CreateAskFormValues {
   catId: string;
   priceSats: string;
   paymentAddress: string;
 }
 
-export const DEFAULT_CREATE_OFFER_FORM_VALUES: Cat21CreateOfferFormValues = {
+export const DEFAULT_CREATE_ASK_FORM_VALUES: Cat21CreateAskFormValues = {
   catId: '',
   priceSats: '21000',
   paymentAddress: '',
 };
 
-type Cat21CreateOfferFormResult =
-  | { ok: true; intent: Cat21CreateOfferIntent }
-  | { ok: false; errors: Record<keyof Cat21CreateOfferFormValues, string | undefined> };
+type Cat21CreateAskFormResult =
+  | { ok: true; intent: Cat21CreateAskIntent }
+  | { ok: false; errors: Record<keyof Cat21CreateAskFormValues, string | undefined> };
 
 const CAT_ID_RE = /^[0-9a-f]{64}i\d+$/u;
 
-export function validateAndCoerceCreateOfferForm(
-  values: Cat21CreateOfferFormValues
-): Cat21CreateOfferFormResult {
-  const errors: Cat21CreateOfferFormResult & { ok: false } = {
+export function validateAndCoerceCreateAskForm(
+  values: Cat21CreateAskFormValues
+): Cat21CreateAskFormResult {
+  const errors: Cat21CreateAskFormResult & { ok: false } = {
     ok: false,
     errors: {
       catId: undefined,
@@ -75,8 +75,8 @@ export function validateAndCoerceCreateOfferForm(
 }
 
 /**
- * The payout of a listing is the account's own payment address: the wallet
- * accepts only bids that pay it there, so a listing that pays elsewhere could
+ * The payout of an ask is the account's own payment address: the wallet
+ * accepts only bids that pay it there, so an ask that pays elsewhere could
  * never be settled from this wallet (the service refuses it as well).
  */
 export function ownPayoutError(
@@ -84,5 +84,5 @@ export function ownPayoutError(
   ownPaymentAddress: string
 ): string | undefined {
   if (paymentAddress.trim() === ownPaymentAddress) return undefined;
-  return `Use this wallet's payment address (${ownPaymentAddress}): a listing that pays elsewhere cannot be sold from this wallet.`;
+  return `Use this wallet's payment address (${ownPaymentAddress}): an ask that pays elsewhere cannot be sold from this wallet.`;
 }

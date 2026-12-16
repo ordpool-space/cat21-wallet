@@ -49,16 +49,21 @@ import type { Cat21RpcResult } from './types';
 /**
  * The NMH mutating request types we relay into the popup, one per
  * `Cat21RpcService` method; the MCP host's `cat21_accept_bid` arrives here
- * as `cat21_accept_offer` with its `replyType`.
+ * as `cat21_accept_bid` with its `replyType`.
  */
 // HACK -- Cat21: removed `export` (used as the parameter shape; consumers read fields via inference). HARD RULE #5: restore on broader use.
 interface RelayableNmhRequest {
   id: string;
-  type: 'cat21_mint' | 'cat21_transfer' | 'cat21_create_offer' | 'cat21_accept_offer' | 'cat21_buy';
+  type:
+    | 'cat21_mint'
+    | 'cat21_transfer'
+    | 'cat21_create_ask'
+    | 'cat21_accept_bid'
+    | 'cat21_place_bid';
   payload: import('./types').Cat21Intent;
   /**
    * The tool the answer goes out under, when the request runs as another:
-   * `cat21_accept_bid` runs as `cat21_accept_offer`. Absent, it is `type`.
+   * an orderbook-form `cat21_accept_bid` answers under its own type. Absent, it is `type`.
    */
   replyType?: string;
 }

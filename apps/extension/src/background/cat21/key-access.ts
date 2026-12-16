@@ -127,7 +127,7 @@ export interface AccountSigning extends AccountPublic {
   /**
    * A BIP-322 simple signature (base64) of `message` with the ordinals key, the
    * key of `ordinalsAddress`. The caller decides which messages it signs (the
-   * background signer signs only the Bazaar's session message for this
+   * background signer signs only the orderbook's session message for this
    * address). Valid only until the `withAccountKeys` callback returns.
    */
   signOrdinalsMessage(message: string): Promise<string>;
@@ -427,7 +427,7 @@ function signWithAccount(
     );
     if (!key.privateKey) throw new KeyAccessError('sign-failed');
 
-    // A key-path taproot input built by someone else (a buyer's offer) can
+    // A key-path taproot input built by someone else (a buyer's bid) can
     // lack the internal key; the signer cannot sign it without one. Add the
     // account's own, as the popup's `useAddTapInternalKeysIfMissing` does.
     if (paymentType === 'p2tr' && !input.tapInternalKey && !input.tapLeafScript) {

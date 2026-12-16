@@ -6,7 +6,7 @@ import type { OrdCat21 } from '@leather.io/services';
 /**
  * Map a cat21-ord `/cat/<id>` record (`OrdCat21`) to the
  * `Cat21TransferCatInput` the SDK core signs over as input 0 of a
- * transfer or a buy-offer.
+ * transfer or a bid.
  *
  * The UTXO value is PRESERVED from `cat.value` ("sats held by the cat's
  * current output"), never assumed to be 546. Per the HQ rule "A cat UTXO's

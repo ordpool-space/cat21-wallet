@@ -1,7 +1,7 @@
 /**
  * Read-only NMH probe handler. The MCP host sends six read-only
  * messages that need no popup and no signature (`list_cats`,
- * `wallet_status`, `fee_rates`, `bazaar_listings`, `bazaar_bids`,
+ * `wallet_status`, `fee_rates`, `orderbook_asks`, `orderbook_bids`,
  * `cat21_ord_status`) and expects a
  * `{type, payload}` reply over the NMH port. This module is the
  * wallet-side handler; `makeReadOnlyProbeWires` reads the answers.
@@ -22,13 +22,13 @@
  *   out: { type: 'fee_rates:result',
  *          payload: { fastSatPerVb, normalSatPerVb, slowSatPerVb } }
  *
- *   in : { type: 'bazaar_listings',   id: string, payload?: { page } }
- *   out: { type: 'bazaar_listings:result',
+ *   in : { type: 'orderbook_asks',   id: string, payload?: { page } }
+ *   out: { type: 'orderbook_asks:result',
  *          payload: { items: [{ catId, catNumber, priceSats,
  *                               sellerPaymentAddress }], nextPage } }
  *
- *   in : { type: 'bazaar_bids',       id: string, payload?: { page } }
- *   out: { type: 'bazaar_bids:result',
+ *   in : { type: 'orderbook_bids',       id: string, payload?: { page } }
+ *   out: { type: 'orderbook_bids:result',
  *          payload: { items: [{ bidId, catId, bidSats,
  *                               buyerOrdinalsAddress }], nextPage } }
  *
@@ -53,8 +53,8 @@ interface ReadOnlyProbeReply {
     | 'list_cats:result'
     | 'wallet_status:result'
     | 'fee_rates:result'
-    | 'bazaar_listings:result'
-    | 'bazaar_bids:result'
+    | 'orderbook_asks:result'
+    | 'orderbook_bids:result'
     | 'cat21_ord_status:result'
     | 'unknown_probe:result';
   payload: unknown;
@@ -67,11 +67,11 @@ interface ReadOnlyProbeRequest {
     | 'list_cats'
     | 'wallet_status'
     | 'fee_rates'
-    | 'bazaar_listings'
-    | 'bazaar_bids'
+    | 'orderbook_asks'
+    | 'orderbook_bids'
     | 'cat21_ord_status';
   id: string;
-  /** The tool's arguments (`bazaar_listings`, `bazaar_bids`: `{ page? }`). */
+  /** The tool's arguments (`orderbook_asks`, `orderbook_bids`: `{ page? }`). */
   payload?: unknown;
 }
 
@@ -83,8 +83,8 @@ export function isReadOnlyProbeRequest(msg: unknown): msg is ReadOnlyProbeReques
     m.type === 'list_cats' ||
     m.type === 'wallet_status' ||
     m.type === 'fee_rates' ||
-    m.type === 'bazaar_listings' ||
-    m.type === 'bazaar_bids' ||
+    m.type === 'orderbook_asks' ||
+    m.type === 'orderbook_bids' ||
     m.type === 'cat21_ord_status'
   );
 }
@@ -109,10 +109,10 @@ interface HandleReadOnlyProbeDeps {
   readWalletStatus(): Promise<unknown>;
   /** The wallet's three fee-rate tiers. */
   readFeeRates(): Promise<unknown>;
-  /** A page (from 1) of the Bazaar's open listings. */
-  bazaarListings(page: number): Promise<unknown>;
+  /** A page (from 1) of the orderbook's open asks. */
+  orderbookAsks(page: number): Promise<unknown>;
   /** A page (from 1, by own cats) of the open bids on the account's own cats. */
-  bazaarBids(page: number): Promise<unknown>;
+  orderbookBids(page: number): Promise<unknown>;
   /** Returns the cat21-ord status snapshot, or `{reachable:false}` on error. */
   readCat21OrdStatus(): Promise<Cat21OrdStatusSnapshot>;
 }
@@ -161,18 +161,18 @@ export async function handleReadOnlyProbe(
         return { type: 'fee_rates:result', payload: { error: errorMessage(err) } };
       }
     }
-    case 'bazaar_listings': {
+    case 'orderbook_asks': {
       try {
-        return { type: 'bazaar_listings:result', payload: await deps.bazaarListings(pageOf(req)) };
+        return { type: 'orderbook_asks:result', payload: await deps.orderbookAsks(pageOf(req)) };
       } catch (err) {
-        return { type: 'bazaar_listings:result', payload: { error: errorMessage(err) } };
+        return { type: 'orderbook_asks:result', payload: { error: errorMessage(err) } };
       }
     }
-    case 'bazaar_bids': {
+    case 'orderbook_bids': {
       try {
-        return { type: 'bazaar_bids:result', payload: await deps.bazaarBids(pageOf(req)) };
+        return { type: 'orderbook_bids:result', payload: await deps.orderbookBids(pageOf(req)) };
       } catch (err) {
-        return { type: 'bazaar_bids:result', payload: { error: errorMessage(err) } };
+        return { type: 'orderbook_bids:result', payload: { error: errorMessage(err) } };
       }
     }
     case 'cat21_ord_status': {

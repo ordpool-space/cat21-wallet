@@ -6,7 +6,7 @@ import { ErrorLabel } from '@app/components/error-label';
 
 /**
  * Shared form field for the four cat21 form pages (mint / transfer /
- * create-offer / agent-policy wizard). The superset shape supports
+ * create-ask / agent-policy wizard). The superset shape supports
  * a plain text/number input, a multi-line textarea, and a checkbox.
  *
  * Kept in `pages/cat21-shared/` because all four forms have the same

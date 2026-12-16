@@ -160,7 +160,7 @@ describe('relayNmhMessageThroughPopup', () => {
     await relayNmhMessageThroughPopup(
       {
         id: '3',
-        type: 'cat21_create_offer',
+        type: 'cat21_create_ask',
         payload: {
           catId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaai0',
           expectedInscriptionIds: [
@@ -176,9 +176,9 @@ describe('relayNmhMessageThroughPopup', () => {
     await relayNmhMessageThroughPopup(
       {
         id: '4',
-        type: 'cat21_accept_offer',
+        type: 'cat21_accept_bid',
         payload: {
-          offerPsbt: 'deadbeef',
+          bidPsbt: 'deadbeef',
           expectedCatId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaai0',
           expectedInscriptionIds: [
             'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaai0',
@@ -194,8 +194,8 @@ describe('relayNmhMessageThroughPopup', () => {
     expect(opened).toEqual([
       RouteUrls.Cat21MintConfirm,
       RouteUrls.Cat21TransferConfirm,
-      RouteUrls.Cat21CreateOfferConfirm,
-      RouteUrls.Cat21AcceptOfferConfirm,
+      RouteUrls.Cat21CreateAskConfirm,
+      RouteUrls.Cat21AcceptBidConfirm,
     ]);
   });
 });

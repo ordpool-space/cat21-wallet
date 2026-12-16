@@ -352,21 +352,21 @@ describe('proceedsLedger', () => {
 describe('describeProceedsLine', () => {
   const CAT_ID = `${'01'.repeat(32)}i0`;
   const ACCEPT = {
-    offerPsbt: 'aabb',
+    bidPsbt: 'aabb',
     expectedCatId: CAT_ID,
     expectedInscriptionIds: [CAT_ID],
     expectedPriceSats: 21_000,
     expectedSellerUtxo: { txid: 'aa'.repeat(32), vout: 0 },
   };
 
-  it('a listing gets the price the person sets, and the cat’s own coin back with it', () => {
-    const listing = {
+  it('an ask gets the price the person sets, and the cat’s own coin back with it', () => {
+    const ask = {
       catId: CAT_ID,
       expectedInscriptionIds: [CAT_ID],
       priceSats: 50_000,
       paymentAddress: ADDR,
     };
-    expect(describeProceedsLine(listing, 546, null)).toEqual({
+    expect(describeProceedsLine(ask, 546, null)).toEqual({
       totalSats: 50_000,
       rows: [
         { label: LEDGER_LABELS.price, sats: 50_000 },
@@ -374,12 +374,12 @@ describe('describeProceedsLine', () => {
       ],
     });
     // No line while the coin's value is unknown: no number is guessed.
-    expect(describeProceedsLine(listing, null, null)).toBeNull();
+    expect(describeProceedsLine(ask, null, null)).toBeNull();
   });
 
-  it('an accept gets what the offer pays, and the seller input the offer names', () => {
-    // The offer pays 21 500 against a 21 000 floor, and its seller input holds
-    // 546; the cat index's 9 000 for the cat is not what this offer pays back.
+  it('an accept gets what the bid pays, and the seller input the bid names', () => {
+    // The bid pays 21 500 against a 21 000 floor, and its seller input holds
+    // 546; the cat index's 9 000 for the cat is not what this bid pays back.
     expect(
       describeProceedsLine(ACCEPT, 9_000, { pricePaidSats: 21_500, sellerInputValueSats: 546 })
     ).toEqual({
@@ -389,7 +389,7 @@ describe('describeProceedsLine', () => {
         { label: LEDGER_LABELS.catSatsBack, sats: 546, back: true },
       ],
     });
-    // An offer acceptOffer would refuse (or not read yet) has no line.
+    // A bid acceptBid would refuse (or not read yet) has no line.
     expect(describeProceedsLine(ACCEPT, 9_000, null)).toBeNull();
   });
 
@@ -445,16 +445,16 @@ describe('approveLabelWithAmount', () => {
   });
 
   it('names the action and what the person receives', () => {
-    const listing = {
+    const ask = {
       catId: CAT_ID,
       expectedInscriptionIds: [CAT_ID],
       priceSats: 50_000,
       paymentAddress: ADDR,
     };
     const listed = { totalSats: 50_000, rows: [] };
-    expect(approveLabelWithAmount(listing, null, listed)).toBe('List for 50\u00A0000\u00A0sat');
+    expect(approveLabelWithAmount(ask, null, listed)).toBe('List for 50\u00A0000\u00A0sat');
     const accept = {
-      offerPsbt: 'aabb',
+      bidPsbt: 'aabb',
       expectedCatId: CAT_ID,
       expectedInscriptionIds: [CAT_ID],
       expectedPriceSats: 21_000,

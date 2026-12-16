@@ -12,42 +12,42 @@ import {
   stashCat21Request,
   switchToRegtestNetwork,
   waitElectrsSynced,
-  waitForBackendListing,
+  waitForBackendAsk,
 } from './regtest-harness';
 
 const PRICE_SATS = 77_000;
 
 /**
- * CAT-21 PATH-3 AUTONOMOUS CREATE OFFER: proof without a single click.
+ * CAT-21 PATH-3 AUTONOMOUS CREATE BID: proof without a single click.
  *
- * cat21_create_offer broadcasts no transaction: it resolves the seller's cat
- * UTXO from cat21-ord, publishes the listing to the Bazaar under a session for
+ * cat21_create_ask broadcasts no transaction: it resolves the seller's cat
+ * UTXO from cat21-ord, publishes the ask to the orderbook under a session for
  * the account's ordinals address, and returns it (catId, sellerUtxo, priceSats,
  * paymentAddress). So "chain truth" here is UTXO truth: on a real regtest cat,
  * the autonomous silent path must resolve the cat's REAL on-chain outpoint and
- * publish a listing pinned to it, no 546 placeholder, no wrong vout.
+ * publish an ask pinned to it, no 546 placeholder, no wrong vout.
  *
- * With agent mode on, the spec stashes an AUTONOMOUS create-offer intent as the
+ * With agent mode on, the spec stashes an AUTONOMOUS create-ask intent as the
  * NMH host does, arms a real capture of the result envelope the popup posts on
  * `chrome.runtime.sendMessage` (no mock: a listener in the extension's own
  * service worker), opens the confirm route in a fresh popup page, and issues NO
  * click. We
  * prove:
  *
- *   1. SILENT: the autoconfirm finalises a `kind: 'listing'` result with zero
+ *   1. SILENT: the autoconfirm finalises a `kind: 'ask'` result with zero
  *      clicks (the payload reached the agent bus).
- *   2. UTXO TRUTH: the listing's sellerUtxo is the cat's REAL mint outpoint
+ *   2. UTXO TRUTH: the ask's sellerUtxo is the cat's REAL mint outpoint
  *      (txid:0), and catId / priceSats / paymentAddress match the intent.
- *   3. PUBLISHED: the real regtest Bazaar backend (cat21-indexer, which checks
+ *   3. PUBLISHED: the real regtest orderbook backend (cat21-indexer, which checks
  *      the BIP-322 session and the cat's owner against the local cat21-ord)
- *      stores the listing with the intent's price and payout, under the
+ *      stores the ask with the intent's price and payout, under the
  *      wallet's ordinals address, on the cat's real outpoint.
  *
  * Prereqs/run: see cat21-mint-chain.spec.ts header (same stack/config,
- * including the regtest Bazaar backend).
+ * including the regtest orderbook backend).
  */
-test.describe('CAT-21 autonomous create offer (Path 3 / NMH, regtest)', () => {
-  test('silent-builds a listing pinned to the real cat UTXO with NO click', async ({
+test.describe('CAT-21 autonomous create bid (Path 3 / NMH, regtest)', () => {
+  test('silent-builds an ask pinned to the real cat UTXO with NO click', async ({
     context,
     page,
     extensionId,
@@ -69,7 +69,7 @@ test.describe('CAT-21 autonomous create offer (Path 3 / NMH, regtest)', () => {
     const catId = await getCatIdAtOutput(catMintTxid, 0);
     expect(catId).toMatch(/^[0-9a-f]{64}i\d+$/);
 
-    // Over MCP a listing pays the account's own payment address, distinct
+    // Over MCP an ask pays the account's own payment address, distinct
     // from the ordinals address the cat sits on.
     const payoutAddress = paymentAddress;
 
@@ -79,10 +79,10 @@ test.describe('CAT-21 autonomous create offer (Path 3 / NMH, regtest)', () => {
     await page.getByTestId('cat21-agent-policy-save').click();
 
     // Arm the real result-bus capture BEFORE opening the route.
-    const requestId = 'e2e-autonomous-create-offer';
+    const requestId = 'e2e-autonomous-create-ask';
     const resultPromise = captureCat21Result(context, requestId);
 
-    // Stash an AUTONOMOUS create-offer intent as the NMH host does; open it in a fresh popup page.
+    // Stash an AUTONOMOUS create-ask intent as the NMH host does; open it in a fresh popup page.
     await stashCat21Request(page, requestId, {
       catId,
       expectedInscriptionIds: [catId],
@@ -90,15 +90,15 @@ test.describe('CAT-21 autonomous create offer (Path 3 / NMH, regtest)', () => {
       paymentAddress: payoutAddress,
       mode: 'autonomous',
     });
-    await openCat21RequestPopup(context, extensionId, 'cat21-create-offer-confirm', requestId);
+    await openCat21RequestPopup(context, extensionId, 'cat21-create-ask-confirm', requestId);
 
-    // 1. SILENT: the autoconfirm posts a listing result with no click.
+    // 1. SILENT: the autoconfirm posts an ask result with no click.
     const result = await resultPromise;
     expect(result.ok).toBe(true);
     const value = result.value as
       | {
           kind: string;
-          listing: {
+          ask: {
             catId: string;
             sellerUtxo: { txid: string; vout: number };
             priceSats: number;
@@ -106,22 +106,22 @@ test.describe('CAT-21 autonomous create offer (Path 3 / NMH, regtest)', () => {
           };
         }
       | undefined;
-    if (!value || value.kind !== 'listing') {
-      throw new Error(`expected a listing result, got ${JSON.stringify(result)}`);
+    if (!value || value.kind !== 'ask') {
+      throw new Error(`expected an ask result, got ${JSON.stringify(result)}`);
     }
 
-    // 2. UTXO TRUTH: the listing is pinned to the cat's REAL on-chain outpoint.
-    expect(value.listing.catId).toBe(catId);
-    expect(value.listing.sellerUtxo).toEqual({ txid: catMintTxid, vout: 0 });
-    expect(value.listing.priceSats).toBe(PRICE_SATS);
-    expect(value.listing.paymentAddress).toBe(payoutAddress);
+    // 2. UTXO TRUTH: the ask is pinned to the cat's REAL on-chain outpoint.
+    expect(value.ask.catId).toBe(catId);
+    expect(value.ask.sellerUtxo).toEqual({ txid: catMintTxid, vout: 0 });
+    expect(value.ask.priceSats).toBe(PRICE_SATS);
+    expect(value.ask.paymentAddress).toBe(payoutAddress);
 
-    // 3. PUBLISHED: read the listing back from the backend's database, not
+    // 3. PUBLISHED: read the ask back from the backend's database, not
     // the request the wallet sent.
-    const listingPost = capture.bazaarPosts.find(p => p.path === '/api/v1/listings');
-    if (!listingPost) throw new Error('no listing was POSTed to the Bazaar backend');
-    const catNumber = (JSON.parse(listingPost.body) as { catNumber: number }).catNumber;
-    const stored = await waitForBackendListing(catNumber);
+    const askPost = capture.orderbookPosts.find(p => p.path === '/api/v1/asks');
+    if (!askPost) throw new Error('no ask was POSTed to the orderbook backend');
+    const catNumber = (JSON.parse(askPost.body) as { catNumber: number }).catNumber;
+    const stored = await waitForBackendAsk(catNumber);
     expect(stored.network).toBe('regtest');
     expect(stored.askSats).toBe(PRICE_SATS);
     expect(stored.payTo).toBe(payoutAddress);

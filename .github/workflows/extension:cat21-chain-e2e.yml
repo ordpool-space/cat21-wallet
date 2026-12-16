@@ -4,7 +4,7 @@ name: extension:cat21-chain-e2e
 # electrs + cat21-ord). SIX of the seven specs are REAL-BUTTON flows: they drive
 # the wallet's own popup UI (real clicks / Path-3 autoconfirm), build/sign/
 # broadcast real transactions, and assert on-chain + cat21-ord state — mint,
-# transfer, accept-offer, autonomous mint (chain stack only), plus create-offer
+# transfer, accept-bid, autonomous mint (chain stack only), plus create-ask
 # and buy, which additionally publish to / read from a real cat21-indexer backend
 # + MariaDB brought up here against the same regtest stack. The SEVENTH spec
 # (cat21-utxo-protection) is NOT a real-button flow: it drives no UI, calling the
@@ -205,12 +205,12 @@ jobs:
         working-directory: apps/extension
         run: pnpm exec playwright install --with-deps chromium
 
-      # create-offer publishes to the REAL Bazaar backend. Bring up the
+      # create-ask publishes to the REAL orderbook backend. Bring up the
       # cat21-indexer backend against the consumer stack: MariaDB (cat21 db +
       # user auto-created by mariadb-init), the REAL cat21-ord for the ownership
-      # cross-check, BACKEND_NETWORK=regtest so the regtest listing passes the
-      # network-mismatch gate. Its pinned ordpool-sdk (712b9a9) carries the
-      # BIP-322 regtest verify fix.
+      # cross-check, BACKEND_NETWORK=regtest so the regtest ask passes the
+      # network-mismatch gate. Its pinned ordpool-sdk carries the BIP-322
+      # regtest verify fix and the orderbook, bid and ask names this wallet uses.
       # The cat21-indexer backend is pinned HERE, not in the SDK's
       # build-pins.env: no SDK lane builds or boots the indexer (an SDK pin
       # would be unproven), and the indexer itself pins the SDK, so an SDK pin
@@ -222,7 +222,7 @@ jobs:
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           repository: ordpool-space/cat21-indexer
-          ref: be15b8e5b142f4369e6d7ceb0026ed5813ff0adf
+          ref: 44f619c038658fa037fb6ee0b437087d12d55598
           path: cat21-indexer-src
           persist-credentials: false
 
@@ -265,7 +265,7 @@ jobs:
           # The consumer-environment prefixes containers with -consumer-; ports
           # match the local stack, so only the bitcoind container name differs.
           E2E_BITCOIND_CONTAINER: ordpool-e2e-consumer-bitcoind
-          E2E_BAZAAR_BACKEND_URL: http://127.0.0.1:3333
+          E2E_ORDERBOOK_BACKEND_URL: http://127.0.0.1:3333
           # The harness's ELECTRS_BASE reads this (falls back to :3010 if unset);
           # sourced from the SDK descriptor so it tracks the SDK's host port.
           E2E_ELECTRS_URL: ${{ env.E2E_ELECTRS_URL }}

@@ -2,7 +2,7 @@ import * as secp from '@noble/secp256k1';
 import { expect } from '@playwright/test';
 import { base64, hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
-import { KnownOrdinalWalletType, Network, buildCat21BuyOfferPsbt } from 'ordpool-sdk/core';
+import { KnownOrdinalWalletType, Network, buildCat21BidPsbt } from 'ordpool-sdk/core';
 
 import { test } from '../../fixtures/fixtures';
 import {
@@ -30,19 +30,19 @@ const FEE_SATS = 1_000;
 const BUYER_PRIV = hex.decode('2233445566778899001122334455667788990011223344556677889900112233');
 
 /**
- * CAT-21 PATH-3 AUTONOMOUS ACCEPT OFFER — real-button-FREE chain-truth proof.
+ * CAT-21 PATH-3 AUTONOMOUS ACCEPT BID — real-button-FREE chain-truth proof.
  *
- * The click-driven accept spec (cat21-accept-offer-chain) proves the accept
+ * The click-driven accept spec (cat21-accept-bid-chain) proves the accept
  * WIRING; the autonomous-mint spec proves the silent-sign GATE. This proves the
  * COMBINATION: an NMH agent, in autonomous mode within policy, settles a buyer's
- * offer with no human click. This is the Bazaar's headline Path-3 action (a bot
+ * bid with no human click. This is the orderbook's headline Path-3 action (a bot
  * auto-accepting bids), and a bug specific to the autonomous accept path would
  * pass both existing specs and still ship broken.
  *
  * The wallet is the SELLER. A synthetic BUYER (a keypair funded on-chain) builds
- * an ord-style buy-offer PSBT via the SDK and signs only its own funding input;
- * input 0 (the seller's cat) is left unsigned. That offer is stashed as an
- * AUTONOMOUS accept intent, the accept-offer-confirm route is opened in a fresh
+ * an ord-style bid PSBT via the SDK and signs only its own funding input;
+ * input 0 (the seller's cat) is left unsigned. That bid is stashed as an
+ * AUTONOMOUS accept intent, the accept-bid-confirm route is opened in a fresh
  * popup page (`openCat21RequestPopup`, a cold NMH boot), and NO click is issued. The seller-side spend is zero (the
  * seller RECEIVES the price), so the default per-action cap never binds it — the
  * autonomous gate opens on agent-mode + within-policy. We prove:
@@ -56,8 +56,8 @@ const BUYER_PRIV = hex.decode('2233445566778899001122334455667788990011223344556
  *
  * Prereqs/run: see cat21-mint-chain.spec.ts header (same stack/config).
  */
-test.describe('CAT-21 autonomous accept offer (Path 3 / NMH, regtest chain truth)', () => {
-  test('silent-signs + settles a buyer offer with NO click (agent mode, seller receives)', async ({
+test.describe('CAT-21 autonomous accept bid (Path 3 / NMH, regtest chain truth)', () => {
+  test('silent-signs + settles a buyer bid with NO click (agent mode, seller receives)', async ({
     context,
     page,
     extensionId,
@@ -92,8 +92,8 @@ test.describe('CAT-21 autonomous accept offer (Path 3 / NMH, regtest chain truth
     await waitElectrsSynced();
     const buyerFunding = await waitForUtxoAt(buyerAddress, 1_000_000);
 
-    // Buyer builds the ord-style buy-offer PSBT and signs ONLY its funding input.
-    const offer = buildCat21BuyOfferPsbt({
+    // Buyer builds the ord-style bid PSBT and signs ONLY its funding input.
+    const bid = buildCat21BidPsbt({
       walletType: KnownOrdinalWalletType.cat21wallet,
       network: Network.Regtest,
       sellerInput: {
@@ -118,9 +118,9 @@ test.describe('CAT-21 autonomous accept offer (Path 3 / NMH, regtest chain truth
       priceSats: PRICE_SATS,
       feeSats: FEE_SATS,
     });
-    const psbtTx = btc.Transaction.fromPSBT(offer.psbt);
+    const psbtTx = btc.Transaction.fromPSBT(bid.psbt);
     psbtTx.signIdx(BUYER_PRIV, 1, [btc.SigHash.ALL]);
-    const offerPsbtBase64 = base64.encode(psbtTx.toPSBT());
+    const bidPsbtBase64 = base64.encode(psbtTx.toPSBT());
 
     // Enable agent mode with the default permissive policy.
     await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-agent-policy`);
@@ -131,7 +131,7 @@ test.describe('CAT-21 autonomous accept offer (Path 3 / NMH, regtest chain truth
     // route in a fresh popup page for a cold boot. NO click from here.
     const requestId = 'e2e-autonomous-accept';
     await stashCat21Request(page, requestId, {
-      offerPsbt: offerPsbtBase64,
+      bidPsbt: bidPsbtBase64,
       expectedCatId: catId,
       expectedInscriptionIds: [catId],
       expectedPriceSats: PRICE_SATS,
@@ -141,7 +141,7 @@ test.describe('CAT-21 autonomous accept offer (Path 3 / NMH, regtest chain truth
     const popup = await openCat21RequestPopup(
       context,
       extensionId,
-      'cat21-accept-offer-confirm',
+      'cat21-accept-bid-confirm',
       requestId
     );
 

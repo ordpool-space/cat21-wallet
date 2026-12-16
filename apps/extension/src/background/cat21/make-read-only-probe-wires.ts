@@ -52,16 +52,16 @@ interface ListedCat {
   valueSats: number | null;
 }
 
-/** One open listing of `bazaar_listings`: checked fields only, no free text. */
-interface BazaarListing {
+/** One open ask of `orderbook_asks`: checked fields only, no free text. */
+interface OrderbookAsk {
   catId: string;
   catNumber: number;
   priceSats: number;
   sellerPaymentAddress: string;
 }
 
-/** One open bid on the account's own cats, for `bazaar_bids`. */
-interface BazaarBid {
+/** One open bid on the account's own cats, for `orderbook_bids`. */
+interface OrderbookBid {
   bidId: string;
   catId: string;
   bidSats: number;
@@ -99,9 +99,9 @@ interface MakeProbeWiresArgs {
     standard: { rate: number };
     low: { rate: number };
   }>;
-  /** The Bazaar's public reads (`bazaarReads`), raw JSON. */
-  bazaar: {
-    listingsPage(itemsPerPage: number, page: number): Promise<unknown>;
+  /** The orderbook's public reads (`orderbookReads`), raw JSON. */
+  orderbook: {
+    asksPage(itemsPerPage: number, page: number): Promise<unknown>;
     bidsOnOutpoint(txid: string, vout: number): Promise<unknown>;
   };
 }
@@ -109,13 +109,13 @@ interface MakeProbeWiresArgs {
 /** The `@scure/btc-signer` network an address is decoded on. */
 type ScureNetwork = ReturnType<typeof getBtcSignerLibNetworkConfigByMode>;
 
-/** Listings per `bazaar_listings` page (the Bazaar serves 1 to 100). */
-const LISTINGS_PER_PAGE = 25;
+/** Asks per `orderbook_asks` page (the orderbook serves 1 to 100). */
+const ASKS_PER_PAGE = 25;
 
-/** Own cats per `bazaar_bids` page; each costs one cat21-ord and one Bazaar request. */
+/** Own cats per `orderbook_bids` page; each costs one cat21-ord and one Orderbook request. */
 const CATS_PER_BIDS_PAGE = 10;
 
-/** Requests one tool call has open at once against cat21-ord and the Bazaar. */
+/** Requests one tool call has open at once against cat21-ord and the orderbook. */
 const MAX_PARALLEL_REQUESTS = 4;
 
 /**
@@ -200,7 +200,7 @@ function isSats(value: unknown): value is number {
   );
 }
 
-/** A bid id as the Bazaar assigns it: a UUID v4. */
+/** A bid id as the orderbook assigns it: a UUID v4. */
 const BID_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 
 /** A cat id: the inscription id `<txid>i<index>`. */
@@ -231,7 +231,7 @@ function nextStep(unlocked: boolean, hasAccount: boolean, policy: AgentPolicy | 
   if (!policy || !policy.enabled) {
     return 'Agent mode is off: only the person can turn it on in the wallet. Calls with mode manual ask the person.';
   }
-  return 'Ready: call list_cats, fee_rates or bazaar_listings, or act with a cat21_* tool within the limits.';
+  return 'Ready: call list_cats, fee_rates or orderbook_asks, or act with a cat21_* tool within the limits.';
 }
 
 /** The `<txid>:<vout>:<offset>` satpoint of a cat as its outpoint; anything else throws. */
@@ -264,12 +264,12 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
       return gate.run(() => args.cat21OrdClient.fetchStatus());
     },
   };
-  const bazaar = {
-    listingsPage(itemsPerPage: number, page: number) {
-      return gate.run(() => args.bazaar.listingsPage(itemsPerPage, page));
+  const orderbook = {
+    asksPage(itemsPerPage: number, page: number) {
+      return gate.run(() => args.orderbook.asksPage(itemsPerPage, page));
     },
     bidsOnOutpoint(txid: string, vout: number) {
-      return gate.run(() => args.bazaar.bidsOnOutpoint(txid, vout));
+      return gate.run(() => args.orderbook.bidsOnOutpoint(txid, vout));
     },
   };
   // Calls that overlap share one read of the account's public values, so a
@@ -286,16 +286,16 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
   }
 
   /**
-   * The wallet's network as the Bazaar's `network` field names it
+   * The wallet's network as the orderbook's `network` field names it
    * (`toBidNetwork`: every test network is `testnet3` there, as the wallet
-   * posts its bids and listings) and its scure form, for checking addresses.
+   * posts its bids and asks) and its scure form, for checking addresses.
    */
-  async function walletNetwork(): Promise<{ network: ScureNetwork; bazaarNetwork: string }> {
+  async function walletNetwork(): Promise<{ network: ScureNetwork; orderbookNetwork: string }> {
     const bitcoinNetwork = decodeWalletProbeState(await args.readRoot()).bitcoinNetwork;
     if (bitcoinNetwork === null) throw new Error('The wallet is on no known network.');
     return {
       network: getBtcSignerLibNetworkConfigByMode(bitcoinNetworkToNetworkMode(bitcoinNetwork)),
-      bazaarNetwork: toBidNetwork(bitcoinNetwork),
+      orderbookNetwork: toBidNetwork(bitcoinNetwork),
     };
   }
 
@@ -365,16 +365,16 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
       });
     },
 
-    async bazaarListings(page: number): Promise<Page<BazaarListing>> {
-      assertPage(page, 'bazaar_listings');
-      const { network, bazaarNetwork } = await walletNetwork();
-      const answer = await bazaar.listingsPage(LISTINGS_PER_PAGE, page);
+    async orderbookAsks(page: number): Promise<Page<OrderbookAsk>> {
+      assertPage(page, 'orderbook_asks');
+      const { network, orderbookNetwork } = await walletNetwork();
+      const answer = await orderbook.asksPage(ASKS_PER_PAGE, page);
       if (!isRecord(answer) || !Array.isArray(answer.items) || !isCatNumber(answer.total)) {
-        throw new Error('The Bazaar sent an answer of another shape: try again later.');
+        throw new Error('The orderbook sent an answer of another shape: try again later.');
       }
       const checked = answer.items.flatMap(item =>
         isRecord(item) &&
-        item.network === bazaarNetwork &&
+        item.network === orderbookNetwork &&
         isCatNumber(item.catNumber) &&
         isSats(item.askSats) &&
         isAddressOn(item.payTo, network) &&
@@ -416,14 +416,14 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
       });
       return {
         items: resolved.flat(),
-        nextPage: page * LISTINGS_PER_PAGE < answer.total ? page + 1 : null,
+        nextPage: page * ASKS_PER_PAGE < answer.total ? page + 1 : null,
       };
     },
 
-    async bazaarBids(page: number): Promise<Page<BazaarBid>> {
-      assertPage(page, 'bazaar_bids');
+    async orderbookBids(page: number): Promise<Page<OrderbookBid>> {
+      assertPage(page, 'orderbook_bids');
       const { account } = await unlockedAccount();
-      const { network, bazaarNetwork } = await walletNetwork();
+      const { network, orderbookNetwork } = await walletNetwork();
       // Read now, not from a cache: a cat that moved has its bids elsewhere.
       const { cats } = await ord.fetchAddressCat21s(account.ordinalsAddress, {
         skipCache: true,
@@ -432,13 +432,13 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
       const pageCats = ownCats.slice((page - 1) * CATS_PER_BIDS_PAGE, page * CATS_PER_BIDS_PAGE);
       const perCat = await mapLimited(pageCats, MAX_PARALLEL_REQUESTS, async catId => {
         const outpoint = outpointOf((await ord.fetchCat21(catId, { skipCache: true })).satpoint);
-        const bids = await bazaar.bidsOnOutpoint(outpoint.txid, outpoint.vout);
+        const bids = await orderbook.bidsOnOutpoint(outpoint.txid, outpoint.vout);
         if (!Array.isArray(bids)) {
-          throw new Error('The Bazaar sent an answer of another shape: try again later.');
+          throw new Error('The orderbook sent an answer of another shape: try again later.');
         }
         return bids.flatMap(bid =>
           isRecord(bid) &&
-          bid.network === bazaarNetwork &&
+          bid.network === orderbookNetwork &&
           typeof bid.id === 'string' &&
           BID_ID.test(bid.id) &&
           isSats(bid.bidSats) &&

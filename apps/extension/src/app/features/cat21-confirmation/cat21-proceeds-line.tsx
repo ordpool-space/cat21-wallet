@@ -13,7 +13,7 @@ interface Cat21ProceedsLineProps {
 }
 
 /**
- * The line of a listing or an accept (FORM-CONCEPT "Cost line"): what the
+ * The line of an ask or an accept (FORM-CONCEPT "Cost line"): what the
  * person receives, in sats and fiat, and no size, since they pay nothing; behind
  * "Details" the ledger table (`Cat21LedgerTable`, `cat21Ledger`) with the
  * price and the cat's sats, which come back with it.

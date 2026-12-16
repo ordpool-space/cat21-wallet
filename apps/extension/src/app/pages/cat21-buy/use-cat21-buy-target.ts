@@ -5,11 +5,11 @@
  * this fetches two things:
  *   - the cat's inscription id + current existence, from cat21-ord
  *     (`fetchCat21`): the `catId` the SDK gate + buy builder need;
- *   - the cat's active Bazaar listing (`fetchCat21ListingForCat`):
+ *   - the cat's active orderbook ask (`fetchCat21AskForCat`):
  *     the ask price + seller payment address, when the cat is listed.
  *
  * The seller payment address comes from the ask link's `payTo` (when
- * the buyer pasted a link) OR the listing's `payTo` (by-number path),
+ * the buyer pasted a link) OR the ask's `payTo` (by-number path),
  * NEVER from an on-chain owner lookup (payment-address-provenance
  * HARD RULE). If neither carries it, the target resolves `ready` with
  * `sellerPaymentAddress: null` and the page asks the buyer to paste a
@@ -19,7 +19,7 @@ import { useCallback, useState } from 'react';
 
 import { getCat21OrdApiClient } from '@leather.io/services';
 
-import { fetchCat21ListingForCat } from '@app/common/cat21-bazaar/cat21-bazaar-client';
+import { fetchCat21AskForCat } from '@app/common/cat21-orderbook/cat21-orderbook-client';
 
 import type { ParsedBuyTarget } from './cat21-buy-form.helper';
 
@@ -31,9 +31,9 @@ type Cat21BuyTargetView =
       /** Inscription id (`<txid>i<index>`) for the intent + gate. */
       catId: string;
       catNumber: number;
-      /** Ask price from the link or listing; null when not listed and no link. */
+      /** Ask price from the link or ask; null when not listed and no link. */
       askSats: number | null;
-      /** Seller payout address from the link/listing; null when unknown. */
+      /** Seller payout address from the link/ask; null when unknown. */
       sellerPaymentAddress: string | null;
     }
   /** cat21-ord doesn't know this cat number (never minted / bad number). */
@@ -72,23 +72,23 @@ export function useCat21BuyTarget(): UseCat21BuyTargetResult {
         return;
       }
 
-      // The Bazaar listing is best-effort context (ask + payTo). A
-      // missing listing is not an error: the buyer may be bidding off
+      // The orderbook ask is best-effort context (ask + payTo). A
+      // missing ask is not an error: the buyer may be bidding off
       // a shared link, or bidding unsolicited.
-      let listingAsk: number | null = null;
-      let listingPayTo: string | null = null;
-      const listing = await fetchCat21ListingForCat({ catNumber: resolvedNumber });
-      if (listing.ok && listing.value) {
-        listingAsk = listing.value.askSats;
-        listingPayTo = listing.value.payTo;
+      let orderbookAskSats: number | null = null;
+      let askPayTo: string | null = null;
+      const ask = await fetchCat21AskForCat({ catNumber: resolvedNumber });
+      if (ask.ok && ask.value) {
+        orderbookAskSats = ask.value.askSats;
+        askPayTo = ask.value.payTo;
       }
 
       setView({
         step: 'ready',
         catId,
         catNumber: resolvedNumber,
-        askSats: linkAskSats ?? listingAsk,
-        sellerPaymentAddress: linkPayTo ?? listingPayTo,
+        askSats: linkAskSats ?? orderbookAskSats,
+        sellerPaymentAddress: linkPayTo ?? askPayTo,
       });
     })();
   }, []);

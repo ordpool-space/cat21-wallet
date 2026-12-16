@@ -3,7 +3,7 @@ import { canonicalInscriptionIds } from 'ordpool-sdk/core';
 import type { CatUnitState } from '@app/features/cat21-confirmation/cat21-cat-unit.model';
 
 /**
- * The names a listing or a bid from the popup's own forms carries at Approve:
+ * The names an ask or a bid from the popup's own forms carries at Approve:
  * the cat the person chose, plus every cat and ord inscription the dialog
  * showed on its coin before the click (ord's repeatable `--inscription`), in
  * ord's spelling and order, each once (a lockTime-21 reveal is a cat and an

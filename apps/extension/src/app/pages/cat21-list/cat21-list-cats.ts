@@ -5,7 +5,7 @@ interface AccountCat {
   catId: string;
   /**
    * True when the cat sits at the account's ordinals (Taproot) address, the
-   * only address the wallet offers transfer and listing from: the transfer
+   * only address the wallet offers transfer and ask from: the transfer
    * builds the cat input from that address and refuses any other
    * (`cat-not-at-ordinals-address`).
    */

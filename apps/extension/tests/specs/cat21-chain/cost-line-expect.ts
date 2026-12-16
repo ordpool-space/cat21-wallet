@@ -672,7 +672,7 @@ export async function expectCostLine(
 }
 
 /**
- * The line of a listing or an accept: what the person receives in sats and in the
+ * The line of an ask or an accept: what the person receives in sats and in the
  * fixture's dollar price, and no size (they pay nothing).
  */
 export async function expectProceedsLine(
@@ -703,7 +703,7 @@ export async function expectProceedsLine(
 }
 
 /**
- * The Details table of a listing or an accept: the SDK's rows,
+ * The Details table of an ask or an accept: the SDK's rows,
  * `LEDGER_LABELS.price` with the price, then `LEDGER_LABELS.catSatsBack` with
  * the seller coin's sats, each with its fiat value; the
  * numbers on the table's right edge (red when they stop 4 px short), the fiat

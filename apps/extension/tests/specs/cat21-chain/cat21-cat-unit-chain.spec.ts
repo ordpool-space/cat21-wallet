@@ -5,7 +5,7 @@ import * as btc from '@scure/btc-signer';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { KnownOrdinalWalletType, Network, buildCat21BuyOfferPsbt } from 'ordpool-sdk/core';
+import { KnownOrdinalWalletType, Network, buildCat21BidPsbt } from 'ordpool-sdk/core';
 
 import { test } from '../../fixtures/fixtures';
 import {
@@ -36,7 +36,7 @@ import {
  * A cat that has been moved once with nLockTime=21 shares its sat with the
  * bonus cat that move minted (output 0, offset 0). The wallet moves such a
  * coin and names both cats in the dialog before Approve, for a transfer and
- * for an accepted offer. An accept follows ord's `offer accept`: it names every
+ * for an accepted bid. An accept follows ord's `offer accept`: it names every
  * cat on the coin, and naming the cat alone is refused, naming the bonus cat.
  * A coin with a second cat on ANOTHER sat is refused: the dialog names both
  * cats and Approve stays held.
@@ -83,9 +83,9 @@ async function expectCatLineNames(page: Page, labels: string[]) {
 
 /**
  * A cat with its bonus cat on one sat of the wallet's ordinals coin, and a
- * buyer's half-signed offer on that coin at `PRICE_SATS`.
+ * buyer's half-signed bid on that coin at `PRICE_SATS`.
  */
-async function offerOnCatWithBonusCat(page: Page, extensionId: string) {
+async function bidOnCatWithBonusCat(page: Page, extensionId: string) {
   const sellerPaymentAddress = await readReceiveAddress(page, extensionId, 'btc');
   const sellerOrdinalsAddress = await readReceiveAddress(page, extensionId, 'btc-taproot');
   const { firstMintTxid, moveTxid } = catWithBonusCatOnOneSat(sellerOrdinalsAddress);
@@ -107,7 +107,7 @@ async function offerOnCatWithBonusCat(page: Page, extensionId: string) {
   fundAddress(buyerAddress, 0.01);
   await waitElectrsSynced();
   const buyerFunding = await waitForUtxoAt(buyerAddress, 1_000_000);
-  const offer = buildCat21BuyOfferPsbt({
+  const bid = buildCat21BidPsbt({
     walletType: KnownOrdinalWalletType.cat21wallet,
     network: Network.Regtest,
     sellerInput: {
@@ -132,7 +132,7 @@ async function offerOnCatWithBonusCat(page: Page, extensionId: string) {
     priceSats: PRICE_SATS,
     feeSats: FEE_SATS,
   });
-  const psbtTx = btc.Transaction.fromPSBT(offer.psbt);
+  const psbtTx = btc.Transaction.fromPSBT(bid.psbt);
   psbtTx.signIdx(BUYER_PRIV, 1, [btc.SigHash.ALL]);
   return {
     catId,
@@ -141,7 +141,7 @@ async function offerOnCatWithBonusCat(page: Page, extensionId: string) {
     bonusCatNumber,
     moveTxid,
     buyerAddress,
-    offerPsbtBase64: base64.encode(psbtTx.toPSBT()),
+    bidPsbtBase64: base64.encode(psbtTx.toPSBT()),
   };
 }
 
@@ -200,13 +200,13 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     await page.goto(`chrome-extension://${extensionId}/index.html`);
     await onboardingPage.signInWithTestAccount(extensionId);
     await switchToRegtestNetwork(page, extensionId);
-    const deal = await offerOnCatWithBonusCat(page, extensionId);
+    const deal = await bidOnCatWithBonusCat(page, extensionId);
 
     // ord's offer accept: everything on the seller's coin is named. Naming the
     // cat alone leaves its bonus cat unnamed, so the accept is refused.
     const requestId = 'e2e-accept-bonus-cat-unnamed';
     await stashCat21Request(page, requestId, {
-      offerPsbt: deal.offerPsbtBase64,
+      bidPsbt: deal.bidPsbtBase64,
       expectedCatId: deal.catId,
       expectedInscriptionIds: [deal.catId],
       expectedPriceSats: PRICE_SATS,
@@ -214,7 +214,7 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
       mode: 'manual',
     });
     await page.goto(
-      `chrome-extension://${extensionId}/index.html#/cat21-accept-offer-confirm?cat21RequestId=${requestId}`
+      `chrome-extension://${extensionId}/index.html#/cat21-accept-bid-confirm?cat21RequestId=${requestId}`
     );
 
     // The dialog applies the rule execute applies, so the refusal shows before
@@ -234,7 +234,7 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     expect(broadcasts.txids).toHaveLength(0);
   });
 
-  test('accepts an offer on a cat with its bonus cat on one sat when both are named, naming both before Approve', async ({
+  test('accepts a bid on a cat with its bonus cat on one sat when both are named, naming both before Approve', async ({
     context,
     page,
     extensionId,
@@ -245,11 +245,11 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     await page.goto(`chrome-extension://${extensionId}/index.html`);
     await onboardingPage.signInWithTestAccount(extensionId);
     await switchToRegtestNetwork(page, extensionId);
-    const deal = await offerOnCatWithBonusCat(page, extensionId);
+    const deal = await bidOnCatWithBonusCat(page, extensionId);
 
     const requestId = 'e2e-accept-bonus-cat';
     await stashCat21Request(page, requestId, {
-      offerPsbt: deal.offerPsbtBase64,
+      bidPsbt: deal.bidPsbtBase64,
       expectedCatId: deal.catId,
       expectedInscriptionIds: [deal.catId, deal.bonusCatId],
       expectedPriceSats: PRICE_SATS,
@@ -257,7 +257,7 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
       mode: 'manual',
     });
     await page.goto(
-      `chrome-extension://${extensionId}/index.html#/cat21-accept-offer-confirm?cat21RequestId=${requestId}`
+      `chrome-extension://${extensionId}/index.html#/cat21-accept-bid-confirm?cat21RequestId=${requestId}`
     );
 
     await expectCatLineNames(page, [`Cat #${deal.catNumber}`, `Cat #${deal.bonusCatNumber}`]);
@@ -311,7 +311,7 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     expect(broadcasts.txids).toHaveLength(0);
   });
 
-  test('a listing of a coin with a second cat on another sat shows the refusal, Approve held', async ({
+  test('an ask of a coin with a second cat on another sat shows the refusal, Approve held', async ({
     context,
     page,
     extensionId,
@@ -333,23 +333,23 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     const catNumber = await getCatNumber(catId);
     const otherCatNumber = await getCatNumber(otherCatId);
 
-    await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-create-offer`);
-    await page.getByTestId('cat21-create-offer-form').waitFor({ state: 'visible' });
+    await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-create-ask`);
+    await page.getByTestId('cat21-create-ask-form').waitFor({ state: 'visible' });
     await page.locator('input[name="catId"]').fill(catId);
     await page.locator('input[name="priceSats"]').fill('50000');
     await page.locator('input[name="paymentAddress"]').fill(paymentAddress);
-    await page.getByTestId('cat21-create-offer-form-submit').click();
+    await page.getByTestId('cat21-create-ask-form-submit').click();
 
     const refused = page.getByTestId('cat21-cat-unit-refused');
     await expect(refused).toBeVisible();
     await expect(refused).toContainText(`Cat #${catNumber}`);
-    // A listing follows ord's offer rule: the second cat sits away from the
-    // coin's first sat, which no offer may move for now.
+    // An ask follows ord's offer rule: the second cat sits away from the
+    // coin's first sat, which no bid may move for now.
     await expect(refused).toContainText(
       `Cat #${otherCatNumber} does not sit on the first sat of this coin. A coin like this cannot be traded for now.`
     );
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
-    await capture(page, 'cat-unit-listing-refused-two-sats.png');
+    await capture(page, 'cat-unit-ask-refused-two-sats.png');
     expect(broadcasts.txids).toHaveLength(0);
   });
 
@@ -373,15 +373,15 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     await waitForCatsAtOutput(mergeTxid, 0, [catId, otherCatId]);
     const otherCatNumber = await getCatNumber(otherCatId);
 
-    // Agent mode on with the default policy, so the listing runs without a click.
+    // Agent mode on with the default policy, so the ask runs without a click.
     await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-agent-policy`);
     await page.getByTestId('cat21-agent-policy-form').waitFor({ state: 'visible' });
     await page.getByTestId('cat21-agent-policy-save').click();
 
-    const requestId = 'e2e-cat-unit-listing-refused';
+    const requestId = 'e2e-cat-unit-ask-refused';
     const resultPromise = captureCat21Result(context, requestId);
     // Both cats are named, as ord's offer accept asks; the second one sits away
-    // from the coin's first sat, which no offer may move for now.
+    // from the coin's first sat, which no bid may move for now.
     await stashCat21Request(page, requestId, {
       catId,
       expectedInscriptionIds: [catId, otherCatId],
@@ -389,7 +389,7 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
       paymentAddress: newRegtestAddress('bech32'),
       mode: 'autonomous',
     });
-    await openCat21RequestPopup(context, extensionId, 'cat21-create-offer-confirm', requestId);
+    await openCat21RequestPopup(context, extensionId, 'cat21-create-ask-confirm', requestId);
 
     const result = await resultPromise;
     expect(result.ok).toBe(false);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildCreateListingRequest } from './build-create-listing-request';
+import { buildCreateAskRequest } from './build-create-ask-request';
 
 const TXID = 'ab49227cce490e2137872f7d08924187ee4f4bc7e8b3bda7ac63d7bba1d897df';
 const BASE = {
@@ -14,9 +14,9 @@ const BASE = {
   network: 'mainnet' as const,
 };
 
-describe('buildCreateListingRequest', () => {
+describe('buildCreateAskRequest', () => {
   it('assembles the full DTO, carrying the caller-supplied network', () => {
-    expect(buildCreateListingRequest(BASE)).toEqual({
+    expect(buildCreateAskRequest(BASE)).toEqual({
       catNumber: 42,
       cats: [42],
       network: 'mainnet',
@@ -29,30 +29,30 @@ describe('buildCreateListingRequest', () => {
   });
 
   it('passes a non-mainnet network through (regtest E2E against a real backend)', () => {
-    expect(buildCreateListingRequest({ ...BASE, network: 'regtest' }).network).toBe('regtest');
+    expect(buildCreateAskRequest({ ...BASE, network: 'regtest' }).network).toBe('regtest');
   });
 
   it('dedupes + ascending-sorts bundleCatNumbers', () => {
-    const req = buildCreateListingRequest({ ...BASE, bundleCatNumbers: [500, 42, 100, 42] });
+    const req = buildCreateAskRequest({ ...BASE, bundleCatNumbers: [500, 42, 100, 42] });
     expect(req.cats).toEqual([42, 100, 500]);
   });
 
   it('throws when catNumber is not in the bundle', () => {
     expect(() =>
-      buildCreateListingRequest({ ...BASE, catNumber: 7, bundleCatNumbers: [42, 100] })
+      buildCreateAskRequest({ ...BASE, catNumber: 7, bundleCatNumbers: [42, 100] })
     ).toThrow(/not in the bundle/);
   });
 
   it('throws on non-positive askSats', () => {
-    expect(() => buildCreateListingRequest({ ...BASE, askSats: 0 })).toThrow(/askSats/);
+    expect(() => buildCreateAskRequest({ ...BASE, askSats: 0 })).toThrow(/askSats/);
   });
 
   it('throws on malformed txid', () => {
-    expect(() => buildCreateListingRequest({ ...BASE, catTxid: 'nothex' })).toThrow(/catTxid/);
+    expect(() => buildCreateAskRequest({ ...BASE, catTxid: 'nothex' })).toThrow(/catTxid/);
   });
 
   it('accepts catNumber 0: the Genesis Cat is listable', () => {
-    const req = buildCreateListingRequest({ ...BASE, catNumber: 0, bundleCatNumbers: [0] });
+    const req = buildCreateAskRequest({ ...BASE, catNumber: 0, bundleCatNumbers: [0] });
     expect(req.catNumber).toBe(0);
     expect(req.cats).toEqual([0]);
   });

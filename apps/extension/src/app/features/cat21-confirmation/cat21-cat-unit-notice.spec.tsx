@@ -6,7 +6,7 @@ import { Cat21CatUnitNotice } from './cat21-cat-unit-notice';
 
 afterEach(cleanup);
 
-describe('Cat21CatUnitNotice: a refused offer says why before the click', () => {
+describe('Cat21CatUnitNotice: a refused bid says why before the click', () => {
   it('shows the heading, the SDK sentence and every item on the coin', () => {
     render(
       <Cat21CatUnitNotice

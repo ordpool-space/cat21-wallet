@@ -22,7 +22,7 @@ import { catCardHeading, mergeAccountCats } from './cat21-list-cats';
  * account's cats from cat21-ord and surfaces Transfer / List-for-sale
  * action buttons per cat. Buttons deep-link the iter-13d/e form
  * pages with `prefilledCatId` (and `prefilledPaymentAddress` for
- * Create-Offer) in `location.state`.
+ * Create-Ask) in `location.state`.
  *
  * Read-only at this layer: all mutating flows still route through
  * the existing form → confirm → SDK-gate → sign → broadcast pipeline.
@@ -35,7 +35,7 @@ export function Cat21ListPage() {
   const currentAccount = useCurrentAccountId();
   const paymentAddress = useNativeSegwitAccountIndexAddressIndexZero(currentAccount);
   // The ordinals (Taproot) address, where the wallet receives cats and the
-  // only address transfer and listing spend a cat from.
+  // only address transfer and ask spend a cat from.
   const createTaprootPayer = useCurrentAccountTaprootPayer();
   const ordinalsAddress = createTaprootPayer?.({ addressIndex: 0, changeIndex: 0 }).payment.address;
   const cat21OrdClient = getCat21OrdApiClient();
@@ -172,7 +172,7 @@ export function Cat21ListPage() {
                     type="button"
                     data-testid={`cat21-list-list-${catId}`}
                     onClick={() =>
-                      void navigate(RouteUrls.Cat21CreateOffer, {
+                      void navigate(RouteUrls.Cat21CreateAsk, {
                         state: {
                           prefilledCatId: catId,
                           prefilledPaymentAddress: paymentAddress,
@@ -188,7 +188,7 @@ export function Cat21ListPage() {
                   textStyle="caption.01"
                   data-testid={`cat21-list-payment-address-${catId}`}
                 >
-                  At your payment address: no transfer or listing from here.
+                  At your payment address: it can’t be sent or listed from here.
                 </styled.p>
               )}
             </Flex>

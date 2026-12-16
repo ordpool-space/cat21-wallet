@@ -1,11 +1,11 @@
 /**
- * Read + retract a cat's existing Bazaar listing, from the sell form.
+ * Read + retract a cat's existing orderbook ask, from the sell form.
  *
  * The sell form deep-links with a `prefilledCatId`; before the user
  * re-lists, we show whether the cat is ALREADY listed (and for how
  * much) and offer a one-click Unlist. This closes the two obvious
- * trading gaps: double-listing confusion, and "how do I take it
- * down". Consumes `fetchCat21ListingForCat` (public read, no auth)
+ * trading gaps: double-ask confusion, and "how do I take it
+ * down". Consumes `fetchCat21AskForCat` (public read, no auth)
  * and `unlistCat21` (session-authed DELETE).
  *
  * Uses the shared `useCat21SessionSigner` so the unlist DELETE reuses
@@ -16,14 +16,20 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { getCat21OrdApiClient } from '@leather.io/services';
 
-import { fetchCat21ListingForCat, unlistCat21 } from '@app/common/cat21-bazaar/cat21-bazaar-client';
-import { clearCat21Session, getOrCreateCat21Session } from '@app/common/cat21-bazaar/cat21-session';
-import { useCat21SessionSigner } from '@app/common/cat21-bazaar/use-cat21-session-signer';
+import {
+  fetchCat21AskForCat,
+  unlistCat21,
+} from '@app/common/cat21-orderbook/cat21-orderbook-client';
+import {
+  clearCat21Session,
+  getOrCreateCat21Session,
+} from '@app/common/cat21-orderbook/cat21-session';
+import { useCat21SessionSigner } from '@app/common/cat21-orderbook/use-cat21-session-signer';
 
-type Cat21ListingView =
+type Cat21AskView =
   | { step: 'idle' }
   | { step: 'loading' }
-  /** No active listing for this cat. */
+  /** No active ask for this cat. */
   | { step: 'none' }
   /** Cat is listed; catNumber carried for the unlist call. */
   | { step: 'listed'; catNumber: number; askSats: number }
@@ -31,16 +37,16 @@ type Cat21ListingView =
   | { step: 'unlisted' }
   | { step: 'error'; detail: string };
 
-interface UseCat21ListingResult {
-  view: Cat21ListingView;
-  /** Look up the current listing for `catId` (inscription id). */
+interface UseCat21AskResult {
+  view: Cat21AskView;
+  /** Look up the current ask for `catId` (inscription id). */
   refresh(catId: string): void;
-  /** Retract the listing shown in the `listed` state. No-op otherwise. */
+  /** Retract the ask shown in the `listed` state. No-op otherwise. */
   unlist(): void;
 }
 
-function useCat21Listing(): UseCat21ListingResult {
-  const [view, setView] = useState<Cat21ListingView>({ step: 'idle' });
+function useCat21Ask(): UseCat21AskResult {
+  const [view, setView] = useState<Cat21AskView>({ step: 'idle' });
   const { ordinalsAddress, signBip322 } = useCat21SessionSigner();
 
   const refresh = useCallback((catId: string) => {
@@ -52,7 +58,7 @@ function useCat21Listing(): UseCat21ListingResult {
     void (async () => {
       try {
         const catNumber = (await getCat21OrdApiClient().fetchCat21(catId)).number;
-        const res = await fetchCat21ListingForCat({ catNumber });
+        const res = await fetchCat21AskForCat({ catNumber });
         if (!res.ok) {
           setView({ step: 'error', detail: res.error.code });
           return;
@@ -94,9 +100,9 @@ function useCat21Listing(): UseCat21ListingResult {
 }
 
 /** Auto-refresh helper: fire `refresh(catId)` whenever the id changes. */
-export function useCat21ListingFor(catId: string): UseCat21ListingResult {
-  const listing = useCat21Listing();
-  const { refresh } = listing;
+export function useCat21AskFor(catId: string): UseCat21AskResult {
+  const ask = useCat21Ask();
+  const { refresh } = ask;
   useEffect(() => refresh(catId), [catId, refresh]);
-  return listing;
+  return ask;
 }

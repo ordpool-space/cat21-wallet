@@ -3,7 +3,7 @@ import { sva } from 'leather-styles/css';
 /**
  * The cost line and ledger of every cat21 confirm dialog (FORM-CONCEPT "Cost
  * line", "One right edge", "Three sizes"): one recipe, so the cost line of a
- * mint, a transfer and a bid and the proceeds line of a listing and an accept
+ * mint, a transfer and a bid and the proceeds line of an ask and an accept
  * share their sizes, columns and edges.
  *
  * - `line`, `totalRow`: the line and its first row, the total on the left and

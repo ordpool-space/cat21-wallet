@@ -92,7 +92,7 @@ export function resolveSigningMode(args: {
   /**
    * What the service resolved about the action that the intent does not
    * carry (`Cat21ResolvedActionFacts`): transfer's real spend, the
-   * counterparties of accept-offer and buy. Forwarded to the cap gate.
+   * counterparties of accept-bid and buy. Forwarded to the cap gate.
    */
   resolved?: Cat21ResolvedActionFacts;
   /**

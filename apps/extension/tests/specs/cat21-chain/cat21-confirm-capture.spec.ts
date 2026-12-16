@@ -51,8 +51,8 @@ const CAT_ID = '98316dcb21daaa221865208fe0323616ee6dd84e6020b78bc6908e914ac03892
 const ROUTE = {
   mint: '/cat21-mint-confirm',
   transfer: '/cat21-transfer-confirm',
-  createOffer: '/cat21-create-offer-confirm',
-  acceptOffer: '/cat21-accept-offer-confirm',
+  createAsk: '/cat21-create-ask-confirm',
+  acceptBid: '/cat21-accept-bid-confirm',
   buy: '/cat21-buy-confirm',
 } as const;
 
@@ -135,20 +135,20 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
     await shoot('transfer', ROUTE.transfer, { catId: CAT_ID, recipient: taproot, feeRate: 5 });
     await expectConfirmRowFaces(page, { identifiers: ['goes-to'], amounts: ['cat', 'fee-rate'] });
     await expectCatRowNumber(page);
-    await shoot('create-offer', ROUTE.createOffer, {
+    await shoot('create-ask', ROUTE.createAsk, {
       catId: CAT_ID,
       expectedInscriptionIds: [CAT_ID],
       priceSats: PRICE_SATS,
       paymentAddress: taproot,
     });
-    // A listing pays the person: "You receive", no size. (The accept below carries
-    // a placeholder offer, which acceptOffer would refuse, so it has no line;
-    // the accept chain spec checks the line on a real offer.)
+    // An ask pays the person: "You receive", no size. (The accept below carries
+    // a placeholder bid, which acceptBid would refuse, so it has no line;
+    // the accept chain spec checks the line on a real bid.)
     await expectProceedsLine(page, PRICE_SATS, 'List for');
     await expectConfirmRowFaces(page, { identifiers: ['paid-to'], amounts: ['cat', 'price'] });
     await expectCatRowNumber(page);
-    await shoot('accept-offer', ROUTE.acceptOffer, {
-      offerPsbt: 'ab'.repeat(120),
+    await shoot('accept-bid', ROUTE.acceptBid, {
+      bidPsbt: 'ab'.repeat(120),
       expectedCatId: CAT_ID,
       expectedInscriptionIds: [CAT_ID],
       expectedPriceSats: PRICE_SATS,
@@ -172,7 +172,7 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
       amounts: ['cat', 'price', 'fee-rate'],
     });
 
-    // Buy's seller address is a reveal row (offer-derived, non-comparable):
+    // Buy's seller address is a reveal row (bid-derived, non-comparable):
     // truncated by default, full grouped form on "Show full". Capture the
     // revealed state too, so the reviewer sees the address is still fully
     // verifiable on demand. The buy dialog is open from the shot above.

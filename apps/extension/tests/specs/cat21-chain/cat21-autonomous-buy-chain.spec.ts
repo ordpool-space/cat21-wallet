@@ -20,13 +20,13 @@ import {
   waitForBackendBids,
 } from './regtest-harness';
 
-// An autonomous buy is bound by the per-action cap, unlike accept-offer, where
+// An autonomous buy is bound by the per-action cap, unlike accept-bid, where
 // the seller spends nothing. The signer books the buyer's inputs minus the
 // change: the bid, the seller's cat coin (which output 0 pays to the buyer's
 // ordinals address; `mintCatViaRawTx` mints it at 5 000 sats) and the fee. With
 // the bid, that is 7 000 sats before the fee under the default policy's
 // per-action cap (10 000 sats), and the bid stays above the backend's
-// marketplace spam floor (1 000 sats), so the default permissive policy applies
+// orderbook spam floor (1 000 sats), so the default permissive policy applies
 // unchanged. The over-cap rejection is proven separately by
 // cat21-caps-autonomous-rejection.
 const BID_SATS = 2_000;
@@ -41,11 +41,11 @@ function scriptHexFor(address: string): string {
 }
 
 /**
- * CAT-21 PATH-3 AUTONOMOUS BUY — real-button-FREE proof (buyer side of the Bazaar).
+ * CAT-21 PATH-3 AUTONOMOUS BUY — real-button-FREE proof (buyer side of the orderbook).
  *
- * cat21_buy does not broadcast: the wallet builds an ord-style buy-offer PSBT,
+ * cat21_place_bid does not broadcast: the wallet builds an ord-style bid PSBT,
  * signs ONLY its own funding inputs (input 0, the seller's cat, stays unsigned),
- * and POSTs it as a bid to the Bazaar backend. This proves the AUTONOMOUS path
+ * and POSTs it as a bid to the orderbook backend. This proves the AUTONOMOUS path
  * does the same with no human click — the combination the manual buy spec and
  * autonomous-mint spec each leave unproven.
  *
@@ -61,13 +61,13 @@ function scriptHexFor(address: string): string {
  *   2. OWNERSHIP    — the persisted bid points at the seller cat's real on-chain
  *      UTXO (the wallet reconstructed the seller input from cat21-ord).
  *   3. INTENT TRUTH — bidSats / sellerPaymentAddress / network read back from the
- *      REAL backend match; the buy-offer PSBT is present.
+ *      REAL backend match; the bid PSBT is present.
  *
  * Prereqs/run: the regtest stack AND the cat21-indexer backend up (see
- * cat21-buy-chain.spec.ts / cat21-create-offer-chain.spec.ts headers).
+ * cat21-buy-chain.spec.ts / cat21-create-ask-chain.spec.ts headers).
  */
 test.describe('CAT-21 autonomous buy (Path 3 / NMH, regtest chain truth)', () => {
-  test('silent-builds + posts a real bid to the Bazaar backend with NO click', async ({
+  test('silent-builds + posts a real bid to the orderbook backend with NO click', async ({
     context,
     page,
     extensionId,
@@ -106,7 +106,7 @@ test.describe('CAT-21 autonomous buy (Path 3 / NMH, regtest chain truth)', () =>
 
     // Stash an AUTONOMOUS buy intent as the NMH host does; open the confirm route
     // in a fresh popup page for a cold boot. NO click from here: the autoconfirm
-    // resolves the cat, builds + signs the buy-offer, and POSTs the bid.
+    // resolves the cat, builds + signs the bid, and POSTs the bid.
     const requestId = 'e2e-autonomous-buy';
     const resultPromise = captureCat21Result(context, requestId);
     await stashCat21Request(page, requestId, {
@@ -144,7 +144,7 @@ test.describe('CAT-21 autonomous buy (Path 3 / NMH, regtest chain truth)', () =>
     // buyerOrdinalsAddress — but the wallet BOTH builds the output AND reports
     // that field, so a consistent ordinals/payment swap would pass the backend
     // by self-agreement (process distance is not independence). Decode the built
-    // buy-offer PSBT and assert its outputs by destination against addresses read
+    // bid PSBT and assert its outputs by destination against addresses read
     // from the Receive UI, a surface that does not feed the builder:
     //   output 0 = the cat, to the BUYER's ordinals address (the wallet receives it)
     //   output 1 = the payout, to the SELLER's payment address

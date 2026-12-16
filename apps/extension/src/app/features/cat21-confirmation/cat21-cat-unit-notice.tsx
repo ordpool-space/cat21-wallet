@@ -37,7 +37,7 @@ interface Cat21CatUnitNoticeProps {
 /**
  * What sits on the cat UTXO the action moves (`describeCatUnit`): every asset
  * on the cat's sat, each named and linked, or the SDK's sentence for a coin
- * that does not move, with everything on a refused offer's coin named. Shown
+ * that does not move, with everything on a refused bid's coin named. Shown
  * before Approve; Approve waits while the coin is read and stays held on a
  * refusal (`catUnitHoldsApprove`).
  */

@@ -15,7 +15,7 @@ const transfer: DeclaredCat21Intent = {
   intent: { catId: CAT_ID, recipient: ADDRESS, feeRate: 5 },
 };
 const buy: DeclaredCat21Intent = {
-  kind: 'buy',
+  kind: 'place_bid',
   intent: {
     catId: CAT_ID,
     expectedInscriptionIds: [CAT_ID],
@@ -26,9 +26,9 @@ const buy: DeclaredCat21Intent = {
   },
 };
 const accept: DeclaredCat21Intent = {
-  kind: 'accept_offer',
+  kind: 'accept_bid',
   intent: {
-    offerPsbt: 'cHNidP8=',
+    bidPsbt: 'cHNidP8=',
     expectedCatId: CAT_ID,
     expectedInscriptionIds: [CAT_ID],
     expectedPriceSats: 100_000,
@@ -51,9 +51,9 @@ describe('catUnitOutpoint', () => {
     expect(catUnitOutpoint(accept, noLookup)).toBe(`${SELLER_UTXO.txid}:3`);
   });
 
-  it('reads the cat UTXO a listing offers, resolved from cat21-ord', () => {
-    const listing: DeclaredCat21Intent = {
-      kind: 'create_offer',
+  it('reads the cat UTXO an ask offers, resolved from cat21-ord', () => {
+    const ask: DeclaredCat21Intent = {
+      kind: 'create_ask',
       intent: {
         catId: CAT_ID,
         expectedInscriptionIds: [CAT_ID],
@@ -61,7 +61,7 @@ describe('catUnitOutpoint', () => {
         paymentAddress: ADDRESS,
       },
     };
-    expect(catUnitOutpoint(listing, resolves)).toBe(`${RESOLVED.txid}:1`);
+    expect(catUnitOutpoint(ask, resolves)).toBe(`${RESOLVED.txid}:1`);
   });
 
   it('reads nothing for an action that involves no cat UTXO', () => {

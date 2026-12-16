@@ -85,7 +85,7 @@ The client starts the host in MCP mode, for example:
 
 While no wallet answers on the socket (Chrome closed, extension not
 connected), `wallet_status` answers `{ "connected": false, "next": "..." }`;
-`list_cats`, `fee_rates`, `bazaar_listings`, `bazaar_bids`, `cat21_ord_status`
+`list_cats`, `fee_rates`, `orderbook_asks`, `orderbook_bids`, `cat21_ord_status`
 and every mutating tool answer a
 JSON-RPC error that starts "extension not connected". An agent run started with
 `CAT21_REQUIRE_NETWORK` gets the network guard's error instead of either,
@@ -105,19 +105,19 @@ answers each call when it comes:
   cat21-ord is the mainnet indexer on every network.
 - `fee_rates`: `{ fastSatPerVb, normalSatPerVb, slowSatPerVb }` from the
   wallet's fee source.
-- `bazaar_listings({ page? })`: `{ items: [{ catId, catNumber, priceSats,
-  sellerPaymentAddress }], nextPage }`, the Bazaar's open listings, 25 per page.
-- `bazaar_bids({ page? })`: `{ items: [{ bidId, catId, bidSats,
+- `orderbook_asks({ page? })`: `{ items: [{ catId, catNumber, priceSats,
+  sellerPaymentAddress }], nextPage }`, the orderbook's open asks, 25 per page.
+- `orderbook_bids({ page? })`: `{ items: [{ bidId, catId, bidSats,
   buyerOrdinalsAddress }], nextPage }`, the open bids on the account's own
   cats, 10 cats per page. The cat list is read again for each page: after a
   transfer or an accept, start again at page 1.
 - `cat21_ord_status`: forwarded `GET /status` from cat21-ord, the extension's
   answer to this call.
 
-The Bazaar answers carry only checked fields (whole numbers, addresses that
+The orderbook answers carry only checked fields (whole numbers, addresses that
 decode on the wallet's network, ids); a row that fails a check is left out,
-and no free text from the Bazaar reaches the agent. One read tool call has at
-most 4 requests open at once against cat21-ord and the Bazaar, and all read
+and no free text from the orderbook reaches the agent. One read tool call has at
+most 4 requests open at once against cat21-ord and the orderbook, and all read
 tool calls together at most 8, however many an agent starts in parallel. An empty
 `items` with a `nextPage` is not the end; `nextPage` null is.
 
@@ -132,19 +132,20 @@ in the popup for any other call. The agent never touches the keys.
 
 - `cat21_mint(recipient, feeRate, tip?, mode?)`
 - `cat21_transfer(catId, recipient, feeRate, mode?)`
-- `cat21_create_offer(catId, priceSats, paymentAddress, expectedInscriptionIds, mode?)`: `paymentAddress`
+- `cat21_create_ask(catId, priceSats, paymentAddress, expectedInscriptionIds, mode?)`: `paymentAddress`
   must be the wallet's own payment address (`wallet_status`); any other is
-  refused (`intent-invariant-violated`, `listing-payment-address-not-own`)
-- `cat21_accept_offer(offerPsbt, expectedCatId, expectedPriceSats, expectedSellerUtxo, expectedInscriptionIds, mode?)`
-- `cat21_accept_bid(catId, bidSats, expectedInscriptionIds, bidId?, mode?)`: accepts the open Bazaar
-  bid of `bidSats` on the own cat `catId`, the one `bidId` names or else the
-  earliest of that amount; the wallet runs it as `cat21_accept_offer` with the
-  bid's PSBT, so the same checks apply. No matching bid:
-  `intent-shape-invalid`; the cat or the bid could not be read in time:
-  `broadcast-failed` with `bid-read-failed: ...`, nothing signed
-- `cat21_buy(catId, catNumber, bidSats, sellerPaymentAddress, feeRate, expectedInscriptionIds, mode?)`
-- The offer tools (`cat21_create_offer`, `cat21_accept_offer`,
-  `cat21_accept_bid`, `cat21_buy`) take `expectedInscriptionIds`: every cat
+  refused (`intent-invariant-violated`, `ask-payment-address-not-own`)
+- `cat21_accept_bid`, in one of two forms, both run the same accept:
+  - orderbook form `(catId, bidSats, expectedInscriptionIds, bidId?, mode?)`:
+    accepts the open orderbook bid of `bidSats` on the own cat `catId`, the
+    one `bidId` names or else the earliest of that amount, with the bid's
+    PSBT. No matching bid: `intent-shape-invalid`; the cat or the bid could
+    not be read in time: `broadcast-failed` with `bid-read-failed: ...`,
+    nothing signed
+  - pasted form `(bidPsbt, expectedCatId, expectedPriceSats, expectedSellerUtxo, expectedInscriptionIds, mode?)`
+- `cat21_place_bid(catId, catNumber, bidSats, sellerPaymentAddress, feeRate, expectedInscriptionIds, mode?)`
+- The trade tools (`cat21_create_ask`, `cat21_accept_bid`,
+  `cat21_place_bid`) take `expectedInscriptionIds`: every cat
   and ord inscription on the cat's coin, the tool's own cat included, each
   once (ord's repeatable `offer accept --inscription`). A coin that carries
   one not named, misses a named one, carries runes or carries an item away
@@ -156,19 +157,19 @@ The text of each mutating call's answer is the JSON of the whole result, one of:
 - `{ ok: true, value: { kind: 'broadcast', txid, channel, catUtxoAssets? } }`
   (`channel` is always `'mempool'`; `catUtxoAssets` on a transfer and an
   accept: every cat and ord inscription on the coin, which moved with it)
-- `{ ok: true, value: { kind: 'listing', listing: { catId, sellerUtxo, priceSats, paymentAddress } } }`:
-  only for `cat21_create_offer`; no Bitcoin tx is broadcast, the wallet has
-  published the listing to the Bazaar (a listing the Bazaar does not take is
-  a `broadcast-failed` denial with `listing-publish-failed: <reason>`).
+- `{ ok: true, value: { kind: 'ask', ask: { catId, sellerUtxo, priceSats, paymentAddress } } }`:
+  only for `cat21_create_ask`; no Bitcoin tx is broadcast, the wallet has
+  published the ask to the Orderbook (an ask the orderbook does not take is
+  a `broadcast-failed` denial with `ask-publish-failed: <reason>`).
 - `{ ok: true, value: { kind: 'bid', catNumber, bidSats, catTxid, catVout, psbtBase64, catUtxoAssets } }`:
-  only for `cat21_buy`; the buyer-signed buy-offer PSBT posted to the Bazaar
+  only for `cat21_place_bid`; the buyer-signed bid PSBT posted to the orderbook
   as a bid, no broadcast; the seller accepts and broadcasts it.
 - `{ ok: false, value: { reason, detail?, ... } }` where `reason` is one of
   the `Cat21RpcDenyReason` union
   (`apps/extension/src/background/cat21/types.ts`):
   `intent-shape-invalid`, `intent-invariant-violated`, `agent-disabled`,
   `policy-denied`, `transport-not-trusted-for-autonomous`,
-  `inbound-offer-mismatch`, `funding-selection-changed`,
+  `inbound-bid-mismatch`, `funding-selection-changed`,
   `asset-spend-not-permitted`, `cat-utxo-refused`, `result-unknown`,
   `broadcast-failed`. Structured fields ride on the denial so an agent
   decides from data, not from the prose in `detail`: `funding` (a funding

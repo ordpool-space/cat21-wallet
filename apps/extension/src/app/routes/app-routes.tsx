@@ -31,7 +31,7 @@ import { TokenDetails } from '@app/features/token/token-details';
 import { Cat21AgentPolicyWizard } from '@app/pages/cat21-agent-policy-wizard/cat21-agent-policy-wizard';
 import { Cat21BuyPage } from '@app/pages/cat21-buy/cat21-buy-page';
 import { Cat21ConfirmDialogRoute } from '@app/pages/cat21-confirm/cat21-confirm-route';
-import { Cat21CreateOfferPage } from '@app/pages/cat21-create-offer/cat21-create-offer-page';
+import { Cat21CreateAskPage } from '@app/pages/cat21-create-ask/cat21-create-ask-page';
 import { Cat21ListPage } from '@app/pages/cat21-list/cat21-list-page';
 import { Cat21MintPage } from '@app/pages/cat21-mint/cat21-mint-page';
 import { Cat21TransferPage } from '@app/pages/cat21-transfer/cat21-transfer-page';
@@ -290,18 +290,18 @@ function useAppRoutes() {
             }
           />
 
-          {/* Cat21 manual-flow Create-Offer form — iter 13e. Same
+          {/* Cat21 manual-flow Create-Ask form — iter 13e. Same
               per-cat-action deep-link model as Transfer. */}
           <Route
-            path={RouteUrls.Cat21CreateOffer}
+            path={RouteUrls.Cat21CreateAsk}
             element={
               <AccountGate>
-                <Cat21CreateOfferPage />
+                <Cat21CreateAskPage />
               </AccountGate>
             }
           />
 
-          {/* Cat21 manual-flow Buy form — the BUYER side of the Bazaar.
+          {/* Cat21 manual-flow Buy form — the BUYER side of the orderbook.
               Discover a cat by pasted ask-link or by number, set a bid,
               land on Cat21BuyConfirm with the intent in location.state. */}
           <Route
@@ -346,7 +346,7 @@ function useAppRoutes() {
             }
           />
           <Route
-            path={RouteUrls.Cat21CreateOfferConfirm}
+            path={RouteUrls.Cat21CreateAskConfirm}
             element={
               <AccountGate>
                 <Cat21ConfirmDialogRoute />
@@ -354,7 +354,7 @@ function useAppRoutes() {
             }
           />
           <Route
-            path={RouteUrls.Cat21AcceptOfferConfirm}
+            path={RouteUrls.Cat21AcceptBidConfirm}
             element={
               <AccountGate>
                 <Cat21ConfirmDialogRoute />

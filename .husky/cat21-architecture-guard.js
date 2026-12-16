@@ -15,8 +15,7 @@
  * Exit 1 if any check fails. Print the offending file:line so the
  * developer can fix it without grepping.
  */
-
-import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -26,7 +25,7 @@ const SOURCE_EXTS = ['.ts', '.tsx', '.js', '.jsx'];
 const SKIP_DIRS = new Set(['node_modules', 'dist', '.cache', 'RESCUE', '.husky']);
 
 const FORBIDDEN_NAMES = [
-  /cat21_(mint|transfer|create_offer|accept_offer|buy)/,
+  /cat21_(mint|transfer|create_ask|accept_bid|place_bid)/,
   /Cat21RpcService/,
   /cat21-rpc\.service/,
 ];

@@ -11,8 +11,8 @@ import {
   type MintStatus,
   canonicalInscriptionIds,
   expertRequiredCause,
-  readOfferCatUtxo,
-  simulateCreateOffer,
+  readBidCatUtxo,
+  simulateCreateBid,
   simulateMint,
   simulateTransfer,
 } from 'ordpool-sdk/core';
@@ -27,9 +27,9 @@ import {
   walletNetworkToSdkNetwork,
 } from '@background/cat21/cat21-rpc.service';
 import type {
-  Cat21BuyIntent,
   Cat21Intent,
   Cat21MintIntent,
+  Cat21PlaceBidIntent,
   Cat21TransferIntent,
 } from '@background/cat21/types';
 
@@ -37,25 +37,25 @@ import type {
  * The manual pre-approve funding preview for the three actions that spend a
  * funding coin: mint, transfer and buy. Each runs the SDK `simulate*` with the
  * same inputs its execute repeats (`executeMint` / `executeTransfer` /
- * `createOffer`), so the notice and the CTA gate describe exactly what Approve
+ * `createAsk`), so the notice and the CTA gate describe exactly what Approve
  * funds. The resolved coin is returned for the confirm route to pin into that
- * execute. create-offer (a listing) and accept-offer (the buyer funded it) spend
+ * execute. create-ask (an ask) and accept-bid (the buyer funded it) spend
  * no funding coin, so they have no preview.
  *
  * The confirm route hands over only an intent already bound to its declared
  * action (`declaredCat21Intent`), so telling the kinds apart by shape here
- * (`bidSats` → buy, `priceSats` / `offerPsbt` → no funding coin, `catId` →
+ * (`bidSats` → buy, `priceSats` / `bidPsbt` → no funding coin, `catId` →
  * transfer, else mint) agrees with that declaration.
  */
 
 type FundingPreviewIntent =
   | { kind: 'mint'; intent: Cat21MintIntent }
   | { kind: 'transfer'; intent: Cat21TransferIntent }
-  | { kind: 'buy'; intent: Cat21BuyIntent };
+  | { kind: 'place_bid'; intent: Cat21PlaceBidIntent };
 
 function classifyFundingIntent(intent: Cat21Intent): FundingPreviewIntent | null {
-  if ('bidSats' in intent) return { kind: 'buy', intent };
-  if ('priceSats' in intent || 'offerPsbt' in intent) return null;
+  if ('bidSats' in intent) return { kind: 'place_bid', intent };
+  if ('priceSats' in intent || 'bidPsbt' in intent) return null;
   if ('catId' in intent) return { kind: 'transfer', intent };
   return { kind: 'mint', intent };
 }
@@ -135,14 +135,14 @@ function resolveCatOrNull(deps: Cat21RpcDeps, catId: string) {
  * names the bid carries are checked at execute, after the SDK gate has
  * checked their shape; the preview never reads them, so an agent's malformed
  * names reach the gate and its typed reason. The read is the SDK's
- * (`readOfferCatUtxo` without names), so a failed read is refused as unknown
+ * (`readBidCatUtxo` without names), so a failed read is refused as unknown
  * content (`CatUtxoRefusedError`) like any refused coin.
  */
 async function coinNames(
   deps: Cat21RpcDeps,
   cat: { txid: string; vout: number }
 ): Promise<string[]> {
-  const content = await readOfferCatUtxo(
+  const content = await readBidCatUtxo(
     { expectedSellerUtxo: { txid: cat.txid, vout: cat.vout }, expectedInscriptionIds: null },
     deps.catUtxoContent
   );
@@ -194,13 +194,13 @@ async function simulateFundingPreviewOrThrow(
     selectedFundingUtxo: selection,
   };
 
-  if (classified.kind === 'buy') {
+  if (classified.kind === 'place_bid') {
     const buy = classified.intent;
     // The cat lands at the buyer's ordinals address; execute denies without one.
     if (!ctx.ordinalsAddress) return { status: 'not-applicable' };
     const cat = resolveCatOrNull(deps, buy.catId);
     if (cat == null) return { status: 'not-applicable' };
-    const sim = await simulateCreateOffer(
+    const sim = await simulateCreateBid(
       {
         ...common,
         buyerReceiveAddress: ctx.ordinalsAddress,

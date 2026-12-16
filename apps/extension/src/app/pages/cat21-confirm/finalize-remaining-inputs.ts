@@ -3,7 +3,7 @@ import * as btc from '@scure/btc-signer';
 /**
  * Finalise every input that is not already finalised.
  *
- * An ord-acceptable buy-offer arrives with its buyer inputs (1..N) already
+ * An ord-acceptable bid arrives with its buyer inputs (1..N) already
  * finalised (final scriptSig/witness present, per-input partialSig cleared);
  * the seller only signs input 0 at accept time. scure's `Transaction.finalize()`
  * finalises ALL inputs and throws "Not enough partial sign" on the buyer inputs

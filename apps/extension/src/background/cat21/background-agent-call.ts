@@ -15,7 +15,7 @@
  *   4. the account's public values, pinned to that account and network
  *      (`readAccount`, one decryption that hands out public values only), and
  *      the day's spend from the ledger;
- *   5. the cat the intent names, from cat21-ord (transfer, listing, accept,
+ *   5. the cat the intent names, from cat21-ord (transfer, ask, accept,
  *      buy);
  *   6. `Cat21RpcService` on the `mcp-nmh` transport: the SDK gate, the mode
  *      resolver with the caps, the build, then the background signer, which
@@ -35,7 +35,7 @@ import { resolveCatFundingUtxo } from '@app/pages/cat21-confirm/resolve-cat-fund
 
 import { evaluateCat21Caps } from './agent-policy-deps';
 import { type AccountPublic, type ExpectedAccount, SignerError } from './background-signer';
-import { validateBuyOfferPsbtWithSdk } from './builders/validate-buy-offer-psbt';
+import { validateBidPsbtWithSdk } from './builders/validate-bid-psbt';
 import { type Cat21RpcDeps, Cat21RpcService } from './cat21-rpc.service';
 import { storedAgentAccount } from './decode-agent-policy';
 import type { Cat21ActionKind } from './popup-bridge';
@@ -49,8 +49,8 @@ interface AgentCallSigner {
     inputIndexes: 'all' | number[],
     purpose: SignPurpose
   ): ReturnType<Cat21RpcDeps['signSilently']>;
-  signBuyOfferInputs(psbt: Uint8Array, inputIndexes: number[]): Promise<Uint8Array>;
-  signBazaarSessionMessage(message: string): Promise<string>;
+  signBidInputs(psbt: Uint8Array, inputIndexes: number[]): Promise<Uint8Array>;
+  signOrderbookSessionMessage(message: string): Promise<string>;
   confirmPolicy(): Promise<void>;
 }
 
@@ -80,19 +80,17 @@ export interface AgentCallWires {
   broadcaster(network: NetworkConfiguration): Cat21RpcDeps['broadcast'];
   /** The bid post, its session signed by `signBip322`. */
   bidPoster(signBip322: (message: string) => Promise<string>): Cat21RpcDeps['postBid'];
-  /** The listing publish, its Bazaar session signed with the given BIP-322 signer. */
-  listingPublisher(
-    signBip322: (message: string) => Promise<string>
-  ): Cat21RpcDeps['publishListing'];
+  /** The ask publish, its orderbook session signed with the given BIP-322 signer. */
+  askPublisher(signBip322: (message: string) => Promise<string>): Cat21RpcDeps['publishAsk'];
 }
 
 /** The mutating NMH request types and the action each declares. */
 const ACTION_OF_TYPE: Record<string, Cat21ActionKind> = {
   cat21_mint: 'mint',
   cat21_transfer: 'transfer',
-  cat21_create_offer: 'create_offer',
-  cat21_accept_offer: 'accept_offer',
-  cat21_buy: 'buy',
+  cat21_create_ask: 'create_ask',
+  cat21_accept_bid: 'accept_bid',
+  cat21_place_bid: 'place_bid',
 };
 
 function denied(reason: Cat21RpcDenyReason, detail: string): Cat21RpcResult {
@@ -155,10 +153,8 @@ export async function runAutonomousCat21Call(
         );
   const [fingerprint] = expected.accountId.split(':');
 
-  const postBid = wires.bidPoster(message => signer.signBazaarSessionMessage(message));
-  const publishListing = wires.listingPublisher(message =>
-    signer.signBazaarSessionMessage(message)
-  );
+  const postBid = wires.bidPoster(message => signer.signOrderbookSessionMessage(message));
+  const publishAsk = wires.askPublisher(message => signer.signOrderbookSessionMessage(message));
   const deps: Cat21RpcDeps = {
     getAccountContext: () => ({
       paymentAddress: account.paymentAddress,
@@ -196,14 +192,13 @@ export async function runAutonomousCat21Call(
       if ('error' in cat) throw cat.error;
       return resolveCatFundingUtxo(cat.found, networkLabel);
     },
-    // An autonomous listing needs no consent; the service asks for it only
+    // An autonomous ask needs no consent; the service asks for it only
     // in manual mode, which runs in the popup.
-    confirmListingPublication: () =>
-      Promise.reject(new Error('manual confirmation runs in the popup')),
-    validateBuyOfferPsbt: args => validateBuyOfferPsbtWithSdk(args),
+    confirmAskPublication: () => Promise.reject(new Error('manual confirmation runs in the popup')),
+    validateBidPsbt: args => validateBidPsbtWithSdk(args),
     signWithConfirmation: () => Promise.reject(new Error('manual signing runs in the popup')),
     signSilently: (psbt, inputIndexes, purpose) => signer.signSilently(psbt, inputIndexes, purpose),
-    signBuyOfferInputs: (psbt, inputIndexes) => signer.signBuyOfferInputs(psbt, inputIndexes),
+    signBidInputs: (psbt, inputIndexes) => signer.signBidInputs(psbt, inputIndexes),
     // The signed bid leaves only while the policy still holds: agent mode
     // switched off or the policy changed after the signature posts nothing
     // (the booking stays).
@@ -211,10 +206,10 @@ export async function runAutonomousCat21Call(
       await signer.confirmPolicy();
       await postBid(bid);
     },
-    // A listing leaves only while the policy still holds, like a bid.
-    publishListing: async listing => {
+    // An ask leaves only while the policy still holds, like a bid.
+    publishAsk: async ask => {
       await signer.confirmPolicy();
-      await publishListing(listing);
+      await publishAsk(ask);
     },
     broadcast: wires.broadcaster(stored.networkConfiguration),
   };
@@ -225,12 +220,12 @@ export async function runAutonomousCat21Call(
       return service.mint(declared.intent, 'mcp-nmh');
     case 'transfer':
       return service.transfer(declared.intent, 'mcp-nmh');
-    case 'create_offer':
-      return service.createOffer(declared.intent, 'mcp-nmh');
-    case 'accept_offer':
-      return service.acceptOffer(declared.intent, 'mcp-nmh');
-    case 'buy':
-      return service.buy(declared.intent, 'mcp-nmh');
+    case 'create_ask':
+      return service.createAsk(declared.intent, 'mcp-nmh');
+    case 'accept_bid':
+      return service.acceptBid(declared.intent, 'mcp-nmh');
+    case 'place_bid':
+      return service.placeBid(declared.intent, 'mcp-nmh');
     default: {
       const exhaustive: never = declared;
       return exhaustive;

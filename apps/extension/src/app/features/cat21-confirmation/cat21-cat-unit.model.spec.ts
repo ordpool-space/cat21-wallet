@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   type CatUnitState,
-  type OfferNames,
+  type TradeNames,
   catUnitHoldsApprove,
   describeCatUnit,
   readCatUnit,
@@ -136,7 +136,7 @@ describe('describeCatUnit / catUnitHoldsApprove', () => {
   });
 });
 
-describe('readCatUnit for an offer: ord’s offer rule before the click', () => {
+describe('readCatUnit for a bid: ord’s bid rule before the click', () => {
   const onlyTheCat: CatUtxoContent = {
     indexed: true,
     assets: [{ kind: 'cat', id: CAT_ID, number: 12, satpoint: CAT_SATPOINT, sat: 1_000 }],
@@ -152,27 +152,27 @@ describe('readCatUnit for an offer: ord’s offer rule before the click', () => 
     runeNames: [],
     runeBalances: null,
   };
-  const listing: OfferNames = { source: 'coin', chosenCatId: CAT_ID };
+  const ask: TradeNames = { source: 'coin', chosenCatId: CAT_ID };
 
   it('a coin with only the chosen cat moves, so Approve is not held', async () => {
-    const state = await readCatUnit(portOf(onlyTheCat), OUTPOINT, listing);
+    const state = await readCatUnit(portOf(onlyTheCat), OUTPOINT, ask);
     expect(state).toEqual({ status: 'movable', outpoint: OUTPOINT, assets: onlyTheCat.assets });
     expect(catUnitHoldsApprove(state)).toBe(false);
   });
 
-  it('the popup’s own listing of a coin with a bonus cat on the cat’s sat moves, naming both', async () => {
-    const state = await readCatUnit(portOf(catAndBonusCat), OUTPOINT, listing);
+  it('the popup’s own ask of a coin with a bonus cat on the cat’s sat moves, naming both', async () => {
+    const state = await readCatUnit(portOf(catAndBonusCat), OUTPOINT, ask);
     expect(state).toEqual({ status: 'movable', outpoint: OUTPOINT, assets: catAndBonusCat.assets });
   });
 
   it('gate: a cat away from the coin’s first sat holds Approve', async () => {
-    const state = await readCatUnit(portOf(catAwayFromFirstSat), OUTPOINT, listing);
-    expect(state).toMatchObject({ status: 'refused', rule: 'offer', reason: 'offset-not-zero' });
+    const state = await readCatUnit(portOf(catAwayFromFirstSat), OUTPOINT, ask);
+    expect(state).toMatchObject({ status: 'refused', rule: 'bid', reason: 'offset-not-zero' });
     expect(catUnitHoldsApprove(state)).toBe(true);
   });
 
   it('reason: the notice says which cat sits away from the first sat and names everything on the coin', async () => {
-    const state = await readCatUnit(portOf(catAwayFromFirstSat), OUTPOINT, listing);
+    const state = await readCatUnit(portOf(catAwayFromFirstSat), OUTPOINT, ask);
     expect(describeCatUnit(state, linkFor)).toEqual({
       kind: 'refused',
       title: 'This coin can’t be traded',
@@ -212,7 +212,7 @@ describe('readCatUnit for an offer: ord’s offer rule before the click', () => 
     });
     expect(state).toEqual({
       status: 'refused',
-      rule: 'offer',
+      rule: 'bid',
       outpoint: OUTPOINT,
       reason: 'names-invalid',
       message: 'This request is not well formed, so it was not carried out. Start it again.',

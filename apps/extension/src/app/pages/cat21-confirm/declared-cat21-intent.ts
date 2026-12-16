@@ -1,10 +1,10 @@
 import type { Cat21ActionKind } from '@background/cat21/popup-bridge';
 import type {
-  Cat21AcceptOfferIntent,
-  Cat21BuyIntent,
-  Cat21CreateOfferIntent,
+  Cat21AcceptBidIntent,
+  Cat21CreateAskIntent,
   Cat21Intent,
   Cat21MintIntent,
+  Cat21PlaceBidIntent,
   Cat21TransferIntent,
 } from '@background/cat21/types';
 
@@ -12,9 +12,9 @@ import type {
 export type DeclaredCat21Intent =
   | { kind: 'mint'; intent: Cat21MintIntent }
   | { kind: 'transfer'; intent: Cat21TransferIntent }
-  | { kind: 'create_offer'; intent: Cat21CreateOfferIntent }
-  | { kind: 'accept_offer'; intent: Cat21AcceptOfferIntent }
-  | { kind: 'buy'; intent: Cat21BuyIntent };
+  | { kind: 'create_ask'; intent: Cat21CreateAskIntent }
+  | { kind: 'accept_bid'; intent: Cat21AcceptBidIntent }
+  | { kind: 'place_bid'; intent: Cat21PlaceBidIntent };
 
 /**
  * Bind a payload to the action its confirmation route declared, or `null` when
@@ -39,7 +39,7 @@ export function declaredCat21Intent(
         !('catId' in intent) &&
         !('priceSats' in intent) &&
         !('bidSats' in intent) &&
-        !('offerPsbt' in intent)
+        !('bidPsbt' in intent)
       ) {
         return { kind, intent };
       }
@@ -50,24 +50,24 @@ export function declaredCat21Intent(
         'recipient' in intent &&
         !('priceSats' in intent) &&
         !('bidSats' in intent) &&
-        !('offerPsbt' in intent)
+        !('bidPsbt' in intent)
       ) {
         return { kind, intent };
       }
       return null;
-    case 'create_offer':
+    case 'create_ask':
       if (
         'priceSats' in intent &&
         !('recipient' in intent) &&
         !('bidSats' in intent) &&
-        !('offerPsbt' in intent)
+        !('bidPsbt' in intent)
       ) {
         return { kind, intent };
       }
       return null;
-    case 'accept_offer':
+    case 'accept_bid':
       if (
-        'offerPsbt' in intent &&
+        'bidPsbt' in intent &&
         !('catId' in intent) &&
         !('recipient' in intent) &&
         !('priceSats' in intent) &&
@@ -76,12 +76,12 @@ export function declaredCat21Intent(
         return { kind, intent };
       }
       return null;
-    case 'buy':
+    case 'place_bid':
       if (
         'bidSats' in intent &&
         !('recipient' in intent) &&
         !('priceSats' in intent) &&
-        !('offerPsbt' in intent)
+        !('bidPsbt' in intent)
       ) {
         return { kind, intent };
       }

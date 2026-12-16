@@ -64,7 +64,7 @@ describe('validateAndCoerceBuyForm', () => {
     };
   }
 
-  it('coerces a valid form into a Cat21BuyIntent', () => {
+  it('coerces a valid form into a Cat21PlaceBidIntent', () => {
     const result = validateAndCoerceBuyForm(args());
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error('expected ok');

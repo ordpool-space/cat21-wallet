@@ -1,5 +1,5 @@
 /**
- * Session-token acquisition + caching for Bazaar mutations.
+ * Session-token acquisition + caching for Orderbook mutations.
  *
  * A session token is a BIP-322 signature (ordinals / taproot key)
  * over the SDK's canonical message:
@@ -24,7 +24,7 @@ import {
   checkSessionValidity,
 } from 'ordpool-sdk/core';
 
-import { CachedCat21Session, Cat21SessionHeaders } from './cat21-bazaar.types';
+import { CachedCat21Session, Cat21SessionHeaders } from './cat21-orderbook.types';
 
 /**
  * Discard a cached token with less than this much validity left:

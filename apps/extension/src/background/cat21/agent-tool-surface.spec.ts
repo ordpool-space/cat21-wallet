@@ -15,14 +15,16 @@ describe('read tools', () => {
   );
   it.todo('wallet_status reports regtest as regtest');
   it.todo('list_cats lists the cats of the active account');
-  it.todo('list_cats names catId, catNumber, outpoint, value and the listing price of each cat');
+  it.todo('list_cats names catId, catNumber, outpoint, value and the ask price of each cat');
   it.todo('fee_rates answers fast, normal and slow sat/vB from the wallet fee source');
-  it.todo('bazaar_listings returns only numbers, checked addresses and ids, no free text');
+  it.todo('orderbook_asks returns only numbers, checked addresses and ids, no free text');
   it.todo(
-    'bazaar_bids returns only bids on the account own cats, as numbers, checked addresses and ids'
+    'orderbook_bids returns only bids on the account own cats, as numbers, checked addresses and ids'
   );
-  it.todo('bazaar_listings and bazaar_bids page through results with nextPage');
-  it.todo('bazaar reads use the fixed Bazaar endpoint of the active network, from the extension');
+  it.todo('orderbook_asks and orderbook_bids page through results with nextPage');
+  it.todo(
+    'orderbook reads use the fixed Orderbook endpoint of the active network, from the extension'
+  );
   it.todo('amounts carry their dollar value while a live price is available');
   it.todo('every error text of an agent tool names the fix');
 });
@@ -31,11 +33,11 @@ describe('mutating tools', () => {
   it.todo(
     'cat21_mint defaults recipient to the account ordinals address and feeRate to the normal rate'
   );
-  it.todo('cat21_create_offer publishes the listing to the Bazaar in autonomous mode');
-  it.todo('cat21_create_offer publishes the listing to the Bazaar in manual mode over MCP');
-  it.todo('the Bazaar session message is built by the wallet in its fixed format');
+  it.todo('cat21_create_ask publishes the ask to the orderbook in autonomous mode');
+  it.todo('cat21_create_ask publishes the ask to the orderbook in manual mode over MCP');
+  it.todo('the orderbook session message is built by the wallet in its fixed format');
   it.todo(
-    'cat21_buy reads catNumber and sellerPaymentAddress from the listing when they are omitted'
+    'cat21_place_bid reads catNumber and sellerPaymentAddress from the ask when they are omitted'
   );
   it.todo('an omitted mode over MCP means autonomous while agent mode is active');
   it.todo(
@@ -47,7 +49,7 @@ describe('mutating tools', () => {
 
 describe('cat21_accept_bid', () => {
   it.todo(
-    'accepts a matching bid through the accept_offer validation with expected fields from the own cat'
+    'accepts a matching bid through the accept_bid validation with expected fields from the own cat'
   );
   it.todo('signs only the cat input, with SIGHASH_ALL, never a payment input of the wallet');
   it.todo('sends the cat only to the buyer and the price only to the own payment address');

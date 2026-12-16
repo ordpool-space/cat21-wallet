@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Cat21CreateOfferIntent } from '../types';
-import { BuildListingArgs, buildListing } from './listing-builder';
+import type { Cat21CreateAskIntent } from '../types';
+import { BuildAskArgs, buildAsk } from './ask-builder';
 
 const VALID_CAT_ID = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdefi0';
 const MAINNET_ADDR = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
 
-function validatedIntent(overrides: Partial<Cat21CreateOfferIntent> = {}): Cat21CreateOfferIntent {
+function validatedIntent(overrides: Partial<Cat21CreateAskIntent> = {}): Cat21CreateAskIntent {
   return {
     catId: VALID_CAT_ID,
     expectedInscriptionIds: [VALID_CAT_ID],
@@ -16,7 +16,7 @@ function validatedIntent(overrides: Partial<Cat21CreateOfferIntent> = {}): Cat21
   };
 }
 
-function makeArgs(overrides: Partial<BuildListingArgs> = {}): BuildListingArgs {
+function makeArgs(overrides: Partial<BuildAskArgs> = {}): BuildAskArgs {
   return {
     intent: validatedIntent(),
     sellerUtxo: {
@@ -27,10 +27,10 @@ function makeArgs(overrides: Partial<BuildListingArgs> = {}): BuildListingArgs {
   };
 }
 
-describe('buildListing', () => {
-  it('emits a listing with all four fields', () => {
-    const listing = buildListing(makeArgs());
-    expect(listing).toMatchObject({
+describe('buildAsk', () => {
+  it('emits an ask with all four fields', () => {
+    const ask = buildAsk(makeArgs());
+    expect(ask).toMatchObject({
       catId: expect.any(String),
       sellerUtxo: { txid: expect.any(String), vout: expect.any(Number) },
       priceSats: expect.any(Number),
@@ -39,30 +39,30 @@ describe('buildListing', () => {
   });
 
   it('preserves the catId verbatim from the validated intent', () => {
-    const listing = buildListing(makeArgs());
-    expect(listing.catId).toBe(VALID_CAT_ID);
+    const ask = buildAsk(makeArgs());
+    expect(ask.catId).toBe(VALID_CAT_ID);
   });
 
   it('preserves the sellerUtxo verbatim from the caller-supplied lookup', () => {
     const args = makeArgs();
-    const listing = buildListing(args);
-    expect(listing.sellerUtxo.txid).toBe(args.sellerUtxo.txid);
-    expect(listing.sellerUtxo.vout).toBe(args.sellerUtxo.vout);
+    const ask = buildAsk(args);
+    expect(ask.sellerUtxo.txid).toBe(args.sellerUtxo.txid);
+    expect(ask.sellerUtxo.vout).toBe(args.sellerUtxo.vout);
   });
 
   it('preserves priceSats verbatim from the validated intent', () => {
-    const listing = buildListing(makeArgs({ intent: validatedIntent({ priceSats: 21_000_000 }) }));
-    expect(listing.priceSats).toBe(21_000_000);
+    const ask = buildAsk(makeArgs({ intent: validatedIntent({ priceSats: 21_000_000 }) }));
+    expect(ask.priceSats).toBe(21_000_000);
   });
 
   it('preserves paymentAddress verbatim from the validated intent', () => {
-    const listing = buildListing(makeArgs());
-    expect(listing.paymentAddress).toBe(MAINNET_ADDR);
+    const ask = buildAsk(makeArgs());
+    expect(ask.paymentAddress).toBe(MAINNET_ADDR);
   });
 
   it('returns a fresh sellerUtxo object (no shared reference with the input)', () => {
     const args = makeArgs();
-    const listing = buildListing(args);
-    expect(listing.sellerUtxo).not.toBe(args.sellerUtxo);
+    const ask = buildAsk(args);
+    expect(ask.sellerUtxo).not.toBe(args.sellerUtxo);
   });
 });

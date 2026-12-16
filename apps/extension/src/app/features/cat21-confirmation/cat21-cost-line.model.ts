@@ -9,7 +9,7 @@ import {
 
 import type { Money } from '@leather.io/models';
 
-import type { AcceptOfferProceeds } from '@background/cat21/cat21-rpc.service';
+import type { AcceptBidProceeds } from '@background/cat21/cat21-rpc.service';
 import type { Cat21Intent } from '@background/cat21/types';
 
 import { type FundingPreviewState, truncateMiddle } from './cat21-funding-notice.model';
@@ -57,7 +57,7 @@ export interface CostLineModel {
 /**
  * The cost line for a preview, or null while there is none to show: no
  * simulated transaction (still checking, nothing covers, the coin list must be
- * used first), or an action that funds nothing (a listing, an accept).
+ * used first), or an action that funds nothing (an ask, an accept).
  *
  * Every number is the SDK simulation's or derived from it. What the person
  * pays is what leaves the funding coin, its value less the change; the parts
@@ -227,7 +227,7 @@ function proceedsRowTestId(label: string, index: number): string {
 }
 
 /**
- * The Details table of a listing or an accept: the SDK's rows, the price and
+ * The Details table of an ask or an accept: the SDK's rows, the price and
  * then the cat's sats that come back with it (`back`, not part of the total).
  */
 export function proceedsLedger(
@@ -262,23 +262,23 @@ export function formatCostAmount(sats: number, fiat: string | null): string {
 
 /**
  * The line of a dialog in which the person pays nothing and is paid, a
- * listing or an accept: the SDK's `buildProceedsLedger`, so the wallet shows
+ * ask or an accept: the SDK's `buildProceedsLedger`, so the wallet shows
  * the same total and rows as cat21.space. No size: the buyer builds and pays
  * for the transaction.
  */
 export type ProceedsLineModel = ProceedsLedger;
 
 /**
- * A listing: the price set, and the cat's own coin as the seller input of the
- * sale (`catValueSats`, the value the listing is built on); no line while
- * that value is unknown. An accept: the offer as validated, its seller input
- * read from the offer itself; no line while unknown or when the offer would be
+ * An ask: the price set, and the cat's own coin as the seller input of the
+ * sale (`catValueSats`, the value the ask is built on); no line while
+ * that value is unknown. An accept: the bid as validated, its seller input
+ * read from the bid itself; no line while unknown or when the bid would be
  * refused.
  */
 export function describeProceedsLine(
   intent: Cat21Intent | undefined,
   catValueSats: number | null,
-  acceptOffer: AcceptOfferProceeds | null
+  acceptBid: AcceptBidProceeds | null
 ): ProceedsLineModel | null {
   if (intent == null) return null;
   if ('priceSats' in intent) {
@@ -290,7 +290,7 @@ export function describeProceedsLine(
         });
   }
   if ('expectedPriceSats' in intent) {
-    return acceptOffer == null ? null : buildProceedsLedger(acceptOffer);
+    return acceptBid == null ? null : buildProceedsLedger(acceptBid);
   }
   return null;
 }
@@ -298,7 +298,7 @@ export function describeProceedsLine(
 /**
  * The approve button's label with the action and its amount (FORM-CONCEPT):
  * what the person pays for a mint, a transfer and a bid, what they receive for
- * a listing and an accept. Null while that amount is not known yet; the button
+ * an ask and an accept. Null while that amount is not known yet; the button
  * then keeps its plain label.
  */
 export function approveLabelWithAmount(

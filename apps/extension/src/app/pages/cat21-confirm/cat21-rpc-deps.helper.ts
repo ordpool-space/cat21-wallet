@@ -57,7 +57,7 @@ export function toNetworkLabel(mode: string): 'mainnet' | 'testnet' | 'regtest' 
 }
 
 /**
- * Map the wallet's network label to the Bazaar bid DTO's network enum.
+ * Map the wallet's network label to the orderbook bid DTO's network enum.
  * Production is 'mainnet'; the E2E chain-truth suite drives 'regtest'. Any other
  * non-mainnet label collapses to 'testnet3'.
  */
@@ -67,12 +67,12 @@ export function toBidNetwork(net: string): 'mainnet' | 'testnet3' | 'regtest' {
   return 'testnet3';
 }
 
-type SdkGateOperationKind = 'mint' | 'transfer' | 'create_offer' | 'accept_offer';
+type SdkGateOperationKind = 'mint' | 'transfer' | 'create_ask' | 'accept_bid';
 
 /**
  * Translate the agent-policy's `cat21_*` operation kinds to the bare names the
  * SDK structural gate's `Cat21OperationGateConfig.allowedOperations` uses
- * (`'mint' | 'transfer' | 'create_offer' | 'accept_offer'`). The two layers of
+ * (`'mint' | 'transfer' | 'create_ask' | 'accept_bid'`). The two layers of
  * the SDK chose different conventions; this is the single seam where the prefix
  * is stripped.
  *

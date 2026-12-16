@@ -28,8 +28,8 @@ describe('Cat21Dispatcher', () => {
     const service = {
       mint: vi.fn(() => Promise.resolve(okResult)),
       transfer: vi.fn(),
-      createOffer: vi.fn(),
-      acceptOffer: vi.fn(),
+      createAsk: vi.fn(),
+      acceptBid: vi.fn(),
     };
     const dispatcher = new Cat21Dispatcher(service as never);
     const reply = await dispatcher.handle(makeMintMessage(), 'mcp-nmh');
@@ -43,8 +43,8 @@ describe('Cat21Dispatcher', () => {
 
   it.each([
     ['cat21_transfer', 'transfer'],
-    ['cat21_create_offer', 'createOffer'],
-    ['cat21_accept_offer', 'acceptOffer'],
+    ['cat21_create_ask', 'createAsk'],
+    ['cat21_accept_bid', 'acceptBid'],
   ] as const)('routes %s to service.%s', async (msgType, methodName) => {
     const okResult: Cat21RpcResult = {
       ok: true,
@@ -53,8 +53,8 @@ describe('Cat21Dispatcher', () => {
     const service = {
       mint: vi.fn(),
       transfer: vi.fn(() => Promise.resolve(okResult)),
-      createOffer: vi.fn(() => Promise.resolve(okResult)),
-      acceptOffer: vi.fn(() => Promise.resolve(okResult)),
+      createAsk: vi.fn(() => Promise.resolve(okResult)),
+      acceptBid: vi.fn(() => Promise.resolve(okResult)),
     };
     const dispatcher = new Cat21Dispatcher(service as never);
     const reply = await dispatcher.handle(
@@ -67,7 +67,7 @@ describe('Cat21Dispatcher', () => {
           feeRate: 5,
           priceSats: 100_000,
           paymentAddress: 'bc1qfoo',
-          offerPsbt: 'deadbeef',
+          bidPsbt: 'deadbeef',
           expectedCatId: VALID_CAT_ID,
           expectedPriceSats: 100_000,
           expectedSellerUtxo: { txid: VALID_TXID, vout: 0 },
@@ -89,8 +89,8 @@ describe('Cat21Dispatcher', () => {
         } as Cat21RpcResult)
       ),
       transfer: vi.fn(),
-      createOffer: vi.fn(),
-      acceptOffer: vi.fn(),
+      createAsk: vi.fn(),
+      acceptBid: vi.fn(),
     };
     const dispatcher = new Cat21Dispatcher(service as never);
     await dispatcher.handle(makeMintMessage(), 'popup');

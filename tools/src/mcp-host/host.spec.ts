@@ -115,6 +115,25 @@ describe('MCP host request handler', () => {
     expect(res.error?.message).toContain('unknown tool');
   });
 
+  // Names outside the tool surface reach nothing, the trading words of
+  // other markets included: no alias for offer, listing, buy or bazaar.
+  it.each([
+    'cat21_create_offer',
+    'cat21_accept_offer',
+    'cat21_buy',
+    'bazaar_listings',
+    'bazaar_bids',
+  ])('rejects the old tool name %s as unknown', async name => {
+    const res = await handleMcpRequest({
+      jsonrpc: '2.0',
+      id: 7,
+      method: 'tools/call',
+      params: { name },
+    });
+    expect(res.error?.code).toBe(-32601);
+    expect(res.error?.message).toBe(`unknown tool ${name}`);
+  });
+
   it('lists every cat21_* mutating tool in the tool surface', async () => {
     const res = await handleMcpRequest({ jsonrpc: '2.0', id: 100, method: 'tools/list' });
     const names = (res.result?.tools as { name: string }[]).map(t => t.name);
@@ -532,13 +551,13 @@ describe('MCP host request handler', () => {
         jsonrpc: '2.0',
         id: 'epipe-buy',
         method: 'tools/call',
-        params: { name: 'cat21_buy', arguments: { mode: 'autonomous' } },
+        params: { name: 'cat21_place_bid', arguments: { mode: 'autonomous' } },
       });
       await Promise.resolve();
       process.stdout.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
       const parsed = JSON.parse((await inFlight).result?.content?.[0]?.text);
       expect(parsed.value.reason).toBe('result-unknown');
-      expect(parsed.value.detail).toContain('cat21_buy: the connection closed');
+      expect(parsed.value.detail).toContain('cat21_place_bid: the connection closed');
       expect(stderr).toHaveBeenCalledWith(
         expect.stringContaining('stdout error: Error: write EPIPE')
       );
@@ -556,13 +575,13 @@ describe('MCP host request handler', () => {
         jsonrpc: '2.0',
         id: 'close-accept',
         method: 'tools/call',
-        params: { name: 'cat21_accept_offer', arguments: { mode: 'autonomous' } },
+        params: { name: 'cat21_accept_bid', arguments: { mode: 'autonomous' } },
       });
       await Promise.resolve();
       process.stdin.emit('close');
       const parsed = JSON.parse((await inFlight).result?.content?.[0]?.text);
       expect(parsed.value.reason).toBe('result-unknown');
-      expect(parsed.value.detail).toContain('cat21_accept_offer: the connection closed');
+      expect(parsed.value.detail).toContain('cat21_accept_bid: the connection closed');
     } finally {
       write.mockRestore();
     }
@@ -612,8 +631,8 @@ describe('MCP host request handler', () => {
         id: 'oversize-accept',
         method: 'tools/call',
         params: {
-          name: 'cat21_accept_offer',
-          arguments: { offerPsbt: 'a'.repeat(NMH_MAX_MESSAGE_BYTES), mode: 'autonomous' },
+          name: 'cat21_accept_bid',
+          arguments: { bidPsbt: 'a'.repeat(NMH_MAX_MESSAGE_BYTES), mode: 'autonomous' },
         },
       });
       const parsed = JSON.parse(res.result?.content?.[0]?.text);

@@ -63,12 +63,12 @@ import type { Cat21Transport } from '@background/cat21/mode-resolver';
 import { cat21ActionForRoute, clearCat21Request } from '@background/cat21/popup-bridge';
 import type { Cat21Intent, Cat21RpcBidSuccess, Cat21RpcResult } from '@background/cat21/types';
 
-import { usePublishToBazaar } from '../cat21-create-offer/use-publish-to-bazaar';
+import { usePublishToOrderbook } from '../cat21-create-ask/use-publish-to-orderbook';
 import { mayAutoConfirm } from './auto-confirm-gate';
-import { Cat21BazaarPublishStatus } from './cat21-bazaar-publish-status';
+import { Cat21OrderbookPublishStatus } from './cat21-orderbook-publish-status';
 import { type DeclaredCat21Intent, declaredCat21Intent } from './declared-cat21-intent';
 import { extractCatIdHint } from './extract-cat-id-hint';
-import { offerNamesFor } from './offer-names';
+import { tradeNamesFor } from './trade-names';
 import { useCat21CatUnit } from './use-cat21-cat-unit';
 import { useCat21FundingPreview } from './use-cat21-funding-preview';
 import { useCat21RequestFromUrl } from './use-cat21-request-from-url';
@@ -78,7 +78,7 @@ import { withShownCoinNames } from './with-shown-coin-names';
 
 /**
  * Generic container for the five Cat21 confirmation popups
- * (mint / transfer / create-offer / accept-offer / buy). The five routes
+ * (mint / transfer / create-ask / accept-bid / buy). The five routes
  * registered in `app-routes.tsx` all point at this single component, and
  * the route itself declares the action (`cat21ActionForRoute`). The payload
  * is bound to that action only when it has the action's shape
@@ -123,8 +123,8 @@ function Cat21ConfirmRoute() {
   // The transaction may have gone out: Approve stays held in this dialog, a
   // coin pick does not release it (outcomeHoldsApprove).
   const [outcomeUnknown, setOutcomeUnknown] = useState(false);
-  // Set on a successful `cat21_buy` (Path 2). The service already POSTed
-  // the bid to the Bazaar; this renders the "bid posted" acknowledgement
+  // Set on a successful `cat21_place_bid` (Path 2). The service already POSTed
+  // the bid to the orderbook; this renders the "bid posted" acknowledgement
   // instead of silently navigating away.
   const [bidPosted, setBidPosted] = useState<Cat21RpcBidSuccess | null>(null);
   // Guard against `useEffect` firing the auto-confirm twice in
@@ -186,31 +186,31 @@ function Cat21ConfirmRoute() {
   const intent = declared?.intent;
 
   // catId for the deps' cat21-ord pre-fetch (used by `resolveCatUtxo`).
-  // Transfer/createOffer carry it as `catId`; acceptOffer as `expectedCatId`;
+  // Transfer/createAsk carry it as `catId`; acceptBid as `expectedCatId`;
   // mint has none. The hook treats `undefined` as "no cat to look up".
   const catIdHint = extractCatIdHint(intent);
   const deps = useCat21RpcDeps(catIdHint);
-  const bazaar = usePublishToBazaar();
+  const orderbook = usePublishToOrderbook();
 
   // Path-3 funding gate. mint/transfer/buy read the native-segwit spendable set
   // during their funding pick; `useCurrentNativeSegwitUtxos` reports `isLoading`
   // (state !== 'success') until its first fetch lands. On a fresh popup boot
   // that query is still loading, so the single-shot autoconfirm must WAIT for it
   // instead of firing on the still-empty set and false-rejecting a fundable
-  // action as "insufficient funds". createOffer + acceptOffer take no funding,
+  // action as "insufficient funds". createAsk + acceptBid take no funding,
   // so they are not gated on it. (Same React-Query cache key as the deps hook;
   // this second call dedupes, no extra fetch.) The dialog reads the set fresh
   // when it opens and counts as loading until that read is in
   // (`useFreshFundingUtxos`), so it never funds from a set cached before the
   // account's last broadcast.
   const fundingUtxos = useFreshFundingUtxos();
-  // What an inbound offer pays and the seller input it pays back, as
-  // acceptOffer validates it (null for every other action, or an offer it
+  // What an inbound bid pays and the seller input it pays back, as
+  // acceptBid validates it (null for every other action, or an offer it
   // would refuse).
-  const acceptOfferProceeds = useMemo(
+  const acceptBidProceeds = useMemo(
     () =>
       intent != null && 'expectedPriceSats' in intent
-        ? new Cat21RpcService(deps).acceptOfferProceeds(intent)
+        ? new Cat21RpcService(deps).acceptBidProceeds(intent)
         : null,
     [intent, deps]
   );
@@ -221,10 +221,10 @@ function Cat21ConfirmRoute() {
   const intentNeedsFunding =
     urlRequest.status === 'ready' &&
     declared != null &&
-    declared.kind !== 'create_offer' &&
-    declared.kind !== 'accept_offer';
+    declared.kind !== 'create_ask' &&
+    declared.kind !== 'accept_bid';
 
-  // Path-3 cat-resolution gate. transfer / acceptOffer resolve a cat UTXO
+  // Path-3 cat-resolution gate. transfer / acceptBid resolve a cat UTXO
   // synchronously in the deps' `resolveCatUtxo`, backed by the cached
   // `/cat/<id>` fetch keyed on `catIdHint`. On a cold NMH boot that fetch may
   // not have landed when the funding gate opens, so a funding-gated autoconfirm
@@ -260,15 +260,15 @@ function Cat21ConfirmRoute() {
     fundingUtxos.setKey,
     fundingUtxos.readFailed
   );
-  // What sits on the cat UTXO a transfer, listing, buy or accept moves, under
-  // the rule its execute applies (an offer against the names it carries): every
+  // What sits on the cat UTXO a transfer, ask, buy or accept moves, under
+  // the rule its execute applies (a bid against the names it carries): every
   // item is named, and a coin the SDK refuses holds Approve with the SDK's
   // sentence before the click.
-  const offerNames = useMemo(
-    () => offerNamesFor(declared, transport, new Cat21RpcService(deps)),
+  const tradeNames = useMemo(
+    () => tradeNamesFor(declared, transport, new Cat21RpcService(deps)),
     [declared, transport, deps]
   );
-  const catUnit = useCat21CatUnit(declared, deps, catQueryLoading, offerNames);
+  const catUnit = useCat21CatUnit(declared, deps, catQueryLoading, tradeNames);
   // Rune etching links for the coin cards, resolved for every rune on a listed coin.
   const pickerRuneTxids = useRuneEtchingTxids(
     fundingPickerRuneNames(fundingState),
@@ -293,11 +293,11 @@ function Cat21ConfirmRoute() {
     // (blocked, insufficient, autonomous) pins nothing, so the service runs
     // under the `'refuse'` policy, which refuses any asset coin.
     const previewCoin = fundingPreviewCoin(fundingState);
-    // A listing or bid from the popup's own forms names the chosen cat; the
+    // An ask or bid from the popup's own forms names the chosen cat; the
     // names of everything else on its coin are what this dialog showed. An
     // agent's request (Path 3) keeps the names the agent gave.
-    function named<T extends { expectedInscriptionIds: string[] }>(offer: T): T {
-      return transport === 'popup' ? withShownCoinNames(offer, catUnit) : offer;
+    function named<T extends { expectedInscriptionIds: string[] }>(bid: T): T {
+      return transport === 'popup' ? withShownCoinNames(bid, catUnit) : bid;
     }
     // The declared action, exhaustively: a sixth action is a compile error here.
     switch (action.kind) {
@@ -305,12 +305,12 @@ function Cat21ConfirmRoute() {
         return service.mint(action.intent, transport, previewCoin);
       case 'transfer':
         return service.transfer(action.intent, transport, previewCoin);
-      case 'buy':
-        return service.buy(named(action.intent), transport, previewCoin);
-      case 'create_offer':
-        return service.createOffer(named(action.intent), transport);
-      case 'accept_offer':
-        return service.acceptOffer(action.intent, transport);
+      case 'place_bid':
+        return service.placeBid(named(action.intent), transport, previewCoin);
+      case 'create_ask':
+        return service.createAsk(named(action.intent), transport);
+      case 'accept_bid':
+        return service.acceptBid(action.intent, transport);
       default: {
         const exhaustive: never = action;
         return exhaustive;
@@ -345,11 +345,11 @@ function Cat21ConfirmRoute() {
   // is a noop. For Path 3 the `useEffect` below calls this exactly
   // once via `autoConfirmedRef`.
   //
-  // Path 2 createOffer success does NOT navigate away: instead the
-  // just-validated listing is published to the Bazaar and the popup
+  // Path 2 createAsk success does NOT navigate away: instead the
+  // just-validated ask is published to the orderbook and the popup
   // renders the publish state machine (resolving → signing-session →
   // posting → success | error). On Path 3 the service has already
-  // published it (`publishListing`) before the result arrives here.
+  // published it (`publishAsk`) before the result arrives here.
   function confirm(action: DeclaredCat21Intent) {
     setIsSubmitting(true);
     setError(null);
@@ -367,17 +367,13 @@ function Cat21ConfirmRoute() {
         void finalisePath3(urlRequest.requestId, result).catch(() => undefined);
       }
       if (result.ok) {
-        if (
-          transport === 'popup' &&
-          result.value.kind === 'listing' &&
-          action.kind === 'create_offer'
-        ) {
-          const { listing } = result.value;
-          bazaar.publish({
-            catId: listing.catId,
-            askSats: listing.priceSats,
-            paymentAddress: listing.paymentAddress,
-            sellerUtxo: listing.sellerUtxo,
+        if (transport === 'popup' && result.value.kind === 'ask' && action.kind === 'create_ask') {
+          const { ask } = result.value;
+          orderbook.publish({
+            catId: ask.catId,
+            askSats: ask.priceSats,
+            paymentAddress: ask.paymentAddress,
+            sellerUtxo: ask.sellerUtxo,
           });
           return;
         }
@@ -480,7 +476,7 @@ function Cat21ConfirmRoute() {
       });
       return;
     }
-    // Cat-bearing autonomous actions (transfer / acceptOffer) must not fire
+    // Cat-bearing autonomous actions (transfer / acceptBid) must not fire
     // before the cat UTXO is resolvable; otherwise the service rejects with
     // `cat-data-not-loaded`. WAIT, do not deny: the effect re-runs when
     // `catQueryLoading` flips (it is in the dep array). A genuinely bad cat id
@@ -541,14 +537,16 @@ function Cat21ConfirmRoute() {
     );
   }
 
-  // Bazaar publish in flight or settled: replaces the confirmation
-  // dialog once the createOffer gate has succeeded (Path 2 only).
-  if (bazaar.state.step !== 'idle') {
-    return <Cat21BazaarPublishStatus state={bazaar.state} onClose={() => void navigate(-1)} />;
+  // orderbook publish in flight or settled: replaces the confirmation
+  // dialog once the createAsk gate has succeeded (Path 2 only).
+  if (orderbook.state.step !== 'idle') {
+    return (
+      <Cat21OrderbookPublishStatus state={orderbook.state} onClose={() => void navigate(-1)} />
+    );
   }
 
   // Bid posted (Path 2 buy success): the service already published the
-  // bid to the Bazaar. Acknowledge and let the buyer close.
+  // bid to the orderbook. Acknowledge and let the buyer close.
   if (bidPosted) {
     return (
       <Content>
@@ -583,7 +581,7 @@ function Cat21ConfirmRoute() {
   const catImageSrc = renderedCat || undefined;
 
   // Notice + CTA gate from one model so they cannot disagree. mint, transfer and
-  // buy have a preview; create-offer and accept-offer spend no funding coin and
+  // buy have a preview; create-ask and accept-bid spend no funding coin and
   // are `not-applicable` (no notice, CTA ungated).
   const fundingModel = describeFundingNotice(fundingState);
   // The notice shown: one problem box per decision, so a click's error
@@ -607,13 +605,13 @@ function Cat21ConfirmRoute() {
   // What the person pays and the size, from the same preview, in sats and in
   // the wallet's BTC price (no price: sats only).
   const costLineModel = describeCostLine(intent, fundingState);
-  // A listing or an accept pays the person; their line says what they
-  // receive. A listing's seller input is the cat's coin, the value
-  // `resolveCatUtxo` builds the listing on (the same cached /cat/<id>).
+  // An ask or an accept pays the person; their line says what they
+  // receive. An ask's seller input is the cat's coin, the value
+  // `resolveCatUtxo` builds the ask on (the same cached /cat/<id>).
   const proceedsModel = describeProceedsLine(
     intent,
     catQuery.data?.value ?? null,
-    acceptOfferProceeds
+    acceptBidProceeds
   );
   function renderCostLine() {
     if (costLineModel != null) {

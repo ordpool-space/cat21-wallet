@@ -34,10 +34,10 @@ import {
   readPublicAccount,
 } from './cat21/background-signer';
 import {
-  bazaarReads,
   ordContentPorts,
+  orderbookReads,
   postBidWithSession,
-  publishListingWithSession,
+  publishAskWithSession,
 } from './cat21/cat21-deps-io';
 import { isOwnExtensionPageSender } from './cat21/cat21-result-bus';
 import { decodeWalletProbeState } from './cat21/decode-wallet-probe-state';
@@ -157,16 +157,16 @@ initBackgroundServices(() => cat21ProbeStateCache.read().networkConfiguration);
 const spendLedger = createSpendLedger({ local: chrome.storage.local, now: () => new Date() });
 // HACK -- Cat21: key access on this worker's storage areas.
 const keyAccess = keyAccessOn({ session: chrome.storage.session, local: chrome.storage.local });
-// HACK -- Cat21: Bazaar session tokens of the agent's bids, kept in this
-// worker's memory (a token is a bearer capability for the Bazaar, no key).
-const bazaarSessions = new Map<string, string>();
-const bazaarSessionStorage = {
-  getItem: (key: string) => bazaarSessions.get(key) ?? null,
+// HACK -- Cat21: orderbook session tokens of the agent's bids, kept in this
+// worker's memory (a token is a bearer capability for the orderbook, no key).
+const orderbookSessions = new Map<string, string>();
+const orderbookSessionStorage = {
+  getItem: (key: string) => orderbookSessions.get(key) ?? null,
   setItem: (key: string, value: string) => {
-    bazaarSessions.set(key, value);
+    orderbookSessions.set(key, value);
   },
   removeItem: (key: string) => {
-    bazaarSessions.delete(key);
+    orderbookSessions.delete(key);
   },
 };
 
@@ -210,7 +210,7 @@ function isSenderLike(value: unknown): value is { id?: string; url?: string } {
 // with the ledger, and the same services and indexes the popup reads.
 /**
  * How long the cat21-ord read of a `cat21_accept_bid` may take, as long as a
- * Bazaar read (`cat21-deps-io.ts`): it runs in the autonomous queue, so a read
+ * orderbook read (`cat21-deps-io.ts`): it runs in the autonomous queue, so a read
  * that never answers must not hold the calls behind it.
  */
 const CAT21_ORD_READ_TIMEOUT_MS = 10_000;
@@ -232,12 +232,12 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
           basePath: network.chain.bitcoin.bitcoinUrl,
         }).transactionsApi.broadcastTransaction(rawHex)
       ),
-    bidPoster: signBip322 => postBidWithSession({ signBip322, storage: bazaarSessionStorage }),
-    listingPublisher: signBip322 =>
-      publishListingWithSession({
+    bidPoster: signBip322 => postBidWithSession({ signBip322, storage: orderbookSessionStorage }),
+    askPublisher: signBip322 =>
+      publishAskWithSession({
         ord: getCat21OrdApiClient(),
         signBip322,
-        storage: bazaarSessionStorage,
+        storage: orderbookSessionStorage,
       }),
   });
 }
@@ -286,7 +286,7 @@ setTimeout(() => {
       availableUtxos: readAvailableUtxos,
       cat21OrdClient: getCat21OrdApiClient(),
       feeRates: () => getLeatherApiClient().fetchBitcoinFeeRates({ skipCache: true }),
-      bazaar: bazaarReads(),
+      orderbook: orderbookReads(),
     }),
     // cat21-result-bus integrity check: accept only messages from one of
     // our own extension pages (isOwnExtensionPageSender: our id and our
@@ -294,7 +294,7 @@ setTimeout(() => {
     verifyResultBusSender: sender => isOwnExtensionPageSender(sender, chrome.runtime.id),
     runAutonomous,
     // cat21_accept_bid: the cat's coin from cat21-ord (uncached), the bids on
-    // it from the Bazaar, the network as the Bazaar names it.
+    // it from the orderbook, the network as the orderbook names it.
     resolveAcceptBid: payload =>
       resolveAcceptBid(payload, {
         walletNetwork: async () => {
@@ -315,7 +315,7 @@ setTimeout(() => {
             );
           }
         },
-        bidsOnOutpoint: (txid, vout) => bazaarReads().bidsOnOutpoint(txid, vout),
+        bidsOnOutpoint: (txid, vout) => orderbookReads().bidsOnOutpoint(txid, vout),
       }),
     onHostNotInstalled: () => logger.info('cat21 NMH host not installed — Path 3 disabled'),
   });

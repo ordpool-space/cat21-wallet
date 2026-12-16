@@ -1,4 +1,4 @@
-import { hex } from '@scure/base';
+import { base64, hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import {
   BroadcastNotSentError,
@@ -22,8 +22,9 @@ import {
   fundingPreviewCoin,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 
-import type { Cat21OfferValidation } from './builders/accept-offer-validator';
-import { validateBuyOfferPsbtWithSdk } from './builders/validate-buy-offer-psbt';
+import { resolveAcceptBid } from './accept-bid-resolver';
+import type { Cat21BidValidation } from './builders/accept-bid-validator';
+import { validateBidPsbtWithSdk } from './builders/validate-bid-psbt';
 import {
   BroadcastResult,
   Cat21AccountContext,
@@ -32,11 +33,11 @@ import {
   SignedTx,
 } from './cat21-rpc.service';
 import type {
-  Cat21AcceptOfferIntent,
-  Cat21BuyIntent,
-  Cat21CreateOfferIntent,
+  Cat21AcceptBidIntent,
+  Cat21CreateAskIntent,
   Cat21Intent,
   Cat21MintIntent,
+  Cat21PlaceBidIntent,
   Cat21RpcResult,
   Cat21TransferIntent,
 } from './types';
@@ -56,8 +57,8 @@ const accountKey = hex.decode('0300000000000000000000000000000000000000000000000
 const p2wpkhAccount = btc.p2wpkh(accountKey, btc.NETWORK);
 const ACCOUNT_PAYMENT_ADDR = p2wpkhAccount.address!;
 
-// The buyer the SDK validator names on a valid offer (`buyerAddresses`).
-const OFFER_BUYER = 'offer-buyer-address';
+// The buyer the SDK validator names on a valid bid (`buyerAddresses`).
+const BID_BUYER = 'bid-buyer-address';
 
 // Taproot ordinals (receive) address for the buy flow, where a bought
 // cat lands. x-only key derived from the dummy keypair's 33-byte pubkey.
@@ -115,7 +116,7 @@ function makeIntent(overrides: Partial<Cat21MintIntent> = {}): Cat21MintIntent {
   };
 }
 
-function makeBuyIntent(overrides: Partial<Cat21BuyIntent> = {}): Cat21BuyIntent {
+function makeBuyIntent(overrides: Partial<Cat21PlaceBidIntent> = {}): Cat21PlaceBidIntent {
   return {
     catId: VALID_CAT_ID,
     expectedInscriptionIds: [VALID_CAT_ID],
@@ -135,13 +136,13 @@ interface SpyDeps extends Cat21RpcDeps {
   classifyOutpoint: ReturnType<typeof vi.fn> & Cat21RpcDeps['classifyOutpoint'];
   catUtxoContent: { inspectCatUtxo: ReturnType<typeof vi.fn> } & Cat21RpcDeps['catUtxoContent'];
   resolveCatUtxo: ReturnType<typeof vi.fn> & Cat21RpcDeps['resolveCatUtxo'];
-  confirmListingPublication: ReturnType<typeof vi.fn> & Cat21RpcDeps['confirmListingPublication'];
-  validateBuyOfferPsbt: ReturnType<typeof vi.fn> & Cat21RpcDeps['validateBuyOfferPsbt'];
+  confirmAskPublication: ReturnType<typeof vi.fn> & Cat21RpcDeps['confirmAskPublication'];
+  validateBidPsbt: ReturnType<typeof vi.fn> & Cat21RpcDeps['validateBidPsbt'];
   signWithConfirmation: ReturnType<typeof vi.fn> & Cat21RpcDeps['signWithConfirmation'];
   signSilently: ReturnType<typeof vi.fn> & Cat21RpcDeps['signSilently'];
-  signBuyOfferInputs: ReturnType<typeof vi.fn> & Cat21RpcDeps['signBuyOfferInputs'];
+  signBidInputs: ReturnType<typeof vi.fn> & Cat21RpcDeps['signBidInputs'];
   postBid: ReturnType<typeof vi.fn> & Cat21RpcDeps['postBid'];
-  publishListing: ReturnType<typeof vi.fn> & Cat21RpcDeps['publishListing'];
+  publishAsk: ReturnType<typeof vi.fn> & Cat21RpcDeps['publishAsk'];
   broadcast: ReturnType<typeof vi.fn> & Cat21RpcDeps['broadcast'];
 }
 
@@ -206,13 +207,13 @@ function spentTxids(psbt: Uint8Array): string[] {
 /** Runs one of the three funding actions with the coin the dialog pinned. */
 function runFunded(
   service: Cat21RpcService,
-  kind: 'mint' | 'transfer' | 'buy',
+  kind: 'mint' | 'transfer' | 'place_bid',
   pin: ReturnType<typeof fundingPreviewCoin>
 ): Promise<Cat21RpcResult> {
   const run = {
     mint: () => service.mint(makeIntent(), 'popup', pin),
     transfer: () => service.transfer(makeTransferIntent(), 'popup', pin),
-    buy: () => service.buy(makeBuyIntent(), 'popup', pin),
+    place_bid: () => service.placeBid(makeBuyIntent(), 'popup', pin),
   };
   return run[kind]();
 }
@@ -381,25 +382,25 @@ function makeDeps(overrides: Partial<Cat21RpcDeps> = {}): SpyDeps {
       inspectCatUtxo: vi.fn((outpoint: string) => Promise.resolve(catAt(outpoint))),
     },
     resolveCatUtxo: vi.fn(() => defaultCatUtxo()),
-    confirmListingPublication: vi.fn(() => Promise.resolve()),
-    validateBuyOfferPsbt: vi.fn(
-      (): Cat21OfferValidation => ({
+    confirmAskPublication: vi.fn(() => Promise.resolve()),
+    validateBidPsbt: vi.fn(
+      (): Cat21BidValidation => ({
         ok: true,
         pricePaidSats: 100_000,
         postageSats: 546,
         sellerInputValueSats: 546,
-        buyerAddresses: [OFFER_BUYER],
+        buyerAddresses: [BID_BUYER],
       })
     ),
     signWithConfirmation: vi.fn(() => Promise.resolve(signedTx)),
     signSilently: vi.fn(() => Promise.resolve(signedTx)),
-    // Buy-offer signer default: the SDK's createOffer finalises the buyer
+    // Bid signer default: the SDK's createBid finalises the buyer
     // inputs into the ord-acceptable shape, so the signer must return a
     // parseable PSBT whose buyer input (1) is finalised under SIGHASH_ALL.
     // The account key here is a dummy (no real signing), so a
     // structurally-valid SIGHASH_ALL witness stands in; real buyer signing +
     // the exact finalised bytes are covered by the chain-e2e buy lanes.
-    signBuyOfferInputs: vi.fn((psbt: Uint8Array) => {
+    signBidInputs: vi.fn((psbt: Uint8Array) => {
       const tx = btc.Transaction.fromPSBT(psbt, { allowUnknownInputs: true });
       tx.updateInput(1, {
         finalScriptWitness: [new Uint8Array([0x30, 0x01]), new Uint8Array(33)],
@@ -407,7 +408,7 @@ function makeDeps(overrides: Partial<Cat21RpcDeps> = {}): SpyDeps {
       return Promise.resolve(tx.toPSBT());
     }),
     postBid: vi.fn(() => Promise.resolve()),
-    publishListing: vi.fn(() => Promise.resolve()),
+    publishAsk: vi.fn(() => Promise.resolve()),
     broadcast: vi.fn(() => Promise.resolve(broadcastResult)),
     ...overrides,
   };
@@ -616,7 +617,7 @@ describe('Cat21RpcService.mint', () => {
     // ready preview showed, annotated clean (`fundingPreviewCoin`). If the coin
     // carries assets by the click, every funding action refuses it before
     // signing; the pin never lets an unshown asset be spent.
-    it.each(['mint', 'transfer', 'buy'] as const)(
+    it.each(['mint', 'transfer', 'place_bid'] as const)(
       "MANUAL %s: a ready preview's clean pin on a coin that now carries assets is refused, never signed",
       async kind => {
         const readyPreview: FundingPreviewState = {
@@ -652,7 +653,7 @@ describe('Cat21RpcService.mint', () => {
           },
         });
         expect(deps.signWithConfirmation).not.toHaveBeenCalled();
-        expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+        expect(deps.signBidInputs).not.toHaveBeenCalled();
       }
     );
 
@@ -813,7 +814,7 @@ describe('Cat21RpcService.mint', () => {
       expect(transfer.ok).toBe(false);
       if (!transfer.ok) expect(transfer.value.funding?.cause).toBe('unnamed-assets');
 
-      const buy = await service.buy(makeBuyIntent({ mode: 'autonomous' }), 'mcp-nmh');
+      const buy = await service.placeBid(makeBuyIntent({ mode: 'autonomous' }), 'mcp-nmh');
       expect(buy.ok).toBe(false);
       if (!buy.ok) expect(buy.value.funding?.cause).toBe('unnamed-assets');
     });
@@ -1370,7 +1371,7 @@ describe('Cat21RpcService.transfer', () => {
       service = new Cat21RpcService(deps);
       const result = await service.transfer(makeTransferIntent(), 'popup');
       expect(result.ok).toBe(true);
-      if (!result.ok || result.value.kind === 'listing') throw new Error('expected success');
+      if (!result.ok || result.value.kind === 'ask') throw new Error('expected success');
       expect(result.value.catUtxoAssets?.map(a => a.id)).toEqual([VALID_CAT_ID, BONUS_CAT_ID]);
     });
 
@@ -1395,7 +1396,7 @@ describe('Cat21RpcService.transfer', () => {
       expect(result.value.detail).toContain(`inscription ${OTHER_SAT_INSCRIPTION_ID}`);
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
       expect(deps.signSilently).not.toHaveBeenCalled();
-      expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+      expect(deps.signBidInputs).not.toHaveBeenCalled();
     });
 
     it('through the real ord reader: a cat and its bonus cat on one sat move, both named', async () => {
@@ -1403,7 +1404,7 @@ describe('Cat21RpcService.transfer', () => {
       service = new Cat21RpcService(deps);
       const result = await service.transfer(makeTransferIntent(), 'popup');
       expect(result.ok).toBe(true);
-      if (!result.ok || result.value.kind === 'listing') throw new Error('expected success');
+      if (!result.ok || result.value.kind === 'ask') throw new Error('expected success');
       expect(
         result.value.catUtxoAssets?.map(a => [a.id, a.number, a.satpoint?.endsWith(':0')])
       ).toEqual([
@@ -1422,7 +1423,7 @@ describe('Cat21RpcService.transfer', () => {
       service = new Cat21RpcService(deps);
       const result = await service.transfer(makeTransferIntent(), 'popup');
       expect(result.ok).toBe(true);
-      if (!result.ok || result.value.kind === 'listing') throw new Error('expected success');
+      if (!result.ok || result.value.kind === 'ask') throw new Error('expected success');
       expect(result.value.catUtxoAssets?.map(a => [a.kind, a.number])).toEqual([
         ['cat', 2],
         ['inscription', 7],
@@ -1441,7 +1442,7 @@ describe('Cat21RpcService.transfer', () => {
       // The SDK's sentence names the cat's unit first, then what sits on the other sat.
       expect(result.value.detail).toContain('carries Cat #2 and, on another sat, Cat #4.');
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
-      expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+      expect(deps.signBidInputs).not.toHaveBeenCalled();
     });
 
     it('refuses when the cat UTXO cannot be read, as unknown content', async () => {
@@ -1463,7 +1464,7 @@ describe('Cat21RpcService.transfer', () => {
         'This coin could not be read, so it cannot be moved safely. Try again.'
       );
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
-      expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+      expect(deps.signBidInputs).not.toHaveBeenCalled();
     });
 
     it('names the status when an index answers the cat UTXO read with an error', async () => {
@@ -1516,7 +1517,7 @@ describe('Cat21RpcService.transfer', () => {
   });
 });
 
-describe('Cat21RpcService.createOffer', () => {
+describe('Cat21RpcService.createAsk', () => {
   let deps: SpyDeps;
   let service: Cat21RpcService;
 
@@ -1525,10 +1526,10 @@ describe('Cat21RpcService.createOffer', () => {
     service = new Cat21RpcService(deps);
   });
 
-  function makeCreateOfferIntent(
-    overrides: Partial<Cat21CreateOfferIntent> = {}
-  ): Cat21CreateOfferIntent {
-    // A listing pays the account's own payment address; tests of another
+  function makeCreateAskIntent(
+    overrides: Partial<Cat21CreateAskIntent> = {}
+  ): Cat21CreateAskIntent {
+    // An ask pays the account's own payment address; tests of another
     // payout pass it explicitly.
     return {
       catId: VALID_CAT_ID,
@@ -1550,11 +1551,11 @@ describe('Cat21RpcService.createOffer', () => {
       };
     }
 
-    it('refuses a coin with a bonus cat the listing does not name, naming it, before signing', async () => {
+    it('refuses a coin with a bonus cat the ask does not name, naming it, before signing', async () => {
       deps = makeDeps({ catUtxoContent: onCoin(bonusCatOn) });
       service = new Cat21RpcService(deps);
-      const result = await service.createOffer(
-        makeCreateOfferIntent({ expectedInscriptionIds: [VALID_CAT_ID] }),
+      const result = await service.createAsk(
+        makeCreateAskIntent({ expectedInscriptionIds: [VALID_CAT_ID] }),
         'popup'
       );
       expect(result).toMatchObject({
@@ -1572,14 +1573,14 @@ describe('Cat21RpcService.createOffer', () => {
             'This coin also carries Cat #4021, which is not named. Moving it would move it too.',
         },
       });
-      expect(deps.confirmListingPublication).not.toHaveBeenCalled();
+      expect(deps.confirmAskPublication).not.toHaveBeenCalled();
     });
 
-    it('refuses a listing that names a cat the coin does not carry, naming it', async () => {
+    it('refuses an ask that names a cat the coin does not carry, naming it', async () => {
       deps = makeDeps({ catUtxoContent: onCoin() });
       service = new Cat21RpcService(deps);
-      const result = await service.createOffer(
-        makeCreateOfferIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
+      const result = await service.createAsk(
+        makeCreateAskIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
         'popup'
       );
       expect(result).toMatchObject({
@@ -1589,14 +1590,14 @@ describe('Cat21RpcService.createOffer', () => {
           catUtxoRefused: { reason: 'missing-inscriptions', inscriptionIds: [BONUS_CAT_ID] },
         },
       });
-      expect(deps.confirmListingPublication).not.toHaveBeenCalled();
+      expect(deps.confirmAskPublication).not.toHaveBeenCalled();
     });
 
     it("refuses a named inscription that does not sit on the coin's first sat, naming it", async () => {
       deps = makeDeps({ catUtxoContent: onCoin(inscriptionOnAnotherSat) });
       service = new Cat21RpcService(deps);
-      const result = await service.createOffer(
-        makeCreateOfferIntent({ expectedInscriptionIds: [VALID_CAT_ID, OTHER_SAT_INSCRIPTION_ID] }),
+      const result = await service.createAsk(
+        makeCreateAskIntent({ expectedInscriptionIds: [VALID_CAT_ID, OTHER_SAT_INSCRIPTION_ID] }),
         'popup'
       );
       expect(result).toMatchObject({
@@ -1609,13 +1610,13 @@ describe('Cat21RpcService.createOffer', () => {
           },
         },
       });
-      expect(deps.confirmListingPublication).not.toHaveBeenCalled();
+      expect(deps.confirmAskPublication).not.toHaveBeenCalled();
     });
   });
 
-  describe('the cat UTXO: a listing offers only what moves as one unit', () => {
+  describe('the cat UTXO: an ask offers only what moves as one unit', () => {
     it('reads the content of the coin the cat sits on and lists it', async () => {
-      const result = await service.createOffer(makeCreateOfferIntent(), 'popup');
+      const result = await service.createAsk(makeCreateAskIntent(), 'popup');
       expect(result.ok).toBe(true);
       const cat = defaultCatUtxo();
       expect(deps.catUtxoContent.inspectCatUtxo).toHaveBeenCalledWith(`${cat.txid}:${cat.vout}`);
@@ -1630,7 +1631,7 @@ describe('Cat21RpcService.createOffer', () => {
         },
       });
       service = new Cat21RpcService(deps);
-      const result = await service.createOffer(makeCreateOfferIntent(), 'popup');
+      const result = await service.createAsk(makeCreateAskIntent(), 'popup');
       expect(result.ok).toBe(false);
       if (result.ok) return;
       expect(result.value.reason).toBe('cat-utxo-refused');
@@ -1639,7 +1640,7 @@ describe('Cat21RpcService.createOffer', () => {
         OTHER_SAT_INSCRIPTION_ID,
       ]);
       expect(result.value.detail).toContain(`inscription ${OTHER_SAT_INSCRIPTION_ID}`);
-      expect(deps.confirmListingPublication).not.toHaveBeenCalled();
+      expect(deps.confirmAskPublication).not.toHaveBeenCalled();
     });
 
     it('lists a cat with its bonus cat on the same sat', async () => {
@@ -1651,30 +1652,30 @@ describe('Cat21RpcService.createOffer', () => {
         },
       });
       service = new Cat21RpcService(deps);
-      const result = await service.createOffer(
-        makeCreateOfferIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
+      const result = await service.createAsk(
+        makeCreateAskIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
         'popup'
       );
       expect(result.ok).toBe(true);
-      expect(deps.confirmListingPublication).toHaveBeenCalledTimes(1);
+      expect(deps.confirmAskPublication).toHaveBeenCalledTimes(1);
     });
 
-    it('refuses a listing whose coin cannot be read, as unknown content', async () => {
+    it('refuses an ask whose coin cannot be read, as unknown content', async () => {
       deps = makeDeps({
         catUtxoContent: {
           inspectCatUtxo: vi.fn(() => Promise.reject(new Error('ord unreachable'))),
         },
       });
       service = new Cat21RpcService(deps);
-      const result = await service.createOffer(makeCreateOfferIntent(), 'popup');
+      const result = await service.createAsk(makeCreateAskIntent(), 'popup');
       expect(result).toMatchObject({
         ok: false,
         value: { reason: 'cat-utxo-refused', catUtxoRefused: { reason: 'content-unknown' } },
       });
-      expect(deps.confirmListingPublication).not.toHaveBeenCalled();
+      expect(deps.confirmAskPublication).not.toHaveBeenCalled();
     });
 
-    it('refuses an autonomous listing of such a coin the same way', async () => {
+    it('refuses an autonomous ask of such a coin the same way', async () => {
       deps = makeDeps({
         catUtxoContent: {
           inspectCatUtxo: vi.fn((outpoint: string) =>
@@ -1683,8 +1684,8 @@ describe('Cat21RpcService.createOffer', () => {
         },
       });
       service = new Cat21RpcService(deps);
-      const result = await service.createOffer(
-        makeCreateOfferIntent({ mode: 'autonomous' }),
+      const result = await service.createAsk(
+        makeCreateAskIntent({ mode: 'autonomous' }),
         'mcp-nmh'
       );
       expect(result).toMatchObject({ ok: false, value: { reason: 'cat-utxo-refused' } });
@@ -1692,38 +1693,38 @@ describe('Cat21RpcService.createOffer', () => {
   });
 
   describe('happy paths', () => {
-    it('returns a listing success on the happy path (manual mode, popup)', async () => {
-      const result = await service.createOffer(makeCreateOfferIntent(), 'popup');
+    it('returns an ask success on the happy path (manual mode, popup)', async () => {
+      const result = await service.createAsk(makeCreateAskIntent(), 'popup');
       expect(result.ok).toBe(true);
-      if (result.ok && result.value.kind === 'listing') {
-        expect(result.value.listing.catId).toBe(VALID_CAT_ID);
-        expect(result.value.listing.priceSats).toBe(100_000);
+      if (result.ok && result.value.kind === 'ask') {
+        expect(result.value.ask.catId).toBe(VALID_CAT_ID);
+        expect(result.value.ask.priceSats).toBe(100_000);
       } else {
-        throw new Error('expected listing success');
+        throw new Error('expected ask success');
       }
-      expect(deps.confirmListingPublication).toHaveBeenCalledTimes(1);
+      expect(deps.confirmAskPublication).toHaveBeenCalledTimes(1);
     });
 
-    it('returns a listing success on the happy path (autonomous mode, mcp-nmh)', async () => {
-      // Over MCP a listing pays the account's own payment address.
-      const result = await service.createOffer(
-        makeCreateOfferIntent({ mode: 'autonomous', paymentAddress: ACCOUNT_PAYMENT_ADDR }),
+    it('returns an ask success on the happy path (autonomous mode, mcp-nmh)', async () => {
+      // Over MCP an ask pays the account's own payment address.
+      const result = await service.createAsk(
+        makeCreateAskIntent({ mode: 'autonomous', paymentAddress: ACCOUNT_PAYMENT_ADDR }),
         'mcp-nmh'
       );
       expect(result.ok).toBe(true);
-      if (result.ok && result.value.kind === 'listing') {
-        expect(result.value.listing.catId).toBe(VALID_CAT_ID);
+      if (result.ok && result.value.kind === 'ask') {
+        expect(result.value.ask.catId).toBe(VALID_CAT_ID);
       } else {
-        throw new Error('expected listing success');
+        throw new Error('expected ask success');
       }
       // Autonomous mode skips user confirmation.
-      expect(deps.confirmListingPublication).not.toHaveBeenCalled();
+      expect(deps.confirmAskPublication).not.toHaveBeenCalled();
     });
 
-    it('emits all four listing fields (catId, sellerUtxo, priceSats, paymentAddress)', async () => {
-      const result = await service.createOffer(makeCreateOfferIntent(), 'popup');
-      if (result.ok && result.value.kind === 'listing') {
-        expect(result.value.listing).toMatchObject({
+    it('emits all four ask fields (catId, sellerUtxo, priceSats, paymentAddress)', async () => {
+      const result = await service.createAsk(makeCreateAskIntent(), 'popup');
+      if (result.ok && result.value.kind === 'ask') {
+        expect(result.value.ask).toMatchObject({
           catId: VALID_CAT_ID,
           sellerUtxo: expect.objectContaining({
             txid: expect.any(String),
@@ -1733,15 +1734,15 @@ describe('Cat21RpcService.createOffer', () => {
           paymentAddress: ACCOUNT_PAYMENT_ADDR,
         });
       } else {
-        throw new Error('expected listing success');
+        throw new Error('expected ask success');
       }
     });
   });
 
-  describe('over MCP the wallet publishes the listing to the Bazaar itself', () => {
-    /** A listing paying the account's own payment address, the only payout over MCP. */
-    function ownPayoutIntent(overrides: Partial<Cat21CreateOfferIntent> = {}) {
-      return makeCreateOfferIntent({ paymentAddress: ACCOUNT_PAYMENT_ADDR, ...overrides });
+  describe('over MCP the wallet publishes the ask to the orderbook itself', () => {
+    /** An ask paying the account's own payment address, the only payout over MCP. */
+    function ownPayoutIntent(overrides: Partial<Cat21CreateAskIntent> = {}) {
+      return makeCreateAskIntent({ paymentAddress: ACCOUNT_PAYMENT_ADDR, ...overrides });
     }
 
     it.each([
@@ -1750,44 +1751,44 @@ describe('Cat21RpcService.createOffer', () => {
     ])(
       '%s: a foreign payout address is refused before anyone is asked, nothing published',
       async (_label, mode) => {
-        const result = await service.createOffer(
-          makeCreateOfferIntent({ mode, paymentAddress: p2wpkhMainnet.address }),
+        const result = await service.createAsk(
+          makeCreateAskIntent({ mode, paymentAddress: p2wpkhMainnet.address }),
           'mcp-nmh'
         );
         expect(result).toMatchObject({
           ok: false,
           value: {
             reason: 'intent-invariant-violated',
-            detail: expect.stringContaining('listing-payment-address-not-own'),
+            detail: expect.stringContaining('ask-payment-address-not-own'),
           },
         });
-        expect(deps.confirmListingPublication).not.toHaveBeenCalled();
-        expect(deps.publishListing).not.toHaveBeenCalled();
+        expect(deps.confirmAskPublication).not.toHaveBeenCalled();
+        expect(deps.publishAsk).not.toHaveBeenCalled();
       }
     );
 
     it('the sell form (popup transport) refuses another address, nothing confirmed or published', async () => {
-      const result = await service.createOffer(
-        makeCreateOfferIntent({ paymentAddress: p2wpkhMainnet.address }),
+      const result = await service.createAsk(
+        makeCreateAskIntent({ paymentAddress: p2wpkhMainnet.address }),
         'popup'
       );
       expect(result).toMatchObject({
         ok: false,
         value: {
           reason: 'intent-invariant-violated',
-          detail: expect.stringContaining('listing-payment-address-not-own'),
+          detail: expect.stringContaining('ask-payment-address-not-own'),
         },
       });
-      expect(deps.confirmListingPublication).not.toHaveBeenCalled();
-      expect(deps.publishListing).not.toHaveBeenCalled();
+      expect(deps.confirmAskPublication).not.toHaveBeenCalled();
+      expect(deps.publishAsk).not.toHaveBeenCalled();
     });
 
-    it('autonomous: publishes once with the listing and the account ordinals address', async () => {
-      const result = await service.createOffer(ownPayoutIntent({ mode: 'autonomous' }), 'mcp-nmh');
+    it('autonomous: publishes once with the ask and the account ordinals address', async () => {
+      const result = await service.createAsk(ownPayoutIntent({ mode: 'autonomous' }), 'mcp-nmh');
       expect(result.ok).toBe(true);
       const cat = defaultCatUtxo();
-      expect(deps.publishListing).toHaveBeenCalledTimes(1);
-      expect(deps.publishListing).toHaveBeenCalledWith({
+      expect(deps.publishAsk).toHaveBeenCalledTimes(1);
+      expect(deps.publishAsk).toHaveBeenCalledWith({
         network: 'mainnet',
         catId: VALID_CAT_ID,
         sellerUtxo: { txid: cat.txid, vout: cat.vout },
@@ -1800,48 +1801,48 @@ describe('Cat21RpcService.createOffer', () => {
     it('manual over MCP: publishes only after the person confirms', async () => {
       const order: string[] = [];
       deps = makeDeps({
-        confirmListingPublication: vi.fn(() => {
+        confirmAskPublication: vi.fn(() => {
           order.push('confirm');
           return Promise.resolve();
         }),
-        publishListing: vi.fn(() => {
+        publishAsk: vi.fn(() => {
           order.push('publish');
           return Promise.resolve();
         }),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.createOffer(ownPayoutIntent(), 'mcp-nmh');
+      const result = await service.createAsk(ownPayoutIntent(), 'mcp-nmh');
       expect(result.ok).toBe(true);
       expect(order).toEqual(['confirm', 'publish']);
     });
 
     it('manual over MCP: a cancelled confirmation publishes nothing', async () => {
       deps = makeDeps({
-        confirmListingPublication: vi.fn(() => Promise.reject(new Error('cancelled'))),
+        confirmAskPublication: vi.fn(() => Promise.reject(new Error('cancelled'))),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.createOffer(ownPayoutIntent(), 'mcp-nmh');
+      const result = await service.createAsk(ownPayoutIntent(), 'mcp-nmh');
       expect(result.ok).toBe(false);
-      expect(deps.publishListing).not.toHaveBeenCalled();
+      expect(deps.publishAsk).not.toHaveBeenCalled();
     });
 
     it('the popup transport leaves publishing to the sell form', async () => {
-      const result = await service.createOffer(ownPayoutIntent(), 'popup');
+      const result = await service.createAsk(ownPayoutIntent(), 'popup');
       expect(result.ok).toBe(true);
-      expect(deps.publishListing).not.toHaveBeenCalled();
+      expect(deps.publishAsk).not.toHaveBeenCalled();
     });
 
-    it('a listing the Bazaar does not take is a typed denial, not a success', async () => {
+    it('an ask the orderbook does not take is a typed denial, not a success', async () => {
       deps = makeDeps({
-        publishListing: vi.fn(() => Promise.reject(new Error('cats-bundle-drift'))),
+        publishAsk: vi.fn(() => Promise.reject(new Error('cats-bundle-drift'))),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.createOffer(ownPayoutIntent({ mode: 'autonomous' }), 'mcp-nmh');
+      const result = await service.createAsk(ownPayoutIntent({ mode: 'autonomous' }), 'mcp-nmh');
       expect(result).toMatchObject({
         ok: false,
         value: {
           reason: 'broadcast-failed',
-          detail: 'listing-publish-failed: cats-bundle-drift',
+          detail: 'ask-publish-failed: cats-bundle-drift',
         },
       });
     });
@@ -1851,7 +1852,7 @@ describe('Cat21RpcService.createOffer', () => {
         getAccountContext: vi.fn(() => ({ ...defaultAccountCtx(), ordinalsAddress: undefined })),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.createOffer(ownPayoutIntent({ mode: 'autonomous' }), 'mcp-nmh');
+      const result = await service.createAsk(ownPayoutIntent({ mode: 'autonomous' }), 'mcp-nmh');
       expect(result).toMatchObject({
         ok: false,
         value: {
@@ -1859,7 +1860,7 @@ describe('Cat21RpcService.createOffer', () => {
           detail: expect.stringContaining('no-ordinals-address'),
         },
       });
-      expect(deps.publishListing).not.toHaveBeenCalled();
+      expect(deps.publishAsk).not.toHaveBeenCalled();
     });
 
     it('a coin the accept would refuse is never published', async () => {
@@ -1871,9 +1872,9 @@ describe('Cat21RpcService.createOffer', () => {
         },
       });
       service = new Cat21RpcService(deps);
-      const result = await service.createOffer(ownPayoutIntent({ mode: 'autonomous' }), 'mcp-nmh');
+      const result = await service.createAsk(ownPayoutIntent({ mode: 'autonomous' }), 'mcp-nmh');
       expect(result).toMatchObject({ ok: false, value: { reason: 'cat-utxo-refused' } });
-      expect(deps.publishListing).not.toHaveBeenCalled();
+      expect(deps.publishAsk).not.toHaveBeenCalled();
     });
 
     it('a policy denial publishes nothing', async () => {
@@ -1884,9 +1885,9 @@ describe('Cat21RpcService.createOffer', () => {
         })),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.createOffer(ownPayoutIntent({ mode: 'autonomous' }), 'mcp-nmh');
+      const result = await service.createAsk(ownPayoutIntent({ mode: 'autonomous' }), 'mcp-nmh');
       expect(result).toMatchObject({ ok: false, value: { reason: 'policy-denied' } });
-      expect(deps.publishListing).not.toHaveBeenCalled();
+      expect(deps.publishAsk).not.toHaveBeenCalled();
     });
 
     it('manual over MCP without an ordinals address: refused before the person is asked', async () => {
@@ -1894,7 +1895,7 @@ describe('Cat21RpcService.createOffer', () => {
         getAccountContext: vi.fn(() => ({ ...defaultAccountCtx(), ordinalsAddress: undefined })),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.createOffer(ownPayoutIntent(), 'mcp-nmh');
+      const result = await service.createAsk(ownPayoutIntent(), 'mcp-nmh');
       expect(result).toMatchObject({
         ok: false,
         value: {
@@ -1902,27 +1903,24 @@ describe('Cat21RpcService.createOffer', () => {
           detail: expect.stringContaining('no-ordinals-address'),
         },
       });
-      expect(deps.confirmListingPublication).not.toHaveBeenCalled();
-      expect(deps.publishListing).not.toHaveBeenCalled();
+      expect(deps.confirmAskPublication).not.toHaveBeenCalled();
+      expect(deps.publishAsk).not.toHaveBeenCalled();
     });
   });
 
   describe('autonomous rejections surface as typed RPC denials (no downgrade)', () => {
     it('returns "transport-not-trusted-for-autonomous" on popup transport', async () => {
-      const result = await service.createOffer(
-        makeCreateOfferIntent({ mode: 'autonomous' }),
-        'popup'
-      );
+      const result = await service.createAsk(makeCreateAskIntent({ mode: 'autonomous' }), 'popup');
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.value.reason).toBe('transport-not-trusted-for-autonomous');
-      expect(deps.confirmListingPublication).not.toHaveBeenCalled();
+      expect(deps.confirmAskPublication).not.toHaveBeenCalled();
     });
 
     it('returns "agent-disabled" when autonomous but agent mode off', async () => {
       deps = makeDeps({ agentMode: { enabled: false } });
       service = new Cat21RpcService(deps);
-      const result = await service.createOffer(
-        makeCreateOfferIntent({ mode: 'autonomous' }),
+      const result = await service.createAsk(
+        makeCreateAskIntent({ mode: 'autonomous' }),
         'mcp-nmh'
       );
       expect(result.ok).toBe(false);
@@ -1938,8 +1936,8 @@ describe('Cat21RpcService.createOffer', () => {
         })),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.createOffer(
-        makeCreateOfferIntent({ mode: 'autonomous' }),
+      const result = await service.createAsk(
+        makeCreateAskIntent({ mode: 'autonomous' }),
         'mcp-nmh'
       );
       expect(result.ok).toBe(false);
@@ -1952,8 +1950,8 @@ describe('Cat21RpcService.createOffer', () => {
 
   describe('intent-invariant violations bubble up as typed denials', () => {
     it('returns "intent-invariant-violated" on malformed catId', async () => {
-      const result = await service.createOffer(
-        makeCreateOfferIntent({ catId: 'not-a-cat-id' }),
+      const result = await service.createAsk(
+        makeCreateAskIntent({ catId: 'not-a-cat-id' }),
         'popup'
       );
       expect(result.ok).toBe(false);
@@ -1964,8 +1962,8 @@ describe('Cat21RpcService.createOffer', () => {
     });
 
     it('returns "intent-invariant-violated" on bad payment address', async () => {
-      const result = await service.createOffer(
-        makeCreateOfferIntent({ paymentAddress: 'not-an-address' }),
+      const result = await service.createAsk(
+        makeCreateAskIntent({ paymentAddress: 'not-an-address' }),
         'popup'
       );
       expect(result.ok).toBe(false);
@@ -1978,7 +1976,7 @@ describe('Cat21RpcService.createOffer', () => {
       // legal because the seller is paid price + sellerInput.value, which always
       // clears dust. Low-price protection is the per-account agent-policy floor,
       // not a hard invariant.
-      const result = await service.createOffer(makeCreateOfferIntent({ priceSats: 100 }), 'popup');
+      const result = await service.createAsk(makeCreateAskIntent({ priceSats: 100 }), 'popup');
       expect(result.ok).toBe(true);
     });
 
@@ -1989,54 +1987,54 @@ describe('Cat21RpcService.createOffer', () => {
         }),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.createOffer(makeCreateOfferIntent(), 'popup');
+      const result = await service.createAsk(makeCreateAskIntent(), 'popup');
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.value.detail).toContain('cat-utxo-resolve-failed');
     });
   });
 
   describe('publish flow', () => {
-    it('returns "broadcast-failed" with listing-cancelled detail when user cancels in manual mode', async () => {
+    it('returns "broadcast-failed" with ask-cancelled detail when user cancels in manual mode', async () => {
       deps = makeDeps({
-        confirmListingPublication: vi.fn(() => Promise.reject(new Error('user cancelled'))),
+        confirmAskPublication: vi.fn(() => Promise.reject(new Error('user cancelled'))),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.createOffer(makeCreateOfferIntent(), 'popup');
+      const result = await service.createAsk(makeCreateAskIntent(), 'popup');
       expect(result.ok).toBe(false);
       if (!result.ok) {
         expect(result.value.reason).toBe('broadcast-failed');
-        expect(result.value.detail).toContain('listing-cancelled');
+        expect(result.value.detail).toContain('ask-cancelled');
       }
     });
 
-    it('does NOT call broadcast (listings never broadcast)', async () => {
-      await service.createOffer(makeCreateOfferIntent(), 'popup');
+    it('does NOT call broadcast (asks never broadcast)', async () => {
+      await service.createAsk(makeCreateAskIntent(), 'popup');
       expect(deps.broadcast).not.toHaveBeenCalled();
     });
 
     it('does NOT call signWithConfirmation or signSilently (no signature needed)', async () => {
-      await service.createOffer(makeCreateOfferIntent(), 'popup');
+      await service.createAsk(makeCreateAskIntent(), 'popup');
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
       expect(deps.signSilently).not.toHaveBeenCalled();
     });
 
     it('calls no signer, so nothing is booked (no satoshis leave the wallet)', async () => {
-      await service.createOffer(makeCreateOfferIntent(), 'popup');
+      await service.createAsk(makeCreateAskIntent(), 'popup');
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
       expect(deps.signSilently).not.toHaveBeenCalled();
-      expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+      expect(deps.signBidInputs).not.toHaveBeenCalled();
     });
   });
 
   describe('pipeline ordering', () => {
     it('runs invariants BEFORE consulting the agent policy', async () => {
-      await service.createOffer(makeCreateOfferIntent({ catId: 'bad' }), 'popup');
+      await service.createAsk(makeCreateAskIntent({ catId: 'bad' }), 'popup');
       expect(deps.evaluateAgentPolicy).not.toHaveBeenCalled();
     });
 
     it('resolves mode BEFORE resolving the cat UTXO', async () => {
       // Autonomous over popup → mode reject → cat lookup skipped.
-      await service.createOffer(makeCreateOfferIntent({ mode: 'autonomous' }), 'popup');
+      await service.createAsk(makeCreateAskIntent({ mode: 'autonomous' }), 'popup');
       expect(deps.resolveCatUtxo).not.toHaveBeenCalled();
     });
 
@@ -2047,14 +2045,14 @@ describe('Cat21RpcService.createOffer', () => {
         }),
       });
       service = new Cat21RpcService(deps);
-      await service.createOffer(makeCreateOfferIntent(), 'popup');
-      expect(deps.confirmListingPublication).not.toHaveBeenCalled();
+      await service.createAsk(makeCreateAskIntent(), 'popup');
+      expect(deps.confirmAskPublication).not.toHaveBeenCalled();
     });
   });
 
-  it('passes a Cat21CreateOfferIntent to evaluateAgentPolicy', async () => {
-    await service.createOffer(
-      makeCreateOfferIntent({ mode: 'autonomous', priceSats: 250_000 }),
+  it('passes a Cat21CreateAskIntent to evaluateAgentPolicy', async () => {
+    await service.createAsk(
+      makeCreateAskIntent({ mode: 'autonomous', priceSats: 250_000 }),
       'mcp-nmh'
     );
     expect(deps.evaluateAgentPolicy).toHaveBeenCalledTimes(1);
@@ -2069,7 +2067,7 @@ describe('Cat21RpcService.createOffer', () => {
 });
 
 /**
- * The settle a signer returns for an offer: the offer's transaction with the
+ * The settle a signer returns for a bid: the bid's transaction with the
  * seller input (0) signed, serialized like a broadcastable tx. `sign` false
  * leaves input 0 unsigned; `swapInput0` spends another outpoint there.
  */
@@ -2077,27 +2075,27 @@ function settleOf(
   psbt: Uint8Array,
   opts: { sign?: boolean; swapInput0?: boolean; changeBuyerSignature?: boolean } = {}
 ): SignedTx {
-  const offer = btc.Transaction.fromPSBT(psbt, { allowUnknownInputs: true });
+  const bid = btc.Transaction.fromPSBT(psbt, { allowUnknownInputs: true });
   const tx = new btc.Transaction({ allowUnknownInputs: true, allowUnknownOutputs: true });
-  for (let i = 0; i < offer.outputsLength; i++) tx.addOutput(offer.getOutput(i));
-  for (let i = 0; i < offer.inputsLength; i++) {
-    const input = offer.getInput(i);
+  for (let i = 0; i < bid.outputsLength; i++) tx.addOutput(bid.getOutput(i));
+  for (let i = 0; i < bid.inputsLength; i++) {
+    const input = bid.getInput(i);
     const txid = i === 0 && opts.swapInput0 ? new Uint8Array(32).fill(7) : input.txid;
     tx.addInput({ txid, index: input.index, witnessUtxo: input.witnessUtxo });
   }
   if (opts.sign !== false) {
     tx.updateInput(0, { finalScriptWitness: [new Uint8Array(71), new Uint8Array(33)] }, true);
   }
-  for (let i = 1; i < offer.inputsLength; i++) {
+  for (let i = 1; i < bid.inputsLength; i++) {
     const buyerWitness = opts.changeBuyerSignature
       ? [new Uint8Array(71).fill(9), new Uint8Array(33)]
-      : offer.getInput(i).finalScriptWitness;
+      : bid.getInput(i).finalScriptWitness;
     if (buyerWitness) tx.updateInput(i, { finalScriptWitness: buyerWitness }, true);
   }
   return { hex: hex.encode(tx.toBytes(true, true)), weight: 600 };
 }
 
-/** Deps for accepting an offer: the signer returns the signed settle of the offer it got. */
+/** Deps for accepting a bid: the signer returns the signed settle of the offer it got. */
 function makeAcceptDeps(overrides: Partial<Cat21RpcDeps> = {}): SpyDeps {
   return makeDeps({
     signWithConfirmation: vi.fn((psbt: Uint8Array) => Promise.resolve(settleOf(psbt))),
@@ -2106,10 +2104,10 @@ function makeAcceptDeps(overrides: Partial<Cat21RpcDeps> = {}): SpyDeps {
   });
 }
 
-describe('Cat21RpcService.offerNames: the gate’s names for the dialog, read only', () => {
-  function listing(expectedInscriptionIds: string[], catId = VALID_CAT_ID) {
+describe('Cat21RpcService.tradeNames: the gate’s names for the dialog, read only', () => {
+  function ask(expectedInscriptionIds: string[], catId = VALID_CAT_ID) {
     return {
-      kind: 'create_offer' as const,
+      kind: 'create_ask' as const,
       intent: {
         catId,
         priceSats: 50_000,
@@ -2121,8 +2119,8 @@ describe('Cat21RpcService.offerNames: the gate’s names for the dialog, read on
 
   it('gives the names in ord’s spelling and order', () => {
     const deps = makeDeps();
-    const names = new Cat21RpcService(deps).offerNames(
-      listing([BONUS_CAT_ID, VALID_CAT_ID.toUpperCase().replace('I', 'i')])
+    const names = new Cat21RpcService(deps).tradeNames(
+      ask([BONUS_CAT_ID, VALID_CAT_ID.toUpperCase().replace('I', 'i')])
     );
     // ord compares txids by their bytes in internal order, the displayed hex
     // read from the end: VALID_CAT_ID's txid reads 'efcd…', BONUS_CAT_ID's
@@ -2133,7 +2131,7 @@ describe('Cat21RpcService.offerNames: the gate’s names for the dialog, read on
   });
 
   it('refuses a name given twice with the gate’s reason and the id', () => {
-    const names = new Cat21RpcService(makeDeps()).offerNames(listing([VALID_CAT_ID, VALID_CAT_ID]));
+    const names = new Cat21RpcService(makeDeps()).tradeNames(ask([VALID_CAT_ID, VALID_CAT_ID]));
     expect(names).toEqual({
       ok: false,
       result: {
@@ -2147,7 +2145,7 @@ describe('Cat21RpcService.offerNames: the gate’s names for the dialog, read on
   });
 
   it('refuses a malformed cat id with the gate’s reason', () => {
-    const names = new Cat21RpcService(makeDeps()).offerNames(listing(['not-an-id'], 'not-an-id'));
+    const names = new Cat21RpcService(makeDeps()).tradeNames(ask(['not-an-id'], 'not-an-id'));
     expect(names).toMatchObject({
       ok: false,
       result: { ok: false, value: { detail: expect.stringMatching(/^cat-id-malformed/) } },
@@ -2155,13 +2153,13 @@ describe('Cat21RpcService.offerNames: the gate’s names for the dialog, read on
   });
 });
 
-describe('Cat21RpcService.acceptOffer', () => {
+describe('Cat21RpcService.acceptBid', () => {
   let deps: SpyDeps;
   let service: Cat21RpcService;
 
   // Build a real PSBT with the seller's cat input at index 0 and a
   // payment output at index 1 matching the wallet's payment address.
-  function buildRealOfferPsbt(): string {
+  function buildRealBidPsbt(): string {
     const tx = new btc.Transaction({ allowUnknownInputs: true });
     tx.addInput({
       txid: 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210',
@@ -2174,11 +2172,11 @@ describe('Cat21RpcService.acceptOffer', () => {
     return hex.encode(tx.toPSBT());
   }
 
-  function makeAcceptOfferIntent(
-    overrides: Partial<Cat21AcceptOfferIntent> = {}
-  ): Cat21AcceptOfferIntent {
+  function makeAcceptBidIntent(
+    overrides: Partial<Cat21AcceptBidIntent> = {}
+  ): Cat21AcceptBidIntent {
     return {
-      offerPsbt: buildRealOfferPsbt(),
+      bidPsbt: buildRealBidPsbt(),
       expectedCatId: VALID_CAT_ID,
       expectedInscriptionIds: [VALID_CAT_ID],
       expectedPriceSats: 100_000,
@@ -2195,23 +2193,23 @@ describe('Cat21RpcService.acceptOffer', () => {
     service = new Cat21RpcService(deps);
   });
 
-  describe('acceptOfferProceeds: what the dialog says the person receives', () => {
+  describe('acceptBidProceeds: what the dialog says the person receives', () => {
     function validatorPaying(pricePaidSats: number, postageSats = 546, sellerInputValueSats = 546) {
       return vi.fn(
-        (): Cat21OfferValidation => ({
+        (): Cat21BidValidation => ({
           ok: true,
           pricePaidSats,
           postageSats,
           sellerInputValueSats,
-          buyerAddresses: [OFFER_BUYER],
+          buyerAddresses: [BID_BUYER],
         })
       );
     }
 
-    it('is what the offer pays, more than the floor when it pays more', () => {
-      const floor = makeAcceptOfferIntent().expectedPriceSats;
-      deps = makeAcceptDeps({ validateBuyOfferPsbt: validatorPaying(floor + 20_000) });
-      expect(new Cat21RpcService(deps).acceptOfferProceeds(makeAcceptOfferIntent())).toEqual({
+    it('is what the bid pays, more than the floor when it pays more', () => {
+      const floor = makeAcceptBidIntent().expectedPriceSats;
+      deps = makeAcceptDeps({ validateBidPsbt: validatorPaying(floor + 20_000) });
+      expect(new Cat21RpcService(deps).acceptBidProceeds(makeAcceptBidIntent())).toEqual({
         pricePaidSats: floor + 20_000,
         sellerInputValueSats: 546,
       });
@@ -2220,18 +2218,18 @@ describe('Cat21RpcService.acceptOffer', () => {
     it("pays back the seller input's value, not output 0's, when the two differ", () => {
       // Output 0 (where the cat lands for the buyer) holds 400, the seller's
       // coin 546; output 1 pays the price plus the 546.
-      const floor = makeAcceptOfferIntent().expectedPriceSats;
-      deps = makeAcceptDeps({ validateBuyOfferPsbt: validatorPaying(floor, 400, 546) });
-      expect(new Cat21RpcService(deps).acceptOfferProceeds(makeAcceptOfferIntent())).toEqual({
+      const floor = makeAcceptBidIntent().expectedPriceSats;
+      deps = makeAcceptDeps({ validateBidPsbt: validatorPaying(floor, 400, 546) });
+      expect(new Cat21RpcService(deps).acceptBidProceeds(makeAcceptBidIntent())).toEqual({
         pricePaidSats: floor,
         sellerInputValueSats: 546,
       });
     });
 
-    it('SEAM, real SDK validator: an offer landing the cat on 400 sats pays back the 546-sat seller coin', () => {
-      // Load-bearing: the only test that runs acceptOfferProceeds against the
+    it('SEAM, real SDK validator: a bid landing the cat on 400 sats pays back the 546-sat seller coin', () => {
+      // Load-bearing: the only test that runs acceptBidProceeds against the
       // real validator, so a service handing on output 0 (postageSats) as the
-      // seller input is caught on a real offer, not only on a stub.
+      // seller input is caught on a real bid, not only on a stub.
       const sellerUtxo = { txid: 'fe'.repeat(32), vout: 0 };
       const price = 100_000;
       const tx = new btc.Transaction({ lockTime: 21, allowUnknownInputs: true });
@@ -2251,38 +2249,146 @@ describe('Cat21RpcService.acceptOffer', () => {
       tx.updateInput(1, {
         finalScriptWitness: [new Uint8Array([0x30, 0x01]), new Uint8Array(33)],
       });
-      deps = makeAcceptDeps({ validateBuyOfferPsbt: validateBuyOfferPsbtWithSdk });
-      const intent = makeAcceptOfferIntent({
-        offerPsbt: hex.encode(tx.toPSBT()),
+      deps = makeAcceptDeps({ validateBidPsbt: validateBidPsbtWithSdk });
+      const intent = makeAcceptBidIntent({
+        bidPsbt: hex.encode(tx.toPSBT()),
         expectedPriceSats: price,
         expectedSellerUtxo: sellerUtxo,
       });
-      expect(new Cat21RpcService(deps).acceptOfferProceeds(intent)).toEqual({
+      expect(new Cat21RpcService(deps).acceptBidProceeds(intent)).toEqual({
         pricePaidSats: price,
         sellerInputValueSats: 546,
       });
     });
 
-    it('is null for an offer acceptOffer refuses: one that pays less, or one the SDK rejects', () => {
-      const floor = makeAcceptOfferIntent().expectedPriceSats;
-      deps = makeAcceptDeps({ validateBuyOfferPsbt: validatorPaying(floor - 1) });
-      expect(new Cat21RpcService(deps).acceptOfferProceeds(makeAcceptOfferIntent())).toBeNull();
+    it('is null for a bid acceptBid refuses: one that pays less, or one the SDK rejects', () => {
+      const floor = makeAcceptBidIntent().expectedPriceSats;
+      deps = makeAcceptDeps({ validateBidPsbt: validatorPaying(floor - 1) });
+      expect(new Cat21RpcService(deps).acceptBidProceeds(makeAcceptBidIntent())).toBeNull();
       deps = makeAcceptDeps({
-        validateBuyOfferPsbt: vi.fn(
-          (): Cat21OfferValidation => ({ ok: false, reason: 'wrong-price', detail: 'x' })
+        validateBidPsbt: vi.fn(
+          (): Cat21BidValidation => ({ ok: false, reason: 'wrong-price', detail: 'x' })
         ),
       });
-      expect(new Cat21RpcService(deps).acceptOfferProceeds(makeAcceptOfferIntent())).toBeNull();
+      expect(new Cat21RpcService(deps).acceptBidProceeds(makeAcceptBidIntent())).toBeNull();
     });
   });
 
+  // The orderbook form of cat21_accept_bid: the bid comes from the orderbook,
+  // which is untrusted. It runs through the same checks as a pasted bid, with
+  // the real SDK validator, and a bid that does not pay what the orderbook
+  // claims, or pays someone else, is refused before anything signs.
+  describe('orderbook form: the orderbook is untrusted', () => {
+    // Where the deps' cat21-ord has the cat.
+    const SELLER_UTXO = { txid: 'fedcba9876543210'.repeat(4), vout: 0 };
+    const CLAIMED_SATS = 100_000;
+
+    function orderbookBid(paidSats: number, payTo: string): string {
+      const tx = new btc.Transaction({ lockTime: 21, allowUnknownInputs: true });
+      tx.addInput({
+        txid: SELLER_UTXO.txid,
+        index: SELLER_UTXO.vout,
+        witnessUtxo: { script: p2wpkhAccount.script, amount: 546n },
+      });
+      tx.addInput({
+        txid: 'ab'.repeat(32),
+        index: 1,
+        witnessUtxo: { script: p2wpkhMainnet.script, amount: 200_000n },
+      });
+      tx.addOutputAddress(p2wpkhMainnet.address!, 546n, btc.NETWORK);
+      tx.addOutputAddress(payTo, BigInt(paidSats) + 546n, btc.NETWORK);
+      // The buyer's finalised input, set last: a finalised input freezes the outputs.
+      tx.updateInput(1, {
+        finalScriptWitness: [new Uint8Array([0x30, 0x01]), new Uint8Array(33)],
+      });
+      return base64.encode(tx.toPSBT());
+    }
+
+    async function acceptFromOrderbook(psbtBase64: string, mode: 'manual' | 'autonomous') {
+      const resolution = await resolveAcceptBid(
+        {
+          catId: VALID_CAT_ID,
+          bidSats: CLAIMED_SATS,
+          expectedInscriptionIds: [VALID_CAT_ID],
+          mode,
+        },
+        {
+          walletNetwork: () => Promise.resolve('mainnet'),
+          catSatpoint: () => Promise.resolve(`${SELLER_UTXO.txid}:${SELLER_UTXO.vout}:0`),
+          bidsOnOutpoint: () =>
+            Promise.resolve([
+              {
+                id: '0b7f8a9e-1c2d-4e5f-8a6b-7c8d9e0f1a2b',
+                network: 'mainnet',
+                catTxid: SELLER_UTXO.txid,
+                catVout: SELLER_UTXO.vout,
+                bidSats: CLAIMED_SATS,
+                psbtBase64,
+                createdAt: '2026-12-16T21:00:00.000Z',
+              },
+            ]),
+        }
+      );
+      if (!resolution.ok) throw new Error('the orderbook bid did not resolve');
+      deps = makeAcceptDeps({ validateBidPsbt: validateBidPsbtWithSdk });
+      service = new Cat21RpcService(deps);
+      return service.acceptBid(resolution.intent, mode === 'autonomous' ? 'mcp-nmh' : 'popup');
+    }
+
+    it('accepts an honest orderbook bid (control: the refusals below are the manipulation)', async () => {
+      const result = await acceptFromOrderbook(
+        orderbookBid(CLAIMED_SATS, ACCOUNT_PAYMENT_ADDR),
+        'autonomous'
+      );
+      expect(result).toEqual({ ok: true, value: expect.anything() });
+      expect(deps.signSilently).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['manual', 'autonomous'] as const)(
+      '%s: refuses a bid that pays less than the orderbook claims, before signing',
+      async mode => {
+        const result = await acceptFromOrderbook(
+          orderbookBid(CLAIMED_SATS - 10_000, ACCOUNT_PAYMENT_ADDR),
+          mode
+        );
+        expect(result).toEqual({
+          ok: false,
+          value: { reason: 'inbound-bid-mismatch', detail: 'wrong-price: 90000 < 100000' },
+        });
+        expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+        expect(deps.signSilently).not.toHaveBeenCalled();
+      }
+    );
+
+    it.each(['manual', 'autonomous'] as const)(
+      '%s: refuses a bid that pays the price to another address, before signing',
+      async mode => {
+        const result = await acceptFromOrderbook(
+          orderbookBid(CLAIMED_SATS, p2wpkhMainnet.address!),
+          mode
+        );
+        expect(result).toEqual({
+          ok: false,
+          value: {
+            reason: 'inbound-bid-mismatch',
+            detail: expect.stringMatching(
+              new RegExp(`^payment-output-wrong-address: expected ${ACCOUNT_PAYMENT_ADDR}, got `)
+            ),
+          },
+        });
+        expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+        expect(deps.signSilently).not.toHaveBeenCalled();
+      }
+    );
+  });
+
   describe('policy counterparties', () => {
-    it('hands the buyers the validated offer names to the policy gate', async () => {
+    it('hands the buyers the validated bid names to the policy gate', async () => {
       // The allowlist checks who receives the outputs that are not the
       // seller's payment; only the SDK validator names them.
       deps = makeAcceptDeps({
-        validateBuyOfferPsbt: vi.fn(
-          (): Cat21OfferValidation => ({
+        validateBidPsbt: vi.fn(
+          (): Cat21BidValidation => ({
             ok: true,
             pricePaidSats: 100_000,
             postageSats: 546,
@@ -2292,7 +2398,7 @@ describe('Cat21RpcService.acceptOffer', () => {
         ),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
+      const result = await service.acceptBid(makeAcceptBidIntent(), 'popup');
       expect(result.ok).toBe(true);
       expect(deps.evaluateAgentPolicy).toHaveBeenCalledWith(
         expect.objectContaining({ expectedPriceSats: 100_000 }),
@@ -2305,11 +2411,11 @@ describe('Cat21RpcService.acceptOffer', () => {
         evaluateAgentPolicy: vi.fn(() => ({
           allowed: false as const,
           reason: 'counterparty-not-allowed',
-          detail: OFFER_BUYER,
+          detail: BID_BUYER,
         })),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
+      const result = await service.acceptBid(makeAcceptBidIntent(), 'popup');
       expect(result).toMatchObject({ ok: false, value: { reason: 'policy-denied' } });
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
       expect(deps.signSilently).not.toHaveBeenCalled();
@@ -2317,8 +2423,8 @@ describe('Cat21RpcService.acceptOffer', () => {
   });
 
   describe('happy paths', () => {
-    it('accepts an offer in manual mode through popup-confirm signer', async () => {
-      const result = await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
+    it('accepts a bid in manual mode through popup-confirm signer', async () => {
+      const result = await service.acceptBid(makeAcceptBidIntent(), 'popup');
       expect(result.ok).toBe(true);
       if (result.ok && result.value.kind === 'broadcast') {
         expect(result.value.txid).toBe('tx-abc');
@@ -2329,9 +2435,9 @@ describe('Cat21RpcService.acceptOffer', () => {
       expect(deps.signSilently).not.toHaveBeenCalled();
     });
 
-    it('accepts an offer in autonomous mode through silent signer', async () => {
-      const result = await service.acceptOffer(
-        makeAcceptOfferIntent({ mode: 'autonomous' }),
+    it('accepts a bid in autonomous mode through silent signer', async () => {
+      const result = await service.acceptBid(
+        makeAcceptBidIntent({ mode: 'autonomous' }),
         'mcp-nmh'
       );
       expect(result.ok).toBe(true);
@@ -2344,7 +2450,7 @@ describe('Cat21RpcService.acceptOffer', () => {
       // receive; the buyer funds the fee), so the signer's booking, own inputs
       // minus what returns to the payment address, is zero: background-signer
       // spec "a sale books nothing".
-      await service.acceptOffer(makeAcceptOfferIntent({ mode: 'autonomous' }), 'mcp-nmh');
+      await service.acceptBid(makeAcceptBidIntent({ mode: 'autonomous' }), 'mcp-nmh');
       expect(deps.signSilently).toHaveBeenCalledTimes(1);
       expect(deps.signSilently.mock.calls[0][2]).toMatchObject({ kind: 'cat-sale' });
     });
@@ -2352,10 +2458,7 @@ describe('Cat21RpcService.acceptOffer', () => {
 
   describe('autonomous rejections surface as typed RPC denials (no downgrade)', () => {
     it('returns "transport-not-trusted-for-autonomous" on popup transport', async () => {
-      const result = await service.acceptOffer(
-        makeAcceptOfferIntent({ mode: 'autonomous' }),
-        'popup'
-      );
+      const result = await service.acceptBid(makeAcceptBidIntent({ mode: 'autonomous' }), 'popup');
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.value.reason).toBe('transport-not-trusted-for-autonomous');
     });
@@ -2363,8 +2466,8 @@ describe('Cat21RpcService.acceptOffer', () => {
     it('returns "agent-disabled" when autonomous but agent mode off', async () => {
       deps = makeAcceptDeps({ agentMode: { enabled: false } });
       service = new Cat21RpcService(deps);
-      const result = await service.acceptOffer(
-        makeAcceptOfferIntent({ mode: 'autonomous' }),
+      const result = await service.acceptBid(
+        makeAcceptBidIntent({ mode: 'autonomous' }),
         'mcp-nmh'
       );
       expect(result.ok).toBe(false);
@@ -2379,8 +2482,8 @@ describe('Cat21RpcService.acceptOffer', () => {
         })),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.acceptOffer(
-        makeAcceptOfferIntent({ mode: 'autonomous' }),
+      const result = await service.acceptBid(
+        makeAcceptBidIntent({ mode: 'autonomous' }),
         'mcp-nmh'
       );
       expect(result.ok).toBe(false);
@@ -2390,8 +2493,8 @@ describe('Cat21RpcService.acceptOffer', () => {
 
   describe('intent-invariant violations bubble up as typed denials', () => {
     it('returns "intent-invariant-violated" on malformed expectedCatId', async () => {
-      const result = await service.acceptOffer(
-        makeAcceptOfferIntent({ expectedCatId: 'bad' }),
+      const result = await service.acceptBid(
+        makeAcceptBidIntent({ expectedCatId: 'bad' }),
         'popup'
       );
       expect(result.ok).toBe(false);
@@ -2402,12 +2505,9 @@ describe('Cat21RpcService.acceptOffer', () => {
     });
 
     it('returns "intent-invariant-violated" on a payload that is not a parseable PSBT', async () => {
-      const result = await service.acceptOffer(
-        makeAcceptOfferIntent({ offerPsbt: 'deadbeef' }),
-        'popup'
-      );
+      const result = await service.acceptBid(makeAcceptBidIntent({ bidPsbt: 'deadbeef' }), 'popup');
       expect(result.ok).toBe(false);
-      if (!result.ok) expect(result.value.detail).toContain('offer-psbt-missing-magic-bytes');
+      if (!result.ok) expect(result.value.detail).toContain('bid-psbt-missing-magic-bytes');
     });
 
     it('returns "intent-invariant-violated" when wallet cannot resolve the cat UTXO', async () => {
@@ -2417,14 +2517,14 @@ describe('Cat21RpcService.acceptOffer', () => {
         }),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
+      const result = await service.acceptBid(makeAcceptBidIntent(), 'popup');
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.value.detail).toContain('cat-utxo-resolve-failed');
     });
   });
 
-  describe('inbound-offer-mismatch', () => {
-    it('returns "inbound-offer-mismatch" when cat21-ord disagrees with intent.expectedSellerUtxo', async () => {
+  describe('inbound-bid-mismatch', () => {
+    it('returns "inbound-bid-mismatch" when cat21-ord disagrees with intent.expectedSellerUtxo', async () => {
       deps = makeAcceptDeps({
         resolveCatUtxo: vi.fn(() => ({
           txid: '00'.repeat(32),
@@ -2434,18 +2534,18 @@ describe('Cat21RpcService.acceptOffer', () => {
         })),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
+      const result = await service.acceptBid(makeAcceptBidIntent(), 'popup');
       expect(result.ok).toBe(false);
       if (!result.ok) {
-        expect(result.value.reason).toBe('inbound-offer-mismatch');
+        expect(result.value.reason).toBe('inbound-bid-mismatch');
         expect(result.value.detail).toContain('disagrees with on-chain cat location');
       }
     });
 
-    it('returns "inbound-offer-mismatch" when SDK validator rejects the PSBT', async () => {
+    it('returns "inbound-bid-mismatch" when SDK validator rejects the PSBT', async () => {
       deps = makeAcceptDeps({
-        validateBuyOfferPsbt: vi.fn(
-          (): Cat21OfferValidation => ({
+        validateBidPsbt: vi.fn(
+          (): Cat21BidValidation => ({
             ok: false,
             reason: 'payment-output-wrong-address',
             detail: 'expected bc1qfoo, got bc1qbar',
@@ -2453,36 +2553,36 @@ describe('Cat21RpcService.acceptOffer', () => {
         ),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
+      const result = await service.acceptBid(makeAcceptBidIntent(), 'popup');
       expect(result.ok).toBe(false);
       if (!result.ok) {
-        expect(result.value.reason).toBe('inbound-offer-mismatch');
+        expect(result.value.reason).toBe('inbound-bid-mismatch');
         expect(result.value.detail).toContain('payment-output-wrong-address');
       }
     });
 
-    it('returns "inbound-offer-mismatch" with reason=wrong-price when buyer underpays', async () => {
+    it('returns "inbound-bid-mismatch" with reason=wrong-price when buyer underpays', async () => {
       deps = makeAcceptDeps({
-        validateBuyOfferPsbt: vi.fn(
-          (): Cat21OfferValidation => ({
+        validateBidPsbt: vi.fn(
+          (): Cat21BidValidation => ({
             ok: true,
             pricePaidSats: 90_000,
             postageSats: 546,
             sellerInputValueSats: 546,
-            buyerAddresses: [OFFER_BUYER],
+            buyerAddresses: [BID_BUYER],
           })
         ),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
+      const result = await service.acceptBid(makeAcceptBidIntent(), 'popup');
       expect(result.ok).toBe(false);
       if (!result.ok) {
-        expect(result.value.reason).toBe('inbound-offer-mismatch');
+        expect(result.value.reason).toBe('inbound-bid-mismatch');
         expect(result.value.detail).toContain('wrong-price');
       }
     });
 
-    // WAL HARD RULE #12: an accept-offer intent mismatch is a hard error in BOTH
+    // WAL HARD RULE #12: an accept-bid intent mismatch is a hard error in BOTH
     // modes. The autonomous path signs without a prompt, so it is the one where
     // a missed mismatch would sell a cat silently.
     it.each([
@@ -2501,8 +2601,8 @@ describe('Cat21RpcService.acceptOffer', () => {
       [
         'the SDK validator rejects the PSBT',
         (): Partial<Cat21RpcDeps> => ({
-          validateBuyOfferPsbt: vi.fn(
-            (): Cat21OfferValidation => ({
+          validateBidPsbt: vi.fn(
+            (): Cat21BidValidation => ({
               ok: false,
               reason: 'payment-output-wrong-address',
               detail: 'expected bc1qfoo, got bc1qbar',
@@ -2514,30 +2614,30 @@ describe('Cat21RpcService.acceptOffer', () => {
       [
         'the buyer underpays',
         (): Partial<Cat21RpcDeps> => ({
-          validateBuyOfferPsbt: vi.fn(
-            (): Cat21OfferValidation => ({
+          validateBidPsbt: vi.fn(
+            (): Cat21BidValidation => ({
               ok: true,
               pricePaidSats: 90_000,
               postageSats: 546,
               sellerInputValueSats: 546,
-              buyerAddresses: [OFFER_BUYER],
+              buyerAddresses: [BID_BUYER],
             })
           ),
         }),
         'wrong-price',
       ],
     ])(
-      'AUTONOMOUS: denies inbound-offer-mismatch when %s, never signs silently',
+      'AUTONOMOUS: denies inbound-bid-mismatch when %s, never signs silently',
       async (_case, overrides, detail) => {
         deps = makeAcceptDeps(overrides());
         service = new Cat21RpcService(deps);
-        const result = await service.acceptOffer(
-          makeAcceptOfferIntent({ mode: 'autonomous' }),
+        const result = await service.acceptBid(
+          makeAcceptBidIntent({ mode: 'autonomous' }),
           'mcp-nmh'
         );
         expect(result.ok).toBe(false);
         if (!result.ok) {
-          expect(result.value.reason).toBe('inbound-offer-mismatch');
+          expect(result.value.reason).toBe('inbound-bid-mismatch');
           expect(result.value.detail).toContain(detail);
         }
         expect(deps.signSilently).not.toHaveBeenCalled();
@@ -2547,18 +2647,18 @@ describe('Cat21RpcService.acceptOffer', () => {
 
     it('ACCEPTS overpay: pricePaidSats > expectedPriceSats is a tip the seller pockets', async () => {
       deps = makeAcceptDeps({
-        validateBuyOfferPsbt: vi.fn(
-          (): Cat21OfferValidation => ({
+        validateBidPsbt: vi.fn(
+          (): Cat21BidValidation => ({
             ok: true,
             pricePaidSats: 110_000,
             postageSats: 546,
             sellerInputValueSats: 546,
-            buyerAddresses: [OFFER_BUYER],
+            buyerAddresses: [BID_BUYER],
           })
         ),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
+      const result = await service.acceptBid(makeAcceptBidIntent(), 'popup');
       expect(result.ok).toBe(true);
     });
   });
@@ -2569,7 +2669,7 @@ describe('Cat21RpcService.acceptOffer', () => {
         signWithConfirmation: vi.fn(() => Promise.reject(new Error('user cancelled'))),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
+      const result = await service.acceptBid(makeAcceptBidIntent(), 'popup');
       expect(result.ok).toBe(false);
       if (!result.ok) {
         expect(result.value.reason).toBe('broadcast-failed');
@@ -2582,7 +2682,7 @@ describe('Cat21RpcService.acceptOffer', () => {
         broadcast: vi.fn(() => Promise.reject(new Error('mempool rejected'))),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
+      const result = await service.acceptBid(makeAcceptBidIntent(), 'popup');
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.value.reason).toBe('broadcast-failed');
     });
@@ -2595,7 +2695,7 @@ describe('Cat21RpcService.acceptOffer', () => {
         ),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
+      const result = await service.acceptBid(makeAcceptBidIntent(), 'popup');
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.value.reason).toBe('result-unknown');
     });
@@ -2605,7 +2705,7 @@ describe('Cat21RpcService.acceptOffer', () => {
         broadcast: vi.fn(() => Promise.reject(new BroadcastNotSentError(null))),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
+      const result = await service.acceptBid(makeAcceptBidIntent(), 'popup');
       expect(result.ok).toBe(false);
       if (!result.ok) {
         expect(result.value.reason).toBe('broadcast-failed');
@@ -2619,20 +2719,20 @@ describe('Cat21RpcService.acceptOffer', () => {
 
   describe('signer scope (HARD RULE: only input 0)', () => {
     it('passes inputIndexes=[0] to signWithConfirmation in manual mode', async () => {
-      await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
+      await service.acceptBid(makeAcceptBidIntent(), 'popup');
       const callArgs = deps.signWithConfirmation.mock.calls[0];
       expect(callArgs[2]).toEqual([0]);
     });
 
     it('passes inputIndexes=[0] to signSilently in autonomous mode', async () => {
-      await service.acceptOffer(makeAcceptOfferIntent({ mode: 'autonomous' }), 'mcp-nmh');
+      await service.acceptBid(makeAcceptBidIntent({ mode: 'autonomous' }), 'mcp-nmh');
       const callArgs = deps.signSilently.mock.calls[0];
       expect(callArgs[1]).toEqual([0]);
     });
 
     it("tells the silent signer the sale: the seller's expected cat coin and price", async () => {
-      await service.acceptOffer(
-        makeAcceptOfferIntent({ mode: 'autonomous', expectedPriceSats: 77_000 }),
+      await service.acceptBid(
+        makeAcceptBidIntent({ mode: 'autonomous', expectedPriceSats: 77_000 }),
         'mcp-nmh'
       );
       expect(deps.signSilently.mock.calls[0][2]).toEqual({
@@ -2648,16 +2748,16 @@ describe('Cat21RpcService.acceptOffer', () => {
 
   describe('pipeline ordering', () => {
     it('runs invariants BEFORE consulting the agent policy', async () => {
-      await service.acceptOffer(makeAcceptOfferIntent({ expectedCatId: 'bad' }), 'popup');
+      await service.acceptBid(makeAcceptBidIntent({ expectedCatId: 'bad' }), 'popup');
       expect(deps.evaluateAgentPolicy).not.toHaveBeenCalled();
     });
 
     it('denies an autonomous accept over the popup transport, and signs nothing', async () => {
-      // The validated offer names the buyers the policy checks, so accept
+      // The validated bid names the buyers the policy checks, so accept
       // validates before resolving the mode; a wrong-transport request is
       // still refused by the mode resolver before anything is signed.
-      const result = await service.acceptOffer(
-        makeAcceptOfferIntent({ mode: 'autonomous' }),
+      const result = await service.acceptBid(
+        makeAcceptBidIntent({ mode: 'autonomous' }),
         'popup' // wrong transport
       );
       expect(result).toMatchObject({
@@ -2670,20 +2770,20 @@ describe('Cat21RpcService.acceptOffer', () => {
 
     it('cat-UTXO resolution + SDK validation run BEFORE signing', async () => {
       deps = makeAcceptDeps({
-        validateBuyOfferPsbt: vi.fn(
-          (): Cat21OfferValidation => ({ ok: false, reason: 'sighash-not-all' })
+        validateBidPsbt: vi.fn(
+          (): Cat21BidValidation => ({ ok: false, reason: 'sighash-not-all' })
         ),
       });
       service = new Cat21RpcService(deps);
-      await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
+      await service.acceptBid(makeAcceptBidIntent(), 'popup');
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
       expect(deps.broadcast).not.toHaveBeenCalled();
     });
   });
 
-  describe('the signed settle is checked against the offer before broadcast (ord accept)', () => {
-    /** An offer with the seller input 0 and a buyer input 1 the buyer already signed. */
-    function offerWithBuyerInput(): string {
+  describe('the signed settle is checked against the bid before broadcast (ord accept)', () => {
+    /** A bid with the seller input 0 and a buyer input 1 the buyer already signed. */
+    function bidWithBuyerInput(): string {
       const tx = new btc.Transaction({ allowUnknownInputs: true });
       tx.addInput({
         txid: 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210',
@@ -2702,9 +2802,9 @@ describe('Cat21RpcService.acceptOffer', () => {
       return hex.encode(tx.toPSBT());
     }
 
-    it('broadcasts the settle of an offer with a buyer input whose signature is unchanged', async () => {
-      const result = await service.acceptOffer(
-        makeAcceptOfferIntent({ offerPsbt: offerWithBuyerInput() }),
+    it('broadcasts the settle of a bid with a buyer input whose signature is unchanged', async () => {
+      const result = await service.acceptBid(
+        makeAcceptBidIntent({ bidPsbt: bidWithBuyerInput() }),
         'popup'
       );
       expect(result.ok).toBe(true);
@@ -2718,8 +2818,8 @@ describe('Cat21RpcService.acceptOffer', () => {
         ),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.acceptOffer(
-        makeAcceptOfferIntent({ offerPsbt: offerWithBuyerInput() }),
+      const result = await service.acceptBid(
+        makeAcceptBidIntent({ bidPsbt: bidWithBuyerInput() }),
         'popup'
       );
       expect(result).toMatchObject({
@@ -2734,8 +2834,8 @@ describe('Cat21RpcService.acceptOffer', () => {
         signSilently: vi.fn((psbt: Uint8Array) => Promise.resolve(settleOf(psbt, { sign: false }))),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.acceptOffer(
-        makeAcceptOfferIntent({ mode: 'autonomous' }),
+      const result = await service.acceptBid(
+        makeAcceptBidIntent({ mode: 'autonomous' }),
         'mcp-nmh'
       );
       expect(result).toMatchObject({ ok: false, value: { reason: 'broadcast-failed' } });
@@ -2743,8 +2843,8 @@ describe('Cat21RpcService.acceptOffer', () => {
       expect(deps.broadcast).not.toHaveBeenCalled();
     });
 
-    it("broadcasts a settle that spends the offer's inputs with the seller input signed", async () => {
-      const result = await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
+    it("broadcasts a settle that spends the bid's inputs with the seller input signed", async () => {
+      const result = await service.acceptBid(makeAcceptBidIntent(), 'popup');
       expect(result.ok).toBe(true);
       expect(deps.broadcast).toHaveBeenCalledTimes(1);
     });
@@ -2756,7 +2856,7 @@ describe('Cat21RpcService.acceptOffer', () => {
         ),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
+      const result = await service.acceptBid(makeAcceptBidIntent(), 'popup');
       expect(result).toMatchObject({
         ok: false,
         value: {
@@ -2768,14 +2868,14 @@ describe('Cat21RpcService.acceptOffer', () => {
       expect(deps.broadcast).not.toHaveBeenCalled();
     });
 
-    it('refuses a settle that spends another outpoint than the offer, broadcasting nothing', async () => {
+    it('refuses a settle that spends another outpoint than the bid, broadcasting nothing', async () => {
       deps = makeAcceptDeps({
         signWithConfirmation: vi.fn((psbt: Uint8Array) =>
           Promise.resolve(settleOf(psbt, { swapInput0: true }))
         ),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
+      const result = await service.acceptBid(makeAcceptBidIntent(), 'popup');
       expect(result).toMatchObject({
         ok: false,
         value: {
@@ -2801,8 +2901,8 @@ describe('Cat21RpcService.acceptOffer', () => {
     it('refuses a coin with a bonus cat the accept does not name, naming it, before signing', async () => {
       deps = makeAcceptDeps({ catUtxoContent: onCoin(bonusCatOn) });
       service = new Cat21RpcService(deps);
-      const result = await service.acceptOffer(
-        makeAcceptOfferIntent({ expectedInscriptionIds: [VALID_CAT_ID] }),
+      const result = await service.acceptBid(
+        makeAcceptBidIntent({ expectedInscriptionIds: [VALID_CAT_ID] }),
         'popup'
       );
       expect(result).toMatchObject({
@@ -2826,8 +2926,8 @@ describe('Cat21RpcService.acceptOffer', () => {
     it('refuses an accept that names a cat the coin does not carry, naming it', async () => {
       deps = makeAcceptDeps({ catUtxoContent: onCoin() });
       service = new Cat21RpcService(deps);
-      const result = await service.acceptOffer(
-        makeAcceptOfferIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
+      const result = await service.acceptBid(
+        makeAcceptBidIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
         'popup'
       );
       expect(result).toMatchObject({
@@ -2843,8 +2943,8 @@ describe('Cat21RpcService.acceptOffer', () => {
     it("refuses a named inscription that does not sit on the coin's first sat, naming it", async () => {
       deps = makeAcceptDeps({ catUtxoContent: onCoin(inscriptionOnAnotherSat) });
       service = new Cat21RpcService(deps);
-      const result = await service.acceptOffer(
-        makeAcceptOfferIntent({ expectedInscriptionIds: [VALID_CAT_ID, OTHER_SAT_INSCRIPTION_ID] }),
+      const result = await service.acceptBid(
+        makeAcceptBidIntent({ expectedInscriptionIds: [VALID_CAT_ID, OTHER_SAT_INSCRIPTION_ID] }),
         'popup'
       );
       expect(result).toMatchObject({
@@ -2871,12 +2971,12 @@ describe('Cat21RpcService.acceptOffer', () => {
         },
       });
       service = new Cat21RpcService(deps);
-      const result = await service.acceptOffer(
-        makeAcceptOfferIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
+      const result = await service.acceptBid(
+        makeAcceptBidIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
         'popup'
       );
       expect(result.ok).toBe(true);
-      if (!result.ok || result.value.kind === 'listing') throw new Error('expected success');
+      if (!result.ok || result.value.kind === 'ask') throw new Error('expected success');
       expect(result.value.catUtxoAssets?.map(a => a.id)).toEqual([VALID_CAT_ID, BONUS_CAT_ID]);
     });
 
@@ -2889,7 +2989,7 @@ describe('Cat21RpcService.acceptOffer', () => {
         },
       });
       service = new Cat21RpcService(deps);
-      const result = await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
+      const result = await service.acceptBid(makeAcceptBidIntent(), 'popup');
       expect(result.ok).toBe(false);
       if (result.ok) return;
       expect(result.value.reason).toBe('cat-utxo-refused');
@@ -2902,18 +3002,18 @@ describe('Cat21RpcService.acceptOffer', () => {
       expect(result.value.detail).toContain(`inscription ${OTHER_SAT_INSCRIPTION_ID}`);
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
       expect(deps.signSilently).not.toHaveBeenCalled();
-      expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+      expect(deps.signBidInputs).not.toHaveBeenCalled();
     });
 
     it('through the real ord reader: a cat and its bonus cat on one sat move, both named', async () => {
       deps = makeAcceptDeps({ catUtxoContent: ordReaderPort(CAT_AND_BONUS_CAT_ON_ONE_SAT) });
       service = new Cat21RpcService(deps);
-      const result = await service.acceptOffer(
-        makeAcceptOfferIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
+      const result = await service.acceptBid(
+        makeAcceptBidIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
         'popup'
       );
       expect(result.ok).toBe(true);
-      if (!result.ok || result.value.kind === 'listing') throw new Error('expected success');
+      if (!result.ok || result.value.kind === 'ask') throw new Error('expected success');
       expect(
         result.value.catUtxoAssets?.map(a => [a.id, a.number, a.satpoint?.endsWith(':0')])
       ).toEqual([
@@ -2930,12 +3030,12 @@ describe('Cat21RpcService.acceptOffer', () => {
         ),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.acceptOffer(
-        makeAcceptOfferIntent({ expectedInscriptionIds: [VALID_CAT_ID, OTHER_SAT_INSCRIPTION_ID] }),
+      const result = await service.acceptBid(
+        makeAcceptBidIntent({ expectedInscriptionIds: [VALID_CAT_ID, OTHER_SAT_INSCRIPTION_ID] }),
         'popup'
       );
       expect(result.ok).toBe(true);
-      if (!result.ok || result.value.kind === 'listing') throw new Error('expected success');
+      if (!result.ok || result.value.kind === 'ask') throw new Error('expected success');
       expect(result.value.catUtxoAssets?.map(a => [a.kind, a.number])).toEqual([
         ['cat', 2],
         ['inscription', 7],
@@ -2945,8 +3045,8 @@ describe('Cat21RpcService.acceptOffer', () => {
     it("through the real ord reader: a named cat away from the coin's first sat refuses, naming it", async () => {
       deps = makeAcceptDeps({ catUtxoContent: ordReaderPort(CATS_ON_TWO_SATS) });
       service = new Cat21RpcService(deps);
-      const result = await service.acceptOffer(
-        makeAcceptOfferIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
+      const result = await service.acceptBid(
+        makeAcceptBidIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
         'popup'
       );
       expect(result.ok).toBe(false);
@@ -2958,7 +3058,7 @@ describe('Cat21RpcService.acceptOffer', () => {
         'Cat #4 does not sit on the first sat of this coin. A coin like this cannot be traded for now.'
       );
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
-      expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+      expect(deps.signBidInputs).not.toHaveBeenCalled();
     });
 
     it('refuses when the cat UTXO cannot be read, as unknown content', async () => {
@@ -2966,13 +3066,13 @@ describe('Cat21RpcService.acceptOffer', () => {
         catUtxoContent: { inspectCatUtxo: vi.fn(() => Promise.reject(new Error('ord 503'))) },
       });
       service = new Cat21RpcService(deps);
-      const result = await service.acceptOffer(makeAcceptOfferIntent(), 'popup');
+      const result = await service.acceptBid(makeAcceptBidIntent(), 'popup');
       expect(result.ok).toBe(false);
       if (result.ok) return;
       expect(result.value.reason).toBe('cat-utxo-refused');
       expect(result.value.catUtxoRefused?.reason).toBe('content-unknown');
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
-      expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+      expect(deps.signBidInputs).not.toHaveBeenCalled();
     });
   });
 });
@@ -2998,7 +3098,7 @@ describe('Cat21RpcService.buy', () => {
         resolveCatUtxo: vi.fn(() => ({ ...defaultCatUtxo(), scriptPubKey: sellerCat.script })),
       });
       service = new Cat21RpcService(deps);
-      await service.buy(makeBuyIntent(), 'popup');
+      await service.placeBid(makeBuyIntent(), 'popup');
       expect(deps.evaluateAgentPolicy).toHaveBeenCalledWith(
         expect.objectContaining({ bidSats: 21_000 }),
         { counterpartyAddresses: [p2wpkhMainnet.address, sellerCat.address] }
@@ -3008,7 +3108,7 @@ describe('Cat21RpcService.buy', () => {
 
   describe('happy paths', () => {
     it('builds + buyer-signs + posts a bid, returns { kind: "bid" }', async () => {
-      const result = await service.buy(makeBuyIntent(), 'popup');
+      const result = await service.placeBid(makeBuyIntent(), 'popup');
       expect(result.ok).toBe(true);
       if (!result.ok || result.value.kind !== 'bid') throw new Error('expected bid success');
       expect(result.value.catNumber).toBe(42);
@@ -3016,25 +3116,25 @@ describe('Cat21RpcService.buy', () => {
       // The seller cat UTXO the service pinned (from resolveCatUtxo).
       expect(result.value.catTxid).toBe(defaultCatUtxo().txid);
       expect(result.value.catVout).toBe(0);
-      // The bid carries a parseable buy-offer PSBT: seller cat (input 0) + the
+      // The bid carries a parseable bid PSBT: seller cat (input 0) + the
       // finalised buyer funding input (1). The exact finalised bytes are
       // covered by the chain-e2e buy lanes (real buyer signing).
-      const offerTx = btc.Transaction.fromPSBT(
+      const bidTx = btc.Transaction.fromPSBT(
         new Uint8Array(Buffer.from(result.value.psbtBase64, 'base64')),
         { allowUnknownInputs: true }
       );
-      expect(offerTx.inputsLength).toBe(2);
+      expect(bidTx.inputsLength).toBe(2);
       // Buyer inputs are 1..N, so one funding UTXO ⇒ index [1]. Input 0
       // (the seller's cat) is NEVER signed by the buyer.
-      const signArgs = deps.signBuyOfferInputs.mock.calls[0];
+      const signArgs = deps.signBidInputs.mock.calls[0];
       expect(signArgs[1]).toEqual([1]);
-      // Bid is broadcast to the Bazaar, not the chain.
+      // Bid is broadcast to the orderbook, not the chain.
       expect(deps.postBid).toHaveBeenCalledTimes(1);
       expect(deps.broadcast).not.toHaveBeenCalled();
     });
 
     it('posts the bid with the buyer/seller addresses + single-cat bundle', async () => {
-      await service.buy(makeBuyIntent(), 'popup');
+      await service.placeBid(makeBuyIntent(), 'popup');
       const postArgs = deps.postBid.mock.calls[0][0];
       expect(postArgs).toMatchObject({
         network: 'mainnet',
@@ -3047,7 +3147,7 @@ describe('Cat21RpcService.buy', () => {
         buyerPaymentAddress: ACCOUNT_PAYMENT_ADDR,
         sellerPaymentAddress: p2wpkhMainnet.address,
       });
-      // The posted bid carries the finalised buy-offer PSBT (exact bytes:
+      // The posted bid carries the finalised bid PSBT (exact bytes:
       // chain-e2e); here just that it is a non-empty base64 payload.
       expect(postArgs.psbtBase64.length).toBeGreaterThan(0);
     });
@@ -3061,12 +3161,12 @@ describe('Cat21RpcService.buy', () => {
         },
       });
       service = new Cat21RpcService(deps);
-      const result = await service.buy(
+      const result = await service.placeBid(
         makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
         'popup'
       );
       expect(result.ok).toBe(true);
-      // The Bazaar compares `cats` with cat21-ord's cats on the coin exactly
+      // The orderbook compares `cats` with cat21-ord's cats on the coin exactly
       // (400 cats-bundle-drift otherwise), so the bonus cat is in it.
       expect(deps.postBid).toHaveBeenCalledWith({
         network: 'mainnet',
@@ -3091,7 +3191,7 @@ describe('Cat21RpcService.buy', () => {
         },
       });
       service = new Cat21RpcService(deps);
-      await service.buy(
+      await service.placeBid(
         makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
         'popup'
       );
@@ -3109,7 +3209,7 @@ describe('Cat21RpcService.buy', () => {
         },
       });
       service = new Cat21RpcService(deps);
-      await service.buy(
+      await service.placeBid(
         makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID, OTHER_SAT_INSCRIPTION_ID] }),
         'popup'
       );
@@ -3117,7 +3217,7 @@ describe('Cat21RpcService.buy', () => {
     });
 
     it('posts no bid whose catNumber is not the number cat21-ord has for its cat', async () => {
-      const result = await service.buy(makeBuyIntent({ catNumber: 41 }), 'popup');
+      const result = await service.placeBid(makeBuyIntent({ catNumber: 41 }), 'popup');
       expect(result).toEqual({
         ok: false,
         value: {
@@ -3127,7 +3227,7 @@ describe('Cat21RpcService.buy', () => {
       });
       expect(deps.postBid).not.toHaveBeenCalled();
       // Refused before the buyer signs: signing books the spend, so nothing is booked.
-      expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+      expect(deps.signBidInputs).not.toHaveBeenCalled();
     });
 
     it('checks the bundle again on the coin the core read: a cat that lost its number since is not posted', async () => {
@@ -3141,7 +3241,7 @@ describe('Cat21RpcService.buy', () => {
         );
       deps = makeDeps({ catUtxoContent: { inspectCatUtxo: read } });
       service = new Cat21RpcService(deps);
-      const result = await service.buy(
+      const result = await service.placeBid(
         makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
         'popup'
       );
@@ -3152,7 +3252,7 @@ describe('Cat21RpcService.buy', () => {
           detail: `bid-bundle-unknown: cat21-ord gave no number for cat ${BONUS_CAT_ID}`,
         },
       });
-      expect(deps.signBuyOfferInputs).toHaveBeenCalledTimes(1);
+      expect(deps.signBidInputs).toHaveBeenCalledTimes(1);
       expect(deps.postBid).not.toHaveBeenCalled();
     });
 
@@ -3165,7 +3265,7 @@ describe('Cat21RpcService.buy', () => {
         },
       });
       service = new Cat21RpcService(deps);
-      const result = await service.buy(
+      const result = await service.placeBid(
         makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
         'popup'
       );
@@ -3178,21 +3278,21 @@ describe('Cat21RpcService.buy', () => {
       });
       expect(deps.postBid).not.toHaveBeenCalled();
       // Refused before the buyer signs: signing books the spend, so nothing is booked.
-      expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+      expect(deps.signBidInputs).not.toHaveBeenCalled();
     });
 
     it("signs the buyer's inputs once, through the signer that books the spend before it signs", async () => {
       // The booking (bid + the seller's cat coin + fee, as own inputs minus
       // change) is the signer's: background-agent-call.spec.ts pins its
       // amount on the real code.
-      await service.buy(makeBuyIntent({ bidSats: 21_000 }), 'popup');
-      expect(deps.signBuyOfferInputs).toHaveBeenCalledTimes(1);
+      await service.placeBid(makeBuyIntent({ bidSats: 21_000 }), 'popup');
+      expect(deps.signBidInputs).toHaveBeenCalledTimes(1);
     });
 
     it('works in autonomous mode via the same no-finalize signer', async () => {
-      const result = await service.buy(makeBuyIntent({ mode: 'autonomous' }), 'mcp-nmh');
+      const result = await service.placeBid(makeBuyIntent({ mode: 'autonomous' }), 'mcp-nmh');
       expect(result.ok).toBe(true);
-      expect(deps.signBuyOfferInputs).toHaveBeenCalledTimes(1);
+      expect(deps.signBidInputs).toHaveBeenCalledTimes(1);
       expect(deps.postBid).toHaveBeenCalledTimes(1);
     });
   });
@@ -3202,36 +3302,36 @@ describe('Cat21RpcService.buy', () => {
     it('MANUAL: bids on the previewed named-asset buyer coin (notice-and-proceed)', async () => {
       deps = makeDeps({ classifyOutpoint: vi.fn(() => Promise.resolve(NAMED_ASSETS)) });
       service = new Cat21RpcService(deps);
-      const result = await service.buy(makeBuyIntent(), 'popup', ANNOTATED_ASSET_PIN);
+      const result = await service.placeBid(makeBuyIntent(), 'popup', ANNOTATED_ASSET_PIN);
       expect(result.ok).toBe(true);
       if (result.ok) expect(result.value.kind).toBe('bid');
-      expect(deps.signBuyOfferInputs).toHaveBeenCalledTimes(1);
+      expect(deps.signBidInputs).toHaveBeenCalledTimes(1);
     });
 
     it('MANUAL without a previewed coin: an asset-only buyer coin is refused (the dialog named nothing)', async () => {
       deps = makeDeps({ classifyOutpoint: vi.fn(() => Promise.resolve(NAMED_ASSETS)) });
       service = new Cat21RpcService(deps);
-      const result = await service.buy(makeBuyIntent(), 'popup', null);
+      const result = await service.placeBid(makeBuyIntent(), 'popup', null);
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.value.reason).toBe('asset-spend-not-permitted');
-      expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+      expect(deps.signBidInputs).not.toHaveBeenCalled();
       expect(deps.postBid).not.toHaveBeenCalled();
     });
 
     it('AUTONOMOUS gate: a named-asset-only buyer coin is refused asset-spend-not-permitted, never signed or posted', async () => {
       deps = makeDeps({ classifyOutpoint: vi.fn(() => Promise.resolve(NAMED_ASSETS)) });
       service = new Cat21RpcService(deps);
-      const result = await service.buy(makeBuyIntent({ mode: 'autonomous' }), 'mcp-nmh');
+      const result = await service.placeBid(makeBuyIntent({ mode: 'autonomous' }), 'mcp-nmh');
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.value.reason).toBe('asset-spend-not-permitted');
-      expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+      expect(deps.signBidInputs).not.toHaveBeenCalled();
       expect(deps.postBid).not.toHaveBeenCalled();
     });
 
     it('AUTONOMOUS justification: the bid refusal names the buyer coin and its assets', async () => {
       deps = makeDeps({ classifyOutpoint: vi.fn(() => Promise.resolve(NAMED_ASSETS)) });
       service = new Cat21RpcService(deps);
-      const result = await service.buy(makeBuyIntent({ mode: 'autonomous' }), 'mcp-nmh');
+      const result = await service.placeBid(makeBuyIntent({ mode: 'autonomous' }), 'mcp-nmh');
       if (result.ok) throw new Error('expected a denial');
       expect(result.value.assetSpendNotPermitted?.coin.txid).toBe(FUNDING_COIN.txid);
       expect(result.value.assetSpendNotPermitted?.coin.assets?.inscriptionIds).toEqual(
@@ -3247,7 +3347,7 @@ describe('Cat21RpcService.buy', () => {
         ),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.buy(makeBuyIntent(), 'popup', pinnedA);
+      const result = await service.placeBid(makeBuyIntent(), 'popup', pinnedA);
       expect(result.ok).toBe(false);
       if (!result.ok) {
         expect(result.value.reason).toBe('funding-selection-changed');
@@ -3257,7 +3357,7 @@ describe('Cat21RpcService.buy', () => {
           'b'.repeat(64)
         );
       }
-      expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+      expect(deps.signBidInputs).not.toHaveBeenCalled();
       expect(deps.postBid).not.toHaveBeenCalled();
     });
 
@@ -3265,10 +3365,10 @@ describe('Cat21RpcService.buy', () => {
       // Auto-select would take SMALL_COIN; the pinned LARGE_COIN funds the bid.
       deps = makeDeps({ spendableUtxos: vi.fn(() => Promise.resolve([SMALL_COIN, LARGE_COIN])) });
       service = new Cat21RpcService(deps);
-      const result = await service.buy(makeBuyIntent(), 'popup', LARGE_COIN);
+      const result = await service.placeBid(makeBuyIntent(), 'popup', LARGE_COIN);
       expect(result.ok).toBe(true);
       if (result.ok) expect(result.value.kind).toBe('bid');
-      expect(spentTxids(deps.signBuyOfferInputs.mock.calls[0][0])).toContain(LARGE_COIN.txid);
+      expect(spentTxids(deps.signBidInputs.mock.calls[0][0])).toContain(LARGE_COIN.txid);
     });
   });
 
@@ -3282,12 +3382,12 @@ describe('Cat21RpcService.buy', () => {
         })),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.buy(makeBuyIntent(), 'popup');
+      const result = await service.placeBid(makeBuyIntent(), 'popup');
       expect(result.ok).toBe(false);
       if (result.ok) throw new Error('expected denial');
       expect(result.value.reason).toBe('intent-invariant-violated');
       expect(result.value.detail).toContain('no-ordinals-address');
-      expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+      expect(deps.signBidInputs).not.toHaveBeenCalled();
     });
 
     it('denies when the account has no payment public key', async () => {
@@ -3299,11 +3399,11 @@ describe('Cat21RpcService.buy', () => {
         })),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.buy(makeBuyIntent(), 'popup');
+      const result = await service.placeBid(makeBuyIntent(), 'popup');
       expect(result.ok).toBe(false);
       if (result.ok) throw new Error('expected denial');
       expect(result.value.detail).toContain('no-payment-public-key');
-      expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+      expect(deps.signBidInputs).not.toHaveBeenCalled();
     });
 
     it('denies when the cat UTXO cannot be resolved on-chain', async () => {
@@ -3313,7 +3413,7 @@ describe('Cat21RpcService.buy', () => {
         }),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.buy(makeBuyIntent(), 'popup');
+      const result = await service.placeBid(makeBuyIntent(), 'popup');
       expect(result).toMatchObject({
         ok: false,
         value: { reason: 'intent-invariant-violated' },
@@ -3324,12 +3424,12 @@ describe('Cat21RpcService.buy', () => {
     });
 
     it('denies a malformed catId at the SDK gate (never signs)', async () => {
-      const result = await service.buy(makeBuyIntent({ catId: 'not-a-cat' }), 'popup');
+      const result = await service.placeBid(makeBuyIntent({ catId: 'not-a-cat' }), 'popup');
       expect(result).toMatchObject({
         ok: false,
         value: { reason: 'intent-invariant-violated' },
       });
-      expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+      expect(deps.signBidInputs).not.toHaveBeenCalled();
     });
 
     it('denies when allowedOperations excludes buy', async () => {
@@ -3342,24 +3442,24 @@ describe('Cat21RpcService.buy', () => {
         })),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.buy(makeBuyIntent(), 'popup');
+      const result = await service.placeBid(makeBuyIntent(), 'popup');
       expect(result).toMatchObject({
         ok: false,
         value: { reason: 'intent-invariant-violated' },
       });
       if (result.ok) throw new Error('expected denial');
       expect(result.value.detail).toContain('operation-kind-not-allowed');
-      expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+      expect(deps.signBidInputs).not.toHaveBeenCalled();
     });
   });
 
   describe('signer / bid-post failures surface as broadcast-failed', () => {
     it('maps a signer rejection to broadcast-failed (sign-failed)', async () => {
       deps = makeDeps({
-        signBuyOfferInputs: vi.fn(() => Promise.reject(new Error('user cancelled'))),
+        signBidInputs: vi.fn(() => Promise.reject(new Error('user cancelled'))),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.buy(makeBuyIntent(), 'popup');
+      const result = await service.placeBid(makeBuyIntent(), 'popup');
       expect(result).toMatchObject({ ok: false, value: { reason: 'broadcast-failed' } });
       if (result.ok) throw new Error('expected denial');
       expect(result.value.detail).toContain('sign-failed');
@@ -3371,12 +3471,12 @@ describe('Cat21RpcService.buy', () => {
         postBid: vi.fn(() => Promise.reject(new Error('rate-limited'))),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.buy(makeBuyIntent(), 'popup');
+      const result = await service.placeBid(makeBuyIntent(), 'popup');
       expect(result).toMatchObject({ ok: false, value: { reason: 'broadcast-failed' } });
       if (result.ok) throw new Error('expected denial');
       expect(result.value.detail).toContain('bid-post-failed');
       // The signer ran and booked; a refused bid stays booked.
-      expect(deps.signBuyOfferInputs).toHaveBeenCalledTimes(1);
+      expect(deps.signBidInputs).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -3384,9 +3484,9 @@ describe('Cat21RpcService.buy', () => {
     it('refuses autonomous buy when agent mode is disabled', async () => {
       deps = makeDeps({ agentMode: { enabled: false } });
       service = new Cat21RpcService(deps);
-      const result = await service.buy(makeBuyIntent({ mode: 'autonomous' }), 'mcp-nmh');
+      const result = await service.placeBid(makeBuyIntent({ mode: 'autonomous' }), 'mcp-nmh');
       expect(result.ok).toBe(false);
-      expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+      expect(deps.signBidInputs).not.toHaveBeenCalled();
       expect(deps.postBid).not.toHaveBeenCalled();
     });
   });
@@ -3405,7 +3505,7 @@ describe('Cat21RpcService.buy', () => {
     it('refuses a coin with a bonus cat the bid does not name, naming it, before signing', async () => {
       deps = makeDeps({ catUtxoContent: onCoin(bonusCatOn) });
       service = new Cat21RpcService(deps);
-      const result = await service.buy(
+      const result = await service.placeBid(
         makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID] }),
         'popup'
       );
@@ -3424,13 +3524,13 @@ describe('Cat21RpcService.buy', () => {
             'This coin also carries Cat #4021, which is not named. Moving it would move it too.',
         },
       });
-      expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+      expect(deps.signBidInputs).not.toHaveBeenCalled();
     });
 
     it('refuses a bid that names a cat the coin does not carry, naming it', async () => {
       deps = makeDeps({ catUtxoContent: onCoin() });
       service = new Cat21RpcService(deps);
-      const result = await service.buy(
+      const result = await service.placeBid(
         makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
         'popup'
       );
@@ -3441,13 +3541,13 @@ describe('Cat21RpcService.buy', () => {
           catUtxoRefused: { reason: 'missing-inscriptions', inscriptionIds: [BONUS_CAT_ID] },
         },
       });
-      expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+      expect(deps.signBidInputs).not.toHaveBeenCalled();
     });
 
     it("refuses a named inscription that does not sit on the coin's first sat, naming it", async () => {
       deps = makeDeps({ catUtxoContent: onCoin(inscriptionOnAnotherSat) });
       service = new Cat21RpcService(deps);
-      const result = await service.buy(
+      const result = await service.placeBid(
         makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID, OTHER_SAT_INSCRIPTION_ID] }),
         'popup'
       );
@@ -3461,7 +3561,7 @@ describe('Cat21RpcService.buy', () => {
           },
         },
       });
-      expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+      expect(deps.signBidInputs).not.toHaveBeenCalled();
     });
   });
 
@@ -3475,12 +3575,12 @@ describe('Cat21RpcService.buy', () => {
         },
       });
       service = new Cat21RpcService(deps);
-      const result = await service.buy(
+      const result = await service.placeBid(
         makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
         'popup'
       );
       expect(result.ok).toBe(true);
-      if (!result.ok || result.value.kind === 'listing') throw new Error('expected success');
+      if (!result.ok || result.value.kind === 'ask') throw new Error('expected success');
       expect(result.value.catUtxoAssets?.map(a => a.id)).toEqual([VALID_CAT_ID, BONUS_CAT_ID]);
     });
 
@@ -3493,7 +3593,7 @@ describe('Cat21RpcService.buy', () => {
         },
       });
       service = new Cat21RpcService(deps);
-      const result = await service.buy(makeBuyIntent(), 'popup');
+      const result = await service.placeBid(makeBuyIntent(), 'popup');
       expect(result.ok).toBe(false);
       if (result.ok) return;
       expect(result.value.reason).toBe('cat-utxo-refused');
@@ -3506,13 +3606,13 @@ describe('Cat21RpcService.buy', () => {
       expect(result.value.detail).toContain(`inscription ${OTHER_SAT_INSCRIPTION_ID}`);
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
       expect(deps.signSilently).not.toHaveBeenCalled();
-      expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+      expect(deps.signBidInputs).not.toHaveBeenCalled();
     });
 
     it('through the real ord reader: a cat and its bonus cat on one sat move, both named', async () => {
       deps = makeDeps({ catUtxoContent: ordReaderPort(CAT_AND_BONUS_CAT_ON_ONE_SAT) });
       service = new Cat21RpcService(deps);
-      const result = await service.buy(
+      const result = await service.placeBid(
         makeBuyIntent({
           // cat21-ord's number for the cat (the real reader's fixture).
           catNumber: 2,
@@ -3521,7 +3621,7 @@ describe('Cat21RpcService.buy', () => {
         'popup'
       );
       expect(result.ok).toBe(true);
-      if (!result.ok || result.value.kind === 'listing') throw new Error('expected success');
+      if (!result.ok || result.value.kind === 'ask') throw new Error('expected success');
       expect(
         result.value.catUtxoAssets?.map(a => [a.id, a.number, a.satpoint?.endsWith(':0')])
       ).toEqual([
@@ -3538,7 +3638,7 @@ describe('Cat21RpcService.buy', () => {
         ),
       });
       service = new Cat21RpcService(deps);
-      const result = await service.buy(
+      const result = await service.placeBid(
         makeBuyIntent({
           // cat21-ord's number for the cat (the real reader's fixture).
           catNumber: 2,
@@ -3547,7 +3647,7 @@ describe('Cat21RpcService.buy', () => {
         'popup'
       );
       expect(result.ok).toBe(true);
-      if (!result.ok || result.value.kind === 'listing') throw new Error('expected success');
+      if (!result.ok || result.value.kind === 'ask') throw new Error('expected success');
       expect(result.value.catUtxoAssets?.map(a => [a.kind, a.number])).toEqual([
         ['cat', 2],
         ['inscription', 7],
@@ -3557,7 +3657,7 @@ describe('Cat21RpcService.buy', () => {
     it("through the real ord reader: a named cat away from the coin's first sat refuses, naming it", async () => {
       deps = makeDeps({ catUtxoContent: ordReaderPort(CATS_ON_TWO_SATS) });
       service = new Cat21RpcService(deps);
-      const result = await service.buy(
+      const result = await service.placeBid(
         makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
         'popup'
       );
@@ -3570,7 +3670,7 @@ describe('Cat21RpcService.buy', () => {
         'Cat #4 does not sit on the first sat of this coin. A coin like this cannot be traded for now.'
       );
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
-      expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+      expect(deps.signBidInputs).not.toHaveBeenCalled();
     });
 
     it('refuses when the cat UTXO cannot be read, as unknown content', async () => {
@@ -3578,13 +3678,13 @@ describe('Cat21RpcService.buy', () => {
         catUtxoContent: { inspectCatUtxo: vi.fn(() => Promise.reject(new Error('ord 503'))) },
       });
       service = new Cat21RpcService(deps);
-      const result = await service.buy(makeBuyIntent(), 'popup');
+      const result = await service.placeBid(makeBuyIntent(), 'popup');
       expect(result.ok).toBe(false);
       if (result.ok) return;
       expect(result.value.reason).toBe('cat-utxo-refused');
       expect(result.value.catUtxoRefused?.reason).toBe('content-unknown');
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
-      expect(deps.signBuyOfferInputs).not.toHaveBeenCalled();
+      expect(deps.signBidInputs).not.toHaveBeenCalled();
     });
   });
 });
@@ -3621,5 +3721,79 @@ describe("the confirm dialog's cat line, through the real ord reader", () => {
     expect(view?.kind).toBe('refused');
     if (view?.kind !== 'refused') return;
     expect(view.message).toContain('carries Cat #2 and, on another sat, Cat #4.');
+  });
+});
+
+// The agent policy tells the actions apart by the intent's shape, so an
+// intent carries only the fields of the action it is sent to. A stray field
+// of another action (an accept that also carries `bidSats`, which the policy
+// would read as a bid and skip the accept's floor) is refused before the
+// policy, the gate or any signer sees it.
+describe('Cat21RpcService: an intent carries only its own action’s fields', () => {
+  const ASK = {
+    catId: VALID_CAT_ID,
+    priceSats: 50_000,
+    paymentAddress: ACCOUNT_PAYMENT_ADDR,
+    expectedInscriptionIds: [VALID_CAT_ID],
+  };
+  const ACCEPT = {
+    bidPsbt: 'ab'.repeat(120),
+    expectedCatId: VALID_CAT_ID,
+    expectedPriceSats: 1,
+    expectedSellerUtxo: { txid: 'fe'.repeat(32), vout: 0 },
+    expectedInscriptionIds: [VALID_CAT_ID],
+  };
+
+  const CASES: [string, string, (s: Cat21RpcService) => Promise<Cat21RpcResult>][] = [
+    [
+      'an accept below the floor that also carries bidSats',
+      'bidSats',
+      s => s.acceptBid({ ...ACCEPT, bidSats: 1, mode: 'autonomous' } as never, 'mcp-nmh'),
+    ],
+    [
+      'an accept that also carries priceSats',
+      'priceSats',
+      s => s.acceptBid({ ...ACCEPT, priceSats: 1, mode: 'autonomous' } as never, 'mcp-nmh'),
+    ],
+    [
+      'an ask that also carries bidPsbt',
+      'bidPsbt',
+      s => s.createAsk({ ...ASK, bidPsbt: 'ab', mode: 'autonomous' } as never, 'mcp-nmh'),
+    ],
+    [
+      'a bid that also carries expectedPriceSats',
+      'expectedPriceSats',
+      s =>
+        s.placeBid(
+          { ...makeBuyIntent(), expectedPriceSats: 1, mode: 'autonomous' } as never,
+          'mcp-nmh'
+        ),
+    ],
+    [
+      'a transfer that also carries priceSats',
+      'priceSats',
+      s =>
+        s.transfer(
+          { ...makeTransferIntent(), priceSats: 1, mode: 'autonomous' } as never,
+          'mcp-nmh'
+        ),
+    ],
+    [
+      'a mint that also carries catId',
+      'catId',
+      s => s.mint({ ...makeIntent(), catId: VALID_CAT_ID, mode: 'autonomous' } as never, 'mcp-nmh'),
+    ],
+  ];
+
+  it.each(CASES)('refuses %s before the policy and any signer', async (_name, stray, run) => {
+    const deps = makeDeps();
+    const result = await run(new Cat21RpcService(deps));
+    expect(result).toEqual({
+      ok: false,
+      value: { reason: 'intent-shape-invalid', detail: expect.stringContaining(stray) },
+    });
+    expect(deps.evaluateAgentPolicy).not.toHaveBeenCalled();
+    expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+    expect(deps.signSilently).not.toHaveBeenCalled();
   });
 });

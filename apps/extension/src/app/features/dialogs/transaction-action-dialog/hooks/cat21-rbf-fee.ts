@@ -115,7 +115,7 @@ export function replacementFeeRateError(check: ReplacementFeeRateCheck): string 
 }
 
 /**
- * The lowest fee rate the form can offer as a starting value: the smallest
+ * The lowest fee rate the form can bid as a starting value: the smallest
  * rate, in the 0.001 sat/vB steps a fee rate has (Core counts fee rates in
  * sat/kvB), whose fee meets Core's replacement minimum. The fee in sats is
  * rounded up, so that is the smallest step k with k × vsize above the minimum

@@ -55,12 +55,12 @@ export enum RouteUrls {
   // the catId pre-filled via location.state, OR by direct URL.
   Cat21Transfer = '/cat21-transfer',
 
-  // Cat21 manual-flow Create-Offer form — iter 13e. catId + price +
+  // Cat21 manual-flow Create-Ask form — iter 13e. catId + price +
   // payment-address. Same per-cat-action / direct-URL access model
   // as the Transfer form.
-  Cat21CreateOffer = '/cat21-create-offer',
+  Cat21CreateAsk = '/cat21-create-ask',
 
-  // Cat21 manual-flow Buy form — the BUYER side of the Bazaar.
+  // Cat21 manual-flow Buy form — the BUYER side of the orderbook.
   // Discover a cat by pasted ask-link or by number, set a bid, land
   // on Cat21BuyConfirm with the intent in location.state.
   Cat21Buy = '/cat21-buy',
@@ -75,8 +75,8 @@ export enum RouteUrls {
   // The container reads the intent from location.state.
   Cat21MintConfirm = '/cat21-mint-confirm',
   Cat21TransferConfirm = '/cat21-transfer-confirm',
-  Cat21CreateOfferConfirm = '/cat21-create-offer-confirm',
-  Cat21AcceptOfferConfirm = '/cat21-accept-offer-confirm',
+  Cat21CreateAskConfirm = '/cat21-create-ask-confirm',
+  Cat21AcceptBidConfirm = '/cat21-accept-bid-confirm',
   Cat21BuyConfirm = '/cat21-buy-confirm',
 
   // nested routes must have relative paths

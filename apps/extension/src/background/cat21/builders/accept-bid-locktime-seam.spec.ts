@@ -2,15 +2,15 @@ import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import { describe, expect, it } from 'vitest';
 
-import type { Cat21AcceptOfferIntent } from '../types';
-import { validateAcceptOffer } from './accept-offer-validator';
-import { validateBuyOfferPsbtWithSdk } from './validate-buy-offer-psbt';
+import type { Cat21AcceptBidIntent } from '../types';
+import { validateAcceptBid } from './accept-bid-validator';
+import { validateBidPsbtWithSdk } from './validate-bid-psbt';
 
 /**
  * SEAM test (audit T6, load-bearing: do not delete as redundant with the
- * stubbed validator specs): an inbound buy offer is accepted whatever its
- * nLockTime, through the wallet's `validateAcceptOffer` wired to the REAL SDK
- * `validateCat21BuyOfferPsbt`.
+ * stubbed validator specs): an inbound bid is accepted whatever its
+ * nLockTime, through the wallet's `validateAcceptBid` wired to the REAL SDK
+ * `validateCat21BidPsbt`.
  *
  * WAL HARD RULE #1 and HQ: `nLockTime=21` is CONVENTION outside a mint. A buyer
  * on cat21-wallet or the SDK builds lockTime 21 (a bonus mint); a buyer on stock
@@ -40,12 +40,12 @@ function addressOf(payment: { address?: string }): string {
 }
 
 /**
- * An ord-style buy offer: input 0 the seller's (unsigned) cat, input 1 the
+ * An ord-style bid: input 0 the seller's (unsigned) cat, input 1 the
  * buyer's funding coin, finalised under SIGHASH_ALL; output 0 the cat to the
  * buyer, output 1 the price plus the cat's value to the seller. Only the
  * locktime differs between the two variants.
  */
-function buyOffer(lockTime: number): Uint8Array {
+function bid(lockTime: number): Uint8Array {
   const tx = new btc.Transaction({ lockTime, allowUnknownInputs: true });
   tx.addInput({
     txid: SELLER_CAT.txid,
@@ -69,31 +69,31 @@ function buyOffer(lockTime: number): Uint8Array {
 }
 
 function accept(lockTime: number) {
-  const intent: Cat21AcceptOfferIntent = {
-    offerPsbt: hex.encode(buyOffer(lockTime)),
+  const intent: Cat21AcceptBidIntent = {
+    bidPsbt: hex.encode(bid(lockTime)),
     expectedCatId: `${'fe'.repeat(32)}i0`,
     expectedInscriptionIds: [`${'fe'.repeat(32)}i0`],
     expectedPriceSats: PRICE_SATS,
     expectedSellerUtxo: SELLER_CAT,
   };
-  return validateAcceptOffer(
+  return validateAcceptBid(
     {
       intent,
-      psbtBytes: buyOffer(lockTime),
+      psbtBytes: bid(lockTime),
       expectedSellerPaymentAddress: addressOf(SELLER_PAYMENT),
       network: 'mainnet',
     },
     // The production adapter (use-cat21-rpc-deps.ts wires the same function).
-    validateBuyOfferPsbtWithSdk
+    validateBidPsbtWithSdk
   );
 }
 
-describe('accept-offer seam: inbound nLockTime (real SDK validator)', () => {
-  it('accepts an offer built with lockTime 21 (cat21-wallet / SDK buyer)', () => {
+describe('accept-bid seam: inbound nLockTime (real SDK validator)', () => {
+  it('accepts a bid built with lockTime 21 (cat21-wallet / SDK buyer)', () => {
     expect(accept(21)).toMatchObject({ ok: true });
   });
 
-  it('accepts the same offer built with lockTime 0 (stock-ord buyer) with the same price', () => {
+  it('accepts the same bid built with lockTime 0 (stock-ord buyer) with the same price', () => {
     const at21 = accept(21);
     const at0 = accept(0);
     expect(at0).toMatchObject({ ok: true });

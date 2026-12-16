@@ -21,7 +21,7 @@ describe('decodeAgentPolicy: the stored policy of one account', () => {
   });
 
   it('keeps an operation allowlist of known kinds', () => {
-    const policy = { ...POLICY, allowedOperations: ['cat21_mint', 'cat21_buy'] };
+    const policy = { ...POLICY, allowedOperations: ['cat21_mint', 'cat21_place_bid'] };
     expect(decodeAgentPolicy(rootWith({ 'a1b2c3d4:0': policy }), 'a1b2c3d4:0')).toEqual(policy);
   });
 

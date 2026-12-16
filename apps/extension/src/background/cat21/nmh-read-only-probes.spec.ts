@@ -26,8 +26,8 @@ describe('handleReadOnlyProbe', () => {
         readWalletStatus: () => {
           throw new Error('not called');
         },
-        bazaarListings: () => Promise.reject(new Error('not called')),
-        bazaarBids: () => Promise.reject(new Error('not called')),
+        orderbookAsks: () => Promise.reject(new Error('not called')),
+        orderbookBids: () => Promise.reject(new Error('not called')),
         readFeeRates: () => Promise.reject(new Error('not called')),
         readCat21OrdStatus: () => Promise.reject(new Error('not called')),
       }
@@ -46,8 +46,8 @@ describe('handleReadOnlyProbe', () => {
         readWalletStatus: () => {
           throw new Error('not called');
         },
-        bazaarListings: () => Promise.reject(new Error('not called')),
-        bazaarBids: () => Promise.reject(new Error('not called')),
+        orderbookAsks: () => Promise.reject(new Error('not called')),
+        orderbookBids: () => Promise.reject(new Error('not called')),
         readFeeRates: () => Promise.reject(new Error('not called')),
         readCat21OrdStatus: () => Promise.reject(new Error('not called')),
       }
@@ -69,8 +69,8 @@ describe('handleReadOnlyProbe', () => {
             accountId: 'fp:0',
             agentMode: { enabled: true },
           }),
-        bazaarListings: () => Promise.reject(new Error('not called')),
-        bazaarBids: () => Promise.reject(new Error('not called')),
+        orderbookAsks: () => Promise.reject(new Error('not called')),
+        orderbookBids: () => Promise.reject(new Error('not called')),
         readFeeRates: () => Promise.reject(new Error('not called')),
         readCat21OrdStatus: () => Promise.reject(new Error('not called')),
       }
@@ -89,8 +89,8 @@ describe('handleReadOnlyProbe', () => {
         readWalletStatus: () => {
           throw new Error('not called');
         },
-        bazaarListings: () => Promise.reject(new Error('not called')),
-        bazaarBids: () => Promise.reject(new Error('not called')),
+        orderbookAsks: () => Promise.reject(new Error('not called')),
+        orderbookBids: () => Promise.reject(new Error('not called')),
         readFeeRates: () => Promise.reject(new Error('not called')),
         readCat21OrdStatus: () => Promise.reject(new Error('ECONNREFUSED')),
       }
@@ -105,8 +105,8 @@ describe('handleReadOnlyProbe', () => {
     const deps = {
       listCatsAtActiveAccount: () => Promise.reject(new Error('not called')),
       readWalletStatus: () => Promise.reject(new Error('not called')),
-      bazaarListings: () => Promise.reject(new Error('not called')),
-      bazaarBids: () => Promise.reject(new Error('not called')),
+      orderbookAsks: () => Promise.reject(new Error('not called')),
+      orderbookBids: () => Promise.reject(new Error('not called')),
       readFeeRates: () => Promise.resolve({ fastSatPerVb: 9, normalSatPerVb: 4, slowSatPerVb: 1 }),
       readCat21OrdStatus: () => Promise.reject(new Error('not called')),
     };
@@ -122,49 +122,49 @@ describe('handleReadOnlyProbe', () => {
     ).toEqual({ type: 'fee_rates:result', payload: { error: 'fee rates: HTTP 503' } });
   });
 
-  it("bazaar_listings hands the agent's page on, 1 without one, and a non-number as NaN", async () => {
+  it("orderbook_asks hands the agent's page on, 1 without one, and a non-number as NaN", async () => {
     const pages: number[] = [];
     const deps = {
       listCatsAtActiveAccount: () => Promise.reject(new Error('not called')),
       readWalletStatus: () => Promise.reject(new Error('not called')),
-      bazaarListings: (page: number) => {
+      orderbookAsks: (page: number) => {
         pages.push(page);
         return Promise.resolve({ items: [], nextPage: null });
       },
-      bazaarBids: () => Promise.reject(new Error('not called')),
+      orderbookBids: () => Promise.reject(new Error('not called')),
       readFeeRates: () => Promise.reject(new Error('not called')),
       readCat21OrdStatus: () => Promise.reject(new Error('not called')),
     };
     expect(
-      await handleReadOnlyProbe({ type: 'bazaar_listings', id: 'l1', payload: { page: 3 } }, deps)
-    ).toEqual({ type: 'bazaar_listings:result', payload: { items: [], nextPage: null } });
-    await handleReadOnlyProbe({ type: 'bazaar_listings', id: 'l2' }, deps);
-    await handleReadOnlyProbe({ type: 'bazaar_listings', id: 'l3', payload: { page: '2' } }, deps);
+      await handleReadOnlyProbe({ type: 'orderbook_asks', id: 'l1', payload: { page: 3 } }, deps)
+    ).toEqual({ type: 'orderbook_asks:result', payload: { items: [], nextPage: null } });
+    await handleReadOnlyProbe({ type: 'orderbook_asks', id: 'l2' }, deps);
+    await handleReadOnlyProbe({ type: 'orderbook_asks', id: 'l3', payload: { page: '2' } }, deps);
     expect(pages).toEqual([3, 1, Number.NaN]);
   });
 
-  it('bazaar_bids passes the answer through, and a failure comes back as an error', async () => {
+  it('orderbook_bids passes the answer through, and a failure comes back as an error', async () => {
     const deps = {
       listCatsAtActiveAccount: () => Promise.reject(new Error('not called')),
       readWalletStatus: () => Promise.reject(new Error('not called')),
-      bazaarListings: () => Promise.reject(new Error('not called')),
-      bazaarBids: (page: number) => Promise.resolve({ items: [], nextPage: null, page }),
+      orderbookAsks: () => Promise.reject(new Error('not called')),
+      orderbookBids: (page: number) => Promise.resolve({ items: [], nextPage: null, page }),
       readFeeRates: () => Promise.reject(new Error('not called')),
       readCat21OrdStatus: () => Promise.reject(new Error('not called')),
     };
-    expect(await handleReadOnlyProbe({ type: 'bazaar_bids', id: 'b1' }, deps)).toEqual({
-      type: 'bazaar_bids:result',
+    expect(await handleReadOnlyProbe({ type: 'orderbook_bids', id: 'b1' }, deps)).toEqual({
+      type: 'orderbook_bids:result',
       payload: { items: [], nextPage: null, page: 1 },
     });
     expect(
-      await handleReadOnlyProbe({ type: 'bazaar_bids', id: 'b3', payload: { page: 2 } }, deps)
-    ).toEqual({ type: 'bazaar_bids:result', payload: { items: [], nextPage: null, page: 2 } });
+      await handleReadOnlyProbe({ type: 'orderbook_bids', id: 'b3', payload: { page: 2 } }, deps)
+    ).toEqual({ type: 'orderbook_bids:result', payload: { items: [], nextPage: null, page: 2 } });
     expect(
       await handleReadOnlyProbe(
-        { type: 'bazaar_bids', id: 'b2' },
-        { ...deps, bazaarBids: () => Promise.reject(new Error('The wallet is locked')) }
+        { type: 'orderbook_bids', id: 'b2' },
+        { ...deps, orderbookBids: () => Promise.reject(new Error('The wallet is locked')) }
       )
-    ).toEqual({ type: 'bazaar_bids:result', payload: { error: 'The wallet is locked' } });
+    ).toEqual({ type: 'orderbook_bids:result', payload: { error: 'The wallet is locked' } });
   });
 
   it('cat21_ord_status happy path passes the snapshot through', async () => {
@@ -175,8 +175,8 @@ describe('handleReadOnlyProbe', () => {
         readWalletStatus: () => {
           throw new Error('not called');
         },
-        bazaarListings: () => Promise.reject(new Error('not called')),
-        bazaarBids: () => Promise.reject(new Error('not called')),
+        orderbookAsks: () => Promise.reject(new Error('not called')),
+        orderbookBids: () => Promise.reject(new Error('not called')),
         readFeeRates: () => Promise.reject(new Error('not called')),
         readCat21OrdStatus: () => Promise.resolve({ reachable: true, height: 921234, cats: 75432 }),
       }

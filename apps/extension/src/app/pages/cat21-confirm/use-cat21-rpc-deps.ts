@@ -10,7 +10,7 @@ import { getCat21OrdApiClient } from '@leather.io/services';
 
 import { askCat21Spend, askOverCat21SpendPort, bookOrRefuse } from '@shared/cat21-spend-messages';
 
-import { useCat21SessionSigner } from '@app/common/cat21-bazaar/use-cat21-session-signer';
+import { useCat21SessionSigner } from '@app/common/cat21-orderbook/use-cat21-session-signer';
 import { useBitcoinClient } from '@app/query/bitcoin/clients/bitcoin-client';
 import { useCurrentNativeSegwitUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import { type RootState } from '@app/store';
@@ -29,11 +29,11 @@ import { accountIdToSliceKey } from '@app/store/agent-policy/agent-policy.hooks'
 import { selectAgentPolicyForAccount } from '@app/store/agent-policy/agent-policy.selectors';
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 import { makeAgentPolicyDeps } from '@background/cat21/agent-policy-deps';
-import { validateBuyOfferPsbtWithSdk } from '@background/cat21/builders/validate-buy-offer-psbt';
+import { validateBidPsbtWithSdk } from '@background/cat21/builders/validate-bid-psbt';
 import {
   ordContentPorts,
   postBidWithSession,
-  publishListingWithSession,
+  publishAskWithSession,
 } from '@background/cat21/cat21-deps-io';
 import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 
@@ -49,7 +49,7 @@ function connectToServiceWorker(info: { name: string }) {
 /**
  * Build the popup-side `Cat21RpcDeps` for `Cat21RpcService`. Every
  * dep on the interface has a real wiring chain: the popup runs
- * the full mint / transfer / create-offer / accept-offer pipelines
+ * the full mint / transfer / create-ask / accept-bid pipelines
  * against Leather's keychain + electrs + mempool layers.
  *
  * Wired deps:
@@ -61,7 +61,7 @@ function connectToServiceWorker(info: { name: string }) {
  *   - every signer books what it is about to spend in that ledger first
  *     (`bookBeforeSigning`), the one counter of manual and autonomous
  *     actions
- *   - `validateBuyOfferPsbt(args)`: pure SDK call; the deps arg shape
+ *   - `validateBidPsbt(args)`: pure SDK call; the deps arg shape
  *     mirrors the SDK input one-to-one, only the network string ↔ enum
  *     translation is local
  *   - `broadcast(signedTxHex)`: the network's bitcoin API through
@@ -73,7 +73,7 @@ function connectToServiceWorker(info: { name: string }) {
  *     cat21-ord for cats); rejects on scan failure (core treats it as not-auto)
  *   - `catUtxoContent.inspectCatUtxo(outpoint)`: what sits on a cat UTXO
  *     (cats, ord inscriptions with their satpoints, runes) via the SDK's
- *     `inspectCatUtxoViaOrd`; transfer, buy, accept and listing refuse a
+ *     `inspectCatUtxoViaOrd`; transfer, buy, accept and ask refuse a
  *     coin with anything on another sat than the cat
  *   - `resolveCatUtxo(catId)`: synchronous lookup against a React-
  *     Query-cached `/cat/<id>` response that the popup pre-fetches via
@@ -82,8 +82,8 @@ function connectToServiceWorker(info: { name: string }) {
  *     the cat's real UTXO `value` (a cat is not always 546, SDK HARD
  *     RULE), with `txid`/`vout` parsed out of `satpoint` and
  *     `scriptPubKey` decoded from the cat's current `address`.
- *   - `confirmListingPublication()`: resolves immediately. The popup
- *     IS the user's listing-publish consent: the dialog they clicked
+ *   - `confirmAskPublication()`: resolves immediately. The popup
+ *     IS the user's ask-publish consent: the dialog they clicked
  *     to land here already named the cat, the price, and the seller
  *     payment address. A second prompt would be pure ceremony in
  *     Path 2; in Path 3 the service skips this callback entirely.
@@ -100,8 +100,8 @@ function connectToServiceWorker(info: { name: string }) {
  * sign-then-broadcast roundtrip is reflected by the next dep invocation.
  *
  * `catIdHint` is the cat id the popup is about to act on, taken from
- * the intent (`catId` for transfer / createOffer, `expectedCatId` for
- * acceptOffer). When set, the hook pre-fetches the cat from cat21-ord
+ * the intent (`catId` for transfer / createAsk, `expectedCatId` for
+ * acceptBid). When set, the hook pre-fetches the cat from cat21-ord
  * so `resolveCatUtxo` can answer synchronously. Mint flows omit it.
  */
 export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
@@ -141,7 +141,7 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
   // can answer without awaiting. `enabled: !!catIdHint` keeps mint
   // popups from issuing the query at all.
   const signBitcoinTx = useSignBitcoinTx();
-  // BIP-322 session signer for the Bazaar, the same hook the listing
+  // BIP-322 session signer for the orderbook, the same hook the ask
   // publish/unlist flows use. The bid POST is session-guarded (it files a bid
   // under the buyer's ordinals address, the upsert key), so it needs a token
   // proving control of that address. Held in a ref, not a memo dep: the signer
@@ -152,7 +152,7 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
   const { signBip322 } = useCat21SessionSigner();
   const signBip322Ref = useRef(signBip322);
   signBip322Ref.current = signBip322;
-  // A buy-offer PSBT arrives with the seller's cat input (input 0) carrying
+  // A bid PSBT arrives with the seller's cat input (input 0) carrying
   // only its witnessUtxo; the buyer who built it cannot know the seller's
   // taproot internal key, so a taproot cat input has no `tapInternalKey`. The
   // software signer can't key-path-sign (and finalize) without it. Inject the
@@ -240,7 +240,7 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
       evaluateAgentPolicy: agentPolicy.evaluateAgentPolicy,
       // The SDK validator behind the wallet's network and payment-address
       // translation, one function the seam specs call too.
-      validateBuyOfferPsbt: validateBuyOfferPsbtWithSdk,
+      validateBidPsbt: validateBidPsbtWithSdk,
       // Wallet-routed broadcast via Leather's existing
       // `transactionsApi.broadcastTransaction` (the network's bitcoin API,
       // `BITCOIN_API_BASE_URL_MAINNET` = api.ordpool.space on mainnet).
@@ -292,9 +292,9 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
       // The popup dialog the user clicked Confirm on already states
       // the cat, price, and payment address: it IS the consent. No
       // second prompt; resolve immediately so the service moves on
-      // to building the listing. Autonomous mode skips the callback
+      // to building the ask. Autonomous mode skips the callback
       // upstream in cat21-rpc.service.ts.
-      confirmListingPublication: () => Promise.resolve(),
+      confirmAskPublication: () => Promise.resolve(),
       // Signer wiring: both `signWithConfirmation` and `signSilently`
       // route to Leather's existing `useSignBitcoinTx()` here, which
       // dispatches to the keychain (software wallet) or the
@@ -333,24 +333,24 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
         finalizeRemainingInputs(signedTx);
         return { hex: signedTx.hex, weight: signedTx.weight };
       },
-      // Buy-offer signer: signs ONLY the buyer's funding inputs
+      // Bid signer: signs ONLY the buyer's funding inputs
       // (`inputIndexes` = 1..N) and returns the half-signed PSBT bytes
       // WITHOUT finalizing: input 0 (the seller's cat) stays unsigned
       // for the seller to sign at accept time. `toPSBT()` serialises the
       // buyer's partial signatures; the seller loads it, signs input 0,
       // finalises, broadcasts.
-      signBuyOfferInputs: async (psbt, inputIndexes) => {
+      signBidInputs: async (psbt, inputIndexes) => {
         await bookBeforeSigning(psbt, inputIndexes);
         const signedTx = await signBitcoinTx(psbt, inputIndexes);
         return signedTx.toPSBT();
       },
-      // Session-authenticated bid POST to the Bazaar (`postBidWithSession`),
+      // Session-authenticated bid POST to the Orderbook (`postBidWithSession`),
       // shared with the background's agent calls. The session is signed with
       // the latest signer off the ref when the post actually runs.
       postBid: postBidWithSession({ signBip322: message => signBip322Ref.current(message) }),
-      // A listing an agent asks for in manual mode is published here, after
+      // An ask an agent asks for in manual mode is published here, after
       // the person confirms it, through the same pipeline as the sell form.
-      publishListing: publishListingWithSession({
+      publishAsk: publishAskWithSession({
         ord: getCat21OrdApiClient(),
         signBip322: message => signBip322Ref.current(message),
       }),

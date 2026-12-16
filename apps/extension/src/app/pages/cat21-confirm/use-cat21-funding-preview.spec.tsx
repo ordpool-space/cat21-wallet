@@ -32,10 +32,10 @@ import {
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 import type { Cat21AccountContext, Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 import type {
-  Cat21AcceptOfferIntent,
-  Cat21BuyIntent,
-  Cat21CreateOfferIntent,
+  Cat21AcceptBidIntent,
+  Cat21CreateAskIntent,
   Cat21MintIntent,
+  Cat21PlaceBidIntent,
   Cat21TransferIntent,
 } from '@background/cat21/types';
 
@@ -149,13 +149,13 @@ function previewDeps(
     },
     resolveCatUtxo: vi.fn(resolveCatUtxo),
     signWithConfirmation: vi.fn(),
-    confirmListingPublication: vi.fn(),
-    validateBuyOfferPsbt: vi.fn(),
+    confirmAskPublication: vi.fn(),
+    validateBidPsbt: vi.fn(),
     signSilently: vi.fn(),
-    signBuyOfferInputs: vi.fn(),
+    signBidInputs: vi.fn(),
     broadcast: vi.fn(),
     postBid: vi.fn(),
-    publishListing: vi.fn(),
+    publishAsk: vi.fn(),
   } satisfies Cat21RpcDeps;
 }
 
@@ -167,7 +167,7 @@ const PICKER_CONTEXT: FundingViewContext = {
   topology: 'separate-payment-address',
 };
 const TRANSFER: Cat21TransferIntent = { catId: CAT_ID, recipient: OTHER_ADDR, feeRate: 5 };
-const BUY: Cat21BuyIntent = {
+const BUY: Cat21PlaceBidIntent = {
   catId: CAT_ID,
   expectedInscriptionIds: [CAT_ID],
   catNumber: 42,
@@ -184,18 +184,18 @@ describe('fundingPreviewApplies', () => {
     expect(fundingPreviewApplies({ ...BUY, mode: 'manual' })).toBe(true);
   });
 
-  it('does not apply to autonomous intents, listings, accepts, or no intent', () => {
+  it('does not apply to autonomous intents, asks, accepts, or no intent', () => {
     expect(fundingPreviewApplies({ ...TRANSFER, mode: 'autonomous' })).toBe(false);
     expect(fundingPreviewApplies({ ...BUY, mode: 'autonomous' })).toBe(false);
-    const listing: Cat21CreateOfferIntent = {
+    const ask: Cat21CreateAskIntent = {
       catId: CAT_ID,
       expectedInscriptionIds: [CAT_ID],
       priceSats: 10_000,
       paymentAddress: PAYMENT_ADDR,
     };
-    expect(fundingPreviewApplies(listing)).toBe(false);
-    const accept: Cat21AcceptOfferIntent = {
-      offerPsbt: 'cHNidP8=',
+    expect(fundingPreviewApplies(ask)).toBe(false);
+    const accept: Cat21AcceptBidIntent = {
+      bidPsbt: 'cHNidP8=',
       expectedCatId: CAT_ID,
       expectedInscriptionIds: [CAT_ID],
       expectedPriceSats: 10_000,
@@ -571,7 +571,11 @@ describe('describeCostLine over the real SDK simulation', () => {
       { ...MINT, tip: { address: OTHER_ADDR, value: 1_000 } },
       [LEDGER_LABELS.newAsset('cat'), LEDGER_LABELS.tipTo(OTHER_ADDR), LEDGER_LABELS.networkFee],
     ],
-    ['buy', BUY, [LEDGER_LABELS.price, LEDGER_LABELS.newAsset('cat'), LEDGER_LABELS.networkFee]],
+    [
+      'place_bid',
+      BUY,
+      [LEDGER_LABELS.price, LEDGER_LABELS.newAsset('cat'), LEDGER_LABELS.networkFee],
+    ],
   ] as const)('%s: the parts add up to what leaves the coin', async (_name, intent, labels) => {
     const state = await simulateFundingPreview(intent, previewDeps([coin('c', 100_000)]), null);
     if (state.status !== 'ready') throw new Error(`expected ready, got ${state.status}`);
@@ -607,7 +611,7 @@ describe('the leftover to the miners over the real SDK simulation', () => {
   it.each([
     ['mint', MINT],
     ['transfer', TRANSFER],
-    ['buy', BUY],
+    ['place_bid', BUY],
   ] as const)(
     '%s: a roomy coin pays the rate, the preview carries a leftover of 0',
     async (_name, intent) => {
@@ -621,7 +625,7 @@ describe('the leftover to the miners over the real SDK simulation', () => {
   it.each([
     ['mint', MINT],
     ['transfer', TRANSFER],
-    ['buy', BUY],
+    ['place_bid', BUY],
   ] as const)(
     '%s: a coin one sat short of what a roomy coin spends carries the leftover over the rate',
     async (_name, intent) => {

@@ -113,7 +113,7 @@ describe('makeCat21ConfirmationCopy', () => {
     });
   });
 
-  describe('create-offer', () => {
+  describe('create-ask', () => {
     it('emits the list-cat copy with cat id, price, paid-to', () => {
       const copy = makeCat21ConfirmationCopy(
         {
@@ -156,11 +156,11 @@ describe('makeCat21ConfirmationCopy', () => {
     });
   });
 
-  describe('accept-offer', () => {
+  describe('accept-bid', () => {
     it('emits the sell-cat copy with cat id + the amount the seller gets', () => {
       const copy = makeCat21ConfirmationCopy(
         {
-          offerPsbt: 'abcdef'.repeat(50),
+          bidPsbt: 'abcdef'.repeat(50),
           expectedCatId: 'cat-being-soldi3',
           expectedInscriptionIds: ['cat-being-soldi3'],
           expectedPriceSats: 21_000,
@@ -169,9 +169,9 @@ describe('makeCat21ConfirmationCopy', () => {
         },
         null
       );
-      expect(copy.title).toBe('Sell your cat');
-      expect(copy.approveButtonLabel).toBe('Sell cat');
-      expect(copy.rejectButtonLabel).toBe('Reject offer');
+      expect(copy.title).toBe('Accept a bid');
+      expect(copy.approveButtonLabel).toBe('Accept bid');
+      expect(copy.rejectButtonLabel).toBe('Reject bid');
       // The user's decision input is the money they receive, not a byte count.
       expect(copy.rows).toEqual([
         { label: 'Cat', value: 'cat-bein…i3', title: 'cat-being-soldi3', identifier: true },
@@ -199,7 +199,7 @@ describe('makeCat21ConfirmationCopy', () => {
       expect(copy.rows).toEqual([
         { label: 'Cat', value: '#42' },
         { label: 'Price', value: '50\u00A0000\u00A0sat' },
-        // Seller payout arrived from the offer: truncated by default, full
+        // Seller payout arrived from the bid: truncated by default, full
         // grouped form on demand (the person has nothing to compare it to).
         {
           label: "Seller's address",
@@ -229,7 +229,7 @@ describe('makeCat21ConfirmationCopy', () => {
       ),
       makeCat21ConfirmationCopy(
         {
-          offerPsbt: 'aabbcc',
+          bidPsbt: 'aabbcc',
           expectedCatId: CAT,
           expectedInscriptionIds: [CAT],
           expectedPriceSats: 21_000,
@@ -287,7 +287,7 @@ describe('makeCat21ConfirmationCopy', () => {
       ),
       accept: makeCat21ConfirmationCopy(
         {
-          offerPsbt: 'aabbcc',
+          bidPsbt: 'aabbcc',
           expectedCatId: CAT,
           expectedInscriptionIds: [CAT],
           expectedPriceSats: 21_000,
@@ -343,7 +343,7 @@ describe('makeCat21ConfirmationCopy', () => {
     );
     const sell = makeCat21ConfirmationCopy(
       {
-        offerPsbt: 'aabbcc',
+        bidPsbt: 'aabbcc',
         expectedCatId: 'soldi3',
         expectedInscriptionIds: ['soldi3'],
         expectedPriceSats: 21_000,
@@ -363,11 +363,11 @@ describe('makeCat21ConfirmationCopy', () => {
     });
 
     it('sell/accept: the price the seller is paid, never "You pay"', () => {
-      // What the offer pays is the line's "You receive"; the row names the price asked.
+      // What the bid pays is the line's "You receive"; the row names the price asked.
       expect(sell.rows.find(r => r.label === 'Price')?.value).toBe('21\u00A0000\u00A0sat');
       expect(sell.rows.some(r => r.label === COST_LINE_LABELS.pay)).toBe(false);
       // One "You receive" only, the line's: a row saying it too would contradict
-      // it whenever the offer pays more than the price asked.
+      // it whenever the bid pays more than the price asked.
       expect(sell.rows.some(r => r.label === COST_LINE_LABELS.receive)).toBe(false);
       expect(sell.paragraphs.join(' ')).toMatch(/you are paid|you get/i);
     });
@@ -432,7 +432,7 @@ describe('makeCat21ConfirmationCopy', () => {
         mode: 'manual',
       },
       {
-        offerPsbt: 'aabbcc',
+        bidPsbt: 'aabbcc',
         expectedCatId: 'soldi3',
         expectedInscriptionIds: ['soldi3'],
         expectedPriceSats: 21_000,
@@ -491,7 +491,7 @@ describe('makeCat21ConfirmationCopy', () => {
       expect(dest?.verify).toBe(true);
     });
 
-    it('comparable destinations (mint / transfer / create-offer) render the FULL address as a verify row', () => {
+    it('comparable destinations (mint / transfer / create-ask) render the FULL address as a verify row', () => {
       // These are addresses the person chose or that are their own, so the
       // full grouped form is on screen with no action needed. Reverting
       // `verifyAddressRow` to truncate makes the strip-restores assertion red.
@@ -517,7 +517,7 @@ describe('makeCat21ConfirmationCopy', () => {
     });
 
     it("buy's seller address is a reveal row: truncated by default, FULL grouped form still byte-complete", () => {
-      // The seller payout arrived from the offer; the person has nothing to
+      // The seller payout arrived from the bid; the person has nothing to
       // compare it against, so it is truncated by default. The full grouped
       // form must still be present and byte-complete in `reveal`, never a
       // second truncation. Dropping the full form (e.g. reveal === value)
@@ -607,7 +607,7 @@ describe('the Cat row names the cat by its number, as everywhere in the family',
       mode: 'manual',
     },
     {
-      offerPsbt: 'aabbcc',
+      bidPsbt: 'aabbcc',
       expectedCatId: CAT,
       expectedInscriptionIds: [CAT],
       expectedPriceSats: 21_000,

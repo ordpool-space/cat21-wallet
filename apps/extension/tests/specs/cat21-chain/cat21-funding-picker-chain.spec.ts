@@ -336,7 +336,7 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
     await page.screenshot({ path: path.join(OUT_DIR, 'mint-leftover-390.png') });
   });
 
-  test('a dialog opened right after a new coin arrives offers that coin', async ({
+  test('a dialog opened right after a new coin arrives bids that coin', async ({
     context,
     page,
     extensionId,

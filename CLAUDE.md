@@ -11,12 +11,12 @@ Single source of truth for the CAT-21 wallet (a non-fork clone of Leather `leath
 
 | Operation | Rule | Where |
 |---|---|---|
-| mint / transfer / buy-offer build | post-build assert: `lockTime=21` + sequence + `SIGHASH_ALL` on inputs | `ordpool-sdk/src/cat21-{mint,transfer,offer}/*.helper.ts` |
+| mint / transfer / bid build | post-build assert: `lockTime=21` + sequence + `SIGHASH_ALL` on inputs | `ordpool-sdk/src/cat21-{mint,transfer,bid}/*.helper.ts` |
 | input sequence, tx we build | `CAT21_WALLET_INPUT_SEQUENCE=0xfffffffd` (RBF on) | `ordpool-sdk/src/cat21-protocol/cat21-sequence.ts` |
-| other-wallet MINT input | `CAT21_OTHER_WALLET_MINT_INPUT_SEQUENCE=0xfffffffe` (RBF off), mint-only via `resolveCat21MintInputSequence`. Transfers and offers signal RBF for every wallet. | same |
+| other-wallet MINT input | `CAT21_OTHER_WALLET_MINT_INPUT_SEQUENCE=0xfffffffe` (RBF off), mint-only via `resolveCat21MintInputSequence`. Transfers and bids signal RBF for every wallet. | same |
 | RBF replace our tx | replacement keeps `lockTime=21`, assert | `apps/extension/src/app/features/dialogs/transaction-action-dialog/hooks/use-btc-increase-fee.ts` |
 | cat UTXO in BTC send | refused; `protected` bucket | `packages/services/src/utxos/utxos.service.ts` |
-| inbound buy-offer accept | sign as-is, any lockTime; the popup shows the cat and the price, never the lockTime (no protocol vocabulary reaches the user); an inbound lockTime other than 21 costs the buyer the bonus mint, not the seller anything | `apps/extension/src/background/cat21/builders/accept-offer-validator.ts`, `cat21-rpc.service.ts → acceptOffer` |
+| inbound bid accept | sign as-is, any lockTime; the popup shows the cat and the price, never the lockTime (no protocol vocabulary reaches the user); an inbound lockTime other than 21 costs the buyer the bonus mint, not the seller anything | `apps/extension/src/background/cat21/builders/accept-bid-validator.ts`, `cat21-rpc.service.ts → acceptBid` |
 
 - Verify builder changes: change the SDK helper in ordpool-sdk, bump the wallet's SDK sha (HARD RULE #10), then `pnpm --filter @leather.io/extension test:unit` (runs the whole extension suite, `apps/extension/src/__architecture__/architecture.spec.ts` included).
 Why: skipping 21 on a non-mint costs a bonus mint, not the cat (ordinal theory); only a mempool mint RBF that drops 21 loses the mint.
@@ -32,7 +32,7 @@ Why: skipping 21 on a non-mint costs a bonus mint, not the cat (ordinal theory);
 Why: Dependabot is org-banned (HQ); auto-merging upstream is a supply-chain door.
 
 ## HARD RULE #4: axios stays in upstream code, new code uses fetch
-- Upstream Leather code keeps axios. New code we write uses native `fetch` (HQ rule). Existing cat21 call sites on axios (`cat21-bazaar-client.ts`, `cat21-ord-api.client.ts`) move to `fetch` when touched.
+- Upstream Leather code keeps axios. New code we write uses native `fetch` (HQ rule). Existing cat21 call sites on axios (`cat21-orderbook-client.ts`, `cat21-ord-api.client.ts`) move to `fetch` when touched.
 Why: rewriting upstream Leather code to fetch creates merge conflicts with no gain; code we own follows the HQ rule. Supply-chain audit happens at the lockfile during quarterly sync.
 
 ## HARD RULE #5: Do not modify existing comments - except HACK markers
@@ -43,7 +43,7 @@ Why: rewriting upstream Leather code to fetch creates merge conflicts with no ga
 
 ## HARD RULE #6: The browser surface is Leather; cat21_* is internal
 - Browser (`window.Cat21Provider`): Leather-compatible RPCs only - `open, getInfo, supportedMethods, getAddresses, signPsbt, signMessage, sendTransfer`. The wallet has no swap: `openSwap` → `METHOD_NOT_FOUND`. Dapps do CAT-21 via `signPsbt` with PSBTs cat21.space built + validated. Stacks `stx_*` → `METHOD_NOT_FOUND`.
-- The wallet does NOT expose `cat21_mint/transfer/create_offer/accept_offer/buy` to dapps.
+- The wallet does NOT expose `cat21_mint/transfer/create_ask/accept_bid/place_bid` to dapps.
 - Internal `Cat21RpcService` (background) exposes the typed `cat21_*` actions, reached by two transports, never the browser:
   - Path 2 - popup UI over `chrome.runtime`.
   - Path 3 - MCP agent over the NMH Native-Messaging bridge.
@@ -63,33 +63,33 @@ Why: a second mutating browser surface is a Sisyphean defense for no UX gain; ca
 - Diff size is uncapped; a coherent feature lands as one reviewed commit. Fix a caught violation in the same commit, never "later".
 
 ## HARD RULE #9: The architecture spec is the contract
-- `apps/extension/src/__architecture__/architecture.spec.ts` encodes these rules as Vitest checks: browser RPC registry = the seven Leather methods (no cat21_*); browser code must not name any cat21_* or import `Cat21RpcService`; increase-fee hook copies + asserts locktime; BTC balances fold `utxos.protected` into unspendable; every modified upstream file carries a `HACK -- Cat21` marker; this file keeps the headings `HARD RULE #1:` to `HARD RULE #10:` and the names `cat21_mint`, `cat21_transfer`, `cat21_create_offer`, `cat21_accept_offer` by literal string.
+- `apps/extension/src/__architecture__/architecture.spec.ts` encodes these rules as Vitest checks: browser RPC registry = the seven Leather methods (no cat21_*); browser code must not name any cat21_* or import `Cat21RpcService`; increase-fee hook copies + asserts locktime; BTC balances fold `utxos.protected` into unspendable; every modified upstream file carries a `HACK -- Cat21` marker; this file keeps the headings `HARD RULE #1:` to `HARD RULE #10:` and the names `cat21_mint`, `cat21_transfer`, `cat21_create_ask`, `cat21_accept_bid` by literal string.
 - Change a HARD RULE here → change its spec assertion in the same commit.
 
 ## HARD RULE #10: PSBT logic comes from ordpool-sdk, imported via `/core`
 <!-- long-rule: SDK core API + port mapping contract -->
 - Every CAT-21 PSBT is built by `ordpool-sdk`; the wallet keeps no copies. Import from `'ordpool-sdk/core'`, never bare `'ordpool-sdk'` (the architecture spec rejects bare imports; the bare entry adds the stateful service classes).
-- mint / transfer / buy delegate select→fee→build→sign→broadcast to the core orchestrators (`executeMint`, `executeTransfer`, `createOffer`) via injected ports. `accept_offer` stays keychain-based (validate via `validateCat21BuyOfferPsbt`, sign input 0, broadcast); do NOT route it through the core (the SDK's cat21wallet signer needs `window.Cat21Provider`, absent in the background).
+- mint / transfer / place_bid delegate select→fee→build→sign→broadcast to the core orchestrators (`executeMint`, `executeTransfer`, `createBid`) via injected ports. `accept_bid` stays keychain-based (validate via `validateCat21BidPsbt`, sign input 0, broadcast); do NOT route it through the core (the SDK's cat21wallet signer needs `window.Cat21Provider`, absent in the background).
 - The core runs content-checked funding selection over whatever `ContentScanPort` reports; the wallet wires the four-class scan (`classifyOutpoint` → full ord + cat21-ord).
 - The input adapter derives the input shape from `paymentPublicKey + paymentAddress` (legacy P2PKH via `nonWitnessUtxo`); `Cat21AccountContext` carries `paymentPublicKey` (hex).
-- Buy-offer / sell-accept PSBTs sign every input `SIGHASH_ALL`: once the seller signs, every byte is committed, so a public offer cannot be spliced (sniping-proof). See HQ "Offers are public, share them anywhere".
+- Bid / sell-accept PSBTs sign every input `SIGHASH_ALL`: once the seller signs, every byte is committed, so a public bid cannot be spliced (sniping-proof). See HQ "Bids and asks are public, share them anywhere".
 
 | Core fn (`ordpool-sdk/core`) | Returns |
 |---|---|
 | `executeMint` | `{ txid, channel, feeSats }` |
 | `executeTransfer` | `{ txid, channel, feeSats, catUtxoContent }` |
-| `createOffer` (= `cat21_buy`) | `CreateOfferArtifact`, no broadcast |
-| `acceptOffer` | `{ txid, channel, catUtxoContent }`; the wallet's own accept path reads the same content via `readOfferCatUtxo` |
-| `simulateMint/Inscribe(params,{utxos,scan})`, `simulateTransfer/CreateOffer(params,{utxos,scan,catUtxoContent})` | preview, no signing |
+| `createBid` (= `cat21_place_bid`) | `CreateBidArtifact`, no broadcast |
+| `acceptBid` | `{ txid, channel, catUtxoContent }`; the wallet's own accept path reads the same content via `readBidCatUtxo` |
+| `simulateMint/Inscribe(params,{utxos,scan})`, `simulateTransfer/CreateAsk(params,{utxos,scan,catUtxoContent})` | preview, no signing |
 
 | Core port | Built from `Cat21RpcDeps` |
 |---|---|
 | `UtxosPort.spendableUtxos` | `spendableUtxos(addr)` (the `available` bucket) |
 | `ContentScanPort.classify` | `classifyOutpoint(op)` (four-class: full ord + cat21-ord) |
-| `CatUtxoContentPort.inspectCatUtxo` | `catUtxoContent` (`inspectCatUtxoViaOrd`: full ord + cat21-ord); a transfer moves everything on the cat's sat as one unit and refuses anything on another sat, runes or unknown content; listing (create-offer), buy and accept follow ord's `offer accept` (`readOfferCatUtxo` with `expectedInscriptionIds`): every cat and ord inscription on the coin is named, and an unnamed or missing one, a name given twice, runes, an item away from the coin's first sat or unknown content is refused (`cat-utxo-refused`; unknown content carries its `unknownCause`). The popup's own listing and bid forms name the chosen cat; the confirm route adds what the dialog showed on the coin (`withShownCoinNames`) |
+| `CatUtxoContentPort.inspectCatUtxo` | `catUtxoContent` (`inspectCatUtxoViaOrd`: full ord + cat21-ord); a transfer moves everything on the cat's sat as one unit and refuses anything on another sat, runes or unknown content; ask (create-ask), bid (place-bid) and accept follow ord's `offer accept` (`readBidCatUtxo` with `expectedInscriptionIds`): every cat and ord inscription on the coin is named, and an unnamed or missing one, a name given twice, runes, an item away from the coin's first sat or unknown content is refused (`cat-utxo-refused`; unknown content carries its `unknownCause`). The popup's own ask and bid forms name the chosen cat; the confirm route adds what the dialog showed on the coin (`withShownCoinNames`) |
 | `SignPort.sign` | mode-aware: `signWithConfirmation` (manual) / `signSilently` (autonomous) |
 | `BroadcastPort.broadcast` | `deps.broadcast(hex)`: the network's bitcoin API (`broadcastViaBitcoinApi`) |
-| `OfferCreateSignPort.signBuyerInputs` | `deps.signBuyOfferInputs` |
+| `BidCreateSignPort.signBuyerInputs` | `deps.signBidInputs` |
 
 - SDK is SHA-pinned in `apps/extension/package.json` (`github:ordpool-space/ordpool-sdk#<sha>`), same as other consumers; `dist/` is not checked in (generated by the SDK `prepare` hook at install; needs `ignore-scripts=false`, set workspace-wide). `dist` is ESM (`dist/package.json` `{"type":"module"}`), Webpack consumes it via the `exports` map. Bump: edit sha → `pnpm install` → `typecheck` + `test:unit` → commit both `package.json` + `pnpm-lock.yaml`. Live iteration: `npm link` a pre-built SDK.
 - Pin `@scure/btc-signer` to `1.6.0` EXACTLY, never a range: it is a peer of the SDK, so a range lets the package manager resolve a different version for the whole tree. Must match `@leather.io/bitcoin`; no override needed. See HQ "Pinning a sha pins neither what it runs against nor, sometimes, itself".
@@ -103,24 +103,24 @@ Why: a second mutating browser surface is a Sisyphean defense for no UX gain; ca
 ## HARD RULE #12: Caps apply to BOTH modes, no override
 - The per-account agent-policy caps gate (`evaluateAgentPolicyCaps`, run in `resolveSigningMode` before the manual/autonomous split) binds Path 2 and Path 3. To raise a cap, change the policy value; there is no bypass.
 - `enabled: false` gates only silent-sign, never the caps; a configured cap is absolute. No policy = no caps configured (autonomous still blocked by `agentMode.enabled`).
-- `cat21_accept_offer` intent mismatch (decoded fields disagree with `expectedCatId/expectedPriceSats/expectedSellerUtxo`) is a hard error in both modes.
+- `cat21_accept_bid` intent mismatch (decoded fields disagree with `expectedCatId/expectedPriceSats/expectedSellerUtxo`) is a hard error in both modes.
 
 ---
 
 ## What this repo is - scope
 
-Bitcoin-L1-only browser-extension wallet serving three paths for mint / transfer / create-offer / accept-offer / buy:
+Bitcoin-L1-only browser-extension wallet serving three paths for mint / transfer / create-ask / accept-bid / place-bid:
 
 - **Path 1** - third-party-wallet users reach the wallet only as `signPsbt`; cat21.space built + validated the PSBT. Upstream-Leather behaviour.
 - **Path 2** - cat21-wallet manual mode: typed `cat21_*` via popup UI, cat21-themed confirm dialog, click before signing. The path the maintainer uses for deals worth human attention.
-- **Path 3** - cat21-wallet YOLO / agent mode (the Bazaar): an MCP bot over the NMH bridge invokes the same `cat21_*`; when transport is NMH + agent-mode enabled + policy allows, sign silently. Any guard failure = typed rejection, never a silent downgrade. `mode:'autonomous'` must be explicit. The MCP host process an agent starts reaches the extension over the wallet socket of the host process Chrome starts (`tools/src/mcp-host/README.md`); the read tools answer in the service worker (`make-read-only-probe-wires.ts`).
+- **Path 3** - cat21-wallet YOLO / agent mode (the orderbook): an MCP bot over the NMH bridge invokes the same `cat21_*`; when transport is NMH + agent-mode enabled + policy allows, sign silently. Any guard failure = typed rejection, never a silent downgrade. `mode:'autonomous'` must be explicit. The MCP host process an agent starts reaches the extension over the wallet socket of the host process Chrome starts (`tools/src/mcp-host/README.md`); the read tools answer in the service worker (`make-read-only-probe-wires.ts`).
 
 Across all paths: display cats from cat21-ord, refuse to spend cat UTXOs (RULE #2), set `nLockTime=21` (RULE #1).
 
-The MCP host (`tools/src/mcp-host/`) exposes the six mutating actions (`cat21_accept_bid` runs as `cat21_accept_offer` on the matching Bazaar bid) plus read-only probes `wallet_status`, `list_cats`, `fee_rates`, `bazaar_listings`, `bazaar_bids`, `cat21_ord_status`. One `Cat21RpcService` handler, two internal transports; the browser is never one.
+The MCP host (`tools/src/mcp-host/`) exposes the five mutating actions (`cat21_accept_bid` takes a bid from the orderbook, resolved to its PSBT, or a pasted bid PSBT; both run the same accept) plus read-only probes `wallet_status`, `list_cats`, `fee_rates`, `orderbook_asks`, `orderbook_bids`, `cat21_ord_status`. One `Cat21RpcService` handler, two internal transports; the browser is never one.
 
 ### What stays in ordpool-sdk vs the wallet
-- SDK: mint / buy-offer / sell-accept PSBT construction, offer validation, broadcast reading (`broadcastVia`), agent-policy gate. Three consumers share it (cat21.space, wallet manual, wallet autonomous); duplication is rejected on sight.
+- SDK: mint / bid / sell-accept PSBT construction, bid validation, broadcast reading (`broadcastVia`), agent-policy gate. Three consumers share it (cat21.space, wallet manual, wallet autonomous); duplication is rejected on sight.
 - Wallet must NOT contain: in-extension cat21 forms for third-party users (Path 1 UX is cat21.space), a `signPsbt`-shape classifier (RULE #6), duplicate PSBT builders, duplicate agent-policy logic.
 
 ---
@@ -133,27 +133,27 @@ Pinned; any change needs a new HARD RULE.
 |---|---|
 | `cat21_mint` | `{ recipient, feeRate, tip?, mode? }` |
 | `cat21_transfer` | `{ catId, recipient, feeRate, mode? }` |
-| `cat21_create_offer` | `{ catId, priceSats, paymentAddress, expectedInscriptionIds, mode? }` |
-| `cat21_accept_offer` | `{ offerPsbt, expectedCatId, expectedPriceSats, expectedSellerUtxo, expectedInscriptionIds, mode? }` |
-| `cat21_buy` | `{ catId, catNumber, bidSats, sellerPaymentAddress, feeRate, expectedInscriptionIds, mode? }` |
+| `cat21_create_ask` | `{ catId, priceSats, paymentAddress, expectedInscriptionIds, mode? }` |
+| `cat21_accept_bid` | pasted form `{ bidPsbt, expectedCatId, expectedPriceSats, expectedSellerUtxo, expectedInscriptionIds, mode? }`; orderbook form over MCP `{ catId, bidSats, expectedInscriptionIds, bidId?, mode? }`, resolved to the pasted form (`accept-bid-resolver.ts`) |
+| `cat21_place_bid` | `{ catId, catNumber, bidSats, sellerPaymentAddress, feeRate, expectedInscriptionIds, mode? }` |
 
 - Naming: `cat21_<verb>`, snake_case. `mode` defaults `'manual'`; `'autonomous'` honoured only when all mode-resolution guards pass.
-- Pipeline (every method): parse+validate intent → enforce invariants → resolve what the policy checks and the intent lacks (transfer: the cat UTXO value; accept: the validated offer's `buyerAddresses`; buy: the seller's cat UTXO) → resolve mode (declared + transport + `policy.enabled` + `policy.evaluate`) → build via SDK → post-build assert → sign (manual = confirm dialog; autonomous = silent) → broadcast (the network's bitcoin API, nothing else) → `{ txid }`.
+- Pipeline (every method): parse+validate intent → enforce invariants → resolve what the policy checks and the intent lacks (transfer: the cat UTXO value; accept: the validated bid's `buyerAddresses`; place_bid: the seller's cat UTXO) → resolve mode (declared + transport + `policy.enabled` + `policy.evaluate`) → build via SDK → post-build assert → sign (manual = confirm dialog; autonomous = silent) → broadcast (the network's bitcoin API, nothing else) → `{ txid }`.
 - Pinned decisions: agent mode is off for an account until it saves a policy in the agent-policy wizard (Settings), whose form starts with agent mode enabled; policy stored per-account (Redux, persisted in plain JSON in `chrome.storage.local` with the rest of the wallet state, not encrypted) with fields `maxSpendPerActionSats`, `dailyCapSats`, `maxFeeRateSatPerVbyte`, `floorPriceSatsPerCat`, `allowedCounterparties`, `enabled`; NMH single-tenant (one binary, one `allowed_origins` = our extension id); manual confirm is cat21-themed (cat SVG via mooncat-parser, rarity badge, truncated counterparty + copy, plain headline).
-- Counterparty allowlist: every address an action pays must be listed, except the signing account's own payment and ordinals addresses (`getOwnAddresses` in `agent-policy-deps.ts`). A mint counts its recipient and a paying tip, a transfer its recipient, a listing (create-offer) its payment address, an accept the buyers the SDK's validated offer names (`buyerAddresses`), a buy the seller's payment address and the address the cat sits at (`createOfferCounterparties`). Offers check the counterparty in both modes; an accept whose buyers are not resolved lists none and is denied (fail closed). The policy screen says what it checks.
+- Counterparty allowlist: every address an action pays must be listed, except the signing account's own payment and ordinals addresses (`getOwnAddresses` in `agent-policy-deps.ts`). A mint counts its recipient and a paying tip, a transfer its recipient, an ask (create-ask) its payment address, an accept the buyers the SDK's validated bid names (`buyerAddresses`), a bid the seller's payment address and the address the cat sits at (`createBidCounterparties`). Bids check the counterparty in both modes; an accept whose buyers are not resolved lists none and is denied (fail closed). The policy screen says what it checks.
 - Endpoints: cat indexer `https://ord.cat21.space`; funding-coin content scan `https://ord.ordpool.space`; the bitcoin API (REST and broadcast), the BTC price and the mainnet fee rates `https://api.ordpool.space` (`/api`, `/api/v1/prices`, `/api/v1/fees/precise`) on mainnet, the public `https://mempool.space` test APIs (bitcoin API and fee rates) on testnet3, testnet4 and signet, the transaction monitor's WebSocket included; UTXOs, history and market data `https://api.leather.io`. Our own infra is preferred, so moving the Leather-hosted parts to `api.ordpool.space` is the direction. Any new outbound endpoint is a HARD-RULE question; every endpoint is listed in `PRIVACY-POLICY.md`.
 
 ### Layout
 ```
 apps/extension/src/background/cat21/
   cat21-rpc.service.ts        ← orchestrates the pipeline (intent invariants: the SDK gate `validateCat21Operation`)
-  builders/                   ← accept-offer validator, listing builder
+  builders/                   ← accept-bid validator, ask builder
   mode-resolver.ts            ← the security boundary
   agent-policy-deps.ts        ← Redux slice → SDK caps gate
   popup-bridge.ts / nmh-popup-relay.ts / cat21-result-bus.ts
   nmh-read-only-probes.ts / attach-native-host-to-popup-relay.ts
   background-agent-call.ts    ← an autonomous call in the service worker, no window
-  accept-bid-resolver.ts      ← cat21_accept_bid → the accept_offer intent of the matching Bazaar bid
+  accept-bid-resolver.ts      ← cat21_accept_bid → the accept_bid intent of the matching orderbook bid
   key-access.ts / background-signer.ts / spend-ledger.ts   ← keys per call, the signer's checks, the one daily-limit ledger
   manual-spend-booking.ts     ← the popup's bookings into that ledger
   cat21-dispatcher.ts / wire-cat21-dispatcher.ts   ← background entry for the typed cat21_* requests
@@ -218,7 +218,7 @@ No endpoint is configurable in the wallet; each is a constant. The wallet config
 |---|---|
 | `https://ord.cat21.space` | cat21-ord; sole cat authority |
 | `https://ord.ordpool.space` | full ord: funding-coin content scan (inscriptions, runes, rare sats), rune etching links |
-| `https://backend2.cat21.space` | CAT-21 Bazaar: listings and bids |
+| `https://backend2.cat21.space` | CAT-21 Orderbook: asks and bids |
 | `https://mempool.space` | the bitcoin API (REST, broadcast, and the transaction monitor's WebSocket) and the precise fee rates of testnet3, testnet4 and signet |
 | `https://api.leather.io` | UTXOs and history per account descriptor (mainnet, testnet), market data |
 | `https://api.ordpool.space` | the mainnet bitcoin API (`/api`: REST, broadcast, and the transaction monitor's WebSocket `/api/v1/ws`); BTC price (`/api/v1/prices`) for sends, fees and the cat21 dialogs; no price vendor (Coingecko, Binance) is asked; and the precise mainnet fee rates (`/api/v1/fees/precise`) |

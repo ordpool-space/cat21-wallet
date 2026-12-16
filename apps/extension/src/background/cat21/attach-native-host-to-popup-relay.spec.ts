@@ -4,7 +4,7 @@ import { type RouteUrls, RouteUrls as Routes } from '@shared/route-urls';
 
 import { attachNativeHostToPopupRelay } from './attach-native-host-to-popup-relay';
 import { type SessionStorageLike } from './popup-bridge';
-import type { Cat21BuyIntent, Cat21MintIntent } from './types';
+import type { Cat21MintIntent, Cat21PlaceBidIntent } from './types';
 
 /** No readable network, so no hello: the relay's other behaviour, unchanged. */
 const NO_HELLO = { readNetwork: () => null, subscribe: () => () => undefined };
@@ -67,8 +67,8 @@ function throwingProbes() {
     readWalletStatus: () => {
       throw new Error('probe should not be called by mutating spec');
     },
-    bazaarListings: () => Promise.reject(new Error('not called')),
-    bazaarBids: () => Promise.reject(new Error('not called')),
+    orderbookAsks: () => Promise.reject(new Error('not called')),
+    orderbookBids: () => Promise.reject(new Error('not called')),
     readFeeRates: () => Promise.reject(new Error('not called')),
     readCat21OrdStatus: () =>
       Promise.reject(new Error('probe should not be called by mutating spec')),
@@ -120,7 +120,7 @@ const mintIntent: Cat21MintIntent = {
   feeRate: 7,
 };
 
-const buyIntent: Cat21BuyIntent = {
+const buyIntent: Cat21PlaceBidIntent = {
   catId: 'a'.repeat(64) + 'i0',
   expectedInscriptionIds: ['a'.repeat(64) + 'i0'],
   bidSats: 50_000,
@@ -187,8 +187,8 @@ describe('attachNativeHostToPopupRelay', () => {
     expect(Object.keys(storage.state)).toEqual([]);
   });
 
-  it('routes a cat21_buy NMH call to the buy-confirm popup and relays its result', async () => {
-    // Regression: the relay's mutating-type guard omitted cat21_buy, so an
+  it('routes a cat21_place_bid NMH call to the buy-confirm popup and relays its result', async () => {
+    // Regression: the relay's mutating-type guard omitted cat21_place_bid, so an
     // NMH buy was silently dropped and the agent hung until the host's 60s
     // timeout. It must open the buy-confirm popup like the other four.
     const port = makeFakePort();
@@ -222,7 +222,7 @@ describe('attachNativeHostToPopupRelay', () => {
       },
     });
 
-    port.fire({ type: 'cat21_buy', id: 'nmh-buy', payload: buyIntent });
+    port.fire({ type: 'cat21_place_bid', id: 'nmh-buy', payload: buyIntent });
 
     for (let i = 0; i < 50 && port.postMessage.mock.calls.length === 0; i++) {
       await new Promise(r => setTimeout(r, 0));
@@ -231,7 +231,7 @@ describe('attachNativeHostToPopupRelay', () => {
     expect(openedRoutes).toEqual([Routes.Cat21BuyConfirm]);
     expect(port.postMessage).toHaveBeenCalledTimes(1);
     expect(port.postMessage).toHaveBeenCalledWith({
-      type: 'cat21_buy:result',
+      type: 'cat21_place_bid:result',
       id: 'nmh-buy',
       payload: {
         ok: true,
@@ -498,8 +498,8 @@ describe('attachNativeHostToPopupRelay', () => {
         readWalletStatus: () => {
           throw new Error('not called');
         },
-        bazaarListings: () => Promise.reject(new Error('not called')),
-        bazaarBids: () => Promise.reject(new Error('not called')),
+        orderbookAsks: () => Promise.reject(new Error('not called')),
+        orderbookBids: () => Promise.reject(new Error('not called')),
         readFeeRates: () => Promise.reject(new Error('not called')),
         readCat21OrdStatus: () => Promise.reject(new Error('not called')),
       },
@@ -543,8 +543,8 @@ describe('attachNativeHostToPopupRelay', () => {
             accountId: 'fp:7',
             agentMode: { enabled: false },
           }),
-        bazaarListings: () => Promise.reject(new Error('not called')),
-        bazaarBids: () => Promise.reject(new Error('not called')),
+        orderbookAsks: () => Promise.reject(new Error('not called')),
+        orderbookBids: () => Promise.reject(new Error('not called')),
         readFeeRates: () => Promise.reject(new Error('not called')),
         readCat21OrdStatus: () => Promise.reject(new Error('not called')),
       },
@@ -582,8 +582,8 @@ describe('attachNativeHostToPopupRelay', () => {
         readWalletStatus: () => {
           throw new Error('not called');
         },
-        bazaarListings: () => Promise.reject(new Error('not called')),
-        bazaarBids: () => Promise.reject(new Error('not called')),
+        orderbookAsks: () => Promise.reject(new Error('not called')),
+        orderbookBids: () => Promise.reject(new Error('not called')),
         readFeeRates: () => Promise.reject(new Error('not called')),
         readCat21OrdStatus: () => Promise.reject(new Error('ECONNREFUSED')),
       },
@@ -685,9 +685,9 @@ describe('attachNativeHostToPopupRelay hello', () => {
   });
 });
 
-describe('cat21_accept_bid: resolved to the matching bid, run as cat21_accept_offer', () => {
+describe('cat21_accept_bid: resolved to the matching bid, run as cat21_accept_bid', () => {
   const acceptIntent = {
-    offerPsbt: 'cHNidP8-bid',
+    bidPsbt: 'cHNidP8-bid',
     expectedCatId: `${'aa'.repeat(32)}i0`,
     expectedInscriptionIds: [`${'aa'.repeat(32)}i0`],
     expectedPriceSats: 40_000,
@@ -735,7 +735,7 @@ describe('cat21_accept_bid: resolved to the matching bid, run as cat21_accept_of
 
     expect(resolveAcceptBid).toHaveBeenCalledWith(payload);
     expect(runAutonomous).toHaveBeenCalledWith({
-      type: 'cat21_accept_offer',
+      type: 'cat21_accept_bid',
       payload: { ...acceptIntent, mode: 'autonomous' },
     });
     expect(port.postMessage).toHaveBeenCalledWith({
@@ -745,7 +745,39 @@ describe('cat21_accept_bid: resolved to the matching bid, run as cat21_accept_of
     });
   });
 
-  it('manual: opens the accept-offer confirm with the resolved intent, answers as cat21_accept_bid', async () => {
+  it('the pasted form (with bidPsbt) runs the accept as sent, the orderbook is not asked', async () => {
+    const port = makeFakePort();
+    const answer = {
+      ok: true as const,
+      value: { kind: 'broadcast' as const, txid: 'dd', channel: 'mempool' as const },
+    };
+    const runAutonomous = vi.fn(() => Promise.resolve(answer));
+    const resolveAcceptBid = vi.fn(noAcceptBid);
+    attachNativeHostToPopupRelay({
+      hello: NO_HELLO,
+      port,
+      storage: makeFakeStorage(),
+      onMessage: makeFakeOnMessage().onMessage,
+      readOnlyProbes: throwingProbes(),
+      verifyResultBusSender: acceptOwnSpecExt,
+      runAutonomous,
+      resolveAcceptBid,
+      triggerPopupOpen: () => Promise.reject(new Error('no window in autonomous mode')),
+    });
+    const payload = { ...acceptIntent, mode: 'autonomous' as const };
+    port.fire({ type: 'cat21_accept_bid', id: 'bid-3', payload });
+    await drain(port);
+
+    expect(resolveAcceptBid).not.toHaveBeenCalled();
+    expect(runAutonomous).toHaveBeenCalledWith({ type: 'cat21_accept_bid', payload });
+    expect(port.postMessage).toHaveBeenCalledWith({
+      type: 'cat21_accept_bid:result',
+      id: 'bid-3',
+      payload: answer,
+    });
+  });
+
+  it('manual: opens the accept-bid confirm with the resolved intent, answers as cat21_accept_bid', async () => {
     const port = makeFakePort();
     const storage = makeFakeStorage();
     const bus = makeFakeOnMessage();
@@ -785,7 +817,7 @@ describe('cat21_accept_bid: resolved to the matching bid, run as cat21_accept_of
     });
     await drain(port);
 
-    expect(openedRoutes).toEqual([Routes.Cat21AcceptOfferConfirm]);
+    expect(openedRoutes).toEqual([Routes.Cat21AcceptBidConfirm]);
     expect(stashed).toEqual([
       { intent: acceptIntent, transport: 'mcp-nmh', stashedAt: expect.any(Number) },
     ]);
@@ -833,7 +865,7 @@ describe('cat21_accept_bid: resolved to the matching bid, run as cat21_accept_of
       readOnlyProbes: throwingProbes(),
       verifyResultBusSender: acceptOwnSpecExt,
       runAutonomous: noAutonomousCall,
-      resolveAcceptBid: () => Promise.reject(new Error('The Bazaar answered HTTP 502')),
+      resolveAcceptBid: () => Promise.reject(new Error('The orderbook answered HTTP 502')),
       triggerPopupOpen: () => Promise.reject(new Error('no window')),
     });
     port.fire({ type: 'cat21_accept_bid', id: 'bid-4', payload: { mode: 'autonomous' } });
@@ -845,7 +877,7 @@ describe('cat21_accept_bid: resolved to the matching bid, run as cat21_accept_of
         ok: false,
         value: {
           reason: 'broadcast-failed',
-          detail: 'bid-read-failed: The Bazaar answered HTTP 502',
+          detail: 'bid-read-failed: The orderbook answered HTTP 502',
         },
       },
     });
@@ -891,7 +923,7 @@ describe('cat21_accept_bid: resolved to the matching bid, run as cat21_accept_of
     expect(started).toEqual(['cat21_mint']);
     finish[0]({ ok: true, value: { kind: 'broadcast', txid: 'aa', channel: 'mempool' } });
     for (let i = 0; i < 10; i++) await new Promise(r => setTimeout(r, 0));
-    expect(started).toEqual(['cat21_mint', 'cat21_accept_offer']);
+    expect(started).toEqual(['cat21_mint', 'cat21_accept_bid']);
   });
 
   it('a bid read that never answers ends after the bound, and the queue moves on', async () => {

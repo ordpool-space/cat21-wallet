@@ -138,19 +138,16 @@ describe('stripCat21Prefix', () => {
     const source: AgentActionKind[] = [
       'cat21_mint',
       'cat21_transfer',
-      'cat21_create_offer',
-      'cat21_accept_offer',
+      'cat21_create_ask',
+      'cat21_accept_bid',
     ];
 
-    expect(stripCat21Prefix(source)).toEqual(['mint', 'transfer', 'create_offer', 'accept_offer']);
+    expect(stripCat21Prefix(source)).toEqual(['mint', 'transfer', 'create_ask', 'accept_bid']);
   });
 
-  it('preserves the caller order and multi-underscore names (create_offer, accept_offer)', () => {
+  it('preserves the caller order and multi-underscore names (create_ask, accept_bid)', () => {
     // Only the leading "cat21_" is stripped; the internal underscore stays.
-    expect(stripCat21Prefix(['cat21_accept_offer', 'cat21_mint'])).toEqual([
-      'accept_offer',
-      'mint',
-    ]);
+    expect(stripCat21Prefix(['cat21_accept_bid', 'cat21_mint'])).toEqual(['accept_bid', 'mint']);
   });
 
   it('returns undefined (not []) for an undefined source so gateConfig omits the key', () => {
@@ -163,7 +160,7 @@ describe('stripCat21Prefix', () => {
 
   it('maps a single-operation allowlist to exactly that one operation', () => {
     // A bot restricted to buying must not have that list widened by the mapping.
-    expect(stripCat21Prefix(['cat21_accept_offer'])).toEqual(['accept_offer']);
+    expect(stripCat21Prefix(['cat21_accept_bid'])).toEqual(['accept_bid']);
   });
 });
 

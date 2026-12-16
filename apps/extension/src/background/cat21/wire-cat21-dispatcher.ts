@@ -57,13 +57,13 @@ export function wireCat21Dispatcher(args: WireCat21DispatcherArgs): Cat21Dispatc
     classifyOutpoint: wiringPending.classifyOutpoint,
     catUtxoContent: wiringPending.catUtxoContent,
     resolveCatUtxo: wiringPending.resolveCatUtxo,
-    confirmListingPublication: wiringPending.confirmListingPublication,
-    validateBuyOfferPsbt: wiringPending.validateBuyOfferPsbt,
+    confirmAskPublication: wiringPending.confirmAskPublication,
+    validateBidPsbt: wiringPending.validateBidPsbt,
     signWithConfirmation: wiringPending.signWithConfirmation,
     signSilently: wiringPending.signSilently,
-    signBuyOfferInputs: wiringPending.signBuyOfferInputs,
+    signBidInputs: wiringPending.signBidInputs,
     postBid: wiringPending.postBid,
-    publishListing: wiringPending.publishListing,
+    publishAsk: wiringPending.publishAsk,
     broadcast: wiringPending.broadcast,
   };
 

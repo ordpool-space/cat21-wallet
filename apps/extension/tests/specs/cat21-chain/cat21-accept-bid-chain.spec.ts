@@ -5,7 +5,7 @@ import * as btc from '@scure/btc-signer';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { KnownOrdinalWalletType, Network, buildCat21BuyOfferPsbt } from 'ordpool-sdk/core';
+import { KnownOrdinalWalletType, Network, buildCat21BidPsbt } from 'ordpool-sdk/core';
 
 import { test } from '../../fixtures/fixtures';
 import { expectProceedsDetails, expectProceedsLine } from './cost-line-expect';
@@ -39,14 +39,14 @@ const FEE_SATS = 1_000;
 const BUYER_PRIV = hex.decode('1122334455667788990011223344556677889900112233445566778899001122');
 
 /**
- * CAT-21 ACCEPT OFFER — real-button chain-truth proof.
+ * CAT-21 ACCEPT BID — real-button chain-truth proof.
  *
  * The wallet is the SELLER. Setup: give the wallet a cat (raw nLockTime=21 tx
  * to its taproot address), then a synthetic BUYER (a keypair we fund on-chain)
- * builds an ord-style buy-offer PSBT via the SDK and signs only its own funding
- * input — input 0 (the seller's cat) is left unsigned. That offer is stashed
+ * builds an ord-style bid PSBT via the SDK and signs only its own funding
+ * input — input 0 (the seller's cat) is left unsigned. That bid is stashed
  * and the spec drives the accept confirmation route and CLICKS Approve. The
- * wallet validates the offer against the intent, signs input 0 (the taproot
+ * wallet validates the bid against the intent, signs input 0 (the taproot
  * cat) with its keychain, and broadcasts the settlement. We prove:
  *
  *   1. CHAIN TRUTH   — the settlement tx is on chain with locktime == 21, its
@@ -57,8 +57,8 @@ const BUYER_PRIV = hex.decode('1122334455667788990011223344556677889900112233445
  *
  * Prereqs/run: see cat21-mint-chain.spec.ts header (same stack/config).
  */
-test.describe('CAT-21 accept offer (regtest chain truth)', () => {
-  test('accepts a buyer offer: settles on chain, cat to buyer, payment to seller', async ({
+test.describe('CAT-21 accept bid (regtest chain truth)', () => {
+  test('accepts a buyer bid: settles on chain, cat to buyer, payment to seller', async ({
     context,
     page,
     extensionId,
@@ -93,10 +93,10 @@ test.describe('CAT-21 accept offer (regtest chain truth)', () => {
     await waitElectrsSynced();
     const buyerFunding = await waitForUtxoAt(buyerAddress, 1_000_000);
 
-    // Build the buyer's ord-style buy-offer PSBT: input 0 = seller cat
+    // Build the buyer's ord-style bid PSBT: input 0 = seller cat
     // (unsigned), input 1 = buyer funding; output 0 = cat to buyer, output 1 =
     // priceSats + catValue to the seller, output 2 = buyer change.
-    const offer = buildCat21BuyOfferPsbt({
+    const bid = buildCat21BidPsbt({
       walletType: KnownOrdinalWalletType.cat21wallet,
       network: Network.Regtest,
       sellerInput: {
@@ -124,15 +124,15 @@ test.describe('CAT-21 accept offer (regtest chain truth)', () => {
 
     // Buyer signs ONLY its funding input (index 1). Input 0 stays for the
     // seller (the wallet) to sign at accept time. Export as base64 (unfinalised).
-    const psbtTx = btc.Transaction.fromPSBT(offer.psbt);
+    const psbtTx = btc.Transaction.fromPSBT(bid.psbt);
     psbtTx.signIdx(BUYER_PRIV, 1, [btc.SigHash.ALL]);
-    const offerPsbtBase64 = base64.encode(psbtTx.toPSBT());
+    const bidPsbtBase64 = base64.encode(psbtTx.toPSBT());
 
     // Stash the accept intent (manual mode ⇒ the route shows the dialog rather
     // than auto-confirming) and drive the confirm route + real Approve button.
     const requestId = 'e2e-accept-1';
     await stashCat21Request(page, requestId, {
-      offerPsbt: offerPsbtBase64,
+      bidPsbt: bidPsbtBase64,
       expectedCatId: catId,
       expectedInscriptionIds: [catId],
       expectedPriceSats: PRICE_SATS,
@@ -140,9 +140,9 @@ test.describe('CAT-21 accept offer (regtest chain truth)', () => {
       mode: 'manual',
     });
     await page.goto(
-      `chrome-extension://${extensionId}/index.html#/cat21-accept-offer-confirm?cat21RequestId=${requestId}`
+      `chrome-extension://${extensionId}/index.html#/cat21-accept-bid-confirm?cat21RequestId=${requestId}`
     );
-    // The dialog says what the offer pays, read from the offer itself, and
+    // The dialog says what the bid pays, read from the bid itself, and
     // behind Details the cat's own sats, which come back with the price.
     await expectProceedsLine(page, PRICE_SATS, 'Accept for');
     await expectProceedsDetails(page, PRICE_SATS, catValue);

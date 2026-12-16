@@ -62,7 +62,7 @@ interface Input {
   amount: number;
   /** Leaves the input's previous output out of the PSBT. */
   noUtxo?: boolean;
-  /** Already final, as a buyer's inputs are in an offer the seller accepts. */
+  /** Already final, as a buyer's inputs are in a bid the seller accepts. */
   final?: boolean;
 }
 
@@ -277,8 +277,8 @@ describe('background signer: a wallet-built transaction (mint, transfer)', () =>
   });
 });
 
-/** A buyer's offer for the cat on input 0 (price 30,000), the buyer's input final. */
-function offer(extra: Input[] = []) {
+/** A buyer's bid for the cat on input 0 (price 30,000), the buyer's input final. */
+function bid(extra: Input[] = []) {
   return psbtOf(
     [{ script: ORDINALS, amount: 546 }, { script: FOREIGN, amount: 50_000, final: true }, ...extra],
     [
@@ -289,28 +289,28 @@ function offer(extra: Input[] = []) {
   );
 }
 
-describe('background signer: a buyer-built offer the seller accepts (accept_bid)', () => {
+describe('background signer: a buyer-built bid the seller accepts (accept_bid)', () => {
   it("signs only the seller's input 0, leaves the buyer's alone, and books nothing for a sale", async () => {
     const { signer, ledger } = await setup();
     const booked = vi.spyOn(ledger, 'bookIfAllowed');
     const signSpy = vi.spyOn(btc.Transaction.prototype, 'signIdx');
-    const signed = await signer.signSilently(offer(), [0], SALE);
+    const signed = await signer.signSilently(bid(), [0], SALE);
     expect(btc.Transaction.fromRaw(hex.decode(signed.hex)).inputsLength).toBe(2);
     expect(signSpy.mock.calls.map(call => call[1])).toEqual([0]);
     expect(booked).not.toHaveBeenCalled();
   });
 
-  it('refuses an offer that names another input of this wallet, before the keys are touched', async () => {
+  it('refuses a bid that names another input of this wallet, before the keys are touched', async () => {
     const { signer, keyAccess } = await setup();
     await expect(
-      signer.signSilently(offer([{ script: PAYMENT, amount: 10_000 }]), [0], SALE)
+      signer.signSilently(bid([{ script: PAYMENT, amount: 10_000 }]), [0], SALE)
     ).rejects.toEqual(new SignerError('own-input-not-named'));
     expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
   });
 
   it("refuses to sign the buyer's input", async () => {
     const { signer, keyAccess } = await setup();
-    await expect(signer.signSilently(offer(), [0, 1], SALE)).rejects.toEqual(
+    await expect(signer.signSilently(bid(), [0, 1], SALE)).rejects.toEqual(
       new SignerError('foreign-input-named')
     );
     expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
@@ -352,7 +352,7 @@ describe('background signer: a cat leaves only with a typed purpose', () => {
       ],
       [{ script: PAYMENT, amount: 9_000 }]
     );
-    await expect(signer.signBuyOfferInputs(psbt, [1, 2])).rejects.toEqual(
+    await expect(signer.signBidInputs(psbt, [1, 2])).rejects.toEqual(
       new SignerError('cat-input-without-intent')
     );
     expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
@@ -397,7 +397,7 @@ describe('background signer: a cat leaves only with a typed purpose', () => {
   it('refuses a sale that names another coin than its cat, or the cat not on input 0', async () => {
     const { signer } = await setup();
     await expect(
-      signer.signSilently(offer(), [0], {
+      signer.signSilently(bid(), [0], {
         ...SALE,
         catOutpoint: { txid: '01'.repeat(32), vout: 1 },
       })
@@ -508,7 +508,7 @@ describe('background signer: a cat leaves only with a typed purpose', () => {
 
   it.each([Number.NaN, 30_000.5])('refuses the price %s', async priceSats => {
     const { signer } = await setup();
-    await expect(signer.signSilently(offer(), [0], { ...SALE, priceSats })).rejects.toEqual(
+    await expect(signer.signSilently(bid(), [0], { ...SALE, priceSats })).rejects.toEqual(
       new SignerError('below-floor')
     );
   });
@@ -547,7 +547,7 @@ describe('background signer: a cat leaves only with a typed purpose', () => {
 
   it('signs the sale with SIGHASH_DEFAULT: a 64-byte key-path signature, over every input and output', async () => {
     const { signer } = await setup();
-    const signed = await signer.signSilently(offer(), [0], SALE);
+    const signed = await signer.signSilently(bid(), [0], SALE);
     const witness = btc.Transaction.fromRaw(hex.decode(signed.hex)).getInput(0).finalScriptWitness;
     expect(witness?.map(item => item.length)).toEqual([64]);
   });
@@ -555,7 +555,7 @@ describe('background signer: a cat leaves only with a typed purpose', () => {
   it('refuses a second own cat input next to the named cat', async () => {
     const { signer } = await setup();
     await expect(
-      signer.signSilently(offer([{ script: ORDINALS, amount: 546 }]), [0, 2], SALE)
+      signer.signSilently(bid([{ script: ORDINALS, amount: 546 }]), [0, 2], SALE)
     ).rejects.toEqual(new SignerError('cat-input-mismatch'));
   });
 
@@ -654,7 +654,7 @@ describe('background signer: a cat leaves only with a typed purpose', () => {
   });
 });
 
-describe('background signer: a bid (buy-offer inputs, not finalised)', () => {
+describe('background signer: a bid (bid inputs, not finalised)', () => {
   it("signs the buyer's inputs 1..N, leaves the seller's input 0 unsigned, and books bid plus fee", async () => {
     const { signer, ledger } = await setup();
     const psbt = psbtOf(
@@ -668,7 +668,7 @@ describe('background signer: a bid (buy-offer inputs, not finalised)', () => {
         { script: PAYMENT, amount: 9_000 },
       ]
     );
-    const half = btc.Transaction.fromPSBT(await signer.signBuyOfferInputs(psbt, [1]));
+    const half = btc.Transaction.fromPSBT(await signer.signBidInputs(psbt, [1]));
     expect(half.getInput(0).partialSig ?? []).toEqual([]);
     expect(half.getInput(1).partialSig?.length).toBe(1);
     expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(31_000);
@@ -896,7 +896,7 @@ describe('background signer: the public values of the checked account', () => {
   });
 });
 
-describe('background signer: the Bazaar session message, and no other', () => {
+describe('background signer: the orderbook session message, and no other', () => {
   const VALID_UNTIL = new Date(NOW_MS + CAT21_SESSION_VALIDITY_MS).toISOString();
   const MESSAGE = buildCat21SessionMessage({
     address: BIP86_FIRST_ADDRESS,
@@ -905,7 +905,7 @@ describe('background signer: the Bazaar session message, and no other', () => {
 
   it("signs the session message for the account's ordinals address with its ordinals key", async () => {
     const { signer } = await setup();
-    const signature = await signer.signBazaarSessionMessage(MESSAGE);
+    const signature = await signer.signOrderbookSessionMessage(MESSAGE);
     expect(
       verifyBip322Signature({
         address: BIP86_FIRST_ADDRESS,
@@ -956,7 +956,7 @@ describe('background signer: the Bazaar session message, and no other', () => {
     ],
   ])('refuses %s before any key is opened', async (_label, message) => {
     const { signer, keyAccess } = await setup();
-    await expect(signer.signBazaarSessionMessage(message)).rejects.toEqual(
+    await expect(signer.signOrderbookSessionMessage(message)).rejects.toEqual(
       new SignerError('session-message-refused')
     );
     expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
@@ -964,7 +964,7 @@ describe('background signer: the Bazaar session message, and no other', () => {
 
   it('without a policy signs nothing', async () => {
     const { signer, keyAccess } = await setup({ policy: undefined });
-    await expect(signer.signBazaarSessionMessage(MESSAGE)).rejects.toEqual(
+    await expect(signer.signOrderbookSessionMessage(MESSAGE)).rejects.toEqual(
       new SignerError('no-policy')
     );
     expect(keyAccess.readAccountPublic).not.toHaveBeenCalled();
@@ -1008,7 +1008,7 @@ describe('background signer: agent mode switched off during a call', () => {
     const { signer, keyAccess } = await setup({
       readPolicy: () => Promise.resolve(reads.length > 1 ? reads.shift() : reads[0]),
     });
-    await expect(signer.signSilently(offer(), [0], SALE)).rejects.toEqual(
+    await expect(signer.signSilently(bid(), [0], SALE)).rejects.toEqual(
       new SignerError('no-policy')
     );
     expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
@@ -1151,7 +1151,7 @@ describe('background signer: a manual signature books into the same ledger befor
 
   it('a sale books nothing', async () => {
     const { signer, ledger } = await setup();
-    expect(await signer.bookManualSpend(offer(), [0], await ownAccount())).toBe(0);
+    expect(await signer.bookManualSpend(bid(), [0], await ownAccount())).toBe(0);
     expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(0);
   });
 

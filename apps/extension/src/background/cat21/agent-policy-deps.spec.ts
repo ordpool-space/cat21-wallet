@@ -6,10 +6,10 @@ import { agentPolicySlice } from '@app/store/agent-policy/agent-policy.slice';
 
 import { makeAgentPolicyDeps } from './agent-policy-deps';
 import type {
-  Cat21AcceptOfferIntent,
-  Cat21BuyIntent,
-  Cat21CreateOfferIntent,
+  Cat21AcceptBidIntent,
+  Cat21CreateAskIntent,
   Cat21MintIntent,
+  Cat21PlaceBidIntent,
   Cat21TransferIntent,
 } from './types';
 
@@ -41,9 +41,7 @@ function mintIntent(overrides: Partial<Cat21MintIntent> = {}): Cat21MintIntent {
   };
 }
 
-function createOfferIntent(
-  overrides: Partial<Cat21CreateOfferIntent> = {}
-): Cat21CreateOfferIntent {
+function createAskIntent(overrides: Partial<Cat21CreateAskIntent> = {}): Cat21CreateAskIntent {
   return {
     catId: 'abc',
     expectedInscriptionIds: ['abc'],
@@ -217,7 +215,7 @@ describe('makeAgentPolicyDeps', () => {
       });
     });
 
-    it('denies a create-offer when the listed price is below the floor', () => {
+    it('denies a create-ask when the listed price is below the floor', () => {
       const state = agentPolicySlice.reducer(
         undefined,
         agentPolicySlice.actions.setPolicyForAccount({
@@ -231,13 +229,13 @@ describe('makeAgentPolicyDeps', () => {
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
-      expect(deps.evaluateAgentPolicy(createOfferIntent({ priceSats: 21_000 }))).toMatchObject({
+      expect(deps.evaluateAgentPolicy(createAskIntent({ priceSats: 21_000 }))).toMatchObject({
         allowed: false,
         reason: 'price-below-floor',
       });
     });
 
-    it('allows a create-offer at or above the floor', () => {
+    it('allows a create-ask at or above the floor', () => {
       const state = agentPolicySlice.reducer(
         undefined,
         agentPolicySlice.actions.setPolicyForAccount({
@@ -251,7 +249,7 @@ describe('makeAgentPolicyDeps', () => {
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
-      expect(deps.evaluateAgentPolicy(createOfferIntent({ priceSats: 100_000 }))).toEqual({
+      expect(deps.evaluateAgentPolicy(createAskIntent({ priceSats: 100_000 }))).toEqual({
         allowed: true,
       });
     });
@@ -309,7 +307,7 @@ describe('makeAgentPolicyDeps', () => {
       expect(() => deps.evaluateAgentPolicy(transfer)).toThrow(/resolved\.spendSats/);
     });
 
-    it('checks accept_offer floor against intent.expectedPriceSats (not a 0 stub)', () => {
+    it('checks accept_bid floor against intent.expectedPriceSats (not a 0 stub)', () => {
       const state = agentPolicySlice.reducer(
         undefined,
         agentPolicySlice.actions.setPolicyForAccount({
@@ -323,8 +321,8 @@ describe('makeAgentPolicyDeps', () => {
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
-      const accept: Cat21AcceptOfferIntent = {
-        offerPsbt: 'cHNidP8=',
+      const accept: Cat21AcceptBidIntent = {
+        bidPsbt: 'cHNidP8=',
         expectedCatId: 'cat-1',
         expectedInscriptionIds: ['cat-1'],
         expectedPriceSats: 21_000,
@@ -415,7 +413,7 @@ describe('makeAgentPolicyDeps', () => {
     });
 
     it('checks a buy against the seller being paid', () => {
-      const buy: Cat21BuyIntent = {
+      const buy: Cat21PlaceBidIntent = {
         catId: 'cat-1',
         expectedInscriptionIds: ['cat-1'],
         catNumber: 7,
@@ -478,9 +476,9 @@ describe('makeAgentPolicyDeps', () => {
       });
     });
 
-    it('denies an accept-offer under an allowlist: its buyer is not named here, fail closed', () => {
-      const accept: Cat21AcceptOfferIntent = {
-        offerPsbt: 'cHNidP8=',
+    it('denies an accept-bid under an allowlist: its buyer is not named here, fail closed', () => {
+      const accept: Cat21AcceptBidIntent = {
+        bidPsbt: 'cHNidP8=',
         expectedCatId: 'cat-1',
         expectedInscriptionIds: ['cat-1'],
         expectedPriceSats: 100_000,
@@ -493,23 +491,23 @@ describe('makeAgentPolicyDeps', () => {
       });
     });
 
-    it('allows a listing whose proceeds land at the own payment address', () => {
-      const listing = createOfferIntent({ priceSats: 100_000, paymentAddress: OWN_PAYMENT });
-      expect(depsWithAllowlist().evaluateAgentPolicy(listing)).toEqual({ allowed: true });
+    it('allows an ask whose proceeds land at the own payment address', () => {
+      const ask = createAskIntent({ priceSats: 100_000, paymentAddress: OWN_PAYMENT });
+      expect(depsWithAllowlist().evaluateAgentPolicy(ask)).toEqual({ allowed: true });
     });
 
-    it('denies a listing whose proceeds go to a foreign address, naming it', () => {
-      const listing = createOfferIntent({ priceSats: 100_000, paymentAddress: FOREIGN });
-      expect(depsWithAllowlist().evaluateAgentPolicy(listing)).toEqual({
+    it('denies an ask whose proceeds go to a foreign address, naming it', () => {
+      const ask = createAskIntent({ priceSats: 100_000, paymentAddress: FOREIGN });
+      expect(depsWithAllowlist().evaluateAgentPolicy(ask)).toEqual({
         allowed: false,
         reason: 'counterparty-not-allowed',
         detail: FOREIGN,
       });
     });
 
-    it('checks an accept-offer against the buyers the validated PSBT names', () => {
-      const accept: Cat21AcceptOfferIntent = {
-        offerPsbt: 'cHNidP8=',
+    it('checks an accept-bid against the buyers the validated PSBT names', () => {
+      const accept: Cat21AcceptBidIntent = {
+        bidPsbt: 'cHNidP8=',
         expectedCatId: 'cat-1',
         expectedInscriptionIds: ['cat-1'],
         expectedPriceSats: 100_000,
@@ -530,7 +528,7 @@ describe('makeAgentPolicyDeps', () => {
     });
 
     it('checks a buy against the resolved cat address as well as the seller', () => {
-      const buy: Cat21BuyIntent = {
+      const buy: Cat21PlaceBidIntent = {
         catId: 'cat-1',
         expectedInscriptionIds: ['cat-1'],
         catNumber: 7,
@@ -545,7 +543,7 @@ describe('makeAgentPolicyDeps', () => {
 
     it('a resolved list adds to the intent, never replaces it', () => {
       // Resolved [] for a buy must not drop the intent's seller from the check.
-      const buy: Cat21BuyIntent = {
+      const buy: Cat21PlaceBidIntent = {
         catId: 'cat-1',
         expectedInscriptionIds: ['cat-1'],
         catNumber: 7,

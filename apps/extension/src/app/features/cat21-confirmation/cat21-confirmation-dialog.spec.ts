@@ -67,7 +67,7 @@ describe('cat21-confirmation-dialog (structural contract)', () => {
     const src = await import('node:fs').then(fs =>
       fs.readFileSync(new URL('./cat21-confirmation-dialog.tsx', import.meta.url), 'utf8')
     );
-    // A counterparty address from an offer (buy's seller payout) shows
+    // A counterparty address from an ask (the seller's payout a bid pays) shows
     // truncated by default with a control to reveal the full grouped form.
     // The dialog branches on `row.reveal` into RevealAddressRow, whose reveal
     // control carries a `-reveal` testid. Dropping the branch or the control

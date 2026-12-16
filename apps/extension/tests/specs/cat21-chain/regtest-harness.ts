@@ -48,7 +48,7 @@ function ignoreClosedContext(
  *
  * The full ord (:8081) is required for EVERY funding-selecting flow, not just
  * the dirty-coin spec: the SDK core classifies every funding candidate against
- * both ords (four-class scan), so mint/transfer/offer/buy all read it. Bring it
+ * both ords (four-class scan), so mint/transfer/bid/buy all read it. Bring it
  * up with the bootstrap's `--with-ord-stock` flag.
  *
  * How the wallet reaches regtest:
@@ -90,11 +90,11 @@ const CAT21_ORD_BASE = process.env.E2E_CAT21_ORD_URL ?? 'http://localhost:8080';
 // REGTEST_ORD_STOCK_URL (same :8081 default).
 const ORD_STOCK_BASE = process.env.E2E_ORD_STOCK_URL ?? 'http://localhost:8081';
 /**
- * The REAL CAT-21 Bazaar backend (cat21-indexer) running locally against the
+ * The REAL CAT-21 orderbook backend (cat21-indexer) running locally against the
  * regtest chain (BACKEND_NETWORK=regtest, ORD_API_URL -> local cat21-ord,
- * MariaDB). The create-offer flow publishes a real listing here — no stub.
+ * MariaDB). The create-ask flow publishes a real ask here — no stub.
  */
-const BAZAAR_BACKEND_BASE = process.env.E2E_BAZAAR_BACKEND_URL ?? 'http://127.0.0.1:3333';
+const ORDERBOOK_BACKEND_BASE = process.env.E2E_ORDERBOOK_BACKEND_URL ?? 'http://127.0.0.1:3333';
 
 /**
  * Built-in sBTC-devenv network id (WalletDefaultNetworkConfigurationIds.sbtcDevenv).
@@ -149,7 +149,7 @@ export function newRegtestAddress(kind: 'bech32' | 'bech32m' = 'bech32m'): strin
 /**
  * Create a CAT-21 cat at `address` by broadcasting a real `nLockTime=21`
  * transaction (output 0 = the cat; change forced to position 1). This mints a
- * cat OWNED by an address the wallet controls, so transfer/offer flows have a
+ * cat OWNED by an address the wallet controls, so transfer/bid flows have a
  * cat to act on without first driving the mint UI. Mirrors how an external
  * minter (or ord) would create a cat. Funded from the minter wallet
  * (`MINTER_WALLET`), so the new cat's coin carries no other cat. Returns the
@@ -665,7 +665,7 @@ export function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-export interface BackendListing {
+export interface BackendAsk {
   catNumber: number;
   askSats: number;
   payTo: string;
@@ -676,33 +676,31 @@ export interface BackendListing {
 }
 
 /**
- * Read a cat's listing back from the REAL Bazaar backend
- * (`GET /api/v1/listings/cat/:catNumber`). Returns null on 404 (no listing).
- * This is how a create-offer test proves the listing actually persisted in the
+ * Read a cat's ask back from the REAL orderbook backend
+ * (`GET /api/v1/asks/cat/:catNumber`). Returns null on 404 (no ask).
+ * This is how a create-ask test proves the ask actually persisted in the
  * backend's database, not that a stub echoed it back.
  */
-export async function getBackendListing(catNumber: number): Promise<BackendListing | null> {
-  const resp = await fetch(`${BAZAAR_BACKEND_BASE}/api/v1/listings/cat/${catNumber}`, {
+export async function getBackendAsk(catNumber: number): Promise<BackendAsk | null> {
+  const resp = await fetch(`${ORDERBOOK_BACKEND_BASE}/api/v1/asks/cat/${catNumber}`, {
     headers: { Accept: 'application/json' },
   });
   if (resp.status === 404) return null;
-  if (!resp.ok) throw new Error(`GET listing/cat/${catNumber} -> HTTP ${resp.status}`);
-  return (await resp.json()) as BackendListing;
+  if (!resp.ok) throw new Error(`GET ask/cat/${catNumber} -> HTTP ${resp.status}`);
+  return (await resp.json()) as BackendAsk;
 }
 
-/** Poll the real backend until it reports a listing for `catNumber`. */
-export async function waitForBackendListing(
+/** Poll the real backend until it reports an ask for `catNumber`. */
+export async function waitForBackendAsk(
   catNumber: number,
   timeoutMs = 30_000
-): Promise<BackendListing> {
+): Promise<BackendAsk> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const listing = await getBackendListing(catNumber).catch(() => null);
-    if (listing) return listing;
+    const ask = await getBackendAsk(catNumber).catch(() => null);
+    if (ask) return ask;
     if (Date.now() > deadline) {
-      throw new Error(
-        `backend never reported a listing for cat #${catNumber} within ${timeoutMs}ms`
-      );
+      throw new Error(`backend never reported an ask for cat #${catNumber} within ${timeoutMs}ms`);
     }
     await sleep(500);
   }
@@ -736,16 +734,16 @@ export interface BackendBid {
 }
 
 /**
- * Poll the REAL Bazaar backend until it reports at least one bid at the outpoint
+ * Poll the REAL orderbook backend until it reports at least one bid at the outpoint
  * (`GET /api/v1/bids/outpoint/:catTxid/:catVout` -> `BidDto[]`). Proves the
- * wallet's buy-offer bid actually persisted in the backend, not a stub echo.
+ * wallet's bid bid actually persisted in the backend, not a stub echo.
  */
 export async function waitForBackendBids(
   catTxid: string,
   catVout: number,
   timeoutMs = 30_000
 ): Promise<BackendBid[]> {
-  const url = `${BAZAAR_BACKEND_BASE}/api/v1/bids/outpoint/${catTxid}/${catVout}`;
+  const url = `${ORDERBOOK_BACKEND_BASE}/api/v1/bids/outpoint/${catTxid}/${catVout}`;
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     try {
@@ -774,8 +772,8 @@ export async function waitForBackendBids(
  * freshly-loaded state — until broadcast. Any other error fails loudly. The
  * service guards against double-submit, so repeated clicks are safe.
  *
- * For broadcasting flows only (mint, transfer, accept-offer). create-offer
- * does not broadcast; its success is a Bazaar-publish UI state.
+ * For broadcasting flows only (mint, transfer, accept-bid). create-ask
+ * does not broadcast; its success is an orderbook-publish UI state.
  */
 export async function approveUntilBroadcast(
   page: Page,
@@ -829,15 +827,15 @@ export interface BroadcastCapture {
    */
   utxoResponses: number;
   /**
-   * Bodies POSTed to the CAT-21 Bazaar (backend2.cat21.space), captured so a
-   * create-offer test can find the published listing; the request itself goes
-   * to the real regtest Bazaar backend (`BAZAAR_BACKEND_BASE`).
+   * Bodies POSTed to the CAT-21 Orderbook (backend2.cat21.space), captured so a
+   * create-ask test can find the published ask; the request itself goes
+   * to the real regtest orderbook backend (`ORDERBOOK_BACKEND_BASE`).
    */
-  bazaarPosts: { path: string; body: string }[];
+  orderbookPosts: { path: string; body: string }[];
 }
 
 export function newCapture(): BroadcastCapture {
-  return { txids: [], lastRawHex: null, utxoResponses: 0, bazaarPosts: [] };
+  return { txids: [], lastRawHex: null, utxoResponses: 0, orderbookPosts: [] };
 }
 
 /**
@@ -910,18 +908,21 @@ export async function installRegtestRoutes(
     })
   );
 
-  // CAT-21 Bazaar: forward backend2.cat21.space to the REAL cat21-indexer
-  // backend running locally against regtest. The listing POST (with its
+  // CAT-21 Orderbook: forward backend2.cat21.space to the REAL cat21-indexer
+  // backend running locally against regtest. The ask POST (with its
   // BIP-322 session headers + body) is replayed verbatim; the backend verifies
   // the session, cross-checks cat ownership against the local cat21-ord, and
-  // persists the listing in MariaDB. No stub.
+  // persists the ask in MariaDB. No stub.
   await context.route(
     url => url.hostname === 'backend2.cat21.space',
     ignoreClosedContext(async route => {
       const req = route.request();
-      const target = req.url().replace(/https?:\/\/backend2\.cat21\.space/, BAZAAR_BACKEND_BASE);
+      const target = req.url().replace(/https?:\/\/backend2\.cat21\.space/, ORDERBOOK_BACKEND_BASE);
       if (req.method() === 'POST') {
-        capture.bazaarPosts.push({ path: new URL(req.url()).pathname, body: req.postData() ?? '' });
+        capture.orderbookPosts.push({
+          path: new URL(req.url()).pathname,
+          body: req.postData() ?? '',
+        });
       }
       const resp = await route.fetch({ url: target });
       const bodyText = await resp.text();
@@ -1066,7 +1067,7 @@ export async function readCat21ResultHistory(
 /**
  * Capture the Path-3 result envelope the popup posts on
  * `chrome.runtime.sendMessage` (source `cat21-result-bus`) when the autoconfirm
- * finalises. This is how payload-returning actions (create-offer -> a listing,
+ * finalises. This is how payload-returning actions (create-ask -> an ask,
  * buy -> a bid) surface their outcome to the agent; unlike mint/transfer/accept
  * they do not broadcast, so there is no txid to capture.
  *

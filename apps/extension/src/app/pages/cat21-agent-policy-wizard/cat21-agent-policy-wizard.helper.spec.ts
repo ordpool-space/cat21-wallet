@@ -182,9 +182,9 @@ describe('coerceAllowedOperations', () => {
       coerceAllowedOperations({
         cat21_mint: true,
         cat21_transfer: true,
-        cat21_create_offer: true,
-        cat21_accept_offer: true,
-        cat21_buy: true,
+        cat21_create_ask: true,
+        cat21_accept_bid: true,
+        cat21_place_bid: true,
       })
     ).toBeUndefined();
   });
@@ -194,9 +194,9 @@ describe('coerceAllowedOperations', () => {
       coerceAllowedOperations({
         cat21_mint: false,
         cat21_transfer: false,
-        cat21_create_offer: false,
-        cat21_accept_offer: false,
-        cat21_buy: false,
+        cat21_create_ask: false,
+        cat21_accept_bid: false,
+        cat21_place_bid: false,
       })
     ).toBeUndefined();
   });
@@ -206,9 +206,9 @@ describe('coerceAllowedOperations', () => {
       coerceAllowedOperations({
         cat21_mint: true,
         cat21_transfer: false,
-        cat21_create_offer: false,
-        cat21_accept_offer: false,
-        cat21_buy: false,
+        cat21_create_ask: false,
+        cat21_accept_bid: false,
+        cat21_place_bid: false,
       })
     ).toEqual(['cat21_mint']);
   });
@@ -216,25 +216,25 @@ describe('coerceAllowedOperations', () => {
   it('preserves the AGENT_OPERATION_KINDS order regardless of selection order', () => {
     expect(
       coerceAllowedOperations({
-        cat21_accept_offer: true,
+        cat21_accept_bid: true,
         cat21_mint: true,
-        cat21_create_offer: false,
+        cat21_create_ask: false,
         cat21_transfer: true,
-        cat21_buy: false,
+        cat21_place_bid: false,
       })
-    ).toEqual(['cat21_mint', 'cat21_transfer', 'cat21_accept_offer']);
+    ).toEqual(['cat21_mint', 'cat21_transfer', 'cat21_accept_bid']);
   });
 
-  it('includes cat21_buy in the allowlist when it is the partial pick', () => {
+  it('includes cat21_place_bid in the allowlist when it is the partial pick', () => {
     expect(
       coerceAllowedOperations({
         cat21_mint: false,
         cat21_transfer: false,
-        cat21_create_offer: false,
-        cat21_accept_offer: false,
-        cat21_buy: true,
+        cat21_create_ask: false,
+        cat21_accept_bid: false,
+        cat21_place_bid: true,
       })
-    ).toEqual(['cat21_buy']);
+    ).toEqual(['cat21_place_bid']);
   });
 });
 
@@ -253,9 +253,9 @@ describe('validateAndCoerceWizardValues: allowedOperations', () => {
       allowedOperations: {
         cat21_mint: true,
         cat21_transfer: true,
-        cat21_create_offer: false,
-        cat21_accept_offer: false,
-        cat21_buy: false,
+        cat21_create_ask: false,
+        cat21_accept_bid: false,
+        cat21_place_bid: false,
       },
     });
     expect(result.ok).toBe(true);

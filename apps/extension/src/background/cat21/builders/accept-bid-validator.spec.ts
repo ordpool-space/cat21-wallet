@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { Cat21AcceptOfferIntent } from '../types';
-import { Cat21OfferValidation, validateAcceptOffer } from './accept-offer-validator';
+import type { Cat21AcceptBidIntent } from '../types';
+import { Cat21BidValidation, validateAcceptBid } from './accept-bid-validator';
 
 interface SdkArgs {
   psbt: Uint8Array;
@@ -10,16 +10,16 @@ interface SdkArgs {
   expectedSellerPaymentAddress: string;
   network: 'mainnet' | 'testnet' | 'regtest';
 }
-type SdkDelegate = (sdkArgs: SdkArgs) => Cat21OfferValidation;
+type SdkDelegate = (sdkArgs: SdkArgs) => Cat21BidValidation;
 
 const VALID_TXID = 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210';
 const VALID_CAT_ID = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdefi0';
-// The buyer the SDK validator names on a valid offer (`buyerAddresses`).
-const OFFER_BUYER = 'offer-buyer-address';
+// The buyer the SDK validator names on a valid bid (`buyerAddresses`).
+const BID_BUYER = 'bid-buyer-address';
 
-function brandIntent(overrides: Partial<Cat21AcceptOfferIntent> = {}): Cat21AcceptOfferIntent {
+function brandIntent(overrides: Partial<Cat21AcceptBidIntent> = {}): Cat21AcceptBidIntent {
   return {
-    offerPsbt: 'dummy-not-decoded-here',
+    bidPsbt: 'dummy-not-decoded-here',
     expectedCatId: VALID_CAT_ID,
     expectedInscriptionIds: [VALID_CAT_ID],
     expectedPriceSats: 100_000,
@@ -28,17 +28,17 @@ function brandIntent(overrides: Partial<Cat21AcceptOfferIntent> = {}): Cat21Acce
   };
 }
 
-describe('validateAcceptOffer', () => {
-  it('delegates to the SDK callback with the correct ValidateCat21BuyOfferArgs shape', () => {
+describe('validateAcceptBid', () => {
+  it('delegates to the SDK callback with the correct ValidateCat21BidArgs shape', () => {
     const delegate = vi.fn<SdkDelegate>(() => ({
       ok: true,
       pricePaidSats: 100_000,
       postageSats: 546,
       sellerInputValueSats: 546,
-      buyerAddresses: [OFFER_BUYER],
+      buyerAddresses: [BID_BUYER],
     }));
     const psbt = new Uint8Array([0x70, 0x73, 0x62, 0x74, 0xff]);
-    validateAcceptOffer(
+    validateAcceptBid(
       {
         intent: brandIntent(),
         psbtBytes: psbt,
@@ -62,9 +62,9 @@ describe('validateAcceptOffer', () => {
       pricePaidSats: 75_000,
       postageSats: 546,
       sellerInputValueSats: 546,
-      buyerAddresses: [OFFER_BUYER],
+      buyerAddresses: [BID_BUYER],
     }));
-    validateAcceptOffer(
+    validateAcceptBid(
       {
         intent: brandIntent({ expectedPriceSats: 75_000 }),
         psbtBytes: new Uint8Array(),
@@ -77,16 +77,16 @@ describe('validateAcceptOffer', () => {
   });
 
   it('returns the SDK ok-success verbatim when SDK accepts AND pricePaidSats equals expected', () => {
-    function delegate(): Cat21OfferValidation {
+    function delegate(): Cat21BidValidation {
       return {
         ok: true,
         pricePaidSats: 100_000,
         postageSats: 546,
         sellerInputValueSats: 546,
-        buyerAddresses: [OFFER_BUYER],
+        buyerAddresses: [BID_BUYER],
       };
     }
-    const result = validateAcceptOffer(
+    const result = validateAcceptBid(
       {
         intent: brandIntent(),
         psbtBytes: new Uint8Array(),
@@ -100,7 +100,7 @@ describe('validateAcceptOffer', () => {
       pricePaidSats: 100_000,
       postageSats: 546,
       sellerInputValueSats: 546,
-      buyerAddresses: [OFFER_BUYER],
+      buyerAddresses: [BID_BUYER],
     });
   });
 
@@ -108,16 +108,16 @@ describe('validateAcceptOffer', () => {
     // Overpay is benign: the buyer's SIGHASH_ALL signature commits to
     // every byte, so the seller's signature can't be diverted; a higher
     // priceSats output just sends the seller more BTC.
-    function delegate(): Cat21OfferValidation {
+    function delegate(): Cat21BidValidation {
       return {
         ok: true,
         pricePaidSats: 110_000,
         postageSats: 546,
         sellerInputValueSats: 546,
-        buyerAddresses: [OFFER_BUYER],
+        buyerAddresses: [BID_BUYER],
       };
     }
-    const result = validateAcceptOffer(
+    const result = validateAcceptBid(
       {
         intent: brandIntent(),
         psbtBytes: new Uint8Array(),
@@ -131,7 +131,7 @@ describe('validateAcceptOffer', () => {
       pricePaidSats: 110_000,
       postageSats: 546,
       sellerInputValueSats: 546,
-      buyerAddresses: [OFFER_BUYER],
+      buyerAddresses: [BID_BUYER],
     });
   });
 
@@ -139,16 +139,16 @@ describe('validateAcceptOffer', () => {
     // Underpay defeats the seller's intent. The SDK may have accepted it
     // (the wallet passed expectedPriceSats as floorPriceSats so SDK should
     // also catch this, but defence-in-depth here).
-    function delegate(): Cat21OfferValidation {
+    function delegate(): Cat21BidValidation {
       return {
         ok: true,
         pricePaidSats: 90_000,
         postageSats: 546,
         sellerInputValueSats: 546,
-        buyerAddresses: [OFFER_BUYER],
+        buyerAddresses: [BID_BUYER],
       };
     }
-    const result = validateAcceptOffer(
+    const result = validateAcceptBid(
       {
         intent: brandIntent(),
         psbtBytes: new Uint8Array(),
@@ -165,14 +165,14 @@ describe('validateAcceptOffer', () => {
   });
 
   it('returns the SDK ValidationFailure verbatim when SDK rejects', () => {
-    function delegate(): Cat21OfferValidation {
+    function delegate(): Cat21BidValidation {
       return {
         ok: false,
         reason: 'payment-output-wrong-address',
         detail: 'expected bc1qfoo, got bc1qbar',
       };
     }
-    const result = validateAcceptOffer(
+    const result = validateAcceptBid(
       {
         intent: brandIntent(),
         psbtBytes: new Uint8Array(),
@@ -194,9 +194,9 @@ describe('validateAcceptOffer', () => {
       pricePaidSats: 100_000,
       postageSats: 546,
       sellerInputValueSats: 546,
-      buyerAddresses: [OFFER_BUYER],
+      buyerAddresses: [BID_BUYER],
     }));
-    validateAcceptOffer(
+    validateAcceptBid(
       {
         intent: brandIntent(),
         psbtBytes: new Uint8Array(),

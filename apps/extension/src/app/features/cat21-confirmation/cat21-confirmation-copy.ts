@@ -1,11 +1,11 @@
 import { NBSP, formatSatAmount, roundFeeRate } from 'ordpool-sdk/core';
 
 import type {
-  Cat21AcceptOfferIntent,
-  Cat21BuyIntent,
-  Cat21CreateOfferIntent,
+  Cat21AcceptBidIntent,
+  Cat21CreateAskIntent,
   Cat21Intent,
   Cat21MintIntent,
+  Cat21PlaceBidIntent,
   Cat21TransferIntent,
 } from '@background/cat21/types';
 
@@ -22,8 +22,8 @@ import type {
  *   - the logic is the testable risk surface (wrong title, wrong cap
  *     number, wrong recipient address), easy to unit-test without
  *     mounting a tree
- *   - the five dialog variants (mint / transfer / create-offer /
- *     accept-offer / buy) collapse to a single switch over the intent's
+ *   - the five dialog variants (mint / transfer / create-ask /
+ *     accept-bid / buy) collapse to a single switch over the intent's
  *     shape (the union has no discriminator field; structural detection
  *     mirrors `cat21IntentToAgentContext`)
  *   - the React layer becomes a thin presentational shell that just
@@ -49,11 +49,11 @@ export interface Cat21ConfirmationCopy {
    * Addresses split by COMPARABILITY, which is what actually defends against
    * poisoning (§7.14 / §7.19):
    *   - `verify`: a destination the person CHOSE or that is their OWN
-   *     (mint / transfer recipient, offer payout). They can compare it to
+   *     (mint / transfer recipient, the ask's payout). They can compare it to
    *     what they intended, so it renders in FULL, space-grouped, never
    *     truncated, so a forgery that matches only the head and tail is then
    *     visible. `value` is the full grouped address.
-   *   - `reveal`: a counterparty address that arrived from an offer
+   *   - `reveal`: a counterparty address that arrived from an ask
    *     (buy's seller payout). The person has nothing to compare it
    *     against, and the bytes are sighash-committed, so full display buys
    *     little; it renders truncated with `value`, and `reveal` holds the
@@ -82,28 +82,28 @@ export interface Cat21ConfirmationCopy {
  * Produce the confirmation copy for a Cat21 intent. The intent's
  * variant is detected structurally (same pattern as
  * `cat21IntentToAgentContext`): `bidSats` → buy, `priceSats` →
- * create-offer, `offerPsbt` → accept-offer, `catId` → transfer,
+ * create-ask, `bidPsbt` → accept-bid, `catId` → transfer,
  * else mint. `bidSats` is checked first because the buy intent also
  * carries `catId`.
  *
  * The five variants say, in the user's words:
  *   - mint: you get a brand-new cat
  *   - transfer: you send a cat to an address
- *   - create-offer: you list a cat for sale; nothing moves yet
- *   - accept-offer: a buyer offered; you sell and get paid
+ *   - create-ask: you list a cat for sale; nothing moves yet
+ *   - accept-bid: a buyer bid; you sell and get paid
  *   - buy: you bid on a cat; the seller must accept
  */
 export function makeCat21ConfirmationCopy(
   intent: Cat21Intent,
   /**
-   * The cat's number from cat21-ord for a transfer, listing or accept, or null
+   * The cat's number from cat21-ord for a transfer, ask or accept, or null
    * while it is not known; a buy carries its own (`catNumber`), a mint none.
    */
   catNumber: number | null
 ): Cat21ConfirmationCopy {
   if ('bidSats' in intent) return buyCopy(intent);
-  if ('priceSats' in intent) return createOfferCopy(intent, catNumber);
-  if ('offerPsbt' in intent) return acceptOfferCopy(intent, catNumber);
+  if ('priceSats' in intent) return createAskCopy(intent, catNumber);
+  if ('bidPsbt' in intent) return acceptBidCopy(intent, catNumber);
   if ('catId' in intent) return transferCopy(intent, catNumber);
   return mintCopy(intent);
 }
@@ -158,15 +158,15 @@ function transferCopy(
   };
 }
 
-function createOfferCopy(
-  intent: Cat21CreateOfferIntent,
+function createAskCopy(
+  intent: Cat21CreateAskIntent,
   catNumber: number | null
 ): Cat21ConfirmationCopy {
   return {
     title: 'List your cat for sale',
     paragraphs: [
       'You list this cat for sale at the price below; nothing moves on-chain yet.',
-      'A buyer has to accept your price before the cat changes hands. You sign once to prove the cat is yours, then it appears on the marketplace; you can re-list at a new price or take it down any time.',
+      'A buyer has to accept your price before the cat changes hands. You sign once to prove the cat is yours, then it appears on the orderbook; you can re-list at a new price or take it down any time.',
     ],
     rows: [
       catRow(intent.catId, catNumber),
@@ -178,28 +178,28 @@ function createOfferCopy(
   };
 }
 
-function acceptOfferCopy(
-  intent: Cat21AcceptOfferIntent,
+function acceptBidCopy(
+  intent: Cat21AcceptBidIntent,
   catNumber: number | null
 ): Cat21ConfirmationCopy {
   return {
-    title: 'Sell your cat',
+    title: 'Accept a bid',
     paragraphs: [
-      'A buyer offers the amount below for this cat; when you approve, the cat goes to them and you are paid.',
+      'A buyer bids the amount below for this cat; when you approve, the cat goes to them and you are paid.',
       'It goes through right away, in one transaction.',
     ],
     rows: [
       catRow(intent.expectedCatId, catNumber),
-      // The price the listing asked. What the offer pays (it may pay more) is
+      // The price the ask asked. What the bid pays (it may pay more) is
       // the line's "You receive" under these rows.
       { label: 'Price', value: formatSatAmount(intent.expectedPriceSats) },
     ],
-    approveButtonLabel: 'Sell cat',
-    rejectButtonLabel: 'Reject offer',
+    approveButtonLabel: 'Accept bid',
+    rejectButtonLabel: 'Reject bid',
   };
 }
 
-function buyCopy(intent: Cat21BuyIntent): Cat21ConfirmationCopy {
+function buyCopy(intent: Cat21PlaceBidIntent): Cat21ConfirmationCopy {
   return {
     title: `Bid on Cat${NBSP}#${intent.catNumber}`,
     paragraphs: [
@@ -238,7 +238,7 @@ function verifyAddressRow(
 }
 
 /**
- * A counterparty address that arrived from an offer (buy's seller payout).
+ * A counterparty address that arrived from an ask (the seller's payout a bid pays).
  * The person never chose it and has nothing to compare it against, so it
  * shows truncated by default with the full grouped form (`reveal`) available
  * on demand. `reveal` still carries the full, byte-complete address so the

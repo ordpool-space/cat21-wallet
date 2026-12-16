@@ -71,8 +71,8 @@ function happyProbes() {
         accountId: 'fp:0',
         agentMode: { enabled: false },
       }),
-    bazaarListings: () => Promise.reject(new Error('not called')),
-    bazaarBids: () => Promise.reject(new Error('not called')),
+    orderbookAsks: () => Promise.reject(new Error('not called')),
+    orderbookBids: () => Promise.reject(new Error('not called')),
     readFeeRates: () => Promise.reject(new Error('not called')),
     readCat21OrdStatus: () => Promise.resolve({ reachable: true }),
   };

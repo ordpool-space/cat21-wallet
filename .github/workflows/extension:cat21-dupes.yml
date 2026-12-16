@@ -8,7 +8,7 @@ name: extension:cat21-dupes
 #
 # .jscpd.json's ignore list excludes five deliberately parallel plumbing files,
 # so the gate holds the rest of the cat21 code at zero while accepting these:
-#   - common/cat21-bazaar/cat21-bazaar-client.ts: mapBidHttpError mirrors
+#   - common/cat21-orderbook/cat21-orderbook-client.ts: mapBidHttpError mirrors
 #     mapHttpError as a per-endpoint error contract (distinct bid-rejection code
 #     set and error type).
 #   - background/cat21/cat21-rpc.service.ts: per-operation RPC handlers share a
@@ -25,7 +25,7 @@ on:
     paths:
       - 'apps/extension/src/background/cat21/**'
       - 'apps/extension/src/app/features/cat21-confirmation/**'
-      - 'apps/extension/src/app/common/cat21-bazaar/**'
+      - 'apps/extension/src/app/common/cat21-orderbook/**'
       - 'apps/extension/src/app/pages/cat21-mint/**'
       - 'apps/extension/src/app/pages/cat21-agent-policy-wizard/**'
       - 'apps/extension/src/app/pages/cat21-shared/**'

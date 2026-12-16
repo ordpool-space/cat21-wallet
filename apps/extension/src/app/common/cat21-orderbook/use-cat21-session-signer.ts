@@ -1,8 +1,8 @@
 /**
- * Shared taproot session-signer glue for Bazaar mutations.
+ * Shared taproot session-signer glue for Orderbook mutations.
  *
- * Both flows that authenticate to the Bazaar (publishing a listing
- * (use-publish-to-bazaar) and unlisting (use-cat21-listing)) need
+ * Both flows that authenticate to the Orderbook (publishing an ask
+ * (use-publish-to-orderbook) and unlisting (use-cat21-ask)) need
  * the same two things: the account's ordinals (taproot) address, and
  * a BIP-322 signer bound to that key. This hook is the single place
  * that wires the wallet's taproot keychain into an
@@ -35,11 +35,11 @@ export function useCat21SessionSigner(): Cat21SessionSigner {
   const signTx = useSignBitcoinTx();
 
   // Render-safe: this hook runs unconditionally in the shared
-  // Cat21ConfirmRoute (via usePublishToBazaar), which serves all four
-  // cat21 actions: mint/transfer/accept never publish a listing and
+  // Cat21ConfirmRoute (via usePublishToOrderbook), which serves all four
+  // cat21 actions: mint/transfer/accept never publish an ask and
   // must not crash if an account somehow lacks a taproot payer. So we
   // resolve the payer WITHOUT throwing here; the error (if any) is
-  // deferred to the moment a listing action actually needs to sign,
+  // deferred to the moment an ask action actually needs to sign,
   // where the publish/unlist pipeline's try/catch turns it into a
   // typed error state.
   const payer = createTaprootPayer ? createTaprootPayer({ addressIndex: 0, changeIndex: 0 }) : null;
@@ -47,7 +47,9 @@ export function useCat21SessionSigner(): Cat21SessionSigner {
 
   async function signBip322(message: string): Promise<string> {
     if (!payer || !ordinalsAddress) {
-      throw new Error('No taproot signer for the current account, cannot sign a Bazaar session');
+      throw new Error(
+        'No taproot signer for the current account, cannot sign an orderbook session'
+      );
     }
     // Destructure from the guarded payer so tapInternalKey keeps its
     // non-optional type inside the signPsbt closure (a narrowed

@@ -24,7 +24,7 @@ import {
 } from './regtest-harness';
 
 /**
- * CAT-21 DIRTY-COIN FUNDING for TRANSFER and the buyer OFFER (cat21_buy), on
+ * CAT-21 DIRTY-COIN FUNDING for TRANSFER and the buyer BID (cat21_place_bid), on
  * regtest, in the wallet's own wiring. The four-state funding rule from HQ, for
  * the two cat actions beyond mint:
  *

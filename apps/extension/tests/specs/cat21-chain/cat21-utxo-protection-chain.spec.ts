@@ -23,7 +23,7 @@ import {
  * promise ("won't spend cat sats", HARD RULE #2).
  *
  * NOT a real-button flow. Unlike the six click-driven chain specs (mint /
- * transfer / create-offer / accept-offer / buy / autonomous), this spec drives
+ * transfer / create-ask / accept-bid / buy / autonomous), this spec drives
  * NO wallet UI — it has no `page` interaction and clicks nothing. It calls the
  * wallet's real `fetchCatBearingUtxoIds` + `ordOutputSchema` directly against a
  * real cat21-ord. The send-form refusal it protects is mainnet-gated and cannot

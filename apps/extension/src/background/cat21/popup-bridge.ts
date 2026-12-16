@@ -20,7 +20,7 @@
  *        `cat21-request-<requestId>`, returns the URL params the
  *        popup should boot with.
  *      - `routeForIntent(intent)` chooses the matching confirmation
- *        route (mint / transfer / createOffer / acceptOffer).
+ *        route (mint / transfer / createAsk / acceptBid).
  *      - Caller (the NMH listener, lands next) opens the popup via
  *        `triggerRequestPopupWindowOpen(route, urlParams)` and
  *        subscribes to the corresponding result-message via the
@@ -178,20 +178,20 @@ export function routeForCat21IntentType(
   intentType:
     | 'cat21_mint'
     | 'cat21_transfer'
-    | 'cat21_create_offer'
-    | 'cat21_accept_offer'
-    | 'cat21_buy'
+    | 'cat21_create_ask'
+    | 'cat21_accept_bid'
+    | 'cat21_place_bid'
 ): RouteUrls {
   switch (intentType) {
     case 'cat21_mint':
       return RouteUrls.Cat21MintConfirm;
     case 'cat21_transfer':
       return RouteUrls.Cat21TransferConfirm;
-    case 'cat21_create_offer':
-      return RouteUrls.Cat21CreateOfferConfirm;
-    case 'cat21_accept_offer':
-      return RouteUrls.Cat21AcceptOfferConfirm;
-    case 'cat21_buy':
+    case 'cat21_create_ask':
+      return RouteUrls.Cat21CreateAskConfirm;
+    case 'cat21_accept_bid':
+      return RouteUrls.Cat21AcceptBidConfirm;
+    case 'cat21_place_bid':
       return RouteUrls.Cat21BuyConfirm;
     default: {
       const exhaustive: never = intentType;
@@ -201,7 +201,7 @@ export function routeForCat21IntentType(
 }
 
 /** The five typed actions, named as the SDK gate names its operation kinds. */
-export type Cat21ActionKind = 'mint' | 'transfer' | 'create_offer' | 'accept_offer' | 'buy';
+export type Cat21ActionKind = 'mint' | 'transfer' | 'create_ask' | 'accept_bid' | 'place_bid';
 
 /**
  * The action a confirmation route DECLARES: the inverse of
@@ -217,12 +217,12 @@ export function cat21ActionForRoute(pathname: string): Cat21ActionKind | null {
       return 'mint';
     case RouteUrls.Cat21TransferConfirm:
       return 'transfer';
-    case RouteUrls.Cat21CreateOfferConfirm:
-      return 'create_offer';
-    case RouteUrls.Cat21AcceptOfferConfirm:
-      return 'accept_offer';
+    case RouteUrls.Cat21CreateAskConfirm:
+      return 'create_ask';
+    case RouteUrls.Cat21AcceptBidConfirm:
+      return 'accept_bid';
     case RouteUrls.Cat21BuyConfirm:
-      return 'buy';
+      return 'place_bid';
     default:
       return null;
   }

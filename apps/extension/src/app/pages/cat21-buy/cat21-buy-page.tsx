@@ -22,13 +22,13 @@ import {
 import { useCat21BuyTarget } from './use-cat21-buy-target';
 
 /**
- * Manual Buy form: the BUYER side of the Bazaar. Discovery is
+ * Manual Buy form: the BUYER side of the orderbook. Discovery is
  * "permalink + by-number" (the chosen v1 UX): the buyer pastes a
  * shared ask link OR types a cat number, the page resolves the cat +
- * any listing, and the buyer sets a bid. Submitting lands on
- * `Cat21BuyConfirm` with a `Cat21BuyIntent` in `location.state.intent`;
- * the confirm route builds + buyer-signs the offer PSBT and POSTs it
- * to the Bazaar as a bid.
+ * any ask, and the buyer sets a bid. Submitting lands on
+ * `Cat21BuyConfirm` with a `Cat21PlaceBidIntent` in `location.state.intent`;
+ * the confirm route builds + buyer-signs the bid PSBT and POSTs it
+ * to the orderbook as a bid.
  *
  * Optional `location.state.prefilledTarget` deep-links the discovery
  * field (e.g. a "Buy" button on a cat detail elsewhere).
@@ -61,8 +61,9 @@ export function Cat21BuyPage() {
       <Flex direction="column" gap="space.05" px="space.05">
         <styled.h1 textStyle="heading.03">Buy a CAT-21 cat</styled.h1>
         <styled.p textStyle="body.02">
-          Paste a shared ask link, or enter a cat number to look it up on the Bazaar. Your bid is a
-          signed buy-offer the seller can accept. You commit funds now; nothing moves until they do.
+          Paste a shared ask link, or enter a cat number to look it up on the orderbook. Your bid is
+          a signed transaction (known as an offer in ord) the seller can accept. You commit funds
+          now; nothing moves until they do.
         </styled.p>
 
         <Flex direction="column" gap="space.03">
@@ -119,7 +120,7 @@ export function Cat21BuyPage() {
               </styled.p>
             ) : (
               <styled.p textStyle="body.02" color="ink.text-subdued">
-                No active listing. You can still bid.
+                No active ask. You can still bid.
               </styled.p>
             )}
             {sellerPaymentAddress === null ? (

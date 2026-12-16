@@ -3,7 +3,7 @@
  *
  * The four mutating cat21 operations have protocol-level intent
  * shapes (`Cat21MintIntent`, `Cat21TransferIntent`,
- * `Cat21CreateOfferIntent`, `Cat21AcceptOfferIntent`) defined in
+ * `Cat21CreateAskIntent`, `Cat21AcceptBidIntent`) defined in
  * `ordpool-sdk/core`. The wallet imports them verbatim and adds an
  * optional `mode` tag (manual vs autonomous) that's the wallet's
  * transport-routing concern, not part of the protocol.
@@ -28,10 +28,10 @@ import type {
   CatUtxoUnknownCause,
   FundingBlockedErrorJson,
   FundingSelectionChangedErrorJson,
-  Cat21AcceptOfferIntent as SdkCat21AcceptOfferIntent,
-  Cat21BuyIntent as SdkCat21BuyIntent,
-  Cat21CreateOfferIntent as SdkCat21CreateOfferIntent,
+  Cat21AcceptBidIntent as SdkCat21AcceptBidIntent,
+  Cat21CreateAskIntent as SdkCat21CreateAskIntent,
   Cat21MintIntent as SdkCat21MintIntent,
+  Cat21PlaceBidIntent as SdkCat21PlaceBidIntent,
   Cat21TransferIntent as SdkCat21TransferIntent,
 } from 'ordpool-sdk/core';
 
@@ -45,40 +45,40 @@ interface WalletModeTag {
 
 export type Cat21MintIntent = SdkCat21MintIntent & WalletModeTag;
 export type Cat21TransferIntent = SdkCat21TransferIntent & WalletModeTag;
-export type Cat21CreateOfferIntent = SdkCat21CreateOfferIntent & WalletModeTag;
-export type Cat21AcceptOfferIntent = SdkCat21AcceptOfferIntent & WalletModeTag;
+export type Cat21CreateAskIntent = SdkCat21CreateAskIntent & WalletModeTag;
+export type Cat21AcceptBidIntent = SdkCat21AcceptBidIntent & WalletModeTag;
 
 /**
- * Wallet buy intent = the SDK's `Cat21BuyIntent` (catId, bidSats,
+ * Wallet buy intent = the SDK's `Cat21PlaceBidIntent` (catId, bidSats,
  * sellerPaymentAddress, feeRate, expectedInscriptionIds: the fields the SDK
  * gate validates)
  * plus two wallet-only fields:
  *   - `mode`: transport-routing hint (manual vs autonomous).
  *   - `catNumber`: the headline cat number, known from the ask-link /
  *     by-number lookup on the buy page. The SDK intent carries only the
- *     inscription id (`catId`); the Bazaar bid DTO needs the cat number
+ *     inscription id (`catId`); the orderbook bid DTO needs the cat number
  *     for display and as the bid's `headlineCatNumber`; the bid's `cats`
  *     bundle is every cat on the seller's coin (`bidCatBundle`). The SDK
  *     gate ignores this extra field.
  */
-export type Cat21BuyIntent = SdkCat21BuyIntent & WalletModeTag & { catNumber: number };
+export type Cat21PlaceBidIntent = SdkCat21PlaceBidIntent & WalletModeTag & { catNumber: number };
 
 export type Cat21Intent =
   | Cat21MintIntent
   | Cat21TransferIntent
-  | Cat21CreateOfferIntent
-  | Cat21AcceptOfferIntent
-  | Cat21BuyIntent;
+  | Cat21CreateAskIntent
+  | Cat21AcceptBidIntent
+  | Cat21PlaceBidIntent;
 
 /**
  * What the policy gate needs about an action that the intent alone does not
  * carry, resolved by the service before the gate runs:
  *   - `spendSats`: transfer's real outflow, the whole resolved cat UTXO value.
  *   - `counterpartyAddresses`: who the action trades with, as the SDK names
- *     them. Accept-offer: `buyerAddresses` of the validated offer PSBT. Buy:
- *     `createOfferCounterparties` (the seller's payment address and the
+ *     them. Accept-bid: `buyerAddresses` of the validated bid PSBT. Buy:
+ *     `createBidCounterparties` (the seller's payment address and the
  *     address the cat sits at). Absent, the translation lists the intent's
- *     own addresses, which for accept-offer is none, so an allowlist denies.
+ *     own addresses, which for accept-bid is none, so an allowlist denies.
  */
 export interface Cat21ResolvedActionFacts {
   spendSats?: number;
@@ -116,17 +116,17 @@ export type SignPurpose =
 /* ----------------------------- Result types ---------------------------- */
 
 /**
- * Discriminated success union. Mint, transfer, and accept-offer return a
- * `broadcast` outcome (txid + channel). `cat21_create_offer` returns a
- * `listing` outcome: it does NOT broadcast, it emits a structured listing
- * the agent can publish to a marketplace. Buyers later send back a
- * buy-offer PSBT, which the seller signs+broadcasts via cat21_accept_offer.
- * `cat21_buy` returns a `bid` outcome: the wallet built + buyer-signed a
- * buy-offer PSBT and POSTed it to the Bazaar as a bid. No chain broadcast;
+ * Discriminated success union. Mint, transfer, and accept-bid return a
+ * `broadcast` outcome (txid + channel). `cat21_create_ask` returns a
+ * `ask` outcome: it does NOT broadcast, it emits a structured ask
+ * the agent can publish to an orderbook. Buyers later send back a
+ * bid PSBT, which the seller signs+broadcasts via cat21_accept_bid.
+ * `cat21_place_bid` returns a `bid` outcome: the wallet built + buyer-signed a
+ * bid PSBT and POSTed it to the orderbook as a bid. No chain broadcast;
  * the seller accepts + broadcasts.
  */
 // HACK -- Cat21: removed `export` (pre-wired for iter 10/11 consumers (popup pages + agent-policy store); restore on wire-up). HARD RULE #5: restore on consumer wire-up.
-type Cat21RpcSuccess = Cat21RpcBroadcastSuccess | Cat21RpcListingSuccess | Cat21RpcBidSuccess;
+type Cat21RpcSuccess = Cat21RpcBroadcastSuccess | Cat21RpcAskSuccess | Cat21RpcBidSuccess;
 
 // HACK -- Cat21: removed `export` (pre-wired for iter 10/11 consumers (popup pages + agent-policy store); restore on wire-up). HARD RULE #5: restore on consumer wire-up.
 interface Cat21RpcBroadcastSuccess {
@@ -143,42 +143,42 @@ interface Cat21RpcBroadcastSuccess {
 }
 
 /**
- * `cat21_buy` outcome. The wallet built a buy-offer PSBT (input 0 = the
+ * `cat21_place_bid` outcome. The wallet built a bid PSBT (input 0 = the
  * seller's cat, unsigned; inputs 1..N = buyer-funded, SIGHASH_ALL-signed),
- * signed the buyer's inputs, and POSTed it to the Bazaar as a bid. The
+ * signed the buyer's inputs, and POSTed it to the orderbook as a bid. The
  * seller later accepts + broadcasts it. Not a chain tx: there is no txid
  * yet; the `psbtBase64` is the artifact the seller signs, and doubles as a
- * shareable accept-link (offers are public, SDK/HQ HARD RULE).
+ * shareable accept-link (bids are public, SDK/HQ HARD RULE).
  */
 export interface Cat21RpcBidSuccess {
   kind: 'bid';
   /** Headline cat number the bid targets. */
   catNumber: number;
-  /** Net sats offered to the seller. */
+  /** Net sats bid to the seller. */
   bidSats: number;
   /** Cat UTXO the bid pins (PSBT input 0). */
   catTxid: string;
   catVout: number;
-  /** The buyer-signed buy-offer PSBT, base64. */
+  /** The buyer-signed bid PSBT, base64. */
   psbtBase64: string;
   /** What the bid buys with the cat: every cat and ord inscription on its sat (`CatUtxoContent.assets`). */
   catUtxoAssets: CatUtxoAsset[];
 }
 
-export interface Cat21RpcListingSuccess {
-  kind: 'listing';
+export interface Cat21RpcAskSuccess {
+  kind: 'ask';
   /**
    * The buyer reconstructs the seller-input bytes (`value`, `scriptPubKey`)
-   * from cat21-ord's `/output/<txid>:<vout>` before constructing a buy-offer
+   * from cat21-ord's `/output/<txid>:<vout>` before constructing a bid
    * PSBT. That's deliberate: the buyer must not trust seller-asserted UTXO
    * bytes; verifying against chain is the right cryptographic posture, and
-   * keeps the listing shape minimal. Publishing this listing publishes the
+   * keeps the ask shape minimal. Publishing this ask publishes the
    * ownership outpoint pre-trade (a buyer can resolve `catId → outpoint`
    * via cat21-ord regardless, so no incremental leak vs. publishing the
-   * catId itself; future work may add commit-reveal listings for sellers
+   * catId itself; future work may add commit-reveal asks for sellers
    * who want stealth).
    */
-  listing: {
+  ask: {
     catId: string;
     sellerUtxo: { txid: string; vout: number };
     priceSats: number;
@@ -198,7 +198,7 @@ export type Cat21RpcDenyReason =
   | 'agent-disabled'
   | 'policy-denied'
   | 'transport-not-trusted-for-autonomous'
-  | 'inbound-offer-mismatch'
+  | 'inbound-bid-mismatch'
   | 'funding-selection-changed'
   | 'asset-spend-not-permitted'
   | 'cat-utxo-refused'

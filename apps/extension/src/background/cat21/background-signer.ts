@@ -24,7 +24,7 @@
  *      input must be the account's. The list must be exactly the account's
  *      inputs: one of another party is refused (`foreign-input-named`), and
  *      so is an input of this account the list leaves out
- *      (`own-input-not-named`), the case of a buyer's offer that slips in
+ *      (`own-input-not-named`), the case of a buyer's bid that slips in
  *      another coin of the seller's;
  *   5. the cat: an own input on the ordinals address leaves only for the
  *      typed purpose the service declares (`SignPurpose`: sale at or above
@@ -129,7 +129,7 @@ interface BackgroundSignerDeps {
 }
 
 /**
- * The validity of a Bazaar session message, when the message is exactly the
+ * The validity of an orderbook session message, when the message is exactly the
  * SDK's session message for `ordinalsAddress` with a canonical ISO timestamp
  * after now and at most `CAT21_SESSION_VALIDITY_MS` ahead (the window the
  * popup's session cache asks for); otherwise null.
@@ -525,12 +525,12 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
     },
 
     /**
-     * Signs the Bazaar's session message (BIP-322, ordinals key) that a bid post
+     * Signs the orderbook's session message (BIP-322, ordinals key) that a bid post
      * needs, and nothing else: the SDK's session message for this account's
      * ordinals address, valid from now for at most the session window. Any
      * other text is refused before a key is opened.
      */
-    signBazaarSessionMessage(message: string): Promise<string> {
+    signOrderbookSessionMessage(message: string): Promise<string> {
       return refusing(async () => {
         const { expected, account } = await checkedAccount();
         if (sessionValidUntil(message, account.ordinalsAddress, deps.now()) === null) {
@@ -597,7 +597,7 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
     },
 
     /** Signs a bid's buyer inputs and returns the PSBT, not finalised: input 0 is the seller's. */
-    signBuyOfferInputs(psbt: Uint8Array, inputIndexes: number[]): Promise<Uint8Array> {
+    signBidInputs(psbt: Uint8Array, inputIndexes: number[]): Promise<Uint8Array> {
       return refusing(async () => (await sign(psbt, inputIndexes, { kind: 'no-cat' })).toPSBT());
     },
   };

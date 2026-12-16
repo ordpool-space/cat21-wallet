@@ -34,7 +34,7 @@ function isFinal(input: ReturnType<btc.Transaction['getInput']>): boolean {
 describe('finalizeRemainingInputs', () => {
   it('finalises the seller input 0 and leaves a pre-finalised buyer input 1 intact (ord-accept shape)', () => {
     const tx = twoInputTx();
-    // Buyer input 1 arrives already finalised (the ord-acceptable offer shape).
+    // Buyer input 1 arrives already finalised (the ord-acceptable bid shape).
     tx.signIdx(privateKey, 1, [btc.SigHash.ALL]);
     tx.finalizeIdx(1);
     // Seller signs input 0 at accept time.

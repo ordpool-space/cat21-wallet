@@ -1,5 +1,5 @@
 /**
- * HTTP client for the CAT-21 Bazaar (backend2.cat21.space).
+ * HTTP client for the CAT-21 Orderbook (backend2.cat21.space).
  *
  * Uses axios; it moves to native `fetch` when this client is next
  * reworked (repo HARD RULE #4). The
@@ -8,30 +8,30 @@
  * allowlist doesn't apply.
  *
  * Error mapping is exhaustive on our side: every failure lands in
- * the `Cat21BazaarErrorCode` union: UI copy renders from codes,
+ * the `Cat21OrderbookErrorCode` union: UI copy renders from codes,
  * never raw HTTP statuses. On 401 the caller is expected to
  * `clearCat21Session` + optionally retry once with a fresh token.
  */
 import axios, { isAxiosError } from 'axios';
 
 import {
-  CAT21_BAZAAR_BASE_URL,
-  Cat21BazaarBidError,
-  Cat21BazaarBidErrorCode,
-  Cat21BazaarCreateBidRequest,
-  Cat21BazaarCreateListingRequest,
-  Cat21BazaarError,
-  Cat21BazaarErrorCode,
+  CAT21_ORDERBOOK_BASE_URL,
+  Cat21OrderbookBidError,
+  Cat21OrderbookBidErrorCode,
+  Cat21OrderbookCreateAskRequest,
+  Cat21OrderbookCreateBidRequest,
+  Cat21OrderbookError,
+  Cat21OrderbookErrorCode,
   Cat21SessionHeaders,
-} from './cat21-bazaar.types';
+} from './cat21-orderbook.types';
 
-type Cat21BazaarResult<T> = { ok: true; value: T } | { ok: false; error: Cat21BazaarError };
+type Cat21OrderbookResult<T> = { ok: true; value: T } | { ok: false; error: Cat21OrderbookError };
 
 /**
  * Backend rejection codes we surface verbatim; anything else maps
  * to the generic 'rejected' with the raw code in `detail`.
  */
-const PASSTHROUGH_CODES: readonly Cat21BazaarErrorCode[] = [
+const PASSTHROUGH_CODES: readonly Cat21OrderbookErrorCode[] = [
   'not-current-owner',
   'cats-bundle-drift',
   'outpoint-mismatch',
@@ -39,11 +39,11 @@ const PASSTHROUGH_CODES: readonly Cat21BazaarErrorCode[] = [
   'network-mismatch',
 ];
 
-function isPassthroughCode(code: string): code is Cat21BazaarErrorCode {
+function isPassthroughCode(code: string): code is Cat21OrderbookErrorCode {
   return (PASSTHROUGH_CODES as readonly string[]).includes(code);
 }
 
-function mapHttpError(err: unknown): Cat21BazaarError {
+function mapHttpError(err: unknown): Cat21OrderbookError {
   if (!isAxiosError(err) || !err.response) {
     return { code: 'network-error', detail: err instanceof Error ? err.message : String(err) };
   }
@@ -68,10 +68,10 @@ function mapHttpError(err: unknown): Cat21BazaarError {
  * Backend bid-rejection codes we surface verbatim; anything else maps
  * to the generic 'rejected' with the raw code in `detail`.
  */
-const BID_PASSTHROUGH_CODES: readonly Cat21BazaarBidErrorCode[] = [
+const BID_PASSTHROUGH_CODES: readonly Cat21OrderbookBidErrorCode[] = [
   'network-mismatch',
   'headline-not-in-bundle',
-  'bid-below-marketplace-floor',
+  'bid-below-orderbook-floor',
   'psbt-malformed',
   'psbt-shape-invalid',
   'psbt-input0-mismatch',
@@ -84,11 +84,11 @@ const BID_PASSTHROUGH_CODES: readonly Cat21BazaarBidErrorCode[] = [
   'cats-bundle-drift',
 ];
 
-function isBidPassthroughCode(code: string): code is Cat21BazaarBidErrorCode {
+function isBidPassthroughCode(code: string): code is Cat21OrderbookBidErrorCode {
   return (BID_PASSTHROUGH_CODES as readonly string[]).includes(code);
 }
 
-function mapBidHttpError(err: unknown): Cat21BazaarBidError {
+function mapBidHttpError(err: unknown): Cat21OrderbookBidError {
   if (!isAxiosError(err) || !err.response) {
     return { code: 'network-error', detail: err instanceof Error ? err.message : String(err) };
   }
@@ -120,14 +120,14 @@ function mapBidHttpError(err: unknown): Cat21BazaarBidError {
  * `(network, cat_txid, cat_vout, buyer_ordinals_address)`, so without
  * this anyone could overwrite a rival's bid on the same cat. Session
  * headers are built by the caller via `getOrCreateCat21Session`, same
- * as the listing publish/unlist flows.
+ * as the ask publish/unlist flows.
  */
-export async function postBidToCat21Bazaar(args: {
-  request: Cat21BazaarCreateBidRequest;
+export async function postBidToCat21Orderbook(args: {
+  request: Cat21OrderbookCreateBidRequest;
   headers: Cat21SessionHeaders;
   baseUrl?: string;
-}): Promise<{ ok: true } | { ok: false; error: Cat21BazaarBidError }> {
-  const baseUrl = args.baseUrl ?? CAT21_BAZAAR_BASE_URL;
+}): Promise<{ ok: true } | { ok: false; error: Cat21OrderbookBidError }> {
+  const baseUrl = args.baseUrl ?? CAT21_ORDERBOOK_BASE_URL;
   try {
     await axios.post(`${baseUrl}/api/v1/bids`, args.request, {
       headers: { 'Content-Type': 'application/json', ...args.headers },
@@ -139,18 +139,18 @@ export async function postBidToCat21Bazaar(args: {
 }
 
 /**
- * POST /api/v1/listings: create or overwrite the listing for
+ * POST /api/v1/asks: create or overwrite the ask for
  * `request.catNumber`. Re-POSTing with a new price is the supported
  * "edit" path (backend upserts).
  */
-export async function publishCat21Listing(args: {
-  request: Cat21BazaarCreateListingRequest;
+export async function publishCat21Ask(args: {
+  request: Cat21OrderbookCreateAskRequest;
   headers: Cat21SessionHeaders;
   baseUrl?: string;
-}): Promise<Cat21BazaarResult<void>> {
-  const baseUrl = args.baseUrl ?? CAT21_BAZAAR_BASE_URL;
+}): Promise<Cat21OrderbookResult<void>> {
+  const baseUrl = args.baseUrl ?? CAT21_ORDERBOOK_BASE_URL;
   try {
-    await axios.post(`${baseUrl}/api/v1/listings`, args.request, {
+    await axios.post(`${baseUrl}/api/v1/asks`, args.request, {
       headers: { 'Content-Type': 'application/json', ...args.headers },
     });
     return { ok: true, value: undefined };
@@ -160,18 +160,18 @@ export async function publishCat21Listing(args: {
 }
 
 /**
- * DELETE /api/v1/listings/cat/:catNumber: seller unlists. Same
+ * DELETE /api/v1/asks/cat/:catNumber: seller unlists. Same
  * session-header auth as POST; backend checks the session address
- * matches the listing's seller.
+ * matches the ask's seller.
  */
 export async function unlistCat21(args: {
   catNumber: number;
   headers: Cat21SessionHeaders;
   baseUrl?: string;
-}): Promise<Cat21BazaarResult<void>> {
-  const baseUrl = args.baseUrl ?? CAT21_BAZAAR_BASE_URL;
+}): Promise<Cat21OrderbookResult<void>> {
+  const baseUrl = args.baseUrl ?? CAT21_ORDERBOOK_BASE_URL;
   try {
-    await axios.delete(`${baseUrl}/api/v1/listings/cat/${args.catNumber}`, {
+    await axios.delete(`${baseUrl}/api/v1/asks/cat/${args.catNumber}`, {
       headers: { ...args.headers },
     });
     return { ok: true, value: undefined };
@@ -181,19 +181,19 @@ export async function unlistCat21(args: {
 }
 
 /**
- * GET /api/v1/listings/cat/:catNumber: public read, no auth.
- * `null` when the cat has no active listing: the backend answers 200 with a
+ * GET /api/v1/asks/cat/:catNumber: public read, no auth.
+ * `null` when the cat has no active ask: the backend answers 200 with a
  * `null` body. Used to render the "already listed for X sats" state on the
  * sell form.
  */
-export async function fetchCat21ListingForCat(args: {
+export async function fetchCat21AskForCat(args: {
   catNumber: number;
   baseUrl?: string;
-}): Promise<Cat21BazaarResult<{ askSats: number; payTo: string } | null>> {
-  const baseUrl = args.baseUrl ?? CAT21_BAZAAR_BASE_URL;
+}): Promise<Cat21OrderbookResult<{ askSats: number; payTo: string } | null>> {
+  const baseUrl = args.baseUrl ?? CAT21_ORDERBOOK_BASE_URL;
   try {
     const res = await axios.get<{ askSats: number; payTo: string } | null>(
-      `${baseUrl}/api/v1/listings/cat/${args.catNumber}`
+      `${baseUrl}/api/v1/asks/cat/${args.catNumber}`
     );
     if (res.data === null) return { ok: true, value: null };
     return { ok: true, value: { askSats: res.data.askSats, payTo: res.data.payTo } };

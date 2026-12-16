@@ -34,11 +34,15 @@ describe('host and extension agree on the wire contract', () => {
     const relay = source(
       'apps/extension/src/background/cat21/attach-native-host-to-popup-relay.ts'
     );
+    // cat21_accept_bid is named twice in the relay: once for the orderbook
+    // form it resolves first, once among the tools it runs as sent.
     const accepted = [
-      ...relay.matchAll(/m\.type === '(cat21_[a-z_]+)'|msg\.type === '(cat21_[a-z_]+)'/g),
-    ]
-      .map(match => match[1] ?? match[2])
-      .sort();
+      ...new Set(
+        [...relay.matchAll(/m\.type === '(cat21_[a-z_]+)'|msg\.type === '(cat21_[a-z_]+)'/g)].map(
+          match => match[1] ?? match[2]
+        )
+      ),
+    ].sort();
     expect(accepted).toEqual([...CAT21_MUTATING_TOOLS].sort());
   });
 });

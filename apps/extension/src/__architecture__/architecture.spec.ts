@@ -129,7 +129,7 @@ describe('HARD RULE #6: browser surface is Leather, cat21_* is internal-only', (
     const files = findFiles(BROWSER_SURFACE_ROOTS, SOURCE_EXTS);
     for (const file of files) {
       const src = read(file);
-      const hits = src.match(/cat21_(mint|transfer|create_offer|accept_offer|buy)/g);
+      const hits = src.match(/cat21_(mint|transfer|create_ask|accept_bid|buy)/g);
       expect({ file: relative(REPO_ROOT, file), hits }).toEqual({
         file: relative(REPO_ROOT, file),
         hits: null,
@@ -154,7 +154,7 @@ describe('HARD RULE #6: browser surface is Leather, cat21_* is internal-only', (
     }
   });
 
-  // The in-wallet Bazaar client is never a dapp capability: the content
+  // The in-wallet Orderbook client is never a dapp capability: the content
   // scripts, the inpage provider and the provider package may not import it.
   // In the service worker one module reaches it, for an autonomous agent's
   // bid after the pipeline's checks (next test).
@@ -164,27 +164,27 @@ describe('HARD RULE #6: browser surface is Leather, cat21_* is internal-only', (
     join(REPO_ROOT, 'packages/provider/src'),
   ];
 
-  it('non-UI code does not import the Bazaar client or session helpers', () => {
+  it('non-UI code does not import the orderbook client or session helpers', () => {
     const files = findFiles(NON_UI_ROOTS, SOURCE_EXTS);
     for (const file of files) {
       const src = read(file);
-      const hit = src.includes('cat21-bazaar') || src.includes('cat21-session');
-      expect({ file: relative(REPO_ROOT, file), importsBazaar: hit }).toEqual({
+      const hit = src.includes('cat21-orderbook') || src.includes('cat21-session');
+      expect({ file: relative(REPO_ROOT, file), importsOrderbook: hit }).toEqual({
         file: relative(REPO_ROOT, file),
-        importsBazaar: false,
+        importsOrderbook: false,
       });
     }
   });
 
-  it('in the service worker only cat21-deps-io imports the Bazaar client or session helpers', () => {
+  it('in the service worker only cat21-deps-io imports the orderbook client or session helpers', () => {
     const importing = findFiles([join(EXTENSION_ROOT, 'src/background')], SOURCE_EXTS)
       .filter(f => !/\.spec\.tsx?$/u.test(f))
-      .filter(f => /['"][^'"]*\/cat21-(bazaar|session)[^'"]*['"]/u.test(read(f)))
+      .filter(f => /['"][^'"]*\/cat21-(orderbook|session)[^'"]*['"]/u.test(read(f)))
       .map(f => relative(EXTENSION_ROOT, f));
     expect(importing).toEqual(['src/background/cat21/cat21-deps-io.ts']);
   });
 
-  it('cat21-deps-io hands out only its factories, never the Bazaar client or session helpers', () => {
+  it('cat21-deps-io hands out only its factories, never the orderbook client or session helpers', () => {
     const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-deps-io.ts'));
     expect(src).not.toMatch(/^export\s*(\*|\{|type\s*\{)/mu);
     const exported = [
@@ -193,16 +193,18 @@ describe('HARD RULE #6: browser surface is Leather, cat21_* is internal-only', (
       .map(m => m[1])
       .sort();
     expect(exported).toEqual([
-      'bazaarReads',
-      'listingPublisher',
+      'askPublisher',
       'ordContentPorts',
+      'orderbookReads',
       'postBidWithSession',
-      'publishListingWithSession',
+      'publishAskWithSession',
     ]);
   });
 
-  it('the Bazaar POST targets backend2.cat21.space and that host is in the manifest', () => {
-    const client = read(join(EXTENSION_ROOT, 'src/app/common/cat21-bazaar/cat21-bazaar.types.ts'));
+  it('the orderbook POST targets backend2.cat21.space and that host is in the manifest', () => {
+    const client = read(
+      join(EXTENSION_ROOT, 'src/app/common/cat21-orderbook/cat21-orderbook.types.ts')
+    );
     expect(client).toContain("'https://backend2.cat21.space'");
     const manifest = read(join(EXTENSION_ROOT, 'scripts/generate-manifest.js'));
     expect(manifest).toContain("'https://backend2.cat21.space/*'");
@@ -351,7 +353,7 @@ describe('HARD RULE: mint logic lives in the SDK, not inline in the wallet', () 
   });
 });
 
-describe('HARD RULE: acceptOffer signs ONLY input 0 (the seller cat input)', () => {
+describe('HARD RULE: acceptBid signs ONLY input 0 (the seller cat input)', () => {
   // Each rpc method declares its `inputIndexes` choice in its call to
   // the shared `signAndBroadcast` helper; the helper threads that
   // verbatim into `signWithConfirmation` / `signSilently`. The pins
@@ -359,13 +361,13 @@ describe('HARD RULE: acceptOffer signs ONLY input 0 (the seller cat input)', () 
   // helper's pass-through), so a refactor cannot accidentally
   // decouple them.
 
-  it('acceptOffer body declares inputIndexes: [0] (not "all")', () => {
+  it('acceptBid body declares inputIndexes: [0] (not "all")', () => {
     const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
-    const match = src.match(/async acceptOffer\([^)]*\)[^{]*\{([\s\S]*?)\n {2}\}\n/);
+    const match = src.match(/async acceptBid\([^)]*\)[^{]*\{([\s\S]*?)\n {2}\}\n/);
     expect(match).not.toBeNull();
     const body = match![1];
     expect(body).toMatch(/inputIndexes:\s*\[0\]/);
-    // Strong negative: acceptOffer must NOT pass 'all' anywhere.
+    // Strong negative: acceptBid must NOT pass 'all' anywhere.
     const allOccurrences = body.match(/'all'/g) ?? [];
     expect(allOccurrences.length).toBe(0);
   });
@@ -403,10 +405,10 @@ describe('HARD RULE: acceptOffer signs ONLY input 0 (the seller cat input)', () 
   });
 });
 
-describe('HARD RULE: createOffer never builds a tx, never broadcasts, never signs', () => {
-  it('Cat21RpcService.createOffer body does NOT call broadcast, signSilently, or signWithConfirmation', () => {
+describe('HARD RULE: createAsk never builds a tx, never broadcasts, never signs', () => {
+  it('Cat21RpcService.createAsk body does NOT call broadcast, signSilently, or signWithConfirmation', () => {
     const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
-    const match = src.match(/async createOffer\([^)]*\)[^{]*\{([\s\S]*?)\n {2}\}\n/);
+    const match = src.match(/async createAsk\([^)]*\)[^{]*\{([\s\S]*?)\n {2}\}\n/);
     expect(match).not.toBeNull();
     const body = match![1];
     expect(body).not.toMatch(/this\.deps\.broadcast\s*\(/);
@@ -415,8 +417,8 @@ describe('HARD RULE: createOffer never builds a tx, never broadcasts, never sign
     expect(body).not.toMatch(/this\.deps\.recordSpend\s*\(/);
   });
 
-  it('listing-builder source contains no PSBT construction primitives', () => {
-    const src = read(join(EXTENSION_ROOT, 'src/background/cat21/builders/listing-builder.ts'));
+  it('ask-builder source contains no PSBT construction primitives', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/background/cat21/builders/ask-builder.ts'));
     expect(src).not.toMatch(/btc\./); // No @scure/btc-signer use.
     expect(src).not.toMatch(/Transaction/);
     expect(src).not.toMatch(/toPSBT/);
@@ -495,19 +497,19 @@ describe('HARD RULE: every cat21_* RPC method has a documented SDK / wallet hand
     methodName:
       | 'cat21_mint'
       | 'cat21_transfer'
-      | 'cat21_create_offer'
-      | 'cat21_accept_offer'
-      | 'cat21_buy';
+      | 'cat21_create_ask'
+      | 'cat21_accept_bid'
+      | 'cat21_place_bid';
     /** Cat21RpcService method that handles it. */
-    serviceMethod: 'mint' | 'transfer' | 'createOffer' | 'acceptOffer' | 'buy';
+    serviceMethod: 'mint' | 'transfer' | 'createAsk' | 'acceptBid' | 'placeBid';
     /**
      * Either an SDK symbol the service imports from `ordpool-sdk/core`,
      * OR a path to a wallet-local builder file. SDK is preferred per the
      * "concentrate logic in the SDK" workspace rule; wallet-local is
      * acceptable when the SDK has no equivalent yet (currently:
-     * listing-builder for create_offer, accept-offer-validator wrapper
-     * for accept_offer which delegates to the SDK validator via the
-     * Cat21RpcDeps.validateBuyOfferPsbt callback).
+     * ask-builder for create_ask, accept-bid-validator wrapper
+     * for accept_bid which delegates to the SDK validator via the
+     * Cat21RpcDeps.validateBidPsbt callback).
      */
     handlerBinding:
       | { kind: 'sdk-symbol'; symbol: string }
@@ -527,48 +529,48 @@ describe('HARD RULE: every cat21_* RPC method has a documented SDK / wallet hand
       handlerBinding: { kind: 'sdk-symbol', symbol: 'executeTransfer' },
     },
     {
-      methodName: 'cat21_create_offer',
-      serviceMethod: 'createOffer',
-      // create_offer publishes a structured listing, NOT a PSBT. The
-      // SDK's buildCat21BuyOfferPsbt is the BUYER-side builder (used
+      methodName: 'cat21_create_ask',
+      serviceMethod: 'createAsk',
+      // create_ask publishes a structured ask, NOT a PSBT. The
+      // SDK's buildCat21BidPsbt is the BUYER-side builder (used
       // by cat21.space or any non-wallet buyer), not the seller-side
-      // listing publisher we run here.
+      // ask publisher we run here.
       handlerBinding: {
         kind: 'wallet-local-file',
-        relativePath: 'src/background/cat21/builders/listing-builder.ts',
+        relativePath: 'src/background/cat21/builders/ask-builder.ts',
       },
     },
     {
-      methodName: 'cat21_accept_offer',
-      serviceMethod: 'acceptOffer',
-      // accept-offer signs an inbound buyer-built PSBT. The validation
-      // delegates to the SDK's validateCat21BuyOfferPsbt via the
-      // Cat21RpcDeps.validateBuyOfferPsbt callback (so the wallet
+      methodName: 'cat21_accept_bid',
+      serviceMethod: 'acceptBid',
+      // accept-bid signs an inbound buyer-built PSBT. The validation
+      // delegates to the SDK's validateCat21BidPsbt via the
+      // Cat21RpcDeps.validateBidPsbt callback (so the wallet
       // stays untyped against ordpool-sdk's exports here). The
-      // wallet-local accept-offer-validator file wraps the call.
+      // wallet-local accept-bid-validator file wraps the call.
       handlerBinding: {
         kind: 'dep-callback',
-        depName: 'validateBuyOfferPsbt',
+        depName: 'validateBidPsbt',
       },
     },
     {
-      methodName: 'cat21_buy',
-      serviceMethod: 'buy',
-      // buy is the BUYER side: the SDK core's createOffer (imported as
-      // createBuyOffer, distinct from this service's SELL createOffer)
-      // does content-checked funding selection + buyer-signs the offer;
-      // the wallet POSTs it to the Bazaar as a bid (postBid dep-callback).
-      handlerBinding: { kind: 'sdk-symbol', symbol: 'createBuyOffer' },
+      methodName: 'cat21_place_bid',
+      serviceMethod: 'placeBid',
+      // place_bid is the BUYER side: the SDK core's createBid (distinct
+      // from this service's createAsk, the seller's ask)
+      // does content-checked funding selection + buyer-signs the bid;
+      // the wallet POSTs it to the orderbook as a bid (postBid dep-callback).
+      handlerBinding: { kind: 'sdk-symbol', symbol: 'createBid' },
     },
   ];
 
   it('the table covers all five wallet RPC methods (no more, no less)', () => {
     const names = KNOWN_CAT21_RPC_METHODS.map(m => m.methodName).sort();
     expect(names).toEqual([
-      'cat21_accept_offer',
-      'cat21_buy',
-      'cat21_create_offer',
+      'cat21_accept_bid',
+      'cat21_create_ask',
       'cat21_mint',
+      'cat21_place_bid',
       'cat21_transfer',
     ]);
   });
@@ -649,8 +651,8 @@ describe('HARD RULE: every cat21_* RPC method has a documented SDK / wallet hand
     );
     expect(src).toMatch(/'cat21_mint'/);
     expect(src).toMatch(/'cat21_transfer'/);
-    expect(src).toMatch(/'cat21_create_offer'/);
-    expect(src).toMatch(/'cat21_accept_offer'/);
+    expect(src).toMatch(/'cat21_create_ask'/);
+    expect(src).toMatch(/'cat21_accept_bid'/);
     // Negative: the old names are gone.
     expect(src).not.toMatch(/['"]sell-accept['"]/);
   });
@@ -758,8 +760,8 @@ describe('iter 10: per-account agent-policy slice + dispatcher deps', () => {
     // The four intent-kind branches in the translator.
     expect(src).toMatch(/case\s+'cat21_mint':/);
     expect(src).toMatch(/case\s+'cat21_transfer':/);
-    expect(src).toMatch(/case\s+'cat21_create_offer':/);
-    expect(src).toMatch(/case\s+'cat21_accept_offer':/);
+    expect(src).toMatch(/case\s+'cat21_create_ask':/);
+    expect(src).toMatch(/case\s+'cat21_accept_bid':/);
     // The factory's two exposed deps (matches Cat21RpcDeps shape).
     expect(src).toMatch(/agentMode:\s*\{/);
     expect(src).toMatch(/evaluateAgentPolicy\(/);
@@ -838,15 +840,15 @@ describe('popup-side deps wire every Cat21RpcDeps field', () => {
       'getAccountContext',
       'agentMode',
       'evaluateAgentPolicy',
-      'validateBuyOfferPsbt',
+      'validateBidPsbt',
       'broadcast',
       'spendableUtxos',
       'classifyOutpoint',
       'resolveCatUtxo',
-      'confirmListingPublication',
+      'confirmAskPublication',
       'signWithConfirmation',
       'signSilently',
-      'signBuyOfferInputs',
+      'signBidInputs',
       'postBid',
     ];
     for (const f of fields) {
@@ -1175,19 +1177,19 @@ describe('iter 13c: Mint page + home action wire', () => {
   });
 });
 
-describe('iter 13de: Transfer + Create-Offer form pages', () => {
+describe('iter 13de: Transfer + Create-Ask form pages', () => {
   // Mirror of iter-13c's wiring pins for the other two manual flows.
 
-  it('RouteUrls registers Cat21Transfer and Cat21CreateOffer', () => {
+  it('RouteUrls registers Cat21Transfer and Cat21CreateAsk', () => {
     const src = read(join(EXTENSION_ROOT, 'src/shared/route-urls.ts'));
     expect(src).toMatch(/Cat21Transfer\s*=\s*'\/cat21-transfer'/);
-    expect(src).toMatch(/Cat21CreateOffer\s*=\s*'\/cat21-create-offer'/);
+    expect(src).toMatch(/Cat21CreateAsk\s*=\s*'\/cat21-create-ask'/);
   });
 
   it('app-routes.tsx mounts both pages under AccountGate', () => {
     const src = read(join(EXTENSION_ROOT, 'src/app/routes/app-routes.tsx'));
     expect(src).toMatch(/path=\{RouteUrls\.Cat21Transfer\}[\s\S]{0,200}Cat21TransferPage/);
-    expect(src).toMatch(/path=\{RouteUrls\.Cat21CreateOffer\}[\s\S]{0,200}Cat21CreateOfferPage/);
+    expect(src).toMatch(/path=\{RouteUrls\.Cat21CreateAsk\}[\s\S]{0,200}Cat21CreateAskPage/);
   });
 
   it('Transfer page submit navigates to Cat21TransferConfirm with intent in location.state', () => {
@@ -1197,12 +1199,12 @@ describe('iter 13de: Transfer + Create-Offer form pages', () => {
     );
   });
 
-  it('Create-Offer page submit navigates to Cat21CreateOfferConfirm with intent in location.state', () => {
+  it('Create-Ask page submit navigates to Cat21CreateAskConfirm with intent in location.state', () => {
     const src = read(
-      join(EXTENSION_ROOT, 'src/app/pages/cat21-create-offer/cat21-create-offer-page.tsx')
+      join(EXTENSION_ROOT, 'src/app/pages/cat21-create-ask/cat21-create-ask-page.tsx')
     );
     expect(src).toMatch(
-      /navigate\(RouteUrls\.Cat21CreateOfferConfirm,\s*\{\s*state:\s*\{\s*intent:\s*result\.intent\s*\}\s*\}\)/
+      /navigate\(RouteUrls\.Cat21CreateAskConfirm,\s*\{\s*state:\s*\{\s*intent:\s*result\.intent\s*\}\s*\}\)/
     );
   });
 
@@ -1210,11 +1212,11 @@ describe('iter 13de: Transfer + Create-Offer form pages', () => {
     const transferSrc = read(
       join(EXTENSION_ROOT, 'src/app/pages/cat21-transfer/cat21-transfer-page.tsx')
     );
-    const offerSrc = read(
-      join(EXTENSION_ROOT, 'src/app/pages/cat21-create-offer/cat21-create-offer-page.tsx')
+    const bidSrc = read(
+      join(EXTENSION_ROOT, 'src/app/pages/cat21-create-ask/cat21-create-ask-page.tsx')
     );
     expect(transferSrc).toMatch(/prefilledCatId\??/);
-    expect(offerSrc).toMatch(/prefilledCatId\??/);
+    expect(bidSrc).toMatch(/prefilledCatId\??/);
   });
 });
 
@@ -1251,11 +1253,9 @@ describe('iter 13f: My cats list page + per-cat action wire', () => {
     expect(src).toMatch(/navigate\(RouteUrls\.Cat21Transfer,[\s\S]{0,200}prefilledCatId:\s*catId/);
   });
 
-  it('list page deep-links Create-Offer with prefilledCatId + prefilledPaymentAddress', () => {
+  it('list page deep-links Create-Ask with prefilledCatId + prefilledPaymentAddress', () => {
     const src = read(join(REPO_ROOT, LIST));
-    expect(src).toMatch(
-      /navigate\(RouteUrls\.Cat21CreateOffer,[\s\S]{0,400}prefilledCatId:\s*catId/
-    );
+    expect(src).toMatch(/navigate\(RouteUrls\.Cat21CreateAsk,[\s\S]{0,400}prefilledCatId:\s*catId/);
     expect(src).toMatch(/prefilledPaymentAddress:\s*paymentAddress/);
   });
 
@@ -1305,8 +1305,8 @@ describe('iter 13b: wizard form surfaces allowedOperations', () => {
     );
     expect(src).toMatch(/'cat21_mint'/);
     expect(src).toMatch(/'cat21_transfer'/);
-    expect(src).toMatch(/'cat21_create_offer'/);
-    expect(src).toMatch(/'cat21_accept_offer'/);
+    expect(src).toMatch(/'cat21_create_ask'/);
+    expect(src).toMatch(/'cat21_accept_bid'/);
   });
 
   it('coerceAllowedOperations collapses all-checked / none-checked to undefined', () => {
@@ -1419,7 +1419,7 @@ describe('audit H1: Path 3 autoconfirm gated on wallet-unlocked state', () => {
 
   it('waits for the cat-metadata query before a cat-bearing autoconfirm (no cat-data-not-loaded false-reject)', () => {
     const src = read(join(REPO_ROOT, ROUTE));
-    // transfer / acceptOffer resolve a cat UTXO synchronously in the deps'
+    // transfer / acceptBid resolve a cat UTXO synchronously in the deps'
     // resolveCatUtxo (backed by the cached /cat/<id> fetch). On a cold NMH boot
     // that fetch may not have landed when the funding gate opens, so the
     // autoconfirm must WAIT for it too; otherwise it fires early and the
@@ -1439,21 +1439,21 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
   const SERVICE = 'apps/extension/src/background/cat21/cat21-rpc.service.ts';
 
   it('the confirm route names what sits on the cat UTXO and holds Approve on it', () => {
-    // A transfer, listing, buy or accept moves a cat UTXO: the dialog reads it
+    // A transfer, ask, buy or accept moves a cat UTXO: the dialog reads it
     // with the rule execute applies (a transfer: everything on the cat's sat
-    // moves as one unit; an offer: ord's offer rule against the names it
-    // carries, `offerNamesFor`), shows that in the notice slot and holds
+    // moves as one unit; a bid: ord's offer rule against the names it
+    // carries, `tradeNamesFor`), shows that in the notice slot and holds
     // Approve while it is read or refused (cat21-cat-unit.model.spec.ts pins
     // the rules themselves).
     const src = read(join(REPO_ROOT, ROUTE));
-    expect(src).toMatch(/offerNamesFor\(declared, transport, new Cat21RpcService\(deps\)\)/);
-    expect(src).toMatch(/useCat21CatUnit\(declared, deps, catQueryLoading, offerNames\)/);
+    expect(src).toMatch(/tradeNamesFor\(declared, transport, new Cat21RpcService\(deps\)\)/);
+    expect(src).toMatch(/useCat21CatUnit\(declared, deps, catQueryLoading, tradeNames\)/);
     const hook = read(join(EXTENSION_ROOT, 'src/app/pages/cat21-confirm/use-cat21-cat-unit.ts'));
     expect(hook).toMatch(
-      /readCatUnit\(deps\.catUtxoContent, outpoint, offerNames \?\? undefined\)/
+      /readCatUnit\(deps\.catUtxoContent, outpoint, tradeNames \?\? undefined\)/
     );
     expect(hook).toMatch(
-      /queryKey: \['cat21-cat-unit', outpoint, deps\.catUtxoContent, offerNames\]/
+      /queryKey: \['cat21-cat-unit', outpoint, deps\.catUtxoContent, tradeNames\]/
     );
     expect(src).toMatch(/describeCatUnit\(catUnit, fundingViewContext\.linkFor\)/);
     // The Cat row names the cat by the number cat21-ord gives for it.
@@ -1500,10 +1500,10 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
       /<Cat21CostLine\s+model=\{costLineModel\}\s+fiat=\{fiatOf\}\s+onChangeCoin=\{\(\) => setPickerOpen\(true\)\}/
     );
     expect(src).toMatch(
-      /const proceedsModel = describeProceedsLine\(\s*intent,\s*catQuery\.data\?\.value \?\? null,\s*acceptOfferProceeds\s*\)/
+      /const proceedsModel = describeProceedsLine\(\s*intent,\s*catQuery\.data\?\.value \?\? null,\s*acceptBidProceeds\s*\)/
     );
     // An accept's price and seller input come from the service's own validation.
-    expect(src).toContain('new Cat21RpcService(deps).acceptOfferProceeds(intent)');
+    expect(src).toContain('new Cat21RpcService(deps).acceptBidProceeds(intent)');
     expect(src).toContain('<Cat21ProceedsLine model={proceedsModel} fiat={fiatOf} />');
     expect(src).toContain('costLine={renderCostLine()}');
     // The button names the action and its amount; the coin list opens from
@@ -1575,10 +1575,10 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(src).toMatch(/tip:\s*\n?\s*mint\.tip/);
     expect(src).toMatch(/simulateTransfer\(/);
     expect(src).toMatch(/recipientAddress:\s*transfer\.recipient/);
-    expect(src).toMatch(/simulateCreateOffer\(/);
+    expect(src).toMatch(/simulateCreateBid\(/);
     expect(src).toMatch(/priceSats:\s*buy\.bidSats/);
     expect(src).toMatch(/sellerPaymentAddress:\s*buy\.sellerPaymentAddress/);
-    // The buy preview reads the BUYER's resolved coin, the one createOffer spends.
+    // The buy preview reads the BUYER's resolved coin, the one createBid spends.
     expect(src).toMatch(/sim\.buyerFundingUtxo/);
     expect(src).toMatch(/fundingTopology:\s*resolveWalletFundingTopology\(/);
   });
@@ -1589,7 +1589,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
   // justification are two tests.
   it('GATE: every funding execute takes topology, pin and assetSpend from ONE helper; after-notice only with a previewed coin', () => {
     // Three funding executes exist (executeMint, executeTransfer, the
-    // buyer-side createOffer). Each spreads the helper's params and passes its
+    // buyer-side createBid). Each spreads the helper's params and passes its
     // options; no `assetSpend:` or `fundingTopology:` literal outside the
     // helper can bypass it. `'after-notice'` (spend the asset coin the human
     // was shown) only on the manual path WITH the previewed coin; every other
@@ -1634,7 +1634,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(src).toMatch(/switch \(action\.kind\)/);
     expect(src).toMatch(/reason: 'intent-shape-invalid'/);
     // No shape sniffing picks the service method.
-    expect(src).not.toMatch(/'(bidSats|priceSats|offerPsbt|catId)' in action/);
+    expect(src).not.toMatch(/'(bidSats|priceSats|bidPsbt|catId)' in action/);
   });
 
   it('the Path-3 autoconfirm signs without a click ONLY for an NMH request declaring mode autonomous (audit T1)', () => {
@@ -1707,7 +1707,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     );
   });
 
-  it('the confirm route pins the previewed coin into mint, transfer AND buy', () => {
+  it('the confirm route pins the previewed coin into mint, transfer AND place_bid', () => {
     const src = read(join(REPO_ROOT, ROUTE));
     // The coin the preview showed, picked or the SDK's own choice, is pinned,
     // so execution spends the coin the dialog and its cost line name.
@@ -1716,11 +1716,11 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // since the preview is refused instead of being spent again.
     const deps = read(join(EXTENSION_ROOT, 'src/app/pages/cat21-confirm/use-cat21-rpc-deps.ts'));
     expect(deps).toContain('const utxos = await readFreshUtxosRef.current();');
-    expect(src).toMatch(/service\.buy\(named\(action\.intent\),\s*transport,\s*previewCoin\)/);
-    // A listing or bid from the popup's own forms names what the dialog showed
+    expect(src).toMatch(/service\.placeBid\(named\(action\.intent\),\s*transport,\s*previewCoin\)/);
+    // An ask or bid from the popup's own forms names what the dialog showed
     // on its coin (`withShownCoinNames`); an agent's request keeps its names.
-    expect(src).toMatch(/service\.createOffer\(named\(action\.intent\),\s*transport\)/);
-    expect(src).toMatch(/transport === 'popup' \? withShownCoinNames\(offer, catUnit\) : offer/);
+    expect(src).toMatch(/service\.createAsk\(named\(action\.intent\),\s*transport\)/);
+    expect(src).toMatch(/transport === 'popup' \? withShownCoinNames\(bid, catUnit\) : bid/);
     expect(src).toMatch(/service\.transfer\(action\.intent,\s*transport,\s*previewCoin\)/);
     expect(src).toMatch(/service\.mint\(action\.intent,\s*transport,\s*previewCoin\)/);
   });
@@ -1842,10 +1842,10 @@ describe('iter 16: SDK validateCat21Operation is the single gate (no consumer-si
       read(join(EXTENSION_ROOT, 'src/background/cat21/invariants/transfer-invariants.ts'))
     ).toThrow();
     expect(() =>
-      read(join(EXTENSION_ROOT, 'src/background/cat21/invariants/create-offer-invariants.ts'))
+      read(join(EXTENSION_ROOT, 'src/background/cat21/invariants/create-ask-invariants.ts'))
     ).toThrow();
     expect(() =>
-      read(join(EXTENSION_ROOT, 'src/background/cat21/invariants/accept-offer-invariants.ts'))
+      read(join(EXTENSION_ROOT, 'src/background/cat21/invariants/accept-bid-invariants.ts'))
     ).toThrow();
   });
 
@@ -1866,17 +1866,17 @@ describe('iter 16: SDK validateCat21Operation is the single gate (no consumer-si
 
   it('every Cat21RpcService method runs the SDK gate before any other work', () => {
     // The contract pin: the SDK gate runs FIRST in every rpc method body.
-    // mint, transfer and create_offer go through `openPipeline` (gate, then
-    // signing mode). accept_offer and buy go through `gatePipeline` alone,
-    // resolve what the policy checks (the offer's validated buyers, the
+    // mint, transfer and create_ask go through `openPipeline` (gate, then
+    // signing mode). accept_bid and buy go through `gatePipeline` alone,
+    // resolve what the policy checks (the bid's validated buyers, the
     // seller's cat address), then `resolvePipelineMode`. Both helpers reach
     // `runGate` through `gatePipeline`. A refactor that inlines or skips the
     // gate breaks these regexes.
     const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
-    for (const kind of ['mint', 'transfer', 'create_offer']) {
+    for (const kind of ['mint', 'transfer', 'create_ask']) {
       expect(src).toMatch(new RegExp(`openPipeline\\(\\s*\\{\\s*kind:\\s*'${kind}'`));
     }
-    for (const kind of ['accept_offer', 'buy']) {
+    for (const kind of ['accept_bid', 'place_bid']) {
       expect(src).toMatch(new RegExp(`gatePipeline\\(\\s*\\{\\s*kind:\\s*'${kind}'`));
     }
     // openPipeline gates through gatePipeline, which calls runGate (no
@@ -1894,7 +1894,7 @@ describe('iter 16: SDK validateCat21Operation is the single gate (no consumer-si
     // Pin the three pieces of wallet policy the gate config encodes.
     // Without these, an agent could silently mint to the wallet's own
     // change address, run the fee rate above congestion peaks, or
-    // create an offer with a fat-finger 21000000000 sats price.
+    // create a bid with a fat-finger 21000000000 sats price.
     const src = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-rpc.service.ts'));
     expect(src).toMatch(/ownPaymentAddress:\s*accountCtx\.paymentAddress/);
     expect(src).toMatch(/maxFeeRatePerVbyte:\s*1000/);
@@ -2262,8 +2262,8 @@ describe('CLAUDE.md still pins the rules these specs encode', () => {
     const claude = read(join(REPO_ROOT, 'CLAUDE.md'));
     expect(claude).toMatch(/cat21_mint/);
     expect(claude).toMatch(/cat21_transfer/);
-    expect(claude).toMatch(/cat21_create_offer/);
-    expect(claude).toMatch(/cat21_accept_offer/);
+    expect(claude).toMatch(/cat21_create_ask/);
+    expect(claude).toMatch(/cat21_accept_bid/);
   });
 });
 
@@ -2410,7 +2410,7 @@ describe('B-31: the spend ledger has one writer, the service worker', () => {
     expect(bookings.length).toBe(signatures.length);
     expect(hook).toMatch(/async function bookBeforeSigning\([^)]*\) \{\s*await bookOrRefuse\(/u);
     // Each popup signer books first, before anything is signed.
-    for (const signer of ['signWithConfirmation', 'signSilently', 'signBuyOfferInputs']) {
+    for (const signer of ['signWithConfirmation', 'signSilently', 'signBidInputs']) {
       expect(hook).toMatch(
         new RegExp(
           `${signer}: async \\([^)]*\\) => \\{\\s*await bookBeforeSigning\\(psbt, inputIndexes\\);`,
@@ -2466,7 +2466,7 @@ describe('a refused form submit leaves the cat21 form usable', () => {
   it.each([
     'src/app/pages/cat21-mint/cat21-mint-page.tsx',
     'src/app/pages/cat21-transfer/cat21-transfer-page.tsx',
-    'src/app/pages/cat21-create-offer/cat21-create-offer-page.tsx',
+    'src/app/pages/cat21-create-ask/cat21-create-ask-page.tsx',
     'src/app/pages/cat21-agent-policy-wizard/cat21-agent-policy-wizard.tsx',
     'src/app/pages/cat21-buy/cat21-buy-page.tsx',
   ])('%s resets isSubmitting before it returns on a refusal', file => {
@@ -2481,7 +2481,7 @@ describe('a refused form submit leaves the cat21 form usable', () => {
     ['src/app/pages/cat21-transfer/cat21-transfer-page.tsx', '!validation\\.ok'],
     // The sell form also refuses another payout address (`payoutError`).
     [
-      'src/app/pages/cat21-create-offer/cat21-create-offer-page.tsx',
+      'src/app/pages/cat21-create-ask/cat21-create-ask-page.tsx',
       '\\(fieldErrors \\|\\| payoutError\\)',
     ],
     ['src/app/pages/cat21-agent-policy-wizard/cat21-agent-policy-wizard.tsx', '!validation\\.ok'],

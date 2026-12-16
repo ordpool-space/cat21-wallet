@@ -51,7 +51,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
  *   3. Transfer and buy without a notice (a clean coin covers too), with the
  *      coin picker open; then the bid posted. A wallet of its own, so no
  *      earlier dialog's coin set is in play.
- *   4. A listing published to the Bazaar.
+ *   4. An ask published to the orderbook.
  *
  * Mint and transfer have no success screen of their own: after the broadcast
  * the dialog returns to the page it was opened from.
@@ -220,11 +220,11 @@ async function approveUntil(page: Page, done: string): Promise<void> {
         if (await target.isVisible().catch(() => false)) return true;
         if (
           await page
-            .getByTestId('bazaar-publish-error-close')
+            .getByTestId('orderbook-publish-error-close')
             .isVisible()
             .catch(() => false)
         ) {
-          throw new Error('bazaar publish reported an error');
+          throw new Error('orderbook publish reported an error');
         }
         if (await errorLabel.isVisible().catch(() => false)) {
           const detail = (await errorLabel.textContent()) ?? '';
@@ -328,7 +328,7 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
       expect(button.x + button.width).toBeLessThanOrEqual(card.x + card.width);
     }
     await expect(page.getByTestId(`cat21-list-payment-address-${paymentCatId}`)).toHaveText(
-      'At your payment address: no transfer or listing from here.'
+      'At your payment address: it can’t be sent or listed from here.'
     );
     await expect(page.getByTestId(`cat21-list-transfer-${paymentCatId}`)).toHaveCount(0);
     await shoot(page, 'meine-katzen-liste.png');
@@ -529,7 +529,7 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     await shoot(page, 'policy-abgelehnt-allowlist.png');
   });
 
-  test('a listing published to the Bazaar', async ({
+  test('an ask published to the orderbook', async ({
     context,
     page,
     extensionId,
@@ -547,7 +547,7 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     const catSats = (await getEsploraTx(mintTxid)).vout[0]?.value;
     if (catSats == null) throw new Error('the cat mint has no output 0');
 
-    await openDialog(page, extensionId, 'cat21-create-offer-confirm', {
+    await openDialog(page, extensionId, 'cat21-create-ask-confirm', {
       catId,
       expectedInscriptionIds: [catId],
       priceSats: PRICE_SATS,
@@ -556,8 +556,8 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     await expectProceedsLine(page, PRICE_SATS, 'List for');
     // Details name the price and the cat's own sats, which the sale pays back.
     await expectProceedsDetails(page, PRICE_SATS, catSats);
-    await shoot(page, 'confirm-listing-du-bekommst.png');
-    await approveUntil(page, 'bazaar-publish-done');
-    await shoot(page, 'erfolg-listing-veroeffentlicht.png');
+    await shoot(page, 'confirm-ask-du-bekommst.png');
+    await approveUntil(page, 'orderbook-publish-done');
+    await shoot(page, 'erfolg-ask-veroeffentlicht.png');
   });
 });

@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  DEFAULT_CREATE_OFFER_FORM_VALUES,
+  DEFAULT_CREATE_ASK_FORM_VALUES,
   ownPayoutError,
-  validateAndCoerceCreateOfferForm,
-} from './cat21-create-offer-form.helper';
+  validateAndCoerceCreateAskForm,
+} from './cat21-create-ask-form.helper';
 
 const VALID_CAT_ID = `${'0'.repeat(64)}i0`;
 
-describe('validateAndCoerceCreateOfferForm', () => {
+describe('validateAndCoerceCreateAskForm', () => {
   describe('happy path', () => {
     it('coerces a complete form into an intent', () => {
-      const result = validateAndCoerceCreateOfferForm({
+      const result = validateAndCoerceCreateAskForm({
         catId: VALID_CAT_ID,
         priceSats: '50000',
         paymentAddress: 'bc1qaaa',
@@ -28,7 +28,7 @@ describe('validateAndCoerceCreateOfferForm', () => {
     });
 
     it('accepts the postage floor (546 sats) exactly', () => {
-      const result = validateAndCoerceCreateOfferForm({
+      const result = validateAndCoerceCreateAskForm({
         catId: VALID_CAT_ID,
         priceSats: '546',
         paymentAddress: 'bc1qaaa',
@@ -37,7 +37,7 @@ describe('validateAndCoerceCreateOfferForm', () => {
     });
 
     it('trims whitespace', () => {
-      const result = validateAndCoerceCreateOfferForm({
+      const result = validateAndCoerceCreateAskForm({
         catId: `  ${VALID_CAT_ID}  `,
         priceSats: '21000',
         paymentAddress: '  bc1qaaa  ',
@@ -52,8 +52,8 @@ describe('validateAndCoerceCreateOfferForm', () => {
 
   describe('field errors', () => {
     it('rejects an empty catId', () => {
-      const result = validateAndCoerceCreateOfferForm({
-        ...DEFAULT_CREATE_OFFER_FORM_VALUES,
+      const result = validateAndCoerceCreateAskForm({
+        ...DEFAULT_CREATE_ASK_FORM_VALUES,
         paymentAddress: 'bc1qaaa',
       });
       expect(result.ok).toBe(false);
@@ -61,7 +61,7 @@ describe('validateAndCoerceCreateOfferForm', () => {
     });
 
     it('rejects a malformed catId', () => {
-      const result = validateAndCoerceCreateOfferForm({
+      const result = validateAndCoerceCreateAskForm({
         catId: 'not-a-cat-id',
         priceSats: '21000',
         paymentAddress: 'bc1qaaa',
@@ -71,7 +71,7 @@ describe('validateAndCoerceCreateOfferForm', () => {
     });
 
     it('rejects a price below the 546 postage floor', () => {
-      const result = validateAndCoerceCreateOfferForm({
+      const result = validateAndCoerceCreateAskForm({
         catId: VALID_CAT_ID,
         priceSats: '500',
         paymentAddress: 'bc1qaaa',
@@ -82,7 +82,7 @@ describe('validateAndCoerceCreateOfferForm', () => {
     });
 
     it('rejects a fractional price', () => {
-      const result = validateAndCoerceCreateOfferForm({
+      const result = validateAndCoerceCreateAskForm({
         catId: VALID_CAT_ID,
         priceSats: '21000.5',
         paymentAddress: 'bc1qaaa',
@@ -93,7 +93,7 @@ describe('validateAndCoerceCreateOfferForm', () => {
     });
 
     it('rejects a non-positive price', () => {
-      const result = validateAndCoerceCreateOfferForm({
+      const result = validateAndCoerceCreateAskForm({
         catId: VALID_CAT_ID,
         priceSats: '0',
         paymentAddress: 'bc1qaaa',
@@ -103,7 +103,7 @@ describe('validateAndCoerceCreateOfferForm', () => {
     });
 
     it('rejects an empty payment address', () => {
-      const result = validateAndCoerceCreateOfferForm({
+      const result = validateAndCoerceCreateAskForm({
         catId: VALID_CAT_ID,
         priceSats: '21000',
         paymentAddress: '',
@@ -114,7 +114,7 @@ describe('validateAndCoerceCreateOfferForm', () => {
   });
 });
 
-describe('ownPayoutError: a listing pays this wallet', () => {
+describe('ownPayoutError: an ask pays this wallet', () => {
   const OWN = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
 
   it("accepts the wallet's own payment address, surrounding spaces aside", () => {
@@ -123,7 +123,7 @@ describe('ownPayoutError: a listing pays this wallet', () => {
 
   it('names the address to use when another one is entered', () => {
     expect(ownPayoutError('bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g', OWN)).toBe(
-      `Use this wallet's payment address (${OWN}): a listing that pays elsewhere cannot be sold from this wallet.`
+      `Use this wallet's payment address (${OWN}): an ask that pays elsewhere cannot be sold from this wallet.`
     );
   });
 });

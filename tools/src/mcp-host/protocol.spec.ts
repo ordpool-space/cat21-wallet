@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { NMH_MAX_MESSAGE_BYTES, NmhMessageDecoder, encodeNmhMessage } from './protocol.js';
+import {
+  CAT21_MCP_TOOLS,
+  NMH_MAX_MESSAGE_BYTES,
+  NmhMessageDecoder,
+  encodeNmhMessage,
+} from './protocol.js';
 
 describe('NMH framing', () => {
   it('roundtrips a small JSON message', () => {
@@ -114,4 +119,19 @@ describe('NMH framing', () => {
     expect(feed(next.subarray(2))).toEqual([{ type: 'next' }]);
     expect(errors).toHaveLength(1);
   });
+});
+
+// The Anthropic and OpenAI tool APIs refuse an input schema whose top level
+// is a oneOf, anyOf or allOf, and a client that cannot register one tool
+// loses the whole tool list.
+describe('tool input schemas', () => {
+  it.each(CAT21_MCP_TOOLS.map(tool => [tool.name, tool.inputSchema] as const))(
+    '%s has a plain object schema at the top level',
+    (_name, schema) => {
+      expect(schema.type).toBe('object');
+      expect(Object.keys(schema).filter(key => ['oneOf', 'anyOf', 'allOf'].includes(key))).toEqual(
+        []
+      );
+    }
+  );
 });

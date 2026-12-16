@@ -1,15 +1,15 @@
 /**
- * Types + constants for the wallet's CAT-21 Bazaar client (Path 2,
+ * Types + constants for the wallet's CAT-21 Orderbook client (Path 2,
  * in-wallet sell flow).
  *
- * The Bazaar is the cat orderbook served by cat21-indexer at
- * backend2.cat21.space. The wallet publishes listings the same way
+ * The orderbook is served by cat21-indexer at
+ * backend2.cat21.space. The wallet publishes asks the same way
  * cat21.space does, so wallet-originated and site-originated asks
  * are indistinguishable on the orderbook:
  *
  *   - Auth: session-token headers, from a BIP-322 signature (ordinals /
  *     taproot key) over the SDK's canonical session message. One
- *     signature authorises mutations for up to 24 h; no per-listing
+ *     signature authorises mutations for up to 24 h; no per-ask
  *     signature (the backend re-verifies ownership against cat21-ord
  *     on every POST and assigns `signedAt` server-side).
  *   - Transport: plain HTTPS JSON. The extension bypasses CORS via
@@ -18,21 +18,21 @@
  *     does not apply to us.
  *
  * Mirrors (do not drift):
- *   - DTO: cat21-indexer backend/src/modules/listings/create-listing.dto.ts
+ *   - DTO: cat21-indexer backend/src/modules/asks/create-ask.dto.ts
  *   - Guard: cat21-indexer backend/src/modules/shared/cat21-session.guard.ts
- *   - Site client: cat21-indexer frontend/src/app/shared/cat21-listing.service.ts
+ *   - Site client: cat21-indexer frontend/src/app/shared/cat21-ask.service.ts
  */
 
-/** The Bazaar backend. Same instance cat21.space talks to. */
-export const CAT21_BAZAAR_BASE_URL = 'https://backend2.cat21.space';
+/** The orderbook backend. Same instance cat21.space talks to. */
+export const CAT21_ORDERBOOK_BASE_URL = 'https://backend2.cat21.space';
 
 /**
- * POST /api/v1/listings request body, field-for-field mirror of the
- * backend's CreateListingDto. The backend cross-checks every claim
+ * POST /api/v1/asks request body, field-for-field mirror of the
+ * backend's CreateAskDto. The backend cross-checks every claim
  * against cat21-ord (current owner, live cats bundle, outpoint), so
  * a stale or dishonest body is rejected, never trusted.
  */
-export interface Cat21BazaarCreateListingRequest {
+export interface Cat21OrderbookCreateAskRequest {
   /** Headline cat number; must be a member of `cats`. */
   catNumber: number;
   /** Every cat number on the UTXO, ascending. Backend re-derives + rejects drift. */
@@ -61,7 +61,7 @@ export interface Cat21BazaarCreateListingRequest {
  *
  * Mirrors: cat21-indexer backend/src/modules/bids/dto/create-bid.dto.ts.
  */
-export interface Cat21BazaarCreateBidRequest {
+export interface Cat21OrderbookCreateBidRequest {
   /** Bitcoin network the bid targets. Must match the backend deployment. */
   network: 'mainnet' | 'testnet3' | 'testnet4' | 'signet' | 'regtest';
   /** Cat UTXO txid the PSBT input 0 targets. Lowercase 64-hex. */
@@ -80,7 +80,7 @@ export interface Cat21BazaarCreateBidRequest {
   buyerPaymentAddress: string;
   /** Seller's payout address (output 1); baked into the signed PSBT. */
   sellerPaymentAddress: string;
-  /** Buyer's half-signed buy-offer PSBT, base64. Input 0 unsigned (seller signs). */
+  /** Buyer's half-signed bid PSBT, base64. Input 0 unsigned (seller signs). */
   psbtBase64: string;
 }
 
@@ -88,14 +88,14 @@ export interface Cat21BazaarCreateBidRequest {
  * Bid-mutation error taxonomy. The bid POST is session-guarded (a
  * BIP-322 session token proving control of the buyer's ordinals
  * address), so a 401 maps to `session-rejected`, the same as the
- * session-guarded listing DELETE. Superset of the backend's bid
+ * session-guarded ask DELETE. Superset of the backend's bid
  * rejection codes plus transport failures. UI copy maps from these.
  */
-export type Cat21BazaarBidErrorCode =
+export type Cat21OrderbookBidErrorCode =
   /** Backend PSBT / bundle / price cross-check failures (400-class codes). */
   | 'network-mismatch'
   | 'headline-not-in-bundle'
-  | 'bid-below-marketplace-floor'
+  | 'bid-below-orderbook-floor'
   | 'psbt-malformed'
   | 'psbt-shape-invalid'
   | 'psbt-input0-mismatch'
@@ -115,8 +115,8 @@ export type Cat21BazaarBidErrorCode =
   /** Fetch failed / backend unreachable. */
   | 'network-error';
 
-export interface Cat21BazaarBidError {
-  code: Cat21BazaarBidErrorCode;
+export interface Cat21OrderbookBidError {
+  code: Cat21OrderbookBidErrorCode;
   /** Human-readable detail for logs; UI renders from `code`. */
   detail?: string;
 }
@@ -141,11 +141,11 @@ export interface CachedCat21Session {
 }
 
 /**
- * Client-side error taxonomy for Bazaar mutations. Superset of the
+ * Client-side error taxonomy for Orderbook mutations. Superset of the
  * backend's rejection codes plus transport-level failures. UI copy
  * maps from these; never from raw HTTP statuses.
  */
-export type Cat21BazaarErrorCode =
+export type Cat21OrderbookErrorCode =
   /** 401: session token rejected; cache is cleared, caller may retry once. */
   | 'session-rejected'
   /** Backend ownership/bundle cross-check failed (422-class codes). */
@@ -161,25 +161,29 @@ export type Cat21BazaarErrorCode =
   /** Fetch failed / backend unreachable. */
   | 'network-error';
 
-export interface Cat21BazaarError {
-  code: Cat21BazaarErrorCode;
+export interface Cat21OrderbookError {
+  code: Cat21OrderbookErrorCode;
   /** Human-readable detail for logs; UI renders from `code`. */
   detail?: string;
 }
 
-/** A listing the Bazaar did not take, carrying its mapped error. */
-export class Cat21ListingPublishError extends Error {
-  constructor(readonly bazaarError: Cat21BazaarError) {
-    super(bazaarError.detail ? `${bazaarError.code}: ${bazaarError.detail}` : bazaarError.code);
-    this.name = 'Cat21ListingPublishError';
+/** An ask the orderbook did not take, carrying its mapped error. */
+export class Cat21AskPublishError extends Error {
+  constructor(readonly orderbookError: Cat21OrderbookError) {
+    super(
+      orderbookError.detail
+        ? `${orderbookError.code}: ${orderbookError.detail}`
+        : orderbookError.code
+    );
+    this.name = 'Cat21AskPublishError';
   }
 }
 
 /**
- * State machine for the publish flow surfaced in the create-offer
+ * State machine for the publish flow surfaced in the create-ask
  * confirm UI. Mirrors cat21.space's sell-modal states.
  */
-export type Cat21BazaarPublishState =
+export type Cat21OrderbookPublishState =
   | { step: 'idle' }
   /** Resolving outpoint + cats bundle from cat21-ord. */
   | { step: 'resolving' }
@@ -188,4 +192,4 @@ export type Cat21BazaarPublishState =
   /** POST in flight. */
   | { step: 'posting' }
   | { step: 'success'; catNumber: number }
-  | { step: 'error'; error: Cat21BazaarError };
+  | { step: 'error'; error: Cat21OrderbookError };

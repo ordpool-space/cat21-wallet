@@ -29,7 +29,7 @@ describe('preset limits', () => {
 describe('limits on the signing side', () => {
   it.todo('books a spend atomically and persistently before the broadcast');
   it.todo('counts a result-unknown as spent');
-  it.todo('refuses a create_offer below floorPriceSatsPerCat');
+  it.todo('refuses a create_ask below floorPriceSatsPerCat');
 });
 
 describe('stop and log', () => {

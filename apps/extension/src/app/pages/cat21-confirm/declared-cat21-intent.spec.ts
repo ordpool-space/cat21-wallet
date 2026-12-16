@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import type { Cat21ActionKind } from '@background/cat21/popup-bridge';
 import type {
-  Cat21AcceptOfferIntent,
-  Cat21BuyIntent,
-  Cat21CreateOfferIntent,
+  Cat21AcceptBidIntent,
+  Cat21CreateAskIntent,
   Cat21Intent,
   Cat21MintIntent,
+  Cat21PlaceBidIntent,
   Cat21TransferIntent,
 } from '@background/cat21/types';
 
@@ -25,20 +25,20 @@ const ADDR = 'bc1qtest';
 
 const mint: Cat21MintIntent = { recipient: ADDR, feeRate: 5 };
 const transfer: Cat21TransferIntent = { catId: CAT_ID, recipient: ADDR, feeRate: 5 };
-const createOffer: Cat21CreateOfferIntent = {
+const createAsk: Cat21CreateAskIntent = {
   catId: CAT_ID,
   expectedInscriptionIds: [CAT_ID],
   priceSats: 10_000,
   paymentAddress: ADDR,
 };
-const acceptOffer: Cat21AcceptOfferIntent = {
-  offerPsbt: 'cHNidP8=',
+const acceptBid: Cat21AcceptBidIntent = {
+  bidPsbt: 'cHNidP8=',
   expectedCatId: CAT_ID,
   expectedInscriptionIds: [CAT_ID],
   expectedPriceSats: 10_000,
   expectedSellerUtxo: { txid: 'fe'.repeat(32), vout: 0 },
 };
-const buy: Cat21BuyIntent = {
+const buy: Cat21PlaceBidIntent = {
   catId: CAT_ID,
   expectedInscriptionIds: [CAT_ID],
   catNumber: 42,
@@ -50,9 +50,9 @@ const buy: Cat21BuyIntent = {
 const SHAPES: [Cat21ActionKind, Cat21Intent][] = [
   ['mint', mint],
   ['transfer', transfer],
-  ['create_offer', createOffer],
-  ['accept_offer', acceptOffer],
-  ['buy', buy],
+  ['create_ask', createAsk],
+  ['accept_bid', acceptBid],
+  ['place_bid', buy],
 ];
 
 describe('declaredCat21Intent', () => {
@@ -82,14 +82,14 @@ describe('declaredCat21Intent', () => {
     recipient: ADDR,
     priceSats: 10_000,
     bidSats: 21_000,
-    offerPsbt: 'cHNidP8=',
+    bidPsbt: 'cHNidP8=',
   } as const;
   const OWN_FIELDS: Record<Cat21ActionKind, readonly (keyof typeof MARKERS)[]> = {
     mint: ['recipient'],
     transfer: ['catId', 'recipient'],
-    create_offer: ['catId', 'priceSats'],
-    accept_offer: ['offerPsbt'],
-    buy: ['catId', 'bidSats'],
+    create_ask: ['catId', 'priceSats'],
+    accept_bid: ['bidPsbt'],
+    place_bid: ['catId', 'bidSats'],
   };
   const disguises = SHAPES.flatMap(([kind, intent]) =>
     (Object.keys(MARKERS) as (keyof typeof MARKERS)[])

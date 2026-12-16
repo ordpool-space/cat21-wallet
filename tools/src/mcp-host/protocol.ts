@@ -16,15 +16,15 @@
  *   - `wallet_status`    : connection, lock, network, agent mode, addresses, spendable sats, limits.
  *   - `list_cats`        : the active account's cats (id, number, outpoint, value).
  *   - `fee_rates`        : the wallet's fast, normal and slow fee rates.
- *   - `bazaar_listings`  : a page of the Bazaar's open listings.
- *   - `bazaar_bids`      : the open bids on the account's own cats, paged.
+ *   - `orderbook_asks`  : a page of the orderbook's open asks.
+ *   - `orderbook_bids`      : the open bids on the account's own cats, paged.
  *   - `cat21_ord_status` : forward the /status response from cat21-ord.
  *   - `cat21_mint`         : mint a new cat with `nLockTime=21`.
  *   - `cat21_transfer`     : transfer an owned cat to a recipient address.
- *   - `cat21_create_offer` : publish a structured sell-listing.
- *   - `cat21_accept_offer` : sign + broadcast an inbound buy-offer PSBT.
- *   - `cat21_accept_bid`   : accept an open Bazaar bid on an own cat.
- *   - `cat21_buy`          : bid on a listed cat (build + sign a buy-offer, post it).
+ *   - `cat21_create_ask` : publish a structured sell-ask.
+ *   - `cat21_accept_bid` : accept a bid on an own cat, from the orderbook
+ *     (catId, bidSats, bidId?) or pasted (bidPsbt + expected fields).
+ *   - `cat21_place_bid`          : bid on a listed cat (build + sign a bid, post it).
  */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -67,8 +67,8 @@ export const CAT21_PROBE_TOOLS = [
   'wallet_status',
   'list_cats',
   'fee_rates',
-  'bazaar_listings',
-  'bazaar_bids',
+  'orderbook_asks',
+  'orderbook_bids',
   'cat21_ord_status',
 ] as const;
 export type Cat21ProbeTool = (typeof CAT21_PROBE_TOOLS)[number];
@@ -175,7 +175,7 @@ const RESULT_UNKNOWN_NOTE =
   'after its retryAfterSeconds is safe.';
 
 /**
- * The names an offer tool takes, ord's repeatable `offer accept --inscription`:
+ * The names a bid tool takes, ord's repeatable `offer accept --inscription`:
  * the seller's coin goes to the buyer with everything on it, so every cat and
  * ord inscription on it is named, the tool's own cat included.
  */
@@ -203,8 +203,8 @@ export const CAT21_MCP_TOOLS = [
     name: 'list_cats',
     description:
       "The wallet's cats: [{ catId, catNumber, outpoint { txid, vout }, valueSats }]. " +
-      'Use a catId with cat21_transfer or cat21_create_offer; cats sharing an outpoint share ' +
-      'a coin, and an offer names them all (expectedInscriptionIds). An answer { error } names ' +
+      'Use a catId with cat21_transfer or cat21_create_ask; cats sharing an outpoint share ' +
+      'a coin, and a bid names them all (expectedInscriptionIds). An answer { error } names ' +
       'the fix.',
     inputSchema: { type: 'object', properties: {} },
   },
@@ -216,10 +216,10 @@ export const CAT21_MCP_TOOLS = [
     inputSchema: { type: 'object', properties: {} },
   },
   {
-    name: 'bazaar_listings',
+    name: 'orderbook_asks',
     description:
-      'Cats for sale on the Bazaar: { items: [{ catId, catNumber, priceSats, ' +
-      'sellerPaymentAddress }], nextPage }. To buy one, call cat21_buy with its catId, ' +
+      'Cats for sale on the orderbook: { items: [{ catId, catNumber, priceSats, ' +
+      'sellerPaymentAddress }], nextPage }. To buy one, call cat21_place_bid with its catId, ' +
       'catNumber, sellerPaymentAddress, a bidSats and expectedInscriptionIds; a refusal ' +
       'naming more on the coin lists them. nextPage null means the last page.',
     inputSchema: {
@@ -228,7 +228,7 @@ export const CAT21_MCP_TOOLS = [
     },
   },
   {
-    name: 'bazaar_bids',
+    name: 'orderbook_bids',
     description:
       "Open bids on the wallet's own cats, 10 cats per page: { items: [{ bidId, catId, " +
       'bidSats, buyerOrdinalsAddress }], nextPage }. nextPage null means the last page. ' +
@@ -289,11 +289,11 @@ export const CAT21_MCP_TOOLS = [
     },
   },
   {
-    name: 'cat21_create_offer',
+    name: 'cat21_create_ask',
     description:
-      'List an owned cat for sale on the CAT-21 Bazaar. The wallet publishes the ' +
-      'listing itself; no tx is broadcast. On success value is { kind: ' +
-      "'listing', listing: { catId, sellerUtxo, priceSats, paymentAddress } }, " +
+      'List an owned cat for sale on the CAT-21 Orderbook. The wallet publishes the ' +
+      'ask itself; no tx is broadcast. On success value is { kind: ' +
+      "'ask', ask: { catId, sellerUtxo, priceSats, paymentAddress } }, " +
       'already published.' +
       RESULT_SHAPE_NOTE +
       RESULT_UNKNOWN_NOTE,
@@ -314,72 +314,63 @@ export const CAT21_MCP_TOOLS = [
     },
   },
   {
-    name: 'cat21_accept_offer',
+    name: 'cat21_accept_bid',
     description:
-      'Sign + broadcast an inbound buy-offer PSBT. The wallet validates the ' +
-      'PSBT against expectedCatId / expectedPriceSats / expectedSellerUtxo, ' +
-      'signs only input 0, and broadcasts. On success value is ' +
-      "{ kind: 'broadcast', txid, channel, catUtxoAssets }." +
+      'Accept a bid (known as an offer in ord) on one of your cats (SELLER side), in one of ' +
+      'two forms. ' +
+      'Orderbook form: name the cat and the amount from orderbook_bids (catId, bidSats, ' +
+      'optional bidId); the wallet finds that bid itself (the earliest when several ' +
+      "buyers bid the same). Pasted form: pass the buyer's PSBT (bidPsbt) with " +
+      'expectedCatId, expectedPriceSats and expectedSellerUtxo. Either way the wallet ' +
+      "checks the buyer PSBT against your cat's coin, the price and your own payment " +
+      "address, signs only your cat's input and broadcasts; the buyer pays the fee. " +
+      "On success value is { kind: 'broadcast', txid, channel, catUtxoAssets }." +
       RESULT_SHAPE_NOTE +
       RESULT_UNKNOWN_NOTE,
     inputSchema: {
       type: 'object',
-      required: [
-        'offerPsbt',
-        'expectedCatId',
-        'expectedPriceSats',
-        'expectedSellerUtxo',
-        'expectedInscriptionIds',
-      ],
+      // The two forms are stated in the description, not as a top-level
+      // oneOf: the Anthropic and OpenAI tool APIs refuse a top-level
+      // oneOf/anyOf/allOf. The relay tells the forms apart by `bidPsbt`.
+      required: ['expectedInscriptionIds'],
       properties: {
-        offerPsbt: { type: 'string', description: 'Hex or base64 PSBT bytes.' },
-        expectedCatId: { type: 'string' },
-        expectedInscriptionIds: EXPECTED_INSCRIPTION_IDS_PROPERTY,
-        expectedPriceSats: { type: 'number' },
+        catId: {
+          type: 'string',
+          description: 'Orderbook form: your cat, <txid>i<index>, from orderbook_bids.',
+        },
+        bidSats: {
+          type: 'number',
+          description: 'Orderbook form: the bid amount in sats, from orderbook_bids.',
+        },
+        bidId: {
+          type: 'string',
+          description:
+            'Orderbook form: the bid id from orderbook_bids; left out, the earliest bid of bidSats.',
+        },
+        bidPsbt: { type: 'string', description: 'Pasted form: hex or base64 PSBT bytes.' },
+        expectedCatId: { type: 'string', description: 'Pasted form: your cat, <txid>i<index>.' },
+        expectedPriceSats: { type: 'number', description: 'Pasted form: the price in sats.' },
         expectedSellerUtxo: {
           type: 'object',
+          description: "Pasted form: your cat's coin.",
           required: ['txid', 'vout'],
           properties: {
             txid: { type: 'string' },
             vout: { type: 'number' },
           },
         },
-        mode: { type: 'string', enum: ['manual', 'autonomous'] },
-      },
-    },
-  },
-  {
-    name: 'cat21_accept_bid',
-    description:
-      'Accept an open Bazaar bid on one of your cats (SELLER side). Name the cat and ' +
-      'the amount from bazaar_bids; the wallet finds that bid itself (the earliest ' +
-      'when several buyers bid the same), checks the buyer PSBT as cat21_accept_offer ' +
-      "does, signs only your cat's input and broadcasts. The cat goes to the buyer, " +
-      'the price to your own payment address, the buyer pays the fee. On success ' +
-      "value is { kind: 'broadcast', txid, channel, catUtxoAssets }." +
-      RESULT_SHAPE_NOTE +
-      RESULT_UNKNOWN_NOTE,
-    inputSchema: {
-      type: 'object',
-      required: ['catId', 'bidSats', 'expectedInscriptionIds'],
-      properties: {
-        catId: { type: 'string', description: 'Your cat, <txid>i<index>, from bazaar_bids.' },
-        bidSats: { type: 'number', description: 'The bid amount in sats, from bazaar_bids.' },
         expectedInscriptionIds: EXPECTED_INSCRIPTION_IDS_PROPERTY,
-        bidId: {
-          type: 'string',
-          description: 'The bid id from bazaar_bids; left out, the earliest bid of bidSats.',
-        },
         mode: { type: 'string', enum: ['manual', 'autonomous'] },
       },
     },
   },
   {
-    name: 'cat21_buy',
+    name: 'cat21_place_bid',
     description:
-      'Bid on a listed cat (BUYER side of the Bazaar). The wallet builds a ' +
-      'buy-offer PSBT, funds it from the buyer wallet, signs only the buyer ' +
-      'inputs (1..N), and POSTs the half-signed PSBT to the Bazaar as a bid. ' +
+      'Bid on a listed cat (BUYER side of the orderbook; ord calls a bid an offer). The ' +
+      'wallet builds a ' +
+      'bid PSBT, funds it from the buyer wallet, signs only the buyer ' +
+      'inputs (1..N), and POSTs the half-signed PSBT to the orderbook as a bid. ' +
       'Does NOT broadcast: the seller accepts + broadcasts. On success value is ' +
       "{ kind: 'bid', catNumber, bidSats, catTxid, catVout, psbtBase64, catUtxoAssets }." +
       RESULT_SHAPE_NOTE +
@@ -398,10 +389,10 @@ export const CAT21_MCP_TOOLS = [
         catId: { type: 'string', description: 'Cat id in <txid>i<index> form.' },
         expectedInscriptionIds: EXPECTED_INSCRIPTION_IDS_PROPERTY,
         catNumber: { type: 'number', description: 'Headline cat number.' },
-        bidSats: { type: 'number', description: 'Net sats offered to the seller.' },
+        bidSats: { type: 'number', description: 'Net sats bid to the seller.' },
         sellerPaymentAddress: {
           type: 'string',
-          description: "Seller's payout address, from the listing / ask link.",
+          description: "Seller's payout address, from the ask or the shared ask link.",
         },
         feeRate: { type: 'number', description: 'Sat/vB.' },
         mode: { type: 'string', enum: ['manual', 'autonomous'] },
@@ -418,10 +409,9 @@ export const CAT21_MCP_TOOLS = [
 export const CAT21_MUTATING_TOOLS = [
   'cat21_mint',
   'cat21_transfer',
-  'cat21_create_offer',
-  'cat21_accept_offer',
+  'cat21_create_ask',
   'cat21_accept_bid',
-  'cat21_buy',
+  'cat21_place_bid',
 ] as const;
 
 export type Cat21MutatingTool = (typeof CAT21_MUTATING_TOOLS)[number];

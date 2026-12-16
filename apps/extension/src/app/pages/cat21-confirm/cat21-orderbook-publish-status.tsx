@@ -4,14 +4,14 @@ import { NBSP } from 'ordpool-sdk/core';
 import { Button } from '@leather.io/ui';
 
 import {
-  Cat21BazaarError,
-  Cat21BazaarPublishState,
-} from '@app/common/cat21-bazaar/cat21-bazaar.types';
+  Cat21OrderbookError,
+  Cat21OrderbookPublishState,
+} from '@app/common/cat21-orderbook/cat21-orderbook.types';
 import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
 
-interface Cat21BazaarPublishStatusProps {
-  state: Exclude<Cat21BazaarPublishState, { step: 'idle' }>;
+interface Cat21OrderbookPublishStatusProps {
+  state: Exclude<Cat21OrderbookPublishState, { step: 'idle' }>;
   /** Dismiss the popup (both success and error offer this). */
   onClose(): void;
 }
@@ -19,14 +19,14 @@ interface Cat21BazaarPublishStatusProps {
 const PROGRESS_COPY: Record<'resolving' | 'signing-session' | 'posting', string> = {
   resolving: 'Reading your cat from the chain…',
   'signing-session': 'Approve the signature to prove you own this cat.',
-  posting: 'Listing on the Bazaar…',
+  posting: 'Listing on the orderbook…',
 };
 
-/** Human-readable line per Bazaar error code, never the raw code. */
-function errorCopy(error: Cat21BazaarError): string {
+/** Human-readable line per Orderbook error code, never the raw code. */
+function errorCopy(error: Cat21OrderbookError): string {
   switch (error.code) {
     case 'session-rejected':
-      return 'The marketplace could not verify your signature. Please try again.';
+      return 'The orderbook could not verify your signature. Please try again.';
     case 'not-current-owner':
       return 'This cat is no longer at your address, so it cannot be listed.';
     case 'cats-bundle-drift':
@@ -34,37 +34,37 @@ function errorCopy(error: Cat21BazaarError): string {
     case 'outpoint-mismatch':
       return 'This cat has moved. Reopen the cat and list it again.';
     case 'cat-not-found':
-      return 'The marketplace could not find this cat. It may not be indexed yet.';
+      return 'The orderbook could not find this cat. It may not be indexed yet.';
     case 'network-mismatch':
-      return 'Network mismatch between the wallet and the marketplace.';
+      return 'Network mismatch between the wallet and the orderbook.';
     case 'rate-limited':
-      return 'Too many listings in a short time. Wait a minute and try again.';
+      return 'Too many asks in a short time. Wait a minute and try again.';
     case 'network-error':
-      return 'Could not reach the Bazaar. Check your connection and try again.';
+      return 'Could not reach the orderbook. Check your connection and try again.';
     case 'rejected':
     default:
-      return 'The marketplace rejected this listing.';
+      return 'The orderbook rejected this ask.';
   }
 }
 
 /**
- * Renders the in-wallet Bazaar publish flow after the createOffer
+ * Renders the in-wallet orderbook publish flow after the createAsk
  * gate has succeeded: a progress line while resolving / signing /
  * posting, then a terminal success or error card. Presentational:
  * the container (`Cat21ConfirmRoute`) owns the state machine and the
  * close navigation.
  */
-export function Cat21BazaarPublishStatus({ state, onClose }: Cat21BazaarPublishStatusProps) {
+export function Cat21OrderbookPublishStatus({ state, onClose }: Cat21OrderbookPublishStatusProps) {
   if (state.step === 'success') {
     return (
       <Content>
         <Flex flexDirection="column" gap="space.04" p="space.05">
-          <styled.h1 textStyle="heading.03">Listed on the Bazaar</styled.h1>
+          <styled.h1 textStyle="heading.03">Listed on the orderbook</styled.h1>
           <styled.p textStyle="body.02" color="ink.text-subdued">
             Cat{NBSP}#{state.catNumber} is now for sale. Anyone can find it on the orderbook and buy
             it at your asking price.
           </styled.p>
-          <Button fullWidth onClick={onClose} data-testid="bazaar-publish-done">
+          <Button fullWidth onClick={onClose} data-testid="orderbook-publish-done">
             Done
           </Button>
         </Flex>
@@ -78,7 +78,7 @@ export function Cat21BazaarPublishStatus({ state, onClose }: Cat21BazaarPublishS
         <Flex flexDirection="column" gap="space.04" p="space.05">
           <styled.h1 textStyle="heading.03">Couldn't list this cat</styled.h1>
           <ErrorLabel>{errorCopy(state.error)}</ErrorLabel>
-          <Button fullWidth onClick={onClose} data-testid="bazaar-publish-error-close">
+          <Button fullWidth onClick={onClose} data-testid="orderbook-publish-error-close">
             Close
           </Button>
         </Flex>
@@ -92,9 +92,9 @@ export function Cat21BazaarPublishStatus({ state, onClose }: Cat21BazaarPublishS
         flexDirection="column"
         gap="space.04"
         p="space.05"
-        data-testid="bazaar-publish-progress"
+        data-testid="orderbook-publish-progress"
       >
-        <styled.h1 textStyle="heading.03">Listing on the Bazaar</styled.h1>
+        <styled.h1 textStyle="heading.03">Listing on the orderbook</styled.h1>
         <styled.p textStyle="body.02" color="ink.text-subdued">
           {PROGRESS_COPY[state.step]}
         </styled.p>

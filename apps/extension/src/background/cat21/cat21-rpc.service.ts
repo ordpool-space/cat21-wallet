@@ -3,13 +3,14 @@ import * as btc from '@scure/btc-signer';
 import {
   type AssetSpendNotPermittedErrorJson,
   type BidCatBundleRefusalReason,
+  type BidCreateSignPort,
   BroadcastNotSentError,
   type BroadcastOutcome,
   BroadcastOutcomeUnknownError,
   type BroadcastPort,
+  Cat21BidValidation,
+  type Cat21BidValidationResult,
   Cat21GateResources,
-  Cat21OfferValidation,
-  type Cat21OfferValidationResult,
   Cat21OperationGateConfig,
   Cat21TransferCatInput,
   type CatUtxoContent,
@@ -17,25 +18,24 @@ import {
   CatUtxoRefusedError,
   type ContentScanPort,
   type CoreFundingUtxo,
-  type CreateOfferArtifact,
+  type CreateBidArtifact,
   type ExecuteFundingOptions,
   type FundingBlockedErrorJson,
   type FundingPinContent,
   type FundingSelectionChangedErrorJson,
   KnownOrdinalWalletType,
   Network,
-  type OfferCreateSignPort,
   type SignPort,
   type UtxoClassification,
   type UtxosPort,
   type WalletAddressTopology,
-  assertSettleMatchesOffer,
+  assertSettleMatchesBid,
   bidCatBundle,
-  // Aliased: the SDK's createOffer is the BUYER-side buy-offer builder
-  // (cat21_buy), distinct from this service's own createOffer (the SELL
-  // listing, cat21_create_offer).
-  createOffer as createBuyOffer,
-  createOfferCounterparties,
+  // The SDK's createBid is the BUYER-side bid builder (cat21_place_bid),
+  // distinct from this service's own createAsk (the seller's ask,
+  // cat21_create_ask).
+  createBid,
+  createBidCounterparties,
   errorMessage,
   executeMint,
   executeTransfer,
@@ -43,13 +43,13 @@ import {
   isFundingBlockedError,
   isFundingSelectionChangedError,
   isOneAddressWallet,
-  readOfferCatUtxo,
+  readBidCatUtxo,
   toScureNetwork,
   validateCat21Operation,
 } from 'ordpool-sdk/core';
 
-import { validateAcceptOffer } from './builders/accept-offer-validator';
-import { buildListing } from './builders/listing-builder';
+import { validateAcceptBid } from './builders/accept-bid-validator';
+import { buildAsk } from './builders/ask-builder';
 import {
   AgentModeFlag,
   Cat21Transport,
@@ -57,12 +57,12 @@ import {
   resolveSigningMode,
 } from './mode-resolver';
 import type {
-  Cat21AcceptOfferIntent,
+  Cat21AcceptBidIntent,
   Cat21BroadcastNotSent,
-  Cat21BuyIntent,
-  Cat21CreateOfferIntent,
+  Cat21CreateAskIntent,
   Cat21Intent,
   Cat21MintIntent,
+  Cat21PlaceBidIntent,
   Cat21ResolvedActionFacts,
   Cat21RpcDenyReason,
   Cat21RpcResult,
@@ -104,17 +104,17 @@ export interface Cat21AccountContext {
    */
   paymentPublicKey?: string;
   /**
-   * The account's ordinals (taproot) address. On `cat21_buy` the cat
-   * lands here (buy-offer output 0) per ordinal theory, and it's the
-   * buyer identity the Bazaar keys the bid on. Optional because mint /
-   * offer flows never need it; `buy`/`transfer` fail closed with a typed
+   * The account's ordinals (taproot) address. On `cat21_place_bid` the cat
+   * lands here (bid output 0) per ordinal theory, and it's the
+   * buyer identity the orderbook keys the bid on. Optional because mint /
+   * bid flows never need it; `buy`/`transfer` fail closed with a typed
    * reason when it's absent.
    */
   ordinalsAddress?: string;
   /**
    * The account's ordinals public key, hex (33-byte compressed; the SDK
    * x-only-normalises it for taproot). Needed for `transfer` (the cat
-   * input 0 lives at the ordinals address) and `accept_offer` (the
+   * input 0 lives at the ordinals address) and `accept_bid` (the
    * seller signs input 0). Optional for the same reason as above.
    */
   ordinalsPublicKey?: string;
@@ -128,7 +128,7 @@ export interface Cat21AccountContext {
    * operation kind with `operation-kind-not-allowed`. Empty or
    * unset = permissive (default).
    */
-  allowedOperations?: readonly ('mint' | 'transfer' | 'create_offer' | 'accept_offer' | 'buy')[];
+  allowedOperations?: readonly ('mint' | 'transfer' | 'create_ask' | 'accept_bid' | 'place_bid')[];
 }
 
 /**
@@ -159,7 +159,7 @@ export interface Cat21RpcDeps {
    * The per-account cap gate. `resolved` carries what the service resolved
    * and the intent does not (`Cat21ResolvedActionFacts`): transfer's real
    * spend (the resolved cat UTXO value), and the counterparties of
-   * accept-offer and buy as the SDK names them.
+   * accept-bid and buy as the SDK names them.
    */
   evaluateAgentPolicy(
     intent: Cat21Intent,
@@ -209,7 +209,7 @@ export interface Cat21RpcDeps {
    * (Both flows are CAT-21 mints, `lockTime=21` set by their builder,
    * so SIGHASH_ALL on every input also locks the marker in.)
    *
-   * Pass `[0]` for accept-offer: the PSBT comes from a buyer, the
+   * Pass `[0]` for accept-bid: the PSBT comes from a buyer, the
    * seller's key must touch ONLY the cat-bearing input at index 0.
    * Whatever lockTime the buyer set is committed to by the seller's
    * signature too; that's by design; per the policy in HARD RULE #1,
@@ -221,32 +221,32 @@ export interface Cat21RpcDeps {
     inputIndexes: 'all' | number[]
   ): Promise<SignedTx>;
   /**
-   * Manual-mode listing publish: opens a "Publish listing for cat X?"
+   * Manual-mode ask publish: opens a "Publish ask for cat X?"
    * popup, awaits the user click. Resolves on confirm, rejects on cancel.
    * Autonomous mode skips this callback entirely.
    */
-  confirmListingPublication(intent: Cat21CreateOfferIntent): Promise<void>;
+  confirmAskPublication(intent: Cat21CreateAskIntent): Promise<void>;
   /**
-   * Delegate into the SDK's `validateCat21BuyOfferPsbt`. Wired by the
+   * Delegate into the SDK's `validateCat21BidPsbt`. Wired by the
    * dispatcher at startup; tests stub it. Returning a typed validation
    * result keeps the service untyped against ordpool-sdk's exports.
    * Per HARD RULE #1 we accept any inbound lockTime; the validator only
    * checks the price + payment-address + sighash invariants, never
    * locktime.
    */
-  validateBuyOfferPsbt(args: {
+  validateBidPsbt(args: {
     psbt: Uint8Array;
     expectedSellerUtxo: { txid: string; vout: number };
     floorPriceSats: number;
     expectedSellerPaymentAddress: string;
     network: 'mainnet' | 'testnet' | 'regtest';
-  }): Cat21OfferValidation;
+  }): Cat21BidValidation;
   /**
    * Autonomous-mode signer: signs without prompting.
    *
    * Same `inputIndexes` semantics as `signWithConfirmation`: `'all'`
    * for wallet-built CAT-21 mint txs (mint, transfer); `[0]` for
-   * accept-offer where the PSBT was buyer-built. `purpose` says what the
+   * accept-bid where the PSBT was buyer-built. `purpose` says what the
    * signature may do with a cat, derived by this service from the intent and
    * what it resolved (`SignPurpose`): mint moves none, transfer moves the
    * resolved cat coin to the intent's recipient, accept sells the seller's
@@ -258,20 +258,20 @@ export interface Cat21RpcDeps {
     purpose: SignPurpose
   ): Promise<SignedTx>;
   /**
-   * Buy-offer signer. Signs ONLY the buyer's funding inputs
+   * Bid signer. Signs ONLY the buyer's funding inputs
    * (`inputIndexes` = 1..N) with SIGHASH_ALL and returns the
    * HALF-signed PSBT bytes. Does NOT finalize: input 0 (the seller's
    * cat) stays unsigned for the seller to sign at accept time. Never
    * broadcasts; the artifact is a bid, not a chain tx.
    *
    * Distinct from `signWithConfirmation` / `signSilently`, which
-   * finalize + return a broadcastable `{ hex, weight }`. A buy-offer
+   * finalize + return a broadcastable `{ hex, weight }`. A bid
    * PSBT can't be finalized (input 0 is unsigned), so buy needs its
    * own no-finalize signer. Both Path 2 (popup consent) and Path 3
    * (autonomous) use this same dep; the mode gate already ran in the
    * pipeline.
    */
-  signBuyOfferInputs(psbt: Uint8Array, inputIndexes: number[]): Promise<Uint8Array>;
+  signBidInputs(psbt: Uint8Array, inputIndexes: number[]): Promise<Uint8Array>;
   /**
    * Broadcast dispatcher, one-to-one with the core's `BroadcastPort`
    * (finalized-tx hex in, `{txid, channel}` out). The wiring sends it to
@@ -279,26 +279,26 @@ export interface Cat21RpcDeps {
    */
   broadcast(signedTxHex: string): Promise<BroadcastResult>;
   /**
-   * Posts a buyer-signed buy-offer PSBT to the CAT-21 Bazaar as a bid.
+   * Posts a buyer-signed bid PSBT to the CAT-21 Orderbook as a bid.
    * The buyer's SIGHASH_ALL signatures on inputs 1..N authenticate the
    * bid's spend; the POST itself is session-guarded by a BIP-322 token
    * proving control of the buyer's ordinals address (the bid upsert key),
-   * so a rival cannot overwrite it. Wired to the Bazaar client; tests stub
-   * it. Throws on rejection (mapped Bazaar error).
+   * so a rival cannot overwrite it. Wired to the orderbook client; tests stub
+   * it. Throws on rejection (mapped Orderbook error).
    */
   postBid(args: Cat21PostBidArgs): Promise<void>;
   /**
-   * Publishes a listing to the CAT-21 Bazaar under a session token that
+   * Publishes an ask to the CAT-21 Orderbook under a session token that
    * proves control of the seller's ordinals address. The service calls it for
-   * `cat21_create_offer` over MCP, after the ownership and cat-unit checks;
-   * the sell form publishes through the same pipeline (`listingPublisher`)
-   * with its own progress screen. Throws when the Bazaar does not take it.
+   * `cat21_create_ask` over MCP, after the ownership and cat-unit checks;
+   * the sell form publishes through the same pipeline (`askPublisher`)
+   * with its own progress screen. Throws when the orderbook does not take it.
    */
-  publishListing(args: Cat21PublishListingArgs): Promise<void>;
+  publishAsk(args: Cat21PublishAskArgs): Promise<void>;
 }
 
-/** Arguments the service hands `publishListing`. */
-interface Cat21PublishListingArgs {
+/** Arguments the service hands `publishAsk`. */
+interface Cat21PublishAskArgs {
   network: 'mainnet' | 'testnet' | 'regtest';
   catId: string;
   sellerUtxo: { txid: string; vout: number };
@@ -308,7 +308,7 @@ interface Cat21PublishListingArgs {
 }
 
 /**
- * Arguments the service hands `postBid`. Field-for-field the Bazaar
+ * Arguments the service hands `postBid`. Field-for-field the orderbook
  * bid DTO minus the network-string ↔ enum translation the client does.
  * Internal to the `Cat21RpcDeps.postBid` signature: the popup wiring
  * infers the shape from the interface, so it isn't exported.
@@ -321,13 +321,13 @@ interface Cat21PostBidArgs {
   cats: number[];
   headlineCatNumber: number;
   bidSats: number;
-  /** Where the cat lands (buy-offer output 0): the buyer's ordinals address. */
+  /** Where the cat lands (bid output 0): the buyer's ordinals address. */
   buyerOrdinalsAddress: string;
   /** Where buyer change lands (output 2): the buyer's payment address. */
   buyerPaymentAddress: string;
-  /** Where the sale proceeds land (output 1), from the listing/permalink. */
+  /** Where the sale proceeds land (output 1), from the ask/permalink. */
   sellerPaymentAddress: string;
-  /** The buyer-signed buy-offer PSBT, base64. */
+  /** The buyer-signed bid PSBT, base64. */
   psbtBase64: string;
 }
 
@@ -356,12 +356,12 @@ interface Cat21PostBidArgs {
  * port object; the service does NOT trust the caller to declare it.
  */
 /**
- * What an accepted offer pays the seller, as `acceptOffer` validates it: the
+ * What an accepted bid pays the seller, as `acceptBid` validates it: the
  * price, and the value of the seller's input, the coin the cat sits on, which
  * output 1 pays back with the price (`buildProceedsLedger` takes both).
  */
-export type AcceptOfferProceeds = Pick<
-  Cat21OfferValidationResult,
+export type AcceptBidProceeds = Pick<
+  Cat21BidValidationResult,
   'pricePaidSats' | 'sellerInputValueSats'
 >;
 
@@ -428,15 +428,15 @@ export class Cat21RpcService {
   }
 
   /**
-   * Buy-offer signer: signs ONLY the buyer's funding inputs (1..N)
+   * Bid signer: signs ONLY the buyer's funding inputs (1..N)
    * without finalizing: input 0 (the seller's cat) stays unsigned for
-   * the seller. Used by the core's `createOffer` (the `cat21_buy` path).
+   * the seller. Used by the core's `createBid` (the `cat21_place_bid` path).
    */
-  private offerCreateSignPort(): OfferCreateSignPort {
+  private bidCreateSignPort(): BidCreateSignPort {
     return {
       signBuyerInputs: async (psbt, buyerInputIndexes) => {
         try {
-          return await this.deps.signBuyOfferInputs(psbt, buyerInputIndexes);
+          return await this.deps.signBidInputs(psbt, buyerInputIndexes);
         } catch (err) {
           throw new SignError(errorDetail(err));
         }
@@ -619,30 +619,30 @@ export class Cat21RpcService {
   }
 
   /**
-   * `cat21_create_offer` lists an owned cat for sale. Does NOT broadcast a
+   * `cat21_create_ask` lists an owned cat for sale. Does NOT broadcast a
    * Bitcoin transaction. Pipeline:
    *
-   *   1. validateCat21Operation({ kind: 'create_offer', intent })
+   *   1. validateCat21Operation({ kind: 'create_ask', intent })
    *   2. resolveSigningMode(...)
    *   3. resolveCatUtxo(catId): proves wallet owns the cat
-   *   4. readOfferCatUtxo(cat UTXO, expectedInscriptionIds): ord's accept
-   *      rule with the names the listing gives, so a coin an accept would
+   *   4. readBidCatUtxo(cat UTXO, expectedInscriptionIds): ord's accept
+   *      rule with the names the ask gives, so a coin an accept would
    *      refuse is never listed (`cat-utxo-refused`)
-   *   5. confirmListingPublication(intent): manual mode only
-   *   6. buildListing({ intent, sellerUtxo })
-   *   7. over MCP: publishListing(listing) to the Bazaar, under a session for
+   *   5. confirmAskPublication(intent): manual mode only
+   *   6. buildAsk({ intent, sellerUtxo })
+   *   7. over MCP: publishAsk(ask) to the orderbook, under a session for
    *      the account's ordinals address (the sell form publishes after this
    *      returns, showing each step)
-   *   8. Return `{ ok: true, value: { kind: 'listing', listing: { ... } } }`.
+   *   8. Return `{ ok: true, value: { kind: 'ask', ask: { ... } } }`.
    *
-   * No PSBT, no broadcast. Buyers later construct a buy-offer PSBT the
-   * seller signs and broadcasts via cat21_accept_offer.
+   * No PSBT, no broadcast. Buyers later construct a bid PSBT the
+   * seller signs and broadcasts via cat21_accept_bid.
    */
-  async createOffer(
-    intent: Cat21CreateOfferIntent,
+  async createAsk(
+    intent: Cat21CreateAskIntent,
     transport: Cat21Transport
   ): Promise<Cat21RpcResult> {
-    const opened = this.openPipeline({ kind: 'create_offer', intent }, transport);
+    const opened = this.openPipeline({ kind: 'create_ask', intent }, transport);
     if ('result' in opened) return opened.result;
     const { mode, accountCtx, resources } = opened;
 
@@ -653,13 +653,13 @@ export class Cat21RpcService {
       return denied('intent-invariant-violated', `cat-utxo-resolve-failed: ${errorDetail(err)}`);
     }
 
-    // A listing offers the coin an accept will hand over, so it passes the
-    // rule the accept applies (`readOfferCatUtxo` with the names, ord's
+    // An ask offers the coin an accept will hand over, so it passes the
+    // rule the accept applies (`readBidCatUtxo` with the names, ord's
     // `offer accept`): every cat and ord inscription on the coin is named, no
     // runes, nothing away from the coin's first sat. A coin the accept would
-    // refuse is refused now, before the listing is published.
+    // refuse is refused now, before the ask is published.
     try {
-      await readOfferCatUtxo(
+      await readBidCatUtxo(
         {
           expectedSellerUtxo: { txid: catUtxo.txid, vout: catUtxo.vout },
           expectedInscriptionIds: resources.expectedInscriptionIds,
@@ -679,81 +679,81 @@ export class Cat21RpcService {
         'no-ordinals-address: active account has no taproot address to list under'
       );
     }
-    // A listing pays the account's own payment address: one published with
-    // another payout would draw bids this wallet never accepts (acceptOffer
+    // An ask pays the account's own payment address: one published with
+    // another payout would draw bids this wallet never accepts (acceptBid
     // pays only its own address), so it could never be settled from here.
     if (intent.paymentAddress !== accountCtx.paymentAddress) {
       return denied(
         'intent-invariant-violated',
-        "listing-payment-address-not-own: a listing pays the account's own payment address"
+        "ask-payment-address-not-own: an ask pays the account's own payment address"
       );
     }
 
     if (mode === 'manual') {
       try {
-        await this.deps.confirmListingPublication(intent);
+        await this.deps.confirmAskPublication(intent);
       } catch (err) {
-        return denied('broadcast-failed', `listing-cancelled: ${errorDetail(err)}`);
+        return denied('broadcast-failed', `ask-cancelled: ${errorDetail(err)}`);
       }
     }
 
-    const listing = buildListing({
+    const ask = buildAsk({
       intent,
       sellerUtxo: { txid: catUtxo.txid, vout: catUtxo.vout },
     });
 
-    // Over MCP the wallet publishes the listing itself, signing the Bazaar
+    // Over MCP the wallet publishes the ask itself, signing the orderbook
     // session over its own fixed message; the agent supplies no text to sign.
     // The sell form publishes after this returns, showing each step.
     if (transport === 'mcp-nmh' && ordinalsAddress) {
       try {
-        await this.deps.publishListing({
+        await this.deps.publishAsk({
           network: accountCtx.network,
-          catId: listing.catId,
-          sellerUtxo: listing.sellerUtxo,
-          priceSats: listing.priceSats,
-          paymentAddress: listing.paymentAddress,
+          catId: ask.catId,
+          sellerUtxo: ask.sellerUtxo,
+          priceSats: ask.priceSats,
+          paymentAddress: ask.paymentAddress,
           ordinalsAddress,
         });
       } catch (err) {
-        return denied('broadcast-failed', `listing-publish-failed: ${errorDetail(err)}`);
+        return denied('broadcast-failed', `ask-publish-failed: ${errorDetail(err)}`);
       }
     }
 
-    return { ok: true, value: { kind: 'listing', listing } };
+    return { ok: true, value: { kind: 'ask', ask } };
   }
 
   /**
-   * `cat21_accept_offer`: the wallet receives a buy-offer PSBT from a buyer,
+   * `cat21_accept_bid`: the wallet receives a bid PSBT from a buyer,
    * validates it against the seller's expected deal (`expectedCatId`,
    * `expectedPriceSats`, `expectedSellerUtxo`), signs input 0 (the
    * seller's cat input) with SIGHASH_ALL, and broadcasts.
    *
-   * DELIBERATELY NOT migrated to the SDK core's `acceptOffer` (unlike
-   * mint / transfer / buy). The core's `acceptOffer` signs via the SDK's
+   * DELIBERATELY NOT migrated to the SDK core's `acceptBid` (unlike
+   * mint / transfer / buy). The core's `acceptBid` signs via the SDK's
    * cat21wallet signer, which calls `window.Cat21Provider`, the
    * dapp-injected provider, absent in the extension background where this
-   * service runs. accept-offer also has NO coin selection (the buyer
-   * already funded the offer), so it gains nothing from the core's
+   * service runs. accept-bid also has NO coin selection (the buyer
+   * already funded the bid), so it gains nothing from the core's
    * content-checked selection. It keeps keychain signing here on purpose;
    * see CLAUDE.md HARD RULE #10.
    */
-  async acceptOffer(
-    intent: Cat21AcceptOfferIntent,
+  async acceptBid(
+    intent: Cat21AcceptBidIntent,
     transport: Cat21Transport
   ): Promise<Cat21RpcResult> {
-    // Gate, then validate the offer, then the policy: the allowlist checks the
+    // Gate, then validate the bid, then the policy: the allowlist checks the
     // buyers, and only the validated PSBT names them (`buyerAddresses`).
-    const gated = this.gatePipeline({ kind: 'accept_offer', intent });
+    const gated = this.gatePipeline({ kind: 'accept_bid', intent });
     if ('result' in gated) return gated.result;
     const { accountCtx } = gated;
-    const psbtBytes = gated.resources.offerPsbtBytes;
+    const psbtBytes = gated.resources.bidPsbtBytes;
 
     // Re-confirm wallet ownership of the cat. Catches three attacks
     // the SDK validator (input 0 == expectedSellerUtxo) cannot:
-    //   1. Stale listings: seller transferred the cat between publishing
-    //      the listing and signing acceptance; UTXO is now somewhere else.
-    //   2. Wrong-cat listings: seller named cat #42 in the intent but
+    //   1. Stale asks: seller transferred the cat between publishing
+    //      the ask and signing acceptance; UTXO is now somewhere else.
+    //   2. Wrong-cat asks: seller named cat #42 in the intent but
     //      the UTXO at expectedSellerUtxo actually holds cat #7.
     //   3. cat21-ord disagreeing with the seller's expectation.
     // The SDK validator pins INBOUND ↔ INTENT; this check pins
@@ -769,32 +769,32 @@ export class Cat21RpcService {
       catUtxo.vout !== intent.expectedSellerUtxo.vout
     ) {
       return denied(
-        'inbound-offer-mismatch',
+        'inbound-bid-mismatch',
         `expectedSellerUtxo ${intent.expectedSellerUtxo.txid}:${intent.expectedSellerUtxo.vout} disagrees with on-chain cat location ${catUtxo.txid}:${catUtxo.vout}`
       );
     }
 
-    const validation = validateAcceptOffer(
+    const validation = validateAcceptBid(
       {
         intent,
         psbtBytes,
         expectedSellerPaymentAddress: accountCtx.paymentAddress,
         network: accountCtx.network,
       },
-      this.deps.validateBuyOfferPsbt
+      this.deps.validateBidPsbt
     );
     if (!validation.ok) {
-      return denied('inbound-offer-mismatch', `${validation.reason}: ${validation.detail ?? ''}`);
+      return denied('inbound-bid-mismatch', `${validation.reason}: ${validation.detail ?? ''}`);
     }
 
     // What the seller hands over: every cat and ord inscription on the coin,
-    // each named in the intent (ord's `offer accept` rule, `readOfferCatUtxo`
+    // each named in the intent (ord's `offer accept` rule, `readBidCatUtxo`
     // with the names). Anything unnamed, a named one not on the coin, runes,
     // an item away from the coin's first sat or unknown content refuses
     // before any dialog or signature.
-    let catUtxoContent: Awaited<ReturnType<typeof readOfferCatUtxo>>;
+    let catUtxoContent: Awaited<ReturnType<typeof readBidCatUtxo>>;
     try {
-      catUtxoContent = await readOfferCatUtxo(
+      catUtxoContent = await readBidCatUtxo(
         {
           expectedSellerUtxo: intent.expectedSellerUtxo,
           expectedInscriptionIds: gated.resources.expectedInscriptionIds,
@@ -811,7 +811,7 @@ export class Cat21RpcService {
     if ('result' in opened) return opened.result;
     const { mode } = opened;
 
-    // Accepting a buy-offer is a RECEIVE: the seller gives up the cat and the
+    // Accepting a bid is a RECEIVE: the seller gives up the cat and the
     // buyer's inputs pay the fee, so the seller's BTC outflow is zero, and the
     // signer's booking (own inputs minus what returns to the payment address)
     // books nothing for it. A day of selling cannot burn the spend budget.
@@ -833,27 +833,27 @@ export class Cat21RpcService {
   }
 
   /**
-   * `cat21_buy`: the BUYER side of the Bazaar. The wallet builds a
-   * buy-offer PSBT for a listed cat, funds it from the buyer's own
+   * `cat21_place_bid`: the BUYER side of the orderbook. The wallet builds a
+   * bid PSBT for a listed cat, funds it from the buyer's own
    * UTXOs, signs ONLY the buyer inputs (1..N; input 0 is the seller's
-   * cat, left unsigned), and POSTs the half-signed PSBT to the Bazaar
+   * cat, left unsigned), and POSTs the half-signed PSBT to the orderbook
    * as a bid. It does NOT broadcast; the seller accepts + broadcasts.
    *
-   *   1. validateCat21Operation({ kind: 'buy', intent })
+   *   1. validateCat21Operation({ kind: 'place_bid', intent })
    *   2. resolveCatUtxo(catId): the seller's cat UTXO on-chain (value
    *      PRESERVED from cat21-ord + scriptPubKey)
    *   3. resolveSigningMode(...), the policy gate checking the seller's
-   *      payment address and the cat's address (createOfferCounterparties)
-   *   4. createBuyOffer(...) via the SDK core: content-checked buyer
-   *      funding selection, two-pass fee, buy-offer PSBT, and buyer-input
+   *      payment address and the cat's address (createBidCounterparties)
+   *   4. createBid(...) via the SDK core: content-checked buyer
+   *      funding selection, two-pass fee, bid PSBT, and buyer-input
    *      signing (SIGHASH_ALL on inputs 1..N; input 0 stays for the
    *      seller). No broadcast; the artifact is a bid.
    *   5. postBid(...): SIGHASH_ALL sigs auth the spend; the POST is
    *      session-guarded (BIP-322 token = the buyer's ordinals address)
    *   6. Return `{ kind: 'bid', ... }`.
    */
-  async buy(
-    intent: Cat21BuyIntent,
+  async placeBid(
+    intent: Cat21PlaceBidIntent,
     transport: Cat21Transport,
     /**
      * The buyer coin the manual pre-approve preview showed; same contract as
@@ -862,14 +862,14 @@ export class Cat21RpcService {
      */
     selectedFundingUtxo?: FundingPinCoin | null
   ): Promise<Cat21RpcResult> {
-    const gated = this.gatePipeline({ kind: 'buy', intent });
+    const gated = this.gatePipeline({ kind: 'place_bid', intent });
     if ('result' in gated) return gated.result;
 
     // The seller's cat UTXO, resolved on-chain by cat21-ord (current
     // location + the seller's scriptPubKey; this is NOT our own cat).
     // That resolver is authoritative for where the cat lives right now,
     // so there's no separate "expected outpoint" to cross-check against
-    // (unlike acceptOffer, where the seller declares expectedSellerUtxo).
+    // (unlike acceptBid, where the seller declares expectedSellerUtxo).
     // Resolved before the policy gate, which checks the address the cat
     // sits at as a counterparty. The gate's `resources` (parsed catId →
     // mint txid) is unused: a moved cat's current UTXO differs from its
@@ -882,7 +882,7 @@ export class Cat21RpcService {
     }
 
     const opened = this.resolvePipelineMode(gated, intent, transport, {
-      counterpartyAddresses: createOfferCounterparties({
+      counterpartyAddresses: createBidCounterparties({
         sellerPaymentAddress: intent.sellerPaymentAddress,
         targetCatScriptPubKey: sellerCatUtxo.scriptPubKey,
         network: walletNetworkToSdkNetwork(gated.accountCtx.network),
@@ -909,11 +909,11 @@ export class Cat21RpcService {
     // Everything the bid can be refused for on the seller's coin is checked
     // before the buyer signs, because signing books the spend: ord's offer
     // rule with the bid's names first (as the core applies it), then the
-    // bundle the Bazaar needs (every cat on the coin in `cats`, the headline
+    // bundle the orderbook needs (every cat on the coin in `cats`, the headline
     // among them). A refusal here books nothing.
     let sellerCoin: CatUtxoContent;
     try {
-      sellerCoin = await readOfferCatUtxo(
+      sellerCoin = await readBidCatUtxo(
         {
           expectedSellerUtxo: { txid: sellerCatUtxo.txid, vout: sellerCatUtxo.vout },
           expectedInscriptionIds: gated.resources.expectedInscriptionIds,
@@ -926,14 +926,14 @@ export class Cat21RpcService {
     const plannedBundle = bidBundleOf(sellerCoin, intent);
     if (!plannedBundle.ok) return plannedBundle.result;
 
-    // The SDK core builds + buyer-signs the offer: content-checked buyer
-    // funding selection, two-pass fee, buy-offer PSBT, and buyer-input
+    // The SDK core builds + buyer-signs the bid: content-checked buyer
+    // funding selection, two-pass fee, bid PSBT, and buyer-input
     // signing (SIGHASH_ALL on inputs 1..N; input 0 stays for the seller).
     // No broadcast: the artifact is a bid.
     const funding = fundingSelection(mode, accountCtx, selectedFundingUtxo);
-    let artifact: CreateOfferArtifact;
+    let artifact: CreateBidArtifact;
     try {
-      artifact = await createBuyOffer(
+      artifact = await createBid(
         {
           walletType: KnownOrdinalWalletType.cat21wallet,
           network: walletNetworkToSdkNetwork(accountCtx.network),
@@ -958,7 +958,7 @@ export class Cat21RpcService {
           utxos: this.utxosPort(),
           scan: this.contentScanPort(),
           catUtxoContent: this.deps.catUtxoContent,
-          signOffer: this.offerCreateSignPort(),
+          signBid: this.bidCreateSignPort(),
         },
         funding.options
       );
@@ -966,7 +966,7 @@ export class Cat21RpcService {
       return mapCoreError(err);
     }
 
-    const psbtBase64 = Buffer.from(artifact.offerPsbt).toString('base64');
+    const psbtBase64 = Buffer.from(artifact.bidPsbt).toString('base64');
 
     // The bundle again, from the coin the core read while it built the bid:
     // what is posted names the coin as it was signed for.
@@ -1028,24 +1028,24 @@ export class Cat21RpcService {
   }
 
   /**
-   * What an inbound offer pays this account, as `acceptOffer` validates it
-   * (the same gate and the same SDK validation), or null when acceptOffer
-   * would refuse the offer: the price it pays, which may be more than the
+   * What an inbound bid pays this account, as `acceptBid` validates it
+   * (the same gate and the same SDK validation), or null when acceptBid
+   * would refuse the bid: the price it pays, which may be more than the
    * intent's floor, and the value of the seller's input, the coin the cat sits
    * on, which output 1 pays back with the price (`buildProceedsLedger` takes
    * both). Reads only: no policy, no signing.
    */
-  acceptOfferProceeds(intent: Cat21AcceptOfferIntent): AcceptOfferProceeds | null {
-    const gated = this.gatePipeline({ kind: 'accept_offer', intent });
+  acceptBidProceeds(intent: Cat21AcceptBidIntent): AcceptBidProceeds | null {
+    const gated = this.gatePipeline({ kind: 'accept_bid', intent });
     if ('result' in gated) return null;
-    const validation = validateAcceptOffer(
+    const validation = validateAcceptBid(
       {
         intent,
-        psbtBytes: gated.resources.offerPsbtBytes,
+        psbtBytes: gated.resources.bidPsbtBytes,
         expectedSellerPaymentAddress: gated.accountCtx.paymentAddress,
         network: gated.accountCtx.network,
       },
-      this.deps.validateBuyOfferPsbt
+      this.deps.validateBidPsbt
     );
     return validation.ok
       ? {
@@ -1056,13 +1056,13 @@ export class Cat21RpcService {
   }
 
   /**
-   * The names an offer carries, as the SDK gate checks and normalises them
+   * The names a bid carries, as the SDK gate checks and normalises them
    * (ord's spelling and order), for the dialog's check of the coin before
    * Approve; or the gate's denial, whose `detail` names the reason. Reads
    * only: no policy, no signing.
    */
-  offerNames(
-    operation: Cat21OperationOfKind<'create_offer' | 'accept_offer' | 'buy'>
+  tradeNames(
+    operation: Cat21OperationOfKind<'create_ask' | 'accept_bid' | 'place_bid'>
   ): { ok: true; names: string[] } | { ok: false; result: Cat21RpcResult } {
     const gated = this.gatePipeline(operation);
     if ('result' in gated) return { ok: false, result: gated.result };
@@ -1075,6 +1075,15 @@ export class Cat21RpcService {
   ):
     | { result: Cat21RpcResult }
     | { accountCtx: Cat21AccountContext; resources: Cat21GateResourcesOfKind<K> } {
+    const stray = strayIntentFields(operation.kind, operation.intent);
+    if (stray.length > 0) {
+      return {
+        result: denied(
+          'intent-shape-invalid',
+          `${operation.kind} takes only ${INTENT_FIELDS[operation.kind].join(', ')}; not ${stray.join(', ')}`
+        ),
+      };
+    }
     const accountCtx = this.deps.getAccountContext();
     const gateResult = runGate(operation, gateConfig(accountCtx));
     if ('result' in gateResult) return gateResult;
@@ -1109,8 +1118,8 @@ export class Cat21RpcService {
   }
 
   /**
-   * The accept pipeline's tail: sign the offer (silent or popup-confirmed),
-   * check the signed settle against the offer, then dispatch to the
+   * The accept pipeline's tail: sign the bid (silent or popup-confirmed),
+   * check the signed settle against the bid, then dispatch to the
    * broadcaster. The daily cap is booked by the signer, before it signs.
    */
   private async signAndBroadcast(args: {
@@ -1131,11 +1140,11 @@ export class Cat21RpcService {
     }
 
     // The checks ord's accept runs after signing: the settle spends the
-    // offer's inputs in order, the seller input is signed, and no buyer
-    // signature changed (the SDK's `assertSettleMatchesOffer`, the same check
-    // its `acceptOffer` core runs). A settle that fails it is never sent.
+    // bid's inputs in order, the seller input is signed, and no buyer
+    // signature changed (the SDK's `assertSettleMatchesBid`, the same check
+    // its `acceptBid` core runs). A settle that fails it is never sent.
     try {
-      assertSettleMatchesOffer(args.psbt, signed.hex);
+      assertSettleMatchesBid(args.psbt, signed.hex);
     } catch (err) {
       return denied('broadcast-failed', `settle-refused: ${errorDetail(err)}`);
     }
@@ -1274,7 +1283,7 @@ function deniedSelectionChanged(json: FundingSelectionChangedErrorJson): Cat21Rp
  */
 function bidBundleOf(
   content: CatUtxoContent,
-  intent: Cat21BuyIntent
+  intent: Cat21PlaceBidIntent
 ): { ok: true; cats: number[]; headlineCatNumber: number } | { ok: false; result: Cat21RpcResult } {
   const bundle = bidCatBundle(content, intent.catId);
   if (bundle.ok && bundle.headlineCatNumber === intent.catNumber) return bundle;
@@ -1483,11 +1492,46 @@ function mapCoreError(err: unknown): Cat21RpcResult {
 type WalletCat21Operation =
   | { kind: 'mint'; intent: Cat21MintIntent }
   | { kind: 'transfer'; intent: Cat21TransferIntent }
-  | { kind: 'create_offer'; intent: Cat21CreateOfferIntent }
-  | { kind: 'accept_offer'; intent: Cat21AcceptOfferIntent }
-  | { kind: 'buy'; intent: Cat21BuyIntent };
+  | { kind: 'create_ask'; intent: Cat21CreateAskIntent }
+  | { kind: 'accept_bid'; intent: Cat21AcceptBidIntent }
+  | { kind: 'place_bid'; intent: Cat21PlaceBidIntent };
 
 type Cat21OperationKind = WalletCat21Operation['kind'];
+
+/**
+ * The fields each action's intent may carry. The agent policy tells the
+ * actions apart by the intent's shape (`agent-policy-deps.ts`), so a field of
+ * another action could make it evaluate the wrong action: an accept carrying
+ * `bidSats` would be read as a bid and skip the accept's floor. An intent with
+ * any other field is refused before the gate, the policy and the signer.
+ */
+const INTENT_FIELDS: Record<Cat21OperationKind, readonly string[]> = {
+  mint: ['recipient', 'feeRate', 'tip', 'mode'],
+  transfer: ['catId', 'recipient', 'feeRate', 'mode'],
+  create_ask: ['catId', 'priceSats', 'paymentAddress', 'expectedInscriptionIds', 'mode'],
+  accept_bid: [
+    'bidPsbt',
+    'expectedCatId',
+    'expectedPriceSats',
+    'expectedSellerUtxo',
+    'expectedInscriptionIds',
+    'mode',
+  ],
+  place_bid: [
+    'catId',
+    'catNumber',
+    'bidSats',
+    'sellerPaymentAddress',
+    'feeRate',
+    'expectedInscriptionIds',
+    'mode',
+  ],
+};
+
+/** The fields of `intent` that `kind` does not take. */
+function strayIntentFields(kind: Cat21OperationKind, intent: object): string[] {
+  return Object.keys(intent).filter(field => !INTENT_FIELDS[kind].includes(field));
+}
 type Cat21OperationOfKind<K extends Cat21OperationKind> = Extract<
   WalletCat21Operation,
   { kind: K }

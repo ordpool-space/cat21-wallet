@@ -47,7 +47,12 @@ interface NativeHostPortLike {
  * request (mapping NMH-20).
  */
 interface NmhMutatingRequest {
-  type: 'cat21_mint' | 'cat21_transfer' | 'cat21_create_offer' | 'cat21_accept_offer' | 'cat21_buy';
+  type:
+    | 'cat21_mint'
+    | 'cat21_transfer'
+    | 'cat21_create_ask'
+    | 'cat21_accept_bid'
+    | 'cat21_place_bid';
   id: string;
   payload: Cat21Intent;
   /** The tool the answer goes out under when it is not `type` (`cat21_accept_bid`). */
@@ -55,9 +60,11 @@ interface NmhMutatingRequest {
 }
 
 /**
- * `cat21_accept_bid`: names a cat and an amount; the relay resolves it to the
- * `cat21_accept_offer` intent of the matching bid (`resolveAcceptBid`) and
- * runs that, answering under `cat21_accept_bid:result`.
+ * `cat21_accept_bid` in its orderbook form: names a cat and an amount, no
+ * `bidPsbt`. The relay resolves it to the accept intent of the matching bid
+ * (`resolveAcceptBid`) and runs that through the same accept as the pasted
+ * form, answering under `cat21_accept_bid:result`. A payload that carries
+ * `bidPsbt` is the pasted form and goes straight to the accept.
  */
 interface NmhAcceptBidRequest {
   type: 'cat21_accept_bid';
@@ -72,7 +79,8 @@ function isNmhAcceptBidRequest(msg: unknown): msg is NmhAcceptBidRequest {
     msg.type === 'cat21_accept_bid' &&
     'id' in msg &&
     typeof msg.id === 'string' &&
-    'payload' in msg
+    'payload' in msg &&
+    !(typeof msg.payload === 'object' && msg.payload !== null && 'bidPsbt' in msg.payload)
   );
 }
 
@@ -89,9 +97,9 @@ function isNmhMutatingRequest(msg: unknown): msg is NmhMutatingRequest {
   return (
     (m.type === 'cat21_mint' ||
       m.type === 'cat21_transfer' ||
-      m.type === 'cat21_create_offer' ||
-      m.type === 'cat21_accept_offer' ||
-      m.type === 'cat21_buy') &&
+      m.type === 'cat21_create_ask' ||
+      m.type === 'cat21_accept_bid' ||
+      m.type === 'cat21_place_bid') &&
     typeof m.id === 'string' &&
     typeof m.payload === 'object' &&
     m.payload !== null
@@ -124,8 +132,8 @@ interface ReadOnlyProbeWires {
   listCatsAtActiveAccount(): Promise<unknown[]>;
   readWalletStatus(): Promise<unknown>;
   readFeeRates(): Promise<unknown>;
-  bazaarListings(page: number): Promise<unknown>;
-  bazaarBids(page: number): Promise<unknown>;
+  orderbookAsks(page: number): Promise<unknown>;
+  orderbookBids(page: number): Promise<unknown>;
   readCat21OrdStatus(): Promise<{ reachable: boolean; height?: number; cats?: number }>;
 }
 
@@ -179,9 +187,9 @@ interface AttachArgs {
    */
   runAutonomous(request: { type: string; payload: Cat21Intent }): Promise<Cat21RpcResult>;
   /**
-   * Resolves a `cat21_accept_bid` call to the `cat21_accept_offer` intent of
+   * Resolves an orderbook-form `cat21_accept_bid` call to the pasted-form intent of
    * the matching bid, or the refusal to answer with; production wires
-   * `resolveAcceptBid` over cat21-ord and the Bazaar.
+   * `resolveAcceptBid` over cat21-ord and the orderbook.
    */
   resolveAcceptBid(
     payload: unknown
@@ -334,7 +342,7 @@ async function resolveWithinBound(
 }
 
 /**
- * Resolves a `cat21_accept_bid` and runs it as `cat21_accept_offer`, answering
+ * Resolves an orderbook-form `cat21_accept_bid` and runs it as the pasted form, answering
  * under `cat21_accept_bid:result`. Never rejects: a failed or timed-out read
  * becomes a typed denial, as in `relayOneMutatingRequest`.
  */
@@ -367,7 +375,7 @@ async function relayAcceptBid(
     return;
   }
   await relayOneMutatingRequest(
-    { type: 'cat21_accept_offer', id: msg.id, payload: resolution.intent, replyType: msg.type },
+    { type: 'cat21_accept_bid', id: msg.id, payload: resolution.intent, replyType: msg.type },
     args,
     bounded
   );

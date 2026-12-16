@@ -15,7 +15,7 @@ const SRC = join(fileURLToPath(import.meta.url), '../..');
 
 /**
  * What the wallet wrote under `src`: every folder whose name starts with
- * `cat21` (the cat21 screens, the background cat21 service, the Bazaar
+ * `cat21` (the cat21 screens, the background cat21 service, the orderbook
  * client), every `cat21-*` file elsewhere, the agent-policy store, the
  * architecture specs, and the files in `OWNED_FILES`. The wallet's code
  * outside `src` (the MCP host in tools/, the e2e specs) is not scanned.
@@ -102,7 +102,7 @@ describe('cat21 typography', () => {
       'app/features/cat21-confirmation/cat21-cost-line.model.ts',
       'app/pages/cat21-confirm/cat21-confirm-route.tsx',
       'background/cat21/cat21-rpc.service.ts',
-      'app/common/cat21-bazaar',
+      'app/common/cat21-orderbook',
       'app/store/agent-policy/agent-policy.slice.ts',
       'app/features/dialogs/transaction-action-dialog/hooks/cat21-rbf-fee.ts',
       '__architecture__/architecture.spec.ts',

@@ -29,9 +29,9 @@ import {
 const OPERATION_LABELS: Record<AgentActionKind, string> = {
   cat21_mint: 'Mint',
   cat21_transfer: 'Transfer',
-  cat21_create_offer: 'List for sale',
-  cat21_accept_offer: 'Accept offers',
-  cat21_buy: 'Buy (bid)',
+  cat21_create_ask: 'List for sale',
+  cat21_accept_bid: 'Accept bids',
+  cat21_place_bid: 'Place bids',
 };
 
 /**
@@ -177,9 +177,8 @@ export function Cat21AgentPolicyWizard() {
                   <styled.p textStyle="body.02" data-testid="cat21-agent-policy-allowlist-note">
                     Your own addresses always pass. Every address an action pays or trades with must
                     be on the list, exactly as written: a mint&apos;s recipient and tip, a
-                    transfer&apos;s recipient, a listing&apos;s payment address, an accepted
-                    offer&apos;s buyer addresses, and for a bid the seller and the address the cat
-                    sits at.
+                    transfer&apos;s recipient, an ask&apos;s payment address, an accepted bid&apos;s
+                    buyer addresses, and for a bid the seller and the address the cat sits at.
                   </styled.p>
                   <Flex direction="column" gap="space.01">
                     <styled.label textStyle="label.02">

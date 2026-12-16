@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import {
   type CatUnitState,
-  type OfferNames,
+  type TradeNames,
   readCatUnit,
 } from '@app/features/cat21-confirmation/cat21-cat-unit.model';
 import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
@@ -13,8 +13,8 @@ import type { DeclaredCat21Intent } from './declared-cat21-intent';
 /**
  * What sits on the cat UTXO the dialog's action moves, read before Approve
  * (`readCatUnit`): the assets that move with the cat, or the SDK's refusal.
- * An offer is checked under ord's offer rule against `offerNames`
- * (`offerNamesFor`), a transfer under the transfer rule.
+ * A bid is checked under ord's offer rule against `tradeNames`
+ * (`tradeNamesFor`), a transfer under the transfer rule.
  */
 export function useCat21CatUnit(
   declared: DeclaredCat21Intent | null,
@@ -24,13 +24,14 @@ export function useCat21CatUnit(
    * loading: until it lands a transfer or buy cannot name its cat UTXO.
    */
   catLoading: boolean,
-  /** The names an offer's coin is checked against; null for a transfer. */
-  offerNames: OfferNames | null
+  /** The names a bid's coin is checked against; null for a transfer. */
+  tradeNames: TradeNames | null
 ): CatUnitState {
-  const waitsForCat = catLoading && (declared?.kind === 'transfer' || declared?.kind === 'buy');
+  const waitsForCat =
+    catLoading && (declared?.kind === 'transfer' || declared?.kind === 'place_bid');
   const outpoint = waitsForCat ? null : catUnitOutpoint(declared, deps);
   const query = useQuery({
-    queryKey: ['cat21-cat-unit', outpoint, deps.catUtxoContent, offerNames],
+    queryKey: ['cat21-cat-unit', outpoint, deps.catUtxoContent, tradeNames],
     enabled: outpoint != null,
     // Read fresh for every dialog: a coin's content can change between two
     // dialogs, and Approve must never stand on an earlier read.
@@ -39,7 +40,7 @@ export function useCat21CatUnit(
     queryFn: () =>
       outpoint == null
         ? Promise.resolve<CatUnitState>({ status: 'not-applicable' })
-        : readCatUnit(deps.catUtxoContent, outpoint, offerNames ?? undefined),
+        : readCatUnit(deps.catUtxoContent, outpoint, tradeNames ?? undefined),
   });
 
   if (waitsForCat && declared?.intent.mode !== 'autonomous') return { status: 'loading' };

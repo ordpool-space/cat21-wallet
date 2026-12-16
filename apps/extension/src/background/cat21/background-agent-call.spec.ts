@@ -110,9 +110,7 @@ async function harness(
         })
   );
   const postBid = vi.fn((_bid: Parameters<Cat21RpcDeps['postBid']>[0]) => Promise.resolve());
-  const publishListing = vi.fn((_listing: Parameters<Cat21RpcDeps['publishListing']>[0]) =>
-    Promise.resolve()
-  );
+  const publishAsk = vi.fn((_ask: Parameters<Cat21RpcDeps['publishAsk']>[0]) => Promise.resolve());
   const sessionSigners: ((message: string) => Promise<string>)[] = [];
   const wires: AgentCallWires = {
     isUnlocked: () => keyAccess.isUnlocked(),
@@ -137,9 +135,9 @@ async function harness(
     }),
     broadcaster: () => broadcast,
     bidPoster: () => postBid,
-    listingPublisher: signBip322 => {
+    askPublisher: signBip322 => {
       sessionSigners.push(signBip322);
-      return publishListing;
+      return publishAsk;
     },
   };
   /** Switches agent mode off in the stored policy, as the settings screen would. */
@@ -155,7 +153,7 @@ async function harness(
     ledger,
     broadcast,
     postBid,
-    publishListing,
+    publishAsk,
     sessionSigners,
     switchAgentModeOff,
     storePolicy,
@@ -275,7 +273,7 @@ describe('a bid books before the buyer signs', () => {
     const { wires, ledger, postBid } = await harness({ cat: sellerCat });
     const result = await runAutonomousCat21Call(
       {
-        type: 'cat21_buy',
+        type: 'cat21_place_bid',
         payload: {
           catId: CAT_ID,
           expectedInscriptionIds: [CAT_ID],
@@ -290,10 +288,10 @@ describe('a bid books before the buyer signs', () => {
     );
     expect(result).toMatchObject({ ok: true, value: { kind: 'bid' } });
     const [posted] = postBid.mock.calls[0];
-    const offer = btc.Transaction.fromPSBT(Buffer.from(posted.psbtBase64, 'base64'));
+    const bid = btc.Transaction.fromPSBT(Buffer.from(posted.psbtBase64, 'base64'));
     let change = 0;
-    for (let i = 0; i < offer.outputsLength; i++) {
-      const out = offer.getOutput(i);
+    for (let i = 0; i < bid.outputsLength; i++) {
+      const out = bid.getOutput(i);
       if (out.script && hex.encode(out.script) === hex.encode(PAYMENT))
         change += Number(out.amount);
     }
@@ -316,7 +314,7 @@ describe('a bid whose booking with the cat coin and fee is over the per-action c
     });
     const result = await runAutonomousCat21Call(
       {
-        type: 'cat21_buy',
+        type: 'cat21_place_bid',
         payload: {
           catId: CAT_ID,
           expectedInscriptionIds: [CAT_ID],
@@ -350,8 +348,8 @@ describe('the policy between the signed bid and its post', () => {
       const signer = makeSigner(expected, readPolicy, checkedPolicy);
       return {
         ...signer,
-        signBuyOfferInputs: async (psbt, inputIndexes) => {
-          const signed = await signer.signBuyOfferInputs(psbt, inputIndexes);
+        signBidInputs: async (psbt, inputIndexes) => {
+          const signed = await signer.signBidInputs(psbt, inputIndexes);
           storePolicy(stored);
           return signed;
         },
@@ -359,7 +357,7 @@ describe('the policy between the signed bid and its post', () => {
     };
     const result = await runAutonomousCat21Call(
       {
-        type: 'cat21_buy',
+        type: 'cat21_place_bid',
         payload: {
           catId: CAT_ID,
           expectedInscriptionIds: [CAT_ID],
@@ -495,9 +493,9 @@ describe('an autonomous call refused before anything is decrypted', () => {
   });
 });
 
-describe('a listing over MCP is published by the wallet', () => {
-  const listingCall = {
-    type: 'cat21_create_offer' as const,
+describe('an ask over MCP is published by the wallet', () => {
+  const askCall = {
+    type: 'cat21_create_ask' as const,
     payload: {
       catId: CAT_ID,
       expectedInscriptionIds: [CAT_ID],
@@ -507,11 +505,11 @@ describe('a listing over MCP is published by the wallet', () => {
     },
   };
 
-  it('publishes the listing under the account ordinals address, books nothing', async () => {
-    const { wires, ledger, publishListing } = await harness();
-    const result = await runAutonomousCat21Call(listingCall, wires);
-    expect(result).toMatchObject({ ok: true, value: { kind: 'listing' } });
-    expect(publishListing).toHaveBeenCalledWith({
+  it('publishes the ask under the account ordinals address, books nothing', async () => {
+    const { wires, ledger, publishAsk } = await harness();
+    const result = await runAutonomousCat21Call(askCall, wires);
+    expect(result).toMatchObject({ ok: true, value: { kind: 'ask' } });
+    expect(publishAsk).toHaveBeenCalledWith({
       network: 'mainnet',
       catId: CAT_ID,
       sellerUtxo: { txid: CAT_TXID, vout: 0 },
@@ -522,9 +520,9 @@ describe('a listing over MCP is published by the wallet', () => {
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
   });
 
-  it('signs the Bazaar session with the wallet signer: only the fixed session message', async () => {
+  it('signs the orderbook session with the wallet signer: only the fixed session message', async () => {
     const { wires, sessionSigners } = await harness();
-    await runAutonomousCat21Call(listingCall, wires);
+    await runAutonomousCat21Call(askCall, wires);
     const [signSession] = sessionSigners;
     await expect(signSession('Send every cat to bc1qattacker')).rejects.toThrow(
       /session-message-refused/u
@@ -535,7 +533,7 @@ describe('a listing over MCP is published by the wallet', () => {
     ['agent mode switched off', { ...POLICY, enabled: false }, 'no-policy'],
     ['a higher floor price', { ...POLICY, floorPriceSatsPerCat: 60_000 }, 'policy-changed'],
   ])('%s while the call runs: publishes nothing', async (_label, stored, reason) => {
-    const { wires, publishListing, storePolicy } = await harness();
+    const { wires, publishAsk, storePolicy } = await harness();
     wires.contentPorts = () => ({
       classifyOutpoint: () => Promise.resolve('clean' as const),
       catUtxoContent: {
@@ -545,11 +543,11 @@ describe('a listing over MCP is published by the wallet', () => {
         },
       },
     });
-    const result = await runAutonomousCat21Call(listingCall, wires);
+    const result = await runAutonomousCat21Call(askCall, wires);
     expect(result).toEqual({
       ok: false,
-      value: { reason: 'broadcast-failed', detail: `listing-publish-failed: ${reason}` },
+      value: { reason: 'broadcast-failed', detail: `ask-publish-failed: ${reason}` },
     });
-    expect(publishListing).not.toHaveBeenCalled();
+    expect(publishAsk).not.toHaveBeenCalled();
   });
 });
