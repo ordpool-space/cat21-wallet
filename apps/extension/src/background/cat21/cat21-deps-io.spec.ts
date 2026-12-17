@@ -1,4 +1,7 @@
+import { cat21OrdKeyOfCat, parseCatId } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { OrdCat21, OrdOutput } from '@leather.io/services';
 
 import { publishCat21Ask } from '@app/common/cat21-orderbook/cat21-orderbook-client';
 import { Cat21AskPublishError } from '@app/common/cat21-orderbook/cat21-orderbook.types';
@@ -89,8 +92,8 @@ describe('orderbookReads: an orderbook that does not answer', () => {
 });
 
 describe('askPublisher: the one ask pipeline of the sell form and the agent', () => {
-  const CAT_ID = `${'cc'.repeat(32)}i0`;
-  const BONUS_ID = `${'dd'.repeat(32)}i0`;
+  const CAT_ID = parseCatId('cc'.repeat(32));
+  const BONUS_ID = parseCatId('dd'.repeat(32));
   const ORDINALS = 'bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr';
   const PAYMENT = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
 
@@ -103,10 +106,36 @@ describe('askPublisher: the one ask pipeline of the sell form and the agent', ()
     };
   }
 
+  /** cat21-ord's cat record for the key `id`, in its wire format. */
+  function ordCat(id: string, number: number): OrdCat21 {
+    return {
+      id,
+      number,
+      satpoint: `${'ee'.repeat(32)}:1:0`,
+      content_type: null,
+      height: 824_205,
+      fee: 40_834,
+      weight: 705,
+      block_hash: null,
+      timestamp: 1_704_315_886,
+    };
+  }
+
+  /** cat21-ord, which lists and looks up the cats by its key `<txid>i0`. */
   function ord() {
     return {
-      fetchCat21: vi.fn((id: string) => Promise.resolve({ number: id === CAT_ID ? 7 : 12 })),
-      fetchOutput: vi.fn(() => Promise.resolve({ cats: [BONUS_ID, CAT_ID] })),
+      fetchCat21: vi.fn(
+        (id: string): Promise<OrdCat21> =>
+          Promise.resolve(ordCat(id, id === cat21OrdKeyOfCat(CAT_ID) ? 7 : 12))
+      ),
+      fetchOutput: vi.fn(
+        (): Promise<OrdOutput> =>
+          Promise.resolve({
+            value: 546,
+            indexed: true,
+            cats: [cat21OrdKeyOfCat(BONUS_ID), cat21OrdKeyOfCat(CAT_ID)],
+          })
+      ),
     };
   }
 

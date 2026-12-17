@@ -1,8 +1,8 @@
-import { NBSP } from 'ordpool-sdk/core';
+import { type CatId, NBSP } from 'ordpool-sdk/core';
 
 /** A cat of the account as "My cats" lists it. */
 interface AccountCat {
-  catId: string;
+  catId: CatId;
   /**
    * True when the cat sits at the account's ordinals (Taproot) address, the
    * only address the wallet offers transfer and ask from: the transfer
@@ -21,10 +21,10 @@ interface AccountCat {
  * once, as the ordinals-address cat.
  */
 export function mergeAccountCats(
-  ordinalsAddressCats: readonly string[],
-  paymentAddressCats: readonly string[]
+  ordinalsAddressCats: readonly CatId[],
+  paymentAddressCats: readonly CatId[]
 ): AccountCat[] {
-  const seen = new Set<string>();
+  const seen = new Set<CatId>();
   const cats: AccountCat[] = [];
   for (const catId of ordinalsAddressCats) {
     if (seen.has(catId)) continue;

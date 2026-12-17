@@ -61,7 +61,7 @@ export interface CreateCat21Data {
 /**
  * Draws the cat and returns it as a data URI, ready for an `<img src>`.
  *
- * The txid comes from `data.id` (the inscription id, `<mintTxid>i0`) and NOT
+ * The txid comes from `data.id` (cat21-ord's key for the cat, `<mintTxid>i0`) and NOT
  * from `satPoint`. A satpoint tracks where the cat lives *now*, so after a
  * transfer it names a different transaction and would draw a different cat.
  *

@@ -1,9 +1,10 @@
+import { parseCatId } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
 import { catCardHeading, mergeAccountCats } from './cat21-list-cats';
 
-const TAPROOT_CAT = '98316dcb21daaa221865208fe0323616ee6dd84e6020b78bc6908e914ac03892i0';
-const PAYMENT_CAT = '4a86f3d5d3b3b4bb6e7c1d2f5b5a0c9e8d7f6a5b4c3d2e1f0a9b8c7d6e5f4a3bi0';
+const TAPROOT_CAT = parseCatId('98316dcb21daaa221865208fe0323616ee6dd84e6020b78bc6908e914ac03892');
+const PAYMENT_CAT = parseCatId('4a86f3d5d3b3b4bb6e7c1d2f5b5a0c9e8d7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b');
 
 describe('mergeAccountCats', () => {
   it('lists the cats at the ordinals address as movable, those at the payment address as not', () => {

@@ -132,22 +132,24 @@ in the popup for any other call. The agent never touches the keys.
 
 - `cat21_mint(recipient, feeRate, tip?, mode?)`
 - `cat21_transfer(catId, recipient, feeRate, mode?)`
-- `cat21_create_ask(catId, priceSats, paymentAddress, expectedInscriptionIds, mode?)`: `paymentAddress`
+- `cat21_create_ask(catId, priceSats, paymentAddress, expectedCatIds, expectedInscriptionIds, mode?)`: `paymentAddress`
   must be the wallet's own payment address (`wallet_status`); any other is
   refused (`intent-invariant-violated`, `ask-payment-address-not-own`)
 - `cat21_accept_bid`, in one of two forms, both run the same accept:
-  - orderbook form `(catId, bidSats, expectedInscriptionIds, bidId?, mode?)`:
+  - orderbook form `(catId, bidSats, expectedCatIds, expectedInscriptionIds, bidId?, mode?)`:
     accepts the open orderbook bid of `bidSats` on the own cat `catId`, the
     one `bidId` names or else the earliest of that amount, with the bid's
     PSBT. No matching bid: `intent-shape-invalid`; the cat or the bid could
     not be read in time: `broadcast-failed` with `bid-read-failed: ...`,
     nothing signed
-  - pasted form `(bidPsbt, expectedCatId, expectedPriceSats, expectedSellerUtxo, expectedInscriptionIds, mode?)`
-- `cat21_place_bid(catId, catNumber, bidSats, sellerPaymentAddress, feeRate, expectedInscriptionIds, mode?)`
+  - pasted form `(bidPsbt, expectedCatId, expectedPriceSats, expectedSellerUtxo, expectedCatIds, expectedInscriptionIds, mode?)`
+- `cat21_place_bid(catId, catNumber, bidSats, sellerPaymentAddress, feeRate, expectedCatIds, expectedInscriptionIds, mode?)`
+- A cat id (`catId`, `expectedCatId`, `expectedCatIds`) is the cat's mint txid, 64 hex characters; a cat is not an inscription
 - The trade tools (`cat21_create_ask`, `cat21_accept_bid`,
-  `cat21_place_bid`) take `expectedInscriptionIds`: every cat
-  and ord inscription on the cat's coin, the tool's own cat included, each
-  once (ord's repeatable `offer accept --inscription`). A coin that carries
+  `cat21_place_bid`) take `expectedCatIds`, every cat on the cat's coin by
+  cat id, the tool's own cat included, and `expectedInscriptionIds`, every ord
+  inscription on it by inscription id, each once (together ord's repeatable
+  `offer accept --inscription`; a lockTime-21 reveal is in both). A coin that carries
   one not named, misses a named one, carries runes or carries an item away
   from its first sat is refused (`cat-utxo-refused`, its `catUtxoRefused`
   names the reason and the ids)
@@ -177,7 +179,7 @@ The text of each mutating call's answer is the JSON of the whole result, one of:
   (the previewed funding coin is gone or no longer covers, with the fresh
   recommendation), `assetSpendNotPermitted` (the funding coin carries assets
   and the policy refuses, with the coin's named assets), `catUtxoRefused:
-  { outpoint, reason, message, assets, runeNames, runeBalances, inscriptionIds,
+  { outpoint, reason, message, assets, runeNames, runeBalances, catIds, inscriptionIds,
   unknownCause }` (the same
   facts the dialog shows), and `broadcastNotSent`. A
   `broadcast-failed` denial carries `broadcastNotSent: { retryAfterSeconds }`

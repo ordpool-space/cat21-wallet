@@ -149,7 +149,7 @@ describe('relayNmhMessageThroughPopup', () => {
         id: '2',
         type: 'cat21_transfer',
         payload: {
-          catId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaai0',
+          catId: 'a'.repeat(64),
           recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
           feeRate: 7,
         },
@@ -162,10 +162,9 @@ describe('relayNmhMessageThroughPopup', () => {
         id: '3',
         type: 'cat21_create_ask',
         payload: {
-          catId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaai0',
-          expectedInscriptionIds: [
-            'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaai0',
-          ],
+          catId: 'a'.repeat(64),
+          expectedCatIds: ['a'.repeat(64)],
+          expectedInscriptionIds: [],
           priceSats: 21000,
           paymentAddress: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
         },
@@ -179,10 +178,9 @@ describe('relayNmhMessageThroughPopup', () => {
         type: 'cat21_accept_bid',
         payload: {
           bidPsbt: 'deadbeef',
-          expectedCatId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaai0',
-          expectedInscriptionIds: [
-            'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaai0',
-          ],
+          expectedCatId: 'a'.repeat(64),
+          expectedCatIds: ['a'.repeat(64)],
+          expectedInscriptionIds: [],
           expectedPriceSats: 21000,
           expectedSellerUtxo: { txid: 'a'.repeat(64), vout: 0 },
         },

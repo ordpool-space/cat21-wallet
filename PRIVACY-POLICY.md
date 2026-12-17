@@ -21,8 +21,8 @@ Stored locally:
 - Your **encrypted seed phrase**. Encryption uses a password only you
   know. The unencrypted seed is never persisted.
 - Your **derived addresses** (taproot, native segwit).
-- Cached **cat21-ord query responses** (cat metadata, address inscription
-  lists). Cached for performance; refreshed automatically.
+- Cached **cat21-ord query responses** (cat metadata, the cats at an
+  address). Cached for performance; refreshed automatically.
 - Your **agent-mode policy** (per-action cap, daily cap, fee-rate
   ceiling, floor price, counterparty allowlist).
 

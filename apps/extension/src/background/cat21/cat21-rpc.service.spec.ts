@@ -3,13 +3,17 @@ import * as btc from '@scure/btc-signer';
 import {
   BroadcastNotSentError,
   BroadcastOutcomeUnknownError,
+  type CatId,
   type CatUtxoAsset,
   type CatUtxoContent,
   OrdHttpStatusError,
   type UtxoClassification,
+  cat21OrdKeyOfCat,
   defaultCoinLink,
   getDummyKeypair,
   inspectCatUtxoViaOrd,
+  normalizeInscriptionId,
+  parseCatId,
 } from 'ordpool-sdk/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -86,7 +90,8 @@ function defaultUtxo() {
   };
 }
 
-const VALID_CAT_ID = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdefi0';
+/** A cat id: the cat's mint txid. */
+const VALID_CAT_ID = parseCatId('0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef');
 
 function defaultCatUtxo() {
   return {
@@ -119,7 +124,8 @@ function makeIntent(overrides: Partial<Cat21MintIntent> = {}): Cat21MintIntent {
 function makeBuyIntent(overrides: Partial<Cat21PlaceBidIntent> = {}): Cat21PlaceBidIntent {
   return {
     catId: VALID_CAT_ID,
-    expectedInscriptionIds: [VALID_CAT_ID],
+    expectedCatIds: [VALID_CAT_ID],
+    expectedInscriptionIds: [],
     catNumber: 42,
     bidSats: 21_000,
     // A valid mainnet address distinct from the buyer's own addresses.
@@ -226,7 +232,7 @@ function catAt(outpoint: string, ...extra: CatUtxoAsset[]): CatUtxoContent {
   return {
     indexed: true,
     assets: [
-      { kind: 'cat', id: VALID_CAT_ID, number: 42, satpoint: `${outpoint}:0`, sat: 5_000 },
+      { kind: 'cat', catId: VALID_CAT_ID, number: 42, satpoint: `${outpoint}:0`, sat: 5_000 },
       ...extra,
     ],
     runeNames: [],
@@ -235,18 +241,23 @@ function catAt(outpoint: string, ...extra: CatUtxoAsset[]): CatUtxoContent {
 }
 
 /** A bonus cat minted onto the moved cat's sat (output 0, offset 0) by an nLockTime=21 transfer. */
-const BONUS_CAT_ID = `${'b2'.repeat(32)}i0`;
+const BONUS_CAT_ID = parseCatId('b2'.repeat(32));
 /** An ord inscription on another sat of the cat UTXO. */
-const OTHER_SAT_INSCRIPTION_ID = `${'d3'.repeat(32)}i0`;
+const OTHER_SAT_INSCRIPTION_ID = normalizeInscriptionId(`${'d3'.repeat(32)}i0`);
+
+/** The id an asset is named by: a cat by its cat id, an ord inscription by its inscription id. */
+function assetIdOf(asset: CatUtxoAsset): string {
+  return asset.kind === 'cat' ? asset.catId : asset.inscriptionId;
+}
 
 function bonusCatOn(outpoint: string): CatUtxoAsset {
-  return { kind: 'cat', id: BONUS_CAT_ID, number: 4021, satpoint: `${outpoint}:0`, sat: 5_000 };
+  return { kind: 'cat', catId: BONUS_CAT_ID, number: 4021, satpoint: `${outpoint}:0`, sat: 5_000 };
 }
 
 function inscriptionOnAnotherSat(outpoint: string): CatUtxoAsset {
   return {
     kind: 'inscription',
-    id: OTHER_SAT_INSCRIPTION_ID,
+    inscriptionId: OTHER_SAT_INSCRIPTION_ID,
     number: 7,
     satpoint: `${outpoint}:330`,
     sat: 5_330,
@@ -265,13 +276,20 @@ const ORD_BASE = 'https://ord.example';
 const CAT21_ORD_BASE = 'https://cat21-ord.example';
 
 interface ReadCat {
-  id: string;
+  catId: CatId;
   number: number;
   /** Offset of the cat's sat in the output (`<outpoint>:<offset>`). */
   offset: number;
 }
 
-function ordReaderPort(cats: ReadCat[], inscriptions: ReadCat[] = []) {
+interface ReadInscription {
+  inscriptionId: string;
+  number: number;
+  /** Offset of the inscription's sat in the output (`<outpoint>:<offset>`). */
+  offset: number;
+}
+
+function ordReaderPort(cats: ReadCat[], inscriptions: ReadInscription[] = []) {
   return {
     inspectCatUtxo(outpoint: string) {
       const [txid] = outpoint.split(':');
@@ -280,7 +298,7 @@ function ordReaderPort(cats: ReadCat[], inscriptions: ReadCat[] = []) {
           address: ACCOUNT_ORDINALS_ADDR,
           confirmations: 1,
           indexed: true,
-          cats: cats.map(c => c.id),
+          cats: cats.map(c => cat21OrdKeyOfCat(c.catId)),
           outpoint,
           runes: null,
           sat_ranges: [[9997991540, 9997992086]],
@@ -293,7 +311,7 @@ function ordReaderPort(cats: ReadCat[], inscriptions: ReadCat[] = []) {
           address: ACCOUNT_ORDINALS_ADDR,
           confirmations: 1,
           indexed: true,
-          inscriptions: inscriptions.map(i => i.id),
+          inscriptions: inscriptions.map(i => i.inscriptionId),
           outpoint,
           runes: {},
           sat_ranges: [[9997991540, 9997992086]],
@@ -304,8 +322,8 @@ function ordReaderPort(cats: ReadCat[], inscriptions: ReadCat[] = []) {
         },
       };
       for (const i of inscriptions) {
-        answers[`${ORD_BASE}/inscription/${i.id}`] = {
-          id: i.id,
+        answers[`${ORD_BASE}/inscription/${i.inscriptionId}`] = {
+          id: i.inscriptionId,
           number: i.number,
           sat: 9997991540 + i.offset,
           satpoint: `${outpoint}:${i.offset}`,
@@ -313,8 +331,10 @@ function ordReaderPort(cats: ReadCat[], inscriptions: ReadCat[] = []) {
         };
       }
       for (const c of cats) {
-        answers[`${CAT21_ORD_BASE}/inscription/${c.id}`] = {
-          id: c.id,
+        // cat21-ord keys a cat `<txid>i0` on the wire.
+        const key = cat21OrdKeyOfCat(c.catId);
+        answers[`${CAT21_ORD_BASE}/inscription/${key}`] = {
+          id: key,
           number: c.number,
           sat: 9997991540 + c.offset,
           satpoint: `${outpoint}:${c.offset}`,
@@ -345,19 +365,21 @@ function ordReaderPort(cats: ReadCat[], inscriptions: ReadCat[] = []) {
 
 /** Cat #2 on the coin's first sat, and the bonus cat #3 an nLockTime=21 move minted onto it. */
 const CAT_AND_BONUS_CAT_ON_ONE_SAT: ReadCat[] = [
-  { id: VALID_CAT_ID, number: 2, offset: 0 },
-  { id: BONUS_CAT_ID, number: 3, offset: 0 },
+  { catId: VALID_CAT_ID, number: 2, offset: 0 },
+  { catId: BONUS_CAT_ID, number: 3, offset: 0 },
 ];
 /**
  * An inscription revealed with nLockTime=21 is an ord inscription AND a cat
  * on the same sat: ord inscription #7 and cat #2 on the coin's first sat.
  */
-const LOCKTIME_21_INSCRIPTION: ReadCat[] = [{ id: OTHER_SAT_INSCRIPTION_ID, number: 7, offset: 0 }];
+const LOCKTIME_21_INSCRIPTION: ReadInscription[] = [
+  { inscriptionId: OTHER_SAT_INSCRIPTION_ID, number: 7, offset: 0 },
+];
 
 /** Cat #2 on the first sat and cat #4 on another sat of the same coin. */
 const CATS_ON_TWO_SATS: ReadCat[] = [
-  { id: VALID_CAT_ID, number: 2, offset: 0 },
-  { id: BONUS_CAT_ID, number: 4, offset: 300 },
+  { catId: VALID_CAT_ID, number: 2, offset: 0 },
+  { catId: BONUS_CAT_ID, number: 4, offset: 300 },
 ];
 
 afterEach(() => {
@@ -1372,7 +1394,7 @@ describe('Cat21RpcService.transfer', () => {
       const result = await service.transfer(makeTransferIntent(), 'popup');
       expect(result.ok).toBe(true);
       if (!result.ok || result.value.kind === 'ask') throw new Error('expected success');
-      expect(result.value.catUtxoAssets?.map(a => a.id)).toEqual([VALID_CAT_ID, BONUS_CAT_ID]);
+      expect(result.value.catUtxoAssets?.map(assetIdOf)).toEqual([VALID_CAT_ID, BONUS_CAT_ID]);
     });
 
     it('refuses a cat UTXO with an inscription on another sat, naming it, before signing', async () => {
@@ -1389,7 +1411,7 @@ describe('Cat21RpcService.transfer', () => {
       if (result.ok) return;
       expect(result.value.reason).toBe('cat-utxo-refused');
       expect(result.value.catUtxoRefused?.reason).toBe('additional-inscriptions');
-      expect(result.value.catUtxoRefused?.assets.map(a => a.id)).toEqual([
+      expect(result.value.catUtxoRefused?.assets.map(assetIdOf)).toEqual([
         VALID_CAT_ID,
         OTHER_SAT_INSCRIPTION_ID,
       ]);
@@ -1406,7 +1428,7 @@ describe('Cat21RpcService.transfer', () => {
       expect(result.ok).toBe(true);
       if (!result.ok || result.value.kind === 'ask') throw new Error('expected success');
       expect(
-        result.value.catUtxoAssets?.map(a => [a.id, a.number, a.satpoint?.endsWith(':0')])
+        result.value.catUtxoAssets?.map(a => [assetIdOf(a), a.number, a.satpoint?.endsWith(':0')])
       ).toEqual([
         [VALID_CAT_ID, 2, true],
         [BONUS_CAT_ID, 3, true],
@@ -1416,7 +1438,7 @@ describe('Cat21RpcService.transfer', () => {
     it("through the real ord reader: an ord inscription on the cat's sat moves with it, both named", async () => {
       deps = makeDeps({
         catUtxoContent: ordReaderPort(
-          [{ id: VALID_CAT_ID, number: 2, offset: 0 }],
+          [{ catId: VALID_CAT_ID, number: 2, offset: 0 }],
           LOCKTIME_21_INSCRIPTION
         ),
       });
@@ -1533,7 +1555,8 @@ describe('Cat21RpcService.createAsk', () => {
     // payout pass it explicitly.
     return {
       catId: VALID_CAT_ID,
-      expectedInscriptionIds: [VALID_CAT_ID],
+      expectedCatIds: [VALID_CAT_ID],
+      expectedInscriptionIds: [],
       priceSats: 100_000,
       paymentAddress: ACCOUNT_PAYMENT_ADDR,
       ...overrides,
@@ -1555,7 +1578,7 @@ describe('Cat21RpcService.createAsk', () => {
       deps = makeDeps({ catUtxoContent: onCoin(bonusCatOn) });
       service = new Cat21RpcService(deps);
       const result = await service.createAsk(
-        makeCreateAskIntent({ expectedInscriptionIds: [VALID_CAT_ID] }),
+        makeCreateAskIntent({ expectedCatIds: [VALID_CAT_ID], expectedInscriptionIds: [] }),
         'popup'
       );
       expect(result).toMatchObject({
@@ -1563,8 +1586,9 @@ describe('Cat21RpcService.createAsk', () => {
         value: {
           reason: 'cat-utxo-refused',
           catUtxoRefused: {
-            reason: 'unexpected-inscriptions',
-            inscriptionIds: [BONUS_CAT_ID],
+            reason: 'not-named',
+            catIds: [BONUS_CAT_ID],
+            inscriptionIds: [],
             message:
               'This coin also carries Cat #4021, which is not named. Moving it would move it too.',
           },
@@ -1580,14 +1604,17 @@ describe('Cat21RpcService.createAsk', () => {
       deps = makeDeps({ catUtxoContent: onCoin() });
       service = new Cat21RpcService(deps);
       const result = await service.createAsk(
-        makeCreateAskIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
+        makeCreateAskIntent({
+          expectedCatIds: [VALID_CAT_ID, BONUS_CAT_ID],
+          expectedInscriptionIds: [],
+        }),
         'popup'
       );
       expect(result).toMatchObject({
         ok: false,
         value: {
           reason: 'cat-utxo-refused',
-          catUtxoRefused: { reason: 'missing-inscriptions', inscriptionIds: [BONUS_CAT_ID] },
+          catUtxoRefused: { reason: 'not-on-input', catIds: [BONUS_CAT_ID], inscriptionIds: [] },
         },
       });
       expect(deps.confirmAskPublication).not.toHaveBeenCalled();
@@ -1597,7 +1624,10 @@ describe('Cat21RpcService.createAsk', () => {
       deps = makeDeps({ catUtxoContent: onCoin(inscriptionOnAnotherSat) });
       service = new Cat21RpcService(deps);
       const result = await service.createAsk(
-        makeCreateAskIntent({ expectedInscriptionIds: [VALID_CAT_ID, OTHER_SAT_INSCRIPTION_ID] }),
+        makeCreateAskIntent({
+          expectedCatIds: [VALID_CAT_ID],
+          expectedInscriptionIds: [OTHER_SAT_INSCRIPTION_ID],
+        }),
         'popup'
       );
       expect(result).toMatchObject({
@@ -1635,7 +1665,7 @@ describe('Cat21RpcService.createAsk', () => {
       expect(result.ok).toBe(false);
       if (result.ok) return;
       expect(result.value.reason).toBe('cat-utxo-refused');
-      expect(result.value.catUtxoRefused?.assets.map(a => a.id)).toEqual([
+      expect(result.value.catUtxoRefused?.assets.map(assetIdOf)).toEqual([
         VALID_CAT_ID,
         OTHER_SAT_INSCRIPTION_ID,
       ]);
@@ -1653,7 +1683,10 @@ describe('Cat21RpcService.createAsk', () => {
       });
       service = new Cat21RpcService(deps);
       const result = await service.createAsk(
-        makeCreateAskIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
+        makeCreateAskIntent({
+          expectedCatIds: [VALID_CAT_ID, BONUS_CAT_ID],
+          expectedInscriptionIds: [],
+        }),
         'popup'
       );
       expect(result.ok).toBe(true);
@@ -2059,7 +2092,8 @@ describe('Cat21RpcService.createAsk', () => {
     const passedIntent = deps.evaluateAgentPolicy.mock.calls[0][0] as Cat21Intent;
     expect(passedIntent).toMatchObject({
       catId: VALID_CAT_ID,
-      expectedInscriptionIds: [VALID_CAT_ID],
+      expectedCatIds: [VALID_CAT_ID],
+      expectedInscriptionIds: [],
       priceSats: 250_000,
       mode: 'autonomous',
     });
@@ -2105,33 +2139,67 @@ function makeAcceptDeps(overrides: Partial<Cat21RpcDeps> = {}): SpyDeps {
 }
 
 describe('Cat21RpcService.tradeNames: the gate’s names for the dialog, read only', () => {
-  function ask(expectedInscriptionIds: string[], catId = VALID_CAT_ID) {
+  /** An ord inscription whose txid reads 'efcd…' from the end, as VALID_CAT_ID's does. */
+  const EFCD_INSCRIPTION_ID = `${VALID_CAT_ID}i0`;
+
+  function ask(
+    expectedCatIds: string[],
+    expectedInscriptionIds: string[] = [],
+    catId: string = VALID_CAT_ID
+  ) {
     return {
       kind: 'create_ask' as const,
       intent: {
         catId,
         priceSats: 50_000,
         paymentAddress: ACCOUNT_PAYMENT_ADDR,
+        expectedCatIds,
         expectedInscriptionIds,
       },
     };
   }
 
-  it('gives the names in ord’s spelling and order', () => {
+  it('gives the names in canonical spelling and order: cats ascending, inscriptions in ord’s order', () => {
     const deps = makeDeps();
     const names = new Cat21RpcService(deps).tradeNames(
-      ask([BONUS_CAT_ID, VALID_CAT_ID.toUpperCase().replace('I', 'i')])
+      ask(
+        [BONUS_CAT_ID, VALID_CAT_ID.toUpperCase()],
+        [EFCD_INSCRIPTION_ID.toUpperCase().replace('I', 'i'), OTHER_SAT_INSCRIPTION_ID]
+      )
     );
-    // ord compares txids by their bytes in internal order, the displayed hex
-    // read from the end: VALID_CAT_ID's txid reads 'efcd…', BONUS_CAT_ID's
-    // 'b2b2…', so the bonus cat comes first.
-    expect(names).toEqual({ ok: true, names: [BONUS_CAT_ID, VALID_CAT_ID] });
+    // Cat ids are lower-case hex, ascending. ord compares inscription txids by
+    // their bytes in internal order, the displayed hex read from the end:
+    // EFCD_INSCRIPTION_ID's txid reads 'efcd…', OTHER_SAT_INSCRIPTION_ID's
+    // 'd3d3…', so the latter comes first.
+    expect(names).toEqual({
+      ok: true,
+      names: {
+        catIds: [VALID_CAT_ID, BONUS_CAT_ID],
+        inscriptionIds: [OTHER_SAT_INSCRIPTION_ID, EFCD_INSCRIPTION_ID],
+      },
+    });
     expect(deps.signWithConfirmation).not.toHaveBeenCalled();
     expect(deps.signSilently).not.toHaveBeenCalled();
   });
 
-  it('refuses a name given twice with the gate’s reason and the id', () => {
+  it('refuses a cat named twice with the gate’s reason and the id', () => {
     const names = new Cat21RpcService(makeDeps()).tradeNames(ask([VALID_CAT_ID, VALID_CAT_ID]));
+    expect(names).toEqual({
+      ok: false,
+      result: {
+        ok: false,
+        value: {
+          reason: 'intent-invariant-violated',
+          detail: expect.stringMatching(/^expected-cat-ids-duplicate/),
+        },
+      },
+    });
+  });
+
+  it('refuses an inscription named twice with the gate’s reason and the id', () => {
+    const names = new Cat21RpcService(makeDeps()).tradeNames(
+      ask([VALID_CAT_ID], [OTHER_SAT_INSCRIPTION_ID, OTHER_SAT_INSCRIPTION_ID])
+    );
     expect(names).toEqual({
       ok: false,
       result: {
@@ -2145,10 +2213,22 @@ describe('Cat21RpcService.tradeNames: the gate’s names for the dialog, read on
   });
 
   it('refuses a malformed cat id with the gate’s reason', () => {
-    const names = new Cat21RpcService(makeDeps()).tradeNames(ask(['not-an-id'], 'not-an-id'));
+    const names = new Cat21RpcService(makeDeps()).tradeNames(ask(['not-an-id'], [], 'not-an-id'));
     expect(names).toMatchObject({
       ok: false,
       result: { ok: false, value: { detail: expect.stringMatching(/^cat-id-malformed/) } },
+    });
+  });
+
+  it('refuses a cat id spelled as cat21-ord’s key, with the gate’s reason', () => {
+    const key = `${VALID_CAT_ID}i0`;
+    const names = new Cat21RpcService(makeDeps()).tradeNames(ask([key], [], key));
+    expect(names).toMatchObject({
+      ok: false,
+      result: {
+        ok: false,
+        value: { detail: expect.stringMatching(/^cat-id-has-inscription-suffix/) },
+      },
     });
   });
 });
@@ -2178,7 +2258,8 @@ describe('Cat21RpcService.acceptBid', () => {
     return {
       bidPsbt: buildRealBidPsbt(),
       expectedCatId: VALID_CAT_ID,
-      expectedInscriptionIds: [VALID_CAT_ID],
+      expectedCatIds: [VALID_CAT_ID],
+      expectedInscriptionIds: [],
       expectedPriceSats: 100_000,
       expectedSellerUtxo: {
         txid: 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210',
@@ -2309,7 +2390,8 @@ describe('Cat21RpcService.acceptBid', () => {
         {
           catId: VALID_CAT_ID,
           bidSats: CLAIMED_SATS,
-          expectedInscriptionIds: [VALID_CAT_ID],
+          expectedCatIds: [VALID_CAT_ID],
+          expectedInscriptionIds: [],
           mode,
         },
         {
@@ -2902,7 +2984,7 @@ describe('Cat21RpcService.acceptBid', () => {
       deps = makeAcceptDeps({ catUtxoContent: onCoin(bonusCatOn) });
       service = new Cat21RpcService(deps);
       const result = await service.acceptBid(
-        makeAcceptBidIntent({ expectedInscriptionIds: [VALID_CAT_ID] }),
+        makeAcceptBidIntent({ expectedCatIds: [VALID_CAT_ID], expectedInscriptionIds: [] }),
         'popup'
       );
       expect(result).toMatchObject({
@@ -2910,8 +2992,9 @@ describe('Cat21RpcService.acceptBid', () => {
         value: {
           reason: 'cat-utxo-refused',
           catUtxoRefused: {
-            reason: 'unexpected-inscriptions',
-            inscriptionIds: [BONUS_CAT_ID],
+            reason: 'not-named',
+            catIds: [BONUS_CAT_ID],
+            inscriptionIds: [],
             message:
               'This coin also carries Cat #4021, which is not named. Moving it would move it too.',
           },
@@ -2927,14 +3010,17 @@ describe('Cat21RpcService.acceptBid', () => {
       deps = makeAcceptDeps({ catUtxoContent: onCoin() });
       service = new Cat21RpcService(deps);
       const result = await service.acceptBid(
-        makeAcceptBidIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
+        makeAcceptBidIntent({
+          expectedCatIds: [VALID_CAT_ID, BONUS_CAT_ID],
+          expectedInscriptionIds: [],
+        }),
         'popup'
       );
       expect(result).toMatchObject({
         ok: false,
         value: {
           reason: 'cat-utxo-refused',
-          catUtxoRefused: { reason: 'missing-inscriptions', inscriptionIds: [BONUS_CAT_ID] },
+          catUtxoRefused: { reason: 'not-on-input', catIds: [BONUS_CAT_ID], inscriptionIds: [] },
         },
       });
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
@@ -2944,7 +3030,10 @@ describe('Cat21RpcService.acceptBid', () => {
       deps = makeAcceptDeps({ catUtxoContent: onCoin(inscriptionOnAnotherSat) });
       service = new Cat21RpcService(deps);
       const result = await service.acceptBid(
-        makeAcceptBidIntent({ expectedInscriptionIds: [VALID_CAT_ID, OTHER_SAT_INSCRIPTION_ID] }),
+        makeAcceptBidIntent({
+          expectedCatIds: [VALID_CAT_ID],
+          expectedInscriptionIds: [OTHER_SAT_INSCRIPTION_ID],
+        }),
         'popup'
       );
       expect(result).toMatchObject({
@@ -2972,12 +3061,42 @@ describe('Cat21RpcService.acceptBid', () => {
       });
       service = new Cat21RpcService(deps);
       const result = await service.acceptBid(
-        makeAcceptBidIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
+        makeAcceptBidIntent({
+          expectedCatIds: [VALID_CAT_ID, BONUS_CAT_ID],
+          expectedInscriptionIds: [],
+        }),
         'popup'
       );
       expect(result.ok).toBe(true);
       if (!result.ok || result.value.kind === 'ask') throw new Error('expected success');
-      expect(result.value.catUtxoAssets?.map(a => a.id)).toEqual([VALID_CAT_ID, BONUS_CAT_ID]);
+      expect(result.value.catUtxoAssets?.map(assetIdOf)).toEqual([VALID_CAT_ID, BONUS_CAT_ID]);
+    });
+
+    it('refuses a bonus cat named only by cat21-ord’s key among the inscriptions, before signing', async () => {
+      deps = makeAcceptDeps({
+        catUtxoContent: {
+          inspectCatUtxo: vi.fn((outpoint: string) =>
+            Promise.resolve(catAt(outpoint, bonusCatOn(outpoint)))
+          ),
+        },
+      });
+      service = new Cat21RpcService(deps);
+      const result = await service.acceptBid(
+        makeAcceptBidIntent({
+          expectedCatIds: [VALID_CAT_ID],
+          expectedInscriptionIds: [`${BONUS_CAT_ID}i0`],
+        }),
+        'popup'
+      );
+      expect(result).toMatchObject({
+        ok: false,
+        value: {
+          reason: 'cat-utxo-refused',
+          catUtxoRefused: { reason: 'not-named', catIds: [BONUS_CAT_ID] },
+        },
+      });
+      expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+      expect(deps.signSilently).not.toHaveBeenCalled();
     });
 
     it('refuses a cat UTXO with an unnamed inscription on another sat, naming it, before signing', async () => {
@@ -2993,9 +3112,9 @@ describe('Cat21RpcService.acceptBid', () => {
       expect(result.ok).toBe(false);
       if (result.ok) return;
       expect(result.value.reason).toBe('cat-utxo-refused');
-      expect(result.value.catUtxoRefused?.reason).toBe('unexpected-inscriptions');
+      expect(result.value.catUtxoRefused?.reason).toBe('not-named');
       expect(result.value.catUtxoRefused?.inscriptionIds).toEqual([OTHER_SAT_INSCRIPTION_ID]);
-      expect(result.value.catUtxoRefused?.assets.map(a => a.id)).toEqual([
+      expect(result.value.catUtxoRefused?.assets.map(assetIdOf)).toEqual([
         VALID_CAT_ID,
         OTHER_SAT_INSCRIPTION_ID,
       ]);
@@ -3009,13 +3128,16 @@ describe('Cat21RpcService.acceptBid', () => {
       deps = makeAcceptDeps({ catUtxoContent: ordReaderPort(CAT_AND_BONUS_CAT_ON_ONE_SAT) });
       service = new Cat21RpcService(deps);
       const result = await service.acceptBid(
-        makeAcceptBidIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
+        makeAcceptBidIntent({
+          expectedCatIds: [VALID_CAT_ID, BONUS_CAT_ID],
+          expectedInscriptionIds: [],
+        }),
         'popup'
       );
       expect(result.ok).toBe(true);
       if (!result.ok || result.value.kind === 'ask') throw new Error('expected success');
       expect(
-        result.value.catUtxoAssets?.map(a => [a.id, a.number, a.satpoint?.endsWith(':0')])
+        result.value.catUtxoAssets?.map(a => [assetIdOf(a), a.number, a.satpoint?.endsWith(':0')])
       ).toEqual([
         [VALID_CAT_ID, 2, true],
         [BONUS_CAT_ID, 3, true],
@@ -3025,13 +3147,16 @@ describe('Cat21RpcService.acceptBid', () => {
     it("through the real ord reader: an ord inscription on the cat's sat moves with it, both named", async () => {
       deps = makeAcceptDeps({
         catUtxoContent: ordReaderPort(
-          [{ id: VALID_CAT_ID, number: 2, offset: 0 }],
+          [{ catId: VALID_CAT_ID, number: 2, offset: 0 }],
           LOCKTIME_21_INSCRIPTION
         ),
       });
       service = new Cat21RpcService(deps);
       const result = await service.acceptBid(
-        makeAcceptBidIntent({ expectedInscriptionIds: [VALID_CAT_ID, OTHER_SAT_INSCRIPTION_ID] }),
+        makeAcceptBidIntent({
+          expectedCatIds: [VALID_CAT_ID],
+          expectedInscriptionIds: [OTHER_SAT_INSCRIPTION_ID],
+        }),
         'popup'
       );
       expect(result.ok).toBe(true);
@@ -3046,13 +3171,17 @@ describe('Cat21RpcService.acceptBid', () => {
       deps = makeAcceptDeps({ catUtxoContent: ordReaderPort(CATS_ON_TWO_SATS) });
       service = new Cat21RpcService(deps);
       const result = await service.acceptBid(
-        makeAcceptBidIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
+        makeAcceptBidIntent({
+          expectedCatIds: [VALID_CAT_ID, BONUS_CAT_ID],
+          expectedInscriptionIds: [],
+        }),
         'popup'
       );
       expect(result.ok).toBe(false);
       if (result.ok) return;
       expect(result.value.catUtxoRefused?.reason).toBe('offset-not-zero');
-      expect(result.value.catUtxoRefused?.inscriptionIds).toEqual([BONUS_CAT_ID]);
+      expect(result.value.catUtxoRefused?.catIds).toEqual([BONUS_CAT_ID]);
+      expect(result.value.catUtxoRefused?.inscriptionIds).toEqual([]);
       // The SDK's sentence names the cat by its number, read from the real ord answer.
       expect(result.value.detail).toBe(
         'Cat #4 does not sit on the first sat of this coin. A coin like this cannot be traded for now.'
@@ -3162,7 +3291,7 @@ describe('Cat21RpcService.buy', () => {
       });
       service = new Cat21RpcService(deps);
       const result = await service.placeBid(
-        makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
+        makeBuyIntent({ expectedCatIds: [VALID_CAT_ID, BONUS_CAT_ID], expectedInscriptionIds: [] }),
         'popup'
       );
       expect(result.ok).toBe(true);
@@ -3192,7 +3321,7 @@ describe('Cat21RpcService.buy', () => {
       });
       service = new Cat21RpcService(deps);
       await service.placeBid(
-        makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
+        makeBuyIntent({ expectedCatIds: [VALID_CAT_ID, BONUS_CAT_ID], expectedInscriptionIds: [] }),
         'popup'
       );
       expect(deps.postBid.mock.calls[0][0].cats).toEqual([42, 4021]);
@@ -3210,7 +3339,10 @@ describe('Cat21RpcService.buy', () => {
       });
       service = new Cat21RpcService(deps);
       await service.placeBid(
-        makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID, OTHER_SAT_INSCRIPTION_ID] }),
+        makeBuyIntent({
+          expectedCatIds: [VALID_CAT_ID],
+          expectedInscriptionIds: [OTHER_SAT_INSCRIPTION_ID],
+        }),
         'popup'
       );
       expect(deps.postBid.mock.calls[0][0].cats).toEqual([42]);
@@ -3242,7 +3374,7 @@ describe('Cat21RpcService.buy', () => {
       deps = makeDeps({ catUtxoContent: { inspectCatUtxo: read } });
       service = new Cat21RpcService(deps);
       const result = await service.placeBid(
-        makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
+        makeBuyIntent({ expectedCatIds: [VALID_CAT_ID, BONUS_CAT_ID], expectedInscriptionIds: [] }),
         'popup'
       );
       expect(result).toEqual({
@@ -3266,7 +3398,7 @@ describe('Cat21RpcService.buy', () => {
       });
       service = new Cat21RpcService(deps);
       const result = await service.placeBid(
-        makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
+        makeBuyIntent({ expectedCatIds: [VALID_CAT_ID, BONUS_CAT_ID], expectedInscriptionIds: [] }),
         'popup'
       );
       expect(result).toEqual({
@@ -3506,7 +3638,7 @@ describe('Cat21RpcService.buy', () => {
       deps = makeDeps({ catUtxoContent: onCoin(bonusCatOn) });
       service = new Cat21RpcService(deps);
       const result = await service.placeBid(
-        makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID] }),
+        makeBuyIntent({ expectedCatIds: [VALID_CAT_ID], expectedInscriptionIds: [] }),
         'popup'
       );
       expect(result).toMatchObject({
@@ -3514,8 +3646,9 @@ describe('Cat21RpcService.buy', () => {
         value: {
           reason: 'cat-utxo-refused',
           catUtxoRefused: {
-            reason: 'unexpected-inscriptions',
-            inscriptionIds: [BONUS_CAT_ID],
+            reason: 'not-named',
+            catIds: [BONUS_CAT_ID],
+            inscriptionIds: [],
             message:
               'This coin also carries Cat #4021, which is not named. Moving it would move it too.',
           },
@@ -3531,14 +3664,14 @@ describe('Cat21RpcService.buy', () => {
       deps = makeDeps({ catUtxoContent: onCoin() });
       service = new Cat21RpcService(deps);
       const result = await service.placeBid(
-        makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
+        makeBuyIntent({ expectedCatIds: [VALID_CAT_ID, BONUS_CAT_ID], expectedInscriptionIds: [] }),
         'popup'
       );
       expect(result).toMatchObject({
         ok: false,
         value: {
           reason: 'cat-utxo-refused',
-          catUtxoRefused: { reason: 'missing-inscriptions', inscriptionIds: [BONUS_CAT_ID] },
+          catUtxoRefused: { reason: 'not-on-input', catIds: [BONUS_CAT_ID], inscriptionIds: [] },
         },
       });
       expect(deps.signBidInputs).not.toHaveBeenCalled();
@@ -3548,7 +3681,10 @@ describe('Cat21RpcService.buy', () => {
       deps = makeDeps({ catUtxoContent: onCoin(inscriptionOnAnotherSat) });
       service = new Cat21RpcService(deps);
       const result = await service.placeBid(
-        makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID, OTHER_SAT_INSCRIPTION_ID] }),
+        makeBuyIntent({
+          expectedCatIds: [VALID_CAT_ID],
+          expectedInscriptionIds: [OTHER_SAT_INSCRIPTION_ID],
+        }),
         'popup'
       );
       expect(result).toMatchObject({
@@ -3576,12 +3712,12 @@ describe('Cat21RpcService.buy', () => {
       });
       service = new Cat21RpcService(deps);
       const result = await service.placeBid(
-        makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
+        makeBuyIntent({ expectedCatIds: [VALID_CAT_ID, BONUS_CAT_ID], expectedInscriptionIds: [] }),
         'popup'
       );
       expect(result.ok).toBe(true);
       if (!result.ok || result.value.kind === 'ask') throw new Error('expected success');
-      expect(result.value.catUtxoAssets?.map(a => a.id)).toEqual([VALID_CAT_ID, BONUS_CAT_ID]);
+      expect(result.value.catUtxoAssets?.map(assetIdOf)).toEqual([VALID_CAT_ID, BONUS_CAT_ID]);
     });
 
     it('refuses a cat UTXO with an unnamed inscription on another sat, naming it, before signing', async () => {
@@ -3597,9 +3733,9 @@ describe('Cat21RpcService.buy', () => {
       expect(result.ok).toBe(false);
       if (result.ok) return;
       expect(result.value.reason).toBe('cat-utxo-refused');
-      expect(result.value.catUtxoRefused?.reason).toBe('unexpected-inscriptions');
+      expect(result.value.catUtxoRefused?.reason).toBe('not-named');
       expect(result.value.catUtxoRefused?.inscriptionIds).toEqual([OTHER_SAT_INSCRIPTION_ID]);
-      expect(result.value.catUtxoRefused?.assets.map(a => a.id)).toEqual([
+      expect(result.value.catUtxoRefused?.assets.map(assetIdOf)).toEqual([
         VALID_CAT_ID,
         OTHER_SAT_INSCRIPTION_ID,
       ]);
@@ -3616,14 +3752,15 @@ describe('Cat21RpcService.buy', () => {
         makeBuyIntent({
           // cat21-ord's number for the cat (the real reader's fixture).
           catNumber: 2,
-          expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID],
+          expectedCatIds: [VALID_CAT_ID, BONUS_CAT_ID],
+          expectedInscriptionIds: [],
         }),
         'popup'
       );
       expect(result.ok).toBe(true);
       if (!result.ok || result.value.kind === 'ask') throw new Error('expected success');
       expect(
-        result.value.catUtxoAssets?.map(a => [a.id, a.number, a.satpoint?.endsWith(':0')])
+        result.value.catUtxoAssets?.map(a => [assetIdOf(a), a.number, a.satpoint?.endsWith(':0')])
       ).toEqual([
         [VALID_CAT_ID, 2, true],
         [BONUS_CAT_ID, 3, true],
@@ -3633,7 +3770,7 @@ describe('Cat21RpcService.buy', () => {
     it("through the real ord reader: an ord inscription on the cat's sat moves with it, both named", async () => {
       deps = makeDeps({
         catUtxoContent: ordReaderPort(
-          [{ id: VALID_CAT_ID, number: 2, offset: 0 }],
+          [{ catId: VALID_CAT_ID, number: 2, offset: 0 }],
           LOCKTIME_21_INSCRIPTION
         ),
       });
@@ -3642,7 +3779,8 @@ describe('Cat21RpcService.buy', () => {
         makeBuyIntent({
           // cat21-ord's number for the cat (the real reader's fixture).
           catNumber: 2,
-          expectedInscriptionIds: [VALID_CAT_ID, OTHER_SAT_INSCRIPTION_ID],
+          expectedCatIds: [VALID_CAT_ID],
+          expectedInscriptionIds: [OTHER_SAT_INSCRIPTION_ID],
         }),
         'popup'
       );
@@ -3658,13 +3796,14 @@ describe('Cat21RpcService.buy', () => {
       deps = makeDeps({ catUtxoContent: ordReaderPort(CATS_ON_TWO_SATS) });
       service = new Cat21RpcService(deps);
       const result = await service.placeBid(
-        makeBuyIntent({ expectedInscriptionIds: [VALID_CAT_ID, BONUS_CAT_ID] }),
+        makeBuyIntent({ expectedCatIds: [VALID_CAT_ID, BONUS_CAT_ID], expectedInscriptionIds: [] }),
         'popup'
       );
       expect(result.ok).toBe(false);
       if (result.ok) return;
       expect(result.value.catUtxoRefused?.reason).toBe('offset-not-zero');
-      expect(result.value.catUtxoRefused?.inscriptionIds).toEqual([BONUS_CAT_ID]);
+      expect(result.value.catUtxoRefused?.catIds).toEqual([BONUS_CAT_ID]);
+      expect(result.value.catUtxoRefused?.inscriptionIds).toEqual([]);
       // The SDK's sentence names the cat by its number, read from the real ord answer.
       expect(result.value.detail).toBe(
         'Cat #4 does not sit on the first sat of this coin. A coin like this cannot be traded for now.'
@@ -3706,7 +3845,7 @@ describe("the confirm dialog's cat line, through the real ord reader", () => {
 
   it("names an ord inscription on the cat's sat as moving with the cat", async () => {
     const state = await readCatUnit(
-      ordReaderPort([{ id: VALID_CAT_ID, number: 2, offset: 0 }], LOCKTIME_21_INSCRIPTION),
+      ordReaderPort([{ catId: VALID_CAT_ID, number: 2, offset: 0 }], LOCKTIME_21_INSCRIPTION),
       outpoint
     );
     expect(describeCatUnit(state, defaultCoinLink)).toMatchObject({
@@ -3734,14 +3873,16 @@ describe('Cat21RpcService: an intent carries only its own action’s fields', ()
     catId: VALID_CAT_ID,
     priceSats: 50_000,
     paymentAddress: ACCOUNT_PAYMENT_ADDR,
-    expectedInscriptionIds: [VALID_CAT_ID],
+    expectedCatIds: [VALID_CAT_ID],
+    expectedInscriptionIds: [],
   };
   const ACCEPT = {
     bidPsbt: 'ab'.repeat(120),
     expectedCatId: VALID_CAT_ID,
     expectedPriceSats: 1,
     expectedSellerUtxo: { txid: 'fe'.repeat(32), vout: 0 },
-    expectedInscriptionIds: [VALID_CAT_ID],
+    expectedCatIds: [VALID_CAT_ID],
+    expectedInscriptionIds: [],
   };
 
   const CASES: [string, string, (s: Cat21RpcService) => Promise<Cat21RpcResult>][] = [
@@ -3796,4 +3937,86 @@ describe('Cat21RpcService: an intent carries only its own action’s fields', ()
     expect(deps.signWithConfirmation).not.toHaveBeenCalled();
     expect(deps.signSilently).not.toHaveBeenCalled();
   });
+});
+
+describe('Cat21RpcService: a cat is named by its cat id, never by cat21-ord’s key', () => {
+  const KEY = `${VALID_CAT_ID}i0`;
+  const ASK = {
+    catId: VALID_CAT_ID,
+    priceSats: 50_000,
+    paymentAddress: ACCOUNT_PAYMENT_ADDR,
+    expectedCatIds: [VALID_CAT_ID],
+    expectedInscriptionIds: [],
+  };
+  const ACCEPT = {
+    bidPsbt: 'ab'.repeat(120),
+    expectedCatId: VALID_CAT_ID,
+    expectedPriceSats: 50_000,
+    expectedSellerUtxo: { txid: 'fe'.repeat(32), vout: 0 },
+    expectedCatIds: [VALID_CAT_ID],
+    expectedInscriptionIds: [],
+  };
+
+  const CASES: [string, RegExp, (s: Cat21RpcService) => Promise<Cat21RpcResult>][] = [
+    [
+      'an ask whose catId is the key',
+      /^cat-id-has-inscription-suffix/,
+      s =>
+        s.createAsk({ ...ASK, catId: KEY, expectedCatIds: [KEY], mode: 'autonomous' }, 'mcp-nmh'),
+    ],
+    [
+      'an ask in the old shape: the cat only in expectedInscriptionIds',
+      /^expected-cat-ids-not-an-array/,
+      s =>
+        s.createAsk(
+          {
+            catId: VALID_CAT_ID,
+            priceSats: 50_000,
+            paymentAddress: ACCOUNT_PAYMENT_ADDR,
+            expectedInscriptionIds: [KEY],
+            mode: 'autonomous',
+          } as never,
+          'mcp-nmh'
+        ),
+    ],
+    [
+      'an accept whose expectedCatIds names the cat by the key',
+      /^expected-cat-ids-entry-has-inscription-suffix/,
+      s => s.acceptBid({ ...ACCEPT, expectedCatIds: [KEY], mode: 'autonomous' }, 'mcp-nmh'),
+    ],
+    [
+      'an accept whose expectedCatId is the key',
+      /^expected-cat-id-has-inscription-suffix/,
+      s => s.acceptBid({ ...ACCEPT, expectedCatId: KEY, mode: 'autonomous' }, 'mcp-nmh'),
+    ],
+    [
+      'a bid that names no cat, the cat only as an inscription',
+      /^expected-cat-ids-empty/,
+      s =>
+        s.placeBid(
+          makeBuyIntent({ expectedCatIds: [], expectedInscriptionIds: [KEY], mode: 'autonomous' }),
+          'mcp-nmh'
+        ),
+    ],
+    [
+      'a transfer whose catId is the key',
+      /^cat-id-has-inscription-suffix/,
+      s => s.transfer(makeTransferIntent({ catId: KEY, mode: 'autonomous' }), 'mcp-nmh'),
+    ],
+  ];
+
+  it.each(CASES)(
+    'refuses %s before the cat is read, the policy and any signer',
+    async (_name, detail, run) => {
+      const deps = makeDeps();
+      const result = await run(new Cat21RpcService(deps));
+      expect(result).toMatchObject({ ok: false, value: { detail: expect.stringMatching(detail) } });
+      // Refused as sent, never converted: no coin is read for it.
+      expect(deps.resolveCatUtxo).not.toHaveBeenCalled();
+      expect(deps.catUtxoContent.inspectCatUtxo).not.toHaveBeenCalled();
+      expect(deps.evaluateAgentPolicy).not.toHaveBeenCalled();
+      expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+      expect(deps.signSilently).not.toHaveBeenCalled();
+    }
+  );
 });

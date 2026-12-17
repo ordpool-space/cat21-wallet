@@ -42,7 +42,7 @@ export interface Cat21ConfirmationCopy {
   /**
    * Up to four summary rows ("Goes to: bc1q…", "Fee rate: 5 sat/vB").
    * Renders as a definition list at body size (`cat21ConfirmationRows`): an
-   * `identifier` (a cat's inscription id, and every address) in the code
+   * `identifier` (a cat id, and every address) in the code
    * face, an amount with its unit or a cat number in the body face with
    * tabular figures. Compact rows (amounts, fee, cat id) stay on one line.
    *
@@ -63,7 +63,7 @@ export interface Cat21ConfirmationCopy {
     label: string;
     value: string;
     /**
-     * A cat's inscription id, compared character by character: set in the
+     * A cat id (the cat's mint txid), compared character by character: set in the
      * identifier face like an address. A cat number ("#42") is a name and
      * keeps the body face, as in the title and the intro sentence.
      */
@@ -110,8 +110,8 @@ export function makeCat21ConfirmationCopy(
 
 /**
  * The Cat row: the cat by its number ("#N"), as the family names cats, with
- * its inscription id in the title. While cat21-ord has not given the number,
- * the shortened id stands in.
+ * its cat id (the mint txid) in the title. While cat21-ord has not given the
+ * number, the shortened cat id stands in.
  */
 function catRow(catId: string, catNumber: number | null): Cat21ConfirmationCopy['rows'][number] {
   if (catNumber === null) {
@@ -274,11 +274,7 @@ function formatAddress(addr: string): string {
   return `${addr.slice(0, 8)}…${addr.slice(-8)}`;
 }
 
+/** A cat id is the cat's mint txid: shortened in the middle like any long identifier. */
 function formatCatId(catId: string): string {
-  // `{txid}i{index}`: show first 8 chars of txid + index suffix.
-  const iIdx = catId.lastIndexOf('i');
-  if (iIdx <= 0 || iIdx === catId.length - 1) return formatAddress(catId);
-  const txid = catId.slice(0, iIdx);
-  const suffix = catId.slice(iIdx);
-  return `${txid.slice(0, 8)}…${suffix}`;
+  return formatAddress(catId);
 }

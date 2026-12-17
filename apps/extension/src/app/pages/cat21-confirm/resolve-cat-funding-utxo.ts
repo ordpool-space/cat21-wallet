@@ -4,7 +4,7 @@ import { type Cat21TransferCatInput, Network, toScureNetwork } from 'ordpool-sdk
 import type { OrdCat21 } from '@leather.io/services';
 
 /**
- * Map a cat21-ord `/cat/<id>` record (`OrdCat21`) to the
+ * Map a cat21-ord cat record (`OrdCat21`) to the
  * `Cat21TransferCatInput` the SDK core signs over as input 0 of a
  * transfer or a bid.
  *
@@ -24,7 +24,7 @@ import type { OrdCat21 } from '@leather.io/services';
  * helper exists to prevent.
  */
 export function resolveCatFundingUtxo(
-  cat: OrdCat21,
+  cat: Pick<OrdCat21, 'address' | 'value' | 'satpoint'>,
   networkLabel: 'mainnet' | 'testnet' | 'regtest'
 ): Cat21TransferCatInput {
   if (!cat.address) {

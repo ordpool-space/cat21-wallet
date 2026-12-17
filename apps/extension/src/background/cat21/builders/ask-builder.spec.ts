@@ -3,13 +3,14 @@ import { describe, expect, it } from 'vitest';
 import type { Cat21CreateAskIntent } from '../types';
 import { BuildAskArgs, buildAsk } from './ask-builder';
 
-const VALID_CAT_ID = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdefi0';
+const VALID_CAT_ID = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 const MAINNET_ADDR = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
 
 function validatedIntent(overrides: Partial<Cat21CreateAskIntent> = {}): Cat21CreateAskIntent {
   return {
     catId: VALID_CAT_ID,
-    expectedInscriptionIds: [VALID_CAT_ID],
+    expectedCatIds: [VALID_CAT_ID],
+    expectedInscriptionIds: [],
     priceSats: 100_000,
     paymentAddress: MAINNET_ADDR,
     ...overrides,

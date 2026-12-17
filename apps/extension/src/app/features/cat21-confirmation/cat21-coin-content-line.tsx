@@ -12,7 +12,8 @@ interface Cat21CoinContentLineProps {
 
 /**
  * The line's words, with its identifier in the identifier face (FORM-CONCEPT
- * "Identifiers"): Fira Code for the shortened inscription id, the text face
+ * "Identifiers"): Fira Code for the shortened inscription id (an ord
+ * inscription; a cat is named by its number or its sat, never an id), the text face
  * for the label, from the line's own `parts` (the SDK's `text` is the label,
  * a space and the short id). A line without an identifier (a numbered cat, a
  * rune, a rare sat) or without parts ("Plain bitcoin") stays as `text`.

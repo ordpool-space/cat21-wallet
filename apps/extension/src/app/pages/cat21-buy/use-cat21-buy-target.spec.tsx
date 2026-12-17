@@ -30,7 +30,9 @@ vi.mock('@app/common/cat21-orderbook/cat21-orderbook-client', () => ({
   fetchCat21AskForCat: (...args: unknown[]) => fetchCat21AskForCat(...args),
 }));
 
-const CAT_ID = 'ab'.repeat(32) + 'i0';
+/** The cat's id (its mint txid), and cat21-ord's key for it on the wire. */
+const CAT_ID = 'ab'.repeat(32);
+const CAT_KEY = `${CAT_ID}i0`;
 
 beforeEach(() => {
   fetchCat21.mockReset();
@@ -50,7 +52,7 @@ describe('useCat21BuyTarget', () => {
   });
 
   it('resolves ready from the ask on the by-number path', async () => {
-    fetchCat21.mockResolvedValueOnce({ id: CAT_ID, number: 42 });
+    fetchCat21.mockResolvedValueOnce({ id: CAT_KEY, number: 42 });
     fetchCat21AskForCat.mockResolvedValueOnce({
       ok: true,
       value: { askSats: 21_000, payTo: 'bc1qlisting' },
@@ -68,11 +70,11 @@ describe('useCat21BuyTarget', () => {
       sellerPaymentAddress: 'bc1qlisting',
     });
     // by-number path resolves the cat number as a string for cat21-ord.
-    expect(fetchCat21).toHaveBeenCalledWith('42');
+    expect(fetchCat21).toHaveBeenCalledWith('42', undefined);
   });
 
   it('prefers the LINK ask + payTo over the ask (payment-address provenance)', async () => {
-    fetchCat21.mockResolvedValueOnce({ id: CAT_ID, number: 42 });
+    fetchCat21.mockResolvedValueOnce({ id: CAT_KEY, number: 42 });
     // The ask disagrees with the link on BOTH fields.
     fetchCat21AskForCat.mockResolvedValueOnce({
       ok: true,
@@ -96,7 +98,7 @@ describe('useCat21BuyTarget', () => {
   });
 
   it('falls back to the ask when the link carried neither ask nor payTo', async () => {
-    fetchCat21.mockResolvedValueOnce({ id: CAT_ID, number: 7 });
+    fetchCat21.mockResolvedValueOnce({ id: CAT_KEY, number: 7 });
     fetchCat21AskForCat.mockResolvedValueOnce({
       ok: true,
       value: { askSats: 5000, payTo: 'bc1qlisting' },
@@ -112,7 +114,7 @@ describe('useCat21BuyTarget', () => {
   });
 
   it('resolves ready with nulls when there is no ask and no link data', async () => {
-    fetchCat21.mockResolvedValueOnce({ id: CAT_ID, number: 42 });
+    fetchCat21.mockResolvedValueOnce({ id: CAT_KEY, number: 42 });
     fetchCat21AskForCat.mockResolvedValueOnce({ ok: true, value: null });
 
     const { result } = renderHook(() => useCat21BuyTarget());
@@ -129,7 +131,7 @@ describe('useCat21BuyTarget', () => {
   });
 
   it('treats a failed ask read as best-effort (still ready, using link data)', async () => {
-    fetchCat21.mockResolvedValueOnce({ id: CAT_ID, number: 42 });
+    fetchCat21.mockResolvedValueOnce({ id: CAT_KEY, number: 42 });
     fetchCat21AskForCat.mockResolvedValueOnce({ ok: false, error: { code: 'network-error' } });
 
     const { result } = renderHook(() => useCat21BuyTarget());
@@ -162,7 +164,7 @@ describe('useCat21BuyTarget', () => {
   });
 
   it('reset returns the view to idle', async () => {
-    fetchCat21.mockResolvedValueOnce({ id: CAT_ID, number: 42 });
+    fetchCat21.mockResolvedValueOnce({ id: CAT_KEY, number: 42 });
     fetchCat21AskForCat.mockResolvedValueOnce({ ok: true, value: null });
 
     const { result } = renderHook(() => useCat21BuyTarget());

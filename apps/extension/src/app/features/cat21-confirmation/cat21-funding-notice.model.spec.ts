@@ -1,4 +1,9 @@
-import { type ExpertRequiredCause, type UtxoAssetDetail, defaultCoinLink } from 'ordpool-sdk/core';
+import {
+  type ExpertRequiredCause,
+  type UtxoAssetDetail,
+  defaultCoinLink,
+  parseCatId,
+} from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -84,7 +89,7 @@ const NO_COSTS: FundingCosts = {
   absorbedSubDustSats: null,
   catSats: null,
 };
-const CAT_ID = `${'cd'.repeat(32)}i0`;
+const CAT_ID = parseCatId('cd'.repeat(32));
 
 /** The preview of a coin carrying `assets` that the action will spend (asset-notice). */
 function assetNotice(assets: Partial<UtxoAssetDetail>): FundingPreviewState {
@@ -287,7 +292,7 @@ describe('describeFundingNotice', () => {
       inscriptionIds: [INSCRIPTION_ID],
       runeNames: ['UNCOMMON•GOODS'],
       catIds: [CAT_ID],
-      cats: [{ id: CAT_ID, number: null }],
+      cats: [{ catId: CAT_ID, number: null }],
       catSat: null,
       rareSat: { sat: '1', block: 5, rarity: 'epic' },
       runeBalances: null,
@@ -431,30 +436,43 @@ describe('describeFundingNotice', () => {
 
   it('NAMES a cat by its number when the scan looked it up, linked to its cat page', () => {
     const model = describeFundingNotice(
-      assetNotice({ catIds: [CAT_ID], cats: [{ id: CAT_ID, number: 1234 }] })
+      assetNotice({ catIds: [CAT_ID], cats: [{ catId: CAT_ID, number: 1234 }] })
     );
     if (model.kind !== 'assets') throw new Error('expected assets');
     expect(fundingNoticeText(model, MAINNET)?.assetLines).toEqual([
       {
         text: 'Cat\u00A0#1234',
-        title: CAT_ID,
+        title: null,
         href: 'https://cat21.space/cat/1234',
         parts: { label: 'Cat\u00A0#1234', id: null, short: null },
       },
     ]);
   });
 
-  it('falls back to the inscription id when the cat number lookup failed', () => {
+  it('names a cat whose number the lookup did not give without any id, plain text when its sat is unknown', () => {
     const model = describeFundingNotice(
-      assetNotice({ catIds: [CAT_ID], cats: [{ id: CAT_ID, number: null }] })
+      assetNotice({ catIds: [CAT_ID], cats: [{ catId: CAT_ID, number: null }] })
     );
     if (model.kind !== 'assets') throw new Error('expected assets');
-    // No number and no sat to point at: the cat links to the inscription's tx.
+    // No number and no sat to point at: the line names no id and links nowhere.
     expect(fundingNoticeText(model, MAINNET)?.assetLines[0]).toEqual({
-      text: 'Cat cdcdcdcd…cdcdcdi0',
-      title: CAT_ID,
-      href: `https://ordpool.space/tx/${'cd'.repeat(32)}?artifact=${CAT_ID}`,
-      parts: { label: 'Cat', id: CAT_ID, short: 'cdcdcdcd…cdcdcdi0' },
+      text: 'A cat, number unknown',
+      title: null,
+      href: null,
+      parts: { label: 'A cat, number unknown', id: null, short: null },
+    });
+  });
+
+  it('links a cat whose number the lookup did not give to the sat it sits on', () => {
+    const model = describeFundingNotice(
+      assetNotice({ catIds: [CAT_ID], cats: [{ catId: CAT_ID, number: null }], catSat: 1234 })
+    );
+    if (model.kind !== 'assets') throw new Error('expected assets');
+    expect(fundingNoticeText(model, MAINNET)?.assetLines[0]).toEqual({
+      text: 'A cat, number unknown',
+      title: 'A cat, number unknown, on sat\u00A01234',
+      href: 'https://cat21.space/sat/1234',
+      parts: { label: 'A cat, number unknown', id: null, short: null },
     });
   });
 
@@ -474,7 +492,7 @@ describe('describeFundingNotice', () => {
         inscriptionIds: [INSCRIPTION_ID],
         runeNames: ['UNCOMMON•GOODS'],
         catIds: [CAT_ID],
-        cats: [{ id: CAT_ID, number: null }],
+        cats: [{ catId: CAT_ID, number: null }],
         rareSat: { sat: '1', block: 5, rarity: 'epic' },
       })
     );
@@ -482,7 +500,7 @@ describe('describeFundingNotice', () => {
     expect(fundingNoticeText(model, MAINNET)?.assetLines.map(line => line.text)).toEqual([
       'Inscription abababab…abababi0',
       'Rune UNCOMMON•GOODS, amount unknown',
-      'Cat cdcdcdcd…cdcdcdi0',
+      'A cat, number unknown',
       'Epic sat from block\u00A05',
     ]);
   });

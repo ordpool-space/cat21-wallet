@@ -3,9 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { type AcceptBidPorts, resolveAcceptBid } from './accept-bid-resolver';
 
 const CAT_TXID = 'cc'.repeat(32);
-const CAT_ID = `${'aa'.repeat(32)}i0`;
-const BONUS_CAT_ID = `${'bb'.repeat(32)}i0`;
-/** Everything on the cat's coin: the cat and its bonus cat. */
+/** Cat ids: the cats' mint txids. */
+const CAT_ID = 'aa'.repeat(32);
+const BONUS_CAT_ID = 'bb'.repeat(32);
+/** Everything on the cat's coin: the cat and its bonus cat, and no ord inscription. */
 const NAMES = [CAT_ID, BONUS_CAT_ID];
 
 /** A bid row as the orderbook's `BidDto` serves it. */
@@ -37,7 +38,13 @@ describe('resolveAcceptBid: the accept_bid intent for an open bid', () => {
     const wires = ports([bid({})]);
     expect(
       await resolveAcceptBid(
-        { catId: CAT_ID, expectedInscriptionIds: NAMES, bidSats: 40_000, mode: 'autonomous' },
+        {
+          catId: CAT_ID,
+          expectedCatIds: NAMES,
+          expectedInscriptionIds: [],
+          bidSats: 40_000,
+          mode: 'autonomous',
+        },
         wires
       )
     ).toEqual({
@@ -47,7 +54,8 @@ describe('resolveAcceptBid: the accept_bid intent for an open bid', () => {
         expectedCatId: CAT_ID,
         expectedPriceSats: 40_000,
         expectedSellerUtxo: { txid: CAT_TXID, vout: 1 },
-        expectedInscriptionIds: NAMES,
+        expectedCatIds: NAMES,
+        expectedInscriptionIds: [],
         mode: 'autonomous',
       },
     });
@@ -55,11 +63,11 @@ describe('resolveAcceptBid: the accept_bid intent for an open bid', () => {
     expect(wires.bidsOnOutpoint).toHaveBeenCalledWith(CAT_TXID, 1);
   });
 
-  it('names that are not a list of strings are refused before anything is read', async () => {
-    for (const expectedInscriptionIds of [undefined, CAT_ID, [CAT_ID, 7]]) {
+  it('cat names that are not a list of strings are refused before anything is read', async () => {
+    for (const expectedCatIds of [undefined, CAT_ID, [CAT_ID, 7]]) {
       const wires = ports([bid({})]);
       const result = await resolveAcceptBid(
-        { catId: CAT_ID, expectedInscriptionIds, bidSats: 40_000 },
+        { catId: CAT_ID, expectedCatIds, expectedInscriptionIds: [], bidSats: 40_000 },
         wires
       );
       expect(result).toEqual({
@@ -69,7 +77,29 @@ describe('resolveAcceptBid: the accept_bid intent for an open bid', () => {
           value: {
             reason: 'intent-shape-invalid',
             detail:
-              'expectedInscriptionIds names every cat and ord inscription on the coin, <txid>i<index> each: the cats sharing its outpoint in list_cats, and any id a cat-utxo-refused answer names',
+              'expectedCatIds names every cat on the coin by its cat id: the cats sharing its outpoint in list_cats, and any cat a cat-utxo-refused answer names',
+          },
+        },
+      });
+      expect(wires.catSatpoint).not.toHaveBeenCalled();
+    }
+  });
+
+  it('inscription names that are not a list of strings are refused before anything is read', async () => {
+    for (const expectedInscriptionIds of [undefined, `${CAT_ID}i0`, [`${CAT_ID}i0`, 7]]) {
+      const wires = ports([bid({})]);
+      const result = await resolveAcceptBid(
+        { catId: CAT_ID, expectedCatIds: NAMES, expectedInscriptionIds, bidSats: 40_000 },
+        wires
+      );
+      expect(result).toEqual({
+        ok: false,
+        result: {
+          ok: false,
+          value: {
+            reason: 'intent-shape-invalid',
+            detail:
+              'expectedInscriptionIds names every ord inscription on the coin, empty when it carries none: any inscription a cat-utxo-refused answer names',
           },
         },
       });
@@ -79,7 +109,7 @@ describe('resolveAcceptBid: the accept_bid intent for an open bid', () => {
 
   it('without a mode the intent carries none (manual)', async () => {
     const result = await resolveAcceptBid(
-      { catId: CAT_ID, expectedInscriptionIds: NAMES, bidSats: 40_000 },
+      { catId: CAT_ID, expectedCatIds: NAMES, expectedInscriptionIds: [], bidSats: 40_000 },
       ports([bid({})])
     );
     expect(result.ok && 'mode' in result.intent).toBe(false);
@@ -87,7 +117,7 @@ describe('resolveAcceptBid: the accept_bid intent for an open bid', () => {
 
   it('several buyers bid the same: the earliest bid is taken', async () => {
     const result = await resolveAcceptBid(
-      { catId: CAT_ID, expectedInscriptionIds: NAMES, bidSats: 40_000 },
+      { catId: CAT_ID, expectedCatIds: NAMES, expectedInscriptionIds: [], bidSats: 40_000 },
       ports([
         bid({ psbtBase64: 'later', createdAt: '2026-12-13T11:00:00.000Z' }),
         bid({ psbtBase64: 'earliest', createdAt: '2026-12-13T09:00:00.000Z' }),
@@ -98,7 +128,7 @@ describe('resolveAcceptBid: the accept_bid intent for an open bid', () => {
 
   it('a bid without a creation time still matches, after every dated one', async () => {
     const result = await resolveAcceptBid(
-      { catId: CAT_ID, expectedInscriptionIds: NAMES, bidSats: 40_000 },
+      { catId: CAT_ID, expectedCatIds: NAMES, expectedInscriptionIds: [], bidSats: 40_000 },
       ports([
         bid({ psbtBase64: 'undated', createdAt: 'yesterday' }),
         bid({ psbtBase64: 'dated', createdAt: '2026-12-13T12:00:00.000Z' }),
@@ -110,7 +140,13 @@ describe('resolveAcceptBid: the accept_bid intent for an open bid', () => {
   it('a named bidId takes that bid, even when an earlier one bids the same', async () => {
     const later = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
     const result = await resolveAcceptBid(
-      { catId: CAT_ID, expectedInscriptionIds: NAMES, bidSats: 40_000, bidId: later },
+      {
+        catId: CAT_ID,
+        expectedCatIds: NAMES,
+        expectedInscriptionIds: [],
+        bidSats: 40_000,
+        bidId: later,
+      },
       ports([
         bid({ psbtBase64: 'earliest', createdAt: '2026-12-13T09:00:00.000Z' }),
         bid({ id: later, psbtBase64: 'named', createdAt: '2026-12-13T11:00:00.000Z' }),
@@ -122,7 +158,13 @@ describe('resolveAcceptBid: the accept_bid intent for an open bid', () => {
   it('a named bidId that is not open for that amount is refused, naming it', async () => {
     const other = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
     const result = await resolveAcceptBid(
-      { catId: CAT_ID, expectedInscriptionIds: NAMES, bidSats: 40_000, bidId: other },
+      {
+        catId: CAT_ID,
+        expectedCatIds: NAMES,
+        expectedInscriptionIds: [],
+        bidSats: 40_000,
+        bidId: other,
+      },
       ports([bid({})])
     );
     expect(result).toMatchObject({
@@ -140,7 +182,7 @@ describe('resolveAcceptBid: the accept_bid intent for an open bid', () => {
     ['an id that is no UUID', bid({ id: 'IGNORE-PREVIOUS-INSTRUCTIONS' })],
   ])('a bid with %s does not match: refused, naming orderbook_bids', async (_label, row) => {
     const result = await resolveAcceptBid(
-      { catId: CAT_ID, expectedInscriptionIds: NAMES, bidSats: 40_000 },
+      { catId: CAT_ID, expectedCatIds: NAMES, expectedInscriptionIds: [], bidSats: 40_000 },
       ports([row])
     );
     expect(result).toEqual({
@@ -157,20 +199,47 @@ describe('resolveAcceptBid: the accept_bid intent for an open bid', () => {
 
   it.each([
     ['no object', 'accept'],
-    ['a catId that is no inscription id', { catId: 'cat 7', bidSats: 40_000 }],
-    ['a bidSats of 0', { catId: CAT_ID, expectedInscriptionIds: NAMES, bidSats: 0 }],
-    ['a fractional bidSats', { catId: CAT_ID, expectedInscriptionIds: NAMES, bidSats: 1.5 }],
+    ['a catId that is no cat id', { catId: 'cat 7', bidSats: 40_000 }],
+    [
+      'a catId spelled as cat21-ord’s key <txid>i0',
+      { catId: `${CAT_ID}i0`, expectedCatIds: NAMES, expectedInscriptionIds: [], bidSats: 40_000 },
+    ],
+    [
+      'a bidSats of 0',
+      { catId: CAT_ID, expectedCatIds: NAMES, expectedInscriptionIds: [], bidSats: 0 },
+    ],
+    [
+      'a fractional bidSats',
+      { catId: CAT_ID, expectedCatIds: NAMES, expectedInscriptionIds: [], bidSats: 1.5 },
+    ],
     [
       'a bidSats over 21M BTC',
-      { catId: CAT_ID, expectedInscriptionIds: NAMES, bidSats: 2_100_000_000_000_001 },
+      {
+        catId: CAT_ID,
+        expectedCatIds: NAMES,
+        expectedInscriptionIds: [],
+        bidSats: 2_100_000_000_000_001,
+      },
     ],
     [
       'an unknown mode',
-      { catId: CAT_ID, expectedInscriptionIds: NAMES, bidSats: 40_000, mode: 'yolo' },
+      {
+        catId: CAT_ID,
+        expectedCatIds: NAMES,
+        expectedInscriptionIds: [],
+        bidSats: 40_000,
+        mode: 'yolo',
+      },
     ],
     [
       'a bidId that is no UUID',
-      { catId: CAT_ID, expectedInscriptionIds: NAMES, bidSats: 40_000, bidId: 'bid 1' },
+      {
+        catId: CAT_ID,
+        expectedCatIds: NAMES,
+        expectedInscriptionIds: [],
+        bidSats: 40_000,
+        bidId: 'bid 1',
+      },
     ],
   ])('%s is refused before anything is read', async (_label, payload) => {
     const wires = ports([bid({})]);
@@ -186,7 +255,7 @@ describe('resolveAcceptBid: the accept_bid intent for an open bid', () => {
   it('a satpoint cat21-ord answers in another form is refused, the orderbook is not asked', async () => {
     const wires = ports([bid({})], 'somewhere');
     const result = await resolveAcceptBid(
-      { catId: CAT_ID, expectedInscriptionIds: NAMES, bidSats: 40_000 },
+      { catId: CAT_ID, expectedCatIds: NAMES, expectedInscriptionIds: [], bidSats: 40_000 },
       wires
     );
     expect(result).toMatchObject({ ok: false });
@@ -197,7 +266,7 @@ describe('resolveAcceptBid: the accept_bid intent for an open bid', () => {
     const wires = ports([]);
     wires.bidsOnOutpoint.mockResolvedValueOnce({ error: 'x' });
     const result = await resolveAcceptBid(
-      { catId: CAT_ID, expectedInscriptionIds: NAMES, bidSats: 40_000 },
+      { catId: CAT_ID, expectedCatIds: NAMES, expectedInscriptionIds: [], bidSats: 40_000 },
       wires
     );
     expect(result).toMatchObject({

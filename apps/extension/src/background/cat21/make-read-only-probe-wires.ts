@@ -19,6 +19,13 @@ import { getBtcSignerLibNetworkConfigByMode } from '@leather.io/bitcoin';
 import { bitcoinNetworkToNetworkMode } from '@leather.io/models';
 import type { Cat21OrdApiClient } from '@leather.io/services';
 
+import {
+  fetchCatById,
+  fetchCatByNumber,
+  fetchCatIdsAtAddress,
+  fetchCatIdsAtAddressSkippingOthers,
+} from '@shared/cat21/cat21-ord-cats';
+
 import { toBidNetwork } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
 
 import type { AccountPublic, ExpectedAccount } from './background-signer';
@@ -203,9 +210,6 @@ function isSats(value: unknown): value is number {
 /** A bid id as the orderbook assigns it: a UUID v4. */
 const BID_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 
-/** A cat id: the inscription id `<txid>i<index>`. */
-const CAT_ID = /^[0-9a-f]{64}i\d{1,10}$/u;
-
 function isCatNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
@@ -353,9 +357,9 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
 
     async listCatsAtActiveAccount(): Promise<ListedCat[]> {
       const { account } = await unlockedAccount();
-      const { cats } = await ord.fetchAddressCat21s(account.ordinalsAddress);
-      return mapLimited(cats, MAX_PARALLEL_REQUESTS, async catId => {
-        const cat = await ord.fetchCat21(catId);
+      const catIds = await fetchCatIdsAtAddress(ord, account.ordinalsAddress);
+      return mapLimited(catIds, MAX_PARALLEL_REQUESTS, async catId => {
+        const cat = await fetchCatById(ord, catId);
         return {
           catId,
           catNumber: cat.number,
@@ -394,20 +398,19 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
       // read now. A row whose cat cat21-ord cannot name, or that no longer sits
       // on the listed coin (it moved), is left out like any row that fails.
       const resolved = await mapLimited(checked, MAX_PARALLEL_REQUESTS, async item => {
-        const cat = await ord
-          .fetchCat21(String(item.catNumber), { skipCache: true })
-          .catch(() => null);
+        const cat = await fetchCatByNumber(ord, item.catNumber, { skipCache: true }).catch(
+          () => null
+        );
         if (
           !cat ||
           cat.number !== item.catNumber ||
-          !CAT_ID.test(cat.id) ||
           !cat.satpoint.startsWith(`${item.outpoint}:`)
         ) {
           return [];
         }
         return [
           {
-            catId: cat.id,
+            catId: cat.catId,
             catNumber: item.catNumber,
             priceSats: item.priceSats,
             sellerPaymentAddress: item.payTo,
@@ -425,13 +428,14 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
       const { account } = await unlockedAccount();
       const { network, orderbookNetwork } = await walletNetwork();
       // Read now, not from a cache: a cat that moved has its bids elsewhere.
-      const { cats } = await ord.fetchAddressCat21s(account.ordinalsAddress, {
+      // An entry of cat21-ord's list that is not a cat key is left out, so it
+      // hides no other cat's bids.
+      const ownCats = await fetchCatIdsAtAddressSkippingOthers(ord, account.ordinalsAddress, {
         skipCache: true,
       });
-      const ownCats = cats.filter(catId => CAT_ID.test(catId));
       const pageCats = ownCats.slice((page - 1) * CATS_PER_BIDS_PAGE, page * CATS_PER_BIDS_PAGE);
       const perCat = await mapLimited(pageCats, MAX_PARALLEL_REQUESTS, async catId => {
-        const outpoint = outpointOf((await ord.fetchCat21(catId, { skipCache: true })).satpoint);
+        const outpoint = outpointOf((await fetchCatById(ord, catId, { skipCache: true })).satpoint);
         const bids = await orderbook.bidsOnOutpoint(outpoint.txid, outpoint.vout);
         if (!Array.isArray(bids)) {
           throw new Error('The orderbook sent an answer of another shape: try again later.');

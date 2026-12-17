@@ -11,6 +11,7 @@ import { test } from '../../fixtures/fixtures';
 import {
   approveUntilBroadcast,
   captureCat21Result,
+  cat21OrdKeyOf,
   catWithBonusCatOnOneSat,
   fundAddress,
   getCatNumber,
@@ -63,13 +64,17 @@ const PRICE_SATS = 50_000;
 const FEE_SATS = 1_000;
 const BUYER_PRIV = hex.decode('1122334455667788990011223344556677889900112233445566778899001122');
 
-/** Wait until cat21-ord lists every one of `catIds` on the output and the full ord indexed it. */
+/**
+ * Wait until cat21-ord lists every one of `catIds` (by its key `<txid>i0`) on
+ * the output and the full ord indexed it.
+ */
 async function waitForCatsAtOutput(txid: string, vout: number, catIds: string[]) {
+  const keys = catIds.map(cat21OrdKeyOf);
   await expect
     .poll(async () => (await waitForCatAtOutput(txid, vout)).cats.slice().sort(), {
       message: `cat21-ord never listed ${catIds.join(', ')} on ${txid}:${vout}`,
     })
-    .toEqual(catIds.slice().sort());
+    .toEqual(keys.slice().sort());
   await waitOrdStockIndexed(txid, vout);
 }
 
@@ -90,8 +95,8 @@ async function bidOnCatWithBonusCat(page: Page, extensionId: string) {
   const sellerOrdinalsAddress = await readReceiveAddress(page, extensionId, 'btc-taproot');
   const { firstMintTxid, moveTxid } = catWithBonusCatOnOneSat(sellerOrdinalsAddress);
   await waitElectrsSynced();
-  const catId = `${firstMintTxid}i0`;
-  const bonusCatId = `${moveTxid}i0`;
+  const catId = firstMintTxid;
+  const bonusCatId = moveTxid;
   await waitForCatsAtOutput(moveTxid, 0, [catId, bonusCatId]);
   const catNumber = await getCatNumber(catId);
   const bonusCatNumber = await getCatNumber(bonusCatId);
@@ -163,8 +168,8 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     fundAddress(fundingAddress, 0.001);
     const { firstMintTxid, moveTxid } = catWithBonusCatOnOneSat(ordinalsAddress);
     await waitElectrsSynced();
-    const catId = `${firstMintTxid}i0`;
-    const bonusCatId = `${moveTxid}i0`;
+    const catId = firstMintTxid;
+    const bonusCatId = moveTxid;
     await waitForCatsAtOutput(moveTxid, 0, [catId, bonusCatId]);
     const catNumber = await getCatNumber(catId);
     const bonusCatNumber = await getCatNumber(bonusCatId);
@@ -172,7 +177,7 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     const recipient = newRegtestAddress('bech32m');
     await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-transfer`);
     await page.getByTestId('cat21-transfer-form').waitFor({ state: 'visible' });
-    await page.locator('input[name="catId"]').fill(catId);
+    await page.locator('input[name="catNumber"]').fill(String(catNumber));
     await page.locator('input[name="recipient"]').fill(recipient);
     await page.locator('input[name="feeRate"]').fill('5');
     await page.getByTestId('cat21-transfer-form-submit').click();
@@ -186,7 +191,7 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     expect(transferTx.vout[0]?.scriptpubkey_address).toBe(recipient);
     mine(1);
     await waitElectrsSynced();
-    await waitForCatsAtOutput(transferTxid, 0, [catId, bonusCatId, `${transferTxid}i0`]);
+    await waitForCatsAtOutput(transferTxid, 0, [catId, bonusCatId, transferTxid]);
   });
 
   test('refuses an accept that names only the cat on a coin with its bonus cat, naming the bonus cat', async ({
@@ -208,7 +213,8 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     await stashCat21Request(page, requestId, {
       bidPsbt: deal.bidPsbtBase64,
       expectedCatId: deal.catId,
-      expectedInscriptionIds: [deal.catId],
+      expectedCatIds: [deal.catId],
+      expectedInscriptionIds: [],
       expectedPriceSats: PRICE_SATS,
       expectedSellerUtxo: { txid: deal.moveTxid, vout: 0 },
       mode: 'manual',
@@ -251,7 +257,8 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     await stashCat21Request(page, requestId, {
       bidPsbt: deal.bidPsbtBase64,
       expectedCatId: deal.catId,
-      expectedInscriptionIds: [deal.catId, deal.bonusCatId],
+      expectedCatIds: [deal.catId, deal.bonusCatId],
+      expectedInscriptionIds: [],
       expectedPriceSats: PRICE_SATS,
       expectedSellerUtxo: { txid: deal.moveTxid, vout: 0 },
       mode: 'manual',
@@ -269,7 +276,9 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     await waitElectrsSynced();
     const settled = await waitForCatAtOutput(settleTxid, 0);
     expect(settled.address).toBe(deal.buyerAddress);
-    expect(settled.cats).toEqual(expect.arrayContaining([deal.catId, deal.bonusCatId]));
+    expect(settled.cats).toEqual(
+      expect.arrayContaining([deal.catId, deal.bonusCatId].map(cat21OrdKeyOf))
+    );
   });
 
   test('refuses a coin with a second cat on another sat, naming both, with Approve held', async ({
@@ -289,15 +298,15 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     fundAddress(fundingAddress, 0.001);
     const { firstMintTxid, secondMintTxid, mergeTxid } = twoCatsOnTwoSats(ordinalsAddress);
     await waitElectrsSynced();
-    const catId = `${firstMintTxid}i0`;
-    const otherCatId = `${secondMintTxid}i0`;
+    const catId = firstMintTxid;
+    const otherCatId = secondMintTxid;
     await waitForCatsAtOutput(mergeTxid, 0, [catId, otherCatId]);
     const catNumber = await getCatNumber(catId);
     const otherCatNumber = await getCatNumber(otherCatId);
 
     await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-transfer`);
     await page.getByTestId('cat21-transfer-form').waitFor({ state: 'visible' });
-    await page.locator('input[name="catId"]').fill(catId);
+    await page.locator('input[name="catNumber"]').fill(String(catNumber));
     await page.locator('input[name="recipient"]').fill(newRegtestAddress('bech32m'));
     await page.locator('input[name="feeRate"]').fill('5');
     await page.getByTestId('cat21-transfer-form-submit').click();
@@ -327,15 +336,15 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     const ordinalsAddress = await readReceiveAddress(page, extensionId, 'btc-taproot');
     const { firstMintTxid, secondMintTxid, mergeTxid } = twoCatsOnTwoSats(ordinalsAddress);
     await waitElectrsSynced();
-    const catId = `${firstMintTxid}i0`;
-    const otherCatId = `${secondMintTxid}i0`;
+    const catId = firstMintTxid;
+    const otherCatId = secondMintTxid;
     await waitForCatsAtOutput(mergeTxid, 0, [catId, otherCatId]);
     const catNumber = await getCatNumber(catId);
     const otherCatNumber = await getCatNumber(otherCatId);
 
     await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-create-ask`);
     await page.getByTestId('cat21-create-ask-form').waitFor({ state: 'visible' });
-    await page.locator('input[name="catId"]').fill(catId);
+    await page.locator('input[name="catNumber"]').fill(String(catNumber));
     await page.locator('input[name="priceSats"]').fill('50000');
     await page.locator('input[name="paymentAddress"]').fill(paymentAddress);
     await page.getByTestId('cat21-create-ask-form-submit').click();
@@ -368,8 +377,8 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     const ordinalsAddress = await readReceiveAddress(page, extensionId, 'btc-taproot');
     const { firstMintTxid, secondMintTxid, mergeTxid } = twoCatsOnTwoSats(ordinalsAddress);
     await waitElectrsSynced();
-    const catId = `${firstMintTxid}i0`;
-    const otherCatId = `${secondMintTxid}i0`;
+    const catId = firstMintTxid;
+    const otherCatId = secondMintTxid;
     await waitForCatsAtOutput(mergeTxid, 0, [catId, otherCatId]);
     const otherCatNumber = await getCatNumber(otherCatId);
 
@@ -384,7 +393,8 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     // from the coin's first sat, which no bid may move for now.
     await stashCat21Request(page, requestId, {
       catId,
-      expectedInscriptionIds: [catId, otherCatId],
+      expectedCatIds: [catId, otherCatId],
+      expectedInscriptionIds: [],
       priceSats: 50_000,
       paymentAddress: newRegtestAddress('bech32'),
       mode: 'autonomous',

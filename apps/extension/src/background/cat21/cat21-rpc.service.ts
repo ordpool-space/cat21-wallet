@@ -24,6 +24,7 @@ import {
   type FundingPinContent,
   type FundingSelectionChangedErrorJson,
   KnownOrdinalWalletType,
+  type NamedCoinContent,
   Network,
   type SignPort,
   type UtxoClassification,
@@ -43,6 +44,7 @@ import {
   isFundingBlockedError,
   isFundingSelectionChangedError,
   isOneAddressWallet,
+  parseCatId,
   readBidCatUtxo,
   toScureNetwork,
   validateCat21Operation,
@@ -534,9 +536,13 @@ export class Cat21RpcService {
     // the cap gate inside openPipeline must see it. The intent alone doesn't
     // carry it, so we feed it as the spend override; without it the amount
     // caps would undercount a large-value cat.
+    // The gate first: the cat is read only under a cat id the gate accepted
+    // (a malformed id or cat21-ord's key is refused with the gate's reason).
+    const gated = this.gatePipeline({ kind: 'transfer', intent });
+    if ('result' in gated) return gated.result;
     let catUtxo: TransferUtxo;
     try {
-      catUtxo = this.deps.resolveCatUtxo(intent.catId);
+      catUtxo = this.deps.resolveCatUtxo(gated.resources.catId);
     } catch (err) {
       return denied('intent-invariant-violated', `cat-utxo-resolve-failed: ${errorDetail(err)}`);
     }
@@ -648,7 +654,7 @@ export class Cat21RpcService {
 
     let catUtxo: TransferUtxo;
     try {
-      catUtxo = this.deps.resolveCatUtxo(intent.catId);
+      catUtxo = this.deps.resolveCatUtxo(resources.catId);
     } catch (err) {
       return denied('intent-invariant-violated', `cat-utxo-resolve-failed: ${errorDetail(err)}`);
     }
@@ -662,6 +668,7 @@ export class Cat21RpcService {
       await readBidCatUtxo(
         {
           expectedSellerUtxo: { txid: catUtxo.txid, vout: catUtxo.vout },
+          expectedCatIds: resources.expectedCatIds,
           expectedInscriptionIds: resources.expectedInscriptionIds,
         },
         this.deps.catUtxoContent
@@ -760,7 +767,7 @@ export class Cat21RpcService {
     // INTENT ↔ CHAIN-NOW.
     let catUtxo;
     try {
-      catUtxo = this.deps.resolveCatUtxo(intent.expectedCatId);
+      catUtxo = this.deps.resolveCatUtxo(gated.resources.catId);
     } catch (err) {
       return denied('intent-invariant-violated', `cat-utxo-resolve-failed: ${errorDetail(err)}`);
     }
@@ -797,6 +804,7 @@ export class Cat21RpcService {
       catUtxoContent = await readBidCatUtxo(
         {
           expectedSellerUtxo: intent.expectedSellerUtxo,
+          expectedCatIds: gated.resources.expectedCatIds,
           expectedInscriptionIds: gated.resources.expectedInscriptionIds,
         },
         this.deps.catUtxoContent
@@ -871,12 +879,11 @@ export class Cat21RpcService {
     // so there's no separate "expected outpoint" to cross-check against
     // (unlike acceptBid, where the seller declares expectedSellerUtxo).
     // Resolved before the policy gate, which checks the address the cat
-    // sits at as a counterparty. The gate's `resources` (parsed catId →
-    // mint txid) is unused: a moved cat's current UTXO differs from its
-    // inscription-id txid.
+    // sits at as a counterparty, under the cat id the gate normalised. A
+    // moved cat's current UTXO differs from its mint txid.
     let sellerCatUtxo: TransferUtxo;
     try {
-      sellerCatUtxo = this.deps.resolveCatUtxo(intent.catId);
+      sellerCatUtxo = this.deps.resolveCatUtxo(gated.resources.catId);
     } catch (err) {
       return denied('intent-invariant-violated', `cat-utxo-resolve-failed: ${errorDetail(err)}`);
     }
@@ -916,6 +923,7 @@ export class Cat21RpcService {
       sellerCoin = await readBidCatUtxo(
         {
           expectedSellerUtxo: { txid: sellerCatUtxo.txid, vout: sellerCatUtxo.vout },
+          expectedCatIds: gated.resources.expectedCatIds,
           expectedInscriptionIds: gated.resources.expectedInscriptionIds,
         },
         this.deps.catUtxoContent
@@ -949,6 +957,7 @@ export class Cat21RpcService {
           },
           // The bid names everything it buys (ord's `offer accept` rule, the
           // one the seller's accept applies); the core refuses a mismatch.
+          expectedCatIds: gated.resources.expectedCatIds,
           expectedInscriptionIds: gated.resources.expectedInscriptionIds,
           priceSats: intent.bidSats,
           feeRatePerVbyte: intent.feeRate,
@@ -1063,10 +1072,16 @@ export class Cat21RpcService {
    */
   tradeNames(
     operation: Cat21OperationOfKind<'create_ask' | 'accept_bid' | 'place_bid'>
-  ): { ok: true; names: string[] } | { ok: false; result: Cat21RpcResult } {
+  ): { ok: true; names: NamedCoinContent } | { ok: false; result: Cat21RpcResult } {
     const gated = this.gatePipeline(operation);
     if ('result' in gated) return { ok: false, result: gated.result };
-    return { ok: true, names: gated.resources.expectedInscriptionIds };
+    return {
+      ok: true,
+      names: {
+        catIds: gated.resources.expectedCatIds,
+        inscriptionIds: gated.resources.expectedInscriptionIds,
+      },
+    };
   }
 
   /** The SDK gate alone, for a kind that resolves facts before the policy. */
@@ -1285,7 +1300,7 @@ function bidBundleOf(
   content: CatUtxoContent,
   intent: Cat21PlaceBidIntent
 ): { ok: true; cats: number[]; headlineCatNumber: number } | { ok: false; result: Cat21RpcResult } {
-  const bundle = bidCatBundle(content, intent.catId);
+  const bundle = bidCatBundle(content, parseCatId(intent.catId));
   if (bundle.ok && bundle.headlineCatNumber === intent.catNumber) return bundle;
   if (bundle.ok || bundle.reason === 'headline-cat-not-on-coin') {
     const onCoin = bundle.ok ? bundle.headlineCatNumber : 'none';
@@ -1342,6 +1357,7 @@ function deniedCatUtxoRefused(err: CatUtxoRefusedError): Cat21RpcResult {
         assets: err.content?.assets ?? [],
         runeNames: err.content?.runeNames ?? [],
         runeBalances: err.content?.runeBalances ?? null,
+        catIds: err.catIds,
         inscriptionIds: err.inscriptionIds,
         unknownCause: err.unknownCause,
       },
@@ -1508,12 +1524,20 @@ type Cat21OperationKind = WalletCat21Operation['kind'];
 const INTENT_FIELDS: Record<Cat21OperationKind, readonly string[]> = {
   mint: ['recipient', 'feeRate', 'tip', 'mode'],
   transfer: ['catId', 'recipient', 'feeRate', 'mode'],
-  create_ask: ['catId', 'priceSats', 'paymentAddress', 'expectedInscriptionIds', 'mode'],
+  create_ask: [
+    'catId',
+    'priceSats',
+    'paymentAddress',
+    'expectedCatIds',
+    'expectedInscriptionIds',
+    'mode',
+  ],
   accept_bid: [
     'bidPsbt',
     'expectedCatId',
     'expectedPriceSats',
     'expectedSellerUtxo',
+    'expectedCatIds',
     'expectedInscriptionIds',
     'mode',
   ],
@@ -1523,6 +1547,7 @@ const INTENT_FIELDS: Record<Cat21OperationKind, readonly string[]> = {
     'bidSats',
     'sellerPaymentAddress',
     'feeRate',
+    'expectedCatIds',
     'expectedInscriptionIds',
     'mode',
   ],

@@ -11,6 +11,7 @@ import { test } from '../../fixtures/fixtures';
 import { expectProceedsDetails, expectProceedsLine } from './cost-line-expect';
 import {
   approveUntilBroadcast,
+  cat21OrdKeyOf,
   fundAddress,
   getCatIdAtOutput,
   getEsploraTx,
@@ -134,7 +135,8 @@ test.describe('CAT-21 accept bid (regtest chain truth)', () => {
     await stashCat21Request(page, requestId, {
       bidPsbt: bidPsbtBase64,
       expectedCatId: catId,
-      expectedInscriptionIds: [catId],
+      expectedCatIds: [catId],
+      expectedInscriptionIds: [],
       expectedPriceSats: PRICE_SATS,
       expectedSellerUtxo: { txid: catMintTxid, vout: 0 },
       mode: 'manual',
@@ -167,7 +169,7 @@ test.describe('CAT-21 accept bid (regtest chain truth)', () => {
     mine(1);
     await waitElectrsSynced();
     const output = await waitForCatAtOutput(settlementTxid, 0);
-    expect(output.cats).toContain(catId);
+    expect(output.cats).toContain(cat21OrdKeyOf(catId));
     expect(output.address).toBe(buyerAddress);
   });
 });

@@ -13,10 +13,11 @@ import {
   type AgentPolicy,
   BroadcastOutcomeUnknownError,
   type CatUtxoContent,
+  parseCatId,
 } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { OrdCat21 } from '@leather.io/services';
+import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
 
 import { type AgentCallWires, runAutonomousCat21Call } from './background-agent-call';
 import { type ExpectedAccount, createBackgroundSigner, keyAccessOn } from './background-signer';
@@ -37,7 +38,8 @@ afterEach(() => {
 const ACCOUNT_ID = `${FINGERPRINT}:0`;
 const PAYMENT = btc.OutScript.encode(btc.Address(btc.NETWORK).decode(BIP84_FIRST_ADDRESS));
 const CAT_TXID = 'bb'.repeat(32);
-const CAT_ID = `${CAT_TXID}i0`;
+/** The cat's id: its mint txid. */
+const CAT_ID = parseCatId(CAT_TXID);
 const FUNDING = { txid: 'aa'.repeat(32), vout: 1, value: 100_000 };
 const POLICY: AgentPolicy = {
   enabled: true,
@@ -49,8 +51,8 @@ const POLICY: AgentPolicy = {
 };
 
 /** cat21-ord's record of a cat on the account's ordinals address, a 546-sat coin. */
-const CAT: OrdCat21 = {
-  id: CAT_ID,
+const CAT: Cat21OrdCat = {
+  catId: CAT_ID,
   number: 7,
   satpoint: `${CAT_TXID}:0:0`,
   address: BIP86_FIRST_ADDRESS,
@@ -66,7 +68,7 @@ const CAT: OrdCat21 = {
 function onlyTheCat(outpoint: string): CatUtxoContent {
   return {
     indexed: true,
-    assets: [{ kind: 'cat', id: CAT_ID, number: 7, satpoint: `${outpoint}:0`, sat: 5_000 }],
+    assets: [{ kind: 'cat', catId: CAT_ID, number: 7, satpoint: `${outpoint}:0`, sat: 5_000 }],
     runeNames: [],
     runeBalances: null,
   };
@@ -78,7 +80,7 @@ async function harness(
     unlocked?: boolean;
     root?: Record<string, unknown>;
     broadcastOutcomeUnknown?: boolean;
-    cat?: OrdCat21;
+    cat?: Cat21OrdCat;
   } = {}
 ) {
   const base = opts.root ?? (await storedRoot());
@@ -269,14 +271,15 @@ describe('the booking of an autonomous call stays when the node may have taken i
 
 describe('a bid books before the buyer signs', () => {
   it("books the bid, the seller's cat coin and the fee: own inputs minus change", async () => {
-    const sellerCat: OrdCat21 = { ...CAT, address: BIP84_SECOND_ADDRESS };
+    const sellerCat: Cat21OrdCat = { ...CAT, address: BIP84_SECOND_ADDRESS };
     const { wires, ledger, postBid } = await harness({ cat: sellerCat });
     const result = await runAutonomousCat21Call(
       {
         type: 'cat21_place_bid',
         payload: {
           catId: CAT_ID,
-          expectedInscriptionIds: [CAT_ID],
+          expectedCatIds: [CAT_ID],
+          expectedInscriptionIds: [],
           catNumber: 7,
           bidSats: 30_000,
           sellerPaymentAddress: BIP84_SECOND_ADDRESS,
@@ -307,7 +310,7 @@ describe('a bid whose booking with the cat coin and fee is over the per-action c
     // The caps check sees the bid alone (30 000 <= cap); the signer books the
     // bid, the seller's 546-sat cat coin and a positive fee, which is over a
     // cap of exactly bid + cat coin.
-    const sellerCat: OrdCat21 = { ...CAT, address: BIP84_SECOND_ADDRESS };
+    const sellerCat: Cat21OrdCat = { ...CAT, address: BIP84_SECOND_ADDRESS };
     const { wires, ledger, postBid } = await harness({
       cat: sellerCat,
       policy: { ...POLICY, maxSpendPerActionSats: 30_000 + 546 },
@@ -317,7 +320,8 @@ describe('a bid whose booking with the cat coin and fee is over the per-action c
         type: 'cat21_place_bid',
         payload: {
           catId: CAT_ID,
-          expectedInscriptionIds: [CAT_ID],
+          expectedCatIds: [CAT_ID],
+          expectedInscriptionIds: [],
           catNumber: 7,
           bidSats: 30_000,
           sellerPaymentAddress: BIP84_SECOND_ADDRESS,
@@ -341,7 +345,7 @@ describe('the policy between the signed bid and its post', () => {
     ['agent mode switched off', { ...POLICY, enabled: false }, 'no-policy'],
     ['a lower daily cap', { ...POLICY, dailyCapSats: 100_000 }, 'policy-changed'],
   ])('%s: posts nothing, the booking stays', async (_label, stored, reason) => {
-    const sellerCat: OrdCat21 = { ...CAT, address: BIP84_SECOND_ADDRESS };
+    const sellerCat: Cat21OrdCat = { ...CAT, address: BIP84_SECOND_ADDRESS };
     const { wires, ledger, postBid, storePolicy } = await harness({ cat: sellerCat });
     const makeSigner = wires.signerFor;
     wires.signerFor = (expected, readPolicy, checkedPolicy) => {
@@ -360,7 +364,8 @@ describe('the policy between the signed bid and its post', () => {
         type: 'cat21_place_bid',
         payload: {
           catId: CAT_ID,
-          expectedInscriptionIds: [CAT_ID],
+          expectedCatIds: [CAT_ID],
+          expectedInscriptionIds: [],
           catNumber: 7,
           bidSats: 30_000,
           sellerPaymentAddress: BIP84_SECOND_ADDRESS,
@@ -498,7 +503,8 @@ describe('an ask over MCP is published by the wallet', () => {
     type: 'cat21_create_ask' as const,
     payload: {
       catId: CAT_ID,
-      expectedInscriptionIds: [CAT_ID],
+      expectedCatIds: [CAT_ID],
+      expectedInscriptionIds: [],
       priceSats: 50_000,
       paymentAddress: BIP84_FIRST_ADDRESS,
       mode: 'autonomous' as const,

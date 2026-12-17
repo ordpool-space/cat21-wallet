@@ -56,7 +56,7 @@ export type Cat21AcceptBidIntent = SdkCat21AcceptBidIntent & WalletModeTag;
  *   - `mode`: transport-routing hint (manual vs autonomous).
  *   - `catNumber`: the headline cat number, known from the ask-link /
  *     by-number lookup on the buy page. The SDK intent carries only the
- *     inscription id (`catId`); the orderbook bid DTO needs the cat number
+ *     cat id (`catId`, the mint txid); the orderbook bid DTO needs the cat number
  *     for display and as the bid's `headlineCatNumber`; the bid's `cats`
  *     bundle is every cat on the seller's coin (`bidCatBundle`). The SDK
  *     gate ignores this extra field.
@@ -230,10 +230,12 @@ interface Cat21CatUtxoRefusal {
   /** How much of each rune sits on the coin; null when ord reported no runes map. */
   runeBalances: CatUtxoContent['runeBalances'];
   /**
-   * The ids the reason is about, in ord's order: the one named twice, the
-   * ones on the coin but not named, the named ones not on it, the ones away
-   * from the coin's first sat. Empty on every other reason.
+   * The cats the reason is about, by cat id (mint txid): the one named twice,
+   * the ones on the coin but not named, the named ones not on it, the ones
+   * away from the coin's first sat. Empty on every other reason.
    */
+  catIds: string[];
+  /** The ord inscriptions the reason is about, by inscription id, as `catIds`. */
   inscriptionIds: string[];
   /**
    * Why the content is unknown, set exactly for `content-unknown`: the read got

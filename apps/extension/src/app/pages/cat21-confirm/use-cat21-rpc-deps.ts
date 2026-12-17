@@ -4,11 +4,12 @@ import { useStore } from 'react-redux';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import { useQuery } from '@tanstack/react-query';
-import { type CoreFundingUtxo } from 'ordpool-sdk/core';
+import { type CatId, type CoreFundingUtxo } from 'ordpool-sdk/core';
 
 import { getCat21OrdApiClient } from '@leather.io/services';
 
 import { askCat21Spend, askOverCat21SpendPort, bookOrRefuse } from '@shared/cat21-spend-messages';
+import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
 
 import { useCat21SessionSigner } from '@app/common/cat21-orderbook/use-cat21-session-signer';
 import { useBitcoinClient } from '@app/query/bitcoin/clients/bitcoin-client';
@@ -104,7 +105,7 @@ function connectToServiceWorker(info: { name: string }) {
  * acceptBid). When set, the hook pre-fetches the cat from cat21-ord
  * so `resolveCatUtxo` can answer synchronously. Mint flows omit it.
  */
-export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
+export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
   const store = useStore<RootState>();
   const currentAccount = useCurrentAccountId();
   const paymentAddress = useNativeSegwitAccountIndexAddressIndexZero(currentAccount);
@@ -161,7 +162,6 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
   // carry it (mint/transfer, built with the wallet's own key) or aren't taproot.
   const addMissingTapInternalKeys = useAddTapInternalKeysIfMissing();
   const getAssumedSigningConfig = useGetAssumedZeroIndexSigningConfig();
-  const cat21OrdClient = getCat21OrdApiClient();
   // The account's spend booked today in the spend ledger, for the caps check
   // (`spentToday` below). Held in a ref so the deps object stays stable.
   const spentTodayQuery = useQuery({
@@ -184,7 +184,10 @@ export function useCat21RpcDeps(catIdHint?: string): Cat21RpcDeps {
   spentTodayRef.current = spentTodayQuery.data;
   const catQuery = useQuery({
     queryKey: ['cat21-ord-cat', catIdHint],
-    queryFn: () => cat21OrdClient.fetchCat21(catIdHint as string),
+    queryFn: () =>
+      catIdHint
+        ? fetchCatById(getCat21OrdApiClient(), catIdHint)
+        : Promise.reject(new Error('no cat to read')),
     enabled: catIdHint != null,
     staleTime: 30_000,
   });

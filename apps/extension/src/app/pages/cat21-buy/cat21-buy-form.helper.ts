@@ -90,7 +90,7 @@ type Cat21BuyFormResult =
 
 /**
  * Coerce the resolved target + bid/fee inputs into a `Cat21PlaceBidIntent`.
- * `catId` (inscription id), `catNumber`, and `sellerPaymentAddress`
+ * `catId` (the cat id, its mint txid), `catNumber`, and `sellerPaymentAddress`
  * are resolved upstream (cat21-ord + the link/ask); this validates
  * only the buyer-typed bid + fee.
  */
@@ -129,7 +129,8 @@ export function validateAndCoerceBuyForm(args: {
       feeRate,
       // The cat the buyer chose. The confirm dialog adds everything else on
       // the seller's coin it shows before Approve (`withShownCoinNames`).
-      expectedInscriptionIds: [args.catId],
+      expectedCatIds: [args.catId],
+      expectedInscriptionIds: [],
     },
   };
 }

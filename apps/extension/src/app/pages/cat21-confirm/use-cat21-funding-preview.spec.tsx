@@ -14,6 +14,8 @@ import {
   feeSatsAtRate,
   formatSatAmount,
   getDummyKeypair,
+  normalizeInscriptionId,
+  parseCatId,
 } from 'ordpool-sdk/core';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -75,7 +77,7 @@ const PAYMENT_ADDR = addressOf(btc.p2wpkh(accountKey, btc.NETWORK));
 const p2trOrdinals = btc.p2tr(dummyPublicKey.slice(1), undefined, btc.NETWORK);
 const ORDINALS_ADDR = addressOf(p2trOrdinals);
 const OTHER_ADDR = addressOf(btc.p2wpkh(dummyPublicKey, btc.NETWORK));
-const CAT_ID = `${'01'.repeat(32)}i0`;
+const CAT_ID = parseCatId('01'.repeat(32));
 const INSCRIPTION_ID = `${'ab'.repeat(32)}i0`;
 
 /** A coin carrying a NAMED inscription, in the production port's object form. */
@@ -141,7 +143,13 @@ function previewDeps(
         Promise.resolve({
           indexed: true,
           assets: [
-            { kind: 'cat' as const, id: CAT_ID, number: 7, satpoint: `${outpoint}:0`, sat: null },
+            {
+              kind: 'cat' as const,
+              catId: CAT_ID,
+              number: 7,
+              satpoint: `${outpoint}:0`,
+              sat: null,
+            },
           ],
           runeNames: [],
           runeBalances: null,
@@ -169,7 +177,8 @@ const PICKER_CONTEXT: FundingViewContext = {
 const TRANSFER: Cat21TransferIntent = { catId: CAT_ID, recipient: OTHER_ADDR, feeRate: 5 };
 const BUY: Cat21PlaceBidIntent = {
   catId: CAT_ID,
-  expectedInscriptionIds: [CAT_ID],
+  expectedCatIds: [CAT_ID],
+  expectedInscriptionIds: [],
   catNumber: 42,
   bidSats: 21_000,
   sellerPaymentAddress: OTHER_ADDR,
@@ -189,7 +198,8 @@ describe('fundingPreviewApplies', () => {
     expect(fundingPreviewApplies({ ...BUY, mode: 'autonomous' })).toBe(false);
     const ask: Cat21CreateAskIntent = {
       catId: CAT_ID,
-      expectedInscriptionIds: [CAT_ID],
+      expectedCatIds: [CAT_ID],
+      expectedInscriptionIds: [],
       priceSats: 10_000,
       paymentAddress: PAYMENT_ADDR,
     };
@@ -197,7 +207,8 @@ describe('fundingPreviewApplies', () => {
     const accept: Cat21AcceptBidIntent = {
       bidPsbt: 'cHNidP8=',
       expectedCatId: CAT_ID,
-      expectedInscriptionIds: [CAT_ID],
+      expectedCatIds: [CAT_ID],
+      expectedInscriptionIds: [],
       expectedPriceSats: 10_000,
       expectedSellerUtxo: { txid: CAT_UTXO.txid, vout: 0 },
     };
@@ -268,14 +279,14 @@ describe('simulateFundingPreview', () => {
               assets: [
                 {
                   kind: 'cat' as const,
-                  id: CAT_ID,
+                  catId: CAT_ID,
                   number: 7,
                   satpoint: `${outpoint}:0`,
                   sat: null,
                 },
                 {
                   kind: 'inscription' as const,
-                  id: `${'d3'.repeat(32)}i0`,
+                  inscriptionId: normalizeInscriptionId(`${'d3'.repeat(32)}i0`),
                   number: 9,
                   satpoint: `${outpoint}:200`,
                   sat: null,
@@ -300,11 +311,15 @@ describe('simulateFundingPreview', () => {
     expect(mintState).toMatchObject({ status: 'ready', fundingUtxo: { txid: small.txid } });
   });
 
-  it("buy: an agent's names that are not inscription ids do not stop the preview; the gate answers them at Approve", async () => {
+  it("buy: an agent's names that are not cat or inscription ids do not stop the preview; the gate answers them at Approve", async () => {
     // Path 3, manual: the agent's request is shown before the gate has run.
     const small = coin('5', 10_000);
     const state = await simulateFundingPreview(
-      { ...BUY, expectedInscriptionIds: ['not-an-inscription-id', CAT_ID, CAT_ID] },
+      {
+        ...BUY,
+        expectedCatIds: ['not-a-cat-id', CAT_ID, CAT_ID],
+        expectedInscriptionIds: ['not-an-inscription-id', CAT_ID],
+      },
       previewDeps([small]),
       null
     );

@@ -20,27 +20,30 @@ import { declaredCat21Intent } from './declared-cat21-intent';
  * only that declaration and payload agree.
  */
 
-const CAT_ID = `${'01'.repeat(32)}i0`;
+const CAT_ID = '01'.repeat(32);
 const ADDR = 'bc1qtest';
 
 const mint: Cat21MintIntent = { recipient: ADDR, feeRate: 5 };
 const transfer: Cat21TransferIntent = { catId: CAT_ID, recipient: ADDR, feeRate: 5 };
 const createAsk: Cat21CreateAskIntent = {
   catId: CAT_ID,
-  expectedInscriptionIds: [CAT_ID],
+  expectedCatIds: [CAT_ID],
+  expectedInscriptionIds: [],
   priceSats: 10_000,
   paymentAddress: ADDR,
 };
 const acceptBid: Cat21AcceptBidIntent = {
   bidPsbt: 'cHNidP8=',
   expectedCatId: CAT_ID,
-  expectedInscriptionIds: [CAT_ID],
+  expectedCatIds: [CAT_ID],
+  expectedInscriptionIds: [],
   expectedPriceSats: 10_000,
   expectedSellerUtxo: { txid: 'fe'.repeat(32), vout: 0 },
 };
 const buy: Cat21PlaceBidIntent = {
   catId: CAT_ID,
-  expectedInscriptionIds: [CAT_ID],
+  expectedCatIds: [CAT_ID],
+  expectedInscriptionIds: [],
   catNumber: 42,
   bidSats: 21_000,
   sellerPaymentAddress: ADDR,

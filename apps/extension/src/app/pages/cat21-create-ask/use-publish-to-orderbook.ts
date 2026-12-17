@@ -21,7 +21,7 @@ import { askPublisher } from '@background/cat21/cat21-deps-io';
 import { publishFailureOf, toAskNetwork } from './publish-to-orderbook.helper';
 
 interface PublishToOrderbookArgs {
-  /** Inscription id of the headline cat (from the confirmed intent). */
+  /** The headline cat's id, its mint txid (from the confirmed intent). */
   catId: string;
   askSats: number;
   /** Seller's chosen payout address (from the confirmed intent). */

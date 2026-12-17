@@ -3,6 +3,7 @@ import { expect } from '@playwright/test';
 import { test } from '../../fixtures/fixtures';
 import {
   getCatIdAtOutput,
+  getCatNumber,
   installRegtestRoutes,
   mintCatViaRawTx,
   newCapture,
@@ -20,7 +21,7 @@ const PRICE_SATS = 50_000;
  *
  * create_ask does not broadcast a Bitcoin tx: it publishes a structured
  * ask to the CAT-21 Orderbook. Setup mints a cat the wallet owns (real
- * nLockTime=21 tx). Then the spec CLICKS the create-ask form (catId + price
+ * nLockTime=21 tx). Then the spec CLICKS the create-ask form (cat number + price
  * + payout address) and Approve. The wallet confirms ownership against
  * cat21-ord, builds the ask, signs a real BIP-322 session with its taproot
  * keychain, and POSTs the ask. We prove:
@@ -60,11 +61,12 @@ test.describe('CAT-21 create bid (regtest chain truth)', () => {
     const catMintTxid = mintCatViaRawTx(ordinalsAddress);
     await waitElectrsSynced();
     const catId = await getCatIdAtOutput(catMintTxid, 0);
+    const catNumber = await getCatNumber(catId);
 
     // Drive the create-ask form (real buttons).
     await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-create-ask`);
     await page.getByTestId('cat21-create-ask-form').waitFor({ state: 'visible' });
-    await page.locator('input[name="catId"]').fill(catId);
+    await page.locator('input[name="catNumber"]').fill(String(catNumber));
     await page.locator('input[name="priceSats"]').fill(String(PRICE_SATS));
 
     // An ask pays this wallet: the hint says so, another address is
@@ -124,9 +126,11 @@ test.describe('CAT-21 create bid (regtest chain truth)', () => {
     // from the backend's database (not the request we sent) to prove it landed.
     const askPost = capture.orderbookPosts.find(p => p.path === '/api/v1/asks');
     if (!askPost) throw new Error('no ask was POSTed to the orderbook backend');
-    const catNumber = (JSON.parse(askPost.body) as { catNumber: number }).catNumber;
+    const postedCatNumber = (JSON.parse(askPost.body) as { catNumber: number }).catNumber;
+    // The ask names the cat the person typed in by its number.
+    expect(postedCatNumber).toBe(catNumber);
 
-    const ask = await waitForBackendAsk(catNumber);
+    const ask = await waitForBackendAsk(postedCatNumber);
     // The backend independently verified the BIP-322 session AND cross-checked
     // cat ownership against the local cat21-ord before persisting; these assert
     // exactly what it stored.

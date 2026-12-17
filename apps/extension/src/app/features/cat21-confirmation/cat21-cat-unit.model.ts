@@ -4,8 +4,10 @@ import {
   type CatUtxoRefusalReason,
   CatUtxoRefusedError,
   type CoinLinkFor,
+  type NamedCoinContent,
   assertCatUtxoMovable,
   bidAcceptRefusal,
+  canonicalCatIds,
   canonicalInscriptionIds,
   catUtxoAssetLabel,
   readBidAcceptContent,
@@ -57,8 +59,30 @@ export type CatUnitState =
  */
 export type TradeNames =
   | { source: 'coin'; chosenCatId: string }
-  | { source: 'request'; names: readonly string[] }
+  | { source: 'request'; names: NamedCoinContent }
   | { source: 'invalid'; message: string };
+
+/**
+ * Everything on a coin as ord's repeatable `--inscription` names it, in two
+ * lists: the cats by cat id (their mint txids) with `chosenCatIds` among
+ * them, the ord inscriptions by inscription id; each in canonical order,
+ * each once. A lockTime-21 reveal is a cat and an inscription, so it is in
+ * both lists.
+ */
+export function namesOnCoin(
+  assets: readonly CatUtxoAsset[],
+  chosenCatIds: readonly string[] = []
+): NamedCoinContent {
+  return {
+    catIds: canonicalCatIds([
+      ...chosenCatIds,
+      ...assets.flatMap(asset => (asset.kind === 'cat' ? [asset.catId] : [])),
+    ]),
+    inscriptionIds: canonicalInscriptionIds(
+      assets.flatMap(asset => (asset.kind === 'inscription' ? [asset.inscriptionId] : []))
+    ),
+  };
+}
 
 /**
  * Reads the cat UTXO through the port and applies the rule of the action:
@@ -88,9 +112,7 @@ export async function readCatUnit(
       };
     }
     const names =
-      bid.source === 'coin'
-        ? canonicalInscriptionIds([bid.chosenCatId, ...content.assets.map(asset => asset.id)])
-        : bid.names;
+      bid.source === 'coin' ? namesOnCoin(content.assets, [bid.chosenCatId]) : bid.names;
     const refusal = bidAcceptRefusal(content, names);
     if (refusal) throw new CatUtxoRefusedError(outpoint, refusal);
     return { status: 'movable', outpoint, assets: content.assets };
@@ -132,7 +154,7 @@ export type CatUnitView =
     };
 
 function hrefOf(asset: CatUtxoAsset, linkFor: CoinLinkFor): string | null {
-  if (asset.kind === 'inscription') return linkFor('inscription', asset.id);
+  if (asset.kind === 'inscription') return linkFor('inscription', asset.inscriptionId);
   // A cat page is addressed by its number; without one there is no page to open.
   if (asset.number === null) return null;
   return linkFor('cat', String(asset.number));

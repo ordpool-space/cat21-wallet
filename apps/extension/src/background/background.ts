@@ -14,6 +14,7 @@ import { getCat21OrdApiClient, getLeatherApiClient, getUtxosService } from '@lea
 
 import { listenForSessionDurationPort } from '@shared/analytics/session-duration-tracking';
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
+import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
 import { logger } from '@shared/logger';
 import { CONTENT_SCRIPT_PORT, type LegacyMessageFromContentScript } from '@shared/message-types';
 import { warnUsersAboutDevToolsDangers } from '@shared/utils/dev-tools-warning-log';
@@ -222,7 +223,7 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
     signerFor: signerOnLedger,
     spentToday: accountId => spendLedger.spentToday(accountId),
     // Read now, not from a cache: a cat that moved is checked where it is.
-    fetchCat: catId => getCat21OrdApiClient().fetchCat21(catId, { skipCache: true }),
+    fetchCat: catId => fetchCatById(getCat21OrdApiClient(), catId, { skipCache: true }),
     availableUtxos: readAvailableUtxos,
     contentPorts: ordContentPorts,
     broadcaster: network =>
@@ -304,7 +305,7 @@ setTimeout(() => {
         },
         catSatpoint: async catId => {
           try {
-            const cat = await getCat21OrdApiClient().fetchCat21(catId, {
+            const cat = await fetchCatById(getCat21OrdApiClient(), catId, {
               skipCache: true,
               signal: AbortSignal.timeout(CAT21_ORD_READ_TIMEOUT_MS),
             });

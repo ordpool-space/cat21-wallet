@@ -1,86 +1,88 @@
+import { parseCatId } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
 import {
   DEFAULT_TRANSFER_FORM_VALUES,
+  transferIntentFor,
   validateAndCoerceTransferForm,
 } from './cat21-transfer-form.helper';
 
-const VALID_CAT_ID = `${'0'.repeat(64)}i0`;
+/** A cat id: the cat's mint txid. */
+const CAT_ID = parseCatId('0'.repeat(64));
 
 describe('validateAndCoerceTransferForm', () => {
   describe('happy path', () => {
-    it('coerces a complete form into an intent', () => {
+    it('coerces a complete form into the cat number, recipient and fee rate', () => {
       const result = validateAndCoerceTransferForm({
-        catId: VALID_CAT_ID,
+        catNumber: '42',
         recipient: 'bc1qaaa',
         feeRate: '7',
       });
-      expect(result.ok).toBe(true);
-      if (result.ok) {
-        expect(result.intent).toEqual({
-          catId: VALID_CAT_ID,
-          recipient: 'bc1qaaa',
-          feeRate: 7,
-        });
-      }
+      expect(result).toEqual({ ok: true, catNumber: 42, recipient: 'bc1qaaa', feeRate: 7 });
     });
 
-    it('accepts high-vout cat ids', () => {
+    it.each([
+      ['0', 0],
+      ['1234567', 1_234_567],
+    ])('accepts the cat number %s', (input, catNumber) => {
       const result = validateAndCoerceTransferForm({
-        catId: `${'a'.repeat(64)}i42`,
+        catNumber: input,
         recipient: 'bc1qaaa',
         feeRate: '5',
       });
-      expect(result.ok).toBe(true);
+      expect(result).toMatchObject({ ok: true, catNumber });
     });
 
-    it('trims whitespace on both string fields', () => {
+    it('trims whitespace on the cat number and the recipient', () => {
       const result = validateAndCoerceTransferForm({
-        catId: `  ${VALID_CAT_ID}  `,
+        catNumber: '  42  ',
         recipient: '  bc1qaaa  ',
         feeRate: '5',
       });
       expect(result.ok).toBe(true);
       if (result.ok) {
-        expect(result.intent.catId).toBe(VALID_CAT_ID);
-        expect(result.intent.recipient).toBe('bc1qaaa');
+        expect(result.catNumber).toBe(42);
+        expect(result.recipient).toBe('bc1qaaa');
       }
     });
   });
 
   describe('field errors', () => {
-    it('rejects an empty catId', () => {
+    it('rejects an empty cat number', () => {
       const result = validateAndCoerceTransferForm({
         ...DEFAULT_TRANSFER_FORM_VALUES,
         recipient: 'bc1qaaa',
       });
       expect(result.ok).toBe(false);
-      if (!result.ok) expect(result.errors.catId).toMatch(/required/);
+      if (!result.ok) expect(result.errors.catNumber).toBe('Enter the cat number');
     });
 
-    it('rejects a malformed catId (missing i<vout>)', () => {
+    it('rejects a cat id typed where the cat number belongs', () => {
       const result = validateAndCoerceTransferForm({
-        catId: '0'.repeat(64),
+        catNumber: CAT_ID,
         recipient: 'bc1qaaa',
         feeRate: '5',
       });
       expect(result.ok).toBe(false);
-      if (!result.ok) expect(result.errors.catId).toMatch(/64-hex-txid/);
+      if (!result.ok) expect(result.errors.catNumber).toBe('A cat number has digits only');
     });
 
-    it('rejects a malformed catId (uppercase hex)', () => {
-      const result = validateAndCoerceTransferForm({
-        catId: `${'A'.repeat(64)}i0`,
-        recipient: 'bc1qaaa',
-        feeRate: '5',
-      });
-      expect(result.ok).toBe(false);
-      if (!result.ok) expect(result.errors.catId).toMatch(/64-hex-txid/);
-    });
+    it.each(['#42', '42.5', '-1', `${'a'.repeat(64)}i0`])(
+      'rejects %s: a cat number has digits only',
+      input => {
+        const result = validateAndCoerceTransferForm({
+          catNumber: input,
+          recipient: 'bc1qaaa',
+          feeRate: '5',
+        });
+        expect(result.ok).toBe(false);
+        if (!result.ok) expect(result.errors.catNumber).toBe('A cat number has digits only');
+      }
+    );
 
     it('rejects an empty recipient', () => {
       const result = validateAndCoerceTransferForm({
-        catId: VALID_CAT_ID,
+        catNumber: '42',
         recipient: '',
         feeRate: '5',
       });
@@ -90,13 +92,12 @@ describe('validateAndCoerceTransferForm', () => {
 
     it('rejects a fee rate below the minimum relay fee of 0.1 sat/vB', () => {
       const result = validateAndCoerceTransferForm({
-        catId: VALID_CAT_ID,
+        catNumber: '42',
         recipient: 'bc1qaaa',
         feeRate: '0.09',
       });
       expect(result.ok).toBe(false);
-      if (!result.ok)
-        expect(result.errors.feeRate).toBe('Fee rate must be at least 0.1\u00A0sat/vB');
+      if (!result.ok) expect(result.errors.feeRate).toBe('Fee rate must be at least 0.1 sat/vB');
     });
 
     it.each([
@@ -104,12 +105,22 @@ describe('validateAndCoerceTransferForm', () => {
       ['0.1', 0.1],
     ])('accepts the fractional fee rate %s', (input, rate) => {
       const result = validateAndCoerceTransferForm({
-        catId: VALID_CAT_ID,
+        catNumber: '42',
         recipient: 'bc1qaaa',
         feeRate: input,
       });
       expect(result.ok).toBe(true);
-      if (result.ok) expect(result.intent.feeRate).toBe(rate);
+      if (result.ok) expect(result.feeRate).toBe(rate);
+    });
+  });
+});
+
+describe('transferIntentFor', () => {
+  it('builds the send intent for the looked-up cat id', () => {
+    expect(transferIntentFor({ recipient: 'bc1qaaa', feeRate: 7 }, CAT_ID)).toEqual({
+      catId: CAT_ID,
+      recipient: 'bc1qaaa',
+      feeRate: 7,
     });
   });
 });

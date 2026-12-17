@@ -86,7 +86,7 @@ Why: a second mutating browser surface is a Sisyphean defense for no UX gain; ca
 |---|---|
 | `UtxosPort.spendableUtxos` | `spendableUtxos(addr)` (the `available` bucket) |
 | `ContentScanPort.classify` | `classifyOutpoint(op)` (four-class: full ord + cat21-ord) |
-| `CatUtxoContentPort.inspectCatUtxo` | `catUtxoContent` (`inspectCatUtxoViaOrd`: full ord + cat21-ord); a transfer moves everything on the cat's sat as one unit and refuses anything on another sat, runes or unknown content; ask (create-ask), bid (place-bid) and accept follow ord's `offer accept` (`readBidCatUtxo` with `expectedInscriptionIds`): every cat and ord inscription on the coin is named, and an unnamed or missing one, a name given twice, runes, an item away from the coin's first sat or unknown content is refused (`cat-utxo-refused`; unknown content carries its `unknownCause`). The popup's own ask and bid forms name the chosen cat; the confirm route adds what the dialog showed on the coin (`withShownCoinNames`) |
+| `CatUtxoContentPort.inspectCatUtxo` | `catUtxoContent` (`inspectCatUtxoViaOrd`: full ord + cat21-ord); a transfer moves everything on the cat's sat as one unit and refuses anything on another sat, runes or unknown content; ask (create-ask), bid (place-bid) and accept follow ord's `offer accept` (`readBidCatUtxo` with `expectedCatIds` and `expectedInscriptionIds`): every cat (by cat id) and ord inscription (by inscription id) on the coin is named, and an unnamed or missing one, a name given twice, runes, an item away from the coin's first sat or unknown content is refused (`cat-utxo-refused`; unknown content carries its `unknownCause`). The popup's own ask and bid forms name the chosen cat; the confirm route adds what the dialog showed on the coin (`withShownCoinNames`) |
 | `SignPort.sign` | mode-aware: `signWithConfirmation` (manual) / `signSilently` (autonomous) |
 | `BroadcastPort.broadcast` | `deps.broadcast(hex)`: the network's bitcoin API (`broadcastViaBitcoinApi`) |
 | `BidCreateSignPort.signBuyerInputs` | `deps.signBidInputs` |
@@ -133,9 +133,11 @@ Pinned; any change needs a new HARD RULE.
 |---|---|
 | `cat21_mint` | `{ recipient, feeRate, tip?, mode? }` |
 | `cat21_transfer` | `{ catId, recipient, feeRate, mode? }` |
-| `cat21_create_ask` | `{ catId, priceSats, paymentAddress, expectedInscriptionIds, mode? }` |
-| `cat21_accept_bid` | pasted form `{ bidPsbt, expectedCatId, expectedPriceSats, expectedSellerUtxo, expectedInscriptionIds, mode? }`; orderbook form over MCP `{ catId, bidSats, expectedInscriptionIds, bidId?, mode? }`, resolved to the pasted form (`accept-bid-resolver.ts`) |
-| `cat21_place_bid` | `{ catId, catNumber, bidSats, sellerPaymentAddress, feeRate, expectedInscriptionIds, mode? }` |
+| `cat21_create_ask` | `{ catId, priceSats, paymentAddress, expectedCatIds, expectedInscriptionIds, mode? }` |
+| `cat21_accept_bid` | pasted form `{ bidPsbt, expectedCatId, expectedPriceSats, expectedSellerUtxo, expectedCatIds, expectedInscriptionIds, mode? }`; orderbook form over MCP `{ catId, bidSats, expectedCatIds, expectedInscriptionIds, bidId?, mode? }`, resolved to the pasted form (`accept-bid-resolver.ts`) |
+| `cat21_place_bid` | `{ catId, catNumber, bidSats, sellerPaymentAddress, feeRate, expectedCatIds, expectedInscriptionIds, mode? }` |
+
+- A cat id (`catId`, `expectedCatId`, `expectedCatIds`) is the cat's mint txid, 64 hex characters: one transaction mints one cat, and a cat is not an inscription. cat21-ord keys a cat `<txid>i0`; the extension converts only in `src/shared/cat21/cat21-ord-cats.ts`. `expectedInscriptionIds` names the real ord inscriptions on the coin; a lockTime-21 reveal is in both lists.
 
 - Naming: `cat21_<verb>`, snake_case. `mode` defaults `'manual'`; `'autonomous'` honoured only when all mode-resolution guards pass.
 - Pipeline (every method): parse+validate intent → enforce invariants → resolve what the policy checks and the intent lacks (transfer: the cat UTXO value; accept: the validated bid's `buyerAddresses`; place_bid: the seller's cat UTXO) → resolve mode (declared + transport + `policy.enabled` + `policy.evaluate`) → build via SDK → post-build assert → sign (manual = confirm dialog; autonomous = silent) → broadcast (the network's bitcoin API, nothing else) → `{ txid }`.

@@ -3,8 +3,8 @@
  *
  * Given a cat number (parsed from a bare number OR a shared ask link),
  * this fetches two things:
- *   - the cat's inscription id + current existence, from cat21-ord
- *     (`fetchCat21`): the `catId` the SDK gate + buy builder need;
+ *   - the cat's id (its mint txid) + current existence, from cat21-ord
+ *     (`fetchCatByNumber`): the `catId` the SDK gate + buy builder need;
  *   - the cat's active orderbook ask (`fetchCat21AskForCat`):
  *     the ask price + seller payment address, when the cat is listed.
  *
@@ -19,6 +19,8 @@ import { useCallback, useState } from 'react';
 
 import { getCat21OrdApiClient } from '@leather.io/services';
 
+import { fetchCatByNumber } from '@shared/cat21/cat21-ord-cats';
+
 import { fetchCat21AskForCat } from '@app/common/cat21-orderbook/cat21-orderbook-client';
 
 import type { ParsedBuyTarget } from './cat21-buy-form.helper';
@@ -28,7 +30,7 @@ type Cat21BuyTargetView =
   | { step: 'loading' }
   | {
       step: 'ready';
-      /** Inscription id (`<txid>i<index>`) for the intent + gate. */
+      /** The cat id (its mint txid) for the intent + gate. */
       catId: string;
       catNumber: number;
       /** Ask price from the link or ask; null when not listed and no link. */
@@ -63,8 +65,8 @@ export function useCat21BuyTarget(): UseCat21BuyTargetResult {
       let catId: string;
       let resolvedNumber: number;
       try {
-        const cat = await getCat21OrdApiClient().fetchCat21(String(catNumber));
-        catId = cat.id;
+        const cat = await fetchCatByNumber(getCat21OrdApiClient(), catNumber);
+        catId = cat.catId;
         resolvedNumber = cat.number;
       } catch {
         // cat21-ord 404s (or fails to parse) on an unknown cat number.

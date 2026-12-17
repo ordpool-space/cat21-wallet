@@ -12,36 +12,38 @@ import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
 
 import { Cat21FormField } from '../cat21-shared/cat21-form-field';
+import { lookupCatNumber } from '../cat21-shared/cat-number-field';
+import { prefilledCatNumberOf } from '../cat21-shared/prefilled-cat-number';
 import {
   type Cat21TransferFormValues,
   DEFAULT_TRANSFER_FORM_VALUES,
+  transferIntentFor,
   validateAndCoerceTransferForm,
 } from './cat21-transfer-form.helper';
 
 /**
- * Manual Transfer form (iter 13d). Standalone form-only page;
- * routes through `Cat21TransferConfirm` with the intent in
- * `location.state.intent`. Reads an optional `catId` from
- * `location.state.prefilledCatId` so per-cat action buttons
- * (iter 13f) can deep-link with the inscription id already
- * populated.
+ * Manual Send form (iter 13d). Standalone form-only page; routes through
+ * `Cat21TransferConfirm` with the intent in `location.state.intent`. The cat
+ * is named by its number: the cat list's Send button deep-links with
+ * `location.state.prefilledCatNumber`, and the page looks up the cat id the
+ * intent carries.
  */
 export function Cat21TransferPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const prefilledCatId =
-    (location.state as { prefilledCatId?: string } | null)?.prefilledCatId ?? '';
+  const prefilledCatNumber = prefilledCatNumberOf(location.state);
   const [globalError, setGlobalError] = useState<string | null>(null);
+  const [catLookupError, setCatLookupError] = useState<string | null>(null);
 
   const initialValues: Cat21TransferFormValues = {
     ...DEFAULT_TRANSFER_FORM_VALUES,
-    catId: prefilledCatId,
+    catNumber: prefilledCatNumber === null ? '' : String(prefilledCatNumber),
   };
 
   return (
     <Formik
       initialValues={initialValues}
-      onSubmit={(values, { setSubmitting }) => {
+      onSubmit={async (values, { setSubmitting }) => {
         const result = validateAndCoerceTransferForm(values);
         if (!result.ok) {
           setGlobalError('Please fix the highlighted fields.');
@@ -50,7 +52,16 @@ export function Cat21TransferPage() {
           return;
         }
         setGlobalError(null);
-        void navigate(RouteUrls.Cat21TransferConfirm, { state: { intent: result.intent } });
+        const cat = await lookupCatNumber(result.catNumber);
+        if (!cat.ok) {
+          setCatLookupError(cat.error);
+          setSubmitting(false);
+          return;
+        }
+        setCatLookupError(null);
+        void navigate(RouteUrls.Cat21TransferConfirm, {
+          state: { intent: transferIntentFor(result, cat.catId) },
+        });
       }}
     >
       {({ handleChange, handleSubmit, values, isSubmitting }) => {
@@ -68,11 +79,14 @@ export function Cat21TransferPage() {
               <Form data-testid="cat21-transfer-form">
                 <Flex direction="column" gap="space.04">
                   <Cat21FormField
-                    label="Cat ID (inscription id)"
-                    name="catId"
-                    value={values.catId}
-                    onChange={handleChange}
-                    error={fieldErrors?.catId}
+                    label="Cat number"
+                    name="catNumber"
+                    value={values.catNumber}
+                    onChange={e => {
+                      setCatLookupError(null);
+                      handleChange(e);
+                    }}
+                    error={fieldErrors?.catNumber ?? catLookupError ?? undefined}
                   />
                   <Cat21FormField
                     label="Recipient address"

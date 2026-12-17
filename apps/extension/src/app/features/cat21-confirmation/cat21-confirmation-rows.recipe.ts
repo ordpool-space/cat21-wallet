@@ -5,7 +5,7 @@ import { sva } from 'leather-styles/css';
  * sizes", "Identifiers"): both at body size, so they match the ledger values
  * under the line.
  *
- * - `identifier`: a cat's inscription id or an address (what a person
+ * - `identifier`: a cat id or an address (what a person
  *   compares character by character), in the text colour in Leather's
  *   code face, Fira Code (`fontMap.firaCode` in `@leather.io/tokens`, loaded
  *   by `@font-face` in `public/assets/base.css`). The generic `monospace`

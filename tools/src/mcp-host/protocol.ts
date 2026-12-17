@@ -175,20 +175,33 @@ const RESULT_UNKNOWN_NOTE =
   'after its retryAfterSeconds is safe.';
 
 /**
- * The names a bid tool takes, ord's repeatable `offer accept --inscription`:
- * the seller's coin goes to the buyer with everything on it, so every cat and
- * ord inscription on it is named, the tool's own cat included.
+ * The names a bid tool takes, ord's repeatable `offer accept --inscription`
+ * as two lists: the seller's coin goes to the buyer with everything on it, so
+ * every cat (by cat id, its mint txid) and every ord inscription (by
+ * inscription id) on it is named, the tool's own cat included.
  */
+const CAT_ID_DESCRIPTION = 'The cat id: its mint txid, 64 hex characters.';
+
+const EXPECTED_CAT_IDS_PROPERTY = {
+  type: 'array',
+  items: { type: 'string' },
+  description:
+    "Every cat on the cat's coin by cat id (its mint txid), the tool's own cat included, " +
+    'each once. Your own cats on one coin share an outpoint in list_cats. A coin that ' +
+    'carries more than you named, or less, is refused with reason cat-utxo-refused: its ' +
+    'catUtxoRefused lists every asset on the coin (assets) and the cats and inscriptions ' +
+    'the refusal is about (catIds, inscriptionIds).',
+};
+
 const EXPECTED_INSCRIPTION_IDS_PROPERTY = {
   type: 'array',
   items: { type: 'string' },
   description:
-    "Every cat and ord inscription on the cat's coin, <txid>i<index> each, the tool's own " +
-    'cat included, each once. Your own cats on one coin share an outpoint in list_cats. A ' +
-    'coin that carries more than you named, or less, is refused with reason ' +
-    'cat-utxo-refused: its catUtxoRefused lists every asset on the coin (assets) and the ' +
-    'ids the refusal is about (inscriptionIds).',
-} as const;
+    "Every ord inscription on the cat's coin by inscription id (<txid>i<index>), each " +
+    'once; empty when the coin carries none. A cat is not an inscription: name cats in ' +
+    'expectedCatIds. A lockTime-21 reveal is both, so it goes in both lists: its txid in ' +
+    'expectedCatIds, <txid>i0 here.',
+};
 
 export const CAT21_MCP_TOOLS = [
   {
@@ -203,9 +216,9 @@ export const CAT21_MCP_TOOLS = [
     name: 'list_cats',
     description:
       "The wallet's cats: [{ catId, catNumber, outpoint { txid, vout }, valueSats }]. " +
-      'Use a catId with cat21_transfer or cat21_create_ask; cats sharing an outpoint share ' +
-      'a coin, and a bid names them all (expectedInscriptionIds). An answer { error } names ' +
-      'the fix.',
+      'A catId is the mint txid. Use a catId with cat21_transfer or cat21_create_ask; cats ' +
+      'sharing an outpoint share a coin, and a bid names them all (expectedCatIds). An ' +
+      'answer { error } names the fix.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -220,8 +233,8 @@ export const CAT21_MCP_TOOLS = [
     description:
       'Cats for sale on the orderbook: { items: [{ catId, catNumber, priceSats, ' +
       'sellerPaymentAddress }], nextPage }. To buy one, call cat21_place_bid with its catId, ' +
-      'catNumber, sellerPaymentAddress, a bidSats and expectedInscriptionIds; a refusal ' +
-      'naming more on the coin lists them. nextPage null means the last page.',
+      'catNumber, sellerPaymentAddress, a bidSats, expectedCatIds and expectedInscriptionIds; ' +
+      'a refusal naming more on the coin lists them. nextPage null means the last page.',
     inputSchema: {
       type: 'object',
       properties: { page: { type: 'number', description: 'Page from 1; 1 when omitted.' } },
@@ -281,7 +294,7 @@ export const CAT21_MCP_TOOLS = [
       type: 'object',
       required: ['catId', 'recipient', 'feeRate'],
       properties: {
-        catId: { type: 'string', description: 'Cat id in <txid>i<index> form.' },
+        catId: { type: 'string', description: CAT_ID_DESCRIPTION },
         recipient: { type: 'string' },
         feeRate: { type: 'number' },
         mode: { type: 'string', enum: ['manual', 'autonomous'] },
@@ -299,9 +312,16 @@ export const CAT21_MCP_TOOLS = [
       RESULT_UNKNOWN_NOTE,
     inputSchema: {
       type: 'object',
-      required: ['catId', 'priceSats', 'paymentAddress', 'expectedInscriptionIds'],
+      required: [
+        'catId',
+        'priceSats',
+        'paymentAddress',
+        'expectedCatIds',
+        'expectedInscriptionIds',
+      ],
       properties: {
-        catId: { type: 'string' },
+        catId: { type: 'string', description: CAT_ID_DESCRIPTION },
+        expectedCatIds: EXPECTED_CAT_IDS_PROPERTY,
         expectedInscriptionIds: EXPECTED_INSCRIPTION_IDS_PROPERTY,
         priceSats: { type: 'number' },
         paymentAddress: {
@@ -332,11 +352,11 @@ export const CAT21_MCP_TOOLS = [
       // The two forms are stated in the description, not as a top-level
       // oneOf: the Anthropic and OpenAI tool APIs refuse a top-level
       // oneOf/anyOf/allOf. The relay tells the forms apart by `bidPsbt`.
-      required: ['expectedInscriptionIds'],
+      required: ['expectedCatIds', 'expectedInscriptionIds'],
       properties: {
         catId: {
           type: 'string',
-          description: 'Orderbook form: your cat, <txid>i<index>, from orderbook_bids.',
+          description: 'Orderbook form: your cat by cat id (its mint txid), from orderbook_bids.',
         },
         bidSats: {
           type: 'number',
@@ -348,7 +368,10 @@ export const CAT21_MCP_TOOLS = [
             'Orderbook form: the bid id from orderbook_bids; left out, the earliest bid of bidSats.',
         },
         bidPsbt: { type: 'string', description: 'Pasted form: hex or base64 PSBT bytes.' },
-        expectedCatId: { type: 'string', description: 'Pasted form: your cat, <txid>i<index>.' },
+        expectedCatId: {
+          type: 'string',
+          description: 'Pasted form: your cat by cat id (its mint txid).',
+        },
         expectedPriceSats: { type: 'number', description: 'Pasted form: the price in sats.' },
         expectedSellerUtxo: {
           type: 'object',
@@ -359,6 +382,7 @@ export const CAT21_MCP_TOOLS = [
             vout: { type: 'number' },
           },
         },
+        expectedCatIds: EXPECTED_CAT_IDS_PROPERTY,
         expectedInscriptionIds: EXPECTED_INSCRIPTION_IDS_PROPERTY,
         mode: { type: 'string', enum: ['manual', 'autonomous'] },
       },
@@ -383,10 +407,12 @@ export const CAT21_MCP_TOOLS = [
         'bidSats',
         'sellerPaymentAddress',
         'feeRate',
+        'expectedCatIds',
         'expectedInscriptionIds',
       ],
       properties: {
-        catId: { type: 'string', description: 'Cat id in <txid>i<index> form.' },
+        catId: { type: 'string', description: CAT_ID_DESCRIPTION },
+        expectedCatIds: EXPECTED_CAT_IDS_PROPERTY,
         expectedInscriptionIds: EXPECTED_INSCRIPTION_IDS_PROPERTY,
         catNumber: { type: 'number', description: 'Headline cat number.' },
         bidSats: { type: 'number', description: 'Net sats bid to the seller.' },

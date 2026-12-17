@@ -3,8 +3,10 @@ import { expect } from '@playwright/test';
 import { test } from '../../fixtures/fixtures';
 import {
   approveUntilBroadcast,
+  cat21OrdKeyOf,
   fundAddress,
   getCatIdAtOutput,
+  getCatNumber,
   getEsploraTx,
   installRegtestRoutes,
   mine,
@@ -23,7 +25,7 @@ import {
  *
  * Setup mints a cat the wallet owns via a real nLockTime=21 tx to its taproot
  * address (as an external minter / ord would). Then the spec CLICKS the
- * transfer form (catId + recipient + fee) and the confirmation's Approve
+ * transfer form (cat number + recipient + fee) and the confirmation's Approve
  * button. The wallet builds the transfer PSBT via ordpool-sdk, signs the cat
  * input + funding inputs with its keychain, and broadcasts. We prove:
  *
@@ -66,7 +68,9 @@ test.describe('CAT-21 transfer (regtest chain truth)', () => {
     expect(fundingVout).toBeGreaterThanOrEqual(0);
     await waitOutputIndexed(fundingTxid, fundingVout);
     const catId = await getCatIdAtOutput(catMintTxid, 0);
-    expect(catId).toMatch(/^[0-9a-f]{64}i\d+$/);
+    // A cat's id is its mint txid.
+    expect(catId).toBe(catMintTxid);
+    const catNumber = await getCatNumber(catId);
 
     // Recipient: a fresh regtest address we control (not the wallet's).
     const recipient = newRegtestAddress('bech32m');
@@ -74,7 +78,7 @@ test.describe('CAT-21 transfer (regtest chain truth)', () => {
     // Drive the transfer form (real buttons).
     await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-transfer`);
     await page.getByTestId('cat21-transfer-form').waitFor({ state: 'visible' });
-    await page.locator('input[name="catId"]').fill(catId);
+    await page.locator('input[name="catNumber"]').fill(String(catNumber));
     await page.locator('input[name="recipient"]').fill(recipient);
     await page.locator('input[name="feeRate"]').fill('5');
     await page.getByTestId('cat21-transfer-form-submit').click();
@@ -92,7 +96,7 @@ test.describe('CAT-21 transfer (regtest chain truth)', () => {
     mine(1);
     await waitElectrsSynced();
     const output = await waitForCatAtOutput(transferTxid, 0);
-    expect(output.cats).toContain(catId);
+    expect(output.cats).toContain(cat21OrdKeyOf(catId));
     expect(output.address).toBe(recipient);
   });
 });

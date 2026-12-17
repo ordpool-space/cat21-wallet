@@ -40,7 +40,7 @@ export function tradeNamesFor(
 
 /** The gate refused the names or the bid's cat id, which the dialog's check is built from. */
 function namesOrCatIdRefused(detail: string): boolean {
-  return ['expected-inscription-', 'expected-cat-id-', 'cat-id-'].some(code =>
+  return ['expected-inscription-', 'expected-cat-id', 'cat-id-'].some(code =>
     detail.startsWith(code)
   );
 }

@@ -3,9 +3,10 @@ import { useNavigate } from 'react-router';
 import { useQueries } from '@tanstack/react-query';
 import { Flex, styled } from 'leather-styles/jsx';
 
-import { getCat21OrdApiClient, mapOrdCat21ToCat21Asset } from '@leather.io/services';
+import { getCat21OrdApiClient } from '@leather.io/services';
 import { Button } from '@leather.io/ui';
 
+import { catThumbnailSrc, fetchCatById, fetchCatIdsAtAddress } from '@shared/cat21/cat21-ord-cats';
 import { RouteUrls } from '@shared/route-urls';
 
 import { ErrorLabel } from '@app/components/error-label';
@@ -19,16 +20,17 @@ import { catCardHeading, mergeAccountCats } from './cat21-list-cats';
 
 /**
  * "My cats" list page (iter 13f). Queries the active
- * account's cats from cat21-ord and surfaces Transfer / List-for-sale
+ * account's cats from cat21-ord and surfaces Send / List-for-sale
  * action buttons per cat. Buttons deep-link the iter-13d/e form
- * pages with `prefilledCatId` (and `prefilledPaymentAddress` for
- * Create-Ask) in `location.state`.
+ * pages with `prefilledCatNumber` (and `prefilledPaymentAddress` for
+ * List for sale) in `location.state`.
  *
  * Read-only at this layer: all mutating flows still route through
  * the existing form → confirm → SDK-gate → sign → broadcast pipeline.
  *
  * Each card leads with the cat's image (drawn locally from the cat's
- * cat21-ord data) and "Cat #N"; the id follows, shortened, as muted text.
+ * cat21-ord data) and "Cat #N"; its cat id (the mint txid) follows,
+ * shortened, as muted text.
  */
 export function Cat21ListPage() {
   const navigate = useNavigate();
@@ -38,7 +40,6 @@ export function Cat21ListPage() {
   // only address transfer and ask spend a cat from.
   const createTaprootPayer = useCurrentAccountTaprootPayer();
   const ordinalsAddress = createTaprootPayer?.({ addressIndex: 0, changeIndex: 0 }).payment.address;
-  const cat21OrdClient = getCat21OrdApiClient();
 
   // Both addresses of the account: a cat can sit at either.
   const [ordinalsQuery, paymentQuery] = useQueries({
@@ -46,7 +47,7 @@ export function Cat21ListPage() {
       queryKey: ['cat21-ord-address-cat21s', address],
       queryFn: () => {
         if (address == null) throw new Error('address not yet derived');
-        return cat21OrdClient.fetchAddressCat21s(address);
+        return fetchCatIdsAtAddress(getCat21OrdApiClient(), address);
       },
       enabled: address != null,
       staleTime: 30_000,
@@ -61,13 +62,13 @@ export function Cat21ListPage() {
     void ordinalsQuery.refetch();
     void paymentQuery.refetch();
   }
-  const cats = mergeAccountCats(ordinalsQuery.data?.cats ?? [], paymentQuery.data?.cats ?? []);
+  const cats = mergeAccountCats(ordinalsQuery.data ?? [], paymentQuery.data ?? []);
   // Each cat's own record, for its number and image. Same query key as the
   // confirm dialog, so opening a cat's action reuses what the list loaded.
   const catQueries = useQueries({
     queries: cats.map(({ catId }) => ({
       queryKey: ['cat21-ord-cat', catId],
-      queryFn: () => cat21OrdClient.fetchCat21(catId),
+      queryFn: () => fetchCatById(getCat21OrdApiClient(), catId),
       staleTime: 30_000,
     })),
   });
@@ -107,8 +108,10 @@ export function Cat21ListPage() {
     return (
       <Flex direction="column" gap="space.03" data-testid="cat21-list-rows">
         {cats.map(({ catId, movable }, idx) => {
-          const cat = catQueries[idx]?.data;
-          const imageSrc = cat ? mapOrdCat21ToCat21Asset(cat).thumbnailSrc : undefined;
+          const catQuery = catQueries[idx];
+          const cat = catQuery?.data;
+          const imageSrc = cat ? catThumbnailSrc(cat) : undefined;
+          const catNumber = cat?.number ?? null;
           return (
             <Flex
               key={catId}
@@ -136,7 +139,7 @@ export function Cat21ListPage() {
                   <styled.p textStyle="label.01" data-testid={`cat21-list-cat-name-${catId}`}>
                     {catCardHeading(cat?.number ?? null)}
                   </styled.p>
-                  {/* The id shortened in the middle, the full id on hover (FAMILY_UX),
+                  {/* The cat id shortened in the middle, the full id on hover (FAMILY_UX),
                       in the identifier face (FORM-CONCEPT "Identifiers"). */}
                   <styled.code
                     textStyle="caption.01"
@@ -157,10 +160,11 @@ export function Cat21ListPage() {
                     variant="outline"
                     flex="1 1 auto"
                     type="button"
+                    disabled={catNumber === null}
                     data-testid={`cat21-list-transfer-${catId}`}
                     onClick={() =>
                       void navigate(RouteUrls.Cat21Transfer, {
-                        state: { prefilledCatId: catId },
+                        state: { prefilledCatNumber: catNumber },
                       })
                     }
                   >
@@ -170,11 +174,12 @@ export function Cat21ListPage() {
                     variant="outline"
                     flex="1 1 auto"
                     type="button"
+                    disabled={catNumber === null}
                     data-testid={`cat21-list-list-${catId}`}
                     onClick={() =>
                       void navigate(RouteUrls.Cat21CreateAsk, {
                         state: {
-                          prefilledCatId: catId,
+                          prefilledCatNumber: catNumber,
                           prefilledPaymentAddress: paymentAddress,
                         },
                       })
@@ -182,6 +187,21 @@ export function Cat21ListPage() {
                   >
                     List for sale
                   </Button>
+                  {catQuery?.isError ? (
+                    <Flex
+                      width="100%"
+                      alignItems="center"
+                      gap="space.02"
+                      data-testid={`cat21-list-cat-error-${catId}`}
+                    >
+                      <ErrorLabel>
+                        This cat could not be loaded, so it can’t be sent or listed.
+                      </ErrorLabel>
+                      <Button variant="ghost" type="button" onClick={() => void catQuery.refetch()}>
+                        Retry
+                      </Button>
+                    </Flex>
+                  ) : null}
                 </Flex>
               ) : (
                 <styled.p

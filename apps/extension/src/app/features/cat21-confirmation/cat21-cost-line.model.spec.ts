@@ -28,7 +28,7 @@ import type { FundingPickerSource, FundingPreviewState } from './cat21-funding-n
 const ADDR = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
 const MINT: Cat21MintIntent = { recipient: ADDR, feeRate: 5 };
 const TRANSFER: Cat21TransferIntent = {
-  catId: `${'01'.repeat(32)}i0`,
+  catId: '01'.repeat(32),
   recipient: ADDR,
   feeRate: 5,
 };
@@ -350,11 +350,12 @@ describe('proceedsLedger', () => {
 });
 
 describe('describeProceedsLine', () => {
-  const CAT_ID = `${'01'.repeat(32)}i0`;
+  const CAT_ID = '01'.repeat(32);
   const ACCEPT = {
     bidPsbt: 'aabb',
     expectedCatId: CAT_ID,
-    expectedInscriptionIds: [CAT_ID],
+    expectedCatIds: [CAT_ID],
+    expectedInscriptionIds: [],
     expectedPriceSats: 21_000,
     expectedSellerUtxo: { txid: 'aa'.repeat(32), vout: 0 },
   };
@@ -362,7 +363,8 @@ describe('describeProceedsLine', () => {
   it('an ask gets the price the person sets, and the cat’s own coin back with it', () => {
     const ask = {
       catId: CAT_ID,
-      expectedInscriptionIds: [CAT_ID],
+      expectedCatIds: [CAT_ID],
+      expectedInscriptionIds: [],
       priceSats: 50_000,
       paymentAddress: ADDR,
     };
@@ -428,14 +430,15 @@ describe('approveLabelWithAmount', () => {
     paidFrom: { txid: 'aa', vout: 0 },
     tip: null,
   };
-  const CAT_ID = `${'01'.repeat(32)}i0`;
+  const CAT_ID = '01'.repeat(32);
 
   it('names the action and what the person pays', () => {
     expect(approveLabelWithAmount(MINT, line, null)).toBe('Mint for 1\u00A0311\u00A0sat');
     expect(approveLabelWithAmount(TRANSFER, line, null)).toBe('Send cat for 1\u00A0311\u00A0sat');
     const bid = {
       catId: CAT_ID,
-      expectedInscriptionIds: [CAT_ID],
+      expectedCatIds: [CAT_ID],
+      expectedInscriptionIds: [],
       catNumber: 7,
       bidSats: 50_000,
       sellerPaymentAddress: ADDR,
@@ -447,7 +450,8 @@ describe('approveLabelWithAmount', () => {
   it('names the action and what the person receives', () => {
     const ask = {
       catId: CAT_ID,
-      expectedInscriptionIds: [CAT_ID],
+      expectedCatIds: [CAT_ID],
+      expectedInscriptionIds: [],
       priceSats: 50_000,
       paymentAddress: ADDR,
     };
@@ -456,7 +460,8 @@ describe('approveLabelWithAmount', () => {
     const accept = {
       bidPsbt: 'aabb',
       expectedCatId: CAT_ID,
-      expectedInscriptionIds: [CAT_ID],
+      expectedCatIds: [CAT_ID],
+      expectedInscriptionIds: [],
       expectedPriceSats: 21_000,
       expectedSellerUtxo: { txid: 'aa'.repeat(32), vout: 0 },
     };

@@ -40,8 +40,9 @@ export function getAssetId(asset: CryptoAsset): CryptoAssetId {
       };
     case 'sip9':
       return createSip9AssetId(asset);
-    /* HACK -- Cat21: cat protocol branch per ADR-12. Id is the underlying
-     * inscription id (ord wire format) which uniquely keys the cat. */
+    /* HACK -- Cat21: cat protocol branch per ADR-12. Id is cat21-ord's key
+     * for the cat (`<mintTxid>i0`), which this collectibles layer reads from
+     * cat21-ord as it is; a cat is not an inscription. */
     case 'cat21':
       return {
         protocol: 'cat21',

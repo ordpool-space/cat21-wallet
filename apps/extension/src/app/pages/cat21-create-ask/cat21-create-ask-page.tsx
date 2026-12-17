@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router';
 
 import { Form, Formik } from 'formik';
 import { Flex, styled } from 'leather-styles/jsx';
-import { formatSatAmount } from 'ordpool-sdk/core';
+import { NBSP, formatSatAmount } from 'ordpool-sdk/core';
 
 import { Button } from '@leather.io/ui';
 
@@ -15,22 +15,25 @@ import { useCurrentAccountId } from '@app/store/accounts/account';
 import { useNativeSegwitAccountIndexAddressIndexZero } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
 
 import { Cat21FormField } from '../cat21-shared/cat21-form-field';
+import { lookupCatNumber, parseCatNumberField } from '../cat21-shared/cat-number-field';
+import { prefilledCatNumberOf } from '../cat21-shared/prefilled-cat-number';
 import {
   type Cat21CreateAskFormValues,
   DEFAULT_CREATE_ASK_FORM_VALUES,
+  createAskIntentFor,
   ownPayoutError,
   validateAndCoerceCreateAskForm,
 } from './cat21-create-ask-form.helper';
 import { useCat21AskFor } from './use-cat21-ask';
 
 /**
- * Manual Create-Ask form (iter 13e). Standalone form-only page;
+ * Manual List-for-sale form (iter 13e). Standalone form-only page;
  * routes through `Cat21CreateAskConfirm` with the intent in
- * `location.state.intent`. Reads the optional pre-fill
- * `location.state.prefilledCatId` so per-cat action buttons can deep-link
- * with the cat filled in. The payout is always the account's own payment
- * address, the only one an ask may pay; a `prefilledPaymentAddress` in
- * the state is that same address and not read.
+ * `location.state.intent`. The cat is named by its number: the cat list's
+ * button deep-links with `location.state.prefilledCatNumber`, and the page
+ * looks up the cat id the intent carries. The payout is always the
+ * account's own payment address, the only one an ask may pay; a
+ * `prefilledPaymentAddress` in the state is that same address and not read.
  *
  * Note: this flow does NOT broadcast a Bitcoin tx; it emits a
  * structured ask the user / agent publishes off-chain. The
@@ -40,12 +43,9 @@ import { useCat21AskFor } from './use-cat21-ask';
 export function Cat21CreateAskPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const state =
-    (location.state as {
-      prefilledCatId?: string;
-      prefilledPaymentAddress?: string;
-    } | null) ?? {};
+  const prefilledCatNumber = prefilledCatNumberOf(location.state);
   const [globalError, setGlobalError] = useState<string | null>(null);
+  const [catLookupError, setCatLookupError] = useState<string | null>(null);
   // The ask's payout: this account's payment address, the only one the
   // wallet settles a sale to. The hook answers undefined until the account's
   // native segwit key is derived, its type notwithstanding.
@@ -54,15 +54,15 @@ export function Cat21CreateAskPage() {
   const ownPaymentAddress = typeof derivedPaymentAddress === 'string' ? derivedPaymentAddress : '';
 
   // Deep-linked from the cat list ("List for sale" on a specific cat)
-  // → prefilledCatId. Look up any existing orderbook ask for it so we
+  // → prefilledCatNumber. Look up any existing orderbook ask for it so we
   // can show "already listed for X" + an Unlist button, driven off the
   // stable prefill (not the live form field, which would re-query per
   // keystroke and pull a hook into Formik's render prop).
-  const ask = useCat21AskFor(state.prefilledCatId ?? '');
+  const ask = useCat21AskFor(prefilledCatNumber);
 
   const initialValues: Cat21CreateAskFormValues = {
     ...DEFAULT_CREATE_ASK_FORM_VALUES,
-    catId: state.prefilledCatId ?? '',
+    catNumber: prefilledCatNumber === null ? '' : String(prefilledCatNumber),
     paymentAddress: ownPaymentAddress,
   };
 
@@ -82,7 +82,7 @@ export function Cat21CreateAskPage() {
       // A new account starts the form again with its own payment address.
       key={ownPaymentAddress}
       initialValues={initialValues}
-      onSubmit={(values, { setSubmitting }) => {
+      onSubmit={async (values, { setSubmitting }) => {
         const result = validateAndCoerceCreateAskForm(values);
         if (!result.ok || ownPayoutError(values.paymentAddress, ownPaymentAddress)) {
           setGlobalError('Please fix the highlighted fields.');
@@ -91,7 +91,16 @@ export function Cat21CreateAskPage() {
           return;
         }
         setGlobalError(null);
-        void navigate(RouteUrls.Cat21CreateAskConfirm, { state: { intent: result.intent } });
+        const cat = await lookupCatNumber(result.catNumber);
+        if (!cat.ok) {
+          setCatLookupError(cat.error);
+          setSubmitting(false);
+          return;
+        }
+        setCatLookupError(null);
+        void navigate(RouteUrls.Cat21CreateAskConfirm, {
+          state: { intent: createAskIntentFor(result, cat.catId) },
+        });
       }}
     >
       {({ handleChange, handleSubmit, values, isSubmitting }) => {
@@ -99,17 +108,26 @@ export function Cat21CreateAskPage() {
         const fieldErrors = validation.ok ? null : validation.errors;
         const payoutError =
           fieldErrors?.paymentAddress ?? ownPayoutError(values.paymentAddress, ownPaymentAddress);
+        // The title and the "already listed" panel name the cat the field
+        // holds now; the panel belongs to the prefilled cat only.
+        const typedCat = parseCatNumberField(values.catNumber);
+        const typedCatNumber = typedCat.ok ? typedCat.catNumber : null;
+        const showsPrefilledCat = typedCatNumber !== null && typedCatNumber === prefilledCatNumber;
 
         return (
           <Content>
             <Flex direction="column" gap="space.05" px="space.05">
-              <styled.h1 textStyle="heading.03">List a cat for sale</styled.h1>
+              <styled.h1 textStyle="heading.03">
+                {typedCatNumber === null
+                  ? 'List a cat for sale'
+                  : `List Cat${NBSP}#${typedCatNumber} for sale`}
+              </styled.h1>
               <styled.p textStyle="body.02">
                 Set an asking price and publish this cat to the CAT-21 orderbook. Buyers browse the
                 orderbook and can purchase it at your price. You can change the price by listing it
                 again, or take it down any time.
               </styled.p>
-              {ask.view.step === 'listed' ? (
+              {showsPrefilledCat && ask.view.step === 'listed' ? (
                 <Flex
                   direction="column"
                   gap="space.02"
@@ -145,11 +163,14 @@ export function Cat21CreateAskPage() {
               <Form data-testid="cat21-create-ask-form">
                 <Flex direction="column" gap="space.04">
                   <Cat21FormField
-                    label="Cat ID (inscription id)"
-                    name="catId"
-                    value={values.catId}
-                    onChange={handleChange}
-                    error={fieldErrors?.catId}
+                    label="Cat number"
+                    name="catNumber"
+                    value={values.catNumber}
+                    onChange={e => {
+                      setCatLookupError(null);
+                      handleChange(e);
+                    }}
+                    error={fieldErrors?.catNumber ?? catLookupError ?? undefined}
                   />
                   <Cat21FormField
                     label="Asking price (sat)"

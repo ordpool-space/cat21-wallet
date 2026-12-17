@@ -108,7 +108,7 @@ async function openDialog(
   await page.getByTestId('cat21-confirmation-approve').waitFor({ state: 'visible' });
 }
 
-/** Mint a cat to `address` and return its inscription id once cat21-ord knows it. */
+/** Mint a cat to `address` and return its cat id (the mint txid) once cat21-ord knows it. */
 async function catAt(address: string): Promise<string> {
   const mintTxid = mintCatViaRawTx(address);
   await waitElectrsSynced();
@@ -137,7 +137,8 @@ async function catsToTradeFrom(ordinalsAddress: string) {
     transfer: { catId: ownCatId, recipient: newRegtestAddress('bech32m'), feeRate: 5 },
     buy: {
       catId: foreignCatId,
-      expectedInscriptionIds: [foreignCatId],
+      expectedCatIds: [foreignCatId],
+      expectedInscriptionIds: [],
       catNumber: foreignCatNumber,
       bidSats: BID_SATS,
       sellerPaymentAddress: newRegtestAddress('bech32'),
@@ -549,7 +550,8 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
 
     await openDialog(page, extensionId, 'cat21-create-ask-confirm', {
       catId,
-      expectedInscriptionIds: [catId],
+      expectedCatIds: [catId],
+      expectedInscriptionIds: [],
       priceSats: PRICE_SATS,
       paymentAddress: fundingAddress,
     });

@@ -244,7 +244,8 @@ test.describe('CAT-21 dirty-coin funding for transfer and buy (regtest)', () => 
     const answer = captureCat21Result(context, requestId);
     await stashCat21Request(page, requestId, {
       catId,
-      expectedInscriptionIds: [catId],
+      expectedCatIds: [catId],
+      expectedInscriptionIds: [],
       catNumber,
       bidSats: BID_SATS,
       sellerPaymentAddress: newRegtestAddress('bech32'),
@@ -316,7 +317,8 @@ test.describe('CAT-21 dirty-coin funding for transfer and buy (regtest)', () => 
       requestId,
       {
         catId,
-        expectedInscriptionIds: [catId],
+        expectedCatIds: [catId],
+        expectedInscriptionIds: [],
         catNumber,
         bidSats: BID_SATS,
         sellerPaymentAddress: newRegtestAddress('bech32'),

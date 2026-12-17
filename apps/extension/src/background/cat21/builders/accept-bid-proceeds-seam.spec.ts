@@ -77,8 +77,9 @@ function bid(): Uint8Array {
 
 const intent: Cat21AcceptBidIntent = {
   bidPsbt: hex.encode(bid()),
-  expectedCatId: `${'fe'.repeat(32)}i0`,
-  expectedInscriptionIds: [`${'fe'.repeat(32)}i0`],
+  expectedCatId: 'fe'.repeat(32),
+  expectedCatIds: ['fe'.repeat(32)],
+  expectedInscriptionIds: [],
   expectedPriceSats: PRICE_SATS,
   expectedSellerUtxo: SELLER_CAT,
 };

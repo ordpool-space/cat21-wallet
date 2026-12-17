@@ -6,6 +6,7 @@ import { KnownOrdinalWalletType, Network, buildCat21BidPsbt } from 'ordpool-sdk/
 
 import { test } from '../../fixtures/fixtures';
 import {
+  cat21OrdKeyOf,
   fundAddress,
   getCatIdAtOutput,
   getEsploraTx,
@@ -133,7 +134,8 @@ test.describe('CAT-21 autonomous accept bid (Path 3 / NMH, regtest chain truth)'
     await stashCat21Request(page, requestId, {
       bidPsbt: bidPsbtBase64,
       expectedCatId: catId,
-      expectedInscriptionIds: [catId],
+      expectedCatIds: [catId],
+      expectedInscriptionIds: [],
       expectedPriceSats: PRICE_SATS,
       expectedSellerUtxo: { txid: catMintTxid, vout: 0 },
       mode: 'autonomous',
@@ -172,7 +174,7 @@ test.describe('CAT-21 autonomous accept bid (Path 3 / NMH, regtest chain truth)'
     mine(1);
     await waitElectrsSynced();
     const output = await waitForCatAtOutput(settlementTxid, 0);
-    expect(output.cats).toContain(catId);
+    expect(output.cats).toContain(cat21OrdKeyOf(catId));
     expect(output.address).toBe(buyerAddress);
   });
 });

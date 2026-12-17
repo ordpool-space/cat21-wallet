@@ -7,6 +7,7 @@ import {
   type CatUtxoContentPort,
   type UtxoClassification,
   inspectCatUtxoViaOrd,
+  parseCatId,
   classifyOutpoint as sdkClassifyOutpoint,
 } from 'ordpool-sdk/core';
 
@@ -170,7 +171,7 @@ export function askPublisher(session: {
   return async function publishAsk(ask: AskToPublish): Promise<{ catNumber: number }> {
     step('resolving');
     const { headlineNumber, bundleCatNumbers } = await resolveAskBundle(session.ord, {
-      catId: ask.catId,
+      catId: parseCatId(ask.catId),
       sellerUtxo: ask.sellerUtxo,
     });
     const request = buildCreateAskRequest({

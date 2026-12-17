@@ -20,6 +20,9 @@ const OWN_ORDINALS = 'own-ordinals-address';
 const LISTED = 'listed-counterparty-address';
 const FOREIGN = 'foreign-unlisted-address';
 
+/** A cat id: the cat's mint txid. */
+const CAT_ID = 'c1'.repeat(32);
+
 function policy(overrides: Partial<AgentPolicy> = {}): AgentPolicy {
   return {
     enabled: true,
@@ -43,8 +46,9 @@ function mintIntent(overrides: Partial<Cat21MintIntent> = {}): Cat21MintIntent {
 
 function createAskIntent(overrides: Partial<Cat21CreateAskIntent> = {}): Cat21CreateAskIntent {
   return {
-    catId: 'abc',
-    expectedInscriptionIds: ['abc'],
+    catId: CAT_ID,
+    expectedCatIds: [CAT_ID],
+    expectedInscriptionIds: [],
     priceSats: 50_000,
     paymentAddress: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
     mode: 'autonomous',
@@ -269,7 +273,7 @@ describe('makeAgentPolicyDeps', () => {
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
       const transfer: Cat21TransferIntent = {
-        catId: 'cat-1',
+        catId: CAT_ID,
         recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
         feeRate: 5,
         mode: 'autonomous',
@@ -300,7 +304,7 @@ describe('makeAgentPolicyDeps', () => {
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
       });
       const transfer: Cat21TransferIntent = {
-        catId: 'cat-1',
+        catId: CAT_ID,
         recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
         feeRate: 5,
       };
@@ -323,8 +327,9 @@ describe('makeAgentPolicyDeps', () => {
       });
       const accept: Cat21AcceptBidIntent = {
         bidPsbt: 'cHNidP8=',
-        expectedCatId: 'cat-1',
-        expectedInscriptionIds: ['cat-1'],
+        expectedCatId: CAT_ID,
+        expectedCatIds: [CAT_ID],
+        expectedInscriptionIds: [],
         expectedPriceSats: 21_000,
         expectedSellerUtxo: { txid: 'ab', vout: 0 },
         mode: 'autonomous',
@@ -400,7 +405,7 @@ describe('makeAgentPolicyDeps', () => {
     });
 
     it('allows a transfer to the own payment address and denies one to a foreign address', () => {
-      const transfer: Cat21TransferIntent = { catId: 'cat-1', recipient: OWN_PAYMENT, feeRate: 5 };
+      const transfer: Cat21TransferIntent = { catId: CAT_ID, recipient: OWN_PAYMENT, feeRate: 5 };
       const deps = depsWithAllowlist();
       expect(deps.evaluateAgentPolicy(transfer, { spendSats: 546 })).toEqual({ allowed: true });
       expect(
@@ -414,8 +419,9 @@ describe('makeAgentPolicyDeps', () => {
 
     it('checks a buy against the seller being paid', () => {
       const buy: Cat21PlaceBidIntent = {
-        catId: 'cat-1',
-        expectedInscriptionIds: ['cat-1'],
+        catId: CAT_ID,
+        expectedCatIds: [CAT_ID],
+        expectedInscriptionIds: [],
         catNumber: 7,
         bidSats: 5_000,
         sellerPaymentAddress: LISTED,
@@ -479,8 +485,9 @@ describe('makeAgentPolicyDeps', () => {
     it('denies an accept-bid under an allowlist: its buyer is not named here, fail closed', () => {
       const accept: Cat21AcceptBidIntent = {
         bidPsbt: 'cHNidP8=',
-        expectedCatId: 'cat-1',
-        expectedInscriptionIds: ['cat-1'],
+        expectedCatId: CAT_ID,
+        expectedCatIds: [CAT_ID],
+        expectedInscriptionIds: [],
         expectedPriceSats: 100_000,
         expectedSellerUtxo: { txid: 'ab', vout: 0 },
       };
@@ -508,8 +515,9 @@ describe('makeAgentPolicyDeps', () => {
     it('checks an accept-bid against the buyers the validated PSBT names', () => {
       const accept: Cat21AcceptBidIntent = {
         bidPsbt: 'cHNidP8=',
-        expectedCatId: 'cat-1',
-        expectedInscriptionIds: ['cat-1'],
+        expectedCatId: CAT_ID,
+        expectedCatIds: [CAT_ID],
+        expectedInscriptionIds: [],
         expectedPriceSats: 100_000,
         expectedSellerUtxo: { txid: 'ab', vout: 0 },
       };
@@ -529,8 +537,9 @@ describe('makeAgentPolicyDeps', () => {
 
     it('checks a buy against the resolved cat address as well as the seller', () => {
       const buy: Cat21PlaceBidIntent = {
-        catId: 'cat-1',
-        expectedInscriptionIds: ['cat-1'],
+        catId: CAT_ID,
+        expectedCatIds: [CAT_ID],
+        expectedInscriptionIds: [],
         catNumber: 7,
         bidSats: 5_000,
         sellerPaymentAddress: LISTED,
@@ -544,8 +553,9 @@ describe('makeAgentPolicyDeps', () => {
     it('a resolved list adds to the intent, never replaces it', () => {
       // Resolved [] for a buy must not drop the intent's seller from the check.
       const buy: Cat21PlaceBidIntent = {
-        catId: 'cat-1',
-        expectedInscriptionIds: ['cat-1'],
+        catId: CAT_ID,
+        expectedCatIds: [CAT_ID],
+        expectedInscriptionIds: [],
         catNumber: 7,
         bidSats: 5_000,
         sellerPaymentAddress: FOREIGN,

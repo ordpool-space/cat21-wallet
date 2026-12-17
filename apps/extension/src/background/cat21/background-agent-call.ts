@@ -24,10 +24,17 @@
  * Everything the call reads lives in this call only: no account, key or
  * snapshot is kept between calls.
  */
-import type { AgentPolicy, CoreFundingUtxo } from 'ordpool-sdk/core';
+import {
+  type AgentPolicy,
+  type CatId,
+  type CoreFundingUtxo,
+  isCatId,
+  parseCatId,
+} from 'ordpool-sdk/core';
 
 import type { NetworkConfiguration } from '@leather.io/models';
-import type { OrdCat21 } from '@leather.io/services';
+
+import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
 
 import { stripCat21Prefix, toNetworkLabel } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
 import { declaredCat21Intent } from '@app/pages/cat21-confirm/declared-cat21-intent';
@@ -71,8 +78,8 @@ export interface AgentCallWires {
   ): AgentCallSigner;
   /** The account's booked spend today (`SpendLedger.spentToday`). */
   spentToday(accountId: string): Promise<number>;
-  /** cat21-ord's `/cat/<id>`. */
-  fetchCat(catId: string): Promise<OrdCat21>;
+  /** The cat `catId` as cat21-ord has it now (`fetchCatById`). */
+  fetchCat(catId: CatId): Promise<Cat21OrdCat>;
   /** The `available` bucket (no cat, no asset) of the native-segwit descriptor. */
   availableUtxos(fingerprint: string, nativeSegwitDescriptor: string): Promise<CoreFundingUtxo[]>;
   contentPorts(): Pick<Cat21RpcDeps, 'classifyOutpoint' | 'catUtxoContent'>;
@@ -143,7 +150,11 @@ export async function runAutonomousCat21Call(
   }
 
   const networkLabel = toNetworkLabel(account.network);
-  const catId = catIdOf(declared.intent);
+  // The cat id as the gate normalises it (lower-case hex); a value that is
+  // no cat id reads no cat, and the gate refuses it with its own reason
+  // before the service asks for the cat.
+  const rawCatId = catIdOf(declared.intent);
+  const catId = isCatId(rawCatId) ? parseCatId(rawCatId) : null;
   const cat =
     catId === null
       ? null

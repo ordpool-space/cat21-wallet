@@ -879,7 +879,9 @@ describe('popup-side deps wire every Cat21RpcDeps field', () => {
   it('the hook resolves cat UTXOs through cat21-ord (HARD RULE: cat21-ord is the sole authority)', () => {
     const src = read(join(REPO_ROOT, HOOK_PATH));
     expect(src).toMatch(/getCat21OrdApiClient/);
-    expect(src).toMatch(/fetchCat21\(/);
+    // The read goes through the one conversion point between cat ids and
+    // cat21-ord's keys (`src/shared/cat21/cat21-ord-cats.ts`).
+    expect(src).toMatch(/fetchCatById\(getCat21OrdApiClient\(\), catIdHint\)/);
     // The OrdCat21 → Cat21TransferCatInput mapping is the pure,
     // unit-tested helper (not inlined + not a 546 hardcode).
     expect(src).toMatch(/resolveCatFundingUtxo\(/);
@@ -1195,7 +1197,7 @@ describe('iter 13de: Transfer + Create-Ask form pages', () => {
   it('Transfer page submit navigates to Cat21TransferConfirm with intent in location.state', () => {
     const src = read(join(EXTENSION_ROOT, 'src/app/pages/cat21-transfer/cat21-transfer-page.tsx'));
     expect(src).toMatch(
-      /navigate\(RouteUrls\.Cat21TransferConfirm,\s*\{\s*state:\s*\{\s*intent:\s*result\.intent\s*\}\s*\}\)/
+      /navigate\(RouteUrls\.Cat21TransferConfirm,\s*\{\s*state:\s*\{\s*intent:\s*transferIntentFor\(result,\s*cat\.catId\)\s*\},?\s*\}\)/
     );
   });
 
@@ -1204,19 +1206,19 @@ describe('iter 13de: Transfer + Create-Ask form pages', () => {
       join(EXTENSION_ROOT, 'src/app/pages/cat21-create-ask/cat21-create-ask-page.tsx')
     );
     expect(src).toMatch(
-      /navigate\(RouteUrls\.Cat21CreateAskConfirm,\s*\{\s*state:\s*\{\s*intent:\s*result\.intent\s*\}\s*\}\)/
+      /navigate\(RouteUrls\.Cat21CreateAskConfirm,\s*\{\s*state:\s*\{\s*intent:\s*createAskIntentFor\(result,\s*cat\.catId\)\s*\},?\s*\}\)/
     );
   });
 
-  it('Both pages read prefilledCatId from location.state for iter-13f deep-linking', () => {
+  it('Both pages read prefilledCatNumber from location.state for iter-13f deep-linking', () => {
     const transferSrc = read(
       join(EXTENSION_ROOT, 'src/app/pages/cat21-transfer/cat21-transfer-page.tsx')
     );
     const bidSrc = read(
       join(EXTENSION_ROOT, 'src/app/pages/cat21-create-ask/cat21-create-ask-page.tsx')
     );
-    expect(transferSrc).toMatch(/prefilledCatId\??/);
-    expect(bidSrc).toMatch(/prefilledCatId\??/);
+    expect(transferSrc).toMatch(/prefilledCatNumberOf\(location\.state\)/);
+    expect(bidSrc).toMatch(/prefilledCatNumberOf\(location\.state\)/);
   });
 });
 
@@ -1248,14 +1250,18 @@ describe('iter 13f: My cats list page + per-cat action wire', () => {
     expect(src).toMatch(/navigate\(RouteUrls\.Cat21List\)/);
   });
 
-  it('list page deep-links Transfer with prefilledCatId in location.state', () => {
+  it('list page deep-links Transfer with prefilledCatNumber in location.state', () => {
     const src = read(join(REPO_ROOT, LIST));
-    expect(src).toMatch(/navigate\(RouteUrls\.Cat21Transfer,[\s\S]{0,200}prefilledCatId:\s*catId/);
+    expect(src).toMatch(
+      /navigate\(RouteUrls\.Cat21Transfer,[\s\S]{0,200}prefilledCatNumber:\s*catNumber/
+    );
   });
 
-  it('list page deep-links Create-Ask with prefilledCatId + prefilledPaymentAddress', () => {
+  it('list page deep-links Create-Ask with prefilledCatNumber + prefilledPaymentAddress', () => {
     const src = read(join(REPO_ROOT, LIST));
-    expect(src).toMatch(/navigate\(RouteUrls\.Cat21CreateAsk,[\s\S]{0,400}prefilledCatId:\s*catId/);
+    expect(src).toMatch(
+      /navigate\(RouteUrls\.Cat21CreateAsk,[\s\S]{0,400}prefilledCatNumber:\s*catNumber/
+    );
     expect(src).toMatch(/prefilledPaymentAddress:\s*paymentAddress/);
   });
 
@@ -1264,7 +1270,7 @@ describe('iter 13f: My cats list page + per-cat action wire', () => {
     // The ordinals (Taproot) address, where the wallet receives cats, and the
     // payment address; each query waits for its address.
     expect(src).toMatch(/\[ordinalsAddress, paymentAddress\]\.map\(address =>/);
-    expect(src).toMatch(/fetchAddressCat21s\(address\)/);
+    expect(src).toMatch(/fetchCatIdsAtAddress\(getCat21OrdApiClient\(\), address\)/);
     expect(src).toMatch(/enabled:\s*address\s*!=\s*null/);
     // Without Taproot keys the ordinals query never runs; the page still
     // lists the payment-address cats instead of waiting for it.
@@ -1273,7 +1279,7 @@ describe('iter 13f: My cats list page + per-cat action wire', () => {
     );
     expect(src).toMatch(/if \(paymentAddress == null\) \{/);
     expect(src).toMatch(
-      /mergeAccountCats\(ordinalsQuery\.data\?\.cats \?\? \[\], paymentQuery\.data\?\.cats \?\? \[\]\)/
+      /mergeAccountCats\(ordinalsQuery\.data \?\? \[\], paymentQuery\.data \?\? \[\]\)/
     );
   });
 });
@@ -2490,5 +2496,55 @@ describe('a refused form submit leaves the cat21 form usable', () => {
     const src = read(join(EXTENSION_ROOT, file));
     expect(src).toMatch(new RegExp(`\\{globalError && ${condition} \\?\\s*\\(?\\s*<ErrorLabel>`));
     expect(src).not.toMatch(/\{globalError \? <ErrorLabel>/);
+  });
+});
+
+/**
+ * A cat is not an inscription: its id is its mint txid (`CatId`). cat21-ord
+ * keys a cat `<txid>i0`, and the extension converts between the two in one
+ * module only, `src/shared/cat21/cat21-ord-cats.ts`. Every other module asks
+ * cat21-ord for cats through it, so no cat id is ever formed, stripped or
+ * shown as cat21-ord's key elsewhere.
+ */
+describe('cat ids: one conversion point to cat21-ord’s keys', () => {
+  const BOUNDARY = 'src/shared/cat21/cat21-ord-cats.ts';
+  // The read-only probe wires pass the client's reads through their request
+  // gate unchanged (`args.cat21OrdClient.fetchCat21(...call)`); the cats
+  // themselves are read through the boundary.
+  const GATE_WRAPPER = 'src/background/cat21/make-read-only-probe-wires.ts';
+  const sources = findFiles([join(EXTENSION_ROOT, 'src')], ['.ts', '.tsx']).filter(
+    file => !/\.spec\.tsx?$/.test(file) && !file.includes('__architecture__')
+  );
+  function rel(file: string) {
+    return relative(EXTENSION_ROOT, file);
+  }
+
+  it('the cat21-ord cat reads are called only in the boundary (and passed through by the gate wrapper)', () => {
+    const offenders = sources
+      .filter(file => ![BOUNDARY, GATE_WRAPPER].includes(rel(file)))
+      .filter(file => /\.(fetchCat21|fetchAddressCat21s|fetchOutput)\(/.test(read(file)))
+      .map(rel);
+    expect(offenders).toEqual([]);
+    expect(read(join(EXTENSION_ROOT, GATE_WRAPPER))).toMatch(/fetchCatById|fetchCatIdsAtAddress/);
+  });
+
+  it('only the boundary converts with the SDK’s key helpers', () => {
+    const offenders = sources
+      .filter(file => rel(file) !== BOUNDARY)
+      .filter(file => /\b(cat21OrdKeyOfCat|catIdOfCat21OrdKey)\b/.test(read(file)))
+      .map(rel);
+    expect(offenders).toEqual([]);
+    expect(read(join(EXTENSION_ROOT, BOUNDARY))).toMatch(/cat21OrdKeyOfCat\(catId\)/);
+  });
+
+  it('no other module spells cat21-ord’s key: no `}i0`, no stripping of an `i<n>` suffix from a cat id', () => {
+    // The one strip outside is `txidOfInscriptionId`, for a real ord
+    // inscription's link (`kind === 'inscription'`), never for a cat.
+    const INSCRIPTION_LINK = 'src/app/features/cat21-confirmation/cat21-funding-notice.model.ts';
+    const offenders = sources
+      .filter(file => ![BOUNDARY, INSCRIPTION_LINK].includes(rel(file)))
+      .filter(file => /\}i0\b|['"`]i0['"`]|i\\d\+?\$|\[0-9a-f\]\{64\}i/.test(read(file)))
+      .map(rel);
+    expect(offenders).toEqual([]);
   });
 });

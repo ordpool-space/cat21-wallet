@@ -111,7 +111,8 @@ test.describe('CAT-21 autonomous buy (Path 3 / NMH, regtest chain truth)', () =>
     const resultPromise = captureCat21Result(context, requestId);
     await stashCat21Request(page, requestId, {
       catId,
-      expectedInscriptionIds: [catId],
+      expectedCatIds: [catId],
+      expectedInscriptionIds: [],
       catNumber,
       bidSats: BID_SATS,
       sellerPaymentAddress,

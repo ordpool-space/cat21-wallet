@@ -1,4 +1,9 @@
-import { type CatUtxoContent, defaultCoinLink } from 'ordpool-sdk/core';
+import {
+  type CatUtxoContent,
+  defaultCoinLink,
+  normalizeInscriptionId,
+  parseCatId,
+} from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -18,11 +23,11 @@ const TXID = 'ab'.repeat(32);
 const OUTPOINT = `${TXID}:0`;
 const CAT_SATPOINT = `${OUTPOINT}:0`;
 const OTHER_SATPOINT = `${OUTPOINT}:330`;
-const CAT_ID = `${'c1'.repeat(32)}i0`;
+const CAT_ID = parseCatId('c1'.repeat(32));
 // A transfer built with nLockTime=21 mints its bonus cat onto output 0,
 // offset 0: the sat the moved cat already sits on.
-const BONUS_CAT_ID = `${'b2'.repeat(32)}i0`;
-const INSCRIPTION_ID = `${'d3'.repeat(32)}i0`;
+const BONUS_CAT_ID = parseCatId('b2'.repeat(32));
+const INSCRIPTION_ID = normalizeInscriptionId(`${'d3'.repeat(32)}i0`);
 
 function portOf(content: CatUtxoContent) {
   return { inspectCatUtxo: () => Promise.resolve(content) };
@@ -31,8 +36,8 @@ function portOf(content: CatUtxoContent) {
 const catAndBonusCat: CatUtxoContent = {
   indexed: true,
   assets: [
-    { kind: 'cat', id: CAT_ID, number: 12, satpoint: CAT_SATPOINT, sat: 1_000 },
-    { kind: 'cat', id: BONUS_CAT_ID, number: 4021, satpoint: CAT_SATPOINT, sat: 1_000 },
+    { kind: 'cat', catId: CAT_ID, number: 12, satpoint: CAT_SATPOINT, sat: 1_000 },
+    { kind: 'cat', catId: BONUS_CAT_ID, number: 4021, satpoint: CAT_SATPOINT, sat: 1_000 },
   ],
   runeNames: [],
   runeBalances: null,
@@ -41,8 +46,14 @@ const catAndBonusCat: CatUtxoContent = {
 const inscriptionOnAnotherSat: CatUtxoContent = {
   indexed: true,
   assets: [
-    { kind: 'cat', id: CAT_ID, number: 12, satpoint: CAT_SATPOINT, sat: 1_000 },
-    { kind: 'inscription', id: INSCRIPTION_ID, number: 7, satpoint: OTHER_SATPOINT, sat: 1_330 },
+    { kind: 'cat', catId: CAT_ID, number: 12, satpoint: CAT_SATPOINT, sat: 1_000 },
+    {
+      kind: 'inscription',
+      inscriptionId: INSCRIPTION_ID,
+      number: 7,
+      satpoint: OTHER_SATPOINT,
+      sat: 1_330,
+    },
   ],
   runeNames: [],
   runeBalances: null,
@@ -104,14 +115,25 @@ describe('describeCatUnit / catUnitHoldsApprove', () => {
     expect(catUnitHoldsApprove(none)).toBe(false);
   });
 
-  it('names a cat without a number by its id and links nowhere', () => {
+  it('names a cat without a number by its sat, never by an id, and links nowhere', () => {
     const state: CatUnitState = {
       status: 'movable',
       outpoint: OUTPOINT,
-      assets: [{ kind: 'cat', id: CAT_ID, number: null, satpoint: CAT_SATPOINT, sat: null }],
+      assets: [{ kind: 'cat', catId: CAT_ID, number: null, satpoint: CAT_SATPOINT, sat: 1_000 }],
     };
     expect(describeCatUnit(state, linkFor)).toMatchObject({
-      items: [{ label: `cat ${CAT_ID}`, href: null }],
+      items: [{ label: 'a cat on sat 1000', href: null }],
+    });
+  });
+
+  it('names a cat without a number or sat as one whose number is not known', () => {
+    const state: CatUnitState = {
+      status: 'movable',
+      outpoint: OUTPOINT,
+      assets: [{ kind: 'cat', catId: CAT_ID, number: null, satpoint: CAT_SATPOINT, sat: null }],
+    };
+    expect(describeCatUnit(state, linkFor)).toMatchObject({
+      items: [{ label: 'a cat whose number is not known', href: null }],
     });
   });
 
@@ -120,8 +142,14 @@ describe('describeCatUnit / catUnitHoldsApprove', () => {
       status: 'movable',
       outpoint: OUTPOINT,
       assets: [
-        { kind: 'cat', id: CAT_ID, number: 12, satpoint: CAT_SATPOINT, sat: 1_000 },
-        { kind: 'inscription', id: INSCRIPTION_ID, number: 7, satpoint: CAT_SATPOINT, sat: 1_000 },
+        { kind: 'cat', catId: CAT_ID, number: 12, satpoint: CAT_SATPOINT, sat: 1_000 },
+        {
+          kind: 'inscription',
+          inscriptionId: INSCRIPTION_ID,
+          number: 7,
+          satpoint: CAT_SATPOINT,
+          sat: 1_000,
+        },
       ],
     };
     expect(describeCatUnit(state, linkFor)).toMatchObject({
@@ -139,15 +167,15 @@ describe('describeCatUnit / catUnitHoldsApprove', () => {
 describe('readCatUnit for a bid: ord’s bid rule before the click', () => {
   const onlyTheCat: CatUtxoContent = {
     indexed: true,
-    assets: [{ kind: 'cat', id: CAT_ID, number: 12, satpoint: CAT_SATPOINT, sat: 1_000 }],
+    assets: [{ kind: 'cat', catId: CAT_ID, number: 12, satpoint: CAT_SATPOINT, sat: 1_000 }],
     runeNames: [],
     runeBalances: null,
   };
   const catAwayFromFirstSat: CatUtxoContent = {
     indexed: true,
     assets: [
-      { kind: 'cat', id: CAT_ID, number: 12, satpoint: CAT_SATPOINT, sat: 1_000 },
-      { kind: 'cat', id: BONUS_CAT_ID, number: 4021, satpoint: OTHER_SATPOINT, sat: 1_330 },
+      { kind: 'cat', catId: CAT_ID, number: 12, satpoint: CAT_SATPOINT, sat: 1_000 },
+      { kind: 'cat', catId: BONUS_CAT_ID, number: 4021, satpoint: OTHER_SATPOINT, sat: 1_330 },
     ],
     runeNames: [],
     runeBalances: null,
@@ -188,11 +216,11 @@ describe('readCatUnit for a bid: ord’s bid rule before the click', () => {
   it('an agent’s request that leaves the bonus cat unnamed is refused before the click, naming it', async () => {
     const state = await readCatUnit(portOf(catAndBonusCat), OUTPOINT, {
       source: 'request',
-      names: [CAT_ID],
+      names: { catIds: [CAT_ID], inscriptionIds: [] },
     });
     expect(state).toMatchObject({
       status: 'refused',
-      reason: 'unexpected-inscriptions',
+      reason: 'not-named',
       message: 'This coin also carries Cat #4021, which is not named. Moving it would move it too.',
     });
   });
@@ -200,7 +228,7 @@ describe('readCatUnit for a bid: ord’s bid rule before the click', () => {
   it('an agent’s request naming both cats on one sat moves', async () => {
     const state = await readCatUnit(portOf(catAndBonusCat), OUTPOINT, {
       source: 'request',
-      names: [CAT_ID, BONUS_CAT_ID],
+      names: { catIds: [CAT_ID, BONUS_CAT_ID], inscriptionIds: [] },
     });
     expect(state.status).toBe('movable');
   });

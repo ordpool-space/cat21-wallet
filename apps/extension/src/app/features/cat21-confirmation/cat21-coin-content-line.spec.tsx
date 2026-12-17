@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from '@testing-library/react';
-import { type UtxoAssetDetail, coinAssetLines, defaultCoinLink } from 'ordpool-sdk/core';
+import {
+  type UtxoAssetDetail,
+  coinAssetLines,
+  defaultCoinLink,
+  parseCatId,
+} from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { Cat21CoinContentLine } from './cat21-coin-content-line';
@@ -14,15 +19,15 @@ import { Cat21FundingPicker } from './cat21-funding-picker';
 
 /**
  * The coin content lines as rendered (FORM-CONCEPT "Identifiers"): a line
- * that carries an inscription id ("Inscription <short id>", "Cat <short id>")
+ * that carries an inscription id ("Inscription <short id>")
  * sets the shortened id apart in its own span, which the line's style puts in
- * Fira Code; a line without one (a numbered cat, a rune) has no such span.
+ * Fira Code; a line without one (a cat, a rune) has no such span.
  * The text of every line stays exactly the SDK's.
  */
 
 const INSCRIPTION_ID = `${'ab'.repeat(32)}i0`;
-const UNNUMBERED_CAT_ID = `${'cd'.repeat(32)}i0`;
-const NUMBERED_CAT_ID = `${'ef'.repeat(32)}i0`;
+const UNNUMBERED_CAT_ID = parseCatId('cd'.repeat(32));
+const NUMBERED_CAT_ID = parseCatId('ef'.repeat(32));
 
 const empty: UtxoAssetDetail = {
   inscriptionIds: [],
@@ -39,8 +44,8 @@ const ASSETS: UtxoAssetDetail = {
   inscriptionIds: [INSCRIPTION_ID],
   runeNames: ['UNCOMMON•GOODS'],
   cats: [
-    { id: UNNUMBERED_CAT_ID, number: null },
-    { id: NUMBERED_CAT_ID, number: 7 },
+    { catId: UNNUMBERED_CAT_ID, number: null },
+    { catId: NUMBERED_CAT_ID, number: 7 },
   ],
 };
 
@@ -89,7 +94,7 @@ function short(id: string): string {
 afterEach(cleanup);
 
 describe('coin content lines on a picker card', () => {
-  it('sets the inscription and the unnumbered cat id apart, nothing else, and keeps every text', () => {
+  it('sets only the inscription id apart, never a cat id, and keeps every text', () => {
     const model = describeFundingPicker(ready(), MAINNET);
     if (model == null) throw new Error('two coins make a picker');
     render(
@@ -99,14 +104,15 @@ describe('coin content lines on a picker card', () => {
     expect(lines.map(line => line.textContent)).toEqual([
       `Inscription ${short(INSCRIPTION_ID)}`,
       'Rune UNCOMMON•GOODS, amount unknown',
-      `Cat ${short(UNNUMBERED_CAT_ID)}`,
       'Cat #7',
+      // A cat without a number is never named by an id.
+      'A cat, number unknown',
     ]);
     expect(
       lines.map(
         line => within(line).queryByTestId('cat21-funding-picker-asset-id')?.textContent ?? null
       )
-    ).toEqual([short(INSCRIPTION_ID), null, short(UNNUMBERED_CAT_ID), null]);
+    ).toEqual([short(INSCRIPTION_ID), null, null, null]);
   });
 });
 

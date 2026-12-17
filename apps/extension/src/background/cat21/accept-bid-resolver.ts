@@ -1,14 +1,16 @@
 /**
- * `cat21_accept_bid({ catId, bidSats, expectedInscriptionIds, bidId?, mode? })`:
+ * `cat21_accept_bid({ catId, bidSats, expectedCatIds, expectedInscriptionIds, bidId?, mode? })`:
  * an agent accepts an open orderbook bid on one of its cats by naming the cat,
  * the amount and everything on the cat's coin. The wallet
  * finds the bid itself and turns the call into the pasted-form accept intent
  * it already validates, so the accept runs unchanged:
  *
- *   - `expectedCatId` is the agent's cat, `expectedPriceSats` its `bidSats`;
- *   - `expectedInscriptionIds` is passed on as the agent named it: every cat
- *     and ord inscription on the coin (ord's repeatable `--inscription`); the
- *     SDK gate checks its shape and the accept checks it against the coin;
+ *   - `expectedCatId` is the agent's cat (its mint txid), `expectedPriceSats`
+ *     its `bidSats`;
+ *   - `expectedCatIds` and `expectedInscriptionIds` are passed on as the agent
+ *     named them: every cat (by mint txid) and every ord inscription on the
+ *     coin, together ord's repeatable `--inscription`; the SDK gate checks
+ *     their shape and the accept checks them against the coin;
  *   - `expectedSellerUtxo` is where cat21-ord has the cat now (read uncached),
  *     never a coin the orderbook names;
  *   - `bidPsbt` is the buyer's half-signed PSBT of the matching bid: on the
@@ -20,10 +22,9 @@
  * price reaches the account's own payment address, the buyer pays the fee) and
  * signs only the cat input. Nothing here signs or spends.
  */
-import type { Cat21AcceptBidIntent, Cat21RpcResult } from './types';
+import { type CatId, isCatId, parseCatId } from 'ordpool-sdk/core';
 
-/** A cat id: the inscription id `<txid>i<index>`. */
-const CAT_ID = /^[0-9a-f]{64}i\d{1,10}$/u;
+import type { Cat21AcceptBidIntent, Cat21RpcResult } from './types';
 
 /** A bid id as the orderbook assigns it: a UUID v4, as `orderbook_bids` checks it. */
 const BID_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
@@ -35,7 +36,7 @@ export interface AcceptBidPorts {
   /** The wallet's Bitcoin network as the orderbook's `network` field names it. */
   walletNetwork(): Promise<string>;
   /** Where cat21-ord has the cat now: its satpoint `<txid>:<vout>:<offset>`. */
-  catSatpoint(catId: string): Promise<string>;
+  catSatpoint(catId: CatId): Promise<string>;
   /** The orderbook's open bids on one coin, raw JSON. */
   bidsOnOutpoint(txid: string, vout: number): Promise<unknown>;
 }
@@ -71,13 +72,16 @@ export async function resolveAcceptBid(
 ): Promise<AcceptBidResolution> {
   if (!isRecord(payload)) {
     return refused(
-      'cat21_accept_bid takes { catId, bidSats, expectedInscriptionIds, bidId?, mode? }'
+      'cat21_accept_bid takes { catId, bidSats, expectedCatIds, expectedInscriptionIds, bidId?, mode? }'
     );
   }
-  const { catId, bidSats, expectedInscriptionIds, bidId, mode } = payload;
-  if (typeof catId !== 'string' || !CAT_ID.test(catId)) {
-    return refused('catId is the cat id <txid>i<index>: take it from list_cats or orderbook_bids');
+  const { bidSats, expectedCatIds, expectedInscriptionIds, bidId, mode } = payload;
+  if (!isCatId(payload.catId)) {
+    return refused(
+      'catId is the cat id, its mint txid (64 hex characters): take it from list_cats or orderbook_bids'
+    );
   }
+  const catId = parseCatId(payload.catId);
   if (
     typeof bidSats !== 'number' ||
     !Number.isSafeInteger(bidSats) ||
@@ -87,11 +91,19 @@ export async function resolveAcceptBid(
     return refused('bidSats is the bid in whole sats: take it from orderbook_bids');
   }
   if (
+    !Array.isArray(expectedCatIds) ||
+    !expectedCatIds.every((id): id is string => typeof id === 'string')
+  ) {
+    return refused(
+      'expectedCatIds names every cat on the coin by its cat id: the cats sharing its outpoint in list_cats, and any cat a cat-utxo-refused answer names'
+    );
+  }
+  if (
     !Array.isArray(expectedInscriptionIds) ||
     !expectedInscriptionIds.every((id): id is string => typeof id === 'string')
   ) {
     return refused(
-      'expectedInscriptionIds names every cat and ord inscription on the coin, <txid>i<index> each: the cats sharing its outpoint in list_cats, and any id a cat-utxo-refused answer names'
+      'expectedInscriptionIds names every ord inscription on the coin, empty when it carries none: any inscription a cat-utxo-refused answer names'
     );
   }
   if (bidId !== undefined && (typeof bidId !== 'string' || !BID_ID.test(bidId))) {
@@ -141,6 +153,7 @@ export async function resolveAcceptBid(
       expectedCatId: catId,
       expectedPriceSats: bidSats,
       expectedSellerUtxo: coin,
+      expectedCatIds,
       expectedInscriptionIds,
       ...(mode === undefined ? {} : { mode }),
     },

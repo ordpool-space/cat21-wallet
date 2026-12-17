@@ -1,35 +1,35 @@
-import { CAT21_POSTAGE_SATS, NBSP } from 'ordpool-sdk/core';
+import { CAT21_POSTAGE_SATS, type CatId, NBSP } from 'ordpool-sdk/core';
 
 import type { Cat21CreateAskIntent } from '@background/cat21/types';
 
+import { parseCatNumberField } from '../cat21-shared/cat-number-field';
+
 /**
- * Form-values shape for the Cat21 Create-Ask page. The SDK gate
- * enforces:
- *   - catId regex (`<64-hex>i<vout>`)
- *   - priceSats >= 546 (postage floor)
- *   - paymentAddress shape + network match + counterparty allowlist
+ * Form-values shape for the List-for-sale page. The cat is named by its
+ * number; the page looks up the cat id the intent carries. The SDK gate
+ * enforces the cat id, priceSats >= 546 and the payment address (shape,
+ * network, counterparty allowlist).
  *
  * This helper catches the obvious user mistakes (empty field,
  * fractional price) so the form can surface field-level errors;
  * the SDK gate is the security boundary.
  */
 export interface Cat21CreateAskFormValues {
-  catId: string;
+  catNumber: string;
   priceSats: string;
   paymentAddress: string;
 }
 
+/** No price is suggested: the seller names it. */
 export const DEFAULT_CREATE_ASK_FORM_VALUES: Cat21CreateAskFormValues = {
-  catId: '',
-  priceSats: '21000',
+  catNumber: '',
+  priceSats: '',
   paymentAddress: '',
 };
 
 type Cat21CreateAskFormResult =
-  | { ok: true; intent: Cat21CreateAskIntent }
+  | { ok: true; catNumber: number; priceSats: number; paymentAddress: string }
   | { ok: false; errors: Record<keyof Cat21CreateAskFormValues, string | undefined> };
-
-const CAT_ID_RE = /^[0-9a-f]{64}i\d+$/u;
 
 export function validateAndCoerceCreateAskForm(
   values: Cat21CreateAskFormValues
@@ -37,24 +37,20 @@ export function validateAndCoerceCreateAskForm(
   const errors: Cat21CreateAskFormResult & { ok: false } = {
     ok: false,
     errors: {
-      catId: undefined,
+      catNumber: undefined,
       priceSats: undefined,
       paymentAddress: undefined,
     },
   };
 
-  const catId = values.catId.trim();
-  if (catId.length === 0) {
-    errors.errors.catId = 'Cat ID is required';
-  } else if (!CAT_ID_RE.test(catId)) {
-    errors.errors.catId = 'Cat ID must look like <64-hex-txid>i<vout>';
-  }
+  const cat = parseCatNumberField(values.catNumber);
+  if (!cat.ok) errors.errors.catNumber = cat.error;
 
   const priceSats = Number(values.priceSats);
   if (!Number.isFinite(priceSats) || !Number.isInteger(priceSats) || priceSats <= 0) {
     errors.errors.priceSats = 'Price must be a positive integer (sat)';
   } else if (priceSats < CAT21_POSTAGE_SATS) {
-    errors.errors.priceSats = `Price must be at least ${CAT21_POSTAGE_SATS}${NBSP}sat (postage floor)`;
+    errors.errors.priceSats = `Price must be at least ${CAT21_POSTAGE_SATS}${NBSP}sat`;
   }
 
   const paymentAddress = values.paymentAddress.trim();
@@ -62,15 +58,28 @@ export function validateAndCoerceCreateAskForm(
     errors.errors.paymentAddress = 'Payment address is required';
   }
 
-  if (Object.values(errors.errors).some(v => v !== undefined)) {
+  if (!cat.ok || Object.values(errors.errors).some(v => v !== undefined)) {
     return errors;
   }
 
+  return { ok: true, catNumber: cat.catNumber, priceSats, paymentAddress };
+}
+
+/**
+ * The ask intent for the looked-up cat. It names the cat to list; the confirm
+ * dialog adds everything else on its coin it shows before Approve
+ * (`withShownCoinNames`).
+ */
+export function createAskIntentFor(
+  form: { priceSats: number; paymentAddress: string },
+  catId: CatId
+): Cat21CreateAskIntent {
   return {
-    ok: true,
-    // The cat to list. The confirm dialog adds everything else on its coin it
-    // shows before Approve (`withShownCoinNames`).
-    intent: { catId, priceSats, paymentAddress, expectedInscriptionIds: [catId] },
+    catId,
+    priceSats: form.priceSats,
+    paymentAddress: form.paymentAddress,
+    expectedCatIds: [catId],
+    expectedInscriptionIds: [],
   };
 }
 

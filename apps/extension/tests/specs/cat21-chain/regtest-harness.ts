@@ -1,7 +1,13 @@
 import { type BrowserContext, type Page, type Route, expect } from '@playwright/test';
 import { getTestSoftwareAccountDefaultWalletState } from '@tests/page-object-models/onboarding.page';
 import { execFileSync } from 'node:child_process';
-import { classifyOutpoint, preciseFeesFixture } from 'ordpool-sdk/core';
+import {
+  cat21OrdKeyOfCat,
+  catIdOfCat21OrdKey,
+  classifyOutpoint,
+  parseCatId,
+  preciseFeesFixture,
+} from 'ordpool-sdk/core';
 import { fundCommonSats, waitForElectrsBlock, waitForUtxoMatching } from 'ordpool-sdk/e2e';
 
 /**
@@ -153,7 +159,7 @@ export function newRegtestAddress(kind: 'bech32' | 'bech32m' = 'bech32m'): strin
  * cat to act on without first driving the mint UI. Mirrors how an external
  * minter (or ord) would create a cat. Funded from the minter wallet
  * (`MINTER_WALLET`), so the new cat's coin carries no other cat. Returns the
- * mint txid; the cat's inscription id is `<txid>i0`.
+ * mint txid, which is the cat's id.
  */
 export function mintCatViaRawTx(address: string, amountBtc = 0.00005): string {
   ensureMinterFunds();
@@ -244,7 +250,7 @@ function hexField(answer: string): string {
  * address, then moved to `address` by an nLockTime=21 transaction. That move is
  * itself a CAT-21 mint, and its cat (B) is born on output 0, offset 0: the sat
  * cat A already sits on, as every cat21-wallet transfer does it. The coin is
- * `<moveTxid>:0`; cat A's id is `<firstMintTxid>i0`, cat B's `<moveTxid>i0`.
+ * `<moveTxid>:0`; cat A's id is `firstMintTxid`, cat B's `moveTxid`.
  */
 export function catWithBonusCatOnOneSat(address: string): {
   firstMintTxid: string;
@@ -340,12 +346,21 @@ export async function waitOrdStockIndexed(
 
 /**
  * Wait for cat21-ord to list a cat on the output and for the full ord to index
- * it (see `waitOrdStockIndexed`), then return the cat's inscription id.
+ * it (see `waitOrdStockIndexed`), then return the cat's id (its mint txid).
+ * cat21-ord lists the cat by its key `<txid>i0`; the harness converts.
  */
 export async function getCatIdAtOutput(txid: string, vout: number): Promise<string> {
   const out = await waitForCatAtOutput(txid, vout);
   await waitOrdStockIndexed(txid, vout);
-  return out.cats[0];
+  return catIdOfCat21OrdKey(out.cats[0]);
+}
+
+/**
+ * cat21-ord's key for the cat `catId` (`<txid>i0`), as its `/output` lists the
+ * cats; for a spec that checks cat21-ord's own answer.
+ */
+export function cat21OrdKeyOf(catId: string): string {
+  return cat21OrdKeyOfCat(parseCatId(catId));
 }
 
 export function blockHeight(): number {
@@ -706,9 +721,9 @@ export async function waitForBackendAsk(
   }
 }
 
-/** cat21-ord cat number for an inscription id (needed to build a buy ask link). */
+/** cat21-ord's cat number for the cat `catId` (its mint txid). */
 export async function getCatNumber(catId: string): Promise<number> {
-  const cat = await fetchJson<{ number: number }>(`${CAT21_ORD_BASE}/cat/${catId}`);
+  const cat = await fetchJson<{ number: number }>(`${CAT21_ORD_BASE}/cat/${cat21OrdKeyOf(catId)}`);
   return cat.number;
 }
 

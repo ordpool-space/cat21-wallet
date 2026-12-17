@@ -165,15 +165,18 @@ trusted boundary that signs.
 
 - `cat21_mint(recipient, feeRate, tip?, mode?)`
 - `cat21_transfer(catId, recipient, feeRate, mode?)`
-- `cat21_create_ask(catId, priceSats, paymentAddress, expectedInscriptionIds,
-  mode?)`
-- `cat21_accept_bid(bidPsbt, expectedCatId, expectedPriceSats,
-  expectedSellerUtxo, expectedInscriptionIds, mode?)`
-- `cat21_place_bid(catId, catNumber, bidSats, sellerPaymentAddress, feeRate,
+- `cat21_create_ask(catId, priceSats, paymentAddress, expectedCatIds,
   expectedInscriptionIds, mode?)`
+- `cat21_accept_bid(bidPsbt, expectedCatId, expectedPriceSats,
+  expectedSellerUtxo, expectedCatIds, expectedInscriptionIds, mode?)`
+- `cat21_place_bid(catId, catNumber, bidSats, sellerPaymentAddress, feeRate,
+  expectedCatIds, expectedInscriptionIds, mode?)`
 
-`expectedInscriptionIds` names every cat and ord inscription on the cat's
-coin, each once (ord's repeatable `offer accept --inscription`).
+A cat id is the cat's mint txid (64 hex characters); a cat is not an
+inscription. `expectedCatIds` names every cat on the cat's coin by cat id,
+`expectedInscriptionIds` every ord inscription on it by inscription id, each
+once; together they are ord's repeatable `offer accept --inscription`. A
+lockTime-21 reveal is in both.
 
 The text of each mutating call's answer is the JSON of the whole result,
 one of:
@@ -198,7 +201,7 @@ one of:
   coin is gone or no longer covers, with the fresh recommendation),
   `assetSpendNotPermitted` (the funding coin carries assets and the policy
   refuses, with the coin's named assets), `catUtxoRefused: { outpoint,
-  reason, message, assets, runeNames, runeBalances, inscriptionIds,
+  reason, message, assets, runeNames, runeBalances, catIds, inscriptionIds,
   unknownCause }` (a transfer's coin holds something on another sat than the
   cat; a bid's coin carries a cat or inscription not named, misses a named
   one, or carries one away from its first sat; or runes, no cat, or content

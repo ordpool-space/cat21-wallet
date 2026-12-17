@@ -2,6 +2,7 @@ import { expect } from '@playwright/test';
 
 import { test } from '../../fixtures/fixtures';
 import {
+  cat21OrdKeyOf,
   fundCleanCoin,
   getCatIdAtOutput,
   getEsploraTx,
@@ -68,7 +69,8 @@ test.describe('CAT-21 autonomous transfer (Path 3 / NMH, regtest chain truth)', 
     const catMintTxid = mintCatViaRawTx(ordinalsAddress);
     await waitElectrsSynced();
     const catId = await getCatIdAtOutput(catMintTxid, 0);
-    expect(catId).toMatch(/^[0-9a-f]{64}i\d+$/);
+    // A cat's id is its mint txid.
+    expect(catId).toBe(catMintTxid);
 
     // Recipient we control (not the wallet).
     const recipient = newRegtestAddress('bech32m');
@@ -122,7 +124,7 @@ test.describe('CAT-21 autonomous transfer (Path 3 / NMH, regtest chain truth)', 
     mine(1);
     await waitElectrsSynced();
     const output = await waitForCatAtOutput(transferTxid, 0);
-    expect(output.cats).toContain(catId);
+    expect(output.cats).toContain(cat21OrdKeyOf(catId));
     expect(output.address).toBe(recipient);
   });
 });

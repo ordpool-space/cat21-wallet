@@ -45,8 +45,8 @@ const OUT_DIR =
 const BID_SATS = 1_234_567;
 const PRICE_SATS = 1_234_567;
 const CAT_NUMBER = 123_456;
-// A real 64-hex txid + index; long enough to exercise the cat-id compaction.
-const CAT_ID = '98316dcb21daaa221865208fe0323616ee6dd84e6020b78bc6908e914ac03892i0';
+// A real cat id (the mint txid of cat #0); long enough to exercise the cat-id compaction.
+const CAT_ID = '98316dcb21daaa221865208fe0323616ee6dd84e6020b78bc6908e914ac03892';
 
 const ROUTE = {
   mint: '/cat21-mint-confirm',
@@ -137,7 +137,8 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
     await expectCatRowNumber(page);
     await shoot('create-ask', ROUTE.createAsk, {
       catId: CAT_ID,
-      expectedInscriptionIds: [CAT_ID],
+      expectedCatIds: [CAT_ID],
+      expectedInscriptionIds: [],
       priceSats: PRICE_SATS,
       paymentAddress: taproot,
     });
@@ -150,10 +151,11 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
     await shoot('accept-bid', ROUTE.acceptBid, {
       bidPsbt: 'ab'.repeat(120),
       expectedCatId: CAT_ID,
-      expectedInscriptionIds: [CAT_ID],
+      expectedCatIds: [CAT_ID],
+      expectedInscriptionIds: [],
       expectedPriceSats: PRICE_SATS,
       // The cat's real coin (captured live-net fixture), so the cat line reads it.
-      expectedSellerUtxo: { txid: CAT_ID.slice(0, 64), vout: 0 },
+      expectedSellerUtxo: { txid: CAT_ID, vout: 0 },
     });
     await expectConfirmRowFaces(page, { identifiers: [], amounts: ['cat', 'price'] });
     await expectCatRowNumber(page);
@@ -161,7 +163,8 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
     // the widest amount and a full seller address — the worst-case frame.
     await shoot('buy', ROUTE.buy, {
       catId: CAT_ID,
-      expectedInscriptionIds: [CAT_ID],
+      expectedCatIds: [CAT_ID],
+      expectedInscriptionIds: [],
       catNumber: CAT_NUMBER,
       bidSats: BID_SATS,
       sellerPaymentAddress: taproot,
@@ -234,7 +237,8 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
         {
           intent: {
             catId: CAT_ID,
-            expectedInscriptionIds: [CAT_ID],
+            expectedCatIds: [CAT_ID],
+            expectedInscriptionIds: [],
             catNumber: CAT_NUMBER,
             bidSats: BID_SATS,
             sellerPaymentAddress: taproot,

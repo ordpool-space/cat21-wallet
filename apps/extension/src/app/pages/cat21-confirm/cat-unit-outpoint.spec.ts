@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { catUnitOutpoint } from './cat-unit-outpoint';
 import type { DeclaredCat21Intent } from './declared-cat21-intent';
 
-const CAT_ID = `${'01'.repeat(32)}i0`;
+const CAT_ID = '01'.repeat(32);
 const RESOLVED = { txid: 'fe'.repeat(32), vout: 1, value: 546, scriptPubKey: new Uint8Array() };
 const SELLER_UTXO = { txid: 'ab'.repeat(32), vout: 3 };
 const ADDRESS = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
@@ -18,7 +18,8 @@ const buy: DeclaredCat21Intent = {
   kind: 'place_bid',
   intent: {
     catId: CAT_ID,
-    expectedInscriptionIds: [CAT_ID],
+    expectedCatIds: [CAT_ID],
+    expectedInscriptionIds: [],
     catNumber: 42,
     bidSats: 21_000,
     sellerPaymentAddress: ADDRESS,
@@ -30,7 +31,8 @@ const accept: DeclaredCat21Intent = {
   intent: {
     bidPsbt: 'cHNidP8=',
     expectedCatId: CAT_ID,
-    expectedInscriptionIds: [CAT_ID],
+    expectedCatIds: [CAT_ID],
+    expectedInscriptionIds: [],
     expectedPriceSats: 100_000,
     expectedSellerUtxo: SELLER_UTXO,
   },
@@ -56,7 +58,8 @@ describe('catUnitOutpoint', () => {
       kind: 'create_ask',
       intent: {
         catId: CAT_ID,
-        expectedInscriptionIds: [CAT_ID],
+        expectedCatIds: [CAT_ID],
+        expectedInscriptionIds: [],
         priceSats: 100_000,
         paymentAddress: ADDRESS,
       },

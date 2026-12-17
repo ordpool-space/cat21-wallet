@@ -9,7 +9,7 @@ import {
   type FundingRecommendation,
   KnownOrdinalWalletType,
   type MintStatus,
-  canonicalInscriptionIds,
+  type NamedCoinContent,
   expertRequiredCause,
   readBidCatUtxo,
   simulateCreateBid,
@@ -17,6 +17,7 @@ import {
   simulateTransfer,
 } from 'ordpool-sdk/core';
 
+import { namesOnCoin } from '@app/features/cat21-confirmation/cat21-cat-unit.model';
 import type {
   FundingCosts,
   FundingPreviewState,
@@ -141,12 +142,16 @@ function resolveCatOrNull(deps: Cat21RpcDeps, catId: string) {
 async function coinNames(
   deps: Cat21RpcDeps,
   cat: { txid: string; vout: number }
-): Promise<string[]> {
+): Promise<NamedCoinContent> {
   const content = await readBidCatUtxo(
-    { expectedSellerUtxo: { txid: cat.txid, vout: cat.vout }, expectedInscriptionIds: null },
+    {
+      expectedSellerUtxo: { txid: cat.txid, vout: cat.vout },
+      expectedCatIds: null,
+      expectedInscriptionIds: null,
+    },
     deps.catUtxoContent
   );
-  return canonicalInscriptionIds(content.assets.map(asset => asset.id));
+  return namesOnCoin(content.assets);
 }
 
 /**
@@ -200,6 +205,7 @@ async function simulateFundingPreviewOrThrow(
     if (!ctx.ordinalsAddress) return { status: 'not-applicable' };
     const cat = resolveCatOrNull(deps, buy.catId);
     if (cat == null) return { status: 'not-applicable' };
+    const names = await coinNames(deps, cat);
     const sim = await simulateCreateBid(
       {
         ...common,
@@ -211,7 +217,8 @@ async function simulateFundingPreviewOrThrow(
           value: cat.value,
           scriptPubKey: cat.scriptPubKey,
         },
-        expectedInscriptionIds: await coinNames(deps, cat),
+        expectedCatIds: names.catIds,
+        expectedInscriptionIds: names.inscriptionIds,
         priceSats: buy.bidSats,
         feeRatePerVbyte: buy.feeRate,
       },

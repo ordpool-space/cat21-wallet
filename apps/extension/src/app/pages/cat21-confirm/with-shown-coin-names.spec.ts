@@ -1,21 +1,29 @@
-import type { CatUtxoAsset } from 'ordpool-sdk/core';
+import {
+  type CatId,
+  type CatUtxoAsset,
+  normalizeInscriptionId,
+  parseCatId,
+} from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
 import { withShownCoinNames } from './with-shown-coin-names';
 
-const CAT_ID = `${'01'.repeat(32)}i0`;
-const BONUS_CAT_ID = `${'02'.repeat(32)}i0`;
+const CAT_ID = parseCatId('01'.repeat(32));
+const BONUS_CAT_ID = parseCatId('02'.repeat(32));
+/** The ord inscription a lockTime-21 reveal of CAT_ID also is. */
+const REVEAL_INSCRIPTION_ID = normalizeInscriptionId(`${CAT_ID}i0`);
 const OUTPOINT = `${'03'.repeat(32)}:0`;
 
-function cat(id: string, number: number): CatUtxoAsset {
-  return { kind: 'cat', id, number, satpoint: `${OUTPOINT}:0`, sat: null };
+function cat(catId: CatId, number: number): CatUtxoAsset {
+  return { kind: 'cat', catId, number, satpoint: `${OUTPOINT}:0`, sat: null };
 }
 
 const ASK = {
   catId: CAT_ID,
   priceSats: 50_000,
   paymentAddress: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
-  expectedInscriptionIds: [CAT_ID],
+  expectedCatIds: [CAT_ID],
+  expectedInscriptionIds: [],
 };
 
 describe('withShownCoinNames', () => {
@@ -25,19 +33,26 @@ describe('withShownCoinNames', () => {
       outpoint: OUTPOINT,
       assets: [cat(BONUS_CAT_ID, 4021), cat(CAT_ID, 7)],
     });
-    // ord orders ids by the txid's internal byte order: '01…' reversed sorts first.
-    expect(named.expectedInscriptionIds).toEqual([CAT_ID, BONUS_CAT_ID]);
-    expect(named).toEqual({ ...ASK, expectedInscriptionIds: [CAT_ID, BONUS_CAT_ID] });
+    // Cat ids are named ascending: '01…' before '02…'.
+    expect(named.expectedCatIds).toEqual([CAT_ID, BONUS_CAT_ID]);
+    expect(named).toEqual({ ...ASK, expectedCatIds: [CAT_ID, BONUS_CAT_ID] });
   });
 
-  it('names an id the cat and an ord inscription share once', () => {
-    const reveal: CatUtxoAsset = { ...cat(CAT_ID, 7), kind: 'inscription' };
-    const named = withShownCoinNames(ASK, {
-      status: 'movable',
-      outpoint: OUTPOINT,
-      assets: [cat(CAT_ID, 7), reveal],
-    });
-    expect(named.expectedInscriptionIds).toEqual([CAT_ID]);
+  it('names a lockTime-21 reveal in both lists, each once', () => {
+    // The reveal is a cat (by its mint txid) and an ord inscription (`<txid>i0`).
+    const reveal: CatUtxoAsset = {
+      kind: 'inscription',
+      inscriptionId: REVEAL_INSCRIPTION_ID,
+      number: 9,
+      satpoint: `${OUTPOINT}:0`,
+      sat: null,
+    };
+    const named = withShownCoinNames(
+      { ...ASK, expectedInscriptionIds: [REVEAL_INSCRIPTION_ID] },
+      { status: 'movable', outpoint: OUTPOINT, assets: [cat(CAT_ID, 7), reveal] }
+    );
+    expect(named.expectedCatIds).toEqual([CAT_ID]);
+    expect(named.expectedInscriptionIds).toEqual([REVEAL_INSCRIPTION_ID]);
   });
 
   it('keeps the chosen cat named when the coin the dialog read does not carry it', () => {
@@ -47,7 +62,8 @@ describe('withShownCoinNames', () => {
       assets: [cat(BONUS_CAT_ID, 4021)],
     });
     // The service then refuses the chosen cat as missing from the coin.
-    expect(named.expectedInscriptionIds).toEqual([CAT_ID, BONUS_CAT_ID]);
+    expect(named.expectedCatIds).toEqual([CAT_ID, BONUS_CAT_ID]);
+    expect(named.expectedInscriptionIds).toEqual([]);
   });
 
   it('keeps only the chosen cat while the dialog has not read the coin as movable', () => {

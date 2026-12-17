@@ -75,6 +75,7 @@ const GATE_COPY: Record<Cat21GateRejectReason, string> = {
     'This tip is too small for its address: the Bitcoin network refuses an output that small. Raise the tip or leave it out.',
   'tip-value-above-cap': 'This tip is above what the wallet allows. Lower it and try again.',
   'cat-id-malformed': MALFORMED_REQUEST,
+  'cat-id-has-inscription-suffix': MALFORMED_REQUEST,
   'price-not-finite-number': MALFORMED_REQUEST,
   'price-not-positive': MALFORMED_REQUEST,
   'price-not-integer': MALFORMED_REQUEST,
@@ -87,13 +88,19 @@ const GATE_COPY: Record<Cat21GateRejectReason, string> = {
   'bid-psbt-malformed': UNREADABLE_BID,
   'bid-psbt-missing-magic-bytes': UNREADABLE_BID,
   'bid-psbt-too-large': UNREADABLE_BID,
+  'expected-cat-id-has-inscription-suffix': MALFORMED_REQUEST,
+  'expected-cat-ids-not-an-array': MALFORMED_REQUEST,
+  'expected-cat-ids-empty': MALFORMED_REQUEST,
+  'expected-cat-ids-entry-malformed': MALFORMED_REQUEST,
+  'expected-cat-ids-entry-has-inscription-suffix': MALFORMED_REQUEST,
+  'expected-cat-ids-duplicate':
+    'This request names the same cat twice. Name each once, then start again.',
+  'expected-cat-ids-missing-cat':
+    'This request does not name the cat it is about among the cats on its coin. Start it again.',
   'expected-inscription-ids-not-an-array': MALFORMED_REQUEST,
-  'expected-inscription-ids-empty': MALFORMED_REQUEST,
   'expected-inscription-id-malformed': MALFORMED_REQUEST,
   'expected-inscription-id-duplicate':
-    'This request names the same cat or inscription twice. Name each once, then start again.',
-  'expected-inscription-ids-missing-cat':
-    'This request does not name the cat it is about among the items on its coin. Start it again.',
+    'This request names the same inscription twice. Name each once, then start again.',
 };
 
 /**

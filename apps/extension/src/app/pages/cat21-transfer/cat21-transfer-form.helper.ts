@@ -1,39 +1,39 @@
-import { BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE, NBSP, isRelayableFeeRate } from 'ordpool-sdk/core';
+import {
+  BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE,
+  type CatId,
+  NBSP,
+  isRelayableFeeRate,
+} from 'ordpool-sdk/core';
 
 import type { Cat21TransferIntent } from '@background/cat21/types';
 
+import { parseCatNumberField } from '../cat21-shared/cat-number-field';
+
 /**
- * Form-values shape for the Cat21 Transfer page. Mirrors the Mint
- * form's helper (iter 13c). The catId field is pre-filled by the
- * per-cat action button (iter 13f) via location.state; users
- * arriving without that pre-fill can type the inscription id
- * directly.
+ * Form-values shape for the Send page. The cat is named by its number,
+ * pre-filled by the cat list's Send button via location.state; the page
+ * looks up the cat id for the intent (`lookupCatNumber`).
  */
 export interface Cat21TransferFormValues {
-  catId: string;
+  catNumber: string;
   recipient: string;
   feeRate: string;
 }
 
 export const DEFAULT_TRANSFER_FORM_VALUES: Cat21TransferFormValues = {
-  catId: '',
+  catNumber: '',
   recipient: '',
   feeRate: '5',
 };
 
 type Cat21TransferFormResult =
-  | { ok: true; intent: Cat21TransferIntent }
+  | { ok: true; catNumber: number; recipient: string; feeRate: number }
   | { ok: false; errors: Record<keyof Cat21TransferFormValues, string | undefined> };
 
-const CAT_ID_RE = /^[0-9a-f]{64}i\d+$/u;
-
 /**
- * Coerce + validate the Transfer form. Form-level only: the SDK
- * gate re-validates everything (address shape, network match,
- * fee-rate caps) at the confirm step. The catId regex matches the
- * SDK gate's `<64-hex>i<vout>` pattern so the user gets a clean
- * field-level error rather than a generic gate denial when the
- * inscription id is malformed.
+ * Coerce + validate the Send form. Form-level only: the SDK gate
+ * re-validates everything (cat id, address shape, network match, fee-rate
+ * caps) at the confirm step.
  */
 export function validateAndCoerceTransferForm(
   values: Cat21TransferFormValues
@@ -41,18 +41,14 @@ export function validateAndCoerceTransferForm(
   const errors: Cat21TransferFormResult & { ok: false } = {
     ok: false,
     errors: {
-      catId: undefined,
+      catNumber: undefined,
       recipient: undefined,
       feeRate: undefined,
     },
   };
 
-  const catId = values.catId.trim();
-  if (catId.length === 0) {
-    errors.errors.catId = 'Cat ID is required';
-  } else if (!CAT_ID_RE.test(catId)) {
-    errors.errors.catId = 'Cat ID must look like <64-hex-txid>i<vout>';
-  }
+  const cat = parseCatNumberField(values.catNumber);
+  if (!cat.ok) errors.errors.catNumber = cat.error;
 
   const recipient = values.recipient.trim();
   if (recipient.length === 0) {
@@ -64,12 +60,17 @@ export function validateAndCoerceTransferForm(
     errors.errors.feeRate = `Fee rate must be at least ${BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE}${NBSP}sat/vB`;
   }
 
-  if (Object.values(errors.errors).some(v => v !== undefined)) {
+  if (!cat.ok || Object.values(errors.errors).some(v => v !== undefined)) {
     return errors;
   }
 
-  return {
-    ok: true,
-    intent: { catId, recipient, feeRate },
-  };
+  return { ok: true, catNumber: cat.catNumber, recipient, feeRate };
+}
+
+/** The send intent for the looked-up cat. */
+export function transferIntentFor(
+  form: { recipient: string; feeRate: number },
+  catId: CatId
+): Cat21TransferIntent {
+  return { catId, recipient: form.recipient, feeRate: form.feeRate };
 }

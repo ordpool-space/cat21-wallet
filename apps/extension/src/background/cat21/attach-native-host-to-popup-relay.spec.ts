@@ -121,8 +121,9 @@ const mintIntent: Cat21MintIntent = {
 };
 
 const buyIntent: Cat21PlaceBidIntent = {
-  catId: 'a'.repeat(64) + 'i0',
-  expectedInscriptionIds: ['a'.repeat(64) + 'i0'],
+  catId: 'a'.repeat(64),
+  expectedCatIds: ['a'.repeat(64)],
+  expectedInscriptionIds: [],
   bidSats: 50_000,
   sellerPaymentAddress: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
   feeRate: 7,
@@ -688,8 +689,9 @@ describe('attachNativeHostToPopupRelay hello', () => {
 describe('cat21_accept_bid: resolved to the matching bid, run as cat21_accept_bid', () => {
   const acceptIntent = {
     bidPsbt: 'cHNidP8-bid',
-    expectedCatId: `${'aa'.repeat(32)}i0`,
-    expectedInscriptionIds: [`${'aa'.repeat(32)}i0`],
+    expectedCatId: 'aa'.repeat(32),
+    expectedCatIds: ['aa'.repeat(32)],
+    expectedInscriptionIds: [],
     expectedPriceSats: 40_000,
     expectedSellerUtxo: { txid: 'cc'.repeat(32), vout: 1 },
   };
@@ -726,7 +728,8 @@ describe('cat21_accept_bid: resolved to the matching bid, run as cat21_accept_bi
     });
     const payload = {
       catId: acceptIntent.expectedCatId,
-      expectedInscriptionIds: [acceptIntent.expectedCatId],
+      expectedCatIds: [acceptIntent.expectedCatId],
+      expectedInscriptionIds: [],
       bidSats: 40_000,
       mode: 'autonomous',
     };
@@ -811,7 +814,8 @@ describe('cat21_accept_bid: resolved to the matching bid, run as cat21_accept_bi
       id: 'bid-2',
       payload: {
         catId: acceptIntent.expectedCatId,
-        expectedInscriptionIds: [acceptIntent.expectedCatId],
+        expectedCatIds: [acceptIntent.expectedCatId],
+        expectedInscriptionIds: [],
         bidSats: 40_000,
       },
     });
@@ -914,7 +918,8 @@ describe('cat21_accept_bid: resolved to the matching bid, run as cat21_accept_bi
       id: 'second',
       payload: {
         catId: acceptIntent.expectedCatId,
-        expectedInscriptionIds: [acceptIntent.expectedCatId],
+        expectedCatIds: [acceptIntent.expectedCatId],
+        expectedInscriptionIds: [],
         bidSats: 40_000,
         mode: 'autonomous',
       },

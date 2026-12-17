@@ -6,12 +6,10 @@ import { Flex, styled } from 'leather-styles/jsx';
 import { NBSP, formatSatAmount } from 'ordpool-sdk/core';
 
 import { getBitcoinExplorerLink } from '@leather.io/features';
-import {
-  getCat21OrdApiClient,
-  getOrdpoolOrdBasePath,
-  mapOrdCat21ToCat21Asset,
-} from '@leather.io/services';
+import { getCat21OrdApiClient, getOrdpoolOrdBasePath } from '@leather.io/services';
 import { Button } from '@leather.io/ui';
+
+import { catThumbnailSrc, fetchCatById } from '@shared/cat21/cat21-ord-cats';
 
 import { Content } from '@app/components/layout';
 import { Cat21CatUnitNotice } from '@app/features/cat21-confirmation/cat21-cat-unit-notice';
@@ -234,7 +232,10 @@ function Cat21ConfirmRoute() {
   // enabled, and skip the gate.
   const catQuery = useQuery({
     queryKey: ['cat21-ord-cat', catIdHint],
-    queryFn: () => getCat21OrdApiClient().fetchCat21(catIdHint as string),
+    queryFn: () =>
+      catIdHint
+        ? fetchCatById(getCat21OrdApiClient(), catIdHint)
+        : Promise.reject(new Error('no cat to read')),
     enabled: catIdHint != null,
   });
   const catQueryLoading = catQuery.isLoading;
@@ -296,7 +297,9 @@ function Cat21ConfirmRoute() {
     // An ask or bid from the popup's own forms names the chosen cat; the
     // names of everything else on its coin are what this dialog showed. An
     // agent's request (Path 3) keeps the names the agent gave.
-    function named<T extends { expectedInscriptionIds: string[] }>(bid: T): T {
+    function named<T extends { expectedCatIds: string[]; expectedInscriptionIds: string[] }>(
+      bid: T
+    ): T {
       return transport === 'popup' ? withShownCoinNames(bid, catUnit) : bid;
     }
     // The declared action, exhaustively: a sixth action is a compile error here.
@@ -577,7 +580,7 @@ function Cat21ConfirmRoute() {
   // fetch). Shown so the user visually confirms WHICH cat they are selling /
   // sending / bidding on, not just its id. Empty when it cannot be drawn (an
   // unconfirmed or unresolved cat) or when there is no cat (mint).
-  const renderedCat = catQuery.data ? mapOrdCat21ToCat21Asset(catQuery.data).thumbnailSrc : '';
+  const renderedCat = catQuery.data ? catThumbnailSrc(catQuery.data) : '';
   const catImageSrc = renderedCat || undefined;
 
   // Notice + CTA gate from one model so they cannot disagree. mint, transfer and

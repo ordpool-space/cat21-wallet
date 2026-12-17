@@ -1,7 +1,7 @@
 /**
  * Read + retract a cat's existing orderbook ask, from the sell form.
  *
- * The sell form deep-links with a `prefilledCatId`; before the user
+ * The sell form deep-links with a `prefilledCatNumber`; before the user
  * re-lists, we show whether the cat is ALREADY listed (and for how
  * much) and offer a one-click Unlist. This closes the two obvious
  * trading gaps: double-ask confusion, and "how do I take it
@@ -13,8 +13,6 @@
  * signature prompt when the seller already listed in this window.
  */
 import { useCallback, useEffect, useState } from 'react';
-
-import { getCat21OrdApiClient } from '@leather.io/services';
 
 import {
   fetchCat21AskForCat,
@@ -39,8 +37,8 @@ type Cat21AskView =
 
 interface UseCat21AskResult {
   view: Cat21AskView;
-  /** Look up the current ask for `catId` (inscription id). */
-  refresh(catId: string): void;
+  /** Look up the current ask for the cat with number `catNumber`. */
+  refresh(catNumber: number | null): void;
   /** Retract the ask shown in the `listed` state. No-op otherwise. */
   unlist(): void;
 }
@@ -49,15 +47,14 @@ function useCat21Ask(): UseCat21AskResult {
   const [view, setView] = useState<Cat21AskView>({ step: 'idle' });
   const { ordinalsAddress, signBip322 } = useCat21SessionSigner();
 
-  const refresh = useCallback((catId: string) => {
-    if (!catId) {
+  const refresh = useCallback((catNumber: number | null) => {
+    if (catNumber === null) {
       setView({ step: 'idle' });
       return;
     }
     setView({ step: 'loading' });
     void (async () => {
       try {
-        const catNumber = (await getCat21OrdApiClient().fetchCat21(catId)).number;
         const res = await fetchCat21AskForCat({ catNumber });
         if (!res.ok) {
           setView({ step: 'error', detail: res.error.code });
@@ -99,10 +96,10 @@ function useCat21Ask(): UseCat21AskResult {
   return { view, refresh, unlist };
 }
 
-/** Auto-refresh helper: fire `refresh(catId)` whenever the id changes. */
-export function useCat21AskFor(catId: string): UseCat21AskResult {
+/** Auto-refresh helper: fire `refresh(catNumber)` whenever the number changes. */
+export function useCat21AskFor(catNumber: number | null): UseCat21AskResult {
   const ask = useCat21Ask();
   const { refresh } = ask;
-  useEffect(() => refresh(catId), [catId, refresh]);
+  useEffect(() => refresh(catNumber), [catNumber, refresh]);
   return ask;
 }

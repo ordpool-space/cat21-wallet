@@ -67,7 +67,8 @@ test.describe('CAT-21 autonomous create bid (Path 3 / NMH, regtest)', () => {
     const catMintTxid = mintCatViaRawTx(ordinalsAddress);
     await waitElectrsSynced();
     const catId = await getCatIdAtOutput(catMintTxid, 0);
-    expect(catId).toMatch(/^[0-9a-f]{64}i\d+$/);
+    // A cat's id is its mint txid.
+    expect(catId).toBe(catMintTxid);
 
     // Over MCP an ask pays the account's own payment address, distinct
     // from the ordinals address the cat sits on.
@@ -85,7 +86,8 @@ test.describe('CAT-21 autonomous create bid (Path 3 / NMH, regtest)', () => {
     // Stash an AUTONOMOUS create-ask intent as the NMH host does; open it in a fresh popup page.
     await stashCat21Request(page, requestId, {
       catId,
-      expectedInscriptionIds: [catId],
+      expectedCatIds: [catId],
+      expectedInscriptionIds: [],
       priceSats: PRICE_SATS,
       paymentAddress: payoutAddress,
       mode: 'autonomous',

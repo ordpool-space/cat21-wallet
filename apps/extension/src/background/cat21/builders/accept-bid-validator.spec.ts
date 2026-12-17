@@ -13,7 +13,7 @@ interface SdkArgs {
 type SdkDelegate = (sdkArgs: SdkArgs) => Cat21BidValidation;
 
 const VALID_TXID = 'fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210';
-const VALID_CAT_ID = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdefi0';
+const VALID_CAT_ID = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 // The buyer the SDK validator names on a valid bid (`buyerAddresses`).
 const BID_BUYER = 'bid-buyer-address';
 
@@ -21,7 +21,8 @@ function brandIntent(overrides: Partial<Cat21AcceptBidIntent> = {}): Cat21Accept
   return {
     bidPsbt: 'dummy-not-decoded-here',
     expectedCatId: VALID_CAT_ID,
-    expectedInscriptionIds: [VALID_CAT_ID],
+    expectedCatIds: [VALID_CAT_ID],
+    expectedInscriptionIds: [],
     expectedPriceSats: 100_000,
     expectedSellerUtxo: { txid: VALID_TXID, vout: 0 },
     ...overrides,

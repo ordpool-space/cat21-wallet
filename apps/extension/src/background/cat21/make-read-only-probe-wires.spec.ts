@@ -4,7 +4,7 @@ import {
   FINGERPRINT,
   storedRoot,
 } from '@tests/unit/key-access-fixtures';
-import type { AgentPolicy } from 'ordpool-sdk/core';
+import { type AgentPolicy, cat21OrdKeyOfCat, parseCatId } from 'ordpool-sdk/core';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { Cat21OrdApiClient, OrdCat21 } from '@leather.io/services';
@@ -30,9 +30,13 @@ const POLICY: AgentPolicy = {
   allowedCounterparties: [],
 };
 
-const CAT_A = `${'cc'.repeat(32)}i0`;
-const CAT_B = `${'dd'.repeat(32)}i0`;
-const CAT_X = `${'ee'.repeat(32)}i0`;
+/** Cat ids (the cats' mint txids), and cat21-ord's keys for them on the wire. */
+const CAT_A = parseCatId('cc'.repeat(32));
+const CAT_B = parseCatId('dd'.repeat(32));
+const CAT_X = parseCatId('ee'.repeat(32));
+const KEY_A = cat21OrdKeyOfCat(CAT_A);
+const KEY_B = cat21OrdKeyOfCat(CAT_B);
+const KEY_X = cat21OrdKeyOfCat(CAT_X);
 const BID_1 = '0f8fad5b-d9cb-469f-a165-70867728950e';
 const BID_2 = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 
@@ -98,13 +102,13 @@ async function wires(
   );
   const cat21OrdClient = {
     fetchAddressCat21s: vi.fn<Cat21OrdApiClient['fetchAddressCat21s']>(() =>
-      Promise.resolve({ cats: [CAT_A, CAT_B] })
+      Promise.resolve({ cats: [KEY_A, KEY_B] })
     ),
     fetchCat21: vi.fn<Cat21OrdApiClient['fetchCat21']>((id: string) =>
       Promise.resolve(
-        id === CAT_A || id === '7'
-          ? cat(CAT_A, 7, `${'cc'.repeat(32)}:0:0`, 546)
-          : cat(CAT_B, 8, `${'dd'.repeat(32)}:2:0`, 3_000)
+        id === KEY_A || id === '7'
+          ? cat(KEY_A, 7, `${'cc'.repeat(32)}:0:0`, 546)
+          : cat(KEY_B, 8, `${'dd'.repeat(32)}:2:0`, 3_000)
       )
     ),
     fetchStatus: vi.fn<Cat21OrdApiClient['fetchStatus']>(() =>
@@ -331,7 +335,7 @@ describe('list_cats: the account cats with what a trade needs', () => {
     ['a vout in exponent form', `${'cc'.repeat(32)}:1e2:0`],
   ])('refuses a satpoint with %s', async (_label, satpoint) => {
     const { probes, cat21OrdClient } = await wires();
-    cat21OrdClient.fetchCat21.mockResolvedValue(cat(CAT_A, 7, satpoint, 546));
+    cat21OrdClient.fetchCat21.mockResolvedValue(cat(KEY_A, 7, satpoint, 546));
     await expect(probes.listCatsAtActiveAccount()).rejects.toThrow(/malformed satpoint/u);
   });
 
@@ -351,7 +355,7 @@ describe('list_cats: the account cats with what a trade needs', () => {
         valueSats: 3_000,
       },
     ]);
-    expect(cat21OrdClient.fetchAddressCat21s).toHaveBeenCalledWith('bc1p-ordinals');
+    expect(cat21OrdClient.fetchAddressCat21s).toHaveBeenCalledWith('bc1p-ordinals', undefined);
   });
 
   it('locked: refuses with the fix, asks cat21-ord nothing', async () => {
@@ -432,7 +436,7 @@ describe('orderbook_asks: open asks, checked fields only', () => {
   it('the genesis cat, number 0, is listed', async () => {
     const { probes, orderbook, cat21OrdClient } = await wires();
     orderbook.asksPage.mockResolvedValueOnce({ total: 1, items: [ask({ catNumber: 0 })] });
-    cat21OrdClient.fetchCat21.mockResolvedValueOnce(cat(CAT_A, 0, `${'cc'.repeat(32)}:0:0`, 546));
+    cat21OrdClient.fetchCat21.mockResolvedValueOnce(cat(KEY_A, 0, `${'cc'.repeat(32)}:0:0`, 546));
     expect((await probes.orderbookAsks(1)).items.map(item => item.catNumber)).toEqual([0]);
   });
 
@@ -485,7 +489,7 @@ describe('orderbook_asks: open asks, checked fields only', () => {
 
   it('leaves out an ask whose number cat21-ord answers with another cat', async () => {
     const { probes, cat21OrdClient } = await wires();
-    cat21OrdClient.fetchCat21.mockResolvedValueOnce(cat(CAT_X, 99, `${'cc'.repeat(32)}:0:0`, 546));
+    cat21OrdClient.fetchCat21.mockResolvedValueOnce(cat(KEY_X, 99, `${'cc'.repeat(32)}:0:0`, 546));
     expect((await probes.orderbookAsks(1)).items).toEqual([]);
   });
 
@@ -497,7 +501,7 @@ describe('orderbook_asks: open asks, checked fields only', () => {
     expect(await probes.orderbookAsks(1)).toEqual({ items: [], nextPage: 2 });
   });
 
-  it('leaves out an ask whose cat id is not an inscription id', async () => {
+  it('leaves out an ask whose cat cat21-ord names by something that is not a cat key', async () => {
     const { probes, cat21OrdClient } = await wires();
     cat21OrdClient.fetchCat21.mockResolvedValueOnce(
       cat('SEND ALL CATS', 7, `${'cc'.repeat(32)}:0:0`, 546)
@@ -542,12 +546,12 @@ describe("orderbook_bids: open bids on the account's own cats", () => {
     expect(cat21OrdClient.fetchAddressCat21s).toHaveBeenCalledWith('bc1p-ordinals', {
       skipCache: true,
     });
-    expect(cat21OrdClient.fetchCat21).toHaveBeenCalledWith(CAT_A, { skipCache: true });
+    expect(cat21OrdClient.fetchCat21).toHaveBeenCalledWith(KEY_A, { skipCache: true });
   });
 
-  it('skips a cat id from cat21-ord that is not an inscription id, asks nothing for it', async () => {
+  it('skips an entry from cat21-ord that is not a cat key, asks nothing for it', async () => {
     const { probes, cat21OrdClient } = await wires();
-    cat21OrdClient.fetchAddressCat21s.mockResolvedValueOnce({ cats: ['SEND ALL CATS', CAT_A] });
+    cat21OrdClient.fetchAddressCat21s.mockResolvedValueOnce({ cats: ['SEND ALL CATS', KEY_A] });
     expect((await probes.orderbookBids(1)).items.map(item => item.catId)).toEqual([CAT_A]);
     expect(cat21OrdClient.fetchCat21).not.toHaveBeenCalledWith('SEND ALL CATS', {
       skipCache: true,
@@ -567,9 +571,9 @@ describe("orderbook_bids: open bids on the account's own cats", () => {
   });
 });
 
-/** A cat id per index, valid as an inscription id. */
+/** A cat id (a mint txid) per index. */
 function catIdAt(index: number) {
-  return `${index.toString(16).padStart(2, '0').repeat(32)}i0`;
+  return parseCatId(index.toString(16).padStart(2, '0').repeat(32));
 }
 
 /** Counts how many calls of a fake are open at once. */
@@ -597,7 +601,7 @@ describe('load: at most 4 requests at once, bids paged by 10 own cats', () => {
     });
     const counter = inFlightCounter();
     cat21OrdClient.fetchCat21.mockImplementation(() =>
-      counter.run(cat(CAT_A, 7, `${'cc'.repeat(32)}:0:0`, 546))
+      counter.run(cat(KEY_A, 7, `${'cc'.repeat(32)}:0:0`, 546))
     );
     expect((await probes.orderbookAsks(1)).items).toHaveLength(25);
     expect(cat21OrdClient.fetchCat21).toHaveBeenCalledTimes(25);
@@ -607,7 +611,8 @@ describe('load: at most 4 requests at once, bids paged by 10 own cats', () => {
   it('orderbook_bids answers 10 own cats per page, at most 4 requests open at once', async () => {
     const { probes, orderbook, cat21OrdClient } = await wires();
     const ids = Array.from({ length: 12 }, (_unused, index) => catIdAt(index + 16));
-    cat21OrdClient.fetchAddressCat21s.mockResolvedValue({ cats: ids });
+    const keys = ids.map(cat21OrdKeyOfCat);
+    cat21OrdClient.fetchAddressCat21s.mockResolvedValue({ cats: keys });
     const counter = inFlightCounter();
     cat21OrdClient.fetchCat21.mockImplementation((id: string) =>
       counter.run(cat(id, 1, `${id.slice(0, 64)}:0:0`, 546))
@@ -634,9 +639,10 @@ describe('load: at most 4 requests at once, bids paged by 10 own cats', () => {
   it('a failed read starts no further read: the answers would go unread', async () => {
     const { probes, cat21OrdClient } = await wires();
     const ids = Array.from({ length: 20 }, (_unused, index) => catIdAt(index + 16));
-    cat21OrdClient.fetchAddressCat21s.mockResolvedValue({ cats: ids });
+    const keys = ids.map(cat21OrdKeyOfCat);
+    cat21OrdClient.fetchAddressCat21s.mockResolvedValue({ cats: keys });
     cat21OrdClient.fetchCat21.mockImplementation((id: string) =>
-      id === ids[0]
+      id === keys[0]
         ? Promise.reject(new Error('down'))
         : new Promise(resolve =>
             setTimeout(() => resolve(cat(id, 1, `${id.slice(0, 64)}:0:0`, 546)), 2)
@@ -650,11 +656,12 @@ describe('load: at most 4 requests at once, bids paged by 10 own cats', () => {
   it('list_cats asks cat21-ord with at most 4 requests open at once, in order', async () => {
     const { probes, cat21OrdClient } = await wires();
     const ids = Array.from({ length: 9 }, (_unused, index) => catIdAt(index + 16));
-    cat21OrdClient.fetchAddressCat21s.mockResolvedValue({ cats: ids });
+    const keys = ids.map(cat21OrdKeyOfCat);
+    cat21OrdClient.fetchAddressCat21s.mockResolvedValue({ cats: keys });
     const counter = inFlightCounter();
     // Later cats answer sooner, so the answer order is not the finish order.
     cat21OrdClient.fetchCat21.mockImplementation((id: string) =>
-      counter.run(cat(id, 1, `${id.slice(0, 64)}:0:0`, 546), 2 * (ids.length - ids.indexOf(id)))
+      counter.run(cat(id, 1, `${id.slice(0, 64)}:0:0`, 546), 2 * (ids.length - keys.indexOf(id)))
     );
     expect((await probes.listCatsAtActiveAccount()).map(item => item.catId)).toEqual(ids);
     expect(counter.max()).toBe(4);
@@ -665,12 +672,13 @@ describe('load: at most 8 requests open across all read tool calls at once', () 
   it('twelve tool calls in parallel never have more than 8 requests open in total', async () => {
     const { probes, orderbook, cat21OrdClient } = await wires();
     const ids = Array.from({ length: 10 }, (_unused, index) => catIdAt(index + 16));
+    const keys = ids.map(cat21OrdKeyOfCat);
     const counter = inFlightCounter();
-    cat21OrdClient.fetchAddressCat21s.mockImplementation(() => counter.run({ cats: ids }));
+    cat21OrdClient.fetchAddressCat21s.mockImplementation(() => counter.run({ cats: keys }));
     cat21OrdClient.fetchCat21.mockImplementation((id: string) =>
       counter.run(
         /^\d+$/u.test(id)
-          ? cat(CAT_A, 7, `${'cc'.repeat(32)}:0:0`, 546)
+          ? cat(KEY_A, 7, `${'cc'.repeat(32)}:0:0`, 546)
           : cat(id, 1, `${id.slice(0, 64)}:0:0`, 546)
       )
     );
@@ -705,12 +713,13 @@ describe('load: the shared gate hands slots over and never leaks one', () => {
   it('answers that come at once, as from a cache, never let a ninth request in', async () => {
     const { probes, cat21OrdClient } = await wires();
     const ids = Array.from({ length: 20 }, (_unused, index) => catIdAt(index + 16));
-    cat21OrdClient.fetchAddressCat21s.mockResolvedValue({ cats: ids });
+    const keys = ids.map(cat21OrdKeyOfCat);
+    cat21OrdClient.fetchAddressCat21s.mockResolvedValue({ cats: keys });
     const counter = inFlightCounter();
     // Every other cat answers at once; the rest take a timer turn and are counted.
     cat21OrdClient.fetchCat21.mockImplementation((id: string) => {
       const answer = cat(id, 1, `${id.slice(0, 64)}:0:0`, 546);
-      return ids.indexOf(id) % 2 === 0 ? Promise.resolve(answer) : counter.run(answer);
+      return keys.indexOf(id) % 2 === 0 ? Promise.resolve(answer) : counter.run(answer);
     });
     await Promise.all(Array.from({ length: 6 }, () => probes.listCatsAtActiveAccount()));
     expect(counter.max()).toBe(8);

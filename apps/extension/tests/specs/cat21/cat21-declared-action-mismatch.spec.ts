@@ -19,7 +19,8 @@ import { captureCat21Result } from '../cat21-chain/regtest-harness';
  */
 
 const RECIPIENT = 'bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0';
-const CAT_ID = `${'01'.repeat(32)}i0`;
+/** A cat id: the cat's mint txid. */
+const CAT_ID = '01'.repeat(32);
 
 test.describe('CAT-21 confirm route executes the DECLARED action only', () => {
   test.beforeEach(async ({ page, extensionId, onboardingPage }) => {

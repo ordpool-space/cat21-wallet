@@ -2,6 +2,7 @@ import {
   type AgentActionKind,
   BroadcastNotSentError,
   BroadcastOutcomeUnknownError,
+  parseCatId,
 } from 'ordpool-sdk/core';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -86,8 +87,8 @@ describe('classifyOutpointVerdict', () => {
           inscriptionIds: ['dead'.repeat(16) + 'i0'],
           // ord's balance object, as /output/<outpoint> serialises it.
           runes: { 'UNCOMMON•GOODS': { amount: 100_050, divisibility: 2, symbol: '⧉' } },
-          catIds: ['cafe'.repeat(16) + 'i0'],
-          cats: [{ id: 'cafe'.repeat(16) + 'i0', number: 2121 }],
+          catIds: [parseCatId('cafe'.repeat(16))],
+          cats: [{ catId: parseCatId('cafe'.repeat(16)), number: 2121 }],
           catSat: 1_234_567_890,
           rareSat,
         })
@@ -97,8 +98,8 @@ describe('classifyOutpointVerdict', () => {
       assets: {
         inscriptionIds: ['dead'.repeat(16) + 'i0'],
         runeNames: ['UNCOMMON•GOODS'],
-        catIds: ['cafe'.repeat(16) + 'i0'],
-        cats: [{ id: 'cafe'.repeat(16) + 'i0', number: 2121 }],
+        catIds: [parseCatId('cafe'.repeat(16))],
+        cats: [{ catId: parseCatId('cafe'.repeat(16)), number: 2121 }],
         catSat: 1_234_567_890,
         rareSat,
         // The balances ride along, so the card and the notice show the amount.
@@ -111,13 +112,13 @@ describe('classifyOutpointVerdict', () => {
     // The SDK's classifyOutpoint looks the numbers up; this mapping is the only
     // way they reach the funding notice. A number the lookup could not resolve
     // travels as null, and the notice then names the cat by its id.
-    const resolved = { id: 'cafe'.repeat(16) + 'i0', number: 2121 };
-    const unresolved = { id: 'beef'.repeat(16) + 'i0', number: null };
+    const resolved = { catId: parseCatId('cafe'.repeat(16)), number: 2121 };
+    const unresolved = { catId: parseCatId('beef'.repeat(16)), number: null };
     const result = classifyOutpointVerdict(
       'abc:0',
       classification({
         clean: false,
-        catIds: [resolved.id, unresolved.id],
+        catIds: [resolved.catId, unresolved.catId],
         cats: [resolved, unresolved],
       })
     );

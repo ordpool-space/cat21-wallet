@@ -54,7 +54,7 @@ a PSBT, the wallet preserves it through RBF.
 `packages/services/src/utxos/utxos.service.ts` calls
 `fetchCatBearingUtxoIds` on every UTXO before classification. The
 per-output `/output/<txid>:<vout>` probe asks cat21-ord whether the
-UTXO holds inscriptions; if yes the UTXO lands in the `protected`
+UTXO holds cats; if yes the UTXO lands in the `protected`
 bucket and is folded into `unspendable` so the BTC send flow never
 picks it.
 
@@ -223,7 +223,8 @@ HTTP (all I/O is stdio framing).
   (`cat-utxo-refused`).
 - **A bid's coin does not carry exactly the cats and inscriptions the
   bid names, carries runes, carries one away from its first sat, or its
-  content is unknown** (ord's `offer accept`, `expectedInscriptionIds`) →
+  content is unknown** (ord's `offer accept`, `expectedCatIds` and
+  `expectedInscriptionIds`) →
   buy and accept refuse it before signing, an ask before it is
   published (`cat-utxo-refused`).
 
