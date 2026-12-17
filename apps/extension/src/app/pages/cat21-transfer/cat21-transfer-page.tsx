@@ -12,7 +12,7 @@ import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
 
 import { Cat21FormField } from '../cat21-shared/cat21-form-field';
-import { lookupCatNumber } from '../cat21-shared/cat-number-field';
+import { lookupCatIdByNumber } from '../cat21-shared/cat-number-field';
 import { prefilledCatNumberOf } from '../cat21-shared/prefilled-cat-number';
 import {
   type Cat21TransferFormValues,
@@ -52,7 +52,7 @@ export function Cat21TransferPage() {
           return;
         }
         setGlobalError(null);
-        const cat = await lookupCatNumber(result.catNumber);
+        const cat = await lookupCatIdByNumber(result.catNumber);
         if (!cat.ok) {
           setCatLookupError(cat.error);
           setSubmitting(false);

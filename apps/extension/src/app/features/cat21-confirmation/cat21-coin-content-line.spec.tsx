@@ -142,7 +142,7 @@ describe('Cat21CoinContentLine', () => {
           text: 'Cat\u00A0#7',
           title: NUMBERED_CAT_ID,
           href: null,
-          parts: { label: 'Cat\u00A0#7', id: null, short: null },
+          parts: { kind: 'cat', label: 'Cat\u00A0#7', id: null, short: null },
         }}
         asset
         testId="probe"

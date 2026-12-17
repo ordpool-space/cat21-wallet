@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { lookupCatNumber, parseCatNumberField } from './cat-number-field';
+import { lookupCatIdByNumber, parseCatNumberField } from './cat-number-field';
 
 const fetchCat21 = vi.fn();
 
@@ -29,10 +29,10 @@ describe('parseCatNumberField', () => {
   });
 });
 
-describe('lookupCatNumber', () => {
+describe('lookupCatIdByNumber', () => {
   it('answers the cat id (the mint txid) of the numbered cat', async () => {
     fetchCat21.mockResolvedValue({ id: `${TXID}i0`, number: 7 });
-    expect(await lookupCatNumber(7)).toEqual({ ok: true, catId: TXID });
+    expect(await lookupCatIdByNumber(7)).toEqual({ ok: true, catId: TXID });
     expect(fetchCat21).toHaveBeenCalledWith('7', undefined);
   });
 
@@ -40,7 +40,7 @@ describe('lookupCatNumber', () => {
     fetchCat21.mockImplementation(() =>
       Promise.reject(Object.assign(new Error('nf'), { response: { status: 404 } }))
     );
-    expect(await lookupCatNumber(999_999)).toEqual({
+    expect(await lookupCatIdByNumber(999_999)).toEqual({
       ok: false,
       error: 'No cat with the number 999999',
     });
@@ -51,7 +51,7 @@ describe('lookupCatNumber', () => {
     ['a network error', new Error('network down')],
   ])('says the lookup failed on %s, never that the cat is unknown', async (_name, err) => {
     fetchCat21.mockImplementation(() => Promise.reject(err));
-    expect(await lookupCatNumber(7)).toEqual({
+    expect(await lookupCatIdByNumber(7)).toEqual({
       ok: false,
       error: 'The cat could not be looked up. Try again.',
     });
@@ -59,7 +59,7 @@ describe('lookupCatNumber', () => {
 
   it('says the lookup failed when cat21-ord answers no cat key', async () => {
     fetchCat21.mockResolvedValue({ id: 'not-a-key', number: 7 });
-    expect(await lookupCatNumber(7)).toEqual({
+    expect(await lookupCatIdByNumber(7)).toEqual({
       ok: false,
       error: 'The cat could not be looked up. Try again.',
     });

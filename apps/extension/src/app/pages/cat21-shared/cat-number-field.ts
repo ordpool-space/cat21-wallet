@@ -7,7 +7,7 @@ import { findCatByNumber } from '@shared/cat21/cat21-ord-cats';
 /**
  * The cat number a form field holds: digits only, surrounding space ignored.
  * A cat is named by its number on every form ("Cat #N"); the cat id the
- * intent carries is looked up from it (`lookupCatNumber`).
+ * intent carries is looked up from it (`lookupCatIdByNumber`).
  */
 export function parseCatNumberField(
   raw: string
@@ -20,10 +20,10 @@ export function parseCatNumberField(
 
 /**
  * The cat id of the cat with number `catNumber`, from cat21-ord. A number
- * cat21-ord does not know reads "No cat with this number"; a failed lookup
+ * cat21-ord does not know reads "No cat with the number N"; a failed lookup
  * says so and is never shown as an unknown cat.
  */
-export async function lookupCatNumber(
+export async function lookupCatIdByNumber(
   catNumber: number
 ): Promise<{ ok: true; catId: CatId } | { ok: false; error: string }> {
   try {

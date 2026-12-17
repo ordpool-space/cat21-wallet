@@ -12,7 +12,7 @@ import { parseCatNumberField } from '../cat21-shared/cat-number-field';
 /**
  * Form-values shape for the Send page. The cat is named by its number,
  * pre-filled by the cat list's Send button via location.state; the page
- * looks up the cat id for the intent (`lookupCatNumber`).
+ * looks up the cat id for the intent (`lookupCatIdByNumber`).
  */
 export interface Cat21TransferFormValues {
   catNumber: string;

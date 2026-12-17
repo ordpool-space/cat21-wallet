@@ -15,7 +15,7 @@ import { useCurrentAccountId } from '@app/store/accounts/account';
 import { useNativeSegwitAccountIndexAddressIndexZero } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
 
 import { Cat21FormField } from '../cat21-shared/cat21-form-field';
-import { lookupCatNumber, parseCatNumberField } from '../cat21-shared/cat-number-field';
+import { lookupCatIdByNumber, parseCatNumberField } from '../cat21-shared/cat-number-field';
 import { prefilledCatNumberOf } from '../cat21-shared/prefilled-cat-number';
 import {
   type Cat21CreateAskFormValues,
@@ -91,7 +91,7 @@ export function Cat21CreateAskPage() {
           return;
         }
         setGlobalError(null);
-        const cat = await lookupCatNumber(result.catNumber);
+        const cat = await lookupCatIdByNumber(result.catNumber);
         if (!cat.ok) {
           setCatLookupError(cat.error);
           setSubmitting(false);
