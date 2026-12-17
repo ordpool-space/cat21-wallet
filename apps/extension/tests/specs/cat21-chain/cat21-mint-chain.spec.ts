@@ -74,7 +74,9 @@ test.describe('CAT-21 mint (regtest chain truth)', () => {
     // 4. Drive the mint form (real buttons).
     await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-mint`);
     await page.getByTestId('cat21-mint-form').waitFor({ state: 'visible' });
-    await page.locator('input[name="recipient"]').fill(recipientAddress);
+    // The recipient starts as the wallet's own ordinals address: a mint
+    // goes to the minter unless they enter another address.
+    await expect(page.locator('input[name="recipient"]')).toHaveValue(recipientAddress);
     await page.locator('input[name="feeRate"]').fill('5');
     await page.getByTestId('cat21-mint-form-submit').click();
 
@@ -113,7 +115,7 @@ test.describe('CAT-21 mint (regtest chain truth)', () => {
     // 7. CHAIN TRUTH: electrs confirms the marker.
     const mintTx = await getEsploraTx(mintTxid);
     expect(mintTx.locktime).toBe(21);
-    // Output 0 is the cat, sent to the recipient the user typed.
+    // Output 0 is the cat, at the wallet's own ordinals address.
     expect(mintTx.vout[0]?.scriptpubkey_address).toBe(recipientAddress);
 
     // 8. INDEXER TRUTH: mine the tx in, then cat21-ord recognizes the cat.

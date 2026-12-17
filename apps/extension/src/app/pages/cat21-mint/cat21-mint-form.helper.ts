@@ -18,8 +18,8 @@ interface Cat21MintFormValues {
 }
 
 /**
- * Conservative defaults: empty recipient (the user MUST type one),
- * 5 sat/vB (above current mainnet floor, well below congestion
+ * Defaults: empty recipient (the mint page fills in the account's
+ * ordinals address), 5 sat/vB (above current mainnet floor, well below congestion
  * peaks), no tip.
  */
 export const DEFAULT_MINT_FORM_VALUES: Cat21MintFormValues = {

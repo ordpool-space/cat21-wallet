@@ -10,6 +10,7 @@ import { RouteUrls } from '@shared/route-urls';
 
 import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
+import { useCurrentAccountTaprootPayer } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
 
 import { Cat21FormField } from '../cat21-shared/cat21-form-field';
 import { DEFAULT_MINT_FORM_VALUES, validateAndCoerceMintForm } from './cat21-mint-form.helper';
@@ -29,10 +30,17 @@ import { DEFAULT_MINT_FORM_VALUES, validateAndCoerceMintForm } from './cat21-min
 export function Cat21MintPage() {
   const navigate = useNavigate();
   const [globalError, setGlobalError] = useState<string | null>(null);
+  // The cat goes to this account's ordinals (Taproot) address unless the
+  // user enters another recipient.
+  const createTaprootPayer = useCurrentAccountTaprootPayer();
+  const ordinalsAddress =
+    createTaprootPayer?.({ addressIndex: 0, changeIndex: 0 }).payment.address ?? '';
 
   return (
     <Formik
-      initialValues={DEFAULT_MINT_FORM_VALUES}
+      // Another account starts the form again with its own ordinals address.
+      key={ordinalsAddress}
+      initialValues={{ ...DEFAULT_MINT_FORM_VALUES, recipient: ordinalsAddress }}
       onSubmit={(values, { setSubmitting }) => {
         const result = validateAndCoerceMintForm(values);
         if (!result.ok) {
@@ -54,8 +62,8 @@ export function Cat21MintPage() {
             <Flex direction="column" gap="space.05" px="space.05">
               <styled.h1 textStyle="heading.03">Mint a cat</styled.h1>
               <styled.p textStyle="body.02">
-                Set the recipient address and your fee-rate budget. The next screen shows the full
-                cost (postage + fee + optional tip) before you sign.
+                Mint a cat for only the network fee. It goes to this wallet&apos;s ordinals address
+                unless you enter another one. The next screen shows the full cost before you sign.
               </styled.p>
               <Form data-testid="cat21-mint-form">
                 <Flex direction="column" gap="space.04">
