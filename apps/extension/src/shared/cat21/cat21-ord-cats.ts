@@ -54,13 +54,20 @@ function withCatId(cat: OrdCat21): Cat21OrdCat {
   };
 }
 
-/** The cat `catId`, read from cat21-ord. */
+/**
+ * The cat `catId`, read from cat21-ord. An answer about another cat throws:
+ * a transfer moves the coin this answer names, and no name list checks it.
+ */
 export async function fetchCatById(
   client: Pick<Cat21OrdApiClient, 'fetchCat21'>,
   catId: CatId,
   options?: Cat21OrdReadOptions
 ): Promise<Cat21OrdCat> {
-  return withCatId(await client.fetchCat21(cat21OrdKeyOfCat(catId), options));
+  const cat = withCatId(await client.fetchCat21(cat21OrdKeyOfCat(catId), options));
+  if (cat.catId !== catId) {
+    throw new Error(`cat21-ord answered cat ${cat.catId} when asked for cat ${catId}`);
+  }
+  return cat;
 }
 
 /** The cat with cat number `catNumber`, read from cat21-ord. */

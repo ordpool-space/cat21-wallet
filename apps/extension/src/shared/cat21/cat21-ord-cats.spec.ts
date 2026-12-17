@@ -53,6 +53,13 @@ describe('cat21-ord cat reads, in cat ids', () => {
     expect(Object.keys(cat)).not.toContain('id');
   });
 
+  it('refuses an answer about another cat than the one asked for', async () => {
+    const ord = client({ ...GENESIS_RECORD, id: `${OTHER_TXID}i0` });
+    await expect(fetchCatById(ord, parseCatId(GENESIS_TXID))).rejects.toThrow(
+      `cat21-ord answered cat ${OTHER_TXID} when asked for cat ${GENESIS_TXID}`
+    );
+  });
+
   it('asks cat21-ord for a cat by its number and answers with its cat id', async () => {
     const ord = client();
     const cat = await fetchCatByNumber(ord, 0);
