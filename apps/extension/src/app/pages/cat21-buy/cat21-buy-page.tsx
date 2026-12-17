@@ -59,11 +59,11 @@ export function Cat21BuyPage() {
   return (
     <Content>
       <Flex direction="column" gap="space.05" px="space.05">
-        <styled.h1 textStyle="heading.03">Buy a CAT-21 cat</styled.h1>
+        <styled.h1 textStyle="heading.03">Place a bid</styled.h1>
         <styled.p textStyle="body.02">
-          Paste a shared ask link, or enter a cat number to look it up on the orderbook. Your bid is
-          a signed transaction (known as an offer in ord) the seller can accept. You commit funds
-          now; nothing moves until they do.
+          Name your price for a cat (a bid, known as an offer in ord). Nothing leaves your wallet
+          until the seller accepts. Paste the seller’s ask link, or enter a cat number to find it on
+          the orderbook.
         </styled.p>
 
         <Flex direction="column" gap="space.03">

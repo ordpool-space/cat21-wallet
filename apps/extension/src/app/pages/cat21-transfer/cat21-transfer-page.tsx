@@ -60,10 +60,10 @@ export function Cat21TransferPage() {
         return (
           <Content>
             <Flex direction="column" gap="space.05" px="space.05">
-              <styled.h1 textStyle="heading.03">Transfer a CAT-21</styled.h1>
+              <styled.h1 textStyle="heading.03">Send a cat</styled.h1>
               <styled.p textStyle="body.02">
-                Send the cat at the given inscription id to a new owner. The next screen shows the
-                full cost (postage + fee) before you sign.
+                Send one of your cats to another address. You pay only the network fee; the next
+                screen shows it before you sign.
               </styled.p>
               <Form data-testid="cat21-transfer-form">
                 <Flex direction="column" gap="space.04">

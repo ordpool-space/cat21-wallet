@@ -28,7 +28,7 @@ import {
  */
 const OPERATION_LABELS: Record<AgentActionKind, string> = {
   cat21_mint: 'Mint',
-  cat21_transfer: 'Transfer',
+  cat21_transfer: 'Send',
   cat21_create_ask: 'List for sale',
   cat21_accept_bid: 'Accept bids',
   cat21_place_bid: 'Place bids',

@@ -18,7 +18,7 @@ import { useCurrentAccountTaprootPayer } from '@app/store/accounts/blockchain/bi
 import { catCardHeading, mergeAccountCats } from './cat21-list-cats';
 
 /**
- * "My CAT-21 cats" list page (iter 13f). Queries the active
+ * "My cats" list page (iter 13f). Queries the active
  * account's cats from cat21-ord and surfaces Transfer / List-for-sale
  * action buttons per cat. Buttons deep-link the iter-13d/e form
  * pages with `prefilledCatId` (and `prefilledPaymentAddress` for
@@ -164,7 +164,7 @@ export function Cat21ListPage() {
                       })
                     }
                   >
-                    Transfer
+                    Send
                   </Button>
                   <Button
                     variant="outline"
@@ -201,9 +201,9 @@ export function Cat21ListPage() {
   return (
     <Content>
       <Flex direction="column" gap="space.05" px="space.05">
-        <styled.h1 textStyle="heading.03">My CAT-21 cats</styled.h1>
+        <styled.h1 textStyle="heading.03">My cats</styled.h1>
         <styled.p textStyle="body.02" data-testid="cat21-list-intro">
-          Your cats. Transfer one or list it for sale.
+          Your cats. Send one or list it for sale.
         </styled.p>
         {renderBody()}
       </Flex>

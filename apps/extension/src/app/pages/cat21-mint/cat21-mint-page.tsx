@@ -52,7 +52,7 @@ export function Cat21MintPage() {
         return (
           <Content>
             <Flex direction="column" gap="space.05" px="space.05">
-              <styled.h1 textStyle="heading.03">Mint a CAT-21</styled.h1>
+              <styled.h1 textStyle="heading.03">Mint a cat</styled.h1>
               <styled.p textStyle="body.02">
                 Set the recipient address and your fee-rate budget. The next screen shows the full
                 cost (postage + fee + optional tip) before you sign.

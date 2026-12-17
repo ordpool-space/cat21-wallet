@@ -305,7 +305,7 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     // A card leads with the cat's image and its number from cat21-ord; the id,
     // shortened in the middle with the full id on hover, follows muted.
     await expect(page.getByTestId('cat21-list-intro')).toHaveText(
-      'Your cats. Transfer one or list it for sale.'
+      'Your cats. Send one or list it for sale.'
     );
     for (const catId of [taprootCatId, paymentCatId]) {
       await expect(page.getByTestId(`cat21-list-cat-name-${catId}`)).toHaveText(

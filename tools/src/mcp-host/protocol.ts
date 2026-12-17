@@ -291,7 +291,7 @@ export const CAT21_MCP_TOOLS = [
   {
     name: 'cat21_create_ask',
     description:
-      'List an owned cat for sale on the CAT-21 Orderbook. The wallet publishes the ' +
+      'List an owned cat for sale on the CAT-21 orderbook. The wallet publishes the ' +
       'ask itself; no tx is broadcast. On success value is { kind: ' +
       "'ask', ask: { catId, sellerUtxo, priceSats, paymentAddress } }, " +
       'already published.' +

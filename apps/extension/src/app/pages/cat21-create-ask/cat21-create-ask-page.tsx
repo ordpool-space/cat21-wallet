@@ -103,9 +103,9 @@ export function Cat21CreateAskPage() {
         return (
           <Content>
             <Flex direction="column" gap="space.05" px="space.05">
-              <styled.h1 textStyle="heading.03">List a CAT-21 for sale</styled.h1>
+              <styled.h1 textStyle="heading.03">List a cat for sale</styled.h1>
               <styled.p textStyle="body.02">
-                Set an asking price and publish this cat to the CAT-21 Orderbook. Buyers browse the
+                Set an asking price and publish this cat to the CAT-21 orderbook. Buyers browse the
                 orderbook and can purchase it at your price. You can change the price by listing it
                 again, or take it down any time.
               </styled.p>
