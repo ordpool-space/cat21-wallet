@@ -529,11 +529,22 @@ function Cat21ConfirmRoute() {
     // still reaches a real rejection once the query settles with an error.
     if (catIdHint != null && catQueryLoading) return;
     // The caps count from today's booked spend, read from the service
-    // worker's ledger: an autoconfirm before that read is in would be refused
-    // for the missing figure, not by the caps. WAIT: the effect re-runs when
-    // the read settles (it is in the dep array); a failed read then reaches
-    // the service's own refusal.
-    if (spentToday.isPending) return;
+    // worker's ledger: an autoconfirm before a read made for this dialog is
+    // in would be refused for the missing figure, not by the caps. WAIT: the
+    // effect re-runs when the read settles (it is in the dep array). A failed
+    // read is a terminal answer with the ledger's own reason.
+    if (!spentToday.isFetchedAfterMount || spentToday.isFetching) return;
+    if (spentToday.isError) {
+      autoConfirmedRef.current = true;
+      void finalisePath3(urlRequest.requestId, {
+        ok: false,
+        value: {
+          reason: 'intent-invariant-violated',
+          detail: `spend-ledger-not-read: ${spentToday.error.message}`,
+        },
+      });
+      return;
+    }
     autoConfirmedRef.current = true;
     confirm(declaredRequest);
     // `deps` and `confirm` close over many things that re-render-thrash
@@ -550,7 +561,9 @@ function Cat21ConfirmRoute() {
     fundingUtxos.readFailed,
     catIdHint,
     catQueryLoading,
-    spentToday.isPending,
+    spentToday.isFetchedAfterMount,
+    spentToday.isFetching,
+    spentToday.isError,
   ]);
 
   if (urlRequest.status === 'loading') {

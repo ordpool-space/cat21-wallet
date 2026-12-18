@@ -119,6 +119,9 @@ const CAT21_PRIVACY_LEAK_KEY_PREFIXES = [
   'cat21-cat-unit',
   // Its key holds the txid of the account's own pending transaction.
   'cat21-replacement-descendants',
+  // Today's booked spend: a stored figure would stand in for the fresh read
+  // the caps check and the autoconfirm wait for.
+  'cat21-spent-today',
 ];
 
 function isPrivacyLeakingQueryKey(queryKey: readonly unknown[]): boolean {

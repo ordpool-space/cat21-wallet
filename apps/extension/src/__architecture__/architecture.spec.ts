@@ -1521,7 +1521,7 @@ describe('audit H1: Path 3 autoconfirm gated on wallet-unlocked state', () => {
   it('autoconfirm effect re-runs on unlock + session-key + funding-query + cat-query + spend-ledger state (no false-deny/false-reject latch)', () => {
     const src = read(join(REPO_ROOT, ROUTE));
     expect(src).toMatch(
-      /\}\s*,\s*\[\s*urlRequest\.status,\s*isWalletUnlocked,\s*hasSessionKey,\s*intentNeedsFunding,\s*fundingQueryLoading,\s*fundingUtxos\.readFailed,\s*catIdHint,\s*catQueryLoading,\s*spentToday\.isPending,?\s*\]\)/
+      /\}\s*,\s*\[\s*urlRequest\.status,\s*isWalletUnlocked,\s*hasSessionKey,\s*intentNeedsFunding,\s*fundingQueryLoading,\s*fundingUtxos\.readFailed,\s*catIdHint,\s*catQueryLoading,\s*spentToday\.isFetchedAfterMount,\s*spentToday\.isFetching,\s*spentToday\.isError,?\s*\]\)/
     );
   });
 
@@ -1587,6 +1587,18 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
           args: match[2],
         }))
       );
+    // The enumeration finds the known callers, so a pattern that stopped
+    // matching them cannot pass unnoticed.
+    expect(serviceCalls.map(call => `${call.file} ${call.method}`).sort()).toEqual(
+      [
+        'src/app/pages/cat21-confirm/cat21-confirm-route.tsx acceptBid',
+        'src/app/pages/cat21-confirm/cat21-confirm-route.tsx transfer',
+        'src/background/cat21/background-agent-call.ts acceptBid',
+        'src/background/cat21/background-agent-call.ts transfer',
+        'src/background/cat21/cat21-dispatcher.ts acceptBid',
+        'src/background/cat21/cat21-dispatcher.ts transfer',
+      ].sort()
+    );
     const consentingCalls = serviceCalls.filter(
       call =>
         topLevelArgs(call.args).length > (call.method === 'transfer' ? 3 : 2) ||
@@ -1853,10 +1865,10 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // not by the caps. The read is the deps' own query (one read).
     const src = read(join(REPO_ROOT, ROUTE));
     expect(src).toContain('const spentToday = useCat21SpentToday();');
+    // A read made for this dialog: a cached or stored figure does not count.
     expect(src).toMatch(
-      /if \(spentToday\.isPending\) return;\s*autoConfirmedRef\.current = true;\s*confirm\(declaredRequest\);/
+      /if \(!spentToday\.isFetchedAfterMount \|\| spentToday\.isFetching\) return;\s*if \(spentToday\.isError\) \{[\s\S]{0,300}detail: `spend-ledger-not-read: \$\{spentToday\.error\.message\}`[\s\S]{0,120}return;\s*\}\s*autoConfirmedRef\.current = true;\s*confirm\(declaredRequest\);/
     );
-    expect(src).toMatch(/\n\s+spentToday\.isPending,\n\s+\]\);/);
     const deps = read(join(EXTENSION_ROOT, 'src/app/pages/cat21-confirm/use-cat21-rpc-deps.ts'));
     expect(deps).toContain('const spentTodayQuery = useCat21SpentToday();');
   });
@@ -1972,6 +1984,11 @@ describe('audit H4: cat21-ord query cache keys are NOT persisted to disk', () =>
     expect(src).toMatch(
       /CAT21_PRIVACY_LEAK_KEY_PREFIXES[\s\S]{0,1000}'cat21-replacement-descendants'/
     );
+  });
+
+  it('CAT21_PRIVACY_LEAK_KEY_PREFIXES lists cat21-spent-today (a stored figure would stand in for today’s)', () => {
+    const src = read(join(EXTENSION_ROOT, 'src/app/common/persistence.ts'));
+    expect(src).toMatch(/CAT21_PRIVACY_LEAK_KEY_PREFIXES[\s\S]{0,1400}'cat21-spent-today'/);
   });
 
   it('CAT21_PRIVACY_LEAK_KEY_PREFIXES lists cat21-cat-unit (an outpoint and the cats on it)', () => {
