@@ -5,7 +5,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { resetOrdpoolPricesCache } from '@leather.io/services';
 import { createMoney } from '@leather.io/utils';
+
+import {
+  useCalculateBitcoinFiatValue,
+  useCryptoCurrencyMarketDataMeanAverage,
+} from './market-data.hooks';
 
 /* HACK -- Cat21: without a price answer there is no price, never a price of
    0. The price read is stubbed at `fetch`, its IO boundary. */
@@ -19,19 +25,15 @@ const CAPTURED_PRICES =
 // cannot run; the price path calls nothing from them.
 vi.mock('@leather.io/bitcoin', () => ({}));
 
-// `fetchOrdpoolPrices` keeps its last answer in its module; each test loads
-// the modules fresh, so no answer carries over.
+// `fetchOrdpoolPrices` keeps its last answer for all callers; each test
+// drops it, so no answer carries over. The modules load once per file.
 beforeEach(() => {
-  vi.resetModules();
+  resetOrdpoolPricesCache();
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
-
-function hooks() {
-  return import('./market-data.hooks');
-}
 
 function wrapper({ children }: { children: ReactNode }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -47,7 +49,6 @@ function priceRead(response: Response) {
 describe('useCryptoCurrencyMarketDataMeanAverage', () => {
   it('has no price when the price read fails', async () => {
     const fetchMock = priceRead(new Response('busy', { status: 503 }));
-    const { useCryptoCurrencyMarketDataMeanAverage } = await hooks();
     const { result } = renderHook(() => useCryptoCurrencyMarketDataMeanAverage('BTC'), {
       wrapper,
     });
@@ -57,7 +58,6 @@ describe('useCryptoCurrencyMarketDataMeanAverage', () => {
 
   it('has the price it read', async () => {
     priceRead(new Response(CAPTURED_PRICES));
-    const { useCryptoCurrencyMarketDataMeanAverage } = await hooks();
     const { result } = renderHook(() => useCryptoCurrencyMarketDataMeanAverage('BTC'), {
       wrapper,
     });
@@ -69,7 +69,6 @@ describe('useCryptoCurrencyMarketDataMeanAverage', () => {
 describe('useCalculateBitcoinFiatValue', () => {
   it('has no fiat value without a price, never $0', async () => {
     const fetchMock = priceRead(new Response('busy', { status: 503 }));
-    const { useCalculateBitcoinFiatValue } = await hooks();
     const { result } = renderHook(() => useCalculateBitcoinFiatValue(), { wrapper });
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(result.current(createMoney(100_000, 'BTC'))).toBeNull();
@@ -77,7 +76,6 @@ describe('useCalculateBitcoinFiatValue', () => {
 
   it('values sats at the price it read', async () => {
     priceRead(new Response(CAPTURED_PRICES));
-    const { useCalculateBitcoinFiatValue } = await hooks();
     const { result } = renderHook(() => useCalculateBitcoinFiatValue(), { wrapper });
     await waitFor(() => expect(result.current(createMoney(100_000, 'BTC'))).not.toBeNull());
     // 100 000 sats at 59 273 USD per BTC: 59.273 USD, in cents.
