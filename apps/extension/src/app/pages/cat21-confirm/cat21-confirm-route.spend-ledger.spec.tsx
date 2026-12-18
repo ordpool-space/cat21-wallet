@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
 import { RouteUrls } from '@shared/route-urls';
 
 import { Cat21ConfirmDialogRoute } from './cat21-confirm-route';
@@ -16,8 +17,8 @@ import { Cat21ConfirmDialogRoute } from './cat21-confirm-route';
  * check counts from that figure. Mocked at the IO boundaries only: the
  * ledger's port (`chrome.runtime.connect`, the service worker's side), the
  * stashed request (`chrome.storage.session`), the answer to the agent
- * (`chrome.runtime.sendMessage`),
- * and the wallet's store and keychain hooks the deps read (account, keys,
+ * (`chrome.runtime.sendMessage`), and the wallet's store and keychain hooks
+ * the deps read (account, keys,
  * network, the signer, which every case asserts is never reached). The
  * service, the SDK gate, the caps and the route run for real.
  */
@@ -30,6 +31,8 @@ const RECIPIENT = 'bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj
 const REQUEST_ID = 'spend-ledger-wait';
 
 interface LedgerPort {
+  /** The port name the page connected with. */
+  name: string;
   /** What the page asked the ledger. */
   request: unknown;
   /** Answers the page as the service worker would. */
@@ -38,6 +41,8 @@ interface LedgerPort {
 
 interface RouteMocks {
   ledger: LedgerPort | null;
+  /** How many ports the page opened to the service worker. */
+  connects: number;
   sign: ReturnType<typeof vi.fn>;
   sendMessage: ReturnType<typeof vi.fn>;
   policy: Record<string, unknown>;
@@ -46,6 +51,7 @@ interface RouteMocks {
 const mocks = vi.hoisted(
   (): RouteMocks => ({
     ledger: null,
+    connects: 0,
     sign: vi.fn(),
     sendMessage: vi.fn(() => Promise.resolve()),
     policy: {},
@@ -117,6 +123,7 @@ vi.mock('@leather.io/bitcoin', () => ({}));
 
 beforeEach(() => {
   mocks.ledger = null;
+  mocks.connects = 0;
   mocks.sign.mockReset();
   mocks.sendMessage.mockClear();
   vi.stubGlobal('chrome', {
@@ -144,11 +151,13 @@ beforeEach(() => {
       sendMessage: mocks.sendMessage,
       // The service worker's side of the ledger's port: it keeps the page's
       // question and answers when the test says so.
-      connect: () => {
+      connect: ({ name }: { name: string }) => {
+        mocks.connects += 1;
         const listeners: ((message: unknown) => void)[] = [];
         return {
           postMessage(message: unknown) {
             mocks.ledger = {
+              name,
               request: message,
               reply: answer => listeners.forEach(listener => listener(answer)),
             };
@@ -209,9 +218,11 @@ async function answerLedger(answer: unknown) {
   });
 }
 
-/** The page asked the ledger for this account's booked spend today. */
+/** The page asked the ledger, once, for this account's booked spend today. */
 async function ledgerAsked() {
   await waitFor(() => expect(mocks.ledger).not.toBeNull());
+  expect(mocks.connects).toBe(1);
+  expect(mocks.ledger?.name).toBe(CAT21_SPEND_PORT);
   expect(mocks.ledger?.request).toEqual({
     source: 'cat21-spend',
     kind: 'spent-today',
@@ -220,9 +231,10 @@ async function ledgerAsked() {
 }
 
 /**
- * The dialog is up with every other read in (the request, the session key,
- * the funding read), then all pending work has run: what has not been
- * answered by now waits on the ledger alone.
+ * The dialog is up (the stashed request is read and declared), then all
+ * pending work has run. The other gates of the autoconfirm are open by the
+ * mocks above (the wallet is unlocked, the funding read is not loading), so
+ * what has not been answered by now waits on the ledger alone.
  */
 async function everythingButTheLedgerIn() {
   await waitFor(() =>

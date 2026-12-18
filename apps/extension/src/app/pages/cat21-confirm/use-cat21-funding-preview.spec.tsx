@@ -205,10 +205,13 @@ const BUY: Cat21PlaceBidIntent = {
 /**
  * The hook previews through the real SDK simulation in an effect, so a wait
  * for its answer waits for that work. Under the full suite on a busy host it
- * takes longer than `waitFor`'s default 1 000 ms; the wait stays inside the
- * test's own 5 000 ms budget (vitest's default `testTimeout`).
+ * takes longer than `waitFor`'s default 1 000 ms. One wait fits vitest's
+ * default 5 000 ms `testTimeout`; a case with two waits declares
+ * `TWO_SIMULATIONS_MS`, so a wait that runs out fails with its assertion
+ * rather than the test's timeout.
  */
 const UNTIL_SIMULATED = { timeout: 4_000 };
+const TWO_SIMULATIONS_MS = 2 * UNTIL_SIMULATED.timeout + 1_000;
 
 describe('fundingPreviewApplies', () => {
   it('applies to manual mint, transfer and buy', () => {
@@ -806,21 +809,25 @@ describe('useCat21FundingPreview', () => {
     expect(result.current).toEqual({ status: 'not-applicable' });
   });
 
-  it('re-runs the preview when the coin set changes', async () => {
-    // An empty set previews `insufficient`; once the set carries a coin (a
-    // new key), the preview runs again and is ready.
-    const coins: CoreFundingUtxo[] = [];
-    const deps = previewDeps(coins);
-    const { result, rerender } = renderHook(
-      ({ setKey }) => useCat21FundingPreview(MINT, deps, false, false, null, setKey, false),
-      { wrapper: wrapper(), initialProps: { setKey: fundingSetKey(coins) } }
-    );
-    await waitFor(() => expect(result.current.status).toBe('insufficient'), UNTIL_SIMULATED);
+  it(
+    're-runs the preview when the coin set changes',
+    async () => {
+      // An empty set previews `insufficient`; once the set carries a coin (a
+      // new key), the preview runs again and is ready.
+      const coins: CoreFundingUtxo[] = [];
+      const deps = previewDeps(coins);
+      const { result, rerender } = renderHook(
+        ({ setKey }) => useCat21FundingPreview(MINT, deps, false, false, null, setKey, false),
+        { wrapper: wrapper(), initialProps: { setKey: fundingSetKey(coins) } }
+      );
+      await waitFor(() => expect(result.current.status).toBe('insufficient'), UNTIL_SIMULATED);
 
-    coins.push(coin('c', 100_000));
-    rerender({ setKey: fundingSetKey(coins) });
-    await waitFor(() => expect(result.current.status).toBe('ready'), UNTIL_SIMULATED);
-  });
+      coins.push(coin('c', 100_000));
+      rerender({ setKey: fundingSetKey(coins) });
+      await waitFor(() => expect(result.current.status).toBe('ready'), UNTIL_SIMULATED);
+    },
+    TWO_SIMULATIONS_MS
+  );
 
   it('reports an error when the fresh read of the coin set failed', () => {
     const deps = previewDeps([coin('c', 100_000)]);
