@@ -37,6 +37,8 @@ interface LedgerPort {
   request: unknown;
   /** Answers the page as the service worker would. */
   reply(message: unknown): void;
+  /** Closes the port from the service worker's side, without an answer. */
+  close(): void;
 }
 
 interface RouteMocks {
@@ -46,6 +48,8 @@ interface RouteMocks {
   sign: ReturnType<typeof vi.fn>;
   sendMessage: ReturnType<typeof vi.fn>;
   policy: Record<string, unknown>;
+  /** The page's fresh read of the coin set; the funding gate holds until it settles. */
+  fundingRead(): Promise<void>;
 }
 
 const mocks = vi.hoisted(
@@ -55,6 +59,7 @@ const mocks = vi.hoisted(
     sign: vi.fn(),
     sendMessage: vi.fn(() => Promise.resolve()),
     policy: {},
+    fundingRead: () => Promise.resolve(),
   })
 );
 
@@ -95,7 +100,7 @@ vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
     isLoading: false,
     isError: false,
     utxos: { available: [], protected: [], outbound: [], inbound: [], dust: [] },
-    refetchUtxos: () => Promise.resolve(),
+    refetchUtxos: () => mocks.fundingRead(),
     readFreshUtxos: () =>
       Promise.resolve({ available: [], protected: [], outbound: [], inbound: [], dust: [] }),
   }),
@@ -124,6 +129,7 @@ vi.mock('@leather.io/bitcoin', () => ({}));
 beforeEach(() => {
   mocks.ledger = null;
   mocks.connects = 0;
+  mocks.fundingRead = () => Promise.resolve();
   mocks.sign.mockReset();
   mocks.sendMessage.mockClear();
   vi.stubGlobal('chrome', {
@@ -154,19 +160,23 @@ beforeEach(() => {
       connect: ({ name }: { name: string }) => {
         mocks.connects += 1;
         const listeners: ((message: unknown) => void)[] = [];
+        const closeListeners: (() => void)[] = [];
         return {
           postMessage(message: unknown) {
             mocks.ledger = {
               name,
               request: message,
               reply: answer => listeners.forEach(listener => listener(answer)),
+              close: () => closeListeners.forEach(listener => listener()),
             };
           },
           disconnect: () => undefined,
           onMessage: {
             addListener: (listener: (message: unknown) => void) => listeners.push(listener),
           },
-          onDisconnect: { addListener: () => undefined },
+          onDisconnect: {
+            addListener: (listener: () => void) => closeListeners.push(listener),
+          },
         };
       },
     },
@@ -214,6 +224,14 @@ function answers() {
 async function answerLedger(answer: unknown) {
   await act(async () => {
     mocks.ledger?.reply(answer);
+    await Promise.resolve();
+  });
+}
+
+/** Closes the ledger's port without an answer, inside `act`. */
+async function closeLedgerPort() {
+  await act(async () => {
+    mocks.ledger?.close();
     await Promise.resolve();
   });
 }
@@ -301,6 +319,67 @@ describe('the Path-3 autoconfirm and today’s booked spend', () => {
     renderRoute(client);
     await ledgerAsked();
     await everythingButTheLedgerIn();
+    expect(answers()).toEqual([]);
+    await answerLedger({ ok: true, sats: 900 });
+    await waitFor(() => expect(answers()).toHaveLength(1));
+    expect(answers()[0]).toMatchObject({
+      result: {
+        ok: false,
+        value: { reason: 'policy-denied', detail: 'spend-above-daily-cap: 900 + 546 > 1000' },
+      },
+    });
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+
+  it('answers a port closed without an answer as a ledger not read, and signs nothing', async () => {
+    // The service worker went away (restarted, or the port broke) before it
+    // answered; the page reads that as a refusal (`no-answer`), never as 0.
+    policy();
+    renderRoute();
+    await ledgerAsked();
+    await closeLedgerPort();
+    await waitFor(() => expect(answers()).toHaveLength(1));
+    expect(answers()[0]).toMatchObject({
+      requestId: REQUEST_ID,
+      result: {
+        ok: false,
+        value: {
+          reason: 'intent-invariant-violated',
+          detail: 'spend-ledger-not-read: spend-ledger-refused: no-answer',
+        },
+      },
+    });
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+
+  it('waits while a read of the ledger after the first one is in flight', async () => {
+    // The fresh coin read holds the autoconfirm; meanwhile the ledger answers
+    // 0, then a second read of it starts (the figure is refetched). When the
+    // coin read lands, the route waits for that second read and counts from
+    // what it says (900), never from the 0 it held before.
+    policy();
+    let releaseFunding: (() => void) | undefined;
+    mocks.fundingRead = () =>
+      new Promise<void>(resolve => {
+        releaseFunding = resolve;
+      });
+    const client = renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    await act(async () => {
+      void client.invalidateQueries({ queryKey: ['cat21-spent-today', ACCOUNT_KEY] });
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(mocks.connects).toBe(2));
+    expect(mocks.ledger?.request).toEqual({
+      source: 'cat21-spend',
+      kind: 'spent-today',
+      accountId: ACCOUNT_KEY,
+    });
+    await act(async () => {
+      releaseFunding?.();
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
     expect(answers()).toEqual([]);
     await answerLedger({ ok: true, sats: 900 });
     await waitFor(() => expect(answers()).toHaveLength(1));
