@@ -742,6 +742,40 @@ export async function getCatNumber(catId: string): Promise<number> {
   return cat.number;
 }
 
+/** Where an index places a sat or a cat: its satpoint, and the address and value of its coin. */
+export interface IndexedPlace {
+  /** `<txid>:<vout>:<offset>`. */
+  satpoint: string | null;
+  address: string | null;
+  /** The value of the coin that holds it; null when the index does not say. */
+  value: number | null;
+}
+
+/**
+ * cat21-ord's own answer for the cat `catId`: `/cat/<key>` is its inscription
+ * JSON (`satpoint`, `address`, `value`; ord-json-api mapping INS-15).
+ */
+export async function getCat21OrdCatPlace(catId: string): Promise<IndexedPlace> {
+  const cat = await fetchJson<{
+    satpoint?: string;
+    address?: string | null;
+    value?: number | null;
+  }>(`${CAT21_ORD_BASE}/cat/${cat21OrdKeyOf(catId)}`);
+  return { satpoint: cat.satpoint ?? null, address: cat.address ?? null, value: cat.value ?? null };
+}
+
+/**
+ * The full ord's answer for sat `sat` (`/sat/<n>`, the index runs with
+ * `--index-sats`): its satpoint and the address holding it. The value comes
+ * from that coin's `/output` (`getStockOrdOutput`).
+ */
+export async function getStockOrdSatPlace(sat: number): Promise<Omit<IndexedPlace, 'value'>> {
+  const answer = await fetchJson<{ satpoint?: string | null; address?: string | null }>(
+    `${ORD_STOCK_BASE}/sat/${sat}`
+  );
+  return { satpoint: answer.satpoint ?? null, address: answer.address ?? null };
+}
+
 /**
  * Raw cat21-ord `/output/<outpoint>` JSON, unparsed. Feeds the cat-UTXO
  * protection proof: the spec parses this with the wallet's REAL `ordOutputSchema`

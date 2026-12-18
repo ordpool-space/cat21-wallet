@@ -10,6 +10,7 @@ import {
   OrdHttpStatusError,
   type UtxoClassification,
   cat21OrdKeyOfCat,
+  catUtxoAssetLabel,
   defaultCoinLink,
   getDummyKeypair,
   inspectCatUtxoViaOrd,
@@ -21,6 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   describeCatUnit,
   readCatUnit,
+  readConfirmableCatUnit,
 } from '@app/features/cat21-confirmation/cat21-cat-unit.model';
 import {
   type FundingPreviewState,
@@ -1054,6 +1056,11 @@ describe('Cat21RpcService.mint', () => {
   });
 });
 
+/** `text` with a capital first letter, as the SDK writes an item in a statement. */
+function capitalized(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 describe('Cat21RpcService.transfer', () => {
   let deps: SpyDeps;
   let service: Cat21RpcService;
@@ -1095,6 +1102,38 @@ describe('Cat21RpcService.transfer', () => {
       ]);
       expect(result).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
       expect(deps.signWithConfirmation).toHaveBeenCalled();
+    });
+
+    it('row 18: the agent’s refusal carries the same facts as the dialog’s statements', async () => {
+      // The same coin, read twice: the dialog's request a person ticks, and the
+      // refusal an agent gets in autonomous mode, where no confirmation exists.
+      deps = inscriptionElsewhereDeps();
+      service = new Cat21RpcService(deps);
+      const { request } = await previewed(deps);
+      expect(request.statements.length).toBeGreaterThan(0);
+
+      const result = await service.transfer(makeTransferIntent({ mode: 'autonomous' }), 'mcp-nmh');
+      if (result.ok) throw new Error('expected the autonomous transfer to be refused');
+      expect(result.value.reason).toBe('cat-utxo-refused');
+      const refused = result.value.catUtxoRefused;
+      if (!refused) throw new Error('expected the refusal to carry the coin’s facts');
+
+      // Every item a statement names is among the assets the agent is told about.
+      const agentLabels = refused.assets.map(asset => capitalized(catUtxoAssetLabel(asset)));
+      for (const statement of request.statements) {
+        const named = /^I know that (.+) goes to /u.exec(statement)?.[1];
+        expect(named, statement).toBeDefined();
+        expect(agentLabels).toContain(named);
+      }
+      // And the notice above the box says what the agent's refusal says.
+      const dialog = await readConfirmableCatUnit(deps.catUtxoContent, refused.outpoint, null);
+      expect(dialog).toMatchObject({
+        status: 'needs-consent',
+        message: refused.message,
+        assets: refused.assets,
+      });
+      expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+      expect(deps.signSilently).not.toHaveBeenCalled();
     });
 
     it('refuses without the confirmation, and with one for another request', async () => {
