@@ -10,7 +10,6 @@ import {
   fundAddress,
   getCat21OrdCatPlace,
   getCatNumber,
-  getStockOrdSatPlace,
   installRegtestRoutes,
   mine,
   newCapture,
@@ -48,10 +47,10 @@ import {
  * fixme below until they are.
  *
  * After the broadcast both indexes are read back: cat21-ord for each cat
- * (satpoint, address, the coin's value), the full ord for the coin
- * (`/output`: value, address, sat ranges) and for each cat's sat (`/sat/<n>`:
- * satpoint, address). The coin's value equals the incoming cat coin's value
- * (matrix row 19: a cat coin's size is preserved).
+ * (satpoint, address, the coin's value), and the full ord for the coin it
+ * moved to (`/output`: value, address, and the sat at each cat's offset, which
+ * places each cat's sat there). The coin's value equals the incoming cat
+ * coin's value (matrix row 19: a cat coin's size is preserved).
  *
  * Prerequisites + run: see cat21-mint-chain.spec.ts header (same stack/config).
  */
@@ -73,7 +72,14 @@ async function signedInOnRegtest(
   return { broadcasts, paymentAddress, ordinalsAddress };
 }
 
-/** The sat at `offset` of a coin, from the full ord's `[start, end)` sat ranges. */
+/**
+ * The sat at `offset` of a coin, from the full ord's `[start, end)` sat ranges.
+ * The full ord's `/sat/<n>` places a sat only through a rare sat's satpoint or
+ * the first inscription on it; without `--index-cat21` a cat is no inscription,
+ * so a common sat that carries a cat has no satpoint there. Its place is read
+ * from the coin's sat ranges instead; `/sat/<n>` serves an item the full ord
+ * tracks itself (an ord inscription, a rare sat).
+ */
 function satAtOffset(ranges: readonly [number, number][], offset: number): number {
   let remaining = offset;
   for (const [start, end] of ranges) {
@@ -185,16 +191,13 @@ async function expectCoinMovedWhole(transferTxid: string, coin: ExtrasCoin, owne
     .toEqual([coin.cat.id, coin.extra.id, transferTxid].map(cat21OrdKeyOf).sort());
   await waitOrdStockIndexed(transferTxid, 0);
 
-  // The full ord: the coin, then each cat's sat.
+  // The full ord: the coin's value and address, and each cat's sat at its
+  // offset of it, which together give the cat's satpoint there.
   const output = await getStockOrdOutput(`${transferTxid}:0`);
   expect(output.address).toBe(owner);
   expect(output.value).toBe(coin.value);
   for (const item of [coin.cat, coin.extra]) {
     expect(satAtOffset(output.sat_ranges, item.offset)).toBe(item.sat);
-    expect(await getStockOrdSatPlace(item.sat)).toEqual({
-      satpoint: `${transferTxid}:0:${item.offset}`,
-      address: owner,
-    });
   }
 
   // cat21-ord: each cat where its sat went.
