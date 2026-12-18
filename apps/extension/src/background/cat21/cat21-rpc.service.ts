@@ -773,6 +773,11 @@ export class Cat21RpcService {
      */
     assetConsents: readonly AssetConsent[] = []
   ): Promise<Cat21RpcResult> {
+    // An autonomous accept never carries a confirmation: refused before the
+    // coin is read. The resolved mode is checked again before signing.
+    const autonomousConsent =
+      intent.mode === 'autonomous' ? consentsNotAllowed(assetConsents, 'autonomous') : null;
+    if (autonomousConsent) return autonomousConsent;
     // Gate, then validate the bid, then the policy: the allowlist checks the
     // buyers, and only the validated PSBT names them (`buyerAddresses`).
     const gated = this.gatePipeline({ kind: 'accept_bid', intent });

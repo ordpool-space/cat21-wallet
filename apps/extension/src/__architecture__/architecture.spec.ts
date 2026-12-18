@@ -23,6 +23,25 @@ function read(path: string): string {
   return readFileSync(path, 'utf8');
 }
 
+/** The top-level arguments of a call's argument text (commas inside brackets do not split). */
+function topLevelArgs(args: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let current = '';
+  for (const ch of args) {
+    if ('([{'.includes(ch)) depth += 1;
+    if (')]}'.includes(ch)) depth -= 1;
+    if (ch === ',' && depth === 0) {
+      out.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  if (current.trim() !== '') out.push(current.trim());
+  return out;
+}
+
 /**
  * Zero-dependency recursive file walker. Reaches into all subdirectories
  * under `roots`, returns files matching one of the `extensions`, skips
@@ -1499,10 +1518,10 @@ describe('audit H1: Path 3 autoconfirm gated on wallet-unlocked state', () => {
     );
   });
 
-  it('autoconfirm effect re-runs on unlock + session-key + funding-query + cat-query state (no false-deny/false-reject latch)', () => {
+  it('autoconfirm effect re-runs on unlock + session-key + funding-query + cat-query + spend-ledger state (no false-deny/false-reject latch)', () => {
     const src = read(join(REPO_ROOT, ROUTE));
     expect(src).toMatch(
-      /\}\s*,\s*\[\s*urlRequest\.status,\s*isWalletUnlocked,\s*hasSessionKey,\s*intentNeedsFunding,\s*fundingQueryLoading,\s*fundingUtxos\.readFailed,\s*catIdHint,\s*catQueryLoading,?\s*\]\)/
+      /\}\s*,\s*\[\s*urlRequest\.status,\s*isWalletUnlocked,\s*hasSessionKey,\s*intentNeedsFunding,\s*fundingQueryLoading,\s*fundingUtxos\.readFailed,\s*catIdHint,\s*catQueryLoading,\s*spentToday\.isPending,?\s*\]\)/
     );
   });
 
@@ -1553,9 +1572,38 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(src).toMatch(
       /useCat21CatUnit\(declared, deps, catQueryLoading, tradeNames, confirmable\)/
     );
-    // Only a person in the popup confirms what leaves with a transfer's or an
-    // accept's coin; an agent's request is read under the strict rule.
+    // Only a person's click in this dialog confirms what leaves with a manual
+    // transfer's or accept's coin; an autonomous request is read under the
+    // strict rule.
     expect(src).toContain('const confirmable = consentConfirmable(declared);');
+    // Every call of the service's transfer and acceptBid in the extension:
+    // only the confirm route passes a confirmation, its `confirmedConsents`.
+    const serviceCalls = findFiles([join(EXTENSION_ROOT, 'src')], ['.ts', '.tsx'])
+      .filter(file => !/\.spec\.tsx?$/u.test(file))
+      .flatMap(file =>
+        [...read(file).matchAll(/\.(transfer|acceptBid)\(([^;]*?)\);/gu)].map(match => ({
+          file: relative(EXTENSION_ROOT, file),
+          method: match[1],
+          args: match[2],
+        }))
+      );
+    const consentingCalls = serviceCalls.filter(
+      call =>
+        topLevelArgs(call.args).length > (call.method === 'transfer' ? 3 : 2) ||
+        /consent/iu.test(call.args)
+    );
+    expect(consentingCalls).toEqual([
+      {
+        file: 'src/app/pages/cat21-confirm/cat21-confirm-route.tsx',
+        method: 'transfer',
+        args: 'action.intent, transport, previewCoin, confirmedConsents',
+      },
+      {
+        file: 'src/app/pages/cat21-confirm/cat21-confirm-route.tsx',
+        method: 'acceptBid',
+        args: 'action.intent, transport, confirmedConsents',
+      },
+    ]);
     // The confirmation reaches the service only from this dialog's click
     // path: no other caller passes one (the agent call, the dispatcher).
     const agentCall = read(join(EXTENSION_ROOT, 'src/background/cat21/background-agent-call.ts'));
@@ -1797,6 +1845,20 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
       /\n\s+if \(!mayAutoConfirm\(urlRequest\)\) return;[\s\S]{0,4000}confirm\(declaredRequest\);/
     );
     expect(src.match(/confirm\(declaredRequest\);/g)).toHaveLength(1);
+  });
+
+  it('the Path-3 autoconfirm waits for today’s booked spend before it confirms', () => {
+    // The caps count from the spend ledger's figure (`spentToday`); an
+    // autoconfirm before that read is in is refused for the missing figure,
+    // not by the caps. The read is the deps' own query (one read).
+    const src = read(join(REPO_ROOT, ROUTE));
+    expect(src).toContain('const spentToday = useCat21SpentToday();');
+    expect(src).toMatch(
+      /if \(spentToday\.isPending\) return;\s*autoConfirmedRef\.current = true;\s*confirm\(declaredRequest\);/
+    );
+    expect(src).toMatch(/\n\s+spentToday\.isPending,\n\s+\]\);/);
+    const deps = read(join(EXTENSION_ROOT, 'src/app/pages/cat21-confirm/use-cat21-rpc-deps.ts'));
+    expect(deps).toContain('const spentTodayQuery = useCat21SpentToday();');
   });
 
   it('the confirm route renders a funding-block denial from its structured cause, not the SDK wording', () => {

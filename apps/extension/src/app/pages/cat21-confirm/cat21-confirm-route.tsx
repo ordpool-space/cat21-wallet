@@ -82,7 +82,7 @@ import { tradeNamesFor } from './trade-names';
 import { useCat21CatUnit } from './use-cat21-cat-unit';
 import { useCat21FundingPreview } from './use-cat21-funding-preview';
 import { useCat21RequestFromUrl } from './use-cat21-request-from-url';
-import { useCat21RpcDeps } from './use-cat21-rpc-deps';
+import { useCat21RpcDeps, useCat21SpentToday } from './use-cat21-rpc-deps';
 import { useFreshFundingUtxos } from './use-fresh-funding-utxos';
 import { withShownCoinNames } from './with-shown-coin-names';
 
@@ -214,6 +214,8 @@ function Cat21ConfirmRoute() {
   // (`useFreshFundingUtxos`), so it never funds from a set cached before the
   // account's last broadcast.
   const fundingUtxos = useFreshFundingUtxos();
+  // Today's booked spend, which the caps check reads; the autoconfirm waits for it.
+  const spentToday = useCat21SpentToday();
   // What an inbound bid pays and the seller input it pays back, as
   // acceptBid validates it (null for every other action, or an offer it
   // would refuse).
@@ -526,6 +528,12 @@ function Cat21ConfirmRoute() {
     // `catQueryLoading` flips (it is in the dep array). A genuinely bad cat id
     // still reaches a real rejection once the query settles with an error.
     if (catIdHint != null && catQueryLoading) return;
+    // The caps count from today's booked spend, read from the service
+    // worker's ledger: an autoconfirm before that read is in would be refused
+    // for the missing figure, not by the caps. WAIT: the effect re-runs when
+    // the read settles (it is in the dep array); a failed read then reaches
+    // the service's own refusal.
+    if (spentToday.isPending) return;
     autoConfirmedRef.current = true;
     confirm(declaredRequest);
     // `deps` and `confirm` close over many things that re-render-thrash
@@ -542,6 +550,7 @@ function Cat21ConfirmRoute() {
     fundingUtxos.readFailed,
     catIdHint,
     catQueryLoading,
+    spentToday.isPending,
   ]);
 
   if (urlRequest.status === 'loading') {

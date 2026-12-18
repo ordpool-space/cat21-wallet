@@ -110,6 +110,32 @@ function connectToServiceWorker(info: { name: string }) {
  * acceptBid). When set, the hook pre-fetches the cat from cat21-ord
  * so `resolveCatUtxo` can answer synchronously. Mint flows omit it.
  */
+/**
+ * The current account's spend booked today in the service worker's spend
+ * ledger, the figure the caps check counts from. The deps read it when an
+ * action is checked; the confirm route's autoconfirm waits until it is in
+ * (same query, so one read).
+ */
+export function useCat21SpentToday() {
+  const accountKey = accountIdToSliceKey(useCurrentAccountId());
+  return useQuery({
+    queryKey: ['cat21-spent-today', accountKey],
+    queryFn: async () => {
+      const reply = await askCat21Spend(
+        message => askOverCat21SpendPort(connectToServiceWorker, message),
+        {
+          source: 'cat21-spend',
+          kind: 'spent-today',
+          accountId: accountKey,
+        }
+      );
+      if (!reply.ok) throw new Error(`spend-ledger-refused: ${reply.reason}`);
+      return reply.sats;
+    },
+    staleTime: 0,
+  });
+}
+
 export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
   const store = useStore<RootState>();
   const currentAccount = useCurrentAccountId();
@@ -170,22 +196,7 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
   const getAssumedSigningConfig = useGetAssumedZeroIndexSigningConfig();
   // The account's spend booked today in the spend ledger, for the caps check
   // (`spentToday` below). Held in a ref so the deps object stays stable.
-  const spentTodayQuery = useQuery({
-    queryKey: ['cat21-spent-today', accountKey],
-    queryFn: async () => {
-      const reply = await askCat21Spend(
-        message => askOverCat21SpendPort(connectToServiceWorker, message),
-        {
-          source: 'cat21-spend',
-          kind: 'spent-today',
-          accountId: accountKey,
-        }
-      );
-      if (!reply.ok) throw new Error(`spend-ledger-refused: ${reply.reason}`);
-      return reply.sats;
-    },
-    staleTime: 0,
-  });
+  const spentTodayQuery = useCat21SpentToday();
   const spentTodayRef = useRef(spentTodayQuery.data);
   spentTodayRef.current = spentTodayQuery.data;
   const catQuery = useQuery({

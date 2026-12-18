@@ -2494,12 +2494,14 @@ describe('Cat21RpcService.acceptBid', () => {
       service = new Cat21RpcService(deps);
       const request = await service.acceptBidConsentRequest(makeAcceptBidIntent());
       if (!request) throw new Error('expected a request');
+      vi.mocked(deps.catUtxoContent.inspectCatUtxo).mockClear();
       const result = await service.acceptBid(
         makeAcceptBidIntent({ mode: 'autonomous' }),
         'mcp-nmh',
         [{ token: request.token }]
       );
-      expect(result.ok).toBe(false);
+      expect(result.ok ? '' : result.value.detail).toMatch(/^asset-consent-not-allowed/);
+      expect(deps.catUtxoContent.inspectCatUtxo).not.toHaveBeenCalled();
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
       expect(deps.signSilently).not.toHaveBeenCalled();
     });
@@ -4184,6 +4186,29 @@ describe('Cat21RpcService: an agent never confirms what leaves with a coin', () 
           expectedCatIds: [VALID_CAT_ID],
           expectedInscriptionIds: [],
           mode: 'autonomous' as const,
+          assetConsents: consents,
+        };
+        return s.acceptBid(intent, 'mcp-nmh');
+      },
+    ],
+    [
+      'transfer, manual',
+      (s: Cat21RpcService, consents: unknown) => {
+        const intent = { ...makeTransferIntent({ mode: 'manual' }), assetConsents: consents };
+        return s.transfer(intent, 'mcp-nmh');
+      },
+    ],
+    [
+      'accept_bid, manual',
+      (s: Cat21RpcService, consents: unknown) => {
+        const intent = {
+          bidPsbt: 'ab'.repeat(120),
+          expectedCatId: VALID_CAT_ID,
+          expectedPriceSats: 1,
+          expectedSellerUtxo: { txid: 'fe'.repeat(32), vout: 0 },
+          expectedCatIds: [VALID_CAT_ID],
+          expectedInscriptionIds: [],
+          mode: 'manual' as const,
           assetConsents: consents,
         };
         return s.acceptBid(intent, 'mcp-nmh');
