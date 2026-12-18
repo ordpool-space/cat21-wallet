@@ -4,7 +4,10 @@ import { type ReactNode } from 'react';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { renderHook, waitFor } from '@testing-library/react';
+import { cleanup, renderHook, screen, waitFor } from '@testing-library/react';
+import { renderFundingDialog } from '@tests/unit/cat21-funding-dialog';
+import { isBefore } from '@tests/unit/document-order';
+import { cat21OrdBase, ordBase, ordOutputFetch } from '@tests/unit/ord-output-fetch';
 import {
   CAT21_POSTAGE_SATS,
   type CoreFundingUtxo,
@@ -17,7 +20,7 @@ import {
   normalizeInscriptionId,
   parseCatId,
 } from 'ordpool-sdk/core';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   costLedger,
@@ -32,6 +35,8 @@ import {
   isApproveBlocked,
   outpointOf,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
+import { classifyOutpointAt } from '@app/features/plain-send-coins/classify-coin';
+import { ordAnswers } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 import type { Cat21AccountContext, Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 import type {
   Cat21AcceptBidIntent,
@@ -81,7 +86,7 @@ const CAT_ID = parseCatId('01'.repeat(32));
 const INSCRIPTION_ID = `${'ab'.repeat(32)}i0`;
 
 /** A coin carrying a NAMED inscription, in the production port's object form. */
-const NAMED: UtxoClassification = {
+const NAMED = {
   verdict: 'has-assets',
   assets: {
     inscriptionIds: [INSCRIPTION_ID],
@@ -94,7 +99,7 @@ const NAMED: UtxoClassification = {
     rareSats: [],
     incomplete: false,
   },
-};
+} satisfies UtxoClassification;
 
 function ctx(): Cat21AccountContext {
   return {
@@ -800,4 +805,84 @@ describe('fundingSetKey', () => {
     expect(fundingSetKey([a, b])).toBe(fundingSetKey([b, a]));
     expect(fundingSetKey([{ ...a, value: 999 }, b])).not.toBe(fundingSetKey([a, b]));
   });
+});
+
+describe('a deliberately picked coin that is not plain bitcoin, in the dialog', () => {
+  // SEAM: the real simulate honours a deliberate pick of a coin it cannot call
+  // plain bitcoin (asset-notice), and the dialog shows the SDK's box for that
+  // coin (`fundingNoticeView`) before Approve, with Approve live: the person
+  // chose the coin knowing what the box says.
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('SEAM: a coin whose full ord sends runes: null, scanned from the indexes’ answers, is never auto-spent and once picked says it could not be checked', async () => {
+    // The wallet's real scan (`classifyOutpointAt`) over the indexes' answers
+    // feeds the real simulate: the partial scan is has-assets `incomplete`,
+    // so the SDK stops (expert-required) instead of spending it.
+    const partial = coin('e', 100_000);
+    const outpoint = outpointOf(partial);
+    vi.stubGlobal('fetch', ordOutputFetch({ [outpoint]: ordAnswers.inscribedWithoutRuneIndex }));
+    function deps() {
+      return previewDeps([partial], op =>
+        classifyOutpointAt(op, { ordApiUrl: ordBase, cat21OrdApiUrl: cat21OrdBase })
+      );
+    }
+    const blocked = await simulateFundingPreview(MINT, deps(), null);
+    expect(blocked).toMatchObject({ status: 'expert-required', cause: 'unknown-content' });
+    if (!('picker' in blocked)) throw new Error('expected a resolved preview');
+    const picked = await simulateFundingPreview(MINT, deps(), blocked.picker.candidates[0]);
+    expect(picked).toMatchObject({ status: 'asset-notice', fundingUtxo: { txid: partial.txid } });
+
+    renderFundingDialog(picked, PICKER_CONTEXT);
+    const approve = screen.getByTestId('cat21-confirmation-approve');
+    expect(screen.getByTestId('cat21-funding-notice-heading').textContent).toBe(
+      'This payment uses a coin whose contents could not be checked'
+    );
+    expect(
+      screen.getAllByTestId('cat21-funding-notice-asset').map(line => line.textContent)
+    ).toEqual(['Inscription abababab…abababi0', 'Other content on this coin could not be checked']);
+    expect(isBefore(screen.getByTestId('cat21-funding-notice'), approve)).toBe(true);
+    expect(approve.hasAttribute('disabled')).toBe(false);
+  });
+
+  it.each([
+    [
+      'whose scan failed',
+      (): Promise<UtxoClassification> => Promise.reject(new Error('ord answered HTTP 503')),
+      'This payment uses a coin whose contents could not be checked',
+    ],
+    [
+      'whose scan found an inscription but could not check the rest',
+      (): Promise<UtxoClassification> =>
+        Promise.resolve({ verdict: 'has-assets', assets: { ...NAMED.assets, incomplete: true } }),
+      'This payment uses a coin whose contents could not be checked',
+    ],
+    [
+      'whose assets the scan could not name',
+      (): Promise<UtxoClassification> => Promise.resolve('has-assets'),
+      'This payment uses a coin with assets that could not be named',
+    ],
+  ])(
+    'a coin %s: the notice says so before Approve, and Approve is live',
+    async (_label, classify, heading) => {
+      const odd = coin('e', 100_000);
+      function deps() {
+        return previewDeps([odd], classify);
+      }
+      const blocked = await simulateFundingPreview(MINT, deps(), null);
+      expect(blocked).toMatchObject({ status: 'expert-required' });
+      if (!('picker' in blocked)) throw new Error('expected a resolved preview');
+      const picked = await simulateFundingPreview(MINT, deps(), blocked.picker.candidates[0]);
+      expect(picked).toMatchObject({ status: 'asset-notice', fundingUtxo: { txid: odd.txid } });
+
+      renderFundingDialog(picked, PICKER_CONTEXT);
+      const notice = screen.getByTestId('cat21-funding-notice');
+      const approve = screen.getByTestId('cat21-confirmation-approve');
+      expect(screen.getByTestId('cat21-funding-notice-heading').textContent).toBe(heading);
+      expect(isBefore(notice, approve)).toBe(true);
+      expect(approve.hasAttribute('disabled')).toBe(false);
+    }
+  );
 });

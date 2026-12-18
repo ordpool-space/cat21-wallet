@@ -298,7 +298,8 @@ describe('describeFundingNotice', () => {
       catSat: null,
       rareSat: { sat: '1', block: 5, rarity: 'epic' },
       runeBalances: null,
-      rareSats: [],
+      // The scan lists every rare sat, the rarest (`rareSat`) among them.
+      rareSats: [{ sat: '1', offset: 0, block: 5, kind: 'epic' }],
       incomplete: false,
     };
     const blocked = describeFundingNotice(expertRequired('named-assets', assets));

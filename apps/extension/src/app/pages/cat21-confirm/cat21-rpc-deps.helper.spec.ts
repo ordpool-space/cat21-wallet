@@ -54,6 +54,32 @@ describe('classifyOutpointVerdict', () => {
     ).toThrow(/has not indexed/);
   });
 
+  it('names what a partly indexed output carries and marks the rest unknown (incomplete)', () => {
+    // An ord without a rune index (`runes: null`) is not indexed for this
+    // output, yet named an inscription: the coin is has-assets, never clean,
+    // and `incomplete` keeps it from counting as named (the SDK's scanner rule).
+    const inscriptionId = 'dead'.repeat(16) + 'i0';
+    const verdict = classifyOutpointVerdict(
+      'abc:0',
+      classification({ indexed: false, clean: false, inscriptionIds: [inscriptionId] })
+    );
+    expect(verdict).toMatchObject({
+      verdict: 'has-assets',
+      assets: { inscriptionIds: [inscriptionId], incomplete: true },
+    });
+  });
+
+  it('rejects an indexed output whose rare-sat check was skipped and that showed nothing else', () => {
+    // A skipped check is an unknown rarity, not a common one: the content is
+    // unknown, as the SDK's scanner answers it (scan-failed).
+    expect(() =>
+      classifyOutpointVerdict(
+        'abc:0',
+        classification({ indexed: true, clean: false, rarityChecked: false })
+      )
+    ).toThrow(/rarity is unknown/);
+  });
+
   it('rejects an unindexed output even if the empty read looks clean', () => {
     // Defensive: `indexed` is checked before `clean`, so a bogus
     // {indexed:false, clean:true} still rejects rather than passing as clean.

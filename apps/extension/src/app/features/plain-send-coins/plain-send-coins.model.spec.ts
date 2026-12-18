@@ -238,6 +238,51 @@ describe('keptOutView', () => {
     expect(view?.assetLines).toEqual(coinAssetLines(assetDetails.inscription, { linkFor }));
   });
 
+  it('gives each partly scanned kept-out coin its own group of lines', () => {
+    const partial = { ...assetDetails.inscription, incomplete: true };
+    const partialRune = { ...assetDetails.rune, incomplete: true };
+    const view = keptOutView(
+      {
+        status: 'ready',
+        contentCheck: 'checked',
+        spendable: [],
+        keptOut: {
+          assets: [
+            { coin: coin('2', paymentAddress, 90_000), assets: partial },
+            { coin: coin('3', paymentAddress, 80_000), assets: partialRune },
+          ],
+          unknown: [],
+          scanning: [],
+        },
+      },
+      linkFor
+    );
+    const incomplete = 'Other content on this coin could not be checked';
+    expect(view?.assetLines).toEqual([]);
+    expect(view?.uncheckedCoins.map(lines => lines.map(line => line.text))).toEqual([
+      [...coinAssetLines(partial, { linkFor }).map(line => line.text), incomplete],
+      [...coinAssetLines(partialRune, { linkFor }).map(line => line.text), incomplete],
+    ]);
+  });
+
+  it('keeps a partial scan that found nothing as unknown content, never as an empty asset line', () => {
+    const coins = planPlainSendCoins({
+      coinSet: 'known',
+      coins: [coin('2', paymentAddress, 90_000)],
+      contentCheck: 'checked',
+      scanOf: () => ({
+        state: 'scanned',
+        classification: hasAssets({
+          ...assetDetails.inscription,
+          inscriptionIds: [],
+          incomplete: true,
+        }),
+      }),
+    });
+    expect(coins.keptOut.assets).toEqual([]);
+    expect(coins.keptOut.unknown).toHaveLength(1);
+  });
+
   it('says nothing when nothing is kept out on a checked network', () => {
     expect(
       keptOutView(
@@ -263,7 +308,7 @@ describe('keptOutView', () => {
         },
         linkFor
       )
-    ).toEqual({ assetLines: [], unknownCount: 0, notCheckable: true });
+    ).toEqual({ assetLines: [], uncheckedCoins: [], unknownCount: 0, notCheckable: true });
   });
 });
 

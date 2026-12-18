@@ -2,12 +2,31 @@
 import { MemoryRouter } from 'react-router';
 
 import * as RadixTooltip from '@radix-ui/react-tooltip';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { isBefore } from '@tests/unit/document-order';
+import {
+  type OutputAnswers,
+  cat21OrdBase,
+  ordBase,
+  ordOutputFetch,
+} from '@tests/unit/ord-output-fetch';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createBtcBalance, createMoney } from '@leather.io/utils';
+
+import { classifyOutpointAt } from '@app/features/plain-send-coins/classify-coin';
+import { plainSendCopy } from '@app/features/plain-send-coins/plain-send-coins-notice';
+import {
+  coin,
+  ordAnswers,
+  paymentAddress,
+  twoRareSatNumbers,
+} from '@app/features/plain-send-coins/plain-send-coins.fixtures';
+import {
+  coinOutpoint,
+  planPlainSendCoins,
+} from '@app/features/plain-send-coins/plain-send-coins.model';
 
 import { BtcSendForm } from './btc-send-form';
 
@@ -71,6 +90,8 @@ vi.mock('@app/features/cat21-confirmation/cat21-funding-notice', () => ({
   useRuneEtchingTxids: () => ({}),
 }));
 vi.mock('@leather.io/features', () => ({ getBitcoinExplorerLink: () => null }));
+const openInNewTab = vi.hoisted(() => vi.fn());
+vi.mock('@app/common/utils/open-in-new-tab', () => ({ openInNewTab }));
 vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
   useCryptoCurrencyMarketDataMeanAverage: () => undefined,
 }));
@@ -98,6 +119,8 @@ const knownCoins = {
 afterEach(() => {
   cleanup();
   useBtcSendForm.mockReset();
+  openInNewTab.mockReset();
+  vi.unstubAllGlobals();
 });
 
 /** What the form reads from `useBtcSendForm`, for the case it renders. */
@@ -297,5 +320,57 @@ describe('BtcSendForm', () => {
     const cta = screen.getByTestId(SendCryptoAssetSelectors.PreviewSendTxBtn);
     expect(cta.textContent).toBe('Continue');
     expect(cta.hasAttribute('disabled')).toBe(false);
+  });
+
+  // HACK -- Cat21: what a kept-out coin carries, from the indexes' own answers.
+  /** Renders the form over one payment coin, scanned by the real scan over the given answers. */
+  async function renderOverScannedCoin(answers: OutputAnswers) {
+    const keptCoin = coin('9', paymentAddress, 9_000);
+    vi.stubGlobal('fetch', ordOutputFetch({ [coinOutpoint(keptCoin)]: answers }));
+    const classification = await classifyOutpointAt(coinOutpoint(keptCoin), {
+      ordApiUrl: ordBase,
+      cat21OrdApiUrl: cat21OrdBase,
+    });
+    const sendCoins = planPlainSendCoins({
+      coinSet: 'known',
+      coins: [keptCoin],
+      contentCheck: 'checked',
+      scanOf: () => ({ state: 'scanned', classification }),
+    });
+    balanceQuery.current = knownBalance;
+    coinQuery.current = knownCoins;
+    useBtcSendForm.mockReturnValue({ ...formHookResult(), sendCoins });
+    renderPage();
+    return sendCoins;
+  }
+
+  it('names each rare sat of a kept-out coin on its own line, linked to its sat, before Continue', async () => {
+    const sendCoins = await renderOverScannedCoin(ordAnswers.twoRareSats);
+    expect(sendCoins.spendable).toEqual([]);
+    const lines = screen.getAllByTestId(SendCryptoAssetSelectors.PlainSendKeptOutAsset);
+    expect(lines).toHaveLength(2);
+    lines.forEach(line => fireEvent.click(line));
+    expect(openInNewTab.mock.calls.map(([href]) => href)).toEqual(
+      twoRareSatNumbers.map(sat => expect.stringMatching(new RegExp(`/sat/${sat}$`, 'u')))
+    );
+    const cta = screen.getByTestId(SendCryptoAssetSelectors.PreviewSendTxBtn);
+    lines.forEach(line => expect(isBefore(line, cta)).toBe(true));
+  });
+
+  it('keeps out a coin whose full ord sends runes: null, names its inscription and says the rest could not be checked, before Continue', async () => {
+    const sendCoins = await renderOverScannedCoin(ordAnswers.inscribedWithoutRuneIndex);
+    expect(sendCoins.spendable).toEqual([]);
+    const heading = screen.getByTestId(SendCryptoAssetSelectors.PlainSendKeptOutUncheckedHeading);
+    expect(heading.textContent).toBe(plainSendCopy.keptOutUnchecked);
+    expect(heading.textContent).toMatch(/could not be checked\):$/u);
+    expect(
+      screen
+        .getAllByTestId(SendCryptoAssetSelectors.PlainSendKeptOutUnchecked)
+        .map(line => line.textContent)
+    ).toEqual(['Inscription abababab…abababi0', 'Other content on this coin could not be checked']);
+    // A partial scan is never a coin the scan named in full.
+    expect(screen.queryByTestId(SendCryptoAssetSelectors.PlainSendKeptOutAsset)).toBeNull();
+    const cta = screen.getByTestId(SendCryptoAssetSelectors.PreviewSendTxBtn);
+    expect(isBefore(heading, cta)).toBe(true);
   });
 });

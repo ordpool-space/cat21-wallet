@@ -33,7 +33,8 @@ import type { Cat21RpcDeps } from './cat21-rpc.service';
  *   - `classifyOutpoint`: the four-class funding-safety scan, the last line of
  *     defence in autonomous mode (no confirmation dialog). A non-2xx from
  *     either index REJECTS, so the core never auto-picks the coin; the
- *     clean/has-assets/reject-on-unindexed decision is
+ *     clean/has-assets/reject decision (reject: nothing found on an output
+ *     the indexes have not caught up to or whose rarity is unknown) is
  *     `classifyOutpointVerdict`. Never catch-and-return-clean.
  *   - `catUtxoContent`: what sits on a cat UTXO (every cat and ord inscription
  *     with its satpoint, and the runes). The SDK refuses to move a coin with

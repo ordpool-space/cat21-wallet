@@ -1,3 +1,4 @@
+import type { OutputAnswers } from '@tests/unit/ord-output-fetch';
 import { type UtxoAssetDetail, type UtxoClassification, parseCatId } from 'ordpool-sdk/core';
 
 import type { OwnedUtxo } from '@leather.io/models';
@@ -39,6 +40,8 @@ export const assetDetails = {
   rareSat: {
     ...noAssets,
     rareSat: { sat: '1953125000000000', block: 390625, rarity: 'uncommon' },
+    // The scan lists every rare sat, the rarest (`rareSat`) among them.
+    rareSats: [{ sat: '1953125000000000', offset: 0, block: 390625, kind: 'uncommon' }],
   },
   cat: { ...noAssets, catIds: [catId], cats: [{ catId: catId, number: 7 }], catSat: 1234 },
 } satisfies Record<string, UtxoAssetDetail>;
@@ -66,3 +69,53 @@ export function hasAssets(assets: UtxoAssetDetail): UtxoClassification {
 
 /** `has-assets` whose detail names nothing: the SDK counts it as unknown content. */
 export const unnamedAssets: UtxoClassification = { verdict: 'has-assets', assets: noAssets };
+
+/**
+ * `/output` answers of both indexes for one coin, as the real scan
+ * (`classifyOutpointAt`) reads them over `ordOutputFetch`.
+ *
+ * - `inscribedWithoutRuneIndex`: the full ord names an inscription but sends
+ *   `runes: null` (an ord without a rune index), so the rest of the coin is
+ *   unknown: a partial scan (`incomplete`).
+ * - `twoRareSats`: a coin over the first sats of blocks 1 and 2, two uncommon
+ *   sats (block n starts at sat n × 5,000,000,000 while the subsidy is 50 BTC).
+ */
+export const ordAnswers = {
+  inscribedWithoutRuneIndex: {
+    ord: {
+      indexed: true,
+      inscriptions: [inscriptionId],
+      runes: null,
+      sat_ranges: [[5_000_000_100, 5_000_001_100]],
+    },
+    cat21Ord: {
+      indexed: true,
+      cats: [],
+      runes: null,
+      sat_ranges: [[5_000_000_100, 5_000_001_100]],
+    },
+  },
+  twoRareSats: {
+    ord: {
+      indexed: true,
+      inscriptions: [],
+      runes: {},
+      sat_ranges: [
+        [5_000_000_000, 5_000_000_100],
+        [10_000_000_000, 10_000_000_100],
+      ],
+    },
+    cat21Ord: {
+      indexed: true,
+      cats: [],
+      runes: null,
+      sat_ranges: [
+        [5_000_000_000, 5_000_000_100],
+        [10_000_000_000, 10_000_000_100],
+      ],
+    },
+  },
+} satisfies Record<string, OutputAnswers>;
+
+/** The sats `ordAnswers.twoRareSats` carries, in coin order. */
+export const twoRareSatNumbers = ['5000000000', '10000000000'];

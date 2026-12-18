@@ -1,9 +1,11 @@
 import {
   type CoinCardContentLine,
   type CoinLinkFor,
+  type UtxoAssetDetail,
   classificationAssets,
   classificationVerdict,
   coinAssetLines,
+  fundingNoticeView,
   namesAssets,
 } from 'ordpool-sdk/core';
 
@@ -43,15 +45,22 @@ type CoinVerdict =
 /**
  * Clean only on a scan that answered clean. A has-assets answer whose detail
  * names nothing is unknown (the SDK's `namesAssets` rule: a notice that cannot
- * say what is on the coin informs nobody).
+ * say what is on the coin informs nobody). A partial scan (`incomplete`: assets
+ * found, the rest of the coin unchecked) keeps what it found, so the line names
+ * it and says the rest could not be checked.
  */
 function coinVerdict(scan: CoinScan): CoinVerdict {
   if (scan.state === 'scanning') return { kind: 'scanning' };
   if (scan.state === 'failed') return { kind: 'unknown', reason: scan.reason };
   if (classificationVerdict(scan.classification) === 'clean') return { kind: 'clean' };
   const assets = classificationAssets(scan.classification);
-  if (assets && namesAssets(assets)) return { kind: 'assets', assets };
+  if (assets && (namesAssets(assets) || foundSomething(assets))) return { kind: 'assets', assets };
   return { kind: 'unknown', reason: assetsNotNamed };
+}
+
+/** A partial scan that found something to name (`incomplete`, with asset lines). */
+function foundSomething(assets: UtxoAssetDetail): boolean {
+  return assets.incomplete && coinAssetLines(assets).length > 0;
 }
 
 interface PlanPlainSendCoinsArgs {
@@ -136,8 +145,18 @@ export function plainSendCta(coins: PlainSendCoins): { held: boolean; label: str
 
 /** What the kept-out line says, before the CTA. */
 interface KeptOutView {
-  /** One SDK line per asset on every kept-out asset coin (`coinAssetLines`). */
+  /**
+   * One SDK line per asset on every kept-out asset coin a full scan named
+   * (`coinAssetLines`: each rare sat its own line).
+   */
   assetLines: CoinCardContentLine[];
+  /**
+   * Per kept-out coin a scan checked only in part (`incomplete`), the SDK's
+   * lines for it (`fundingNoticeView`): what it found, then "Other content on
+   * this coin could not be checked". One group per coin, each under its own
+   * heading, because the coin is not known to carry only what is named.
+   */
+  uncheckedCoins: CoinCardContentLine[][];
   /** Coins whose content is unknown: "Content unknown", with Retry. */
   unknownCount: number;
   /** On a network without indexes: the coins are spent unchecked. */
@@ -147,12 +166,27 @@ interface KeptOutView {
 /** The kept-out line's content, or null when there is nothing to say. */
 export function keptOutView(coins: PlainSendCoins, linkFor: CoinLinkFor): KeptOutView | null {
   const assetLines = coins.keptOut.assets.flatMap(({ assets }) =>
-    coinAssetLines(assets, { linkFor })
+    assets.incomplete ? [] : coinAssetLines(assets, { linkFor })
+  );
+  const uncheckedCoins = coins.keptOut.assets.flatMap(({ assets }) =>
+    assets.incomplete ? [partialScanLines(assets, linkFor)] : []
   );
   const unknownCount = coins.keptOut.unknown.length;
   const notCheckable = coins.contentCheck === 'not-checkable';
-  if (assetLines.length === 0 && unknownCount === 0 && !notCheckable) return null;
-  return { assetLines, unknownCount, notCheckable };
+  if (
+    assetLines.length === 0 &&
+    uncheckedCoins.length === 0 &&
+    unknownCount === 0 &&
+    !notCheckable
+  ) {
+    return null;
+  }
+  return { assetLines, uncheckedCoins, unknownCount, notCheckable };
+}
+
+/** The SDK's lines for a partly scanned coin: what was found, then what is unknown. */
+function partialScanLines(assets: UtxoAssetDetail, linkFor: CoinLinkFor): CoinCardContentLine[] {
+  return fundingNoticeView({ bucket: 'assets', assets }, { linkFor })?.assetLines ?? [];
 }
 
 /** What one signed signPsbt input carries, from its scan. */

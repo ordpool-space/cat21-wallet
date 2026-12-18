@@ -2,16 +2,24 @@
 import { MemoryRouter } from 'react-router';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { isBefore } from '@tests/unit/document-order';
+import { type OutputAnswers, ordOutputFetch } from '@tests/unit/ord-output-fetch';
 import { type UtxoClassification, coinAssetLines, defaultCoinLink } from 'ordpool-sdk/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RpcSignPsbt } from '@app/pages/rpc-sign-psbt/rpc-sign-psbt';
 
+import type { classifyOutpointAt } from './classify-coin';
 import { plainSendCopy } from './plain-send-coins-notice';
-import { assetDetails, cleanScan, hasAssets } from './plain-send-coins.fixtures';
+import {
+  assetDetails,
+  cleanScan,
+  hasAssets,
+  ordAnswers,
+  twoRareSatNumbers,
+} from './plain-send-coins.fixtures';
 
 /**
  * A site's signPsbt names what sits on each input the wallet signs, on both of
@@ -33,6 +41,8 @@ const mocks = vi.hoisted(() => ({
   broadcast: false,
   mode: 'mainnet',
   scans: new Map<string, unknown>(),
+  /** A scan answered by the real scan over the indexes' answers (`ordOutputFetch`). */
+  viaOrd: 'via-ord',
 }));
 
 vi.mock('@app/pages/rpc-sign-psbt/use-rpc-sign-psbt', () => ({
@@ -143,12 +153,18 @@ vi.mock('@app/store/networks/networks.hooks', () => ({
   useCurrentNetworkState: () => ({ chain: { bitcoin: { bitcoinNetwork: mocks.mode } } }),
 }));
 vi.mock('@leather.io/features', () => ({ getBitcoinExplorerLink: () => null }));
-vi.mock('./classify-coin', () => ({
-  classifyOutpointAt: (outpoint: string) => {
-    const answer = mocks.scans.get(outpoint);
-    return answer ? Promise.resolve(answer) : Promise.reject(new Error('ord answered HTTP 503'));
-  },
-}));
+vi.mock('./classify-coin', async importOriginal => {
+  const real = await importOriginal<{ classifyOutpointAt: typeof classifyOutpointAt }>();
+  return {
+    classifyOutpointAt: (...args: Parameters<typeof classifyOutpointAt>) => {
+      const answer = mocks.scans.get(args[0]);
+      if (answer === mocks.viaOrd) return real.classifyOutpointAt(...args);
+      return answer ? Promise.resolve(answer) : Promise.reject(new Error('ord answered HTTP 503'));
+    },
+  };
+});
+const openInNewTab = vi.hoisted(() => vi.fn());
+vi.mock('@app/common/utils/open-in-new-tab', () => ({ openInNewTab }));
 
 const inscribed: UtxoClassification = hasAssets(assetDetails.inscription);
 
@@ -161,7 +177,17 @@ beforeEach(() => {
     [`${OWN_UNSIGNED}:3`, cleanScan],
   ]);
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  openInNewTab.mockReset();
+  vi.unstubAllGlobals();
+});
+
+/** The first signed input (`INSCRIBED`) scanned by the real scan over `answers`. */
+function scanFirstInputVia(answers: OutputAnswers) {
+  mocks.scans.set(`${INSCRIBED}:0`, mocks.viaOrd);
+  vi.stubGlobal('fetch', ordOutputFetch({ [`${INSCRIBED}:0`]: answers }));
+}
 
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -228,5 +254,36 @@ describe.each([false, true])('the signPsbt dialog, broadcast: %s', broadcast => 
     ).toHaveLength(5);
     // The input without an outpoint stays "Content unknown" there too.
     expect(screen.getAllByTestId(SendCryptoAssetSelectors.PsbtSignedInputUnknown)).toHaveLength(1);
+  });
+
+  it('names each rare sat of an input on its own line, linked to its sat, before Confirm', async () => {
+    scanFirstInputVia(ordAnswers.twoRareSats);
+    renderPage();
+    const lines = await screen.findAllByTestId(SendCryptoAssetSelectors.PsbtSignedInputAsset);
+    expect(lines).toHaveLength(2);
+    lines.forEach(line => fireEvent.click(line));
+    expect(openInNewTab.mock.calls.map(([href]) => href)).toEqual(
+      twoRareSatNumbers.map(sat => expect.stringMatching(new RegExp(`/sat/${sat}$`, 'u')))
+    );
+    const confirm = screen.getByTestId('sign-psbt-confirm-button');
+    lines.forEach(line => expect(isBefore(line, confirm)).toBe(true));
+  });
+
+  it('for an input whose full ord sends runes: null, names its inscription and says the rest could not be checked, before Confirm', async () => {
+    scanFirstInputVia(ordAnswers.inscribedWithoutRuneIndex);
+    renderPage();
+    const heading = await screen.findByTestId(SendCryptoAssetSelectors.PsbtSignedInputHeading);
+    expect(heading.textContent).toBe(
+      'This payment uses a coin whose contents could not be checked'
+    );
+    expect(
+      screen
+        .getAllByTestId(SendCryptoAssetSelectors.PsbtSignedInputAsset)
+        .map(line => line.textContent)
+    ).toEqual(['Inscription abababab…abababi0', 'Other content on this coin could not be checked']);
+    const confirm = screen.getByTestId('sign-psbt-confirm-button');
+    expect(isBefore(heading, confirm)).toBe(true);
+    // Naming never blocks: Confirm stays live.
+    expect(confirm.hasAttribute('disabled')).toBe(false);
   });
 });

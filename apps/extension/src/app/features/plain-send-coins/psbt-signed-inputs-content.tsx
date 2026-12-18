@@ -1,6 +1,6 @@
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { Flex, styled } from 'leather-styles/jsx';
-import { coinAssetLines } from 'ordpool-sdk/core';
+import { coinAssetLines, fundingNoticeView } from 'ordpool-sdk/core';
 
 import { truncateMiddle } from '@leather.io/utils';
 
@@ -135,9 +135,23 @@ interface SignedInputLineProps {
 
 function SignedInputLine({ content, linkFor, onRetry, isRetrying }: SignedInputLineProps) {
   if (content.state === 'assets') {
+    // A partial scan: the SDK's box words for a coin whose contents could not
+    // be checked, its heading over what it did find (`fundingNoticeView`).
+    const partial = content.assets.incomplete
+      ? fundingNoticeView({ bucket: 'assets', assets: content.assets }, { linkFor })
+      : null;
+    const lines = partial ? partial.assetLines : coinAssetLines(content.assets, { linkFor });
     return (
       <>
-        {coinAssetLines(content.assets, { linkFor }).map((line, index) => (
+        {partial ? (
+          <styled.span
+            textStyle="label.02"
+            data-testid={SendCryptoAssetSelectors.PsbtSignedInputHeading}
+          >
+            {partial.heading}
+          </styled.span>
+        ) : null}
+        {lines.map((line, index) => (
           <Cat21CoinContentLine
             key={`${index}-${line.text}`}
             line={line}

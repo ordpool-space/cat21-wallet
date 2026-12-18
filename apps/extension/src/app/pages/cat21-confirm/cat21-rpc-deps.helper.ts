@@ -14,20 +14,30 @@ import {
 
 import type { OwnedUtxo } from '@leather.io/models';
 
+/** Whether the scan found anything, the test the SDK's `UtxoContentScanner` applies. */
+function detectedSomething(c: OutpointClassification): boolean {
+  return (
+    c.inscriptionIds.length > 0 || c.runes !== null || c.catIds.length > 0 || c.rareSat !== null
+  );
+}
+
 /**
- * Map an ord `classifyOutpoint` result to the funding guard's verdict. This is
- * the decision that keeps an asset-bearing coin out of the auto-fundable pool,
- * lifted out of the hook so the reject branch is unit-testable without a chain:
+ * Map an ord `classifyOutpoint` result to the funding guard's verdict, by the
+ * rule of the SDK's `UtxoContentScanner`. This is the decision that keeps an
+ * asset-bearing coin out of the auto-fundable pool, lifted out of the hook so
+ * the reject branch is unit-testable without a chain:
  *
- *   - `indexed === false` -> THROW. ord answers 200 with empty fields both for
- *     an output it carries no assets on AND for one it has not indexed yet (a
- *     lagging / restarting / reorged ord), so an unindexed result is "no answer",
- *     not clean. Rejecting routes the coin to the core's not-auto-spendable
- *     bucket (fail-closed) instead of mislabelling it `has-assets`.
- *   - otherwise `clean` -> 'clean', else 'has-assets'.
- *
- * `clean` already implies `indexed` in the SDK, so an indexed-but-empty output
- * still classifies clean.
+ *   - nothing found and not clean -> THROW. ord answers 200 with empty fields
+ *     both for an output it carries no assets on AND for one it has not
+ *     indexed yet (a lagging / restarting / reorged ord, or an ord without a
+ *     rune or inscription index: `runes: null`), and a skipped rare-sat check
+ *     is an unknown rarity, so the content is unknown, never clean. Rejecting
+ *     routes the coin to the core's not-auto-spendable bucket (fail-closed).
+ *   - clean -> 'clean'.
+ *   - something found -> 'has-assets'. When the indexes had not caught up or
+ *     the rare-sat check was skipped, the detail is marked `incomplete`: what
+ *     was found is named, the rest of the coin is unknown, so the coin is
+ *     never "named" and never auto-spent.
  *
  * Returns the OBJECT form of `UtxoClassification` (`{ verdict, assets }`), not a
  * bare string, so the named assets ride through the core onto the funding
@@ -41,8 +51,13 @@ export function classifyOutpointVerdict(
   outpoint: string,
   classification: OutpointClassification
 ): UtxoClassification {
-  if (!classification.indexed) {
-    throw new Error(`ord has not indexed ${outpoint}; cannot classify funding coin`);
+  if (!detectedSomething(classification)) {
+    if (!classification.indexed) {
+      throw new Error(`ord has not indexed ${outpoint}; cannot classify funding coin`);
+    }
+    if (!classification.clean) {
+      throw new Error(`the rare-sat check did not cover ${outpoint}, so its rarity is unknown`);
+    }
   }
   const assets = assetDetailOfClassification(classification);
   return { verdict: classification.clean ? 'clean' : 'has-assets', assets };
