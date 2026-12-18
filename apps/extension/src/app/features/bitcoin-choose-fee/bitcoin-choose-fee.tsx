@@ -85,13 +85,13 @@ export function BitcoinChooseFee({
   }
 
   /* HACK -- Cat21: no fee is offered against a balance or coin set that is
-     not known: the fee list checks the spend against the balance, the custom
-     fee prices it from the coins. */
+     not known; the fees and the spend check are priced from the plain send's
+     coins (`usePlainSendCoins`). */
   if (balanceState.state !== 'known')
     return <BtcBalanceNotKnown balance={balanceState} subject="balance" />;
   if (coinState.state !== 'known')
     return <BtcBalanceNotKnown balance={coinState} subject="coins" />;
-  /* HACK -- Cat21: the balance no longer feeds the screen; the spendable coins do. Upstream:
+  /* HACK -- Cat21: the screen shows the spendable coins' total, not the balance. Upstream:
   const balance = balanceState.btc;
   */
   /* HACK -- Cat21: no fee is offered while the plain send's coins are still
@@ -107,6 +107,8 @@ export function BitcoinChooseFee({
           {/* HACK -- Cat21: the spendable coins' total. Upstream:
           <AvailableBalance
             balance={formatCurrency(balance.availableBalance)}
+            isPrivate={isPrivate}
+          />
           */}
           <AvailableBalance balance={plainSendAvailableText(sendCoins)} isPrivate={isPrivate} />
         </Box>

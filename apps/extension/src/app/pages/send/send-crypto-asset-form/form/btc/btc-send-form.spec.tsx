@@ -206,6 +206,19 @@ describe('BtcSendForm', () => {
     expect(screen.queryByText(/BTC$/u)).toBeNull();
   });
 
+  it('shows "Unknown" as the available balance when the coins could not be read', () => {
+    balanceQuery.current = knownBalance;
+    coinQuery.current = knownCoins;
+    const result = formHookResult();
+    useBtcSendForm.mockReturnValue({
+      ...result,
+      sendCoins: { ...result.sendCoins, status: 'coins-unknown' },
+    });
+    renderPage();
+    expect(screen.getByText('Unknown')).toBeTruthy();
+    expect(screen.queryByText(/BTC$/u)).toBeNull();
+  });
+
   it('shows the unchecked coins as the available balance on a network without indexes', () => {
     balanceQuery.current = knownBalance;
     coinQuery.current = knownCoins;
