@@ -5,7 +5,9 @@ import type { CoinLinkFor, UtxoAssetDetail } from 'ordpool-sdk/core';
 import { getBitcoinExplorerLink } from '@leather.io/features';
 import { getOrdpoolOrdBasePath } from '@leather.io/services';
 import { Button } from '@leather.io/ui';
+import { createMoney } from '@leather.io/utils';
 
+import { formatCurrency } from '@app/common/currency-formatter';
 import { FormError } from '@app/components/form-error';
 import { TransactionError } from '@app/components/rpc-transaction-request/transaction-error';
 import { Cat21CoinContentLine } from '@app/features/cat21-confirmation/cat21-coin-content-line';
@@ -13,7 +15,7 @@ import { useRuneEtchingTxids } from '@app/features/cat21-confirmation/cat21-fund
 import { walletCoinLink } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 import { useCurrentNetworkState } from '@app/store/networks/networks.hooks';
 
-import { keptOutView, plainSendCta } from './plain-send-coins.model';
+import { keptOutView, plainSendAvailableSats, plainSendCta } from './plain-send-coins.model';
 import type { PlainSendCoinsView } from './use-plain-send-coins';
 
 /** The words of the line, kept here so the screens and the specs read one copy. */
@@ -27,8 +29,23 @@ export const plainSendCopy = {
   checking: 'Checking…',
   contentUnknown: 'Content unknown',
   inputNotCheckable: 'Can’t be checked on this network',
+  availableChecking: 'Checking…',
+  availableUnknown: 'Unknown',
   coinsUnknown: 'The wallet could not read this account’s coins, so sending waits until they load.',
 };
+
+/**
+ * The "Available balance" of a plain send: the spendable coins' total, or a
+ * word while that total is not known, never the account balance, which counts
+ * the coins the send keeps out.
+ */
+export function plainSendAvailableText(coins: PlainSendCoinsView): string {
+  const sats = plainSendAvailableSats(coins);
+  if (sats != null) return formatCurrency(createMoney(sats, 'BTC'));
+  return coins.status === 'checking'
+    ? plainSendCopy.availableChecking
+    : plainSendCopy.availableUnknown;
+}
 
 /**
  * Where an asset line links, for the current network, with rune etchings

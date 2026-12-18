@@ -6,7 +6,9 @@ import type { BtcFeeType, Money } from '@leather.io/models';
 
 import type { TransferRecipient } from '@shared/models/form.model';
 
+/* HACK -- Cat21: the available amount comes from `plainSendAvailableText`. Upstream:
 import { formatCurrency } from '@app/common/currency-formatter';
+*/
 /* HACK -- Cat21: the three-state balance; the fee choice waits for a known one. Upstream:
 import { useCurrentBtcBalanceWithFallback } from '@app/query/bitcoin/balance/btc-balance.hooks';
 */
@@ -20,6 +22,7 @@ import { LoadingSpinner } from '@app/components/loading-spinner';
 import {
   PlainSendCoinsNotice,
   PlainSendHeld,
+  plainSendAvailableText,
 } from '@app/features/plain-send-coins/plain-send-coins-notice';
 import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
 import { useCurrentBtcBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
@@ -88,7 +91,9 @@ export function BitcoinChooseFee({
     return <BtcBalanceNotKnown balance={balanceState} subject="balance" />;
   if (coinState.state !== 'known')
     return <BtcBalanceNotKnown balance={coinState} subject="coins" />;
+  /* HACK -- Cat21: the balance no longer feeds the screen; the spendable coins do. Upstream:
   const balance = balanceState.btc;
+  */
   /* HACK -- Cat21: no fee is offered while the plain send's coins are still
      checked or could not be read; the screen says which, and what it keeps out. */
   if (sendCoins.status !== 'ready')
@@ -99,10 +104,11 @@ export function BitcoinChooseFee({
       border="unset"
       footer={
         <Box mt="space.05" width="100%">
+          {/* HACK -- Cat21: the spendable coins' total. Upstream:
           <AvailableBalance
             balance={formatCurrency(balance.availableBalance)}
-            isPrivate={isPrivate}
-          />
+          */}
+          <AvailableBalance balance={plainSendAvailableText(sendCoins)} isPrivate={isPrivate} />
         </Box>
       }
       {...rest}

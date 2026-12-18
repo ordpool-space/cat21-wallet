@@ -61,7 +61,8 @@ vi.mock('../../hooks/use-send-form-route-state', () => ({ useSendFormRouteState:
 vi.mock('../../components/selected-asset-field', () => ({ SelectedAssetField: () => null }));
 vi.mock('@app/store/settings/settings.selectors', () => ({ useIsPrivateMode: () => false }));
 vi.mock('@app/features/container/headers/page.header', () => ({ PageHeader: () => null }));
-vi.mock('@app/features/plain-send-coins/plain-send-coins-notice', () => ({
+vi.mock('@app/features/plain-send-coins/plain-send-coins-notice', async importOriginal => ({
+  ...(await importOriginal<object>()),
   PlainSendCoinsNotice: () => null,
 }));
 vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
@@ -172,6 +173,53 @@ describe('BtcSendForm', () => {
     const cta = screen.getByTestId(SendCryptoAssetSelectors.PreviewSendTxBtn);
     expect(cta.textContent).toBe('Checking your coins…');
     expect(cta.hasAttribute('disabled')).toBe(true);
+  });
+
+  // HACK -- Cat21: "Available balance" is what the send can pay from.
+  it('shows the spendable coins as the available balance, not the account balance', () => {
+    balanceQuery.current = knownBalance;
+    coinQuery.current = knownCoins;
+    const result = formHookResult();
+    useBtcSendForm.mockReturnValue({
+      ...result,
+      sendCoins: { ...result.sendCoins, spendable: [{ txid: 'aa', vout: 0, value: 5_000 }] },
+    });
+    renderPage();
+    expect(screen.getByText('0.00005 BTC')).toBeTruthy();
+    expect(screen.queryByText('0.00012345 BTC')).toBeNull();
+  });
+
+  it('shows no available number while the coins are checked', () => {
+    balanceQuery.current = knownBalance;
+    coinQuery.current = knownCoins;
+    const result = formHookResult();
+    useBtcSendForm.mockReturnValue({
+      ...result,
+      sendCoins: {
+        ...result.sendCoins,
+        status: 'checking',
+        spendable: [{ txid: 'aa', vout: 0, value: 5_000 }],
+      },
+    });
+    renderPage();
+    expect(screen.getByText('Checking…')).toBeTruthy();
+    expect(screen.queryByText(/BTC$/u)).toBeNull();
+  });
+
+  it('shows the unchecked coins as the available balance on a network without indexes', () => {
+    balanceQuery.current = knownBalance;
+    coinQuery.current = knownCoins;
+    const result = formHookResult();
+    useBtcSendForm.mockReturnValue({
+      ...result,
+      sendCoins: {
+        ...result.sendCoins,
+        contentCheck: 'not-checkable',
+        spendable: [{ txid: 'aa', vout: 0, value: 7_000 }],
+      },
+    });
+    renderPage();
+    expect(screen.getByText('0.00007 BTC')).toBeTruthy();
   });
 
   it('offers Continue once the coins are settled, unchecked ones included', () => {

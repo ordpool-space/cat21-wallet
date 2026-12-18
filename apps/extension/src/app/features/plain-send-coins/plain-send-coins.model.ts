@@ -117,6 +117,16 @@ export function spendableSats(coins: PlainSendCoins): number {
   return coins.spendable.reduce((sum, coin) => sum + coin.value, 0);
 }
 
+/**
+ * What a plain send can pay from, as the screens show it: the spendable
+ * coins' total once the coins are settled (on a network without indexes, the
+ * unchecked coins' total), null while they are checked or could not be read,
+ * when the total is not known.
+ */
+export function plainSendAvailableSats(coins: PlainSendCoins): number | null {
+  return coins.status === 'ready' ? spendableSats(coins) : null;
+}
+
 /** The CTA while the coins are not settled: held, with why. */
 export function plainSendCta(coins: PlainSendCoins): { held: boolean; label: string | null } {
   if (coins.status === 'checking') return { held: true, label: 'Checking your coins…' };

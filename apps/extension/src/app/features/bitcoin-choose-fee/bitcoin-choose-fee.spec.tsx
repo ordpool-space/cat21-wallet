@@ -50,19 +50,21 @@ vi.mock('@app/components/bitcoin-custom-fee/hooks/use-bitcoin-custom-fee', () =>
   MAX_FEE_RATE_MULTIPLIER: 50,
 }));
 // The plain send's coins (`usePlainSendCoins`), mocked as the screen's
-// collaborator: settled, nothing kept out.
+// collaborator: settled, nothing kept out, one spendable coin of 12 000 sats,
+// less than the 12 345-sat balance (which counts coins a send keeps out).
 vi.mock('@app/features/plain-send-coins/use-plain-send-coins', () => ({
   usePlainSendCoins: () => ({
     status: 'ready',
     contentCheck: 'checked',
-    spendable: [],
+    spendable: [{ txid: 'aa', vout: 0, value: 12_000 }],
     keptOut: { assets: [], unknown: [], scanning: [] },
     retryScans: () => undefined,
     isRetrying: false,
     refetchCoins: () => Promise.resolve(),
   }),
 }));
-vi.mock('@app/features/plain-send-coins/plain-send-coins-notice', () => ({
+vi.mock('@app/features/plain-send-coins/plain-send-coins-notice', async importOriginal => ({
+  ...(await importOriginal<object>()),
   PlainSendCoinsNotice: () => null,
   PlainSendHeld: () => null,
 }));
@@ -131,7 +133,9 @@ describe('BitcoinChooseFee', () => {
     coinQuery.current = knownCoins;
     renderChooseFee();
     expect(screen.getByTestId('fee-choice')).toBeTruthy();
-    expect(screen.getByText('0.00012345 BTC')).toBeTruthy();
+    // HACK -- Cat21: what the send can pay from, the spendable coins, not the balance.
+    expect(screen.getByText('0.00012 BTC')).toBeTruthy();
+    expect(screen.queryByText('0.00012345 BTC')).toBeNull();
     expect(screen.queryByTestId(SendCryptoAssetSelectors.BtcBalanceUnknown)).toBeNull();
   });
 
