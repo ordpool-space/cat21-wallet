@@ -62,7 +62,8 @@ async function sendAtLowFee(sendPage: SendPage, capture: BroadcastCapture): Prom
   await sendPage.previewSendTxButton.click();
   await sendPage.feesListItem.filter({ hasText: BtcFeeType.Low }).click();
   const before = capture.txids.length;
-  await sendPage.confirmSendTransaction();
+  // The BTC review screen's button ("Confirm and send transaction").
+  await sendPage.clickInfoCardButton();
   await expect
     .poll(() => capture.txids.length, { message: 'the send never broadcast' })
     .toBe(before + 1);
@@ -106,18 +107,24 @@ test.describe('A plain BTC send keeps asset coins out (regtest)', () => {
     await waitOutpointClassifiedDirty(dirty.outpoint);
 
     await openSendForm(page, extensionId);
-    // Named before the CTA, with the inscription's id.
-    const keptOut = page.getByTestId(SendCryptoAssetSelectors.PlainSendKeptOutAsset);
-    await expect(keptOut).toHaveCount(1);
-    await expect(keptOut).toContainText('Inscription');
+    // Named before the CTA: the line for THIS inscription (its full id is the
+    // line's title). The regtest chain is shared, so other lines may be there.
+    const keptOutLine = page.locator(
+      `[data-testid="${SendCryptoAssetSelectors.PlainSendKeptOutAsset}"][title="${dirty.assetId}"]`
+    );
+    await expect(keptOutLine).toHaveCount(1);
+    await expect(keptOutLine).toContainText('Inscription');
 
     await sendPage.amountInput.fill(SEND_BTC);
     await sendPage.recipientInput.fill(newRegtestAddress('bech32'));
     const txid = await sendAtLowFee(sendPage, capture);
 
+    // The inscription coin is the largest covering coin, so with the clean
+    // filter gone the selection takes it and this fails.
     const tx = await getEsploraTx(txid);
-    expect(tx.vin.some(i => i.txid === dirty.txid && i.vout === dirty.vout)).toBe(false);
-    expect(tx.vin.some(i => i.txid === clean.txid && i.vout === clean.vout)).toBe(true);
+    const inputs = tx.vin.map(i => `${i.txid}:${i.vout}`);
+    expect(inputs).not.toContain(dirty.outpoint);
+    expect(inputs).toContain(clean.outpoint);
   });
 
   test('send max leaves the inscription coin out', async ({
@@ -146,8 +153,12 @@ test.describe('A plain BTC send keeps asset coins out (regtest)', () => {
     await sendPage.sendMaxButton.click();
     const txid = await sendAtLowFee(sendPage, capture);
 
+    // Send max spends every spendable coin: with the clean filter gone, the
+    // inscription coin too.
     const tx = await getEsploraTx(txid);
-    expect(tx.vin.map(i => `${i.txid}:${i.vout}`)).toEqual([clean.outpoint]);
+    const inputs = tx.vin.map(i => `${i.txid}:${i.vout}`);
+    expect(inputs).not.toContain(dirty.outpoint);
+    expect(inputs).toEqual([clean.outpoint]);
   });
 
   test('a clean coin on the taproot address is never an input', async ({

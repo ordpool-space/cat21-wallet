@@ -78,7 +78,8 @@ test.describe('CAT-21 dirty-coin funding safety (Path 3 autonomous, regtest)', (
     // Confirm the dirty coin is genuinely a cat (so classify will flag it) and is
     // the smallest covering candidate.
     const dirtyCatId = await getCatIdAtOutput(dirtyCatTxid, 0);
-    expect(dirtyCatId).toMatch(/^[0-9a-f]{64}i\d+$/);
+    // A cat id is its mint txid.
+    expect(dirtyCatId).toBe(dirtyCatTxid);
     const dirtyOut = (await getEsploraTx(dirtyCatTxid)).vout[0];
     expect(dirtyOut?.scriptpubkey_address).toBe(fundingAddress);
     expect(dirtyOut?.value).toBe(DIRTY_CAT_SATS);
