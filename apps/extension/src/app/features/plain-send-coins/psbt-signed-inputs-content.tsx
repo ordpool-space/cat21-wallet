@@ -15,10 +15,38 @@ import { useSignedInputContents } from './use-plain-send-coins';
  * An input of the request, as the signer parses it (`PsbtInput`): `index` is
  * absent and `txid` empty when the PSBT does not name the outpoint it spends.
  */
-interface SignedInput {
+interface RequestInput {
+  address: string | null;
   txid: string;
   index?: number;
   toSign: boolean;
+}
+
+/** An input the dialog names: one the wallet signs, or one on the wallet's own addresses. */
+interface SignedInput {
+  txid: string;
+  index?: number;
+  named: boolean;
+}
+
+/**
+ * Which inputs the dialog names: every input the wallet signs, whether the
+ * signer marks it (`toSign`, the index-zero addresses) or the descriptor signs
+ * it (`signedInputIndexes`, a wsh policy), and every input on the wallet's own
+ * addresses it does not sign.
+ */
+export function inputsTheWalletNames(
+  inputs: RequestInput[],
+  wallet: { signedInputIndexes: readonly number[]; ownAddresses: readonly string[] }
+): SignedInput[] {
+  return inputs.map((input, position) => ({
+    txid: input.txid,
+    index: input.index,
+    named:
+      input.toSign ||
+      wallet.signedInputIndexes.includes(position) ||
+      (input.address != null && wallet.ownAddresses.includes(input.address)),
+  }));
 }
 
 /** An input the wallet signs: its outpoint, or `null` when the PSBT names none. */
@@ -37,7 +65,7 @@ interface PsbtSignedInputsContentProps {
 /** Every input the wallet signs, each with its outpoint when the PSBT names one. */
 function signedOutpoints(inputs: SignedInput[]): SignedOutpoint[] {
   return inputs.flatMap((input, position): SignedOutpoint[] => {
-    if (!input.toSign) return [];
+    if (!input.named) return [];
     if (input.index == null || input.txid === '') {
       return [{ key: `input-${position}`, outpoint: null }];
     }

@@ -25,6 +25,7 @@ import {
   type FundingPreviewState,
   fundingPreviewCoin,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
+import { catFundingCoins } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
 
 import { resolveAcceptBid } from './accept-bid-resolver';
 import type { Cat21BidValidation } from './builders/accept-bid-validator';
@@ -1291,6 +1292,62 @@ describe('Cat21RpcService.transfer', () => {
       }
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
       expect(deps.broadcast).not.toHaveBeenCalled();
+    });
+
+    // Seam (wallet + SDK, load-bearing): the wallet's funding list
+    // (`catFundingCoins`: `available` + `protected`) can hold the very cat the
+    // transfer moves. The SDK's `withoutActionInputs` takes it out of the
+    // candidates, so it is never funding, not even pinned after a notice.
+    it('MANUAL: the cat the transfer moves is never its funding coin, even pinned after a notice', async () => {
+      const cat = defaultCatUtxo();
+      const owned = { address: 'bc1q', path: '', keyOrigin: '' };
+      const catDetail = {
+        inscriptionIds: [],
+        runeNames: [],
+        catIds: [VALID_CAT_ID],
+        cats: [{ catId: VALID_CAT_ID, number: 2 }],
+        catSat: null,
+        rareSat: null,
+        runeBalances: null,
+      };
+      deps = makeDeps({
+        spendableUtxos: vi.fn(() =>
+          Promise.resolve(
+            catFundingCoins({
+              available: [{ txid: 'b'.repeat(64), vout: 0, value: 50_000, ...owned }],
+              protected: [{ txid: cat.txid, vout: cat.vout, value: cat.value, ...owned }],
+              outbound: [],
+              dust: [],
+            })
+          )
+        ),
+        classifyOutpoint: vi.fn((outpoint: string) =>
+          Promise.resolve(
+            outpoint === `${cat.txid}:${cat.vout}`
+              ? { verdict: 'has-assets' as const, assets: catDetail }
+              : ('clean' as const)
+          )
+        ),
+      });
+      service = new Cat21RpcService(deps);
+      const pinnedCat = {
+        txid: cat.txid,
+        vout: cat.vout,
+        value: cat.value,
+        bucket: 'assets' as const,
+        assets: catDetail,
+      };
+      const result = await service.transfer(makeTransferIntent(), 'popup', pinnedCat);
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.value.reason).toBe('funding-selection-changed');
+        expect(result.value.fundingSelectionChanged?.droppedSelection.txid).toBe(cat.txid);
+        expect(result.value.fundingSelectionChanged?.droppedSelection.reason).toBe('gone');
+        expect(
+          result.value.fundingSelectionChanged?.recommendation.candidates.map(c => c.txid)
+        ).toEqual(['b'.repeat(64)]);
+      }
+      expect(deps.signWithConfirmation).not.toHaveBeenCalled();
     });
 
     it('MANUAL: a pinned preview coin still present and covering is spent, not re-decided', async () => {

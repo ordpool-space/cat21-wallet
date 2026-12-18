@@ -14,7 +14,10 @@ import { SignPsbtArgs } from '@app/common/psbt/requests';
 import { ButtonRow, Card } from '@app/components/layout';
 import { PopupHeader } from '@app/features/container/headers/popup.header';
 // HACK -- Cat21: names what each signed input carries, from the coin scan.
-import { PsbtSignedInputsContent } from '@app/features/plain-send-coins/psbt-signed-inputs-content';
+import {
+  PsbtSignedInputsContent,
+  inputsTheWalletNames,
+} from '@app/features/plain-send-coins/psbt-signed-inputs-content';
 import { useBreakOnNonCompliantEntity } from '@app/query/common/compliance-checker/compliance-checker.query';
 import { useOnOriginTabClose } from '@app/routes/hooks/use-on-tab-closed';
 import { useCurrentAccountNativeSegwitIndexZeroPayer } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
@@ -163,7 +166,12 @@ export function PsbtSigner(props: PsbtSignerProps) {
           )}
           {/* HACK -- Cat21: what each input the wallet signs carries, always
               shown, with or without broadcast; it names and does not block. */}
-          <PsbtSignedInputsContent inputs={psbtInputs} />
+          <PsbtSignedInputsContent
+            inputs={inputsTheWalletNames(psbtInputs, {
+              signedInputIndexes: descriptorDetails?.signedInputIndexes ?? [],
+              ownAddresses: [addressNativeSegwit, addressTaproot],
+            })}
+          />
           <Psbt.PsbtInputsAndOutputs />
           {psbtRaw ? <Psbt.PsbtRequestRaw psbt={psbtRaw} /> : null}
           <Psbt.PsbtRequestFee fee={fee} />

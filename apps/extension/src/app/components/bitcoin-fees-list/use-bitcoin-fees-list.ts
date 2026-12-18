@@ -83,7 +83,7 @@ export function useBitcoinFeesList({
   utxos,
 }: UseBitcoinFeesListArgs) {
   const btcMarketData = useCryptoCurrencyMarketDataMeanAverage('BTC');
-  const { quotes, isLoading } = usePlainSendFeeQuotes({
+  const { quotes, error, isLoading } = usePlainSendFeeQuotes({
     recipients: [{ address: recipient, amount }],
     utxos,
     isSendingMax: isSendingMax ?? false,
@@ -129,5 +129,7 @@ export function useBitcoinFeesList({
   return {
     feesList,
     isLoading,
+    // HACK -- Cat21: why the send cannot be priced at all, or null.
+    error,
   };
 }

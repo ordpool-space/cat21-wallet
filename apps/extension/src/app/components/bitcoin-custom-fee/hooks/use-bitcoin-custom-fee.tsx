@@ -39,7 +39,7 @@ export function useBitcoinCustomFee({ isSendingMax, recipients }: UseBitcoinCust
   /* HACK -- Cat21: the fee is priced over the coins a plain send may spend. Upstream:
   const { utxos } = useCurrentUtxos();
   */
-  const { spendable } = usePlainSendCoins();
+  const { spendable, status } = usePlainSendCoins();
   const btcMarketData = useCryptoCurrencyMarketDataMeanAverage('BTC');
 
   return useCallback(
@@ -53,7 +53,10 @@ export function useBitcoinCustomFee({ isSendingMax, recipients }: UseBitcoinCust
         feeRate,
       };
       */
-      if (!feeRate || !spendable.length) return { fee: 0, fiatFeeValue: '' };
+      /* HACK -- Cat21: no fee while the coins are checked or none may be
+         spent: the fee is not known then (null), never shown as 0. */
+      if (!feeRate) return { fee: 0, fiatFeeValue: '' };
+      if (status !== 'ready' || !spendable.length) return null;
 
       const determineUtxosArgs = {
         recipients,
@@ -75,6 +78,6 @@ export function useBitcoinCustomFee({ isSendingMax, recipients }: UseBitcoinCust
     /* HACK -- Cat21: Upstream:
     [utxos, isSendingMax, recipients, btcMarketData]
     */
-    [spendable, isSendingMax, recipients, btcMarketData]
+    [spendable, status, isSendingMax, recipients, btcMarketData]
   );
 }

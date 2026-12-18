@@ -92,7 +92,7 @@ export function BitcoinChooseFee({
   /* HACK -- Cat21: no fee is offered while the plain send's coins are still
      checked or could not be read; the screen says which, and what it keeps out. */
   if (sendCoins.status !== 'ready')
-    return <PlainSendHeld coins={sendCoins} shortfall={false} onReject={null} />;
+    return <PlainSendHeld coins={sendCoins} hold={{ kind: 'coins' }} onReject={null} />;
 
   return (
     <Card

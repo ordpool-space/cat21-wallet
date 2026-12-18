@@ -20,16 +20,32 @@ interface FeeQuoteArgs {
   isSendingMax: boolean;
 }
 
+/** One option priced: its quote, a shortfall, or why the send cannot be priced at all. */
+type FeeQuoteResult =
+  | { state: 'covered'; quote: BitcoinTransactionFeeQuote }
+  | { state: 'insufficient' }
+  | { state: 'invalid'; reason: string };
+
+/** The words for a selection error, from its key (`BitcoinError`) or message. */
+function invalidReason(error: unknown): string {
+  if (error instanceof BitcoinError && error.message === 'InvalidAddress') {
+    return 'The recipient address is not a valid bitcoin address.';
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
 /**
  * The fee of the transaction a plain send builds at `feeRate`: the same coin
  * selection over the same coins (`determineUtxosForSpend` or
- * `determineUtxosForSpendAll`), so the fee shown is the fee paid. Null when
- * the coins do not cover it (`InsufficientFunds`); any other error is thrown.
+ * `determineUtxosForSpendAll`), so the fee shown is the fee paid. The coins not
+ * covering it is `insufficient`; any other error (a recipient that is not a
+ * valid address) is `invalid` with its reason. It runs during render, so it
+ * answers, never throws.
  */
 function feeQuoteOverCoins(
   feeRate: number,
   { recipients, utxos, isSendingMax }: FeeQuoteArgs
-): BitcoinTransactionFeeQuote | null {
+): FeeQuoteResult {
   // The selection sorts the list it is given in place; it gets a copy.
   const args = { feeRate, recipients, utxos: [...utxos] };
   try {
@@ -37,35 +53,49 @@ function feeQuoteOverCoins(
       ? determineUtxosForSpendAll(args)
       : determineUtxosForSpend(args);
     return {
-      type: 'bitcoinFeeRate',
-      value: fee,
-      rate: feeRate,
-      rateUnit: 'sats/vB',
-      estimatedTxSize: size,
-      sizeUnit: 'vB',
+      state: 'covered',
+      quote: {
+        type: 'bitcoinFeeRate',
+        value: fee,
+        rate: feeRate,
+        rateUnit: 'sats/vB',
+        estimatedTxSize: size,
+        sizeUnit: 'vB',
+      },
     };
   } catch (error) {
-    if (error instanceof BitcoinError && error.message === 'InsufficientFunds') return null;
-    throw error;
+    if (error instanceof BitcoinError && error.message === 'InsufficientFunds') {
+      return { state: 'insufficient' };
+    }
+    return { state: 'invalid', reason: invalidReason(error) };
   }
+}
+
+function quoteOf(result: FeeQuoteResult): BitcoinTransactionFeeQuote | null {
+  return result.state === 'covered' ? result.quote : null;
 }
 
 /**
  * The fee options of a plain send, priced over its spendable coins at the
- * network's low, standard and high rates.
+ * network's low, standard and high rates. `error` says why the send cannot be
+ * priced at all (then `quotes` is null).
  */
 export function usePlainSendFeeQuotes(args: FeeQuoteArgs): {
   quotes: PlainSendFeeQuotes | null;
+  error: string | null;
   isLoading: boolean;
 } {
   const { data: rates, isLoading } = useBitcoinFeeRates();
-  if (!rates) return { quotes: null, isLoading };
+  if (!rates) return { quotes: null, error: null, isLoading };
+  const low = feeQuoteOverCoins(rates.low.rate, args);
+  const standard = feeQuoteOverCoins(rates.standard.rate, args);
+  const high = feeQuoteOverCoins(rates.high.rate, args);
+  for (const result of [low, standard, high]) {
+    if (result.state === 'invalid') return { quotes: null, error: result.reason, isLoading };
+  }
   return {
-    quotes: {
-      low: feeQuoteOverCoins(rates.low.rate, args),
-      standard: feeQuoteOverCoins(rates.standard.rate, args),
-      high: feeQuoteOverCoins(rates.high.rate, args),
-    },
+    quotes: { low: quoteOf(low), standard: quoteOf(standard), high: quoteOf(high) },
+    error: null,
     isLoading,
   };
 }

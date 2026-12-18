@@ -47,7 +47,7 @@ export function RpcSendTransferContainer() {
   /* HACK -- Cat21: the coins the request may spend, and whether they cover it
      at every offered fee rate. */
   const sendCoins = usePlainSendCoins();
-  const { quotes } = usePlainSendFeeQuotes({
+  const { quotes, error: pricingError } = usePlainSendFeeQuotes({
     recipients,
     utxos: sendCoins.spendable,
     isSendingMax: false,
@@ -65,9 +65,17 @@ export function RpcSendTransferContainer() {
      coins fall short, naming the coins it keeps out, when the spendable ones do
      not cover it. */
   if (sendCoins.status !== 'ready')
-    return <PlainSendHeld coins={sendCoins} shortfall={false} onReject={closeWindow} />;
+    return <PlainSendHeld coins={sendCoins} hold={{ kind: 'coins' }} onReject={closeWindow} />;
+  if (pricingError != null)
+    return (
+      <PlainSendHeld
+        coins={sendCoins}
+        hold={{ kind: 'invalid', reason: pricingError }}
+        onReject={closeWindow}
+      />
+    );
   if (quotes != null && !coversEveryOption(quotes))
-    return <PlainSendHeld coins={sendCoins} shortfall onReject={closeWindow} />;
+    return <PlainSendHeld coins={sendCoins} hold={{ kind: 'shortfall' }} onReject={closeWindow} />;
   /* HACK -- Cat21: what the request can pay from is the spendable coins'
      total, not the balance, which counts the coins it keeps out. Upstream:
   const btcBalance = balance.btc;

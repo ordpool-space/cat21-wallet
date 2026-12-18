@@ -11,6 +11,9 @@ import { satToBtc } from '@leather.io/utils';
 import type { TransferRecipient } from '@shared/models/form.model';
 
 import { useOnMount } from '@app/common/hooks/use-on-mount';
+// HACK -- Cat21: the plain send's coins, for the line while they are checked.
+import { plainSendCta } from '@app/features/plain-send-coins/plain-send-coins.model';
+import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
 
 import { ErrorLabel } from '../error-label';
 import { BitcoinCustomFeeFiat } from './bitcoin-custom-fee-fiat';
@@ -47,6 +50,8 @@ export function BitcoinCustomFeeInput({
     isSendingMax,
     recipients,
   });
+  // HACK -- Cat21: what to say while the fee is not known (coins checked).
+  const coinsCta = plainSendCta(usePlainSendCoins());
   const [unknownError, setUnknownError] = useState(false);
   const [customInsufficientBalanceError, setCustomInsufficientBalanceError] = useState(false);
 
@@ -105,6 +110,10 @@ export function BitcoinCustomFeeInput({
           fiatFeeValue={feeValue.fiatFeeValue}
         />
       )}
+      {/* HACK -- Cat21: no number while the fee is not known; the coins' state instead. */}
+      {!hasError && feeValue == null && coinsCta.label ? (
+        <span data-testid="bitcoin-custom-fee-checking">{coinsCta.label}</span>
+      ) : null}
     </Stack>
   );
 }

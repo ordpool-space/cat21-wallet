@@ -99,6 +99,15 @@ describe(useDescriptorPsbtDetails.name, () => {
     mocks.useCurrentNetwork.mockReturnValue({ chain: { bitcoin: { mode: 'mainnet' } } });
   });
 
+  // HACK -- Cat21: the dialog names what sits on each input the wallet signs.
+  test('names the inputs the descriptor signs: the policy input, not a foreign one', () => {
+    const details = useDescriptorPsbtDetails(
+      buildPolicyPsbtHex({ foreignInputAmount: 5_000n }),
+      descriptor
+    );
+    expect(details?.signedInputIndexes).toEqual([0]);
+  });
+
   test('derives the policy address from the descriptor', () => {
     const details = useDescriptorPsbtDetails(buildPolicyPsbtHex(), descriptor);
     expect(details?.policyAddress).toBe(policyAddress);

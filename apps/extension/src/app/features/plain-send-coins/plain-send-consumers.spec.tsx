@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OwnedUtxo } from '@leather.io/models';
 import { createBtcBalance, createMoney } from '@leather.io/utils';
 
+import { BitcoinCustomFeeInput } from '@app/components/bitcoin-custom-fee/bitcoin-custom-fee-input';
 import { useBitcoinCustomFee } from '@app/components/bitcoin-custom-fee/hooks/use-bitcoin-custom-fee';
 import { useBitcoinFeesList } from '@app/components/bitcoin-fees-list/use-bitcoin-fees-list';
 import { BitcoinUtxosLoader } from '@app/components/loaders/bitcoin-utxos-loader';
@@ -32,6 +33,7 @@ import {
   taprootAddress,
 } from './plain-send-coins.fixtures';
 import { coinOutpoint, plainSendCta } from './plain-send-coins.model';
+import { usePlainSendFeeQuotes } from './plain-send-fees';
 import { usePlainSendCoins } from './use-plain-send-coins';
 
 /**
@@ -82,6 +84,7 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   maxSpendCoins: [] as unknown[][],
   mode: 'mainnet',
+  invalidRecipient: false,
 }));
 
 vi.mock('@leather.io/services', () => ({
@@ -113,6 +116,8 @@ vi.mock('@leather.io/bitcoin', async () => {
   const { createMoney: money } = await import('@leather.io/utils');
   class BitcoinError extends Error {}
   function select({ utxos }: { utxos: unknown[] }) {
+    // The real selection validates the recipient first (`InvalidAddress`).
+    if (mocks.invalidRecipient) throw new BitcoinError('InvalidAddress');
     mocks.selected.push([...utxos]);
     return { fee: money(141, 'BTC'), size: 141, inputs: utxos, outputs: [] };
   }
@@ -210,6 +215,7 @@ beforeEach(() => {
   mocks.maxSpendCoins.length = 0;
   mocks.navigate.mockReset();
   mocks.mode = 'mainnet';
+  mocks.invalidRecipient = false;
 });
 afterEach(cleanup);
 
@@ -305,7 +311,9 @@ describe('plain-send consumers never select a kept-out coin', () => {
     const { result } = renderHook(() => useBitcoinCustomFee({ isSendingMax: false, recipients }), {
       wrapper,
     });
-    await waitFor(() => expect(result.current(2).fee).toBe(141));
+    // While the coins are checked the fee is not known: null, never 0.
+    expect(result.current(2)).toBeNull();
+    await waitFor(() => expect(result.current(2)?.fee).toBe(141));
     expectOnlyCleanPaymentSelected();
   });
 
@@ -355,5 +363,37 @@ describe('a network without content indexes', () => {
     expect(screen.getByTestId(SendCryptoAssetSelectors.PlainSendNotCheckable).textContent).toBe(
       plainSendCopy.notCheckable
     );
+  });
+});
+
+describe('a send that cannot be priced', () => {
+  it('answers with why, during render, and never throws (a recipient that is not an address)', () => {
+    mocks.invalidRecipient = true;
+    const { result } = renderHook(
+      () => usePlainSendFeeQuotes({ recipients, utxos: [cleanPayment], isSendingMax: false }),
+      { wrapper }
+    );
+    expect(result.current.quotes).toBeNull();
+    expect(result.current.error).toBe('The recipient address is not a valid bitcoin address.');
+  });
+});
+
+describe('the custom fee field while coins are checked', () => {
+  it('says "Checking your coins…" and shows no number', () => {
+    render(
+      <Formik initialValues={{ feeRate: '2' }} onSubmit={() => undefined}>
+        <BitcoinCustomFeeInput
+          isSendingMax={false}
+          recipients={recipients}
+          hasInsufficientBalanceError={false}
+          customFeeInitialValue="2"
+        />
+      </Formik>,
+      { wrapper }
+    );
+    expect(screen.getByTestId('bitcoin-custom-fee-checking').textContent).toBe(
+      'Checking your coins…'
+    );
+    expect(screen.queryByText(/BTC/u)).toBeNull();
   });
 });

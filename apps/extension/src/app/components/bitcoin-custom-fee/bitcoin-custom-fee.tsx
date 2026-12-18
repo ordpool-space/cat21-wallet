@@ -50,7 +50,12 @@ export function BitcoinCustomFee({
   const onChooseCustomBtcFee = useCallback(
     async ({ feeRate }: { feeRate: string }) => {
       onSetSelectedFeeType(null);
+      /* HACK -- Cat21: no fee is chosen while it is not known. Upstream:
       const { fee: feeValue } = getCustomFeeValues(Number(feeRate));
+      */
+      const feeValues = getCustomFeeValues(Number(feeRate));
+      if (feeValues == null) return;
+      const feeValue = feeValues.fee;
       const isValid = onValidateBitcoinSpend(feeValue);
       if (!isValid) return;
       await onChooseFee({ feeRate: Number(feeRate), feeValue, time: '', isCustomFee: true });

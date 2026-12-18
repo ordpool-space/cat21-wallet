@@ -35,6 +35,7 @@ const details: DescriptorPsbtDetails = {
   amountLeavingPolicy: createMoney(15_000, 'BTC'),
   fee: createMoney(2_000, 'BTC'),
   hasDisallowedSighash: false,
+  signedInputIndexes: [0],
 };
 
 describe(PsbtDescriptorPolicy.name, () => {

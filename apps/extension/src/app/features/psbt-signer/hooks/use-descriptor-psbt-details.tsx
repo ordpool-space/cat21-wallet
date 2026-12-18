@@ -29,6 +29,8 @@ export interface DescriptorPsbtDetails {
   amountLeavingPolicy: Money;
   fee: Money;
   hasDisallowedSighash: boolean;
+  // HACK -- Cat21: the inputs the descriptor signs (the policy's), for the dialog's per-input names.
+  signedInputIndexes: number[];
 }
 
 // Derives an honest, descriptor-aware view of the PSBT: the policy (P2WSH)
@@ -80,6 +82,8 @@ export function useDescriptorPsbtDetails(
         amountLeavingPolicy: createMoney(Math.max(0, policyInputTotal - changeTotal), 'BTC'),
         fee: createMoney(Math.max(0, allInputsTotal - allOutputsTotal), 'BTC'),
         hasDisallowedSighash,
+        // HACK -- Cat21: the inputs the descriptor signs.
+        signedInputIndexes: matchedIndexes,
       };
     } catch {
       return null;

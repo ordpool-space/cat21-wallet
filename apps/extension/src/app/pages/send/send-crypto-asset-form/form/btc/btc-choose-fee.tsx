@@ -11,6 +11,8 @@ import { BitcoinSendFormValues } from '@shared/models/form.model';
 import { useLocationStateWithCache } from '@app/common/hooks/use-location-state';
 import { BitcoinFeesList } from '@app/components/bitcoin-fees-list/bitcoin-fees-list';
 import { useBitcoinFeesList } from '@app/components/bitcoin-fees-list/use-bitcoin-fees-list';
+// HACK -- Cat21: why the send cannot be priced.
+import { FormError } from '@app/components/form-error';
 import { Content, Page } from '@app/components/layout';
 import { BitcoinChooseFee } from '@app/features/bitcoin-choose-fee/bitcoin-choose-fee';
 import { useValidateBitcoinSpend } from '@app/features/bitcoin-choose-fee/hooks/use-validate-bitcoin-spend';
@@ -42,7 +44,14 @@ export function BtcChooseFee() {
   const { amountAsMoney, previewTransaction } = useBtcChooseFee();
   const account = useAccountRequest();
 
+  /* HACK -- Cat21: with why the send cannot be priced, shown above the fees. Upstream:
   const { feesList, isLoading } = useBitcoinFeesList({
+  */
+  const {
+    feesList,
+    isLoading,
+    error: pricingError,
+  } = useBitcoinFeesList({
     account,
     amount: amountAsMoney,
     isSendingMax,
@@ -70,6 +79,8 @@ export function BtcChooseFee() {
       <PageHeader title="Send" />
       <Content>
         <Page>
+          {/* HACK -- Cat21: a send that cannot be priced says why. */}
+          {pricingError ? <FormError text={pricingError} /> : null}
           <BitcoinChooseFee
             amount={amountAsMoney}
             defaultToCustomFee={!feesList.length}

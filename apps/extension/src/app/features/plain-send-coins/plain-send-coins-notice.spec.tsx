@@ -111,7 +111,7 @@ describe('a plain send held while its coins are not settled', () => {
     const client = new QueryClient();
     render(
       <QueryClientProvider client={client}>
-        <PlainSendHeld coins={coins} shortfall={false} onReject={onReject} />
+        <PlainSendHeld coins={coins} hold={{ kind: 'coins' }} onReject={onReject} />
       </QueryClientProvider>
     );
   }

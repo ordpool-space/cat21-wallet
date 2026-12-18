@@ -25,6 +25,8 @@ const INSCRIBED = 'a'.repeat(64);
 const PLAIN = 'b'.repeat(64);
 const FAILED = 'c'.repeat(64);
 const NOT_SIGNED = 'd'.repeat(64);
+const WSH_POLICY = 'e'.repeat(64);
+const OWN_UNSIGNED = 'f'.repeat(64);
 
 const mocks = vi.hoisted(() => ({
   broadcast: false,
@@ -74,13 +76,31 @@ vi.mock('@app/features/psbt-signer/hooks/use-psbt-details', () => ({
       },
       // The wallet signs it, but the PSBT names no outpoint for it.
       { address: 'bc1q-payment', isMutable: false, toSign: true, txid: '', value: 1 },
+      // Signed through the wsh descriptor: the signer does not mark it (position 5).
+      {
+        address: 'bc1q-wsh-policy',
+        index: 0,
+        isMutable: false,
+        toSign: false,
+        txid: WSH_POLICY,
+        value: 1,
+      },
+      // On the wallet's own ordinals address, not signed by this request.
+      {
+        address: 'bc1p-ordinals',
+        index: 3,
+        isMutable: false,
+        toSign: false,
+        txid: OWN_UNSIGNED,
+        value: 1,
+      },
     ],
     psbtOutputs: [],
     shouldDefaultToAdvancedView: false,
   }),
 }));
 vi.mock('@app/features/psbt-signer/hooks/use-descriptor-psbt-details', () => ({
-  useDescriptorPsbtDetails: () => undefined,
+  useDescriptorPsbtDetails: () => ({ hasDisallowedSighash: false, signedInputIndexes: [5] }),
 }));
 vi.mock('@leather.io/bitcoin', () => ({ getPsbtTxInputs: () => [], getPsbtTxOutputs: () => [] }));
 vi.mock('@leather.io/services', () => ({
@@ -136,6 +156,8 @@ beforeEach(() => {
   mocks.scans = new Map<string, unknown>([
     [`${INSCRIBED}:0`, inscribed],
     [`${PLAIN}:1`, cleanScan],
+    [`${WSH_POLICY}:0`, cleanScan],
+    [`${OWN_UNSIGNED}:3`, cleanScan],
   ]);
 });
 afterEach(cleanup);
@@ -172,6 +194,9 @@ describe.each([false, true])('the signPsbt dialog, broadcast: %s', broadcast => 
     expect(section.textContent).toContain(plainSendCopy.plain);
     // An input the site signs itself is not the wallet's to name.
     expect(section.textContent).not.toContain(NOT_SIGNED.slice(0, 8));
+    // The descriptor's input and the wallet's own unsigned input are named too.
+    expect(section.querySelector(`[title="${WSH_POLICY}:0"]`)).not.toBeNull();
+    expect(section.querySelector(`[title="${OWN_UNSIGNED}:3"]`)).not.toBeNull();
     // Naming never blocks: Confirm stays live.
     expect(screen.getByTestId('sign-psbt-confirm-button').hasAttribute('disabled')).toBe(false);
   });
@@ -192,7 +217,7 @@ describe.each([false, true])('the signPsbt dialog, broadcast: %s', broadcast => 
     renderPage();
     expect(
       screen.getAllByTestId(SendCryptoAssetSelectors.PsbtSignedInputNotCheckable)
-    ).toHaveLength(3);
+    ).toHaveLength(5);
     // The input without an outpoint stays "Content unknown" there too.
     expect(screen.getAllByTestId(SendCryptoAssetSelectors.PsbtSignedInputUnknown)).toHaveLength(1);
   });

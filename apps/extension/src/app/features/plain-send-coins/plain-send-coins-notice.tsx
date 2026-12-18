@@ -6,6 +6,7 @@ import { getBitcoinExplorerLink } from '@leather.io/features';
 import { getOrdpoolOrdBasePath } from '@leather.io/services';
 import { Button } from '@leather.io/ui';
 
+import { FormError } from '@app/components/form-error';
 import { TransactionError } from '@app/components/rpc-transaction-request/transaction-error';
 import { Cat21CoinContentLine } from '@app/features/cat21-confirmation/cat21-coin-content-line';
 import { useRuneEtchingTxids } from '@app/features/cat21-confirmation/cat21-funding-notice';
@@ -118,10 +119,18 @@ export function PlainSendCoinsNotice({ coins }: PlainSendCoinsNoticeProps) {
   );
 }
 
+/**
+ * Why a plain send is held: its coins are not settled, the spendable coins
+ * fall short, or the send cannot be priced at all (`reason` says why).
+ */
+type PlainSendHold =
+  | { kind: 'coins' }
+  | { kind: 'shortfall' }
+  | { kind: 'invalid'; reason: string };
+
 interface PlainSendHeldProps {
   coins: PlainSendCoinsView;
-  /** The spendable coins do not cover the send at every offered fee rate. */
-  shortfall: boolean;
+  hold: PlainSendHold;
   /** A site's request is answered with a rejection; a wallet screen has none (`null`). */
   onReject: (() => void) | null;
 }
@@ -132,17 +141,19 @@ interface PlainSendHeldProps {
  * "Available balance insufficient"). It says why, and the kept-out line says
  * which coins do not count. A site's request can be rejected here.
  */
-export function PlainSendHeld({ coins, shortfall, onReject }: PlainSendHeldProps) {
+export function PlainSendHeld({ coins, hold, onReject }: PlainSendHeldProps) {
   const cta = plainSendCta(coins);
   return (
     <Stack gap="space.04" p="space.05" width="100%">
-      {shortfall ? (
+      {hold.kind === 'shortfall' ? (
         <TransactionError isInsufficientBalance isLoading={false} />
-      ) : (
+      ) : null}
+      {hold.kind === 'invalid' ? <FormError text={hold.reason} /> : null}
+      {hold.kind === 'coins' ? (
         <styled.p textStyle="body.02" data-testid={SendCryptoAssetSelectors.PlainSendChecking}>
           {cta.label ?? plainSendCopy.coinsUnknown}
         </styled.p>
-      )}
+      ) : null}
       <PlainSendCoinsNotice coins={coins} />
       <HStack gap="space.03">
         {onReject ? (
