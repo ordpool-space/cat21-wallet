@@ -1555,8 +1555,18 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     );
     // Only a person in the popup confirms what leaves with a transfer's or an
     // accept's coin; an agent's request is read under the strict rule.
-    expect(src).toMatch(
-      /const confirmable =\s*transport === 'popup' && \(declared\?\.kind === 'transfer' \|\| declared\?\.kind === 'accept_bid'\);/
+    expect(src).toContain('const confirmable = consentConfirmable(declared);');
+    // The confirmation reaches the service only from this dialog's click
+    // path: no other caller passes one (the agent call, the dispatcher).
+    const agentCall = read(join(EXTENSION_ROOT, 'src/background/cat21/background-agent-call.ts'));
+    expect(agentCall).toContain("return service.transfer(declared.intent, 'mcp-nmh');");
+    expect(agentCall).toContain("return service.acceptBid(declared.intent, 'mcp-nmh');");
+    const dispatcher = read(join(EXTENSION_ROOT, 'src/background/cat21/cat21-dispatcher.ts'));
+    expect(dispatcher).toContain(
+      'result = await this.service.transfer(msg.intent as Cat21TransferIntent, transport);'
+    );
+    expect(dispatcher).toContain(
+      'result = await this.service.acceptBid(msg.intent as Cat21AcceptBidIntent, transport);'
     );
     const hook = read(join(EXTENSION_ROOT, 'src/app/pages/cat21-confirm/use-cat21-cat-unit.ts'));
     expect(hook).toMatch(
@@ -1581,7 +1591,9 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(src).toMatch(
       /<Cat21AssetConsent\s+request=\{assetConsentRequest\}\s+consents=\{assetConsents\}\s+onChange=\{setAssetConsents\}/
     );
-    expect(src).toMatch(/catUnitView\.kind === 'confirm' && assetConsentRequest \? \(/);
+    expect(src).toMatch(
+      /consentBoxShown\(catUnitView, assetConsentRequest\) && assetConsentRequest \? \(/
+    );
     // Only a ticked request's token reaches the service.
     expect(src).toMatch(
       /const confirmedConsents =\s*assetConsentRequest && consentGiven\(assetConsentRequest, assetConsents\)\s*\? \[\{ token: assetConsentRequest\.token \}\]\s*: \[\];/

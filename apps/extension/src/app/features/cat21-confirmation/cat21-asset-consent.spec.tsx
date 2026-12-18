@@ -191,6 +191,33 @@ describe('the asset consent checkbox (transfer confirm and accept bid)', () => {
   });
 });
 
+describe('either source of a request holds the CTA', () => {
+  it('the coin’s read needs a confirmation and no request is known: CTA held, no box', async () => {
+    const state = await readConfirmableCatUnit(portOf(inscriptionElsewhere), OUTPOINT, null);
+    render(
+      <ConsentDialog intent={transferIntent} state={state} request={null} onApprove={vi.fn()} />
+    );
+    expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
+  it('the coin’s read says it moves, yet the preview has a request: box shown, CTA held until ticked', async () => {
+    // The two reads can differ (another answer between them); the request
+    // still has to be confirmed before anything is signed.
+    const state = await readConfirmableCatUnit(portOf(onlyTheCat), OUTPOINT, null);
+    expect(state).toMatchObject({ status: 'movable' });
+    const request = transferRequest();
+    render(
+      <ConsentDialog intent={transferIntent} state={state} request={request} onApprove={vi.fn()} />
+    );
+    expect(statements()).toEqual(request.statements);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    expect(isBefore(box(), approve())).toBe(true);
+    fireEvent.click(box());
+    expect(approve().hasAttribute('disabled')).toBe(false);
+  });
+});
+
 describe('transfer confirm', () => {
   it('a cat coin with nothing beyond the cat’s sat needs no confirmation', async () => {
     const state = await readConfirmableCatUnit(portOf(onlyTheCat), OUTPOINT, null);

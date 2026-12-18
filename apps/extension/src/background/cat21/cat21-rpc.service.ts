@@ -540,9 +540,9 @@ export class Cat21RpcService {
     selectedFundingUtxo?: FundingPinCoin | null,
     /**
      * The person's confirmations of what leaves with the cat coin beyond the
-     * cat's sat (`AssetConsentRequest` tokens). Only the popup's manual
-     * dialog gives them; any other transport or mode with confirmations is
-     * denied before anything is built.
+     * cat's sat (`AssetConsentRequest` tokens). Only the manual confirm
+     * dialog's click gives them; in autonomous mode they are denied before
+     * anything is built.
      */
     assetConsents: readonly AssetConsent[] = []
   ): Promise<Cat21RpcResult> {
@@ -567,7 +567,7 @@ export class Cat21RpcService {
     });
     if ('result' in opened) return opened.result;
     const { mode, accountCtx } = opened;
-    const consentDenial = consentsNotAllowed(assetConsents, transport, mode);
+    const consentDenial = consentsNotAllowed(assetConsents, mode);
     if (consentDenial) return consentDenial;
 
     const paymentPublicKey = accountCtx.paymentPublicKey;
@@ -769,14 +769,10 @@ export class Cat21RpcService {
     /**
      * The seller's confirmations of what leaves with the coin beyond the
      * names (runes, items not named, content that could not be checked).
-     * Only the popup's manual dialog gives them.
+     * Only the manual confirm dialog's click gives them.
      */
     assetConsents: readonly AssetConsent[] = []
   ): Promise<Cat21RpcResult> {
-    // Confirmations from any other transport than the popup: refused before the coin is read.
-    const notFromThePopup =
-      transport === 'popup' ? null : consentsNotAllowed(assetConsents, transport, 'manual');
-    if (notFromThePopup) return notFromThePopup;
     // Gate, then validate the bid, then the policy: the allowlist checks the
     // buyers, and only the validated PSBT names them (`buyerAddresses`).
     const gated = this.gatePipeline({ kind: 'accept_bid', intent });
@@ -846,7 +842,7 @@ export class Cat21RpcService {
     });
     if ('result' in opened) return opened.result;
     const { mode } = opened;
-    const consentDenial = consentsNotAllowed(assetConsents, transport, mode);
+    const consentDenial = consentsNotAllowed(assetConsents, mode);
     if (consentDenial) return consentDenial;
 
     // Accepting a bid is a RECEIVE: the seller gives up the cat and the
@@ -1439,17 +1435,17 @@ function bundleUnknownDetail(bundle: {
 }
 
 /**
- * Confirmations of what leaves with a coin come from a person in the popup's
- * manual dialog only: an agent (autonomous, or a request over the native
- * host) never confirms. Null when `assetConsents` may be used.
+ * Confirmations of what leaves with a coin come from a person's click in the
+ * manual confirm dialog (the confirm route passes them), whichever transport
+ * delivered the request; an autonomous call never confirms, and no intent
+ * carries them (`INTENT_FIELDS`). Null when `assetConsents` may be used.
  */
 function consentsNotAllowed(
   assetConsents: readonly AssetConsent[],
-  transport: Cat21Transport,
   mode: 'manual' | 'autonomous'
 ): Cat21RpcResult | null {
   if (assetConsents.length === 0) return null;
-  if (transport === 'popup' && mode === 'manual') return null;
+  if (mode === 'manual') return null;
   return denied(
     'intent-invariant-violated',
     'asset-consent-not-allowed: only a person in the wallet confirms what leaves with a coin'

@@ -12,6 +12,7 @@ import { Cat21CatUnitNotice } from '@app/features/cat21-confirmation/cat21-cat-u
 import {
   type CatUnitState,
   catUnitHoldsApprove,
+  consentBoxShown,
   consentHoldsApprove,
   describeCatUnit,
   refusedAcceptLabel,
@@ -52,7 +53,7 @@ export function ConsentDialog({ intent, state, request, onApprove }: ConsentDial
           <Cat21CatUnitNotice
             view={view}
             consent={
-              view.kind === 'confirm' && request ? (
+              consentBoxShown(view, request) && request ? (
                 <Cat21AssetConsent request={request} consents={consents} onChange={setConsents} />
               ) : undefined
             }

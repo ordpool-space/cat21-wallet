@@ -191,17 +191,31 @@ export async function readConfirmableCatUnit(
 }
 
 /**
- * Whether a confirmation still holds the CTA: the coin needs one, and its
- * request is not known yet or not confirmed by `consents`. A coin that needs
- * none never holds it here.
+ * Whether a confirmation still holds the CTA. Either source asks for one:
+ * the coin's read (`needs-consent`) or a request (the transfer's preview or
+ * the accept's own read). It holds until that request is known and its box
+ * ticked (`consents` carries its token).
  */
 export function consentHoldsApprove(
   state: CatUnitState,
   request: AssetConsentRequest | null,
   consents: readonly AssetConsent[]
 ): boolean {
-  if (state.status !== 'needs-consent') return false;
+  if (state.status !== 'needs-consent' && request == null) return false;
   return request == null || !consentGiven(request, consents);
+}
+
+/**
+ * Whether the coin's notice shows the confirmation box: a request is there
+ * and the coin is neither still being read nor refused outright (a refusal no
+ * confirmation lifts stands alone).
+ */
+export function consentBoxShown(
+  view: CatUnitView | null,
+  request: AssetConsentRequest | null
+): boolean {
+  if (request == null || view == null) return false;
+  return view.kind === 'confirm' || view.kind === 'moves';
 }
 
 /** Approve waits while the coin is read and stays held when the SDK refuses it. */

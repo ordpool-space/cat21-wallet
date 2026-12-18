@@ -1123,17 +1123,31 @@ describe('Cat21RpcService.transfer', () => {
       expect(deps.signSilently).not.toHaveBeenCalled();
     });
 
-    it('denies a confirmation over the native host before anything is built', async () => {
+    it('signs a manual request over the native host with the person’s confirmation from the dialog', async () => {
+      // The request came over the native host; the person ticked the box in
+      // the popup's confirm dialog, which passes the token. Manual mode signs
+      // with confirmation, never silently.
       deps = inscriptionElsewhereDeps();
       service = new Cat21RpcService(deps);
       const { request, coin } = await previewed(deps);
       const result = await service.transfer(makeTransferIntent(), 'mcp-nmh', coin, [
         { token: request.token },
       ]);
-      expect(result).toMatchObject({
-        ok: false,
-        value: { reason: 'intent-invariant-violated' },
-      });
+      expect(result).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
+      expect(deps.signWithConfirmation).toHaveBeenCalled();
+      expect(deps.signSilently).not.toHaveBeenCalled();
+    });
+
+    it('denies a confirmation in autonomous mode over the native host before anything is built', async () => {
+      deps = inscriptionElsewhereDeps();
+      service = new Cat21RpcService(deps);
+      const { request, coin } = await previewed(deps);
+      const result = await service.transfer(
+        makeTransferIntent({ mode: 'autonomous' }),
+        'mcp-nmh',
+        coin,
+        [{ token: request.token }]
+      );
       expect(result.ok ? '' : result.value.detail).toMatch(/^asset-consent-not-allowed/);
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
       expect(deps.signSilently).not.toHaveBeenCalled();
@@ -2463,19 +2477,68 @@ describe('Cat21RpcService.acceptBid', () => {
       expect(deps.signWithConfirmation).toHaveBeenCalled();
     });
 
-    it('denies a confirmation over the native host before reading the coin', async () => {
+    it('signs a manual accept that came over the native host with the seller’s confirmation from the dialog', async () => {
+      deps = runesDeps();
+      service = new Cat21RpcService(deps);
+      const intent = makeAcceptBidIntent({ mode: 'manual' });
+      const request = await service.acceptBidConsentRequest(intent);
+      if (!request) throw new Error('expected a request');
+      const result = await service.acceptBid(intent, 'mcp-nmh', [{ token: request.token }]);
+      expect(result).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
+      expect(deps.signWithConfirmation).toHaveBeenCalled();
+      expect(deps.signSilently).not.toHaveBeenCalled();
+    });
+
+    it('denies a confirmation on an autonomous accept before signing', async () => {
       deps = runesDeps();
       service = new Cat21RpcService(deps);
       const request = await service.acceptBidConsentRequest(makeAcceptBidIntent());
       if (!request) throw new Error('expected a request');
-      vi.mocked(deps.catUtxoContent.inspectCatUtxo).mockClear();
-      const result = await service.acceptBid(makeAcceptBidIntent(), 'mcp-nmh', [
-        { token: request.token },
-      ]);
-      expect(result.ok ? '' : result.value.detail).toMatch(/^asset-consent-not-allowed/);
-      expect(deps.catUtxoContent.inspectCatUtxo).not.toHaveBeenCalled();
+      const result = await service.acceptBid(
+        makeAcceptBidIntent({ mode: 'autonomous' }),
+        'mcp-nmh',
+        [{ token: request.token }]
+      );
+      expect(result.ok).toBe(false);
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
       expect(deps.signSilently).not.toHaveBeenCalled();
+    });
+
+    it('builds the request from a fresh read of the coin, never from the request’s payload', async () => {
+      // Each request reads the coin again: a rune that turns up between two
+      // dialogs is in the second request's statements.
+      let runes = false;
+      deps = makeAcceptDeps({
+        catUtxoContent: {
+          inspectCatUtxo: vi.fn((outpoint: string) =>
+            Promise.resolve(
+              runes
+                ? {
+                    ...catAt(outpoint),
+                    runeNames: ['UNCOMMON•GOODS'],
+                    runeBalances: {
+                      'UNCOMMON•GOODS': { amount: '2500', divisibility: 0, symbol: null },
+                    },
+                  }
+                : catAt(outpoint)
+            )
+          ),
+        },
+      });
+      service = new Cat21RpcService(deps);
+      expect(await service.acceptBidConsentRequest(makeAcceptBidIntent())).toBeNull();
+      runes = true;
+      expect((await service.acceptBidConsentRequest(makeAcceptBidIntent()))?.statements).toEqual([
+        expect.stringMatching(/UNCOMMON•GOODS .*goes to the buyer\.$/u),
+      ]);
+      // A payload carrying its own confirmations or statements is no intent:
+      // the gate refuses it, so no request is built from it.
+      const payload = {
+        ...makeAcceptBidIntent(),
+        assetConsents: [{ token: 'ab'.repeat(32) }],
+        statements: ['I know that nothing leaves.'],
+      };
+      expect(await service.acceptBidConsentRequest(payload)).toBeNull();
     });
 
     it('has no request for a refusal no confirmation lifts (an item away from the first sat)', async () => {

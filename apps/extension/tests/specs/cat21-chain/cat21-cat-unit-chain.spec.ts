@@ -194,7 +194,7 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     await waitForCatsAtOutput(transferTxid, 0, [catId, bonusCatId, transferTxid]);
   });
 
-  test('refuses an accept that names only the cat on a coin with its bonus cat, naming the bonus cat', async ({
+  test('an accept that names only the cat on a coin with its bonus cat holds Approve on the seller’s unticked confirmation', async ({
     context,
     page,
     extensionId,
@@ -208,7 +208,8 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     const deal = await bidOnCatWithBonusCat(page, extensionId);
 
     // ord's offer accept: everything on the seller's coin is named. Naming the
-    // cat alone leaves its bonus cat unnamed, so the accept is refused.
+    // cat alone leaves its bonus cat unnamed: in the manual dialog the seller
+    // may confirm it, and until then Approve is held and nothing goes out.
     const requestId = 'e2e-accept-bonus-cat-unnamed';
     await stashCat21Request(page, requestId, {
       bidPsbt: deal.bidPsbtBase64,
@@ -223,14 +224,15 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
       `chrome-extension://${extensionId}/index.html#/cat21-accept-bid-confirm?cat21RequestId=${requestId}`
     );
 
-    // The dialog applies the rule execute applies, so the refusal shows before
-    // the click: the sentence names the bonus cat, the coin's items are listed,
-    // and Approve stays disabled.
-    const refused = page.getByTestId('cat21-cat-unit-refused');
-    await expect(refused).toContainText(
+    // The dialog applies the rule execute applies, so the sentence shows before
+    // the click: it names the bonus cat, the coin's items are listed, the box
+    // is unticked and Approve stays disabled.
+    const notice = page.getByTestId('cat21-cat-unit-confirm');
+    await expect(notice).toContainText(
       `This coin also carries Cat #${deal.bonusCatNumber}, which is not named. Moving it would move it too.`
     );
-    const items = refused.getByTestId('cat21-cat-unit-item');
+    await expect(page.getByTestId('cat21-asset-consent-checkbox')).not.toBeChecked();
+    const items = notice.getByTestId('cat21-cat-unit-item');
     await expect(items).toHaveCount(2);
     expect((await items.allTextContents()).slice().sort()).toEqual(
       [`Cat #${deal.catNumber}`, `Cat #${deal.bonusCatNumber}`].sort()
@@ -253,24 +255,19 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     await switchToRegtestNetwork(page, extensionId);
     const deal = await bidOnCatWithBonusCat(page, extensionId);
 
-    // The same bid naming only the cat, opened in the wallet's own dialog
-    // (transport popup): the unnamed bonus cat leaves only with the seller's
-    // confirmation, which an agent's request never gives.
+    // The same bid naming only the cat, a manual request over the native host
+    // (the agent's real flow): the unnamed bonus cat leaves only with the
+    // seller's own tick in the popup dialog; the request carries none.
     const requestId = 'e2e-accept-bonus-cat-confirmed';
-    await stashCat21Request(
-      page,
-      requestId,
-      {
-        bidPsbt: deal.bidPsbtBase64,
-        expectedCatId: deal.catId,
-        expectedCatIds: [deal.catId],
-        expectedInscriptionIds: [],
-        expectedPriceSats: PRICE_SATS,
-        expectedSellerUtxo: { txid: deal.moveTxid, vout: 0 },
-        mode: 'manual',
-      },
-      'popup'
-    );
+    await stashCat21Request(page, requestId, {
+      bidPsbt: deal.bidPsbtBase64,
+      expectedCatId: deal.catId,
+      expectedCatIds: [deal.catId],
+      expectedInscriptionIds: [],
+      expectedPriceSats: PRICE_SATS,
+      expectedSellerUtxo: { txid: deal.moveTxid, vout: 0 },
+      mode: 'manual',
+    });
     await page.goto(
       `chrome-extension://${extensionId}/index.html#/cat21-accept-bid-confirm?cat21RequestId=${requestId}`
     );

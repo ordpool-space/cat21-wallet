@@ -22,6 +22,7 @@ import { Cat21AssetConsent } from '@app/features/cat21-confirmation/cat21-asset-
 import { Cat21CatUnitNotice } from '@app/features/cat21-confirmation/cat21-cat-unit-notice';
 import {
   catUnitHoldsApprove,
+  consentBoxShown,
   consentHoldsApprove,
   describeCatUnit,
   refusedAcceptLabel,
@@ -74,6 +75,7 @@ import type { Cat21Intent, Cat21RpcBidSuccess, Cat21RpcResult } from '@backgroun
 import { usePublishToOrderbook } from '../cat21-create-ask/use-publish-to-orderbook';
 import { mayAutoConfirm } from './auto-confirm-gate';
 import { Cat21OrderbookPublishStatus } from './cat21-orderbook-publish-status';
+import { consentConfirmable } from './consent-confirmable';
 import { type DeclaredCat21Intent, declaredCat21Intent } from './declared-cat21-intent';
 import { extractCatIdHint } from './extract-cat-id-hint';
 import { tradeNamesFor } from './trade-names';
@@ -279,10 +281,11 @@ function Cat21ConfirmRoute() {
     () => tradeNamesFor(declared, transport, new Cat21RpcService(deps)),
     [declared, transport, deps]
   );
-  // A person may confirm what leaves with the coin of a transfer or of the
-  // seller's accept in the popup's own dialog; an agent's request never.
-  const confirmable =
-    transport === 'popup' && (declared?.kind === 'transfer' || declared?.kind === 'accept_bid');
+  // The person may confirm what leaves with the coin of a manual transfer or
+  // the seller's manual accept, whichever transport delivered it: the click
+  // in this dialog is the only source of the confirmation. An autonomous
+  // request never shows a box.
+  const confirmable = consentConfirmable(declared);
   const catUnit = useCat21CatUnit(declared, deps, catQueryLoading, tradeNames, confirmable);
   // The request to confirm: a transfer's from its preview (the simulated
   // transaction), an accept's from the bid's own outputs.
@@ -747,7 +750,7 @@ function Cat21ConfirmRoute() {
         <Cat21CatUnitNotice
           view={catUnitView}
           consent={
-            catUnitView.kind === 'confirm' && assetConsentRequest ? (
+            consentBoxShown(catUnitView, assetConsentRequest) && assetConsentRequest ? (
               <Cat21AssetConsent
                 request={assetConsentRequest}
                 consents={assetConsents}

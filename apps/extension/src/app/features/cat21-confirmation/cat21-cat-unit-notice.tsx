@@ -112,6 +112,7 @@ export function Cat21CatUnitNotice({ view, consent }: Cat21CatUnitNoticeProps) {
       {view.items.map(item => (
         <CatUnitItemLine key={item.label} item={item} />
       ))}
+      {consent}
     </Flex>
   );
 }
