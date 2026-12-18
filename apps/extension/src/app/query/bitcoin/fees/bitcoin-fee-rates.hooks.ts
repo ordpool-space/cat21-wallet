@@ -10,7 +10,17 @@ interface BitcoinFeeRatesData {
   low: { rate: number };
 }
 
+/* HACK -- Cat21: a screen that cannot offer a send yet (its balance or coin
+   set unread) asks the network for no fee rates. Upstream:
 export function useBitcoinFeeRates() {
+*/
+export function useBitcoinFeeRates({ enabled }: { enabled: boolean } = { enabled: true }) {
   const settings = useUserSettings();
+  /* HACK -- Cat21: the query takes `enabled`. Upstream:
   return useQuery<BitcoinFeeRatesData>(createBitcoinFeeRatesQueryConfig(settings));
+  */
+  return useQuery<BitcoinFeeRatesData>({
+    ...createBitcoinFeeRatesQueryConfig(settings),
+    enabled,
+  });
 }

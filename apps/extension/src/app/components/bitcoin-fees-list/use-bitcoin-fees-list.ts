@@ -87,6 +87,9 @@ export function useBitcoinFeesList({
     recipients: [{ address: recipient, amount }],
     utxos,
     isSendingMax: isSendingMax ?? false,
+    /* HACK -- Cat21: its screens price a send that is being made, so the
+       rates are wanted. */
+    enabled: true,
   });
 
   const feesList: FeesListItem[] = useMemo(() => {

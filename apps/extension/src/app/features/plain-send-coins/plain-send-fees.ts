@@ -18,6 +18,11 @@ interface FeeQuoteArgs {
   /** The plain send's spendable coins (`usePlainSendCoins().spendable`). */
   utxos: OwnedUtxo[];
   isSendingMax: boolean;
+  /**
+   * Whether the send can be offered yet. While it cannot (balance or coin set
+   * unread), no fee rates are asked for.
+   */
+  enabled: boolean;
 }
 
 /** One option priced: its quote, a shortfall, or why the send cannot be priced at all. */
@@ -85,7 +90,7 @@ export function usePlainSendFeeQuotes(args: FeeQuoteArgs): {
   error: string | null;
   isLoading: boolean;
 } {
-  const { data: rates, isLoading } = useBitcoinFeeRates();
+  const { data: rates, isLoading } = useBitcoinFeeRates({ enabled: args.enabled });
   if (!rates) return { quotes: null, error: null, isLoading };
   const low = feeQuoteOverCoins(rates.low.rate, args);
   const standard = feeQuoteOverCoins(rates.standard.rate, args);

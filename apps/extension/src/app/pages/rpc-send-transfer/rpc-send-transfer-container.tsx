@@ -51,6 +51,7 @@ export function RpcSendTransferContainer() {
     recipients,
     utxos: sendCoins.spendable,
     isSendingMax: false,
+    enabled: balance.state === 'known' && coinState.state === 'known',
   });
 
   /* HACK -- Cat21: a site's send request is shown only against a known

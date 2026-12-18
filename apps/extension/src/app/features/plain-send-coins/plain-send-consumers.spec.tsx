@@ -85,6 +85,7 @@ const mocks = vi.hoisted(() => ({
   maxSpendCoins: [] as unknown[][],
   mode: 'mainnet',
   invalidRecipient: false,
+  feeRatesEnabled: [] as unknown[],
 }));
 
 vi.mock('@leather.io/services', () => ({
@@ -129,10 +130,13 @@ vi.mock('@leather.io/bitcoin', async () => {
   };
 });
 vi.mock('@app/query/bitcoin/fees/bitcoin-fee-rates.hooks', () => ({
-  useBitcoinFeeRates: () => ({
-    data: { low: { rate: 1 }, standard: { rate: 2 }, high: { rate: 3 } },
-    isLoading: false,
-  }),
+  useBitcoinFeeRates: (options: { enabled: boolean }) => {
+    mocks.feeRatesEnabled.push(options.enabled);
+    return {
+      data: { low: { rate: 1 }, standard: { rate: 2 }, high: { rate: 3 } },
+      isLoading: false,
+    };
+  },
 }));
 vi.mock('@app/query/bitcoin/balance/btc-balance.hooks', async () => {
   const utils = await import('@leather.io/utils');
@@ -370,11 +374,31 @@ describe('a send that cannot be priced', () => {
   it('answers with why, during render, and never throws (a recipient that is not an address)', () => {
     mocks.invalidRecipient = true;
     const { result } = renderHook(
-      () => usePlainSendFeeQuotes({ recipients, utxos: [cleanPayment], isSendingMax: false }),
+      () =>
+        usePlainSendFeeQuotes({
+          recipients,
+          utxos: [cleanPayment],
+          isSendingMax: false,
+          enabled: true,
+        }),
       { wrapper }
     );
     expect(result.current.quotes).toBeNull();
     expect(result.current.error).toBe('The recipient address is not a valid bitcoin address.');
+  });
+});
+
+describe('fee rates for a send that cannot be offered yet', () => {
+  it('asks for no fee rates while the send is not enabled, and for them once it is', () => {
+    mocks.feeRatesEnabled.length = 0;
+    const { rerender } = renderHook(
+      ({ enabled }) =>
+        usePlainSendFeeQuotes({ recipients, utxos: [cleanPayment], isSendingMax: false, enabled }),
+      { wrapper, initialProps: { enabled: false } }
+    );
+    expect(mocks.feeRatesEnabled.at(-1)).toBe(false);
+    rerender({ enabled: true });
+    expect(mocks.feeRatesEnabled.at(-1)).toBe(true);
   });
 });
 
