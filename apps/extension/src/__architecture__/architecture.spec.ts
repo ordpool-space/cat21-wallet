@@ -1963,6 +1963,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
       'const landingRequestOpen = mintLandingHoldsApprove(mintLanding, assetConsents);'
     );
     expect(src).toContain('submitError={landingRequestOpen ? null : error}');
+    expect(src).toMatch(/!landingRequestOpen &&\s*tipHoldsApprove\(intent, costLineModel\) &&/);
   });
 });
 

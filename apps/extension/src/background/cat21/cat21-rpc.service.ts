@@ -26,6 +26,7 @@ import {
   type FundingBlockedErrorJson,
   type FundingPinContent,
   type FundingSelectionChangedErrorJson,
+  InscribeInputError,
   type InscriptionId,
   KnownOrdinalWalletType,
   type NamedCoinContent,
@@ -37,6 +38,7 @@ import {
   acceptConsentContext,
   assertCatUtxoConsented,
   assertSettleMatchesBid,
+  assetConsentFactsOf,
   bidCatBundle,
   catUtxoConsentRequest,
   // The SDK's createBid is the BUYER-side bid builder (cat21_place_bid),
@@ -1391,6 +1393,24 @@ function denied(
 }
 
 /**
+ * Denial for an inscribe refusal the SDK raised before signing (a mint's
+ * landing on the funding coin): its code and sentence in `detail`, and when a
+ * confirmation lifts it the dialog's requests as `consentFacts`, so an agent
+ * reports exactly what a person is asked.
+ */
+function deniedInscribeInput(err: InscribeInputError): Cat21RpcResult {
+  const consentFacts = assetConsentFactsOf(err);
+  return {
+    ok: false,
+    value: {
+      reason: 'intent-invariant-violated',
+      detail: `${err.code}: ${err.userMessage}`,
+      ...(consentFacts ? { consentFacts } : {}),
+    },
+  };
+}
+
+/**
  * Denial for a dropped pinned funding coin. Carries the SDK's structured
  * `FundingSelectionChangedError.toJSON()` (dropped pick + reason + the fresh
  * recommendation with every candidate), so the human re-confirms the new
@@ -1481,11 +1501,13 @@ function consentsNotAllowed(
  * reads in the dialog.
  */
 function deniedCatUtxoRefused(err: CatUtxoRefusedError): Cat21RpcResult {
+  const consentFacts = assetConsentFactsOf(err);
   return {
     ok: false,
     value: {
       reason: 'cat-utxo-refused',
       detail: err.userMessage,
+      ...(consentFacts ? { consentFacts } : {}),
       catUtxoRefused: {
         outpoint: err.outpoint,
         reason: err.reason,
@@ -1595,6 +1617,10 @@ function mapCoreError(err: unknown): Cat21RpcResult {
   // A cat UTXO ord would not move (something on another sat, runes, no cat,
   // unknown content): stopped before signing, with what was read on it.
   if (err instanceof CatUtxoRefusedError) return deniedCatUtxoRefused(err);
+  // A mint's landing (`funding-sat-unconfirmed`) or another inscribe refusal:
+  // stopped before signing, with the SDK's sentence, and for a refusal a
+  // confirmation lifts the request the dialog shows.
+  if (err instanceof InscribeInputError) return deniedInscribeInput(err);
   if (err instanceof SignError) return denied('broadcast-failed', `sign-failed: ${err.message}`);
   // A broadcast the node may have taken is not a failure an agent may repeat.
   if (err instanceof BroadcastOutcomeUnknownError)

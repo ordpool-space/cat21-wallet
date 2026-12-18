@@ -41,9 +41,9 @@ export function Cat21AssetConsent({ request, consents, onChange }: Cat21AssetCon
         gap="space.01"
         cursor="pointer"
       >
-        {request.statements.map(statement => (
+        {request.statements.map((statement, index) => (
           <styled.span
-            key={statement}
+            key={index}
             textStyle="body.02"
             overflowWrap="anywhere"
             data-testid="cat21-asset-consent-statement"

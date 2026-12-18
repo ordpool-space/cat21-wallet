@@ -45,9 +45,10 @@ import {
  * coin's first sat. The preview is the real one (`simulateFundingPreview` over
  * the SDK's `simulateMint`), so the information lines, the requests, their
  * statements and tokens and the refusal's sentence are the SDK's own; the
- * dialog is composed as the confirm route composes it (the funding notice,
- * then `Cat21MintLanding`, Approve held by `isApproveBlocked` and
- * `mintLandingHoldsApprove`).
+ * dialog's funding area is composed as the confirm route composes it (the
+ * funding notice for every kind but none, then `Cat21MintLanding`); its gate
+ * and its submit error repeat the route's lines, which the architecture spec
+ * pins on the route itself.
  */
 
 const { dummyPublicKey } = getDummyKeypair(btc.NETWORK);
@@ -91,14 +92,16 @@ const INSCRIPTION_ON_FIRST_SAT: CatUtxoAsset = {
 };
 
 /** The index's answer for the funding coin: `assets` placed as given. */
-function contentPort(assets: CatUtxoAsset[]): CatUtxoContentPort {
+function contentPort(assets: CatUtxoAsset[] | 'unreadable'): CatUtxoContentPort {
   return {
     inspectCatUtxo: () =>
-      Promise.resolve({ indexed: true, assets, runeNames: [], runeBalances: null }),
+      assets === 'unreadable'
+        ? Promise.reject(new Error('ord answered HTTP 503'))
+        : Promise.resolve({ indexed: true, assets, runeNames: [], runeBalances: null }),
   };
 }
 
-function previewDeps(assets: CatUtxoAsset[]) {
+function previewDeps(assets: CatUtxoAsset[] | 'unreadable') {
   return {
     getAccountContext: () => ({
       paymentAddress: PAYMENT_ADDR,
@@ -108,7 +111,7 @@ function previewDeps(assets: CatUtxoAsset[]) {
       network: 'mainnet',
     }),
     agentMode: { enabled: false },
-    evaluateAgentPolicy: () => ({ allowed: true as const }),
+    evaluateAgentPolicy: () => ({ allowed: true }),
     spendableUtxos: () => Promise.resolve([FUNDING]),
     classifyOutpoint: () => Promise.resolve(NAMED_INSCRIPTION),
     catUtxoContent: contentPort(assets),
@@ -128,7 +131,7 @@ function mintTo(recipient: string): Cat21MintIntent {
   return { recipient, feeRate: 5 };
 }
 
-async function preview(recipient: string, assets: CatUtxoAsset[]) {
+async function preview(recipient: string, assets: CatUtxoAsset[] | 'unreadable') {
   return simulateFundingPreview(mintTo(recipient), previewDeps(assets), null);
 }
 
@@ -156,7 +159,7 @@ function MintDialog({
       copy={makeCat21ConfirmationCopy(intent, null)}
       fundingNotice={
         <>
-          {model.kind === 'unavailable' ? (
+          {model.kind === 'none' ? null : (
             <Cat21FundingNotice
               model={model}
               context={{
@@ -166,7 +169,7 @@ function MintDialog({
               }}
               onChooseCoin={() => undefined}
             />
-          ) : null}
+          )}
           {landing ? (
             <Cat21MintLanding landing={landing} consents={consents} onChange={setConsents} />
           ) : null}
@@ -333,6 +336,52 @@ describe('the mint’s landing in the confirm dialog', () => {
     };
     view.rerender(<MintDialog intent={mintTo(OTHER_ADDR)} state={changed} />);
     expect(boxes()[0]).toHaveProperty('checked', false);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
+  it('a funding coin that could not be checked: one box, its statements as the SDK gives them', async () => {
+    // Every statement is read from the SDK's request, never written here.
+    const state = await preview(OTHER_ADDR, 'unreadable');
+    const landing = landingOrThrow(state);
+    expect(landing.requests).toHaveLength(1);
+    expect(landing.requests[0].unchecked).not.toBeNull();
+    render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
+    expect(boxes()).toHaveLength(1);
+    expect(
+      screen.getAllByTestId('cat21-asset-consent-statement').map(node => node.textContent)
+    ).toEqual(landing.requests[0].statements);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
+  it('a request that changes between the preview’s two runs holds Approve as a failed preview, with no sentence asking for a box', async () => {
+    // The first run is refused for one inscription; by the second, another
+    // sits on that sat, so the confirmation the second run carries is for a
+    // request no box shows.
+    const other: CatUtxoAsset = {
+      ...INSCRIPTION_ON_FIRST_SAT,
+      inscriptionId: normalizeInscriptionId(`${'cd'.repeat(32)}i0`),
+    };
+    let reads = 0;
+    const deps = {
+      ...previewDeps([INSCRIPTION_ON_FIRST_SAT]),
+      catUtxoContent: {
+        inspectCatUtxo: () => {
+          reads += 1;
+          return Promise.resolve({
+            indexed: true,
+            assets: [reads === 1 ? INSCRIPTION_ON_FIRST_SAT : other],
+            runeNames: [],
+            runeBalances: null,
+          });
+        },
+      },
+    };
+    const state = await simulateFundingPreview(mintTo(OTHER_ADDR), deps, null);
+    expect(state).toEqual({ status: 'error' });
+    render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
+    expect(screen.queryByTestId('cat21-mint-landing-message')).toBeNull();
+    expect(screen.queryByText(/Confirm it below/u)).toBeNull();
+    expect(boxes()).toHaveLength(0);
     expect(approve().hasAttribute('disabled')).toBe(true);
   });
 

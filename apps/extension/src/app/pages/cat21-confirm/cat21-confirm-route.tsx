@@ -711,6 +711,7 @@ function Cat21ConfirmRoute() {
     // A tipped mint whose preview is done but whose cost the line refused:
     // say why Approve waits (while the preview runs, its notice says so).
     if (
+      !landingRequestOpen &&
       tipHoldsApprove(intent, costLineModel) &&
       (fundingState.status === 'ready' || fundingState.status === 'asset-notice')
     ) {

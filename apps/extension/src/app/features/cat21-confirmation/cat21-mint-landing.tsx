@@ -48,9 +48,9 @@ export function Cat21MintLanding({ landing, consents, onChange }: Cat21MintLandi
     <Flex direction="column" gap="space.03">
       {landing.info.length > 0 ? (
         <Flex direction="column" gap="space.01" data-testid="cat21-mint-landing-info">
-          {landing.info.map(line => (
+          {landing.info.map((line, index) => (
             <styled.p
-              key={line}
+              key={index}
               textStyle="body.02"
               color="ink.text-subdued"
               overflowWrap="anywhere"

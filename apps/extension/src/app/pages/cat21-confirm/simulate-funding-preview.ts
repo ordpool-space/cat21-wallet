@@ -195,7 +195,12 @@ export async function simulateFundingPreview(
     // on it, a cat on the sat the new cat goes onto): the SDK's sentence, and
     // Approve held.
     if (err instanceof InscribeInputError && err.code === 'funding-sat-unconfirmed') {
-      return { status: 'landing-refused', message: err.userMessage };
+      // One that carries requests escaped the run under them (the coin set
+      // changed between the two runs): no box can stand for it, so it holds
+      // Approve as a failed preview, never with a sentence that asks for one.
+      return assetConsentFactsOf(err) == null
+        ? { status: 'landing-refused', message: err.userMessage }
+        : { status: 'error' };
     }
     throw err;
   }
