@@ -3160,14 +3160,20 @@ describe('Cat21RpcService.acceptBid', () => {
         ok: false,
         value: {
           reason: 'cat-utxo-refused',
-          catUtxoRefused: { reason: 'not-named', catIds: [BONUS_CAT_ID] },
+          // A named item that is not on the coin is reported first: no
+          // confirmation lifts it (the SDK's order of refusals).
+          catUtxoRefused: {
+            reason: 'not-on-input',
+            catIds: [],
+            inscriptionIds: [`${BONUS_CAT_ID}i0`],
+          },
         },
       });
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
       expect(deps.signSilently).not.toHaveBeenCalled();
     });
 
-    it('refuses a cat UTXO with an unnamed inscription on another sat, naming it, before signing', async () => {
+    it('refuses a cat UTXO with an inscription away from its first sat, naming it, before signing', async () => {
       deps = makeAcceptDeps({
         catUtxoContent: {
           inspectCatUtxo: vi.fn((outpoint: string) =>
@@ -3180,7 +3186,9 @@ describe('Cat21RpcService.acceptBid', () => {
       expect(result.ok).toBe(false);
       if (result.ok) return;
       expect(result.value.reason).toBe('cat-utxo-refused');
-      expect(result.value.catUtxoRefused?.reason).toBe('not-named');
+      // The inscription sits away from the coin's first sat: that refusal
+      // comes first, as no confirmation lifts it.
+      expect(result.value.catUtxoRefused?.reason).toBe('offset-not-zero');
       expect(result.value.catUtxoRefused?.inscriptionIds).toEqual([OTHER_SAT_INSCRIPTION_ID]);
       expect(result.value.catUtxoRefused?.assets.map(assetIdOf)).toEqual([
         VALID_CAT_ID,
@@ -3788,7 +3796,7 @@ describe('Cat21RpcService.buy', () => {
       expect(result.value.catUtxoAssets?.map(assetIdOf)).toEqual([VALID_CAT_ID, BONUS_CAT_ID]);
     });
 
-    it('refuses a cat UTXO with an unnamed inscription on another sat, naming it, before signing', async () => {
+    it('refuses a cat UTXO with an inscription away from its first sat, naming it, before signing', async () => {
       deps = makeDeps({
         catUtxoContent: {
           inspectCatUtxo: vi.fn((outpoint: string) =>
@@ -3801,7 +3809,9 @@ describe('Cat21RpcService.buy', () => {
       expect(result.ok).toBe(false);
       if (result.ok) return;
       expect(result.value.reason).toBe('cat-utxo-refused');
-      expect(result.value.catUtxoRefused?.reason).toBe('not-named');
+      // The inscription sits away from the coin's first sat: that refusal
+      // comes first, as no confirmation lifts it.
+      expect(result.value.catUtxoRefused?.reason).toBe('offset-not-zero');
       expect(result.value.catUtxoRefused?.inscriptionIds).toEqual([OTHER_SAT_INSCRIPTION_ID]);
       expect(result.value.catUtxoRefused?.assets.map(assetIdOf)).toEqual([
         VALID_CAT_ID,

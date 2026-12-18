@@ -22,6 +22,7 @@ import {
   coinOutpoint,
   planPlainSendCoins,
 } from '@app/features/plain-send-coins/plain-send-coins.model';
+import type { CoinScan } from '@app/features/plain-send-coins/plain-send-coins.types';
 
 import { BtcSendForm } from './btc-send-form';
 
@@ -322,12 +323,16 @@ describe('BtcSendForm', () => {
   async function renderOverScannedCoin(answers: OutputAnswers) {
     const keptCoin = coin('9', paymentAddress, 9_000);
     vi.stubGlobal('fetch', ordOutputFetch({ [coinOutpoint(keptCoin)]: answers }));
-    const classification = await classifyOutpointAt(coinOutpoint(keptCoin), mainnetIndexes);
+    // A rejected scan is a failed one, as the plain send's scan query has it.
+    const scan = await classifyOutpointAt(coinOutpoint(keptCoin), mainnetIndexes).then(
+      (classification): CoinScan => ({ state: 'scanned', classification }),
+      (error: unknown): CoinScan => ({ state: 'failed', reason: String(error) })
+    );
     const sendCoins = planPlainSendCoins({
       coinSet: 'known',
       coins: [keptCoin],
       contentCheck: 'checked',
-      scanOf: () => ({ state: 'scanned', classification }),
+      scanOf: () => scan,
     });
     balanceQuery.current = knownBalance;
     coinQuery.current = knownCoins;
@@ -335,6 +340,17 @@ describe('BtcSendForm', () => {
     renderPage();
     return sendCoins;
   }
+
+  it('keeps out a coin whose answers name no address, as content that could not be checked, before Continue', async () => {
+    const sendCoins = await renderOverScannedCoin(ordAnswers.withoutAddress);
+    expect(sendCoins.spendable).toEqual([]);
+    expect(sendCoins.keptOut.unknown).toHaveLength(1);
+    const heading = screen.getByTestId(SendCryptoAssetSelectors.PlainSendKeptOutHeading);
+    expect(heading.textContent).toBe('Kept out of this payment: its contents could not be checked');
+    expect(isBefore(heading, screen.getByTestId(SendCryptoAssetSelectors.PreviewSendTxBtn))).toBe(
+      true
+    );
+  });
 
   it('names each rare sat of a kept-out coin on its own line, linked to its sat, before Continue', async () => {
     const sendCoins = await renderOverScannedCoin(ordAnswers.twoRareSats);

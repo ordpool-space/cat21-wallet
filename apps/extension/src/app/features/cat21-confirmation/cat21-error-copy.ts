@@ -55,6 +55,8 @@ const GATE_COPY: Record<Cat21GateRejectReason, string> = {
   'unsupported-operation-kind': MALFORMED_REQUEST,
   'operation-kind-not-allowed':
     'Your agent settings do not allow this action. Turn it on in settings, then start again.',
+  'asset-consent-not-allowed':
+    'Only you can confirm that assets leave with an action, so it was not carried out. Open the wallet to confirm it yourself.',
   'recipient-not-a-bitcoin-address': NOT_AN_ADDRESS,
   'recipient-wrong-network': WRONG_NETWORK,
   'recipient-not-allowed': POLICY_COPY['counterparty-not-allowed'],

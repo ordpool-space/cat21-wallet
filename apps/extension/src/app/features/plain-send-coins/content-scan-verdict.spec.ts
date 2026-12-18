@@ -21,6 +21,7 @@ function classification(over: Partial<OrdClassification> = {}): OrdClassificatio
     indexed: true,
     clean: true,
     rarityChecked: true,
+    networkChecked: true,
     inscriptionIds: [],
     runes: null,
     catIds: [],
@@ -33,6 +34,22 @@ function classification(over: Partial<OrdClassification> = {}): OrdClassificatio
 }
 
 describe('contentScanVerdictOf, the rule of the port', () => {
+  it('never reads an unindexed output as clean, even when its classification says clean', () => {
+    // Defensive: a classification with {indexed:false, clean:true} (a lagging
+    // index whose empty answer looks clean) is no answer, so the port rejects
+    // it instead of passing it as clean.
+    expect(() => contentScanVerdictOf(classification({ indexed: false, clean: true }))).toThrow(
+      /has not indexed/
+    );
+  });
+
+  it('never reads a coin whose network was not checked as clean, even when it says clean', () => {
+    // An answer without an address cannot be placed on a network: unknown.
+    expect(() =>
+      contentScanVerdictOf(classification({ networkChecked: false, clean: true }))
+    ).toThrow(/gave no address/);
+  });
+
   it('rejects an unindexed output (ord "no answer" is not clean)', () => {
     // An empty answer from an index that has not caught up is no answer: the
     // rule rejects it instead of reading it as has-assets or clean.
