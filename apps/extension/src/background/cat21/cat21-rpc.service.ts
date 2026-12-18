@@ -1,6 +1,8 @@
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import {
+  type AssetConsent,
+  type AssetConsentRequest,
   type AssetSpendNotPermittedErrorJson,
   type BidCatBundleRefusalReason,
   type BidCreateSignPort,
@@ -13,6 +15,7 @@ import {
   Cat21GateResources,
   Cat21OperationGateConfig,
   Cat21TransferCatInput,
+  type CatId,
   type CatUtxoContent,
   type CatUtxoContentPort,
   CatUtxoRefusedError,
@@ -23,6 +26,7 @@ import {
   type FundingBlockedErrorJson,
   type FundingPinContent,
   type FundingSelectionChangedErrorJson,
+  type InscriptionId,
   KnownOrdinalWalletType,
   type NamedCoinContent,
   Network,
@@ -30,8 +34,11 @@ import {
   type UtxoClassification,
   type UtxosPort,
   type WalletAddressTopology,
+  acceptConsentContext,
+  assertCatUtxoConsented,
   assertSettleMatchesBid,
   bidCatBundle,
+  catUtxoConsentRequest,
   // The SDK's createBid is the BUYER-side bid builder (cat21_place_bid),
   // distinct from this service's own createAsk (the seller's ask,
   // cat21_create_ask).
@@ -46,6 +53,7 @@ import {
   isOneAddressWallet,
   parseCatId,
   readBidCatUtxo,
+  readCatUtxoForAccept,
   toScureNetwork,
   validateCat21Operation,
 } from 'ordpool-sdk/core';
@@ -529,7 +537,14 @@ export class Cat21RpcService {
      * `mint`'s pin. Only the manual confirm route
      * supplies it; autonomous has no preview, so it pins nothing.
      */
-    selectedFundingUtxo?: FundingPinCoin | null
+    selectedFundingUtxo?: FundingPinCoin | null,
+    /**
+     * The person's confirmations of what leaves with the cat coin beyond the
+     * cat's sat (`AssetConsentRequest` tokens). Only the popup's manual
+     * dialog gives them; any other transport or mode with confirmations is
+     * denied before anything is built.
+     */
+    assetConsents: readonly AssetConsent[] = []
   ): Promise<Cat21RpcResult> {
     // Resolve the cat UTXO up front (synchronous, cached): its value is the
     // transfer's real outflow (the whole UTXO moves to the recipient), and
@@ -552,6 +567,8 @@ export class Cat21RpcService {
     });
     if ('result' in opened) return opened.result;
     const { mode, accountCtx } = opened;
+    const consentDenial = consentsNotAllowed(assetConsents, transport, mode);
+    if (consentDenial) return consentDenial;
 
     const paymentPublicKey = accountCtx.paymentPublicKey;
     const ordinalsPublicKey = accountCtx.ordinalsPublicKey;
@@ -592,6 +609,7 @@ export class Cat21RpcService {
           catUtxo: { txid: catUtxo.txid, vout: catUtxo.vout, value: catUtxo.value },
           recipientAddress: intent.recipient,
           feeRatePerVbyte: intent.feeRate,
+          assetConsents,
           ...funding.params,
         },
         {
@@ -747,8 +765,18 @@ export class Cat21RpcService {
    */
   async acceptBid(
     intent: Cat21AcceptBidIntent,
-    transport: Cat21Transport
+    transport: Cat21Transport,
+    /**
+     * The seller's confirmations of what leaves with the coin beyond the
+     * names (runes, items not named, content that could not be checked).
+     * Only the popup's manual dialog gives them.
+     */
+    assetConsents: readonly AssetConsent[] = []
   ): Promise<Cat21RpcResult> {
+    // Confirmations from any other transport than the popup: refused before the coin is read.
+    const notFromThePopup =
+      transport === 'popup' ? null : consentsNotAllowed(assetConsents, transport, 'manual');
+    if (notFromThePopup) return notFromThePopup;
     // Gate, then validate the bid, then the policy: the allowlist checks the
     // buyers, and only the validated PSBT names them (`buyerAddresses`).
     const gated = this.gatePipeline({ kind: 'accept_bid', intent });
@@ -795,19 +823,19 @@ export class Cat21RpcService {
     }
 
     // What the seller hands over: every cat and ord inscription on the coin,
-    // each named in the intent (ord's `offer accept` rule, `readBidCatUtxo`
-    // with the names). Anything unnamed, a named one not on the coin, runes,
-    // an item away from the coin's first sat or unknown content refuses
-    // before any dialog or signature.
-    let catUtxoContent: Awaited<ReturnType<typeof readBidCatUtxo>>;
+    // each named in the intent (ord's `offer accept` rule). A name given
+    // twice, nothing on the coin, a named item missing or an item away from
+    // the coin's first sat refuses; runes, an unnamed item or unknown content
+    // refuse unless the seller confirmed exactly what leaves to whom
+    // (`assertCatUtxoConsented` against the bid's own outputs). Before any
+    // signature.
+    let catUtxoContent: CatUtxoContent;
     try {
-      catUtxoContent = await readBidCatUtxo(
-        {
-          expectedSellerUtxo: intent.expectedSellerUtxo,
-          expectedCatIds: gated.resources.expectedCatIds,
-          expectedInscriptionIds: gated.resources.expectedInscriptionIds,
-        },
-        this.deps.catUtxoContent
+      catUtxoContent = await this.readConsentedSellerCoin(
+        intent,
+        psbtBytes,
+        gated.resources,
+        assetConsents
       );
     } catch (err) {
       return mapCoreError(err);
@@ -818,6 +846,8 @@ export class Cat21RpcService {
     });
     if ('result' in opened) return opened.result;
     const { mode } = opened;
+    const consentDenial = consentsNotAllowed(assetConsents, transport, mode);
+    if (consentDenial) return consentDenial;
 
     // Accepting a bid is a RECEIVE: the seller gives up the cat and the
     // buyer's inputs pay the fee, so the seller's BTC outflow is zero, and the
@@ -1062,6 +1092,77 @@ export class Cat21RpcService {
           sellerInputValueSats: validation.sellerInputValueSats,
         }
       : null;
+  }
+
+  /**
+   * The seller's coin read under ord's accept rule with the bid's names, and
+   * what leaves with it confirmed by `assetConsents` (the bid PSBT's outputs
+   * decide where each item goes; the account's ordinals address is home).
+   * Throws `CatUtxoRefusedError` on a refusal, with its `consentRequest` when
+   * a confirmation lifts it.
+   */
+  private async readConsentedSellerCoin(
+    intent: Cat21AcceptBidIntent,
+    bidPsbt: Uint8Array,
+    names: { expectedCatIds: CatId[]; expectedInscriptionIds: InscriptionId[] },
+    assetConsents: readonly AssetConsent[]
+  ): Promise<CatUtxoContent> {
+    const { txid, vout } = intent.expectedSellerUtxo;
+    const outpoint = `${txid}:${vout}`;
+    const read = await readCatUtxoForAccept(this.deps.catUtxoContent, outpoint, {
+      catIds: names.expectedCatIds,
+      inscriptionIds: names.expectedInscriptionIds,
+    });
+    if (read.leaving == null) return read.content;
+    const accountCtx = this.deps.getAccountContext();
+    if (!accountCtx.ordinalsAddress) throw new CatUtxoRefusedError(outpoint, read.leaving.refusal);
+    assertCatUtxoConsented(
+      read,
+      acceptConsentContext({
+        network: walletNetworkToSdkNetwork(accountCtx.network),
+        ordinalsAddress: accountCtx.ordinalsAddress,
+        bidPsbt,
+        expectedSellerUtxo: intent.expectedSellerUtxo,
+      }),
+      assetConsents
+    );
+    return read.content;
+  }
+
+  /**
+   * What the seller would confirm to accept this bid: the request for what
+   * leaves with the coin beyond the bid's names, against the bid's own
+   * outputs; null when nothing needs a confirmation, when the bid would be
+   * refused anyway, or when no confirmation can cover it. Reads only.
+   */
+  async acceptBidConsentRequest(intent: Cat21AcceptBidIntent): Promise<AssetConsentRequest | null> {
+    const gated = this.gatePipeline({ kind: 'accept_bid', intent });
+    if ('result' in gated) return null;
+    const { accountCtx } = gated;
+    if (!accountCtx.ordinalsAddress) return null;
+    const { txid, vout } = intent.expectedSellerUtxo;
+    const outpoint = `${txid}:${vout}`;
+    try {
+      const read = await readCatUtxoForAccept(this.deps.catUtxoContent, outpoint, {
+        catIds: gated.resources.expectedCatIds,
+        inscriptionIds: gated.resources.expectedInscriptionIds,
+      });
+      if (read.leaving == null) return null;
+      const request = catUtxoConsentRequest(
+        read.leaving,
+        read.content,
+        acceptConsentContext({
+          network: walletNetworkToSdkNetwork(accountCtx.network),
+          ordinalsAddress: accountCtx.ordinalsAddress,
+          bidPsbt: gated.resources.bidPsbtBytes,
+          expectedSellerUtxo: intent.expectedSellerUtxo,
+        })
+      );
+      return request === 'underivable' ? null : request;
+    } catch (err) {
+      if (err instanceof CatUtxoRefusedError) return null;
+      throw err;
+    }
   }
 
   /**
@@ -1335,6 +1436,24 @@ function bundleUnknownDetail(bundle: {
       return unhandled;
     }
   }
+}
+
+/**
+ * Confirmations of what leaves with a coin come from a person in the popup's
+ * manual dialog only: an agent (autonomous, or a request over the native
+ * host) never confirms. Null when `assetConsents` may be used.
+ */
+function consentsNotAllowed(
+  assetConsents: readonly AssetConsent[],
+  transport: Cat21Transport,
+  mode: 'manual' | 'autonomous'
+): Cat21RpcResult | null {
+  if (assetConsents.length === 0) return null;
+  if (transport === 'popup' && mode === 'manual') return null;
+  return denied(
+    'intent-invariant-violated',
+    'asset-consent-not-allowed: only a person in the wallet confirms what leaves with a coin'
+  );
 }
 
 /**

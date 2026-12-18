@@ -1,5 +1,6 @@
 import {
   type AnnotatedFundingUtxo,
+  type AssetConsentRequest,
   type CandidateFeeRow,
   type CoinCardView,
   type CoinLinkFor,
@@ -34,6 +35,10 @@ import {
  * blocked), `null` on every other status.
  *
  * `picker` is what the coin picker lists, straight from the SDK's simulate.
+ *
+ * `assetConsentRequest` is what a transfer's cat coin needs confirmed before
+ * the transfer can be built (the SDK's request for the simulated
+ * transaction); absent or null when nothing beyond the cat's sat leaves.
  */
 export type FundingPreviewState =
   | { status: 'not-applicable' }
@@ -46,6 +51,7 @@ export type FundingPreviewState =
       cause: ExpertRequiredCause | null;
       picker: FundingPickerSource;
       costs: FundingCosts;
+      assetConsentRequest?: AssetConsentRequest | null;
     };
 
 /**

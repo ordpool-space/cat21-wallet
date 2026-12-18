@@ -1,6 +1,9 @@
 import {
+  type AssetConsent,
+  type AssetConsentRequest,
   type CatUtxoAsset,
   type CatUtxoContentPort,
+  type CatUtxoRead,
   type CatUtxoRefusalReason,
   CatUtxoRefusedError,
   type CoinLinkFor,
@@ -10,7 +13,10 @@ import {
   canonicalCatIds,
   canonicalInscriptionIds,
   catUtxoAssetLabel,
+  consentGiven,
   readBidAcceptContent,
+  readCatUtxoForAccept,
+  readCatUtxoForTransfer,
 } from 'ordpool-sdk/core';
 
 import type { Cat21Intent } from '@background/cat21/types';
@@ -45,6 +51,22 @@ export type CatUnitState =
       /** The SDK's reason, or `names-invalid` when the request's names are no list of ids. */
       reason: CatUtxoRefusalReason | 'names-invalid';
       /** The SDK's sentence, naming what is on the coin and why it stays. */
+      message: string;
+      assets: CatUtxoAsset[];
+    }
+  /**
+   * The coin carries more than the action names (an item on another sat, an
+   * unnamed item, runes, content that could not be checked), and a person's
+   * confirmation lifts that: the dialog shows the SDK's sentence and the
+   * confirmation request (`AssetConsentRequest`), and holds the CTA until it
+   * is confirmed (`consentHoldsApprove`).
+   */
+  | {
+      status: 'needs-consent';
+      rule: 'transfer' | 'bid';
+      outpoint: string;
+      reason: CatUtxoRefusalReason;
+      /** The SDK's sentence, naming what is on the coin and what leaves with it. */
       message: string;
       assets: CatUtxoAsset[];
     };
@@ -119,16 +141,67 @@ export async function readCatUnit(
     if (refusal) throw new CatUtxoRefusedError(outpoint, refusal);
     return { status: 'movable', outpoint, assets: content.assets };
   } catch (err) {
-    if (!(err instanceof CatUtxoRefusedError)) throw err;
+    return refusedState(err, rule, outpoint);
+  }
+}
+
+/** The SDK's refusal as the dialog's state; any other error is thrown on. */
+function refusedState(err: unknown, rule: 'transfer' | 'bid', outpoint: string): CatUnitState {
+  if (!(err instanceof CatUtxoRefusedError)) throw err;
+  return {
+    status: 'refused',
+    rule,
+    outpoint,
+    reason: err.reason,
+    message: err.userMessage,
+    assets: err.content?.assets ?? [],
+  };
+}
+
+/**
+ * Reads the cat UTXO of an action a person may confirm (a transfer, or the
+ * seller's accept with the names the bid carries) under the SDK's
+ * confirmable read: what a confirmation lifts is `needs-consent`, a refusal
+ * no confirmation lifts (for an accept: a name given twice, nothing on the
+ * coin, a named item missing, an item away from the first sat; for a
+ * transfer: no cat, an asset without a position) stays `refused`.
+ */
+export async function readConfirmableCatUnit(
+  port: CatUtxoContentPort,
+  outpoint: string,
+  acceptNames: NamedCoinContent | null
+): Promise<CatUnitState> {
+  const rule = acceptNames ? 'bid' : 'transfer';
+  try {
+    const read: CatUtxoRead = acceptNames
+      ? await readCatUtxoForAccept(port, outpoint, acceptNames)
+      : await readCatUtxoForTransfer(port, outpoint);
+    if (read.leaving == null) return { status: 'movable', outpoint, assets: read.content.assets };
     return {
-      status: 'refused',
+      status: 'needs-consent',
       rule,
       outpoint,
-      reason: err.reason,
-      message: err.userMessage,
-      assets: err.content?.assets ?? [],
+      reason: read.leaving.refusal.reason,
+      message: new CatUtxoRefusedError(outpoint, read.leaving.refusal).userMessage,
+      assets: read.content.assets,
     };
+  } catch (err) {
+    return refusedState(err, rule, outpoint);
   }
+}
+
+/**
+ * Whether a confirmation still holds the CTA: the coin needs one, and its
+ * request is not known yet or not confirmed by `consents`. A coin that needs
+ * none never holds it here.
+ */
+export function consentHoldsApprove(
+  state: CatUnitState,
+  request: AssetConsentRequest | null,
+  consents: readonly AssetConsent[]
+): boolean {
+  if (state.status !== 'needs-consent') return false;
+  return request == null || !consentGiven(request, consents);
 }
 
 /** Approve waits while the coin is read and stays held when the SDK refuses it. */
@@ -162,6 +235,13 @@ export type CatUnitView =
   | { kind: 'checking' }
   | { kind: 'moves'; heading: string; items: CatUnitItem[] }
   | {
+      kind: 'confirm';
+      /** The SDK's sentence: what is on the coin and that it leaves with the action. */
+      message: string;
+      /** What the coin carries, each named and linked. */
+      items: CatUnitItem[];
+    }
+  | {
       kind: 'refused';
       /** The notice's heading: a transfer's coin can't move, a bid's coin can't be traded. */
       title: string;
@@ -190,6 +270,13 @@ function itemOf(asset: CatUtxoAsset, linkFor: CoinLinkFor): CatUnitItem {
 export function describeCatUnit(state: CatUnitState, linkFor: CoinLinkFor): CatUnitView | null {
   if (state.status === 'not-applicable') return null;
   if (state.status === 'loading') return { kind: 'checking' };
+  if (state.status === 'needs-consent') {
+    return {
+      kind: 'confirm',
+      message: state.message,
+      items: state.assets.map(asset => itemOf(asset, linkFor)),
+    };
+  }
   if (state.status === 'refused') {
     const bid = state.rule === 'bid';
     return {

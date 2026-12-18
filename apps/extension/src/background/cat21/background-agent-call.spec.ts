@@ -197,6 +197,23 @@ describe('an autonomous call runs in the background: the real service, signer, k
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(spendOf(rawHex, 546 + FUNDING.value));
   });
 
+  it('a transfer carrying assetConsents: refused, nothing signed or sent', async () => {
+    // Confirming what leaves with a coin is for a person in the wallet; an
+    // agent's call never carries it through.
+    const { wires, broadcast, ledger } = await harness();
+    const payload = {
+      catId: CAT_ID,
+      recipient: BIP84_SECOND_ADDRESS,
+      feeRate: 2,
+      mode: 'autonomous' as const,
+      assetConsents: [{ token: 'ab'.repeat(32) }],
+    };
+    const result = await runAutonomousCat21Call({ type: 'cat21_transfer', payload }, wires);
+    expect(result.ok).toBe(false);
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+
   it('a mint to its own ordinals address: postage and fee booked once', async () => {
     const { wires, ledger, broadcast } = await harness();
     const result = await runAutonomousCat21Call(

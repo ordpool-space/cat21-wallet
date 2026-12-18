@@ -240,6 +240,60 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     expect(broadcasts.txids).toHaveLength(0);
   });
 
+  test('the seller confirms an unnamed bonus cat in the wallet, then the accept settles', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    const broadcasts = newCapture();
+    await installRegtestRoutes(context, broadcasts);
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await onboardingPage.signInWithTestAccount(extensionId);
+    await switchToRegtestNetwork(page, extensionId);
+    const deal = await bidOnCatWithBonusCat(page, extensionId);
+
+    // The same bid naming only the cat, opened in the wallet's own dialog
+    // (transport popup): the unnamed bonus cat leaves only with the seller's
+    // confirmation, which an agent's request never gives.
+    const requestId = 'e2e-accept-bonus-cat-confirmed';
+    await stashCat21Request(
+      page,
+      requestId,
+      {
+        bidPsbt: deal.bidPsbtBase64,
+        expectedCatId: deal.catId,
+        expectedCatIds: [deal.catId],
+        expectedInscriptionIds: [],
+        expectedPriceSats: PRICE_SATS,
+        expectedSellerUtxo: { txid: deal.moveTxid, vout: 0 },
+        mode: 'manual',
+      },
+      'popup'
+    );
+    await page.goto(
+      `chrome-extension://${extensionId}/index.html#/cat21-accept-bid-confirm?cat21RequestId=${requestId}`
+    );
+
+    const box = page.getByTestId('cat21-asset-consent-checkbox');
+    await expect(box).not.toBeChecked();
+    await expect(page.getByTestId('cat21-asset-consent-statement')).toHaveText([
+      `I know that Cat #${deal.bonusCatNumber} goes to the buyer.`,
+    ]);
+    await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
+    await capture(page, 'cat-unit-accept-consent.png');
+    await box.check();
+    const settleTxid = await approveUntilBroadcast(page, broadcasts);
+
+    mine(1);
+    await waitElectrsSynced();
+    const settled = await waitForCatAtOutput(settleTxid, 0);
+    expect(settled.address).toBe(deal.buyerAddress);
+    expect(settled.cats).toEqual(
+      expect.arrayContaining([deal.catId, deal.bonusCatId].map(cat21OrdKeyOf))
+    );
+  });
+
   test('accepts a bid on a cat with its bonus cat on one sat when both are named, naming both before Approve', async ({
     context,
     page,
@@ -281,7 +335,7 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     );
   });
 
-  test('refuses a coin with a second cat on another sat, naming both, with Approve held', async ({
+  test('a transfer of a coin with a second cat on another sat waits for the confirmation, then moves both', async ({
     context,
     page,
     extensionId,
@@ -311,13 +365,27 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     await page.locator('input[name="feeRate"]').fill('5');
     await page.getByTestId('cat21-transfer-form-submit').click();
 
-    const refused = page.getByTestId('cat21-cat-unit-refused');
-    await expect(refused).toBeVisible();
-    await expect(refused).toContainText(`Cat #${catNumber}`);
-    await expect(refused).toContainText(`on another sat, Cat #${otherCatNumber}`);
+    // The person confirms what leaves: the SDK's sentence names the second
+    // cat, one unticked box carries the SDK's statement, and Approve waits.
+    const notice = page.getByTestId('cat21-cat-unit-confirm');
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText(`on another sat, Cat #${otherCatNumber}`);
+    const box = page.getByTestId('cat21-asset-consent-checkbox');
+    await expect(box).not.toBeChecked();
+    await expect(page.getByTestId('cat21-asset-consent-statement')).toHaveText([
+      `I know that Cat #${otherCatNumber} goes to the recipient.`,
+    ]);
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
-    await capture(page, 'cat-unit-refused-two-sats.png');
+    await capture(page, 'cat-unit-consent-two-sats.png');
     expect(broadcasts.txids).toHaveLength(0);
+
+    await box.check();
+    await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
+    const transferTxid = await approveUntilBroadcast(page, broadcasts);
+    // The whole coin rides output 0 to the recipient: both cats go along.
+    mine(1);
+    await waitElectrsSynced();
+    await waitForCatsAtOutput(transferTxid, 0, [catId, otherCatId, transferTxid]);
   });
 
   test('an ask of a coin with a second cat on another sat shows the refusal, Approve held', async ({

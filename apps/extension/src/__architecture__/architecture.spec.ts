@@ -1550,21 +1550,55 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // the rules themselves).
     const src = read(join(REPO_ROOT, ROUTE));
     expect(src).toMatch(/tradeNamesFor\(declared, transport, new Cat21RpcService\(deps\)\)/);
-    expect(src).toMatch(/useCat21CatUnit\(declared, deps, catQueryLoading, tradeNames\)/);
+    expect(src).toMatch(
+      /useCat21CatUnit\(declared, deps, catQueryLoading, tradeNames, confirmable\)/
+    );
+    // Only a person in the popup confirms what leaves with a transfer's or an
+    // accept's coin; an agent's request is read under the strict rule.
+    expect(src).toMatch(
+      /const confirmable =\s*transport === 'popup' && \(declared\?\.kind === 'transfer' \|\| declared\?\.kind === 'accept_bid'\);/
+    );
     const hook = read(join(EXTENSION_ROOT, 'src/app/pages/cat21-confirm/use-cat21-cat-unit.ts'));
     expect(hook).toMatch(
       /readCatUnit\(deps\.catUtxoContent, outpoint, tradeNames \?\? undefined\)/
     );
+    expect(hook).toMatch(/readConfirmableCatUnit\(deps\.catUtxoContent, outpoint, null\)/);
     expect(hook).toMatch(
-      /queryKey: \['cat21-cat-unit', outpoint, deps\.catUtxoContent, tradeNames\]/
+      /confirmable && declared\?\.kind === 'accept_bid' && tradeNames\?\.source === 'request'\) \{\s*return readConfirmableCatUnit\(deps\.catUtxoContent, outpoint, tradeNames\.names\);/
+    );
+    expect(hook).toMatch(
+      /queryKey: \[\s*'cat21-cat-unit',\s*outpoint,\s*deps\.catUtxoContent,\s*tradeNames,\s*confirmable,\s*declared\?\.kind,\s*\]/
     );
     expect(src).toMatch(/describeCatUnit\(catUnit, fundingViewContext\.linkFor\)/);
     // The Cat row names the cat by the number cat21-ord gives for it.
     expect(src).toMatch(/makeCat21ConfirmationCopy\(intent, catQuery\.data\?\.number \?\? null\)/);
-    expect(src).toMatch(/<Cat21CatUnitNotice view=\{catUnitView\} \/>/);
+    expect(src).toMatch(/<Cat21CatUnitNotice\s+view=\{catUnitView\}/);
+    // The confirmation box sits inside the coin's notice, before Approve, and
+    // starts from the dialog's own empty state, never from storage.
+    expect(src).toContain(
+      'const [assetConsents, setAssetConsents] = useState<AssetConsent[]>([]);'
+    );
+    expect(src).toMatch(
+      /<Cat21AssetConsent\s+request=\{assetConsentRequest\}\s+consents=\{assetConsents\}\s+onChange=\{setAssetConsents\}/
+    );
+    expect(src).toMatch(/catUnitView\.kind === 'confirm' && assetConsentRequest \? \(/);
+    // Only a ticked request's token reaches the service.
+    expect(src).toMatch(
+      /const confirmedConsents =\s*assetConsentRequest && consentGiven\(assetConsentRequest, assetConsents\)\s*\? \[\{ token: assetConsentRequest\.token \}\]\s*: \[\];/
+    );
+    // The request is the transfer preview's or the accept's own, and nothing else.
+    expect(src).toMatch(
+      /const assetConsentRequest = consentRequestOf\(\s*confirmable \? \(declared\?\.kind \?\? null\) : null,\s*fundingState,\s*acceptConsentQuery\.data \?\? null\s*\);/
+    );
+    expect(src).toMatch(
+      /if \(kind === 'accept_bid'\) return acceptRequest;\s*if \(kind === 'transfer' && 'picker' in fundingState\) \{\s*return fundingState\.assetConsentRequest \?\? null;\s*\}\s*return null;/
+    );
     // A refused cat coin funds nothing: its sentence stands alone.
     expect(src).toContain("{catUnitView.kind === 'refused' ? null : fundingBox}");
     expect(src).toMatch(/\|\|\s*catUnitHoldsApprove\(catUnit\)/);
+    expect(src).toMatch(
+      /\|\|\s*consentHoldsApprove\(catUnit, assetConsentRequest, assetConsents\)/
+    );
   });
 
   it('the confirm route derives the notice AND the CTA gate from ONE preview model', () => {
@@ -1625,7 +1659,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // that leaves open whether the transaction went out, and so does a cat
     // UTXO still being read or refused.
     expect(src).toMatch(
-      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\|\s*tipHeld \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\);/
+      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\|\s*tipHeld \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*consentHoldsApprove\(catUnit, assetConsentRequest, assetConsents\);/
     );
     // The transaction may have gone out: the hold stays for this dialog, a
     // coin pick never releases it (a second transaction with other coins).
@@ -1825,7 +1859,10 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // on its coin (`withShownCoinNames`); an agent's request keeps its names.
     expect(src).toMatch(/service\.createAsk\(named\(action\.intent\),\s*transport\)/);
     expect(src).toMatch(/transport === 'popup' \? withShownCoinNames\(bid, catUnit\) : bid/);
-    expect(src).toMatch(/service\.transfer\(action\.intent,\s*transport,\s*previewCoin\)/);
+    expect(src).toMatch(
+      /service\.transfer\(action\.intent,\s*transport,\s*previewCoin,\s*confirmedConsents\)/
+    );
+    expect(src).toMatch(/service\.acceptBid\(action\.intent,\s*transport,\s*confirmedConsents\)/);
     expect(src).toMatch(/service\.mint\(action\.intent,\s*transport,\s*previewCoin\)/);
   });
 });

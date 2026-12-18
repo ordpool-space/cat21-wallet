@@ -220,13 +220,20 @@ HTTP (all I/O is stdio framing).
   checks ord's accept runs after signing.
 - **Cat UTXO carries anything besides what sits on the cat's sat, or its
   content is unknown** → a transfer refuses it before signing
-  (`cat-utxo-refused`).
+  (`cat-utxo-refused`), unless a person in the popup's manual dialog
+  ticked the SDK's confirmation for exactly that request (its token binds
+  the coin, the items and where each goes in the built transaction).
+  An agent never confirms (`asset-consent-not-allowed`).
 - **A bid's coin does not carry exactly the cats and inscriptions the
   bid names, carries runes, carries one away from its first sat, or its
   content is unknown** (ord's `offer accept`, `expectedCatIds` and
   `expectedInscriptionIds`) →
   buy and accept refuse it before signing, an ask before it is
-  published (`cat-utxo-refused`).
+  published (`cat-utxo-refused`). On the seller's accept in the popup's
+  manual dialog, runes, an unnamed item or unknown content leave only
+  with the seller's ticked confirmation; a name given twice, nothing on
+  the coin, a named item missing or an item away from the first sat stay
+  refused.
 
 ## Audit metadata
 

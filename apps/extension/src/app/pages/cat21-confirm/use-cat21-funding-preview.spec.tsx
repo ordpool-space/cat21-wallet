@@ -283,7 +283,7 @@ describe('simulateFundingPreview', () => {
     }
   });
 
-  it('transfer and buy: a cat UTXO the SDK refuses to move previews error, so Approve stays held', async () => {
+  it('a cat UTXO with an inscription on another sat: a transfer previews with the request to confirm, a buy previews error', async () => {
     const fee = coin('9', 50_000);
     for (const intent of [TRANSFER, BUY]) {
       const d = {
@@ -314,7 +314,24 @@ describe('simulateFundingPreview', () => {
             }),
         },
       };
-      expect(await simulateFundingPreview(intent, d, null)).toEqual({ status: 'error' });
+      const state = await simulateFundingPreview(intent, d, null);
+      if (intent === BUY) {
+        // The buyer's bid stays strict: no confirmation lifts it.
+        expect(state).toEqual({ status: 'error' });
+        continue;
+      }
+      // The transfer is priced under the SDK's request, which names the
+      // inscription and where it goes; Approve waits for the person's tick.
+      expect(state).toMatchObject({
+        status: 'ready',
+        assetConsentRequest: {
+          action: 'transfer',
+          role: 'cat-utxo',
+          statements: [
+            `I know that Inscription ${normalizeInscriptionId(`${'d3'.repeat(32)}i0`)} goes to the recipient.`,
+          ],
+        },
+      });
     }
   });
 

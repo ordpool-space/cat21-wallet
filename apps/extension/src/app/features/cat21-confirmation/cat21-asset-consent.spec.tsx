@@ -1,91 +1,283 @@
 // @vitest-environment jsdom
-import type { AssetConsent, AssetConsentRequest } from 'ordpool-sdk/core';
-import { describe, it } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { ConsentDialog } from '@tests/unit/cat21-consent-dialog';
+import { isBefore } from '@tests/unit/document-order';
+import {
+  type AssetConsentRequest,
+  type AssetDestination,
+  type CatUtxoContent,
+  Network,
+  assetConsentRequest,
+  normalizeInscriptionId,
+  parseCatId,
+} from 'ordpool-sdk/core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  type CatUnitState,
+  cantAcceptLabel,
+  readCatUnit,
+  readConfirmableCatUnit,
+} from './cat21-cat-unit.model';
 
 /**
  * Confirming, by name, that assets leave with a transfer or an accepted bid
- * (the SDK's `AssetConsentRequest`, HQ "informieren statt sperren"): the
- * manual confirm dialog shows the SDK's warning and one unticked checkbox per
- * request, labelled with the request's `statements` word for word, and holds
- * the CTA until every box is ticked. The ticked requests reach the SDK call
- * as `assetConsents: [{ token }]`. A placed bid (the buyer) stays strict, and
- * an agent (autonomous, or a request over the native host) never confirms.
- *
- * Interface sketch for the implementation commit:
+ * (the SDK's `AssetConsentRequest`): the manual confirm dialog shows the SDK's
+ * sentence and one unticked checkbox per request, labelled with the request's
+ * `statements` word for word, holds Approve until it is ticked, and passes
+ * the ticked request's token on Approve. The coin is read through the SDK's
+ * confirmable reads (`readConfirmableCatUnit`); the request is the SDK's own
+ * (`assetConsentRequest`), so its statements and token are the real ones. The
+ * dialog is composed as the confirm route composes it (`ConsentDialog`); the
+ * route's wiring is pinned by the architecture spec, the service's use of the
+ * confirmation by `cat21-rpc.service.spec.ts`.
  */
 
-/** The confirmations the dialog holds: one per ticked request, by its token. */
-type DialogConsents = AssetConsent[];
+const TXID = 'ab'.repeat(32);
+const OUTPOINT = `${TXID}:0`;
+const CAT_ID = parseCatId('c1'.repeat(32));
+const INSCRIPTION_ID = normalizeInscriptionId(`${'d3'.repeat(32)}i0`);
+const RECIPIENT = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
 
-/** The checkbox block: one box per request, its label the request's statements. */
-interface Cat21AssetConsentProps {
-  request: AssetConsentRequest;
-  consents: DialogConsents;
-  onChange(consents: DialogConsents): void;
+const cat = {
+  kind: 'cat' as const,
+  catId: CAT_ID,
+  number: 12,
+  satpoint: `${OUTPOINT}:0`,
+  sat: 1_000,
+};
+const onlyTheCat: CatUtxoContent = {
+  indexed: true,
+  assets: [cat],
+  runeNames: [],
+  runeBalances: null,
+};
+const inscriptionElsewhere: CatUtxoContent = {
+  ...onlyTheCat,
+  assets: [
+    cat,
+    {
+      kind: 'inscription',
+      inscriptionId: INSCRIPTION_ID,
+      number: 7,
+      satpoint: `${OUTPOINT}:330`,
+      sat: 1_330,
+    },
+  ],
+};
+const withRunes: CatUtxoContent = {
+  ...onlyTheCat,
+  runeNames: ['UNCOMMON•GOODS'],
+  runeBalances: { 'UNCOMMON•GOODS': { amount: '1', divisibility: 0, symbol: null } },
+};
+const noCat: CatUtxoContent = { ...onlyTheCat, assets: [] };
+
+function portOf(content: CatUtxoContent | null) {
+  return {
+    inspectCatUtxo: () =>
+      content ? Promise.resolve(content) : Promise.reject(new Error('ord answered HTTP 503')),
+  };
 }
 
-/**
- * What the dialog reads from the cat unit read: a coin whose content a
- * confirmation lifts (`readCatUtxoForTransfer` / `readCatUtxoForAccept`
- * answer `leaving`) is `needs-consent`, not `refused`; only the refusals no
- * confirmation lifts stay `refused` (for an accept: a name given twice,
- * nothing on the coin, a named item missing, an item away from offset 0).
- */
-interface CatUnitConsentState {
-  status: 'needs-consent';
-  rule: 'transfer' | 'bid';
-  outpoint: string;
-  reason: string;
-  message: string;
+function output(kind: 'recipient' | 'buyer', vout: number): AssetDestination {
+  return { kind, vout, script: `0014${'11'.repeat(20)}`, address: RECIPIENT };
 }
 
-/**
- * Service signatures:
- *   transfer(intent, transport, selectedFundingUtxo, assetConsents: readonly AssetConsent[])
- *   acceptBid(intent, transport, assetConsents: readonly AssetConsent[])
- *   acceptBidConsentRequest(intent): Promise<AssetConsentRequest | null>
- * Consents are honoured only from the popup in manual mode; any other
- * transport or mode with consents is denied before anything is built.
- */
-interface ServiceConsentSketch {
-  props: Cat21AssetConsentProps;
-  state: CatUnitConsentState;
+function transferRequest(vout = 0): AssetConsentRequest {
+  return assetConsentRequest({
+    network: Network.Mainnet,
+    action: 'transfer',
+    role: 'cat-utxo',
+    outpoint: OUTPOINT,
+    reason: 'additional-inscriptions',
+    items: [{ text: `Inscription ${INSCRIPTION_ID}`, destination: output('recipient', vout) }],
+    unchecked: null,
+  });
+}
+
+const transferIntent = {
+  catId: CAT_ID,
+  recipient: RECIPIENT,
+  feeRate: 5,
+  mode: 'manual' as const,
+};
+const acceptNames = { catIds: [CAT_ID], inscriptionIds: [] };
+const acceptIntent = {
+  bidPsbt: 'aabbcc',
+  expectedCatId: CAT_ID,
+  expectedCatIds: [CAT_ID],
+  expectedInscriptionIds: [],
+  expectedPriceSats: 21_000,
+  expectedSellerUtxo: { txid: TXID, vout: 0 },
+  mode: 'manual' as const,
+};
+
+afterEach(cleanup);
+
+function approve() {
+  return screen.getByTestId('cat21-confirmation-approve');
+}
+function box() {
+  return screen.getByTestId('cat21-asset-consent-checkbox');
+}
+function statements() {
+  return screen.getAllByTestId('cat21-asset-consent-statement').map(node => node.textContent);
+}
+
+async function renderTransfer(request: AssetConsentRequest, onApprove = vi.fn()) {
+  const state = await readConfirmableCatUnit(portOf(inscriptionElsewhere), OUTPOINT, null);
+  const view = render(
+    <ConsentDialog intent={transferIntent} state={state} request={request} onApprove={onApprove} />
+  );
+  return { state, view, onApprove };
 }
 
 describe('the asset consent checkbox (transfer confirm and accept bid)', () => {
-  it.todo('shows the SDK warning and one unticked box per request, before the CTA');
-  it.todo('labels the box with the request statements, word for word, one line each');
-  it.todo('never starts ticked, not even from stored state');
-  it.todo('holds the CTA until every box is ticked, and again after unticking');
-  it.todo('unticks when the request token changes (another fee or coin)');
-  it.todo('passes the ticked tokens to the SDK call and reaches the signer');
+  it('shows the SDK warning and one unticked box labelled with the statements, before a held CTA', async () => {
+    const request = transferRequest();
+    const { state } = await renderTransfer(request);
+    expect(state).toMatchObject({ status: 'needs-consent', rule: 'transfer' });
+    const notice = screen.getByTestId('cat21-cat-unit-confirm');
+    expect(notice.textContent).toContain(INSCRIPTION_ID);
+    expect(screen.getAllByTestId('cat21-asset-consent-checkbox')).toHaveLength(1);
+    expect(box()).toHaveProperty('checked', false);
+    expect(statements()).toEqual(request.statements);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    expect(isBefore(notice, approve())).toBe(true);
+    expect(isBefore(box(), approve())).toBe(true);
+  });
+
+  it('enables the CTA once ticked, passes the token on Approve, and holds it again when unticked', async () => {
+    const request = transferRequest();
+    const { onApprove } = await renderTransfer(request);
+    fireEvent.click(box());
+    expect(box()).toHaveProperty('checked', true);
+    expect(approve().hasAttribute('disabled')).toBe(false);
+    fireEvent.click(approve());
+    expect(onApprove).toHaveBeenCalledWith([{ token: request.token }]);
+    fireEvent.click(box());
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
+  it('unticks when the request token changes (another fee or coin), and holds the CTA', async () => {
+    const { state, view } = await renderTransfer(transferRequest(0));
+    fireEvent.click(box());
+    expect(approve().hasAttribute('disabled')).toBe(false);
+    const changed = transferRequest(1);
+    view.rerender(
+      <ConsentDialog intent={transferIntent} state={state} request={changed} onApprove={vi.fn()} />
+    );
+    expect(box()).toHaveProperty('checked', false);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
+  it('never starts ticked: a dialog opened again shows the box unticked', async () => {
+    const request = transferRequest();
+    const first = await renderTransfer(request);
+    fireEvent.click(box());
+    first.view.unmount();
+    await renderTransfer(request);
+    expect(box()).toHaveProperty('checked', false);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
+  it('holds the CTA while the request is not known yet, with no box', async () => {
+    const state = await readConfirmableCatUnit(portOf(inscriptionElsewhere), OUTPOINT, null);
+    render(
+      <ConsentDialog intent={transferIntent} state={state} request={null} onApprove={vi.fn()} />
+    );
+    expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
 });
 
 describe('transfer confirm', () => {
-  it.todo('a cat coin with an inscription on another sat shows the request, CTA held until ticked');
-  it.todo('a transfer to an own address creates no request');
-  it.todo('a coin with no cat or an asset without a position stays refused, no box');
+  it('a cat coin with nothing beyond the cat’s sat needs no confirmation', async () => {
+    const state = await readConfirmableCatUnit(portOf(onlyTheCat), OUTPOINT, null);
+    render(
+      <ConsentDialog intent={transferIntent} state={state} request={null} onApprove={vi.fn()} />
+    );
+    expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
+    expect(approve().hasAttribute('disabled')).toBe(false);
+  });
+
+  it('a coin with no cat stays refused: no box, CTA held', async () => {
+    const state = await readConfirmableCatUnit(portOf(noCat), OUTPOINT, null);
+    expect(state).toMatchObject({ status: 'refused', rule: 'transfer' });
+    render(
+      <ConsentDialog intent={transferIntent} state={state} request={null} onApprove={vi.fn()} />
+    );
+    expect(screen.getByTestId('cat21-cat-unit-refused')).toBeTruthy();
+    expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
 });
 
 describe('accept bid confirm (the seller)', () => {
-  it.todo(
-    'runes, an unnamed item or unchecked content show the request; the CTA reads "Accept for N sat" once ticked'
+  function acceptRequest(reason: string, unchecked: boolean): AssetConsentRequest {
+    return assetConsentRequest({
+      network: Network.Mainnet,
+      action: 'accept-bid',
+      role: 'seller-utxo',
+      outpoint: OUTPOINT,
+      reason,
+      items: unchecked ? [] : [{ text: 'UNCOMMON•GOODS 1', destination: output('buyer', 0) }],
+      unchecked: unchecked ? { destinations: [output('buyer', 0)] } : null,
+    });
+  }
+
+  it.each([
+    ['runes', withRunes, acceptRequest('runes', false)],
+    ['content that could not be checked', null, acceptRequest('content-unknown', true)],
+  ])(
+    'a coin with %s shows the request; the accept label stays, enabled once ticked',
+    async (_label, content, request) => {
+      const state = await readConfirmableCatUnit(portOf(content), OUTPOINT, acceptNames);
+      expect(state).toMatchObject({ status: 'needs-consent', rule: 'bid' });
+      render(
+        <ConsentDialog intent={acceptIntent} state={state} request={request} onApprove={vi.fn()} />
+      );
+      expect(statements()).toEqual(request.statements);
+      expect(approve().hasAttribute('disabled')).toBe(true);
+      expect(approve().textContent).not.toBe(cantAcceptLabel);
+      expect(isBefore(box(), approve())).toBe(true);
+      fireEvent.click(box());
+      expect(approve().hasAttribute('disabled')).toBe(false);
+      expect(approve().textContent).toBe('Accept bid');
+    }
   );
-  it.todo(
-    'a name given twice, nothing on the coin, a named item missing or an item away from offset 0 stay "Can’t accept this coin"'
-  );
+
+  it.each([
+    [
+      'an item away from the coin’s first sat',
+      inscriptionElsewhere,
+      { ...acceptNames, inscriptionIds: [INSCRIPTION_ID] },
+    ],
+    ['a named item missing', onlyTheCat, { ...acceptNames, inscriptionIds: [INSCRIPTION_ID] }],
+    ['nothing on the coin', noCat, acceptNames],
+  ])('%s stays “Can’t accept this coin”, with no box', async (_label, content, names) => {
+    const state = await readConfirmableCatUnit(portOf(content), OUTPOINT, names);
+    expect(state).toMatchObject({ status: 'refused', rule: 'bid' });
+    render(
+      <ConsentDialog intent={acceptIntent} state={state} request={null} onApprove={vi.fn()} />
+    );
+    expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
+    expect(approve().textContent).toBe(cantAcceptLabel);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
 });
 
 describe('agents and the buyer', () => {
-  it.todo(
-    'an agent intent carrying assetConsents is refused by the gate (INTENT_FIELDS has no assetConsents)'
-  );
-  it.todo('the background agent call never passes consents and refuses a coin that needs one');
-  it.todo('consents from a request over the native host or in autonomous mode are denied');
-  it.todo('a placed bid (the buyer) stays strict: no request, the coin is refused');
+  it('the strict read (an agent’s request, a placed bid) refuses runes with no request', async () => {
+    const state: CatUnitState = await readCatUnit(portOf(withRunes), OUTPOINT, {
+      source: 'request',
+      names: acceptNames,
+    });
+    expect(state).toMatchObject({ status: 'refused', reason: 'runes' });
+    render(
+      <ConsentDialog intent={acceptIntent} state={state} request={null} onApprove={vi.fn()} />
+    );
+    expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
+    expect(approve().textContent).toBe(cantAcceptLabel);
+  });
 });
-
-// Mutations the implementation commit runs: a pre-ticked box, own text instead
-// of the statements, no reset on a token change, the CTA enabled before
-// ticking: each turns a spec above red.
-export type { ServiceConsentSketch };

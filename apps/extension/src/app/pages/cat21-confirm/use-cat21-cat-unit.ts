@@ -4,6 +4,7 @@ import {
   type CatUnitState,
   type TradeNames,
   readCatUnit,
+  readConfirmableCatUnit,
 } from '@app/features/cat21-confirmation/cat21-cat-unit.model';
 import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 
@@ -25,22 +26,41 @@ export function useCat21CatUnit(
    */
   catLoading: boolean,
   /** The names a bid's coin is checked against; null for a transfer. */
-  tradeNames: TradeNames | null
+  tradeNames: TradeNames | null,
+  /**
+   * Whether a person may confirm what leaves with the coin (a transfer or
+   * the seller's accept in the popup's own dialog): the coin is then read
+   * under the SDK's confirmable rule (`readConfirmableCatUnit`).
+   */
+  confirmable: boolean
 ): CatUnitState {
   const waitsForCat =
     catLoading && (declared?.kind === 'transfer' || declared?.kind === 'place_bid');
   const outpoint = waitsForCat ? null : catUnitOutpoint(declared, deps);
   const query = useQuery({
-    queryKey: ['cat21-cat-unit', outpoint, deps.catUtxoContent, tradeNames],
+    queryKey: [
+      'cat21-cat-unit',
+      outpoint,
+      deps.catUtxoContent,
+      tradeNames,
+      confirmable,
+      declared?.kind,
+    ],
     enabled: outpoint != null,
     // Read fresh for every dialog: a coin's content can change between two
     // dialogs, and Approve must never stand on an earlier read.
     gcTime: 0,
     refetchOnWindowFocus: false,
-    queryFn: () =>
-      outpoint == null
-        ? Promise.resolve<CatUnitState>({ status: 'not-applicable' })
-        : readCatUnit(deps.catUtxoContent, outpoint, tradeNames ?? undefined),
+    queryFn: () => {
+      if (outpoint == null) return Promise.resolve<CatUnitState>({ status: 'not-applicable' });
+      if (confirmable && declared?.kind === 'transfer') {
+        return readConfirmableCatUnit(deps.catUtxoContent, outpoint, null);
+      }
+      if (confirmable && declared?.kind === 'accept_bid' && tradeNames?.source === 'request') {
+        return readConfirmableCatUnit(deps.catUtxoContent, outpoint, tradeNames.names);
+      }
+      return readCatUnit(deps.catUtxoContent, outpoint, tradeNames ?? undefined);
+    },
   });
 
   if (waitsForCat && declared?.intent.mode !== 'autonomous') return { status: 'loading' };

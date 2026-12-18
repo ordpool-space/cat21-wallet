@@ -1,6 +1,7 @@
 import { hex } from '@scure/base';
 import {
   type AnnotatedFundingUtxo,
+  type AssetConsentRequest,
   type CandidateFeeRow,
   CatUtxoRefusedError,
   type CoreFundingUtxo,
@@ -78,6 +79,7 @@ export function fundingPreviewApplies(intent: Cat21Intent | undefined): intent i
  * SDK's cause for the block.
  */
 function toPreviewState(sim: {
+  assetConsentRequest?: AssetConsentRequest | null;
   status: MintStatus;
   pick: (CoreFundingUtxo & AnnotatedFundingUtxo) | null;
   recommendation: FundingRecommendation<CoreFundingUtxo & AnnotatedFundingUtxo>;
@@ -101,6 +103,7 @@ function toPreviewState(sim: {
       cause: expertRequiredCause(recommendation),
       picker,
       costs,
+      assetConsentRequest: sim.assetConsentRequest ?? null,
     };
   }
   return {
@@ -110,6 +113,7 @@ function toPreviewState(sim: {
     cause: null,
     picker,
     costs,
+    assetConsentRequest: sim.assetConsentRequest ?? null,
   };
 }
 
@@ -246,18 +250,29 @@ async function simulateFundingPreviewOrThrow(
     if (!ctx.ordinalsPublicKey || !ctx.ordinalsAddress) return { status: 'not-applicable' };
     const cat = resolveCatOrNull(deps, transfer.catId);
     if (cat == null) return { status: 'not-applicable' };
-    const sim = await simulateTransfer(
-      {
-        ...common,
-        ordinalsPublicKey: hex.decode(ctx.ordinalsPublicKey),
-        ordinalsAddress: ctx.ordinalsAddress,
-        catUtxo: { txid: cat.txid, vout: cat.vout, value: cat.value },
-        recipientAddress: transfer.recipient,
-        feeRatePerVbyte: transfer.feeRate,
-      },
-      ports
-    );
+    const params = {
+      ...common,
+      ordinalsPublicKey: hex.decode(ctx.ordinalsPublicKey),
+      ordinalsAddress: ctx.ordinalsAddress,
+      catUtxo: { txid: cat.txid, vout: cat.vout, value: cat.value },
+      recipientAddress: transfer.recipient,
+      feeRatePerVbyte: transfer.feeRate,
+    };
+    // A cat coin that carries more than the cat's sat is refused with the
+    // request a person may confirm. The preview reads that request and runs
+    // again under it, only to price the transaction: nothing is signed here,
+    // and execute gets the person's own confirmation or none.
+    const sim = await simulateTransfer(params, ports).catch((err: unknown) => {
+      if (err instanceof CatUtxoRefusedError && err.consentRequest) {
+        return simulateTransfer(
+          { ...params, assetConsents: [{ token: err.consentRequest.token }] },
+          ports
+        );
+      }
+      throw err;
+    });
     return toPreviewState({
+      assetConsentRequest: sim.assetConsentRequest,
       status: sim.status,
       pick: sim.fundingUtxo,
       recommendation: sim.recommendation,

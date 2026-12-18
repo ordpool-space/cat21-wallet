@@ -3,7 +3,13 @@ import { useLocation, useNavigate } from 'react-router';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Flex, styled } from 'leather-styles/jsx';
-import { NBSP, formatSatAmount } from 'ordpool-sdk/core';
+import {
+  type AssetConsent,
+  type AssetConsentRequest,
+  NBSP,
+  consentGiven,
+  formatSatAmount,
+} from 'ordpool-sdk/core';
 
 import { getBitcoinExplorerLink } from '@leather.io/features';
 import { getCat21OrdApiClient, getOrdpoolOrdBasePath } from '@leather.io/services';
@@ -12,9 +18,11 @@ import { Button } from '@leather.io/ui';
 import { catThumbnailSrc, fetchCatById } from '@shared/cat21/cat21-ord-cats';
 
 import { Content } from '@app/components/layout';
+import { Cat21AssetConsent } from '@app/features/cat21-confirmation/cat21-asset-consent';
 import { Cat21CatUnitNotice } from '@app/features/cat21-confirmation/cat21-cat-unit-notice';
 import {
   catUnitHoldsApprove,
+  consentHoldsApprove,
   describeCatUnit,
   refusedAcceptLabel,
 } from '@app/features/cat21-confirmation/cat21-cat-unit.model';
@@ -40,6 +48,7 @@ import {
 } from '@app/features/cat21-confirmation/cat21-funding-notice';
 import {
   type FundingCandidate,
+  type FundingPreviewState,
   type FundingViewContext,
   coinListOpener,
   describeFundingNotice,
@@ -270,7 +279,35 @@ function Cat21ConfirmRoute() {
     () => tradeNamesFor(declared, transport, new Cat21RpcService(deps)),
     [declared, transport, deps]
   );
-  const catUnit = useCat21CatUnit(declared, deps, catQueryLoading, tradeNames);
+  // A person may confirm what leaves with the coin of a transfer or of the
+  // seller's accept in the popup's own dialog; an agent's request never.
+  const confirmable =
+    transport === 'popup' && (declared?.kind === 'transfer' || declared?.kind === 'accept_bid');
+  const catUnit = useCat21CatUnit(declared, deps, catQueryLoading, tradeNames, confirmable);
+  // The request to confirm: a transfer's from its preview (the simulated
+  // transaction), an accept's from the bid's own outputs.
+  const acceptConsentQuery = useQuery({
+    queryKey: ['cat21-accept-consent-request', declared, deps.catUtxoContent],
+    enabled: confirmable && declared?.kind === 'accept_bid',
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    queryFn: () =>
+      declared?.kind === 'accept_bid'
+        ? new Cat21RpcService(deps).acceptBidConsentRequest(declared.intent)
+        : Promise.resolve(null),
+  });
+  const assetConsentRequest = consentRequestOf(
+    confirmable ? (declared?.kind ?? null) : null,
+    fundingState,
+    acceptConsentQuery.data ?? null
+  );
+  // The person's confirmations, by token: empty when the dialog opens, never
+  // read from storage. A request with another token shows unticked.
+  const [assetConsents, setAssetConsents] = useState<AssetConsent[]>([]);
+  const confirmedConsents =
+    assetConsentRequest && consentGiven(assetConsentRequest, assetConsents)
+      ? [{ token: assetConsentRequest.token }]
+      : [];
   // Rune etching links for the coin cards, resolved for every rune on a listed coin.
   const pickerRuneTxids = useRuneEtchingTxids(
     fundingPickerRuneNames(fundingState),
@@ -308,13 +345,13 @@ function Cat21ConfirmRoute() {
       case 'mint':
         return service.mint(action.intent, transport, previewCoin);
       case 'transfer':
-        return service.transfer(action.intent, transport, previewCoin);
+        return service.transfer(action.intent, transport, previewCoin, confirmedConsents);
       case 'place_bid':
         return service.placeBid(named(action.intent), transport, previewCoin);
       case 'create_ask':
         return service.createAsk(named(action.intent), transport);
       case 'accept_bid':
-        return service.acceptBid(action.intent, transport);
+        return service.acceptBid(action.intent, transport, confirmedConsents);
       default: {
         const exhaustive: never = action;
         return exhaustive;
@@ -707,7 +744,18 @@ function Cat21ConfirmRoute() {
       fundingBox
     ) : (
       <>
-        <Cat21CatUnitNotice view={catUnitView} />
+        <Cat21CatUnitNotice
+          view={catUnitView}
+          consent={
+            catUnitView.kind === 'confirm' && assetConsentRequest ? (
+              <Cat21AssetConsent
+                request={assetConsentRequest}
+                consents={assetConsents}
+                onChange={setAssetConsents}
+              />
+            ) : undefined
+          }
+        />
         {catUnitView.kind === 'refused' ? null : fundingBox}
       </>
     );
@@ -718,7 +766,8 @@ function Cat21ConfirmRoute() {
     tipHeld ||
     policyRefused ||
     outcomeUnknown ||
-    catUnitHoldsApprove(catUnit);
+    catUnitHoldsApprove(catUnit) ||
+    consentHoldsApprove(catUnit, assetConsentRequest, assetConsents);
   // The button names the action and its amount once the amount is known; an
   // accept whose coin cannot be accepted says so instead.
   const approveLabel =
@@ -765,4 +814,21 @@ function Cat21ConfirmRoute() {
 export function Cat21ConfirmDialogRoute() {
   const location = useLocation();
   return <Cat21ConfirmRoute key={`${location.key}|${location.pathname}${location.search}`} />;
+}
+
+/**
+ * The confirmation request the dialog shows, or null: a transfer's from its
+ * preview, an accept's from the bid. Null for every other action and for an
+ * action a person may not confirm (`kind` null).
+ */
+function consentRequestOf(
+  kind: DeclaredCat21Intent['kind'] | null,
+  fundingState: FundingPreviewState,
+  acceptRequest: AssetConsentRequest | null
+): AssetConsentRequest | null {
+  if (kind === 'accept_bid') return acceptRequest;
+  if (kind === 'transfer' && 'picker' in fundingState) {
+    return fundingState.assetConsentRequest ?? null;
+  }
+  return null;
 }

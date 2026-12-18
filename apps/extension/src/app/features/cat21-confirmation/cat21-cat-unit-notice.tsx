@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 import { Flex, styled } from 'leather-styles/jsx';
 
 import { openInNewTab } from '@app/common/utils/open-in-new-tab';
@@ -32,6 +34,8 @@ function CatUnitItemLine({ item }: { item: CatUnitItem }) {
 
 interface Cat21CatUnitNoticeProps {
   view: CatUnitView;
+  /** The confirmation of what leaves with the coin, under its sentence (`Cat21AssetConsent`). */
+  consent?: ReactNode;
 }
 
 /**
@@ -41,12 +45,38 @@ interface Cat21CatUnitNoticeProps {
  * before Approve; Approve waits while the coin is read and stays held on a
  * refusal (`catUnitHoldsApprove`).
  */
-export function Cat21CatUnitNotice({ view }: Cat21CatUnitNoticeProps) {
+export function Cat21CatUnitNotice({ view, consent }: Cat21CatUnitNoticeProps) {
   if (view.kind === 'checking') {
     return (
       <styled.p textStyle="body.02" color="ink.text-subdued" data-testid="cat21-cat-unit-checking">
         Checking what sits on the cat’s coin…
       </styled.p>
+    );
+  }
+
+  if (view.kind === 'confirm') {
+    return (
+      <Flex
+        direction="column"
+        gap="space.03"
+        p="space.04"
+        borderRadius="sm"
+        backgroundColor="ink.background-secondary"
+        data-testid="cat21-cat-unit-confirm"
+      >
+        <styled.p textStyle="body.02" overflowWrap="anywhere">
+          {view.message}
+        </styled.p>
+        {view.items.length > 0 ? (
+          <Flex direction="column" gap="space.01">
+            <styled.span textStyle="label.02">On this coin:</styled.span>
+            {view.items.map(item => (
+              <CatUnitItemLine key={item.label} item={item} />
+            ))}
+          </Flex>
+        ) : null}
+        {consent}
+      </Flex>
     );
   }
 

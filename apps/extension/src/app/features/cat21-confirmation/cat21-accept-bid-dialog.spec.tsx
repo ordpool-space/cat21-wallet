@@ -14,8 +14,10 @@ import {
   type CatUnitState,
   cantAcceptLabel,
   catUnitHoldsApprove,
+  consentHoldsApprove,
   describeCatUnit,
   readCatUnit,
+  readConfirmableCatUnit,
   refusedAcceptLabel,
 } from './cat21-cat-unit.model';
 import { makeCat21ConfirmationCopy } from './cat21-confirmation-copy';
@@ -86,7 +88,7 @@ function renderDialog(state: CatUnitState) {
           refusedAcceptLabel(acceptIntent, state) ?? acceptCopy.approveButtonLabel,
       }}
       fundingNotice={view ? <Cat21CatUnitNotice view={view} /> : null}
-      approveDisabled={catUnitHoldsApprove(state)}
+      approveDisabled={catUnitHoldsApprove(state) || consentHoldsApprove(state, null, [])}
       onApprove={() => undefined}
       onReject={() => undefined}
     />
@@ -131,7 +133,6 @@ describe('the accept-bid confirm dialog', () => {
       },
       'offset-not-zero',
     ],
-    ['a rune', catAndRune, names, 'runes'],
   ])(
     '(b) a cat coin that also carries %s: refused before Approve, Approve held',
     async (_label, content, bidNames, reason) => {
@@ -147,16 +148,25 @@ describe('the accept-bid confirm dialog', () => {
     }
   );
 
-  it('(c) unknown content (the read failed): refused before Approve, Approve held', async () => {
-    const state = await readWith(null);
-    expect(state).toMatchObject({ status: 'refused', reason: 'content-unknown' });
-    renderDialog(state);
-    const refused = screen.getByTestId('cat21-cat-unit-refused');
-    expect(refused.textContent).toContain('This coin can’t be traded');
-    expect(approve().hasAttribute('disabled')).toBe(true);
-    expect(approve().textContent).toBe(cantAcceptLabel);
-    expect(isBefore(refused, approve())).toBe(true);
-  });
+  it.each([
+    ['a rune', catAndRune, 'runes'],
+    ['unknown content (the read failed)', null, 'content-unknown'],
+  ])(
+    '(c) a cat coin with %s: the seller confirms it instead of a refusal, Approve held until then',
+    async (_label, content, reason) => {
+      // The person's dialog reads the coin under the SDK's confirmable rule:
+      // runes and content that could not be checked leave only with the
+      // seller's confirmation (cat21-asset-consent.spec.tsx pins the box).
+      const state = await readConfirmableCatUnit(portOf(content), OUTPOINT, names.names);
+      expect(state).toMatchObject({ status: 'needs-consent', reason });
+      renderDialog(state);
+      const notice = screen.getByTestId('cat21-cat-unit-confirm');
+      expect(screen.queryByTestId('cat21-cat-unit-refused')).toBeNull();
+      expect(approve().hasAttribute('disabled')).toBe(true);
+      expect(approve().textContent).not.toBe(cantAcceptLabel);
+      expect(isBefore(notice, approve())).toBe(true);
+    }
+  );
 });
 
 describe('refusedAcceptLabel', () => {

@@ -27,6 +27,7 @@ import {
   fundingPreviewCoin,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 import { catFundingCoins } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
+import { simulateFundingPreview } from '@app/pages/cat21-confirm/simulate-funding-preview';
 
 import { resolveAcceptBid } from './accept-bid-resolver';
 import type { Cat21BidValidation } from './builders/accept-bid-validator';
@@ -1060,6 +1061,83 @@ describe('Cat21RpcService.transfer', () => {
   beforeEach(() => {
     deps = makeDeps();
     service = new Cat21RpcService(deps);
+  });
+
+  describe('a person confirms what leaves with the cat coin', () => {
+    function inscriptionElsewhereDeps() {
+      return makeDeps({
+        catUtxoContent: {
+          inspectCatUtxo: vi.fn((outpoint: string) =>
+            Promise.resolve(catAt(outpoint, inscriptionOnAnotherSat(outpoint)))
+          ),
+        },
+      });
+    }
+
+    /** The request the dialog shows and the coin it pins, from the real preview. */
+    async function previewed(d: SpyDeps) {
+      const state = await simulateFundingPreview(makeTransferIntent(), d, null);
+      if (!('picker' in state) || !state.assetConsentRequest) {
+        throw new Error(`expected a request to confirm, got ${state.status}`);
+      }
+      return { request: state.assetConsentRequest, coin: fundingPreviewCoin(state) };
+    }
+
+    it('signs with the confirmation of the request the dialog showed', async () => {
+      deps = inscriptionElsewhereDeps();
+      service = new Cat21RpcService(deps);
+      const { request, coin } = await previewed(deps);
+      expect(request.statements).toEqual([
+        `I know that Inscription ${OTHER_SAT_INSCRIPTION_ID} goes to the recipient.`,
+      ]);
+      const result = await service.transfer(makeTransferIntent(), 'popup', coin, [
+        { token: request.token },
+      ]);
+      expect(result).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
+      expect(deps.signWithConfirmation).toHaveBeenCalled();
+    });
+
+    it('refuses without the confirmation, and with one for another request', async () => {
+      deps = inscriptionElsewhereDeps();
+      service = new Cat21RpcService(deps);
+      const { coin } = await previewed(deps);
+      for (const consents of [[], [{ token: 'ab'.repeat(32) }]]) {
+        const result = await service.transfer(makeTransferIntent(), 'popup', coin, consents);
+        expect(result).toMatchObject({ ok: false, value: { reason: 'cat-utxo-refused' } });
+      }
+      expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+    });
+
+    it('signs nothing for a confirmation in autonomous mode, even from the popup', async () => {
+      deps = inscriptionElsewhereDeps();
+      service = new Cat21RpcService(deps);
+      const { request, coin } = await previewed(deps);
+      const result = await service.transfer(
+        makeTransferIntent({ mode: 'autonomous' }),
+        'popup',
+        coin,
+        [{ token: request.token }]
+      );
+      expect(result.ok).toBe(false);
+      expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+      expect(deps.signSilently).not.toHaveBeenCalled();
+    });
+
+    it('denies a confirmation over the native host before anything is built', async () => {
+      deps = inscriptionElsewhereDeps();
+      service = new Cat21RpcService(deps);
+      const { request, coin } = await previewed(deps);
+      const result = await service.transfer(makeTransferIntent(), 'mcp-nmh', coin, [
+        { token: request.token },
+      ]);
+      expect(result).toMatchObject({
+        ok: false,
+        value: { reason: 'intent-invariant-violated' },
+      });
+      expect(result.ok ? '' : result.value.detail).toMatch(/^asset-consent-not-allowed/);
+      expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+      expect(deps.signSilently).not.toHaveBeenCalled();
+    });
   });
 
   describe('happy paths', () => {
@@ -2340,6 +2418,81 @@ describe('Cat21RpcService.acceptBid', () => {
   beforeEach(() => {
     deps = makeAcceptDeps();
     service = new Cat21RpcService(deps);
+  });
+
+  describe('the seller confirms what leaves with the coin', () => {
+    function runesDeps() {
+      return makeAcceptDeps({
+        catUtxoContent: {
+          inspectCatUtxo: vi.fn((outpoint: string) =>
+            Promise.resolve({
+              ...catAt(outpoint),
+              runeNames: ['UNCOMMON•GOODS'],
+              runeBalances: { 'UNCOMMON•GOODS': { amount: '2500', divisibility: 0, symbol: null } },
+            })
+          ),
+        },
+      });
+    }
+
+    it('names the runes and where the bid sends them', async () => {
+      deps = runesDeps();
+      service = new Cat21RpcService(deps);
+      const request = await service.acceptBidConsentRequest(makeAcceptBidIntent());
+      expect(request).toMatchObject({ action: 'accept-bid', role: 'seller-utxo', reason: 'runes' });
+      expect(request?.statements).toEqual([
+        expect.stringMatching(/UNCOMMON•GOODS .*goes to the buyer\.$/u),
+      ]);
+    });
+
+    it('signs with the confirmation, refuses without it', async () => {
+      deps = runesDeps();
+      service = new Cat21RpcService(deps);
+      const request = await service.acceptBidConsentRequest(makeAcceptBidIntent());
+      if (!request) throw new Error('expected a request');
+      const refused = await service.acceptBid(makeAcceptBidIntent(), 'popup');
+      expect(refused).toMatchObject({
+        ok: false,
+        value: { reason: 'cat-utxo-refused', catUtxoRefused: { reason: 'runes' } },
+      });
+      expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+      const accepted = await service.acceptBid(makeAcceptBidIntent(), 'popup', [
+        { token: request.token },
+      ]);
+      expect(accepted).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
+      expect(deps.signWithConfirmation).toHaveBeenCalled();
+    });
+
+    it('denies a confirmation over the native host before reading the coin', async () => {
+      deps = runesDeps();
+      service = new Cat21RpcService(deps);
+      const request = await service.acceptBidConsentRequest(makeAcceptBidIntent());
+      if (!request) throw new Error('expected a request');
+      vi.mocked(deps.catUtxoContent.inspectCatUtxo).mockClear();
+      const result = await service.acceptBid(makeAcceptBidIntent(), 'mcp-nmh', [
+        { token: request.token },
+      ]);
+      expect(result.ok ? '' : result.value.detail).toMatch(/^asset-consent-not-allowed/);
+      expect(deps.catUtxoContent.inspectCatUtxo).not.toHaveBeenCalled();
+      expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+      expect(deps.signSilently).not.toHaveBeenCalled();
+    });
+
+    it('has no request for a refusal no confirmation lifts (an item away from the first sat)', async () => {
+      deps = makeAcceptDeps({
+        catUtxoContent: {
+          inspectCatUtxo: vi.fn((outpoint: string) =>
+            Promise.resolve(catAt(outpoint, inscriptionOnAnotherSat(outpoint)))
+          ),
+        },
+      });
+      service = new Cat21RpcService(deps);
+      expect(
+        await service.acceptBidConsentRequest(
+          makeAcceptBidIntent({ expectedInscriptionIds: [OTHER_SAT_INSCRIPTION_ID] })
+        )
+      ).toBeNull();
+    });
   });
 
   describe('acceptBidProceeds: what the dialog says the person receives', () => {
@@ -3946,6 +4099,45 @@ describe("the confirm dialog's cat line, through the real ord reader", () => {
 // of another action (an accept that also carries `bidSats`, which the policy
 // would read as a bid and skip the accept's floor) is refused before the
 // policy, the gate or any signer sees it.
+describe('Cat21RpcService: an agent never confirms what leaves with a coin', () => {
+  // `assetConsents` is no intent field: confirming is for a person in the
+  // dialog, so the gate refuses an intent that carries it.
+  it.each([
+    [
+      'transfer',
+      (s: Cat21RpcService, consents: unknown) => {
+        const intent = { ...makeTransferIntent({ mode: 'autonomous' }), assetConsents: consents };
+        return s.transfer(intent, 'mcp-nmh');
+      },
+    ],
+    [
+      'accept_bid',
+      (s: Cat21RpcService, consents: unknown) => {
+        const intent = {
+          bidPsbt: 'ab'.repeat(120),
+          expectedCatId: VALID_CAT_ID,
+          expectedPriceSats: 1,
+          expectedSellerUtxo: { txid: 'fe'.repeat(32), vout: 0 },
+          expectedCatIds: [VALID_CAT_ID],
+          expectedInscriptionIds: [],
+          mode: 'autonomous' as const,
+          assetConsents: consents,
+        };
+        return s.acceptBid(intent, 'mcp-nmh');
+      },
+    ],
+  ])('%s: an intent carrying assetConsents is refused by the gate', async (_kind, run) => {
+    const deps = makeDeps();
+    const result = await run(new Cat21RpcService(deps), [{ token: 'ab'.repeat(32) }]);
+    expect(result).toMatchObject({ ok: false });
+    // The wallet's own field list (INTENT_FIELDS) has no assetConsents, so
+    // the intent is refused before the SDK gate's own `asset-consent-not-allowed`.
+    expect(result.ok ? '' : result.value.detail).toMatch(/takes only .*; not assetConsents$/);
+    expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+    expect(deps.signSilently).not.toHaveBeenCalled();
+  });
+});
+
 describe('Cat21RpcService: an intent carries only its own action’s fields', () => {
   const ASK = {
     catId: VALID_CAT_ID,
