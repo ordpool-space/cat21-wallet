@@ -1,19 +1,16 @@
 import { useState } from 'react';
 
-import {
-  type AssetConsent,
-  type AssetConsentRequest,
-  consentGiven,
-  defaultCoinLink,
-} from 'ordpool-sdk/core';
+import { type AssetConsent, consentGiven, defaultCoinLink } from 'ordpool-sdk/core';
 
 import { Cat21AssetConsent } from '@app/features/cat21-confirmation/cat21-asset-consent';
 import { Cat21CatUnitNotice } from '@app/features/cat21-confirmation/cat21-cat-unit-notice';
 import {
   type CatUnitState,
+  type ConsentOutlook,
   catUnitHoldsApprove,
   consentBoxShown,
   consentHoldsApprove,
+  consentRequestOf,
   describeCatUnit,
   refusedAcceptLabel,
 } from '@app/features/cat21-confirmation/cat21-cat-unit.model';
@@ -24,7 +21,8 @@ import type { Cat21Intent } from '@background/cat21/types';
 interface ConsentDialogProps {
   intent: Cat21Intent;
   state: CatUnitState;
-  request: AssetConsentRequest | null;
+  /** What the dialog knows about the confirmation (`consentOutlookOf` in the route). */
+  outlook: ConsentOutlook;
   /** What Approve passes on, as the route passes it to the service. */
   onApprove(consents: AssetConsent[]): void;
 }
@@ -37,8 +35,9 @@ interface ConsentDialogProps {
  * `consentHoldsApprove`, the accept label from `refusedAcceptLabel`, and
  * Approve passing the confirmed request's token.
  */
-export function ConsentDialog({ intent, state, request, onApprove }: ConsentDialogProps) {
+export function ConsentDialog({ intent, state, outlook, onApprove }: ConsentDialogProps) {
   const [consents, setConsents] = useState<AssetConsent[]>([]);
+  const request = consentRequestOf(outlook);
   const copy = makeCat21ConfirmationCopy(intent, 12);
   const view = describeCatUnit(state, (kind, ref) => defaultCoinLink(kind, ref));
   const confirmed = request && consentGiven(request, consents) ? [{ token: request.token }] : [];
@@ -60,7 +59,7 @@ export function ConsentDialog({ intent, state, request, onApprove }: ConsentDial
           />
         ) : null
       }
-      approveDisabled={catUnitHoldsApprove(state) || consentHoldsApprove(state, request, consents)}
+      approveDisabled={catUnitHoldsApprove(state) || consentHoldsApprove(state, outlook, consents)}
       onApprove={() => onApprove(confirmed)}
       onReject={() => undefined}
     />

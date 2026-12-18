@@ -14,11 +14,20 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  consentOutlookOf,
+  currentTransferConsentKey,
+  transferConsentKey,
+} from '@app/pages/cat21-confirm/consent-outlook';
+
+import {
   type CatUnitState,
+  type ConsentOutlook,
   cantAcceptLabel,
+  consentHoldsApprove,
   readCatUnit,
   readConfirmableCatUnit,
 } from './cat21-cat-unit.model';
+import type { FundingPreviewState } from './cat21-funding-notice.model';
 
 /**
  * Confirming, by name, that assets leave with a transfer or an accepted bid
@@ -115,6 +124,13 @@ const acceptIntent = {
 
 afterEach(cleanup);
 
+/** No request computed for the dialog's current inputs yet. */
+const UNKNOWN: ConsentOutlook = { status: 'unknown' };
+/** A request computed for the current inputs; null when nothing leaves. */
+function known(request: AssetConsentRequest | null): ConsentOutlook {
+  return { status: 'known', request };
+}
+
 function approve() {
   return screen.getByTestId('cat21-confirmation-approve');
 }
@@ -128,7 +144,12 @@ function statements() {
 async function renderTransfer(request: AssetConsentRequest, onApprove = vi.fn()) {
   const state = await readConfirmableCatUnit(portOf(inscriptionElsewhere), OUTPOINT, null);
   const view = render(
-    <ConsentDialog intent={transferIntent} state={state} request={request} onApprove={onApprove} />
+    <ConsentDialog
+      intent={transferIntent}
+      state={state}
+      outlook={known(request)}
+      onApprove={onApprove}
+    />
   );
   return { state, view, onApprove };
 }
@@ -166,7 +187,12 @@ describe('the asset consent checkbox (transfer confirm and accept bid)', () => {
     expect(approve().hasAttribute('disabled')).toBe(false);
     const changed = transferRequest(1);
     view.rerender(
-      <ConsentDialog intent={transferIntent} state={state} request={changed} onApprove={vi.fn()} />
+      <ConsentDialog
+        intent={transferIntent}
+        state={state}
+        outlook={known(changed)}
+        onApprove={vi.fn()}
+      />
     );
     expect(box()).toHaveProperty('checked', false);
     expect(approve().hasAttribute('disabled')).toBe(true);
@@ -185,7 +211,7 @@ describe('the asset consent checkbox (transfer confirm and accept bid)', () => {
   it('holds the CTA while the request is not known yet, with no box', async () => {
     const state = await readConfirmableCatUnit(portOf(inscriptionElsewhere), OUTPOINT, null);
     render(
-      <ConsentDialog intent={transferIntent} state={state} request={null} onApprove={vi.fn()} />
+      <ConsentDialog intent={transferIntent} state={state} outlook={UNKNOWN} onApprove={vi.fn()} />
     );
     expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
     expect(approve().hasAttribute('disabled')).toBe(true);
@@ -196,7 +222,7 @@ describe('either source of a request holds the CTA', () => {
   it('the coin’s read needs a confirmation and no request is known: CTA held, no box', async () => {
     const state = await readConfirmableCatUnit(portOf(inscriptionElsewhere), OUTPOINT, null);
     render(
-      <ConsentDialog intent={transferIntent} state={state} request={null} onApprove={vi.fn()} />
+      <ConsentDialog intent={transferIntent} state={state} outlook={UNKNOWN} onApprove={vi.fn()} />
     );
     expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
     expect(approve().hasAttribute('disabled')).toBe(true);
@@ -209,7 +235,12 @@ describe('either source of a request holds the CTA', () => {
     expect(state).toMatchObject({ status: 'movable' });
     const request = transferRequest();
     render(
-      <ConsentDialog intent={transferIntent} state={state} request={request} onApprove={vi.fn()} />
+      <ConsentDialog
+        intent={transferIntent}
+        state={state}
+        outlook={known(request)}
+        onApprove={vi.fn()}
+      />
     );
     expect(statements()).toEqual(request.statements);
     expect(approve().hasAttribute('disabled')).toBe(true);
@@ -223,7 +254,7 @@ describe('transfer confirm', () => {
   it('a cat coin with nothing beyond the cat’s sat needs no confirmation', async () => {
     const state = await readConfirmableCatUnit(portOf(onlyTheCat), OUTPOINT, null);
     render(
-      <ConsentDialog intent={transferIntent} state={state} request={null} onApprove={vi.fn()} />
+      <ConsentDialog intent={transferIntent} state={state} outlook={UNKNOWN} onApprove={vi.fn()} />
     );
     expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
     expect(approve().hasAttribute('disabled')).toBe(false);
@@ -233,7 +264,7 @@ describe('transfer confirm', () => {
     const state = await readConfirmableCatUnit(portOf(noCat), OUTPOINT, null);
     expect(state).toMatchObject({ status: 'refused', rule: 'transfer' });
     render(
-      <ConsentDialog intent={transferIntent} state={state} request={null} onApprove={vi.fn()} />
+      <ConsentDialog intent={transferIntent} state={state} outlook={UNKNOWN} onApprove={vi.fn()} />
     );
     expect(screen.getByTestId('cat21-cat-unit-refused')).toBeTruthy();
     expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
@@ -264,7 +295,12 @@ describe('accept bid confirm (the seller)', () => {
       const state = await readConfirmableCatUnit(portOf(content), OUTPOINT, acceptNames);
       expect(state).toMatchObject({ status: 'needs-consent', rule: 'bid' });
       render(
-        <ConsentDialog intent={acceptIntent} state={state} request={request} onApprove={vi.fn()} />
+        <ConsentDialog
+          intent={acceptIntent}
+          state={state}
+          outlook={known(request)}
+          onApprove={vi.fn()}
+        />
       );
       expect(statements()).toEqual(request.statements);
       expect(approve().hasAttribute('disabled')).toBe(true);
@@ -288,7 +324,7 @@ describe('accept bid confirm (the seller)', () => {
     const state = await readConfirmableCatUnit(portOf(content), OUTPOINT, names);
     expect(state).toMatchObject({ status: 'refused', rule: 'bid' });
     render(
-      <ConsentDialog intent={acceptIntent} state={state} request={null} onApprove={vi.fn()} />
+      <ConsentDialog intent={acceptIntent} state={state} outlook={UNKNOWN} onApprove={vi.fn()} />
     );
     expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
     expect(approve().textContent).toBe(cantAcceptLabel);
@@ -297,18 +333,134 @@ describe('accept bid confirm (the seller)', () => {
 });
 
 describe('the transfer preview releases Approve only for the dialog’s current inputs', () => {
-  it.todo(
-    'a finished preview that found nothing leaving releases Approve: no box, the notice still names both'
-  );
-  it.todo('a preview still loading holds Approve, with no box');
-  it.todo('a preview failed holds Approve, with no box');
-  it.todo(
-    'a preview for the recipient before a change counts no more: held until the new one finishes'
-  );
-  it.todo(
-    'the own-address result arriving late, after a switch to a foreign address, releases nothing; the foreign result shows the box'
-  );
-  it.todo('a preview for another cat coin or another fee rate counts no more');
+  const OWN_ORDINALS = 'bc1putuzj9lyfcm8fef9jpy85nmh33cxuq9u6wyuk536t9kemdk37yjqmkc0pg';
+
+  /** A finished transfer preview, computed for `recipient` on the coin at OUTPOINT. */
+  function finishedPreview(
+    request: AssetConsentRequest | null,
+    recipient: string
+  ): FundingPreviewState {
+    return {
+      status: 'ready',
+      assets: null,
+      fundingUtxo: null,
+      cause: null,
+      picker: {
+        candidates: [],
+        recommended: null,
+        recommendationStatus: 'auto',
+        candidateFees: [],
+        droppedSelection: null,
+      },
+      costs: {
+        vsize: null,
+        feeSats: null,
+        changeSats: null,
+        absorbedSubDustSats: null,
+        catSats: null,
+      },
+      assetConsentRequest: request,
+      consentKey: transferConsentKey(recipient, OUTPOINT, transferIntent.feeRate),
+    };
+  }
+
+  /** The route's outlook for a transfer to `recipient` with the preview `preview`. */
+  async function outlookFor(recipient: string, preview: FundingPreviewState) {
+    const state = await readConfirmableCatUnit(portOf(inscriptionElsewhere), OUTPOINT, null);
+    const declared = { kind: 'transfer' as const, intent: { ...transferIntent, recipient } };
+    const outlook = consentOutlookOf(
+      'transfer',
+      preview,
+      null,
+      currentTransferConsentKey(declared, state)
+    );
+    return { state, outlook, intent: declared.intent };
+  }
+
+  it('a finished preview that found nothing leaving releases Approve: no box, the notice still names both', async () => {
+    const { state, outlook, intent } = await outlookFor(
+      OWN_ORDINALS,
+      finishedPreview(null, OWN_ORDINALS)
+    );
+    expect(state).toMatchObject({ status: 'needs-consent' });
+    expect(outlook).toEqual(known(null));
+    render(<ConsentDialog intent={intent} state={state} outlook={outlook} onApprove={vi.fn()} />);
+    expect(screen.getByTestId('cat21-cat-unit-confirm').textContent).toContain(INSCRIPTION_ID);
+    expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
+    expect(approve().hasAttribute('disabled')).toBe(false);
+  });
+
+  it.each([
+    ['still loading', { status: 'loading' } satisfies FundingPreviewState],
+    ['failed', { status: 'error' } satisfies FundingPreviewState],
+  ])('a preview %s holds Approve, with no box', async (_label, preview) => {
+    const { state, outlook, intent } = await outlookFor(OWN_ORDINALS, preview);
+    expect(outlook).toEqual(UNKNOWN);
+    render(<ConsentDialog intent={intent} state={state} outlook={outlook} onApprove={vi.fn()} />);
+    expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
+  it('a preview for the recipient before a change counts no more: held until the new one finishes', async () => {
+    // Finished for the own address; the recipient is now a foreign one.
+    const stale = await outlookFor(RECIPIENT, finishedPreview(null, OWN_ORDINALS));
+    expect(stale.outlook).toEqual(UNKNOWN);
+    const view = render(
+      <ConsentDialog
+        intent={stale.intent}
+        state={stale.state}
+        outlook={stale.outlook}
+        onApprove={vi.fn()}
+      />
+    );
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    // The preview for the foreign recipient finishes with a request.
+    const request = transferRequest();
+    const fresh = await outlookFor(RECIPIENT, finishedPreview(request, RECIPIENT));
+    expect(fresh.outlook).toEqual(known(request));
+    view.rerender(
+      <ConsentDialog
+        intent={fresh.intent}
+        state={fresh.state}
+        outlook={fresh.outlook}
+        onApprove={vi.fn()}
+      />
+    );
+    expect(box()).toHaveProperty('checked', false);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
+  it('the own-address result arriving late, after a switch to a foreign address, releases nothing; the foreign result shows the box', async () => {
+    const late = await outlookFor(RECIPIENT, finishedPreview(null, OWN_ORDINALS));
+    expect(late.outlook).toEqual(UNKNOWN);
+    expect(consentHoldsApprove(late.state, late.outlook, [])).toBe(true);
+    const request = transferRequest();
+    const foreign = await outlookFor(RECIPIENT, finishedPreview(request, RECIPIENT));
+    render(
+      <ConsentDialog
+        intent={foreign.intent}
+        state={foreign.state}
+        outlook={foreign.outlook}
+        onApprove={vi.fn()}
+      />
+    );
+    expect(statements()).toEqual(request.statements);
+    expect(box()).toHaveProperty('checked', false);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
+  it('a preview for another cat coin or another fee rate counts no more', async () => {
+    const state = await readConfirmableCatUnit(portOf(inscriptionElsewhere), OUTPOINT, null);
+    const declared = { kind: 'transfer' as const, intent: transferIntent };
+    const current = currentTransferConsentKey(declared, state);
+    for (const key of [
+      transferConsentKey(RECIPIENT, `${TXID}:1`, transferIntent.feeRate),
+      transferConsentKey(RECIPIENT, OUTPOINT, transferIntent.feeRate + 1),
+    ]) {
+      const preview = { ...finishedPreview(null, RECIPIENT), consentKey: key };
+      expect(consentOutlookOf('transfer', preview, null, current)).toEqual(UNKNOWN);
+    }
+  });
 });
 
 describe('agents and the buyer', () => {
@@ -319,7 +471,7 @@ describe('agents and the buyer', () => {
     });
     expect(state).toMatchObject({ status: 'refused', reason: 'runes' });
     render(
-      <ConsentDialog intent={acceptIntent} state={state} request={null} onApprove={vi.fn()} />
+      <ConsentDialog intent={acceptIntent} state={state} outlook={UNKNOWN} onApprove={vi.fn()} />
     );
     expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
     expect(approve().textContent).toBe(cantAcceptLabel);

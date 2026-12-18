@@ -35,6 +35,8 @@ import type {
   Cat21TransferIntent,
 } from '@background/cat21/types';
 
+import { transferConsentKey } from './consent-outlook';
+
 /**
  * The manual pre-approve funding preview for the three actions that spend a
  * funding coin: mint, transfer and buy. Each runs the SDK `simulate*` with the
@@ -80,6 +82,8 @@ export function fundingPreviewApplies(intent: Cat21Intent | undefined): intent i
  */
 function toPreviewState(sim: {
   assetConsentRequest?: AssetConsentRequest | null;
+  /** A transfer's: the inputs its request was computed for (`transferConsentKey`). */
+  consentKey?: string;
   status: MintStatus;
   pick: (CoreFundingUtxo & AnnotatedFundingUtxo) | null;
   recommendation: FundingRecommendation<CoreFundingUtxo & AnnotatedFundingUtxo>;
@@ -104,6 +108,7 @@ function toPreviewState(sim: {
       picker,
       costs,
       assetConsentRequest: sim.assetConsentRequest ?? null,
+      consentKey: sim.consentKey,
     };
   }
   return {
@@ -114,6 +119,7 @@ function toPreviewState(sim: {
     picker,
     costs,
     assetConsentRequest: sim.assetConsentRequest ?? null,
+    consentKey: sim.consentKey,
   };
 }
 
@@ -273,6 +279,11 @@ async function simulateFundingPreviewOrThrow(
     });
     return toPreviewState({
       assetConsentRequest: sim.assetConsentRequest,
+      consentKey: transferConsentKey(
+        transfer.recipient,
+        `${cat.txid}:${cat.vout}`,
+        transfer.feeRate
+      ),
       status: sim.status,
       pick: sim.fundingUtxo,
       recommendation: sim.recommendation,

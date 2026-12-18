@@ -203,19 +203,28 @@ export type ConsentOutlook =
   | { status: 'unknown' }
   | { status: 'known'; request: AssetConsentRequest | null };
 
+/** The request to confirm, once known; null while unknown or when nothing leaves. */
+export function consentRequestOf(outlook: ConsentOutlook): AssetConsentRequest | null {
+  return outlook.status === 'known' ? outlook.request : null;
+}
+
 /**
  * Whether a confirmation still holds the CTA. Either source asks for one:
  * the coin's read (`needs-consent`) or a request (the transfer's preview or
- * the accept's own read). It holds until that request is known and its box
- * ticked (`consents` carries its token).
+ * the accept's own read). While no request is known for the current inputs a
+ * coin that needs a confirmation holds; a known request holds until its box is
+ * ticked (`consents` carries its token); a known "nothing leaves" holds
+ * nothing.
  */
 export function consentHoldsApprove(
   state: CatUnitState,
-  request: AssetConsentRequest | null,
+  outlook: ConsentOutlook,
   consents: readonly AssetConsent[]
 ): boolean {
-  if (state.status !== 'needs-consent' && request == null) return false;
-  return request == null || !consentGiven(request, consents);
+  if (outlook.status === 'unknown') return state.status === 'needs-consent';
+  const { request } = outlook;
+  if (request == null) return false;
+  return !consentGiven(request, consents);
 }
 
 /**

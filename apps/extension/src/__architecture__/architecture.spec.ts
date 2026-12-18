@@ -1558,6 +1558,7 @@ describe('audit H1: Path 3 autoconfirm gated on wallet-unlocked state', () => {
 describe('funding-safety notice: the manual pre-approve funding preview', () => {
   const ROUTE = 'apps/extension/src/app/pages/cat21-confirm/cat21-confirm-route.tsx';
   const PREVIEW = 'apps/extension/src/app/pages/cat21-confirm/simulate-funding-preview.ts';
+  const CONSENT_OUTLOOK = 'apps/extension/src/app/pages/cat21-confirm/consent-outlook.ts';
   const SERVICE = 'apps/extension/src/background/cat21/cat21-rpc.service.ts';
 
   it('the confirm route names what sits on the cat UTXO and holds Approve on it', () => {
@@ -1658,19 +1659,23 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(src).toMatch(
       /const confirmedConsents =\s*assetConsentRequest && consentGiven\(assetConsentRequest, assetConsents\)\s*\? \[\{ token: assetConsentRequest\.token \}\]\s*: \[\];/
     );
-    // The request is the transfer preview's or the accept's own, and nothing else.
+    // The request is the transfer preview's or the accept's own, and nothing
+    // else; a transfer's counts only once its preview ran for the dialog's
+    // current recipient, cat coin and fee rate.
     expect(src).toMatch(
-      /const assetConsentRequest = consentRequestOf\(\s*confirmable \? \(declared\?\.kind \?\? null\) : null,\s*fundingState,\s*acceptConsentQuery\.data \?\? null\s*\);/
+      /const consentOutlook = consentOutlookOf\(\s*confirmable \? \(declared\?\.kind \?\? null\) : null,\s*fundingState,\s*acceptConsentQuery\.data \?\? null,\s*currentTransferConsentKey\(declared, catUnit\)\s*\);/
     );
-    expect(src).toMatch(
-      /if \(kind === 'accept_bid'\) return acceptRequest;\s*if \(kind === 'transfer' && 'picker' in fundingState\) \{\s*return fundingState\.assetConsentRequest \?\? null;\s*\}\s*return null;/
+    expect(src).toContain('const assetConsentRequest = consentRequestOf(consentOutlook);');
+    expect(read(join(REPO_ROOT, CONSENT_OUTLOOK))).toContain(
+      "if (fundingState.consentKey !== currentKey) return { status: 'unknown' };"
+    );
+    expect(read(join(REPO_ROOT, PREVIEW))).toMatch(
+      /consentKey: transferConsentKey\(\s*transfer\.recipient,\s*`\$\{cat\.txid\}:\$\{cat\.vout\}`,\s*transfer\.feeRate\s*\)/
     );
     // A refused cat coin funds nothing: its sentence stands alone.
     expect(src).toContain("{catUnitView.kind === 'refused' ? null : fundingBox}");
     expect(src).toMatch(/\|\|\s*catUnitHoldsApprove\(catUnit\)/);
-    expect(src).toMatch(
-      /\|\|\s*consentHoldsApprove\(catUnit, assetConsentRequest, assetConsents\)/
-    );
+    expect(src).toMatch(/\|\|\s*consentHoldsApprove\(catUnit, consentOutlook, assetConsents\)/);
   });
 
   it('the confirm route derives the notice AND the CTA gate from ONE preview model', () => {
@@ -1731,7 +1736,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // that leaves open whether the transaction went out, and so does a cat
     // UTXO still being read or refused.
     expect(src).toMatch(
-      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\|\s*tipHeld \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*consentHoldsApprove\(catUnit, assetConsentRequest, assetConsents\);/
+      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\|\s*tipHeld \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*consentHoldsApprove\(catUnit, consentOutlook, assetConsents\);/
     );
     // The transaction may have gone out: the hold stays for this dialog, a
     // coin pick never releases it (a second transaction with other coins).
