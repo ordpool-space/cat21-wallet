@@ -1474,7 +1474,7 @@ function deniedCatUtxoRefused(err: CatUtxoRefusedError): Cat21RpcResult {
         outpoint: err.outpoint,
         reason: err.reason,
         message: err.userMessage,
-        assets: err.content?.assets ?? [],
+        assets: [],
         runeNames: err.content?.runeNames ?? [],
         runeBalances: err.content?.runeBalances ?? null,
         catIds: err.catIds,
