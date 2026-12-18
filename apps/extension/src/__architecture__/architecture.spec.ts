@@ -2548,3 +2548,116 @@ describe('cat ids: one conversion point to cat21-ord’s keys', () => {
     expect(offenders).toEqual([]);
   });
 });
+
+describe('apps/mobile is not released until it meets HARD RULE #2', () => {
+  // apps/mobile has none of the extension's coin safety. Known gaps:
+  // `send-transfer.tsx:98` (plain send over every coin), `psbt-signer.tsx:141`
+  // (signPsbt names nothing), `btc-loader.tsx:62` (coin set with assets),
+  // and swap. Until they are closed, no workflow may build or publish it
+  // automatically, and no extension build may carry it along.
+  const MOBILE_GAPS =
+    'apps/mobile lacks the coin safety of HARD RULE #2: send-transfer.tsx:98, ' +
+    'psbt-signer.tsx:141, btc-loader.tsx:62, and swap.';
+  const WORKFLOWS = join(REPO_ROOT, '.github/workflows');
+  const workflowFiles = readdirSync(WORKFLOWS).filter(name => /\.ya?ml$/u.test(name));
+
+  /** The workflow without YAML comments, so a commented-out line counts for nothing. */
+  function liveYaml(src: string): string {
+    return src
+      .split('\n')
+      .map(line => line.replace(/(^|\s)#.*$/u, ''))
+      .join('\n');
+  }
+
+  /** The keys of the `on:` block, or its one inline value. */
+  function triggers(src: string): string[] {
+    const inline = /^on:[ \t]*(\S.*)$/mu.exec(src);
+    if (inline) return inline[1].replace(/[[\]]/gu, '').split(/\s*,\s*/u);
+    const block = /^on:[ \t]*\n((?:[ \t]+.*\n|[ \t]*\n)*)/mu.exec(src);
+    if (!block) return [];
+    return Array.from(block[1].matchAll(/^ {2}([\w-]+):/gmu), m => m[1]);
+  }
+
+  /** A workflow that builds or publishes apps/mobile. */
+  function buildsMobile(src: string): boolean {
+    return /build:mobile|apps\/mobile|@leather\.io\/mobile|\bexpo\b|\beas (build|submit)|fastlane/u.test(
+      src
+    );
+  }
+
+  /**
+   * The steps that build over the whole repository or name mobile: an
+   * unfiltered `pnpm build` or `turbo build` run from the repository root (no
+   * step `working-directory`, or `pnpm -w`), or any build naming mobile.
+   */
+  function wholeRepoOrMobileBuilds(src: string): string[] {
+    const steps = src.split(/\n(?=\s*- )/u);
+    return steps.filter(step => {
+      const run = /run:\s*\|?\s*([\s\S]*)/u.exec(step)?.[1] ?? '';
+      if (/build:mobile|--filter[= ]["']?[^\s"']*mobile/u.test(run)) return true;
+      const inSubdir = /working-directory:\s*(?!\.\/?\s*$)\S/mu.test(step);
+      const atRoot = !inSubdir || /pnpm -w\b/u.test(run);
+      const unfiltered =
+        /\b(pnpm( -w)?( run)? build|turbo( run)? build)\b(?![:\w-])(?![^\n]*--filter)/u.test(run);
+      return atRoot && unfiltered;
+    });
+  }
+
+  it('a workflow that builds or publishes apps/mobile runs only by hand', () => {
+    const offenders = workflowFiles
+      .map(name => ({ name, src: liveYaml(read(join(WORKFLOWS, name))) }))
+      .filter(({ src }) => buildsMobile(src))
+      .filter(({ src }) => triggers(src).some(trigger => trigger !== 'workflow_dispatch'))
+      .map(({ name }) => name);
+    expect(offenders, MOBILE_GAPS).toEqual([]);
+  });
+
+  it('no extension build or release workflow builds apps/mobile along', () => {
+    const offenders = workflowFiles
+      .filter(name => name.startsWith('extension:'))
+      .map(name => ({ name, src: liveYaml(read(join(WORKFLOWS, name))) }))
+      .filter(({ src }) => wholeRepoOrMobileBuilds(src).length > 0)
+      .map(({ name }) => name);
+    expect(offenders, MOBILE_GAPS).toEqual([]);
+  });
+
+  it('apps/mobile/package.json still says its asset safety is missing', () => {
+    const pkg: unknown = JSON.parse(read(join(REPO_ROOT, 'apps/mobile/package.json')));
+    const marker =
+      typeof pkg === 'object' && pkg !== null && 'cat21AssetSafety' in pkg
+        ? pkg.cat21AssetSafety
+        : null;
+    expect(marker, MOBILE_GAPS).toBe('missing');
+  });
+
+  it('the guards catch what they are for', () => {
+    expect(triggers('on: workflow_dispatch\n')).toEqual(['workflow_dispatch']);
+    expect(triggers('on:\n  push:\n    branches: [main]\n  workflow_dispatch:\n')).toEqual([
+      'push',
+      'workflow_dispatch',
+    ]);
+    expect(buildsMobile('      - run: pnpm -w build:mobile\n')).toBe(true);
+    expect(
+      wholeRepoOrMobileBuilds('    steps:\n      - name: b\n        run: pnpm build\n')
+    ).toHaveLength(1);
+    expect(
+      wholeRepoOrMobileBuilds(
+        '    steps:\n      - name: b\n        working-directory: apps/extension\n        run: pnpm build\n'
+      )
+    ).toHaveLength(0);
+    expect(
+      wholeRepoOrMobileBuilds(
+        '    steps:\n      - run: pnpm turbo build --filter=@leather.io/mobile\n'
+      )
+    ).toHaveLength(1);
+    expect(wholeRepoOrMobileBuilds('    steps:\n      - run: pnpm build:extension\n')).toHaveLength(
+      0
+    );
+    expect(
+      wholeRepoOrMobileBuilds(
+        '    steps:\n      - run: pnpm turbo build --filter=@leather.io/extension^...\n'
+      )
+    ).toHaveLength(0);
+    expect(liveYaml('  # run: pnpm build\n  run: x')).not.toMatch(/pnpm build/u);
+  });
+});

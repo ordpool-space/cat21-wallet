@@ -1,6 +1,7 @@
 {
   "name": "@leather.io/mobile",
   "version": "2.108.0",
+  "cat21AssetSafety": "missing",
   "type": "module",
   "scripts": {
     "1password:env:dev": "op read \"op://leather-cli/env-content/dev\" > .env",
