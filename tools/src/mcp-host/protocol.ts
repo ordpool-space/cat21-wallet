@@ -172,7 +172,10 @@ const RESULT_UNKNOWN_NOTE =
   ' If the answer has reason result-unknown, the wallet may still carry the request out: ' +
   "check the wallet's transactions before calling again, or it may happen twice." +
   ' If a broadcast-failed answer has broadcastNotSent, nothing reached the node: calling again ' +
-  'after its retryAfterSeconds is safe.';
+  'after its retryAfterSeconds is safe.' +
+  ' If a denial has consentFacts, a person would be asked to confirm what leaves with a coin: ' +
+  'its requests are the ones the wallet dialog shows (statements word for word), which only a ' +
+  'person in the wallet can confirm.';
 
 /**
  * The names a bid tool takes, ord's repeatable `offer accept --inscription`

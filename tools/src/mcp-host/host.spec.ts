@@ -220,6 +220,17 @@ describe('MCP host request handler', () => {
     }
   });
 
+  it('tells an agent on every mutating tool what consentFacts on a denial are', () => {
+    for (const name of CAT21_MUTATING_TOOLS) {
+      const tool = CAT21_MCP_TOOLS.find(t => t.name === name);
+      expect(tool?.description).toContain(
+        'If a denial has consentFacts, a person would be asked to confirm what leaves with a coin: ' +
+          'its requests are the ones the wallet dialog shows (statements word for word), which only a ' +
+          'person in the wallet can confirm.'
+      );
+    }
+  });
+
   it('tells an agent on every mutating tool that the answer is the whole { ok, value } result', () => {
     for (const name of CAT21_MUTATING_TOOLS) {
       const tool = CAT21_MCP_TOOLS.find(t => t.name === name);

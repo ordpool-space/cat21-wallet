@@ -181,7 +181,10 @@ The text of each mutating call's answer is the JSON of the whole result, one of:
   and the policy refuses, with the coin's named assets), `catUtxoRefused:
   { outpoint, reason, message, assets, runeNames, runeBalances, catIds, inscriptionIds,
   unknownCause }` (the same
-  facts the dialog shows), and `broadcastNotSent`. A
+  facts the dialog shows), `consentFacts: { code, userMessage, requests }` on
+  every refusal a person's confirmation lifts (a cat coin's transfer or accept,
+  a mint's landing: the requests the dialog shows, statements word for word,
+  which only a person in the wallet confirms), and `broadcastNotSent`. A
   `broadcast-failed` denial carries `broadcastNotSent: { retryAfterSeconds }`
   when the bitcoin API was busy and the node never received the transaction:
   calling again after those seconds is safe (`null` when the API named none).
