@@ -20,6 +20,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  consentHoldsApprove,
   describeCatUnit,
   readCatUnit,
   readConfirmableCatUnit,
@@ -29,6 +30,12 @@ import {
   fundingPreviewCoin,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 import { catFundingCoins } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
+import { catUnitOutpoint } from '@app/pages/cat21-confirm/cat-unit-outpoint';
+import {
+  consentOutlookOf,
+  currentTransferConsentKey,
+} from '@app/pages/cat21-confirm/consent-outlook';
+import type { DeclaredCat21Intent } from '@app/pages/cat21-confirm/declared-cat21-intent';
 import { simulateFundingPreview } from '@app/pages/cat21-confirm/simulate-funding-preview';
 
 import { resolveAcceptBid } from './accept-bid-resolver';
@@ -1103,6 +1110,34 @@ describe('Cat21RpcService.transfer', () => {
       expect(result).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
       expect(deps.signWithConfirmation).toHaveBeenCalled();
     });
+
+    it.each([
+      ['the wallet’s own ordinals address', ACCOUNT_ORDINALS_ADDR, false],
+      ['a foreign address', p2wpkhMainnet.address ?? '', true],
+    ])(
+      'SEAM: the real preview for %s is keyed to the dialog’s current inputs and decides the hold',
+      async (_label, recipient, holds) => {
+        // The preview (the SDK's simulation) and the dialog (its coin read and
+        // the declared intent) build the key apart; only when they agree does
+        // the preview's request count. Load-bearing: the unit cases of
+        // consentOutlookOf build both keys with one helper.
+        deps = inscriptionElsewhereDeps();
+        const declared = {
+          kind: 'transfer',
+          intent: makeTransferIntent({ recipient }),
+        } satisfies DeclaredCat21Intent;
+        const state = await simulateFundingPreview(declared.intent, deps, null);
+        const outpoint = catUnitOutpoint(declared, deps);
+        if (outpoint == null) throw new Error('expected the dialog to read the cat coin');
+        const catUnit = await readConfirmableCatUnit(deps.catUtxoContent, outpoint, null);
+        expect(catUnit).toMatchObject({ status: 'needs-consent' });
+        const currentKey = currentTransferConsentKey(declared, catUnit);
+        expect('picker' in state ? state.consentKey : null).toBe(currentKey);
+        const outlook = consentOutlookOf('transfer', state, null, currentKey);
+        expect(outlook.status).toBe('known');
+        expect(consentHoldsApprove(catUnit, outlook, [])).toBe(holds);
+      }
+    );
 
     it('row 18: the agent’s refusal carries the same facts as the dialog’s statements', async () => {
       // The same coin, read twice: the dialog's request a person ticks, and the

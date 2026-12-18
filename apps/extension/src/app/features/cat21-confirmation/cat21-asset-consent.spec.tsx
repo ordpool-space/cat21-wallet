@@ -18,6 +18,7 @@ import {
   currentTransferConsentKey,
   transferConsentKey,
 } from '@app/pages/cat21-confirm/consent-outlook';
+import type { DeclaredCat21Intent } from '@app/pages/cat21-confirm/declared-cat21-intent';
 
 import {
   type CatUnitState,
@@ -367,7 +368,10 @@ describe('the transfer preview releases Approve only for the dialog’s current 
   /** The route's outlook for a transfer to `recipient` with the preview `preview`. */
   async function outlookFor(recipient: string, preview: FundingPreviewState) {
     const state = await readConfirmableCatUnit(portOf(inscriptionElsewhere), OUTPOINT, null);
-    const declared = { kind: 'transfer' as const, intent: { ...transferIntent, recipient } };
+    const declared = {
+      kind: 'transfer',
+      intent: { ...transferIntent, recipient },
+    } satisfies DeclaredCat21Intent;
     const outlook = consentOutlookOf(
       'transfer',
       preview,
@@ -385,7 +389,9 @@ describe('the transfer preview releases Approve only for the dialog’s current 
     expect(state).toMatchObject({ status: 'needs-consent' });
     expect(outlook).toEqual(known(null));
     render(<ConsentDialog intent={intent} state={state} outlook={outlook} onApprove={vi.fn()} />);
-    expect(screen.getByTestId('cat21-cat-unit-confirm').textContent).toContain(INSCRIPTION_ID);
+    const notice = screen.getByTestId('cat21-cat-unit-confirm');
+    expect(notice.textContent).toContain('Cat #12');
+    expect(notice.textContent).toContain(INSCRIPTION_ID);
     expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
     expect(approve().hasAttribute('disabled')).toBe(false);
   });
@@ -451,7 +457,7 @@ describe('the transfer preview releases Approve only for the dialog’s current 
 
   it('a preview for another cat coin or another fee rate counts no more', async () => {
     const state = await readConfirmableCatUnit(portOf(inscriptionElsewhere), OUTPOINT, null);
-    const declared = { kind: 'transfer' as const, intent: transferIntent };
+    const declared = { kind: 'transfer', intent: transferIntent } satisfies DeclaredCat21Intent;
     const current = currentTransferConsentKey(declared, state);
     for (const key of [
       transferConsentKey(RECIPIENT, `${TXID}:1`, transferIntent.feeRate),
