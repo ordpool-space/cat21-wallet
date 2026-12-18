@@ -19,7 +19,7 @@ export function transferConsentKey(
   catOutpoint: string,
   feeRate: number
 ): string {
-  return JSON.stringify([recipient, catOutpoint, feeRate]);
+  return JSON.stringify([recipient.length > 0, catOutpoint, feeRate]);
 }
 
 /**
