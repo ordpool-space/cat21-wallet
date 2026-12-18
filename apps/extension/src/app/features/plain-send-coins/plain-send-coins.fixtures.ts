@@ -70,51 +70,61 @@ export function hasAssets(assets: UtxoAssetDetail): UtxoClassification {
 /** `has-assets` whose detail names nothing: the SDK counts it as unknown content. */
 export const unnamedAssets: UtxoClassification = { verdict: 'has-assets', assets: noAssets };
 
+/** A regtest address: the scan checks each answer's address against its network. */
+const regtestAddress = 'bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080';
+
+/**
+ * A 3D palindrome (digits 5, 0 and 1) in block 10, which starts at sat
+ * 50,000,000,000 (10 × 5,000,000,000 while the subsidy is 50 BTC). Block 10 is
+ * not a palindrome height, so the sat is no paliblock, and it is no block start.
+ */
+export const palindromeSat = '50100000105';
+
+/** Both indexes' answer for one coin over `ranges` at `address`, with nothing else on it. */
+function plainAnswer(address: string, ranges: [number, number][]): OutputAnswers {
+  return {
+    ord: { address, indexed: true, inscriptions: [], runes: {}, sat_ranges: ranges },
+    cat21Ord: { address, indexed: true, cats: [], runes: null, sat_ranges: ranges },
+  };
+}
+
 /**
  * `/output` answers of both indexes for one coin, as the real scan
- * (`classifyOutpointAt`) reads them over `ordOutputFetch`.
+ * (`classifyOutpointAt`) reads them over `ordOutputFetch`. The ranges are a
+ * few sats wide and hold no rare sat but the ones named, the palindromes the
+ * mainnet scan always counts included.
  *
  * - `inscribedWithoutRuneIndex`: the full ord names an inscription but sends
  *   `runes: null` (an ord without a rune index), so the rest of the coin is
  *   unknown: a partial scan (`incomplete`).
  * - `twoRareSats`: a coin over the first sats of blocks 1 and 2, two uncommon
  *   sats (block n starts at sat n × 5,000,000,000 while the subsidy is 50 BTC).
+ * - `palindromeMainnet`, `palindromeRegtest`: a coin over `palindromeSat`, at
+ *   a mainnet or a regtest address.
  */
 export const ordAnswers = {
   inscribedWithoutRuneIndex: {
     ord: {
+      address: paymentAddress,
       indexed: true,
       inscriptions: [inscriptionId],
       runes: null,
-      sat_ranges: [[5_000_000_100, 5_000_001_100]],
+      sat_ranges: [[5_000_000_100, 5_000_000_103]],
     },
     cat21Ord: {
+      address: paymentAddress,
       indexed: true,
       cats: [],
       runes: null,
-      sat_ranges: [[5_000_000_100, 5_000_001_100]],
+      sat_ranges: [[5_000_000_100, 5_000_000_103]],
     },
   },
-  twoRareSats: {
-    ord: {
-      indexed: true,
-      inscriptions: [],
-      runes: {},
-      sat_ranges: [
-        [5_000_000_000, 5_000_000_100],
-        [10_000_000_000, 10_000_000_100],
-      ],
-    },
-    cat21Ord: {
-      indexed: true,
-      cats: [],
-      runes: null,
-      sat_ranges: [
-        [5_000_000_000, 5_000_000_100],
-        [10_000_000_000, 10_000_000_100],
-      ],
-    },
-  },
+  twoRareSats: plainAnswer(paymentAddress, [
+    [5_000_000_000, 5_000_000_001],
+    [10_000_000_000, 10_000_000_001],
+  ]),
+  palindromeMainnet: plainAnswer(paymentAddress, [[50_100_000_105, 50_100_000_108]]),
+  palindromeRegtest: plainAnswer(regtestAddress, [[50_100_000_105, 50_100_000_108]]),
 } satisfies Record<string, OutputAnswers>;
 
 /** The sats `ordAnswers.twoRareSats` carries, in coin order. */

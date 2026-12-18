@@ -20,9 +20,15 @@ const mintCopy = makeCat21ConfirmationCopy(
 /**
  * A cat21 mint confirm dialog over a funding preview, composed as the confirm
  * route composes it: the notice and the coin list in the notice slot, Approve
- * held by the same model (`isApproveBlocked`).
+ * held by the same model (`isApproveBlocked`). The list is open when the
+ * preview holds Approve for a pick, or when `openPicker` says the person
+ * opened it.
  */
-export function renderFundingDialog(state: FundingPreviewState, context: FundingViewContext) {
+export function renderFundingDialog(
+  state: FundingPreviewState,
+  context: FundingViewContext,
+  openPicker = false
+) {
   const model = describeFundingNotice(state);
   const picker = describeFundingPicker(state, context);
   render(
@@ -34,7 +40,7 @@ export function renderFundingDialog(state: FundingPreviewState, context: Funding
           {picker ? (
             <Cat21FundingPicker
               model={picker}
-              open={picker.mustChoose}
+              open={openPicker || picker.mustChoose}
               onPick={() => undefined}
               onScan={() => undefined}
             />

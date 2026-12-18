@@ -131,7 +131,8 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
   // real cat-flow pipeline against a local regtest chain (bcrt addresses).
   // Inert in production: the wallet is mainnet in normal use, and any other
   // non-mainnet mode still collapses to testnet.
-  const networkLabel = toNetworkLabel(network.chain.bitcoin.mode);
+  const networkMode = network.chain.bitcoin.mode;
+  const networkLabel = toNetworkLabel(networkMode);
   const accountKey = accountIdToSliceKey(currentAccount);
   const bitcoinClient = useBitcoinClient();
   const utxoQuery = useCurrentNativeSegwitUtxos();
@@ -198,7 +199,7 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
   });
 
   return useMemo<Cat21RpcDeps>(() => {
-    const contentPorts = ordContentPorts();
+    const contentPorts = ordContentPorts(networkMode);
     const agentPolicy = makeAgentPolicyDeps({
       getState: () => store.getState(),
       accountId: accountKey,
@@ -375,6 +376,7 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
     ordinalsAddress,
     ordinalsPublicKey,
     networkLabel,
+    networkMode,
     accountKey,
     bitcoinClient,
     signBitcoinTx,

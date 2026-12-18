@@ -164,6 +164,7 @@ describe('usePlainSendCoins', () => {
     expect(mocks.classify).toHaveBeenCalledWith(coinOutpoint(clean), {
       ordApiUrl: 'https://ord.ordpool.space',
       cat21OrdApiUrl: 'https://ord.cat21.space',
+      contentScan: { network: 'regtest', rarePalindromes: 'off' },
     });
   });
 

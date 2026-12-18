@@ -5,12 +5,7 @@ import * as RadixTooltip from '@radix-ui/react-tooltip';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { isBefore } from '@tests/unit/document-order';
-import {
-  type OutputAnswers,
-  cat21OrdBase,
-  ordBase,
-  ordOutputFetch,
-} from '@tests/unit/ord-output-fetch';
+import { type OutputAnswers, mainnetIndexes, ordOutputFetch } from '@tests/unit/ord-output-fetch';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createBtcBalance, createMoney } from '@leather.io/utils';
@@ -20,6 +15,7 @@ import { plainSendCopy } from '@app/features/plain-send-coins/plain-send-coins-n
 import {
   coin,
   ordAnswers,
+  palindromeSat,
   paymentAddress,
   twoRareSatNumbers,
 } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
@@ -327,10 +323,7 @@ describe('BtcSendForm', () => {
   async function renderOverScannedCoin(answers: OutputAnswers) {
     const keptCoin = coin('9', paymentAddress, 9_000);
     vi.stubGlobal('fetch', ordOutputFetch({ [coinOutpoint(keptCoin)]: answers }));
-    const classification = await classifyOutpointAt(coinOutpoint(keptCoin), {
-      ordApiUrl: ordBase,
-      cat21OrdApiUrl: cat21OrdBase,
-    });
+    const classification = await classifyOutpointAt(coinOutpoint(keptCoin), mainnetIndexes);
     const sendCoins = planPlainSendCoins({
       coinSet: 'known',
       coins: [keptCoin],
@@ -355,6 +348,21 @@ describe('BtcSendForm', () => {
     );
     const cta = screen.getByTestId(SendCryptoAssetSelectors.PreviewSendTxBtn);
     lines.forEach(line => expect(isBefore(line, cta)).toBe(true));
+  });
+
+  it('names a rare palindrome on a kept-out coin with the SDK line, linked to its sat, before Continue', async () => {
+    // Mainnet counts rare palindromes always (`contentIndexEndpoints`).
+    const sendCoins = await renderOverScannedCoin(ordAnswers.palindromeMainnet);
+    expect(sendCoins.spendable).toEqual([]);
+    const [line] = screen.getAllByTestId(SendCryptoAssetSelectors.PlainSendKeptOutAsset);
+    expect(line.textContent).toBe(`Rare sat: 3D palindrome ${palindromeSat}`);
+    fireEvent.click(line);
+    expect(openInNewTab).toHaveBeenLastCalledWith(
+      expect.stringMatching(new RegExp(`/sat/${palindromeSat}$`, 'u'))
+    );
+    expect(isBefore(line, screen.getByTestId(SendCryptoAssetSelectors.PreviewSendTxBtn))).toBe(
+      true
+    );
   });
 
   it('keeps out a coin whose full ord sends runes: null, names its inscription and says the rest could not be checked, before Continue', async () => {

@@ -5,7 +5,7 @@
  */
 import { type CatUtxoContentPort, inspectCatUtxoViaOrd, parseCatId } from 'ordpool-sdk/core';
 
-import { getCat21OrdBasePath, getOrdpoolOrdBasePath } from '@leather.io/services';
+import type { BitcoinNetworkModes } from '@leather.io/models';
 
 import { buildCreateAskRequest } from '@app/common/cat21-orderbook/build-create-ask-request';
 import {
@@ -22,6 +22,7 @@ import {
   getOrCreateCat21Session,
 } from '@app/common/cat21-orderbook/cat21-session';
 import { classifyOutpointAt } from '@app/features/plain-send-coins/classify-coin';
+import { contentIndexEndpoints } from '@app/features/plain-send-coins/content-index-endpoints';
 import { toBidNetwork } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
 import { resolveAskBundle } from '@app/pages/cat21-create-ask/publish-to-orderbook.helper';
 
@@ -41,16 +42,22 @@ import type { Cat21RpcDeps } from './cat21-rpc.service';
  *     anything on another sat than the cat; a failed read rejects and is
  *     refused as unknown content, never read as "only the cat".
  */
-export function ordContentPorts(): Pick<Cat21RpcDeps, 'classifyOutpoint' | 'catUtxoContent'> {
+export function ordContentPorts(
+  network: BitcoinNetworkModes
+): Pick<Cat21RpcDeps, 'classifyOutpoint' | 'catUtxoContent'> {
+  // The network's indexes and its content-scan setting; a network without
+  // them rejects every read, so no coin there is read as clean.
   function indexes() {
-    return { ordApiUrl: getOrdpoolOrdBasePath(), cat21OrdApiUrl: getCat21OrdBasePath() };
+    const endpoints = contentIndexEndpoints(network);
+    if (endpoints == null) throw new Error(`no content index for ${network}`);
+    return endpoints;
   }
   const catUtxoContent: CatUtxoContentPort = {
-    inspectCatUtxo: (outpoint: string) => inspectCatUtxoViaOrd(outpoint, indexes()),
+    inspectCatUtxo: async (outpoint: string) => inspectCatUtxoViaOrd(outpoint, indexes()),
   };
   return {
     // The scan the plain send runs too (`classifyOutpointAt`).
-    classifyOutpoint: (outpoint: string) => classifyOutpointAt(outpoint, indexes()),
+    classifyOutpoint: async (outpoint: string) => classifyOutpointAt(outpoint, indexes()),
     catUtxoContent,
   };
 }

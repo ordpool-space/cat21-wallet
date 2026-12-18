@@ -1,3 +1,5 @@
+import { type ClassifyOutpointOptions, Network } from 'ordpool-sdk/core';
+
 /**
  * A `fetch` that answers `GET <index>/output/<outpoint>` the way the full ord
  * (`ord.ordpool.space`) and cat21-ord (`ord.cat21.space`) answer it, for the
@@ -7,6 +9,8 @@
 
 /** ord's `/output/<outpoint>` fields the content scan reads (`api::Output`). */
 export interface OrdOutputAnswer {
+  /** The output's address; the scan refuses one that is not on its network. */
+  address?: string;
   indexed: boolean;
   /** `null` from an ord without an inscription index. */
   inscriptions: string[] | null;
@@ -17,6 +21,7 @@ export interface OrdOutputAnswer {
 
 /** cat21-ord's `/output/<outpoint>` fields: `cats` is its renamed inscription list. */
 export interface Cat21OrdOutputAnswer {
+  address?: string;
   indexed: boolean;
   cats: string[];
   /** cat21-ord indexes no runes. */
@@ -31,6 +36,20 @@ export interface OutputAnswers {
 
 export const ordBase = 'https://ord.ordpool.space';
 export const cat21OrdBase = 'https://ord.cat21.space';
+
+/** The production indexes with the mainnet content scan, as the wallet reads them on mainnet. */
+export const mainnetIndexes = {
+  ordApiUrl: ordBase,
+  cat21OrdApiUrl: cat21OrdBase,
+  contentScan: { network: Network.Mainnet },
+} satisfies ClassifyOutpointOptions;
+
+/** The regtest indexes with the rare palindrome check on, as the lane that tests it builds the wallet. */
+export const regtestPalindromesOnIndexes = {
+  ordApiUrl: ordBase,
+  cat21OrdApiUrl: cat21OrdBase,
+  contentScan: { network: Network.Regtest, rarePalindromes: 'on' },
+} satisfies ClassifyOutpointOptions;
 
 export function ordOutputFetch(answers: Record<string, OutputAnswers>) {
   return (input: string | URL | Request): Promise<Response> => {

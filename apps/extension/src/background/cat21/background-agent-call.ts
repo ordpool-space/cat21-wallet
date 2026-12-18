@@ -32,7 +32,7 @@ import {
   parseCatId,
 } from 'ordpool-sdk/core';
 
-import type { NetworkConfiguration } from '@leather.io/models';
+import type { BitcoinNetworkModes, NetworkConfiguration } from '@leather.io/models';
 
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
 
@@ -82,7 +82,9 @@ export interface AgentCallWires {
   fetchCat(catId: CatId): Promise<Cat21OrdCat>;
   /** The `available` bucket (no cat, no asset) of the native-segwit descriptor. */
   availableUtxos(fingerprint: string, nativeSegwitDescriptor: string): Promise<CoreFundingUtxo[]>;
-  contentPorts(): Pick<Cat21RpcDeps, 'classifyOutpoint' | 'catUtxoContent'>;
+  contentPorts(
+    network: BitcoinNetworkModes
+  ): Pick<Cat21RpcDeps, 'classifyOutpoint' | 'catUtxoContent'>;
   /** The broadcast to the network's bitcoin API. */
   broadcaster(network: NetworkConfiguration): Cat21RpcDeps['broadcast'];
   /** The bid post, its session signed by `signBip322`. */
@@ -193,7 +195,7 @@ export async function runAutonomousCat21Call(
         throw new Error(`funding-read-failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     },
-    ...wires.contentPorts(),
+    ...wires.contentPorts(account.network),
     resolveCatUtxo: requested => {
       if (cat === null || requested !== catId) {
         throw new Error(

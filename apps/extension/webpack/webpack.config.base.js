@@ -329,6 +329,10 @@ export const config = {
     new webpack.EnvironmentPlugin({
       BRANCH_NAME: BRANCH_NAME,
       COMMIT_SHA: COMMIT_SHA,
+      // HACK -- Cat21: whether a regtest content scan counts rare palindrome
+      // sats ('off' unless the build says 'on'); mainnet always counts them
+      // (content-index-endpoints.ts).
+      CAT21_REGTEST_RARE_PALINDROMES: 'off',
     }),
     new webpack.ProvidePlugin({
       Buffer: ['buffer', 'Buffer'],

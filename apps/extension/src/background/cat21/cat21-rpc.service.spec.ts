@@ -6,6 +6,7 @@ import {
   type CatId,
   type CatUtxoAsset,
   type CatUtxoContent,
+  Network,
   OrdHttpStatusError,
   type UtxoClassification,
   cat21OrdKeyOfCat,
@@ -363,6 +364,7 @@ function ordReaderPort(cats: ReadCat[], inscriptions: ReadInscription[] = []) {
       return inspectCatUtxoViaOrd(outpoint, {
         ordApiUrl: ORD_BASE,
         cat21OrdApiUrl: CAT21_ORD_BASE,
+        contentScan: { network: Network.Mainnet },
       });
     },
   };

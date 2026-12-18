@@ -2,6 +2,8 @@ import { type BrowserContext, type Page, type Route, expect } from '@playwright/
 import { getTestSoftwareAccountDefaultWalletState } from '@tests/page-object-models/onboarding.page';
 import { execFileSync } from 'node:child_process';
 import {
+  type ClassifyOutpointOptions,
+  Network,
   cat21OrdKeyOfCat,
   catIdOfCat21OrdKey,
   classifyOutpoint,
@@ -95,6 +97,16 @@ const CAT21_ORD_BASE = process.env.E2E_CAT21_ORD_URL ?? 'http://localhost:8080';
 // route rewrite below forwards it here. Kept in step with the SDK seed helpers'
 // REGTEST_ORD_STOCK_URL (same :8081 default).
 const ORD_STOCK_BASE = process.env.E2E_ORD_STOCK_URL ?? 'http://localhost:8081';
+
+/**
+ * The harness reads the regtest indexes with the content-scan setting the
+ * extension under test was built with (`CAT21_REGTEST_RARE_PALINDROMES`, read
+ * by `contentIndexEndpoints`), so its waits agree with the wallet's own scan.
+ */
+const regtestScan: ClassifyOutpointOptions['contentScan'] = {
+  network: Network.Regtest,
+  rarePalindromes: process.env.CAT21_REGTEST_RARE_PALINDROMES === 'on' ? 'on' : 'off',
+};
 /**
  * The REAL CAT-21 orderbook backend (cat21-indexer) running locally against the
  * regtest chain (BACKEND_NETWORK=regtest, ORD_API_URL -> local cat21-ord,
@@ -563,6 +575,7 @@ export async function waitOutpointClassifiedDirty(
       const c = await classifyOutpoint(outpoint, {
         ordApiUrl: ORD_STOCK_BASE,
         cat21OrdApiUrl: CAT21_ORD_BASE,
+        contentScan: regtestScan,
       });
       if (!c.clean) {
         if (++streak >= stableReads) return;
@@ -602,6 +615,7 @@ export async function waitOutpointClassifiedClean(
       const c = await classifyOutpoint(outpoint, {
         ordApiUrl: ORD_STOCK_BASE,
         cat21OrdApiUrl: CAT21_ORD_BASE,
+        contentScan: regtestScan,
       });
       if (c.clean) {
         if (++streak >= stableReads) return;

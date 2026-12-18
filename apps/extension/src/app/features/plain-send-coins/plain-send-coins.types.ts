@@ -1,16 +1,21 @@
-import type { UtxoAssetDetail, UtxoClassification } from 'ordpool-sdk/core';
+import type {
+  ClassifyOutpointOptions,
+  UtxoAssetDetail,
+  UtxoClassification,
+} from 'ordpool-sdk/core';
 
 import type { OwnedUtxo } from '@leather.io/models';
 
 /**
- * The two content indexes a coin scan reads: full ord (inscriptions, runes,
- * rare sats) and cat21-ord (cats). A network without them cannot have its
+ * The two content indexes a coin scan reads, full ord (inscriptions, runes,
+ * rare sats) and cat21-ord (cats), and the network they index with its rare
+ * palindrome setting (`contentScan`). A network without them cannot have its
  * coins checked.
  */
-export interface ContentIndexEndpoints {
-  ordApiUrl: string;
-  cat21OrdApiUrl: string;
-}
+export type ContentIndexEndpoints = Pick<
+  ClassifyOutpointOptions,
+  'ordApiUrl' | 'cat21OrdApiUrl' | 'contentScan'
+>;
 
 /** One coin's scan, as its query has it. */
 export type CoinScan =

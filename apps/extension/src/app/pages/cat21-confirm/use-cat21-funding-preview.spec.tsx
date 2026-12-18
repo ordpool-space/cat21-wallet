@@ -4,10 +4,14 @@ import { type ReactNode } from 'react';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, renderHook, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, renderHook, screen, waitFor } from '@testing-library/react';
 import { renderFundingDialog } from '@tests/unit/cat21-funding-dialog';
 import { isBefore } from '@tests/unit/document-order';
-import { cat21OrdBase, ordBase, ordOutputFetch } from '@tests/unit/ord-output-fetch';
+import {
+  mainnetIndexes,
+  ordOutputFetch,
+  regtestPalindromesOnIndexes,
+} from '@tests/unit/ord-output-fetch';
 import {
   CAT21_POSTAGE_SATS,
   type CoreFundingUtxo,
@@ -36,7 +40,10 @@ import {
   outpointOf,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 import { classifyOutpointAt } from '@app/features/plain-send-coins/classify-coin';
-import { ordAnswers } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
+import {
+  ordAnswers,
+  palindromeSat,
+} from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 import type { Cat21AccountContext, Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 import type {
   Cat21AcceptBidIntent,
@@ -69,6 +76,9 @@ import { useCat21FundingPreview } from './use-cat21-funding-preview';
  * native-segwit payment address and a taproot ordinals address, where the cat
  * lives.
  */
+
+const openInNewTab = vi.hoisted(() => vi.fn());
+vi.mock('@app/common/utils/open-in-new-tab', () => ({ openInNewTab }));
 
 const { dummyPublicKey } = getDummyKeypair(btc.NETWORK);
 const accountKey = hex.decode('030000000000000000000000000000000000000000000000000000000000000003');
@@ -825,9 +835,7 @@ describe('a deliberately picked coin that is not plain bitcoin, in the dialog', 
     const outpoint = outpointOf(partial);
     vi.stubGlobal('fetch', ordOutputFetch({ [outpoint]: ordAnswers.inscribedWithoutRuneIndex }));
     function deps() {
-      return previewDeps([partial], op =>
-        classifyOutpointAt(op, { ordApiUrl: ordBase, cat21OrdApiUrl: cat21OrdBase })
-      );
+      return previewDeps([partial], op => classifyOutpointAt(op, mainnetIndexes));
     }
     const blocked = await simulateFundingPreview(MINT, deps(), null);
     expect(blocked).toMatchObject({ status: 'expert-required', cause: 'unknown-content' });
@@ -844,6 +852,37 @@ describe('a deliberately picked coin that is not plain bitcoin, in the dialog', 
       screen.getAllByTestId('cat21-funding-notice-asset').map(line => line.textContent)
     ).toEqual(['Inscription abababab…abababi0', 'Other content on this coin could not be checked']);
     expect(isBefore(screen.getByTestId('cat21-funding-notice'), approve)).toBe(true);
+    expect(approve.hasAttribute('disabled')).toBe(false);
+  });
+
+  it('SEAM, palindromes on: a regtest coin with a rare palindrome is named in the notice and on its card, linked to its sat, before Approve', async () => {
+    // The lane with the rare palindrome check on: the wallet's real scan over
+    // the regtest indexes' answers names the palindrome, the SDK recommends
+    // the coin behind a notice (a separate payment address), and the dialog
+    // shows the SDK's line in the notice and in the opened coin list.
+    const coinWithPalindrome = coin('f', 100_000);
+    vi.stubGlobal(
+      'fetch',
+      ordOutputFetch({ [outpointOf(coinWithPalindrome)]: ordAnswers.palindromeRegtest })
+    );
+    const state = await simulateFundingPreview(
+      MINT,
+      previewDeps([coinWithPalindrome], op => classifyOutpointAt(op, regtestPalindromesOnIndexes)),
+      null
+    );
+    expect(state).toMatchObject({ status: 'asset-notice' });
+
+    renderFundingDialog(state, PICKER_CONTEXT, true);
+    const approve = screen.getByTestId('cat21-confirmation-approve');
+    const satPage = new RegExp(`/sat/${palindromeSat}$`, 'u');
+    for (const testId of ['cat21-funding-notice-asset', 'cat21-funding-picker-asset']) {
+      const [line] = screen.getAllByTestId(testId);
+      expect(line.textContent).toBe(`Rare sat: 3D palindrome ${palindromeSat}`);
+      fireEvent.click(line);
+      expect(openInNewTab).toHaveBeenLastCalledWith(expect.stringMatching(satPage));
+      expect(isBefore(line, approve)).toBe(true);
+    }
+    // A separate payment address: the notice informs, Approve stays live.
     expect(approve.hasAttribute('disabled')).toBe(false);
   });
 

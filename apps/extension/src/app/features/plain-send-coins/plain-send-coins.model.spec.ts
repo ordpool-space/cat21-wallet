@@ -210,8 +210,20 @@ describe('the per-network endpoint map', () => {
       ordApiUrl: 'https://ord.ordpool.space',
       cat21OrdApiUrl: 'https://ord.cat21.space',
     };
-    expect(contentIndexEndpoints('mainnet')).toEqual(indexed);
-    expect(contentIndexEndpoints('regtest')).toEqual(indexed);
+    // Mainnet scans with the palindrome check always on; regtest with the
+    // build's setting, off unless the build turns it on.
+    expect(contentIndexEndpoints('mainnet')).toEqual({
+      ...indexed,
+      contentScan: { network: 'mainnet' },
+    });
+    expect(contentIndexEndpoints('regtest')).toEqual({
+      ...indexed,
+      contentScan: { network: 'regtest', rarePalindromes: 'off' },
+    });
+    expect(contentIndexEndpoints('regtest', 'on')).toEqual({
+      ...indexed,
+      contentScan: { network: 'regtest', rarePalindromes: 'on' },
+    });
     expect(contentIndexEndpoints('testnet')).toBeNull();
     expect(contentIndexEndpoints('signet')).toBeNull();
   });

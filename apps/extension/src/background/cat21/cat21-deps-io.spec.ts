@@ -1,3 +1,4 @@
+import { ordOutputFetch } from '@tests/unit/ord-output-fetch';
 import { cat21OrdKeyOfCat, parseCatId } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -5,8 +6,9 @@ import type { OrdCat21, OrdOutput } from '@leather.io/services';
 
 import { publishCat21Ask } from '@app/common/cat21-orderbook/cat21-orderbook-client';
 import { Cat21AskPublishError } from '@app/common/cat21-orderbook/cat21-orderbook.types';
+import { ordAnswers } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 
-import { askPublisher, orderbookReads } from './cat21-deps-io';
+import { askPublisher, ordContentPorts, orderbookReads } from './cat21-deps-io';
 
 vi.mock('@app/common/cat21-orderbook/cat21-orderbook-client', async importOriginal => ({
   ...(await importOriginal<typeof import('@app/common/cat21-orderbook/cat21-orderbook-client')>()),
@@ -222,5 +224,30 @@ describe('askPublisher: the one ask pipeline of the sell form and the agent', ()
     if (!(failure instanceof Cat21AskPublishError)) return;
     expect(failure.orderbookError).toEqual({ code: 'cats-bundle-drift', detail: 'bundle changed' });
     expect(failure.message).toBe('cats-bundle-drift: bundle changed');
+  });
+});
+
+describe('ordContentPorts: the content scan of the given network', () => {
+  const outpoint = `${'7'.repeat(64)}:0`;
+
+  it('scans a regtest coin with the regtest setting, so a mainnet scan would refuse its answer', async () => {
+    vi.stubGlobal('fetch', ordOutputFetch({ [outpoint]: ordAnswers.palindromeRegtest }));
+    // The build's regtest setting leaves the palindrome uncounted: clean.
+    expect(await ordContentPorts('regtest').classifyOutpoint(outpoint)).toEqual({
+      verdict: 'clean',
+    });
+    await expect(ordContentPorts('mainnet').classifyOutpoint(outpoint)).rejects.toThrow(
+      /not an address on it/
+    );
+  });
+
+  it('rejects every read on a network without content indexes', async () => {
+    vi.stubGlobal('fetch', ordOutputFetch({ [outpoint]: ordAnswers.palindromeMainnet }));
+    await expect(ordContentPorts('testnet').classifyOutpoint(outpoint)).rejects.toThrow(
+      /no content index for testnet/
+    );
+    await expect(ordContentPorts('signet').catUtxoContent.inspectCatUtxo(outpoint)).rejects.toThrow(
+      /no content index for signet/
+    );
   });
 });

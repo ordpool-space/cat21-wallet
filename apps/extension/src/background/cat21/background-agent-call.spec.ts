@@ -526,6 +526,17 @@ describe('an ask over MCP is published by the wallet', () => {
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
   });
 
+  it('reads the coins with the content scan of the account’s network', async () => {
+    // A scan set for another network than the account's would read its
+    // answers wrong (the SDK refuses them, or the palindrome setting differs).
+    const { wires } = await harness();
+    const ports = wires.contentPorts;
+    const contentPorts = vi.fn(ports);
+    wires.contentPorts = contentPorts;
+    await runAutonomousCat21Call(askCall, wires);
+    expect(contentPorts).toHaveBeenCalledWith('mainnet');
+  });
+
   it('signs the orderbook session with the wallet signer: only the fixed session message', async () => {
     const { wires, sessionSigners } = await harness();
     await runAutonomousCat21Call(askCall, wires);
