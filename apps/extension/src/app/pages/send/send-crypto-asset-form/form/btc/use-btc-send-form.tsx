@@ -25,6 +25,8 @@ import {
   btcAmountPrecisionValidator,
   currencyAmountValidator,
 } from '@app/common/validation/forms/currency-validators';
+// HACK -- Cat21: the plain send's one source of coins.
+import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
 import { useUpdatePersistedSendFormValues } from '@app/features/popup-send-form-restoration/use-update-persisted-send-form-values';
 /* HACK -- Cat21: the balance comes in as a known one (`BtcSendForm`). Upstream:
 import { useCurrentBtcBalanceWithFallback } from '@app/query/bitcoin/balance/btc-balance.hooks';
@@ -43,7 +45,12 @@ export function useBtcSendForm(balance: BtcBalance) {
   const [isSendingMax, setIsSendingMax] = useState(false);
   const formRef = useRef<FormikProps<BitcoinSendFormValues>>(null);
   const currentNetwork = useCurrentNetwork();
+  /* HACK -- Cat21: the coins come from `usePlainSendCoins`; the account set is
+     still read afresh for the balance. Upstream:
   const { utxos, refetchUtxos } = useCurrentUtxos();
+  */
+  const { refetchUtxos } = useCurrentUtxos();
+  const sendCoins = usePlainSendCoins();
   /* HACK -- Cat21: Upstream:
   const { btc: balance } = useCurrentBtcBalanceWithFallback();
   */
@@ -54,6 +61,8 @@ export function useBtcSendForm(balance: BtcBalance) {
   // Forcing a refetch to ensure UTXOs are fresh
   useOnMount(() => {
     void refetchUtxos();
+    // HACK -- Cat21: the payment coins the send spends, read afresh too.
+    void sendCoins.refetchCoins();
   });
 
   return {
@@ -66,7 +75,10 @@ export function useBtcSendForm(balance: BtcBalance) {
     onSetIsSendingMax(value: boolean) {
       setIsSendingMax(value);
     },
+    /* HACK -- Cat21: the plain send's coins in place of the account set. Upstream:
     utxos,
+    */
+    sendCoins,
     validationSchema: yup.object({
       amount: yup
         .number()
@@ -79,7 +91,10 @@ export function useBtcSendForm(balance: BtcBalance) {
             // TODO: investigate yup features for cross-field validation
             // to prevent need to access form via ref
             recipient: formRef.current?.values.recipient ?? '',
+            /* HACK -- Cat21: only the coins a plain send may spend. Upstream:
             utxos: utxos.available,
+            */
+            utxos: sendCoins.spendable,
           })
         ),
       recipient: nonEmptyStringValidator()
@@ -99,7 +114,13 @@ export function useBtcSendForm(balance: BtcBalance) {
     ) {
       // Validate and check high fee warning first
       await formikHelpers.validateForm();
+      /* HACK -- Cat21: no fee step while the coins are not settled (the CTA is
+         held, `plainSendCta`), and only the coins a plain send may spend.
+         Upstream:
       void sendFormNavigate.toChooseTransactionFee(isSendingMax, utxos.available, values);
+      */
+      if (sendCoins.status !== 'ready') return;
+      void sendFormNavigate.toChooseTransactionFee(isSendingMax, sendCoins.spendable, values);
     },
   };
 }

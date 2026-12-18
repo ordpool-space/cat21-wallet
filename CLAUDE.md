@@ -15,16 +15,20 @@ Single source of truth for the CAT-21 wallet (a non-fork clone of Leather `leath
 | input sequence, tx we build | `CAT21_WALLET_INPUT_SEQUENCE=0xfffffffd` (RBF on) | `ordpool-sdk/src/cat21-protocol/cat21-sequence.ts` |
 | other-wallet MINT input | `CAT21_OTHER_WALLET_MINT_INPUT_SEQUENCE=0xfffffffe` (RBF off), mint-only via `resolveCat21MintInputSequence`. Transfers and bids signal RBF for every wallet. | same |
 | RBF replace our tx | replacement keeps `lockTime=21`, assert | `apps/extension/src/app/features/dialogs/transaction-action-dialog/hooks/use-btc-increase-fee.ts` |
-| cat UTXO in BTC send | refused; `protected` bucket | `packages/services/src/utxos/utxos.service.ts` |
+| cat UTXO in BTC send | refused | `apps/extension/src/app/features/plain-send-coins/` |
 | inbound bid accept | sign as-is, any lockTime; the popup shows the cat and the price, never the lockTime (no protocol vocabulary reaches the user); an inbound lockTime other than 21 costs the buyer the bonus mint, not the seller anything | `apps/extension/src/background/cat21/builders/accept-bid-validator.ts`, `cat21-rpc.service.ts → acceptBid` |
 
 - Verify builder changes: change the SDK helper in ordpool-sdk, bump the wallet's SDK sha (HARD RULE #10), then `pnpm --filter @leather.io/extension test:unit` (runs the whole extension suite, `apps/extension/src/__architecture__/architecture.spec.ts` included).
 Why: skipping 21 on a non-mint costs a bonus mint, not the cat (ordinal theory); only a mempool mint RBF that drops 21 loses the mint.
 
-## HARD RULE #2: Cat-bearing UTXOs are never spent by the BTC send flow
-- On mainnet a cat UTXO lives in the `protected` bucket; BTC coin-selection sees only `available`. Probe: `packages/services/src/utxos/utxos.service.ts`, cat21-ord `/output/<txid>:<vout>` per UTXO.
-- Fail closed: cat21-ord unreachable → treat as cat-bearing, refuse to spend (balance shows lower until it recovers).
-- Testnet and signet have no cat21-ord, so the probe and this rule do not apply there; probing anyway would, by the fail-closed rule, lock every UTXO and block every send on those networks. Pinned as intended by `utxos.service.spec.ts`.
+## HARD RULE #2: No spend auto-spends a coin that is not proven clean
+- Applies to EVERY path that spends or signs wallet coins, present or future, own or inherited from upstream Leather. Examples, not a complete list: BTC send, send max, fee estimation, fee bump, dApp `sendTransfer`, dApp `signPsbt`, the cat actions. A new spend path is covered by default; an exception needs the maintainer's yes.
+- Clean means the content scan (`classifyOutpoint`: full ord + cat21-ord) found no inscription, rune, rare sat or cat. Plain sends read their coins only from `app/features/plain-send-coins/`: payment-address coins that scanned clean. A taproot coin is never chosen for a plain send.
+- Network with a configured index (mainnet, regtest): fail closed. A failed, unindexed or running scan holds the coin back, and the form names it before the CTA.
+- Network without one (testnet, signet): sending stays possible behind a visible "can't be checked" notice before the CTA; no coin counts as clean. Configuring an index for a network switches it to fail closed.
+- Cat actions fund from the payment address's `available` + `protected` through the SDK's `recommendFunding`, which names the assets (HQ "Never let a user spend an asset to the miners by accident").
+- dApp `signPsbt`: the wallet does not block, because the site chose the inputs; the dialog names what sits on each input the wallet signs, or "Content unknown".
+- apps/mobile is not released until it meets this rule (architecture.spec guard).
 
 ## HARD RULE #3: We do not auto-update from upstream Leather
 - Upstream sync is manual, quarterly, maintainer-only. `upstream` remote = `https://github.com/leather-io/mono`; pull to review, never auto-apply.

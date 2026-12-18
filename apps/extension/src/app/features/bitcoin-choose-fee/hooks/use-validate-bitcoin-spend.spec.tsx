@@ -38,6 +38,20 @@ vi.mock('@app/services/accounts/use-account-request', () => ({
   useAccountRequest: () => ({ account: {} }),
 }));
 
+// The plain send's coins, mocked as the hook's collaborator: settled, one coin
+// worth the balance the test sets, so the spendable total is that balance.
+vi.mock('@app/features/plain-send-coins/use-plain-send-coins', () => ({
+  usePlainSendCoins: () => ({
+    status: 'ready',
+    contentCheck: 'checked',
+    spendable:
+      query.current.data == null
+        ? []
+        : [{ txid: 'aa', vout: 0, value: query.current.data.availableBalance.amount.toNumber() }],
+    keptOut: { assets: [], unknown: [], scanning: [] },
+  }),
+}));
+
 // Amounts in sats, as `createMoney` takes a number.
 const amount = createMoney(10_000, 'BTC');
 

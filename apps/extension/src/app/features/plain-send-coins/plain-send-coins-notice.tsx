@@ -1,0 +1,163 @@
+import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
+import { Flex, HStack, Stack, styled } from 'leather-styles/jsx';
+import type { CoinLinkFor, UtxoAssetDetail } from 'ordpool-sdk/core';
+
+import { getBitcoinExplorerLink } from '@leather.io/features';
+import { getOrdpoolOrdBasePath } from '@leather.io/services';
+import { Button } from '@leather.io/ui';
+
+import { TransactionError } from '@app/components/rpc-transaction-request/transaction-error';
+import { Cat21CoinContentLine } from '@app/features/cat21-confirmation/cat21-coin-content-line';
+import { useRuneEtchingTxids } from '@app/features/cat21-confirmation/cat21-funding-notice';
+import { walletCoinLink } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
+import { useCurrentNetworkState } from '@app/store/networks/networks.hooks';
+
+import { keptOutView, plainSendCta } from './plain-send-coins.model';
+import type { PlainSendCoinsView } from './use-plain-send-coins';
+
+/** The words of the line, kept here so the screens and the specs read one copy. */
+export const plainSendCopy = {
+  keptOut: 'Kept out of this send:',
+  unknown: 'Content unknown, so it is kept out',
+  notCheckable:
+    'These coins can’t be checked for inscriptions, cats, runes and rare sats on this network.',
+  signedInputs: 'What the coins you sign carry',
+  plain: 'Plain bitcoin',
+  checking: 'Checking…',
+  contentUnknown: 'Content unknown',
+  inputNotCheckable: 'Can’t be checked on this network',
+  coinsUnknown: 'The wallet could not read this account’s coins, so sending waits until they load.',
+};
+
+/**
+ * Where an asset line links, for the current network, with rune etchings
+ * resolved for the runes the given coins carry (the cat21 dialog's links).
+ */
+export function useCoinLinkFor(assets: readonly UtxoAssetDetail[]): CoinLinkFor {
+  const { chain } = useCurrentNetworkState();
+  const runeTxids = useRuneEtchingTxids(
+    assets.flatMap(detail => detail.runeNames),
+    getOrdpoolOrdBasePath()
+  );
+  return walletCoinLink({
+    mainnet: chain.bitcoin.bitcoinNetwork === 'mainnet',
+    runeEtchingTxid: name => runeTxids[name] ?? null,
+    txLink: txid =>
+      getBitcoinExplorerLink({
+        id: txid,
+        type: 'tx',
+        networkPreference: chain.bitcoin.bitcoinNetwork,
+      }),
+  });
+}
+
+interface PlainSendCoinsNoticeProps {
+  coins: PlainSendCoinsView;
+}
+
+/**
+ * The line before a plain send's CTA: the coins the send keeps out, named
+ * with the SDK's words (`coinAssetLines`), those of unknown content with
+ * Retry, and on a network without content indexes that the coins are spent
+ * unchecked.
+ */
+export function PlainSendCoinsNotice({ coins }: PlainSendCoinsNoticeProps) {
+  const linkFor = useCoinLinkFor(coins.keptOut.assets.map(coin => coin.assets));
+  const view = keptOutView(coins, linkFor);
+  if (view == null) return null;
+  return (
+    <Flex
+      direction="column"
+      gap="space.02"
+      p="space.03"
+      borderRadius="sm"
+      backgroundColor="ink.background-secondary"
+      width="100%"
+      data-testid={SendCryptoAssetSelectors.PlainSendKeptOut}
+    >
+      {view.notCheckable ? (
+        <styled.p textStyle="body.02" data-testid={SendCryptoAssetSelectors.PlainSendNotCheckable}>
+          {plainSendCopy.notCheckable}
+        </styled.p>
+      ) : null}
+      {view.assetLines.length > 0 ? (
+        <>
+          <styled.span textStyle="label.02">{plainSendCopy.keptOut}</styled.span>
+          {view.assetLines.map((line, index) => (
+            <Cat21CoinContentLine
+              key={`${index}-${line.text}`}
+              line={line}
+              asset
+              testId={SendCryptoAssetSelectors.PlainSendKeptOutAsset}
+            />
+          ))}
+        </>
+      ) : null}
+      {view.unknownCount > 0 ? (
+        <Flex gap="space.03" alignItems="center" flexWrap="wrap">
+          <styled.span
+            textStyle="body.02"
+            data-testid={SendCryptoAssetSelectors.PlainSendKeptOutUnknown}
+          >
+            {plainSendCopy.unknown}
+          </styled.span>
+          <styled.button
+            type="button"
+            onClick={() => coins.retryScans()}
+            aria-busy={coins.isRetrying}
+            textStyle="label.02"
+            textDecoration="underline"
+            cursor="pointer"
+            data-testid={SendCryptoAssetSelectors.PlainSendKeptOutRetry}
+          >
+            Retry
+          </styled.button>
+        </Flex>
+      ) : null}
+    </Flex>
+  );
+}
+
+interface PlainSendHeldProps {
+  coins: PlainSendCoinsView;
+  /** The spendable coins do not cover the send at every offered fee rate. */
+  shortfall: boolean;
+  onReject(): void;
+}
+
+/**
+ * A site's send request while it cannot be approved: the coins are still
+ * checked or could not be read, or the coins the send may spend fall short
+ * (the existing "Available balance insufficient"). The kept-out line says
+ * which coins do not count; the request can be rejected.
+ */
+export function PlainSendHeld({ coins, shortfall, onReject }: PlainSendHeldProps) {
+  const cta = plainSendCta(coins);
+  return (
+    <Stack gap="space.04" p="space.05" width="100%">
+      {shortfall ? (
+        <TransactionError isInsufficientBalance isLoading={false} />
+      ) : (
+        <styled.p textStyle="body.02" data-testid={SendCryptoAssetSelectors.PlainSendChecking}>
+          {cta.label ?? plainSendCopy.coinsUnknown}
+        </styled.p>
+      )}
+      <PlainSendCoinsNotice coins={coins} />
+      <HStack gap="space.03">
+        <Button
+          size="sm"
+          variant="outline"
+          data-testid={SendCryptoAssetSelectors.BtcBalanceReject}
+          onClick={() => onReject()}
+        >
+          Reject
+        </Button>
+        {coins.status === 'coins-unknown' ? (
+          <Button size="sm" variant="outline" onClick={() => void coins.refetchCoins()}>
+            Try again
+          </Button>
+        ) : null}
+      </HStack>
+    </Stack>
+  );
+}

@@ -49,6 +49,23 @@ vi.mock('@app/components/bitcoin-custom-fee/bitcoin-custom-fee', () => ({
 vi.mock('@app/components/bitcoin-custom-fee/hooks/use-bitcoin-custom-fee', () => ({
   MAX_FEE_RATE_MULTIPLIER: 50,
 }));
+// The plain send's coins (`usePlainSendCoins`), mocked as the screen's
+// collaborator: settled, nothing kept out.
+vi.mock('@app/features/plain-send-coins/use-plain-send-coins', () => ({
+  usePlainSendCoins: () => ({
+    status: 'ready',
+    contentCheck: 'checked',
+    spendable: [],
+    keptOut: { assets: [], unknown: [], scanning: [] },
+    retryScans: () => undefined,
+    isRetrying: false,
+    refetchCoins: () => Promise.resolve(),
+  }),
+}));
+vi.mock('@app/features/plain-send-coins/plain-send-coins-notice', () => ({
+  PlainSendCoinsNotice: () => null,
+  PlainSendHeld: () => null,
+}));
 vi.mock('./components/choose-fee-tabs', () => ({
   ChooseFeeTabs: () => <div data-testid="fee-choice" />,
 }));

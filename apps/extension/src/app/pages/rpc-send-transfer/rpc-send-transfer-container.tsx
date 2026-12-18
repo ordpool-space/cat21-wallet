@@ -1,5 +1,8 @@
 import { Outlet, useNavigate } from 'react-router';
 
+// HACK -- Cat21: the spendable coins' total as money.
+import { createMoney } from '@leather.io/utils';
+
 import { RouteUrls } from '@shared/route-urls';
 // HACK -- Cat21: "Reject" answers the site the way closing the window does.
 import { closeWindow } from '@shared/utils';
@@ -10,6 +13,14 @@ import { useCurrentBtcBalanceWithFallback } from '@app/query/bitcoin/balance/btc
 import { BtcBalanceNotKnown } from '@app/components/balance/btc-balance-not-known';
 import { BitcoinUtxosLoader } from '@app/components/loaders/bitcoin-utxos-loader';
 import { BitcoinFeeEditorProvider } from '@app/features/fee-editor/bitcoin/bitcoin-fee-editor.provider';
+// HACK -- Cat21: the plain send's coins, held until they are settled and cover the send.
+import { PlainSendHeld } from '@app/features/plain-send-coins/plain-send-coins-notice';
+import { spendableSats } from '@app/features/plain-send-coins/plain-send-coins.model';
+import {
+  coversEveryOption,
+  usePlainSendFeeQuotes,
+} from '@app/features/plain-send-coins/plain-send-fees';
+import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
 import { useCurrentBtcBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
 // HACK -- Cat21: the coin set the screen also waits on.
 import { useCurrentUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
@@ -33,6 +44,14 @@ export function RpcSendTransferContainer() {
   const navigate = useNavigate();
 
   const { recipients } = sendTransferState;
+  /* HACK -- Cat21: the coins the request may spend, and whether they cover it
+     at every offered fee rate. */
+  const sendCoins = usePlainSendCoins();
+  const { quotes } = usePlainSendFeeQuotes({
+    recipients,
+    utxos: sendCoins.spendable,
+    isSendingMax: false,
+  });
 
   /* HACK -- Cat21: a site's send request is shown only against a known
      balance and coin set, which set the send limit and the coins it pays
@@ -42,7 +61,18 @@ export function RpcSendTransferContainer() {
     return <BtcBalanceNotKnown balance={balance} subject="balance" onReject={closeWindow} />;
   if (coinState.state !== 'known')
     return <BtcBalanceNotKnown balance={coinState} subject="coins" onReject={closeWindow} />;
+  /* HACK -- Cat21: the request waits while the coins are checked, and says the
+     coins fall short, naming the coins it keeps out, when the spendable ones do
+     not cover it. */
+  if (sendCoins.status !== 'ready')
+    return <PlainSendHeld coins={sendCoins} shortfall={false} onReject={closeWindow} />;
+  if (quotes != null && !coversEveryOption(quotes))
+    return <PlainSendHeld coins={sendCoins} shortfall onReject={closeWindow} />;
+  /* HACK -- Cat21: what the request can pay from is the spendable coins'
+     total, not the balance, which counts the coins it keeps out. Upstream:
   const btcBalance = balance.btc;
+  */
+  const spendableBalance = createMoney(spendableSats(sendCoins), 'BTC');
   const isLoadingBalance = false;
 
   return (
@@ -50,7 +80,10 @@ export function RpcSendTransferContainer() {
       {utxos => (
         <BitcoinFeeEditorProvider
           account={account}
+          /* HACK -- Cat21: Upstream:
           availableBalance={btcBalance.availableBalance}
+          */
+          availableBalance={spendableBalance}
           isSendingMax={false}
           marketData={btcMarketData}
           onGoBack={() => navigate(RouteUrls.RpcSendTransfer)}

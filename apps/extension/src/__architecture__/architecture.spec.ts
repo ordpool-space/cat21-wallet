@@ -679,7 +679,94 @@ describe('HQ: a balance that could not be read is unknown, never 0', () => {
   });
 });
 
-describe('HARD RULE #2: cat-bearing UTXOs are never picked by BTC coin selection', () => {
+describe('HARD RULE #2: no spend auto-spends a coin that is not proven clean', () => {
+  const SRC = join(EXTENSION_ROOT, 'src');
+  const MODULE = 'app/features/plain-send-coins/';
+  // Every plain-send surface: selection, max, fees, custom fee, validation,
+  // the dApp sendTransfer. Each reads its coins from MODULE and nothing else.
+  const PLAIN_SEND_CONSUMERS = [
+    'app/pages/send/send-crypto-asset-form/form/btc/use-btc-send-form.tsx',
+    'app/pages/send/send-crypto-asset-form/form/btc/btc-send-form.tsx',
+    'app/pages/send/send-crypto-asset-form/form/btc/btc-choose-fee.tsx',
+    'app/pages/send/send-crypto-asset-form/family/bitcoin/components/bitcoin-send-max-button.tsx',
+    'app/components/bitcoin-fees-list/use-bitcoin-fees-list.ts',
+    'app/features/fee-editor/bitcoin/bitcoin-fees-loader.tsx',
+    'app/components/bitcoin-custom-fee/hooks/use-bitcoin-custom-fee.tsx',
+    'app/features/bitcoin-choose-fee/hooks/use-validate-bitcoin-spend.ts',
+    'app/features/bitcoin-choose-fee/bitcoin-choose-fee.tsx',
+    'app/components/loaders/bitcoin-utxos-loader.tsx',
+    'app/pages/rpc-send-transfer/rpc-send-transfer-container.tsx',
+  ];
+
+  it('CLAUDE.md states the rule and names the one source module', () => {
+    const claude = read(join(REPO_ROOT, 'CLAUDE.md'));
+    expect(claude).toMatch(/## HARD RULE #2: No spend auto-spends a coin that is not proven clean/);
+    expect(claude).toContain(
+      'Plain sends read their coins only from `app/features/plain-send-coins/`'
+    );
+    expect(claude).toMatch(
+      /\| cat UTXO in BTC send \| refused \| `apps\/extension\/src\/app\/features\/plain-send-coins\/` \|/
+    );
+  });
+
+  it('no plain-send consumer reads `utxos.available`; each reads the one source', () => {
+    const readsAvailable = PLAIN_SEND_CONSUMERS.filter(file =>
+      /\.available\b/u.test(liveCode(read(join(SRC, file))))
+    );
+    expect(readsAvailable).toEqual([]);
+    const missesSource = PLAIN_SEND_CONSUMERS.filter(
+      file => !liveCode(read(join(SRC, file))).includes(`@app/features/plain-send-coins/`)
+    );
+    expect(missesSource).toEqual([]);
+  });
+
+  it('no screen prices a plain send over the account set through the services fee quote', () => {
+    // `BitcoinTransactionFeesService` runs coin selection over the account's
+    // whole `available` set (`BitcoinCoinSelectionService`).
+    const users = findFiles([SRC], SOURCE_EXTS)
+      .filter(file => !/\.spec\.tsx?$/u.test(file))
+      // The hook's own definition, which nothing calls.
+      .filter(file => !file.endsWith('query/bitcoin/fees/bitcoin-transaction-fees.hooks.ts'))
+      .filter(file =>
+        /\b(useBitcoinTransactionFees|createBitcoinTransactionFeesQueryConfig|getBitcoinTransactionFeesService|getBitcoinCoinSelectionService)\(/u.test(
+          liveCode(read(file))
+        )
+      )
+      .map(file => relative(SRC, file));
+    expect(users).toEqual([]);
+  });
+
+  it('the source reads the payment descriptor only and leaves taproot coins out', () => {
+    const hook = liveCode(read(join(SRC, MODULE, 'use-plain-send-coins.ts')));
+    expect(hook).toMatch(/useCurrentNativeSegwitUtxos\(\)/);
+    expect(hook).not.toMatch(/useCurrentUtxos\(\)/);
+    const model = liveCode(read(join(SRC, MODULE, 'plain-send-coins.model.ts')));
+    expect(model).toMatch(/coins\.filter\(coin => !isTaprootAddress\(coin\.address\)\)/);
+  });
+
+  it('the content indexes are configured per network in one place', () => {
+    const offenders = findFiles([join(SRC, 'app')], SOURCE_EXTS)
+      .filter(file => !/\.spec\.tsx?$/u.test(file))
+      .filter(file => file.includes(MODULE.slice(0, -1)))
+      .filter(file => !file.endsWith('content-index-endpoints.ts'))
+      .filter(file => /\bgetCat21OrdBasePath\(/u.test(liveCode(read(file))))
+      .map(file => relative(SRC, file));
+    expect(offenders).toEqual([]);
+  });
+
+  it('the cat actions fund from `available` + `protected` through one helper', () => {
+    const helper = liveCode(read(join(SRC, 'app/pages/cat21-confirm/cat21-rpc-deps.helper.ts')));
+    expect(helper).toMatch(/totals\.protected/);
+    for (const file of [
+      'app/pages/cat21-confirm/use-cat21-rpc-deps.ts',
+      'background/background.ts',
+    ]) {
+      const src = liveCode(read(join(SRC, file)));
+      expect(src).toMatch(/catFundingCoins\(/);
+      expect(src).not.toMatch(/\.available\.map\(/);
+    }
+  });
+
   it('utxos.service folds the protected bucket into unspendable downstream', () => {
     // The protected bucket exists in UtxoTotals and gets populated when
     // cat-bearing UTXOs are detected. Downstream balance code adds it

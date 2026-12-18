@@ -61,6 +61,9 @@ vi.mock('../../hooks/use-send-form-route-state', () => ({ useSendFormRouteState:
 vi.mock('../../components/selected-asset-field', () => ({ SelectedAssetField: () => null }));
 vi.mock('@app/store/settings/settings.selectors', () => ({ useIsPrivateMode: () => false }));
 vi.mock('@app/features/container/headers/page.header', () => ({ PageHeader: () => null }));
+vi.mock('@app/features/plain-send-coins/plain-send-coins-notice', () => ({
+  PlainSendCoinsNotice: () => null,
+}));
 vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
   useCryptoCurrencyMarketDataMeanAverage: () => undefined,
 }));
@@ -101,7 +104,12 @@ function formHookResult() {
     isSendingMax: false,
     onFormStateChange: vi.fn(),
     onSetIsSendingMax: vi.fn(),
-    utxos: { available: [] },
+    sendCoins: {
+      status: 'ready',
+      contentCheck: 'checked',
+      spendable: [],
+      keptOut: { assets: [], unknown: [], scanning: [] },
+    },
     validationSchema: undefined,
   };
 }
@@ -149,5 +157,34 @@ describe('BtcSendForm', () => {
     coinQuery.current = knownCoins;
     renderPage();
     expect(screen.queryByTestId(SendCryptoAssetSelectors.BtcBalanceReject)).toBeNull();
+  });
+
+  // HACK -- Cat21: the CTA waits for the plain send's coins (`plainSendCta`).
+  it('holds Continue with "Checking your coins…" while coins are scanned', () => {
+    balanceQuery.current = knownBalance;
+    coinQuery.current = knownCoins;
+    const result = formHookResult();
+    useBtcSendForm.mockReturnValue({
+      ...result,
+      sendCoins: { ...result.sendCoins, status: 'checking' },
+    });
+    renderPage();
+    const cta = screen.getByTestId(SendCryptoAssetSelectors.PreviewSendTxBtn);
+    expect(cta.textContent).toBe('Checking your coins…');
+    expect(cta.hasAttribute('disabled')).toBe(true);
+  });
+
+  it('offers Continue once the coins are settled, unchecked ones included', () => {
+    balanceQuery.current = knownBalance;
+    coinQuery.current = knownCoins;
+    const result = formHookResult();
+    useBtcSendForm.mockReturnValue({
+      ...result,
+      sendCoins: { ...result.sendCoins, contentCheck: 'not-checkable' },
+    });
+    renderPage();
+    const cta = screen.getByTestId(SendCryptoAssetSelectors.PreviewSendTxBtn);
+    expect(cta.textContent).toBe('Continue');
+    expect(cta.hasAttribute('disabled')).toBe(false);
   });
 });

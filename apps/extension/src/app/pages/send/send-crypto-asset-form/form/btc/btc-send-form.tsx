@@ -2,7 +2,10 @@ import { Outlet } from 'react-router';
 
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { Form, Formik } from 'formik';
+/* HACK -- Cat21: `Stack` holds the kept-out line above the CTA. Upstream:
 import { Box } from 'leather-styles/jsx';
+*/
+import { Box, Stack } from 'leather-styles/jsx';
 
 /* HACK -- Cat21: `BtcBalance` types the known balance the form opens on. Upstream:
 import type { CryptoCurrency } from '@leather.io/models';
@@ -15,6 +18,9 @@ import { formatCurrency } from '@app/common/currency-formatter';
 import { BtcBalanceNotKnown } from '@app/components/balance/btc-balance-not-known';
 import { AvailableBalance, ButtonRow, Card, Content, Page } from '@app/components/layout';
 import { PageHeader } from '@app/features/container/headers/page.header';
+// HACK -- Cat21: what the send keeps out, and the CTA held while coins are checked.
+import { PlainSendCoinsNotice } from '@app/features/plain-send-coins/plain-send-coins-notice';
+import { plainSendCta } from '@app/features/plain-send-coins/plain-send-coins.model';
 // HACK -- Cat21: the three-state balance the form waits on.
 import { useCurrentBtcBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
 // HACK -- Cat21: the coin set the form also waits on.
@@ -81,12 +87,16 @@ function BtcSendFormWithBalance({ balance: knownBalance }: BtcSendFormWithBalanc
     isSendingMax,
     onFormStateChange,
     onSetIsSendingMax,
+    /* HACK -- Cat21: the plain send's coins. Upstream:
     utxos,
+    */
+    sendCoins,
     validationSchema,
     /* HACK -- Cat21: Upstream:
   } = useBtcSendForm();
   */
   } = useBtcSendForm(knownBalance);
+  const cta = plainSendCta(sendCoins);
 
   return (
     <>
@@ -111,6 +121,9 @@ function BtcSendFormWithBalance({ balance: knownBalance }: BtcSendFormWithBalanc
                 <Form>
                   <Card
                     dataTestId={SendCryptoAssetSelectors.SendForm}
+                    /* HACK -- Cat21: the kept-out line sits above the CTA, so it
+                       is seen before the click; the CTA is held while the coins
+                       are checked. Upstream:
                     footer={
                       <ButtonRow>
                         <Button
@@ -125,6 +138,26 @@ function BtcSendFormWithBalance({ balance: knownBalance }: BtcSendFormWithBalanc
                           isPrivate={isPrivate}
                         />
                       </ButtonRow>
+                    }
+                    */
+                    footer={
+                      <Stack gap="space.03" width="100%">
+                        <PlainSendCoinsNotice coins={sendCoins} />
+                        <ButtonRow>
+                          <Button
+                            aria-busy={props.isValidating}
+                            data-testid={SendCryptoAssetSelectors.PreviewSendTxBtn}
+                            disabled={cta.held}
+                            type="submit"
+                          >
+                            {cta.label ?? 'Continue'}
+                          </Button>
+                          <AvailableBalance
+                            balance={formatCurrency(balance.availableBalance)}
+                            isPrivate={isPrivate}
+                          />
+                        </ButtonRow>
+                      </Stack>
                     }
                   >
                     <AmountField
@@ -165,9 +198,15 @@ function BtcSendFormWithBalance({ balance: knownBalance }: BtcSendFormWithBalanc
                   <Outlet />
 
                   {/* This is for testing purposes only, to make sure the form is ready to be submitted. */}
+                  {/* HACK -- Cat21: over the plain send's coins. Upstream:
                   {calcMaxSpend(
                     props.values.recipient,
                     utxos.available
+                  ).spendableBitcoin.toNumber() > 0 ? (
+                  */}
+                  {calcMaxSpend(
+                    props.values.recipient,
+                    sendCoins.spendable
                   ).spendableBitcoin.toNumber() > 0 ? (
                     <Box data-testid={SendCryptoAssetSelectors.SendPageReady}></Box>
                   ) : null}

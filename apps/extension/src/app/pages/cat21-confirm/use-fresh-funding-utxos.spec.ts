@@ -9,7 +9,12 @@ const mocks = vi.hoisted(() => ({
   utxos: {
     isLoading: false,
     isError: false,
-    utxos: { available: [{ txid: 'aa', vout: 0, value: 1000 }] },
+    utxos: {
+      available: [{ txid: 'aa', vout: 0, value: 1000 }],
+      protected: [],
+      outbound: [],
+      dust: [],
+    },
     refetchUtxos: vi.fn<() => Promise<void>>(),
   },
 }));

@@ -20,13 +20,13 @@ export type CoinScan =
   | { state: 'scanned'; classification: UtxoClassification };
 
 /** A payment coin the plain send keeps out because it names assets. */
-export interface AssetCoin {
+interface AssetCoin {
   coin: OwnedUtxo;
   assets: UtxoAssetDetail;
 }
 
 /** A payment coin the plain send keeps out because its content is unknown. */
-export interface UnknownCoin {
+interface UnknownCoin {
   coin: OwnedUtxo;
   /** Why it is unknown: the scan failed, or it found assets it could not name. */
   reason: string;

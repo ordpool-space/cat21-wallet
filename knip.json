@@ -56,7 +56,13 @@
     // HACK -- Cat21: the mapping code table and its row type are read only by
     // the doc sync spec (spec files are ignored above), so knip sees no importer.
     "apps/extension/src/__mapping__/cat21-wallet-mapping.ts",
-    "apps/extension/src/__mapping__/mapping-row.ts"
+    "apps/extension/src/__mapping__/mapping-row.ts",
+    // HACK -- Cat21: the plain send's spec fixtures, read only by its specs.
+    "apps/extension/src/app/features/plain-send-coins/plain-send-coins.fixtures.ts",
+    // HACK -- Cat21: a plain send prices its fees over the coins it may spend
+    // (app/features/plain-send-coins/); the upstream hook stays, wholly
+    // commented out, for the upstream sync.
+    "apps/extension/src/app/query/bitcoin/fees/bitcoin-transaction-fees.hooks.ts"
   ],
   "workspaces": {
     "apps/extension": {

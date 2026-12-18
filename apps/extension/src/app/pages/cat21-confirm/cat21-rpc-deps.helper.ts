@@ -5,11 +5,14 @@
  */
 import {
   type AgentActionKind,
+  type CoreFundingUtxo,
   type OutpointClassification,
   type UtxoClassification,
   assetDetailOfClassification,
   broadcastVia,
 } from 'ordpool-sdk/core';
+
+import type { OwnedUtxo } from '@leather.io/models';
 
 /**
  * Map an ord `classifyOutpoint` result to the funding guard's verdict. This is
@@ -100,4 +103,26 @@ export function stripCat21Prefix(
 export function broadcastViaBitcoinApi(post: (rawHex: string) => Promise<Response>) {
   const send = broadcastVia(post);
   return async (rawHex: string) => ({ txid: await send(rawHex), channel: 'mempool' as const });
+}
+
+interface FundingCoinTotals {
+  available: readonly OwnedUtxo[];
+  protected: readonly OwnedUtxo[];
+  outbound: readonly OwnedUtxo[];
+  dust: readonly OwnedUtxo[];
+}
+
+/**
+ * The payment coins a cat action funds from: `available` plus `protected`
+ * (on mainnet the coins cat21-ord names as cat-bearing, or could not probe),
+ * so the SDK's funding scan (`recommendFunding`) sees a cat coin and names it
+ * instead of the coin missing from the list. The core auto-selects only a
+ * clean coin. A protected coin that a pending transaction already spends
+ * (`outbound`) or that is below the dust threshold stays out, as it does from
+ * `available`.
+ */
+export function catFundingCoins(totals: FundingCoinTotals): CoreFundingUtxo[] {
+  const held = new Set([...totals.outbound, ...totals.dust].map(u => `${u.txid}:${u.vout}`));
+  const extra = totals.protected.filter(u => !held.has(`${u.txid}:${u.vout}`));
+  return [...totals.available, ...extra].map(u => ({ txid: u.txid, vout: u.vout, value: u.value }));
 }

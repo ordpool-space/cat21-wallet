@@ -24,6 +24,9 @@ import { TransactionRecipientsLayout } from '@app/components/rpc-transaction-req
 import { TransactionWrapper } from '@app/components/rpc-transaction-request/transaction-wrapper';
 import { FeeEditor } from '@app/features/fee-editor/fee-editor';
 import { useFeeEditorContext } from '@app/features/fee-editor/fee-editor.context';
+// HACK -- Cat21: what the request keeps out, named before Approve.
+import { PlainSendCoinsNotice } from '@app/features/plain-send-coins/plain-send-coins-notice';
+import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
 import { SigningAccountCard } from '@app/features/rpc-stacks-transaction-request/signing-account-card/signing-account-card';
 import { useBreakOnNonCompliantEntity } from '@app/query/common/compliance-checker/compliance-checker.query';
 import { useCurrentAccountId } from '@app/store/accounts/account';
@@ -41,6 +44,8 @@ export function RpcSendTransfer() {
     useRpcSendTransferContext();
 
   const convertToFiatAmount = useConvertCryptoCurrencyToFiatAmount('BTC');
+  // HACK -- Cat21: the coins the request may spend, for the kept-out line.
+  const sendCoins = usePlainSendCoins();
 
   useBreakOnNonCompliantEntity(recipientAddresses);
 
@@ -94,6 +99,10 @@ export function RpcSendTransfer() {
             onEditFee={onUserActivatesFeeEditor}
             selectedFee={selectedFee}
           />
+          {/* HACK -- Cat21: the coins kept out of this send, before Approve. */}
+          <Box px="space.05" pb="space.03">
+            <PlainSendCoinsNotice coins={sendCoins} />
+          </Box>
         </Box>
         <Approver.Actions actions={approverActions}>
           <TransactionActionsTitle amount={totalFiatValue} isLoading={isLoadingBalance} />

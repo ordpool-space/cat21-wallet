@@ -21,6 +21,7 @@ import { warnUsersAboutDevToolsDangers } from '@shared/utils/dev-tools-warning-l
 
 import {
   broadcastViaBitcoinApi,
+  catFundingCoins,
   toBidNetwork,
 } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
 
@@ -194,11 +195,15 @@ function signerOnLedger(
   });
 }
 
-// HACK -- Cat21: the payment account's `available` coins (no cat, no asset),
-// from the same UTXO service the popup reads.
+// HACK -- Cat21: the payment account's coins a cat action funds from, from the
+// same UTXO service the popup reads: `available` plus the cat-bearing
+// `protected` coins (`catFundingCoins`). Any of them may carry an inscription,
+// rune, rare sat or cat; the SDK core's funding scan (`classifyOutpoint`,
+// `recommendFunding`) names what is on each coin and auto-selects only a
+// clean one.
 async function readAvailableUtxos(fingerprint: string, descriptor: string) {
   const utxos = await getUtxosService().getDescriptorUtxos(fingerprint, descriptor);
-  return utxos.available.map(u => ({ txid: u.txid, vout: u.vout, value: u.value }));
+  return catFundingCoins(utxos);
 }
 
 // HACK -- Cat21: a sender in the shape the own-page check reads.

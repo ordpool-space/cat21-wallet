@@ -1,0 +1,107 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
+import { coinAssetLines, defaultCoinLink } from 'ordpool-sdk/core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { PlainSendCoinsNotice, plainSendCopy } from './plain-send-coins-notice';
+import { ASSET_CLASSES, ASSET_DETAILS, PAYMENT_ADDRESS, coin } from './plain-send-coins.fixtures';
+import type { PlainSendCoinsView } from './use-plain-send-coins';
+
+/**
+ * The kept-out line before a plain send's CTA names what is on each coin the
+ * send keeps out, in the SDK's words (`coinAssetLines`), and says when a coin's
+ * content is unknown, with Retry. A gate and its justification are two tests:
+ * the filter is pinned in `plain-send-consumers.spec.tsx`, the words here.
+ */
+
+vi.mock('@leather.io/services', () => ({
+  getOrdpoolOrdBasePath: () => 'https://ord.ordpool.space',
+  getCat21OrdBasePath: () => 'https://ord.cat21.space',
+}));
+vi.mock('@app/store/networks/networks.hooks', () => ({
+  useCurrentNetworkState: () => ({ chain: { bitcoin: { bitcoinNetwork: 'mainnet' } } }),
+}));
+vi.mock('@leather.io/features', () => ({ getBitcoinExplorerLink: () => null }));
+// Rune etchings resolve to nothing here, so a rune line links as the SDK's default does without one.
+vi.mock('@app/features/cat21-confirmation/cat21-funding-notice', () => ({
+  useRuneEtchingTxids: () => ({}),
+}));
+
+afterEach(cleanup);
+
+function view(overrides: Partial<PlainSendCoinsView>): PlainSendCoinsView {
+  return {
+    status: 'ready',
+    contentCheck: 'checked',
+    spendable: [],
+    keptOut: { assets: [], unknown: [], scanning: [] },
+    retryScans: vi.fn(),
+    isRetrying: false,
+    refetchCoins: () => Promise.resolve(),
+    ...overrides,
+  };
+}
+
+function renderNotice(coins: PlainSendCoinsView) {
+  const client = new QueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <PlainSendCoinsNotice coins={coins} />
+    </QueryClientProvider>
+  );
+}
+
+describe('the kept-out line', () => {
+  it.each(ASSET_CLASSES)('names the %s on a kept-out coin with the SDK words', assetClass => {
+    const assets = ASSET_DETAILS[assetClass];
+    renderNotice(
+      view({
+        keptOut: {
+          assets: [{ coin: coin('2', PAYMENT_ADDRESS, 90_000), assets }],
+          unknown: [],
+          scanning: [],
+        },
+      })
+    );
+    const expected = coinAssetLines(assets, {
+      linkFor: (kind, ref) => defaultCoinLink(kind, ref, () => null),
+    }).map(line => line.text);
+    const shown = screen
+      .getAllByTestId(SendCryptoAssetSelectors.PlainSendKeptOutAsset)
+      .map(node => node.textContent);
+    expect(shown).toEqual(expected);
+    expect(screen.getByTestId(SendCryptoAssetSelectors.PlainSendKeptOut).textContent).toContain(
+      plainSendCopy.keptOut
+    );
+  });
+
+  it('says "Content unknown" for a failed scan, with Retry', () => {
+    const coins = view({
+      keptOut: {
+        assets: [],
+        unknown: [{ coin: coin('5', PAYMENT_ADDRESS, 1_000), reason: 'ord answered HTTP 503' }],
+        scanning: [],
+      },
+    });
+    renderNotice(coins);
+    expect(screen.getByTestId(SendCryptoAssetSelectors.PlainSendKeptOutUnknown).textContent).toBe(
+      plainSendCopy.unknown
+    );
+    fireEvent.click(screen.getByTestId(SendCryptoAssetSelectors.PlainSendKeptOutRetry));
+    expect(coins.retryScans).toHaveBeenCalledTimes(1);
+  });
+
+  it('says the coins cannot be checked on a network without indexes', () => {
+    renderNotice(view({ contentCheck: 'not-checkable' }));
+    expect(screen.getByTestId(SendCryptoAssetSelectors.PlainSendNotCheckable).textContent).toBe(
+      plainSendCopy.notCheckable
+    );
+  });
+
+  it('shows nothing when no coin is kept out on a network with indexes', () => {
+    renderNotice(view({}));
+    expect(screen.queryByTestId(SendCryptoAssetSelectors.PlainSendKeptOut)).toBeNull();
+  });
+});

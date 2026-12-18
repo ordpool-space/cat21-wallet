@@ -3,13 +3,7 @@
  * and the background's agent calls (`runAutonomousCat21Call`) share, so a
  * person and an agent read the same indexes and post bids the same way.
  */
-import {
-  type CatUtxoContentPort,
-  type UtxoClassification,
-  inspectCatUtxoViaOrd,
-  parseCatId,
-  classifyOutpoint as sdkClassifyOutpoint,
-} from 'ordpool-sdk/core';
+import { type CatUtxoContentPort, inspectCatUtxoViaOrd, parseCatId } from 'ordpool-sdk/core';
 
 import { getCat21OrdBasePath, getOrdpoolOrdBasePath } from '@leather.io/services';
 
@@ -27,10 +21,8 @@ import {
   clearCat21Session,
   getOrCreateCat21Session,
 } from '@app/common/cat21-orderbook/cat21-session';
-import {
-  classifyOutpointVerdict,
-  toBidNetwork,
-} from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
+import { classifyOutpointAt } from '@app/features/plain-send-coins/classify-coin';
+import { toBidNetwork } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
 import { resolveAskBundle } from '@app/pages/cat21-create-ask/publish-to-orderbook.helper';
 
 import type { Cat21RpcDeps } from './cat21-rpc.service';
@@ -56,8 +48,8 @@ export function ordContentPorts(): Pick<Cat21RpcDeps, 'classifyOutpoint' | 'catU
     inspectCatUtxo: (outpoint: string) => inspectCatUtxoViaOrd(outpoint, indexes()),
   };
   return {
-    classifyOutpoint: async (outpoint: string): Promise<UtxoClassification> =>
-      classifyOutpointVerdict(outpoint, await sdkClassifyOutpoint(outpoint, indexes())),
+    // The scan the plain send runs too (`classifyOutpointAt`).
+    classifyOutpoint: (outpoint: string) => classifyOutpointAt(outpoint, indexes()),
     catUtxoContent,
   };
 }

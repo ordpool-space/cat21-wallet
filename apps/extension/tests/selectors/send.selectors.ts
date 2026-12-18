@@ -8,6 +8,18 @@ export enum SendCryptoAssetSelectors {
   BtcBalanceLoading = 'btc-balance-loading',
   BtcBalanceReject = 'btc-balance-reject',
   TaprootUtxoWarningCoinsUnknown = 'taproot-utxo-warning-coins-unknown',
+  // HACK -- Cat21: the plain send's kept-out line and its CTA hold.
+  PlainSendKeptOut = 'plain-send-kept-out',
+  PlainSendKeptOutAsset = 'plain-send-kept-out-asset',
+  PlainSendKeptOutUnknown = 'plain-send-kept-out-unknown',
+  PlainSendKeptOutRetry = 'plain-send-kept-out-retry',
+  PlainSendNotCheckable = 'plain-send-not-checkable',
+  PlainSendChecking = 'plain-send-checking',
+  // HACK -- Cat21: what each input a signPsbt request signs carries.
+  PsbtSignedInputContent = 'psbt-signed-input-content',
+  PsbtSignedInputAsset = 'psbt-signed-input-asset',
+  PsbtSignedInputUnknown = 'psbt-signed-input-unknown',
+  PsbtSignedInputNotCheckable = 'psbt-signed-input-not-checkable',
   SendFiatValue = 'send-fiat-value',
   AmountFieldInputErrorLabel = 'amount-field-input-error-label',
   ConfirmationDetails = 'confirmation-details',

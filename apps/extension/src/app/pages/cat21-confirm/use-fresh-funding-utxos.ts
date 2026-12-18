@@ -4,6 +4,7 @@ import { useOnMount } from '@leather.io/ui';
 
 import { useCurrentNativeSegwitUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 
+import { catFundingCoins } from './cat21-rpc-deps.helper';
 import { fundingSetKey } from './funding-set-key';
 
 type FreshRead = 'reading' | 'fresh' | 'failed';
@@ -43,6 +44,6 @@ export function useFreshFundingUtxos(): FreshFundingUtxos {
   return {
     loading: read === 'reading' || (isLoading && !isError),
     readFailed: read === 'failed' || (read === 'fresh' && isError),
-    setKey: fundingSetKey(utxos.available),
+    setKey: fundingSetKey(catFundingCoins(utxos)),
   };
 }

@@ -1,6 +1,9 @@
 import { Outlet } from 'react-router';
 
+/* HACK -- Cat21: `OwnedUtxo` typed the route state's coins. Upstream:
 import type { BtcFeeType, OwnedUtxo } from '@leather.io/models';
+*/
+import type { BtcFeeType } from '@leather.io/models';
 
 import { BitcoinSendFormValues } from '@shared/models/form.model';
 
@@ -11,6 +14,8 @@ import { Content, Page } from '@app/components/layout';
 import { BitcoinChooseFee } from '@app/features/bitcoin-choose-fee/bitcoin-choose-fee';
 import { useValidateBitcoinSpend } from '@app/features/bitcoin-choose-fee/hooks/use-validate-bitcoin-spend';
 import { PageHeader } from '@app/features/container/headers/page.header';
+// HACK -- Cat21: the plain send's one source of coins.
+import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
 import { useAccountRequest } from '@app/services/accounts/use-account-request';
 
 import { useSendBitcoinAssetContextState } from '../../family/bitcoin/components/send-bitcoin-asset-container';
@@ -19,12 +24,19 @@ import { useBtcChooseFee } from './use-btc-choose-fee';
 export function useBtcChooseFeeState() {
   const isSendingMax = useLocationStateWithCache('isSendingMax') as boolean;
   const txValues = useLocationStateWithCache('values') as BitcoinSendFormValues;
+  /* HACK -- Cat21: the coins come from the plain send's one source, read here,
+     not from the route state. Upstream:
   const utxos = useLocationStateWithCache('utxos') as OwnedUtxo[];
+  */
+  const { spendable: utxos } = usePlainSendCoins();
   return { isSendingMax, txValues, utxos };
 }
 
 export function BtcChooseFee() {
+  /* HACK -- Cat21: the fee list is priced over the plain send's coins. Upstream:
   const { isSendingMax, txValues } = useBtcChooseFeeState();
+  */
+  const { isSendingMax, txValues, utxos } = useBtcChooseFeeState();
   const { selectedFeeType, setSelectedFeeType } = useSendBitcoinAssetContextState();
   const { amountAsMoney, previewTransaction } = useBtcChooseFee();
   const account = useAccountRequest();
@@ -34,6 +46,8 @@ export function BtcChooseFee() {
     amount: amountAsMoney,
     isSendingMax,
     recipient: txValues.recipient,
+    // HACK -- Cat21: the coins the options are priced over.
+    utxos,
   });
 
   const recipients = [

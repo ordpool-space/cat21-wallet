@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   broadcastViaBitcoinApi,
+  catFundingCoins,
   classifyOutpointVerdict,
   stripCat21Prefix,
   toBidNetwork,
@@ -234,5 +235,38 @@ describe('broadcastViaBitcoinApi', () => {
       Promise.reject(new TypeError('Failed to fetch'))
     )('hex').catch((e: unknown) => e);
     expect(error).toBeInstanceOf(BroadcastOutcomeUnknownError);
+  });
+});
+
+describe('catFundingCoins', () => {
+  function owned(txidChar: string, value: number) {
+    return { txid: txidChar.repeat(64), vout: 0, value, address: 'bc1q', path: '', keyOrigin: '' };
+  }
+  const plain = owned('1', 10_000);
+  const cat = owned('2', 546);
+  const catBeingSpent = owned('3', 546);
+  const subDustCat = owned('4', 100);
+
+  it('funds a cat action from `available` plus the cat-bearing coins, so the scan can name a cat', () => {
+    expect(
+      catFundingCoins({ available: [plain], protected: [cat], outbound: [], dust: [] })
+    ).toEqual([
+      { txid: plain.txid, vout: 0, value: 10_000 },
+      { txid: cat.txid, vout: 0, value: 546 },
+    ]);
+  });
+
+  it('leaves out a cat-bearing coin a pending transaction spends or that is dust', () => {
+    expect(
+      catFundingCoins({
+        available: [plain],
+        protected: [cat, catBeingSpent, subDustCat],
+        outbound: [catBeingSpent],
+        dust: [subDustCat],
+      })
+    ).toEqual([
+      { txid: plain.txid, vout: 0, value: 10_000 },
+      { txid: cat.txid, vout: 0, value: 546 },
+    ]);
   });
 });

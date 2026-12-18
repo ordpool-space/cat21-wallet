@@ -38,7 +38,12 @@ import {
 } from '@background/cat21/cat21-deps-io';
 import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 
-import { broadcastViaBitcoinApi, stripCat21Prefix, toNetworkLabel } from './cat21-rpc-deps.helper';
+import {
+  broadcastViaBitcoinApi,
+  catFundingCoins,
+  stripCat21Prefix,
+  toNetworkLabel,
+} from './cat21-rpc-deps.helper';
 import { finalizeRemainingInputs } from './finalize-remaining-inputs';
 import { resolveCatFundingUtxo } from './resolve-cat-funding-utxo';
 
@@ -262,7 +267,8 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
       // rejects, and the action fails with it.
       spendableUtxos: async (_address: string): Promise<CoreFundingUtxo[]> => {
         const utxos = await readFreshUtxosRef.current();
-        return utxos.available.map(u => ({ txid: u.txid, vout: u.vout, value: u.value }));
+        // `available` plus the cat-bearing coins, so the scan names a cat (`catFundingCoins`).
+        return catFundingCoins(utxos);
       },
       // The four-class funding-safety scan and the cat UTXO content read,
       // shared with the background's agent calls (`ordContentPorts`).

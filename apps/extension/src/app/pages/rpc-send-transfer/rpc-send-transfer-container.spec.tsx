@@ -56,6 +56,28 @@ vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
 vi.mock('@app/components/loaders/bitcoin-utxos-loader', () => ({
   BitcoinUtxosLoader: () => <div data-testid="rpc-send-form" />,
 }));
+// The plain send's coins (`usePlainSendCoins`), mocked as the screen's
+// collaborator: settled, nothing kept out.
+vi.mock('@app/features/plain-send-coins/use-plain-send-coins', () => ({
+  usePlainSendCoins: () => ({
+    status: 'ready',
+    contentCheck: 'checked',
+    spendable: [],
+    keptOut: { assets: [], unknown: [], scanning: [] },
+    retryScans: () => undefined,
+    isRetrying: false,
+    refetchCoins: () => Promise.resolve(),
+  }),
+}));
+vi.mock('@app/features/plain-send-coins/plain-send-coins-notice', () => ({
+  PlainSendCoinsNotice: () => null,
+  PlainSendHeld: () => null,
+}));
+// Every offered rate is covered by the coins.
+vi.mock('@app/features/plain-send-coins/plain-send-fees', () => ({
+  usePlainSendFeeQuotes: () => ({ quotes: null, isLoading: true }),
+  coversEveryOption: () => true,
+}));
 vi.mock('@app/features/fee-editor/bitcoin/bitcoin-fee-editor.provider', () => ({
   BitcoinFeeEditorProvider: () => null,
 }));
