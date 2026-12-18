@@ -1,7 +1,6 @@
 {
   "name": "@leather.io/mobile",
   "version": "2.108.0",
-  "cat21AssetSafety": "missing",
   "type": "module",
   "scripts": {
     "1password:env:dev": "op read \"op://leather-cli/env-content/dev\" > .env",
@@ -29,6 +28,7 @@
     "test:unit": "vitest run",
     "typecheck": "tsc --noEmit"
   },
+  "cat21AssetSafety": "missing",
   "dependencies": {
     "@expo/metro-config": "54.0.14",
     "@formatjs/intl-getcanonicallocales": "2.5.5",
