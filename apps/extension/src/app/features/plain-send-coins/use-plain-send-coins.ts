@@ -54,6 +54,17 @@ function useCoinScans(outpoints: string[], endpoints: ContentIndexEndpoints | nu
       enabled: endpoints != null,
       staleTime: Infinity,
       retry: false,
+      // A failed scan is not fetched again when another part of the screen
+      // mounts: that refetch turns the coin back to "scanning", which unmounts
+      // and remounts the parts that wait on settled coins (send max), whose new
+      // observer would refetch again, without end. `retryFailed` is the way.
+      retryOnMount: false,
+      // Nor on window focus or a reconnect: a coin with no answer counts as
+      // stale whatever its staleTime, so either would scan every failed coin
+      // again. A scan runs once per coin, then only on Retry or for a coin new
+      // to the set.
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
     })),
   });
   return {
