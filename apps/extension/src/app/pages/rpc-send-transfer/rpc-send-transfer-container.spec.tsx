@@ -73,9 +73,17 @@ vi.mock('@app/features/plain-send-coins/plain-send-coins-notice', () => ({
   PlainSendCoinsNotice: () => null,
   PlainSendHeld: () => null,
 }));
-// Every offered rate is covered by the coins.
+// Every offered rate is covered by the coins. Whether the screen asked for
+// fee rates is read from the last call's `enabled`.
+const feeQuotes = vi.hoisted(() => {
+  const stub: { enabled: boolean | null } = { enabled: null };
+  return stub;
+});
 vi.mock('@app/features/plain-send-coins/plain-send-fees', () => ({
-  usePlainSendFeeQuotes: () => ({ quotes: null, isLoading: true }),
+  usePlainSendFeeQuotes: (args: { enabled: boolean }) => {
+    feeQuotes.enabled = args.enabled;
+    return { quotes: null, isLoading: true };
+  },
   coversEveryOption: () => true,
 }));
 vi.mock('@app/features/fee-editor/bitcoin/bitcoin-fee-editor.provider', () => ({
@@ -140,6 +148,26 @@ describe('RpcSendTransferContainer', () => {
     renderContainer();
     expect(screen.getByTestId(SendCryptoAssetSelectors.BtcBalanceUnknown)).toBeTruthy();
     expect(screen.queryByTestId('rpc-send-form')).toBeNull();
+  });
+
+  // A request that cannot be offered asks the network for no fee rates.
+  it('asks for fee rates only once the balance and the coins are known', () => {
+    query.current = failedRead;
+    coinQuery.current = knownCoins;
+    renderContainer();
+    expect(feeQuotes.enabled).toBe(false);
+    cleanup();
+
+    query.current = knownBalance;
+    coinQuery.current = failedRead;
+    renderContainer();
+    expect(feeQuotes.enabled).toBe(false);
+    cleanup();
+
+    query.current = knownBalance;
+    coinQuery.current = knownCoins;
+    renderContainer();
+    expect(feeQuotes.enabled).toBe(true);
   });
 
   // Closing the window is how the site gets its rejection (the background

@@ -60,6 +60,9 @@ export function BitcoinFeesLoader({
     recipients,
     utxos,
     isSendingMax: isSendingMax ?? false,
+    /* HACK -- Cat21: its screens price a send that is being made, so the
+       rates are wanted. */
+    enabled: true,
   });
   const coveredQuotes = quotes != null && coversEveryOption(quotes) ? quotes : null;
   const fees = useBitcoinFees({
