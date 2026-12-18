@@ -17,7 +17,7 @@ interface Cat21AssetConsentProps {
  * the request's token, unticking removes it.
  */
 export function Cat21AssetConsent({ request, consents, onChange }: Cat21AssetConsentProps) {
-  const checked = consentGiven(request, consents);
+  const checked = consentGiven(request, [...consents, { token: request.token }]);
   const id = `cat21-asset-consent-${request.token}`;
   function toggle(next: boolean) {
     const others = consents.filter(consent => consent.token !== request.token);
