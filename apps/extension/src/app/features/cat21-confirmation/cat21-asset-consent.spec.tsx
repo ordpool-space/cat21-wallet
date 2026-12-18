@@ -92,6 +92,7 @@ function transferRequest(vout = 0): AssetConsentRequest {
     reason: 'additional-inscriptions',
     items: [{ text: `Inscription ${INSCRIPTION_ID}`, destination: output('recipient', vout) }],
     unchecked: null,
+    reinscription: null,
   });
 }
 
@@ -250,6 +251,7 @@ describe('accept bid confirm (the seller)', () => {
       reason,
       items: unchecked ? [] : [{ text: 'UNCOMMON•GOODS 1', destination: output('buyer', 0) }],
       unchecked: unchecked ? { destinations: [output('buyer', 0)] } : null,
+      reinscription: null,
     });
   }
 
