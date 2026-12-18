@@ -1,0 +1,249 @@
+// @vitest-environment jsdom
+import { MemoryRouter, Route, Routes } from 'react-router';
+
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { RouteUrls } from '@shared/route-urls';
+
+import { Cat21ConfirmDialogRoute } from './cat21-confirm-route';
+
+/**
+ * The real confirm route on a Path-3 request (an agent's AUTONOMOUS mint
+ * over the native host): the autoconfirm waits for today's booked spend from
+ * the service worker's spend ledger before it confirms, because the caps
+ * check counts from that figure. Mocked at the IO boundaries only: the
+ * ledger's port (`askOverCat21SpendPort`), `chrome.storage.session` (the
+ * stashed request), `chrome.runtime.sendMessage` (the answer to the agent),
+ * and the wallet's store and keychain hooks the deps read (account, keys,
+ * network, the signer, which every case asserts is never reached). The
+ * service, the SDK gate, the caps and the route run for real.
+ */
+
+const ACCOUNT = { fingerprint: 'f00dbabe', accountIndex: 0 };
+const ACCOUNT_KEY = 'f00dbabe:0';
+const PAYMENT = 'bc1q530dz4h80kwlzywlhx2qn0k6vdtftd93c499yq';
+const ORDINALS = 'bc1putuzj9lyfcm8fef9jpy85nmh33cxuq9u6wyuk536t9kemdk37yjqmkc0pg';
+const RECIPIENT = 'bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0';
+const REQUEST_ID = 'spend-ledger-wait';
+
+const mocks = vi.hoisted(() => ({
+  /** The pending spent-today answer of the ledger's port; the test settles it. */
+  ledger: null as null | { resolve(value: unknown): void },
+  sign: vi.fn(),
+  sendMessage: vi.fn((_message: unknown) => Promise.resolve()),
+  policy: {} as Record<string, unknown>,
+}));
+
+vi.mock('@shared/cat21-spend-messages', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  askOverCat21SpendPort: () =>
+    new Promise(resolve => {
+      mocks.ledger = { resolve };
+    }),
+}));
+vi.mock('react-redux', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useStore: () => ({ getState: () => ({ agentPolicy: { policies: mocks.policy } }) }),
+}));
+vi.mock('@app/store/accounts/account', () => ({ useCurrentAccountId: () => ACCOUNT }));
+vi.mock('@app/store/accounts/blockchain/bitcoin/bitcoin.hooks', () => ({
+  useSignBitcoinTx: () => mocks.sign,
+  useAddTapInternalKeysIfMissing: () => (psbt: unknown) => psbt,
+  useGetAssumedZeroIndexSigningConfig: () => () => undefined,
+}));
+vi.mock('@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks', () => ({
+  useCurrentAccountNativeSegwitIndexZeroPayerNullable: () => ({
+    publicKey: new Uint8Array(33).fill(2),
+  }),
+  useNativeSegwitAccountIndexAddressIndexZero: () => PAYMENT,
+}));
+vi.mock('@app/store/accounts/blockchain/bitcoin/taproot-account.hooks', () => ({
+  useCurrentAccountTaprootPayer: () => () => ({
+    payment: { address: ORDINALS },
+    publicKey: new Uint8Array(33).fill(3),
+  }),
+}));
+vi.mock('@app/store/networks/networks.selectors', () => ({
+  useCurrentNetwork: () => ({ chain: { bitcoin: { mode: 'mainnet' } } }),
+}));
+vi.mock('@app/store/networks/networks.hooks', () => ({
+  useCurrentNetworkState: () => ({ chain: { bitcoin: { bitcoinNetwork: 'mainnet' } } }),
+}));
+vi.mock('@app/store/in-memory-key/in-memory-key.selectors', () => ({
+  useHasActiveInMemoryWalletSecretKey: () => true,
+}));
+vi.mock('@app/query/bitcoin/clients/bitcoin-client', () => ({ useBitcoinClient: () => ({}) }));
+vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
+  useCurrentNativeSegwitUtxos: () => ({
+    isLoading: false,
+    isError: false,
+    utxos: { available: [], protected: [], outbound: [], inbound: [], dust: [] },
+    refetchUtxos: () => Promise.resolve(),
+    readFreshUtxos: () =>
+      Promise.resolve({ available: [], protected: [], outbound: [], inbound: [], dust: [] }),
+  }),
+}));
+vi.mock('@app/common/cat21-orderbook/use-cat21-session-signer', () => ({
+  useCat21SessionSigner: () => ({ ordinalsAddress: ORDINALS, signBip322: vi.fn() }),
+}));
+vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
+  useCryptoCurrencyMarketDataMeanAverage: () => undefined,
+}));
+vi.mock('@app/features/cat21-confirmation/cat21-funding-notice', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  useRuneEtchingTxids: () => ({}),
+}));
+vi.mock('@leather.io/features', () => ({ getBitcoinExplorerLink: () => null }));
+// The services' container is not built in this page; the mint reads no cat.
+vi.mock('@leather.io/services', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  getCat21OrdApiClient: () => ({}),
+  getOrdpoolOrdBasePath: () => 'https://ord.ordpool.space',
+  getCat21OrdBasePath: () => 'https://ord.cat21.space',
+}));
+// The signing libraries do not load in jsdom; no case signs.
+vi.mock('@leather.io/bitcoin', () => ({}));
+
+beforeEach(() => {
+  mocks.ledger = null;
+  mocks.sign.mockReset();
+  mocks.sendMessage.mockClear();
+  vi.stubGlobal('chrome', {
+    storage: {
+      session: {
+        get: (keys: string[] | string) => {
+          const all: Record<string, unknown> = {
+            encryptionKey: 'session-key',
+            [`cat21-request-${REQUEST_ID}`]: {
+              intent: { recipient: RECIPIENT, feeRate: 5, mode: 'autonomous' },
+              transport: 'mcp-nmh',
+              stashedAt: Date.now(),
+            },
+          };
+          const wanted = Array.isArray(keys) ? keys : [keys];
+          return Promise.resolve(
+            Object.fromEntries(wanted.filter(key => key in all).map(key => [key, all[key]]))
+          );
+        },
+        set: () => Promise.resolve(),
+        remove: () => Promise.resolve(),
+      },
+    },
+    runtime: { sendMessage: mocks.sendMessage },
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function policy(over: Record<string, unknown> = {}) {
+  mocks.policy = {
+    [ACCOUNT_KEY]: {
+      enabled: true,
+      maxSpendPerActionSats: 100_000,
+      dailyCapSats: 1_000,
+      maxFeeRateSatPerVbyte: 50,
+      floorPriceSatsPerCat: 1_000,
+      allowedCounterparties: [RECIPIENT],
+      ...over,
+    },
+  };
+}
+
+function renderRoute(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[`${RouteUrls.Cat21MintConfirm}?cat21RequestId=${REQUEST_ID}`]}>
+        <Routes>
+          <Route path={RouteUrls.Cat21MintConfirm} element={<Cat21ConfirmDialogRoute />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  return client;
+}
+
+/** What the route answered the agent: the result it posted on the result bus. */
+function answers() {
+  return mocks.sendMessage.mock.calls.map(([message]) => message);
+}
+
+/** Settles the ledger's pending answer inside `act`, so the route re-renders on it. */
+async function answerLedger(settle: () => void) {
+  await act(async () => {
+    settle();
+    await Promise.resolve();
+  });
+}
+
+async function ledgerAsked() {
+  await waitFor(() => expect(mocks.ledger).not.toBeNull());
+}
+
+describe('the Path-3 autoconfirm and today’s booked spend', () => {
+  it('waits while the ledger has not answered: nothing confirmed, nothing signed', async () => {
+    policy();
+    renderRoute();
+    await ledgerAsked();
+    // The request and every other read are in; only the ledger is pending.
+    await waitFor(() => expect(document.body.textContent).toContain('Mint'));
+    expect(answers()).toEqual([]);
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+
+  it('answers a failed read with the ledger’s reason, and signs nothing', async () => {
+    policy();
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger(() => mocks.ledger?.resolve({ ok: false, reason: 'no-answer' }));
+    await waitFor(() => expect(answers()).toHaveLength(1));
+    expect(answers()[0]).toMatchObject({
+      requestId: REQUEST_ID,
+      result: {
+        ok: false,
+        value: {
+          reason: 'intent-invariant-violated',
+          detail: 'spend-ledger-not-read: spend-ledger-refused: no-answer',
+        },
+      },
+    });
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+
+  it('answers with the caps’ refusal once the booked spend is in and leaves too little', async () => {
+    // 900 of a 1 000-sat daily cap are booked; the mint's 546-sat postage
+    // does not fit, so the caps refuse it, not a missing figure.
+    policy();
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger(() => mocks.ledger?.resolve({ ok: true, sats: 900 }));
+    await waitFor(() => expect(answers()).toHaveLength(1));
+    expect(answers()[0]).toMatchObject({
+      result: { ok: false, value: { reason: 'policy-denied' } },
+    });
+    expect(JSON.stringify(answers()[0])).not.toContain('spend-ledger-not-read');
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+
+  it('a stored figure from before the dialog does not end the wait', async () => {
+    // A figure already in the cache (restored, or from an earlier dialog)
+    // reads 0 booked; the dialog's own read is pending and will say 900.
+    policy();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['cat21-spent-today', ACCOUNT_KEY], 0);
+    renderRoute(client);
+    await ledgerAsked();
+    await waitFor(() => expect(document.body.textContent).toContain('Mint'));
+    expect(answers()).toEqual([]);
+    await answerLedger(() => mocks.ledger?.resolve({ ok: true, sats: 900 }));
+    await waitFor(() => expect(answers()).toHaveLength(1));
+    expect(answers()[0]).toMatchObject({
+      result: { ok: false, value: { reason: 'policy-denied' } },
+    });
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+});
