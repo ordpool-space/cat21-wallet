@@ -83,14 +83,14 @@ Why: a second mutating browser surface is a Sisyphean defense for no UX gain; ca
 | `executeMint` | `{ txid, channel, feeSats }` |
 | `executeTransfer` | `{ txid, channel, feeSats, catUtxoContent }` |
 | `createBid` (= `cat21_place_bid`) | `CreateBidArtifact`, no broadcast |
-| `acceptBid` | `{ txid, channel, catUtxoContent }`; the wallet's own accept path reads the seller's coin via `readCatUtxoForAccept` and checks a confirmation with `assertCatUtxoConsented` |
+| `acceptBid` | `{ txid, channel, catUtxoContent }`; the wallet's own accept path reads the same content via `readBidCatUtxo` |
 | `simulateMint/Inscribe(params,{utxos,scan})`, `simulateTransfer/CreateAsk(params,{utxos,scan,catUtxoContent})` | preview, no signing |
 
 | Core port | Built from `Cat21RpcDeps` |
 |---|---|
 | `UtxosPort.spendableUtxos` | `spendableUtxos(addr)` (the `available` bucket) |
 | `ContentScanPort.classify` | `classifyOutpoint(op)` (four-class: full ord + cat21-ord) |
-| `CatUtxoContentPort.inspectCatUtxo` | `catUtxoContent` (`inspectCatUtxoViaOrd`: full ord + cat21-ord); a transfer moves everything on the cat's sat as one unit; anything on another sat, runes or unknown content leaves only with a person's confirmation in the popup's manual dialog (the SDK's `AssetConsentRequest`, `assetConsents: [{ token }]`), and is refused otherwise; ask (create-ask), bid (place-bid) and accept follow ord's `offer accept` (`readBidCatUtxo` / `readCatUtxoForAccept` with `expectedCatIds` and `expectedInscriptionIds`): every cat (by cat id) and ord inscription (by inscription id) on the coin is named, and a missing one, a name given twice, nothing on the coin or an item away from the coin's first sat is refused (`cat-utxo-refused`); an unnamed one, runes or unknown content (with its `unknownCause`) is refused too, except on the seller's accept in the popup's manual dialog, where the seller's confirmation lifts it. An agent (autonomous, or a request over the native host) never confirms: `assetConsents` is no intent field, and the service denies confirmations from any other transport or mode (`asset-consent-not-allowed`). The popup's own ask and bid forms name the chosen cat; the confirm route adds what the dialog showed on the coin (`withShownCoinNames`) |
+| `CatUtxoContentPort.inspectCatUtxo` | `catUtxoContent` (`inspectCatUtxoViaOrd`: full ord + cat21-ord); a transfer moves everything on the cat's sat as one unit and refuses anything on another sat, runes or unknown content; ask (create-ask), bid (place-bid) and accept follow ord's `offer accept` (`readBidCatUtxo` with `expectedCatIds` and `expectedInscriptionIds`): every cat (by cat id) and ord inscription (by inscription id) on the coin is named, and an unnamed or missing one, a name given twice, runes, an item away from the coin's first sat or unknown content is refused (`cat-utxo-refused`; unknown content carries its `unknownCause`). The popup's own ask and bid forms name the chosen cat; the confirm route adds what the dialog showed on the coin (`withShownCoinNames`) |
 | `SignPort.sign` | mode-aware: `signWithConfirmation` (manual) / `signSilently` (autonomous) |
 | `BroadcastPort.broadcast` | `deps.broadcast(hex)`: the network's bitcoin API (`broadcastViaBitcoinApi`) |
 | `BidCreateSignPort.signBuyerInputs` | `deps.signBidInputs` |
