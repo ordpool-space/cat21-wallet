@@ -256,6 +256,14 @@ function catAt(outpoint: string, ...extra: CatUtxoAsset[]): CatUtxoContent {
   };
 }
 
+/** A coin the index has read and on which it places nothing. */
+const NOTHING_PLACED: CatUtxoContent = {
+  indexed: true,
+  assets: [],
+  runeNames: [],
+  runeBalances: null,
+};
+
 /** A bonus cat minted onto the moved cat's sat (output 0, offset 0) by an nLockTime=21 transfer. */
 const BONUS_CAT_ID = parseCatId('b2'.repeat(32));
 /** An ord inscription on another sat of the cat UTXO. */
@@ -416,9 +424,14 @@ function makeDeps(overrides: Partial<Cat21RpcDeps> = {}): SpyDeps {
       Promise.resolve([{ txid: defaultUtxo().txid, vout: 0, value: 50_000 }])
     ),
     classifyOutpoint: vi.fn(() => Promise.resolve('clean' as const)),
-    // The cat UTXO carries only its cat, on the cat's sat.
+    // The cat UTXO carries only its cat, on the cat's sat; any other coin (a
+    // funding coin a mint lands on) carries nothing the index places.
     catUtxoContent: {
-      inspectCatUtxo: vi.fn((outpoint: string) => Promise.resolve(catAt(outpoint))),
+      inspectCatUtxo: vi.fn((outpoint: string) =>
+        Promise.resolve(
+          outpoint.startsWith(`${defaultCatUtxo().txid}:`) ? catAt(outpoint) : NOTHING_PLACED
+        )
+      ),
     },
     resolveCatUtxo: vi.fn(() => defaultCatUtxo()),
     confirmAskPublication: vi.fn(() => Promise.resolve()),

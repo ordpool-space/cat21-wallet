@@ -154,20 +154,23 @@ function previewDeps(
     spendableUtxos: () => Promise.resolve([...coins]),
     classifyOutpoint: classify,
     // The cat UTXO carries only its cat, on the cat's sat: the preview's
-    // simulate reads it like the execute does.
+    // simulate reads it like the execute does. Any other coin (a funding coin
+    // a mint lands on) carries nothing the index places.
     catUtxoContent: {
       inspectCatUtxo: (outpoint: string) =>
         Promise.resolve({
           indexed: true,
-          assets: [
-            {
-              kind: 'cat' as const,
-              catId: CAT_ID,
-              number: 7,
-              satpoint: `${outpoint}:0`,
-              sat: null,
-            },
-          ],
+          assets: outpoint.startsWith(`${CAT_UTXO.txid}:`)
+            ? [
+                {
+                  kind: 'cat' as const,
+                  catId: CAT_ID,
+                  number: 7,
+                  satpoint: `${outpoint}:0`,
+                  sat: null,
+                },
+              ]
+            : [],
           runeNames: [],
           runeBalances: null,
         }),

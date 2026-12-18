@@ -1,6 +1,7 @@
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import {
+  type CatUtxoContentPort,
   type ContentScanPort,
   type CoreFundingUtxo,
   KnownOrdinalWalletType,
@@ -10,6 +11,7 @@ import {
   type UtxoClassification,
   type UtxosPort,
   expertRequiredCause,
+  normalizeInscriptionId,
   simulateMint,
 } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
@@ -98,12 +100,39 @@ const NAMED: UtxoClassification = {
   },
 };
 
+/**
+ * What the index places on a funding coin, the mint's landing read: the
+ * named inscription sits away from the coin's first sat (offset 330), so the
+ * new cat lands on a free sat and the topology alone decides.
+ */
+const inscriptionAwayFromFirstSat: CatUtxoContentPort = {
+  inspectCatUtxo: outpoint =>
+    Promise.resolve({
+      indexed: true,
+      assets: [
+        {
+          kind: 'inscription',
+          inscriptionId: normalizeInscriptionId(INSCRIPTION_ID),
+          number: 1,
+          satpoint: `${outpoint}:330`,
+          sat: null,
+        },
+      ],
+      runeNames: [],
+      runeBalances: null,
+    }),
+};
+
 /** One covering coin that carries NAMED assets: the pool where topology decides. */
 function dirtyOnly(classification: UtxoClassification = NAMED) {
   const asset = coin('d', 100_000);
   return {
     asset,
-    ports: { utxos: utxosPort([asset]), scan: scanPort({ [op(asset)]: classification }) },
+    ports: {
+      utxos: utxosPort([asset]),
+      scan: scanPort({ [op(asset)]: classification }),
+      catUtxoContent: inscriptionAwayFromFirstSat,
+    },
   };
 }
 
@@ -113,7 +142,10 @@ function unknownOnly() {
   const scan: ContentScanPort = {
     classify: () => Promise.reject(new Error('ord has not indexed this output')),
   };
-  return { asset, ports: { utxos: utxosPort([asset]), scan } };
+  return {
+    asset,
+    ports: { utxos: utxosPort([asset]), scan, catUtxoContent: inscriptionAwayFromFirstSat },
+  };
 }
 
 describe('funding-topology contract (wallet <-> SDK simulate*)', () => {
@@ -198,6 +230,7 @@ describe('funding-topology contract (wallet <-> SDK simulate*)', () => {
     const sim = await simulateMint(params({ fundingTopology: 'separate-payment-address' }), {
       utxos: utxosPort([clean]),
       scan: scanPort(),
+      catUtxoContent: inscriptionAwayFromFirstSat,
     });
 
     expect(sim.status).toBe('ready');

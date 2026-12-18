@@ -509,6 +509,8 @@ export class Cat21RpcService {
         {
           utxos: this.utxosPort(),
           scan: this.contentScanPort(),
+          // What already sits on the funding coin's first sat, where the new cat lands.
+          catUtxoContent: this.deps.catUtxoContent,
           // A mint moves no cat.
           sign: this.signPort(mode, intent, { kind: 'no-cat' }),
           broadcast: this.broadcastPort(),
