@@ -12,9 +12,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Cat21CatUnitNotice } from './cat21-cat-unit-notice';
 import {
   type CatUnitState,
+  cantAcceptLabel,
   catUnitHoldsApprove,
   describeCatUnit,
   readCatUnit,
+  refusedAcceptLabel,
 } from './cat21-cat-unit.model';
 import { makeCat21ConfirmationCopy } from './cat21-confirmation-copy';
 import { Cat21ConfirmationDialog } from './cat21-confirmation-dialog';
@@ -63,24 +65,26 @@ const catAndRune: CatUtxoContent = {
 // The bid's names as an agent's request carries them: the cat only.
 const names = { source: 'request' as const, names: { catIds: [CAT_ID], inscriptionIds: [] } };
 
-const acceptCopy = makeCat21ConfirmationCopy(
-  {
-    bidPsbt: 'aabbcc',
-    expectedCatId: CAT_ID,
-    expectedCatIds: [CAT_ID],
-    expectedInscriptionIds: [],
-    expectedPriceSats: 21_000,
-    expectedSellerUtxo: { txid: TXID, vout: 0 },
-    mode: 'manual',
-  },
-  12
-);
+const acceptIntent = {
+  bidPsbt: 'aabbcc',
+  expectedCatId: CAT_ID,
+  expectedCatIds: [CAT_ID],
+  expectedInscriptionIds: [],
+  expectedPriceSats: 21_000,
+  expectedSellerUtxo: { txid: TXID, vout: 0 },
+  mode: 'manual' as const,
+};
+const acceptCopy = makeCat21ConfirmationCopy(acceptIntent, 12);
 
 function renderDialog(state: CatUnitState) {
   const view = describeCatUnit(state, (kind, ref) => defaultCoinLink(kind, ref));
   render(
     <Cat21ConfirmationDialog
-      copy={acceptCopy}
+      copy={{
+        ...acceptCopy,
+        approveButtonLabel:
+          refusedAcceptLabel(acceptIntent, state) ?? acceptCopy.approveButtonLabel,
+      }}
       fundingNotice={view ? <Cat21CatUnitNotice view={view} /> : null}
       approveDisabled={catUnitHoldsApprove(state)}
       onApprove={() => undefined}
@@ -112,6 +116,8 @@ describe('the accept-bid confirm dialog', () => {
     expect(screen.getByTestId('cat21-cat-unit-moves').textContent).toContain('Cat #12');
     expect(screen.queryByTestId('cat21-cat-unit-refused')).toBeNull();
     expect(approve().hasAttribute('disabled')).toBe(false);
+    // An acceptable coin keeps the accept label.
+    expect(approve().textContent).toBe('Accept bid');
   });
 
   it.each([
@@ -135,6 +141,7 @@ describe('the accept-bid confirm dialog', () => {
       const refused = screen.getByTestId('cat21-cat-unit-refused');
       expect(refused.textContent).toContain('This coin can\u2019t be traded');
       expect(approve().hasAttribute('disabled')).toBe(true);
+      expect(approve().textContent).toBe(cantAcceptLabel);
       // The refusal is read before the button.
       expect(isBefore(refused, approve())).toBe(true);
     }
@@ -147,6 +154,25 @@ describe('the accept-bid confirm dialog', () => {
     const refused = screen.getByTestId('cat21-cat-unit-refused');
     expect(refused.textContent).toContain('This coin can’t be traded');
     expect(approve().hasAttribute('disabled')).toBe(true);
+    expect(approve().textContent).toBe(cantAcceptLabel);
     expect(isBefore(refused, approve())).toBe(true);
+  });
+});
+
+describe('refusedAcceptLabel', () => {
+  it('words the held accept button as agreed', () => {
+    expect(cantAcceptLabel).toBe('Can’t accept this coin');
+  });
+
+  it('leaves every other action its own label, a refused coin included', async () => {
+    const refused = await readWith(catAndRune);
+    expect(refused).toMatchObject({ status: 'refused' });
+    const transfer = {
+      catId: CAT_ID,
+      recipient: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq',
+      feeRate: 5,
+    };
+    expect(refusedAcceptLabel(transfer, refused)).toBeNull();
+    expect(refusedAcceptLabel(acceptIntent, refused)).toBe(cantAcceptLabel);
   });
 });

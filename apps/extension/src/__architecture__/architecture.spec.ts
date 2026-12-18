@@ -1599,10 +1599,11 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(src).toContain('new Cat21RpcService(deps).acceptBidProceeds(intent)');
     expect(src).toContain('<Cat21ProceedsLine model={proceedsModel} fiat={fiatOf} />');
     expect(src).toContain('costLine={renderCostLine()}');
-    // The button names the action and its amount; the coin list opens from
-    // the cost line's "Change", the notice's action, and on its own when held.
+    // The button names the action and its amount, or for an accept whose coin
+    // cannot be accepted says so; the coin list opens from the cost line's
+    // "Change", the notice's action, and on its own when held.
     expect(src).toMatch(
-      /approveLabelWithAmount\(intent, costLineModel, proceedsModel\) \?\? copy\.approveButtonLabel/
+      /const approveLabel =\s*refusedAcceptLabel\(intent, catUnit\) \?\?\s*approveLabelWithAmount\(intent, costLineModel, proceedsModel\) \?\?\s*copy\.approveButtonLabel;/
     );
     expect(src).toContain('copy={{ ...copy, approveButtonLabel: approveLabel }}');
     expect(src).toContain('onChooseCoin={() => setPickerOpen(true)}');

@@ -16,6 +16,7 @@ import { Cat21CatUnitNotice } from '@app/features/cat21-confirmation/cat21-cat-u
 import {
   catUnitHoldsApprove,
   describeCatUnit,
+  refusedAcceptLabel,
 } from '@app/features/cat21-confirmation/cat21-cat-unit.model';
 import { makeCat21ConfirmationCopy } from '@app/features/cat21-confirmation/cat21-confirmation-copy';
 import { Cat21ConfirmationDialog } from '@app/features/cat21-confirmation/cat21-confirmation-dialog';
@@ -718,9 +719,12 @@ function Cat21ConfirmRoute() {
     policyRefused ||
     outcomeUnknown ||
     catUnitHoldsApprove(catUnit);
-  // The button names the action and its amount once the amount is known.
+  // The button names the action and its amount once the amount is known; an
+  // accept whose coin cannot be accepted says so instead.
   const approveLabel =
-    approveLabelWithAmount(intent, costLineModel, proceedsModel) ?? copy.approveButtonLabel;
+    refusedAcceptLabel(intent, catUnit) ??
+    approveLabelWithAmount(intent, costLineModel, proceedsModel) ??
+    copy.approveButtonLabel;
 
   return (
     <Cat21ConfirmationDialog

@@ -13,6 +13,8 @@ import {
   readBidAcceptContent,
 } from 'ordpool-sdk/core';
 
+import type { Cat21Intent } from '@background/cat21/types';
+
 /**
  * What sits on the cat UTXO a transfer, a buy or an accept moves, or an ask
  * bids, as the dialog shows it before Approve, under the rule execute
@@ -132,6 +134,22 @@ export async function readCatUnit(
 /** Approve waits while the coin is read and stays held when the SDK refuses it. */
 export function catUnitHoldsApprove(state: CatUnitState): boolean {
   return state.status === 'loading' || state.status === 'refused';
+}
+
+/** The held accept button's words: it says why, instead of offering the accept. */
+export const cantAcceptLabel = 'Can’t accept this coin';
+
+/**
+ * The accept button's words while the seller's coin cannot be accepted: the
+ * SDK refuses it under ord's offer rule, or its content is unknown (both are
+ * `refused`). Null for every other action and state, which keep their label.
+ */
+export function refusedAcceptLabel(
+  intent: Cat21Intent | undefined,
+  state: CatUnitState
+): string | null {
+  if (intent == null || !('expectedPriceSats' in intent)) return null;
+  return state.status === 'refused' ? cantAcceptLabel : null;
 }
 
 /** One named asset: its label ("Cat #12", "inscription <id>") and where it links. */
