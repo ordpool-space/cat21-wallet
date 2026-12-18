@@ -201,6 +201,15 @@ describe.each([false, true])('the signPsbt dialog, broadcast: %s', broadcast => 
     expect(screen.getByTestId('sign-psbt-confirm-button').hasAttribute('disabled')).toBe(false);
   });
 
+  it('shows what the coins carry before the Confirm button', async () => {
+    renderPage();
+    const section = await screen.findByTestId(SendCryptoAssetSelectors.PsbtSignedInputContent);
+    const confirm = screen.getByTestId('sign-psbt-confirm-button');
+    expect(
+      section.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
   it('says "Content unknown" for an input whose scan failed or whose outpoint is not named', async () => {
     renderPage();
     await waitFor(() =>

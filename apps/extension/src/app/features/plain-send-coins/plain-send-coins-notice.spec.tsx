@@ -152,4 +152,27 @@ describe('a plain send held while its coins are not settled', () => {
     fireEvent.click(screen.getByTestId(SendCryptoAssetSelectors.BtcBalanceReject));
     expect(onReject).toHaveBeenCalledTimes(1);
   });
+
+  it('a site request: the held line and the kept-out coins come before Reject', () => {
+    renderHeld(
+      view({
+        status: 'checking',
+        keptOut: {
+          assets: [{ coin: coin('2', paymentAddress, 90_000), assets: assetDetails.inscription }],
+          unknown: [],
+          scanning: [],
+        },
+      }),
+      vi.fn()
+    );
+    const reject = screen.getByTestId(SendCryptoAssetSelectors.BtcBalanceReject);
+    for (const warning of [
+      screen.getByTestId(SendCryptoAssetSelectors.PlainSendChecking),
+      screen.getByTestId(SendCryptoAssetSelectors.PlainSendKeptOut),
+    ]) {
+      expect(
+        warning.compareDocumentPosition(reject) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy();
+    }
+  });
 });

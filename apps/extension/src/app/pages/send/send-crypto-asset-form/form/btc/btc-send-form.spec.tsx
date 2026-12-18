@@ -32,6 +32,7 @@ vi.mock('@app/query/bitcoin/utxos/utxos.query', () => ({
   useGetAccountUtxosQuery: () => coinQuery.current,
 }));
 vi.mock('@leather.io/services', () => ({
+  getOrdpoolOrdBasePath: () => 'https://ord.ordpool.space',
   emptyUtxos: { available: [], confirmed: [], inbound: [], outbound: [] },
   getHttpCacheService: () => ({ clear: () => Promise.resolve() }),
   getUtxosService: () => ({ getAccountUtxos: () => Promise.resolve() }),
@@ -61,10 +62,14 @@ vi.mock('../../hooks/use-send-form-route-state', () => ({ useSendFormRouteState:
 vi.mock('../../components/selected-asset-field', () => ({ SelectedAssetField: () => null }));
 vi.mock('@app/store/settings/settings.selectors', () => ({ useIsPrivateMode: () => false }));
 vi.mock('@app/features/container/headers/page.header', () => ({ PageHeader: () => null }));
-vi.mock('@app/features/plain-send-coins/plain-send-coins-notice', async importOriginal => ({
-  ...(await importOriginal<object>()),
-  PlainSendCoinsNotice: () => null,
+// The kept-out line itself renders; its links read the network and the rune etchings.
+vi.mock('@app/store/networks/networks.hooks', () => ({
+  useCurrentNetworkState: () => ({ chain: { bitcoin: { bitcoinNetwork: 'mainnet' } } }),
 }));
+vi.mock('@app/features/cat21-confirmation/cat21-funding-notice', () => ({
+  useRuneEtchingTxids: () => ({}),
+}));
+vi.mock('@leather.io/features', () => ({ getBitcoinExplorerLink: () => null }));
 vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
   useCryptoCurrencyMarketDataMeanAverage: () => undefined,
 }));
@@ -233,6 +238,48 @@ describe('BtcSendForm', () => {
     });
     renderPage();
     expect(screen.getByText('0.00007 BTC')).toBeTruthy();
+  });
+
+  // HACK -- Cat21: the warnings are read before the CTA.
+  it.each([
+    [
+      'the kept-out line',
+      {
+        keptOut: {
+          assets: [
+            {
+              coin: { txid: 'bb', vout: 0, value: 9_000, address: 'bc1q', path: '', keyOrigin: '' },
+              assets: {
+                inscriptionIds: [`${'ab'.repeat(32)}i0`],
+                runeNames: [],
+                catIds: [],
+                cats: [],
+                catSat: null,
+                rareSat: null,
+                runeBalances: null,
+              },
+            },
+          ],
+          unknown: [],
+          scanning: [],
+        },
+      },
+      SendCryptoAssetSelectors.PlainSendKeptOutAsset,
+    ],
+    [
+      'the "can’t be checked" notice',
+      { contentCheck: 'not-checkable' },
+      SendCryptoAssetSelectors.PlainSendNotCheckable,
+    ],
+  ])('shows %s before Continue', (_label, sendCoins, warningTestId) => {
+    balanceQuery.current = knownBalance;
+    coinQuery.current = knownCoins;
+    const result = formHookResult();
+    useBtcSendForm.mockReturnValue({ ...result, sendCoins: { ...result.sendCoins, ...sendCoins } });
+    renderPage();
+    const warning = screen.getByTestId(warningTestId);
+    const cta = screen.getByTestId(SendCryptoAssetSelectors.PreviewSendTxBtn);
+    expect(warning.compareDocumentPosition(cta) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('offers Continue once the coins are settled, unchecked ones included', () => {
