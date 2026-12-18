@@ -52,6 +52,12 @@ export type FundingPreviewState =
       picker: FundingPickerSource;
       costs: FundingCosts;
       assetConsentRequest?: AssetConsentRequest | null;
+      /**
+       * A transfer's: the inputs the request was computed for
+       * (`transferConsentKey`), so the dialog uses it only while those are
+       * still its inputs.
+       */
+      consentKey?: string;
     };
 
 /**

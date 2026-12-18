@@ -296,6 +296,21 @@ describe('accept bid confirm (the seller)', () => {
   });
 });
 
+describe('the transfer preview releases Approve only for the dialog’s current inputs', () => {
+  it.todo(
+    'a finished preview that found nothing leaving releases Approve: no box, the notice still names both'
+  );
+  it.todo('a preview still loading holds Approve, with no box');
+  it.todo('a preview failed holds Approve, with no box');
+  it.todo(
+    'a preview for the recipient before a change counts no more: held until the new one finishes'
+  );
+  it.todo(
+    'the own-address result arriving late, after a switch to a foreign address, releases nothing; the foreign result shows the box'
+  );
+  it.todo('a preview for another cat coin or another fee rate counts no more');
+});
+
 describe('agents and the buyer', () => {
   it('the strict read (an agent’s request, a placed bid) refuses runes with no request', async () => {
     const state: CatUnitState = await readCatUnit(portOf(withRunes), OUTPOINT, {

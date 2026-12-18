@@ -191,6 +191,19 @@ export async function readConfirmableCatUnit(
 }
 
 /**
+ * What the dialog knows about the confirmation a coin needs:
+ *
+ * - `unknown`: no request has been computed for the dialog's current inputs
+ *   yet (the preview is loading or failed, or its result belongs to other
+ *   inputs, a stale or late one).
+ * - `known`: computed for the current inputs; `request` is null when nothing
+ *   leaves the wallet (everything goes back to its own addresses).
+ */
+export type ConsentOutlook =
+  | { status: 'unknown' }
+  | { status: 'known'; request: AssetConsentRequest | null };
+
+/**
  * Whether a confirmation still holds the CTA. Either source asks for one:
  * the coin's read (`needs-consent`) or a request (the transfer's preview or
  * the accept's own read). It holds until that request is known and its box
