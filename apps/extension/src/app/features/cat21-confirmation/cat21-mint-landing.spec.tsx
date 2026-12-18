@@ -386,11 +386,10 @@ describe('the mint’s landing in the confirm dialog', () => {
   });
 
   // A hard refusal still offers another coin: the coin list, or "Choose
-  // another coin" back to it, with Approve held. ordpool-sdk 9feb5ec throws
-  // this refusal from simulateMint with only { role, outpoint } in its
-  // details, so the dialog has no candidates to list; the cases are written
-  // against the SDK fix that keeps candidates and rows on every funding
-  // refusal, and are built with that pin.
+  // another coin" back to it, with Approve held. The pinned SDK's
+  // simulateMint throws this refusal with only { role, outpoint } in its
+  // details, so the dialog has no candidates to list; these cases need the
+  // candidates and rows on every funding refusal.
   it.todo(
     'a hard refusal shows the coin list (or "Choose another coin"), Approve held; removing the list or the action turns it red'
   );

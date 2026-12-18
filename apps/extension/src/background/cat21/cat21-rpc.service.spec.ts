@@ -4425,9 +4425,10 @@ describe('Cat21RpcService.mint: the person confirms what the new cat lands on', 
     expect(result.value.assetSpendNotPermitted?.coin.assets?.inscriptionIds).toEqual(
       NAMED_DETAIL.inscriptionIds
     );
+    expect(result.value.assetSpendNotPermitted?.coin.txid).toBe(FUNDING_COIN.txid);
     expect(result.value.consentFacts).toBeUndefined();
-    // No landing step: the funding coin's content is never read.
-    expect(deps.catUtxoContent.inspectCatUtxo).not.toHaveBeenCalledWith(FUNDING_OUTPOINT);
+    // No landing step: a mint reads no coin's content before it, so none is read.
+    expect(deps.catUtxoContent.inspectCatUtxo).not.toHaveBeenCalled();
     expect(deps.signSilently).not.toHaveBeenCalled();
     expect(deps.signWithConfirmation).not.toHaveBeenCalled();
   });
