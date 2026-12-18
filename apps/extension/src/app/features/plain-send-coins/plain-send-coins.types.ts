@@ -1,5 +1,6 @@
 import type {
   ClassifyOutpointOptions,
+  FundingNoticePick,
   UtxoAssetDetail,
   UtxoClassification,
 } from 'ordpool-sdk/core';
@@ -35,6 +36,12 @@ interface UnknownCoin {
   coin: OwnedUtxo;
   /** Why it is unknown: the scan failed, or it found assets it could not name. */
   reason: string;
+  /**
+   * The coin as the SDK's words take it (`keptOutCoinView`): `failed` when the
+   * scan failed, `assets` (with the scan's detail, when it sent one) when it
+   * answered has-assets but named nothing.
+   */
+  pick: FundingNoticePick;
 }
 
 export interface KeptOutCoins {

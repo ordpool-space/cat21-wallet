@@ -817,6 +817,39 @@ describe('fundingSetKey', () => {
   });
 });
 
+describe('the coin list marks the recommended coin with the SDK word', () => {
+  // `coinCardView(...).badge`: "Recommended" only for a clean coin the SDK
+  // picks on its own; a coin with assets it recommends behind a notice is the
+  // "Best fit", never "Recommended", which reads as an endorsement of spending it.
+  afterEach(cleanup);
+
+  function badges() {
+    return screen.getAllByTestId('cat21-funding-picker-recommended').map(node => node.textContent);
+  }
+
+  it('an asset coin on asset-notice is the "Best fit", before Approve', async () => {
+    const assetCoin = coin('d', 100_000);
+    const state = await simulateFundingPreview(
+      MINT,
+      previewDeps([assetCoin], () => Promise.resolve(NAMED)),
+      null
+    );
+    expect(state).toMatchObject({ status: 'asset-notice' });
+    renderFundingDialog(state, PICKER_CONTEXT, true);
+    expect(badges()).toEqual(['Best fit']);
+    expect(screen.queryByText('Recommended')).toBeNull();
+    const [badge] = screen.getAllByTestId('cat21-funding-picker-recommended');
+    expect(isBefore(badge, screen.getByTestId('cat21-confirmation-approve'))).toBe(true);
+  });
+
+  it('a clean coin on auto is "Recommended"', async () => {
+    const state = await simulateFundingPreview(MINT, previewDeps([coin('c', 100_000)]), null);
+    expect(state).toMatchObject({ status: 'ready', picker: { recommendationStatus: 'auto' } });
+    renderFundingDialog(state, PICKER_CONTEXT, true);
+    expect(badges()).toEqual(['Recommended']);
+  });
+});
+
 describe('a deliberately picked coin that is not plain bitcoin, in the dialog', () => {
   // SEAM: the real simulate honours a deliberate pick of a coin it cannot call
   // plain bitcoin (asset-notice), and the dialog shows the SDK's box for that

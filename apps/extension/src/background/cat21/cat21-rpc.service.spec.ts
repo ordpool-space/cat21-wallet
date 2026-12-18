@@ -156,7 +156,7 @@ interface SpyDeps extends Cat21RpcDeps {
 
 /**
  * A coin carrying a NAMED inscription, in the object form the production port
- * (`classifyOutpointVerdict`) returns.
+ * (`classifyOutpointAt`, the SDK's `contentScanVerdictOf`) returns.
  */
 const NAMED_ASSETS: UtxoClassification = {
   verdict: 'has-assets',

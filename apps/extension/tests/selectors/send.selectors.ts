@@ -11,9 +11,7 @@ export enum SendCryptoAssetSelectors {
   // HACK -- Cat21: the plain send's kept-out line and its CTA hold.
   PlainSendKeptOut = 'plain-send-kept-out',
   PlainSendKeptOutAsset = 'plain-send-kept-out-asset',
-  PlainSendKeptOutUnknown = 'plain-send-kept-out-unknown',
-  PlainSendKeptOutUnchecked = 'plain-send-kept-out-unchecked',
-  PlainSendKeptOutUncheckedHeading = 'plain-send-kept-out-unchecked-heading',
+  PlainSendKeptOutHeading = 'plain-send-kept-out-heading',
   PlainSendKeptOutRetry = 'plain-send-kept-out-retry',
   PlainSendNotCheckable = 'plain-send-not-checkable',
   PlainSendChecking = 'plain-send-checking',

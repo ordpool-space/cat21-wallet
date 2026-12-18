@@ -7,7 +7,13 @@ import { coinAssetLines, defaultCoinLink } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PlainSendCoinsNotice, PlainSendHeld, plainSendCopy } from './plain-send-coins-notice';
-import { assetClasses, assetDetails, coin, paymentAddress } from './plain-send-coins.fixtures';
+import {
+  assetClasses,
+  assetDetails,
+  coin,
+  paymentAddress,
+  unnamedAssetDetail,
+} from './plain-send-coins.fixtures';
 import type { PlainSendCoinsView } from './use-plain-send-coins';
 
 /**
@@ -73,25 +79,53 @@ describe('the kept-out line', () => {
       .getAllByTestId(SendCryptoAssetSelectors.PlainSendKeptOutAsset)
       .map(node => node.textContent);
     expect(shown).toEqual(expected);
-    expect(screen.getByTestId(SendCryptoAssetSelectors.PlainSendKeptOut).textContent).toContain(
-      plainSendCopy.keptOut
+    expect(screen.getByTestId(SendCryptoAssetSelectors.PlainSendKeptOutHeading).textContent).toBe(
+      'Kept out of this payment: it carries assets'
     );
   });
 
-  it('says "Content unknown" for a failed scan, with Retry', () => {
+  it('says a coin whose scan failed could not be checked, with Retry', () => {
     const coins = view({
       keptOut: {
         assets: [],
-        unknown: [{ coin: coin('5', paymentAddress, 1_000), reason: 'ord answered HTTP 503' }],
+        unknown: [
+          {
+            coin: coin('5', paymentAddress, 1_000),
+            reason: 'ord answered HTTP 503',
+            pick: { bucket: 'failed' },
+          },
+        ],
         scanning: [],
       },
     });
     renderNotice(coins);
-    expect(screen.getByTestId(SendCryptoAssetSelectors.PlainSendKeptOutUnknown).textContent).toBe(
-      plainSendCopy.unknown
+    expect(screen.getByTestId(SendCryptoAssetSelectors.PlainSendKeptOutHeading).textContent).toBe(
+      'Kept out of this payment: its contents could not be checked'
     );
     fireEvent.click(screen.getByTestId(SendCryptoAssetSelectors.PlainSendKeptOutRetry));
     expect(coins.retryScans).toHaveBeenCalledTimes(1);
+  });
+
+  it('says a coin whose scan named nothing carries assets that could not be named, with Retry', () => {
+    renderNotice(
+      view({
+        keptOut: {
+          assets: [],
+          unknown: [
+            {
+              coin: coin('6', paymentAddress, 1_000),
+              reason: 'The scan found assets it could not name.',
+              pick: { bucket: 'assets', assets: unnamedAssetDetail },
+            },
+          ],
+          scanning: [],
+        },
+      })
+    );
+    expect(screen.getByTestId(SendCryptoAssetSelectors.PlainSendKeptOutHeading).textContent).toBe(
+      'Kept out of this payment: it carries assets that could not be named'
+    );
+    expect(screen.getByTestId(SendCryptoAssetSelectors.PlainSendKeptOutRetry)).toBeTruthy();
   });
 
   it('says the coins cannot be checked on a network without indexes', () => {

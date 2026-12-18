@@ -44,7 +44,7 @@ export const mainnetIndexes = {
   contentScan: { network: Network.Mainnet },
 } satisfies ClassifyOutpointOptions;
 
-/** The regtest indexes with the rare palindrome check on, as the lane that tests it builds the wallet. */
+/** The regtest indexes with the rare palindrome check on, as a build that sets it 'on' reads them. */
 export const regtestPalindromesOnIndexes = {
   ordApiUrl: ordBase,
   cat21OrdApiUrl: cat21OrdBase,

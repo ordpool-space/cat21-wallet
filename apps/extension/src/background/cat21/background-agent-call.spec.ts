@@ -535,6 +535,13 @@ describe('an ask over MCP is published by the wallet', () => {
     wires.contentPorts = contentPorts;
     await runAutonomousCat21Call(askCall, wires);
     expect(contentPorts).toHaveBeenCalledWith('mainnet');
+
+    // On a test network the account's network goes through too, never a fixed one.
+    const onTestnet = await harness({ root: await storedRoot({ networkId: 'testnet' }) });
+    const testnetPorts = vi.fn(onTestnet.wires.contentPorts);
+    onTestnet.wires.contentPorts = testnetPorts;
+    await runAutonomousCat21Call(askCall, onTestnet.wires);
+    expect(testnetPorts).toHaveBeenCalledWith('testnet');
   });
 
   it('signs the orderbook session with the wallet signer: only the fixed session message', async () => {

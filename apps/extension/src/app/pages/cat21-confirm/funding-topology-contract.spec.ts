@@ -80,7 +80,7 @@ const INSCRIPTION_ID = `${'ab'.repeat(32)}i0`;
 
 /**
  * The object form the wallet's production port returns
- * (`classifyOutpointVerdict`): `has-assets` WITH a detail that names the
+ * (`classifyOutpointAt`, the SDK's `contentScanVerdictOf`): `has-assets` WITH a detail that names the
  * inscription, so the core can put the name in front of the user.
  */
 const NAMED: UtxoClassification = {

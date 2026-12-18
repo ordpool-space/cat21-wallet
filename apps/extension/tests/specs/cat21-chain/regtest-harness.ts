@@ -102,6 +102,7 @@ const ORD_STOCK_BASE = process.env.E2E_ORD_STOCK_URL ?? 'http://localhost:8081';
  * The harness reads the regtest indexes with the content-scan setting the
  * extension under test was built with (`CAT21_REGTEST_RARE_PALINDROMES`, read
  * by `contentIndexEndpoints`), so its waits agree with the wallet's own scan.
+ * A lane that sets it must set it for the build step and the test step alike.
  */
 const regtestScan: ClassifyOutpointOptions['contentScan'] = {
   network: Network.Regtest,

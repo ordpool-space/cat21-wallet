@@ -947,6 +947,16 @@ describe('popup-side deps wire every Cat21RpcDeps field', () => {
     }
   });
 
+  it('the hook scans coins with the content scan of the current network', () => {
+    // A scan set for another network reads that network's answers wrong:
+    // the ports take the wallet's current network mode, and the memo
+    // rebuilds them when it changes.
+    const src = read(join(REPO_ROOT, HOOK_PATH));
+    expect(src).toContain('const networkMode = network.chain.bitcoin.mode;');
+    expect(src).toContain('const contentPorts = ordContentPorts(networkMode);');
+    expect(src).toMatch(/\n {4}networkMode,\n/);
+  });
+
   it('the hook routes signers through Leather`s useSignBitcoinTx', () => {
     // The keychain integration: both signWithConfirmation and
     // signSilently MUST go through Leather's existing

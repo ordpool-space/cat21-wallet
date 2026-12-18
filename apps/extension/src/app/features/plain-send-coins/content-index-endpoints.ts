@@ -9,9 +9,9 @@ import type { ContentIndexEndpoints } from './plain-send-coins.types';
  * Whether a regtest scan counts rare palindrome sats, set at build time
  * (`CAT21_REGTEST_RARE_PALINDROMES`, 'off' unless the build says 'on').
  * Regtest sat numbers are short, so palindromes sit close together there; the
- * regtest lanes run with the check off to keep clean coins, and the lane that
- * tests the palindrome line builds with it on. Mainnet ignores it: there the
- * check is always on.
+ * regtest lanes run with the check off to keep clean coins, and a build that
+ * sets it 'on' counts them. CI lanes build with it off; the unit specs cover
+ * 'on'. Mainnet ignores it: there the check is always on.
  */
 const regtestRarePalindromes: 'on' | 'off' =
   process.env.CAT21_REGTEST_RARE_PALINDROMES === 'on' ? 'on' : 'off';

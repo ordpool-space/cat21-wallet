@@ -180,7 +180,7 @@ describe('usePlainSendCoins', () => {
     await waitFor(() => expect(result.current.status).toBe('ready'));
     expect(result.current.spendable).toEqual([clean, inscribed]);
     expect(result.current.keptOut.unknown).toEqual([
-      { coin: flaky, reason: 'ord has not indexed it' },
+      { coin: flaky, reason: 'ord has not indexed it', pick: { bucket: 'failed' } },
     ]);
 
     flakyFails = false;

@@ -115,6 +115,23 @@ describe('planPlainSendCoins on a network with content indexes', () => {
     });
     expect(plan.spendable).toEqual([]);
     expect(plan.keptOut.unknown.map(u => u.coin)).toEqual([unnamed]);
+    // The SDK words it as assets that could not be named, not as a failed scan.
+    expect(keptOutView(plan, defaultCoinLink)?.coins.map(c => c.heading)).toEqual([
+      'Kept out of this payment: it carries assets that could not be named',
+    ]);
+  });
+
+  it('words a has-assets answer without a detail as assets that could not be named', () => {
+    const unnamed = coin('7', paymentAddress, 60_000);
+    const plan = planPlainSendCoins({
+      coinSet: 'known',
+      coins: [unnamed],
+      contentCheck: 'checked',
+      scanOf: scans(new Map([[unnamed, { state: 'scanned', classification: 'has-assets' }]])),
+    });
+    expect(keptOutView(plan, defaultCoinLink)?.coins.map(c => c.heading)).toEqual([
+      'Kept out of this payment: it carries assets that could not be named',
+    ]);
   });
 
   it('is checking, and spends nothing of a coin, while that coin scans', () => {
@@ -247,10 +264,15 @@ describe('keptOutView', () => {
       },
       linkFor
     );
-    expect(view?.assetLines).toEqual(coinAssetLines(assetDetails.inscription, { linkFor }));
+    expect(view?.coins).toEqual([
+      {
+        heading: 'Kept out of this payment: it carries assets',
+        assetLines: coinAssetLines(assetDetails.inscription, { linkFor }),
+      },
+    ]);
   });
 
-  it('gives each partly scanned kept-out coin its own group of lines', () => {
+  it('gives each partly scanned kept-out coin its own heading and lines', () => {
     const partial = { ...assetDetails.inscription, incomplete: true };
     const partialRune = { ...assetDetails.rune, incomplete: true };
     const view = keptOutView(
@@ -269,11 +291,19 @@ describe('keptOutView', () => {
       },
       linkFor
     );
+    const heading = 'Kept out of this payment: its contents could not be fully checked';
     const incomplete = 'Other content on this coin could not be checked';
-    expect(view?.assetLines).toEqual([]);
-    expect(view?.uncheckedCoins.map(lines => lines.map(line => line.text))).toEqual([
-      [...coinAssetLines(partial, { linkFor }).map(line => line.text), incomplete],
-      [...coinAssetLines(partialRune, { linkFor }).map(line => line.text), incomplete],
+    expect(
+      view?.coins.map(c => ({ heading: c.heading, lines: c.assetLines.map(line => line.text) }))
+    ).toEqual([
+      {
+        heading,
+        lines: [...coinAssetLines(partial, { linkFor }).map(line => line.text), incomplete],
+      },
+      {
+        heading,
+        lines: [...coinAssetLines(partialRune, { linkFor }).map(line => line.text), incomplete],
+      },
     ]);
   });
 
@@ -320,7 +350,7 @@ describe('keptOutView', () => {
         },
         linkFor
       )
-    ).toEqual({ assetLines: [], uncheckedCoins: [], unknownCount: 0, notCheckable: true });
+    ).toEqual({ coins: [], unknownCount: 0, notCheckable: true });
   });
 });
 

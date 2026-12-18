@@ -5,7 +5,7 @@ import type { OwnedUtxo } from '@leather.io/models';
 
 /**
  * Coins and scan answers for the plain-send specs. The answers have the shape
- * `classifyOutpointAt` returns (`classifyOutpointVerdict` over the SDK's
+ * `classifyOutpointAt` returns (the SDK's `contentScanVerdictOf`, its detail
  * `assetDetailOfClassification`), one per asset class the scan names.
  */
 
@@ -66,6 +66,9 @@ export const cleanScan: UtxoClassification = { verdict: 'clean', assets: noAsset
 export function hasAssets(assets: UtxoAssetDetail): UtxoClassification {
   return { verdict: 'has-assets', assets };
 }
+
+/** A detail that names nothing. */
+export const unnamedAssetDetail = noAssets;
 
 /** `has-assets` whose detail names nothing: the SDK counts it as unknown content. */
 export const unnamedAssets: UtxoClassification = { verdict: 'has-assets', assets: noAssets };

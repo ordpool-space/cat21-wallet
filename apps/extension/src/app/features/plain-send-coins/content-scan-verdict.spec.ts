@@ -34,8 +34,8 @@ function classification(over: Partial<OrdClassification> = {}): OrdClassificatio
 
 describe('contentScanVerdictOf, the rule of the port', () => {
   it('rejects an unindexed output (ord "no answer" is not clean)', () => {
-    // Disabling the `!indexed` guard makes this return has-assets instead of
-    // throwing: the money-path regression the branch exists to stop.
+    // An empty answer from an index that has not caught up is no answer: the
+    // rule rejects it instead of reading it as has-assets or clean.
     expect(() => contentScanVerdictOf(classification({ indexed: false, clean: false }))).toThrow(
       /has not indexed/
     );

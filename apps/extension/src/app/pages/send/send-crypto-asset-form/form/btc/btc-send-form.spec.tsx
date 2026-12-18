@@ -11,7 +11,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createBtcBalance, createMoney } from '@leather.io/utils';
 
 import { classifyOutpointAt } from '@app/features/plain-send-coins/classify-coin';
-import { plainSendCopy } from '@app/features/plain-send-coins/plain-send-coins-notice';
 import {
   coin,
   ordAnswers,
@@ -365,20 +364,20 @@ describe('BtcSendForm', () => {
     );
   });
 
-  it('keeps out a coin whose full ord sends runes: null, names its inscription and says the rest could not be checked, before Continue', async () => {
+  it('keeps out a partly scanned coin (full ord sends runes: null) with the SDK heading, its inscription and the unchecked rest, before Continue', async () => {
     const sendCoins = await renderOverScannedCoin(ordAnswers.inscribedWithoutRuneIndex);
     expect(sendCoins.spendable).toEqual([]);
-    const heading = screen.getByTestId(SendCryptoAssetSelectors.PlainSendKeptOutUncheckedHeading);
-    expect(heading.textContent).toBe(plainSendCopy.keptOutUnchecked);
-    expect(heading.textContent).toMatch(/could not be checked\):$/u);
-    expect(
-      screen
-        .getAllByTestId(SendCryptoAssetSelectors.PlainSendKeptOutUnchecked)
-        .map(line => line.textContent)
-    ).toEqual(['Inscription abababab…abababi0', 'Other content on this coin could not be checked']);
-    // A partial scan is never a coin the scan named in full.
-    expect(screen.queryByTestId(SendCryptoAssetSelectors.PlainSendKeptOutAsset)).toBeNull();
+    const heading = screen.getByTestId(SendCryptoAssetSelectors.PlainSendKeptOutHeading);
+    expect(heading.textContent).toBe(
+      'Kept out of this payment: its contents could not be fully checked'
+    );
+    const lines = screen.getAllByTestId(SendCryptoAssetSelectors.PlainSendKeptOutAsset);
+    expect(lines.map(line => line.textContent)).toEqual([
+      'Inscription abababab…abababi0',
+      'Other content on this coin could not be checked',
+    ]);
     const cta = screen.getByTestId(SendCryptoAssetSelectors.PreviewSendTxBtn);
     expect(isBefore(heading, cta)).toBe(true);
+    lines.forEach(line => expect(isBefore(line, cta)).toBe(true));
   });
 });

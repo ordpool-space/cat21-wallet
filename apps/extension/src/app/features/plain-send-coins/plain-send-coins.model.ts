@@ -1,11 +1,12 @@
 import {
-  type CoinCardContentLine,
   type CoinLinkFor,
+  type FundingNoticePick,
+  type KeptOutCoinView,
   type UtxoAssetDetail,
   classificationAssets,
   classificationVerdict,
   coinAssetLines,
-  fundingNoticeView,
+  keptOutCoinView,
   namesAssets,
 } from 'ordpool-sdk/core';
 
@@ -39,7 +40,7 @@ const assetsNotNamed = 'The scan found assets it could not name.';
 type CoinVerdict =
   | { kind: 'clean' }
   | { kind: 'assets'; assets: NonNullable<ReturnType<typeof classificationAssets>> }
-  | { kind: 'unknown'; reason: string }
+  | { kind: 'unknown'; reason: string; pick: FundingNoticePick }
   | { kind: 'scanning' };
 
 /**
@@ -51,11 +52,13 @@ type CoinVerdict =
  */
 function coinVerdict(scan: CoinScan): CoinVerdict {
   if (scan.state === 'scanning') return { kind: 'scanning' };
-  if (scan.state === 'failed') return { kind: 'unknown', reason: scan.reason };
+  if (scan.state === 'failed') {
+    return { kind: 'unknown', reason: scan.reason, pick: { bucket: 'failed' } };
+  }
   if (classificationVerdict(scan.classification) === 'clean') return { kind: 'clean' };
   const assets = classificationAssets(scan.classification);
   if (assets && (namesAssets(assets) || foundSomething(assets))) return { kind: 'assets', assets };
-  return { kind: 'unknown', reason: assetsNotNamed };
+  return { kind: 'unknown', reason: assetsNotNamed, pick: { bucket: 'assets', assets } };
 }
 
 /** A partial scan that found something to name (`incomplete`, with asset lines). */
@@ -110,7 +113,9 @@ export function planPlainSendCoins({
     const verdict = coinVerdict(scanOf(coin));
     if (verdict.kind === 'clean') spendable.push(coin);
     if (verdict.kind === 'assets') keptOut.assets.push({ coin, assets: verdict.assets });
-    if (verdict.kind === 'unknown') keptOut.unknown.push({ coin, reason: verdict.reason });
+    if (verdict.kind === 'unknown') {
+      keptOut.unknown.push({ coin, reason: verdict.reason, pick: verdict.pick });
+    }
     if (verdict.kind === 'scanning') keptOut.scanning.push(coin);
   }
   return {
@@ -146,18 +151,11 @@ export function plainSendCta(coins: PlainSendCoins): { held: boolean; label: str
 /** What the kept-out line says, before the CTA. */
 interface KeptOutView {
   /**
-   * One SDK line per asset on every kept-out asset coin a full scan named
-   * (`coinAssetLines`: each rare sat its own line).
+   * One entry per kept-out coin, in the SDK's words (`keptOutCoinView`): why
+   * it is kept out, and the lines of what it carries.
    */
-  assetLines: CoinCardContentLine[];
-  /**
-   * Per kept-out coin a scan checked only in part (`incomplete`), the SDK's
-   * lines for it (`fundingNoticeView`): what it found, then "Other content on
-   * this coin could not be checked". One group per coin, each under its own
-   * heading, because the coin is not known to carry only what is named.
-   */
-  uncheckedCoins: CoinCardContentLine[][];
-  /** Coins whose content is unknown: "Content unknown", with Retry. */
+  coins: KeptOutCoinView[];
+  /** Coins whose scan failed or named nothing: Retry scans them again. */
   unknownCount: number;
   /** On a network without indexes: the coins are spent unchecked. */
   notCheckable: boolean;
@@ -165,28 +163,15 @@ interface KeptOutView {
 
 /** The kept-out line's content, or null when there is nothing to say. */
 export function keptOutView(coins: PlainSendCoins, linkFor: CoinLinkFor): KeptOutView | null {
-  const assetLines = coins.keptOut.assets.flatMap(({ assets }) =>
-    assets.incomplete ? [] : coinAssetLines(assets, { linkFor })
-  );
-  const uncheckedCoins = coins.keptOut.assets.flatMap(({ assets }) =>
-    assets.incomplete ? [partialScanLines(assets, linkFor)] : []
-  );
+  const picks: FundingNoticePick[] = [
+    ...coins.keptOut.assets.map(({ assets }): FundingNoticePick => ({ bucket: 'assets', assets })),
+    ...coins.keptOut.unknown.map(({ pick }) => pick),
+  ];
+  const views = picks.flatMap(pick => keptOutCoinView(pick, { linkFor }) ?? []);
   const unknownCount = coins.keptOut.unknown.length;
   const notCheckable = coins.contentCheck === 'not-checkable';
-  if (
-    assetLines.length === 0 &&
-    uncheckedCoins.length === 0 &&
-    unknownCount === 0 &&
-    !notCheckable
-  ) {
-    return null;
-  }
-  return { assetLines, uncheckedCoins, unknownCount, notCheckable };
-}
-
-/** The SDK's lines for a partly scanned coin: what was found, then what is unknown. */
-function partialScanLines(assets: UtxoAssetDetail, linkFor: CoinLinkFor): CoinCardContentLine[] {
-  return fundingNoticeView({ bucket: 'assets', assets }, { linkFor })?.assetLines ?? [];
+  if (views.length === 0 && !notCheckable) return null;
+  return { coins: views, unknownCount, notCheckable };
 }
 
 /** What one signed signPsbt input carries, from its scan. */

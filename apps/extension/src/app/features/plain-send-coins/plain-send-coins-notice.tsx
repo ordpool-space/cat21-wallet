@@ -20,9 +20,6 @@ import type { PlainSendCoinsView } from './use-plain-send-coins';
 
 /** The words of the line, kept here so the screens and the specs read one copy. */
 export const plainSendCopy = {
-  keptOut: 'Kept out of this send:',
-  keptOutUnchecked: 'Kept out of this send (its contents could not be checked):',
-  unknown: 'Content unknown, so it is kept out',
   notCheckable:
     'These coins can’t be checked for inscriptions, cats, runes and rare sats on this network.',
   signedInputs: 'What your coins in this request carry',
@@ -75,10 +72,10 @@ interface PlainSendCoinsNoticeProps {
 }
 
 /**
- * The line before a plain send's CTA: the coins the send keeps out, named
- * with the SDK's words (`coinAssetLines`), those of unknown content with
- * Retry, and on a network without content indexes that the coins are spent
- * unchecked.
+ * The line before a plain send's CTA: each coin the send keeps out in the
+ * SDK's words (`keptOutCoinView`: why it is kept out, then what it carries),
+ * Retry when a coin's scan failed or named nothing, and on a network without
+ * content indexes that the coins are spent unchecked.
  */
 export function PlainSendCoinsNotice({ coins }: PlainSendCoinsNoticeProps) {
   const linkFor = useCoinLinkFor(coins.keptOut.assets.map(coin => coin.assets));
@@ -99,10 +96,15 @@ export function PlainSendCoinsNotice({ coins }: PlainSendCoinsNoticeProps) {
           {plainSendCopy.notCheckable}
         </styled.p>
       ) : null}
-      {view.assetLines.length > 0 ? (
-        <>
-          <styled.span textStyle="label.02">{plainSendCopy.keptOut}</styled.span>
-          {view.assetLines.map((line, index) => (
+      {view.coins.map((coin, coinIndex) => (
+        <Flex key={coinIndex} direction="column" gap="space.02">
+          <styled.span
+            textStyle="label.02"
+            data-testid={SendCryptoAssetSelectors.PlainSendKeptOutHeading}
+          >
+            {coin.heading}
+          </styled.span>
+          {coin.assetLines.map((line, index) => (
             <Cat21CoinContentLine
               key={`${index}-${line.text}`}
               line={line}
@@ -110,34 +112,10 @@ export function PlainSendCoinsNotice({ coins }: PlainSendCoinsNoticeProps) {
               testId={SendCryptoAssetSelectors.PlainSendKeptOutAsset}
             />
           ))}
-        </>
-      ) : null}
-      {view.uncheckedCoins.map((lines, coinIndex) => (
-        <Flex key={coinIndex} direction="column" gap="space.02">
-          <styled.span
-            textStyle="label.02"
-            data-testid={SendCryptoAssetSelectors.PlainSendKeptOutUncheckedHeading}
-          >
-            {plainSendCopy.keptOutUnchecked}
-          </styled.span>
-          {lines.map((line, index) => (
-            <Cat21CoinContentLine
-              key={`${index}-${line.text}`}
-              line={line}
-              asset
-              testId={SendCryptoAssetSelectors.PlainSendKeptOutUnchecked}
-            />
-          ))}
         </Flex>
       ))}
       {view.unknownCount > 0 ? (
         <Flex gap="space.03" alignItems="center" flexWrap="wrap">
-          <styled.span
-            textStyle="body.02"
-            data-testid={SendCryptoAssetSelectors.PlainSendKeptOutUnknown}
-          >
-            {plainSendCopy.unknown}
-          </styled.span>
           <styled.button
             type="button"
             onClick={() => coins.retryScans()}
