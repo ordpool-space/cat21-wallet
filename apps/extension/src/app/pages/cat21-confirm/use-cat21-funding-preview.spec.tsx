@@ -202,6 +202,14 @@ const BUY: Cat21PlaceBidIntent = {
   feeRate: 5,
 };
 
+/**
+ * The hook previews through the real SDK simulation in an effect, so a wait
+ * for its answer waits for that work. Under the full suite on a busy host it
+ * takes longer than `waitFor`'s default 1 000 ms; the wait stays inside the
+ * test's own 5 000 ms budget (vitest's default `testTimeout`).
+ */
+const UNTIL_SIMULATED = { timeout: 4_000 };
+
 describe('fundingPreviewApplies', () => {
   it('applies to manual mint, transfer and buy', () => {
     expect(fundingPreviewApplies(MINT)).toBe(true);
@@ -758,7 +766,7 @@ describe('useCat21FundingPreview', () => {
 
     catLoaded = true;
     rerender({ catLoading: false });
-    await waitFor(() => expect(result.current.status).toBe('ready'));
+    await waitFor(() => expect(result.current.status).toBe('ready'), UNTIL_SIMULATED);
     expect(deps.resolveCatUtxo).toHaveBeenCalledTimes(1);
   });
 
@@ -777,7 +785,7 @@ describe('useCat21FundingPreview', () => {
 
     coins.push(coin('c', 100_000));
     rerender({ fundingLoading: false });
-    await waitFor(() => expect(result.current.status).toBe('ready'));
+    await waitFor(() => expect(result.current.status).toBe('ready'), UNTIL_SIMULATED);
   });
 
   it('is not-applicable for an autonomous transfer (no dialog, no simulate)', () => {
@@ -807,11 +815,11 @@ describe('useCat21FundingPreview', () => {
       ({ setKey }) => useCat21FundingPreview(MINT, deps, false, false, null, setKey, false),
       { wrapper: wrapper(), initialProps: { setKey: fundingSetKey(coins) } }
     );
-    await waitFor(() => expect(result.current.status).toBe('insufficient'));
+    await waitFor(() => expect(result.current.status).toBe('insufficient'), UNTIL_SIMULATED);
 
     coins.push(coin('c', 100_000));
     rerender({ setKey: fundingSetKey(coins) });
-    await waitFor(() => expect(result.current.status).toBe('ready'));
+    await waitFor(() => expect(result.current.status).toBe('ready'), UNTIL_SIMULATED);
   });
 
   it('reports an error when the fresh read of the coin set failed', () => {
