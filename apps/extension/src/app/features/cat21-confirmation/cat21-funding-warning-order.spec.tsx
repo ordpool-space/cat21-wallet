@@ -35,6 +35,8 @@ const ASSETS: UtxoAssetDetail = {
   catSat: null,
   rareSat: null,
   runeBalances: null,
+  rareSats: [],
+  incomplete: false,
 };
 const ASSET_COIN: FundingCandidate = {
   txid: '3'.repeat(64),

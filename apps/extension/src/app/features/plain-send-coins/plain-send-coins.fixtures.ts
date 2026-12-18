@@ -20,6 +20,8 @@ const noAssets: UtxoAssetDetail = {
   catSat: null,
   rareSat: null,
   runeBalances: null,
+  rareSats: [],
+  incomplete: false,
 };
 
 /** An ord inscription id, `<txid>i<index>`. */

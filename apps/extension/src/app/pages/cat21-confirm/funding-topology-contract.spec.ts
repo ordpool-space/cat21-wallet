@@ -93,6 +93,8 @@ const NAMED: UtxoClassification = {
     catSat: null,
     rareSat: null,
     runeBalances: null,
+    rareSats: [],
+    incomplete: false,
   },
 };
 
@@ -162,6 +164,8 @@ describe('funding-topology contract (wallet <-> SDK simulate*)', () => {
       catSat: null,
       rareSat: null,
       runeBalances: null,
+      rareSats: [],
+      incomplete: false,
     };
     const { ports } = dirtyOnly({ verdict: 'has-assets', assets: nothingNamed });
     const sim = await simulateMint(params({ fundingTopology: 'separate-payment-address' }), ports);

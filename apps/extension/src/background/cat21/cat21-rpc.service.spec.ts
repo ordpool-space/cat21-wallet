@@ -167,6 +167,8 @@ const NAMED_ASSETS: UtxoClassification = {
     catSat: null,
     rareSat: null,
     runeBalances: null,
+    rareSats: [],
+    incomplete: false,
   },
 };
 
@@ -182,6 +184,8 @@ const NAMED_DETAIL = {
   catSat: null,
   rareSat: null,
   runeBalances: null,
+  rareSats: [],
+  incomplete: false,
 };
 
 /**
@@ -1311,6 +1315,8 @@ describe('Cat21RpcService.transfer', () => {
         catSat: null,
         rareSat: null,
         runeBalances: null,
+        rareSats: [],
+        incomplete: false,
       };
       deps = makeDeps({
         resolveCatUtxo: vi.fn(() => cat),

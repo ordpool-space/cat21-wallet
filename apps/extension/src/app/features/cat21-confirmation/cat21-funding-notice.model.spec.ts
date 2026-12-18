@@ -51,6 +51,8 @@ const empty: UtxoAssetDetail = {
   catSat: null,
   rareSat: null,
   runeBalances: null,
+  rareSats: [],
+  incomplete: false,
 };
 
 /**
@@ -296,6 +298,8 @@ describe('describeFundingNotice', () => {
       catSat: null,
       rareSat: { sat: '1', block: 5, rarity: 'epic' },
       runeBalances: null,
+      rareSats: [],
+      incomplete: false,
     };
     const blocked = describeFundingNotice(expertRequired('named-assets', assets));
     const notice = describeFundingNotice(assetNotice(assets));

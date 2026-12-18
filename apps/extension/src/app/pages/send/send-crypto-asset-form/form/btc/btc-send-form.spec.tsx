@@ -258,6 +258,8 @@ describe('BtcSendForm', () => {
                 catSat: null,
                 rareSat: null,
                 runeBalances: null,
+                rareSats: [],
+                incomplete: false,
               },
             },
           ],

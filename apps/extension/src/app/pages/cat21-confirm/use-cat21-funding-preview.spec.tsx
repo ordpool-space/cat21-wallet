@@ -91,6 +91,8 @@ const NAMED: UtxoClassification = {
     catSat: null,
     rareSat: null,
     runeBalances: null,
+    rareSats: [],
+    incomplete: false,
   },
 };
 

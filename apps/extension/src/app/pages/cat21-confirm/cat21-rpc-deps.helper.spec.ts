@@ -40,6 +40,7 @@ function classification(over: Partial<OrdClassification> = {}): OrdClassificatio
     cats: [],
     catSat: null,
     rareSat: null,
+    rareSats: [],
     ...over,
   };
 }
@@ -72,6 +73,8 @@ describe('classifyOutpointVerdict', () => {
         catSat: null,
         rareSat: null,
         runeBalances: null,
+        rareSats: [],
+        incomplete: false,
       },
     });
   });
@@ -80,6 +83,7 @@ describe('classifyOutpointVerdict', () => {
     // The notice renders from these names, so a count would lose the property.
     // `runeNames` are the KEYS of ord's runes map (ord's spelling, spacers).
     const rareSat = { sat: '1000000', block: 5, rarity: 'uncommon' as const };
+    const rareSats = [{ sat: '1000000', offset: 0, block: 5, kind: 'uncommon' as const }];
     expect(
       classifyOutpointVerdict(
         'abc:0',
@@ -92,6 +96,7 @@ describe('classifyOutpointVerdict', () => {
           cats: [{ catId: parseCatId('cafe'.repeat(16)), number: 2121 }],
           catSat: 1_234_567_890,
           rareSat,
+          rareSats,
         })
       )
     ).toEqual({
@@ -105,6 +110,9 @@ describe('classifyOutpointVerdict', () => {
         rareSat,
         // The balances ride along, so the card and the notice show the amount.
         runeBalances: { 'UNCOMMON•GOODS': { amount: '100050', divisibility: 2, symbol: '⧉' } },
+        // Every rare sat on the coin, one line each on the card.
+        rareSats,
+        incomplete: false,
       },
     });
   });

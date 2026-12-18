@@ -37,6 +37,8 @@ const empty: UtxoAssetDetail = {
   catSat: null,
   rareSat: null,
   runeBalances: null,
+  rareSats: [],
+  incomplete: false,
 };
 
 const ASSETS: UtxoAssetDetail = {
