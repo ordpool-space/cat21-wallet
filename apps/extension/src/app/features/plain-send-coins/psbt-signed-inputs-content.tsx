@@ -49,20 +49,20 @@ export function inputsTheWalletNames(
   }));
 }
 
-/** An input the wallet signs: its outpoint, or `null` when the PSBT names none. */
+/** An input the dialog names: its outpoint, or `null` when the PSBT names none. */
 interface SignedOutpoint {
   key: string;
   outpoint: string | null;
 }
 
-/** Why an input the wallet signs without a named outpoint has unknown content. */
+/** Why a named input without an outpoint in the PSBT has unknown content. */
 const noOutpoint = 'The request does not name the coin this input spends.';
 
 interface PsbtSignedInputsContentProps {
   inputs: SignedInput[];
 }
 
-/** Every input the wallet signs, each with its outpoint when the PSBT names one. */
+/** Every input the dialog names, each with its outpoint when the PSBT names one. */
 function signedOutpoints(inputs: SignedInput[]): SignedOutpoint[] {
   return inputs.flatMap((input, position): SignedOutpoint[] => {
     if (!input.named) return [];
@@ -75,7 +75,8 @@ function signedOutpoints(inputs: SignedInput[]): SignedOutpoint[] {
 }
 
 /**
- * What each input a signPsbt request has the wallet sign carries, always
+ * What each of the wallet's inputs in a signPsbt request carries (every input
+ * it signs, and every input on its own addresses it does not sign), always
  * visible above the collapsed inputs and outputs: the SDK's asset lines,
  * "Plain bitcoin", "Content unknown" for a failed or unindexed scan (with
  * Retry), or that the coin cannot be checked on this network. It names and

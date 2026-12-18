@@ -35,6 +35,7 @@ const details: DescriptorPsbtDetails = {
   amountLeavingPolicy: createMoney(15_000, 'BTC'),
   fee: createMoney(2_000, 'BTC'),
   hasDisallowedSighash: false,
+  // HACK -- Cat21: the inputs the descriptor signs, named by the signPsbt dialog.
   signedInputIndexes: [0],
 };
 

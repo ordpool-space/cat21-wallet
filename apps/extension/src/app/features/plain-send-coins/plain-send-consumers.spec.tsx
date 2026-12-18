@@ -396,4 +396,21 @@ describe('the custom fee field while coins are checked', () => {
     );
     expect(screen.queryByText(/BTC/u)).toBeNull();
   });
+
+  it('prices the fee once the coins settle, with no keystroke', async () => {
+    render(
+      <Formik initialValues={{ feeRate: '2' }} onSubmit={() => undefined}>
+        <BitcoinCustomFeeInput
+          isSendingMax={false}
+          recipients={recipients}
+          hasInsufficientBalanceError={false}
+          customFeeInitialValue="2"
+        />
+      </Formik>,
+      { wrapper }
+    );
+    // The selection mock's fee: 141 sats.
+    await waitFor(() => expect(screen.getByText(/0\.00000141/u)).toBeTruthy());
+    expect(screen.queryByTestId('bitcoin-custom-fee-checking')).toBeNull();
+  });
 });

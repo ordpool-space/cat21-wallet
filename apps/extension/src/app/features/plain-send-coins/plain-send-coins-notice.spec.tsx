@@ -125,6 +125,24 @@ describe('a plain send held while its coins are not settled', () => {
     expect(screen.queryByTestId(SendCryptoAssetSelectors.BtcBalanceReject)).toBeNull();
   });
 
+  it('says why a send cannot be priced (a recipient that is not an address)', () => {
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <PlainSendHeld
+          coins={view({})}
+          hold={{
+            kind: 'invalid',
+            reason: 'The recipient address is not a valid bitcoin address.',
+          }}
+          onReject={vi.fn()}
+        />
+      </QueryClientProvider>
+    );
+    expect(screen.getByText('The recipient address is not a valid bitcoin address.')).toBeTruthy();
+    expect(screen.queryByTestId(SendCryptoAssetSelectors.PlainSendChecking)).toBeNull();
+  });
+
   it('says the coins could not be read, and a site request can be rejected', () => {
     const onReject = vi.fn();
     renderHeld(view({ status: 'coins-unknown' }), onReject);

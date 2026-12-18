@@ -22,7 +22,7 @@ export const plainSendCopy = {
   unknown: 'Content unknown, so it is kept out',
   notCheckable:
     'These coins can’t be checked for inscriptions, cats, runes and rare sats on this network.',
-  signedInputs: 'What the coins you sign carry',
+  signedInputs: 'What your coins in this request carry',
   plain: 'Plain bitcoin',
   checking: 'Checking…',
   contentUnknown: 'Content unknown',

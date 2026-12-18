@@ -1299,7 +1299,9 @@ describe('Cat21RpcService.transfer', () => {
     // transfer moves. The SDK's `withoutActionInputs` takes it out of the
     // candidates, so it is never funding, not even pinned after a notice.
     it('MANUAL: the cat the transfer moves is never its funding coin, even pinned after a notice', async () => {
-      const cat = defaultCatUtxo();
+      // A cat on a coin large enough to pay the fee, so only the SDK's filter,
+      // not the coin's size, keeps the pin from being honoured.
+      const cat = { ...defaultCatUtxo(), value: 30_000 };
       const owned = { address: 'bc1q', path: '', keyOrigin: '' };
       const catDetail = {
         inscriptionIds: [],
@@ -1311,6 +1313,7 @@ describe('Cat21RpcService.transfer', () => {
         runeBalances: null,
       };
       deps = makeDeps({
+        resolveCatUtxo: vi.fn(() => cat),
         spendableUtxos: vi.fn(() =>
           Promise.resolve(
             catFundingCoins({
