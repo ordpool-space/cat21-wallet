@@ -14,8 +14,9 @@ import { Cat21ConfirmDialogRoute } from './cat21-confirm-route';
  * over the native host): the autoconfirm waits for today's booked spend from
  * the service worker's spend ledger before it confirms, because the caps
  * check counts from that figure. Mocked at the IO boundaries only: the
- * ledger's port (`askOverCat21SpendPort`), `chrome.storage.session` (the
- * stashed request), `chrome.runtime.sendMessage` (the answer to the agent),
+ * ledger's port (`chrome.runtime.connect`, the service worker's side), the
+ * stashed request (`chrome.storage.session`), the answer to the agent
+ * (`chrome.runtime.sendMessage`),
  * and the wallet's store and keychain hooks the deps read (account, keys,
  * network, the signer, which every case asserts is never reached). The
  * service, the SDK gate, the caps and the route run for real.
@@ -28,21 +29,29 @@ const ORDINALS = 'bc1putuzj9lyfcm8fef9jpy85nmh33cxuq9u6wyuk536t9kemdk37yjqmkc0pg
 const RECIPIENT = 'bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0';
 const REQUEST_ID = 'spend-ledger-wait';
 
-const mocks = vi.hoisted(() => ({
-  /** The pending spent-today answer of the ledger's port; the test settles it. */
-  ledger: null as null | { resolve(value: unknown): void },
-  sign: vi.fn(),
-  sendMessage: vi.fn((_message: unknown) => Promise.resolve()),
-  policy: {} as Record<string, unknown>,
-}));
+interface LedgerPort {
+  /** What the page asked the ledger. */
+  request: unknown;
+  /** Answers the page as the service worker would. */
+  reply(message: unknown): void;
+}
 
-vi.mock('@shared/cat21-spend-messages', async importOriginal => ({
-  ...(await importOriginal<object>()),
-  askOverCat21SpendPort: () =>
-    new Promise(resolve => {
-      mocks.ledger = { resolve };
-    }),
-}));
+interface RouteMocks {
+  ledger: LedgerPort | null;
+  sign: ReturnType<typeof vi.fn>;
+  sendMessage: ReturnType<typeof vi.fn>;
+  policy: Record<string, unknown>;
+}
+
+const mocks = vi.hoisted(
+  (): RouteMocks => ({
+    ledger: null,
+    sign: vi.fn(),
+    sendMessage: vi.fn(() => Promise.resolve()),
+    policy: {},
+  })
+);
+
 vi.mock('react-redux', async importOriginal => ({
   ...(await importOriginal<object>()),
   useStore: () => ({ getState: () => ({ agentPolicy: { policies: mocks.policy } }) }),
@@ -131,7 +140,27 @@ beforeEach(() => {
         remove: () => Promise.resolve(),
       },
     },
-    runtime: { sendMessage: mocks.sendMessage },
+    runtime: {
+      sendMessage: mocks.sendMessage,
+      // The service worker's side of the ledger's port: it keeps the page's
+      // question and answers when the test says so.
+      connect: () => {
+        const listeners: ((message: unknown) => void)[] = [];
+        return {
+          postMessage(message: unknown) {
+            mocks.ledger = {
+              request: message,
+              reply: answer => listeners.forEach(listener => listener(answer)),
+            };
+          },
+          disconnect: () => undefined,
+          onMessage: {
+            addListener: (listener: (message: unknown) => void) => listeners.push(listener),
+          },
+          onDisconnect: { addListener: () => undefined },
+        };
+      },
+    },
   });
 });
 
@@ -172,16 +201,36 @@ function answers() {
   return mocks.sendMessage.mock.calls.map(([message]) => message);
 }
 
-/** Settles the ledger's pending answer inside `act`, so the route re-renders on it. */
-async function answerLedger(settle: () => void) {
+/** Answers the ledger's pending question inside `act`, so the route re-renders on it. */
+async function answerLedger(answer: unknown) {
   await act(async () => {
-    settle();
+    mocks.ledger?.reply(answer);
     await Promise.resolve();
   });
 }
 
+/** The page asked the ledger for this account's booked spend today. */
 async function ledgerAsked() {
   await waitFor(() => expect(mocks.ledger).not.toBeNull());
+  expect(mocks.ledger?.request).toEqual({
+    source: 'cat21-spend',
+    kind: 'spent-today',
+    accountId: ACCOUNT_KEY,
+  });
+}
+
+/**
+ * The dialog is up with every other read in (the request, the session key,
+ * the funding read), then all pending work has run: what has not been
+ * answered by now waits on the ledger alone.
+ */
+async function everythingButTheLedgerIn() {
+  await waitFor(() =>
+    expect(document.querySelector('[data-testid="cat21-confirmation-approve"]')).not.toBeNull()
+  );
+  await act(async () => {
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
 }
 
 describe('the Path-3 autoconfirm and today’s booked spend', () => {
@@ -190,7 +239,7 @@ describe('the Path-3 autoconfirm and today’s booked spend', () => {
     renderRoute();
     await ledgerAsked();
     // The request and every other read are in; only the ledger is pending.
-    await waitFor(() => expect(document.body.textContent).toContain('Mint'));
+    await everythingButTheLedgerIn();
     expect(answers()).toEqual([]);
     expect(mocks.sign).not.toHaveBeenCalled();
   });
@@ -199,7 +248,7 @@ describe('the Path-3 autoconfirm and today’s booked spend', () => {
     policy();
     renderRoute();
     await ledgerAsked();
-    await answerLedger(() => mocks.ledger?.resolve({ ok: false, reason: 'no-answer' }));
+    await answerLedger({ ok: false, reason: 'spend-ledger-failed' });
     await waitFor(() => expect(answers()).toHaveLength(1));
     expect(answers()[0]).toMatchObject({
       requestId: REQUEST_ID,
@@ -207,7 +256,7 @@ describe('the Path-3 autoconfirm and today’s booked spend', () => {
         ok: false,
         value: {
           reason: 'intent-invariant-violated',
-          detail: 'spend-ledger-not-read: spend-ledger-refused: no-answer',
+          detail: 'spend-ledger-not-read: spend-ledger-refused: spend-ledger-failed',
         },
       },
     });
@@ -220,12 +269,14 @@ describe('the Path-3 autoconfirm and today’s booked spend', () => {
     policy();
     renderRoute();
     await ledgerAsked();
-    await answerLedger(() => mocks.ledger?.resolve({ ok: true, sats: 900 }));
+    await answerLedger({ ok: true, sats: 900 });
     await waitFor(() => expect(answers()).toHaveLength(1));
     expect(answers()[0]).toMatchObject({
-      result: { ok: false, value: { reason: 'policy-denied' } },
+      result: {
+        ok: false,
+        value: { reason: 'policy-denied', detail: 'spend-above-daily-cap: 900 + 546 > 1000' },
+      },
     });
-    expect(JSON.stringify(answers()[0])).not.toContain('spend-ledger-not-read');
     expect(mocks.sign).not.toHaveBeenCalled();
   });
 
@@ -237,12 +288,15 @@ describe('the Path-3 autoconfirm and today’s booked spend', () => {
     client.setQueryData(['cat21-spent-today', ACCOUNT_KEY], 0);
     renderRoute(client);
     await ledgerAsked();
-    await waitFor(() => expect(document.body.textContent).toContain('Mint'));
+    await everythingButTheLedgerIn();
     expect(answers()).toEqual([]);
-    await answerLedger(() => mocks.ledger?.resolve({ ok: true, sats: 900 }));
+    await answerLedger({ ok: true, sats: 900 });
     await waitFor(() => expect(answers()).toHaveLength(1));
     expect(answers()[0]).toMatchObject({
-      result: { ok: false, value: { reason: 'policy-denied' } },
+      result: {
+        ok: false,
+        value: { reason: 'policy-denied', detail: 'spend-above-daily-cap: 900 + 546 > 1000' },
+      },
     });
     expect(mocks.sign).not.toHaveBeenCalled();
   });
