@@ -4251,6 +4251,24 @@ describe("the confirm dialog's cat line, through the real ord reader", () => {
 // of another action (an accept that also carries `bidSats`, which the policy
 // would read as a bid and skip the accept's floor) is refused before the
 // policy, the gate or any signer sees it.
+describe('Cat21RpcService: an agent gets the dialog’s request, word for word', () => {
+  it.todo(
+    'a transfer refused for a confirmation: consentFacts.requests equals the dialog’s request'
+  );
+  it.todo(
+    'an accept refused for a confirmation: consentFacts.requests equals the dialog’s request'
+  );
+  it.todo('a mint refused for a confirmation: consentFacts.requests equals the dialog’s requests');
+  it.todo('a refusal no confirmation lifts carries no consentFacts');
+  it.todo('an intent carrying ownAddresses is refused by the gate, as assetConsents is');
+});
+
+describe('Cat21RpcService.mint: the person confirms what the new cat lands on', () => {
+  it.todo('passes the person’s confirmations and the account’s own addresses to the SDK');
+  it.todo('an autonomous mint carrying confirmations is refused before anything is built');
+  it.todo('the own addresses come from the account context, never from the intent');
+});
+
 describe('Cat21RpcService: an agent never confirms what leaves with a coin', () => {
   // `assetConsents` is no intent field: confirming is for a person in the
   // dialog, so the gate refuses an intent that carries it.

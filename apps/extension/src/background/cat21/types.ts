@@ -21,6 +21,7 @@
  * browser surface (`window.Cat21Provider`) never sees these types.
  */
 import type {
+  AssetConsentFacts,
   AssetSpendNotPermittedErrorJson,
   CatUtxoAsset,
   CatUtxoContent,
@@ -291,6 +292,13 @@ interface Cat21RpcDenied {
    * indexes cannot place, so nothing was signed.
    */
   catUtxoRefused?: Cat21CatUtxoRefusal;
+  /**
+   * Set on every refusal that carries a confirmation request (a cat coin's
+   * transfer or accept, a mint's landing): the request a person sees in the
+   * dialog, word for word, with the refusal's code and sentence
+   * (`assetConsentFactsOf`). An agent never confirms; it reports.
+   */
+  consentFacts?: AssetConsentFacts;
   /**
    * Set on a `broadcast-failed` denial when the API was busy and the node never
    * received the transaction: an agent may send it again after the seconds, as

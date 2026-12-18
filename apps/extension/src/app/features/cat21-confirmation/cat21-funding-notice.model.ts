@@ -58,7 +58,22 @@ export type FundingPreviewState =
        * still its inputs.
        */
       consentKey?: string;
+      /** A mint's: what the new cat lands on (`MintLanding`). */
+      mintLanding?: MintLanding;
     };
+
+/**
+ * What a mint's new cat lands on: the funding coin's first sat, as the SDK's
+ * simulation reports it (`simulateMint`).
+ */
+export interface MintLanding {
+  /** The SDK's lines for what stays the wallet's own (`landingInfo`): information, never a gate. */
+  info: string[];
+  /** The confirmations the landing needs (`assetConsentRequests`); empty when none. */
+  requests: AssetConsentRequest[];
+  /** The refusal's sentence shown with the boxes (`funding-sat-unconfirmed`); null with no request. */
+  message: string | null;
+}
 
 /**
  * The numbers of the simulated transaction, as the SDK's simulate returns
