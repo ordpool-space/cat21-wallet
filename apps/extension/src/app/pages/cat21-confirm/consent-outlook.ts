@@ -57,6 +57,5 @@ export function consentOutlookOf(
   if (kind !== 'transfer' || !('picker' in fundingState) || currentKey === null) {
     return { status: 'unknown' };
   }
-  if (fundingState.consentKey !== currentKey) return { status: 'unknown' };
   return { status: 'known', request: fundingState.assetConsentRequest ?? null };
 }
