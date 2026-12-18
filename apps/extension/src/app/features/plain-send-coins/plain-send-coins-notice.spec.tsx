@@ -2,6 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
+import { isBefore } from '@tests/unit/document-order';
 import { coinAssetLines, defaultCoinLink } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -170,9 +171,7 @@ describe('a plain send held while its coins are not settled', () => {
       screen.getByTestId(SendCryptoAssetSelectors.PlainSendChecking),
       screen.getByTestId(SendCryptoAssetSelectors.PlainSendKeptOut),
     ]) {
-      expect(
-        warning.compareDocumentPosition(reject) & Node.DOCUMENT_POSITION_FOLLOWING
-      ).toBeTruthy();
+      expect(isBefore(warning, reject)).toBe(true);
     }
   });
 });

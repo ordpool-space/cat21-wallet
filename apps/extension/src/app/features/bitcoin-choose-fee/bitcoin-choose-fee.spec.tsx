@@ -2,6 +2,7 @@
 import * as RadixTooltip from '@radix-ui/react-tooltip';
 import { cleanup, render, screen } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
+import { isBefore } from '@tests/unit/document-order';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createBtcBalance, createMoney } from '@leather.io/utils';
@@ -63,9 +64,11 @@ vi.mock('@app/features/plain-send-coins/use-plain-send-coins', () => ({
     refetchCoins: () => Promise.resolve(),
   }),
 }));
+// The kept-out line is the screen's collaborator; a stand-in with its testid
+// shows where the screen places it.
 vi.mock('@app/features/plain-send-coins/plain-send-coins-notice', async importOriginal => ({
   ...(await importOriginal<object>()),
-  PlainSendCoinsNotice: () => null,
+  PlainSendCoinsNotice: () => <div data-testid="plain-send-kept-out" />,
   PlainSendHeld: () => null,
 }));
 vi.mock('./components/choose-fee-tabs', () => ({
@@ -133,6 +136,10 @@ describe('BitcoinChooseFee', () => {
     coinQuery.current = knownCoins;
     renderChooseFee();
     expect(screen.getByTestId('fee-choice')).toBeTruthy();
+    // HACK -- Cat21: the kept-out line is read before the fee choice.
+    expect(
+      isBefore(screen.getByTestId('plain-send-kept-out'), screen.getByTestId('fee-choice'))
+    ).toBe(true);
     // HACK -- Cat21: what the send can pay from, the spendable coins, not the balance.
     expect(screen.getByText('0.00012 BTC')).toBeTruthy();
     expect(screen.queryByText('0.00012345 BTC')).toBeNull();

@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router';
 import * as RadixTooltip from '@radix-ui/react-tooltip';
 import { cleanup, render, screen } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
+import { isBefore } from '@tests/unit/document-order';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createBtcBalance, createMoney } from '@leather.io/utils';
@@ -279,7 +280,7 @@ describe('BtcSendForm', () => {
     renderPage();
     const warning = screen.getByTestId(warningTestId);
     const cta = screen.getByTestId(SendCryptoAssetSelectors.PreviewSendTxBtn);
-    expect(warning.compareDocumentPosition(cta) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(isBefore(warning, cta)).toBe(true);
   });
 
   it('offers Continue once the coins are settled, unchecked ones included', () => {

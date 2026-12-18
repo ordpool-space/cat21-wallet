@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
+import { isBefore } from '@tests/unit/document-order';
 import { type UtxoClassification, coinAssetLines, defaultCoinLink } from 'ordpool-sdk/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -205,9 +206,7 @@ describe.each([false, true])('the signPsbt dialog, broadcast: %s', broadcast => 
     renderPage();
     const section = await screen.findByTestId(SendCryptoAssetSelectors.PsbtSignedInputContent);
     const confirm = screen.getByTestId('sign-psbt-confirm-button');
-    expect(
-      section.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
+    expect(isBefore(section, confirm)).toBe(true);
   });
 
   it('says "Content unknown" for an input whose scan failed or whose outpoint is not named', async () => {

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
+import { isBefore } from '@tests/unit/document-order';
 import {
   type CatUtxoContent,
   defaultCoinLink,
@@ -19,9 +20,11 @@ import { makeCat21ConfirmationCopy } from './cat21-confirmation-copy';
 import { Cat21ConfirmationDialog } from './cat21-confirmation-dialog';
 
 /**
- * The accept-bid confirm dialog as the confirm route composes it: what sits on
- * the seller's cat coin (`Cat21CatUnitNotice`) in the notice slot, Approve held
- * by `catUnitHoldsApprove`. The coin is read through the SDK's real accept
+ * The accept-bid confirm dialog: what sits on the seller's cat coin
+ * (`Cat21CatUnitNotice`) in the notice slot, Approve held by
+ * `catUnitHoldsApprove`. The route's composition of exactly these two is
+ * pinned by the architecture spec (the cat unit notice and the Approve gate of
+ * `cat21-confirm-route.tsx`). The coin is read through the SDK's real accept
  * rule (`readCatUnit` with the bid's names); only the content port, the IO
  * boundary, is stubbed with `CatUtxoContent` as `inspectCatUtxoViaOrd` returns
  * it.
@@ -86,12 +89,15 @@ function renderDialog(state: CatUnitState) {
   );
 }
 
-function readWith(content: CatUtxoContent | null) {
-  const port = {
+function portOf(content: CatUtxoContent | null) {
+  return {
     inspectCatUtxo: () =>
       content ? Promise.resolve(content) : Promise.reject(new Error('ord answered HTTP 503')),
   };
-  return readCatUnit(port, OUTPOINT, names);
+}
+
+function readWith(content: CatUtxoContent | null) {
+  return readCatUnit(portOf(content), OUTPOINT, names);
 }
 
 function approve() {
@@ -109,19 +115,28 @@ describe('the accept-bid confirm dialog', () => {
   });
 
   it.each([
-    ['an inscription on another sat', catAndInscriptionOnAnotherSat],
-    ['a rune', catAndRune],
+    ['an inscription the bid does not name', catAndInscriptionOnAnotherSat, names, 'not-named'],
+    [
+      'a named inscription away from the coin\u2019s first sat',
+      catAndInscriptionOnAnotherSat,
+      {
+        source: 'request' as const,
+        names: { catIds: [CAT_ID], inscriptionIds: [INSCRIPTION_ID] },
+      },
+      'offset-not-zero',
+    ],
+    ['a rune', catAndRune, names, 'runes'],
   ])(
     '(b) a cat coin that also carries %s: refused before Approve, Approve held',
-    async (_label, content) => {
-      renderDialog(await readWith(content));
+    async (_label, content, bidNames, reason) => {
+      const state = await readCatUnit(portOf(content), OUTPOINT, bidNames);
+      expect(state).toMatchObject({ status: 'refused', reason });
+      renderDialog(state);
       const refused = screen.getByTestId('cat21-cat-unit-refused');
-      expect(refused.textContent).toContain('This coin can’t be traded');
+      expect(refused.textContent).toContain('This coin can\u2019t be traded');
       expect(approve().hasAttribute('disabled')).toBe(true);
-      // The refusal is read before the button: it precedes it in the document.
-      expect(
-        refused.compareDocumentPosition(approve()) & Node.DOCUMENT_POSITION_FOLLOWING
-      ).toBeTruthy();
+      // The refusal is read before the button.
+      expect(isBefore(refused, approve())).toBe(true);
     }
   );
 
@@ -132,8 +147,6 @@ describe('the accept-bid confirm dialog', () => {
     const refused = screen.getByTestId('cat21-cat-unit-refused');
     expect(refused.textContent).toContain('This coin can’t be traded');
     expect(approve().hasAttribute('disabled')).toBe(true);
-    expect(
-      refused.compareDocumentPosition(approve()) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
+    expect(isBefore(refused, approve())).toBe(true);
   });
 });
