@@ -224,7 +224,7 @@ export function consentHoldsApprove(
   if (outlook.status === 'unknown') return state.status === 'needs-consent';
   const { request } = outlook;
   if (request == null) return false;
-  return !consentGiven(request, consents);
+  return !consentGiven(request, [...consents, { token: request.token }]);
 }
 
 /**
