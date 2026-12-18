@@ -83,9 +83,9 @@ export function BitcoinFeesLoader({
       time: '',
     };
   }
-  /* HACK -- Cat21: the coins not covering an option is the shortfall upstream
-     read from the fee query's error; the screen in front of this loader
-     (`RpcSendTransferContainer`) says so with the kept-out coins first. Upstream:
+  /* HACK -- Cat21: an option the spendable coins do not cover is a shortfall,
+     thrown as the insufficient-funds error; the screen in front of this loader
+     (`RpcSendTransferContainer`) says so first, with the kept-out coins. Upstream:
   if (error instanceof BitcoinError && error.message === 'InsufficientFunds') {
     throw error;
   }

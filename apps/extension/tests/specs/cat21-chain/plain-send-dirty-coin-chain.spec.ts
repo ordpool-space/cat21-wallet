@@ -39,8 +39,9 @@ import {
  *
  * MUTATION CHECK (by hand): in `plain-send-coins.model.ts` make
  * `planPlainSendCoins` put every payment coin into `spendable`. The first and
- * second test then go RED (the send spends the inscription coin); delete the
- * taproot filter and the third goes RED.
+ * second test then go RED (the send spends the inscription coin); make
+ * `usePlainSendCoins` read `useCurrentUtxos()` (the joined account set) in
+ * place of `useCurrentNativeSegwitUtxos()` and the third goes RED.
  *
  * Prereqs: the regtest stack WITH the full ord (:8081), as for the other
  * cat21-chain specs.

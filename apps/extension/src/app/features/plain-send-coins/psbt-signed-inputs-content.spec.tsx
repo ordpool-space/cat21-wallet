@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RpcSignPsbt } from '@app/pages/rpc-sign-psbt/rpc-sign-psbt';
 
 import { plainSendCopy } from './plain-send-coins-notice';
-import { ASSET_DETAILS, CLEAN, hasAssets } from './plain-send-coins.fixtures';
+import { assetDetails, cleanScan, hasAssets } from './plain-send-coins.fixtures';
 
 /**
  * A site's signPsbt names what sits on each input the wallet signs, on both of
@@ -72,6 +72,8 @@ vi.mock('@app/features/psbt-signer/hooks/use-psbt-details', () => ({
         txid: NOT_SIGNED,
         value: 1,
       },
+      // The wallet signs it, but the PSBT names no outpoint for it.
+      { address: 'bc1q-payment', isMutable: false, toSign: true, txid: '', value: 1 },
     ],
     psbtOutputs: [],
     shouldDefaultToAdvancedView: false,
@@ -127,13 +129,13 @@ vi.mock('./classify-coin', () => ({
   },
 }));
 
-const inscribed: UtxoClassification = hasAssets(ASSET_DETAILS.inscription);
+const inscribed: UtxoClassification = hasAssets(assetDetails.inscription);
 
 beforeEach(() => {
   mocks.mode = 'mainnet';
   mocks.scans = new Map<string, unknown>([
     [`${INSCRIBED}:0`, inscribed],
-    [`${PLAIN}:1`, CLEAN],
+    [`${PLAIN}:1`, cleanScan],
   ]);
 });
 afterEach(cleanup);
@@ -156,7 +158,7 @@ describe.each([false, true])('the signPsbt dialog, broadcast: %s', broadcast => 
 
   it('names what each input the wallet signs carries', async () => {
     renderPage();
-    const expected = coinAssetLines(ASSET_DETAILS.inscription, {
+    const expected = coinAssetLines(assetDetails.inscription, {
       linkFor: (kind, ref) => defaultCoinLink(kind, ref, () => null),
     }).map(line => line.text);
     await waitFor(() =>
@@ -174,21 +176,24 @@ describe.each([false, true])('the signPsbt dialog, broadcast: %s', broadcast => 
     expect(screen.getByTestId('sign-psbt-confirm-button').hasAttribute('disabled')).toBe(false);
   });
 
-  it('says "Content unknown" for an input whose scan failed', async () => {
+  it('says "Content unknown" for an input whose scan failed or whose outpoint is not named', async () => {
     renderPage();
     await waitFor(() =>
-      expect(screen.getByTestId(SendCryptoAssetSelectors.PsbtSignedInputUnknown).textContent).toBe(
-        plainSendCopy.contentUnknown
-      )
+      expect(
+        screen
+          .getAllByTestId(SendCryptoAssetSelectors.PsbtSignedInputUnknown)
+          .map(node => node.textContent)
+      ).toEqual([plainSendCopy.contentUnknown, plainSendCopy.contentUnknown])
     );
   });
 
-  it('says each input cannot be checked on a network without indexes', () => {
+  it('says each named input cannot be checked on a network without indexes', () => {
     mocks.mode = 'testnet';
     renderPage();
     expect(
       screen.getAllByTestId(SendCryptoAssetSelectors.PsbtSignedInputNotCheckable)
     ).toHaveLength(3);
-    expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtSignedInputUnknown)).toBeNull();
+    // The input without an outpoint stays "Content unknown" there too.
+    expect(screen.getAllByTestId(SendCryptoAssetSelectors.PsbtSignedInputUnknown)).toHaveLength(1);
   });
 });

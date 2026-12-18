@@ -17,7 +17,10 @@ import { OnChooseFeeArgs } from '@app/components/bitcoin-fees-list/bitcoin-fees-
 import { AvailableBalance, Card } from '@app/components/layout';
 import { LoadingSpinner } from '@app/components/loading-spinner';
 // HACK -- Cat21: the plain send's coins, and what it keeps out.
-import { PlainSendCoinsNotice } from '@app/features/plain-send-coins/plain-send-coins-notice';
+import {
+  PlainSendCoinsNotice,
+  PlainSendHeld,
+} from '@app/features/plain-send-coins/plain-send-coins-notice';
 import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
 import { useCurrentBtcBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
 // HACK -- Cat21: the coin set the screen also waits on.
@@ -87,8 +90,9 @@ export function BitcoinChooseFee({
     return <BtcBalanceNotKnown balance={coinState} subject="coins" />;
   const balance = balanceState.btc;
   /* HACK -- Cat21: no fee is offered while the plain send's coins are still
-     checked; the line says what it keeps out. */
-  if (sendCoins.status !== 'ready') return <PlainSendCoinsNotice coins={sendCoins} />;
+     checked or could not be read; the screen says which, and what it keeps out. */
+  if (sendCoins.status !== 'ready')
+    return <PlainSendHeld coins={sendCoins} shortfall={false} onReject={null} />;
 
   return (
     <Card

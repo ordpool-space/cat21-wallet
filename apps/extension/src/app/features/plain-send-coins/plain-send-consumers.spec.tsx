@@ -23,13 +23,13 @@ import { useBtcSendForm } from '@app/pages/send/send-crypto-asset-form/form/btc/
 
 import { PlainSendCoinsNotice, plainSendCopy } from './plain-send-coins-notice';
 import {
-  ASSET_CLASSES,
-  ASSET_DETAILS,
-  CLEAN,
-  PAYMENT_ADDRESS,
-  TAPROOT_ADDRESS,
+  assetClasses,
+  assetDetails,
+  cleanScan,
   coin,
   hasAssets,
+  paymentAddress,
+  taprootAddress,
 } from './plain-send-coins.fixtures';
 import { coinOutpoint, plainSendCta } from './plain-send-coins.model';
 import { usePlainSendCoins } from './use-plain-send-coins';
@@ -46,14 +46,14 @@ import { usePlainSendCoins } from './use-plain-send-coins';
  * selection of `@leather.io/bitcoin`, which records the coins it is given.
  */
 
-const cleanPayment = coin('1', PAYMENT_ADDRESS, 10_000);
-const unknownPayment = coin('0', PAYMENT_ADDRESS, 300_000);
-const cleanTaproot = coin('9', TAPROOT_ADDRESS, 400_000);
-const dirtyPayment = ASSET_CLASSES.map((_assetClass, i) =>
-  coin(String.fromCharCode(97 + i), PAYMENT_ADDRESS, 200_000)
+const cleanPayment = coin('1', paymentAddress, 10_000);
+const unknownPayment = coin('0', paymentAddress, 300_000);
+const cleanTaproot = coin('9', taprootAddress, 400_000);
+const dirtyPayment = assetClasses.map((_assetClass, i) =>
+  coin(String.fromCharCode(97 + i), paymentAddress, 200_000)
 );
-const dirtyTaproot = ASSET_CLASSES.map((_assetClass, i) =>
-  coin(String.fromCharCode(101 + i), TAPROOT_ADDRESS, 200_000)
+const dirtyTaproot = assetClasses.map((_assetClass, i) =>
+  coin(String.fromCharCode(101 + i), taprootAddress, 200_000)
 );
 const COINS: OwnedUtxo[] = [
   cleanPayment,
@@ -63,15 +63,15 @@ const COINS: OwnedUtxo[] = [
   ...dirtyTaproot,
 ];
 const SCANS = new Map<string, UtxoClassification>([
-  [coinOutpoint(cleanPayment), CLEAN],
-  [coinOutpoint(cleanTaproot), CLEAN],
-  ...ASSET_CLASSES.map((assetClass, i): [string, UtxoClassification] => [
+  [coinOutpoint(cleanPayment), cleanScan],
+  [coinOutpoint(cleanTaproot), cleanScan],
+  ...assetClasses.map((assetClass, i): [string, UtxoClassification] => [
     coinOutpoint(dirtyPayment[i]),
-    hasAssets(ASSET_DETAILS[assetClass]),
+    hasAssets(assetDetails[assetClass]),
   ]),
-  ...ASSET_CLASSES.map((assetClass, i): [string, UtxoClassification] => [
+  ...assetClasses.map((assetClass, i): [string, UtxoClassification] => [
     coinOutpoint(dirtyTaproot[i]),
-    hasAssets(ASSET_DETAILS[assetClass]),
+    hasAssets(assetDetails[assetClass]),
   ]),
 ]);
 const TOTAL_SATS = COINS.reduce((sum, c) => sum + c.value, 0);

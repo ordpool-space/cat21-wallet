@@ -24,10 +24,10 @@ import type {
  * cache leaves it out (`persistence.ts`): the key holds the account's
  * outpoints.
  */
-const COIN_CONTENT_QUERY = 'cat21-ord-coin-content';
+const coinContentQuery = 'cat21-ord-coin-content';
 
 /** A coin the query list does not hold has not been scanned: never clean. */
-const NOT_SCANNED = 'This coin was not scanned.';
+const notScanned = 'This coin was not scanned.';
 
 interface CoinScans {
   scanOf(outpoint: string): CoinScan;
@@ -46,7 +46,7 @@ interface CoinScans {
 function useCoinScans(outpoints: string[], endpoints: ContentIndexEndpoints | null): CoinScans {
   const results = useQueries({
     queries: outpoints.map(outpoint => ({
-      queryKey: [COIN_CONTENT_QUERY, endpoints, outpoint],
+      queryKey: [coinContentQuery, endpoints, outpoint],
       queryFn: () =>
         endpoints
           ? classifyOutpointAt(outpoint, endpoints)
@@ -59,7 +59,7 @@ function useCoinScans(outpoints: string[], endpoints: ContentIndexEndpoints | nu
   return {
     scanOf(outpoint) {
       const result = results[outpoints.indexOf(outpoint)];
-      if (result == null) return { state: 'failed', reason: NOT_SCANNED };
+      if (result == null) return { state: 'failed', reason: notScanned };
       if (result.isSuccess) return { state: 'scanned', classification: result.data };
       if (result.isError) return { state: 'failed', reason: result.error.message };
       return { state: 'scanning' };
@@ -104,7 +104,9 @@ export function usePlainSendCoins(): PlainSendCoinsView {
     coinSet: coinState.state,
     coins,
     contentCheck,
-    scanOf: coin => scans.scanOf(coinOutpoint(coin)),
+    scanOf(coin) {
+      return scans.scanOf(coinOutpoint(coin));
+    },
   });
   return {
     ...plan,
@@ -128,7 +130,9 @@ export function useSignedInputContents(outpoints: string[]): SignedInputContents
   const { contentCheck, endpoints } = useContentCheck();
   const scans = useCoinScans(outpoints, endpoints);
   return {
-    contentOf: outpoint => signedInputContent(contentCheck, scans.scanOf(outpoint)),
+    contentOf(outpoint) {
+      return signedInputContent(contentCheck, scans.scanOf(outpoint));
+    },
     retryScans: scans.retryFailed,
     isRetrying: scans.isRetrying,
   };

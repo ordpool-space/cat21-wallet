@@ -5,14 +5,14 @@ import type { OwnedUtxo } from '@leather.io/models';
 
 import { contentIndexEndpoints } from './content-index-endpoints';
 import {
-  ASSET_CLASSES,
-  ASSET_DETAILS,
-  CLEAN,
-  PAYMENT_ADDRESS,
-  TAPROOT_ADDRESS,
-  UNNAMED_ASSETS,
+  assetClasses,
+  assetDetails,
+  cleanScan,
   coin,
   hasAssets,
+  paymentAddress,
+  taprootAddress,
+  unnamedAssets,
 } from './plain-send-coins.fixtures';
 import {
   coinOutpoint,
@@ -38,7 +38,7 @@ function scans(answers: Map<OwnedUtxo, CoinScan>) {
   return (c: OwnedUtxo): CoinScan => answers.get(c) ?? { state: 'scanning' };
 }
 
-const cleanPayment = coin('1', PAYMENT_ADDRESS, 50_000);
+const cleanPayment = coin('1', paymentAddress, 50_000);
 
 describe('planPlainSendCoins on a network with content indexes', () => {
   it('spends a payment coin that scanned clean', () => {
@@ -46,40 +46,40 @@ describe('planPlainSendCoins on a network with content indexes', () => {
       coinSet: 'known',
       coins: [cleanPayment],
       contentCheck: 'checked',
-      scanOf: scans(new Map([[cleanPayment, { state: 'scanned', classification: CLEAN }]])),
+      scanOf: scans(new Map([[cleanPayment, { state: 'scanned', classification: cleanScan }]])),
     });
     expect(plan.status).toBe('ready');
     expect(plan.spendable).toEqual([cleanPayment]);
   });
 
-  it.each(ASSET_CLASSES)('keeps out a %s coin on the payment address and names it', assetClass => {
-    const dirty = coin('2', PAYMENT_ADDRESS, 90_000);
+  it.each(assetClasses)('keeps out a %s coin on the payment address and names it', assetClass => {
+    const dirty = coin('2', paymentAddress, 90_000);
     const plan = planPlainSendCoins({
       coinSet: 'known',
       coins: [cleanPayment, dirty],
       contentCheck: 'checked',
       scanOf: scans(
         new Map<OwnedUtxo, CoinScan>([
-          [cleanPayment, { state: 'scanned', classification: CLEAN }],
-          [dirty, { state: 'scanned', classification: hasAssets(ASSET_DETAILS[assetClass]) }],
+          [cleanPayment, { state: 'scanned', classification: cleanScan }],
+          [dirty, { state: 'scanned', classification: hasAssets(assetDetails[assetClass]) }],
         ])
       ),
     });
     expect(plan.spendable).toEqual([cleanPayment]);
-    expect(plan.keptOut.assets).toEqual([{ coin: dirty, assets: ASSET_DETAILS[assetClass] }]);
+    expect(plan.keptOut.assets).toEqual([{ coin: dirty, assets: assetDetails[assetClass] }]);
   });
 
   it('keeps out every taproot coin, clean or not', () => {
-    const cleanTaproot = coin('3', TAPROOT_ADDRESS, 70_000);
-    const dirtyTaproot = coin('4', TAPROOT_ADDRESS, 70_000);
+    const cleanTaproot = coin('3', taprootAddress, 70_000);
+    const dirtyTaproot = coin('4', taprootAddress, 70_000);
     const plan = planPlainSendCoins({
       coinSet: 'known',
       coins: [cleanTaproot, dirtyTaproot],
       contentCheck: 'checked',
       scanOf: scans(
         new Map<OwnedUtxo, CoinScan>([
-          [cleanTaproot, { state: 'scanned', classification: CLEAN }],
-          [dirtyTaproot, { state: 'scanned', classification: hasAssets(ASSET_DETAILS.cat) }],
+          [cleanTaproot, { state: 'scanned', classification: cleanScan }],
+          [dirtyTaproot, { state: 'scanned', classification: hasAssets(assetDetails.cat) }],
         ])
       ),
     });
@@ -87,8 +87,8 @@ describe('planPlainSendCoins on a network with content indexes', () => {
   });
 
   it('keeps out a coin whose scan failed or that ord has not indexed, as unknown', () => {
-    const failed = coin('5', PAYMENT_ADDRESS, 60_000);
-    const unindexed = coin('6', PAYMENT_ADDRESS, 60_000);
+    const failed = coin('5', paymentAddress, 60_000);
+    const unindexed = coin('6', paymentAddress, 60_000);
     const plan = planPlainSendCoins({
       coinSet: 'known',
       coins: [failed, unindexed],
@@ -106,19 +106,19 @@ describe('planPlainSendCoins on a network with content indexes', () => {
   });
 
   it('keeps out a has-assets coin whose assets the scan cannot name, as unknown', () => {
-    const unnamed = coin('7', PAYMENT_ADDRESS, 60_000);
+    const unnamed = coin('7', paymentAddress, 60_000);
     const plan = planPlainSendCoins({
       coinSet: 'known',
       coins: [unnamed],
       contentCheck: 'checked',
-      scanOf: scans(new Map([[unnamed, { state: 'scanned', classification: UNNAMED_ASSETS }]])),
+      scanOf: scans(new Map([[unnamed, { state: 'scanned', classification: unnamedAssets }]])),
     });
     expect(plan.spendable).toEqual([]);
     expect(plan.keptOut.unknown.map(u => u.coin)).toEqual([unnamed]);
   });
 
   it('is checking, and spends nothing of a coin, while that coin scans', () => {
-    const scanning = coin('8', PAYMENT_ADDRESS, 60_000);
+    const scanning = coin('8', paymentAddress, 60_000);
     const plan = planPlainSendCoins({
       coinSet: 'known',
       coins: [scanning],
@@ -131,7 +131,9 @@ describe('planPlainSendCoins on a network with content indexes', () => {
   });
 
   it('spends nothing while the coin set loads or could not be read', () => {
-    const scanOf = scans(new Map([[cleanPayment, { state: 'scanned', classification: CLEAN }]]));
+    const scanOf = scans(
+      new Map([[cleanPayment, { state: 'scanned', classification: cleanScan }]])
+    );
     const loading = planPlainSendCoins({
       coinSet: 'loading',
       coins: [cleanPayment],
@@ -150,17 +152,17 @@ describe('planPlainSendCoins on a network with content indexes', () => {
   });
 
   it('splits a mix of clean, asset, unknown and scanning coins', () => {
-    const asset = coin('a', PAYMENT_ADDRESS, 1);
-    const unknown = coin('b', PAYMENT_ADDRESS, 2);
-    const scanning = coin('c', PAYMENT_ADDRESS, 3);
+    const asset = coin('a', paymentAddress, 1);
+    const unknown = coin('b', paymentAddress, 2);
+    const scanning = coin('c', paymentAddress, 3);
     const plan = planPlainSendCoins({
       coinSet: 'known',
       coins: [cleanPayment, asset, unknown, scanning],
       contentCheck: 'checked',
       scanOf: scans(
         new Map<OwnedUtxo, CoinScan>([
-          [cleanPayment, { state: 'scanned', classification: CLEAN }],
-          [asset, { state: 'scanned', classification: hasAssets(ASSET_DETAILS.rune) }],
+          [cleanPayment, { state: 'scanned', classification: cleanScan }],
+          [asset, { state: 'scanned', classification: hasAssets(assetDetails.rune) }],
           [unknown, { state: 'failed', reason: 'timeout' }],
         ])
       ),
@@ -175,7 +177,7 @@ describe('planPlainSendCoins on a network with content indexes', () => {
 
 describe('planPlainSendCoins on a network without content indexes', () => {
   it('spends every payment coin, unchecked, never labelled clean', () => {
-    const other = coin('2', PAYMENT_ADDRESS, 90_000);
+    const other = coin('2', paymentAddress, 90_000);
     const scanOf = vi.fn((): CoinScan => ({ state: 'scanning' }));
     const plan = planPlainSendCoins({
       coinSet: 'known',
@@ -191,7 +193,7 @@ describe('planPlainSendCoins on a network without content indexes', () => {
   });
 
   it('keeps out every taproot coin there too', () => {
-    const taproot = coin('3', TAPROOT_ADDRESS, 70_000);
+    const taproot = coin('3', taprootAddress, 70_000);
     const plan = planPlainSendCoins({
       coinSet: 'known',
       coins: [cleanPayment, taproot],
@@ -219,21 +221,21 @@ describe('keptOutView', () => {
   const linkFor = defaultCoinLink;
 
   it('names every asset of a kept-out coin with the SDK lines', () => {
-    const dirty = coin('2', PAYMENT_ADDRESS, 90_000);
+    const dirty = coin('2', paymentAddress, 90_000);
     const view = keptOutView(
       {
         status: 'ready',
         contentCheck: 'checked',
         spendable: [],
         keptOut: {
-          assets: [{ coin: dirty, assets: ASSET_DETAILS.inscription }],
+          assets: [{ coin: dirty, assets: assetDetails.inscription }],
           unknown: [],
           scanning: [],
         },
       },
       linkFor
     );
-    expect(view?.assetLines).toEqual(coinAssetLines(ASSET_DETAILS.inscription, { linkFor }));
+    expect(view?.assetLines).toEqual(coinAssetLines(assetDetails.inscription, { linkFor }));
   });
 
   it('says nothing when nothing is kept out on a checked network', () => {
@@ -270,10 +272,10 @@ describe('signedInputContent', () => {
     expect(
       signedInputContent('checked', {
         state: 'scanned',
-        classification: hasAssets(ASSET_DETAILS.cat),
+        classification: hasAssets(assetDetails.cat),
       })
-    ).toEqual({ state: 'assets', assets: ASSET_DETAILS.cat });
-    expect(signedInputContent('checked', { state: 'scanned', classification: CLEAN })).toEqual({
+    ).toEqual({ state: 'assets', assets: assetDetails.cat });
+    expect(signedInputContent('checked', { state: 'scanned', classification: cleanScan })).toEqual({
       state: 'plain',
     });
   });

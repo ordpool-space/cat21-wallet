@@ -1,7 +1,7 @@
 /* HACK -- Cat21: a plain send prices its fee options over the coins it may
-   spend (`usePlainSendFeeQuotes`, app/features/plain-send-coins/); this hook
-   priced them over the account's whole `available` set through the services
-   fee quote, and nothing calls it. Upstream:
+   spend (`usePlainSendFeeQuotes`, app/features/plain-send-coins/), not over
+   the account's whole `available` set through the services fee quote this
+   hook reads; nothing calls it. Upstream:
 import { useQuery } from '@tanstack/react-query';
 
 import {

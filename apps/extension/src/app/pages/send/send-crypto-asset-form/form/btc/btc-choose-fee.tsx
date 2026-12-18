@@ -1,6 +1,7 @@
 import { Outlet } from 'react-router';
 
-/* HACK -- Cat21: `OwnedUtxo` typed the route state's coins. Upstream:
+/* HACK -- Cat21: the coins come from `usePlainSendCoins`, so no route state
+   is typed as `OwnedUtxo`. Upstream:
 import type { BtcFeeType, OwnedUtxo } from '@leather.io/models';
 */
 import type { BtcFeeType } from '@leather.io/models';

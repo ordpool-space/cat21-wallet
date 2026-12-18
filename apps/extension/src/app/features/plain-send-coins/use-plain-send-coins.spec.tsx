@@ -6,11 +6,11 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  ASSET_DETAILS,
-  CLEAN,
-  PAYMENT_ADDRESS,
+  assetDetails,
+  cleanScan,
   coin,
   hasAssets,
+  paymentAddress,
 } from './plain-send-coins.fixtures';
 import { coinOutpoint } from './plain-send-coins.model';
 import { usePlainSendCoins } from './use-plain-send-coins';
@@ -21,9 +21,9 @@ import { usePlainSendCoins } from './use-plain-send-coins';
  * IO boundary.
  */
 
-const clean = coin('1', PAYMENT_ADDRESS, 10_000);
-const inscribed = coin('2', PAYMENT_ADDRESS, 20_000);
-const flaky = coin('3', PAYMENT_ADDRESS, 30_000);
+const clean = coin('1', paymentAddress, 10_000);
+const inscribed = coin('2', paymentAddress, 20_000);
+const flaky = coin('3', paymentAddress, 30_000);
 
 const mocks = vi.hoisted(() => ({
   classify: vi.fn<(outpoint: string, indexes: unknown) => Promise<unknown>>(),
@@ -56,7 +56,7 @@ describe('usePlainSendCoins', () => {
   it('scans each payment coin against the network’s indexes (regtest has them)', async () => {
     mocks.classify.mockImplementation(outpoint =>
       Promise.resolve(
-        outpoint === coinOutpoint(inscribed) ? hasAssets(ASSET_DETAILS.inscription) : CLEAN
+        outpoint === coinOutpoint(inscribed) ? hasAssets(assetDetails.inscription) : cleanScan
       )
     );
     const { result } = renderHook(() => usePlainSendCoins(), { wrapper });
@@ -77,7 +77,7 @@ describe('usePlainSendCoins', () => {
       if (outpoint === coinOutpoint(flaky) && flakyFails) {
         return Promise.reject(new Error('ord has not indexed it'));
       }
-      return Promise.resolve(CLEAN);
+      return Promise.resolve(cleanScan);
     });
     const { result } = renderHook(() => usePlainSendCoins(), { wrapper });
     await waitFor(() => expect(result.current.status).toBe('ready'));

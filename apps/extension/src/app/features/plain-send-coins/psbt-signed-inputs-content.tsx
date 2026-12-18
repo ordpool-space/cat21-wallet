@@ -11,24 +11,39 @@ import { coinOutpoint } from './plain-send-coins.model';
 import type { SignedInputContent } from './plain-send-coins.types';
 import { useSignedInputContents } from './use-plain-send-coins';
 
-/** An input the request has the wallet sign, as the signer parses it. */
+/**
+ * An input of the request, as the signer parses it (`PsbtInput`): `index` is
+ * absent and `txid` empty when the PSBT does not name the outpoint it spends.
+ */
 interface SignedInput {
   txid: string;
   index?: number;
   toSign: boolean;
 }
 
+/** An input the wallet signs: its outpoint, or `null` when the PSBT names none. */
+interface SignedOutpoint {
+  key: string;
+  outpoint: string | null;
+}
+
+/** Why an input the wallet signs without a named outpoint has unknown content. */
+const noOutpoint = 'The request does not name the coin this input spends.';
+
 interface PsbtSignedInputsContentProps {
   inputs: SignedInput[];
 }
 
-/** The outpoints of the inputs the wallet signs. */
-function signedOutpoints(inputs: SignedInput[]): string[] {
-  return inputs.flatMap(input =>
-    input.toSign && input.index != null && input.txid !== ''
-      ? [coinOutpoint({ txid: input.txid, vout: input.index })]
-      : []
-  );
+/** Every input the wallet signs, each with its outpoint when the PSBT names one. */
+function signedOutpoints(inputs: SignedInput[]): SignedOutpoint[] {
+  return inputs.flatMap((input, position): SignedOutpoint[] => {
+    if (!input.toSign) return [];
+    if (input.index == null || input.txid === '') {
+      return [{ key: `input-${position}`, outpoint: null }];
+    }
+    const outpoint = coinOutpoint({ txid: input.txid, vout: input.index });
+    return [{ key: outpoint, outpoint }];
+  });
 }
 
 /**
@@ -39,13 +54,19 @@ function signedOutpoints(inputs: SignedInput[]): string[] {
  * never blocks: the request is the site's, and the person decides.
  */
 export function PsbtSignedInputsContent({ inputs }: PsbtSignedInputsContentProps) {
-  const outpoints = signedOutpoints(inputs);
-  const contents = useSignedInputContents(outpoints);
-  const named = outpoints.map(outpoint => ({ outpoint, content: contents.contentOf(outpoint) }));
+  const signed = signedOutpoints(inputs);
+  const contents = useSignedInputContents(
+    signed.flatMap(({ outpoint }) => (outpoint == null ? [] : [outpoint]))
+  );
+  const named = signed.map(({ key, outpoint }) => ({
+    key,
+    label: outpoint ?? '',
+    content: outpoint == null ? unknownContent(noOutpoint) : contents.contentOf(outpoint),
+  }));
   const linkFor = useCoinLinkFor(
     named.flatMap(({ content }) => (content.state === 'assets' ? [content.assets] : []))
   );
-  if (outpoints.length === 0) return null;
+  if (signed.length === 0) return null;
   return (
     <Flex
       direction="column"
@@ -55,10 +76,10 @@ export function PsbtSignedInputsContent({ inputs }: PsbtSignedInputsContentProps
       data-testid={SendCryptoAssetSelectors.PsbtSignedInputContent}
     >
       <styled.span textStyle="label.02">{plainSendCopy.signedInputs}</styled.span>
-      {named.map(({ outpoint, content }) => (
-        <Flex key={outpoint} direction="column" gap="space.01">
-          <styled.span textStyle="caption.02" color="ink.text-subdued" title={outpoint}>
-            {truncateMiddle(outpoint)}
+      {named.map(({ key, label, content }) => (
+        <Flex key={key} direction="column" gap="space.01">
+          <styled.span textStyle="caption.02" color="ink.text-subdued" title={label}>
+            {truncateMiddle(label)}
           </styled.span>
           <SignedInputLine
             content={content}
@@ -70,6 +91,10 @@ export function PsbtSignedInputsContent({ inputs }: PsbtSignedInputsContentProps
       ))}
     </Flex>
   );
+}
+
+function unknownContent(reason: string): SignedInputContent {
+  return { state: 'unknown', reason };
 }
 
 interface SignedInputLineProps {

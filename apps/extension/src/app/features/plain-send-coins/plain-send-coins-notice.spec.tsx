@@ -5,8 +5,8 @@ import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { coinAssetLines, defaultCoinLink } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { PlainSendCoinsNotice, plainSendCopy } from './plain-send-coins-notice';
-import { ASSET_CLASSES, ASSET_DETAILS, PAYMENT_ADDRESS, coin } from './plain-send-coins.fixtures';
+import { PlainSendCoinsNotice, PlainSendHeld, plainSendCopy } from './plain-send-coins-notice';
+import { assetClasses, assetDetails, coin, paymentAddress } from './plain-send-coins.fixtures';
 import type { PlainSendCoinsView } from './use-plain-send-coins';
 
 /**
@@ -54,12 +54,12 @@ function renderNotice(coins: PlainSendCoinsView) {
 }
 
 describe('the kept-out line', () => {
-  it.each(ASSET_CLASSES)('names the %s on a kept-out coin with the SDK words', assetClass => {
-    const assets = ASSET_DETAILS[assetClass];
+  it.each(assetClasses)('names the %s on a kept-out coin with the SDK words', assetClass => {
+    const assets = assetDetails[assetClass];
     renderNotice(
       view({
         keptOut: {
-          assets: [{ coin: coin('2', PAYMENT_ADDRESS, 90_000), assets }],
+          assets: [{ coin: coin('2', paymentAddress, 90_000), assets }],
           unknown: [],
           scanning: [],
         },
@@ -81,7 +81,7 @@ describe('the kept-out line', () => {
     const coins = view({
       keptOut: {
         assets: [],
-        unknown: [{ coin: coin('5', PAYMENT_ADDRESS, 1_000), reason: 'ord answered HTTP 503' }],
+        unknown: [{ coin: coin('5', paymentAddress, 1_000), reason: 'ord answered HTTP 503' }],
         scanning: [],
       },
     });
@@ -103,5 +103,35 @@ describe('the kept-out line', () => {
   it('shows nothing when no coin is kept out on a network with indexes', () => {
     renderNotice(view({}));
     expect(screen.queryByTestId(SendCryptoAssetSelectors.PlainSendKeptOut)).toBeNull();
+  });
+});
+
+describe('a plain send held while its coins are not settled', () => {
+  function renderHeld(coins: PlainSendCoinsView, onReject: (() => void) | null) {
+    const client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <PlainSendHeld coins={coins} shortfall={false} onReject={onReject} />
+      </QueryClientProvider>
+    );
+  }
+
+  it('says the coins are being checked, even with nothing kept out yet', () => {
+    renderHeld(view({ status: 'checking' }), null);
+    expect(screen.getByTestId(SendCryptoAssetSelectors.PlainSendChecking).textContent).toBe(
+      'Checking your coins…'
+    );
+    // A wallet screen has no request to reject.
+    expect(screen.queryByTestId(SendCryptoAssetSelectors.BtcBalanceReject)).toBeNull();
+  });
+
+  it('says the coins could not be read, and a site request can be rejected', () => {
+    const onReject = vi.fn();
+    renderHeld(view({ status: 'coins-unknown' }), onReject);
+    expect(screen.getByTestId(SendCryptoAssetSelectors.PlainSendChecking).textContent).toBe(
+      plainSendCopy.coinsUnknown
+    );
+    fireEvent.click(screen.getByTestId(SendCryptoAssetSelectors.BtcBalanceReject));
+    expect(onReject).toHaveBeenCalledTimes(1);
   });
 });

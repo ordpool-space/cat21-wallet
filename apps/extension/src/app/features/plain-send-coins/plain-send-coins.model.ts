@@ -31,7 +31,7 @@ export function isTaprootAddress(address: string): boolean {
 }
 
 /** Why a has-assets answer that names nothing counts as unknown content. */
-const ASSETS_NOT_NAMED = 'The scan found assets it could not name.';
+const assetsNotNamed = 'The scan found assets it could not name.';
 
 /** One coin's scan answer as what the send may do with it. */
 type CoinVerdict =
@@ -51,7 +51,7 @@ function coinVerdict(scan: CoinScan): CoinVerdict {
   if (classificationVerdict(scan.classification) === 'clean') return { kind: 'clean' };
   const assets = classificationAssets(scan.classification);
   if (assets && namesAssets(assets)) return { kind: 'assets', assets };
-  return { kind: 'unknown', reason: ASSETS_NOT_NAMED };
+  return { kind: 'unknown', reason: assetsNotNamed };
 }
 
 interface PlanPlainSendCoinsArgs {

@@ -122,14 +122,15 @@ interface PlainSendHeldProps {
   coins: PlainSendCoinsView;
   /** The spendable coins do not cover the send at every offered fee rate. */
   shortfall: boolean;
-  onReject(): void;
+  /** A site's request is answered with a rejection; a wallet screen has none (`null`). */
+  onReject: (() => void) | null;
 }
 
 /**
- * A site's send request while it cannot be approved: the coins are still
- * checked or could not be read, or the coins the send may spend fall short
- * (the existing "Available balance insufficient"). The kept-out line says
- * which coins do not count; the request can be rejected.
+ * A plain send while it cannot go on: the coins are still checked or could
+ * not be read, or the coins the send may spend fall short (the existing
+ * "Available balance insufficient"). It says why, and the kept-out line says
+ * which coins do not count. A site's request can be rejected here.
  */
 export function PlainSendHeld({ coins, shortfall, onReject }: PlainSendHeldProps) {
   const cta = plainSendCta(coins);
@@ -144,14 +145,16 @@ export function PlainSendHeld({ coins, shortfall, onReject }: PlainSendHeldProps
       )}
       <PlainSendCoinsNotice coins={coins} />
       <HStack gap="space.03">
-        <Button
-          size="sm"
-          variant="outline"
-          data-testid={SendCryptoAssetSelectors.BtcBalanceReject}
-          onClick={() => onReject()}
-        >
-          Reject
-        </Button>
+        {onReject ? (
+          <Button
+            size="sm"
+            variant="outline"
+            data-testid={SendCryptoAssetSelectors.BtcBalanceReject}
+            onClick={() => onReject()}
+          >
+            Reject
+          </Button>
+        ) : null}
         {coins.status === 'coins-unknown' ? (
           <Button size="sm" variant="outline" onClick={() => void coins.refetchCoins()}>
             Try again
