@@ -44,6 +44,8 @@ export type FundingPreviewState =
   | { status: 'not-applicable' }
   | { status: 'loading' }
   | { status: 'error' }
+  /** A mint's funding coin no confirmation lifts; `message` is the SDK's sentence. */
+  | { status: 'landing-refused'; message: string }
   | {
       status: MintStatus;
       assets: UtxoAssetDetail | null;
@@ -243,6 +245,7 @@ export function describeFundingNotice(state: FundingPreviewState): FundingNotice
   if (state.status === 'not-applicable') return { kind: 'none' };
   if (state.status === 'loading') return { kind: 'checking' };
   if (state.status === 'error') return { kind: 'unavailable', reason: SCAN_FAILED_REASON };
+  if (state.status === 'landing-refused') return { kind: 'unavailable', reason: state.message };
   if (state.status === 'ready') return { kind: 'none' };
   if (state.status === 'insufficient') return { kind: 'insufficient', reason: INSUFFICIENT_REASON };
   if (state.status === 'expert-required') {
@@ -341,6 +344,7 @@ export function describeFundingPicker(
     state.status === 'not-applicable' ||
     state.status === 'loading' ||
     state.status === 'error' ||
+    state.status === 'landing-refused' ||
     state.status === 'scanning'
   ) {
     return null;

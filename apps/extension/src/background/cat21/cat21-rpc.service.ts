@@ -58,6 +58,7 @@ import {
   validateCat21Operation,
 } from 'ordpool-sdk/core';
 
+import { accountOwnAddresses } from './account-own-addresses';
 import { validateAcceptBid } from './builders/accept-bid-validator';
 import { buildAsk } from './builders/ask-builder';
 import {
@@ -478,11 +479,20 @@ export class Cat21RpcService {
      * Only the manual confirm route supplies it; autonomous has no preview, so
      * it pins nothing.
      */
-    selectedFundingUtxo?: FundingPinCoin | null
+    selectedFundingUtxo?: FundingPinCoin | null,
+    /**
+     * The person's confirmations of what the new cat lands on (the funding
+     * coin's first sat already carries an inscription that leaves the
+     * wallet): `AssetConsentRequest` tokens from the manual confirm dialog's
+     * click. In autonomous mode they are denied before anything is built.
+     */
+    assetConsents: readonly AssetConsent[] = []
   ): Promise<Cat21RpcResult> {
     const opened = this.openPipeline({ kind: 'mint', intent }, transport);
     if ('result' in opened) return opened.result;
     const { mode, accountCtx } = opened;
+    const consentDenial = consentsNotAllowed(assetConsents, mode);
+    if (consentDenial) return consentDenial;
 
     const paymentPublicKey = accountCtx.paymentPublicKey;
     if (!paymentPublicKey) {
@@ -504,6 +514,10 @@ export class Cat21RpcService {
             intent.tip && intent.tip.value > 0
               ? { address: intent.tip.address, valueSats: intent.tip.value }
               : undefined,
+          assetConsents,
+          // The account's own addresses, from its context, never from the intent:
+          // what lands there is told as information and needs no confirmation.
+          ownAddresses: accountOwnAddresses(accountCtx),
           ...funding.params,
         },
         {

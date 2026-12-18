@@ -4264,9 +4264,95 @@ describe('Cat21RpcService: an agent gets the dialog’s request, word for word',
 });
 
 describe('Cat21RpcService.mint: the person confirms what the new cat lands on', () => {
-  it.todo('passes the person’s confirmations and the account’s own addresses to the SDK');
-  it.todo('an autonomous mint carrying confirmations is refused before anything is built');
-  it.todo('the own addresses come from the account context, never from the intent');
+  let deps: SpyDeps;
+  let service: Cat21RpcService;
+  const FUNDING_OUTPOINT = `${FUNDING_COIN.txid}:${FUNDING_COIN.vout}`;
+
+  /**
+   * The funding coin carries the named inscription on its first sat, where the
+   * new cat lands; the cat coins carry their cat as before.
+   */
+  function landingDeps() {
+    return makeDeps({
+      classifyOutpoint: vi.fn(() => Promise.resolve(NAMED_ASSETS)),
+      catUtxoContent: {
+        inspectCatUtxo: vi.fn((outpoint: string) =>
+          Promise.resolve(
+            outpoint === FUNDING_OUTPOINT
+              ? {
+                  ...NOTHING_PLACED,
+                  assets: [
+                    {
+                      kind: 'inscription' as const,
+                      inscriptionId: normalizeInscriptionId(NAMED_DETAIL.inscriptionIds[0]),
+                      number: 7,
+                      satpoint: `${FUNDING_OUTPOINT}:0`,
+                      sat: null,
+                    },
+                  ],
+                }
+              : catAt(outpoint)
+          )
+        ),
+      },
+    });
+  }
+
+  it('to the account’s own ordinals address the landing is information: signed with no confirmation', async () => {
+    // The own addresses reach the SDK from the account: without them the
+    // ordinals address would be a recipient, and the landing would ask.
+    deps = landingDeps();
+    service = new Cat21RpcService(deps);
+    const result = await service.mint(
+      makeIntent({ recipient: ACCOUNT_ORDINALS_ADDR }),
+      'popup',
+      ANNOTATED_ASSET_PIN
+    );
+    expect(result).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
+    expect(deps.signWithConfirmation).toHaveBeenCalled();
+  });
+
+  it('to another address it signs only with the person’s confirmation of the dialog’s request', async () => {
+    deps = landingDeps();
+    service = new Cat21RpcService(deps);
+    const state = await simulateFundingPreview(makeIntent(), deps, null);
+    const request = 'picker' in state ? state.mintLanding?.requests[0] : undefined;
+    if (!request) throw new Error(`expected the landing to ask, got ${state.status}`);
+
+    const unconfirmed = await service.mint(makeIntent(), 'popup', ANNOTATED_ASSET_PIN);
+    expect(unconfirmed.ok).toBe(false);
+    expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+
+    const confirmed = await service.mint(makeIntent(), 'popup', ANNOTATED_ASSET_PIN, [
+      { token: request.token },
+    ]);
+    expect(confirmed).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
+    expect(deps.signWithConfirmation).toHaveBeenCalled();
+  });
+
+  it('an autonomous mint carrying confirmations is refused before anything is built', async () => {
+    deps = landingDeps();
+    service = new Cat21RpcService(deps);
+    const result = await service.mint(makeIntent({ mode: 'autonomous' }), 'mcp-nmh', null, [
+      { token: 'ab'.repeat(32) },
+    ]);
+    expect(result.ok ? '' : result.value.detail).toMatch(/^asset-consent-not-allowed/);
+    expect(deps.spendableUtxos).not.toHaveBeenCalled();
+    expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+    expect(deps.signSilently).not.toHaveBeenCalled();
+  });
+
+  it('the own addresses come from the account context: an intent naming them is refused', async () => {
+    deps = landingDeps();
+    service = new Cat21RpcService(deps);
+    const intent: Cat21MintIntent = Object.assign(makeIntent(), {
+      ownAddresses: [p2wpkhMainnet.address ?? ''],
+    });
+    const result = await service.mint(intent, 'popup', ANNOTATED_ASSET_PIN);
+    expect(result.ok).toBe(false);
+    expect(result.ok ? '' : result.value.detail).toMatch(/ownAddresses/);
+    expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+  });
 });
 
 describe('Cat21RpcService: an agent never confirms what leaves with a coin', () => {

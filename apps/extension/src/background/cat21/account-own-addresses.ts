@@ -6,6 +6,8 @@ import type { Cat21AccountContext } from './cat21-rpc.service';
  * the wallet's own account context. Never from an intent, a request or user
  * input: every address here turns a confirmation into information.
  */
-export function accountOwnAddresses(_account: Cat21AccountContext): string[] {
-  throw new Error('accountOwnAddresses: specified, not built');
+export function accountOwnAddresses(account: Cat21AccountContext): string[] {
+  return [account.paymentAddress, account.ordinalsAddress ?? ''].filter(
+    address => address.length > 0
+  );
 }

@@ -8,9 +8,12 @@ import {
   type DroppedSelection,
   type FundingPinContent,
   type FundingRecommendation,
+  InscribeInputError,
   KnownOrdinalWalletType,
+  type MintCoreParams,
   type MintStatus,
   type NamedCoinContent,
+  assetConsentFactsOf,
   expertRequiredCause,
   readBidCatUtxo,
   simulateCreateBid,
@@ -22,7 +25,9 @@ import { namesOnCoin } from '@app/features/cat21-confirmation/cat21-cat-unit.mod
 import type {
   FundingCosts,
   FundingPreviewState,
+  MintLanding,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
+import { accountOwnAddresses } from '@background/cat21/account-own-addresses';
 import {
   type Cat21RpcDeps,
   resolveWalletFundingTopology,
@@ -84,6 +89,8 @@ function toPreviewState(sim: {
   assetConsentRequest?: AssetConsentRequest | null;
   /** A transfer's: the inputs its request was computed for (`transferConsentKey`). */
   consentKey?: string;
+  /** A mint's: what the new cat lands on. */
+  mintLanding?: MintLanding;
   status: MintStatus;
   pick: (CoreFundingUtxo & AnnotatedFundingUtxo) | null;
   recommendation: FundingRecommendation<CoreFundingUtxo & AnnotatedFundingUtxo>;
@@ -109,6 +116,7 @@ function toPreviewState(sim: {
       costs,
       assetConsentRequest: sim.assetConsentRequest ?? null,
       consentKey: sim.consentKey,
+      mintLanding: sim.mintLanding,
     };
   }
   return {
@@ -120,6 +128,7 @@ function toPreviewState(sim: {
     costs,
     assetConsentRequest: sim.assetConsentRequest ?? null,
     consentKey: sim.consentKey,
+    mintLanding: sim.mintLanding,
   };
 }
 
@@ -182,6 +191,12 @@ export async function simulateFundingPreview(
     // read is unknown content): hold Approve like any failed preview. When the
     // cat line shows the refusal, the dialog shows that line alone.
     if (err instanceof CatUtxoRefusedError) return { status: 'error' };
+    // A mint's funding coin no confirmation lifts (an asset without a position
+    // on it, a cat on the sat the new cat goes onto): the SDK's sentence, and
+    // Approve held.
+    if (err instanceof InscribeInputError && err.code === 'funding-sat-unconfirmed') {
+      return { status: 'landing-refused', message: err.userMessage };
+    }
     throw err;
   }
 }
@@ -300,20 +315,39 @@ async function simulateFundingPreviewOrThrow(
   }
 
   const mint = classified.intent;
-  const sim = await simulateMint(
-    {
-      ...common,
-      recipientAddress: mint.recipient,
-      feeRatePerVbyte: mint.feeRate,
-      // A tip changes the coverage target and coin pick; mirror execute.
-      tip:
-        mint.tip && mint.tip.value > 0
-          ? { address: mint.tip.address, valueSats: mint.tip.value }
-          : undefined,
-    },
-    ports
-  );
+  const mintParams: MintCoreParams = {
+    ...common,
+    recipientAddress: mint.recipient,
+    feeRatePerVbyte: mint.feeRate,
+    // A tip changes the coverage target and coin pick; mirror execute.
+    tip:
+      mint.tip && mint.tip.value > 0
+        ? { address: mint.tip.address, valueSats: mint.tip.value }
+        : undefined,
+    // The account's own addresses, from its context (never the intent), as
+    // the execute passes them.
+    ownAddresses: accountOwnAddresses(ctx),
+  };
+  // The new cat lands on the funding coin's first sat. When something there
+  // leaves the wallet, the SDK refuses with the requests a person may
+  // confirm; the preview reads them and runs again under them, only to
+  // price the transaction. A refusal without a request no confirmation lifts.
+  let landingMessage: string | null = null;
+  const sim = await simulateMint(mintParams, ports).catch((err: unknown) => {
+    const facts = err instanceof InscribeInputError ? assetConsentFactsOf(err) : null;
+    if (facts == null) throw err;
+    landingMessage = facts.userMessage;
+    return simulateMint(
+      { ...mintParams, assetConsents: facts.requests.map(request => ({ token: request.token })) },
+      ports
+    );
+  });
   return toPreviewState({
+    mintLanding: {
+      info: sim.landingInfo,
+      requests: sim.assetConsentRequests,
+      message: landingMessage,
+    },
     status: sim.status,
     pick: sim.fundingUtxo,
     recommendation: sim.recommendation,

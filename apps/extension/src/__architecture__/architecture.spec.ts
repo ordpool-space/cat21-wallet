@@ -1736,7 +1736,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // that leaves open whether the transaction went out, and so does a cat
     // UTXO still being read or refused.
     expect(src).toMatch(
-      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\|\s*tipHeld \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*consentHoldsApprove\(catUnit, consentOutlook, assetConsents\);/
+      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\|\s*tipHeld \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*consentHoldsApprove\(catUnit, consentOutlook, assetConsents\) \|\|\s*landingRequestOpen;/
     );
     // The transaction may have gone out: the hold stays for this dialog, a
     // coin pick never releases it (a second transaction with other coins).
@@ -1954,7 +1954,15 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
       /service\.transfer\(action\.intent,\s*transport,\s*previewCoin,\s*confirmedConsents\)/
     );
     expect(src).toMatch(/service\.acceptBid\(action\.intent,\s*transport,\s*confirmedConsents\)/);
-    expect(src).toMatch(/service\.mint\(action\.intent,\s*transport,\s*previewCoin\)/);
+    expect(src).toMatch(
+      /service\.mint\(\s*action\.intent,\s*transport,\s*previewCoin,\s*mintLandingConsents\(mintLanding, assetConsents\)\s*\)/
+    );
+    // A mint's landing holds Approve while a request is open, and its sentence is
+    // then the only refusal shown.
+    expect(src).toContain(
+      'const landingRequestOpen = mintLandingHoldsApprove(mintLanding, assetConsents);'
+    );
+    expect(src).toContain('submitError={landingRequestOpen ? null : error}');
   });
 });
 
@@ -2890,5 +2898,40 @@ describe('apps/mobile is not released until it meets HARD RULE #2', () => {
       )
     ).toHaveLength(0);
     expect(liveYaml('  # run: pnpm build\n  run: x')).not.toMatch(/pnpm build/u);
+  });
+});
+
+describe('a mint’s own addresses come from the account, never from an intent', () => {
+  // The SDK's `ownAddresses` turns every confirmation for what lands there
+  // into information. It is the signing account's payment and ordinals
+  // addresses, read from the account context the wallet builds, and nothing a
+  // request or a person types.
+  const SERVICE = 'apps/extension/src/background/cat21/cat21-rpc.service.ts';
+  const PREVIEW = 'apps/extension/src/app/pages/cat21-confirm/simulate-funding-preview.ts';
+  const OWN = 'apps/extension/src/background/cat21/account-own-addresses.ts';
+
+  it('every ownAddresses the mint passes is accountOwnAddresses of the account context', () => {
+    const service = read(join(REPO_ROOT, SERVICE));
+    const preview = read(join(REPO_ROOT, PREVIEW));
+    expect(service.match(/ownAddresses:[^\n]*/gu)).toEqual([
+      'ownAddresses: accountOwnAddresses(accountCtx),',
+    ]);
+    expect(preview.match(/ownAddresses:[^\n]*/gu)).toEqual([
+      'ownAddresses: accountOwnAddresses(ctx),',
+    ]);
+    // Both contexts are the wallet's: the pipeline's and getAccountContext().
+    expect(service).toContain('const { mode, accountCtx } = opened;');
+    expect(preview).toContain('const ctx = deps.getAccountContext();');
+  });
+
+  it('accountOwnAddresses reads the account’s payment and ordinals addresses, and nothing else', () => {
+    const src = read(join(REPO_ROOT, OWN));
+    expect(src).toContain("return [account.paymentAddress, account.ordinalsAddress ?? ''].filter(");
+    expect(
+      src
+        .match(/account\.\w+/gu)
+        ?.slice()
+        .sort()
+    ).toEqual(['account.ordinalsAddress', 'account.paymentAddress']);
   });
 });

@@ -56,6 +56,12 @@ import {
   walletCoinLink,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 import { Cat21FundingPicker } from '@app/features/cat21-confirmation/cat21-funding-picker';
+import {
+  Cat21MintLanding,
+  mintLandingConsents,
+  mintLandingHoldsApprove,
+  mintLandingOf,
+} from '@app/features/cat21-confirmation/cat21-mint-landing';
 import { Cat21ProceedsLine } from '@app/features/cat21-confirmation/cat21-proceeds-line';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
 import { useHasActiveInMemoryWalletSecretKey } from '@app/store/in-memory-key/in-memory-key.selectors';
@@ -314,6 +320,12 @@ function Cat21ConfirmRoute() {
     assetConsentRequest && consentGiven(assetConsentRequest, assetConsents)
       ? [{ token: assetConsentRequest.token }]
       : [];
+  // What a mint's new cat lands on: information for what stays the wallet's
+  // own, a box per request for what leaves it; the same confirmations state.
+  const mintLanding = mintLandingOf(fundingState);
+  // While one of its requests is open, the landing's sentence above the boxes
+  // is the only refusal the dialog shows.
+  const landingRequestOpen = mintLandingHoldsApprove(mintLanding, assetConsents);
   // Rune etching links for the coin cards, resolved for every rune on a listed coin.
   const pickerRuneTxids = useRuneEtchingTxids(
     fundingPickerRuneNames(fundingState),
@@ -349,7 +361,12 @@ function Cat21ConfirmRoute() {
     // The declared action, exhaustively: a sixth action is a compile error here.
     switch (action.kind) {
       case 'mint':
-        return service.mint(action.intent, transport, previewCoin);
+        return service.mint(
+          action.intent,
+          transport,
+          previewCoin,
+          mintLandingConsents(mintLanding, assetConsents)
+        );
       case 'transfer':
         return service.transfer(action.intent, transport, previewCoin, confirmedConsents);
       case 'place_bid':
@@ -715,7 +732,7 @@ function Cat21ConfirmRoute() {
   }
   function pickCoin(outpoint: string) {
     if (fundingState.status === 'not-applicable' || fundingState.status === 'loading') return;
-    if (fundingState.status === 'error') return;
+    if (fundingState.status === 'error' || fundingState.status === 'landing-refused') return;
     // Only a row the picker offers as pickable is taken, not just any outpoint.
     const row = pickerModel?.rows.find(r => r.card.outpoint === outpoint);
     if (row == null || !row.pickable) return;
@@ -730,7 +747,7 @@ function Cat21ConfirmRoute() {
   }
   const catUnitView = describeCatUnit(catUnit, fundingViewContext.linkFor);
   const fundingBox =
-    shownNotice.kind === 'none' && pickerModel == null ? undefined : (
+    shownNotice.kind === 'none' && pickerModel == null && mintLanding == null ? undefined : (
       <>
         {shownNotice.kind === 'none' ? null : (
           <Cat21FundingNotice
@@ -739,6 +756,13 @@ function Cat21ConfirmRoute() {
             onChooseCoin={() => setPickerOpen(true)}
           />
         )}
+        {mintLanding ? (
+          <Cat21MintLanding
+            landing={mintLanding}
+            consents={assetConsents}
+            onChange={setAssetConsents}
+          />
+        ) : null}
         {coinListOpener(pickerModel, costLineModel != null, shownNotice) === 'own' &&
         !pickerOpen ? (
           <styled.button
@@ -793,7 +817,8 @@ function Cat21ConfirmRoute() {
     policyRefused ||
     outcomeUnknown ||
     catUnitHoldsApprove(catUnit) ||
-    consentHoldsApprove(catUnit, consentOutlook, assetConsents);
+    consentHoldsApprove(catUnit, consentOutlook, assetConsents) ||
+    landingRequestOpen;
   // The button names the action and its amount once the amount is known; an
   // accept whose coin cannot be accepted says so instead.
   const approveLabel =
@@ -809,7 +834,7 @@ function Cat21ConfirmRoute() {
       fundingNotice={fundingNotice}
       approveDisabled={approveDisabled}
       isSubmitting={isSubmitting}
-      submitError={error}
+      submitError={landingRequestOpen ? null : error}
       submitErrorTitle={errorTitle}
       // An intent over the agent bridge: the person did not click it themselves.
       requestedByAgent={transport === 'mcp-nmh'}
