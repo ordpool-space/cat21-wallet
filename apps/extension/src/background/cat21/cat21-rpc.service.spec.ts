@@ -4413,6 +4413,25 @@ describe('Cat21RpcService.mint: the person confirms what the new cat lands on', 
     expect(deps.signWithConfirmation).not.toHaveBeenCalled();
   });
 
+  it('an autonomous mint on an asset coin answers asset-spend-not-permitted first: the assets named, no landing read, nothing built or signed', async () => {
+    // The refuse policy stops an agent's mint at the funding coin's assets,
+    // before the landing on that coin's first sat is read or confirmed: the
+    // safer order. The answer names the assets through the existing facts.
+    deps = landingDeps();
+    service = new Cat21RpcService(deps);
+    const result = await service.mint(makeIntent({ mode: 'autonomous' }), 'mcp-nmh');
+    if (result.ok) throw new Error('expected the autonomous mint to be refused');
+    expect(result.value.reason).toBe('asset-spend-not-permitted');
+    expect(result.value.assetSpendNotPermitted?.coin.assets?.inscriptionIds).toEqual(
+      NAMED_DETAIL.inscriptionIds
+    );
+    expect(result.value.consentFacts).toBeUndefined();
+    // No landing step: the funding coin's content is never read.
+    expect(deps.catUtxoContent.inspectCatUtxo).not.toHaveBeenCalledWith(FUNDING_OUTPOINT);
+    expect(deps.signSilently).not.toHaveBeenCalled();
+    expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+  });
+
   it('an autonomous mint carrying confirmations is refused before anything is built', async () => {
     deps = landingDeps();
     service = new Cat21RpcService(deps);
