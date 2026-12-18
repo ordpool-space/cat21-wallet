@@ -223,7 +223,7 @@ export function consentHoldsApprove(
 ): boolean {
   if (outlook.status === 'unknown') return state.status === 'needs-consent';
   const { request } = outlook;
-  if (request == null) return false;
+  if (request == null) return state.status === 'needs-consent';
   return !consentGiven(request, consents);
 }
 
