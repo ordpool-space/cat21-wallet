@@ -33,7 +33,7 @@ import {
   tipHoldsApprove,
 } from '@app/features/cat21-confirmation/cat21-cost-line.model';
 import {
-  refusedClickMessage,
+  clickRefusalView,
   outcomeHoldsApprove,
   refusalHoldsApprove,
   refusedAllowlistAddress,
@@ -338,6 +338,19 @@ function Cat21ConfirmRoute() {
   function rescanFundingCoins() {
     void queryClient.resetQueries({ queryKey: ['cat21-funding-preview'] });
   }
+  // A click refused for its confirmation: the SDK's sentence stands above what
+  // goes along, and the requests are read again, so the boxes are the
+  // requests as they are now, unticked, with Approve held until they are.
+  const [consentRefusal, setConsentRefusal] = useState<string | null>(null);
+  function readConsentRequestsAgain() {
+    for (const queryKey of [
+      ['cat21-funding-preview'],
+      ['cat21-accept-consent-request'],
+      ['cat21-cat-unit'],
+    ]) {
+      void queryClient.resetQueries({ queryKey });
+    }
+  }
 
   async function runService(action: DeclaredCat21Intent): Promise<Cat21RpcResult> {
     const service = new Cat21RpcService(deps);
@@ -418,6 +431,7 @@ function Cat21ConfirmRoute() {
     setIsSubmitting(true);
     setError(null);
     setErrorTitle(null);
+    setConsentRefusal(null);
     void (async () => {
       const result = await runService(action);
       setIsSubmitting(false);
@@ -458,7 +472,10 @@ function Cat21ConfirmRoute() {
       // not a crash, so the Approve button stays live for a retry. A funding
       // block's copy follows its structured cause, not the SDK's wording; a
       // refusal that asks for a confirmation shows the SDK's own sentence.
-      setError(refusedClickMessage(result.value));
+      const refusal = clickRefusalView(result.value);
+      setError(refusal.error);
+      setConsentRefusal(refusal.consentRefusal);
+      if (refusal.consentRefusal) readConsentRequestsAgain();
       setErrorTitle(refusedAllowlistAddress(detail));
       setPolicyRefused(refusalHoldsApprove(reason, detail));
       if (outcomeHoldsApprove(reason)) setOutcomeUnknown(true);
@@ -791,7 +808,7 @@ function Cat21ConfirmRoute() {
     );
   // What sits on the cat's coin comes first, then the funding coin. A refused
   // cat coin funds nothing, so its sentence stands alone.
-  const fundingNotice =
+  const fundingArea =
     catUnitView == null ? (
       fundingBox
     ) : (
@@ -809,6 +826,19 @@ function Cat21ConfirmRoute() {
           }
         />
         {catUnitView.kind === 'refused' ? null : fundingBox}
+      </>
+    );
+  // The SDK's sentence of a click refused for its confirmation, above the list
+  // it asks to read again.
+  const fundingNotice =
+    consentRefusal == null ? (
+      fundingArea
+    ) : (
+      <>
+        <styled.p textStyle="body.02" overflowWrap="anywhere" data-testid="cat21-consent-refusal">
+          {consentRefusal}
+        </styled.p>
+        {fundingArea}
       </>
     );
   // A mint's tip is read in the cost line; without the line the mint waits.

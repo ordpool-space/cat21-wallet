@@ -1884,16 +1884,36 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
   it('the confirm route renders a funding-block denial from its structured cause, not the SDK wording', () => {
     // The SDK documents branching on `cause`; the text match in the copy is only
     // the fallback for a denial without it.
-    // The route hands the whole denial to `refusedClickMessage`, which passes
-    // the structured cause on (and shows the SDK's own sentence for a refusal
-    // that asks for a confirmation).
+    // The route hands the whole denial to `clickRefusalView`, which passes the
+    // structured cause on (and keeps the SDK's own sentence for a refusal that
+    // asks for a confirmation).
     const src = read(join(REPO_ROOT, ROUTE));
-    expect(src).toMatch(/setError\(refusedClickMessage\(result\.value\)\)/);
+    expect(src).toMatch(/const refusal = clickRefusalView\(result\.value\);/);
+    expect(src).toMatch(/setError\(refusal\.error\);/);
     const copy = read(
       join(EXTENSION_ROOT, 'src/app/features/cat21-confirmation/cat21-error-copy.ts')
     );
     expect(copy).toMatch(
       /humanizeCat21Error\(denial\.reason,\s*denial\.detail,\s*denial\.funding\?\.cause\)/
+    );
+  });
+
+  it('a click refused for its confirmation shows the SDK’s sentence above what goes along, and reads the requests again', () => {
+    // The sentence ("Read the list below again ...") stands above the list,
+    // and every source of the boxes is read again, so they show the requests
+    // as they are now, unticked.
+    const src = read(join(REPO_ROOT, ROUTE));
+    expect(src).toMatch(/setConsentRefusal\(refusal\.consentRefusal\);/);
+    expect(src).toMatch(/if \(refusal\.consentRefusal\) readConsentRequestsAgain\(\);/);
+    const reread =
+      /function readConsentRequestsAgain\(\) \{([\s\S]*?)\n {2}\}/.exec(src)?.[1] ?? '';
+    for (const key of ['cat21-funding-preview', 'cat21-accept-consent-request', 'cat21-cat-unit']) {
+      expect(reread).toContain(`['${key}']`);
+    }
+    expect(reread).toMatch(/resetQueries\(\{ queryKey \}\)/);
+    // The sentence comes first in the funding slot, before the list it names.
+    expect(src).toMatch(
+      /data-testid="cat21-consent-refusal"[\s\S]*?\{consentRefusal\}[\s\S]*?\{fundingArea\}/
     );
   });
 

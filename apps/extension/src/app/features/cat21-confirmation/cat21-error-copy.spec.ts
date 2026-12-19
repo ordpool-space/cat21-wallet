@@ -8,11 +8,11 @@ import {
 import { describe, expect, it } from 'vitest';
 
 import {
+  clickRefusalView,
   humanizeCat21Error,
   outcomeHoldsApprove,
   refusalHoldsApprove,
   refusedAllowlistAddress,
-  refusedClickMessage,
 } from './cat21-error-copy';
 
 describe('humanizeCat21Error', () => {
@@ -398,25 +398,28 @@ describe('a click refused for a confirmation', () => {
     return facts;
   }
 
-  it('shows the SDK’s sentence of the refusal (consentFacts), the stale one included', () => {
+  it('shows the SDK’s sentence of the refusal (consentFacts) above the list, the stale one included, and no error of its own', () => {
     const consentFacts = staleFacts();
     expect(
-      refusedClickMessage({
+      clickRefusalView({
         reason: 'intent-invariant-violated',
         detail: `asset-consent-stale: ${consentFacts.userMessage}`,
         consentFacts,
       })
-    ).toBe(
-      'What goes along with this transaction changed after you confirmed it. Read the list below again and confirm what goes along.'
-    );
+    ).toEqual({
+      error: null,
+      consentRefusal:
+        'What goes along with this transaction changed after you confirmed it. Read the list below again and confirm what goes along.',
+    });
   });
 
   it('a refusal without consentFacts keeps the humanized copy', () => {
     const detail = 'funding-pick-failed: Insufficient funds';
-    expect(refusedClickMessage({ reason: 'intent-invariant-violated', detail })).toBe(
-      humanizeCat21Error('intent-invariant-violated', detail)
-    );
-    expect(refusedClickMessage({ reason: 'intent-invariant-violated', detail })).toBe(
+    expect(clickRefusalView({ reason: 'intent-invariant-violated', detail })).toEqual({
+      error: 'Add funds to your wallet, then try again.',
+      consentRefusal: null,
+    });
+    expect(humanizeCat21Error('intent-invariant-violated', detail)).toBe(
       'Add funds to your wallet, then try again.'
     );
   });

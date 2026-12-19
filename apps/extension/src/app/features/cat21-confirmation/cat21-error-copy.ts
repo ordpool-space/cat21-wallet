@@ -143,22 +143,6 @@ export function refusedAllowlistAddress(detail: string | undefined): string | nu
  * carrying `funding-pick-failed` or `cat-not-found`), so both fields are
  * matched, most-specific first.
  */
-/**
- * The sentence for a click the service refused. A refusal that asks for a
- * confirmation carries the SDK's own sentence (`consentFacts`), the one for a
- * confirmation whose request has changed (`asset-consent-stale`) included:
- * that is shown as the SDK words it. Every other refusal is humanized.
- */
-export function refusedClickMessage(denial: {
-  reason: string;
-  detail?: string;
-  funding?: { cause?: ExpertRequiredCause };
-  consentFacts?: { userMessage: string };
-}): string {
-  if (denial.consentFacts) return denial.consentFacts.userMessage;
-  return humanizeCat21Error(denial.reason, denial.detail, denial.funding?.cause);
-}
-
 export function humanizeCat21Error(
   reason: string,
   detail?: string,
@@ -306,4 +290,25 @@ export function refusalHoldsApprove(reason: string, detail: string | undefined):
  */
 export function outcomeHoldsApprove(reason: string): boolean {
   return reason === 'result-unknown';
+}
+
+/**
+ * What the dialog shows for a click the service refused. A refusal that asks
+ * for a confirmation carries the SDK's own sentence (`consentFacts`), the one
+ * for a confirmation whose request has changed (`asset-consent-stale`)
+ * included: it stands above the list of what goes along (`consentRefusal`),
+ * and the dialog reads that list again. Every other refusal is humanized into
+ * the error under the list (`error`).
+ */
+export function clickRefusalView(denial: {
+  reason: string;
+  detail?: string;
+  funding?: { cause?: ExpertRequiredCause };
+  consentFacts?: { userMessage: string };
+}): { error: string | null; consentRefusal: string | null } {
+  if (denial.consentFacts) return { error: null, consentRefusal: denial.consentFacts.userMessage };
+  return {
+    error: humanizeCat21Error(denial.reason, denial.detail, denial.funding?.cause),
+    consentRefusal: null,
+  };
 }

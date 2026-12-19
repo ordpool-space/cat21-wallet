@@ -38,6 +38,7 @@ import {
   type MintLanding,
   describeFundingNotice,
   describeFundingPicker,
+  fundingPreviewCoin,
   isApproveBlocked,
 } from './cat21-funding-notice.model';
 import { Cat21FundingPicker } from './cat21-funding-picker';
@@ -591,6 +592,13 @@ describe('the mint’s landing in the confirm dialog', () => {
     expect(boxes()).toHaveLength(1);
     expect(boxes()[0]).toHaveProperty('checked', false);
     expect(approve().hasAttribute('disabled')).toBe(true);
+    // The preview priced the new request: the coin is resolved and no
+    // sentence of the wallet's own stands beside the SDK's.
+    expect(fundingPreviewCoin(state)).toMatchObject({ txid: FUNDING.txid, vout: FUNDING.vout });
+    expect(screen.queryByTestId('cat21-funding-notice-unavailable')).toBeNull();
+    // Ticking the box for the request as it is now releases Approve.
+    fireEvent.click(boxes()[0]);
+    expect(approve().hasAttribute('disabled')).toBe(false);
   });
 
   // A hard refusal still offers another coin: the coin list, with Approve

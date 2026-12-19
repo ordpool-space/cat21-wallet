@@ -1,7 +1,6 @@
 import { hex } from '@scure/base';
 import {
   type AnnotatedFundingUtxo,
-  type AssetConsentFacts,
   type AssetConsentRequest,
   type CandidateFeeRow,
   CatUtxoRefusedError,
@@ -11,6 +10,7 @@ import {
   type FundingRecommendation,
   KnownOrdinalWalletType,
   type MintCoreParams,
+  type MintSimulationResult,
   type MintStatus,
   type NamedCoinContent,
   assetConsentFactsOf,
@@ -335,26 +335,72 @@ async function simulateFundingPreviewOrThrow(
   // returns a refusal of that sat beside the priced coins (previewMint). A
   // refusal a person may confirm carries the requests: the preview runs again
   // under them, only to price the transaction. A refusal no confirmation
-  // lifts keeps the coins, so the dialog offers another one. When the second
-  // run refuses too (its request is not the first run's: the SDK's
-  // `asset-consent-stale`), its sentence and its requests are the ones shown.
+  // lifts keeps the coins, so the dialog offers another one.
   const first = await previewMint(mintParams, ports);
   const firstFacts = first.refusal ? assetConsentFactsOf(first.refusal) : null;
-  const preview = firstFacts
-    ? await previewMint(
-        {
-          ...mintParams,
-          assetConsents: firstFacts.requests.map(request => ({ token: request.token })),
-        },
-        ports
-      )
-    : first;
-  const refusal = preview.refusal ?? first.refusal;
-  const facts = preview.refusal ? assetConsentFactsOf(preview.refusal) : firstFacts;
-  const sim = preview.simulation;
-  const hardRefusal = facts == null && refusal ? refusal.userMessage : null;
+  if (first.refusal && !firstFacts) {
+    return mintPreviewState(first.simulation, {
+      info: first.simulation.landingInfo,
+      requests: [],
+      message: null,
+      refusal: first.refusal.userMessage,
+    });
+  }
+  if (!firstFacts) return mintPreviewState(first.simulation, landingOf(first.simulation, null));
+  // A later run refused again carries the request as it is now: the one the
+  // earlier run's confirmation was for has changed (the SDK's
+  // `asset-consent-stale`). Its sentence is shown with its request, and the
+  // preview runs once more under that request to price it. A request still
+  // changing after that gives no request to show: a failed preview.
+  let message = firstFacts.userMessage;
+  let facts = firstFacts;
+  for (let run = 0; run < MINT_PREVIEW_CONFIRMED_RUNS; run += 1) {
+    const confirmed = await previewMint(
+      { ...mintParams, assetConsents: facts.requests.map(request => ({ token: request.token })) },
+      ports
+    );
+    if (!confirmed.refusal) {
+      return mintPreviewState(confirmed.simulation, landingOf(confirmed.simulation, message));
+    }
+    const changed = assetConsentFactsOf(confirmed.refusal);
+    if (!changed) {
+      return mintPreviewState(confirmed.simulation, {
+        info: confirmed.simulation.landingInfo,
+        requests: [],
+        message: null,
+        refusal: confirmed.refusal.userMessage,
+      });
+    }
+    message = changed.userMessage;
+    facts = changed;
+  }
+  return { status: 'error' };
+}
+
+/**
+ * How often the mint preview runs again under the requests it was given, so a
+ * request that changed once (another answer between two reads) is shown as it
+ * is now; a request that keeps changing is not settled by more runs.
+ */
+const MINT_PREVIEW_CONFIRMED_RUNS = 2;
+
+/** The landing of a priced run: its information lines, its requests and the sentence asking for them. */
+function landingOf(sim: MintSimulationResult, message: string | null): MintLanding {
+  return {
+    info: sim.landingInfo,
+    requests: sim.assetConsentRequests,
+    message: sim.assetConsentRequests.length > 0 ? message : null,
+    refusal: null,
+  };
+}
+
+/** The preview state of a mint's run, with what its new cat lands on. */
+function mintPreviewState(
+  sim: MintSimulationResult,
+  mintLanding: MintLanding
+): FundingPreviewState {
   return toPreviewState({
-    mintLanding: mintLandingOfRuns(sim.landingInfo, facts, hardRefusal),
+    mintLanding,
     recommendedUsable: sim.recommendedUsable,
     status: sim.status,
     pick: sim.fundingUtxo,
@@ -369,18 +415,4 @@ async function simulateFundingPreviewOrThrow(
       catSats: null,
     },
   });
-}
-
-/**
- * The landing the dialog shows: the SDK's information lines, and either the
- * requests of the refusal a confirmation lifts with its sentence, or the
- * sentence of a refusal none lifts (no box), or nothing more.
- */
-function mintLandingOfRuns(
-  info: string[],
-  facts: AssetConsentFacts | null,
-  hardRefusal: string | null
-): MintLanding {
-  if (facts) return { info, requests: facts.requests, message: facts.userMessage, refusal: null };
-  return { info, requests: [], message: null, refusal: hardRefusal };
 }
