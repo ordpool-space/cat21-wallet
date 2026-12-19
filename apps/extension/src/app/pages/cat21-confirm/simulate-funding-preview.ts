@@ -352,6 +352,7 @@ async function simulateFundingPreviewOrThrow(
       info: sim.landingInfo,
       requests: sim.assetConsentRequests,
       message: landingMessage,
+      refusal: null,
     },
     status: sim.status,
     pick: sim.fundingUtxo,

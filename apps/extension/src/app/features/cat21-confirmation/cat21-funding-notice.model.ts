@@ -75,6 +75,12 @@ export interface MintLanding {
   requests: AssetConsentRequest[];
   /** The refusal's sentence shown with the boxes (`funding-sat-unconfirmed`); null with no request. */
   message: string | null;
+  /**
+   * A refusal no confirmation lifts (a cat on that sat, an asset without a
+   * position): the SDK's sentence; Approve held, the coin list offered. Null
+   * otherwise.
+   */
+  refusal: string | null;
 }
 
 /**

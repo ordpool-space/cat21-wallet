@@ -385,13 +385,11 @@ describe('the mint’s landing in the confirm dialog', () => {
     expect(approve().hasAttribute('disabled')).toBe(true);
   });
 
-  // A hard refusal still offers another coin: the coin list, or "Choose
-  // another coin" back to it, with Approve held. The pinned SDK's
-  // simulateMint throws this refusal with only { role, outpoint } in its
-  // details, so the dialog has no candidates to list; these cases need the
-  // candidates and rows on every funding refusal.
+  // A hard refusal still offers another coin: the coin list, with Approve
+  // held. The SDK's previewMint returns the refusal beside a simulation that
+  // keeps the recommendation and the rows (MintLanding.refusal).
   it.todo(
-    'a hard refusal shows the coin list (or "Choose another coin"), Approve held; removing the list or the action turns it red'
+    'a hard refusal shows its sentence in the "Can’t fund this action" box, Approve held, and the coin list open'
   );
   it.todo(
     'picking a clean coin after a hard refusal releases the normal flow: no refusal, Approve live'
