@@ -27,7 +27,7 @@ jobs:
 
       - name: deploy-web-app
         working-directory: apps/web
-        # HACK -- Cat21 (audit C1): this env carries no Sentry, Mixpanel or LaunchDarkly value; this fork ships zero telemetry (PRIVACY-POLICY.md).
+        # HACK -- Cat21 (audit C1): this env carries no Sentry, Mixpanel or LaunchDarkly value; apps/web is not shipped, and its build gets none of them.
         env:
           CLOUDFLARE_ENV: production
           LEATHER_TARGET: production
