@@ -28,6 +28,7 @@ jobs:
       - name: deploy-web-app
         working-directory: apps/web
         # HACK -- Cat21 (audit C1): this env carries no Sentry, Mixpanel or LaunchDarkly value; apps/web is not shipped, and its build gets none of them.
+        # HACK -- Cat21 (audit C1): a web or mobile build ships only once its telemetry is in the extension's state: Sentry, Mixpanel and LaunchDarkly replaced by stubs (apps/extension/src/shared/telemetry-stubs/), no DSN, token or client key in its code, env or workflow.
         env:
           CLOUDFLARE_ENV: production
           LEATHER_TARGET: production
