@@ -93,9 +93,9 @@ function plainAnswer(address: string, ranges: [number, number][]): OutputAnswers
 
 /**
  * `/output` answers of both indexes for one coin, as the real scan
- * (`classifyOutpointAt`) reads them over `ordOutputFetch`. The ranges are a
- * few sats wide and hold no rare sat but the ones named, the palindromes the
- * mainnet scan always counts included.
+ * (`classifyOutpointAt`) reads them over `ordOutputFetch`. The ranges hold no
+ * rare sat but the ones named, the palindromes the mainnet scan always counts
+ * included.
  *
  * - `inscribedWithoutRuneIndex`: the full ord names an inscription but sends
  *   `runes: null` (an ord without a rune index), so the rest of the coin is
