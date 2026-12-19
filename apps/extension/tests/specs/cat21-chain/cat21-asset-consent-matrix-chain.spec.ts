@@ -1,5 +1,14 @@
 import { type BrowserContext, type Page, expect } from '@playwright/test';
-import { getStockOrdOutput } from 'ordpool-sdk/e2e';
+import { Network, inspectCatUtxoViaOrd, runeLine } from 'ordpool-sdk/core';
+import {
+  ORD_STOCK_URL,
+  ORD_URL,
+  type SeededCatCoin,
+  getStockOrdOutput,
+  seedCatCoin,
+  waitForCat21OrdSatpoint,
+  waitForOrdStockSatpoint,
+} from 'ordpool-sdk/e2e';
 
 import { test } from '../../fixtures/fixtures';
 import {
@@ -41,10 +50,10 @@ import {
  * harness's own navigation; the business path starts at one load of the home
  * screen.
  *
- * The extra is a second cat on another sat of the coin (`twoCatsOnTwoSats`):
- * the regtest seeds for an ord inscription or a rune on a cat coin are not in
- * the SDK yet. The inscription and rune variants of rows 1 and 2 are marked
- * fixme below until they are.
+ * The extra is a second cat on another sat of the coin (`twoCatsOnTwoSats`),
+ * an ord inscription on another sat, or a rune balance on the coin; the last
+ * two come from the SDK's seed (`seedCatCoin` with its extras), which checks
+ * each asset against its index before the test starts.
  *
  * After the broadcast both indexes are read back: cat21-ord for each cat
  * (satpoint, address, the coin's value), and the full ord for the coin it
@@ -146,7 +155,7 @@ type ExtrasCoin = Awaited<ReturnType<typeof extrasCoin>>;
 async function sendFromMyCats(
   page: Page,
   extensionId: string,
-  coin: ExtrasCoin,
+  coin: { cat: { id: string; number: number } },
   recipient: string
 ) {
   await page.goto(`chrome-extension://${extensionId}/index.html`);
@@ -207,6 +216,74 @@ async function expectCoinMovedWhole(transferTxid: string, coin: ExtrasCoin, owne
       address: owner,
       value: coin.value,
     });
+  }
+}
+
+/** A cat coin from the SDK's seed: the cat on its first sat, and the extra asked for. */
+async function seededCoin(
+  ordinalsAddress: string,
+  extra: 'inscription' | 'rune'
+): Promise<SeededCatCoin> {
+  // An inscription at offset 1000 of a 2000-sat coin: away from the cat's sat,
+  // above the dust floor (the seed's bound).
+  if (extra === 'inscription') {
+    return seedCatCoin({ ordinalsAddress, valueSats: 2_000, extras: { inscriptionAt: 1_000 } });
+  }
+  return seedCatCoin({ ordinalsAddress, extras: { rune: true } });
+}
+
+/** The send form's view of a seeded coin: the cat's mint txid and its number. */
+function sendable(coin: SeededCatCoin) {
+  return { cat: { id: coin.txid, number: coin.cat.catNumber } };
+}
+
+/**
+ * The SDK's statement items for what leaves with the coin besides the cat,
+ * read through the SDK's own reader on the live regtest indexes: each ord
+ * inscription by its full id, each rune by its line.
+ */
+async function leavingItemsOf(coin: SeededCatCoin): Promise<string[]> {
+  const content = await inspectCatUtxoViaOrd(`${coin.txid}:${coin.vout}`, {
+    ordApiUrl: ORD_STOCK_URL,
+    cat21OrdApiUrl: ORD_URL,
+    // The rune lines and inscription ids do not depend on rare sats.
+    contentScan: { network: Network.Regtest, rarePalindromes: 'off' },
+  });
+  return [
+    ...coin.inscriptions.map(i => `Inscription ${i.id}`),
+    ...content.runeNames.map(name => runeLine(name, content.runeBalances)),
+  ];
+}
+
+/**
+ * Both indexes, after the transfer is mined: the cat on output 0's first sat,
+ * each inscription at its own offset, the rune on the output, all at `owner`,
+ * with the incoming coin's value.
+ */
+async function expectSeededCoinMovedWhole(
+  transferTxid: string,
+  coin: SeededCatCoin,
+  owner: string
+) {
+  const before = await getStockOrdOutput(`${coin.txid}:${coin.vout}`);
+  mine(1);
+  await waitElectrsSynced();
+  await waitOrdStockIndexed(transferTxid, 0);
+  const cat = await waitForCat21OrdSatpoint(coin.cat.id, `${transferTxid}:0:0`);
+  expect(cat.address).toBe(owner);
+  const output = await getStockOrdOutput(`${transferTxid}:0`);
+  expect(output.address).toBe(owner);
+  expect(output.value).toBe(coin.value);
+  expect(satAtOffset(output.sat_ranges, 0)).toBe(coin.cat.sat);
+  for (const inscription of coin.inscriptions) {
+    const offset = offsetOf(inscription.satpoint);
+    const moved = await waitForOrdStockSatpoint(inscription.id, `${transferTxid}:0:${offset}`);
+    expect(moved.address).toBe(owner);
+    expect(moved.sat).toBe(inscription.sat);
+  }
+  if (coin.runeName !== null) {
+    expect(Object.keys(output.runes ?? {})).toEqual([coin.runeName]);
+    expect(output.runes?.[coin.runeName]).toEqual(before.runes?.[coin.runeName]);
   }
 }
 
@@ -316,22 +393,82 @@ test.describe('the asset-safety matrix, the wallet’s rows (regtest chain truth
     expectNothingBroadcast(broadcasts);
   });
 
-  test.fixme(
-    'row 1: the extra is an ord inscription on another sat of the cat coin (needs the SDK seed)',
-    () => undefined
-  );
-  test.fixme(
-    'row 1: the extra is a rune balance on the cat coin (needs the SDK seed)',
-    () => undefined
-  );
-  test.fixme(
-    'row 2: the extra is an ord inscription on another sat of the cat coin (needs the SDK seed)',
-    () => undefined
-  );
-  test.fixme(
-    'row 2: the extra is a rune balance on the cat coin (needs the SDK seed)',
-    () => undefined
-  );
+  for (const extra of ['inscription', 'rune'] as const) {
+    const what =
+      extra === 'inscription'
+        ? 'an ord inscription on another sat of the cat coin'
+        : 'a rune balance on the cat coin';
+
+    test(`row 1: the extra is ${what}: sent to a foreign address, it asks for the tick first, and the recipient holds everything`, async ({
+      context,
+      page,
+      extensionId,
+      onboardingPage,
+    }) => {
+      const { broadcasts, paymentAddress, ordinalsAddress } = await signedInOnRegtest(
+        context,
+        page,
+        extensionId,
+        () => onboardingPage.signInWithTestAccount(extensionId)
+      );
+      fundAddress(paymentAddress, 0.001);
+      const coin = await seededCoin(ordinalsAddress, extra);
+      const items = await leavingItemsOf(coin);
+      expect(items).toHaveLength(1);
+      const recipient = newRegtestAddress('bech32m');
+
+      await sendFromMyCats(page, extensionId, sendable(coin), recipient);
+
+      // The text: the SDK's statement names the extra and the recipient in full.
+      await expect(page.getByTestId('cat21-asset-consent-statement')).toHaveText(
+        items.map(item => `I know that ${item} goes to the recipient (${recipient}).`)
+      );
+      // The gate: one unticked box, Approve held until it is ticked.
+      const box = page.getByTestId('cat21-asset-consent-checkbox');
+      await expect(box).toHaveCount(1);
+      await expect(box).not.toBeChecked();
+      await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
+      expectNothingBroadcast(broadcasts);
+
+      await box.check();
+      await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
+      const transferTxid = await approveUntilBroadcast(page, broadcasts);
+
+      await expectSeededCoinMovedWhole(transferTxid, coin, recipient);
+    });
+
+    test(`row 2: the extra is ${what}: sent to the wallet’s own ordinals address, it needs no tick, and everything stays there`, async ({
+      context,
+      page,
+      extensionId,
+      onboardingPage,
+    }) => {
+      const { broadcasts, paymentAddress, ordinalsAddress } = await signedInOnRegtest(
+        context,
+        page,
+        extensionId,
+        () => onboardingPage.signInWithTestAccount(extensionId)
+      );
+      fundAddress(paymentAddress, 0.001);
+      const coin = await seededCoin(ordinalsAddress, extra);
+
+      await sendFromMyCats(page, extensionId, sendable(coin), ordinalsAddress);
+
+      // The text: the coin's notice names the cat and what the coin carries besides it.
+      const notice = page.getByTestId('cat21-cat-unit-confirm');
+      await expect(notice).toContainText(`Cat #${coin.cat.catNumber}`);
+      for (const inscription of coin.inscriptions) {
+        await expect(notice).toContainText(inscription.id);
+      }
+      if (coin.runeName !== null) await expect(notice).toContainText(coin.runeName);
+      // The gate: nothing leaves the wallet, so no box and Approve is live.
+      await expect(page.getByTestId('cat21-asset-consent-checkbox')).toHaveCount(0);
+      await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
+      const transferTxid = await approveUntilBroadcast(page, broadcasts);
+
+      await expectSeededCoinMovedWhole(transferTxid, coin, ordinalsAddress);
+    });
+  }
 });
 
 /** The cat ids a `catUtxoRefused` answer names among its assets. */
