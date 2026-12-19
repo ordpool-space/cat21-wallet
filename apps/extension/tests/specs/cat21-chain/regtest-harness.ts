@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import {
   type ClassifyOutpointOptions,
   Network,
+  type RareSatOnCoin,
   cat21OrdKeyOfCat,
   catIdOfCat21OrdKey,
   classifyOutpoint,
@@ -659,6 +660,21 @@ export async function waitOutpointClassifiedClean(
     }
     await sleep(400);
   }
+}
+
+/**
+ * The rare sat `outpoint` opens on (offset 0), as the indexes report it, or null
+ * when that sat is plain. A seeded regtest coin often opens on a block's first
+ * sat, which ord reads as `uncommon`; a spec builds its expectation from this
+ * answer, never from a block number it assumes.
+ */
+export async function landingRareSatOf(outpoint: string): Promise<RareSatOnCoin | null> {
+  const c = await classifyOutpoint(outpoint, {
+    ordApiUrl: ORD_STOCK_BASE,
+    cat21OrdApiUrl: CAT21_ORD_BASE,
+    contentScan: regtestScan,
+  });
+  return c.rareSats.find(r => r.offset === 0) ?? null;
 }
 
 /**

@@ -4,7 +4,7 @@ import { wordlist } from '@scure/bip39/wordlists/english';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LEDGER_LABELS } from 'ordpool-sdk/core';
+import { LEDGER_LABELS, rareSatInSentence } from 'ordpool-sdk/core';
 import { seedDirtyCoin } from 'ordpool-sdk/e2e';
 
 import { test } from '../../fixtures/fixtures';
@@ -12,6 +12,7 @@ import { expectCostLine } from './cost-line-expect';
 import {
   fundCleanCoin,
   installRegtestRoutes,
+  landingRareSatOf,
   mine,
   newCapture,
   readReceiveAddress,
@@ -29,8 +30,11 @@ const here = path.dirname(fileURLToPath(import.meta.url));
  * Captures the manual mint funding preview's three states at 390px against real
  * regtest data (production `useCat21FundingPreview` -> `simulateMint`):
  *   1. SAFE (`ready`): clean coin, no notice, Approve live.
- *   2. NOTICE (`asset-notice`): sole covering coin is a RARE SAT, named, Approve
- *      live. A rare sat is not cat-protected, so it reaches the preview. A
+ *   2. RARE SAT (`asset-notice`): sole covering coin opens on a RARE SAT, the
+ *      sat the new cat goes onto. The cat goes to the wallet's own ordinals
+ *      address, so the rare sat stays the wallet's own: the SDK tells it in the
+ *      landing's information line, the funding notice leaves it out, and
+ *      Approve stays live. A
  *      one-address block cannot arise on this separate-address wallet; the
  *      blocks that can (a coin whose scan failed,
  *      or whose assets the scan did not name) are pinned at the wallet <-> SDK
@@ -39,7 +43,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
  *      first sat, where the new cat lands, and the cat goes to the wallet's own
  *      ordinals address: the inscription stays the wallet's own, so the SDK
  *      tells it in the landing's information line (its id shortened in the
- *      middle), the funding notice does not name it, and Approve stays live.
+ *      middle, together with the rare sat that sat is, if any), the funding
+ *      notice names neither, and Approve stays live.
  *      `seedDirtyCoin` seeds it through an ord wallet of its own (a name unique
  *      to the call), so it draws on no other spec's coins.
  *   3. INSUFFICIENT: no covering coin, add-funds notice, Approve live.
@@ -115,7 +120,7 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
     await page.screenshot({ path: path.join(OUT_DIR, 'mint-kosten-details-390.png') });
   });
 
-  test('NOTICE: the only covering coin carries a rare sat — named, Approve live', async ({
+  test('RARE SAT: the only covering coin opens on a rare sat, the sat the new cat goes onto: told in the landing information, not in the notice, Approve live', async ({
     context,
     page,
     extensionId,
@@ -144,13 +149,25 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
     await waitOutputIndexed(dirty.txid, dirty.vout);
     await waitOutpointClassifiedDirty(dirty.outpoint);
 
+    // The rare sat the coin opens on, as the index reports it: the seeded coin
+    // descends from a coinbase, so its first sat is a block's first sat.
+    const rare = await landingRareSatOf(dirty.outpoint);
+    if (rare == null) throw new Error(`${dirty.outpoint} opens on no rare sat`);
+
     await openMintDialog(page, extensionId, recipient);
 
-    const notice = page.getByTestId('cat21-funding-notice');
-    await notice.waitFor({ state: 'visible', timeout: 30_000 });
-    // The rare sat is NAMED (an asset row is present), not merely counted.
-    await expect(page.getByTestId('cat21-funding-notice-asset').first()).toBeVisible();
-    // A separate-payment-address wallet proceeds: Approve stays live.
+    // The justification: the SDK's information line for a rare sat on the
+    // landing sat, word for word, built here from the index's answer.
+    await expect(page.getByTestId('cat21-mint-landing-info-line')).toHaveText([
+      `The new cat is minted on ${rareSatInSentence(rare)}. The rare sat is not lost: it stays yours and now carries the new cat.`,
+    ]);
+    // The rare sat is all the coin carries, and the information line tells it:
+    // the funding notice is not shown, so no row names the rare sat.
+    await expect(page.getByTestId('cat21-funding-notice')).toHaveCount(0);
+    await expect(
+      page.getByTestId('cat21-funding-notice-asset').filter({ hasText: `block\u00A0${rare.block}` })
+    ).toHaveCount(0);
+    // The gate: information never holds Approve.
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
     await page.screenshot({ path: path.join(OUT_DIR, 'mint-notice-popup-390.png') });
   });
@@ -184,6 +201,8 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
     await waitElectrsSynced();
     await waitOutputIndexed(dirty.txid, dirty.vout);
     await waitOutpointClassifiedDirty(dirty.outpoint);
+    // The rare sat the coin opens on, if any, as the index reports it.
+    const rare = await landingRareSatOf(dirty.outpoint);
 
     await openMintDialog(page, extensionId, recipient);
 
@@ -195,7 +214,9 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
     const shortId = `${dirty.assetId.slice(0, 8)}…${dirty.assetId.slice(-8)}`;
     const info = page.getByTestId('cat21-mint-landing-info-line');
     await expect(info).toHaveText([
-      `The new cat is minted on the sat of Inscription ${shortId}. It is not lost: it stays yours and now also carries the new cat.`,
+      rare
+        ? `The new cat is minted on the sat of Inscription ${shortId}, which is also ${rareSatInSentence(rare)}. Neither is lost: both stay yours, and the sat now also carries the new cat.`
+        : `The new cat is minted on the sat of Inscription ${shortId}. It is not lost: it stays yours and now also carries the new cat.`,
     ]);
     // The line is plain text: it carries no element of its own for the id and no
     // `title` with the full id, so the identifier face is not asserted here.
@@ -207,6 +228,16 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
     await expect(
       page.locator(`[data-testid="cat21-funding-notice"] [title="${dirty.assetId}"]`)
     ).toHaveCount(0);
+    // Nor does any row name the rare sat; with both told in the information
+    // line, the coin carries nothing else, so the notice is not shown at all.
+    if (rare) {
+      await expect(
+        page
+          .getByTestId('cat21-funding-notice-asset')
+          .filter({ hasText: `block\u00A0${rare.block}` })
+      ).toHaveCount(0);
+    }
+    await expect(page.getByTestId('cat21-funding-notice')).toHaveCount(0);
     // The gate: information never holds Approve.
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
     await page.screenshot({ path: path.join(OUT_DIR, 'mint-notice-inscription-popup-390.png') });

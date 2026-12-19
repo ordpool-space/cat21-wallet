@@ -21,6 +21,7 @@ import {
   expertRequiredListLine,
   fundingNoticeView,
   namesAssets,
+  previewFailure,
 } from 'ordpool-sdk/core';
 
 /**
@@ -242,11 +243,13 @@ export function assetNoticeChrome(model: { kind: 'assets' | 'assets-blocked' }):
 
 const INSUFFICIENT_REASON =
   'Not enough spendable Bitcoin to cover this action’s postage and network fee. Add funds to the payment address and try again.';
-// A preview that failed without a refusal of the SDK's: the wallet does not
-// know the cause, so the sentence names none. A refusal the SDK words (a
-// changed request, a sat that could not be read) shows the SDK's sentence.
-const SCAN_FAILED_REASON =
-  'A funding coin could not be content-checked, so it is not safe to spend automatically. Try again in a moment.';
+/**
+ * A preview that could not be prepared, in the SDK's words (`preview-failed`):
+ * it names no cause, as the wallet does not know one.
+ */
+function previewFailedReason(): string {
+  return previewFailure('preview could not be prepared').userMessage;
+}
 
 /** Head…tail so a 64-hex id fits one popup line while staying recognisable. */
 export function truncateMiddle(value: string, head = 8, tail = 8): string {
@@ -263,7 +266,7 @@ export function txidOfInscriptionId(inscriptionId: string): string {
 export function describeFundingNotice(state: FundingPreviewState): FundingNoticeModel {
   if (state.status === 'not-applicable') return { kind: 'none' };
   if (state.status === 'loading') return { kind: 'checking' };
-  if (state.status === 'error') return { kind: 'unavailable', reason: SCAN_FAILED_REASON };
+  if (state.status === 'error') return { kind: 'unavailable', reason: previewFailedReason() };
   // A mint's landing no confirmation lifts: the SDK's sentence, Approve held;
   // the coin list stays (`describeFundingPicker` opens it).
   if (state.mintLanding?.refusal) return { kind: 'unavailable', reason: state.mintLanding.refusal };
@@ -273,15 +276,18 @@ export function describeFundingNotice(state: FundingPreviewState): FundingNotice
     // The SDK's cause, not a guess from the bucket: a named-asset block names
     // each asset in the box. Unnamed assets or a failed scan leave the words to
     // the opened coin list, and the gate is held on exactly the line the list
-    // shows (`pickerListLine`), so Approve is never held without it. No line,
-    // or no coin to list, fails closed to the scan-failure reason.
+    // shows (`pickerListLine`), so Approve is never held without it. Without
+    // such a line, the box is the SDK's notice for the recommended coin
+    // (`fundingNoticeView`: could not be checked, could not be named).
     if (state.cause === 'named-assets' && state.assets) {
       return { kind: 'assets-blocked', pick: { bucket: 'assets', assets: state.assets } };
     }
     if (state.picker.candidates.length > 0 && pickerListLine(state.picker, null) != null) {
       return { kind: 'pick-required' };
     }
-    return { kind: 'unavailable', reason: SCAN_FAILED_REASON };
+    const blocked = blockedCoinOf(state.picker.recommended, state.cause, state.assets);
+    if (blocked) return { kind: 'assets-blocked', pick: blocked };
+    return { kind: 'unavailable', reason: previewFailedReason() };
   }
   if (state.status === 'scanning') return { kind: 'checking' };
   if (state.status === 'asset-notice') {
@@ -289,7 +295,7 @@ export function describeFundingNotice(state: FundingPreviewState): FundingNotice
     // whose content is unknown gets the SDK's "could not be checked" box.
     const pick = state.fundingUtxo;
     if (pick?.bucket == null || pick.bucket === 'clean') {
-      return { kind: 'unavailable', reason: SCAN_FAILED_REASON };
+      return { kind: 'unavailable', reason: previewFailedReason() };
     }
     // The resolved coin as the SDK returns it, `landingCovered` included: the
     // notice leaves out what the landing info already tells, and says nothing
@@ -302,12 +308,32 @@ export function describeFundingNotice(state: FundingPreviewState): FundingNotice
 }
 
 /**
- * A status this model does not know (a later SDK may add one) fails closed: the
- * CTA is held. The `never` parameter makes an unhandled status a compile error
- * at the call site first; the runtime answer covers a value that bypassed types.
+ * The coin an expert-required stop is about, for the SDK's notice: the
+ * recommended coin as the SDK annotates it, or, without one, the coin the
+ * SDK's cause describes (`unknown-content`: its contents could not be
+ * checked; `unnamed-assets`: it carries assets that could not be named).
+ * Null when the SDK names no cause.
+ */
+function blockedCoinOf(
+  recommended: FundingCandidate | null,
+  cause: ExpertRequiredCause | null,
+  assets: UtxoAssetDetail | null
+): NoticeCoin | null {
+  if (recommended && recommended.bucket !== 'clean') {
+    return { bucket: recommended.bucket, assets: recommended.assets };
+  }
+  if (cause === 'unknown-content') return { bucket: 'failed' };
+  if (cause === 'unnamed-assets') return { bucket: 'assets', assets: assets ?? undefined };
+  return null;
+}
+
+/**
+ * The SDK's `FUNDING_STATUSES` are all handled above; the `never` parameter
+ * makes a status outside them a compile error. A value that bypassed the
+ * types holds the CTA with the SDK's preview-failed sentence.
  */
 function failClosedOnUnknownStatus(_status: never): FundingNoticeModel {
-  return { kind: 'unavailable', reason: SCAN_FAILED_REASON };
+  return { kind: 'unavailable', reason: previewFailedReason() };
 }
 
 /**

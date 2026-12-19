@@ -6,6 +6,7 @@ import {
   KnownOrdinalWalletType,
   Network,
   buildCat21BidPsbt,
+  catIdOfCat21OrdKey,
   formatRunePile,
 } from 'ordpool-sdk/core';
 import {
@@ -417,8 +418,42 @@ test.describe('the asset-safety matrix, rows 3 and 4: the wallet accepts a bid a
     expect(await sellerUtxos(paymentAddress, ordinalsAddress)).toEqual(utxosBefore);
   });
 
-  test.fixme(
-    'row 4b: the seller’s cat sits away from the coin’s first sat: the SDK’s sentence, no box, Approve held, nothing broadcast, the coin unspent',
-    () => undefined
-  );
+  test('row 4b: the seller’s cat sits away from the coin’s first sat: the SDK’s sentence, no box, Approve held, nothing broadcast, the coin unspent', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    const { broadcasts, paymentAddress, ordinalsAddress } = await sellerOnRegtest(
+      context,
+      page,
+      extensionId,
+      () => onboardingPage.signInWithTestAccount(extensionId)
+    );
+    // The cat sits 700 sats into the coin; the coin is the move's output, and
+    // the cat keeps the id of its mint.
+    const coin = await seedCatCoin({
+      ordinalsAddress,
+      valueSats: 3_000,
+      extras: { catOffset: 700 },
+    });
+    const before = await getStockOrdOutput(`${coin.txid}:${coin.vout}`);
+    const { bidPsbt } = await buyerBid(
+      { txid: coin.txid, vout: coin.vout, value: coin.value, scriptPubKey: before.script_pubkey },
+      paymentAddress
+    );
+
+    const popup = await openAccept(context, page, extensionId, 'e2e-matrix-row-4b', {
+      bidPsbt,
+      catId: catIdOfCat21OrdKey(coin.cat.id),
+      seller: { txid: coin.txid, vout: coin.vout },
+    });
+
+    await expectRefusedAccept(
+      popup,
+      `Cat #${coin.cat.catNumber} does not sit on the first sat of this coin. A coin like this cannot be traded for now.`
+    );
+    expectNothingBroadcast(broadcasts);
+    await expectUnspent(ordinalsAddress, coin);
+  });
 });

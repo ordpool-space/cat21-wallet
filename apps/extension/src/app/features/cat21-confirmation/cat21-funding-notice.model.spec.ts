@@ -77,6 +77,10 @@ function withRuneEtching(runeName: string, etchingTxid: string): FundingViewCont
 
 const INSCRIPTION_ID = `${'ab'.repeat(32)}i0`;
 
+/** The SDK's sentence for a preview that could not be prepared (`preview-failed`). */
+const PREVIEW_FAILED =
+  'This could not be prepared right now, so nothing is spent. Try again in a moment.';
+
 /** A preview whose picker has nothing to list: the notice tests do not read it. */
 const NO_PICKER: FundingPickerSource = {
   candidates: [],
@@ -153,7 +157,7 @@ describe('describeFundingNotice', () => {
     expect(isApproveBlocked(model)).toBe(true);
   });
 
-  it('HOLDS the CTA on expert-required (a scan miss, contents unknown)', () => {
+  it('HOLDS the CTA on expert-required with no cause and no coin: the SDK’s preview-failed sentence', () => {
     const model = describeFundingNotice({
       status: 'expert-required',
       assets: null,
@@ -162,8 +166,7 @@ describe('describeFundingNotice', () => {
       picker: NO_PICKER,
       costs: NO_COSTS,
     });
-    expect(model.kind).toBe('unavailable');
-    if (model.kind === 'unavailable') expect(model.reason).toMatch(/content-checked/u);
+    expect(model).toEqual({ kind: 'unavailable', reason: PREVIEW_FAILED });
     expect(isApproveBlocked(model)).toBe(true);
   });
 
@@ -245,12 +248,16 @@ describe('describeFundingNotice', () => {
   });
 
   it.each(['unknown-content', 'unnamed-assets'] as const)(
-    'expert-required, %s, with no coin to list: fails closed to the scan-failure box, CTA HELD',
+    'expert-required, %s, with no coin to list: the SDK’s notice for that cause, CTA HELD',
     cause => {
       const model = describeFundingNotice(expertRequired(cause));
-      expect(model.kind).toBe('unavailable');
-      if (model.kind === 'unavailable')
-        expect(model.reason).toMatch(/could not be content-checked/u);
+      if (model.kind !== 'assets-blocked')
+        throw new Error(`expected assets-blocked, got ${model.kind}`);
+      expect(fundingNoticeText(model, MAINNET)?.heading).toBe(
+        cause === 'unknown-content'
+          ? 'This payment uses a coin whose contents could not be checked'
+          : 'This payment uses a coin with assets that could not be named'
+      );
       expect(isApproveBlocked(model)).toBe(true);
     }
   );
@@ -321,10 +328,9 @@ describe('describeFundingNotice', () => {
     expect(isApproveBlocked(describeFundingNotice(expertRequired(null)))).toBe(true);
   });
 
-  it('expert-required, cause null: fails closed to the scan-failed reason', () => {
+  it('expert-required, cause null: the SDK’s preview-failed sentence', () => {
     const model = describeFundingNotice(expertRequired(null));
-    expect(model.kind).toBe('unavailable');
-    if (model.kind === 'unavailable') expect(model.reason).toMatch(/could not be content-checked/u);
+    expect(model).toEqual({ kind: 'unavailable', reason: PREVIEW_FAILED });
   });
 
   it('scanning: shows the checking line and HOLDS the CTA (never an empty asset notice)', () => {
@@ -1070,17 +1076,15 @@ describe('coinListOpener: the coin list stays reachable', () => {
   });
 });
 
-describe('the scan-failure sentence', () => {
+describe('the failed-preview sentence', () => {
   function scanFailureReason(): string {
     const model = describeFundingNotice({ status: 'error' });
     if (model.kind !== 'unavailable') throw new Error(`expected unavailable, got ${model.kind}`);
     return model.reason;
   }
 
-  it('reads exactly "A funding coin could not be content-checked, so it is not safe to spend automatically. Try again in a moment."', () => {
-    expect(scanFailureReason()).toBe(
-      'A funding coin could not be content-checked, so it is not safe to spend automatically. Try again in a moment.'
-    );
+  it('reads exactly the SDK’s preview-failed sentence', () => {
+    expect(scanFailureReason()).toBe(PREVIEW_FAILED);
   });
 
   // A failed preview has more than one cause, so the sentence names none.
@@ -1207,9 +1211,33 @@ describe('the landing check in the coin list and the notice', () => {
 });
 
 describe('a preview the SDK words', () => {
-  it.todo('a failed preview shows the SDK’s preview-failed sentence, Approve held');
-  it.todo(
-    'expert-required with nothing to list shows the SDK’s notice for the recommended coin (unknown-content, unnamed-assets), Approve held'
-  );
-  it.todo('no sentence of the wallet’s own is left in the notice model');
+  it('a failed preview shows the SDK’s preview-failed sentence, Approve held', () => {
+    const model = describeFundingNotice({ status: 'error' });
+    expect(model).toEqual({ kind: 'unavailable', reason: PREVIEW_FAILED });
+    expect(isApproveBlocked(model)).toBe(true);
+  });
+
+  it('expert-required with nothing to list shows the SDK’s notice for the recommended coin, Approve held', () => {
+    const failed: FundingCandidate = {
+      txid: '7'.repeat(64),
+      vout: 0,
+      value: 30_000,
+      bucket: 'failed',
+    };
+    const model = describeFundingNotice({
+      status: 'expert-required',
+      assets: null,
+      fundingUtxo: null,
+      cause: 'unknown-content',
+      picker: { ...NO_PICKER, candidates: [], recommended: failed },
+      costs: NO_COSTS,
+    });
+    if (model.kind !== 'assets-blocked')
+      throw new Error(`expected assets-blocked, got ${model.kind}`);
+    expect(model.pick).toEqual({ bucket: 'failed', assets: undefined });
+    expect(fundingNoticeText(model, MAINNET)?.heading).toBe(
+      'This payment uses a coin whose contents could not be checked'
+    );
+    expect(isApproveBlocked(model)).toBe(true);
+  });
 });

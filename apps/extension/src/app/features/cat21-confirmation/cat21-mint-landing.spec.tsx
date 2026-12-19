@@ -780,11 +780,122 @@ describe('the mint’s landing on the SDK’s refusal codes', () => {
 });
 
 describe('a rare sat on the landing sat', () => {
-  it.todo('alone: one information line, the rare sat left out of the notice, Approve live');
-  it.todo('with an inscription: one shared information line, neither in the notice');
-  it.todo('to someone else: the statement names the rare sat and the recipient in full, a box');
-  it.todo('a rare sat away from the landing sat stays in the notice');
-  it.todo(
-    'an inscription the index cannot find: the SDK’s funding-inscription-not-found sentence, no box, Approve held'
-  );
+  /** An inscription on a coin of its own, so the sentences shorten it to dddddddd…ddddddi0. */
+  const DD_INSCRIPTION = normalizeInscriptionId(`${'dd'.repeat(32)}i0`);
+
+  /** The scan's answer: the uncommon sat from block 9 at `offset`, and the inscriptions named. */
+  function rareAt(offset: number, inscriptionIds: string[] = []): UtxoClassification {
+    return {
+      verdict: 'has-assets',
+      assets: {
+        inscriptionIds,
+        runeNames: [],
+        catIds: [],
+        cats: [],
+        catSat: null,
+        rareSat: { sat: '450000000', block: 9, rarity: 'uncommon' },
+        runeBalances: null,
+        rareSats: [{ sat: '450000000', offset, block: 9, kind: 'uncommon' }],
+        incomplete: false,
+      },
+    };
+  }
+
+  /** The coin alone, the index placing `assets` on it, the scan answering `answer`. */
+  function rareCoinDeps(answer: UtxoClassification, assets: CatUtxoAsset[] = []) {
+    return previewDeps(placedPort({ [PLACED_COIN_OUTPOINT]: assets }), [PLACED_COIN], () => answer);
+  }
+
+  const DD_ON_FIRST_SAT: CatUtxoAsset = {
+    kind: 'inscription',
+    inscriptionId: DD_INSCRIPTION,
+    number: 7,
+    satpoint: `${PLACED_COIN_OUTPOINT}:0`,
+    sat: null,
+  };
+
+  it('alone: one information line, the rare sat left out of the notice, Approve live', async () => {
+    const state = await preview(ORDINALS_ADDR, rareCoinDeps(rareAt(0)));
+    const landing = landingOrThrow(state);
+    expect(landing.info).toEqual([
+      `The new cat is minted on the uncommon sat from block${NBSP}9. The rare sat is not lost: it stays yours and now carries the new cat.`,
+    ]);
+    expect(landing.requests).toEqual([]);
+    expect(describeFundingNotice(state)).toEqual({ kind: 'none' });
+    render(<MintDialog intent={mintTo(ORDINALS_ADDR)} state={state} />);
+    expect(
+      screen.getAllByTestId('cat21-mint-landing-info-line').map(node => node.textContent)
+    ).toEqual(landing.info);
+    expect(screen.queryAllByTestId('cat21-funding-notice')).toHaveLength(0);
+    expect(boxes()).toHaveLength(0);
+    expect(approve().hasAttribute('disabled')).toBe(false);
+  });
+
+  it('with an inscription: one shared information line, neither in the notice', async () => {
+    const state = await preview(
+      ORDINALS_ADDR,
+      rareCoinDeps(rareAt(0, [DD_INSCRIPTION]), [DD_ON_FIRST_SAT])
+    );
+    const landing = landingOrThrow(state);
+    expect(landing.info).toEqual([
+      `The new cat is minted on the sat of Inscription dddddddd…ddddddi0, which is also the uncommon sat from block${NBSP}9. Neither is lost: both stay yours, and the sat now also carries the new cat.`,
+    ]);
+    expect(describeFundingNotice(state)).toEqual({ kind: 'none' });
+    render(<MintDialog intent={mintTo(ORDINALS_ADDR)} state={state} />);
+    expect(
+      screen.getAllByTestId('cat21-mint-landing-info-line').map(node => node.textContent)
+    ).toEqual(landing.info);
+    expect(screen.queryAllByTestId('cat21-funding-notice')).toHaveLength(0);
+    expect(boxes()).toHaveLength(0);
+    expect(approve().hasAttribute('disabled')).toBe(false);
+  });
+
+  it('to someone else: the statement names the rare sat and the recipient in full, a box', async () => {
+    const state = await preview(OTHER_ADDR, rareCoinDeps(rareAt(0)));
+    const landing = landingOrThrow(state);
+    expect(landing.info).toEqual([]);
+    expect(landing.requests.map(request => request.statements)).toEqual([
+      [
+        `I know that the uncommon sat from block${NBSP}9 goes to the recipient (${OTHER_ADDR}), together with the new cat on its sat.`,
+      ],
+    ]);
+    render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
+    expect(
+      screen.getAllByTestId('cat21-asset-consent-statement').map(node => node.textContent)
+    ).toEqual(landing.requests[0].statements);
+    expect(boxes()).toHaveLength(1);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
+  it('a rare sat away from the landing sat stays in the notice', async () => {
+    const state = await preview(ORDINALS_ADDR, rareCoinDeps(rareAt(2_000)));
+    expect(landingOrThrow(state)).toMatchObject({ info: [], requests: [] });
+    render(<MintDialog intent={mintTo(ORDINALS_ADDR)} state={state} />);
+    expect(
+      screen.getAllByTestId('cat21-funding-notice-asset').map(node => node.textContent)
+    ).toEqual([expect.stringContaining(`sat from block${NBSP}9`)]);
+    expect(screen.queryAllByTestId('cat21-mint-landing-info-line')).toHaveLength(0);
+  });
+
+  it('an inscription the index cannot find: the SDK’s funding-inscription-not-found sentence, no box, Approve held', async () => {
+    const state = await preview(
+      ORDINALS_ADDR,
+      rareCoinDeps(NAMED_DD, [{ ...DD_ON_FIRST_SAT, satpoint: null, notFound: true }])
+    );
+    const landing = landingOrThrow(state);
+    const sentence =
+      'The coin paying for this mint carries Inscription dddddddd…ddddddi0, but the index cannot find it right now, so the coin is not used. Try again in a moment.';
+    expect(landing.refusal).toBe(sentence);
+    expect(landing.requests).toEqual([]);
+    render(<MintDialog intent={mintTo(ORDINALS_ADDR)} state={state} />);
+    expect(screen.getByTestId('cat21-funding-notice-unavailable').textContent).toContain(sentence);
+    expect(boxes()).toHaveLength(0);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
+  /** The scan's answer: the coin carries the dd inscription and nothing else. */
+  const NAMED_DD = {
+    verdict: 'has-assets',
+    assets: { ...NAMED_INSCRIPTION.assets, inscriptionIds: [DD_INSCRIPTION] },
+  } satisfies UtxoClassification;
 });
