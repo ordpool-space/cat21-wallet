@@ -291,7 +291,7 @@ export const test = base.extend<TestFixtures & TestOptions>({
     }
     if (refusedStacks.length > 0) {
       throw new Error(
-        `A caller still asked a switched-off Stacks host (src/shared/stacks-switched-off.ts): ` +
+        `A caller still asked a switched-off host, Stacks or Leather API (src/shared/stacks-switched-off.ts): ` +
           JSON.stringify(refusedStacks)
       );
     }

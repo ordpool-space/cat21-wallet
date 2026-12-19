@@ -1,7 +1,12 @@
 import { BrowserContext, Page } from '@playwright/test';
-import { TEST_TESTNET_ACCOUNT_2_BTC_ADDRESS } from '@tests/mocks/constants';
+import {
+  TEST_TESTNET_ACCOUNT_2_BTC_ADDRESS,
+  TEST_TESTNET_ACCOUNT_2_TAPROOT_ADDRESS,
+} from '@tests/mocks/constants';
+import { mockBitcoinFeeRequests } from '@tests/mocks/mock-bitcoin-fees';
 import { mockTestAccountBtcBroadcastTransaction } from '@tests/mocks/mock-bitcoin-tx';
-import { mockLeatherApiRequests } from '@tests/mocks/mock-leather-api';
+// HACK -- Cat21: the coins are answered on the Esplora address routes.
+import { mockEsploraAddressCoins } from '@tests/mocks/mock-utxos';
 
 import type { RpcParams, sendTransfer } from '@leather.io/rpc';
 
@@ -40,7 +45,23 @@ async function approveAndAcceptTaprootWarning(context: BrowserContext) {
 
 async function mockPopupRequests(context: BrowserContext) {
   const popup = await context.waitForEvent('page');
-  await mockLeatherApiRequests(popup);
+  await mockBitcoinFeeRequests(popup);
+  await mockEsploraAddressCoins(popup, [
+    {
+      txid: 'b7f3c61e89524a1d7f8e0b2c3d4a5f6e7d8c9b0a1f2e3d4c5b6a7f8e9d0c1b2a',
+      vout: 0,
+      value: 300_000,
+      height: 98330,
+      address: TEST_TESTNET_ACCOUNT_2_TAPROOT_ADDRESS,
+    },
+    {
+      txid: 'a8e2a50d68479d233ce3cd31cdca04160f003ca6ac49149070b6ade627553e80',
+      vout: 1,
+      value: 200_000,
+      height: 98330,
+      address: 'tb1q4qgnjewwun2llgken94zqjrx5kpqqycaz5522d',
+    },
+  ]);
   await mockTestAccountBtcBroadcastTransaction(popup);
 }
 

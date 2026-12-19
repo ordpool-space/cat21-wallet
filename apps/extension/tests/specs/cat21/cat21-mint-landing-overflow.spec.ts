@@ -7,6 +7,7 @@ import {
   TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
   TEST_ACCOUNT_2_TAPROOT_ADDRESS,
 } from '../../mocks/constants';
+import { mockEsploraAddressCoins } from '../../mocks/mock-utxos';
 
 /**
  * The confirm dialog never grows wider than the popup. A statement with a
@@ -70,22 +71,17 @@ test.describe('CAT-21 mint confirm dialog at the popup width', () => {
     extensionId,
     onboardingPage,
   }) => {
-    await context.route('**/v1/utxos/**', route =>
-      route.fulfill({
-        json: route.request().url().includes('wpkh(')
-          ? [
-              {
-                txid: COIN_TXID,
-                vout: Number(COIN_VOUT),
-                value: String(COIN_VALUE),
-                height: 900_000,
-                address: TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
-                path: "m/84'/0'/0'/0/0",
-              },
-            ]
-          : [],
-      })
-    );
+    // The account's coin: the wallet finds it at its native segwit receive
+    // address on the Esplora address routes; every other address is unused.
+    await mockEsploraAddressCoins(context, [
+      {
+        txid: COIN_TXID,
+        vout: Number(COIN_VOUT),
+        value: COIN_VALUE,
+        height: 900_000,
+        address: TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
+      },
+    ]);
     for (const host of [ORD, CAT21_ORD]) {
       await context.route(`${host}/**`, route => {
         const answer = ANSWERS[decodeURIComponent(route.request().url())];
@@ -130,17 +126,24 @@ test.describe('CAT-21 mint confirm dialog at the popup width', () => {
         kind: 'palindrome-2d',
       },
     ]);
-    await expect(statement).toHaveText([
-      keepNumbersOnOneLine(
-        `I know that Inscription ${INSCRIPTION_ID} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}), together with the new cat on its sat.`
-      ),
-      keepNumbersOnOneLine(
-        `I know that ${LANDING_RARE_SAT} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}), together with the new cat on its sat.`
-      ),
-      keepNumbersOnOneLine(
-        `I know that ${palindromeSat} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}).`
-      ),
-    ]);
+    // A cold address scan of the test account asks more address lookups than
+    // one window of the client's limiter allows (`esploraAddressLimiter`), so
+    // the coin set arrives after the next window; 20 s as the lane's other
+    // first reads of the coin set (`cat21-balance-unknown.spec.ts`).
+    await expect(statement).toHaveText(
+      [
+        keepNumbersOnOneLine(
+          `I know that Inscription ${INSCRIPTION_ID} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}), together with the new cat on its sat.`
+        ),
+        keepNumbersOnOneLine(
+          `I know that ${LANDING_RARE_SAT} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}), together with the new cat on its sat.`
+        ),
+        keepNumbersOnOneLine(
+          `I know that ${palindromeSat} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}).`
+        ),
+      ],
+      { timeout: 20_000 }
+    );
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
     const widths = await page.evaluate(() => ({
       document: document.documentElement.scrollWidth,

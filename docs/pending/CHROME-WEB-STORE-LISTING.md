@@ -57,14 +57,13 @@ What it touches on the network:
   funding coin for assets before it is spent
 - The CAT-21 orderbook at https://backend2.cat21.space when you list a cat
   or bid
-- Leather's API at https://api.leather.io: on mainnet and testnet it
-  receives your account's extended-public-key descriptor (all addresses
-  of the account) for balances and transaction history, plus a random
-  per-start client id
-- ordpool's API at https://api.ordpool.space for broadcast,
-  transaction status and the notifications' WebSocket (your addresses,
-  while notifications are on) on mainnet, mempool.space's public
-  test-network APIs on the test networks
+- ordpool's API at https://api.ordpool.space for balances and
+  transaction history (each derived address of your accounts, one per
+  request, including unused ones up to the gap limit of 20 per chain),
+  broadcast, transaction status and the notifications' WebSocket (your
+  addresses, while notifications are on) on mainnet, mempool.space's
+  public test-network APIs on the test networks; your account's
+  extended-public-key descriptor never leaves the wallet
 - No remote configuration: the wallet's settings are built into it, so
   no third party can switch a feature off or show a message in the wallet
 - No analytics. No third-party scripts.

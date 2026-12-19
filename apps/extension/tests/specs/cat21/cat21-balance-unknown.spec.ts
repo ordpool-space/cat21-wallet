@@ -13,8 +13,9 @@ const OUT_DIR =
 /**
  * Real-extension proof that a balance the wallet could not read is shown as
  * unknown, never as 0, and that the BTC send form, whose send limit is that
- * balance, does not open on it. The account's coin read (`/v1/utxos/`, which
- * the balance is summed from) answers 503 for the whole test.
+ * balance, does not open on it. Every address lookup of the account's coin
+ * read (`/api/address/<a>/txs` and `/utxo`, which the balance is summed from)
+ * answers 503 for the whole test.
  */
 test.describe('An unread BTC balance is unknown, never 0', () => {
   test('the BTC send page says the balance is unknown and opens no form', async ({
@@ -25,7 +26,7 @@ test.describe('An unread BTC balance is unknown, never 0', () => {
   }) => {
     fs.mkdirSync(OUT_DIR, { recursive: true });
     let failedReads = 0;
-    await context.route('**/v1/utxos/**', route => {
+    await context.route('**/api/address/**', route => {
       failedReads += 1;
       return route.fulfill({ status: 503, body: 'unavailable' });
     });

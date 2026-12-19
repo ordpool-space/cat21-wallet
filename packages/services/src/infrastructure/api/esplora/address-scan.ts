@@ -17,7 +17,9 @@ import type { EsploraAddressClient } from './esplora-address.client';
  * A refresh asks the addresses the last scan found used, plus the first
  * address past the highest used one per chain; when that one has become used,
  * it goes on to the next until one is unused, so the window moves with the
- * wallet. Funds sent to an address further out are seen at the next full scan.
+ * wallet. Funds sent to an address further out, or to an unused address
+ * below the highest used one, are seen at the next full scan (unlock, account
+ * switch, "Try again"); that is the refresh the security decision Q3 sets.
  *
  * Any failed request rejects the whole scan, and the other requests of the
  * scan are aborted: there is no partial set.
@@ -39,15 +41,18 @@ export const ADDRESS_GAP_LIMIT = 20;
 const TXS_PAGE_SIZE = 50;
 
 /**
- * The most transactions read per descriptor: Leather's own reader took up to 5
- * pages of 150 (`getDescriptorTransactions` in `bitcoin-transactions.service.ts`
- * of leather-io/mono a6460b4d).
+ * The most transactions read per descriptor: 5 pages of 150, the cap of
+ * `getDescriptorTransactions` in `bitcoin-transactions.service.ts` of
+ * leather-io/mono a6460b4d, the source this wallet is cloned from. Past it
+ * the history of a descriptor is cut off; the newest transactions come
+ * first on every page, so the pending ones the outbound check reads are
+ * inside it.
  */
 const MAX_TXS_PER_DESCRIPTOR = 5 * 150;
 
-export type AddressChain = 0 | 1;
+type AddressChain = 0 | 1;
 
-export interface ScannedAddress {
+interface ScannedAddress {
   address: string;
   path: string;
   chain: AddressChain;
@@ -70,7 +75,7 @@ export interface DescriptorScan {
   frontier: ScanFrontier;
 }
 
-export interface ScanDescriptorArgs {
+interface ScanDescriptorArgs {
   descriptor: string;
   network: BitcoinNetworkModes;
   client: EsploraAddressClient;

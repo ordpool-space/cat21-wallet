@@ -1,7 +1,9 @@
 import { expect } from '@playwright/test';
-import { mockEmptyLeatherApiUtxosRequest } from '@tests/mocks/mock-leather-api';
 import { mockTestAccountStacksTxsRequestsWithPendingTx } from '@tests/mocks/mock-stacks-txs';
-import { mockMainnetTestAccountEmptyUtxosRequests } from '@tests/mocks/mock-utxos';
+import {
+  mockEsploraAddressCoins,
+  mockMainnetTestAccountEmptyUtxosRequests,
+} from '@tests/mocks/mock-utxos';
 
 import { test } from '../../fixtures/fixtures';
 import { mockEmptyStacksBalancesRequest } from '../../mocks/mock-stacks-balances';
@@ -15,7 +17,8 @@ test.describe('Fund', () => {
       await mockEmptyStacksBalancesRequest(page);
       await mockEmptyStacksBalancesV2Request(page);
       await mockTestAccountStacksTxsRequestsWithPendingTx(page);
-      await mockEmptyLeatherApiUtxosRequest(page);
+      // HACK -- Cat21: every address of the account is unused.
+      await mockEsploraAddressCoins(page, []);
       await onboardingPage.signInWithTestAccount(extensionId);
     });
     test('that STX asset shows $0.00 if STX has activity', async ({ homePage }) => {

@@ -3084,9 +3084,9 @@ describe('a mint’s own addresses come from the account, never from an intent',
 });
 
 describe('no request reaches Leather’s API: coins and history come address by address from the network’s Esplora', () => {
-  // The account descriptor (with its xpub) and a client id went to Leather for
-  // every coin and history read. The wallet derives its addresses itself and
-  // asks the network's own Esplora API one address per request
+  // No descriptor, xpub or client id leaves the wallet. It derives its
+  // addresses itself and asks the network's own Esplora API one address per
+  // request
   // (packages/services/src/infrastructure/api/esplora/); the backstop refuses
   // Leather's API hosts (src/shared/stacks-switched-off.ts).
 

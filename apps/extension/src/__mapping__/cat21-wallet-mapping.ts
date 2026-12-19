@@ -195,12 +195,12 @@ export const CAT21_WALLET_MAPPING: readonly MappingArea[] = [
       { id: 'PRIV-02', value: 'ord.ordpool.space', status: 'match', ref: '-' },
       {
         id: 'PRIV-03',
-        value: 'api.ordpool.space prices, history, fees',
+        value: 'api.ordpool.space prices, history, fees, address lookups',
         status: 'match',
         ref: '-',
       },
       { id: 'PRIV-04', value: 'backend2.cat21.space', status: 'match', ref: '-' },
-      { id: 'PRIV-05', value: 'staging.api.leather.io outside prod', status: 'open', ref: 'C-27' },
+      { id: 'PRIV-05', value: 'no Leather API request', status: 'match', ref: '-' },
       {
         id: 'PRIV-06',
         value: "network's own API, WebSocket included",
@@ -214,7 +214,7 @@ export const CAT21_WALLET_MAPPING: readonly MappingArea[] = [
       { id: 'PRIV-11', value: 'frame-src *.onramper.com', status: 'match', ref: '-' },
       { id: 'PRIV-12', value: 'compliance check off', status: 'match', ref: '-' },
       { id: 'PRIV-13', value: 'bundled config', status: 'match', ref: '-' },
-      { id: 'PRIV-14', value: 'four hosts refused', status: 'match', ref: '-' },
+      { id: 'PRIV-14', value: 'five hosts refused', status: 'match', ref: '-' },
       { id: 'PRIV-15', value: 'no network call in the host', status: 'match', ref: '-' },
       { id: 'PRIV-16', value: 'script-src self and wasm-unsafe-eval', status: 'match', ref: '-' },
       { id: 'PRIV-17', value: 'Chrome spawn only', status: 'match', ref: '-' },

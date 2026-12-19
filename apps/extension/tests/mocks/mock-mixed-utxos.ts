@@ -1,6 +1,8 @@
 import type { Page } from '@playwright/test';
 
 import { TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS, TEST_ACCOUNT_1_TAPROOT_ADDRESS } from './constants';
+// HACK -- Cat21: the coins are answered on the Esplora address routes.
+import { mockMixedUtxoRequests } from './mock-utxos';
 
 export const mockNativeSegwitUtxo = {
   txid: 'aabb1122334455667788990011223344aabb5566778899aabbccddeeff001122',
@@ -21,12 +23,5 @@ export const mockTaprootUtxo = {
 };
 
 export async function mockMixedUtxosForSend(page: Page) {
-  await page.unroute('**/v1/utxos/**');
-  await page.route('**/v1/utxos/**', route => {
-    const url = route.request().url();
-    if (url.includes(encodeURIComponent('tr('))) {
-      return route.fulfill({ json: [mockTaprootUtxo] });
-    }
-    return route.fulfill({ json: [mockNativeSegwitUtxo] });
-  });
+  await mockMixedUtxoRequests(page, [mockTaprootUtxo, mockNativeSegwitUtxo]);
 }

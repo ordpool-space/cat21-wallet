@@ -3,9 +3,10 @@ import axios from 'axios';
 import { MEMPOOL_BASE_URL } from '@leather.io/constants';
 /* HACK -- Cat21: ORDPOOL_API_URL for the mainnet fee rates. */
 import { BitcoinTx, ORDPOOL_API_URL } from '@leather.io/models';
-/* HACK -- Cat21: every address lookup also runs through the context's one
+/* HACK -- Cat21: every address lookup also runs through the JS context's one
    Esplora address limiter, shared with the services' address scan, so the
-   wallet stays below the per-IP rule on `/api/address/*` together. */
+   lookups of one context stay within it together. The popup and the service
+   worker each have their own limiter. */
 import { esploraAddressLimiter } from '@leather.io/utils';
 
 import { UtxoResponseItem } from '../../types/utxo';

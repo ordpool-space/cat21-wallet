@@ -294,6 +294,37 @@ describe('scanDescriptor: gap limit 20 per chain', () => {
   });
 });
 
+describe('AddressScanService: a full scan after forgetFrontiers', () => {
+  it('a scan in flight when the frontier is dropped neither serves the next caller nor writes its frontier back', async () => {
+    const a0 = addressAt(E2E_TR, 0, 0);
+    installFakeEsplora({
+      txs: new Map([[a0, [esploraTx('1'.repeat(64), a0, 1000, [], 900_000)]]]),
+      utxos: new Map(),
+    });
+    const service = new AddressScanService(settingsOn('mainnet'));
+    await service.scan(E2E_TR);
+    function discovery() {
+      return requests.filter(r => /\/txs$/u.test(r.url)).length;
+    }
+    expect(discovery()).toBe(41);
+
+    requests = [];
+    const refresh = service.scan(E2E_TR);
+    service.forgetFrontiers();
+    const full = service.scan(E2E_TR);
+    expect(full).not.toBe(refresh);
+    await Promise.all([refresh, full]);
+    // The refresh asks index 0 and 1 of the receive chain and index 0 of the
+    // change chain; the full scan asks all 41 again.
+    expect(discovery()).toBe(3 + 41);
+
+    // The full scan's frontier stands: the next scan is a refresh again.
+    requests = [];
+    await service.scan(E2E_TR);
+    expect(discovery()).toBe(3);
+  }, 60_000);
+});
+
 describe('scanDescriptor: fail closed', () => {
   const failures: [string, () => Response][] = [
     ['429', () => new Response('rate limited', { status: 429, headers: { 'Retry-After': '10' } })],

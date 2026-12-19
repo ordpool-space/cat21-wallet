@@ -7,7 +7,7 @@ import { formatCurrency } from '@app/common/currency-formatter';
 import { PrivateText } from '@app/components/privacy/private-text';
 
 /* HACK -- Cat21: an account's total in the states it can be in. */
-export type AccountTotalBalanceState =
+type AccountTotalBalanceState =
   | { state: 'loading' }
   | { state: 'error' }
   | { state: 'known'; value: Money };

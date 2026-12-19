@@ -187,9 +187,9 @@ rules), never in this repo.
 - `notifications` — for cat-received notifications
 - `nativeMessaging` — for the MCP NMH bridge (Cat21-specific addition)
 
-`host_permissions` is narrowed to 11 explicit patterns
+`host_permissions` is narrowed to 9 explicit patterns
 (cat21-ord, ordpool, the orderbook, ord.io, ordinals.com, mempool,
-blockstream, api.leather.io for market data, localhost).
+blockstream, and localhost as `localhost` and `127.0.0.1`).
 No Hiro host is among them: Stacks is switched off
 (`src/shared/stacks-switched-off.ts`). `host_permissions` does not cap the
 network: the production CSP is `connect-src *`, so a host missing from the

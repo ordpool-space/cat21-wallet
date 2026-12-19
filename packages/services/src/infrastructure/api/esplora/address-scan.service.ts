@@ -20,12 +20,15 @@ import { createEsploraAddressClient } from './esplora-address.client';
  *
  * Callers asking for the same descriptor while a scan runs share it, so the
  * coin read and the history read of one account cost one scan. A caller's
- * abort ends its own wait, not the shared scan.
+ * abort ends its own wait, not the shared scan. A scan started before
+ * `forgetFrontiers` is shared no more after it and does not write its
+ * frontier back, so the next scan is a full one.
  */
 @injectable()
 export class AddressScanService {
   private readonly frontiers = new Map<string, ScanFrontier>();
   private readonly inFlight = new Map<string, Promise<DescriptorScan>>();
+  private generation = 0;
 
   constructor(@inject(Types.SettingsService) private readonly settingsService: SettingsService) {}
 
@@ -34,7 +37,9 @@ export class AddressScanService {
     const bitcoinUrl = selectBitcoinApiUrl(settings);
     const network = selectBitcoinNetworkMode(settings);
     const key = `${network} ${bitcoinUrl} ${descriptor}`;
-    let shared = this.inFlight.get(key);
+    const generation = this.generation;
+    const flightKey = `${generation} ${key}`;
+    let shared = this.inFlight.get(flightKey);
     if (!shared) {
       shared = scanDescriptor({
         descriptor,
@@ -44,18 +49,19 @@ export class AddressScanService {
         signal: undefined,
       })
         .then(scan => {
-          this.frontiers.set(key, scan.frontier);
+          if (generation === this.generation) this.frontiers.set(key, scan.frontier);
           return scan;
         })
         .finally(() => {
-          this.inFlight.delete(key);
+          this.inFlight.delete(flightKey);
         });
-      this.inFlight.set(key, shared);
+      this.inFlight.set(flightKey, shared);
     }
     return waitFor(shared, signal);
   }
 
   public forgetFrontiers(): void {
+    this.generation += 1;
     this.frontiers.clear();
   }
 }

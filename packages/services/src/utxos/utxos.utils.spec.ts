@@ -1,6 +1,8 @@
 import { OwnedUtxo, Utxo, UtxoId } from '@leather.io/models';
 import { initBigNumber } from '@leather.io/utils';
 
+/* HACK -- Cat21: the coins come from the network's Esplora API; the mapping
+   of an Esplora coin to an owned UTXO is pinned in `utxos.service.spec.ts`. */
 import { LeatherApiBitcoinTransaction } from '../infrastructure/api/leather/leather-api.client';
 import {
   dustSatThreshold,

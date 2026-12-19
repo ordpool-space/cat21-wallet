@@ -1,6 +1,6 @@
 // HACK -- Cat21: the mainnet Bitcoin API is api.ordpool.space
 // (BITCOIN_API_BASE_URL_MAINNET), so the routes match that host.
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 
 import { BITCOIN_API_BASE_URL_TESTNET4 } from '@leather.io/models';
 
@@ -134,37 +134,83 @@ export async function mockWildcardBitcoinTxsRequests(page: Page) {
 }
 
 export async function mockTestnetTestAccountEmptyUtxosRequests(page: Page) {
-  await Promise.all([
-    page.route(`${BITCOIN_API_BASE_URL_TESTNET4}/address/**/utxo`, route =>
-      route.fulfill({ json: [] })
-    ),
-    page.route('**/v1/utxos/**', route => route.fulfill({ json: [] })),
-  ]);
+  await page.route(`${BITCOIN_API_BASE_URL_TESTNET4}/address/**/utxo`, route =>
+    route.fulfill({ json: [] })
+  );
 }
 
 export async function mockMainnetTestAccountEmptyUtxosRequests(page: Page) {
   await page.unroute(`**/api.ordpool.space/api/address/${TEST_ACCOUNT_1_TAPROOT_ADDRESS}/utxo`);
-  await Promise.all([
-    page.route('**/api.ordpool.space/api/address/**/utxo', route => route.fulfill({ json: [] })),
-    page.route('**/v1/utxos/**', route => route.fulfill({ json: [] })),
-
-    page.route('**/v1/transactions/**', route =>
-      route.fulfill({
-        json: {
-          meta: {
-            page: 1,
-            pageSize: 1,
-            totalPages: 1,
-            totalItems: 0,
-          },
-          data: [],
-        },
-      })
-    ),
-  ]);
+  await mockEsploraAddressCoins(page, []);
 }
 
-interface LeatherUtxoMock {
+/* HACK -- Cat21: the wallet reads its coins address by address from the
+   network's Esplora API: it derives each address, asks `/address/<a>/txs` to
+   learn whether the address is used, and asks `/address/<a>/utxo` only for a
+   used one. A mocked coin therefore comes with the transaction that created
+   it, on its address's history. */
+export interface AddressCoinMock {
+  txid: string;
+  vout: number;
+  value: number;
+  height: number;
+  address: string;
+}
+
+function fundingTxOf(coins: AddressCoinMock[]) {
+  const [first] = coins;
+  const outputs = Array.from({ length: Math.max(...coins.map(c => c.vout)) + 1 }, (_, n) => {
+    const coin = coins.find(c => c.vout === n);
+    return coin
+      ? { scriptpubkey_address: coin.address, value: coin.value }
+      : { scriptpubkey_address: 'bc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqpay', value: 1000 };
+  });
+  return {
+    txid: first.txid,
+    status: { confirmed: true, block_height: first.height },
+    vin: [],
+    vout: outputs,
+  };
+}
+
+const esploraAddressLookup = /\/address\/([^/?]+)\/(txs|utxo)(?:\?|$)/u;
+
+/**
+ * Answers every Esplora address lookup on `target`: the addresses holding
+ * `coins` with their coins and the transactions that created them, every
+ * other address as unused.
+ */
+export async function mockEsploraAddressCoins(
+  target: Page | BrowserContext,
+  coins: AddressCoinMock[]
+) {
+  await target.route(
+    url => esploraAddressLookup.test(url.href),
+    route => {
+      const url = new URL(route.request().url());
+      const [, address, kind] = esploraAddressLookup.exec(url.href) ?? [];
+      const own = coins.filter(c => c.address === address);
+      if (kind === 'utxo') {
+        return route.fulfill({
+          json: own.map(c => ({
+            txid: c.txid,
+            vout: c.vout,
+            value: c.value,
+            status: { confirmed: true, block_height: c.height },
+          })),
+        });
+      }
+      if (url.searchParams.has('after_txid') || own.length === 0)
+        return route.fulfill({ json: [] });
+      const byTx = new Map<string, AddressCoinMock[]>();
+      for (const c of own) byTx.set(c.txid, [...(byTx.get(c.txid) ?? []), c]);
+      return route.fulfill({ json: [...byTx.values()].map(fundingTxOf) });
+    }
+  );
+}
+
+/** A coin as the specs write it: the value as a decimal string, and its derivation path. */
+interface UtxoMock {
   txid: string;
   vout: number;
   value: string;
@@ -173,14 +219,16 @@ interface LeatherUtxoMock {
   path: string;
 }
 
-export async function mockMixedUtxoRequests(page: Page, utxos: LeatherUtxoMock[]) {
-  await page.route('**/v1/utxos/**', route => {
-    const url = route.request().url();
-    const trUtxos = utxos.filter(u => u.path.startsWith("m/86'"));
-    const nsUtxos = utxos.filter(u => u.path.startsWith("m/84'"));
-    if (url.includes(encodeURIComponent('tr('))) {
-      return route.fulfill({ json: trUtxos });
-    }
-    return route.fulfill({ json: nsUtxos });
-  });
+export async function mockMixedUtxoRequests(page: Page, utxos: UtxoMock[]) {
+  // The wallet derives the path itself; the mock answers by address.
+  await mockEsploraAddressCoins(
+    page,
+    utxos.map(({ txid, vout, value, height, address }) => ({
+      txid,
+      vout,
+      value: Number(value),
+      height,
+      address,
+    }))
+  );
 }

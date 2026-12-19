@@ -57,7 +57,7 @@ export class BitcoinTransactionsService {
     return mempoolTx ? createBitcoinTransactionFromMempool(mempoolTx) : null;
   }
 
-  /*
+  /* 
     Gets bitcoin transactions for an account
   */
   public async getAccountTransactions(
@@ -73,7 +73,7 @@ export class BitcoinTransactionsService {
     return accountTransactionsOf(scans);
   }
 
-  /*
+  /* 
     Gets bitcoin transactions for a descriptor
   */
   public async getDescriptorTransactions(

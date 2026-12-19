@@ -15,9 +15,9 @@ const RECIPIENT = 'bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj
 /**
  * Real-extension proof that a site's send request is not offered against an
  * unread balance, and that "Reject" answers the site exactly as the request
- * window's Cancel does (JSON-RPC 4001, "User rejected request"). The
- * account's coin read (`/v1/utxos/`, which the balance is summed from)
- * answers 503 for the whole test.
+ * window's Cancel does (JSON-RPC 4001, "User rejected request"). Every
+ * address lookup of the account's coin read (`/api/address/<a>/txs` and
+ * `/utxo`, which the balance is summed from) answers 503 for the whole test.
  */
 test.describe('A site send request with an unread balance', () => {
   test('shows "Balance unknown" and rejects the request on "Reject"', async ({
@@ -27,7 +27,7 @@ test.describe('A site send request with an unread balance', () => {
     onboardingPage,
   }) => {
     fs.mkdirSync(OUT_DIR, { recursive: true });
-    await context.route('**/v1/utxos/**', route =>
+    await context.route('**/api/address/**', route =>
       route.fulfill({ status: 503, body: 'unavailable' })
     );
 

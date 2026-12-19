@@ -8,13 +8,13 @@
 /** Security decision Q9 of the address-scan design: the agent reuses a successful scan for 30 s. */
 export const AGENT_UTXO_REUSE_MS = 30_000;
 
-export interface AgentUtxoCacheOptions<K, T> {
+interface AgentUtxoCacheOptions<K, T> {
   read(key: K): Promise<T>;
   keyOf(key: K): string;
   now(): number;
 }
 
-export interface AgentUtxoCache<K, T> {
+interface AgentUtxoCache<K, T> {
   get(key: K): Promise<T>;
 }
 
