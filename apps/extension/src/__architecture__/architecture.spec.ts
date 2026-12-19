@@ -1784,7 +1784,10 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // so an asset coin becomes a notice the human can act on rather than an
     // opaque block.
     const src = read(join(REPO_ROOT, PREVIEW));
-    expect(src).toMatch(/simulateMint\(/);
+    // A mint previews through previewMint, simulateMint's page form: the same
+    // plan, with a refusal of the landing sat returned beside the coins.
+    expect(src).toMatch(/previewMint\(mintParams, ports\)/);
+    expect(src).not.toMatch(/simulateMint\(/);
     expect(src).toMatch(/recipientAddress:\s*mint\.recipient/);
     expect(src).toMatch(/feeRatePerVbyte:\s*mint\.feeRate/);
     expect(src).toMatch(/tip:\s*\n?\s*mint\.tip/);

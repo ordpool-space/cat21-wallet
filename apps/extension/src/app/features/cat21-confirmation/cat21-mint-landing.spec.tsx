@@ -10,13 +10,17 @@ import {
   type CatUtxoAsset,
   type CatUtxoContentPort,
   type CoreFundingUtxo,
+  type FundingPinContent,
   NBSP,
   Network,
   type UtxoClassification,
   assetConsentRequest,
   getDummyKeypair,
+  inscribedAt0CoinAnswers,
+  inspectCatUtxoViaOrd,
   normalizeInscriptionId,
   parseCatId,
+  routesForCoinAnswers,
 } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -29,10 +33,13 @@ import { Cat21ConfirmationDialog } from './cat21-confirmation-dialog';
 import { Cat21FundingNotice } from './cat21-funding-notice';
 import {
   type FundingPreviewState,
+  type FundingViewContext,
   type MintLanding,
   describeFundingNotice,
+  describeFundingPicker,
   isApproveBlocked,
 } from './cat21-funding-notice.model';
+import { Cat21FundingPicker } from './cat21-funding-picker';
 import {
   Cat21MintLanding,
   mintLandingConsents,
@@ -43,12 +50,15 @@ import {
 /**
  * What a mint's new cat lands on, in the manual confirm dialog: the funding
  * coin's first sat. The preview is the real one (`simulateFundingPreview` over
- * the SDK's `simulateMint`), so the information lines, the requests, their
- * statements and tokens and the refusal's sentence are the SDK's own; the
- * dialog's funding area is composed as the confirm route composes it (the
- * funding notice for every kind but none, then `Cat21MintLanding`); its gate
- * and its submit error repeat the route's lines, which the architecture spec
- * pins on the route itself.
+ * the SDK's `previewMint`), so the information lines, the requests, their
+ * statements and tokens and the refusal's sentence are the SDK's own. The coin
+ * with an inscription on its first sat is the SDK's recorded one
+ * (`inscribedAt0CoinAnswers`, read through `inspectCatUtxoViaOrd`); the hard
+ * cases' coins (a covering coin with a cat or an unplaced asset on it) have no
+ * recorded twin and are placed here. The dialog's funding area is composed as
+ * the confirm route composes it (the funding notice for every kind but none,
+ * `Cat21MintLanding`, the coin list); its gate and its submit error repeat the
+ * route's lines, which the architecture spec pins on the route itself.
  */
 
 const { dummyPublicKey } = getDummyKeypair(btc.NETWORK);
@@ -62,10 +72,31 @@ function addressOf(payment: { address?: string }): string {
 const PAYMENT_ADDR = addressOf(btc.p2wpkh(accountKey, btc.NETWORK));
 const ORDINALS_ADDR = addressOf(btc.p2tr(dummyPublicKey.slice(1), undefined, btc.NETWORK));
 const OTHER_ADDR = addressOf(btc.p2wpkh(dummyPublicKey, btc.NETWORK));
-const INSCRIPTION_ID = normalizeInscriptionId(`${'ab'.repeat(32)}i0`);
 const CAT_ID = parseCatId('c1'.repeat(32));
-const FUNDING: CoreFundingUtxo = { txid: 'aa'.repeat(32), vout: 0, value: 100_000 };
-const FUNDING_OUTPOINT = `${FUNDING.txid}:${FUNDING.vout}`;
+
+/** The SDK's recorded coin: one ord inscription on its first sat. */
+const RECORDED = inscribedAt0CoinAnswers();
+const [RECORDED_TXID, RECORDED_VOUT] = RECORDED.outpoint.split(':');
+const RECORDED_VALUE = RECORDED.ord.value;
+if (typeof RECORDED_VALUE !== 'number') throw new Error('the recorded coin has no value');
+const [RECORDED_INSCRIPTION] = Object.keys(RECORDED.ordInscriptions);
+if (!RECORDED_INSCRIPTION) throw new Error('the recorded coin has no inscription');
+const INSCRIPTION_ID = normalizeInscriptionId(RECORDED_INSCRIPTION);
+const FUNDING: CoreFundingUtxo = {
+  txid: RECORDED_TXID,
+  vout: Number(RECORDED_VOUT),
+  value: RECORDED_VALUE,
+};
+const FUNDING_OUTPOINT = RECORDED.outpoint;
+
+/** A covering coin with a cat on its first sat (hard), and a clean one. */
+const CAT_COIN: CoreFundingUtxo = { txid: 'cc'.repeat(32), vout: 0, value: 100_000 };
+const CAT_COIN_OUTPOINT = `${CAT_COIN.txid}:${CAT_COIN.vout}`;
+const CLEAN_COIN: CoreFundingUtxo = { txid: 'dd'.repeat(32), vout: 0, value: 100_000 };
+const CLEAN_COIN_OUTPOINT = `${CLEAN_COIN.txid}:${CLEAN_COIN.vout}`;
+
+const ORD_BASE = 'https://ord.example';
+const CAT21_ORD_BASE = 'https://cat21-ord.example';
 
 /** The scan's answer for the funding coin: it carries the named inscription. */
 const NAMED_INSCRIPTION = {
@@ -83,25 +114,77 @@ const NAMED_INSCRIPTION = {
   },
 } satisfies UtxoClassification;
 
-const INSCRIPTION_ON_FIRST_SAT: CatUtxoAsset = {
-  kind: 'inscription',
-  inscriptionId: INSCRIPTION_ID,
-  number: 7,
-  satpoint: `${FUNDING_OUTPOINT}:0`,
-  sat: null,
-};
+/** The scan's answer for the cat coin: it carries the named cat. */
+const NAMED_CAT = {
+  verdict: 'has-assets',
+  assets: {
+    inscriptionIds: [],
+    runeNames: [],
+    catIds: [CAT_ID],
+    cats: [{ catId: CAT_ID, number: 12 }],
+    catSat: null,
+    rareSat: null,
+    runeBalances: null,
+    rareSats: [],
+    incomplete: false,
+  },
+} satisfies UtxoClassification;
 
-/** The index's answer for the funding coin: `assets` placed as given. */
-function contentPort(assets: CatUtxoAsset[] | 'unreadable'): CatUtxoContentPort {
+/**
+ * The SDK's reader over the recorded coin: `inspectCatUtxoViaOrd` against the
+ * captured ord and cat21-ord answers (`routesForCoinAnswers`).
+ */
+function recordedPort(): CatUtxoContentPort {
+  const routes = routesForCoinAnswers(RECORDED, {
+    ordApiUrl: ORD_BASE,
+    cat21OrdApiUrl: CAT21_ORD_BASE,
+  });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) => {
+      const body = routes[String(url)];
+      return Promise.resolve(
+        body === undefined
+          ? new Response('not found', { status: 404 })
+          : new Response(JSON.stringify(body), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            })
+      );
+    })
+  );
   return {
-    inspectCatUtxo: () =>
-      assets === 'unreadable'
-        ? Promise.reject(new Error('ord answered HTTP 503'))
-        : Promise.resolve({ indexed: true, assets, runeNames: [], runeBalances: null }),
+    inspectCatUtxo: outpoint =>
+      inspectCatUtxoViaOrd(outpoint, {
+        ordApiUrl: ORD_BASE,
+        cat21OrdApiUrl: CAT21_ORD_BASE,
+        contentScan: { network: Network.Regtest, rarePalindromes: 'off' },
+      }),
   };
 }
 
-function previewDeps(assets: CatUtxoAsset[] | 'unreadable') {
+/** The index's answer for a coin: `assets` placed as given, per outpoint; nothing elsewhere. */
+function placedPort(placed: Record<string, CatUtxoAsset[] | 'unreadable'>): CatUtxoContentPort {
+  return {
+    inspectCatUtxo: outpoint => {
+      const assets = placed[outpoint] ?? [];
+      return assets === 'unreadable'
+        ? Promise.reject(new Error('ord answered HTTP 503'))
+        : Promise.resolve({ indexed: true, assets, runeNames: [], runeBalances: null });
+    },
+  };
+}
+
+/** The funding coin alone: the recorded coin, the scan naming its inscription. */
+function recordedDeps() {
+  return previewDeps(recordedPort(), [FUNDING], () => NAMED_INSCRIPTION);
+}
+
+function previewDeps(
+  catUtxoContent: CatUtxoContentPort,
+  coins: CoreFundingUtxo[],
+  classify: (outpoint: string) => UtxoClassification
+) {
   return {
     getAccountContext: () => ({
       paymentAddress: PAYMENT_ADDR,
@@ -112,9 +195,9 @@ function previewDeps(assets: CatUtxoAsset[] | 'unreadable') {
     }),
     agentMode: { enabled: false },
     evaluateAgentPolicy: () => ({ allowed: true }),
-    spendableUtxos: () => Promise.resolve([FUNDING]),
-    classifyOutpoint: () => Promise.resolve(NAMED_INSCRIPTION),
-    catUtxoContent: contentPort(assets),
+    spendableUtxos: () => Promise.resolve(coins),
+    classifyOutpoint: (outpoint: string) => Promise.resolve(classify(outpoint)),
+    catUtxoContent,
     resolveCatUtxo: vi.fn(),
     signWithConfirmation: vi.fn(),
     confirmAskPublication: vi.fn(),
@@ -131,14 +214,53 @@ function mintTo(recipient: string): Cat21MintIntent {
   return { recipient, feeRate: 5 };
 }
 
-async function preview(recipient: string, assets: CatUtxoAsset[] | 'unreadable') {
-  return simulateFundingPreview(mintTo(recipient), previewDeps(assets), null);
+async function preview(recipient: string, deps: Cat21RpcDeps = recordedDeps()) {
+  return simulateFundingPreview(mintTo(recipient), deps, null);
+}
+
+/** The funding coin alone, its first sat as given (a hard case). */
+function hardDeps(assets: CatUtxoAsset[]) {
+  return previewDeps(placedPort({ [CAT_COIN_OUTPOINT]: assets }), [CAT_COIN], () => NAMED_CAT);
+}
+
+/** The cat coin and a clean coin; the scan names the cat. */
+function twoCoinDeps() {
+  return previewDeps(
+    placedPort({ [CAT_COIN_OUTPOINT]: [catOnFirstSat(CAT_COIN_OUTPOINT)] }),
+    [CAT_COIN, CLEAN_COIN],
+    outpoint => (outpoint === CAT_COIN_OUTPOINT ? NAMED_CAT : 'clean')
+  );
+}
+
+function catOnFirstSat(outpoint: string): CatUtxoAsset {
+  return { kind: 'cat', catId: CAT_ID, number: 12, satpoint: `${outpoint}:0`, sat: null };
+}
+
+const PICKER_CONTEXT: FundingViewContext = {
+  feeRate: 5,
+  linkFor: () => null,
+  topology: 'separate-payment-address',
+};
+
+/** The coin the person picks in the list, as the route takes it: from the preview's candidates. */
+function candidateAt(
+  state: FundingPreviewState,
+  outpoint: string
+): CoreFundingUtxo & FundingPinContent {
+  const candidate =
+    'picker' in state
+      ? state.picker.candidates.find(c => `${c.txid}:${c.vout}` === outpoint)
+      : undefined;
+  if (!candidate) throw new Error(`no candidate ${outpoint} in a ${state.status} preview`);
+  return candidate;
 }
 
 interface MintDialogProps {
   intent: Cat21MintIntent;
   state: FundingPreviewState;
   onApprove?(consents: AssetConsent[]): void;
+  /** The person picked the coin at this outpoint in the list. */
+  onPick?(outpoint: string): void;
   /** A refusal from an earlier click, as the route holds it. */
   submitError?: string | null;
 }
@@ -148,10 +270,12 @@ function MintDialog({
   intent,
   state,
   onApprove = () => undefined,
+  onPick = () => undefined,
   submitError = null,
 }: MintDialogProps) {
   const [consents, setConsents] = useState<AssetConsent[]>([]);
   const model = describeFundingNotice(state);
+  const pickerModel = describeFundingPicker(state, PICKER_CONTEXT);
   const landing = mintLandingOf(state);
   const landingRequestOpen = mintLandingHoldsApprove(landing, consents);
   return (
@@ -162,14 +286,18 @@ function MintDialog({
           {model.kind === 'none' ? null : (
             <Cat21FundingNotice
               model={model}
-              context={{
-                feeRate: 5,
-                linkFor: () => null,
-                topology: 'separate-payment-address',
-              }}
+              context={PICKER_CONTEXT}
               onChooseCoin={() => undefined}
             />
           )}
+          {pickerModel ? (
+            <Cat21FundingPicker
+              model={pickerModel}
+              open={pickerModel.mustChoose}
+              onPick={onPick}
+              onScan={() => undefined}
+            />
+          ) : null}
           {landing ? (
             <Cat21MintLanding landing={landing} consents={consents} onChange={setConsents} />
           ) : null}
@@ -231,13 +359,16 @@ function fundingRequest(outpoint: string, text: string) {
   });
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe('the mint’s landing in the confirm dialog', () => {
   it('a landingInfo line shows as information before the CTA, with no box and Approve live', async () => {
     // The new cat goes to the wallet's own ordinals address, onto the sat of
     // the inscription: both stay the wallet's own.
-    const state = await preview(ORDINALS_ADDR, [INSCRIPTION_ON_FIRST_SAT]);
+    const state = await preview(ORDINALS_ADDR);
     const landing = landingOrThrow(state);
     expect(landing.info.length).toBe(1);
     expect(landing.requests).toEqual([]);
@@ -257,11 +388,11 @@ describe('the mint’s landing in the confirm dialog', () => {
 
   it('funding-sat-unconfirmed shows the SDK’s sentence and the box, before a held CTA', async () => {
     // The new cat goes to someone else, onto the sat of the wallet's inscription.
-    const state = await preview(OTHER_ADDR, [INSCRIPTION_ON_FIRST_SAT]);
+    const state = await preview(OTHER_ADDR);
     const landing = landingOrThrow(state);
     expect(landing.requests).toHaveLength(1);
     expect(landing.message).toBe(
-      `The coin paying for this mint carries Inscription ${INSCRIPTION_ID}${NBSP}on the sat the new cat goes onto. Confirm it below to use this coin.`
+      `The coin paying for this mint carries Inscription${NBSP}${INSCRIPTION_ID}${NBSP}on the sat the new cat goes onto. Confirm it below to use this coin.`
     );
     render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
     const consent = screen.getByTestId('cat21-mint-landing-consent');
@@ -280,7 +411,7 @@ describe('the mint’s landing in the confirm dialog', () => {
   });
 
   it('while a request is open, the landing’s sentence is the only refusal shown', async () => {
-    const state = await preview(OTHER_ADDR, [INSCRIPTION_ON_FIRST_SAT]);
+    const state = await preview(OTHER_ADDR);
     const refused = 'This action was refused: try again.';
     render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} submitError={refused} />);
     expect(screen.getByTestId('cat21-mint-landing-message')).toBeTruthy();
@@ -290,7 +421,7 @@ describe('the mint’s landing in the confirm dialog', () => {
   });
 
   it('ticking the box releases Approve, which passes the request’s token; unticking holds it again', async () => {
-    const state = await preview(OTHER_ADDR, [INSCRIPTION_ON_FIRST_SAT]);
+    const state = await preview(OTHER_ADDR);
     const onApprove = vi.fn();
     render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} onApprove={onApprove} />);
     fireEvent.click(boxes()[0]);
@@ -302,9 +433,9 @@ describe('the mint’s landing in the confirm dialog', () => {
   });
 
   it('Approve waits until every box is ticked: one box per request, each with its own statements', async () => {
-    const base = landingOrThrow(await preview(OTHER_ADDR, [INSCRIPTION_ON_FIRST_SAT]));
+    const base = landingOrThrow(await preview(OTHER_ADDR));
     const second = fundingRequest(`${'bb'.repeat(32)}:1`, `Cat #12`);
-    const state = { ...(await preview(OTHER_ADDR, [INSCRIPTION_ON_FIRST_SAT])) };
+    const state = { ...(await preview(OTHER_ADDR)) };
     if (!('picker' in state)) throw new Error('expected a finished preview');
     const twoRequests: FundingPreviewState = {
       ...state,
@@ -322,7 +453,7 @@ describe('the mint’s landing in the confirm dialog', () => {
   });
 
   it('a request with a new token shows its box unticked again, and Approve held', async () => {
-    const state = await preview(OTHER_ADDR, [INSCRIPTION_ON_FIRST_SAT]);
+    const state = await preview(OTHER_ADDR);
     if (!('picker' in state)) throw new Error('expected a finished preview');
     const view = render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
     fireEvent.click(boxes()[0]);
@@ -341,15 +472,30 @@ describe('the mint’s landing in the confirm dialog', () => {
 
   it('a funding coin that could not be checked: one box, its statements as the SDK gives them', async () => {
     // Every statement is read from the SDK's request, never written here.
-    const state = await preview(OTHER_ADDR, 'unreadable');
+    const state = await preview(
+      OTHER_ADDR,
+      previewDeps(
+        placedPort({ [FUNDING_OUTPOINT]: 'unreadable' }),
+        [FUNDING],
+        () => NAMED_INSCRIPTION
+      )
+    );
     const landing = landingOrThrow(state);
     expect(landing.requests).toHaveLength(1);
     expect(landing.requests[0].unchecked).not.toBeNull();
+    // Each destination once: in the request, and in the statement it renders.
+    const destinations =
+      landing.requests[0].unchecked?.destinations.map(d => `${d.kind}:${String(d.vout)}`) ?? [];
+    expect(new Set(destinations).size).toBe(destinations.length);
     render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
     expect(boxes()).toHaveLength(1);
-    expect(
-      screen.getAllByTestId('cat21-asset-consent-statement').map(node => node.textContent)
-    ).toEqual(landing.requests[0].statements);
+    const rendered = screen
+      .getAllByTestId('cat21-asset-consent-statement')
+      .map(node => node.textContent ?? '');
+    expect(rendered).toEqual(landing.requests[0].statements);
+    for (const phrase of ['the recipient', 'the miner as fee']) {
+      expect(rendered.join(' ').split(phrase).length - 1).toBeLessThanOrEqual(1);
+    }
     expect(approve().hasAttribute('disabled')).toBe(true);
   });
 
@@ -357,25 +503,31 @@ describe('the mint’s landing in the confirm dialog', () => {
     // The first run is refused for one inscription; by the second, another
     // sits on that sat, so the confirmation the second run carries is for a
     // request no box shows.
-    const other: CatUtxoAsset = {
-      ...INSCRIPTION_ON_FIRST_SAT,
-      inscriptionId: normalizeInscriptionId(`${'cd'.repeat(32)}i0`),
-    };
+    function onFirstSat(inscriptionId: string): CatUtxoAsset {
+      return {
+        kind: 'inscription',
+        inscriptionId: normalizeInscriptionId(inscriptionId),
+        number: 7,
+        satpoint: `${FUNDING_OUTPOINT}:0`,
+        sat: null,
+      };
+    }
     let reads = 0;
-    const deps = {
-      ...previewDeps([INSCRIPTION_ON_FIRST_SAT]),
-      catUtxoContent: {
+    const deps = previewDeps(
+      {
         inspectCatUtxo: () => {
           reads += 1;
           return Promise.resolve({
             indexed: true,
-            assets: [reads === 1 ? INSCRIPTION_ON_FIRST_SAT : other],
+            assets: [onFirstSat(reads === 1 ? INSCRIPTION_ID : `${'cd'.repeat(32)}i0`)],
             runeNames: [],
             runeBalances: null,
           });
         },
       },
-    };
+      [FUNDING],
+      () => NAMED_INSCRIPTION
+    );
     const state = await simulateFundingPreview(mintTo(OTHER_ADDR), deps, null);
     expect(state).toEqual({ status: 'error' });
     render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
@@ -388,12 +540,54 @@ describe('the mint’s landing in the confirm dialog', () => {
   // A hard refusal still offers another coin: the coin list, with Approve
   // held. The SDK's previewMint returns the refusal beside a simulation that
   // keeps the recommendation and the rows (MintLanding.refusal).
-  it.todo(
-    'a hard refusal shows its sentence in the "Can’t fund this action" box, Approve held, and the coin list open'
-  );
-  it.todo(
-    'picking a clean coin after a hard refusal releases the normal flow: no refusal, Approve live'
-  );
+  it('a hard refusal shows its sentence in the "Can’t fund this action" box, Approve held, and the coin list open', async () => {
+    // The person picked the cat coin; the SDK refuses its first sat and keeps
+    // the coins, so the list stays open with the clean coin in it.
+    const deps = twoCoinDeps();
+    const first = await simulateFundingPreview(mintTo(OTHER_ADDR), deps, null);
+    const state = await simulateFundingPreview(
+      mintTo(OTHER_ADDR),
+      deps,
+      candidateAt(first, CAT_COIN_OUTPOINT)
+    );
+    const sentence = `The coin paying for this mint carries Cat #12${NBSP}on the sat the new cat goes onto, so it is not used.`;
+    expect(landingOrThrow(state).refusal).toBe(sentence);
+    render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
+    expect(screen.getByTestId('cat21-funding-notice-unavailable').textContent).toContain(sentence);
+    const rows = screen.getAllByTestId('cat21-funding-picker-row');
+    expect(rows.map(row => row.textContent).join(' ')).toContain(CLEAN_COIN.txid.slice(0, 8));
+    expect(boxes()).toHaveLength(0);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
+  it('picking a clean coin after a hard refusal releases the normal flow: no refusal, Approve live', async () => {
+    const deps = twoCoinDeps();
+    const first = await simulateFundingPreview(mintTo(OTHER_ADDR), deps, null);
+    const refused = await simulateFundingPreview(
+      mintTo(OTHER_ADDR),
+      deps,
+      candidateAt(first, CAT_COIN_OUTPOINT)
+    );
+    const onPick = vi.fn();
+    const view = render(<MintDialog intent={mintTo(OTHER_ADDR)} state={refused} onPick={onPick} />);
+    const cleanRow = screen
+      .getAllByTestId('cat21-funding-picker-row')
+      .find(row => row.textContent?.includes(CLEAN_COIN.txid.slice(0, 8)));
+    const pick = cleanRow?.querySelector('[data-testid="cat21-funding-picker-pick"]');
+    if (!pick) throw new Error('expected a pick control on the clean coin');
+    fireEvent.click(pick);
+    expect(onPick).toHaveBeenCalledWith(CLEAN_COIN_OUTPOINT);
+    // The route runs the preview again with the picked coin.
+    const picked = await simulateFundingPreview(
+      mintTo(OTHER_ADDR),
+      deps,
+      candidateAt(refused, CLEAN_COIN_OUTPOINT)
+    );
+    expect(landingOrThrow(picked).refusal).toBeNull();
+    view.rerender(<MintDialog intent={mintTo(OTHER_ADDR)} state={picked} />);
+    expect(screen.queryByTestId('cat21-funding-notice-unavailable')).toBeNull();
+    expect(approve().hasAttribute('disabled')).toBe(false);
+  });
 
   it.each([
     [
@@ -403,7 +597,7 @@ describe('the mint’s landing in the confirm dialog', () => {
           kind: 'cat',
           catId: CAT_ID,
           number: 12,
-          satpoint: `${FUNDING_OUTPOINT}:0`,
+          satpoint: `${CAT_COIN_OUTPOINT}:0`,
           sat: null,
         },
       ] satisfies CatUtxoAsset[],
@@ -411,18 +605,27 @@ describe('the mint’s landing in the confirm dialog', () => {
     ],
     [
       'an asset without a position on the coin',
-      [{ ...INSCRIPTION_ON_FIRST_SAT, satpoint: null }] satisfies CatUtxoAsset[],
-      `The coin paying for this mint carries inscription ${INSCRIPTION_ID}${NBSP}without a position on it, so it is not used.`,
+      [
+        {
+          kind: 'inscription',
+          inscriptionId: INSCRIPTION_ID,
+          number: 7,
+          satpoint: null,
+          sat: null,
+        },
+      ] satisfies CatUtxoAsset[],
+      `The coin paying for this mint carries inscription${NBSP}${INSCRIPTION_ID}${NBSP}without a position on it, so it is not used.`,
     ],
   ])(
-    'a hard case (%s) shows the SDK’s sentence, no box, and holds Approve',
+    'a hard case (%s) shows the SDK’s sentence, no box, holds Approve, and lists the coins',
     async (_label, assets, sentence) => {
-      const state = await preview(OTHER_ADDR, assets);
-      expect(state).toEqual({ status: 'landing-refused', message: sentence });
+      const state = await preview(OTHER_ADDR, hardDeps(assets));
+      expect(landingOrThrow(state)).toMatchObject({ refusal: sentence, requests: [] });
       render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
       expect(screen.getByTestId('cat21-funding-notice-unavailable').textContent).toContain(
         sentence
       );
+      expect(screen.getAllByTestId('cat21-funding-picker-row').length).toBeGreaterThan(0);
       expect(boxes()).toHaveLength(0);
       expect(approve().hasAttribute('disabled')).toBe(true);
     }

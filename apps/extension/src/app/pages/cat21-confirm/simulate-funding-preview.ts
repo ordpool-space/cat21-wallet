@@ -8,16 +8,15 @@ import {
   type DroppedSelection,
   type FundingPinContent,
   type FundingRecommendation,
-  InscribeInputError,
   KnownOrdinalWalletType,
   type MintCoreParams,
   type MintStatus,
   type NamedCoinContent,
   assetConsentFactsOf,
   expertRequiredCause,
+  previewMint,
   readBidCatUtxo,
   simulateCreateBid,
-  simulateMint,
   simulateTransfer,
 } from 'ordpool-sdk/core';
 
@@ -191,17 +190,6 @@ export async function simulateFundingPreview(
     // read is unknown content): hold Approve like any failed preview. When the
     // cat line shows the refusal, the dialog shows that line alone.
     if (err instanceof CatUtxoRefusedError) return { status: 'error' };
-    // A mint's funding coin no confirmation lifts (an asset without a position
-    // on it, a cat on the sat the new cat goes onto): the SDK's sentence, and
-    // Approve held.
-    if (err instanceof InscribeInputError && err.code === 'funding-sat-unconfirmed') {
-      // One that carries requests escaped the run under them (the coin set
-      // changed between the two runs): no box can stand for it, so it holds
-      // Approve as a failed preview, never with a sentence that asks for one.
-      return assetConsentFactsOf(err) == null
-        ? { status: 'landing-refused', message: err.userMessage }
-        : { status: 'error' };
-    }
     throw err;
   }
 }
@@ -333,26 +321,30 @@ async function simulateFundingPreviewOrThrow(
     // the execute passes them.
     ownAddresses: accountOwnAddresses(ctx),
   };
-  // The new cat lands on the funding coin's first sat. When something there
-  // leaves the wallet, the SDK refuses with the requests a person may
-  // confirm; the preview reads them and runs again under them, only to
-  // price the transaction. A refusal without a request no confirmation lifts.
-  let landingMessage: string | null = null;
-  const sim = await simulateMint(mintParams, ports).catch((err: unknown) => {
-    const facts = err instanceof InscribeInputError ? assetConsentFactsOf(err) : null;
-    if (facts == null) throw err;
-    landingMessage = facts.userMessage;
-    return simulateMint(
-      { ...mintParams, assetConsents: facts.requests.map(request => ({ token: request.token })) },
-      ports
-    );
-  });
+  // The new cat lands on the funding coin's first sat. The SDK's preview
+  // returns a refusal of that sat beside the priced coins (previewMint). A
+  // refusal a person may confirm carries the requests: the preview runs again
+  // under them, only to price the transaction. A refusal no confirmation
+  // lifts keeps the coins, so the dialog offers another one.
+  const first = await previewMint(mintParams, ports);
+  const facts = first.refusal ? assetConsentFactsOf(first.refusal) : null;
+  const preview = facts
+    ? await previewMint(
+        { ...mintParams, assetConsents: facts.requests.map(request => ({ token: request.token })) },
+        ports
+      )
+    : first;
+  // A request that changed between the two runs (the coin set moved): no box
+  // can stand for it, so it holds Approve as a failed preview.
+  if (facts && preview.refusal) return { status: 'error' };
+  const sim = preview.simulation;
+  const hardRefusal = facts == null && first.refusal ? first.refusal.userMessage : null;
   return toPreviewState({
     mintLanding: {
       info: sim.landingInfo,
-      requests: sim.assetConsentRequests,
-      message: landingMessage,
-      refusal: null,
+      requests: hardRefusal ? [] : sim.assetConsentRequests,
+      message: facts ? facts.userMessage : null,
+      refusal: hardRefusal,
     },
     status: sim.status,
     pick: sim.fundingUtxo,

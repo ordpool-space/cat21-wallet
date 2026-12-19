@@ -13,9 +13,11 @@ import {
   catUtxoAssetLabel,
   defaultCoinLink,
   getDummyKeypair,
+  inscribedAt0CoinAnswers,
   inspectCatUtxoViaOrd,
   normalizeInscriptionId,
   parseCatId,
+  routesForCoinAnswers,
 } from 'ordpool-sdk/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -4321,30 +4323,65 @@ describe('Cat21RpcService.mint: the person confirms what the new cat lands on', 
   const FUNDING_OUTPOINT = `${FUNDING_COIN.txid}:${FUNDING_COIN.vout}`;
 
   /**
-   * The funding coin carries the named inscription on its first sat, where the
-   * new cat lands; the cat coins carry their cat as before.
+   * The SDK's recorded coin with one ord inscription on its first sat, where
+   * the new cat lands (`inscribedAt0CoinAnswers`), read through the SDK's own
+   * reader against the captured answers.
    */
-  const INSCRIPTION_ON_LANDING: CatUtxoAsset = {
-    kind: 'inscription',
-    inscriptionId: normalizeInscriptionId(NAMED_DETAIL.inscriptionIds[0]),
-    number: 7,
-    satpoint: `${FUNDING_OUTPOINT}:0`,
-    sat: null,
-  };
+  const RECORDED = inscribedAt0CoinAnswers();
+  const [RECORDED_TXID, RECORDED_VOUT] = RECORDED.outpoint.split(':');
+  const RECORDED_VALUE = RECORDED.ord.value;
+  const [RECORDED_INSCRIPTION] = Object.keys(RECORDED.ordInscriptions);
+  const RECORDED_DETAIL = { ...NAMED_DETAIL, inscriptionIds: [RECORDED_INSCRIPTION] };
 
-  function landingDeps(landed: CatUtxoAsset = INSCRIPTION_ON_LANDING) {
-    return makeDeps({
-      classifyOutpoint: vi.fn(() => Promise.resolve(NAMED_ASSETS)),
-      catUtxoContent: {
-        inspectCatUtxo: vi.fn((outpoint: string) =>
-          Promise.resolve(
-            outpoint === FUNDING_OUTPOINT
-              ? { ...NOTHING_PLACED, assets: [landed] }
-              : catAt(outpoint)
-          )
-        ),
-      },
+  function recordedReader() {
+    const routes = routesForCoinAnswers(RECORDED, {
+      ordApiUrl: ORD_BASE,
+      cat21OrdApiUrl: CAT21_ORD_BASE,
     });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        const body = routes[String(url)];
+        return Promise.resolve(
+          body === undefined
+            ? new Response('not found', { status: 404 })
+            : new Response(JSON.stringify(body), {
+                status: 200,
+                headers: { 'content-type': 'application/json' },
+              })
+        );
+      })
+    );
+    return {
+      inspectCatUtxo: vi.fn((outpoint: string) =>
+        inspectCatUtxoViaOrd(outpoint, {
+          ordApiUrl: ORD_BASE,
+          cat21OrdApiUrl: CAT21_ORD_BASE,
+          contentScan: { network: Network.Regtest, rarePalindromes: 'off' },
+        })
+      ),
+    };
+  }
+
+  /** The recorded coin is the only funding coin; the scan names its inscription. */
+  function landingDeps() {
+    if (typeof RECORDED_VALUE !== 'number') throw new Error('the recorded coin has no value');
+    return makeDeps({
+      spendableUtxos: vi.fn(() =>
+        Promise.resolve([
+          { txid: RECORDED_TXID, vout: Number(RECORDED_VOUT), value: RECORDED_VALUE },
+        ])
+      ),
+      classifyOutpoint: vi.fn(() =>
+        Promise.resolve({ verdict: 'has-assets' as const, assets: RECORDED_DETAIL })
+      ),
+      catUtxoContent: recordedReader(),
+    });
+  }
+
+  /** The coin the dialog previews for `intent` and pins, as the route does. */
+  async function previewedCoin(d: SpyDeps, intent: Cat21MintIntent) {
+    return fundingPreviewCoin(await simulateFundingPreview(intent, d, null));
   }
 
   it('to the account’s own ordinals address the landing is information: signed with no confirmation', async () => {
@@ -4352,11 +4389,8 @@ describe('Cat21RpcService.mint: the person confirms what the new cat lands on', 
     // ordinals address would be a recipient, and the landing would ask.
     deps = landingDeps();
     service = new Cat21RpcService(deps);
-    const result = await service.mint(
-      makeIntent({ recipient: ACCOUNT_ORDINALS_ADDR }),
-      'popup',
-      ANNOTATED_ASSET_PIN
-    );
+    const intent = makeIntent({ recipient: ACCOUNT_ORDINALS_ADDR });
+    const result = await service.mint(intent, 'popup', await previewedCoin(deps, intent));
     expect(result).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
     expect(deps.signWithConfirmation).toHaveBeenCalled();
   });
@@ -4368,13 +4402,12 @@ describe('Cat21RpcService.mint: the person confirms what the new cat lands on', 
     const request = 'picker' in state ? state.mintLanding?.requests[0] : undefined;
     if (!request) throw new Error(`expected the landing to ask, got ${state.status}`);
 
-    const unconfirmed = await service.mint(makeIntent(), 'popup', ANNOTATED_ASSET_PIN);
+    const coin = fundingPreviewCoin(state);
+    const unconfirmed = await service.mint(makeIntent(), 'popup', coin);
     expect(unconfirmed.ok).toBe(false);
     expect(deps.signWithConfirmation).not.toHaveBeenCalled();
 
-    const confirmed = await service.mint(makeIntent(), 'popup', ANNOTATED_ASSET_PIN, [
-      { token: request.token },
-    ]);
+    const confirmed = await service.mint(makeIntent(), 'popup', coin, [{ token: request.token }]);
     expect(confirmed).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
     expect(deps.signWithConfirmation).toHaveBeenCalled();
   });
@@ -4398,12 +4431,30 @@ describe('Cat21RpcService.mint: the person confirms what the new cat lands on', 
   });
 
   it('a refusal no confirmation lifts carries no consentFacts (a cat on the landing sat)', async () => {
-    deps = landingDeps({
-      kind: 'cat',
-      catId: VALID_CAT_ID,
-      number: 12,
-      satpoint: `${FUNDING_OUTPOINT}:0`,
-      sat: null,
+    // A covering coin with a cat on its first sat: the SDK's recorded cat coin
+    // (600 sats) does not cover a mint, so this one is placed here.
+    deps = makeDeps({
+      classifyOutpoint: vi.fn(() => Promise.resolve(NAMED_ASSETS)),
+      catUtxoContent: {
+        inspectCatUtxo: vi.fn((outpoint: string) =>
+          Promise.resolve(
+            outpoint === FUNDING_OUTPOINT
+              ? {
+                  ...NOTHING_PLACED,
+                  assets: [
+                    {
+                      kind: 'cat' as const,
+                      catId: VALID_CAT_ID,
+                      number: 12,
+                      satpoint: `${FUNDING_OUTPOINT}:0`,
+                      sat: null,
+                    },
+                  ],
+                }
+              : catAt(outpoint)
+          )
+        ),
+      },
     });
     service = new Cat21RpcService(deps);
     const result = await service.mint(makeIntent(), 'popup', ANNOTATED_ASSET_PIN);
@@ -4422,10 +4473,10 @@ describe('Cat21RpcService.mint: the person confirms what the new cat lands on', 
     const result = await service.mint(makeIntent({ mode: 'autonomous' }), 'mcp-nmh');
     if (result.ok) throw new Error('expected the autonomous mint to be refused');
     expect(result.value.reason).toBe('asset-spend-not-permitted');
-    expect(result.value.assetSpendNotPermitted?.coin.assets?.inscriptionIds).toEqual(
-      NAMED_DETAIL.inscriptionIds
-    );
-    expect(result.value.assetSpendNotPermitted?.coin.txid).toBe(FUNDING_COIN.txid);
+    expect(result.value.assetSpendNotPermitted?.coin.assets?.inscriptionIds).toEqual([
+      RECORDED_INSCRIPTION,
+    ]);
+    expect(result.value.assetSpendNotPermitted?.coin.txid).toBe(RECORDED_TXID);
     // The landing check never ran: it would have answered funding-sat-unconfirmed
     // with the request. (The SDK's coin choice reads the coin's content to skip a
     // coin that needs a box while another covers; that read is no landing step.)

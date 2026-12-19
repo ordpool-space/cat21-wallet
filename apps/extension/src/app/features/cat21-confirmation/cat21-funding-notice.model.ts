@@ -44,8 +44,6 @@ export type FundingPreviewState =
   | { status: 'not-applicable' }
   | { status: 'loading' }
   | { status: 'error' }
-  /** A mint's funding coin no confirmation lifts; `message` is the SDK's sentence. */
-  | { status: 'landing-refused'; message: string }
   | {
       status: MintStatus;
       assets: UtxoAssetDetail | null;
@@ -251,7 +249,9 @@ export function describeFundingNotice(state: FundingPreviewState): FundingNotice
   if (state.status === 'not-applicable') return { kind: 'none' };
   if (state.status === 'loading') return { kind: 'checking' };
   if (state.status === 'error') return { kind: 'unavailable', reason: SCAN_FAILED_REASON };
-  if (state.status === 'landing-refused') return { kind: 'unavailable', reason: state.message };
+  // A mint's landing no confirmation lifts: the SDK's sentence, Approve held;
+  // the coin list stays (`describeFundingPicker` opens it).
+  if (state.mintLanding?.refusal) return { kind: 'unavailable', reason: state.mintLanding.refusal };
   if (state.status === 'ready') return { kind: 'none' };
   if (state.status === 'insufficient') return { kind: 'insufficient', reason: INSUFFICIENT_REASON };
   if (state.status === 'expert-required') {
@@ -350,7 +350,6 @@ export function describeFundingPicker(
     state.status === 'not-applicable' ||
     state.status === 'loading' ||
     state.status === 'error' ||
-    state.status === 'landing-refused' ||
     state.status === 'scanning'
   ) {
     return null;
@@ -375,7 +374,7 @@ export function describeFundingPicker(
   });
   return {
     rows,
-    mustChoose: state.status === 'expert-required',
+    mustChoose: state.status === 'expert-required' || state.mintLanding?.refusal != null,
     dropped: droppedPickLine(droppedSelection),
     listLine: pickerListLine(state.picker, pickedOutpoint),
   };

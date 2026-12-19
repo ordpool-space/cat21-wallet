@@ -733,7 +733,7 @@ function Cat21ConfirmRoute() {
   }
   function pickCoin(outpoint: string) {
     if (fundingState.status === 'not-applicable' || fundingState.status === 'loading') return;
-    if (fundingState.status === 'error' || fundingState.status === 'landing-refused') return;
+    if (fundingState.status === 'error') return;
     // Only a row the picker offers as pickable is taken, not just any outpoint.
     const row = pickerModel?.rows.find(r => r.card.outpoint === outpoint);
     if (row == null || !row.pickable) return;
