@@ -232,8 +232,8 @@ export function assetNoticeChrome(model: { kind: 'assets' | 'assets-blocked' }):
 const INSUFFICIENT_REASON =
   'Not enough spendable Bitcoin to cover this action’s postage and network fee. Add funds to the payment address and try again.';
 // A failed preview has more than one cause (an index that did not answer, a
-// request that changed between the preview's two runs), so the sentence names
-// none. The SDK will name this case; switch to its code and sentence when it comes.
+// request that changed between the preview's two runs), and the wallet does
+// not know which one it was, so the sentence names none.
 const SCAN_FAILED_REASON =
   'A funding coin could not be content-checked, so it is not safe to spend automatically. Try again in a moment.';
 
