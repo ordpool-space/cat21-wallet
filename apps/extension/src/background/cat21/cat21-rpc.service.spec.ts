@@ -4426,9 +4426,11 @@ describe('Cat21RpcService.mint: the person confirms what the new cat lands on', 
       NAMED_DETAIL.inscriptionIds
     );
     expect(result.value.assetSpendNotPermitted?.coin.txid).toBe(FUNDING_COIN.txid);
+    // The landing check never ran: it would have answered funding-sat-unconfirmed
+    // with the request. (The SDK's coin choice reads the coin's content to skip a
+    // coin that needs a box while another covers; that read is no landing step.)
+    expect(result.value.detail).not.toMatch(/funding-sat-unconfirmed/u);
     expect(result.value.consentFacts).toBeUndefined();
-    // No landing step: a mint reads no coin's content before it, so none is read.
-    expect(deps.catUtxoContent.inspectCatUtxo).not.toHaveBeenCalled();
     expect(deps.signSilently).not.toHaveBeenCalled();
     expect(deps.signWithConfirmation).not.toHaveBeenCalled();
   });
