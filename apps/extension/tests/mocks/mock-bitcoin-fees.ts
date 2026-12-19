@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 // HACK -- Cat21: preciseFeesFixture for the fee-rate route.
-import { preciseFeesFixture } from 'ordpool-sdk/core';
+import { preciseFeesFixture } from 'ordpool-sdk/testing';
 
 export async function mockBitcoinFeeRequests(page: Page) {
   await Promise.all([

@@ -118,7 +118,7 @@
     "lodash.uniqby": "4.7.0",
     "lottie-react": "2.4.1",
     "mixpanel-browser": "2.71.1",
-    "ordpool-sdk": "github:ordpool-space/ordpool-sdk#2a9bbf1f96b885facd7d9f477565197d622c93d1",
+    "ordpool-sdk": "github:ordpool-space/ordpool-sdk#6944f74d202697e7204a43573b00793289c5473e",
     "os-browserify": "0.3.0",
     "pino": "8.19.0",
     "postcss-preset-env": "10.0.5",

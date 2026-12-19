@@ -11,15 +11,17 @@ import {
   type UtxoClassification,
   cat21OrdKeyOfCat,
   catUtxoAssetLabel,
-  catWithInscriptionAt1000CoinAnswers,
   defaultCoinLink,
   getDummyKeypair,
-  inscribedAt0CoinAnswers,
   inspectCatUtxoViaOrd,
   normalizeInscriptionId,
   parseCatId,
-  routesForCoinAnswers,
 } from 'ordpool-sdk/core';
+import {
+  catWithInscriptionAt1000CoinAnswers,
+  inscribedAt0CoinAnswers,
+  routesForCoinAnswers,
+} from 'ordpool-sdk/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -271,6 +273,11 @@ const NOTHING_PLACED: CatUtxoContent = {
 const BONUS_CAT_ID = parseCatId('b2'.repeat(32));
 /** An ord inscription on another sat of the cat UTXO. */
 const OTHER_SAT_INSCRIPTION_ID = normalizeInscriptionId(`${'d3'.repeat(32)}i0`);
+
+/** An id in the short form the SDK's sentences name it by: its first and last eight characters. */
+function shortId(id: string): string {
+  return `${id.slice(0, 8)}…${id.slice(-8)}`;
+}
 
 /** The id an asset is named by: a cat by its cat id, an ord inscription by its inscription id. */
 function assetIdOf(asset: CatUtxoAsset): string {
@@ -1784,7 +1791,7 @@ describe('Cat21RpcService.transfer', () => {
         VALID_CAT_ID,
         OTHER_SAT_INSCRIPTION_ID,
       ]);
-      expect(result.value.detail).toContain(`inscription ${OTHER_SAT_INSCRIPTION_ID}`);
+      expect(result.value.detail).toContain(`Inscription ${shortId(OTHER_SAT_INSCRIPTION_ID)}`);
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
       expect(deps.signSilently).not.toHaveBeenCalled();
       expect(deps.signBidInputs).not.toHaveBeenCalled();
@@ -2038,7 +2045,7 @@ describe('Cat21RpcService.createAsk', () => {
         VALID_CAT_ID,
         OTHER_SAT_INSCRIPTION_ID,
       ]);
-      expect(result.value.detail).toContain(`inscription ${OTHER_SAT_INSCRIPTION_ID}`);
+      expect(result.value.detail).toContain(`Inscription ${shortId(OTHER_SAT_INSCRIPTION_ID)}`);
       expect(deps.confirmAskPublication).not.toHaveBeenCalled();
     });
 
@@ -3663,7 +3670,7 @@ describe('Cat21RpcService.acceptBid', () => {
         VALID_CAT_ID,
         OTHER_SAT_INSCRIPTION_ID,
       ]);
-      expect(result.value.detail).toContain(`inscription ${OTHER_SAT_INSCRIPTION_ID}`);
+      expect(result.value.detail).toContain(`Inscription ${shortId(OTHER_SAT_INSCRIPTION_ID)}`);
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
       expect(deps.signSilently).not.toHaveBeenCalled();
       expect(deps.signBidInputs).not.toHaveBeenCalled();
@@ -4286,7 +4293,7 @@ describe('Cat21RpcService.buy', () => {
         VALID_CAT_ID,
         OTHER_SAT_INSCRIPTION_ID,
       ]);
-      expect(result.value.detail).toContain(`inscription ${OTHER_SAT_INSCRIPTION_ID}`);
+      expect(result.value.detail).toContain(`Inscription ${shortId(OTHER_SAT_INSCRIPTION_ID)}`);
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
       expect(deps.signSilently).not.toHaveBeenCalled();
       expect(deps.signBidInputs).not.toHaveBeenCalled();

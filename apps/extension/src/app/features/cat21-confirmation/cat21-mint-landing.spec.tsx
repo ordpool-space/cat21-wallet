@@ -15,14 +15,16 @@ import {
   Network,
   type UtxoClassification,
   assetConsentRequest,
-  catWithInscriptionAt1000CoinAnswers,
   getDummyKeypair,
-  inscribedAt0CoinAnswers,
   inspectCatUtxoViaOrd,
   normalizeInscriptionId,
   parseCatId,
-  routesForCoinAnswers,
 } from 'ordpool-sdk/core';
+import {
+  catWithInscriptionAt1000CoinAnswers,
+  inscribedAt0CoinAnswers,
+  routesForCoinAnswers,
+} from 'ordpool-sdk/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { simulateFundingPreview } from '@app/pages/cat21-confirm/simulate-funding-preview';
@@ -433,7 +435,7 @@ describe('the mint’s landing in the confirm dialog', () => {
     const landing = landingOrThrow(state);
     expect(landing.requests).toHaveLength(1);
     expect(landing.message).toBe(
-      `The coin paying for this mint carries Inscription${NBSP}${INSCRIPTION_ID}${NBSP}on the sat the new cat goes onto. Confirm it below to use this coin.`
+      `The coin paying for this mint carries Inscription${NBSP}192146ab…0c6da7i0${NBSP}on the sat the new cat goes onto. Confirm it below to use this coin.`
     );
     render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
     const consent = screen.getByTestId('cat21-mint-landing-consent');
@@ -582,7 +584,7 @@ describe('the mint’s landing in the confirm dialog', () => {
     );
     const state = await simulateFundingPreview(mintTo(OTHER_ADDR), deps, null);
     const landing = landingOrThrow(state);
-    const sentence = `The coin paying for this mint carries Inscription ${SECOND_INSCRIPTION}${NBSP}on the sat the new cat goes onto. Confirm it below to use this coin.`;
+    const sentence = `The coin paying for this mint carries Inscription cdcdcdcd…cdcdcdi0${NBSP}on the sat the new cat goes onto. Confirm it below to use this coin.`;
     expect(landing.message).toBe(sentence);
     expect(landing.requests.map(request => request.statements)).toEqual([
       [

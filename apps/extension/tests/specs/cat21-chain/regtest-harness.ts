@@ -8,9 +8,9 @@ import {
   catIdOfCat21OrdKey,
   classifyOutpoint,
   parseCatId,
-  preciseFeesFixture,
 } from 'ordpool-sdk/core';
 import { fundCommonSats, waitForElectrsBlock, waitForUtxoMatching } from 'ordpool-sdk/e2e';
+import { preciseFeesFixture } from 'ordpool-sdk/testing';
 
 /**
  * A route can fire while the context is being torn down: the test body finished,

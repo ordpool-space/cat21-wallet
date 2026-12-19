@@ -3,7 +3,7 @@ import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { preciseFeesFixture } from 'ordpool-sdk/core';
+import { preciseFeesFixture } from 'ordpool-sdk/testing';
 
 import { test } from '../../fixtures/fixtures';
 

@@ -29,6 +29,11 @@ const CAT_ID = parseCatId('c1'.repeat(32));
 const BONUS_CAT_ID = parseCatId('b2'.repeat(32));
 const INSCRIPTION_ID = normalizeInscriptionId(`${'d3'.repeat(32)}i0`);
 
+/** An id in the short form the SDK's sentences name it by: its first and last eight characters. */
+function shortId(id: string): string {
+  return `${id.slice(0, 8)}…${id.slice(-8)}`;
+}
+
 function portOf(content: CatUtxoContent) {
   return { inspectCatUtxo: () => Promise.resolve(content) };
 }
@@ -83,7 +88,7 @@ describe('readCatUnit', () => {
     expect(state.status).toBe('refused');
     if (state.status !== 'refused') return;
     expect(state.reason).toBe('additional-inscriptions');
-    expect(state.message).toContain(`inscription ${INSCRIPTION_ID}`);
+    expect(state.message).toContain(`Inscription ${shortId(INSCRIPTION_ID)}`);
     expect(state.assets).toEqual(inscriptionOnAnotherSat.assets);
     expect(describeCatUnit(state, linkFor)).toEqual({
       kind: 'refused',

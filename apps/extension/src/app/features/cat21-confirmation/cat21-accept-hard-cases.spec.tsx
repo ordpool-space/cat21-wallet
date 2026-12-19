@@ -1,14 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ConsentDialog } from '@tests/unit/cat21-consent-dialog';
-import {
-  Network,
-  builtCoinAnswers,
-  cat21OrdKeyOfCat,
-  inspectCatUtxoViaOrd,
-  parseCatId,
-  routesForCoinAnswers,
-} from 'ordpool-sdk/core';
+import { Network, cat21OrdKeyOfCat, inspectCatUtxoViaOrd, parseCatId } from 'ordpool-sdk/core';
+import { builtCoinAnswers, routesForCoinAnswers } from 'ordpool-sdk/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Cat21AcceptBidIntent } from '@background/cat21/types';
@@ -96,7 +90,7 @@ describe('matrix row 4: an accept no confirmation lifts', () => {
       '4a, the cat named twice',
       0,
       [CAT_ID, CAT_ID],
-      `the cat minted in ${CAT_ID} is named twice. Name each cat and inscription once.`,
+      `The cat minted in ${CAT_ID} is named twice. Name each cat and inscription once.`,
     ],
     [
       '4b, the cat away from the coin’s first sat',

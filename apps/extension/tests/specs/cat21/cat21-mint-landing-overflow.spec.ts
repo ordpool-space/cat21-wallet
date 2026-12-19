@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { inscribedAt0CoinAnswers, routesForCoinAnswers } from 'ordpool-sdk/core';
+import { inscribedAt0CoinAnswers, routesForCoinAnswers } from 'ordpool-sdk/testing';
 
 import { test } from '../../fixtures/fixtures';
 import {

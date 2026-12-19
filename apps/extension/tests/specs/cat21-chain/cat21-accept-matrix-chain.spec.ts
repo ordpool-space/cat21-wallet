@@ -152,6 +152,11 @@ function runeItems(before: StockOrdOutput): string[] {
   );
 }
 
+/** An id in the short form the SDK's sentences name it by: its first and last eight characters. */
+function shortId(id: string): string {
+  return `${id.slice(0, 8)}…${id.slice(-8)}`;
+}
+
 /** Nothing has been broadcast so far. */
 function expectNothingBroadcast(broadcasts: BroadcastCapture) {
   expect(broadcasts.txids).toHaveLength(0);
@@ -284,7 +289,7 @@ test.describe('the asset-safety matrix, rows 3 and 4: the wallet accepts a bid a
 
     await expectRefusedAccept(
       popup,
-      `inscription ${inscription.id} does not sit on the first sat of this coin. A coin like this cannot be traded for now.`
+      `Inscription ${shortId(inscription.id)} does not sit on the first sat of this coin. A coin like this cannot be traded for now.`
     );
     expectNothingBroadcast(broadcasts);
     await expectUnspent(ordinalsAddress, coin);

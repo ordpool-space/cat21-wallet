@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 // HACK -- Cat21: preciseFeesFixture for the fee-rate route.
-import { preciseFeesFixture } from 'ordpool-sdk/core';
+import { preciseFeesFixture } from 'ordpool-sdk/testing';
 
 import { TEST_TESTNET_ACCOUNT_2_TAPROOT_ADDRESS } from './constants';
 
