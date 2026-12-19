@@ -30,7 +30,8 @@ const STACKS_URLS = [
 const BITCOIN_URLS = [
   'https://api.ordpool.space/api/v1/prices',
   'https://ord.cat21.space/address/bc1q530dz4h80kwlzywlhx2qn0k6vdtftd93c499yq',
-  'https://api.leather.io/v1/app-config',
+  // Token icons are image loads in the wallet, which this guard does not judge.
+  'https://images.leather.io/tokens/sbtc.svg',
   // Suffix match on a label boundary only: these merely end in the same letters.
   'https://notgamma.io/x',
   'https://hiro.so.example.org/x',
@@ -153,7 +154,33 @@ describe('installStacksSwitchOff: XMLHttpRequest (axios in the popup)', () => {
   });
 });
 
+/* Requests the upstream Leather code builds for the account's coins and
+   history, which carry the account descriptor, and one of its Stacks reads. */
+const LEATHER_API_URLS = [
+  'https://api.leather.io/v1/utxos/wpkh(xpub6BuKrNqTrGfsy8VAAdUW2KCxbHywuSKjg7hZuAXERXDv7GfuxUgUWdVRKNsgujcwdjEHCjaXWouPKi1m5gMgdWX8JpRcyMkrSxPe4Da3Lx8)?network=mainnet',
+  'https://staging.api.leather.io/v1/transactions/bitcoin/descriptors/tr(xpub6C4MQD2bVDTfdnVe5AYKB6gE7BE4yQeKBRgukQ4Hi3phDB5fCYKEAdViQ2n7kZQ1t728QV4wKGgiR5qGigjNNrm5DCGWYUZDRVNWYb8ZWGK)?network=mainnet&page=1&pageSize=150',
+  'https://api.leather.io/v1/app-config',
+];
+
 describe('Leather’s API is switched off', () => {
-  it.todo('refuses api.leather.io and staging.api.leather.io on fetch and XHR');
-  it.todo('lets images.leather.io pass, which the guard does not judge');
+  it.each(LEATHER_API_URLS)('fetch refuses %s without sending it', async url => {
+    const { scope, nativeFetch } = makeScope();
+    const parsed = new URL(url);
+    await expect(scope.fetch(url)).rejects.toEqual(
+      new StacksSwitchedOffError(`${parsed.origin}${parsed.pathname}`)
+    );
+    expect(nativeFetch).toHaveBeenCalledTimes(0);
+  });
+
+  it.each(LEATHER_API_URLS)('XHR open() throws for %s and nothing is opened', url => {
+    const { scope } = makeScope();
+    expect(() => new scope.XMLHttpRequest().open('GET', url)).toThrow(StacksSwitchedOffError);
+    expect(FakeXhr.opened).toEqual([]);
+  });
+
+  it('a refusal logs the origin and path only, never the query', async () => {
+    const { scope } = makeScope();
+    await expect(scope.fetch(LEATHER_API_URLS[1])).rejects.toBeInstanceOf(StacksSwitchedOffError);
+    expect(String(Reflect.get(scope, stacksRefusalsKey))).not.toContain('pageSize');
+  });
 });

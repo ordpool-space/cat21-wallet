@@ -27,6 +27,10 @@ const query = vi.hoisted(() => {
   return stub;
 });
 
+/* HACK -- Cat21: "Try again" makes the next address scan a full one; the scan
+   service is the module's IO boundary. */
+const forgetAddressScanFrontiers = vi.hoisted(() => vi.fn());
+vi.mock('@app/query/bitcoin/address-scan', () => ({ forgetAddressScanFrontiers }));
 vi.mock('@app/query/bitcoin/balance/btc-balance.query', () => ({
   useGetBtcAccountBalanceWithoutQuoteQuery: () => query.current,
 }));

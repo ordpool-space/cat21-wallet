@@ -1,7 +1,6 @@
 import { BitcoinTransaction, OwnedUtxo, Utxo, UtxoId } from '@leather.io/models';
 import { sumNumbers } from '@leather.io/utils';
 
-import { LeatherApiUtxo } from '../infrastructure/api/leather/leather-api.client';
 import { MempoolDescriptorUtxo } from '../infrastructure/api/mempool/mempool-api.schema';
 import {
   isOutboundTx,
@@ -85,17 +84,6 @@ export function createOwnedUtxoFromMempool(
   return {
     ...utxo,
     ...(utxo.status.block_height !== undefined ? { height: utxo.status.block_height } : {}),
-    keyOrigin: getKeyOrigin(masterFingerprint, utxo.path),
-  };
-}
-
-export function createOwnedUtxoFromLeather(
-  utxo: LeatherApiUtxo,
-  masterFingerprint: string
-): OwnedUtxo {
-  return {
-    ...utxo,
-    value: Number(utxo.value),
     keyOrigin: getKeyOrigin(masterFingerprint, utxo.path),
   };
 }

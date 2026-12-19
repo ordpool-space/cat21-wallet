@@ -4,9 +4,8 @@ import { defaultNetworksKeyedById } from '@leather.io/models';
 
 import { httpCacheConfig } from '../../cache/http-cache.config';
 import { HttpCacheService } from '../../cache/http-cache.service';
-import { RateLimiterService } from '../../rate-limiter/rate-limiter.service';
 import type { SettingsService } from '../../settings/settings.service';
-import { LeatherApiClient } from './leather-api.client';
+import { OrdpoolFeeRatesClient } from './ordpool-fee-rates.client';
 
 /**
  * Seam: every bitcoin fee rate of the wallet (send fee list, custom fee, max
@@ -30,7 +29,7 @@ class PassThroughCache extends HttpCacheService {
   }
 }
 
-function clientOn(networkId: 'mainnet' | 'testnet4' | 'signet'): LeatherApiClient {
+function clientOn(networkId: 'mainnet' | 'testnet4' | 'signet'): OrdpoolFeeRatesClient {
   const settings: SettingsService = {
     getSettings: () => ({
       network: defaultNetworksKeyedById[networkId],
@@ -38,12 +37,7 @@ function clientOn(networkId: 'mainnet' | 'testnet4' | 'signet'): LeatherApiClien
       assetVisibility: {},
     }),
   };
-  return new LeatherApiClient(
-    new PassThroughCache(),
-    settings,
-    { environment: 'production' },
-    new RateLimiterService(settings)
-  );
+  return new OrdpoolFeeRatesClient(new PassThroughCache(), settings);
 }
 
 function requestedUrl(input: Parameters<typeof fetch>[0]): string {
@@ -56,7 +50,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('LeatherApiClient.fetchBitcoinFeeRates', () => {
+describe('OrdpoolFeeRatesClient.fetchBitcoinFeeRates', () => {
   it.each([
     ['mainnet', 'https://api.ordpool.space/api/v1/fees/precise'],
     ['testnet4', 'https://mempool.space/testnet4/api/v1/fees/precise'],
@@ -83,6 +77,6 @@ describe('LeatherApiClient.fetchBitcoinFeeRates', () => {
 
 describe('the fee-rate cache', () => {
   it('serves one answer for a minute', () => {
-    expect(httpCacheConfig['leather-api-bitcoin-fee-rates'].ttl).toBe(60_000);
+    expect(httpCacheConfig['bitcoin-api-fee-rates'].ttl).toBe(60_000);
   });
 });

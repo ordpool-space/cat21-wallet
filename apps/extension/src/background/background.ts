@@ -10,7 +10,11 @@ import type { AgentPolicy } from 'ordpool-sdk/core';
 
 import { bitcoinClient } from '@leather.io/query';
 import type { RpcRequests } from '@leather.io/rpc';
-import { getCat21OrdApiClient, getLeatherApiClient, getUtxosService } from '@leather.io/services';
+import {
+  getCat21OrdApiClient,
+  getOrdpoolFeeRatesClient,
+  getUtxosService,
+} from '@leather.io/services';
 
 import { listenForSessionDurationPort } from '@shared/analytics/session-duration-tracking';
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
@@ -27,6 +31,7 @@ import {
 
 import { queueAnalyticsRequest } from './background-analytics';
 import { resolveAcceptBid } from './cat21/accept-bid-resolver';
+import { createAgentUtxoCache } from './cat21/agent-utxo-cache';
 import { runAutonomousCat21Call } from './cat21/background-agent-call';
 import { makeBackgroundProbeStateCache } from './cat21/background-probe-state';
 import {
@@ -201,8 +206,17 @@ function signerOnLedger(
 // rune, rare sat or cat; the SDK core's funding scan (`classifyOutpoint`,
 // `recommendFunding`) names what is on each coin and auto-selects only a
 // clean one.
+// The service worker has no HTTP cache: a successful read serves the agent for
+// 30 s, a failed one rejects and is never replaced by the earlier state
+// (`agent-utxo-cache.ts`).
+const agentUtxoCache = createAgentUtxoCache({
+  read: ({ fingerprint, descriptor }: { fingerprint: string; descriptor: string }) =>
+    getUtxosService().getDescriptorUtxos(fingerprint, descriptor),
+  keyOf: ({ fingerprint, descriptor }) => `${fingerprint} ${descriptor}`,
+  now: () => Date.now(),
+});
 async function readAvailableUtxos(fingerprint: string, descriptor: string) {
-  const utxos = await getUtxosService().getDescriptorUtxos(fingerprint, descriptor);
+  const utxos = await agentUtxoCache.get({ fingerprint, descriptor });
   return catFundingCoins(utxos);
 }
 
@@ -291,7 +305,7 @@ setTimeout(() => {
       spentToday: accountId => spendLedger.spentToday(accountId),
       availableUtxos: readAvailableUtxos,
       cat21OrdClient: getCat21OrdApiClient(),
-      feeRates: () => getLeatherApiClient().fetchBitcoinFeeRates({ skipCache: true }),
+      feeRates: () => getOrdpoolFeeRatesClient().fetchBitcoinFeeRates({ skipCache: true }),
       orderbook: orderbookReads(),
     }),
     // cat21-result-bus integrity check: accept only messages from one of

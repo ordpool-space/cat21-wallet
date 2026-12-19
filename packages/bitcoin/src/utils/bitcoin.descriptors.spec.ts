@@ -5,7 +5,11 @@ import { HD_KEY_VERSIONS_BY_NETWORK } from '@leather.io/constants';
 import { deriveBip39SeedFromMnemonic } from '@leather.io/crypto';
 import { testMnemonic } from '@leather.io/test-config';
 
-import { deriveAddressesFromDescriptor, extractXpubFromDescriptor } from './bitcoin.descriptors';
+import {
+  deriveAddressAt,
+  deriveAddressesFromDescriptor,
+  extractXpubFromDescriptor,
+} from './bitcoin.descriptors';
 
 const mainnetXpub =
   'xpub6D4nuUzLPukRYKmb6ZYxo5khwLJXHarYQutgauqv8UkAVV8NHw23UZPDoXdJZDqv5hHiyh55jCER2KuYt2a7Egnoj7TF8u7scsJbJPeCneM';
@@ -67,5 +71,38 @@ describe(deriveAddressesFromDescriptor.name, () => {
     });
     expect(results).toHaveLength(2);
     results.forEach(result => expect(result.address.startsWith('bcrt1p')).toBeTruthy());
+  });
+});
+
+/* HACK -- Cat21: one address by chain and index, the same as the batch
+   derivation yields at that place. */
+describe(deriveAddressAt.name, () => {
+  const chains: (0 | 1)[] = [0, 1];
+
+  it.each(['wpkh', 'tr'])('matches deriveAddressesFromDescriptor for %s on both chains', kind => {
+    const accountDescriptor = `${kind}(${mainnetXpub})`;
+    const batch = deriveAddressesFromDescriptor({
+      accountDescriptor,
+      network: 'mainnet',
+      limit: 3,
+    });
+    // The batch interleaves receive and change per index: [r0, c0, r1, c1, r2, c2].
+    for (const addressIndex of [0, 1, 2]) {
+      for (const changeIndex of chains) {
+        expect(
+          deriveAddressAt({ accountDescriptor, network: 'mainnet', changeIndex, addressIndex })
+        ).toEqual(batch[addressIndex * 2 + changeIndex]);
+      }
+    }
+  });
+
+  it('puts the chain and the index into the path', () => {
+    const result = deriveAddressAt({
+      accountDescriptor: `wpkh(${mainnetXpub})`,
+      network: 'mainnet',
+      changeIndex: 1,
+      addressIndex: 7,
+    });
+    expect(result.path).toMatch(/\/1\/7$/);
   });
 });

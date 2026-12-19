@@ -21,6 +21,9 @@ export * from './market-data';
 export * from './currency-formatter/currency-formatter';
 export * from './flatten-object';
 export * from './special-char';
+/* HACK -- Cat21: the one limiter of the Esplora address lookups, shared by the
+ * services' address scan and the restore lookup of `@leather.io/query`. */
+export * from './sliding-window-limiter';
 
 export { spamFilter } from './spam-filter/spam-filter';
 export { extractPhraseFromString } from './extract-phrase-from-string/extract-phrase-from-string';

@@ -1,7 +1,10 @@
 /**
  * Stacks is switched off in the CAT-21 wallet: the wallet makes no request to
  * Hiro, BNS v2, Gamma or Leather's Sanity CMS, and shows no Stacks balance,
- * action or link a user could follow there.
+ * action or link a user could follow there. Leather's API (`api.leather.io`
+ * and its subdomains, such as `staging.api.leather.io`) is switched off the
+ * same way: the wallet reads its coins and history from the network's own
+ * Esplora API, address by address, and sends no descriptor to anyone.
  *
  * Two layers do this.
  *
@@ -32,11 +35,11 @@
 /** The central switch the rendered Stacks surfaces are gated on. */
 export const stacksSwitchedOff = true;
 
-/** Hosts matched by suffix, so every subdomain is covered (`api.testnet.hiro.so`, `70cnou7r.apicdn.sanity.io`). */
-const switchedOffHostSuffixes = ['hiro.so', 'bnsv2.com', 'gamma.io', 'sanity.io'];
+/** Hosts matched by suffix, so every subdomain is covered (`api.testnet.hiro.so`, `70cnou7r.apicdn.sanity.io`, `staging.api.leather.io`). */
+const switchedOffHostSuffixes = ['hiro.so', 'bnsv2.com', 'gamma.io', 'sanity.io', 'api.leather.io'];
 
 /** @knipignore -- read by the e2e fixture and the spec, which knip does not scan. */
-export const stacksSwitchedOffLogPrefix = '[cat21] Stacks is switched off, request refused:';
+export const stacksSwitchedOffLogPrefix = '[cat21] host is switched off, request refused:';
 
 /** @knipignore -- read by the e2e fixture and the spec, which knip does not scan. */
 export const stacksRefusalsKey = 'cat21StacksRefusals';

@@ -1,23 +1,44 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { AccountAddresses } from '@leather.io/models';
 
-import { LeatherApiClient } from '../infrastructure/api/leather/leather-api.client';
+/* HACK -- Cat21: the history comes from the address scan of each descriptor;
+   the scan is stubbed at the service's IO boundary. */
+import type { DescriptorScan } from '../infrastructure/api/esplora/address-scan';
+import { AddressScanService } from '../infrastructure/api/esplora/address-scan.service';
 import { MempoolApiClient } from '../infrastructure/api/mempool/mempool-api.client';
+import { mempoolTransactionSchema } from '../infrastructure/api/mempool/mempool-api.schema';
 import { SettingsService } from '../infrastructure/settings/settings.service';
 import { BitcoinTransactionsService } from './bitcoin-transactions.service';
+
+function esploraTx(txid: string) {
+  return mempoolTransactionSchema.parse({
+    txid,
+    status: { confirmed: true, block_height: 900_000 },
+    vin: [],
+    vout: [{ scriptpubkey_address: 'bc1qsomeone', value: 1000 }],
+  });
+}
+
+function scanOf(address: string, txids: string[]): DescriptorScan {
+  return {
+    derivedPaths: new Map([[address, 'path']]),
+    used: [{ address, path: 'path', chain: 0, index: 0, txs: txids.map(esploraTx), utxos: [] }],
+    frontier: { receive: [0], change: [] },
+  };
+}
+
+const settings: SettingsService = {
+  getSettings: () => {
+    throw new Error('not read: the address scan is stubbed');
+  },
+};
 
 describe(BitcoinTransactionsService.name, () => {
   describe('getAccountTransactions', () => {
     it('deduplicates transactions with the same txid from different descriptors', async () => {
-      const duplicateTx = {
-        txid: 'abc123',
-        amount: 100000,
-      };
-      const uniqueTx = {
-        txid: 'def456',
-        amount: 200000,
-      };
+      const duplicateTx = 'abc123';
+      const uniqueTx = 'def456';
       const nativeSegwitDescriptor = 'wpkh(...)';
       const taprootDescriptor = 'tr(...)';
       const mockAccount: AccountAddresses = {
@@ -30,25 +51,24 @@ describe(BitcoinTransactionsService.name, () => {
           taprootDescriptor,
         },
       };
-      const mockLeatherApiClient = {
-        fetchBitcoinTransactions: (descriptor: string) => {
-          const data =
-            descriptor === nativeSegwitDescriptor ? [duplicateTx] : [duplicateTx, uniqueTx];
-          return Promise.resolve({ data, meta: { totalPages: 1 } });
-        },
-      } as unknown as LeatherApiClient;
+      const addressScan = new AddressScanService(settings);
+      vi.spyOn(addressScan, 'scan').mockImplementation(descriptor =>
+        Promise.resolve(
+          descriptor === nativeSegwitDescriptor
+            ? scanOf('bc1qsegwit', [duplicateTx])
+            : scanOf('bc1ptaproot', [duplicateTx, uniqueTx])
+        )
+      );
 
       const service = new BitcoinTransactionsService(
-        mockLeatherApiClient,
-        {} as unknown as MempoolApiClient,
-        {
-          getSettings: () => ({ network: { chain: { bitcoin: { bitcoinNetwork: 'mainnet' } } } }),
-        } as unknown as SettingsService
+        addressScan,
+        Object.create(MempoolApiClient.prototype),
+        settings
       );
       const result = await service.getAccountTransactions(mockAccount);
       expect(result).toHaveLength(2);
-      expect(result[0].txid).toEqual(duplicateTx.txid);
-      expect(result[1].txid).toEqual(uniqueTx.txid);
+      expect(result[0].txid).toEqual(duplicateTx);
+      expect(result[1].txid).toEqual(uniqueTx);
     });
 
     it('should return empty array for accounts without bitcoin address info', async () => {
@@ -59,9 +79,9 @@ describe(BitcoinTransactionsService.name, () => {
         },
       };
       const service = new BitcoinTransactionsService(
-        {} as unknown as LeatherApiClient,
-        {} as unknown as MempoolApiClient,
-        {} as unknown as SettingsService
+        new AddressScanService(settings),
+        Object.create(MempoolApiClient.prototype),
+        settings
       );
       const result = await service.getAccountTransactions(mockAccount);
       expect(result).toEqual([]);

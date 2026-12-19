@@ -1834,17 +1834,12 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
       join(EXTENSION_ROOT, 'src/app/pages/cat21-confirm/use-fresh-funding-utxos.ts')
     );
     expect(fresh).toMatch(/useOnMount\(\(\) => \{\s*refetchUtxos\(\)\.then\(/);
-    // The refetch drops the cached answers of both sources of the set: the
-    // Leather API and, on regtest, the mempool API.
-    const utxosHooks = read(join(EXTENSION_ROOT, 'src/app/query/bitcoin/utxos/utxos.hooks.ts'));
-    for (const key of [
-      'leather-api-utxos',
-      'leather-api-bitcoin-descriptor-transactions',
-      'mempool-api-address-utxos',
-      'mempool-api-address-transactions',
-    ]) {
-      expect(utxosHooks).toContain(`getHttpCacheService().clear('${key}')`);
-    }
+    // The set comes from the address scan, which keeps no HTTP cache: the
+    // fresh read asks the service directly, and "Try again" makes it a full
+    // gap scan (see the block on Leather's API below).
+    expect(read(join(EXTENSION_ROOT, 'src/app/query/bitcoin/utxos/utxos.hooks.ts'))).toMatch(
+      /const fresh = await getUtxosService\(\)\s*\.getAccountUtxos\(request\)/
+    );
     expect(fresh).toContain("loading: read === 'reading' || (isLoading && !isError),");
     expect(fresh).toContain("readFailed: read === 'failed' || (read === 'fresh' && isError),");
     expect(src).toMatch(/model=\{shownNotice\}/);
@@ -2349,7 +2344,7 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
   it('the guard covers the four switched-off hosts', () => {
     const src = code('src/shared/stacks-switched-off.ts');
     expect(src).toMatch(
-      /switchedOffHostSuffixes = \['hiro\.so', 'bnsv2\.com', 'gamma\.io', 'sanity\.io'\]/
+      /switchedOffHostSuffixes = \['hiro\.so', 'bnsv2\.com', 'gamma\.io', 'sanity\.io', 'api\.leather\.io'\]/
     );
     expect(src).toContain('export const stacksSwitchedOff = true;');
   });
@@ -2492,7 +2487,6 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
       'https://ordinals.com/*',
       'https://mempool.space/*',
       'https://blockstream.info/*',
-      'https://api.leather.io/*',
       'http://localhost/*',
       'http://127.0.0.1/*',
     ]);
@@ -3090,10 +3084,75 @@ describe('a mint’s own addresses come from the account, never from an intent',
 });
 
 describe('no request reaches Leather’s API: coins and history come address by address from the network’s Esplora', () => {
-  it.todo('the manifest host list carries no leather.io host');
+  // The account descriptor (with its xpub) and a client id went to Leather for
+  // every coin and history read. The wallet derives its addresses itself and
+  // asks the network's own Esplora API one address per request
+  // (packages/services/src/infrastructure/api/esplora/); the backstop refuses
+  // Leather's API hosts (src/shared/stacks-switched-off.ts).
+
+  it('the manifest host list carries no leather.io host', async () => {
+    const { default: generateManifest } = await import('../../scripts/generate-manifest.js');
+    expect(
+      generateManifest('0.0.0').host_permissions.filter((host: string) =>
+        host.includes('leather.io')
+      )
+    ).toEqual([]);
+  });
+
+  it('the backstop refuses api.leather.io and its subdomains', () => {
+    const src = liveCode(read(join(EXTENSION_ROOT, 'src/shared/stacks-switched-off.ts')));
+    expect(src).toMatch(/switchedOffHostSuffixes = \[[^\]]*'api\.leather\.io'\]/u);
+  });
+
+  it.each([
+    'packages/services/src/utxos/utxos.service.ts',
+    'packages/services/src/transactions/bitcoin-transactions.service.ts',
+    'packages/services/src/balances/btc-balances.service.ts',
+    'packages/services/src/coin-selection/bitcoin-coin-selection.service.ts',
+    'packages/services/src/fees/bitcoin-transaction-fees.service.ts',
+    'packages/queries/src/fees/bitcoin-fee-rates.query-config.ts',
+    'apps/extension/src/background/background.ts',
+  ])('%s imports no LeatherApiClient', path => {
+    const src = liveCode(read(join(REPO_ROOT, path)));
+    expect(src).not.toMatch(/\bLeatherApiClient\b|\bgetLeatherApiClient\b/u);
+  });
+
   it.todo(
-    'utxos, bitcoin-transactions, market-data, btc-balances and background import no LeatherApiClient'
+    'market-data imports no LeatherApiClient (its STX, SIP-10 and fiat branches go with the Leather-only specs, on the maintainer’s yes)'
   );
-  it.todo('no X-Client-ID string in packages/services/src');
-  it.todo('the coin refetch drops the address-scan frontier, not Leather cache keys');
+
+  it('no source in packages/services/src sends an X-Client-ID', () => {
+    const offenders = findFiles([join(REPO_ROOT, 'packages/services/src')], SOURCE_EXTS)
+      .filter(f => !/\.spec\.tsx?$/u.test(f))
+      .filter(f => /x-client-id/iu.test(read(f)))
+      .map(f => relative(REPO_ROOT, f));
+    expect(offenders).toEqual([]);
+  });
+
+  it('the coin read drops no Leather cache keys, and "Try again" makes the next scan a full one', () => {
+    const hooks = read(join(EXTENSION_ROOT, 'src/app/query/bitcoin/utxos/utxos.hooks.ts'));
+    expect(liveCode(hooks)).not.toContain('leather-api');
+    expect(hooks).toMatch(
+      /retry\(\) \{\s*forgetAddressScanFrontiers\(\);\s*void query\.refetch\(\);/u
+    );
+    const balance = read(
+      join(EXTENSION_ROOT, 'src/app/query/bitcoin/balance/btc-balance.hooks.ts')
+    );
+    expect(balance).toMatch(
+      /retry\(\) \{\s*forgetAddressScanFrontiers\(\);\s*void query\.refetch\(\);/u
+    );
+    const keys = read(join(EXTENSION_ROOT, 'src/app/common/hooks/use-key-actions.ts'));
+    expect(keys).toMatch(/unlockWallet\(password: string\) \{\s*forgetAddressScanFrontiers\(\);/u);
+    expect(keys).toMatch(
+      /switchAccount\(accountId: AccountId\) \{\s*forgetAddressScanFrontiers\(\);/u
+    );
+  });
+
+  it('the agent reads its coins through the 30 s cache that never serves a failed read', () => {
+    const src = liveCode(read(join(EXTENSION_ROOT, 'src/background/background.ts')));
+    expect(src).toContain('const utxos = await agentUtxoCache.get({ fingerprint, descriptor });');
+    expect(src).not.toMatch(
+      /readAvailableUtxos[\s\S]{0,200}getUtxosService\(\)\.getDescriptorUtxos\(fingerprint, descriptor\);\s*return/u
+    );
+  });
 });

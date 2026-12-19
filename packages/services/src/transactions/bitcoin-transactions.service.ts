@@ -3,20 +3,44 @@ import { inject, injectable } from 'inversify';
 import { AccountAddresses, BitcoinTransaction } from '@leather.io/models';
 import { hasBitcoinAddress } from '@leather.io/utils';
 
-import { LeatherApiClient } from '../infrastructure/api/leather/leather-api.client';
+/* HACK -- Cat21: history comes from the network's own Esplora API, address by
+ * address (`AddressScanService`), on every network; a single transaction by
+ * txid from the same API (`/tx/<txid>`). */
+import type { DescriptorScan } from '../infrastructure/api/esplora/address-scan';
+import { AddressScanService } from '../infrastructure/api/esplora/address-scan.service';
 import { MempoolApiClient } from '../infrastructure/api/mempool/mempool-api.client';
-import { selectBitcoinNetworkMode } from '../infrastructure/settings/settings.selectors';
+import { selectBitcoinApiUrl } from '../infrastructure/settings/settings.selectors';
 import type { SettingsService } from '../infrastructure/settings/settings.service';
 import { Types } from '../inversify.types';
 import {
-  createBitcoinTransactionFromLeather,
+  createBitcoinTransactionFromEsplora,
   createBitcoinTransactionFromMempool,
 } from './bitcoin-transactions.utils';
+
+/* HACK -- Cat21: the transactions of the given scans, each once, with every
+ * input and output owned whose address any of the scans derived. */
+export function accountTransactionsOf(scans: DescriptorScan[]): BitcoinTransaction[] {
+  const ownedPaths = new Map<string, string>();
+  for (const scan of scans) {
+    for (const [address, path] of scan.derivedPaths) ownedPaths.set(address, path);
+  }
+  const byTxid = new Map<string, BitcoinTransaction>();
+  for (const scan of scans) {
+    for (const found of scan.used) {
+      for (const tx of found.txs) {
+        if (!byTxid.has(tx.txid)) {
+          byTxid.set(tx.txid, createBitcoinTransactionFromEsplora(tx, ownedPaths));
+        }
+      }
+    }
+  }
+  return Array.from(byTxid.values());
+}
 
 @injectable()
 export class BitcoinTransactionsService {
   constructor(
-    private readonly leatherApiClient: LeatherApiClient,
+    private readonly addressScanService: AddressScanService,
     private readonly mempoolApiClient: MempoolApiClient,
     @inject(Types.SettingsService) private readonly settings: SettingsService
   ) {}
@@ -25,18 +49,15 @@ export class BitcoinTransactionsService {
     txid: string,
     signal?: AbortSignal
   ): Promise<BitcoinTransaction | null> {
-    const networkMode = selectBitcoinNetworkMode(this.settings.getSettings());
-    if (networkMode === 'regtest') {
-      const mempoolTx = await this.mempoolApiClient.fetchTransactionByTxId(txid, undefined, {
-        signal,
-      });
-      return mempoolTx ? createBitcoinTransactionFromMempool(mempoolTx) : null;
-    }
-    const leatherTx = await this.leatherApiClient.fetchBitcoinTransactionByTxId(txid, { signal });
-    return leatherTx ? createBitcoinTransactionFromLeather(leatherTx) : null;
+    const mempoolTx = await this.mempoolApiClient.fetchTransactionByTxId(
+      txid,
+      selectBitcoinApiUrl(this.settings.getSettings()),
+      { signal }
+    );
+    return mempoolTx ? createBitcoinTransactionFromMempool(mempoolTx) : null;
   }
 
-  /* 
+  /*
     Gets bitcoin transactions for an account
   */
   public async getAccountTransactions(
@@ -45,54 +66,20 @@ export class BitcoinTransactionsService {
   ): Promise<BitcoinTransaction[]> {
     if (!hasBitcoinAddress(account)) return [];
 
-    const [nativeSegwitTxs, taprootTxs] = await Promise.all([
-      this.getDescriptorTransactions(account.bitcoin.nativeSegwitDescriptor, signal),
-      this.getDescriptorTransactions(account.bitcoin.taprootDescriptor, signal),
+    const scans = await Promise.all([
+      this.addressScanService.scan(account.bitcoin.nativeSegwitDescriptor, signal),
+      this.addressScanService.scan(account.bitcoin.taprootDescriptor, signal),
     ]);
-
-    const uniqueTxsMap = new Map<string, BitcoinTransaction>();
-    [...nativeSegwitTxs, ...taprootTxs].forEach(tx => {
-      if (!uniqueTxsMap.has(tx.txid)) {
-        uniqueTxsMap.set(tx.txid, tx);
-      }
-    });
-
-    return Array.from(uniqueTxsMap.values());
+    return accountTransactionsOf(scans);
   }
 
-  /* 
+  /*
     Gets bitcoin transactions for a descriptor
   */
   public async getDescriptorTransactions(
     descriptor: string,
     signal?: AbortSignal
   ): Promise<BitcoinTransaction[]> {
-    const networkMode = selectBitcoinNetworkMode(this.settings.getSettings());
-    if (networkMode === 'regtest') {
-      const mempoolTxs = await this.mempoolApiClient.fetchDescriptorTransactions(descriptor, {
-        signal,
-      });
-      return mempoolTxs.map(createBitcoinTransactionFromMempool);
-    }
-    const firstPage = await this.leatherApiClient.fetchBitcoinTransactions(
-      descriptor,
-      { page: 1, pageSize: 150 },
-      { signal }
-    );
-    const pagesToFetch = Math.min(firstPage.meta.totalPages, 5);
-    if (pagesToFetch <= 1) return firstPage.data.map(createBitcoinTransactionFromLeather);
-
-    const remainingPages = await Promise.all(
-      Array.from({ length: pagesToFetch - 1 }, (_, i) =>
-        this.leatherApiClient.fetchBitcoinTransactions(
-          descriptor,
-          { page: i + 2, pageSize: 150 },
-          { signal }
-        )
-      )
-    );
-    return [firstPage, ...remainingPages].flatMap(p =>
-      p.data.map(createBitcoinTransactionFromLeather)
-    );
+    return accountTransactionsOf([await this.addressScanService.scan(descriptor, signal)]);
   }
 }

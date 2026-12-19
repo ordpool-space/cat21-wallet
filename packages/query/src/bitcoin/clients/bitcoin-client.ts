@@ -3,6 +3,10 @@ import axios from 'axios';
 import { MEMPOOL_BASE_URL } from '@leather.io/constants';
 /* HACK -- Cat21: ORDPOOL_API_URL for the mainnet fee rates. */
 import { BitcoinTx, ORDPOOL_API_URL } from '@leather.io/models';
+/* HACK -- Cat21: every address lookup also runs through the context's one
+   Esplora address limiter, shared with the services' address scan, so the
+   wallet stays below the per-IP rule on `/api/address/*` together. */
+import { esploraAddressLimiter } from '@leather.io/utils';
 
 import { UtxoResponseItem } from '../../types/utxo';
 import { getBitcoinRatelimiter } from '../bitcoin-rate-limiter';
@@ -18,7 +22,11 @@ function AddressApi(basePath: string) {
   return {
     async getTransactionsByAddress(address: string, signal?: AbortSignal) {
       const resp = await rateLimiter.add(
-        () => axios.get<BitcoinTx[]>(`${basePath}/address/${address}/txs`, { signal }),
+        () =>
+          esploraAddressLimiter.run(
+            () => axios.get<BitcoinTx[]>(`${basePath}/address/${address}/txs`, { signal }),
+            signal
+          ),
         { signal, throwOnTimeout: true }
       );
       return resp.data;
@@ -31,7 +39,11 @@ function AddressApi(basePath: string) {
        guessed zero would end the account search there without a word. */
     async getAddressTransactionCount(address: string, signal?: AbortSignal): Promise<number> {
       const resp = await rateLimiter.add(
-        () => axios.get<EsploraAddressStats>(`${basePath}/address/${address}`, { signal }),
+        () =>
+          esploraAddressLimiter.run(
+            () => axios.get<EsploraAddressStats>(`${basePath}/address/${address}`, { signal }),
+            signal
+          ),
         { signal, priority: 1, throwOnTimeout: true }
       );
       const confirmed = resp.data?.chain_stats?.tx_count;
@@ -43,7 +55,11 @@ function AddressApi(basePath: string) {
     },
     async getUtxosByAddress(address: string, signal?: AbortSignal): Promise<UtxoResponseItem[]> {
       const resp = await rateLimiter.add(
-        () => axios.get<UtxoResponseItem[]>(`${basePath}/address/${address}/utxo`, { signal }),
+        () =>
+          esploraAddressLimiter.run(
+            () => axios.get<UtxoResponseItem[]>(`${basePath}/address/${address}/utxo`, { signal }),
+            signal
+          ),
         { signal, priority: 1, throwOnTimeout: true }
       );
       return resp.data.sort((a, b) => a.vout - b.vout);

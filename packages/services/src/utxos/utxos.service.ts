@@ -10,18 +10,16 @@ import {
   Cat21OrdApiClient,
   fetchCatBearingUtxoIds,
 } from '../infrastructure/api/cat21-ord/cat21-ord-api.client';
-import { LeatherApiClient } from '../infrastructure/api/leather/leather-api.client';
-import { MempoolApiClient } from '../infrastructure/api/mempool/mempool-api.client';
+/* HACK -- Cat21: the account's coins and history come from the network's own
+ * Esplora API, address by address (`AddressScanService`), on every network. */
+import type { DescriptorScan } from '../infrastructure/api/esplora/address-scan';
+import { AddressScanService } from '../infrastructure/api/esplora/address-scan.service';
 import { selectBitcoinNetworkMode } from '../infrastructure/settings/settings.selectors';
 import type { SettingsService } from '../infrastructure/settings/settings.service';
 import { Types } from '../inversify.types';
-import { BitcoinTransactionsService } from '../transactions/bitcoin-transactions.service';
+import { accountTransactionsOf } from '../transactions/bitcoin-transactions.service';
 import { AccountRequest } from '../types/request.types';
-import {
-  createOwnedUtxoFromLeather,
-  createOwnedUtxoFromMempool,
-  getUtxoTotals,
-} from './utxos.utils';
+import { createOwnedUtxoFromMempool, getUtxoTotals } from './utxos.utils';
 
 export interface UtxoTotals {
   confirmed: OwnedUtxo[];
@@ -51,9 +49,9 @@ export const emptyUtxos: UtxoTotals = {
 @injectable()
 export class UtxosService {
   constructor(
-    private readonly leatherApiClient: LeatherApiClient,
-    private readonly mempoolApiClient: MempoolApiClient,
-    private readonly bitcoinTransactionsService: BitcoinTransactionsService,
+    /* HACK -- Cat21: the address scan is the one source of the account's coins
+     * and history. */
+    private readonly addressScanService: AddressScanService,
     @inject(Types.SettingsService) private readonly settings: SettingsService,
     /* HACK -- Cat21: Cat21OrdApiClient injected for per-UTXO cat probing per
      * Phase 3.0 safety. Used on mainnet only; on every other network no probe runs. */
@@ -68,27 +66,14 @@ export class UtxosService {
   ): Promise<UtxoTotals> {
     if (!hasBitcoinAddress(account)) return emptyUtxos;
 
-    const [nativeSegwitUtxos, taprootUtxos] = await Promise.all([
-      !exclusions?.nativeSegwitAddresses
-        ? this.getDescriptorUtxos(
-            account.id.fingerprint,
-            account.bitcoin.nativeSegwitDescriptor,
-            signal
-          )
-        : Promise.resolve(emptyUtxos),
-      !exclusions?.taprootAddresses
-        ? this.getDescriptorUtxos(account.id.fingerprint, account.bitcoin.taprootDescriptor, signal)
-        : Promise.resolve(emptyUtxos),
-    ]);
-    return {
-      confirmed: [...nativeSegwitUtxos.confirmed, ...taprootUtxos.confirmed],
-      inbound: [...nativeSegwitUtxos.inbound, ...taprootUtxos.inbound],
-      outbound: [...nativeSegwitUtxos.outbound, ...taprootUtxos.outbound],
-      protected: [...nativeSegwitUtxos.protected, ...taprootUtxos.protected],
-      dust: [...nativeSegwitUtxos.dust, ...taprootUtxos.dust],
-      unspendable: [...nativeSegwitUtxos.unspendable, ...taprootUtxos.unspendable],
-      available: [...nativeSegwitUtxos.available, ...taprootUtxos.available],
-    };
+    /* HACK -- Cat21: one set for the account, so a transaction that spends
+     * from both of its descriptors is read once and its owned inputs are
+     * marked against all of the account's addresses. */
+    const descriptors = [
+      ...(!exclusions?.nativeSegwitAddresses ? [account.bitcoin.nativeSegwitDescriptor] : []),
+      ...(!exclusions?.taprootAddresses ? [account.bitcoin.taprootDescriptor] : []),
+    ];
+    return this.getUtxoTotalsOf(account.id.fingerprint, descriptors, signal);
   }
 
   /**
@@ -99,10 +84,22 @@ export class UtxosService {
     descriptor: string,
     signal?: AbortSignal
   ): Promise<UtxoTotals> {
-    const [totalUtxos, btcTxs] = await Promise.all([
-      this.getDescriptorTotalUtxos(descriptor, fingerprint, signal),
-      this.bitcoinTransactionsService.getDescriptorTransactions(descriptor, signal),
-    ]);
+    return this.getUtxoTotalsOf(fingerprint, [descriptor], signal);
+  }
+
+  /* HACK -- Cat21: the coins and history of the given descriptors, from one
+   * address scan each. A failed scan rejects: there is no partial and no empty
+   * set. */
+  private async getUtxoTotalsOf(
+    fingerprint: string,
+    descriptors: string[],
+    signal?: AbortSignal
+  ): Promise<UtxoTotals> {
+    const scans = await Promise.all(
+      descriptors.map(descriptor => this.addressScanService.scan(descriptor, signal))
+    );
+    const totalUtxos = ownedUtxosOf(scans, fingerprint);
+    const btcTxs = accountTransactionsOf(scans);
     /* HACK -- Cat21: cat-bearing UTXO probe per Phase 3.0 safety. Per-output
      * /output query on cat21-ord, rate-limited. Failure mode is "assume cat
      * present" (see fetchCatBearingUtxoIds doc); the resulting UTXOs land in
@@ -114,20 +111,19 @@ export class UtxosService {
         : [];
     return getUtxoTotals(fingerprint, totalUtxos, btcTxs, catBearingUtxoIds);
   }
+}
 
-  private async getDescriptorTotalUtxos(
-    descriptor: string,
-    fingerprint: string,
-    signal?: AbortSignal
-  ): Promise<OwnedUtxo[]> {
-    const networkMode = selectBitcoinNetworkMode(this.settings.getSettings());
-    if (networkMode === 'regtest') {
-      const mempoolApiUtxos = await this.mempoolApiClient.fetchDescriptorUtxos(descriptor, {
-        signal,
-      });
-      return mempoolApiUtxos.map(utxo => createOwnedUtxoFromMempool(utxo, fingerprint));
-    }
-    const leatherApiUtxos = await this.leatherApiClient.fetchUtxos(descriptor, { signal });
-    return leatherApiUtxos.map(utxo => createOwnedUtxoFromLeather(utxo, fingerprint));
-  }
+/* HACK -- Cat21: the coins of every used address the scans found, with the
+ * address and derivation path they were read for. */
+function ownedUtxosOf(scans: DescriptorScan[], fingerprint: string): OwnedUtxo[] {
+  return scans.flatMap(scan =>
+    scan.used.flatMap(found =>
+      found.utxos.map(utxo =>
+        createOwnedUtxoFromMempool(
+          { ...utxo, address: found.address, path: found.path },
+          fingerprint
+        )
+      )
+    )
+  );
 }

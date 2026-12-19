@@ -3,6 +3,7 @@ import type { AccountId } from '@leather.io/models';
 */
 import type { AccountId, BtcBalance } from '@leather.io/models';
 
+import { forgetAddressScanFrontiers } from '@app/query/bitcoin/address-scan';
 import { useAccountAddresses } from '@app/services/accounts/use-account-addresses';
 import { useAccountRequest } from '@app/services/accounts/use-account-request';
 import { toFetchState } from '@app/services/fetch-state';
@@ -35,7 +36,9 @@ export function useCurrentBtcBalance(): CurrentBtcBalance {
     state: 'unknown',
     errorMessage: balance.state === 'error' ? balance.errorMessage : '',
     isRetrying: query.isFetching,
+    // "Try again" runs a full gap scan, not only the known addresses.
     retry() {
+      forgetAddressScanFrontiers();
       void query.refetch();
     },
   };

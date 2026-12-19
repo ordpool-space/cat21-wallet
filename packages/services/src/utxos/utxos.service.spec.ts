@@ -1,15 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { defaultNetworksKeyedById } from '@leather.io/models';
+
 import outputWithCat from '../infrastructure/api/cat21-ord/__fixtures__/output-with-cat.json';
 import outputWithoutCat from '../infrastructure/api/cat21-ord/__fixtures__/output-without-cat.json';
-import type { Cat21OrdApiClient } from '../infrastructure/api/cat21-ord/cat21-ord-api.client';
-import type {
-  LeatherApiClient,
-  LeatherApiUtxo,
-} from '../infrastructure/api/leather/leather-api.client';
-import type { MempoolApiClient } from '../infrastructure/api/mempool/mempool-api.client';
+import { Cat21OrdApiClient } from '../infrastructure/api/cat21-ord/cat21-ord-api.client';
+import type { DescriptorScan } from '../infrastructure/api/esplora/address-scan';
+import { AddressScanService } from '../infrastructure/api/esplora/address-scan.service';
+import { mempoolUtxoSchema } from '../infrastructure/api/mempool/mempool-api.schema';
 import type { SettingsService } from '../infrastructure/settings/settings.service';
-import type { BitcoinTransactionsService } from '../transactions/bitcoin-transactions.service';
 import { UtxosService } from './utxos.service';
 
 /**
@@ -21,40 +20,52 @@ import { UtxosService } from './utxos.service';
  *
  * The collaborators are stubbed at the service's IO boundary. cat21-ord answers
  * with the captured `/output` responses in `__fixtures__` (a real 546-sat cat,
- * and a coin without one); the Leather UTXO carries `value` as the wire string.
- * The `as unknown as` casts follow this package's convention for class-typed
- * collaborators, of which the service reads one method each.
+ * and a coin without one); the address scan answers with the coins of one used
+ * address, in the shape of Esplora's `/address/<a>/utxo`.
  */
 
 // The cat UTXO is the captured cat's own outpoint.
-const CAT = { txid: outputWithCat.transaction, vout: 0, value: '546', height: 840_000 };
-const PLAIN = { txid: 'a'.repeat(64), vout: 1, value: '50000', height: 840_000 };
+const CAT = { txid: outputWithCat.transaction, vout: 0, value: 546 };
+const PLAIN = { txid: 'a'.repeat(64), vout: 1, value: 50_000 };
 
-function leatherUtxo(u: typeof CAT): LeatherApiUtxo {
-  return { ...u, address: 'bc1qtest', path: 'm/84/0/0/0/0' } as unknown as LeatherApiUtxo;
+function esploraUtxo(u: typeof CAT) {
+  return mempoolUtxoSchema.parse({ ...u, status: { confirmed: true, block_height: 840_000 } });
 }
 
-function service(mode: 'mainnet' | 'testnet') {
-  const leatherApiClient = {
-    fetchUtxos: vi.fn(() => Promise.resolve([leatherUtxo(CAT), leatherUtxo(PLAIN)])),
-  } as unknown as LeatherApiClient;
-  const bitcoinTransactionsService = {
-    getDescriptorTransactions: vi.fn(() => Promise.resolve([])),
-  } as unknown as BitcoinTransactionsService;
-  const settings = {
-    getSettings: () => ({ network: { chain: { bitcoin: { mode } } } }),
-  } as unknown as SettingsService;
-  const fetchOutput = vi.fn((outpoint: string) =>
-    Promise.resolve(outpoint === `${CAT.txid}:${CAT.vout}` ? outputWithCat : outputWithoutCat)
-  );
-  const cat21OrdClient = { fetchOutput } as unknown as Cat21OrdApiClient;
-  const utxos = new UtxosService(
-    leatherApiClient,
-    {} as unknown as MempoolApiClient,
-    bitcoinTransactionsService,
-    settings,
-    cat21OrdClient
-  );
+function scanWith(utxos: (typeof CAT)[]): DescriptorScan {
+  return {
+    derivedPaths: new Map([['bc1qtest', 'm/84/0/0/0/0']]),
+    used: [
+      {
+        address: 'bc1qtest',
+        path: 'm/84/0/0/0/0',
+        chain: 0,
+        index: 0,
+        txs: [],
+        utxos: utxos.map(esploraUtxo),
+      },
+    ],
+    frontier: { receive: [0], change: [] },
+  };
+}
+
+function service(networkId: 'mainnet' | 'testnet4') {
+  const settings: SettingsService = {
+    getSettings: () => ({
+      network: defaultNetworksKeyedById[networkId],
+      quoteCurrency: 'USD',
+      assetVisibility: {},
+    }),
+  };
+  const addressScan = new AddressScanService(settings);
+  vi.spyOn(addressScan, 'scan').mockResolvedValue(scanWith([CAT, PLAIN]));
+  const cat21OrdClient: Cat21OrdApiClient = Object.create(Cat21OrdApiClient.prototype);
+  const fetchOutput = vi
+    .spyOn(cat21OrdClient, 'fetchOutput')
+    .mockImplementation(outpoint =>
+      Promise.resolve(outpoint === `${CAT.txid}:${CAT.vout}` ? outputWithCat : outputWithoutCat)
+    );
+  const utxos = new UtxosService(addressScan, settings, cat21OrdClient);
   return { utxos, fetchOutput };
 }
 
@@ -70,9 +81,23 @@ describe('UtxosService.getDescriptorUtxos', () => {
     // WAL HARD RULE #2 applies on mainnet only: testnet and signet have no
     // cat21-ord, and probing anyway would (fail closed) lock every UTXO and
     // block every send there. This pins that boundary as a decision.
-    const { utxos, fetchOutput } = service('testnet');
+    const { utxos, fetchOutput } = service('testnet4');
     const totals = await utxos.getDescriptorUtxos('f', 'tr(xpub)');
     expect(totals.protected).toEqual([]);
     expect(fetchOutput).toHaveBeenCalledTimes(0);
+  });
+
+  it('maps an Esplora coin to an owned UTXO with the address, path and key origin it was read for', async () => {
+    const { utxos } = service('testnet4');
+    const totals = await utxos.getDescriptorUtxos('deadbeef', 'wpkh(xpub)');
+    expect(totals.confirmed[0]).toMatchObject({
+      txid: CAT.txid,
+      vout: CAT.vout,
+      value: CAT.value,
+      height: 840_000,
+      address: 'bc1qtest',
+      path: 'm/84/0/0/0/0',
+      keyOrigin: 'deadbeef/84/0/0/0/0',
+    });
   });
 });

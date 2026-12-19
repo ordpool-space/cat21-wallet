@@ -57,6 +57,48 @@ export interface DeriveAddressesFromDescriptorResult {
   path: string;
 }
 
+/* HACK -- Cat21: one address of an account descriptor, by chain (0 receive,
+   1 change) and index, for the wallet's own gap-limit scan on the network's
+   Esplora API, which asks one derived address per request. */
+export interface DeriveAddressAtArgs {
+  accountDescriptor: string;
+  network: BitcoinNetworkModes;
+  changeIndex: 0 | 1;
+  addressIndex: number;
+}
+
+export function deriveAddressAt({
+  accountDescriptor,
+  network,
+  changeIndex,
+  addressIndex,
+}: DeriveAddressAtArgs): DeriveAddressesFromDescriptorResult {
+  const accountKeychain = deriveKeychainFromXpub(extractXpubFromDescriptor(accountDescriptor));
+  const paymentType = inferPaymentTypeFromDescriptor(accountDescriptor);
+  const derivationPathFn = whenSupportedPaymentType(paymentType)({
+    p2tr: makeTaprootAddressIndexDerivationPath,
+    p2wpkh: makeNativeSegwitAddressIndexDerivationPath,
+  });
+  const address = whenSupportedPaymentType(paymentType)({
+    p2tr: getTaprootAddress({ addressIndex, changeIndex, keychain: accountKeychain, network }),
+    p2wpkh: getNativeSegwitAddress({
+      addressIndex,
+      changeIndex,
+      keychain: accountKeychain,
+      network,
+    }),
+  });
+  return {
+    address,
+    path: derivationPathFn({
+      network,
+      accountIndex: accountKeychain.index - HARDENED_OFFSET,
+      addressIndex,
+      changeIndex,
+    }),
+  };
+}
+
 export function deriveAddressesFromDescriptor({
   accountDescriptor,
   network,

@@ -33,6 +33,10 @@ const query = vi.hoisted(() => {
   return stub;
 });
 
+/* HACK -- Cat21: "Try again" makes the next address scan a full one; the scan
+   service is the module's IO boundary. */
+const forgetAddressScanFrontiers = vi.hoisted(() => vi.fn());
+vi.mock('@app/query/bitcoin/address-scan', () => ({ forgetAddressScanFrontiers }));
 vi.mock('./btc-balance.query', () => ({
   useGetBtcAccountBalanceWithoutQuoteQuery: () => query.current,
 }));
@@ -48,6 +52,7 @@ const refetch = vi.fn(() => Promise.resolve());
 
 beforeEach(() => {
   refetch.mockClear();
+  forgetAddressScanFrontiers.mockClear();
   query.current = { isLoading: false, isError: false, isFetching: false, error: null, refetch };
 });
 
@@ -68,6 +73,10 @@ describe('useCurrentBtcBalance', () => {
     if (result.current.state !== 'unknown') throw new Error('expected an unknown balance');
     result.current.retry();
     expect(refetch).toHaveBeenCalledTimes(1);
+    expect(forgetAddressScanFrontiers).toHaveBeenCalledTimes(1);
+    expect(forgetAddressScanFrontiers.mock.invocationCallOrder[0]).toBeLessThan(
+      refetch.mock.invocationCallOrder[0]
+    );
   });
 
   it('says when a retry is running, so the screen can show it', () => {

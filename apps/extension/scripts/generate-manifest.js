@@ -129,13 +129,11 @@ const manifest = {
     'https://*.mempool.space/*',
     */
     'https://blockstream.info/*',
-    // Leather upstream plumbing still firing in the background:
-    //   - api.leather.io: market data, fee rates, native-token price list
-    /* HACK -- Cat21: Stacks off in cat21-wallet (see ordinals.hiro.so above).
-    //   - api.hiro.so: Bitcoin tx + fee endpoints reused from Stacks path
-    */
-    'https://api.leather.io/*',
-    /* HACK -- Cat21: Stacks off in cat21-wallet (see ordinals.hiro.so above).
+    /* HACK -- Cat21: Leather's API is switched off; every api.leather.io host
+       is refused (src/shared/stacks-switched-off.ts) and the coins and history
+       come from the network's own bitcoin API, so the wallet asks for no
+       leather.io permission. Stacks off in cat21-wallet (see ordinals.hiro.so
+       above).
     'https://api.hiro.so/*',
     */
     // The inpage script is injected into every page; the content-script

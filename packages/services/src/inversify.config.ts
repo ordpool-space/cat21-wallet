@@ -21,9 +21,10 @@ import { BitcoinTransactionFeesService } from './fees/bitcoin-transaction-fees.s
 import { StacksTransactionFeesService } from './fees/stacks-transaction-fees.service';
 import { BnsV2ApiClient } from './infrastructure/api/bns-v2/bns-v2-api.client';
 import { Cat21OrdApiClient } from './infrastructure/api/cat21-ord/cat21-ord-api.client';
+import { AddressScanService } from './infrastructure/api/esplora/address-scan.service';
 import { HiroStacksApiClient } from './infrastructure/api/hiro/hiro-stacks-api.client';
-import { LeatherApiClient } from './infrastructure/api/leather/leather-api.client';
 import { LeatherAuthApiClient } from './infrastructure/api/leather/leather-auth-api.client';
+import { OrdpoolFeeRatesClient } from './infrastructure/api/ordpool/ordpool-fee-rates.client';
 import type { AuthSessionService } from './infrastructure/auth/auth-session.service';
 import { SignInService } from './infrastructure/auth/sign-in.service';
 import { HttpCacheService } from './infrastructure/cache/http-cache.service';
@@ -200,12 +201,18 @@ export function getCat21OrdApiClient() {
   return getServicesContainer().get(Cat21OrdApiClient);
 }
 
+/* HACK -- Cat21: the bitcoin fee rates, and the account address scan whose
+ * frontier the wallet drops on unlock, account switch and "Try again". */
+export function getOrdpoolFeeRatesClient() {
+  return getServicesContainer().get(OrdpoolFeeRatesClient);
+}
+export function getAddressScanService() {
+  return getServicesContainer().get(AddressScanService);
+}
+
 /*
   API Layer Clients
 */
-export function getLeatherApiClient() {
-  return getServicesContainer().get(LeatherApiClient);
-}
 export function getLeatherAuthApiClient() {
   return getServicesContainer().get(LeatherAuthApiClient);
 }

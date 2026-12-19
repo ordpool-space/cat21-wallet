@@ -33,12 +33,11 @@ export type HttpCacheKey =
   | 'mempool-api-address-transactions'
   | 'mempool-api-transaction-by-txid'
 
+  /* HACK -- Cat21: OrdpoolFeeRatesClient, the bitcoin fee rates. */
+  | 'bitcoin-api-fee-rates'
+
   // LeatherApiClient
-  | 'leather-api-utxos'
-  | 'leather-api-bitcoin-descriptor-transactions'
-  | 'leather-api-bitcoin-transaction-by-txid'
   | 'leather-api-usd-exchange-rates'
-  | 'leather-api-bitcoin-fee-rates'
   | 'leather-api-native-token-price-list'
   | 'leather-api-native-token-price-map'
   | 'leather-api-native-token-price'
@@ -128,15 +127,10 @@ export const httpCacheConfig: Record<HttpCacheKey, HttpCacheOptions> = {
   'mempool-api-address-transactions': { ttl: secondsInMs(5) },
   'mempool-api-transaction-by-txid': { ttl: secondsInMs(5) },
 
-  'leather-api-utxos': { ttl: secondsInMs(10) },
-  'leather-api-bitcoin-descriptor-transactions': { ttl: secondsInMs(10) },
-  'leather-api-bitcoin-transaction-by-txid': { ttl: secondsInMs(10) },
-  'leather-api-usd-exchange-rates': { ttl: daysInMs(1) },
   /* HACK -- Cat21: one cached fee-rate answer per URL serves 60 s, so opening
-     fee screens does not ask the API each time. Upstream:
-  'leather-api-bitcoin-fee-rates': { ttl: secondsInMs(10) },
-  */
-  'leather-api-bitcoin-fee-rates': { ttl: secondsInMs(60) },
+     fee screens does not ask the API each time. */
+  'bitcoin-api-fee-rates': { ttl: secondsInMs(60) },
+  'leather-api-usd-exchange-rates': { ttl: daysInMs(1) },
   'leather-api-native-token-price-list': { ttl: minutesInMs(5) },
   'leather-api-native-token-price-map': { ttl: minutesInMs(5) },
   'leather-api-native-token-price': { ttl: minutesInMs(5) },

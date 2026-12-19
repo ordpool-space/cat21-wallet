@@ -10,7 +10,9 @@ import {
 } from '@leather.io/bitcoin';
 import { Money, OwnedUtxo } from '@leather.io/models';
 
-import { LeatherApiClient } from '../infrastructure/api/leather/leather-api.client';
+/* HACK -- Cat21: the fee rates come from `OrdpoolFeeRatesClient` (ordpool on mainnet,
+ * the public test APIs elsewhere); no request goes to the Leather API. */
+import { OrdpoolFeeRatesClient } from '../infrastructure/api/ordpool/ordpool-fee-rates.client';
 import { AccountRequest } from '../types';
 import { UtxosService } from '../utxos/utxos.service';
 
@@ -38,7 +40,7 @@ export interface CoinSelectionResult {
 export class BitcoinCoinSelectionService {
   constructor(
     private readonly utxosService: UtxosService,
-    private readonly leatherApiClient: LeatherApiClient
+    private readonly feeRatesClient: OrdpoolFeeRatesClient
   ) {}
 
   async performCoinSelection(
@@ -50,7 +52,7 @@ export class BitcoinCoinSelectionService {
       signal
     );
     if (!feeRate) {
-      const feeRates = await this.leatherApiClient.fetchBitcoinFeeRates({ signal });
+      const feeRates = await this.feeRatesClient.fetchBitcoinFeeRates({ signal });
       feeRate = feeRates.standard.rate;
     }
     const result = isMaxSpend
@@ -70,7 +72,7 @@ export class BitcoinCoinSelectionService {
   ): Promise<CalculateMaxSpendResponse> {
     const utxos = await this.utxosService.getAccountUtxos(account, signal);
     if (!feeRate) {
-      const feeRates = await this.leatherApiClient.fetchBitcoinFeeRates({ signal });
+      const feeRates = await this.feeRatesClient.fetchBitcoinFeeRates({ signal });
       feeRate = feeRates.standard.rate;
     }
     return calculateMaxSpend({

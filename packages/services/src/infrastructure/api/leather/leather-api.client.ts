@@ -1,6 +1,5 @@
 import { inject, injectable } from 'inversify';
 import createClient from 'openapi-fetch';
-import { v4 as uuidv4 } from 'uuid';
 
 import { LEATHER_API_URL_PRODUCTION, LEATHER_API_URL_STAGING } from '@leather.io/constants';
 import type { HistoricalPeriod, SupportedBlockchains } from '@leather.io/models';
@@ -10,14 +9,8 @@ import { HttpCacheService } from '../../cache/http-cache.service';
 import type { Environment } from '../../environment';
 import { leatherApiPriorities } from '../../rate-limiter/leather-rate-limiter';
 import { RateLimiterService, RateLimiterType } from '../../rate-limiter/rate-limiter.service';
-/* HACK -- Cat21: selectBitcoinApiUrl, preciseFeesUrl and fetchPreciseFeeRates
-   for the precise fee rates of `fetchBitcoinFeeRates`. */
-import { selectBitcoinApiUrl, selectBitcoinNetwork } from '../../settings/settings.selectors';
-import type { SettingsService } from '../../settings/settings.service';
-import { fetchPreciseFeeRates, preciseFeesUrl } from '../ordpool/precise-fee-rates';
 import { ApiRequestOptions } from '../types';
 import { LeatherApiError } from './leather-api.error';
-import { LeatherApiPageRequest, getPageRequestQueryParams } from './leather-api.pagination';
 import { paths } from './leather-api.types';
 
 export type LeatherApiBitcoinTransaction =
@@ -37,8 +30,6 @@ export type LeatherApiProtocol =
   paths['/v1/protocols']['get']['responses'][200]['content']['application/json'][string];
 export type LeatherApiAppConfig =
   paths['/v1/app-config']['get']['responses'][200]['content']['application/json'];
-type LeatherApiBitcoinFeeRates =
-  paths['/v1/market/bitcoin/fees']['get']['responses'][200]['content']['application/json'];
 export type LeatherApiBitflowPool = Extract<
   paths['/v1/defi/bitflow/pools']['get']['responses'][200]['content']['application/json'],
   { format: 'list' }
@@ -55,17 +46,21 @@ export type LeatherApiTokenAnalyticsMapEntry = Extract<
   paths['/v1/analytics/native']['get']['responses'][200]['content']['application/json'],
   { format: 'map' }
 >['data'][string];
+/* HACK -- Cat21: the wallet reads no bitcoin data here. Coins and history come
+   from the network's Esplora API address by address (`AddressScanService`),
+   fee rates from `OrdpoolFeeRatesClient`; the quote currency is USD, so the
+   fiat rates are not read; the
+   backstop (`apps/extension/src/shared/stacks-switched-off.ts`) refuses every
+   request to this API's hosts. No client identifier is sent. */
 @injectable()
 export class LeatherApiClient {
   private readonly client;
 
   constructor(
     @inject(Types.CacheService) private readonly cacheService: HttpCacheService,
-    @inject(Types.SettingsService) private readonly settingsService: SettingsService,
     @inject(Types.Environment) env: Environment,
     private readonly rateLimiter: RateLimiterService
   ) {
-    const clientId = uuidv4();
     this.client = createClient<paths>({
       baseUrl:
         env.environment === 'production'
@@ -73,113 +68,12 @@ export class LeatherApiClient {
           : (env.leatherApiUrl ?? LEATHER_API_URL_STAGING),
     });
     this.client.use({
-      onRequest({ request }) {
-        request.headers.set('X-Client-ID', clientId);
-        return request;
-      },
       onResponse({ response }) {
         if (!response.ok) {
           throw new LeatherApiError(response.url, response.status, response.statusText);
         }
       },
     });
-  }
-
-  async fetchUtxos(
-    descriptor: string,
-    { signal, skipCache }: ApiRequestOptions = {}
-  ): Promise<LeatherApiUtxo[]> {
-    const network = this.settingsService.getSettings().network.chain.bitcoin.bitcoinNetwork;
-    const fetchFn = async () => {
-      const { data } = await this.rateLimiter.add(
-        RateLimiterType.Leather,
-        () =>
-          this.client.GET(`/v1/utxos/{descriptor}`, {
-            params: { path: { descriptor }, query: { network } },
-            signal,
-          }),
-        {
-          priority: leatherApiPriorities.utxos,
-          signal,
-        }
-      );
-      return data!;
-    };
-    return skipCache
-      ? await fetchFn()
-      : await this.cacheService.fetchWithCache(['leather-api-utxos', network, descriptor], fetchFn);
-  }
-
-  async fetchBitcoinTransactions(
-    descriptor: string,
-    pageRequest: LeatherApiPageRequest,
-    { signal, skipCache }: ApiRequestOptions = {}
-  ) {
-    const params = getPageRequestQueryParams(pageRequest);
-    const network = selectBitcoinNetwork(this.settingsService.getSettings());
-    const fetchFn = async () => {
-      const { data } = await this.rateLimiter.add(
-        RateLimiterType.Leather,
-        () =>
-          this.client.GET(`/v1/transactions/bitcoin/descriptors/{descriptor}`, {
-            params: {
-              path: { descriptor },
-              query: {
-                network,
-                page: pageRequest.page.toString(),
-                pageSize: pageRequest.pageSize.toString(),
-              },
-            },
-            signal,
-          }),
-        {
-          priority: leatherApiPriorities.bitcoinTransactions,
-          signal,
-        }
-      );
-      return data!;
-    };
-    return skipCache
-      ? await fetchFn()
-      : await this.cacheService.fetchWithCache(
-          ['leather-api-bitcoin-descriptor-transactions', descriptor, params.toString()],
-          fetchFn
-        );
-  }
-
-  async fetchBitcoinTransactionByTxId(txid: string, { signal, skipCache }: ApiRequestOptions = {}) {
-    const network = selectBitcoinNetwork(this.settingsService.getSettings());
-    const fetchFn = async () => {
-      try {
-        const { data } = await this.rateLimiter.add(
-          RateLimiterType.Leather,
-          () =>
-            this.client.GET('/v1/transactions/bitcoin/{txid}', {
-              signal,
-              params: { path: { txid }, query: { network } },
-            }),
-          {
-            priority: leatherApiPriorities.bitcoinTransactions,
-            signal,
-          }
-        );
-        return data!;
-      } catch (error) {
-        if (
-          LeatherApiError.isLeatherApiError(error) &&
-          (error.isNotFound() || error.isUnprocessableEntity())
-        ) {
-          return null;
-        }
-        throw error;
-      }
-    };
-    return skipCache
-      ? await fetchFn()
-      : await this.cacheService.fetchWithCache(
-          ['leather-api-bitcoin-transaction-by-txid', network, txid],
-          fetchFn
-        );
   }
 
   async fetchUsdExchangeRates({ signal, skipCache }: ApiRequestOptions = {}) {
@@ -197,41 +91,6 @@ export class LeatherApiClient {
     return skipCache
       ? await fetchFn()
       : await this.cacheService.fetchWithCache(['leather-api-usd-exchange-rates'], fetchFn);
-  }
-
-  async fetchBitcoinFeeRates({
-    signal,
-    skipCache,
-  }: ApiRequestOptions = {}): Promise<LeatherApiBitcoinFeeRates> {
-    /* HACK -- Cat21: the precise rates of ordpool's API on mainnet and of the
-       network's own bitcoin API on a test network (`precise-fee-rates.ts`), so
-       every fee the wallet offers keeps its fraction. Upstream asked Leather's
-       backend:
-    const network = selectBitcoinNetwork(this.settingsService.getSettings());
-    const fetchFn = async () => {
-      const { data } = await this.rateLimiter.add(
-        RateLimiterType.Leather,
-        () =>
-          this.client.GET('/v1/market/bitcoin/fees', { signal, params: { query: { network } } }),
-        {
-          priority: leatherApiPriorities.bitcoinFeeRates,
-          signal,
-        }
-      );
-      return data!;
-    };
-    return skipCache
-      ? await fetchFn()
-      : await this.cacheService.fetchWithCache(['leather-api-bitcoin-fee-rates', network], fetchFn);
-    */
-    const settings = this.settingsService.getSettings();
-    const url = preciseFeesUrl(selectBitcoinNetwork(settings), selectBitcoinApiUrl(settings));
-    function fetchFn() {
-      return fetchPreciseFeeRates(url, signal);
-    }
-    return skipCache
-      ? await fetchFn()
-      : await this.cacheService.fetchWithCache(['leather-api-bitcoin-fee-rates', url], fetchFn);
   }
 
   async fetchNativeTokenPriceList({ signal, skipCache }: ApiRequestOptions = {}) {

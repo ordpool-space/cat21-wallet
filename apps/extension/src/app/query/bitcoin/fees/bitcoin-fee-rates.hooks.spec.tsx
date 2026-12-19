@@ -9,13 +9,13 @@ import { useBitcoinFeeRates } from './bitcoin-fee-rates.hooks';
 
 /**
  * `enabled` reaches the fee-rate query: while it is false the network is not
- * asked. The Leather API client is mocked at its IO boundary.
+ * asked. The fee-rate client is mocked at its IO boundary.
  */
 
 const fetchBitcoinFeeRates = vi.hoisted(() => vi.fn());
 
 vi.mock('@leather.io/services', () => ({
-  getLeatherApiClient: () => ({ fetchBitcoinFeeRates }),
+  getOrdpoolFeeRatesClient: () => ({ fetchBitcoinFeeRates }),
 }));
 vi.mock('@app/hooks/use-user-settings', () => ({
   useUserSettings: () => ({ network: { id: 'mainnet' } }),

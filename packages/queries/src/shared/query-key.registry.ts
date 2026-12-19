@@ -53,7 +53,8 @@ export const querySettingsDepsRegistry = {
   // asset list
   'asset-list-service--get-asset-list': ['currency', 'network', 'assetVisibility'],
   // fees
-  'leather-api--bitcoin-fee-rates': ['network'],
+  /* HACK -- Cat21: the fee rates come from OrdpoolFeeRatesClient, not the Leather API. */
+  'ordpool-fee-rates--bitcoin-fee-rates': ['network'],
   'bitcoin-transaction-fees-service--get-bitcoin-transaction-fees': ['network'],
   'stacks-transaction-fees-service--get-stacks-transaction-fees': ['network'],
 } as const satisfies Record<string, readonly QuerySettingsDep[]>;

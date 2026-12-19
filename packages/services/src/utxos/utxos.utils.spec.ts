@@ -1,12 +1,8 @@
 import { OwnedUtxo, Utxo, UtxoId } from '@leather.io/models';
 import { initBigNumber } from '@leather.io/utils';
 
+import { LeatherApiBitcoinTransaction } from '../infrastructure/api/leather/leather-api.client';
 import {
-  LeatherApiBitcoinTransaction,
-  LeatherApiUtxo,
-} from '../infrastructure/api/leather/leather-api.client';
-import {
-  createOwnedUtxoFromLeather,
   dustSatThreshold,
   fallbackUtxoHeight,
   filterMatchesAnyUtxoId,
@@ -374,26 +370,6 @@ describe(getOutboundUtxos.name, () => {
 
     expect(originalHeightUtxos[0].height).toEqual(ORIGINAL_TX_HEIGHT);
     expect(defaultHeightUtxos[0].height).toEqual(fallbackUtxoHeight);
-  });
-});
-
-describe(createOwnedUtxoFromLeather.name, () => {
-  it('maps a Leather API UTXO to an Owned UTXO', () => {
-    const fingerprint = 'deadbeef';
-    const utxo = {
-      txid: '1234',
-      vout: 0,
-      value: 100000,
-      address: 'bc1q123',
-      path: 'bc1q123-path',
-    } as unknown as LeatherApiUtxo;
-    const ownedUtxo = createOwnedUtxoFromLeather(utxo, fingerprint);
-    expect(ownedUtxo.txid).toEqual(utxo.txid);
-    expect(ownedUtxo.vout).toEqual(utxo.vout);
-    expect(ownedUtxo.value).toEqual(utxo.value);
-    expect(ownedUtxo.address).toEqual(utxo.address);
-    expect(ownedUtxo.path).toEqual(utxo.path);
-    expect(ownedUtxo.keyOrigin).toEqual('deadbeef/bc1q123-path');
   });
 });
 

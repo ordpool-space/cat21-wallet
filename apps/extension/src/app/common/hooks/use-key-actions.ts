@@ -12,6 +12,9 @@ import { analytics } from '@shared/utils/analytics';
 
 import { queryClient } from '@app/common/persistence';
 import { partiallyClearLocalStorage } from '@app/common/store-utils';
+/* HACK -- Cat21: unlock and an account switch make the next address scan a
+   full gap scan. */
+import { forgetAddressScanFrontiers } from '@app/query/bitcoin/address-scan';
 import { useBitcoinClient } from '@app/query/bitcoin/clients/bitcoin-client';
 import { useBnsV2Client } from '@app/query/stacks/bns/bns-v2-client';
 import { useAppDispatch } from '@app/store';
@@ -49,10 +52,12 @@ export function useKeyActions() {
       },
 
       unlockWallet(password: string) {
+        forgetAddressScanFrontiers();
         return dispatch(keyActions.unlockWalletAction(password));
       },
 
       switchAccount(accountId: AccountId) {
+        forgetAddressScanFrontiers();
         void sendMessage({
           method: InternalMethods.AccountChanged,
           payload: accountId,

@@ -1,6 +1,5 @@
 import { inject, injectable } from 'inversify';
 import createClient from 'openapi-fetch';
-import { v4 as uuidv4 } from 'uuid';
 
 import { LEATHER_API_URL_PRODUCTION, LEATHER_API_URL_STAGING } from '@leather.io/constants';
 import type { AuthNetworkId, VaultMembershipStatus, VaultStatus } from '@leather.io/models';
@@ -26,8 +25,6 @@ export class LeatherAuthApiClient {
     @inject(Types.Environment) env: Environment,
     private readonly rateLimiter: RateLimiterService
   ) {
-    const clientId = uuidv4();
-
     this.client = createClient<paths>({
       baseUrl:
         env.environment === 'production'
@@ -35,11 +32,8 @@ export class LeatherAuthApiClient {
           : (env.leatherApiUrl ?? LEATHER_API_URL_STAGING),
     });
 
+    /* HACK -- Cat21: the requests carry no client identifier. */
     this.client.use({
-      onRequest({ request }) {
-        request.headers.set('X-Client-ID', clientId);
-        return request;
-      },
       onResponse({ response }) {
         if (!response.ok) {
           throw new LeatherApiError(response.url, response.status, response.statusText);
