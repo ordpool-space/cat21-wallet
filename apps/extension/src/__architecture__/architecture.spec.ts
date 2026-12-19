@@ -1491,6 +1491,16 @@ describe('audit C1: telemetry stack is stubbed out (zero bytes ship)', () => {
   });
 });
 
+describe('audit C1: no telemetry configuration in workflows, scripts or dependencies', () => {
+  // The stubs and aliases above stay while inherited code imports the
+  // vendor packages. Everything with no reader is absent: the workflow
+  // env that would hand a build a Sentry, Mixpanel or LaunchDarkly
+  // credential, the Segment CDN script, and the packages no file imports.
+  it.todo('no workflow sets a SENTRY, MIXPANEL or LAUNCH_DARKLY env variable');
+  it.todo('the Segment CDN script is absent from apps/extension/scripts');
+  it.todo('apps/extension/package.json declares none of the unimported telemetry packages');
+});
+
 describe('audit H1: Path 3 autoconfirm gated on wallet-unlocked state', () => {
   // Without this gate, an AFK user (wallet unlocked earlier in
   // session, then walked away) could be silent-signed by an MCP
