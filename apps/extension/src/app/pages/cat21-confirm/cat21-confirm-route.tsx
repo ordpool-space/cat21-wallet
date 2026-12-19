@@ -33,10 +33,12 @@ import {
   tipHoldsApprove,
 } from '@app/features/cat21-confirmation/cat21-cost-line.model';
 import {
+  type ConsentRefusal,
   clickRefusalView,
   outcomeHoldsApprove,
   refusalHoldsApprove,
   refusedAllowlistAddress,
+  shownConsentRefusal,
 } from '@app/features/cat21-confirmation/cat21-error-copy';
 import {
   Cat21FundingNotice,
@@ -343,8 +345,8 @@ function Cat21ConfirmRoute() {
   // goes along, and the requests are read again, so the boxes are the
   // requests as they are now, unticked, with Approve held until they are. The
   // sentence goes with the next tick, pick, scan or click, and shows only
-  // while a box is open.
-  const [consentRefusal, setConsentRefusal] = useState<string | null>(null);
+  // while a box for a request it is about is open (`shownConsentRefusal`).
+  const [consentRefusal, setConsentRefusal] = useState<ConsentRefusal | null>(null);
   function changeAssetConsents(next: AssetConsent[]) {
     setConsentRefusal(null);
     setAssetConsents(next);
@@ -836,17 +838,22 @@ function Cat21ConfirmRoute() {
         {catUnitView.kind === 'refused' ? null : fundingBox}
       </>
     );
-  // The SDK's sentence of a click refused for its confirmation, above the list
-  // it asks to read again.
   const consentRequestOpen =
     consentHoldsApprove(catUnit, consentOutlook, assetConsents) || landingRequestOpen;
+  // The SDK's sentence of a click refused for its confirmation, above the list
+  // it asks to read again, while a box for a request it is about is shown.
+  const refusalSentence = shownConsentRefusal(
+    consentRefusal,
+    [...(assetConsentRequest ? [assetConsentRequest] : []), ...(mintLanding?.requests ?? [])],
+    assetConsents
+  );
   const fundingNotice =
-    consentRefusal == null || !consentRequestOpen ? (
+    refusalSentence == null ? (
       fundingArea
     ) : (
       <>
         <styled.p textStyle="body.02" overflowWrap="anywhere" data-testid="cat21-consent-refusal">
-          {consentRefusal}
+          {refusalSentence}
         </styled.p>
         {fundingArea}
       </>

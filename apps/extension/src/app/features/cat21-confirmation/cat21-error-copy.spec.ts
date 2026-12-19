@@ -13,6 +13,7 @@ import {
   outcomeHoldsApprove,
   refusalHoldsApprove,
   refusedAllowlistAddress,
+  shownConsentRefusal,
 } from './cat21-error-copy';
 
 describe('humanizeCat21Error', () => {
@@ -408,9 +409,30 @@ describe('a click refused for a confirmation', () => {
       })
     ).toEqual({
       error: null,
-      consentRefusal:
-        'What goes along with this transaction changed after you confirmed it. Read the list below again and confirm what goes along.',
+      consentRefusal: {
+        message:
+          'What goes along with this transaction changed after you confirmed it. Read the list below again and confirm what goes along.',
+        tokens: consentFacts.requests.map(request => request.token),
+      },
     });
+  });
+
+  it('the sentence shows while a box for a request it is about is open, and never beside another request', () => {
+    const consentFacts = staleFacts();
+    const { consentRefusal } = clickRefusalView({
+      reason: 'intent-invariant-violated',
+      consentFacts,
+    });
+    const [request] = consentFacts.requests;
+    const other = { token: 'ab'.repeat(32) };
+    // A box for its request, unticked: shown.
+    expect(shownConsentRefusal(consentRefusal, [request], [])).toBe(consentFacts.userMessage);
+    // Ticked: gone.
+    expect(shownConsentRefusal(consentRefusal, [request], [{ token: request.token }])).toBeNull();
+    // No box (the re-read found nothing), or a box for another request: never shown.
+    expect(shownConsentRefusal(consentRefusal, [], [])).toBeNull();
+    expect(shownConsentRefusal(consentRefusal, [other], [])).toBeNull();
+    expect(shownConsentRefusal(null, [request], [])).toBeNull();
   });
 
   it('a refusal without consentFacts keeps the humanized copy', () => {

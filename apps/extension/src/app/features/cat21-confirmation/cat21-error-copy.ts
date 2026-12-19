@@ -297,16 +297,45 @@ export function outcomeHoldsApprove(reason: string): boolean {
  * for a confirmation carries the SDK's own sentence (`consentFacts`), the one
  * for a confirmation whose request has changed (`asset-consent-stale`)
  * included: it stands above the list of what goes along (`consentRefusal`),
- * and the dialog reads that list again. Every other refusal is humanized into
- * the error under the list (`error`).
+ * with the tokens of the requests it is about, and the dialog reads that list
+ * again. Every other refusal is humanized into the error under the list
+ * (`error`).
  */
+/** A refused click's sentence and the tokens of the requests it is about. */
+export interface ConsentRefusal {
+  message: string;
+  tokens: string[];
+}
+
+/**
+ * The sentence, while a request it is about is shown and not yet confirmed:
+ * a box for another request (another coin, another answer) never gets it.
+ */
+export function shownConsentRefusal(
+  refusal: ConsentRefusal | null,
+  shown: readonly { token: string }[],
+  consents: readonly { token: string }[]
+): string | null {
+  if (refusal == null) return null;
+  const open = shown.filter(request => !consents.some(c => c.token === request.token));
+  return open.some(request => refusal.tokens.includes(request.token)) ? refusal.message : null;
+}
+
 export function clickRefusalView(denial: {
   reason: string;
   detail?: string;
   funding?: { cause?: ExpertRequiredCause };
-  consentFacts?: { userMessage: string };
-}): { error: string | null; consentRefusal: string | null } {
-  if (denial.consentFacts) return { error: null, consentRefusal: denial.consentFacts.userMessage };
+  consentFacts?: { userMessage: string; requests: readonly { token: string }[] };
+}): { error: string | null; consentRefusal: ConsentRefusal | null } {
+  if (denial.consentFacts) {
+    return {
+      error: null,
+      consentRefusal: {
+        message: denial.consentFacts.userMessage,
+        tokens: denial.consentFacts.requests.map(request => request.token),
+      },
+    };
+  }
   return {
     error: humanizeCat21Error(denial.reason, denial.detail, denial.funding?.cause),
     consentRefusal: null,

@@ -1922,7 +1922,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(reread).toMatch(/resetQueries\(\{ queryKey \}\)/);
     // The sentence comes first in the funding slot, before the list it names.
     expect(src).toMatch(
-      /data-testid="cat21-consent-refusal"[\s\S]*?\{consentRefusal\}[\s\S]*?\{fundingArea\}/
+      /data-testid="cat21-consent-refusal"[\s\S]*?\{refusalSentence\}[\s\S]*?\{fundingArea\}/
     );
   });
 
