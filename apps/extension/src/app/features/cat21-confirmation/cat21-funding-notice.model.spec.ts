@@ -1205,3 +1205,11 @@ describe('the landing check in the coin list and the notice', () => {
     expect(coinListOpener(describeFundingPicker(withCoins, MAINNET), false, model)).toBe('own');
   });
 });
+
+describe('a preview the SDK words', () => {
+  it.todo('a failed preview shows the SDK’s preview-failed sentence, Approve held');
+  it.todo(
+    'expert-required with nothing to list shows the SDK’s notice for the recommended coin (unknown-content, unnamed-assets), Approve held'
+  );
+  it.todo('no sentence of the wallet’s own is left in the notice model');
+});

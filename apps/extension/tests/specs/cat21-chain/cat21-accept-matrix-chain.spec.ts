@@ -416,4 +416,9 @@ test.describe('the asset-safety matrix, rows 3 and 4: the wallet accepts a bid a
     expect(broadcasts.txids).toEqual([transferTxid]);
     expect(await sellerUtxos(paymentAddress, ordinalsAddress)).toEqual(utxosBefore);
   });
+
+  test.fixme(
+    'row 4b: the seller’s cat sits away from the coin’s first sat: the SDK’s sentence, no box, Approve held, nothing broadcast, the coin unspent',
+    () => undefined
+  );
 });

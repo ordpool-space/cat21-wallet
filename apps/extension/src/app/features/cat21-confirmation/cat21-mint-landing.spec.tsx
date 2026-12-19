@@ -778,3 +778,13 @@ describe('the mint’s landing on the SDK’s refusal codes', () => {
     expect(approve().hasAttribute('disabled')).toBe(true);
   });
 });
+
+describe('a rare sat on the landing sat', () => {
+  it.todo('alone: one information line, the rare sat left out of the notice, Approve live');
+  it.todo('with an inscription: one shared information line, neither in the notice');
+  it.todo('to someone else: the statement names the rare sat and the recipient in full, a box');
+  it.todo('a rare sat away from the landing sat stays in the notice');
+  it.todo(
+    'an inscription the index cannot find: the SDK’s funding-inscription-not-found sentence, no box, Approve held'
+  );
+});
