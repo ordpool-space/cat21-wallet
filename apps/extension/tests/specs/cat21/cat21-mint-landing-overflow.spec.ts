@@ -114,9 +114,10 @@ test.describe('CAT-21 mint confirm dialog at the popup width', () => {
 
     const statement = page.getByTestId('cat21-asset-consent-statement');
     // The coin's first sat is also a block's first sat, so the SDK names it too.
-    // Further statements follow for the sats after it that go to the recipient;
-    // a sat of two rare kinds is named once per kind there, which the SDK words
-    // anew, so only the landing sat's two statements are pinned.
+    // Statements for the palindrome at offset 5 follow (it goes to the
+    // recipient too). The SDK names a sat of two rare kinds once per kind
+    // there, which it changes in its next range, so this spec pins the landing
+    // sat's two statements only.
     await expect(statement.nth(0)).toHaveText(
       `I know that Inscription ${INSCRIPTION_ID} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}), together with the new cat on its sat.`
     );

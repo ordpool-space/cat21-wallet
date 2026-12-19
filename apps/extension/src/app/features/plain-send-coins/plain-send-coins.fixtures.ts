@@ -104,6 +104,8 @@ function plainAnswer(address: string, ranges: [number, number][]): OutputAnswers
  *   sats (block n starts at sat n × 5,000,000,000 while the subsidy is 50 BTC).
  * - `palindromeMainnet`, `palindromeRegtest`: a coin over `palindromeSat`, at
  *   a mainnet or a regtest address.
+ * - `palindromeRegtestAt10000`: a regtest coin with `palindromeSat` at offset
+ *   10 000.
  * - `withoutAddress`: nothing on the coin, but neither answer names its
  *   address, so its network cannot be told.
  */
@@ -144,6 +146,11 @@ export const ordAnswers = {
     },
   },
   palindromeRegtest: plainAnswer(regtestAddress, [[50_100_000_105, 50_100_000_108]]),
+  // 10 000 plain sats of block 10 (no palindrome among them), then `palindromeSat`.
+  palindromeRegtestAt10000: plainAnswer(regtestAddress, [
+    [50_100_010_000, 50_100_020_000],
+    [50_100_000_105, 50_100_000_108],
+  ]),
 } satisfies Record<string, OutputAnswers>;
 
 /** The sats `ordAnswers.twoRareSats` carries, in coin order. */

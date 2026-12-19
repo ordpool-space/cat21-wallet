@@ -993,6 +993,20 @@ describe('what leaves from elsewhere on the funding coin', () => {
     expect(approve().hasAttribute('disabled')).toBe(true);
   });
 
+  it('to the recipient from inside the new cat’s 546 sats: a box without "on its sat", Approve held', async () => {
+    const state = await preview(OTHER_ADDR, awayDeps([ddAt(300)]));
+    const landing = landingOrThrow(state);
+    expect(landing.message).toBe(
+      'The coin paying for this mint carries Inscription dddddddd…ddddddi0, which leaves your wallet with this transaction. Confirm it below to use this coin.'
+    );
+    expect(landing.requests.map(request => request.statements)).toEqual([
+      [`I know that Inscription ${DD_ID} goes to the recipient (${OTHER_ADDR}).`],
+    ]);
+    render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
+    expect(boxes()).toHaveLength(1);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
   it('home as change: the notice names it, no box, Approve live', async () => {
     const state = await preview(ORDINALS_ADDR, awayDeps([ddAt(IN_THE_CHANGE)]));
     expect(mintLandingHoldsApprove(mintLandingOf(state), [])).toBe(false);

@@ -71,7 +71,8 @@ export type FundingPreviewState =
  * What the mint does with the funding coin's assets, as the SDK's preview
  * reports it (`previewMint`): the new cat lands on the coin's first sat, and
  * every other asset on the coin goes where the built transaction takes it
- * (the recipient, the miner as fee, another address, or home as change).
+ * (the recipient, the miner as fee, another address, or home: as change or to
+ * the wallet's own recipient address).
  * With `refusal` set no coin is resolved (`fundingUtxo` null, nothing pinned)
  * while the candidates stay listed.
  */

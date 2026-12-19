@@ -892,9 +892,10 @@ describe('the coin list marks the recommended coin with the SDK word', () => {
 
 describe('a deliberately picked coin that is not plain bitcoin, in the dialog', () => {
   // SEAM: the real simulate honours a deliberate pick of a coin it cannot call
-  // plain bitcoin (asset-notice), and the dialog shows the SDK's box for that
-  // coin (`fundingNoticeView`) before Approve, with Approve live: the person
-  // chose the coin knowing what the box says.
+  // plain bitcoin (asset-notice), and the dialog shows the SDK's notice for
+  // that coin (`fundingNoticeView`) before Approve, with Approve live: the
+  // person chose the coin knowing what the notice says. What leaves the wallet
+  // instead gets a confirmation box (`mintLanding`), which holds Approve.
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
@@ -925,6 +926,37 @@ describe('a deliberately picked coin that is not plain bitcoin, in the dialog', 
       screen.getAllByTestId('cat21-funding-notice-asset').map(line => line.textContent)
     ).toEqual(['Inscription abababab…abababi0', 'Other content on this coin could not be checked']);
     expect(isBefore(screen.getByTestId('cat21-funding-notice'), approve)).toBe(true);
+    expect(approve.hasAttribute('disabled')).toBe(false);
+  });
+
+  it('SEAM, palindromes on: a rare palindrome that comes home as change is named in the notice and on its card, linked to its sat, before Approve', async () => {
+    // The palindrome sits at offset 10 000, past the new cat's 546 sats, so it
+    // comes back in the change to the payment address: the notice names it,
+    // nothing asks for a confirmation, and a separate payment address keeps
+    // Approve live.
+    const coinWithPalindrome = coin('f', 100_000);
+    vi.stubGlobal(
+      'fetch',
+      ordOutputFetch({ [outpointOf(coinWithPalindrome)]: ordAnswers.palindromeRegtestAt10000 })
+    );
+    const state = await simulateFundingPreview(
+      MINT,
+      previewDeps([coinWithPalindrome], op => classifyOutpointAt(op, regtestPalindromesOnIndexes)),
+      null
+    );
+    expect(state).toMatchObject({ status: 'asset-notice' });
+    expect(mintLandingHoldsApprove(mintLandingOf(state), [])).toBe(false);
+
+    renderFundingDialog(state, PICKER_CONTEXT, true);
+    const approve = screen.getByTestId('cat21-confirmation-approve');
+    const satPage = new RegExp(`/sat/${palindromeSat}$`, 'u');
+    for (const testId of ['cat21-funding-notice-asset', 'cat21-funding-picker-asset']) {
+      const [line] = screen.getAllByTestId(testId);
+      expect(line.textContent).toBe(`Rare sat: 3D palindrome ${palindromeSat}`);
+      fireEvent.click(line);
+      expect(openInNewTab).toHaveBeenLastCalledWith(expect.stringMatching(satPage));
+      expect(isBefore(line, approve)).toBe(true);
+    }
     expect(approve.hasAttribute('disabled')).toBe(false);
   });
 
