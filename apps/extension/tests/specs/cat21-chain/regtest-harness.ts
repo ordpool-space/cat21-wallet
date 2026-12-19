@@ -692,8 +692,8 @@ export async function fundCleanCoin(
   const before = new Set((await getAddressUtxos(address)).map(u => `${u.txid}:${u.vout}`));
   await fundCommonSats(address, amountBtc);
   const sats = Math.round(amountBtc * 1e8);
-  // An older coin of the same value satisfies fundCommonSats' own wait, so poll
-  // until the new one is in electrs' address index.
+  // fundCommonSats waits for its own coin but returns no txid, so the new coin
+  // is the one of this value that was not at the address before.
   const coin = await waitForUtxoMatching(
     address,
     u => u.value === sats && !before.has(`${u.txid}:${u.vout}`),
