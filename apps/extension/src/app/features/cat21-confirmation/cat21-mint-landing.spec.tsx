@@ -899,3 +899,139 @@ describe('a rare sat on the landing sat', () => {
     expect(approve().hasAttribute('disabled')).toBe(true);
   });
 });
+
+describe('what leaves from elsewhere on the funding coin', () => {
+  /** Cat #7 and an inscription the sentences shorten to dddddddd…ddddddi0. */
+  const SEVEN_ID = parseCatId('77'.repeat(32));
+  const DD_ID = normalizeInscriptionId(`${'dd'.repeat(32)}i0`);
+
+  function catAt(offset: number): CatUtxoAsset {
+    return {
+      kind: 'cat',
+      catId: SEVEN_ID,
+      number: 7,
+      satpoint: `${PLACED_COIN_OUTPOINT}:${offset}`,
+      sat: null,
+    };
+  }
+  function ddAt(offset: number): CatUtxoAsset {
+    return {
+      kind: 'inscription',
+      inscriptionId: DD_ID,
+      number: 9,
+      satpoint: `${PLACED_COIN_OUTPOINT}:${offset}`,
+      sat: null,
+    };
+  }
+
+  /** The scan names what the index places; the coin is the only one in the pool. */
+  function awayDeps(assets: CatUtxoAsset[]) {
+    const answer: UtxoClassification = {
+      verdict: 'has-assets',
+      assets: {
+        inscriptionIds: assets.flatMap(a => (a.kind === 'inscription' ? [a.inscriptionId] : [])),
+        runeNames: [],
+        catIds: assets.flatMap(a => (a.kind === 'cat' ? [a.catId] : [])),
+        cats: assets.flatMap(a => (a.kind === 'cat' ? [{ catId: a.catId, number: a.number }] : [])),
+        catSat: null,
+        rareSat: null,
+        runeBalances: null,
+        rareSats: [],
+        incomplete: false,
+      },
+    };
+    return previewDeps(placedPort({ [PLACED_COIN_OUTPOINT]: assets }), [PLACED_COIN], () => answer);
+  }
+
+  // The coin is worth 100 000 sats: the new cat takes the first 546, the
+  // change the next ones, and the fee the last, so a sat in the coin's last
+  // hundred sats goes to the miner and one at 10 000 comes home as change.
+  const IN_THE_FEE = 99_900;
+  const IN_THE_CHANGE = 10_000;
+
+  it('to the miner as fee: the SDK’s sentence above one box, Approve held until it is ticked, the cat left out of the notice', async () => {
+    const state = await preview(ORDINALS_ADDR, awayDeps([catAt(IN_THE_FEE)]));
+    const landing = landingOrThrow(state);
+    const sentence =
+      'The coin paying for this mint carries Cat #7, which leaves your wallet with this transaction. Confirm it below to use this coin.';
+    expect(landing.message).toBe(sentence);
+    expect(landing.requests.map(request => request.statements)).toEqual([
+      ['I know that Cat #7 goes to the miner as fee and is lost.'],
+    ]);
+    render(<MintDialog intent={mintTo(ORDINALS_ADDR)} state={state} />);
+    expect(screen.getByTestId('cat21-mint-landing-message').textContent).toBe(sentence);
+    expect(
+      screen.getAllByTestId('cat21-asset-consent-statement').map(node => node.textContent)
+    ).toEqual(['I know that Cat #7 goes to the miner as fee and is lost.']);
+    expect(screen.queryAllByTestId('cat21-funding-notice-asset')).toHaveLength(0);
+    expect(boxes()).toHaveLength(1);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    fireEvent.click(boxes()[0]);
+    expect(approve().hasAttribute('disabled')).toBe(false);
+  });
+
+  it('to an address that is not the wallet’s: the box names it in full, with the inscription in full', async () => {
+    // The tip output follows the new cat's 546 sats, so a sat just past them
+    // goes to the tip address.
+    const intent: Cat21MintIntent = {
+      recipient: ORDINALS_ADDR,
+      feeRate: 5,
+      tip: { address: OTHER_ADDR, value: 1_000 },
+    };
+    const state = await simulateFundingPreview(intent, awayDeps([ddAt(646)]), null);
+    const landing = landingOrThrow(state);
+    expect(landing.message).toBe(
+      'The coin paying for this mint carries Inscription dddddddd…ddddddi0, which leaves your wallet with this transaction. Confirm it below to use this coin.'
+    );
+    expect(landing.requests.map(request => request.statements)).toEqual([
+      [`I know that Inscription ${DD_ID} goes to an address that is not yours (${OTHER_ADDR}).`],
+    ]);
+    render(<MintDialog intent={intent} state={state} />);
+    expect(
+      screen.getAllByTestId('cat21-asset-consent-statement').map(node => node.textContent)
+    ).toEqual(landing.requests[0].statements);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
+  it('home as change: the notice names it, no box, Approve live', async () => {
+    const state = await preview(ORDINALS_ADDR, awayDeps([ddAt(IN_THE_CHANGE)]));
+    expect(mintLandingHoldsApprove(mintLandingOf(state), [])).toBe(false);
+    render(<MintDialog intent={mintTo(ORDINALS_ADDR)} state={state} />);
+    expect(boxes()).toHaveLength(0);
+    expect(
+      screen.getAllByTestId('cat21-funding-notice-asset').map(node => node.textContent)
+    ).toEqual([expect.stringContaining('dddddddd…ddddddi0')]);
+    expect(approve().hasAttribute('disabled')).toBe(false);
+  });
+
+  it('two leave from elsewhere: one sentence names both, each its own statement', async () => {
+    const state = await preview(
+      ORDINALS_ADDR,
+      awayDeps([catAt(IN_THE_FEE), ddAt(IN_THE_FEE + 50)])
+    );
+    const landing = landingOrThrow(state);
+    expect(landing.message).toBe(
+      `The coin paying for this mint carries Cat #7${NBSP}and Inscription dddddddd…ddddddi0, which leave your wallet with this transaction. Confirm them below to use this coin.`
+    );
+    expect(landing.requests.map(request => request.statements)).toEqual([
+      [
+        'I know that Cat #7 goes to the miner as fee and is lost.',
+        `I know that Inscription ${DD_ID} goes to the miner as fee and is lost.`,
+      ],
+    ]);
+  });
+
+  it('one on the landing sat and one from elsewhere: the sentence names the landing sat first', async () => {
+    const state = await preview(OTHER_ADDR, awayDeps([ddAt(0), catAt(IN_THE_FEE)]));
+    const landing = landingOrThrow(state);
+    expect(landing.message).toBe(
+      `The coin paying for this mint carries Inscription dddddddd…ddddddi0${NBSP}on the sat the new cat goes onto, and Cat #7, which leaves your wallet with this transaction. Confirm them below to use this coin.`
+    );
+    expect(landing.requests.map(request => request.statements)).toEqual([
+      [
+        `I know that Inscription ${DD_ID} goes to the recipient (${OTHER_ADDR}), together with the new cat on its sat.`,
+        'I know that Cat #7 goes to the miner as fee and is lost.',
+      ],
+    ]);
+  });
+});

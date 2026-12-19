@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { LEDGER_LABELS, rareSatInSentence } from 'ordpool-sdk/core';
-import { seedDirtyCoin } from 'ordpool-sdk/e2e';
+import { seedCatCoin, seedDirtyCoin, seedInscribedCoin } from 'ordpool-sdk/e2e';
 
 import { test } from '../../fixtures/fixtures';
 import { expectCostLine } from './cost-line-expect';
@@ -60,11 +60,16 @@ const CLEAN_FUNDING_BTC = 0.001; // 100_000 sats, well above a mint's need
 const DIRTY_SATS = 10_000; // covers a mint; the sole coin in the notice case
 
 /** Stash a manual mint intent and open its dialog at the 390px popup width. */
-async function openMintDialog(page: Page, extensionId: string, recipient: string): Promise<void> {
+async function openMintDialog(
+  page: Page,
+  extensionId: string,
+  recipient: string,
+  feeRate = 5
+): Promise<void> {
   const requestId = `funding-capture-${Date.now()}`;
   // mode:'manual' so the route renders the human dialog and WAITS (autoconfirm
   // fires only for mcp-nmh + autonomous). transport 'popup' models Path 2.
-  await stashCat21Request(page, requestId, { recipient, feeRate: 5, mode: 'manual' }, 'popup');
+  await stashCat21Request(page, requestId, { recipient, feeRate, mode: 'manual' }, 'popup');
   await page.setViewportSize({ width: 420, height: 860 });
   await page.goto(
     `chrome-extension://${extensionId}/action-popup.html#/cat21-mint-confirm?cat21RequestId=${requestId}`
@@ -270,5 +275,98 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
     // cap violation would surface first): Approve stays live.
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
     await page.screenshot({ path: path.join(OUT_DIR, 'mint-insufficient-popup-390.png') });
+  });
+
+  test('FEE: the only covering coin carries a cat in its last sats, which the fee takes: the SDK’s sentence and a box, Approve held until the tick', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+    await installRegtestRoutes(context, newCapture());
+
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await onboardingPage.signInExistingUser(generateMnemonic(wordlist));
+    await switchToRegtestNetwork(page, extensionId);
+
+    const fundingAddress = await readReceiveAddress(page, extensionId, 'btc');
+    const recipient = await readReceiveAddress(page, extensionId, 'btc-taproot');
+
+    // A 15 000-sat coin with the cat at 14 454, as far back as the seed puts
+    // it: at 10 sat/vB the mint's fee takes the coin's last sats, the cat's
+    // among them (the SDK's own regtest case for this loss).
+    const coin = await seedCatCoin({
+      ordinalsAddress: fundingAddress,
+      valueSats: 15_000,
+      extras: { catOffset: 14_454 },
+    });
+    const outpoint = `${coin.txid}:${coin.vout}`;
+    mine(3);
+    await waitElectrsSynced();
+    await waitOutputIndexed(coin.txid, coin.vout);
+    await waitOutpointClassifiedDirty(outpoint);
+
+    await openMintDialog(page, extensionId, recipient, 10);
+
+    // The justification: the SDK's sentence above the box and its statement,
+    // word for word.
+    await expect(page.getByTestId('cat21-mint-landing-message')).toHaveText(
+      `The coin paying for this mint carries Cat #${coin.cat.catNumber}, which leaves your wallet with this transaction. Confirm it below to use this coin.`
+    );
+    await expect(page.getByTestId('cat21-asset-consent-statement')).toHaveText([
+      `I know that Cat #${coin.cat.catNumber} goes to the miner as fee and is lost.`,
+    ]);
+    // The gate: one unticked box holds Approve; the tick releases it. Not clicked.
+    const box = page.getByTestId('cat21-asset-consent-checkbox');
+    await expect(box).toHaveCount(1);
+    await expect(box).not.toBeChecked();
+    await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
+    await page.screenshot({ path: path.join(OUT_DIR, 'mint-fee-box-popup-390.png') });
+    await box.check();
+    await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
+  });
+
+  test('CHANGE: the only covering coin carries an inscription that comes home as change: the notice names it, no box, Approve live', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    fs.mkdirSync(OUT_DIR, { recursive: true });
+    await installRegtestRoutes(context, newCapture());
+
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await onboardingPage.signInExistingUser(generateMnemonic(wordlist));
+    await switchToRegtestNetwork(page, extensionId);
+
+    const fundingAddress = await readReceiveAddress(page, extensionId, 'btc');
+    const recipient = await readReceiveAddress(page, extensionId, 'btc-taproot');
+
+    // A 20 000-sat coin with the inscription at 10 000: past the new cat's
+    // 546 sats, inside the change, which goes back to the payment address.
+    const coin = await seedInscribedCoin({
+      address: fundingAddress,
+      valueSats: 20_000,
+      inscriptionAt: 10_000,
+    });
+    const outpoint = `${coin.txid}:${coin.vout}`;
+    mine(3);
+    await waitElectrsSynced();
+    await waitOutputIndexed(coin.txid, coin.vout);
+    await waitOutpointClassifiedDirty(outpoint);
+
+    await openMintDialog(page, extensionId, recipient);
+
+    // The justification: the notice names the inscription, its id shortened
+    // in the middle; nothing asks for a confirmation.
+    const shortId = `${coin.inscriptionId.slice(0, 8)}…${coin.inscriptionId.slice(-8)}`;
+    await expect(
+      page.getByTestId('cat21-funding-notice-asset').filter({ hasText: shortId })
+    ).toHaveCount(1);
+    await expect(page.getByTestId('cat21-asset-consent-checkbox')).toHaveCount(0);
+    // The gate: the change is the wallet's own, Approve stays live.
+    await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
+    await page.screenshot({ path: path.join(OUT_DIR, 'mint-change-notice-popup-390.png') });
   });
 });
