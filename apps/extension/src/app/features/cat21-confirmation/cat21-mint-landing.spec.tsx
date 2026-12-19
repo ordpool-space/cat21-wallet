@@ -21,6 +21,7 @@ import {
   keepNumbersOnOneLine,
   normalizeInscriptionId,
   parseCatId,
+  previewMint,
   rareSatGroupInSentence,
 } from 'ordpool-sdk/core';
 import {
@@ -69,6 +70,15 @@ import {
  * and its submit error repeat the route's lines, which the architecture spec
  * pins on the route itself.
  */
+
+/**
+ * `previewMint` runs as the SDK ships it; the wrapper only records what each
+ * call returns, so a test reads the refusal object the preview itself got.
+ */
+vi.mock('ordpool-sdk/core', async importOriginal => {
+  const actual = await importOriginal<typeof import('ordpool-sdk/core')>();
+  return { ...actual, previewMint: vi.fn(actual.previewMint) };
+});
 
 const { dummyPublicKey } = getDummyKeypair(btc.NETWORK);
 const accountKey = hex.decode('030000000000000000000000000000000000000000000000000000000000000003');
@@ -1011,6 +1021,15 @@ describe('what leaves from elsewhere on the funding coin', () => {
     expect(approve().hasAttribute('disabled')).toBe(true);
     fireEvent.click(boxes()[0]);
     expect(approve().hasAttribute('disabled')).toBe(false);
+  });
+
+  it('to the miner as fee: the refusal the preview reads from the SDK carries the code funding-assets-leave', async () => {
+    const calls = vi.mocked(previewMint).mock.results.length;
+    await preview(ORDINALS_ADDR, awayDeps([catAt(IN_THE_FEE)]));
+    const [first] = vi.mocked(previewMint).mock.results.slice(calls);
+    if (first?.type !== 'return') throw new Error('the preview did not run previewMint');
+    const { refusal } = await first.value;
+    expect(refusal?.code).toBe('funding-assets-leave');
   });
 
   it('to an address that is not the wallet’s: the box names it in full, with the inscription in full', async () => {
