@@ -1650,7 +1650,11 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
       'const [assetConsents, setAssetConsents] = useState<AssetConsent[]>([]);'
     );
     expect(src).toMatch(
-      /<Cat21AssetConsent\s+request=\{assetConsentRequest\}\s+consents=\{assetConsents\}\s+onChange=\{setAssetConsents\}/
+      /<Cat21AssetConsent\s+request=\{assetConsentRequest\}\s+consents=\{assetConsents\}\s+onChange=\{changeAssetConsents\}/
+    );
+    // A tick sets the dialog's confirmations (and lets a click's refusal sentence go).
+    expect(src).toMatch(
+      /function changeAssetConsents\(next: AssetConsent\[\]\) \{\s*setConsentRefusal\(null\);\s*setAssetConsents\(next\);\s*\}/
     );
     expect(src).toMatch(
       /consentBoxShown\(catUnitView, assetConsentRequest\) && assetConsentRequest \? \(/
@@ -1675,7 +1679,9 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // A refused cat coin funds nothing: its sentence stands alone.
     expect(src).toContain("{catUnitView.kind === 'refused' ? null : fundingBox}");
     expect(src).toMatch(/\|\|\s*catUnitHoldsApprove\(catUnit\)/);
-    expect(src).toMatch(/\|\|\s*consentHoldsApprove\(catUnit, consentOutlook, assetConsents\)/);
+    expect(src).toMatch(
+      /consentHoldsApprove\(catUnit, consentOutlook, assetConsents\) \|\| landingRequestOpen/
+    );
   });
 
   it('the confirm route derives the notice AND the CTA gate from ONE preview model', () => {
@@ -1736,7 +1742,10 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // that leaves open whether the transaction went out, and so does a cat
     // UTXO still being read or refused.
     expect(src).toMatch(
-      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\|\s*tipHeld \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*consentHoldsApprove\(catUnit, consentOutlook, assetConsents\) \|\|\s*landingRequestOpen;/
+      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\|\s*tipHeld \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*consentRequestOpen;/
+    );
+    expect(src).toMatch(
+      /const consentRequestOpen =\s*consentHoldsApprove\(catUnit, consentOutlook, assetConsents\) \|\| landingRequestOpen;/
     );
     // The transaction may have gone out: the hold stays for this dialog, a
     // coin pick never releases it (a second transaction with other coins).

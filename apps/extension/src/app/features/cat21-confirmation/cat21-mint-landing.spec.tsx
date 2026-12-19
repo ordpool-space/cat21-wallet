@@ -547,30 +547,34 @@ describe('the mint’s landing in the confirm dialog', () => {
     expect(approve().hasAttribute('disabled')).toBe(true);
   });
 
-  it('a request that changes between the preview’s two runs shows the SDK’s asset-consent-stale sentence and the new request’s box, Approve held', async () => {
-    // The first run is refused for one inscription; by the second, another
-    // sits on that sat, so the confirmation the second run carries matches no
-    // current request: the SDK says so, and the box is the new request's.
-    function onFirstSat(inscriptionId: string): CatUtxoAsset {
-      return {
-        kind: 'inscription',
-        inscriptionId: normalizeInscriptionId(inscriptionId),
-        number: 7,
-        satpoint: `${FUNDING_OUTPOINT}:0`,
-        sat: null,
-      };
-    }
+  /** An index answer for the funding coin carrying `assets` on its first sat. */
+  function answering(...assets: CatUtxoAsset[]) {
+    return Promise.resolve({ indexed: true, assets, runeNames: [], runeBalances: null });
+  }
+  function inscriptionOnFirstSat(inscriptionId: string): CatUtxoAsset {
+    return {
+      kind: 'inscription',
+      inscriptionId: normalizeInscriptionId(inscriptionId),
+      number: 7,
+      satpoint: `${FUNDING_OUTPOINT}:0`,
+      sat: null,
+    };
+  }
+  const SECOND_INSCRIPTION = normalizeInscriptionId(`${'cd'.repeat(32)}i0`);
+
+  it('a request that changes between the preview’s runs is read again: the SDK’s sentence and box for the request as it is now, Approve held until ticked', async () => {
+    // The first read names one inscription; from the second read on, another
+    // sits on that sat. The confirmation the preview gave itself for the first
+    // matches nothing, so it reads the landing again: no person confirmed
+    // anything, so no "changed after you confirmed it" is shown.
     let reads = 0;
     const deps = previewDeps(
       {
         inspectCatUtxo: () => {
           reads += 1;
-          return Promise.resolve({
-            indexed: true,
-            assets: [onFirstSat(reads === 1 ? INSCRIPTION_ID : `${'cd'.repeat(32)}i0`)],
-            runeNames: [],
-            runeBalances: null,
-          });
+          return answering(
+            inscriptionOnFirstSat(reads === 1 ? INSCRIPTION_ID : SECOND_INSCRIPTION)
+          );
         },
       },
       [FUNDING],
@@ -578,27 +582,82 @@ describe('the mint’s landing in the confirm dialog', () => {
     );
     const state = await simulateFundingPreview(mintTo(OTHER_ADDR), deps, null);
     const landing = landingOrThrow(state);
-    expect(landing.message).toBe(STALE_SENTENCE);
-    expect(landing.requests).toHaveLength(1);
-    expect(landing.requests[0].statements).toEqual([
-      `I know that Inscription ${normalizeInscriptionId(`${'cd'.repeat(32)}i0`)} goes to the recipient (${OTHER_ADDR}), together with the new cat on its sat.`,
+    const sentence = `The coin paying for this mint carries Inscription ${SECOND_INSCRIPTION}${NBSP}on the sat the new cat goes onto. Confirm it below to use this coin.`;
+    expect(landing.message).toBe(sentence);
+    expect(landing.requests.map(request => request.statements)).toEqual([
+      [
+        `I know that Inscription ${SECOND_INSCRIPTION} goes to the recipient (${OTHER_ADDR}), together with the new cat on its sat.`,
+      ],
     ]);
     render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
     // The text and the gate, each asserted on its own.
-    expect(screen.getByTestId('cat21-mint-landing-message').textContent).toBe(STALE_SENTENCE);
+    expect(screen.getByTestId('cat21-mint-landing-message').textContent).toBe(sentence);
+    expect(screen.queryByText(STALE_SENTENCE)).toBeNull();
     expect(
       screen.getAllByTestId('cat21-asset-consent-statement').map(node => node.textContent)
     ).toEqual(landing.requests[0].statements);
     expect(boxes()).toHaveLength(1);
     expect(boxes()[0]).toHaveProperty('checked', false);
     expect(approve().hasAttribute('disabled')).toBe(true);
-    // The preview priced the new request: the coin is resolved and no
+    // The preview priced the request as it is now: the coin is resolved and no
     // sentence of the wallet's own stands beside the SDK's.
     expect(fundingPreviewCoin(state)).toMatchObject({ txid: FUNDING.txid, vout: FUNDING.vout });
     expect(screen.queryByTestId('cat21-funding-notice-unavailable')).toBeNull();
-    // Ticking the box for the request as it is now releases Approve.
     fireEvent.click(boxes()[0]);
     expect(approve().hasAttribute('disabled')).toBe(false);
+  });
+
+  it('a request that keeps changing on every read is a failed preview: Approve held, no box', async () => {
+    let reads = 0;
+    const deps = previewDeps(
+      {
+        inspectCatUtxo: () => {
+          reads += 1;
+          return answering(inscriptionOnFirstSat(`${String(reads % 10).repeat(64)}i0`));
+        },
+      },
+      [FUNDING],
+      () => NAMED_INSCRIPTION
+    );
+    const state = await simulateFundingPreview(mintTo(OTHER_ADDR), deps, null);
+    expect(state).toEqual({ status: 'error' });
+    render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
+    expect(boxes()).toHaveLength(0);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
+  it('a landing that turns into one no confirmation lifts between the runs shows that refusal: no box, Approve held, the coins listed', async () => {
+    // The first read names an inscription (a box would lift it); the pricing
+    // read finds a cat on that sat, which nothing lifts.
+    let reads = 0;
+    const deps = previewDeps(
+      {
+        inspectCatUtxo: () => {
+          reads += 1;
+          // Only the pricing read sees the cat: a later read would not, so
+          // the refusal shown is the one that run met, not a later answer.
+          return reads !== 2
+            ? answering(inscriptionOnFirstSat(INSCRIPTION_ID))
+            : answering({
+                kind: 'cat',
+                catId: CAT_ID,
+                number: 9,
+                satpoint: `${FUNDING_OUTPOINT}:0`,
+                sat: null,
+              });
+        },
+      },
+      [FUNDING],
+      () => NAMED_INSCRIPTION
+    );
+    const state = await simulateFundingPreview(mintTo(OTHER_ADDR), deps, null);
+    const sentence = `The coin paying for this mint carries Cat #9${NBSP}on the sat the new cat goes onto, so it is not used.`;
+    expect(landingOrThrow(state)).toMatchObject({ refusal: sentence, requests: [] });
+    render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
+    expect(screen.getByTestId('cat21-funding-notice-unavailable').textContent).toContain(sentence);
+    expect(boxes()).toHaveLength(0);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    expect(screen.getAllByTestId('cat21-funding-picker-row').length).toBeGreaterThan(0);
   });
 
   // A hard refusal still offers another coin: the coin list, with Approve

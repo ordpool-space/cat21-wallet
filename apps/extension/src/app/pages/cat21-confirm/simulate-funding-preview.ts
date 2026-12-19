@@ -336,53 +336,45 @@ async function simulateFundingPreviewOrThrow(
   // refusal a person may confirm carries the requests: the preview runs again
   // under them, only to price the transaction. A refusal no confirmation
   // lifts keeps the coins, so the dialog offers another one.
-  const first = await previewMint(mintParams, ports);
-  const firstFacts = first.refusal ? assetConsentFactsOf(first.refusal) : null;
-  if (first.refusal && !firstFacts) {
-    return mintPreviewState(first.simulation, {
-      info: first.simulation.landingInfo,
-      requests: [],
-      message: null,
-      refusal: first.refusal.userMessage,
-    });
-  }
-  if (!firstFacts) return mintPreviewState(first.simulation, landingOf(first.simulation, null));
-  // A later run refused again carries the request as it is now: the one the
-  // earlier run's confirmation was for has changed (the SDK's
-  // `asset-consent-stale`). Its sentence is shown with its request, and the
-  // preview runs once more under that request to price it. A request still
-  // changing after that gives no request to show: a failed preview.
-  let message = firstFacts.userMessage;
-  let facts = firstFacts;
-  for (let run = 0; run < MINT_PREVIEW_CONFIRMED_RUNS; run += 1) {
-    const confirmed = await previewMint(
+  // Each attempt reads the landing as it is (a run without confirmations),
+  // then prices it under the requests that run gave. When the request has
+  // changed between the two runs, the priced run refuses (the SDK's
+  // `asset-consent-stale`, a confirmation the wallet gave itself, not the
+  // person): the landing is read again, so the sentence and the box shown are
+  // the SDK's for the request as it is now. A request still changing after
+  // that gives no request to show: a failed preview.
+  for (let attempt = 0; attempt < MINT_PREVIEW_ATTEMPTS; attempt += 1) {
+    const unconfirmed = await previewMint(mintParams, ports);
+    if (!unconfirmed.refusal) {
+      return mintPreviewState(unconfirmed.simulation, landingOf(unconfirmed.simulation, null));
+    }
+    const facts = assetConsentFactsOf(unconfirmed.refusal);
+    if (!facts) return hardLanding(unconfirmed.simulation, unconfirmed.refusal.userMessage);
+    const priced = await previewMint(
       { ...mintParams, assetConsents: facts.requests.map(request => ({ token: request.token })) },
       ports
     );
-    if (!confirmed.refusal) {
-      return mintPreviewState(confirmed.simulation, landingOf(confirmed.simulation, message));
+    if (!priced.refusal) {
+      return mintPreviewState(priced.simulation, landingOf(priced.simulation, facts.userMessage));
     }
-    const changed = assetConsentFactsOf(confirmed.refusal);
-    if (!changed) {
-      return mintPreviewState(confirmed.simulation, {
-        info: confirmed.simulation.landingInfo,
-        requests: [],
-        message: null,
-        refusal: confirmed.refusal.userMessage,
-      });
+    if (!assetConsentFactsOf(priced.refusal)) {
+      return hardLanding(priced.simulation, priced.refusal.userMessage);
     }
-    message = changed.userMessage;
-    facts = changed;
   }
   return { status: 'error' };
 }
 
 /**
- * How often the mint preview runs again under the requests it was given, so a
- * request that changed once (another answer between two reads) is shown as it
- * is now; a request that keeps changing is not settled by more runs.
+ * How often the mint preview reads the landing and prices it, so a request
+ * that changed once (another answer between two reads) is shown as it is now;
+ * a request that keeps changing is not settled by more reads.
  */
-const MINT_PREVIEW_CONFIRMED_RUNS = 2;
+const MINT_PREVIEW_ATTEMPTS = 2;
+
+/** A refusal no confirmation lifts: its sentence, no box, the coins kept for another pick. */
+function hardLanding(sim: MintSimulationResult, refusal: string): FundingPreviewState {
+  return mintPreviewState(sim, { info: sim.landingInfo, requests: [], message: null, refusal });
+}
 
 /** The landing of a priced run: its information lines, its requests and the sentence asking for them. */
 function landingOf(sim: MintSimulationResult, message: string | null): MintLanding {

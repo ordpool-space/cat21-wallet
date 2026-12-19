@@ -336,12 +336,19 @@ function Cat21ConfirmRoute() {
   // fresh answer is in.
   const queryClient = useQueryClient();
   function rescanFundingCoins() {
+    setConsentRefusal(null);
     void queryClient.resetQueries({ queryKey: ['cat21-funding-preview'] });
   }
   // A click refused for its confirmation: the SDK's sentence stands above what
   // goes along, and the requests are read again, so the boxes are the
-  // requests as they are now, unticked, with Approve held until they are.
+  // requests as they are now, unticked, with Approve held until they are. The
+  // sentence goes with the next tick, pick, scan or click, and shows only
+  // while a box is open.
   const [consentRefusal, setConsentRefusal] = useState<string | null>(null);
+  function changeAssetConsents(next: AssetConsent[]) {
+    setConsentRefusal(null);
+    setAssetConsents(next);
+  }
   function readConsentRequestsAgain() {
     for (const queryKey of [
       ['cat21-funding-preview'],
@@ -762,6 +769,7 @@ function Cat21ConfirmRoute() {
       setPolicyRefused(false);
       setError(null);
       setErrorTitle(null);
+      setConsentRefusal(null);
     }
   }
   const catUnitView = describeCatUnit(catUnit, fundingViewContext.linkFor);
@@ -779,7 +787,7 @@ function Cat21ConfirmRoute() {
           <Cat21MintLanding
             landing={mintLanding}
             consents={assetConsents}
-            onChange={setAssetConsents}
+            onChange={changeAssetConsents}
           />
         ) : null}
         {coinListOpener(pickerModel, costLineModel != null, shownNotice) === 'own' &&
@@ -820,7 +828,7 @@ function Cat21ConfirmRoute() {
               <Cat21AssetConsent
                 request={assetConsentRequest}
                 consents={assetConsents}
-                onChange={setAssetConsents}
+                onChange={changeAssetConsents}
               />
             ) : undefined
           }
@@ -830,8 +838,10 @@ function Cat21ConfirmRoute() {
     );
   // The SDK's sentence of a click refused for its confirmation, above the list
   // it asks to read again.
+  const consentRequestOpen =
+    consentHoldsApprove(catUnit, consentOutlook, assetConsents) || landingRequestOpen;
   const fundingNotice =
-    consentRefusal == null ? (
+    consentRefusal == null || !consentRequestOpen ? (
       fundingArea
     ) : (
       <>
@@ -849,8 +859,7 @@ function Cat21ConfirmRoute() {
     policyRefused ||
     outcomeUnknown ||
     catUnitHoldsApprove(catUnit) ||
-    consentHoldsApprove(catUnit, consentOutlook, assetConsents) ||
-    landingRequestOpen;
+    consentRequestOpen;
   // The button names the action and its amount once the amount is known; an
   // accept whose coin cannot be accepted says so instead.
   const approveLabel =
