@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { keepNumbersOnOneLine, rareSatInSentence } from 'ordpool-sdk/core';
+import { keepNumbersOnOneLine, rareSatGroupInSentence, rareSatInSentence } from 'ordpool-sdk/core';
 import { inscribedAt0CoinAnswers, routesForCoinAnswers } from 'ordpool-sdk/testing';
 
 import { test } from '../../fixtures/fixtures';
@@ -113,20 +113,32 @@ test.describe('CAT-21 mint confirm dialog at the popup width', () => {
     );
 
     const statement = page.getByTestId('cat21-asset-consent-statement');
-    // The coin's first sat is also a block's first sat, so the SDK names it too.
-    // Statements for the palindrome at offset 5 follow (it goes to the
-    // recipient too). A sat of two rare kinds is named once per kind there,
-    // which this spec does not pin: it pins the landing sat's two statements.
-    await expect(statement.nth(0)).toHaveText(
+    // The coin's first sat is also a block's first sat, so the SDK names it
+    // too. The sat at offset 5 goes to the recipient as well: a Paliblock and a
+    // 2D palindrome (the order the scan lists them), named once.
+    const palindromeSat = rareSatGroupInSentence([
+      {
+        sat: String(FIRST_SAT + 5),
+        block: FIRST_SAT / FIRST_EPOCH_SATS_PER_BLOCK,
+        kind: 'paliblock',
+      },
+      {
+        sat: String(FIRST_SAT + 5),
+        block: FIRST_SAT / FIRST_EPOCH_SATS_PER_BLOCK,
+        kind: 'palindrome-2d',
+      },
+    ]);
+    await expect(statement).toHaveText([
       keepNumbersOnOneLine(
         `I know that Inscription ${INSCRIPTION_ID} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}), together with the new cat on its sat.`
-      )
-    );
-    await expect(statement.nth(1)).toHaveText(
+      ),
       keepNumbersOnOneLine(
         `I know that ${LANDING_RARE_SAT} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}), together with the new cat on its sat.`
-      )
-    );
+      ),
+      keepNumbersOnOneLine(
+        `I know that ${palindromeSat} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}).`
+      ),
+    ]);
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
     const widths = await page.evaluate(() => ({
       document: document.documentElement.scrollWidth,

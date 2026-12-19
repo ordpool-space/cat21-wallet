@@ -13,6 +13,7 @@ import {
   type FundingPinContent,
   NBSP,
   Network,
+  type RareSatOnCoin,
   type UtxoClassification,
   assetConsentRequest,
   getDummyKeypair,
@@ -20,6 +21,7 @@ import {
   keepNumbersOnOneLine,
   normalizeInscriptionId,
   parseCatId,
+  rareSatGroupInSentence,
 } from 'ordpool-sdk/core';
 import {
   catWithInscriptionAt1000CoinAnswers,
@@ -880,6 +882,38 @@ describe('a rare sat on the landing sat', () => {
     expect(approve().hasAttribute('disabled')).toBe(true);
   });
 
+  it('a sat of two rare kinds on the landing sat, to someone else: one statement names it once, with both kinds', async () => {
+    const rareSats: RareSatOnCoin[] = [
+      { sat: '5000000005', offset: 0, block: 1, kind: 'paliblock' },
+      { sat: '5000000005', offset: 0, block: 1, kind: 'palindrome-2d' },
+    ];
+    const twoKinds: UtxoClassification = {
+      verdict: 'has-assets',
+      assets: {
+        inscriptionIds: [],
+        runeNames: [],
+        catIds: [],
+        cats: [],
+        catSat: null,
+        rareSat: { sat: '5000000005', block: 1, rarity: 'paliblock' },
+        runeBalances: null,
+        rareSats,
+        incomplete: false,
+      },
+    };
+    const state = await preview(OTHER_ADDR, rareCoinDeps(twoKinds));
+    const landing = landingOrThrow(state);
+    const sat = rareSatGroupInSentence(rareSats);
+    expect(sat).toBe('the rare sat 5000000005 (Paliblock palindrome, 2D palindrome)');
+    expect(landing.requests.map(request => request.statements)).toEqual([
+      [
+        keepNumbersOnOneLine(
+          `I know that ${sat} goes to the recipient (${OTHER_ADDR}), together with the new cat on its sat.`
+        ),
+      ],
+    ]);
+  });
+
   it('a rare sat away from the landing sat stays in the notice', async () => {
     const state = await preview(ORDINALS_ADDR, rareCoinDeps(rareAt(2_000)));
     expect(landingOrThrow(state)).toMatchObject({ info: [], requests: [] });
@@ -1032,6 +1066,10 @@ describe('what leaves from elsewhere on the funding coin', () => {
     expect(
       screen.getAllByTestId('cat21-funding-notice-asset').map(node => node.textContent)
     ).toEqual([expect.stringContaining('dddddddd…ddddddi0')]);
+    // A mint traced every asset on the coin: what the notice still names comes back.
+    expect(screen.getByTestId('cat21-funding-notice-sentence').textContent).toBe(
+      'They leave the coin and come back to you, so they stay yours.'
+    );
     expect(approve().hasAttribute('disabled')).toBe(false);
   });
 

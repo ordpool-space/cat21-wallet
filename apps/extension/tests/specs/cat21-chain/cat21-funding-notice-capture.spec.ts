@@ -367,6 +367,10 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
       page.getByTestId('cat21-funding-notice-asset').filter({ hasText: shortId })
     ).toHaveCount(1);
     await expect(page.getByTestId('cat21-asset-consent-checkbox')).toHaveCount(0);
+    // A mint traced every asset on the coin: the notice says it comes back.
+    await expect(page.getByTestId('cat21-funding-notice-sentence')).toHaveText(
+      'They leave the coin and come back to you, so they stay yours.'
+    );
     // The gate: the change is the wallet's own, Approve stays live.
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
     await page.screenshot({ path: path.join(OUT_DIR, 'mint-change-notice-popup-390.png') });
