@@ -143,6 +143,22 @@ export function refusedAllowlistAddress(detail: string | undefined): string | nu
  * carrying `funding-pick-failed` or `cat-not-found`), so both fields are
  * matched, most-specific first.
  */
+/**
+ * The sentence for a click the service refused. A refusal that asks for a
+ * confirmation carries the SDK's own sentence (`consentFacts`), the one for a
+ * confirmation whose request has changed (`asset-consent-stale`) included:
+ * that is shown as the SDK words it. Every other refusal is humanized.
+ */
+export function refusedClickMessage(denial: {
+  reason: string;
+  detail?: string;
+  funding?: { cause?: ExpertRequiredCause };
+  consentFacts?: { userMessage: string };
+}): string {
+  if (denial.consentFacts) return denial.consentFacts.userMessage;
+  return humanizeCat21Error(denial.reason, denial.detail, denial.funding?.cause);
+}
+
 export function humanizeCat21Error(
   reason: string,
   detail?: string,

@@ -728,6 +728,7 @@ describe('Cat21RpcService.mint', () => {
             recommendationStatus: 'auto',
             candidateFees: [],
             droppedSelection: null,
+            recommendedUsable: true,
           },
           costs: {
             vsize: 200,
@@ -1295,6 +1296,24 @@ describe('Cat21RpcService.transfer', () => {
         const result = await service.transfer(recordedTransferIntent(), 'popup', coin, consents);
         expect(result).toMatchObject({ ok: false, value: { reason: 'cat-utxo-refused' } });
       }
+      expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+    });
+
+    it('a confirmation for a request that has changed is refused with the SDK’s asset-consent-stale sentence', async () => {
+      deps = inscriptionElsewhereDeps();
+      service = new Cat21RpcService(deps);
+      const { request, coin } = await previewed(deps);
+      const result = await service.transfer(recordedTransferIntent(), 'popup', coin, [
+        { token: 'ab'.repeat(32) },
+      ]);
+      if (result.ok) throw new Error('expected the transfer to be refused');
+      expect(result.value.reason).toBe('cat-utxo-refused');
+      expect(result.value.detail).toBe(
+        'What goes along with this transaction changed after you confirmed it. Read the list below again and confirm what goes along.'
+      );
+      // The dialog shows that sentence, with the current request to confirm again.
+      expect(result.value.consentFacts?.userMessage).toBe(result.value.detail);
+      expect(result.value.consentFacts?.requests).toEqual([request]);
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
     });
 

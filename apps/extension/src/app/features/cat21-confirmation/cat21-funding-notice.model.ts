@@ -11,6 +11,7 @@ import {
   type FundingNoticeView,
   type FundingPinContent,
   type FundingRecommendationStatus,
+  type LandingRefusal,
   type MintStatus,
   type UtxoAssetDetail,
   type WalletAddressTopology,
@@ -47,7 +48,10 @@ export type FundingPreviewState =
   | {
       status: MintStatus;
       assets: UtxoAssetDetail | null;
-      fundingUtxo: (CoreFundingUtxo & FundingPinContent) | null;
+      /** The resolved coin, with what its landing sat keeps as information (`landingCovered`). */
+      fundingUtxo:
+        | (CoreFundingUtxo & FundingPinContent & Pick<AnnotatedFundingUtxo, 'landingCovered'>)
+        | null;
       cause: ExpertRequiredCause | null;
       picker: FundingPickerSource;
       costs: FundingCosts;
@@ -104,8 +108,9 @@ export type FundingCandidate = CoreFundingUtxo & AnnotatedFundingUtxo;
  * The picker's input, as the SDK's simulate returns it: every covering
  * candidate (`recommendation.candidates`), the coin it recommends and the
  * recommendation's status (which badge that coin gets), the fee each candidate
- * would pay (`candidateFees`), and the explicit pick it replaced
- * (`droppedSelection`, null when the pick held or none was made).
+ * would pay (`candidateFees`), the explicit pick it replaced
+ * (`droppedSelection`, null when the pick held or none was made), and whether
+ * the recommended coin may be shown as the best fit (`recommendedUsable`).
  */
 export interface FundingPickerSource {
   candidates: readonly FundingCandidate[];
@@ -113,6 +118,12 @@ export interface FundingPickerSource {
   recommendationStatus: FundingRecommendationStatus;
   candidateFees: readonly CandidateFeeRow[];
   droppedSelection: DroppedSelection | null;
+  /**
+   * The SDK's `recommendedUsable`: false when the landing check refuses the
+   * recommended coin outright, which then shows no badge. True for a preview
+   * without a landing check (transfer, buy).
+   */
+  recommendedUsable: boolean;
 }
 
 /**
@@ -231,9 +242,9 @@ export function assetNoticeChrome(model: { kind: 'assets' | 'assets-blocked' }):
 
 const INSUFFICIENT_REASON =
   'Not enough spendable Bitcoin to cover this action’s postage and network fee. Add funds to the payment address and try again.';
-// A failed preview has more than one cause (an index that did not answer, a
-// request that changed between the preview's two runs), and the wallet does
-// not know which one it was, so the sentence names none.
+// A preview that failed without a refusal of the SDK's: the wallet does not
+// know the cause, so the sentence names none. A refusal the SDK words (a
+// changed request, a sat that could not be read) shows the SDK's sentence.
 const SCAN_FAILED_REASON =
   'A funding coin could not be content-checked, so it is not safe to spend automatically. Try again in a moment.';
 
@@ -280,7 +291,12 @@ export function describeFundingNotice(state: FundingPreviewState): FundingNotice
     if (pick?.bucket == null || pick.bucket === 'clean') {
       return { kind: 'unavailable', reason: SCAN_FAILED_REASON };
     }
-    return { kind: 'assets', pick: { bucket: pick.bucket, assets: pick.assets } };
+    // The resolved coin as the SDK returns it, `landingCovered` included: the
+    // notice leaves out what the landing info already tells, and says nothing
+    // when that is all the coin carries.
+    const coin = { ...pick, bucket: pick.bucket };
+    if (fundingNoticeView(coin) == null) return { kind: 'none' };
+    return { kind: 'assets', pick: coin };
   }
   return failClosedOnUnknownStatus(state.status);
 }
@@ -327,6 +343,12 @@ export interface FundingPickerRow {
   pickable: boolean;
   /** The content lines name assets (not "Plain bitcoin" or what is unknown about the coin). */
   namedAssets: boolean;
+  /**
+   * The landing check's refusal of this coin, for a coin it read: the SDK's
+   * code, sentence and kind. Null when it found nothing to say or did not
+   * read the coin.
+   */
+  landingRefusal: LandingRefusal | null;
 }
 
 export interface FundingPickerModel {
@@ -358,11 +380,21 @@ export function describeFundingPicker(
   ) {
     return null;
   }
-  const { candidates, recommended, recommendationStatus, candidateFees, droppedSelection } =
-    state.picker;
+  const {
+    candidates,
+    recommended,
+    recommendationStatus,
+    candidateFees,
+    droppedSelection,
+    recommendedUsable,
+  } = state.picker;
   if (candidates.length === 0) return null;
   const pickedOutpoint = state.fundingUtxo ? outpointOf(state.fundingUtxo) : null;
-  const recommendation = { status: recommendationStatus, recommended };
+  // A recommended coin the landing check refuses outright gets no badge.
+  const recommendation = {
+    status: recommendationStatus,
+    recommended: recommendedUsable ? recommended : null,
+  };
   const rows = candidates.map(candidate => {
     const fee =
       candidateFees.find(row => row.txid === candidate.txid && row.vout === candidate.vout) ?? null;
@@ -374,7 +406,12 @@ export function describeFundingPicker(
       linkFor: context.linkFor,
     });
     const namedAssets = candidate.bucket === 'assets' && namesAssets(candidate.assets);
-    return { card, pickable: card.disabledReason == null, namedAssets };
+    return {
+      card,
+      pickable: card.disabledReason == null,
+      namedAssets,
+      landingRefusal: candidate.landingRefusal ?? null,
+    };
   });
   return {
     rows,

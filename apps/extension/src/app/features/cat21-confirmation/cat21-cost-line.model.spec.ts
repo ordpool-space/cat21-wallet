@@ -38,6 +38,7 @@ const NO_PICKER: FundingPickerSource = {
   recommendationStatus: 'auto',
   candidateFees: [],
   droppedSelection: null,
+  recommendedUsable: true,
 };
 
 function readyState(

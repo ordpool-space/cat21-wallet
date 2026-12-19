@@ -157,6 +157,18 @@ function PickerRow({ row, onPick, onScan }: PickerRowProps) {
           ))}
         </Flex>
       ) : null}
+      {row.landingRefusal ? (
+        // The landing check's refusal of this coin, in the SDK's words: a
+        // checkbox lifts it ('confirm') or nothing does ('hard').
+        <styled.span
+          textStyle="body.02"
+          overflowWrap="anywhere"
+          data-testid="cat21-funding-picker-landing-refusal"
+          data-kind={row.landingRefusal.kind}
+        >
+          {row.landingRefusal.userMessage}
+        </styled.span>
+      ) : null}
       {card.statusNotes.map(note => (
         <styled.span
           key={note}

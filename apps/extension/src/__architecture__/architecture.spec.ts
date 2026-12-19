@@ -1884,8 +1884,17 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
   it('the confirm route renders a funding-block denial from its structured cause, not the SDK wording', () => {
     // The SDK documents branching on `cause`; the text match in the copy is only
     // the fallback for a denial without it.
+    // The route hands the whole denial to `refusedClickMessage`, which passes
+    // the structured cause on (and shows the SDK's own sentence for a refusal
+    // that asks for a confirmation).
     const src = read(join(REPO_ROOT, ROUTE));
-    expect(src).toMatch(/humanizeCat21Error\(reason,\s*detail,\s*funding\?\.cause\)/);
+    expect(src).toMatch(/setError\(refusedClickMessage\(result\.value\)\)/);
+    const copy = read(
+      join(EXTENSION_ROOT, 'src/app/features/cat21-confirmation/cat21-error-copy.ts')
+    );
+    expect(copy).toMatch(
+      /humanizeCat21Error\(denial\.reason,\s*denial\.detail,\s*denial\.funding\?\.cause\)/
+    );
   });
 
   it('the BTC fee inputs take fractional rates and the replacement fee follows the SDK rules', () => {

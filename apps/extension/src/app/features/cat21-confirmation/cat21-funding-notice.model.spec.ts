@@ -1,5 +1,6 @@
 import {
   type ExpertRequiredCause,
+  type LandingRefusal,
   type UtxoAssetDetail,
   defaultCoinLink,
   parseCatId,
@@ -83,6 +84,7 @@ const NO_PICKER: FundingPickerSource = {
   recommendationStatus: 'insufficient',
   candidateFees: [],
   droppedSelection: null,
+  recommendedUsable: true,
 };
 const NO_COSTS: FundingCosts = {
   vsize: null,
@@ -755,6 +757,7 @@ describe('describeFundingPicker', () => {
         },
         pickable: true,
         namedAssets: false,
+        landingRefusal: null,
       },
       {
         card: {
@@ -785,6 +788,7 @@ describe('describeFundingPicker', () => {
         },
         pickable: true,
         namedAssets: true,
+        landingRefusal: null,
       },
     ]);
   });
@@ -1088,15 +1092,116 @@ describe('the scan-failure sentence', () => {
 });
 
 describe('the landing check in the coin list and the notice', () => {
-  it.todo(
-    'a coin the landing check refused carries the SDK’s sentence in its row (confirm and hard)'
-  );
-  it.todo('a coin the landing check read and found nothing on, or did not read, has no mark');
-  it.todo('recommendedUsable false: the recommended coin shows no badge');
-  it.todo(
-    'the asset notice leaves out what the landing info covers (fundingNoticeView on the resolved coin)'
-  );
-  it.todo(
-    'a coin whose every named asset the landing info covers shows no notice, and the coin list stays reachable'
-  );
+  /** Refusals as the SDK's landing check annotates a coin it read (`landingRefusal`). */
+  const CONFIRM: LandingRefusal = {
+    code: 'funding-sat-unconfirmed',
+    userMessage:
+      'The coin paying for this mint carries Inscription abababab…abababi0 on the sat the new cat goes onto. Confirm it below to use this coin.',
+    kind: 'confirm',
+  };
+  const HARD: LandingRefusal = {
+    code: 'funding-sat-unconfirmed',
+    userMessage:
+      'The coin paying for this mint carries Cat #9 on the sat the new cat goes onto, so it is not used.',
+    kind: 'hard',
+  };
+  function coin(n: number, extra: Partial<FundingCandidate> = {}): FundingCandidate {
+    return {
+      txid: String(n).repeat(64),
+      vout: 0,
+      value: 50_000,
+      bucket: 'assets',
+      assets: { ...empty, inscriptionIds: [INSCRIPTION_ID] },
+      ...extra,
+    };
+  }
+  const CONFIRM_COIN = coin(1, { landingRefusal: CONFIRM });
+  const HARD_COIN = coin(2, { landingRefusal: HARD });
+  const READ_NOTHING = coin(3, { landingRefusal: null });
+  const NOT_READ = coin(4);
+
+  function listed(picker: Partial<FundingPickerSource>): FundingPreviewState {
+    return {
+      status: 'asset-notice',
+      assets: null,
+      fundingUtxo: null,
+      cause: null,
+      picker: { ...NO_PICKER, recommendationStatus: 'asset-notice', ...picker },
+      costs: NO_COSTS,
+    };
+  }
+
+  function rowOf(state: FundingPreviewState, candidate: FundingCandidate) {
+    const row = describeFundingPicker(state, MAINNET)?.rows.find(
+      r => r.card.outpoint === `${candidate.txid}:${candidate.vout}`
+    );
+    if (!row) throw new Error(`no row for ${candidate.txid}`);
+    return row;
+  }
+
+  it('a coin the landing check refused carries the SDK’s sentence in its row (confirm and hard)', () => {
+    const state = listed({ candidates: [CONFIRM_COIN, HARD_COIN], recommended: CONFIRM_COIN });
+    expect(rowOf(state, CONFIRM_COIN).landingRefusal).toEqual(CONFIRM);
+    expect(rowOf(state, HARD_COIN).landingRefusal).toEqual(HARD);
+  });
+
+  it('a coin the landing check read and found nothing on, or did not read, has no mark', () => {
+    const state = listed({ candidates: [READ_NOTHING, NOT_READ], recommended: READ_NOTHING });
+    expect(rowOf(state, READ_NOTHING).landingRefusal).toBeNull();
+    expect(rowOf(state, NOT_READ).landingRefusal).toBeNull();
+  });
+
+  it('recommendedUsable false: the recommended coin shows no badge', () => {
+    const usable = listed({ candidates: [HARD_COIN], recommended: HARD_COIN });
+    expect(rowOf(usable, HARD_COIN).card.badge).toBe('Best fit');
+    const refused = listed({
+      candidates: [HARD_COIN],
+      recommended: HARD_COIN,
+      recommendedUsable: false,
+    });
+    expect(rowOf(refused, HARD_COIN).card.badge).toBeNull();
+  });
+
+  const OTHER_INSCRIPTION = `${'ef'.repeat(32)}i0`;
+  /** The coin the mint spends, its landing sat keeping `covered` as information. */
+  function spending(inscriptionIds: string[], covered: string[]): FundingPreviewState {
+    const assets = { ...empty, inscriptionIds };
+    return {
+      status: 'asset-notice',
+      assets,
+      fundingUtxo: {
+        txid: '5'.repeat(64),
+        vout: 0,
+        value: 50_000,
+        bucket: 'assets',
+        assets,
+        landingCovered: { inscriptionIds: covered, catIds: [] },
+      },
+      cause: null,
+      picker: NO_PICKER,
+      costs: NO_COSTS,
+    };
+  }
+
+  it('the asset notice leaves out what the landing info covers (fundingNoticeView on the resolved coin)', () => {
+    const model = describeFundingNotice(
+      spending([INSCRIPTION_ID, OTHER_INSCRIPTION], [INSCRIPTION_ID])
+    );
+    if (model.kind !== 'assets') throw new Error(`expected an asset notice, got ${model.kind}`);
+    const lines = fundingNoticeText(model, MAINNET)?.assetLines.map(line => line.text) ?? [];
+    expect(lines).toEqual([`Inscription ${truncateMiddle(OTHER_INSCRIPTION)}`]);
+  });
+
+  it('a coin whose every named asset the landing info covers shows no notice, and the coin list stays reachable', () => {
+    const state = spending([INSCRIPTION_ID], [INSCRIPTION_ID]);
+    if (!('picker' in state)) throw new Error('expected a finished preview');
+    const withCoins: FundingPreviewState = {
+      ...state,
+      picker: { ...NO_PICKER, candidates: [coin(6)], recommended: coin(6) },
+    };
+    const model = describeFundingNotice(withCoins);
+    expect(model).toEqual({ kind: 'none' });
+    expect(isApproveBlocked(model)).toBe(false);
+    expect(coinListOpener(describeFundingPicker(withCoins, MAINNET), false, model)).toBe('own');
+  });
 });

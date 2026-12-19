@@ -63,6 +63,7 @@ const assetNotice: FundingPreviewState = {
     recommendationStatus: 'asset-notice',
     candidateFees: [],
     droppedSelection: null,
+    recommendedUsable: true,
   },
   costs,
 };
@@ -77,6 +78,7 @@ const expertRequired: FundingPreviewState = {
     recommendationStatus: 'expert-required',
     candidateFees: [],
     droppedSelection: null,
+    recommendedUsable: true,
   },
   costs,
 };

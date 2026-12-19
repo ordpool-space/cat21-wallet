@@ -352,6 +352,7 @@ describe('the transfer preview releases Approve only for the dialog’s current 
         recommendationStatus: 'auto',
         candidateFees: [],
         droppedSelection: null,
+        recommendedUsable: true,
       },
       costs: {
         vsize: null,

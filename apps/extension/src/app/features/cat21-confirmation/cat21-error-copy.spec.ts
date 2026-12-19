@@ -1,3 +1,10 @@
+import {
+  CONSENT_STALE,
+  InscribeInputError,
+  Network,
+  assetConsentFactsOf,
+  assetConsentRequest,
+} from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -5,6 +12,7 @@ import {
   outcomeHoldsApprove,
   refusalHoldsApprove,
   refusedAllowlistAddress,
+  refusedClickMessage,
 } from './cat21-error-copy';
 
 describe('humanizeCat21Error', () => {
@@ -363,6 +371,53 @@ describe('humanizeCat21Error', () => {
 });
 
 describe('a click refused for a confirmation', () => {
-  it.todo('shows the SDK’s sentence of the refusal (consentFacts), the stale one included');
-  it.todo('a refusal without consentFacts keeps the humanized copy');
+  /** The SDK's refusal of a mint whose confirmation no longer matches its request. */
+  function staleFacts() {
+    const request = assetConsentRequest({
+      network: Network.Mainnet,
+      action: 'mint',
+      role: 'funding',
+      outpoint: `${'ab'.repeat(32)}:0`,
+      reason: 'funding-sat-unconfirmed',
+      items: [],
+      unchecked: {
+        destinations: [{ kind: 'fee', vout: null, script: null, address: null }],
+        known: [],
+      },
+      reinscription: null,
+    });
+    const facts = assetConsentFactsOf(
+      new InscribeInputError(
+        CONSENT_STALE.code,
+        'a confirmation given matches no current request',
+        CONSENT_STALE.userMessage,
+        { consentRequests: [request] }
+      )
+    );
+    if (!facts) throw new Error('expected the stale refusal to carry its request');
+    return facts;
+  }
+
+  it('shows the SDK’s sentence of the refusal (consentFacts), the stale one included', () => {
+    const consentFacts = staleFacts();
+    expect(
+      refusedClickMessage({
+        reason: 'intent-invariant-violated',
+        detail: `asset-consent-stale: ${consentFacts.userMessage}`,
+        consentFacts,
+      })
+    ).toBe(
+      'What goes along with this transaction changed after you confirmed it. Read the list below again and confirm what goes along.'
+    );
+  });
+
+  it('a refusal without consentFacts keeps the humanized copy', () => {
+    const detail = 'funding-pick-failed: Insufficient funds';
+    expect(refusedClickMessage({ reason: 'intent-invariant-violated', detail })).toBe(
+      humanizeCat21Error('intent-invariant-violated', detail)
+    );
+    expect(refusedClickMessage({ reason: 'intent-invariant-violated', detail })).toBe(
+      'Add funds to your wallet, then try again.'
+    );
+  });
 });

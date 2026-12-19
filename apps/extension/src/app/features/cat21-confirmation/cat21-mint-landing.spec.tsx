@@ -266,6 +266,10 @@ function twoCoinDeps() {
   );
 }
 
+/** The SDK's sentence for a confirmation whose request has changed (`asset-consent-stale`). */
+const STALE_SENTENCE =
+  'What goes along with this transaction changed after you confirmed it. Read the list below again and confirm what goes along.';
+
 const CAT_LANDING_SENTENCE = `The coin paying for this mint carries Cat #${CAT_NUMBER}${NBSP}on the sat the new cat goes onto, so it is not used.`;
 
 const PICKER_CONTEXT: FundingViewContext = {
@@ -542,10 +546,10 @@ describe('the mint’s landing in the confirm dialog', () => {
     expect(approve().hasAttribute('disabled')).toBe(true);
   });
 
-  it('a request that changes between the preview’s two runs holds Approve as a failed preview, with no sentence asking for a box', async () => {
+  it('a request that changes between the preview’s two runs shows the SDK’s asset-consent-stale sentence and the new request’s box, Approve held', async () => {
     // The first run is refused for one inscription; by the second, another
-    // sits on that sat, so the confirmation the second run carries is for a
-    // request no box shows.
+    // sits on that sat, so the confirmation the second run carries matches no
+    // current request: the SDK says so, and the box is the new request's.
     function onFirstSat(inscriptionId: string): CatUtxoAsset {
       return {
         kind: 'inscription',
@@ -572,11 +576,20 @@ describe('the mint’s landing in the confirm dialog', () => {
       () => NAMED_INSCRIPTION
     );
     const state = await simulateFundingPreview(mintTo(OTHER_ADDR), deps, null);
-    expect(state).toEqual({ status: 'error' });
+    const landing = landingOrThrow(state);
+    expect(landing.message).toBe(STALE_SENTENCE);
+    expect(landing.requests).toHaveLength(1);
+    expect(landing.requests[0].statements).toEqual([
+      `I know that Inscription ${normalizeInscriptionId(`${'cd'.repeat(32)}i0`)} goes to the recipient (${OTHER_ADDR}), together with the new cat on its sat.`,
+    ]);
     render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
-    expect(screen.queryByTestId('cat21-mint-landing-message')).toBeNull();
-    expect(screen.queryByText(/Confirm it below/u)).toBeNull();
-    expect(boxes()).toHaveLength(0);
+    // The text and the gate, each asserted on its own.
+    expect(screen.getByTestId('cat21-mint-landing-message').textContent).toBe(STALE_SENTENCE);
+    expect(
+      screen.getAllByTestId('cat21-asset-consent-statement').map(node => node.textContent)
+    ).toEqual(landing.requests[0].statements);
+    expect(boxes()).toHaveLength(1);
+    expect(boxes()[0]).toHaveProperty('checked', false);
     expect(approve().hasAttribute('disabled')).toBe(true);
   });
 
@@ -656,13 +669,43 @@ describe('the mint’s landing in the confirm dialog', () => {
 });
 
 describe('the mint’s landing on the SDK’s refusal codes', () => {
-  it.todo(
-    'a request that changed between the preview’s runs shows the SDK’s asset-consent-stale sentence and the new request’s box, Approve held'
-  );
-  it.todo(
-    'an inscription the scan named on a coin whose sats could not be read: the SDK’s funding-sat-position-unknown sentence and its statement'
-  );
-  it.todo(
-    'a hard refusal marks the refused coin in the open list, and the recommended coin shows no badge'
-  );
+  it('an inscription the scan named on a coin whose sats could not be read: the SDK’s funding-sat-position-unknown sentence and its statement', async () => {
+    const state = await preview(
+      OTHER_ADDR,
+      previewDeps(
+        placedPort({ [FUNDING_OUTPOINT]: 'unreadable' }),
+        [FUNDING],
+        () => NAMED_INSCRIPTION
+      )
+    );
+    const landing = landingOrThrow(state);
+    const sentence = `The coin paying for this mint carries Inscription${NBSP}192146ab…0c6da7i0, but on which of its sats could not be checked. Confirm it below to use this coin.`;
+    expect(landing.message).toBe(sentence);
+    expect(landing.requests.map(request => request.statements)).toEqual([
+      [
+        `I know that this coin carries Inscription ${INSCRIPTION_ID}, but not on which of its sats, so the new cat may go onto it, and it goes to the recipient (${OTHER_ADDR}) and the miner as fee, where it is lost.`,
+      ],
+    ]);
+    render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
+    expect(screen.getByTestId('cat21-mint-landing-message').textContent).toBe(sentence);
+    expect(
+      screen.getAllByTestId('cat21-asset-consent-statement').map(node => node.textContent)
+    ).toEqual(landing.requests[0].statements);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
+  it('a hard refusal marks the refused coin in the open list, and the recommended coin shows no badge', async () => {
+    const state = await preview(OTHER_ADDR, catCoinDeps());
+    render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
+    const row = screen
+      .getAllByTestId('cat21-funding-picker-row')
+      .find(node => node.getAttribute('data-outpoint') === CAT_COIN_OUTPOINT);
+    if (!row) throw new Error('expected the refused coin in the list');
+    const mark = row.querySelector('[data-testid="cat21-funding-picker-landing-refusal"]');
+    expect(mark?.textContent).toBe(CAT_LANDING_SENTENCE);
+    expect(mark?.getAttribute('data-kind')).toBe('hard');
+    // The refused coin stays the recommendation for want of another, never as the best fit.
+    expect(screen.queryAllByTestId('cat21-funding-picker-recommended')).toHaveLength(0);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
 });

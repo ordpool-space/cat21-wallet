@@ -79,6 +79,7 @@ const expertRequired: FundingPreviewState = {
     recommendationStatus: 'expert-required',
     candidateFees: [],
     droppedSelection: null,
+    recommendedUsable: true,
   },
   costs,
 };

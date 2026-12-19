@@ -78,6 +78,7 @@ function ready(): FundingPreviewState {
       recommendationStatus: 'auto',
       candidateFees: [],
       droppedSelection: null,
+      recommendedUsable: true,
     },
     costs: {
       vsize: null,

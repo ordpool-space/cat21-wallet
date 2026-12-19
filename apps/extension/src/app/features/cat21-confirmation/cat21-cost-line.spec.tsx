@@ -28,6 +28,7 @@ const model = describeCostLine(MINT, {
     recommendationStatus: 'auto',
     candidateFees: [],
     droppedSelection: null,
+    recommendedUsable: true,
   },
   costs: { absorbedSubDustSats: null, vsize: 191, feeSats: 954, changeSats: 8_500, catSats: null },
 });

@@ -1,6 +1,7 @@
 import { hex } from '@scure/base';
 import {
   type AnnotatedFundingUtxo,
+  type AssetConsentFacts,
   type AssetConsentRequest,
   type CandidateFeeRow,
   CatUtxoRefusedError,
@@ -91,6 +92,11 @@ function toPreviewState(sim: {
   consentKey?: string;
   /** A mint's: what the new cat lands on. */
   mintLanding?: MintLanding;
+  /**
+   * The SDK's `recommendedUsable` (a mint's preview runs the landing check);
+   * true for a preview without one.
+   */
+  recommendedUsable: boolean;
   status: MintStatus;
   pick: (CoreFundingUtxo & AnnotatedFundingUtxo) | null;
   recommendation: FundingRecommendation<CoreFundingUtxo & AnnotatedFundingUtxo>;
@@ -105,6 +111,7 @@ function toPreviewState(sim: {
     recommendationStatus: recommendation.status,
     candidateFees: sim.candidateFees,
     droppedSelection: sim.droppedSelection,
+    recommendedUsable: sim.recommendedUsable,
   };
   if (status === 'expert-required') {
     return {
@@ -244,6 +251,7 @@ async function simulateFundingPreviewOrThrow(
       ports
     );
     return toPreviewState({
+      recommendedUsable: true,
       status: sim.status,
       pick: sim.buyerFundingUtxo,
       recommendation: sim.recommendation,
@@ -293,6 +301,7 @@ async function simulateFundingPreviewOrThrow(
         `${cat.txid}:${cat.vout}`,
         transfer.feeRate
       ),
+      recommendedUsable: true,
       status: sim.status,
       pick: sim.fundingUtxo,
       recommendation: sim.recommendation,
@@ -326,27 +335,27 @@ async function simulateFundingPreviewOrThrow(
   // returns a refusal of that sat beside the priced coins (previewMint). A
   // refusal a person may confirm carries the requests: the preview runs again
   // under them, only to price the transaction. A refusal no confirmation
-  // lifts keeps the coins, so the dialog offers another one.
+  // lifts keeps the coins, so the dialog offers another one. When the second
+  // run refuses too (its request is not the first run's: the SDK's
+  // `asset-consent-stale`), its sentence and its requests are the ones shown.
   const first = await previewMint(mintParams, ports);
-  const facts = first.refusal ? assetConsentFactsOf(first.refusal) : null;
-  const preview = facts
+  const firstFacts = first.refusal ? assetConsentFactsOf(first.refusal) : null;
+  const preview = firstFacts
     ? await previewMint(
-        { ...mintParams, assetConsents: facts.requests.map(request => ({ token: request.token })) },
+        {
+          ...mintParams,
+          assetConsents: firstFacts.requests.map(request => ({ token: request.token })),
+        },
         ports
       )
     : first;
-  // A request that changed between the two runs (the coin set moved): no box
-  // can stand for it, so it holds Approve as a failed preview.
-  if (facts && preview.refusal) return { status: 'error' };
+  const refusal = preview.refusal ?? first.refusal;
+  const facts = preview.refusal ? assetConsentFactsOf(preview.refusal) : firstFacts;
   const sim = preview.simulation;
-  const hardRefusal = facts == null && first.refusal ? first.refusal.userMessage : null;
+  const hardRefusal = facts == null && refusal ? refusal.userMessage : null;
   return toPreviewState({
-    mintLanding: {
-      info: sim.landingInfo,
-      requests: hardRefusal ? [] : sim.assetConsentRequests,
-      message: facts ? facts.userMessage : null,
-      refusal: hardRefusal,
-    },
+    mintLanding: mintLandingOfRuns(sim.landingInfo, facts, hardRefusal),
+    recommendedUsable: sim.recommendedUsable,
     status: sim.status,
     pick: sim.fundingUtxo,
     recommendation: sim.recommendation,
@@ -360,4 +369,18 @@ async function simulateFundingPreviewOrThrow(
       catSats: null,
     },
   });
+}
+
+/**
+ * The landing the dialog shows: the SDK's information lines, and either the
+ * requests of the refusal a confirmation lifts with its sentence, or the
+ * sentence of a refusal none lifts (no box), or nothing more.
+ */
+function mintLandingOfRuns(
+  info: string[],
+  facts: AssetConsentFacts | null,
+  hardRefusal: string | null
+): MintLanding {
+  if (facts) return { info, requests: facts.requests, message: facts.userMessage, refusal: null };
+  return { info, requests: [], message: null, refusal: hardRefusal };
 }
