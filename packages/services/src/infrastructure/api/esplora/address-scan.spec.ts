@@ -451,7 +451,41 @@ describe('account ownership', () => {
 });
 
 describe('dedupe by outpoint', () => {
-  it.todo(
-    'confirmed plus unconfirmed copy of one outpoint: one coin, the confirmed one, counted once, probed once'
-  );
+  it('confirmed plus unconfirmed copy of one outpoint: one coin, the confirmed one, counted once, probed once', async () => {
+    const receive0 = addressAt(E2E_WPKH, 0, 0);
+    const txid = 'c'.repeat(64);
+    // Around a confirmation electrs lists the outpoint twice on
+    // `/address/<a>/utxo`; the unconfirmed copy comes first here, so keeping
+    // the first copy would keep the wrong one.
+    installFakeEsplora({
+      txs: new Map([[receive0, [esploraTx(txid, receive0, 50_000, [], 900_000)]]]),
+      utxos: new Map([
+        [
+          receive0,
+          [
+            { txid, vout: 0, value: 50_000, status: { confirmed: false } },
+            { txid, vout: 0, value: 50_000, status: { confirmed: true, block_height: 900_000 } },
+          ],
+        ],
+      ]),
+    });
+    const settings = settingsOn('mainnet');
+    const cat21Ord: Cat21OrdApiClient = Object.create(Cat21OrdApiClient.prototype);
+    const probe = vi.spyOn(cat21Ord, 'fetchOutput').mockResolvedValue(outputWithoutCat);
+    const utxos = new UtxosService(new AddressScanService(settings), settings, cat21Ord);
+    const account = {
+      id: { fingerprint: 'f00dbabe', accountIndex: 0 },
+      bitcoin: { nativeSegwitDescriptor: E2E_WPKH, taprootDescriptor: E2E_TR },
+    };
+
+    const totals = await utxos.getAccountUtxos({ account });
+
+    expect(totals.confirmed.map(u => `${u.txid}:${u.vout}:${u.height}`)).toEqual([
+      `${txid}:0:900000`,
+    ]);
+    expect(totals.inbound).toEqual([]);
+    expect(totals.available.map(u => `${u.txid}:${u.vout}`)).toEqual([`${txid}:0`]);
+    expect(totals.available.reduce((sum, u) => sum + u.value, 0)).toBe(50_000);
+    expect(probe.mock.calls.map(([outpoint]) => outpoint)).toEqual([`${txid}:0`]);
+  }, 60_000);
 });

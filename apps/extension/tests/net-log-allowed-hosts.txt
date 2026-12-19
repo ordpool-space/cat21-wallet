@@ -17,7 +17,3 @@ ord.cat21.space
 
 # The full ord for the funding-coin content scan: ORDPOOL_ORD_DEFAULT_BASE_URL, packages/services/src/infrastructure/api/cat21-ord/cat21-ord-api.utils.ts:27.
 ord.ordpool.space
-
-# UTXOs and history per account descriptor in the test build; removed with the
-# api.leather.io removal range, next: LEATHER_API_URL_STAGING, packages/services/src/infrastructure/api/leather/leather-api.client.ts:73.
-staging.api.leather.io

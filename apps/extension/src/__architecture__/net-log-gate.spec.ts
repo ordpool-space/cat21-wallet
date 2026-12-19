@@ -123,7 +123,6 @@ describe('the net-log gate of the e2e lanes', () => {
       'backend2.cat21.space',
       'ord.cat21.space',
       'ord.ordpool.space',
-      'staging.api.leather.io',
     ]);
     for (const { host, comment } of entries) {
       // "# <why>: <CONSTANT>, <file>:<line>."
@@ -156,6 +155,17 @@ describe('the net-log gate of the e2e lanes', () => {
     }
   });
 
-  it.todo('both net-log uploads keep the log for 7 days (retention-days: 7)');
-  it.todo('the hosts file lists no leather.io host: the mocked lane asks none');
+  it('both net-log uploads keep the log for 7 days (retention-days: 7)', () => {
+    for (const workflow of ['extension:cat21-e2e.yml', 'extension:cat21-chain-e2e.yml']) {
+      const text = readFileSync(path.join(REPO, '.github/workflows', workflow), 'utf8');
+      // The step from its name to its last line indented deeper than the step list.
+      const upload = /\n {6}- name: upload-net-log\n(?: {8,}[^\n]*\n)*/u.exec(text)?.[0];
+      expect(upload, workflow).toMatch(/\n {10}retention-days: 7\n/u);
+    }
+  });
+
+  it('the hosts file lists no leather.io host: the mocked lane asks none', () => {
+    const hosts = hostsWithComments().map(entry => entry.host);
+    expect(hosts.filter(host => /(^|\.)leather\.io$/u.test(host))).toEqual([]);
+  });
 });

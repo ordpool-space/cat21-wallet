@@ -1,4 +1,6 @@
 import { inject, injectable } from 'inversify';
+/* HACK -- Cat21: one coin per outpoint, from the SDK's shared helper. */
+import { dedupeUtxosByOutpoint } from 'ordpool-sdk/core';
 
 import { OwnedUtxo } from '@leather.io/models';
 import { hasBitcoinAddress } from '@leather.io/utils';
@@ -114,16 +116,18 @@ export class UtxosService {
 }
 
 /* HACK -- Cat21: the coins of every used address the scans found, with the
- * address and derivation path they were read for. */
+ * address and derivation path they were read for, one per outpoint. Around a
+ * confirmation electrs lists the same outpoint twice on `/address/<a>/utxo`,
+ * once confirmed and once not; `dedupeUtxosByOutpoint` keeps the confirmed
+ * copy, so the cat probe asks each outpoint once and `getUtxoTotals` counts it
+ * once. */
 function ownedUtxosOf(scans: DescriptorScan[], fingerprint: string): OwnedUtxo[] {
-  return scans.flatMap(scan =>
-    scan.used.flatMap(found =>
-      found.utxos.map(utxo =>
-        createOwnedUtxoFromMempool(
-          { ...utxo, address: found.address, path: found.path },
-          fingerprint
-        )
+  const coins = dedupeUtxosByOutpoint(
+    scans.flatMap(scan =>
+      scan.used.flatMap(found =>
+        found.utxos.map(utxo => ({ ...utxo, address: found.address, path: found.path }))
       )
     )
   );
+  return coins.map(coin => createOwnedUtxoFromMempool(coin, fingerprint));
 }

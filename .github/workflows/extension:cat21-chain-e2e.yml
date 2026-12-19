@@ -307,7 +307,7 @@ jobs:
         with:
           name: cat21-chain-e2e-net-log-${{ github.run_id }}
           path: apps/extension/net-log
-          retention-days: 14
+          retention-days: 7
           if-no-files-found: warn
 
       - name: upload-playwright-artifacts
