@@ -2,11 +2,10 @@ import webpack from 'webpack';
 
 import { config } from './webpack.config.base.js';
 
-// HACK -- Cat21 (audit C1): the @sentry/webpack-plugin block has
-// been removed. CAT-21 wallet ships zero telemetry per
-// PRIVACY-POLICY.md; we do not upload source maps or attach a
-// `release` identifier to any Sentry org. The SENTRY_AUTH_TOKEN
-// env var is no longer read here.
+// HACK -- Cat21 (audit C1): the production build carries no Sentry
+// plugin. CAT-21 wallet ships zero telemetry per PRIVACY-POLICY.md;
+// the build uploads no source maps and attaches no `release`
+// identifier to any Sentry org, and it reads no SENTRY_AUTH_TOKEN.
 config.mode = 'production';
 
 config.optimization = {
@@ -36,9 +35,10 @@ config.plugins = [
     exclude: [/inpage/, /content\-script/, /browser\-polyfill/],
     filename: '[file].map',
   }),
-  // HACK -- Cat21 (audit C1): the inherited sentryWebpackPlugin block
-  // (`org: 'trust-machines', project: 'leather'`) is gone. We do not
-  // upload source maps or release identifiers to any third party.
+  // HACK -- Cat21 (audit C1): upstream Leather registers
+  // sentryWebpackPlugin here (`org: 'trust-machines', project:
+  // 'leather'`); this build does not, and uploads no source maps or
+  // release identifiers to any third party.
 ];
 
 config.devtool = false;

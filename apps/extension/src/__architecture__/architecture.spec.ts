@@ -1496,7 +1496,20 @@ describe('audit C1: no telemetry configuration in workflows, scripts or dependen
   // vendor packages. Everything with no reader is absent: the workflow
   // env that would hand a build a Sentry, Mixpanel or LaunchDarkly
   // credential, the Segment CDN script, and the packages no file imports.
-  it.todo('no workflow sets a SENTRY, MIXPANEL or LAUNCH_DARKLY env variable');
+  const WORKFLOWS = join(REPO_ROOT, '.github/workflows');
+
+  it('no workflow sets a SENTRY, MIXPANEL or LAUNCH_DARKLY env variable', () => {
+    const offenders = readdirSync(WORKFLOWS)
+      .filter(name => /\.ya?ml$/u.test(name))
+      .flatMap(name =>
+        read(join(WORKFLOWS, name))
+          .split('\n')
+          .filter(line => /^\s*[A-Z0-9_]*(SENTRY|MIXPANEL|LAUNCH_DARKLY)[A-Z0-9_]*\s*:/u.test(line))
+          .map(line => `${name}: ${line.trim()}`)
+      );
+    expect(offenders).toEqual([]);
+  });
+
   it.todo('the Segment CDN script is absent from apps/extension/scripts');
   it.todo('apps/extension/package.json declares none of the unimported telemetry packages');
 });

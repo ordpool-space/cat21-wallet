@@ -59,8 +59,6 @@ jobs:
 
       - name: build-packages
         working-directory: ./
-        env:
-          LEATHER_LAUNCH_DARKLY_KEY: ${{ vars.PUBLIC_WEB_LAUNCH_DARKLY_KEY }}
         run: pnpm turbo run build --filter="@leather.io/web"
 
       - name: run-playwright-tests

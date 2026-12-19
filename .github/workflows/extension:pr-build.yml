@@ -73,9 +73,6 @@ jobs:
         env:
           WALLET_ENVIRONMENT: feature
           TARGET_BROWSER: ${{ matrix.target }}
-          SENTRY_DSN: ${{ vars.PUBLIC_SENTRY_DSN }}
-          MIXPANEL_TOKEN: ${{ vars.PUBLIC_MIXPANEL_TOKEN_STAGING }}
-          LAUNCH_DARKLY_KEY: ${{ vars.PUBLIC_EXTENSION_LAUNCH_DARKLY_KEY}}
           BITFLOW_API_HOST: ${{ vars.PUBLIC_BITFLOW_API_HOST }}
           BITFLOW_API_KEY: ${{ vars.PUBLIC_BITFLOW_API_KEY }}
           BITFLOW_READONLY_CALL_API_HOST: ${{ vars.PUBLIC_BITFLOW_READONLY_CALL_API_HOST }}

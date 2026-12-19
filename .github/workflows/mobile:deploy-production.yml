@@ -74,7 +74,6 @@ jobs:
           BUNDLE_GEMFILE: ${{ github.workspace }}/apps/mobile/fastlane/Gemfile
           MOBILE_DOTENV: ${{ vars.MOBILE_DOTENV }}
           FASTLANE_HIDE_CHANGELOG: 'true'
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: bundle exec fastlane ios build_ios_archive
 
       - name: upload-archive
@@ -132,7 +131,6 @@ jobs:
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_KEY_ISSUER_ID: ${{ secrets.APPLE_API_KEY_ISSUER_ID }}
           APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: bundle exec fastlane ios sign_and_submit_ios
  
   android-build:
@@ -194,7 +192,6 @@ jobs:
         env:
           BUNDLE_GEMFILE: ${{ github.workspace }}/apps/mobile/fastlane/Gemfile
           MOBILE_DOTENV: ${{ vars.MOBILE_DOTENV }}
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: bundle exec fastlane android build_android_aab
 
       - name: upload-aab
