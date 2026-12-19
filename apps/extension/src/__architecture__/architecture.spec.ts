@@ -2997,6 +2997,12 @@ describe('apps/mobile is not released until it meets HARD RULE #2', () => {
   });
 });
 
+describe('audit C1: a web or mobile deploy runs only by hand and carries the telemetry rule', () => {
+  it.todo('each web or mobile deploy workflow is triggered by workflow_dispatch alone');
+  it.todo('each web or mobile deploy workflow carries the extension-telemetry HACK marker');
+  it.todo('the deploy list names every web:* and mobile:* workflow that deploys or publishes');
+});
+
 describe('a mint’s own addresses come from the account, never from an intent', () => {
   // The SDK's `ownAddresses` turns every confirmation for what lands there
   // into information. It is the signing account's payment and ordinals
