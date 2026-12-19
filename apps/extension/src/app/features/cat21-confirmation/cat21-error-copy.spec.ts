@@ -361,3 +361,8 @@ describe('humanizeCat21Error', () => {
     expect(outcomeHoldsApprove('broadcast-failed')).toBe(false);
   });
 });
+
+describe('a click refused for a confirmation', () => {
+  it.todo('shows the SDK’s sentence of the refusal (consentFacts), the stale one included');
+  it.todo('a refusal without consentFacts keeps the humanized copy');
+});

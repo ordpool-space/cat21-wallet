@@ -654,3 +654,15 @@ describe('the mint’s landing in the confirm dialog', () => {
     }
   );
 });
+
+describe('the mint’s landing on the SDK’s refusal codes', () => {
+  it.todo(
+    'a request that changed between the preview’s runs shows the SDK’s asset-consent-stale sentence and the new request’s box, Approve held'
+  );
+  it.todo(
+    'an inscription the scan named on a coin whose sats could not be read: the SDK’s funding-sat-position-unknown sentence and its statement'
+  );
+  it.todo(
+    'a hard refusal marks the refused coin in the open list, and the recommended coin shows no badge'
+  );
+});

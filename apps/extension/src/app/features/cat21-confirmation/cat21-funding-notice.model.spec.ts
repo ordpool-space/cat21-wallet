@@ -1086,3 +1086,17 @@ describe('the scan-failure sentence', () => {
     expect(reason).not.toMatch(/[()]|\bindex\b|unreachable|because|\bord\b/iu);
   });
 });
+
+describe('the landing check in the coin list and the notice', () => {
+  it.todo(
+    'a coin the landing check refused carries the SDK’s sentence in its row (confirm and hard)'
+  );
+  it.todo('a coin the landing check read and found nothing on, or did not read, has no mark');
+  it.todo('recommendedUsable false: the recommended coin shows no badge');
+  it.todo(
+    'the asset notice leaves out what the landing info covers (fundingNoticeView on the resolved coin)'
+  );
+  it.todo(
+    'a coin whose every named asset the landing info covers shows no notice, and the coin list stays reachable'
+  );
+});
