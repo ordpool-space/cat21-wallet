@@ -3088,3 +3088,12 @@ describe('a mint’s own addresses come from the account, never from an intent',
     ).toEqual(['account.ordinalsAddress', 'account.paymentAddress']);
   });
 });
+
+describe('no request reaches Leather’s API: coins and history come address by address from the network’s Esplora', () => {
+  it.todo('the manifest host list carries no leather.io host');
+  it.todo(
+    'utxos, bitcoin-transactions, market-data, btc-balances and background import no LeatherApiClient'
+  );
+  it.todo('no X-Client-ID string in packages/services/src');
+  it.todo('the coin refetch drops the address-scan frontier, not Leather cache keys');
+});

@@ -152,3 +152,8 @@ describe('installStacksSwitchOff: XMLHttpRequest (axios in the popup)', () => {
     expect(nativeFetch).toHaveBeenCalledTimes(0);
   });
 });
+
+describe('Leather’s API is switched off', () => {
+  it.todo('refuses api.leather.io and staging.api.leather.io on fetch and XHR');
+  it.todo('lets images.leather.io pass, which the guard does not judge');
+});
