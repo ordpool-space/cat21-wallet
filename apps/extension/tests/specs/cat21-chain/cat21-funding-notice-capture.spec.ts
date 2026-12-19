@@ -8,7 +8,7 @@ import { LEDGER_LABELS } from 'ordpool-sdk/core';
 import { seedDirtyCoin } from 'ordpool-sdk/e2e';
 
 import { test } from '../../fixtures/fixtures';
-import { expectCostLine, expectIdentifierFace, renderedFontsOf } from './cost-line-expect';
+import { expectCostLine } from './cost-line-expect';
 import {
   fundCleanCoin,
   installRegtestRoutes,
@@ -35,11 +35,13 @@ const here = path.dirname(fileURLToPath(import.meta.url));
  *      blocks that can (a coin whose scan failed,
  *      or whose assets the scan did not name) are pinned at the wallet <-> SDK
  *      seam by `funding-topology-contract.spec.ts`.
- *   2b. NOTICE (inscription): sole covering coin carries an inscription; the
- *      notice names it by its id (shortened in the middle, as the dialog shows
- *      it) and Approve stays live. `seedDirtyCoin` seeds it through an ord
- *      wallet of its own (a name unique to the call), so it draws on no other
- *      spec's coins.
+ *   2b. LANDING (inscription): sole covering coin carries an inscription on its
+ *      first sat, where the new cat lands, and the cat goes to the wallet's own
+ *      ordinals address: the inscription stays the wallet's own, so the SDK
+ *      tells it in the landing's information line (its id shortened in the
+ *      middle), the funding notice does not name it, and Approve stays live.
+ *      `seedDirtyCoin` seeds it through an ord wallet of its own (a name unique
+ *      to the call), so it draws on no other spec's coins.
  *   3. INSUFFICIENT: no covering coin, add-funds notice, Approve live.
  *
  * Fresh mnemonic per test. Prereq: regtest stack with full ord (:8081),
@@ -153,7 +155,7 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
     await page.screenshot({ path: path.join(OUT_DIR, 'mint-notice-popup-390.png') });
   });
 
-  test('NOTICE (inscription): the only covering coin carries an inscription, named by its id, Approve live', async ({
+  test('LANDING (inscription): the only covering coin carries an inscription on the sat the new cat goes onto: told in the landing information, not in the notice, Approve live', async ({
     context,
     page,
     extensionId,
@@ -170,7 +172,8 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
     const recipient = await readReceiveAddress(page, extensionId, 'btc-taproot');
 
     // ONLY coin in the pool: an inscription coin that covers the mint, so the
-    // preview's sole candidate is the dirty coin and the notice must name it.
+    // preview's sole candidate is the dirty coin, and the new cat lands on the
+    // inscription's sat.
     const dirty = await seedDirtyCoin({
       asset: 'inscription',
       address: fundingAddress,
@@ -184,34 +187,27 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
 
     await openMintDialog(page, extensionId, recipient);
 
-    // The justification: the notice names THIS inscription. The dialog shows its
-    // id shortened in the middle, first and last eight characters around an
-    // ellipsis; built here from the id, not with the UI's own helper.
-    const notice = page.getByTestId('cat21-funding-notice');
-    await notice.waitFor({ state: 'visible', timeout: 30_000 });
-    // The coin can carry more than the inscription (on regtest its sat is often
-    // an uncommon one, which gets its own row), so the inscription row is found
-    // by its text: exactly one, and first, as the notice lists inscriptions first.
+    // The justification: the landing's information line names THIS inscription,
+    // its id shortened in the middle, first and last eight characters around an
+    // ellipsis; built here from the id, not with the UI's own helper. The cat
+    // goes to the wallet's own ordinals address, so the inscription stays the
+    // wallet's own: the SDK's sentence for that, word for word.
     const shortId = `${dirty.assetId.slice(0, 8)}…${dirty.assetId.slice(-8)}`;
-    const rows = notice.getByTestId('cat21-funding-notice-asset');
-    await expect(rows.filter({ hasText: shortId })).toHaveCount(1);
-    // The SDK's line names the class first: "Inscription <id>".
-    await expect(rows.first()).toHaveText(`Inscription ${shortId}`);
-    // The full id is one hover away (FAMILY_UX: shortened in the middle, full in `title`).
-    await expect(rows.first()).toHaveAttribute('title', dirty.assetId);
-    // The shortened id is an identifier (FORM-CONCEPT "Identifiers"): Fira Code,
-    // its label "Inscription" stays in the line's own face.
-    const idPart = rows.first().getByTestId('cat21-funding-notice-asset-id');
-    await expect(idPart).toHaveText(shortId);
-    await expectIdentifierFace(idPart);
-    // The line draws in exactly two faces: the notice sentence's (body.02) for
-    // "Inscription", Fira Code for the id. A label in Fira Code would leave
-    // the body face out.
-    const bodyFace = await renderedFontsOf(notice.getByTestId('cat21-funding-notice-layout'));
-    const idFace = await renderedFontsOf(idPart);
-    expect(bodyFace).not.toContain('Fira Code');
-    expect(await renderedFontsOf(rows.first())).toBe([bodyFace, idFace].sort().join(', '));
-    // The gate: a separate-payment-address wallet may proceed after the notice.
+    const info = page.getByTestId('cat21-mint-landing-info-line');
+    await expect(info).toHaveText([
+      `The new cat is minted on the sat of Inscription ${shortId}. It is not lost: it stays yours and now also carries the new cat.`,
+    ]);
+    // The line is plain text: it carries no element of its own for the id and no
+    // `title` with the full id, so the identifier face is not asserted here.
+    // The funding notice leaves the inscription out (the SDK's landingCovered
+    // cut): no asset row names it, and the full id is nowhere in the notice.
+    await expect(
+      page.getByTestId('cat21-funding-notice-asset').filter({ hasText: shortId })
+    ).toHaveCount(0);
+    await expect(
+      page.locator(`[data-testid="cat21-funding-notice"] [title="${dirty.assetId}"]`)
+    ).toHaveCount(0);
+    // The gate: information never holds Approve.
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
     await page.screenshot({ path: path.join(OUT_DIR, 'mint-notice-inscription-popup-390.png') });
   });
