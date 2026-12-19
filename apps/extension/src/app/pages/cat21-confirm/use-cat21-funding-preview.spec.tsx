@@ -342,7 +342,7 @@ describe('simulateFundingPreview', () => {
           action: 'transfer',
           role: 'cat-utxo',
           statements: [
-            `I know that Inscription ${normalizeInscriptionId(`${'d3'.repeat(32)}i0`)} goes to the recipient.`,
+            `I know that Inscription ${normalizeInscriptionId(`${'d3'.repeat(32)}i0`)} goes to the recipient (${TRANSFER.recipient}).`,
           ],
         },
       });

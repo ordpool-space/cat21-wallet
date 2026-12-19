@@ -238,7 +238,7 @@ test.describe('the asset-safety matrix, the wallet’s rows (regtest chain truth
     await expect(box).toBeVisible();
     await expect(box).not.toBeChecked();
     await expect(page.getByTestId('cat21-asset-consent-statement')).toHaveText([
-      `I know that Cat #${coin.extra.number} goes to the recipient.`,
+      `I know that Cat #${coin.extra.number} goes to the recipient (${recipient}).`,
     ]);
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
     expectNothingBroadcast(broadcasts);

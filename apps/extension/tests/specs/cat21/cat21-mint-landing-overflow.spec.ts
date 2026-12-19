@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { inscribedAt0CoinAnswers } from 'ordpool-sdk/core';
+import { inscribedAt0CoinAnswers, routesForCoinAnswers } from 'ordpool-sdk/core';
 
 import { test } from '../../fixtures/fixtures';
 import {
@@ -8,34 +8,30 @@ import {
 } from '../../mocks/constants';
 
 /**
- * The confirm dialog never grows wider than the popup. The SDK's sentences
- * carry a full 64-character inscription id held to its neighbours by
- * non-breaking spaces, so the text around it only wraps where the dialog lets
- * a long word break.
+ * The confirm dialog never grows wider than the popup. A statement with a
+ * checkbox names the full 64-character inscription id and the recipient's full
+ * address, so it only fits where the dialog lets a long word break.
  *
- * The state is a mint whose only coin carries an inscription the index lists
- * but places nowhere (satpoint and sat null): the SDK refuses it with a
- * sentence naming the full id, in the "Can't fund this action" box. The coin
- * set and both indexes' answers are routed. The inscription's answer is the
- * SDK's recorded one (`inscribedAt0CoinAnswers`, regtest), with its regtest
+ * The state is a mint to another address whose only coin carries an ord
+ * inscription on its first sat, where the new cat lands: the SDK asks for a
+ * confirmation, and its statement names the inscription and the recipient in
+ * full. The coin set and both indexes' answers are routed. The answers are the
+ * SDK's recorded ones (`inscribedAt0CoinAnswers`, regtest), with the regtest
  * addresses moved to the test account's mainnet address (the scan refuses an
- * address of another network) and its position removed; the coin is
- * this spec's own.
+ * address of another network).
  */
 
 const ORD = 'https://ord.ordpool.space';
 const CAT21_ORD = 'https://ord.cat21.space';
 const POPUP_WIDTH = 390;
 
-const RECORDED = inscribedAt0CoinAnswers();
+const RECORDED = onMainnet(inscribedAt0CoinAnswers());
 const [INSCRIPTION_ID] = Object.keys(RECORDED.ordInscriptions);
 if (!INSCRIPTION_ID) throw new Error('the recorded coin has no inscription');
-const RECORDED_INSCRIPTION = RECORDED.ordInscriptions[INSCRIPTION_ID];
-
-/** The coin: 100,000 sats on sats that carry no rarity, the inscription listed on it. */
-const COIN = { txid: 'cc'.repeat(32), vout: 0, value: 100_000 };
-const OUTPOINT = `${COIN.txid}:${COIN.vout}`;
-const SAT_RANGE = [1_234_568_000_100, 1_234_568_000_100 + COIN.value];
+const [COIN_TXID, COIN_VOUT] = RECORDED.outpoint.split(':');
+const COIN_VALUE = RECORDED.ord.value;
+if (typeof COIN_VALUE !== 'number') throw new Error('the recorded coin has no value');
+const ANSWERS = routesForCoinAnswers(RECORDED, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21_ORD });
 
 function onMainnet<T>(answer: T): T {
   return JSON.parse(
@@ -43,30 +39,8 @@ function onMainnet<T>(answer: T): T {
   );
 }
 
-const OUTPUT = {
-  address: TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
-  confirmations: 10,
-  indexed: true,
-  outpoint: OUTPOINT,
-  sat_ranges: [SAT_RANGE],
-  script_pubkey: '0014a45ed156e77d9df111dfb995409fdaa3569565b1',
-  spent: false,
-  transaction: COIN.txid,
-  value: COIN.value,
-};
-
-const ANSWERS: Record<string, unknown> = {
-  [`${ORD}/output/${OUTPOINT}`]: { ...OUTPUT, inscriptions: [INSCRIPTION_ID], runes: {} },
-  [`${CAT21_ORD}/output/${OUTPOINT}`]: { ...OUTPUT, cats: [], runes: null },
-  [`${ORD}/inscription/${INSCRIPTION_ID}`]: {
-    ...onMainnet(RECORDED_INSCRIPTION),
-    satpoint: null,
-    sat: null,
-  },
-};
-
 test.describe('CAT-21 mint confirm dialog at the popup width', () => {
-  test('a refusal naming a full inscription id wraps inside the popup', async ({
+  test('a statement naming a full inscription id and a full address wraps inside the popup', async ({
     context,
     page,
     extensionId,
@@ -77,9 +51,9 @@ test.describe('CAT-21 mint confirm dialog at the popup width', () => {
         json: route.request().url().includes('wpkh(')
           ? [
               {
-                txid: COIN.txid,
-                vout: COIN.vout,
-                value: String(COIN.value),
+                txid: COIN_TXID,
+                vout: Number(COIN_VOUT),
+                value: String(COIN_VALUE),
                 height: 900_000,
                 address: TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
                 path: "m/84'/0'/0'/0/0",
@@ -114,8 +88,10 @@ test.describe('CAT-21 mint confirm dialog at the popup width', () => {
       `chrome-extension://${extensionId}/action-popup.html#/cat21-mint-confirm?cat21RequestId=${requestId}`
     );
 
-    const refusal = page.getByTestId('cat21-funding-notice-unavailable');
-    await expect(refusal).toContainText(INSCRIPTION_ID);
+    const statement = page.getByTestId('cat21-asset-consent-statement');
+    await expect(statement).toHaveText(
+      `I know that Inscription ${INSCRIPTION_ID} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}), together with the new cat on its sat.`
+    );
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
     const widths = await page.evaluate(() => ({
       document: document.documentElement.scrollWidth,

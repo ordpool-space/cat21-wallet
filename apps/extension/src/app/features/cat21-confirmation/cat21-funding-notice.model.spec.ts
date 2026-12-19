@@ -898,7 +898,7 @@ describe('describeFundingPicker', () => {
     ],
     [
       'contents-changed',
-      'The coin you picked now carries something it did not when you picked it, so it was replaced.',
+      'What the coin you picked carries has changed since you picked it, so your pick was set aside. Pick it again to pay with it as it is now.',
     ],
   ] as const)('says why a pick was replaced (%s)', (reason, text) => {
     const model = describeFundingPicker(

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
 import { renderFundingDialog } from '@tests/unit/cat21-funding-dialog';
-import { NBSP, type UtxoAssetDetail, defaultCoinLink } from 'ordpool-sdk/core';
+import { type UtxoAssetDetail, defaultCoinLink } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { makeCat21ConfirmationCopy } from './cat21-confirmation-copy';
@@ -16,8 +16,9 @@ import {
 import { Cat21FundingPicker } from './cat21-funding-picker';
 
 /**
- * The SDK's sentences name a full 64-character id held to its neighbours by
- * non-breaking spaces (kept as the SDK sends them). Every element of the cat21
+ * The SDK's statements name a full 64-character id and a full address, and
+ * its sentences hold numbers to their neighbours by non-breaking spaces
+ * (kept as the SDK sends them). Every element of the cat21
  * confirm dialog that renders such a sentence lets a long word break, so the
  * dialog never grows wider than the popup. The real popup's width is pinned by
  * the mainnet lane's `cat21-mint-landing-overflow.spec.ts`; this spec pins the
@@ -32,7 +33,9 @@ function wraps(node: Element): boolean {
 }
 
 const INSCRIPTION_ID = `${'ab'.repeat(32)}i0`;
-const LONG = `The coin paying for this mint carries inscription${NBSP}${INSCRIPTION_ID}${NBSP}without a position on it, so it is not used.`;
+const RECIPIENT = 'bc1pmk2sacpfyy4v5phl8tq6eggu4e8laztep7fsgkkx0nc6m9vydjesaw0g2r';
+/** A statement as the SDK words one: the full id, and the destination's full address. */
+const LONG = `I know that Inscription ${INSCRIPTION_ID} goes to the recipient (${RECIPIENT}).`;
 
 const ASSETS: UtxoAssetDetail = {
   inscriptionIds: [INSCRIPTION_ID],

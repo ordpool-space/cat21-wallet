@@ -282,7 +282,7 @@ describe('accept bid confirm (the seller)', () => {
       outpoint: OUTPOINT,
       reason,
       items: unchecked ? [] : [{ text: 'UNCOMMON•GOODS 1', destination: output('buyer', 0) }],
-      unchecked: unchecked ? { destinations: [output('buyer', 0)] } : null,
+      unchecked: unchecked ? { destinations: [output('buyer', 0)], known: [] } : null,
       reinscription: null,
     });
   }

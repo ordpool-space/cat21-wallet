@@ -275,7 +275,7 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     const box = page.getByTestId('cat21-asset-consent-checkbox');
     await expect(box).not.toBeChecked();
     await expect(page.getByTestId('cat21-asset-consent-statement')).toHaveText([
-      `I know that Cat #${deal.bonusCatNumber} goes to the buyer.`,
+      `I know that Cat #${deal.bonusCatNumber} goes to the buyer (${deal.buyerAddress}).`,
     ]);
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
     await capture(page, 'cat-unit-accept-consent.png');
@@ -358,7 +358,8 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-transfer`);
     await page.getByTestId('cat21-transfer-form').waitFor({ state: 'visible' });
     await page.locator('input[name="catNumber"]').fill(String(catNumber));
-    await page.locator('input[name="recipient"]').fill(newRegtestAddress('bech32m'));
+    const recipient = newRegtestAddress('bech32m');
+    await page.locator('input[name="recipient"]').fill(recipient);
     await page.locator('input[name="feeRate"]').fill('5');
     await page.getByTestId('cat21-transfer-form-submit').click();
 
@@ -370,7 +371,7 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     const box = page.getByTestId('cat21-asset-consent-checkbox');
     await expect(box).not.toBeChecked();
     await expect(page.getByTestId('cat21-asset-consent-statement')).toHaveText([
-      `I know that Cat #${otherCatNumber} goes to the recipient.`,
+      `I know that Cat #${otherCatNumber} goes to the recipient (${recipient}).`,
     ]);
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
     await capture(page, 'cat-unit-consent-two-sats.png');

@@ -409,7 +409,11 @@ describe('the mint’s landing in the confirm dialog', () => {
     expect(
       screen.getAllByTestId('cat21-mint-landing-info-line').map(node => node.textContent)
     ).toEqual(landing.info);
-    expect(info.textContent).toContain(`Inscription ${INSCRIPTION_ID}`);
+    // The inscription in its short form, named once (the SDK's landingInfo).
+    expect(landing.info).toEqual([
+      'The new cat is minted on the sat of Inscription 192146ab…0c6da7i0. It is not lost: it stays yours and now also carries the new cat.',
+    ]);
+    expect(INSCRIPTION_ID).toMatch(/^192146ab.*0c6da7i0$/u);
     // Information: not inside a warning or confirmation box, and no box of its own.
     expect(info.closest('[data-testid="cat21-mint-landing-consent"]')).toBeNull();
     expect(inNoticeBox(info)).toBe(false);
@@ -633,7 +637,7 @@ describe('the mint’s landing in the confirm dialog', () => {
     [
       'an asset without a position on the coin',
       unplacedDeps,
-      `The coin paying for this mint carries inscription${NBSP}${INSCRIPTION_ID}${NBSP}without a position on it, so it is not used.`,
+      `The coin paying for this mint carries Inscription${NBSP}192146ab…0c6da7i0, which has no position on the coin, so it is not used.`,
     ],
   ])(
     'a hard case (%s) shows the SDK’s sentence, no box, holds Approve, and lists the coins',

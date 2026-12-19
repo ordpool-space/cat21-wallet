@@ -1187,7 +1187,7 @@ describe('Cat21RpcService.transfer', () => {
       service = new Cat21RpcService(deps);
       const { request, coin } = await previewed(deps);
       expect(request.statements).toEqual([
-        `I know that Inscription ${RECORDED_OTHER_SAT_INSCRIPTION_ID} goes to the recipient.`,
+        `I know that Inscription ${RECORDED_OTHER_SAT_INSCRIPTION_ID} goes to the recipient (${recordedTransferIntent().recipient}).`,
       ]);
       const result = await service.transfer(recordedTransferIntent(), 'popup', coin, [
         { token: request.token },
@@ -2625,6 +2625,11 @@ describe('Cat21RpcService.acceptBid', () => {
   });
 
   describe('the seller confirms what leaves with the coin', () => {
+    /** A statement about the runes, ending with the bid's buyer output (output 0) named in full. */
+    const BUYER_STATEMENT_END = new RegExp(
+      `UNCOMMON•GOODS .*goes to the buyer \\(${p2wpkhMainnet.address ?? 'no address'}\\)\\.$`,
+      'u'
+    );
     function runesDeps() {
       return makeAcceptDeps({
         catUtxoContent: {
@@ -2683,9 +2688,7 @@ describe('Cat21RpcService.acceptBid', () => {
       service = new Cat21RpcService(deps);
       const request = await service.acceptBidConsentRequest(makeAcceptBidIntent());
       expect(request).toMatchObject({ action: 'accept-bid', role: 'seller-utxo', reason: 'runes' });
-      expect(request?.statements).toEqual([
-        expect.stringMatching(/UNCOMMON•GOODS .*goes to the buyer\.$/u),
-      ]);
+      expect(request?.statements).toEqual([expect.stringMatching(BUYER_STATEMENT_END)]);
     });
 
     it('signs with the confirmation, refuses without it', async () => {
@@ -2760,7 +2763,7 @@ describe('Cat21RpcService.acceptBid', () => {
       expect(await service.acceptBidConsentRequest(makeAcceptBidIntent())).toBeNull();
       runes = true;
       expect((await service.acceptBidConsentRequest(makeAcceptBidIntent()))?.statements).toEqual([
-        expect.stringMatching(/UNCOMMON•GOODS .*goes to the buyer\.$/u),
+        expect.stringMatching(BUYER_STATEMENT_END),
       ]);
       // A payload carrying its own confirmations or statements is no intent:
       // the gate refuses it, so no request is built from it.
