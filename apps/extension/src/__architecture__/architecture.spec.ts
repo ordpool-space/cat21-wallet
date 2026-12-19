@@ -522,44 +522,135 @@ describe('HARD RULE: every wallet SDK import comes from ordpool-sdk/core, not ba
 
 describe('HARD RULE #10: one ordpool-sdk pin and one @scure/btc-signer across the workspace', () => {
   /**
-   * Every workspace package directory, from the `packages:` list of pnpm-workspace.yaml:
-   * `dir/*` names each child directory, `dir` names itself.
+   * The entries of the `packages:` list of pnpm-workspace.yaml. Comment and blank lines inside
+   * the list are skipped; any other line the parser does not understand fails the test, so a
+   * package is never dropped silently. Accepts 'single', "double" and unquoted entries.
    */
-  function workspacePackageDirs(): string[] {
-    const workspace = read(join(REPO_ROOT, 'pnpm-workspace.yaml'));
-    const block = /^packages:\n((?: {2}- .*\n)+)/mu.exec(workspace);
-    expect(block, 'pnpm-workspace.yaml lists its packages').not.toBeNull();
-    const globs = Array.from((block?.[1] ?? '').matchAll(/^ {2}- '([^']+)'$/gmu), m => m[1]);
-    return globs.flatMap(glob =>
-      glob.endsWith('/*')
-        ? readdirSync(join(REPO_ROOT, glob.slice(0, -2))).map(
-            name => `${glob.slice(0, -2)}/${name}`
-          )
-        : [glob]
-    );
+  function workspaceGlobs(): string[] {
+    const lines = read(join(REPO_ROOT, 'pnpm-workspace.yaml')).split('\n');
+    const start = lines.indexOf('packages:');
+    expect(start, 'pnpm-workspace.yaml has a top-level packages: list').toBeGreaterThanOrEqual(0);
+    const globs: string[] = [];
+    for (const line of lines.slice(start + 1)) {
+      // The list ends at the next top-level key.
+      if (/^\S/u.test(line) && !line.startsWith('#')) break;
+      const trimmed = line.trim();
+      if (trimmed === '' || trimmed.startsWith('#')) continue;
+      const entry = /^- (?:'([^']+)'|"([^"]+)"|([^\s'"#]+))(?:\s+#.*)?$/u.exec(trimmed);
+      expect(entry, `pnpm-workspace.yaml packages line not understood: ${line}`).not.toBeNull();
+      const glob = entry?.[1] ?? entry?.[2] ?? entry?.[3] ?? '';
+      expect(glob, `pnpm-workspace.yaml packages entry not understood: ${line}`).not.toMatch(
+        /\*\*|^!|\*(?!$)|[^/]\*$/u
+      );
+      globs.push(glob);
+    }
+    expect(globs.length).toBeGreaterThan(0);
+    return globs;
   }
 
-  /** The `ordpool-sdk` value of every workspace package.json that names it, keyed by its directory. */
-  function sdkPins(): Record<string, string> {
-    const pins: Record<string, string> = {};
+  /**
+   * Every workspace package directory: the root, each child directory of a `dir/*` entry that
+   * holds a package.json, and each literal `dir` entry, which must hold one.
+   */
+  function workspacePackageDirs(): string[] {
+    return [
+      '.',
+      ...workspaceGlobs().flatMap(glob => {
+        if (!glob.endsWith('/*')) {
+          expect(existsSync(join(REPO_ROOT, glob, 'package.json')), glob).toBe(true);
+          return [glob];
+        }
+        const parent = glob.slice(0, -2);
+        return readdirSync(join(REPO_ROOT, parent))
+          .map(name => `${parent}/${name}`)
+          .filter(dir => existsSync(join(REPO_ROOT, dir, 'package.json')));
+      }),
+    ];
+  }
+
+  /** Every key and string value in a parsed manifest, with its path. */
+  function manifestEntries(
+    value: unknown,
+    path: string[] = []
+  ): { path: string[]; key?: string; text: string }[] {
+    if (typeof value === 'string') return [{ path, text: value }];
+    if (typeof value !== 'object' || value === null) return [];
+    if (Array.isArray(value)) {
+      return value.flatMap((item, index) => manifestEntries(item, [...path, String(index)]));
+    }
+    return Object.entries(value).flatMap(([key, item]) => [
+      { path: [...path, key], key, text: key },
+      ...manifestEntries(item, [...path, key]),
+    ]);
+  }
+
+  interface ManifestFact {
+    dir: string;
+    where: string;
+    value: unknown;
+  }
+
+  /** Each workspace manifest's entries keyed `name`, with every other mention of `name` collected. */
+  function manifestFacts(name: string): { declared: ManifestFact[]; unexpected: string[] } {
+    const declared: ManifestFact[] = [];
+    const unexpected: string[] = [];
     const dirs = workspacePackageDirs();
     expect(dirs).toContain('tools');
     for (const dir of dirs) {
-      const manifest = join(REPO_ROOT, dir, 'package.json');
-      if (!existsSync(manifest)) continue;
-      const pin = /^\s*"ordpool-sdk": "([^"]+)"/mu.exec(read(manifest));
-      if (pin) pins[dir] = pin[1];
+      const parsed: unknown = JSON.parse(read(join(REPO_ROOT, dir, 'package.json')));
+      const keyed = new Map<string, unknown>();
+      collectKeyed(parsed, name, [], keyed);
+      for (const [where, value] of keyed) declared.push({ dir, where, value });
+      for (const entry of manifestEntries(parsed)) {
+        if (!entry.text.includes(name)) continue;
+        const where = entry.path.join('.');
+        // The key itself and its value are the declaration, checked by the caller.
+        if (keyed.has(where)) continue;
+        // pnpm's list of packages allowed to run install scripts names the package, not a pin.
+        if (entry.path.at(-2) === 'onlyBuiltDependencies' && entry.text === name) continue;
+        unexpected.push(`${dir}/package.json ${where}: ${entry.text}`);
+      }
     }
-    return pins;
+    return { declared, unexpected };
   }
 
-  it('the extension and the services package pin the same full 40-character sha', () => {
-    const pins = sdkPins();
-    expect(Object.keys(pins).sort()).toEqual(['apps/extension', 'packages/services']);
-    for (const pin of Object.values(pins)) {
-      expect(pin).toMatch(/^github:ordpool-space\/ordpool-sdk#[0-9a-f]{40}$/u);
+  /** Every value under a key exactly `name`, by its dotted path. */
+  function collectKeyed(
+    value: unknown,
+    name: string,
+    path: string[],
+    out: Map<string, unknown>
+  ): void {
+    if (typeof value !== 'object' || value === null) return;
+    const entries = Array.isArray(value)
+      ? value.map((item, index): [string, unknown] => [String(index), item])
+      : Object.entries(value);
+    for (const [key, item] of entries) {
+      if (key === name) out.set([...path, key].join('.'), item);
+      collectKeyed(item, name, [...path, key], out);
     }
-    expect(new Set(Object.values(pins)).size).toBe(1);
+  }
+
+  it('every ordpool-sdk entry in every workspace package.json pins the same full 40-character sha', () => {
+    const { declared, unexpected } = manifestFacts('ordpool-sdk');
+    expect(unexpected).toEqual([]);
+    expect(declared.map(fact => `${fact.dir} ${fact.where}`).sort()).toEqual([
+      'apps/extension dependencies.ordpool-sdk',
+      'packages/services dependencies.ordpool-sdk',
+    ]);
+    for (const { value } of declared) {
+      expect(value).toMatch(/^github:ordpool-space\/ordpool-sdk#[0-9a-f]{40}$/u);
+    }
+    expect(new Set(declared.map(fact => fact.value)).size).toBe(1);
+  });
+
+  it('every workspace package.json that declares @scure/btc-signer declares exactly 1.6.0', () => {
+    const { declared, unexpected } = manifestFacts('@scure/btc-signer');
+    expect(unexpected).toEqual([]);
+    expect(declared.length).toBeGreaterThan(0);
+    for (const { dir, where, value } of declared) {
+      expect(value, `${dir}/package.json ${where}`).toBe('1.6.0');
+    }
   });
 
   it('the lockfile resolves @scure/btc-signer, the SDK peer, only at 1.6.0', () => {
