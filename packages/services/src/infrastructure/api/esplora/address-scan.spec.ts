@@ -452,6 +452,6 @@ describe('account ownership', () => {
 
 describe('dedupe by outpoint', () => {
   it.todo(
-    'confirmed plus unconfirmed copy of one outpoint: one coin, the confirmed one, counted once, probed once (needs the SDK helper to keep the confirmed copy)'
+    'confirmed plus unconfirmed copy of one outpoint: one coin, the confirmed one, counted once, probed once'
   );
 });

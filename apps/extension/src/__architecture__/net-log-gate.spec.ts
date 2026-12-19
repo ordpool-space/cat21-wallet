@@ -155,4 +155,7 @@ describe('the net-log gate of the e2e lanes', () => {
       );
     }
   });
+
+  it.todo('both net-log uploads keep the log for 7 days (retention-days: 7)');
+  it.todo('the hosts file lists no leather.io host: the mocked lane asks none');
 });
