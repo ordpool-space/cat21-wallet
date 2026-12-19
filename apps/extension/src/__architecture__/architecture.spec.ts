@@ -1497,6 +1497,11 @@ describe('audit C1: no telemetry configuration in workflows, scripts or dependen
   // LaunchDarkly value, the Segment CDN script is absent, and
   // apps/extension declares no telemetry package that no file imports.
   const WORKFLOWS = join(REPO_ROOT, '.github/workflows');
+  const ABSENT_PACKAGES = [
+    '@sentry/browser',
+    '@sentry/webpack-plugin',
+    'launchdarkly-react-client-sdk',
+  ];
 
   it('no workflow names Sentry, Mixpanel or LaunchDarkly outside a comment', () => {
     // Any live line counts: an env key, a `with:` input, a flow-style
@@ -1513,8 +1518,26 @@ describe('audit C1: no telemetry configuration in workflows, scripts or dependen
     expect(offenders).toEqual([]);
   });
 
-  it.todo('the Segment CDN script is absent from apps/extension/scripts');
-  it.todo('apps/extension/package.json declares none of the unimported telemetry packages');
+  it('the Segment CDN script is absent from apps/extension/scripts', () => {
+    expect(readdirSync(join(EXTENSION_ROOT, 'scripts'))).not.toContain(
+      'dummy-segment-parse-cdn.js'
+    );
+  });
+
+  it('apps/extension/package.json declares none of the unimported telemetry packages', () => {
+    const pkg: unknown = JSON.parse(read(join(EXTENSION_ROOT, 'package.json')));
+    const declared =
+      typeof pkg === 'object' && pkg !== null
+        ? ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'].flatMap(
+            field => {
+              const deps: unknown = Reflect.get(pkg, field);
+              return typeof deps === 'object' && deps !== null ? Object.keys(deps) : [];
+            }
+          )
+        : [];
+    expect(declared.length).toBeGreaterThan(0);
+    expect(declared.filter(name => ABSENT_PACKAGES.includes(name))).toEqual([]);
+  });
 });
 
 describe('audit H1: Path 3 autoconfirm gated on wallet-unlocked state', () => {

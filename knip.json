@@ -143,15 +143,10 @@
         "ecdsa-sig-formatter",
         "react-hook-form",
         "@hookform/resolvers",
-        // HACK -- Cat21 (audit C1): telemetry packages declared as
-        // direct deps so the wallet keeps its package.json diff
-        // surface aligned with upstream Leather (HARD RULE #3 —
-        // quarterly upstream sync); none of them are actually
-        // bundled (webpack `resolve.alias` swaps every import to
-        // local no-op stubs under `src/shared/telemetry-stubs/`).
-        "@sentry/browser",
-        "@sentry/webpack-plugin",
-        "launchdarkly-react-client-sdk",
+        // HACK -- Cat21 (audit C1): inherited test code imports
+        // `mixpanel-browser` (`tests/mocks/mock-mixpanel.ts`); the
+        // bundle never carries it (webpack `resolve.alias` swaps the
+        // import to the no-op stub under `src/shared/telemetry-stubs/`).
         "mixpanel-browser"
       ],
       "ignore": [
@@ -181,10 +176,10 @@
         // time, not at type-resolution time). Knip can't see the
         // alias link; skip the whole directory.
         "src/shared/telemetry-stubs/**",
-        // HACK -- Cat21 (audit C1): getClientId + SENTRY_DSN are
-        // upstream-Leather-merge artifacts; statically unused now
-        // that telemetry is stripped. Keep the symbols + files so
-        // the quarterly upstream sync diff stays small.
+        // HACK -- Cat21 (audit C1): getClientId and the unread
+        // environment exports are upstream-Leather symbols with no
+        // telemetry reader; the files stay so the quarterly upstream
+        // sync diff stays small.
         "src/app/common/client-id/index.ts",
         "src/shared/environment.ts"
       ]
