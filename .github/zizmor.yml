@@ -5,6 +5,7 @@ rules:
         '*': hash-pin
   secrets-outside-env:
     config:
+      # HACK -- Cat21 (audit C1): no Sentry token is allowed here; no workflow passes one.
       allow:
         - CODECOV_TOKEN
         - CLAUDE_CODE_OAUTH_TOKEN

@@ -1493,18 +1493,21 @@ describe('audit C1: telemetry stack is stubbed out (zero bytes ship)', () => {
 
 describe('audit C1: no telemetry configuration in workflows, scripts or dependencies', () => {
   // The stubs and aliases above stay while inherited code imports the
-  // vendor packages. Everything with no reader is absent: the workflow
-  // env that would hand a build a Sentry, Mixpanel or LaunchDarkly
-  // credential, the Segment CDN script, and the packages no file imports.
+  // vendor packages. No workflow hands a build a Sentry, Mixpanel or
+  // LaunchDarkly value, the Segment CDN script is absent, and
+  // apps/extension declares no telemetry package that no file imports.
   const WORKFLOWS = join(REPO_ROOT, '.github/workflows');
 
-  it('no workflow sets a SENTRY, MIXPANEL or LAUNCH_DARKLY env variable', () => {
+  it('no workflow names Sentry, Mixpanel or LaunchDarkly outside a comment', () => {
+    // Any live line counts: an env key, a `with:` input, a flow-style
+    // map or a `run:` that writes to $GITHUB_ENV.
     const offenders = readdirSync(WORKFLOWS)
       .filter(name => /\.ya?ml$/u.test(name))
       .flatMap(name =>
         read(join(WORKFLOWS, name))
           .split('\n')
-          .filter(line => /^\s*[A-Z0-9_]*(SENTRY|MIXPANEL|LAUNCH_DARKLY)[A-Z0-9_]*\s*:/u.test(line))
+          .map(line => line.replace(/(^|\s)#.*$/u, ''))
+          .filter(line => /sentry|mixpanel|launch_?darkly/iu.test(line))
           .map(line => `${name}: ${line.trim()}`)
       );
     expect(offenders).toEqual([]);

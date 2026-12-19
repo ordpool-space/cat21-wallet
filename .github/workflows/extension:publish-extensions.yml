@@ -52,6 +52,7 @@ jobs:
 
       - name: build-project
         working-directory: apps/extension
+        # HACK -- Cat21 (audit C1): this env carries no Sentry, Mixpanel or LaunchDarkly value; this fork ships zero telemetry (PRIVACY-POLICY.md).
         env:
           BITFLOW_API_HOST: ${{ vars.PUBLIC_BITFLOW_API_HOST }}
           BITFLOW_API_KEY: ${{ vars.PUBLIC_BITFLOW_API_KEY }}

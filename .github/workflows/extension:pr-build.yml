@@ -70,6 +70,7 @@ jobs:
       - name: build-project
         working-directory: apps/extension
         run: pnpm build
+        # HACK -- Cat21 (audit C1): this env carries no Sentry, Mixpanel or LaunchDarkly value; this fork ships zero telemetry (PRIVACY-POLICY.md).
         env:
           WALLET_ENVIRONMENT: feature
           TARGET_BROWSER: ${{ matrix.target }}
