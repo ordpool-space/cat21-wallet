@@ -391,6 +391,48 @@ function ordReaderPort(cats: ReadCat[], inscriptions: ReadInscription[] = []) {
   };
 }
 
+/**
+ * The production port over one of the SDK's recorded coins: `inspectCatUtxoViaOrd`
+ * against the captured ord and cat21-ord answers (`routesForCoinAnswers`).
+ * The captures come from the SDK's regtest stack, so the scan runs on regtest.
+ */
+function recordedCoinReader(coin: ReturnType<typeof inscribedAt0CoinAnswers>) {
+  const routes = routesForCoinAnswers(coin, {
+    ordApiUrl: ORD_BASE,
+    cat21OrdApiUrl: CAT21_ORD_BASE,
+  });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) => {
+      const body = routes[String(url)];
+      return Promise.resolve(
+        body === undefined
+          ? new Response('not found', { status: 404 })
+          : new Response(JSON.stringify(body), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            })
+      );
+    })
+  );
+  return {
+    inspectCatUtxo: vi.fn((outpoint: string) =>
+      inspectCatUtxoViaOrd(outpoint, {
+        ordApiUrl: ORD_BASE,
+        cat21OrdApiUrl: CAT21_ORD_BASE,
+        contentScan: { network: Network.Regtest, rarePalindromes: 'off' },
+      })
+    ),
+  };
+}
+
+/** The one key of a recorded coin's answers by id; a coin without it is a broken fixture. */
+function onlyKeyOf(answers: Record<string, unknown>, what: string): string {
+  const [key, ...more] = Object.keys(answers);
+  if (!key || more.length > 0) throw new Error(`expected one ${what} on the recorded coin`);
+  return key;
+}
+
 /** Cat #2 on the coin's first sat, and the bonus cat #3 an nLockTime=21 move minted onto it. */
 const CAT_AND_BONUS_CAT_ON_ONE_SAT: ReadCat[] = [
   { catId: VALID_CAT_ID, number: 2, offset: 0 },
@@ -1094,19 +1136,46 @@ describe('Cat21RpcService.transfer', () => {
   });
 
   describe('a person confirms what leaves with the cat coin', () => {
+    /**
+     * The SDK's recorded cat coin: the cat on its first sat, an ord inscription
+     * at offset 1000 (`catWithInscriptionAt1000CoinAnswers`), read through the
+     * SDK's own reader against the captured answers. The coin's script is the
+     * account's ordinals script, not the recorded one (a regtest address): the
+     * transfer builds input 0 only for a cat at the account's ordinals address.
+     */
+    const RECORDED_CAT_COIN = catWithInscriptionAt1000CoinAnswers();
+    const [RECORDED_CAT_TXID, RECORDED_CAT_VOUT] = RECORDED_CAT_COIN.outpoint.split(':');
+    const RECORDED_CAT_KEY = onlyKeyOf(RECORDED_CAT_COIN.cat21OrdInscriptions, 'cat');
+    /** The recorded coin's ord inscription, on another sat than the cat's. */
+    const RECORDED_OTHER_SAT_INSCRIPTION_ID = normalizeInscriptionId(
+      onlyKeyOf(RECORDED_CAT_COIN.ordInscriptions, 'ord inscription')
+    );
+
+    /** A transfer of the recorded coin's cat. */
+    function recordedTransferIntent(overrides: Partial<Cat21TransferIntent> = {}) {
+      return makeTransferIntent({
+        catId: parseCatId(RECORDED_CAT_KEY.replace(/i0$/u, '')),
+        ...overrides,
+      });
+    }
+
     function inscriptionElsewhereDeps() {
+      const value = RECORDED_CAT_COIN.ord.value;
+      if (typeof value !== 'number') throw new Error('the recorded cat coin has no value');
       return makeDeps({
-        catUtxoContent: {
-          inspectCatUtxo: vi.fn((outpoint: string) =>
-            Promise.resolve(catAt(outpoint, inscriptionOnAnotherSat(outpoint)))
-          ),
-        },
+        resolveCatUtxo: vi.fn(() => ({
+          txid: RECORDED_CAT_TXID,
+          vout: Number(RECORDED_CAT_VOUT),
+          value,
+          scriptPubKey: p2trOrdinals.script,
+        })),
+        catUtxoContent: recordedCoinReader(RECORDED_CAT_COIN),
       });
     }
 
     /** The request the dialog shows and the coin it pins, from the real preview. */
     async function previewed(d: SpyDeps) {
-      const state = await simulateFundingPreview(makeTransferIntent(), d, null);
+      const state = await simulateFundingPreview(recordedTransferIntent(), d, null);
       if (!('picker' in state) || !state.assetConsentRequest) {
         throw new Error(`expected a request to confirm, got ${state.status}`);
       }
@@ -1118,9 +1187,9 @@ describe('Cat21RpcService.transfer', () => {
       service = new Cat21RpcService(deps);
       const { request, coin } = await previewed(deps);
       expect(request.statements).toEqual([
-        `I know that Inscription ${OTHER_SAT_INSCRIPTION_ID} goes to the recipient.`,
+        `I know that Inscription ${RECORDED_OTHER_SAT_INSCRIPTION_ID} goes to the recipient.`,
       ]);
-      const result = await service.transfer(makeTransferIntent(), 'popup', coin, [
+      const result = await service.transfer(recordedTransferIntent(), 'popup', coin, [
         { token: request.token },
       ]);
       expect(result).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
@@ -1140,7 +1209,7 @@ describe('Cat21RpcService.transfer', () => {
         deps = inscriptionElsewhereDeps();
         const declared = {
           kind: 'transfer',
-          intent: makeTransferIntent({ recipient }),
+          intent: recordedTransferIntent({ recipient }),
         } satisfies DeclaredCat21Intent;
         const state = await simulateFundingPreview(declared.intent, deps, null);
         const outpoint = catUnitOutpoint(declared, deps);
@@ -1163,7 +1232,10 @@ describe('Cat21RpcService.transfer', () => {
       const { request } = await previewed(deps);
       expect(request.statements.length).toBeGreaterThan(0);
 
-      const result = await service.transfer(makeTransferIntent({ mode: 'autonomous' }), 'mcp-nmh');
+      const result = await service.transfer(
+        recordedTransferIntent({ mode: 'autonomous' }),
+        'mcp-nmh'
+      );
       if (result.ok) throw new Error('expected the autonomous transfer to be refused');
       expect(result.value.reason).toBe('cat-utxo-refused');
       const refused = result.value.catUtxoRefused;
@@ -1191,7 +1263,10 @@ describe('Cat21RpcService.transfer', () => {
       deps = inscriptionElsewhereDeps();
       service = new Cat21RpcService(deps);
       const { request } = await previewed(deps);
-      const result = await service.transfer(makeTransferIntent({ mode: 'autonomous' }), 'mcp-nmh');
+      const result = await service.transfer(
+        recordedTransferIntent({ mode: 'autonomous' }),
+        'mcp-nmh'
+      );
       if (result.ok) throw new Error('expected the autonomous transfer to be refused');
       expect(result.value.consentFacts).toEqual({
         code: 'additional-inscriptions',
@@ -1217,7 +1292,7 @@ describe('Cat21RpcService.transfer', () => {
       service = new Cat21RpcService(deps);
       const { coin } = await previewed(deps);
       for (const consents of [[], [{ token: 'ab'.repeat(32) }]]) {
-        const result = await service.transfer(makeTransferIntent(), 'popup', coin, consents);
+        const result = await service.transfer(recordedTransferIntent(), 'popup', coin, consents);
         expect(result).toMatchObject({ ok: false, value: { reason: 'cat-utxo-refused' } });
       }
       expect(deps.signWithConfirmation).not.toHaveBeenCalled();
@@ -1228,7 +1303,7 @@ describe('Cat21RpcService.transfer', () => {
       service = new Cat21RpcService(deps);
       const { request, coin } = await previewed(deps);
       const result = await service.transfer(
-        makeTransferIntent({ mode: 'autonomous' }),
+        recordedTransferIntent({ mode: 'autonomous' }),
         'popup',
         coin,
         [{ token: request.token }]
@@ -1245,7 +1320,7 @@ describe('Cat21RpcService.transfer', () => {
       deps = inscriptionElsewhereDeps();
       service = new Cat21RpcService(deps);
       const { request, coin } = await previewed(deps);
-      const result = await service.transfer(makeTransferIntent(), 'mcp-nmh', coin, [
+      const result = await service.transfer(recordedTransferIntent(), 'mcp-nmh', coin, [
         { token: request.token },
       ]);
       expect(result).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
@@ -1258,7 +1333,7 @@ describe('Cat21RpcService.transfer', () => {
       service = new Cat21RpcService(deps);
       const { request, coin } = await previewed(deps);
       const result = await service.transfer(
-        makeTransferIntent({ mode: 'autonomous' }),
+        recordedTransferIntent({ mode: 'autonomous' }),
         'mcp-nmh',
         coin,
         [{ token: request.token }]
@@ -4334,33 +4409,7 @@ describe('Cat21RpcService.mint: the person confirms what the new cat lands on', 
   const RECORDED_DETAIL = { ...NAMED_DETAIL, inscriptionIds: [RECORDED_INSCRIPTION] };
 
   function recordedReader(coin = RECORDED) {
-    const routes = routesForCoinAnswers(coin, {
-      ordApiUrl: ORD_BASE,
-      cat21OrdApiUrl: CAT21_ORD_BASE,
-    });
-    vi.stubGlobal(
-      'fetch',
-      vi.fn((url: string) => {
-        const body = routes[String(url)];
-        return Promise.resolve(
-          body === undefined
-            ? new Response('not found', { status: 404 })
-            : new Response(JSON.stringify(body), {
-                status: 200,
-                headers: { 'content-type': 'application/json' },
-              })
-        );
-      })
-    );
-    return {
-      inspectCatUtxo: vi.fn((outpoint: string) =>
-        inspectCatUtxoViaOrd(outpoint, {
-          ordApiUrl: ORD_BASE,
-          cat21OrdApiUrl: CAT21_ORD_BASE,
-          contentScan: { network: Network.Regtest, rarePalindromes: 'off' },
-        })
-      ),
-    };
+    return recordedCoinReader(coin);
   }
 
   /** The recorded coin is the only funding coin; the scan names its inscription. */
