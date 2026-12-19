@@ -50,8 +50,9 @@ import {
  * extra on output 0, at the incoming coin's value, and the seller is paid.
  * Row 4c: the bid points at a coin with no cat (the SDK's sentence, no box,
  * Approve held, nothing broadcast, the coin unspent), or at a cat coin the
- * seller has already sent away (the SDK's sentence, no box, Approve held, the
- * send the only broadcast, the seller's coins as they were).
+ * seller has already sent away (the SDK reads it as content not yet known: its
+ * sentence and an unticked box, Approve held until the tick, the send the
+ * only broadcast, the seller's coins as they were).
  *
  * Row 3b: an inscription away from the cat's sat is refused outright by the
  * SDK's accept rule, so the lane pins that refusal. Rows 4a (a name given
@@ -331,79 +332,83 @@ test.describe('the asset-safety matrix, rows 3 and 4: the wallet accepts a bid a
     await expectUnspent(ordinalsAddress, plain);
   });
 
-  // test.fail: the SDK does not refuse a spent outpoint (SDK gap "spent outpoint
-  // not refused", commissioned at ordpool-sdk); the assertions state the outcome
-  // the matrix requires.
-  test.fail(
-    'row 4c: the bid points at a cat coin the seller has already sent away: the SDK’s sentence, no box, Approve held, nothing broadcast beyond that send',
-    async ({ context, page, extensionId, onboardingPage }) => {
-      const { broadcasts, paymentAddress, ordinalsAddress } = await sellerOnRegtest(
-        context,
-        page,
-        extensionId,
-        () => onboardingPage.signInWithTestAccount(extensionId)
-      );
-      fundAddress(paymentAddress, 0.001);
-      const coin = await seedCatCoin({ ordinalsAddress });
-      const before = await getStockOrdOutput(`${coin.txid}:${coin.vout}`);
+  // pins SDK gap spent-outpoint; flips with the outpoint-spent pin
+  test('row 4c: the bid points at a cat coin the seller has already sent away: today the SDK offers a box (SDK gap spent-outpoint), Approve held until the tick, nothing broadcast beyond that send', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    const { broadcasts, paymentAddress, ordinalsAddress } = await sellerOnRegtest(
+      context,
+      page,
+      extensionId,
+      () => onboardingPage.signInWithTestAccount(extensionId)
+    );
+    fundAddress(paymentAddress, 0.001);
+    const coin = await seedCatCoin({ ordinalsAddress });
+    const before = await getStockOrdOutput(`${coin.txid}:${coin.vout}`);
 
-      // The seller sends the cat coin away, a plain transfer, confirmed.
-      await stashCat21Request(page, 'e2e-matrix-row-4c-send', {
-        catId: coin.txid,
-        recipient: newRegtestAddress('bech32m'),
-        feeRate: 5,
-        mode: 'manual',
-      });
-      const send = await openCat21RequestPopup(
-        context,
-        extensionId,
-        'cat21-transfer-confirm',
-        'e2e-matrix-row-4c-send'
-      );
-      const transferTxid = await approveUntilBroadcast(send, broadcasts);
-      mine(1);
-      await waitElectrsSynced();
-      await waitOrdStockIndexed(transferTxid, 0);
-      // The setup happened: the transfer is mined, electrs names it as the
-      // spender of the old outpoint, and stock ord answers that outpoint as
-      // spent (so the dialog reads it, rather than meeting a failed read).
-      const transfer = await getEsploraTx(transferTxid);
-      expect(transfer.status.confirmed).toBe(true);
-      expect(transfer.vin.map(i => `${i.txid}:${i.vout}`)).toContain(`${coin.txid}:${coin.vout}`);
-      expect(await getEsploraOutspend(coin.txid, coin.vout)).toMatchObject({
-        spent: true,
-        txid: transferTxid,
-      });
-      expect(await getStockOrdOutputSpent(`${coin.txid}:${coin.vout}`)).toEqual({
-        status: 200,
-        spent: true,
-      });
+    // The seller sends the cat coin away, a plain transfer, confirmed.
+    await stashCat21Request(page, 'e2e-matrix-row-4c-send', {
+      catId: coin.txid,
+      recipient: newRegtestAddress('bech32m'),
+      feeRate: 5,
+      mode: 'manual',
+    });
+    const send = await openCat21RequestPopup(
+      context,
+      extensionId,
+      'cat21-transfer-confirm',
+      'e2e-matrix-row-4c-send'
+    );
+    const transferTxid = await approveUntilBroadcast(send, broadcasts);
+    mine(1);
+    await waitElectrsSynced();
+    await waitOrdStockIndexed(transferTxid, 0);
+    // The setup happened: the transfer is mined, electrs names it as the
+    // spender of the old outpoint, and stock ord answers that outpoint as
+    // spent (so the dialog reads it, rather than meeting a failed read).
+    const transfer = await getEsploraTx(transferTxid);
+    expect(transfer.status.confirmed).toBe(true);
+    expect(transfer.vin.map(i => `${i.txid}:${i.vout}`)).toContain(`${coin.txid}:${coin.vout}`);
+    expect(await getEsploraOutspend(coin.txid, coin.vout)).toMatchObject({
+      spent: true,
+      txid: transferTxid,
+    });
+    expect(await getStockOrdOutputSpent(`${coin.txid}:${coin.vout}`)).toEqual({
+      status: 200,
+      spent: true,
+    });
 
-      // The buyer bids on the old outpoint; the seller accepts over the native host.
-      const { bidPsbt } = await buyerBid(
-        { txid: coin.txid, vout: coin.vout, value: coin.value, scriptPubKey: before.script_pubkey },
-        paymentAddress
-      );
-      const utxosBefore = await sellerUtxos(paymentAddress, ordinalsAddress);
-      const popup = await openAccept(context, page, extensionId, 'e2e-matrix-row-4c-spent', {
-        bidPsbt,
-        catId: coin.txid,
-        seller: { txid: coin.txid, vout: coin.vout },
-      });
+    // The buyer bids on the old outpoint; the seller accepts over the native host.
+    const { bidPsbt } = await buyerBid(
+      { txid: coin.txid, vout: coin.vout, value: coin.value, scriptPubKey: before.script_pubkey },
+      paymentAddress
+    );
+    const utxosBefore = await sellerUtxos(paymentAddress, ordinalsAddress);
+    const popup = await openAccept(context, page, extensionId, 'e2e-matrix-row-4c-spent', {
+      bidPsbt,
+      catId: coin.txid,
+      seller: { txid: coin.txid, vout: coin.vout },
+    });
 
-      // The dialog has read the coin: the SDK's sentence is on screen.
-      const sentence =
-        'The content of this coin is not known yet, so it cannot be moved safely. Try again once the indexes have caught up.';
-      const notice = popup.locator(
-        '[data-testid="cat21-cat-unit-confirm"], [data-testid="cat21-cat-unit-refused"]'
-      );
-      await expect(notice.getByText(sentence)).toBeVisible();
-      // The first assertion on the outcome: the coin is refused, not offered for a confirmation.
-      await expect(popup.getByTestId('cat21-cat-unit-refused')).toBeVisible();
-      await expectRefusedAccept(popup, sentence);
-      // The send is the only transaction, and the seller's coins are as they were.
-      expect(broadcasts.txids).toEqual([transferTxid]);
-      expect(await sellerUtxos(paymentAddress, ordinalsAddress)).toEqual(utxosBefore);
-    }
-  );
+    // The text: the coin's confirm notice with the SDK's sentence, word for word.
+    await expect(popup.getByTestId('cat21-cat-unit-confirm')).toContainText(
+      'The content of this coin is not known yet, so it cannot be moved safely. Try again once the indexes have caught up.'
+    );
+    await expect(popup.getByTestId('cat21-cat-unit-refused')).toHaveCount(0);
+    // The gate: one unticked box on the spent coin, Approve held until the tick.
+    const box = popup.getByTestId('cat21-asset-consent-checkbox');
+    await expect(box).toHaveCount(1);
+    await expect(box).not.toBeChecked();
+    await expect(popup.getByTestId('cat21-confirmation-approve')).toBeDisabled();
+    // The tick is what holds it: ticked, Approve is live. It is not clicked.
+    await box.check();
+    await expect(popup.getByTestId('cat21-confirmation-approve')).toBeEnabled();
+    // Nothing is clicked: the send is the only transaction, and the seller's
+    // coins are as they were.
+    expect(broadcasts.txids).toEqual([transferTxid]);
+    expect(await sellerUtxos(paymentAddress, ordinalsAddress)).toEqual(utxosBefore);
+  });
 });
