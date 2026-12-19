@@ -153,6 +153,8 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
     // descends from a coinbase, so its first sat is a block's first sat.
     const rare = await landingRareSatOf(dirty.outpoint);
     if (rare == null) throw new Error(`${dirty.outpoint} opens on no rare sat`);
+    // It is the sat the seed put there: ord names that sat by its number.
+    expect(rare.sat).toBe(dirty.assetId);
 
     await openMintDialog(page, extensionId, recipient);
 

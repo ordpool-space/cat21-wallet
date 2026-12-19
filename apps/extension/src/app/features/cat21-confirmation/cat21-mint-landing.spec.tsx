@@ -780,8 +780,14 @@ describe('the mint’s landing on the SDK’s refusal codes', () => {
 });
 
 describe('a rare sat on the landing sat', () => {
-  /** An inscription on a coin of its own, so the sentences shorten it to dddddddd…ddddddi0. */
+  /** An inscription on the covering coin; the sentences shorten it to dddddddd…ddddddi0. */
   const DD_INSCRIPTION = normalizeInscriptionId(`${'dd'.repeat(32)}i0`);
+
+  /** The scan's answer: the coin carries the dd inscription and nothing else. */
+  const NAMED_DD = {
+    verdict: 'has-assets',
+    assets: { ...NAMED_INSCRIPTION.assets, inscriptionIds: [DD_INSCRIPTION] },
+  } satisfies UtxoClassification;
 
   /** The scan's answer: the uncommon sat from block 9 at `offset`, and the inscriptions named. */
   function rareAt(offset: number, inscriptionIds: string[] = []): UtxoClassification {
@@ -892,10 +898,4 @@ describe('a rare sat on the landing sat', () => {
     expect(boxes()).toHaveLength(0);
     expect(approve().hasAttribute('disabled')).toBe(true);
   });
-
-  /** The scan's answer: the coin carries the dd inscription and nothing else. */
-  const NAMED_DD = {
-    verdict: 'has-assets',
-    assets: { ...NAMED_INSCRIPTION.assets, inscriptionIds: [DD_INSCRIPTION] },
-  } satisfies UtxoClassification;
 });
