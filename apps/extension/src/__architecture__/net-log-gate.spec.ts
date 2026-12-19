@@ -42,27 +42,32 @@ function check(dir: string, hostsFile: string) {
   };
 }
 
-/** The value of `export const <name> = '<value>'` in the packages' and the extension's sources, or null. */
-function definitionOf(name: string): string | null {
-  const pattern = new RegExp(`export const ${name} = '([^']*)'`, 'u');
+/**
+ * The values of every line `export const <name> = '<value>'` in the packages' and the extension's
+ * non-spec sources. A spec's string literal never counts as a definition.
+ */
+function definitionsOf(name: string): string[] {
+  const pattern = new RegExp(`^export const ${name} = '([^']*)'`, 'gmu');
   const files = [
     ...sourceFiles(path.join(REPO, 'packages')),
     ...sourceFiles(path.join(REPO, 'apps/extension/src'), true),
   ];
-  for (const file of files) {
-    const found = pattern.exec(readFileSync(file, 'utf8'));
-    if (found) return found[1];
-  }
-  return null;
+  return files.flatMap(file =>
+    Array.from(readFileSync(file, 'utf8').matchAll(pattern), match => match[1])
+  );
 }
 
-/** Every `.ts` file under a package's `src/`, never descending into `node_modules` or `dist`. */
+/**
+ * Every non-spec `.ts` file under a `src/` directory (or under `dir` itself when `inSrc`), never
+ * descending into `node_modules` or `dist`.
+ */
 function sourceFiles(dir: string, inSrc = false): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
     if (entry.name === 'node_modules' || entry.name === 'dist') return [];
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) return sourceFiles(full, inSrc || entry.name === 'src');
-    return inSrc && entry.name.endsWith('.ts') ? [full] : [];
+    const isSource = entry.name.endsWith('.ts') && !entry.name.endsWith('.spec.ts');
+    return inSrc && isSource ? [full] : [];
   });
 }
 
@@ -130,7 +135,7 @@ describe('the net-log gate of the e2e lanes', () => {
       const line = readFileSync(path.join(REPO, file), 'utf8').split('\n')[Number(lineNumber) - 1];
       expect(line, `${host}: ${file}:${lineNumber}`).toContain(constant);
       // ... and the constant is that host's base URL.
-      expect(definitionOf(constant), host).toBe(`https://${host}`);
+      expect(definitionsOf(constant), host).toEqual([`https://${host}`]);
     }
   });
 
