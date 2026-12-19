@@ -7,7 +7,6 @@ import {
   mockMainnetAlexTokenPricesRequest,
 } from './mock-alex-assets';
 import { mockBitcoinFeeRequests } from './mock-bitcoin-fees';
-import { mockBitflowRequests } from './mock-bitflow';
 import { mockLaunchDarkly } from './mock-launchdarkly';
 import { mockLeatherApiRequests } from './mock-leather-api';
 import { mockMarketDataRequests } from './mock-market-data';
@@ -32,7 +31,10 @@ import {
 
 export async function setupMockApis(page: Page) {
   await Promise.all([
-    page.route(/chrome-extension/, route => route.continue()),
+    // HACK -- Cat21: fall back, never continue: a request this page route
+    // matched would otherwise skip the live-network guard (a context route).
+    // page.route(/chrome-extension/, route => route.continue()),
+    page.route(/chrome-extension/, route => route.fallback()),
     page.route(/github/, route => route.fulfill(json(MOCK_REMOTE_CONFIG))),
     page.route('https://api.hiro.so/', route => route.fulfill()),
     page.route('https://api.testnet.hiro.so/', route => route.fulfill()),
@@ -54,6 +56,5 @@ export async function setupMockApis(page: Page) {
     mockMainnetTestAccountSbtcDepositRequests(page),
     mockLaunchDarkly(page),
     mockBnsV2NamesRequestEmpty(page),
-    mockBitflowRequests(page),
   ]);
 }

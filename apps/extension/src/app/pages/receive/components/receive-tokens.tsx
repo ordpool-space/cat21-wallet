@@ -7,6 +7,8 @@ import { Stack } from 'leather-styles/jsx';
 import { Avatar, BtcAvatarIcon, StxAvatarIcon } from '@leather.io/ui';
 import { isString } from '@leather.io/utils';
 
+import { stacksSwitchedOff } from '@shared/stacks-switched-off';
+
 import { copyToClipboard } from '@app/common/utils/copy-to-clipboard';
 import { useToast } from '@app/features/toasts/use-toast';
 import { useAlexSwappableAssets } from '@app/query/common/alex-sdk/alex-sdk.hooks';
@@ -68,36 +70,41 @@ export function ReceiveTokens({
         onClickQrCode={onClickQrBtcTaproot}
         title="Bitcoin Taproot"
       />
-      <ReceiveItem
-        address={stxAddress}
-        icon={<StxAvatarIcon size="xl" />}
-        dataTestId={HomePageSelectors.ReceiveStxQrCodeBtn}
-        onCopyAddress={async () => {
-          await copyToClipboard(stxAddress);
-          toast.success('Copied to clipboard!');
-        }}
-        onClickQrCode={onClickQrStx}
-        title="Stacks (STX)"
-      />
-
-      {receivableAssets.map(asset => (
+      {/* HACK -- Cat21: Stacks off in cat21-wallet. No Stacks address to
+          receive on, and no SIP-10 rows (their list is not fetched). */}
+      {!stacksSwitchedOff && (
         <ReceiveItem
-          key={asset.name}
-          address={asset.address}
-          icon={
-            isString(asset.icon) ? (
-              <Avatar image={asset.icon} fallback={asset.fallback} />
-            ) : (
-              asset.icon
-            )
-          }
+          address={stxAddress}
+          icon={<StxAvatarIcon size="xl" />}
+          dataTestId={HomePageSelectors.ReceiveStxQrCodeBtn}
           onCopyAddress={async () => {
-            await copyToClipboard(asset.address);
+            await copyToClipboard(stxAddress);
             toast.success('Copied to clipboard!');
           }}
-          title={asset.name}
+          onClickQrCode={onClickQrStx}
+          title="Stacks (STX)"
         />
-      ))}
+      )}
+
+      {!stacksSwitchedOff &&
+        receivableAssets.map(asset => (
+          <ReceiveItem
+            key={asset.name}
+            address={asset.address}
+            icon={
+              isString(asset.icon) ? (
+                <Avatar image={asset.icon} fallback={asset.fallback} />
+              ) : (
+                asset.icon
+              )
+            }
+            onCopyAddress={async () => {
+              await copyToClipboard(asset.address);
+              toast.success('Copied to clipboard!');
+            }}
+            title={asset.name}
+          />
+        ))}
     </Stack>
   );
 }

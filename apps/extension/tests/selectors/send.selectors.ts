@@ -1,5 +1,27 @@
 export enum SendCryptoAssetSelectors {
   AmountFieldInput = 'amount-field-input',
+  // HACK -- Cat21: the notice in place of a send form while the balance is unknown.
+  BtcBalanceUnknown = 'btc-balance-unknown',
+  BtcBalanceRetry = 'btc-balance-retry',
+  BtcBalanceUnknownCaption = 'btc-balance-unknown-caption',
+  BtcBalanceUnknownReason = 'btc-balance-unknown-reason',
+  BtcBalanceLoading = 'btc-balance-loading',
+  BtcBalanceReject = 'btc-balance-reject',
+  TaprootUtxoWarningCoinsUnknown = 'taproot-utxo-warning-coins-unknown',
+  // HACK -- Cat21: the plain send's kept-out line and its CTA hold.
+  PlainSendKeptOut = 'plain-send-kept-out',
+  PlainSendKeptOutAsset = 'plain-send-kept-out-asset',
+  PlainSendKeptOutHeading = 'plain-send-kept-out-heading',
+  PlainSendKeptOutRetry = 'plain-send-kept-out-retry',
+  PlainSendNotCheckable = 'plain-send-not-checkable',
+  PlainSendChecking = 'plain-send-checking',
+  // HACK -- Cat21: what each input a signPsbt request signs carries.
+  PsbtSignedInputContent = 'psbt-signed-input-content',
+  PsbtSignedInputAsset = 'psbt-signed-input-asset',
+  PsbtSignedInputHeading = 'psbt-signed-input-heading',
+  PsbtSignedInputUnknown = 'psbt-signed-input-unknown',
+  PsbtSignedInputNotCheckable = 'psbt-signed-input-not-checkable',
+  SendFiatValue = 'send-fiat-value',
   AmountFieldInputErrorLabel = 'amount-field-input-error-label',
   ConfirmationDetails = 'confirmation-details',
   ConfirmSendTxBtn = 'confirm-send-tx-btn',

@@ -10,8 +10,11 @@ import { HttpCacheService } from '../../cache/http-cache.service';
 import type { Environment } from '../../environment';
 import { leatherApiPriorities } from '../../rate-limiter/leather-rate-limiter';
 import { RateLimiterService, RateLimiterType } from '../../rate-limiter/rate-limiter.service';
-import { selectBitcoinNetwork } from '../../settings/settings.selectors';
+/* HACK -- Cat21: selectBitcoinApiUrl, preciseFeesUrl and fetchPreciseFeeRates
+   for the precise fee rates of `fetchBitcoinFeeRates`. */
+import { selectBitcoinApiUrl, selectBitcoinNetwork } from '../../settings/settings.selectors';
 import type { SettingsService } from '../../settings/settings.service';
+import { fetchPreciseFeeRates, preciseFeesUrl } from '../ordpool/precise-fee-rates';
 import { ApiRequestOptions } from '../types';
 import { LeatherApiError } from './leather-api.error';
 import { LeatherApiPageRequest, getPageRequestQueryParams } from './leather-api.pagination';
@@ -200,6 +203,10 @@ export class LeatherApiClient {
     signal,
     skipCache,
   }: ApiRequestOptions = {}): Promise<LeatherApiBitcoinFeeRates> {
+    /* HACK -- Cat21: the precise rates of ordpool's API on mainnet and of the
+       network's own bitcoin API on a test network (`precise-fee-rates.ts`), so
+       every fee the wallet offers keeps its fraction. Upstream asked Leather's
+       backend:
     const network = selectBitcoinNetwork(this.settingsService.getSettings());
     const fetchFn = async () => {
       const { data } = await this.rateLimiter.add(
@@ -216,6 +223,15 @@ export class LeatherApiClient {
     return skipCache
       ? await fetchFn()
       : await this.cacheService.fetchWithCache(['leather-api-bitcoin-fee-rates', network], fetchFn);
+    */
+    const settings = this.settingsService.getSettings();
+    const url = preciseFeesUrl(selectBitcoinNetwork(settings), selectBitcoinApiUrl(settings));
+    function fetchFn() {
+      return fetchPreciseFeeRates(url, signal);
+    }
+    return skipCache
+      ? await fetchFn()
+      : await this.cacheService.fetchWithCache(['leather-api-bitcoin-fee-rates', url], fetchFn);
   }
 
   async fetchNativeTokenPriceList({ signal, skipCache }: ApiRequestOptions = {}) {
@@ -337,186 +353,6 @@ export class LeatherApiClient {
       ? await fetchFn()
       : await this.cacheService.fetchWithCache(
           ['leather-api-native-token-history', symbol, period],
-          fetchFn
-        );
-  }
-
-  async fetchRunePriceList({ signal, skipCache }: ApiRequestOptions = {}) {
-    const fetchFn = async () => {
-      const { data } = await this.rateLimiter.add(
-        RateLimiterType.Leather,
-        () => this.client.GET('/v1/market/prices/runes', { signal }),
-        {
-          priority: leatherApiPriorities.runePriceList,
-          signal,
-        }
-      );
-      if (data?.format !== 'list') {
-        throw new Error('Unrecognized collection format');
-      }
-      return data.data;
-    };
-    return skipCache
-      ? await fetchFn()
-      : await this.cacheService.fetchWithCache(['leather-api-rune-price-list'], fetchFn);
-  }
-
-  async fetchRunePriceMap({ signal, skipCache }: ApiRequestOptions = {}) {
-    const fetchFn = async () => {
-      const { data } = await this.rateLimiter.add(
-        RateLimiterType.Leather,
-        () =>
-          this.client.GET('/v1/market/prices/runes', {
-            signal,
-            params: { query: { format: 'map' } },
-          }),
-        {
-          priority: leatherApiPriorities.runePriceMap,
-          signal,
-        }
-      );
-      if (data?.format !== 'map') {
-        throw new Error('Unrecognized collection format');
-      }
-      return data.data;
-    };
-    return skipCache
-      ? await fetchFn()
-      : await this.cacheService.fetchWithCache(['leather-api-rune-price-map'], fetchFn);
-  }
-
-  async fetchRunePrice(runeName: string, { signal, skipCache }: ApiRequestOptions = {}) {
-    const fetchFn = async () => {
-      const { data } = await this.rateLimiter.add(
-        RateLimiterType.Leather,
-        () =>
-          this.client.GET('/v1/market/prices/runes/{runeName}', {
-            signal,
-            params: { path: { runeName } },
-          }),
-        {
-          priority: leatherApiPriorities.runePrice,
-          signal,
-        }
-      );
-      return data!;
-    };
-    return skipCache
-      ? await fetchFn()
-      : await this.cacheService.fetchWithCache(['leather-api-rune-price', runeName], fetchFn);
-  }
-
-  async fetchRuneList({ signal, skipCache }: ApiRequestOptions = {}) {
-    const fetchFn = async () => {
-      const { data } = await this.rateLimiter.add(
-        RateLimiterType.Leather,
-        () => this.client.GET('/v1/tokens/runes', { signal }),
-        {
-          priority: leatherApiPriorities.runeList,
-          signal,
-        }
-      );
-      if (data?.format !== 'list') {
-        throw new Error('Unrecognized collection format');
-      }
-      return data.data;
-    };
-    return skipCache
-      ? await fetchFn()
-      : await this.cacheService.fetchWithCache(['leather-api-rune-list'], fetchFn);
-  }
-
-  async fetchRuneMap({ signal, skipCache }: ApiRequestOptions = {}) {
-    const fetchFn = async () => {
-      const { data } = await this.rateLimiter.add(
-        RateLimiterType.Leather,
-        () =>
-          this.client.GET('/v1/tokens/runes', {
-            signal,
-            params: { query: { format: 'map' } },
-          }),
-        {
-          priority: leatherApiPriorities.runeMap,
-          signal,
-        }
-      );
-      if (data?.format !== 'map') {
-        throw new Error('Unrecognized collection format');
-      }
-      return data.data;
-    };
-    return skipCache
-      ? await fetchFn()
-      : await this.cacheService.fetchWithCache(['leather-api-rune-map'], fetchFn);
-  }
-
-  async fetchRune(runeName: string, { signal, skipCache }: ApiRequestOptions = {}) {
-    const fetchFn = async () => {
-      const { data } = await this.rateLimiter.add(
-        RateLimiterType.Leather,
-        () =>
-          this.client.GET('/v1/tokens/runes/{runeName}', {
-            signal,
-            params: { path: { runeName } },
-          }),
-        {
-          priority: leatherApiPriorities.rune,
-          signal,
-        }
-      );
-      return data!;
-    };
-    return skipCache
-      ? await fetchFn()
-      : await this.cacheService.fetchWithCache(['leather-api-rune', runeName], fetchFn);
-  }
-
-  async fetchRuneDescription(
-    runeName: string,
-    locale: LeatherApiLocale,
-    { signal, skipCache }: ApiRequestOptions = {}
-  ) {
-    const fetchFn = async () => {
-      const { data } = await this.rateLimiter.add(
-        RateLimiterType.Leather,
-        () =>
-          this.client.GET('/v1/tokens/runes/{runeName}/description', {
-            signal,
-            params: { path: { runeName }, query: { locale } },
-          }),
-        {
-          priority: leatherApiPriorities.runeDescription,
-          signal,
-        }
-      );
-      return data!;
-    };
-    return skipCache
-      ? await fetchFn()
-      : await this.cacheService.fetchWithCache(
-          ['leather-api-rune-description', runeName, locale],
-          fetchFn
-        );
-  }
-
-  async fetchRuneHistory(
-    runeName: string,
-    period: HistoricalPeriod,
-    { signal, skipCache }: ApiRequestOptions = {}
-  ) {
-    const fetchFn = async () => {
-      const { data } = await this.rateLimiter.add(RateLimiterType.Leather, () =>
-        this.client.GET('/v1/market/prices/runes/{runeName}/history', {
-          signal,
-          params: { path: { runeName }, query: { period } },
-        })
-      );
-      return data!;
-    };
-    return skipCache
-      ? await fetchFn()
-      : await this.cacheService.fetchWithCache(
-          ['leather-api-rune-history', runeName, period],
           fetchFn
         );
   }
@@ -1040,95 +876,6 @@ export class LeatherApiClient {
       ? await fetchFn()
       : await this.cacheService.fetchWithCache(
           ['leather-api-sip10-distribution', principal],
-          fetchFn
-        );
-  }
-
-  async fetchRuneAnalyticsMap({ signal, skipCache }: ApiRequestOptions = {}) {
-    const fetchFn = async () => {
-      const { data } = await this.rateLimiter.add(
-        RateLimiterType.Leather,
-        () =>
-          this.client.GET('/v1/analytics/runes', {
-            signal,
-            params: { query: { format: 'map' } },
-          }),
-        {
-          priority: leatherApiPriorities.runeAnalyticsMap,
-          signal,
-        }
-      );
-      if (data?.format !== 'map') {
-        throw new Error('Unrecognized collection format');
-      }
-      return data.data;
-    };
-    return skipCache
-      ? await fetchFn()
-      : await this.cacheService.fetchWithCache(['leather-api-rune-analytics-map'], fetchFn);
-  }
-
-  async fetchRuneAnalytics(runeName: string, { signal, skipCache }: ApiRequestOptions = {}) {
-    const fetchFn = async () => {
-      try {
-        const { data } = await this.rateLimiter.add(
-          RateLimiterType.Leather,
-          () =>
-            this.client.GET('/v1/analytics/runes/{runeName}', {
-              signal,
-              params: { path: { runeName } },
-            }),
-          {
-            priority: leatherApiPriorities.runeAnalytics,
-            signal,
-          }
-        );
-        return data!;
-      } catch (error) {
-        if (
-          LeatherApiError.isLeatherApiError(error) &&
-          (error.isNotFound() || error.isUnprocessableEntity())
-        ) {
-          return null;
-        }
-        throw error;
-      }
-    };
-    return skipCache
-      ? await fetchFn()
-      : await this.cacheService.fetchWithCache(['leather-api-rune-analytics', runeName], fetchFn);
-  }
-
-  async fetchRuneDistribution(runeName: string, { signal, skipCache }: ApiRequestOptions = {}) {
-    const fetchFn = async () => {
-      try {
-        const { data } = await this.rateLimiter.add(
-          RateLimiterType.Leather,
-          () =>
-            this.client.GET('/v1/analytics/runes/{runeName}/distribution', {
-              signal,
-              params: { path: { runeName } },
-            }),
-          {
-            priority: leatherApiPriorities.runeDistribution,
-            signal,
-          }
-        );
-        return data!;
-      } catch (error) {
-        if (
-          LeatherApiError.isLeatherApiError(error) &&
-          (error.isNotFound() || error.isUnprocessableEntity())
-        ) {
-          return null;
-        }
-        throw error;
-      }
-    };
-    return skipCache
-      ? await fetchFn()
-      : await this.cacheService.fetchWithCache(
-          ['leather-api-rune-distribution', runeName],
           fetchFn
         );
   }

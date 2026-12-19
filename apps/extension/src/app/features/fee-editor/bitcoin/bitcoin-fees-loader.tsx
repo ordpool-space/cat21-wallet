@@ -5,7 +5,13 @@ import { createMoney } from '@leather.io/utils';
 
 import type { TransferRecipient } from '@shared/models/form.model';
 
+/* HACK -- Cat21: the options are priced over the plain send's coins. Upstream:
 import { useBitcoinTransactionFees } from '@app/query/bitcoin/fees/bitcoin-transaction-fees.hooks';
+*/
+import {
+  coversEveryOption,
+  usePlainSendFeeQuotes,
+} from '@app/features/plain-send-coins/plain-send-fees';
 
 import type { Fee, Fees } from '../fee-editor.context';
 import { getBitcoinFee, getBitcoinSendMaxFee } from './bitcoin-fees.utils';
@@ -24,13 +30,21 @@ interface BitcoinFeesLoaderProps {
   recipients: TransferRecipient[];
   utxos: OwnedUtxo[];
 }
+/* HACK -- Cat21: `account` stays in the props for the callers; the options
+   come from the plain send's coins. Upstream:
 export function BitcoinFeesLoader({
   account,
+  children,
+*/
+export function BitcoinFeesLoader({
   children,
   isSendingMax,
   recipients,
   utxos,
 }: BitcoinFeesLoaderProps) {
+  /* HACK -- Cat21: every option is priced over `utxos`, the plain send's
+     spendable coins (`usePlainSendFeeQuotes`), so the fee shown is the fee the
+     built transaction pays. Upstream:
   const {
     data: feeRates,
     isLoading,
@@ -41,6 +55,19 @@ export function BitcoinFeesLoader({
     isMaxSpend: isSendingMax,
   });
   const fees = useBitcoinFees({ feeRates });
+  */
+  const { quotes, isLoading } = usePlainSendFeeQuotes({
+    recipients,
+    utxos,
+    isSendingMax: isSendingMax ?? false,
+    /* HACK -- Cat21: its screens price a send that is being made, so the
+       rates are wanted. */
+    enabled: true,
+  });
+  const coveredQuotes = quotes != null && coversEveryOption(quotes) ? quotes : null;
+  const fees = useBitcoinFees({
+    feeRates: coveredQuotes ? { chain: 'bitcoin', options: coveredQuotes } : undefined,
+  });
 
   function getCustomFee(feeRate: number): Fee {
     const determineUtxosForFeeArgs = {
@@ -59,9 +86,14 @@ export function BitcoinFeesLoader({
       time: '',
     };
   }
+  /* HACK -- Cat21: an option the spendable coins do not cover is a shortfall,
+     thrown as the insufficient-funds error; the screen in front of this loader
+     (`RpcSendTransferContainer`) says so first, with the kept-out coins. Upstream:
   if (error instanceof BitcoinError && error.message === 'InsufficientFunds') {
     throw error;
   }
+  */
+  if (quotes != null && coveredQuotes == null) throw new BitcoinError('InsufficientFunds');
 
   if (!fees) return null;
   return children({ fees, isLoading, getCustomFee });

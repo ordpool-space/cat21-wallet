@@ -4,9 +4,14 @@ import { deserializeTransaction, isTokenTransferPayload } from '@stacks/transact
 import { Box, Stack } from 'leather-styles/jsx';
 
 import { InfoCircleIcon } from '@leather.io/ui';
+/* HACK -- Cat21: the fiat value comes from `fiatValueOf`. Upstream:
 import { baseCurrencyAmountInQuote, sumMoney } from '@leather.io/utils';
+*/
+import { sumMoney } from '@leather.io/utils';
 
 import { formatCurrency } from '@app/common/currency-formatter';
+// HACK -- Cat21: the fiat half, empty when no price is known.
+import { fiatValueOf, formatFiat } from '@app/common/fiat-value';
 import { useLocationStateWithCache } from '@app/common/hooks/use-location-state';
 import {
   getNonceFromStacksTransaction,
@@ -79,10 +84,16 @@ export function StacksSendFormConfirmation() {
           {isTokenTransferPayload(tx.payload) && (
             <SendFormConfirmationLayout
               txValue={getTokenTransferAmount(tx.payload)}
+              /* HACK -- Cat21: no fiat value when no price is known. Upstream:
               txFiatValue={formatCurrency(
                 baseCurrencyAmountInQuote(getTokenTransferAmount(tx.payload), tokenMarketData)
               )}
               txFiatValueSymbol={tokenMarketData.price.symbol}
+              */
+              txFiatValue={formatFiat(
+                fiatValueOf(getTokenTransferAmount(tx.payload), tokenMarketData)
+              )}
+              txFiatValueSymbol={tokenMarketData?.price.symbol ?? ''}
               totalSpend={formatCurrency(
                 sumMoney([sharedProps.fee, getTokenTransferAmount(tx.payload)])
               )}

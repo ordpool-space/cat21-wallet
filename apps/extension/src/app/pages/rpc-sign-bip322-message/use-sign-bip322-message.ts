@@ -13,6 +13,9 @@ import {
 } from '@leather.io/rpc';
 
 import { logger } from '@shared/logger';
+/* HACK -- Cat21: answers only the requesting document (documentId; 2fd3af365: frameId). Upstream
+ * a6460b4d answers with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
+import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 import { closeWindow, createDelay } from '@shared/utils';
 import { analytics } from '@shared/utils/analytics';
 
@@ -59,7 +62,7 @@ function useSignBip322MessageFactory({ address, signPsbt }: SignBip322MessageFac
   const [isLoading, setIsLoading] = useState(false);
   const toast = useToast();
 
-  const { tabId, origin, requestId, message } = useRpcSignBitcoinMessage();
+  const { documentId, tabId, origin, requestId, message } = useRpcSignBitcoinMessage();
 
   return {
     origin,
@@ -69,8 +72,8 @@ function useSignBip322MessageFactory({ address, signPsbt }: SignBip322MessageFac
     address,
     onUserRejectBip322MessageSigningRequest() {
       if (!tabId) return;
-      void chrome.tabs.sendMessage(
-        tabId,
+      void sendMessageToOriginatingFrame(
+        { documentId, tabId },
         createRpcErrorResponse('signMessage', {
           id: requestId,
           error: {
@@ -99,8 +102,8 @@ function useSignBip322MessageFactory({ address, signPsbt }: SignBip322MessageFac
       await shortPauseBeforeToast();
       toast.success('Message signed successfully');
 
-      void chrome.tabs.sendMessage(
-        tabId,
+      void sendMessageToOriginatingFrame(
+        { documentId, tabId },
         createRpcSuccessResponse('signMessage', {
           id: requestId,
           result: { signature, address, message },

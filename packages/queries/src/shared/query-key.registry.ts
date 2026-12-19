@@ -19,6 +19,8 @@ export const querySettingsDepsRegistry = {
   'token-analytics-service--get-distribution-by-asset-id': ['network'],
   // balances
   'btc-balances-service--get-btc-account-balance': ['currency', 'network'],
+  // HACK -- Cat21: the BTC-only balance reads no price, so no currency.
+  'btc-balances-service--get-btc-account-balance-without-quote': ['network'],
   'btc-balances-service--get-btc-aggregate-balance': ['currency', 'network'],
   'stx-balances-service--get-stx-account-balance': ['currency', 'network'],
   'stx-balances-service--get-stx-aggregate-balance': ['currency', 'network'],

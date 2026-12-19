@@ -1,0 +1,154 @@
+import { expect } from '@playwright/test';
+import { keepNumbersOnOneLine, rareSatGroupInSentence, rareSatInSentence } from 'ordpool-sdk/core';
+import { inscribedAt0CoinAnswers, routesForCoinAnswers } from 'ordpool-sdk/testing';
+
+import { test } from '../../fixtures/fixtures';
+import {
+  TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
+  TEST_ACCOUNT_2_TAPROOT_ADDRESS,
+} from '../../mocks/constants';
+
+/**
+ * The confirm dialog never grows wider than the popup. A statement with a
+ * checkbox names the full 64-character inscription id and the recipient's full
+ * address, so it only fits where the dialog lets a long word break.
+ *
+ * The state is a mint to another address whose only coin carries an ord
+ * inscription on its first sat, where the new cat lands: the SDK asks for a
+ * confirmation, and its statement names the inscription and the recipient in
+ * full. The coin set and both indexes' answers are routed. The answers are the
+ * SDK's recorded ones (`inscribedAt0CoinAnswers`, regtest), with the regtest
+ * addresses moved to the test account's mainnet address (the scan refuses an
+ * address of another network).
+ */
+
+const ORD = 'https://ord.ordpool.space';
+const CAT21_ORD = 'https://ord.cat21.space';
+const POPUP_WIDTH = 390;
+
+const RECORDED = onMainnet(inscribedAt0CoinAnswers());
+const [INSCRIPTION_ID] = Object.keys(RECORDED.ordInscriptions);
+if (!INSCRIPTION_ID) throw new Error('the recorded coin has no inscription');
+const [COIN_TXID, COIN_VOUT] = RECORDED.outpoint.split(':');
+const COIN_VALUE = RECORDED.ord.value;
+if (typeof COIN_VALUE !== 'number') throw new Error('the recorded coin has no value');
+const ANSWERS = routesForCoinAnswers(RECORDED, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21_ORD });
+
+/**
+ * The coin's first sat, from the recorded answer. On mainnet each of the first
+ * 210 000 blocks mints 5 000 000 000 sats (the 50 BTC subsidy), so a sat that
+ * divides by it is the first sat of block `sat / 5 000 000 000`: uncommon.
+ */
+const FIRST_EPOCH_SATS_PER_BLOCK = 5_000_000_000;
+const FIRST_SAT = firstSatOf(RECORDED.ord.sat_ranges);
+if (FIRST_SAT % FIRST_EPOCH_SATS_PER_BLOCK !== 0)
+  throw new Error('the recorded coin opens on no block’s first sat');
+const LANDING_RARE_SAT = rareSatInSentence({
+  sat: String(FIRST_SAT),
+  block: FIRST_SAT / FIRST_EPOCH_SATS_PER_BLOCK,
+  kind: 'uncommon',
+});
+
+/** The first sat of ord's `sat_ranges` answer (`[[start, end], …]`). */
+function firstSatOf(satRanges: unknown): number {
+  const first = Array.isArray(satRanges) ? satRanges[0] : null;
+  const start = Array.isArray(first) ? first[0] : null;
+  if (typeof start !== 'number') throw new Error('the recorded coin has no sat ranges');
+  return start;
+}
+
+function onMainnet<T>(answer: T): T {
+  return JSON.parse(
+    JSON.stringify(answer).replace(/bcrt1[a-z0-9]+/gu, TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS)
+  );
+}
+
+test.describe('CAT-21 mint confirm dialog at the popup width', () => {
+  test('a statement naming a full inscription id and a full address wraps inside the popup', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    await context.route('**/v1/utxos/**', route =>
+      route.fulfill({
+        json: route.request().url().includes('wpkh(')
+          ? [
+              {
+                txid: COIN_TXID,
+                vout: Number(COIN_VOUT),
+                value: String(COIN_VALUE),
+                height: 900_000,
+                address: TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
+                path: "m/84'/0'/0'/0/0",
+              },
+            ]
+          : [],
+      })
+    );
+    for (const host of [ORD, CAT21_ORD]) {
+      await context.route(`${host}/**`, route => {
+        const answer = ANSWERS[decodeURIComponent(route.request().url())];
+        return answer === undefined ? route.fallback() : route.fulfill({ json: answer });
+      });
+    }
+
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await onboardingPage.signInWithTestAccount(extensionId);
+    const requestId = 'e2e-mint-landing-overflow';
+    await page.evaluate(
+      async ({ id, recipient }) => {
+        await chrome.storage.session.set({
+          [`cat21-request-${id}`]: {
+            intent: { recipient, feeRate: 5, mode: 'manual' },
+            transport: 'popup',
+          },
+        });
+      },
+      { id: requestId, recipient: TEST_ACCOUNT_2_TAPROOT_ADDRESS }
+    );
+    await page.setViewportSize({ width: POPUP_WIDTH, height: 900 });
+    await page.goto(
+      `chrome-extension://${extensionId}/action-popup.html#/cat21-mint-confirm?cat21RequestId=${requestId}`
+    );
+
+    const statement = page.getByTestId('cat21-asset-consent-statement');
+    // The coin's first sat is also a block's first sat, so the SDK names it
+    // too. The sat at offset 5 goes to the recipient as well: a Paliblock and a
+    // 2D palindrome (the order the scan lists them), named once.
+    // The kinds below hold for block 1's first sats; the recorded coin opens there.
+    expect(FIRST_SAT / FIRST_EPOCH_SATS_PER_BLOCK).toBe(1);
+    const palindromeSat = rareSatGroupInSentence([
+      {
+        sat: String(FIRST_SAT + 5),
+        block: FIRST_SAT / FIRST_EPOCH_SATS_PER_BLOCK,
+        kind: 'paliblock',
+      },
+      {
+        sat: String(FIRST_SAT + 5),
+        block: FIRST_SAT / FIRST_EPOCH_SATS_PER_BLOCK,
+        kind: 'palindrome-2d',
+      },
+    ]);
+    await expect(statement).toHaveText([
+      keepNumbersOnOneLine(
+        `I know that Inscription ${INSCRIPTION_ID} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}), together with the new cat on its sat.`
+      ),
+      keepNumbersOnOneLine(
+        `I know that ${LANDING_RARE_SAT} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}), together with the new cat on its sat.`
+      ),
+      keepNumbersOnOneLine(
+        `I know that ${palindromeSat} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}).`
+      ),
+    ]);
+    await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
+    const widths = await page.evaluate(() => ({
+      document: document.documentElement.scrollWidth,
+      body: document.body.scrollWidth,
+      viewport: window.innerWidth,
+    }));
+    expect(widths.viewport).toBe(POPUP_WIDTH);
+    expect(widths.document).toBeLessThanOrEqual(widths.viewport);
+    expect(widths.body).toBeLessThanOrEqual(widths.viewport);
+  });
+});

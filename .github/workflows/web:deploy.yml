@@ -27,15 +27,12 @@ jobs:
 
       - name: deploy-web-app
         working-directory: apps/web
+        # HACK -- Cat21 (audit C1): this env carries no Sentry, Mixpanel or LaunchDarkly value; apps/web is not shipped, and its build gets none of them.
         env:
           CLOUDFLARE_ENV: production
           LEATHER_TARGET: production
-          LEATHER_SENTRY_DSN: ${{ vars.PUBLIC_LEATHER_WEB_SENTRY_DSN }}
-          LEATHER_MIXPANEL_TOKEN: ${{ vars.PUBLIC_LEATHER_MIXPANEL_TOKEN }}
-          LEATHER_LAUNCH_DARKLY_KEY: ${{ vars.PUBLIC_WEB_LAUNCH_DARKLY_KEY}}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_LEATHER_ACCOUNT_ID }}
           CLOUDFLARE_PROJECT_NAME: ${{ vars.CLOUDFLARE_PROJECT_NAME }}
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
           LEATHER_FRONT_WEB_APP_API_TOKEN: ${{ secrets.FRONT_WEB_APP_API_TOKEN }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PRODUCTION_API_TOKEN }}
         run: pnpm run deploy

@@ -41,4 +41,9 @@ jobs:
         if: env.IS_MERGE_QUEUE != 'true'
         with:
           polling_interval: 0.5
-          retries: 50
+          # HACK -- Cat21: the window covers the longest lane, extension:cat21-chain-e2e:
+          # its job timeout (60 min) plus the longest measured wait before its job
+          # starts (16.9 min), rounded up to 77 min = 154 polls of 0.5 min. The poll
+          # ends as soon as every check has finished. Upstream:
+          # retries: 50
+          retries: 154

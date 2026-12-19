@@ -12,12 +12,42 @@ import { RouteUrls } from '@shared/route-urls';
 
 import { formatCurrency } from '@app/common/currency-formatter';
 import { useLocationStateWithCache } from '@app/common/hooks/use-location-state';
+// HACK -- Cat21: the notice while the coins the dialog reads are unread.
+import { BtcBalanceNotKnown } from '@app/components/balance/btc-balance-not-known';
 import { BitcoinCustomFeeInput } from '@app/components/bitcoin-custom-fee/bitcoin-custom-fee-input';
 import { BitcoinTransactionItem } from '@app/components/bitcoin-transaction-item/bitcoin-transaction-item';
+/* HACK -- Cat21: the three-state balance, shown as unknown when unread. Upstream:
 import { useCurrentBtcBalanceWithFallback } from '@app/query/bitcoin/balance/btc-balance.hooks';
+*/
+import { useCurrentBtcBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
+// HACK -- Cat21: the coins the dialog reads.
+import {
+  type CoinSetState,
+  useCurrentNativeSegwitUtxos,
+  useCurrentUtxos,
+} from '@app/query/bitcoin/utxos/utxos.hooks';
 
 import { TransactionActions } from './components/transaction-actions';
+// HACK -- Cat21: why no replacement is offered while descendants are unread.
+import {
+  droppedDescendantsMessage,
+  replacementDescendantsMessage,
+} from './hooks/cat21-rbf-descendants';
 import { useBtcIncreaseFee } from './hooks/use-btc-increase-fee';
+
+/* HACK -- Cat21: the first of two coin sets that is not known, or null once
+   both are. */
+function firstNotKnown(first: CoinSetState, second: CoinSetState) {
+  if (first.state !== 'known') return first;
+  if (second.state !== 'known') return second;
+  return null;
+}
+
+/* HACK -- Cat21: the transactions the replacement drops, named before Submit. */
+function DroppedDescendants({ message }: { message: string | null }) {
+  if (message == null) return null;
+  return <Caption data-testid="increase-fee-descendants-dropped">{message}</Caption>;
+}
 
 export function IncreaseBtcFeeSheet() {
   const tx = useLocationStateWithCache('btcTx') as BitcoinTx;
@@ -25,11 +55,33 @@ export function IncreaseBtcFeeSheet() {
   const location = useLocation();
 
   const btcTx = tx;
+  /* HACK -- Cat21: Upstream:
   const { btc: balance } = useCurrentBtcBalanceWithFallback();
+  */
+  const balance = useCurrentBtcBalance();
+  /* HACK -- Cat21: the replacement names each input's signing key from the
+     native segwit coins; the fee preview and the taproot check before the
+     broadcast read the whole account's. With either unread it offers no
+     replacement. */
+  const { coinState: signingCoins } = useCurrentNativeSegwitUtxos();
+  const { coinState: accountCoins } = useCurrentUtxos();
+  const unknownCoins = firstNotKnown(signingCoins, accountCoins);
+  /* HACK -- Cat21: `minimumFeeRate` is the form's start value (see below). Upstream:
   const { isBroadcasting, sizeInfo, onSubmit, validationSchema, recipients } =
     useBtcIncreaseFee(btcTx);
+  */
+  const { isBroadcasting, onSubmit, validationSchema, recipients, minimumFeeRate, descendants } =
+    useBtcIncreaseFee(btcTx);
 
+  /* HACK -- Cat21: the balance line reads "Balance unknown" for an unread
+     balance; the fee increase itself comes out of the transaction's own
+     change. Upstream:
   const btcBalance = formatCurrency(sumMoney([balance.availableBalance, balance.outboundBalance]));
+  */
+  const balanceLine =
+    balance.state === 'known'
+      ? `Balance: ${formatCurrency(sumMoney([balance.btc.availableBalance, balance.btc.outboundBalance]))}`
+      : 'Balance unknown';
 
   function onClose() {
     void navigate(RouteUrls.Home);
@@ -37,11 +89,18 @@ export function IncreaseBtcFeeSheet() {
 
   if (!tx) return null;
 
+  /* HACK -- Cat21: start at the lowest rate that replaces the transaction; the
+     original's own rate (upstream, rounded to a whole number) never does. Upstream:
   const initialFeeRate = `${(tx.fee / sizeInfo.txVBytes).toFixed(0)}`;
+  */
+  const initialFeeRate = `${minimumFeeRate}`;
 
   return (
     <>
       <Formik
+        /* HACK -- Cat21: a fresh form once the descendants are read, so it
+           starts at the minimum that includes their fees. */
+        key={`${descendants.status}-${initialFeeRate}`}
         initialValues={{ feeRate: initialFeeRate }}
         onSubmit={onSubmit}
         validateOnChange={false}
@@ -57,7 +116,12 @@ export function IncreaseBtcFeeSheet() {
               header={<SheetHeader title="Increase fee" />}
               footer={
                 <TransactionActions
+                  /* HACK -- Cat21: Upstream:
                   isDisabled={isBroadcasting}
+                  */
+                  isDisabled={
+                    isBroadcasting || unknownCoins !== null || descendants.status !== 'known'
+                  }
                   isBroadcasting={isBroadcasting}
                   onSubmit={submitForm}
                   onCancel={() => navigate(RouteUrls.Home)}
@@ -79,16 +143,35 @@ export function IncreaseBtcFeeSheet() {
                   <Stack gap="space.06">
                     {btcTx && <BitcoinTransactionItem transaction={btcTx} />}
                     <Stack gap="space.04">
-                      <Stack gap="space.01">
-                        <BitcoinCustomFeeInput
-                          isSendingMax={false}
-                          recipients={recipients}
-                          hasInsufficientBalanceError={false}
-                          customFeeInitialValue={initialFeeRate}
-                        />
-                      </Stack>
+                      {/* HACK -- Cat21: the fee input only on known coins. */}
+                      {unknownCoins && (
+                        <BtcBalanceNotKnown balance={unknownCoins} subject="coins" />
+                      )}
+                      {/* HACK -- Cat21: the descendants the replacement must pay for are unread or unreadable. */}
+                      {!unknownCoins && descendants.status !== 'known' && (
+                        <Caption data-testid="increase-fee-descendants-blocked">
+                          {replacementDescendantsMessage(descendants)}
+                        </Caption>
+                      )}
+                      {/* HACK -- Cat21: what the replacement drops along with the original. */}
+                      {!unknownCoins && descendants.status === 'known' && (
+                        <DroppedDescendants message={droppedDescendantsMessage(descendants)} />
+                      )}
+                      {!unknownCoins && descendants.status === 'known' && (
+                        <Stack gap="space.01">
+                          <BitcoinCustomFeeInput
+                            isSendingMax={false}
+                            recipients={recipients}
+                            hasInsufficientBalanceError={false}
+                            customFeeInitialValue={initialFeeRate}
+                          />
+                        </Stack>
+                      )}
 
+                      {/* HACK -- Cat21: no line while the balance loads. Upstream:
                       {balance && <Caption>Balance: {btcBalance}</Caption>}
+                      */}
+                      {balance.state !== 'loading' && <Caption>{balanceLine}</Caption>}
                     </Stack>
                   </Stack>
                 </Suspense>

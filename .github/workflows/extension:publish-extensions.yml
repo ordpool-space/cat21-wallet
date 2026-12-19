@@ -52,10 +52,8 @@ jobs:
 
       - name: build-project
         working-directory: apps/extension
+        # HACK -- Cat21 (audit C1): this env carries no Sentry, Mixpanel or LaunchDarkly value; this fork ships zero telemetry (PRIVACY-POLICY.md).
         env:
-          SENTRY_DSN: ${{ vars.PUBLIC_EXTENSION_SENTRY_DSN }}
-          MIXPANEL_TOKEN: ${{ vars.PUBLIC_EXTENSION_MIXPANEL_TOKEN }}
-          LAUNCH_DARKLY_KEY: ${{ vars.PUBLIC_EXTENSION_LAUNCH_DARKLY_KEY}}
           BITFLOW_API_HOST: ${{ vars.PUBLIC_BITFLOW_API_HOST }}
           BITFLOW_API_KEY: ${{ vars.PUBLIC_BITFLOW_API_KEY }}
           BITFLOW_READONLY_CALL_API_HOST: ${{ vars.PUBLIC_BITFLOW_READONLY_CALL_API_HOST }}
@@ -68,9 +66,6 @@ jobs:
           ONRAMPER_API_KEY: ${{ vars.PUBLIC_ONRAMPER_API_KEY }}
           ONRAMPER_WIDGET_HOST: ${{ vars.PUBLIC_ONRAMPER_WIDGET_HOST }}
           ONRAMPER_SIGNING_SECRET: ${{ vars.PUBLIC_ONRAMPER_SIGNING_SECRET }}
-          # We only add the sentry auth token for chrome, as we don't want to
-          # create a duplicate release during the ff build
-          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: pnpm build
 
       - name: package-extension

@@ -22,7 +22,14 @@ const gettingStarted = {
 };
 
 export function CollectiblesLearn() {
+  /* HACK -- Cat21: Stacks off in cat21-wallet. Leather's Sanity CMS is not
+     asked; the section shows the bundled default items. Upstream:
   const { data } = useQuery(createLearnSectionQueryConfig('extension-collectibles'));
+  */
+  const { data } = useQuery({
+    ...createLearnSectionQueryConfig('extension-collectibles'),
+    enabled: false,
+  });
   const defaultItems: ResolvedLearnItem[] = [gettingStarted];
   const items = toLearnItems(data ?? defaultItems);
   return <LearnLayout items={items} data-testid="collectibles-learn" />;

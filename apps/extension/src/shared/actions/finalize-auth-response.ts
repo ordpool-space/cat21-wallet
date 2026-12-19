@@ -1,3 +1,6 @@
+/* HACK -- Cat21: answers only the requesting document (documentId; 2fd3af365: frameId). Upstream
+ * a6460b4d answers with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
+import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 import { DecodedAuthRequest } from '@shared/models/decoded-auth-request';
 import { closeWindow } from '@shared/utils';
 import { analytics } from '@shared/utils/analytics';
@@ -10,6 +13,7 @@ interface FinalizeAuthParams {
   authResponse: string;
   authRequest: string;
   requestingOrigin: string;
+  documentId: string;
   tabId: number;
 }
 
@@ -25,6 +29,7 @@ export function finalizeAuthResponse({
   decodedAuthRequest,
   authRequest,
   authResponse,
+  documentId,
   requestingOrigin,
   tabId,
 }: FinalizeAuthParams) {
@@ -41,6 +46,6 @@ export function finalizeAuthResponse({
   }
 
   const responseMessage = formatAuthResponse({ request: authRequest, response: authResponse });
-  void chrome.tabs.sendMessage(tabId, responseMessage);
+  void sendMessageToOriginatingFrame({ documentId, tabId }, responseMessage);
   closeWindow();
 }

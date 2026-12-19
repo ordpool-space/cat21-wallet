@@ -32,11 +32,13 @@ interface MempoolWsBitcoinVout {
   value: number;
 }
 
+/** @knipignore -- HACK Cat21: read only by the Leather price path commented out in bitcoin-transaction-monitor.ts; kept for the upstream sync. */
 export interface MempoolWsBtcPrice {
   time: number;
   USD: number;
 }
 
+/** @knipignore -- HACK Cat21: read only by the Leather price path commented out in bitcoin-transaction-monitor.ts; kept for the upstream sync. */
 export function readMempooWsBtcPriceUsd(mempoolWsPrice: MempoolWsBtcPrice) {
   return mempoolWsPrice.USD;
 }

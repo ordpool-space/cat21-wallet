@@ -13,18 +13,25 @@ import { closeWindow } from '@shared/utils';
 import { SignPsbtArgs } from '@app/common/psbt/requests';
 import { ButtonRow, Card } from '@app/components/layout';
 import { PopupHeader } from '@app/features/container/headers/popup.header';
+// HACK -- Cat21: names what each signed input carries, from the coin scan.
+import {
+  PsbtSignedInputsContent,
+  inputsTheWalletNames,
+} from '@app/features/plain-send-coins/psbt-signed-inputs-content';
 import { useBreakOnNonCompliantEntity } from '@app/query/common/compliance-checker/compliance-checker.query';
 import { useOnOriginTabClose } from '@app/routes/hooks/use-on-tab-closed';
 import { useCurrentAccountNativeSegwitIndexZeroPayer } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
 import { useCurrentAccountTaprootIndexZeroPayer } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
 
 import * as Psbt from './components';
+import { useDescriptorPsbtDetails } from './hooks/use-descriptor-psbt-details';
 import { usePsbtDetails } from './hooks/use-psbt-details';
 import { usePsbtSigner } from './hooks/use-psbt-signer';
 import { PsbtSignerContext, PsbtSignerProvider } from './psbt-signer.context';
 
 interface PsbtSignerProps {
   banner?: ReactNode;
+  descriptor?: string;
   indexesToSign?: number[];
   isBroadcasting?: boolean;
   name?: string;
@@ -32,10 +39,21 @@ interface PsbtSignerProps {
   onCancel(): void;
   onSignPsbt({ addressNativeSegwitTotal, addressTaprootTotal, fee, inputs }: SignPsbtArgs): void;
   psbtHex: string;
+  willBroadcast?: boolean;
 }
 export function PsbtSigner(props: PsbtSignerProps) {
-  const { banner, indexesToSign, isBroadcasting, name, origin, onCancel, onSignPsbt, psbtHex } =
-    props;
+  const {
+    banner,
+    descriptor,
+    indexesToSign,
+    isBroadcasting,
+    name,
+    origin,
+    onCancel,
+    onSignPsbt,
+    psbtHex,
+    willBroadcast,
+  } = props;
   const navigate = useNavigate();
   const { address: addressNativeSegwit } = useCurrentAccountNativeSegwitIndexZeroPayer();
   const { address: addressTaproot } = useCurrentAccountTaprootIndexZeroPayer();
@@ -72,6 +90,8 @@ export function PsbtSigner(props: PsbtSignerProps) {
     outputs: psbtTxOutputs,
   });
 
+  const descriptorDetails = useDescriptorPsbtDetails(psbtHex, descriptor ?? '');
+
   useBreakOnNonCompliantEntity(psbtOutputs.map(output => output.address ?? ''));
 
   const psbtSignerContext: PsbtSignerContext = {
@@ -101,12 +121,20 @@ export function PsbtSigner(props: PsbtSignerProps) {
         footerBorder
         footer={
           <ButtonRow flexDirection="row">
-            <Button flexGrow={1} onClick={onCancel} variant="outline">
+            {/* HACK -- Cat21: stable testids so the ordpool regtest specs target
+                the signPsbt Deny/Confirm buttons by id, not a role+name regex. */}
+            <Button
+              flexGrow={1}
+              onClick={onCancel}
+              variant="outline"
+              data-testid="sign-psbt-deny-button"
+            >
               Cancel
             </Button>
             <Button
               flexGrow={1}
               aria-busy={isBroadcasting}
+              data-testid="sign-psbt-confirm-button"
               onClick={() =>
                 onSignPsbt({
                   addressNativeSegwitTotal,
@@ -123,9 +151,27 @@ export function PsbtSigner(props: PsbtSignerProps) {
       >
         <Psbt.PsbtRequestHeader name={name} origin={origin} />
         <Psbt.PsbtRequestDetailsLayout>
-          {isPsbtMutable ? <Psbt.PsbtRequestSighashWarningLabel origin={origin} /> : null}
+          {isPsbtMutable || descriptorDetails?.hasDisallowedSighash ? (
+            <Psbt.PsbtRequestSighashWarningLabel origin={origin} />
+          ) : null}
           <Psbt.PsbtRequestDetailsHeader />
-          <Psbt.PsbtInputsOutputsTotals />
+          {descriptor ? (
+            <Psbt.PsbtDescriptorPolicy
+              descriptor={descriptor}
+              details={descriptorDetails}
+              willBroadcast={willBroadcast}
+            />
+          ) : (
+            <Psbt.PsbtInputsOutputsTotals />
+          )}
+          {/* HACK -- Cat21: what each input the wallet signs carries, always
+              shown, with or without broadcast; it names and does not block. */}
+          <PsbtSignedInputsContent
+            inputs={inputsTheWalletNames(psbtInputs, {
+              signedInputIndexes: descriptorDetails?.signedInputIndexes ?? [],
+              ownAddresses: [addressNativeSegwit, addressTaproot],
+            })}
+          />
           <Psbt.PsbtInputsAndOutputs />
           {psbtRaw ? <Psbt.PsbtRequestRaw psbt={psbtRaw} /> : null}
           <Psbt.PsbtRequestFee fee={fee} />

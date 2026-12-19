@@ -9,7 +9,10 @@ import { StacksFeesLoader } from './stacks-fees-loader';
 
 interface StacksFeeEditorProviderProps extends HasChildren {
   availableBalance: Money;
+  /* HACK -- Cat21: null when no price is known. Upstream:
   marketData: MarketData;
+  */
+  marketData: MarketData | null;
   onGoBack(): void;
   unsignedTx: StacksTransactionWire;
 }

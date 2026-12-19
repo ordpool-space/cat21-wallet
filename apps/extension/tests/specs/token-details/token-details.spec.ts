@@ -69,7 +69,9 @@ test.describe('Token details', () => {
         await expect(
           page.getByTestId(TokenDetailsSelectors.TokenDetailsReceiveButton)
         ).toBeVisible();
-        await expect(page.getByTestId(TokenDetailsSelectors.TokenDetailsSwapButton)).toBeVisible();
+        // HACK -- Cat21: the wallet has no swap. Upstream:
+        // await expect(page.getByTestId(TokenDetailsSelectors.TokenDetailsSwapButton)).toBeVisible();
+        await expect(page.getByTestId(TokenDetailsSelectors.TokenDetailsSwapButton)).toHaveCount(0);
       });
 
       test('that back button returns to home', async ({ homePage, page }) => {

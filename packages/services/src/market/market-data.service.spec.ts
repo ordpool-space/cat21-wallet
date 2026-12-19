@@ -1,12 +1,30 @@
 import { btcAsset, stxAsset } from '@leather.io/constants';
-import { RuneAsset, Sip10Asset } from '@leather.io/models';
+import { Sip10Asset } from '@leather.io/models';
 import { initBigNumber } from '@leather.io/utils';
 
 import type { FungibleAssetService } from '../assets/fungible-asset.service';
-import { BestInSlotApiClient } from '../infrastructure/api/best-in-slot/best-in-slot-api.client';
 import { LeatherApiClient } from '../infrastructure/api/leather/leather-api.client';
+import { resetOrdpoolPricesCache } from '../infrastructure/api/ordpool/ordpool-prices';
 import { SettingsService } from '../infrastructure/settings/settings.service';
 import { MarketDataService } from './market-data.service';
+
+/* HACK -- Cat21: the BTC price comes from ordpool's API (ordpool-prices.ts),
+   answered here with a real response captured 2026-11-28T15:38:39Z with curl;
+   STX keeps Leather's price map. */
+const CAPTURED_ORDPOOL_PRICES =
+  '{"time":1795878000,"USD":59273,"EUR":54255,"GBP":45345,"CAD":84461,"CHF":49623,"AUD":89221,"JPY":9461860}';
+
+beforeEach(() => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(() => Promise.resolve(new Response(CAPTURED_ORDPOOL_PRICES, { status: 200 })))
+  );
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  resetOrdpoolPricesCache();
+});
 
 describe(MarketDataService.name, () => {
   const mockSettingsService = {
@@ -27,11 +45,6 @@ describe(MarketDataService.name, () => {
         price: 0.04,
       },
     }),
-    fetchRunePriceMap: vi.fn().mockReturnValue({
-      SOMERUNE: {
-        price: 0.001,
-      },
-    }),
     fetchUsdExchangeRates: vi.fn().mockReturnValue({
       rates: {
         EUR: 0.8,
@@ -40,10 +53,6 @@ describe(MarketDataService.name, () => {
     }),
   } as unknown as LeatherApiClient;
 
-  const mockBestInSlotApiClient = {
-    getMarketData: vi.fn(),
-  } as unknown as BestInSlotApiClient;
-
   const mockFungibleAssetService = {
     getAsset: vi.fn().mockReturnValue(stxAsset),
   } as unknown as FungibleAssetService;
@@ -51,7 +60,6 @@ describe(MarketDataService.name, () => {
   const marketDataService = new MarketDataService(
     mockSettingsService,
     mockLeatherApiClient,
-    mockBestInSlotApiClient,
     mockFungibleAssetService
   );
 
@@ -67,7 +75,10 @@ describe(MarketDataService.name, () => {
 
       expect(btcMarketData.pair.base).toEqual('BTC');
       expect(btcMarketData.pair.quote).toEqual('USD');
+      /* HACK -- Cat21: ordpool's 59 273 USD, in cents. Upstream:
       expect(btcMarketData.price.amount).toEqual(initBigNumber(10000000));
+      */
+      expect(btcMarketData.price.amount).toEqual(initBigNumber(5927300));
       expect(btcMarketData.price.symbol).toEqual('USD');
     });
 
@@ -82,19 +93,6 @@ describe(MarketDataService.name, () => {
       expect(sip10MarketData.pair.quote).toEqual('USD');
       expect(sip10MarketData.price.amount).toEqual(initBigNumber(4));
       expect(sip10MarketData.price.symbol).toEqual('USD');
-    });
-
-    it('should return rune asset market data in USD', async () => {
-      const runeMarketData = await marketDataService.getMarketDataUsd({
-        protocol: 'rune',
-        runeName: 'SOMERUNE',
-        symbol: 'SOMERUNE',
-      } as RuneAsset);
-
-      expect(runeMarketData.pair.base).toEqual('SOMERUNE');
-      expect(runeMarketData.pair.quote).toEqual('USD');
-      expect(runeMarketData.price.amount).toEqual(initBigNumber(0.1));
-      expect(runeMarketData.price.symbol).toEqual('USD');
     });
   });
 
@@ -123,19 +121,6 @@ describe(MarketDataService.name, () => {
       expect(sip10MarketData.price.amount).toEqual(initBigNumber(3.2));
       expect(sip10MarketData.price.symbol).toEqual('EUR');
     });
-
-    it('should return rune asset market data in the users quote currency', async () => {
-      const runeMarketData = await marketDataService.getMarketData({
-        protocol: 'rune',
-        runeName: 'SOMERUNE',
-        symbol: 'SOMERUNE',
-      } as RuneAsset);
-
-      expect(runeMarketData.pair.base).toEqual('SOMERUNE');
-      expect(runeMarketData.pair.quote).toEqual('EUR');
-      expect(runeMarketData.price.amount).toEqual(initBigNumber(0.08));
-      expect(runeMarketData.price.symbol).toEqual('EUR');
-    });
   });
 
   describe(MarketDataService.prototype.getUsdExchangeRate.name, () => {
@@ -155,7 +140,10 @@ describe(MarketDataService.name, () => {
       const btcUsdExchangeRate = await marketDataService.getUsdExchangeRate('BTC');
       expect(btcUsdExchangeRate.pair.base).toEqual('BTC');
       expect(btcUsdExchangeRate.pair.quote).toEqual('USD');
+      /* HACK -- Cat21: ordpool's 59 273 USD, in cents. Upstream:
       expect(btcUsdExchangeRate.price.amount).toEqual(initBigNumber(10000000));
+      */
+      expect(btcUsdExchangeRate.price.amount).toEqual(initBigNumber(5927300));
       expect(btcUsdExchangeRate.price.symbol).toEqual('USD');
 
       const usdUsdExchangeRate = await marketDataService.getUsdExchangeRate('USD');

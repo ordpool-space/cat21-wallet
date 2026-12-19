@@ -5,6 +5,8 @@ import { Flex, FlexProps, HStack, styled } from 'leather-styles/jsx';
 
 import { ExternalLinkIcon, Link } from '@leather.io/ui';
 
+import { stacksSwitchedOff } from '@shared/stacks-switched-off';
+
 import { openInNewTab } from '@app/common/utils/open-in-new-tab';
 
 const supportUrl =
@@ -50,14 +52,18 @@ export function GenericErrorLayout(props: GenericErrorProps) {
           width="100%"
         >
           {helpTextList}
-          <styled.li mt="space.04" textAlign="left">
-            <HStack alignItems="center">
-              <styled.span textStyle="label.02">Reach out to our support team</styled.span>
-              <styled.button onClick={() => openInNewTab(supportUrl)} type="button">
-                <ExternalLinkIcon />
-              </styled.button>
-            </HStack>
-          </styled.li>
+          {/* HACK -- Cat21: Stacks off in cat21-wallet. The support link opens
+              Hiro's Stacks-wallet FAQ, so it is not shown. */}
+          {!stacksSwitchedOff && (
+            <styled.li mt="space.04" textAlign="left">
+              <HStack alignItems="center">
+                <styled.span textStyle="label.02">Reach out to our support team</styled.span>
+                <styled.button onClick={() => openInNewTab(supportUrl)} type="button">
+                  <ExternalLinkIcon />
+                </styled.button>
+              </HStack>
+            </styled.li>
+          )}
         </styled.ul>
       )}
       <Link fontSize="14px" mt="space.05" onClick={onClose}>

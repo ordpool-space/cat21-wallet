@@ -11,7 +11,10 @@ export default defineConfig({
 
   forbidOnly: !!process.env.CI,
 
-  retries: process.env.CI ? 2 : 0,
+  /* HACK -- Cat21: no retries, in CI either. A test that passes only on a
+     retry hides a defect; a red attempt is reported as red.
+  retries: process.env.CI ? 2 : 0, */
+  retries: 0,
 
   workers: process.env.CI ? 1 : undefined,
 
@@ -22,7 +25,10 @@ export default defineConfig({
 
   use: {
     baseURL: 'http://localhost:4173',
-    trace: 'on-first-retry',
+    /* HACK -- Cat21: with no retries, a trace kept on failure is the trace of
+       the one attempt there is.
+    trace: 'on-first-retry', */
+    trace: 'retain-on-failure',
   },
 
   projects: [

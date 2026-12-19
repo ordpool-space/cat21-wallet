@@ -20,6 +20,9 @@ import {
 } from '@shared/message-types';
 import { RouteUrls } from '@shared/route-urls';
 
+// HACK -- Cat21: the notice on pages that talk to real Leather.
+import { installLeatherNotice } from './leather-notice';
+
 let backgroundPort: any;
 
 // Connection to background script - fires onConnect event in background script
@@ -124,3 +127,8 @@ function addLeatherToPage() {
 
 // Don't block thread to add Leather to page
 requestAnimationFrame(() => addLeatherToPage());
+
+/* HACK -- Cat21: a page asking real Leather gets a notice that the CAT-21
+   wallet gives way to it (`leather-notice.ts`). The top frame only: the
+   content script runs in every frame, the notice belongs to the page. */
+if (window.top === window) installLeatherNotice(document, chrome.storage.local);

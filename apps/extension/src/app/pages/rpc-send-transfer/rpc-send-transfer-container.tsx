@@ -1,10 +1,29 @@
 import { Outlet, useNavigate } from 'react-router';
 
-import { RouteUrls } from '@shared/route-urls';
+// HACK -- Cat21: the spendable coins' total as money.
+import { createMoney } from '@leather.io/utils';
 
+import { RouteUrls } from '@shared/route-urls';
+// HACK -- Cat21: "Reject" answers the site the way closing the window does.
+import { closeWindow } from '@shared/utils';
+
+/* HACK -- Cat21: the three-state balance; the request waits for a known one. Upstream:
+import { useCurrentBtcBalanceWithFallback } from '@app/query/bitcoin/balance/btc-balance.hooks';
+*/
+import { BtcBalanceNotKnown } from '@app/components/balance/btc-balance-not-known';
 import { BitcoinUtxosLoader } from '@app/components/loaders/bitcoin-utxos-loader';
 import { BitcoinFeeEditorProvider } from '@app/features/fee-editor/bitcoin/bitcoin-fee-editor.provider';
-import { useCurrentBtcBalanceWithFallback } from '@app/query/bitcoin/balance/btc-balance.hooks';
+// HACK -- Cat21: the plain send's coins, held until they are settled and cover the send.
+import { PlainSendHeld } from '@app/features/plain-send-coins/plain-send-coins-notice';
+import { spendableSats } from '@app/features/plain-send-coins/plain-send-coins.model';
+import {
+  coversEveryOption,
+  usePlainSendFeeQuotes,
+} from '@app/features/plain-send-coins/plain-send-fees';
+import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
+import { useCurrentBtcBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
+// HACK -- Cat21: the coin set the screen also waits on.
+import { useCurrentUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
 import { useAccountRequest } from '@app/services/accounts/use-account-request';
 
@@ -14,19 +33,66 @@ import { useRpcSendTransfer } from './use-rpc-send-transfer';
 export function RpcSendTransferContainer() {
   const sendTransferState = useRpcSendTransfer();
   const btcMarketData = useCryptoCurrencyMarketDataMeanAverage('BTC');
+  /* HACK -- Cat21: Upstream:
   const { isLoading: isLoadingBalance, btc: btcBalance } = useCurrentBtcBalanceWithFallback();
+  */
+  const balance = useCurrentBtcBalance();
+  // HACK -- Cat21: the coin set, known or not; see the gate below.
+  const { coinState } = useCurrentUtxos();
   const account = useAccountRequest();
 
   const navigate = useNavigate();
 
   const { recipients } = sendTransferState;
+  /* HACK -- Cat21: the coins the request may spend, and whether they cover it
+     at every offered fee rate. */
+  const sendCoins = usePlainSendCoins();
+  const { quotes, error: pricingError } = usePlainSendFeeQuotes({
+    recipients,
+    utxos: sendCoins.spendable,
+    isSendingMax: false,
+    enabled: balance.state === 'known' && coinState.state === 'known',
+  });
+
+  /* HACK -- Cat21: a site's send request is shown only against a known
+     balance and coin set, which set the send limit and the coins it pays
+     from; until then the window says why it waits, and the user can reject
+     the request. */
+  if (balance.state !== 'known')
+    return <BtcBalanceNotKnown balance={balance} subject="balance" onReject={closeWindow} />;
+  if (coinState.state !== 'known')
+    return <BtcBalanceNotKnown balance={coinState} subject="coins" onReject={closeWindow} />;
+  /* HACK -- Cat21: the request waits while the coins are checked, and says the
+     coins fall short, naming the coins it keeps out, when the spendable ones do
+     not cover it. */
+  if (sendCoins.status !== 'ready')
+    return <PlainSendHeld coins={sendCoins} hold={{ kind: 'coins' }} onReject={closeWindow} />;
+  if (pricingError != null)
+    return (
+      <PlainSendHeld
+        coins={sendCoins}
+        hold={{ kind: 'invalid', reason: pricingError }}
+        onReject={closeWindow}
+      />
+    );
+  if (quotes != null && !coversEveryOption(quotes))
+    return <PlainSendHeld coins={sendCoins} hold={{ kind: 'shortfall' }} onReject={closeWindow} />;
+  /* HACK -- Cat21: what the request can pay from is the spendable coins'
+     total, not the balance, which counts the coins it keeps out. Upstream:
+  const btcBalance = balance.btc;
+  */
+  const spendableBalance = createMoney(spendableSats(sendCoins), 'BTC');
+  const isLoadingBalance = false;
 
   return (
     <BitcoinUtxosLoader>
       {utxos => (
         <BitcoinFeeEditorProvider
           account={account}
+          /* HACK -- Cat21: Upstream:
           availableBalance={btcBalance.availableBalance}
+          */
+          availableBalance={spendableBalance}
           isSendingMax={false}
           marketData={btcMarketData}
           onGoBack={() => navigate(RouteUrls.RpcSendTransfer)}

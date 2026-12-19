@@ -4,6 +4,7 @@ import { HomePageSelectors } from '@tests/selectors/home.selectors';
 import { Flex } from 'leather-styles/jsx';
 
 import { RouteUrls } from '@shared/route-urls';
+import { stacksSwitchedOff } from '@shared/stacks-switched-off';
 
 import { whenPageMode } from '@app/common/utils';
 import { ActivityList } from '@app/features/activity-list/activity-list';
@@ -60,7 +61,10 @@ export function Home({ isBackground }: HomeProps) {
       <Flex px={['space.05', 0]} pb="space.05" gap="space.05" direction="column">
         <AccountCard />
         <AccountActions />
-        <PromoBanner />
+        {/* HACK -- Cat21: Stacks off in cat21-wallet. The promo cards advertise
+            Leather's products (the USDCx bridge on Stacks, Stacking, sBTC, the
+            Leather mobile app), none of which is part of this wallet. */}
+        {!stacksSwitchedOff && <PromoBanner />}
       </Flex>
       {whenPageMode({ full: <FeedbackButton />, popup: null })}
       <HomeTabs>

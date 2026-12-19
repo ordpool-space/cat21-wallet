@@ -13,7 +13,10 @@ interface SelectedFeeItemProps {
   feeType: FeeType;
   isLoading: boolean;
   isSponsored: boolean;
+  /* HACK -- Cat21: null when no price is known. Upstream:
   marketData: MarketData;
+  */
+  marketData: MarketData | null;
   onEditFee(): void;
   selectedFee: Fee | null;
 }

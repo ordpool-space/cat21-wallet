@@ -6,6 +6,17 @@ import {
 
 describe('`sendTransfer` method', () => {
   describe('schema validation', () => {
+    // HACK -- Cat21: an account index is a position in the wallet, never below 0.
+    test('that it refuses a negative account', () => {
+      const params = {
+        network: 'mainnet',
+        account: -1,
+        recipients: [{ address: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq', amount: '10000' }],
+      };
+
+      expect(rpcSendTransferParamsSchema.safeParse(params).success).toEqual(false);
+    });
+
     test('that it validates single recipient sends', () => {
       const params = {
         network: 'mainnet',

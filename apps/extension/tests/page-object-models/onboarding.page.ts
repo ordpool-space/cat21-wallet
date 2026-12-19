@@ -65,7 +65,9 @@ export function getTestSoftwareAccountDefaultWalletState() {
       dismissedMessages: [],
       dismissedPromoIndexes: [],
       discardedInscriptions: [],
-      isNotificationsEnabled: true,
+      // HACK -- Cat21: off, as the fixture starts every test (fixtures.ts). Upstream:
+      // isNotificationsEnabled: true,
+      isNotificationsEnabled: false,
     },
     manageTokens: { entities: {}, ids: [] },
     _persist: { version: 3, rehydrated: true },
@@ -302,6 +304,9 @@ export class OnboardingPage {
   }
 
   async signUpNewUser() {
+    // HACK -- Cat21: notifications stay off across the new wallet's reset, as
+    // the fixture starts every test (fixtures.ts).
+    await this.page.evaluate(() => window.debug.keepNotificationsOff());
     await this.page.getByTestId(OnboardingSelectors.SignUpBtn).click();
     await this.page.waitForURL('**' + RouteUrls.BackUpSecretKey);
     await this.page.getByTestId(OnboardingSelectors.BackUpSecretKeyBtn).click();
@@ -315,6 +320,9 @@ export class OnboardingPage {
    * Use this to test the onboarding flow by going through step-by-step
    */
   async signInExistingUser(secretKey = TEST_ACCOUNT_SECRET_KEY) {
+    // HACK -- Cat21: notifications stay off across the sign-in's wallet reset,
+    // as the fixture starts every test (fixtures.ts).
+    await this.page.evaluate(() => window.debug.keepNotificationsOff());
     await this.initiateSignIn();
     await this.enterMnemonicKey(secretKey);
     await this.page.getByTestId(OnboardingSelectors.SignInBtn).click();

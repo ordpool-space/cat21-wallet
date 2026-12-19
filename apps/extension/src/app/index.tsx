@@ -1,3 +1,8 @@
+/* HACK -- Cat21: Stacks off in cat21-wallet. First import, so the guard is in
+   place before any other module of the popup is evaluated: no request of the
+   popup reaches Hiro, BNS v2, Gamma or Sanity (see stacks-switched-off.ts). */
+import '@shared/install-stacks-switch-off';
+
 import { createRoot } from 'react-dom/client';
 
 import ecc from '@bitcoinerlab/secp256k1';

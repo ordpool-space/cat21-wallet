@@ -2,14 +2,39 @@ import { Outlet } from 'react-router';
 
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { Form, Formik } from 'formik';
+/* HACK -- Cat21: `Stack` holds the kept-out line above the CTA. Upstream:
 import { Box } from 'leather-styles/jsx';
+*/
+import { Box, Stack } from 'leather-styles/jsx';
 
+/* HACK -- Cat21: `BtcBalance` types the known balance the form opens on. Upstream:
 import type { CryptoCurrency } from '@leather.io/models';
+*/
+import type { BtcBalance, CryptoCurrency } from '@leather.io/models';
 import { BtcAvatarIcon, Button, Callout, Link } from '@leather.io/ui';
+// HACK -- Cat21: the spendable coins' total as money, for send max.
+import { createMoney } from '@leather.io/utils';
 
+/* HACK -- Cat21: the available amount comes from `plainSendAvailableText`. Upstream:
 import { formatCurrency } from '@app/common/currency-formatter';
+*/
+// HACK -- Cat21: the page in place of the form while the balance is not known.
+import { BtcBalanceNotKnown } from '@app/components/balance/btc-balance-not-known';
 import { AvailableBalance, ButtonRow, Card, Content, Page } from '@app/components/layout';
 import { PageHeader } from '@app/features/container/headers/page.header';
+// HACK -- Cat21: what the send keeps out, and the CTA held while coins are checked.
+import {
+  PlainSendCoinsNotice,
+  plainSendAvailableText,
+} from '@app/features/plain-send-coins/plain-send-coins-notice';
+import {
+  plainSendAvailableSats,
+  plainSendCta,
+} from '@app/features/plain-send-coins/plain-send-coins.model';
+// HACK -- Cat21: the three-state balance the form waits on.
+import { useCurrentBtcBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
+// HACK -- Cat21: the coin set the form also waits on.
+import { useCurrentUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
 import { useIsPrivateMode } from '@app/store/settings/settings.selectors';
 
@@ -24,7 +49,42 @@ import { useBtcSendForm } from './use-btc-send-form';
 
 const symbol: CryptoCurrency = 'BTC';
 
+/* HACK -- Cat21: the form opens only on a known balance and coin set, which
+   set its send limit and the coins it pays from; while either loads or could
+   not be read, the page says so in its place. */
 export function BtcSendForm() {
+  const balance = useCurrentBtcBalance();
+  const { coinState } = useCurrentUtxos();
+  if (balance.state !== 'known') return <BtcSendFormNotKnown balance={balance} subject="balance" />;
+  if (coinState.state !== 'known')
+    return <BtcSendFormNotKnown balance={coinState} subject="coins" />;
+  return <BtcSendFormWithBalance balance={balance.btc} />;
+}
+
+function BtcSendFormNotKnown({
+  balance,
+  subject,
+}: React.ComponentProps<typeof BtcBalanceNotKnown>) {
+  return (
+    <>
+      <PageHeader title="Send" />
+      <Content>
+        <Page>
+          <BtcBalanceNotKnown balance={balance} subject={subject} />
+        </Page>
+      </Content>
+    </>
+  );
+}
+
+interface BtcSendFormWithBalanceProps {
+  balance: BtcBalance;
+}
+/* HACK -- Cat21: the upstream form, on the known balance `BtcSendForm` hands
+   it. Upstream:
+export function BtcSendForm() {
+*/
+function BtcSendFormWithBalance({ balance: knownBalance }: BtcSendFormWithBalanceProps) {
   const routeState = useSendFormRouteState();
   const isPrivate = useIsPrivateMode();
   const marketData = useCryptoCurrencyMarketDataMeanAverage('BTC');
@@ -37,9 +97,20 @@ export function BtcSendForm() {
     isSendingMax,
     onFormStateChange,
     onSetIsSendingMax,
+    /* HACK -- Cat21: the plain send's coins. Upstream:
     utxos,
+    */
+    sendCoins,
     validationSchema,
+    /* HACK -- Cat21: Upstream:
   } = useBtcSendForm();
+  */
+  } = useBtcSendForm(knownBalance);
+  const cta = plainSendCta(sendCoins);
+  /* HACK -- Cat21: what the send can pay from (the spendable coins), shown and
+     used for send max in place of the account balance; send max waits while
+     that total is not known. */
+  const availableSats = plainSendAvailableSats(sendCoins);
 
   return (
     <>
@@ -64,6 +135,9 @@ export function BtcSendForm() {
                 <Form>
                   <Card
                     dataTestId={SendCryptoAssetSelectors.SendForm}
+                    /* HACK -- Cat21: the kept-out line sits above the CTA, so it
+                       is seen before the click; the CTA is held while the coins
+                       are checked. Upstream:
                     footer={
                       <ButtonRow>
                         <Button
@@ -79,16 +153,54 @@ export function BtcSendForm() {
                         />
                       </ButtonRow>
                     }
+                    */
+                    footer={
+                      <Stack gap="space.03" width="100%">
+                        <PlainSendCoinsNotice coins={sendCoins} />
+                        <ButtonRow>
+                          <Button
+                            aria-busy={props.isValidating}
+                            data-testid={SendCryptoAssetSelectors.PreviewSendTxBtn}
+                            disabled={cta.held}
+                            type="submit"
+                          >
+                            {cta.label ?? 'Continue'}
+                          </Button>
+                          {/* HACK -- Cat21: the spendable coins' total. Upstream:
+                          <AvailableBalance
+                            balance={formatCurrency(balance.availableBalance)}
+                          */}
+                          <AvailableBalance
+                            balance={plainSendAvailableText(sendCoins)}
+                            isPrivate={isPrivate}
+                          />
+                        </ButtonRow>
+                      </Stack>
+                    }
                   >
                     <AmountField
                       autoComplete="off"
                       balance={balance.availableBalance}
+                      /* HACK -- Cat21: send max over the spendable coins' total, and none
+                         while it is not known. Upstream:
                       bottomInputOverlay={
                         <BitcoinSendMaxButton
                           balance={balance.availableBalance}
                           isSendingMax={isSendingMax}
                           onSetIsSendingMax={onSetIsSendingMax}
                         />
+                      }
+                      */
+                      bottomInputOverlay={
+                        availableSats == null ? (
+                          <Box height="32px" />
+                        ) : (
+                          <BitcoinSendMaxButton
+                            balance={createMoney(availableSats, 'BTC')}
+                            isSendingMax={isSendingMax}
+                            onSetIsSendingMax={onSetIsSendingMax}
+                          />
+                        )
                       }
                       onSetIsSendingMax={onSetIsSendingMax}
                       isSendingMax={isSendingMax}
@@ -118,9 +230,15 @@ export function BtcSendForm() {
                   <Outlet />
 
                   {/* This is for testing purposes only, to make sure the form is ready to be submitted. */}
+                  {/* HACK -- Cat21: over the plain send's coins. Upstream:
                   {calcMaxSpend(
                     props.values.recipient,
                     utxos.available
+                  ).spendableBitcoin.toNumber() > 0 ? (
+                  */}
+                  {calcMaxSpend(
+                    props.values.recipient,
+                    sendCoins.spendable
                   ).spendableBitcoin.toNumber() > 0 ? (
                     <Box data-testid={SendCryptoAssetSelectors.SendPageReady}></Box>
                   ) : null}

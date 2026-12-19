@@ -19,13 +19,15 @@ import { selectCurrentAccount } from '@app/store/software-keys/software-key.sele
 
 import { useGetLegacyAuthBitcoinAddresses } from './use-legacy-auth-bitcoin-addresses';
 
+/* HACK -- Cat21: carries the requesting document's documentId (upstream 2fd3af365 carries the
+ * frameId) so the answer reaches only that document, not every frame of the tab. */
 export function useFinishAuthRequest() {
   const { decodedAuthRequest, authRequest } = useOnboardingState();
   const keyActions = useKeyActions();
   const { walletType } = useWalletType();
   const currentAccount = useSelector(selectCurrentAccount);
 
-  const { origin, tabId } = useAuthRequestParams();
+  const { documentId, origin, tabId } = useAuthRequestParams();
   const hasSecretKey = !!useActiveWalletSecretKey();
 
   // TODO: It would be good to separate out finishing auth by the wallet vs an app
@@ -68,6 +70,7 @@ export function useFinishAuthRequest() {
 
           finalizeAuthResponse({
             decodedAuthRequest,
+            documentId,
             authRequest,
             authResponse,
             requestingOrigin: origin,
@@ -81,6 +84,7 @@ export function useFinishAuthRequest() {
     [
       decodedAuthRequest,
       authRequest,
+      documentId,
       origin,
       tabId,
       walletType,

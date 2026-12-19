@@ -1,10 +1,17 @@
 import axios from 'axios';
 
 import { MEMPOOL_BASE_URL } from '@leather.io/constants';
-import { BitcoinTx } from '@leather.io/models';
+/* HACK -- Cat21: ORDPOOL_API_URL for the mainnet fee rates. */
+import { BitcoinTx, ORDPOOL_API_URL } from '@leather.io/models';
 
 import { UtxoResponseItem } from '../../types/utxo';
 import { getBitcoinRatelimiter } from '../bitcoin-rate-limiter';
+
+/* HACK -- Cat21: the part of esplora's `/address/<a>` answer the restore lookup reads. */
+interface EsploraAddressStats {
+  chain_stats?: { tx_count?: number };
+  mempool_stats?: { tx_count?: number };
+}
 
 function AddressApi(basePath: string) {
   const rateLimiter = getBitcoinRatelimiter(basePath);
@@ -15,6 +22,24 @@ function AddressApi(basePath: string) {
         { signal, throwOnTimeout: true }
       );
       return resp.data;
+    },
+    /* HACK -- Cat21: an address's transaction count, confirmed plus mempool,
+       from the esplora `/address/<a>` stats. The wallet's restore lookup
+       counts an account as used when either of its addresses has any history
+       (BIP44's gap rule), so an account whose coins have moved on is found. A
+       response without both counts throws rather than answer "no history": a
+       guessed zero would end the account search there without a word. */
+    async getAddressTransactionCount(address: string, signal?: AbortSignal): Promise<number> {
+      const resp = await rateLimiter.add(
+        () => axios.get<EsploraAddressStats>(`${basePath}/address/${address}`, { signal }),
+        { signal, priority: 1, throwOnTimeout: true }
+      );
+      const confirmed = resp.data?.chain_stats?.tx_count;
+      const pending = resp.data?.mempool_stats?.tx_count;
+      if (typeof confirmed !== 'number' || typeof pending !== 'number') {
+        throw new Error(`No transaction counts in ${basePath}/address/${address}`);
+      }
+      return confirmed + pending;
     },
     async getUtxosByAddress(address: string, signal?: AbortSignal): Promise<UtxoResponseItem[]> {
       const resp = await rateLimiter.add(
@@ -74,11 +99,22 @@ function FeeEstimatesApi() {
     async getFeeEstimatesFromMempoolSpaceApi(
       network: 'main' | 'test3' | 'test4'
     ): Promise<FeeResult> {
+      /* HACK -- Cat21: precise rates keep the fraction of every tier;
+         `/fees/recommended` rounds each up to a whole sat/vB. Mainnet asks
+         ordpool's API, the source ordpool.space reads; ordpool serves mainnet
+         only, so the test networks ask mempool. Upstream:
       const networkApi = {
         main: `${MEMPOOL_BASE_URL}/api/v1/fees/recommended`,
         test3: `${MEMPOOL_BASE_URL}/testnet/api/v1/fees/recommended`,
         test4: `${MEMPOOL_BASE_URL}/testnet4/api/v1/fees/recommended`,
         signet: `${MEMPOOL_BASE_URL}/signet/api/v1/fees/recommended`,
+      }[network];
+      */
+      const networkApi = {
+        main: `${ORDPOOL_API_URL}/api/v1/fees/precise`,
+        test3: `${MEMPOOL_BASE_URL}/testnet/api/v1/fees/precise`,
+        test4: `${MEMPOOL_BASE_URL}/testnet4/api/v1/fees/precise`,
+        signet: `${MEMPOOL_BASE_URL}/signet/api/v1/fees/precise`,
       }[network];
       const resp = await axios.get<FeeEstimateMempoolSpaceApiResponse>(networkApi);
       const { fastestFee, halfHourFee, hourFee } = resp.data;
@@ -112,7 +148,7 @@ function TransactionsApi(basePath: string) {
         method: 'POST',
         body: tx,
         headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
+          'Content-Type': 'text/plain',
         },
       });
     },

@@ -1,0 +1,70 @@
+import { useQuery } from '@tanstack/react-query';
+
+import {
+  type CatUnitState,
+  type TradeNames,
+  readCatUnit,
+  readConfirmableCatUnit,
+} from '@app/features/cat21-confirmation/cat21-cat-unit.model';
+import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
+
+import { catUnitOutpoint } from './cat-unit-outpoint';
+import type { DeclaredCat21Intent } from './declared-cat21-intent';
+
+/**
+ * What sits on the cat UTXO the dialog's action moves, read before Approve
+ * (`readCatUnit`): the assets that move with the cat, or the SDK's refusal.
+ * A bid is checked under ord's offer rule against `tradeNames`
+ * (`tradeNamesFor`), a transfer under the transfer rule.
+ */
+export function useCat21CatUnit(
+  declared: DeclaredCat21Intent | null,
+  deps: Cat21RpcDeps,
+  /**
+   * Whether the cat-metadata query behind `deps.resolveCatUtxo` is still
+   * loading: until it lands a transfer or buy cannot name its cat UTXO.
+   */
+  catLoading: boolean,
+  /** The names a bid's coin is checked against; null for a transfer. */
+  tradeNames: TradeNames | null,
+  /**
+   * Whether a person may confirm what leaves with the coin (a transfer or
+   * the seller's accept in the popup's own dialog): the coin is then read
+   * under the SDK's confirmable rule (`readConfirmableCatUnit`).
+   */
+  confirmable: boolean
+): CatUnitState {
+  const waitsForCat =
+    catLoading && (declared?.kind === 'transfer' || declared?.kind === 'place_bid');
+  const outpoint = waitsForCat ? null : catUnitOutpoint(declared, deps);
+  const query = useQuery({
+    queryKey: [
+      'cat21-cat-unit',
+      outpoint,
+      deps.catUtxoContent,
+      tradeNames,
+      confirmable,
+      declared?.kind,
+    ],
+    enabled: outpoint != null,
+    // Read fresh for every dialog: a coin's content can change between two
+    // dialogs, and Approve must never stand on an earlier read.
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    queryFn: () => {
+      if (outpoint == null) return Promise.resolve<CatUnitState>({ status: 'not-applicable' });
+      if (confirmable && declared?.kind === 'transfer') {
+        return readConfirmableCatUnit(deps.catUtxoContent, outpoint, null);
+      }
+      if (confirmable && declared?.kind === 'accept_bid' && tradeNames?.source === 'request') {
+        return readConfirmableCatUnit(deps.catUtxoContent, outpoint, tradeNames.names);
+      }
+      return readCatUnit(deps.catUtxoContent, outpoint, tradeNames ?? undefined);
+    },
+  });
+
+  if (waitsForCat && declared?.intent.mode !== 'autonomous') return { status: 'loading' };
+  if (outpoint == null) return { status: 'not-applicable' };
+  // Until the read is in, Approve waits (`catUnitHoldsApprove`).
+  return query.data ?? { status: 'loading' };
+}
