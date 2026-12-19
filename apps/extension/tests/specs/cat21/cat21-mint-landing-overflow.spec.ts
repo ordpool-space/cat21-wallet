@@ -150,16 +150,25 @@ test.describe('CAT-21 mint confirm dialog at the popup width', () => {
     expect(widths.viewport).toBe(POPUP_WIDTH);
     expect(widths.document).toBeLessThanOrEqual(widths.viewport);
     expect(widths.body).toBeLessThanOrEqual(widths.viewport);
-    // Each statement and the sentence above them wrap inside their own box:
-    // no text runs past its element, the full id and address included.
+    // Each statement and the sentence above them wrap inside their own box
+    // and inside the popup: no text runs past its element, and no element
+    // runs past the popup's edge, even where an ancestor clips it, the full id
+    // and address included.
     for (const testId of ['cat21-asset-consent-statement', 'cat21-mint-landing-message']) {
-      const boxes = await page
-        .getByTestId(testId)
-        .evaluateAll(nodes =>
-          nodes.map(node => ({ scroll: node.scrollWidth, client: node.clientWidth }))
-        );
+      const boxes = await page.getByTestId(testId).evaluateAll(nodes =>
+        nodes.map(node => ({
+          scroll: node.scrollWidth,
+          client: node.clientWidth,
+          left: node.getBoundingClientRect().left,
+          right: node.getBoundingClientRect().right,
+        }))
+      );
       expect(boxes.length, testId).toBeGreaterThan(0);
-      for (const box of boxes) expect(box.scroll, testId).toBeLessThanOrEqual(box.client);
+      for (const box of boxes) {
+        expect(box.scroll, testId).toBeLessThanOrEqual(box.client);
+        expect(box.left, testId).toBeGreaterThanOrEqual(0);
+        expect(box.right, testId).toBeLessThanOrEqual(POPUP_WIDTH);
+      }
     }
   });
 });
