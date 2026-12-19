@@ -285,9 +285,28 @@ jobs:
           # cat-touching dialogs) under test-results so they upload as artifacts
           # for review. Relative to this step's working-directory (apps/extension).
           CAT21_UX_CAPTURE_DIR: test-results/ux-capture
+          # A Chrome net log per browser context (netLogArgs in
+          # tests/fixtures/fixtures.ts), read by check-net-log below.
+          ORDPOOL_E2E_NET_LOG_DIR: net-log
         run: |
           xvfb-run --auto-servernum --server-args='-screen 0 1280x900x24' \
             pnpm exec playwright test --config playwright.config.chain.ts
+
+      # Every host the lane tried must be in the versioned hosts file; a
+      # request that left the machine fails too (the SDK's check-net-log.mjs).
+      - name: check-net-log
+        if: always()
+        working-directory: apps/extension
+        run: node node_modules/ordpool-sdk/scripts/check-net-log.mjs net-log --allow tests/net-log-allowed-hosts.txt
+
+      - name: upload-net-log
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cat21-chain-e2e-net-log-${{ github.run_id }}
+          path: apps/extension/net-log
+          retention-days: 14
+          if-no-files-found: warn
 
       - name: upload-playwright-artifacts
         if: always()

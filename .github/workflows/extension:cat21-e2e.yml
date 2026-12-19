@@ -92,6 +92,25 @@ jobs:
       # unset here, so the fixture uses the bundled browser + --use-gl=egl.
       - name: run-cat21-caps-e2e
         run: xvfb-run pnpm playwright test tests/specs/cat21 --workers=1
+        env:
+          # A Chrome net log per browser context (netLogArgs in
+          # tests/fixtures/fixtures.ts), read by check-net-log below.
+          ORDPOOL_E2E_NET_LOG_DIR: net-log
+
+      # Every host the lane tried must be in the versioned hosts file; a
+      # request that left the machine fails too (the SDK's check-net-log.mjs).
+      - name: check-net-log
+        if: always()
+        run: node node_modules/ordpool-sdk/scripts/check-net-log.mjs net-log --allow tests/net-log-allowed-hosts.txt
+
+      - name: upload-net-log
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: cat21-e2e-net-log
+          path: apps/extension/net-log
+          retention-days: 7
+          if-no-files-found: warn
 
       - name: upload-report-on-failure
         if: failure()

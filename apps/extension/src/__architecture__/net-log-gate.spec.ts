@@ -1,13 +1,129 @@
-import { describe, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
 
 /**
  * The e2e lanes write a Chrome net log per browser context and the SDK's
  * check-net-log.mjs fails the run on any host outside the versioned list
  * (tests/net-log-allowed-hosts.txt).
  */
+const EXTENSION = path.resolve(__dirname, '../..');
+const REPO = path.resolve(EXTENSION, '../..');
+const HOSTS_FILE = path.join(EXTENSION, 'tests/net-log-allowed-hosts.txt');
+const CHECKER = path.join(EXTENSION, 'node_modules/ordpool-sdk/scripts/check-net-log.mjs');
+/**
+ * A net log the SDK cut from a CI run (Chromium 159): one request a route
+ * answered (api-signet.xverse.app) and one that failed in the browser
+ * (api-js.mixpanel.com). Neither host is the wallet's.
+ */
+const FOREIGN_LOG = path.join(
+  EXTENSION,
+  'node_modules/ordpool-sdk/e2e/playwright/net-log-fixtures/chromium-159-routed.json'
+);
+const FOREIGN_HOSTS = ['api-js.mixpanel.com', 'api-signet.xverse.app'];
+
+/** A fresh directory holding only the foreign net log. */
+function dirWithForeignLog(): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'cat21-net-log-'));
+  copyFileSync(FOREIGN_LOG, path.join(dir, 'foreign.json'));
+  return dir;
+}
+
+/** The checker as the workflows run it, without the run's own net-log setting. */
+function check(dir: string, hostsFile: string) {
+  const env = { ...process.env };
+  delete env.ORDPOOL_E2E_NET_LOG_DIR;
+  const run = spawnSync(process.execPath, [CHECKER, dir, '--allow', hostsFile], {
+    encoding: 'utf8',
+    env,
+  });
+  return {
+    status: run.status,
+    notAllowed: (run.stdout.match(/^ {2}NOT ALLOWED .*$/gmu) ?? []).map(line =>
+      line.replace(/^ {2}NOT ALLOWED /u, '')
+    ),
+  };
+}
+
+/** The value of `export const <name> = '<value>'` in the packages' sources, or null. */
+function definitionOf(name: string): string | null {
+  const pattern = new RegExp(`export const ${name} = '([^']*)'`, 'u');
+  for (const root of ['packages']) {
+    for (const entry of readdirSync(path.join(REPO, root), { recursive: true, encoding: 'utf8' })) {
+      if (!/\/src\/.*\.ts$/u.test(entry) || entry.includes('node_modules')) continue;
+      const found = pattern.exec(readFileSync(path.join(REPO, root, entry), 'utf8'));
+      if (found) return found[1];
+    }
+  }
+  return null;
+}
+
+/** The listed hosts and, per host, the comment lines above it. */
+function hostsWithComments(): { host: string; comment: string }[] {
+  const entries: { host: string; comment: string }[] = [];
+  let comment: string[] = [];
+  for (const line of readFileSync(HOSTS_FILE, 'utf8').split('\n')) {
+    const trimmed = line.trim();
+    if (trimmed === '') {
+      comment = [];
+    } else if (trimmed.startsWith('#')) {
+      comment.push(trimmed.replace(/^#\s*/u, ''));
+    } else {
+      entries.push({ host: trimmed, comment: comment.join(' ') });
+      comment = [];
+    }
+  }
+  return entries;
+}
+
 describe('the net-log gate of the e2e lanes', () => {
-  it.todo('a planted foreign host makes the checker fail against the versioned hosts file');
-  it.todo('the same log passes once every host it tried is listed');
-  it.todo('every listed host carries a comment that names why and its caller (file:line)');
-  it.todo('both e2e workflows set the net-log directory, upload it and run the checker with the hosts file');
+  it('a planted foreign host makes the checker fail against the versioned hosts file', () => {
+    expect(check(dirWithForeignLog(), HOSTS_FILE)).toEqual({
+      status: 1,
+      notAllowed: FOREIGN_HOSTS,
+    });
+  });
+
+  it('the same log passes once every host it tried is listed', () => {
+    const hostsFile = path.join(mkdtempSync(path.join(tmpdir(), 'cat21-hosts-')), 'hosts.txt');
+    writeFileSync(hostsFile, `${readFileSync(HOSTS_FILE, 'utf8')}\n${FOREIGN_HOSTS.join('\n')}\n`);
+    expect(check(dirWithForeignLog(), hostsFile)).toEqual({ status: 0, notAllowed: [] });
+  });
+
+  it('every listed host carries a comment that names why and its caller (file:line)', () => {
+    const entries = hostsWithComments();
+    expect(entries.map(entry => entry.host)).toEqual([
+      'api.ordpool.space',
+      'ord.cat21.space',
+      'ord.ordpool.space',
+      'staging.api.leather.io',
+    ]);
+    for (const { host, comment } of entries) {
+      // "# <why>: <CONSTANT>, <file>:<line>."
+      const named = /: ([A-Z][A-Z0-9_]+), ([\w./-]+\.ts):(\d+)\./u.exec(comment);
+      expect(named, host).not.toBeNull();
+      if (!named) continue;
+      const [, constant, file, lineNumber] = named;
+      // The caller uses the constant on that very line ...
+      const line = readFileSync(path.join(REPO, file), 'utf8').split('\n')[Number(lineNumber) - 1];
+      expect(line, `${host}: ${file}:${lineNumber}`).toContain(constant);
+      // ... and the constant is that host's base URL.
+      expect(definitionOf(constant), host).toBe(`https://${host}`);
+    }
+  });
+
+  it('both e2e workflows set the net-log directory, upload it and run the checker with the hosts file', () => {
+    for (const workflow of ['extension:cat21-e2e.yml', 'extension:cat21-chain-e2e.yml']) {
+      const text = readFileSync(path.join(REPO, '.github/workflows', workflow), 'utf8');
+      expect(text, workflow).toContain('ORDPOOL_E2E_NET_LOG_DIR: net-log');
+      expect(text, workflow).toContain(
+        'run: node node_modules/ordpool-sdk/scripts/check-net-log.mjs net-log --allow tests/net-log-allowed-hosts.txt'
+      );
+      expect(text, workflow).toMatch(
+        /uses: actions\/upload-artifact@[0-9a-f]{40} # v[\d.]+\n {8}with:\n {10}name: [^\n]*net-log[^\n]*\n {10}path: apps\/extension\/net-log\n/u
+      );
+    }
+  });
 });

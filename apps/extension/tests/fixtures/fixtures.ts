@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { netLogArgs } from 'ordpool-sdk/e2e';
 
 import { monitorSocketLogKey } from '@shared/monitor-socket-log';
 import { stacksRefusalsKey, stacksSwitchedOffLogPrefix } from '@shared/stacks-switched-off';
@@ -126,6 +127,9 @@ export const test = base.extend<TestFixtures & TestOptions>({
         ...(overrideExe ? [] : ['--use-gl=egl']),
         // HACK -- Cat21: no host but loopback resolves (live-net-stubs.ts).
         ...browserLockArgs,
+        // HACK -- Cat21: a Chrome net log per context when
+        // ORDPOOL_E2E_NET_LOG_DIR is set, read by the SDK's check-net-log.mjs.
+        ...netLogArgs('cat21-wallet'),
       ],
     });
     /* HACK -- Cat21: notifications start off. With them on, the service
