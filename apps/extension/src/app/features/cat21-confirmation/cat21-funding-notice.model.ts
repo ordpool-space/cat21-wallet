@@ -64,7 +64,8 @@ export type FundingPreviewState =
 
 /**
  * What a mint's new cat lands on: the funding coin's first sat, as the SDK's
- * simulation reports it (`simulateMint`).
+ * preview reports it (`previewMint`). With `refusal` set no coin is resolved
+ * (`fundingUtxo` null, nothing pinned) while the candidates stay listed.
  */
 export interface MintLanding {
   /** The SDK's lines for what stays the wallet's own (`landingInfo`): information, never a gate. */

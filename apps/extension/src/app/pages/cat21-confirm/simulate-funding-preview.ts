@@ -43,8 +43,9 @@ import { transferConsentKey } from './consent-outlook';
 
 /**
  * The manual pre-approve funding preview for the three actions that spend a
- * funding coin: mint, transfer and buy. Each runs the SDK `simulate*` with the
- * same inputs its execute repeats (`executeMint` / `executeTransfer` /
+ * funding coin: mint, transfer and buy. Each runs the SDK's preview
+ * (`previewMint`, `simulateTransfer`, `simulateCreateBid`) with the same
+ * inputs its execute repeats (`executeMint` / `executeTransfer` /
  * `createAsk`), so the notice and the CTA gate describe exactly what Approve
  * funds. The resolved coin is returned for the confirm route to pin into that
  * execute. create-ask (an ask) and accept-bid (the buyer funded it) spend

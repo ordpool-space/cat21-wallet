@@ -15,6 +15,7 @@ import {
   Network,
   type UtxoClassification,
   assetConsentRequest,
+  catWithInscriptionAt1000CoinAnswers,
   getDummyKeypair,
   inscribedAt0CoinAnswers,
   inspectCatUtxoViaOrd,
@@ -51,14 +52,16 @@ import {
  * What a mint's new cat lands on, in the manual confirm dialog: the funding
  * coin's first sat. The preview is the real one (`simulateFundingPreview` over
  * the SDK's `previewMint`), so the information lines, the requests, their
- * statements and tokens and the refusal's sentence are the SDK's own. The coin
- * with an inscription on its first sat is the SDK's recorded one
- * (`inscribedAt0CoinAnswers`, read through `inspectCatUtxoViaOrd`); the hard
- * cases' coins (a covering coin with a cat or an unplaced asset on it) have no
- * recorded twin and are placed here. The dialog's funding area is composed as
- * the confirm route composes it (the funding notice for every kind but none,
- * `Cat21MintLanding`, the coin list); its gate and its submit error repeat the
- * route's lines, which the architecture spec pins on the route itself.
+ * statements and tokens and the refusal's sentence are the SDK's own. The
+ * coins are the SDK's recorded ones, read through `inspectCatUtxoViaOrd` over
+ * the captured answers: an inscription on the first sat
+ * (`inscribedAt0CoinAnswers`), a cat on the first sat with an inscription at
+ * offset 1000 (`catWithInscriptionAt1000CoinAnswers`). A coin with an asset the
+ * index cannot place has no recorded twin and is placed here. The dialog's
+ * funding area is composed as the confirm route composes it (the funding
+ * notice for every kind but none, `Cat21MintLanding`, the coin list); its gate
+ * and its submit error repeat the route's lines, which the architecture spec
+ * pins on the route itself.
  */
 
 const { dummyPublicKey } = getDummyKeypair(btc.NETWORK);
@@ -72,7 +75,6 @@ function addressOf(payment: { address?: string }): string {
 const PAYMENT_ADDR = addressOf(btc.p2wpkh(accountKey, btc.NETWORK));
 const ORDINALS_ADDR = addressOf(btc.p2tr(dummyPublicKey.slice(1), undefined, btc.NETWORK));
 const OTHER_ADDR = addressOf(btc.p2wpkh(dummyPublicKey, btc.NETWORK));
-const CAT_ID = parseCatId('c1'.repeat(32));
 
 /** The SDK's recorded coin: one ord inscription on its first sat. */
 const RECORDED = inscribedAt0CoinAnswers();
@@ -89,9 +91,22 @@ const FUNDING: CoreFundingUtxo = {
 };
 const FUNDING_OUTPOINT = RECORDED.outpoint;
 
-/** A covering coin with a cat on its first sat (hard), and a clean one. */
-const CAT_COIN: CoreFundingUtxo = { txid: 'cc'.repeat(32), vout: 0, value: 100_000 };
-const CAT_COIN_OUTPOINT = `${CAT_COIN.txid}:${CAT_COIN.vout}`;
+/** The SDK's recorded cat coin: the cat on its first sat, an inscription at offset 1000. */
+const CAT_RECORDED = catWithInscriptionAt1000CoinAnswers();
+const [CAT_TXID, CAT_VOUT] = CAT_RECORDED.outpoint.split(':');
+const CAT_VALUE = CAT_RECORDED.ord.value;
+if (typeof CAT_VALUE !== 'number') throw new Error('the recorded cat coin has no value');
+const [CAT_KEY] = Object.keys(CAT_RECORDED.cat21OrdInscriptions);
+const CAT_NUMBER = CAT_KEY ? CAT_RECORDED.cat21OrdInscriptions[CAT_KEY].number : null;
+if (!CAT_KEY || typeof CAT_NUMBER !== 'number') throw new Error('the recorded cat coin has no cat');
+const CAT_ID = parseCatId(CAT_KEY.replace(/i0$/u, ''));
+const [CAT_COIN_INSCRIPTION] = Object.keys(CAT_RECORDED.ordInscriptions);
+const CAT_COIN: CoreFundingUtxo = { txid: CAT_TXID, vout: Number(CAT_VOUT), value: CAT_VALUE };
+const CAT_COIN_OUTPOINT = CAT_RECORDED.outpoint;
+
+/** A covering coin with an asset the index cannot place: no recorded twin. */
+const PLACED_COIN: CoreFundingUtxo = { txid: 'cc'.repeat(32), vout: 0, value: 100_000 };
+const PLACED_COIN_OUTPOINT = `${PLACED_COIN.txid}:${PLACED_COIN.vout}`;
 const CLEAN_COIN: CoreFundingUtxo = { txid: 'dd'.repeat(32), vout: 0, value: 100_000 };
 const CLEAN_COIN_OUTPOINT = `${CLEAN_COIN.txid}:${CLEAN_COIN.vout}`;
 
@@ -118,10 +133,10 @@ const NAMED_INSCRIPTION = {
 const NAMED_CAT = {
   verdict: 'has-assets',
   assets: {
-    inscriptionIds: [],
+    inscriptionIds: [CAT_COIN_INSCRIPTION],
     runeNames: [],
     catIds: [CAT_ID],
-    cats: [{ catId: CAT_ID, number: 12 }],
+    cats: [{ catId: CAT_ID, number: CAT_NUMBER }],
     catSat: null,
     rareSat: null,
     runeBalances: null,
@@ -131,14 +146,16 @@ const NAMED_CAT = {
 } satisfies UtxoClassification;
 
 /**
- * The SDK's reader over the recorded coin: `inspectCatUtxoViaOrd` against the
+ * The SDK's reader over recorded coins: `inspectCatUtxoViaOrd` against the
  * captured ord and cat21-ord answers (`routesForCoinAnswers`).
  */
-function recordedPort(): CatUtxoContentPort {
-  const routes = routesForCoinAnswers(RECORDED, {
-    ordApiUrl: ORD_BASE,
-    cat21OrdApiUrl: CAT21_ORD_BASE,
-  });
+function recordedPort(...coins: ReturnType<typeof inscribedAt0CoinAnswers>[]): CatUtxoContentPort {
+  const routes = Object.assign(
+    {},
+    ...coins.map(coin =>
+      routesForCoinAnswers(coin, { ordApiUrl: ORD_BASE, cat21OrdApiUrl: CAT21_ORD_BASE })
+    )
+  );
   vi.stubGlobal(
     'fetch',
     vi.fn((url: string) => {
@@ -177,7 +194,7 @@ function placedPort(placed: Record<string, CatUtxoAsset[] | 'unreadable'>): CatU
 
 /** The funding coin alone: the recorded coin, the scan naming its inscription. */
 function recordedDeps() {
-  return previewDeps(recordedPort(), [FUNDING], () => NAMED_INSCRIPTION);
+  return previewDeps(recordedPort(RECORDED), [FUNDING], () => NAMED_INSCRIPTION);
 }
 
 function previewDeps(
@@ -218,23 +235,38 @@ async function preview(recipient: string, deps: Cat21RpcDeps = recordedDeps()) {
   return simulateFundingPreview(mintTo(recipient), deps, null);
 }
 
-/** The funding coin alone, its first sat as given (a hard case). */
-function hardDeps(assets: CatUtxoAsset[]) {
-  return previewDeps(placedPort({ [CAT_COIN_OUTPOINT]: assets }), [CAT_COIN], () => NAMED_CAT);
+/** The recorded cat coin alone (a hard case: a cat on the landing sat). */
+function catCoinDeps() {
+  return previewDeps(recordedPort(CAT_RECORDED), [CAT_COIN], () => NAMED_CAT);
 }
 
-/** The cat coin and a clean coin; the scan names the cat. */
-function twoCoinDeps() {
+/** A coin with an inscription the index cannot place, alone (a hard case). */
+function unplacedDeps() {
   return previewDeps(
-    placedPort({ [CAT_COIN_OUTPOINT]: [catOnFirstSat(CAT_COIN_OUTPOINT)] }),
-    [CAT_COIN, CLEAN_COIN],
-    outpoint => (outpoint === CAT_COIN_OUTPOINT ? NAMED_CAT : 'clean')
+    placedPort({
+      [PLACED_COIN_OUTPOINT]: [
+        {
+          kind: 'inscription',
+          inscriptionId: INSCRIPTION_ID,
+          number: 7,
+          satpoint: null,
+          sat: null,
+        },
+      ],
+    }),
+    [PLACED_COIN],
+    () => NAMED_INSCRIPTION
   );
 }
 
-function catOnFirstSat(outpoint: string): CatUtxoAsset {
-  return { kind: 'cat', catId: CAT_ID, number: 12, satpoint: `${outpoint}:0`, sat: null };
+/** The recorded cat coin and a clean coin; the scan names the cat. */
+function twoCoinDeps() {
+  return previewDeps(recordedPort(CAT_RECORDED), [CAT_COIN, CLEAN_COIN], outpoint =>
+    outpoint === CAT_COIN_OUTPOINT ? NAMED_CAT : 'clean'
+  );
 }
+
+const CAT_LANDING_SENTENCE = `The coin paying for this mint carries Cat #${CAT_NUMBER}${NBSP}on the sat the new cat goes onto, so it is not used.`;
 
 const PICKER_CONTEXT: FundingViewContext = {
   feeRate: 5,
@@ -290,6 +322,9 @@ function MintDialog({
               onChooseCoin={() => undefined}
             />
           )}
+          {landing ? (
+            <Cat21MintLanding landing={landing} consents={consents} onChange={setConsents} />
+          ) : null}
           {pickerModel ? (
             <Cat21FundingPicker
               model={pickerModel}
@@ -297,9 +332,6 @@ function MintDialog({
               onPick={onPick}
               onScan={() => undefined}
             />
-          ) : null}
-          {landing ? (
-            <Cat21MintLanding landing={landing} consents={consents} onChange={setConsents} />
           ) : null}
         </>
       }
@@ -484,17 +516,21 @@ describe('the mint’s landing in the confirm dialog', () => {
     expect(landing.requests).toHaveLength(1);
     expect(landing.requests[0].unchecked).not.toBeNull();
     // Each destination once: in the request, and in the statement it renders.
-    const destinations =
-      landing.requests[0].unchecked?.destinations.map(d => `${d.kind}:${String(d.vout)}`) ?? [];
-    expect(new Set(destinations).size).toBe(destinations.length);
+    const destinations = landing.requests[0].unchecked?.destinations ?? [];
+    expect(destinations.length).toBeGreaterThan(0);
+    const keys = destinations.map(d => `${d.kind}:${String(d.vout)}`);
+    expect(new Set(keys).size).toBe(keys.length);
     render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
     expect(boxes()).toHaveLength(1);
     const rendered = screen
       .getAllByTestId('cat21-asset-consent-statement')
       .map(node => node.textContent ?? '');
     expect(rendered).toEqual(landing.requests[0].statements);
-    for (const phrase of ['the recipient', 'the miner as fee']) {
-      expect(rendered.join(' ').split(phrase).length - 1).toBeLessThanOrEqual(1);
+    const words: Record<string, string> = { recipient: 'the recipient', fee: 'the miner as fee' };
+    for (const destination of destinations) {
+      const phrase = words[destination.kind] ?? destination.address ?? '';
+      expect(phrase.length).toBeGreaterThan(0);
+      expect(rendered.join(' ').split(phrase).length - 1).toBe(1);
     }
     expect(approve().hasAttribute('disabled')).toBe(true);
   });
@@ -550,7 +586,7 @@ describe('the mint’s landing in the confirm dialog', () => {
       deps,
       candidateAt(first, CAT_COIN_OUTPOINT)
     );
-    const sentence = `The coin paying for this mint carries Cat #12${NBSP}on the sat the new cat goes onto, so it is not used.`;
+    const sentence = CAT_LANDING_SENTENCE;
     expect(landingOrThrow(state).refusal).toBe(sentence);
     render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
     expect(screen.getByTestId('cat21-funding-notice-unavailable').textContent).toContain(sentence);
@@ -590,36 +626,16 @@ describe('the mint’s landing in the confirm dialog', () => {
   });
 
   it.each([
-    [
-      'a cat on the sat the new cat goes onto',
-      [
-        {
-          kind: 'cat',
-          catId: CAT_ID,
-          number: 12,
-          satpoint: `${CAT_COIN_OUTPOINT}:0`,
-          sat: null,
-        },
-      ] satisfies CatUtxoAsset[],
-      `The coin paying for this mint carries Cat #12${NBSP}on the sat the new cat goes onto, so it is not used.`,
-    ],
+    ['a cat on the sat the new cat goes onto', catCoinDeps, CAT_LANDING_SENTENCE],
     [
       'an asset without a position on the coin',
-      [
-        {
-          kind: 'inscription',
-          inscriptionId: INSCRIPTION_ID,
-          number: 7,
-          satpoint: null,
-          sat: null,
-        },
-      ] satisfies CatUtxoAsset[],
+      unplacedDeps,
       `The coin paying for this mint carries inscription${NBSP}${INSCRIPTION_ID}${NBSP}without a position on it, so it is not used.`,
     ],
   ])(
     'a hard case (%s) shows the SDK’s sentence, no box, holds Approve, and lists the coins',
-    async (_label, assets, sentence) => {
-      const state = await preview(OTHER_ADDR, hardDeps(assets));
+    async (_label, deps, sentence) => {
+      const state = await preview(OTHER_ADDR, deps());
       expect(landingOrThrow(state)).toMatchObject({ refusal: sentence, requests: [] });
       render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
       expect(screen.getByTestId('cat21-funding-notice-unavailable').textContent).toContain(

@@ -11,6 +11,7 @@ import {
   type UtxoClassification,
   cat21OrdKeyOfCat,
   catUtxoAssetLabel,
+  catWithInscriptionAt1000CoinAnswers,
   defaultCoinLink,
   getDummyKeypair,
   inscribedAt0CoinAnswers,
@@ -4320,7 +4321,6 @@ describe("the confirm dialog's cat line, through the real ord reader", () => {
 describe('Cat21RpcService.mint: the person confirms what the new cat lands on', () => {
   let deps: SpyDeps;
   let service: Cat21RpcService;
-  const FUNDING_OUTPOINT = `${FUNDING_COIN.txid}:${FUNDING_COIN.vout}`;
 
   /**
    * The SDK's recorded coin with one ord inscription on its first sat, where
@@ -4333,8 +4333,8 @@ describe('Cat21RpcService.mint: the person confirms what the new cat lands on', 
   const [RECORDED_INSCRIPTION] = Object.keys(RECORDED.ordInscriptions);
   const RECORDED_DETAIL = { ...NAMED_DETAIL, inscriptionIds: [RECORDED_INSCRIPTION] };
 
-  function recordedReader() {
-    const routes = routesForCoinAnswers(RECORDED, {
+  function recordedReader(coin = RECORDED) {
+    const routes = routesForCoinAnswers(coin, {
       ordApiUrl: ORD_BASE,
       cat21OrdApiUrl: CAT21_ORD_BASE,
     });
@@ -4431,33 +4431,32 @@ describe('Cat21RpcService.mint: the person confirms what the new cat lands on', 
   });
 
   it('a refusal no confirmation lifts carries no consentFacts (a cat on the landing sat)', async () => {
-    // A covering coin with a cat on its first sat: the SDK's recorded cat coin
-    // (600 sats) does not cover a mint, so this one is placed here.
+    // The SDK's recorded cat coin: the cat on its first sat, an inscription at
+    // offset 1000. Pinned as an earlier dialog would have shown it.
+    const catCoin = catWithInscriptionAt1000CoinAnswers();
+    const [catTxid, catVout] = catCoin.outpoint.split(':');
+    const catValue = catCoin.ord.value;
+    if (typeof catValue !== 'number') throw new Error('the recorded cat coin has no value');
+    const [catKey] = Object.keys(catCoin.cat21OrdInscriptions);
+    const catDetail = {
+      ...NAMED_DETAIL,
+      inscriptionIds: Object.keys(catCoin.ordInscriptions),
+      catIds: [parseCatId(catKey.replace(/i0$/u, ''))],
+    };
+    const coin = { txid: catTxid, vout: Number(catVout), value: catValue };
     deps = makeDeps({
-      classifyOutpoint: vi.fn(() => Promise.resolve(NAMED_ASSETS)),
-      catUtxoContent: {
-        inspectCatUtxo: vi.fn((outpoint: string) =>
-          Promise.resolve(
-            outpoint === FUNDING_OUTPOINT
-              ? {
-                  ...NOTHING_PLACED,
-                  assets: [
-                    {
-                      kind: 'cat' as const,
-                      catId: VALID_CAT_ID,
-                      number: 12,
-                      satpoint: `${FUNDING_OUTPOINT}:0`,
-                      sat: null,
-                    },
-                  ],
-                }
-              : catAt(outpoint)
-          )
-        ),
-      },
+      spendableUtxos: vi.fn(() => Promise.resolve([coin])),
+      classifyOutpoint: vi.fn(() =>
+        Promise.resolve({ verdict: 'has-assets' as const, assets: catDetail })
+      ),
+      catUtxoContent: recordedReader(catCoin),
     });
     service = new Cat21RpcService(deps);
-    const result = await service.mint(makeIntent(), 'popup', ANNOTATED_ASSET_PIN);
+    const result = await service.mint(makeIntent(), 'popup', {
+      ...coin,
+      bucket: 'assets',
+      assets: catDetail,
+    });
     if (result.ok) throw new Error('expected the mint to be refused');
     expect(result.value.detail).toMatch(/^funding-sat-unconfirmed: .*so it is not used\.$/u);
     expect(result.value.consentFacts).toBeUndefined();
