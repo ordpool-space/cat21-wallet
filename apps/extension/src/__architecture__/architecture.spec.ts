@@ -493,7 +493,10 @@ describe('HARD RULE: transfer logic lives in the SDK, not inline in the wallet',
 
 describe('HARD RULE: every wallet SDK import comes from ordpool-sdk/core, not bare ordpool-sdk', () => {
   it('no source file imports from bare "ordpool-sdk" (must use /core to avoid Angular pull-in)', () => {
-    const files = findFiles([join(EXTENSION_ROOT, 'src')], SOURCE_EXTS);
+    const files = findFiles(
+      [join(EXTENSION_ROOT, 'src'), join(REPO_ROOT, 'packages/services/src')],
+      SOURCE_EXTS
+    );
     const offenders: string[] = [];
     for (const file of files) {
       const src = read(file);
@@ -512,6 +515,53 @@ describe('HARD RULE: every wallet SDK import comes from ordpool-sdk/core, not ba
       }
     }
     expect(offenders).toEqual([]);
+  });
+});
+
+describe('HARD RULE #10: one ordpool-sdk pin and one @scure/btc-signer across the workspace', () => {
+  /** The `ordpool-sdk` value of every workspace package.json that names it, keyed by its directory. */
+  function sdkPins(): Record<string, string> {
+    const pins: Record<string, string> = {};
+    for (const parent of ['apps', 'packages']) {
+      for (const name of readdirSync(join(REPO_ROOT, parent))) {
+        const manifest = join(REPO_ROOT, parent, name, 'package.json');
+        let text: string;
+        try {
+          text = read(manifest);
+        } catch {
+          continue;
+        }
+        const pin = /^\s*"ordpool-sdk": "([^"]+)"/mu.exec(text);
+        if (pin) pins[`${parent}/${name}`] = pin[1];
+      }
+    }
+    return pins;
+  }
+
+  it('the extension and the services package pin the same full 40-character sha', () => {
+    const pins = sdkPins();
+    expect(Object.keys(pins).sort()).toEqual(['apps/extension', 'packages/services']);
+    for (const pin of Object.values(pins)) {
+      expect(pin).toMatch(/^github:ordpool-space\/ordpool-sdk#[0-9a-f]{40}$/u);
+    }
+    expect(new Set(Object.values(pins)).size).toBe(1);
+  });
+
+  it('the lockfile resolves @scure/btc-signer, the SDK peer, only at 1.6.0', () => {
+    const lock = read(join(REPO_ROOT, 'pnpm-lock.yaml'));
+    const versions = new Set(
+      Array.from(lock.matchAll(/@scure\/btc-signer@([^\s():'"]+)/gu), match => match[1])
+    );
+    expect([...versions]).toEqual(['1.6.0']);
+    // Every peer context of the SDK names its @scure/btc-signer.
+    const sdkContexts = Array.from(
+      lock.matchAll(/^ {2}ordpool-sdk@https:[^\n]*$/gmu),
+      match => match[0]
+    ).filter(line => line.includes('('));
+    expect(sdkContexts.length).toBeGreaterThan(0);
+    for (const context of sdkContexts) {
+      expect(context).toContain('(@scure/btc-signer@1.6.0)');
+    }
   });
 });
 
