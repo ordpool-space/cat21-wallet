@@ -248,7 +248,7 @@ describe('describeFundingNotice', () => {
   });
 
   it.each(['unknown-content', 'unnamed-assets'] as const)(
-    'expert-required, %s, with no coin to list: the SDK’s preview-failed sentence, CTA HELD',
+    'out of the SDK’s contract: expert-required, %s, with no coin: the SDK’s preview-failed sentence, CTA HELD',
     cause => {
       const model = describeFundingNotice(expertRequired(cause));
       expect(model).toEqual({ kind: 'unavailable', reason: PREVIEW_FAILED });
@@ -1211,23 +1211,16 @@ describe('a preview the SDK words', () => {
     expect(isApproveBlocked(model)).toBe(true);
   });
 
-  // The list says nothing when the SDK's recommendation is not itself the
-  // expert-required one; the box is then the SDK's notice for that coin.
+  // Out of the SDK's contract: it answers these causes with a recommendation
+  // status of expert-required and a list line. A listed coin with no line for
+  // it holds Approve with the SDK's preview-failed sentence.
   it.each([
-    [
-      'unknown-content',
-      { txid: '7'.repeat(64), vout: 0, value: 30_000, bucket: 'failed' },
-      'This payment uses a coin whose contents could not be checked',
-    ],
-    [
-      'unnamed-assets',
-      { txid: '8'.repeat(64), vout: 0, value: 30_000, bucket: 'assets' },
-      'This payment uses a coin with assets that could not be named',
-    ],
-  ] satisfies [ExpertRequiredCause, FundingCandidate, string][])(
-    'expert-required, %s, with a coin listed but no line for it: the SDK’s notice for the recommended coin, Approve held',
-    (cause, coin, heading) => {
-      const state: FundingPreviewState = {
+    ['unknown-content', { txid: '7'.repeat(64), vout: 0, value: 30_000, bucket: 'failed' }],
+    ['unnamed-assets', { txid: '8'.repeat(64), vout: 0, value: 30_000, bucket: 'assets' }],
+  ] satisfies [ExpertRequiredCause, FundingCandidate][])(
+    'out of the SDK’s contract: expert-required, %s, a coin listed with no line for it: the SDK’s preview-failed sentence, Approve held',
+    (cause, coin) => {
+      const model = describeFundingNotice({
         status: 'expert-required',
         assets: null,
         fundingUtxo: null,
@@ -1239,14 +1232,8 @@ describe('a preview the SDK words', () => {
           recommendationStatus: 'asset-notice',
         },
         costs: NO_COSTS,
-      };
-      const model = describeFundingNotice(state);
-      expect(model).toEqual({
-        kind: 'assets-blocked',
-        pick: { bucket: coin.bucket, assets: undefined },
       });
-      if (model.kind !== 'assets-blocked') return;
-      expect(fundingNoticeText(model, MAINNET)?.heading).toBe(heading);
+      expect(model).toEqual({ kind: 'unavailable', reason: PREVIEW_FAILED });
       expect(isApproveBlocked(model)).toBe(true);
     }
   );

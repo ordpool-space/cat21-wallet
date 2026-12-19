@@ -177,10 +177,9 @@ export type FundingNoticeModel =
   | { kind: 'pick-required' }
   /** The coin the action will spend carries assets, or content that is unknown. */
   | { kind: 'assets'; pick: NoticeCoin }
-  /** The SDK stopped on the recommended coin, CTA held: named assets this
-   * wallet may not spend (one address for everything), or, when the coin list
-   * has no line for it, a coin whose content could not be checked or named.
-   * The box is the SDK's notice for that coin. */
+  /** Every covering coin carries NAMED assets and this wallet may not spend
+   * them (one address for everything): the box is the SDK's notice for the
+   * recommended coin, CTA held. */
   | { kind: 'assets-blocked'; pick: NoticeCoin };
 
 /**
@@ -276,17 +275,16 @@ export function describeFundingNotice(state: FundingPreviewState): FundingNotice
     // The SDK's cause, not a guess from the bucket: a named-asset block names
     // each asset in the box. Unnamed assets or a failed scan leave the words to
     // the opened coin list, and the gate is held on exactly the line the list
-    // shows (`pickerListLine`), so Approve is never held without it. Without
-    // such a line, the box is the SDK's notice for the recommended coin
-    // (`fundingNoticeView`: could not be checked, could not be named).
+    // shows (`pickerListLine`), so Approve is never held without it. The SDK
+    // names such a cause only with the recommended coin among the candidates
+    // and that line present; a state without them is outside its contract and
+    // holds Approve with the SDK's preview-failed sentence.
     if (state.cause === 'named-assets' && state.assets) {
       return { kind: 'assets-blocked', pick: { bucket: 'assets', assets: state.assets } };
     }
     if (state.picker.candidates.length > 0 && pickerListLine(state.picker, null) != null) {
       return { kind: 'pick-required' };
     }
-    const blocked = blockedCoinOf(state.picker.recommended);
-    if (blocked) return { kind: 'assets-blocked', pick: blocked };
     return { kind: 'unavailable', reason: previewFailedReason() };
   }
   if (state.status === 'scanning') return { kind: 'checking' };
@@ -308,17 +306,6 @@ export function describeFundingNotice(state: FundingPreviewState): FundingNotice
 }
 
 /**
- * The coin an expert-required stop is about, for the SDK's notice: the
- * recommended coin as the SDK annotates it (`fundingNoticeView` words it:
- * could not be checked, could not be named). Null without one, or when it is
- * clean; the SDK names a cause only for a recommended coin that is not.
- */
-function blockedCoinOf(recommended: FundingCandidate | null): NoticeCoin | null {
-  if (recommended == null || recommended.bucket === 'clean') return null;
-  return { bucket: recommended.bucket, assets: recommended.assets };
-}
-
-/**
  * The SDK's `FUNDING_STATUSES` are all handled above; the `never` parameter
  * makes a status outside them a compile error. A value that bypassed the
  * types holds the CTA with the SDK's preview-failed sentence.
@@ -331,8 +318,8 @@ function failClosedOnUnknownStatus(_status: never): FundingNoticeModel {
  * Hold the CTA whenever a click could spend a coin the human may not spend:
  * `checking` (scan in flight), `unavailable` (the preview failed or a refusal
  * no confirmation lifts), `pick-required` (the covering coins' content is
- * unknown or unnamed, until a deliberate pick) and `assets-blocked` (the SDK
- * stopped on the recommended coin).
+ * unknown or unnamed, until a deliberate pick) and `assets-blocked` (named
+ * assets on a one-address wallet).
  * `insufficient` stays live: no covering coin exists to lose, and the service
  * blocks the click.
  */

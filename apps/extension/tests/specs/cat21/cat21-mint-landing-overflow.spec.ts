@@ -1,4 +1,5 @@
 import { expect } from '@playwright/test';
+import { rareSatInSentence } from 'ordpool-sdk/core';
 import { inscribedAt0CoinAnswers, routesForCoinAnswers } from 'ordpool-sdk/testing';
 
 import { test } from '../../fixtures/fixtures';
@@ -32,6 +33,29 @@ const [COIN_TXID, COIN_VOUT] = RECORDED.outpoint.split(':');
 const COIN_VALUE = RECORDED.ord.value;
 if (typeof COIN_VALUE !== 'number') throw new Error('the recorded coin has no value');
 const ANSWERS = routesForCoinAnswers(RECORDED, { ordApiUrl: ORD, cat21OrdApiUrl: CAT21_ORD });
+
+/**
+ * The coin's first sat, from the recorded answer. On mainnet each of the first
+ * 210 000 blocks mints 5 000 000 000 sats (the 50 BTC subsidy), so a sat that
+ * divides by it is the first sat of block `sat / 5 000 000 000`: uncommon.
+ */
+const FIRST_EPOCH_SATS_PER_BLOCK = 5_000_000_000;
+const FIRST_SAT = firstSatOf(RECORDED.ord.sat_ranges);
+if (FIRST_SAT % FIRST_EPOCH_SATS_PER_BLOCK !== 0)
+  throw new Error('the recorded coin opens on no block’s first sat');
+const LANDING_RARE_SAT = rareSatInSentence({
+  sat: String(FIRST_SAT),
+  block: FIRST_SAT / FIRST_EPOCH_SATS_PER_BLOCK,
+  kind: 'uncommon',
+});
+
+/** The first sat of ord's `sat_ranges` answer (`[[start, end], …]`). */
+function firstSatOf(satRanges: unknown): number {
+  const first = Array.isArray(satRanges) ? satRanges[0] : null;
+  const start = Array.isArray(first) ? first[0] : null;
+  if (typeof start !== 'number') throw new Error('the recorded coin has no sat ranges');
+  return start;
+}
 
 function onMainnet<T>(answer: T): T {
   return JSON.parse(
@@ -89,9 +113,11 @@ test.describe('CAT-21 mint confirm dialog at the popup width', () => {
     );
 
     const statement = page.getByTestId('cat21-asset-consent-statement');
-    await expect(statement).toHaveText(
-      `I know that Inscription ${INSCRIPTION_ID} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}), together with the new cat on its sat.`
-    );
+    // The coin's first sat is also a block's first sat, so the SDK names it too.
+    await expect(statement).toHaveText([
+      `I know that Inscription ${INSCRIPTION_ID} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}), together with the new cat on its sat.`,
+      `I know that ${LANDING_RARE_SAT} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}), together with the new cat on its sat.`,
+    ]);
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
     const widths = await page.evaluate(() => ({
       document: document.documentElement.scrollWidth,
