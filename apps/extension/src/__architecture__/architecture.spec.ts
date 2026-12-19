@@ -3014,9 +3014,19 @@ describe('audit C1: a web or mobile deploy runs only by hand and carries the tel
   const MARKER =
     /^\s*# HACK -- Cat21 \(audit C1\): a web or mobile build ships only once its telemetry is in the extension's state\b/mu;
 
-  /** A workflow step that deploys or publishes: a Cloudflare upload or deploy, a store submit. */
+  /** A workflow that deploys or publishes: a Cloudflare, Pages, Netlify or Vercel deploy, a package publish, a store submit. */
   function deploysOrPublishes(src: string): boolean {
-    return /\bwrangler\b|\bfastlane\b|\beas (build|submit)\b|\bpnpm( run)? deploy\b/u.test(src);
+    return /\bwrangler\b|\bfastlane\b|\beas (build|submit|update)\b|\bp?npm( run)?( --filter[= ]\S+)? (deploy|publish)\b|deploy-pages|\bnetlify\b|\bvercel\b/u.test(
+      src
+    );
+  }
+
+  /** A workflow that is about apps/web or apps/mobile: by its name or by what it builds. */
+  function namesWebOrMobile(name: string, src: string): boolean {
+    return (
+      /^(web|mobile):/u.test(name) ||
+      /apps\/(web|mobile)\b|@leather\.io\/(web|mobile)\b|build:(web|mobile)\b/u.test(src)
+    );
   }
 
   it('each web or mobile deploy workflow is triggered by workflow_dispatch alone', () => {
@@ -3032,10 +3042,13 @@ describe('audit C1: a web or mobile deploy runs only by hand and carries the tel
     expect(missing).toEqual([]);
   });
 
-  it('the deploy list names every web:* and mobile:* workflow that deploys or publishes', () => {
+  it('the deploy list names every workflow that deploys or publishes apps/web or apps/mobile', () => {
     const found = readdirSync(WORKFLOWS)
-      .filter(name => /^(web|mobile):.*\.ya?ml$/u.test(name))
-      .filter(name => deploysOrPublishes(liveYaml(read(join(WORKFLOWS, name)))))
+      .filter(name => /\.ya?ml$/u.test(name))
+      .filter(name => {
+        const src = liveYaml(read(join(WORKFLOWS, name)));
+        return namesWebOrMobile(name, src) && deploysOrPublishes(src);
+      })
       .sort();
     expect(found).toEqual(DEPLOYS);
   });
