@@ -124,6 +124,9 @@ describe(MarketDataService.name, () => {
   });
 
   describe(MarketDataService.prototype.getUsdExchangeRate.name, () => {
+    it.todo(
+      'a fiat quote currency other than USD has no exchange rate: it rejects, asking Leather nothing'
+    );
     it('should return the correct <base>/USD exchange rate for the given quote currency', async () => {
       const eurUsdExchangeRate = await marketDataService.getUsdExchangeRate('EUR');
       expect(eurUsdExchangeRate.pair.base).toEqual('EUR');

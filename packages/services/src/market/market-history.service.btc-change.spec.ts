@@ -103,6 +103,11 @@ describe('MarketHistoryService BTC change over a day', () => {
     await expect(service().getPriceChangePercentage(btcAsset, '1d')).rejects.toThrow('not a day');
   });
 
+  it.todo(
+    'STX, a SIP-10 token, another period or another quote currency has no price change: it rejects'
+  );
+  it.todo('getPriceHistory has no source for any asset: it rejects');
+
   it.each([
     ['another period', '1w', 'USD'],
     ['another quote currency', '1d', 'EUR'],
