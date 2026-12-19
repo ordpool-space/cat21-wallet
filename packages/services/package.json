@@ -40,6 +40,7 @@
     "@leather.io/stacks": "workspace:*",
     "@leather.io/test-config": "workspace:*",
     "@leather.io/utils": "workspace:*",
+    "@scure/btc-signer": "1.6.0",
     "@stacks/network": "7.0.2",
     "@stacks/stacks-blockchain-api-types": "7.14.1",
     "@stacks/transactions": "7.4.0",

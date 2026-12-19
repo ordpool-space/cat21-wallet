@@ -531,7 +531,13 @@ describe('HARD RULE #10: one ordpool-sdk pin and one @scure/btc-signer across th
     const start = lines.indexOf('packages:');
     expect(start, 'pnpm-workspace.yaml has a top-level packages: list').toBeGreaterThanOrEqual(0);
     const globs: string[] = [];
-    for (const line of lines.slice(start + 1)) {
+    const rest = lines.slice(start + 1);
+    // A list item at column 0 belongs to no key this parser reads, wherever it stands.
+    expect(
+      rest.filter(line => line.startsWith('-')),
+      'pnpm-workspace.yaml has a list item at column 0 after packages:'
+    ).toEqual([]);
+    for (const line of rest) {
       // The list ends at the next top-level key.
       if (/^\S/u.test(line) && !line.startsWith('#')) break;
       const trimmed = line.trim();
@@ -539,8 +545,10 @@ describe('HARD RULE #10: one ordpool-sdk pin and one @scure/btc-signer across th
       const entry = /^- (?:'([^']+)'|"([^"]+)"|([^\s'"#]+))(?:\s+#.*)?$/u.exec(trimmed);
       expect(entry, `pnpm-workspace.yaml packages line not understood: ${line}`).not.toBeNull();
       const glob = entry?.[1] ?? entry?.[2] ?? entry?.[3] ?? '';
+      // Only `dir` and `dir/*` are understood: no `**`, negation, `./` prefix, trailing `/`,
+      // bare `*`, inner `*` or the glob characters `?{}[]`.
       expect(glob, `pnpm-workspace.yaml packages entry not understood: ${line}`).not.toMatch(
-        /\*\*|^!|\*(?!$)|[^/]\*$/u
+        /\*\*|^!|^\.\/|\/$|^\*$|[?{}[\]]|\*(?!$)|[^/]\*$/u
       );
       globs.push(glob);
     }
@@ -651,6 +659,37 @@ describe('HARD RULE #10: one ordpool-sdk pin and one @scure/btc-signer across th
     for (const { dir, where, value } of declared) {
       expect(value, `${dir}/package.json ${where}`).toBe('1.6.0');
     }
+  });
+
+  it('every package that declares ordpool-sdk pins its peer @scure/btc-signer itself, at 1.6.0', () => {
+    const sdkDirs = new Set(manifestFacts('ordpool-sdk').declared.map(fact => fact.dir));
+    expect(sdkDirs.size).toBeGreaterThan(0);
+    const signer = manifestFacts('@scure/btc-signer').declared;
+    for (const dir of sdkDirs) {
+      expect(
+        signer.filter(fact => fact.dir === dir && fact.where === 'dependencies.@scure/btc-signer'),
+        `${dir}/package.json dependencies`
+      ).toEqual([{ dir, where: 'dependencies.@scure/btc-signer', value: '1.6.0' }]);
+    }
+  });
+
+  it('the lockfile resolves ordpool-sdk only at the manifests sha, and the workspace file overrides nothing', () => {
+    const pins = new Set(manifestFacts('ordpool-sdk').declared.map(fact => fact.value));
+    expect(pins.size).toBe(1);
+    const lock = read(join(REPO_ROOT, 'pnpm-lock.yaml'));
+    // Every sha the lockfile names for the SDK: specifiers (`ordpool-sdk#<sha>`) and tarballs
+    // (`ordpool-sdk/tar.gz/<sha>`).
+    const lockShas = Array.from(
+      lock.matchAll(/ordpool-sdk(?:#|\/tar\.gz\/)([0-9a-zA-Z]+)/gu),
+      match => `github:ordpool-space/ordpool-sdk#${match[1]}`
+    );
+    expect(lockShas.length).toBeGreaterThan(0);
+    expect(new Set(lockShas)).toEqual(pins);
+    // pnpm reads overrides and catalogs from pnpm-workspace.yaml too; none is set here.
+    const workspace = read(join(REPO_ROOT, 'pnpm-workspace.yaml'));
+    expect(
+      workspace.split('\n').filter(line => /^["']?(overrides|catalogs?)["']?\s*:/u.test(line))
+    ).toEqual([]);
   });
 
   it('the lockfile resolves @scure/btc-signer, the SDK peer, only at 1.6.0', () => {

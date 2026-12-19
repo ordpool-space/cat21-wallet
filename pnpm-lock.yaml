@@ -1929,6 +1929,9 @@ importers:
       '@leather.io/utils':
         specifier: workspace:*
         version: link:../utils
+      '@scure/btc-signer':
+        specifier: 1.6.0
+        version: 1.6.0
       '@stacks/network':
         specifier: 7.0.2
         version: 7.0.2(encoding@0.1.13)
