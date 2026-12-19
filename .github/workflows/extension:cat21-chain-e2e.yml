@@ -23,6 +23,8 @@ on:
       - 'apps/extension/tests/page-object-models/**'
       - 'apps/extension/tests/selectors/**'
       - 'apps/extension/tests/mocks/**'
+      # The hosts the net-log check allows.
+      - 'apps/extension/tests/net-log-allowed-hosts.txt'
       - 'apps/extension/playwright.config.chain.ts'
       - 'apps/extension/src/**'
       - 'apps/extension/package.json'

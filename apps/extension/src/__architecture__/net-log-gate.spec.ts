@@ -4,11 +4,6 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-/**
- * The e2e lanes write a Chrome net log per browser context and the SDK's
- * check-net-log.mjs fails the run on any host outside the versioned list
- * (tests/net-log-allowed-hosts.txt).
- */
 const EXTENSION = path.resolve(__dirname, '../..');
 const REPO = path.resolve(EXTENSION, '../..');
 const HOSTS_FILE = path.join(EXTENSION, 'tests/net-log-allowed-hosts.txt');
@@ -50,14 +45,21 @@ function check(dir: string, hostsFile: string) {
 /** The value of `export const <name> = '<value>'` in the packages' sources, or null. */
 function definitionOf(name: string): string | null {
   const pattern = new RegExp(`export const ${name} = '([^']*)'`, 'u');
-  for (const root of ['packages']) {
-    for (const entry of readdirSync(path.join(REPO, root), { recursive: true, encoding: 'utf8' })) {
-      if (!/\/src\/.*\.ts$/u.test(entry) || entry.includes('node_modules')) continue;
-      const found = pattern.exec(readFileSync(path.join(REPO, root, entry), 'utf8'));
-      if (found) return found[1];
-    }
+  for (const file of sourceFiles(path.join(REPO, 'packages'))) {
+    const found = pattern.exec(readFileSync(file, 'utf8'));
+    if (found) return found[1];
   }
   return null;
+}
+
+/** Every `.ts` file under a package's `src/`, never descending into `node_modules` or `dist`. */
+function sourceFiles(dir: string, inSrc = false): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+    if (entry.name === 'node_modules' || entry.name === 'dist') return [];
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return sourceFiles(full, inSrc || entry.name === 'src');
+    return inSrc && entry.name.endsWith('.ts') ? [full] : [];
+  });
 }
 
 /** The listed hosts and, per host, the comment lines above it. */
@@ -78,7 +80,20 @@ function hostsWithComments(): { host: string; comment: string }[] {
   return entries;
 }
 
+/**
+ * The e2e lanes write a Chrome net log per browser context and the SDK's
+ * check-net-log.mjs fails the run on any host outside the versioned list
+ * (tests/net-log-allowed-hosts.txt).
+ */
 describe('the net-log gate of the e2e lanes', () => {
+  it('the browser context of both lanes writes a net log (tests/fixtures/fixtures.ts)', () => {
+    const fixtures = readFileSync(path.join(EXTENSION, 'tests/fixtures/fixtures.ts'), 'utf8');
+    const launch = /chromium\.launchPersistentContext\(userDataDir, \{[\s\S]*?\n {4}\}\);/u.exec(
+      fixtures
+    );
+    expect(launch?.[0]).toContain("...netLogArgs('cat21-wallet'),");
+  });
+
   it('a planted foreign host makes the checker fail against the versioned hosts file', () => {
     expect(check(dirWithForeignLog(), HOSTS_FILE)).toEqual({
       status: 1,
@@ -115,6 +130,10 @@ describe('the net-log gate of the e2e lanes', () => {
   });
 
   it('both e2e workflows set the net-log directory, upload it and run the checker with the hosts file', () => {
+    // The chain lane's path filter lists the hosts file, so a change to it runs the lane.
+    expect(
+      readFileSync(path.join(REPO, '.github/workflows/extension:cat21-chain-e2e.yml'), 'utf8')
+    ).toContain("      - 'apps/extension/tests/net-log-allowed-hosts.txt'\n");
     for (const workflow of ['extension:cat21-e2e.yml', 'extension:cat21-chain-e2e.yml']) {
       const text = readFileSync(path.join(REPO, '.github/workflows', workflow), 'utf8');
       expect(text, workflow).toContain('ORDPOOL_E2E_NET_LOG_DIR: net-log');
