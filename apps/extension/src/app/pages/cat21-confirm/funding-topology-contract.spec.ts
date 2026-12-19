@@ -102,8 +102,9 @@ const NAMED: UtxoClassification = {
 
 /**
  * What the index places on a funding coin, the mint's landing read: the
- * named inscription sits away from the coin's first sat (offset 330), so the
- * new cat lands on a free sat and the topology alone decides.
+ * named inscription sits at offset 10 000, past the mint's 546-sat output, so
+ * the new cat lands on a free sat, the inscription returns home as change and
+ * the topology alone decides.
  */
 const inscriptionAwayFromFirstSat: CatUtxoContentPort = {
   inspectCatUtxo: outpoint =>
@@ -114,7 +115,7 @@ const inscriptionAwayFromFirstSat: CatUtxoContentPort = {
           kind: 'inscription',
           inscriptionId: normalizeInscriptionId(INSCRIPTION_ID),
           number: 1,
-          satpoint: `${outpoint}:330`,
+          satpoint: `${outpoint}:10000`,
           sat: null,
         },
       ],

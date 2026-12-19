@@ -39,6 +39,10 @@ import {
   isApproveBlocked,
   outpointOf,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
+import {
+  mintLandingHoldsApprove,
+  mintLandingOf,
+} from '@app/features/cat21-confirmation/cat21-mint-landing';
 import { classifyOutpointAt } from '@app/features/plain-send-coins/classify-coin';
 import {
   ordAnswers,
@@ -924,11 +928,12 @@ describe('a deliberately picked coin that is not plain bitcoin, in the dialog', 
     expect(approve.hasAttribute('disabled')).toBe(false);
   });
 
-  it('SEAM, palindromes on: a regtest coin with a rare palindrome is named in the notice and on its card, linked to its sat, before Approve', async () => {
+  it('SEAM, palindromes on: a regtest coin with a rare palindrome is named on its card, linked to its sat, and in the box for the recipient, not in the notice', async () => {
     // The lane with the rare palindrome check on: the wallet's real scan over
-    // the regtest indexes' answers names the palindrome, the SDK recommends
-    // the coin behind a notice (a separate payment address), and the dialog
-    // shows the SDK's line in the notice and in the opened coin list.
+    // the regtest indexes' answers names the palindrome, on the coin's first
+    // sat, where the new cat lands. The cat goes to another address, so the
+    // palindrome leaves with it: the SDK names it in a box, the notice leaves
+    // it out, and the opened coin list names it on the coin's card.
     const coinWithPalindrome = coin('f', 100_000);
     vi.stubGlobal(
       'fetch',
@@ -941,18 +946,27 @@ describe('a deliberately picked coin that is not plain bitcoin, in the dialog', 
     );
     expect(state).toMatchObject({ status: 'asset-notice' });
 
+    // The box: the SDK's statement names the palindrome and the recipient in
+    // full, and holds Approve until it is ticked.
+    const landing = mintLandingOf(state);
+    expect(landing?.requests.map(request => request.statements)).toEqual([
+      [
+        `I know that the rare sat ${palindromeSat} (3D palindrome) goes to the recipient (${OTHER_ADDR}), together with the new cat on its sat.`,
+      ],
+    ]);
+    expect(mintLandingHoldsApprove(landing, [])).toBe(true);
+
     renderFundingDialog(state, PICKER_CONTEXT, true);
     const approve = screen.getByTestId('cat21-confirmation-approve');
-    const satPage = new RegExp(`/sat/${palindromeSat}$`, 'u');
-    for (const testId of ['cat21-funding-notice-asset', 'cat21-funding-picker-asset']) {
-      const [line] = screen.getAllByTestId(testId);
-      expect(line.textContent).toBe(`Rare sat: 3D palindrome ${palindromeSat}`);
-      fireEvent.click(line);
-      expect(openInNewTab).toHaveBeenLastCalledWith(expect.stringMatching(satPage));
-      expect(isBefore(line, approve)).toBe(true);
-    }
-    // A separate payment address: the notice informs, Approve stays live.
-    expect(approve.hasAttribute('disabled')).toBe(false);
+    // Named in the box, so left out of the notice.
+    expect(screen.queryAllByTestId('cat21-funding-notice-asset')).toHaveLength(0);
+    const [line] = screen.getAllByTestId('cat21-funding-picker-asset');
+    expect(line.textContent).toBe(`Rare sat: 3D palindrome ${palindromeSat}`);
+    fireEvent.click(line);
+    expect(openInNewTab).toHaveBeenLastCalledWith(
+      expect.stringMatching(new RegExp(`/sat/${palindromeSat}$`, 'u'))
+    );
+    expect(isBefore(line, approve)).toBe(true);
   });
 
   it.each([

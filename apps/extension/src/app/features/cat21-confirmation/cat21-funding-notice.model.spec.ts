@@ -1173,7 +1173,7 @@ describe('the landing check in the coin list and the notice', () => {
         value: 50_000,
         bucket: 'assets',
         assets,
-        landingCovered: { inscriptionIds: covered, catIds: [], rareSats: [] },
+        landingCovered: { inscriptionIds: covered, catIds: [], rareSats: [], runeNames: [] },
       },
       cause: null,
       picker: NO_PICKER,

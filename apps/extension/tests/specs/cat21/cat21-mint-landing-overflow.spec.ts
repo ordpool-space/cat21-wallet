@@ -114,10 +114,15 @@ test.describe('CAT-21 mint confirm dialog at the popup width', () => {
 
     const statement = page.getByTestId('cat21-asset-consent-statement');
     // The coin's first sat is also a block's first sat, so the SDK names it too.
-    await expect(statement).toHaveText([
-      `I know that Inscription ${INSCRIPTION_ID} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}), together with the new cat on its sat.`,
-      `I know that ${LANDING_RARE_SAT} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}), together with the new cat on its sat.`,
-    ]);
+    // Further statements follow for the sats after it that go to the recipient;
+    // a sat of two rare kinds is named once per kind there, which the SDK words
+    // anew, so only the landing sat's two statements are pinned.
+    await expect(statement.nth(0)).toHaveText(
+      `I know that Inscription ${INSCRIPTION_ID} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}), together with the new cat on its sat.`
+    );
+    await expect(statement.nth(1)).toHaveText(
+      `I know that ${LANDING_RARE_SAT} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}), together with the new cat on its sat.`
+    );
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
     const widths = await page.evaluate(() => ({
       document: document.documentElement.scrollWidth,
