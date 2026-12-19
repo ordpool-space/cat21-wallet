@@ -82,9 +82,8 @@ export interface MintLanding {
   /** The confirmations the landing needs (`assetConsentRequests`); empty when none. */
   requests: AssetConsentRequest[];
   /**
-   * The refusal's sentence shown with the boxes (a landing code of the SDK's,
-   * `isFundingLandingCode`: the landing sat asked about, or an asset away from
-   * it leaving); null with no request.
+   * The refusal's sentence shown with the boxes, for any landing code of the
+   * SDK's (`isFundingLandingCode`); null with no request.
    */
   message: string | null;
   /**

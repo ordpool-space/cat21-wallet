@@ -46,7 +46,7 @@ export const assetDetails = {
   cat: {
     ...noAssets,
     catIds: [catId],
-    cats: [{ catId: catId, number: 7, sat: null }],
+    cats: [{ catId: catId, number: 7, sat: 1234 }],
     catSat: 1234,
   },
 } satisfies Record<string, UtxoAssetDetail>;

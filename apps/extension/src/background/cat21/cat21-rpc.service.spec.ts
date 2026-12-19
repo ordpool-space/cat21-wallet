@@ -2803,7 +2803,7 @@ describe('Cat21RpcService.acceptBid', () => {
       const payload = {
         ...makeAcceptBidIntent(),
         assetConsents: [{ token: 'ab'.repeat(32) }],
-        statements: [keepNumbersOnOneLine('I know that nothing leaves.')],
+        statements: ['I know that nothing leaves.'],
       };
       expect(await service.acceptBidConsentRequest(payload)).toBeNull();
     });

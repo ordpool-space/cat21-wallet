@@ -484,7 +484,7 @@ describe('describeFundingNotice', () => {
     const model = describeFundingNotice(
       assetNotice({
         catIds: [CAT_ID],
-        cats: [{ catId: CAT_ID, number: null, sat: null }],
+        cats: [{ catId: CAT_ID, number: null, sat: 1234 }],
         catSat: 1234,
       })
     );

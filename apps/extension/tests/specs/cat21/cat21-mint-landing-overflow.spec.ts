@@ -116,6 +116,8 @@ test.describe('CAT-21 mint confirm dialog at the popup width', () => {
     // The coin's first sat is also a block's first sat, so the SDK names it
     // too. The sat at offset 5 goes to the recipient as well: a Paliblock and a
     // 2D palindrome (the order the scan lists them), named once.
+    // The kinds below hold for block 1's first sats; the recorded coin opens there.
+    expect(FIRST_SAT / FIRST_EPOCH_SATS_PER_BLOCK).toBe(1);
     const palindromeSat = rareSatGroupInSentence([
       {
         sat: String(FIRST_SAT + 5),

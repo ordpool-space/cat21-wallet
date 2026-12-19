@@ -97,7 +97,7 @@ describe('contentScanVerdictOf, the rule of the port', () => {
           // ord's balance object, as /output/<outpoint> serialises it.
           runes: { 'UNCOMMON•GOODS': { amount: 100_050, divisibility: 2, symbol: '⧉' } },
           catIds: [parseCatId('cafe'.repeat(16))],
-          cats: [{ catId: parseCatId('cafe'.repeat(16)), number: 2121, sat: null }],
+          cats: [{ catId: parseCatId('cafe'.repeat(16)), number: 2121, sat: 1_234_567_890 }],
           catSat: 1_234_567_890,
           rareSat,
           rareSats,
@@ -109,7 +109,7 @@ describe('contentScanVerdictOf, the rule of the port', () => {
         inscriptionIds: ['dead'.repeat(16) + 'i0'],
         runeNames: ['UNCOMMON•GOODS'],
         catIds: [parseCatId('cafe'.repeat(16))],
-        cats: [{ catId: parseCatId('cafe'.repeat(16)), number: 2121, sat: null }],
+        cats: [{ catId: parseCatId('cafe'.repeat(16)), number: 2121, sat: 1_234_567_890 }],
         catSat: 1_234_567_890,
         rareSat,
         // The balances ride along, so the card and the notice show the amount.
