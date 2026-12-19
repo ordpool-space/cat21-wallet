@@ -11,7 +11,7 @@
  * RULES. When a rule changes, the spec changes too, together, in the
  * same commit.
  */
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -497,6 +497,8 @@ describe('HARD RULE: every wallet SDK import comes from ordpool-sdk/core, not ba
       [join(EXTENSION_ROOT, 'src'), join(REPO_ROOT, 'packages/services/src')],
       SOURCE_EXTS
     );
+    // The services root is read: its SDK consumer is among the scanned files.
+    expect(files).toContain(join(REPO_ROOT, 'packages/services/src/utxos/utxos.service.ts'));
     const offenders: string[] = [];
     for (const file of files) {
       const src = read(file);
@@ -519,21 +521,34 @@ describe('HARD RULE: every wallet SDK import comes from ordpool-sdk/core, not ba
 });
 
 describe('HARD RULE #10: one ordpool-sdk pin and one @scure/btc-signer across the workspace', () => {
+  /**
+   * Every workspace package directory, from the `packages:` list of pnpm-workspace.yaml:
+   * `dir/*` names each child directory, `dir` names itself.
+   */
+  function workspacePackageDirs(): string[] {
+    const workspace = read(join(REPO_ROOT, 'pnpm-workspace.yaml'));
+    const block = /^packages:\n((?: {2}- .*\n)+)/mu.exec(workspace);
+    expect(block, 'pnpm-workspace.yaml lists its packages').not.toBeNull();
+    const globs = Array.from((block?.[1] ?? '').matchAll(/^ {2}- '([^']+)'$/gmu), m => m[1]);
+    return globs.flatMap(glob =>
+      glob.endsWith('/*')
+        ? readdirSync(join(REPO_ROOT, glob.slice(0, -2))).map(
+            name => `${glob.slice(0, -2)}/${name}`
+          )
+        : [glob]
+    );
+  }
+
   /** The `ordpool-sdk` value of every workspace package.json that names it, keyed by its directory. */
   function sdkPins(): Record<string, string> {
     const pins: Record<string, string> = {};
-    for (const parent of ['apps', 'packages']) {
-      for (const name of readdirSync(join(REPO_ROOT, parent))) {
-        const manifest = join(REPO_ROOT, parent, name, 'package.json');
-        let text: string;
-        try {
-          text = read(manifest);
-        } catch {
-          continue;
-        }
-        const pin = /^\s*"ordpool-sdk": "([^"]+)"/mu.exec(text);
-        if (pin) pins[`${parent}/${name}`] = pin[1];
-      }
+    const dirs = workspacePackageDirs();
+    expect(dirs).toContain('tools');
+    for (const dir of dirs) {
+      const manifest = join(REPO_ROOT, dir, 'package.json');
+      if (!existsSync(manifest)) continue;
+      const pin = /^\s*"ordpool-sdk": "([^"]+)"/mu.exec(read(manifest));
+      if (pin) pins[dir] = pin[1];
     }
     return pins;
   }
