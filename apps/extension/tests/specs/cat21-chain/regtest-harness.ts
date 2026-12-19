@@ -483,6 +483,30 @@ export interface EsploraUtxo {
   status: { confirmed: boolean };
 }
 
+/** electrs' answer for who spends an output: unspent, or the spending txid. */
+export interface EsploraOutspend {
+  spent: boolean;
+  txid?: string;
+  status?: { confirmed: boolean };
+}
+
+export async function getEsploraOutspend(txid: string, vout: number): Promise<EsploraOutspend> {
+  return fetchJson<EsploraOutspend>(`${ELECTRS_BASE}/tx/${txid}/outspend/${vout}`);
+}
+
+/** Stock ord's answer for an output: its HTTP status and whether it calls the output spent. */
+export async function getStockOrdOutputSpent(
+  outpoint: string
+): Promise<{ status: number; spent: unknown }> {
+  const resp = await fetch(`${ORD_STOCK_BASE}/output/${outpoint}`, {
+    headers: { Accept: 'application/json' },
+  });
+  if (!resp.ok) return { status: resp.status, spent: null };
+  const body: unknown = await resp.json();
+  const spent = typeof body === 'object' && body !== null && 'spent' in body ? body.spent : null;
+  return { status: resp.status, spent };
+}
+
 export async function getAddressUtxos(address: string): Promise<EsploraUtxo[]> {
   return fetchJson<EsploraUtxo[]>(`${ELECTRS_BASE}/address/${address}/utxo`);
 }
