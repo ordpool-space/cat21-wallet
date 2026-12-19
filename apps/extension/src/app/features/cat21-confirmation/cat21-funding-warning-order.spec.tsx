@@ -25,7 +25,7 @@ const ASSETS: UtxoAssetDetail = {
   inscriptionIds: [`${'ab'.repeat(32)}i0`],
   runeNames: [],
   catIds: [CAT_ID],
-  cats: [{ catId: CAT_ID, number: 7 }],
+  cats: [{ catId: CAT_ID, number: 7, sat: null }],
   catSat: null,
   rareSat: null,
   runeBalances: null,

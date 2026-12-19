@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { rareSatInSentence } from 'ordpool-sdk/core';
+import { keepNumbersOnOneLine, rareSatInSentence } from 'ordpool-sdk/core';
 import { inscribedAt0CoinAnswers, routesForCoinAnswers } from 'ordpool-sdk/testing';
 
 import { test } from '../../fixtures/fixtures';
@@ -118,10 +118,14 @@ test.describe('CAT-21 mint confirm dialog at the popup width', () => {
     // recipient too). A sat of two rare kinds is named once per kind there,
     // which this spec does not pin: it pins the landing sat's two statements.
     await expect(statement.nth(0)).toHaveText(
-      `I know that Inscription ${INSCRIPTION_ID} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}), together with the new cat on its sat.`
+      keepNumbersOnOneLine(
+        `I know that Inscription ${INSCRIPTION_ID} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}), together with the new cat on its sat.`
+      )
     );
     await expect(statement.nth(1)).toHaveText(
-      `I know that ${LANDING_RARE_SAT} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}), together with the new cat on its sat.`
+      keepNumbersOnOneLine(
+        `I know that ${LANDING_RARE_SAT} goes to the recipient (${TEST_ACCOUNT_2_TAPROOT_ADDRESS}), together with the new cat on its sat.`
+      )
     );
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
     const widths = await page.evaluate(() => ({

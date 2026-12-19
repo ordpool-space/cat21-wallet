@@ -297,7 +297,7 @@ describe('describeFundingNotice', () => {
       inscriptionIds: [INSCRIPTION_ID],
       runeNames: ['UNCOMMON•GOODS'],
       catIds: [CAT_ID],
-      cats: [{ catId: CAT_ID, number: null }],
+      cats: [{ catId: CAT_ID, number: null, sat: null }],
       catSat: null,
       rareSat: { sat: '1', block: 5, rarity: 'epic' },
       runeBalances: null,
@@ -453,7 +453,7 @@ describe('describeFundingNotice', () => {
 
   it('NAMES a cat by its number when the scan looked it up, linked to its cat page', () => {
     const model = describeFundingNotice(
-      assetNotice({ catIds: [CAT_ID], cats: [{ catId: CAT_ID, number: 1234 }] })
+      assetNotice({ catIds: [CAT_ID], cats: [{ catId: CAT_ID, number: 1234, sat: null }] })
     );
     if (model.kind !== 'assets') throw new Error('expected assets');
     expect(fundingNoticeText(model, MAINNET)?.assetLines).toEqual([
@@ -468,7 +468,7 @@ describe('describeFundingNotice', () => {
 
   it('names a cat whose number the lookup did not give without any id, plain text when its sat is unknown', () => {
     const model = describeFundingNotice(
-      assetNotice({ catIds: [CAT_ID], cats: [{ catId: CAT_ID, number: null }] })
+      assetNotice({ catIds: [CAT_ID], cats: [{ catId: CAT_ID, number: null, sat: null }] })
     );
     if (model.kind !== 'assets') throw new Error('expected assets');
     // No number and no sat to point at: the line names no id and links nowhere.
@@ -482,7 +482,11 @@ describe('describeFundingNotice', () => {
 
   it('links a cat whose number the lookup did not give to the sat it sits on', () => {
     const model = describeFundingNotice(
-      assetNotice({ catIds: [CAT_ID], cats: [{ catId: CAT_ID, number: null }], catSat: 1234 })
+      assetNotice({
+        catIds: [CAT_ID],
+        cats: [{ catId: CAT_ID, number: null, sat: null }],
+        catSat: 1234,
+      })
     );
     if (model.kind !== 'assets') throw new Error('expected assets');
     expect(fundingNoticeText(model, MAINNET)?.assetLines[0]).toEqual({
@@ -509,7 +513,7 @@ describe('describeFundingNotice', () => {
         inscriptionIds: [INSCRIPTION_ID],
         runeNames: ['UNCOMMON•GOODS'],
         catIds: [CAT_ID],
-        cats: [{ catId: CAT_ID, number: null }],
+        cats: [{ catId: CAT_ID, number: null, sat: null }],
         rareSat: { sat: '1', block: 5, rarity: 'epic' },
       })
     );

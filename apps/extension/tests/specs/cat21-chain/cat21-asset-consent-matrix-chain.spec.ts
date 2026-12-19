@@ -1,5 +1,5 @@
 import { type BrowserContext, type Page, expect } from '@playwright/test';
-import { formatRunePile } from 'ordpool-sdk/core';
+import { formatRunePile, keepNumbersOnOneLine } from 'ordpool-sdk/core';
 import {
   type SeededCatCoin,
   type StockOrdOutput,
@@ -315,7 +315,9 @@ test.describe('the asset-safety matrix, the wallet’s rows (regtest chain truth
     await expect(box).toBeVisible();
     await expect(box).not.toBeChecked();
     await expect(page.getByTestId('cat21-asset-consent-statement')).toHaveText([
-      `I know that Cat #${coin.extra.number} goes to the recipient (${recipient}).`,
+      keepNumbersOnOneLine(
+        `I know that Cat #${coin.extra.number} goes to the recipient (${recipient}).`
+      ),
     ]);
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
     expectNothingBroadcast(broadcasts);
@@ -423,7 +425,9 @@ test.describe('the asset-safety matrix, the wallet’s rows (regtest chain truth
 
       // The text: the SDK's statement names the extra and the recipient in full.
       await expect(page.getByTestId('cat21-asset-consent-statement')).toHaveText(
-        items.map(item => `I know that ${item} goes to the recipient (${recipient}).`)
+        items.map(item =>
+          keepNumbersOnOneLine(`I know that ${item} goes to the recipient (${recipient}).`)
+        )
       );
       // The gate: one unticked box, Approve held until it is ticked.
       const box = page.getByTestId('cat21-asset-consent-checkbox');

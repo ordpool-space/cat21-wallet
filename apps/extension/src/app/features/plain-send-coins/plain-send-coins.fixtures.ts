@@ -43,7 +43,12 @@ export const assetDetails = {
     // The scan lists every rare sat, the rarest (`rareSat`) among them.
     rareSats: [{ sat: '1953125000000000', offset: 0, block: 390625, kind: 'uncommon' }],
   },
-  cat: { ...noAssets, catIds: [catId], cats: [{ catId: catId, number: 7 }], catSat: 1234 },
+  cat: {
+    ...noAssets,
+    catIds: [catId],
+    cats: [{ catId: catId, number: 7, sat: null }],
+    catSat: 1234,
+  },
 } satisfies Record<string, UtxoAssetDetail>;
 
 type AssetClass = keyof typeof assetDetails;

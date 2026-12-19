@@ -97,7 +97,7 @@ describe('contentScanVerdictOf, the rule of the port', () => {
           // ord's balance object, as /output/<outpoint> serialises it.
           runes: { 'UNCOMMON•GOODS': { amount: 100_050, divisibility: 2, symbol: '⧉' } },
           catIds: [parseCatId('cafe'.repeat(16))],
-          cats: [{ catId: parseCatId('cafe'.repeat(16)), number: 2121 }],
+          cats: [{ catId: parseCatId('cafe'.repeat(16)), number: 2121, sat: null }],
           catSat: 1_234_567_890,
           rareSat,
           rareSats,
@@ -109,7 +109,7 @@ describe('contentScanVerdictOf, the rule of the port', () => {
         inscriptionIds: ['dead'.repeat(16) + 'i0'],
         runeNames: ['UNCOMMON•GOODS'],
         catIds: [parseCatId('cafe'.repeat(16))],
-        cats: [{ catId: parseCatId('cafe'.repeat(16)), number: 2121 }],
+        cats: [{ catId: parseCatId('cafe'.repeat(16)), number: 2121, sat: null }],
         catSat: 1_234_567_890,
         rareSat,
         // The balances ride along, so the card and the notice show the amount.
@@ -125,8 +125,8 @@ describe('contentScanVerdictOf, the rule of the port', () => {
     // The SDK's classifyOutpoint looks the numbers up; this mapping is the only
     // way they reach the funding notice. A number the lookup could not resolve
     // travels as null, and the notice then names the cat by its id.
-    const resolved = { catId: parseCatId('cafe'.repeat(16)), number: 2121 };
-    const unresolved = { catId: parseCatId('beef'.repeat(16)), number: null };
+    const resolved = { catId: parseCatId('cafe'.repeat(16)), number: 2121, sat: null };
+    const unresolved = { catId: parseCatId('beef'.repeat(16)), number: null, sat: null };
     const result = contentScanVerdictOf(
       classification({
         clean: false,

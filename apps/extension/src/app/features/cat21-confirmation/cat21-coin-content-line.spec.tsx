@@ -46,8 +46,8 @@ const ASSETS: UtxoAssetDetail = {
   inscriptionIds: [INSCRIPTION_ID],
   runeNames: ['UNCOMMON•GOODS'],
   cats: [
-    { catId: UNNUMBERED_CAT_ID, number: null },
-    { catId: NUMBERED_CAT_ID, number: 7 },
+    { catId: UNNUMBERED_CAT_ID, number: null, sat: null },
+    { catId: NUMBERED_CAT_ID, number: 7, sat: null },
   ],
 };
 

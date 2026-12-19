@@ -6,6 +6,7 @@ import {
   type CatId,
   type CatUtxoAsset,
   type CatUtxoContent,
+  NBSP,
   Network,
   OrdHttpStatusError,
   type UtxoClassification,
@@ -14,6 +15,7 @@ import {
   defaultCoinLink,
   getDummyKeypair,
   inspectCatUtxoViaOrd,
+  keepNumbersOnOneLine,
   normalizeInscriptionId,
   parseCatId,
 } from 'ordpool-sdk/core';
@@ -1195,7 +1197,9 @@ describe('Cat21RpcService.transfer', () => {
       service = new Cat21RpcService(deps);
       const { request, coin } = await previewed(deps);
       expect(request.statements).toEqual([
-        `I know that Inscription ${RECORDED_OTHER_SAT_INSCRIPTION_ID} goes to the recipient (${recordedTransferIntent().recipient}).`,
+        keepNumbersOnOneLine(
+          `I know that Inscription ${RECORDED_OTHER_SAT_INSCRIPTION_ID} goes to the recipient (${recordedTransferIntent().recipient}).`
+        ),
       ]);
       const result = await service.transfer(recordedTransferIntent(), 'popup', coin, [
         { token: request.token },
@@ -1249,12 +1253,15 @@ describe('Cat21RpcService.transfer', () => {
       const refused = result.value.catUtxoRefused;
       if (!refused) throw new Error('expected the refusal to carry the coin’s facts');
 
-      // Every item a statement names is among the assets the agent is told about.
+      // Every item a statement names is among the assets the agent is told
+      // about: each statement opens with one of their labels, worded as the
+      // SDK words it (`keepNumbersOnOneLine`).
       const agentLabels = refused.assets.map(asset => capitalized(catUtxoAssetLabel(asset)));
       for (const statement of request.statements) {
-        const named = /^I know that (.+) goes to /u.exec(statement)?.[1];
+        const named = agentLabels.find(label =>
+          statement.startsWith(keepNumbersOnOneLine(`I know that ${label} goes to `))
+        );
         expect(named, statement).toBeDefined();
-        expect(agentLabels).toContain(named);
       }
       // And the notice above the box says what the agent's refusal says.
       const dialog = await readConfirmableCatUnit(deps.catUtxoContent, refused.outpoint, null);
@@ -1621,7 +1628,7 @@ describe('Cat21RpcService.transfer', () => {
         inscriptionIds: [],
         runeNames: [],
         catIds: [VALID_CAT_ID],
-        cats: [{ catId: VALID_CAT_ID, number: 2 }],
+        cats: [{ catId: VALID_CAT_ID, number: 2, sat: null }],
         catSat: null,
         rareSat: null,
         runeBalances: null,
@@ -2653,7 +2660,7 @@ describe('Cat21RpcService.acceptBid', () => {
   describe('the seller confirms what leaves with the coin', () => {
     /** A statement about the runes, ending with the bid's buyer output (output 0) named in full. */
     const BUYER_STATEMENT_END = new RegExp(
-      `UNCOMMON•GOODS .*goes to the buyer \\(${p2wpkhMainnet.address ?? 'no address'}\\)\\.$`,
+      `UNCOMMON•GOODS${NBSP}.*goes to the buyer \\(${p2wpkhMainnet.address ?? 'no address'}\\)\\.$`,
       'u'
     );
     function runesDeps() {
@@ -2796,7 +2803,7 @@ describe('Cat21RpcService.acceptBid', () => {
       const payload = {
         ...makeAcceptBidIntent(),
         assetConsents: [{ token: 'ab'.repeat(32) }],
-        statements: ['I know that nothing leaves.'],
+        statements: [keepNumbersOnOneLine('I know that nothing leaves.')],
       };
       expect(await service.acceptBidConsentRequest(payload)).toBeNull();
     });

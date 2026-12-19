@@ -8,6 +8,7 @@ import {
   buildCat21BidPsbt,
   catIdOfCat21OrdKey,
   formatRunePile,
+  keepNumbersOnOneLine,
 } from 'ordpool-sdk/core';
 import {
   type SeededCatCoin,
@@ -224,7 +225,9 @@ test.describe('the asset-safety matrix, rows 3 and 4: the wallet accepts a bid a
 
     // The text: the SDK's statements, the buyer's address in full.
     await expect(popup.getByTestId('cat21-asset-consent-statement')).toHaveText(
-      items.map(item => `I know that ${item} goes to the buyer (${buyerAddress}).`)
+      items.map(item =>
+        keepNumbersOnOneLine(`I know that ${item} goes to the buyer (${buyerAddress}).`)
+      )
     );
     // The gate: one unticked box per request, Approve held until it is ticked.
     const boxes = popup.getByTestId('cat21-asset-consent-checkbox');

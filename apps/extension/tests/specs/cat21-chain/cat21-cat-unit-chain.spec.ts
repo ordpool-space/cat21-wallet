@@ -5,7 +5,12 @@ import * as btc from '@scure/btc-signer';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { KnownOrdinalWalletType, Network, buildCat21BidPsbt } from 'ordpool-sdk/core';
+import {
+  KnownOrdinalWalletType,
+  Network,
+  buildCat21BidPsbt,
+  keepNumbersOnOneLine,
+} from 'ordpool-sdk/core';
 
 import { test } from '../../fixtures/fixtures';
 import {
@@ -275,7 +280,9 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     const box = page.getByTestId('cat21-asset-consent-checkbox');
     await expect(box).not.toBeChecked();
     await expect(page.getByTestId('cat21-asset-consent-statement')).toHaveText([
-      `I know that Cat #${deal.bonusCatNumber} goes to the buyer (${deal.buyerAddress}).`,
+      keepNumbersOnOneLine(
+        `I know that Cat #${deal.bonusCatNumber} goes to the buyer (${deal.buyerAddress}).`
+      ),
     ]);
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
     await capture(page, 'cat-unit-accept-consent.png');
@@ -371,7 +378,9 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
     const box = page.getByTestId('cat21-asset-consent-checkbox');
     await expect(box).not.toBeChecked();
     await expect(page.getByTestId('cat21-asset-consent-statement')).toHaveText([
-      `I know that Cat #${otherCatNumber} goes to the recipient (${recipient}).`,
+      keepNumbersOnOneLine(
+        `I know that Cat #${otherCatNumber} goes to the recipient (${recipient}).`
+      ),
     ]);
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
     await capture(page, 'cat-unit-consent-two-sats.png');

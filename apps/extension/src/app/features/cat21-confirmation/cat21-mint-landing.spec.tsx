@@ -17,6 +17,7 @@ import {
   assetConsentRequest,
   getDummyKeypair,
   inspectCatUtxoViaOrd,
+  keepNumbersOnOneLine,
   normalizeInscriptionId,
   parseCatId,
 } from 'ordpool-sdk/core';
@@ -139,7 +140,7 @@ const NAMED_CAT = {
     inscriptionIds: [CAT_COIN_INSCRIPTION],
     runeNames: [],
     catIds: [CAT_ID],
-    cats: [{ catId: CAT_ID, number: CAT_NUMBER }],
+    cats: [{ catId: CAT_ID, number: CAT_NUMBER, sat: null }],
     catSat: null,
     rareSat: null,
     runeBalances: null,
@@ -588,7 +589,9 @@ describe('the mint’s landing in the confirm dialog', () => {
     expect(landing.message).toBe(sentence);
     expect(landing.requests.map(request => request.statements)).toEqual([
       [
-        `I know that Inscription ${SECOND_INSCRIPTION} goes to the recipient (${OTHER_ADDR}), together with the new cat on its sat.`,
+        keepNumbersOnOneLine(
+          `I know that Inscription ${SECOND_INSCRIPTION} goes to the recipient (${OTHER_ADDR}), together with the new cat on its sat.`
+        ),
       ],
     ]);
     render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
@@ -752,7 +755,9 @@ describe('the mint’s landing on the SDK’s refusal codes', () => {
     expect(landing.message).toBe(sentence);
     expect(landing.requests.map(request => request.statements)).toEqual([
       [
-        `I know that this coin carries Inscription ${INSCRIPTION_ID}, but not on which of its sats, so the new cat may go onto it, and it goes to the recipient (${OTHER_ADDR}) and the miner as fee, where it is lost.`,
+        keepNumbersOnOneLine(
+          `I know that this coin carries Inscription ${INSCRIPTION_ID}, but not on which of its sats, so the new cat may go onto it, and it goes to the recipient (${OTHER_ADDR}) and the miner as fee, where it is lost.`
+        ),
       ],
     ]);
     render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
@@ -862,7 +867,9 @@ describe('a rare sat on the landing sat', () => {
     expect(landing.info).toEqual([]);
     expect(landing.requests.map(request => request.statements)).toEqual([
       [
-        `I know that the uncommon sat from block${NBSP}9 goes to the recipient (${OTHER_ADDR}), together with the new cat on its sat.`,
+        keepNumbersOnOneLine(
+          `I know that the uncommon sat from block${NBSP}9 goes to the recipient (${OTHER_ADDR}), together with the new cat on its sat.`
+        ),
       ],
     ]);
     render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
@@ -932,7 +939,9 @@ describe('what leaves from elsewhere on the funding coin', () => {
         inscriptionIds: assets.flatMap(a => (a.kind === 'inscription' ? [a.inscriptionId] : [])),
         runeNames: [],
         catIds: assets.flatMap(a => (a.kind === 'cat' ? [a.catId] : [])),
-        cats: assets.flatMap(a => (a.kind === 'cat' ? [{ catId: a.catId, number: a.number }] : [])),
+        cats: assets.flatMap(a =>
+          a.kind === 'cat' ? [{ catId: a.catId, number: a.number, sat: null }] : []
+        ),
         catSat: null,
         rareSat: null,
         runeBalances: null,
@@ -956,13 +965,13 @@ describe('what leaves from elsewhere on the funding coin', () => {
       'The coin paying for this mint carries Cat #7, which leaves your wallet with this transaction. Confirm it below to use this coin.';
     expect(landing.message).toBe(sentence);
     expect(landing.requests.map(request => request.statements)).toEqual([
-      ['I know that Cat #7 goes to the miner as fee and is lost.'],
+      [keepNumbersOnOneLine('I know that Cat #7 goes to the miner as fee and is lost.')],
     ]);
     render(<MintDialog intent={mintTo(ORDINALS_ADDR)} state={state} />);
     expect(screen.getByTestId('cat21-mint-landing-message').textContent).toBe(sentence);
     expect(
       screen.getAllByTestId('cat21-asset-consent-statement').map(node => node.textContent)
-    ).toEqual(['I know that Cat #7 goes to the miner as fee and is lost.']);
+    ).toEqual([keepNumbersOnOneLine('I know that Cat #7 goes to the miner as fee and is lost.')]);
     expect(screen.queryAllByTestId('cat21-funding-notice-asset')).toHaveLength(0);
     expect(boxes()).toHaveLength(1);
     expect(approve().hasAttribute('disabled')).toBe(true);
@@ -984,7 +993,11 @@ describe('what leaves from elsewhere on the funding coin', () => {
       'The coin paying for this mint carries Inscription dddddddd…ddddddi0, which leaves your wallet with this transaction. Confirm it below to use this coin.'
     );
     expect(landing.requests.map(request => request.statements)).toEqual([
-      [`I know that Inscription ${DD_ID} goes to an address that is not yours (${OTHER_ADDR}).`],
+      [
+        keepNumbersOnOneLine(
+          `I know that Inscription ${DD_ID} goes to an address that is not yours (${OTHER_ADDR}).`
+        ),
+      ],
     ]);
     render(<MintDialog intent={intent} state={state} />);
     expect(
@@ -1000,7 +1013,11 @@ describe('what leaves from elsewhere on the funding coin', () => {
       'The coin paying for this mint carries Inscription dddddddd…ddddddi0, which leaves your wallet with this transaction. Confirm it below to use this coin.'
     );
     expect(landing.requests.map(request => request.statements)).toEqual([
-      [`I know that Inscription ${DD_ID} goes to the recipient (${OTHER_ADDR}).`],
+      [
+        keepNumbersOnOneLine(
+          `I know that Inscription ${DD_ID} goes to the recipient (${OTHER_ADDR}).`
+        ),
+      ],
     ]);
     render(<MintDialog intent={mintTo(OTHER_ADDR)} state={state} />);
     expect(boxes()).toHaveLength(1);
@@ -1029,8 +1046,10 @@ describe('what leaves from elsewhere on the funding coin', () => {
     );
     expect(landing.requests.map(request => request.statements)).toEqual([
       [
-        'I know that Cat #7 goes to the miner as fee and is lost.',
-        `I know that Inscription ${DD_ID} goes to the miner as fee and is lost.`,
+        keepNumbersOnOneLine('I know that Cat #7 goes to the miner as fee and is lost.'),
+        keepNumbersOnOneLine(
+          `I know that Inscription ${DD_ID} goes to the miner as fee and is lost.`
+        ),
       ],
     ]);
   });
@@ -1043,8 +1062,10 @@ describe('what leaves from elsewhere on the funding coin', () => {
     );
     expect(landing.requests.map(request => request.statements)).toEqual([
       [
-        `I know that Inscription ${DD_ID} goes to the recipient (${OTHER_ADDR}), together with the new cat on its sat.`,
-        'I know that Cat #7 goes to the miner as fee and is lost.',
+        keepNumbersOnOneLine(
+          `I know that Inscription ${DD_ID} goes to the recipient (${OTHER_ADDR}), together with the new cat on its sat.`
+        ),
+        keepNumbersOnOneLine('I know that Cat #7 goes to the miner as fee and is lost.'),
       ],
     ]);
   });

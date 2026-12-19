@@ -5,7 +5,7 @@ import { HomePageSelectors } from '@tests/selectors/home.selectors';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LEDGER_LABELS, rareSatInSentence } from 'ordpool-sdk/core';
+import { LEDGER_LABELS, keepNumbersOnOneLine, rareSatInSentence } from 'ordpool-sdk/core';
 import { seedDirtyCoin } from 'ordpool-sdk/e2e';
 
 import { test } from '../../fixtures/fixtures';
@@ -460,7 +460,9 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     );
     await expect(page.getByTestId('cat21-funding-notice')).toHaveCount(0);
     await expect(page.getByTestId('cat21-asset-consent-statement')).toHaveText(
-      `I know that ${rareSatInSentence(rare)} goes to the recipient (${recipient}), together with the new cat on its sat.`
+      keepNumbersOnOneLine(
+        `I know that ${rareSatInSentence(rare)} goes to the recipient (${recipient}), together with the new cat on its sat.`
+      )
     );
     const box = page.getByTestId('cat21-asset-consent-checkbox');
     await expect(box).toHaveCount(1);

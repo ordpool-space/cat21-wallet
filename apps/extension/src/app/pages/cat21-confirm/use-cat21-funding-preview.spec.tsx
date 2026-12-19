@@ -21,6 +21,7 @@ import {
   feeSatsAtRate,
   formatSatAmount,
   getDummyKeypair,
+  keepNumbersOnOneLine,
   normalizeInscriptionId,
   parseCatId,
 } from 'ordpool-sdk/core';
@@ -346,7 +347,9 @@ describe('simulateFundingPreview', () => {
           action: 'transfer',
           role: 'cat-utxo',
           statements: [
-            `I know that Inscription ${normalizeInscriptionId(`${'d3'.repeat(32)}i0`)} goes to the recipient (${TRANSFER.recipient}).`,
+            keepNumbersOnOneLine(
+              `I know that Inscription ${normalizeInscriptionId(`${'d3'.repeat(32)}i0`)} goes to the recipient (${TRANSFER.recipient}).`
+            ),
           ],
         },
       });
@@ -983,7 +986,9 @@ describe('a deliberately picked coin that is not plain bitcoin, in the dialog', 
     const landing = mintLandingOf(state);
     expect(landing?.requests.map(request => request.statements)).toEqual([
       [
-        `I know that the rare sat ${palindromeSat} (3D palindrome) goes to the recipient (${OTHER_ADDR}), together with the new cat on its sat.`,
+        keepNumbersOnOneLine(
+          `I know that the rare sat ${palindromeSat} (3D palindrome) goes to the recipient (${OTHER_ADDR}), together with the new cat on its sat.`
+        ),
       ],
     ]);
     expect(mintLandingHoldsApprove(landing, [])).toBe(true);

@@ -4,7 +4,7 @@ import { wordlist } from '@scure/bip39/wordlists/english';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LEDGER_LABELS, rareSatInSentence } from 'ordpool-sdk/core';
+import { LEDGER_LABELS, keepNumbersOnOneLine, rareSatInSentence } from 'ordpool-sdk/core';
 import { seedCatCoin, seedDirtyCoin, seedInscribedCoin } from 'ordpool-sdk/e2e';
 
 import { test } from '../../fixtures/fixtures';
@@ -315,7 +315,9 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
       `The coin paying for this mint carries Cat #${coin.cat.catNumber}, which leaves your wallet with this transaction. Confirm it below to use this coin.`
     );
     await expect(page.getByTestId('cat21-asset-consent-statement')).toHaveText([
-      `I know that Cat #${coin.cat.catNumber} goes to the miner as fee and is lost.`,
+      keepNumbersOnOneLine(
+        `I know that Cat #${coin.cat.catNumber} goes to the miner as fee and is lost.`
+      ),
     ]);
     // The gate: one unticked box holds Approve; the tick releases it. Not clicked.
     const box = page.getByTestId('cat21-asset-consent-checkbox');
