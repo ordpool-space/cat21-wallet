@@ -450,12 +450,15 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     // The intent arrives over the agent's bridge in manual mode: the wallet
     // shows the person the same dialog, naming the asset on the coin.
     await openDialog(page, extensionId, 'cat21-mint-confirm', { recipient, feeRate: 5 }, 'mcp-nmh');
-    const notice = page.getByTestId('cat21-funding-notice');
-    await notice.waitFor({ state: 'visible', timeout: 30_000 });
-    await expect(notice.getByTestId('cat21-funding-notice-asset')).toHaveCount(1);
     // The rare sat sits on the landing sat and the new cat goes to someone
-    // else, so the rare sat leaves the wallet: the SDK's statement with an
-    // unticked box, Approve held until the person ticks it.
+    // else, so the rare sat leaves the wallet: the SDK's sentence above an
+    // unticked box, Approve held until the person ticks it. The notice names
+    // only what comes home as change, so nothing on this coin is left for it.
+    await expect(page.getByTestId('cat21-mint-landing-message')).toHaveText(
+      `The coin paying for this mint carries ${rareSatInSentence(rare)} on the sat the new cat goes onto. Confirm it below to use this coin.`,
+      { timeout: 30_000 }
+    );
+    await expect(page.getByTestId('cat21-funding-notice')).toHaveCount(0);
     await expect(page.getByTestId('cat21-asset-consent-statement')).toHaveText(
       `I know that ${rareSatInSentence(rare)} goes to the recipient (${recipient}), together with the new cat on its sat.`
     );
@@ -466,9 +469,6 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     // The person sees that an agent asked for this, not their own click.
     await expect(page.getByTestId('cat21-confirmation-requested-by-agent')).toHaveText(
       'Requested by your agent'
-    );
-    await expect(page.getByTestId('cat21-funding-notice')).toContainText(
-      'This payment uses a coin that carries assets'
     );
     await shoot(page, 'agent-intent-asset-notice.png');
     await box.check();
