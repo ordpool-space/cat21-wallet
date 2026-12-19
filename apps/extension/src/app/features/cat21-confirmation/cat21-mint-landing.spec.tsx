@@ -464,7 +464,10 @@ describe('the mint’s landing in the confirm dialog', () => {
     expect(approve().hasAttribute('disabled')).toBe(true);
   });
 
-  it('Approve waits until every box is ticked: one box per request, each with its own statements', async () => {
+  // The SDK carries at most one request per mint (the coin the new cat lands
+  // on), so no mint preview reaches two boxes; the second request is added here
+  // to test the component, which renders one box per request.
+  it('component test, a state no mint reaches: with two requests Approve waits until both boxes are ticked, each with its own statements', async () => {
     const base = landingOrThrow(await preview(OTHER_ADDR));
     const second = fundingRequest(`${'bb'.repeat(32)}:1`, `Cat #12`);
     const state = { ...(await preview(OTHER_ADDR)) };

@@ -1065,3 +1065,10 @@ describe('coinListOpener: the coin list stays reachable', () => {
     expect(coinListOpener({ ...row, rows: [] }, true, none)).toBe('none');
   });
 });
+
+describe('the scan-failure sentence', () => {
+  it.todo(
+    'reads exactly "A funding coin could not be content-checked, so it is not safe to spend automatically. Try again in a moment."'
+  );
+  it.todo('names no cause: no parenthesis, no index, nothing unreachable, no "because"');
+});
