@@ -1,5 +1,6 @@
 import { BrowserContext, Page } from '@playwright/test';
 import {
+  TEST_TESNET_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
   TEST_TESTNET_ACCOUNT_2_BTC_ADDRESS,
   TEST_TESTNET_ACCOUNT_2_TAPROOT_ADDRESS,
 } from '@tests/mocks/constants';
@@ -59,7 +60,7 @@ async function mockPopupRequests(context: BrowserContext) {
       vout: 1,
       value: 200_000,
       height: 98330,
-      address: 'tb1q4qgnjewwun2llgken94zqjrx5kpqqycaz5522d',
+      address: TEST_TESNET_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
     },
   ]);
   await mockTestAccountBtcBroadcastTransaction(popup);

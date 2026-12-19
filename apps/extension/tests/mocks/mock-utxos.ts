@@ -4,7 +4,18 @@ import type { BrowserContext, Page } from '@playwright/test';
 
 import { BITCOIN_API_BASE_URL_TESTNET4 } from '@leather.io/models';
 
-import { TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS, TEST_ACCOUNT_1_TAPROOT_ADDRESS } from './constants';
+import {
+  TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
+  TEST_ACCOUNT_1_TAPROOT_ADDRESS,
+  TEST_ACCOUNT_2_TAPROOT_ADDRESS,
+} from './constants';
+
+/**
+ * An output of the mocked funding transaction below a coin's vout that pays
+ * someone else: test account 2, at 330 sats, the dust threshold of a P2TR
+ * output at Bitcoin Core's default dust relay fee (`GetDustThreshold`).
+ */
+const FILLER_OUTPUT = { scriptpubkey_address: TEST_ACCOUNT_2_TAPROOT_ADDRESS, value: 330 };
 
 export const mockUtxos = [
   {
@@ -161,9 +172,7 @@ function fundingTxOf(coins: AddressCoinMock[]) {
   const [first] = coins;
   const outputs = Array.from({ length: Math.max(...coins.map(c => c.vout)) + 1 }, (_, n) => {
     const coin = coins.find(c => c.vout === n);
-    return coin
-      ? { scriptpubkey_address: coin.address, value: coin.value }
-      : { scriptpubkey_address: 'bc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqpay', value: 1000 };
+    return coin ? { scriptpubkey_address: coin.address, value: coin.value } : FILLER_OUTPUT;
   });
   return {
     txid: first.txid,

@@ -102,8 +102,7 @@ const manifest = {
    * blocked fetch in DevTools - easier to discover than an undetected
    * outbound call. Leather upstream uses an open host pattern because it
    * talks to a broad set of Stacks + Bitcoin + DEX hosts; we cut the
-   * surface to the Cat21-essential hosts plus the Leather plumbing that
-   * still runs in the background (market data, fee rates). */
+   * surface to the Cat21-essential hosts. */
   host_permissions: [
     // Cat-data backbone (our infrastructure).
     'https://ord.cat21.space/*',

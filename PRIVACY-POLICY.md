@@ -1,6 +1,6 @@
 # CAT-21 wallet — Privacy Policy
 
-Effective: 2026-11-18
+Effective: 2026-12-19
 
 CAT-21 wallet is a Bitcoin-L1 browser-extension wallet for active CAT-21
 cat trading. It is a fork of [Leather](https://github.com/leather-io/mono)
