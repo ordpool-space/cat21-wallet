@@ -842,9 +842,16 @@ function Cat21ConfirmRoute() {
     consentHoldsApprove(catUnit, consentOutlook, assetConsents) || landingRequestOpen;
   // The SDK's sentence of a click refused for its confirmation, above the list
   // it asks to read again, while a box for a request it is about is shown.
+  // The boxes on screen: the cat coin's while its notice shows it, the mint's
+  // landing while the funding area shows.
+  const catCoinBox =
+    catUnitView != null && consentBoxShown(catUnitView, assetConsentRequest)
+      ? assetConsentRequest
+      : null;
+  const landingBoxes = catUnitView?.kind === 'refused' ? [] : (mintLanding?.requests ?? []);
   const refusalSentence = shownConsentRefusal(
     consentRefusal,
-    [...(assetConsentRequest ? [assetConsentRequest] : []), ...(mintLanding?.requests ?? [])],
+    [...(catCoinBox ? [catCoinBox] : []), ...landingBoxes],
     assetConsents
   );
   const fundingNotice =

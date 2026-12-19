@@ -1920,6 +1920,11 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
       expect(reread).toContain(`['${key}']`);
     }
     expect(reread).toMatch(/resetQueries\(\{ queryKey \}\)/);
+    // It follows only the boxes on screen: the cat coin's while its notice shows it.
+    expect(src).toMatch(
+      /const catCoinBox =\s*catUnitView != null && consentBoxShown\(catUnitView, assetConsentRequest\)/
+    );
+    expect(src).toMatch(/\[\.\.\.\(catCoinBox \? \[catCoinBox\] : \[\]\), \.\.\.landingBoxes\]/);
     // The sentence comes first in the funding slot, before the list it names.
     expect(src).toMatch(
       /data-testid="cat21-consent-refusal"[\s\S]*?\{refusalSentence\}[\s\S]*?\{fundingArea\}/

@@ -292,15 +292,6 @@ export function outcomeHoldsApprove(reason: string): boolean {
   return reason === 'result-unknown';
 }
 
-/**
- * What the dialog shows for a click the service refused. A refusal that asks
- * for a confirmation carries the SDK's own sentence (`consentFacts`), the one
- * for a confirmation whose request has changed (`asset-consent-stale`)
- * included: it stands above the list of what goes along (`consentRefusal`),
- * with the tokens of the requests it is about, and the dialog reads that list
- * again. Every other refusal is humanized into the error under the list
- * (`error`).
- */
 /** A refused click's sentence and the tokens of the requests it is about. */
 export interface ConsentRefusal {
   message: string;
@@ -321,6 +312,15 @@ export function shownConsentRefusal(
   return open.some(request => refusal.tokens.includes(request.token)) ? refusal.message : null;
 }
 
+/**
+ * What the dialog shows for a click the service refused. A refusal that asks
+ * for a confirmation carries the SDK's own sentence (`consentFacts`), the one
+ * for a confirmation whose request has changed (`asset-consent-stale`)
+ * included: it stands above the list of what goes along (`consentRefusal`),
+ * with the tokens of the requests it is about, and the dialog reads that list
+ * again. Every other refusal is humanized into the error under the list
+ * (`error`).
+ */
 export function clickRefusalView(denial: {
   reason: string;
   detail?: string;
