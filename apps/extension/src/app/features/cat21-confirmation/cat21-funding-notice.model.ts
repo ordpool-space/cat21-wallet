@@ -49,7 +49,7 @@ export type FundingPreviewState =
   | {
       status: MintStatus;
       assets: UtxoAssetDetail | null;
-      /** The resolved coin, with what its landing sat keeps as information (`landingCovered`). */
+      /** The resolved coin, with what an information line or a box already names (`landingCovered`). */
       fundingUtxo:
         | (CoreFundingUtxo & FundingPinContent & Pick<AnnotatedFundingUtxo, 'landingCovered'>)
         | null;
@@ -68,9 +68,12 @@ export type FundingPreviewState =
     };
 
 /**
- * What a mint's new cat lands on: the funding coin's first sat, as the SDK's
- * preview reports it (`previewMint`). With `refusal` set no coin is resolved
- * (`fundingUtxo` null, nothing pinned) while the candidates stay listed.
+ * What the mint does with the funding coin's assets, as the SDK's preview
+ * reports it (`previewMint`): the new cat lands on the coin's first sat, and
+ * every other asset on the coin goes where the built transaction takes it
+ * (the recipient, the miner as fee, another address, or home as change).
+ * With `refusal` set no coin is resolved (`fundingUtxo` null, nothing pinned)
+ * while the candidates stay listed.
  */
 export interface MintLanding {
   /** The SDK's lines for what stays the wallet's own (`landingInfo`): information, never a gate. */
@@ -296,8 +299,8 @@ export function describeFundingNotice(state: FundingPreviewState): FundingNotice
       return { kind: 'unavailable', reason: previewFailedReason() };
     }
     // The resolved coin as the SDK returns it, `landingCovered` included: the
-    // notice leaves out what the landing info already tells, and says nothing
-    // when that is all the coin carries.
+    // notice leaves out what an information line or a box already names, so it
+    // names what comes home as change, and says nothing when nothing is left.
     const coin = { ...pick, bucket: pick.bucket };
     if (fundingNoticeView(coin) == null) return { kind: 'none' };
     return { kind: 'assets', pick: coin };

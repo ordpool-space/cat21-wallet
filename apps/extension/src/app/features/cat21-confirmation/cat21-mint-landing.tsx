@@ -36,11 +36,12 @@ interface Cat21MintLandingProps {
 }
 
 /**
- * What a mint's new cat lands on, before Approve, in the SDK's words: the
- * lines for what stays the wallet's own as plain information (no box, never a
- * gate), and, when something on that sat leaves the wallet, the refusal's
- * sentence as a neutral line directly above one unticked box per request
- * (`Cat21AssetConsent`). Neither sits in a notice box.
+ * What the mint does with the funding coin's assets, before Approve, in the
+ * SDK's words: the lines for what stays the wallet's own on the landing sat as
+ * plain information (no box, never a gate), and, when anything on the coin
+ * leaves the wallet (with the new cat, to another address, or to the miner as
+ * fee), the refusal's sentence as a neutral line directly above one unticked
+ * box per request (`Cat21AssetConsent`). Neither sits in a notice box.
  */
 export function Cat21MintLanding({ landing, consents, onChange }: Cat21MintLandingProps) {
   if (landing.info.length === 0 && landing.requests.length === 0) return null;
