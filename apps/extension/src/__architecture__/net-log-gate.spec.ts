@@ -42,10 +42,14 @@ function check(dir: string, hostsFile: string) {
   };
 }
 
-/** The value of `export const <name> = '<value>'` in the packages' sources, or null. */
+/** The value of `export const <name> = '<value>'` in the packages' and the extension's sources, or null. */
 function definitionOf(name: string): string | null {
   const pattern = new RegExp(`export const ${name} = '([^']*)'`, 'u');
-  for (const file of sourceFiles(path.join(REPO, 'packages'))) {
+  const files = [
+    ...sourceFiles(path.join(REPO, 'packages')),
+    ...sourceFiles(path.join(REPO, 'apps/extension/src'), true),
+  ];
+  for (const file of files) {
     const found = pattern.exec(readFileSync(file, 'utf8'));
     if (found) return found[1];
   }
@@ -111,6 +115,7 @@ describe('the net-log gate of the e2e lanes', () => {
     const entries = hostsWithComments();
     expect(entries.map(entry => entry.host)).toEqual([
       'api.ordpool.space',
+      'backend2.cat21.space',
       'ord.cat21.space',
       'ord.ordpool.space',
       'staging.api.leather.io',
