@@ -1617,7 +1617,7 @@ function mapCoreError(err: unknown): Cat21RpcResult {
   // A cat UTXO ord would not move (something on another sat, runes, no cat,
   // unknown content): stopped before signing, with what was read on it.
   if (err instanceof CatUtxoRefusedError) return deniedCatUtxoRefused(err);
-  // A mint's landing (`funding-sat-unconfirmed`) or another inscribe refusal:
+  // A mint's landing (a code `isFundingLandingCode` names) or another inscribe refusal:
   // stopped before signing, with the SDK's sentence, and for a refusal a
   // confirmation lifts the request the dialog shows.
   if (err instanceof InscribeInputError) return deniedInscribeInput(err);
