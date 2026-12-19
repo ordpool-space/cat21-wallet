@@ -29,8 +29,8 @@ import { cantAcceptLabel, readConfirmableCatUnit } from './cat21-cat-unit.model'
  * composes it (`ConsentDialog`).
  *
  * A name given twice (4a) is refused by the SDK's accept rule before the coin
- * is read, so its sentence names the cat by its mint txid; a cat away from the coin's first sat (4b) is refused by the same
- * rule. Both run on the regtest chain once the SDK seeds such a coin.
+ * is read, so its sentence names the cat by its mint txid; a cat away from
+ * the coin's first sat (4b) is refused by the same rule.
  */
 
 const ORD_BASE = 'https://ord.example';

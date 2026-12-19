@@ -26,6 +26,7 @@ import {
   installRegtestRoutes,
   mine,
   newCapture,
+  newRegtestAddress,
   openCat21RequestPopup,
   readReceiveAddress,
   stashCat21Request,
@@ -45,8 +46,10 @@ import {
  * box per asset, with the SDK's statements naming the buyer's address in
  * full; Approve waits for every tick; on chain the buyer holds the cat and the
  * extra on output 0, at the incoming coin's value, and the seller is paid.
- * Row 4c: the bid points at a coin with no cat: the SDK's sentence, no box,
- * Approve held, nothing broadcast, the coin unspent.
+ * Row 4c: the bid points at a coin with no cat (the SDK's sentence, no box,
+ * Approve held, nothing broadcast, the coin unspent), or at a cat coin the
+ * seller has already sent away (the SDK's sentence, no box, Approve held, the
+ * send the only broadcast, the seller's coins as they were).
  *
  * Row 3b: an inscription away from the cat's sat is refused outright by the
  * SDK's accept rule, so the lane pins that refusal. Rows 4a (a name given
@@ -164,6 +167,15 @@ async function expectRefusedAccept(popup: Page, sentence: string) {
   const approve = popup.getByTestId('cat21-confirmation-approve');
   await expect(approve).toHaveText('Can’t accept this coin');
   await expect(approve).toBeDisabled();
+}
+
+/** The seller's coins at both addresses, as outpoints, sorted. */
+async function sellerUtxos(paymentAddress: string, ordinalsAddress: string): Promise<string[]> {
+  const utxos = [
+    ...(await getAddressUtxos(paymentAddress)),
+    ...(await getAddressUtxos(ordinalsAddress)),
+  ];
+  return utxos.map(u => `${u.txid}:${u.vout}`).sort();
 }
 
 /** The coin is still unspent at the seller's address. */
@@ -315,5 +327,62 @@ test.describe('the asset-safety matrix, rows 3 and 4: the wallet accepts a bid a
     // here proves both layers; the gate alone is pinned by the DOM lanes.
     expectNothingBroadcast(broadcasts);
     await expectUnspent(ordinalsAddress, plain);
+  });
+
+  test('row 4c: the bid points at a cat coin the seller has already sent away: the SDK’s sentence, no box, Approve held, nothing broadcast beyond that send', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    const { broadcasts, paymentAddress, ordinalsAddress } = await sellerOnRegtest(
+      context,
+      page,
+      extensionId,
+      () => onboardingPage.signInWithTestAccount(extensionId)
+    );
+    fundAddress(paymentAddress, 0.001);
+    const coin = await seedCatCoin({ ordinalsAddress });
+    const before = await getStockOrdOutput(`${coin.txid}:${coin.vout}`);
+
+    // The seller sends the cat coin away, a plain transfer, confirmed.
+    await stashCat21Request(page, 'e2e-matrix-row-4c-send', {
+      catId: coin.txid,
+      recipient: newRegtestAddress('bech32m'),
+      feeRate: 5,
+      mode: 'manual',
+    });
+    const send = await openCat21RequestPopup(
+      context,
+      extensionId,
+      'cat21-transfer-confirm',
+      'e2e-matrix-row-4c-send'
+    );
+    const transferTxid = await approveUntilBroadcast(send, broadcasts);
+    mine(1);
+    await waitElectrsSynced();
+    await waitOrdStockIndexed(transferTxid, 0);
+    const transfer = await getEsploraTx(transferTxid);
+    expect(transfer.vin.map(i => `${i.txid}:${i.vout}`)).toContain(`${coin.txid}:${coin.vout}`);
+
+    // The buyer bids on the old outpoint; the seller accepts over the native host.
+    const { bidPsbt } = await buyerBid(
+      { txid: coin.txid, vout: coin.vout, value: coin.value, scriptPubKey: before.script_pubkey },
+      paymentAddress
+    );
+    const utxosBefore = await sellerUtxos(paymentAddress, ordinalsAddress);
+    const popup = await openAccept(context, page, extensionId, 'e2e-matrix-row-4c-spent', {
+      bidPsbt,
+      catId: coin.txid,
+      seller: { txid: coin.txid, vout: coin.vout },
+    });
+
+    await expectRefusedAccept(
+      popup,
+      'The content of this coin is not known yet, so it cannot be moved safely. Try again once the indexes have caught up.'
+    );
+    // The send is the only transaction, and the seller's coins are as they were.
+    expect(broadcasts.txids).toEqual([transferTxid]);
+    expect(await sellerUtxos(paymentAddress, ordinalsAddress)).toEqual(utxosBefore);
   });
 });
