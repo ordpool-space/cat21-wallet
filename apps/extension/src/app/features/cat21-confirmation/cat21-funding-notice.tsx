@@ -77,7 +77,12 @@ export function Cat21FundingNotice({ model, context, onChooseCoin }: Cat21Fundin
         data-testid={`cat21-funding-notice-${model.kind}`}
       >
         <styled.span textStyle="label.01">Can’t fund this action</styled.span>
-        <styled.p textStyle="body.02" color="ink.text-subdued">
+        <styled.p
+          textStyle="body.02"
+          color="ink.text-subdued"
+          overflowWrap="anywhere"
+          data-testid="cat21-funding-notice-reason"
+        >
           {model.reason}
         </styled.p>
       </Flex>
@@ -113,13 +118,19 @@ export function Cat21FundingNotice({ model, context, onChooseCoin }: Cat21Fundin
           ))}
         </Flex>
       ) : null}
-      <styled.p textStyle="body.02" color="ink.text-subdued">
+      <styled.p
+        textStyle="body.02"
+        color="ink.text-subdued"
+        overflowWrap="anywhere"
+        data-testid="cat21-funding-notice-sentence"
+      >
         {view.sentence}
       </styled.p>
       {view.layoutLine ? (
         <styled.p
           textStyle="body.02"
           color="ink.text-subdued"
+          overflowWrap="anywhere"
           data-testid="cat21-funding-notice-layout"
         >
           {view.layoutLine}

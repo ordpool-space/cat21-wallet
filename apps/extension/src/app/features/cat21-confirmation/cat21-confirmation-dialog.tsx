@@ -260,7 +260,11 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
         {costLine}
         {fundingNotice}
         {submitError ? (
-          <ErrorLabel data-testid="cat21-confirmation-error" title={submitErrorTitle ?? undefined}>
+          <ErrorLabel
+            data-testid="cat21-confirmation-error"
+            title={submitErrorTitle ?? undefined}
+            overflowWrap="anywhere"
+          >
             {submitError}
           </ErrorLabel>
         ) : null}

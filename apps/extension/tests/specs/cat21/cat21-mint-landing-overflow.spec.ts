@@ -66,7 +66,7 @@ const ANSWERS: Record<string, unknown> = {
 };
 
 test.describe('CAT-21 mint confirm dialog at the popup width', () => {
-  test.fixme('a refusal naming a full inscription id wraps inside the popup', async ({
+  test('a refusal naming a full inscription id wraps inside the popup', async ({
     context,
     page,
     extensionId,

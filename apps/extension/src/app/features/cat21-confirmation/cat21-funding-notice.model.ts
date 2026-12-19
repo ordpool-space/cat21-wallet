@@ -231,8 +231,11 @@ export function assetNoticeChrome(model: { kind: 'assets' | 'assets-blocked' }):
 
 const INSUFFICIENT_REASON =
   'Not enough spendable Bitcoin to cover this action’s postage and network fee. Add funds to the payment address and try again.';
+// A failed preview has more than one cause (an index that did not answer, a
+// request that changed between the preview's two runs), so the sentence names
+// none. The SDK will name this case; switch to its code and sentence when it comes.
 const SCAN_FAILED_REASON =
-  'A funding coin could not be content-checked (the ord index is unreachable), so it is not safe to spend automatically. Try again in a moment.';
+  'A funding coin could not be content-checked, so it is not safe to spend automatically. Try again in a moment.';
 
 /** Head…tail so a 64-hex id fits one popup line while staying recognisable. */
 export function truncateMiddle(value: string, head = 8, tail = 8): string {

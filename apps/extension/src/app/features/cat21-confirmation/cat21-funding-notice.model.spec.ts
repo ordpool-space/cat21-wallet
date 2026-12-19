@@ -1067,8 +1067,22 @@ describe('coinListOpener: the coin list stays reachable', () => {
 });
 
 describe('the scan-failure sentence', () => {
-  it.todo(
-    'reads exactly "A funding coin could not be content-checked, so it is not safe to spend automatically. Try again in a moment."'
-  );
-  it.todo('names no cause: no parenthesis, no index, nothing unreachable, no "because"');
+  function scanFailureReason(): string {
+    const model = describeFundingNotice({ status: 'error' });
+    if (model.kind !== 'unavailable') throw new Error(`expected unavailable, got ${model.kind}`);
+    return model.reason;
+  }
+
+  it('reads exactly "A funding coin could not be content-checked, so it is not safe to spend automatically. Try again in a moment."', () => {
+    expect(scanFailureReason()).toBe(
+      'A funding coin could not be content-checked, so it is not safe to spend automatically. Try again in a moment.'
+    );
+  });
+
+  // A failed preview has more than one cause, so the sentence names none.
+  it('names no cause: no parenthesis, no index, nothing unreachable, no "because"', () => {
+    const reason = scanFailureReason();
+    expect(reason).not.toContain('(the ord index is unreachable)');
+    expect(reason).not.toMatch(/[()]|\bindex\b|unreachable|because|\bord\b/iu);
+  });
 });

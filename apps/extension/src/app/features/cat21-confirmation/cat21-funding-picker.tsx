@@ -38,6 +38,7 @@ export function Cat21FundingPicker({ model, open, onPick, onScan }: Cat21Funding
         <styled.p
           textStyle="body.02"
           color="ink.text-subdued"
+          overflowWrap="anywhere"
           data-testid="cat21-funding-picker-dropped"
         >
           {model.dropped}
@@ -46,7 +47,11 @@ export function Cat21FundingPicker({ model, open, onPick, onScan }: Cat21Funding
       {open ? (
         <Flex direction="column" gap="space.02">
           {model.listLine ? (
-            <styled.p textStyle="body.02" data-testid="cat21-funding-picker-list-line">
+            <styled.p
+              textStyle="body.02"
+              overflowWrap="anywhere"
+              data-testid="cat21-funding-picker-list-line"
+            >
               {model.listLine}
             </styled.p>
           ) : null}
@@ -157,6 +162,7 @@ function PickerRow({ row, onPick, onScan }: PickerRowProps) {
           key={note}
           textStyle="body.02"
           color="ink.text-subdued"
+          overflowWrap="anywhere"
           data-testid="cat21-funding-picker-status"
         >
           {note}
@@ -180,6 +186,7 @@ function PickerRow({ row, onPick, onScan }: PickerRowProps) {
           id={reasonId}
           textStyle="body.02"
           color="ink.text-subdued"
+          overflowWrap="anywhere"
           data-testid="cat21-funding-picker-unpickable"
         >
           {card.disabledReason}
