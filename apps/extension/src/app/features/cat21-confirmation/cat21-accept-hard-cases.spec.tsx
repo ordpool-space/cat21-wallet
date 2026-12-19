@@ -11,6 +11,8 @@ import {
 } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { Cat21AcceptBidIntent } from '@background/cat21/types';
+
 import { cantAcceptLabel, readConfirmableCatUnit } from './cat21-cat-unit.model';
 
 /**
@@ -71,7 +73,7 @@ function coinWithCatAt(catOffset: number) {
   };
 }
 
-function acceptIntent(expectedCatIds: string[]) {
+function acceptIntent(expectedCatIds: string[]): Cat21AcceptBidIntent {
   return {
     bidPsbt: 'aabbcc',
     expectedCatId: CAT_ID,
@@ -79,7 +81,7 @@ function acceptIntent(expectedCatIds: string[]) {
     expectedInscriptionIds: [],
     expectedPriceSats: 21_000,
     expectedSellerUtxo: { txid: OUTPOINT.split(':')[0], vout: 0 },
-    mode: 'manual' as const,
+    mode: 'manual',
   };
 }
 

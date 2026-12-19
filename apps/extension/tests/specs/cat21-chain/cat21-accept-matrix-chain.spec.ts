@@ -48,10 +48,10 @@ import {
  * Row 4c: the bid points at a coin with no cat: the SDK's sentence, no box,
  * Approve held, nothing broadcast, the coin unspent.
  *
- * Rows 3b (an inscription away from the cat's sat), 4a (a name given twice)
- * and 4b (a cat away from the coin's first sat) are in
- * `cat21-accept-hard-cases.spec.tsx` or marked below: the SDK's accept rule
- * refuses an item away from offset 0 outright.
+ * Row 3b: an inscription away from the cat's sat is refused outright by the
+ * SDK's accept rule, so the lane pins that refusal. Rows 4a (a name given
+ * twice) and 4b (a cat away from the coin's first sat) are DOM lanes in
+ * `cat21-accept-hard-cases.spec.tsx`.
  *
  * Prerequisites + run: see cat21-mint-chain.spec.ts header (same stack/config).
  */
@@ -151,6 +151,27 @@ function expectNothingBroadcast(broadcasts: BroadcastCapture) {
   expect(broadcasts.txids).toHaveLength(0);
 }
 
+/**
+ * The seller's dialog on a coin no confirmation lifts: the SDK's sentence,
+ * no box, and Approve held under the wallet's label ("Can’t accept this
+ * coin", `cantAcceptLabel`).
+ */
+async function expectRefusedAccept(popup: Page, sentence: string) {
+  // The text: the SDK's sentence, word for word.
+  await expect(popup.getByTestId('cat21-cat-unit-refused')).toContainText(sentence);
+  // The gate: no box, Approve held.
+  await expect(popup.getByTestId('cat21-asset-consent-checkbox')).toHaveCount(0);
+  const approve = popup.getByTestId('cat21-confirmation-approve');
+  await expect(approve).toHaveText('Can’t accept this coin');
+  await expect(approve).toBeDisabled();
+}
+
+/** The coin is still unspent at the seller's address. */
+async function expectUnspent(address: string, coin: { txid: string; vout: number }) {
+  const utxos = await getAddressUtxos(address);
+  expect(utxos.map(u => `${u.txid}:${u.vout}`)).toContain(`${coin.txid}:${coin.vout}`);
+}
+
 test.describe('the asset-safety matrix, rows 3 and 4: the wallet accepts a bid as the seller (regtest chain truth)', () => {
   test('row 3a: the seller’s cat coin carries a rune: one box per asset naming the buyer, Approve after the tick, the buyer holds the cat and the rune, the seller is paid', async ({
     context,
@@ -211,14 +232,48 @@ test.describe('the asset-safety matrix, rows 3 and 4: the wallet accepts a bid a
     expect(settle.vout[1]?.value).toBe(PRICE_SATS + coin.value);
   });
 
-  // ord's accept rule, as the SDK implements it (`acceptCheck`), refuses an
-  // item away from offset 0 outright (`offset-not-zero`), so the box the
-  // matrix asks for here does not exist: the dialog shows the SDK's
-  // "does not sit on the first sat" sentence instead (row 4b's DOM spec).
-  test.fixme(
-    'row 3b: the seller’s cat coin carries an inscription away from the cat’s sat (the SDK refuses it outright)',
-    () => undefined
-  );
+  // The matrix asks for a box here. ord's accept rule, as the SDK implements
+  // it (`acceptCheck`), refuses an item away from offset 0 outright
+  // (`offset-not-zero`): no confirmation lifts it, so the lane pins what the
+  // seller sees today.
+  test('row 3b: the seller’s cat coin carries an inscription away from the cat’s sat: the SDK refuses it outright, no box, Approve held, nothing broadcast, the coin unspent', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    const { broadcasts, paymentAddress, ordinalsAddress } = await sellerOnRegtest(
+      context,
+      page,
+      extensionId,
+      () => onboardingPage.signInWithTestAccount(extensionId)
+    );
+    const coin = await seedCatCoin({
+      ordinalsAddress,
+      valueSats: 2_000,
+      extras: { inscriptionAt: 1_000 },
+    });
+    const [inscription] = coin.inscriptions;
+    if (!inscription) throw new Error('the seed put no inscription on the coin');
+    const before = await getStockOrdOutput(`${coin.txid}:${coin.vout}`);
+    const { bidPsbt } = await buyerBid(
+      { txid: coin.txid, vout: coin.vout, value: coin.value, scriptPubKey: before.script_pubkey },
+      paymentAddress
+    );
+
+    const popup = await openAccept(context, page, extensionId, 'e2e-matrix-row-3b', {
+      bidPsbt,
+      catId: coin.txid,
+      seller: { txid: coin.txid, vout: coin.vout },
+    });
+
+    await expectRefusedAccept(
+      popup,
+      `inscription ${inscription.id} does not sit on the first sat of this coin. A coin like this cannot be traded for now.`
+    );
+    expectNothingBroadcast(broadcasts);
+    await expectUnspent(ordinalsAddress, coin);
+  });
 
   test('row 4c: the bid points at a coin with no cat: the SDK’s sentence, no box, Approve held, nothing broadcast, the coin unspent', async ({
     context,
@@ -232,17 +287,18 @@ test.describe('the asset-safety matrix, rows 3 and 4: the wallet accepts a bid a
       extensionId,
       () => onboardingPage.signInWithTestAccount(extensionId)
     );
-    // A plain coin at the seller's ordinals address: no cat and no inscription.
-    fundAddress(ordinalsAddress, 0.00002);
-    mine(1);
+    // A plain coin at the seller's ordinals address, the one this funding made:
+    // no cat and no inscription.
+    const fundingTxid = fundAddress(ordinalsAddress, 0.00002);
     await waitElectrsSynced();
-    const plain = await waitForUtxoAt(ordinalsAddress, 2_000);
+    const funding = await getEsploraTx(fundingTxid);
+    const vout = funding.vout.findIndex(o => o.scriptpubkey_address === ordinalsAddress);
+    const out = funding.vout[vout];
+    if (vout < 0 || !out?.scriptpubkey) throw new Error('the funding paid no coin to the seller');
+    const plain = { txid: fundingTxid, vout, value: out.value };
     await waitOrdStockIndexed(plain.txid, plain.vout);
-    const funding = await getEsploraTx(plain.txid);
-    const script = funding.vout[plain.vout]?.scriptpubkey;
-    if (!script) throw new Error('the plain coin has no script');
     const { bidPsbt } = await buyerBid(
-      { txid: plain.txid, vout: plain.vout, value: plain.value, scriptPubKey: script },
+      { ...plain, scriptPubKey: out.scriptpubkey },
       paymentAddress
     );
 
@@ -253,19 +309,11 @@ test.describe('the asset-safety matrix, rows 3 and 4: the wallet accepts a bid a
       seller: { txid: plain.txid, vout: plain.vout },
     });
 
-    // The text: the SDK's sentence for a coin with nothing on it.
-    await expect(popup.getByTestId('cat21-cat-unit-refused')).toContainText(
-      'This coin carries no cat and no inscription.'
-    );
-    // No box, and Approve held under its refused label.
-    await expect(popup.getByTestId('cat21-asset-consent-checkbox')).toHaveCount(0);
-    const approve = popup.getByTestId('cat21-confirmation-approve');
-    await expect(approve).toHaveText('Can’t accept this coin');
-    await expect(approve).toBeDisabled();
-    // A click on the held button sends nothing, and the coin stays where it is.
-    await approve.dispatchEvent('click');
+    await expectRefusedAccept(popup, 'This coin carries no cat and no inscription.');
+    // Nothing went out, and the coin stays where it is. Behind the held button
+    // the service refuses such a coin too (the SDK's accept rule), so a lane
+    // here proves both layers; the gate alone is pinned by the DOM lanes.
     expectNothingBroadcast(broadcasts);
-    const utxos = await getAddressUtxos(ordinalsAddress);
-    expect(utxos.map(u => `${u.txid}:${u.vout}`)).toContain(`${plain.txid}:${plain.vout}`);
+    await expectUnspent(ordinalsAddress, plain);
   });
 });
