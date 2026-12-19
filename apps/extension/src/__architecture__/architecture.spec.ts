@@ -23,6 +23,23 @@ function read(path: string): string {
   return readFileSync(path, 'utf8');
 }
 
+/** The workflow without YAML comments, so a commented-out line counts for nothing. */
+function liveYaml(src: string): string {
+  return src
+    .split('\n')
+    .map(line => line.replace(/(^|\s)#.*$/u, ''))
+    .join('\n');
+}
+
+/** The keys of the `on:` block, or its one inline value. */
+function triggers(src: string): string[] {
+  const inline = /^on:[ \t]*(\S.*)$/mu.exec(src);
+  if (inline) return inline[1].replace(/[[\]]/gu, '').split(/\s*,\s*/u);
+  const block = /^on:[ \t]*\n((?:[ \t]+.*\n|[ \t]*\n)*)/mu.exec(src);
+  if (!block) return [];
+  return Array.from(block[1].matchAll(/^ {2}([\w-]+):/gmu), m => m[1]);
+}
+
 /** The top-level arguments of a call's argument text (commas inside brackets do not split). */
 function topLevelArgs(args: string): string[] {
   const out: string[] = [];
@@ -2896,23 +2913,6 @@ describe('apps/mobile is not released until it meets HARD RULE #2', () => {
   const WORKFLOWS = join(REPO_ROOT, '.github/workflows');
   const workflowFiles = readdirSync(WORKFLOWS).filter(name => /\.ya?ml$/u.test(name));
 
-  /** The workflow without YAML comments, so a commented-out line counts for nothing. */
-  function liveYaml(src: string): string {
-    return src
-      .split('\n')
-      .map(line => line.replace(/(^|\s)#.*$/u, ''))
-      .join('\n');
-  }
-
-  /** The keys of the `on:` block, or its one inline value. */
-  function triggers(src: string): string[] {
-    const inline = /^on:[ \t]*(\S.*)$/mu.exec(src);
-    if (inline) return inline[1].replace(/[[\]]/gu, '').split(/\s*,\s*/u);
-    const block = /^on:[ \t]*\n((?:[ \t]+.*\n|[ \t]*\n)*)/mu.exec(src);
-    if (!block) return [];
-    return Array.from(block[1].matchAll(/^ {2}([\w-]+):/gmu), m => m[1]);
-  }
-
   /** A workflow that builds or publishes apps/mobile. */
   function buildsMobile(src: string): boolean {
     return /build:mobile|apps\/mobile|@leather\.io\/mobile|\bexpo\b|\beas (build|submit)|fastlane/u.test(
@@ -2998,9 +2998,47 @@ describe('apps/mobile is not released until it meets HARD RULE #2', () => {
 });
 
 describe('audit C1: a web or mobile deploy runs only by hand and carries the telemetry rule', () => {
-  it.todo('each web or mobile deploy workflow is triggered by workflow_dispatch alone');
-  it.todo('each web or mobile deploy workflow carries the extension-telemetry HACK marker');
-  it.todo('the deploy list names every web:* and mobile:* workflow that deploys or publishes');
+  // apps/web and apps/mobile still depend on Sentry, Mixpanel and
+  // LaunchDarkly; only the extension resolves them to stubs. Each workflow
+  // that deploys or publishes one of them starts only by hand and states the
+  // rule that such a build ships only with the extension's telemetry state.
+  // Whether that state holds is not checked here.
+  const WORKFLOWS = join(REPO_ROOT, '.github/workflows');
+  /**
+   * The web and mobile workflows that deploy or publish: web:deploy (Cloudflare
+   * production), web:staging-build (a Cloudflare preview version upload),
+   * mobile:deploy-production (App Store and Play Store submit). The others
+   * (code checks, lingui, integration tests, security headers) deploy nothing.
+   */
+  const DEPLOYS = ['mobile:deploy-production.yml', 'web:deploy.yml', 'web:staging-build.yml'];
+  const MARKER =
+    /^\s*# HACK -- Cat21 \(audit C1\): a web or mobile build ships only once its telemetry is in the extension's state\b/mu;
+
+  /** A workflow step that deploys or publishes: a Cloudflare upload or deploy, a store submit. */
+  function deploysOrPublishes(src: string): boolean {
+    return /\bwrangler\b|\bfastlane\b|\beas (build|submit)\b|\bpnpm( run)? deploy\b/u.test(src);
+  }
+
+  it('each web or mobile deploy workflow is triggered by workflow_dispatch alone', () => {
+    const offenders = DEPLOYS.map(name => ({
+      name,
+      on: triggers(liveYaml(read(join(WORKFLOWS, name)))),
+    })).filter(({ on }) => on.length !== 1 || on[0] !== 'workflow_dispatch');
+    expect(offenders).toEqual([]);
+  });
+
+  it('each web or mobile deploy workflow carries the extension-telemetry HACK marker', () => {
+    const missing = DEPLOYS.filter(name => !MARKER.test(read(join(WORKFLOWS, name))));
+    expect(missing).toEqual([]);
+  });
+
+  it('the deploy list names every web:* and mobile:* workflow that deploys or publishes', () => {
+    const found = readdirSync(WORKFLOWS)
+      .filter(name => /^(web|mobile):.*\.ya?ml$/u.test(name))
+      .filter(name => deploysOrPublishes(liveYaml(read(join(WORKFLOWS, name)))))
+      .sort();
+    expect(found).toEqual(DEPLOYS);
+  });
 });
 
 describe('a mint’s own addresses come from the account, never from an intent', () => {
