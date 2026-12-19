@@ -5,7 +5,7 @@ import { HomePageSelectors } from '@tests/selectors/home.selectors';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { LEDGER_LABELS } from 'ordpool-sdk/core';
+import { LEDGER_LABELS, rareSatInSentence } from 'ordpool-sdk/core';
 import { seedDirtyCoin } from 'ordpool-sdk/e2e';
 
 import { test } from '../../fixtures/fixtures';
@@ -23,6 +23,7 @@ import {
   getCatNumber,
   getEsploraTx,
   installRegtestRoutes,
+  landingRareSatOf,
   mine,
   mintCatViaRawTx,
   newCapture,
@@ -115,8 +116,8 @@ async function catAt(address: string): Promise<string> {
   return getCatIdAtOutput(mintTxid, 0);
 }
 
-/** A funding coin carrying a named rare sat, indexed and scanned as dirty. */
-async function seedRareSatCoin(fundingAddress: string): Promise<void> {
+/** A funding coin carrying a named rare sat, indexed and scanned as dirty; returns its outpoint. */
+async function seedRareSatCoin(fundingAddress: string): Promise<string> {
   const dirty = await seedDirtyCoin({
     asset: 'rareSat',
     address: fundingAddress,
@@ -126,6 +127,7 @@ async function seedRareSatCoin(fundingAddress: string): Promise<void> {
   await waitElectrsSynced();
   await waitOutputIndexed(dirty.txid, dirty.vout);
   await waitOutpointClassifiedDirty(dirty.outpoint);
+  return dirty.outpoint;
 }
 
 /** A cat this wallet owns (to transfer) and one someone else owns (to bid on). */
@@ -439,13 +441,28 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     const { fundingAddress } = await signInFresh(page, extensionId, m =>
       onboardingPage.signInExistingUser(m)
     );
-    await seedRareSatCoin(fundingAddress);
+    const dirtyOutpoint = await seedRareSatCoin(fundingAddress);
+    const rare = await landingRareSatOf(dirtyOutpoint);
+    if (rare == null)
+      throw new Error(`seeded rare-sat coin ${dirtyOutpoint} has no rare sat at offset 0`);
     const recipient = newRegtestAddress('bech32m');
 
     // The intent arrives over the agent's bridge in manual mode: the wallet
     // shows the person the same dialog, naming the asset on the coin.
     await openDialog(page, extensionId, 'cat21-mint-confirm', { recipient, feeRate: 5 }, 'mcp-nmh');
-    await expectAssetNotice(page);
+    const notice = page.getByTestId('cat21-funding-notice');
+    await notice.waitFor({ state: 'visible', timeout: 30_000 });
+    await expect(notice.getByTestId('cat21-funding-notice-asset')).toHaveCount(1);
+    // The rare sat sits on the landing sat and the new cat goes to someone
+    // else, so the rare sat leaves the wallet: the SDK's statement with an
+    // unticked box, Approve held until the person ticks it.
+    await expect(page.getByTestId('cat21-asset-consent-statement')).toHaveText(
+      `I know that ${rareSatInSentence(rare)} goes to the recipient (${recipient}), together with the new cat on its sat.`
+    );
+    const box = page.getByTestId('cat21-asset-consent-checkbox');
+    await expect(box).toHaveCount(1);
+    await expect(box).not.toBeChecked();
+    await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
     // The person sees that an agent asked for this, not their own click.
     await expect(page.getByTestId('cat21-confirmation-requested-by-agent')).toHaveText(
       'Requested by your agent'
@@ -454,6 +471,8 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
       'This payment uses a coin that carries assets'
     );
     await shoot(page, 'agent-intent-asset-notice.png');
+    await box.check();
+    await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
   });
 
   test('the agent policy with caps and an allowlist, and the intents it refuses', async ({
