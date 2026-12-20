@@ -41,12 +41,16 @@ export default defineConfig({
     // With no retries the one attempt is the only one, so its trace is kept
     // when it fails; the lane uploads test-results.
     trace: 'retain-on-failure',
-    // Every locator action (click, fill, isEnabled, textContent, ...) ends
-    // within the lane's per-wait bound, so none can hold a test until the
-    // context closes. An action first waits for its element, which is a wait
-    // like the others. The trace of run 50558057355 (attempt 1, the asset
-    // consent matrix row 1, 57 page actions) has its slowest locator action
-    // at 345 ms, a click on `cat21-list-home-button`.
+    // Every call that waits on the page ends within the lane's per-wait bound,
+    // so none can hold a test until the context closes: Playwright makes
+    // actionTimeout the context's default timeout, which bounds locator
+    // actions (click, fill, isEnabled, textContent, ...), locator.waitFor and
+    // context.waitForEvent alike. An action first waits for its element,
+    // which is a wait like the others, so the bound is WAIT_TIMEOUT_MS, the
+    // one expect and the regtest helpers already use. The trace of run
+    // 50558057355 (attempt 1, the asset consent matrix row 1, 57 page
+    // actions) has its slowest locator action at 345 ms, a click on
+    // `cat21-list-home-button`; 30 s is about 87 times that.
     actionTimeout: WAIT_TIMEOUT_MS,
   },
   projects: [

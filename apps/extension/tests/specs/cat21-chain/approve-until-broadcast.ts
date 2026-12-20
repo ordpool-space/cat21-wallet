@@ -4,7 +4,8 @@ import { expect } from '@playwright/test';
  * How long one read or click of the confirmation dialog's Approve button may
  * take. The chain lane's trace of run 50558057355 (attempt 1, the asset
  * consent matrix row 1) records the Approve click at 63 ms and its isEnabled
- * read at 4 ms; the slowest locator action in it is a click at 345 ms.
+ * read at 4 ms; the slowest locator action in it is a click at 345 ms. 5 s is
+ * about 14 times that slowest action.
  */
 export const APPROVE_ACTION_TIMEOUT_MS = 5_000;
 
@@ -41,10 +42,11 @@ export interface TxidCapture {
  *
  * A successful broadcast closes the dialog, and the broadcast is recorded
  * before the dialog closes. So the txids are read again right before every
- * Playwright call of a poll iteration: a call never starts on a dialog the
- * broadcast has already closed. An Approve button that is gone ends the
- * iteration; the read and the click are bounded, so a call that sticks fails
- * the test with its own error instead of holding the poll.
+ * Playwright call of a poll iteration: a call never starts after the
+ * broadcast is recorded. An Approve button that is gone ends the iteration.
+ * The reads and the click are bounded, so a call already in flight when the
+ * broadcast lands and closes the dialog fails the test with its own error
+ * within its timeout instead of holding the poll.
  *
  * For broadcasting flows only (mint, transfer, accept-bid). create-ask
  * does not broadcast; its success is an orderbook-publish UI state.
