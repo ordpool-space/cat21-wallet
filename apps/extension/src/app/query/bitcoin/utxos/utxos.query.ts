@@ -20,6 +20,9 @@ export function useGetAccountUtxosQuery(request: AccountRequest) {
   return useQuery({
     // eslint-disable-next-line @tanstack/query/exhaustive-deps
     queryKey: [
+      /* HACK -- Cat21: the head from utxos.query-key.ts. Upstream:
+      'utxos-service-get-account-utxos',
+      */
       accountUtxosQueryKeyHead,
       network.id,
       request.account.id.fingerprint,

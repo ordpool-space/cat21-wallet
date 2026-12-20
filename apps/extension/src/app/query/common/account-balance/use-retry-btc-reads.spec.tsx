@@ -105,6 +105,25 @@ describe('useRetryBtcReads: busy', () => {
     await finishReads();
   });
 
+  it('stays busy until the last of two Try agains settles', async () => {
+    const { hook, pending, finishReads } = setup();
+    await waitFor(() => expect(pending).toHaveLength(1));
+    await finishReads();
+    await act(async () => {
+      hook.result.current.retry();
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    await act(async () => {
+      hook.result.current.retry();
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    // The second Try again cancelled the first one's read; the second reads on.
+    expect(pending.length).toBeGreaterThan(0);
+    expect(hook.result.current.isRetrying).toBe(true);
+    await finishReads();
+    expect(hook.result.current.isRetrying).toBe(false);
+  });
+
   it('is busy from Try again until its reads settle', async () => {
     const { hook, pending, finishReads } = setup();
     await waitFor(() => expect(pending).toHaveLength(1));

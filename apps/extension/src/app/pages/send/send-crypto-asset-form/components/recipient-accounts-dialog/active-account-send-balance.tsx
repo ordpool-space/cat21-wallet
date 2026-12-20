@@ -17,7 +17,11 @@ import {
   type CurrentBtcBalance,
   useCurrentBtcBalance,
 } from '@app/query/bitcoin/balance/btc-balance.hooks';
-import { type CoinSetState, useCurrentUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
+import {
+  type CoinSetState,
+  useCurrentNativeSegwitUtxos,
+  useCurrentUtxos,
+} from '@app/query/bitcoin/utxos/utxos.hooks';
 
 /* HACK -- Cat21: what the active account can pay from, as the send form it
    opens from shows it. */
@@ -26,64 +30,82 @@ import { type CoinSetState, useCurrentUtxos } from '@app/query/bitcoin/utxos/utx
 type ActiveSendBalanceView =
   | { state: 'scanning' }
   | { state: 'checking' }
-  | { state: 'failed'; reason: string; isRetrying: boolean; retry(): void }
+  | {
+      state: 'failed';
+      /** The send form's words: "Balance unknown", or "Coins unknown" for the coin set. */
+      label: 'Balance unknown' | 'Coins unknown';
+      reason: string;
+      isRetrying: boolean;
+      retry(): void;
+    }
   | { state: 'unchecked'; unchecked: readonly { cause: string }[] }
   | { state: 'known'; sats: number };
 
 /** The data-testid prefix of the active row and of its notice above the list. */
 const activeSendBalancePrefix = 'active-send-balance';
 
+function failed(
+  label: 'Balance unknown' | 'Coins unknown',
+  read: { errorMessage: string; isRetrying: boolean; retry(): void }
+): ActiveSendBalanceView {
+  return {
+    state: 'failed',
+    label,
+    reason: failedReadReason(read.errorMessage),
+    isRetrying: read.isRetrying,
+    retry: read.retry,
+  };
+}
+
 /**
  * The state the send form is in, from the reads it waits on: the balance, the
- * coin set, and the plain send's coins. A read still running is "scanning";
- * a failed one names its reason; a coin the cat probe could not check makes
- * the amount unknown; otherwise the spendable coins' total.
+ * account's coin set, the payment coin set the plain send reads, and the
+ * plain send's coins. A read still running is "scanning"; a failed one names
+ * its reason, in the form's words; a coin the cat probe could not check makes
+ * the amount unknown; coins still being checked are "checking"; otherwise the
+ * spendable coins' total.
  */
 export function activeSendBalanceView(
   balance: CurrentBtcBalance,
-  coinState: CoinSetState,
-  coins: PlainSendCoins & { refetchCoins(): Promise<void>; isRetrying: boolean }
+  accountCoinSet: CoinSetState,
+  paymentCoinSet: CoinSetState,
+  coins: PlainSendCoins
 ): ActiveSendBalanceView {
-  if (balance.state === 'loading' || coinState.state === 'loading') return { state: 'scanning' };
-  if (balance.state === 'unknown') {
-    return {
-      state: 'failed',
-      reason: failedReadReason(balance.errorMessage),
-      isRetrying: balance.isRetrying,
-      retry: balance.retry,
-    };
+  if (
+    balance.state === 'loading' ||
+    accountCoinSet.state === 'loading' ||
+    paymentCoinSet.state === 'loading'
+  ) {
+    return { state: 'scanning' };
   }
-  if (coinState.state === 'unknown') {
-    return {
-      state: 'failed',
-      reason: failedReadReason(coinState.errorMessage),
-      isRetrying: coinState.isRetrying,
-      retry: coinState.retry,
-    };
-  }
+  if (balance.state === 'unknown') return failed('Balance unknown', balance);
+  if (accountCoinSet.state === 'unknown') return failed('Coins unknown', accountCoinSet);
+  if (paymentCoinSet.state === 'unknown') return failed('Coins unknown', paymentCoinSet);
   if (coins.unchecked.length > 0) return { state: 'unchecked', unchecked: coins.unchecked };
-  if (coins.status === 'checking') return { state: 'checking' };
   const sats = plainSendAvailableSats(coins);
-  if (sats === null) {
-    return {
-      state: 'failed',
-      reason: plainSendCopy.coinsUnknown,
-      isRetrying: coins.isRetrying,
-      retry: () => void coins.refetchCoins(),
-    };
-  }
+  // Not settled yet: the send form says "Checking…" too.
+  if (sats === null) return { state: 'checking' };
   return { state: 'known', sats };
 }
 
 function useActiveSendBalanceView(): ActiveSendBalanceView {
   const balance = useCurrentBtcBalance();
-  const { coinState } = useCurrentUtxos();
+  const { coinState: accountCoinSet } = useCurrentUtxos();
+  const { coinState: paymentCoinSet } = useCurrentNativeSegwitUtxos();
   const coins = usePlainSendCoins();
-  return activeSendBalanceView(balance, coinState, coins);
+  return activeSendBalanceView(balance, accountCoinSet, paymentCoinSet, coins);
 }
 
 interface ActiveSendBalanceLabelProps {
   view: ActiveSendBalanceView;
+}
+
+/** The words in place of an amount in the active account's row. */
+function labelWords(view: Exclude<ActiveSendBalanceView, { state: 'known' }>): string {
+  if (view.state === 'failed') return view.label;
+  if (view.state === 'unchecked') return uncheckedAmountText;
+  if (view.state === 'checking') return plainSendCopy.availableChecking;
+  return 'Scanning addresses';
 }
 
 /** The words or the amount in the active account's row; nothing pressable. */
@@ -95,12 +117,7 @@ export function ActiveSendBalanceLabel({ view }: ActiveSendBalanceLabelProps) {
       </styled.span>
     );
   }
-  const words = {
-    scanning: 'Scanning addresses',
-    checking: plainSendCopy.availableChecking,
-    failed: 'Balance unknown',
-    unchecked: uncheckedAmountText,
-  }[view.state];
+  const words = labelWords(view);
   return (
     <styled.span
       textStyle="label.02"

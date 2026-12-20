@@ -12,15 +12,27 @@ import type { CurrentBtcBalance } from '@app/query/bitcoin/balance/btc-balance.h
 import type { CoinSetState } from '@app/query/bitcoin/utxos/utxos.hooks';
 
 import {
+  ActiveAccountSendBalance,
   ActiveSendBalanceLabel,
   ActiveSendBalanceNoticeLayout,
   activeSendBalanceView,
 } from './active-account-send-balance';
 
 /* HACK -- Cat21: in the recipient list the active account shows what the send
-   form it opens from shows. The balance, coin set and plain-send coins are
-   given in the shapes their hooks return; the services the plain-send
-   module names are mocked as its boundary. */
+   form it opens from shows. The balance, the coin sets and the plain-send
+   coins are given in the shapes their hooks return (the hooks are mocked:
+   they load the signing libraries, which jsdom cannot run); the services the
+   plain-send module names are mocked as its boundary. */
+
+const reads = vi.hoisted(() => {
+  const stub: {
+    balance: object;
+    accountCoinSet: object;
+    paymentCoinSet: object;
+    coins: object;
+  } = { balance: {}, accountCoinSet: {}, paymentCoinSet: {}, coins: {} };
+  return stub;
+});
 
 vi.mock('@leather.io/services', () => ({
   getOrdpoolOrdBasePath: () => 'https://ord.ordpool.space',
@@ -30,26 +42,25 @@ vi.mock('@leather.io/services', () => ({
 vi.mock('@app/components/privacy/private-text', () => ({
   PrivateText: ({ children }: { children: ReactNode }) => children,
 }));
-// The hooks the module reads load the signing libraries, which jsdom cannot
-// run; the view is built here from the shapes they return.
 vi.mock('@app/features/plain-send-coins/use-plain-send-coins', () => ({
-  usePlainSendCoins: () => undefined,
+  usePlainSendCoins: () => reads.coins,
 }));
 vi.mock('@app/query/bitcoin/balance/btc-balance.hooks', () => ({
-  useCurrentBtcBalance: () => undefined,
+  useCurrentBtcBalance: () => reads.balance,
 }));
-vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({ useCurrentUtxos: () => undefined }));
+vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
+  useCurrentUtxos: () => ({ coinState: reads.accountCoinSet }),
+  useCurrentNativeSegwitUtxos: () => ({ coinState: reads.paymentCoinSet }),
+}));
 
 afterEach(cleanup);
-
-type PlainSendCoinsForView = Parameters<typeof activeSendBalanceView>[2];
 
 const knownBalance: CurrentBtcBalance = {
   state: 'known',
   btc: createBtcBalance(createMoney(1_284_567, 'BTC')),
   unchecked: [],
 };
-const knownCoinSet: CoinSetState = { state: 'known' };
+const known: CoinSetState = { state: 'known' };
 const spendableCoin = {
   txid: 'cd'.repeat(32),
   vout: 0,
@@ -58,17 +69,24 @@ const spendableCoin = {
   path: '',
   keyOrigin: '',
 };
-function coins(overrides: Partial<PlainSendCoins> = {}): PlainSendCoinsForView {
+function coins(overrides: Partial<PlainSendCoins> = {}): PlainSendCoins {
   return {
     status: 'ready',
     contentCheck: 'checked',
     spendable: [spendableCoin],
     keptOut: { assets: [], unknown: [], scanning: [] },
     unchecked: [],
-    refetchCoins: () => Promise.resolve(),
-    isRetrying: false,
     ...overrides,
   };
+}
+function failedRead(errorMessage: string, isRetrying = false) {
+  const read: CoinSetState & { retry: ReturnType<typeof vi.fn> } = {
+    state: 'unknown',
+    errorMessage,
+    isRetrying,
+    retry: vi.fn(),
+  };
+  return read;
 }
 
 function renderLabel(view: ReturnType<typeof activeSendBalanceView>) {
@@ -81,10 +99,11 @@ function renderLabel(view: ReturnType<typeof activeSendBalanceView>) {
 }
 
 describe('the active account in the recipient list', () => {
-  it('reads "Scanning addresses" while the balance or the coin set loads', () => {
+  it('reads "Scanning addresses" while the balance or a coin set loads', () => {
     for (const view of [
-      activeSendBalanceView({ state: 'loading' }, knownCoinSet, coins()),
-      activeSendBalanceView(knownBalance, { state: 'loading' }, coins()),
+      activeSendBalanceView({ state: 'loading' }, known, known, coins()),
+      activeSendBalanceView(knownBalance, { state: 'loading' }, known, coins()),
+      activeSendBalanceView(knownBalance, known, { state: 'loading' }, coins()),
     ]) {
       renderLabel(view);
       expect(screen.getByTestId('active-send-balance-scanning').textContent).toBe(
@@ -95,51 +114,49 @@ describe('the active account in the recipient list', () => {
   });
 
   it('reads "Checking…" while the coins are checked, as the send form does', () => {
-    renderLabel(activeSendBalanceView(knownBalance, knownCoinSet, coins({ status: 'checking' })));
+    renderLabel(activeSendBalanceView(knownBalance, known, known, coins({ status: 'checking' })));
     expect(screen.getByTestId('active-send-balance-checking').textContent).toBe('Checking…');
   });
 
   it('reads "Balance unknown", with the reason and Try again above the list, when a read failed', () => {
-    const retry = vi.fn();
-    renderLabel(
-      activeSendBalanceView(
-        {
-          state: 'unknown',
-          errorMessage:
-            'Bitcoin API (https://api.ordpool.space/api/address/bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh/txs): HTTP 503',
-          isRetrying: false,
-          retry,
-        },
-        knownCoinSet,
-        coins()
-      )
+    const balance = failedRead(
+      'Bitcoin API (https://api.ordpool.space/api/address/bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh/txs): HTTP 503',
+      true
     );
+    renderLabel(activeSendBalanceView(balance, known, known, coins()));
     expect(screen.getByTestId('active-send-balance-failed').textContent).toBe('Balance unknown');
     expect(screen.getByTestId('active-send-balance-reason').textContent).toBe(
       'Reason: Bitcoin API (https://api.ordpool.space): HTTP 503'
     );
-    fireEvent.click(screen.getByTestId('active-send-balance-retry'));
-    expect(retry).toHaveBeenCalledTimes(1);
+    const retry = screen.getByTestId('active-send-balance-retry');
+    expect(retry.getAttribute('aria-busy')).toBe('true');
+    fireEvent.click(retry);
+    expect(balance.retry).toHaveBeenCalledTimes(1);
   });
 
-  it('reads "Balance unknown" with the reason when the coin set failed', () => {
-    renderLabel(
-      activeSendBalanceView(
-        knownBalance,
-        { state: 'unknown', errorMessage: 'utxos: HTTP 503', isRetrying: false, retry: vi.fn() },
-        coins()
-      )
-    );
-    expect(screen.getByTestId('active-send-balance-reason').textContent).toBe(
-      'Reason: utxos: HTTP 503'
-    );
+  it('reads "Coins unknown", as the send form titles it, when a coin set failed', () => {
+    for (const [accountCoinSet, paymentCoinSet] of [
+      [failedRead('utxos: HTTP 503'), known],
+      [known, failedRead('utxos: HTTP 503')],
+    ]) {
+      renderLabel(activeSendBalanceView(knownBalance, accountCoinSet, paymentCoinSet, coins()));
+      expect(screen.getByTestId('active-send-balance-failed').textContent).toBe('Coins unknown');
+      expect(screen.getByTestId('active-send-balance-reason').textContent).toBe(
+        'Reason: utxos: HTTP 503'
+      );
+      fireEvent.click(screen.getByTestId('active-send-balance-retry'));
+      const failing = accountCoinSet.state === 'unknown' ? accountCoinSet : paymentCoinSet;
+      if (failing.state === 'unknown') expect(failing.retry).toHaveBeenCalledTimes(1);
+      cleanup();
+    }
   });
 
   it('reads "Unknown", with "N coin(s) could not be checked: <cause>" and Try again above the list', () => {
     renderLabel(
       activeSendBalanceView(
         knownBalance,
-        knownCoinSet,
+        known,
+        known,
         coins({ unchecked: [{ coin: spendableCoin, cause: 'cat21-ord answered HTTP 503' }] })
       )
     );
@@ -147,14 +164,27 @@ describe('the active account in the recipient list', () => {
     expect(screen.getByTestId('active-send-balance-reason').textContent).toBe(
       '1 coin could not be checked: cat21-ord answered HTTP 503'
     );
-    expect(screen.getByTestId('active-send-balance-retry')).toBeTruthy();
+    expect(screen.getByTestId('active-send-balance-retry').getAttribute('aria-busy')).toBe('false');
     expect(document.body.textContent).not.toMatch(/BTC/u);
   });
 
   it('reads the spendable BTC total, not the account total, once the coins are settled', () => {
-    renderLabel(activeSendBalanceView(knownBalance, knownCoinSet, coins()));
+    renderLabel(activeSendBalanceView(knownBalance, known, known, coins()));
     expect(screen.getByTestId('active-send-balance').textContent).toMatch(/^0\.0005\sBTC$/u);
     expect(document.body.textContent).not.toMatch(/0\.01284567/u);
     expect(screen.queryByTestId('active-send-balance-retry')).toBeNull();
+  });
+
+  it('reads the hooks the send form reads', () => {
+    reads.balance = knownBalance;
+    reads.accountCoinSet = known;
+    reads.paymentCoinSet = failedRead('utxos: HTTP 503');
+    reads.coins = coins();
+    render(<ActiveAccountSendBalance />);
+    expect(screen.getByTestId('active-send-balance-failed').textContent).toBe('Coins unknown');
+    cleanup();
+    reads.paymentCoinSet = known;
+    render(<ActiveAccountSendBalance />);
+    expect(screen.getByTestId('active-send-balance').textContent).toMatch(/^0\.0005\sBTC$/u);
   });
 });
