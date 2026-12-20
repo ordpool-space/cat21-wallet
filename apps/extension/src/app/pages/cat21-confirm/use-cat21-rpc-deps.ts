@@ -280,7 +280,8 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
       // rejects, and the action fails with it.
       spendableUtxos: async (_address: string): Promise<CoreFundingUtxo[]> => {
         const utxos = await readFreshUtxosRef.current();
-        // `available` plus the cat-bearing coins, so the scan names a cat (`catFundingCoins`).
+        // `available` plus the held-back coins (cat-bearing, or not checked by the
+        // cat probe), so the scan names what is on them (`catFundingCoins`).
         return catFundingCoins(utxos);
       },
       // The four-class funding-safety scan and the cat UTXO content read,

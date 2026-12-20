@@ -201,8 +201,9 @@ function signerOnLedger(
 }
 
 // HACK -- Cat21: the payment account's coins a cat action funds from, from the
-// same UTXO service the popup reads: `available` plus the cat-bearing
-// `protected` coins (`catFundingCoins`). Any of them may carry an inscription,
+// same UTXO service the popup reads: `available` plus the held-back
+// `protected` coins, cat-bearing or not checked by the cat probe
+// (`catFundingCoins`). Any of them may carry an inscription,
 // rune, rare sat or cat; the SDK core's funding scan (`classifyOutpoint`,
 // `recommendFunding`) names what is on each coin and auto-selects only a
 // clean one.

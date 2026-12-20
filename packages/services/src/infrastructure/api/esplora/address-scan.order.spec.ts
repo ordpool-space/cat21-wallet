@@ -189,6 +189,9 @@ describe('AddressScanService: a failed descriptor scan aborts its sibling', () =
     expect(failing.aRequests).toBeLessThanOrEqual(8);
   });
 
+  // The sibling abort itself is pinned by the request count above; this pins
+  // that a failing account holds the other accounts back no longer than a
+  // loading one, which reads its 82 requests in full.
   it('other accounts finish no later than when the account loads', async () => {
     const failing = await homeThenSwitcher(true);
     await vi.runAllTimersAsync();
