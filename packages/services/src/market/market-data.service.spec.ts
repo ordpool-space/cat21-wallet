@@ -45,12 +45,6 @@ describe(MarketDataService.name, () => {
         price: 0.04,
       },
     }),
-    fetchUsdExchangeRates: vi.fn().mockReturnValue({
-      rates: {
-        EUR: 0.8,
-        JPY: 200,
-      },
-    }),
   } as unknown as LeatherApiClient;
 
   const mockFungibleAssetService = {
@@ -101,45 +95,33 @@ describe(MarketDataService.name, () => {
       vi.clearAllMocks();
     });
 
-    it('should return native asset market data in the users quote currency', async () => {
-      const stxMarketData = await marketDataService.getMarketData(stxAsset);
-      expect(stxMarketData.pair.base).toEqual('STX');
-      expect(stxMarketData.pair.quote).toEqual('EUR');
-      expect(stxMarketData.price.amount).toEqual(initBigNumber(160));
-      expect(stxMarketData.price.symbol).toEqual('EUR');
-    });
-
-    it('should return sip10 asset market data in the users quote currency', async () => {
-      const sip10MarketData = await marketDataService.getMarketData({
-        protocol: 'sip10',
-        contractId: 'SP123.some-token',
-        symbol: 'SOME',
-      } as Sip10Asset);
-
-      expect(sip10MarketData.pair.base).toEqual('SOME');
-      expect(sip10MarketData.pair.quote).toEqual('EUR');
-      expect(sip10MarketData.price.amount).toEqual(initBigNumber(3.2));
-      expect(sip10MarketData.price.symbol).toEqual('EUR');
+    /* HACK -- Cat21: the wallet quotes in USD; a fiat quote currency (here
+       the settings' EUR) has no exchange rate, so the market data rejects. */
+    it('rejects for a fiat quote currency', async () => {
+      await expect(marketDataService.getMarketData(stxAsset)).rejects.toThrow(
+        'No EUR/USD exchange rate: the wallet quotes in USD'
+      );
+      await expect(
+        marketDataService.getMarketData({
+          protocol: 'sip10',
+          contractId: 'SP123.some-token',
+          symbol: 'SOME',
+        } as Sip10Asset)
+      ).rejects.toThrow('No EUR/USD exchange rate: the wallet quotes in USD');
     });
   });
 
   describe(MarketDataService.prototype.getUsdExchangeRate.name, () => {
-    it.todo(
-      'a fiat quote currency other than USD has no exchange rate: it rejects, asking Leather nothing'
+    it.each(['EUR', 'JPY'] as const)(
+      'rejects for %s: a fiat quote currency other than USD has no exchange rate',
+      async base => {
+        await expect(marketDataService.getUsdExchangeRate(base)).rejects.toThrow(
+          `No ${base}/USD exchange rate: the wallet quotes in USD`
+        );
+      }
     );
-    it('should return the correct <base>/USD exchange rate for the given quote currency', async () => {
-      const eurUsdExchangeRate = await marketDataService.getUsdExchangeRate('EUR');
-      expect(eurUsdExchangeRate.pair.base).toEqual('EUR');
-      expect(eurUsdExchangeRate.pair.quote).toEqual('USD');
-      expect(eurUsdExchangeRate.price.amount).toEqual(initBigNumber(125));
-      expect(eurUsdExchangeRate.price.symbol).toEqual('USD');
 
-      const jpyUsdExchangeRate = await marketDataService.getUsdExchangeRate('JPY');
-      expect(jpyUsdExchangeRate.pair.base).toEqual('JPY');
-      expect(jpyUsdExchangeRate.pair.quote).toEqual('USD');
-      expect(jpyUsdExchangeRate.price.amount).toEqual(initBigNumber(0.5));
-      expect(jpyUsdExchangeRate.price.symbol).toEqual('USD');
-
+    it('should return the correct <base>/USD exchange rate for BTC and USD', async () => {
       const btcUsdExchangeRate = await marketDataService.getUsdExchangeRate('BTC');
       expect(btcUsdExchangeRate.pair.base).toEqual('BTC');
       expect(btcUsdExchangeRate.pair.quote).toEqual('USD');

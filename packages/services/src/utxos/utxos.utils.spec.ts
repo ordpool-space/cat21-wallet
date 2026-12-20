@@ -1,9 +1,8 @@
-import { OwnedUtxo, Utxo, UtxoId } from '@leather.io/models';
+import { type BitcoinTransaction, OwnedUtxo, Utxo, UtxoId } from '@leather.io/models';
 import { initBigNumber } from '@leather.io/utils';
 
 /* HACK -- Cat21: the coins come from the network's Esplora API; the mapping
    of an Esplora coin to an owned UTXO is pinned in `utxos.service.spec.ts`. */
-import { LeatherApiBitcoinTransaction } from '../infrastructure/api/leather/leather-api.client';
 import {
   dustSatThreshold,
   fallbackUtxoHeight,
@@ -329,7 +328,7 @@ describe(getOutboundUtxos.name, () => {
     owned: true,
     path: 'bc1q369-path',
   };
-  const txs: LeatherApiBitcoinTransaction[] = [
+  const txs: BitcoinTransaction[] = [
     {
       txid: '1',
       vin: [ownedVin],
@@ -452,7 +451,7 @@ describe('getUtxoTotals: the unchecked bucket', () => {
     const dust = owned('e'.repeat(64), 0, dustSatThreshold - 1, 840_000);
     const pending = owned('f'.repeat(64), 0, 40_000);
     const spentTxid = 'b'.repeat(64);
-    const pendingSpend: LeatherApiBitcoinTransaction = {
+    const pendingSpend: BitcoinTransaction = {
       txid: '9'.repeat(64),
       vin: [{ txid: spentTxid, n: 0, value: '20000', address: 'bc1qtest', owned: true, path: 'p' }],
       vout: [],

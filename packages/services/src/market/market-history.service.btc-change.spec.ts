@@ -1,20 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { btcAsset } from '@leather.io/constants';
-import { createMarketData, createMarketPair, defaultNetworksKeyedById } from '@leather.io/models';
-import { createMoney } from '@leather.io/utils';
+import { btcAsset, stxAsset } from '@leather.io/constants';
+import { type Sip10Asset, defaultNetworksKeyedById } from '@leather.io/models';
 
-import { LeatherApiClient } from '../infrastructure/api/leather/leather-api.client';
 import { resetOrdpoolPricesCache } from '../infrastructure/api/ordpool/ordpool-prices';
 import type { SettingsService } from '../infrastructure/settings/settings.service';
-import { MarketDataService } from './market-data.service';
 import { MarketHistoryService } from './market-history.service';
 
 /* HACK -- Cat21: the BTC change over a day comes from ordpool's own prices:
    the current one against the one recorded at or before 24 hours ago, in
-   USD. Prices are stubbed at `fetch`, their IO boundary, with real answers;
-   Leather's client and the market data service are bare collaborators that
-   this path does not call. */
+   USD. Prices are stubbed at `fetch`, their IO boundary, with real answers.
+   Every other asset, period and quote currency has no source and rejects. */
 
 // Real answers of https://api.ordpool.space, captured 2026-12-08 with curl:
 // /api/v1/prices at 21:24:48Z, and
@@ -33,10 +29,7 @@ function service(quoteCurrency: 'USD' | 'EUR' = 'USD'): MarketHistoryService {
       assetVisibility: {},
     }),
   };
-  // Instances without their own collaborators; this path calls neither.
-  const leatherApiClient: LeatherApiClient = Object.create(LeatherApiClient.prototype);
-  const marketDataService: MarketDataService = Object.create(MarketDataService.prototype);
-  return new MarketHistoryService(leatherApiClient, settings, marketDataService);
+  return new MarketHistoryService(settings);
 }
 
 function answer(body: string): Response {
@@ -89,11 +82,13 @@ describe('MarketHistoryService BTC change over a day', () => {
     );
   });
 
-  it('asks Leather for no BTC change', async () => {
-    stubPrices(answer(CAPTURED_HISTORICAL_PRICE));
-    const history = vi.spyOn(LeatherApiClient.prototype, 'fetchNativeTokenHistory');
+  it('asks ordpool and no other host for the BTC change', async () => {
+    const fetchMock = stubPrices(answer(CAPTURED_HISTORICAL_PRICE));
     await service().getPriceChangePercentage(btcAsset, '1d');
-    expect(history).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls.map(call => new URL(urlOf(call[0])).host)).toEqual([
+      'api.ordpool.space',
+      'api.ordpool.space',
+    ]);
   });
 
   // The backend answers the last price at or before the time asked for; after
@@ -103,23 +98,47 @@ describe('MarketHistoryService BTC change over a day', () => {
     await expect(service().getPriceChangePercentage(btcAsset, '1d')).rejects.toThrow('not a day');
   });
 
-  it.todo(
-    'STX, a SIP-10 token, another period or another quote currency has no price change: it rejects'
-  );
-  it.todo('getPriceHistory has no source for any asset: it rejects');
-
   it.each([
-    ['another period', '1w', 'USD'],
-    ['another quote currency', '1d', 'EUR'],
-  ] as const)('asks Leather for %s', async (_case, period, quoteCurrency) => {
-    stubPrices(answer(CAPTURED_HISTORICAL_PRICE));
-    const history = vi
-      .spyOn(LeatherApiClient.prototype, 'fetchNativeTokenHistory')
-      .mockResolvedValue({ changePercentage: 3, snapshots: [] });
-    vi.spyOn(MarketDataService.prototype, 'getUsdExchangeRate').mockResolvedValue(
-      createMarketData(createMarketPair('EUR', 'USD'), createMoney(110, 'USD'))
+    ['BTC over another period', btcAsset, '1w', 'USD', 'No price change for BTC over 1w'],
+    ['BTC in another quote currency', btcAsset, '1d', 'EUR', 'No price change for BTC over 1d'],
+    ['STX', stxAsset, '1d', 'USD', 'No price change for STX over 1d'],
+  ] as const)(
+    'rejects for %s and asks no host',
+    async (_case, asset, period, quoteCurrency, message) => {
+      const fetchMock = stubPrices(answer(CAPTURED_HISTORICAL_PRICE));
+      await expect(service(quoteCurrency).getPriceChangePercentage(asset, period)).rejects.toThrow(
+        message
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    }
+  );
+
+  it('rejects for a SIP-10 token and asks no host', async () => {
+    const fetchMock = stubPrices(answer(CAPTURED_HISTORICAL_PRICE));
+    const token: Sip10Asset = {
+      ...stxAsset,
+      protocol: 'sip10',
+      name: 'Some token',
+      canTransfer: true,
+      assetId: 'SP123.some-token::some',
+      contractId: 'SP123.some-token',
+      imageCanonicalUri: '',
+      symbol: 'SOME',
+    };
+    await expect(service().getPriceChangePercentage(token, '1d')).rejects.toThrow(
+      'No price change for SOME over 1d'
     );
-    expect(await service(quoteCurrency).getPriceChangePercentage(btcAsset, period)).toBe(3);
-    expect(history).toHaveBeenCalledWith('BTC', period, { signal: undefined });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('getPriceHistory has no source for any asset: it rejects and asks no host', async () => {
+    const fetchMock = stubPrices(answer(CAPTURED_HISTORICAL_PRICE));
+    await expect(service().getPriceHistory(btcAsset, '1w')).rejects.toThrow(
+      'No price history for BTC over 1w'
+    );
+    await expect(service().getPriceHistory(stxAsset, '1d')).rejects.toThrow(
+      'No price history for STX over 1d'
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

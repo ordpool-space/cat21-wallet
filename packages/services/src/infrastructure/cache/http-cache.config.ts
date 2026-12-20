@@ -37,32 +37,18 @@ export type HttpCacheKey =
   | 'bitcoin-api-fee-rates'
 
   // LeatherApiClient
-  | 'leather-api-usd-exchange-rates'
-  | 'leather-api-native-token-price-list'
   | 'leather-api-native-token-price-map'
-  | 'leather-api-native-token-price'
   | 'leather-api-native-token-description'
-  | 'leather-api-native-token-history'
-  | 'leather-api-sip10-price-list'
   | 'leather-api-sip10-price-map'
-  | 'leather-api-sip10-price'
-  | 'leather-api-sip10-token-list'
   | 'leather-api-sip10-token-map'
   | 'leather-api-sip10-token'
   | 'leather-api-sip10-token-description'
-  | 'leather-api-sip10-token-history'
   | 'leather-api-bitflow-pools-map'
-  | 'leather-api-zest-reserve'
-  | 'leather-api-granite-market'
-  | 'leather-api-stacking-dao-rates'
-  | 'leather-api-register-notifications'
   | 'leather-api-swap-dexes'
   | 'leather-api-app-config'
   | 'leather-api-native-analytics-map'
-  | 'leather-api-native-analytics'
   | 'leather-api-native-distribution'
   | 'leather-api-sip10-analytics-map'
-  | 'leather-api-sip10-analytics'
   | 'leather-api-sip10-distribution'
   | 'leather-api-protocols'
   | 'leather-api-protocol-contracts'
@@ -130,32 +116,18 @@ export const httpCacheConfig: Record<HttpCacheKey, HttpCacheOptions> = {
   /* HACK -- Cat21: one cached fee-rate answer per URL serves 60 s, so opening
      fee screens does not ask the API each time. */
   'bitcoin-api-fee-rates': { ttl: secondsInMs(60) },
-  'leather-api-usd-exchange-rates': { ttl: daysInMs(1) },
-  'leather-api-native-token-price-list': { ttl: minutesInMs(5) },
   'leather-api-native-token-price-map': { ttl: minutesInMs(5) },
-  'leather-api-native-token-price': { ttl: minutesInMs(5) },
   'leather-api-native-token-description': { ttl: daysInMs(1) },
-  'leather-api-native-token-history': { ttl: minutesInMs(5) },
-  'leather-api-sip10-price-list': { ttl: minutesInMs(5) },
   'leather-api-sip10-price-map': { ttl: minutesInMs(5) },
-  'leather-api-sip10-price': { ttl: minutesInMs(5) },
-  'leather-api-sip10-token-list': { ttl: daysInMs(1) },
   'leather-api-sip10-token-map': { ttl: daysInMs(1) },
   'leather-api-sip10-token': { ttl: daysInMs(30) },
   'leather-api-sip10-token-description': { ttl: daysInMs(1) },
-  'leather-api-sip10-token-history': { ttl: minutesInMs(5) },
   'leather-api-bitflow-pools-map': { ttl: minutesInMs(30) },
-  'leather-api-zest-reserve': { ttl: minutesInMs(10) },
-  'leather-api-granite-market': { ttl: minutesInMs(10) },
-  'leather-api-stacking-dao-rates': { ttl: minutesInMs(10) },
-  'leather-api-register-notifications': { ttl: secondsInMs(10) },
   'leather-api-swap-dexes': { ttl: daysInMs(1) },
   'leather-api-app-config': { ttl: daysInMs(1) },
   'leather-api-native-analytics-map': { ttl: minutesInMs(5) },
-  'leather-api-native-analytics': { ttl: minutesInMs(5) },
   'leather-api-native-distribution': { ttl: minutesInMs(5) },
   'leather-api-sip10-analytics-map': { ttl: minutesInMs(5) },
-  'leather-api-sip10-analytics': { ttl: minutesInMs(5) },
   'leather-api-sip10-distribution': { ttl: minutesInMs(5) },
   'leather-api-protocols': { ttl: daysInMs(1) },
   'leather-api-protocol-contracts': { ttl: daysInMs(1) },

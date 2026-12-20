@@ -1,4 +1,5 @@
 import {
+  type BitcoinTransaction,
   OnChainActivityStatuses,
   OnChainActivityTypes,
   ReceiveAssetActivity,
@@ -6,7 +7,6 @@ import {
 } from '@leather.io/models';
 import { dateToUnixTimestamp } from '@leather.io/utils';
 
-import { LeatherApiBitcoinTransaction } from '../infrastructure/api/leather/leather-api.client';
 import {
   mapBitcoinTxBlockTime,
   mapBitcoinTxStatus,
@@ -18,20 +18,20 @@ describe(mapBitcoinTxBlockTime.name, () => {
     const blockTime = mapBitcoinTxBlockTime({
       height: 123,
       time: 456,
-    } as LeatherApiBitcoinTransaction);
+    } as BitcoinTransaction);
     expect(blockTime).toBe(456);
   });
   it('defaults to current timestamp when no time or height', () => {
     const now = dateToUnixTimestamp(new Date());
     const blockTimeNoHeight = mapBitcoinTxBlockTime({
       time: 456,
-    } as LeatherApiBitcoinTransaction);
+    } as BitcoinTransaction);
     const blockTimeNoTime = mapBitcoinTxBlockTime({
       height: 456,
-    } as LeatherApiBitcoinTransaction);
+    } as BitcoinTransaction);
     const blockTimeNoHeightOrTime = mapBitcoinTxBlockTime({
       height: 456,
-    } as LeatherApiBitcoinTransaction);
+    } as BitcoinTransaction);
     expect(blockTimeNoHeight).toBeGreaterThanOrEqual(now);
     expect(blockTimeNoTime).toBeGreaterThanOrEqual(now);
     expect(blockTimeNoHeightOrTime).toBeGreaterThanOrEqual(now);
@@ -42,8 +42,8 @@ describe(mapBitcoinTxStatus.name, () => {
   it('returns success if height field present, otherwise returns pending', () => {
     const statusWithBlockHeight = mapBitcoinTxStatus({
       height: 456,
-    } as LeatherApiBitcoinTransaction);
-    const statusNoBlockHeight = mapBitcoinTxStatus({} as LeatherApiBitcoinTransaction);
+    } as BitcoinTransaction);
+    const statusNoBlockHeight = mapBitcoinTxStatus({} as BitcoinTransaction);
     expect(statusWithBlockHeight).toBe(OnChainActivityStatuses.success);
     expect(statusNoBlockHeight).toBe(OnChainActivityStatuses.pending);
   });
@@ -71,7 +71,7 @@ describe(mapBitcoinTxToActivity.name, () => {
           value: 10000,
         },
       ],
-    } as unknown as LeatherApiBitcoinTransaction;
+    } as unknown as BitcoinTransaction;
     const txOwnedVouts = {
       txid: '123',
       vin: [
@@ -96,7 +96,7 @@ describe(mapBitcoinTxToActivity.name, () => {
           owned: true,
         },
       ],
-    } as unknown as LeatherApiBitcoinTransaction;
+    } as unknown as BitcoinTransaction;
     const activityNoVouts = mapBitcoinTxToActivity(txNoVouts, mockAccount);
     const activityOwnedVouts = mapBitcoinTxToActivity(txOwnedVouts, mockAccount);
     expect(activityNoVouts!.type).toBe(OnChainActivityTypes.sendAsset);
@@ -123,7 +123,7 @@ describe(mapBitcoinTxToActivity.name, () => {
           owned: true,
         },
       ],
-    } as unknown as LeatherApiBitcoinTransaction;
+    } as unknown as BitcoinTransaction;
     const activity = mapBitcoinTxToActivity(tx, mockAccount);
     expect(activity!.type).toBe(OnChainActivityTypes.receiveAsset);
   });
@@ -143,7 +143,7 @@ describe(mapBitcoinTxToActivity.name, () => {
           value: 10000,
         },
       ],
-    } as unknown as LeatherApiBitcoinTransaction;
+    } as unknown as BitcoinTransaction;
     const activity = mapBitcoinTxToActivity(tx, mockAccount);
     expect(activity).toBe(undefined);
   });
@@ -163,7 +163,7 @@ describe(mapBitcoinTxToActivity.name, () => {
           value: 10000,
         },
       ],
-    } as unknown as LeatherApiBitcoinTransaction;
+    } as unknown as BitcoinTransaction;
     const activity = mapBitcoinTxToActivity(tx, mockAccount);
     expect(activity).toBe(undefined);
   });
@@ -189,7 +189,7 @@ describe(mapBitcoinTxToActivity.name, () => {
           owned: true,
         },
       ],
-    } as unknown as LeatherApiBitcoinTransaction;
+    } as unknown as BitcoinTransaction;
     const activity = mapBitcoinTxToActivity(tx, mockAccount);
     expect(activity?.type).toBe(OnChainActivityTypes.receiveAsset);
     expect(activity?.amount.toNumber()).toBe(20000);
@@ -216,7 +216,7 @@ describe(mapBitcoinTxToActivity.name, () => {
           owned: true,
         },
       ],
-    } as unknown as LeatherApiBitcoinTransaction;
+    } as unknown as BitcoinTransaction;
     const activity = mapBitcoinTxToActivity(tx, mockAccount);
     expect(activity?.type).toBe(OnChainActivityTypes.sendAsset);
     expect(activity?.amount.toNumber()).toBe(15000);
@@ -242,7 +242,7 @@ describe(mapBitcoinTxToActivity.name, () => {
           owned: true,
         },
       ],
-    } as unknown as LeatherApiBitcoinTransaction;
+    } as unknown as BitcoinTransaction;
     const activity = mapBitcoinTxToActivity(tx, mockAccount);
     expect(activity?.type).toBe(OnChainActivityTypes.receiveAsset);
     expect((activity as ReceiveAssetActivity).senders.length).toBe(2);
@@ -276,7 +276,7 @@ describe(mapBitcoinTxToActivity.name, () => {
           owned: true,
         },
       ],
-    } as unknown as LeatherApiBitcoinTransaction;
+    } as unknown as BitcoinTransaction;
     const activity = mapBitcoinTxToActivity(tx, mockAccount);
     expect(activity?.type).toBe(OnChainActivityTypes.sendAsset);
     expect((activity as SendAssetActivity).receivers.length).toBe(2);

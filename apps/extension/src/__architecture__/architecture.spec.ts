@@ -3335,15 +3335,68 @@ describe('no request reaches Leather’s API: coins and history come address by 
     'market-data imports no LeatherApiClient (its STX, SIP-10 and fiat branches go with the Leather-only specs, on the maintainer’s yes)'
   );
 
-  it.todo('market-data has no fiat branch: no USD exchange rate from Leather');
+  it('market-data has no fiat branch: no USD exchange rate from Leather', () => {
+    const marketData = liveCode(
+      read(join(REPO_ROOT, 'packages/services/src/market/market-data.service.ts'))
+    );
+    expect(marketData).not.toContain('fetchUsdExchangeRates');
+    expect(marketData).toContain('the wallet quotes in USD');
+    const client = liveCode(
+      read(
+        join(REPO_ROOT, 'packages/services/src/infrastructure/api/leather/leather-api.client.ts')
+      )
+    );
+    expect(client).not.toContain('fiat-rates');
+  });
 
-  it.todo('market-history reads no price history from Leather: BTC from ordpool, others none');
+  it('market-history reads no price history from Leather: BTC from ordpool, others none', () => {
+    const history = liveCode(
+      read(join(REPO_ROOT, 'packages/services/src/market/market-history.service.ts'))
+    );
+    expect(history).not.toMatch(/\bLeatherApiClient\b|leather-api/u);
+    expect(history).toContain('fetchOrdpoolUsdPriceAt');
+    const client = liveCode(
+      read(
+        join(REPO_ROOT, 'packages/services/src/infrastructure/api/leather/leather-api.client.ts')
+      )
+    );
+    expect(client).not.toMatch(/\/history'/u);
+  });
 
-  it.todo('no services source keeps the yield providers or the notifications service');
+  it('no services source keeps the yield providers or the notifications service', () => {
+    const services = join(REPO_ROOT, 'packages/services/src');
+    const offenders = findFiles([services], SOURCE_EXTS)
+      .filter(f => /^(yield|notifications)\//u.test(relative(services, f)))
+      .map(f => relative(REPO_ROOT, f));
+    expect(offenders).toEqual([]);
+    const wiring = ['index.ts', 'inversify.config.ts']
+      .map(file => liveCode(read(join(services, file))))
+      .join('\n');
+    expect(wiring).not.toMatch(/\.\/(yield|notifications)\/|YieldService|NotificationsService/u);
+    // The scan reaches the services sources: the address scan is among them.
+    expect(findFiles([services], SOURCE_EXTS)).toContain(
+      join(services, 'infrastructure/api/esplora/address-scan.ts')
+    );
+  });
 
-  it.todo(
-    'CLAUDE.md names api.leather.io only as a refused host: no endpoint, no Network surfaces row'
-  );
+  it('CLAUDE.md names api.leather.io only as a refused host: no endpoint, no Network surfaces row', () => {
+    const claude = read(join(REPO_ROOT, 'CLAUDE.md'));
+    const mentions = claude.split('\n').filter(line => line.includes('api.leather.io'));
+    expect(mentions).toHaveLength(1);
+    expect(mentions[0]).toMatch(
+      /^Stacks is off: .* refuses every `fetch` and `XMLHttpRequest` to /u
+    );
+    expect(mentions[0]).toContain(
+      '`hiro.so`, `bnsv2.com`, `gamma.io`, `sanity.io` and `api.leather.io` (subdomains included)'
+    );
+    expect(claude).toContain(
+      "UTXOs and history: the network's bitcoin API, one derived address per request; no descriptor leaves the wallet"
+    );
+    // HARD RULE #10 names both SDK pins, which the HARD RULE #10 block above enforces.
+    expect(claude).toContain(
+      '- SDK is SHA-pinned, with the same full sha, in apps/extension/package.json and packages/services/package.json;'
+    );
+  });
 
   it('no source in packages/services/src sends an X-Client-ID', () => {
     const offenders = findFiles([join(REPO_ROOT, 'packages/services/src')], SOURCE_EXTS)

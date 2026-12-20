@@ -35,20 +35,12 @@ import { MarketDataService } from './market/market-data.service';
 import { MarketHistoryService } from './market/market-history.service';
 import { MarketStatsService } from './market/market-stats.service';
 import { MultisigService } from './multisig/multisig.service';
-import { NotificationsService } from './notifications/notifications.service';
 import { StacksProtocolService } from './protocols/stacks-protocol.service';
 import { SwapService } from './swap/swap.service';
 import { TokenAnalyticsService } from './token-analytics/token-analytics.service';
 import { BitcoinTransactionsService } from './transactions/bitcoin-transactions.service';
 import { StacksTransactionsService } from './transactions/stacks-transactions.service';
 import { UtxosService } from './utxos/utxos.service';
-import { BitflowAmmLpService } from './yield/providers/bitflow/bitflow-amm-lp.service';
-import { GraniteV1BorrowService } from './yield/providers/granite/granite-v1-borrow.service';
-import { GraniteV1EarnService } from './yield/providers/granite/granite-v1-earn.service';
-import { StackingDaoStStxService } from './yield/providers/stacking-dao/stacking-dao-ststx.service';
-import { StackingDaoStStxBtcService } from './yield/providers/stacking-dao/stacking-dao-ststxbtc.service';
-import { ZestBorrowService } from './yield/providers/zest/zest-borrow.service';
-import { YieldService } from './yield/yield.service';
 
 let servicesContainer: Container;
 
@@ -127,9 +119,6 @@ export function getBlockchainActivityService() {
 export function getCollectiblesService() {
   return getServicesContainer().get(CollectiblesService);
 }
-export function getNotificationsService() {
-  return getServicesContainer().get(NotificationsService);
-}
 export function getFungibleAssetInfoService() {
   return getServicesContainer().get(FungibleAssetInfoService);
 }
@@ -159,27 +148,6 @@ export function getBitcoinTransactionFeesService() {
 }
 export function getBitcoinCoinSelectionService() {
   return getServicesContainer().get(BitcoinCoinSelectionService);
-}
-export function getZestBorrowService() {
-  return getServicesContainer().get(ZestBorrowService);
-}
-export function getStackingDaoStStxService() {
-  return getServicesContainer().get(StackingDaoStStxService);
-}
-export function getStackingDaoStStxBtcService() {
-  return getServicesContainer().get(StackingDaoStStxBtcService);
-}
-export function getBitflowAmmLpService() {
-  return getServicesContainer().get(BitflowAmmLpService);
-}
-export function getGraniteV1EarnService() {
-  return getServicesContainer().get(GraniteV1EarnService);
-}
-export function getGraniteV1BorrowService() {
-  return getServicesContainer().get(GraniteV1BorrowService);
-}
-export function getYieldService() {
-  return getServicesContainer().get(YieldService);
 }
 export function getSip9sService() {
   return getServicesContainer().get(Sip9sService);

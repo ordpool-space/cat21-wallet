@@ -1,4 +1,5 @@
-import { LeatherApiBitcoinTransaction } from '../infrastructure/api/leather/leather-api.client';
+import type { BitcoinTransaction } from '@leather.io/models';
+
 import {
   isOutboundTx,
   isPendingTx,
@@ -35,7 +36,7 @@ const externalVout = {
   path: 'bc1q246-path',
 };
 
-const mockTx: LeatherApiBitcoinTransaction = {
+const mockTx: BitcoinTransaction = {
   txid: '5',
   vin: [ownedVin, externalVin],
   vout: [ownedVout, externalVout],

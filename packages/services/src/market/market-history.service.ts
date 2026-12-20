@@ -6,19 +6,12 @@ import {
   HistoricalPeriod,
   MarketPriceHistory,
 } from '@leather.io/models';
-import { assertUnreachable, quoteCurrencyAmountToBase } from '@leather.io/utils';
 
-import {
-  LeatherApiClient,
-  LeatherApiTokenPriceHistory,
-} from '../infrastructure/api/leather/leather-api.client';
 // HACK -- Cat21: ordpool's current and past BTC prices.
 import { fetchOrdpoolUsdPriceAt } from '../infrastructure/api/ordpool/ordpool-historical-price';
 import { fetchOrdpoolPrices } from '../infrastructure/api/ordpool/ordpool-prices';
 import type { SettingsService } from '../infrastructure/settings/settings.service';
 import { Types } from '../inversify.types';
-import { MarketDataService } from './market-data.service';
-import { convertApiPriceSnapshots } from './market-history.utils';
 
 /* HACK -- Cat21: how far back the day's change looks, in seconds. */
 const secondsInDay = 24 * 60 * 60;
@@ -48,20 +41,16 @@ async function btcUsdChangeOverDay(signal?: AbortSignal): Promise<number> {
 
 @injectable()
 export class MarketHistoryService {
-  constructor(
-    private readonly leatherApiClient: LeatherApiClient,
-    @inject(Types.SettingsService) private readonly settingsService: SettingsService,
-    private readonly marketDataService: MarketDataService
-  ) {}
+  constructor(@inject(Types.SettingsService) private readonly settingsService: SettingsService) {}
 
-  public async getPriceChangePercentage(
+  /* HACK -- Cat21: the BTC change over a day, in USD, comes from ordpool's own
+     prices. Every other asset, period and quote currency has no source and
+     rejects, so the change shows as unknown. */
+  public getPriceChangePercentage(
     asset: FungibleCryptoAsset,
     period: HistoricalPeriod = '1d',
     signal?: AbortSignal
   ): Promise<number> {
-    /* HACK -- Cat21: the BTC change over a day, in USD, comes from ordpool's
-       own prices; every other asset, period and quote currency from
-       Leather's price history as upstream. */
     if (
       asset.protocol === CryptoAssetProtocols.nativeBtc &&
       period === '1d' &&
@@ -69,57 +58,16 @@ export class MarketHistoryService {
     ) {
       return btcUsdChangeOverDay(signal);
     }
-    const history = await this.getPriceHistory(asset, period, signal);
-    return history.changePercentage;
+    return Promise.reject(new Error(`No price change for ${asset.symbol} over ${period}`));
   }
 
-  public async getPriceHistory(
+  /* HACK -- Cat21: no asset has a price history source; it rejects, so the
+     chart shows as unknown. */
+  public getPriceHistory(
     asset: FungibleCryptoAsset,
     period: HistoricalPeriod = '1d',
-    signal?: AbortSignal
+    _signal?: AbortSignal
   ): Promise<MarketPriceHistory> {
-    const { changePercentage, snapshots } = await this.fetchLeatherApiTokenPriceHistory(
-      asset,
-      period,
-      signal
-    );
-    const prices = convertApiPriceSnapshots(snapshots);
-    if (this.settingsService.getSettings().quoteCurrency !== 'USD') {
-      // convert USD prices to quote currency
-      const usdExchangeRate = await this.marketDataService.getUsdExchangeRate(
-        this.settingsService.getSettings().quoteCurrency,
-        signal
-      );
-      return {
-        period,
-        changePercentage: changePercentage ?? 0,
-        prices: prices.map(s => ({
-          price: quoteCurrencyAmountToBase(s.price, usdExchangeRate, asset.decimals),
-          timestamp: s.timestamp,
-        })),
-      };
-    } else {
-      return {
-        period,
-        prices,
-        changePercentage: changePercentage ?? 0,
-      };
-    }
-  }
-
-  private async fetchLeatherApiTokenPriceHistory(
-    asset: FungibleCryptoAsset,
-    period: HistoricalPeriod,
-    signal?: AbortSignal
-  ): Promise<LeatherApiTokenPriceHistory> {
-    switch (asset.protocol) {
-      case CryptoAssetProtocols.nativeBtc:
-      case CryptoAssetProtocols.nativeStx:
-        return this.leatherApiClient.fetchNativeTokenHistory(asset.symbol, period, { signal });
-      case CryptoAssetProtocols.sip10:
-        return this.leatherApiClient.fetchSip10TokenHistory(asset.contractId, period, { signal });
-      default:
-        return assertUnreachable(asset);
-    }
+    return Promise.reject(new Error(`No price history for ${asset.symbol} over ${period}`));
   }
 }

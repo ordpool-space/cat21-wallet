@@ -16,7 +16,6 @@ import {
   convertAmountToFractionalUnit,
   createMoney,
   initBigNumber,
-  invertExchangeRate,
   rebaseMarketData,
 } from '@leather.io/utils';
 
@@ -78,7 +77,7 @@ export class MarketDataService {
   /**
    * Get <XXX>/USD exchange rate, where "XXX" is any supported quote currency.
    */
-  public async getUsdExchangeRate(base: QuoteCurrency, signal?: AbortSignal) {
+  public async getUsdExchangeRate(base: QuoteCurrency, _signal?: AbortSignal) {
     if (base === 'USD') {
       return createMarketData(createMarketPair(base, 'USD'), createMoney(100, 'USD'));
     } else if (base === 'BTC') {
@@ -106,22 +105,10 @@ export class MarketDataService {
           'USD'
         )
       );
-    } else {
-      // Leather API returns USD/Fiat rates, need to invert to get Fiat/USD
-      const usdExchangeRates = await this.leatherApiClient.fetchUsdExchangeRates({ signal });
-      const usdToFiatRate = createMarketData(
-        createMarketPair('USD', base),
-        createMoney(
-          convertAmountToFractionalUnit(
-            initBigNumber(usdExchangeRates.rates[base as keyof typeof usdExchangeRates.rates]),
-            currencyDecimalsMap[base]
-          ),
-          base
-        )
-      );
-
-      return invertExchangeRate(usdToFiatRate);
     }
+    /* HACK -- Cat21: the wallet quotes in USD; no other fiat rate has a
+       source, so it rejects and the amount shows as unknown. */
+    throw new Error(`No ${base}/USD exchange rate: the wallet quotes in USD`);
   }
 
   private async getNativeAssetMarketDataUsd(

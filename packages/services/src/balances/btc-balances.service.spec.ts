@@ -1,4 +1,5 @@
 import {
+  type BitcoinTransaction,
   type OwnedUtxo,
   createMarketData,
   createMarketPair,
@@ -7,7 +8,6 @@ import {
 import { createMoney } from '@leather.io/utils';
 
 import type { CatProbeOutcome } from '../infrastructure/api/cat21-ord/fetch-cat-bearing-utxo-ids';
-import type { LeatherApiBitcoinTransaction } from '../infrastructure/api/leather/leather-api.client';
 import type { SettingsService } from '../infrastructure/settings/settings.service';
 import { MarketDataService } from '../market/market-data.service';
 import type { AccountRequest } from '../types/request.types';
@@ -45,7 +45,7 @@ const inbound = utxo('f'.repeat(64), 3_000, true);
 const uncheckedCause = 'cat21-ord answered HTTP 503';
 
 /** A pending transaction spending one of the account's coins, 600 sats (above dust). */
-const pendingSpend: LeatherApiBitcoinTransaction = {
+const pendingSpend: BitcoinTransaction = {
   txid: '9'.repeat(64),
   vin: [
     {

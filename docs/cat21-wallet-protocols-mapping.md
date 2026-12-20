@@ -206,7 +206,7 @@ Network:
 Build:
 
 - `apps/extension/scripts/generate-manifest.js:48-50`: dev and prod CSP.
-- `packages/services/src/infrastructure/api/leather/leather-api.client.ts:69-73`: prod `api.leather.io`, otherwise staging.
+- `packages/services/src/infrastructure/api/leather/leather-api.client.ts:50-53`: prod `api.leather.io`, otherwise staging.
 - `apps/extension/src/background/messaging/rpc-request-utils.ts:190-195`: the testing build opens a request in a window of its own instead of the popup.
 
 Co-install:
