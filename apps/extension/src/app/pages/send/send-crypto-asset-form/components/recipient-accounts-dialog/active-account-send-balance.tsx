@@ -27,13 +27,18 @@ import {
    opens from shows it. */
 
 /** The active account's row in the recipient list, in the send form's states. */
+type FailedLabel = 'Balance unknown' | 'Coins unknown' | 'Unknown';
+
 type ActiveSendBalanceView =
   | { state: 'scanning' }
   | { state: 'checking' }
   | {
       state: 'failed';
-      /** The send form's words: "Balance unknown", or "Coins unknown" for the coin set. */
-      label: 'Balance unknown' | 'Coins unknown';
+      /**
+       * The send form's words: "Balance unknown", "Coins unknown" for the
+       * account's coin set, "Unknown" (its available line) for the payment coins.
+       */
+      label: FailedLabel;
       reason: string;
       isRetrying: boolean;
       retry(): void;
@@ -45,7 +50,7 @@ type ActiveSendBalanceView =
 const activeSendBalancePrefix = 'active-send-balance';
 
 function failed(
-  label: 'Balance unknown' | 'Coins unknown',
+  label: FailedLabel,
   read: { errorMessage: string; isRetrying: boolean; retry(): void }
 ): ActiveSendBalanceView {
   return {
@@ -60,8 +65,9 @@ function failed(
 /**
  * The state the send form is in, from the reads it waits on: the balance, the
  * account's coin set, the payment coin set the plain send reads, and the
- * plain send's coins. A read still running is "scanning"; a failed one names
- * its reason, in the form's words; a coin the cat probe could not check makes
+ * plain send's coins, in the order the form reads them. A read still running
+ * is "scanning"; a failed one names its reason, in the form's words; a coin
+ * the cat probe could not check makes
  * the amount unknown; coins still being checked are "checking"; otherwise the
  * spendable coins' total.
  */
@@ -71,16 +77,15 @@ export function activeSendBalanceView(
   paymentCoinSet: CoinSetState,
   coins: PlainSendCoins
 ): ActiveSendBalanceView {
-  if (
-    balance.state === 'loading' ||
-    accountCoinSet.state === 'loading' ||
-    paymentCoinSet.state === 'loading'
-  ) {
-    return { state: 'scanning' };
-  }
+  // In the send form's order: the balance first, then the account's coin
+  // set, then the payment coins its available line reads.
+  if (balance.state === 'loading') return { state: 'scanning' };
   if (balance.state === 'unknown') return failed('Balance unknown', balance);
+  if (accountCoinSet.state === 'loading') return { state: 'scanning' };
   if (accountCoinSet.state === 'unknown') return failed('Coins unknown', accountCoinSet);
-  if (paymentCoinSet.state === 'unknown') return failed('Coins unknown', paymentCoinSet);
+  if (paymentCoinSet.state === 'loading') return { state: 'scanning' };
+  // The form's available line reads "Unknown" here; the row adds why.
+  if (paymentCoinSet.state === 'unknown') return failed('Unknown', paymentCoinSet);
   if (coins.unchecked.length > 0) return { state: 'unchecked', unchecked: coins.unchecked };
   const sats = plainSendAvailableSats(coins);
   // Not settled yet: the send form says "Checking…" too.

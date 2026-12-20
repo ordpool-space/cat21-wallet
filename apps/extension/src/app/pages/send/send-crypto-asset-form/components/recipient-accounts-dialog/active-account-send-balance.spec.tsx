@@ -134,21 +134,33 @@ describe('the active account in the recipient list', () => {
     expect(balance.retry).toHaveBeenCalledTimes(1);
   });
 
-  it('reads "Coins unknown", as the send form titles it, when a coin set failed', () => {
-    for (const [accountCoinSet, paymentCoinSet] of [
-      [failedRead('utxos: HTTP 503'), known],
-      [known, failedRead('utxos: HTTP 503')],
-    ]) {
-      renderLabel(activeSendBalanceView(knownBalance, accountCoinSet, paymentCoinSet, coins()));
-      expect(screen.getByTestId('active-send-balance-failed').textContent).toBe('Coins unknown');
-      expect(screen.getByTestId('active-send-balance-reason').textContent).toBe(
-        'Reason: utxos: HTTP 503'
-      );
-      fireEvent.click(screen.getByTestId('active-send-balance-retry'));
-      const failing = accountCoinSet.state === 'unknown' ? accountCoinSet : paymentCoinSet;
-      if (failing.state === 'unknown') expect(failing.retry).toHaveBeenCalledTimes(1);
-      cleanup();
-    }
+  it('reads "Coins unknown", as the send form titles it, when the account coin set failed', () => {
+    const accountCoinSet = failedRead('utxos: HTTP 503');
+    renderLabel(activeSendBalanceView(knownBalance, accountCoinSet, known, coins()));
+    expect(screen.getByTestId('active-send-balance-failed').textContent).toBe('Coins unknown');
+    expect(screen.getByTestId('active-send-balance-reason').textContent).toBe(
+      'Reason: utxos: HTTP 503'
+    );
+    fireEvent.click(screen.getByTestId('active-send-balance-retry'));
+    expect(accountCoinSet.retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads "Unknown", as the send form available line does, when the payment coins failed', () => {
+    const paymentCoinSet = failedRead('utxos: HTTP 503');
+    renderLabel(activeSendBalanceView(knownBalance, known, paymentCoinSet, coins()));
+    expect(screen.getByTestId('active-send-balance-failed').textContent).toBe('Unknown');
+    expect(screen.getByTestId('active-send-balance-reason').textContent).toBe(
+      'Reason: utxos: HTTP 503'
+    );
+    fireEvent.click(screen.getByTestId('active-send-balance-retry'));
+    expect(paymentCoinSet.retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('decides on the balance first, as the send form does', () => {
+    renderLabel(
+      activeSendBalanceView(failedRead('prices: HTTP 503'), { state: 'loading' }, known, coins())
+    );
+    expect(screen.getByTestId('active-send-balance-failed').textContent).toBe('Balance unknown');
   });
 
   it('reads "Unknown", with "N coin(s) could not be checked: <cause>" and Try again above the list', () => {
@@ -181,7 +193,7 @@ describe('the active account in the recipient list', () => {
     reads.paymentCoinSet = failedRead('utxos: HTTP 503');
     reads.coins = coins();
     render(<ActiveAccountSendBalance />);
-    expect(screen.getByTestId('active-send-balance-failed').textContent).toBe('Coins unknown');
+    expect(screen.getByTestId('active-send-balance-failed').textContent).toBe('Unknown');
     cleanup();
     reads.paymentCoinSet = known;
     render(<ActiveAccountSendBalance />);
