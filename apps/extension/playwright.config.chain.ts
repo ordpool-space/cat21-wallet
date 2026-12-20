@@ -41,6 +41,13 @@ export default defineConfig({
     // With no retries the one attempt is the only one, so its trace is kept
     // when it fails; the lane uploads test-results.
     trace: 'retain-on-failure',
+    // Every locator action (click, fill, isEnabled, textContent, ...) ends
+    // within the lane's per-wait bound, so none can hold a test until the
+    // context closes. An action first waits for its element, which is a wait
+    // like the others. The trace of run 50558057355 (attempt 1, the asset
+    // consent matrix row 1, 57 page actions) has its slowest locator action
+    // at 345 ms, a click on `cat21-list-home-button`.
+    actionTimeout: WAIT_TIMEOUT_MS,
   },
   projects: [
     {

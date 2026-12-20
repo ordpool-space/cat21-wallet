@@ -1,4 +1,4 @@
-import { type BrowserContext, type Page, type Route, expect } from '@playwright/test';
+import { type BrowserContext, type Page, type Route } from '@playwright/test';
 import { getTestSoftwareAccountDefaultWalletState } from '@tests/page-object-models/onboarding.page';
 import { execFileSync } from 'node:child_process';
 import {
@@ -853,55 +853,8 @@ export async function waitForBackendBids(
   }
 }
 
-/**
- * Click the Cat21 confirmation dialog's Approve button until the wallet
- * broadcasts (a new txid lands in `capture.txids`), then return that txid.
- *
- * The confirm route fetches the account's UTXOs asynchronously, so the
- * pipeline's funding selection can lose a race with that fetch on the first
- * click (surfacing as the transient `funding-pick-failed`). We re-click while
- * that is the only error — each render re-binds the approve handler to
- * freshly-loaded state — until broadcast. Any other error fails loudly. The
- * service guards against double-submit, so repeated clicks are safe.
- *
- * For broadcasting flows only (mint, transfer, accept-bid). create-ask
- * does not broadcast; its success is an orderbook-publish UI state.
- */
-export async function approveUntilBroadcast(
-  page: Page,
-  capture: BroadcastCapture,
-  { timeoutMs = 90_000 }: { timeoutMs?: number } = {}
-): Promise<string> {
-  const approve = page.getByTestId('cat21-confirmation-approve');
-  const errorLabel = page.getByTestId('cat21-confirmation-error');
-  await approve.waitFor({ state: 'visible' });
-  const before = capture.txids.length;
-  await expect
-    .poll(
-      async () => {
-        if (capture.txids.length > before) return true;
-        if (await errorLabel.isVisible()) {
-          const detail = (await errorLabel.textContent()) ?? '';
-          // Transient races only: funding UTXOs / cat metadata not yet loaded
-          // when the first click landed. Anything else is a real rejection.
-          if (
-            !/funding-pick-failed|Insufficient funds|cat-utxo-resolve-failed|cat-data-not-loaded/.test(
-              detail
-            )
-          ) {
-            throw new Error(`cat21 action rejected: ${detail}`);
-          }
-        }
-        if (await approve.isEnabled().catch(() => false)) {
-          await approve.click().catch(() => undefined);
-        }
-        return false;
-      },
-      { timeout: timeoutMs, intervals: [1500], message: 'wallet never broadcast a tx' }
-    )
-    .toBe(true);
-  return capture.txids[capture.txids.length - 1];
-}
+// The Approve loop lives in its own module, so its spec runs without the regtest stack.
+export { approveUntilBroadcast } from './approve-until-broadcast';
 
 // ── wallet regtest wiring ───────────────────────────────────────────────────
 
