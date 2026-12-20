@@ -125,7 +125,11 @@ function scan(descriptor: string, previous?: DescriptorScan['frontier']) {
   return scanDescriptor({
     descriptor,
     network: 'mainnet',
-    client: createEsploraAddressClient({ bitcoinUrl: BITCOIN_URL, limiter: unlimited }),
+    client: createEsploraAddressClient({
+      bitcoinUrl: BITCOIN_URL,
+      limiter: unlimited,
+      laneOf: () => 'background',
+    }),
     previous,
     signal: undefined,
   });
@@ -488,15 +492,4 @@ describe('dedupe by outpoint', () => {
     expect(totals.available.reduce((sum, u) => sum + u.value, 0)).toBe(50_000);
     expect(probe.mock.calls.map(([outpoint]) => outpoint)).toEqual([`${txid}:0`]);
   }, 60_000);
-});
-
-describe('AddressScanService: a failed descriptor scan aborts its sibling', () => {
-  it.todo('when the native segwit scan answers 503, the taproot scan of the account stops');
-  it.todo('other accounts finish no later than when the account loads');
-  it.todo('a shared scan runs on while another caller still waits for it');
-});
-
-describe('AddressScanService: the active account first', () => {
-  it.todo('with two cold background scans queued, the active account starts before their rest');
-  it.todo('the active account finishes in about the time of one cold scan');
 });

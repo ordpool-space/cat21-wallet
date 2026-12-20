@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { shimmerStyles } from '@leather.io/ui';
 import { createMoney } from '@leather.io/utils';
 
 import { AccountTotalBalanceLayout } from './account-total-balance.layout';
@@ -56,5 +57,15 @@ describe('AccountTotalBalance', () => {
 });
 
 describe('AccountTotalBalanceLayout: a still reads whole', () => {
-  it.todo('"Scanning addresses" and "Not loaded yet" carry no mask that fades the text end');
+  it('"Scanning addresses" and "Not loaded yet" carry no mask that fades the text end', () => {
+    for (const isCurrent of [true, false]) {
+      render(<AccountTotalBalanceLayout balance={{ state: 'loading' }} isCurrent={isCurrent} />);
+      const words = screen.getByTestId('account-total-balance-loading');
+      const shimmerClasses = shimmerStyles.split(' ').filter(Boolean);
+      expect(shimmerClasses.length).toBeGreaterThan(0);
+      expect(shimmerClasses.filter(cls => words.classList.contains(cls))).toEqual([]);
+      expect(words.getAttribute('data-state')).toBe('loading');
+      cleanup();
+    }
+  });
 });

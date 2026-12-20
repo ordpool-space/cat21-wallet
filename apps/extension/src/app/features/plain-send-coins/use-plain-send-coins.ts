@@ -114,6 +114,7 @@ export function usePlainSendCoins(): PlainSendCoinsView {
   const plan = planPlainSendCoins({
     coinSet: coinState.state,
     coins,
+    unchecked: utxos.unchecked,
     contentCheck,
     scanOf(coin) {
       return scans.scanOf(coinOutpoint(coin));
@@ -121,7 +122,12 @@ export function usePlainSendCoins(): PlainSendCoinsView {
   });
   return {
     ...plan,
-    retryScans: scans.retryFailed,
+    // Retry scans the coins whose scan failed again, and reads the coin set
+    // again when the cat probe could not check a coin.
+    retryScans() {
+      scans.retryFailed();
+      if (utxos.unchecked.length > 0) void refetchUtxos();
+    },
     isRetrying: scans.isRetrying,
     refetchCoins: refetchUtxos,
   };

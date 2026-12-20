@@ -1,7 +1,6 @@
 import { styled } from 'leather-styles/jsx';
 
 import type { Money } from '@leather.io/models';
-import { shimmerStyles } from '@leather.io/ui';
 
 import { formatCurrency } from '@app/common/currency-formatter';
 import { PrivateText } from '@app/components/privacy/private-text';
@@ -37,10 +36,12 @@ export function AccountTotalBalanceLayout({ balance, isCurrent }: AccountTotalBa
       </styled.span>
     );
   }
+  // The words stay whole and opaque: a shimmer mask fades their end, and a
+  // still (a screenshot, a paused frame) then reads as cut off.
   return (
     <styled.span
-      className={shimmerStyles}
       textStyle="label.02"
+      color="ink.text-subdued"
       data-state="loading"
       data-testid="account-total-balance-loading"
     >

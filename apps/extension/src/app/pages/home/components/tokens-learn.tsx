@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 
 import type { ResolvedLearnItem } from '@leather.io/cms';
-import { LEATHER_GUIDES_URL, LEATHER_SBTC_URL, LEATHER_STACKING_URL } from '@leather.io/constants';
+import { LEATHER_SBTC_URL, LEATHER_STACKING_URL } from '@leather.io/constants';
 import { createLearnSectionQueryConfig } from '@leather.io/queries';
 
 import { stacksSwitchedOff } from '@shared/stacks-switched-off';
@@ -9,12 +9,9 @@ import { stacksSwitchedOff } from '@shared/stacks-switched-off';
 import { getLearnIcon } from '@app/features/collectibles/components/learn-icon-map';
 import { type LearnItem, LearnLayout } from '@app/features/collectibles/components/learn-layout';
 
+/* HACK -- Cat21: no Leather getting-started guide; the wallet is the CAT-21
+   wallet, and that guide is Leather's. */
 const defaultItems: ResolvedLearnItem[] = [
-  {
-    label: 'Getting Started with Leather',
-    iconKey: 'rocket-startup-launch',
-    url: `${LEATHER_GUIDES_URL}/create-new-wallet`,
-  },
   { label: 'What is sBTC?', iconKey: 'sbtc', url: LEATHER_SBTC_URL },
   { label: 'Learn more about stacking', iconKey: 'coins-stack', url: LEATHER_STACKING_URL },
 ];
@@ -46,5 +43,7 @@ export function TokensLearn() {
   const items = toLearnItems(
     (data ?? defaultItems).filter(item => !stacksSwitchedOff || !stacksLearnUrls.includes(item.url))
   );
+  /* HACK -- Cat21: no section without an item to show. */
+  if (items.length === 0) return null;
   return <LearnLayout items={items} data-testid="tokens-learn" />;
 }

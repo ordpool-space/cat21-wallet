@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import type { SlidingWindowLimiter } from '@leather.io/utils';
+import type { LimiterLane, SlidingWindowLimiter } from '@leather.io/utils';
 
 import {
   type MempoolTransaction,
@@ -15,9 +15,10 @@ import {
  * `GET {bitcoinUrl}/address/<a>/utxo`. No descriptor, no xpub and no header of
  * our own leaves the wallet; the only query key is `after_txid`.
  *
- * Every request runs through the context's one address limiter. A request that
- * does not answer 2xx with the expected shape rejects with an
- * `EsploraReadError` naming the API's origin only, never the address.
+ * Every request runs through the context's one address limiter, in the lane
+ * `laneOf` names when it is queued. A request that does not answer 2xx with
+ * the expected shape rejects with an `EsploraReadError` naming the API's
+ * origin only, never the address.
  */
 
 /** How long the client waits for one address request before it gives up. */
@@ -44,6 +45,11 @@ export interface EsploraAddressClient {
 interface EsploraAddressClientArgs {
   bitcoinUrl: string;
   limiter: SlidingWindowLimiter;
+  /**
+   * The limiter lane of each request, read when the request is queued, so a
+   * scan that becomes the active account's moves its later requests ahead.
+   */
+  laneOf(): LimiterLane;
 }
 
 function isAbortError(error: unknown): boolean {
@@ -59,40 +65,45 @@ function httpCause(response: Response): string {
 export function createEsploraAddressClient({
   bitcoinUrl,
   limiter,
+  laneOf,
 }: EsploraAddressClientArgs): EsploraAddressClient {
   const base = bitcoinUrl.replace(/\/+$/u, '');
   const origin = new URL(base).origin;
 
   async function getJson<T>(path: string, schema: z.ZodType<T>, signal: AbortSignal): Promise<T> {
-    return limiter.run(async () => {
-      const timeout = AbortSignal.timeout(ADDRESS_REQUEST_TIMEOUT_MS);
-      let response: Response;
-      try {
-        response = await fetch(`${base}${path}`, {
-          signal: AbortSignal.any([signal, timeout]),
-          headers: { Accept: 'application/json' },
-          credentials: 'omit',
-          referrerPolicy: 'no-referrer',
-        });
-      } catch (error) {
-        if (signal.aborted) throw error;
-        if (timeout.aborted) {
-          throw new EsploraReadError(origin, `no answer within ${ADDRESS_REQUEST_TIMEOUT_MS} ms`);
+    return limiter.run(
+      async () => {
+        const timeout = AbortSignal.timeout(ADDRESS_REQUEST_TIMEOUT_MS);
+        let response: Response;
+        try {
+          response = await fetch(`${base}${path}`, {
+            signal: AbortSignal.any([signal, timeout]),
+            headers: { Accept: 'application/json' },
+            credentials: 'omit',
+            referrerPolicy: 'no-referrer',
+          });
+        } catch (error) {
+          if (signal.aborted) throw error;
+          if (timeout.aborted) {
+            throw new EsploraReadError(origin, `no answer within ${ADDRESS_REQUEST_TIMEOUT_MS} ms`);
+          }
+          if (isAbortError(error)) throw error;
+          throw new EsploraReadError(origin, 'request failed');
         }
-        if (isAbortError(error)) throw error;
-        throw new EsploraReadError(origin, 'request failed');
-      }
-      if (!response.ok) throw new EsploraReadError(origin, httpCause(response));
-      let body: unknown;
-      try {
-        body = await response.json();
-      } catch {
-        throw new EsploraReadError(origin, 'answer is not JSON');
-      }
-      const parsed = schema.safeParse(body);
-      if (!parsed.success) throw new EsploraReadError(origin, 'answer has an unexpected shape');
-      return parsed.data;
-    }, signal);
+        if (!response.ok) throw new EsploraReadError(origin, httpCause(response));
+        let body: unknown;
+        try {
+          body = await response.json();
+        } catch {
+          throw new EsploraReadError(origin, 'answer is not JSON');
+        }
+        const parsed = schema.safeParse(body);
+        if (!parsed.success) throw new EsploraReadError(origin, 'answer has an unexpected shape');
+        return parsed.data;
+      },
+      signal,
+      laneOf()
+    );
   }
 
   return {

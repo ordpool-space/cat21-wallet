@@ -13,7 +13,7 @@ import type { SettingsService } from '../infrastructure/settings/settings.servic
 import { Types } from '../inversify.types';
 import { MarketDataService } from '../market/market-data.service';
 import { AccountRequest } from '../types/request.types';
-import { type UtxoTotals, UtxosService } from '../utxos/utxos.service';
+import { type UncheckedUtxo, type UtxoTotals, UtxosService } from '../utxos/utxos.service';
 import { sumUtxoValues } from '../utxos/utxos.utils';
 
 export interface QuotedBtcBalance {
@@ -23,19 +23,24 @@ export interface QuotedBtcBalance {
 
 export interface AccountQuotedBtcBalance extends QuotedBtcBalance {
   account: AccountAddresses;
+  /* HACK -- Cat21: the coins the cat probe could not check, held back from
+     `availableBalance`; while there are any, that balance is not the whole
+     available amount. */
+  unchecked: UncheckedUtxo[];
 }
 
-/* HACK -- Cat21: the account's BTC balance summed from its coins. The
-   cat-bearing bucket (`protected`, ADR-12) is held back with the unspendable
-   coins, so cat-holding UTXOs reduce `availableBalance`. Both balance methods
-   of the service use this one sum. */
+/* HACK -- Cat21: the account's BTC balance summed from its coins. The held-back
+   bucket (`protected`, ADR-12: cat-bearing coins and coins the cat probe could
+   not check) is already part of `unspendable` (`getUtxoTotals`), so each coin
+   lowers `availableBalance` once. Both balance methods of the service use this
+   one sum. */
 export function sumAccountBtcBalance(utxos: UtxoTotals): BtcBalance {
   return createBtcBalance(
     createMoney(sumUtxoValues(utxos.confirmed), 'BTC'),
     createMoney(sumUtxoValues(utxos.inbound), 'BTC'),
     createMoney(sumUtxoValues(utxos.outbound), 'BTC'),
     createMoney(sumUtxoValues(utxos.dust), 'BTC'),
-    createMoney(sumUtxoValues([...utxos.unspendable, ...utxos.protected]), 'BTC')
+    createMoney(sumUtxoValues(utxos.unspendable), 'BTC')
   );
 }
 
@@ -81,9 +86,9 @@ export class BtcBalancesService {
    * Balance reflects combined balance of all taproot (m/86') and segwit (m/84') addresses under provided account index.
    *
    * Per ADR-12, the cat-bearing UTXO bucket (`utxos.protected`) is folded into
-   * `unspendable` here so cat-holding UTXOs reduce `availableBalance` without
-   * needing a separate `protectedBalance` slot on `BtcBalance`. The bucket is
-   * empty until cat21-ord-driven coin-control wiring lands.
+   * `unspendable` by `getUtxoTotals`, so cat-holding UTXOs reduce
+   * `availableBalance` without needing a separate `protectedBalance` slot on
+   * `BtcBalance`.
    */
   /* HACK -- Cat21: the BTC part comes from `sumAccountBtcBalance`, the one sum
      the BTC-only balance below uses too. Upstream:
@@ -134,6 +139,7 @@ export class BtcBalancesService {
 
     return {
       account: request.account,
+      unchecked: utxos.unchecked,
       btc,
       quote: createBtcBalance(
         baseCurrencyAmountInQuote(btc.totalBalance, btcMarketData),

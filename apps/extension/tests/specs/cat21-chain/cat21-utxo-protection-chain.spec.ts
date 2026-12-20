@@ -86,7 +86,8 @@ test.describe('CAT-21 UTXO protection (regtest real-infra, node-side — no UI)'
     expect(plainParsed.cats).toEqual([]);
 
     // 2. FILTER TRUTH: the wallet's real fetchCatBearingUtxoIds over a client
-    // that really hits + parses cat21-ord returns EXACTLY the cat UTXO.
+    // that really hits + parses cat21-ord names EXACTLY the cat UTXO, and
+    // checks both, so none is left unchecked.
     const realFetchClient = {
       // real fetch + real parse; structurally satisfies Cat21OutputProbe.
       async fetchOutput(outpoint: string) {
@@ -96,6 +97,6 @@ test.describe('CAT-21 UTXO protection (regtest real-infra, node-side — no UI)'
     const catUtxo = { txid: catTxid, vout: 0 };
     const plainUtxo = { txid: plainTxid, vout: plainVout };
     const flagged = await fetchCatBearingUtxoIds(realFetchClient, [catUtxo, plainUtxo]);
-    expect(flagged).toEqual([catUtxo]);
+    expect(flagged).toEqual({ catBearing: [catUtxo], unchecked: [] });
   });
 });

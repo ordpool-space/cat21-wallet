@@ -21,7 +21,7 @@ import {
   planPlainSendCoins,
   signedInputContent,
 } from './plain-send-coins.model';
-import type { CoinScan } from './plain-send-coins.types';
+import type { CoinScan, ContentCheck } from './plain-send-coins.types';
 
 vi.mock('@leather.io/services', () => ({
   getOrdpoolOrdBasePath: () => 'https://ord.ordpool.space',
@@ -45,6 +45,7 @@ describe('planPlainSendCoins on a network with content indexes', () => {
     const plan = planPlainSendCoins({
       coinSet: 'known',
       coins: [cleanPayment],
+      unchecked: [],
       contentCheck: 'checked',
       scanOf: scans(new Map([[cleanPayment, { state: 'scanned', classification: cleanScan }]])),
     });
@@ -57,6 +58,7 @@ describe('planPlainSendCoins on a network with content indexes', () => {
     const plan = planPlainSendCoins({
       coinSet: 'known',
       coins: [cleanPayment, dirty],
+      unchecked: [],
       contentCheck: 'checked',
       scanOf: scans(
         new Map<OwnedUtxo, CoinScan>([
@@ -75,6 +77,7 @@ describe('planPlainSendCoins on a network with content indexes', () => {
     const plan = planPlainSendCoins({
       coinSet: 'known',
       coins: [cleanTaproot, dirtyTaproot],
+      unchecked: [],
       contentCheck: 'checked',
       scanOf: scans(
         new Map<OwnedUtxo, CoinScan>([
@@ -92,6 +95,7 @@ describe('planPlainSendCoins on a network with content indexes', () => {
     const plan = planPlainSendCoins({
       coinSet: 'known',
       coins: [failed, unindexed],
+      unchecked: [],
       contentCheck: 'checked',
       scanOf: scans(
         new Map<OwnedUtxo, CoinScan>([
@@ -110,6 +114,7 @@ describe('planPlainSendCoins on a network with content indexes', () => {
     const plan = planPlainSendCoins({
       coinSet: 'known',
       coins: [unnamed],
+      unchecked: [],
       contentCheck: 'checked',
       scanOf: scans(new Map([[unnamed, { state: 'scanned', classification: unnamedAssets }]])),
     });
@@ -126,6 +131,7 @@ describe('planPlainSendCoins on a network with content indexes', () => {
     const plan = planPlainSendCoins({
       coinSet: 'known',
       coins: [unnamed],
+      unchecked: [],
       contentCheck: 'checked',
       scanOf: scans(new Map([[unnamed, { state: 'scanned', classification: 'has-assets' }]])),
     });
@@ -139,6 +145,7 @@ describe('planPlainSendCoins on a network with content indexes', () => {
     const plan = planPlainSendCoins({
       coinSet: 'known',
       coins: [scanning],
+      unchecked: [],
       contentCheck: 'checked',
       scanOf: () => ({ state: 'scanning' }),
     });
@@ -154,12 +161,14 @@ describe('planPlainSendCoins on a network with content indexes', () => {
     const loading = planPlainSendCoins({
       coinSet: 'loading',
       coins: [cleanPayment],
+      unchecked: [],
       contentCheck: 'checked',
       scanOf,
     });
     const unknown = planPlainSendCoins({
       coinSet: 'unknown',
       coins: [cleanPayment],
+      unchecked: [],
       contentCheck: 'checked',
       scanOf,
     });
@@ -175,6 +184,7 @@ describe('planPlainSendCoins on a network with content indexes', () => {
     const plan = planPlainSendCoins({
       coinSet: 'known',
       coins: [cleanPayment, asset, unknown, scanning],
+      unchecked: [],
       contentCheck: 'checked',
       scanOf: scans(
         new Map<OwnedUtxo, CoinScan>([
@@ -199,6 +209,7 @@ describe('planPlainSendCoins on a network without content indexes', () => {
     const plan = planPlainSendCoins({
       coinSet: 'known',
       coins: [cleanPayment, other],
+      unchecked: [],
       contentCheck: 'not-checkable',
       scanOf,
     });
@@ -214,6 +225,7 @@ describe('planPlainSendCoins on a network without content indexes', () => {
     const plan = planPlainSendCoins({
       coinSet: 'known',
       coins: [cleanPayment, taproot],
+      unchecked: [],
       contentCheck: 'not-checkable',
       scanOf: () => ({ state: 'scanning' }),
     });
@@ -311,6 +323,7 @@ describe('keptOutView', () => {
     const coins = planPlainSendCoins({
       coinSet: 'known',
       coins: [coin('2', paymentAddress, 90_000)],
+      unchecked: [],
       contentCheck: 'checked',
       scanOf: () => ({
         state: 'scanned',
@@ -388,6 +401,49 @@ describe('coinOutpoint', () => {
 });
 
 describe('planPlainSendCoins: coins the cat probe could not check', () => {
-  it.todo('an unchecked payment coin is kept out as unknown, with the probe cause, never spendable');
-  it.todo('the kept-out line names it before the CTA, with Retry');
+  const held = coin('7', paymentAddress, 1_234_567);
+  const cause = 'cat21-ord answered HTTP 503';
+
+  it('an unchecked payment coin is kept out as unknown, with the probe cause, never spendable', () => {
+    const checks: ContentCheck[] = ['checked', 'not-checkable'];
+    for (const contentCheck of checks) {
+      const plan = planPlainSendCoins({
+        coinSet: 'known',
+        coins: [cleanPayment],
+        unchecked: [{ utxo: held, cause }],
+        contentCheck,
+        scanOf: scans(new Map([[cleanPayment, { state: 'scanned', classification: cleanScan }]])),
+      });
+      expect(plan.spendable).toEqual([cleanPayment]);
+      expect(plan.keptOut.unknown).toEqual([
+        { coin: held, reason: cause, pick: { bucket: 'failed' } },
+      ]);
+      expect(plan.status).toBe('ready');
+    }
+  });
+
+  it('the kept-out line names it before the CTA, with Retry', () => {
+    const plan = planPlainSendCoins({
+      coinSet: 'known',
+      coins: [],
+      unchecked: [{ utxo: held, cause }],
+      contentCheck: 'checked',
+      scanOf: scans(new Map()),
+    });
+    const view = keptOutView(plan, defaultCoinLink);
+    expect(view?.unknownCount).toBe(1);
+    expect(view?.coins).toHaveLength(1);
+    expect(view?.coins[0]?.heading).toMatch(/could not be/u);
+  });
+
+  it('an unchecked taproot coin is not named: the plain send never reads that address', () => {
+    const plan = planPlainSendCoins({
+      coinSet: 'known',
+      coins: [],
+      unchecked: [{ utxo: coin('8', taprootAddress, 9_000), cause }],
+      contentCheck: 'checked',
+      scanOf: scans(new Map()),
+    });
+    expect(plan.keptOut.unknown).toEqual([]);
+  });
 });

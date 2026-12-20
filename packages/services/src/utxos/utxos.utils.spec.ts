@@ -404,7 +404,10 @@ describe(getUtxoTotals.name, () => {
 
   it('routes a confirmed 546-sat cat UTXO into protected and unspendable, never available', () => {
     expect(cat.value).toBeGreaterThanOrEqual(dustSatThreshold);
-    const totals = getUtxoTotals('f', [cat, plain], [], [{ txid: cat.txid, vout: cat.vout }]);
+    const totals = getUtxoTotals('f', [cat, plain], [], {
+      catBearing: [{ txid: cat.txid, vout: cat.vout }],
+      unchecked: [],
+    });
     expect(totals.protected).toEqual([cat]);
     expect(totals.unspendable).toContainEqual(expect.objectContaining({ txid: cat.txid, vout: 0 }));
     expect(totals.available).toEqual([plain]);
@@ -412,8 +415,67 @@ describe(getUtxoTotals.name, () => {
 });
 
 describe('getUtxoTotals: the unchecked bucket', () => {
-  it.todo('an unchecked coin is held back in protected and unspendable, never available');
-  it.todo('an unchecked coin is listed in unchecked with its cause');
-  it.todo('an unchecked dust, outbound or unconfirmed coin is not listed: it would not be available anyway');
-  it.todo('protected is part of unspendable');
+  function owned(txid: string, vout: number, value: number, height?: number): OwnedUtxo {
+    return {
+      txid,
+      vout,
+      value,
+      ...(height === undefined ? {} : { height }),
+      address: 'bc1qtest',
+      path: 'm/84/0/0/0/0',
+      keyOrigin: 'f/84/0/0/0/0',
+    };
+  }
+  const coin = owned('d'.repeat(64), 0, 50_000, 840_000);
+  const plain = owned('a'.repeat(64), 1, 30_000, 840_000);
+  const cause = 'cat21-ord answered HTTP 503';
+  function probeOf(...coins: OwnedUtxo[]) {
+    return {
+      catBearing: [],
+      unchecked: coins.map(c => ({ id: { txid: c.txid, vout: c.vout }, cause })),
+    };
+  }
+
+  it('an unchecked coin is held back in protected and unspendable, never available', () => {
+    const totals = getUtxoTotals('f', [coin, plain], [], probeOf(coin));
+    expect(totals.protected).toEqual([coin]);
+    expect(totals.unspendable).toEqual([coin]);
+    expect(totals.available).toEqual([plain]);
+  });
+
+  it('an unchecked coin is listed in unchecked with its cause', () => {
+    const totals = getUtxoTotals('f', [coin, plain], [], probeOf(coin));
+    expect(totals.unchecked).toEqual([{ utxo: coin, cause }]);
+  });
+
+  it('an unchecked dust, outbound or unconfirmed coin is not listed: it would not be available anyway', () => {
+    const dust = owned('e'.repeat(64), 0, dustSatThreshold - 1, 840_000);
+    const pending = owned('f'.repeat(64), 0, 40_000);
+    const spentTxid = 'b'.repeat(64);
+    const pendingSpend: LeatherApiBitcoinTransaction = {
+      txid: '9'.repeat(64),
+      vin: [{ txid: spentTxid, n: 0, value: '20000', address: 'bc1qtest', owned: true, path: 'p' }],
+      vout: [],
+    };
+    const outbound = { txid: spentTxid, vout: 0 };
+    const totals = getUtxoTotals('f', [dust, pending, coin], [pendingSpend], {
+      catBearing: [],
+      unchecked: [dust, pending, outbound, coin].map(c => ({
+        id: { txid: c.txid, vout: c.vout },
+        cause,
+      })),
+    });
+    expect(totals.unchecked).toEqual([{ utxo: coin, cause }]);
+    expect(totals.available).toEqual([]);
+  });
+
+  it('protected is part of unspendable', () => {
+    const cat = owned('c'.repeat(64), 0, 546, 840_000);
+    const totals = getUtxoTotals('f', [cat, coin, plain], [], {
+      catBearing: [{ txid: cat.txid, vout: cat.vout }],
+      unchecked: [{ id: { txid: coin.txid, vout: coin.vout }, cause }],
+    });
+    expect(totals.protected).toEqual([cat, coin]);
+    for (const held of totals.protected) expect(totals.unspendable).toContainEqual(held);
+  });
 });

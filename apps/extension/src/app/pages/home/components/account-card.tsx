@@ -7,6 +7,10 @@ import { Flag, InfoCircleIcon, SkeletonLoader, shimmerStyles } from '@leather.io
 import { formatCurrency } from '@app/common/currency-formatter';
 import { useViewportMinWidth } from '@app/common/hooks/use-media-query';
 import { useScaleText } from '@app/common/hooks/use-scale-text';
+import {
+  BalanceNotKnownLine,
+  failedReadReason,
+} from '@app/components/balance/balance-not-known-line';
 import { emptyAmountPlaceholder } from '@app/components/balance/constants';
 import { Divider } from '@app/components/layout/divider';
 import { PrivateTextLayout } from '@app/components/privacy/private-text.layout';
@@ -22,8 +26,18 @@ const lockedBalanceTooltip =
   'Amount you’ve committed to stacking. You won’t be able to move or spend it until the stacking period ends.';
 
 export function AccountCard() {
+  /* HACK -- Cat21: also "Try again" for a total that could not be read. Upstream:
   const { totalBalance, availableBalance, stxAccountBalance, isPrivateMode, togglePrivateMode } =
     useHomePageState();
+  */
+  const {
+    totalBalance,
+    availableBalance,
+    balanceRetry,
+    stxAccountBalance,
+    isPrivateMode,
+    togglePrivateMode,
+  } = useHomePageState();
   const scaleTextRef = useScaleText();
   const isAtLeastMd = useViewportMinWidth('md');
 
@@ -52,91 +66,104 @@ export function AccountCard() {
       </Flex>
       <Flex flexDir={{ base: 'column', md: 'row' }} justify="space-between">
         <Box width="100%" pt="space.02">
-          <SkeletonLoader width="200px" height="46px" isLoading={isLoadingBalance}>
-            <Flex direction="column">
-              <styled.h1
-                textStyle="heading.02"
-                data-state={isLoadingBalance ? 'loading' : undefined}
-                className={cx(
-                  shimmerStyles,
-                  css({
-                    color:
-                      totalBalanceMoney?.amount && totalBalanceMoney.amount.toNumber() > 0
-                        ? 'ink.text-primary'
-                        : 'ink.text-non-interactive',
-                  })
-                )}
-                data-testid={SharedComponentsSelectors.AccountCardBalanceText}
-                style={{
-                  whiteSpace: 'nowrap',
-                  display: 'inline-block',
-                  transformOrigin: 'left center',
-                  maxWidth: '100%',
-                }}
-                ref={scaleTextRef}
-              >
-                <PrivateTextLayout
-                  isPrivate={isPrivateMode}
-                  onShowValue={togglePrivateMode}
-                  display="inline-block"
-                  overflow="hidden"
+          {/* HACK -- Cat21: a total that could not be read says so, with why and
+              "Try again", never an amount. */}
+          {totalBalance.state === 'error' ? (
+            <BalanceNotKnownLine
+              label="Balance unknown"
+              reason={failedReadReason(totalBalance.errorMessage)}
+              isRetrying={balanceRetry.isRetrying}
+              onRetry={balanceRetry.retry}
+              labelTextStyle="heading.05"
+              testIdPrefix={SharedComponentsSelectors.AccountCardBalanceText}
+            />
+          ) : (
+            <SkeletonLoader width="200px" height="46px" isLoading={isLoadingBalance}>
+              <Flex direction="column">
+                <styled.h1
+                  textStyle="heading.02"
+                  data-state={isLoadingBalance ? 'loading' : undefined}
+                  className={cx(
+                    shimmerStyles,
+                    css({
+                      color:
+                        totalBalanceMoney?.amount && totalBalanceMoney.amount.toNumber() > 0
+                          ? 'ink.text-primary'
+                          : 'ink.text-non-interactive',
+                    })
+                  )}
+                  data-testid={SharedComponentsSelectors.AccountCardBalanceText}
+                  style={{
+                    whiteSpace: 'nowrap',
+                    display: 'inline-block',
+                    transformOrigin: 'left center',
+                    maxWidth: '100%',
+                  }}
+                  ref={scaleTextRef}
                 >
-                  {totalBalanceFormatted}
-                </PrivateTextLayout>
-              </styled.h1>
-
-              {lockedBalanceMoney?.amount && lockedBalanceMoney?.amount.toNumber() > 0 && (
-                <>
-                  <Divider my="space.05" />
-
-                  <Box>
-                    <BasicTooltip
-                      side="right"
-                      variant={tooltipVariant}
-                      label={lockedBalanceTooltip}
-                    >
-                      <Flag
-                        reverse
-                        spacing="space.01"
-                        img={
-                          <InfoCircleIcon
-                            color="ink.text-subdued"
-                            display="inline"
-                            variant="small"
-                          />
-                        }
-                      >
-                        <styled.h2 textStyle="label.02">Locked</styled.h2>
-                      </Flag>
-                    </BasicTooltip>
-                  </Box>
-                  <styled.h1
-                    textStyle="heading.05"
-                    data-state={isLoadingBalance ? 'loading' : undefined}
-                    className={shimmerStyles}
-                    data-testid={SharedComponentsSelectors.AccountCardBalanceText}
-                    style={{
-                      whiteSpace: 'nowrap',
-                      display: 'inline-block',
-                      transformOrigin: 'left center',
-                      maxWidth: '100%',
-                    }}
-                    pt="space.02"
-                    ref={scaleTextRef}
+                  <PrivateTextLayout
+                    isPrivate={isPrivateMode}
+                    onShowValue={togglePrivateMode}
+                    display="inline-block"
+                    overflow="hidden"
                   >
-                    <PrivateTextLayout
-                      isPrivate={isPrivateMode}
-                      onShowValue={togglePrivateMode}
-                      display="inline-block"
-                      overflow="hidden"
+                    {totalBalanceFormatted}
+                  </PrivateTextLayout>
+                </styled.h1>
+
+                {lockedBalanceMoney?.amount && lockedBalanceMoney?.amount.toNumber() > 0 && (
+                  <>
+                    <Divider my="space.05" />
+
+                    <Box>
+                      <BasicTooltip
+                        side="right"
+                        variant={tooltipVariant}
+                        label={lockedBalanceTooltip}
+                      >
+                        <Flag
+                          reverse
+                          spacing="space.01"
+                          img={
+                            <InfoCircleIcon
+                              color="ink.text-subdued"
+                              display="inline"
+                              variant="small"
+                            />
+                          }
+                        >
+                          <styled.h2 textStyle="label.02">Locked</styled.h2>
+                        </Flag>
+                      </BasicTooltip>
+                    </Box>
+                    <styled.h1
+                      textStyle="heading.05"
+                      data-state={isLoadingBalance ? 'loading' : undefined}
+                      className={shimmerStyles}
+                      data-testid={SharedComponentsSelectors.AccountCardBalanceText}
+                      style={{
+                        whiteSpace: 'nowrap',
+                        display: 'inline-block',
+                        transformOrigin: 'left center',
+                        maxWidth: '100%',
+                      }}
+                      pt="space.02"
+                      ref={scaleTextRef}
                     >
-                      {formatCurrency(lockedBalanceMoney)}
-                    </PrivateTextLayout>
-                  </styled.h1>
-                </>
-              )}
-            </Flex>
-          </SkeletonLoader>
+                      <PrivateTextLayout
+                        isPrivate={isPrivateMode}
+                        onShowValue={togglePrivateMode}
+                        display="inline-block"
+                        overflow="hidden"
+                      >
+                        {formatCurrency(lockedBalanceMoney)}
+                      </PrivateTextLayout>
+                    </styled.h1>
+                  </>
+                )}
+              </Flex>
+            </SkeletonLoader>
+          )}
         </Box>
       </Flex>
     </Flex>

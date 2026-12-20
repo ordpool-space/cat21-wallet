@@ -10,6 +10,8 @@ import { ContainerLayout } from '@app/components/layout';
 import { LoadingSpinner } from '@app/components/loading-spinner';
 import { SwitchAccountSheet } from '@app/features/dialogs/switch-account-sheet/switch-account-sheet';
 import { InAppMessages } from '@app/features/in-app-messages/in-app-messages';
+/* HACK -- Cat21: the active account's address reads go first. */
+import { useActiveAccountScansFirst } from '@app/query/bitcoin/use-active-account-scans-first';
 import { useOnChangeAccount } from '@app/routes/hooks/use-on-change-account';
 import { useOnSignOut } from '@app/routes/hooks/use-on-sign-out';
 import { useOnWalletLock } from '@app/routes/hooks/use-on-wallet-lock';
@@ -34,6 +36,8 @@ export function Container() {
   useRestoreFormState();
   useHandleQueuedBackgroundAnalytics();
   useOnChangeAccount(accountId => dispatch(userSwitchesAccount(accountId)));
+  /* HACK -- Cat21: the active account's address reads go first. */
+  useActiveAccountScansFirst();
 
   useEffect(() => {
     analytics.page('view', `${pathname}`);

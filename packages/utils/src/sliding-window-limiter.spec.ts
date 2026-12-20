@@ -105,8 +105,71 @@ describe('createSlidingWindowLimiter', () => {
 });
 
 describe('createSlidingWindowLimiter: the active lane', () => {
-  it.todo('an active task starts before every waiting background task');
-  it.todo('within a lane, tasks start in the order they were added');
-  it.todo('the window counts both lanes together');
-  it.todo('an aborted active task leaves the lane, the rest run');
+  /** A task that records its name when it starts and ends 10 ms later. */
+  function named(ran: string[], name: string) {
+    return async () => {
+      ran.push(name);
+      await new Promise(resolve => setTimeout(resolve, 10));
+    };
+  }
+
+  it('an active task starts before every waiting background task', async () => {
+    const run = limiter(1);
+    const ran: string[] = [];
+    const tasks = [
+      run.run(named(ran, 'b1')),
+      run.run(named(ran, 'b2')),
+      run.run(named(ran, 'b3')),
+      run.run(named(ran, 'a1'), undefined, 'active'),
+    ];
+    await vi.runAllTimersAsync();
+    await Promise.all(tasks);
+    // b1 was running already; a1 goes ahead of the waiting b2 and b3.
+    expect(ran).toEqual(['b1', 'a1', 'b2', 'b3']);
+  });
+
+  it('within a lane, tasks start in the order they were added', async () => {
+    const run = limiter(1);
+    const ran: string[] = [];
+    const tasks = [
+      run.run(named(ran, 'b1')),
+      run.run(named(ran, 'b2')),
+      run.run(named(ran, 'a1'), undefined, 'active'),
+      run.run(named(ran, 'b3'), undefined, 'background'),
+      run.run(named(ran, 'a2'), undefined, 'active'),
+    ];
+    await vi.runAllTimersAsync();
+    await Promise.all(tasks);
+    expect(ran).toEqual(['b1', 'a1', 'a2', 'b2', 'b3']);
+  });
+
+  it('the window counts both lanes together', async () => {
+    const run = limiter(100);
+    const starts: number[] = [];
+    function task() {
+      starts.push(Date.now());
+      return Promise.resolve();
+    }
+    const tasks = Array.from({ length: 120 }, (_unused, index) =>
+      run.run(task, undefined, index % 2 === 0 ? 'active' : 'background')
+    );
+    await vi.runAllTimersAsync();
+    await Promise.all(tasks);
+    expect(starts).toHaveLength(120);
+    expect(maxStartsInAnyWindow(starts)).toBe(CAP);
+  });
+
+  it('an aborted active task leaves the lane, the rest run', async () => {
+    const run = limiter(1);
+    const ran: string[] = [];
+    const controller = new AbortController();
+    const first = run.run(named(ran, 'b1'));
+    const aborted = run.run(named(ran, 'a1'), controller.signal, 'active');
+    const rest = [run.run(named(ran, 'a2'), undefined, 'active'), run.run(named(ran, 'b2'))];
+    controller.abort();
+    await expect(aborted).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.runAllTimersAsync();
+    await Promise.all([first, ...rest]);
+    expect(ran).toEqual(['b1', 'a2', 'b2']);
+  });
 });

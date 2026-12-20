@@ -12,6 +12,7 @@ import {
   Cat21OrdApiClient,
   fetchCatBearingUtxoIds,
 } from '../infrastructure/api/cat21-ord/cat21-ord-api.client';
+import type { CatProbeOutcome } from '../infrastructure/api/cat21-ord/fetch-cat-bearing-utxo-ids';
 /* HACK -- Cat21: the account's coins and history come from the network's own
  * Esplora API, address by address (`AddressScanService`), on every network. */
 import type { DescriptorScan } from '../infrastructure/api/esplora/address-scan';
@@ -36,14 +37,18 @@ export interface UtxoTotals {
   inbound: OwnedUtxo[];
   outbound: OwnedUtxo[];
   /* HACK -- Cat21: `protected` bucket re-added per ADR-12. Holds cat-bearing
-   * UTXOs that must not be spent by the BTC send flow. On mainnet
-   * `getDescriptorUtxos` probes every UTXO on cat21-ord (a failed probe
-   * counts as a cat) and `getUtxoTotals` routes the cat-bearing ones here
+   * UTXOs and UTXOs the cat probe could not check, none of which the BTC send
+   * flow may spend. On mainnet `getDescriptorUtxos` probes every UTXO on
+   * cat21-ord and `getUtxoTotals` routes both kinds here, into `unspendable`,
    * and out of `available`; on other networks the bucket is empty. */
   protected: OwnedUtxo[];
   dust: OwnedUtxo[];
   unspendable: OwnedUtxo[];
   available: OwnedUtxo[];
+  /* HACK -- Cat21: the protected UTXOs the cat probe could not check and that
+   * would otherwise be available, with the probe's cause. The available
+   * balance is not known while this list is not empty. */
+  unchecked: UncheckedUtxo[];
 }
 
 export const emptyUtxos: UtxoTotals = {
@@ -54,6 +59,7 @@ export const emptyUtxos: UtxoTotals = {
   dust: [],
   unspendable: [],
   available: [],
+  unchecked: [],
 };
 
 @injectable()
@@ -99,27 +105,56 @@ export class UtxosService {
 
   /* HACK -- Cat21: the coins and history of the given descriptors, from one
    * address scan each. A failed scan rejects: there is no partial and no empty
-   * set. */
+   * set. The first failure also stops this call's wait for the other scans,
+   * which ends a scan nobody else waits for (`AddressScanService.scan`). */
   private async getUtxoTotalsOf(
     fingerprint: string,
     descriptors: string[],
     signal?: AbortSignal
   ): Promise<UtxoTotals> {
-    const scans = await Promise.all(
-      descriptors.map(descriptor => this.addressScanService.scan(descriptor, signal))
+    const scans = await scanAllOrNone(descriptors, signal, (descriptor, scanSignal) =>
+      this.addressScanService.scan(descriptor, scanSignal)
     );
     const totalUtxos = ownedUtxosOf(scans, fingerprint);
     const btcTxs = accountTransactionsOf(scans);
     /* HACK -- Cat21: cat-bearing UTXO probe per Phase 3.0 safety. Per-output
-     * /output query on cat21-ord, rate-limited. Failure mode is "assume cat
-     * present" (see fetchCatBearingUtxoIds doc); the resulting UTXOs land in
-     * the `protected` bucket and never reach `available`. */
+     * /output query on cat21-ord, rate-limited. A coin the probe names a cat on
+     * and a coin it could not check (see fetchCatBearingUtxoIds doc) both land
+     * in the `protected` bucket and never reach `available`. */
     const networkMode = selectBitcoinNetworkMode(this.settings.getSettings());
-    const catBearingUtxoIds =
+    const catProbe: CatProbeOutcome =
       networkMode === 'mainnet'
         ? await fetchCatBearingUtxoIds(this.cat21OrdClient, totalUtxos, { signal })
-        : [];
-    return getUtxoTotals(fingerprint, totalUtxos, btcTxs, catBearingUtxoIds);
+        : { catBearing: [], unchecked: [] };
+    return getUtxoTotals(fingerprint, totalUtxos, btcTxs, catProbe);
+  }
+}
+
+/* HACK -- Cat21: every descriptor's scan, or the first failure. On that
+ * failure the wait for the others ends at once (their scans see an abort), so
+ * no request is spent on an account read that has already failed. */
+async function scanAllOrNone(
+  descriptors: string[],
+  signal: AbortSignal | undefined,
+  scan: (descriptor: string, signal: AbortSignal) => Promise<DescriptorScan>
+): Promise<DescriptorScan[]> {
+  const siblings = new AbortController();
+  function forwardAbort() {
+    siblings.abort(signal?.reason);
+  }
+  if (signal?.aborted) siblings.abort(signal.reason);
+  signal?.addEventListener('abort', forwardAbort, { once: true });
+  try {
+    return await Promise.all(
+      descriptors.map(descriptor =>
+        scan(descriptor, siblings.signal).catch((error: unknown) => {
+          siblings.abort();
+          throw error;
+        })
+      )
+    );
+  } finally {
+    signal?.removeEventListener('abort', forwardAbort);
   }
 }
 

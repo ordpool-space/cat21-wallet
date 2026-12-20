@@ -24,12 +24,27 @@ export class AccountBalancesService {
     private readonly sip10BalancesService: Sip10BalancesService
   ) {}
 
+  /* HACK -- Cat21: unknown, with the count and the causes, while a coin the
+     cat probe could not check is held back (`AccountAvailableBalance`). Upstream:
   public async getAvailableBalance(request: AccountRequest, signal?: AbortSignal): Promise<Money> {
+  */
+  public async getAvailableBalance(
+    request: AccountRequest,
+    signal?: AbortSignal
+  ): Promise<AccountAvailableBalance> {
     const [btcBalance, stxBalance, sip10Balance] = await Promise.all([
       this.btcBalancesService.getBtcAccountBalance(request, signal),
       this.stxBalancesService.getStxAccountBalance(request, signal),
       this.sip10BalancesService.getSip10AccountBalance(request, signal),
     ]);
+    /* HACK -- Cat21: an unchecked coin makes the available amount unknown. */
+    if (btcBalance.unchecked.length > 0) {
+      return {
+        state: 'unchecked',
+        uncheckedCount: btcBalance.unchecked.length,
+        causes: [...new Set(btcBalance.unchecked.map(({ cause }) => cause))],
+      };
+    }
     const accountBalance = sumMoney(
       [
         btcBalance.quote.availableBalance,
@@ -37,7 +52,10 @@ export class AccountBalancesService {
         sip10Balance.quote.availableBalance,
       ].filter(isDefined)
     );
+    /* HACK -- Cat21: Upstream:
     return accountBalance;
+    */
+    return { state: 'known', value: accountBalance };
   }
 
   public async getTotalBalance(request: AccountRequest, signal?: AbortSignal): Promise<Money> {

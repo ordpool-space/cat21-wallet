@@ -4,7 +4,8 @@
  * window (p-queue's `interval`) allows twice the cap across a window edge, so
  * it cannot keep a client below a per-window rule on the server side.
  *
- * Tasks start in the order they were added.
+ * Tasks start in the order they were added, an `active` task before every
+ * waiting `background` one (`LimiterLane`).
  */
 
 export interface SlidingWindowLimiterOptions {
@@ -24,8 +25,11 @@ export interface SlidingWindowLimiterOptions {
 export type LimiterLane = 'active' | 'background';
 
 export interface SlidingWindowLimiter {
-  /** Runs `task` once a slot is free; rejects with an AbortError when `signal` aborts first. */
-  run<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T>;
+  /**
+   * Runs `task` once a slot is free; rejects with an AbortError when `signal`
+   * aborts first. Without a `lane`, the task waits in the `background` lane.
+   */
+  run<T>(task: () => Promise<T>, signal?: AbortSignal, lane?: LimiterLane): Promise<T>;
 }
 
 interface Waiting {
@@ -45,7 +49,7 @@ export function createSlidingWindowLimiter(
 ): SlidingWindowLimiter {
   const { maxPerWindow, windowMs, concurrency, now } = options;
   const starts: number[] = [];
-  const queue: Waiting[] = [];
+  const lanes: Record<LimiterLane, Waiting[]> = { active: [], background: [] };
   let running = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -53,8 +57,12 @@ export function createSlidingWindowLimiter(
     while (starts.length > 0 && starts[0] <= at - windowMs) starts.shift();
   }
 
+  function waitingCount() {
+    return lanes.active.length + lanes.background.length;
+  }
+
   function pump() {
-    while (queue.length > 0 && running < concurrency) {
+    while (waitingCount() > 0 && running < concurrency) {
       const at = now();
       dropExpiredStarts(at);
       if (starts.length >= maxPerWindow) {
@@ -69,7 +77,7 @@ export function createSlidingWindowLimiter(
         }
         return;
       }
-      const next = queue.shift();
+      const next = lanes.active.shift() ?? lanes.background.shift();
       if (!next) return;
       if (next.onAbort) next.signal?.removeEventListener('abort', next.onAbort);
       starts.push(at);
@@ -79,8 +87,13 @@ export function createSlidingWindowLimiter(
   }
 
   return {
-    run<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    run<T>(
+      task: () => Promise<T>,
+      signal?: AbortSignal,
+      lane: LimiterLane = 'background'
+    ): Promise<T> {
       if (signal?.aborted) return Promise.reject(abortError());
+      const queue = lanes[lane];
       return new Promise<T>((resolve, reject) => {
         const waiting: Waiting = {
           signal,

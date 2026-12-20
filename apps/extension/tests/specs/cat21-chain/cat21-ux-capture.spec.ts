@@ -277,12 +277,13 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     await page.getByTestId(HomePageSelectors.HomePageContainer).waitFor({ state: 'visible' });
     await expect(page.getByTestId('cat21-list-home-button')).toBeVisible();
     await expect(page.getByTestId('cat21-mint-home-button')).toBeVisible();
-    // Stacks off: the learn section keeps Leather's getting-started guide
-    // only, and Leather's promo cards (Stacks, sBTC, mobile app) are not shown.
-    const learn = page.getByTestId('tokens-learn');
-    await expect(learn).toContainText('Getting Started with Leather');
-    await expect(learn.getByText('What is sBTC?')).toHaveCount(0);
-    await expect(learn.getByText('Learn more about stacking')).toHaveCount(0);
+    // Home shows no learn section (no Leather getting-started guide, and with
+    // Stacks off no sBTC or Stacking guide), and Leather's promo cards (Stacks,
+    // sBTC, mobile app) are not shown.
+    await expect(page.getByTestId('tokens-learn')).toHaveCount(0);
+    await expect(page.getByText('Getting Started with Leather')).toHaveCount(0);
+    await expect(page.getByText('What is sBTC?')).toHaveCount(0);
+    await expect(page.getByText('Learn more about stacking')).toHaveCount(0);
     await expect(page.getByText('Lock STX, earn BTC')).toHaveCount(0);
     await expect(page.getByText('Mobile app is here for iOS and Android')).toHaveCount(0);
     await shoot(page, 'home-mit-katzen.png');

@@ -71,6 +71,11 @@ interface PlanPlainSendCoinsArgs {
   coinSet: 'loading' | 'unknown' | 'known';
   /** The payment descriptor's `available` coins. */
   coins: OwnedUtxo[];
+  /**
+   * The payment descriptor's coins the cat probe could not check
+   * (`UtxoTotals.unchecked`): never spendable, always named before the CTA.
+   */
+  unchecked: { utxo: OwnedUtxo; cause: string }[];
   contentCheck: ContentCheck;
   /** The coin's scan; read only when `contentCheck` is `checked`. */
   scanOf(coin: OwnedUtxo): CoinScan;
@@ -87,15 +92,24 @@ interface PlanPlainSendCoinsArgs {
  *   kept out (fail closed).
  * - `not-checkable`: every payment coin is spendable, unchecked; the screens
  *   say so before the CTA.
+ * - A coin the cat probe could not check is kept out as unknown content, with
+ *   the probe's cause, on every network.
  * - A coin set that is loading or could not be read spends nothing.
  */
 export function planPlainSendCoins({
   coinSet,
   coins,
+  unchecked,
   contentCheck,
   scanOf,
 }: PlanPlainSendCoinsArgs): PlainSendCoins {
   const keptOut: KeptOutCoins = { assets: [], unknown: [], scanning: [] };
+  if (coinSet === 'known') {
+    for (const { utxo, cause } of unchecked) {
+      if (isTaprootAddress(utxo.address)) continue;
+      keptOut.unknown.push({ coin: utxo, reason: cause, pick: { bucket: 'failed' } });
+    }
+  }
   if (coinSet !== 'known') {
     return {
       status: coinSet === 'loading' ? 'checking' : 'coins-unknown',

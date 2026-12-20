@@ -4,6 +4,7 @@ import { mockMainnetTestAccountEmptyUtxosRequests } from '@tests/mocks/mock-utxo
 import { test } from '../../fixtures/fixtures';
 import { mockEmptyStacksBalancesRequest } from '../../mocks/mock-stacks-balances';
 import { mockEmptyStacksBalancesV2Request } from '../../mocks/mock-stacks-balances-v2';
+import { HomePageSelectors } from '../../selectors/home.selectors';
 import { CoreAssetSelectors } from '../../selectors/mocked-tokens.selectors';
 import { TokenDetailsSelectors } from '../../selectors/token-details.selectors';
 
@@ -48,17 +49,22 @@ test.describe('Tokens tab', () => {
       await onboardingPage.signInWithTestAccount(extensionId);
     });
 
+    /* HACK -- Cat21: Home shows no learn section: no Leather getting-started
+       guide, and Stacks is off, so no sBTC or Stacking guide. Upstream:
     test('should show Learn section with all items', async ({ page }) => {
       const learn = page.getByTestId('tokens-learn');
       await expect(learn).toBeVisible();
       await expect(page.getByText('Getting Started with Leather')).toBeVisible();
-      /* HACK -- Cat21: Stacks off in cat21-wallet, so the learn section carries no
-         sBTC or Stacking guide. Upstream:
       await expect(page.getByText('What is sBTC?')).toBeVisible();
       await expect(page.getByText('Learn more about stacking')).toBeVisible();
-      */
-      await expect(learn.getByText('What is sBTC?')).toHaveCount(0);
-      await expect(learn.getByText('Learn more about stacking')).toHaveCount(0);
+    });
+    */
+    test('shows the token list and no Learn section', async ({ page }) => {
+      await expect(page.getByTestId(HomePageSelectors.AssetList)).toBeVisible();
+      await expect(page.getByTestId('tokens-learn')).toHaveCount(0);
+      await expect(page.getByText('Getting Started with Leather')).toHaveCount(0);
+      await expect(page.getByText('What is sBTC?')).toHaveCount(0);
+      await expect(page.getByText('Learn more about stacking')).toHaveCount(0);
     });
   });
 

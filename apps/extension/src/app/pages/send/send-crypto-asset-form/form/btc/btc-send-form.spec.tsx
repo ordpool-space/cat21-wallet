@@ -331,6 +331,7 @@ describe('BtcSendForm', () => {
     const sendCoins = planPlainSendCoins({
       coinSet: 'known',
       coins: [keptCoin],
+      unchecked: [],
       contentCheck: 'checked',
       scanOf: () => scan,
     });

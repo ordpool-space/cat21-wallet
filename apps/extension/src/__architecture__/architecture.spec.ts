@@ -998,21 +998,28 @@ describe('HARD RULE #2: no spend auto-spends a coin that is not proven clean', (
     }
   });
 
-  it('utxos.service folds the protected bucket into unspendable downstream', () => {
-    // The protected bucket exists in UtxoTotals and gets populated when
-    // cat-bearing UTXOs are detected. Downstream balance code adds it
-    // to `unspendable` so coin selection never sees those UTXOs.
+  it('getUtxoTotals folds protectedUtxos into unspendableUtxos, and the balance counts them once', () => {
+    // The protected bucket exists in UtxoTotals and gets populated when the
+    // cat probe names a cat or cannot check a coin. getUtxoTotals puts it into
+    // `unspendable`, so coin selection never sees those UTXOs, and the BTC
+    // balance sums `unspendable` alone, so each held-back coin lowers the
+    // available balance once.
     const utxosService = read(join(REPO_ROOT, 'packages/services/src/utxos/utxos.service.ts'));
     expect(utxosService).toMatch(/protected/);
     expect(utxosService).toMatch(/fetchCatBearingUtxoIds/);
 
-    // Live code only: the upstream body kept as a comment must not satisfy it.
+    // Live code only: the upstream bodies kept as comments must not satisfy it.
+    const utils = liveCode(read(join(REPO_ROOT, 'packages/services/src/utxos/utxos.utils.ts')));
+    expect(utils).toMatch(
+      /const unspendableUtxos = selectUniqueUtxoIds\(\[[^\]]*\.\.\.protectedUtxos[^\]]*\]\)/
+    );
+    expect(utils).toMatch(/filterOutMatchesAnyUtxoId\(unspendableUtxos\)/);
+
     const balances = liveCode(
       read(join(REPO_ROOT, 'packages/services/src/balances/btc-balances.service.ts'))
     );
-    expect(balances).toMatch(
-      /sumUtxoValues\(\s*\[\s*\.\.\.utxos\.unspendable\s*,\s*\.\.\.utxos\.protected\s*\]/
-    );
+    expect(balances).toContain("createMoney(sumUtxoValues(utxos.unspendable), 'BTC')");
+    expect(balances).not.toMatch(/\.\.\.utxos\.protected/);
   });
 });
 
@@ -2569,13 +2576,25 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     expect(src.match(/enabled: false,/g)).toHaveLength(2);
   });
 
-  it('both Sanity learn sections are disabled', () => {
-    for (const path of [
-      'src/app/pages/home/components/tokens-learn.tsx',
-      'src/app/features/collectibles/components/collectibles-learn.tsx',
-    ]) {
-      expect(code(path)).toMatch(/createLearnSectionQueryConfig\('[a-z-]+'\),\s*enabled: false,/);
-    }
+  it('the Sanity learn section is disabled, and the collectibles tab has none', () => {
+    expect(code('src/app/pages/home/components/tokens-learn.tsx')).toMatch(
+      /createLearnSectionQueryConfig\('[a-z-]+'\),\s*enabled: false,/
+    );
+    expect(
+      existsSync(
+        join(EXTENSION_ROOT, 'src/app/features/collectibles/components/collectibles-learn.tsx')
+      )
+    ).toBe(false);
+    expect(code('src/app/features/collectibles/components/collectibles.layout.tsx')).not.toContain(
+      'Learn'
+    );
+  });
+
+  it('the tokens learn section carries no Leather getting-started guide', () => {
+    const src = code('src/app/pages/home/components/tokens-learn.tsx');
+    expect(src).not.toContain('Getting Started with Leather');
+    expect(src).not.toContain('LEATHER_GUIDES_URL');
+    expect(src).toContain('if (items.length === 0) return null;');
   });
 
   it('the tokens learn section drops the sBTC and Stacking guides on the switch', () => {

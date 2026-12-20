@@ -42,7 +42,7 @@ vi.mock('@leather.io/services', () => ({
 vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
   useCurrentNativeSegwitUtxos: () => ({
     coinState: { state: 'known' },
-    utxos: { available: mocks.coinSet ?? [clean, inscribed, flaky] },
+    utxos: { available: mocks.coinSet ?? [clean, inscribed, flaky], unchecked: [] },
     refetchUtxos: () => Promise.resolve(),
   }),
 }));

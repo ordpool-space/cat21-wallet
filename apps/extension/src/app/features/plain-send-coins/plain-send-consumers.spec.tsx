@@ -96,7 +96,7 @@ vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => {
   function read() {
     return {
       coinState: { state: 'known' },
-      utxos: { available: COINS },
+      utxos: { available: COINS, unchecked: [] },
       refetchUtxos: () => Promise.resolve(),
     };
   }
