@@ -57,9 +57,11 @@ describe('BitcoinTokenDetailsLayout: an unchecked coin', () => {
       entry('Taproot', []),
     ]);
     expect(screen.getByTestId('btc-details-unchecked-Native Segwit').textContent).toBe('Unknown');
-    expect(
-      screen.getAllByText('1 coin could not be checked: cat21-ord answered HTTP 503')
-    ).toHaveLength(2);
+    expect(screen.getByTestId('btc-details-unchecked-reason').textContent).toBe(
+      '1 coin could not be checked: cat21-ord answered HTTP 503'
+    );
+    // Only the taproot row shows a fiat amount.
+    expect(screen.getAllByText('$7.31')).toHaveLength(1);
     // The taproot row, with no unchecked coin, keeps its amount.
     expect(screen.queryByTestId('btc-details-unchecked-Taproot')).toBeNull();
     expect(screen.getAllByText(/0\.00012345/u)).toHaveLength(1);
@@ -70,6 +72,7 @@ describe('BitcoinTokenDetailsLayout: an unchecked coin', () => {
   it('shows the amounts and no "Try again" when every coin was checked', () => {
     renderLayout([entry('Native Segwit', []), entry('Taproot', [])]);
     expect(screen.getAllByText(/0\.00012345/u)).toHaveLength(2);
+    expect(screen.getAllByText('$7.31')).toHaveLength(2);
     expect(screen.queryByTestId('btc-details-unchecked-retry')).toBeNull();
   });
 });

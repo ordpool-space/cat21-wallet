@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 
+import { Box } from 'leather-styles/jsx';
+
 import type { ActivityView } from '@leather.io/features';
 import type { Money } from '@leather.io/models';
 
@@ -9,7 +11,6 @@ import { formatCurrency } from '@app/common/currency-formatter';
 import {
   UncheckedCoinsLine,
   uncheckedAmountText,
-  uncheckedCoinsReasonOf,
 } from '@app/components/balance/unchecked-coins-line';
 
 import { TokenDetailsBalanceItem } from './components/token-details-balance-item';
@@ -77,7 +78,7 @@ export function BitcoinTokenDetailsLayout({
       balancesContent={
         <>
           {/* HACK -- Cat21: an address type with an unchecked coin reads
-              "Unknown" with why, never a number; "Try again" sits below the
+              "Unknown", never a number; why and "Try again" sit below the
               rows, outside the pressable row. Upstream:
           {balances.map(balance => (
             <TokenDetailsBalanceItem
@@ -106,19 +107,19 @@ export function BitcoinTokenDetailsLayout({
                 )
               }
               rightBottom={
-                balance.unchecked.length > 0
-                  ? uncheckedCoinsReasonOf(balance.unchecked)
-                  : formatCurrency(balance.fiatBalance)
+                balance.unchecked.length > 0 ? undefined : formatCurrency(balance.fiatBalance)
               }
               onPressAddress={balance.onPressAddress}
               onPressRow={balance.onPressRow}
             />
           ))}
           {uncheckedOfAll.length > 0 ? (
-            <UncheckedCoinsLine
-              unchecked={uncheckedOfAll}
-              testIdPrefix={btcDetailsUncheckedPrefix}
-            />
+            <Box px="space.05" pb="space.03">
+              <UncheckedCoinsLine
+                unchecked={uncheckedOfAll}
+                testIdPrefix={btcDetailsUncheckedPrefix}
+              />
+            </Box>
           ) : null}
         </>
       }
