@@ -44,6 +44,14 @@ export function sumAccountBtcBalance(utxos: UtxoTotals): BtcBalance {
   );
 }
 
+/* HACK -- Cat21: the account's BTC balance with no price read, and the coins
+   the cat probe could not check: while there are any, the available amount
+   is not known. */
+export interface BtcAccountBalanceWithoutQuote {
+  btc: BtcBalance;
+  unchecked: UncheckedUtxo[];
+}
+
 const btcAssetZeroBalance = createBtcBalance(createMoney(0, 'BTC'));
 
 @injectable()

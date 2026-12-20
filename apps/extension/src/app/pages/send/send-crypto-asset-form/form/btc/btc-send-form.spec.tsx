@@ -398,3 +398,7 @@ describe('BtcSendForm', () => {
     lines.forEach(line => expect(isBefore(line, cta)).toBe(true));
   });
 });
+
+describe('BtcSendForm: Available balance while a coin is unchecked', () => {
+  it.todo('reads "Unknown" with the reason and Try again, no number');
+});

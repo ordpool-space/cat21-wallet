@@ -154,3 +154,7 @@ describe('BitcoinChooseFee', () => {
     expect(screen.queryByTestId('fee-choice')).toBeNull();
   });
 });
+
+describe('BitcoinChooseFee: Available balance while a coin is unchecked', () => {
+  it.todo('reads "Unknown" with the reason and Try again, no number');
+});

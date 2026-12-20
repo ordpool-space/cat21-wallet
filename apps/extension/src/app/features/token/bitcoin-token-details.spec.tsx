@@ -103,3 +103,7 @@ describe('BitcoinTokenDetails activity', () => {
     ]);
   });
 });
+
+describe('BitcoinTokenDetails: an unchecked coin', () => {
+  it.todo('the address type holding it reads "Unknown" with the reason, no number');
+});

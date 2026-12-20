@@ -195,3 +195,7 @@ describe('the available balance over the buckets getUtxoTotals builds', () => {
     expect(withCat.availableBalance.amount.toNumber()).toBe(100_000);
   });
 });
+
+describe('the BTC-only balance and the unchecked coins', () => {
+  it.todo('carries the unchecked coins next to the balance');
+});

@@ -227,3 +227,7 @@ describe('IncreaseBtcFeeSheet', () => {
     expect(screen.queryByTestId('increase-fee-descendants-dropped')).toBeNull();
   });
 });
+
+describe('IncreaseBtcFeeDialog: an unchecked coin', () => {
+  it.todo('the balance line reads "Unknown" with the reason, no number');
+});

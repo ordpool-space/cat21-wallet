@@ -76,3 +76,7 @@ describe('BtcBalance', () => {
     expect(screen.getByText('0.00012345 BTC')).toBeTruthy();
   });
 });
+
+describe('BtcBalance: an unchecked coin', () => {
+  it.todo('"Unknown", "1 coin could not be checked: <cause>" and Try again, no number');
+});

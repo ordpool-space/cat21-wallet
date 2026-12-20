@@ -209,3 +209,8 @@ describe('a plain send held while its coins are not settled', () => {
     }
   });
 });
+
+describe('the plain send while a coin is unchecked', () => {
+  it.todo('the kept-out line names the cause of each unchecked coin');
+  it.todo('the available line reads "Unknown" with the reason and Try again, no number');
+});

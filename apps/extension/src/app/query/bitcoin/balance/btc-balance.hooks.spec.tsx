@@ -122,3 +122,7 @@ describe('useCurrentBtcBalance', () => {
     expect(result.current).toEqual({ state: 'known', btc });
   });
 });
+
+describe('useCurrentBtcBalance: unchecked coins', () => {
+  it.todo('a known balance carries the unchecked coins of the read');
+});

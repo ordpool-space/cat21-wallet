@@ -190,3 +190,7 @@ describe('RpcSendTransferContainer', () => {
     expect(closeWindow).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('RpcSendTransfer: an unchecked coin', () => {
+  it.todo('the signing account card reads "Unknown" with the reason, no number');
+});
