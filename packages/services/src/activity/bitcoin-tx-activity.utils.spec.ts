@@ -1,3 +1,4 @@
+/* HACK -- Cat21: fixtures take the model's BitcoinTransaction, the type the mappers read. */
 import {
   type BitcoinTransaction,
   OnChainActivityStatuses,

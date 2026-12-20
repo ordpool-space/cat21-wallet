@@ -34,8 +34,8 @@ export type LeatherApiTokenAnalyticsMapEntry = Extract<
 /* HACK -- Cat21: the wallet reads no bitcoin data here. Coins and history come
    from the network's Esplora API address by address (`AddressScanService`),
    fee rates from `OrdpoolFeeRatesClient`, the BTC price and its change from
-   ordpool; the client keeps only the methods the Stacks and SIP-10 code still
-   names, and the backstop (`apps/extension/src/shared/stacks-switched-off.ts`)
+   ordpool; the client keeps only the methods the Stacks and SIP-10 code
+   calls, and the backstop (`apps/extension/src/shared/stacks-switched-off.ts`)
    refuses every request to this API's hosts. No client identifier is sent. */
 @injectable()
 export class LeatherApiClient {

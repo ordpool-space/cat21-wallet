@@ -18,8 +18,8 @@ const leatherPriorityLevels = {
   HIGH: 10,
 };
 
-/* HACK -- Cat21: priorities only for the Leather API calls the Stacks and SIP-10
-   code still names. */
+/* HACK -- Cat21: priorities for the Leather API calls the Stacks and SIP-10 code
+   makes. */
 export const leatherApiPriorities = {
   nativeTokenPriceMap: leatherPriorityLevels.HIGH,
   nativeTokenDescription: leatherPriorityLevels.MEDIUM,
