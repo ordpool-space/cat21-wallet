@@ -386,3 +386,8 @@ describe('coinOutpoint', () => {
     expect(coinOutpoint({ txid: 'ab', vout: 3 })).toBe('ab:3');
   });
 });
+
+describe('planPlainSendCoins: coins the cat probe could not check', () => {
+  it.todo('an unchecked payment coin is kept out as unknown, with the probe cause, never spendable');
+  it.todo('the kept-out line names it before the CTA, with Retry');
+});

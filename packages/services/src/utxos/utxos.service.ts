@@ -23,6 +23,14 @@ import { accountTransactionsOf } from '../transactions/bitcoin-transactions.serv
 import { AccountRequest } from '../types/request.types';
 import { createOwnedUtxoFromMempool, getUtxoTotals } from './utxos.utils';
 
+/* HACK -- Cat21: a coin the cat probe could not check, with the probe's cause.
+ * It sits in `protected` (held back), and is listed here because it would
+ * count as available had the probe answered. */
+export interface UncheckedUtxo {
+  utxo: OwnedUtxo;
+  cause: string;
+}
+
 export interface UtxoTotals {
   confirmed: OwnedUtxo[];
   inbound: OwnedUtxo[];

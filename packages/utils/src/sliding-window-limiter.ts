@@ -16,6 +16,13 @@ export interface SlidingWindowLimiterOptions {
   now(): number;
 }
 
+/**
+ * Which lane a task waits in: an `active` task starts before every waiting
+ * `background` one; within a lane, tasks start in the order they were added.
+ * The window and the concurrency cap count both lanes together.
+ */
+export type LimiterLane = 'active' | 'background';
+
 export interface SlidingWindowLimiter {
   /** Runs `task` once a slot is free; rejects with an AbortError when `signal` aborts first. */
   run<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T>;

@@ -211,3 +211,11 @@ describe('fetchCatBearingUtxoIds', () => {
     expect(fetchOutput).toHaveBeenCalledTimes(20);
   });
 });
+
+describe('fetchCatBearingUtxoIds: cat-bearing and unchecked apart', () => {
+  it.todo('a coin cat21-ord names a cat on is catBearing, not unchecked');
+  it.todo('a probe that throws makes the coin unchecked, with the cause');
+  it.todo('an HTTP failure names its status in the cause');
+  it.todo('an output cat21-ord has not indexed is unchecked, with that cause');
+  it.todo('a caller abort rejects with the abort; no coin is called unchecked for it');
+});

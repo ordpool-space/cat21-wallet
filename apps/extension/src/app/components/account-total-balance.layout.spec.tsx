@@ -54,3 +54,7 @@ describe('AccountTotalBalance', () => {
     expect(screen.getByTestId('account-total-balance').textContent).toContain('123.45');
   });
 });
+
+describe('AccountTotalBalanceLayout: a still reads whole', () => {
+  it.todo('"Scanning addresses" and "Not loaded yet" carry no mask that fades the text end');
+});

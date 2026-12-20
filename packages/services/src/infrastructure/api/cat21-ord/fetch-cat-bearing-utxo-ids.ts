@@ -13,6 +13,22 @@ export interface Cat21OutputProbe {
   fetchOutput(outpoint: string, options?: ApiRequestOptions): Promise<OrdOutput>;
 }
 
+/** A coin the probe could not check, and why, in words fit to show a user. */
+export interface UncheckedOutpoint {
+  id: { txid: string; vout: number };
+  cause: string;
+}
+
+/**
+ * What the probe found per coin. Both lists are held back from spending: a
+ * cat-bearing coin because it carries a cat, an unchecked one because nobody
+ * knows whether it does.
+ */
+export interface CatProbeOutcome {
+  catBearing: { txid: string; vout: number }[];
+  unchecked: UncheckedOutpoint[];
+}
+
 /** `/output` probes one call keeps open at once against cat21-ord. */
 const maxOpenOutputProbes = 8;
 

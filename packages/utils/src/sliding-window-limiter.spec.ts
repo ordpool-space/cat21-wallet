@@ -103,3 +103,10 @@ describe('createSlidingWindowLimiter', () => {
     expect(ran).toEqual(['first', 'third']);
   });
 });
+
+describe('createSlidingWindowLimiter: the active lane', () => {
+  it.todo('an active task starts before every waiting background task');
+  it.todo('within a lane, tasks start in the order they were added');
+  it.todo('the window counts both lanes together');
+  it.todo('an aborted active task leaves the lane, the rest run');
+});

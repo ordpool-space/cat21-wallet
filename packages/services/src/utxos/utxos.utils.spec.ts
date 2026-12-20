@@ -410,3 +410,10 @@ describe(getUtxoTotals.name, () => {
     expect(totals.available).toEqual([plain]);
   });
 });
+
+describe('getUtxoTotals: the unchecked bucket', () => {
+  it.todo('an unchecked coin is held back in protected and unspendable, never available');
+  it.todo('an unchecked coin is listed in unchecked with its cause');
+  it.todo('an unchecked dust, outbound or unconfirmed coin is not listed: it would not be available anyway');
+  it.todo('protected is part of unspendable');
+});

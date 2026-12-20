@@ -101,3 +101,9 @@ describe(BtcBalancesService.name, () => {
     await expect(service(true).getBtcAccountBalance(request)).rejects.toThrow('prices: HTTP 503');
   });
 });
+
+describe('the available balance over the buckets getUtxoTotals builds', () => {
+  it.todo('a held-back coin counts once: one protected coin of 1,234,567 sats gives available 0');
+  it.todo('available is never negative for any mix of outbound, dust, cat-bearing and unchecked coins');
+  it.todo('a cat-bearing coin lowers available by its value once, not twice');
+});
