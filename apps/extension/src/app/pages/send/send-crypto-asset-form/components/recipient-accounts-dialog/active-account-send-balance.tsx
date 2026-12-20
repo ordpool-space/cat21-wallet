@@ -70,6 +70,8 @@ function failed(
  * the cat probe could not check makes
  * the amount unknown; coins still being checked are "checking"; otherwise the
  * spendable coins' total.
+ *
+ * @knipignore -- used in this file; exported for its spec.
  */
 export function activeSendBalanceView(
   balance: CurrentBtcBalance,
@@ -113,7 +115,11 @@ function labelWords(view: Exclude<ActiveSendBalanceView, { state: 'known' }>): s
   return 'Scanning addresses';
 }
 
-/** The words or the amount in the active account's row; nothing pressable. */
+/**
+ * The words or the amount in the active account's row; nothing pressable.
+ *
+ * @knipignore -- used in this file; exported for its spec.
+ */
 export function ActiveSendBalanceLabel({ view }: ActiveSendBalanceLabelProps) {
   if (view.state === 'known') {
     return (
@@ -147,6 +153,8 @@ interface ActiveSendBalanceNoticeLayoutProps {
 /**
  * Why the active account's amount is not known, and "Try again", above the
  * list: the rows are pressable, so the button cannot sit inside one.
+ *
+ * @knipignore -- used in this file; exported for its spec.
  */
 export function ActiveSendBalanceNoticeLayout({ view }: ActiveSendBalanceNoticeLayoutProps) {
   if (view.state === 'unchecked') {
