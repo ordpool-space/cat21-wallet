@@ -66,6 +66,55 @@ describe('useRetryBtcReads', () => {
 });
 
 describe('useRetryBtcReads: busy', () => {
-  it.todo('is not busy while a balance reads in the background');
-  it.todo('is busy from Try again until its reads settle');
+  /** One balance query whose reads wait until the test lets them finish. */
+  function setup() {
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+    const pending: (() => void)[] = [];
+    function wrapper({ children }: { children: ReactNode }) {
+      return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    }
+    const hook = renderHook(
+      () => {
+        useQuery({
+          queryKey: ['btc-balances-service--get-btc-account-balance', 'account'],
+          queryFn: () => new Promise<string>(resolve => pending.push(() => resolve('read'))),
+        });
+        return useRetryBtcReads();
+      },
+      { wrapper }
+    );
+    async function finishReads() {
+      await act(async () => {
+        for (const finish of pending.splice(0)) finish();
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
+    }
+    return { client, hook, pending, finishReads };
+  }
+
+  it('is not busy while a balance reads in the background', async () => {
+    const { client, hook, pending, finishReads } = setup();
+    await waitFor(() => expect(pending).toHaveLength(1));
+    await finishReads();
+    await act(async () => {
+      void client.refetchQueries();
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(pending).toHaveLength(1);
+    expect(hook.result.current.isRetrying).toBe(false);
+    await finishReads();
+  });
+
+  it('is busy from Try again until its reads settle', async () => {
+    const { hook, pending, finishReads } = setup();
+    await waitFor(() => expect(pending).toHaveLength(1));
+    await finishReads();
+    await act(async () => {
+      hook.result.current.retry();
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(hook.result.current.isRetrying).toBe(true);
+    await finishReads();
+    expect(hook.result.current.isRetrying).toBe(false);
+  });
 });

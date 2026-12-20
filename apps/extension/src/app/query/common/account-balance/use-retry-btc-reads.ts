@@ -1,4 +1,6 @@
-import { type Query, useIsFetching, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+
+import { type Query, useQueryClient } from '@tanstack/react-query';
 
 import { accountUtxosQueryKeyHead } from '@app/query/bitcoin/utxos/utxos.query-key';
 
@@ -19,15 +21,19 @@ function readsCoins(query: Query): boolean {
 
 /**
  * Reads every shown BTC balance and coin set again, so the cat probe asks
- * cat21-ord again about each coin it could not check.
+ * cat21-ord again about each coin it could not check. Busy only while these
+ * reads of its own run: a balance read in the background is not a retry.
  */
 export function useRetryBtcReads(): { isRetrying: boolean; retry(): void } {
   const queryClient = useQueryClient();
-  const fetching = useIsFetching({ predicate: readsCoins });
+  const [isRetrying, setIsRetrying] = useState(false);
   return {
-    isRetrying: fetching > 0,
+    isRetrying,
     retry() {
-      void queryClient.refetchQueries({ predicate: readsCoins, type: 'active' });
+      setIsRetrying(true);
+      void queryClient
+        .refetchQueries({ predicate: readsCoins, type: 'active' })
+        .finally(() => setIsRetrying(false));
     },
   };
 }
