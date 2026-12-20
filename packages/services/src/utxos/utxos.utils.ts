@@ -8,7 +8,8 @@ import {
   isPendingTx,
   readTxOwnedVins,
 } from '../transactions/bitcoin-transactions.utils';
-import type { UncheckedUtxo, UtxoTotals } from './utxos.service';
+/* HACK -- Cat21: the bucket types come from utxos.types.ts (no import cycle). */
+import type { UncheckedUtxo, UtxoTotals } from './utxos.types';
 
 export function getUtxoIdFromOutpoint(outpoint: string) {
   const splits = outpoint?.split(':');

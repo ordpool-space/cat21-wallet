@@ -22,34 +22,23 @@ import type { SettingsService } from '../infrastructure/settings/settings.servic
 import { Types } from '../inversify.types';
 import { accountTransactionsOf } from '../transactions/bitcoin-transactions.service';
 import { AccountRequest } from '../types/request.types';
+import type { UtxoTotals } from './utxos.types';
 import { createOwnedUtxoFromMempool, getUtxoTotals } from './utxos.utils';
 
-/* HACK -- Cat21: a coin the cat probe could not check, with the probe's cause.
- * It sits in `protected` (held back), and is listed here because it would
- * count as available had the probe answered. */
-export interface UncheckedUtxo {
-  utxo: OwnedUtxo;
-  cause: string;
-}
-
+/* HACK -- Cat21: `UtxoTotals` and `UncheckedUtxo` live in utxos.types.ts, which
+ * this service and utxos.utils.ts both import, so neither imports the other's
+ * types (no import cycle). They are exported from here as before. Upstream:
 export interface UtxoTotals {
   confirmed: OwnedUtxo[];
   inbound: OwnedUtxo[];
   outbound: OwnedUtxo[];
-  /* HACK -- Cat21: `protected` bucket re-added per ADR-12. Holds cat-bearing
-   * UTXOs and UTXOs the cat probe could not check, none of which the BTC send
-   * flow may spend. On mainnet `getDescriptorUtxos` probes every UTXO on
-   * cat21-ord and `getUtxoTotals` routes both kinds here, into `unspendable`,
-   * and out of `available`; on other networks the bucket is empty. */
   protected: OwnedUtxo[];
   dust: OwnedUtxo[];
   unspendable: OwnedUtxo[];
   available: OwnedUtxo[];
-  /* HACK -- Cat21: the protected UTXOs the cat probe could not check and that
-   * would otherwise be available, with the probe's cause. The available
-   * balance is not known while this list is not empty. */
-  unchecked: UncheckedUtxo[];
 }
+ */
+export type { UncheckedUtxo, UtxoTotals } from './utxos.types';
 
 export const emptyUtxos: UtxoTotals = {
   confirmed: [],
