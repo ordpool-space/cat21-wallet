@@ -109,6 +109,8 @@ describe('the kept-out line', () => {
     expect(screen.getByTestId(SendCryptoAssetSelectors.PlainSendKeptOutHeading).textContent).toBe(
       'Kept out of this payment: its contents could not be checked'
     );
+    // A failed content scan is not the cat probe: no "could not be checked" count.
+    expect(screen.queryByTestId(SendCryptoAssetSelectors.PlainSendKeptOutCause)).toBeNull();
     fireEvent.click(screen.getByTestId(SendCryptoAssetSelectors.PlainSendKeptOutRetry));
     expect(coins.retryScans).toHaveBeenCalledTimes(1);
   });

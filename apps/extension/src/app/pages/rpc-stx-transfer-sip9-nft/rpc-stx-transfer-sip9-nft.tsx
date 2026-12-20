@@ -76,6 +76,8 @@ export function RpcStxTransferSip9Nft() {
         availableBalance={availableBalance}
         fiatBalance={convertToFiatAmount(availableBalance)}
         isLoadingBalance={isLoadingBalance}
+        // HACK -- Cat21: a Stacks card has no BTC coin the cat probe could not check.
+        unchecked={[]}
       />
       <PostConditionsDetailsLayout
         postConditions={(txOptionsForBroadcast.postConditions ?? []).map(pc =>

@@ -1,0 +1,66 @@
+// @vitest-environment jsdom
+import type { ReactNode } from 'react';
+
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { act, renderHook } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+
+import { useRetryBtcReads } from './use-retry-btc-reads';
+
+/* HACK -- Cat21: "Try again" for an unknown BTC amount reads again exactly the
+   queries that read the account's coins or a BTC balance from them, under
+   the key heads the wallet's queries use, and nothing else. Real queries in a
+   real query client; each counts its reads. */
+
+const keyHeads = [
+  'utxos-service-get-account-utxos',
+  'btc-balances-service--get-btc-account-balance',
+  'btc-balances-service--get-btc-account-balance-without-quote',
+  'account-balances-service--get-available-balance',
+  'account-balances-service--get-total-balance',
+  'market-data-service--get-market-data',
+];
+
+describe('useRetryBtcReads', () => {
+  it('reads every coin and BTC balance query again, and no other', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+    const reads = new Map<string, number>();
+    function wrapper({ children }: { children: ReactNode }) {
+      return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    }
+    function useCountedRead(head: string) {
+      useQuery({
+        queryKey: [head, 'account'],
+        queryFn: () => {
+          reads.set(head, (reads.get(head) ?? 0) + 1);
+          return Promise.resolve(head);
+        },
+      });
+    }
+    const { result } = renderHook(
+      () => {
+        useCountedRead(keyHeads[0]);
+        useCountedRead(keyHeads[1]);
+        useCountedRead(keyHeads[2]);
+        useCountedRead(keyHeads[3]);
+        useCountedRead(keyHeads[4]);
+        useCountedRead(keyHeads[5]);
+        return useRetryBtcReads();
+      },
+      { wrapper }
+    );
+    await act(async () => {
+      await client.refetchQueries({ predicate: () => false });
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const before = new Map(reads);
+    await act(async () => {
+      result.current.retry();
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    const again = keyHeads.filter(head => (reads.get(head) ?? 0) > (before.get(head) ?? 0));
+    expect(again).toEqual(keyHeads.slice(0, 5));
+  });
+});

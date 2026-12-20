@@ -39,11 +39,11 @@ import {
 } from './hooks/cat21-rbf-descendants';
 import { useBtcIncreaseFee } from './hooks/use-btc-increase-fee';
 
-/* HACK -- Cat21: the first of two coin sets that is not known, or null once
-   both are. */
 /* HACK -- Cat21: the data-testid prefix of the balance line's unchecked state. */
 const increaseFeeBalanceUncheckedPrefix = 'increase-fee-balance-unchecked';
 
+/* HACK -- Cat21: the first of two coin sets that is not known, or null once
+   both are. */
 function firstNotKnown(first: CoinSetState, second: CoinSetState) {
   if (first.state !== 'known') return first;
   if (second.state !== 'known') return second;

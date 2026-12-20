@@ -61,6 +61,7 @@ describe('SigningAccountCard', () => {
           availableBalance={createMoney(7_000, 'BTC')}
           fiatBalance={null}
           isLoadingBalance={false}
+          unchecked={[]}
         />
       </Approver>
     );

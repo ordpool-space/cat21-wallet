@@ -86,6 +86,8 @@ export function RpcStxTransferSip10Ft() {
         availableBalance={availableBalance}
         fiatBalance={convertToFiatAmount(availableBalance)}
         isLoadingBalance={isLoadingBalance}
+        // HACK -- Cat21: a Stacks card has no BTC coin the cat probe could not check.
+        unchecked={[]}
       />
       <ContractCallDetailsLayout
         contractAddress={txOptionsForBroadcast.contractAddress}
