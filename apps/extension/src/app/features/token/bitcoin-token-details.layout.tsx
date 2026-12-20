@@ -6,15 +6,26 @@ import type { Money } from '@leather.io/models';
 import { RouteUrls } from '@shared/route-urls';
 
 import { formatCurrency } from '@app/common/currency-formatter';
+import {
+  UncheckedCoinsLine,
+  uncheckedAmountText,
+  uncheckedCoinsReasonOf,
+} from '@app/components/balance/unchecked-coins-line';
 
 import { TokenDetailsBalanceItem } from './components/token-details-balance-item';
 import { TokenDetailsLayout } from './token-details.layout';
+
+/* HACK -- Cat21: the data-testid prefix of an unchecked address type. */
+const btcDetailsUncheckedPrefix = 'btc-details-unchecked';
 
 interface BalanceEntry {
   title: string;
   address?: string;
   btcBalance: Money;
   fiatBalance: Money;
+  /* HACK -- Cat21: the coins of this address type the cat probe could not
+     check; while there are any, its available amount is not known. */
+  unchecked: readonly { cause: string }[];
   onPressAddress?(): void;
   onPressRow?(): void;
 }
@@ -48,6 +59,7 @@ export function BitcoinTokenDetailsLayout({
   balances,
   activity,
 }: BitcoinTokenDetailsLayoutProps) {
+  const uncheckedOfAll = balances.flatMap(balance => balance.unchecked);
   return (
     <TokenDetailsLayout
       icon={icon}
@@ -64,6 +76,9 @@ export function BitcoinTokenDetailsLayout({
       descriptionText={descriptionText}
       balancesContent={
         <>
+          {/* HACK -- Cat21: an address type with an unchecked coin reads
+              "Unknown" with why, never a number; "Try again" sits below the
+              rows, outside the pressable row. Upstream:
           {balances.map(balance => (
             <TokenDetailsBalanceItem
               key={balance.title}
@@ -75,6 +90,36 @@ export function BitcoinTokenDetailsLayout({
               onPressRow={balance.onPressRow}
             />
           ))}
+          */}
+          {balances.map(balance => (
+            <TokenDetailsBalanceItem
+              key={balance.title}
+              title={balance.title}
+              address={balance.address}
+              rightTop={
+                balance.unchecked.length > 0 ? (
+                  <span data-testid={`${btcDetailsUncheckedPrefix}-${balance.title}`}>
+                    {uncheckedAmountText}
+                  </span>
+                ) : (
+                  formatCurrency(balance.btcBalance, { preset: 'pad-decimals' })
+                )
+              }
+              rightBottom={
+                balance.unchecked.length > 0
+                  ? uncheckedCoinsReasonOf(balance.unchecked)
+                  : formatCurrency(balance.fiatBalance)
+              }
+              onPressAddress={balance.onPressAddress}
+              onPressRow={balance.onPressRow}
+            />
+          ))}
+          {uncheckedOfAll.length > 0 ? (
+            <UncheckedCoinsLine
+              unchecked={uncheckedOfAll}
+              testIdPrefix={btcDetailsUncheckedPrefix}
+            />
+          ) : null}
         </>
       }
       activity={activity}

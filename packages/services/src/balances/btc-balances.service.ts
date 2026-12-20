@@ -160,11 +160,14 @@ export class BtcBalancesService {
   }
 
   /* HACK -- Cat21: the account's BTC balance alone, with no price read: the
-     send limit stays known while the price service is down. */
+     send limit stays known while the price service is down. The coins the
+     cat probe could not check come with it, so a screen showing the
+     available amount can say it is not known. */
   public async getBtcAccountBalanceWithoutQuote(
     request: AccountRequest,
     signal?: AbortSignal
-  ): Promise<BtcBalance> {
-    return sumAccountBtcBalance(await this.utxosService.getAccountUtxos(request, signal));
+  ): Promise<BtcAccountBalanceWithoutQuote> {
+    const utxos = await this.utxosService.getAccountUtxos(request, signal);
+    return { btc: sumAccountBtcBalance(utxos), unchecked: utxos.unchecked };
   }
 }

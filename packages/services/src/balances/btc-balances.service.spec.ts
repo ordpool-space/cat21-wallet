@@ -110,7 +110,7 @@ describe(BtcBalancesService.name, () => {
   });
 
   it('sums the coins: total confirmed, protected and unspendable held back', async () => {
-    const btc = await service(false).getBtcAccountBalanceWithoutQuote(request);
+    const { btc } = await service(false).getBtcAccountBalanceWithoutQuote(request);
     expect(btc.totalBalance.amount.toNumber()).toBe(128_650);
     expect(btc.inboundBalance.amount.toNumber()).toBe(3_000);
     expect(btc.outboundBalance.amount.toNumber()).toBe(600);
@@ -122,7 +122,7 @@ describe(BtcBalancesService.name, () => {
   it('gives the quoted balance the same BTC sum as the BTC-only balance', async () => {
     const quoted = await service(false).getBtcAccountBalance(request);
     const btcOnly = await service(false).getBtcAccountBalanceWithoutQuote(request);
-    expect(quoted.btc).toEqual(btcOnly);
+    expect(quoted.btc).toEqual(btcOnly.btc);
   });
 
   it('carries the unchecked coins with the quoted balance', async () => {
@@ -142,7 +142,7 @@ describe(BtcBalancesService.name, () => {
   });
 
   it('keeps the BTC-only balance known when the price read fails', async () => {
-    const btc = await service(true).getBtcAccountBalanceWithoutQuote(request);
+    const { btc } = await service(true).getBtcAccountBalanceWithoutQuote(request);
     expect(btc.availableBalance.amount.toNumber()).toBe(100_000);
     await expect(service(true).getBtcAccountBalance(request)).rejects.toThrow('prices: HTTP 503');
   });
@@ -197,5 +197,8 @@ describe('the available balance over the buckets getUtxoTotals builds', () => {
 });
 
 describe('the BTC-only balance and the unchecked coins', () => {
-  it.todo('carries the unchecked coins next to the balance');
+  it('carries the unchecked coins next to the balance', async () => {
+    const { unchecked: held } = await service(true).getBtcAccountBalanceWithoutQuote(request);
+    expect(held).toEqual([{ utxo: unchecked, cause: uncheckedCause }]);
+  });
 });

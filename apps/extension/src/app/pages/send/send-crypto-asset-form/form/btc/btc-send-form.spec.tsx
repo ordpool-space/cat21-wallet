@@ -65,6 +65,11 @@ vi.mock('@app/services/accounts/use-native-segwit-account-request', () => ({
 }));
 const useBtcSendForm = vi.hoisted(() => vi.fn());
 vi.mock('./use-btc-send-form', () => ({ useBtcSendForm }));
+// "Try again" reads the balances and coins again; the query client is the boundary.
+const retryBtcReads = vi.hoisted(() => vi.fn());
+vi.mock('@app/query/common/account-balance/use-retry-btc-reads', () => ({
+  useRetryBtcReads: () => ({ isRetrying: false, retry: retryBtcReads }),
+}));
 // The form's fields, never rendered on these paths, load the signing libraries.
 vi.mock('../../family/bitcoin/components/bitcoin-recipient-field', () => ({
   TransferRecipientField: () => null,
@@ -103,7 +108,7 @@ const knownBalance = {
   ...failedRead,
   isError: false,
   error: null,
-  data: createBtcBalance(createMoney(12_345, 'BTC')),
+  data: { btc: createBtcBalance(createMoney(12_345, 'BTC')), unchecked: [] },
 };
 const knownCoins = {
   ...failedRead,
@@ -122,7 +127,7 @@ afterEach(() => {
 /** What the form reads from `useBtcSendForm`, for the case it renders. */
 function formHookResult() {
   return {
-    balance: knownBalance.data,
+    balance: knownBalance.data.btc,
     calcMaxSpend: () => ({ spendableBitcoin: { toNumber: () => 0 } }),
     chooseTransactionFee: () => Promise.resolve(),
     currentNetwork: { chain: { bitcoin: { mode: 'mainnet' } } },
@@ -135,6 +140,7 @@ function formHookResult() {
       contentCheck: 'checked',
       spendable: [],
       keptOut: { assets: [], unknown: [], scanning: [] },
+      unchecked: [],
     },
     validationSchema: undefined,
   };
@@ -174,7 +180,7 @@ describe('BtcSendForm', () => {
     useBtcSendForm.mockReturnValue(formHookResult());
     renderPage();
     expect(screen.getByTestId(SendCryptoAssetSelectors.SendForm)).toBeTruthy();
-    expect(useBtcSendForm).toHaveBeenCalledWith(knownBalance.data);
+    expect(useBtcSendForm).toHaveBeenCalledWith(knownBalance.data.btc);
     expect(screen.queryByTestId(SendCryptoAssetSelectors.BtcBalanceUnknown)).toBeNull();
   });
 
@@ -400,5 +406,42 @@ describe('BtcSendForm', () => {
 });
 
 describe('BtcSendForm: Available balance while a coin is unchecked', () => {
-  it.todo('reads "Unknown" with the reason and Try again, no number');
+  it('reads "Unknown" with the reason and Try again, no number', () => {
+    balanceQuery.current = knownBalance;
+    coinQuery.current = knownCoins;
+    const held = {
+      txid: 'cc',
+      vout: 0,
+      value: 1_234_567,
+      address: 'bc1q',
+      path: '',
+      keyOrigin: '',
+    };
+    const cause = 'cat21-ord answered HTTP 503';
+    const result = formHookResult();
+    useBtcSendForm.mockReturnValue({
+      ...result,
+      sendCoins: {
+        ...result.sendCoins,
+        spendable: [{ txid: 'aa', vout: 0, value: 7_000 }],
+        keptOut: {
+          assets: [],
+          unknown: [{ coin: held, reason: cause, pick: { bucket: 'failed' } }],
+          scanning: [],
+        },
+        unchecked: [{ coin: held, cause }],
+      },
+    });
+    renderPage();
+    expect(screen.getByTestId('plain-send-available-unchecked-reason').textContent).toBe(
+      '1 coin could not be checked: cat21-ord answered HTTP 503'
+    );
+    expect(screen.getByTestId(SendCryptoAssetSelectors.PlainSendKeptOutCause).textContent).toBe(
+      '1 coin could not be checked: cat21-ord answered HTTP 503'
+    );
+    expect(screen.getByText('Unknown')).toBeTruthy();
+    expect(screen.queryByText(/BTC$/u)).toBeNull();
+    fireEvent.click(screen.getByTestId('plain-send-available-unchecked-retry'));
+    expect(retryBtcReads).toHaveBeenCalledTimes(1);
+  });
 });

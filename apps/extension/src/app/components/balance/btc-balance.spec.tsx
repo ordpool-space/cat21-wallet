@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import * as RadixTooltip from '@radix-ui/react-tooltip';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { BtcBalance as BtcBalanceAmounts } from '@leather.io/models';
+import type { BtcAccountBalanceWithoutQuote } from '@leather.io/services';
 import { createBtcBalance, createMoney } from '@leather.io/utils';
 
 import { BtcBalance } from './btc-balance';
@@ -14,7 +14,7 @@ import { BtcBalance } from './btc-balance';
    boundary with the fields `toFetchState` reads. */
 
 interface BalanceQueryStub {
-  data?: BtcBalanceAmounts;
+  data?: BtcAccountBalanceWithoutQuote;
   isLoading: boolean;
   isError: boolean;
   error: Error | null;
@@ -44,8 +44,23 @@ vi.mock('@app/services/accounts/use-account-request', () => ({
 }));
 vi.mock('@app/store/settings/settings.selectors', () => ({ useIsPrivateMode: () => false }));
 vi.mock('@app/store/settings/settings.actions', () => ({ useTogglePrivateMode: () => vi.fn() }));
+// "Try again" reads the balances again; the query client is the boundary.
+const retry = vi.hoisted(() => vi.fn());
+vi.mock('@app/query/common/account-balance/use-retry-btc-reads', () => ({
+  useRetryBtcReads: () => ({ isRetrying: false, retry }),
+}));
 
 afterEach(cleanup);
+
+const uncheckedCoin = {
+  txid: 'd'.repeat(64),
+  vout: 0,
+  value: 8_000,
+  height: 840_000,
+  address: 'bc1qtest',
+  path: "m/84'/0'/0'/0/0",
+  keyOrigin: '00000000/84h/0h/0h/0/0',
+};
 
 function renderBalance() {
   render(
@@ -70,7 +85,7 @@ describe('BtcBalance', () => {
       ...query.current,
       isError: false,
       error: null,
-      data: createBtcBalance(createMoney(12_345, 'BTC')),
+      data: { btc: createBtcBalance(createMoney(12_345, 'BTC')), unchecked: [] },
     };
     renderBalance();
     expect(screen.getByText('0.00012345 BTC')).toBeTruthy();
@@ -78,5 +93,23 @@ describe('BtcBalance', () => {
 });
 
 describe('BtcBalance: an unchecked coin', () => {
-  it.todo('"Unknown", "1 coin could not be checked: <cause>" and Try again, no number');
+  it('"Unknown", "1 coin could not be checked: <cause>" and Try again, no number', () => {
+    query.current = {
+      ...query.current,
+      isError: false,
+      error: null,
+      data: {
+        btc: createBtcBalance(createMoney(12_345, 'BTC')),
+        unchecked: [{ utxo: uncheckedCoin, cause: 'cat21-ord answered HTTP 503' }],
+      },
+    };
+    renderBalance();
+    expect(screen.getByTestId('btc-balance-unchecked-unknown').textContent).toBe('Unknown');
+    expect(screen.getByTestId('btc-balance-unchecked-reason').textContent).toBe(
+      '1 coin could not be checked: cat21-ord answered HTTP 503'
+    );
+    expect(screen.queryByText(/BTC|\d\.\d/u)).toBeNull();
+    fireEvent.click(screen.getByTestId('btc-balance-unchecked-retry'));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
 });

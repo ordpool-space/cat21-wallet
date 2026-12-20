@@ -8,7 +8,13 @@ import { Button } from '@leather.io/ui';
 import { createMoney } from '@leather.io/utils';
 
 import { formatCurrency } from '@app/common/currency-formatter';
+import {
+  UncheckedCoinsLine,
+  uncheckedAmountText,
+  uncheckedCoinsReasonOf,
+} from '@app/components/balance/unchecked-coins-line';
 import { FormError } from '@app/components/form-error';
+import { AvailableBalance } from '@app/components/layout/card/components/available-balance';
 import { TransactionError } from '@app/components/rpc-transaction-request/transaction-error';
 import { Cat21CoinContentLine } from '@app/features/cat21-confirmation/cat21-coin-content-line';
 import { useRuneEtchingTxids } from '@app/features/cat21-confirmation/cat21-funding-notice';
@@ -37,12 +43,40 @@ export const plainSendCopy = {
  * word while that total is not known, never the account balance, which counts
  * the coins the send keeps out.
  */
-export function plainSendAvailableText(coins: PlainSendCoinsView): string {
+function plainSendAvailableText(coins: PlainSendCoinsView): string {
   const sats = plainSendAvailableSats(coins);
   if (sats != null) return formatCurrency(createMoney(sats, 'BTC'));
   return coins.status === 'checking'
     ? plainSendCopy.availableChecking
     : plainSendCopy.availableUnknown;
+}
+
+/** The data-testid prefix of the available line's unchecked state. */
+const plainSendAvailableUncheckedPrefix = 'plain-send-available-unchecked';
+
+interface PlainSendAvailableBalanceProps {
+  coins: PlainSendCoinsView;
+  isPrivate: boolean;
+}
+
+/**
+ * The "Available balance" line of a plain send: the spendable coins' total,
+ * or "Unknown" with how many coins could not be checked and why, and "Try
+ * again", while the cat probe could not check a payment coin.
+ */
+export function PlainSendAvailableBalance({ coins, isPrivate }: PlainSendAvailableBalanceProps) {
+  if (coins.unchecked.length === 0) {
+    return <AvailableBalance balance={plainSendAvailableText(coins)} isPrivate={isPrivate} />;
+  }
+  return (
+    <Stack gap="space.01" width="100%">
+      <AvailableBalance balance={uncheckedAmountText} isPrivate={false} />
+      <UncheckedCoinsLine
+        unchecked={coins.unchecked}
+        testIdPrefix={plainSendAvailableUncheckedPrefix}
+      />
+    </Stack>
+  );
 }
 
 /**
@@ -114,6 +148,16 @@ export function PlainSendCoinsNotice({ coins }: PlainSendCoinsNoticeProps) {
           ))}
         </Flex>
       ))}
+      {coins.unchecked.length > 0 ? (
+        <styled.span
+          textStyle="caption.02"
+          color="ink.text-subdued"
+          overflowWrap="anywhere"
+          data-testid={SendCryptoAssetSelectors.PlainSendKeptOutCause}
+        >
+          {uncheckedCoinsReasonOf(coins.unchecked)}
+        </styled.span>
+      ) : null}
       {view.unknownCount > 0 ? (
         <Flex gap="space.03" alignItems="center" flexWrap="wrap">
           <styled.button

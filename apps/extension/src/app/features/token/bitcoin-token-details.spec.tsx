@@ -22,17 +22,24 @@ const activity = vi.hoisted(() => {
 vi.mock('@app/query/activity/activity.query', () => ({
   useActivityByAsset: () => activity.current,
 }));
+const nativeSegwitUnchecked = vi.hoisted(() => {
+  const stub: { current: { cause: string }[] } = { current: [] };
+  return stub;
+});
 vi.mock('@app/query/bitcoin/balance/btc-balance.hooks', () => {
-  const balance = {
-    state: 'success',
-    value: {
-      btc: createBtcBalance(createMoney(1_000, 'BTC')),
-      quote: createBtcBalance(createMoney(1, 'USD')),
-    },
-  };
+  function balance(unchecked: { cause: string }[]) {
+    return {
+      state: 'success',
+      value: {
+        btc: createBtcBalance(createMoney(1_000, 'BTC')),
+        quote: createBtcBalance(createMoney(1, 'USD')),
+        unchecked,
+      },
+    };
+  }
   return {
-    useNativeSegwitBtcAccountBalance: () => balance,
-    useTaprootBtcAccountBalance: () => balance,
+    useNativeSegwitBtcAccountBalance: () => balance(nativeSegwitUnchecked.current),
+    useTaprootBtcAccountBalance: () => balance([]),
   };
 });
 vi.mock('./hooks/use-token-market-info', () => ({
@@ -49,8 +56,19 @@ vi.mock('@app/features/toasts/use-toast', () => ({ useToast: () => ({ success: v
 vi.mock('./token-details-error', () => ({ TokenDetailsError: () => null }));
 vi.mock('./token-details-loading', () => ({ TokenDetailsLoading: () => null }));
 vi.mock('./bitcoin-token-details.layout', () => ({
-  BitcoinTokenDetailsLayout: ({ activity: given }: { activity: unknown }) => (
-    <pre data-testid="activity-given">{JSON.stringify(given)}</pre>
+  BitcoinTokenDetailsLayout: ({
+    activity: given,
+    balances,
+  }: {
+    activity: unknown;
+    balances: { title: string; unchecked: unknown }[];
+  }) => (
+    <>
+      <pre data-testid="activity-given">{JSON.stringify(given)}</pre>
+      <pre data-testid="balances-given">
+        {JSON.stringify(balances.map(({ title, unchecked }) => ({ title, unchecked })))}
+      </pre>
+    </>
   ),
 }));
 
@@ -105,5 +123,14 @@ describe('BitcoinTokenDetails activity', () => {
 });
 
 describe('BitcoinTokenDetails: an unchecked coin', () => {
-  it.todo('the address type holding it reads "Unknown" with the reason, no number');
+  it('hands each address type its own unchecked coins', () => {
+    activity.current = { data: [], isError: false, error: null };
+    nativeSegwitUnchecked.current = [{ cause: 'cat21-ord answered HTTP 503' }];
+    renderPage();
+    nativeSegwitUnchecked.current = [];
+    expect(JSON.parse(screen.getByTestId('balances-given').textContent ?? '')).toEqual([
+      { title: 'Native Segwit', unchecked: [{ cause: 'cat21-ord answered HTTP 503' }] },
+      { title: 'Taproot', unchecked: [] },
+    ]);
+  });
 });

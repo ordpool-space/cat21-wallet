@@ -15,17 +15,20 @@ import { BtcAvatarIcon, Button, Callout, Link } from '@leather.io/ui';
 // HACK -- Cat21: the spendable coins' total as money, for send max.
 import { createMoney } from '@leather.io/utils';
 
-/* HACK -- Cat21: the available amount comes from `plainSendAvailableText`. Upstream:
+/* HACK -- Cat21: the available amount comes from `PlainSendAvailableBalance`. Upstream:
 import { formatCurrency } from '@app/common/currency-formatter';
 */
 // HACK -- Cat21: the page in place of the form while the balance is not known.
 import { BtcBalanceNotKnown } from '@app/components/balance/btc-balance-not-known';
+/* HACK -- Cat21: the available line is `PlainSendAvailableBalance`. Upstream:
 import { AvailableBalance, ButtonRow, Card, Content, Page } from '@app/components/layout';
+*/
+import { ButtonRow, Card, Content, Page } from '@app/components/layout';
 import { PageHeader } from '@app/features/container/headers/page.header';
 // HACK -- Cat21: what the send keeps out, and the CTA held while coins are checked.
 import {
+  PlainSendAvailableBalance,
   PlainSendCoinsNotice,
-  plainSendAvailableText,
 } from '@app/features/plain-send-coins/plain-send-coins-notice';
 import {
   plainSendAvailableSats,
@@ -166,14 +169,11 @@ function BtcSendFormWithBalance({ balance: knownBalance }: BtcSendFormWithBalanc
                           >
                             {cta.label ?? 'Continue'}
                           </Button>
-                          {/* HACK -- Cat21: the spendable coins' total. Upstream:
+                          {/* HACK -- Cat21: the spendable coins' total, or "Unknown" while a coin is unchecked. Upstream:
                           <AvailableBalance
                             balance={formatCurrency(balance.availableBalance)}
                           */}
-                          <AvailableBalance
-                            balance={plainSendAvailableText(sendCoins)}
-                            isPrivate={isPrivate}
-                          />
+                          <PlainSendAvailableBalance coins={sendCoins} isPrivate={isPrivate} />
                         </ButtonRow>
                       </Stack>
                     }

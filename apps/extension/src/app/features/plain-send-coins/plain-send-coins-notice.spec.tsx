@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import * as RadixTooltip from '@radix-ui/react-tooltip';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
@@ -6,7 +7,12 @@ import { isBefore } from '@tests/unit/document-order';
 import { coinAssetLines, defaultCoinLink } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { PlainSendCoinsNotice, PlainSendHeld, plainSendCopy } from './plain-send-coins-notice';
+import {
+  PlainSendAvailableBalance,
+  PlainSendCoinsNotice,
+  PlainSendHeld,
+  plainSendCopy,
+} from './plain-send-coins-notice';
 import {
   assetClasses,
   assetDetails,
@@ -44,6 +50,7 @@ function view(overrides: Partial<PlainSendCoinsView>): PlainSendCoinsView {
     contentCheck: 'checked',
     spendable: [],
     keptOut: { assets: [], unknown: [], scanning: [] },
+    unchecked: [],
     retryScans: vi.fn(),
     isRetrying: false,
     refetchCoins: () => Promise.resolve(),
@@ -211,6 +218,57 @@ describe('a plain send held while its coins are not settled', () => {
 });
 
 describe('the plain send while a coin is unchecked', () => {
-  it.todo('the kept-out line names the cause of each unchecked coin');
-  it.todo('the available line reads "Unknown" with the reason and Try again, no number');
+  const held = coin('7', paymentAddress, 1_234_567);
+  const cause = 'cat21-ord answered HTTP 503';
+  function uncheckedView() {
+    return view({
+      keptOut: {
+        assets: [],
+        unknown: [{ coin: held, reason: cause, pick: { bucket: 'failed' } }],
+        scanning: [],
+      },
+      unchecked: [{ coin: held, cause }],
+    });
+  }
+
+  it('the kept-out line names the cause of each unchecked coin', () => {
+    renderNotice(uncheckedView());
+    expect(screen.getByTestId(SendCryptoAssetSelectors.PlainSendKeptOutCause).textContent).toBe(
+      '1 coin could not be checked: cat21-ord answered HTTP 503'
+    );
+  });
+
+  it('the available line reads "Unknown" with the reason and Try again, no number', () => {
+    const client = new QueryClient();
+    const refetch = vi.spyOn(client, 'refetchQueries');
+    render(
+      <QueryClientProvider client={client}>
+        <RadixTooltip.Provider>
+          <PlainSendAvailableBalance coins={uncheckedView()} isPrivate={false} />
+        </RadixTooltip.Provider>
+      </QueryClientProvider>
+    );
+    expect(document.body.textContent).toContain('Unknown');
+    expect(document.body.textContent).not.toMatch(/BTC|\d\.\d/u);
+    expect(screen.getByTestId('plain-send-available-unchecked-reason').textContent).toBe(
+      '1 coin could not be checked: cat21-ord answered HTTP 503'
+    );
+    fireEvent.click(screen.getByTestId('plain-send-available-unchecked-retry'));
+    expect(refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('the available line shows the spendable total when no coin is unchecked', () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <RadixTooltip.Provider>
+          <PlainSendAvailableBalance
+            coins={view({ spendable: [coin('8', paymentAddress, 12_345)] })}
+            isPrivate={false}
+          />
+        </RadixTooltip.Provider>
+      </QueryClientProvider>
+    );
+    expect(document.body.textContent).toMatch(/0\.00012345\sBTC/u);
+    expect(screen.queryByTestId('plain-send-available-unchecked-reason')).toBeNull();
+  });
 });

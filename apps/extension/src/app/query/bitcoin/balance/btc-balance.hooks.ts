@@ -2,6 +2,7 @@
 import type { AccountId } from '@leather.io/models';
 */
 import type { AccountId, BtcBalance } from '@leather.io/models';
+import type { UncheckedUtxo } from '@leather.io/services';
 
 import { forgetAddressScanFrontiers } from '@app/query/bitcoin/address-scan';
 import { useAccountAddresses } from '@app/services/accounts/use-account-addresses';
@@ -21,7 +22,10 @@ import {
 export type CurrentBtcBalance =
   | { state: 'loading' }
   | { state: 'unknown'; errorMessage: string; isRetrying: boolean; retry(): void }
-  | { state: 'known'; btc: BtcBalance };
+  /* HACK -- Cat21: `unchecked` lists the coins the cat probe could not
+     check; while it is not empty the available amount is not known, and a
+     screen shows "Unknown" in its place (`UncheckedCoinsLine`). */
+  | { state: 'known'; btc: BtcBalance; unchecked: UncheckedUtxo[] };
 
 export function useCurrentBtcBalance(): CurrentBtcBalance {
   const request = useAccountRequest();
@@ -29,7 +33,7 @@ export function useCurrentBtcBalance(): CurrentBtcBalance {
   const query = useGetBtcAccountBalanceWithoutQuoteQuery(request);
   // A balance read once stays known when a later background read fails: the
   // screen keeps what the user entered, and the next read replaces it.
-  if (query.data) return { state: 'known', btc: query.data };
+  if (query.data) return { state: 'known', btc: query.data.btc, unchecked: query.data.unchecked };
   const balance = toFetchState(query);
   if (balance.state === 'loading') return { state: 'loading' };
   return {

@@ -90,6 +90,8 @@ export function BitcoinTokenDetails({ accountId, account }: BitcoinTokenDetailsP
       address: nativeSegwitAddress,
       btcBalance: nativeSegwitBalance.value.btc.availableBalance,
       fiatBalance: nativeSegwitBalance.value.quote.availableBalance,
+      // HACK -- Cat21: the coins the cat probe could not check.
+      unchecked: nativeSegwitBalance.value.unchecked,
       onPressAddress: nativeSegwitAddress
         ? () => handleCopyAddress(nativeSegwitAddress)
         : undefined,
@@ -100,6 +102,8 @@ export function BitcoinTokenDetails({ accountId, account }: BitcoinTokenDetailsP
       address: taprootAddress,
       btcBalance: taprootBalance.value.btc.availableBalance,
       fiatBalance: taprootBalance.value.quote.availableBalance,
+      // HACK -- Cat21: the coins the cat probe could not check.
+      unchecked: taprootBalance.value.unchecked,
       onPressAddress: taprootAddress ? () => handleCopyAddress(taprootAddress) : undefined,
       onPressRow: handleOpenReceive,
     },

@@ -2,7 +2,7 @@
 import { MemoryRouter } from 'react-router';
 
 import * as RadixTooltip from '@radix-ui/react-tooltip';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -74,6 +74,11 @@ vi.mock('@app/components/bitcoin-transaction-item/bitcoin-transaction-item', () 
 vi.mock('@app/components/bitcoin-custom-fee/bitcoin-custom-fee-input', () => ({
   BitcoinCustomFeeInput: () => <div data-testid="fee-input" />,
 }));
+// "Try again" reads the balances and coins again; the query client is the boundary.
+const retryBtcReads = vi.hoisted(() => vi.fn());
+vi.mock('@app/query/common/account-balance/use-retry-btc-reads', () => ({
+  useRetryBtcReads: () => ({ isRetrying: false, retry: retryBtcReads }),
+}));
 vi.mock('./components/transaction-actions', () => ({
   TransactionActions: ({ isDisabled }: { isDisabled: boolean }) => (
     <button data-testid="bump-submit" disabled={isDisabled} />
@@ -91,7 +96,7 @@ const knownBalance = {
   ...failedRead,
   isError: false,
   error: null,
-  data: createBtcBalance(createMoney(12_345, 'BTC')),
+  data: { btc: createBtcBalance(createMoney(12_345, 'BTC')), unchecked: [] },
 };
 const knownCoins = {
   ...failedRead,
@@ -228,6 +233,26 @@ describe('IncreaseBtcFeeSheet', () => {
   });
 });
 
-describe('IncreaseBtcFeeDialog: an unchecked coin', () => {
-  it.todo('the balance line reads "Unknown" with the reason, no number');
+describe('IncreaseBtcFeeSheet: an unchecked coin', () => {
+  it('the balance line reads "Unknown" with the reason, no number', () => {
+    balanceQuery.current = {
+      ...knownBalance,
+      data: {
+        ...knownBalance.data,
+        unchecked: [{ utxo: {}, cause: 'cat21-ord answered HTTP 503' }],
+      },
+    };
+    coinQuery.current = knownCoins;
+    coinQuery.signing = knownCoins;
+    renderSheet();
+    expect(screen.getByTestId('increase-fee-balance-unchecked-unknown').textContent).toBe(
+      'Balance: Unknown'
+    );
+    expect(screen.getByTestId('increase-fee-balance-unchecked-reason').textContent).toBe(
+      '1 coin could not be checked: cat21-ord answered HTTP 503'
+    );
+    expect(screen.queryByText(/Balance: \d/u)).toBeNull();
+    fireEvent.click(screen.getByTestId('increase-fee-balance-unchecked-retry'));
+    expect(retryBtcReads).toHaveBeenCalledTimes(1);
+  });
 });

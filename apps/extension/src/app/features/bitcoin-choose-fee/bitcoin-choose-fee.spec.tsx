@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import * as RadixTooltip from '@radix-ui/react-tooltip';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { isBefore } from '@tests/unit/document-order';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -53,16 +53,27 @@ vi.mock('@app/components/bitcoin-custom-fee/hooks/use-bitcoin-custom-fee', () =>
 // The plain send's coins (`usePlainSendCoins`), mocked as the screen's
 // collaborator: settled, nothing kept out, one spendable coin of 12 000 sats,
 // less than the 12 345-sat balance (which counts coins a send keeps out).
+const settledCoins = {
+  status: 'ready',
+  contentCheck: 'checked',
+  spendable: [{ txid: 'aa', vout: 0, value: 12_000 }],
+  keptOut: { assets: [], unknown: [], scanning: [] },
+  unchecked: [],
+  retryScans: () => undefined,
+  isRetrying: false,
+  refetchCoins: () => Promise.resolve(),
+};
+const sendCoins = vi.hoisted(() => {
+  const stub: { current: object | null } = { current: null };
+  return stub;
+});
 vi.mock('@app/features/plain-send-coins/use-plain-send-coins', () => ({
-  usePlainSendCoins: () => ({
-    status: 'ready',
-    contentCheck: 'checked',
-    spendable: [{ txid: 'aa', vout: 0, value: 12_000 }],
-    keptOut: { assets: [], unknown: [], scanning: [] },
-    retryScans: () => undefined,
-    isRetrying: false,
-    refetchCoins: () => Promise.resolve(),
-  }),
+  usePlainSendCoins: () => sendCoins.current ?? settledCoins,
+}));
+// "Try again" reads the balances and coins again; the query client is the boundary.
+const retryBtcReads = vi.hoisted(() => vi.fn());
+vi.mock('@app/query/common/account-balance/use-retry-btc-reads', () => ({
+  useRetryBtcReads: () => ({ isRetrying: false, retry: retryBtcReads }),
 }));
 // The kept-out line is the screen's collaborator; a stand-in with its testid
 // shows where the screen places it.
@@ -89,7 +100,7 @@ const knownBalance = {
   isFetching: false,
   error: null,
   refetch: () => Promise.resolve(),
-  data: createBtcBalance(createMoney(12_345, 'BTC')),
+  data: { btc: createBtcBalance(createMoney(12_345, 'BTC')), unchecked: [] },
 };
 const knownCoins = {
   isLoading: false,
@@ -156,5 +167,30 @@ describe('BitcoinChooseFee', () => {
 });
 
 describe('BitcoinChooseFee: Available balance while a coin is unchecked', () => {
-  it.todo('reads "Unknown" with the reason and Try again, no number');
+  it('reads "Unknown" with the reason and Try again, no number', () => {
+    query.current = knownBalance;
+    coinQuery.current = knownCoins;
+    const held = {
+      txid: 'cc',
+      vout: 0,
+      value: 1_234_567,
+      address: 'bc1q',
+      path: '',
+      keyOrigin: '',
+    };
+    sendCoins.current = {
+      ...settledCoins,
+      unchecked: [{ coin: held, cause: 'cat21-ord answered HTTP 503' }],
+    };
+    renderChooseFee();
+    sendCoins.current = null;
+    expect(screen.getByTestId('plain-send-available-unchecked-reason').textContent).toBe(
+      '1 coin could not be checked: cat21-ord answered HTTP 503'
+    );
+    expect(screen.getByText('Unknown')).toBeTruthy();
+    // The spendable coins' total (12 000 sats) is not shown in its place.
+    expect(screen.queryByText('0.00012 BTC')).toBeNull();
+    fireEvent.click(screen.getByTestId('plain-send-available-unchecked-retry'));
+    expect(retryBtcReads).toHaveBeenCalledTimes(1);
+  });
 });

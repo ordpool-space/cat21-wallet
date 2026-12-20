@@ -104,23 +104,30 @@ export function planPlainSendCoins({
   scanOf,
 }: PlanPlainSendCoinsArgs): PlainSendCoins {
   const keptOut: KeptOutCoins = { assets: [], unknown: [], scanning: [] };
-  if (coinSet === 'known') {
-    for (const { utxo, cause } of unchecked) {
-      if (isTaprootAddress(utxo.address)) continue;
-      keptOut.unknown.push({ coin: utxo, reason: cause, pick: { bucket: 'failed' } });
-    }
-  }
   if (coinSet !== 'known') {
     return {
       status: coinSet === 'loading' ? 'checking' : 'coins-unknown',
       contentCheck,
       spendable: [],
       keptOut,
+      unchecked: [],
     };
+  }
+  const uncheckedPayment = unchecked
+    .filter(({ utxo }) => !isTaprootAddress(utxo.address))
+    .map(({ utxo, cause }) => ({ coin: utxo, cause }));
+  for (const { coin, cause } of uncheckedPayment) {
+    keptOut.unknown.push({ coin, reason: cause, pick: { bucket: 'failed' } });
   }
   const paymentCoins = coins.filter(coin => !isTaprootAddress(coin.address));
   if (contentCheck === 'not-checkable') {
-    return { status: 'ready', contentCheck, spendable: paymentCoins, keptOut };
+    return {
+      status: 'ready',
+      contentCheck,
+      spendable: paymentCoins,
+      keptOut,
+      unchecked: uncheckedPayment,
+    };
   }
   const spendable: OwnedUtxo[] = [];
   for (const coin of paymentCoins) {
@@ -137,6 +144,7 @@ export function planPlainSendCoins({
     contentCheck,
     spendable,
     keptOut,
+    unchecked: uncheckedPayment,
   };
 }
 

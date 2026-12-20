@@ -14,6 +14,10 @@ import { formatCurrency } from '@app/common/currency-formatter';
 import { useLocationStateWithCache } from '@app/common/hooks/use-location-state';
 // HACK -- Cat21: the notice while the coins the dialog reads are unread.
 import { BtcBalanceNotKnown } from '@app/components/balance/btc-balance-not-known';
+import {
+  UncheckedCoinsLine,
+  uncheckedAmountText,
+} from '@app/components/balance/unchecked-coins-line';
 import { BitcoinCustomFeeInput } from '@app/components/bitcoin-custom-fee/bitcoin-custom-fee-input';
 import { BitcoinTransactionItem } from '@app/components/bitcoin-transaction-item/bitcoin-transaction-item';
 /* HACK -- Cat21: the three-state balance, shown as unknown when unread. Upstream:
@@ -37,6 +41,9 @@ import { useBtcIncreaseFee } from './hooks/use-btc-increase-fee';
 
 /* HACK -- Cat21: the first of two coin sets that is not known, or null once
    both are. */
+/* HACK -- Cat21: the data-testid prefix of the balance line's unchecked state. */
+const increaseFeeBalanceUncheckedPrefix = 'increase-fee-balance-unchecked';
+
 function firstNotKnown(first: CoinSetState, second: CoinSetState) {
   if (first.state !== 'known') return first;
   if (second.state !== 'known') return second;
@@ -171,7 +178,21 @@ export function IncreaseBtcFeeSheet() {
                       {/* HACK -- Cat21: no line while the balance loads. Upstream:
                       {balance && <Caption>Balance: {btcBalance}</Caption>}
                       */}
-                      {balance.state !== 'loading' && <Caption>{balanceLine}</Caption>}
+                      {/* HACK -- Cat21: while a coin is unchecked the balance is not
+                          known: "Unknown", why, and "Try again". */}
+                      {balance.state === 'known' && balance.unchecked.length > 0 ? (
+                        <Stack gap="space.01">
+                          <Caption data-testid={`${increaseFeeBalanceUncheckedPrefix}-unknown`}>
+                            Balance: {uncheckedAmountText}
+                          </Caption>
+                          <UncheckedCoinsLine
+                            unchecked={balance.unchecked}
+                            testIdPrefix={increaseFeeBalanceUncheckedPrefix}
+                          />
+                        </Stack>
+                      ) : (
+                        balance.state !== 'loading' && <Caption>{balanceLine}</Caption>
+                      )}
                     </Stack>
                   </Stack>
                 </Suspense>

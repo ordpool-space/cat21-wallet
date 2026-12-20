@@ -10,6 +10,7 @@ export enum SendCryptoAssetSelectors {
   TaprootUtxoWarningCoinsUnknown = 'taproot-utxo-warning-coins-unknown',
   // HACK -- Cat21: the plain send's kept-out line and its CTA hold.
   PlainSendKeptOut = 'plain-send-kept-out',
+  PlainSendKeptOutCause = 'plain-send-kept-out-cause',
   PlainSendKeptOutAsset = 'plain-send-kept-out-asset',
   PlainSendKeptOutHeading = 'plain-send-kept-out-heading',
   PlainSendKeptOutRetry = 'plain-send-kept-out-retry',

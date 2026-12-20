@@ -64,6 +64,7 @@ vi.mock('@app/features/plain-send-coins/use-plain-send-coins', () => ({
     contentCheck: 'checked',
     spendable: [],
     keptOut: { assets: [], unknown: [], scanning: [] },
+    unchecked: [],
     retryScans: () => undefined,
     isRetrying: false,
     refetchCoins: () => Promise.resolve(),
@@ -104,7 +105,7 @@ const knownBalance = {
   isFetching: false,
   error: null,
   refetch: () => Promise.resolve(),
-  data: createBtcBalance(createMoney(12_345, 'BTC')),
+  data: { btc: createBtcBalance(createMoney(12_345, 'BTC')), unchecked: [] },
 };
 const knownCoins = {
   isLoading: false,
@@ -189,8 +190,4 @@ describe('RpcSendTransferContainer', () => {
     fireEvent.click(screen.getByTestId(SendCryptoAssetSelectors.BtcBalanceReject));
     expect(closeWindow).toHaveBeenCalledTimes(1);
   });
-});
-
-describe('RpcSendTransfer: an unchecked coin', () => {
-  it.todo('the signing account card reads "Unknown" with the reason, no number');
 });

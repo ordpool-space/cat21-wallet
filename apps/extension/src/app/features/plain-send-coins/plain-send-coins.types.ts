@@ -68,12 +68,19 @@ export type ContentCheck = 'checked' | 'not-checkable';
  *   payment coin, unchecked.
  * - `status`: `checking` while the coin set loads or a coin scans,
  *   `coins-unknown` when the coin set could not be read, else `ready`.
+ * - `unchecked`: the payment coins the cat probe could not check.
  */
 export interface PlainSendCoins {
   status: 'ready' | 'checking' | 'coins-unknown';
   contentCheck: ContentCheck;
   spendable: OwnedUtxo[];
   keptOut: KeptOutCoins;
+  /**
+   * The payment coins the cat probe could not check, with its cause; also
+   * kept out as unknown content. While there are any, what the send can pay
+   * from is not known, and the screens show "Unknown" in its place.
+   */
+  unchecked: { coin: OwnedUtxo; cause: string }[];
 }
 
 /** What one signPsbt input the wallet signs carries, for the dialog's line. */

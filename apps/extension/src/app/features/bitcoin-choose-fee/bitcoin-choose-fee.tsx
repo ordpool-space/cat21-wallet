@@ -6,7 +6,7 @@ import type { BtcFeeType, Money } from '@leather.io/models';
 
 import type { TransferRecipient } from '@shared/models/form.model';
 
-/* HACK -- Cat21: the available amount comes from `plainSendAvailableText`. Upstream:
+/* HACK -- Cat21: the available amount comes from `PlainSendAvailableBalance`. Upstream:
 import { formatCurrency } from '@app/common/currency-formatter';
 */
 /* HACK -- Cat21: the three-state balance; the fee choice waits for a known one. Upstream:
@@ -16,13 +16,16 @@ import { BtcBalanceNotKnown } from '@app/components/balance/btc-balance-not-know
 import { BitcoinCustomFee } from '@app/components/bitcoin-custom-fee/bitcoin-custom-fee';
 import { MAX_FEE_RATE_MULTIPLIER } from '@app/components/bitcoin-custom-fee/hooks/use-bitcoin-custom-fee';
 import { OnChooseFeeArgs } from '@app/components/bitcoin-fees-list/bitcoin-fees-list';
+/* HACK -- Cat21: the available line is `PlainSendAvailableBalance`. Upstream:
 import { AvailableBalance, Card } from '@app/components/layout';
+*/
+import { Card } from '@app/components/layout';
 import { LoadingSpinner } from '@app/components/loading-spinner';
 // HACK -- Cat21: the plain send's coins, and what it keeps out.
 import {
+  PlainSendAvailableBalance,
   PlainSendCoinsNotice,
   PlainSendHeld,
-  plainSendAvailableText,
 } from '@app/features/plain-send-coins/plain-send-coins-notice';
 import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
 import { useCurrentBtcBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
@@ -104,13 +107,13 @@ export function BitcoinChooseFee({
       border="unset"
       footer={
         <Box mt="space.05" width="100%">
-          {/* HACK -- Cat21: the spendable coins' total. Upstream:
+          {/* HACK -- Cat21: the spendable coins' total, or "Unknown" while a coin is unchecked. Upstream:
           <AvailableBalance
             balance={formatCurrency(balance.availableBalance)}
             isPrivate={isPrivate}
           />
           */}
-          <AvailableBalance balance={plainSendAvailableText(sendCoins)} isPrivate={isPrivate} />
+          <PlainSendAvailableBalance coins={sendCoins} isPrivate={isPrivate} />
         </Box>
       }
       {...rest}

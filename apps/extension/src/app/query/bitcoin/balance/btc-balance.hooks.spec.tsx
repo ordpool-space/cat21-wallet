@@ -2,7 +2,8 @@
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { BtcBalance } from '@leather.io/models';
+import type { OwnedUtxo } from '@leather.io/models';
+import type { BtcAccountBalanceWithoutQuote } from '@leather.io/services';
 import { createBtcBalance, createMoney } from '@leather.io/utils';
 
 import { useCurrentBtcBalance } from './btc-balance.hooks';
@@ -12,7 +13,7 @@ import { useCurrentBtcBalance } from './btc-balance.hooks';
    its boundary with the fields `toFetchState` reads. */
 
 interface BalanceQueryStub {
-  data?: BtcBalance;
+  data?: BtcAccountBalanceWithoutQuote;
   isLoading: boolean;
   isError: boolean;
   isFetching: boolean;
@@ -96,10 +97,10 @@ describe('useCurrentBtcBalance', () => {
       ...query.current,
       isError: true,
       error: new Error('utxos: HTTP 503'),
-      data: btc,
+      data: { btc, unchecked: [] },
     };
     const { result } = renderHook(() => useCurrentBtcBalance());
-    expect(result.current).toEqual({ state: 'known', btc });
+    expect(result.current).toEqual({ state: 'known', btc, unchecked: [] });
   });
 
   it('is unknown when the read ended with no balance and no error', () => {
@@ -117,12 +118,27 @@ describe('useCurrentBtcBalance', () => {
   // balance methods share (btc-balances.service.spec.ts) is the only sum.
   it('is known with the amounts the read returned, unchanged', () => {
     const btc = createBtcBalance(createMoney(12_345, 'BTC'));
-    query.current = { ...query.current, data: btc };
+    query.current = { ...query.current, data: { btc, unchecked: [] } };
     const { result } = renderHook(() => useCurrentBtcBalance());
-    expect(result.current).toEqual({ state: 'known', btc });
+    expect(result.current).toEqual({ state: 'known', btc, unchecked: [] });
   });
 });
 
 describe('useCurrentBtcBalance: unchecked coins', () => {
-  it.todo('a known balance carries the unchecked coins of the read');
+  it('a known balance carries the unchecked coins of the read', () => {
+    const btc = createBtcBalance(createMoney(12_345, 'BTC'));
+    const coin: OwnedUtxo = {
+      txid: 'd'.repeat(64),
+      vout: 0,
+      value: 8_000,
+      height: 840_000,
+      address: 'bc1qtest',
+      path: "m/84'/0'/0'/0/0",
+      keyOrigin: '00000000/84h/0h/0h/0/0',
+    };
+    const unchecked = [{ utxo: coin, cause: 'cat21-ord answered HTTP 503' }];
+    query.current = { ...query.current, data: { btc, unchecked } };
+    const { result } = renderHook(() => useCurrentBtcBalance());
+    expect(result.current).toEqual({ state: 'known', btc, unchecked });
+  });
 });

@@ -83,6 +83,8 @@ export function RpcSendTransfer() {
             availableBalance={availableBalance}
             fiatBalance={convertToFiatAmount(availableBalance)}
             isLoadingBalance={isLoadingBalance}
+            // HACK -- Cat21: the payment coins the cat probe could not check.
+            unchecked={sendCoins.unchecked}
           />
           <TransactionRecipientsLayout
             title="Bitcoin"

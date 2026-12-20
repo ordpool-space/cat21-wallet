@@ -273,6 +273,7 @@ describe('keptOutView', () => {
           unknown: [],
           scanning: [],
         },
+        unchecked: [],
       },
       linkFor
     );
@@ -300,6 +301,7 @@ describe('keptOutView', () => {
           unknown: [],
           scanning: [],
         },
+        unchecked: [],
       },
       linkFor
     );
@@ -346,6 +348,7 @@ describe('keptOutView', () => {
           contentCheck: 'checked',
           spendable: [cleanPayment],
           keptOut: { assets: [], unknown: [], scanning: [] },
+          unchecked: [],
         },
         linkFor
       )
@@ -360,6 +363,7 @@ describe('keptOutView', () => {
           contentCheck: 'not-checkable',
           spendable: [cleanPayment],
           keptOut: { assets: [], unknown: [], scanning: [] },
+          unchecked: [],
         },
         linkFor
       )
@@ -418,6 +422,7 @@ describe('planPlainSendCoins: coins the cat probe could not check', () => {
       expect(plan.keptOut.unknown).toEqual([
         { coin: held, reason: cause, pick: { bucket: 'failed' } },
       ]);
+      expect(plan.unchecked).toEqual([{ coin: held, cause }]);
       expect(plan.status).toBe('ready');
     }
   });
@@ -445,5 +450,6 @@ describe('planPlainSendCoins: coins the cat probe could not check', () => {
       scanOf: scans(new Map()),
     });
     expect(plan.keptOut.unknown).toEqual([]);
+    expect(plan.unchecked).toEqual([]);
   });
 });
