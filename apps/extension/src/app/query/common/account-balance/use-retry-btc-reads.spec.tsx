@@ -64,3 +64,8 @@ describe('useRetryBtcReads', () => {
     expect(again).toEqual(keyHeads.slice(0, 5));
   });
 });
+
+describe('useRetryBtcReads: busy', () => {
+  it.todo('is not busy while a balance reads in the background');
+  it.todo('is busy from Try again until its reads settle');
+});
