@@ -2,8 +2,10 @@
 import type { ReactNode } from 'react';
 
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+
+import { accountUtxosQueryKeyHead } from '@app/query/bitcoin/utxos/utxos.query-key';
 
 import { useRetryBtcReads } from './use-retry-btc-reads';
 
@@ -12,8 +14,10 @@ import { useRetryBtcReads } from './use-retry-btc-reads';
    the key heads the wallet's queries use, and nothing else. Real queries in a
    real query client; each counts its reads. */
 
+// The coin query's head comes from the query itself, so a renamed key keeps
+// Try again in step; the balance heads are the queries package's prefixes.
 const keyHeads = [
-  'utxos-service-get-account-utxos',
+  accountUtxosQueryKeyHead,
   'btc-balances-service--get-btc-account-balance',
   'btc-balances-service--get-btc-account-balance-without-quote',
   'account-balances-service--get-available-balance',
@@ -49,12 +53,8 @@ describe('useRetryBtcReads', () => {
       },
       { wrapper }
     );
-    await act(async () => {
-      await client.refetchQueries({ predicate: () => false });
-    });
-    await act(async () => {
-      await Promise.resolve();
-    });
+    // Every query has read once before Try again.
+    await waitFor(() => expect(reads.size).toBe(keyHeads.length));
     const before = new Map(reads);
     await act(async () => {
       result.current.retry();

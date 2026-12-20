@@ -69,6 +69,9 @@ export function SigningAccountCard({
     </SkeletonLoader>
   );
 
+  /* HACK -- Cat21: no amount line while a coin is unchecked. Upstream:
+  const captionRight = (
+  */
   const captionRight = isUnchecked ? null : (
     <SkeletonLoader isLoading={isLoadingBalance} width="48px">
       {/* HACK -- Cat21: no fiat line when no price is known. Upstream:

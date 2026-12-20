@@ -1,11 +1,13 @@
 import { type Query, useIsFetching, useQueryClient } from '@tanstack/react-query';
 
+import { accountUtxosQueryKeyHead } from '@app/query/bitcoin/utxos/utxos.query-key';
+
 /* HACK -- Cat21: "Try again" for a BTC amount that is not known because a
    coin could not be checked. */
 
 /** The heads of the query keys that read the account's coins or a BTC balance from them. */
 const coinReadKeyHeads = [
-  'utxos-service-get-account-utxos',
+  accountUtxosQueryKeyHead,
   'btc-balances-service--',
   'account-balances-service--',
 ];
