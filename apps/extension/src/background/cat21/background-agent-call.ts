@@ -114,6 +114,11 @@ export interface AgentCallWires {
   contentPorts(
     network: BitcoinNetworkModes
   ): Pick<Cat21RpcDeps, 'classifyOutpoint' | 'catUtxoContent'>;
+  /** The content scan of a coin at another address of the account, its answers kept (`keepScans`). */
+  scanOtherCoin(
+    network: BitcoinNetworkModes,
+    outpoint: string
+  ): ReturnType<Cat21RpcDeps['classifyOutpoint']>;
   /** The network's fee rates (`fetchBitcoinFeeRates`). */
   feeRates(): Promise<{ standard: { rate: number } }>;
   /** The broadcast to the network's bitcoin API, the call's coins held in `coins` first. */
@@ -251,7 +256,7 @@ export async function runAutonomousCat21Call(
         coins: funding?.otherAddressCoins ?? [],
         paymentAddress: account.paymentAddress,
         contentCheck: contentIndexEndpoints(account.network) ? 'checked' : 'not-checkable',
-        classify: contentPorts.classifyOutpoint,
+        classify: outpoint => wires.scanOtherCoin(account.network, outpoint),
         feeRates: wires.feeRates,
       }),
     ...contentPorts,

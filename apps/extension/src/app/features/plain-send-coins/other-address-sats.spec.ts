@@ -131,6 +131,37 @@ describe('the facts for a refusal', () => {
     expect(classify.mock.calls).toEqual([[coinOutpoint(BIG)], [coinOutpoint(OTHER)]]);
   });
 
+  it('scans at most 4 coins at once and every coin', async () => {
+    const coins = Array.from({ length: 10 }, (_, i) => coin(`b${i}`, 10_000));
+    let running = 0;
+    let most = 0;
+    const classify = vi.fn(async (): Promise<'clean'> => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise(resolve => setTimeout(resolve, 1));
+      running -= 1;
+      return 'clean';
+    });
+    expect(await read({ coins, classify })).toMatchObject({ sats: 100_000 });
+    expect(classify).toHaveBeenCalledTimes(10);
+    expect(most).toBe(4);
+  });
+
+  it('starts no scan once the 10 seconds are over', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    const coins = Array.from({ length: 10 }, (_, i) => coin(`b${i}`, 10_000));
+    const classify = vi.fn(
+      () => new Promise<'clean'>(resolve => setTimeout(() => resolve('clean'), 6_000))
+    );
+    const answer = read({ coins, classify });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await answer).toBeNull();
+    // 4 at the start, 4 after 6 s; the last 2 would have started after 12 s.
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(classify).toHaveBeenCalledTimes(8);
+  });
+
   it('scans nothing on a network without indexes', async () => {
     const classify = vi.fn(() => Promise.reject(new Error('no index')));
     expect(await read({ contentCheck: 'not-checkable', classify })).toMatchObject({

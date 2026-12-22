@@ -13,6 +13,9 @@ import type { OwnedUtxo } from '@leather.io/models';
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
 import { RouteUrls } from '@shared/route-urls';
 
+import { contentIndexEndpoints } from '@app/features/plain-send-coins/content-index-endpoints';
+import { coinContentQueryKey } from '@app/features/plain-send-coins/use-plain-send-coins';
+
 import { Cat21ConfirmDialogRoute } from './cat21-confirm-route';
 
 /**
@@ -144,9 +147,8 @@ vi.mock('@app/features/cat21-confirmation/cat21-funding-notice', async importOri
   useRuneEtchingTxids: () => ({}),
 }));
 vi.mock('@app/query/bitcoin/fees/bitcoin-fee-rates.hooks', () => ({
-  useBitcoinFeeRates: ({ enabled }: { enabled: boolean }) => ({
-    data: enabled ? { standard: { rate: 1 } } : undefined,
-  }),
+  // Known already, as the page's cache keeps them, whether they are asked for or not.
+  useBitcoinFeeRates: () => ({ data: { standard: { rate: 1 } } }),
 }));
 vi.mock('@app/features/plain-send-coins/classify-coin', () => ({
   classifyOutpointAt: (outpoint: string) => mocks.scan(outpoint),
@@ -454,11 +456,11 @@ describe('sats at other addresses of the account', () => {
   }
   const ELSEWHERE = 'bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g';
 
-  async function openDialog(coins: OwnedUtxo[]) {
+  async function openDialog(coins: OwnedUtxo[], client?: QueryClient) {
     policy();
     mocks.mode = 'manual';
     mocks.coins = coins;
-    renderRoute();
+    renderRoute(client);
     await everythingButTheLedgerIn();
   }
 
@@ -513,6 +515,38 @@ describe('sats at other addresses of the account', () => {
     expect(document.querySelector('[data-testid="cat21-other-address-funds"]')).toBeNull();
     answers[0]('clean');
     expect((await lineIn())?.textContent).toMatch(/^Up to 60\u00a0000\u00a0sats sit/u);
+  });
+
+  it('scans no coin elsewhere while the payment address covers the action', async () => {
+    await openDialog([coin('a1', 40_000, ELSEWHERE), coin('a3', 90_000, PAYMENT)]);
+    await waitFor(() => {
+      const approve = document.querySelector('[data-testid="cat21-confirmation-approve"]');
+      expect(approve?.hasAttribute('disabled')).toBe(false);
+    });
+    expect(new Set(mocks.scan.mock.calls.flat())).toEqual(new Set([`${'a3'.repeat(32)}:0`]));
+    expect(document.querySelector('[data-testid="cat21-other-address-funds"]')).toBeNull();
+  });
+
+  it('says nothing of a coin scanned before, by the send form, while the price is covered', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const key = coinContentQueryKey(contentIndexEndpoints('mainnet'), `${'a1'.repeat(32)}:0`);
+    client.setQueryData(key, 'clean');
+    await openDialog([coin('a1', 40_000, ELSEWHERE), coin('a3', 90_000, PAYMENT)], client);
+    await waitFor(() => {
+      const approve = document.querySelector('[data-testid="cat21-confirmation-approve"]');
+      expect(approve?.hasAttribute('disabled')).toBe(false);
+    });
+    expect(document.querySelector('[data-testid="cat21-other-address-funds"]')).toBeNull();
+  });
+
+  it('names them when the coin at the payment address may not pay', async () => {
+    mocks.scan.mockImplementation(outpoint =>
+      outpoint.startsWith('a3')
+        ? Promise.reject(new Error('ord: HTTP 503'))
+        : Promise.resolve('clean')
+    );
+    await openDialog([coin('a1', 40_000, ELSEWHERE), coin('a3', 90_000, PAYMENT)]);
+    expect((await lineIn())?.textContent).toMatch(/^Up to 40\u00a0000\u00a0sats sit/u);
   });
 
   it('scans no coin before the price is in', async () => {

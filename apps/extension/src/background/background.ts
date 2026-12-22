@@ -8,6 +8,7 @@ import '@shared/install-stacks-switch-off';
 
 import type { AgentPolicy } from 'ordpool-sdk/core';
 
+import type { BitcoinNetworkModes } from '@leather.io/models';
 import { bitcoinClient } from '@leather.io/query';
 import type { RpcRequests } from '@leather.io/rpc';
 import {
@@ -53,6 +54,7 @@ import { isOwnExtensionPageSender } from './cat21/cat21-result-bus';
 import { decodeWalletProbeState } from './cat21/decode-wallet-probe-state';
 import { initBackgroundServices } from './cat21/init-background-services';
 import { installCat21NmhAgent } from './cat21/install-cat21-nmh-agent';
+import { keepScans } from './cat21/kept-scans';
 import { makeReadOnlyProbeWires } from './cat21/make-read-only-probe-wires';
 import { answerCat21SpendPort } from './cat21/manual-spend-booking';
 import { readIsUnspent } from './cat21/outspend-read';
@@ -260,6 +262,12 @@ function isSenderLike(value: unknown): value is { id?: string; url?: string } {
  */
 const CAT21_ORD_READ_TIMEOUT_MS = 10_000;
 
+// HACK -- Cat21: one scan per coin at another address, whatever number of calls
+// ask for it; the refusals that name those coins are the only ones to.
+const scanOtherCoin = keepScans((network: BitcoinNetworkModes, outpoint: string) =>
+  ordContentPorts(network).classifyOutpoint(outpoint)
+);
+
 function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
   return runAutonomousCat21Call(request, {
     isUnlocked: () => keyAccess.isUnlocked(),
@@ -271,6 +279,7 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
     fetchCat: catId => fetchCatById(getCat21OrdApiClient(), catId, { skipCache: true }),
     readFunding: readCatFunding,
     contentPorts: ordContentPorts,
+    scanOtherCoin,
     feeRates: () => getOrdpoolFeeRatesClient().fetchBitcoinFeeRates(),
     broadcaster: (network, coins) =>
       tellingSpends(

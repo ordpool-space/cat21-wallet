@@ -148,6 +148,7 @@ async function harness(
     fetchCat: vi.fn(() => Promise.resolve(opts.cat ?? CAT)),
     readFunding: vi.fn(() => Promise.resolve(FUNDING_READ)),
     feeRates: () => Promise.resolve({ standard: { rate: 1 } }),
+    scanOtherCoin: () => Promise.resolve('clean'),
     contentPorts: () => ({
       classifyOutpoint: () => Promise.resolve('clean' as const),
       catUtxoContent: {

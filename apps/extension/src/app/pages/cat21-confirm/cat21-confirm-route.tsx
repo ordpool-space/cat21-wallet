@@ -282,11 +282,12 @@ function Cat21ConfirmRoute() {
     fundingUtxos.readFailed
   );
   // Sats at other addresses cannot pay a mint, a transfer or a bid. Their
-  // coins are scanned once the price is in.
+  // coins are scanned once the price is in and the payment address does not
+  // cover it: only then would a person need them.
   const elsewhere = useOtherAddressFunds({
     coins: fundingUtxos.otherAddressCoins,
     paymentAddress: deps.getAccountContext().paymentAddress,
-    enabled: fundingState.status !== 'not-applicable' && fundingState.status !== 'loading',
+    enabled: fundingState.status === 'insufficient' || fundingState.status === 'expert-required',
   });
   // What sits on the cat UTXO a transfer, ask, buy or accept moves, under
   // the rule its execute applies (a bid against the names it carries): every

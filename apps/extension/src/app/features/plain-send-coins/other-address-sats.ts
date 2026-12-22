@@ -4,6 +4,7 @@ import { createMoney } from '@leather.io/utils';
 
 import { type OtherAddressFunds, otherAddressFunds } from '@shared/cat21/other-address-funds';
 import { logger } from '@shared/logger';
+import { mapLimited } from '@shared/utils/map-limited';
 
 import { calculateMaxBitcoinSpend } from '@app/common/transactions/bitcoin/fees/calculate-max-bitcoin-spend';
 
@@ -15,6 +16,9 @@ const leastSendSats = 546;
 
 /** How long a refusal waits for the scans and the fee rate. */
 const READ_WAIT_MS = 10_000;
+
+/** How many coins a refusal scans at once. */
+const MAX_PARALLEL_SCANS = 4;
 
 interface SendableSatsArgs {
   /** The free coins at other addresses of the account. */
@@ -61,9 +65,14 @@ interface ReadOtherAddressFundsArgs
   feeRates(): Promise<{ standard: { rate: number } }>;
 }
 
-async function readSendableSats(args: ReadOtherAddressFundsArgs): Promise<number> {
+async function readSendableSats(
+  args: ReadOtherAddressFundsArgs,
+  signal: AbortSignal
+): Promise<number> {
   const { coins, contentCheck, classify, feeRates } = args;
   async function scan(coin: OwnedUtxo): Promise<[string, CoinScan]> {
+    // Ends the whole read: no scan starts for an answer nobody waits for.
+    signal.throwIfAborted();
     const outpoint = coinOutpoint(coin);
     try {
       return [outpoint, { state: 'scanned', classification: await classify(outpoint) }];
@@ -73,7 +82,7 @@ async function readSendableSats(args: ReadOtherAddressFundsArgs): Promise<number
   }
   const [rates, scans] = await Promise.all([
     feeRates(),
-    contentCheck === 'checked' ? Promise.all(coins.map(scan)) : [],
+    contentCheck === 'checked' ? mapLimited(coins, MAX_PARALLEL_SCANS, scan) : [],
   ]);
   const scanned = new Map(scans);
   const sats = sendableSats({
@@ -86,25 +95,27 @@ async function readSendableSats(args: ReadOtherAddressFundsArgs): Promise<number
 }
 
 /**
- * The facts for a refusal, read when it is made: a scan per coin and the fee
- * rate, nothing without such coins. Null when none could be sent, and when it
+ * The facts for a refusal, read when it is made: a scan per coin, a few at a
+ * time, and the fee rate, nothing without such coins. Null when none could be sent, and when it
  * is not known in time: the refusal then goes out without them.
  */
 export async function readOtherAddressFunds(
   args: ReadOtherAddressFundsArgs
 ): Promise<OtherAddressFunds | null> {
   if (args.coins.length === 0) return null;
+  const reading = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => reject(new Error('no answer in time')), READ_WAIT_MS);
   });
   try {
-    const sats = await Promise.race([readSendableSats(args), late]);
+    const sats = await Promise.race([readSendableSats(args, reading.signal), late]);
     return otherAddressFunds(sats, args.paymentAddress);
   } catch (err) {
     logger.error('The sats at other addresses could not be read', err);
     return null;
   } finally {
     clearTimeout(timer);
+    reading.abort();
   }
 }

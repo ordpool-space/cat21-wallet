@@ -73,6 +73,7 @@ import { postBidWithSession } from './cat21-deps-io';
 import { type Cat21RpcDeps, Cat21RpcService } from './cat21-rpc.service';
 import { namingWhatStaysBooked } from './daily-limit-booking';
 import { initBackgroundServices } from './init-background-services';
+import { keepScans } from './kept-scans';
 import { answerCat21SpendPort } from './manual-spend-booking';
 import { createSpendLedger } from './spend-ledger';
 import type { Cat21Intent, Cat21RpcResult } from './types';
@@ -357,7 +358,8 @@ function startWorker({ ledger = ledgerInMemory(), area = sessionArea() } = {}) {
     now: () => 0,
     isUnspent: () => Promise.reject(new Error('no outspend read here')),
   });
-  return { ledger, area, coins };
+  const scanOtherCoin = keepScans((_network: string, outpoint) => classify(outpoint));
+  return { ledger, area, coins, scanOtherCoin };
 }
 type Worker = ReturnType<typeof startWorker>;
 
@@ -369,7 +371,7 @@ async function agentCall(
   action: Action | 'accept_bid',
   intent: Cat21Intent,
   cat: Cat21OrdCat,
-  { ledger, coins }: Worker
+  { ledger, coins, scanOtherCoin }: Worker
 ): Promise<Cat21RpcResult> {
   const root = await stored();
   const keyAccess = keyAccessOn(areas(root));
@@ -402,6 +404,7 @@ async function agentCall(
         classifyOutpoint: classify,
         catUtxoContent: { inspectCatUtxo: outpoint => Promise.resolve(onlyTheCat(outpoint)) },
       }),
+      scanOtherCoin,
       feeRates: () => Promise.resolve(feeRatesOf(io.feeRate)),
       broadcaster: (_network, call) =>
         tellingSpends(
@@ -758,6 +761,30 @@ describe('a cat action with coins at other addresses of the account', () => {
     expect(result).toMatchObject({ ok: true });
     expect(spent).toEqual([`${PAYMENT_COIN.txid}:0`]);
   });
+
+  it.each(['popup', 'agent'] as const)(
+    '%s: a coin elsewhere is scanned once, a scan that failed again',
+    async path => {
+      const [own, failing] = [RECEIVE_1_COIN, await changeCoin()].map(c => `${c.txid}:${c.vout}`);
+      const coins = [RECEIVE_1_COIN, await changeCoin()];
+      const worker = startWorker();
+      io.content.set(failing, 'failed');
+      const deps = path === 'popup' ? await popupDeps('mint', worker) : null;
+      async function refusedSats() {
+        fakeEsplora(coins);
+        const result = deps
+          ? await new Cat21RpcService(deps).mint(ACTIONS.mint, 'popup')
+          : await runAgent('mint', worker);
+        return result.ok ? null : result.value.otherAddressFunds?.sats;
+      }
+      expect(await refusedSats()).toBe(40_000);
+      io.content.delete(failing);
+      expect(await refusedSats()).toBe(100_000);
+      expect(await refusedSats()).toBe(100_000);
+      expect(io.scanned.filter(outpoint => outpoint === own)).toHaveLength(1);
+      expect(io.scanned.filter(outpoint => outpoint === failing)).toHaveLength(2);
+    }
+  );
 
   it('scans coins elsewhere for a refusal only', async () => {
     await run('agent', 'mint', [RECEIVE_1_COIN, PAYMENT_COIN]);
