@@ -33,9 +33,7 @@ export const AccountListItem = memo(function AccountListItem({
   onClose,
   isBitcoinSend,
 }: AccountListItemProps) {
-  const { setFieldValue, values } = useFormikContext<
-    BitcoinSendFormValues | StacksSendFormValues
-  >();
+  const { setFieldValue } = useFormikContext<BitcoinSendFormValues | StacksSendFormValues>();
   const currentAccount = useSelector(selectCurrentAccount);
   const stacksAddress = stacksAccount?.address || '';
   const { data: name = '' } = useAccountDisplayName({
@@ -53,8 +51,12 @@ export const AccountListItem = memo(function AccountListItem({
     currentAccount.accountIndex === accountId.accountIndex;
 
   function onSelectAccount() {
+    /* HACK -- Cat21: the form decides which address is filled in, not its
+       symbol: the SIP-10 form takes that from the token. Upstream:
     const isBitcoin = values.symbol === 'BTC';
     void setFieldValue('recipient', isBitcoin ? bitcoinAddress : stacksAddress, false);
+    */
+    void setFieldValue('recipient', isBitcoinSend ? bitcoinAddress : stacksAddress, false);
     onClose();
   }
 

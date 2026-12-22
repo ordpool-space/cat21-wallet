@@ -12,25 +12,35 @@ import { AccountListItem } from './account-list-item';
    the form and the account hooks are mocked as the row's collaborators; the
    row layout prints the label it is given. */
 
+const setFieldValue = vi.hoisted(() => vi.fn());
+
 vi.mock('react-redux', () => ({
   useSelector: () => ({ fingerprint: 'f', accountIndex: 1 }),
 }));
 vi.mock('formik', () => ({
-  useFormikContext: () => ({ setFieldValue: vi.fn(), values: { symbol: 'BTC' } }),
+  useFormikContext: () => ({ setFieldValue, values: { symbol: 'BTC' } }),
 }));
 vi.mock('@app/common/hooks/account/use-account-names', () => ({
   useAccountDisplayName: () => ({ data: 'Account' }),
 }));
 vi.mock('@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks', () => ({
-  useNativeSegwitPayer: () => undefined,
+  useNativeSegwitPayer: () => () => ({ address: 'bc1q-account' }),
 }));
 vi.mock('@app/components/account/account-addresses', () => ({ AccountAddresses: () => null }));
 vi.mock('@app/ui/components/account/account-avatar/account-avatar-item', () => ({
   AccountAvatarItem: () => null,
 }));
 vi.mock('@app/components/account/account-list-item.layout', () => ({
-  AccountListItemLayout: ({ balanceLabel }: { balanceLabel: ReactNode }) => (
-    <div data-testid="row">{balanceLabel}</div>
+  AccountListItemLayout: ({
+    balanceLabel,
+    onSelectAccount,
+  }: {
+    balanceLabel: ReactNode;
+    onSelectAccount(): void;
+  }) => (
+    <button type="button" data-testid="row" onClick={onSelectAccount}>
+      {balanceLabel}
+    </button>
   ),
 }));
 vi.mock('@app/components/account-total-balance', () => ({
@@ -42,7 +52,10 @@ vi.mock('./active-account-send-balance', () => ({
   ActiveAccountSendBalance: () => <span>send form state</span>,
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setFieldValue.mockClear();
+});
 
 function renderRow(accountIndex: number, isBitcoinSend: boolean) {
   render(
@@ -53,7 +66,7 @@ function renderRow(accountIndex: number, isBitcoinSend: boolean) {
         fingerprint: 'f',
         accountIndex,
         index: accountIndex,
-        address: '',
+        address: 'SP-account',
         stxPublicKey: '',
         dataPublicKey: '',
       }}
@@ -78,5 +91,17 @@ describe('AccountListItem in the recipient list', () => {
   it('the active account keeps its total on a Stacks form, whatever the token is called', () => {
     renderRow(1, false);
     expect(screen.getByTestId('row').textContent).toBe('total 1');
+  });
+
+  it('picking an account fills in the address of the form that is open', () => {
+    renderRow(2, true);
+    screen.getByTestId('row').click();
+    expect(setFieldValue).toHaveBeenCalledWith('recipient', 'bc1q-account', false);
+  });
+
+  it('a token that calls itself "BTC" still gets a Stacks address', () => {
+    renderRow(2, false);
+    screen.getByTestId('row').click();
+    expect(setFieldValue).toHaveBeenCalledWith('recipient', 'SP-account', false);
   });
 });
