@@ -78,6 +78,7 @@ import {
 } from '@app/features/cat21-confirmation/cat21-mint-landing';
 import { Cat21OtherAddressFunds } from '@app/features/cat21-confirmation/cat21-other-address-funds';
 import { Cat21ProceedsLine } from '@app/features/cat21-confirmation/cat21-proceeds-line';
+import { contentReadEndedByLimit } from '@app/features/plain-send-coins/content-read-signal';
 import { useOtherAddressFunds } from '@app/features/plain-send-coins/use-other-address-funds';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
 import { useHasActiveInMemoryWalletSecretKey } from '@app/store/in-memory-key/in-memory-key.selectors';
@@ -405,7 +406,8 @@ function Cat21ConfirmRoute() {
     refetchInterval: ({ state }) =>
       coinReads === 'repeat' &&
       state.data?.unchecked != null &&
-      !consentGiven(state.data, assetConsents)
+      !consentGiven(state.data, assetConsents) &&
+      !contentReadEndedByLimit(state.data.outpoint)
         ? COINS_READ_AGAIN_MS
         : false,
     queryFn: () =>

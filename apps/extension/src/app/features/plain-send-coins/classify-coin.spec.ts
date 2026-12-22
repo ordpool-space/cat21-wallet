@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { classifyOutpointAt } from './classify-coin';
 import { contentIndexEndpoints } from './content-index-endpoints';
+import { contentReadEndedByLimit } from './content-read-signal';
 import { ordAnswers, palindromeSat } from './plain-send-coins.fixtures';
 
 /**
@@ -95,7 +96,7 @@ describe('a scan whose index does not answer', () => {
     vi.restoreAllMocks();
   });
 
-  it('ends with a rejection after two minutes, so the coin can be read again', async () => {
+  it('ends with a rejection after two minutes, and is known as ended by the limit', async () => {
     const controller = new AbortController();
     const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal);
     vi.stubGlobal('fetch', neverAnswers);
@@ -105,5 +106,6 @@ describe('a scan whose index does not answer', () => {
     expect(timeout).toHaveBeenCalledWith(120_000);
     controller.abort();
     await scan;
+    expect(contentReadEndedByLimit(outpoint)).toBe(true);
   });
 });

@@ -7,6 +7,7 @@ import {
   readCatUnit,
   readConfirmableCatUnit,
 } from '@app/features/cat21-confirmation/cat21-cat-unit.model';
+import { contentReadEndedByLimit } from '@app/features/plain-send-coins/content-read-signal';
 import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 
 import { catUnitOutpoint } from './cat-unit-outpoint';
@@ -18,7 +19,8 @@ import { COINS_READ_AGAIN_MS, type CoinReads } from './use-cat21-funding-preview
  * (`readCatUnit`): the assets that move with the cat, or the SDK's refusal.
  * A bid is checked under ord's offer rule against `tradeNames`
  * (`tradeNamesFor`), a transfer under the transfer rule. A coin that could not
- * be checked is read again until it is; a refusal for what is on it is final.
+ * be checked is read again until it is, except where our own time limit ended
+ * the read (`contentReadEndedByLimit`); a refusal for what is on it is final.
  */
 export function useCat21CatUnit(
   declared: DeclaredCat21Intent | null,
@@ -58,6 +60,7 @@ export function useCat21CatUnit(
     refetchOnWindowFocus: false,
     refetchInterval: ({ state }) =>
       reads === 'repeat' &&
+      !(outpoint != null && contentReadEndedByLimit(outpoint)) &&
       (state.status === 'error' || (state.data != null && catContentUnknown(state.data)))
         ? COINS_READ_AGAIN_MS
         : false,

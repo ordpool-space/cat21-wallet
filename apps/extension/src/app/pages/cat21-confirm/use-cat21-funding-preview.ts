@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -18,6 +18,7 @@ import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 import type { Cat21Intent } from '@background/cat21/types';
 
 import { fundingPreviewApplies, simulateFundingPreview } from './simulate-funding-preview';
+import { anyReadEndedByLimit, watchContentReads } from './watch-content-reads';
 
 /** How often the coins are read again while none can pay, as often as the balance is. */
 export const COINS_READ_AGAIN_MS = secondsInMs(30);
@@ -120,6 +121,8 @@ export function useCat21FundingPreview(
   const applies = fundingPreviewApplies(intent);
   // The coin set the shown plan was made for (`planStands`).
   const [planSetKey, setPlanSetKey] = useState(fundingSetKey);
+  // The coins whose content the last run read.
+  const readCoins = useRef(new Set<string>());
   const query = useQuery({
     // Key varies on the intent; deps' ports are stable memoised. The enabled
     // gate holds the query until funding and the cat have loaded.
@@ -138,13 +141,18 @@ export function useCat21FundingPreview(
     refetchOnReconnect: false,
     refetchInterval: ({ state }) =>
       reads === 'repeat' &&
+      // Such a read starts over and ends the same way (`readContentWithinLimit`).
+      !anyReadEndedByLimit(readCoins.current) &&
       newReadMayRelease(state.data, fundingReadFailed || state.status === 'error', consents)
         ? COINS_READ_AGAIN_MS
         : false,
-    queryFn: (): Promise<FundingPreviewState> =>
-      intent
-        ? simulateFundingPreview(intent, deps, selection)
-        : Promise.resolve({ status: 'not-applicable' }),
+    queryFn: (): Promise<FundingPreviewState> => {
+      if (!intent) return Promise.resolve({ status: 'not-applicable' });
+      const read = new Set<string>();
+      readCoins.current = read;
+      const watched = watchContentReads(deps, outpoint => read.add(outpoint));
+      return simulateFundingPreview(intent, watched, selection);
+    },
   });
 
   if (planSetKey !== fundingSetKey && !planStands(query.data)) {

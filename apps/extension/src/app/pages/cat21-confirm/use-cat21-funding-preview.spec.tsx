@@ -48,6 +48,7 @@ import {
   mintLandingOf,
 } from '@app/features/cat21-confirmation/cat21-mint-landing';
 import { classifyOutpointAt } from '@app/features/plain-send-coins/classify-coin';
+import { readContentWithinLimit } from '@app/features/plain-send-coins/content-read-signal';
 import {
   ordAnswers,
   palindromeSat,
@@ -938,6 +939,46 @@ describe('useCat21FundingPreview', () => {
     } finally {
       unmount();
       vi.useRealTimers();
+    }
+  });
+
+  it('a funding coin whose scan our own time limit ended is read again only when asked to', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
+    const classify = vi.fn((outpoint: string) =>
+      readContentWithinLimit<UtxoClassification>('scan', outpoint, () =>
+        Promise.reject(new Error('aborted'))
+      )
+    );
+    const funding = coin('c', 100_000);
+    const deps = previewDeps([funding], classify);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result, unmount } = renderHook(
+      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false, 'repeat', []),
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      }
+    );
+    try {
+      await waitFor(
+        () => expect(result.current).toMatchObject({ cause: 'unknown-content' }),
+        UNTIL_SIMULATED
+      );
+      const scans = classify.mock.calls.length;
+      await act(() => vi.advanceTimersByTimeAsync(90_000));
+      expect(classify).toHaveBeenCalledTimes(scans);
+      // "Check again".
+      timeout.mockRestore();
+      classify.mockResolvedValue('clean');
+      await act(() => client.resetQueries({ queryKey: ['cat21-funding-preview'] }));
+      await waitFor(() => expect(result.current.status).toBe('ready'), UNTIL_SIMULATED);
+    } finally {
+      unmount();
+      vi.useRealTimers();
+      timeout.mockRestore();
+      await readContentWithinLimit('scan', outpointOf(funding), () => Promise.resolve());
     }
   });
 

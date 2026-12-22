@@ -9,6 +9,7 @@ import {
   publishCat21Ask,
 } from '@app/common/cat21-orderbook/cat21-orderbook-client';
 import { Cat21AskPublishError } from '@app/common/cat21-orderbook/cat21-orderbook.types';
+import { contentReadEndedByLimit } from '@app/features/plain-send-coins/content-read-signal';
 import { ordAnswers } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 
 import { askPublisher, ordContentPorts, orderbookReads, postBidWithSession } from './cat21-deps-io';
@@ -381,7 +382,7 @@ describe('every POST of an ask or a bid is confirmed right before it leaves', ()
 });
 
 describe('ordContentPorts: a cat coin whose index does not answer', () => {
-  it('ends with a rejection after two minutes, so the coin can be read again', async () => {
+  it('ends with a rejection after two minutes, and is known as ended by the limit', async () => {
     const controller = new AbortController();
     const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal);
     vi.stubGlobal(
@@ -398,6 +399,7 @@ describe('ordContentPorts: a cat coin whose index does not answer', () => {
     expect(timeout).toHaveBeenCalledWith(120_000);
     controller.abort();
     await read;
+    expect(contentReadEndedByLimit(`${'7'.repeat(64)}:0`)).toBe(true);
     timeout.mockRestore();
   });
 });

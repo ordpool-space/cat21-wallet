@@ -22,7 +22,10 @@ export function useOtherAssetsOnCatCoins(
     queryKey: ['cat21-ord-other-assets-on-cat-coins', [...outpoints].sort()],
     enabled: enabled && outpoints.length > 0,
     staleTime: Infinity,
+    // Not read over by itself: a read our time limit ended would end so again.
     retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     queryFn: async () => {
       for (const outpoint of outpoints) {
         const assets = classificationAssets(await deps.classifyOutpoint(outpoint));

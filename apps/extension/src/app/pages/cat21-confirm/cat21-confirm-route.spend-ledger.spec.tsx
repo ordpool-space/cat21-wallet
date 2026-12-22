@@ -36,6 +36,7 @@ import { CAT21_SPEND_PORT, isCat21SpendRequest } from '@shared/cat21-spend-messa
 import { RouteUrls } from '@shared/route-urls';
 
 import { contentIndexEndpoints } from '@app/features/plain-send-coins/content-index-endpoints';
+import { readContentWithinLimit } from '@app/features/plain-send-coins/content-read-signal';
 import { coinContentScan } from '@app/features/plain-send-coins/use-plain-send-coins';
 import { createBackgroundSigner } from '@background/cat21/background-signer';
 import { Cat21RpcService } from '@background/cat21/cat21-rpc.service';
@@ -1320,6 +1321,52 @@ describe('the cat’s coin is read again only while its content is unknown', () 
       } finally {
         request.mockRestore();
       }
+    });
+  });
+
+  describe('a coin our own time limit ended', () => {
+    /** Every read of the cat's coin ends by the limit, as `ordContentPorts` reads it. */
+    function limitEndsTheRead() {
+      vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
+      mocks.catContent.mockImplementation(outpoint =>
+        readContentWithinLimit('cat-coin', outpoint, () => Promise.reject(new Error('aborted')))
+      );
+    }
+
+    afterEach(async () => {
+      vi.restoreAllMocks();
+      await readContentWithinLimit('cat-coin', `${CAT_ID}:0`, () => Promise.resolve());
+    });
+
+    it.each([
+      { action: 'bid', intent: BID, route: RouteUrls.Cat21BuyConfirm },
+      { action: 'transfer', intent: TRANSFER, route: RouteUrls.Cat21TransferConfirm },
+    ])('a $action does not start to read it over', async ({ intent, route }) => {
+      mocks.intent = intent;
+      limitEndsTheRead();
+      await openAction(0, route);
+      await waitFor(() => expect(shown('cat21-cat-unit-refused') ?? box()).not.toBeNull());
+      const catReads = mocks.catContent.mock.calls.length;
+      const coinReads = mocks.readCoins.mock.calls.length;
+      await act(() => vi.advanceTimersByTimeAsync(90_000));
+      expect(mocks.catContent).toHaveBeenCalledTimes(catReads);
+      expect(mocks.readCoins).toHaveBeenCalledTimes(coinReads);
+      expect(approve().hasAttribute('disabled')).toBe(true);
+    });
+
+    it('an accept does not ask again what to confirm', async () => {
+      mocks.intent = ACCEPT;
+      const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
+      await readContentWithinLimit('cat-coin', UNREAD.outpoint, () => Promise.resolve());
+      timeout.mockRestore();
+      const request = vi
+        .spyOn(Cat21RpcService.prototype, 'acceptBidConsentRequest')
+        .mockResolvedValue(UNREAD);
+      await openAction(0, RouteUrls.Cat21AcceptBidConfirm);
+      await waitFor(() => expect(box()).not.toBeNull());
+      const asked = request.mock.calls.length;
+      await act(() => vi.advanceTimersByTimeAsync(90_000));
+      expect(request).toHaveBeenCalledTimes(asked);
     });
   });
 
