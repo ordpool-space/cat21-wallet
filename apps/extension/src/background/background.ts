@@ -57,7 +57,7 @@ import { installCat21NmhAgent } from './cat21/install-cat21-nmh-agent';
 import { keepScans } from './cat21/kept-scans';
 import { makeReadOnlyProbeWires } from './cat21/make-read-only-probe-wires';
 import { answerCat21SpendPort } from './cat21/manual-spend-booking';
-import { readIsUnspent } from './cat21/outspend-read';
+import { readCoinSpend } from './cat21/outspend-read';
 import { createSpendLedger } from './cat21/spend-ledger';
 import { initContextMenuActions } from './init-context-menus';
 import { internalBackgroundMessageHandler } from './messaging/internal-methods/message-handler';
@@ -231,8 +231,8 @@ const agentCoins = createAgentCoins({
     getUtxosService().getDescriptorUtxos(fingerprint, descriptor),
   area: chrome.storage.session,
   now: () => Date.now(),
-  isUnspent: outpoint =>
-    readIsUnspent(
+  readSpend: outpoint =>
+    readCoinSpend(
       cat21ProbeStateCache.read().networkConfiguration.chain.bitcoin.bitcoinUrl,
       outpoint
     ),

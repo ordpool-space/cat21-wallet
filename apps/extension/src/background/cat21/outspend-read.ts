@@ -5,13 +5,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
+/** What the network says of a coin: nothing spends it, or a transaction does, in a block or not yet. */
+export type CoinSpend = 'unspent' | 'unconfirmed' | 'confirmed';
+
 /**
- * Whether `outpoint` is unspent, asked now from the network's bitcoin API
- * (`GET /txs/outspends?txids=<txid>`: per txid, the spend of each output; `[]`
+ * What became of `outpoint`, asked now from the network's bitcoin API
+ * (`GET /txs/outspends?txids=<txid>`: per txid, the spend of each output with the
+ * `status` of its transaction; `[]`
  * for a transaction it does not know). An answer without that output rejects:
  * it does not say the coin is unspent.
  */
-export async function readIsUnspent(bitcoinUrl: string, outpoint: string): Promise<boolean> {
+export async function readCoinSpend(bitcoinUrl: string, outpoint: string): Promise<CoinSpend> {
   const [txid, vout] = outpoint.split(':');
   const response = await fetch(`${bitcoinUrl}/txs/outspends?txids=${txid}`, {
     cache: 'no-store',
@@ -24,5 +28,7 @@ export async function readIsUnspent(bitcoinUrl: string, outpoint: string): Promi
   if (!isRecord(spend) || typeof spend.spent !== 'boolean') {
     throw new Error('outspends: the answer does not name the output');
   }
-  return !spend.spent;
+  if (!spend.spent) return 'unspent';
+  // Only a clear word makes the spend final.
+  return isRecord(spend.status) && spend.status.confirmed === true ? 'confirmed' : 'unconfirmed';
 }

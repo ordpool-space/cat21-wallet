@@ -101,8 +101,8 @@ function withoutSpent(totals: UtxoTotals, spent: ReadonlyMap<string, SpendOutcom
   };
 }
 
-export function createAgentCoins({ scan, area, now, isUnspent }: AgentCoinsDeps) {
-  const spentCoins = createSpentCoins({ area, now, isUnspent });
+export function createAgentCoins({ scan, area, now, readSpend }: AgentCoinsDeps) {
+  const spentCoins = createSpentCoins({ area, now, readSpend });
   function keyOf({ fingerprint, descriptor }: CoinAccount) {
     return `${fingerprint} ${descriptor}`;
   }

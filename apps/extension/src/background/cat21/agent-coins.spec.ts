@@ -46,7 +46,7 @@ function agentCoins(scan: () => Promise<UtxoTotals>) {
       },
     },
     now: () => clock.ms,
-    isUnspent: () => Promise.reject(new Error('not asked')),
+    readSpend: () => Promise.reject(new Error('not asked')),
   });
   return { coins, clock };
 }

@@ -16,8 +16,10 @@
  *   - `OUTSPEND_RELEASE_MS` after its last note, when an outspend read made
  *     then says it is unspent: the transaction was never taken, or dropped. This
  *     also frees a coin no account read lists, as a cat's. A failed read or one
- *     that cannot tell releases nothing. One that says it is spent settles the
- *     question: the coin counts as sent and is not asked for again.
+ *     that cannot tell releases nothing. One that says it is spent counts the coin
+ *     as sent. A confirmed spend is final and not asked for again; an unconfirmed
+ *     one may still be dropped or replaced, so it is asked for again every
+ *     `UNCONFIRMED_ASK_MS`.
  *
  * A release forgets nothing for a call that already runs: it chose its coins
  * before, and its transaction would replace the one that spent them. So the
@@ -32,10 +34,20 @@ import type { SpentCoinRefusal } from '@shared/cat21/spent-coin-refusals';
 import { type SpendAttempt, type SpendOutcome, isOutpoint } from '@shared/cat21/spent-outpoints';
 import { logger } from '@shared/logger';
 
+import type { CoinSpend } from './outspend-read';
+
 const SPENT_COINS_KEY = 'cat21:spent-coins';
 
 /** How long a coin's last note stands before an outspend read may release it. */
 export const OUTSPEND_RELEASE_MS = 10 * 60_000;
+
+/**
+ * How long an "unconfirmed" outspend answer stands. An hour is about six blocks:
+ * most transactions are confirmed by then and never asked for again. Each ask is
+ * a request an agent's call waits for, and a coin whose transaction was dropped,
+ * which is rare, is only free an hour later than it could be.
+ */
+export const UNCONFIRMED_ASK_MS = 60 * 60_000;
 
 interface SpendNote {
   /** The attempt's id. */
@@ -54,12 +66,12 @@ interface HeardSpend {
 }
 
 interface SpentCoin {
-  /** Empty only on a coin that is known to be spent; any other without a note is not kept. */
+  /** Empty only on a coin the network said is spent; any other without a note is not kept. */
   notes: SpendNote[];
   /** The account read that listed the coin, null until one did. */
   readBy: string | null;
-  /** The network said that a transaction spends it, whatever became of ours. */
-  isSpent: boolean;
+  /** The network's last word that a transaction spends it, whatever became of ours, and when. */
+  spend: { isConfirmed: boolean; at: number } | null;
 }
 
 type SpentCoinMap = Map<string, SpentCoin>;
@@ -87,8 +99,8 @@ export interface CoinListing {
 interface SpentCoinsDeps {
   area: SessionAreaLike;
   now(): number;
-  /** Asks the network whether the outpoint is unspent; rejects when it cannot tell. */
-  isUnspent(outpoint: string): Promise<boolean>;
+  /** Asks the network what became of the outpoint; rejects when it cannot tell. */
+  readSpend(outpoint: string): Promise<CoinSpend>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -104,12 +116,19 @@ function isSpendNote(value: unknown): value is SpendNote {
   );
 }
 
+function isSpend(value: unknown): value is SpentCoin['spend'] {
+  return (
+    value === null ||
+    (isRecord(value) && typeof value.isConfirmed === 'boolean' && Number.isSafeInteger(value.at))
+  );
+}
+
 function isSpentCoin(value: unknown): value is SpentCoin {
   return (
     isRecord(value) &&
     Array.isArray(value.notes) &&
-    typeof value.isSpent === 'boolean' &&
-    (value.notes.length > 0 || value.isSpent) &&
+    isSpend(value.spend) &&
+    (value.notes.length > 0 || value.spend !== null) &&
     value.notes.every(isSpendNote) &&
     (value.readBy === null || typeof value.readBy === 'string')
   );
@@ -133,8 +152,8 @@ function outcomeOf(outcomes: readonly SpendOutcome[]): SpendOutcome {
   return outcomes.includes('sent') ? 'sent' : 'unclear';
 }
 
-function outcomeOfCoin({ notes, isSpent }: SpentCoin): SpendOutcome {
-  return isSpent ? 'sent' : outcomeOf(notes.map(({ outcome }) => outcome));
+function outcomeOfCoin({ notes, spend }: SpentCoin): SpendOutcome {
+  return spend ? 'sent' : outcomeOf(notes.map(({ outcome }) => outcome));
 }
 
 /** A note to write, or with `refused` to take away, on every coin of one attempt. */
@@ -151,16 +170,16 @@ function applyTo(coins: SpentCoinMap, { attempt, outcome, at, readBy }: NoteChan
     const coin = coins.get(outpoint);
     const notes = (coin?.notes ?? []).filter(({ id }) => id !== attempt.id);
     if (outcome !== 'refused') notes.push({ id: attempt.id, at, outcome });
-    const isSpent = coin?.isSpent ?? false;
-    if (notes.length === 0 && !isSpent) coins.delete(outpoint);
+    const spend = coin?.spend ?? null;
+    if (notes.length === 0 && !spend) coins.delete(outpoint);
     else {
       const reader = readBy.get(outpoint) ?? coin?.readBy ?? null;
-      coins.set(outpoint, { notes, readBy: reader, isSpent });
+      coins.set(outpoint, { notes, readBy: reader, spend });
     }
   }
 }
 
-export function createSpentCoins({ area, now, isUnspent }: SpentCoinsDeps) {
+export function createSpentCoins({ area, now, readSpend }: SpentCoinsDeps) {
   let queue: Promise<unknown> = Promise.resolve();
   /** Changes the storage has not taken yet, in order; every step tries again to store them. */
   const unsaved = new Set<NoteChange>();
@@ -196,7 +215,7 @@ export function createSpentCoins({ area, now, isUnspent }: SpentCoinsDeps) {
       coins.set(outpoint, {
         notes: coin.notes.map(({ id, at, outcome }) => ({ id, at, outcome })),
         readBy: coin.readBy,
-        isSpent: coin.isSpent,
+        spend: coin.spend && { isConfirmed: coin.spend.isConfirmed, at: coin.spend.at },
       });
     }
     return coins;
@@ -247,27 +266,35 @@ export function createSpentCoins({ area, now, isUnspent }: SpentCoinsDeps) {
     });
   }
 
-  function markSpent(outpoint: string): Promise<void> {
+  function markSpent(outpoint: string, isConfirmed: boolean): Promise<void> {
     return oneAtATime(async () => {
       const coins = await load();
       const coin = coins.get(outpoint);
       if (!coin) return;
-      coins.set(outpoint, { ...coin, isSpent: true });
+      coins.set(outpoint, { ...coin, spend: { isConfirmed, at: now() } });
       await write(coins);
     });
   }
 
-  /** Asks the network about a coin whose notes are old, and keeps the answer. */
+  /** Whether the coin is one to ask the network about: its last note and answer are old. */
+  function isDue({ notes, spend }: SpentCoin): boolean {
+    if (spend && (spend.isConfirmed || now() - spend.at < UNCONFIRMED_ASK_MS)) return false;
+    return notes.every(({ at }) => now() - at >= OUTSPEND_RELEASE_MS);
+  }
+
+  /** Asks the network about a coin that is due, and keeps the answer. */
   async function askNetwork(outpoint: string, coin: SpentCoin): Promise<void> {
-    let isFree: boolean;
+    let spend: CoinSpend;
     try {
-      isFree = await isUnspent(outpoint);
+      spend = await readSpend(outpoint);
     } catch (err) {
       // It stays out, which is the safe side, and is asked for again.
       logger.error('The outspend read failed, so the coin stays out for the agent', err);
       return;
     }
-    await (isFree ? release(outpoint, coin) : markSpent(outpoint));
+    await (spend === 'unspent'
+      ? release(outpoint, coin)
+      : markSpent(outpoint, spend === 'confirmed'));
   }
 
   function changeOf(attempt: SpendAttempt, outcome: NoteChange['outcome']): NoteChange {
@@ -369,9 +396,7 @@ export function createSpentCoins({ area, now, isUnspent }: SpentCoinsDeps) {
       const coins = await oneAtATime(load);
       for (const outpoint of new Set(outpoints)) {
         const coin = coins.get(outpoint);
-        if (!coin || coin.isSpent) continue;
-        if (coin.notes.some(({ at }) => now() - at < OUTSPEND_RELEASE_MS)) continue;
-        await askNetwork(outpoint, coin);
+        if (coin && isDue(coin)) await askNetwork(outpoint, coin);
       }
       const left = await oneAtATime(load);
       return new Map(

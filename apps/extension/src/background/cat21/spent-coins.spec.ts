@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { SpendOutcome } from '@shared/cat21/spent-outpoints';
 
-import { OUTSPEND_RELEASE_MS, createSpentCoins } from './spent-coins';
+import type { CoinSpend } from './outspend-read';
+import { OUTSPEND_RELEASE_MS, UNCONFIRMED_ASK_MS, createSpentCoins } from './spent-coins';
 
 const KEY = 'cat21:spent-coins';
 const COIN = `${'a1'.repeat(32)}:0`;
@@ -17,7 +18,7 @@ function browserSession() {
   const fails = { get: false, set: false };
   const clock = { ms: 1_000_000 };
   let attempts = 0;
-  const isUnspent = vi.fn((_outpoint: string) => Promise.resolve(false));
+  const readSpend = vi.fn((_outpoint: string) => Promise.resolve<CoinSpend>('unconfirmed'));
   const area = {
     get: (key: string) =>
       fails.get
@@ -30,7 +31,7 @@ function browserSession() {
     },
   };
   function startWorker() {
-    const coins = createSpentCoins({ area, now: () => clock.ms, isUnspent });
+    const coins = createSpentCoins({ area, now: () => clock.ms, readSpend });
     return {
       ...coins,
       /** Notes a broadcast of `outpoints`, its own attempt each time, and answers its id. */
@@ -49,7 +50,7 @@ function browserSession() {
       },
     };
   }
-  return { items, fails, clock, isUnspent, startWorker };
+  return { items, fails, clock, readSpend, startWorker };
 }
 
 async function isSpent(worker: Pick<ReturnType<typeof createSpentCoins>, 'spentAmong'>) {
@@ -165,59 +166,59 @@ describe('the coins a broadcast spent, kept for the agent', () => {
   });
 
   it('an unclear outcome: released after 10 minutes when a fresh outspend read says unspent', async () => {
-    const { clock, isUnspent, startWorker } = browserSession();
+    const { clock, readSpend, startWorker } = browserSession();
     await startWorker().remember([COIN], 'unclear');
     const worker = startWorker();
-    isUnspent.mockResolvedValue(true);
+    readSpend.mockResolvedValue('unspent');
     expect(OUTSPEND_RELEASE_MS).toBe(600_000);
     clock.ms += OUTSPEND_RELEASE_MS - 1;
     expect(await isSpent(worker)).toEqual([COIN]);
-    expect(isUnspent).not.toHaveBeenCalled();
+    expect(readSpend).not.toHaveBeenCalled();
     clock.ms += 1;
     // A read that cannot tell is asked again.
-    isUnspent.mockRejectedValueOnce(new Error('outspends: HTTP 503'));
+    readSpend.mockRejectedValueOnce(new Error('outspends: HTTP 503'));
     expect(await isSpent(worker)).toEqual([COIN]);
     expect(await isSpent(worker)).toEqual([]);
-    expect(isUnspent.mock.calls).toEqual([[COIN], [COIN]]);
+    expect(readSpend.mock.calls).toEqual([[COIN], [COIN]]);
     expect(await isSpent(startWorker())).toEqual([]);
   });
 
   it('an unclear outcome goes with a later read that no longer lists the coin, too', async () => {
-    const { startWorker, isUnspent } = browserSession();
+    const { startWorker, readSpend } = browserSession();
     const worker = startWorker();
     await worker.read('a', [COIN]);
     await worker.remember([COIN], 'unclear');
     await worker.read('a', []);
     expect(await isSpent(worker)).toEqual([]);
-    expect(isUnspent).not.toHaveBeenCalled();
+    expect(readSpend).not.toHaveBeenCalled();
   });
 
   it('a sent coin no account read lists goes the same way: its transaction was dropped', async () => {
-    const { clock, isUnspent, startWorker } = browserSession();
+    const { clock, readSpend, startWorker } = browserSession();
     const worker = startWorker();
     await worker.remember([COIN], 'sent');
     // Reads of the payment account never name a cat's coin.
     await worker.read('a', [OTHER]);
-    isUnspent.mockResolvedValue(true);
+    readSpend.mockResolvedValue('unspent');
     clock.ms += OUTSPEND_RELEASE_MS - 1;
     expect(await isSpent(worker)).toEqual([COIN]);
-    expect(isUnspent).not.toHaveBeenCalled();
+    expect(readSpend).not.toHaveBeenCalled();
     clock.ms += 1;
     expect(await isSpent(worker)).toEqual([]);
-    expect(isUnspent.mock.calls).toEqual([[COIN]]);
+    expect(readSpend.mock.calls).toEqual([[COIN]]);
   });
 
   it('the 10 minutes run from the last note, a fee bump of the same coin included', async () => {
-    const { clock, isUnspent, startWorker } = browserSession();
+    const { clock, readSpend, startWorker } = browserSession();
     const worker = startWorker();
     await worker.remember([COIN], 'sent');
     clock.ms += OUTSPEND_RELEASE_MS - 1;
     await worker.remember([COIN], 'unclear');
-    isUnspent.mockResolvedValue(true);
+    readSpend.mockResolvedValue('unspent');
     clock.ms += OUTSPEND_RELEASE_MS - 1;
     // One of the two clearly went out.
     expect(await worker.spentAmong([COIN], NO_CALL)).toEqual(new Map([[COIN, 'sent']]));
-    expect(isUnspent).not.toHaveBeenCalled();
+    expect(readSpend).not.toHaveBeenCalled();
     clock.ms += 1;
     expect(await isSpent(worker)).toEqual([]);
   });
@@ -225,27 +226,27 @@ describe('the coins a broadcast spent, kept for the agent', () => {
   it.each(['sent', 'unclear'] as const)(
     'a failed outspend read releases no %s coin',
     async outcome => {
-      const { clock, isUnspent, startWorker } = browserSession();
+      const { clock, readSpend, startWorker } = browserSession();
       const worker = startWorker();
       await worker.remember([COIN], outcome);
       clock.ms += OUTSPEND_RELEASE_MS;
-      isUnspent.mockRejectedValueOnce(new Error('outspends: HTTP 503'));
+      readSpend.mockRejectedValueOnce(new Error('outspends: HTTP 503'));
       expect(await isSpent(worker)).toEqual([COIN]);
     }
   );
 
-  it('a coin the outspend read says is spent counts as sent, and is not asked for again', async () => {
-    const { clock, isUnspent, startWorker } = browserSession();
+  it('a coin a confirmed transaction spends counts as sent, and is not asked for again', async () => {
+    const { clock, readSpend, startWorker } = browserSession();
     const worker = startWorker();
     const id = await worker.remember([COIN], 'unclear');
     clock.ms += OUTSPEND_RELEASE_MS;
-    isUnspent.mockResolvedValue(false);
+    readSpend.mockResolvedValue('confirmed');
     const sent = new Map([[COIN, 'sent']]);
     expect(await worker.spentAmong([COIN], NO_CALL)).toEqual(sent);
-    clock.ms += OUTSPEND_RELEASE_MS;
+    clock.ms += UNCONFIRMED_ASK_MS;
     expect(await worker.spentAmong([COIN], NO_CALL)).toEqual(sent);
     expect(await startWorker().spentAmong([COIN], NO_CALL)).toEqual(sent);
-    expect(isUnspent).toHaveBeenCalledTimes(1);
+    expect(readSpend).toHaveBeenCalledTimes(1);
     expect(await worker.holdForAgent({ id: 'agent', outpoints: [COIN] }, NO_CALL)).toBe('sent');
 
     // Neither a late answer nor another try of the coin changes that.
@@ -258,14 +259,64 @@ describe('the coins a broadcast spent, kept for the agent', () => {
     expect(await isSpent(worker)).toEqual([]);
   });
 
+  it('an unconfirmed spend counts as sent, and is asked for again after an hour', async () => {
+    const { clock, readSpend, startWorker } = browserSession();
+    const worker = startWorker();
+    const id = await worker.remember([COIN], 'unclear');
+    clock.ms += OUTSPEND_RELEASE_MS;
+    readSpend.mockResolvedValue('unconfirmed');
+    const sent = new Map([[COIN, 'sent']]);
+    expect(await worker.spentAmong([COIN], NO_CALL)).toEqual(sent);
+    // A late refusal of ours says nothing about that transaction.
+    await worker.note({ id, outpoints: [COIN] }, 'refused');
+    expect(UNCONFIRMED_ASK_MS).toBe(3_600_000);
+    clock.ms += UNCONFIRMED_ASK_MS - 1;
+    expect(await startWorker().spentAmong([COIN], NO_CALL)).toEqual(sent);
+    expect(readSpend).toHaveBeenCalledTimes(1);
+    // The hour starts anew with every answer, and a failed read frees nothing.
+    clock.ms += 1;
+    readSpend.mockRejectedValueOnce(new Error('outspends: HTTP 503'));
+    expect(await worker.spentAmong([COIN], NO_CALL)).toEqual(sent);
+    expect(await worker.spentAmong([COIN], NO_CALL)).toEqual(sent);
+    expect(readSpend).toHaveBeenCalledTimes(3);
+    expect(await worker.spentAmong([COIN], NO_CALL)).toEqual(sent);
+    expect(readSpend).toHaveBeenCalledTimes(3);
+  });
+
+  it('a coin noted again waits its 10 minutes, though the last answer is old', async () => {
+    const { clock, readSpend, startWorker } = browserSession();
+    const worker = startWorker();
+    await worker.remember([COIN], 'sent');
+    clock.ms += OUTSPEND_RELEASE_MS;
+    readSpend.mockResolvedValueOnce('unconfirmed').mockResolvedValue('unspent');
+    expect(await isSpent(worker)).toEqual([COIN]);
+    clock.ms += UNCONFIRMED_ASK_MS;
+    await worker.remember([COIN], 'sent');
+    clock.ms += OUTSPEND_RELEASE_MS - 1;
+    expect(await isSpent(worker)).toEqual([COIN]);
+    clock.ms += 1;
+    expect(await isSpent(worker)).toEqual([]);
+  });
+
+  it('a spend that never confirms frees the coin again: a cat no account read lists', async () => {
+    const { clock, readSpend, startWorker } = browserSession();
+    await startWorker().remember([COIN], 'sent');
+    clock.ms += OUTSPEND_RELEASE_MS;
+    readSpend.mockResolvedValue('unconfirmed');
+    expect(await isSpent(startWorker())).toEqual([COIN]);
+    readSpend.mockResolvedValue('unspent');
+    clock.ms += UNCONFIRMED_ASK_MS;
+    expect(await isSpent(startWorker())).toEqual([]);
+  });
+
   it('a clear "spent" holds for a coin noted again while it was read', async () => {
-    const { clock, isUnspent, startWorker } = browserSession();
+    const { clock, readSpend, startWorker } = browserSession();
     const worker = startWorker();
     await worker.remember([COIN], 'unclear');
     clock.ms += OUTSPEND_RELEASE_MS;
-    isUnspent.mockImplementationOnce(async () => {
+    readSpend.mockImplementationOnce(async () => {
       await worker.remember([COIN], 'unclear');
-      return false;
+      return 'confirmed';
     });
     expect(await worker.spentAmong([COIN], NO_CALL)).toEqual(new Map([[COIN, 'sent']]));
   });
@@ -296,7 +347,7 @@ describe('the coins a broadcast spent, kept for the agent', () => {
       [COIN]: {
         notes: [{ id: 'one', at: 1_000_000, outcome: 'sent' }],
         readBy: null,
-        isSpent: false,
+        spend: null,
       },
     });
   });
@@ -337,14 +388,14 @@ describe('the coins a broadcast spent, kept for the agent', () => {
   });
 
   it('a coin spent again while the outspend read runs stays', async () => {
-    const { clock, isUnspent, startWorker } = browserSession();
+    const { clock, readSpend, startWorker } = browserSession();
     const worker = startWorker();
     await worker.remember([COIN], 'unclear');
     clock.ms += OUTSPEND_RELEASE_MS;
-    isUnspent.mockImplementationOnce(async () => {
+    readSpend.mockImplementationOnce(async () => {
       clock.ms += 1;
       await worker.remember([COIN], 'sent');
-      return true;
+      return 'unspent';
     });
     expect(await isSpent(worker)).toEqual([COIN]);
   });
@@ -362,19 +413,21 @@ describe('the coins a broadcast spent, kept for the agent', () => {
 
   it.each([
     ['no map', []],
-    ['a key that is no outpoint', { x: { notes: [NOTE], readBy: null, isSpent: false } }],
-    ['no notes', { [COIN]: { readBy: null, isSpent: false } }],
-    ['an empty list of notes', { [COIN]: { notes: [], readBy: null, isSpent: false } }],
-    ['no id', { [COIN]: { notes: [{ at: 1, outcome: 'sent' }], readBy: null, isSpent: false } }],
-    [
-      'no time',
-      { [COIN]: { notes: [{ id: 'a', outcome: 'sent' }], readBy: null, isSpent: false } },
-    ],
+    ['a key that is no outpoint', { x: { notes: [NOTE], readBy: null, spend: null } }],
+    ['no notes', { [COIN]: { readBy: null, spend: null } }],
+    ['an empty list of notes', { [COIN]: { notes: [], readBy: null, spend: null } }],
+    ['no id', { [COIN]: { notes: [{ at: 1, outcome: 'sent' }], readBy: null, spend: null } }],
+    ['no time', { [COIN]: { notes: [{ id: 'a', outcome: 'sent' }], readBy: null, spend: null } }],
     [
       'an unknown outcome',
-      { [COIN]: { notes: [{ ...NOTE, outcome: 'gone' }], readBy: null, isSpent: false } },
+      { [COIN]: { notes: [{ ...NOTE, outcome: 'gone' }], readBy: null, spend: null } },
     ],
-    ['a reader of another type', { [COIN]: { notes: [NOTE], readBy: 7, isSpent: false } }],
+    [
+      'a spend without a time',
+      { [COIN]: { notes: [NOTE], readBy: null, spend: { isConfirmed: true } } },
+    ],
+    ['a spend without its state', { [COIN]: { notes: [NOTE], readBy: null, spend: { at: 1 } } }],
+    ['a reader of another type', { [COIN]: { notes: [NOTE], readBy: 7, spend: null } }],
     ['no word on whether it is spent', { [COIN]: { notes: [NOTE], readBy: null } }],
   ])('stored coins of another shape refuse: %s', async (_label, stored) => {
     const { items, startWorker } = browserSession();

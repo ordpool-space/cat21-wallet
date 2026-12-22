@@ -371,7 +371,7 @@ function startWorker({ ledger = ledgerInMemory(), area = sessionArea() } = {}) {
       getUtxosService().getDescriptorUtxos(fingerprint, descriptor),
     area,
     now: () => 0,
-    isUnspent: () => Promise.reject(new Error('no outspend read here')),
+    readSpend: () => Promise.reject(new Error('no outspend read here')),
   });
   const scanOtherCoin = keepScans((_network: string, outpoint) => classify(outpoint));
   return { ledger, area, coins, scanOtherCoin };
@@ -1278,7 +1278,7 @@ describe('an agent action after a broadcast, while electrs still lists the spent
       },
       area: sessionArea(),
       now: () => 0,
-      isUnspent: () => Promise.reject(new Error('not asked')),
+      readSpend: () => Promise.reject(new Error('not asked')),
     });
     const { held } = await coins.read({ fingerprint: FINGERPRINT, descriptor: 'wpkh(any)' });
     expect(held).toEqual([{ utxo, outcome: 'sent' }]);

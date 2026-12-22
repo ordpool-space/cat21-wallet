@@ -201,9 +201,12 @@ unclear). A clear refusal (a 4xx or the busy API) takes away the note of its own
 attempt and no other. Otherwise a coin is free again when a read of its account
 that started after its last note no longer lists it, or when 10 minutes have
 passed since that note and a fresh outspend read says it is unspent; a failed
-or unclear outspend read frees nothing. One that says the coin is spent settles
-it: the coin counts as sent from then on and is not asked for again, so only a
-read of its account, or the end of the browser session, frees it. A coin freed that way stays spent for an
+or unclear outspend read frees nothing. One that says the coin is spent makes it
+count as sent. That is final once the spending transaction is confirmed. While it
+is not, the transaction may still be dropped, so the network is asked again every
+hour (`UNCONFIRMED_ASK_MS`), and a later "unspent" frees the coin, a cat's coin at
+the ordinals address too, which no account read of the agent lists. A coin freed
+in any of these ways stays spent for an
 agent call that already runs: the call chose its coins before, and our
 transactions signal RBF, so sending it would replace the one that spent them.
 Each call therefore takes the worker's count of spends before it reads a coin

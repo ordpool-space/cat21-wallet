@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { readIsUnspent } from './outspend-read';
+import { readCoinSpend } from './outspend-read';
 
 const TXID = 'a1'.repeat(32);
 const API = 'https://api.example/api';
@@ -18,13 +18,22 @@ function answering(body: unknown, status = 200) {
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe(readIsUnspent.name, () => {
+describe(readCoinSpend.name, () => {
   it('asks the network now, past any cache, and reads the named output', async () => {
     const fetched = answering([[SPENT, UNSPENT]]);
-    expect(await readIsUnspent(API, `${TXID}:1`)).toBe(true);
-    expect(await readIsUnspent(API, `${TXID}:0`)).toBe(false);
+    expect(await readCoinSpend(API, `${TXID}:1`)).toBe('unspent');
+    expect(await readCoinSpend(API, `${TXID}:0`)).toBe('unconfirmed');
     expect(fetched.mock.calls[0][0]).toBe(`${API}/txs/outspends?txids=${TXID}`);
     expect(fetched.mock.calls[0][1]).toMatchObject({ cache: 'no-store' });
+  });
+
+  it.each([
+    ['in a block', { confirmed: true, block_height: 840_000 }, 'confirmed'],
+    ['in no block', { confirmed: false }, 'unconfirmed'],
+    ['without a word on it', undefined, 'unconfirmed'],
+  ])('a spend %s', async (_label, status, spend) => {
+    answering([[{ ...SPENT, status }]]);
+    expect(await readCoinSpend(API, `${TXID}:0`)).toBe(spend);
   });
 
   it.each([
@@ -35,6 +44,6 @@ describe(readIsUnspent.name, () => {
     ['an error status', [[UNSPENT]], 503],
   ])('rejects on %s: it does not say unspent', async (_label, body, status) => {
     answering(body, status);
-    await expect(readIsUnspent(API, `${TXID}:0`)).rejects.toThrow('outspends: ');
+    await expect(readCoinSpend(API, `${TXID}:0`)).rejects.toThrow('outspends: ');
   });
 });

@@ -679,7 +679,7 @@ describe('an ask over MCP is published by the wallet', () => {
           },
         },
         now: () => 1_000,
-        isUnspent: () => Promise.resolve(false),
+        readSpend: () => Promise.reject(new Error('not asked')),
       });
       const call = await harness();
       const reads = vi.fn((outpoint: string) => Promise.resolve(onlyTheCat(outpoint)));
