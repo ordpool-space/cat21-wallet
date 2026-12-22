@@ -214,8 +214,9 @@ function spentAddresses(tx: Record<string, unknown>): string[] | null {
  * The unconfirmed descendants a replacement may evict, or why it may evict
  * none: one of them spends from an address of the wallet (the person's own
  * later transaction, which would disappear), or mints a cat (nLockTime 21).
- * `readOwnAddresses` answers null or rejects when the wallet cannot name its addresses;
- * it is asked only when there is a descendant.
+ * `readOwnAddresses` answers null or rejects when the wallet cannot name its
+ * addresses. It is asked only when there is a descendant, and since it can take
+ * seconds, the descendants are read again after it.
  */
 export async function readEvictableDescendants(
   rootTxid: string,
@@ -223,6 +224,13 @@ export async function readEvictableDescendants(
   port: DescendantReadPort,
   readOwnAddresses: () => Promise<ReadonlySet<string> | null>
 ): Promise<ReplacementDescendants> {
+  const found = await readUnconfirmedDescendants(rootTxid, rootOutputCount, port);
+  if (found.status === 'blocked' || found.descendants.length === 0) return found;
+
+  const [read] = await Promise.allSettled([readOwnAddresses()]);
+  const own = read.status === 'fulfilled' ? read.value : null;
+  if (!own) return blocked('read-failed', 'own addresses');
+
   const txs = new Map<string, unknown>();
   const result = await readUnconfirmedDescendants(rootTxid, rootOutputCount, {
     outspends: txids => port.outspends(txids),
@@ -232,11 +240,7 @@ export async function readEvictableDescendants(
       return tx;
     },
   });
-  if (result.status === 'blocked' || result.descendants.length === 0) return result;
-
-  const [read] = await Promise.allSettled([readOwnAddresses()]);
-  const own = read.status === 'fulfilled' ? read.value : null;
-  if (!own) return blocked('read-failed', 'own addresses');
+  if (result.status === 'blocked') return result;
   for (const { txid } of result.descendants) {
     const tx = txs.get(txid);
     const addresses = isRecord(tx) ? spentAddresses(tx) : null;

@@ -19,6 +19,7 @@ function xpub(path: string) {
 const payment = `wpkh(${xpub("m/84'/0'/0'")})`;
 const taproot = `tr(${xpub("m/86'/0'/0'")})`;
 const secondPayment = `wpkh(${xpub("m/84'/0'/1'")})`;
+const thirdPayment = `wpkh(${xpub("m/84'/0'/2'")})`;
 
 /** The address of `path`, derived here without the wallet's helpers. */
 function paymentAddressAt(path: string) {
@@ -46,13 +47,14 @@ describe('deriveOwnAddresses', () => {
   });
 
   it('goes 20 past the highest used index of each chain, and stays complete after it', async () => {
-    const own = await derive([payment], { receive: 25, change: -1 });
-    expect(own.has(paymentAddressAt("m/84'/0'/0'/0/45"))).toBe(true);
-    expect(own.has(paymentAddressAt("m/84'/0'/0'/0/46"))).toBe(false);
-    expect(own.has(paymentAddressAt("m/84'/0'/0'/1/19"))).toBe(true);
-    expect(own.has(paymentAddressAt("m/84'/0'/0'/1/20"))).toBe(false);
+    // An account of its own: derived addresses are kept for the session.
+    const own = await derive([thirdPayment], { receive: 25, change: -1 });
+    expect(own.has(paymentAddressAt("m/84'/0'/2'/0/45"))).toBe(true);
+    expect(own.has(paymentAddressAt("m/84'/0'/2'/0/46"))).toBe(false);
+    expect(own.has(paymentAddressAt("m/84'/0'/2'/1/19"))).toBe(true);
+    expect(own.has(paymentAddressAt("m/84'/0'/2'/1/20"))).toBe(false);
     // A smaller answer later does not take back what is derived.
-    expect((await derive([payment])).has(paymentAddressAt("m/84'/0'/0'/0/45"))).toBe(true);
+    expect((await derive([thirdPayment])).has(paymentAddressAt("m/84'/0'/2'/0/45"))).toBe(true);
   });
 
   it('holds the addresses of every account it is given', async () => {

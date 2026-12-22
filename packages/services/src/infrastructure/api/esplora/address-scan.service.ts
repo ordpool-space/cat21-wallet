@@ -93,8 +93,8 @@ export class AddressScanService {
 
   /**
    * The highest index any scan in this JS context found used, per chain; -1
-   * for none, and before the first scan. It asks nothing and outlives `forgetFrontiers`: an address once
-   * seen used stays the account's own.
+   * for none, and before the first scan. It asks nothing and outlives
+   * `forgetFrontiers`: an address once seen used stays the account's own.
    */
   public highestUsedIndices(descriptor: string): HighestUsedIndices {
     return this.highestUsed.get(this.keyOf(descriptor)) ?? { receive: -1, change: -1 };

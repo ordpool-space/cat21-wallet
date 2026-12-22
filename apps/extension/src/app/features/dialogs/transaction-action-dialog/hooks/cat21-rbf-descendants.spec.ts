@@ -534,6 +534,25 @@ describe('readEvictableDescendants: what a replacement may evict', () => {
     });
   });
 
+  it("sees a descendant that arrives while the wallet's addresses are read", async () => {
+    const before = chain({ [ROOT]: { fee: 300, weight: 560, spentBy: [CHILD, null] } });
+    const after = port({ [GRANDCHILD]: { locktime: 21 } });
+    let addressesRead = false;
+    const reads: DescendantReadPort = {
+      outspends(txids) {
+        // Until then the child is the only descendant.
+        if (addressesRead || txids.includes(ROOT)) return after.outspends(txids);
+        return before.outspends(txids);
+      },
+      tx: after.tx,
+    };
+    const result = await read(reads, () => {
+      addressesRead = true;
+      return Promise.resolve(new Set([OWN]));
+    });
+    expect(result).toEqual({ status: 'blocked', reason: 'cat-mint', detail: GRANDCHILD });
+  });
+
   it("asks for the wallet's addresses only when there is a descendant", async () => {
     let reads = 0;
     const unspent = chain({ [ROOT]: { fee: 300, weight: 560, spentBy: [null, null] } });

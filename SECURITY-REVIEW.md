@@ -65,8 +65,8 @@ such an output may be signed already without being in the mempool.
 The wallet's own addresses are derived locally from the keys of every account,
 receive and change, 20 past the highest used index (`deriveOwnAddresses`). An
 account without a stored key makes them unknown, which refuses the bump. The
-check waits for the first scan of the current account. Two kinds of address
-look foreign: one further out, which only a second wallet on the same seed
+check waits for the first scan of the current account and starts it when none
+runs. Two kinds of address look foreign: one further out, which only a second wallet on the same seed
 uses, until a scan since the popup opened has seen it, and one of an account
 that a restore has not found.
 

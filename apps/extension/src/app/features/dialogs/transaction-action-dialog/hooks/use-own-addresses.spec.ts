@@ -117,7 +117,7 @@ describe('useReadOwnAddresses', () => {
     readHighestUsedIndices.mockResolvedValueOnce(undefined);
     const { result } = renderHook(() => useReadOwnAddresses());
     const reading = result.current();
-    await Promise.resolve();
+    await new Promise(resolve => setTimeout(resolve, 0));
     expect(readHighestUsedIndices.mock.calls).toEqual([['wpkh(aa-p2wpkh-1)'], ['tr(aa-p2tr-1)']]);
     expect(derive).not.toHaveBeenCalled();
     scan.resolve();
