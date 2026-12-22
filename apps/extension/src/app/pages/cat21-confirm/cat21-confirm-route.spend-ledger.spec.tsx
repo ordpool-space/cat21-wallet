@@ -16,7 +16,16 @@ import {
   cat21OrdKeyOfCat,
   parseCatId,
 } from 'ordpool-sdk/core';
-import { type Mock, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  type Mock,
+  type MockInstance,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
 import type { OwnedUtxo } from '@leather.io/models';
 
@@ -754,6 +763,28 @@ async function openAction(sats = 0, route?: string) {
   await everythingButTheLedgerIn();
 }
 
+const ACCEPT = {
+  bidPsbt: 'aabbcc',
+  expectedCatId: CAT_ID,
+  expectedCatIds: [CAT_ID],
+  expectedInscriptionIds: [],
+  expectedPriceSats: 21_000,
+  expectedSellerUtxo: { txid: CAT_ID, vout: 0 },
+};
+/** A confirmation asked for because the coin could not be checked. */
+const UNREAD: AssetConsentRequest = {
+  network: Network.Mainnet,
+  action: 'accept-bid',
+  role: 'seller-utxo',
+  outpoint: `${CAT_ID}:0`,
+  reason: 'content-unknown',
+  items: [],
+  unchecked: { destinations: [], known: [] },
+  reinscription: null,
+  statements: ['What sits on this coin could not be checked.'],
+  token: 'unread',
+};
+
 const OVER_ACTION_LIMIT =
   'This is over your per-action spending limit. Raise it in settings, then start again.';
 const OVER_DAILY_LIMIT =
@@ -938,7 +969,7 @@ describe('Approve is held with its reason, before any click', () => {
     expect(approve().hasAttribute('disabled')).toBe(true);
   });
 
-  it('keeps the answer to a click when the limit is used up meanwhile', async () => {
+  it('tells the limit used up meanwhile, not the answer to a click that names no reason to wait', async () => {
     policy({ dailyCapSats: 10_000 });
     mocks.coins = [coin(90_000)];
     mocks.mode = 'manual';
@@ -955,7 +986,7 @@ describe('Approve is held with its reason, before any click', () => {
     await waitFor(() => expect(mocks.ledger?.request).toMatchObject({ kind: 'spent-today' }));
     await answerLedger({ ok: true, sats: 10_000 });
     await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(true));
-    expect(shown('cat21-confirmation-error')?.textContent).toContain(answer);
+    expect(shown('cat21-confirmation-error')?.textContent).toBe(OVER_DAILY_LIMIT);
   });
 
   it('a coin that arrives enables the button in the open dialog', async () => {
@@ -1123,29 +1154,10 @@ describe('the cat’s coin is read again only while its content is unknown', () 
   });
 
   it('an accept whose confirmation could not be read asks again until it can', async () => {
-    mocks.intent = {
-      bidPsbt: 'aabbcc',
-      expectedCatId: CAT_ID,
-      expectedCatIds: [CAT_ID],
-      expectedInscriptionIds: [],
-      expectedPriceSats: 21_000,
-      expectedSellerUtxo: { txid: CAT_ID, vout: 0 },
-    };
-    const unread: AssetConsentRequest = {
-      network: Network.Mainnet,
-      action: 'accept-bid',
-      role: 'seller-utxo',
-      outpoint: `${CAT_ID}:0`,
-      reason: 'content-unknown',
-      items: [],
-      unchecked: { destinations: [], known: [] },
-      reinscription: null,
-      statements: ['What sits on this coin could not be checked.'],
-      token: 'unread',
-    };
+    mocks.intent = ACCEPT;
     const request = vi
       .spyOn(Cat21RpcService.prototype, 'acceptBidConsentRequest')
-      .mockResolvedValue(unread);
+      .mockResolvedValue(UNREAD);
     try {
       await openAction(0, RouteUrls.Cat21AcceptBidConfirm);
       await waitFor(() => expect(box()).not.toBeNull());
@@ -1433,6 +1445,294 @@ describe('limits that change while the dialog is open', () => {
     }
     await waitFor(() => expect(held()).toBe(false));
     expect(shown('cat21-confirmation-error')).toBeNull();
+  });
+});
+
+describe('the reason that holds the button now is the one shown', () => {
+  const MAYBE_SENT =
+    'The transaction may have been sent. Check your activity before you try again.';
+  const OVER_ACTION = { maxSpendPerActionSats: 200, dailyCapSats: 100_000 };
+  const WITHIN = { maxSpendPerActionSats: 100_000, dailyCapSats: 100_000 };
+
+  /** The action's stand-in, put back after each case. */
+  let run: MockInstance | undefined;
+
+  function error() {
+    return shown('cat21-confirmation-error')?.textContent ?? null;
+  }
+
+  function held() {
+    return approve().hasAttribute('disabled');
+  }
+
+  /** Opens the dialog, with the client to run its reads again. */
+  async function open(route?: string) {
+    mocks.mode = 'manual';
+    const client = renderRoute(undefined, route);
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    await everythingButTheLedgerIn();
+    return client;
+  }
+
+  /** Clicks, and the action ends with this refusal. */
+  async function clickEndsWith(
+    action: 'mint' | 'transfer' | 'placeBid' | 'acceptBid',
+    value: { reason: 'policy-denied' | 'result-unknown' | 'broadcast-failed'; detail: string }
+  ) {
+    const connects = mocks.connects;
+    await waitFor(() => expect(held()).toBe(false));
+    run = vi.spyOn(Cat21RpcService.prototype, action).mockResolvedValue({ ok: false, value });
+    fireEvent.click(approve());
+    await waitFor(() => expect(error()).not.toBeNull());
+    await waitFor(() => expect(mocks.connects).toBe(connects + 1));
+  }
+
+  /** A mint whose cat would land on a coin with something nobody can place. */
+  function landsOnUnplacedAsset() {
+    mocks.scan.mockResolvedValue({
+      verdict: 'has-assets',
+      assets: {
+        inscriptionIds: [`${'c3'.repeat(32)}i0`],
+        runeNames: [],
+        catIds: [],
+        cats: [],
+        catSat: null,
+        rareSat: null,
+        runeBalances: null,
+        rareSats: [],
+        incomplete: false,
+      },
+    });
+    mocks.catContent.mockRejectedValue(new Error('ord: HTTP 503'));
+  }
+
+  function landingBox() {
+    return document.querySelector('[data-testid="cat21-mint-landing-consent"] input');
+  }
+
+  async function previewAgain(client: QueryClient, key = 'cat21-funding-preview') {
+    await act(async () => {
+      void client.resetQueries({ queryKey: [key] });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    policy(WITHIN);
+    mocks.coins = [coin(90_000)];
+  });
+
+  afterEach(() => {
+    run?.mockRestore();
+    vi.useRealTimers();
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+
+  it('after a transaction that may be out, tells only that and reads no coins', async () => {
+    const client = await open();
+    await clickEndsWith('mint', { reason: 'result-unknown', detail: 'broadcast HTTP 502' });
+    expect(error()).toBe(MAYBE_SENT);
+    const reads = mocks.readCoins.mock.calls.length;
+    mocks.coins = [];
+    await previewAgain(client);
+    await act(() => vi.advanceTimersByTimeAsync(90_000));
+    expect(mocks.readCoins).toHaveBeenCalledTimes(reads);
+    expect(document.querySelectorAll('[data-testid^="cat21-funding"]')).toHaveLength(0);
+    expect(document.querySelectorAll('[data-testid^="cat21-cost"]')).toHaveLength(0);
+    expect(held()).toBe(true);
+    expect(error()).toBe(MAYBE_SENT);
+  });
+
+  it('after a transfer that may be out, reads its coin no more', async () => {
+    mocks.intent = { ...CAT_ACTION, recipient: RECIPIENT };
+    mocks.catContent.mockRejectedValue(new Error('ord: HTTP 503'));
+    const client = await open(RouteUrls.Cat21TransferConfirm);
+    const tick = await waitFor(() => {
+      const box = document.querySelector('[data-testid^="cat21-asset-consent"] input');
+      if (!box) throw new Error('no box');
+      return box;
+    });
+    fireEvent.click(tick);
+    await clickEndsWith('transfer', { reason: 'result-unknown', detail: 'HTTP 502' });
+    const reads = mocks.catContent.mock.calls.length;
+    await previewAgain(client, 'cat21-cat-unit');
+    await act(() => vi.advanceTimersByTimeAsync(90_000));
+    expect(mocks.catContent).toHaveBeenCalledTimes(reads);
+    expect(error()).toBe(MAYBE_SENT);
+  });
+
+  it.each([
+    { held: 'a limit holds the button', limits: true },
+    { held: 'the transaction may be out', limits: false },
+  ])('an accept does not ask again what to confirm while $held', async ({ limits }) => {
+    if (limits) policy({ allowedOperations: ['cat21_mint'] });
+    else mocks.policy = {};
+    mocks.intent = ACCEPT;
+    const request = vi
+      .spyOn(Cat21RpcService.prototype, 'acceptBidConsentRequest')
+      .mockResolvedValue(UNREAD);
+    try {
+      const client = await open(RouteUrls.Cat21AcceptBidConfirm);
+      const tick = await waitFor(() => {
+        const box = document.querySelector('[data-testid^="cat21-asset-consent"] input');
+        if (!box) throw new Error('no box');
+        return box;
+      });
+      if (limits) {
+        await waitFor(() => expect(error()).not.toBeNull());
+      } else {
+        fireEvent.click(tick);
+        await clickEndsWith('acceptBid', { reason: 'result-unknown', detail: 'HTTP 502' });
+      }
+      const requests = request.mock.calls.length;
+      if (!limits) await previewAgain(client, 'cat21-accept-consent-request');
+      await act(() => vi.advanceTimersByTimeAsync(90_000));
+      expect(request).toHaveBeenCalledTimes(requests);
+      expect(held()).toBe(true);
+    } finally {
+      request.mockRestore();
+    }
+  });
+
+  it('a limit read later does not take the place of a transaction that may be out', async () => {
+    await open();
+    await clickEndsWith('mint', { reason: 'result-unknown', detail: 'broadcast HTTP 502' });
+    expect(shown('cat21-cost-line')).toBeNull();
+    await answerLedger({ ok: true, sats: 100_000 });
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(error()).toBe(MAYBE_SENT);
+  });
+
+  it('a confirmation asked for later does not take the place of a transaction that may be out', async () => {
+    const client = await open();
+    // The dialog reads its coin again while the action runs.
+    let finish: (() => void) | undefined;
+    run = vi.spyOn(Cat21RpcService.prototype, 'mint').mockImplementation(
+      () =>
+        new Promise(resolve => {
+          finish = () =>
+            resolve({ ok: false, value: { reason: 'result-unknown', detail: 'HTTP 502' } });
+        })
+    );
+    await waitFor(() => expect(held()).toBe(false));
+    fireEvent.click(approve());
+    landsOnUnplacedAsset();
+    await previewAgain(client);
+    await waitFor(() => expect(landingBox()).not.toBeNull());
+    await act(async () => {
+      finish?.();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(error()).toBe(MAYBE_SENT));
+    expect(landingBox()).toBeNull();
+  });
+
+  it('a bid that may be posted stays told beside the limit that holds the button', async () => {
+    mocks.intent = BID;
+    await open(RouteUrls.Cat21BuyConfirm);
+    await clickEndsWith('placeBid', {
+      reason: 'broadcast-failed',
+      detail: 'bid-post-failed: network-error',
+    });
+    const maybePosted =
+      'It is not certain that your bid reached the orderbook. Try again in 10 minutes.';
+    expect(error()).toBe(maybePosted);
+    await answerLedger({ ok: true, sats: 100_000 });
+    await waitFor(() => expect(error()).toBe(`${maybePosted} ${OVER_DAILY_LIMIT}`));
+  });
+
+  it('a limit is told while a confirmation is open', async () => {
+    policy(OVER_ACTION);
+    landsOnUnplacedAsset();
+    await open();
+    await waitFor(() => expect(landingBox()).not.toBeNull());
+    expect(error()).toBe(OVER_ACTION_LIMIT);
+  });
+
+  it('a click refused by a limit stays told when a confirmation opens after it', async () => {
+    const client = await open();
+    await clickEndsWith('mint', { reason: 'policy-denied', detail: 'spend-above-action-cap' });
+    landsOnUnplacedAsset();
+    await previewAgain(client);
+    await waitFor(() => expect(landingBox()).not.toBeNull());
+    expect(error()).toBe(OVER_ACTION_LIMIT);
+  });
+
+  it('a click refused by a limit is the one reason when the funds are gone as well', async () => {
+    const client = await open();
+    await clickEndsWith('mint', { reason: 'policy-denied', detail: 'spend-above-action-cap' });
+    mocks.coins = [];
+    const reads = mocks.readCoins.mock.calls.length;
+    await previewAgain(client);
+    await waitFor(() => expect(mocks.readCoins.mock.calls.length).toBeGreaterThan(reads));
+    await waitFor(() => expect(shown('cat21-funding-notice-checking')).toBeNull());
+    expect(shown('cat21-funding-notice-insufficient')).toBeNull();
+    expect(error()).toBe(OVER_ACTION_LIMIT);
+    await answerLedger({ ok: true, sats: 0 });
+    const readsOnce = mocks.readCoins.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(90_000));
+    expect(mocks.readCoins).toHaveBeenCalledTimes(readsOnce);
+  });
+
+  it('while the action runs, what it books is no reason', async () => {
+    policy({ maxSpendPerActionSats: 100_000, dailyCapSats: 10_000 });
+    await open();
+    await waitFor(() => expect(held()).toBe(false));
+    fireEvent.click(approve());
+    await waitFor(() => expect(mocks.ledger?.request).toMatchObject({ kind: 'book-manual' }));
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await waitFor(() => expect(mocks.ledger?.request).toMatchObject({ kind: 'spent-today' }));
+    await answerLedger({ ok: true, sats: 10_000 });
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(error()).toBeNull();
+  });
+
+  it('while the action runs, the coin it spends is not told as missing', async () => {
+    const client = await open();
+    await waitFor(() => expect(held()).toBe(false));
+    fireEvent.click(approve());
+    await waitFor(() => expect(mocks.ledger?.request).toMatchObject({ kind: 'book-manual' }));
+    mocks.coins = [];
+    const reads = mocks.readCoins.mock.calls.length;
+    await previewAgain(client);
+    await waitFor(() => expect(mocks.readCoins.mock.calls.length).toBeGreaterThan(reads));
+    await waitFor(() => expect(shown('cat21-funding-notice-checking')).toBeNull());
+    expect(shown('cat21-funding-notice-insufficient')).toBeNull();
+    await answerLedger({ ok: false, reason: 'booking-unclear' });
+    await waitFor(() => expect(shown('cat21-funding-notice-insufficient')).not.toBeNull());
+  });
+
+  it('reads no coins again while a limit holds the button, and does once it is raised', async () => {
+    policy(OVER_ACTION);
+    mocks.coins = [];
+    await open();
+    await waitFor(() => expect(error()).toBe(OVER_ACTION_LIMIT));
+    await waitFor(() => expect(shown('cat21-funding-notice-checking')).toBeNull());
+    const reads = mocks.readCoins.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(90_000));
+    expect(mocks.readCoins).toHaveBeenCalledTimes(reads);
+    policy(WITHIN);
+    act(() => mocks.storeListeners.forEach(listener => listener()));
+    await waitFor(() => expect(shown('cat21-funding-notice-insufficient')).not.toBeNull());
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(mocks.readCoins.mock.calls.length).toBeGreaterThan(reads);
+  });
+
+  it('reads the cat’s coin not again either while a limit holds the button', async () => {
+    policy({ ...OVER_ACTION, maxSpendPerActionSats: 200 });
+    mocks.intent = BID;
+    mocks.catContent.mockRejectedValue(new Error('ord: HTTP 503'));
+    await open(RouteUrls.Cat21BuyConfirm);
+    await waitFor(() => expect(error()).toBe(OVER_ACTION_LIMIT));
+    await waitFor(() => expect(mocks.catContent).toHaveBeenCalled());
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    const reads = mocks.catContent.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(90_000));
+    expect(mocks.catContent).toHaveBeenCalledTimes(reads);
   });
 });
 

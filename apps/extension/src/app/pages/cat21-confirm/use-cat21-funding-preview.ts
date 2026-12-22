@@ -51,6 +51,14 @@ function newReadMayRelease(preview: FundingPreviewState | undefined, failed: boo
  * for `describeFundingNotice` / `isApproveBlocked`. create-ask, accept-bid
  * and autonomous intents are `not-applicable`.
  */
+/**
+ * How the dialog's reads of coins go on: again and again while one may free the
+ * button (`repeat`), only when something about the request changes while
+ * another reason holds it (`once`), or not at all (`off`), after a transaction
+ * that may be out.
+ */
+export type CoinReads = 'repeat' | 'once' | 'off';
+
 export function useCat21FundingPreview(
   intent: Cat21Intent | undefined,
   deps: Cat21RpcDeps,
@@ -77,11 +85,8 @@ export function useCat21FundingPreview(
   fundingSetKey: string,
   /** The dialog's fresh read of the coin set failed, so the set may be stale. */
   fundingReadFailed: boolean,
-  /**
-   * Whether a coin that cannot pay now is read again: not while the button is
-   * held for a reason no other coin changes.
-   */
-  readsAgain: boolean
+  /** Whether a coin that cannot pay now is read again. */
+  reads: CoinReads
 ): FundingPreviewState {
   const applies = fundingPreviewApplies(intent);
   const query = useQuery({
@@ -94,12 +99,13 @@ export function useCat21FundingPreview(
       selection ? outpointOf(selection) : null,
       fundingSetKey,
     ],
-    enabled: applies && !fundingLoading && !catLoading,
+    enabled: applies && reads !== 'off' && !fundingLoading && !catLoading,
     // Each run reads the coin set from the network; a window focus is no
     // reason to read it again.
     refetchOnWindowFocus: false,
     refetchInterval: ({ state }) =>
-      readsAgain && newReadMayRelease(state.data, fundingReadFailed || state.status === 'error')
+      reads === 'repeat' &&
+      newReadMayRelease(state.data, fundingReadFailed || state.status === 'error')
         ? COINS_READ_AGAIN_MS
         : false,
     queryFn: (): Promise<FundingPreviewState> =>

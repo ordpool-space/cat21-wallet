@@ -496,17 +496,18 @@ export function fundingPickerRuneNames(state: FundingPreviewState): string[] {
  * The notice to show beside a refusal by the person's own limits, so the
  * dialog carries one problem box per decision (FAMILY_UX "a screen stays
  * calm"). A limit holds Approve whatever the wallet holds, so an
- * `insufficient` notice steps back while the limit's sentence shows. Beside
- * any other error it stays: it is the reason Approve is held. Every other
+ * `insufficient` notice steps back while the limit's sentence is on screen,
+ * and while the action runs, which spends the coin itself. Beside any other
+ * error it stays: it is the reason Approve is held. Every other
  * notice always stays: `checking`, `unavailable` and `pick-required` (with the
  * list's line) say why Approve is held, and the asset notices name what a
  * click would spend.
  */
 export function noticeBesideLimit(
   model: FundingNoticeModel,
-  limitShown: boolean
+  limitShownOrRunning: boolean
 ): FundingNoticeModel {
-  if (limitShown && model.kind === 'insufficient') return { kind: 'none' };
+  if (limitShownOrRunning && model.kind === 'insufficient') return { kind: 'none' };
   return model;
 }
 

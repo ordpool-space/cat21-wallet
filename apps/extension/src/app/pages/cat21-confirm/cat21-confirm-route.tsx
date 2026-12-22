@@ -44,6 +44,7 @@ import {
   DAILY_LIMIT_NOT_CHECKED,
   clickRefusalView,
   humanizeCat21Error,
+  mayBePosted,
   outcomeHoldsApprove,
   refusalHoldsApprove,
   refusedAllowlistAddress,
@@ -310,7 +311,19 @@ function Cat21ConfirmRoute() {
   // in this dialog is the only source of the confirmation. An autonomous
   // request never shows a box.
   const confirmable = consentConfirmable(declared);
-  const catUnit = useCat21CatUnit(declared, deps, catQueryLoading, tradeNames, confirmable);
+  // Another coin helps nobody while a limit holds the button, and after a
+  // transaction that may be out nothing about coins is told any more.
+  const [heldByLimit, setHeldByLimit] = useState(false);
+  const readsWithoutLimit = heldByLimit ? 'once' : 'repeat';
+  const coinReads = outcomeUnknown ? 'off' : readsWithoutLimit;
+  const catUnit = useCat21CatUnit(
+    declared,
+    deps,
+    catQueryLoading,
+    tradeNames,
+    confirmable,
+    coinReads
+  );
   // What is on the coin stays on it: a coin the action cannot move is not
   // helped by another funding coin.
   const catRefusedForGood = catUnit.status === 'refused' && !catContentUnknown(catUnit);
@@ -322,7 +335,7 @@ function Cat21ConfirmRoute() {
     pickedCoin,
     fundingUtxos.setKey,
     fundingUtxos.readFailed,
-    !catRefusedForGood
+    catRefusedForGood && coinReads === 'repeat' ? 'once' : coinReads
   );
   // Sats at other addresses cannot pay a mint, a transfer or a bid. Their
   // coins are scanned once the price is in and the payment address does not
@@ -356,6 +369,7 @@ function Cat21ConfirmRoute() {
     // `policy` and `spentTodaySats` are read behind `deps`, whose object stays the same.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [declared, deps, transport, paidSats, policy, spentTodaySats]);
+  useEffect(() => setHeldByLimit(limit != null || policyRefused), [limit, policyRefused]);
   // The click needs today's spend for the daily limit of a policy, and to book
   // what the action spends; an ask or an accept without a policy needs neither.
   const needsSpentToday =
@@ -366,10 +380,11 @@ function Cat21ConfirmRoute() {
   // transaction), an accept's from the bid's own outputs.
   const acceptConsentQuery = useQuery({
     queryKey: ['cat21-accept-consent-request', declared, deps.catUtxoContent],
-    enabled: confirmable && declared?.kind === 'accept_bid',
+    enabled: confirmable && declared?.kind === 'accept_bid' && !outcomeUnknown,
     gcTime: 0,
     refetchOnWindowFocus: false,
-    refetchInterval: ({ state }) => (state.data?.unchecked == null ? false : COINS_READ_AGAIN_MS),
+    refetchInterval: ({ state }) =>
+      coinReads === 'repeat' && state.data?.unchecked != null ? COINS_READ_AGAIN_MS : false,
     queryFn: () =>
       declared?.kind === 'accept_bid'
         ? new Cat21RpcService(deps).acceptBidConsentRequest(declared.intent)
@@ -785,17 +800,28 @@ function Cat21ConfirmRoute() {
   // The notice shown: one problem box per decision, so a limit's sentence
   // replaces the "can't fund" notice beside it (`noticeBesideLimit`). The CTA
   // gate below still reads the full model.
-  const shownNotice = noticeBesideLimit(fundingModel, limit != null || policyRefused);
-  // The answer to a click stands before a limit read in the meantime: it may
-  // say that the transaction went out. While the action runs, what it books is
-  // no reason to show.
-  const outdatedRefusal = policyRefusal != null && !policyRefused;
-  const clickError = landingRequestOpen || outdatedRefusal ? null : error;
+  const shownNotice = noticeBesideLimit(
+    fundingModel,
+    isSubmitting || limit != null || (policyRefused && error != null)
+  );
   const unreadLimit =
     needsSpentToday && spentToday.isError
       ? { sentence: DAILY_LIMIT_NOT_CHECKED, address: null }
       : null;
-  const shownLimit = isSubmitting ? null : (limit ?? unreadLimit);
+  // One sentence stands above the button: the reason that holds it now. A
+  // transaction that may be out comes first and stays, then a click a limit
+  // refused, then the limit itself, which takes the place of any other answer
+  // to a click (one that may have reached the orderbook stays beside it).
+  // While the action runs, what it books is no reason to show.
+  const shownLimit =
+    isSubmitting || outcomeUnknown || policyRefused ? null : (limit ?? unreadLimit);
+  const outdatedRefusal = policyRefusal != null && !policyRefused;
+  const answerSteppedBack = (landingRequestOpen && !policyRefused) || outdatedRefusal;
+  const clickError = !outcomeUnknown && answerSteppedBack ? null : error;
+  function shownError(): string | null {
+    if (shownLimit == null) return clickError;
+    return mayBePosted(clickError) ? `${clickError} ${shownLimit.sentence}` : shownLimit.sentence;
+  }
   const accountContext = deps.getAccountContext();
   const fundingViewContext: FundingViewContext = {
     feeRate: 'feeRate' in intent ? intent.feeRate : null,
@@ -819,6 +845,7 @@ function Cat21ConfirmRoute() {
     acceptBidProceeds
   );
   function renderCostLine() {
+    if (outcomeUnknown) return undefined;
     if (costLineModel != null) {
       return (
         <Cat21CostLine
@@ -954,7 +981,7 @@ function Cat21ConfirmRoute() {
     assetConsents
   );
   const limitsChecking = needsSpentToday && !spentToday.isError && limit == null;
-  const fundingNotice =
+  const decisionNotes =
     refusalSentence == null && !limitsChecking ? (
       fundingArea
     ) : (
@@ -976,6 +1003,8 @@ function Cat21ConfirmRoute() {
         ) : null}
       </>
     );
+  // After a transaction that may be out, coins and funds are no topic any more.
+  const fundingNotice = outcomeUnknown ? undefined : decisionNotes;
   // A mint's tip is read in the cost line; without the line the mint waits.
   const tipHeld = tipHoldsApprove(intent, costLineModel);
   const approveDisabled =
@@ -1002,8 +1031,8 @@ function Cat21ConfirmRoute() {
       fundingNotice={fundingNotice}
       approveDisabled={approveDisabled}
       isSubmitting={isSubmitting}
-      submitError={clickError ?? shownLimit?.sentence ?? null}
-      submitErrorTitle={clickError == null ? (shownLimit?.address ?? null) : errorTitle}
+      submitError={shownError()}
+      submitErrorTitle={shownLimit == null ? errorTitle : shownLimit.address}
       // An intent over the agent bridge: the person did not click it themselves.
       requestedByAgent={transport === 'mcp-nmh'}
       onApprove={() => confirm(declared)}

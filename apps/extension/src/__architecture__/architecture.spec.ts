@@ -1869,7 +1869,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     const src = read(join(REPO_ROOT, ROUTE));
     expect(src).toMatch(/tradeNamesFor\(declared, transport, new Cat21RpcService\(deps\)\)/);
     expect(src).toMatch(
-      /useCat21CatUnit\(declared, deps, catQueryLoading, tradeNames, confirmable\)/
+      /useCat21CatUnit\(\s*declared,\s*deps,\s*catQueryLoading,\s*tradeNames,\s*confirmable,\s*coinReads\s*\)/
     );
     // Only a person's click in this dialog confirms what leaves with a manual
     // transfer's or accept's coin; an autonomous request is read under the
@@ -1992,7 +1992,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // buy resolve their cat inside the preview. The 5th arg is the coin the
     // person picked, so the notice describes the coin that will be spent.
     expect(src).toMatch(
-      /useCat21FundingPreview\(\s*intent,\s*deps,\s*fundingQueryLoading,\s*catQueryLoading,\s*pickedCoin,\s*fundingUtxos\.setKey,\s*fundingUtxos\.readFailed,\s*!catRefusedForGood\s*\)/
+      /useCat21FundingPreview\(\s*intent,\s*deps,\s*fundingQueryLoading,\s*catQueryLoading,\s*pickedCoin,\s*fundingUtxos\.setKey,\s*fundingUtxos\.readFailed,\s*catRefusedForGood && coinReads === 'repeat' \? 'once' : coinReads\s*\)/
     );
     expect(src).toMatch(/describeFundingNotice\(fundingState\)/);
     // The coin picker comes from the same preview state, never a second source.
@@ -2006,7 +2006,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // The notice shown beside a limit's sentence is one problem box; the gate
     // above still reads the full model.
     expect(src).toMatch(
-      /const shownNotice = noticeBesideLimit\(fundingModel, limit != null \|\| policyRefused\)/
+      /const shownNotice = noticeBesideLimit\(\s*fundingModel,\s*isSubmitting \|\| limit != null \|\| \(policyRefused && error != null\)\s*\)/
     );
     // The dialog funds from a coin set read fresh on open, and the preview
     // re-runs whenever that set changes.
@@ -2068,7 +2068,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     );
     expect(src).toContain('const fundingQueryLoading = fundingUtxos.loading;');
     expect(src).toMatch(
-      /pickedCoin,\s*fundingUtxos\.setKey,\s*fundingUtxos\.readFailed,\s*!catRefusedForGood\s*\)/
+      /pickedCoin,\s*fundingUtxos\.setKey,\s*fundingUtxos\.readFailed,\s*catRefusedForGood && coinReads === 'repeat' \? 'once' : coinReads\s*\)/
     );
     const fresh = read(
       join(EXTENSION_ROOT, 'src/app/pages/cat21-confirm/use-fresh-funding-utxos.ts')
@@ -2305,15 +2305,15 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
       /service\.mint\(\s*action\.intent,\s*transport,\s*previewCoin,\s*mintLandingConsents\(mintLanding, assetConsents\)\s*\)/
     );
     // A mint's landing holds Approve while a request is open, and its sentence
-    // then stands for a click's refusal; a limit shows beside it.
+    // then stands for a click's refusal, a limit's aside; a limit shows beside it.
     expect(src).toContain(
       'const landingRequestOpen = mintLandingHoldsApprove(mintLanding, assetConsents);'
     );
     expect(src).toContain(
-      'const clickError = landingRequestOpen || outdatedRefusal ? null : error;'
+      'const clickError = !outcomeUnknown && answerSteppedBack ? null : error;'
     );
-    // A click's answer (the transaction may have gone out) before a limit.
-    expect(src).toContain('submitError={clickError ?? shownLimit?.sentence ?? null}');
+    // One sentence: a transaction that may be out, else the limit, else the click's answer.
+    expect(src).toContain('submitError={shownError()}');
     expect(src).toMatch(/!landingRequestOpen &&\s*tipHoldsApprove\(intent, costLineModel\) &&/);
   });
 });

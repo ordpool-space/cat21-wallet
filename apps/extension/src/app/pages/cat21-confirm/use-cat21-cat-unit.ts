@@ -11,7 +11,7 @@ import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 
 import { catUnitOutpoint } from './cat-unit-outpoint';
 import type { DeclaredCat21Intent } from './declared-cat21-intent';
-import { COINS_READ_AGAIN_MS } from './use-cat21-funding-preview';
+import { COINS_READ_AGAIN_MS, type CoinReads } from './use-cat21-funding-preview';
 
 /**
  * What sits on the cat UTXO the dialog's action moves, read before Approve
@@ -35,7 +35,9 @@ export function useCat21CatUnit(
    * the seller's accept in the popup's own dialog): the coin is then read
    * under the SDK's confirmable rule (`readConfirmableCatUnit`).
    */
-  confirmable: boolean
+  confirmable: boolean,
+  /** Whether a coin that could not be checked is read again. */
+  reads: CoinReads
 ): CatUnitState {
   const waitsForCat =
     catLoading && (declared?.kind === 'transfer' || declared?.kind === 'place_bid');
@@ -49,13 +51,14 @@ export function useCat21CatUnit(
       confirmable,
       declared?.kind,
     ],
-    enabled: outpoint != null,
+    enabled: outpoint != null && reads !== 'off',
     // Read fresh for every dialog: a coin's content can change between two
     // dialogs, and Approve must never stand on an earlier read.
     gcTime: 0,
     refetchOnWindowFocus: false,
     refetchInterval: ({ state }) =>
-      state.status === 'error' || (state.data != null && catContentUnknown(state.data))
+      reads === 'repeat' &&
+      (state.status === 'error' || (state.data != null && catContentUnknown(state.data)))
         ? COINS_READ_AGAIN_MS
         : false,
     queryFn: () => {

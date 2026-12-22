@@ -348,6 +348,14 @@ export function outcomeHoldsApprove(reason: string): boolean {
   return reason === 'result-unknown';
 }
 
+/**
+ * Whether a click's answer says that the orderbook may have an ask or a bid.
+ * The person has to know it whatever else holds the button by now.
+ */
+export function mayBePosted(error: string | null): error is string {
+  return error === ASK_MAYBE_POSTED || error === BID_MAYBE_POSTED;
+}
+
 /** A refused click's sentence and the tokens of the requests it is about. */
 export interface ConsentRefusal {
   message: string;
