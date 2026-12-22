@@ -3,13 +3,24 @@ import { z } from 'zod';
 
 import { getAddressFromOutScript, getBtcSignerLibNetworkConfigByMode } from '@leather.io/bitcoin';
 
-import type { ApprovedCoin, CoinOnNetwork, SigningNetwork, SpentCoin } from './psbt-signing.types';
+import type {
+  ApprovedCoin,
+  CoinOnNetwork,
+  PsbtSigningPlan,
+  SigningNetwork,
+  SpentCoin,
+} from './psbt-signing.types';
 
 export const coinOnNetworkCopy = {
   reading: 'Checking this coin on the network…',
   notFound: 'This coin was not found on the network.',
-  readFailed: 'This coin could not be checked on the network.',
-  mismatch: 'This request describes a coin differently from the network, so nothing was signed.',
+  readFailed:
+    'The coins in this request could not be checked, so nothing was signed. Try again in a moment.',
+  mismatch:
+    'This request describes a coin differently than the network does, so nothing was signed.',
+  feeReading: 'Checking the coins of this transaction on the network…',
+  feeUnknown:
+    'The fee could not be checked, because this transaction spends a coin that the network does not know yet.',
   notOnTestNetwork: (network: string) =>
     `This request is for ${network}, but a coin in it could not be found there, so nothing was signed.`,
   notApproved: 'A coin in this request was not shown for approval, so nothing was signed.',
@@ -72,7 +83,8 @@ function mismatch(reason: string): CoinOnNetwork {
  * The coin as the PSBT gives it against the network's answer: the same script,
  * the same amount, and an address in the network's own form. The address is
  * what tells two networks apart whose bitcoin API is the same host. A script
- * without an address form cannot be told apart and counts on mainnet only.
+ * this wallet has no address form for (a bare public key, a pay-to-anchor)
+ * cannot be told apart and counts on mainnet only.
  */
 function compareCoin(
   coin: SpentCoin,
@@ -87,9 +99,10 @@ function compareCoin(
     coin.script,
     getBtcSignerLibNetworkConfigByMode(network.mode)
   );
-  const answered = output.scriptpubkey_address ?? null;
-  if (answered !== null && answered === address) return { state: 'found' };
-  if (answered === null && !address && network.mode === 'mainnet') return { state: 'found' };
+  const isOfThisNetwork = address
+    ? output.scriptpubkey_address === address
+    : network.mode === 'mainnet';
+  if (isOfThisNetwork) return { state: 'found' };
   return mismatch('The address is not of this network.');
 }
 
@@ -119,33 +132,56 @@ export async function readCoinsOnNetwork(
 }
 
 /**
- * Why a coin in this state is not signed on this network, or `null`. A test
- * network's coin has to be found there. On mainnet a missing coin may be the
- * output of a transaction not broadcast yet and a failed read says nothing
- * about the coin, so both can be signed, with the dialog saying which it is.
+ * Why a request that spends a coin in this state is refused, or `null`. Every
+ * input has to match the network, whoever signs it. A missing coin may be the
+ * output of a transaction not broadcast yet; one the wallet signs has to exist
+ * on a test network, because a signature does not say which network it is for.
  */
-export function refusalFor(coin: CoinOnNetwork, network: SigningNetwork): string | null {
-  if (coin.state === 'found') return null;
-  if (network.mode !== 'mainnet') return coinOnNetworkCopy.notOnTestNetwork(network.name);
-  return coin.state === 'mismatch' ? coinOnNetworkCopy.mismatch : null;
+export function refusalFor(
+  coin: CoinOnNetwork,
+  network: SigningNetwork,
+  { isSigned }: { isSigned: boolean }
+): string | null {
+  if (coin.state === 'mismatch') return coinOnNetworkCopy.mismatch;
+  if (coin.state === 'read-failed') return coinOnNetworkCopy.readFailed;
+  if (coin.state === 'not-found' && isSigned && network.mode !== 'mainnet') {
+    return coinOnNetworkCopy.notOnTestNetwork(network.name);
+  }
+  return null;
+}
+
+/** Why a request is refused after its coins were read, or `null`. */
+export function refusalAfterRead(
+  { coins, targets }: PsbtSigningPlan,
+  coinOf: (outpoint: string) => CoinOnNetwork | undefined,
+  network: SigningNetwork
+): string | null {
+  const signed = new Set(targets.map(({ outpoint }) => outpoint));
+  for (const { outpoint } of coins) {
+    const coin = coinOf(outpoint);
+    const refusal = coin && refusalFor(coin, network, { isSigned: signed.has(outpoint) });
+    if (refusal) return refusal;
+  }
+  return null;
 }
 
 /**
- * Throws unless every coin was approved and, read afresh, may be signed: found,
- * or in the very state the dialog showed for it.
+ * Throws unless every coin of the request was on screen and, read afresh, does
+ * not refuse it: found, or in the very state the dialog showed for it.
  */
 export async function assertCoinsApproved(
-  coins: SpentCoin[],
+  plan: PsbtSigningPlan,
   approved: ApprovedCoin[],
   network: SigningNetwork
 ): Promise<void> {
   const shown = new Map(approved.map(coin => [coin.outpoint, coin.shown]));
-  if (coins.some(coin => !shown.has(coin.outpoint))) {
+  if (plan.coins.some(coin => !shown.has(coin.outpoint))) {
     throw new Error(coinOnNetworkCopy.notApproved);
   }
-  for (const [outpoint, coin] of await readCoinsOnNetwork(coins, network)) {
-    const refusal = refusalFor(coin, network);
-    if (refusal) throw new Error(refusal);
+  const read = await readCoinsOnNetwork(plan.coins, network);
+  const refusal = refusalAfterRead(plan, outpoint => read.get(outpoint), network);
+  if (refusal) throw new Error(refusal);
+  for (const [outpoint, coin] of read) {
     if (coin.state !== 'found' && coin.state !== shown.get(outpoint)) {
       throw new Error(coinOnNetworkCopy.changedSinceShown);
     }
@@ -155,7 +191,7 @@ export async function assertCoinsApproved(
 /** Throws unless the network has every coin as described: for coins the wallet picks itself. */
 export async function assertCoinsFound(coins: SpentCoin[], network: SigningNetwork): Promise<void> {
   for (const coin of (await readCoinsOnNetwork(coins, network)).values()) {
-    const refusal = refusalFor(coin, network);
+    const refusal = refusalFor(coin, network, { isSigned: true });
     if (refusal) throw new Error(refusal);
     if (coin.state !== 'found') throw new Error(coinOnNetworkCopy.changedSinceShown);
   }

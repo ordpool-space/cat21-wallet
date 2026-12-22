@@ -3,9 +3,11 @@ import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex } from '@noble/hashes/utils';
 import * as btc from '@scure/btc-signer';
 import type { TransactionInput } from '@scure/btc-signer/psbt';
+import { RawOldTx } from '@scure/btc-signer/script';
 
-import { ecdsaPublicKeyToSchnorr } from '@leather.io/bitcoin';
+import { ecdsaPublicKeyToSchnorr, isDisallowedSighash } from '@leather.io/bitcoin';
 
+import { coinOnNetworkCopy } from './coin-on-network';
 import type { PsbtSigningPlan, SigningTarget, SpentCoin } from './psbt-signing.types';
 
 export const signingPlanCopy = {
@@ -13,6 +15,10 @@ export const signingPlanCopy = {
     `The coin of input ${position + 1} cannot be read from this request, so nothing was signed.`,
   noKey: (position: number) =>
     `This account has no key for input ${position + 1}, which the request asks it to sign, so nothing was signed.`,
+  noOwnCoin: 'This request has no coin this wallet can sign, so nothing was signed.',
+  sameCoinTwice: 'This request spends the same coin twice, so nothing was signed.',
+  sighashNotAllowed:
+    'This request asks for a kind of signature this wallet does not give, so nothing was signed.',
 };
 
 /** The compressed public keys of the account's payment and ordinals addresses (0/0). */
@@ -79,71 +85,90 @@ function ownKeyReader(keys: OwnPublicKeys) {
   };
 }
 
+/** The txid of a parent transaction as the PSBT carries it: the hash without witnesses. */
+function txidOf(parent: NonNullable<TransactionInput['nonWitnessUtxo']>): string {
+  return bytesToHex(sha256(sha256(RawOldTx.encode(parent))).reverse());
+}
+
 /**
- * The coin an input spends as the signer reads it, or `null` when the PSBT does
- * not say: without an outpoint, without its output, or with two copies of the
- * output (`witnessUtxo`, `nonWitnessUtxo`) that differ, because the dialog
- * reads one of them and the signer the other.
+ * The coin an input spends as the signer reads it, or why it cannot be read:
+ * the PSBT does not say (no outpoint, no output), or it contradicts itself (a
+ * parent transaction with another hash, or two copies of the output,
+ * `witnessUtxo` and `nonWitnessUtxo`, that differ).
  */
-export function spentCoinOf(input: TransactionInput): SpentCoin | null {
-  if (input.txid == null || input.index == null) return null;
-  const full = input.nonWitnessUtxo?.outputs[input.index];
-  if (input.nonWitnessUtxo && !full) return null;
-  const short = input.witnessUtxo;
-  const coin = full ?? short;
-  if (!coin) return null;
-  if (full && short) {
-    const isSameScript = bytesToHex(full.script) === bytesToHex(short.script);
-    if (!isSameScript || full.amount !== short.amount) return null;
+export function readSpentCoin(
+  input: TransactionInput,
+  position: number
+): { coin: SpentCoin } | { refusal: string } {
+  const { txid, index, nonWitnessUtxo: parent, witnessUtxo: short } = input;
+  const full = index == null ? undefined : parent?.outputs[index];
+  const output = full ?? short;
+  if (txid == null || index == null || !output) {
+    return { refusal: signingPlanCopy.unreadable(position) };
   }
-  const txid = bytesToHex(input.txid);
+  const parentTxid = bytesToHex(txid);
+  const isOtherParent = parent !== undefined && (!full || txidOf(parent) !== parentTxid);
+  const isOtherCopy =
+    full !== undefined &&
+    short !== undefined &&
+    (bytesToHex(full.script) !== bytesToHex(short.script) || full.amount !== short.amount);
+  if (isOtherParent || isOtherCopy) return { refusal: coinOnNetworkCopy.mismatch };
   return {
-    txid,
-    vout: input.index,
-    outpoint: `${txid}:${input.index}`,
-    script: coin.script,
-    amount: coin.amount,
+    coin: {
+      txid: parentTxid,
+      vout: index,
+      outpoint: `${parentTxid}:${index}`,
+      script: output.script,
+      amount: output.amount,
+      isProven: parent !== undefined,
+    },
   };
 }
 
 /**
  * What a request has the wallet sign, from the PSBT alone. The dialog names the
  * coins from it and the signer signs from it, so both see the same inputs. A
- * request that asks for something the wallet cannot read or has no key for is
- * refused as a whole, never signed in part.
+ * request is signed as asked or refused as a whole: every input has to say
+ * which coin it spends, each coin is spent once, at least one is ours, and each
+ * one the wallet signs has our key and a sighash type the request may use.
  */
 export function planPsbtSigning(
   inputs: TransactionInput[],
   keys: OwnPublicKeys,
-  request: SigningRequest
+  request: SigningRequest,
+  allowedSighash: number[] | undefined
 ): PsbtSigningPlan {
   const keyAt = inputs.length > 0 ? inputs.map(ownKeyReader(keys)) : [];
   const ownInputs = keyAt.flatMap((key, position) => (key ? [position] : []));
+  const coins: SpentCoin[] = [];
 
   function refuse(refusal: string): PsbtSigningPlan {
-    return { ownInputs, targets: [], refusal };
+    return { ownInputs, coins: [], targets: [], refusal };
   }
 
-  // Signing "what is ours" needs every input readable: an input the wallet
-  // cannot read may be one of its own.
-  if (request.kind === 'own-inputs') {
-    const unreadable = inputs.findIndex(input => spentCoinOf(input) === null);
-    if (unreadable !== -1) return refuse(signingPlanCopy.unreadable(unreadable));
+  for (const [position, input] of inputs.entries()) {
+    const read = readSpentCoin(input, position);
+    if ('refusal' in read) return refuse(read.refusal);
+    coins.push(read.coin);
+  }
+  if (new Set(coins.map(({ outpoint }) => outpoint)).size !== coins.length) {
+    return refuse(signingPlanCopy.sameCoinTwice);
   }
 
   const positions = request.kind === 'own-inputs' ? ownInputs : [...new Set(request.positions)];
+  // A descriptor's script carries the payment key; the PSBT need not repeat it.
+  if (positions.length === 0 || (request.kind !== 'descriptor' && ownInputs.length === 0)) {
+    return refuse(signingPlanCopy.noOwnCoin);
+  }
   const targets: SigningTarget[] = [];
   for (const position of positions) {
-    const input = inputs.at(position);
-    if (!input || !Number.isInteger(position) || position < 0) {
-      return refuse(signingPlanCopy.noKey(position));
-    }
-    // A descriptor's script carries the payment key; the PSBT need not repeat it.
+    const coin = position < 0 ? undefined : coins.at(position);
     const key = keyAt[position] ?? (request.kind === 'descriptor' ? 'segwit' : null);
-    if (!key) return refuse(signingPlanCopy.noKey(position));
-    const coin = spentCoinOf(input);
-    if (!coin) return refuse(signingPlanCopy.unreadable(position));
+    if (!coin || !key) return refuse(signingPlanCopy.noKey(position));
+    if (isDisallowedSighash(inputs[position].sighashType, allowedSighash)) {
+      return refuse(signingPlanCopy.sighashNotAllowed);
+    }
     targets.push({ position, key, ...coin });
   }
-  return { ownInputs, targets, refusal: null };
+  return { ownInputs, coins, targets, refusal: null };
 }

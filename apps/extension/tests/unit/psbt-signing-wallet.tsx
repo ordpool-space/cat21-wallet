@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { Provider } from 'react-redux';
 import { MemoryRouter } from 'react-router';
 
@@ -90,14 +90,18 @@ export function walletStore({ type = 'software', networkId = 'mainnet' }: Wallet
   return configureStore({ reducer: () => state });
 }
 
-export function walletWrapper(args: WalletStateArgs = {}) {
+interface WalletWrapperArgs extends WalletStateArgs {
+  initialEntries?: ComponentProps<typeof MemoryRouter>['initialEntries'];
+}
+
+export function walletWrapper({ initialEntries, ...args }: WalletWrapperArgs = {}) {
   const store = walletStore(args);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
       <Provider store={store}>
         <QueryClientProvider client={client}>
-          <MemoryRouter>{children}</MemoryRouter>
+          <MemoryRouter initialEntries={initialEntries}>{children}</MemoryRouter>
         </QueryClientProvider>
       </Provider>
     );

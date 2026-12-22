@@ -23,7 +23,9 @@ import { getPsbtTxInputs } from '@leather.io/bitcoin';
 import { useSignLedgerBitcoinTx } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 
 import { coinOnNetworkCopy } from '../coin-on-network';
-import type { ApprovedCoin } from '../psbt-signing.types';
+import { signingPlanCopy } from '../psbt-signing-plan';
+import type { RequestApproval } from '../psbt-signing.types';
+import { RequestClosedError } from '../request-closed-error';
 import { usePsbtSigner } from './use-psbt-signer';
 
 const mocks = vi.hoisted(() => ({
@@ -65,8 +67,11 @@ const ownOutput = {
   scriptpubkey_address: segwitPayment().address,
   value: Number(amount),
 };
-function approve(...vouts: number[]): ApprovedCoin[] {
-  return vouts.map(vout => ({ outpoint: `${txid}:${vout}`, shown: 'found' }));
+function approve(...vouts: number[]): RequestApproval {
+  return {
+    coins: vouts.map(vout => ({ outpoint: `${txid}:${vout}`, shown: 'found' })),
+    isOpen: () => true,
+  };
 }
 function signer(type: 'software' | 'ledger' = 'software') {
   return renderHook(() => usePsbtSigner(), { wrapper: walletWrapper({ type }) }).result.current;
@@ -87,34 +92,51 @@ describe('the signer', () => {
   it('signs approved coins only and touches no other input', async () => {
     const tx = psbtOf([inputOf(0, segwitScript), inputOf(1, segwitScript)]);
     await expect(
-      signer().signPsbt({ tx, approvedCoins: approve(0), request: { kind: 'own-inputs' } })
+      signer().signPsbt({
+        tx,
+        approval: approve(0),
+        request: { kind: 'site-named', positions: [0] },
+      })
     ).rejects.toThrow(coinOnNetworkCopy.notApproved);
     expect(signatures(tx)).toEqual([0, 0]);
 
     const signed = await signer().signPsbt({
       tx,
-      approvedCoins: approve(0),
+      approval: approve(0, 1),
       request: { kind: 'site-named', positions: [0] },
     });
     expect(signatures(signed)).toEqual([1, 0]);
   });
 
-  it('returns a request without own inputs as it came', async () => {
-    const tx = psbtOf([inputOf(0, btc.p2wpkh(foreignKey.publicKey).script)]);
-    const before = bytesToHex(tx.toPSBT());
-    const signed = await signer().signPsbt({
-      tx,
-      approvedCoins: [],
-      request: { kind: 'own-inputs' },
-    });
-    expect(bytesToHex(signed.toPSBT())).toBe(before);
+  it('throws for a request without own inputs', async () => {
+    const { script, address } = btc.p2wpkh(foreignKey.publicKey);
+    serve([{ ...ownOutput, scriptpubkey: bytesToHex(script), scriptpubkey_address: address }]);
+    await expect(
+      signer().signPsbt({
+        tx: psbtOf([inputOf(0, script)]),
+        approval: approve(0),
+        request: { kind: 'own-inputs' },
+      })
+    ).rejects.toThrow(signingPlanCopy.noOwnCoin);
+  });
+
+  it('signs nothing once the request is closed', async () => {
+    const tx = psbtOf([inputOf(0, segwitScript)]);
+    await expect(
+      signer().signPsbt({
+        tx,
+        approval: { ...approve(0), isOpen: () => false },
+        request: { kind: 'own-inputs' },
+      })
+    ).rejects.toThrow(RequestClosedError);
+    expect(signatures(tx)).toEqual([0]);
   });
 
   it('throws for a sighash type the request does not allow, and signs it when allowed', async () => {
     const sighashType = btc.SigHash.SINGLE_ANYONECANPAY;
     const tx = psbtOf([inputOf(0, segwitScript, { sighashType })]);
-    const args = { tx, approvedCoins: approve(0), request: { kind: 'own-inputs' as const } };
-    await expect(signer().signPsbt(args)).rejects.toThrow(/Input 1 could not be signed/u);
+    const args = { tx, approval: approve(0), request: { kind: 'own-inputs' as const } };
+    await expect(signer().signPsbt(args)).rejects.toThrow(signingPlanCopy.sighashNotAllowed);
     const signed = await signer().signPsbt({ ...args, allowedSighash: [sighashType] });
     const signature = signed.getInput(0).partialSig?.[0][1];
     expect(signature?.at(-1)).toBe(sighashType);
@@ -134,7 +156,7 @@ describe('the signer', () => {
     await expect(
       signer().signPsbt({
         tx: psbtOf([inputOf(0, segwitScript), inputOf(1, legacy.script)]),
-        approvedCoins: approve(0, 1),
+        approval: approve(0, 1),
         request: { kind: 'own-inputs' },
       })
     ).rejects.toThrow(/Input 2 could not be signed/u);
@@ -147,10 +169,15 @@ describe('the Ledger path', () => {
       inputOf(0, segwitScript),
       inputOf(1, btc.p2wpkh(foreignKey.publicKey).script),
     ]);
+    const { script, address } = btc.p2wpkh(foreignKey.publicKey);
+    serve([
+      ownOutput,
+      { ...ownOutput, scriptpubkey: bytesToHex(script), scriptpubkey_address: address },
+    ]);
     mocks.listen.mockResolvedValue(tx);
     await signer('ledger').signPsbt({
       tx,
-      approvedCoins: approve(0),
+      approval: approve(0, 1),
       request: { kind: 'own-inputs' },
     });
     expect(mocks.toDevice.mock.calls.map(([, config]) => config)).toEqual([
@@ -158,12 +185,24 @@ describe('the Ledger path', () => {
     ]);
   });
 
+  it('does not reach the device for an input that carries our signature', async () => {
+    const tx = psbtOf([inputOf(0, segwitScript)]);
+    tx.signIdx(segwitKey.privateKey, 0);
+    const signed = await signer('ledger').signPsbt({
+      tx,
+      approval: approve(0),
+      request: { kind: 'own-inputs' },
+    });
+    expect(signatures(signed)).toEqual([1]);
+    expect(mocks.toDevice).not.toHaveBeenCalled();
+  });
+
   it('does not reach the device for a coin that differs from the network', async () => {
     serve([{ ...ownOutput, value: 1 }]);
     await expect(
       signer('ledger').signPsbt({
         tx: psbtOf([inputOf(0, segwitScript)]),
-        approvedCoins: approve(0),
+        approval: approve(0),
         request: { kind: 'own-inputs' },
       })
     ).rejects.toThrow(coinOnNetworkCopy.mismatch);

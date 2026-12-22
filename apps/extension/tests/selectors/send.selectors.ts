@@ -25,7 +25,8 @@ export enum SendCryptoAssetSelectors {
   // HACK -- Cat21: what the network says about a coin a request signs, and which network it is.
   PsbtCoinReading = 'psbt-coin-reading',
   PsbtCoinNotFound = 'psbt-coin-not-found',
-  PsbtCoinReadFailed = 'psbt-coin-read-failed',
+  PsbtReadAgain = 'psbt-read-again',
+  PsbtFeeUnknown = 'psbt-fee-unknown',
   PsbtRefusal = 'psbt-refusal',
   PsbtNetwork = 'psbt-network',
   SendFiatValue = 'send-fiat-value',

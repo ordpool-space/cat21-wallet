@@ -8,7 +8,11 @@ import * as RadixTooltip from '@radix-ui/react-tooltip';
 import * as btc from '@scure/btc-signer';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
-import { type EsploraAnswer, esploraTxFetch } from '@tests/unit/esplora-tx-fetch';
+import {
+  type EsploraAnswer,
+  type EsploraOutput,
+  esploraTxFetch,
+} from '@tests/unit/esplora-tx-fetch';
 import {
   foreignKey,
   psbtOf,
@@ -42,6 +46,7 @@ import { RpcSignPsbt } from '@app/pages/rpc-sign-psbt/rpc-sign-psbt';
 const mocks = vi.hoisted(() => ({
   params: new URLSearchParams(),
   sendMessage: vi.fn(),
+  broadcast: vi.fn(),
   scan: vi.fn(),
 }));
 vi.mock('@app/common/initial-search-params', () => ({
@@ -63,7 +68,7 @@ vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
   useCalculateBitcoinFiatValue: () => () => undefined,
 }));
 vi.mock('@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction', () => ({
-  useBitcoinBroadcastTransaction: () => ({ broadcastTx: vi.fn(), isBroadcasting: false }),
+  useBitcoinBroadcastTransaction: () => ({ broadcastTx: mocks.broadcast, isBroadcasting: false }),
 }));
 vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
   useCurrentUtxos: () => ({ refetchUtxos: vi.fn() }),
@@ -73,6 +78,13 @@ vi.mock('@shared/utils', async importOriginal => ({
   ...(await importOriginal<object>()),
   closeWindow: () => undefined,
 }));
+
+const differently =
+  'This request describes a coin differently than the network does, so nothing was signed.';
+const notChecked =
+  'The coins in this request could not be checked, so nothing was signed. Try again in a moment.';
+const feeUnknown =
+  'The fee could not be checked, because this transaction spends a coin that the network does not know yet.';
 
 const txid = 'ab'.repeat(32);
 const foreignTxid = 'cd'.repeat(32);
@@ -124,11 +136,23 @@ function outputOf(input: Input, mode: BitcoinNetworkModes = 'mainnet') {
 }
 
 const network: Record<string, Record<string, EsploraAnswer>> = {};
+/** The bitcoin API of `mode` holds the coins of these inputs, as the inputs give them. */
+function serveCoins(inputs: Input[], mode: keyof typeof apis = 'mainnet') {
+  const answers: Record<string, EsploraOutput[]> = {};
+  for (const input of inputs) {
+    const outputs = (answers[String(input.txid)] ??= []);
+    outputs[input.index ?? 0] = outputOf(input, mode);
+  }
+  network[apis[mode]] = answers;
+}
 let api: ReturnType<typeof esploraTxFetch>;
 
 type WayIn = 'signPsbt' | 'legacy';
 interface Request {
   inputs: Input[];
+  /** The request as it is sent, when not the PSBT of `inputs`. */
+  hex?: string;
+  broadcast?: boolean;
   networkId?: string;
   signAtIndex?: number[];
   descriptor?: string;
@@ -139,8 +163,9 @@ function LocationState() {
   return <output data-testid="error">{JSON.stringify(state)}</output>;
 }
 
-function openRequest(wayIn: WayIn, { inputs, networkId, signAtIndex, descriptor }: Request) {
-  const hex = bytesToHex(psbtOf(inputs).toPSBT());
+function openRequest(wayIn: WayIn, request: Request) {
+  const { inputs, networkId, signAtIndex, descriptor, broadcast } = request;
+  const hex = request.hex ?? bytesToHex(psbtOf(inputs).toPSBT());
   mocks.params = new URLSearchParams({
     origin: 'https://site.example',
     tabId: '7',
@@ -151,12 +176,13 @@ function openRequest(wayIn: WayIn, { inputs, networkId, signAtIndex, descriptor 
     mocks.params.set('requestId', 'request');
     mocks.params.set('hex', hex);
     if (descriptor) mocks.params.set('descriptor', descriptor);
+    if (broadcast) mocks.params.set('broadcast', 'true');
     signAtIndex?.forEach(index => mocks.params.append('signAtIndex', String(index)));
   } else {
     mocks.params.set('request', createUnsecuredToken({ hex, signAtIndex: signAtIndex ?? [] }));
   }
   const Wrapper = walletWrapper();
-  render(
+  return render(
     <Wrapper>
       <RadixTooltip.Provider>
         <Routes>
@@ -204,6 +230,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', api.fetch);
   vi.stubGlobal('chrome', { ...chrome, tabs: { sendMessage: mocks.sendMessage } });
   mocks.sendMessage.mockReset();
+  mocks.broadcast.mockReset();
   mocks.scan.mockReset();
   mocks.scan.mockResolvedValue(cleanScan);
 });
@@ -219,14 +246,13 @@ describe.each<WayIn>(['signPsbt', 'legacy'])('a request through %s', wayIn => {
     ['P2WSH with our key', policyInput],
     ['taproot leaf with our key', leafInput],
   ])('names and signs a coin of the %s next to foreign inputs', async (_, input) => {
-    network[apis.mainnet] = { [txid]: [outputOf(input)] };
-    openRequest(wayIn, {
-      inputs: [
-        foreign(0),
-        input,
-        { ...foreign(1), witnessUtxo: { script: foreignSh.script, amount } },
-      ],
-    });
+    const inputs = [
+      foreign(0),
+      input,
+      { ...foreign(1), witnessUtxo: { script: foreignSh.script, amount } },
+    ];
+    serveCoins(inputs);
+    openRequest(wayIn, { inputs });
     expect(namedCoins()).toEqual([`${txid}:0`]);
     await confirm();
     expect(signatures(await signedPsbt())).toEqual([0, 1, 0]);
@@ -234,10 +260,9 @@ describe.each<WayIn>(['signPsbt', 'legacy'])('a request through %s', wayIn => {
 
   it('leaves a foreign taproot input as it came', async () => {
     const script = btc.p2tr(foreignKey.publicKey.slice(1)).script;
-    network[apis.mainnet] = { [txid]: [outputOf(paymentInput)] };
-    openRequest(wayIn, {
-      inputs: [paymentInput, { ...foreign(0), witnessUtxo: { script, amount } }],
-    });
+    const inputs = [paymentInput, { ...foreign(0), witnessUtxo: { script, amount } }];
+    serveCoins(inputs);
+    openRequest(wayIn, { inputs });
     await confirm();
     const tx = await signedPsbt();
     expect(signatures(tx)).toEqual([1, 0]);
@@ -245,8 +270,9 @@ describe.each<WayIn>(['signPsbt', 'legacy'])('a request through %s', wayIn => {
   });
 
   it('refuses an index the site named that the account has no key for', async () => {
-    network[apis.mainnet] = { [txid]: [outputOf(paymentInput)] };
-    openRequest(wayIn, { inputs: [paymentInput, foreign(0)], signAtIndex: [0, 1] });
+    const inputs = [paymentInput, foreign(0)];
+    serveCoins(inputs);
+    openRequest(wayIn, { inputs, signAtIndex: [0, 1] });
     const refusal = await screen.findByTestId(SendCryptoAssetSelectors.PsbtRefusal);
     expect(refusal.textContent).toContain('This account has no key for input 2');
     expect(confirmButton()).toHaveProperty('disabled', true);
@@ -302,7 +328,7 @@ describe.each<WayIn>(['signPsbt', 'legacy'])('a request through %s', wayIn => {
     network[apis.mainnet] = { [txid]: [{ ...outputOf(paymentInput), value: 9_999 }] };
     openRequest(wayIn, { inputs: [paymentInput] });
     const refusal = await screen.findByTestId(SendCryptoAssetSelectors.PsbtRefusal);
-    expect(refusal.textContent).toContain('describes a coin differently from the network');
+    expect(refusal.textContent).toContain(differently);
     expect(confirmButton()).toHaveProperty('disabled', true);
   });
 
@@ -315,18 +341,16 @@ describe.each<WayIn>(['signPsbt', 'legacy'])('a request through %s', wayIn => {
     expect(signatures(await signedPsbt())).toEqual([1]);
   });
 
-  it('says that a mainnet coin could not be checked, reads it again on Retry, and can sign', async () => {
+  it('refuses while a mainnet coin could not be read, and signs after Retry read it', async () => {
     network[apis.mainnet] = { [txid]: 503 };
     openRequest(wayIn, { inputs: [paymentInput] });
-    const line = await screen.findByTestId(SendCryptoAssetSelectors.PsbtCoinReadFailed);
-    expect(line.textContent).toBe('This coin could not be checked on the network.');
-    expect(confirmButton()).toHaveProperty('disabled', false);
-    network[apis.mainnet] = { [txid]: [outputOf(paymentInput)] };
-    fireEvent.click(screen.getByText('Retry'));
-    await waitFor(() =>
-      expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtCoinReadFailed)).toBeNull()
-    );
+    const refusal = await screen.findByTestId(SendCryptoAssetSelectors.PsbtRefusal);
+    expect(refusal.textContent).toContain(notChecked);
+    expect(confirmButton()).toHaveProperty('disabled', true);
+    serveCoins([paymentInput]);
+    fireEvent.click(screen.getByTestId(SendCryptoAssetSelectors.PsbtReadAgain));
     await confirm();
+    expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtRefusal)).toBeNull();
     expect(signatures(await signedPsbt())).toEqual([1]);
   });
 
@@ -338,7 +362,7 @@ describe.each<WayIn>(['signPsbt', 'legacy'])('a request through %s', wayIn => {
     network[apis.mainnet] = { [txid]: [{ ...outputOf(paymentInput), value: 1 }] };
     fireEvent.click(confirmButton());
     const error = await screen.findByTestId('error');
-    expect(error.textContent).toContain('describes a coin differently from the network');
+    expect(error.textContent).toContain(differently);
     expect(api.calls).toHaveLength(2);
     expect(mocks.sendMessage).not.toHaveBeenCalled();
   });
@@ -374,14 +398,13 @@ describe('a request with a descriptor', () => {
   const locked = own(policy.script);
 
   it('signs the locked input only', async () => {
-    network[apis.mainnet] = { [txid]: [outputOf(locked)] };
-    openRequest('signPsbt', {
-      inputs: [locked, { ...paymentInput, txid: foreignTxid }],
-      descriptor,
-    });
+    const inputs = [locked, { ...paymentInput, txid: foreignTxid }];
+    serveCoins(inputs);
+    openRequest('signPsbt', { inputs, descriptor });
     await confirm();
     expect(signatures(await signedPsbt())).toEqual([1, 0]);
-    expect(api.calls).toEqual(Array(2).fill(`${apis.mainnet}/tx/${txid}`));
+    const reads = [`${apis.mainnet}/tx/${txid}`, `${apis.mainnet}/tx/${foreignTxid}`];
+    expect(api.calls).toEqual([...reads, ...reads]);
   });
 
   it('refuses it on a test network that does not have the coin', async () => {
@@ -392,18 +415,255 @@ describe('a request with a descriptor', () => {
   });
 });
 
-describe('every input of a request', () => {
-  it.todo('refuses when the script or amount of any input differs from the network');
-  it.todo('refuses when any input could not be read, on every network');
-  it.todo('refuses when an own input that is not named differs');
-  it.todo('shows no fee figure while an input is not known to the network');
-  it.todo('takes script and amount of an unknown coin from its whole parent transaction');
-  it.todo('refuses when the two copies of a coin in the request differ');
-  it.todo('refuses a request without a coin of the wallet');
-  it.todo('refuses a sighash type that is not allowed');
+/** An unsigned transaction whose output 0 is the coin of `input`, and an input that spends it. */
+function withParent(input: Input): Input {
+  if (!input.witnessUtxo) throw new Error('The test input has no coin');
+  const parent = new btc.Transaction({ allowUnknownOutputs: true });
+  parent.addInput({ ...foreign(5), txid: 'ee'.repeat(32) });
+  parent.addOutput(input.witnessUtxo);
+  parent.sign(foreignKey.privateKey);
+  parent.finalize();
+  return { ...input, txid: parent.id, index: 0, nonWitnessUtxo: parent.extract() };
+}
+async function refusalText() {
+  return (await screen.findByTestId(SendCryptoAssetSelectors.PsbtRefusal)).textContent;
+}
+async function expectRefused(sentence: string) {
+  expect(await refusalText()).toContain(sentence);
+  expect(confirmButton()).toHaveProperty('disabled', true);
+  expect(screen.queryByText('Transaction fee')).toBeNull();
+  fireEvent.click(confirmButton());
+  expect(mocks.sendMessage).not.toHaveBeenCalled();
+}
+const ordinalsInput = own(taprootPayment().script, { index: 1 });
+
+describe.each<WayIn>(['signPsbt', 'legacy'])('every input of a request through %s', wayIn => {
+  it.each<[string, Partial<EsploraOutput>]>([
+    ['amount', { value: 9_999 }],
+    ['script', { scriptpubkey: bytesToHex(ordinalsInput.witnessUtxo?.script ?? new Uint8Array()) }],
+  ])('has the %s of the network, or the request is refused', async (_, difference) => {
+    serveCoins([paymentInput, foreign(0)]);
+    network[apis.mainnet][foreignTxid] = [{ ...outputOf(foreign(0)), ...difference }];
+    openRequest(wayIn, { inputs: [paymentInput, foreign(0)], signAtIndex: [0] });
+    await expectRefused(differently);
+  });
+
+  it('refuses a coin of the wallet that the request gives as somebody else’s', async () => {
+    serveCoins([paymentInput, ordinalsInput]);
+    openRequest(wayIn, { inputs: [paymentInput, { ...foreign(1), txid }] });
+    await expectRefused(differently);
+  });
+
+  it.each([
+    ['second', [0]],
+    ['first', [1]],
+  ])('refuses when the %s own input differs and is not named', async (_, signAtIndex) => {
+    const inputs = [paymentInput, ordinalsInput];
+    serveCoins(inputs);
+    const differing = inputs.map((input, position) =>
+      signAtIndex.includes(position) || !input.witnessUtxo
+        ? input
+        : { ...input, witnessUtxo: { ...input.witnessUtxo, amount: 1n } }
+    );
+    openRequest(wayIn, { inputs: differing, signAtIndex });
+    await expectRefused(differently);
+  });
+
+  it.each(['mainnet', 'testnet'] as const)('is read on %s, or refused', async mode => {
+    serveCoins([paymentInput], mode);
+    network[apis[mode]][foreignTxid] = 503;
+    openRequest(wayIn, { inputs: [paymentInput, foreign(0)], networkId: mode });
+    await expectRefused(notChecked);
+  });
+
+  it.each(['mainnet', 'testnet'] as const)(
+    'may be unknown to %s when it is not ours, and then no fee figure is shown',
+    async mode => {
+      serveCoins([paymentInput], mode);
+      openRequest(wayIn, { inputs: [paymentInput, foreign(0)], networkId: mode });
+      const fee = await screen.findByTestId(SendCryptoAssetSelectors.PsbtFeeUnknown);
+      expect(fee.textContent).toBe(feeUnknown);
+      expect(screen.queryByText('0.00009 BTC')).toBeNull();
+      await confirm();
+      expect(signatures(await signedPsbt())).toEqual([1, 0]);
+    }
+  );
+
+  it('shows the fee once every coin is known', async () => {
+    serveCoins([paymentInput, foreign(0)]);
+    openRequest(wayIn, { inputs: [paymentInput, foreign(0)] });
+    expect(await screen.findByText('0.00009 BTC')).toBeTruthy();
+    expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtFeeUnknown)).toBeNull();
+  });
+
+  it('shows the fee of an unknown coin whose whole parent the request carries', async () => {
+    serveCoins([paymentInput]);
+    openRequest(wayIn, { inputs: [paymentInput, withParent(foreign(0))] });
+    expect(await screen.findByText('0.00009 BTC')).toBeTruthy();
+    expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtFeeUnknown)).toBeNull();
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1, 0]);
+  });
+
+  // The library decodes a version 0 PSBT with such copies; a version 2 one it does
+  // not decode, and it does not name the copies in its error.
+  it.each([0, 2])('refuses two copies of a coin that differ (PSBT version %i)', async version => {
+    const input = withParent(paymentInput);
+    serveCoins([input]);
+    const hex = bytesToHex(psbtOf([input]).toPSBT(version));
+    const coin = `881300000000000016${bytesToHex(segwitPayment().script)}`;
+    const second = hex.lastIndexOf(coin);
+    expect(hex.indexOf(coin)).toBeLessThan(second);
+    openRequest(wayIn, {
+      inputs: [],
+      hex: `${hex.slice(0, second)}8913${hex.slice(second + 4)}`,
+    });
+    if (version === 0) return expectRefused(differently);
+    expect(await screen.findByTestId('error')).toBeTruthy();
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('refuses a parent transaction that is not the one the input names', async () => {
+    // Without signatures the library does not compare its hash with the txid.
+    const parent = new btc.Transaction();
+    parent.addInput({ txid: 'ee'.repeat(32), index: 0 });
+    parent.addOutput({ script: segwitPayment().script, amount });
+    serveCoins([paymentInput]);
+    openRequest(wayIn, {
+      inputs: [{ ...paymentInput, nonWitnessUtxo: parent.toBytes(true, false) }],
+    });
+    await expectRefused(differently);
+  });
+
+  it('refuses a request without a coin of the wallet', async () => {
+    serveCoins([foreign(0)]);
+    openRequest(wayIn, { inputs: [foreign(0)] });
+    await expectRefused('This request has no coin this wallet can sign, so nothing was signed.');
+  });
+
+  it('refuses the same coin at two inputs', async () => {
+    serveCoins([paymentInput]);
+    openRequest(wayIn, { inputs: [paymentInput, paymentInput] });
+    await expectRefused('This request spends the same coin twice, so nothing was signed.');
+  });
+
+  it('refuses a sighash type that is not allowed, for the whole request', async () => {
+    const single = { ...ordinalsInput, sighashType: btc.SigHash.SINGLE };
+    serveCoins([paymentInput, ordinalsInput]);
+    openRequest(wayIn, { inputs: [paymentInput, single] });
+    await expectRefused(
+      'This request asks for a kind of signature this wallet does not give, so nothing was signed.'
+    );
+  });
+
+  it('leaves a foreign input with such a sighash type alone', async () => {
+    const inputs = [paymentInput, { ...foreign(0), sighashType: btc.SigHash.SINGLE }];
+    serveCoins(inputs);
+    openRequest(wayIn, { inputs });
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1, 0]);
+  });
 });
 
-describe('Confirm', () => {
-  it.todo('starts one signature for two clicks');
-  it.todo('signs nothing once the dialog is closed');
+describe.each([
+  ['signPsbt', undefined],
+  ['legacy', undefined],
+  ['signPsbt', 'descriptor'],
+] as const)('Confirm of a request through %s (%s)', (wayIn, kind) => {
+  const descriptor = kind && `wsh(pk(${segwitAccount.publicExtendedKey}/0/0))`;
+  const input = descriptor ? own(btc.p2wsh(btc.p2pk(segwitKey.publicKey)).script) : paymentInput;
+
+  async function clickWhileTheCoinIsRead(broadcast = false) {
+    vi.stubGlobal('fetch', api.fetch);
+    serveCoins([input]);
+    const { unmount } = openRequest(wayIn, { inputs: [input], descriptor, broadcast });
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    const held = Promise.withResolvers<Response>();
+    const reads = vi.fn(() => held.promise);
+    vi.stubGlobal('fetch', reads);
+    const button = confirmButton();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    async function answer() {
+      const response = Response.json({ txid, vout: [outputOf(input)] });
+      held.resolve(response);
+      await waitFor(() => expect(response.bodyUsed).toBe(true));
+    }
+    return { reads, unmount, answer };
+  }
+
+  it('makes one signature for two clicks', async () => {
+    const { reads, answer } = await clickWhileTheCoinIsRead();
+    if (wayIn === 'signPsbt') {
+      await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', true));
+      expect(confirmButton().getAttribute('aria-busy')).toBe('true');
+    }
+    await answer();
+    expect(signatures(await signedPsbt())).toEqual([1]);
+    expect(reads).toHaveBeenCalledTimes(1);
+  });
+
+  it('signs nothing when the dialog was closed during the read', async () => {
+    const { unmount, answer } = await clickWhileTheCoinIsRead();
+    unmount();
+    await answer();
+    await new Promise(resolve => setTimeout(resolve));
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it.runIf(wayIn === 'signPsbt')('broadcasts once, and not after the dialog closed', async () => {
+    const first = await clickWhileTheCoinIsRead(true);
+    await first.answer();
+    await waitFor(() => expect(mocks.broadcast).toHaveBeenCalledTimes(1));
+    first.unmount();
+    const second = await clickWhileTheCoinIsRead(true);
+    second.unmount();
+    await second.answer();
+    await new Promise(resolve => setTimeout(resolve));
+    expect(mocks.broadcast).toHaveBeenCalledTimes(1);
+  });
+
+  it.runIf(wayIn === 'signPsbt')(
+    'signs nothing when Cancel was pressed during the read',
+    async () => {
+      const { answer } = await clickWhileTheCoinIsRead();
+      fireEvent.click(screen.getByTestId('sign-psbt-deny-button'));
+      await answer();
+      await new Promise(resolve => setTimeout(resolve));
+      expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(mocks.sendMessage.mock.calls)).toContain('User rejected');
+    }
+  );
+});
+
+describe.each<WayIn>(['signPsbt', 'legacy'])('a signature a request through %s carries', wayIn => {
+  const inputs = [leafInput, ordinalsInput];
+  function carrying(signatureOf: Input[]) {
+    const signed = psbtOf(signatureOf);
+    signed.signIdx(taprootKey.privateKey, 0);
+    const tx = psbtOf(inputs);
+    tx.updateInput(0, { tapScriptSig: signed.getInput(0).tapScriptSig }, true);
+    return tx;
+  }
+
+  it('counts when it is ours and valid, next to the one still to make', async () => {
+    serveCoins(inputs);
+    const before = carrying(inputs);
+    openRequest(wayIn, { inputs, hex: bytesToHex(before.toPSBT()) });
+    await confirm();
+    const tx = await signedPsbt();
+    expect(signatures(tx)).toEqual([1, 1]);
+    expect(tx.getInput(0).tapScriptSig).toEqual(before.getInput(0).tapScriptSig);
+  });
+
+  it('is an error when it is ours and not valid', async () => {
+    serveCoins(inputs);
+    const before = carrying([leafInput, foreign(0)]);
+    openRequest(wayIn, { inputs, hex: bytesToHex(before.toPSBT()) });
+    await confirm();
+    expect((await screen.findByTestId('error')).textContent).toContain(
+      'Input 1 carries a signature of this wallet that is not valid, so nothing was signed.'
+    );
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+  });
 });

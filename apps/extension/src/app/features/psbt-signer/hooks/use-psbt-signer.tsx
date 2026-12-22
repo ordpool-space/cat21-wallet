@@ -4,7 +4,6 @@ import { hexToBytes } from '@noble/hashes/utils';
 import * as btc from '@scure/btc-signer';
 import { RawPSBTV0, RawPSBTV2 } from '@scure/btc-signer/psbt';
 
-import { getPsbtTxInputs } from '@leather.io/bitcoin';
 import { isString } from '@leather.io/utils';
 
 import { logger } from '@shared/logger';
@@ -15,7 +14,7 @@ import {
 } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 
 import type { SigningRequest } from '../psbt-signing-plan';
-import type { ApprovedCoin } from '../psbt-signing.types';
+import type { RequestApproval } from '../psbt-signing.types';
 import { usePsbtSigningGate } from './use-psbt-signing-gate';
 
 export type RawPsbt = ReturnType<typeof RawPSBTV0.decode>;
@@ -25,7 +24,7 @@ interface SignPsbtArgs {
   /* HACK -- Cat21: the signer works out itself which inputs to sign, from the
    * request and the coins the person approved. Upstream:
    * signingConfig: BitcoinInputSigningConfig[]; */
-  approvedCoins: ApprovedCoin[];
+  approval: RequestApproval;
   request: SigningRequest;
   tx: btc.Transaction;
 }
@@ -39,9 +38,9 @@ export function usePsbtSigner() {
       // HACK -- Cat21: signs the approved coins only, each read afresh from the
       // network right before. Upstream:
       // async signPsbt({ allowedSighash, signingConfig, tx }: SignPsbtArgs) {
-      async signPsbt({ allowedSighash, approvedCoins, request, tx }: SignPsbtArgs) {
-        const signingConfig = await passSigningGate(getPsbtTxInputs(tx), request, approvedCoins);
-        // Nothing in the request is the wallet's: the PSBT goes back as it came.
+      async signPsbt({ allowedSighash, approval, request, tx }: SignPsbtArgs) {
+        const signingConfig = await passSigningGate({ tx, request, allowedSighash, approval });
+        // Every input asked for already carries our signature.
         if (signingConfig.length === 0) return tx;
         addMissingTapInteralKeys(tx, signingConfig);
         return signBitcoinTx(tx.toPSBT(), signingConfig, allowedSighash);

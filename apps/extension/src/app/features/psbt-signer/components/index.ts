@@ -7,3 +7,4 @@ export { PsbtRequestFee } from './psbt-request-fee';
 export { PsbtRequestHeader } from './psbt-request-header';
 export { PsbtRequestRaw } from './psbt-request-raw';
 export { PsbtRequestSighashWarningLabel } from './psbt-request-sighash-warning-label';
+export { PsbtUnknownFee } from './psbt-unknown-fee';

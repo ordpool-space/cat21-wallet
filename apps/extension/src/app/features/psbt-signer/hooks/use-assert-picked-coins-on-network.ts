@@ -5,7 +5,7 @@ import * as btc from '@scure/btc-signer';
 import { getPsbtTxInputs } from '@leather.io/bitcoin';
 
 import { assertCoinsFound } from '../coin-on-network';
-import { signingPlanCopy, spentCoinOf } from '../psbt-signing-plan';
+import { readSpentCoin } from '../psbt-signing-plan';
 import { useSigningNetwork } from './use-signing-network';
 
 /**
@@ -18,9 +18,9 @@ export function useAssertPickedCoinsOnNetwork() {
   return useCallback(
     async (psbt: Uint8Array) => {
       const coins = getPsbtTxInputs(btc.Transaction.fromPSBT(psbt)).map((input, position) => {
-        const coin = spentCoinOf(input);
-        if (!coin) throw new Error(signingPlanCopy.unreadable(position));
-        return coin;
+        const read = readSpentCoin(input, position);
+        if ('refusal' in read) throw new Error(read.refusal);
+        return read.coin;
       });
       await assertCoinsFound(coins, network);
     },

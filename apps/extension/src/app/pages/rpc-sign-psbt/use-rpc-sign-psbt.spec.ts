@@ -63,6 +63,10 @@ vi.mock('@app/features/psbt-signer/hooks/use-psbt-signer', () => ({
   }),
 }));
 
+vi.mock('@app/features/psbt-signer/hooks/use-open-request', () => ({
+  useOpenRequest: () => ({ isOpen: () => true, close: () => undefined }),
+}));
+
 vi.mock('@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction', () => ({
   useBitcoinBroadcastTransaction: () => ({
     broadcastTx: mocks.broadcastTx,
@@ -234,7 +238,7 @@ describe(useRpcSignPsbt.name, () => {
     expect(mocks.signDescriptorPsbt).toHaveBeenCalledWith(
       psbtHex,
       singleSigDescriptor,
-      approvedCoins
+      expect.objectContaining({ coins: approvedCoins })
     );
     expect(mocks.track).toHaveBeenCalledWith('user_approved_sign_and_broadcast_psbt', { origin });
     expect(broadcastedTxs).toHaveLength(1);

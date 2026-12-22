@@ -6,6 +6,7 @@ import { useRpcSignPsbt } from './use-rpc-sign-psbt';
 
 export function RpcSignPsbt() {
   const {
+    allowedSighash,
     broadcast,
     descriptor,
     indexesToSign,
@@ -19,6 +20,7 @@ export function RpcSignPsbt() {
   return (
     <>
       <PsbtSigner
+        allowedSighash={allowedSighash}
         descriptor={descriptor}
         indexesToSign={indexesToSign}
         isBroadcasting={isBroadcasting}

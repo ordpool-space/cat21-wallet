@@ -22,8 +22,10 @@ import { formatFiat } from '@app/common/fiat-value';
 import { SignPsbtArgs } from '@app/common/psbt/requests';
 import { useRpcSignPsbtParams } from '@app/common/psbt/use-psbt-request-params';
 import { useDescriptorPsbtDetails } from '@app/features/psbt-signer/hooks/use-descriptor-psbt-details';
+import { useOpenRequest } from '@app/features/psbt-signer/hooks/use-open-request';
 import { usePsbtSigner } from '@app/features/psbt-signer/hooks/use-psbt-signer';
 import { signingRequestOf } from '@app/features/psbt-signer/psbt-signing-plan';
+import { RequestClosedError } from '@app/features/psbt-signer/request-closed-error';
 import { useBitcoinBroadcastTransaction } from '@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction';
 import { useCurrentUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import {
@@ -55,6 +57,8 @@ export function useRpcSignPsbt() {
   } = useRpcSignPsbtParams();
   const { signPsbt, getPsbtAsTransaction } = usePsbtSigner();
   const signDescriptorPsbt = useSignDescriptorPsbt();
+  // HACK -- Cat21: a dialog closed while the coins are read signs nothing.
+  const { isOpen, close } = useOpenRequest();
   const descriptorDetails = useDescriptorPsbtDetails(psbtHex ?? '', descriptor ?? '');
   const { broadcastTx, isBroadcasting } = useBitcoinBroadcastTransaction();
   const { refetchUtxos } = useCurrentUtxos();
@@ -135,6 +139,8 @@ export function useRpcSignPsbt() {
   }
 
   return {
+    // HACK -- Cat21: the dialog refuses any other type. A descriptor allows the default types only.
+    allowedSighash: descriptor ? undefined : allowedSighash,
     broadcast,
     descriptor,
     indexesToSign: signAtIndex,
@@ -157,7 +163,10 @@ export function useRpcSignPsbt() {
       // coordinator to complete.
       if (descriptor) {
         try {
-          const signedTx = await signDescriptorPsbt(psbtHex, descriptor, approvedCoins);
+          const signedTx = await signDescriptorPsbt(psbtHex, descriptor, {
+            coins: approvedCoins,
+            isOpen,
+          });
           const signedPsbtHex = bytesToHex(signedTx.toPSBT());
 
           if (broadcast) {
@@ -193,6 +202,8 @@ export function useRpcSignPsbt() {
           closeWindow();
           return;
         } catch (e) {
+          // HACK -- Cat21: the closed request has its answer already.
+          if (e instanceof RequestClosedError) return;
           void sendMessageToOriginatingFrame(
             { documentId, tabId },
             createRpcErrorResponse('signPsbt', {
@@ -223,7 +234,7 @@ export function useRpcSignPsbt() {
           tx,
           // HACK -- Cat21: the signer works out the inputs to sign. Upstream:
           // signingConfig: getDefaultSigningConfig(hexToBytes(psbtHex), signAtIndex),
-          approvedCoins,
+          approval: { coins: approvedCoins, isOpen },
           request: signingRequestOf(signAtIndex),
         });
 
@@ -266,12 +277,16 @@ export function useRpcSignPsbt() {
           return;
         }
       } catch (e) {
+        // HACK -- Cat21: the closed request has its answer already.
+        if (e instanceof RequestClosedError) return;
         return navigate(RouteUrls.RequestError, {
           state: { message: isError(e) ? e.message : '', title: 'Failed to sign' },
         });
       }
     },
     onCancel() {
+      // HACK -- Cat21: a read of the coins under way ends in no signature.
+      close();
       void sendMessageToOriginatingFrame(
         { documentId, tabId },
         createRpcErrorResponse('signPsbt', {

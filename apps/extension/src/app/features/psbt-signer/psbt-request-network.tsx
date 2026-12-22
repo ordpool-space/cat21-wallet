@@ -18,10 +18,13 @@ export function PsbtRequestNetwork() {
 
 interface PsbtRefusalProps {
   reason: string | null;
+  /** Reads the coins again; absent when that cannot change the answer. */
+  onReadAgain?(): void;
+  isReadingAgain: boolean;
 }
 
 /** Why nothing in the request can be signed. */
-export function PsbtRefusal({ reason }: PsbtRefusalProps) {
+export function PsbtRefusal({ reason, onReadAgain, isReadingAgain }: PsbtRefusalProps) {
   if (reason === null) return null;
   return (
     <Callout
@@ -31,6 +34,21 @@ export function PsbtRefusal({ reason }: PsbtRefusalProps) {
       data-testid={SendCryptoAssetSelectors.PsbtRefusal}
     >
       {reason}
+      {onReadAgain ? (
+        <styled.button
+          type="button"
+          onClick={onReadAgain}
+          aria-busy={isReadingAgain}
+          display="block"
+          mt="space.02"
+          textStyle="label.02"
+          textDecoration="underline"
+          cursor="pointer"
+          data-testid={SendCryptoAssetSelectors.PsbtReadAgain}
+        >
+          Retry
+        </styled.button>
+      ) : null}
     </Callout>
   );
 }

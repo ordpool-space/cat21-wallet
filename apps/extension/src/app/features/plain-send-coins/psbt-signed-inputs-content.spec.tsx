@@ -110,6 +110,23 @@ vi.mock('@app/features/psbt-signer/hooks/use-psbt-details', () => ({
     shouldDefaultToAdvancedView: false,
   }),
 }));
+// The coins are on the network; what the review refuses is proven in psbt-signer.spec.tsx.
+vi.mock('@app/features/psbt-signer/hooks/use-psbt-signing-review', () => ({
+  usePsbtSigningReview: () => ({
+    ownInputs: [],
+    coins: {
+      coinOf: () => undefined,
+      isReading: false,
+      isReadingCoin: () => false,
+      isReadingAgain: false,
+      readAgain: () => undefined,
+    },
+    refusal: null,
+    canReadAgain: false,
+    fee: 'known',
+    approvedCoins: [],
+  }),
+}));
 vi.mock('@app/features/psbt-signer/hooks/use-descriptor-psbt-details', () => ({
   useDescriptorPsbtDetails: () => ({ hasDisallowedSighash: false, signedInputIndexes: [5] }),
 }));

@@ -11,8 +11,10 @@ import { analytics } from '@shared/utils/analytics';
 
 import type { SignPsbtArgs } from '@app/common/psbt/requests';
 import { usePsbtRequestSearchParams } from '@app/common/psbt/use-psbt-request-params';
+import { useOpenRequest } from '@app/features/psbt-signer/hooks/use-open-request';
 import { usePsbtSigner } from '@app/features/psbt-signer/hooks/use-psbt-signer';
 import { signingRequestOf } from '@app/features/psbt-signer/psbt-signing-plan';
+import { RequestClosedError } from '@app/features/psbt-signer/request-closed-error';
 
 /* HACK -- Cat21: carries the requesting document's documentId (upstream 2fd3af365 carries the
  * frameId) so the answer reaches only that document, not every frame of the tab. */
@@ -23,6 +25,8 @@ export function usePsbtRequest() {
   const { appName, documentId, origin, payload, requestToken, signAtIndex, tabId } =
     usePsbtRequestSearchParams();
   const { signPsbt, getRawPsbt, getPsbtAsTransaction } = usePsbtSigner();
+  // HACK -- Cat21: a request closed while the coins are read signs nothing.
+  const { isOpen } = useOpenRequest();
 
   return useMemo(() => {
     return {
@@ -55,13 +59,15 @@ export function usePsbtRequest() {
           // const signedTx = await signPsbt({ tx, signingConfig });
           const signedTx = await signPsbt({
             tx,
-            approvedCoins,
+            approval: { coins: approvedCoins, isOpen },
             request: signingRequestOf(signAtIndex),
           });
 
           const signedPsbt = signedTx.toPSBT();
 
-          setIsLoading(false);
+          // HACK -- Cat21: the spinner stays until the window closes, so a request that
+          // is answered shows no second Confirm. Upstream:
+          // setIsLoading(false);
 
           finalizePsbt({
             data: { hex: bytesToHex(signedPsbt) },
@@ -70,6 +76,8 @@ export function usePsbtRequest() {
             tabId,
           });
         } catch (e) {
+          // HACK -- Cat21: nobody waits for the answer of a closed request.
+          if (e instanceof RequestClosedError) return;
           return navigate(RouteUrls.RequestError, {
             state: { message: isError(e) ? e.message : '', title: 'Failed to sign' },
           });
@@ -88,6 +96,7 @@ export function usePsbtRequest() {
     tabId,
     getPsbtAsTransaction,
     signPsbt,
+    isOpen,
     navigate,
   ]);
 }

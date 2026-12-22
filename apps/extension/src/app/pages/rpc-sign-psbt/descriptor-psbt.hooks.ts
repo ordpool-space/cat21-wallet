@@ -8,7 +8,6 @@ import {
   deriveAddressIndexKeychainFromAccount,
   findAccountKeyByPubkey,
   getDescriptorMatchingInputIndexes,
-  getPsbtTxInputs,
   makeNativeSegwitAddressIndexDerivationPath,
 } from '@leather.io/bitcoin';
 
@@ -18,7 +17,7 @@ import { useLedgerNavigate } from '@app/features/ledger/hooks/use-ledger-navigat
 import { usePsbtSigner } from '@app/features/psbt-signer/hooks/use-psbt-signer';
 import { usePsbtSigningGate } from '@app/features/psbt-signer/hooks/use-psbt-signing-gate';
 import type { SigningRequest } from '@app/features/psbt-signer/psbt-signing-plan';
-import type { ApprovedCoin } from '@app/features/psbt-signer/psbt-signing.types';
+import type { RequestApproval } from '@app/features/psbt-signer/psbt-signing.types';
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 
 import { useCurrentAccountId } from '../../store/accounts/account';
@@ -73,6 +72,10 @@ function useGetDescriptorSigningPlan() {
 // Signs a descriptor-locked PSBT with the current account, dispatching on wallet
 // type: software signs through the shared `signPsbt` pipeline, Ledger routes
 // through the multi-step device flow (the descriptor is threaded via nav state).
+// HACK -- Cat21: the shared signer refuses the whole request when an input it is
+// to sign gets no signature. The check at the end covers the Ledger path, whose
+// signature comes back through an event: a locked input without ours is an
+// error, never a falsely-signed PSBT. Upstream:
 // The shared signer skips inputs it can't sign, so we treat any matched input
 // left unsigned as a hard error rather than returning a falsely-signed PSBT.
 export function useSignDescriptorPsbt() {
@@ -86,7 +89,7 @@ export function useSignDescriptorPsbt() {
 
   // HACK -- Cat21: signs the coins the person approved only. Upstream:
   // return async (psbtHex: string, descriptor: string) => {
-  return async (psbtHex: string, descriptor: string, approvedCoins: ApprovedCoin[]) => {
+  return async (psbtHex: string, descriptor: string, approval: RequestApproval) => {
     const { tx, signingConfig, inputIndexes, keys, accountKey } = getDescriptorSigningPlan(
       psbtHex,
       descriptor
@@ -98,7 +101,7 @@ export function useSignDescriptorPsbt() {
       // HACK -- Cat21: the signer works out the config from the request. Upstream:
       // software: () => signPsbt({ tx, signingConfig }),
       // ledger() {
-      software: () => signPsbt({ tx, approvedCoins, request }),
+      software: () => signPsbt({ tx, approval, request }),
       async ledger() {
         // Ledger can only register a wallet policy whose keys are extended keys
         // (`[fingerprint/path]xpub`). We convert the account's key, but a co-signer
@@ -110,11 +113,20 @@ export function useSignDescriptorPsbt() {
             'Ledger cannot sign this descriptor: another signer is a raw public key. Ledger requires every key to be an extended public key (xpub). Sign this contract with a software wallet instead.'
           );
 
-        await passSigningGate(getPsbtTxInputs(tx), request, approvedCoins);
+        const stillToSign = await passSigningGate({
+          tx,
+          request,
+          allowedSighash: undefined,
+          approval,
+        });
+        // Every locked input already carries our signature.
+        if (stillToSign.length === 0) return tx;
 
         void ledgerNavigate.toConnectAndSignBitcoinTransactionStep(
           tx.toPSBT(),
-          signingConfig,
+          // HACK -- Cat21: without the inputs that carry our signature. Upstream:
+          // signingConfig,
+          signingConfig.filter(({ index }) => stillToSign.some(input => input.index === index)),
           location,
           descriptor
         );

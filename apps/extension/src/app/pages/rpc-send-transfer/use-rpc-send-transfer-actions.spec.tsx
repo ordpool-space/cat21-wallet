@@ -121,21 +121,31 @@ describe('sendTransfer on the network the request names', () => {
     expect(btc.Transaction.fromRaw(Buffer.from(tx, 'hex')).inputsLength).toBe(1);
   });
 
-  it.each<[string, EsploraAnswer | undefined]>([
-    ['is not there', undefined],
-    ['has an address of another network', [output('mainnet')]],
-    ['cannot be read', 503],
-  ])('signs nothing when a picked coin %s', async (_, answer) => {
+  it.each<[string, EsploraAnswer | undefined, string]>([
+    [
+      'is not there',
+      undefined,
+      'This request is for Testnet3, but a coin in it could not be found there, so nothing was signed.',
+    ],
+    [
+      'has an address of another network',
+      [output('mainnet')],
+      'This request describes a coin differently than the network does, so nothing was signed.',
+    ],
+    [
+      'cannot be read',
+      503,
+      'The coins in this request could not be checked, so nothing was signed. Try again in a moment.',
+    ],
+  ])('signs nothing when a picked coin %s', async (_, answer, sentence) => {
     await approve('testnet', answer);
-    expect(shownError()).toContain(
-      'This request is for Testnet3, but a coin in it could not be found there, so nothing was signed.'
-    );
+    expect(shownError()).toContain(sentence);
     expect(mocks.broadcast).not.toHaveBeenCalled();
   });
 
   it('signs nothing on mainnet when a picked coin differs', async () => {
     await approve('mainnet', [{ ...output('mainnet'), value: 1 }]);
-    expect(shownError()).toContain('describes a coin differently from the network');
+    expect(shownError()).toContain('describes a coin differently than the network does');
     expect(mocks.broadcast).not.toHaveBeenCalled();
   });
 });

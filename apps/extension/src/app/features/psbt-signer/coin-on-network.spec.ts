@@ -9,7 +9,12 @@ import {
   coinOnNetworkCopy,
   readCoinsOnNetwork,
 } from './coin-on-network';
-import type { CoinOnNetwork, SigningNetwork, SpentCoin } from './psbt-signing.types';
+import type {
+  CoinOnNetwork,
+  PsbtSigningPlan,
+  SigningNetwork,
+  SpentCoin,
+} from './psbt-signing.types';
 
 const txid = 'cd'.repeat(32);
 const mainnet: SigningNetwork = {
@@ -30,9 +35,14 @@ const regtest: SigningNetwork = {
 };
 
 function coinOf(script = segwitPayment().script, vout = 0): SpentCoin {
-  return { txid, vout, outpoint: `${txid}:${vout}`, script, amount: 5_000n };
+  return { txid, vout, outpoint: `${txid}:${vout}`, script, amount: 5_000n, isProven: false };
 }
 const coin = coinOf();
+/** A request that spends `coin`, signed by the wallet or by somebody else. */
+function planOf({ isSigned }: { isSigned: boolean }): PsbtSigningPlan {
+  const targets = isSigned ? [{ ...coin, position: 0, key: 'segwit' as const }] : [];
+  return { ownInputs: [], coins: [coin], targets, refusal: null };
+}
 
 function outputOn(network: SigningNetwork) {
   return {
@@ -85,6 +95,14 @@ describe('a coin on the named network', () => {
     expect(await stateOf(coin, regtest)).toBe('mismatch');
   });
 
+  it('finds a pay-to-anchor output, whose address this wallet does not write', async () => {
+    const anchor = coinOf(Uint8Array.from([0x51, 0x02, 0x4e, 0x73]));
+    serve(mainnet, [
+      { scriptpubkey: '51024e73', scriptpubkey_address: 'bc1pfeessrawgf', value: 5_000 },
+    ]);
+    expect(await stateOf(anchor, mainnet)).toBe('found');
+  });
+
   it('counts a script without an address form on mainnet only', async () => {
     const bare = coinOf(btc.OutScript.encode({ type: 'pk', pubkey: segwitKey.publicKey }));
     const output = { scriptpubkey: bytesToHex(bare.script), value: 5_000 };
@@ -121,51 +139,59 @@ describe('a coin on the named network', () => {
 });
 
 describe('the approval of a coin', () => {
-  function approve(shown: CoinOnNetwork['state'], network: SigningNetwork) {
-    return assertCoinsApproved([coin], [{ outpoint: coin.outpoint, shown }], network);
+  function approve(
+    shown: CoinOnNetwork['state'],
+    network: SigningNetwork,
+    { isSigned }: { isSigned: boolean } = { isSigned: true }
+  ) {
+    return assertCoinsApproved(planOf({ isSigned }), [{ outpoint: coin.outpoint, shown }], network);
   }
 
   it('is refused for a coin that was not shown, before anything is read', async () => {
     const api = serve(mainnet, [outputOn(mainnet)]);
-    await expect(assertCoinsApproved([coin], [], mainnet)).rejects.toThrow(
+    await expect(assertCoinsApproved(planOf({ isSigned: false }), [], mainnet)).rejects.toThrow(
       coinOnNetworkCopy.notApproved
     );
     expect(api.calls).toEqual([]);
   });
 
-  it.each<[string, EsploraAnswer | undefined]>([
-    ['a coin that is not found', undefined],
-    ['a failed read', 503],
-    ['a mismatch', [{ ...outputOn(testnet), value: 1 }]],
-  ])('is refused on a test network after %s', async (_, answer) => {
-    serve(testnet, answer);
-    await expect(approve('found', testnet)).rejects.toThrow(
+  it.each([mainnet, testnet])(
+    'is refused on $name when the coin differs or was not read',
+    async network => {
+      for (const isSigned of [true, false]) {
+        serve(network, [{ ...outputOn(network), value: 1 }]);
+        await expect(approve('found', network, { isSigned })).rejects.toThrow(
+          'This request describes a coin differently than the network does, so nothing was signed.'
+        );
+        serve(network, 503);
+        await expect(approve('read-failed', network, { isSigned })).rejects.toThrow(
+          'The coins in this request could not be checked, so nothing was signed. Try again in a moment.'
+        );
+      }
+    }
+  );
+
+  it('is refused on a test network for a signed coin that is not found', async () => {
+    serve(testnet, undefined);
+    await expect(approve('not-found', testnet)).rejects.toThrow(
       'This request is for Testnet3, but a coin in it could not be found there, so nothing was signed.'
     );
   });
 
-  it('is refused on mainnet after a mismatch', async () => {
-    serve(mainnet, [{ ...outputOn(mainnet), value: 1 }]);
-    await expect(approve('found', mainnet)).rejects.toThrow(coinOnNetworkCopy.mismatch);
-  });
-
-  it.each<[CoinOnNetwork['state'], EsploraAnswer | undefined]>([
-    ['not-found', undefined],
-    ['read-failed', 503],
-  ])('holds on mainnet for a coin shown as %s and read as such', async (shown, answer) => {
-    serve(mainnet, answer);
-    await expect(approve(shown, mainnet)).resolves.toBeUndefined();
-  });
-
-  it.each<[CoinOnNetwork['state'], EsploraAnswer | undefined]>([
-    ['found', undefined],
-    ['found', 503],
-    ['not-found', 503],
-    ['read-failed', undefined],
-  ])('is refused on mainnet when a coin shown as %s reads differently', async (shown, answer) => {
-    serve(mainnet, answer);
-    await expect(approve(shown, mainnet)).rejects.toThrow(coinOnNetworkCopy.changedSinceShown);
-  });
+  it.each([
+    { network: mainnet, isSigned: true },
+    { network: mainnet, isSigned: false },
+    { network: testnet, isSigned: false },
+  ])(
+    'holds on $network.name for a missing coin shown as missing (signed: $isSigned)',
+    async ({ network, isSigned }) => {
+      serve(network, undefined);
+      await expect(approve('not-found', network, { isSigned })).resolves.toBeUndefined();
+      await expect(approve('found', network, { isSigned })).rejects.toThrow(
+        coinOnNetworkCopy.changedSinceShown
+      );
+    }
+  );
 
   it('holds when a coin shown as missing is found by now', async () => {
     serve(mainnet, [outputOn(mainnet)]);
@@ -181,13 +207,11 @@ describe('a coin the wallet picked itself', () => {
     await expect(assertCoinsFound([coin], mainnet)).rejects.toThrow(
       coinOnNetworkCopy.changedSinceShown
     );
-    serve(regtest, [outputOn(mainnet)]);
+    serve(regtest, undefined);
     await expect(assertCoinsFound([coin], regtest)).rejects.toThrow(
       coinOnNetworkCopy.notOnTestNetwork('Regtest')
     );
+    serve(regtest, [outputOn(mainnet)]);
+    await expect(assertCoinsFound([coin], regtest)).rejects.toThrow(coinOnNetworkCopy.mismatch);
   });
-});
-
-describe('the refusal of a coin', () => {
-  it.todo('has one sentence for each of not found, not read and different');
 });

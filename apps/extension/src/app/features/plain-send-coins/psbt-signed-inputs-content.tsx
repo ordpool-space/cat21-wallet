@@ -68,7 +68,7 @@ const noOutpoint = 'The request does not name the coin this input spends.';
 
 interface PsbtSignedInputsContentProps {
   inputs: SignedInput[];
-  /** What the network says about the coins the wallet signs. */
+  /** What the network says about the coins of the request. */
   coins: CoinsOnNetwork;
 }
 
@@ -76,12 +76,15 @@ interface PsbtSignedInputsContentProps {
 function signedOutpoints(inputs: SignedInput[]): SignedOutpoint[] {
   return inputs.flatMap((input, position): SignedOutpoint[] => {
     if (!input.named) return [];
-    if (input.index == null || input.txid === '') {
-      return [{ key: `input-${position}`, outpoint: null }];
-    }
-    const outpoint = coinOutpoint({ txid: input.txid, vout: input.index });
-    return [{ key: outpoint, outpoint }];
+    const key = `input-${position}`;
+    if (input.index == null || input.txid === '') return [{ key, outpoint: null }];
+    return [{ key, outpoint: coinOutpoint({ txid: input.txid, vout: input.index }) }];
   });
+}
+
+/** The coins to scan, each once: a request can name a coin at two inputs. */
+function outpointsToScan(signed: SignedOutpoint[]): string[] {
+  return [...new Set(signed.flatMap(({ outpoint }) => outpoint ?? []))];
 }
 
 /**
@@ -89,7 +92,7 @@ function signedOutpoints(inputs: SignedInput[]): SignedOutpoint[] {
  * as checked whatever it answers, "Content unknown" included.
  */
 export function useIsCheckingNamedInputs(inputs: SignedInput[]): boolean {
-  const outpoints = signedOutpoints(inputs).flatMap(({ outpoint }) => outpoint ?? []);
+  const outpoints = outpointsToScan(signedOutpoints(inputs));
   const contents = useSignedInputContents(outpoints);
   return outpoints.some(outpoint => contents.contentOf(outpoint).state === 'checking');
 }
@@ -100,14 +103,12 @@ export function useIsCheckingNamedInputs(inputs: SignedInput[]): boolean {
  * visible above the collapsed inputs and outputs: the SDK's asset lines,
  * "Plain bitcoin", "Content unknown" for a failed or unindexed scan (with
  * Retry), or that the coin cannot be checked on this network. Under a coin the
- * network does not have, or could not be asked about, it says so. It names and
+ * network does not have it says so. It names and
  * never blocks: the request is the site's, and the person decides.
  */
 export function PsbtSignedInputsContent({ inputs, coins }: PsbtSignedInputsContentProps) {
   const signed = signedOutpoints(inputs);
-  const contents = useSignedInputContents(
-    signed.flatMap(({ outpoint }) => (outpoint == null ? [] : [outpoint]))
-  );
+  const contents = useSignedInputContents(outpointsToScan(signed));
   const named = signed.map(({ key, outpoint }) => ({
     key,
     label: outpoint ?? '',
@@ -167,20 +168,6 @@ function CoinOnNetworkLine({ outpoint, coins }: CoinOnNetworkLineProps) {
       <styled.span textStyle="body.02" data-testid={SendCryptoAssetSelectors.PsbtCoinNotFound}>
         {coinOnNetworkCopy.notFound}
       </styled.span>
-    );
-  }
-  if (coin?.state === 'read-failed') {
-    return (
-      <Flex gap="space.03" alignItems="center" flexWrap="wrap">
-        <styled.span
-          textStyle="body.02"
-          title={coin.reason}
-          data-testid={SendCryptoAssetSelectors.PsbtCoinReadFailed}
-        >
-          {coinOnNetworkCopy.readFailed}
-        </styled.span>
-        <RetryButton onRetry={coins.readAgain} isRetrying={coins.isReadingAgain} />
-      </Flex>
     );
   }
   return null;

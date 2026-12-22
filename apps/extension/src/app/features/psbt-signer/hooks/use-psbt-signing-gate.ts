@@ -1,8 +1,9 @@
 import { useCallback } from 'react';
 
-import type { TransactionInput } from '@scure/btc-signer/psbt';
+import type * as btc from '@scure/btc-signer';
 
 import {
+  getPsbtTxInputs,
   makeNativeSegwitAddressIndexDerivationPath,
   makeTaprootAddressIndexDerivationPath,
 } from '@leather.io/bitcoin';
@@ -12,8 +13,10 @@ import type { BitcoinInputSigningConfig } from '@shared/crypto/bitcoin/signer-co
 import { useCurrentAccountId } from '@app/store/accounts/account';
 
 import { assertCoinsApproved } from '../coin-on-network';
+import { carriesOwnSignature } from '../existing-signature';
 import { type SigningRequest, planPsbtSigning } from '../psbt-signing-plan';
-import type { ApprovedCoin } from '../psbt-signing.types';
+import type { RequestApproval } from '../psbt-signing.types';
+import { RequestClosedError } from '../request-closed-error';
 import { useOwnPublicKeys } from './use-own-public-keys';
 import { useSigningNetwork } from './use-signing-network';
 
@@ -22,12 +25,20 @@ const makeDerivationPath = {
   taproot: makeTaprootAddressIndexDerivationPath,
 };
 
+interface PassSigningGateArgs {
+  tx: btc.Transaction;
+  request: SigningRequest;
+  allowedSighash: number[] | undefined;
+  approval: RequestApproval;
+}
+
 /**
  * What every signature a site asks for passes right before it is made, in the
  * software and the Ledger path alike: the inputs to sign are worked out from
- * the PSBT again, each has to be a coin the person approved, and each coin is
- * read afresh from the network. Answers the signing config of exactly those
- * inputs, or throws the sentence that says why nothing is signed.
+ * the PSBT again, every coin the request spends has to be one the dialog
+ * showed and is read afresh from the network, and the dialog is still open
+ * after that read. Answers the signing config of exactly the inputs that still
+ * need our signature, or throws the sentence that says why nothing is signed.
  */
 export function usePsbtSigningGate() {
   const { accountIndex } = useCurrentAccountId();
@@ -35,23 +46,28 @@ export function usePsbtSigningGate() {
   const { segwit, taproot } = useOwnPublicKeys();
 
   return useCallback(
-    async (
-      inputs: TransactionInput[],
-      request: SigningRequest,
-      approvedCoins: ApprovedCoin[]
-    ): Promise<BitcoinInputSigningConfig[]> => {
-      const plan = planPsbtSigning(inputs, { segwit, taproot }, request);
+    async ({
+      tx,
+      request,
+      allowedSighash,
+      approval,
+    }: PassSigningGateArgs): Promise<BitcoinInputSigningConfig[]> => {
+      const keys = { segwit, taproot };
+      const plan = planPsbtSigning(getPsbtTxInputs(tx), keys, request, allowedSighash);
       if (plan.refusal) throw new Error(plan.refusal);
-      await assertCoinsApproved(plan.targets, approvedCoins, network);
-      return plan.targets.map(({ position, key }) => ({
-        index: position,
-        derivationPath: makeDerivationPath[key]({
-          network: network.mode,
-          accountIndex,
-          changeIndex: 0,
-          addressIndex: 0,
-        }),
-      }));
+      await assertCoinsApproved(plan, approval.coins, network);
+      if (!approval.isOpen()) throw new RequestClosedError();
+      return plan.targets
+        .filter(({ position }) => !carriesOwnSignature(tx, position, keys))
+        .map(({ position, key }) => ({
+          index: position,
+          derivationPath: makeDerivationPath[key]({
+            network: network.mode,
+            accountIndex,
+            changeIndex: 0,
+            addressIndex: 0,
+          }),
+        }));
     },
     [accountIndex, network, segwit, taproot]
   );

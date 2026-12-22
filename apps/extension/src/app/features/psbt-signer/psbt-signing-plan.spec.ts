@@ -1,5 +1,6 @@
-import { bytesToHex } from '@noble/hashes/utils';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import * as btc from '@scure/btc-signer';
+import type { TransactionInput } from '@scure/btc-signer/psbt';
 import {
   foreignKey,
   psbtOf,
@@ -11,6 +12,7 @@ import {
 
 import { getPsbtTxInputs } from '@leather.io/bitcoin';
 
+import { coinOnNetworkCopy } from './coin-on-network';
 import { type SigningRequest, planPsbtSigning, signingPlanCopy } from './psbt-signing-plan';
 
 const keys = { segwit: segwitKey.publicKey, taproot: taprootKey.publicKey };
@@ -24,9 +26,14 @@ function xOnly(publicKey: Uint8Array) {
 function coin(script: Uint8Array, extra: Input = {}): Input {
   return { witnessUtxo: { script, amount: 5_000n }, ...extra };
 }
-function plan(inputs: Input[], request: SigningRequest = { kind: 'own-inputs' }) {
+function plan(
+  inputs: Input[],
+  request: SigningRequest = { kind: 'own-inputs' },
+  allowedSighash?: number[]
+) {
   const tx = psbtOf(inputs.map((input, index) => ({ txid, index, ...input })));
-  return planPsbtSigning(getPsbtTxInputs(btc.Transaction.fromPSBT(tx.toPSBT())), keys, request);
+  const psbt = btc.Transaction.fromPSBT(tx.toPSBT());
+  return planPsbtSigning(getPsbtTxInputs(psbt), keys, request, allowedSighash);
 }
 /** A transaction whose output 0 is the given script. */
 function parentOf(script: Uint8Array, amount: bigint) {
@@ -100,7 +107,7 @@ describe('which inputs of a request the wallet signs', () => {
   });
 
   it('signs an own input next to foreign inputs of any type', () => {
-    const { ownInputs, targets, refusal } = plan([
+    const { ownInputs, coins, targets, refusal } = plan([
       foreignP2wpkh,
       foreignP2tr,
       foreignP2sh,
@@ -109,6 +116,7 @@ describe('which inputs of a request the wallet signs', () => {
       leafOf(foreignKey.publicKey),
     ]);
     expect(refusal).toBeNull();
+    expect(coins.map(({ vout }) => vout)).toEqual([0, 1, 2, 3, 4, 5]);
     expect(ownInputs).toEqual([3]);
     expect(targets).toEqual([
       {
@@ -119,15 +127,20 @@ describe('which inputs of a request the wallet signs', () => {
         outpoint: `${txid}:3`,
         script: segwitPayment().script,
         amount: 5_000n,
+        isProven: false,
       },
     ]);
   });
 
-  it('has nothing to sign when no input is ours', () => {
-    expect(plan([foreignP2wpkh, foreignP2tr])).toEqual({
+  it.each<[string, SigningRequest]>([
+    ['asks for what is ours', { kind: 'own-inputs' }],
+    ['names an index', { kind: 'site-named', positions: [0] }],
+  ])('refuses a request without an own input that %s', (_, request) => {
+    expect(plan([foreignP2wpkh, foreignP2tr], request)).toEqual({
       ownInputs: [],
+      coins: [],
       targets: [],
-      refusal: null,
+      refusal: signingPlanCopy.noOwnCoin,
     });
   });
 
@@ -148,40 +161,32 @@ describe('which inputs of a request the wallet signs', () => {
   ])('refuses an index the site named that %s', (_, position) => {
     expect(
       plan([foreignP2wpkh, ownP2wpkh], { kind: 'site-named', positions: [1, position] })
-    ).toEqual({ ownInputs: [1], targets: [], refusal: signingPlanCopy.noKey(position) });
+    ).toEqual({
+      ownInputs: [1],
+      coins: [],
+      targets: [],
+      refusal: signingPlanCopy.noKey(position),
+    });
   });
 
-  it('refuses to sign what is ours while an input cannot be read', () => {
-    expect(plan([ownP2wpkh, {}]).refusal).toBe(signingPlanCopy.unreadable(1));
-  });
+  it.each<SigningRequest>([{ kind: 'own-inputs' }, { kind: 'site-named', positions: [0] }])(
+    'refuses a request ($kind) with an input that cannot be read',
+    request => {
+      expect(plan([ownP2wpkh, {}], request).refusal).toBe(signingPlanCopy.unreadable(1));
+    }
+  );
 
-  it('signs a named index next to an input that cannot be read', () => {
-    const { targets, refusal } = plan([ownP2wpkh, {}], { kind: 'site-named', positions: [0] });
-    expect(refusal).toBeNull();
-    expect(targets.map(({ position }) => position)).toEqual([0]);
-  });
-
-  it('refuses an input whose two copies of the coin differ', () => {
-    const { script } = segwitPayment();
-    const parent = parentOf(script, 9_000n);
-    const tx = psbtOf([
-      {
-        txid: parent.id,
-        index: 0,
-        nonWitnessUtxo: parent.extract(),
-        witnessUtxo: { script, amount: 9_000n },
-      },
-    ]);
-    const [input] = getPsbtTxInputs(tx);
-    expect(planPsbtSigning([input], keys, { kind: 'own-inputs' }).targets[0].amount).toBe(9_000n);
-    for (const witnessUtxo of [
-      { script, amount: 5_000n },
-      { script: taprootPayment().script, amount: 9_000n },
-    ]) {
-      const differing = { ...input, witnessUtxo };
-      expect(planPsbtSigning([differing], keys, { kind: 'own-inputs' }).refusal).toBe(
-        signingPlanCopy.unreadable(0)
-      );
+  it('refuses a sighash type of an input it signs unless the request may use it', () => {
+    const sighashType = btc.SigHash.SINGLE_ANYONECANPAY;
+    const single = { ...ownP2wpkh, sighashType };
+    expect(plan([single]).refusal).toBe(signingPlanCopy.sighashNotAllowed);
+    expect(plan([single], undefined, [btc.SigHash.SINGLE]).refusal).toBe(
+      signingPlanCopy.sighashNotAllowed
+    );
+    expect(plan([single], undefined, [sighashType]).refusal).toBeNull();
+    expect(plan([ownP2wpkh, { ...foreignP2wpkh, sighashType }]).refusal).toBeNull();
+    for (const allowed of [btc.SigHash.DEFAULT, btc.SigHash.ALL]) {
+      expect(plan([{ ...ownP2wpkh, sighashType: allowed }]).refusal).toBeNull();
     }
   });
 
@@ -198,6 +203,44 @@ describe('which inputs of a request the wallet signs', () => {
 });
 
 describe('what a request says about its coins', () => {
-  it.todo('refuses the same coin at two inputs');
-  it.todo('counts a whole parent transaction as proof of the coin, when its hash is the txid');
+  it('refuses the same coin at two inputs', () => {
+    expect(plan([ownP2wpkh, { ...ownP2wpkh, index: 0 }]).refusal).toBe(
+      signingPlanCopy.sameCoinTwice
+    );
+    expect(plan([ownP2wpkh, { ...ownP2wpkh, index: 0, txid: 'cd'.repeat(32) }]).refusal).toBeNull();
+  });
+
+  const { script } = segwitPayment();
+  const amount = 9_000n;
+  const parent = parentOf(script, amount);
+  const [input] = getPsbtTxInputs(
+    psbtOf([
+      {
+        txid: parent.id,
+        index: 0,
+        nonWitnessUtxo: parent.extract(),
+        witnessUtxo: { script, amount },
+      },
+    ])
+  );
+  function planWith(changes: Partial<TransactionInput>) {
+    return planPsbtSigning([{ ...input, ...changes }], keys, { kind: 'own-inputs' }, undefined);
+  }
+
+  it('takes the whole parent transaction as proof of the coin', () => {
+    const outpoint = `${parent.id}:0`;
+    const coin = { txid: parent.id, vout: 0, outpoint, script, amount };
+    expect(planWith({}).coins).toEqual([{ ...coin, isProven: true }]);
+    expect(planWith({ witnessUtxo: undefined }).coins).toEqual([{ ...coin, isProven: true }]);
+    expect(planWith({ nonWitnessUtxo: undefined }).coins).toEqual([{ ...coin, isProven: false }]);
+  });
+
+  it.each<[string, Partial<TransactionInput>]>([
+    ['has another txid', { txid: hexToBytes('cd'.repeat(32)) }],
+    ['has no such output', { index: 1 }],
+    ['has another amount', { witnessUtxo: { script, amount: 5_000n } }],
+    ['has another script', { witnessUtxo: { script: taprootPayment().script, amount } }],
+  ])('refuses an input whose parent transaction %s', (_, changes) => {
+    expect(planWith(changes).refusal).toBe(coinOnNetworkCopy.mismatch);
+  });
 });

@@ -7,6 +7,8 @@ export interface SpentCoin {
   vout: number;
   script: Uint8Array;
   amount: bigint;
+  /** The PSBT carries the whole parent transaction, and its hash is the txid. */
+  isProven: boolean;
 }
 
 /** An input of a request that the wallet signs, with the coin it spends. */
@@ -17,8 +19,10 @@ export interface SigningTarget extends SpentCoin {
   key: 'segwit' | 'taproot';
 }
 
-/** What a request has the wallet sign, read from the PSBT alone. */
+/** What a request spends and has the wallet sign, read from the PSBT alone. */
 export interface PsbtSigningPlan {
+  /** The coin of every input, whoever signs it; empty when one cannot be read. */
+  coins: SpentCoin[];
   /** Positions of the inputs whose scripts contain one of the wallet's keys. */
   ownInputs: number[];
   targets: SigningTarget[];
@@ -40,8 +44,14 @@ export interface SigningNetwork {
   bitcoinUrl: string;
 }
 
-/** A coin the person approved in the dialog, with what the dialog said about it. */
+/** A coin of the request on screen, with what the network said about it. */
 export interface ApprovedCoin {
   outpoint: string;
   shown: CoinOnNetwork['state'];
+}
+
+/** What the person approved with Confirm, while their dialog is open. */
+export interface RequestApproval {
+  coins: ApprovedCoin[];
+  isOpen(): boolean;
 }
