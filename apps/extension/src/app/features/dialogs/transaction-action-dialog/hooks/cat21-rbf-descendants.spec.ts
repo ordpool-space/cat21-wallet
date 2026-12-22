@@ -411,3 +411,15 @@ describe('droppedDescendantsMessage', () => {
     ).toContain('also replaces the transaction that spends this one (bbbbbbbb…bbbbbbbb)');
   });
 });
+
+describe('readEvictableDescendants: what a replacement may evict', () => {
+  it.todo('lets foreign spends through, each with its fee');
+  it.todo('blocks when a descendant of any generation spends from an address of the account');
+  it.todo('blocks when a descendant of any generation mints a cat');
+  it.todo('blocks when a descendant or the addresses of the account cannot be read');
+});
+
+describe('checkBump: a later transaction may depend on this one', () => {
+  it.todo('refuses an output at a foreign address that is no public key hash');
+  it.todo('refuses while a transaction that must not be lost spends from it');
+});
