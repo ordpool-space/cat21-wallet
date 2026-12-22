@@ -9,7 +9,11 @@ import * as RadixTooltip from '@radix-ui/react-tooltip';
 import * as btc from '@scure/btc-signer';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
-import { type EsploraAnswer, esploraTxFetch } from '@tests/unit/esplora-tx-fetch';
+import {
+  type EsploraAnswer,
+  esploraTransaction,
+  esploraTxFetch,
+} from '@tests/unit/esplora-tx-fetch';
 import {
   fingerprint,
   foreignKey,
@@ -300,7 +304,9 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])('the window of a %s request'
     openRequest(method);
     await approve(method);
     const sent = await postedTxid();
-    vi.stubGlobal('fetch', () => Promise.resolve(Response.json({ txid })));
+    vi.stubGlobal('fetch', () =>
+      Promise.resolve(Response.json(esploraTransaction(txid, [ownOutput])))
+    );
     vi.useFakeTimers();
     browser.close();
     await vi.advanceTimersByTimeAsync(30_000);
@@ -336,7 +342,7 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])('the window of a %s request'
     openRequest(method);
     await readable(method);
     // The approval is stored; what comes after it is not.
-    const answer = Response.json({ txid, vout: [ownOutput] });
+    const answer = Response.json(esploraTransaction(txid, [ownOutput]));
     vi.stubGlobal('fetch', () => {
       browser.failWrites(1);
       return Promise.resolve(answer);
@@ -409,7 +415,7 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])('the window of a %s request'
     await closeWindow();
     expect(browser.answers).toEqual([]);
     expect(browser.stored()).toHaveLength(2);
-    look.resolve(Response.json({ txid: sent }));
+    look.resolve(Response.json(esploraTransaction(sent, [])));
     await waitFor(() => expect(browser.stored()).toEqual([]));
     expect(browser.answers).toHaveLength(1);
   });

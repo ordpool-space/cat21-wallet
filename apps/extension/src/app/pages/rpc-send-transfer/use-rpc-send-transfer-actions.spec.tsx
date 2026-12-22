@@ -4,7 +4,11 @@ import '@tests/unit/jsdom-bytes';
 import { bytesToHex } from '@noble/hashes/utils';
 import * as btc from '@scure/btc-signer';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { type EsploraAnswer, esploraTxFetch } from '@tests/unit/esplora-tx-fetch';
+import {
+  type EsploraAnswer,
+  esploraTransaction,
+  esploraTxFetch,
+} from '@tests/unit/esplora-tx-fetch';
 import {
   fingerprint,
   foreignKey,
@@ -180,7 +184,7 @@ describe('an approval of a sendTransfer', () => {
       also();
     });
     async function answer() {
-      const response = Response.json({ txid, vout: [output('mainnet')] });
+      const response = Response.json(esploraTransaction(txid, [output('mainnet')]));
       held.resolve(response);
       await waitFor(() => expect(response.bodyUsed).toBe(true));
       await act(() => new Promise(resolve => setTimeout(resolve)));

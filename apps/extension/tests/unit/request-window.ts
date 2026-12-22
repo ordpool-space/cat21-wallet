@@ -9,10 +9,10 @@ export function requestWindow(windowId = 11) {
   const answers: unknown[] = [];
   let isOpen = true;
   let failingWrites = 0;
-  function checkWrite() {
-    if (failingWrites === 0) return;
+  function isWriteFailing() {
+    if (failingWrites === 0) return false;
     failingWrites--;
-    throw new Error('Session storage quota exceeded');
+    return true;
   }
   return {
     windowId,
@@ -40,11 +40,14 @@ export function requestWindow(windowId = 11) {
             Promise.resolve(
               Object.fromEntries([...session].filter(([stored]) => key === null || stored === key))
             ),
-          async set(items: Record<string, unknown>) {
-            checkWrite();
+          set(items: Record<string, unknown>) {
+            if (isWriteFailing()) {
+              return Promise.reject(new Error('Session storage quota exceeded'));
+            }
             for (const [key, value] of Object.entries(items)) {
               session.set(key, structuredClone(value));
             }
+            return Promise.resolve();
           },
           remove(keys: string | string[]) {
             for (const key of [keys].flat()) session.delete(key);

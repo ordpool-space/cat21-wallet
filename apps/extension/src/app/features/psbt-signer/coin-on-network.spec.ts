@@ -1,6 +1,10 @@
 import { bytesToHex } from '@noble/hashes/utils';
 import * as btc from '@scure/btc-signer';
-import { type EsploraAnswer, esploraTxFetch } from '@tests/unit/esplora-tx-fetch';
+import {
+  type EsploraAnswer,
+  esploraTransaction,
+  esploraTxFetch,
+} from '@tests/unit/esplora-tx-fetch';
 import { segwitKey, segwitPayment, taprootPayment } from '@tests/unit/psbt-signing-wallet';
 
 import {
@@ -90,9 +94,9 @@ describe('a coin on the named network', () => {
     expect(await stateOf(coin, mainnet)).toBe('mismatch');
   });
 
-  it('is a mismatch when the transaction has no such output', async () => {
+  it.each([1, 3])('is a mismatch when the transaction has no output %i', async vout => {
     serve(mainnet, [outputOn(mainnet)]);
-    expect(await stateOf(coinOf(coin.script, 3), mainnet)).toBe('mismatch');
+    expect(await stateOf(coinOf(coin.script, vout), mainnet)).toBe('mismatch');
   });
 
   it('is a mismatch on regtest when the API reports it at a mainnet address', async () => {
@@ -128,7 +132,7 @@ describe('a coin on the named network', () => {
 
   it('is a failed read when the answer is another transaction or none', async () => {
     vi.stubGlobal('fetch', () =>
-      Promise.resolve(Response.json({ txid: 'ef'.repeat(32), vout: [outputOn(mainnet)] }))
+      Promise.resolve(Response.json(esploraTransaction('ef'.repeat(32), [outputOn(mainnet)])))
     );
     expect(await stateOf(coin, mainnet)).toBe('read-failed');
     vi.stubGlobal('fetch', () => Promise.resolve(Response.json({ hello: 'world' })));

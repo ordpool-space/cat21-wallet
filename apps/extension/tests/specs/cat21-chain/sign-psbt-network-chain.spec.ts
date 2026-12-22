@@ -1,16 +1,22 @@
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import * as secp from '@noble/secp256k1';
-import { type BrowserContext, type Page, expect } from '@playwright/test';
+import { type BrowserContext, type Page, type Response, expect } from '@playwright/test';
 import { HDKey } from '@scure/bip32';
 import { generateMnemonic, mnemonicToSeedSync } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english';
 import * as btc from '@scure/btc-signer';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
+import { once } from 'node:events';
+import { createServer } from 'node:net';
 import { KnownOrdinalWalletType, Network, createChildInscribeTransactions } from 'ordpool-sdk';
 import { buildCat21BidPsbt, buildCat21MintPsbt, buildCat21TransferPsbt } from 'ordpool-sdk/core';
 import { seedDirtyCoin } from 'ordpool-sdk/e2e';
 
-import { closeOnceAnswered, followRequests } from '../../fixtures/close-once-answered';
+import {
+  closeOnceAnswered,
+  followRequests,
+  waitForOpenRequests,
+} from '../../fixtures/close-once-answered';
 import { test } from '../../fixtures/fixtures';
 import {
   cat21OrdKeyOf,
@@ -51,6 +57,9 @@ const coinBtc = 0.0005;
 const feeSats = 1_000n;
 const regtest = { bech32: 'bcrt', pubKeyHash: 0x6f, scriptHash: 0xc4, wif: 0xef };
 
+/** What the networks this spec adds have in common. */
+const localNetwork = { chainId: 2147483648, url: 'http://localhost:3999' };
+
 interface Coin {
   txid: string;
   vout: number;
@@ -83,13 +92,39 @@ async function openSite(context: BrowserContext): Promise<Page> {
 async function requestSignature(
   context: BrowserContext,
   site: Page,
-  params: { hex: string; network: string; signAtIndex?: number }
+  {
+    broadcast = false,
+    ...params
+  }: { hex: string; network: string; signAtIndex?: number; broadcast?: boolean }
 ) {
   const popupOpens = context.waitForEvent('page');
   const response: Promise<unknown> = site.evaluate(
-    `window.LeatherProvider.request('signPsbt', ${JSON.stringify({ ...params, broadcast: false })}).catch(error => error)`
+    `window.LeatherProvider.request('signPsbt', ${JSON.stringify({ ...params, broadcast })}).catch(error => error)`
   );
   return { popup: await popupOpens, response };
+}
+
+/** The answers the regtest electrs gives the wallet for a transaction. */
+function isElectrsAnswerFor(txid: string) {
+  return (response: Response) => response.url() === `${electrsUrl}/tx/${txid}`;
+}
+
+/** The answer came from the server itself: no route of a test has an address. */
+async function expectFromElectrs(response: Response, status: number) {
+  expect(await response.serverAddr()).toMatchObject({ port: Number(new URL(electrsUrl).port) });
+  expect(response.headers()['x-powered-by']).toContain('electrs');
+  expect(response.status()).toBe(status);
+}
+
+/** A URL on this machine where nothing listens: the port was free a moment ago. */
+async function closedUrl() {
+  const server = createServer().listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('No port was given');
+  server.close();
+  await once(server, 'close');
+  return `http://127.0.0.1:${address.port}`;
 }
 
 function signedHexOf(response: unknown): string {
@@ -226,20 +261,134 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
   });
 
   test('a coin regtest does not have is not signed', async ({ context }) => {
+    const txid = 'ab'.repeat(32);
     const site = await openSite(context);
+    const electrsAnswers = context.waitForEvent('response', isElectrsAnswerFor(txid));
     const { popup, response } = await requestSignature(context, site, {
-      hex: psbtSpending({ txid: 'ab'.repeat(32), vout: 0 }, owner),
+      hex: psbtSpending({ txid, vout: 0 }, owner),
       network: 'regtest',
     });
 
     await expect(popup.getByTestId(SendCryptoAssetSelectors.PsbtRefusal)).toContainText(
       'This request is for Regtest, but a coin in it could not be found there, so nothing was signed.'
     );
+    const answer = await electrsAnswers;
+    await expectFromElectrs(answer, 404);
+    expect(await answer.text()).toBe('Transaction not found');
+    expect(answer.headers()['content-type']).toBe('text/plain');
     await expect(popup.getByRole('button', { name: 'Confirm' })).toBeDisabled();
     await closeOnceAnswered(popup);
     expect(await response).toMatchObject({
       error: { code: -32600, message: 'The wallet did not sign this request.' },
     });
+  });
+
+  test('an output past the last one of a transaction regtest has is not signed', async ({
+    context,
+  }) => {
+    const { txid } = await fundIndexedCoin();
+    const vout = (await getEsploraTx(txid)).vout.length;
+    const site = await openSite(context);
+    const electrsAnswers = context.waitForEvent('response', isElectrsAnswerFor(txid));
+    const { popup, response } = await requestSignature(context, site, {
+      hex: psbtSpending({ txid, vout }, owner),
+      network: 'regtest',
+    });
+
+    await expect(popup.getByTestId(SendCryptoAssetSelectors.PsbtRefusal)).toContainText(
+      'This request describes a coin differently than the network does, so nothing was signed.'
+    );
+    await expectFromElectrs(await electrsAnswers, 200);
+    await expect(popup.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+    await closeOnceAnswered(popup);
+    expect(await response).toMatchObject({
+      error: { code: -32600, message: 'The wallet did not sign this request.' },
+    });
+  });
+
+  test('a coin is not signed when the server of the network cannot be reached', async ({
+    context,
+    page,
+    extensionId,
+  }) => {
+    const unreachable = {
+      ...localNetwork,
+      id: 'local-unreachable',
+      name: 'Local unreachable',
+      bitcoinNetwork: 'regtest',
+      mode: 'regtest',
+      bitcoinUrl: await closedUrl(),
+    };
+    await addNetwork(page, extensionId, unreachable);
+    const txid = 'ab'.repeat(32);
+    const site = await openSite(context);
+    const failedReads = context.waitForEvent(
+      'requestfailed',
+      request => request.url() === `${unreachable.bitcoinUrl}/tx/${txid}`
+    );
+    const { popup, response } = await requestSignature(context, site, {
+      hex: psbtSpending({ txid, vout: 0 }, owner),
+      network: unreachable.id,
+    });
+
+    await expect(popup.getByTestId(SendCryptoAssetSelectors.PsbtRefusal)).toContainText(
+      'The coins in this request could not be checked, so nothing was signed. Try again in a moment.'
+    );
+    expect((await failedReads).failure()?.errorText).toBe('net::ERR_CONNECTION_REFUSED');
+    await expect(popup.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+    await closeOnceAnswered(popup);
+    expect(await response).toMatchObject({
+      error: { code: -32600, message: 'The wallet did not sign this request.' },
+    });
+  });
+
+  /**
+   * Closes the window while its broadcast has no answer: the route keeps the
+   * POST, and `submit` decides whether the node gets the transaction. The
+   * look-up after that goes to electrs itself.
+   */
+  async function closeWhileSending(
+    context: BrowserContext,
+    submit: (tx: btc.Transaction) => Promise<void>
+  ) {
+    const coin = await fundIndexedCoin();
+    const site = await openSite(context);
+    const sent = Promise.withResolvers<string>();
+    await context.route(`${electrsUrl}/tx`, route =>
+      sent.resolve(route.request().postData() ?? '')
+    );
+    const { popup, response } = await requestSignature(context, site, {
+      hex: psbtSpending(coin, owner),
+      network: 'regtest',
+      broadcast: true,
+    });
+    await popup.getByRole('button', { name: 'Confirm' }).click();
+    const tx = btc.Transaction.fromRaw(hexToBytes(await sent.promise));
+    await submit(tx);
+    await waitForOpenRequests(popup, ['POST']);
+    const lookUp = context.waitForEvent('response', isElectrsAnswerFor(tx.id));
+    await popup.close();
+    return { txid: tx.id, lookUp: await lookUp, response };
+  }
+
+  test('a window closed while sending gives the txid when electrs has the transaction', async ({
+    context,
+  }) => {
+    const { txid, lookUp, response } = await closeWhileSending(context, async tx => {
+      expect(await postRawTx(tx.hex)).toEqual({ status: 200, body: tx.id });
+      await getEsploraTx(tx.id);
+    });
+    await expectFromElectrs(lookUp, 200);
+    expect(lookUp.headers()['content-type']).toBe('application/json');
+    expect(await response).toMatchObject({ result: { txid } });
+  });
+
+  test('a window closed while sending says "not known" when electrs does not have the transaction', async ({
+    context,
+  }) => {
+    const { txid, lookUp, response } = await closeWhileSending(context, () => Promise.resolve());
+    await expectFromElectrs(lookUp, 404);
+    expect(await response).toMatchObject({ error: { code: -32603, data: { txid } } });
   });
 
   test('a request naming a testnet does not sign a coin of regtest', async ({
@@ -251,10 +400,9 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     // machine. The regtest electrs answers for it: it knows the coin, at a
     // regtest address.
     const testnet = {
+      ...localNetwork,
       id: 'local-testnet',
       name: 'Local testnet',
-      chainId: 2147483648,
-      url: 'http://localhost:3999',
       bitcoinNetwork: 'testnet3',
       mode: 'testnet',
       bitcoinUrl: `${siteUrl}testnet/api`,

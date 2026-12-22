@@ -11,6 +11,7 @@ import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import {
   type EsploraAnswer,
   type EsploraOutput,
+  esploraTransaction,
   esploraTxFetch,
 } from '@tests/unit/esplora-tx-fetch';
 import {
@@ -415,7 +416,7 @@ describe.each<WayIn>(['signPsbt', 'legacy'])('a request through %s', wayIn => {
     const line = await screen.findByTestId(SendCryptoAssetSelectors.PsbtCoinReading);
     expect(line.textContent).toBe('Checking this coin on the network…');
     expect(confirmButton()).toHaveProperty('disabled', true);
-    answer.resolve(Response.json({ txid, vout: [outputOf(paymentInput)] }));
+    answer.resolve(Response.json(esploraTransaction(txid, [outputOf(paymentInput)])));
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
     expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtCoinReading)).toBeNull();
   });
@@ -671,7 +672,7 @@ describe.each([
       button.click();
     });
     async function answer() {
-      const response = Response.json({ txid, vout: [outputOf(input)] });
+      const response = Response.json(esploraTransaction(txid, [outputOf(input)]));
       held.resolve(response);
       await waitFor(() => expect(response.bodyUsed).toBe(true));
     }

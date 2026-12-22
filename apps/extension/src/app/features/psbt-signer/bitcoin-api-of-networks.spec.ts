@@ -1,3 +1,5 @@
+import { esploraNotFoundResponse } from '@tests/unit/esplora-tx-fetch';
+
 import { MEMPOOL_BASE_URL, ORDPOOL_BASE_URL } from '@leather.io/constants';
 import { WalletDefaultNetworkConfigurationIds, defaultNetworksKeyedById } from '@leather.io/models';
 
@@ -12,7 +14,7 @@ async function askedOn(id: keyof typeof WalletDefaultNetworkConfigurationIds) {
   const asked: string[] = [];
   vi.stubGlobal('fetch', (url: string) => {
     asked.push(url);
-    return Promise.resolve(new Response('', { status: 404 }));
+    return Promise.resolve(esploraNotFoundResponse());
   });
   await readCoinsOnNetwork(
     [

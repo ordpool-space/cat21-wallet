@@ -2,6 +2,7 @@ import { bytesToHex } from '@noble/hashes/utils';
 import { type BrowserContext, type Page, expect } from '@playwright/test';
 import * as btc from '@scure/btc-signer';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
+import { esploraTransaction } from '@tests/unit/esplora-tx-fetch';
 
 import {
   closeOnceAnswered,
@@ -68,10 +69,9 @@ test.describe('the closed window of a signPsbt request', () => {
       url => url.pathname.endsWith(`/tx/${txid}`),
       route =>
         route.fulfill({
-          json: {
-            txid,
-            vout: [{ scriptpubkey: bytesToHex(script), scriptpubkey_address: owner, value }],
-          },
+          json: esploraTransaction(txid, [
+            { scriptpubkey: bytesToHex(script), scriptpubkey_address: owner, value },
+          ]),
         })
     );
   }
@@ -115,7 +115,7 @@ test.describe('the closed window of a signPsbt request', () => {
     await expect(popup.getByTestId('sign-psbt-deny-button')).toBeDisabled();
     await context.route(
       url => url.pathname.endsWith(`/tx/${sentTxid}`),
-      route => route.fulfill({ json: { txid: sentTxid, vout: [] } })
+      route => route.fulfill({ json: esploraTransaction(sentTxid, []) })
     );
     await waitForOpenRequests(popup, ['POST']);
     await popup.close();
