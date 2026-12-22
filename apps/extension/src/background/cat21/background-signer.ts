@@ -69,6 +69,7 @@ import type { SpendOutcome } from '@shared/cat21/spent-outpoints';
 
 import { finalizeRemainingInputs } from '@app/pages/cat21-confirm/finalize-remaining-inputs';
 
+import { sentBackSats, spendSats } from './action-spend';
 import type { SignedTx } from './cat21-rpc.service';
 import type { LimitBookings } from './daily-limit-booking';
 import {
@@ -431,8 +432,10 @@ function ownSpend(
   ownCats: number[];
   payment: string;
   ordinals: string | null;
-  ownSats: number;
-  backSats: number;
+  /** What the payment address gets less the account's inputs; below 0 when it pays. */
+  balanceChangeSats: number;
+  /** The spend the limits count (`spendSats`). */
+  spent: number;
 } {
   let payment: string;
   let ordinals: string | null;
@@ -467,14 +470,18 @@ function ownSpend(
     if (!ownCats.includes(i)) checkCoinAtPaymentAddress(tx, i, coinAddresses, account);
   }
 
-  let backSats = 0;
-  for (let i = 0; i < tx.outputsLength; i++) {
-    const output = tx.getOutput(i);
-    if (output.script && hex.encode(output.script) === payment) {
-      backSats += Number(output.amount ?? 0n);
-    }
-  }
-  return { indexes, ownCats, payment, ordinals, ownSats, backSats };
+  const outputs = Array.from({ length: tx.outputsLength }, (_, i) => {
+    const { script, amount } = tx.getOutput(i);
+    return { to: script ? hex.encode(script) : '', sats: Number(amount ?? 0n) };
+  });
+  return {
+    indexes,
+    ownCats,
+    payment,
+    ordinals,
+    balanceChangeSats: sentBackSats(outputs, payment) - ownSats,
+    spent: spendSats(ownSats, outputs, payment),
+  };
 }
 
 interface SigningPlan {
@@ -500,7 +507,7 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
 
     const tx = readPsbt(psbt);
     await checkNoSpentCoin(tx);
-    const { indexes, ownCats, payment, ordinals, ownSats, backSats } = ownSpend(
+    const { indexes, ownCats, payment, ordinals, balanceChangeSats, spent } = ownSpend(
       tx,
       inputIndexes,
       account,
@@ -511,11 +518,11 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
       ownCats,
       payment,
       ordinals,
-      balanceChangeSats: backSats - ownSats,
+      balanceChangeSats,
       policy,
       account,
     });
-    return { expected, account, indexes, spendSats: ownSats - backSats, policy };
+    return { expected, account, indexes, spendSats: spent, policy };
   }
 
   async function sign(
@@ -676,26 +683,20 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
         const psbt = given.slice();
         const expected = deps.expected();
         const account: OwnAccount = { ...own, network: expected.network };
-        const { ownSats, backSats } = ownSpend(
-          readPsbt(psbt),
-          inputIndexes,
-          account,
-          deps.coinAddresses()
-        );
-        const spendSats = ownSats - backSats;
-        if (spendSats <= 0) return 0;
+        const { spent } = ownSpend(readPsbt(psbt), inputIndexes, account, deps.coinAddresses());
+        if (spent <= 0) return 0;
         const policy = await deps.policy(expected.accountId);
         if (policy) {
           await deps.ledger.bookIfAllowed(
             expected.accountId,
-            spendSats,
+            spent,
             (spentToday, sats) =>
               sats <= policy.maxSpendPerActionSats && spentToday + sats <= policy.dailyCapSats
           );
         } else {
-          await deps.ledger.book(expected.accountId, spendSats);
+          await deps.ledger.book(expected.accountId, spent);
         }
-        return spendSats;
+        return spent;
       });
     },
 

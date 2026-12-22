@@ -69,6 +69,7 @@ describe('makeAgentPolicyDeps', () => {
         accountId: 'acct-a',
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
+        getPaymentAddress: () => OWN_PAYMENT,
       });
 
       expect(deps.agentMode.enabled).toBe(false);
@@ -106,6 +107,7 @@ describe('makeAgentPolicyDeps', () => {
         accountId: 'acct-a',
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
+        getPaymentAddress: () => OWN_PAYMENT,
       });
       expect(deps.evaluateAgentPolicy(mintIntent())).toEqual({ allowed: true });
     });
@@ -119,6 +121,7 @@ describe('makeAgentPolicyDeps', () => {
           throw new Error('spend-ledger-not-read');
         },
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
+        getPaymentAddress: () => OWN_PAYMENT,
       });
       expect(deps.evaluateAgentPolicy(mintIntent())).toEqual({ allowed: true });
     });
@@ -134,6 +137,7 @@ describe('makeAgentPolicyDeps', () => {
           accountId: 'acct-a',
           spentToday: () => spentTodaySats,
           getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
+          getPaymentAddress: () => OWN_PAYMENT,
         });
       }
       expect(depsAfter(0).evaluateAgentPolicy(mintIntent())).toEqual({ allowed: true });
@@ -158,6 +162,7 @@ describe('makeAgentPolicyDeps', () => {
         accountId: 'acct-a',
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
+        getPaymentAddress: () => OWN_PAYMENT,
       });
       expect(deps.evaluateAgentPolicy(mintIntent({ feeRate: 5 }))).toMatchObject({
         allowed: false,
@@ -178,6 +183,7 @@ describe('makeAgentPolicyDeps', () => {
         accountId: 'acct-a',
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
+        getPaymentAddress: () => OWN_PAYMENT,
       });
       expect(deps.evaluateAgentPolicy(mintIntent({ feeRate: 5 }))).toEqual({ allowed: true });
     });
@@ -195,6 +201,7 @@ describe('makeAgentPolicyDeps', () => {
         accountId: 'acct-a',
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
+        getPaymentAddress: () => OWN_PAYMENT,
       });
       expect(deps.evaluateAgentPolicy(mintIntent({ feeRate: 30 }))).toEqual({ allowed: true });
     });
@@ -212,6 +219,7 @@ describe('makeAgentPolicyDeps', () => {
         accountId: 'acct-a',
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
+        getPaymentAddress: () => OWN_PAYMENT,
       });
       expect(deps.evaluateAgentPolicy(mintIntent({ feeRate: 10 }))).toMatchObject({
         allowed: false,
@@ -232,6 +240,7 @@ describe('makeAgentPolicyDeps', () => {
         accountId: 'acct-a',
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
+        getPaymentAddress: () => OWN_PAYMENT,
       });
       expect(deps.evaluateAgentPolicy(createAskIntent({ priceSats: 21_000 }))).toMatchObject({
         allowed: false,
@@ -252,6 +261,7 @@ describe('makeAgentPolicyDeps', () => {
         accountId: 'acct-a',
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
+        getPaymentAddress: () => OWN_PAYMENT,
       });
       expect(deps.evaluateAgentPolicy(createAskIntent({ priceSats: 100_000 }))).toEqual({
         allowed: true,
@@ -271,6 +281,7 @@ describe('makeAgentPolicyDeps', () => {
         accountId: 'acct-a',
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
+        getPaymentAddress: () => OWN_PAYMENT,
       });
       const transfer: Cat21TransferIntent = {
         catId: CAT_ID,
@@ -299,6 +310,7 @@ describe('makeAgentPolicyDeps', () => {
         accountId: 'acct-a',
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
+        getPaymentAddress: () => OWN_PAYMENT,
       });
       const bid: Cat21PlaceBidIntent = {
         catId: CAT_ID,
@@ -338,6 +350,7 @@ describe('makeAgentPolicyDeps', () => {
         accountId: 'acct-a',
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
+        getPaymentAddress: () => OWN_PAYMENT,
       });
       const transfer: Cat21TransferIntent = {
         catId: CAT_ID,
@@ -360,6 +373,7 @@ describe('makeAgentPolicyDeps', () => {
         accountId: 'acct-a',
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
+        getPaymentAddress: () => OWN_PAYMENT,
       });
       const accept: Cat21AcceptBidIntent = {
         bidPsbt: 'cHNidP8=',
@@ -396,6 +410,7 @@ describe('makeAgentPolicyDeps', () => {
         accountId: 'acct-a',
         spentToday: () => 0,
         getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
+        getPaymentAddress: () => OWN_PAYMENT,
       });
     }
 
@@ -486,6 +501,7 @@ describe('makeAgentPolicyDeps', () => {
         accountId: 'acct-a',
         spentToday: () => 0,
         getOwnAddresses: () => own,
+        getPaymentAddress: () => OWN_PAYMENT,
       });
       expect(deps.evaluateAgentPolicy(mintIntent({ recipient: OWN_ORDINALS }))).toMatchObject({
         reason: 'counterparty-not-allowed',
@@ -510,6 +526,7 @@ describe('makeAgentPolicyDeps', () => {
         spentToday: () => 0,
         // The popup passes `paymentAddress ?? ''` before the account loads.
         getOwnAddresses: () => ['', OWN_ORDINALS],
+        getPaymentAddress: () => OWN_PAYMENT,
       });
       expect(deps.evaluateAgentPolicy(mintIntent({ recipient: '' }))).toEqual({
         allowed: false,

@@ -49,6 +49,7 @@ describe('wireCat21Dispatcher', () => {
       spentToday: () => 0,
       accountId: 'acct-fresh',
       getOwnAddresses: () => [],
+      getPaymentAddress: () => '',
     });
 
     const reply = await dispatcher.handle(autonomousMintMessage(), 'mcp-nmh');
@@ -80,6 +81,7 @@ describe('wireCat21Dispatcher', () => {
       spentToday: () => 0,
       accountId: 'acct-a',
       getOwnAddresses: () => [],
+      getPaymentAddress: () => '',
     });
 
     const reply = await dispatcher.handle(autonomousMintMessage(5), 'mcp-nmh');
@@ -110,6 +112,7 @@ describe('wireCat21Dispatcher', () => {
       spentToday: () => 0,
       accountId: 'acct-a',
       getOwnAddresses: () => [],
+      getPaymentAddress: () => '',
     });
 
     const reply = await dispatcher.handle(autonomousMintMessage(10), 'mcp-nmh');
@@ -127,6 +130,7 @@ describe('wireCat21Dispatcher', () => {
       spentToday: () => 0,
       accountId: 'acct-a',
       getOwnAddresses: () => [],
+      getPaymentAddress: () => '',
     });
     expect(dispatcher).toBeDefined();
   });

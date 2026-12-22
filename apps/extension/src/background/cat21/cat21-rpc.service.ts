@@ -69,6 +69,7 @@ import type { OtherAddressFunds } from '@shared/cat21/other-address-funds';
 import { withSpentCoinText } from '@shared/cat21/spent-coin-refusals';
 
 import { accountOwnAddresses } from './account-own-addresses';
+import { bidSpendSats, mintSpendSats, transferSpendSats } from './action-spend';
 import { validateAcceptBid } from './builders/accept-bid-validator';
 import { buildAsk } from './builders/ask-builder';
 import type { LimitBookings } from './daily-limit-booking';
@@ -642,7 +643,7 @@ export class Cat21RpcService {
     const opened = this.openPipeline(
       { kind: 'transfer', intent },
       transport,
-      transferFacts(catUtxo)
+      transferFacts(intent, catUtxo, gated.accountCtx, null)
     );
     if ('result' in opened) return opened.result;
     const { mode, accountCtx } = opened;
@@ -1309,19 +1310,26 @@ export class Cat21RpcService {
   ): Cat21ResolvedActionFacts | null {
     switch (operation.kind) {
       case 'mint':
-        return paidSats == null ? {} : { spendSats: paidSats };
+        return paidSats == null
+          ? {}
+          : { spendSats: mintSpendSats(operation.intent, accountCtx.paymentAddress, paidSats) };
       case 'create_ask':
         return {};
       case 'transfer': {
         const cat = this.catCoinOrNull(operation);
         if (cat == null) return null;
-        return { spendSats: transferFacts(cat).spendSats + (paidSats ?? 0) };
+        return transferFacts(operation.intent, cat, accountCtx, paidSats);
       }
       case 'place_bid': {
         const cat = this.catCoinOrNull(operation);
         if (cat == null) return null;
         const facts = bidFacts(operation.intent, cat, accountCtx);
-        return paidSats == null ? facts : { ...facts, spendSats: paidSats };
+        if (paidSats == null) return facts;
+        const { paymentAddress } = accountCtx;
+        return {
+          ...facts,
+          spendSats: bidSpendSats(operation.intent, cat.value, paymentAddress, paidSats),
+        };
       }
       case 'accept_bid': {
         const validation = this.validatedBid(operation.intent);
@@ -1440,9 +1448,14 @@ export class Cat21RpcService {
   }
 }
 
-/** A transfer spends the whole cat coin: all of it moves to the recipient. */
-function transferFacts(cat: { value: number }) {
-  return { spendSats: cat.value };
+/** A transfer spends the whole cat coin, and what the funding coin pays once that is known. */
+function transferFacts(
+  intent: Cat21TransferIntent,
+  cat: { value: number },
+  accountCtx: Cat21AccountContext,
+  paidSats: number | null
+) {
+  return { spendSats: transferSpendSats(intent, cat.value, accountCtx.paymentAddress, paidSats) };
 }
 
 /** A bid trades with the seller's payment address and the address the cat sits at. */

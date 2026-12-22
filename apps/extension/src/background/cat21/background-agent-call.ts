@@ -245,6 +245,7 @@ export async function runAutonomousCat21Call(
           policy,
           spentToday: () => spentTodaySats,
           ownAddresses: [account.paymentAddress, account.ordinalsAddress],
+          paymentAddress: account.paymentAddress,
         },
         intent,
         resolved

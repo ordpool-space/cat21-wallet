@@ -241,6 +241,7 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
         return sats;
       },
       getOwnAddresses: () => [paymentAddress ?? '', ordinalsAddress],
+      getPaymentAddress: () => paymentAddress ?? '',
     });
 
     // Books what the signature is about to spend in the service worker's

@@ -35,6 +35,8 @@ interface WireCat21DispatcherArgs {
   spentToday(): number;
   /** The account's own payment and ordinals addresses (see `makeAgentPolicyDeps`). */
   getOwnAddresses(): string[];
+  /** The account's payment address (see `makeAgentPolicyDeps`). */
+  getPaymentAddress(): string;
 }
 
 export function wireCat21Dispatcher(args: WireCat21DispatcherArgs): Cat21Dispatcher {
@@ -43,6 +45,7 @@ export function wireCat21Dispatcher(args: WireCat21DispatcherArgs): Cat21Dispatc
     accountId: args.accountId,
     spentToday: args.spentToday,
     getOwnAddresses: args.getOwnAddresses,
+    getPaymentAddress: args.getPaymentAddress,
   });
 
   const wiringPending = makeWiringPendingDeps();

@@ -1,21 +1,29 @@
 // @vitest-environment jsdom
 import { MemoryRouter, Route, Routes } from 'react-router';
 
+import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { isBefore } from '@tests/unit/document-order';
 import BigNumber from 'bignumber.js';
-import { type UtxoClassification, cat21OrdKeyOfCat, parseCatId } from 'ordpool-sdk/core';
+import {
+  type AgentPolicy,
+  type UtxoClassification,
+  cat21OrdKeyOfCat,
+  parseCatId,
+} from 'ordpool-sdk/core';
 import { type Mock, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { OwnedUtxo } from '@leather.io/models';
 
-import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
+import { CAT21_SPEND_PORT, isCat21SpendRequest } from '@shared/cat21-spend-messages';
 import { RouteUrls } from '@shared/route-urls';
 
 import { contentIndexEndpoints } from '@app/features/plain-send-coins/content-index-endpoints';
 import { coinContentScan } from '@app/features/plain-send-coins/use-plain-send-coins';
+import { createBackgroundSigner } from '@background/cat21/background-signer';
+import { createSpendLedger } from '@background/cat21/spend-ledger';
 
 import { Cat21ConfirmDialogRoute } from './cat21-confirm-route';
 
@@ -34,8 +42,15 @@ import { Cat21ConfirmDialogRoute } from './cat21-confirm-route';
 
 const ACCOUNT = { fingerprint: 'f00dbabe', accountIndex: 0 };
 const ACCOUNT_KEY = 'f00dbabe:0';
-const PAYMENT = 'bc1q530dz4h80kwlzywlhx2qn0k6vdtftd93c499yq';
-const ORDINALS = 'bc1putuzj9lyfcm8fef9jpy85nmh33cxuq9u6wyuk536t9kemdk37yjqmkc0pg';
+/** The compressed public key with the even y of the private key `byte` repeated. */
+function publicKeyOf(byte: number) {
+  return Uint8Array.from([2, ...btc.utils.pubSchnorr(new Uint8Array(32).fill(byte))]);
+}
+// The account's public keys and their addresses.
+const PAYMENT_KEY = publicKeyOf(2);
+const ORDINALS_KEY = publicKeyOf(3);
+const PAYMENT = 'bc1qa0qwuze2h85zw7nqpsj3ga0z9geyrgwpp9ee7r';
+const ORDINALS = 'bc1p6wsds2al4cnjx209fcangy80exryd6hsddakha72mnhwqkapg3lq7cf60k';
 const RECIPIENT = 'bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0';
 const REQUEST_ID = 'spend-ledger-wait';
 const CAT_ID = parseCatId('01'.repeat(32));
@@ -80,6 +95,8 @@ interface RouteMocks {
   uncheckedCoins: OwnedUtxo[];
   /** What the network's bitcoin API answers a broadcast. */
   broadcast: Mock<(rawHex: string) => Promise<Response>>;
+  /** The address the cat sits at. */
+  catAddress: string;
   /** The mode of the stashed request. */
   mode: 'autonomous' | 'manual';
   /** The stashed request's fields beside its mode. */
@@ -102,6 +119,7 @@ const mocks = vi.hoisted(
     catCoins: [],
     uncheckedCoins: [],
     broadcast: vi.fn(),
+    catAddress: '',
     mode: 'autonomous',
     intent: {},
     scan: vi.fn(),
@@ -142,14 +160,14 @@ vi.mock('@app/store/accounts/blockchain/bitcoin/bitcoin.hooks', () => {
 });
 vi.mock('@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks', () => ({
   useCurrentAccountNativeSegwitIndexZeroPayerNullable: () => ({
-    publicKey: new Uint8Array(33).fill(2),
+    publicKey: PAYMENT_KEY,
   }),
   useNativeSegwitAccountIndexAddressIndexZero: () => PAYMENT,
 }));
 vi.mock('@app/store/accounts/blockchain/bitcoin/taproot-account.hooks', () => ({
   useCurrentAccountTaprootPayer: () => () => ({
     payment: { address: ORDINALS },
-    publicKey: new Uint8Array(33).fill(3),
+    publicKey: ORDINALS_KEY,
   }),
 }));
 vi.mock('@app/store/networks/networks.selectors', () => ({
@@ -218,7 +236,7 @@ vi.mock('@leather.io/services', async importOriginal => ({
         id: cat21OrdKeyOfCat(CAT_ID),
         number: 7,
         satpoint: `${CAT_ID}:0:0`,
-        address: ORDINALS,
+        address: mocks.catAddress,
         content_type: null,
         height: 1,
         fee: 1,
@@ -263,6 +281,7 @@ beforeEach(() => {
   mocks.catCoins = [];
   mocks.uncheckedCoins = [];
   mocks.broadcast.mockReset();
+  mocks.catAddress = ORDINALS;
   mocks.mode = 'autonomous';
   mocks.intent = { recipient: RECIPIENT, feeRate: 5 };
   mocks.scan.mockReset().mockResolvedValue('clean');
@@ -1099,6 +1118,147 @@ describe('what the notice says when nothing covers', () => {
     await waitFor(() => expect(shown('cat21-funding-picker')).not.toBeNull());
     expect(document.body.textContent).not.toContain('Add funds');
     expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+});
+
+describe('a limit gives one answer before the click, at the click and at the booking', () => {
+  const FUNDS = 90_000;
+  const TIP = { address: RECIPIENT, value: 3_000 };
+  const ACTIONS = [
+    { name: 'a mint to another address', intent: { recipient: RECIPIENT, feeRate: 5 } },
+    { name: 'a mint to the own ordinals address', intent: { recipient: ORDINALS, feeRate: 5 } },
+    { name: 'a mint with a tip', intent: { recipient: ORDINALS, feeRate: 5, tip: TIP } },
+    {
+      name: 'a mint with a tip to the own payment address',
+      intent: { recipient: RECIPIENT, feeRate: 5, tip: { ...TIP, address: PAYMENT } },
+    },
+    {
+      name: 'a transfer',
+      route: RouteUrls.Cat21TransferConfirm,
+      intent: { ...CAT_ACTION, recipient: RECIPIENT },
+    },
+    { name: 'a bid', route: RouteUrls.Cat21BuyConfirm, intent: BID },
+  ];
+
+  /** The service worker's booking of what the page asks to sign, under `limits`. */
+  async function bookingOf(request: unknown, limits: AgentPolicy | undefined) {
+    if (!isCat21SpendRequest(request) || request.kind !== 'book-manual') {
+      throw new Error('the page asked for no booking');
+    }
+    const stored = new Map<string, unknown>();
+    const signer = createBackgroundSigner({
+      keyAccess: {
+        readAccountPublic: () => Promise.reject(new Error('not read for a manual booking')),
+        withAccountKeys: () => Promise.reject(new Error('not opened for a manual booking')),
+      },
+      ledger: createSpendLedger({
+        local: {
+          get: key => Promise.resolve(stored.has(key) ? { [key]: stored.get(key) } : {}),
+          set: items => {
+            for (const [key, value] of Object.entries(items)) stored.set(key, value);
+            return Promise.resolve();
+          },
+        },
+        now: () => new Date(),
+      }),
+      expected: () => ({ accountId: ACCOUNT_KEY, network: 'mainnet' }),
+      policy: () => Promise.resolve(limits),
+      checkedPolicy: null,
+      coinAddresses: () => request.coinAddresses,
+      spentAmong: () => Promise.resolve(new Map()),
+      now: () => Date.now(),
+    });
+    return signer.bookManualSpend(
+      hex.decode(request.psbtHex),
+      request.inputIndexes,
+      request.account
+    );
+  }
+
+  function limitsOf(maxSpendPerActionSats: number): AgentPolicy {
+    return {
+      enabled: true,
+      maxSpendPerActionSats,
+      dailyCapSats: 100_000,
+      maxFeeRateSatPerVbyte: 50,
+      floorPriceSatsPerCat: 0,
+      allowedCounterparties: [],
+    };
+  }
+
+  async function openUnder(limit: number, action: (typeof ACTIONS)[number]) {
+    cleanup();
+    mocks.ledger = null;
+    mocks.connects = 0;
+    mocks.policy = { [ACCOUNT_KEY]: limitsOf(limit) };
+    mocks.intent = action.intent;
+    mocks.coins = [coin(FUNDS)];
+    // A bid is for someone else's cat.
+    mocks.catAddress = action.route === RouteUrls.Cat21BuyConfirm ? RECIPIENT : ORDINALS;
+    await openAction(0, action.route);
+    await waitFor(() => expect(shown('cat21-cost-line')).not.toBeNull());
+  }
+
+  /** Clicks, and answers what the page then asks to have booked. */
+  async function askedAtClick() {
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+    fireEvent.click(approve());
+    await waitFor(() => expect(mocks.ledger?.request).toMatchObject({ kind: 'book-manual' }));
+    const request = mocks.ledger?.request;
+    await answerLedger({ ok: false, reason: 'read-failed' });
+    return request;
+  }
+
+  it.each(ACTIONS)('$name: the booked spend passes, one sat less is refused', async action => {
+    await openUnder(100_000, action);
+    const request = await askedAtClick();
+    const spend = await bookingOf(request, undefined);
+    expect(spend).toBeGreaterThan(0);
+
+    // At the exact spend: free before the click, through the click, booked.
+    await openUnder(spend, action);
+    const again = await askedAtClick();
+    expect(await bookingOf(again, limitsOf(spend))).toBe(spend);
+
+    // One sat below: held before the click, and refused at the booking.
+    await openUnder(spend - 1, action);
+    await waitFor(() =>
+      expect(shown('cat21-confirmation-error')?.textContent).toContain('per-action spending limit')
+    );
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    await expect(bookingOf(again, limitsOf(spend - 1))).rejects.toThrow('over-limit');
+  });
+
+  it('a mint to the own payment address is answered by the click, not held as a limit', async () => {
+    mocks.policy = { [ACCOUNT_KEY]: limitsOf(100_000) };
+    mocks.intent = { recipient: PAYMENT, feeRate: 5 };
+    mocks.coins = [coin(FUNDS)];
+    await openAction();
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+    expect(shown('cat21-confirmation-error')).toBeNull();
+    fireEvent.click(approve());
+    await waitFor(() =>
+      expect(shown('cat21-confirmation-error')?.textContent).toBe(
+        'This sends to your own address. Choose another recipient.'
+      )
+    );
+    expect(mocks.asked).not.toContainEqual(expect.objectContaining({ kind: 'book-manual' }));
+  });
+
+  it('an ask spends nothing: a limit of 0 sats lets it through all the way', async () => {
+    mocks.policy = { [ACCOUNT_KEY]: limitsOf(0) };
+    mocks.intent = {
+      catId: CAT_ID,
+      expectedCatIds: [CAT_ID],
+      expectedInscriptionIds: [],
+      priceSats: 50_000,
+      paymentAddress: PAYMENT,
+    };
+    await openAction(0, RouteUrls.Cat21CreateAskConfirm);
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+    fireEvent.click(approve());
+    await act(() => Promise.resolve());
+    expect(mocks.asked).not.toContainEqual(expect.objectContaining({ kind: 'book-manual' }));
   });
 });
 

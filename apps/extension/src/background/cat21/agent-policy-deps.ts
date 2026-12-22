@@ -3,7 +3,6 @@ import {
   type AgentActionKind,
   type AgentPolicy,
   type AgentPolicyDecision,
-  CAT21_POSTAGE_SATS,
   evaluateAgentPolicyCaps as sdkEvaluateAgentPolicyCaps,
 } from 'ordpool-sdk/core';
 
@@ -13,6 +12,7 @@ import {
   selectIsAgentModeEnabledForAccount,
 } from '@app/store/agent-policy/agent-policy.selectors';
 
+import { bidSpendSats, mintSpendSats } from './action-spend';
 import type {
   Cat21AcceptBidIntent,
   Cat21CreateAskIntent,
@@ -69,6 +69,8 @@ interface AgentPolicyDepsArgs {
    * no own addresses a self-mint under an allowlist would be denied.
    */
   getOwnAddresses(): string[];
+  /** The payment address: what an action pays there comes back and is not spent. */
+  getPaymentAddress(): string;
 }
 
 /**
@@ -135,6 +137,9 @@ function detectIntentKind(intent: Cat21Intent): AgentActionKind {
  *
  * Spend amounts:
  *
+ * Each is counted by `spendSats` (`action-spend.ts`), like the booking: what
+ * goes to the account's own payment address comes back and is not spent.
+ *
  *   - mint: `CAT21_POSTAGE_SATS + tip.value`: the fresh cat's postage
  *     plus the optional tip output. The tip is an arbitrary
  *     `{address, value}` output, so counting it here is what bounds it
@@ -164,6 +169,7 @@ function cat21IntentToAgentContext(
   intent: Cat21Intent,
   spentTodaySats: number,
   ownAddresses: string[],
+  paymentAddress: string,
   resolved: Cat21ResolvedActionFacts = {}
 ): AgentActionContext {
   function withResolved(fromIntent: string[]): string[] {
@@ -186,7 +192,7 @@ function cat21IntentToAgentContext(
       const mintIntent = intent as Cat21MintIntent;
       return {
         ...base,
-        spendSats: atLeast(CAT21_POSTAGE_SATS + (mintIntent.tip?.value ?? 0)),
+        spendSats: atLeast(mintSpendSats(mintIntent, paymentAddress, null)),
         feeRateSatPerVbyte: mintIntent.feeRate,
         // A tip of value 0 adds no output, so it pays nobody.
         counterpartyAddresses: withResolved(
@@ -245,7 +251,7 @@ function cat21IntentToAgentContext(
       const buyIntent = intent as Cat21PlaceBidIntent;
       return {
         ...base,
-        spendSats: atLeast(buyIntent.bidSats),
+        spendSats: atLeast(bidSpendSats(buyIntent, 0, paymentAddress, null)),
         feeRateSatPerVbyte: buyIntent.feeRate,
         counterpartyAddresses: withResolved([buyIntent.sellerPaymentAddress]),
       };
@@ -280,7 +286,12 @@ function cat21IntentToAgentContext(
  * depends on the ledger.
  */
 export function evaluateCat21Caps(
-  account: { policy: AgentPolicy | undefined; spentToday(): number; ownAddresses: string[] },
+  account: {
+    policy: AgentPolicy | undefined;
+    spentToday(): number;
+    ownAddresses: string[];
+    paymentAddress: string;
+  },
   intent: Cat21Intent,
   resolved?: Cat21ResolvedActionFacts
 ): { allowed: true } | { allowed: false; reason: string; detail?: string } {
@@ -288,7 +299,13 @@ export function evaluateCat21Caps(
     return { allowed: true };
   }
   const ownAddresses = account.ownAddresses.filter(address => address.length > 0);
-  const context = cat21IntentToAgentContext(intent, account.spentToday(), ownAddresses, resolved);
+  const context = cat21IntentToAgentContext(
+    intent,
+    account.spentToday(),
+    ownAddresses,
+    account.paymentAddress,
+    resolved
+  );
   const decision: AgentPolicyDecision = sdkEvaluateAgentPolicyCaps(account.policy, context);
   return decision;
 }
@@ -307,7 +324,7 @@ export function evaluateCat21Caps(
  * request proceeds to the human-confirm dialog.
  */
 export function makeAgentPolicyDeps(args: AgentPolicyDepsArgs): AgentPolicyDeps {
-  const { getState, accountId, spentToday, getOwnAddresses } = args;
+  const { getState, accountId, spentToday, getOwnAddresses, getPaymentAddress } = args;
 
   return {
     agentMode: {
@@ -325,6 +342,7 @@ export function makeAgentPolicyDeps(args: AgentPolicyDepsArgs): AgentPolicyDeps 
           policy: selectAgentPolicyForAccount(state, accountId),
           spentToday,
           ownAddresses: getOwnAddresses(),
+          paymentAddress: getPaymentAddress(),
         },
         intent,
         resolved
