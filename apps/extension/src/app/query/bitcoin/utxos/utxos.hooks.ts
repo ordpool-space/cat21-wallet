@@ -8,6 +8,7 @@ import { toFetchState } from '@app/services/fetch-state';
 
 import { useNativeSegwitAccountRequest } from '../../../services/accounts/use-native-segwit-account-request';
 import { useGetAccountUtxosQuery, useKeepAccountUtxos } from './utxos.query';
+import { startCoinRead } from './utxos.read-order';
 
 /* HACK -- Cat21: the account's coin set in three states. A set that could not
    be read is `unknown`, never empty: an empty set reads as "no coins", which
@@ -43,12 +44,13 @@ function useUtxos(request: AccountRequest) {
      failed read rejects, named, instead of handing back a stale or empty
      set. */
   const readFreshUtxos = useCallback(async () => {
+    const start = startCoinRead();
     const fresh = await getUtxosService()
       .getAccountUtxos(request)
       .catch((err: unknown) => {
         throw new Error(`funding-read-failed: ${err instanceof Error ? err.message : String(err)}`);
       });
-    keepAccountUtxos(fresh);
+    await keepAccountUtxos(fresh, start);
     return fresh;
   }, [keepAccountUtxos, request]);
 

@@ -119,9 +119,23 @@ describe('useCurrentUtxos coin state', () => {
     getAccountUtxos.mockResolvedValue(found);
     const { result } = renderHook(() => useCurrentUtxos());
     await act(async () => expect(await result.current.readFreshUtxos()).toBe(found));
-    expect(keepCoins).toHaveBeenCalledWith(found);
+    expect(keepCoins).toHaveBeenCalledWith(found, expect.any(Number));
     expect(getAccountUtxos).toHaveBeenCalledTimes(1);
     expect(refetch).not.toHaveBeenCalled();
+  });
+
+  it('each fresh read is kept with the order it started in, not the order it ended in', async () => {
+    const answers: ((coins: object) => void)[] = [];
+    getAccountUtxos.mockImplementation(() => new Promise(resolve => answers.push(resolve)));
+    keepCoins.mockClear();
+    const { result } = renderHook(() => useCurrentUtxos());
+    const reads = [result.current.readFreshUtxos(), result.current.readFreshUtxos()];
+    answers[1]({ available: [] });
+    await reads[1];
+    answers[0]({ available: [] });
+    await reads[0];
+    const [[, later], [, earlier]] = keepCoins.mock.calls;
+    expect(earlier).toBeLessThan(later);
   });
 
   it('a fresh read that fails is named, and the query keeps nothing', async () => {
