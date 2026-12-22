@@ -19,6 +19,7 @@
     "lint": "eslint --cache --max-warnings 0",
     "lint:fix": "pnpm lint --fix",
     "test": "vitest run",
+    "test:unit": "vitest run",
     "test:watch": "vitest watch",
     "typecheck": "tsc --noEmit"
   },
