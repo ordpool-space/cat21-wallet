@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useFreshFundingUtxos } from './use-fresh-funding-utxos';
@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   utxos: {
     isLoading: false,
     isError: false,
+    readAt: 1,
     utxos: {
       available: [
         { txid: 'aa', vout: 0, value: 1000, address: 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu' },
@@ -54,6 +55,7 @@ describe('useFreshFundingUtxos', () => {
   beforeEach(() => {
     mocks.utxos.isLoading = false;
     mocks.utxos.isError = false;
+    mocks.utxos.readAt = 1;
     mocks.utxos.refetchUtxos.mockReset();
   });
 
@@ -102,5 +104,14 @@ describe('useFreshFundingUtxos', () => {
     });
     expect(result.current.loading).toBe(false);
     expect(result.current.readFailed).toBe(true);
+  });
+
+  it('a later good read ends a failed one', async () => {
+    mocks.utxos.refetchUtxos.mockReturnValue(Promise.reject(new Error('cache clear failed')));
+    const { result, rerender } = renderHook(() => useFreshFundingUtxos(PAYMENT));
+    await waitFor(() => expect(result.current.readFailed).toBe(true));
+    mocks.utxos.readAt = 2;
+    rerender();
+    expect(result.current.readFailed).toBe(false);
   });
 });

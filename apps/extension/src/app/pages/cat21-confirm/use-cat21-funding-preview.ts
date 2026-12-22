@@ -85,7 +85,9 @@ export function useCat21FundingPreview(
     // reason to read it again.
     refetchOnWindowFocus: false,
     refetchInterval: ({ state }) =>
-      newReadMayRelease(state.data, state.status === 'error') ? COINS_READ_AGAIN_MS : false,
+      newReadMayRelease(state.data, fundingReadFailed || state.status === 'error')
+        ? COINS_READ_AGAIN_MS
+        : false,
     queryFn: (): Promise<FundingPreviewState> =>
       intent
         ? simulateFundingPreview(intent, deps, selection)

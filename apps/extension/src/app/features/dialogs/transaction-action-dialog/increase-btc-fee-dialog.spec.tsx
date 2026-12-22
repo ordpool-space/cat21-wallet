@@ -33,6 +33,7 @@ vi.mock('@app/query/bitcoin/balance/btc-balance.query', () => ({
 }));
 // The native segwit request (the replacement's signing coins) excludes taproot.
 vi.mock('@app/query/bitcoin/utxos/utxos.query', () => ({
+  useKeepAccountUtxos: () => vi.fn(),
   useGetAccountUtxosQuery: (request: { exclusions?: object }) =>
     request.exclusions ? coinQuery.signing : coinQuery.current,
 }));

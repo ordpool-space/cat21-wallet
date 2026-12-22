@@ -10,7 +10,8 @@ import { useCurrentNativeSegwitUtxos } from '@app/query/bitcoin/utxos/utxos.hook
 import { catFunding } from './cat21-rpc-deps.helper';
 import { fundingSetKey } from './funding-set-key';
 
-type FreshRead = 'reading' | 'fresh' | 'failed';
+/** The dialog's own read; `failed` keeps when the set was last read before it. */
+type FreshRead = 'reading' | 'fresh' | { failedAfter: number };
 
 interface FreshFundingUtxos {
   /** True until the dialog's own read of the coin set has landed. */
@@ -36,20 +37,21 @@ interface FreshFundingUtxos {
  * reports loading until that read is in.
  */
 export function useFreshFundingUtxos(paymentAddress: string): FreshFundingUtxos {
-  const { isLoading, isError, utxos, refetchUtxos } = useCurrentNativeSegwitUtxos();
+  const { isLoading, isError, readAt, utxos, refetchUtxos } = useCurrentNativeSegwitUtxos();
   const [read, setRead] = useState<FreshRead>('reading');
 
   useOnMount(() => {
     refetchUtxos().then(
       () => setRead('fresh'),
-      () => setRead('failed')
+      () => setRead({ failedAfter: readAt })
     );
   });
 
   // A failed fetch leaves the query in error (refetch does not reject); a
-  // failed cache clear rejects. Both are a read that did not land.
+  // failed cache clear rejects. Both are a read that did not land, until a later one does.
   const loading = read === 'reading' || (isLoading && !isError);
-  const readFailed = read === 'failed' || (read === 'fresh' && isError);
+  const rejected = typeof read === 'object' && read.failedAfter === readAt;
+  const readFailed = rejected || (read !== 'reading' && isError);
   const funding = catFunding(utxos, paymentAddress);
   const { protectedSats, uncheckedSats } = coinSats(utxos, paymentAddress);
   return {

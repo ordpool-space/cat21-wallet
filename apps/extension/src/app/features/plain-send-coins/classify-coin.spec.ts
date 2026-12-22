@@ -31,6 +31,13 @@ function scanWith(
   return classifyOutpointAt(outpoint, indexes);
 }
 
+/** A fetch that only ends when its signal does. */
+function neverAnswers(_url: string, { signal }: { signal: AbortSignal }) {
+  return new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new Error('aborted')));
+  });
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
@@ -80,5 +87,23 @@ describe('classifyOutpointAt', () => {
       cat21Ord: { address: null, indexed: false, cats: [], runes: null, sat_ranges: [] },
     };
     await expect(scanWith(unindexed, 'mainnet', 'off')).rejects.toThrow(/has not indexed/);
+  });
+});
+
+describe('a scan whose index does not answer', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('ends with a rejection after two minutes, so the coin can be read again', async () => {
+    const controller = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal);
+    vi.stubGlobal('fetch', neverAnswers);
+    const indexes = contentIndexEndpoints('mainnet', 'on');
+    if (indexes == null) throw new Error('no indexes for mainnet');
+    const scan = expect(classifyOutpointAt(outpoint, indexes)).rejects.toThrow('aborted');
+    expect(timeout).toHaveBeenCalledWith(120_000);
+    controller.abort();
+    await scan;
   });
 });

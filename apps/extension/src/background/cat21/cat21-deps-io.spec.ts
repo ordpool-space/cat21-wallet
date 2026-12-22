@@ -380,6 +380,28 @@ describe('every POST of an ask or a bid is confirmed right before it leaves', ()
   });
 });
 
+describe('ordContentPorts: a cat coin whose index does not answer', () => {
+  it('ends with a rejection after two minutes, so the coin can be read again', async () => {
+    const controller = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal);
+    vi.stubGlobal(
+      'fetch',
+      (_url: string, { signal }: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('aborted')));
+        })
+    );
+    const { catUtxoContent } = ordContentPorts('mainnet');
+    const read = expect(catUtxoContent.inspectCatUtxo(`${'7'.repeat(64)}:0`)).rejects.toThrow(
+      'aborted'
+    );
+    expect(timeout).toHaveBeenCalledWith(120_000);
+    controller.abort();
+    await read;
+    timeout.mockRestore();
+  });
+});
+
 describe('ordContentPorts: the content scan of the given network', () => {
   const outpoint = `${'7'.repeat(64)}:0`;
 

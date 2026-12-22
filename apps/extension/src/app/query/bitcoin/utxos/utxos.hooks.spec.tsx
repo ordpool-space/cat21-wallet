@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useCurrentUtxos } from './utxos.hooks';
@@ -35,11 +35,16 @@ const query = vi.hoisted(() => {
    service is the module's IO boundary. */
 const forgetAddressScanFrontiers = vi.hoisted(() => vi.fn());
 vi.mock('@app/query/bitcoin/address-scan', () => ({ forgetAddressScanFrontiers }));
-vi.mock('./utxos.query', () => ({ useGetAccountUtxosQuery: () => query.current }));
+const keepCoins = vi.hoisted(() => vi.fn());
+const getAccountUtxos = vi.hoisted(() => vi.fn());
+vi.mock('./utxos.query', () => ({
+  useGetAccountUtxosQuery: () => query.current,
+  useKeepAccountUtxos: () => keepCoins,
+}));
 vi.mock('@leather.io/services', () => ({
   emptyUtxos: { available: [], confirmed: [], inbound: [], outbound: [] },
   getHttpCacheService: () => ({ clear: () => Promise.resolve() }),
-  getUtxosService: () => ({ getAccountUtxos: () => Promise.resolve() }),
+  getUtxosService: () => ({ getAccountUtxos }),
 }));
 // The account's addresses load the signing libraries, which jsdom cannot run.
 vi.mock('@app/services/accounts/use-account-request', () => ({
@@ -53,6 +58,8 @@ const refetch = vi.fn(() => Promise.resolve());
 
 beforeEach(() => {
   refetch.mockClear();
+  keepCoins.mockClear();
+  getAccountUtxos.mockReset();
   forgetAddressScanFrontiers.mockClear();
   query.current = { isLoading: false, isError: false, isFetching: false, error: null, refetch };
 });
@@ -105,6 +112,23 @@ describe('useCurrentUtxos coin state', () => {
     const { result } = renderHook(() => useCurrentUtxos());
     expect(result.current.coinState).toEqual({ state: 'known' });
     expect(result.current.utxos.available).toEqual([{ txid: 'aa', vout: 0 }]);
+  });
+
+  it('a fresh read is made once, and the query keeps what it found', async () => {
+    const found = { available: [{ txid: 'bb', vout: 1 }] };
+    getAccountUtxos.mockResolvedValue(found);
+    const { result } = renderHook(() => useCurrentUtxos());
+    await act(async () => expect(await result.current.readFreshUtxos()).toBe(found));
+    expect(keepCoins).toHaveBeenCalledWith(found);
+    expect(getAccountUtxos).toHaveBeenCalledTimes(1);
+    expect(refetch).not.toHaveBeenCalled();
+  });
+
+  it('a fresh read that fails is named, and the query keeps nothing', async () => {
+    getAccountUtxos.mockRejectedValue(new Error('HTTP 503'));
+    const { result } = renderHook(() => useCurrentUtxos());
+    await expect(result.current.readFreshUtxos()).rejects.toThrow('funding-read-failed: HTTP 503');
+    expect(keepCoins).not.toHaveBeenCalled();
   });
 
   it('is loading while the first read runs', () => {

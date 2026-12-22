@@ -1,5 +1,6 @@
 import { type UtxoClassification, classifyOutpoint, contentScanVerdictOf } from 'ordpool-sdk/core';
 
+import { contentReadSignal } from './content-read-signal';
 import type { ContentIndexEndpoints } from './plain-send-coins.types';
 
 /**
@@ -17,5 +18,6 @@ export async function classifyOutpointAt(
   outpoint: string,
   indexes: ContentIndexEndpoints
 ): Promise<UtxoClassification> {
-  return contentScanVerdictOf(await classifyOutpoint(outpoint, indexes));
+  const signal = contentReadSignal();
+  return contentScanVerdictOf(await classifyOutpoint(outpoint, { ...indexes, signal }));
 }

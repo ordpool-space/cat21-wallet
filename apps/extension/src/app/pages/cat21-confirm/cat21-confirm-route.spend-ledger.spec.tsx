@@ -85,6 +85,8 @@ interface RouteMocks {
   fundingRead(): Promise<void>;
   /** The funding preview's own read of the coin set; the price waits for it. */
   previewRead(): Promise<void>;
+  /** Whether the page's own coin query failed on its last read. */
+  coinReadFails: boolean;
   /** The free coins of the account's scan. */
   coins: OwnedUtxo[];
   /** The coins not in a block yet. */
@@ -114,6 +116,7 @@ const mocks = vi.hoisted(
     policy: {},
     fundingRead: () => Promise.resolve(),
     previewRead: () => Promise.resolve(),
+    coinReadFails: false,
     coins: [],
     inbound: [],
     catCoins: [],
@@ -186,10 +189,15 @@ vi.mock('@app/query/bitcoin/clients/bitcoin-client', () => {
 vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
   useCurrentNativeSegwitUtxos: () => ({
     isLoading: false,
-    isError: false,
+    isError: mocks.coinReadFails,
     utxos: coinSet(),
     refetchUtxos: () => mocks.fundingRead(),
-    readFreshUtxos: () => mocks.previewRead().then(coinSet),
+    // A good read replaces what the query holds, its error included.
+    readFreshUtxos: () =>
+      mocks.previewRead().then(() => {
+        mocks.coinReadFails = false;
+        return coinSet();
+      }),
   }),
 }));
 vi.mock('@app/common/cat21-orderbook/use-cat21-session-signer', () => ({
@@ -276,6 +284,7 @@ beforeEach(() => {
   mocks.answersLedger = false;
   mocks.fundingRead = () => Promise.resolve();
   mocks.previewRead = () => Promise.resolve();
+  mocks.coinReadFails = false;
   mocks.coins = [];
   mocks.inbound = [];
   mocks.catCoins = [];
@@ -941,6 +950,22 @@ describe('Approve is held with its reason, before any click', () => {
     await waitFor(() => expect(shown('cat21-funding-notice-unavailable')).not.toBeNull());
     mocks.previewRead = () => Promise.resolve();
     await act(() => vi.advanceTimersByTimeAsync(30_000));
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+  });
+
+  it('reads on after the page’s own coin query failed beside a good preview', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mocks.answersLedger = true;
+    mocks.mode = 'manual';
+    mocks.coins = [coin(90_000)];
+    const client = renderRoute();
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+    mocks.coinReadFails = true;
+    await act(() => client.invalidateQueries({ queryKey: ['cat21-spent-today', ACCOUNT_KEY] }));
+    await waitFor(() => expect(shown('cat21-funding-notice-unavailable')).not.toBeNull());
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    await act(() => client.invalidateQueries({ queryKey: ['cat21-spent-today', ACCOUNT_KEY] }));
     await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
   });
 

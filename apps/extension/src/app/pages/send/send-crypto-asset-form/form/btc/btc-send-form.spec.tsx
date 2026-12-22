@@ -45,6 +45,7 @@ vi.mock('@app/query/bitcoin/balance/btc-balance.query', () => ({
   useGetBtcAccountBalanceWithoutQuoteQuery: () => balanceQuery.current,
 }));
 vi.mock('@app/query/bitcoin/utxos/utxos.query', () => ({
+  useKeepAccountUtxos: () => vi.fn(),
   useGetAccountUtxosQuery: () => coinQuery.current,
 }));
 vi.mock('@leather.io/services', () => ({

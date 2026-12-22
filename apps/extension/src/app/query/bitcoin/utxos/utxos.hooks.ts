@@ -7,7 +7,7 @@ import { useAccountRequest } from '@app/services/accounts/use-account-request';
 import { toFetchState } from '@app/services/fetch-state';
 
 import { useNativeSegwitAccountRequest } from '../../../services/accounts/use-native-segwit-account-request';
-import { useGetAccountUtxosQuery } from './utxos.query';
+import { useGetAccountUtxosQuery, useKeepAccountUtxos } from './utxos.query';
 
 /* HACK -- Cat21: the account's coin set in three states. A set that could not
    be read is `unknown`, never empty: an empty set reads as "no coins", which
@@ -21,6 +21,7 @@ export type CoinSetState =
 
 function useUtxos(request: AccountRequest) {
   const query = useGetAccountUtxosQuery(request);
+  const keepAccountUtxos = useKeepAccountUtxos(request);
   const utxos = toFetchState(query);
   const coinState = readCoinSetState(query, utxos);
 
@@ -38,7 +39,7 @@ function useUtxos(request: AccountRequest) {
   /* HACK -- Cat21: the set as the network has it now, for a funding pick. The
      service is asked directly, not through `query.refetch()`: a refetch
      running at the same time (the preview's) would cancel this one and hand
-     back the old data. The query is refreshed after, for the screens. A
+     back the old data. The query keeps what was read, for the screens. A
      failed read rejects, named, instead of handing back a stale or empty
      set. */
   const readFreshUtxos = useCallback(async () => {
@@ -47,9 +48,9 @@ function useUtxos(request: AccountRequest) {
       .catch((err: unknown) => {
         throw new Error(`funding-read-failed: ${err instanceof Error ? err.message : String(err)}`);
       });
-    void query.refetch();
+    keepAccountUtxos(fresh);
     return fresh;
-  }, [query, request]);
+  }, [keepAccountUtxos, request]);
 
   return {
     // HACK -- Cat21: loading, unknown (with the reason) or known; see `CoinSetState`.
@@ -58,6 +59,9 @@ function useUtxos(request: AccountRequest) {
     /* HACK -- Cat21: a failed read, which `isLoading` alone reports as loading
        for good; the cat21 confirm dialog shows it as an error. */
     isError: query.isError,
+    /* HACK -- Cat21: when the set was last read, so a later good read ends an
+       earlier failed one. */
+    readAt: query.dataUpdatedAt,
     utxos: utxos.value ?? emptyUtxos,
     refetchUtxos,
     readFreshUtxos,

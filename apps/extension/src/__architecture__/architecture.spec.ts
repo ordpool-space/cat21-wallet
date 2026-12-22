@@ -2077,9 +2077,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
       /const fresh = await getUtxosService\(\)\s*\.getAccountUtxos\(request\)/
     );
     expect(fresh).toContain("const loading = read === 'reading' || (isLoading && !isError);");
-    expect(fresh).toContain(
-      "const readFailed = read === 'failed' || (read === 'fresh' && isError);"
-    );
+    expect(fresh).toContain("const readFailed = rejected || (read !== 'reading' && isError);");
     expect(src).toMatch(/model=\{shownNotice\}/);
   });
 

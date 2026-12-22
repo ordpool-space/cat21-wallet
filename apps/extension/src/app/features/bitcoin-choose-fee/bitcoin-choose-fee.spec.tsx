@@ -26,6 +26,7 @@ const coinQuery = vi.hoisted(() => {
   return stub;
 });
 vi.mock('@app/query/bitcoin/utxos/utxos.query', () => ({
+  useKeepAccountUtxos: () => vi.fn(),
   useGetAccountUtxosQuery: () => coinQuery.current,
 }));
 vi.mock('@leather.io/services', () => ({

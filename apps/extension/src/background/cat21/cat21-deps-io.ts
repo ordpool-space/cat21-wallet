@@ -28,6 +28,7 @@ import {
 } from '@app/common/cat21-orderbook/cat21-session';
 import { classifyOutpointAt } from '@app/features/plain-send-coins/classify-coin';
 import { contentIndexEndpoints } from '@app/features/plain-send-coins/content-index-endpoints';
+import { contentReadSignal } from '@app/features/plain-send-coins/content-read-signal';
 import { toBidNetwork } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
 import { resolveAskBundle } from '@app/pages/cat21-create-ask/publish-to-orderbook.helper';
 
@@ -59,7 +60,8 @@ export function ordContentPorts(
     return endpoints;
   }
   const catUtxoContent: CatUtxoContentPort = {
-    inspectCatUtxo: async (outpoint: string) => inspectCatUtxoViaOrd(outpoint, indexes()),
+    inspectCatUtxo: async (outpoint: string) =>
+      inspectCatUtxoViaOrd(outpoint, { ...indexes(), signal: contentReadSignal() }),
   };
   return {
     // The scan the plain send runs too (`classifyOutpointAt`).

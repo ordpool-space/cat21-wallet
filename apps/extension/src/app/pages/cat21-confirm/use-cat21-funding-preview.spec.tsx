@@ -14,6 +14,8 @@ import {
 } from '@tests/unit/ord-output-fetch';
 import {
   CAT21_POSTAGE_SATS,
+  type CatUtxoRefusal,
+  CatUtxoRefusedError,
   type CoreFundingUtxo,
   LEDGER_LABELS,
   type UtxoClassification,
@@ -115,6 +117,15 @@ const NAMED = {
     incomplete: false,
   },
 } satisfies UtxoClassification;
+
+/** The SDK's refusal of a coin whose content no index could tell. */
+const UNKNOWN_CONTENT: CatUtxoRefusal = {
+  reason: 'content-unknown',
+  content: null,
+  unknownCause: { kind: 'read-failed', detail: 'HTTP 503' },
+  catIds: [],
+  inscriptionIds: [],
+};
 
 function ctx(): Cat21AccountContext {
   return {
@@ -896,6 +907,63 @@ describe('useCat21FundingPreview', () => {
       await act(() => vi.advanceTimersByTimeAsync(30_000));
       expect(read).toHaveBeenCalledTimes(1);
       expect(result.current).toEqual({ status: 'coins-not-read' });
+    } finally {
+      unmount();
+      vi.useRealTimers();
+    }
+  });
+
+  it('reads again after 30 seconds, not before, when the preview could not be prepared', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const coins = vi
+      .fn<() => Promise<CoreFundingUtxo[]>>()
+      .mockRejectedValue(new CatUtxoRefusedError('cat', UNKNOWN_CONTENT));
+    const deps = { ...previewDeps([]), spendableUtxos: coins };
+    const { result, unmount } = renderHook(
+      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false),
+      { wrapper: wrapper() }
+    );
+    try {
+      await waitFor(() => expect(result.current).toEqual({ status: 'error' }), UNTIL_SIMULATED);
+      const reads = coins.mock.calls.length;
+      coins.mockResolvedValue([coin('c', 100_000)]);
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      expect(coins).toHaveBeenCalledTimes(reads);
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      await waitFor(() => expect(result.current.status).toBe('ready'), UNTIL_SIMULATED);
+    } finally {
+      unmount();
+      vi.useRealTimers();
+    }
+  });
+
+  it('a coin with named assets that waits for a pick is not read again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const base = previewDeps([coin('c', 100_000)]);
+    const coins = vi.fn(base.spendableUtxos);
+    const deps = {
+      ...base,
+      // One address for everything: a coin with assets is never offered on its own.
+      getAccountContext: () => ({ ...ctx(), ordinalsAddress: PAYMENT_ADDR }),
+      classifyOutpoint: () => Promise.resolve(NAMED),
+      spendableUtxos: coins,
+    };
+    const { result, unmount } = renderHook(
+      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false),
+      { wrapper: wrapper() }
+    );
+    try {
+      await waitFor(
+        () =>
+          expect(result.current).toMatchObject({
+            status: 'expert-required',
+            cause: 'named-assets',
+          }),
+        UNTIL_SIMULATED
+      );
+      const reads = coins.mock.calls.length;
+      await act(() => vi.advanceTimersByTimeAsync(90_000));
+      expect(coins).toHaveBeenCalledTimes(reads);
     } finally {
       unmount();
       vi.useRealTimers();
