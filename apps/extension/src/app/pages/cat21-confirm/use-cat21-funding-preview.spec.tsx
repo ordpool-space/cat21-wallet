@@ -942,45 +942,51 @@ describe('useCat21FundingPreview', () => {
     }
   });
 
-  it('a funding coin whose scan our own time limit ended is read again only when asked to', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
-    const classify = vi.fn((outpoint: string) =>
-      readContentWithinLimit<UtxoClassification>('scan', outpoint, () =>
-        Promise.reject(new Error('aborted'))
-      )
-    );
-    const funding = coin('c', 100_000);
-    const deps = previewDeps([funding], classify);
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const { result, unmount } = renderHook(
-      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false, 'repeat', []),
-      {
-        wrapper: ({ children }: { children: ReactNode }) => (
-          <QueryClientProvider client={client}>{children}</QueryClientProvider>
-        ),
-      }
-    );
-    try {
-      await waitFor(
-        () => expect(result.current).toMatchObject({ cause: 'unknown-content' }),
-        UNTIL_SIMULATED
+  it.each([
+    { action: 'mint', intent: MINT },
+    { action: 'transfer', intent: TRANSFER },
+  ])(
+    'the coin that pays a $action, its scan ended by our own time limit, is read again only when asked to',
+    async ({ intent }) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort());
+      const classify = vi.fn((outpoint: string) =>
+        readContentWithinLimit<UtxoClassification>('scan', outpoint, () =>
+          Promise.reject(new Error('aborted'))
+        )
       );
-      const scans = classify.mock.calls.length;
-      await act(() => vi.advanceTimersByTimeAsync(90_000));
-      expect(classify).toHaveBeenCalledTimes(scans);
-      // "Check again".
-      timeout.mockRestore();
-      classify.mockResolvedValue('clean');
-      await act(() => client.resetQueries({ queryKey: ['cat21-funding-preview'] }));
-      await waitFor(() => expect(result.current.status).toBe('ready'), UNTIL_SIMULATED);
-    } finally {
-      unmount();
-      vi.useRealTimers();
-      timeout.mockRestore();
-      await readContentWithinLimit('scan', outpointOf(funding), () => Promise.resolve());
+      const funding = coin('c', 100_000);
+      const deps = previewDeps([funding], classify);
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const { result, unmount } = renderHook(
+        () => useCat21FundingPreview(intent, deps, false, false, null, '', false, 'repeat', []),
+        {
+          wrapper: ({ children }: { children: ReactNode }) => (
+            <QueryClientProvider client={client}>{children}</QueryClientProvider>
+          ),
+        }
+      );
+      try {
+        await waitFor(
+          () => expect(result.current).toMatchObject({ cause: 'unknown-content' }),
+          UNTIL_SIMULATED
+        );
+        const scans = classify.mock.calls.length;
+        await act(() => vi.advanceTimersByTimeAsync(90_000));
+        expect(classify).toHaveBeenCalledTimes(scans);
+        // "Check again".
+        timeout.mockRestore();
+        classify.mockResolvedValue('clean');
+        await act(() => client.resetQueries({ queryKey: ['cat21-funding-preview'] }));
+        await waitFor(() => expect(result.current.status).toBe('ready'), UNTIL_SIMULATED);
+      } finally {
+        unmount();
+        vi.useRealTimers();
+        timeout.mockRestore();
+        await readContentWithinLimit('scan', outpointOf(funding), () => Promise.resolve());
+      }
     }
-  });
+  );
 
   it('a coin with named assets that waits for a pick is not read again', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
