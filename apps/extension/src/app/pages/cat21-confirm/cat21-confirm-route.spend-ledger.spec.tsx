@@ -459,7 +459,8 @@ describe('sats at other addresses of the account', () => {
     Object.defineProperty(document, 'execCommand', { configurable: true, value: copy });
     await openDialog([coin('a1', 40_000, ELSEWHERE)]);
     const button = document.querySelector('[data-testid="cat21-other-address-copy"]');
-    expect(button?.textContent).toBe(PAYMENT);
+    const shown = document.querySelector('[data-testid="cat21-other-address"]');
+    expect(shown?.textContent).toBe(PAYMENT);
     if (!button) throw new Error('no button');
     fireEvent.click(button);
     expect(copy).toHaveBeenCalledWith('copy');

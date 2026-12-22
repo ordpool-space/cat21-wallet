@@ -277,7 +277,7 @@ test.describe('a coin at another address of the account (regtest chain truth)', 
     await expect(page.getByTestId('cat21-other-address-funds')).toHaveText(
       otherAddressSentence('50\u00a0000', paymentAddress)
     );
-    const ownAddress = await page.getByTestId('cat21-other-address-copy').innerText();
+    const ownAddress = await page.getByTestId('cat21-other-address').innerText();
 
     // The advice, word for word, in the send form.
     await page.goto(`chrome-extension://${extensionId}/popup.html#/send/btc`);
