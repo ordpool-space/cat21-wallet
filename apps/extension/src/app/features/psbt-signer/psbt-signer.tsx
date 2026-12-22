@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useMemo } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 
 import { PsbtSelectors } from '@tests/selectors/requests.selectors';
@@ -29,6 +29,8 @@ import { useDescriptorPsbtDetails } from './hooks/use-descriptor-psbt-details';
 import { usePsbtDetails } from './hooks/use-psbt-details';
 import { usePsbtSigner } from './hooks/use-psbt-signer';
 import { usePsbtSigningReview } from './hooks/use-psbt-signing-review';
+import { useRunOnce } from './hooks/use-run-once';
+import { useTellRefusal } from './hooks/use-tell-refusal';
 import { PsbtRefusal, PsbtRequestNetwork } from './psbt-request-network';
 import { PsbtSignerContext, PsbtSignerProvider } from './psbt-signer.context';
 
@@ -41,7 +43,10 @@ interface PsbtSignerProps {
   isBroadcasting?: boolean;
   name?: string;
   origin: string;
-  onCancel(): void;
+  /* HACK -- Cat21: told whether the dialog refuses the request. Upstream: onCancel(): void; */
+  onCancel(dialog: { isRefused: boolean }): void;
+  /** HACK -- Cat21: told when the dialog starts or stops refusing the request. */
+  onRefusalShown?(isRefused: boolean): void;
   /* HACK -- Cat21: settles when the request is answered, so Confirm is busy until then. Upstream:
   onSignPsbt({ addressNativeSegwitTotal, addressTaprootTotal, fee, inputs }: SignPsbtArgs): void; */
   onSignPsbt(args: SignPsbtArgs): Promise<unknown>;
@@ -53,7 +58,7 @@ interface PsbtSignerProps {
  * its reason; the dialog itself starts from a decoded one. Upstream exports the
  * dialog below as `PsbtSigner`. */
 export function PsbtSigner(props: PsbtSignerProps) {
-  const { psbtHex } = props;
+  const { onRefusalShown, psbtHex } = props;
   const { getPsbtAsTransaction } = usePsbtSigner();
   const decodeError = useMemo(() => {
     try {
@@ -63,6 +68,7 @@ export function PsbtSigner(props: PsbtSignerProps) {
       return isError(e) ? e.message : 'The PSBT cannot be read.';
     }
   }, [getPsbtAsTransaction, psbtHex]);
+  useTellRefusal(decodeError !== null, onRefusalShown);
   if (decodeError !== null) {
     return (
       <Navigate
@@ -85,6 +91,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
     name,
     origin,
     onCancel,
+    onRefusalShown,
     onSignPsbt,
     psbtHex,
     willBroadcast,
@@ -94,10 +101,8 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
   const { address: addressTaproot } = useCurrentAccountTaprootIndexZeroPayer();
   const { getRawPsbt, getPsbtAsTransaction } = usePsbtSigner();
 
-  // HACK -- Cat21: busy from the click until the request is answered; the ref
-  // holds within one render, where two clicks see the same state.
-  const [isSigning, setIsSigning] = useState(false);
-  const signingStarted = useRef(false);
+  // HACK -- Cat21: busy from the click until the request is answered.
+  const signing = useRunOnce();
 
   useOnOriginTabClose(() => closeWindow());
 
@@ -145,6 +150,8 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
     ownInputs: review.ownInputs,
   });
   const isCheckingNamedInputs = useIsCheckingNamedInputs(namedInputs);
+  const isRefused = review.refusal !== null;
+  useTellRefusal(isRefused, onRefusalShown);
 
   useBreakOnNonCompliantEntity(psbtOutputs.map(output => output.address ?? ''));
 
@@ -161,22 +168,16 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
   };
 
   async function onConfirm() {
-    if (signingStarted.current) return;
-    signingStarted.current = true;
-    setIsSigning(true);
-    try {
-      await onSignPsbt({
+    await signing.run(() =>
+      onSignPsbt({
         addressNativeSegwitTotal,
         addressTaprootTotal,
         fee,
         inputs: psbtTxInputs,
         // HACK -- Cat21: the coins of this dialog, for the signer.
         approvedCoins: review.approvedCoins,
-      });
-    } finally {
-      signingStarted.current = false;
-      setIsSigning(false);
-    }
+      })
+    );
   }
 
   if (shouldDefaultToAdvancedView && psbtRaw) return <Psbt.PsbtRequestRaw psbt={psbtRaw} />;
@@ -198,7 +199,12 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
                 the signPsbt Deny/Confirm buttons by id, not a role+name regex. */}
             <Button
               flexGrow={1}
-              onClick={onCancel}
+              // HACK -- Cat21: nothing to cancel once the signing started: the signature
+              // may be made and the transaction sent. Upstream: onClick={onCancel}
+              onClick={() => {
+                if (!signing.isStarted()) onCancel({ isRefused });
+              }}
+              disabled={signing.isRunning || isBroadcasting}
               variant="outline"
               data-testid="sign-psbt-deny-button"
             >
@@ -207,14 +213,14 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
             <Button
               flexGrow={1}
               // HACK -- Cat21: upstream: aria-busy={isBroadcasting}
-              aria-busy={isSigning || isBroadcasting}
+              aria-busy={signing.isRunning || isBroadcasting}
               data-testid="sign-psbt-confirm-button"
               // HACK -- Cat21: live once every coin is checked and nothing refuses the
               // request; a busy button is disabled by itself. Upstream has no `disabled` and:
               // onClick={() =>
               //   onSignPsbt({ addressNativeSegwitTotal, addressTaprootTotal, fee, inputs: psbtTxInputs })
               // }
-              disabled={review.refusal !== null || review.coins.isReading || isCheckingNamedInputs}
+              disabled={isRefused || review.coins.isReading || isCheckingNamedInputs}
               onClick={onConfirm}
             >
               Confirm

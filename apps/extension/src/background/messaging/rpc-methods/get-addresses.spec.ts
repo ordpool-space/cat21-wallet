@@ -1,3 +1,4 @@
+import { requestWindow } from '@tests/unit/request-window';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { RpcErrorCode, type RpcRequest, type getAddresses } from '@leather.io/rpc';
@@ -84,6 +85,7 @@ describe('getAddressesHandler', () => {
     vi.stubGlobal('chrome', {
       tabs: { sendMessage: mocks.sendMessage },
       windows: { onRemoved: { addListener: mocks.addWindowRemovedListener } },
+      storage: requestWindow().chrome.storage,
     });
     mocks.popup.mockResolvedValue({ id: popupWindowId });
   });
@@ -111,6 +113,7 @@ describe('getAddressesHandler', () => {
     const [onWindowRemoved] = mocks.addWindowRemovedListener.mock.calls[0];
     onWindowRemoved(popupWindowId);
 
+    await vi.waitFor(() => expect(mocks.sendMessage).toHaveBeenCalledTimes(1));
     expect(mocks.sendMessage).toHaveBeenCalledWith(
       tabId,
       expect.objectContaining({

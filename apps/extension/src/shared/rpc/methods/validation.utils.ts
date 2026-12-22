@@ -11,6 +11,14 @@ export const RpcErrorMessage = {
   BroadcastError: 'Error broadcasting transaction',
   DisallowedSighash:
     'Request rejected: an input to sign uses a sighash type not covered by allowedSighash',
+  /* HACK -- Cat21: the wallet's own answers to signPsbt and sendTransfer. None says which
+   * coin, asset or address was the reason; the person reads that in the window. */
+  RefusedByWallet: 'The wallet did not sign this request.',
+  ClosedBeforeSending:
+    'The wallet window was closed before the transaction was sent. The transaction was not sent.',
+  ClosedWhileSending:
+    'The wallet window was closed while the transaction was being sent. It is not known whether it was sent.',
+  SendingOutcomeUnknown: 'It is not known whether the transaction was sent.',
 } as const;
 
 // HACK -- Cat21: an account index is a position in the wallet, never below 0.

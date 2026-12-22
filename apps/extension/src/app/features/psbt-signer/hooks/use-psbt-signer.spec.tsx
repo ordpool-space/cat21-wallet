@@ -281,6 +281,29 @@ describe('the Ledger path', () => {
     expect(signed.getInput(1).bip32Derivation).toHaveLength(1);
   });
 
+  it('sees no taproot key derivation of an input outside the config', async () => {
+    const internalKey = taprootKey.publicKey.slice(1);
+    const input = inputOf(0, taprootScript, {
+      tapInternalKey: internalKey,
+      tapBip32Derivation: [
+        [
+          internalKey,
+          {
+            hashes: [],
+            der: { fingerprint: parseInt(fingerprint, 16), path: btc.bip32Path(taprootPath) },
+          },
+        ],
+      ],
+    });
+    const signed = await ledgerSigner()(
+      device(),
+      psbtOf([input, inputOf(1, taprootScript, { tapInternalKey: internalKey })]).toPSBT(),
+      [{ index: 1, derivationPath: taprootPath }]
+    );
+    expect(signatures(signed)).toEqual([0, 1]);
+    expect(signed.getInput(0).tapBip32Derivation).toHaveLength(1);
+  });
+
   it('is an error when the device signs an input it was not asked to', async () => {
     await expect(
       ledgerSigner()(device({ alsoSigns: 1 }), psbtWithDerivations(), config.slice(0, 1))

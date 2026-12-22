@@ -3,7 +3,7 @@ import '@tests/unit/jsdom-bytes';
 
 import { bytesToHex } from '@noble/hashes/utils';
 import * as btc from '@scure/btc-signer';
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { type EsploraAnswer, esploraTxFetch } from '@tests/unit/esplora-tx-fetch';
 import {
   fingerprint,
@@ -11,6 +11,7 @@ import {
   segwitPayment,
   walletWrapper,
 } from '@tests/unit/psbt-signing-wallet';
+import { requestWindow } from '@tests/unit/request-window';
 
 import { BITCOIN_API_BASE_URL_TESTNET3, type BitcoinNetworkModes } from '@leather.io/models';
 import { createMoney } from '@leather.io/utils';
@@ -28,6 +29,8 @@ const mocks = vi.hoisted(() => ({
   broadcast: vi.fn(),
   navigate: vi.fn(),
   approve: { current: (): unknown => undefined },
+  cancel: { current: (): unknown => undefined },
+  closeWindow: vi.fn(),
   context: vi.fn(),
 }));
 vi.mock('@app/common/initial-search-params', () => ({
@@ -39,10 +42,18 @@ vi.mock('react-router', async importOriginal => ({
   ...(await importOriginal<object>()),
   useNavigate: () => mocks.navigate,
 }));
+vi.mock('@shared/utils', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  closeWindow: mocks.closeWindow,
+}));
 vi.mock('@shared/utils/analytics', () => ({ analytics: { track: () => undefined } }));
 vi.mock('@app/components/rpc-transaction-request/get-transaction-actions', () => ({
-  getTransactionActions: ({ onApprove }: { onApprove(): unknown }) => {
+  getTransactionActions: ({
+    onApprove,
+    onCancel,
+  }: Record<'onApprove' | 'onCancel', () => unknown>) => {
     mocks.approve.current = onApprove;
+    mocks.cancel.current = onCancel;
     return [];
   },
 }));
@@ -72,10 +83,10 @@ function output(mode: BitcoinNetworkModes) {
   };
 }
 
-async function approve(mode: 'mainnet' | 'testnet', answer: EsploraAnswer | undefined) {
+/** Opens the page of a request on the network `mode` names. */
+function openPage(mode: 'mainnet' | 'testnet', fetchTx: typeof fetch) {
   mocks.params = new URLSearchParams({ network: mode });
-  const api = esploraTxFetch(answer === undefined ? {} : { [apis[mode]]: { [txid]: answer } });
-  vi.stubGlobal('fetch', api.fetch);
+  vi.stubGlobal('fetch', fetchTx);
   const recipient = btc.p2wpkh(
     foreignKey.publicKey,
     mode === 'mainnet' ? btc.NETWORK : btc.TEST_NETWORK
@@ -98,7 +109,12 @@ async function approve(mode: 'mainnet' | 'testnet', answer: EsploraAnswer | unde
       },
     ],
   });
-  renderHook(() => useRpcSendTransferActions(), { wrapper: walletWrapper() });
+  return renderHook(() => useRpcSendTransferActions(), { wrapper: walletWrapper() });
+}
+
+async function approve(mode: 'mainnet' | 'testnet', answer: EsploraAnswer | undefined) {
+  const api = esploraTxFetch(answer === undefined ? {} : { [apis[mode]]: { [txid]: answer } });
+  openPage(mode, api.fetch);
   mocks.approve.current();
   await waitFor(() =>
     expect(mocks.broadcast.mock.calls.length + mocks.navigate.mock.calls.length).toBe(1)
@@ -109,7 +125,10 @@ function shownError() {
   return String(mocks.navigate.mock.calls[0]?.[1]?.state?.error);
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.stubGlobal('chrome', requestWindow().chrome);
+});
 afterEach(() => vi.unstubAllGlobals());
 
 describe('sendTransfer on the network the request names', () => {
@@ -135,7 +154,7 @@ describe('sendTransfer on the network the request names', () => {
     [
       'cannot be read',
       503,
-      'The coins in this request could not be checked, so nothing was signed. Try again in a moment.',
+      'The coins in this request could not be checked, so nothing was signed. Start the request again from the site.',
     ],
   ])('signs nothing when a picked coin %s', async (_, answer, sentence) => {
     await approve('testnet', answer);
@@ -147,5 +166,53 @@ describe('sendTransfer on the network the request names', () => {
     await approve('mainnet', [{ ...output('mainnet'), value: 1 }]);
     expect(shownError()).toContain('describes a coin differently than the network does');
     expect(mocks.broadcast).not.toHaveBeenCalled();
+  });
+});
+
+describe('an approval of a sendTransfer', () => {
+  /** Approves, with the answer of the network held back. */
+  function approveWhileTheCoinIsRead(also: () => unknown) {
+    const held = Promise.withResolvers<Response>();
+    const reads = vi.fn(() => held.promise);
+    const { unmount } = openPage('mainnet', reads);
+    act(() => {
+      void mocks.approve.current();
+      also();
+    });
+    async function answer() {
+      const response = Response.json({ txid, vout: [output('mainnet')] });
+      held.resolve(response);
+      await waitFor(() => expect(response.bodyUsed).toBe(true));
+      await act(() => new Promise(resolve => setTimeout(resolve)));
+    }
+    return { reads, unmount, answer };
+  }
+
+  it('makes one transaction for two clicks', async () => {
+    const { reads, answer } = approveWhileTheCoinIsRead(() => mocks.approve.current());
+    await answer();
+    expect(reads).toHaveBeenCalledTimes(1);
+    expect(mocks.broadcast).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes on when Cancel is pressed after it', async () => {
+    const { answer } = approveWhileTheCoinIsRead(() => mocks.cancel.current());
+    await answer();
+    expect(mocks.closeWindow).not.toHaveBeenCalled();
+    expect(mocks.broadcast).toHaveBeenCalledTimes(1);
+  });
+
+  it('signs nothing when the page was closed during the read', async () => {
+    const { unmount, answer } = approveWhileTheCoinIsRead(() => undefined);
+    unmount();
+    await answer();
+    expect(mocks.broadcast).not.toHaveBeenCalled();
+    expect(mocks.navigate).not.toHaveBeenCalled();
+  });
+
+  it('ends with Cancel before it', () => {
+    openPage('mainnet', () => Promise.reject(new Error('not asked')));
+    mocks.cancel.current();
+    expect(mocks.closeWindow).toHaveBeenCalledTimes(1);
   });
 });

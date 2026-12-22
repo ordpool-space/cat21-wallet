@@ -5,9 +5,6 @@ import { createRpcSuccessResponse } from '@leather.io/rpc';
 import { delay } from '@leather.io/utils';
 
 import { logger } from '@shared/logger';
-/* HACK -- Cat21: answers only the requesting document (documentId; 2fd3af365: frameId). Upstream
- * a6460b4d answers with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
-import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 import { RouteUrls } from '@shared/route-urls';
 import { closeWindow } from '@shared/utils';
 import { analytics } from '@shared/utils/analytics';
@@ -16,6 +13,11 @@ import { useGenerateUnsignedBitcoinTx } from '@app/common/transactions/bitcoin/u
 import { getTransactionActions } from '@app/components/rpc-transaction-request/get-transaction-actions';
 import { useFeeEditorContext } from '@app/features/fee-editor/fee-editor.context';
 import { useAssertPickedCoinsOnNetwork } from '@app/features/psbt-signer/hooks/use-assert-picked-coins-on-network';
+import { useOpenRequest } from '@app/features/psbt-signer/hooks/use-open-request';
+import { useRunOnce } from '@app/features/psbt-signer/hooks/use-run-once';
+import { useSigningNetwork } from '@app/features/psbt-signer/hooks/use-signing-network';
+import { requestAnswers } from '@app/features/psbt-signer/request-answers';
+import { RequestClosedError } from '@app/features/psbt-signer/request-closed-error';
 import { useBitcoinBroadcastTransaction } from '@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction';
 import { useSignBitcoinTx } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 
@@ -31,18 +33,38 @@ export function useRpcSendTransferActions() {
   const signTransaction = useSignBitcoinTx();
   // HACK -- Cat21: the request names the network, so the coins are checked on it.
   const assertPickedCoinsOnNetwork = useAssertPickedCoinsOnNetwork();
+  // HACK -- Cat21: one approval at a time, and nothing is signed for a closed window.
+  const { run, isStarted } = useRunOnce();
+  const { isOpen, close } = useOpenRequest();
+  const { bitcoinUrl } = useSigningNetwork();
   const { broadcastTx } = useBitcoinBroadcastTransaction();
   const navigate = useNavigate();
 
   const isInsufficientBalance = availableBalance.amount.isLessThan(amount.amount);
 
   const approverActions = useMemo(() => {
+    // HACK -- Cat21: what the site hears besides the txid, also when the window closes.
+    const answers = requestAnswers({
+      method: 'sendTransfer',
+      requestId,
+      frame: { documentId, tabId },
+    });
+    function successOf(txid: string) {
+      return createRpcSuccessResponse('sendTransfer', { id: requestId, result: { txid } });
+    }
+
     function onCancel() {
+      // HACK -- Cat21: nothing to cancel once the signing started.
+      if (isStarted()) return;
+      close();
       closeWindow();
     }
 
-    async function onApprove() {
+    // HACK -- Cat21: run once at a time (`onApprove` below). Upstream:
+    // async function onApprove() {
+    async function signAndBroadcast() {
       setIsBroadcasting(true);
+      let isSigned = false;
 
       function onError(e: unknown) {
         setIsBroadcasting(false);
@@ -62,13 +84,20 @@ export function useRpcSendTransferActions() {
 
         // HACK -- Cat21: a signature needs every coin on the network the request names.
         await assertPickedCoinsOnNetwork(resp.psbt);
+        if (!isOpen()) throw new RequestClosedError();
 
         const tx = await signTransaction(resp.psbt, resp.signingConfig);
+
+        // HACK -- Cat21: a window closed from here on was closed after signing.
+        isSigned = true;
+        await answers.signedNotSent();
 
         tx.finalize();
 
         await broadcastTx({
           tx: tx.hex,
+          // HACK -- Cat21: the background knows that sending begins before the request leaves.
+          onBeforeSending: () => answers.sending(tx.hex, bitcoinUrl, successOf),
           async onSuccess(txid) {
             setIsBroadcasting(false);
 
@@ -77,6 +106,7 @@ export function useRpcSendTransferActions() {
               amount: amount.amount.toNumber(),
             });
 
+            /* HACK -- Cat21: also recorded as answered. Upstream:
             void sendMessageToOriginatingFrame(
               { documentId, tabId },
               createRpcSuccessResponse('sendTransfer', {
@@ -84,18 +114,35 @@ export function useRpcSendTransferActions() {
                 result: { txid },
               })
             );
+            */
+            answers.answer(successOf(txid));
 
             setIsSubmitted(true);
             await delay(500);
             closeWindow();
           },
-          onError,
+          // HACK -- Cat21: the site hears whether it was sent. Upstream:
+          // onError,
+          onError(e) {
+            answers.sendingFailed(tx.hex, e);
+            onError(e);
+          },
         });
       } catch (error) {
+        // HACK -- Cat21: the closed request has its answer already.
+        if (error instanceof RequestClosedError) return;
+        // HACK -- Cat21: the site hears of a refusal at once; after signing, the kept
+        // answer says that nothing was sent.
+        if (!isSigned) answers.refuse();
         onError(error);
       } finally {
         setIsBroadcasting(false);
       }
+    }
+
+    // HACK -- Cat21: two clicks within one render make one transaction.
+    function onApprove() {
+      return run(signAndBroadcast);
     }
 
     return getTransactionActions({
@@ -123,6 +170,11 @@ export function useRpcSendTransferActions() {
     broadcastTx,
     tabId,
     requestId,
+    run,
+    isStarted,
+    isOpen,
+    close,
+    bitcoinUrl,
   ]);
 
   return {

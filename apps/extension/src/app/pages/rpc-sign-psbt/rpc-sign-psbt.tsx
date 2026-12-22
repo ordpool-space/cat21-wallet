@@ -13,6 +13,7 @@ export function RpcSignPsbt() {
     isBroadcasting,
     onSignPsbt,
     onCancel,
+    onRefusalShown,
     origin,
     psbtHex,
   } = useRpcSignPsbt();
@@ -27,6 +28,7 @@ export function RpcSignPsbt() {
         origin={origin}
         onSignPsbt={onSignPsbt}
         onCancel={onCancel}
+        onRefusalShown={onRefusalShown}
         psbtHex={psbtHex}
         willBroadcast={broadcast}
       />

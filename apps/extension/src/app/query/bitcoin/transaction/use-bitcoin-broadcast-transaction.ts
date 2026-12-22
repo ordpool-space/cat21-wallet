@@ -12,6 +12,8 @@ interface BroadcastCallbackArgs {
   tx: string;
   skipTaprootWarning?: boolean;
   delayTime?: number;
+  /** HACK -- Cat21: runs right before the transaction is sent; when it fails, nothing is sent. */
+  onBeforeSending?(): Promise<void>;
   onSuccess?(txid: string): void;
   onError?(error: Error): void;
   onFinally?(): void;
@@ -25,6 +27,7 @@ export function useBitcoinBroadcastTransaction() {
     async ({
       tx,
       skipTaprootWarning = false,
+      onBeforeSending,
       onSuccess,
       onError,
       onFinally,
@@ -38,6 +41,8 @@ export function useBitcoinBroadcastTransaction() {
         }
 
         setIsBroadcasting(true);
+        // HACK -- Cat21: awaited, so that what it records is there before the request leaves.
+        await onBeforeSending?.();
         /* HACK -- Cat21: ordpool-sdk's broadcastVia sends and reads the answer:
            a txid only from a 2xx with a txid, a busy API as
            BroadcastNotSentError (nothing sent, when to try again), a refusal

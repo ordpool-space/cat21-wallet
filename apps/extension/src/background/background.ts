@@ -54,6 +54,7 @@ import { makeReadOnlyProbeWires } from './cat21/make-read-only-probe-wires';
 import { answerCat21SpendPort } from './cat21/manual-spend-booking';
 import { createSpendLedger } from './cat21/spend-ledger';
 import { initContextMenuActions } from './init-context-menus';
+import { answerClosedRequests } from './messaging/answer-closed-request';
 import { internalBackgroundMessageHandler } from './messaging/internal-methods/message-handler';
 import {
   handleLegacyExternalMethodFormat,
@@ -118,6 +119,9 @@ chrome.runtime.onConnect.addListener(port => {
     spentToday: accountId => spendLedger.spentToday(accountId),
   });
 });
+
+// HACK -- Cat21: the answer the page of a request kept for the case that its window closes.
+answerClosedRequests();
 
 //
 // Events from the extension frames script

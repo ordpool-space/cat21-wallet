@@ -76,4 +76,41 @@ describe('useBitcoinBroadcastTransaction', () => {
     expect(onSuccess).not.toHaveBeenCalled();
     expect(onError.mock.calls[0]?.[0]?.message).toMatch(/^The transaction may have been sent\./);
   });
+
+  describe('what runs before sending', () => {
+    function broadcastAfter(onBeforeSending: () => Promise<void>) {
+      broadcastTransaction.mockReset();
+      broadcastTransaction.mockResolvedValue(new Response(TXID, { status: 200 }));
+      const onError = vi.fn();
+      const { result } = renderHook(() => useBitcoinBroadcastTransaction());
+      const settled = act(() =>
+        result.current.broadcastTx({
+          tx: 'signed-hex',
+          skipTaprootWarning: true,
+          delayTime: 0,
+          onBeforeSending,
+          onError,
+        })
+      );
+      return { onError, settled };
+    }
+
+    it('is waited for', async () => {
+      const recorded = Promise.withResolvers<void>();
+      const { settled } = broadcastAfter(() => recorded.promise);
+      await new Promise(resolve => setTimeout(resolve));
+      expect(broadcastTransaction).not.toHaveBeenCalled();
+      recorded.resolve();
+      await settled;
+      expect(broadcastTransaction).toHaveBeenCalledTimes(1);
+    });
+
+    it('stops the sending when it fails', async () => {
+      const failure = new Error('not recorded');
+      const { onError, settled } = broadcastAfter(() => Promise.reject(failure));
+      await settled;
+      expect(onError).toHaveBeenCalledWith(failure);
+      expect(broadcastTransaction).not.toHaveBeenCalled();
+    });
+  });
 });

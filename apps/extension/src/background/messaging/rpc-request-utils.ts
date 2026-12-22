@@ -10,8 +10,10 @@ import {
 } from '@leather.io/rpc';
 import { isUndefined } from '@leather.io/utils';
 
+import { logger } from '@shared/logger';
 import { InternalMethods } from '@shared/message-types';
 import { sendMessage } from '@shared/messages';
+import { readAnswerOnClose } from '@shared/messaging/answer-on-window-close';
 import {
   type OriginatingFrame,
   sendMessageToOriginatingFrame,
@@ -123,17 +125,30 @@ export function sendErrorResponseOnUserPopupClose({
   message,
   request,
 }: SendErrorResponseOnUserPopupCloseArgs) {
+  /* HACK -- Cat21: only a window whose page kept no answer of its own was closed as a
+   * rejection; `answerClosedRequests` gives the site a kept one. Upstream:
   listenForPopupClose({
     documentId,
     tabId,
     id,
-    response: createRpcErrorResponse(request.method, {
-      id: request.id,
-      error: {
-        code: RpcErrorCode.USER_REJECTION,
-        message: message ?? RpcErrorMessage.UserRejectedOperation,
-      },
-    }),
+    response: createRpcErrorResponse(request.method, { ... }),
+  }); */
+  const response = createRpcErrorResponse(request.method, {
+    id: request.id,
+    error: {
+      code: RpcErrorCode.USER_REJECTION,
+      message: message ?? RpcErrorMessage.UserRejectedOperation,
+    },
+  });
+  async function rejectUnlessAnswered() {
+    if (!tabId || (await readAnswerOnClose(id))) return;
+    await sendMessageToOriginatingFrame({ documentId, tabId }, response);
+  }
+  chrome.windows.onRemoved.addListener(windowId => {
+    if (windowId !== id) return;
+    rejectUnlessAnswered().catch(error =>
+      logger.error('A closed request could not be answered', error)
+    );
   });
 }
 

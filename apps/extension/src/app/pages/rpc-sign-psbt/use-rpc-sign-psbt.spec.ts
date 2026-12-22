@@ -1,6 +1,7 @@
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { HDKey } from '@scure/bip32';
 import * as btc from '@scure/btc-signer';
+import { requestWindow } from '@tests/unit/request-window';
 
 import { compileWshDescriptor } from '@leather.io/bitcoin';
 import { RpcErrorCode, createRpcErrorResponse, createRpcSuccessResponse } from '@leather.io/rpc';
@@ -65,6 +66,10 @@ vi.mock('@app/features/psbt-signer/hooks/use-psbt-signer', () => ({
 
 vi.mock('@app/features/psbt-signer/hooks/use-open-request', () => ({
   useOpenRequest: () => ({ isOpen: () => true, close: () => undefined }),
+}));
+
+vi.mock('@app/features/psbt-signer/hooks/use-signing-network', () => ({
+  useSigningNetwork: () => ({ bitcoinUrl: 'https://main.example/api' }),
 }));
 
 vi.mock('@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction', () => ({
@@ -201,7 +206,10 @@ const transferTotals = {
 describe(useRpcSignPsbt.name, () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubGlobal('chrome', { tabs: { sendMessage: mocks.sendMessage } });
+    vi.stubGlobal('chrome', {
+      ...requestWindow().chrome,
+      tabs: { sendMessage: mocks.sendMessage },
+    });
     mocks.useDescriptorPsbtDetails.mockReturnValue(null);
     mocks.refetchUtxos.mockResolvedValue(undefined);
     mocks.useCryptoCurrencyMarketDataMeanAverage.mockReturnValue({
@@ -319,7 +327,7 @@ describe(useRpcSignPsbt.name, () => {
         id: requestId,
         error: {
           code: RpcErrorCode.INVALID_REQUEST,
-          message: RpcErrorMessage.UnsignedTransaction,
+          message: RpcErrorMessage.RefusedByWallet,
         },
       }),
       { documentId }

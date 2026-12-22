@@ -1,3 +1,4 @@
+import { requestWindow } from '@tests/unit/request-window';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -99,6 +100,7 @@ describe('rpc-request-utils: answers reach only the requesting frame', () => {
     vi.stubGlobal('chrome', {
       tabs: { sendMessage: mocks.sendMessage },
       windows: { onRemoved: { addListener: mocks.addWindowRemovedListener } },
+      storage: requestWindow().chrome.storage,
     });
   });
 
@@ -126,11 +128,12 @@ describe('rpc-request-utils: answers reach only the requesting frame', () => {
     expect(result.urlParams.get('tabId')).toBe(tabId.toString());
   });
 
-  test('closing the popup sends the rejection to the requesting frame only', () => {
+  test('closing the popup sends the rejection to the requesting frame only', async () => {
     sendErrorResponseOnUserPopupClose({ documentId, tabId, id: popupWindowId, request });
 
     closePopupWindow(popupWindowId);
 
+    await vi.waitFor(() => expect(mocks.sendMessage).toHaveBeenCalledTimes(1));
     expect(mocks.sendMessage).toHaveBeenCalledWith(
       tabId,
       expect.objectContaining({
