@@ -38,8 +38,16 @@ vi.mock('@app/store/accounts/blockchain/bitcoin/bitcoin.ledger', () => ({
   useFilteredBitcoinAccounts: () => [],
 }));
 vi.mock('./account-list-item', () => ({
-  AccountListItem: ({ accountId }: { accountId: { accountIndex: number } }) => (
-    <button type="button" data-testid={`row-${accountId.accountIndex}`} />
+  AccountListItem: ({
+    accountId,
+    isBitcoinSend,
+  }: {
+    accountId: { accountIndex: number };
+    isBitcoinSend: boolean;
+  }) => (
+    <button type="button" data-testid={`row-${accountId.accountIndex}`}>
+      {isBitcoinSend ? 'bitcoin' : 'stacks'}
+    </button>
   ),
 }));
 vi.mock('./active-account-send-balance', () => ({
@@ -52,13 +60,25 @@ vi.mock('./active-account-send-balance', () => ({
 
 afterEach(cleanup);
 
+function renderSheet(isBitcoinSend: boolean) {
+  render(
+    <MemoryRouter>
+      <RecipientAccountsSheet isBitcoinSend={isBitcoinSend} />
+    </MemoryRouter>
+  );
+}
+
 describe('RecipientAccountsSheet', () => {
+  it('on a Stacks form there is no BTC reason and no Try again, and the rows know', () => {
+    renderSheet(false);
+    expect(screen.getByTestId('row-0').textContent).toBe('stacks');
+    expect(screen.getByTestId('row-1').textContent).toBe('stacks');
+    expect(screen.queryByTestId('active-send-balance-retry')).toBeNull();
+  });
+
   it('Try again sits outside the pressable rows, above them', () => {
-    render(
-      <MemoryRouter>
-        <RecipientAccountsSheet />
-      </MemoryRouter>
-    );
+    renderSheet(true);
+    expect(screen.getByTestId('row-0').textContent).toBe('bitcoin');
     const retry = screen.getByTestId('active-send-balance-retry');
     expect(retry.parentElement?.closest('button')).toBeNull();
     for (const index of [0, 1]) {

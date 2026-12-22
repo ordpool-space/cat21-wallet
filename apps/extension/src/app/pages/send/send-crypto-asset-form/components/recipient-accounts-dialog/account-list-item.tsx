@@ -24,11 +24,14 @@ interface AccountListItemProps {
   stacksAccount: StacksAccount;
   accountId: AccountId;
   onClose(): void;
+  /* HACK -- Cat21: whether the Bitcoin send form opened the list. */
+  isBitcoinSend: boolean;
 }
 export const AccountListItem = memo(function AccountListItem({
   accountId,
   stacksAccount,
   onClose,
+  isBitcoinSend,
 }: AccountListItemProps) {
   const { setFieldValue, values } = useFormikContext<
     BitcoinSendFormValues | StacksSendFormValues
@@ -42,8 +45,10 @@ export const AccountListItem = memo(function AccountListItem({
   const bitcoinSigner = useNativeSegwitPayer(accountId);
   const bitcoinAddress = bitcoinSigner?.({ changeIndex: 0, addressIndex: 0 }).address || '';
 
-  /* HACK -- Cat21: the active account is the one that pays. */
-  const isActive =
+  /* HACK -- Cat21: the active account is the one that pays, with its BTC only
+     on the Bitcoin form. */
+  const paysWithBitcoin =
+    isBitcoinSend &&
     currentAccount.fingerprint === accountId.fingerprint &&
     currentAccount.accountIndex === accountId.accountIndex;
 
@@ -65,13 +70,17 @@ export const AccountListItem = memo(function AccountListItem({
           publicKey={stacksAccount?.stxPublicKey || ''}
         />
       }
-      /* HACK -- Cat21: the active account shows what the send form it opens
-         from shows (what it can pay from, or why that is not known); other
-         accounts keep their total. Upstream:
+      /* HACK -- Cat21: on the Bitcoin form the active account shows what that
+         form shows (what it can pay from, or why that is not known); other
+         accounts, and every account on a Stacks form, show their total. Upstream:
       balanceLabel={<AccountTotalBalance accountId={accountId} />}
       */
       balanceLabel={
-        isActive ? <ActiveAccountSendBalance /> : <AccountTotalBalance accountId={accountId} />
+        paysWithBitcoin ? (
+          <ActiveAccountSendBalance />
+        ) : (
+          <AccountTotalBalance accountId={accountId} />
+        )
       }
       isSelected={false}
       isLoading={false}

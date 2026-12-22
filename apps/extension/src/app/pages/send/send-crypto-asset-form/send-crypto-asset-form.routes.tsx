@@ -25,10 +25,25 @@ import { Sip10TokenSendForm } from './form/sip10/sip10-token-send-form';
 import { StacksSendFormConfirmation } from './form/stacks/stacks-send-form-confirmation';
 import { StxSendForm } from './form/stx/stx-send-form';
 
+/* HACK -- Cat21: the sheet is told whether the Bitcoin form opens it. A token's
+   own symbol cannot decide that: any token may call itself "BTC". Upstream:
 const recipientAccountsSheetRoute = (
   <Route
     path={RouteUrls.SendCryptoAssetFormRecipientAccounts}
     element={<RecipientAccountsSheet />}
+  />
+);
+*/
+const bitcoinRecipientAccountsSheetRoute = (
+  <Route
+    path={RouteUrls.SendCryptoAssetFormRecipientAccounts}
+    element={<RecipientAccountsSheet isBitcoinSend />}
+  />
+);
+const stacksRecipientAccountsSheetRoute = (
+  <Route
+    path={RouteUrls.SendCryptoAssetFormRecipientAccounts}
+    element={<RecipientAccountsSheet isBitcoinSend={false} />}
   />
 );
 
@@ -56,7 +71,7 @@ export const sendCryptoAssetFormRoutes = (
         element={<BtcSendForm />}
       >
         {ledgerBitcoinTxSigningRoutes}
-        {recipientAccountsSheetRoute}
+        {bitcoinRecipientAccountsSheetRoute}
       </Route>
       <Route path={RouteUrls.SendBtcDisabled} element={<SendBtcDisabled />} />
       <Route path={RouteUrls.SendBtcError} element={<BroadcastError />} />
@@ -78,7 +93,7 @@ export const sendCryptoAssetFormRoutes = (
     >
       {broadcastErrorSheetRoute}
       {editNonceSheetRoute}
-      {recipientAccountsSheetRoute}
+      {stacksRecipientAccountsSheetRoute}
     </Route>
     <Route
       path={`${RouteUrls.SendCryptoAssetForm.replace(':symbol', 'stx')}/confirm`}
@@ -97,7 +112,7 @@ export const sendCryptoAssetFormRoutes = (
     >
       {broadcastErrorSheetRoute}
       {editNonceSheetRoute}
-      {recipientAccountsSheetRoute}
+      {stacksRecipientAccountsSheetRoute}
     </Route>
     <Route path="/send/:symbol/:contractId/confirm" element={<StacksSendFormConfirmation />}>
       {ledgerStacksTxSigningRoutes}

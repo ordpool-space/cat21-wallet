@@ -3433,3 +3433,42 @@ describe('no request reaches Leather’s API: coins and history come address by 
     );
   });
 });
+
+describe('the recipient list shows what BTC the active account can pay only on the Bitcoin form', () => {
+  it('each send form mounts its own list: BTC the Bitcoin one, STX and SIP-10 the Stacks one', () => {
+    // The route decides, not the form's symbol: a SIP-10 token names itself.
+    const src = liveCode(
+      read(
+        join(
+          EXTENSION_ROOT,
+          'src/app/pages/send/send-crypto-asset-form/send-crypto-asset-form.routes.tsx'
+        )
+      )
+    );
+    let form = '';
+    const mounted: [string, string][] = [];
+    for (const [, path, sheet] of src.matchAll(
+      /path=\{(RouteUrls\.\w+(?:\.replace\(':symbol', '\w+'\))?)\}|\{(\w*[rR]ecipientAccountsSheetRoute)\}/gu
+    )) {
+      if (path) form = path;
+      if (sheet) mounted.push([form, sheet]);
+    }
+    expect(mounted).toEqual([
+      [
+        "RouteUrls.SendCryptoAssetForm.replace(':symbol', 'btc')",
+        'bitcoinRecipientAccountsSheetRoute',
+      ],
+      [
+        "RouteUrls.SendCryptoAssetForm.replace(':symbol', 'stx')",
+        'stacksRecipientAccountsSheetRoute',
+      ],
+      ['RouteUrls.SendSip10Form', 'stacksRecipientAccountsSheetRoute'],
+    ]);
+    expect(src).toMatch(
+      /const bitcoinRecipientAccountsSheetRoute = \([\s\S]{0,120}<RecipientAccountsSheet isBitcoinSend \/>/u
+    );
+    expect(src).toMatch(
+      /const stacksRecipientAccountsSheetRoute = \([\s\S]{0,120}<RecipientAccountsSheet isBitcoinSend=\{false\} \/>/u
+    );
+  });
+});

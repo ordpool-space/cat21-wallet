@@ -6,8 +6,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AccountListItem } from './account-list-item';
 
-/* HACK -- Cat21: in the recipient list only the active account shows the send
-   form's state; every other account keeps its total. Both labels, the store,
+/* HACK -- Cat21: in the Bitcoin form's recipient list only the active account
+   shows the form's state; every other account, and every account on the STX
+   and SIP-10 forms, shows its total. Both labels, the store,
    the form and the account hooks are mocked as the row's collaborators; the
    row layout prints the label it is given. */
 
@@ -43,7 +44,7 @@ vi.mock('./active-account-send-balance', () => ({
 
 afterEach(cleanup);
 
-function renderRow(accountIndex: number) {
+function renderRow(accountIndex: number, isBitcoinSend: boolean) {
   render(
     <AccountListItem
       accountId={{ fingerprint: 'f', accountIndex }}
@@ -57,18 +58,25 @@ function renderRow(accountIndex: number) {
         dataPublicKey: '',
       }}
       onClose={() => undefined}
+      isBitcoinSend={isBitcoinSend}
     />
   );
 }
 
 describe('AccountListItem in the recipient list', () => {
-  it('the active account shows the send form state', () => {
-    renderRow(1);
+  it('the active account shows the send form state on the Bitcoin form', () => {
+    renderRow(1, true);
     expect(screen.getByTestId('row').textContent).toBe('send form state');
   });
 
   it('other accounts keep their total', () => {
-    renderRow(2);
+    renderRow(2, true);
     expect(screen.getByTestId('row').textContent).toBe('total 2');
+  });
+
+  // The mocked form says "BTC": a token may call itself that.
+  it('the active account keeps its total on a Stacks form, whatever the token is called', () => {
+    renderRow(1, false);
+    expect(screen.getByTestId('row').textContent).toBe('total 1');
   });
 });
