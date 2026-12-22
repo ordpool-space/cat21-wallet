@@ -7,6 +7,7 @@ import { RpcErrorCode, createRpcErrorResponse } from '@leather.io/rpc';
 import { logger } from '@shared/logger';
 import {
   type AnswerOnClose,
+  answerDelivered,
   keepAnswerOnClose,
   takeAnswer,
   takeApproval,
@@ -59,19 +60,28 @@ export function requestAnswers({ method, requestId, requestKey, frame }: SiteReq
   }
   const refusal = error(RpcErrorCode.INVALID_REQUEST, RpcErrorMessage.RefusedByWallet);
 
+  async function deliver(response: unknown) {
+    try {
+      await sendMessageToOriginatingFrame(frame, response);
+      await answerDelivered(requestKey);
+    } catch (e) {
+      logger.error('The answer is not known to be delivered, so it stays kept', e);
+    }
+  }
   /**
    * Gives the site its one answer. The request is over before the answer
    * leaves, so nothing is signed or sent for it any more, and a request that
    * was over already gets none. When neither can be stored, nothing is
    * answered here: the site hears the kept answer once the window is closed.
+   * So it does when this page ends before the answer is delivered.
    */
   async function answer(response: unknown) {
     try {
-      if (!(await takeAnswer(requestKey))) return;
+      if (!(await takeAnswer(requestKey, response))) return;
     } catch (e) {
       return logger.error('The request could not be ended, so it is not answered yet', e);
     }
-    void sendMessageToOriginatingFrame(frame, response);
+    void deliver(response);
   }
   /** Keeps what the site hears from the next step on; a request that is over takes no step. */
   async function keep(stage: 'signed' | 'sending', kept: AnswerOnClose) {

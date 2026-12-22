@@ -44,7 +44,7 @@ async function requestBroadcast(context: BrowserContext, script: Uint8Array, net
   const answer: Promise<unknown> = site.evaluate(
     `window.LeatherProvider.request('signPsbt', ${JSON.stringify(params)}).catch(error => error)`
   );
-  return { popup: await popupOpens, answer };
+  return { site, popup: await popupOpens, answer };
 }
 
 test.describe('the closed window of a signPsbt request', () => {
@@ -176,6 +176,86 @@ test.describe('the closed window of a signPsbt request', () => {
     await expectEnded('This request is no longer open. Start again on the site.');
     await closeOnceAnswered(other);
     expect(posted).toEqual([]);
+  });
+
+  /** The page ends its messages to the site before they leave, as one that is gone does. */
+  function loseMessages(popup: Page) {
+    return popup.evaluate(() => {
+      chrome.tabs.sendMessage = () => new Promise(() => undefined);
+    });
+  }
+
+  /** What the page of the request has stored of its answer; `answered` once it was delivered. */
+  function storedAnswers(popup: Page) {
+    return popup.evaluate(async () =>
+      Object.entries(await chrome.storage.session.get(null)).flatMap(([name, stored]) =>
+        name.startsWith('request-note-') ? [`${stored.stage}: ${stored.answer.kind}`] : []
+      )
+    );
+  }
+
+  test('gives the txid the page stored and could not send', async ({ context }) => {
+    await serveCoin(context, amount);
+    const posted = await servePost(context);
+    const { popup, answer } = await requestBroadcast(context, script);
+    await expect(confirmButton(popup)).toBeEnabled({ timeout: 15_000 });
+    await loseMessages(popup);
+    await confirmButton(popup).click();
+    await expect.poll(() => storedAnswers(popup)).toEqual(['answered: answer']);
+    await closeOnceAnswered(popup);
+    expect(await answer).toMatchObject({ result: { txid: 'ef'.repeat(32) } });
+    expect(posted).toHaveLength(1);
+  });
+
+  test('gives the stored txid as the page is loaded again', async ({ context }) => {
+    await serveCoin(context, amount);
+    const posted = await servePost(context);
+    const { popup, answer } = await requestBroadcast(context, script);
+    const requestUrl = popup.url();
+    await expect(confirmButton(popup)).toBeEnabled({ timeout: 15_000 });
+    await loseMessages(popup);
+    await confirmButton(popup).click();
+    await expect.poll(() => storedAnswers(popup)).toEqual(['answered: answer']);
+    await waitForOpenRequests(popup, []);
+    await popup.goto('about:blank');
+    await popup.goto(requestUrl);
+    expect(await answer).toMatchObject({ result: { txid: 'ef'.repeat(32) } });
+    await expect.poll(() => storedAnswers(popup)).toEqual(['answered: answered']);
+    await expect(confirmButton(popup)).toBeDisabled();
+    await closeOnceAnswered(popup);
+    expect(posted).toHaveLength(1);
+  });
+
+  test('gives the stored txid to no other page in the tab of the site', async ({ context }) => {
+    await serveCoin(context, amount);
+    await servePost(context);
+    const { site, popup, answer } = await requestBroadcast(context, script);
+    // The document that asked is gone before its answer, and its script with it.
+    const ended = answer.catch(() => 'gone');
+    await expect(confirmButton(popup)).toBeEnabled({ timeout: 15_000 });
+    await loseMessages(popup);
+    await confirmButton(popup).click();
+    await expect.poll(() => storedAnswers(popup)).toEqual(['answered: answer']);
+
+    await context.route('http://localhost:4822/', route =>
+      route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Other</title>' })
+    );
+    await site.goto('http://localhost:4822/');
+    expect(await ended).toBe('gone');
+    await site.waitForFunction(`'LeatherProvider' in window`);
+    await site.evaluate(() => {
+      const heard: unknown[] = [];
+      Reflect.set(window, 'heard', heard);
+      window.addEventListener('message', ({ data }) => heard.push(data));
+    });
+    const other = await context.newPage();
+    await other.goto(popup.url().split('#')[0]);
+    await closeOnceAnswered(popup);
+    // The background has nothing left to give, and the page of the tab heard nothing.
+    await expect
+      .poll(() => other.evaluate(async () => Object.keys(await chrome.storage.session.get(null))))
+      .not.toContainEqual(expect.stringMatching(/^(?:open-request|request-note)-/u));
+    expect(await site.evaluate(() => Reflect.get(window, 'heard'))).toEqual([]);
   });
 
   /** The service worker stops, as if it had not stored the window of the request yet. */

@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 import { logger } from '@shared/logger';
 
+import { sendMessageToOriginatingFrame } from './send-message-to-originating-frame';
+
 /** The page of a request finds its key under this name in its address. */
 export const requestKeyParam = 'requestKey';
 
@@ -10,11 +12,12 @@ export const requestKeyParam = 'requestKey';
  * keeps the request, with the person's rejection, before it opens the window;
  * the page of the request keeps an answer of its own as soon as that one is no
  * longer true, before each step. The background reads both after the window is
- * gone, and removes both once the site has its answer. A request that is not
+ * gone, and removes both once the site has its answer. An answer the page gives
+ * itself is kept the same way until it is delivered. A request that is not
  * kept is over.
  */
 const answerSchema = z.discriminatedUnion('kind', [
-  // The site has its answer.
+  // The answer was delivered to the site.
   z.object({ kind: z.literal('answered') }),
   z.object({ kind: z.literal('answer'), response: z.unknown() }),
   // The transaction may be on its way: the network says which answer is true.
@@ -162,23 +165,51 @@ export function keepAnswerOnClose(key: string, stage: RequestStage, answer: Answ
 
 /**
  * For the page of a request, before it answers: from here on the request is
- * over. Says whether this answer is the one the site gets; a page in another
- * window than the request gives none. When that cannot be
- * written, the request is removed, which ends it too; when neither works, this
- * rejects, and the site hears the kept answer once the window is closed.
+ * over, and this answer is kept until it is delivered (`answerDelivered`), so a
+ * page that ends in between leaves it to the background. Says whether this
+ * answer is the one the site gets; a page in another window than the request
+ * gives none. When the answer cannot be written, a request that was approved
+ * keeps what it has, which is true still and takes no second approval; one that
+ * was not is removed, which ends it too. When neither works, this rejects, and
+ * the site hears the kept answer once the window is closed.
  */
-export function takeAnswer(key: string) {
+export function takeAnswer(key: string, response: unknown) {
   return withRequest(key, async () => {
     const stored = await readRequest(key);
     if (!isOpen(stored) || (await isElsewhere(stored))) return false;
     try {
-      await writeNote(key, 'answered', { kind: 'answered' });
+      await writeNote(key, 'answered', { kind: 'answer', response });
     } catch (error) {
-      logger.error('The answer of the request was not recorded, so it is removed', error);
-      await forgetRequest(key);
+      logger.error('The answer of the request was not recorded', error);
+      if ((await endOf(stored)) === null) await forgetRequest(key);
     }
     return true;
   });
+}
+
+/** For the page of a request, once the document of the site has the message with its answer. */
+export function answerDelivered(key: string) {
+  return withRequest(key, async () => {
+    const stored = await readRequest(key);
+    if (!stored) return;
+    // The answer could not be recorded, so nothing says that the request is over.
+    if (isOpen(stored)) await forgetRequest(key);
+    else await writeNote(key, 'answered', { kind: 'answered' });
+  });
+}
+
+/**
+ * For the page of a request, as it loads: gives the site the answer an earlier
+ * load of the page recorded and did not deliver. The site may get it twice; its
+ * provider takes the first.
+ */
+export async function deliverKeptAnswer(key: string) {
+  const stored = await readRequest(key);
+  if (!stored || stored.note === null || stored.note === 'unreadable') return;
+  const { stage, answer } = stored.note;
+  if (stage !== 'answered' || answer.kind !== 'answer') return;
+  await sendMessageToOriginatingFrame(stored.request.frame, answer.response);
+  await answerDelivered(key);
 }
 
 /** For the page of a request: it refuses no longer, so closing its window is a rejection again. */

@@ -27,6 +27,9 @@ export function requestWindow(windowId = 11) {
   let shownIn = windowId;
   let failingWrites = 0;
   let pages: string[] = [];
+  let messagesToLose = 0;
+  let lostMessages = 0;
+  let siteDocument: string | null = null;
   function isWriteFailing() {
     if (failingWrites === 0) return false;
     failingWrites--;
@@ -52,6 +55,15 @@ export function requestWindow(windowId = 11) {
     /** The page of this window is in another one from here on, as a second tab of it is. */
     showIn(otherWindowId: number) {
       shownIn = otherWindowId;
+    },
+    /** The page that sends the next messages ends before they leave. */
+    loseMessages(count: number) {
+      messagesToLose = count;
+    },
+    lostMessages: () => lostMessages,
+    /** The tab of the site shows another document from here on. */
+    navigateSite(documentId: string) {
+      siteDocument = documentId;
     },
     /** The addresses of the pages this window has while it is open. */
     showPages(...addresses: string[]) {
@@ -88,7 +100,15 @@ export function requestWindow(windowId = 11) {
         },
       },
       tabs: {
-        sendMessage(_tabId: number, message: unknown) {
+        sendMessage(_tabId: number, message: unknown, options?: { documentId: string }) {
+          if (messagesToLose > 0) {
+            messagesToLose--;
+            lostMessages++;
+            return new Promise<void>(() => undefined);
+          }
+          if (siteDocument !== null && options?.documentId !== siteDocument) {
+            return Promise.reject(new Error('Receiving end does not exist.'));
+          }
           answers.push(message);
           return Promise.resolve();
         },

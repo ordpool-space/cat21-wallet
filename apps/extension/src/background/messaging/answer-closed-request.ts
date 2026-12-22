@@ -60,18 +60,19 @@ async function send(frame: OriginatingFrame, response: unknown) {
 }
 
 /**
- * The request goes once its answer is on its way, so a service worker that
- * stops before that answers after its next start.
+ * The request goes once its answer was delivered, so a service worker that
+ * stops before that answers after its next start. It goes, too, when the
+ * document that asked is gone: no other one may have the answer.
  */
 async function tell(key: string, frame: OriginatingFrame, response: unknown) {
-  void send(frame, response);
+  await send(frame, response);
   await forgetRequest(key);
 }
 
 /**
  * Gives the site of a closed window the answer kept for it. A page that still
- * runs takes no step meanwhile, except while the network is asked: then the
- * site has its answer when the page gave it one.
+ * runs takes no step meanwhile, except while the network is asked: an answer
+ * the page gave then is the one that counts.
  */
 async function answerClosedRequest(key: string) {
   const open = await withRequest(key, async () => {
@@ -88,6 +89,7 @@ async function answerClosedRequest(key: string) {
     const kept = await readAnswerOnClose(key);
     if (!kept) return;
     if (kept.answer.kind === 'answered') await forgetRequest(key);
+    else if (kept.answer.kind === 'answer') await tell(key, kept.frame, kept.answer.response);
     else await tell(key, kept.frame, response);
   });
 }

@@ -342,9 +342,7 @@ Retry stands only in a dialog whose refusal the site has not heard: that one is
 told when the window is cancelled or closed. `sendTransfer` shows its taproot
 warning before the approval, so declining it leaves the request open.
 
-A request is over before its answer leaves (`takeAnswer`). An answer that cannot
-be recorded removes the request, which ends it too; when that fails as well, the
-site hears the kept answer once the window is closed. A window that closes
+A request is over before its answer leaves (`takeAnswer`). A window that closes
 before the browser has named it to the background is answered right after
 (`followWindowOfRequest`). When the browser opens no window, the site hears that,
 and the request is removed (`openRequestWindow`).
@@ -358,11 +356,29 @@ gone (`removeNotesWithoutRequest`). A page in another window than the request
 keeps no answer for it and withdraws none (`keepAnswerOnClose`,
 `withdrawRefusalOnClose`).
 
-**Remaining limit:** the page stores "answered" first and sends the answer right
-after. A page that ends between the two leaves the request answered and the site
-without an answer, so after a broadcast the site may not hear the txid. The order
-stays: the other way round, a request could be answered and still be open, and
-nothing may be signed or sent after an answer.
+Answered and delivered are two states. The page stores its answer first, and from
+then on the request takes no approval and no further step (`takeAnswer`). The
+answer stays kept until `chrome.tabs.sendMessage` says that the document of the
+site has it (`answerDelivered`). When the page ends in between, the background
+gives the kept answer as the window closes or at its next start, and a page of
+the request that is loaded again gives it at once (`deliverKeptAnswer`). The
+background, too, removes a request only once its answer was delivered. So a site
+may get one answer twice; its provider takes the first message for a request and
+listens for no second one (`request-answer.spec.ts`). When the answer cannot be
+stored, an approved request keeps the answer of its last step, and one that was
+not approved is removed; when that fails as well, the site hears the kept answer
+once the window is closed.
+
+An answer goes only to the document that asked: the background stored its
+`documentId` before the window opened, and Chrome gives a message with that id to
+no other document, also when the same tab shows another page.
+
+**Remaining limits, where the site cannot be told:** the document that asked is
+gone, because its tab was closed, reloaded or led to another page, and the answer
+is then dropped; the browser was closed; or the storage took neither the answer
+nor anything before the approval and the page ended in the same moment, where
+nothing was signed. An answer given while another page stands in the tab is
+dropped, also when the person goes back to the first one afterwards.
 
 The answers:
 

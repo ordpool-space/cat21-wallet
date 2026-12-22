@@ -1,6 +1,8 @@
 import { requestWindow } from '@tests/unit/request-window';
 
 import {
+  answerDelivered,
+  deliverKeptAnswer,
   forgetRequest,
   keepAnswerOnClose,
   keepOwnWindowOfRequest,
@@ -169,23 +171,67 @@ describe('the approval of a request', () => {
 
 describe('the answer of a request', () => {
   it('is given once, and nothing is approved after it', async () => {
-    expect(await Promise.all([takeAnswer(key), takeAnswer(key)])).toEqual([true, false]);
+    expect(await Promise.all([takeAnswer(key, 'answer'), takeAnswer(key, 'answer')])).toEqual([
+      true,
+      false,
+    ]);
     expect(await takeApproval(key, answerOf('approved'))).toBe('answered');
   });
 
   it('is given in the window of the request only', async () => {
     await keepWindowOfRequest(key, windowId);
     browser.showIn(otherWindowId);
-    expect(await takeAnswer(key)).toBe(false);
+    expect(await takeAnswer(key, 'answer')).toBe(false);
     browser.showIn(windowId);
-    expect(await takeAnswer(key)).toBe(true);
+    expect(await takeAnswer(key, 'answer')).toBe(true);
   });
 
   it('removes the request when it cannot be recorded', async () => {
     browser.failWrites(1);
-    expect(await takeAnswer(key)).toBe(true);
+    expect(await takeAnswer(key, 'answer')).toBe(true);
     expect(browser.stored()).toEqual([]);
     expect(await takeApproval(key, answerOf('approved'))).toBe('gone');
+  });
+
+  it('is kept for the site until it is delivered', async () => {
+    await takeAnswer(key, 'answer');
+    expect(await keptResponse()).toEqual(answerOf('answer'));
+    expect(await readRequestEnd(key)).toBe('answered');
+    await answerDelivered(key);
+    expect(await keptResponse()).toEqual({ kind: 'answered' });
+    expect(await readRequestEnd(key)).toBe('answered');
+  });
+
+  it('leaves what an approved request kept when it cannot be recorded', async () => {
+    await takeApproval(key, answerOf('approved'));
+    browser.failWrites(1);
+    expect(await takeAnswer(key, 'answer')).toBe(true);
+    expect(await keptResponse()).toEqual(answerOf('approved'));
+    expect(await takeApproval(key, answerOf('again'))).toBe('approved');
+    await answerDelivered(key);
+    expect(browser.stored()).toEqual([]);
+  });
+
+  it('is delivered again by a page that finds it undelivered, and then no more', async () => {
+    await takeAnswer(key, 'answer');
+    await deliverKeptAnswer(key);
+    expect(browser.answers).toEqual(['answer']);
+    await deliverKeptAnswer(key);
+    expect(browser.answers).toEqual(['answer']);
+  });
+
+  it('stays undelivered when the message to the site fails', async () => {
+    await takeAnswer(key, 'answer');
+    browser.navigateSite('ANOTHER');
+    await expect(deliverKeptAnswer(key)).rejects.toThrow('Receiving end');
+    expect(await keptResponse()).toEqual(answerOf('answer'));
+    expect(browser.answers).toEqual([]);
+  });
+
+  it('is delivered by no page while the request is open', async () => {
+    await keepAnswerOnClose(key, 'refused', answerOf('refused'));
+    await deliverKeptAnswer(key);
+    expect(browser.answers).toEqual([]);
   });
 
   it('is not given when the request can be neither recorded nor removed', async () => {
@@ -193,7 +239,7 @@ describe('the answer of a request', () => {
     const { storage } = browser.chrome;
     const session = { ...storage.session, remove: () => Promise.reject(new Error('No storage')) };
     vi.stubGlobal('chrome', { ...browser.chrome, storage: { ...storage, session } });
-    await expect(takeAnswer(key)).rejects.toThrow('No storage');
+    await expect(takeAnswer(key, 'answer')).rejects.toThrow('No storage');
     expect(await keptResponse()).toEqual(answerOf('rejected'));
   });
 });

@@ -3,6 +3,7 @@ import { requestWindow } from '@tests/unit/request-window';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import {
+  answerDelivered,
   keepAnswerOnClose,
   keepOwnWindowOfRequest,
   keepRequest,
@@ -159,7 +160,10 @@ describe('a request whose page answers while the network is asked', () => {
   const api = 'https://api.example/api';
   const txid = 'ab'.repeat(32);
 
-  test('is answered by its page only', async () => {
+  test.each([
+    ['is answered by its page only', true, []],
+    ['hears the answer of its page when that was not delivered', false, ['from the page']],
+  ])('%s', async (_, isDelivered, heard) => {
     const asked = Promise.withResolvers<void>();
     const { fetch } = esploraTxFetch({ [api]: { [txid]: [] } });
     const isAsking = vi.fn();
@@ -180,10 +184,23 @@ describe('a request whose page answers while the network is asked', () => {
     });
     browser.close();
     await vi.waitFor(() => expect(isAsking).toHaveBeenCalledTimes(1));
-    expect(await takeAnswer(key)).toBe(true);
+    expect(await takeAnswer(key, 'from the page')).toBe(true);
+    if (isDelivered) await answerDelivered(key);
     asked.resolve();
     await vi.waitFor(() => expect(browser.stored()).toEqual([]));
     await settle();
+    expect(browser.answers).toEqual(heard);
+  });
+});
+
+describe('an answer the background gives', () => {
+  test('stays kept until the site has it', async () => {
+    await keepRequest(key, { ...rejection, windowId: browser.windowId });
+    browser.close();
+    browser.loseMessages(1);
+    answerClosedRequests();
+    await settle();
     expect(browser.answers).toEqual([]);
+    expect(browser.stored()).toHaveLength(1);
   });
 });

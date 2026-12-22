@@ -5,6 +5,7 @@ import {
   keepRequest,
   readRequestEnd,
   requestKeyParam,
+  takeAnswer,
 } from '@shared/messaging/answer-on-window-close';
 
 import { keepWindowOfPage } from './request-key';
@@ -40,6 +41,16 @@ describe(keepWindowOfPage.name, () => {
     await settle();
     browser.showIn(otherWindowId);
     expect(await readRequestEnd(key)).toBe('elsewhere');
+  });
+
+  it('delivers an answer an earlier page of the request left undelivered', async () => {
+    mocks.params = new URLSearchParams({ [requestKeyParam]: key });
+    await takeAnswer(key, 'answer');
+    keepWindowOfPage();
+    await settle();
+    expect(browser.answers).toEqual(['answer']);
+    browser.close();
+    expect(await readRequestEnd(key)).toBe('answered');
   });
 
   it('keeps nothing for a page without a request', async () => {

@@ -575,6 +575,118 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])('the window of a %s request'
   });
 });
 
+describe.each<Method>(['signPsbt', 'sendTransfer'])(
+  'a %s request answered and not told',
+  method => {
+    const sentTxid = 'ef'.repeat(32);
+    const cancelled = answered({ code: 4001, message: 'User rejected signing PSBT request' });
+    const sent = expect.objectContaining({ result: expect.objectContaining({ txid: sentTxid }) });
+
+    // The page ends after it stored its answer, and before the message to the site leaves.
+    const endings: [string, unknown, () => Promise<void>][] = [
+      [
+        'that was sent',
+        sent,
+        async () => {
+          mocks.post.mockImplementation(() => Promise.resolve(new Response(sentTxid)));
+          await approve(method);
+        },
+      ],
+      [
+        'the wallet refused',
+        refused,
+        async () => {
+          await readable(method);
+          network[txid] = 503;
+          await approve(method);
+        },
+      ],
+    ];
+    // Cancel of a sendTransfer gives no answer itself: closing the window gives the rejection that
+    // is kept from the start.
+    if (method === 'signPsbt')
+      endings.push([
+        'the person cancelled',
+        cancelled,
+        async () => {
+          await readable(method);
+          fireEvent.click(screen.getByText('Cancel'));
+        },
+      ]);
+
+    async function openAndEnd(end: () => Promise<void>) {
+      await openRequest(method);
+      await settle();
+      browser.loseMessages(1);
+      await end();
+      await waitFor(() => expect(browser.lostMessages()).toBe(1), { timeout: 3_000 });
+      expect(browser.stored()).toContainEqual(expect.objectContaining({ stage: 'answered' }));
+      expect(browser.answers).toEqual([]);
+    }
+
+    it.each(endings)(
+      '%s is told by the background once its window is gone',
+      async (_, told, end) => {
+        await openAndEnd(end);
+        await closeWindow();
+        expect(browser.answers).toEqual([told]);
+      }
+    );
+
+    it.each(endings)('%s is told by the next start of the background', async (_, told, end) => {
+      await openAndEnd(end);
+      browser.stopBackground();
+      await closeWindow();
+      expect(browser.answers).toEqual([]);
+      answerClosedRequests();
+      await settle();
+      expect(browser.answers).toEqual([told]);
+      browser.stopBackground();
+      answerClosedRequests();
+      await settle();
+      expect(browser.answers).toEqual([told]);
+    });
+
+    it.each(endings)('%s is told to no other document of the tab', async (_, _told, end) => {
+      await openAndEnd(end);
+      browser.navigateSite('ANOTHER');
+      await closeWindow();
+      expect(browser.answers).toEqual([]);
+    });
+
+    it.each(endings)('%s takes no approval when its page is loaded again', async (_, told, end) => {
+      await openAndEnd(end);
+      const posted = mocks.post.mock.calls.length;
+      showPage(method);
+      await screen.findByText(alreadyAnswered);
+      fireEvent.click(screen.getByText(method === 'signPsbt' ? 'Confirm' : 'Approve'));
+      await settle();
+      expect(mocks.post).toHaveBeenCalledTimes(posted);
+      await closeWindow();
+      expect(browser.answers).toEqual([told]);
+    });
+
+    it('is told when neither the answer nor the message got out: what was kept for it', async () => {
+      mocks.post.mockImplementation(rawTx => {
+        network[btc.Transaction.fromRaw(Buffer.from(rawTx, 'hex')).id] = [];
+        browser.failWrites(1);
+        return Promise.resolve(new Response(sentTxid));
+      });
+      await openRequest(method);
+      await settle();
+      browser.loseMessages(1);
+      await approve(method);
+      const lookedUp = await postedTxid();
+      await waitFor(() => expect(browser.lostMessages()).toBe(1), { timeout: 3_000 });
+      expect(browser.answers).toEqual([]);
+      await closeWindow();
+      expect(browser.answers).toEqual([
+        expect.objectContaining({ result: expect.objectContaining({ txid: lookedUp }) }),
+      ]);
+    });
+  }
+);
+
 describe('the dialog of a signPsbt request', () => {
   it('switches no account once the signing started', async () => {
     mocks.post.mockReturnValue(new Promise(() => undefined));

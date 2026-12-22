@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { RpcErrorCode, type RpcRequests } from '@leather.io/rpc';
 
 import {
+  answerDelivered,
   readRequestEnd,
   requestKeyParam,
   takeAnswer,
@@ -545,7 +546,8 @@ describe(openRequestToApprove.name, () => {
     });
 
     test('the answer of the first leaves the second open, which is answered on close', async () => {
-      expect(await takeAnswer(keys[0])).toBe(true);
+      expect(await takeAnswer(keys[0], 'answer')).toBe(true);
+      await answerDelivered(keys[0]);
       expect(await readRequestEnd(keys[0])).toBe('answered');
       expect(await readRequestEnd(keys[1])).toBeNull();
       expect(browser.answers).toEqual([]);
