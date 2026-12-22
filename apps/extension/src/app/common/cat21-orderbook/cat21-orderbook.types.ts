@@ -115,9 +115,20 @@ export type Cat21OrderbookBidErrorCode =
   /** No answer, or a 5xx without a known code: the orderbook may have the bid all the same. */
   | 'network-error';
 
-/** What `network-error` says of a bid: it is signed, and nobody can tell whether it is posted. */
+/** What `network-error` says of a posted ask or bid: nobody can tell whether the orderbook has it. */
+export const ASK_MAYBE_POSTED =
+  'It is not certain that your ask reached the orderbook. Try again in 10 minutes.';
 export const BID_MAYBE_POSTED =
   'It is not certain that your bid reached the orderbook. Try again in 10 minutes.';
+
+/** `<code>: <detail>` of a failed post, with `maybePosted` when the orderbook may have it. */
+export function postFailureText(
+  { code, detail }: { code: string; detail?: string },
+  maybePosted: string
+): string {
+  const text = detail ? `${code}: ${detail}` : code;
+  return code === 'network-error' ? `${text}. ${maybePosted}` : text;
+}
 
 export interface Cat21OrderbookBidError {
   code: Cat21OrderbookBidErrorCode;
@@ -162,8 +173,10 @@ export type Cat21OrderbookErrorCode =
   | 'rate-limited'
   /** Anything else the backend rejected (bad DTO, unknown code). */
   | 'rejected'
-  /** Fetch failed / backend unreachable. */
-  | 'network-error';
+  /** Fetch failed / backend unreachable; for a posted ask also a 5xx without a known code. */
+  | 'network-error'
+  /** The sell form's word for `network-error` of the post itself: the orderbook may have the ask. */
+  | 'maybe-posted';
 
 export interface Cat21OrderbookError {
   code: Cat21OrderbookErrorCode;
@@ -174,11 +187,7 @@ export interface Cat21OrderbookError {
 /** An ask the orderbook did not take, carrying its mapped error. */
 export class Cat21AskPublishError extends Error {
   constructor(readonly orderbookError: Cat21OrderbookError) {
-    super(
-      orderbookError.detail
-        ? `${orderbookError.code}: ${orderbookError.detail}`
-        : orderbookError.code
-    );
+    super(postFailureText(orderbookError, ASK_MAYBE_POSTED));
     this.name = 'Cat21AskPublishError';
   }
 }

@@ -65,6 +65,19 @@ function mapHttpError(err: unknown): Cat21OrderbookError {
 }
 
 /**
+ * What a failed ask or bid post says: `refusal`, or `network-error` for a 5xx
+ * without a known code, as for no answer. The orderbook may have the post then.
+ */
+function postFailure<E extends { code: string }>(
+  err: unknown,
+  refusal: E
+): E | { code: 'network-error'; detail: string } {
+  const status = isAxiosError(err) ? err.response?.status : undefined;
+  if (refusal.code !== 'rejected' || status === undefined || status < 500) return refusal;
+  return { code: 'network-error', detail: `http-${status}` };
+}
+
+/**
  * Backend bid-rejection codes we surface verbatim; anything else maps
  * to the generic 'rejected' with the raw code in `detail`.
  */
@@ -107,7 +120,6 @@ function mapBidHttpError(err: unknown): Cat21OrderbookBidError {
   ];
   const known = candidates.find(isBidPassthroughCode);
   if (known) return { code: known };
-  if (status >= 500) return { code: 'network-error', detail: `http-${status}` };
   return { code: 'rejected', detail: candidates[0] ?? `http-${status}` };
 }
 
@@ -135,7 +147,7 @@ export async function postBidToCat21Orderbook(args: {
     });
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: mapBidHttpError(err) };
+    return { ok: false, error: postFailure(err, mapBidHttpError(err)) };
   }
 }
 
@@ -156,7 +168,7 @@ export async function publishCat21Ask(args: {
     });
     return { ok: true, value: undefined };
   } catch (err) {
-    return { ok: false, error: mapHttpError(err) };
+    return { ok: false, error: postFailure(err, mapHttpError(err)) };
   }
 }
 

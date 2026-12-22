@@ -219,10 +219,17 @@ describe('humanizeCat21Error', () => {
     expect(humanizeCat21Error('broadcast-failed', 'bid-post-failed: rate-limited')).toBe(
       'Your bid could not be posted to the orderbook. Nothing was sent. Try again in a moment.'
     );
+    expect(humanizeCat21Error('broadcast-failed', 'ask-publish-failed: rate-limited')).toBe(
+      'Your ask could not be published to the orderbook. Nothing was sent. Try again in a moment.'
+    );
+  });
+
+  it('an ask or a bid the orderbook may have is not called unsent', () => {
     expect(
       humanizeCat21Error('broadcast-failed', 'ask-publish-failed: network-error: timeout')
-    ).toBe(
-      'Your ask could not be published to the orderbook. Nothing was sent. Try again in a moment.'
+    ).toBe('It is not certain that your ask reached the orderbook. Try again in 10 minutes.');
+    expect(humanizeCat21Error('broadcast-failed', 'bid-post-failed: network-error: timeout')).toBe(
+      'It is not certain that your bid reached the orderbook. Try again in 10 minutes.'
     );
   });
 

@@ -69,9 +69,15 @@ export async function resolveAskBundle(
 
 /**
  * The error the sell form shows for a failed publish: the orderbook's own error
- * when it refused the ask, otherwise a network error carrying the message.
+ * when it refused the ask, `maybe-posted` when its answer to the ask did not come,
+ * otherwise (before the ask left) a network error carrying the message.
  */
 export function publishFailureOf(err: unknown): Cat21OrderbookError {
-  if (err instanceof Cat21AskPublishError) return err.orderbookError;
+  if (err instanceof Cat21AskPublishError) {
+    const { orderbookError } = err;
+    return orderbookError.code === 'network-error'
+      ? { ...orderbookError, code: 'maybe-posted' }
+      : orderbookError;
+  }
   return { code: 'network-error', detail: err instanceof Error ? err.message : String(err) };
 }

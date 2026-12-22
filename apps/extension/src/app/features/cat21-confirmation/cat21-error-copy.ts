@@ -12,7 +12,10 @@ import {
   COIN_NOT_AT_PAYMENT_ADDRESS_SENTENCE,
 } from '@shared/cat21/coin-addresses';
 
-import { BID_MAYBE_POSTED } from '@app/common/cat21-orderbook/cat21-orderbook.types';
+import {
+  ASK_MAYBE_POSTED,
+  BID_MAYBE_POSTED,
+} from '@app/common/cat21-orderbook/cat21-orderbook.types';
 
 import { truncateMiddle } from './cat21-funding-notice.model';
 
@@ -183,6 +186,7 @@ export function humanizeCat21Error(
     if (has('ask-cancelled')) {
       return 'The ask was not published. Start again when you are ready.';
     }
+    if (has('ask-publish-failed: network-error')) return ASK_MAYBE_POSTED;
     if (has('ask-publish-failed')) {
       return 'Your ask could not be published to the orderbook. Nothing was sent. Try again in a moment.';
     }

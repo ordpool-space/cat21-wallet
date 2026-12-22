@@ -146,6 +146,12 @@ describe('publishFailureOf: what the sell form shows for a failed publish', () =
     ).toEqual({ code: 'cats-bundle-drift', detail: 'bundle changed' });
   });
 
+  it('tells an ask that may be posted from one that never left', () => {
+    expect(
+      publishFailureOf(new Cat21AskPublishError({ code: 'network-error', detail: 'http-502' }))
+    ).toEqual({ code: 'maybe-posted', detail: 'http-502' });
+  });
+
   it('shows any other failure as a network error with its message', () => {
     expect(publishFailureOf(new Error('cat21-ord unreachable'))).toEqual({
       code: 'network-error',

@@ -17,6 +17,7 @@ import {
   CAT21_ORDERBOOK_BASE_URL,
   Cat21AskPublishError,
   type Cat21OrderbookPublishState,
+  postFailureText,
 } from '@app/common/cat21-orderbook/cat21-orderbook.types';
 import {
   clearCat21Session,
@@ -111,9 +112,7 @@ export function postBidWithSession(session: {
       result = await postBidToCat21Orderbook({ request, headers });
     }
     if (!result.ok) {
-      const { code, detail } = result.error;
-      const text = detail ? `${code}: ${detail}` : code;
-      throw new Error(code === 'network-error' ? `${text}. ${BID_MAYBE_POSTED}` : text);
+      throw new Error(postFailureText(result.error, BID_MAYBE_POSTED));
     }
   };
 }

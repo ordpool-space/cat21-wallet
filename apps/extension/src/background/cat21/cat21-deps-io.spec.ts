@@ -225,6 +225,21 @@ describe('askPublisher: the one ask pipeline of the sell form and the agent', ()
     expect(failure.orderbookError).toEqual({ code: 'cats-bundle-drift', detail: 'bundle changed' });
     expect(failure.message).toBe('cats-bundle-drift: bundle changed');
   });
+
+  it('an ask without a clear answer says that it may be posted', async () => {
+    vi.mocked(publishCat21Ask).mockResolvedValue({
+      ok: false,
+      error: { code: 'network-error', detail: 'http-502' },
+    });
+    const publish = askPublisher({
+      ord: ord(),
+      signBip322: () => Promise.resolve('sig'),
+      storage: memoryStorage(),
+    });
+    await expect(publish(ask)).rejects.toThrow(
+      'network-error: http-502. It is not certain that your ask reached the orderbook. Try again in 10 minutes.'
+    );
+  });
 });
 
 describe('ordContentPorts: the content scan of the given network', () => {

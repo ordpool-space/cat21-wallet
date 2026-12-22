@@ -138,12 +138,25 @@ describe('publishCat21Ask error mapping: shapes verified against the real backen
 
   it('falls back to http-<status> in detail when the error body is empty', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
-    vi.mocked(axios.post).mockRejectedValueOnce(axiosError(500, undefined));
+    vi.mocked(axios.post).mockRejectedValueOnce(axiosError(400, undefined));
 
     const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS });
 
-    expect(res).toEqual({ ok: false, error: { code: 'rejected', detail: 'http-500' } });
+    expect(res).toEqual({ ok: false, error: { code: 'rejected', detail: 'http-400' } });
   });
+
+  it.each([500, 502, 504])(
+    'a %i without a known code → network-error: the ask may be posted',
+    async status => {
+      vi.mocked(axios.isAxiosError).mockReturnValue(true);
+      vi.mocked(axios.post).mockRejectedValueOnce(axiosError(status, '<html></html>'));
+      const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS });
+      expect(res).toEqual({
+        ok: false,
+        error: { code: 'network-error', detail: `http-${status}` },
+      });
+    }
+  );
 
   it.each([
     'not-current-owner',

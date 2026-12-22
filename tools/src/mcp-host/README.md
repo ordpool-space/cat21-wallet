@@ -189,7 +189,8 @@ The text of each mutating call's answer is the JSON of the whole result, one of:
 - `{ ok: true, value: { kind: 'ask', ask: { catId, sellerUtxo, priceSats, paymentAddress } } }`:
   only for `cat21_create_ask`; no Bitcoin tx is broadcast, the wallet has
   published the ask to the Orderbook (an ask the orderbook does not take is
-  a `broadcast-failed` denial with `ask-publish-failed: <reason>`).
+  a `broadcast-failed` denial with `ask-publish-failed: <reason>`; with
+  `network-error` the orderbook may have it all the same).
 - `{ ok: true, value: { kind: 'bid', catNumber, bidSats, catTxid, catVout, psbtBase64, catUtxoAssets } }`:
   only for `cat21_place_bid`; the buyer-signed bid PSBT posted to the orderbook
   as a bid, no broadcast; the seller accepts and broadcasts it. A bid the
