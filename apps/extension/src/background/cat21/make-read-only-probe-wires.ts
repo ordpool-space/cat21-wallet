@@ -64,8 +64,8 @@ interface WalletStatusAnswer {
   /** Why coins could not be checked, each cause once; null like `spendableSats`. */
   uncheckedCauses: string[] | null;
   /**
-   * Its sats held back because an earlier transaction of this wallet spent them
-   * or may have; null like `spendableSats`. `next` then says when to try again.
+   * Its sats that would be spendable, held back because an earlier transaction of
+   * this wallet spent them or may have; null like `spendableSats`. `next` then says when to try again.
    */
   heldSats: number | null;
   /** The per-action limit and what is left of today's (UTC); null without a policy. */

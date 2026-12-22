@@ -195,7 +195,8 @@ the signature. Noted coins are in no coin list of the agent and in no balance of
 `wallet_status` (`agent-coins.ts`); while the network still lists them, both that
 answer (`heldSats`) and a refusal over the paying coins (`heldCoins`) say that
 they are held back and when to try again, so an agent does not read missing
-money. And the signer refuses them before it books
+money. Both count only coins that were available before: one with a cat, or one
+that could not be checked, does not pay once it is free either. And the signer refuses them before it books
 or touches a key (`coin-already-spent`, `coin-maybe-spent` while the outcome is
 unclear). A clear refusal (a 4xx or the busy API) takes away the note of its own
 attempt and no other. Otherwise a coin is free again when a read of its account

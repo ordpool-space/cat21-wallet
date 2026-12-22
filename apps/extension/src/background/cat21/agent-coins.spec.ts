@@ -52,6 +52,16 @@ function agentCoins(scan: () => Promise<UtxoTotals>) {
 }
 
 describe("the agent's coins", () => {
+  it('a spent coin the cat probe could not check is not said to pay later', async () => {
+    const unchecked = [{ utxo: COIN, cause: 'HTTP 503' }];
+    const { coins } = agentCoins(() =>
+      Promise.resolve(totals({ confirmed: [COIN], protected: [COIN], unchecked }))
+    );
+    await coins.read(ACCOUNT);
+    await coins.settle({ id: 'agent', outpoints: [OUTPOINT] }, 'sent');
+    expect((await coins.read(ACCOUNT)).held).toEqual([]);
+  });
+
   it('tells a page of a coin spent since it opened, though a read has released it', async () => {
     const { coins, clock } = agentCoins(() => Promise.resolve(GONE));
     const opened = clock.ms;

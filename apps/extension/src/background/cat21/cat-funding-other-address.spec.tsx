@@ -1261,10 +1261,10 @@ describe('an agent action after a broadcast, while electrs still lists the spent
     expect(await held()).toBeNull();
   });
 
-  it('a held cat coin that is dust or a pending input counts nowhere', async () => {
+  it('of the spent coins only the one that would be available is held', async () => {
     const utxo = { ...PAYMENT_COIN, path: '', keyOrigin: '' };
-    const [gone, dust] = ['a4', 'a5'].map(byte => ({ ...utxo, txid: byte.repeat(32) }));
-    const all = [utxo, gone, dust];
+    const [gone, dust, cat] = ['a4', 'a5', 'a6'].map(byte => ({ ...utxo, txid: byte.repeat(32) }));
+    const all = [utxo, gone, dust, cat];
     const coins: Worker['coins'] = createAgentCoins({
       scan: async () => {
         // Noted while the read runs, so this read frees none of them.
@@ -1273,10 +1273,10 @@ describe('an agent action after a broadcast, while electrs still lists the spent
           confirmed: all,
           inbound: [],
           outbound: [gone],
-          protected: all,
+          protected: [cat, gone, dust],
           dust: [dust],
-          unspendable: all,
-          available: [],
+          unspendable: [gone, dust, cat],
+          available: [utxo],
           unchecked: [],
         };
       },
@@ -1288,7 +1288,7 @@ describe('an agent action after a broadcast, while electrs still lists the spent
     expect(held).toEqual([{ utxo, outcome: 'sent' }]);
   });
 
-  it('a held coin with a cat counts once', async () => {
+  it('a held coin with a cat is no money that comes back: it counts nowhere', async () => {
     const { coins } = startWorker();
     fakeEsplora([PAYMENT_COIN]);
     vi.spyOn(getCat21OrdApiClient(), 'fetchOutput').mockResolvedValue({
@@ -1300,7 +1300,9 @@ describe('an agent action after a broadcast, while electrs still lists the spent
     const key = { fingerprint: FINGERPRINT, descriptor: own.nativeSegwitDescriptor };
     expect((await coins.read(key)).protected).toHaveLength(1);
     await noteSent(coins, PAYMENT_OUTPOINT);
-    expect(heldAt(await coins.read(key), own.paymentAddress)).toMatchObject({ sats: 80_000 });
+    const read = await coins.read(key);
+    expect(heldAt(read, own.paymentAddress)).toBeNull();
+    expect(coinSats(read, own.paymentAddress)).toMatchObject({ protectedSats: 0 });
   });
 
   it('wallet_status counts no spent coin, wherever it sat', async () => {

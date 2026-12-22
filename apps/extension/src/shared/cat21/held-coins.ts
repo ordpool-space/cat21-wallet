@@ -1,8 +1,8 @@
 import type { SpendOutcome } from './spent-outpoints';
 
 /**
- * Coins kept from the agent though the chain still lists them, because a
- * broadcast of this wallet spent them or may have. Without this fact an agent
+ * Coins without a cat kept from the agent though the chain still lists them,
+ * because a broadcast of this wallet spent them or may have. Without this fact an agent
  * would read a lack of money.
  */
 export interface HeldCoins {

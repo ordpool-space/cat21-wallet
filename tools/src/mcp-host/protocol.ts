@@ -178,8 +178,8 @@ const RESULT_UNKNOWN_NOTE =
   'answered; bookedSats null means it is not known whether the attempt counts. When the host ' +
   'itself stopped waiting it cannot know the booking: read ' +
   'limits.remainingTodaySats in wallet_status.' +
-  ' If a denial has heldCoins, the money is there but held back for now: its message says when ' +
-  'to try again.' +
+  ' If a denial has heldCoins, coins without a cat are held back because an ' +
+  'earlier transaction spent them or may have: its message says when to try again.' +
   ' If a denial has consentFacts, a person would be asked to confirm what leaves with a coin: ' +
   'its requests are the ones the wallet dialog shows (statements word for word), which only a ' +
   'person in the wallet can confirm.';
@@ -226,8 +226,9 @@ export const CAT21_MCP_TOOLS = [
       'action: the person sends them to paymentAddress first (the wallet keeps back coins with ' +
       'other assets). ' +
       'protectedSats sit on coins with a cat, uncheckedSats on coins that could not be checked, ' +
-      'for the reasons in uncheckedCauses, heldSats on coins that an earlier transaction of ' +
-      'this wallet spent or may have spent: they are not missing, next says when to try again. The numbers can be up to 30 seconds old. A transaction ' +
+      'for the reasons in uncheckedCauses, heldSats on coins that would count in spendableSats, but ' +
+      'an earlier transaction of this wallet spent them or may have: next says when to try again. ' +
+      'A coin with a cat that was spent this way counts nowhere. The numbers can be up to 30 seconds old. A transaction ' +
       "this wallet sends itself, yours or the person's, shows at once: the coins it spent leave " +
       'spendableSats, also when its answer was unclear, and its change counts once it is ' +
       'confirmed. When a website lets the wallet sign and sends the transaction itself, the ' +

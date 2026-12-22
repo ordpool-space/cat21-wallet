@@ -114,10 +114,12 @@ answers each call when it comes:
   - `protectedSats`: coins held back because a cat sits on them.
   - `uncheckedSats`: coins held back because they could not be checked, for the
     reasons in `uncheckedCauses`; they may turn spendable once they can be.
-  - `heldSats`: coins held back because an earlier transaction of this wallet
-    spent them, or may have, while the network still lists them. They are not
-    missing money: `next` says when to try again, and an action refused over the
-    coins that would pay carries the same in `heldCoins: { sats, message }`.
+  - `heldSats`: coins that would count in `spendableSats`, held back because an
+    earlier transaction of this wallet spent them, or may have, while the network
+    still lists them. `next` says when to try again, and an action refused over
+    the coins that would pay carries the same in `heldCoins: { sats, message }`.
+    A coin with a cat, or one that could not be checked, is not in the sum: it
+    would not pay once it is free either.
   - No coin counts twice. Unconfirmed coins, dust and coins already being spent
     count nowhere. Coins are checked for cats on mainnet only. The numbers can
     be up to 30 seconds old. A transaction this wallet sends itself, the agent's

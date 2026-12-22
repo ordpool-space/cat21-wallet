@@ -61,16 +61,13 @@ interface AgentUtxos extends UtxoTotals {
 }
 
 /**
- * The spent coins the chain still lists as unspent and worth spending: a pending
- * transaction's inputs are gone, not held, and dust counts nowhere either.
+ * The spent coins that would be available otherwise, so the money that pays again
+ * once they are free. A coin with a cat, or one that could not be checked, is
+ * not such money; a pending transaction's inputs are gone, not held.
  */
 function heldOf(totals: UtxoTotals, spent: ReadonlyMap<string, SpendOutcome>): HeldCoin[] {
-  const never = new Set([...totals.outbound, ...totals.dust].map(outpointOf));
-  const listed = new Map(
-    [...totals.available, ...totals.protected].map(utxo => [outpointOf(utxo), utxo])
-  );
-  return [...listed].flatMap(([outpoint, utxo]) => {
-    const outcome = never.has(outpoint) ? undefined : spent.get(outpoint);
+  return totals.available.flatMap(utxo => {
+    const outcome = spent.get(outpointOf(utxo));
     return outcome ? [{ utxo, outcome }] : [];
   });
 }
