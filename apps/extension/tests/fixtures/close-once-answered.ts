@@ -23,15 +23,18 @@ export function followRequests(context: BrowserContext) {
       requests.changedAt = Date.now();
     });
     page.on('requestfailed', remove);
-    page.on('requestfinished', async request => {
+    // The answer ends a request, and not `requestfinished`: the browser finishes
+    // one with `cache-control: no-store` only once the page has read its body,
+    // which a page that needs the status alone never does.
+    page.on('response', async response => {
       // The live-net guard reads this too, and cannot once the page is closed.
       try {
-        await (await request.response())?.serverAddr();
+        await response.serverAddr();
       } catch (error) {
         // A page that closed itself meanwhile has nothing left to wait for.
         if (!page.isClosed()) throw error;
       }
-      remove(request);
+      remove(response.request());
     });
   });
 }
