@@ -25,17 +25,15 @@ import type { Cat21RpcDeps } from './cat21-rpc.service';
 import { createSpendLedger } from './spend-ledger';
 import type { Cat21Intent } from './types';
 
-vi.mock('@stacks/encryption', async importOriginal =>
-  (await import('@tests/unit/key-stretching-once')).decryptingOnce(importOriginal)
-);
 vi.mock('@scure/bip39', async importOriginal =>
   (await import('@tests/unit/key-stretching-once')).seedingOnce(importOriginal)
 );
 
-// The decryption key access runs, observed: the same function, a spy around it.
+// The decryption key access runs, stretched once per input, a spy around it.
 vi.mock('@stacks/encryption', async importOriginal => {
-  const actual = await importOriginal<typeof import('@stacks/encryption')>();
-  return { ...actual, decryptMnemonic: vi.fn(actual.decryptMnemonic) };
+  const { decryptingOnce } = await import('@tests/unit/key-stretching-once');
+  const once = await decryptingOnce(importOriginal);
+  return { ...once, decryptMnemonic: vi.fn(once.decryptMnemonic) };
 });
 
 afterEach(() => {
@@ -138,7 +136,7 @@ async function harness(
         policy: id => (id === expected.accountId ? readPolicy() : Promise.resolve(undefined)),
         checkedPolicy,
         coinAddresses,
-        spentAmong: () => Promise.resolve(new Set()),
+        spentAmong: () => Promise.resolve(new Map()),
         now: () => Date.parse('2026-12-12T12:00:00Z'),
       }),
     spentToday: id => ledger.spentToday(id),
