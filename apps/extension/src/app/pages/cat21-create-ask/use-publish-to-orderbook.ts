@@ -50,6 +50,7 @@ export function usePublishToOrderbook(): UsePublishToOrderbookResult {
     const publishAsk = askPublisher({
       ord: getCat21OrdApiClient(),
       signBip322,
+      confirmPost: () => Promise.resolve(),
       onStep: step => setState({ step }),
     });
 

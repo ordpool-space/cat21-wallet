@@ -156,10 +156,19 @@ async function harness(
       },
     }),
     broadcaster: () => broadcast,
-    bidPoster: () => postBid,
-    askPublisher: signBip322 => {
+    // Each post asks the call's check first, as the real one does before every POST.
+    bidPoster:
+      ({ confirmPost }) =>
+      async bid => {
+        await confirmPost(bid);
+        await postBid(bid);
+      },
+    askPublisher: ({ signBip322, confirmPost }) => {
       sessionSigners.push(signBip322);
-      return publishAsk;
+      return async ask => {
+        await confirmPost({ ...ask, network: 'mainnet' });
+        await publishAsk(ask);
+      };
     },
   };
   /** Switches agent mode off in the stored policy, as the settings screen would. */

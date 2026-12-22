@@ -433,7 +433,7 @@ async function agentCall(
             settle: async (attempt, outcome) => void (await coins.settle(attempt, outcome)),
           }
         ),
-      bidPoster: signBip322 => postBidWithSession({ signBip322, storage: sessionStorage() }),
+      bidPoster: session => postBidWithSession({ ...session, storage: sessionStorage() }),
       askPublisher: () => () => Promise.resolve(),
     }
   );

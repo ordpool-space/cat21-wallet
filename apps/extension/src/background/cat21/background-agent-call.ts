@@ -51,6 +51,7 @@ import type { AgentCallCoins } from './agent-coins';
 import { evaluateCat21Caps } from './agent-policy-deps';
 import { type AccountPublic, type ExpectedAccount, SignerError } from './background-signer';
 import { validateBidPsbtWithSdk } from './builders/validate-bid-psbt';
+import type { postBidWithSession, publishAskWithSession } from './cat21-deps-io';
 import { type Cat21RpcDeps, Cat21RpcService } from './cat21-rpc.service';
 import { type LimitBookings, namingWhatStaysBooked } from './daily-limit-booking';
 import { storedAgentAccount } from './decode-agent-policy';
@@ -76,6 +77,12 @@ interface AgentCallSigner {
 interface AgentFunding extends CatFunding {
   held: HeldCoins | null;
 }
+
+/** What the call itself brings to a post: it signs the session and confirms each POST. */
+type PostSession<F extends (session: never) => unknown> = Pick<
+  Parameters<F>[0],
+  'signBip322' | 'confirmPost'
+>;
 
 export interface AgentCallWires {
   /** Whether `chrome.storage.session` holds the session key; its value is not read. */
@@ -123,10 +130,10 @@ export interface AgentCallWires {
   feeRates(): Promise<{ standard: { rate: number } }>;
   /** The broadcast to the network's bitcoin API, the call's coins held in `coins` first. */
   broadcaster(network: NetworkConfiguration, coins: AgentCallCoins): Cat21RpcDeps['broadcast'];
-  /** The bid post, its session signed by `signBip322`. */
-  bidPoster(signBip322: (message: string) => Promise<string>): Cat21RpcDeps['postBid'];
-  /** The ask publish, its orderbook session signed with the given BIP-322 signer. */
-  askPublisher(signBip322: (message: string) => Promise<string>): Cat21RpcDeps['publishAsk'];
+  /** The bid post, with the session signer and the check before every POST (`postBidWithSession`). */
+  bidPoster(session: PostSession<typeof postBidWithSession>): Cat21RpcDeps['postBid'];
+  /** The ask publish, with the same two (`publishAskWithSession`). */
+  askPublisher(session: PostSession<typeof publishAskWithSession>): Cat21RpcDeps['publishAsk'];
 }
 
 /** The mutating NMH request types and the action each declares. */
@@ -214,8 +221,9 @@ export async function runAutonomousCat21Call(
   if (cat && 'found' in cat) catCoin = catCoinAddress(cat.found);
   const [fingerprint] = expected.accountId.split(':');
 
-  const postBid = wires.bidPoster(message => signer.signOrderbookSessionMessage(message));
-  const publishAsk = wires.askPublisher(message => signer.signOrderbookSessionMessage(message));
+  function signBip322(message: string) {
+    return signer.signOrderbookSessionMessage(message);
+  }
   const contentPorts = wires.contentPorts(account.network);
   const deps: Cat21RpcDeps = {
     getAccountContext: () => ({
@@ -280,16 +288,15 @@ export async function runAutonomousCat21Call(
     // switched off or the policy changed after the signature posts nothing
     // (the booking stays), and neither does a bid whose coin was spent since:
     // the sale it offers would replace that transaction.
-    postBid: async bid => {
-      await signer.confirmPolicy();
-      await signer.confirmUnspent(base64.decode(bid.psbtBase64));
-      await postBid(bid);
-    },
+    postBid: wires.bidPoster({
+      signBip322,
+      confirmPost: async bid => {
+        await signer.confirmPolicy();
+        await signer.confirmUnspent(base64.decode(bid.psbtBase64));
+      },
+    }),
     // An ask leaves only while the policy still holds, like a bid.
-    publishAsk: async ask => {
-      await signer.confirmPolicy();
-      await publishAsk(ask);
-    },
+    publishAsk: wires.askPublisher({ signBip322, confirmPost: () => signer.confirmPolicy() }),
     broadcast: wires.broadcaster(stored.networkConfiguration, coins),
     bookings: signer.bookings,
   };

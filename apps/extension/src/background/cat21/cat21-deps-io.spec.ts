@@ -4,15 +4,19 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { OrdCat21, OrdOutput } from '@leather.io/services';
 
-import { publishCat21Ask } from '@app/common/cat21-orderbook/cat21-orderbook-client';
+import {
+  postBidToCat21Orderbook,
+  publishCat21Ask,
+} from '@app/common/cat21-orderbook/cat21-orderbook-client';
 import { Cat21AskPublishError } from '@app/common/cat21-orderbook/cat21-orderbook.types';
 import { ordAnswers } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 
-import { askPublisher, ordContentPorts, orderbookReads } from './cat21-deps-io';
+import { askPublisher, ordContentPorts, orderbookReads, postBidWithSession } from './cat21-deps-io';
 
 vi.mock('@app/common/cat21-orderbook/cat21-orderbook-client', async importOriginal => ({
   ...(await importOriginal<typeof import('@app/common/cat21-orderbook/cat21-orderbook-client')>()),
   publishCat21Ask: vi.fn(),
+  postBidToCat21Orderbook: vi.fn(),
 }));
 
 afterEach(() => {
@@ -26,6 +30,20 @@ function answer(body: string, status = 200) {
   );
   vi.stubGlobal('fetch', fetchFn);
   return fetchFn;
+}
+
+function memoryStorage() {
+  const items = new Map<string, string>();
+  return {
+    getItem: (key: string) => items.get(key) ?? null,
+    setItem: (key: string, value: string) => void items.set(key, value),
+    removeItem: (key: string) => void items.delete(key),
+  };
+}
+
+/** The check of a caller with nothing to refuse. */
+function allowed() {
+  return Promise.resolve();
 }
 
 describe('orderbookReads: the orderbook public reads', () => {
@@ -99,15 +117,6 @@ describe('askPublisher: the one ask pipeline of the sell form and the agent', ()
   const ORDINALS = 'bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr';
   const PAYMENT = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
 
-  function memoryStorage() {
-    const items = new Map<string, string>();
-    return {
-      getItem: (key: string) => items.get(key) ?? null,
-      setItem: (key: string, value: string) => void items.set(key, value),
-      removeItem: (key: string) => void items.delete(key),
-    };
-  }
-
   /** cat21-ord's cat record for the key `id`, in its wire format. */
   function ordCat(id: string, number: number): OrdCat21 {
     return {
@@ -166,6 +175,7 @@ describe('askPublisher: the one ask pipeline of the sell form and the agent', ()
       },
       storage: memoryStorage(),
       onStep: step => steps.push(step),
+      confirmPost: allowed,
     });
     expect(await publish(ask)).toEqual({ catNumber: 7 });
     const [call] = vi.mocked(publishCat21Ask).mock.calls;
@@ -189,7 +199,12 @@ describe('askPublisher: the one ask pipeline of the sell form and the agent', ()
       .mockResolvedValueOnce({ ok: false, error: { code: 'session-rejected' } })
       .mockResolvedValueOnce({ ok: true, value: undefined });
     const signBip322 = vi.fn(() => Promise.resolve('sig'));
-    const publish = askPublisher({ ord: ord(), signBip322, storage: memoryStorage() });
+    const publish = askPublisher({
+      ord: ord(),
+      signBip322,
+      storage: memoryStorage(),
+      confirmPost: allowed,
+    });
     expect(await publish(ask)).toEqual({ catNumber: 7 });
     expect(publishCat21Ask).toHaveBeenCalledTimes(2);
     expect(signBip322).toHaveBeenCalledTimes(2);
@@ -204,6 +219,7 @@ describe('askPublisher: the one ask pipeline of the sell form and the agent', ()
       ord: ord(),
       signBip322: () => Promise.resolve('sig'),
       storage: memoryStorage(),
+      confirmPost: allowed,
     });
     await expect(publish(ask)).rejects.toThrow(Cat21AskPublishError);
     expect(publishCat21Ask).toHaveBeenCalledTimes(2);
@@ -218,6 +234,7 @@ describe('askPublisher: the one ask pipeline of the sell form and the agent', ()
       ord: ord(),
       signBip322: () => Promise.resolve('sig'),
       storage: memoryStorage(),
+      confirmPost: allowed,
     });
     const failure = await publish(ask).catch((err: unknown) => err);
     expect(failure).toBeInstanceOf(Cat21AskPublishError);
@@ -235,10 +252,131 @@ describe('askPublisher: the one ask pipeline of the sell form and the agent', ()
       ord: ord(),
       signBip322: () => Promise.resolve('sig'),
       storage: memoryStorage(),
+      confirmPost: allowed,
     });
     await expect(publish(ask)).rejects.toThrow(
       'network-error: http-502. It is not certain that your ask reached the orderbook. Try again in 10 minutes.'
     );
+  });
+});
+
+describe('every POST of an ask or a bid is confirmed right before it leaves', () => {
+  const ORDINALS = 'bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr';
+  const PAYMENT = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
+  const CAT_ID = parseCatId('cc'.repeat(32));
+  const bid = {
+    network: 'regtest' as const,
+    catTxid: 'ee'.repeat(32),
+    catVout: 1,
+    cats: [7],
+    headlineCatNumber: 7,
+    bidSats: 30_000,
+    buyerOrdinalsAddress: ORDINALS,
+    buyerPaymentAddress: PAYMENT,
+    sellerPaymentAddress: PAYMENT,
+    psbtBase64: 'cHNidP8=',
+  };
+  const ask = {
+    network: 'regtest' as const,
+    catId: CAT_ID,
+    sellerUtxo: { txid: 'ee'.repeat(32), vout: 1 },
+    priceSats: 50_000,
+    paymentAddress: PAYMENT,
+    ordinalsAddress: ORDINALS,
+  };
+  const cat: OrdCat21 = {
+    id: cat21OrdKeyOfCat(CAT_ID),
+    number: 7,
+    satpoint: `${'ee'.repeat(32)}:1:0`,
+    content_type: null,
+    height: 824_205,
+    fee: 40_834,
+    weight: 705,
+    block_hash: null,
+    timestamp: 1_704_315_886,
+  };
+  const ord = {
+    fetchCat21: () => Promise.resolve(cat),
+    fetchOutput: (): Promise<OrdOutput> =>
+      Promise.resolve({ value: 546, indexed: true, cats: [cat.id] }),
+  };
+
+  /** Each post with its events in order; the orderbook rejects the first session. */
+  const posts = [
+    {
+      name: 'an ask',
+      run(events: string[], confirmPost: () => Promise<void>) {
+        vi.mocked(publishCat21Ask).mockImplementation(() => {
+          events.push('POST');
+          return Promise.resolve(
+            events.filter(e => e === 'POST').length === 1
+              ? { ok: false, error: { code: 'session-rejected' } }
+              : { ok: true, value: undefined }
+          );
+        });
+        const confirm = vi.fn(confirmPost);
+        const publish = askPublisher({
+          ord,
+          storage: memoryStorage(),
+          signBip322: () => {
+            events.push('sign');
+            return Promise.resolve('sig');
+          },
+          confirmPost: confirm,
+        });
+        return { sent: publish(ask), confirm, posted: ask };
+      },
+    },
+    {
+      name: 'a bid',
+      run(events: string[], confirmPost: () => Promise<void>) {
+        vi.mocked(postBidToCat21Orderbook).mockImplementation(() => {
+          events.push('POST');
+          return Promise.resolve(
+            events.filter(e => e === 'POST').length === 1
+              ? { ok: false, error: { code: 'session-rejected' } }
+              : { ok: true, value: undefined }
+          );
+        });
+        const confirm = vi.fn(confirmPost);
+        const post = postBidWithSession({
+          storage: memoryStorage(),
+          signBip322: () => {
+            events.push('sign');
+            return Promise.resolve('sig');
+          },
+          confirmPost: confirm,
+        });
+        return { sent: post(bid), confirm, posted: bid };
+      },
+    },
+  ];
+
+  it.each(posts)('$name: the retry after a 401 is confirmed anew', async ({ run }) => {
+    const events: string[] = [];
+    const { sent, confirm, posted } = run(events, () => {
+      events.push('confirm');
+      return Promise.resolve();
+    });
+    await sent;
+    expect(events).toEqual(['sign', 'confirm', 'POST', 'sign', 'confirm', 'POST']);
+    expect(confirm.mock.calls).toEqual([[posted], [posted]]);
+  });
+
+  it.each(posts)('$name: refused at the first check, no POST leaves', async ({ run }) => {
+    const events: string[] = [];
+    const { sent } = run(events, () => Promise.reject(new Error('policy-changed')));
+    await expect(sent).rejects.toThrow('policy-changed');
+    expect(events).toEqual(['sign']);
+  });
+
+  it.each(posts)('$name: refused after a 401, no second POST leaves', async ({ run }) => {
+    const events: string[] = [];
+    const { sent } = run(events, () =>
+      events.includes('POST') ? Promise.reject(new Error('policy-changed')) : Promise.resolve()
+    );
+    await expect(sent).rejects.toThrow('policy-changed');
+    expect(events).toEqual(['sign', 'POST', 'sign']);
   });
 });
 

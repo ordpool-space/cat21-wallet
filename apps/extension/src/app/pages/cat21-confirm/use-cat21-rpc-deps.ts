@@ -420,12 +420,17 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
       // Session-authenticated bid POST to the Orderbook (`postBidWithSession`),
       // shared with the background's agent calls. The session is signed with
       // the latest signer off the ref when the post actually runs.
-      postBid: postBidWithSession({ signBip322: message => signBip322Ref.current(message) }),
+      // A person decides over their own coins, so nothing holds their bid back.
+      postBid: postBidWithSession({
+        signBip322: message => signBip322Ref.current(message),
+        confirmPost: () => Promise.resolve(),
+      }),
       // An ask an agent asks for in manual mode is published here, after
       // the person confirms it, through the same pipeline as the sell form.
       publishAsk: publishAskWithSession({
         ord: getCat21OrdApiClient(),
         signBip322: message => signBip322Ref.current(message),
+        confirmPost: () => Promise.resolve(),
       }),
     };
     // tanstack-query returns a fresh result object on every render even

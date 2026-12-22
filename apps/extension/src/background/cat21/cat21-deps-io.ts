@@ -67,6 +67,58 @@ export function ordContentPorts(
 
 type SessionStorage = Parameters<typeof clearCat21Session>[1];
 
+/** What a post to the orderbook needs beside its request; `T` is what is posted. */
+interface OrderbookSession<T> {
+  /** Signs the session message with the ordinals key. */
+  signBip322(message: string): Promise<string>;
+  /** Caches the token per address: the popup's localStorage, or the service worker's memory. */
+  storage?: SessionStorage;
+  /** The caller's own check, asked right before every POST; a rejection posts nothing. */
+  confirmPost(posted: T): Promise<void>;
+}
+
+type PostResult = Awaited<
+  ReturnType<typeof publishCat21Ask> | ReturnType<typeof postBidToCat21Orderbook>
+>;
+
+/**
+ * One post under a session for `address`, the only place an ask or a bid leaves
+ * from. A cached token the orderbook rejects (expired, rotated) is cleared, a
+ * fresh one signed, and the POST made once more. Signing and the first POST take
+ * time, so `confirmPost` is asked before each POST, never once for both.
+ */
+async function postUnderSession<T, R extends PostResult>(
+  session: OrderbookSession<T>,
+  {
+    posted,
+    address,
+    post,
+    onStep,
+  }: {
+    posted: T;
+    address: string;
+    post(headers: Awaited<ReturnType<typeof getOrCreateCat21Session>>): Promise<R>;
+    onStep?(step: 'signing-session' | 'posting'): void;
+  }
+): Promise<R> {
+  const { storage } = session;
+  async function attempt() {
+    onStep?.('signing-session');
+    const headers = await getOrCreateCat21Session({
+      address,
+      signBip322: message => session.signBip322(message),
+      storage,
+    });
+    onStep?.('posting');
+    await session.confirmPost(posted);
+    return post(headers);
+  }
+  const first = await attempt();
+  if (first.ok || first.error.code !== 'session-rejected') return first;
+  clearCat21Session(address, storage);
+  return attempt();
+}
+
 /**
  * The session-authenticated bid POST to the orderbook. The SIGHASH_ALL sigs
  * commit the funds (the backend verifies them cryptographically), and a
@@ -76,15 +128,10 @@ type SessionStorage = Parameters<typeof clearCat21Session>[1];
  * (mainnet⇒mainnet, regtest⇒regtest, any other⇒testnet3), so a regtest bid
  * matches a BACKEND_NETWORK=regtest backend. Throws on rejection so the
  * service's try/catch maps it to a typed 'broadcast-failed' denial.
- *
- * `signBip322` signs the session message with the ordinals key; `storage`
- * caches the token per address (the popup's localStorage, or the service
- * worker's memory).
  */
-export function postBidWithSession(session: {
-  signBip322(message: string): Promise<string>;
-  storage?: SessionStorage;
-}): Cat21RpcDeps['postBid'] {
+export function postBidWithSession(
+  session: OrderbookSession<Parameters<Cat21RpcDeps['postBid']>[0]>
+): Cat21RpcDeps['postBid'] {
   return async postArgs => {
     const request = {
       network: toBidNetwork(postArgs.network),
@@ -98,19 +145,11 @@ export function postBidWithSession(session: {
       sellerPaymentAddress: postArgs.sellerPaymentAddress,
       psbtBase64: postArgs.psbtBase64,
     };
-    const address = postArgs.buyerOrdinalsAddress;
-    function signBip322(message: string) {
-      return session.signBip322(message);
-    }
-    let headers = await getOrCreateCat21Session({ address, signBip322, storage: session.storage });
-    let result = await postBidToCat21Orderbook({ request, headers });
-    // A cached token the backend rejects (expired, rotated): clear it, sign
-    // a fresh one once, retry. Same recovery the ask flow uses.
-    if (!result.ok && result.error.code === 'session-rejected') {
-      clearCat21Session(address, session.storage);
-      headers = await getOrCreateCat21Session({ address, signBip322, storage: session.storage });
-      result = await postBidToCat21Orderbook({ request, headers });
-    }
+    const result = await postUnderSession(session, {
+      posted: postArgs,
+      address: postArgs.buyerOrdinalsAddress,
+      post: headers => postBidToCat21Orderbook({ request, headers }),
+    });
     if (!result.ok) {
       throw new Error(postFailureText(result.error, BID_MAYBE_POSTED));
     }
@@ -150,27 +189,21 @@ interface AskToPublish {
  *      seller's coin from cat21-ord (`resolveAskBundle`).
  *   2. `signing-session`: a session token for the ordinals address, signed
  *      with BIP-322 over the wallet's own fixed message (cached per address).
- *   3. `posting`: the POST; a session the orderbook rejects is cleared, signed
- *      afresh and the POST retried once.
+ *   3. `posting`: `confirmPost`, then the POST; a session the orderbook rejects
+ *      is cleared, signed afresh and both are done once more (`postUnderSession`).
  *
  * Resolves the headline cat number; rejects with the orderbook's error code (and
  * detail) when the ask is not published. `onStep` reports each step.
  */
-export function askPublisher(session: {
-  /** cat21-ord, for the headline number and the live bundle (`getCat21OrdApiClient()`). */
-  ord: Parameters<typeof resolveAskBundle>[0];
-  signBip322(message: string): Promise<string>;
-  storage?: SessionStorage;
-  onStep?(step: AskPublishStep): void;
-}) {
-  function step(name: AskPublishStep) {
-    session.onStep?.(name);
+export function askPublisher(
+  session: OrderbookSession<AskToPublish> & {
+    /** cat21-ord, for the headline number and the live bundle (`getCat21OrdApiClient()`). */
+    ord: Parameters<typeof resolveAskBundle>[0];
+    onStep?(step: AskPublishStep): void;
   }
-  function signBip322(message: string) {
-    return session.signBip322(message);
-  }
+) {
   return async function publishAsk(ask: AskToPublish): Promise<{ catNumber: number }> {
-    step('resolving');
+    session.onStep?.('resolving');
     const { headlineNumber, bundleCatNumbers } = await resolveAskBundle(session.ord, {
       catId: parseCatId(ask.catId),
       sellerUtxo: ask.sellerUtxo,
@@ -185,18 +218,12 @@ export function askPublisher(session: {
       catVout: ask.sellerUtxo.vout,
       network: ask.network,
     });
-    const address = request.ordinalsAddress;
-    step('signing-session');
-    let headers = await getOrCreateCat21Session({ address, signBip322, storage: session.storage });
-    step('posting');
-    let result = await publishCat21Ask({ request, headers });
-    if (!result.ok && result.error.code === 'session-rejected') {
-      clearCat21Session(address, session.storage);
-      step('signing-session');
-      headers = await getOrCreateCat21Session({ address, signBip322, storage: session.storage });
-      step('posting');
-      result = await publishCat21Ask({ request, headers });
-    }
+    const result = await postUnderSession(session, {
+      posted: ask,
+      address: request.ordinalsAddress,
+      post: headers => publishCat21Ask({ request, headers }),
+      onStep: step => session.onStep?.(step),
+    });
     if (!result.ok) {
       throw new Cat21AskPublishError(result.error);
     }
@@ -208,11 +235,9 @@ export function askPublisher(session: {
  * The service's `publishAsk` port over `askPublisher`: the coarse
  * network label of the account context becomes the ask's network tag.
  */
-export function publishAskWithSession(session: {
-  ord: Parameters<typeof resolveAskBundle>[0];
-  signBip322(message: string): Promise<string>;
-  storage?: SessionStorage;
-}): Cat21RpcDeps['publishAsk'] {
+export function publishAskWithSession(
+  session: Omit<Parameters<typeof askPublisher>[0], 'onStep'>
+): Cat21RpcDeps['publishAsk'] {
   const publish = askPublisher(session);
   return async args => {
     await publish({ ...args, network: toBidNetwork(args.network) });

@@ -294,11 +294,11 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
           settle: async (attempt, outcome) => void (await agentCoins.settle(attempt, outcome)),
         }
       ),
-    bidPoster: signBip322 => postBidWithSession({ signBip322, storage: orderbookSessionStorage }),
-    askPublisher: signBip322 =>
+    bidPoster: session => postBidWithSession({ ...session, storage: orderbookSessionStorage }),
+    askPublisher: session =>
       publishAskWithSession({
+        ...session,
         ord: getCat21OrdApiClient(),
-        signBip322,
         storage: orderbookSessionStorage,
       }),
   });
