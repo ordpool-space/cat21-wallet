@@ -19,13 +19,23 @@ export function useBtcChooseFee() {
   const signTx = useSignBitcoinTx();
   const amountAsMoney = createMoney(btcToSat(txValues.amount).toNumber(), 'BTC');
 
+  /* HACK -- Cat21: what the transaction sends at a fee rate, for the
+     transaction and for the amount on the fee page. */
+  function amountAtRate(feeRate?: number) {
+    return isSendingMax ? calcMaxSpend(txValues.recipient, utxos, feeRate).amount : amountAsMoney;
+  }
+
   return {
     amountAsMoney,
+    amountAtRate,
 
     async previewTransaction({ feeRate, feeValue, time, isCustomFee }: OnChooseFeeArgs) {
+      /* HACK -- Cat21: Upstream:
       const amount = isSendingMax
         ? calcMaxSpend(txValues.recipient, utxos, feeRate).amount
         : amountAsMoney;
+      */
+      const amount = amountAtRate(feeRate);
 
       const resp = generateTx(
         {

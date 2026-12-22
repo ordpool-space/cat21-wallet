@@ -3,7 +3,6 @@ import { Dispatch, SetStateAction, useCallback, useRef } from 'react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { Form, Formik } from 'formik';
 import { Stack, styled } from 'leather-styles/jsx';
-import { BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE, isRelayableFeeRate } from 'ordpool-sdk/core';
 import * as yup from 'yup';
 
 import type { BtcFeeType } from '@leather.io/models';
@@ -15,6 +14,8 @@ import { openInNewTab } from '@app/common/utils/open-in-new-tab';
 
 import { OnChooseFeeArgs } from '../bitcoin-fees-list/bitcoin-fees-list';
 import { BitcoinCustomFeeInput } from './bitcoin-custom-fee-input';
+// HACK -- Cat21: the rule for a typed rate.
+import { customFeeRateError, customFeeRateSchema } from './custom-fee-rate';
 import { useBitcoinCustomFee } from './hooks/use-bitcoin-custom-fee';
 
 interface BitcoinCustomFeeProps {
@@ -27,7 +28,10 @@ interface BitcoinCustomFeeProps {
   onValidateBitcoinSpend(value: number): boolean;
   recipients: TransferRecipient[];
   setCustomFeeInitialValue: Dispatch<SetStateAction<string>>;
+  /* HACK -- Cat21: the network's high rate, null while it is not known. Upstream:
   maxCustomFeeRate: number;
+  */
+  highFeeRate: number | null;
 }
 
 export function BitcoinCustomFee({
@@ -39,7 +43,7 @@ export function BitcoinCustomFee({
   onValidateBitcoinSpend,
   recipients,
   setCustomFeeInitialValue,
-  maxCustomFeeRate,
+  highFeeRate,
 }: BitcoinCustomFeeProps) {
   const feeInputRef = useRef<HTMLInputElement | null>(null);
   const getCustomFeeValues = useBitcoinCustomFee({
@@ -63,18 +67,13 @@ export function BitcoinCustomFee({
     [onSetSelectedFeeType, getCustomFeeValues, onValidateBitcoinSpend, onChooseFee]
   );
 
+  /* HACK -- Cat21: the rule for a typed rate, shared with `sendTransfer`
+     (`customFeeRateSchema`). Upstream:
   const validationSchema = yup.object({
     feeRate: yup
       .number()
       .required('Fee is required')
-      /* HACK -- Cat21: fractional rates from the minimum relay fee up (SDK
-         `isRelayableFeeRate`); the fee in sats is rounded up when built. Upstream:
       .integer('Fee must be a whole number')
-      */
-      .test({
-        message: `Fee rate must be at least ${BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE} sat/vB`,
-        test: value => isRelayableFeeRate(value),
-      })
       .test({
         message: 'Fee is too high',
         test: value => {
@@ -82,6 +81,8 @@ export function BitcoinCustomFee({
         },
       }),
   });
+  */
+  const validationSchema = yup.object({ feeRate: customFeeRateSchema(highFeeRate) });
 
   return (
     <Formik
@@ -113,9 +114,23 @@ export function BitcoinCustomFee({
                   await props.setValues({ ...props.values });
                 }}
                 customFeeInitialValue={customFeeInitialValue}
+                /* HACK -- Cat21: the reason belongs to the rate it was given for. Upstream:
                 setCustomFeeInitialValue={setCustomFeeInitialValue}
+                */
+                setCustomFeeInitialValue={value => {
+                  props.setFieldError('feeRate', undefined);
+                  setCustomFeeInitialValue(value);
+                }}
                 recipients={recipients}
                 hasInsufficientBalanceError={hasInsufficientBalanceError}
+                /* HACK -- Cat21: why the typed rate is not taken: from the refused
+                   click until it is changed, and always while the network's rates
+                   are not known. It is read anew when those arrive. */
+                rateError={
+                  props.errors.feeRate != null || highFeeRate == null
+                    ? customFeeRateError(props.values.feeRate, highFeeRate)
+                    : null
+                }
               />
             </Stack>
             <Button

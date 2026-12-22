@@ -39,7 +39,10 @@ vi.mock('@app/query/bitcoin/fees/bitcoin-fee-rates.hooks', () => ({
       standard: { rate: RATES.standard },
       high: { rate: RATES.high },
     },
-    isLoading: false,
+    isError: false,
+    isFetchedAfterMount: true,
+    fetchStatus: 'idle',
+    dataUpdatedAt: Date.now(),
   }),
 }));
 vi.mock('./use-plain-send-coins', () => ({
@@ -122,7 +125,12 @@ function siteRequestFees(utxos: OwnedUtxo[], amountSats: number, feeRate: number
   const recipients = [{ address: RECIPIENT, amount: createMoney(amountSats, 'BTC') }];
   const shown: Record<string, number> = {};
   renderToStaticMarkup(
-    <BitcoinFeesLoader account={{ account: {} } as never} recipients={recipients} utxos={utxos}>
+    <BitcoinFeesLoader
+      keepsLastRates={false}
+      account={{ account: {} } as never}
+      recipients={recipients}
+      utxos={utxos}
+    >
       {({ fees, getCustomFee }) => {
         shown.low = fees.slow.txFee?.amount.toNumber() ?? 0;
         shown.standard = fees.standard.txFee?.amount.toNumber() ?? 0;

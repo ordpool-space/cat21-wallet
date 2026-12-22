@@ -2229,8 +2229,10 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
       return read(join(EXTENSION_ROOT, path)).replace(/\/\*[\s\S]*?\*\//g, '');
     }
     const customFee = code('src/app/components/bitcoin-custom-fee/bitcoin-custom-fee.tsx');
-    expect(customFee).not.toMatch(/\.integer\(/);
-    expect(customFee).toMatch(/test: value => isRelayableFeeRate\(value\)/);
+    const customFeeRate = code('src/app/components/bitcoin-custom-fee/custom-fee-rate.ts');
+    expect(customFee + customFeeRate).not.toMatch(/\.integer\(/);
+    expect(customFee).toMatch(/customFeeRateSchema\(/);
+    expect(customFeeRate).toMatch(/test: value => isRelayableFeeRate\(value\)/);
     const rbf = code(
       'src/app/features/dialogs/transaction-action-dialog/hooks/use-btc-increase-fee.ts'
     );

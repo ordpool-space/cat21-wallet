@@ -6,7 +6,8 @@ import {
 } from '@leather.io/bitcoin';
 import type { BitcoinTransactionFeeQuote, OwnedUtxo } from '@leather.io/models';
 
-import { useBitcoinFeeRates } from '@app/query/bitcoin/fees/bitcoin-fee-rates.hooks';
+import type { BitcoinFeeRatesData } from '@app/query/bitcoin/fees/bitcoin-fee-rates.hooks';
+import { useCurrentFeeRates } from '@app/query/bitcoin/fees/current-fee-rates';
 
 type FeeOption = 'low' | 'standard' | 'high';
 
@@ -80,28 +81,49 @@ function quoteOf(result: FeeQuoteResult): BitcoinTransactionFeeQuote | null {
   return result.state === 'covered' ? result.quote : null;
 }
 
+interface PricedOptions {
+  quotes: PlainSendFeeQuotes | null;
+  error: string | null;
+}
+
+/** Every option priced at `rates`, or why the send cannot be priced at all. */
+function priceOptions(rates: BitcoinFeeRatesData | undefined, args: FeeQuoteArgs): PricedOptions {
+  if (!rates) return { quotes: null, error: null };
+  const low = feeQuoteOverCoins(rates.low.rate, args);
+  const standard = feeQuoteOverCoins(rates.standard.rate, args);
+  const high = feeQuoteOverCoins(rates.high.rate, args);
+  for (const result of [low, standard, high]) {
+    if (result.state === 'invalid') return { quotes: null, error: result.reason };
+  }
+  return {
+    quotes: { low: quoteOf(low), standard: quoteOf(standard), high: quoteOf(high) },
+    error: null,
+  };
+}
+
+interface PlainSendFeeQuotesRead extends PricedOptions {
+  isLoading: boolean;
+  /** The options at the last loaded rates, of any age: a request that is already open keeps them. */
+  lastQuotes: PlainSendFeeQuotes | null;
+  /** The network's high rate, which bounds a typed one; null while no current rates are loaded. */
+  highRate: number | null;
+  /** Asking for the rates failed and there are no current ones. */
+  areRatesUnknown: boolean;
+}
+
 /**
  * The fee options of a plain send, priced over its spendable coins at the
  * network's low, standard and high rates. `error` says why the send cannot be
  * priced at all (then `quotes` is null).
  */
-export function usePlainSendFeeQuotes(args: FeeQuoteArgs): {
-  quotes: PlainSendFeeQuotes | null;
-  error: string | null;
-  isLoading: boolean;
-} {
-  const { data: rates, isLoading } = useBitcoinFeeRates({ enabled: args.enabled });
-  if (!rates) return { quotes: null, error: null, isLoading };
-  const low = feeQuoteOverCoins(rates.low.rate, args);
-  const standard = feeQuoteOverCoins(rates.standard.rate, args);
-  const high = feeQuoteOverCoins(rates.high.rate, args);
-  for (const result of [low, standard, high]) {
-    if (result.state === 'invalid') return { quotes: null, error: result.reason, isLoading };
-  }
+export function usePlainSendFeeQuotes(args: FeeQuoteArgs): PlainSendFeeQuotesRead {
+  const { rates, lastRates, isLoading, isUnknown } = useCurrentFeeRates({ enabled: args.enabled });
   return {
-    quotes: { low: quoteOf(low), standard: quoteOf(standard), high: quoteOf(high) },
-    error: null,
+    ...priceOptions(rates, args),
     isLoading,
+    lastQuotes: priceOptions(lastRates, args).quotes,
+    highRate: rates?.high.rate ?? null,
+    areRatesUnknown: isUnknown,
   };
 }
 

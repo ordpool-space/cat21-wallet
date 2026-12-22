@@ -41,7 +41,9 @@ export function BtcChooseFee() {
   */
   const { isSendingMax, txValues, utxos } = useBtcChooseFeeState();
   const { selectedFeeType, setSelectedFeeType } = useSendBitcoinAssetContextState();
-  const { amountAsMoney, previewTransaction } = useBtcChooseFee();
+  // HACK -- Cat21: with the amount at a fee rate, for "send max". Upstream:
+  // const { amountAsMoney, previewTransaction } = useBtcChooseFee();
+  const { amountAsMoney, amountAtRate, previewTransaction } = useBtcChooseFee();
   const account = useAccountRequest();
 
   /* HACK -- Cat21: with why the send cannot be priced, shown above the fees. Upstream:
@@ -51,6 +53,8 @@ export function BtcChooseFee() {
     feesList,
     isLoading,
     error: pricingError,
+    highRate,
+    areRatesUnknown,
   } = useBitcoinFeesList({
     account,
     amount: amountAsMoney,
@@ -83,9 +87,19 @@ export function BtcChooseFee() {
           {pricingError ? <FormError text={pricingError} /> : null}
           <BitcoinChooseFee
             amount={amountAsMoney}
+            // HACK -- Cat21: the amount follows the chosen rate of a "send max".
+            amountAtRate={feeRate => amountAtRate(feeRate ?? undefined)}
+            selectedFeeRate={
+              feesList.find(({ label }) => label === selectedFeeType)?.feeRate ?? null
+            }
+            /* HACK -- Cat21: without the network's rates the options say so. Upstream:
             defaultToCustomFee={!feesList.length}
+            */
+            defaultToCustomFee={!feesList.length && !areRatesUnknown}
             feesList={
               <BitcoinFeesList
+                // HACK -- Cat21: no option without the network's rates.
+                areRatesUnknown={areRatesUnknown}
                 feesList={feesList}
                 isLoading={isLoading}
                 onChooseFee={previewTransaction}
@@ -102,7 +116,11 @@ export function BtcChooseFee() {
             recipients={recipients}
             recommendedFeeRate={recommendedFeeRate}
             showError={showInsufficientBalanceError}
+            /* HACK -- Cat21: the network's high rate, also when the coins do not
+               cover the high option. Upstream:
             maxRecommendedFeeRate={feesList[0]?.feeRate}
+            */
+            highFeeRate={highRate}
           />
           <Outlet />
         </Page>

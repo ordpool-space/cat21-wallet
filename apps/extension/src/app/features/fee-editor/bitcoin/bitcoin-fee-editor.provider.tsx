@@ -12,6 +12,8 @@ interface BitcoinFeeEditorProviderProps extends HasChildren {
   account: AccountRequest;
   availableBalance: Money;
   isSendingMax?: boolean;
+  // HACK -- Cat21: see `BitcoinFeesLoader`.
+  keepsLastRates: boolean;
   /* HACK -- Cat21: null when no price is known. Upstream:
   marketData: MarketData;
   */
@@ -25,6 +27,7 @@ export function BitcoinFeeEditorProvider({
   availableBalance,
   children,
   isSendingMax,
+  keepsLastRates,
   marketData,
   onGoBack,
   recipients,
@@ -34,10 +37,11 @@ export function BitcoinFeeEditorProvider({
     <BitcoinFeesLoader
       account={account}
       isSendingMax={isSendingMax}
+      keepsLastRates={keepsLastRates}
       recipients={recipients}
       utxos={utxos}
     >
-      {({ fees, isLoading, getCustomFee }) => {
+      {({ fees, isLoading, getCustomFee, areFeesCurrent }) => {
         return (
           <FeeEditorProvider
             availableBalance={availableBalance}
@@ -46,6 +50,8 @@ export function BitcoinFeeEditorProvider({
             getCustomFee={getCustomFee}
             isLoadingFees={isLoading}
             isSponsored={false}
+            // HACK -- Cat21: see `BitcoinFeesLoader`.
+            areFeesCurrent={areFeesCurrent}
             marketData={marketData}
             onGoBack={onGoBack}
           >

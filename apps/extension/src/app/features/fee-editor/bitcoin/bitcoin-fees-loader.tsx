@@ -21,12 +21,17 @@ interface BitcoinFees {
   fees: Fees;
   isLoading: boolean;
   getCustomFee(rate: number): Fee;
+  // HACK -- Cat21: false while the fees come from rates that are too old.
+  areFeesCurrent: boolean;
 }
 
 interface BitcoinFeesLoaderProps {
   account: AccountRequest;
-  children({ fees, isLoading, getCustomFee }: BitcoinFees): React.ReactNode;
+  children({ fees, isLoading, getCustomFee, areFeesCurrent }: BitcoinFees): React.ReactNode;
   isSendingMax?: boolean;
+  /* HACK -- Cat21: an open request keeps the fees it shows when the rates
+     behind them become too old; a request that opens waits for current ones. */
+  keepsLastRates: boolean;
   recipients: TransferRecipient[];
   utxos: OwnedUtxo[];
 }
@@ -39,6 +44,7 @@ export function BitcoinFeesLoader({
 export function BitcoinFeesLoader({
   children,
   isSendingMax,
+  keepsLastRates,
   recipients,
   utxos,
 }: BitcoinFeesLoaderProps) {
@@ -56,7 +62,7 @@ export function BitcoinFeesLoader({
   });
   const fees = useBitcoinFees({ feeRates });
   */
-  const { quotes, isLoading } = usePlainSendFeeQuotes({
+  const { quotes, lastQuotes, isLoading, highRate } = usePlainSendFeeQuotes({
     recipients,
     utxos,
     isSendingMax: isSendingMax ?? false,
@@ -64,7 +70,8 @@ export function BitcoinFeesLoader({
        rates are wanted. */
     enabled: true,
   });
-  const coveredQuotes = quotes != null && coversEveryOption(quotes) ? quotes : null;
+  const offered = keepsLastRates ? lastQuotes : quotes;
+  const coveredQuotes = offered != null && coversEveryOption(offered) ? offered : null;
   const fees = useBitcoinFees({
     feeRates: coveredQuotes ? { chain: 'bitcoin', options: coveredQuotes } : undefined,
   });
@@ -93,8 +100,8 @@ export function BitcoinFeesLoader({
     throw error;
   }
   */
-  if (quotes != null && coveredQuotes == null) throw new BitcoinError('InsufficientFunds');
+  if (offered != null && coveredQuotes == null) throw new BitcoinError('InsufficientFunds');
 
   if (!fees) return null;
-  return children({ fees, isLoading, getCustomFee });
+  return children({ fees, isLoading, getCustomFee, areFeesCurrent: highRate != null });
 }

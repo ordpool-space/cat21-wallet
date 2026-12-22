@@ -14,7 +14,10 @@ import { useCurrentBtcBalanceWithFallback } from '@app/query/bitcoin/balance/btc
 */
 import { BtcBalanceNotKnown } from '@app/components/balance/btc-balance-not-known';
 import { BitcoinCustomFee } from '@app/components/bitcoin-custom-fee/bitcoin-custom-fee';
+/* HACK -- Cat21: the bound for a typed rate comes from its rule. Upstream:
 import { MAX_FEE_RATE_MULTIPLIER } from '@app/components/bitcoin-custom-fee/hooks/use-bitcoin-custom-fee';
+*/
+import { usableFeeRate } from '@app/components/bitcoin-custom-fee/custom-fee-rate';
 import { OnChooseFeeArgs } from '@app/components/bitcoin-fees-list/bitcoin-fees-list';
 /* HACK -- Cat21: the available line is `PlainSendAvailableBalance`. Upstream:
 import { AvailableBalance, Card } from '@app/components/layout';
@@ -35,11 +38,19 @@ import { useIsPrivateMode } from '@app/store/settings/settings.selectors';
 
 import { ChooseFeeAmount } from './components/choose-fee-amount';
 import { ChooseFeeSubtitle } from './components/choose-fee-subtitle';
+/* HACK -- Cat21: with the tab names. Upstream:
 import { ChooseFeeTabs } from './components/choose-fee-tabs';
+*/
+import { ChooseFeeTabs, CustomFeeTabs } from './components/choose-fee-tabs';
 import { InsufficientBalanceError } from './components/insufficient-balance-error';
 
 interface BitcoinChooseFeeProps extends FlexProps {
   amount: Money;
+  /* HACK -- Cat21: the amount the transaction sends at a fee rate; null is the
+     standard rate. */
+  amountAtRate(feeRate: number | null): Money;
+  // HACK -- Cat21: the rate of the highlighted option, null when none is.
+  selectedFeeRate: number | null;
   defaultToCustomFee: boolean;
   feesList: React.JSX.Element;
   isLoading: boolean;
@@ -50,10 +61,15 @@ interface BitcoinChooseFeeProps extends FlexProps {
   recipients: TransferRecipient[];
   recommendedFeeRate: string;
   showError: boolean;
+  /* HACK -- Cat21: the network's high rate, null while it is not known. Upstream:
   maxRecommendedFeeRate?: number;
+  */
+  highFeeRate: number | null;
 }
 export function BitcoinChooseFee({
   amount,
+  amountAtRate,
+  selectedFeeRate,
   defaultToCustomFee,
   feesList,
   isLoading,
@@ -64,7 +80,7 @@ export function BitcoinChooseFee({
   recipients,
   recommendedFeeRate,
   showError,
-  maxRecommendedFeeRate = 0,
+  highFeeRate,
   ...rest
 }: BitcoinChooseFeeProps) {
   /* HACK -- Cat21: Upstream:
@@ -75,8 +91,23 @@ export function BitcoinChooseFee({
   const { coinState } = useCurrentUtxos();
   // HACK -- Cat21: the coins the fee is priced over; see the gate below.
   const sendCoins = usePlainSendCoins();
+  /* HACK -- Cat21: `hasAmount` reads the shown amount, below. Upstream:
   const hasAmount = amount.amount.isGreaterThan(0);
+  */
   const [customFeeInitialValue, setCustomFeeInitialValue] = useState(recommendedFeeRate);
+  /* HACK -- Cat21: "send max" shows the amount of the transaction at the
+     chosen rate: the typed one on the custom tab, else the highlighted
+     option's. A typed rate that is not usable is no choice. */
+  const [openTab, setOpenTab] = useState<string | null>(null);
+  const isCustomTab = openTab == null ? defaultToCustomFee : openTab === CustomFeeTabs.Custom;
+  const chosenRate = isCustomTab
+    ? usableFeeRate(customFeeInitialValue, highFeeRate)
+    : selectedFeeRate;
+  const shownAmount = isSendingMax ? amountAtRate(chosenRate) : amount;
+  const hasAmount = shownAmount.amount.isGreaterThan(0);
+  // Without the network's rates no amount is known, which is no shortfall.
+  const isAmountUnknown = isSendingMax && highFeeRate == null;
+  const isNotCovered = showError || (isSendingMax && !hasAmount);
   const isPrivate = useIsPrivateMode();
 
   if (isLoading) {
@@ -119,16 +150,32 @@ export function BitcoinChooseFee({
       {...rest}
     >
       <Stack alignItems="center" width="100%">
+        {/* HACK -- Cat21: Upstream:
         {hasAmount && <ChooseFeeAmount amount={amount} showError={showError} />}
+        */}
+        {hasAmount && !isAmountUnknown && (
+          <ChooseFeeAmount amount={shownAmount} showError={showError} />
+        )}
         {/* HACK -- Cat21: why coins do not count toward this send. */}
         <PlainSendCoinsNotice coins={sendCoins} />
+        {/* HACK -- Cat21: also when nothing is left to send at the chosen rate. Upstream:
         {showError ? (
           <InsufficientBalanceError pb={hasAmount ? '0px' : '16px'} />
         ) : (
           <ChooseFeeSubtitle isSendingMax={isSendingMax} />
         )}
+        */}
+        {isNotCovered && !isAmountUnknown ? (
+          <InsufficientBalanceError pb={hasAmount ? '0px' : '16px'} />
+        ) : null}
+        {isNotCovered || isAmountUnknown ? null : (
+          <ChooseFeeSubtitle isSendingMax={isSendingMax} isRateChosen={chosenRate != null} />
+        )}
         <ChooseFeeTabs
-          defaultToCustomFee={defaultToCustomFee}
+          onTabChange={setOpenTab}
+          // HACK -- Cat21: see `openTab`. Upstream:
+          // defaultToCustomFee={defaultToCustomFee}
+          isCustomTab={isCustomTab}
           customFee={
             <BitcoinCustomFee
               amount={amount.amount.toNumber()}
@@ -140,7 +187,10 @@ export function BitcoinChooseFee({
               onValidateBitcoinSpend={onValidateBitcoinSpend}
               recipients={recipients}
               setCustomFeeInitialValue={setCustomFeeInitialValue}
+              /* HACK -- Cat21: Upstream:
               maxCustomFeeRate={maxRecommendedFeeRate * MAX_FEE_RATE_MULTIPLIER}
+              */
+              highFeeRate={highFeeRate}
             />
           }
           feesList={feesList}

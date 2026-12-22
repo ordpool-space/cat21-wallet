@@ -1,3 +1,5 @@
+// HACK -- Cat21: whether the request was open already.
+import { useState } from 'react';
 import { Outlet, useNavigate } from 'react-router';
 
 // HACK -- Cat21: the spendable coins' total as money.
@@ -11,7 +13,10 @@ import { closeWindow } from '@shared/utils';
 import { useCurrentBtcBalanceWithFallback } from '@app/query/bitcoin/balance/btc-balance.hooks';
 */
 import { BtcBalanceNotKnown } from '@app/components/balance/btc-balance-not-known';
+// HACK -- Cat21: why no fee is offered.
+import { feeRatesUnknown } from '@app/components/bitcoin-custom-fee/custom-fee-rate';
 import { BitcoinUtxosLoader } from '@app/components/loaders/bitcoin-utxos-loader';
+import { LoadingSpinner } from '@app/components/loading-spinner';
 import { BitcoinFeeEditorProvider } from '@app/features/fee-editor/bitcoin/bitcoin-fee-editor.provider';
 // HACK -- Cat21: the plain send's coins, held until they are settled and cover the send.
 import { PlainSendHeld } from '@app/features/plain-send-coins/plain-send-coins-notice';
@@ -47,12 +52,23 @@ export function RpcSendTransferContainer() {
   /* HACK -- Cat21: the coins the request may spend, and whether they cover it
      at every offered fee rate. */
   const sendCoins = usePlainSendCoins();
-  const { quotes, error: pricingError } = usePlainSendFeeQuotes({
+  const {
+    quotes,
+    lastQuotes,
+    error: pricingError,
+    areRatesUnknown,
+  } = usePlainSendFeeQuotes({
     recipients,
     utxos: sendCoins.spendable,
     isSendingMax: false,
     enabled: balance.state === 'known' && coinState.state === 'known',
   });
+
+  /* HACK -- Cat21: the request opens with current fee rates only. Once open it
+     stays when they become too old, with "Approve" off until new ones arrive. */
+  const [hasOpened, setHasOpened] = useState(false);
+  if (quotes != null && !hasOpened) setHasOpened(true);
+  const openQuotes = hasOpened ? lastQuotes : quotes;
 
   /* HACK -- Cat21: a site's send request is shown only against a known
      balance and coin set, which set the send limit and the coins it pays
@@ -67,6 +83,14 @@ export function RpcSendTransferContainer() {
      not cover it. */
   if (sendCoins.status !== 'ready')
     return <PlainSendHeld coins={sendCoins} hold={{ kind: 'coins' }} onReject={closeWindow} />;
+  if (openQuotes == null && areRatesUnknown)
+    return (
+      <PlainSendHeld
+        coins={sendCoins}
+        hold={{ kind: 'invalid', reason: feeRatesUnknown.options }}
+        onReject={closeWindow}
+      />
+    );
   if (pricingError != null)
     return (
       <PlainSendHeld
@@ -75,7 +99,7 @@ export function RpcSendTransferContainer() {
         onReject={closeWindow}
       />
     );
-  if (quotes != null && !coversEveryOption(quotes))
+  if (openQuotes != null && !coversEveryOption(openQuotes))
     return <PlainSendHeld coins={sendCoins} hold={{ kind: 'shortfall' }} onReject={closeWindow} />;
   /* HACK -- Cat21: what the request can pay from is the spendable coins'
      total, not the balance, which counts the coins it keeps out. Upstream:
@@ -86,30 +110,37 @@ export function RpcSendTransferContainer() {
 
   return (
     <BitcoinUtxosLoader>
-      {utxos => (
-        <BitcoinFeeEditorProvider
-          account={account}
-          /* HACK -- Cat21: Upstream:
+      {utxos =>
+        // HACK -- Cat21: the first fee rates are still loading.
+        !hasOpened ? (
+          <LoadingSpinner />
+        ) : (
+          <BitcoinFeeEditorProvider
+            account={account}
+            /* HACK -- Cat21: Upstream:
           availableBalance={btcBalance.availableBalance}
           */
-          availableBalance={spendableBalance}
-          isSendingMax={false}
-          marketData={btcMarketData}
-          onGoBack={() => navigate(RouteUrls.RpcSendTransfer)}
-          recipients={recipients}
-          utxos={utxos}
-        >
-          <RpcSendTransferProvider
-            value={{
-              ...sendTransferState,
-              isLoadingBalance,
-              utxos,
-            }}
+            availableBalance={spendableBalance}
+            isSendingMax={false}
+            // HACK -- Cat21: see `hasOpened`.
+            keepsLastRates={hasOpened}
+            marketData={btcMarketData}
+            onGoBack={() => navigate(RouteUrls.RpcSendTransfer)}
+            recipients={recipients}
+            utxos={utxos}
           >
-            <Outlet />
-          </RpcSendTransferProvider>
-        </BitcoinFeeEditorProvider>
-      )}
+            <RpcSendTransferProvider
+              value={{
+                ...sendTransferState,
+                isLoadingBalance,
+                utxos,
+              }}
+            >
+              <Outlet />
+            </RpcSendTransferProvider>
+          </BitcoinFeeEditorProvider>
+        )
+      }
     </BitcoinUtxosLoader>
   );
 }

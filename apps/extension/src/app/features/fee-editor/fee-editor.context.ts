@@ -22,6 +22,9 @@ interface FeeEditorContext {
   loadedFee: Fee;
   isLoadingFees: boolean;
   isSponsored: boolean;
+  /* HACK -- Cat21: false while the rates behind the fees are too old: what is
+     chosen stays on the screen, and nothing new can be chosen. */
+  areFeesCurrent: boolean;
   /* HACK -- Cat21: null when no price is known. Upstream:
   marketData: MarketData;
   */

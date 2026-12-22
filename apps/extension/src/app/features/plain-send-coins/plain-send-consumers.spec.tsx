@@ -134,7 +134,10 @@ vi.mock('@app/query/bitcoin/fees/bitcoin-fee-rates.hooks', () => ({
     mocks.feeRatesEnabled.push(options.enabled);
     return {
       data: { low: { rate: 1 }, standard: { rate: 2 }, high: { rate: 3 } },
-      isLoading: false,
+      isError: false,
+      isFetchedAfterMount: true,
+      fetchStatus: 'idle',
+      dataUpdatedAt: Date.now(),
     };
   },
 }));
@@ -296,6 +299,7 @@ describe('plain-send consumers never select a kept-out coin', () => {
           handedOn = utxos;
           return (
             <BitcoinFeesLoader
+              keepsLastRates={false}
               account={{ account: {} } as never}
               recipients={recipients}
               utxos={utxos}

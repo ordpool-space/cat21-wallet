@@ -21,6 +21,8 @@ interface FeeEditorProviderProps extends HasChildren {
   getCustomFee(rate: number): Fee;
   isLoadingFees: boolean;
   isSponsored: boolean;
+  // HACK -- Cat21: see the context.
+  areFeesCurrent: boolean;
   /* HACK -- Cat21: null when no price is known. Upstream:
   marketData: MarketData;
   */
@@ -35,6 +37,7 @@ export function FeeEditorProvider({
   getCustomFee,
   isLoadingFees,
   isSponsored,
+  areFeesCurrent,
   marketData,
   onGoBack,
 }: FeeEditorProviderProps) {
@@ -51,6 +54,7 @@ export function FeeEditorProvider({
       value={{
         isLoadingFees,
         isSponsored,
+        areFeesCurrent,
         availableBalance,
         marketData,
         fees,

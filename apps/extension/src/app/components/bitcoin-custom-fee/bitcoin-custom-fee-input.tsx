@@ -30,6 +30,8 @@ interface Props {
   errorMessage?: string;
   setCustomFeeInitialValue?(value: string): void;
   customFeeInitialValue: string;
+  // HACK -- Cat21: why the form does not take the typed rate; without it the field says nothing.
+  rateError?: string | null;
 }
 
 export function BitcoinCustomFeeInput({
@@ -39,6 +41,7 @@ export function BitcoinCustomFeeInput({
   hasInsufficientBalanceError,
   setCustomFeeInitialValue,
   customFeeInitialValue,
+  rateError = null,
 }: Props) {
   const [field] = useField('feeRate');
 
@@ -108,7 +111,10 @@ export function BitcoinCustomFeeInput({
   return (
     <Stack gap="space.05">
       <Stack>
+        {/* HACK -- Cat21: Upstream:
         <Input.Root hasError={hasError}>
+        */}
+        <Input.Root hasError={hasError || rateError != null}>
           <Input.Label>{feeInputLabel}</Input.Label>
           <Input.Field
             data-testid={ActivitySelectors.TransactionActionFeeInput}
@@ -120,7 +126,12 @@ export function BitcoinCustomFeeInput({
             }}
           />
         </Input.Root>
+        {/* HACK -- Cat21: why the typed rate is not taken comes first. Upstream:
         {hasError && <ErrorLabel>{errorMessage}</ErrorLabel>}
+        */}
+        {rateError != null || hasError ? (
+          <ErrorLabel>{rateError ?? errorMessage}</ErrorLabel>
+        ) : null}
       </Stack>
 
       {!hasError && feeValue && (

@@ -82,9 +82,21 @@ vi.mock('@app/features/plain-send-coins/plain-send-coins-notice', async importOr
   PlainSendCoinsNotice: () => <div data-testid="plain-send-kept-out" />,
   PlainSendHeld: () => null,
 }));
-vi.mock('./components/choose-fee-tabs', () => ({
-  ChooseFeeTabs: () => <div data-testid="fee-choice" />,
-}));
+// A click on this stand-in opens the custom tab.
+vi.mock('./components/choose-fee-tabs', () => {
+  interface TabsProps {
+    isCustomTab: boolean;
+    onTabChange(tab: string): void;
+  }
+  function ChooseFeeTabs({ isCustomTab, onTabChange }: TabsProps) {
+    return (
+      <button data-testid="fee-choice" onClick={() => onTabChange('custom')}>
+        {isCustomTab ? 'custom' : 'recommended'}
+      </button>
+    );
+  }
+  return { ChooseFeeTabs, CustomFeeTabs: { Recommended: 'recommended', Custom: 'custom' } };
+});
 
 const failedRead = {
   isLoading: false,
@@ -113,14 +125,17 @@ const knownCoins = {
 
 afterEach(cleanup);
 
-function renderChooseFee() {
-  render(
+function chooseFee({ isLoading = false, defaultToCustomFee = false } = {}) {
+  return (
     <RadixTooltip.Provider>
       <BitcoinChooseFee
         amount={createMoney(10_000, 'BTC')}
-        defaultToCustomFee={false}
+        amountAtRate={() => createMoney(10_000, 'BTC')}
+        selectedFeeRate={null}
+        highFeeRate={3}
+        defaultToCustomFee={defaultToCustomFee}
         feesList={<div />}
-        isLoading={false}
+        isLoading={isLoading}
         isSendingMax={false}
         onChooseFee={() => Promise.resolve()}
         onSetSelectedFeeType={() => undefined}
@@ -131,6 +146,10 @@ function renderChooseFee() {
       />
     </RadixTooltip.Provider>
   );
+}
+
+function renderChooseFee() {
+  return render(chooseFee());
 }
 
 describe('BitcoinChooseFee', () => {
@@ -166,6 +185,21 @@ describe('BitcoinChooseFee', () => {
   });
 });
 
+describe('BitcoinChooseFee: the open tab', () => {
+  it('stays open while the fees load again', () => {
+    query.current = knownBalance;
+    coinQuery.current = knownCoins;
+    const { rerender } = renderChooseFee();
+    expect(screen.getByTestId('fee-choice').textContent).toBe('recommended');
+    fireEvent.click(screen.getByTestId('fee-choice'));
+    expect(screen.getByTestId('fee-choice').textContent).toBe('custom');
+    rerender(chooseFee({ isLoading: true }));
+    expect(screen.queryByTestId('fee-choice')).toBeNull();
+    rerender(chooseFee());
+    expect(screen.getByTestId('fee-choice').textContent).toBe('custom');
+  });
+});
+
 describe('BitcoinChooseFee: Available balance while a coin is unchecked', () => {
   it('reads "Unknown" with the reason and Try again, no number', () => {
     query.current = knownBalance;
@@ -192,5 +226,101 @@ describe('BitcoinChooseFee: Available balance while a coin is unchecked', () => 
     expect(screen.queryByText('0.00012 BTC')).toBeNull();
     fireEvent.click(screen.getByTestId('plain-send-available-unchecked-retry'));
     expect(retryBtcReads).toHaveBeenCalledTimes(1);
+  });
+});
+
+/* HACK -- Cat21: the amount of a "send max" is the one the transaction sends at
+   the chosen rate; `amountAtRate` stands in for that calculation. */
+describe('BitcoinChooseFee: the amount of a "send max"', () => {
+  const standardLine = 'Amount at the standard fee rate. The fee you choose changes it.';
+  const chosenLine = 'Amount at the chosen fee rate.';
+  const missingFunds = 'Fee is too expensive for available bitcoin balance';
+
+  function sentAt(feeRate: number | null) {
+    return createMoney(Math.max(0, 10_000 - (feeRate ?? 2) * 100), 'BTC');
+  }
+
+  interface Choice {
+    isSendingMax?: boolean;
+    selectedFeeRate?: number | null;
+    typedRate?: string;
+    highRate?: number | null;
+  }
+  function renderSend({ isSendingMax = true, selectedFeeRate = null, ...typed }: Choice) {
+    query.current = knownBalance;
+    coinQuery.current = knownCoins;
+    render(
+      <RadixTooltip.Provider>
+        <BitcoinChooseFee
+          amount={createMoney(9_999, 'BTC')}
+          amountAtRate={sentAt}
+          selectedFeeRate={selectedFeeRate}
+          defaultToCustomFee={typed.typedRate !== undefined}
+          feesList={<div />}
+          isLoading={false}
+          isSendingMax={isSendingMax}
+          onChooseFee={() => Promise.resolve()}
+          onSetSelectedFeeType={() => undefined}
+          onValidateBitcoinSpend={() => false}
+          recipients={[]}
+          recommendedFeeRate={typed.typedRate ?? '2'}
+          highFeeRate={typed.highRate === undefined ? 3 : typed.highRate}
+          showError={false}
+        />
+      </RadixTooltip.Provider>
+    );
+  }
+  function shownAmount() {
+    // Money is written with a non-breaking space.
+    const heading = screen.queryByRole('heading', { level: 3 });
+    return heading?.textContent?.replace(/\s/g, ' ') ?? null;
+  }
+
+  it('is the one at the standard rate, and says so, while no rate is chosen', () => {
+    renderSend({});
+    expect(shownAmount()).toBe('0.000098 BTC');
+    expect(screen.getByText(standardLine)).toBeTruthy();
+  });
+
+  it('is the one at the highlighted option', () => {
+    renderSend({ selectedFeeRate: 5 });
+    expect(shownAmount()).toBe('0.000095 BTC');
+    expect(screen.getByText(chosenLine)).toBeTruthy();
+  });
+
+  it('is the one at the typed rate, up to 50 times the high rate', () => {
+    renderSend({ typedRate: '50', highRate: 1 });
+    expect(shownAmount()).toBe('0.00005 BTC');
+    expect(screen.getByText(chosenLine)).toBeTruthy();
+  });
+
+  it.each([
+    ['empty', '', 1],
+    ['no number', 'x', 1],
+    ['below the relay minimum', '0.01', 1],
+    ['above the bound', '50.1', 1],
+  ])('is the one at the standard rate for a rate that is %s', (_, typedRate, highRate) => {
+    renderSend({ typedRate, highRate });
+    expect(shownAmount()).toBe('0.000098 BTC');
+    expect(screen.getByText(standardLine)).toBeTruthy();
+  });
+
+  it.each([undefined, '5'])('shows no amount while the fee rates are not known', typedRate => {
+    renderSend({ typedRate, highRate: null });
+    expect(shownAmount()).toBeNull();
+    expect(screen.queryByText(standardLine)).toBeNull();
+    expect(screen.queryByText(missingFunds)).toBeNull();
+  });
+
+  it.each([100, 101])('gives way to the missing funds at rate %s', selectedFeeRate => {
+    renderSend({ selectedFeeRate });
+    expect(shownAmount()).toBeNull();
+    expect(screen.getByText(missingFunds)).toBeTruthy();
+  });
+
+  it('leaves a fixed amount as it is', () => {
+    renderSend({ isSendingMax: false, selectedFeeRate: 5 });
+    expect(shownAmount()).toBe('0.00009999 BTC');
+    expect(screen.queryByText(chosenLine)).toBeNull();
   });
 });

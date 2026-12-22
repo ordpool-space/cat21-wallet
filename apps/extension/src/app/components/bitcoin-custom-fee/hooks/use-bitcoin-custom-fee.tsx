@@ -18,7 +18,10 @@ import { useCurrentUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
 
+/* HACK -- Cat21: the bound stands with the rule for a typed rate. Upstream:
 export const MAX_FEE_RATE_MULTIPLIER = 50;
+*/
+export { MAX_FEE_RATE_MULTIPLIER } from '../custom-fee-rate';
 
 /* HACK -- Cat21: the fee's fiat value as text, empty when no price is known. */
 function customFeeFiat(fee: Money, marketData: MarketData | null) {

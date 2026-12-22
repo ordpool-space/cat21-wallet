@@ -4,6 +4,9 @@ import { Stack } from 'leather-styles/jsx';
 
 import type { BtcFeeType } from '@leather.io/models';
 
+// HACK -- Cat21: why no option is offered.
+import { feeRatesUnknown } from '../bitcoin-custom-fee/custom-fee-rate';
+import { FormError } from '../form-error';
 import { LoadingSpinner } from '../loading-spinner';
 import { FeesListError } from './components/fees-list-error';
 import { FeesListItem } from './components/fees-list-item';
@@ -25,6 +28,8 @@ export interface OnChooseFeeArgs {
 }
 
 interface BitcoinFeesListProps {
+  // HACK -- Cat21: asking for the network's fee rates failed.
+  areRatesUnknown: boolean;
   feesList: FeesListItem[];
   isLoading: boolean;
   onChooseFee({ feeRate, feeValue, time }: OnChooseFeeArgs): Promise<void>;
@@ -33,6 +38,7 @@ interface BitcoinFeesListProps {
   selectedFeeType: BtcFeeType | null;
 }
 export function BitcoinFeesList({
+  areRatesUnknown,
   feesList,
   isLoading,
   onChooseFee,
@@ -51,6 +57,8 @@ export function BitcoinFeesList({
   );
 
   if (isLoading) return <LoadingSpinner />;
+  // HACK -- Cat21: without the network's rates there is no option.
+  if (areRatesUnknown) return <FormError text={feeRatesUnknown.options} />;
   if (!feesList.length) return <FeesListError />;
 
   return (
