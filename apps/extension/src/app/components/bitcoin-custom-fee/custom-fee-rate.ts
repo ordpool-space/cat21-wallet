@@ -20,18 +20,24 @@ export const feeRatesUnknown = {
  * there is no bound to check against, so every rate is refused.
  */
 export function customFeeRateSchema(highRate: number | null) {
-  return yup
-    .number()
-    .typeError('Fee is required')
-    .required('Fee is required')
-    .test({
-      message: `Fee rate must be at least ${BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE} sat/vB`,
-      test: value => isRelayableFeeRate(value),
-    })
-    .test({
-      message: highRate == null ? feeRatesUnknown.typed : 'Fee is too high',
-      test: value => highRate != null && value <= highRate * MAX_FEE_RATE_MULTIPLIER,
-    });
+  return (
+    yup
+      .number()
+      // The number the send uses. The reading of yup itself drops the spaces in "1 000".
+      .transform((value: number, typed: unknown) =>
+        typeof typed === 'string' ? Number(typed.trim() || NaN) : value
+      )
+      .typeError('Fee is required')
+      .required('Fee is required')
+      .test({
+        message: `Fee rate must be at least ${BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE} sat/vB`,
+        test: value => isRelayableFeeRate(value),
+      })
+      .test({
+        message: highRate == null ? feeRatesUnknown.typed : 'Fee is too high',
+        test: value => highRate != null && value <= highRate * MAX_FEE_RATE_MULTIPLIER,
+      })
+  );
 }
 
 /** Why a typed rate is not taken, or null when it is. */

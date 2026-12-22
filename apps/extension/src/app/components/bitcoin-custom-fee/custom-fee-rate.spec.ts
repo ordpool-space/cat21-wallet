@@ -29,7 +29,7 @@ describe('a typed fee rate', () => {
     expect(customFeeRateError('-1', highRate)).toBe('Fee rate must be at least 0.1 sat/vB');
   });
 
-  it.each(['', 'x', '1,5'])('is a number (%j)', rate => {
+  it.each(['', ' ', 'x', '1,5', '1 000', 'Infinity x'])('is a number (%j)', rate => {
     expect(customFeeRateError(rate, highRate)).toBe('Fee is required');
     expect(usableFeeRate(rate, highRate)).toBeNull();
   });
