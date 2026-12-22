@@ -529,7 +529,7 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     // A bid over the per-action cap is refused with what to do, without a click.
     await openDialog(page, extensionId, 'cat21-buy-confirm', { ...buy, bidSats: 20_000 });
     await expect(page.getByTestId('cat21-confirmation-error')).toHaveText(
-      'This is over your per-action spending limit. Raise it in settings, then start again.',
+      'This is over your per-action spending limit. Raise it in settings.',
       { timeout: 30_000 }
     );
     await expectApproveHeld(page);
@@ -540,7 +540,7 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     // The refusal names the address to add, shortened, the full one on hover.
     const refusal = page.getByTestId('cat21-confirmation-error');
     await expect(refusal).toHaveText(
-      /^The address bcrt1[0-9a-z]{3}…[0-9a-z]{8} is not on your allowed list\. Add it in settings, then start again\.$/u,
+      /^The address bcrt1[0-9a-z]{3}…[0-9a-z]{8} is not on your allowed list\. Add it in settings\.$/u,
       { timeout: 30_000 }
     );
     const fullAddress = (await refusal.getAttribute('title')) ?? '';

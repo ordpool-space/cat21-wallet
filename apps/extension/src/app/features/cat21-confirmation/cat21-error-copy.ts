@@ -33,20 +33,20 @@ const FUNDING_BLOCK_COPY: Record<ExpertRequiredCause, string> = {
 /**
  * One sentence per reason the SDK's agent-policy gate denies with. Keyed by
  * the SDK's type, so a reason it does not emit, or a new one it adds, fails
- * the type check instead of reading the generic sentence.
+ * the type check instead of reading the generic sentence. The dialog follows
+ * the settings while it is open, so a sentence asks for a new start only where
+ * the request itself has to change (its fee rate, its price).
  */
 const POLICY_COPY: Record<AgentPolicyDenyReason, string> = {
   'agent-disabled':
     'Agent mode is off for this account. Turn it on in settings to let an agent do this.',
-  'spend-above-action-cap':
-    'This is over your per-action spending limit. Raise it in settings, then start again.',
+  'spend-above-action-cap': 'This is over your per-action spending limit. Raise it in settings.',
   'spend-above-daily-cap':
-    'This is over your daily spending limit. Raise it in settings and start again, or try tomorrow.',
+    'This is over your daily spending limit. Raise it in settings, or try tomorrow.',
   'fee-rate-above-ceiling':
-    'This fee is above your limit. Lower the fee, or raise the limit in settings, then start again.',
+    'This fee is above your limit. Raise the limit in settings, or start again with a lower fee.',
   'price-below-floor': 'This price is below your floor. Raise the price, then start again.',
-  'counterparty-not-allowed':
-    'This address is not on your allowed list. Add it in settings, then start again.',
+  'counterparty-not-allowed': 'This address is not on your allowed list. Add it in settings.',
   'malformed-numeric-field':
     'This request carries a number that is not valid, so it was not carried out. Start it again.',
 };
@@ -82,7 +82,7 @@ const GATE_COPY: Record<Cat21GateRejectReason, string> = {
   'intent-not-an-object': MALFORMED_REQUEST,
   'unsupported-operation-kind': MALFORMED_REQUEST,
   'operation-kind-not-allowed':
-    'Your agent settings do not allow this action. Turn it on in settings, then start again.',
+    'Your agent settings do not allow this action. Turn it on in settings.',
   'own-addresses-not-allowed': MALFORMED_REQUEST,
   'asset-consent-not-allowed':
     'Only you can confirm that assets leave with an action, so it was not carried out. Open the wallet to confirm it yourself.',
@@ -295,7 +295,7 @@ export function humanizeCat21Error(
   // The allowlist names the address it refused; the person adds that one.
   const refused = refusedAllowlistAddress(detail);
   if (refused != null) {
-    return `The address ${truncateMiddle(refused)} is not on your allowed list. Add it in settings, then start again.`;
+    return `The address ${truncateMiddle(refused)} is not on your allowed list. Add it in settings.`;
   }
   if (has('counterparty-not-allowed: script:')) {
     return 'This action pays an output that is not an address, so your allowed list cannot let it through.';

@@ -786,10 +786,9 @@ const UNREAD: AssetConsentRequest = {
   token: 'unread',
 };
 
-const OVER_ACTION_LIMIT =
-  'This is over your per-action spending limit. Raise it in settings, then start again.';
+const OVER_ACTION_LIMIT = 'This is over your per-action spending limit. Raise it in settings.';
 const OVER_DAILY_LIMIT =
-  'This is over your daily spending limit. Raise it in settings and start again, or try tomorrow.';
+  'This is over your daily spending limit. Raise it in settings, or try tomorrow.';
 
 const FUNDED_ACTIONS = [
   {
@@ -1360,6 +1359,54 @@ describe('limits that change while the dialog is open', () => {
     fireEvent.click(approve());
     await waitFor(() => expect(mocks.ledger?.request).toMatchObject({ kind: 'book-manual' }));
   });
+
+  it.each([
+    {
+      limit: 'the limit per action',
+      before: {},
+      after: { maxSpendPerActionSats: 100_000 },
+      says: OVER_ACTION_LIMIT,
+    },
+    {
+      limit: 'the daily limit',
+      before: { maxSpendPerActionSats: 100_000, dailyCapSats: 200 },
+      after: { maxSpendPerActionSats: 100_000 },
+      says: OVER_DAILY_LIMIT,
+    },
+    {
+      limit: 'the highest fee rate',
+      before: { maxSpendPerActionSats: 100_000, maxFeeRateSatPerVbyte: 4 },
+      after: { maxSpendPerActionSats: 100_000 },
+      says: 'This fee is above your limit. Raise the limit in settings, or start again with a lower fee.',
+    },
+    {
+      limit: 'the allowed list',
+      before: { maxSpendPerActionSats: 100_000, allowedCounterparties: [PAYMENT] },
+      after: { maxSpendPerActionSats: 100_000 },
+      says: 'The address bc1p0xlx…vqzk5jj0 is not on your allowed list. Add it in settings.',
+    },
+    {
+      limit: 'the allowed actions',
+      before: { maxSpendPerActionSats: 100_000, allowedOperations: ['cat21_transfer'] },
+      after: { maxSpendPerActionSats: 100_000, allowedOperations: ['cat21_mint'] },
+      says: 'Your agent settings do not allow this action. Turn it on in settings.',
+    },
+  ])(
+    '$limit changed while the dialog is open frees the button, and nothing is signed by itself',
+    async ({ before, after, says }) => {
+      mocks.policy = { [ACCOUNT_KEY]: { ...LIMITS, ...before } };
+      await openAction();
+      await waitFor(() => expect(shown('cat21-confirmation-error')?.textContent).toBe(says));
+      expect(held()).toBe(true);
+      await storedElsewhere(rootWith(after));
+      await waitFor(() => expect(held()).toBe(false));
+      expect(shown('cat21-confirmation-error')).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(mocks.asked).toEqual([expect.objectContaining({ kind: 'spent-today' })]);
+      expect(mocks.broadcast).not.toHaveBeenCalled();
+      expect(answers()).toEqual([]);
+    }
+  );
 
   it('a limit lowered meanwhile holds the button once the window is back in front', async () => {
     mocks.policy = { [ACCOUNT_KEY]: { ...LIMITS, maxSpendPerActionSats: 100_000 } };

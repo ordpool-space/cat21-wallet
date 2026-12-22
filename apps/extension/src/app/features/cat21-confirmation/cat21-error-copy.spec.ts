@@ -303,30 +303,35 @@ describe('humanizeCat21Error', () => {
         'policy-denied',
         'counterparty-not-allowed: bcrt1qgg9xq4u8dmyl7jzgkh3ew0rv0frwsn55pn38v'
       )
-    ).toBe(
-      'The address bcrt1qgg…n55pn38v is not on your allowed list. Add it in settings, then start again.'
-    );
+    ).toBe('The address bcrt1qgg…n55pn38v is not on your allowed list. Add it in settings.');
     // An action whose parties are missing names none.
     expect(
       humanizeCat21Error(
         'policy-denied',
         'counterparty-not-allowed: (missing counterparty address)'
       )
-    ).toBe('This address is not on your allowed list. Add it in settings, then start again.');
+    ).toBe('This address is not on your allowed list. Add it in settings.');
     expect(humanizeCat21Error('policy-denied', 'spend-above-daily-cap: 15000 + 9000 > 20000')).toBe(
-      'This is over your daily spending limit. Raise it in settings and start again, or try tomorrow.'
+      'This is over your daily spending limit. Raise it in settings, or try tomorrow.'
     );
     expect(humanizeCat21Error('policy-denied', 'spend-above-action-cap: 26200 > 10000')).toBe(
-      'This is over your per-action spending limit. Raise it in settings, then start again.'
+      'This is over your per-action spending limit. Raise it in settings.'
+    );
+  });
+
+  it('a new start is asked for only where the request itself has to change', () => {
+    expect(humanizeCat21Error('policy-denied', 'fee-rate-above-ceiling: 60 > 50')).toBe(
+      'This fee is above your limit. Raise the limit in settings, or start again with a lower fee.'
+    );
+    expect(humanizeCat21Error('policy-denied', 'price-below-floor: 999 < 1000')).toBe(
+      'This price is below your floor. Raise the price, then start again.'
     );
   });
 
   it('names each operation-gate refusal as it arrives (intent-invariant-violated: reason: detail)', () => {
     expect(
       humanizeCat21Error('intent-invariant-violated', 'operation-kind-not-allowed: cat21_place_bid')
-    ).toBe(
-      'Your agent settings do not allow this action. Turn it on in settings, then start again.'
-    );
+    ).toBe('Your agent settings do not allow this action. Turn it on in settings.');
     expect(humanizeCat21Error('intent-invariant-violated', 'fee-rate-above-cap: 2000 > 1000')).toBe(
       'This fee rate is above what the wallet allows. Lower it and try again.'
     );
