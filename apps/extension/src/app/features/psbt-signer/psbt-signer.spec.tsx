@@ -23,7 +23,11 @@ import { createUnsecuredToken } from 'jsontokens';
 import { type UtxoClassification } from 'ordpool-sdk/core';
 
 import { getPsbtTxInputs } from '@leather.io/bitcoin';
-import type { BitcoinNetworkModes } from '@leather.io/models';
+import {
+  BITCOIN_API_BASE_URL_SIGNET,
+  BITCOIN_API_BASE_URL_TESTNET3,
+  type BitcoinNetworkModes,
+} from '@leather.io/models';
 
 import { cleanScan } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 import { PsbtRequest } from '@app/pages/psbt-request/psbt-request';
@@ -74,8 +78,8 @@ const txid = 'ab'.repeat(32);
 const foreignTxid = 'cd'.repeat(32);
 const apis = {
   mainnet: 'https://api.ordpool.space/api',
-  testnet: 'https://mempool.space/testnet/api',
-  signet: 'https://mempool.space/signet/api',
+  testnet: BITCOIN_API_BASE_URL_TESTNET3,
+  signet: BITCOIN_API_BASE_URL_SIGNET,
 };
 
 type Input = Parameters<btc.Transaction['addInput']>[0];

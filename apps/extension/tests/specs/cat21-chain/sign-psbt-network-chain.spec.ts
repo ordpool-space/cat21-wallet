@@ -5,6 +5,8 @@ import { wordlist } from '@scure/bip39/wordlists/english';
 import * as btc from '@scure/btc-signer';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 
+import { BITCOIN_API_BASE_URL_TESTNET3 } from '@leather.io/models';
+
 import { test } from '../../fixtures/fixtures';
 import {
   fundCleanCoin,
@@ -155,7 +157,7 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
   test('a request naming testnet does not sign a coin of regtest', async ({ context }) => {
     // Testnet's bitcoin API is answered by the regtest electrs: it knows the
     // coin, at a regtest address.
-    const testnetApi = 'https://mempool.space/testnet/api';
+    const testnetApi = BITCOIN_API_BASE_URL_TESTNET3;
     await context.route(
       url => url.href.startsWith(`${testnetApi}/`),
       ignoreClosedContext(async route => {

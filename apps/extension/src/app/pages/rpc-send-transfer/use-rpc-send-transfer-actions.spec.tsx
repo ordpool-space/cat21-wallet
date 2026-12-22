@@ -12,7 +12,7 @@ import {
   walletWrapper,
 } from '@tests/unit/psbt-signing-wallet';
 
-import type { BitcoinNetworkModes } from '@leather.io/models';
+import { BITCOIN_API_BASE_URL_TESTNET3, type BitcoinNetworkModes } from '@leather.io/models';
 import { createMoney } from '@leather.io/utils';
 
 import { useRpcSendTransferActions } from './use-rpc-send-transfer-actions';
@@ -61,7 +61,7 @@ const txid = 'ab'.repeat(32);
 const value = 50_000;
 const apis = {
   mainnet: 'https://api.ordpool.space/api',
-  testnet: 'https://mempool.space/testnet/api',
+  testnet: BITCOIN_API_BASE_URL_TESTNET3,
 };
 
 function output(mode: BitcoinNetworkModes) {
