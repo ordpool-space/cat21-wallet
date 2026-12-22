@@ -131,6 +131,7 @@ async function harness(
         policy: id => (id === expected.accountId ? readPolicy() : Promise.resolve(undefined)),
         checkedPolicy,
         coinAddresses,
+        spentAmong: () => Promise.resolve(new Set()),
         now: () => Date.parse('2026-12-12T12:00:00Z'),
       }),
     spentToday: id => ledger.spentToday(id),

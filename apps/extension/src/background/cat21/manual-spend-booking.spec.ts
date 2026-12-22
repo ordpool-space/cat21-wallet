@@ -84,10 +84,12 @@ async function harness(opts: { policy?: unknown; walletType?: 'software' | 'ledg
         policy: () => readPolicy(),
         checkedPolicy,
         coinAddresses,
+        // Every coin is a spent one: a manual booking does not ask.
+        spentAmong: outpoints => Promise.resolve(new Set(outpoints)),
         now: () => Date.parse('2026-12-13T12:00:00Z'),
       }),
     spentToday: (id: string) => ledger.spentToday(id),
-    dropCoinReads: vi.fn(),
+    broadcastSpent: vi.fn(() => Promise.resolve()),
   };
   return { wires, ledger };
 }
@@ -165,11 +167,17 @@ describe("the popup's spend questions to the service worker", () => {
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
   });
 
-  it("drops the agent's coin read when a page of ours says a transaction went out", async () => {
+  it("keeps a transaction's coins from the agent when a page of ours says it went out", async () => {
     const { wires, ledger } = await harness();
-    const spent = { source: 'cat21-spend', kind: 'coins-spent' } as const;
+    const outpoints = [`${'07'.repeat(32)}:0`];
+    const spent: Cat21SpendRequest = {
+      source: 'cat21-spend',
+      kind: 'coins-spent',
+      outcome: 'unclear',
+      outpoints,
+    };
     expect(await answerCat21SpendRequest(spent, OWN_PAGE, wires)).toEqual({ ok: true, sats: 0 });
-    expect(wires.dropCoinReads).toHaveBeenCalledTimes(1);
+    expect(wires.broadcastSpent.mock.calls).toEqual([[outpoints, 'unclear']]);
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
 
     const website = { id: 'own', url: 'https://example.com/', tab: {} };
@@ -177,7 +185,7 @@ describe("the popup's spend questions to the service worker", () => {
       ok: false,
       reason: 'sender-refused',
     });
-    expect(wires.dropCoinReads).toHaveBeenCalledTimes(1);
+    expect(wires.broadcastSpent).toHaveBeenCalledTimes(1);
   });
 
   it('answers no other sender: no state read, nothing booked', async () => {
@@ -235,6 +243,27 @@ describe('isCat21SpendRequest', () => {
     expect(isCat21SpendRequest({ ...BOOK, kind: 'book-anything' })).toBe(false);
     expect(isCat21SpendRequest({ ...BOOK, inputIndexes: ['0'] })).toBe(false);
     expect(isCat21SpendRequest({ source: 'cat21-result-bus' })).toBe(false);
+  });
+
+  it("takes the popup's word of spent coins only with an outcome and well-formed outpoints", () => {
+    const coin = `${'07'.repeat(32)}:0`;
+    const spent = { source: 'cat21-spend', kind: 'coins-spent', outcome: 'sent' };
+    expect(isCat21SpendRequest({ ...spent, outpoints: [coin] })).toBe(true);
+    expect(isCat21SpendRequest({ ...spent, outcome: 'unclear', outpoints: [coin] })).toBe(true);
+    expect(isCat21SpendRequest({ ...spent, outcome: 'refused', outpoints: [coin] })).toBe(false);
+    for (const outpoints of [
+      undefined,
+      [],
+      coin,
+      [coin, 7],
+      [`${'07'.repeat(31)}:0`],
+      [`${'0A'.repeat(32)}:0`],
+      [`${'07'.repeat(32)}:-1`],
+      [`${'07'.repeat(32)}:01`],
+      ['07'.repeat(32)],
+    ]) {
+      expect(isCat21SpendRequest({ ...spent, outpoints })).toBe(false);
+    }
   });
 });
 

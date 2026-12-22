@@ -14,6 +14,8 @@ vi.mock('./use-check-taproot-utxos', () => ({
 }));
 
 const TXID = 'a'.repeat(64);
+/** A signed transaction in raw hex: one input, `11…11`:5, and one empty output. */
+const SIGNED_HEX = `0200000001${'11'.repeat(32)}0500000000ffffffff01${'00'.repeat(13)}`;
 
 /** What the page tells the service worker over its port. */
 const toWorker = vi.fn();
@@ -40,7 +42,7 @@ async function broadcast(response: Response | Error) {
   const { result } = renderHook(() => useBitcoinBroadcastTransaction());
   await act(() =>
     result.current.broadcastTx({
-      tx: 'signed-hex',
+      tx: SIGNED_HEX,
       skipTaprootWarning: true,
       delayTime: 0,
       onSuccess,
@@ -93,12 +95,15 @@ describe('useBitcoinBroadcastTransaction', () => {
     expect(onError.mock.calls[0]?.[0]?.message).toMatch(/^The transaction may have been sent\./);
   });
 
-  const COINS_SPENT = { source: 'cat21-spend', kind: 'coins-spent' };
+  function coinsSpent(outcome: string) {
+    const outpoints = [`${'11'.repeat(32)}:5`];
+    return { source: 'cat21-spend', kind: 'coins-spent', outcome, outpoints };
+  }
   it.each([
-    ['a sent transaction', () => new Response(TXID, { status: 200 }), [[COINS_SPENT]]],
-    ['an unclear outcome', () => new TypeError('Failed to fetch'), [[COINS_SPENT]]],
+    ['a sent transaction', () => new Response(TXID, { status: 200 }), [[coinsSpent('sent')]]],
+    ['an unclear outcome', () => new TypeError('Failed to fetch'), [[coinsSpent('unclear')]]],
     ['a refusal, which sent nothing', () => new Response('dust', { status: 400 }), []],
-  ])("tells the agent's coin read of %s", async (_label, answer, told) => {
+  ])('tells the agent which coins it may not spend after %s', async (_label, answer, told) => {
     await broadcast(answer());
     expect(toWorker.mock.calls).toEqual(told);
   });

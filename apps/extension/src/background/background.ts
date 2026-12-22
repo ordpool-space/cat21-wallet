@@ -34,7 +34,7 @@ import {
 
 import { queueAnalyticsRequest } from './background-analytics';
 import { resolveAcceptBid } from './cat21/accept-bid-resolver';
-import { createAgentUtxoCache } from './cat21/agent-utxo-cache';
+import { createAgentCoins } from './cat21/agent-coins';
 import { runAutonomousCat21Call } from './cat21/background-agent-call';
 import { makeBackgroundProbeStateCache } from './cat21/background-probe-state';
 import {
@@ -55,6 +55,7 @@ import { initBackgroundServices } from './cat21/init-background-services';
 import { installCat21NmhAgent } from './cat21/install-cat21-nmh-agent';
 import { makeReadOnlyProbeWires } from './cat21/make-read-only-probe-wires';
 import { answerCat21SpendPort } from './cat21/manual-spend-booking';
+import { readIsUnspent } from './cat21/outspend-read';
 import { createSpendLedger } from './cat21/spend-ledger';
 import { initContextMenuActions } from './init-context-menus';
 import { internalBackgroundMessageHandler } from './messaging/internal-methods/message-handler';
@@ -119,7 +120,7 @@ chrome.runtime.onConnect.addListener(port => {
     readRoot: readPersistedRoot,
     signerFor: signerOnLedger,
     spentToday: accountId => spendLedger.spentToday(accountId),
-    dropCoinReads: () => agentUtxoCache.drop(),
+    broadcastSpent: (outpoints, outcome) => agentCoins.broadcastSpent(outpoints, outcome),
   });
 });
 
@@ -203,6 +204,7 @@ function signerOnLedger(
       accountId === expected.accountId ? readPolicy() : Promise.resolve(undefined),
     checkedPolicy,
     coinAddresses,
+    spentAmong: outpoints => agentCoins.spentAmong(outpoints),
     now: () => Date.now(),
   });
 }
@@ -215,22 +217,28 @@ function signerOnLedger(
 // `recommendFunding`) names what is on each coin and auto-selects only a
 // clean one.
 // The service worker has no HTTP cache: a successful read serves the agent for
-// 30 s or until a broadcast, the agent's or the popup's; a failed one rejects and is never replaced by the earlier state
-// (`agent-utxo-cache.ts`).
-const agentUtxoCache = createAgentUtxoCache({
-  read: ({ fingerprint, descriptor }: { fingerprint: string; descriptor: string }) =>
+// 30 s or until a broadcast, the agent's or the popup's; a failed one rejects
+// and is never replaced by the earlier state (`agent-utxo-cache.ts`). The coins
+// those broadcasts spent are left out of every read (`agent-coins.ts`).
+const agentCoins = createAgentCoins({
+  scan: ({ fingerprint, descriptor }) =>
     getUtxosService().getDescriptorUtxos(fingerprint, descriptor),
-  keyOf: ({ fingerprint, descriptor }) => `${fingerprint} ${descriptor}`,
+  area: chrome.storage.session,
   now: () => Date.now(),
+  isUnspent: outpoint =>
+    readIsUnspent(
+      cat21ProbeStateCache.read().networkConfiguration.chain.bitcoin.bitcoinUrl,
+      outpoint
+    ),
 });
 async function readCatFunding(fingerprint: string, descriptor: string, paymentAddress: string) {
-  const utxos = await agentUtxoCache.get({ fingerprint, descriptor });
+  const utxos = await agentCoins.read({ fingerprint, descriptor });
   return catFunding(utxos, paymentAddress);
 }
 // HACK -- Cat21: the same read as `wallet_status` reports it, where a coin with
 // a cat or one the probe could not check is not spendable.
 async function readPaymentCoinSats(fingerprint: string, descriptor: string, address: string) {
-  return coinSats(await agentUtxoCache.get({ fingerprint, descriptor }), address);
+  return coinSats(await agentCoins.read({ fingerprint, descriptor }), address);
 }
 
 // HACK -- Cat21: a sender in the shape the own-page check reads.
@@ -266,7 +274,7 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
             basePath: network.chain.bitcoin.bitcoinUrl,
           }).transactionsApi.broadcastTransaction(rawHex)
         ),
-        () => agentUtxoCache.drop()
+        (outpoints, outcome) => agentCoins.broadcastSpent(outpoints, outcome)
       ),
     bidPoster: signBip322 => postBidWithSession({ signBip322, storage: orderbookSessionStorage }),
     askPublisher: signBip322 =>

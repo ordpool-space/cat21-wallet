@@ -22,7 +22,10 @@
  *      An own input on the payment script must also be known from the coin
  *      scan to sit at the payment address (`coin-not-at-payment-address`): the
  *      PSBT's builder writes the script, the scan says where the coin is, and
- *      a coin whose address is not known does not match;
+ *      a coin whose address is not known does not match.
+ *      Before all of that no input may be a coin a broadcast of this wallet
+ *      spent (`coin-already-spent`), checked again right before step 6; when
+ *      those coins cannot be read nothing is signed (`spent-coins-unreadable`);
  *   4. the inputs to sign, always an explicit list: `'all'` (a PSBT the
  *      wallet built: mint, transfer) becomes every index, and then every
  *      input must be the account's. The list must be exactly the account's
@@ -95,6 +98,8 @@ type SignerRefusal =
   | 'policy-changed'
   | 'session-message-refused'
   | typeof COIN_NOT_AT_PAYMENT_ADDRESS
+  | 'coin-already-spent'
+  | 'spent-coins-unreadable'
   | 'sign-failed'
   | KeyAccessRefusal
   | SpendLedgerFailure;
@@ -136,6 +141,12 @@ interface BackgroundSignerDeps {
    * signature. A coin missing from it is refused, never taken as fine.
    */
   coinAddresses(): CoinAddresses;
+  /**
+   * Which of these outpoints a broadcast of this wallet spent
+   * (`createSpentCoins`); a rejection signs nothing. Only the autonomous methods
+   * ask: a person bumps a fee by spending the same coins again.
+   */
+  spentAmong(outpoints: readonly string[]): Promise<ReadonlySet<string>>;
   /** Milliseconds since the epoch, for the session message's validity. */
   now(): number;
 }
@@ -360,6 +371,12 @@ function previousOutputAmount(tx: btc.Transaction, index: number): bigint {
   return BigInt(previousOutput(tx, index).sats);
 }
 
+/** The coin input `index` spends as `<txid>:<vout>`; empty when the PSBT names none. */
+function outpointOfInput(tx: btc.Transaction, index: number): string {
+  const input = tx.getInput(index);
+  return input.txid ? `${hex.encode(input.txid)}:${input.index}` : '';
+}
+
 /**
  * Refuses an input on the payment script whose coin the scan did not find at
  * an address with that script. The script on the input is what the builder
@@ -372,8 +389,7 @@ function checkCoinAtPaymentAddress(
   coinAddresses: CoinAddresses,
   account: Pick<AccountPublic, 'network'>
 ): void {
-  const input = tx.getInput(index);
-  const outpoint = input.txid ? `${hex.encode(input.txid)}:${input.index}` : '';
+  const outpoint = outpointOfInput(tx, index);
   const address = Object.hasOwn(coinAddresses, outpoint) ? coinAddresses[outpoint] : null;
   let coinScript: string | null;
   try {
@@ -476,6 +492,7 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
     const account = await deps.keyAccess.readAccountPublic(expected);
 
     const tx = readPsbt(psbt);
+    await checkNoSpentCoin(tx);
     const { indexes, ownCats, payment, ordinals, ownSats, backSats } = ownSpend(
       tx,
       inputIndexes,
@@ -506,6 +523,8 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
     // while the call built its transaction stops it here, and so does any other
     // change (limits, floor, allowlist), since the pipeline checked the old values.
     const policy = await activePolicy(p.expected.accountId);
+    // And the spent coins: the popup may have broadcast one meanwhile.
+    await checkNoSpentCoin(readPsbt(psbt));
     if (p.spendSats > 0) {
       await deps.ledger.bookIfAllowed(
         p.expected.accountId,
@@ -537,6 +556,21 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
     if (!policy || !policy.enabled || !deps.checkedPolicy) throw new SignerError('no-policy');
     if (!samePolicy(policy, deps.checkedPolicy)) throw new SignerError('policy-changed');
     return policy;
+  }
+
+  /** `spentAmong`, with its failure as the signer's own reason. */
+  async function spentCoinsAmong(outpoints: string[]): Promise<ReadonlySet<string>> {
+    try {
+      return await deps.spentAmong(outpoints);
+    } catch {
+      throw new SignerError('spent-coins-unreadable');
+    }
+  }
+
+  /** Refuses a transaction with an input a broadcast of this wallet already spent. */
+  async function checkNoSpentCoin(tx: btc.Transaction): Promise<void> {
+    const outpoints = Array.from({ length: tx.inputsLength }, (_, i) => outpointOfInput(tx, i));
+    if ((await spentCoinsAmong(outpoints)).size > 0) throw new SignerError('coin-already-spent');
   }
 
   /** The checked account's public values, after its active policy is found. */
@@ -580,6 +614,8 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
         if (sessionValidUntil(message, account.ordinalsAddress, deps.now()) === null) {
           throw new SignerError('session-message-refused');
         }
+        // The agent signs nothing while the spent coins cannot be read.
+        await spentCoinsAmong([]);
         return deps.keyAccess.withAccountKeys(expected, keys => {
           if (keys.ordinalsAddress !== account.ordinalsAddress) {
             throw new SignerError('account-changed');

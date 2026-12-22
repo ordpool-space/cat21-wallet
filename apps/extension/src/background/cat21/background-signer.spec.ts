@@ -110,6 +110,7 @@ async function setup(
     root?: unknown;
     coinAddresses?: CoinAddresses;
     readPolicy?(): Promise<AgentPolicy | undefined>;
+    spentAmong?(outpoints: readonly string[]): Promise<ReadonlySet<string>>;
   } = {}
 ) {
   const { session, local } = areas(opts.root ?? (await storedRoot()));
@@ -143,6 +144,7 @@ async function setup(
     policy: opts.readPolicy ?? (() => Promise.resolve('policy' in opts ? opts.policy : POLICY)),
     checkedPolicy: 'policy' in opts ? (opts.policy ?? null) : POLICY,
     coinAddresses: () => opts.coinAddresses ?? AT_PAYMENT,
+    spentAmong: opts.spentAmong ?? (() => Promise.resolve(new Set())),
     now: () => NOW_MS,
   });
   return {
@@ -1224,5 +1226,82 @@ describe('background signer: a coin that is not at the payment address', () => {
       new SignerError('coin-not-at-payment-address')
     );
     expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
+  });
+});
+
+describe('background signer: a coin a broadcast of this wallet already spent', () => {
+  const COIN = `${'01'.repeat(32)}:0`;
+  const SECOND_COIN = `${'02'.repeat(32)}:0`;
+  function mint() {
+    return psbtOf(
+      [{ script: PAYMENT, amount: 20_000 }],
+      [
+        { script: ORDINALS, amount: 546 },
+        { script: PAYMENT, amount: 19_000 },
+      ]
+    );
+  }
+  /** Answers with the ones of `spent` that were asked for. */
+  function spentCoins(...spent: string[]) {
+    return (outpoints: readonly string[]) =>
+      Promise.resolve(new Set(outpoints.filter(outpoint => spent.includes(outpoint))));
+  }
+
+  it('is refused before the booking and the keys, whichever input it is', async () => {
+    const { signer, ledger, keyAccess } = await setup({ spentAmong: spentCoins(COIN) });
+    const refusal = new SignerError('coin-already-spent');
+    await expect(signer.signSilently(mint(), 'all', NO_CAT)).rejects.toEqual(refusal);
+    await expect(signer.signBidInputs(mint(), [0])).rejects.toEqual(refusal);
+    expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(0);
+
+    const second = await setup({ spentAmong: spentCoins(SECOND_COIN) });
+    const transfer = psbtOf(
+      [
+        { script: ORDINALS, amount: 546 },
+        { script: PAYMENT, amount: 20_000 },
+      ],
+      [
+        { script: RECIPIENT_SCRIPT, amount: 546 },
+        { script: PAYMENT, amount: 19_000 },
+      ]
+    );
+    await expect(second.signer.signSilently(transfer, 'all', TRANSFER)).rejects.toEqual(refusal);
+    expect(second.keyAccess.withAccountKeys).not.toHaveBeenCalled();
+  });
+
+  it('is refused when the broadcast lands between the check and the booking', async () => {
+    const spentAmong = vi
+      .fn(spentCoins(COIN))
+      .mockImplementationOnce(() => Promise.resolve(new Set()));
+    const { signer, ledger, keyAccess } = await setup({ spentAmong });
+    await expect(signer.signSilently(mint(), 'all', NO_CAT)).rejects.toEqual(
+      new SignerError('coin-already-spent')
+    );
+    expect(spentAmong.mock.calls).toEqual([[[COIN]], [[COIN]]]);
+    expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(0);
+  });
+
+  it('signs nothing, the orderbook session included, when the spent coins cannot be read', async () => {
+    const { signer, ledger, keyAccess } = await setup({
+      spentAmong: () => Promise.reject(new Error('storage is gone')),
+    });
+    const refusal = new SignerError('spent-coins-unreadable');
+    const session = buildCat21SessionMessage({
+      address: BIP86_FIRST_ADDRESS,
+      validUntilIso: new Date(NOW_MS + CAT21_SESSION_VALIDITY_MS).toISOString(),
+    });
+    await expect(signer.signSilently(mint(), 'all', NO_CAT)).rejects.toEqual(refusal);
+    await expect(signer.signBidInputs(mint(), [0])).rejects.toEqual(refusal);
+    await expect(signer.signOrderbookSessionMessage(session)).rejects.toEqual(refusal);
+    expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(0);
+  });
+
+  it('a manual signature is booked: a fee bump spends the same coins on purpose', async () => {
+    const { signer } = await setup({ spentAmong: spentCoins(COIN) });
+    const own = await readAccountPublic(areas(await storedRoot()), ACCOUNT_0);
+    expect(await signer.bookManualSpend(mint(), 'all', own)).toBe(1_000);
   });
 });

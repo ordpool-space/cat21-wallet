@@ -3460,18 +3460,28 @@ describe('no request reaches Leather’s API: coins and history come address by 
 
   it('the agent reads its coins through the 30 s cache that never serves a failed read', () => {
     const src = liveCode(read(join(EXTENSION_ROOT, 'src/background/background.ts')));
-    expect(src).toContain('const utxos = await agentUtxoCache.get({ fingerprint, descriptor });');
+    expect(src).toContain('const utxos = await agentCoins.read({ fingerprint, descriptor });');
     // wallet_status reports the buckets apart (`coinSats`), never the funding
     // list, which holds the cat-bearing and unchecked coins as well.
     expect(src).toContain(
-      'return coinSats(await agentUtxoCache.get({ fingerprint, descriptor }), address);'
+      'return coinSats(await agentCoins.read({ fingerprint, descriptor }), address);'
     );
     expect(src).toContain('paymentCoinSats: readPaymentCoinSats,');
-    // A broadcast ends the reuse: the agent's own, and any of the popup's.
-    expect(src).toMatch(
-      /broadcaster: network =>\s*tellingSpends\([\s\S]{0,400}\(\) => agentUtxoCache\.drop\(\)\s*\)/u
+    const agentCoins = liveCode(read(join(EXTENSION_ROOT, 'src/background/cat21/agent-coins.ts')));
+    expect(agentCoins).toMatch(/const cache = createAgentUtxoCache\(/u);
+    expect(agentCoins).toMatch(
+      /async read\([^)]*\)[^{]*\{\s*const totals = await cache\.get\(account\);/u
     );
-    expect(src).toContain('dropCoinReads: () => agentUtxoCache.drop(),');
+    // A broadcast ends the reuse and keeps its coins from the agent: the
+    // agent's own, and any of the popup's.
+    expect(src).toMatch(
+      /broadcaster: network =>\s*tellingSpends\([\s\S]{0,400}\(outpoints, outcome\) => agentCoins\.broadcastSpent\(outpoints, outcome\)\s*\)/u
+    );
+    expect(src).toContain(
+      'broadcastSpent: (outpoints, outcome) => agentCoins.broadcastSpent(outpoints, outcome),'
+    );
+    // The signer asks the same list, whatever the coin read handed out.
+    expect(src).toContain('spentAmong: outpoints => agentCoins.spentAmong(outpoints),');
     const popupBroadcasts = findFiles([join(EXTENSION_ROOT, 'src/app')], SOURCE_EXTS)
       .filter(f => !/\.spec\.tsx?$/u.test(f))
       .filter(f => /transactionsApi\.broadcastTransaction\(/u.test(liveCode(read(f))));
@@ -3484,9 +3494,26 @@ describe('no request reaches Leather’s API: coins and history come address by 
         /tellingSpends\(\s*broadcastVia[\s\S]{0,200}\),\s*tellCoinsSpent\s*\)/u
       );
     }
-    expect(src).not.toMatch(
-      /readAvailableUtxos[\s\S]{0,200}getUtxosService\(\)\.getDescriptorUtxos\(fingerprint, descriptor\);\s*return/u
+    // The funding read itself never goes past the cache.
+    const readCatFunding = /async function readCatFunding\([\s\S]*?\n\}/u.exec(src)?.[0] ?? '';
+    expect(readCatFunding).toContain('return catFunding(utxos, ');
+    expect(readCatFunding).not.toContain('getUtxosService');
+    expect(src.match(/\.getDescriptorUtxos\(/gu)).toHaveLength(1);
+  });
+
+  it('the spent coins sit in session storage, which no content script can read', () => {
+    // Chrome keeps `storage.session` to the extension's own pages and worker
+    // unless `setAccessLevel` opens it; no source of ours or built in calls it.
+    const sources = findFiles([join(EXTENSION_ROOT, 'src')], SOURCE_EXTS).filter(
+      f => !/\.spec\.tsx?$/u.test(f)
     );
+    const live = sources.map(f => ({ f: relative(EXTENSION_ROOT, f), code: liveCode(read(f)) }));
+    expect(live.filter(({ code }) => /setAccessLevel/u.test(code)).map(({ f }) => f)).toEqual([]);
+    expect(live.filter(({ code }) => /cat21:spent-coins/u.test(code)).map(({ f }) => f)).toEqual([
+      'src/background/cat21/spent-coins.ts',
+    ]);
+    const background = liveCode(read(join(EXTENSION_ROOT, 'src/background/background.ts')));
+    expect(background).toMatch(/createAgentCoins\(\{[\s\S]*?area: chrome\.storage\.session,/u);
   });
 });
 

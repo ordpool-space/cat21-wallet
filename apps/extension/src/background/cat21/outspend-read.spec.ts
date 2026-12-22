@@ -1,0 +1,40 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { readIsUnspent } from './outspend-read';
+
+const TXID = 'a1'.repeat(32);
+const API = 'https://api.example/api';
+/** electrs' answer for an output nothing spends, and for one a transaction spends. */
+const UNSPENT = { spent: false };
+const SPENT = { spent: true, txid: 'b1'.repeat(32), vin: 0, status: { confirmed: false } };
+
+function answering(body: unknown, status = 200) {
+  const fetched = vi.fn((_url: string, _init?: RequestInit) =>
+    Promise.resolve(new Response(JSON.stringify(body), { status }))
+  );
+  vi.stubGlobal('fetch', fetched);
+  return fetched;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe(readIsUnspent.name, () => {
+  it('asks the network now, past any cache, and reads the named output', async () => {
+    const fetched = answering([[SPENT, UNSPENT]]);
+    expect(await readIsUnspent(API, `${TXID}:1`)).toBe(true);
+    expect(await readIsUnspent(API, `${TXID}:0`)).toBe(false);
+    expect(fetched.mock.calls[0][0]).toBe(`${API}/txs/outspends?txids=${TXID}`);
+    expect(fetched.mock.calls[0][1]).toMatchObject({ cache: 'no-store' });
+  });
+
+  it.each([
+    ['a transaction electrs does not know', [[]], 200],
+    ['an answer for no transaction', [], 200],
+    ['an answer for two', [[UNSPENT], [UNSPENT]], 200],
+    ['another shape', [[{ spent: 'no' }]], 200],
+    ['an error status', [[UNSPENT]], 503],
+  ])('rejects on %s: it does not say unspent', async (_label, body, status) => {
+    answering(body, status);
+    await expect(readIsUnspent(API, `${TXID}:0`)).rejects.toThrow('outspends: ');
+  });
+});

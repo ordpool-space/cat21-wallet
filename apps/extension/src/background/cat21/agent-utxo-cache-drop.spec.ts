@@ -5,6 +5,9 @@ import { tellingSpends } from '@shared/cat21/after-broadcast';
 
 import { createAgentUtxoCache } from './agent-utxo-cache';
 
+/** A legacy transaction with one input, `11…11`:5, and one empty output. */
+const RAW_TX = `0200000001${'11'.repeat(32)}0500000000ffffffff01${'00'.repeat(13)}`;
+
 /** Reads the test answers by hand, sharing a running one as the address scan does. */
 function setup() {
   const open: { answer(value: string): void; fail(): void }[] = [];
@@ -33,27 +36,32 @@ function setup() {
 
 describe('the agent coin read after a broadcast', () => {
   it.each([
-    ['a sent transaction', () => Promise.resolve('txid'), true],
+    ['a sent transaction', () => Promise.resolve('txid'), 'sent'],
     [
       'an unclear outcome',
       () => Promise.reject(new BroadcastOutcomeUnknownError('no answer in time')),
-      true,
+      'unclear',
     ],
-    ['a refusal by the node', () => Promise.reject(new Error('broadcast HTTP 400')), false],
-    ['a busy API that took nothing', () => Promise.reject(new BroadcastNotSentError(5)), false],
-  ])('%s: %#', async (_label, send, dropped) => {
+    ['a refusal by the node', () => Promise.reject(new Error('broadcast HTTP 400')), null],
+    ['a busy API that took nothing', () => Promise.reject(new BroadcastNotSentError(5)), null],
+  ])('%s: %#', async (_label, send, outcome) => {
     const { cache, read, readOnce } = setup();
     await readOnce('before');
     const answer = send();
-    const passed = tellingSpends(
-      () => answer,
-      () => cache.drop()
-    )('00');
+    const told = vi.fn((_outpoints: string[], _outcome: string) => cache.drop());
+    const passed = tellingSpends(() => answer, told)(RAW_TX);
     // The caller gets the answer or the very error of the broadcast.
     expect(await passed.catch((e: unknown) => e)).toBe(await answer.catch((e: unknown) => e));
-    if (dropped) expect(await readOnce('after')).toBe('after');
+    expect(told.mock.calls).toEqual(outcome ? [[[`${'11'.repeat(32)}:5`], outcome]] : []);
+    if (outcome) expect(await readOnce('after')).toBe('after');
     else expect(await cache.get('a')).toBe('before');
-    expect(read).toHaveBeenCalledTimes(dropped ? 2 : 1);
+    expect(read).toHaveBeenCalledTimes(outcome ? 2 : 1);
+  });
+
+  it('sends nothing when the bytes are no transaction', async () => {
+    const send = vi.fn(() => Promise.resolve('txid'));
+    await expect(tellingSpends(send, vi.fn())('00')).rejects.toThrow();
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('a read in flight at the drop does not put the old state back', async () => {

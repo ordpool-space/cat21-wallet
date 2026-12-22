@@ -1,7 +1,8 @@
 /**
- * What a cat action does with coins at another address of the account than
- * the payment address (receive index 0/0), the case of a seed that was also
- * used in another wallet. For mint, transfer and bid, through the popup's deps
+ * Which coins a cat action pays with. Never one at another address of the
+ * account than the payment address (receive index 0/0), the case of a seed that
+ * was also used in another wallet, and for the agent never one a broadcast of
+ * this wallet already spent. For mint, transfer and bid, through the popup's deps
  * (`useCat21RpcDeps`, the preview and its pin) and through the agent's call
  * (`runAutonomousCat21Call`).
  *
@@ -34,10 +35,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { deriveAddressAt } from '@leather.io/bitcoin';
 import { defaultCurrentNetwork } from '@leather.io/models';
-import { getCat21OrdApiClient, getUtxosService } from '@leather.io/services';
+import { coinSats, getCat21OrdApiClient, getUtxosService } from '@leather.io/services';
 import { keychainSlice } from '@leather.io/state/keychains';
 import { walletSlice } from '@leather.io/state/wallet';
 
+import { tellingSpends } from '@shared/cat21/after-broadcast';
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
 
 import { humanizeCat21Error } from '@app/features/cat21-confirmation/cat21-error-copy';
@@ -52,6 +54,7 @@ import { inMemoryKeySlice } from '@app/store/in-memory-key/in-memory-key.slice';
 import { networksSlice } from '@app/store/networks/networks.slice';
 import { uiSlice } from '@app/store/ui/ui.slice';
 
+import { createAgentCoins } from './agent-coins';
 import { runAutonomousCat21Call } from './background-agent-call';
 import { type ExpectedAccount, createBackgroundSigner, keyAccessOn } from './background-signer';
 import { postBidWithSession } from './cat21-deps-io';
@@ -68,11 +71,19 @@ interface Io {
   postRefusal: string | null;
   /** Hands the funding pick every free coin of the scan, as a list without its address filter would. */
   unfiltered: boolean;
-  /** How often the popup's word of a spend dropped the agent's coin read. */
-  coinReadDrops: number;
+  /** The coins the popup told the service worker of, per broadcast. */
+  toldSpent: string[][];
+  /** The answer to a broadcast, null for the txid of what was sent. */
+  broadcastAnswer: (() => Response | Error) | null;
 }
 const io = vi.hoisted(
-  (): Io => ({ posted: [], postRefusal: null, unfiltered: false, coinReadDrops: 0 })
+  (): Io => ({
+    posted: [],
+    postRefusal: null,
+    unfiltered: false,
+    toldSpent: [],
+    broadcastAnswer: null,
+  })
 );
 
 /** The orderbook's `POST /api/v1/bids`: takes the bid, or refuses it with `io.postRefusal`. */
@@ -175,7 +186,10 @@ async function changeAddress() {
   }).address;
 }
 
-/** Answers Esplora for `coins` and takes every broadcast with its txid. */
+/**
+ * Answers Esplora for `coins`, which a broadcast does not change (an electrs
+ * that lags), and takes every broadcast with its txid or `io.broadcastAnswer`.
+ */
 function fakeEsplora(coins: Coin[]) {
   const broadcast: string[] = [];
   vi.stubGlobal('fetch', (input: string | URL | Request, init?: RequestInit) => {
@@ -183,6 +197,9 @@ function fakeEsplora(coins: Coin[]) {
     if (init?.method === 'POST' && url.endsWith('/tx') && typeof init.body === 'string') {
       const rawHex = init.body;
       broadcast.push(rawHex);
+      const answer = io.broadcastAnswer?.();
+      if (answer instanceof Error) return Promise.reject(answer);
+      if (answer) return Promise.resolve(answer);
       return Promise.resolve(new Response(btc.Transaction.fromRaw(hex.decode(rawHex)).id));
     }
     const match = /\/address\/([^/]+)\/(txs|utxo)/u.exec(url);
@@ -248,9 +265,37 @@ function sessionStorage() {
   };
 }
 
-type Ledger = ReturnType<typeof ledgerInMemory>;
+/** The browser's `chrome.storage.session`; `fails` makes every read reject. */
+function sessionArea() {
+  const items = new Map<string, unknown>();
+  const area = {
+    fails: false,
+    get: (key: string) =>
+      area.fails
+        ? Promise.reject(new Error('storage is gone'))
+        : Promise.resolve(items.has(key) ? { [key]: structuredClone(items.get(key)) } : {}),
+    set: (entries: Record<string, unknown>) => {
+      for (const [key, value] of Object.entries(entries)) items.set(key, structuredClone(value));
+      return Promise.resolve();
+    },
+  };
+  return area;
+}
 
-async function runAgent(action: Action, ledger: Ledger): Promise<Cat21RpcResult> {
+/** One service worker, as background.ts wires it; its storages outlive it. */
+function startWorker({ ledger = ledgerInMemory(), area = sessionArea() } = {}) {
+  const coins = createAgentCoins({
+    scan: ({ fingerprint, descriptor }) =>
+      getUtxosService().getDescriptorUtxos(fingerprint, descriptor),
+    area,
+    now: () => 0,
+    isUnspent: () => Promise.reject(new Error('no outspend read here')),
+  });
+  return { ledger, area, coins };
+}
+type Worker = ReturnType<typeof startWorker>;
+
+async function runAgent(action: Action, { ledger, coins }: Worker): Promise<Cat21RpcResult> {
   const root = await stored();
   const keyAccess = keyAccessOn(areas(root));
   return runAutonomousCat21Call(
@@ -266,23 +311,24 @@ async function runAgent(action: Action, ledger: Ledger): Promise<Cat21RpcResult>
           policy: () => readPolicy(),
           checkedPolicy,
           coinAddresses,
+          spentAmong: outpoints => coins.spentAmong(outpoints),
           now: () => Date.now(),
         }),
       spentToday: id => ledger.spentToday(id),
       fetchCat: () => Promise.resolve(catFor(action)),
       // As `readCatFunding` in background.ts.
       readFunding: async (fingerprint, descriptor, paymentAddress) =>
-        catFunding(
-          await getUtxosService().getDescriptorUtxos(fingerprint, descriptor),
-          paymentAddress
-        ),
+        catFunding(await coins.read({ fingerprint, descriptor }), paymentAddress),
       contentPorts: () => ({
         classifyOutpoint: () => Promise.resolve('clean'),
         catUtxoContent: { inspectCatUtxo: outpoint => Promise.resolve(onlyTheCat(outpoint)) },
       }),
       broadcaster: () =>
-        broadcastViaBitcoinApi(rawHex =>
-          fetch('https://api.ordpool.space/api/tx', { method: 'POST', body: rawHex })
+        tellingSpends(
+          broadcastViaBitcoinApi(rawHex =>
+            fetch('https://api.ordpool.space/api/tx', { method: 'POST', body: rawHex })
+          ),
+          (outpoints, outcome) => coins.broadcastSpent(outpoints, outcome)
         ),
       bidPoster: signBip322 => postBidWithSession({ signBip322, storage: sessionStorage() }),
       askPublisher: () => () => Promise.resolve(),
@@ -293,7 +339,7 @@ async function runAgent(action: Action, ledger: Ledger): Promise<Cat21RpcResult>
 /** The popup's side: the deps hook on the real store and software signer. */
 async function popupDeps(
   action: Action,
-  ledger: Ledger,
+  { ledger, coins }: Worker,
   cat: Cat21OrdCat = catFor(action)
 ): Promise<Cat21RpcDeps> {
   const root = await stored();
@@ -338,8 +384,9 @@ async function popupDeps(
           },
           {
             isOwnPage: () => true,
-            dropCoinReads: () => {
-              io.coinReadDrops += 1;
+            broadcastSpent: (outpoints, outcome) => {
+              io.toldSpent.push([...outpoints]);
+              return coins.broadcastSpent(outpoints, outcome);
             },
             readRoot: () => Promise.resolve(root),
             signerFor: (expected, readPolicy, checkedPolicy, coinAddresses) =>
@@ -350,6 +397,7 @@ async function popupDeps(
                 policy: () => readPolicy(),
                 checkedPolicy,
                 coinAddresses,
+                spentAmong: outpoints => coins.spentAmong(outpoints),
                 now: () => Date.now(),
               }),
             spentToday: id => ledger.spentToday(id),
@@ -398,8 +446,8 @@ async function popupDeps(
 }
 
 /** The confirm route's click: the preview, then the service with the coin it showed pinned. */
-async function runPopup(action: Action, ledger: Ledger): Promise<Cat21RpcResult> {
-  const deps = await popupDeps(action, ledger);
+async function runPopup(action: Action, worker: Worker): Promise<Cat21RpcResult> {
+  const deps = await popupDeps(action, worker);
   const service = new Cat21RpcService(deps);
   const coin = fundingPreviewCoin(await simulateFundingPreview(ACTIONS[action], deps, null));
   if (action === 'mint') return service.mint(ACTIONS.mint, 'popup', coin);
@@ -446,17 +494,21 @@ function countAccountSignatures(keys: { paymentPublicKey: string; ordinalsPublic
 }
 
 /** Runs one action over `coins`: its answer, what left the wallet and what the day's limit lost. */
-async function run(path: keyof typeof PATHS, action: Action, coins: Coin[]) {
-  const ledger = ledgerInMemory();
+async function run(
+  path: keyof typeof PATHS,
+  action: Action,
+  coins: Coin[],
+  worker: Worker = startWorker()
+) {
   const broadcast = fakeEsplora(coins);
   const signatures = countAccountSignatures(await account());
-  const result = await PATHS[path](action, ledger);
+  const result = await PATHS[path](action, worker);
   return {
     result,
     sent: broadcast.length,
     posted: io.posted.length,
     signatures: signatures.count,
-    booked: await ledger.spentToday(ACCOUNT_ID),
+    booked: await worker.ledger.spentToday(ACCOUNT_ID),
     /** The coins the transaction or bid that left spends. */
     spent: outpointsOf(whatLeft(broadcast)),
   };
@@ -496,7 +548,8 @@ beforeEach(() => {
   io.posted.length = 0;
   io.postRefusal = null;
   io.unfiltered = false;
-  io.coinReadDrops = 0;
+  io.toldSpent.length = 0;
+  io.broadcastAnswer = null;
   vi.spyOn(Date, 'now').mockImplementation(() => (clock += 1_000));
   initBackgroundServices(() => defaultCurrentNetwork);
   vi.spyOn(axios, 'post').mockImplementation(orderbookPost);
@@ -535,7 +588,7 @@ describe('a cat action with coins at other addresses of the account', () => {
     expect(result.ok).toBe(true);
     expect(sent + posted).toBe(1);
     // A popup's broadcast reaches the service worker; a bid broadcasts nothing.
-    expect(io.coinReadDrops).toBe(c.path === 'popup' ? sent : 0);
+    expect(io.toldSpent).toEqual(c.path === 'popup' && sent > 0 ? [spent] : []);
     // The counter the refused cases read as 0.
     expect(signatures).toBeGreaterThan(0);
     const payment = `${PAYMENT_COIN.txid}:0`;
@@ -595,7 +648,7 @@ describe('a cat action with coins at other addresses of the account', () => {
   ])("popup: an accept signs the seller's cat at $address: $signs", async ({ address, signs }) => {
     // An accept reads no funding coins; cat21-ord says where the cat's coin is.
     fakeEsplora([]);
-    const deps = await popupDeps('transfer', ledgerInMemory(), ordCat(address));
+    const deps = await popupDeps('transfer', startWorker(), ordCat(address));
     const bid = new btc.Transaction();
     bid.addInput({
       txid: CAT_TXID,
@@ -610,4 +663,130 @@ describe('a cat action with coins at other addresses of the account', () => {
     if (signs) expect((await signed).weight).toBeGreaterThan(0);
     else await expect(signed).rejects.toThrow('spend-refused: coin-not-at-payment-address');
   });
+});
+
+/** The coins a transaction in raw hex spends. */
+function spentBy(rawHex: string): string[] {
+  return outpointsOf(btc.Transaction.fromRaw(hex.decode(rawHex)));
+}
+
+/** The paying coin of a mint, and a second one large enough for another mint. */
+const SECOND_PAYMENT_COIN: Coin = { ...PAYMENT_COIN, txid: 'a3'.repeat(32), value: 90_000 };
+const PAYMENT_OUTPOINT = `${PAYMENT_COIN.txid}:0`;
+const SECOND_OUTPOINT = `${SECOND_PAYMENT_COIN.txid}:0`;
+
+function unclearAnswer() {
+  return new Response('bad gateway', { status: 502 });
+}
+
+describe('an agent action after a broadcast, while electrs still lists the spent coin', () => {
+  it.each([
+    { path: 'popup', restart: false, outcome: 'sent' },
+    { path: 'popup', restart: true, outcome: 'sent' },
+    { path: 'agent', restart: false, outcome: 'sent' },
+    { path: 'agent', restart: true, outcome: 'sent' },
+    { path: 'popup', restart: true, outcome: 'unclear' },
+    { path: 'agent', restart: true, outcome: 'unclear' },
+  ] as const)(
+    '$path mint $outcome, worker restarted: $restart: the agent pays with another coin or not at all',
+    async ({ path, restart, outcome }) => {
+      const worker = startWorker();
+      if (outcome === 'unclear') io.broadcastAnswer = unclearAnswer;
+      const broadcast = fakeEsplora([PAYMENT_COIN, SECOND_PAYMENT_COIN]);
+      const first = await PATHS[path]('mint', worker);
+      expect(first).toMatchObject(
+        outcome === 'sent' ? { ok: true } : { value: { reason: 'result-unknown' } }
+      );
+      expect(broadcast.map(spentBy)).toEqual([[PAYMENT_OUTPOINT]]);
+
+      io.broadcastAnswer = null;
+      const later = restart ? startWorker(worker) : worker;
+      expect(await runAgent('mint', later)).toMatchObject({ ok: true });
+      expect(broadcast.map(spentBy)).toEqual([[PAYMENT_OUTPOINT], [SECOND_OUTPOINT]]);
+
+      const third = await runAgent('mint', later);
+      expect(third.ok ? '' : third.value.detail).toMatch(/^funding-pick-failed: Insufficient/u);
+      expect(broadcast).toHaveLength(2);
+    }
+  );
+
+  it.each([
+    ['a refusal by the node', () => new Response('dust', { status: 400 })],
+    ['a busy API', () => new Response('busy, retry shortly', { status: 503 })],
+  ])('%s remembers nothing: the coin pays the next try', async (_label, answer) => {
+    const worker = startWorker();
+    io.broadcastAnswer = answer;
+    const broadcast = fakeEsplora([PAYMENT_COIN]);
+    expect(await runAgent('mint', worker)).toMatchObject({ value: { reason: 'broadcast-failed' } });
+    io.broadcastAnswer = null;
+    expect(await runAgent('mint', worker)).toMatchObject({ ok: true });
+    expect(broadcast.map(spentBy)).toEqual([[PAYMENT_OUTPOINT], [PAYMENT_OUTPOINT]]);
+  });
+
+  it('a popup action spends the coin again: only the agent keeps off', async () => {
+    const worker = startWorker();
+    const broadcast = fakeEsplora([PAYMENT_COIN]);
+    expect(await runAgent('mint', worker)).toMatchObject({ ok: true });
+    expect(await runPopup('mint', worker)).toMatchObject({ ok: true });
+    expect(broadcast.map(spentBy)).toEqual([[PAYMENT_OUTPOINT], [PAYMENT_OUTPOINT]]);
+  });
+
+  it('wallet_status counts no spent coin, wherever it sat', async () => {
+    const { coins } = startWorker();
+    fakeEsplora([PAYMENT_COIN, SECOND_PAYMENT_COIN, RECEIVE_1_COIN]);
+    const own = await account();
+    const key = { fingerprint: FINGERPRINT, descriptor: own.nativeSegwitDescriptor };
+    async function status() {
+      return coinSats(await coins.read(key), own.paymentAddress);
+    }
+    expect(await status()).toMatchObject({ spendableSats: 170_000, otherAddressSats: 40_000 });
+    await coins.broadcastSpent([PAYMENT_OUTPOINT, `${RECEIVE_1_COIN.txid}:0`], 'sent');
+    expect(await status()).toMatchObject({ spendableSats: 90_000, otherAddressSats: 0 });
+  });
+
+  it('a read in flight at the broadcast does not hand out the spent coin', async () => {
+    const { coins } = startWorker();
+    fakeEsplora([PAYMENT_COIN, SECOND_PAYMENT_COIN]);
+    const answering = fetch;
+    const waiting: (() => void)[] = [];
+    const answers = new Promise<void>(resolve => void waiting.push(resolve));
+    const asked = vi.fn((...request: Parameters<typeof fetch>) =>
+      answers.then(() => answering(...request))
+    );
+    vi.stubGlobal('fetch', asked);
+    const { nativeSegwitDescriptor } = await account();
+    const reading = coins.read({ fingerprint: FINGERPRINT, descriptor: nativeSegwitDescriptor });
+    await vi.waitFor(() => expect(asked).toHaveBeenCalled());
+    await coins.broadcastSpent([PAYMENT_OUTPOINT], 'sent');
+    waiting.forEach(answer => answer());
+    expect((await reading).available.map(u => u.txid)).toEqual([SECOND_PAYMENT_COIN.txid]);
+  });
+
+  it('a coin spent after the agent picked it: the signer refuses, nothing booked', async () => {
+    const worker = startWorker();
+    const { read } = worker.coins;
+    // The popup's broadcast lands between the agent's coin read and its signature.
+    vi.spyOn(worker.coins, 'read').mockImplementation(async key => {
+      const totals = await read(key);
+      await worker.coins.broadcastSpent([PAYMENT_OUTPOINT], 'sent');
+      return totals;
+    });
+    const { result, ...left } = await run('agent', 'mint', [PAYMENT_COIN], worker);
+    expect(left).toEqual(NOTHING_LEFT);
+    expect(result).toMatchObject({
+      ok: false,
+      value: { reason: 'broadcast-failed', detail: 'sign-failed: coin-already-spent' },
+    });
+  });
+
+  it.each(CASES.filter(c => c.path === 'agent'))(
+    'spent coins that cannot be read: the agent signs no $action and learns why',
+    async ({ action }) => {
+      const worker = startWorker();
+      worker.area.fails = true;
+      const { result, ...left } = await run('agent', action, [PAYMENT_COIN], worker);
+      expect(left).toEqual(NOTHING_LEFT);
+      expect(result.ok ? '' : result.value.detail).toContain('spent-coins-unreadable');
+    }
+  );
 });

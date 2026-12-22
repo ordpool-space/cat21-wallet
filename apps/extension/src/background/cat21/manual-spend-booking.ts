@@ -4,7 +4,7 @@
  * manual signature's spend before the popup signs, both on the spend ledger
  * the agent's calls book into, so the daily limits count both modes on one
  * counter (HARD RULE #12). It also takes the popup's word that a transaction
- * went out, and drops the agent's coin read then.
+ * went out, or may have, and keeps the coins it spent from the agent.
  *
  * Only our own extension pages are answered (`isOwnPage`). The account the
  * popup names must be the active account of the stored wallet state; another
@@ -20,6 +20,7 @@ import {
   isCat21SpendRequest,
 } from '@shared/cat21-spend-messages';
 import type { CoinAddresses } from '@shared/cat21/coin-addresses';
+import type { SpendOutcome } from '@shared/cat21/spent-outpoints';
 
 import { type ExpectedAccount, SignerError } from './background-signer';
 import { storedAgentAccount } from './decode-agent-policy';
@@ -45,8 +46,8 @@ interface Cat21SpendWires {
       own: { paymentAddress: string; ordinalsAddress: string; ordinalsPublicKey: string }
     ): Promise<number>;
   };
-  /** Ends the reuse of the agent's last coin read (`AgentUtxoCache.drop`). */
-  dropCoinReads(): void;
+  /** Keeps a broadcast's coins from the agent (`broadcastSpent` of its coins). */
+  broadcastSpent(outpoints: readonly string[], outcome: SpendOutcome): Promise<void>;
   /** `SpendLedger.spentToday`. */
   spentToday(accountId: string): Promise<number>;
 }
@@ -62,7 +63,7 @@ export async function answerCat21SpendRequest(
 ): Promise<Cat21SpendReply> {
   if (!wires.isOwnPage(sender)) return refused('sender-refused');
   if (request.kind === 'coins-spent') {
-    wires.dropCoinReads();
+    await wires.broadcastSpent(request.outpoints, request.outcome);
     // It books nothing.
     return { ok: true, sats: 0 };
   }
