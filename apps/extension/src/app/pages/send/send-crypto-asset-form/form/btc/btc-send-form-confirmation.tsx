@@ -8,7 +8,6 @@ import { SharedComponentsSelectors } from '@tests/selectors/shared-component.sel
 // HACK -- Cat21: `styled` for the chosen rate. Upstream:
 // import { Stack } from 'leather-styles/jsx';
 import { Stack, styled } from 'leather-styles/jsx';
-import get from 'lodash.get';
 
 import { decodeBitcoinTx } from '@leather.io/bitcoin';
 import type { CryptoCurrency } from '@leather.io/models';
@@ -31,7 +30,7 @@ import { formatCurrency } from '@app/common/currency-formatter';
 import { fiatValueOf, formatFiat } from '@app/common/fiat-value';
 import { queryClient } from '@app/common/persistence';
 // HACK -- Cat21: the rate below the fee.
-import { chosenRateText } from '@app/common/send/utils';
+import { chosenRateText, formFeeRowValue } from '@app/common/send/utils';
 import { FormAddressDisplayer } from '@app/components/address-displayer/form-address-displayer';
 // HACK -- Cat21: which part of the fee is change.
 import { DroppedChangeLine } from '@app/components/dropped-change-line';
@@ -42,26 +41,35 @@ import {
 } from '@app/components/info-card/info-card';
 import { Card, Content, Page } from '@app/components/layout';
 import { PageHeader } from '@app/features/container/headers/page.header';
+// HACK -- Cat21: why the send has to be confirmed again.
+import { FeeChangedLine } from '@app/features/shown-fee/fee-changed-line';
 import { useBitcoinBroadcastTransaction } from '@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction';
 import { useCurrentUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
 
-import { useSendFormNavigate } from '../../hooks/use-send-form-navigate';
+import {
+  type ConfirmationRouteBtcArgs,
+  useSendFormNavigate,
+} from '../../hooks/use-send-form-navigate';
+// HACK -- Cat21: see `confirm`.
+import { useConfirmReviewedSend } from './use-confirm-reviewed-send';
 
 const symbol: CryptoCurrency = 'BTC';
 
+/* HACK -- Cat21: the state is the one `toConfirmAndSignBtcTransaction` sets. Upstream:
 function useBtcSendFormConfirmationState() {
   const location = useLocation();
   return {
     tx: get(location.state, 'tx') as string,
     fee: get(location.state, 'fee') as number,
     feeRowValue: get(location.state, 'feeRowValue') as string,
-    // HACK -- Cat21: the chosen rate and the change that is part of the fee, in sats.
-    feeRate: Number(get(location.state, 'feeRate')),
-    droppedChange: Number(get(location.state, 'droppedChange')),
     arrivesIn: get(location.state, 'time') as string,
     recipient: get(location.state, 'recipient') as string,
   };
+}
+*/
+function useReviewedSend(): ConfirmationRouteBtcArgs {
+  return useLocation().state;
 }
 
 export function BtcSendFormConfirmation() {
@@ -70,8 +78,12 @@ export function BtcSendFormConfirmation() {
   /* HACK -- Cat21: with the chosen rate and the change that is part of the fee. Upstream:
   const { tx, recipient, fee, arrivesIn, feeRowValue } = useBtcSendFormConfirmationState();
   */
-  const { tx, recipient, fee, arrivesIn, feeRowValue, feeRate, droppedChange } =
-    useBtcSendFormConfirmationState();
+  const reviewed = useReviewedSend();
+  const { tx, fee, time: arrivesIn, feeRate, droppedChange, choice } = reviewed;
+  const { recipient } = reviewed.values;
+  const feeRowValue = formFeeRowValue(feeRate, 'typed' in choice);
+  // HACK -- Cat21: confirms the send, or shows it calculated anew when its fee is too old.
+  const { confirm, isHeld, pressProps } = useConfirmReviewedSend(reviewed, initiateTransaction);
 
   const transaction = useMemo(() => btc.Transaction.fromRaw(hexToBytes(tx)), [tx]);
 
@@ -180,7 +192,12 @@ export function BtcSendFormConfirmation() {
               <Button
                 data-testid={SharedComponentsSelectors.InfoCardButton}
                 aria-busy={isBroadcasting}
+                /* HACK -- Cat21: a press meant for the page before, or for another
+                   fee, does not send. Upstream:
                 onClick={initiateTransaction}
+                */
+                disabled={isHeld}
+                {...pressProps(confirm)}
                 width="100%"
               >
                 Confirm and send transaction
@@ -220,6 +237,7 @@ export function BtcSendFormConfirmation() {
                 {chosenRateText(feeRate)}
               </styled.p>
               <DroppedChangeLine sats={droppedChange} />
+              {reviewed.change ? <FeeChangedLine change={reviewed.change} /> : null}
               {arrivesIn && <InfoCardRow title="Estimated confirmation time" value={arrivesIn} />}
             </Stack>
           </Card>

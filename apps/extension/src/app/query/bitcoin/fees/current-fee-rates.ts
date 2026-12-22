@@ -1,21 +1,27 @@
 import { useEffect, useState } from 'react';
 
-import type { Query, UseQueryResult } from '@tanstack/react-query';
+import { type Query, type UseQueryResult, useQueryClient } from '@tanstack/react-query';
 
+import { createBitcoinFeeRatesQueryKey } from '@leather.io/queries';
 import { minutesInMs, secondsInMs } from '@leather.io/utils';
+
+import { useUserSettings } from '@app/hooks/use-user-settings';
 
 import { type BitcoinFeeRatesData, useBitcoinFeeRates } from './bitcoin-fee-rates.hooks';
 
-/** How old fee rates may be to price a send, from the answer that brought them. */
+/**
+ * How old fee rates may be to price a send, from the answer that brought them,
+ * and how long a fee calculated from them is valid.
+ */
 const MAX_FEE_RATES_AGE = minutesInMs(10);
 /** How often the rates are asked for while there are none to price a send. */
 const FEE_RATES_RETRY = secondsInMs(15);
 /** How often an open screen asks for them otherwise. */
 const FEE_RATES_REFRESH = minutesInMs(2);
 
-/** Rates of a moment that lies ahead (the clock was set back) have no known age. */
-function isCurrent(answeredAt: number): boolean {
-  const age = Date.now() - answeredAt;
+/** A moment that lies ahead (the clock was set back) has no known age. */
+export function isCurrent(moment: number): boolean {
+  const age = Date.now() - moment;
   return age >= 0 && age <= MAX_FEE_RATES_AGE;
 }
 
@@ -42,18 +48,19 @@ interface CurrentFeeRates {
 
 type FeeRatesRead = Pick<
   UseQueryResult<BitcoinFeeRatesData>,
-  'data' | 'dataUpdatedAt' | 'isError' | 'isFetchedAfterMount' | 'fetchStatus'
+  'data' | 'dataUpdatedAt' | 'isError' | 'isFetchedAfterMount'
 >;
 
 /** What a read of the fee rates says for a send being priced now. */
-function currentFeeRates(read: FeeRatesRead): CurrentFeeRates {
+function currentFeeRates(read: FeeRatesRead, enabled: boolean): CurrentFeeRates {
   const rates = read.data && isCurrent(read.dataUpdatedAt) ? read.data : undefined;
   const isUnknown =
     rates == null && read.isFetchedAfterMount && (read.isError || read.data == null);
   return {
     rates,
     lastRates: read.data,
-    isLoading: rates == null && !isUnknown && read.fetchStatus !== 'idle',
+    // Also between two requests: a hidden window asks for none.
+    isLoading: enabled && rates == null && !isUnknown,
     isUnknown,
   };
 }
@@ -70,7 +77,7 @@ export function useCurrentFeeRates({ enabled }: { enabled: boolean }): CurrentFe
     refetchInterval: nextRequestIn,
     refetchOnMount: query => isCurrent(query.state.dataUpdatedAt) || 'always',
   });
-  const current = currentFeeRates(read);
+  const current = currentFeeRates(read, enabled);
 
   // The screen follows at the moment the rates become too old.
   const [, setExpired] = useState(0);
@@ -82,4 +89,31 @@ export function useCurrentFeeRates({ enabled }: { enabled: boolean }): CurrentFe
   }, [expiresAt]);
 
   return current;
+}
+
+/**
+ * Reads the fee rates at the moment of a click: what a screen shows can be
+ * older than its last render, after the computer slept. `peek` answers null
+ * without current rates; `readNow` also renders the screen again then, which
+ * says why nothing is approved and asks for new ones.
+ */
+export function useFeeRatesAtClick() {
+  const client = useQueryClient();
+  const settings = useUserSettings();
+  const [, setRefused] = useState(0);
+
+  function peek(): BitcoinFeeRatesData | null {
+    const state = client.getQueryState<BitcoinFeeRatesData>(
+      createBitcoinFeeRatesQueryKey(settings)
+    );
+    return state?.data && isCurrent(state.dataUpdatedAt) ? state.data : null;
+  }
+  return {
+    peek,
+    readNow() {
+      const rates = peek();
+      if (rates == null) setRefused(count => count + 1);
+      return rates;
+    },
+  };
 }

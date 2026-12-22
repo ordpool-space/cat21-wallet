@@ -86,10 +86,22 @@ vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
 vi.mock('@app/features/fee-editor/fee-editor.context', () => ({
   useFeeEditorContext: () => ({
     availableBalance: createMoney(100_000, 'BTC'),
-    selectedFee: { feeRate: 2 },
-    areFeesCurrent: true,
+    fees: { standard: standardFee },
+    selectedFee: standardFee,
+    onSetSelectedFee: () => undefined,
   }),
 }));
+// The network's rates are current and stay the same.
+vi.mock('@app/query/bitcoin/fees/current-fee-rates', async importOriginal => {
+  function peek() {
+    return { low: { rate: 1 }, standard: { rate: 2 }, high: { rate: 3 } };
+  }
+  return {
+    ...(await importOriginal<object>()),
+    useCurrentFeeRates: () => ({ rates: peek() }),
+    useFeeRatesAtClick: () => ({ peek, readNow: peek }),
+  };
+});
 vi.mock('@app/pages/rpc-send-transfer/rpc-send-transfer.context', () => ({
   useRpcSendTransferContext: () => sendTransferContext,
 }));
@@ -107,10 +119,15 @@ const recipient = btc.p2wpkh(foreignKey.publicKey).address;
 const requestId = 'request';
 const documentId = 'DOC';
 const tabId = 7;
+const standardFee = { priority: 'standard', feeRate: 2 };
 const sendTransferContext = {
   amount: createMoney(10_000, 'BTC'),
   documentId,
   isLoadingBalance: false,
+  // What the window holds; every test opens its own.
+  get kept() {
+    return { selectedFee: null, customFee: null, shown: null };
+  },
   recipients: [{ address: recipient, amount: createMoney(10_000, 'BTC') }],
   requestId,
   tabId,

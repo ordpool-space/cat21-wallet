@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import * as btc from '@scure/btc-signer';
@@ -25,20 +25,32 @@ import { useSigningNetwork } from '@app/features/psbt-signer/hooks/use-signing-n
 import { requestAnswers } from '@app/features/psbt-signer/request-answers';
 import { RequestClosedError } from '@app/features/psbt-signer/request-closed-error';
 import { RequestEndedError } from '@app/features/psbt-signer/request-ended-error';
+// HACK -- Cat21: the transaction on the screen is the one "Approve" signs.
+import { rateOfChoice } from '@app/features/shown-fee/fee-choice';
+import { approvalStep, buildTransaction } from '@app/features/shown-fee/shown-transaction';
+import { useDeliberatePress } from '@app/features/shown-fee/use-deliberate-press';
+import {
+  isCurrent,
+  useCurrentFeeRates,
+  useFeeRatesAtClick,
+} from '@app/query/bitcoin/fees/current-fee-rates';
 import { useBitcoinBroadcastTransaction } from '@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction';
 import { useCheckTaprootUtxos } from '@app/query/bitcoin/transaction/use-check-taproot-utxos';
 import { useSignBitcoinTx } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 
 import { useRpcSendTransferContext } from './rpc-send-transfer.context';
-// HACK -- Cat21: the transaction on the screen is the one "Approve" signs.
-import { approvalStep, buildTransaction } from './shown-transaction';
+// HACK -- Cat21: what is on the screen.
+import { type ShownSend, choiceOf } from './shown-send';
 
 export function useRpcSendTransferActions() {
-  /* HACK -- Cat21: with whether the fee rates are current. Upstream:
+  /* HACK -- Cat21: with what a new calculation needs. Upstream:
   const { availableBalance, selectedFee } = useFeeEditorContext();
   */
-  const { availableBalance, selectedFee, areFeesCurrent } = useFeeEditorContext();
-  const { amount, documentId, isLoadingBalance, recipients, requestId, tabId, utxos } =
+  const { availableBalance, fees, selectedFee, onSetSelectedFee } = useFeeEditorContext();
+  const { rates: currentRates } = useCurrentFeeRates({ enabled: true });
+  const { peek, readNow } = useFeeRatesAtClick();
+  const areFeesCurrent = currentRates != null;
+  const { amount, documentId, isLoadingBalance, kept, recipients, requestId, tabId, utxos } =
     useRpcSendTransferContext();
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [isBroadcasting, setIsBroadcasting] = useState(false);
@@ -58,25 +70,45 @@ export function useRpcSendTransferActions() {
 
   /* HACK -- Cat21: the transaction whose fee is on the screen, built from the
      chosen rate and the coins when the screen opens (the fee editor is another
-     route, so a new rate opens it again). "Approve" builds it once more and
-     signs only when it is the same one (`approvalStep`). */
-  const [shown, setShown] = useState(build);
-  const [isChanged, setIsChanged] = useState(false);
+     route, so a new choice opens it again). The window holds it while the coins
+     are checked again. "Approve" builds it once more and signs only when it is
+     the same one (`approvalStep`). */
+  const buildAt = useCallback(
+    (feeRate: number) => buildTransaction(() => generateTx({ amount, recipients }, feeRate, utxos)),
+    [generateTx, amount, recipients, utxos]
+  );
+  const [shown, setShownState] = useState(() =>
+    kept.shown?.choice === selectedFee ? kept.shown : firstShown()
+  );
+  const setShown = useCallback(
+    (next: ShownSend) => {
+      kept.shown = next;
+      setShownState(next);
+    },
+    [kept]
+  );
   /* With no transaction to show, other coins are tried as they arrive. State
      adjusted during render, React's pattern for a changed input. */
   const coins = utxos.map(({ txid, vout }) => `${txid}:${vout}`).join();
-  const [builtOver, setBuiltOver] = useState(coins);
-  if (shown.kind === 'not-covered' && builtOver !== coins) {
-    setBuiltOver(coins);
-    setShown(build());
-  }
-  const isNotCovered = shown.kind === 'not-covered';
+  if (shown.transaction.kind === 'not-covered' && shown.coins !== coins)
+    setShown({ ...shown, coins, transaction: buildAt(shown.rate) });
+  const isNotCovered = shown.transaction.kind === 'not-covered';
   const isWithoutTransaction = !isBroadcasting && !isSubmitted && isNotCovered;
+  const { isHeld, pressProps } = useDeliberatePress(shown.replaced?.at ?? null);
 
-  function build() {
-    return buildTransaction(() =>
-      generateTx({ amount, recipients }, selectedFee?.feeRate ?? 0, utxos)
-    );
+  function firstShown(): ShownSend {
+    const rates = peek();
+    const rate = rates && rateOfChoice(choiceOf(selectedFee), rates);
+    const first = {
+      choice: selectedFee,
+      rate: rate ?? selectedFee.feeRate ?? 0,
+      coins: utxos.map(({ txid, vout }) => `${txid}:${vout}`).join(),
+      calculatedAt: rate == null ? null : Date.now(),
+      replaced: null,
+    };
+    const next = { ...first, transaction: buildAt(first.rate) };
+    kept.shown = next;
+    return next;
   }
 
   const isInsufficientBalance = availableBalance.amount.isLessThan(amount.amount);
@@ -103,20 +135,42 @@ export function useRpcSendTransferActions() {
     // HACK -- Cat21: run once at a time (`onApprove` below). Upstream:
     // async function onApprove() {
     async function signAndBroadcast() {
+      // HACK -- Cat21: nothing is approved with fee rates that are too old.
+      const rates = readNow();
+      if (rates == null) return;
+      /* HACK -- Cat21: a valid fee keeps its rate. After that the choice has
+         the present one; a typed rate above its bound counts as not chosen,
+         which is the standard option. */
+      const isValid = shown.calculatedAt != null && isCurrent(shown.calculatedAt);
+      const chosenRate = isValid ? shown.rate : rateOfChoice(choiceOf(shown.choice), rates);
+      const rate = chosenRate ?? rates.standard.rate;
+      const choice = chosenRate == null ? fees.standard : shown.choice;
+      const calculated = {
+        choice,
+        rate,
+        coins,
+        calculatedAt: isValid ? shown.calculatedAt : Date.now(),
+      };
       // HACK -- Cat21: a transaction the person has not seen is shown, not signed.
-      const approval = approvalStep(
-        shown,
-        buildTransaction(() => generateTx({ amount, recipients }, selectedFee?.feeRate ?? 0, utxos))
-      );
+      const approval = approvalStep({
+        shown: shown.transaction,
+        shownRate: shown.rate,
+        rate,
+        buildAt,
+      });
       if (approval.step === 'show') {
-        if (approval.next.kind === 'failed') {
+        const { next, change } = approval;
+        if (next.kind === 'failed') {
           await answers.refuse();
-          return onError(approval.next.error);
+          return onError(next.error);
         }
-        setShown(approval.next);
-        setIsChanged(approval.next.kind === 'built');
+        const now = Date.now();
+        const replaced = next.kind === 'built' ? { change, at: now } : null;
+        setShown({ ...calculated, calculatedAt: now, transaction: next, replaced });
+        if (choice !== shown.choice) onSetSelectedFee(choice);
         return;
       }
+      setShown({ ...shown, ...calculated });
 
       setIsBroadcasting(true);
       let isSigned = false;
@@ -227,9 +281,11 @@ export function useRpcSendTransferActions() {
       isError: isInsufficientBalance || isWithoutTransaction,
       isBroadcasting,
       isSubmitted,
-      // HACK -- Cat21: a request that ended is not approved again, and none while the
-      // fee rates are too old.
-      isApproveOff: isReadingEnd || endReason !== null || !areFeesCurrent,
+      // HACK -- Cat21: a request that ended is not approved again, none while the
+      // fee rates are too old, and a new fee not in its first second.
+      isApproveOff: isReadingEnd || endReason !== null || !areFeesCurrent || isHeld,
+      // HACK -- Cat21: the press that brought a new fee does not approve it.
+      approveProps: pressProps(onApprove),
       onCancel,
       onApprove,
     });
@@ -238,16 +294,20 @@ export function useRpcSendTransferActions() {
     isInsufficientBalance,
     isWithoutTransaction,
     areFeesCurrent,
+    isHeld,
     isBroadcasting,
     isSubmitted,
     navigate,
     shown,
-    selectedFee?.feeRate,
-    generateTx,
+    setShown,
+    buildAt,
+    coins,
+    fees.standard,
+    onSetSelectedFee,
+    pressProps,
+    readNow,
     amount,
     documentId,
-    recipients,
-    utxos,
     signTransaction,
     assertPickedCoinsOnNetwork,
     checkIfInputsIncludeTaproot,
@@ -264,6 +324,7 @@ export function useRpcSendTransferActions() {
     readEndAgain,
   ]);
 
+  const shownTx = shown.transaction.kind === 'built' ? shown.transaction.tx : null;
   return {
     approverActions,
     // HACK -- Cat21: why the request takes no approval any more.
@@ -271,10 +332,11 @@ export function useRpcSendTransferActions() {
     isBroadcasting,
     isSubmitted,
     // HACK -- Cat21: what the screen says about the transaction it shows.
-    shownFee:
-      shown.kind === 'built' ? createMoney(shown.tx.fee, 'BTC') : (selectedFee?.txFee ?? null),
-    droppedChange: shown.kind === 'built' ? shown.tx.droppedChange : 0,
-    isChanged,
+    shownFee: shownTx ? createMoney(shownTx.fee, 'BTC') : (selectedFee?.txFee ?? null),
+    shownRate: shown.rate,
+    droppedChange: shownTx?.droppedChange ?? 0,
+    change: shown.replaced?.change ?? null,
+    areFeesCurrent,
     isNotCovered,
   };
 }

@@ -37,9 +37,13 @@ describe('buildTransaction', () => {
 });
 
 describe('approvalStep', () => {
+  /** An approval of `shown`, built at 2 sat/vB, with what the coins give now at each rate. */
+  function approve(shown: Built, now: Record<number, Built>, rate = 2) {
+    return approvalStep({ shown, shownRate: 2, rate, buildAt: atRate => now[atRate] });
+  }
+
   it('signs the shown transaction while the coins still give it', () => {
-    const shown = built('aa', 141);
-    expect(approvalStep(shown, built('aa', 141))).toEqual({
+    expect(approve(built('aa', 141), { 2: built('aa', 141) })).toEqual({
       step: 'sign',
       tx: { hex: 'aa', fee: 141 },
     });
@@ -47,13 +51,35 @@ describe('approvalStep', () => {
 
   it('shows another transaction first, also at the same fee', () => {
     const next = built('bb', 141);
-    expect(approvalStep(built('aa', 141), next)).toEqual({ step: 'show', next });
+    expect(approve(built('aa', 141), { 2: next })).toEqual({ step: 'show', next, change: 'coins' });
   });
 
   it('signs nothing when the coins no longer cover the send, or cover it only now', () => {
     const notCovered: Built = { kind: 'not-covered' };
-    expect(approvalStep(built('aa', 141), notCovered)).toEqual({ step: 'show', next: notCovered });
+    expect(approve(built('aa', 141), { 2: notCovered })).toMatchObject({
+      step: 'show',
+      next: notCovered,
+    });
     const next = built('aa', 141);
-    expect(approvalStep(notCovered, next)).toEqual({ step: 'show', next });
+    expect(approve(notCovered, { 2: next })).toMatchObject({ step: 'show', next });
+  });
+
+  it('shows the transaction of another rate, and says what changed', () => {
+    const next = built('cc', 211);
+    expect(approve(built('aa', 141), { 2: built('aa', 141), 3: next }, 3)).toEqual({
+      step: 'show',
+      next,
+      change: 'rates',
+    });
+    expect(approve(built('aa', 141), { 2: built('bb', 141), 3: next }, 3)).toEqual({
+      step: 'show',
+      next,
+      change: 'both',
+    });
+  });
+
+  it('signs when another rate gives the same transaction', () => {
+    const same = built('aa', 141);
+    expect(approve(same, { 2: same, 2.001: same }, 2.001)).toMatchObject({ step: 'sign' });
   });
 });

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createBitcoinFeeRatesQueryKey } from '@leather.io/queries';
 
-import { useCurrentFeeRates } from './current-fee-rates';
+import { useCurrentFeeRates, useFeeRatesAtClick } from './current-fee-rates';
 
 /**
  * How old the fee rates of a send may be, and how they are asked for. The real
@@ -43,11 +43,14 @@ function openWindow({ answeredAt, parts = 1 }: { answeredAt?: number; parts?: nu
   function wrapper({ children }: { children: ReactNode }) {
     return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   }
+  function openClick() {
+    return renderHook(() => useFeeRatesAtClick(), { wrapper }).result;
+  }
   function openPart() {
     return renderHook(() => useCurrentFeeRates({ enabled: true }), { wrapper }).result;
   }
   const readers = Array.from({ length: parts }, openPart);
-  return { read: readers[0], openPart };
+  return { read: readers[0], openPart, openClick };
 }
 
 async function pass(ms: number) {
@@ -119,6 +122,52 @@ describe('the age of the fee rates', () => {
     expect(read.current).toMatchObject({ isLoading: true, isUnknown: false });
     await pass(5_000);
     expect(read.current).toMatchObject({ isLoading: false, isUnknown: true });
+  });
+});
+
+describe('the fee rates at a click', () => {
+  it('are current for ten minutes, also without a render since', async () => {
+    const { openClick } = openWindow();
+    await pass(10);
+    const click = openClick();
+    expect(click.current.readNow()).toEqual(rates);
+    // The computer sleeps: the clock moves, no timer runs.
+    vi.setSystemTime(START + 10 * MINUTE - 1_000);
+    expect(click.current.readNow()).toEqual(rates);
+    vi.setSystemTime(START + 8 * 60 * MINUTE);
+    expect(click.current.peek()).toBeNull();
+  });
+
+  it('are none when their answer lies ahead', async () => {
+    const { openClick } = openWindow();
+    await pass(10);
+    const click = openClick();
+    vi.setSystemTime(START - MINUTE);
+    expect(click.current.peek()).toBeNull();
+  });
+
+  it('render the screen again when they are too old', async () => {
+    const { read, openClick } = openWindow();
+    await pass(10);
+    const click = openClick();
+    const before = click.current;
+    vi.setSystemTime(START + 11 * MINUTE);
+    act(() => void click.current.readNow());
+    expect(click.current).not.toBe(before);
+    expect(read.current.rates).toEqual(rates);
+  });
+});
+
+describe('a window that was hidden for longer than ten minutes', () => {
+  it('is loading until the next answer', async () => {
+    const { read } = openWindow();
+    await pass(10);
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    await pass(11 * MINUTE);
+    expect(read.current).toMatchObject({ rates: undefined, isLoading: true, isUnknown: false });
+    visibility.mockReturnValue('visible');
+    await pass(16_000);
+    expect(read.current).toMatchObject({ rates, isLoading: false, isUnknown: false });
   });
 });
 

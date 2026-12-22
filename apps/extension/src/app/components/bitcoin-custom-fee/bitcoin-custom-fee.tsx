@@ -23,7 +23,7 @@ interface BitcoinCustomFeeProps {
   customFeeInitialValue: string;
   hasInsufficientBalanceError: boolean;
   isSendingMax: boolean;
-  onChooseFee({ feeRate, feeValue, time, isCustomFee }: OnChooseFeeArgs): Promise<void>;
+  onChooseFee(args: OnChooseFeeArgs): Promise<void>;
   onSetSelectedFeeType(value: BtcFeeType | null): void;
   onValidateBitcoinSpend(value: number): boolean;
   recipients: TransferRecipient[];
@@ -62,7 +62,11 @@ export function BitcoinCustomFee({
       const feeValue = feeValues.fee;
       const isValid = onValidateBitcoinSpend(feeValue);
       if (!isValid) return;
+      /* HACK -- Cat21: with the typed rate as the choice. Upstream:
       await onChooseFee({ feeRate: Number(feeRate), feeValue, time: '', isCustomFee: true });
+      */
+      const typed = Number(feeRate);
+      await onChooseFee({ feeRate: typed, feeValue, time: '', choice: { typed } });
     },
     [onSetSelectedFeeType, getCustomFeeValues, onValidateBitcoinSpend, onChooseFee]
   );

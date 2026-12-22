@@ -40,6 +40,10 @@ vi.mock('@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction', () =
 vi.mock('../../hooks/use-send-form-navigate', () => ({
   useSendFormNavigate: () => ({ toErrorPage: vi.fn() }),
 }));
+// Calculates the send again; its own spec covers it.
+vi.mock('./use-confirm-reviewed-send', () => ({
+  useConfirmReviewedSend: () => ({ confirm: vi.fn(), isHeld: false, pressProps: () => ({}) }),
+}));
 vi.mock('@app/common/persistence', () => ({ queryClient: { invalidateQueries: vi.fn() } }));
 vi.mock('@app/features/container/headers/page.header', () => ({ PageHeader: () => null }));
 vi.mock('@app/components/address-displayer/form-address-displayer', () => ({
@@ -58,11 +62,18 @@ function renderConfirmation(droppedChange = 0) {
             state: {
               tx: 'aa',
               fee: 500,
-              feeRowValue: '(Custom) 3.01 sats/vB',
+              unsignedTx: 'bb',
+              values: {
+                recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
+                amount: '0.0001',
+              },
+              isSendingMax: false,
+              choice: { option: 'high' },
+              calculatedAt: Date.now(),
+              change: null,
               feeRate: 3.0123,
               droppedChange,
               time: '~10 min',
-              recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
             },
           },
         ]}

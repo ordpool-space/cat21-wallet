@@ -3521,7 +3521,7 @@ describe('a site request reaches the signer only through the signing gate', () =
       'pages/cat21-confirm/use-cat21-rpc-deps.ts',
       'pages/rpc-send-transfer/use-rpc-send-transfer-actions.tsx',
       'pages/rpc-sign-bip322-message/use-sign-bip322-message.ts',
-      'pages/send/send-crypto-asset-form/form/btc/use-btc-choose-fee.tsx',
+      'pages/send/send-crypto-asset-form/form/btc/use-btc-send-transaction.ts',
     ]);
   });
 

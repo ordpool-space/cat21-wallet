@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 
-import { Box, styled } from 'leather-styles/jsx';
+import { Box } from 'leather-styles/jsx';
 
 import { Approver, BtcAvatarIcon } from '@leather.io/ui';
 /* HACK -- Cat21: the fiat value comes from `fiatValueOf`. Upstream:
@@ -35,6 +35,8 @@ import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send
 // HACK -- Cat21: says that the request ended.
 import { PsbtRefusal } from '@app/features/psbt-signer/psbt-request-network';
 import { SigningAccountCard } from '@app/features/rpc-stacks-transaction-request/signing-account-card/signing-account-card';
+// HACK -- Cat21: why "Approve" has to be clicked again.
+import { FeeChangedLine } from '@app/features/shown-fee/fee-changed-line';
 import { useBreakOnNonCompliantEntity } from '@app/query/common/compliance-checker/compliance-checker.query';
 import { useCurrentAccountId } from '@app/store/accounts/account';
 
@@ -43,21 +45,10 @@ import { useRpcSendTransferContext } from './rpc-send-transfer.context';
 import { totalSpendText } from './total-spend-text';
 import { useRpcSendTransferActions } from './use-rpc-send-transfer-actions';
 
-/* HACK -- Cat21: why "Approve" has to be clicked again. */
-const coinsChangedLine =
-  'Your coins changed, so the fee was calculated again. Check it and approve again.';
-
 export function RpcSendTransfer() {
   const currentAccount = useCurrentAccountId();
-  const {
-    availableBalance,
-    isLoadingFees,
-    marketData,
-    onUserActivatesFeeEditor,
-    selectedFee,
-    // HACK -- Cat21: whether the fee rates are current.
-    areFeesCurrent,
-  } = useFeeEditorContext();
+  const { availableBalance, isLoadingFees, marketData, onUserActivatesFeeEditor, selectedFee } =
+    useFeeEditorContext();
   const { recipients, recipientAddresses, amount, origin, isLoadingBalance, tabId } =
     useRpcSendTransferContext();
 
@@ -78,8 +69,10 @@ export function RpcSendTransfer() {
     isBroadcasting,
     isSubmitted,
     shownFee,
+    shownRate,
     droppedChange,
-    isChanged,
+    change,
+    areFeesCurrent,
     isNotCovered,
   } = useRpcSendTransferActions();
   const showOverlay = isBroadcasting || isSubmitted;
@@ -136,14 +129,16 @@ export function RpcSendTransfer() {
             isSponsored={false}
             marketData={marketData}
             onEditFee={onUserActivatesFeeEditor}
-            /* HACK -- Cat21: the rate with the shown transaction's fee. Upstream:
+            /* HACK -- Cat21: the shown transaction's rate and fee. Upstream:
             selectedFee={selectedFee}
             */
-            selectedFee={shownFee ? { ...selectedFee, txFee: shownFee } : selectedFee}
+            selectedFee={
+              shownFee ? { ...selectedFee, feeRate: shownRate, txFee: shownFee } : selectedFee
+            }
           />
           {/* HACK -- Cat21: why the fee is higher than the chosen rate. */}
           {droppedChange > 0 && (
-            <Box px="space.05" pb="space.03">
+            <Box px="space.05" pt="space.02" pb="space.03">
               <DroppedChangeLine sats={droppedChange} />
             </Box>
           )}
@@ -156,13 +151,9 @@ export function RpcSendTransfer() {
           {/* HACK -- Cat21: why the request is not approved any more. */}
           <PsbtRefusal reason={endReason} isReadingAgain={false} />
           <TransactionActionsTitle amount={totalFiatValue} isLoading={isLoadingBalance} />
-          {/* HACK -- Cat21: the coins gave another transaction than the one shown
-              before; said beside "Approve", where it is seen without scrolling. */}
-          {isChanged ? (
-            <styled.p pb="space.03" textStyle="body.02" data-testid="request-coins-changed">
-              {coinsChangedLine}
-            </styled.p>
-          ) : null}
+          {/* HACK -- Cat21: why the fee is another one than shown before; said beside
+              "Approve", where it is seen without scrolling. */}
+          {change ? <FeeChangedLine change={change} /> : null}
           {/* HACK -- Cat21: why "Approve" is off. */}
           {areFeesCurrent ? null : (
             <Box pb="space.03">

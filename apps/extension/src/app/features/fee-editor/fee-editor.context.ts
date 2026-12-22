@@ -15,6 +15,13 @@ export interface Fee {
 export type Fees = Record<FeePriority, Fee>;
 export type FeeType = 'fee-rate' | 'fee-value';
 
+/* HACK -- Cat21: what a person chose, held by a window that takes the editor
+   off the screen for a while and shows it again. */
+export interface KeptFeeChoice {
+  selectedFee: Fee | null;
+  customFee: string | null;
+}
+
 interface FeeEditorContext {
   availableBalance: Money;
   customFee: string;

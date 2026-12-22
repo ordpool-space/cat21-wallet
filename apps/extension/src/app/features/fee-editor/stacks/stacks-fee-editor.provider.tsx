@@ -36,6 +36,8 @@ export function StacksFeeEditorProvider({
             isSponsored={isSponsored}
             // HACK -- Cat21: the age limit is for bitcoin fee rates.
             areFeesCurrent
+            // HACK -- Cat21: these windows keep the editor on the screen.
+            kept={null}
             marketData={marketData}
             onGoBack={onGoBack}
           >

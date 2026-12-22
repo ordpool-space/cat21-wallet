@@ -1,3 +1,5 @@
+import type { ButtonHTMLAttributes } from 'react';
+
 import { HStack, styled } from 'leather-styles/jsx';
 
 import { Button, CheckmarkIcon, SkeletonLoader } from '@leather.io/ui';
@@ -9,6 +11,9 @@ interface GetTransactionActionsArgs {
   isSubmitted: boolean;
   /* HACK -- Cat21: names the action, and does not take it. */
   isApproveOff?: boolean;
+  /* HACK -- Cat21: the handlers of "Approve", for a window whose fee can be
+     calculated anew under the pointer. */
+  approveProps?: Pick<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick' | 'onKeyDown'>;
   onCancel(): void;
   onApprove(): Promise<void> | void;
 }
@@ -18,6 +23,7 @@ export function getTransactionActions({
   isBroadcasting,
   isSubmitted,
   isApproveOff = false,
+  approveProps,
   onCancel,
   onApprove,
 }: GetTransactionActionsArgs) {
@@ -53,8 +59,15 @@ export function getTransactionActions({
     <Button key="cancel" onClick={onCancel} fullWidth variant="outline">
       <styled.span textStyle="label.02">Cancel</styled.span>
     </Button>,
-    // HACK -- Cat21: upstream has no `disabled`.
-    <Button type="submit" key="approve" onClick={onApprove} disabled={isApproveOff} fullWidth>
+    // HACK -- Cat21: upstream has no `disabled` and no `approveProps`.
+    <Button
+      type="submit"
+      key="approve"
+      onClick={onApprove}
+      disabled={isApproveOff}
+      fullWidth
+      {...approveProps}
+    >
       <styled.span textStyle="label.02">Approve</styled.span>
     </Button>,
   ];

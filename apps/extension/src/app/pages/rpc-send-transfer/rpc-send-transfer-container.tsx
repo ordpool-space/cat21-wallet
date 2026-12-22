@@ -32,7 +32,8 @@ import { useCurrentUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
 import { useAccountRequest } from '@app/services/accounts/use-account-request';
 
-import { RpcSendTransferProvider } from './rpc-send-transfer.context';
+// HACK -- Cat21: with what the window holds.
+import { type KeptSendTransfer, RpcSendTransferProvider } from './rpc-send-transfer.context';
 import { useRpcSendTransfer } from './use-rpc-send-transfer';
 
 export function RpcSendTransferContainer() {
@@ -68,6 +69,12 @@ export function RpcSendTransferContainer() {
      stays when they become too old, with "Approve" off until new ones arrive. */
   const [hasOpened, setHasOpened] = useState(false);
   if (quotes != null && !hasOpened) setHasOpened(true);
+  // HACK -- Cat21: the choice and the shown transaction outlive the waits below.
+  const [kept] = useState<KeptSendTransfer>(() => ({
+    selectedFee: null,
+    customFee: null,
+    shown: null,
+  }));
   const openQuotes = hasOpened ? lastQuotes : quotes;
 
   /* HACK -- Cat21: a site's send request is shown only against a known
@@ -124,6 +131,7 @@ export function RpcSendTransferContainer() {
             isSendingMax={false}
             // HACK -- Cat21: see `hasOpened`.
             keepsLastRates={hasOpened}
+            kept={kept}
             marketData={btcMarketData}
             onGoBack={() => navigate(RouteUrls.RpcSendTransfer)}
             recipients={recipients}
@@ -134,6 +142,8 @@ export function RpcSendTransferContainer() {
                 ...sendTransferState,
                 isLoadingBalance,
                 utxos,
+                // HACK -- Cat21: see `kept`.
+                kept,
               }}
             >
               <Outlet />

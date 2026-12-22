@@ -9,6 +9,10 @@ import type { OwnedUtxo } from '@leather.io/models';
 import { BitcoinSendFormValues } from '@shared/models/form.model';
 import { RouteUrls } from '@shared/route-urls';
 
+// HACK -- Cat21: what the review page needs to calculate a fee again.
+import type { FeeChoice } from '@app/features/shown-fee/fee-choice';
+import type { FeeChange } from '@app/features/shown-fee/shown-transaction';
+
 interface ConfirmationRouteState {
   decimals?: number;
   token?: string;
@@ -21,14 +25,31 @@ interface ConfirmationRouteStacksSip10Args {
   tx: StacksTransactionWire;
 }
 
+/* HACK -- Cat21: the review page shows what the transaction pays and calculates
+   it again when it is too old. Upstream:
 interface ConfirmationRouteBtcArgs {
   tx: string;
   recipient: string;
   fee: number;
   feeRowValue: string;
-  // HACK -- Cat21: the chosen rate and the change that is part of the fee, in sats.
-  feeRate: number;
+  time: string;
+}
+*/
+export interface ConfirmationRouteBtcArgs {
+  tx: string;
+  /** The transaction before signing: the same coins, outputs and fee give the same one. */
+  unsignedTx: string;
+  values: BitcoinSendFormValues;
+  isSendingMax: boolean;
+  /** What the transaction pays, in sats, and the part of it that is change. */
+  fee: number;
   droppedChange: number;
+  feeRate: number;
+  choice: FeeChoice;
+  /** From when the fee is valid. */
+  calculatedAt: number;
+  /** Why it replaced the transaction shown before, null for the first one. */
+  change: FeeChange | null;
   time: string;
 }
 
@@ -41,9 +62,13 @@ export function useSendFormNavigate() {
       toChooseTransactionFee(
         isSendingMax: boolean,
         utxos: OwnedUtxo[],
-        values: BitcoinSendFormValues
+        values: BitcoinSendFormValues,
+        // HACK -- Cat21: takes the place of a review page whose fee is too old.
+        replace = false
       ) {
         return navigate(RouteUrls.SendBtcChooseFee, {
+          // HACK -- Cat21: see `replace`.
+          replace,
           state: {
             isSendingMax,
             utxos,
@@ -51,14 +76,13 @@ export function useSendFormNavigate() {
           },
         });
       },
+      /* HACK -- Cat21: `replace` for a transaction that takes the place of the
+         one on the review page. Upstream:
       toConfirmAndSignBtcTransaction({
         tx,
         recipient,
         fee,
         feeRowValue,
-        // HACK -- Cat21: for the fee row of the review page.
-        feeRate,
-        droppedChange,
         time,
       }: ConfirmationRouteBtcArgs) {
         return navigate(RouteUrls.SendBtcConfirmation, {
@@ -67,12 +91,13 @@ export function useSendFormNavigate() {
             recipient,
             fee,
             feeRowValue,
-            // HACK -- Cat21: for the fee row of the review page.
-            feeRate,
-            droppedChange,
             time,
           } as ConfirmationRouteState,
         });
+      },
+      */
+      toConfirmAndSignBtcTransaction(state: ConfirmationRouteBtcArgs) {
+        return navigate(RouteUrls.SendBtcConfirmation, { replace: state.change != null, state });
       },
       toConfirmAndSignStxTransaction(tx: StacksTransactionWire, showFeeChangeWarning: boolean) {
         return navigate(RouteUrls.SendStxConfirmation, {

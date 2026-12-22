@@ -1,4 +1,6 @@
-import { useState } from 'react';
+// HACK -- Cat21: `useEffect` for the held choice. Upstream:
+// import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import type { MarketData, Money } from '@leather.io/models';
@@ -12,6 +14,7 @@ import {
   feeEditorContext as FeeEditorContext,
   type FeeType,
   type Fees,
+  type KeptFeeChoice,
 } from './fee-editor.context';
 
 interface FeeEditorProviderProps extends HasChildren {
@@ -23,6 +26,8 @@ interface FeeEditorProviderProps extends HasChildren {
   isSponsored: boolean;
   // HACK -- Cat21: see the context.
   areFeesCurrent: boolean;
+  // HACK -- Cat21: where the choice is held, null when it ends with this editor.
+  kept: KeptFeeChoice | null;
   /* HACK -- Cat21: null when no price is known. Upstream:
   marketData: MarketData;
   */
@@ -38,6 +43,7 @@ export function FeeEditorProvider({
   isLoadingFees,
   isSponsored,
   areFeesCurrent,
+  kept,
   marketData,
   onGoBack,
 }: FeeEditorProviderProps) {
@@ -45,8 +51,15 @@ export function FeeEditorProvider({
   const defaultCustomFee = fees.custom.feeRate?.toString() || fees.custom.feeValue?.toString();
 
   const [loadedFee, setLoadedFee] = useState<Fee>(defaultFee);
+  /* HACK -- Cat21: from the choice held before. Upstream:
   const [selectedFee, setSelectedFee] = useState<Fee>(defaultFee);
   const [customFee, setCustomFee] = useState<string>(defaultCustomFee ?? '');
+  */
+  const [selectedFee, setSelectedFee] = useState<Fee>(kept?.selectedFee ?? defaultFee);
+  const [customFee, setCustomFee] = useState<string>(kept?.customFee ?? defaultCustomFee ?? '');
+  useEffect(() => {
+    if (kept) Object.assign(kept, { selectedFee, customFee });
+  }, [kept, selectedFee, customFee]);
   const navigate = useNavigate();
 
   return (

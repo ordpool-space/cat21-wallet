@@ -40,12 +40,14 @@ const coins = [cleanCoin, inscriptionCoin];
 // Signing in, the coin scan and the review each take a while on a busy machine.
 test.setTimeout(60_000);
 
-async function capture(target: Page, name: string, button: Locator) {
+async function capture(target: Page, name: string, button: Locator, line: Locator) {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   await target.setViewportSize({ width: 390, height: 640 });
-  // The window slides its lower part in; a trial click waits until the button stands still.
+  // The parts of a request's window fade in; this is their end.
+  await target.addStyleTag({ content: '* { opacity: 1 !important; transform: none !important }' });
+  await line.evaluate(element => element.scrollIntoView({ block: 'center' }));
   await button.click({ trial: true });
-  await target.screenshot({ path: path.join(OUT_DIR, `${name}.png`) });
+  await target.screenshot({ path: path.join(OUT_DIR, `${name}.png`), animations: 'disabled' });
 }
 
 const cases = [
@@ -124,7 +126,12 @@ for (const { name, shot, amountSats, changeOutputs } of casesAt(FEE_AT_RATE.high
     await highOption.click();
     const details = sendPage.confirmationDetails;
     await expect(details).toBeVisible();
-    await capture(page, `review-send-${shot}`, sendPage.infoCardButton);
+    await capture(
+      page,
+      `review-send-${shot}`,
+      sendPage.infoCardButton,
+      details.getByText('Fee', { exact: true })
+    );
     const recipientText = await textOf(sendPage.confirmationDetailsRecipient);
     const reviewText = await textOf(details);
     await sendPage.clickInfoCardButton();
@@ -143,6 +150,8 @@ for (const { name, shot, amountSats, changeOutputs } of casesAt(FEE_AT_RATE.high
 }
 
 for (const { name, shot, amountSats, changeOutputs } of casesAt(FEE_AT_RATE.standard)) {
+  // A request opens only when the coins cover every option, and the high one is dearer than this.
+  if (amountSats + FEE_AT_RATE.high > CLEAN_SATS) continue;
   test(`a site's send request ${name} shows what the transaction pays`, async ({
     context,
     page,
@@ -158,7 +167,8 @@ for (const { name, shot, amountSats, changeOutputs } of casesAt(FEE_AT_RATE.stan
     await expect(
       popup.getByTestId(SendCryptoAssetSelectors.PlainSendKeptOutAsset).first()
     ).toBeVisible();
-    await capture(popup, `site-request-${shot}`, approve);
+    const feeRow = popup.getByRole('button').filter({ hasText: 'sats/vB' });
+    await capture(popup, `site-request-${shot}`, approve, feeRow);
     const requestText = await textOf(popup.locator('body'));
     await approve.click();
     await expect.poll(() => sent.length).toBe(1);
