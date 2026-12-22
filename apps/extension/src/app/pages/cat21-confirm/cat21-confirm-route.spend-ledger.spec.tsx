@@ -1266,6 +1266,13 @@ describe('the limits while today’s spend is not read', () => {
     }
   );
 
+  it('says one thing at a time while the coins are checked as well', async () => {
+    mocks.previewRead = () => new Promise(() => undefined);
+    await openUnread();
+    expect(shown('cat21-funding-notice-checking')).not.toBeNull();
+    expect(shown('cat21-limits-checking')).toBeNull();
+  });
+
   it('missing funds stay told beside a failed read', async () => {
     mocks.coins = [];
     await openUnread();

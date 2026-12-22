@@ -980,7 +980,9 @@ function Cat21ConfirmRoute() {
     [...(catCoinBox ? [catCoinBox] : []), ...landingBoxes],
     assetConsents
   );
-  const limitsChecking = needsSpentToday && !spentToday.isError && limit == null;
+  // One line at a time: the coins' own check says it already.
+  const limitsChecking =
+    needsSpentToday && !spentToday.isError && limit == null && fundingModel.kind !== 'checking';
   const decisionNotes =
     refusalSentence == null && !limitsChecking ? (
       fundingArea

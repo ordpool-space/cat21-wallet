@@ -31,6 +31,7 @@ test.describe('CAT-21 caps bind the real autonomous (Path 3 / NMH) pipeline', ()
   });
 
   test('an over-cap AUTONOMOUS (mcp-nmh) mint is rejected by the caps via SILENT auto-confirm', async ({
+    context,
     page,
     extensionId,
   }) => {
@@ -47,6 +48,26 @@ test.describe('CAT-21 caps bind the real autonomous (Path 3 / NMH) pipeline', ()
     await page.getByTestId('cat21-agent-policy-form').waitFor();
     await page.locator('[name="maxSpendPerActionSats"]').fill('200');
     await page.getByTestId('cat21-agent-policy-save').click();
+
+    // The answers posted to the agent, heard by a second page of the wallet:
+    // the limit's sentence alone stands in the dialog before any confirm, so
+    // only the posted answer proves that the auto-confirm ran.
+    const listener = await context.newPage();
+    await listener.goto(`chrome-extension://${extensionId}/index.html`);
+    await listener.evaluate(() => {
+      const answers: unknown[] = [];
+      Object.assign(globalThis, { cat21Answers: answers });
+      chrome.runtime.onMessage.addListener((message: unknown) => {
+        if (
+          typeof message === 'object' &&
+          message !== null &&
+          'source' in message &&
+          message.source === 'cat21-result-bus'
+        ) {
+          answers.push(message);
+        }
+      });
+    });
 
     // 2. Stash an AUTONOMOUS mint intent exactly as the NMH relay does, then
     //    open the confirm route with the request id.
@@ -82,5 +103,26 @@ test.describe('CAT-21 caps bind the real autonomous (Path 3 / NMH) pipeline', ()
     await expect(error).toBeVisible({ timeout: 20_000 });
     await expect(error).toContainText('per-action spending limit');
     await expect(error).not.toContainText('spend-above-action-cap');
+
+    // 4. The limit holds the button, which never stops the auto-confirm: the
+    //    agent gets its one answer, the caps' refusal.
+    await expect
+      .poll(() => listener.evaluate(() => Reflect.get(globalThis, 'cat21Answers')), {
+        timeout: 20_000,
+      })
+      .toEqual([
+        {
+          source: 'cat21-result-bus',
+          requestId,
+          result: {
+            ok: false,
+            value: {
+              reason: 'policy-denied',
+              detail: expect.stringContaining('spend-above-action-cap'),
+            },
+          },
+        },
+      ]);
+    await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
   });
 });
