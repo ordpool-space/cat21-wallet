@@ -1,4 +1,6 @@
 import { BrowserContext, Page } from '@playwright/test';
+// HACK -- Cat21: the click that closes the request window.
+import { clickThatClosesPopup } from '@tests/click-that-closes-popup';
 import {
   TEST_TESNET_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
   TEST_TESTNET_ACCOUNT_2_BTC_ADDRESS,
@@ -32,7 +34,10 @@ function clickActionButton(context: BrowserContext) {
     const popup = await context.waitForEvent('page');
     await popup.waitForTimeout(1000);
     const btn = popup.locator(`text="${buttonToPress}"`);
-    await btn.click();
+    /* HACK -- Cat21: "Cancel" closes the window in its click handler, which can
+       beat the click's own answer (see clickThatClosesPopup). */
+    if (buttonToPress === 'Cancel') await clickThatClosesPopup(popup, btn);
+    else await btn.click();
   };
 }
 

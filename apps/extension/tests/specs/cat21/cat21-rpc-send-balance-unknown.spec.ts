@@ -1,4 +1,5 @@
 import { expect } from '@playwright/test';
+import { clickThatClosesPopup } from '@tests/click-that-closes-popup';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -56,7 +57,7 @@ test.describe('A site send request with an unread balance', () => {
       path: path.join(OUT_DIR, 'guthaben-unbekannt-website-anfrage-nachher.png'),
     });
 
-    await popup.getByTestId(SendCryptoAssetSelectors.BtcBalanceReject).click();
+    await clickThatClosesPopup(popup, popup.getByTestId(SendCryptoAssetSelectors.BtcBalanceReject));
     const result = await answer;
     expect(result).toMatchObject({
       jsonrpc: '2.0',
