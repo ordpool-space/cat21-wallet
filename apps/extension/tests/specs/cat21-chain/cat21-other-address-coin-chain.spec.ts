@@ -1,7 +1,8 @@
-import { expect } from '@playwright/test';
+import { type Page, expect } from '@playwright/test';
 import { hex } from '@scure/base';
 import { HDKey } from '@scure/bip32';
-import { mnemonicToSeedSync } from '@scure/bip39';
+import { generateMnemonic, mnemonicToSeedSync } from '@scure/bip39';
+import { wordlist } from '@scure/bip39/wordlists/english';
 import * as btc from '@scure/btc-signer';
 import { pubECDSA, randomPrivateKeyBytes } from '@scure/btc-signer/utils';
 import { decryptMnemonic } from '@stacks/encryption';
@@ -10,7 +11,10 @@ import {
   testAccountSessionKey,
   testFingerprint,
 } from '@tests/page-object-models/onboarding.page';
+import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { KnownOrdinalWalletType, Network, executeMint } from 'ordpool-sdk/core';
+
+import { BtcFeeType } from '@leather.io/models';
 
 import { test } from '../../fixtures/fixtures';
 import {
@@ -40,6 +44,9 @@ import {
  *   2. CHAIN TRUTH  - the wallet's own mint leaves such a coin alone, although
  *                     it is the smallest that covers, pays with one at the
  *                     payment address, and confirms.
+ *   3. THE ADVICE   - what the dialog tells the person to do works: "Send max"
+ *                     to the own address, then the mint pays with that coin and
+ *                     the sentence is gone.
  *
  * Prerequisites + run: see cat21-mint-chain.spec.ts header (same stack/config).
  */
@@ -49,6 +56,9 @@ const FEE_RATE = 5;
 /** Covers a mint at FEE_RATE (546 sats and the fee), and is smaller than any coin the lane funds. */
 const FOREIGN_BTC = 0.0001;
 const PAYMENT_BTC = 0.0005;
+/** Above the wallet's dust threshold and too little for a mint at FEE_RATE (546 sats and the fee). */
+const SMALL_PAYMENT_BTC = 0.00001;
+const CHANGE_BTC = 0.0005;
 
 /** A native-segwit key with its regtest address and script. */
 function segwitKey(privateKey: Uint8Array) {
@@ -63,12 +73,31 @@ type SegwitKey = ReturnType<typeof segwitKey>;
 async function receiveKey(index: number): Promise<SegwitKey> {
   const { encryptedSecretKey } =
     getTestSoftwareAccountDefaultWalletState().softwareKeys.entities[testFingerprint];
-  const mnemonic = await decryptMnemonic(encryptedSecretKey, testAccountSessionKey);
+  return keyAt(await decryptMnemonic(encryptedSecretKey, testAccountSessionKey), `0/${index}`);
+}
+
+/** The key of account 0 at `path` (`<change>/<index>`). */
+function keyAt(mnemonic: string, path: string): SegwitKey {
   const { privateKey } = HDKey.fromMasterSeed(mnemonicToSeedSync(mnemonic)).derive(
-    `m/84'/0'/0'/0/${index}`
+    `m/84'/0'/0'/${path}`
   );
-  if (!privateKey) throw new Error('the test account has no key there');
+  if (!privateKey) throw new Error(`the account has no key at ${path}`);
   return segwitKey(privateKey);
+}
+
+/** Opens the mint's confirm dialog on a fresh page, which scans every address again. */
+async function openMintDialog(page: Page, extensionId: string) {
+  await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-mint`);
+  await page.reload();
+  await page.getByTestId('cat21-mint-form').waitFor({ state: 'visible' });
+  await page.locator('input[name="feeRate"]').fill(String(FEE_RATE));
+  await page.getByTestId('cat21-mint-form-submit').click();
+  await page.getByTestId('cat21-confirmation-approve').waitFor({ state: 'visible' });
+}
+
+/** The sentence of the dialog for `sats` (grouped) and the payment address. */
+function otherAddressSentence(sats: string, paymentAddress: string) {
+  return `Up to ${sats}\u00a0sats sit at other addresses of this account and cannot pay here. To use them, first "Send max" to your own address ${paymentAddress}.`;
 }
 
 /** The coin, on both ords: the wallet's scan reads it from each. */
@@ -157,9 +186,21 @@ test.describe('a coin at another address of the account (regtest chain truth)', 
     const recipient = newRegtestAddress('bech32m');
 
     const refused = await postRawTx(await sdkMintOver(foreignCoin, payment, recipient));
-    // The node's own words, in the lane's log.
-    process.stdout.write(`node refusal: HTTP ${refused.status} ${refused.body}\n`);
+    // The node's own words: the payment key's hash is not the one in the
+    // coin's script. The txids in them change with every run.
     expect(refused.status).toBe(400);
+    const lead = 'sendrawtransaction RPC error: ';
+    expect(refused.body.slice(0, lead.length)).toBe(lead);
+    const rpcError: unknown = JSON.parse(refused.body.slice(lead.length));
+    expect(rpcError).toMatchObject({
+      code: -26,
+      message: expect.stringContaining(
+        'mempool-script-verify-flag-failed (Script failed an OP_EQUALVERIFY operation)'
+      ),
+    });
+    expect(rpcError).toMatchObject({
+      message: expect.stringContaining(`spending ${foreignCoin.outpoint}`),
+    });
 
     // The same build over a coin at the payment address is taken, so it is the
     // coin's address the node refused, not the build.
@@ -189,15 +230,10 @@ test.describe('a coin at another address of the account (regtest chain truth)', 
     const foreignCoin = await fundOnBothOrds(other.address, FOREIGN_BTC);
     await fundOnBothOrds(paymentAddress, PAYMENT_BTC);
 
-    // A fresh page scans every address of the account again.
-    await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-mint`);
-    await page.reload();
-    await page.getByTestId('cat21-mint-form').waitFor({ state: 'visible' });
-    await page.locator('input[name="feeRate"]').fill(String(FEE_RATE));
-    await page.getByTestId('cat21-mint-form-submit').click();
+    await openMintDialog(page, extensionId);
     // The scan did find the coin: the dialog says it cannot pay.
     await expect(page.getByTestId('cat21-other-address-funds')).toHaveText(
-      `10\u00a0000\u00a0sats sit at other addresses of this account and cannot pay here. To use them, send them to ${paymentAddress} first.`
+      otherAddressSentence('10\u00a0000', paymentAddress)
     );
     const mintTxid = await approveUntilBroadcast(page, capture);
 
@@ -215,5 +251,66 @@ test.describe('a coin at another address of the account (regtest chain truth)', 
     expect((await waitForCatAtOutput(mintTxid, 0)).cats.length).toBeGreaterThan(0);
 
     await sweep(foreignCoin, other);
+  });
+
+  test('"Send max" to the own address, as the dialog says, makes the sats pay for a mint', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+    sendPage,
+  }) => {
+    const capture = newCapture();
+    await installRegtestRoutes(context, capture);
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    // A fresh seed: the account holds the two coins below and nothing else.
+    const mnemonic = generateMnemonic(wordlist);
+    await onboardingPage.signInExistingUser(mnemonic);
+    await switchToRegtestNetwork(page, extensionId);
+    const paymentAddress = await readReceiveAddress(page, extensionId, 'btc');
+    expect(keyAt(mnemonic, '0/0').address).toBe(paymentAddress);
+
+    const paymentCoin = await fundOnBothOrds(paymentAddress, SMALL_PAYMENT_BTC);
+    const changeCoin = await fundOnBothOrds(keyAt(mnemonic, '1/0').address, CHANGE_BTC);
+
+    await openMintDialog(page, extensionId);
+    await expect(page.getByTestId('cat21-other-address-funds')).toHaveText(
+      otherAddressSentence('50\u00a0000', paymentAddress)
+    );
+    const ownAddress = await page.getByTestId('cat21-other-address-copy').innerText();
+
+    // The advice, word for word, in the send form.
+    await page.goto(`chrome-extension://${extensionId}/popup.html#/send/btc`);
+    await expect(page.getByTestId(SendCryptoAssetSelectors.SendForm)).toBeVisible();
+    await expect(sendPage.previewSendTxButton).toHaveText('Continue');
+    await sendPage.recipientInput.fill(ownAddress);
+    await expect(sendPage.sendMaxButton).toHaveText('Send max');
+    await sendPage.sendMaxButton.click();
+    await sendPage.previewSendTxButton.click();
+    await sendPage.feesListItem.filter({ hasText: BtcFeeType.Low }).click();
+    await sendPage.clickInfoCardButton();
+    await expect.poll(() => capture.txids.length, { message: 'the send never broadcast' }).toBe(1);
+    const [sendTxid] = capture.txids;
+    const sendTx = await getEsploraTx(sendTxid);
+    expect(sendTx.vin.map(i => `${i.txid}:${i.vout}`).sort()).toEqual(
+      [paymentCoin.outpoint, changeCoin.outpoint].sort()
+    );
+    expect(sendTx.vout.map(o => o.scriptpubkey_address)).toEqual([paymentAddress]);
+    mine(1);
+    await waitElectrsSynced();
+    await waitOutputIndexed(sendTxid, 0);
+    await waitOrdStockIndexed(sendTxid, 0);
+
+    await openMintDialog(page, extensionId);
+    // The price is there once the coins are read, so the missing sentence is an answer.
+    await expect(page.getByTestId('cat21-cost-you-pay')).toBeVisible();
+    await expect(page.getByTestId('cat21-other-address-funds')).toHaveCount(0);
+    const mintTxid = await approveUntilBroadcast(page, capture);
+    const mintTx = await getEsploraTx(mintTxid);
+    expect(mintTx.locktime).toBe(21);
+    expect(mintTx.vin.map(i => `${i.txid}:${i.vout}`)).toEqual([`${sendTxid}:0`]);
+    mine(1);
+    await waitElectrsSynced();
+    expect((await waitForCatAtOutput(mintTxid, 0)).cats.length).toBeGreaterThan(0);
   });
 });
