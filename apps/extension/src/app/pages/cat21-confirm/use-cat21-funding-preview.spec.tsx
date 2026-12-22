@@ -789,7 +789,7 @@ describe('useCat21FundingPreview', () => {
     });
     const { result, rerender } = renderHook(
       ({ catLoading }) =>
-        useCat21FundingPreview(TRANSFER, deps, false, catLoading, null, '', false, 'repeat'),
+        useCat21FundingPreview(TRANSFER, deps, false, catLoading, null, '', false, 'repeat', []),
       { wrapper: wrapper(), initialProps: { catLoading: true } }
     );
     expect(result.current).toEqual({ status: 'loading' });
@@ -808,7 +808,7 @@ describe('useCat21FundingPreview', () => {
     const deps = previewDeps(coins);
     const { result, rerender } = renderHook(
       ({ fundingLoading }) =>
-        useCat21FundingPreview(MINT, deps, fundingLoading, false, null, '', false, 'repeat'),
+        useCat21FundingPreview(MINT, deps, fundingLoading, false, null, '', false, 'repeat', []),
       { wrapper: wrapper(), initialProps: { fundingLoading: true } }
     );
     expect(result.current).toEqual({ status: 'loading' });
@@ -830,7 +830,8 @@ describe('useCat21FundingPreview', () => {
           null,
           '',
           false,
-          'repeat'
+          'repeat',
+          []
         ),
       { wrapper: wrapper() }
     );
@@ -846,7 +847,7 @@ describe('useCat21FundingPreview', () => {
       const deps = previewDeps(coins);
       const { result, rerender } = renderHook(
         ({ setKey }) =>
-          useCat21FundingPreview(MINT, deps, false, false, null, setKey, false, 'repeat'),
+          useCat21FundingPreview(MINT, deps, false, false, null, setKey, false, 'repeat', []),
         { wrapper: wrapper(), initialProps: { setKey: fundingSetKey(coins) } }
       );
       await waitFor(() => expect(result.current.status).toBe('insufficient'), UNTIL_SIMULATED);
@@ -861,7 +862,7 @@ describe('useCat21FundingPreview', () => {
   it('reports an error when the fresh read of the coin set failed', () => {
     const deps = previewDeps([coin('c', 100_000)]);
     const { result } = renderHook(
-      () => useCat21FundingPreview(MINT, deps, false, false, null, '', true, 'repeat'),
+      () => useCat21FundingPreview(MINT, deps, false, false, null, '', true, 'repeat', []),
       { wrapper: wrapper() }
     );
     expect(result.current).toEqual({ status: 'coins-not-read', readsAgain: true });
@@ -875,7 +876,7 @@ describe('useCat21FundingPreview', () => {
       defaultOptions: { queries: { retry: 1, retryDelay: 5_000 } },
     });
     const { result, unmount } = renderHook(
-      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false, 'repeat'),
+      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false, 'repeat', []),
       {
         wrapper: ({ children }: { children: ReactNode }) => (
           <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -898,7 +899,7 @@ describe('useCat21FundingPreview', () => {
     const read = vi.fn<() => Promise<CoreFundingUtxo[]>>().mockResolvedValue([]);
     const deps = { ...previewDeps([]), spendableUtxos: read };
     const { result, unmount } = renderHook(
-      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false, 'repeat'),
+      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false, 'repeat', []),
       { wrapper: wrapper() }
     );
     try {
@@ -923,7 +924,7 @@ describe('useCat21FundingPreview', () => {
       .mockRejectedValue(new CatUtxoRefusedError('cat', UNKNOWN_CONTENT));
     const deps = { ...previewDeps([]), spendableUtxos: coins };
     const { result, unmount } = renderHook(
-      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false, 'repeat'),
+      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false, 'repeat', []),
       { wrapper: wrapper() }
     );
     try {
@@ -952,7 +953,7 @@ describe('useCat21FundingPreview', () => {
       spendableUtxos: coins,
     };
     const { result, unmount } = renderHook(
-      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false, 'repeat'),
+      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false, 'repeat', []),
       { wrapper: wrapper() }
     );
     try {
@@ -992,7 +993,7 @@ describe('useCat21FundingPreview', () => {
         return [state.assetConsentRequest, ...(state.mintLanding?.requests ?? [])].filter(Boolean);
       }
       const { result, unmount } = renderHook(
-        () => useCat21FundingPreview(intent, deps, false, false, null, '', false, 'repeat'),
+        () => useCat21FundingPreview(intent, deps, false, false, null, '', false, 'repeat', []),
         { wrapper: wrapper() }
       );
       try {
@@ -1014,7 +1015,7 @@ describe('useCat21FundingPreview', () => {
       spendableUtxos: () => Promise.reject(new Error('unexpected')),
     };
     const { result } = renderHook(
-      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false, 'repeat'),
+      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false, 'repeat', []),
       { wrapper: wrapper() }
     );
     await waitFor(() => expect(result.current).toEqual({ status: 'error' }), UNTIL_SIMULATED);

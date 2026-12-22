@@ -1,5 +1,12 @@
+import { useState } from 'react';
+
 import { useQuery } from '@tanstack/react-query';
-import type { CoreFundingUtxo, FundingPinContent } from 'ordpool-sdk/core';
+import {
+  type AssetConsent,
+  type CoreFundingUtxo,
+  type FundingPinContent,
+  consentGiven,
+} from 'ordpool-sdk/core';
 
 import { secondsInMs } from '@leather.io/utils';
 
@@ -20,11 +27,18 @@ function isCoinsNotRead(error: Error | null): boolean {
   return error?.message.includes('funding-read-failed') ?? false;
 }
 
-/** Whether the preview asks to confirm a coin whose content could not be checked. */
-function asksAboutUncheckedContent(preview: FundingPreviewState): boolean {
+/**
+ * Whether the preview waits for a confirmation of a coin whose content could
+ * not be checked. Once it is confirmed the button may be free, and the plan
+ * behind a free button (its coin and its price) is not read again.
+ */
+function asksAboutUncheckedContent(
+  preview: FundingPreviewState,
+  consents: readonly AssetConsent[]
+): boolean {
   if (!('picker' in preview)) return false;
   const requests = [preview.assetConsentRequest, ...(preview.mintLanding?.requests ?? [])];
-  return requests.some(request => request?.unchecked != null);
+  return requests.some(request => request?.unchecked != null && !consentGiven(request, consents));
 }
 
 /**
@@ -33,24 +47,29 @@ function asksAboutUncheckedContent(preview: FundingPreviewState): boolean {
  * coin it has not caught up to, or a failed read succeeds. A confirmation asked
  * for because a coin could not be checked is such a failed read too.
  */
-function newReadMayRelease(preview: FundingPreviewState | undefined, failed: boolean): boolean {
+function newReadMayRelease(
+  preview: FundingPreviewState | undefined,
+  failed: boolean,
+  consents: readonly AssetConsent[]
+): boolean {
   if (failed) return true;
   if (preview == null) return false;
   return (
     preview.status === 'insufficient' ||
     preview.status === 'error' ||
     (preview.status === 'expert-required' && preview.cause === 'unknown-content') ||
-    asksAboutUncheckedContent(preview)
+    asksAboutUncheckedContent(preview, consents)
   );
 }
 
 /**
- * Funding preview for the manual confirm dialog (mint, transfer, buy) via the
- * SDK's `simulate*` (content-checked selection + fee, no signing), same inputs
- * as the execute so the notice matches Approve. Returns a `FundingPreviewState`
- * for `describeFundingNotice` / `isApproveBlocked`. create-ask, accept-bid
- * and autonomous intents are `not-applicable`.
+ * Whether a plan pays the action as it is shown, so its coin and its price stay
+ * under a free button whatever the wallet reads elsewhere.
  */
+function planStands(preview: FundingPreviewState | undefined): boolean {
+  return preview?.status === 'ready' || preview?.status === 'asset-notice';
+}
+
 /**
  * How the dialog's reads of coins go on: again and again while one may free the
  * button (`repeat`), only when something about the request changes while
@@ -59,6 +78,13 @@ function newReadMayRelease(preview: FundingPreviewState | undefined, failed: boo
  */
 export type CoinReads = 'repeat' | 'once' | 'off';
 
+/**
+ * Funding preview for the manual confirm dialog (mint, transfer, buy) via the
+ * SDK's `simulate*` (content-checked selection + fee, no signing), same inputs
+ * as the execute so the notice matches Approve. Returns a `FundingPreviewState`
+ * for `describeFundingNotice` / `isApproveBlocked`. create-ask, accept-bid
+ * and autonomous intents are `not-applicable`.
+ */
 export function useCat21FundingPreview(
   intent: Cat21Intent | undefined,
   deps: Cat21RpcDeps,
@@ -80,15 +106,20 @@ export function useCat21FundingPreview(
   selection: (CoreFundingUtxo & FundingPinContent) | null,
   /**
    * The spendable coin set as a key (`fundingSetKey`): the preview re-runs
-   * whenever the set changes, so it never shows a coin the set no longer has.
+   * when the set changes, except behind a plan that stands (`planStands`).
+   * There the click reads the set, and a shown coin that is gone is refused.
    */
   fundingSetKey: string,
   /** The dialog's fresh read of the coin set failed, so the set may be stale. */
   fundingReadFailed: boolean,
   /** Whether a coin that cannot pay now is read again. */
-  reads: CoinReads
+  reads: CoinReads,
+  /** What the person confirmed in this dialog. */
+  consents: readonly AssetConsent[]
 ): FundingPreviewState {
   const applies = fundingPreviewApplies(intent);
+  // The coin set the shown plan was made for (`planStands`).
+  const [planSetKey, setPlanSetKey] = useState(fundingSetKey);
   const query = useQuery({
     // Key varies on the intent; deps' ports are stable memoised. The enabled
     // gate holds the query until funding and the cat have loaded.
@@ -97,15 +128,17 @@ export function useCat21FundingPreview(
       'cat21-funding-preview',
       intent,
       selection ? outpointOf(selection) : null,
-      fundingSetKey,
+      planSetKey,
     ],
     enabled: applies && reads !== 'off' && !fundingLoading && !catLoading,
-    // Each run reads the coin set from the network; a window focus is no
-    // reason to read it again.
+    // Each run reads the coin set from the network and may change the price a
+    // free button names; a window focus or a network that comes back is no
+    // reason to read it again. What holds the button is read by the interval.
     refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     refetchInterval: ({ state }) =>
       reads === 'repeat' &&
-      newReadMayRelease(state.data, fundingReadFailed || state.status === 'error')
+      newReadMayRelease(state.data, fundingReadFailed || state.status === 'error', consents)
         ? COINS_READ_AGAIN_MS
         : false,
     queryFn: (): Promise<FundingPreviewState> =>
@@ -113,6 +146,10 @@ export function useCat21FundingPreview(
         ? simulateFundingPreview(intent, deps, selection)
         : Promise.resolve({ status: 'not-applicable' }),
   });
+
+  if (planSetKey !== fundingSetKey && !planStands(query.data)) {
+    setPlanSetKey(fundingSetKey);
+  }
 
   if (!applies) return { status: 'not-applicable' };
   // A failed try counts at once, while the query still tries again: an earlier

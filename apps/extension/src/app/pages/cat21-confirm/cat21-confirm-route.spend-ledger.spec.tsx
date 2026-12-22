@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { isBefore } from '@tests/unit/document-order';
 import BigNumber from 'bignumber.js';
@@ -774,6 +774,26 @@ const ACCEPT = {
   expectedPriceSats: 21_000,
   expectedSellerUtxo: { txid: CAT_ID, vout: 0 },
 };
+/** Another window stores its wallet state, and this one is told. */
+async function storedElsewhere(root: unknown) {
+  mocks.storedRoot = root;
+  await act(async () => {
+    mocks.storageListeners.forEach(listener =>
+      listener({ 'persist:root': { newValue: root } }, 'local')
+    );
+    await Promise.resolve();
+  });
+}
+
+const HIGH_LIMITS: AgentPolicy = {
+  enabled: true,
+  maxSpendPerActionSats: 100_000,
+  dailyCapSats: 100_000,
+  maxFeeRateSatPerVbyte: 50,
+  floorPriceSatsPerCat: 0,
+  allowedCounterparties: [],
+};
+
 /** A confirmation asked for because the coin could not be checked. */
 const UNREAD: AssetConsentRequest = {
   network: Network.Mainnet,
@@ -1155,6 +1175,154 @@ describe('the cat’s coin is read again only while its content is unknown', () 
     expect(approve().hasAttribute('disabled')).toBe(true);
   });
 
+  describe('while the button is free, the plan stays as it is shown', () => {
+    /** Opens a transfer whose cat coin could not be checked, and ticks its box. */
+    async function openTicked() {
+      mocks.intent = TRANSFER;
+      mocks.catContent.mockRejectedValue(new Error('ord: HTTP 503'));
+      await openAction(0, RouteUrls.Cat21TransferConfirm);
+      await waitFor(() => expect(box()).not.toBeNull());
+      const tick = box();
+      if (!tick) throw new Error('no box');
+      fireEvent.click(tick);
+    }
+
+    /** The sats the button names. */
+    function onTheButton() {
+      return Number(approve().textContent?.replace(/\D/gu, ''));
+    }
+
+    /** A smaller coin the plan would take instead, and that would cost more. */
+    function cheaperCoinArrives() {
+      const small = { ...coin(onTheButton() + 100), txid: 'b2'.repeat(32) };
+      mocks.coins = [coin(90_000), small];
+    }
+
+    /** What the coins behind a booking put in, less what comes back to the wallet. */
+    function paidBy(request: unknown) {
+      if (!isCat21SpendRequest(request) || request.kind !== 'book-manual') {
+        throw new Error('the page asked for no booking');
+      }
+      const tx = btc.Transaction.fromPSBT(hex.decode(request.psbtHex));
+      let sats = 0n;
+      for (let index = 0; index < tx.inputsLength; index += 1) {
+        sats += tx.getInput(index).witnessUtxo?.amount ?? 0n;
+      }
+      for (let index = 0; index < tx.outputsLength; index += 1) {
+        sats -= tx.getOutput(index).amount ?? 0n;
+      }
+      return Number(sats);
+    }
+
+    it('the coins change, and the click pays what stood there', async () => {
+      await openTicked();
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+      const label = approve().textContent;
+      const line = shown('cat21-cost-line')?.textContent;
+      const sats = onTheButton();
+      const coinReads = mocks.readCoins.mock.calls.length;
+      const catReads = mocks.catContent.mock.calls.length;
+      cheaperCoinArrives();
+      await act(() => vi.advanceTimersByTimeAsync(31_000));
+      expect(mocks.readCoins).toHaveBeenCalledTimes(coinReads);
+      // The cat's own coin is read on: its content may become known.
+      expect(mocks.catContent.mock.calls.length).toBeGreaterThan(catReads);
+      expect(approve().hasAttribute('disabled')).toBe(false);
+      expect(approve().textContent).toBe(label);
+      expect(shown('cat21-cost-line')?.textContent).toBe(line);
+      fireEvent.click(approve());
+      await waitFor(() => expect(mocks.ledger?.request).toMatchObject({ kind: 'book-manual' }));
+      const request = mocks.ledger?.request;
+      await answerLedger({ ok: false, reason: 'read-failed' });
+      expect(paidBy(request)).toBe(sats);
+    });
+
+    it('a coin set read elsewhere in the wallet changes no plan', async () => {
+      await openTicked();
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+      const label = approve().textContent;
+      const coinReads = mocks.readCoins.mock.calls.length;
+      cheaperCoinArrives();
+      // Any new render of the page sees the wallet's new set.
+      await storedElsewhere({
+        agentPolicy: { policies: { [ACCOUNT_KEY]: { ...HIGH_LIMITS } } },
+      });
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+      expect(mocks.readCoins).toHaveBeenCalledTimes(coinReads);
+      expect(approve().hasAttribute('disabled')).toBe(false);
+      expect(approve().textContent).toBe(label);
+    });
+
+    it('a click that finds the shown coin gone reads the plan again, for a new click', async () => {
+      await openTicked();
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+      const label = approve().textContent;
+      const small = { ...coin(onTheButton() + 100), txid: 'b2'.repeat(32) };
+      mocks.coins = [small];
+      fireEvent.click(approve());
+      await waitFor(() => expect(shown('cat21-confirmation-error')).not.toBeNull());
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+      expect(approve().textContent).not.toBe(label);
+      expect(mocks.asked).not.toContainEqual(expect.objectContaining({ kind: 'book-manual' }));
+    });
+
+    it('a network that comes back reads no plan again', async () => {
+      await openTicked();
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+      const coinReads = mocks.readCoins.mock.calls.length;
+      cheaperCoinArrives();
+      await act(async () => {
+        onlineManager.setOnline(false);
+        onlineManager.setOnline(true);
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      expect(mocks.readCoins).toHaveBeenCalledTimes(coinReads);
+    });
+
+    it('a tick given while the plan is read again waits for that read', async () => {
+      mocks.intent = TRANSFER;
+      mocks.catContent.mockRejectedValue(new Error('ord: HTTP 503'));
+      await openAction(0, RouteUrls.Cat21TransferConfirm);
+      await waitFor(() => expect(box()).not.toBeNull());
+      let answer: (() => void) | undefined;
+      mocks.previewRead = () => new Promise<void>(resolve => (answer = resolve));
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      await waitFor(() => expect(answer).toBeDefined());
+      const tick = box();
+      if (!tick) throw new Error('no box');
+      fireEvent.click(tick);
+      expect(box()?.checked).toBe(true);
+      expect(approve().hasAttribute('disabled')).toBe(true);
+      mocks.previewRead = () => Promise.resolve();
+      await act(async () => {
+        answer?.();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+    });
+
+    it('an accept with its box ticked does not ask again what to confirm', async () => {
+      mocks.intent = ACCEPT;
+      const request = vi
+        .spyOn(Cat21RpcService.prototype, 'acceptBidConsentRequest')
+        .mockResolvedValue(UNREAD);
+      try {
+        await openAction(0, RouteUrls.Cat21AcceptBidConfirm);
+        await waitFor(() => expect(box()).not.toBeNull());
+        await act(() => vi.advanceTimersByTimeAsync(30_000));
+        const asked = request.mock.calls.length;
+        expect(asked).toBeGreaterThan(1);
+        const tick = box();
+        if (!tick) throw new Error('no box');
+        fireEvent.click(tick);
+        await act(() => vi.advanceTimersByTimeAsync(90_000));
+        expect(request).toHaveBeenCalledTimes(asked);
+      } finally {
+        request.mockRestore();
+      }
+    });
+  });
+
   it('an accept whose confirmation could not be read asks again until it can', async () => {
     mocks.intent = ACCEPT;
     const request = vi
@@ -1315,17 +1483,6 @@ describe('limits that change while the dialog is open', () => {
 
   function rootWith(over: Record<string, unknown>) {
     return { agentPolicy: { policies: { [ACCOUNT_KEY]: { ...LIMITS, ...over } }, spentToday: {} } };
-  }
-
-  /** Another window stores its wallet state, and this one is told. */
-  async function storedElsewhere(root: unknown) {
-    mocks.storedRoot = root;
-    await act(async () => {
-      mocks.storageListeners.forEach(listener =>
-        listener({ 'persist:root': { newValue: root } }, 'local')
-      );
-      await Promise.resolve();
-    });
   }
 
   async function backInTheWindow() {

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Flex, styled } from 'leather-styles/jsx';
 import {
   type AgentPolicy,
@@ -334,6 +334,9 @@ function Cat21ConfirmRoute() {
   // What is on the coin stays on it: a coin the action cannot move is not
   // helped by another funding coin.
   const catRefusedForGood = catUnit.status === 'refused' && !catContentUnknown(catUnit);
+  // The person's confirmations, by token: empty when the dialog opens, never
+  // read from storage. A request with another token shows unticked.
+  const [assetConsents, setAssetConsents] = useState<AssetConsent[]>([]);
   const fundingState = useCat21FundingPreview(
     intent,
     deps,
@@ -342,8 +345,11 @@ function Cat21ConfirmRoute() {
     pickedCoin,
     fundingUtxos.setKey,
     fundingUtxos.readFailed,
-    catRefusedForGood && coinReads === 'repeat' ? 'once' : coinReads
+    catRefusedForGood && coinReads === 'repeat' ? 'once' : coinReads,
+    assetConsents
   );
+  // A read of the plan under way may still change its coin and its price.
+  const planIsRead = useIsFetching({ queryKey: ['cat21-funding-preview'] }) === 0;
   // Sats at other addresses cannot pay a mint, a transfer or a bid. Their
   // coins are scanned once the price is in and the payment address does not
   // cover it: only then would a person need them.
@@ -397,7 +403,11 @@ function Cat21ConfirmRoute() {
     gcTime: 0,
     refetchOnWindowFocus: false,
     refetchInterval: ({ state }) =>
-      coinReads === 'repeat' && state.data?.unchecked != null ? COINS_READ_AGAIN_MS : false,
+      coinReads === 'repeat' &&
+      state.data?.unchecked != null &&
+      !consentGiven(state.data, assetConsents)
+        ? COINS_READ_AGAIN_MS
+        : false,
     queryFn: () =>
       declared?.kind === 'accept_bid'
         ? new Cat21RpcService(deps).acceptBidConsentRequest(declared.intent)
@@ -414,9 +424,6 @@ function Cat21ConfirmRoute() {
     currentTransferConsentKey(declared, catUnit)
   );
   const assetConsentRequest = consentRequestOf(consentOutlook);
-  // The person's confirmations, by token: empty when the dialog opens, never
-  // read from storage. A request with another token shows unticked.
-  const [assetConsents, setAssetConsents] = useState<AssetConsent[]>([]);
   const confirmedConsents =
     assetConsentRequest && consentGiven(assetConsentRequest, assetConsents)
       ? [{ token: assetConsentRequest.token }]
@@ -481,8 +488,8 @@ function Cat21ConfirmRoute() {
     // the notice named, the SDK's choice or the human's pick), so execution
     // spends exactly that coin, the one the cost line describes. On a dropped
     // pin (gone from the set, or carrying more than shown) the service denies
-    // `funding-selection-changed` and nothing is signed; the fresh set that
-    // execution read then re-runs the preview. Every other preview state
+    // `funding-selection-changed` and nothing is signed; the
+    // preview then runs again for a new click. Every other preview state
     // (blocked, insufficient, autonomous) pins nothing, so the service runs
     // under the `'refuse'` policy, which refuses any asset coin.
     const previewCoin = fundingPreviewCoin(fundingState);
@@ -598,6 +605,10 @@ function Cat21ConfirmRoute() {
       setError(refusal.error);
       setConsentRefusal(refusal.consentRefusal);
       if (refusal.consentRefusal) readConsentRequestsAgain();
+      // The shown coin is gone or carries more: a new plan, for a new click.
+      if (reason === 'funding-selection-changed') {
+        void queryClient.resetQueries({ queryKey: ['cat21-funding-preview'] });
+      }
       setErrorTitle(refusedAllowlistAddress(detail));
       setPolicyRefusal(refusalHoldsApprove(reason, detail) ? { policy, spentTodaySats } : null);
       // What the try booked counts from now on.
@@ -1025,6 +1036,7 @@ function Cat21ConfirmRoute() {
   const tipHeld = tipHoldsApprove(intent, costLineModel);
   const approveDisabled =
     isApproveBlocked(fundingModel) ||
+    !planIsRead ||
     tipHeld ||
     limit != null ||
     needsSpentToday ||
