@@ -4,7 +4,10 @@ import type { OwnedUtxo } from '@leather.io/models';
 import { coinSats } from '@leather.io/services';
 import { useOnMount } from '@leather.io/ui';
 
-import type { HeldBackSats } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
+import {
+  type HeldBackSats,
+  outpointOf,
+} from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 import { useCurrentNativeSegwitUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 
 import { catFunding } from './cat21-rpc-deps.helper';
@@ -24,6 +27,8 @@ interface FreshFundingUtxos {
   otherAddressCoins: OwnedUtxo[];
   /** The sats kept back at the payment address, by cause. */
   heldBack: HeldBackSats;
+  /** The coins behind `heldBack.protectedSats`, as `<txid>:<vout>`. */
+  catCoins: string[];
 }
 
 /**
@@ -53,6 +58,9 @@ export function useFreshFundingUtxos(paymentAddress: string): FreshFundingUtxos 
   const rejected = typeof read === 'object' && read.failedAfter === readAt;
   const readFailed = rejected || (read !== 'reading' && isError);
   const funding = catFunding(utxos, paymentAddress);
+  const notCatCoins = new Set(
+    [...utxos.available, ...utxos.unchecked.map(({ utxo }) => utxo)].map(outpointOf)
+  );
   const { protectedSats, uncheckedSats } = coinSats(utxos, paymentAddress);
   return {
     loading,
@@ -60,5 +68,6 @@ export function useFreshFundingUtxos(paymentAddress: string): FreshFundingUtxos 
     setKey: fundingSetKey(funding.coins),
     otherAddressCoins: loading || readFailed ? [] : funding.otherAddressCoins,
     heldBack: { protectedSats, uncheckedSats },
+    catCoins: funding.coins.map(outpointOf).filter(outpoint => !notCatCoins.has(outpoint)),
   };
 }

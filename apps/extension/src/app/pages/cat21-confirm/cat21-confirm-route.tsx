@@ -102,6 +102,7 @@ import { useCat21RequestFromUrl } from './use-cat21-request-from-url';
 import { useCat21RpcDeps, useCat21SpentToday } from './use-cat21-rpc-deps';
 import { useCurrentAgentPolicy } from './use-current-agent-policy';
 import { useFreshFundingUtxos } from './use-fresh-funding-utxos';
+import { useOtherAssetsOnCatCoins } from './use-other-assets-on-cat-coins';
 import { useWindowReturn } from './use-window-return';
 import { withShownCoinNames } from './with-shown-coin-names';
 
@@ -345,6 +346,11 @@ function Cat21ConfirmRoute() {
     paymentAddress: deps.getAccountContext().paymentAddress,
     enabled: fundingState.status === 'insufficient' || fundingState.status === 'expert-required',
   });
+  const otherAssetsOnCatCoins = useOtherAssetsOnCatCoins(
+    fundingUtxos.catCoins,
+    deps,
+    fundingState.status === 'insufficient' && coinReads === 'repeat'
+  );
   // What the person pays and the size, from the same preview, in sats and in
   // the wallet's BTC price (no price: sats only).
   const costLineModel = describeCostLine(intent, fundingState);
@@ -906,7 +912,7 @@ function Cat21ConfirmRoute() {
           <Cat21FundingNotice
             model={shownNotice}
             context={fundingViewContext}
-            heldBack={heldBackLines(fundingUtxos.heldBack)}
+            heldBack={heldBackLines(fundingUtxos.heldBack, otherAssetsOnCatCoins)}
             onChooseCoin={() => setPickerOpen(true)}
           />
         )}

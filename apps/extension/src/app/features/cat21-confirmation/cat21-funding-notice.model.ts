@@ -13,14 +13,13 @@ import {
   type FundingRecommendationStatus,
   type LandingRefusal,
   type MintStatus,
-  NBSP,
   type UtxoAssetDetail,
   type WalletAddressTopology,
   coinCardView,
   defaultCoinLink,
   droppedPickLine,
   expertRequiredListLine,
-  formatSats,
+  formatSatAmount,
   fundingNoticeView,
   namesAssets,
   previewFailure,
@@ -273,16 +272,21 @@ export type HeldBackSats = Pick<CoinSats, 'protectedSats' | 'uncheckedSats'>;
  * What stands under the missing funds about sats that are there but kept back,
  * one line per cause. It never says that no deposit is needed: one coin pays
  * an action, and a kept-back coin that covers it alone is offered in the coin
- * list instead of this notice.
+ * list instead of this notice. Only a cat, or a coin the cat check could not
+ * read, is kept back; `otherAssets` says that a cat coin carries more as well.
  */
-export function heldBackLines({ protectedSats, uncheckedSats }: HeldBackSats): string[] {
+export function heldBackLines(
+  { protectedSats, uncheckedSats }: HeldBackSats,
+  otherAssets: boolean
+): string[] {
   function line(sats: number, cause: string) {
     if (sats <= 0) return [];
-    return [
-      `${formatSats(sats)}${NBSP}sats at the payment address are kept back because they ${cause}.`,
-    ];
+    return [`${formatSatAmount(sats)} at the payment address are kept back because they ${cause}.`];
   }
-  return [...line(protectedSats, 'carry cats'), ...line(uncheckedSats, 'could not be checked')];
+  return [
+    ...line(protectedSats, otherAssets ? 'carry cats and other assets' : 'carry cats'),
+    ...line(uncheckedSats, 'could not be checked'),
+  ];
 }
 
 /**

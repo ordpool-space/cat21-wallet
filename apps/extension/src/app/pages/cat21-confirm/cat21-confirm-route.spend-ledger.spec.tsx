@@ -12,6 +12,7 @@ import {
   type AssetConsentRequest,
   type CatUtxoContent,
   Network,
+  type UtxoAssetDetail,
   type UtxoClassification,
   cat21OrdKeyOfCat,
   parseCatId,
@@ -1829,7 +1830,7 @@ describe('what the notice says when nothing covers', () => {
       await openAction(0, route);
       await waitFor(() => expect(reason()).toBe(NO_FUNDS));
       expect(heldBack()).toEqual([
-        `1${NBSP}246${NBSP}sats at the payment address are kept back because they carry cats.`,
+        `1${NBSP}246${NBSP}sat at the payment address are kept back because they carry cats.`,
       ]);
     }
   );
@@ -1842,7 +1843,7 @@ describe('what the notice says when nothing covers', () => {
       await openAction(0, route);
       await waitFor(() => expect(reason()).toBe(NO_FUNDS));
       expect(heldBack()).toEqual([
-        `1${NBSP}500${NBSP}sats at the payment address are kept back because they could not be checked.`,
+        `1${NBSP}500${NBSP}sat at the payment address are kept back because they could not be checked.`,
       ]);
     }
   );
@@ -1853,9 +1854,118 @@ describe('what the notice says when nothing covers', () => {
     await openAction();
     await waitFor(() => expect(reason()).toBe(NO_FUNDS));
     expect(heldBack()).toEqual([
-      `546${NBSP}sats at the payment address are kept back because they carry cats.`,
-      `800${NBSP}sats at the payment address are kept back because they could not be checked.`,
+      `546${NBSP}sat at the payment address are kept back because they carry cats.`,
+      `800${NBSP}sat at the payment address are kept back because they could not be checked.`,
     ]);
+  });
+
+  describe('what else sits on a kept-back cat coin', () => {
+    const CATS_ALONE = `546${NBSP}sat at the payment address are kept back because they carry cats.`;
+    const CATS_AND_MORE = `546${NBSP}sat at the payment address are kept back because they carry cats and other assets.`;
+    const ONLY_A_CAT = {
+      inscriptionIds: [],
+      runeNames: [],
+      catIds: [CAT_ID],
+      cats: [{ catId: CAT_ID, number: 7, sat: null }],
+      catSat: null,
+      rareSat: null,
+      runeBalances: null,
+      rareSats: [],
+      incomplete: false,
+    };
+
+    it.each([
+      { asset: 'an inscription', found: { inscriptionIds: [`${'ab'.repeat(32)}i0`] } },
+      { asset: 'a rune', found: { runeNames: ['UNCOMMON•GOODS'] } },
+      {
+        asset: 'a rare sat',
+        found: {
+          rareSats: [{ sat: '5000', offset: 0, block: 1, kind: 'uncommon' }],
+        } satisfies Partial<UtxoAssetDetail>,
+      },
+      {
+        asset: 'an inscription on a coin not checked to the end',
+        found: { inscriptionIds: [`${'ab'.repeat(32)}i0`], incomplete: true },
+      },
+    ])('names other assets beside the cat: $asset', async ({ found }) => {
+      mocks.catCoins = [heldCoin('c1', 546)];
+      mocks.scan.mockResolvedValue({
+        verdict: 'has-assets',
+        assets: { ...ONLY_A_CAT, ...found },
+      });
+      await openAction();
+      await waitFor(() => expect(heldBack()).toEqual([CATS_AND_MORE]));
+    });
+
+    it('finds them on the second coin too, with the sats of both', async () => {
+      mocks.catCoins = [heldCoin('c1', 546), heldCoin('c2', 700)];
+      mocks.scan.mockImplementation(outpoint =>
+        Promise.resolve({
+          verdict: 'has-assets',
+          assets: { ...ONLY_A_CAT, runeNames: outpoint.startsWith('c2') ? ['UNCOMMON•GOODS'] : [] },
+        })
+      );
+      await openAction();
+      await waitFor(() =>
+        expect(heldBack()).toEqual([
+          `1${NBSP}246${NBSP}sat at the payment address are kept back because they carry cats and other assets.`,
+        ])
+      );
+    });
+
+    it('names cats alone when nothing else is on the coin', async () => {
+      mocks.catCoins = [heldCoin('c1', 546)];
+      mocks.scan.mockResolvedValue({ verdict: 'has-assets', assets: ONLY_A_CAT });
+      await openAction();
+      await waitFor(() => expect(mocks.scan).toHaveBeenCalledWith(`${'c1'.repeat(32)}:0`));
+      await everythingButTheLedgerIn();
+      expect(heldBack()).toEqual([CATS_ALONE]);
+    });
+
+    it('names the cats while the rest could not be read', async () => {
+      mocks.catCoins = [heldCoin('c1', 546)];
+      mocks.scan.mockRejectedValue(new Error('ord: HTTP 503'));
+      await openAction();
+      await waitFor(() => expect(mocks.scan).toHaveBeenCalled());
+      await everythingButTheLedgerIn();
+      expect(heldBack()).toEqual([CATS_ALONE]);
+    });
+
+    it('a small free coin with an inscription is not kept back, and a coin not checked is not read', async () => {
+      mocks.coins = [heldCoin('a1', 546)];
+      mocks.uncheckedCoins = [heldCoin('d1', 800)];
+      mocks.scan.mockResolvedValue({
+        verdict: 'has-assets',
+        assets: { ...ONLY_A_CAT, catIds: [], cats: [], inscriptionIds: [`${'ab'.repeat(32)}i0`] },
+      });
+      await openAction();
+      await waitFor(() => expect(reason()).toBe(NO_FUNDS));
+      await everythingButTheLedgerIn();
+      expect(heldBack()).toEqual([
+        `800${NBSP}sat at the payment address are kept back because they could not be checked.`,
+      ]);
+      expect(mocks.scan).not.toHaveBeenCalled();
+    });
+
+    it('is not read while another coin pays', async () => {
+      mocks.coins = [coin(90_000)];
+      mocks.catCoins = [heldCoin('c1', 546)];
+      await openAction();
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+      expect(new Set(mocks.scan.mock.calls.flat())).toEqual(new Set([`${'a1'.repeat(32)}:0`]));
+    });
+
+    it('reads the coin once, however often the coins are read again', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      mocks.catCoins = [heldCoin('c1', 546)];
+      mocks.scan.mockResolvedValue({ verdict: 'has-assets', assets: ONLY_A_CAT });
+      await openAction();
+      await waitFor(() => expect(mocks.scan).toHaveBeenCalledTimes(1));
+      const reads = mocks.readCoins.mock.calls.length;
+      await act(() => vi.advanceTimersByTimeAsync(90_000));
+      expect(mocks.readCoins.mock.calls.length).toBeGreaterThan(reads);
+      expect(mocks.scan).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('says nothing is kept back when nothing is, or only elsewhere', async () => {
