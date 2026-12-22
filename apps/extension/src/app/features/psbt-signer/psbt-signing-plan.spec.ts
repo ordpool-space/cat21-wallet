@@ -196,3 +196,8 @@ describe('which inputs of a request the wallet signs', () => {
     ]);
   });
 });
+
+describe('what a request says about its coins', () => {
+  it.todo('refuses the same coin at two inputs');
+  it.todo('counts a whole parent transaction as proof of the coin, when its hash is the txid');
+});

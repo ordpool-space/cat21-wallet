@@ -187,3 +187,7 @@ describe('a coin the wallet picked itself', () => {
     );
   });
 });
+
+describe('the refusal of a coin', () => {
+  it.todo('has one sentence for each of not found, not read and different');
+});

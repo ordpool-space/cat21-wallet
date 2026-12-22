@@ -391,3 +391,19 @@ describe('a request with a descriptor', () => {
     expect(confirmButton()).toHaveProperty('disabled', true);
   });
 });
+
+describe('every input of a request', () => {
+  it.todo('refuses when the script or amount of any input differs from the network');
+  it.todo('refuses when any input could not be read, on every network');
+  it.todo('refuses when an own input that is not named differs');
+  it.todo('shows no fee figure while an input is not known to the network');
+  it.todo('takes script and amount of an unknown coin from its whole parent transaction');
+  it.todo('refuses when the two copies of a coin in the request differ');
+  it.todo('refuses a request without a coin of the wallet');
+  it.todo('refuses a sighash type that is not allowed');
+});
+
+describe('Confirm', () => {
+  it.todo('starts one signature for two clicks');
+  it.todo('signs nothing once the dialog is closed');
+});
