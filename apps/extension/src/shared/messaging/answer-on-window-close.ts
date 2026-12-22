@@ -2,13 +2,16 @@ import { z } from 'zod';
 
 import { logger } from '@shared/logger';
 
-import type { OriginatingFrame } from './send-message-to-originating-frame';
+/** The page of a request finds its key under this name in its address. */
+export const requestKeyParam = 'requestKey';
 
 /**
  * What the site hears when the window of its request closes. The background
- * keeps the person's rejection as it opens the window; the page of the request
- * keeps an answer of its own as soon as that one is no longer true, before each
- * step. The background reads both after the window is gone.
+ * keeps the request, with the person's rejection, before it opens the window;
+ * the page of the request keeps an answer of its own as soon as that one is no
+ * longer true, before each step. The background reads both after the window is
+ * gone, and removes both once the site has its answer. A request that is not
+ * kept is over.
  */
 const answerSchema = z.discriminatedUnion('kind', [
   // The site has its answer.
@@ -30,89 +33,89 @@ export type AnswerOnClose = z.infer<typeof answerSchema>;
 const stages = ['refused', 'approved', 'signed', 'sending', 'answered'] as const;
 type RequestStage = (typeof stages)[number];
 
-const frameSchema = z.object({ documentId: z.string(), tabId: z.number() });
-const pageNoteSchema = z.object({
+const noteSchema = z.object({
   stage: z.enum(stages),
-  frame: frameSchema,
   answer: answerSchema,
+  /** The window of the page that keeps it. */
+  windowId: z.number(),
 });
-const rejectionSchema = z.object({
-  frame: frameSchema,
+const requestSchema = z.object({
+  frame: z.object({ documentId: z.string(), tabId: z.number() }),
+  /** The person's rejection. */
   response: z.unknown(),
   /** The answer when the page kept a note that cannot be read. */
   ifUnreadable: z.unknown(),
+  /** The window it was opened in, from the moment the browser has named it. */
+  windowId: z.number().optional(),
 });
-type Rejection = z.infer<typeof rejectionSchema>;
+type KeptRequest = z.infer<typeof requestSchema>;
 
 /* Kept in the browser's session storage, which outlives the window and the
- * service worker. Two keys per window, so that the background and the page
- * never write over each other. */
-const rejectionPrefix = 'reject-on-close-';
-const notePrefix = 'answer-on-close-';
+ * service worker, and ends with the browser. Two entries per request, so that
+ * the background and the page never write over each other. The key is made for
+ * each request, because a site chooses the id of its requests itself. */
+const requestPrefix = 'open-request-';
+const notePrefix = 'request-note-';
 
-async function keyOfThisWindow() {
+/**
+ * One change of a request after the other, over all pages and the service
+ * worker, so that each one sees what the one before it kept.
+ */
+export async function withRequest<T>(key: string, change: () => Promise<T>): Promise<T> {
+  return await navigator.locks.request(`${requestPrefix}${key}`, change);
+}
+
+async function readEntry(name: string): Promise<unknown> {
+  const stored = await chrome.storage.session.get(name);
+  return stored[name];
+}
+
+async function readRequest(key: string) {
+  const request = requestSchema.safeParse(await readEntry(`${requestPrefix}${key}`));
+  if (!request.success) return null;
+  const stored = await readEntry(`${notePrefix}${key}`);
+  if (stored === undefined) return { request: request.data, note: null };
+  const note = noteSchema.safeParse(stored);
+  if (note.success) return { request: request.data, note: note.data };
+  logger.error('The kept answer of a request cannot be read', note.error);
+  return { request: request.data, note: 'unreadable' as const };
+}
+type StoredRequest = NonNullable<Awaited<ReturnType<typeof readRequest>>>;
+
+function windowOf({ request, note }: StoredRequest) {
+  return request.windowId ?? (note === 'unreadable' ? undefined : note?.windowId);
+}
+
+async function thisWindow() {
   const { id } = await chrome.windows.getCurrent();
   if (id === undefined) throw new Error('This page is in no window.');
-  return `${notePrefix}${id}`;
-}
-
-async function readKey(key: string): Promise<unknown> {
-  const stored = await chrome.storage.session.get(key);
-  return stored[key];
-}
-
-/** The windows whose answer is out and could not be recorded, while their page is loaded. */
-const answeredUnrecorded = new Set<string>();
-
-let lastChange: Promise<unknown> = Promise.resolve();
-/** One change after the other, so that each one sees what the one before it kept. */
-function inTurn<T>(change: () => Promise<T>): Promise<T> {
-  const result = lastChange.then(change);
-  // The caller hears of a failure through `result`; the next change does not wait on it.
-  lastChange = result.catch(() => undefined);
-  return result;
-}
-
-async function stageOf(key: string): Promise<number> {
-  const note = pageNoteSchema.safeParse(await readKey(key));
-  return note.success ? stages.indexOf(note.data.stage) : -1;
+  return id;
 }
 
 /**
- * For the page of a request: from here on, closing its window gives the site
- * this answer. The note of a later stage stays as it is.
+ * Why a page takes no approval for its request: the site has its answer, it was
+ * approved before, another window has it, or it is kept no longer.
  */
-export function keepAnswerOnClose(
-  stage: RequestStage,
-  frame: OriginatingFrame,
-  answer: AnswerOnClose
-) {
-  return inTurn(async () => {
-    const key = await keyOfThisWindow();
-    if ((await stageOf(key)) > stages.indexOf(stage)) return;
-    if (stage === 'answered') answeredUnrecorded.add(key);
-    await chrome.storage.session.set({ [key]: { stage, frame, answer } });
-    answeredUnrecorded.delete(key);
-  });
-}
+export type RequestEnd = 'answered' | 'approved' | 'elsewhere' | 'gone';
 
-/** Why a request takes no approval any more: the site has its answer, or it was approved before. */
-export type RequestEnd = 'answered' | 'approved';
-
-async function endOf(key: string): Promise<RequestEnd | null> {
-  if (answeredUnrecorded.has(key)) return 'answered';
-  const stored = await readKey(key);
-  if (stored === undefined) return null;
-  const note = pageNoteSchema.safeParse(stored);
+async function endOf(stored: StoredRequest | null): Promise<RequestEnd | null> {
+  if (!stored) return 'gone';
+  const { note } = stored;
+  if (note !== 'unreadable' && note?.stage === 'answered') return 'answered';
+  if (await isElsewhere(stored)) return 'elsewhere';
   // Nobody knows how far the request of an unreadable note is, so it is not approved again.
-  if (!note.success) return 'approved';
-  if (note.data.stage === 'refused') return null;
-  return note.data.stage === 'answered' ? 'answered' : 'approved';
+  if (note === null || (note !== 'unreadable' && note.stage === 'refused')) return null;
+  return 'approved';
 }
 
-/** For the page of a request: whether it ended, also before the page was loaded again. */
-export function readRequestEnd() {
-  return inTurn(async () => endOf(await keyOfThisWindow()));
+/** For the page of a request: whether it takes an approval, also after the page was loaded again. */
+export function readRequestEnd(key: string) {
+  return withRequest(key, async () => endOf(await readRequest(key)));
+}
+
+async function writeNote(key: string, stage: RequestStage, answer: AnswerOnClose) {
+  const note = { stage, answer, windowId: await thisWindow() };
+  await chrome.storage.session.set({ [`${notePrefix}${key}`]: note });
 }
 
 /**
@@ -120,67 +123,119 @@ export function readRequestEnd() {
  * window closed from here on. A request that ended takes none, and the end is
  * the result.
  */
-export function takeApproval(frame: OriginatingFrame, answer: AnswerOnClose) {
-  return inTurn(async () => {
-    const key = await keyOfThisWindow();
-    const end = await endOf(key);
-    if (end === null) {
-      const stage: RequestStage = 'approved';
-      await chrome.storage.session.set({ [key]: { stage, frame, answer } });
-    }
+export function takeApproval(key: string, answer: AnswerOnClose) {
+  return withRequest(key, async () => {
+    const end = await endOf(await readRequest(key));
+    if (end === null) await writeNote(key, 'approved', answer);
     return end;
   });
 }
 
+/** Whether another window than this one has the request. */
+async function isElsewhere(stored: StoredRequest) {
+  const windowId = windowOf(stored);
+  return windowId !== undefined && windowId !== (await thisWindow());
+}
+
+/** Whether the site still waits for its answer. */
+function isOpen(stored: StoredRequest | null): stored is StoredRequest {
+  if (!stored) return false;
+  return stored.note === null || stored.note === 'unreadable' || stored.note.stage !== 'answered';
+}
+
+/**
+ * For the page of a request: from here on, closing its window gives the site
+ * this answer. The note of a later stage stays as it is. Says whether the site
+ * still waits; when it does not, nothing is kept and the step is not taken.
+ */
+export function keepAnswerOnClose(key: string, stage: RequestStage, answer: AnswerOnClose) {
+  return withRequest(key, async () => {
+    const stored = await readRequest(key);
+    if (!isOpen(stored)) return false;
+    const { note } = stored;
+    const kept = note === null || note === 'unreadable' ? -1 : stages.indexOf(note.stage);
+    if (kept <= stages.indexOf(stage)) await writeNote(key, stage, answer);
+    return true;
+  });
+}
+
+/**
+ * For the page of a request, before it answers: from here on the request is
+ * over. Says whether this answer is the one the site gets; a page in another
+ * window than the request gives none. When that cannot be
+ * written, the request is removed, which ends it too; when neither works, this
+ * rejects, and the site hears the kept answer once the window is closed.
+ */
+export function takeAnswer(key: string) {
+  return withRequest(key, async () => {
+    const stored = await readRequest(key);
+    if (!isOpen(stored) || (await isElsewhere(stored))) return false;
+    try {
+      await writeNote(key, 'answered', { kind: 'answered' });
+    } catch (error) {
+      logger.error('The answer of the request was not recorded, so it is removed', error);
+      await forgetRequest(key);
+    }
+    return true;
+  });
+}
+
 /** For the page of a request: it refuses no longer, so closing its window is a rejection again. */
-export function withdrawRefusalOnClose() {
-  return inTurn(async () => {
-    const key = await keyOfThisWindow();
-    if ((await stageOf(key)) > stages.indexOf('refused')) return;
-    await chrome.storage.session.remove(key);
+export function withdrawRefusalOnClose(key: string) {
+  return withRequest(key, async () => {
+    const stored = await readRequest(key);
+    if (!stored?.note || stored.note === 'unreadable' || stored.note.stage !== 'refused') return;
+    await chrome.storage.session.remove(`${notePrefix}${key}`);
   });
 }
 
-/** For the background, as it opens a window: closing it is the person's rejection. */
-export async function keepRejectionOnClose(windowId: number, rejection: Rejection) {
-  await chrome.storage.session.set({ [`${rejectionPrefix}${windowId}`]: rejection });
+/** For the background, before it opens a window: closing it is the person's rejection. */
+export async function keepRequest(key: string, request: Omit<KeptRequest, 'windowId'>) {
+  await chrome.storage.session.set({ [`${requestPrefix}${key}`]: request });
 }
 
-interface ClosedRequest {
-  frame: OriginatingFrame;
-  answer: AnswerOnClose;
+/** For the background, once the browser has named the window of a request. */
+export function keepWindowOfRequest(key: string, windowId: number) {
+  return withRequest(key, async () => {
+    const stored = await readRequest(key);
+    if (!stored) return;
+    await chrome.storage.session.set({
+      [`${requestPrefix}${key}`]: { ...stored.request, windowId },
+    });
+  });
 }
 
-/** For the background: what the site of a closed window hears, or `null` when nothing was kept. */
-export async function readAnswerOnClose(windowId: number): Promise<ClosedRequest | null> {
-  const stored = await readKey(`${notePrefix}${windowId}`);
-  const rejection = rejectionSchema.safeParse(await readKey(`${rejectionPrefix}${windowId}`));
-  if (stored !== undefined) {
-    const note = pageNoteSchema.safeParse(stored);
-    if (note.success) return note.data;
-    logger.error('The kept answer of a request cannot be read', note.error);
+/** For the background: what the site of a closed window hears, or `null` when nothing is kept. */
+export async function readAnswerOnClose(key: string) {
+  const stored = await readRequest(key);
+  if (!stored) return null;
+  const { request, note } = stored;
+  function rejection(response: unknown): AnswerOnClose {
+    return { kind: 'answer', response };
   }
-  if (!rejection.success) return null;
-  const { frame, response, ifUnreadable } = rejection.data;
-  return {
-    frame,
-    answer: { kind: 'answer', response: stored === undefined ? response : ifUnreadable },
-  };
+  if (note === 'unreadable')
+    return { frame: request.frame, answer: rejection(request.ifUnreadable) };
+  return { frame: request.frame, answer: note?.answer ?? rejection(request.response) };
 }
 
-export async function forgetAnswerOnClose(windowId: number) {
-  await chrome.storage.session.remove([
-    `${notePrefix}${windowId}`,
-    `${rejectionPrefix}${windowId}`,
-  ]);
+/** Removes a request the site has its answer for. Without it, no page can approve it. */
+export async function forgetRequest(key: string) {
+  await chrome.storage.session.remove([`${notePrefix}${key}`, `${requestPrefix}${key}`]);
 }
 
-/** The windows something is kept for that are not open any more. */
-export async function closedWindowsWithAnswer(): Promise<number[]> {
-  const kept = Object.keys(await chrome.storage.session.get(null)).flatMap(key => {
-    const prefix = [notePrefix, rejectionPrefix].find(start => key.startsWith(start));
-    return prefix ? [Number(key.slice(prefix.length))] : [];
-  });
-  const open = new Set((await chrome.windows.getAll()).map(({ id }) => id));
-  return [...new Set(kept)].filter(windowId => !open.has(windowId));
+/** Every kept request whose window is known. */
+export async function requestsWithWindow() {
+  const names = Object.keys(await chrome.storage.session.get(null));
+  const keys = names.flatMap(name =>
+    name.startsWith(requestPrefix) ? [name.slice(requestPrefix.length)] : []
+  );
+  const requests = await Promise.all(
+    keys.map(async key => {
+      const stored = await readRequest(key);
+      return { key, windowId: stored ? windowOf(stored) : undefined };
+    })
+  );
+  return requests.flatMap(({ key, windowId }) =>
+    windowId === undefined ? [] : [{ key, windowId }]
+  );
 }

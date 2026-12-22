@@ -4,6 +4,7 @@ import { sendTransferHandler } from './send-transfer';
 
 const mocks = vi.hoisted(() => ({
   createParams: vi.fn(),
+  open: vi.fn(),
 }));
 
 // The handler module imports the dispatcher that imports every handler; the
@@ -24,8 +25,7 @@ vi.mock('@shared/messaging/send-message-to-originating-frame', () => ({
 vi.mock('../rpc-request-utils', () => ({
   createConnectingAppSearchParamsWithLastKnownAccount: mocks.createParams,
   getOriginatingFrameFromPort: () => ({ documentId: 'DOC-4F2A', tabId: 7 }),
-  sendErrorResponseOnUserPopupClose: vi.fn(),
-  triggerRequestPopupWindowOpen: () => Promise.resolve({ id: 1 }),
+  openRequestToApprove: mocks.open,
 }));
 
 const [, handle] = sendTransferHandler;

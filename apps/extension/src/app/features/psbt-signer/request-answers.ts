@@ -8,6 +8,7 @@ import { logger } from '@shared/logger';
 import {
   type AnswerOnClose,
   keepAnswerOnClose,
+  takeAnswer,
   takeApproval,
   withdrawRefusalOnClose,
 } from '@shared/messaging/answer-on-window-close';
@@ -33,6 +34,8 @@ export interface ApprovedRequest {
 interface SiteRequest {
   method: 'signPsbt' | 'sendTransfer';
   requestId: string;
+  /** What the request is kept under. */
+  requestKey: string;
   frame: OriginatingFrame;
 }
 
@@ -50,23 +53,29 @@ function txidOf(rawTx: string) {
  * the window closes first. A refusal is the wallet's own answer, never the
  * person's rejection, and says nothing about the coins of the request.
  */
-export function requestAnswers({ method, requestId, frame }: SiteRequest) {
+export function requestAnswers({ method, requestId, requestKey, frame }: SiteRequest) {
   function error(code: number, message: string, data?: Record<string, string>) {
     return createRpcErrorResponse(method, { id: requestId, error: { code, message, data } });
   }
   const refusal = error(RpcErrorCode.INVALID_REQUEST, RpcErrorMessage.RefusedByWallet);
 
   /**
-   * Gives the site its one answer. Closing the window afterwards adds none, so
-   * the window closes only after this has settled.
+   * Gives the site its one answer. The request is over before the answer
+   * leaves, so nothing is signed or sent for it any more, and a request that
+   * was over already gets none. When neither can be stored, nothing is
+   * answered here: the site hears the kept answer once the window is closed.
    */
   async function answer(response: unknown) {
-    void sendMessageToOriginatingFrame(frame, response);
     try {
-      await keepAnswerOnClose('answered', frame, { kind: 'answered' });
+      if (!(await takeAnswer(requestKey))) return;
     } catch (e) {
-      logger.error('The answer of the request was not recorded', e);
+      return logger.error('The request could not be ended, so it is not answered yet', e);
     }
+    void sendMessageToOriginatingFrame(frame, response);
+  }
+  /** Keeps what the site hears from the next step on; a request that is over takes no step. */
+  async function keep(stage: 'signed' | 'sending', kept: AnswerOnClose) {
+    if (!(await keepAnswerOnClose(requestKey, stage, kept))) throw new RequestEndedError('gone');
   }
   function errorOnClose(code: number, message: string): AnswerOnClose {
     return { kind: 'answer', response: error(code, message) };
@@ -81,11 +90,7 @@ export function requestAnswers({ method, requestId, frame }: SiteRequest) {
      */
     async signedNotSent() {
       try {
-        await keepAnswerOnClose(
-          'signed',
-          frame,
-          errorOnClose(notSentCode, RpcErrorMessage.ClosedBeforeSending)
-        );
+        await keep('signed', errorOnClose(notSentCode, RpcErrorMessage.ClosedBeforeSending));
       } catch (e) {
         await answer(error(notSentCode, RpcErrorMessage.NotSent));
         throw e;
@@ -94,7 +99,7 @@ export function requestAnswers({ method, requestId, frame }: SiteRequest) {
     /** The transaction leaves next; `successOf` is the site's result once the network has it. */
     sending(rawTx: string, bitcoinUrl: string, successOf: (txid: string) => unknown) {
       const txid = txidOf(rawTx);
-      return keepAnswerOnClose('sending', frame, {
+      return keep('sending', {
         kind: 'look-up',
         bitcoinUrl,
         txid,
@@ -127,8 +132,8 @@ export function requestAnswers({ method, requestId, frame }: SiteRequest) {
     /** The dialog shows a refusal that reading again may lift, or shows none any more. */
     showRefusal(isRefused: boolean) {
       const kept = isRefused
-        ? keepAnswerOnClose('refused', frame, { kind: 'answer', response: refusal })
-        : withdrawRefusalOnClose();
+        ? keepAnswerOnClose(requestKey, 'refused', { kind: 'answer', response: refusal })
+        : withdrawRefusalOnClose(requestKey);
       kept.catch(e => logger.error('The refusal of the request was not recorded', e));
     },
     /**
@@ -138,7 +143,7 @@ export function requestAnswers({ method, requestId, frame }: SiteRequest) {
      */
     async approve(): Promise<ApprovedRequest> {
       const end = await takeApproval(
-        frame,
+        requestKey,
         errorOnClose(notSentCode, RpcErrorMessage.ClosedBeforeSigning)
       );
       if (end !== null) throw new RequestEndedError(end);

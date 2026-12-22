@@ -21,8 +21,7 @@ import {
   RequestParams,
   createConnectingAppSearchParamsWithLastKnownAccount,
   getOriginatingFrameFromPort,
-  sendErrorResponseOnUserPopupClose,
-  triggerRequestPopupWindowOpen,
+  openRequestToApprove,
 } from '../rpc-request-utils';
 
 function validatePsbt(hex: string) {
@@ -136,12 +135,21 @@ export const signPsbtHandler = defineRpcRequestHandler(signPsbt.method, async (r
   const { documentId, urlParams, tabId } =
     await createConnectingAppSearchParamsWithLastKnownAccount(port, requestParams);
 
+  /* HACK -- Cat21: the request is kept before its window opens. Upstream:
   const { id } = await triggerRequestPopupWindowOpen(RouteUrls.RpcSignPsbt, urlParams);
 
   sendErrorResponseOnUserPopupClose({
     documentId,
     tabId,
     id,
+    request,
+    message: 'User rejected signing PSBT request',
+  }); */
+  await openRequestToApprove({
+    path: RouteUrls.RpcSignPsbt,
+    urlParams,
+    documentId,
+    tabId,
     request,
     message: 'User rejected signing PSBT request',
   });

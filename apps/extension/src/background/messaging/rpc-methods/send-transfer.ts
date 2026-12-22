@@ -25,8 +25,7 @@ import {
   RequestParams,
   createConnectingAppSearchParamsWithLastKnownAccount,
   getOriginatingFrameFromPort,
-  sendErrorResponseOnUserPopupClose,
-  triggerRequestPopupWindowOpen,
+  openRequestToApprove,
 } from '../rpc-request-utils';
 
 export const sendTransferHandler = defineRpcRequestHandler(
@@ -94,8 +93,16 @@ export const sendTransferHandler = defineRpcRequestHandler(
     const { documentId, urlParams, tabId } =
       await createConnectingAppSearchParamsWithLastKnownAccount(port, requestParams);
 
+    /* HACK -- Cat21: the request is kept before its window opens. Upstream:
     const { id } = await triggerRequestPopupWindowOpen(RouteUrls.RpcSendTransfer, urlParams);
 
-    sendErrorResponseOnUserPopupClose({ documentId, tabId, id, request });
+    sendErrorResponseOnUserPopupClose({ documentId, tabId, id, request }); */
+    await openRequestToApprove({
+      path: RouteUrls.RpcSendTransfer,
+      urlParams,
+      documentId,
+      tabId,
+      request,
+    });
   }
 );

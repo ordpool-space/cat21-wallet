@@ -7,7 +7,7 @@ import { compileWshDescriptor } from '@leather.io/bitcoin';
 import { RpcErrorCode, createRpcErrorResponse, createRpcSuccessResponse } from '@leather.io/rpc';
 import { createMoney } from '@leather.io/utils';
 
-import { keepAnswerOnClose } from '@shared/messaging/answer-on-window-close';
+import { keepAnswerOnClose, keepRequest } from '@shared/messaging/answer-on-window-close';
 import { RouteUrls } from '@shared/route-urls';
 import { RpcErrorMessage } from '@shared/rpc/methods/validation.utils';
 
@@ -50,6 +50,8 @@ vi.mock('@shared/utils/analytics', () => ({
 vi.mock('@app/common/currency-formatter', () => ({
   formatCurrency: () => 'formatted',
 }));
+
+vi.mock('@app/common/request-key', () => ({ requestKeyOfPage: () => 'request-key' }));
 
 vi.mock('@app/common/psbt/use-psbt-request-params', () => ({
   useRpcSignPsbtParams: mocks.useRpcSignPsbtParams,
@@ -135,6 +137,13 @@ const origin = 'https://example.com';
 /* HACK -- Cat21: expects answers to the requesting document only (documentId). */
 const documentId = 'DOC-4F2A';
 const tabId = 7;
+const requestKey = 'request-key';
+/** What the background kept before the window of the request opened. */
+const keptRequest = {
+  frame: { documentId, tabId },
+  response: 'rejected',
+  ifUnreadable: 'unknown',
+};
 
 function buildPolicyTx(descriptor: string, signWith: number[]) {
   const { scriptPubKey, witnessScript } = compileWshDescriptor(descriptor);
@@ -212,7 +221,7 @@ const transferTotals = {
 describe(useRpcSignPsbt.name, () => {
   let browser: ReturnType<typeof requestWindow>;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.clearAllMocks();
     browser = requestWindow();
     vi.stubGlobal('chrome', {
@@ -226,6 +235,7 @@ describe(useRpcSignPsbt.name, () => {
     });
     mocks.calculateBitcoinFiatValue.mockReturnValue(createMoney(0, 'USD'));
     mocks.getDefaultSigningConfig.mockReturnValue([]);
+    await keepRequest(requestKey, keptRequest);
   });
 
   test('throws when required request params are missing', () => {
@@ -291,6 +301,7 @@ describe(useRpcSignPsbt.name, () => {
     await useRpcSignPsbt().onSignPsbt({ inputs: [] });
 
     expect(storedAtSigning).toEqual([
+      keptRequest,
       expect.objectContaining({
         answer: {
           kind: 'answer',
@@ -313,6 +324,7 @@ describe(useRpcSignPsbt.name, () => {
 
     expect(mocks.broadcastTx).toHaveBeenCalledTimes(1);
     expect(browser.stored()).toEqual([
+      keptRequest,
       expect.objectContaining({
         answer: {
           kind: 'answer',
@@ -419,7 +431,7 @@ describe(useRpcSignPsbt.name, () => {
   test('signs no descriptor psbt of a request that was answered', async () => {
     const psbtHex = bytesToHex(buildPolicyTx(singleSigDescriptor, []).toPSBT());
     setRpcSignPsbtParams({ broadcast: true, descriptor: singleSigDescriptor, psbtHex });
-    await keepAnswerOnClose('answered', { documentId, tabId }, { kind: 'answered' });
+    await keepAnswerOnClose(requestKey, 'answered', { kind: 'answered' });
 
     await useRpcSignPsbt().onSignPsbt({ inputs: [], approvedCoins });
 

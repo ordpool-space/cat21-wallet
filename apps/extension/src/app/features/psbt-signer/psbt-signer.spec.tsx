@@ -35,6 +35,8 @@ import {
   type BitcoinNetworkModes,
 } from '@leather.io/models';
 
+import { keepRequest, requestKeyParam } from '@shared/messaging/answer-on-window-close';
+
 import { cleanScan } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 import { PsbtRequest } from '@app/pages/psbt-request/psbt-request';
 import { RpcSignPsbt } from '@app/pages/rpc-sign-psbt/rpc-sign-psbt';
@@ -166,6 +168,8 @@ function LocationState() {
   return <output data-testid="error">{JSON.stringify(state)}</output>;
 }
 
+const requestKey = 'request-key';
+
 function openRequest(wayIn: WayIn, request: Request) {
   const { inputs, networkId, signAtIndex, descriptor, broadcast } = request;
   const hex = request.hex ?? bytesToHex(psbtOf(inputs).toPSBT());
@@ -177,6 +181,7 @@ function openRequest(wayIn: WayIn, request: Request) {
   });
   if (wayIn === 'signPsbt') {
     mocks.params.set('requestId', 'request');
+    mocks.params.set(requestKeyParam, requestKey);
     mocks.params.set('hex', hex);
     if (descriptor) mocks.params.set('descriptor', descriptor);
     if (broadcast) mocks.params.set('broadcast', 'true');
@@ -238,7 +243,13 @@ function namedCoins() {
   );
 }
 
-beforeEach(() => {
+/** The background kept the request before its window opened. */
+function keepSiteRequest() {
+  const frame = { documentId: 'DOC', tabId: 7 };
+  return keepRequest(requestKey, { frame, response: 'rejected', ifUnreadable: 'unknown' });
+}
+
+beforeEach(async () => {
   for (const key of Object.keys(network)) delete network[key];
   api = esploraTxFetch(network);
   vi.stubGlobal('fetch', api.fetch);
@@ -250,6 +261,7 @@ beforeEach(() => {
   mocks.broadcast.mockReset();
   mocks.scan.mockReset();
   mocks.scan.mockResolvedValue(cleanScan);
+  await keepSiteRequest();
 });
 afterEach(() => {
   cleanup();
@@ -708,6 +720,7 @@ describe.each([
       ...requestWindow(12).chrome,
       tabs: { sendMessage: mocks.sendMessage },
     });
+    await keepSiteRequest();
     const second = await clickWhileTheCoinIsRead(true);
     second.unmount();
     await second.answer();

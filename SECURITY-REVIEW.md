@@ -320,22 +320,35 @@ content scan runs.
 What the site hears (`request-answers.ts`). The page keeps the answer for a
 closed window in `chrome.storage.session`, and the background gives it when the
 window closes (`answer-closed-request.ts`), also after the service worker was
-restarted: the person's rejection is kept there too, from the moment the window
+restarted: the person's rejection is kept there too, from before the window
 opens, and a note goes only once its answer is on its way. Each step is stored
 before it is taken, and the note of a later step is never replaced by an earlier
 one (`answer-on-window-close.ts`). A step that cannot be stored is not taken.
 The dialog switches no account while it signs or sends.
 
-A request is approved once. `approve` reads the note of its window and takes the
-approval in one turn, before anything is signed, and gives what signing and
-sending go on with; a request that was approved or answered before gets none,
-also when its page was loaded again (`takeApproval`). The dialog then says so
+A request is approved once, whatever window or tab shows it. The background
+keeps it before it opens the window (`openRequestToApprove`), under a random key
+of its own that the address of the page carries, because a site chooses the ids
+of its requests itself. A page that finds no kept request signs nothing: after a
+restart of the browser, after the request was answered and removed, and when the
+background could not keep it. `approve` reads the request and takes the approval
+under a lock that all pages of the wallet and the service worker share
+(`withRequest`, the Web Locks API), before anything is signed, and gives what
+signing and sending go on with; a request that was approved or answered before,
+or that another window has, gets none (`takeApproval`). The dialog then says so
 with Confirm off (`use-request-end.ts`), Cancel closes the window without a
 second answer, and an error page takes the place of the request in the history.
 Retry stands only in a dialog whose refusal the site has not heard: that one is
-told when the window is cancelled or closed. An answer the storage did not take
-is remembered by the page until it is loaded again. A window that closes before
-its rejection is stored is answered right after (`keepRejectionOfWindow`).
+told when the window is cancelled or closed. `sendTransfer` shows its taproot
+warning before the approval, so declining it leaves the request open.
+
+A request is over before its answer leaves (`takeAnswer`). An answer that cannot
+be recorded removes the request, which ends it too; when that fails as well, the
+site hears the kept answer once the window is closed. A window that closes
+before the browser has named it to the background is answered right after
+(`followWindowOfRequest`). When the service worker stops between the two and the
+page has approved nothing, the site hears nothing of the closed window, and
+nothing is signed.
 
 The answers:
 

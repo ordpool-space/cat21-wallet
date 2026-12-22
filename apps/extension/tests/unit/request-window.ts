@@ -1,13 +1,30 @@
+/** One holder of a name after the other, as the lock manager of the browser gives it. */
+function lockManager() {
+  const last = new Map<string, Promise<unknown>>();
+  return {
+    request(name: string, callback: () => Promise<unknown>) {
+      const held = (last.get(name) ?? Promise.resolve()).then(callback);
+      last.set(
+        name,
+        held.catch(() => undefined)
+      );
+      return held;
+    },
+  };
+}
+
 /**
  * The browser around one request window, for specs that run its page and the
  * background together: session storage both see, the messages the site gets,
  * and the event of the window closing.
  */
 export function requestWindow(windowId = 11) {
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
   const session = new Map<string, unknown>();
   const closeListeners: ((windowId: number) => void)[] = [];
   const answers: unknown[] = [];
   let isOpen = true;
+  let shownIn = windowId;
   let failingWrites = 0;
   function isWriteFailing() {
     if (failingWrites === 0) return false;
@@ -30,6 +47,10 @@ export function requestWindow(windowId = 11) {
     /** The session storage takes none of the next writes. */
     failWrites(count: number) {
       failingWrites = count;
+    },
+    /** The page of this window is in another one from here on, as a second tab of it is. */
+    showIn(otherWindowId: number) {
+      shownIn = otherWindowId;
     },
     chrome: {
       ...chrome,
@@ -62,7 +83,7 @@ export function requestWindow(windowId = 11) {
         },
       },
       windows: {
-        getCurrent: () => Promise.resolve({ id: windowId }),
+        getCurrent: () => Promise.resolve({ id: shownIn }),
         getAll: () => Promise.resolve(isOpen ? [{ id: windowId }] : []),
         onRemoved: {
           addListener: (listener: (windowId: number) => void) => closeListeners.push(listener),

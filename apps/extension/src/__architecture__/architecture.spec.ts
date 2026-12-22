@@ -3530,6 +3530,31 @@ describe('a site request reaches the signer only through the signing gate', () =
     expect(src.indexOf('installCat21NmhAgent(')).toBeGreaterThan(start);
   });
 
+  it('the window of a request that ends in a signature opens only once the request is kept', () => {
+    const handlers = {
+      'rpc-methods/sign-psbt.ts': 'RpcSignPsbt',
+      'rpc-methods/send-transfer.ts': 'RpcSendTransfer',
+    };
+    for (const [file, route] of Object.entries(handlers)) {
+      const src = liveCode(read(join(EXTENSION_ROOT, 'src/background/messaging', file)));
+      expect(src, file).toMatch(
+        new RegExp(`await openRequestToApprove\\(\\{\\s*path: RouteUrls\\.${route},`, 'u')
+      );
+      expect(src, file).not.toContain('triggerRequestPopupWindowOpen');
+    }
+  });
+
+  it('every site request opens a window of its own', () => {
+    const popup = liveCode(read(join(EXTENSION_ROOT, 'src/background/popup.ts')));
+    expect(popup).toContain('await chrome.windows.create({');
+    const utils = liveCode(
+      read(join(EXTENSION_ROOT, 'src/background/messaging/rpc-request-utils.ts'))
+    );
+    expect(utils).toContain('return popup({ url: `/popup.html#');
+    // No open window is led to another page.
+    for (const src of [popup, utils]) expect(src).not.toMatch(/(?:tabs|windows)\.update/u);
+  });
+
   it('a site request is signed and sent only with its approval', () => {
     const approval = 'const approved = await answers.approve();';
     const signatures = {

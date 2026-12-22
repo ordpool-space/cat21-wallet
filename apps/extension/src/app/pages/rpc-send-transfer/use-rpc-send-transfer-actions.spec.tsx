@@ -20,6 +20,8 @@ import { requestWindow } from '@tests/unit/request-window';
 import { BITCOIN_API_BASE_URL_TESTNET3, type BitcoinNetworkModes } from '@leather.io/models';
 import { createMoney } from '@leather.io/utils';
 
+import { keepRequest, requestKeyParam } from '@shared/messaging/answer-on-window-close';
+
 import { useRpcSendTransferActions } from './use-rpc-send-transfer-actions';
 
 /**
@@ -70,8 +72,12 @@ vi.mock('@app/features/fee-editor/fee-editor.context', () => ({
 vi.mock('@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction', () => ({
   useBitcoinBroadcastTransaction: () => ({ broadcastTx: mocks.broadcast }),
 }));
+vi.mock('@app/query/bitcoin/transaction/use-check-taproot-utxos', () => ({
+  useCheckTaprootUtxos: () => ({ checkIfInputsIncludeTaproot: () => Promise.resolve(false) }),
+}));
 vi.mock('./rpc-send-transfer.context', () => ({ useRpcSendTransferContext: mocks.context }));
 
+const requestKey = 'request-key';
 const txid = 'ab'.repeat(32);
 const value = 50_000;
 const apis = {
@@ -89,7 +95,7 @@ function output(mode: BitcoinNetworkModes) {
 
 /** Opens the page of a request on the network `mode` names. */
 function openPage(mode: 'mainnet' | 'testnet', fetchTx: typeof fetch) {
-  mocks.params = new URLSearchParams({ network: mode });
+  mocks.params = new URLSearchParams({ network: mode, [requestKeyParam]: requestKey });
   vi.stubGlobal('fetch', fetchTx);
   const recipient = btc.p2wpkh(
     foreignKey.publicKey,
@@ -129,9 +135,12 @@ function shownError() {
   return String(mocks.navigate.mock.calls[0]?.[1]?.state?.error);
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.clearAllMocks();
   vi.stubGlobal('chrome', requestWindow().chrome);
+  // The background kept the request before its window opened.
+  const frame = { documentId: 'DOC', tabId: 1 };
+  await keepRequest(requestKey, { frame, response: 'rejected', ifUnreadable: 'unknown' });
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -207,7 +216,8 @@ describe('an approval of a sendTransfer', () => {
   });
 
   it('signs nothing when the page was closed during the read', async () => {
-    const { unmount, answer } = approveWhileTheCoinIsRead(() => undefined);
+    const { reads, unmount, answer } = approveWhileTheCoinIsRead(() => undefined);
+    await waitFor(() => expect(reads).toHaveBeenCalledTimes(1));
     unmount();
     await answer();
     expect(mocks.broadcast).not.toHaveBeenCalled();

@@ -4,12 +4,21 @@ import { z } from 'zod';
 
 import { RpcErrorCode, type RpcRequests } from '@leather.io/rpc';
 
+import {
+  readRequestEnd,
+  requestKeyParam,
+  takeAnswer,
+  takeApproval,
+} from '@shared/messaging/answer-on-window-close';
+import { RouteUrls } from '@shared/route-urls';
+
 import { answerClosedRequests } from './answer-closed-request';
 import {
   createConnectingAppMetadataSearchParams,
   createConnectingAppSearchParamsWithLastKnownAccount,
   getOriginatingFrameFromPort,
   listenForPopupClose,
+  openRequestToApprove,
   originatingFrameOf,
   sendErrorResponseOnUserPopupClose,
   validateRequestParams,
@@ -19,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   getPermissionsByOrigin: vi.fn(),
   sendMessage: vi.fn(),
   addWindowRemovedListener: vi.fn(),
+  popup: vi.fn(),
   trackRpcRequestError: vi.fn(),
 }));
 
@@ -27,7 +37,7 @@ vi.mock('./rpc-helpers', () => ({
 }));
 
 vi.mock('@background/popup', () => ({
-  popup: vi.fn(),
+  popup: mocks.popup,
 }));
 
 vi.mock('@shared/permissions/permission.helpers', () => ({
@@ -139,6 +149,7 @@ describe('rpc-request-utils: answers reach only the requesting frame', () => {
     answerClosedRequests();
     sendErrorResponseOnUserPopupClose({ documentId, tabId, id: popupWindowId, request });
 
+    browser.close();
     closePopupWindow(popupWindowId);
 
     await vi.waitFor(() => expect(mocks.sendMessage).toHaveBeenCalledTimes(1));
@@ -325,7 +336,7 @@ describe('a window that closes before its rejection is stored', () => {
 
   test('is answered once when the rejection is written while the storage is read', async () => {
     const { session } = browser.chrome.storage;
-    const secondRead = Promise.withResolvers<void>();
+    const heldRead = Promise.withResolvers<void>();
     let reads = 0;
     vi.stubGlobal('chrome', {
       ...browser.chrome,
@@ -335,18 +346,18 @@ describe('a window that closes before its rejection is stored', () => {
           async get(key: string | null) {
             const read = ++reads;
             const stored = await session.get(key);
-            if (read === 2) await secondRead.promise;
+            if (read === 1) await heldRead.promise;
             return stored;
           },
         },
       },
     });
-    // The page's note and the rejection are read, and neither is there yet.
+    // The storage is read, and the rejection is not there yet.
     browser.close();
-    await vi.waitFor(() => expect(reads).toBe(2));
+    await vi.waitFor(() => expect(reads).toBe(1));
     sendErrorResponseOnUserPopupClose({ documentId, tabId, id: popupWindowId, request });
     await vi.waitFor(() => expect(browser.stored()).toHaveLength(1));
-    secondRead.resolve();
+    heldRead.resolve();
     await expectOneRejection();
   });
 
@@ -354,5 +365,147 @@ describe('a window that closes before its rejection is stored', () => {
     sendErrorResponseOnUserPopupClose({ documentId, tabId, id: popupWindowId, request });
     browser.close();
     await expectOneRejection();
+  });
+});
+
+describe(openRequestToApprove.name, () => {
+  let browser: ReturnType<typeof requestWindow>;
+  const keys: string[] = [];
+  beforeEach(() => {
+    keys.length = 0;
+    browser = requestWindow(popupWindowId);
+    vi.stubGlobal('chrome', browser.chrome);
+    answerClosedRequests();
+    mocks.popup.mockReset();
+    mocks.popup.mockImplementation(({ url }: { url: string }) => {
+      keys.push(new URLSearchParams(url.split('?')[1]).get(requestKeyParam) ?? '');
+      return Promise.resolve({ id: popupWindowId });
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  function open(id = request.id) {
+    return openRequestToApprove({
+      path: RouteUrls.RpcSignPsbt,
+      urlParams: new URLSearchParams({ requestId: id }),
+      documentId,
+      tabId,
+      request: { ...request, id },
+    });
+  }
+  const rejected = expect.objectContaining({
+    id: request.id,
+    error: expect.objectContaining({ code: RpcErrorCode.USER_REJECTION }),
+  });
+  function settle() {
+    return new Promise(resolve => setTimeout(resolve));
+  }
+
+  test('keeps the request before its window opens', async () => {
+    const endsAtOpening: unknown[] = [];
+    mocks.popup.mockImplementation(async ({ url }: { url: string }) => {
+      const key = new URLSearchParams(url.split('?')[1]).get(requestKeyParam) ?? '';
+      endsAtOpening.push(await readRequestEnd(key));
+      return { id: popupWindowId };
+    });
+    await open();
+    expect(endsAtOpening).toEqual([null]);
+  });
+
+  test('keeps two requests with one id of one document apart', async () => {
+    await open();
+    await open();
+    expect(new Set(keys).size).toBe(2);
+    expect(keys).not.toContain('');
+  });
+
+  test('is answered once when its window is gone before the browser named it', async () => {
+    mocks.popup.mockImplementation(() => {
+      browser.close();
+      return Promise.resolve({ id: popupWindowId });
+    });
+    await open();
+    await settle();
+    expect(browser.answers).toEqual([rejected]);
+    expect(browser.stored()).toEqual([]);
+  });
+
+  test('is not answered by a start of the background while its window is opened', async () => {
+    const opened = Promise.withResolvers<{ id: number }>();
+    mocks.popup.mockReturnValue(opened.promise);
+    const opening = open();
+    await settle();
+    answerClosedRequests();
+    await settle();
+    expect(browser.answers).toEqual([]);
+    opened.resolve({ id: popupWindowId });
+    await opening;
+    browser.close();
+    await settle();
+    expect(browser.answers).toEqual([rejected]);
+  });
+
+  test('is answered when its window could not be stored', async () => {
+    mocks.popup.mockImplementation(() => {
+      browser.failWrites(1);
+      return Promise.resolve({ id: popupWindowId });
+    });
+    await open();
+    browser.close();
+    await settle();
+    expect(browser.answers).toEqual([rejected]);
+  });
+
+  test('is answered when it could not be kept', async () => {
+    browser.failWrites(1);
+    await open();
+    expect(await readRequestEnd(keys[0])).toBe('gone');
+    browser.close();
+    await settle();
+    expect(browser.answers).toEqual([rejected]);
+  });
+
+  // Every request opens a window of its own. The notes keep two apart also under one window id.
+  describe('two requests under one window id', () => {
+    const approval = { kind: 'answer' as const, response: 'approved' };
+    function rejectionOf(id: string) {
+      return expect.objectContaining({
+        id,
+        error: expect.objectContaining({ code: RpcErrorCode.USER_REJECTION }),
+      });
+    }
+    beforeEach(async () => {
+      await open('first');
+      await open('second');
+    });
+
+    test('have an approval each', async () => {
+      expect(await takeApproval(keys[0], approval)).toBeNull();
+      expect(await readRequestEnd(keys[1])).toBeNull();
+      expect(await takeApproval(keys[1], approval)).toBeNull();
+    });
+
+    test('the answer of the first leaves the second open, which is answered on close', async () => {
+      expect(await takeAnswer(keys[0])).toBe(true);
+      expect(await readRequestEnd(keys[0])).toBe('answered');
+      expect(await readRequestEnd(keys[1])).toBeNull();
+      expect(browser.answers).toEqual([]);
+
+      browser.close();
+      await vi.waitFor(() => expect(browser.stored()).toEqual([]));
+      expect(browser.answers).toEqual([rejectionOf('second')]);
+    });
+
+    test('are answered once each when the window closes with both open', async () => {
+      browser.close();
+      // The event reaches a restarted service worker, too.
+      browser.close();
+      await vi.waitFor(() => expect(browser.stored()).toEqual([]));
+      await settle();
+      expect(browser.answers).toHaveLength(2);
+      expect(browser.answers).toEqual(
+        expect.arrayContaining([rejectionOf('first'), rejectionOf('second')])
+      );
+    });
   });
 });

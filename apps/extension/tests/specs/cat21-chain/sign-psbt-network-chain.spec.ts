@@ -12,12 +12,14 @@ import { KnownOrdinalWalletType, Network, createChildInscribeTransactions } from
 import { buildCat21BidPsbt, buildCat21MintPsbt, buildCat21TransferPsbt } from 'ordpool-sdk/core';
 import { seedDirtyCoin } from 'ordpool-sdk/e2e';
 
+import { addNetwork } from '../../fixtures/add-network';
 import {
   closeOnceAnswered,
   followRequests,
   waitForOpenRequests,
 } from '../../fixtures/close-once-answered';
 import { test } from '../../fixtures/fixtures';
+import { startLoopbackBitcoinApi } from '../../fixtures/loopback-bitcoin-api';
 import {
   cat21OrdKeyOf,
   fundCleanCoin,
@@ -133,22 +135,6 @@ function signedHexOf(response: unknown): string {
     if (typeof result === 'object' && result !== null && 'hex' in result) return String(result.hex);
   }
   throw new Error(`The wallet returned no signed PSBT: ${JSON.stringify(response)}`);
-}
-
-/** Stores a network in the wallet's list, as its "Add network" page does. */
-async function addNetwork(page: Page, extensionId: string, network: { id: string }) {
-  await page.evaluate(async added => {
-    const stored = await chrome.storage.local.get('persist:root');
-    const root = stored['persist:root'];
-    const { ids = [], entities = {} } = root.networks;
-    root.networks = {
-      ...root.networks,
-      ids: [...ids, added.id],
-      entities: { ...entities, [added.id]: added },
-    };
-    await chrome.storage.local.set({ 'persist:root': root });
-  }, network);
-  await page.goto(`chrome-extension://${extensionId}/index.html`);
 }
 
 /** The site asks for a signature of one input, the person confirms, and the site gets the PSBT. */
@@ -343,9 +329,9 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
   });
 
   /**
-   * Closes the window while its broadcast has no answer: the route keeps the
-   * POST, and `submit` decides whether the node gets the transaction. The
-   * look-up after that goes to electrs itself.
+   * Closes the window while its broadcast has no answer: the route sends the
+   * POST on to a server that never answers, and `submit` decides whether the
+   * node gets the transaction. The look-up after that goes to electrs itself.
    */
   async function closeWhileSending(
     context: BrowserContext,
@@ -353,22 +339,31 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
   ) {
     const coin = await fundIndexedCoin();
     const site = await openSite(context);
-    const sent = Promise.withResolvers<string>();
-    await context.route(`${electrsUrl}/tx`, route =>
-      sent.resolve(route.request().postData() ?? '')
-    );
-    const { popup, response } = await requestSignature(context, site, {
-      hex: psbtSpending(coin, owner),
-      network: 'regtest',
-      broadcast: true,
-    });
-    await popup.getByRole('button', { name: 'Confirm' }).click();
-    const tx = btc.Transaction.fromRaw(hexToBytes(await sent.promise));
-    await submit(tx);
-    await waitForOpenRequests(popup, ['POST']);
-    const lookUp = context.waitForEvent('response', isElectrsAnswerFor(tx.id));
-    await popup.close();
-    return { txid: tx.id, lookUp: await lookUp, response };
+    const sink = await startLoopbackBitcoinApi();
+    try {
+      await context.route(`${electrsUrl}/tx`, route => route.continue({ url: `${sink.url}/tx` }));
+      const { popup, response } = await requestSignature(context, site, {
+        hex: psbtSpending(coin, owner),
+        network: 'regtest',
+        broadcast: true,
+      });
+      await popup.getByRole('button', { name: 'Confirm' }).click();
+      await expect.poll(() => sink.posted).toHaveLength(1);
+      const tx = btc.Transaction.fromRaw(hexToBytes(sink.posted[0]));
+      expect(tx.getInput(0)).toMatchObject({ txid: hexToBytes(coin.txid), index: coin.vout });
+      // The broadcast of the wallet did not reach electrs.
+      expect((await fetch(`${electrsUrl}/tx/${tx.id}`)).status).toBe(404);
+      await submit(tx);
+      await waitForOpenRequests(popup, ['POST']);
+      const lookUp = context.waitForEvent('response', isElectrsAnswerFor(tx.id));
+      await popup.close();
+      const answer = await lookUp;
+      const told = await response;
+      expect(sink.posted).toEqual([tx.hex]);
+      return { txid: tx.id, lookUp: answer, response: told };
+    } finally {
+      await sink.stop();
+    }
   }
 
   test('a window closed while sending gives the txid when electrs has the transaction', async ({
@@ -380,7 +375,7 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     });
     await expectFromElectrs(lookUp, 200);
     expect(lookUp.headers()['content-type']).toBe('application/json');
-    expect(await response).toMatchObject({ result: { txid } });
+    expect(response).toMatchObject({ result: { txid } });
   });
 
   test('a window closed while sending says "not known" when electrs does not have the transaction', async ({
@@ -388,7 +383,7 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
   }) => {
     const { txid, lookUp, response } = await closeWhileSending(context, () => Promise.resolve());
     await expectFromElectrs(lookUp, 404);
-    expect(await response).toMatchObject({ error: { code: -32603, data: { txid } } });
+    expect(response).toMatchObject({ error: { code: -32603, data: { txid } } });
   });
 
   test('a request naming a testnet does not sign a coin of regtest', async ({

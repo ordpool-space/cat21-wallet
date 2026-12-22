@@ -22,6 +22,7 @@ import { formatCurrency } from '@app/common/currency-formatter';
 import { formatFiat } from '@app/common/fiat-value';
 import { SignPsbtArgs } from '@app/common/psbt/requests';
 import { useRpcSignPsbtParams } from '@app/common/psbt/use-psbt-request-params';
+import { requestKeyOfPage } from '@app/common/request-key';
 import { finalizeOpenInputs } from '@app/features/psbt-signer/existing-signature';
 import { useDescriptorPsbtDetails } from '@app/features/psbt-signer/hooks/use-descriptor-psbt-details';
 import { useOpenRequest } from '@app/features/psbt-signer/hooks/use-open-request';
@@ -78,7 +79,12 @@ export function useRpcSignPsbt() {
   if (!requestId || !psbtHex || !origin) throw new Error('Invalid params in useRpcSignPsbt');
 
   // HACK -- Cat21: what the site hears besides the signature, also when the window closes.
-  const answers = requestAnswers({ method: 'signPsbt', requestId, frame: { documentId, tabId } });
+  const answers = requestAnswers({
+    method: 'signPsbt',
+    requestId,
+    requestKey: requestKeyOfPage(),
+    frame: { documentId, tabId },
+  });
 
   async function broadcastSignedPsbtTx(
     approved: ApprovedRequest,
@@ -137,7 +143,7 @@ export function useRpcSignPsbt() {
 
         void navigate(RouteUrls.RpcSignPsbtSummary, { state: psbtTxSummaryState });
       },
-      onError(e) {
+      async onError(e) {
         /* HACK -- Cat21: an open outcome is told as open, and the answer is recorded. Upstream:
         if (!requestId) throw new Error('Invalid request id');
 
@@ -153,7 +159,7 @@ export function useRpcSignPsbt() {
           })
         );
         */
-        void approved.sendingFailed(tx, e, { hex: psbt });
+        await approved.sendingFailed(tx, e, { hex: psbt });
         void navigate(RouteUrls.RequestError, {
           replace: true,
           state: { message: isError(e) ? e.message : '', title: 'Failed to broadcast' },
@@ -256,7 +262,7 @@ export function useRpcSignPsbt() {
             })
           );
           */
-          if (!isSigned) void answers.refuse();
+          if (!isSigned) await answers.refuse();
           return navigate(RouteUrls.RequestError, {
             replace: true,
             state: { message: isError(e) ? e.message : '', title: 'Failed to sign' },
@@ -339,7 +345,7 @@ export function useRpcSignPsbt() {
         // HACK -- Cat21: and so has a request that ended before; the dialog says so.
         if (e instanceof RequestEndedError) return requestEnd.readAgain();
         // HACK -- Cat21: the site hears of a refusal at once.
-        if (!isSigned) void answers.refuse();
+        if (!isSigned) await answers.refuse();
         return navigate(RouteUrls.RequestError, {
           replace: true,
           state: { message: isError(e) ? e.message : '', title: 'Failed to sign' },

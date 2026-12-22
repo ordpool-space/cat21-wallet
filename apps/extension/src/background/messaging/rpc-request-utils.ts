@@ -13,6 +13,7 @@ import { isUndefined } from '@leather.io/utils';
 import { logger } from '@shared/logger';
 import { InternalMethods } from '@shared/message-types';
 import { sendMessage } from '@shared/messages';
+import { keepRequest, requestKeyParam } from '@shared/messaging/answer-on-window-close';
 import {
   type OriginatingFrame,
   sendMessageToOriginatingFrame,
@@ -28,7 +29,7 @@ import { getHostnameFromUrl } from '@shared/utils/urls';
 
 import { popup } from '@background/popup';
 
-import { keepRejectionOfWindow } from './answer-closed-request';
+import { followWindowOfRequest } from './answer-closed-request';
 import { trackRpcRequestError } from './rpc-helpers';
 
 /* HACK -- Cat21: answers only the requesting document (documentId; upstream 2fd3af365 addresses
@@ -111,51 +112,85 @@ export function listenForPopupClose({ documentId, id, tabId, response }: ListenF
   });
 }
 
-interface SendErrorResponseOnUserPopupCloseArgs {
+interface SiteRequest {
   tabId?: number;
   documentId: string;
-  id: number;
   request: RpcRequests;
   message?: string;
 }
+
+/** What a site hears when the window of its request closes without another answer. */
+function rejectionOf({ request, message }: SiteRequest) {
+  function error(code: RpcErrorCode, text: string) {
+    return createRpcErrorResponse(request.method, {
+      id: request.id,
+      error: { code, message: text },
+    });
+  }
+  return {
+    response: error(RpcErrorCode.USER_REJECTION, message ?? RpcErrorMessage.UserRejectedOperation),
+    ifUnreadable: error(RpcErrorCode.INTERNAL_ERROR, RpcErrorMessage.SendingOutcomeUnknown),
+  };
+}
+
+interface SendErrorResponseOnUserPopupCloseArgs extends SiteRequest {
+  id: number;
+}
 export function sendErrorResponseOnUserPopupClose({
-  documentId,
-  tabId,
   id,
-  message,
-  request,
+  ...siteRequest
 }: SendErrorResponseOnUserPopupCloseArgs) {
   /* HACK -- Cat21: kept in the session storage, where `answerClosedRequests` finds it also
-   * after a restart of the service worker, and only while the page kept no answer of its
-   * own. A listener stands in when it cannot be stored. Upstream:
+   * after a restart of the service worker. A listener stands in when it cannot be stored.
+   * Upstream:
   listenForPopupClose({
     documentId,
     tabId,
     id,
     response: createRpcErrorResponse(request.method, { ... }),
   }); */
-  const response = createRpcErrorResponse(request.method, {
-    id: request.id,
-    error: {
-      code: RpcErrorCode.USER_REJECTION,
-      message: message ?? RpcErrorMessage.UserRejectedOperation,
-    },
-  });
+  const { documentId, tabId } = siteRequest;
   if (!tabId) return;
-  keepRejectionOfWindow(id, {
-    frame: { documentId, tabId },
-    response,
-    ifUnreadable: createRpcErrorResponse(request.method, {
-      id: request.id,
-      error: {
-        code: RpcErrorCode.INTERNAL_ERROR,
-        message: RpcErrorMessage.SendingOutcomeUnknown,
-      },
-    }),
-  }).catch(error => {
-    logger.error('The rejection of a closed request was not stored', error);
-    listenForPopupClose({ documentId, tabId, id, response });
-  });
+  const key = crypto.randomUUID();
+  const rejection = rejectionOf(siteRequest);
+  keepRequest(key, { frame: { documentId, tabId }, ...rejection })
+    .then(() => followWindowOfRequest(key, id))
+    .catch(error => {
+      logger.error('The rejection of a closed request was not stored', error);
+      listenForPopupClose({ documentId, tabId, id, response: rejection.response });
+    });
+}
+
+interface OpenRequestToApproveArgs extends SiteRequest {
+  path: RouteUrls;
+  tabId: number;
+  urlParams: URLSearchParams;
+}
+/**
+ * HACK -- Cat21: opens the window of a request that ends in a signature. The
+ * request is kept before the window opens, so its page always finds it: a page
+ * that finds none signs nothing. When it cannot be kept, the page opens and
+ * says so, and a listener gives the rejection.
+ */
+export async function openRequestToApprove({
+  path,
+  urlParams,
+  ...siteRequest
+}: OpenRequestToApproveArgs) {
+  const { documentId, tabId } = siteRequest;
+  const key = crypto.randomUUID();
+  urlParams.set(requestKeyParam, key);
+  const rejection = rejectionOf(siteRequest);
+  let isKept = true;
+  try {
+    await keepRequest(key, { frame: { documentId, tabId }, ...rejection });
+  } catch (error) {
+    logger.error('The request was not stored', error);
+    isKept = false;
+  }
+  const { id } = await triggerRequestPopupWindowOpen(path, urlParams);
+  if (isKept) await followWindowOfRequest(key, id);
+  else listenForPopupClose({ documentId, tabId, id, response: rejection.response });
 }
 
 interface ListenForOriginTabCloseArgs {

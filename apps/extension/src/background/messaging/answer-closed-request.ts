@@ -5,12 +5,16 @@ import { delay } from '@leather.io/utils';
 import { logger } from '@shared/logger';
 import {
   type AnswerOnClose,
-  closedWindowsWithAnswer,
-  forgetAnswerOnClose,
-  keepRejectionOnClose,
+  forgetRequest,
+  keepWindowOfRequest,
   readAnswerOnClose,
+  requestsWithWindow,
+  withRequest,
 } from '@shared/messaging/answer-on-window-close';
-import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
+import {
+  type OriginatingFrame,
+  sendMessageToOriginatingFrame,
+} from '@shared/messaging/send-message-to-originating-frame';
 
 /** A node lists a transaction shortly after it took it, so one miss says nothing. */
 const lookUps = 6;
@@ -37,70 +41,112 @@ async function isKnownToNetwork(bitcoinUrl: string, txid: string): Promise<boole
   }
 }
 
-async function responseFor(answer: Exclude<AnswerOnClose, { kind: 'answered' }>) {
-  if (answer.kind === 'answer') return answer.response;
-  for (let lookUp = 1; lookUp <= lookUps; lookUp++) {
+async function lookUp(answer: Extract<AnswerOnClose, { kind: 'look-up' }>) {
+  for (let count = 1; count <= lookUps; count++) {
     if (await isKnownToNetwork(answer.bitcoinUrl, answer.txid)) return answer.found;
-    if (lookUp < lookUps) await delay(lookUpPauseMs);
+    if (count < lookUps) await delay(lookUpPauseMs);
   }
   return answer.unknown;
 }
 
 /**
- * Gives the site of a closed window the answer kept for it. The note goes once
- * the answer is on its way, so a service worker that stops before that answers
- * after its next start.
+ * The request goes once its answer is on its way, so a service worker that
+ * stops before that answers after its next start.
  */
-async function answerClosedRequest(windowId: number) {
-  const kept = await readAnswerOnClose(windowId);
-  // Its rejection may be on the way into the storage, so nothing is removed.
-  if (!kept) return;
-  if (kept.answer.kind === 'answered') return forgetAnswerOnClose(windowId);
-  const response = await responseFor(kept.answer);
-  await Promise.all([
-    sendMessageToOriginatingFrame(kept.frame, response),
-    forgetAnswerOnClose(windowId),
+async function tell(key: string, frame: OriginatingFrame, response: unknown) {
+  sendMessageToOriginatingFrame(frame, response).catch(error =>
+    logger.error('The site of a closed request cannot be reached', error)
+  );
+  await forgetRequest(key);
+}
+
+/**
+ * Gives the site of a closed window the answer kept for it. A page that still
+ * runs takes no step meanwhile, except while the network is asked: then the
+ * site has its answer when the page gave it one.
+ */
+async function answerClosedRequest(key: string) {
+  const open = await withRequest(key, async () => {
+    const kept = await readAnswerOnClose(key);
+    if (!kept) return null;
+    if (kept.answer.kind === 'look-up') return kept.answer;
+    if (kept.answer.kind === 'answer') await tell(key, kept.frame, kept.answer.response);
+    else await forgetRequest(key);
+    return null;
+  });
+  if (!open) return;
+  const response = await lookUp(open);
+  await withRequest(key, async () => {
+    const kept = await readAnswerOnClose(key);
+    if (!kept) return;
+    if (kept.answer.kind === 'answered') await forgetRequest(key);
+    else await tell(key, kept.frame, response);
+  });
+}
+
+function answer(keys: string[]) {
+  for (const key of keys) {
+    answerClosedRequest(key).catch(error =>
+      logger.error('A closed request could not be answered', error)
+    );
+  }
+}
+
+/** The requests this worker opened, by window; the storage has them for the next one. */
+const requestsOfWindow = new Map<number, string>();
+
+async function answerWindow(windowId: number) {
+  const opened = requestsOfWindow.get(windowId);
+  requestsOfWindow.delete(windowId);
+  const kept = await requestsWithWindow();
+  answer([
+    ...new Set([
+      ...(opened === undefined ? [] : [opened]),
+      ...kept.flatMap(request => (request.windowId === windowId ? [request.key] : [])),
+    ]),
   ]);
 }
 
-/** The answer under way of each window, so that one after the other finds what is left to say. */
-const answering = new Map<number, Promise<void>>();
-
-function answerOnce(windowId: number) {
-  const answered = (answering.get(windowId) ?? Promise.resolve())
-    .then(() => answerClosedRequest(windowId))
-    .catch(error => logger.error('A closed request could not be answered', error))
-    .finally(() => {
-      if (answering.get(windowId) === answered) answering.delete(windowId);
-    });
-  answering.set(windowId, answered);
+async function openWindows() {
+  return new Set((await chrome.windows.getAll()).map(({ id }) => id));
 }
 
-/** Answers every request whose window is gone and that something is still kept for. */
+/** Answers what a stopped worker left behind. */
 async function answerWhatIsLeft() {
-  try {
-    (await closedWindowsWithAnswer()).forEach(answerOnce);
-  } catch (error) {
-    logger.error('The kept answers could not be read', error);
-  }
+  const kept = await requestsWithWindow();
+  const open = await openWindows();
+  answer(kept.flatMap(({ key, windowId }) => (open.has(windowId) ? [] : [key])));
+}
+
+function logUnread(error: unknown) {
+  logger.error('The kept requests could not be read', error);
 }
 
 /**
  * Registered as the service worker starts, so that a window closed after a
- * restart is heard too. Answers also what a stopped worker left behind.
+ * restart is heard too.
  */
 export function answerClosedRequests() {
-  chrome.windows.onRemoved.addListener(answerOnce);
-  void answerWhatIsLeft();
+  chrome.windows.onRemoved.addListener(windowId => {
+    answerWindow(windowId).catch(logUnread);
+  });
+  answerWhatIsLeft().catch(logUnread);
 }
 
 /**
- * Keeps the person's rejection for the window that has just opened. One that
- * closed before the rejection was stored is answered right after.
+ * Ties a kept request to the window the browser opened for it. A window that is
+ * gone already is answered here, because its close event named no request yet.
  */
-export async function keepRejectionOfWindow(
-  ...[windowId, rejection]: Parameters<typeof keepRejectionOnClose>
-) {
-  await keepRejectionOnClose(windowId, rejection);
-  await answerWhatIsLeft();
+export async function followWindowOfRequest(key: string, windowId: number) {
+  requestsOfWindow.set(windowId, key);
+  try {
+    await keepWindowOfRequest(key, windowId);
+  } catch (error) {
+    logger.error('The window of a request was not stored', error);
+  }
+  try {
+    if (!(await openWindows()).has(windowId)) await answerWindow(windowId);
+  } catch (error) {
+    logUnread(error);
+  }
 }
