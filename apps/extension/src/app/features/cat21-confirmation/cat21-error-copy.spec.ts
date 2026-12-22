@@ -4,6 +4,7 @@ import {
   Network,
   assetConsentFactsOf,
   assetConsentRequest,
+  describeTxFailure,
 } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
@@ -230,6 +231,35 @@ describe('humanizeCat21Error', () => {
     ).toBe('It is not certain that your ask reached the orderbook. Try again in 10 minutes.');
     expect(humanizeCat21Error('broadcast-failed', 'bid-post-failed: network-error: timeout')).toBe(
       'It is not certain that your bid reached the orderbook. Try again in 10 minutes.'
+    );
+  });
+
+  it.each([
+    // The service worker's reasons that no signature of the person's own meets.
+    'no-active-account',
+    'invalid-psbt',
+    'invalid-request',
+    'sender-refused',
+    'foreign-input-named',
+    'own-input-not-named',
+    'a-reason-of-tomorrow',
+  ])('a spend refused as %s was not signed, and never sends to the activity', reason => {
+    const { message } = new SpendRefusedError(reason);
+    expect(humanizeCat21Error('broadcast-failed', `sign-failed: ${message}`)).toBe(
+      'The wallet could not approve this spend, so nothing was signed.'
+    );
+  });
+
+  it('a spend refused because the account was changed says so', () => {
+    const { message } = new SpendRefusedError('account-changed');
+    expect(humanizeCat21Error('broadcast-failed', `sign-failed: ${message}`)).toBe(
+      'The account was changed in the meantime, so nothing was signed. Start again.'
+    );
+  });
+
+  it('a failed signature that was no refused spend still names what to check', () => {
+    expect(humanizeCat21Error('broadcast-failed', 'sign-failed: a spend-refused: text')).toBe(
+      describeTxFailure('sign-failed: a spend-refused: text').userMessage
     );
   });
 
