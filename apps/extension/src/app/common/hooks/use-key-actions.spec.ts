@@ -1,0 +1,74 @@
+// @vitest-environment jsdom
+import { renderHook } from '@testing-library/react';
+import { requestWindow } from '@tests/unit/request-window';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+
+import { keepUndelivered } from '@background/messaging/undelivered-answers';
+
+import { useKeyActions } from './use-key-actions';
+
+const steps = vi.hoisted(() => new Array<string>());
+vi.mock('@shared/storage/redux-persist', () => ({
+  clearChromeStorage: () => Promise.resolve(steps.push('storage cleared')),
+}));
+vi.mock('@shared/utils/analytics', () => ({ analytics: { track: () => undefined } }));
+vi.mock('@app/common/persistence', () => ({ queryClient: { clear: () => undefined } }));
+vi.mock('@app/common/store-utils', () => ({ partiallyClearLocalStorage: () => undefined }));
+vi.mock('@app/query/bitcoin/address-scan', () => ({ forgetAddressScanFrontiers: () => undefined }));
+vi.mock('@app/query/bitcoin/clients/bitcoin-client', () => ({ useBitcoinClient: () => null }));
+vi.mock('@app/query/stacks/bns/bns-v2-client', () => ({ useBnsV2Client: () => null }));
+vi.mock('@app/store/common/api-clients.hooks', () => ({ useStacksClient: () => null }));
+vi.mock('@app/store/accounts/account', () => ({ useCurrentAccountId: () => null }));
+vi.mock('@app/store/active/active.slice', () => ({ userSwitchesAccount: () => null }));
+vi.mock('@app/store/chains/stx-chain.actions', () => ({ createNewAccount: () => null }));
+vi.mock('@app/store/software-keys/software-key.actions', () => ({ keyActions: {} }));
+vi.mock('@app/store/software-keys/software-key.selectors', () => ({
+  useActiveSoftwareKey: () => null,
+  selectSoftwareKeys: () => [],
+}));
+vi.mock('@app/store', () => ({
+  useAppDispatch: () => (action: { type: string }) => steps.push(action.type),
+  persistor: {},
+  store: {},
+}));
+
+const frame = { documentId: 'DOC', tabId: 7 };
+const sent = { result: { txid: 'ab' } };
+let browser: ReturnType<typeof requestWindow>;
+beforeEach(async () => {
+  steps.length = 0;
+  browser = requestWindow();
+  vi.stubGlobal('chrome', browser.chrome);
+  await browser.chrome.storage.session.set({ encryptionKey: 'key' });
+  await keepUndelivered('sent', { ...frame, response: sent });
+  await keepUndelivered('refusal', { ...frame, response: { error: { code: 4001 } } });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function keyActions() {
+  return renderHook(() => useKeyActions()).result.current;
+}
+
+test('a locked wallet keeps only the answers that name a transaction', async () => {
+  await keyActions().lockWallet({ afterLock: () => steps.push('locked') });
+  expect(browser.stored()).toEqual([expect.objectContaining({ response: sent })]);
+  expect(steps).toEqual(['inMemoryKey/lockWallet', 'locked']);
+});
+
+test('a removed wallet leaves no answer', async () => {
+  await keyActions().signOut();
+  expect(browser.stored()).toEqual([]);
+  expect(steps).toContain('storage cleared');
+});
+
+test.each([
+  ['locked', 'inMemoryKey/lockWallet'],
+  ['removed', 'storage cleared'],
+])('the wallet is %s also when the answers cannot be read', async (end, step) => {
+  const { session } = browser.chrome.storage;
+  vi.spyOn(session, 'get').mockRejectedValue(new Error('no storage'));
+  const actions = keyActions();
+  await (end === 'locked' ? actions.lockWallet({}) : actions.signOut());
+  expect(steps).toContain(step);
+  expect(browser.stored()).not.toContain('key');
+});

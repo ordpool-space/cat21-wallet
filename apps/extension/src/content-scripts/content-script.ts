@@ -36,8 +36,9 @@ connect();
 
 // HACK -- Cat21: the browser closes the port of a page it keeps for the way back, and the page
 // hears nothing of it. Without a new one, no request of the page is heard once it is shown again.
+// Only the browser's own event counts, not one of the page.
 window.addEventListener('pageshow', event => {
-  if (event.persisted) connect();
+  if (event.isTrusted && event.persisted) connect();
 });
 
 // Sends message to background script that an event has fired

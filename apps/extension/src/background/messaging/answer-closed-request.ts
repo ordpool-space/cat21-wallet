@@ -5,12 +5,13 @@ import { delay } from '@leather.io/utils';
 import { logger } from '@shared/logger';
 import {
   type AnswerOnClose,
-  deliverKeptAnswersTo,
+  deliverKeptAnswer,
   forgetRequest,
   keepWindowOfRequest,
   keptRequests,
   readAnswerOnClose,
   removeNotesWithoutRequest,
+  requestsOfDocument,
   withRequest,
 } from '@shared/messaging/answer-on-window-close';
 import type { OriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
@@ -19,6 +20,7 @@ import {
   giveUndelivered,
   giveUndeliveredOf,
   giveUndeliveredTo,
+  isAnswerStored,
   keepUndelivered,
   sendAnswer,
 } from './undelivered-answers';
@@ -66,15 +68,20 @@ function logUngiven(error: unknown) {
 /**
  * The answer is stored apart from the request before the request goes, so a
  * service worker that stops in between answers after its next start. When it
- * cannot be stored, the request goes once its answer was delivered.
+ * cannot be stored, the request goes once its answer was delivered. Nobody waits
+ * for that, because a page that was left may take the message never, and the
+ * caller holds the lock of the request. Such a page is answered as it connects
+ * again (`answerReturnedDocument`).
  */
 async function tell(key: string, { frame, origin }: KeptAnswer, response: unknown) {
   try {
     await keepUndelivered(key, { ...frame, origin, response });
   } catch (error) {
     logger.error('The answer of a closed request was not stored', error);
-    await sendAnswer(frame, response);
-    return await forgetRequest(key);
+    sendAnswer(frame, response)
+      .then(isDone => (isDone ? forgetRequest(key) : undefined))
+      .catch(logUngiven);
+    return;
   }
   await forgetRequest(key);
   giveUndeliveredOf(key).catch(logUngiven);
@@ -85,8 +92,24 @@ async function tell(key: string, { frame, origin }: KeptAnswer, response: unknow
  * person went back to it: gives it the answers that did not reach it.
  */
 export function answerReturnedDocument(frame: OriginatingFrame, origin: string) {
-  deliverKeptAnswersTo(frame, origin).catch(logUngiven);
-  giveUndeliveredTo(frame, origin).catch(logUngiven);
+  giveKeptAnswers(frame, origin).catch(logUngiven);
+}
+
+async function giveKeptAnswers(frame: OriginatingFrame, origin: string) {
+  // Runs for every page that loads, so the storage is read once.
+  const stored = await chrome.storage.session.get(null);
+  const requests = requestsOfDocument(frame, origin, stored);
+  await Promise.all([
+    giveUndeliveredTo(frame, origin, stored),
+    ...requests.map(giveAnswerOfRequest),
+  ]);
+}
+
+/** The page of an open window gives its answer itself, or gave it while the site was left. */
+async function giveAnswerOfRequest({ key, windowId }: { key: string; windowId?: number }) {
+  if (await isAnswerStored(key)) return;
+  if (windowId !== undefined && !(await openWindows()).has(windowId)) answer([key]);
+  else await deliverKeptAnswer(key);
 }
 
 /**
@@ -97,6 +120,10 @@ export function answerReturnedDocument(frame: OriginatingFrame, origin: string) 
  */
 async function answerClosedRequest(key: string) {
   const open = await withRequest(key, async () => {
+    if (await isAnswerStored(key)) {
+      await forgetRequest(key);
+      return null;
+    }
     const kept = await readAnswerOnClose(key);
     if (!kept) return null;
     if (kept.answer.kind === 'look-up') return kept.answer;

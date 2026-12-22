@@ -1,22 +1,33 @@
 import { z } from 'zod';
 
 import { logger } from '@shared/logger';
+import { forgetRequest } from '@shared/messaging/answer-on-window-close';
 import {
   type OriginatingFrame,
   sendMessageToOriginatingFrame,
 } from '@shared/messaging/send-message-to-originating-frame';
+import { RpcErrorMessage } from '@shared/rpc/methods/validation.utils';
 
 /**
  * The answers on their way to the site. The browser keeps a page the person
  * left for the way back, and the page goes on where it was once it is shown
  * again, with its request still waiting. A message to it neither arrives nor
- * fails meanwhile. So an answer is stored before it is sent, and stays until
- * that same document has it or is gone.
+ * fails at once. So an answer is stored before it is sent, and stays until
+ * that same document has it or its tab is closed, but no longer than `undeliveredMs`.
  */
 const prefix = 'undelivered-answer-';
 
 /** @knipignore -- pinned by undelivered-answers.spec.ts */
 export const undeliveredLimit = 100;
+
+/**
+ * As long as Chrome keeps a page that was left, "3 minutes (from 10 minutes used
+ * for pages which don't use Cache-Control: no-store)":
+ * https://developer.chrome.com/docs/web-platform/bfcache-ccns
+ * The page was left before its answer was kept, so it is gone by then.
+ * @knipignore -- pinned by undelivered-answers.spec.ts
+ */
+export const undeliveredMs = 10 * 60 * 1_000;
 
 const undeliveredSchema = z.object({
   documentId: z.string(),
@@ -29,17 +40,24 @@ const undeliveredSchema = z.object({
 type Undelivered = z.infer<typeof undeliveredSchema>;
 type Stored = Undelivered & { name: string };
 
-const errorSchema = z.object({
-  error: z.object({ data: z.object({ txid: z.string().optional() }).optional() }),
-});
-/** Whether the answer is an error that names no transaction. */
-function isRefusal({ response }: Undelivered) {
-  const read = errorSchema.safeParse(response);
-  return read.success && read.data.error.data?.txid === undefined;
+const transactionSchema = z.object({ txid: z.string() });
+const mayBeSentSchema = z.union([
+  z.object({ result: transactionSchema }),
+  z.object({ error: z.object({ data: transactionSchema }) }),
+  z.object({ error: z.object({ message: z.literal(RpcErrorMessage.SendingOutcomeUnknown) }) }),
+]);
+/** Whether the site learns from the answer that a transaction was or may have been sent. */
+function saysMayBeSent({ response }: Undelivered) {
+  return mayBeSentSchema.safeParse(response).success;
 }
 
-async function readUndelivered(): Promise<Stored[]> {
-  const stored = await chrome.storage.session.get(null);
+const errorSchema = z.object({ error: z.object({}) });
+/** Whether the answer is an error after which nothing was sent. */
+function isRefusal(answer: Undelivered) {
+  return errorSchema.safeParse(answer.response).success && !saysMayBeSent(answer);
+}
+
+function undeliveredIn(stored: Record<string, unknown>): Stored[] {
   return Object.entries(stored).flatMap(([name, entry]) => {
     if (!name.startsWith(prefix)) return [];
     const read = undeliveredSchema.safeParse(entry);
@@ -47,46 +65,114 @@ async function readUndelivered(): Promise<Stored[]> {
   });
 }
 
-/** Above the limit the oldest refusal goes first, and an answer with a result only after the last. */
-async function removeAboveLimit() {
-  const kept = await readUndelivered();
-  if (kept.length <= undeliveredLimit) return;
-  const inOrder = kept.sort(
-    (a, b) => Number(isRefusal(b)) - Number(isRefusal(a)) || a.keptAt - b.keptAt
-  );
-  const removed = inOrder.slice(0, kept.length - undeliveredLimit);
-  logger.error(`Too many answers wait for their page, so ${removed.length} went`);
-  await chrome.storage.session.remove(removed.map(({ name }) => name));
+async function readUndelivered() {
+  return undeliveredIn(await chrome.storage.session.get(null));
 }
 
-/** Never rejects or throws; says whether the document has the message. */
+/** Whether an answer of the request is stored, so that the request itself gives none any more. */
+export async function isAnswerStored(key: string) {
+  return (await readUndelivered()).some(({ name }) => name === `${prefix}${key}`);
+}
+
+/**
+ * A worker can stop between storing the answer and removing its request. So the
+ * request goes before its answer does, and gives no second one.
+ */
+async function remove(answers: Stored[]) {
+  await Promise.all(answers.map(({ name }) => forgetRequest(name.slice(prefix.length))));
+  await chrome.storage.session.remove(answers.map(({ name }) => name));
+}
+
+async function isTabOpen(tabId: number) {
+  try {
+    await chrome.tabs.get(tabId);
+    return true;
+  } catch {
+    // The browser names no closed tab.
+    return false;
+  }
+}
+
+/**
+ * Never rejects or throws. Says whether the answer is done with: the document
+ * has it, or is gone with its tab. In an open tab a message that failed says
+ * nothing: those to a page that was left fail as the person goes on in the tab,
+ * and the browser can show that page again.
+ */
 export async function sendAnswer(frame: OriginatingFrame, response: unknown) {
   try {
     await sendMessageToOriginatingFrame(frame, response);
     return true;
   } catch (error) {
     logger.error('The site of a request cannot be reached', error);
-    return false;
+    return !(await isTabOpen(frame.tabId));
   }
 }
 
-/**
- * Ends once the document has the answer or is gone. The first message can fail
- * because the page was left again; to such a page the second one stays open.
- */
-async function give({ name, documentId, tabId, response }: Stored) {
-  const frame = { documentId, tabId };
-  if (!(await sendAnswer(frame, response))) await sendAnswer(frame, response);
-  await chrome.storage.session.remove(name);
+function isOver({ keptAt }: Undelivered) {
+  return Date.now() - keptAt >= undeliveredMs;
+}
+
+/** Sends the answers a last time, for a page that is there after all, and waits for nobody. */
+async function end(answers: Stored[]) {
+  for (const { documentId, tabId, response } of answers) {
+    void sendAnswer({ documentId, tabId }, response);
+  }
+  await remove(answers);
+}
+
+/** Above the limit the oldest refusal goes first, and any other answer only after the last. */
+async function endAboveLimit() {
+  const kept = await readUndelivered();
+  if (kept.length <= undeliveredLimit) return;
+  const inOrder = kept.sort(
+    (a, b) => Number(isRefusal(b)) - Number(isRefusal(a)) || a.keptAt - b.keptAt
+  );
+  const ended = inOrder.slice(0, kept.length - undeliveredLimit);
+  logger.error(`Too many answers wait for their page, so ${ended.length} went`);
+  await end(ended);
+}
+
+/** An answer that did not arrive stays, for the page to connect again. */
+async function give(answer: Stored) {
+  if (isOver(answer)) return await end([answer]);
+  const { documentId, tabId, response } = answer;
+  if (await sendAnswer({ documentId, tabId }, response)) await remove([answer]);
+}
+
+/** For a worker that runs that long; any other one looks at its start and as a page connects. */
+function endInTime(name: string) {
+  setTimeout(() => {
+    readUndelivered()
+      .then(kept => end(kept.filter(answer => answer.name === name)))
+      .catch(error => logger.error('A kept answer did not end in time', error));
+  }, undeliveredMs);
 }
 
 /** Keeps the answer under the key of its request, for the document that asked. */
 export async function keepUndelivered(key: string, answer: Omit<Undelivered, 'keptAt'>) {
-  // One after the other, so that the count holds.
-  await navigator.locks.request('undelivered-answers', async () => {
-    await chrome.storage.session.set({ [`${prefix}${key}`]: { ...answer, keptAt: Date.now() } });
-    await removeAboveLimit();
-  });
+  await chrome.storage.session.set({ [`${prefix}${key}`]: { ...answer, keptAt: Date.now() } });
+  await endAboveLimit();
+  endInTime(`${prefix}${key}`);
+}
+
+/** Never rejects, so that locking and removing the wallet go on. */
+async function drop(isDropped: (answer: Undelivered) => boolean) {
+  try {
+    await remove((await readUndelivered()).filter(isDropped));
+  } catch (error) {
+    logger.error('The kept answers were not dropped', error);
+  }
+}
+
+/** For a wallet that was locked: only what tells a site that its transaction may be sent stays. */
+export function dropUndeliveredOnLock() {
+  return drop(answer => !saysMayBeSent(answer));
+}
+
+/** For a wallet that was removed. */
+export function dropUndelivered() {
+  return drop(() => true);
 }
 
 /** Sends every kept answer, each one to the document that asked. */
@@ -100,10 +186,19 @@ export async function giveUndeliveredOf(key: string) {
   await Promise.all(kept.filter(({ name }) => name === `${prefix}${key}`).map(give));
 }
 
-/** Gives a document that is shown again, and no other one, what was kept for it. */
-export async function giveUndeliveredTo({ documentId }: OriginatingFrame, origin: string) {
-  const kept = await readUndelivered();
-  await Promise.all(
-    kept.filter(answer => answer.documentId === documentId && answer.origin === origin).map(give)
-  );
+/**
+ * Gives a document that is shown again, and no other one, what was kept for it.
+ * Both parts of its name come from the browser (`port.sender`). The answers
+ * whose time is over go as well. `stored` is all the session storage has.
+ */
+export async function giveUndeliveredTo(
+  { documentId }: OriginatingFrame,
+  origin: string,
+  stored: Record<string, unknown>
+) {
+  const kept = undeliveredIn(stored);
+  function isOfDocument(answer: Undelivered) {
+    return answer.documentId === documentId && answer.origin === origin;
+  }
+  await Promise.all(kept.filter(answer => isOfDocument(answer) || isOver(answer)).map(give));
 }

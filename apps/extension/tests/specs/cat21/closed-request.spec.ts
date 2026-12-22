@@ -1,7 +1,9 @@
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { type BrowserContext, type Page, expect } from '@playwright/test';
 import * as btc from '@scure/btc-signer';
+import { TEST_PASSWORD } from '@tests/mocks/constants';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
+import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { esploraTransaction } from '@tests/unit/esplora-tx-fetch';
 
 import { addNetwork } from '../../fixtures/add-network';
@@ -290,10 +292,9 @@ test.describe('the closed window of a signPsbt request', () => {
       );
     }
 
-    test('gives the txid once the person is back, and hears the page again', async ({
-      context,
-      extensionId,
-    }) => {
+    const sent = { result: { txid: 'ef'.repeat(32) } };
+    /** The transaction was sent while the page of the site was left, and its answer waits. */
+    async function sendWhileLeft(context: BrowserContext, wallet: Page, extensionId: string) {
       await serveCoin(context, amount);
       const posted = await servePost(context);
       const { site, popup, answer } = await requestBroadcast(context, script);
@@ -301,21 +302,77 @@ test.describe('the closed window of a signPsbt request', () => {
       await expect(confirmButton(popup)).toBeEnabled({ timeout: 15_000 });
       await leave(context, site);
       expect(await left).toBe('left');
-      const wallet = await context.newPage();
       await wallet.goto(`chrome-extension://${extensionId}/index.html`);
       await confirmButton(popup).click();
       await expect.poll(() => storedAnswers(popup)).toEqual(['answered: answer']);
       await closeOnceAnswered(popup);
-      const sent = { result: { txid: 'ef'.repeat(32) } };
       await expect.poll(() => undelivered(wallet)).toMatchObject([sent]);
+      return { site, posted };
+    }
+    /** The wallet answers the page that is there, so it has seen it connect. */
+    async function askForMethods(site: Page) {
+      expect(
+        await site.evaluate(`window.LeatherProvider.request('supportedMethods')`)
+      ).toMatchObject({ result: { methods: expect.any(Array) } });
+    }
 
+    test('gives the txid once the person is back, and hears the page again', async ({
+      context,
+      extensionId,
+    }) => {
+      const wallet = await context.newPage();
+      const { site, posted } = await sendWhileLeft(context, wallet, extensionId);
       await goBack(site);
       expect(await site.evaluate('window.answer')).toMatchObject(sent);
       await expect.poll(() => undelivered(wallet)).toEqual([]);
       expect(posted).toHaveLength(1);
-      expect(
-        await site.evaluate(`window.LeatherProvider.request('supportedMethods')`)
-      ).toMatchObject({ result: { methods: expect.any(Array) } });
+      await askForMethods(site);
+    });
+
+    test('gives the txid to no other page in the tab and no new document of the site, and then to its own', async ({
+      context,
+      extensionId,
+    }) => {
+      const wallet = await context.newPage();
+      const { site } = await sendWhileLeft(context, wallet, extensionId);
+      const newUrl = `${siteUrl}new`;
+      await context.route(newUrl, route =>
+        route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>New</title>' })
+      );
+      // Records from the first script on, before the content script connects.
+      await site.addInitScript(() => {
+        const heard: unknown[] = [];
+        Reflect.set(window, 'heard', heard);
+        window.addEventListener('message', ({ data }) => heard.push(data));
+      });
+      for (const url of [otherUrl, newUrl]) {
+        await site.goto(url);
+        await site.waitForFunction(`'LeatherProvider' in window`);
+        await askForMethods(site);
+        const heard = await site.evaluate(() => JSON.stringify(Reflect.get(window, 'heard')));
+        expect(heard).toContain('"methods"');
+        expect(heard).not.toContain(sent.result.txid);
+        expect(await undelivered(wallet)).toMatchObject([sent]);
+      }
+      await site.evaluate(() => history.go(-2));
+      await expect.poll(() => site.evaluate(() => Reflect.get(window, 'isBack'))).toBe(true);
+      expect(await site.evaluate('window.answer')).toMatchObject(sent);
+      await expect.poll(() => undelivered(wallet)).toEqual([]);
+    });
+
+    test('keeps the txid when the wallet is locked, and nothing when it is removed', async ({
+      context,
+      extensionId,
+      homePage,
+      page,
+    }) => {
+      await sendWhileLeft(context, page, extensionId);
+      await homePage.lock();
+      await page.getByTestId(SettingsSelectors.EnterPasswordInput).fill(TEST_PASSWORD);
+      expect(await undelivered(page)).toMatchObject([sent]);
+      await page.getByTestId(SettingsSelectors.UnlockWalletBtn).click();
+      await homePage.signOut();
+      await expect.poll(() => undelivered(page)).toEqual([]);
     });
 
     test('gives the refusal once the person is back, with the window still open', async ({

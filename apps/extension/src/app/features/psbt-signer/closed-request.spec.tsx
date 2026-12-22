@@ -254,9 +254,13 @@ let settling = Promise.resolve();
 /**
  * One after the other: a test that ran out of time still goes on beside the
  * next one, and React renders nothing any more once two open `act` overlapped.
+ * One that failed does not hold the next one.
  */
 function settle() {
-  settling = settling.then(() => act(() => new Promise<void>(resolve => setTimeout(resolve))));
+  function run() {
+    return act(() => new Promise<void>(resolve => setTimeout(resolve)));
+  }
+  settling = settling.then(run, run);
   return settling;
 }
 /** Closes the window, once what the page has kept for it is stored. */
@@ -677,6 +681,13 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])(
       await openAndEnd(end);
       browser.navigateSite('ANOTHER');
       await closeWindow();
+      expect(browser.answers).toEqual([]);
+      // The browser may still show the document again, until its tab is closed.
+      expect(browser.stored()).toHaveLength(1);
+      browser.endSite();
+      browser.stopBackground();
+      answerClosedRequests();
+      await settle();
       expect(browser.answers).toEqual([]);
     });
 

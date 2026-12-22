@@ -287,21 +287,28 @@ export async function forgetRequest(key: string) {
   await chrome.storage.session.remove([`${notePrefix}${key}`, `${requestPrefix}${key}`]);
 }
 
-async function storedKeys(prefix: string) {
-  const names = Object.keys(await chrome.storage.session.get(null));
+function keysIn(stored: Record<string, unknown>, prefix: string) {
+  const names = Object.keys(stored);
   return names.flatMap(name => (name.startsWith(prefix) ? [name.slice(prefix.length)] : []));
 }
 
-/** For the background, when a document of a site is there: the answers its requests still have. */
-export async function deliverKeptAnswersTo({ documentId }: OriginatingFrame, origin: string) {
-  const keys = await storedKeys(requestPrefix);
-  await Promise.all(
-    keys.map(async key => {
-      const request = (await readRequest(key))?.request;
-      if (request?.frame.documentId !== documentId || request.origin !== origin) return;
-      await deliverKeptAnswer(key);
-    })
-  );
+async function storedKeys(prefix: string) {
+  return keysIn(await chrome.storage.session.get(null), prefix);
+}
+
+/** For the background: the requests of a document that is there, in all the session storage has. */
+export function requestsOfDocument(
+  { documentId }: OriginatingFrame,
+  origin: string,
+  stored: Record<string, unknown>
+) {
+  return keysIn(stored, requestPrefix).flatMap(key => {
+    const request = requestSchema.safeParse(stored[`${requestPrefix}${key}`]);
+    if (!request.success) return [];
+    const { frame, windowId } = request.data;
+    if (frame.documentId !== documentId || request.data.origin !== origin) return [];
+    return [{ key, windowId }];
+  });
 }
 
 /** Every kept request, with its window when that is known. */

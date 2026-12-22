@@ -211,6 +211,27 @@ describe('a request whose page answers while the network is asked', () => {
   const api = 'https://api.example/api';
   const txid = 'ab'.repeat(32);
 
+  test('hears the txid when the note of its page cannot be read any more', async () => {
+    const asked = Promise.withResolvers<void>();
+    const { fetch } = esploraTxFetch({ [api]: { [txid]: [] } });
+    const isAsking = vi.fn();
+    vi.stubGlobal('fetch', async (...request: Parameters<typeof fetch>) => {
+      isAsking();
+      await asked.promise;
+      return fetch(...request);
+    });
+    answerClosedRequests();
+    await keepRequest(key, { ...rejection, windowId: browser.windowId });
+    const lookUp = { kind: 'look-up', bitcoinUrl: api, txid } as const;
+    await keepAnswerOnClose(key, 'sending', { ...lookUp, found: 'found', unknown: 'not known' });
+    browser.close();
+    await vi.waitFor(() => expect(isAsking).toHaveBeenCalledTimes(1));
+    await browser.chrome.storage.session.set({ [`request-note-${key}`]: 'unreadable' });
+    asked.resolve();
+    await vi.waitFor(() => expect(browser.answers).toEqual(['found']));
+    await vi.waitFor(() => expect(browser.stored()).toEqual([]));
+  });
+
   const own = 'from the page';
   test.each([
     ['is answered by its page only', { isDelivered: true, isListed: true }, []],
@@ -340,6 +361,36 @@ describe('an answer for a page the person left', () => {
     expect(browser.stored()).toEqual([]);
   });
 
+  test('stays while the person goes on in the tab, again and again', async () => {
+    expect(await takeAnswer(key, sent)).toBe(true);
+    browser.close();
+    await settle();
+    for (let count = 0; count < 3; count++) {
+      browser.goOnInTab();
+      await settle();
+    }
+    expect(browser.stored()).toHaveLength(1);
+    browser.returnToSite();
+    answerReturnedDocument(frame, origin);
+    await settle();
+    expect(browser.answers).toEqual([sent]);
+    expect(browser.stored()).toEqual([]);
+  });
+
+  test('stays while the person goes on in the tab, also when it could not be stored', async () => {
+    browser.failWrites(1);
+    browser.close();
+    await settle();
+    browser.goOnInTab();
+    await settle();
+    expect(browser.stored()).toHaveLength(1);
+    browser.returnToSite();
+    answerReturnedDocument(frame, origin);
+    await settle();
+    expect(browser.answers).toEqual(['rejected']);
+    expect(browser.stored()).toEqual([]);
+  });
+
   test('goes once the page is gone', async () => {
     browser.close();
     await settle();
@@ -359,6 +410,110 @@ describe('an answer for a page the person left', () => {
     browser.stopBackground();
     browser.endLocks();
     answerClosedRequests();
+    await settle();
+    expect(browser.answers).toEqual(['rejected']);
+    expect(browser.stored()).toEqual([]);
+  });
+});
+
+describe('a page that connects', () => {
+  const origin = 'https://site.example';
+
+  test('has the storage read once', async () => {
+    await keepRequest(key, { ...rejection, origin, windowId: browser.windowId });
+    const { session } = browser.chrome.storage;
+    const read = vi.spyOn(session, 'get');
+    answerReturnedDocument({ ...frame, documentId: 'ANOTHER' }, origin);
+    await settle();
+    expect(read.mock.calls).toEqual([[null]]);
+  });
+});
+
+describe('a background that stopped once an answer was stored, with its request still there', () => {
+  const origin = 'https://site.example';
+  const request = { ...rejection, origin, windowId: 11 };
+  const found = { result: { txid: 'ab'.repeat(32) } };
+  beforeEach(async () => {
+    await keepRequest(key, request);
+    expect(await takeAnswer(key, 'not known', { isOutcomeUnknown: true })).toBe(true);
+    browser.close();
+    await browser.chrome.storage.session.set({
+      [`undelivered-answer-${key}`]: { ...frame, origin, response: found, keptAt: Date.now() },
+    });
+  });
+
+  test('gives the stored answer only at its next start', async () => {
+    answerClosedRequests();
+    await settle();
+    expect(browser.answers).toEqual([found]);
+    expect(browser.stored()).toEqual([]);
+  });
+
+  test.each([
+    ['', request],
+    [', whose window was not stored', { ...request, windowId: undefined }],
+  ])('gives it only as the page connects%s', async (_, kept) => {
+    await keepRequest(key, kept);
+    // The page takes its time to say that it has the message.
+    const { sendMessage } = browser.chrome.tabs;
+    vi.stubGlobal('chrome', {
+      ...browser.chrome,
+      tabs: {
+        async sendMessage(...message: Parameters<typeof sendMessage>) {
+          await sendMessage(...message);
+          await settle();
+        },
+      },
+    });
+    answerReturnedDocument(frame, origin);
+    await vi.waitFor(() => expect(browser.stored()).toEqual([]));
+    expect(browser.answers).toEqual([found]);
+    expect(browser.stored()).toEqual([]);
+  });
+
+  test('removes the request while its page is left', async () => {
+    browser.leaveSite();
+    answerClosedRequests();
+    await settle();
+    expect(browser.answers).toEqual([]);
+    expect(await readRequestEnd(key)).toBe('gone');
+    expect(browser.stored()).toEqual([
+      { ...frame, origin, response: found, keptAt: expect.any(Number) },
+    ]);
+  });
+});
+
+test('an answer that cannot be stored is given at once, and its request goes', async () => {
+  answerClosedRequests();
+  await keepRequest(key, { ...rejection, windowId: browser.windowId });
+  browser.failWrites(1);
+  browser.close();
+  await settle();
+  expect(browser.answers).toEqual(['rejected']);
+  expect(browser.stored()).toEqual([]);
+});
+
+describe('an answer that cannot be stored, for a page that was left', () => {
+  const origin = 'https://site.example';
+  beforeEach(async () => {
+    answerClosedRequests();
+    await keepRequest(key, { ...rejection, origin, windowId: browser.windowId });
+    browser.leaveSite();
+    browser.failWrites(1);
+    browser.close();
+    await settle();
+    expect(browser.answers).toEqual([]);
+  });
+
+  test('holds nobody who reads the request', async () => {
+    browser.showIn(12);
+    const end = await Promise.race([readRequestEnd(key), settle().then(() => 'waits')]);
+    expect(end).toBe('elsewhere');
+  });
+
+  test('is given as the page connects again, with no new start of the background', async () => {
+    browser.returnToSite();
+    answerReturnedDocument(frame, origin);
     await settle();
     expect(browser.answers).toEqual(['rejected']);
     expect(browser.stored()).toEqual([]);

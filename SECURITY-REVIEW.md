@@ -363,7 +363,8 @@ site has it (`answerDelivered`). When the page ends in between, the background
 gives the kept answer as the window closes or at its next start, and a page of
 the request that is loaded again gives it at once (`deliverKeptAnswer`). The
 background stores its answer apart from the request, removes the request, and
-only then sends it (`undelivered-answers.ts`). So a site
+only then sends it (`undelivered-answers.ts`). When it stopped in between, the
+request is removed and the stored answer is the one the site gets. So a site
 may get one answer twice; its provider takes the first message for a request and
 listens for no second one (`request-answer.spec.ts`). When the answer cannot be
 stored, an approved request keeps the answer of its last step, and one that was
@@ -377,24 +378,53 @@ no other document, also when the same tab shows another page.
 The browser can keep a page the person left for the way back and show the same
 document again, with its request still waiting. A message to such a page neither
 arrives nor fails. Its answer stays stored, with the document, the tab, the
-origin and nothing else of the request, and is given once a document with that
+origin and nothing else of the request. A message that failed proves nothing while
+the tab is open: those to such a page fail as the person goes on in the tab, and
+the page can still come back. The answer is given once a document with that
 id and that origin connects again (`answerReturnedDocument`; the content script
-opens a new port then). It goes once the document has it, once the document is
-gone, or with the browser session. At most 100 answers wait. Above that the
-oldest error without a txid goes first, and an answer with a result or a txid
-only when no such error is left.
+opens a new port then). The browser names both, for the request and for the
+connection (`port.sender`); nothing a page says about itself is used, and the
+content script connects again only for the browser's own `pageshow` event.
+
+A kept answer goes:
+
+- once the document has it, or once its tab is closed;
+- after 10 minutes (`undeliveredMs`), also for a page that was loaded again, the time Chrome keeps a page that was left
+  (3 minutes with `Cache-Control: no-store`,
+  <https://developer.chrome.com/docs/web-platform/bfcache-ccns>). It is sent once
+  more as it goes. A service worker that does not run looks at its next start and
+  as the next page connects; until then the entry lies in the session storage. The
+  time is the clock's, so a computer that slept can end it for a page the browser
+  still keeps;
+- when the wallet is locked, unless it says that a transaction was or may have
+  been sent (`result.txid`, `error.data.txid`, or that the outcome is not known).
+  That one stays, because a site that hears nothing may ask for the same payment
+  again. A refusal and a signature that was not broadcast go;
+- when the wallet is removed, every one of them, so that nothing of the wallet
+  stays behind;
+- with the browser session.
+
+A request whose window is still open is no kept answer: it ends with its window,
+also after the wallet was locked or removed. At most 100 answers wait. Above that the
+oldest error after which nothing was sent goes first, and any other answer only
+when no such error is left. An answer that goes this way is sent as it goes, so a
+page that is there hears it.
 
 A note nobody can read counts as an approval: a refusal of the dialog does not
 replace it, and the request takes no second approval (`stageOf`). When the page
 says that the outcome is not known and the look-up finds the transaction, the
 site gets the txid; any other answer of the page stands.
 
-In a browser that names no open pages (`chrome.runtime.getContexts`), a request
-whose window was not stored is answered and removed at the next start.
+The manifest names Chrome 120 as the oldest one, for Chromium only:
+`URL.canParse` (`requester-initial.ts`) is there from 120 on, and
+`chrome.runtime.getContexts` from 116 on. In a browser without the latter, a
+request whose window was not stored is answered and removed at the next start.
 
 **Remaining limits, where the site cannot be told:** the document that asked is
 gone, because its tab was closed or reloaded, or because the browser did not keep
-the page the person left, and the answer is then dropped; the browser was closed;
+the page the person left, and the answer is then dropped; the answer went before
+the person was back, by its time or with the lock or removal of the wallet; the
+browser was closed;
 or the storage took neither the answer nor anything before the approval and the
 page ended in the same moment, where nothing was signed. The addresses of
 `getAddresses` and the signature of `signMessage` are sent once and not kept, so

@@ -32,6 +32,7 @@ export function requestWindow(windowId = 11) {
   /** The open messages to the page that was left. */
   const openMessages: PromiseWithResolvers<void>[] = [];
   let isSiteLeft = false;
+  let isTabOpen = true;
   const answers: unknown[] = [];
   let isOpen = true;
   let shownIn = windowId;
@@ -89,8 +90,11 @@ export function requestWindow(windowId = 11) {
     returnToSite() {
       isSiteLeft = false;
     },
-    /** The page that was left is gone, with its tab for example. */
+    /** The person goes on in the tab of the page that was left, and the browser keeps it still. */
+    goOnInTab: failOpenMessages,
+    /** The page that was left is gone, with its tab. */
     endSite() {
+      isTabOpen = false;
       isSiteLeft = false;
       siteDocument = 'NONE';
       failOpenMessages();
@@ -130,6 +134,8 @@ export function requestWindow(windowId = 11) {
         },
       },
       tabs: {
+        get: (id: number) =>
+          isTabOpen ? Promise.resolve({ id }) : Promise.reject(new Error('No tab with that id')),
         sendMessage(_tabId: number, message: unknown, options?: { documentId: string }) {
           if (messagesToLose > 0) {
             messagesToLose--;

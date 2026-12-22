@@ -26,6 +26,8 @@ import { inMemoryKeyActions } from '@app/store/in-memory-key/in-memory-key.actio
 import { clearWalletSession } from '@app/store/session-restore';
 import { keyActions } from '@app/store/software-keys/software-key.actions';
 import { useActiveSoftwareKey } from '@app/store/software-keys/software-key.selectors';
+// HACK -- Cat21: see signOut and lockWallet.
+import { dropUndelivered, dropUndeliveredOnLock } from '@background/messaging/undelivered-answers';
 
 export function useKeyActions() {
   const dispatch = useAppDispatch();
@@ -72,6 +74,8 @@ export function useKeyActions() {
 
       async signOut() {
         await clearWalletSession();
+        // HACK -- Cat21: no answer for a site outlives the wallet.
+        await dropUndelivered();
         dispatch(resetWallet());
         await clearChromeStorage();
         partiallyClearLocalStorage();
@@ -81,6 +85,9 @@ export function useKeyActions() {
 
       async lockWallet({ afterLock }: { afterLock?(): void }) {
         await clearWalletSession();
+        /* HACK -- Cat21: of the answers that wait for their site, only those
+           that name a transaction stay. */
+        await dropUndeliveredOnLock();
         dispatch(inMemoryKeyActions.lockWallet());
         afterLock?.();
         window.location.reload();
