@@ -242,6 +242,18 @@ describe(useSignLedgerDescriptorTx.name, () => {
             },
           ],
         ],
+        tapBip32Derivation: [
+          [
+            requireDefined(accountAddressIndexKey.publicKey).slice(1),
+            {
+              hashes: [],
+              der: {
+                fingerprint: parseInt(masterFingerprintHex, 16),
+                path: btc.bip32Path("m/86'/0'/0'/0/0"),
+              },
+            },
+          ],
+        ],
       });
       return tx.toPSBT();
     }
@@ -249,7 +261,8 @@ describe(useSignLedgerDescriptorTx.name, () => {
     test('hides its key derivation from the device and gives it back', async () => {
       let derivationsAtSignTime: unknown = 'not signed yet';
       mocks.signLedger.mockImplementation(({ psbt }: { psbt: Psbt }) => {
-        derivationsAtSignTime = psbt.data.inputs[1].bip32Derivation;
+        const { bip32Derivation, tapBip32Derivation } = psbt.data.inputs[1];
+        derivationsAtSignTime = { bip32Derivation, tapBip32Derivation };
         psbt.updateInput(0, { partialSig: [makeDevicePartialSig()] });
         return Promise.resolve();
       });
@@ -261,8 +274,12 @@ describe(useSignLedgerDescriptorTx.name, () => {
         signingConfig
       );
 
-      expect(derivationsAtSignTime).toBeUndefined();
+      expect(derivationsAtSignTime).toEqual({
+        bip32Derivation: undefined,
+        tapBip32Derivation: undefined,
+      });
       expect(signedTx.getInput(1).bip32Derivation).toHaveLength(1);
+      expect(signedTx.getInput(1).tapBip32Derivation).toHaveLength(1);
       expect(signedTx.getInput(1).partialSig).toBeUndefined();
     });
 

@@ -168,6 +168,26 @@ describe('usePlainSendCoins', () => {
     });
   });
 
+  it('counts a scan without an answer after 60 seconds as failed, and not earlier', async () => {
+    vi.useFakeTimers();
+    mocks.classify.mockImplementation(outpoint =>
+      outpoint === coinOutpoint(flaky) ? new Promise(() => undefined) : Promise.resolve(cleanScan)
+    );
+    const { result } = renderHook(() => usePlainSendCoins(), { wrapper });
+    await act(() => vi.advanceTimersByTimeAsync(59_900));
+    expect(result.current.status).toBe('checking');
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(result.current.status).toBe('ready');
+    expect(result.current.keptOut.unknown).toEqual([
+      {
+        coin: flaky,
+        reason: 'The content index did not answer in time.',
+        pick: { bucket: 'failed' },
+      },
+    ]);
+    vi.useRealTimers();
+  });
+
   it('keeps a coin whose scan failed out until Retry scans it clean', async () => {
     let flakyFails = true;
     mocks.classify.mockImplementation(outpoint => {
