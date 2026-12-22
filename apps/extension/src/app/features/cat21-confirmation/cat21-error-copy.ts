@@ -45,6 +45,13 @@ const POLICY_COPY: Record<AgentPolicyDenyReason, string> = {
     'This request carries a number that is not valid, so it was not carried out. Start it again.',
 };
 
+/**
+ * A signature the spend ledger stopped: the agent's signer names the reason
+ * alone, the popup's behind `spend-refused` (`SpendRefusedError`).
+ */
+const SPEND_NOT_BOOKED =
+  /^sign-failed: (?:spend-refused: )?(over-limit|booking-unclear|no-answer)$/u;
+
 const MALFORMED_REQUEST =
   'This request is not well formed, so it was not carried out. Start it again.';
 const NOT_AN_ADDRESS = 'This is not a Bitcoin address. Check it and try again.';
@@ -187,6 +194,14 @@ export function humanizeCat21Error(
     }
     // The signer's own refusal, before a key was used.
     if (has(COIN_NOT_AT_PAYMENT_ADDRESS)) return COIN_NOT_AT_PAYMENT_ADDRESS_SENTENCE;
+    // The daily limit did not take the spend, which is booked before the signature.
+    const unbooked = SPEND_NOT_BOOKED.exec(detail ?? '')?.[1];
+    if (unbooked === 'over-limit') {
+      return "This is more than today's limit allows, so nothing was signed.";
+    }
+    if (unbooked != null) {
+      return 'The daily limit could not be checked, so nothing was signed. Try again in a moment.';
+    }
     // Signing, relaying or broadcasting failed: the SDK names the node's or
     // the wallet's reason in one sentence with what to do (Bitcoin Core
     // v30.2's reject reasons). The raw text stays in `detail` for agents.

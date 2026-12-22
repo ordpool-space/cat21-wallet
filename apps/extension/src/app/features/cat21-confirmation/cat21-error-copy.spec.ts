@@ -7,6 +7,8 @@ import {
 } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
+import { SpendRefusedError } from '@shared/cat21-spend-messages';
+
 import {
   clickRefusalView,
   humanizeCat21Error,
@@ -169,6 +171,28 @@ describe('humanizeCat21Error', () => {
     expect(humanizeCat21Error('broadcast-failed', 'mempool rejected')).toBe(
       'Something went wrong. Check your wallet activity before you try again.'
     );
+  });
+
+  // As the popup's signature reports them (`SpendRefusedError`) and the agent's signer.
+  it.each([
+    ['over-limit', "This is more than today's limit allows, so nothing was signed."],
+    [
+      'booking-unclear',
+      'The daily limit could not be checked, so nothing was signed. Try again in a moment.',
+    ],
+    [
+      'no-answer',
+      'The daily limit could not be checked, so nothing was signed. Try again in a moment.',
+    ],
+  ])('a spend the daily limit did not take says that nothing was signed: %s', (reason, text) => {
+    const refused = new SpendRefusedError(reason).message;
+    expect(humanizeCat21Error('broadcast-failed', `sign-failed: ${refused}`)).toBe(text);
+    expect(humanizeCat21Error('broadcast-failed', `sign-failed: ${reason}`)).toBe(text);
+  });
+
+  it('a node that answers in such words is no refusal of the daily limit', () => {
+    const text = humanizeCat21Error('broadcast-failed', 'broadcast HTTP 500: over-limit');
+    expect(text).toBe('Something went wrong. Check your wallet activity before you try again.');
   });
 
   it('an ask not confirmed or a bid the orderbook did not take is not a network refusal', () => {
