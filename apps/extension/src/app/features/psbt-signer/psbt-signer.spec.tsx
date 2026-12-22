@@ -6,7 +6,7 @@ import { Route, Routes, useLocation } from 'react-router';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import * as RadixTooltip from '@radix-ui/react-tooltip';
 import * as btc from '@scure/btc-signer';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import {
   type EsploraAnswer,
@@ -582,8 +582,11 @@ describe.each([
     const reads = vi.fn(() => held.promise);
     vi.stubGlobal('fetch', reads);
     const button = confirmButton();
-    fireEvent.click(button);
-    fireEvent.click(button);
+    // Both within one render, before the button can turn busy.
+    act(() => {
+      button.click();
+      button.click();
+    });
     async function answer() {
       const response = Response.json({ txid, vout: [outputOf(input)] });
       held.resolve(response);

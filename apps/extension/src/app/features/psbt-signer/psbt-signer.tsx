@@ -209,17 +209,12 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
               // HACK -- Cat21: upstream: aria-busy={isBroadcasting}
               aria-busy={isSigning || isBroadcasting}
               data-testid="sign-psbt-confirm-button"
-              // HACK -- Cat21: live once every coin is checked, nothing refuses the
-              // request and no signature is under way. Upstream has no `disabled` and:
+              // HACK -- Cat21: live once every coin is checked and nothing refuses the
+              // request; a busy button is disabled by itself. Upstream has no `disabled` and:
               // onClick={() =>
               //   onSignPsbt({ addressNativeSegwitTotal, addressTaprootTotal, fee, inputs: psbtTxInputs })
               // }
-              disabled={
-                review.refusal !== null ||
-                review.coins.isReading ||
-                isCheckingNamedInputs ||
-                isSigning
-              }
+              disabled={review.refusal !== null || review.coins.isReading || isCheckingNamedInputs}
               onClick={onConfirm}
             >
               Confirm
