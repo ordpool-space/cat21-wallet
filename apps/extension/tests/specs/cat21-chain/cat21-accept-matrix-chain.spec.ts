@@ -38,6 +38,7 @@ import {
   waitElectrsSynced,
   waitForUtxoAt,
   waitOrdStockIndexed,
+  waitOutputIndexed,
 } from './regtest-harness';
 
 /**
@@ -320,6 +321,9 @@ test.describe('the asset-safety matrix, rows 3 and 4: the wallet accepts a bid a
     const out = funding.vout[vout];
     if (vout < 0 || !out?.scriptpubkey) throw new Error('the funding paid no coin to the seller');
     const plain = { txid: fundingTxid, vout, value: out.value };
+    // The wallet reads the coin from both indexes and calls it "not known yet"
+    // while either one lags, so the coin's own sentence needs both.
+    await waitOutputIndexed(plain.txid, plain.vout);
     await waitOrdStockIndexed(plain.txid, plain.vout);
     const { bidPsbt } = await buyerBid(
       { ...plain, scriptPubKey: out.scriptpubkey },
