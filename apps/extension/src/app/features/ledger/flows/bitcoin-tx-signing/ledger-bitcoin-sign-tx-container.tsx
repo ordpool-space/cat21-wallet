@@ -35,6 +35,9 @@ import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 
 import { useSignLedgerDescriptorTx } from './use-sign-ledger-descriptor-tx';
 
+/** HACK -- Cat21: the status word a Ledger answers when the person declines. */
+const deniedOnDevice = '0x6985';
+
 export const ledgerBitcoinTxSigningRoutes = ledgerSignTxRoutes({
   component: <LedgerSignBitcoinTxContainer />,
   customRoutes: (
@@ -121,7 +124,17 @@ function LedgerSignBitcoinTxContainer() {
               error: isError(e) ? e.message : undefined,
             });
           } else {
-            void ledgerNavigate.toOperationRejectedStep();
+            /* HACK -- Cat21: the screen says why, and the caller's promise settles
+             * with the same reason, as it does when the person closes the flow. A
+             * "no" on the device keeps the standard text. Upstream:
+            void ledgerNavigate.toOperationRejectedStep(); */
+            const reason =
+              isError(e) && !e.message.includes(deniedOnDevice) ? e.message : undefined;
+            void ledgerNavigate.toOperationRejectedStep(reason);
+            appEvents.publish('ledgerBitcoinTxSigningCancelled', {
+              unsignedPsbt: unsignedTransactionRaw ?? '',
+              error: reason ?? 'The operation on device was rejected',
+            });
           }
         } finally {
           void bitcoinApp.transport.close();
