@@ -15,6 +15,11 @@ import { fundingPreviewApplies, simulateFundingPreview } from './simulate-fundin
 /** How often the coins are read again while none can pay, as often as the balance is. */
 const COINS_READ_AGAIN_MS = secondsInMs(30);
 
+/** Whether the preview failed because the coin set could not be read (`readFreshUtxos`). */
+function isCoinsNotRead(error: Error | null): boolean {
+  return error?.message.includes('funding-read-failed') ?? false;
+}
+
 /**
  * Whether another read of the coins can release Approve without the person: a
  * coin arrives in a wallet where nothing covers the action, the index reads a
@@ -88,7 +93,11 @@ export function useCat21FundingPreview(
   });
 
   if (!applies) return { status: 'not-applicable' };
-  if (fundingReadFailed) return { status: 'error' };
+  // A failed try counts at once, while the query still tries again: an earlier
+  // "nothing covers" is no longer known to be true.
+  if (fundingReadFailed || isCoinsNotRead(query.error) || isCoinsNotRead(query.failureReason)) {
+    return { status: 'coins-not-read' };
+  }
   if (fundingLoading || catLoading) return { status: 'loading' };
   if (query.isError) return { status: 'error' };
   if (query.data) return query.data;

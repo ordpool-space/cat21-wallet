@@ -53,6 +53,7 @@ import {
   describeFundingPicker,
   fundingPickerRuneNames,
   fundingPreviewCoin,
+  heldBackLines,
   isApproveBlocked,
   noticeBesideLimit,
   outpointOf,
@@ -790,7 +791,7 @@ function Cat21ConfirmRoute() {
   }
   function pickCoin(outpoint: string) {
     if (fundingState.status === 'not-applicable' || fundingState.status === 'loading') return;
-    if (fundingState.status === 'error') return;
+    if (fundingState.status === 'error' || fundingState.status === 'coins-not-read') return;
     // Only a row the picker offers as pickable is taken, not just any outpoint.
     const row = pickerModel?.rows.find(r => r.card.outpoint === outpoint);
     if (row == null || !row.pickable) return;
@@ -815,6 +816,7 @@ function Cat21ConfirmRoute() {
           <Cat21FundingNotice
             model={shownNotice}
             context={fundingViewContext}
+            heldBack={heldBackLines(fundingUtxos.heldBack)}
             onChooseCoin={() => setPickerOpen(true)}
           />
         )}

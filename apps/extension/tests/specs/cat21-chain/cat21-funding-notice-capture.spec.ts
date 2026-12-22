@@ -274,7 +274,7 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
     const notice = page.getByTestId('cat21-funding-notice-insufficient');
     await notice.waitFor({ state: 'visible', timeout: 30_000 });
     await expect(page.getByTestId('cat21-funding-notice-reason')).toHaveText(
-      'Not enough spendable Bitcoin to cover this action’s postage and network fee. Add funds to the payment address and try again.'
+      'Not enough spendable Bitcoin to cover this action’s postage and network fee. Add funds to the payment address. This window finds them by itself once they are confirmed, so you can leave it open.'
     );
     const approve = page.getByTestId('cat21-confirmation-approve');
     await expect(approve).toBeDisabled();

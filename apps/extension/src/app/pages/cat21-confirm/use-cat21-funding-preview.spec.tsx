@@ -4,7 +4,7 @@ import { type ReactNode } from 'react';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, renderHook, screen, waitFor } from '@testing-library/react';
 import { renderFundingDialog } from '@tests/unit/cat21-funding-dialog';
 import { isBefore } from '@tests/unit/document-order';
 import {
@@ -850,7 +850,68 @@ describe('useCat21FundingPreview', () => {
       () => useCat21FundingPreview(MINT, deps, false, false, null, '', true),
       { wrapper: wrapper() }
     );
-    expect(result.current).toEqual({ status: 'error' });
+    expect(result.current).toEqual({ status: 'coins-not-read' });
+  });
+
+  it('reports the coins as not read at the first failed try, while it still tries again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const read = vi.fn<() => Promise<CoreFundingUtxo[]>>().mockResolvedValue([]);
+    const deps = { ...previewDeps([]), spendableUtxos: read };
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: 1, retryDelay: 5_000 } },
+    });
+    const { result, unmount } = renderHook(
+      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false),
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      }
+    );
+    try {
+      await waitFor(() => expect(result.current.status).toBe('insufficient'), UNTIL_SIMULATED);
+      read.mockRejectedValue(new Error('funding-read-failed: HTTP 503'));
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(result.current).toEqual({ status: 'coins-not-read' });
+    } finally {
+      unmount();
+      vi.useRealTimers();
+    }
+  });
+
+  it('stays at coins not read while the next read runs, until it answers', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const read = vi.fn<() => Promise<CoreFundingUtxo[]>>().mockResolvedValue([]);
+    const deps = { ...previewDeps([]), spendableUtxos: read };
+    const { result, unmount } = renderHook(
+      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false),
+      { wrapper: wrapper() }
+    );
+    try {
+      await waitFor(() => expect(result.current.status).toBe('insufficient'), UNTIL_SIMULATED);
+      read.mockRejectedValue(new Error('funding-read-failed: HTTP 503'));
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(result.current).toEqual({ status: 'coins-not-read' });
+      read.mockReset().mockReturnValue(new Promise(() => undefined));
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(result.current).toEqual({ status: 'coins-not-read' });
+    } finally {
+      unmount();
+      vi.useRealTimers();
+    }
+  });
+
+  it('a preview that fails for another reason is not told as a failed read', async () => {
+    const deps = {
+      ...previewDeps([]),
+      spendableUtxos: () => Promise.reject(new Error('unexpected')),
+    };
+    const { result } = renderHook(
+      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false),
+      { wrapper: wrapper() }
+    );
+    await waitFor(() => expect(result.current).toEqual({ status: 'error' }), UNTIL_SIMULATED);
   });
 });
 

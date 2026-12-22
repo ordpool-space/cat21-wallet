@@ -15,6 +15,8 @@ interface Cat21FundingNoticeProps {
   model: FundingNoticeModel;
   /** Links, rune etchings and the wallet's layout for the box's words. */
   context: FundingViewContext;
+  /** What is kept back at the payment address (`heldBackLines`), told under missing funds. */
+  heldBack: string[];
   /** Opens the coin list, from the box's action. */
   onChooseCoin(): void;
 }
@@ -48,7 +50,12 @@ export function useRuneEtchingTxids(
   return query.data ?? {};
 }
 
-export function Cat21FundingNotice({ model, context, onChooseCoin }: Cat21FundingNoticeProps) {
+export function Cat21FundingNotice({
+  model,
+  context,
+  heldBack,
+  onChooseCoin,
+}: Cat21FundingNoticeProps) {
   // `pick-required` has no box: the opened coin list carries its words.
   if (model.kind === 'none' || model.kind === 'pick-required') return null;
 
@@ -85,6 +92,18 @@ export function Cat21FundingNotice({ model, context, onChooseCoin }: Cat21Fundin
         >
           {model.reason}
         </styled.p>
+        {model.kind === 'insufficient'
+          ? heldBack.map(line => (
+              <styled.p
+                key={line}
+                textStyle="body.02"
+                color="ink.text-subdued"
+                data-testid="cat21-funding-notice-held-back"
+              >
+                {line}
+              </styled.p>
+            ))
+          : null}
       </Flex>
     );
   }

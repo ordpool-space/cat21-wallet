@@ -7,6 +7,7 @@ import {
 } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
+import { humanizeCat21Error } from './cat21-error-copy';
 import {
   type FundingCandidate,
   type FundingCosts,
@@ -352,7 +353,11 @@ describe('describeFundingNotice', () => {
       costs: NO_COSTS,
     });
     expect(model.kind).toBe('insufficient');
-    if (model.kind === 'insufficient') expect(model.reason).toMatch(/Add funds/u);
+    if (model.kind === 'insufficient') {
+      expect(model.reason).toBe(
+        'Not enough spendable Bitcoin to cover this action’s postage and network fee. Add funds to the payment address. This window finds them by itself once they are confirmed, so you can leave it open.'
+      );
+    }
     expect(isApproveBlocked(model)).toBe(true);
   });
 
@@ -1068,6 +1073,24 @@ describe('coinListOpener: the coin list stays reachable', () => {
     expect(coinListOpener({ ...row, mustChoose: true }, false, none)).toBe('open');
     expect(coinListOpener(null, true, none)).toBe('none');
     expect(coinListOpener({ ...row, rows: [] }, true, none)).toBe('none');
+  });
+});
+
+describe('coins that could not be read', () => {
+  const NOT_READ = { status: 'coins-not-read' } satisfies FundingPreviewState;
+
+  it('says so in the words of a refused click, and holds Approve', () => {
+    const model = describeFundingNotice(NOT_READ);
+    expect(model).toEqual({
+      kind: 'unavailable',
+      reason: humanizeCat21Error('intent-invariant-violated', 'funding-read-failed: HTTP 503'),
+    });
+    expect(isApproveBlocked(model)).toBe(true);
+  });
+
+  it('offers no coins and pins none', () => {
+    expect(describeFundingPicker(NOT_READ, MAINNET)).toBeNull();
+    expect(fundingPreviewCoin(NOT_READ)).toBeNull();
   });
 });
 

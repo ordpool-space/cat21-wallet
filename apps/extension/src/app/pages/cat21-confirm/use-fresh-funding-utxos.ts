@@ -1,8 +1,10 @@
 import { useState } from 'react';
 
 import type { OwnedUtxo } from '@leather.io/models';
+import { coinSats } from '@leather.io/services';
 import { useOnMount } from '@leather.io/ui';
 
+import type { HeldBackSats } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 import { useCurrentNativeSegwitUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 
 import { catFunding } from './cat21-rpc-deps.helper';
@@ -19,6 +21,8 @@ interface FreshFundingUtxos {
   setKey: string;
   /** The free coins at the account's other addresses, which cannot pay a cat action; none until read. */
   otherAddressCoins: OwnedUtxo[];
+  /** The sats kept back at the payment address, by cause. */
+  heldBack: HeldBackSats;
 }
 
 /**
@@ -47,10 +51,12 @@ export function useFreshFundingUtxos(paymentAddress: string): FreshFundingUtxos 
   const loading = read === 'reading' || (isLoading && !isError);
   const readFailed = read === 'failed' || (read === 'fresh' && isError);
   const funding = catFunding(utxos, paymentAddress);
+  const { protectedSats, uncheckedSats } = coinSats(utxos, paymentAddress);
   return {
     loading,
     readFailed,
     setKey: fundingSetKey(funding.coins),
     otherAddressCoins: loading || readFailed ? [] : funding.otherAddressCoins,
+    heldBack: { protectedSats, uncheckedSats },
   };
 }

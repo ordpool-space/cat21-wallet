@@ -75,6 +75,7 @@ describe('useFreshFundingUtxos', () => {
       loading: false,
       readFailed: false,
       setKey: 'aa:0:1000',
+      heldBack: { protectedSats: 0, uncheckedSats: 0 },
       otherAddressCoins: [expect.objectContaining({ value: 700 })],
     });
   });

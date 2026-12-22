@@ -18,7 +18,7 @@ import {
   BID_MAYBE_POSTED,
 } from '@app/common/cat21-orderbook/cat21-orderbook.types';
 
-import { truncateMiddle } from './cat21-funding-notice.model';
+import { COINS_NOT_READ, truncateMiddle } from './cat21-funding-notice.model';
 
 /** One sentence per SDK funding-block cause. None is a lack of funds. */
 const FUNDING_BLOCK_COPY: Record<ExpertRequiredCause, string> = {
@@ -255,7 +255,7 @@ export function humanizeCat21Error(
   // The coin set could not be read for the funding pick; matched before the
   // funding-pick texts it may ride behind, since it is no lack of funds.
   if (has('funding-read-failed')) {
-    return 'Your coins could not be read. Check your connection, then try again.';
+    return COINS_NOT_READ;
   }
 
   // The SDK's expert-required funding blocks (each text starts "Select a

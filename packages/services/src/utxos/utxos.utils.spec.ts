@@ -401,6 +401,28 @@ describe(getUtxoTotals.name, () => {
   const cat = owned('c'.repeat(64), 0, 546, 840_000);
   const plain = owned('a'.repeat(64), 1, 50_000, 840_000);
 
+  it('a deposit and own change are inbound until their first block, available from then on', () => {
+    const deposit = owned('d'.repeat(64), 0, 50_000);
+    const change = owned('e'.repeat(64), 1, 40_000);
+    // The pending transaction that pays the change spends a coin of the account.
+    const ownPending: BitcoinTransaction = {
+      txid: change.txid,
+      vin: [
+        { txid: plain.txid, n: plain.vout, value: '50000', owned: true, address: plain.address },
+      ],
+      vout: [{ n: 1, value: '40000', owned: true, address: change.address }],
+    };
+    const noCats = { catBearing: [], unchecked: [] };
+    const pending = getUtxoTotals('f', [deposit, change], [ownPending], noCats);
+    expect(pending.inbound).toEqual([deposit, change]);
+    expect(pending.available).toEqual([]);
+
+    const inBlock = [deposit, change].map(utxo => ({ ...utxo, height: 840_001 }));
+    const settled = getUtxoTotals('f', inBlock, [{ ...ownPending, height: 840_001 }], noCats);
+    expect(settled.inbound).toEqual([]);
+    expect(settled.available).toEqual(inBlock);
+  });
+
   it('routes a confirmed 546-sat cat UTXO into protected and unspendable, never available', () => {
     expect(cat.value).toBeGreaterThanOrEqual(dustSatThreshold);
     const totals = getUtxoTotals('f', [cat, plain], [], {

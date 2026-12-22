@@ -13,20 +13,26 @@ import {
   type FundingRecommendationStatus,
   type LandingRefusal,
   type MintStatus,
+  NBSP,
   type UtxoAssetDetail,
   type WalletAddressTopology,
   coinCardView,
   defaultCoinLink,
   droppedPickLine,
   expertRequiredListLine,
+  formatSats,
   fundingNoticeView,
   namesAssets,
   previewFailure,
 } from 'ordpool-sdk/core';
 
+import type { CoinSats } from '@leather.io/services';
+
 /**
  * The funding preview state: the resolved `MintStatus`, plus `not-applicable`
- * (no preview wired), `loading` (simulate in flight), and `error` (scan failed).
+ * (no preview wired), `loading` (simulate in flight), `error` (the preview
+ * failed), and `coins-not-read` (the wallet's coins could not be read, so
+ * nobody knows whether funds are missing).
  *
  * `fundingUtxo` is the coin the preview resolved. `null` when the preview
  * produced no spendable pick (blocked / insufficient).
@@ -46,6 +52,7 @@ export type FundingPreviewState =
   | { status: 'not-applicable' }
   | { status: 'loading' }
   | { status: 'error' }
+  | { status: 'coins-not-read' }
   | {
       status: MintStatus;
       assets: UtxoAssetDetail | null;
@@ -247,8 +254,37 @@ export function assetNoticeChrome(model: { kind: 'assets' | 'assets-blocked' }):
     : { testId: 'cat21-funding-notice', action: 'Choose another coin' };
 }
 
+/**
+ * Nothing covers the action. A coin counts once it is in a block, the wallet's
+ * own change included (`getUtxoTotals`), and the dialog reads the coins again
+ * while this shows (`useCat21FundingPreview`).
+ */
 const INSUFFICIENT_REASON =
-  'Not enough spendable Bitcoin to cover this action’s postage and network fee. Add funds to the payment address and try again.';
+  'Not enough spendable Bitcoin to cover this action’s postage and network fee. Add funds to the payment address. This window finds them by itself once they are confirmed, so you can leave it open.';
+
+/** The coin set could not be read; the same words before a click and after one. */
+export const COINS_NOT_READ =
+  'Your coins could not be read. Check your connection, then try again.';
+
+/** The sats at the payment address that no payment takes by itself. */
+export type HeldBackSats = Pick<CoinSats, 'protectedSats' | 'uncheckedSats'>;
+
+/**
+ * What stands under the missing funds about sats that are there but kept back,
+ * one line per cause. It never says that no deposit is needed: one coin pays
+ * an action, and a kept-back coin that covers it alone is offered in the coin
+ * list instead of this notice.
+ */
+export function heldBackLines({ protectedSats, uncheckedSats }: HeldBackSats): string[] {
+  function line(sats: number, cause: string) {
+    if (sats <= 0) return [];
+    return [
+      `${formatSats(sats)}${NBSP}sats at the payment address are kept back because they ${cause}.`,
+    ];
+  }
+  return [...line(protectedSats, 'carry cats'), ...line(uncheckedSats, 'could not be checked')];
+}
+
 /**
  * A preview that could not be prepared, in the SDK's words (`preview-failed`):
  * it names no cause, as the wallet does not know one.
@@ -272,6 +308,7 @@ export function txidOfInscriptionId(inscriptionId: string): string {
 export function describeFundingNotice(state: FundingPreviewState): FundingNoticeModel {
   if (state.status === 'not-applicable') return { kind: 'none' };
   if (state.status === 'loading') return { kind: 'checking' };
+  if (state.status === 'coins-not-read') return { kind: 'unavailable', reason: COINS_NOT_READ };
   if (state.status === 'error') return { kind: 'unavailable', reason: previewFailedReason() };
   // A mint's landing no confirmation lifts: the SDK's sentence, Approve held;
   // the coin list stays (`describeFundingPicker` opens it).
@@ -388,6 +425,7 @@ export function describeFundingPicker(
     state.status === 'not-applicable' ||
     state.status === 'loading' ||
     state.status === 'error' ||
+    state.status === 'coins-not-read' ||
     state.status === 'scanning'
   ) {
     return null;

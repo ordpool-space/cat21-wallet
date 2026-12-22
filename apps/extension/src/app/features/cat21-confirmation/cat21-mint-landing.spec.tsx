@@ -343,6 +343,7 @@ function MintDialog({
             <Cat21FundingNotice
               model={model}
               context={PICKER_CONTEXT}
+              heldBack={[]}
               onChooseCoin={() => undefined}
             />
           )}

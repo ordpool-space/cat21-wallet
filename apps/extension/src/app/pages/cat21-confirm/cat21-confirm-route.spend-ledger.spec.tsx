@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { MemoryRouter, Route, Routes } from 'react-router';
 
+import * as btc from '@scure/btc-signer';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { isBefore } from '@tests/unit/document-order';
@@ -56,6 +57,10 @@ interface RouteMocks {
   /** The content scan of one coin. */
   scan: Mock<(outpoint: string) => Promise<UtxoClassification>>;
   ledger: LedgerPort | null;
+  /** Everything the page asked the ledger, in order. */
+  asked: unknown[];
+  /** Whether the ledger answers every question at once, booking what it is asked to. */
+  answersLedger: boolean;
   /** How many ports the page opened to the service worker. */
   connects: number;
   sign: ReturnType<typeof vi.fn>;
@@ -67,6 +72,14 @@ interface RouteMocks {
   previewRead(): Promise<void>;
   /** The free coins of the account's scan. */
   coins: OwnedUtxo[];
+  /** The coins not in a block yet. */
+  inbound: OwnedUtxo[];
+  /** The coins held back because a cat sits on them. */
+  catCoins: OwnedUtxo[];
+  /** The coins held back because the cat check gave no answer. */
+  uncheckedCoins: OwnedUtxo[];
+  /** What the network's bitcoin API answers a broadcast. */
+  broadcast: Mock<(rawHex: string) => Promise<Response>>;
   /** The mode of the stashed request. */
   mode: 'autonomous' | 'manual';
   /** The stashed request's fields beside its mode. */
@@ -77,26 +90,32 @@ const mocks = vi.hoisted(
   (): RouteMocks => ({
     ledger: null,
     connects: 0,
+    asked: [],
+    answersLedger: false,
     sign: vi.fn(),
     sendMessage: vi.fn(() => Promise.resolve()),
     policy: {},
     fundingRead: () => Promise.resolve(),
     previewRead: () => Promise.resolve(),
     coins: [],
+    inbound: [],
+    catCoins: [],
+    uncheckedCoins: [],
+    broadcast: vi.fn(),
     mode: 'autonomous',
     intent: {},
     scan: vi.fn(),
   })
 );
 
-/** The account's coins as the UTXO service sorts them, all of them free. */
+/** The account's coins as the UTXO service sorts them. */
 function coinSet() {
   return {
     available: mocks.coins,
-    protected: [],
-    unchecked: [],
+    protected: [...mocks.catCoins, ...mocks.uncheckedCoins],
+    unchecked: mocks.uncheckedCoins.map(utxo => ({ utxo, cause: 'cat21-ord did not answer' })),
     outbound: [],
-    inbound: [],
+    inbound: mocks.inbound,
     dust: [],
   };
 }
@@ -143,7 +162,7 @@ vi.mock('@app/store/in-memory-key/in-memory-key.selectors', () => ({
   useHasActiveInMemoryWalletSecretKey: () => true,
 }));
 vi.mock('@app/query/bitcoin/clients/bitcoin-client', () => {
-  const client = {};
+  const client = { transactionsApi: { broadcastTransaction: mocks.broadcast } };
   return { useBitcoinClient: () => client };
 });
 vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
@@ -235,9 +254,15 @@ vi.mock('@leather.io/bitcoin', () => ({
 beforeEach(() => {
   mocks.ledger = null;
   mocks.connects = 0;
+  mocks.asked = [];
+  mocks.answersLedger = false;
   mocks.fundingRead = () => Promise.resolve();
   mocks.previewRead = () => Promise.resolve();
   mocks.coins = [];
+  mocks.inbound = [];
+  mocks.catCoins = [];
+  mocks.uncheckedCoins = [];
+  mocks.broadcast.mockReset();
   mocks.mode = 'autonomous';
   mocks.intent = { recipient: RECIPIENT, feeRate: 5 };
   mocks.scan.mockReset().mockResolvedValue('clean');
@@ -274,12 +299,14 @@ beforeEach(() => {
         const closeListeners: (() => void)[] = [];
         return {
           postMessage(message: unknown) {
+            mocks.asked.push(message);
             mocks.ledger = {
               name,
               request: message,
               reply: answer => listeners.forEach(listener => listener(answer)),
               close: () => closeListeners.forEach(listener => listener()),
             };
+            if (mocks.answersLedger) mocks.ledger.reply({ ok: true, sats: 2_000 });
           },
           disconnect: () => undefined,
           onMessage: {
@@ -627,46 +654,60 @@ describe('sats at other addresses of the account', () => {
   });
 });
 
+const CAT_ACTION = { catId: CAT_ID, feeRate: 5 };
+const BID = {
+  ...CAT_ACTION,
+  expectedCatIds: [CAT_ID],
+  expectedInscriptionIds: [],
+  catNumber: 7,
+  bidSats: 21_000,
+  sellerPaymentAddress: RECIPIENT,
+};
+
+function coin(value: number): OwnedUtxo {
+  return { txid: 'a1'.repeat(32), vout: 0, value, address: PAYMENT, path: '', keyOrigin: '' };
+}
+
+function shown(testId: string) {
+  return document.querySelector(`[data-testid="${testId}"]`);
+}
+
+function approve() {
+  const button = shown('cat21-confirmation-approve');
+  if (!button) throw new Error('no Approve button');
+  return button;
+}
+
+/** Opens the dialog for a request a person decides, with the day's spend read. */
+async function openAction(sats = 0, route?: string) {
+  mocks.mode = 'manual';
+  renderRoute(undefined, route);
+  await ledgerAsked();
+  await answerLedger({ ok: true, sats });
+  await everythingButTheLedgerIn();
+}
+
+const FUNDED_ACTIONS = [
+  {
+    action: 'mint',
+    route: RouteUrls.Cat21MintConfirm,
+    intent: { recipient: RECIPIENT, feeRate: 5 },
+  },
+  {
+    action: 'transfer',
+    route: RouteUrls.Cat21TransferConfirm,
+    intent: { ...CAT_ACTION, recipient: RECIPIENT },
+  },
+  { action: 'bid', route: RouteUrls.Cat21BuyConfirm, intent: BID },
+];
+
 describe('Approve is held with its reason, before any click', () => {
   const NO_FUNDS =
-    'Not enough spendable Bitcoin to cover this action’s postage and network fee. Add funds to the payment address and try again.';
+    'Not enough spendable Bitcoin to cover this action’s postage and network fee. Add funds to the payment address. This window finds them by itself once they are confirmed, so you can leave it open.';
   const OVER_ACTION_LIMIT =
     'This is over your per-action spending limit. Raise it in settings, then start again.';
   const OVER_DAILY_LIMIT =
     'This is over your daily spending limit. Raise it in settings and start again, or try tomorrow.';
-  const CAT_ACTION = { catId: CAT_ID, feeRate: 5 };
-  const BID = {
-    ...CAT_ACTION,
-    expectedCatIds: [CAT_ID],
-    expectedInscriptionIds: [],
-    catNumber: 7,
-    bidSats: 21_000,
-    sellerPaymentAddress: RECIPIENT,
-  };
-
-  function coin(value: number): OwnedUtxo {
-    return { txid: 'a1'.repeat(32), vout: 0, value, address: PAYMENT, path: '', keyOrigin: '' };
-  }
-
-  function shown(testId: string) {
-    return document.querySelector(`[data-testid="${testId}"]`);
-  }
-
-  function approve() {
-    const button = shown('cat21-confirmation-approve');
-    if (!button) throw new Error('no Approve button');
-    return button;
-  }
-
-  /** Opens the dialog for a request a person decides, with the day's spend read. */
-  async function openAction(sats = 0, route?: string) {
-    mocks.mode = 'manual';
-    renderRoute(undefined, route);
-    await ledgerAsked();
-    await answerLedger({ ok: true, sats });
-    await everythingButTheLedgerIn();
-  }
-
   beforeEach(() => {
     mocks.policy = {};
   });
@@ -675,20 +716,6 @@ describe('Approve is held with its reason, before any click', () => {
     vi.useRealTimers();
     expect(mocks.sign).not.toHaveBeenCalled();
   });
-
-  const FUNDED_ACTIONS = [
-    {
-      action: 'mint',
-      route: RouteUrls.Cat21MintConfirm,
-      intent: { recipient: RECIPIENT, feeRate: 5 },
-    },
-    {
-      action: 'transfer',
-      route: RouteUrls.Cat21TransferConfirm,
-      intent: { ...CAT_ACTION, recipient: RECIPIENT },
-    },
-    { action: 'bid', route: RouteUrls.Cat21BuyConfirm, intent: BID },
-  ];
 
   it.each(FUNDED_ACTIONS)(
     'an empty wallet holds the button of a $action',
@@ -877,7 +904,7 @@ describe('Approve is held with its reason, before any click', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await openAction();
     await waitFor(() => expect(shown('cat21-funding-notice-insufficient')).not.toBeNull());
-    mocks.previewRead = () => Promise.reject(new Error('offline'));
+    mocks.previewRead = () => Promise.reject(new Error('funding-read-failed: offline'));
     await act(() => vi.advanceTimersByTimeAsync(30_000));
     await waitFor(() => expect(shown('cat21-funding-notice-unavailable')).not.toBeNull());
     expect(approve().hasAttribute('disabled')).toBe(true);
@@ -890,7 +917,7 @@ describe('Approve is held with its reason, before any click', () => {
   it('reads on when the first read failed', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     mocks.coins = [coin(90_000)];
-    mocks.previewRead = () => Promise.reject(new Error('offline'));
+    mocks.previewRead = () => Promise.reject(new Error('funding-read-failed: offline'));
     await openAction();
     await waitFor(() => expect(shown('cat21-funding-notice-unavailable')).not.toBeNull());
     mocks.previewRead = () => Promise.resolve();
@@ -918,5 +945,208 @@ describe('Approve is held with its reason, before any click', () => {
     const scans = mocks.scan.mock.calls.length;
     await act(() => vi.advanceTimersByTimeAsync(90_000));
     expect(mocks.scan).toHaveBeenCalledTimes(scans);
+  });
+});
+
+describe('what the notice says when nothing covers', () => {
+  const NO_FUNDS =
+    'Not enough spendable Bitcoin to cover this action’s postage and network fee. Add funds to the payment address. This window finds them by itself once they are confirmed, so you can leave it open.';
+  const COINS_NOT_READ = 'Your coins could not be read. Check your connection, then try again.';
+  const NBSP = '\u00A0';
+
+  /** A coin at the payment address, too small to pay any action on its own unless said. */
+  function heldCoin(id: string, value: number, address = PAYMENT): OwnedUtxo {
+    return { txid: id.repeat(32), vout: 0, value, address, path: '', keyOrigin: '' };
+  }
+
+  function reason() {
+    return shown('cat21-funding-notice-reason')?.textContent ?? null;
+  }
+
+  function heldBack() {
+    return [...document.querySelectorAll('[data-testid="cat21-funding-notice-held-back"]')].map(
+      line => line.textContent
+    );
+  }
+
+  beforeEach(() => {
+    mocks.policy = {};
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+
+  it.each(FUNDED_ACTIONS)(
+    'a deposit frees the button of a $action once it is confirmed, not before',
+    async ({ route, intent }) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      mocks.intent = intent;
+      mocks.inbound = [coin(90_000)];
+      await openAction(0, route);
+      await waitFor(() => expect(reason()).toBe(NO_FUNDS));
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(reason()).toBe(NO_FUNDS);
+      expect(approve().hasAttribute('disabled')).toBe(true);
+      mocks.inbound = [];
+      mocks.coins = [coin(90_000)];
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+    }
+  );
+
+  it.each(FUNDED_ACTIONS)(
+    'a failed read for a $action says the coins could not be read, not that funds are missing',
+    async ({ route, intent }) => {
+      mocks.intent = intent;
+      mocks.previewRead = () => Promise.reject(new Error('funding-read-failed: offline'));
+      await openAction(0, route);
+      await waitFor(() => expect(reason()).toBe(COINS_NOT_READ));
+      expect(shown('cat21-funding-notice-insufficient')).toBeNull();
+      expect(approve().hasAttribute('disabled')).toBe(true);
+    }
+  );
+
+  it('a failed first read of the dialog says so too', async () => {
+    mocks.fundingRead = () => Promise.reject(new Error('offline'));
+    await openAction();
+    await waitFor(() => expect(reason()).toBe(COINS_NOT_READ));
+    expect(shown('cat21-funding-notice-insufficient')).toBeNull();
+  });
+
+  it('a read that fails later replaces the missing funds and what is kept back', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mocks.catCoins = [heldCoin('c1', 546)];
+    await openAction();
+    await waitFor(() => expect(reason()).toBe(NO_FUNDS));
+    mocks.previewRead = () => Promise.reject(new Error('funding-read-failed: offline'));
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    await waitFor(() => expect(reason()).toBe(COINS_NOT_READ));
+    expect(heldBack()).toEqual([]);
+  });
+
+  it.each(FUNDED_ACTIONS)(
+    'names the sats a $action cannot use because they carry cats',
+    async ({ route, intent }) => {
+      mocks.intent = intent;
+      mocks.catCoins = [heldCoin('c1', 546), heldCoin('c2', 700)];
+      await openAction(0, route);
+      await waitFor(() => expect(reason()).toBe(NO_FUNDS));
+      expect(heldBack()).toEqual([
+        `1${NBSP}246${NBSP}sats at the payment address are kept back because they carry cats.`,
+      ]);
+    }
+  );
+
+  it.each(FUNDED_ACTIONS)(
+    'names the sats a $action cannot use because they could not be checked',
+    async ({ route, intent }) => {
+      mocks.intent = intent;
+      mocks.uncheckedCoins = [heldCoin('d1', 800), heldCoin('d2', 700)];
+      await openAction(0, route);
+      await waitFor(() => expect(reason()).toBe(NO_FUNDS));
+      expect(heldBack()).toEqual([
+        `1${NBSP}500${NBSP}sats at the payment address are kept back because they could not be checked.`,
+      ]);
+    }
+  );
+
+  it('names both amounts apart, and no coin in both', async () => {
+    mocks.catCoins = [heldCoin('c1', 546)];
+    mocks.uncheckedCoins = [heldCoin('d1', 800)];
+    await openAction();
+    await waitFor(() => expect(reason()).toBe(NO_FUNDS));
+    expect(heldBack()).toEqual([
+      `546${NBSP}sats at the payment address are kept back because they carry cats.`,
+      `800${NBSP}sats at the payment address are kept back because they could not be checked.`,
+    ]);
+  });
+
+  it('says nothing is kept back when nothing is, or only elsewhere', async () => {
+    mocks.catCoins = [heldCoin('c1', 546, ORDINALS)];
+    await openAction();
+    await waitFor(() => expect(reason()).toBe(NO_FUNDS));
+    expect(heldBack()).toEqual([]);
+  });
+
+  it('a kept-back coin that covers on its own is offered, and no funds are asked for', async () => {
+    mocks.catCoins = [heldCoin('c1', 90_000)];
+    mocks.scan.mockResolvedValue({
+      verdict: 'has-assets',
+      assets: {
+        inscriptionIds: [],
+        runeNames: [],
+        catIds: [CAT_ID],
+        cats: [{ catId: CAT_ID, number: 7, sat: null }],
+        catSat: null,
+        rareSat: null,
+        runeBalances: null,
+        rareSats: [],
+        incomplete: false,
+      },
+    });
+    await openAction();
+    await waitFor(() => expect(shown('cat21-funding-picker')).not.toBeNull());
+    expect(document.body.textContent).not.toContain('Add funds');
+    expect(heldBack()).toEqual([]);
+  });
+
+  it('a coin that covers but could not be checked asks for no funds either', async () => {
+    mocks.uncheckedCoins = [heldCoin('d1', 90_000)];
+    mocks.scan.mockRejectedValue(new Error('ord: HTTP 503'));
+    await openAction();
+    await waitFor(() => expect(shown('cat21-funding-picker')).not.toBeNull());
+    expect(document.body.textContent).not.toContain('Add funds');
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+});
+
+describe('a coin that arrives only frees the button', () => {
+  /** What the page asked the service worker's ledger, in order. */
+  function asked(): string[] {
+    return mocks.asked.map(request =>
+      typeof request === 'object' && request !== null && 'kind' in request
+        ? String(request.kind)
+        : 'unknown'
+    );
+  }
+
+  function booked() {
+    return asked().filter(kind => kind === 'book-manual');
+  }
+
+  /** The wallet's signer: the same transaction with a witness on its input. */
+  function signed(psbt: Uint8Array) {
+    const tx = btc.Transaction.fromPSBT(psbt);
+    tx.updateInput(0, { finalScriptWitness: [new Uint8Array(71), new Uint8Array(33)] }, true);
+    return Promise.resolve(tx);
+  }
+
+  afterEach(() => vi.useRealTimers());
+
+  it('signs, books and sends nothing by itself, and exactly once after one click', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    policy({ dailyCapSats: 100_000 });
+    mocks.sign.mockImplementation(signed);
+    mocks.broadcast.mockImplementation(() => Promise.resolve(new Response('ab'.repeat(32))));
+    await openAction();
+    await waitFor(() => expect(shown('cat21-funding-notice-insufficient')).not.toBeNull());
+
+    mocks.coins = [coin(90_000)];
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+    await act(() => vi.advanceTimersByTimeAsync(65_000));
+    expect(mocks.sign).not.toHaveBeenCalled();
+    expect(mocks.broadcast).not.toHaveBeenCalled();
+    expect(asked()).toEqual(['spent-today']);
+
+    mocks.answersLedger = true;
+    fireEvent.click(approve());
+    await waitFor(() => expect(mocks.broadcast).toHaveBeenCalled());
+    await act(() => vi.advanceTimersByTimeAsync(65_000));
+    expect(mocks.sign).toHaveBeenCalledTimes(1);
+    expect(mocks.broadcast).toHaveBeenCalledTimes(1);
+    expect(booked()).toEqual(['book-manual']);
   });
 });

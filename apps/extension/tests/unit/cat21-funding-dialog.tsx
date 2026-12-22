@@ -36,7 +36,12 @@ export function renderFundingDialog(
       copy={mintCopy}
       fundingNotice={
         <>
-          <Cat21FundingNotice model={model} context={context} onChooseCoin={() => undefined} />
+          <Cat21FundingNotice
+            model={model}
+            context={context}
+            heldBack={[]}
+            onChooseCoin={() => undefined}
+          />
           {picker ? (
             <Cat21FundingPicker
               model={picker}
