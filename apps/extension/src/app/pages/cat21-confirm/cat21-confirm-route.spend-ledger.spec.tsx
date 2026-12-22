@@ -95,6 +95,12 @@ interface RouteMocks {
   sign: ReturnType<typeof vi.fn>;
   sendMessage: ReturnType<typeof vi.fn>;
   policy: Record<string, unknown>;
+  /** Who hears of a change of the page's own store. */
+  storeListeners: Set<() => void>;
+  /** The wallet state in the browser's storage, which every window writes. */
+  storedRoot: unknown;
+  /** Who hears of a change of the browser's storage. */
+  storageListeners: Set<(changes: object, area: string) => void>;
   /** The page's fresh read of the coin set; the funding gate holds until it settles. */
   fundingRead(): Promise<void>;
   /** The funding preview's own read of the coin set; the price waits for it. */
@@ -132,6 +138,9 @@ const mocks = vi.hoisted(
     sign: vi.fn(),
     sendMessage: vi.fn(() => Promise.resolve()),
     policy: {},
+    storeListeners: new Set(),
+    storedRoot: undefined,
+    storageListeners: new Set(),
     fundingRead: () => Promise.resolve(),
     previewRead: () => Promise.resolve(),
     readCoins: vi.fn(),
@@ -164,7 +173,13 @@ function coinSet() {
 // Each hook hands out one object for the page's life, so the deps are built
 // once and nothing but the data makes the route compute again.
 vi.mock('react-redux', async importOriginal => {
-  const store = { getState: () => ({ agentPolicy: { policies: mocks.policy } }) };
+  const store = {
+    getState: () => ({ agentPolicy: { policies: mocks.policy } }),
+    subscribe: (listener: () => void) => {
+      mocks.storeListeners.add(listener);
+      return () => mocks.storeListeners.delete(listener);
+    },
+  };
   return { ...(await importOriginal<object>()), useStore: () => store };
 });
 vi.mock('@app/store/accounts/account', () => ({ useCurrentAccountId: () => ACCOUNT }));
@@ -292,6 +307,8 @@ vi.mock('@leather.io/bitcoin', () => ({
 }));
 
 beforeEach(() => {
+  mocks.storedRoot = undefined;
+  mocks.storageListeners.clear();
   mocks.ledger = null;
   mocks.connects = 0;
   mocks.asked = [];
@@ -314,6 +331,11 @@ beforeEach(() => {
   mocks.sendMessage.mockClear();
   vi.stubGlobal('chrome', {
     storage: {
+      local: { get: () => Promise.resolve({ 'persist:root': mocks.storedRoot }) },
+      onChanged: {
+        addListener: (listener: () => void) => mocks.storageListeners.add(listener),
+        removeListener: (listener: () => void) => mocks.storageListeners.delete(listener),
+      },
       session: {
         get: (keys: string[] | string) => {
           const all: Record<string, unknown> = {
@@ -586,8 +608,9 @@ describe('sats at other addresses of the account', () => {
   const ELSEWHERE = 'bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g';
 
   async function openDialog(coins: OwnedUtxo[], client?: QueryClient) {
-    policy();
+    policy({ dailyCapSats: 10_000 });
     mocks.mode = 'manual';
+    mocks.answersLedger = true;
     mocks.coins = coins;
     renderRoute(client);
     await everythingButTheLedgerIn();
@@ -731,6 +754,11 @@ async function openAction(sats = 0, route?: string) {
   await everythingButTheLedgerIn();
 }
 
+const OVER_ACTION_LIMIT =
+  'This is over your per-action spending limit. Raise it in settings, then start again.';
+const OVER_DAILY_LIMIT =
+  'This is over your daily spending limit. Raise it in settings and start again, or try tomorrow.';
+
 const FUNDED_ACTIONS = [
   {
     action: 'mint',
@@ -748,10 +776,6 @@ const FUNDED_ACTIONS = [
 describe('Approve is held with its reason, before any click', () => {
   const NO_FUNDS =
     'Not enough spendable Bitcoin to cover this action’s postage and network fee. Add funds to the payment address. This window finds them by itself once they are confirmed, so you can leave it open.';
-  const OVER_ACTION_LIMIT =
-    'This is over your per-action spending limit. Raise it in settings, then start again.';
-  const OVER_DAILY_LIMIT =
-    'This is over your daily spending limit. Raise it in settings and start again, or try tomorrow.';
   beforeEach(() => {
     mocks.policy = {};
   });
@@ -1143,6 +1167,272 @@ describe('the cat’s coin is read again only while its content is unknown', () 
     await act(() => vi.advanceTimersByTimeAsync(30_000));
     await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
     expect(box()).toBeNull();
+  });
+});
+
+describe('the limits while today’s spend is not read', () => {
+  const NOT_CHECKED =
+    'The daily limit could not be checked, so nothing was signed. Try again in a moment.';
+  const ASK = {
+    catId: CAT_ID,
+    expectedCatIds: [CAT_ID],
+    expectedInscriptionIds: [],
+    priceSats: 999,
+    paymentAddress: PAYMENT,
+  };
+
+  /** Opens the dialog and leaves the question for today's spend open. */
+  async function openUnread(route?: string) {
+    mocks.mode = 'manual';
+    renderRoute(undefined, route);
+    await ledgerAsked();
+    await everythingButTheLedgerIn();
+  }
+
+  function error() {
+    return shown('cat21-confirmation-error')?.textContent ?? null;
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mocks.policy = {};
+    mocks.coins = [coin(90_000)];
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { limit: 'the per-action cap', over: { maxSpendPerActionSats: 200 }, says: 'per-action' },
+    { limit: 'the fee rate', over: { maxFeeRateSatPerVbyte: 4 }, says: 'This fee is above' },
+    { limit: 'the allowed list', over: { allowedCounterparties: [PAYMENT] }, says: 'allowed list' },
+  ])('tells $limit all the same', async ({ over, says }) => {
+    policy({ dailyCapSats: 100_000, ...over });
+    await openUnread();
+    await waitFor(() => expect(error()).toContain(says));
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
+  it('tells the price floor of an ask all the same', async () => {
+    policy({ allowedCounterparties: [] });
+    mocks.intent = ASK;
+    await openUnread(RouteUrls.Cat21CreateAskConfirm);
+    await waitFor(() => expect(error()).toContain('below your floor'));
+  });
+
+  it.each(FUNDED_ACTIONS)(
+    'holds the button of a $action and says that it checks',
+    async ({ route, intent }) => {
+      mocks.intent = intent;
+      await openUnread(route);
+      await waitFor(() => expect(shown('cat21-cost-line')).not.toBeNull());
+      expect(shown('cat21-limits-checking')?.textContent).toBe('Checking your spending limits…');
+      expect(approve().hasAttribute('disabled')).toBe(true);
+      expect(error()).toBeNull();
+      await answerLedger({ ok: true, sats: 0 });
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+      expect(shown('cat21-limits-checking')).toBeNull();
+    }
+  );
+
+  it.each(FUNDED_ACTIONS)(
+    'a failed read holds the button of a $action with its reason until a later one succeeds',
+    async ({ route, intent }) => {
+      mocks.intent = intent;
+      await openUnread(route);
+      await answerLedger({ ok: false, reason: 'read-failed' });
+      await waitFor(() => expect(error()).toBe(NOT_CHECKED));
+      expect(approve().hasAttribute('disabled')).toBe(true);
+      expect(shown('cat21-limits-checking')).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      await waitFor(() => expect(mocks.connects).toBeGreaterThan(1));
+      await answerLedger({ ok: true, sats: 0 });
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+      expect(error()).toBeNull();
+    }
+  );
+
+  it('missing funds stay told beside a failed read', async () => {
+    mocks.coins = [];
+    await openUnread();
+    await answerLedger({ ok: false, reason: 'read-failed' });
+    await waitFor(() => expect(error()).toBe(NOT_CHECKED));
+    expect(shown('cat21-funding-notice-insufficient')).not.toBeNull();
+  });
+
+  it('a read without an answer ends as a failed one', async () => {
+    await openUnread();
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    await waitFor(() => expect(error()).toBe(NOT_CHECKED));
+  });
+
+  it('an ask under limits waits for the read, one without limits does not', async () => {
+    mocks.intent = ASK;
+    await openUnread(RouteUrls.Cat21CreateAskConfirm);
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+    cleanup();
+    mocks.ledger = null;
+    mocks.connects = 0;
+    policy({ allowedCounterparties: [], floorPriceSatsPerCat: 0 });
+    await openUnread(RouteUrls.Cat21CreateAskConfirm);
+    await waitFor(() => expect(shown('cat21-limits-checking')).not.toBeNull());
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+});
+
+describe('limits that change while the dialog is open', () => {
+  const LIMITS = {
+    enabled: true,
+    maxSpendPerActionSats: 200,
+    dailyCapSats: 100_000,
+    maxFeeRateSatPerVbyte: 50,
+    floorPriceSatsPerCat: 0,
+    allowedCounterparties: [RECIPIENT],
+  };
+
+  function rootWith(over: Record<string, unknown>) {
+    return { agentPolicy: { policies: { [ACCOUNT_KEY]: { ...LIMITS, ...over } }, spentToday: {} } };
+  }
+
+  /** Another window stores its wallet state, and this one is told. */
+  async function storedElsewhere(root: unknown) {
+    mocks.storedRoot = root;
+    await act(async () => {
+      mocks.storageListeners.forEach(listener =>
+        listener({ 'persist:root': { newValue: root } }, 'local')
+      );
+      await Promise.resolve();
+    });
+  }
+
+  async function backInTheWindow() {
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+  }
+
+  function held() {
+    return approve().hasAttribute('disabled');
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mocks.policy = { [ACCOUNT_KEY]: LIMITS };
+    mocks.coins = [coin(90_000)];
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+
+  it('a limit raised in another window frees the button, and the click uses it', async () => {
+    await openAction();
+    await waitFor(() =>
+      expect(shown('cat21-confirmation-error')?.textContent).toBe(OVER_ACTION_LIMIT)
+    );
+    await storedElsewhere(rootWith({ maxSpendPerActionSats: 100_000 }));
+    await waitFor(() => expect(held()).toBe(false));
+    expect(shown('cat21-confirmation-error')).toBeNull();
+    fireEvent.click(approve());
+    await waitFor(() => expect(mocks.ledger?.request).toMatchObject({ kind: 'book-manual' }));
+  });
+
+  it('a limit lowered meanwhile holds the button once the window is back in front', async () => {
+    mocks.policy = { [ACCOUNT_KEY]: { ...LIMITS, maxSpendPerActionSats: 100_000 } };
+    await openAction();
+    await waitFor(() => expect(held()).toBe(false));
+    mocks.storedRoot = rootWith({ maxSpendPerActionSats: 200 });
+    await backInTheWindow();
+    await waitFor(() => expect(held()).toBe(true));
+    expect(shown('cat21-confirmation-error')?.textContent).toBe(OVER_ACTION_LIMIT);
+  });
+
+  it('limits removed elsewhere hold nothing any more', async () => {
+    await openAction();
+    await waitFor(() => expect(held()).toBe(true));
+    await storedElsewhere({ agentPolicy: { policies: {}, spentToday: {} } });
+    await waitFor(() => expect(held()).toBe(false));
+  });
+
+  it.each([
+    { stored: 'limits nobody can read', root: rootWith({ maxSpendPerActionSats: 'much' }) },
+    { stored: 'nothing', root: undefined },
+  ])('$stored in storage leaves the limits as they are', async ({ root }) => {
+    await openAction();
+    await waitFor(() => expect(held()).toBe(true));
+    await storedElsewhere(root);
+    await backInTheWindow();
+    expect(shown('cat21-confirmation-error')?.textContent).toBe(OVER_ACTION_LIMIT);
+    expect(held()).toBe(true);
+  });
+
+  it('a limit changed on this page after the stored one counts', async () => {
+    await openAction();
+    await storedElsewhere(rootWith({ maxSpendPerActionSats: 100_000 }));
+    await waitFor(() => expect(held()).toBe(false));
+    mocks.policy = { [ACCOUNT_KEY]: { ...LIMITS, maxSpendPerActionSats: 300 } };
+    act(() => mocks.storeListeners.forEach(listener => listener()));
+    await waitFor(() => expect(held()).toBe(true));
+  });
+
+  it('what was spent meanwhile counts once the window is back in front', async () => {
+    mocks.policy = {
+      [ACCOUNT_KEY]: { ...LIMITS, maxSpendPerActionSats: 100_000, dailyCapSats: 10_000 },
+    };
+    await openAction();
+    await waitFor(() => expect(held()).toBe(false));
+    await backInTheWindow();
+    await waitFor(() => expect(mocks.connects).toBe(2));
+    await answerLedger({ ok: true, sats: 10_000 });
+    await waitFor(() => expect(held()).toBe(true));
+    expect(shown('cat21-confirmation-error')?.textContent).toBe(OVER_DAILY_LIMIT);
+  });
+
+  it('a daily limit that is used up is free again once the day is over', async () => {
+    vi.setSystemTime(new Date('2026-05-04T23:59:30Z'));
+    mocks.policy = {
+      [ACCOUNT_KEY]: { ...LIMITS, maxSpendPerActionSats: 100_000, dailyCapSats: 10_000 },
+    };
+    await openAction(10_000);
+    await waitFor(() => expect(held()).toBe(true));
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(mocks.connects).toBe(1);
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    await waitFor(() => expect(mocks.connects).toBe(2));
+    await answerLedger({ ok: true, sats: 0 });
+    await waitFor(() => expect(held()).toBe(false));
+  });
+
+  it.each([
+    { changed: 'that limit is raised', sats: 0, raised: true },
+    { changed: 'the day’s spend is another one', sats: 500, raised: false },
+  ])('a click refused by a limit is free again once $changed', async ({ sats, raised }) => {
+    mocks.policy = { [ACCOUNT_KEY]: { ...LIMITS, maxSpendPerActionSats: 100_000 } };
+    await openAction();
+    await waitFor(() => expect(held()).toBe(false));
+    // The click's own fee came out above the one the dialog showed.
+    const mint = vi.spyOn(Cat21RpcService.prototype, 'mint').mockResolvedValue({
+      ok: false,
+      value: { reason: 'policy-denied', detail: 'spend-above-action-cap: 100001 > 100000' },
+    });
+    fireEvent.click(approve());
+    await waitFor(() =>
+      expect(shown('cat21-confirmation-error')?.textContent).toBe(OVER_ACTION_LIMIT)
+    );
+    mint.mockRestore();
+    await waitFor(() => expect(mocks.connects).toBe(2));
+    expect(held()).toBe(true);
+    await answerLedger({ ok: true, sats });
+    if (raised) {
+      expect(held()).toBe(true);
+      await storedElsewhere(rootWith({ maxSpendPerActionSats: 200_000 }));
+    }
+    await waitFor(() => expect(held()).toBe(false));
+    expect(shown('cat21-confirmation-error')).toBeNull();
   });
 });
 

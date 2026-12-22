@@ -2042,7 +2042,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // that leaves open whether the transaction went out, and so does a cat
     // UTXO still being read or refused.
     expect(src).toMatch(
-      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\|\s*tipHeld \|\|\s*limit != null \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*consentRequestOpen;/
+      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\|\s*tipHeld \|\|\s*limit != null \|\|\s*needsSpentToday \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*consentRequestOpen;/
     );
     expect(src).toMatch(
       /const consentRequestOpen =\s*consentHoldsApprove\(catUnit, consentOutlook, assetConsents\) \|\| landingRequestOpen;/
@@ -2051,9 +2051,11 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // coin pick never releases it (a second transaction with other coins).
     expect(src).toContain('if (outcomeHoldsApprove(reason)) setOutcomeUnknown(true);');
     expect(src).not.toMatch(/setOutcomeUnknown\(false\)/);
-    expect(src).toContain('setPolicyRefused(refusalHoldsApprove(reason, detail));');
+    expect(src).toContain(
+      'setPolicyRefusal(refusalHoldsApprove(reason, detail) ? { policy, spentTodaySats } : null);'
+    );
     // Another coin releases the hold: the fee, and so the spend, can change.
-    expect(src).toMatch(/setPickedCoin\(coin\);\s*\/\/[^\n]*\n\s*setPolicyRefused\(false\);/);
+    expect(src).toMatch(/setPickedCoin\(coin\);\s*\/\/[^\n]*\n\s*setPolicyRefusal\(null\);/);
     // Where neither "Change" nor the notice action exists, the dialog's own
     // "Choose a coin" keeps the list reachable.
     expect(src).toMatch(
@@ -2307,7 +2309,9 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(src).toContain(
       'const landingRequestOpen = mintLandingHoldsApprove(mintLanding, assetConsents);'
     );
-    expect(src).toContain('const clickError = landingRequestOpen ? null : error;');
+    expect(src).toContain(
+      'const clickError = landingRequestOpen || outdatedRefusal ? null : error;'
+    );
     // A click's answer (the transaction may have gone out) before a limit.
     expect(src).toContain('submitError={clickError ?? shownLimit?.sentence ?? null}');
     expect(src).toMatch(/!landingRequestOpen &&\s*tipHoldsApprove\(intent, costLineModel\) &&/);

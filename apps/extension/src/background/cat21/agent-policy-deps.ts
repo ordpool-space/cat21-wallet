@@ -58,9 +58,10 @@ interface AgentPolicyDepsArgs {
   accountId: string;
   /**
    * The account's spend booked today in the spend ledger (the background's
-   * `SpendLedger.spentToday`, read when the action starts).
+   * `SpendLedger.spentToday`, read when the action starts); undefined while it
+   * is not read.
    */
-  spentToday(): number;
+  spentToday(): number | undefined;
   /**
    * The signing account's own addresses (payment and ordinals), read at
    * decision time. Value sent to them does not leave the wallet, so they pass
@@ -283,12 +284,13 @@ function cat21IntentToAgentContext(
  * caps but turned agent mode off still has them enforced on a manual action.
  * Empty own addresses (an account without one of them) are dropped. The day's
  * spend is read only when a policy exists, so an account without one never
- * depends on the ledger.
+ * depends on the ledger. While it is not read, the limits that do not need it
+ * still deny; an action they let pass throws, because the daily one is open.
  */
 export function evaluateCat21Caps(
   account: {
     policy: AgentPolicy | undefined;
-    spentToday(): number;
+    spentToday(): number | undefined;
     ownAddresses: string[];
     paymentAddress: string;
   },
@@ -299,14 +301,16 @@ export function evaluateCat21Caps(
     return { allowed: true };
   }
   const ownAddresses = account.ownAddresses.filter(address => address.length > 0);
+  const spentToday = account.spentToday();
   const context = cat21IntentToAgentContext(
     intent,
-    account.spentToday(),
+    spentToday ?? 0,
     ownAddresses,
     account.paymentAddress,
     resolved
   );
   const decision: AgentPolicyDecision = sdkEvaluateAgentPolicyCaps(account.policy, context);
+  if (decision.allowed && spentToday === undefined) throw new Error('spend-ledger-not-read');
   return decision;
 }
 

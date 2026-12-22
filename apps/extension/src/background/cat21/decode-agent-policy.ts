@@ -47,7 +47,7 @@ function isStringList(value: unknown): value is string[] {
  * an entry for it, or an agent-policy slice (or its `policies`) that is there
  * but not of its shape, which might hide one.
  */
-function hasStoredPolicy(root: unknown, accountId: string): boolean {
+export function hasStoredPolicy(root: unknown, accountId: string): boolean {
   if (!isRecord(root) || root.agentPolicy === undefined) return false;
   if (!isRecord(root.agentPolicy)) return true;
   const policies = root.agentPolicy.policies;

@@ -3,7 +3,13 @@ import { useLocation, useNavigate } from 'react-router';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Flex, styled } from 'leather-styles/jsx';
-import { type AssetConsent, NBSP, consentGiven, formatSatAmount } from 'ordpool-sdk/core';
+import {
+  type AgentPolicy,
+  type AssetConsent,
+  NBSP,
+  consentGiven,
+  formatSatAmount,
+} from 'ordpool-sdk/core';
 
 import { getBitcoinExplorerLink } from '@leather.io/features';
 import { getCat21OrdApiClient, getOrdpoolOrdBasePath } from '@leather.io/services';
@@ -35,6 +41,7 @@ import {
 } from '@app/features/cat21-confirmation/cat21-cost-line.model';
 import {
   type ConsentRefusal,
+  DAILY_LIMIT_NOT_CHECKED,
   clickRefusalView,
   humanizeCat21Error,
   outcomeHoldsApprove,
@@ -92,8 +99,19 @@ import { useCat21CatUnit } from './use-cat21-cat-unit';
 import { COINS_READ_AGAIN_MS, useCat21FundingPreview } from './use-cat21-funding-preview';
 import { useCat21RequestFromUrl } from './use-cat21-request-from-url';
 import { useCat21RpcDeps, useCat21SpentToday } from './use-cat21-rpc-deps';
+import { useCurrentAgentPolicy } from './use-current-agent-policy';
 import { useFreshFundingUtxos } from './use-fresh-funding-utxos';
+import { useWindowReturn } from './use-window-return';
 import { withShownCoinNames } from './with-shown-coin-names';
+
+/**
+ * What a refusal by the person's own limits was decided on. With another
+ * policy, or another spend today, it says nothing any more.
+ */
+interface LimitBasis {
+  policy: AgentPolicy | undefined;
+  spentTodaySats: number | undefined;
+}
 
 /**
  * Generic container for the five Cat21 confirmation popups
@@ -138,7 +156,7 @@ function Cat21ConfirmRoute() {
   // A refusal by the person's own limits (caps, allowlist; HARD RULE #12 binds
   // both modes, no override): Approve stays disabled until the dialog opens
   // again, after the limit is changed.
-  const [policyRefused, setPolicyRefused] = useState(false);
+  const [policyRefusal, setPolicyRefusal] = useState<LimitBasis | null>(null);
   // The transaction may have gone out: Approve stays held in this dialog, a
   // coin pick does not release it (outcomeHoldsApprove).
   const [outcomeUnknown, setOutcomeUnknown] = useState(false);
@@ -208,7 +226,9 @@ function Cat21ConfirmRoute() {
   // Transfer/createAsk carry it as `catId`; acceptBid as `expectedCatId`;
   // mint has none. The hook treats `undefined` as "no cat to look up".
   const catIdHint = extractCatIdHint(intent);
-  const deps = useCat21RpcDeps(catIdHint);
+  // The account's limits as they are now, changed in another window or not.
+  const policy = useCurrentAgentPolicy();
+  const deps = useCat21RpcDeps(catIdHint, policy);
   const orderbook = usePublishToOrderbook();
 
   // Path-3 funding gate. mint/transfer/buy read the native-segwit spendable set
@@ -225,6 +245,8 @@ function Cat21ConfirmRoute() {
   const fundingUtxos = useFreshFundingUtxos(deps.getAccountContext().paymentAddress);
   // Today's booked spend, which the caps check reads; the autoconfirm waits for it.
   const spentToday = useCat21SpentToday();
+  // An agent, or another window, may have spent meanwhile.
+  useWindowReturn(() => void spentToday.refetch());
   // What an inbound bid pays and the seller input it pays back, as
   // acceptBid validates it (null for every other action, or an offer it
   // would refuse).
@@ -314,19 +336,32 @@ function Cat21ConfirmRoute() {
   // the wallet's BTC price (no price: sats only).
   const costLineModel = describeCostLine(intent, fundingState);
   // The person's own limits, checked for every action before the click by the
-  // service's own check, once today's booked spend is in. The click runs the
-  // check again, and the signer books against it.
+  // service's own check. The click runs the check again, and the signer books
+  // against it. Only the daily limit needs today's booked spend: while that is
+  // not read, the other limits are told all the same.
   const paidSats = costLineModel?.youPaySats ?? null;
-  const spentTodaySats = spentToday.data;
+  const spentTodaySats = spentToday.isError ? undefined : spentToday.data;
+  const policyRefused =
+    policyRefusal != null &&
+    policyRefusal.policy === policy &&
+    policyRefusal.spentTodaySats === spentTodaySats;
   const limit = useMemo(() => {
-    if (declared == null || spentTodaySats === undefined) return null;
+    if (declared == null) return null;
     const denial = new Cat21RpcService(deps).limitDenial(declared, transport, paidSats);
     if (denial == null || !refusalHoldsApprove(denial.reason, denial.detail)) return null;
     return {
       sentence: humanizeCat21Error(denial.reason, denial.detail),
       address: refusedAllowlistAddress(denial.detail),
     };
-  }, [declared, deps, transport, paidSats, spentTodaySats]);
+    // `policy` and `spentTodaySats` are read behind `deps`, whose object stays the same.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [declared, deps, transport, paidSats, policy, spentTodaySats]);
+  // The click needs today's spend for the daily limit of a policy, and to book
+  // what the action spends; an ask or an accept without a policy needs neither.
+  const needsSpentToday =
+    spentTodaySats === undefined &&
+    declared != null &&
+    (policy != null || (declared.kind !== 'create_ask' && declared.kind !== 'accept_bid'));
   // The request to confirm: a transfer's from its preview (the simulated
   // transaction), an accept's from the bid's own outputs.
   const acceptConsentQuery = useQuery({
@@ -536,7 +571,9 @@ function Cat21ConfirmRoute() {
       setConsentRefusal(refusal.consentRefusal);
       if (refusal.consentRefusal) readConsentRequestsAgain();
       setErrorTitle(refusedAllowlistAddress(detail));
-      setPolicyRefused(refusalHoldsApprove(reason, detail));
+      setPolicyRefusal(refusalHoldsApprove(reason, detail) ? { policy, spentTodaySats } : null);
+      // What the try booked counts from now on.
+      void spentToday.refetch();
       if (outcomeHoldsApprove(reason)) setOutcomeUnknown(true);
     })();
   }
@@ -752,8 +789,13 @@ function Cat21ConfirmRoute() {
   // The answer to a click stands before a limit read in the meantime: it may
   // say that the transaction went out. While the action runs, what it books is
   // no reason to show.
-  const clickError = landingRequestOpen ? null : error;
-  const shownLimit = isSubmitting ? null : limit;
+  const outdatedRefusal = policyRefusal != null && !policyRefused;
+  const clickError = landingRequestOpen || outdatedRefusal ? null : error;
+  const unreadLimit =
+    needsSpentToday && spentToday.isError
+      ? { sentence: DAILY_LIMIT_NOT_CHECKED, address: null }
+      : null;
+  const shownLimit = isSubmitting ? null : (limit ?? unreadLimit);
   const accountContext = deps.getAccountContext();
   const fundingViewContext: FundingViewContext = {
     feeRate: 'feeRate' in intent ? intent.feeRate : null,
@@ -820,7 +862,7 @@ function Cat21ConfirmRoute() {
     if (coin) {
       setPickedCoin(coin);
       // Another coin can change the fee and so the spend a limit refused.
-      setPolicyRefused(false);
+      setPolicyRefusal(null);
       setError(null);
       setErrorTitle(null);
       setConsentRefusal(null);
@@ -911,15 +953,27 @@ function Cat21ConfirmRoute() {
     [...(catCoinBox ? [catCoinBox] : []), ...landingBoxes],
     assetConsents
   );
+  const limitsChecking = needsSpentToday && !spentToday.isError && limit == null;
   const fundingNotice =
-    refusalSentence == null ? (
+    refusalSentence == null && !limitsChecking ? (
       fundingArea
     ) : (
       <>
-        <styled.p textStyle="body.02" overflowWrap="anywhere" data-testid="cat21-consent-refusal">
-          {refusalSentence}
-        </styled.p>
+        {refusalSentence == null ? null : (
+          <styled.p textStyle="body.02" overflowWrap="anywhere" data-testid="cat21-consent-refusal">
+            {refusalSentence}
+          </styled.p>
+        )}
         {fundingArea}
+        {limitsChecking ? (
+          <styled.p
+            textStyle="body.02"
+            color="ink.text-subdued"
+            data-testid="cat21-limits-checking"
+          >
+            Checking your spending limits…
+          </styled.p>
+        ) : null}
       </>
     );
   // A mint's tip is read in the cost line; without the line the mint waits.
@@ -928,6 +982,7 @@ function Cat21ConfirmRoute() {
     isApproveBlocked(fundingModel) ||
     tipHeld ||
     limit != null ||
+    needsSpentToday ||
     policyRefused ||
     outcomeUnknown ||
     catUnitHoldsApprove(catUnit) ||

@@ -126,6 +126,34 @@ describe('makeAgentPolicyDeps', () => {
       expect(deps.evaluateAgentPolicy(mintIntent())).toEqual({ allowed: true });
     });
 
+    it('without the day total, gives every denial that does not need it and passes nothing', () => {
+      function decide(over: Partial<AgentPolicy>) {
+        const state = agentPolicySlice.reducer(
+          undefined,
+          agentPolicySlice.actions.setPolicyForAccount({
+            accountId: 'acct-a',
+            policy: policy(over),
+          })
+        );
+        return makeAgentPolicyDeps({
+          getState: () => rootWith(state),
+          accountId: 'acct-a',
+          spentToday: () => undefined,
+          getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
+          getPaymentAddress: () => OWN_PAYMENT,
+        }).evaluateAgentPolicy(mintIntent());
+      }
+      expect(decide({ maxSpendPerActionSats: 200 })).toMatchObject({
+        allowed: false,
+        reason: 'spend-above-action-cap',
+      });
+      expect(decide({ maxFeeRateSatPerVbyte: 1 })).toMatchObject({
+        allowed: false,
+        reason: 'fee-rate-above-ceiling',
+      });
+      expect(() => decide({})).toThrow('spend-ledger-not-read');
+    });
+
     it("checks the daily cap against the ledger's spend of the day", () => {
       const state = agentPolicySlice.reducer(
         undefined,

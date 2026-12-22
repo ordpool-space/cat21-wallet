@@ -64,6 +64,10 @@ const SPEND_NOT_BOOKED =
  */
 const SPEND_REFUSED = /^sign-failed: spend-refused: (.*)$/su;
 
+/** Today's spend could not be read, so no limit of the day can be checked. */
+export const DAILY_LIMIT_NOT_CHECKED =
+  'The daily limit could not be checked, so nothing was signed. Try again in a moment.';
+
 const MALFORMED_REQUEST =
   'This request is not well formed, so it was not carried out. Start it again.';
 const NOT_AN_ADDRESS = 'This is not a Bitcoin address. Check it and try again.';
@@ -223,7 +227,7 @@ export function humanizeCat21Error(
       return 'Your spending limits could not be read, so nothing was signed. Try again in a moment.';
     }
     if (unbooked != null) {
-      return 'The daily limit could not be checked, so nothing was signed. Try again in a moment.';
+      return DAILY_LIMIT_NOT_CHECKED;
     }
     const refused = SPEND_REFUSED.exec(detail ?? '')?.[1];
     if (refused === 'account-changed') {
@@ -280,6 +284,7 @@ export function humanizeCat21Error(
   if (has('funding-selection-changed')) {
     return 'The funding coin changed since you reviewed it. Check the details and approve again.';
   }
+  if (has('spend-ledger-not-read')) return DAILY_LIMIT_NOT_CHECKED;
   // Wallet not ready.
   if (has('wallet-locked')) return 'Unlock your wallet, then try again.';
   if (has('wiring-pending', 'wiring pending')) {
@@ -321,12 +326,13 @@ export function humanizeCat21Error(
 }
 
 /**
- * Whether a refusal holds Approve until the dialog opens again: one by the
- * person's own limits (the policy gate's caps, floor and allowlist under
- * `policy-denied`; the operation gate's allowed actions). HARD RULE #12 binds
- * both modes with no override, so the same click cannot succeed; the person
- * changes the limit and starts again. A different funding coin can change the
- * fee and so the spend, which is why picking one releases the hold.
+ * Whether a refusal holds Approve while the person's limits and today's spend
+ * are what they were at the click: one by those limits (the policy gate's
+ * caps, floor and allowlist under `policy-denied`; the operation gate's
+ * allowed actions). HARD RULE #12 binds both modes with no override, so the
+ * same click cannot succeed before the limit is changed. A different funding
+ * coin can change the fee and so the spend, which is why picking one releases
+ * the hold.
  */
 export function refusalHoldsApprove(reason: string, detail: string | undefined): boolean {
   return reason === 'policy-denied' || (detail ?? '').includes('operation-kind-not-allowed');

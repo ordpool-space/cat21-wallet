@@ -539,7 +539,7 @@ async function popupDeps(
   client.setQueryData(['cat21-ord-cat', CAT_ID], cat);
   let deps: Cat21RpcDeps | undefined;
   function Probe() {
-    deps = useCat21RpcDeps(action === 'mint' ? undefined : CAT_ID);
+    deps = useCat21RpcDeps(action === 'mint' ? undefined : CAT_ID, undefined);
     return null;
   }
   function Providers({ children }: { children: ReactNode }) {

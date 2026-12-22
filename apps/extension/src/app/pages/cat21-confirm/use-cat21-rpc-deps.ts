@@ -4,9 +4,11 @@ import { useStore } from 'react-redux';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import { useQuery } from '@tanstack/react-query';
-import { type CatId, type CoreFundingUtxo } from 'ordpool-sdk/core';
+import { type AgentPolicy, type CatId, type CoreFundingUtxo } from 'ordpool-sdk/core';
+import { omit } from 'remeda';
 
 import { getCat21OrdApiClient } from '@leather.io/services';
+import { secondsInMs } from '@leather.io/utils';
 
 import {
   SpendRefusedError,
@@ -59,9 +61,38 @@ import {
 import { finalizeRemainingInputs } from './finalize-remaining-inputs';
 import { resolveCatFundingUtxo } from './resolve-cat-funding-utxo';
 
+/** The store's state with `policy` as the account's agent policy, or none. */
+function withAgentPolicy(
+  state: RootState,
+  accountKey: string,
+  policy: AgentPolicy | undefined
+): RootState {
+  const others = omit(state.agentPolicy.policies, [accountKey]);
+  const policies = policy ? { ...others, [accountKey]: policy } : others;
+  return { ...state, agentPolicy: { ...state.agentPolicy, policies } };
+}
+
+/** Milliseconds until the ledger's day (UTC) is over, and a second for it to be the next one. */
+function untilNextDay(now: Date): number {
+  const nextDay = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1);
+  return nextDay - now.getTime() + secondsInMs(1);
+}
+
 /** A connection from this page to the service worker (`chrome.runtime.connect`). */
 function connectToServiceWorker(info: { name: string }) {
   return chrome.runtime.connect(info);
+}
+
+/** How long the service worker may take to answer today's spend. */
+const LEDGER_READ_TIMEOUT_MS = secondsInMs(10);
+/** How often today's spend is read again after a failed read. */
+const LEDGER_READ_AGAIN_MS = secondsInMs(30);
+
+/** Settles like a port that closed without an answer. */
+function noAnswerAfter(ms: number): Promise<undefined> {
+  return new Promise(resolve => {
+    setTimeout(() => resolve(undefined), ms);
+  });
 }
 
 /**
@@ -69,7 +100,9 @@ function connectToServiceWorker(info: { name: string }) {
  * ledger, the figure the caps check counts from. The deps read it when an
  * action is checked; the confirm route's autoconfirm waits for a read made
  * for this dialog (same query, so one read). Never persisted: a stored
- * figure would stand in for today's (`CAT21_PRIVACY_LEAK_KEY_PREFIXES`).
+ * figure would stand in for today's (`CAT21_PRIVACY_LEAK_KEY_PREFIXES`). A
+ * failed read, or one the service worker does not answer, is made again,
+ * and so is every one once the day is over.
  */
 export function useCat21SpentToday() {
   const accountKey = accountIdToSliceKey(useCurrentAccountId());
@@ -77,7 +110,11 @@ export function useCat21SpentToday() {
     queryKey: ['cat21-spent-today', accountKey],
     queryFn: async () => {
       const reply = await askCat21Spend(
-        message => askOverCat21SpendPort(connectToServiceWorker, message),
+        message =>
+          Promise.race([
+            askOverCat21SpendPort(connectToServiceWorker, message),
+            noAnswerAfter(LEDGER_READ_TIMEOUT_MS),
+          ]),
         {
           source: 'cat21-spend',
           kind: 'spent-today',
@@ -88,6 +125,8 @@ export function useCat21SpentToday() {
       return reply.sats;
     },
     staleTime: 0,
+    refetchInterval: ({ state }) =>
+      state.status === 'error' ? LEDGER_READ_AGAIN_MS : untilNextDay(new Date()),
   });
 }
 
@@ -148,9 +187,15 @@ export function useCat21SpentToday() {
  * `catIdHint` is the cat id the popup is about to act on, taken from
  * the intent (`catId` for transfer / createAsk, `expectedCatId` for
  * acceptBid). When set, the hook pre-fetches the cat from cat21-ord
- * so `resolveCatUtxo` can answer synchronously. Mint flows omit it.
+ * so `resolveCatUtxo` can answer synchronously. Mint flows have none.
+ *
+ * `policy` is the account's agent policy as it is now (`useCurrentAgentPolicy`),
+ * which another window may have changed since this page's store was read.
  */
-export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
+export function useCat21RpcDeps(
+  catIdHint: CatId | undefined,
+  policy: AgentPolicy | undefined
+): Cat21RpcDeps {
   const store = useStore<RootState>();
   const currentAccount = useCurrentAccountId();
   const paymentAddress = useNativeSegwitAccountIndexAddressIndexZero(currentAccount);
@@ -214,7 +259,8 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
   // (`spentToday` below). Held in a ref so the deps object stays stable.
   const spentTodayQuery = useCat21SpentToday();
   const spentTodayRef = useRef(spentTodayQuery.data);
-  spentTodayRef.current = spentTodayQuery.data;
+  // A figure whose last read failed is not today's any more.
+  spentTodayRef.current = spentTodayQuery.isError ? undefined : spentTodayQuery.data;
   const catQuery = useQuery({
     queryKey: ['cat21-ord-cat', catIdHint],
     queryFn: () =>
@@ -225,21 +271,24 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
     staleTime: 30_000,
   });
 
+  // Held in a ref so the deps object stays stable and still sees a change.
+  const policyRef = useRef(policy);
+  policyRef.current = policy;
+
   return useMemo<Cat21RpcDeps>(() => {
+    function currentState() {
+      return withAgentPolicy(store.getState(), accountKey, policyRef.current);
+    }
     const contentPorts = ordContentPorts(networkMode);
     // The last read of the coins, the preview's or the click's.
     let funding: CatFunding | null = null;
     const agentPolicy = makeAgentPolicyDeps({
-      getState: () => store.getState(),
+      getState: currentState,
       accountId: accountKey,
-      // The day's spend from the spend ledger, read when the dialog opened; a
-      // dialog whose read has not answered refuses rather than count from 0.
-      // The booking before signing checks the limits again, in one step.
-      spentToday: () => {
-        const sats = spentTodayRef.current;
-        if (sats === undefined) throw new Error('spend-ledger-not-read');
-        return sats;
-      },
+      // The day's spend from the spend ledger, undefined while it is not read:
+      // an action is then refused rather than counted from 0. The booking
+      // before signing checks the limits again, in one step.
+      spentToday: () => spentTodayRef.current,
       getOwnAddresses: () => [paymentAddress ?? '', ordinalsAddress],
       getPaymentAddress: () => paymentAddress ?? '',
     });
@@ -274,7 +323,7 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
     return {
       // ---- Real wires ----
       getAccountContext: () => {
-        const policy = selectAgentPolicyForAccount(store.getState(), accountKey);
+        const policy = selectAgentPolicyForAccount(currentState(), accountKey);
         return {
           paymentAddress: paymentAddress ?? '',
           paymentPublicKey,
