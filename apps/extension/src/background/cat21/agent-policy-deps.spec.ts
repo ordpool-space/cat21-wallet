@@ -289,6 +289,42 @@ describe('makeAgentPolicyDeps', () => {
       expect(deps.evaluateAgentPolicy(transfer, { spendSats: 546 })).toEqual({ allowed: true });
     });
 
+    it('counts what a mint or a bid pays when it is known, never less than the intent names', () => {
+      const state = agentPolicySlice.reducer(
+        undefined,
+        agentPolicySlice.actions.setPolicyForAccount({ accountId: 'acct-a', policy: policy() })
+      );
+      const deps = makeAgentPolicyDeps({
+        getState: () => rootWith(state),
+        accountId: 'acct-a',
+        spentToday: () => 0,
+        getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
+      });
+      const bid: Cat21PlaceBidIntent = {
+        catId: CAT_ID,
+        expectedCatIds: [CAT_ID],
+        expectedInscriptionIds: [],
+        catNumber: 1,
+        bidSats: 9_000,
+        sellerPaymentAddress: LISTED,
+        feeRate: 5,
+      };
+      const overCap = {
+        allowed: false,
+        reason: 'spend-above-action-cap',
+        detail: '10001 > 10000',
+      };
+      for (const intent of [mintIntent(), bid]) {
+        expect(deps.evaluateAgentPolicy(intent, { spendSats: 10_001 })).toEqual(overCap);
+        expect(deps.evaluateAgentPolicy(intent, { spendSats: 10_000 })).toEqual({ allowed: true });
+      }
+      expect(deps.evaluateAgentPolicy({ ...bid, bidSats: 10_001 }, { spendSats: 5 })).toEqual(
+        overCap
+      );
+      const tipped = mintIntent({ tip: { address: LISTED, value: 9_455 } });
+      expect(deps.evaluateAgentPolicy(tipped, { spendSats: 5 })).toEqual(overCap);
+    });
+
     it('fails closed on a transfer with no spendSatsOverride (never undercounts)', () => {
       const state = agentPolicySlice.reducer(
         undefined,

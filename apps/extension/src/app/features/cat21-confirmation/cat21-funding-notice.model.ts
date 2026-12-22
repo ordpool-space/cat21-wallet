@@ -455,21 +455,20 @@ export function fundingPickerRuneNames(state: FundingPreviewState): string[] {
 }
 
 /**
- * The notice to show beside the error of a click, so the dialog carries one
- * problem box per decision (FAMILY_UX "a screen stays calm"). The click's
- * error is the answer to that attempt: a cap error from the policy gate
- * (checked before anything is funded), or the funding error, which says what
- * the "can't fund" notice says. So an `insufficient` notice steps back while
- * the error shows; the error clears on the next Approve. Every other notice
- * stays: `checking`, `unavailable` and `pick-required` (with the list's line)
- * say why Approve is held, and the asset
- * notices name what a click would spend.
+ * The notice to show beside a refusal by the person's own limits, so the
+ * dialog carries one problem box per decision (FAMILY_UX "a screen stays
+ * calm"). A limit holds Approve whatever the wallet holds, so an
+ * `insufficient` notice steps back while the limit's sentence shows. Beside
+ * any other error it stays: it is the reason Approve is held. Every other
+ * notice always stays: `checking`, `unavailable` and `pick-required` (with the
+ * list's line) say why Approve is held, and the asset notices name what a
+ * click would spend.
  */
-export function noticeBesideError(
+export function noticeBesideLimit(
   model: FundingNoticeModel,
-  hasError: boolean
+  limitShown: boolean
 ): FundingNoticeModel {
-  if (hasError && model.kind === 'insufficient') return { kind: 'none' };
+  if (limitShown && model.kind === 'insufficient') return { kind: 'none' };
   return model;
 }
 

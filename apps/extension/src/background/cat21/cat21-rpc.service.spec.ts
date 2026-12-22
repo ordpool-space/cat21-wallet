@@ -842,8 +842,8 @@ describe('Cat21RpcService.mint', () => {
     });
 
     it('MANUAL without a previewed coin: an asset-only coin is refused (the dialog named nothing)', async () => {
-      // The preview resolved no coin (e.g. `insufficient`, CTA still live) and
-      // an asset coin arrived before the click. No notice named it, so the
+      // The preview resolved no coin and an asset coin arrived before the
+      // service read the set. No notice named it, so the
       // path runs under the `'refuse'` policy and nothing is signed.
       deps = makeDeps({ classifyOutpoint: vi.fn(() => Promise.resolve(NAMED_ASSETS)) });
       service = new Cat21RpcService(deps);
@@ -4688,6 +4688,117 @@ describe('Cat21RpcService.mint: the person confirms what the new cat lands on', 
     expect(result.ok).toBe(false);
     expect(result.ok ? '' : result.value.detail).toMatch(/ownAddresses/);
     expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+  });
+});
+
+describe('Cat21RpcService.limitDenial: the limits, read before the click', () => {
+  const acceptIntent: Cat21AcceptBidIntent = {
+    bidPsbt: base64.encode(new Uint8Array([0x70, 0x73, 0x62, 0x74, 0xff, 0x00])),
+    expectedCatId: VALID_CAT_ID,
+    expectedCatIds: [VALID_CAT_ID],
+    expectedInscriptionIds: [],
+    expectedPriceSats: 100_000,
+    expectedSellerUtxo: { txid: defaultCatUtxo().txid, vout: 0 },
+  };
+  const askIntent: Cat21CreateAskIntent = {
+    catId: VALID_CAT_ID,
+    expectedCatIds: [VALID_CAT_ID],
+    expectedInscriptionIds: [],
+    priceSats: 50_000,
+    paymentAddress: ACCOUNT_PAYMENT_ADDR,
+  };
+  const actions: { action: DeclaredCat21Intent; paid: number | null; facts: unknown }[] = [
+    { action: { kind: 'mint', intent: makeIntent() }, paid: 1_200, facts: { spendSats: 1_200 } },
+    { action: { kind: 'mint', intent: makeIntent() }, paid: null, facts: {} },
+    {
+      action: { kind: 'transfer', intent: makeTransferIntent() },
+      paid: 700,
+      facts: { spendSats: 1_246 },
+    },
+    {
+      action: { kind: 'transfer', intent: makeTransferIntent() },
+      paid: null,
+      facts: { spendSats: 546 },
+    },
+    {
+      action: { kind: 'place_bid', intent: makeBuyIntent() },
+      paid: 22_000,
+      facts: {
+        spendSats: 22_000,
+        counterpartyAddresses: [p2wpkhMainnet.address, ACCOUNT_ORDINALS_ADDR],
+      },
+    },
+    { action: { kind: 'create_ask', intent: askIntent }, paid: null, facts: {} },
+    {
+      action: { kind: 'accept_bid', intent: acceptIntent },
+      paid: null,
+      facts: { counterpartyAddresses: [BID_BUYER] },
+    },
+  ];
+
+  it.each(actions)('$action.kind paying $paid: the caps see $facts', ({ action, paid, facts }) => {
+    const deps = makeDeps();
+    expect(new Cat21RpcService(deps).limitDenial(action, 'popup', paid)).toBeNull();
+    expect(deps.evaluateAgentPolicy.mock.calls).toEqual([[action.intent, facts]]);
+  });
+
+  it.each(actions)('$action.kind paying $paid: hands on the refusal', ({ action, paid }) => {
+    const deps = makeDeps({
+      evaluateAgentPolicy: vi.fn(() => ({
+        allowed: false as const,
+        reason: 'spend-above-action-cap',
+        detail: '2 > 1',
+      })),
+    });
+    expect(new Cat21RpcService(deps).limitDenial(action, 'popup', paid)).toEqual({
+      reason: 'policy-denied',
+      detail: 'spend-above-action-cap: 2 > 1',
+    });
+    expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+    expect(deps.spendableUtxos).not.toHaveBeenCalled();
+  });
+
+  it.each(actions.map(({ action }) => action).filter((_, i) => i !== 1 && i !== 3))(
+    '$kind: names an action the settings do not allow',
+    action => {
+      const deps = makeDeps({
+        getAccountContext: vi.fn(() => ({ ...defaultAccountCtx(), allowedOperations: [] })),
+      });
+      const other = action.kind === 'mint' ? ('transfer' as const) : ('mint' as const);
+      deps.getAccountContext.mockReturnValue({
+        ...defaultAccountCtx(),
+        allowedOperations: [other],
+      });
+      expect(new Cat21RpcService(deps).limitDenial(action, 'popup', null)?.detail).toContain(
+        'operation-kind-not-allowed'
+      );
+    }
+  );
+
+  it('says nothing of a cat it cannot resolve or a bid it would refuse: the click names those', () => {
+    const noCat = new Cat21RpcService(
+      makeDeps({
+        resolveCatUtxo: vi.fn(() => {
+          throw new Error('cat-data-not-loaded');
+        }),
+      })
+    );
+    expect(
+      noCat.limitDenial({ kind: 'transfer', intent: makeTransferIntent() }, 'popup', null)
+    ).toBeNull();
+    expect(
+      noCat.limitDenial({ kind: 'place_bid', intent: makeBuyIntent() }, 'popup', null)
+    ).toBeNull();
+    const badBid = new Cat21RpcService(
+      makeDeps({
+        validateBidPsbt: vi.fn(
+          (): Cat21BidValidation => ({ ok: false, reason: 'wrong-price', detail: '1' })
+        ),
+      })
+    );
+    expect(
+      badBid.limitDenial({ kind: 'accept_bid', intent: acceptIntent }, 'popup', null)
+    ).toBeNull();
   });
 });
 

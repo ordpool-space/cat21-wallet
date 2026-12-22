@@ -639,9 +639,11 @@ export class Cat21RpcService {
       return denied('intent-invariant-violated', `cat-utxo-resolve-failed: ${errorDetail(err)}`);
     }
 
-    const opened = this.openPipeline({ kind: 'transfer', intent }, transport, {
-      spendSats: catUtxo.value,
-    });
+    const opened = this.openPipeline(
+      { kind: 'transfer', intent },
+      transport,
+      transferFacts(catUtxo)
+    );
     if ('result' in opened) return opened.result;
     const { mode, accountCtx } = opened;
     const consentDenial = consentsNotAllowed(assetConsents, mode);
@@ -928,9 +930,7 @@ export class Cat21RpcService {
       return mapCoreError(err);
     }
 
-    const opened = this.resolvePipelineMode(gated, intent, transport, {
-      counterpartyAddresses: validation.buyerAddresses,
-    });
+    const opened = this.resolvePipelineMode(gated, intent, transport, acceptFacts(validation));
     if ('result' in opened) return opened.result;
     const { mode } = opened;
     const consentDenial = consentsNotAllowed(assetConsents, mode);
@@ -1005,13 +1005,12 @@ export class Cat21RpcService {
       return denied('intent-invariant-violated', `cat-utxo-resolve-failed: ${errorDetail(err)}`);
     }
 
-    const opened = this.resolvePipelineMode(gated, intent, transport, {
-      counterpartyAddresses: createBidCounterparties({
-        sellerPaymentAddress: intent.sellerPaymentAddress,
-        targetCatScriptPubKey: sellerCatUtxo.scriptPubKey,
-        network: walletNetworkToSdkNetwork(gated.accountCtx.network),
-      }),
-    });
+    const opened = this.resolvePipelineMode(
+      gated,
+      intent,
+      transport,
+      bidFacts(intent, sellerCatUtxo, gated.accountCtx)
+    );
     if ('result' in opened) return opened.result;
     const { mode, accountCtx } = opened;
 
@@ -1164,9 +1163,20 @@ export class Cat21RpcService {
    * both). Reads only: no policy, no signing.
    */
   acceptBidProceeds(intent: Cat21AcceptBidIntent): AcceptBidProceeds | null {
+    const validation = this.validatedBid(intent);
+    return validation?.ok
+      ? {
+          pricePaidSats: validation.pricePaidSats,
+          sellerInputValueSats: validation.sellerInputValueSats,
+        }
+      : null;
+  }
+
+  /** The bid as `acceptBid` validates it, or null when the gate refuses the intent. */
+  private validatedBid(intent: Cat21AcceptBidIntent) {
     const gated = this.gatePipeline({ kind: 'accept_bid', intent });
     if ('result' in gated) return null;
-    const validation = validateAcceptBid(
+    return validateAcceptBid(
       {
         intent,
         psbtBytes: gated.resources.bidPsbtBytes,
@@ -1175,12 +1185,6 @@ export class Cat21RpcService {
       },
       this.deps.validateBidPsbt
     );
-    return validation.ok
-      ? {
-          pricePaidSats: validation.pricePaidSats,
-          sellerInputValueSats: validation.sellerInputValueSats,
-        }
-      : null;
   }
 
   /**
@@ -1272,6 +1276,73 @@ export class Cat21RpcService {
         inscriptionIds: gated.resources.expectedInscriptionIds,
       },
     };
+  }
+
+  /**
+   * The refusal the person's own limits give this action, read before the
+   * click: the same gate, the same resolved facts and the same policy check
+   * as the action itself, or null when nothing refuses. `paidSats` is what
+   * leaves the funding coin in the dialog's preview (price, postage, tip and
+   * network fee), or null while it is unknown or when the action funds
+   * nothing; the signer books that whole amount against the limits, so an
+   * action over a limit only with its fee is refused here too. A cat that
+   * cannot be resolved and a bid `acceptBid` would refuse give null: the
+   * dialog and the click name those. Reads only: no signing.
+   */
+  limitDenial(
+    operation: WalletCat21Operation,
+    transport: Cat21Transport,
+    paidSats: number | null
+  ): { reason: string; detail?: string } | null {
+    const gated = this.gatePipeline(operation);
+    if ('result' in gated) return denialOf(gated);
+    const resolved = this.limitFacts(operation, gated.accountCtx, paidSats);
+    if (resolved == null) return null;
+    return denialOf(this.resolvePipelineMode(gated, operation.intent, transport, resolved));
+  }
+
+  /** What the policy check needs beside the intent, or null when it cannot be resolved. */
+  private limitFacts(
+    operation: WalletCat21Operation,
+    accountCtx: Cat21AccountContext,
+    paidSats: number | null
+  ): Cat21ResolvedActionFacts | null {
+    switch (operation.kind) {
+      case 'mint':
+        return paidSats == null ? {} : { spendSats: paidSats };
+      case 'create_ask':
+        return {};
+      case 'transfer': {
+        const cat = this.catCoinOrNull(operation);
+        if (cat == null) return null;
+        return { spendSats: transferFacts(cat).spendSats + (paidSats ?? 0) };
+      }
+      case 'place_bid': {
+        const cat = this.catCoinOrNull(operation);
+        if (cat == null) return null;
+        const facts = bidFacts(operation.intent, cat, accountCtx);
+        return paidSats == null ? facts : { ...facts, spendSats: paidSats };
+      }
+      case 'accept_bid': {
+        const validation = this.validatedBid(operation.intent);
+        return validation?.ok ? acceptFacts(validation) : null;
+      }
+      default: {
+        const exhaustive: never = operation;
+        return exhaustive;
+      }
+    }
+  }
+
+  /** The cat's coin under the cat id the gate accepted, or null when it cannot be resolved. */
+  private catCoinOrNull(operation: Cat21OperationOfKind<'transfer' | 'place_bid'>) {
+    const gated = this.gatePipeline(operation);
+    if ('result' in gated) return null;
+    try {
+      return this.deps.resolveCatUtxo(gated.resources.catId);
+    } catch {
+      return null;
+    }
   }
 
   /** The SDK gate alone, for a kind that resolves facts before the policy. */
@@ -1367,6 +1438,38 @@ export class Cat21RpcService {
 
     return { ok: true, value: { kind: 'broadcast', txid: result.txid, channel: result.channel } };
   }
+}
+
+/** A transfer spends the whole cat coin: all of it moves to the recipient. */
+function transferFacts(cat: { value: number }) {
+  return { spendSats: cat.value };
+}
+
+/** A bid trades with the seller's payment address and the address the cat sits at. */
+function bidFacts(
+  intent: Cat21PlaceBidIntent,
+  cat: Pick<TransferUtxo, 'scriptPubKey'>,
+  accountCtx: Cat21AccountContext
+) {
+  return {
+    counterpartyAddresses: createBidCounterparties({
+      sellerPaymentAddress: intent.sellerPaymentAddress,
+      targetCatScriptPubKey: cat.scriptPubKey,
+      network: walletNetworkToSdkNetwork(accountCtx.network),
+    }),
+  };
+}
+
+/** An accept trades with the buyers the validated bid names. */
+function acceptFacts(bid: { buyerAddresses: string[] }) {
+  return { counterpartyAddresses: bid.buyerAddresses };
+}
+
+/** The refusal a pipeline step answered with, or null when it went through. */
+function denialOf(step: { result: Cat21RpcResult } | object) {
+  if (!('result' in step) || step.result.ok) return null;
+  const { reason, detail } = step.result.value;
+  return { reason, detail };
 }
 
 /**

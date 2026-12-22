@@ -13,13 +13,13 @@ import { test } from '../../fixtures/fixtures';
  *      546-sat postage,
  *   2. the manual mint form builds the intent and hands it to the
  *      Cat21ConfirmRoute,
- *   3. clicking approve runs the real Cat21RpcService pipeline
+ *   3. the dialog runs the real Cat21RpcService check before any click
  *      (validateCat21Operation -> resolveSigningMode -> the cap gate),
- *   4. the cap fires (spend 546 > cap) BEFORE any build/sign/broadcast,
- *      and the running extension surfaces the humanised cap message.
+ *   4. the cap fires (spend 546 > cap): the running extension shows the
+ *      humanised cap message and holds the button.
  *
  * "A cap is a cap": manual mode is not a cap-free path. No chain is
- * needed because the rejection happens before the PSBT is built.
+ * needed because the check needs no PSBT.
  */
 
 // A valid mainnet P2TR distinct from the test account's own address, so the
@@ -59,20 +59,16 @@ test.describe('CAT-21 caps bind the real manual (Path 2) pipeline', () => {
     await page.locator('[name="feeRate"]').fill('5');
     await page.getByTestId('cat21-mint-form-submit').click();
 
-    // 3. Approve on the confirmation dialog -> the real pipeline runs.
-    await page.getByTestId('cat21-confirmation-approve').click();
-
-    // 4. The cap fires in the running extension: 546 > 200. The denial is
-    //    surfaced as a humanised sentence (§7.6: no raw code reaches the
-    //    user), and nothing was signed or broadcast (the reject happens
-    //    before the builder runs).
-    // The pipeline runs behind live network calls; the cap denial is
-    // deterministic but network-bound in arrival, so wait for the state with a
-    // network-sized bound rather than the 5s expect default.
+    // 3. The cap fires in the running extension without a click: 546 > 200.
+    //    The denial is surfaced as a humanised sentence (§7.6: no raw code
+    //    reaches the user).
     const error = page.getByTestId('cat21-confirmation-error');
     await expect(error).toBeVisible({ timeout: 20_000 });
     await expect(error).toContainText('per-action spending limit');
     await expect(error).not.toContainText('spend-above-action-cap');
+
+    // 4. The button is held, so nothing can be signed.
+    await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
   });
 
   test('control: the SAME mint with a cap ABOVE the spend is NOT cap-rejected (passes the gate)', async ({

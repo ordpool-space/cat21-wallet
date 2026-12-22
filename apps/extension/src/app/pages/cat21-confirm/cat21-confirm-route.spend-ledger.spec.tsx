@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { isBefore } from '@tests/unit/document-order';
 import BigNumber from 'bignumber.js';
-import type { UtxoClassification } from 'ordpool-sdk/core';
+import { type UtxoClassification, cat21OrdKeyOfCat, parseCatId } from 'ordpool-sdk/core';
 import { type Mock, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { OwnedUtxo } from '@leather.io/models';
@@ -37,6 +37,9 @@ const PAYMENT = 'bc1q530dz4h80kwlzywlhx2qn0k6vdtftd93c499yq';
 const ORDINALS = 'bc1putuzj9lyfcm8fef9jpy85nmh33cxuq9u6wyuk536t9kemdk37yjqmkc0pg';
 const RECIPIENT = 'bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0';
 const REQUEST_ID = 'spend-ledger-wait';
+const CAT_ID = parseCatId('01'.repeat(32));
+/** The sats the cat's coin holds. */
+const CAT_SATS = 3_000;
 
 interface LedgerPort {
   /** The port name the page connected with. */
@@ -66,6 +69,8 @@ interface RouteMocks {
   coins: OwnedUtxo[];
   /** The mode of the stashed request. */
   mode: 'autonomous' | 'manual';
+  /** The stashed request's fields beside its mode. */
+  intent: Record<string, unknown>;
 }
 
 const mocks = vi.hoisted(
@@ -79,6 +84,7 @@ const mocks = vi.hoisted(
     previewRead: () => Promise.resolve(),
     coins: [],
     mode: 'autonomous',
+    intent: {},
     scan: vi.fn(),
   })
 );
@@ -95,16 +101,26 @@ function coinSet() {
   };
 }
 
-vi.mock('react-redux', async importOriginal => ({
-  ...(await importOriginal<object>()),
-  useStore: () => ({ getState: () => ({ agentPolicy: { policies: mocks.policy } }) }),
-}));
+// Each hook hands out one object for the page's life, so the deps are built
+// once and nothing but the data makes the route compute again.
+vi.mock('react-redux', async importOriginal => {
+  const store = { getState: () => ({ agentPolicy: { policies: mocks.policy } }) };
+  return { ...(await importOriginal<object>()), useStore: () => store };
+});
 vi.mock('@app/store/accounts/account', () => ({ useCurrentAccountId: () => ACCOUNT }));
-vi.mock('@app/store/accounts/blockchain/bitcoin/bitcoin.hooks', () => ({
-  useSignBitcoinTx: () => mocks.sign,
-  useAddTapInternalKeysIfMissing: () => (psbt: unknown) => psbt,
-  useGetAssumedZeroIndexSigningConfig: () => () => undefined,
-}));
+vi.mock('@app/store/accounts/blockchain/bitcoin/bitcoin.hooks', () => {
+  function addKeys(psbt: unknown) {
+    return psbt;
+  }
+  function signingConfig() {
+    return undefined;
+  }
+  return {
+    useSignBitcoinTx: () => mocks.sign,
+    useAddTapInternalKeysIfMissing: () => addKeys,
+    useGetAssumedZeroIndexSigningConfig: () => signingConfig,
+  };
+});
 vi.mock('@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks', () => ({
   useCurrentAccountNativeSegwitIndexZeroPayerNullable: () => ({
     publicKey: new Uint8Array(33).fill(2),
@@ -126,7 +142,10 @@ vi.mock('@app/store/networks/networks.hooks', () => ({
 vi.mock('@app/store/in-memory-key/in-memory-key.selectors', () => ({
   useHasActiveInMemoryWalletSecretKey: () => true,
 }));
-vi.mock('@app/query/bitcoin/clients/bitcoin-client', () => ({ useBitcoinClient: () => ({}) }));
+vi.mock('@app/query/bitcoin/clients/bitcoin-client', () => {
+  const client = {};
+  return { useBitcoinClient: () => client };
+});
 vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
   useCurrentNativeSegwitUtxos: () => ({
     isLoading: false,
@@ -150,10 +169,46 @@ vi.mock('@app/features/plain-send-coins/classify-coin', () => ({
   classifyOutpointAt: (outpoint: string) => mocks.scan(outpoint),
 }));
 vi.mock('@leather.io/features', () => ({ getBitcoinExplorerLink: () => null }));
-// The services' container is not built in this page; the mint reads no cat.
+// What sits on the cat's coin: the cat alone. The coin scan is `classifyOutpointAt` above.
+vi.mock('@background/cat21/cat21-deps-io', async importOriginal => {
+  const original = await importOriginal<typeof import('@background/cat21/cat21-deps-io')>();
+  return {
+    ...original,
+    ordContentPorts: (network: Parameters<typeof original.ordContentPorts>[0]) => ({
+      ...original.ordContentPorts(network),
+      catUtxoContent: {
+        inspectCatUtxo: (outpoint: string) =>
+          Promise.resolve({
+            indexed: true,
+            assets: [
+              { kind: 'cat', catId: CAT_ID, number: 7, satpoint: `${outpoint}:0`, sat: 5_000 },
+            ],
+            runeNames: [],
+            runeBalances: null,
+          }),
+      },
+    }),
+  };
+});
+// The services' container is not built in this page; the cat is cat21-ord's answer.
 vi.mock('@leather.io/services', async importOriginal => ({
   ...(await importOriginal<object>()),
-  getCat21OrdApiClient: () => ({}),
+  getCat21OrdApiClient: () => ({
+    fetchCat21: () =>
+      Promise.resolve({
+        id: cat21OrdKeyOfCat(CAT_ID),
+        number: 7,
+        satpoint: `${CAT_ID}:0:0`,
+        address: ORDINALS,
+        content_type: null,
+        height: 1,
+        fee: 1,
+        weight: 1,
+        value: CAT_SATS,
+        block_hash: null,
+        timestamp: 0,
+      }),
+  }),
   getOrdpoolFeeRatesClient: () => ({
     fetchBitcoinFeeRates: () => Promise.resolve({ standard: { rate: 1 } }),
   }),
@@ -184,6 +239,7 @@ beforeEach(() => {
   mocks.previewRead = () => Promise.resolve();
   mocks.coins = [];
   mocks.mode = 'autonomous';
+  mocks.intent = { recipient: RECIPIENT, feeRate: 5 };
   mocks.scan.mockReset().mockResolvedValue('clean');
   mocks.sign.mockReset();
   mocks.sendMessage.mockClear();
@@ -194,7 +250,7 @@ beforeEach(() => {
           const all: Record<string, unknown> = {
             encryptionKey: 'session-key',
             [`cat21-request-${REQUEST_ID}`]: {
-              intent: { recipient: RECIPIENT, feeRate: 5, mode: mocks.mode },
+              intent: { ...mocks.intent, mode: mocks.mode },
               transport: 'mcp-nmh',
               stashedAt: Date.now(),
             },
@@ -257,12 +313,15 @@ function policy(over: Record<string, unknown> = {}) {
   };
 }
 
-function renderRoute(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+function renderRoute(
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  route: string = RouteUrls.Cat21MintConfirm
+) {
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[`${RouteUrls.Cat21MintConfirm}?cat21RequestId=${REQUEST_ID}`]}>
+      <MemoryRouter initialEntries={[`${route}?cat21RequestId=${REQUEST_ID}`]}>
         <Routes>
-          <Route path={RouteUrls.Cat21MintConfirm} element={<Cat21ConfirmDialogRoute />} />
+          <Route path={route} element={<Cat21ConfirmDialogRoute />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>
@@ -565,5 +624,218 @@ describe('sats at other addresses of the account', () => {
   it('says nothing when every coin is at the payment address', async () => {
     await openDialog([coin('a1', 40_000, PAYMENT)]);
     expect(document.querySelector('[data-testid="cat21-other-address-funds"]')).toBeNull();
+  });
+});
+
+describe('Approve is held with its reason, before any click', () => {
+  const OVER_ACTION_LIMIT =
+    'This is over your per-action spending limit. Raise it in settings, then start again.';
+  const OVER_DAILY_LIMIT =
+    'This is over your daily spending limit. Raise it in settings and start again, or try tomorrow.';
+  const CAT_ACTION = { catId: CAT_ID, feeRate: 5 };
+  const BID = {
+    ...CAT_ACTION,
+    expectedCatIds: [CAT_ID],
+    expectedInscriptionIds: [],
+    catNumber: 7,
+    bidSats: 21_000,
+    sellerPaymentAddress: RECIPIENT,
+  };
+
+  function coin(value: number): OwnedUtxo {
+    return { txid: 'a1'.repeat(32), vout: 0, value, address: PAYMENT, path: '', keyOrigin: '' };
+  }
+
+  function shown(testId: string) {
+    return document.querySelector(`[data-testid="${testId}"]`);
+  }
+
+  function approve() {
+    const button = shown('cat21-confirmation-approve');
+    if (!button) throw new Error('no Approve button');
+    return button;
+  }
+
+  /** Opens the dialog for a request a person decides, with the day's spend read. */
+  async function openAction(sats = 0, route?: string) {
+    mocks.mode = 'manual';
+    renderRoute(undefined, route);
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats });
+    await everythingButTheLedgerIn();
+  }
+
+  beforeEach(() => {
+    mocks.policy = {};
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+
+  const FUNDED_ACTIONS = [
+    {
+      action: 'mint',
+      route: RouteUrls.Cat21MintConfirm,
+      intent: { recipient: RECIPIENT, feeRate: 5 },
+    },
+    {
+      action: 'transfer',
+      route: RouteUrls.Cat21TransferConfirm,
+      intent: { ...CAT_ACTION, recipient: RECIPIENT },
+    },
+    { action: 'bid', route: RouteUrls.Cat21BuyConfirm, intent: BID },
+  ];
+
+  it.each(FUNDED_ACTIONS)(
+    'a running scan holds the button of a $action and says so',
+    async ({ route, intent }) => {
+      mocks.intent = intent;
+      mocks.coins = [coin(90_000)];
+      mocks.scan.mockReturnValue(new Promise(() => undefined));
+      await openAction(0, route);
+      await waitFor(() => expect(mocks.scan).toHaveBeenCalled());
+      expect(shown('cat21-funding-notice-checking')?.textContent).toBe(
+        'Checking that this action won’t spend a coin carrying an asset…'
+      );
+      expect(approve().hasAttribute('disabled')).toBe(true);
+    }
+  );
+
+  it.each(FUNDED_ACTIONS)(
+    'a clean coin within the limits enables the button of a $action',
+    async ({ route, intent }) => {
+      policy({ dailyCapSats: 100_000 });
+      mocks.intent = intent;
+      mocks.coins = [coin(90_000)];
+      await openAction(0, route);
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+      expect(shown('cat21-confirmation-error')).toBeNull();
+    }
+  );
+
+  it.each(FUNDED_ACTIONS)(
+    'a $action over the limit per action says so without a click',
+    async ({ route, intent }) => {
+      policy({ maxSpendPerActionSats: 200, dailyCapSats: 100_000 });
+      mocks.intent = intent;
+      mocks.coins = [coin(90_000)];
+      await openAction(0, route);
+      await waitFor(() =>
+        expect(shown('cat21-confirmation-error')?.textContent).toBe(OVER_ACTION_LIMIT)
+      );
+    }
+  );
+
+  it.each(FUNDED_ACTIONS)(
+    'a $action over the limit per action holds the button',
+    async ({ route, intent }) => {
+      policy({ maxSpendPerActionSats: 200, dailyCapSats: 100_000 });
+      mocks.intent = intent;
+      mocks.coins = [coin(90_000)];
+      await openAction(0, route);
+      await waitFor(() => expect(shown('cat21-cost-line')).not.toBeNull());
+      expect(approve().hasAttribute('disabled')).toBe(true);
+    }
+  );
+
+  // The postage, the cat's coin or the price alone fits; the network fee beside it does not.
+  it.each([
+    { ...FUNDED_ACTIONS[0], cap: 547 },
+    { ...FUNDED_ACTIONS[1], cap: CAT_SATS + 1 },
+    { ...FUNDED_ACTIONS[2], cap: 21_000 + CAT_SATS + 1 },
+  ])(
+    'a $action over the limit only with its network fee is told too',
+    async ({ route, intent, cap }) => {
+      policy({ maxSpendPerActionSats: cap, dailyCapSats: 100_000 });
+      mocks.intent = intent;
+      mocks.coins = [coin(90_000)];
+      await openAction(0, route);
+      await waitFor(() =>
+        expect(shown('cat21-confirmation-error')?.textContent).toBe(OVER_ACTION_LIMIT)
+      );
+      expect(approve().hasAttribute('disabled')).toBe(true);
+    }
+  );
+
+  it('an ask below the price floor is told and held without a click', async () => {
+    policy({ allowedCounterparties: [] });
+    mocks.intent = {
+      catId: CAT_ID,
+      expectedCatIds: [CAT_ID],
+      expectedInscriptionIds: [],
+      priceSats: 999,
+      paymentAddress: PAYMENT,
+    };
+    await openAction(0, RouteUrls.Cat21CreateAskConfirm);
+    await waitFor(() =>
+      expect(shown('cat21-confirmation-error')?.textContent).toBe(
+        'This price is below your floor. Raise the price, then start again.'
+      )
+    );
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
+  it('an address off the allowed list is named in full on hover without a click', async () => {
+    policy({ dailyCapSats: 100_000, allowedCounterparties: [PAYMENT] });
+    mocks.coins = [coin(90_000)];
+    await openAction();
+    await waitFor(() =>
+      expect(shown('cat21-confirmation-error')?.getAttribute('title')).toBe(RECIPIENT)
+    );
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
+  it('counts what was spent today towards the daily limit', async () => {
+    policy();
+    mocks.coins = [coin(90_000)];
+    await openAction(900);
+    await waitFor(() =>
+      expect(shown('cat21-confirmation-error')?.textContent).toBe(OVER_DAILY_LIMIT)
+    );
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
+  it('names a limit only once today’s spend is read, whatever else is in', async () => {
+    policy();
+    mocks.mode = 'manual';
+    renderRoute();
+    await ledgerAsked();
+    await waitFor(() => expect(shown('cat21-funding-notice-insufficient')).not.toBeNull());
+    expect(shown('cat21-confirmation-error')).toBeNull();
+    await answerLedger({ ok: true, sats: 900 });
+    await waitFor(() =>
+      expect(shown('cat21-confirmation-error')?.textContent).toBe(OVER_DAILY_LIMIT)
+    );
+  });
+
+  it('over a limit with an empty wallet, the limit is the one reason shown', async () => {
+    policy({ maxSpendPerActionSats: 200 });
+    await openAction();
+    await waitFor(() => expect(shown('cat21-funding-notice-checking')).toBeNull());
+    expect(shown('cat21-confirmation-error')?.textContent).toBe(OVER_ACTION_LIMIT);
+    expect(shown('cat21-funding-notice-insufficient')).toBeNull();
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
+  it('keeps the answer to a click when the limit is used up meanwhile', async () => {
+    policy({ dailyCapSats: 10_000 });
+    mocks.coins = [coin(90_000)];
+    mocks.mode = 'manual';
+    const client = renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+    fireEvent.click(approve());
+    await waitFor(() => expect(mocks.ledger?.request).toMatchObject({ kind: 'book-manual' }));
+    await answerLedger({ ok: false, reason: 'booking-unclear' });
+    const answer = 'The daily limit could not be checked, so nothing was signed.';
+    await waitFor(() => expect(shown('cat21-confirmation-error')?.textContent).toContain(answer));
+    void client.invalidateQueries({ queryKey: ['cat21-spent-today', ACCOUNT_KEY] });
+    await waitFor(() => expect(mocks.ledger?.request).toMatchObject({ kind: 'spent-today' }));
+    await answerLedger({ ok: true, sats: 10_000 });
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(true));
+    expect(shown('cat21-confirmation-error')?.textContent).toContain(answer);
   });
 });

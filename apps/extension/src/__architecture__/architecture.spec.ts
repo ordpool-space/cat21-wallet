@@ -2003,9 +2003,11 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // The CTA gate is `isApproveBlocked(model)`, which holds the button while
     // loading (checking) and on any blocked status, not only insufficient.
     expect(src).toMatch(/approveDisabled\s*=\s*isApproveBlocked\(fundingModel\)/);
-    // The notice shown beside a click's error is one problem box; the gate
+    // The notice shown beside a limit's sentence is one problem box; the gate
     // above still reads the full model.
-    expect(src).toMatch(/const shownNotice = noticeBesideError\(fundingModel, error != null\)/);
+    expect(src).toMatch(
+      /const shownNotice = noticeBesideLimit\(fundingModel, limit != null \|\| policyRefused\)/
+    );
     // The dialog funds from a coin set read fresh on open, and the preview
     // re-runs whenever that set changes.
     // The cost line comes from the same preview as the notice, its fiat from
@@ -2040,7 +2042,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // that leaves open whether the transaction went out, and so does a cat
     // UTXO still being read or refused.
     expect(src).toMatch(
-      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\|\s*tipHeld \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*consentRequestOpen;/
+      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\|\s*tipHeld \|\|\s*limit != null \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*consentRequestOpen;/
     );
     expect(src).toMatch(
       /const consentRequestOpen =\s*consentHoldsApprove\(catUnit, consentOutlook, assetConsents\) \|\| landingRequestOpen;/
@@ -2300,12 +2302,14 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(src).toMatch(
       /service\.mint\(\s*action\.intent,\s*transport,\s*previewCoin,\s*mintLandingConsents\(mintLanding, assetConsents\)\s*\)/
     );
-    // A mint's landing holds Approve while a request is open, and its sentence is
-    // then the only refusal shown.
+    // A mint's landing holds Approve while a request is open, and its sentence
+    // then stands for a click's refusal; a limit shows beside it.
     expect(src).toContain(
       'const landingRequestOpen = mintLandingHoldsApprove(mintLanding, assetConsents);'
     );
-    expect(src).toContain('submitError={landingRequestOpen ? null : error}');
+    expect(src).toContain('const clickError = landingRequestOpen ? null : error;');
+    // A click's answer (the transaction may have gone out) before a limit.
+    expect(src).toContain('submitError={clickError ?? shownLimit?.sentence ?? null}');
     expect(src).toMatch(/!landingRequestOpen &&\s*tipHoldsApprove\(intent, costLineModel\) &&/);
   });
 });

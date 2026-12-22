@@ -21,7 +21,7 @@ import {
   fundingPickerRuneNames,
   fundingPreviewCoin,
   isApproveBlocked,
-  noticeBesideError,
+  noticeBesideLimit,
   truncateMiddle,
   txidOfInscriptionId,
   walletCoinLink,
@@ -41,7 +41,7 @@ import {
  *   - `error`    → `blocked`, CTA HELD. Fail closed on a scan/simulate failure.
  *   - `asset-notice` → NAME each asset (not count it), CTA live (the human
  *     decides on a separate-payment-address wallet).
- *   - `insufficient` / `expert-required` → `blocked`, CTA HELD.
+ *   - `insufficient` / `expert-required` → the reason, CTA HELD.
  */
 
 const empty: UtxoAssetDetail = {
@@ -993,7 +993,7 @@ describe('walletCoinLink', () => {
   });
 });
 
-describe('noticeBesideError', () => {
+describe('noticeBesideLimit', () => {
   const insufficient = describeFundingNotice({
     status: 'insufficient',
     assets: null,
@@ -1004,14 +1004,14 @@ describe('noticeBesideError', () => {
   });
   const assets = describeFundingNotice(assetNotice({ inscriptionIds: [INSCRIPTION_ID] }));
 
-  it('shows every notice while no click has failed', () => {
-    expect(noticeBesideError(insufficient, false)).toBe(insufficient);
-    expect(noticeBesideError(assets, false)).toBe(assets);
+  it('shows every notice while no limit refuses the action', () => {
+    expect(noticeBesideLimit(insufficient, false)).toBe(insufficient);
+    expect(noticeBesideLimit(assets, false)).toBe(assets);
   });
 
-  it('drops the "can\'t fund" notice beside a click\'s error', () => {
+  it('drops the "can\'t fund" notice beside a refusal by the person\'s limits', () => {
     expect(insufficient.kind).toBe('insufficient');
-    expect(noticeBesideError(insufficient, true)).toEqual({ kind: 'none' });
+    expect(noticeBesideLimit(insufficient, true)).toEqual({ kind: 'none' });
   });
 
   it('keeps every notice that says why Approve is held, or what a click spends', () => {
@@ -1032,7 +1032,7 @@ describe('noticeBesideError', () => {
       'assets',
     ]);
     for (const model of [unavailable, checking, blocked, assets]) {
-      expect(noticeBesideError(model, true)).toBe(model);
+      expect(noticeBesideLimit(model, true)).toBe(model);
     }
   });
 });

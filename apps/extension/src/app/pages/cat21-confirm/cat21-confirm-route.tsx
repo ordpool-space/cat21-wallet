@@ -35,6 +35,7 @@ import {
 import {
   type ConsentRefusal,
   clickRefusalView,
+  humanizeCat21Error,
   outcomeHoldsApprove,
   refusalHoldsApprove,
   refusedAllowlistAddress,
@@ -53,7 +54,7 @@ import {
   fundingPickerRuneNames,
   fundingPreviewCoin,
   isApproveBlocked,
-  noticeBesideError,
+  noticeBesideLimit,
   outpointOf,
   walletCoinLink,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
@@ -289,6 +290,23 @@ function Cat21ConfirmRoute() {
     paymentAddress: deps.getAccountContext().paymentAddress,
     enabled: fundingState.status === 'insufficient' || fundingState.status === 'expert-required',
   });
+  // What the person pays and the size, from the same preview, in sats and in
+  // the wallet's BTC price (no price: sats only).
+  const costLineModel = describeCostLine(intent, fundingState);
+  // The person's own limits, checked for every action before the click by the
+  // service's own check, once today's booked spend is in. The click runs the
+  // check again, and the signer books against it.
+  const paidSats = costLineModel?.youPaySats ?? null;
+  const spentTodaySats = spentToday.data;
+  const limit = useMemo(() => {
+    if (declared == null || spentTodaySats === undefined) return null;
+    const denial = new Cat21RpcService(deps).limitDenial(declared, transport, paidSats);
+    if (denial == null || !refusalHoldsApprove(denial.reason, denial.detail)) return null;
+    return {
+      sentence: humanizeCat21Error(denial.reason, denial.detail),
+      address: refusedAllowlistAddress(denial.detail),
+    };
+  }, [declared, deps, transport, paidSats, spentTodaySats]);
   // What sits on the cat UTXO a transfer, ask, buy or accept moves, under
   // the rule its execute applies (a bid against the names it carries): every
   // item is named, and a coin the SDK refuses holds Approve with the SDK's
@@ -337,7 +355,7 @@ function Cat21ConfirmRoute() {
   // own, a box per request for what leaves it; the same confirmations state.
   const mintLanding = mintLandingOf(fundingState);
   // While one of its requests is open, the landing's sentence above the boxes
-  // is the only refusal the dialog shows.
+  // stands for a click's refusal; a limit the action is over still shows.
   const landingRequestOpen = mintLandingHoldsApprove(mintLanding, assetConsents);
   // Rune etching links for the coin cards, resolved for every rune on a listed coin.
   const pickerRuneTxids = useRuneEtchingTxids(
@@ -488,8 +506,7 @@ function Cat21ConfirmRoute() {
       }
       const { reason, detail } = result.value;
       // The user reads an actionable, second-person sentence, never the raw
-      // `reason: detail` code (§7.4 / §7.6). "Add funds..." reads as a step,
-      // not a crash, so the Approve button stays live for a retry. A funding
+      // `reason: detail` code (§7.4 / §7.6). A funding
       // block's copy follows its structured cause, not the SDK's wording; a
       // refusal that asks for a confirmation shows the SDK's own sentence.
       const refusal = clickRefusalView(result.value);
@@ -706,10 +723,15 @@ function Cat21ConfirmRoute() {
   // buy have a preview; create-ask and accept-bid spend no funding coin and
   // are `not-applicable` (no notice, CTA ungated).
   const fundingModel = describeFundingNotice(fundingState);
-  // The notice shown: one problem box per decision, so a click's error
-  // replaces the "can't fund" notice beside it (`noticeBesideError`). The CTA
+  // The notice shown: one problem box per decision, so a limit's sentence
+  // replaces the "can't fund" notice beside it (`noticeBesideLimit`). The CTA
   // gate below still reads the full model.
-  const shownNotice = noticeBesideError(fundingModel, error != null);
+  const shownNotice = noticeBesideLimit(fundingModel, limit != null || policyRefused);
+  // The answer to a click stands before a limit read in the meantime: it may
+  // say that the transaction went out. While the action runs, what it books is
+  // no reason to show.
+  const clickError = landingRequestOpen ? null : error;
+  const shownLimit = isSubmitting ? null : limit;
   const accountContext = deps.getAccountContext();
   const fundingViewContext: FundingViewContext = {
     feeRate: 'feeRate' in intent ? intent.feeRate : null,
@@ -724,9 +746,6 @@ function Cat21ConfirmRoute() {
     ),
   };
   const pickerModel = describeFundingPicker(fundingState, fundingViewContext);
-  // What the person pays and the size, from the same preview, in sats and in
-  // the wallet's BTC price (no price: sats only).
-  const costLineModel = describeCostLine(intent, fundingState);
   // An ask or an accept pays the person; their line says what they
   // receive. An ask's seller input is the cat's coin, the value
   // `resolveCatUtxo` builds the ask on (the same cached /cat/<id>).
@@ -885,6 +904,7 @@ function Cat21ConfirmRoute() {
   const approveDisabled =
     isApproveBlocked(fundingModel) ||
     tipHeld ||
+    limit != null ||
     policyRefused ||
     outcomeUnknown ||
     catUnitHoldsApprove(catUnit) ||
@@ -904,8 +924,8 @@ function Cat21ConfirmRoute() {
       fundingNotice={fundingNotice}
       approveDisabled={approveDisabled}
       isSubmitting={isSubmitting}
-      submitError={landingRequestOpen ? null : error}
-      submitErrorTitle={errorTitle}
+      submitError={clickError ?? shownLimit?.sentence ?? null}
+      submitErrorTitle={clickError == null ? (shownLimit?.address ?? null) : errorTitle}
       // An intent over the agent bridge: the person did not click it themselves.
       requestedByAgent={transport === 'mcp-nmh'}
       onApprove={() => confirm(declared)}

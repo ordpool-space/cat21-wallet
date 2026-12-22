@@ -154,9 +154,11 @@ function detectIntentKind(intent: Cat21Intent): AgentActionKind {
  *     separately validated to pay at least that, so the floor binds the
  *     real proceeds. No spend (the seller receives, not pays).
  *
- * `resolved.spendSats` is used only by transfer, the one kind whose spend is
- * resolution-derived: the caller supplies the resolved cat UTXO value so the
- * amount caps see the real outflow.
+ * `resolved.spendSats` is required by transfer, the one kind whose intent
+ * names no amount: the caller supplies the resolved cat UTXO value so the
+ * amount caps see the real outflow. A mint and a bid take it where the whole
+ * spend is known (the confirm dialog's preview, network fee included); it can
+ * only raise what the intent names, never lower it.
  */
 function cat21IntentToAgentContext(
   intent: Cat21Intent,
@@ -166,6 +168,9 @@ function cat21IntentToAgentContext(
 ): AgentActionContext {
   function withResolved(fromIntent: string[]): string[] {
     return [...new Set([...fromIntent, ...(resolved.counterpartyAddresses ?? [])])];
+  }
+  function atLeast(fromIntent: number): number {
+    return Math.max(fromIntent, resolved.spendSats ?? 0);
   }
   const kind = detectIntentKind(intent);
   const base: AgentActionContext = {
@@ -181,7 +186,7 @@ function cat21IntentToAgentContext(
       const mintIntent = intent as Cat21MintIntent;
       return {
         ...base,
-        spendSats: CAT21_POSTAGE_SATS + (mintIntent.tip?.value ?? 0),
+        spendSats: atLeast(CAT21_POSTAGE_SATS + (mintIntent.tip?.value ?? 0)),
         feeRateSatPerVbyte: mintIntent.feeRate,
         // A tip of value 0 adds no output, so it pays nobody.
         counterpartyAddresses: withResolved(
@@ -240,7 +245,7 @@ function cat21IntentToAgentContext(
       const buyIntent = intent as Cat21PlaceBidIntent;
       return {
         ...base,
-        spendSats: buyIntent.bidSats,
+        spendSats: atLeast(buyIntent.bidSats),
         feeRateSatPerVbyte: buyIntent.feeRate,
         counterpartyAddresses: withResolved([buyIntent.sellerPaymentAddress]),
       };

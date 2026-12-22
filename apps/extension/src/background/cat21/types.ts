@@ -77,7 +77,9 @@ export type Cat21Intent =
 /**
  * What the policy gate needs about an action that the intent alone does not
  * carry, resolved by the service before the gate runs:
- *   - `spendSats`: transfer's real outflow, the whole resolved cat UTXO value.
+ *   - `spendSats`: what the action spends. Transfer: the whole resolved cat
+ *     UTXO value, always. The dialog's check before the click adds what the
+ *     funding coin pays (`limitDenial`), for mint and buy too.
  *   - `counterpartyAddresses`: who the action trades with, as the SDK names
  *     them. Accept-bid: `buyerAddresses` of the validated bid PSBT. Buy:
  *     `createBidCounterparties` (the seller's payment address and the

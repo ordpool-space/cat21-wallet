@@ -526,9 +526,8 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     );
     await shoot(page, 'agent-policy-gesetzt.png');
 
-    // A bid over the per-action cap is refused with what to do.
+    // A bid over the per-action cap is refused with what to do, without a click.
     await openDialog(page, extensionId, 'cat21-buy-confirm', { ...buy, bidSats: 20_000 });
-    await page.getByTestId('cat21-confirmation-approve').click();
     await expect(page.getByTestId('cat21-confirmation-error')).toHaveText(
       'This is over your per-action spending limit. Raise it in settings, then start again.',
       { timeout: 30_000 }
@@ -538,7 +537,6 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
 
     // A bid under the cap to a seller not on the allowlist is refused too.
     await openDialog(page, extensionId, 'cat21-buy-confirm', { ...buy, bidSats: 1_000 });
-    await page.getByTestId('cat21-confirmation-approve').click();
     // The refusal names the address to add, shortened, the full one on hover.
     const refusal = page.getByTestId('cat21-confirmation-error');
     await expect(refusal).toHaveText(
