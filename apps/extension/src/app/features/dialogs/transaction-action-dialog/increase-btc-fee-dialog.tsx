@@ -170,21 +170,23 @@ export function IncreaseBtcFeeSheet() {
                         <BtcBalanceNotKnown balance={unknownCoins} subject="coins" />
                       )}
                       {/* HACK -- Cat21: the inputs are being checked, or why the fee stays as it is. */}
-                      {!unknownCoins && bumpCheck.status !== 'allowed' && (
-                        <Caption
-                          data-testid="increase-fee-inputs-blocked"
-                          data-reason={
-                            bumpCheck.status === 'refused' ? bumpCheck.reason : undefined
-                          }
-                        >
-                          {bumpCheck.status === 'checking'
-                            ? 'Checking the coins of this transaction…'
-                            : bumpCheck.message}
-                        </Caption>
-                      )}
+                      {!unknownCoins &&
+                        bumpCheck.status !== 'allowed' &&
+                        descendants.status !== 'blocked' && (
+                          <Caption
+                            data-testid="increase-fee-inputs-blocked"
+                            data-reason={
+                              bumpCheck.status === 'refused' ? bumpCheck.reason : undefined
+                            }
+                          >
+                            {bumpCheck.status === 'checking'
+                              ? 'Checking the coins of this transaction…'
+                              : bumpCheck.message}
+                          </Caption>
+                        )}
                       {/* HACK -- Cat21: the descendants the replacement must pay for are unread or unreadable. */}
                       {!unknownCoins &&
-                        bumpCheck.status === 'allowed' &&
+                        (bumpCheck.status === 'allowed' || descendants.status === 'blocked') &&
                         descendants.status !== 'known' && (
                           <Caption data-testid="increase-fee-descendants-blocked">
                             {replacementDescendantsMessage(descendants)}

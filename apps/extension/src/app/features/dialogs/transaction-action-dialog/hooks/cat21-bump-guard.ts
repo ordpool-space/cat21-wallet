@@ -1,8 +1,14 @@
+import * as btc from '@scure/btc-signer';
 import { type UtxoClassification, classificationVerdict } from 'ordpool-sdk/core';
 
 import type { BitcoinTx, OwnedUtxo } from '@leather.io/models';
 
 import { coinOutpoint } from '@app/features/plain-send-coins/plain-send-coins.model';
+
+import {
+  type ReplacementDescendants,
+  replacementDescendantsMessage,
+} from './cat21-rbf-descendants';
 
 /**
  * Whether the fee of a pending transaction may be raised (HARD RULE #2).
@@ -12,6 +18,11 @@ import { coinOutpoint } from '@app/features/plain-send-coins/plain-send-coins.mo
  * only while the inputs carry nothing: a fee bump needs clean inputs. The
  * change must be the last output, and output 0 of an nLockTime 21 transaction
  * holds the cat it mints, whose size stays as minted.
+ *
+ * A replacement has another txid, so a transaction signed to spend the original
+ * is void. A bump is refused while an unconfirmed transaction that must not be
+ * lost spends from the original (`readEvictableDescendants`), and when an output pays a foreign script address, whose spender may
+ * be signed already without being in the mempool.
  */
 
 const cannotBeRaised =
@@ -20,6 +31,8 @@ const couldNotBeChecked =
   'The fee cannot be raised right now, because the coins of this transaction could not be checked. Try again in a moment.';
 const notCheckableHere =
   'The fee of this transaction cannot be raised on this network, because its coins cannot be checked for cats and other assets here.';
+const laterMayDepend =
+  'The fee of this transaction cannot be raised, because a later transaction may depend on it.';
 
 /** An input of the replacement: the account's own coin with the key that signs it. */
 export interface BumpInput {
@@ -38,12 +51,14 @@ const refusalMessages = {
   /** An input that is no coin of the payment addresses, or whose script is another. */
   'input-not-known': cannotBeRaised,
   'input-carries-assets': cannotBeRaised,
+  /** An output at a foreign address that is no plain public key hash. */
+  'foreign-script-output': laterMayDepend,
   'coins-not-read': couldNotBeChecked,
   'input-not-checked': couldNotBeChecked,
   /** The network has no content index. */
   'not-checkable-here': notCheckableHere,
 };
-type BumpRefusal = keyof typeof refusalMessages;
+type BumpRefusal = keyof typeof refusalMessages | 'spenders-blocked';
 
 export type BumpCheck =
   | { status: 'allowed'; inputs: BumpInput[] }
@@ -62,6 +77,12 @@ interface CheckBumpArgs {
   tx: BumpTx;
   /** The account's payment address (0/0), where the wallet puts its change. */
   paymentAddress: string;
+  /** The account's address for cats and inscriptions (taproot 0/0). */
+  ordinalsAddress: string;
+  /** The network the output addresses are written for. */
+  network: typeof btc.NETWORK;
+  /** The unconfirmed transactions the bump evicts with `tx`, or why it may not, as of now. */
+  readDescendants(): Promise<ReplacementDescendants>;
   /** The payment coins as the network has them now, those a pending transaction spends included. */
   readCoins(): Promise<OwnedUtxo[]>;
   /** Throws for a coin whose path belongs to no key of the account. */
@@ -70,7 +91,7 @@ interface CheckBumpArgs {
   classify: ((outpoint: string) => Promise<UtxoClassification>) | null;
 }
 
-function refused(reason: BumpRefusal): BumpCheck {
+function refused(reason: keyof typeof refusalMessages): BumpCheck {
   return { status: 'refused', reason, message: refusalMessages[reason] };
 }
 
@@ -81,6 +102,16 @@ function changePaysTheFee({ locktime, vout }: BumpTx, paymentAddress: string): b
   );
   if (paying.length !== 1 || paying[0] !== vout.length - 1) return false;
   return !(locktime === 21 && paying[0] === 0);
+}
+
+/** A public key hash address: its owner signs a spend once the txid is final. */
+function paysPublicKeyHash(address: string, network: typeof btc.NETWORK): boolean {
+  try {
+    const { type } = btc.Address(network).decode(address);
+    return type === 'wpkh' || type === 'pkh';
+  } catch {
+    return false;
+  }
 }
 
 function toHex(bytes: Uint8Array): string {
@@ -124,6 +155,9 @@ function ownInput(
 export async function checkBump({
   tx,
   paymentAddress,
+  ordinalsAddress,
+  network,
+  readDescendants,
   readCoins,
   payerOf,
   classify,
@@ -133,6 +167,12 @@ export async function checkBump({
   if (tx.vout.some(output => !output.scriptpubkey_address)) {
     return refused('output-without-address');
   }
+  const ownAddresses = [paymentAddress, ordinalsAddress];
+  const paysForeignScript = tx.vout.some(
+    ({ scriptpubkey_address: address }) =>
+      !ownAddresses.includes(address) && !paysPublicKeyHash(address, network)
+  );
+  if (paysForeignScript) return refused('foreign-script-output');
 
   const [read] = await Promise.allSettled([readCoins()]);
   if (read.status === 'rejected') return refused('coins-not-read');
@@ -146,5 +186,15 @@ export async function checkBump({
   );
   if (verdicts.includes('has-assets')) return refused('input-carries-assets');
   if (verdicts.some(verdict => verdict !== 'clean')) return refused('input-not-checked');
+
+  // Last, so that the answer is as fresh as possible when the wallet signs.
+  const spenders = await readDescendants();
+  if (spenders.status === 'blocked') {
+    return {
+      status: 'refused',
+      reason: 'spenders-blocked',
+      message: replacementDescendantsMessage(spenders),
+    };
+  }
   return { status: 'allowed', inputs };
 }

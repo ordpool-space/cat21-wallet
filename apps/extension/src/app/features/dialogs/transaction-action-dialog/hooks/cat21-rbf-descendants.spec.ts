@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   type DescendantReadPort,
   droppedDescendantsMessage,
+  readEvictableDescendants,
   readUnconfirmedDescendants,
   replacementDescendantsMessage,
 } from './cat21-rbf-descendants';
@@ -413,13 +414,120 @@ describe('droppedDescendantsMessage', () => {
 });
 
 describe('readEvictableDescendants: what a replacement may evict', () => {
-  it.todo('lets foreign spends through, each with its fee');
-  it.todo('blocks when a descendant of any generation spends from an address of the account');
-  it.todo('blocks when a descendant of any generation mints a cat');
-  it.todo('blocks when a descendant or the addresses of the account cannot be read');
-});
+  const GREAT_GRANDCHILD = 'dd'.repeat(32);
+  const OWN = 'bc1q-own';
+  const nodes: Record<string, Node> = {
+    [ROOT]: { fee: 300, weight: 560, spentBy: [CHILD, null] },
+    [CHILD]: { fee: 400, weight: 600, spentBy: [GRANDCHILD] },
+    [GRANDCHILD]: { fee: 500, weight: 700, spentBy: [GREAT_GRANDCHILD] },
+    [GREAT_GRANDCHILD]: { fee: 600, weight: 700, spentBy: [null] },
+  };
 
-describe('checkBump: a later transaction may depend on this one', () => {
-  it.todo('refuses an output at a foreign address that is no public key hash');
-  it.todo('refuses while a transaction that must not be lost spends from it');
+  /**
+   * `chain` with, per descendant, the address its inputs spend from and its
+   * nLockTime; a foreign address and 0 unless named.
+   */
+  function port(
+    named: Record<string, { address?: unknown; locktime?: unknown }> = {}
+  ): DescendantReadPort {
+    return {
+      outspends: chain(nodes).outspends,
+      tx: txid =>
+        Promise.resolve({
+          txid,
+          fee: nodes[txid]?.fee,
+          weight: nodes[txid]?.weight,
+          vin: spendsOf(nodes, txid).map(input => ({
+            ...input,
+            prevout: {
+              ...input.prevout,
+              scriptpubkey_address: 'bc1q-foreign',
+              ...(named[txid] && 'address' in named[txid]
+                ? { scriptpubkey_address: named[txid].address }
+                : {}),
+            },
+          })),
+          vout: (nodes[txid]?.spentBy ?? []).map(() => ({ value: 546 })),
+          locktime: 0,
+          ...(named[txid] && 'locktime' in named[txid] ? { locktime: named[txid].locktime } : {}),
+          status: { confirmed: false },
+        }),
+    };
+  }
+  function read(reads: DescendantReadPort, own = () => Promise.resolve([OWN])) {
+    return readEvictableDescendants(ROOT, 2, reads, own);
+  }
+
+  it('lets foreign spends through, each with its fee', async () => {
+    expect(await read(port())).toEqual({
+      status: 'known',
+      descendants: [
+        { txid: CHILD, feeSats: 400 },
+        { txid: GRANDCHILD, feeSats: 500 },
+        { txid: GREAT_GRANDCHILD, feeSats: 600 },
+      ],
+      feeSats: 1_500,
+    });
+  });
+
+  it.each([
+    ['a child', CHILD, 'bbbbbbbb…bbbbbbbb'],
+    ['a later generation', GRANDCHILD, 'cccccccc…cccccccc'],
+  ])('blocks when %s spends from an address of the account', async (_label, txid, shown) => {
+    const result = await read(port({ [txid]: { address: OWN } }));
+    expect(result).toEqual({ status: 'blocked', reason: 'own-spend', detail: txid });
+    if (result.status !== 'blocked') throw new Error('not blocked');
+    expect(replacementDescendantsMessage(result)).toBe(
+      `The fee of this transaction cannot be raised, because your later transaction ${shown} spends from it. Raise the fee of that one instead.`
+    );
+  });
+
+  it.each([
+    ['a child', CHILD],
+    ['a later generation', GREAT_GRANDCHILD],
+  ])('blocks when %s mints a cat', async (_label, txid) => {
+    const result = await read(port({ [txid]: { locktime: 21 } }));
+    expect(result).toEqual({ status: 'blocked', reason: 'cat-mint', detail: txid });
+    if (result.status !== 'blocked') throw new Error('not blocked');
+    expect(replacementDescendantsMessage(result)).toBe(
+      'The fee of this transaction cannot be raised, because a cat that is being minted depends on it.'
+    );
+  });
+
+  it.each([
+    ['names no address for an input', { address: undefined }],
+    ['names no nLockTime', { locktime: undefined }],
+  ])('blocks when a descendant %s', async (_label, answer) => {
+    expect(await read(port({ [GRANDCHILD]: answer }))).toEqual({
+      status: 'blocked',
+      reason: 'read-failed',
+      detail: `tx ${GRANDCHILD}: unreadable`,
+    });
+  });
+
+  it("blocks when the account's addresses cannot be read", async () => {
+    expect(await read(port(), () => Promise.reject(new Error('HTTP 503')))).toMatchObject({
+      status: 'blocked',
+      reason: 'read-failed',
+    });
+  });
+
+  it("reads the account's addresses only when there is a descendant", async () => {
+    let reads = 0;
+    const unspent = chain({ [ROOT]: { fee: 300, weight: 560, spentBy: [null, null] } });
+    const result = await read(unspent, () => {
+      reads += 1;
+      return Promise.resolve([OWN]);
+    });
+    expect(result).toEqual({ status: 'known', descendants: [], feeSats: 0 });
+    expect(reads).toBe(0);
+  });
+
+  it('keeps the reason of the walk: a pending reveal', async () => {
+    const reveal = chain({
+      [ROOT]: { fee: 300, weight: 560, spentBy: [CHILD, null] },
+      [CHILD]: { fee: 500, weight: 800, spentBy: [null], vin: [revealInput(ROOT, 0)] },
+    });
+    expect(await read(reveal)).toEqual({ status: 'blocked', reason: 'reveal', detail: CHILD });
+  });
 });

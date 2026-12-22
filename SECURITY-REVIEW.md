@@ -50,6 +50,13 @@ the last output and not the cat a mint makes. The check runs when the dialog
 opens and again, on a fresh read, right before signing. A coin that cannot be
 read or scanned refuses the bump, and so does a network without content indexes.
 
+A replacement has another txid, which voids every transaction signed to spend
+the original. The same check therefore refuses while a descendant of any
+generation spends from an address of the account (its own later transaction),
+mints a cat (nLockTime 21) or cannot be read (`readEvictableDescendants`), and when an output pays an address that is neither
+the account's own nor a public key hash (P2WPKH, P2PKH), because a spender of
+such an output may be signed already without being in the mempool.
+
 This is the single nLockTime invariant the wallet enforces. The mint
 builder itself lives in ordpool-sdk; whatever locktime the SDK puts on
 a PSBT, the wallet preserves it through RBF.

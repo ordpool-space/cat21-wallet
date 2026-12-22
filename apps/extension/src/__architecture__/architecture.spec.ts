@@ -308,6 +308,18 @@ describe('HARD RULE #1: nLockTime=21 cannot be silently dropped', () => {
     expect(dialog).toMatch(/isDisabled=\{isBroadcasting \|\| isSubmitting \|\| !offersBump\}/u);
   });
 
+  it('a fee bump keeps a transaction a later one depends on, read anew on every check', () => {
+    // The rules are unit-tested (cat21-bump-guard.spec.ts); this pins that the
+    // check before signing walks the unconfirmed spenders itself instead of
+    // taking what the dialog read when it opened.
+    const dir = 'src/app/features/dialogs/transaction-action-dialog/hooks';
+    const check = liveCode(read(join(EXTENSION_ROOT, dir, 'use-bump-check.ts')));
+    expect(check).toMatch(
+      /readDescendants: \(\) =>\s*readEvictableDescendants\(\s*tx\.txid,\s*tx\.vout\.length,\s*esploraDescendantPort\(bitcoinUrl\),\s*readOwnAddresses\s*\)/u
+    );
+    expect(check).not.toMatch(/useReplacementDescendants/u);
+  });
+
   it('the increase-fee hook gives every input the replacement sequence', () => {
     const src = read(
       join(

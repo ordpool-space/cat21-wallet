@@ -40,7 +40,7 @@ interface UnconfirmedDescendant {
   feeSats: number;
 }
 
-type BlockReason = 'read-failed' | 'too-many' | 'reveal';
+type BlockReason = 'read-failed' | 'too-many' | 'reveal' | 'own-spend' | 'cat-mint';
 
 export type ReplacementDescendants =
   | { status: 'known'; descendants: UnconfirmedDescendant[]; feeSats: number }
@@ -193,6 +193,56 @@ export async function readUnconfirmedDescendants(
   };
 }
 
+/** The addresses a descendant's inputs spend from, or null when one is unreadable. */
+function spentAddresses(tx: Record<string, unknown>): string[] | null {
+  if (!Array.isArray(tx.vin)) return null;
+  const addresses: string[] = [];
+  for (const input of tx.vin) {
+    if (!isRecord(input) || !isRecord(input.prevout)) return null;
+    const address = input.prevout.scriptpubkey_address;
+    if (typeof address !== 'string') return null;
+    addresses.push(address);
+  }
+  return addresses;
+}
+
+/**
+ * The unconfirmed descendants a replacement may evict, or why it may evict
+ * none: one of them spends from an address of the account (its own later
+ * transaction, which would disappear), or mints a cat (nLockTime 21). The
+ * account's addresses are read only when there is a descendant.
+ */
+export async function readEvictableDescendants(
+  rootTxid: string,
+  rootOutputCount: number,
+  port: DescendantReadPort,
+  readOwnAddresses: () => Promise<string[]>
+): Promise<ReplacementDescendants> {
+  const txs = new Map<string, unknown>();
+  const result = await readUnconfirmedDescendants(rootTxid, rootOutputCount, {
+    outspends: txids => port.outspends(txids),
+    async tx(txid) {
+      const tx = await port.tx(txid);
+      txs.set(txid, tx);
+      return tx;
+    },
+  });
+  if (result.status === 'blocked' || result.descendants.length === 0) return result;
+
+  const [own] = await Promise.allSettled([readOwnAddresses()]);
+  if (own.status === 'rejected') return blocked('read-failed', 'own addresses');
+  for (const { txid } of result.descendants) {
+    const tx = txs.get(txid);
+    const addresses = isRecord(tx) ? spentAddresses(tx) : null;
+    if (!isRecord(tx) || addresses === null || typeof tx.locktime !== 'number') {
+      return blocked('read-failed', `tx ${txid}: unreadable`);
+    }
+    if (addresses.some(address => own.value.includes(address))) return blocked('own-spend', txid);
+    if (tx.locktime === 21) return blocked('cat-mint', txid);
+  }
+  return result;
+}
+
 /**
  * Why the dialog offers no replacement while the descendants are being read or
  * cannot be, as the sentence it shows.
@@ -203,6 +253,12 @@ export function replacementDescendantsMessage(
   if (state.status === 'loading') return 'Checking for transactions that spend this one…';
   if (state.reason === 'reveal') {
     return `A transaction that spends this one (${shortTxid(state.detail)}) is, or may be, a pending inscription reveal. Raising this fee would replace it and invalidate the signed reveal, which can leave the funds locked in the inscription's commit output. Wait until it confirms.`;
+  }
+  if (state.reason === 'own-spend') {
+    return `The fee of this transaction cannot be raised, because your later transaction ${shortTxid(state.detail)} spends from it. Raise the fee of that one instead.`;
+  }
+  if (state.reason === 'cat-mint') {
+    return 'The fee of this transaction cannot be raised, because a cat that is being minted depends on it.';
   }
   if (state.reason === 'too-many') {
     return `Raising this fee would replace more than ${MAX_REPLACEMENT_CANDIDATES} transactions at once, more than the network accepts.`;

@@ -11,6 +11,7 @@ import {
   assetDetails,
   cleanScan,
   hasAssets,
+  taprootAddress,
 } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 
 import { useBtcIncreaseFee } from './use-btc-increase-fee';
@@ -40,13 +41,19 @@ const collaborators = vi.hoisted(() => ({
   classify: vi.fn(),
   sign: vi.fn(),
   broadcast: vi.fn(),
+  readDescendants: vi.fn(),
+  accountTransactions: vi.fn(),
   toastError: vi.fn(),
   bitcoinMode: { current: 'mainnet' },
 }));
 
 vi.mock('react-router', () => ({ useNavigate: () => vi.fn() }));
 vi.mock('@app/store/networks/networks.selectors', () => ({
-  useCurrentNetwork: () => ({ chain: { bitcoin: { mode: collaborators.bitcoinMode.current } } }),
+  useCurrentNetwork: () => ({
+    chain: {
+      bitcoin: { mode: collaborators.bitcoinMode.current, bitcoinUrl: 'https://esplora.test/api' },
+    },
+  }),
 }));
 vi.mock('@app/features/plain-send-coins/classify-coin', () => ({
   classifyOutpointAt: collaborators.classify,
@@ -60,6 +67,19 @@ vi.mock('@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks', ()
     publicKey: PUBLIC_KEY,
     keyOrigin: 'abcd1234/84h/0h/0h/0/0',
   }),
+}));
+vi.mock('@app/store/accounts/blockchain/bitcoin/taproot-account.hooks', async () => {
+  const { taprootAddress } = await import(
+    '@app/features/plain-send-coins/plain-send-coins.fixtures'
+  );
+  return { useCurrentAccountTaprootIndexZeroPayer: () => ({ address: taprootAddress }) };
+});
+vi.mock('./cat21-rbf-descendants', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  readEvictableDescendants: collaborators.readDescendants,
+}));
+vi.mock('@app/services/accounts/use-account-request', () => ({
+  useAccountRequest: () => ({ account: 'the account' }),
 }));
 vi.mock('@app/store/accounts/blockchain/bitcoin/bitcoin-payer', () => ({
   useBitcoinPayerFromInput: () => () => ({
@@ -75,6 +95,9 @@ vi.mock('@leather.io/bitcoin', () => ({
 vi.mock('@leather.io/services', () => ({
   getOrdpoolOrdBasePath: () => 'https://ord.ordpool.space',
   getCat21OrdBasePath: () => 'https://ord.cat21.space',
+  getBitcoinTransactionsService: () => ({
+    getAccountTransactions: collaborators.accountTransactions,
+  }),
 }));
 vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
   useCurrentNativeSegwitUtxos: () => ({
@@ -138,6 +161,7 @@ const queryClient = new QueryClient();
 function renderBump(tx: BitcoinTx) {
   collaborators.readFreshUtxos.mockResolvedValue(coinSet);
   collaborators.classify.mockResolvedValue(cleanScan);
+  collaborators.readDescendants.mockResolvedValue({ status: 'known', descendants: [], feeSats: 0 });
   // The generator point's private key is 1.
   collaborators.sign.mockImplementation((psbt: Uint8Array) => {
     const signed = btc.Transaction.fromPSBT(psbt);
@@ -192,6 +216,44 @@ describe('useBtcIncreaseFee', () => {
     );
     expect(collaborators.sign).not.toHaveBeenCalled();
     expect(collaborators.broadcast).not.toHaveBeenCalled();
+  });
+
+  it('checks again on Submit: a transaction that spends from it since signs nothing', async () => {
+    const { result } = renderBump(original);
+    await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
+    collaborators.readDescendants.mockResolvedValue({
+      status: 'blocked',
+      reason: 'own-spend',
+      detail: 'd'.repeat(64),
+    });
+    await result.current.onSubmit({ feeRate: '10' });
+    expect(collaborators.toastError).toHaveBeenCalledWith(
+      'The fee of this transaction cannot be raised, because your later transaction dddddddd…dddddddd spends from it. Raise the fee of that one instead.'
+    );
+    expect(collaborators.sign).not.toHaveBeenCalled();
+  });
+
+  it("asks for the account's addresses as its history names them", async () => {
+    const { result } = renderBump(original);
+    await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
+    collaborators.accountTransactions.mockResolvedValue([
+      {
+        vin: [
+          { owned: true, address: 'own-spent' },
+          { owned: false, address: 'foreign' },
+        ],
+        vout: [{ owned: true, address: 'own-received' }, { address: 'foreign' }],
+      },
+    ]);
+    const [txid, outputs, , readOwnAddresses] = collaborators.readDescendants.mock.calls[0];
+    expect([txid, outputs]).toEqual([original.txid, original.vout.length]);
+    await expect(readOwnAddresses()).resolves.toEqual([
+      OWN_ADDRESS,
+      taprootAddress,
+      'own-spent',
+      'own-received',
+    ]);
+    expect(collaborators.accountTransactions).toHaveBeenCalledWith('the account');
   });
 
   it('a dialog closed during the check on Submit signs nothing', async () => {

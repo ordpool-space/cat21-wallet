@@ -1,26 +1,15 @@
-import { type Page, expect } from '@playwright/test';
-import { HDKey } from '@scure/bip32';
-import { mnemonicToSeedSync } from '@scure/bip39';
-import * as btc from '@scure/btc-signer';
-import { pubECDSA } from '@scure/btc-signer/utils';
-import { decryptMnemonic } from '@stacks/encryption';
-import {
-  getTestSoftwareAccountDefaultWalletState,
-  testAccountSessionKey,
-  testFingerprint,
-} from '@tests/page-object-models/onboarding.page';
+import { expect } from '@playwright/test';
 import { ActivitySelectors } from '@tests/selectors/activity.selectors';
 
 import { test } from '../../fixtures/fixtures';
+import { FEE_SATS, cleanCoin, openIncreaseFee, sendUnconfirmed } from './rbf-chain-helpers';
 import {
-  fundCleanCoin,
   getEsploraTx,
   installRegtestRoutes,
   mine,
   mintCatViaRawTx,
   newCapture,
   newRegtestAddress,
-  postRawTx,
   readReceiveAddress,
   switchToRegtestNetwork,
   waitElectrsSynced,
@@ -42,66 +31,6 @@ import {
  *
  * Prerequisites + run: see cat21-mint-chain.spec.ts header (same stack/config).
  */
-
-const REGTEST = { bech32: 'bcrt', pubKeyHash: 0x6f, scriptHash: 0xc4, wif: 0xef };
-const FEE_SATS = 2_000;
-
-interface Coin {
-  txid: string;
-  vout: number;
-  value: number;
-}
-
-/** The test account's payment key (0/0); regtest keys sit on mainnet's coin type. */
-async function paymentKey(): Promise<Uint8Array> {
-  const { encryptedSecretKey } =
-    getTestSoftwareAccountDefaultWalletState().softwareKeys.entities[testFingerprint];
-  const mnemonic = await decryptMnemonic(encryptedSecretKey, testAccountSessionKey);
-  const { privateKey } = HDKey.fromMasterSeed(mnemonicToSeedSync(mnemonic)).derive(
-    "m/84'/0'/0'/0/0"
-  );
-  if (!privateKey) throw new Error('the test account has no payment key');
-  return privateKey;
-}
-
-/** Signs a transaction over coins of the payment address and leaves it unconfirmed. */
-async function sendUnconfirmed(coins: Coin[], outputs: [string, number][]): Promise<string> {
-  const key = await paymentKey();
-  const { script } = btc.p2wpkh(pubECDSA(key), REGTEST);
-  const tx = new btc.Transaction();
-  for (const coin of coins) {
-    tx.addInput({
-      txid: coin.txid,
-      index: coin.vout,
-      sequence: 0xfffffffd,
-      witnessUtxo: { script, amount: BigInt(coin.value) },
-    });
-  }
-  for (const [address, sats] of outputs) tx.addOutputAddress(address, BigInt(sats), REGTEST);
-  tx.sign(key);
-  tx.finalize();
-  const answer = await postRawTx(tx.hex);
-  expect(answer).toEqual({ status: 200, body: tx.id });
-  return tx.id;
-}
-
-/** A clean coin at the address that both ords have indexed. */
-async function cleanCoin(address: string, sats: number): Promise<Coin> {
-  const { txid, vout } = await fundCleanCoin(address, sats / 1e8);
-  await waitOrdStockIndexed(txid, vout);
-  return { txid, vout, value: sats };
-}
-
-/** Opens the increase-fee dialog of the one pending transaction in the activity list. */
-async function openIncreaseFee(page: Page, extensionId: string) {
-  await page.goto(`chrome-extension://${extensionId}/index.html#/activity`);
-  await page.reload();
-  // Exact: the activity row is itself a button whose name contains its
-  // "Increase fee" button's name.
-  const increaseFee = page.getByRole('button', { name: 'Increase fee', exact: true });
-  await expect(increaseFee).toHaveCount(1, { timeout: 60_000 });
-  await increaseFee.click();
-}
 
 test.describe('Increase fee needs clean inputs (regtest chain truth)', () => {
   // No pending transaction of the shared test account carries into a later test.
@@ -133,7 +62,7 @@ test.describe('Increase fee needs clean inputs (regtest chain truth)', () => {
     await sendUnconfirmed(
       [clean, cat],
       [
-        [newRegtestAddress('bech32m'), 20_000],
+        [newRegtestAddress('bech32'), 20_000],
         [address, clean.value + cat.value - 20_000 - FEE_SATS],
       ]
     );

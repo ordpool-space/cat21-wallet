@@ -1,3 +1,4 @@
+import * as btc from '@scure/btc-signer';
 import { type OutputAnswers, mainnetIndexes, ordOutputFetch } from '@tests/unit/ord-output-fetch';
 import type { UtxoClassification } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -75,6 +76,9 @@ function check(tx: Tx, over: Partial<Parameters<typeof checkBump>[0]> = {}) {
   return checkBump({
     tx,
     paymentAddress,
+    ordinalsAddress: taprootAddress,
+    network: btc.NETWORK,
+    readDescendants: () => Promise.resolve({ status: 'known', descendants: [], feeSats: 0 }),
     readCoins: () => Promise.resolve([first, second]),
     payerOf: () => ({ address: paymentAddress, script: paymentScript, keyOrigin }),
     classify: () => Promise.resolve(cleanScan),
@@ -228,6 +232,59 @@ describe('checkBump: a fee bump needs clean inputs of its own and its change las
       status: 'refused',
       reason: 'not-checkable-here',
       message: notCheckableHere,
+    });
+  });
+
+  // BIP350's and BIP173's example addresses, and a P2SH address.
+  it.each([
+    ['taproot', 'bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0'],
+    ['P2WSH', 'bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3'],
+    ['P2SH', '3P14159f73E4gFr7JterCCQh9QjiTjiZrG'],
+    ['unreadable', 'not-an-address'],
+  ])('refuses an output at a foreign %s address', async (_label, address) => {
+    const vout = [pays(address, 20_000), pays(paymentAddress, 49_000)];
+    await expect(check(pending({ vout }))).resolves.toEqual({
+      status: 'refused',
+      reason: 'foreign-script-output',
+      message:
+        'The fee of this transaction cannot be raised, because a later transaction may depend on it.',
+    });
+  });
+
+  it("allows a bump that evicts only the recipient's own later transaction", async () => {
+    const descendants = [{ txid: 'd'.repeat(64), feeSats: 500 }];
+    await expect(
+      check(pending(), {
+        readDescendants: () => Promise.resolve({ status: 'known', descendants, feeSats: 500 }),
+      })
+    ).resolves.toMatchObject({ status: 'allowed' });
+  });
+
+  it('refuses while a transaction that must not be lost spends from it', async () => {
+    await expect(
+      check(pending(), {
+        readDescendants: () =>
+          Promise.resolve({ status: 'blocked', reason: 'cat-mint', detail: 'd'.repeat(64) }),
+      })
+    ).resolves.toEqual({
+      status: 'refused',
+      reason: 'spenders-blocked',
+      message:
+        'The fee of this transaction cannot be raised, because a cat that is being minted depends on it.',
+    });
+  });
+
+  it('refuses when the transactions that spend from it cannot be read', async () => {
+    await expect(
+      check(pending(), {
+        readDescendants: () =>
+          Promise.resolve({ status: 'blocked', reason: 'read-failed', detail: 'HTTP 503' }),
+      })
+    ).resolves.toEqual({
+      status: 'refused',
+      reason: 'spenders-blocked',
+      message:
+        'The transactions that spend this one could not be checked, so its fee cannot be raised safely now. Close this and try again in a moment.',
     });
   });
 
