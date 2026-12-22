@@ -231,10 +231,9 @@ test.describe('a coin at another address of the account (regtest chain truth)', 
     await fundOnBothOrds(paymentAddress, PAYMENT_BTC);
 
     await openMintDialog(page, extensionId);
-    // The scan did find the coin: the dialog says it cannot pay.
-    await expect(page.getByTestId('cat21-other-address-funds')).toHaveText(
-      otherAddressSentence('10\u00a0000', paymentAddress)
-    );
+    // The payment address covers the mint, so the dialog names no coin elsewhere.
+    await expect(page.getByTestId('cat21-cost-you-pay')).toBeVisible();
+    await expect(page.getByTestId('cat21-other-address-funds')).toHaveCount(0);
     const mintTxid = await approveUntilBroadcast(page, capture);
 
     const mintTx = await getEsploraTx(mintTxid);
