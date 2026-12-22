@@ -2,7 +2,7 @@ import type { BrowserContext, Page } from '@playwright/test';
 import { TEST_PASSWORD } from '@tests/mocks/constants';
 import { makeLedgerTestAccountWalletState } from '@tests/page-object-models/onboarding.page';
 
-import type { SupportedBlockchains } from '@leather.io/models';
+import { BITCOIN_API_BASE_URL_TESTNET3, type SupportedBlockchains } from '@leather.io/models';
 
 import { test } from '../../fixtures/fixtures';
 
@@ -162,15 +162,34 @@ getAddressesMethods.forEach(method => {
             page,
             context,
           }) => {
+            // HACK -- Cat21: the popup asks the testnet API for the history of
+            // the account's addresses. The test is about the addresses, so
+            // every one of them is unused. The total shows once all are read,
+            // which takes the second window of the request limiter: approving
+            // earlier closes the popup on open requests.
+            test.slow();
+            await context.route(`${BITCOIN_API_BASE_URL_TESTNET3}/address/*/txs`, route =>
+              route.fulfill({ json: [] })
+            );
             await page.goto('localhost:3000');
             const getAddressesPromise = initiateGetAddresses(page, method, { network: 'testnet' });
             const popup = await interceptRequestPopup(context);
+            await test
+              .expect(popup.getByTestId('account-total-balance'))
+              .toBeVisible({ timeout: 30_000 });
             await clickConnectLeatherButton(popup);
 
             const result = await getAddressesPromise;
-            test
-              .expect(result.result.addresses[0].address)
-              .toEqual('tb1q4qgnjewwun2llgken94zqjrx5kpqqycaz5522d');
+            // HACK -- Cat21: coin type 0 on every network (coinTypeMap in
+            // packages/bitcoin/src/utils/bitcoin.utils.ts), so this is the key
+            // of the account's mainnet address with the testnet prefix. Upstream,
+            // the same account at m/84'/1'/0'/0/0:
+            // .toEqual('tb1q4qgnjewwun2llgken94zqjrx5kpqqycaz5522d');
+            test.expect(result.result.addresses[0]).toMatchObject({
+              address: 'tb1q530dz4h80kwlzywlhx2qn0k6vdtftd93jn7kln',
+              publicKey: '030347be500a8b2707a00e7576c0c527a247cddc6e8363ee51147b8e43b590baa9',
+              derivationPath: "m/84'/0'/0'/0/0",
+            });
           });
 
           test('it returns the second accounts data after changing account', async ({
