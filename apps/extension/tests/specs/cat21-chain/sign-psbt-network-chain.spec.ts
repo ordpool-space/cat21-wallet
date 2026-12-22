@@ -9,6 +9,7 @@ import { test } from '../../fixtures/fixtures';
 import {
   fundCleanCoin,
   getEsploraTx,
+  ignoreClosedContext,
   installRegtestRoutes,
   mine,
   newCapture,
@@ -157,10 +158,10 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     const testnetApi = 'https://mempool.space/testnet/api';
     await context.route(
       url => url.href.startsWith(`${testnetApi}/`),
-      async route => {
+      ignoreClosedContext(async route => {
         const url = route.request().url().replace(testnetApi, electrsUrl);
         await route.fulfill({ response: await route.fetch({ url }) });
-      }
+      })
     );
     const coin = await fundIndexedCoin();
     const site = await openSite(context);

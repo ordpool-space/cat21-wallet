@@ -28,7 +28,7 @@ function isTeardownNoise(e: unknown): boolean {
   return message.includes('has been closed') || message.includes('has been disposed');
 }
 
-function ignoreClosedContext(
+export function ignoreClosedContext(
   handler: (route: Route) => Promise<void>
 ): (route: Route) => Promise<void> {
   return async route => {
