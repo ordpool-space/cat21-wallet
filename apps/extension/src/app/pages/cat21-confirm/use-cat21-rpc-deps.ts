@@ -3,10 +3,10 @@ import { useStore } from 'react-redux';
 
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { type CatId, type CoreFundingUtxo } from 'ordpool-sdk/core';
 
-import { getCat21OrdApiClient, getOrdpoolFeeRatesClient } from '@leather.io/services';
+import { getCat21OrdApiClient } from '@leather.io/services';
 
 import {
   SpendRefusedError,
@@ -21,9 +21,7 @@ import { catCoinAddress } from '@shared/cat21/coin-addresses';
 import { useAskCoinCheck } from '@app/common/cat21-orderbook/use-ask-coin-check';
 import { useCat21SessionSigner } from '@app/common/cat21-orderbook/use-cat21-session-signer';
 import { pageSpendNotes } from '@app/common/tell-coins-spent';
-import { contentIndexEndpoints } from '@app/features/plain-send-coins/content-index-endpoints';
-import { readOtherAddressFunds } from '@app/features/plain-send-coins/other-address-sats';
-import { coinContentQueryKey } from '@app/features/plain-send-coins/use-plain-send-coins';
+import { useReadOtherAddressFunds } from '@app/features/plain-send-coins/use-other-address-funds';
 import { useBitcoinClient } from '@app/query/bitcoin/clients/bitcoin-client';
 import { useCurrentNativeSegwitUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import { type RootState } from '@app/store';
@@ -177,7 +175,7 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
   const networkLabel = toNetworkLabel(networkMode);
   const accountKey = accountIdToSliceKey(currentAccount);
   const bitcoinClient = useBitcoinClient();
-  const queryClient = useQueryClient();
+  const readOtherFunds = useReadOtherAddressFunds();
   const utxoQuery = useCurrentNativeSegwitUtxos();
   // The funding pick reads the set as the network has it at that moment (see
   // `spendableUtxos`). Held in a ref so the deps object stays stable: the
@@ -229,7 +227,6 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
 
   return useMemo<Cat21RpcDeps>(() => {
     const contentPorts = ordContentPorts(networkMode);
-    const contentIndexes = contentIndexEndpoints(networkMode);
     // The last read of the coins, the preview's or the click's.
     let funding: CatFunding | null = null;
     const agentPolicy = makeAgentPolicyDeps({
@@ -319,21 +316,9 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
         funding = catFunding(utxos, paymentAddress ?? '');
         return funding.coins;
       },
+      // The dialog's own line reads them the same way.
       otherAddressFunds: () =>
-        readOtherAddressFunds({
-          coins: funding?.otherAddressCoins ?? [],
-          paymentAddress: paymentAddress ?? '',
-          contentCheck: contentIndexes ? 'checked' : 'not-checkable',
-          // The scans the dialog's own line and the send form keep.
-          classify: outpoint =>
-            queryClient.fetchQuery({
-              queryKey: coinContentQueryKey(contentIndexes, outpoint),
-              queryFn: () => contentPorts.classifyOutpoint(outpoint),
-              staleTime: Infinity,
-              retry: false,
-            }),
-          feeRates: () => getOrdpoolFeeRatesClient().fetchBitcoinFeeRates(),
-        }),
+        readOtherFunds(funding?.otherAddressCoins ?? [], paymentAddress ?? ''),
       heldCoins: () => null,
       bookings: () => ({ ...bookings }),
       // The four-class funding-safety scan and the cat UTXO content read,
@@ -450,7 +435,7 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
     networkMode,
     accountKey,
     bitcoinClient,
-    queryClient,
+    readOtherFunds,
     signBitcoinTx,
     addMissingTapInternalKeys,
     getAssumedSigningConfig,

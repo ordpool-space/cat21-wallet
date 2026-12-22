@@ -146,10 +146,6 @@ vi.mock('@app/features/cat21-confirmation/cat21-funding-notice', async importOri
   ...(await importOriginal<object>()),
   useRuneEtchingTxids: () => ({}),
 }));
-vi.mock('@app/query/bitcoin/fees/bitcoin-fee-rates.hooks', () => ({
-  // Known already, as the page's cache keeps them, whether they are asked for or not.
-  useBitcoinFeeRates: () => ({ data: { standard: { rate: 1 } } }),
-}));
 vi.mock('@app/features/plain-send-coins/classify-coin', () => ({
   classifyOutpointAt: (outpoint: string) => mocks.scan(outpoint),
 }));
@@ -158,6 +154,9 @@ vi.mock('@leather.io/features', () => ({ getBitcoinExplorerLink: () => null }));
 vi.mock('@leather.io/services', async importOriginal => ({
   ...(await importOriginal<object>()),
   getCat21OrdApiClient: () => ({}),
+  getOrdpoolFeeRatesClient: () => ({
+    fetchBitcoinFeeRates: () => Promise.resolve({ standard: { rate: 1 } }),
+  }),
   getOrdpoolOrdBasePath: () => 'https://ord.ordpool.space',
   getCat21OrdBasePath: () => 'https://ord.cat21.space',
 }));

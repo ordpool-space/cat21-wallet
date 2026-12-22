@@ -1,12 +1,42 @@
+import { useCallback } from 'react';
+
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+
 import type { OwnedUtxo } from '@leather.io/models';
+import { getOrdpoolFeeRatesClient } from '@leather.io/services';
 
-import { type OtherAddressFunds, otherAddressFunds } from '@shared/cat21/other-address-funds';
+import type { OtherAddressFunds } from '@shared/cat21/other-address-funds';
 
-import { useBitcoinFeeRates } from '@app/query/bitcoin/fees/bitcoin-fee-rates.hooks';
+import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 
-import { sendableSats } from './other-address-sats';
-import { coinOutpoint } from './plain-send-coins.model';
-import { useCoinScans, useContentCheck } from './use-plain-send-coins';
+import { contentIndexEndpoints } from './content-index-endpoints';
+import { readOtherAddressFunds } from './other-address-sats';
+import { coinContentScan } from './use-plain-send-coins';
+
+type ReadFunds = (coins: OwnedUtxo[], paymentAddress: string) => Promise<OtherAddressFunds | null>;
+
+/**
+ * `readOtherAddressFunds` over the scans the send form keeps: the dialog's line and
+ * a refusal of the popup read the sats at other addresses through it, a few
+ * coins at a time and for a limited time.
+ */
+export function useReadOtherAddressFunds(): ReadFunds {
+  const queryClient = useQueryClient();
+  const mode = useCurrentNetwork().chain.bitcoin.mode;
+  return useCallback(
+    (coins, paymentAddress) => {
+      const indexes = contentIndexEndpoints(mode);
+      return readOtherAddressFunds({
+        coins,
+        paymentAddress,
+        contentCheck: indexes ? 'checked' : 'not-checkable',
+        classify: outpoint => queryClient.fetchQuery(coinContentScan(indexes, outpoint)),
+        feeRates: () => getOrdpoolFeeRatesClient().fetchBitcoinFeeRates(),
+      });
+    },
+    [queryClient, mode]
+  );
+}
 
 interface UseOtherAddressFundsArgs {
   /** The free coins at other addresses of the account. */
@@ -17,26 +47,27 @@ interface UseOtherAddressFundsArgs {
 }
 
 /**
- * What the dialog says about sats at other addresses, over the send form's own
- * scans. Null when not `enabled`, while a scan or the fee rate is out, when the rate could not be
- * read, and when the send form would send none of them.
+ * What the dialog says about sats at other addresses. Null when not `enabled`,
+ * while they are read, when they could not be read in time, and when the send
+ * form would send none of them. Read once per coin set and dialog.
  */
 export function useOtherAddressFunds({
   coins,
   paymentAddress,
   enabled,
 }: UseOtherAddressFundsArgs): OtherAddressFunds | null {
-  const { contentCheck, endpoints } = useContentCheck();
+  const read = useReadOtherAddressFunds();
+  const mode = useCurrentNetwork().chain.bitcoin.mode;
   const isAsked = enabled && coins.length > 0;
-  const scans = useCoinScans(coins.map(coinOutpoint), endpoints, isAsked);
-  const { data: rates } = useBitcoinFeeRates({ enabled: isAsked });
-  if (!rates || !isAsked) return null;
-  const sats = sendableSats({
-    coins,
-    paymentAddress,
-    contentCheck,
-    scanOf: coin => scans.scanOf(coinOutpoint(coin)),
-    feeRate: rates.standard.rate,
+  const { data } = useQuery({
+    // The head keeps the outpoints out of the persisted query cache (`persistence.ts`).
+    queryKey: ['cat21-ord-other-address-funds', mode, paymentAddress, coins],
+    queryFn: () => read(coins, paymentAddress),
+    enabled: isAsked,
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
-  return sats === null ? null : otherAddressFunds(sats, paymentAddress);
+  return isAsked ? (data ?? null) : null;
 }

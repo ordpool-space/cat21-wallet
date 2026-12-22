@@ -157,6 +157,10 @@ const ACCOUNT_ID = `${FINGERPRINT}:0`;
 const CAT_TXID = 'bb'.repeat(32);
 const CAT_ID = parseCatId(CAT_TXID);
 
+// The popup's scans of coins at other addresses run the port's own function.
+vi.mock('@app/features/plain-send-coins/classify-coin', () => ({
+  classifyOutpointAt: (outpoint: string) => classify(outpoint),
+}));
 vi.mock('./cat21-deps-io', async importOriginal => ({
   ...(await importOriginal<typeof import('./cat21-deps-io')>()),
   ordContentPorts: () => ({

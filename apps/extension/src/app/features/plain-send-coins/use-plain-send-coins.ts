@@ -31,6 +31,22 @@ export function coinContentQueryKey(endpoints: ContentIndexEndpoints | null, out
   return [coinContentQuery, endpoints, outpoint];
 }
 
+/**
+ * One coin's scan as a query, for `useCoinScans` and for reads outside a render.
+ * What sits on a confirmed output does not change, so an answer stays valid.
+ */
+export function coinContentScan(endpoints: ContentIndexEndpoints | null, outpoint: string) {
+  return {
+    queryKey: coinContentQueryKey(endpoints, outpoint),
+    queryFn: () =>
+      endpoints
+        ? classifyOutpointAt(outpoint, endpoints)
+        : Promise.reject(new Error('This network has no content index.')),
+    staleTime: Infinity,
+    retry: false,
+  };
+}
+
 /** A coin the query list does not hold has not been scanned: never clean. */
 const notScanned = 'This coin was not scanned.';
 
@@ -43,26 +59,18 @@ interface CoinScans {
 
 /**
  * One scan per outpoint against the network's content indexes, cached per
- * outpoint: what sits on a confirmed output does not change, so an answer
- * stays valid (`staleTime: Infinity`). A failed scan is not cached as an
+ * outpoint (`coinContentScan`). A failed scan is not cached as an
  * answer; it stays failed until `retryFailed`. Nothing is fetched without
- * endpoints or while not `enabled`.
+ * endpoints.
  */
 export function useCoinScans(
   outpoints: string[],
-  endpoints: ContentIndexEndpoints | null,
-  enabled = true
+  endpoints: ContentIndexEndpoints | null
 ): CoinScans {
   const results = useQueries({
     queries: outpoints.map(outpoint => ({
-      queryKey: coinContentQueryKey(endpoints, outpoint),
-      queryFn: () =>
-        endpoints
-          ? classifyOutpointAt(outpoint, endpoints)
-          : Promise.reject(new Error('This network has no content index.')),
-      enabled: enabled && endpoints != null,
-      staleTime: Infinity,
-      retry: false,
+      ...coinContentScan(endpoints, outpoint),
+      enabled: endpoints != null,
       // A failed scan is not fetched again when another part of the screen
       // mounts: that refetch turns the coin back to "scanning", which unmounts
       // and remounts the parts that wait on settled coins (send max), whose new
