@@ -1,10 +1,11 @@
 import type { CoinAddresses } from './cat21/coin-addresses';
 
 /**
- * The popup's two questions to the service worker's spend ledger, the one
+ * The popup's questions to the service worker's spend ledger, the one
  * counter of the daily limits for manual and autonomous actions (HARD RULE
  * #12): the account's spend booked today, and booking what a manual signature
- * is about to spend, before the popup signs. They go over their own port
+ * is about to spend, before the popup signs. The same port takes its word that
+ * a transaction went out (`coins-spent`), which books nothing. They go over their own port
  * (`CAT21_SPEND_PORT`), one question per connection the popup opens, so only
  * the service worker answers: every open extension page answers a broadcast runtime
  * message. The service worker answers only its own extension pages
@@ -13,6 +14,8 @@ import type { CoinAddresses } from './cat21/coin-addresses';
 export const CAT21_SPEND_PORT = 'cat21-spend';
 export type Cat21SpendRequest =
   | { source: 'cat21-spend'; kind: 'spent-today'; accountId: string }
+  /** A transaction of the page went out or may have: the agent's coin read is outdated. */
+  | { source: 'cat21-spend'; kind: 'coins-spent' }
   | {
       source: 'cat21-spend';
       kind: 'book-manual';
@@ -34,6 +37,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function isCat21SpendRequest(message: unknown): message is Cat21SpendRequest {
   if (!isRecord(message) || message.source !== 'cat21-spend') return false;
+  if (message.kind === 'coins-spent') return true;
   if (typeof message.accountId !== 'string') return false;
   if (message.kind === 'spent-today') return true;
   const account = message.account;

@@ -5,6 +5,11 @@ import { broadcastVia } from 'ordpool-sdk/core';
 import { decodeBitcoinTx } from '@leather.io/bitcoin';
 import { delay } from '@leather.io/utils';
 
+// HACK -- Cat21: what tells the agent's coin read of a spend.
+import { tellingSpends } from '@shared/cat21/after-broadcast';
+
+import { tellCoinsSpent } from '@app/common/tell-coins-spent';
+
 import { useBitcoinClient } from '../clients/bitcoin-client';
 import { useCheckTaprootUtxos } from './use-check-taproot-utxos';
 
@@ -50,9 +55,12 @@ export function useBitcoinBroadcastTransaction() {
         if (!resp.ok) throw new Error(await resp.text());
         const txid = await resp.text();
         */
-        const txid = await broadcastVia(raw => client.transactionsApi.broadcastTransaction(raw))(
-          tx
-        );
+        /* HACK -- Cat21: the agent reads the same coins in the service worker,
+           which drops its last read once this went out or may have. */
+        const txid = await tellingSpends(
+          broadcastVia(raw => client.transactionsApi.broadcastTransaction(raw)),
+          tellCoinsSpent
+        )(tx);
         // simulate slower broadcast time to allow mempool refresh
         await delay(delayTime);
         onSuccess?.(txid);

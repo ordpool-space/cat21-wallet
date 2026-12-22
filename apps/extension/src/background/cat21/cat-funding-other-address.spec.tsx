@@ -68,8 +68,12 @@ interface Io {
   postRefusal: string | null;
   /** Hands the funding pick every free coin of the scan, as a list without its address filter would. */
   unfiltered: boolean;
+  /** How often the popup's word of a spend dropped the agent's coin read. */
+  coinReadDrops: number;
 }
-const io = vi.hoisted((): Io => ({ posted: [], postRefusal: null, unfiltered: false }));
+const io = vi.hoisted(
+  (): Io => ({ posted: [], postRefusal: null, unfiltered: false, coinReadDrops: 0 })
+);
 
 /** The orderbook's `POST /api/v1/bids`: takes the bid, or refuses it with `io.postRefusal`. */
 function orderbookPost(_url: string, bid: unknown): Promise<unknown> {
@@ -334,6 +338,9 @@ async function popupDeps(
           },
           {
             isOwnPage: () => true,
+            dropCoinReads: () => {
+              io.coinReadDrops += 1;
+            },
             readRoot: () => Promise.resolve(root),
             signerFor: (expected, readPolicy, checkedPolicy, coinAddresses) =>
               createBackgroundSigner({
@@ -489,6 +496,7 @@ beforeEach(() => {
   io.posted.length = 0;
   io.postRefusal = null;
   io.unfiltered = false;
+  io.coinReadDrops = 0;
   vi.spyOn(Date, 'now').mockImplementation(() => (clock += 1_000));
   initBackgroundServices(() => defaultCurrentNetwork);
   vi.spyOn(axios, 'post').mockImplementation(orderbookPost);
@@ -526,6 +534,8 @@ describe('a cat action with coins at other addresses of the account', () => {
     ]);
     expect(result.ok).toBe(true);
     expect(sent + posted).toBe(1);
+    // A popup's broadcast reaches the service worker; a bid broadcasts nothing.
+    expect(io.coinReadDrops).toBe(c.path === 'popup' ? sent : 0);
     // The counter the refused cases read as 0.
     expect(signatures).toBeGreaterThan(0);
     const payment = `${PAYMENT_COIN.txid}:0`;

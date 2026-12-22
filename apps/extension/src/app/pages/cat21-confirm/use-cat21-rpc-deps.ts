@@ -9,11 +9,13 @@ import { type CatId, type CoreFundingUtxo } from 'ordpool-sdk/core';
 import { getCat21OrdApiClient } from '@leather.io/services';
 
 import { askCat21Spend, askOverCat21SpendPort, bookOrRefuse } from '@shared/cat21-spend-messages';
+import { tellingSpends } from '@shared/cat21/after-broadcast';
 import { type Cat21OrdCat, fetchCatById } from '@shared/cat21/cat21-ord-cats';
 import type { CoinAddresses } from '@shared/cat21/coin-addresses';
 import { otherAddressFunds } from '@shared/cat21/other-address-funds';
 
 import { useCat21SessionSigner } from '@app/common/cat21-orderbook/use-cat21-session-signer';
+import { tellCoinsSpent } from '@app/common/tell-coins-spent';
 import { useBitcoinClient } from '@app/query/bitcoin/clients/bitcoin-client';
 import { useCurrentNativeSegwitUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import { type RootState } from '@app/store';
@@ -282,8 +284,12 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
       // Wallet-routed broadcast via Leather's existing
       // `transactionsApi.broadcastTransaction` (the network's bitcoin API,
       // `BITCOIN_API_BASE_URL_MAINNET` = api.ordpool.space on mainnet).
-      broadcast: broadcastViaBitcoinApi(rawHex =>
-        bitcoinClient.transactionsApi.broadcastTransaction(rawHex)
+      // The agent reads the same coins, so the service worker hears of it.
+      broadcast: tellingSpends(
+        broadcastViaBitcoinApi(rawHex =>
+          bitcoinClient.transactionsApi.broadcastTransaction(rawHex)
+        ),
+        tellCoinsSpent
       ),
       // The account's spendable (non-cat) native-segwit bucket as a plain
       // list. The SDK core does its own content-checked selection + fee

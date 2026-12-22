@@ -3,7 +3,8 @@
  * (`Cat21SpendRequest`): the account's spend booked today, and booking a
  * manual signature's spend before the popup signs, both on the spend ledger
  * the agent's calls book into, so the daily limits count both modes on one
- * counter (HARD RULE #12).
+ * counter (HARD RULE #12). It also takes the popup's word that a transaction
+ * went out, and drops the agent's coin read then.
  *
  * Only our own extension pages are answered (`isOwnPage`). The account the
  * popup names must be the active account of the stored wallet state; another
@@ -44,6 +45,8 @@ interface Cat21SpendWires {
       own: { paymentAddress: string; ordinalsAddress: string; ordinalsPublicKey: string }
     ): Promise<number>;
   };
+  /** Ends the reuse of the agent's last coin read (`AgentUtxoCache.drop`). */
+  dropCoinReads(): void;
   /** `SpendLedger.spentToday`. */
   spentToday(accountId: string): Promise<number>;
 }
@@ -58,6 +61,11 @@ export async function answerCat21SpendRequest(
   wires: Cat21SpendWires
 ): Promise<Cat21SpendReply> {
   if (!wires.isOwnPage(sender)) return refused('sender-refused');
+  if (request.kind === 'coins-spent') {
+    wires.dropCoinReads();
+    // It books nothing.
+    return { ok: true, sats: 0 };
+  }
   try {
     const stored = storedAgentAccount(await wires.readRoot(), () => wires.readRoot());
     if (!stored) return refused('no-active-account');

@@ -15,8 +15,24 @@ vi.mock('./use-check-taproot-utxos', () => ({
 
 const TXID = 'a'.repeat(64);
 
+/** What the page tells the service worker over its port. */
+const toWorker = vi.fn();
+
 async function broadcast(response: Response | Error) {
   broadcastTransaction.mockReset();
+  toWorker.mockReset();
+  vi.stubGlobal('chrome', {
+    runtime: {
+      connect: () => ({
+        postMessage: toWorker,
+        disconnect: () => undefined,
+        onMessage: {
+          addListener: (reply: (message: unknown) => void) => reply({ ok: true, sats: 0 }),
+        },
+        onDisconnect: { addListener: () => undefined },
+      }),
+    },
+  });
   if (response instanceof Error) broadcastTransaction.mockRejectedValue(response);
   else broadcastTransaction.mockResolvedValue(response);
   const onSuccess = vi.fn();
@@ -75,5 +91,22 @@ describe('useBitcoinBroadcastTransaction', () => {
     const { onSuccess, onError } = await broadcast(new TypeError('Failed to fetch'));
     expect(onSuccess).not.toHaveBeenCalled();
     expect(onError.mock.calls[0]?.[0]?.message).toMatch(/^The transaction may have been sent\./);
+  });
+
+  const COINS_SPENT = { source: 'cat21-spend', kind: 'coins-spent' };
+  it.each([
+    ['a sent transaction', () => new Response(TXID, { status: 200 }), [[COINS_SPENT]]],
+    ['an unclear outcome', () => new TypeError('Failed to fetch'), [[COINS_SPENT]]],
+    ['a refusal, which sent nothing', () => new Response('dust', { status: 400 }), []],
+  ])("tells the agent's coin read of %s", async (_label, answer, told) => {
+    await broadcast(answer());
+    expect(toWorker.mock.calls).toEqual(told);
+  });
+
+  it('a service worker that cannot be reached changes nothing for the sender', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const sent = broadcast(new Response(TXID, { status: 200 }));
+    vi.stubGlobal('chrome', { runtime: {} });
+    expect((await sent).onSuccess).toHaveBeenCalledWith(TXID);
   });
 });

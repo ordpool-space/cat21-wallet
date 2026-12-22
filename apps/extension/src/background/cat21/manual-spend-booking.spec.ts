@@ -87,6 +87,7 @@ async function harness(opts: { policy?: unknown; walletType?: 'software' | 'ledg
         now: () => Date.parse('2026-12-13T12:00:00Z'),
       }),
     spentToday: (id: string) => ledger.spentToday(id),
+    dropCoinReads: vi.fn(),
   };
   return { wires, ledger };
 }
@@ -162,6 +163,21 @@ describe("the popup's spend questions to the service worker", () => {
       reason: 'coin-not-at-payment-address',
     });
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+
+  it("drops the agent's coin read when a page of ours says a transaction went out", async () => {
+    const { wires, ledger } = await harness();
+    const spent = { source: 'cat21-spend', kind: 'coins-spent' } as const;
+    expect(await answerCat21SpendRequest(spent, OWN_PAGE, wires)).toEqual({ ok: true, sats: 0 });
+    expect(wires.dropCoinReads).toHaveBeenCalledTimes(1);
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+
+    const website = { id: 'own', url: 'https://example.com/', tab: {} };
+    expect(await answerCat21SpendRequest(spent, website, wires)).toEqual({
+      ok: false,
+      reason: 'sender-refused',
+    });
+    expect(wires.dropCoinReads).toHaveBeenCalledTimes(1);
   });
 
   it('answers no other sender: no state read, nothing booked', async () => {

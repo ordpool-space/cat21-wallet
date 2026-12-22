@@ -19,6 +19,7 @@ import {
 
 import { listenForSessionDurationPort } from '@shared/analytics/session-duration-tracking';
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
+import { tellingSpends } from '@shared/cat21/after-broadcast';
 import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
 import type { CoinAddresses } from '@shared/cat21/coin-addresses';
 import { logger } from '@shared/logger';
@@ -118,6 +119,7 @@ chrome.runtime.onConnect.addListener(port => {
     readRoot: readPersistedRoot,
     signerFor: signerOnLedger,
     spentToday: accountId => spendLedger.spentToday(accountId),
+    dropCoinReads: () => agentUtxoCache.drop(),
   });
 });
 
@@ -213,7 +215,7 @@ function signerOnLedger(
 // `recommendFunding`) names what is on each coin and auto-selects only a
 // clean one.
 // The service worker has no HTTP cache: a successful read serves the agent for
-// 30 s, a failed one rejects and is never replaced by the earlier state
+// 30 s or until a broadcast, the agent's or the popup's; a failed one rejects and is never replaced by the earlier state
 // (`agent-utxo-cache.ts`).
 const agentUtxoCache = createAgentUtxoCache({
   read: ({ fingerprint, descriptor }: { fingerprint: string; descriptor: string }) =>
@@ -257,11 +259,14 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
     readFunding: readCatFunding,
     contentPorts: ordContentPorts,
     broadcaster: network =>
-      broadcastViaBitcoinApi(rawHex =>
-        bitcoinClient({
-          networkName: network.chain.bitcoin.bitcoinNetwork,
-          basePath: network.chain.bitcoin.bitcoinUrl,
-        }).transactionsApi.broadcastTransaction(rawHex)
+      tellingSpends(
+        broadcastViaBitcoinApi(rawHex =>
+          bitcoinClient({
+            networkName: network.chain.bitcoin.bitcoinNetwork,
+            basePath: network.chain.bitcoin.bitcoinUrl,
+          }).transactionsApi.broadcastTransaction(rawHex)
+        ),
+        () => agentUtxoCache.drop()
       ),
     bidPoster: signBip322 => postBidWithSession({ signBip322, storage: orderbookSessionStorage }),
     askPublisher: signBip322 =>

@@ -218,8 +218,10 @@ export const CAT21_MCP_TOOLS = [
       'otherAddressSats sit at other addresses of this account and cannot pay for a cat21_* ' +
       'action: the person sends them to paymentAddress first. ' +
       'protectedSats sit on coins with a cat, uncheckedSats on coins that could not be checked, ' +
-      'for the reasons in uncheckedCauses. The numbers can be up to 30 seconds old, so ' +
-      'subtract what you just spent.',
+      'for the reasons in uncheckedCauses. The numbers are read again after 30 seconds and after ' +
+      'every spend of this wallet. After a spend the change shows only after the next read, once ' +
+      'it is confirmed; until electrs knows the transaction the old numbers can still come back ' +
+      'briefly.',
     inputSchema: { type: 'object', properties: {} },
   },
   {

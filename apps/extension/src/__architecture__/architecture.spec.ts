@@ -3467,6 +3467,23 @@ describe('no request reaches Leather’s API: coins and history come address by 
       'return coinSats(await agentUtxoCache.get({ fingerprint, descriptor }), address);'
     );
     expect(src).toContain('paymentCoinSats: readPaymentCoinSats,');
+    // A broadcast ends the reuse: the agent's own, and any of the popup's.
+    expect(src).toMatch(
+      /broadcaster: network =>\s*tellingSpends\([\s\S]{0,400}\(\) => agentUtxoCache\.drop\(\)\s*\)/u
+    );
+    expect(src).toContain('dropCoinReads: () => agentUtxoCache.drop(),');
+    const popupBroadcasts = findFiles([join(EXTENSION_ROOT, 'src/app')], SOURCE_EXTS)
+      .filter(f => !/\.spec\.tsx?$/u.test(f))
+      .filter(f => /transactionsApi\.broadcastTransaction\(/u.test(liveCode(read(f))));
+    expect(popupBroadcasts.map(f => relative(join(EXTENSION_ROOT, 'src'), f)).sort()).toEqual([
+      'app/pages/cat21-confirm/use-cat21-rpc-deps.ts',
+      'app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction.ts',
+    ]);
+    for (const file of popupBroadcasts) {
+      expect(liveCode(read(file))).toMatch(
+        /tellingSpends\(\s*broadcastVia[\s\S]{0,200}\),\s*tellCoinsSpent\s*\)/u
+      );
+    }
     expect(src).not.toMatch(
       /readAvailableUtxos[\s\S]{0,200}getUtxosService\(\)\.getDescriptorUtxos\(fingerprint, descriptor\);\s*return/u
     );
