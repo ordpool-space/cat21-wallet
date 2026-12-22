@@ -29,7 +29,7 @@ import { type AgentPolicy, type CatId, isCatId, parseCatId } from 'ordpool-sdk/c
 import type { BitcoinNetworkModes, NetworkConfiguration } from '@leather.io/models';
 
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
-import type { CoinAddresses } from '@shared/cat21/coin-addresses';
+import { type CoinAddresses, catCoinAddress } from '@shared/cat21/coin-addresses';
 import { otherAddressFunds } from '@shared/cat21/other-address-funds';
 
 import {
@@ -141,14 +141,13 @@ export async function runAutonomousCat21Call(
   if (!stored) return denied('agent-disabled', 'no-active-account');
   const { expected, policy } = stored;
   if (!policy || !policy.enabled) return denied('agent-disabled', 'agent mode is off');
-  // This call's last read of the coins.
+  // This call's last read of the coins, and the cat it acts on.
   let funding: CatFunding | null = null;
-  const signer = wires.signerFor(
-    expected,
-    stored.readPolicy,
-    policy,
-    () => funding?.coinAddresses ?? {}
-  );
+  let catCoin: CoinAddresses = {};
+  const signer = wires.signerFor(expected, stored.readPolicy, policy, () => ({
+    ...catCoin,
+    ...funding?.coinAddresses,
+  }));
   let account: AccountPublic;
   let spentTodaySats: number;
   try {
@@ -177,6 +176,7 @@ export async function runAutonomousCat21Call(
           found => ({ found }),
           (error: unknown) => ({ error })
         );
+  if (cat && 'found' in cat) catCoin = catCoinAddress(cat.found);
   const [fingerprint] = expected.accountId.split(':');
 
   const postBid = wires.bidPoster(message => signer.signOrderbookSessionMessage(message));

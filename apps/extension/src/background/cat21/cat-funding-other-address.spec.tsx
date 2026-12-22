@@ -62,7 +62,7 @@ import { type Cat21RpcDeps, Cat21RpcService } from './cat21-rpc.service';
 import { initBackgroundServices } from './init-background-services';
 import { answerCat21SpendPort } from './manual-spend-booking';
 import { createSpendLedger } from './spend-ledger';
-import type { Cat21RpcResult } from './types';
+import type { Cat21Intent, Cat21RpcResult } from './types';
 
 interface Io {
   /** The bids handed to the orderbook post. */
@@ -295,11 +295,20 @@ function startWorker({ ledger = ledgerInMemory(), area = sessionArea() } = {}) {
 }
 type Worker = ReturnType<typeof startWorker>;
 
-async function runAgent(action: Action, { ledger, coins }: Worker): Promise<Cat21RpcResult> {
+function runAgent(action: Action, worker: Worker): Promise<Cat21RpcResult> {
+  return agentCall(action, ACTIONS[action], catFor(action), worker);
+}
+
+async function agentCall(
+  action: Action | 'accept_bid',
+  intent: Cat21Intent,
+  cat: Cat21OrdCat,
+  { ledger, coins }: Worker
+): Promise<Cat21RpcResult> {
   const root = await stored();
   const keyAccess = keyAccessOn(areas(root));
   return runAutonomousCat21Call(
-    { type: `cat21_${action}`, payload: { ...ACTIONS[action], mode: 'autonomous' } },
+    { type: `cat21_${action}`, payload: { ...intent, mode: 'autonomous' } },
     {
       isUnlocked: () => keyAccess.isUnlocked(),
       readRoot: () => Promise.resolve(root),
@@ -315,7 +324,7 @@ async function runAgent(action: Action, { ledger, coins }: Worker): Promise<Cat2
           now: () => Date.now(),
         }),
       spentToday: id => ledger.spentToday(id),
-      fetchCat: () => Promise.resolve(catFor(action)),
+      fetchCat: () => Promise.resolve(cat),
       // As `readCatFunding` in background.ts.
       readFunding: async (fingerprint, descriptor, paymentAddress) =>
         catFunding(await coins.read({ fingerprint, descriptor }), paymentAddress),
@@ -645,8 +654,8 @@ describe('a cat action with coins at other addresses of the account', () => {
   it.each([
     { address: BIP84_FIRST_ADDRESS, signs: true },
     { address: BIP84_SECOND_ADDRESS, signs: false },
-  ])("popup: an accept signs the seller's cat at $address: $signs", async ({ address, signs }) => {
-    // An accept reads no funding coins; cat21-ord says where the cat's coin is.
+  ])('popup: the signer signs a cat coin at $address: $signs', async ({ address, signs }) => {
+    // Without a funding read cat21-ord alone says where the cat's coin is.
     fakeEsplora([]);
     const deps = await popupDeps('transfer', startWorker(), ordCat(address));
     const bid = new btc.Transaction();
@@ -662,6 +671,88 @@ describe('a cat action with coins at other addresses of the account', () => {
     const signed = deps.signWithConfirmation(bid.toPSBT(), ACTIONS.transfer, [0]);
     if (signs) expect((await signed).weight).toBeGreaterThan(0);
     else await expect(signed).rejects.toThrow('spend-refused: coin-not-at-payment-address');
+  });
+});
+
+const PRICE_SATS = 5_000;
+
+function scriptAt(address: string) {
+  return btc.OutScript.encode(btc.Address(btc.NETWORK).decode(address));
+}
+
+/**
+ * A buyer's half-signed bid on the cat at `address`, laid out as ord's offer:
+ * input 0 the cat's coin, unsigned; output 0 the cat at its value, output 1 the
+ * price plus that value to the seller's payment address.
+ */
+function bidOnCatAt(address: string): Uint8Array {
+  const buyerKey = new Uint8Array(32).fill(7);
+  const buyer = btc.p2wpkh(pubECDSA(buyerKey), btc.NETWORK);
+  const tx = new btc.Transaction();
+  tx.addInput({
+    txid: CAT_TXID,
+    index: 0,
+    sequence: 0xfffffffd,
+    witnessUtxo: { script: scriptAt(address), amount: 546n },
+  });
+  tx.addInput({
+    txid: 'b7'.repeat(32),
+    index: 0,
+    witnessUtxo: { script: buyer.script, amount: 10_000n },
+    sighashType: btc.SigHash.ALL,
+  });
+  tx.addOutput({ script: buyer.script, amount: 546n });
+  tx.addOutputAddress(BIP84_FIRST_ADDRESS, BigInt(PRICE_SATS + 546), btc.NETWORK);
+  tx.signIdx(buyerKey, 1);
+  return tx.toPSBT();
+}
+
+describe('accepting a bid, end to end', () => {
+  it.each([
+    { path: 'popup', address: BIP86_FIRST_ADDRESS, at: 'taproot', detail: null },
+    { path: 'agent', address: BIP86_FIRST_ADDRESS, at: 'taproot', detail: null },
+    { path: 'popup', address: BIP84_FIRST_ADDRESS, at: 'payment', detail: null },
+    // An agent sells only a cat at the ordinals address, and reads that reason.
+    {
+      path: 'agent',
+      address: BIP84_FIRST_ADDRESS,
+      at: 'payment',
+      detail: 'sign-failed: cat-input-mismatch',
+    },
+  ] as const)('$path, the cat at the $at address: $detail', async ({ path, address, detail }) => {
+    const worker = startWorker();
+    const broadcast = fakeEsplora([]);
+    const signatures = countAccountSignatures(await account());
+    const cat = ordCat(address);
+    const intent = {
+      bidPsbt: Buffer.from(bidOnCatAt(address)).toString('base64'),
+      expectedCatId: CAT_ID,
+      expectedCatIds: [CAT_ID],
+      expectedInscriptionIds: [],
+      expectedPriceSats: PRICE_SATS,
+      expectedSellerUtxo: { txid: CAT_TXID, vout: 0 },
+    };
+    const result =
+      path === 'agent'
+        ? await agentCall('accept_bid', intent, cat, worker)
+        : await new Cat21RpcService(await popupDeps('transfer', worker, cat)).acceptBid(
+            intent,
+            'popup'
+          );
+    const left = {
+      sent: broadcast.length,
+      signed: signatures.count > 0,
+      booked: await worker.ledger.spentToday(ACCOUNT_ID),
+    };
+    if (detail) {
+      expect(result).toEqual({ ok: false, value: { reason: 'broadcast-failed', detail } });
+      expect(left).toEqual({ sent: 0, signed: false, booked: 0 });
+      return;
+    }
+    expect(result).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
+    // A sale spends nothing of the day's limit.
+    expect(left).toEqual({ sent: 1, signed: true, booked: 0 });
+    expect(spentBy(broadcast[0])).toEqual([`${CAT_TXID}:0`, `${'b7'.repeat(32)}:0`]);
   });
 });
 
