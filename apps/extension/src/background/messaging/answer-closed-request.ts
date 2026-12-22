@@ -5,6 +5,7 @@ import { delay } from '@leather.io/utils';
 import { logger } from '@shared/logger';
 import {
   type AnswerOnClose,
+  deliverKeptAnswersTo,
   forgetRequest,
   keepWindowOfRequest,
   keptRequests,
@@ -12,10 +13,15 @@ import {
   removeNotesWithoutRequest,
   withRequest,
 } from '@shared/messaging/answer-on-window-close';
+import type { OriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
+
 import {
-  type OriginatingFrame,
-  sendMessageToOriginatingFrame,
-} from '@shared/messaging/send-message-to-originating-frame';
+  giveUndelivered,
+  giveUndeliveredOf,
+  giveUndeliveredTo,
+  keepUndelivered,
+  sendAnswer,
+} from './undelivered-answers';
 
 /** A node lists a transaction shortly after it took it, so one miss says nothing. */
 const lookUps = 6;
@@ -44,53 +50,69 @@ async function isKnownToNetwork(bitcoinUrl: string, txid: string): Promise<boole
 
 async function lookUp(answer: Extract<AnswerOnClose, { kind: 'look-up' }>) {
   for (let count = 1; count <= lookUps; count++) {
-    if (await isKnownToNetwork(answer.bitcoinUrl, answer.txid)) return answer.found;
+    if (await isKnownToNetwork(answer.bitcoinUrl, answer.txid))
+      return { isFound: true, response: answer.found };
     if (count < lookUps) await delay(lookUpPauseMs);
   }
-  return answer.unknown;
+  return { isFound: false, response: answer.unknown };
 }
 
-/** Never rejects or throws, so the request of a site that is gone is removed, too. */
-async function send(frame: OriginatingFrame, response: unknown) {
-  try {
-    await sendMessageToOriginatingFrame(frame, response);
-  } catch (error) {
-    logger.error('The site of a closed request cannot be reached', error);
-  }
+type KeptAnswer = NonNullable<Awaited<ReturnType<typeof readAnswerOnClose>>>;
+
+function logUngiven(error: unknown) {
+  logger.error('A kept answer was not given', error);
 }
 
 /**
- * The request goes once its answer was delivered, so a service worker that
- * stops before that answers after its next start. It goes, too, when the
- * document that asked is gone: no other one may have the answer.
+ * The answer is stored apart from the request before the request goes, so a
+ * service worker that stops in between answers after its next start. When it
+ * cannot be stored, the request goes once its answer was delivered.
  */
-async function tell(key: string, frame: OriginatingFrame, response: unknown) {
-  await send(frame, response);
+async function tell(key: string, { frame, origin }: KeptAnswer, response: unknown) {
+  try {
+    await keepUndelivered(key, { ...frame, origin, response });
+  } catch (error) {
+    logger.error('The answer of a closed request was not stored', error);
+    await sendAnswer(frame, response);
+    return await forgetRequest(key);
+  }
   await forgetRequest(key);
+  giveUndeliveredOf(key).catch(logUngiven);
+}
+
+/**
+ * For a document of a site that is there, from its first load or because the
+ * person went back to it: gives it the answers that did not reach it.
+ */
+export function answerReturnedDocument(frame: OriginatingFrame, origin: string) {
+  deliverKeptAnswersTo(frame, origin).catch(logUngiven);
+  giveUndeliveredTo(frame, origin).catch(logUngiven);
 }
 
 /**
  * Gives the site of a closed window the answer kept for it. A page that still
  * runs takes no step meanwhile, except while the network is asked: an answer
- * the page gave then is the one that counts.
+ * the page gave then is the one that counts, unless it says that the outcome is
+ * not known and the network has the transaction.
  */
 async function answerClosedRequest(key: string) {
   const open = await withRequest(key, async () => {
     const kept = await readAnswerOnClose(key);
     if (!kept) return null;
     if (kept.answer.kind === 'look-up') return kept.answer;
-    if (kept.answer.kind === 'answer') await tell(key, kept.frame, kept.answer.response);
+    if (kept.answer.kind === 'answer') await tell(key, kept, kept.answer.response);
     else await forgetRequest(key);
     return null;
   });
   if (!open) return;
-  const response = await lookUp(open);
+  const { isFound, response } = await lookUp(open);
   await withRequest(key, async () => {
     const kept = await readAnswerOnClose(key);
     if (!kept) return;
     if (kept.answer.kind === 'answered') await forgetRequest(key);
-    else if (kept.answer.kind === 'answer') await tell(key, kept.frame, kept.answer.response);
-    else await tell(key, kept.frame, response);
+    else if (kept.answer.kind === 'answer' && !(isFound && kept.answer.isOutcomeUnknown))
+      await tell(key, kept, kept.answer.response);
+    else await tell(key, kept, response);
   });
 }
 
@@ -137,15 +159,19 @@ async function requestsWithoutWindow() {
   );
 }
 
+/** None in a browser that does not name them, so that no request waits for good. */
+async function openPages() {
+  if (!('getContexts' in chrome.runtime)) return [];
+  return await chrome.runtime.getContexts({ contextTypes: [chrome.runtime.ContextType.TAB] });
+}
+
 /**
  * Finds the window of a request by the address of its page, which carries the
  * key. One that no page carries is answered: its window is gone.
  */
 async function followLeftWindows() {
   if ((await requestsWithoutWindow()).length === 0) return;
-  const pages = await chrome.runtime.getContexts({
-    contextTypes: [chrome.runtime.ContextType.TAB],
-  });
+  const pages = await openPages();
   // Read after the pages: one may keep its window and leave its address meanwhile.
   for (const key of await requestsWithoutWindow()) {
     const page = pages.find(({ documentUrl }) => documentUrl?.includes(key));
@@ -176,6 +202,7 @@ export function answerClosedRequests() {
   chrome.windows.onRemoved.addListener(windowId => {
     answerWindow(windowId).catch(logUnread);
   });
+  giveUndelivered().catch(logUngiven);
   answerWhatIsLeft().catch(logUnread);
   removeNotesWithoutRequest().catch(logUnread);
 }

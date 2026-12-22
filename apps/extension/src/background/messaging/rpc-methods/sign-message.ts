@@ -90,7 +90,7 @@ export const signMessageHandler = defineRpcRequestHandler(
       requestParams.push(['accountIndex', (request.params as any).account.toString()]);
     }
 
-    const { documentId, urlParams, tabId } =
+    const { documentId, origin, urlParams, tabId } =
       await createConnectingAppSearchParamsWithLastKnownAccount(port, requestParams);
     /* HACK -- Cat21: the site is told when the browser opens no window. Upstream:
     const { id } = await triggerRequestPopupWindowOpen(RouteUrls.RpcSignBip322Message, urlParams); */
@@ -103,6 +103,6 @@ export const signMessageHandler = defineRpcRequestHandler(
     });
     if (id === null) return;
 
-    sendErrorResponseOnUserPopupClose({ documentId, tabId, id, request });
+    sendErrorResponseOnUserPopupClose({ documentId, origin, tabId, id, request });
   }
 );

@@ -90,7 +90,7 @@ export const sendTransferHandler = defineRpcRequestHandler(
       requestParams.push(['accountIndex', params.account.toString()]);
     }
 
-    const { documentId, urlParams, tabId } =
+    const { documentId, origin, urlParams, tabId } =
       await createConnectingAppSearchParamsWithLastKnownAccount(port, requestParams);
 
     /* HACK -- Cat21: the request is kept before its window opens. Upstream:
@@ -101,6 +101,7 @@ export const sendTransferHandler = defineRpcRequestHandler(
       path: RouteUrls.RpcSendTransfer,
       urlParams,
       documentId,
+      origin,
       tabId,
       request,
     });

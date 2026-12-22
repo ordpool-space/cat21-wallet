@@ -362,7 +362,8 @@ answer stays kept until `chrome.tabs.sendMessage` says that the document of the
 site has it (`answerDelivered`). When the page ends in between, the background
 gives the kept answer as the window closes or at its next start, and a page of
 the request that is loaded again gives it at once (`deliverKeptAnswer`). The
-background, too, removes a request only once its answer was delivered. So a site
+background stores its answer apart from the request, removes the request, and
+only then sends it (`undelivered-answers.ts`). So a site
 may get one answer twice; its provider takes the first message for a request and
 listens for no second one (`request-answer.spec.ts`). When the answer cannot be
 stored, an approved request keeps the answer of its last step, and one that was
@@ -373,12 +374,31 @@ An answer goes only to the document that asked: the background stored its
 `documentId` before the window opened, and Chrome gives a message with that id to
 no other document, also when the same tab shows another page.
 
+The browser can keep a page the person left for the way back and show the same
+document again, with its request still waiting. A message to such a page neither
+arrives nor fails. Its answer stays stored, with the document, the tab, the
+origin and nothing else of the request, and is given once a document with that
+id and that origin connects again (`answerReturnedDocument`; the content script
+opens a new port then). It goes once the document has it, once the document is
+gone, or with the browser session. At most 100 answers wait. Above that the
+oldest error without a txid goes first, and an answer with a result or a txid
+only when no such error is left.
+
+A note nobody can read counts as an approval: a refusal of the dialog does not
+replace it, and the request takes no second approval (`stageOf`). When the page
+says that the outcome is not known and the look-up finds the transaction, the
+site gets the txid; any other answer of the page stands.
+
+In a browser that names no open pages (`chrome.runtime.getContexts`), a request
+whose window was not stored is answered and removed at the next start.
+
 **Remaining limits, where the site cannot be told:** the document that asked is
-gone, because its tab was closed, reloaded or led to another page, and the answer
-is then dropped; the browser was closed; or the storage took neither the answer
-nor anything before the approval and the page ended in the same moment, where
-nothing was signed. An answer given while another page stands in the tab is
-dropped, also when the person goes back to the first one afterwards.
+gone, because its tab was closed or reloaded, or because the browser did not keep
+the page the person left, and the answer is then dropped; the browser was closed;
+or the storage took neither the answer nor anything before the approval and the
+page ended in the same moment, where nothing was signed. The addresses of
+`getAddresses` and the signature of `signMessage` are sent once and not kept, so
+a page that was left meanwhile has to ask again; only their rejection waits.
 
 The answers:
 

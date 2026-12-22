@@ -65,6 +65,26 @@ describe('the answer kept for a closed window', () => {
     }
   );
 
+  describe('beside a note nobody can read', () => {
+    beforeEach(() => browser.chrome.storage.session.set({ [`request-note-${key}`]: 'unreadable' }));
+
+    it('is no refusal, so the request takes no approval after it', async () => {
+      expect(await keepAnswerOnClose(key, 'refused', answerOf('refused'))).toBe(true);
+      expect(await takeApproval(key, answerOf('approved'))).toBe('approved');
+      expect(await keptResponse()).toMatchObject(answerOf('unknown'));
+      await withdrawRefusalOnClose(key);
+      expect(await readRequestEnd(key)).toBe('approved');
+    });
+
+    it.each(['approved', 'signed', 'sending', 'answered'] as const)(
+      'is the one of the stage "%s"',
+      async stage => {
+        expect(await keepAnswerOnClose(key, stage, answerOf(stage))).toBe(true);
+        expect(await keptResponse()).toMatchObject(answerOf(stage));
+      }
+    );
+  });
+
   it('is kept after a write that failed', async () => {
     browser.failWrites(1);
     await expect(keepAnswerOnClose(key, 'approved', answerOf('approved'))).rejects.toThrow();

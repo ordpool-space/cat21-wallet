@@ -7,13 +7,15 @@ import { RpcErrorCode } from '@leather.io/rpc';
 
 import { RpcErrorMessage } from '@shared/rpc/methods/validation.utils';
 
+import { answerClosedRequests, answerReturnedDocument } from './answer-closed-request';
 import { getAddressesHandler } from './rpc-methods/get-addresses';
 import { openHandler } from './rpc-methods/open';
 import { sendTransferHandler } from './rpc-methods/send-transfer';
 import { signMessageHandler } from './rpc-methods/sign-message';
 import { signPsbtHandler } from './rpc-methods/sign-psbt';
 
-/** What a site hears for each request that opens a window, when the browser opens none. */
+/** What a site hears for each request that opens a window, when the browser opens none, and
+ * when its page was left as the window closed. */
 
 const mocks = vi.hoisted(() => ({ popup: vi.fn() }));
 vi.mock('@background/popup', () => ({ popup: mocks.popup }));
@@ -144,5 +146,25 @@ describe.each(Object.entries(sites))('a %s request', (method, ask) => {
     expect(browser.answers).toEqual(
       method === 'open' ? [expect.objectContaining({ result: { success: true } })] : []
     );
+  });
+
+  test.skipIf(method === 'open')('hears the rejection once its page is back', async () => {
+    mocks.popup.mockResolvedValue({ id: browser.windowId });
+    answerClosedRequests();
+    await ask();
+    browser.leaveSite();
+    browser.close();
+    await new Promise(resolve => setTimeout(resolve));
+    expect(browser.answers).toEqual([]);
+    browser.returnToSite();
+    answerReturnedDocument({ documentId: 'DOC-4F2A', tabId: 7 }, 'https://app.example.com');
+    await new Promise(resolve => setTimeout(resolve));
+    expect(browser.answers).toEqual([
+      expect.objectContaining({
+        id,
+        error: expect.objectContaining({ code: RpcErrorCode.USER_REJECTION }),
+      }),
+    ]);
+    expect(browser.stored()).toEqual([]);
   });
 });

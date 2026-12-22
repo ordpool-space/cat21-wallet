@@ -67,6 +67,8 @@ function unpackedExtensionId(pathToExtension: string): string {
 interface TestOptions {
   /** Absolute path of an executable native host for `space.cat21.wallet`, or null for none. */
   nativeHostPath: string | null;
+  /** Chrome keeps a page that was left for the way back, as it does for people; Playwright turns that off. */
+  keepsLeftPages: boolean;
 }
 
 function profileWithNativeHost(hostPath: string, extensionId: string): string {
@@ -99,7 +101,8 @@ export const test = base.extend<TestFixtures>({
 */
 export const test = base.extend<TestFixtures & TestOptions>({
   nativeHostPath: [null, { option: true }],
-  context: async ({ nativeHostPath }, use, testInfo) => {
+  keepsLeftPages: [false, { option: true }],
+  context: async ({ nativeHostPath, keepsLeftPages }, use, testInfo) => {
     const pathToExtension = path.join(__dirname, '../../dist');
     /* HACK -- Cat21: PW_CHROMIUM_EXE lets a local run point at an
        already-installed Chrome-for-Testing binary (e.g. a newer revision
@@ -121,6 +124,7 @@ export const test = base.extend<TestFixtures & TestOptions>({
     const context = await chromium.launchPersistentContext(userDataDir, {
       headless: false,
       permissions: ['clipboard-read'],
+      ...(keepsLeftPages ? { ignoreDefaultArgs: ['--disable-back-forward-cache'] } : {}),
       ...(overrideExe ? { executablePath: overrideExe } : {}),
       args: [
         `--disable-extensions-except=${pathToExtension}`,

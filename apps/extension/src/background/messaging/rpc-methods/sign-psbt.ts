@@ -132,7 +132,7 @@ export const signPsbtHandler = defineRpcRequestHandler(signPsbt.method, async (r
 
   void trackRpcRequestSuccess({ endpoint: request.method });
 
-  const { documentId, urlParams, tabId } =
+  const { documentId, origin, urlParams, tabId } =
     await createConnectingAppSearchParamsWithLastKnownAccount(port, requestParams);
 
   /* HACK -- Cat21: the request is kept before its window opens. Upstream:
@@ -149,6 +149,7 @@ export const signPsbtHandler = defineRpcRequestHandler(signPsbt.method, async (r
     path: RouteUrls.RpcSignPsbt,
     urlParams,
     documentId,
+    origin,
     tabId,
     request,
     message: 'User rejected signing PSBT request',

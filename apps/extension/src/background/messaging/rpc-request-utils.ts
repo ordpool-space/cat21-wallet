@@ -120,6 +120,8 @@ export function listenForPopupClose({ documentId, id, tabId, response }: ListenF
 interface SiteRequest {
   tabId?: number;
   documentId: string;
+  /** Of the document; without it, an answer the document is not there for is dropped. */
+  origin?: string;
   request: RpcRequests;
   message?: string;
 }
@@ -160,11 +162,11 @@ export function sendErrorResponseOnUserPopupClose({
     id,
     response: createRpcErrorResponse(request.method, { ... }),
   }); */
-  const { documentId, tabId } = siteRequest;
+  const { documentId, origin, tabId } = siteRequest;
   if (!tabId) return;
   const key = crypto.randomUUID();
   const rejection = rejectionOf(siteRequest);
-  keepRequest(key, { frame: { documentId, tabId }, ...rejection, windowId: id })
+  keepRequest(key, { frame: { documentId, tabId }, origin, ...rejection, windowId: id })
     .then(() => followWindowOfRequest(key, id))
     .catch(error => {
       logger.error('The rejection of a closed request was not stored', error);
@@ -208,14 +210,14 @@ export async function openRequestWindow({
  * says so, and a listener gives the rejection. Without a window it is removed.
  */
 export async function openRequestToApprove({ path, urlParams, ...siteRequest }: OpenRequestArgs) {
-  const { documentId, tabId } = siteRequest;
+  const { documentId, origin, tabId } = siteRequest;
   const key = crypto.randomUUID();
   urlParams.set(requestKeyParam, key);
   const rejection = rejectionOf(siteRequest);
   let isKept = true;
   openHere(key);
   try {
-    await keepRequest(key, { frame: { documentId, tabId }, ...rejection });
+    await keepRequest(key, { frame: { documentId, tabId }, origin, ...rejection });
   } catch (error) {
     logger.error('The request was not stored', error);
     isKept = false;

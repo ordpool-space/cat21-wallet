@@ -14,7 +14,7 @@ import {
   takeApproval,
 } from '@shared/messaging/answer-on-window-close';
 
-import { answerClosedRequests } from './answer-closed-request';
+import { answerClosedRequests, answerReturnedDocument } from './answer-closed-request';
 
 const key = 'one';
 const frame = { documentId: 'DOC', tabId: 7 };
@@ -27,7 +27,10 @@ beforeEach(() => {
   browser = requestWindow();
   vi.stubGlobal('chrome', browser.chrome);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 function settle() {
   return new Promise(resolve => setTimeout(resolve));
@@ -78,6 +81,15 @@ describe('a request whose window a stopped background did not store', () => {
     expect(browser.answers).toEqual(['rejected']);
   });
 
+  test('is answered at the next start by a browser that names no pages', async () => {
+    const { getContexts: _, ContextType: __, ...runtime } = browser.chrome.runtime;
+    vi.stubGlobal('chrome', { ...browser.chrome, runtime });
+    answerClosedRequests();
+    await settle();
+    expect(browser.answers).toEqual(['rejected']);
+    expect(await readRequestEnd(key)).toBe('gone');
+  });
+
   test('stays open when its page keeps the window while the open ones are read', async () => {
     const read = Promise.withResolvers<void>();
     const { runtime } = browser.chrome;
@@ -97,6 +109,45 @@ describe('a request whose window a stopped background did not store', () => {
     read.resolve();
     await settle();
     expect(browser.answers).toEqual([]);
+  });
+
+  test('is rejected once more, and approved by nobody, when its page wrote its window too late', async () => {
+    const written = Promise.withResolvers<void>();
+    const { session } = browser.chrome.storage;
+    const isWriting = vi.fn();
+    vi.stubGlobal('chrome', {
+      ...browser.chrome,
+      storage: {
+        ...browser.chrome.storage,
+        session: {
+          ...session,
+          async set(items: Record<string, unknown>) {
+            isWriting();
+            await written.promise;
+            await session.set(items);
+          },
+        },
+      },
+    });
+    const late = keepOwnWindowOfRequest(key);
+    await vi.waitFor(() => expect(isWriting).toHaveBeenCalledTimes(1));
+    // The locks of a page end with it, while its last write is still on its way.
+    browser.endLocks();
+    vi.stubGlobal('chrome', browser.chrome);
+    browser.close();
+    answerClosedRequests();
+    await vi.waitFor(() => expect(browser.answers).toEqual(['rejected']));
+    await vi.waitFor(() => expect(browser.stored()).toEqual([]));
+
+    written.resolve();
+    await late;
+    expect(browser.stored()).toEqual([{ ...rejection, windowId: browser.windowId }]);
+    browser.showIn(12);
+    expect(await takeApproval(key, { kind: 'answer', response: 'approved' })).toBe('elsewhere');
+    browser.stopBackground();
+    answerClosedRequests();
+    await vi.waitFor(() => expect(browser.stored()).toEqual([]));
+    expect(browser.answers).toEqual(['rejected', 'rejected']);
   });
 
   test('is told what its page kept', async () => {
@@ -160,12 +211,23 @@ describe('a request whose page answers while the network is asked', () => {
   const api = 'https://api.example/api';
   const txid = 'ab'.repeat(32);
 
+  const own = 'from the page';
   test.each([
-    ['is answered by its page only', true, []],
-    ['hears the answer of its page when that was not delivered', false, ['from the page']],
-  ])('%s', async (_, isDelivered, heard) => {
+    ['is answered by its page only', { isDelivered: true, isListed: true }, []],
+    ['hears a definite answer of its page', { isListed: true }, [own]],
+    ['hears it also when the network has nothing', {}, [own]],
+    ['hears the txid the page did not know', { isOutcomeUnknown: true, isListed: true }, ['found']],
+    ['hears that the outcome is not known when nobody knows', { isOutcomeUnknown: true }, [own]],
+  ])('%s', async (_, options, heard) => {
+    const { isDelivered, isListed, isOutcomeUnknown } = {
+      isDelivered: false,
+      isListed: false,
+      isOutcomeUnknown: false,
+      ...options,
+    };
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
     const asked = Promise.withResolvers<void>();
-    const { fetch } = esploraTxFetch({ [api]: { [txid]: [] } });
+    const { fetch } = esploraTxFetch({ [api]: isListed ? { [txid]: [] } : {} });
     const isAsking = vi.fn();
     vi.stubGlobal('fetch', async (...request: Parameters<typeof fetch>) => {
       isAsking();
@@ -184,12 +246,122 @@ describe('a request whose page answers while the network is asked', () => {
     });
     browser.close();
     await vi.waitFor(() => expect(isAsking).toHaveBeenCalledTimes(1));
-    expect(await takeAnswer(key, 'from the page')).toBe(true);
+    expect(await takeAnswer(key, own, { isOutcomeUnknown })).toBe(true);
     if (isDelivered) await answerDelivered(key);
     asked.resolve();
-    await vi.waitFor(() => expect(browser.stored()).toEqual([]));
-    await settle();
+    // As long as the network is asked again and again.
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(browser.stored()).toEqual([]);
     expect(browser.answers).toEqual(heard);
+  });
+});
+
+describe('an answer for a page the person left', () => {
+  const origin = 'https://site.example';
+  const sent = { result: { txid: 'ab'.repeat(32) } };
+  beforeEach(async () => {
+    answerClosedRequests();
+    await keepRequest(key, { ...rejection, origin, windowId: browser.windowId });
+    browser.leaveSite();
+  });
+
+  test('waits without its request, and is given once the page is back', async () => {
+    expect(await takeAnswer(key, sent)).toBe(true);
+    browser.close();
+    await settle();
+    expect(browser.answers).toEqual([]);
+    expect(await readRequestEnd(key)).toBe('gone');
+    expect(browser.stored()).toEqual([
+      { ...frame, origin, response: sent, keptAt: expect.any(Number) },
+    ]);
+
+    browser.returnToSite();
+    answerReturnedDocument(frame, origin);
+    await settle();
+    expect(browser.answers).toEqual([sent]);
+    expect(browser.stored()).toEqual([]);
+    answerReturnedDocument(frame, origin);
+    await settle();
+    expect(browser.answers).toEqual([sent]);
+  });
+
+  test('is given while the window is open still, and the request stays answered', async () => {
+    expect(await takeAnswer(key, sent)).toBe(true);
+    browser.returnToSite();
+    answerReturnedDocument(frame, 'https://other.example');
+    answerReturnedDocument({ ...frame, documentId: 'ANOTHER' }, origin);
+    await settle();
+    expect(browser.answers).toEqual([]);
+    answerReturnedDocument(frame, origin);
+    await settle();
+    expect(browser.answers).toEqual([sent]);
+    expect(await readRequestEnd(key)).toBe('answered');
+    browser.close();
+    await settle();
+    expect(browser.answers).toEqual([sent]);
+    expect(browser.stored()).toEqual([]);
+  });
+
+  test('is given to no other document and no other origin', async () => {
+    browser.close();
+    await settle();
+    browser.returnToSite();
+    answerReturnedDocument({ ...frame, documentId: 'ANOTHER' }, origin);
+    answerReturnedDocument(frame, 'https://other.example');
+    await settle();
+    expect(browser.answers).toEqual([]);
+    expect(browser.stored()).toHaveLength(1);
+  });
+
+  test('stays when the page is left again before it is given', async () => {
+    browser.close();
+    await settle();
+    answerReturnedDocument(frame, origin);
+    await settle();
+    // Ends the open messages, as a page does that is shown and left again.
+    browser.leaveSite();
+    await settle();
+    expect(browser.stored()).toHaveLength(1);
+    browser.returnToSite();
+    answerReturnedDocument(frame, origin);
+    await settle();
+    expect(browser.answers).toEqual(['rejected']);
+    expect(browser.stored()).toEqual([]);
+  });
+
+  test('is given by the next start of the background', async () => {
+    browser.close();
+    await settle();
+    browser.stopBackground();
+    browser.returnToSite();
+    answerClosedRequests();
+    await settle();
+    expect(browser.answers).toEqual(['rejected']);
+    expect(browser.stored()).toEqual([]);
+  });
+
+  test('goes once the page is gone', async () => {
+    browser.close();
+    await settle();
+    expect(browser.stored()).toHaveLength(1);
+    browser.endSite();
+    await settle();
+    expect(browser.stored()).toEqual([]);
+    expect(browser.answers).toEqual([]);
+  });
+
+  test('is given once the page is back when it could not be stored', async () => {
+    browser.failWrites(1);
+    browser.close();
+    await settle();
+    expect(browser.stored()).toHaveLength(1);
+    browser.returnToSite();
+    browser.stopBackground();
+    browser.endLocks();
+    answerClosedRequests();
+    await settle();
+    expect(browser.answers).toEqual(['rejected']);
+    expect(browser.stored()).toEqual([]);
   });
 });
 

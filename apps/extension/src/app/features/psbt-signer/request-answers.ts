@@ -75,9 +75,9 @@ export function requestAnswers({ method, requestId, requestKey, frame }: SiteReq
    * answered here: the site hears the kept answer once the window is closed.
    * So it does when this page ends before the answer is delivered.
    */
-  async function answer(response: unknown) {
+  async function answer(response: unknown, { isOutcomeUnknown = false } = {}) {
     try {
-      if (!(await takeAnswer(requestKey, response))) return;
+      if (!(await takeAnswer(requestKey, response, { isOutcomeUnknown }))) return;
     } catch (e) {
       return logger.error('The request could not be ended, so it is not answered yet', e);
     }
@@ -122,12 +122,14 @@ export function requestAnswers({ method, requestId, requestKey, frame }: SiteReq
       if (cause instanceof BroadcastOutcomeUnknownError) {
         const txid = txidOf(rawTx);
         const { SendingOutcomeUnknown } = RpcErrorMessage;
-        return answer(error(RpcErrorCode.INTERNAL_ERROR, SendingOutcomeUnknown, { txid }));
+        return answer(error(RpcErrorCode.INTERNAL_ERROR, SendingOutcomeUnknown, { txid }), {
+          isOutcomeUnknown: true,
+        });
       }
       return answer(error(notSentCode, 'Failed to broadcast transaction', data));
     },
     /** The site gets what it asked for. */
-    succeed: answer,
+    succeed: response => answer(response),
   };
 
   return {

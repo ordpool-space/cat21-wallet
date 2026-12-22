@@ -54,14 +54,18 @@ import { makeReadOnlyProbeWires } from './cat21/make-read-only-probe-wires';
 import { answerCat21SpendPort } from './cat21/manual-spend-booking';
 import { createSpendLedger } from './cat21/spend-ledger';
 import { initContextMenuActions } from './init-context-menus';
-import { answerClosedRequests } from './messaging/answer-closed-request';
+import { answerClosedRequests, answerReturnedDocument } from './messaging/answer-closed-request';
 import { internalBackgroundMessageHandler } from './messaging/internal-methods/message-handler';
 import {
   handleLegacyExternalMethodFormat,
   isLegacyMessage,
 } from './messaging/legacy/legacy-external-message-handler';
 import { rpcMessageHandler } from './messaging/rpc-message-handler';
-import { originatingFrameOf, triggerRequestPopupWindowOpen } from './messaging/rpc-request-utils';
+import {
+  getOriginFromPort,
+  originatingFrameOf,
+  triggerRequestPopupWindowOpen,
+} from './messaging/rpc-request-utils';
 import { initAddressMonitor } from './monitors/address-monitor';
 
 // HACK -- Cat21 (MV3 listener-ordering rule): every chrome.runtime
@@ -75,6 +79,11 @@ import { initAddressMonitor } from './monitors/address-monitor';
 // Listen for connection to the content-script - port for two-way communication.
 chrome.runtime.onConnect.addListener(port => {
   if (port.name !== CONTENT_SCRIPT_PORT) return;
+
+  // HACK -- Cat21: a page the person went back to hears what was answered meanwhile.
+  const frame = originatingFrameOf(port.sender);
+  const origin = getOriginFromPort(port);
+  if (frame && origin) answerReturnedDocument(frame, origin);
 
   port.onMessage.addListener((message: LegacyMessageFromContentScript | RpcRequests, port) => {
     /* HACK -- Cat21: a request is answered only to the document that sent it, so a sender

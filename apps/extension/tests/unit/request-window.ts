@@ -13,15 +13,25 @@ function lockManager() {
   };
 }
 
+function noReceiver() {
+  return new Error('Receiving end does not exist.');
+}
+
 /**
  * The browser around one request window, for specs that run its page and the
  * background together: session storage both see, the messages the site gets,
  * and the event of the window closing.
  */
 export function requestWindow(windowId = 11) {
-  Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
+  function endLocks() {
+    Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
+  }
+  endLocks();
   const session = new Map<string, unknown>();
   const closeListeners: ((windowId: number) => void)[] = [];
+  /** The open messages to the page that was left. */
+  const openMessages: PromiseWithResolvers<void>[] = [];
+  let isSiteLeft = false;
   const answers: unknown[] = [];
   let isOpen = true;
   let shownIn = windowId;
@@ -35,6 +45,9 @@ export function requestWindow(windowId = 11) {
     failingWrites--;
     return true;
   }
+  function failOpenMessages() {
+    for (const { reject } of openMessages.splice(0)) reject(noReceiver());
+  }
   return {
     windowId,
     /** What the site was told, in order. */
@@ -46,6 +59,8 @@ export function requestWindow(windowId = 11) {
       closeListeners.forEach(listener => listener(windowId));
     },
     isClosed: () => !isOpen,
+    /** Every held lock ends, as those of a page do when it is gone. */
+    endLocks,
     /** The service worker stops: nobody listens any more. */
     stopBackground: () => closeListeners.splice(0),
     /** The session storage takes none of the next writes. */
@@ -64,6 +79,21 @@ export function requestWindow(windowId = 11) {
     /** The tab of the site shows another document from here on. */
     navigateSite(documentId: string) {
       siteDocument = documentId;
+    },
+    /** The person leaves the page of the site, and the browser keeps it for the way back. */
+    leaveSite() {
+      isSiteLeft = true;
+      failOpenMessages();
+    },
+    /** The person goes back to it: it hears new messages, and not the open ones. */
+    returnToSite() {
+      isSiteLeft = false;
+    },
+    /** The page that was left is gone, with its tab for example. */
+    endSite() {
+      isSiteLeft = false;
+      siteDocument = 'NONE';
+      failOpenMessages();
     },
     /** The addresses of the pages this window has while it is open. */
     showPages(...addresses: string[]) {
@@ -107,7 +137,12 @@ export function requestWindow(windowId = 11) {
             return new Promise<void>(() => undefined);
           }
           if (siteDocument !== null && options?.documentId !== siteDocument) {
-            return Promise.reject(new Error('Receiving end does not exist.'));
+            return Promise.reject(noReceiver());
+          }
+          if (isSiteLeft) {
+            const message = Promise.withResolvers<void>();
+            openMessages.push(message);
+            return message.promise;
           }
           answers.push(message);
           return Promise.resolve();

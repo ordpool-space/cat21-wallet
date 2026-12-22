@@ -42,7 +42,7 @@ async function requestBroadcast(context: BrowserContext, script: Uint8Array, net
   const popupOpens = context.waitForEvent('page');
   const params = { hex: bytesToHex(tx.toPSBT()), broadcast: true, network };
   const answer: Promise<unknown> = site.evaluate(
-    `window.LeatherProvider.request('signPsbt', ${JSON.stringify(params)}).catch(error => error)`
+    `window.answer = window.LeatherProvider.request('signPsbt', ${JSON.stringify(params)}).catch(error => error)`
   );
   return { site, popup: await popupOpens, answer };
 }
@@ -256,6 +256,89 @@ test.describe('the closed window of a signPsbt request', () => {
       .poll(() => other.evaluate(async () => Object.keys(await chrome.storage.session.get(null))))
       .not.toContainEqual(expect.stringMatching(/^(?:open-request|request-note)-/u));
     expect(await site.evaluate(() => Reflect.get(window, 'heard'))).toEqual([]);
+  });
+
+  test.describe('of a page the person left', () => {
+    test.use({ keepsLeftPages: true });
+
+    const otherUrl = 'http://localhost:4822/';
+    /** The tab shows another page, and the browser keeps the one of the site as it is. */
+    async function leave(context: BrowserContext, site: Page) {
+      await context.route(otherUrl, route =>
+        route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Other</title>' })
+      );
+      await site.evaluate(() => {
+        window.addEventListener('pageshow', ({ persisted }) =>
+          Reflect.set(window, 'isBack', persisted)
+        );
+      });
+      await site.goto(otherUrl);
+      await site.waitForFunction(`'LeatherProvider' in window`);
+    }
+    /** The same document is shown again, with its open request. */
+    async function goBack(site: Page) {
+      await site.evaluate(() => history.back());
+      await expect.poll(() => site.evaluate(() => Reflect.get(window, 'isBack'))).toBe(true);
+      expect(site.url()).toBe(siteUrl);
+    }
+    /** What the background keeps for a page that is not there. */
+    function undelivered(page: Page) {
+      return page.evaluate(async () =>
+        Object.entries(await chrome.storage.session.get(null)).flatMap(([name, stored]) =>
+          name.startsWith('undelivered-answer-') ? [stored.response] : []
+        )
+      );
+    }
+
+    test('gives the txid once the person is back, and hears the page again', async ({
+      context,
+      extensionId,
+    }) => {
+      await serveCoin(context, amount);
+      const posted = await servePost(context);
+      const { site, popup, answer } = await requestBroadcast(context, script);
+      const left = answer.catch(() => 'left');
+      await expect(confirmButton(popup)).toBeEnabled({ timeout: 15_000 });
+      await leave(context, site);
+      expect(await left).toBe('left');
+      const wallet = await context.newPage();
+      await wallet.goto(`chrome-extension://${extensionId}/index.html`);
+      await confirmButton(popup).click();
+      await expect.poll(() => storedAnswers(popup)).toEqual(['answered: answer']);
+      await closeOnceAnswered(popup);
+      const sent = { result: { txid: 'ef'.repeat(32) } };
+      await expect.poll(() => undelivered(wallet)).toMatchObject([sent]);
+
+      await goBack(site);
+      expect(await site.evaluate('window.answer')).toMatchObject(sent);
+      await expect.poll(() => undelivered(wallet)).toEqual([]);
+      expect(posted).toHaveLength(1);
+      expect(
+        await site.evaluate(`window.LeatherProvider.request('supportedMethods')`)
+      ).toMatchObject({ result: { methods: expect.any(Array) } });
+    });
+
+    test('gives the refusal once the person is back, with the window still open', async ({
+      context,
+    }) => {
+      await serveCoin(context, amount);
+      const { site, popup, answer } = await requestBroadcast(context, script);
+      const left = answer.catch(() => 'left');
+      await expect(confirmButton(popup)).toBeEnabled({ timeout: 15_000 });
+      await leave(context, site);
+      expect(await left).toBe('left');
+      await context.route(
+        url => url.pathname.endsWith(`/tx/${txid}`),
+        route => route.fulfill({ status: 503 })
+      );
+      await confirmButton(popup).click();
+      await popup.waitForURL(/request-error/u);
+
+      await goBack(site);
+      expect(await site.evaluate('window.answer')).toMatchObject({ error: { code: -32600 } });
+      await expect.poll(() => storedAnswers(popup)).toEqual(['answered: answered']);
+      await closeOnceAnswered(popup);
+    });
   });
 
   /** The service worker stops, as if it had not stored the window of the request yet. */

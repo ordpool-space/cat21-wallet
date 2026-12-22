@@ -250,8 +250,14 @@ async function readable(method: Method) {
   const button = await screen.findByText(method === 'signPsbt' ? 'Confirm' : 'Approve');
   await waitFor(() => expect(button.closest('button')).toHaveProperty('disabled', false));
 }
+let settling = Promise.resolve();
+/**
+ * One after the other: a test that ran out of time still goes on beside the
+ * next one, and React renders nothing any more once two open `act` overlapped.
+ */
 function settle() {
-  return act(() => new Promise(resolve => setTimeout(resolve)));
+  settling = settling.then(() => act(() => new Promise<void>(resolve => setTimeout(resolve))));
+  return settling;
 }
 /** Closes the window, once what the page has kept for it is stored. */
 async function closeWindow() {
@@ -523,6 +529,26 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])('the window of a %s request'
     await closeWindow();
     expect(browser.answers).toEqual([
       expect.objectContaining({ result: expect.objectContaining({ txid: 'ef'.repeat(32) }) }),
+    ]);
+  });
+
+  it('is closed while sending, which then fails, and the network has it: its txid', async () => {
+    const sending = Promise.withResolvers<Response>();
+    mocks.post.mockReturnValue(sending.promise);
+    await openRequest(method);
+    await approve(method);
+    const sent = await postedTxid();
+    await closeWindow();
+    // The page ends before its own answer leaves.
+    browser.loseMessages(1);
+    sending.reject(new TypeError('Failed to fetch'));
+    await waitFor(() =>
+      expect(browser.stored()).toContainEqual(expect.objectContaining({ stage: 'answered' }))
+    );
+    network[sent] = [];
+    await waitFor(() => expect(browser.stored()).toEqual([]), { timeout: 5_000 });
+    expect(browser.answers).toEqual([
+      { jsonrpc: '2.0', id: requestId, result: expect.objectContaining({ txid: sent }) },
     ]);
   });
 

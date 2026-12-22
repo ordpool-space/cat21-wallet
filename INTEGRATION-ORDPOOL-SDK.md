@@ -163,8 +163,9 @@ A site tells these errors apart by `error.code`:
   Look the txid up before asking for another transaction.
 
 The answer goes to the document that asked, and to no other. A page that is
-reloaded or left before it has the answer gets none: look the coins up before
-asking for another transaction. An answer can arrive twice; the provider takes
+reloaded before it has the answer gets none: look the coins up before asking for
+another transaction. A page the person left gets it once they go back, when the
+browser kept the page; when it loads the page anew, there is no answer. An answer can arrive twice; the provider takes
 the first.
 
 An answered request is over: the wallet signs and sends nothing more for it, so

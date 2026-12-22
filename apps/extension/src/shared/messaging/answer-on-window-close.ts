@@ -2,7 +2,10 @@ import { z } from 'zod';
 
 import { logger } from '@shared/logger';
 
-import { sendMessageToOriginatingFrame } from './send-message-to-originating-frame';
+import {
+  type OriginatingFrame,
+  sendMessageToOriginatingFrame,
+} from './send-message-to-originating-frame';
 
 /** The page of a request finds its key under this name in its address. */
 export const requestKeyParam = 'requestKey';
@@ -19,7 +22,12 @@ export const requestKeyParam = 'requestKey';
 const answerSchema = z.discriminatedUnion('kind', [
   // The answer was delivered to the site.
   z.object({ kind: z.literal('answered') }),
-  z.object({ kind: z.literal('answer'), response: z.unknown() }),
+  z.object({
+    kind: z.literal('answer'),
+    response: z.unknown(),
+    /** It says that nobody knows whether the transaction was sent; the network may know better. */
+    isOutcomeUnknown: z.boolean().optional(),
+  }),
   // The transaction may be on its way: the network says which answer is true.
   z.object({
     kind: z.literal('look-up'),
@@ -44,6 +52,8 @@ const noteSchema = z.object({
 });
 const requestSchema = z.object({
   frame: z.object({ documentId: z.string(), tabId: z.number() }),
+  /** Of the document, for an answer it takes only once it is there again. */
+  origin: z.string().optional(),
   /** The person's rejection. */
   response: z.unknown(),
   /** The answer when the page kept a note that cannot be read. */
@@ -85,6 +95,12 @@ async function readRequest(key: string) {
 }
 type StoredRequest = NonNullable<Awaited<ReturnType<typeof readRequest>>>;
 
+/** Nobody knows how far the request of an unreadable note is, so it counts as approved. */
+function stageOf({ note }: StoredRequest): RequestStage {
+  if (note === null) return 'refused';
+  return note === 'unreadable' ? 'approved' : note.stage;
+}
+
 function windowOf({ request, note }: StoredRequest) {
   return request.windowId ?? (note === 'unreadable' ? undefined : note?.windowId);
 }
@@ -103,12 +119,10 @@ export type RequestEnd = 'answered' | 'approved' | 'elsewhere' | 'gone';
 
 async function endOf(stored: StoredRequest | null): Promise<RequestEnd | null> {
   if (!stored) return 'gone';
-  const { note } = stored;
-  if (note !== 'unreadable' && note?.stage === 'answered') return 'answered';
+  const stage = stageOf(stored);
+  if (stage === 'answered') return 'answered';
   if (await isElsewhere(stored)) return 'elsewhere';
-  // Nobody knows how far the request of an unreadable note is, so it is not approved again.
-  if (note === null || (note !== 'unreadable' && note.stage === 'refused')) return null;
-  return 'approved';
+  return stage === 'refused' ? null : 'approved';
 }
 
 /** For the page of a request: whether it takes an approval, also after the page was loaded again. */
@@ -142,8 +156,7 @@ async function isElsewhere(stored: StoredRequest) {
 
 /** Whether the site still waits for its answer. */
 function isOpen(stored: StoredRequest | null): stored is StoredRequest {
-  if (!stored) return false;
-  return stored.note === null || stored.note === 'unreadable' || stored.note.stage !== 'answered';
+  return stored !== null && stageOf(stored) !== 'answered';
 }
 
 /**
@@ -156,9 +169,9 @@ export function keepAnswerOnClose(key: string, stage: RequestStage, answer: Answ
   return withRequest(key, async () => {
     const stored = await readRequest(key);
     if (!isOpen(stored) || (await isElsewhere(stored))) return false;
-    const { note } = stored;
-    const kept = note === null || note === 'unreadable' ? -1 : stages.indexOf(note.stage);
-    if (kept <= stages.indexOf(stage)) await writeNote(key, stage, answer);
+    if (stages.indexOf(stageOf(stored)) <= stages.indexOf(stage)) {
+      await writeNote(key, stage, answer);
+    }
     return true;
   });
 }
@@ -171,14 +184,16 @@ export function keepAnswerOnClose(key: string, stage: RequestStage, answer: Answ
  * gives none. When the answer cannot be written, a request that was approved
  * keeps what it has, which is true still and takes no second approval; one that
  * was not is removed, which ends it too. When neither works, this rejects, and
- * the site hears the kept answer once the window is closed.
+ * the site hears the kept answer once the window is closed. An answer that the
+ * outcome is not known says so, because the network may know it by then.
  */
-export function takeAnswer(key: string, response: unknown) {
+export function takeAnswer(key: string, response: unknown, { isOutcomeUnknown = false } = {}) {
   return withRequest(key, async () => {
     const stored = await readRequest(key);
     if (!isOpen(stored) || (await isElsewhere(stored))) return false;
     try {
-      await writeNote(key, 'answered', { kind: 'answer', response });
+      const known = { kind: 'answer', response } as const;
+      await writeNote(key, 'answered', isOutcomeUnknown ? { ...known, isOutcomeUnknown } : known);
     } catch (error) {
       logger.error('The answer of the request was not recorded', error);
       if ((await endOf(stored)) === null) await forgetRequest(key);
@@ -258,12 +273,13 @@ export async function readAnswerOnClose(key: string) {
   const stored = await readRequest(key);
   if (!stored) return null;
   const { request, note } = stored;
-  function rejection(response: unknown): AnswerOnClose {
-    return { kind: 'answer', response };
+  const { frame, origin } = request;
+  function answerOf(): AnswerOnClose {
+    if (note === 'unreadable')
+      return { kind: 'answer', response: request.ifUnreadable, isOutcomeUnknown: true };
+    return note?.answer ?? { kind: 'answer', response: request.response };
   }
-  if (note === 'unreadable')
-    return { frame: request.frame, answer: rejection(request.ifUnreadable) };
-  return { frame: request.frame, answer: note?.answer ?? rejection(request.response) };
+  return { frame, origin, answer: answerOf() };
 }
 
 /** Removes a request the site has its answer for. Without it, no page can approve it. */
@@ -274,6 +290,18 @@ export async function forgetRequest(key: string) {
 async function storedKeys(prefix: string) {
   const names = Object.keys(await chrome.storage.session.get(null));
   return names.flatMap(name => (name.startsWith(prefix) ? [name.slice(prefix.length)] : []));
+}
+
+/** For the background, when a document of a site is there: the answers its requests still have. */
+export async function deliverKeptAnswersTo({ documentId }: OriginatingFrame, origin: string) {
+  const keys = await storedKeys(requestPrefix);
+  await Promise.all(
+    keys.map(async key => {
+      const request = (await readRequest(key))?.request;
+      if (request?.frame.documentId !== documentId || request.origin !== origin) return;
+      await deliverKeptAnswer(key);
+    })
+  );
 }
 
 /** Every kept request, with its window when that is known. */
