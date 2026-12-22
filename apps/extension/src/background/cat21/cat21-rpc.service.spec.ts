@@ -4691,6 +4691,27 @@ describe('Cat21RpcService.mint: the person confirms what the new cat lands on', 
   });
 });
 
+describe('Cat21RpcService: an empty wallet is refused behind the click', () => {
+  it.each(['mint', 'transfer', 'place_bid'] as const)(
+    '%s refuses with the funding reason and signs nothing, whatever the button showed',
+    async kind => {
+      const deps = makeDeps({ spendableUtxos: vi.fn(() => Promise.resolve([])) });
+      const result = await runFunded(new Cat21RpcService(deps), kind, null);
+      expect(result).toMatchObject({
+        ok: false,
+        value: {
+          reason: 'intent-invariant-violated',
+          detail: expect.stringMatching(/^funding-pick-failed: Insufficient funds/u),
+        },
+      });
+      expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+      expect(deps.signBidInputs).not.toHaveBeenCalled();
+      expect(deps.broadcast).not.toHaveBeenCalled();
+      expect(deps.postBid).not.toHaveBeenCalled();
+    }
+  );
+});
+
 describe('Cat21RpcService.limitDenial: the limits, read before the click', () => {
   const acceptIntent: Cat21AcceptBidIntent = {
     bidPsbt: base64.encode(new Uint8Array([0x70, 0x73, 0x62, 0x74, 0xff, 0x00])),

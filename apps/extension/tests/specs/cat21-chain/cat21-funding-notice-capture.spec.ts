@@ -47,7 +47,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
  *      notice names neither, and Approve stays live.
  *      `seedDirtyCoin` seeds it through an ord wallet of its own (a name unique
  *      to the call), so it draws on no other spec's coins.
- *   3. INSUFFICIENT: no covering coin, add-funds notice, Approve live.
+ *   3. INSUFFICIENT: no covering coin, add-funds notice, Approve held; a clean
+ *      coin that arrives enables it in the open dialog.
  *
  * Fresh mnemonic per test. Prereq: regtest stack with full ord (:8081),
  * `--with-ord-stock`.
@@ -250,7 +251,7 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
     await page.screenshot({ path: path.join(OUT_DIR, 'mint-notice-inscription-popup-390.png') });
   });
 
-  test('INSUFFICIENT: no covering coin — add-funds notice, Approve live', async ({
+  test('INSUFFICIENT: no covering coin: the reason beside a held Approve; a clean coin that arrives enables it in the open dialog', async ({
     context,
     page,
     extensionId,
@@ -264,6 +265,7 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
     await switchToRegtestNetwork(page, extensionId);
 
     // A fresh, UNFUNDED wallet: nothing covers the mint.
+    const fundingAddress = await readReceiveAddress(page, extensionId, 'btc');
     const recipient = await readReceiveAddress(page, extensionId, 'btc-taproot');
     await waitElectrsSynced();
 
@@ -271,10 +273,21 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
 
     const notice = page.getByTestId('cat21-funding-notice-insufficient');
     await notice.waitFor({ state: 'visible', timeout: 30_000 });
-    // No covering coin to lose, so a click is safe (the service blocks it, and a
-    // cap violation would surface first): Approve stays live.
-    await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
+    await expect(page.getByTestId('cat21-funding-notice-reason')).toHaveText(
+      'Not enough spendable Bitcoin to cover this action’s postage and network fee. Add funds to the payment address and try again.'
+    );
+    const approve = page.getByTestId('cat21-confirmation-approve');
+    await expect(approve).toBeDisabled();
     await page.screenshot({ path: path.join(OUT_DIR, 'mint-insufficient-popup-390.png') });
+
+    // The dialog stays open and reads the coins every 30 seconds.
+    const dialogUrl = page.url();
+    const clean = await fundCleanCoin(fundingAddress, CLEAN_FUNDING_BTC);
+    await waitOutpointClassifiedClean(clean.outpoint);
+    await expect(approve).toBeEnabled({ timeout: 90_000 });
+    await expect(notice).toHaveCount(0);
+    expect(page.url()).toBe(dialogUrl);
+    await page.screenshot({ path: path.join(OUT_DIR, 'mint-coin-arrived-popup-390.png') });
   });
 
   test('FEE: the only covering coin carries a cat in its last sats, which the fee takes: the SDK’s sentence and a box, Approve held until the tick', async ({

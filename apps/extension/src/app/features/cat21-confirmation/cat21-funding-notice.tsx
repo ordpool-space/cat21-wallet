@@ -65,8 +65,8 @@ export function Cat21FundingNotice({ model, context, onChooseCoin }: Cat21Fundin
   }
 
   if (model.kind === 'insufficient' || model.kind === 'unavailable') {
-    // Same box, distinct testid so the CTA gate (isApproveBlocked) is observable:
-    // `insufficient` leaves Approve live, `unavailable` holds it.
+    // Same box, distinct testid so the reason Approve is held is observable:
+    // `insufficient` is a lack of funds, `unavailable` a check that gave no answer.
     return (
       <Flex
         direction="column"

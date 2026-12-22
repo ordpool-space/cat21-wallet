@@ -628,6 +628,8 @@ describe('sats at other addresses of the account', () => {
 });
 
 describe('Approve is held with its reason, before any click', () => {
+  const NO_FUNDS =
+    'Not enough spendable Bitcoin to cover this action’s postage and network fee. Add funds to the payment address and try again.';
   const OVER_ACTION_LIMIT =
     'This is over your per-action spending limit. Raise it in settings, then start again.';
   const OVER_DAILY_LIMIT =
@@ -687,6 +689,28 @@ describe('Approve is held with its reason, before any click', () => {
     },
     { action: 'bid', route: RouteUrls.Cat21BuyConfirm, intent: BID },
   ];
+
+  it.each(FUNDED_ACTIONS)(
+    'an empty wallet holds the button of a $action',
+    async ({ route, intent }) => {
+      mocks.intent = intent;
+      await openAction(0, route);
+      await waitFor(() => expect(shown('cat21-funding-notice-checking')).toBeNull());
+      expect(approve().hasAttribute('disabled')).toBe(true);
+    }
+  );
+
+  it.each(FUNDED_ACTIONS)(
+    'an empty wallet says why beside the button of a $action',
+    async ({ route, intent }) => {
+      mocks.intent = intent;
+      await openAction(0, route);
+      await waitFor(() => expect(shown('cat21-funding-notice-reason')?.textContent).toBe(NO_FUNDS));
+      const reason = shown('cat21-funding-notice-reason');
+      if (!reason) throw new Error('no reason');
+      expect(isBefore(reason, approve())).toBe(true);
+    }
+  );
 
   it.each(FUNDED_ACTIONS)(
     'a running scan holds the button of a $action and says so',
@@ -837,5 +861,62 @@ describe('Approve is held with its reason, before any click', () => {
     await answerLedger({ ok: true, sats: 10_000 });
     await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(true));
     expect(shown('cat21-confirmation-error')?.textContent).toContain(answer);
+  });
+
+  it('a coin that arrives enables the button in the open dialog', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await openAction();
+    await waitFor(() => expect(shown('cat21-funding-notice-insufficient')).not.toBeNull());
+    mocks.coins = [coin(90_000)];
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+    expect(shown('cat21-funding-notice-insufficient')).toBeNull();
+  });
+
+  it('reads on after a read that failed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await openAction();
+    await waitFor(() => expect(shown('cat21-funding-notice-insufficient')).not.toBeNull());
+    mocks.previewRead = () => Promise.reject(new Error('offline'));
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    await waitFor(() => expect(shown('cat21-funding-notice-unavailable')).not.toBeNull());
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    mocks.previewRead = () => Promise.resolve();
+    mocks.coins = [coin(90_000)];
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+  });
+
+  it('reads on when the first read failed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mocks.coins = [coin(90_000)];
+    mocks.previewRead = () => Promise.reject(new Error('offline'));
+    await openAction();
+    await waitFor(() => expect(shown('cat21-funding-notice-unavailable')).not.toBeNull());
+    mocks.previewRead = () => Promise.resolve();
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+  });
+
+  it('a coin the index has not read yet enables the button once it has', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mocks.coins = [coin(90_000)];
+    mocks.scan.mockRejectedValue(new Error('ord: not indexed'));
+    await openAction();
+    await waitFor(() => expect(shown('cat21-funding-notice-checking')).toBeNull());
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    mocks.scan.mockResolvedValue('clean');
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+  });
+
+  it('reads no coins again while the button is enabled', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mocks.coins = [coin(90_000)];
+    await openAction();
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+    const scans = mocks.scan.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(90_000));
+    expect(mocks.scan).toHaveBeenCalledTimes(scans);
   });
 });

@@ -340,12 +340,9 @@ describe('describeFundingNotice', () => {
     expect(isApproveBlocked(model)).toBe(true);
   });
 
-  it('shows "add funds" on insufficient but LEAVES the CTA live (no coin to lose)', () => {
-    // There is provably no covering coin, so a click cannot lose an asset: the
-    // service blocks it, and a cap violation (checked before funding) surfaces
-    // first. Disabling here would hide that more-actionable message AND break the
-    // real-extension caps-manual-rejection proof, which clicks Approve on an
-    // unfunded wallet. Flipping isApproveBlocked to true here is the regression.
+  it('shows "add funds" on insufficient and HOLDS the CTA: a click could only be refused', () => {
+    // The reason stands beside the held button; a limit the action is over is
+    // told before the click too (`limitDenial`), so holding hides nothing.
     const model = describeFundingNotice({
       status: 'insufficient',
       assets: null,
@@ -356,7 +353,7 @@ describe('describeFundingNotice', () => {
     });
     expect(model.kind).toBe('insufficient');
     if (model.kind === 'insufficient') expect(model.reason).toMatch(/Add funds/u);
-    expect(isApproveBlocked(model)).toBe(false);
+    expect(isApproveBlocked(model)).toBe(true);
   });
 
   it('NAMES an inscription, links it to its tx, and leaves the CTA live', () => {

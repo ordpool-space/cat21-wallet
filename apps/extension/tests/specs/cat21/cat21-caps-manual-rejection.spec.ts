@@ -78,9 +78,8 @@ test.describe('CAT-21 caps bind the real manual (Path 2) pipeline', () => {
     // Controlled contrast with the test above: identical mint, but a
     // per-action cap of 10 000 (ABOVE the 546-sat spend). This proves the
     // cap VALUE is the discriminator, not a blanket "any policy rejects".
-    // The mint clears the cap gate and reaches funding selection, which
-    // fails with a DIFFERENT, humanised reason ("Add funds…", from
-    // funding-pick-failed) — never the cap message.
+    // The mint clears the cap gate, so the dialog names the DIFFERENT reason
+    // the empty wallet gives ("Add funds…"), never the cap message.
     await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-agent-policy`);
     await page.getByTestId('cat21-agent-policy-form').waitFor();
     await page.locator('[name="maxSpendPerActionSats"]').fill('10000');
@@ -92,18 +91,12 @@ test.describe('CAT-21 caps bind the real manual (Path 2) pipeline', () => {
     await page.locator('[name="feeRate"]').fill('5');
     await page.getByTestId('cat21-mint-form-submit').click();
 
-    await page.getByTestId('cat21-confirmation-approve').click();
-
-    // Passed the cap gate: the failure is funding, not the cap. The humanised
-    // funding message ("Add funds…") is distinct from the cap message, so this
-    // still discriminates cap-rejection from funding-failure (§7.6: no raw
-    // code reaches the user).
-    // Reaches funding selection (a live UTXO scan) before failing, so the
-    // humanised message is network-bound in arrival: wait for the state with a
-    // network-sized bound rather than the 5s expect default.
-    const error = page.getByTestId('cat21-confirmation-error');
-    await expect(error).toBeVisible({ timeout: 20_000 });
-    await expect(error).toContainText('Add funds');
-    await expect(error).not.toContainText('funding-pick-failed');
+    // Passed the cap gate: the reason is funding, not the cap, and it stands
+    // beside the held button without a click. The coin read is network-bound,
+    // so wait with a network-sized bound rather than the 5s expect default.
+    const reason = page.getByTestId('cat21-funding-notice-reason');
+    await expect(reason).toContainText('Add funds', { timeout: 20_000 });
+    await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
+    await expect(page.getByTestId('cat21-confirmation-error')).toHaveCount(0);
   });
 });

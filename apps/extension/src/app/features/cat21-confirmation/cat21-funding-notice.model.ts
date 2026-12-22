@@ -326,13 +326,13 @@ function failClosedOnUnknownStatus(_status: never): FundingNoticeModel {
  * `checking` (scan in flight), `unavailable` (the preview failed or a refusal
  * no confirmation lifts), `pick-required` (the covering coins' content is
  * unknown or unnamed, until a deliberate pick) and `assets-blocked` (named
- * assets on a one-address wallet).
- * `insufficient` stays live: no covering coin exists to lose, and the service
- * blocks the click.
+ * assets on a one-address wallet); and when a click could only be refused:
+ * `insufficient`, where nothing covers the action.
  */
 export function isApproveBlocked(model: FundingNoticeModel): boolean {
   return (
     model.kind === 'checking' ||
+    model.kind === 'insufficient' ||
     model.kind === 'unavailable' ||
     model.kind === 'pick-required' ||
     model.kind === 'assets-blocked'

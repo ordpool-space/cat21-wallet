@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import type { CoreFundingUtxo, FundingPinContent } from 'ordpool-sdk/core';
 
+import { secondsInMs } from '@leather.io/utils';
+
 import {
   type FundingPreviewState,
   outpointOf,
@@ -9,6 +11,24 @@ import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 import type { Cat21Intent } from '@background/cat21/types';
 
 import { fundingPreviewApplies, simulateFundingPreview } from './simulate-funding-preview';
+
+/** How often the coins are read again while none can pay, as often as the balance is. */
+const COINS_READ_AGAIN_MS = secondsInMs(30);
+
+/**
+ * Whether another read of the coins can release Approve without the person: a
+ * coin arrives in a wallet where nothing covers the action, the index reads a
+ * coin it has not caught up to, or a failed read succeeds.
+ */
+function newReadMayRelease(preview: FundingPreviewState | undefined, failed: boolean): boolean {
+  if (failed) return true;
+  if (preview == null) return false;
+  return (
+    preview.status === 'insufficient' ||
+    preview.status === 'error' ||
+    (preview.status === 'expert-required' && preview.cause === 'unknown-content')
+  );
+}
 
 /**
  * Funding preview for the manual confirm dialog (mint, transfer, buy) via the
@@ -59,6 +79,8 @@ export function useCat21FundingPreview(
     // Each run reads the coin set from the network; a window focus is no
     // reason to read it again.
     refetchOnWindowFocus: false,
+    refetchInterval: ({ state }) =>
+      newReadMayRelease(state.data, state.status === 'error') ? COINS_READ_AGAIN_MS : false,
     queryFn: (): Promise<FundingPreviewState> =>
       intent
         ? simulateFundingPreview(intent, deps, selection)
