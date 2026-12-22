@@ -39,10 +39,14 @@ function coinOf(script = segwitPayment().script, vout = 0): SpentCoin {
   return { txid, vout, outpoint: `${txid}:${vout}`, script, amount: 5_000n, isProven: false };
 }
 const coin = coinOf();
-/** A request that spends `coin`, signed by the wallet or by somebody else. */
-function planOf({ isSigned }: { isSigned: boolean }): PsbtSigningPlan {
+/** A request that spends `coin`: signed by the wallet, its own and left out, or somebody else's. */
+interface Whose {
+  isSigned: boolean;
+  isOwn?: boolean;
+}
+function planOf({ isSigned, isOwn = false }: Whose): PsbtSigningPlan {
   const targets = isSigned ? [{ ...coin, position: 0, key: 'segwit' as const }] : [];
-  return { ownInputs: [], coins: [coin], targets, refusal: null };
+  return { ownInputs: isOwn ? [0] : [], coins: [coin], targets, refusal: null };
 }
 
 function outputOn(network: SigningNetwork) {
@@ -131,6 +135,48 @@ describe('a coin on the named network', () => {
     expect(await stateOf(coin, mainnet)).toBe('read-failed');
   });
 
+  it('is asked afresh, without the cache of the browser, and for 15 seconds at most', async () => {
+    const reads: RequestInit[] = [];
+    vi.stubGlobal('fetch', (_: string, init: RequestInit) => {
+      reads.push(init);
+      return new Promise((_, reject) =>
+        init.signal?.addEventListener('abort', () => reject(new Error('timed out')))
+      );
+    });
+    const limit = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal);
+    const read = stateOf(coin, mainnet);
+    expect(timeout.mock.calls).toEqual([[15_000]]);
+    expect(reads).toEqual([expect.objectContaining({ cache: 'no-store', signal: limit.signal })]);
+    limit.abort();
+    expect(await read).toBe('read-failed');
+    timeout.mockRestore();
+  });
+
+  it.each([5_000.5, -1])('is a failed read when the amount is %d', async value => {
+    serve(mainnet, [{ ...outputOn(mainnet), value }]);
+    expect(await stateOf(coin, mainnet)).toBe('read-failed');
+  });
+
+  it('is a failed read, not a mismatch, when an amount is no whole number of sats', async () => {
+    serve(mainnet, [{ ...outputOn(mainnet), scriptpubkey: '00', value: 5_000.5 }]);
+    expect(await stateOf(coin, mainnet)).toBe('read-failed');
+  });
+
+  it('is a failed read when the answer cannot be compared', async () => {
+    serve(mainnet, [outputOn(mainnet)]);
+    const unusable: SpentCoin = { ...coin };
+    Object.defineProperty(unusable, 'script', {
+      get() {
+        throw new Error('no script');
+      },
+    });
+    expect((await readCoinsOnNetwork([unusable], mainnet)).get(coin.outpoint)).toEqual({
+      state: 'read-failed',
+      reason: 'no script',
+    });
+  });
+
   it('asks once per transaction', async () => {
     const api = serve(mainnet, [outputOn(mainnet), outputOn(mainnet)]);
     const read = await readCoinsOnNetwork([coin, coinOf(coin.script, 1)], mainnet);
@@ -176,9 +222,9 @@ describe('the approval of a coin', () => {
   function approve(
     shown: CoinOnNetwork['state'],
     network: SigningNetwork,
-    { isSigned }: { isSigned: boolean } = { isSigned: true }
+    whose: Whose = { isSigned: true }
   ) {
-    return assertCoinsApproved(planOf({ isSigned }), [{ outpoint: coin.outpoint, shown }], network);
+    return assertCoinsApproved(planOf(whose), [{ outpoint: coin.outpoint, shown }], network);
   }
 
   it('is refused for a coin that was not shown, before anything is read', async () => {
@@ -199,18 +245,21 @@ describe('the approval of a coin', () => {
         );
         serve(network, 503);
         await expect(approve('read-failed', network, { isSigned })).rejects.toThrow(
-          'The coins in this request could not be checked, so nothing was signed. Try again in a moment.'
+          'The coins in this request could not be checked, so nothing was signed. Start the request again from the site.'
         );
       }
     }
   );
 
-  it('is refused on a test network for a signed coin that is not found', async () => {
-    serve(testnet, undefined);
-    await expect(approve('not-found', testnet)).rejects.toThrow(
-      'This request is for Testnet3, but a coin in it could not be found there, so nothing was signed.'
-    );
-  });
+  it.each<Whose>([{ isSigned: true }, { isSigned: false, isOwn: true }])(
+    'is refused on a test network for an own coin that is not found (signed: $isSigned)',
+    async whose => {
+      serve(testnet, undefined);
+      await expect(approve('not-found', testnet, whose)).rejects.toThrow(
+        'This request is for Testnet3, but a coin in it could not be found there, so nothing was signed.'
+      );
+    }
+  );
 
   it.each([
     { network: mainnet, isSigned: true },
@@ -239,7 +288,7 @@ describe('a coin the wallet picked itself', () => {
     await expect(assertCoinsFound([coin], mainnet)).resolves.toBeUndefined();
     serve(mainnet, undefined);
     await expect(assertCoinsFound([coin], mainnet)).rejects.toThrow(
-      coinOnNetworkCopy.changedSinceShown
+      'The network does not know a coin this transaction would spend, so nothing was signed.'
     );
     serve(regtest, undefined);
     await expect(assertCoinsFound([coin], regtest)).rejects.toThrow(

@@ -1,6 +1,6 @@
 import type { TransactionInput } from '@scure/btc-signer/psbt';
 
-import { inputsOnNetwork, refusalAfterRead } from '../coin-on-network';
+import { coinOnNetworkCopy, inputsOnNetwork, refusalAfterRead } from '../coin-on-network';
 import { planPsbtSigning, signingRequestOf } from '../psbt-signing-plan';
 import type { ApprovedCoin, InputOnNetwork } from '../psbt-signing.types';
 import { type CoinsOnNetwork, useCoinsOnNetwork } from './use-coins-on-network';
@@ -28,7 +28,7 @@ interface PsbtSigningReview {
   coins: CoinsOnNetwork;
   /** Why the request is not signed, or `null`. */
   refusal: string | null;
-  /** Whether a coin could not be read, so that reading again may help. */
+  /** Whether a failed read is all that refuses the request, so that reading again may help. */
   canReadAgain: boolean;
   fee: FeeKnowledge;
   /** Every input with its coin as the network answered it; `null` until all are read. */
@@ -78,7 +78,7 @@ export function usePsbtSigningReview({
     ownInputs: plan.ownInputs,
     coins,
     refusal,
-    canReadAgain: read.some(({ state }) => state === 'read-failed'),
+    canReadAgain: refusal === coinOnNetworkCopy.readFailed,
     fee: feeKnowledge(),
     networkInputs,
     approvedCoins: read.map(({ outpoint, state }) => ({ outpoint, shown: state })),

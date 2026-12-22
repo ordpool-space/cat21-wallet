@@ -7,13 +7,12 @@ import { RawOldTx } from '@scure/btc-signer/script';
 
 import { ecdsaPublicKeyToSchnorr, isDisallowedSighash } from '@leather.io/bitcoin';
 
-import { coinOnNetworkCopy } from './coin-on-network';
 import type { PsbtSigningPlan, SigningTarget, SpentCoin } from './psbt-signing.types';
 
 /** @knipignore -- the specs compare the sentences with it. */
 export const signingPlanCopy = {
-  unreadable: (position: number) =>
-    `The coin of input ${position + 1} cannot be read from this request, so nothing was signed.`,
+  noCoinData: 'This request does not say which coins it spends, so nothing was signed.',
+  describedTwice: 'This request describes a coin in two different ways, so nothing was signed.',
   noKey: (position: number) =>
     `This account has no key for input ${position + 1}, which the request asks it to sign, so nothing was signed.`,
   noOwnCoin: 'This request has no coin this wallet can sign, so nothing was signed.',
@@ -97,15 +96,12 @@ function txidOf(parent: NonNullable<TransactionInput['nonWitnessUtxo']>): string
  * parent transaction with another hash, or two copies of the output,
  * `witnessUtxo` and `nonWitnessUtxo`, that differ).
  */
-export function readSpentCoin(
-  input: TransactionInput,
-  position: number
-): { coin: SpentCoin } | { refusal: string } {
+export function readSpentCoin(input: TransactionInput): { coin: SpentCoin } | { refusal: string } {
   const { txid, index, nonWitnessUtxo: parent, witnessUtxo: short } = input;
   const full = index == null ? undefined : parent?.outputs[index];
   const output = full ?? short;
   if (txid == null || index == null || !output) {
-    return { refusal: signingPlanCopy.unreadable(position) };
+    return { refusal: signingPlanCopy.noCoinData };
   }
   const parentTxid = bytesToHex(txid);
   const isOtherParent = parent !== undefined && (!full || txidOf(parent) !== parentTxid);
@@ -113,7 +109,7 @@ export function readSpentCoin(
     full !== undefined &&
     short !== undefined &&
     (bytesToHex(full.script) !== bytesToHex(short.script) || full.amount !== short.amount);
-  if (isOtherParent || isOtherCopy) return { refusal: coinOnNetworkCopy.mismatch };
+  if (isOtherParent || isOtherCopy) return { refusal: signingPlanCopy.describedTwice };
   return {
     coin: {
       txid: parentTxid,
@@ -147,8 +143,8 @@ export function planPsbtSigning(
     return { ownInputs, coins: [], targets: [], refusal };
   }
 
-  for (const [position, input] of inputs.entries()) {
-    const read = readSpentCoin(input, position);
+  for (const input of inputs) {
+    const read = readSpentCoin(input);
     if ('refusal' in read) return refuse(read.refusal);
     coins.push(read.coin);
   }

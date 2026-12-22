@@ -17,6 +17,8 @@ export const coinOnNetworkCopy = {
   notFound: 'This coin was not found on the network.',
   readFailed:
     'The coins in this request could not be checked, so nothing was signed. Try again in a moment.',
+  readFailedAfterConfirm:
+    'The coins in this request could not be checked, so nothing was signed. Start the request again from the site.',
   mismatch:
     'This request describes a coin differently than the network does, so nothing was signed.',
   feeReading: 'Checking the coins of this transaction on the network…',
@@ -26,7 +28,9 @@ export const coinOnNetworkCopy = {
     `This request is for ${network}, but a coin in it could not be found there, so nothing was signed.`,
   notApproved: 'A coin in this request was not shown for approval, so nothing was signed.',
   changedSinceShown:
-    'A coin in this request could no longer be checked on the network, so nothing was signed. Please try again.',
+    'A coin in this request could no longer be checked on the network, so nothing was signed. Start the request again from the site.',
+  pickedCoinUnknown:
+    'The network does not know a coin this transaction would spend, so nothing was signed.',
 };
 
 const readTimeoutMs = 15_000;
@@ -40,7 +44,7 @@ const transactionSchema = z
         .object({
           scriptpubkey: z.string(),
           scriptpubkey_address: z.string().nullish(),
-          value: z.number(),
+          value: z.number().int().nonnegative(),
         })
         .passthrough()
     ),
@@ -113,6 +117,15 @@ function compareCoin(
   return mismatch('The address is not of this network.');
 }
 
+/** An answer that cannot be compared is no answer: the coin counts as not read. */
+function compareSafely(...args: Parameters<typeof compareCoin>): CoinOnNetwork {
+  try {
+    return compareCoin(...args);
+  } catch (error) {
+    return readFailed(error instanceof Error ? error.message : 'The answer cannot be compared.');
+  }
+}
+
 /** Reads each coin from the network's own bitcoin API, one request per transaction. */
 export async function readCoinsOnNetwork(
   coins: SpentCoin[],
@@ -132,7 +145,7 @@ export async function readCoinsOnNetwork(
       const read = reads.get(coin.txid) ?? readFailed('The coin was not read.');
       return [
         coin.outpoint,
-        read.state === 'read' ? compareCoin(coin, read.transaction, network) : read,
+        read.state === 'read' ? compareSafely(coin, read.transaction, network) : read,
       ];
     })
   );
@@ -141,17 +154,18 @@ export async function readCoinsOnNetwork(
 /**
  * Why a request that spends a coin in this state is refused, or `null`. Every
  * input has to match the network, whoever signs it. A missing coin may be the
- * output of a transaction not broadcast yet; one the wallet signs has to exist
- * on a test network, because a signature does not say which network it is for.
+ * output of a transaction not broadcast yet; one of the wallet's own has to
+ * exist on a test network, because a signature does not say which network it is
+ * for.
  */
 function refusalFor(
   coin: CoinOnNetwork,
   network: SigningNetwork,
-  { isSigned }: { isSigned: boolean }
+  { isOurs }: { isOurs: boolean }
 ): string | null {
   if (coin.state === 'mismatch') return coinOnNetworkCopy.mismatch;
   if (coin.state === 'read-failed') return coinOnNetworkCopy.readFailed;
-  if (coin.state === 'not-found' && isSigned && network.mode !== 'mainnet') {
+  if (coin.state === 'not-found' && isOurs && network.mode !== 'mainnet') {
     return coinOnNetworkCopy.notOnTestNetwork(network.name);
   }
   return null;
@@ -175,19 +189,29 @@ export function inputsOnNetwork(
   return inputs.length === coins.length ? inputs : null;
 }
 
-/** Why a request is refused after its coins were read, or `null`. */
+/**
+ * Why a request is refused after its coins were read, or `null`. A failed read
+ * is the reason only when no coin gives a lasting one, because reading again
+ * would not lift that.
+ */
 export function refusalAfterRead(
-  { coins, targets }: PsbtSigningPlan,
+  { coins, ownInputs, targets }: PsbtSigningPlan,
   coinOf: (outpoint: string) => CoinOnNetwork | undefined,
   network: SigningNetwork
 ): string | null {
-  const signed = new Set(targets.map(({ outpoint }) => outpoint));
-  for (const { outpoint } of coins) {
+  const ours = new Set([...ownInputs, ...targets.map(({ position }) => position)]);
+  const refusals = coins.flatMap(({ outpoint }, position) => {
     const coin = coinOf(outpoint);
-    const refusal = coin && refusalFor(coin, network, { isSigned: signed.has(outpoint) });
-    if (refusal) return refusal;
-  }
-  return null;
+    return (coin && refusalFor(coin, network, { isOurs: ours.has(position) })) ?? [];
+  });
+  return refusals.find(refusal => refusal !== coinOnNetworkCopy.readFailed) ?? refusals[0] ?? null;
+}
+
+/** The page after Confirm has no Retry, so a failed read names the way that is left. */
+function sentenceAfterConfirm(refusal: string): string {
+  return refusal === coinOnNetworkCopy.readFailed
+    ? coinOnNetworkCopy.readFailedAfterConfirm
+    : refusal;
 }
 
 /**
@@ -205,7 +229,7 @@ export async function assertCoinsApproved(
   }
   const read = await readCoinsOnNetwork(plan.coins, network);
   const refusal = refusalAfterRead(plan, outpoint => read.get(outpoint), network);
-  if (refusal) throw new Error(refusal);
+  if (refusal) throw new Error(sentenceAfterConfirm(refusal));
   for (const [outpoint, coin] of read) {
     if (coin.state !== 'found' && coin.state !== shown.get(outpoint)) {
       throw new Error(coinOnNetworkCopy.changedSinceShown);
@@ -216,8 +240,8 @@ export async function assertCoinsApproved(
 /** Throws unless the network has every coin as described: for coins the wallet picks itself. */
 export async function assertCoinsFound(coins: SpentCoin[], network: SigningNetwork): Promise<void> {
   for (const coin of (await readCoinsOnNetwork(coins, network)).values()) {
-    const refusal = refusalFor(coin, network, { isSigned: true });
-    if (refusal) throw new Error(refusal);
-    if (coin.state !== 'found') throw new Error(coinOnNetworkCopy.changedSinceShown);
+    const refusal = refusalFor(coin, network, { isOurs: true });
+    if (refusal) throw new Error(sentenceAfterConfirm(refusal));
+    if (coin.state !== 'found') throw new Error(coinOnNetworkCopy.pickedCoinUnknown);
   }
 }

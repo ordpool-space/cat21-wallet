@@ -12,7 +12,6 @@ import {
 
 import { getPsbtTxInputs } from '@leather.io/bitcoin';
 
-import { coinOnNetworkCopy } from './coin-on-network';
 import { type SigningRequest, planPsbtSigning, signingPlanCopy } from './psbt-signing-plan';
 
 const keys = { segwit: segwitKey.publicKey, taproot: taprootKey.publicKey };
@@ -172,7 +171,7 @@ describe('which inputs of a request the wallet signs', () => {
   it.each<SigningRequest>([{ kind: 'own-inputs' }, { kind: 'site-named', positions: [0] }])(
     'refuses a request ($kind) with an input that cannot be read',
     request => {
-      expect(plan([ownP2wpkh, {}], request).refusal).toBe(signingPlanCopy.unreadable(1));
+      expect(plan([ownP2wpkh, {}], request).refusal).toBe(signingPlanCopy.noCoinData);
     }
   );
 
@@ -241,6 +240,6 @@ describe('what a request says about its coins', () => {
     ['has another amount', { witnessUtxo: { script, amount: 5_000n } }],
     ['has another script', { witnessUtxo: { script: taprootPayment().script, amount } }],
   ])('refuses an input whose parent transaction %s', (_, changes) => {
-    expect(planWith(changes).refusal).toBe(coinOnNetworkCopy.mismatch);
+    expect(planWith(changes).refusal).toBe(signingPlanCopy.describedTwice);
   });
 });

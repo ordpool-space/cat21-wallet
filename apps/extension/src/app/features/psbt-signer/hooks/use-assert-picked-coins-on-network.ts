@@ -17,8 +17,8 @@ export function useAssertPickedCoinsOnNetwork() {
   const network = useSigningNetwork();
   return useCallback(
     async (psbt: Uint8Array) => {
-      const coins = getPsbtTxInputs(btc.Transaction.fromPSBT(psbt)).map((input, position) => {
-        const read = readSpentCoin(input, position);
+      const coins = getPsbtTxInputs(btc.Transaction.fromPSBT(psbt)).map(input => {
+        const read = readSpentCoin(input);
         if ('refusal' in read) throw new Error(read.refusal);
         return read.coin;
       });

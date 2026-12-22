@@ -18,7 +18,7 @@ export function PsbtRequestNetwork() {
 
 interface PsbtRefusalProps {
   reason: string | null;
-  /** Reads the coins again; absent when that cannot change the answer. */
+  /** Reads the coins again; given only when a failed read is all that refuses the request. */
   onReadAgain?(): void;
   isReadingAgain: boolean;
 }

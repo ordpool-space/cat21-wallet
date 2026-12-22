@@ -103,8 +103,8 @@ export function useIsCheckingNamedInputs(inputs: SignedInput[]): boolean {
  * visible above the collapsed inputs and outputs: the SDK's asset lines,
  * "Plain bitcoin", "Content unknown" for a failed or unindexed scan (with
  * Retry), or that the coin cannot be checked on this network. Under a coin the
- * network does not have it says so. It names and
- * never blocks: the request is the site's, and the person decides.
+ * network does not have it says so. The content of a coin refuses no request:
+ * Confirm waits until it was looked up, and then the person decides.
  */
 export function PsbtSignedInputsContent({ inputs, coins }: PsbtSignedInputsContentProps) {
   const signed = signedOutpoints(inputs);
