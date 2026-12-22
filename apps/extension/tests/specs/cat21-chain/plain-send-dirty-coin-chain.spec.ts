@@ -1,4 +1,4 @@
-import { type BrowserContext, type Page, expect } from '@playwright/test';
+import { type BrowserContext, type Locator, type Page, expect } from '@playwright/test';
 import { generateMnemonic } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
@@ -43,6 +43,11 @@ import {
  * `usePlainSendCoins` read `useCurrentUtxos()` (the joined account set) in
  * place of `useCurrentNativeSegwitUtxos()` and the third goes RED.
  *
+ * The review screen shows what the chain then holds: amount, recipient and
+ * fee, with and without a change output. Its mutation: in
+ * `determineUtxosForSpend` return the fee as size times rate; the case without
+ * a change output goes RED.
+ *
  * Prereqs: the regtest stack WITH the full ord (:8081), as for the other
  * cat21-chain specs.
  */
@@ -68,6 +73,16 @@ async function sendAtLowFee(sendPage: SendPage, capture: BroadcastCapture): Prom
     .poll(() => capture.txids.length, { message: 'the send never broadcast' })
     .toBe(before + 1);
   return capture.txids[capture.txids.length - 1];
+}
+
+/** Sats as the review screen writes them, for example `0.00049600 BTC`. */
+function shownBtc(sats: number) {
+  return `${(sats / 1e8).toFixed(8)} BTC`;
+}
+
+/** The text of a screen, every kind of space as a plain one. */
+async function textOf(locator: Locator) {
+  return (await locator.innerText()).replace(/\s/g, ' ');
 }
 
 async function onboard(
@@ -187,4 +202,67 @@ test.describe('A plain BTC send keeps asset coins out (regtest)', () => {
     expect(tx.vin.some(i => i.txid === taproot.txid && i.vout === taproot.vout)).toBe(false);
     expect(tx.vin.some(i => i.txid === clean.txid && i.vout === clean.vout)).toBe(true);
   });
+
+  const cleanSats = Math.round(CLEAN_BTC * 1e8);
+  for (const { name, amountSats, changeOutputs } of [
+    // 400 sats are left at the low rate: less than the fee plus the dust threshold.
+    { name: 'without a change output', amountSats: cleanSats - 400, changeOutputs: 0 },
+    { name: 'with a change output', amountSats: 20_000, changeOutputs: 1 },
+  ]) {
+    test(`the review screen of a send ${name} shows what the chain holds`, async ({
+      context,
+      page,
+      extensionId,
+      onboardingPage,
+      sendPage,
+    }) => {
+      const capture = await onboard(context, page, extensionId, onboardingPage);
+      const paymentAddress = await readReceiveAddress(page, extensionId, 'btc');
+      const recipient = newRegtestAddress('bech32');
+
+      const clean = await fundCleanCoin(paymentAddress, CLEAN_BTC);
+      const dirty = await seedDirtyCoin({
+        asset: 'inscription',
+        address: paymentAddress,
+        valueSats: DIRTY_SATS,
+      });
+      mine(3);
+      await waitElectrsSynced();
+      await waitOutputIndexed(dirty.txid, dirty.vout);
+      await waitOutpointClassifiedDirty(dirty.outpoint);
+
+      await openSendForm(page, extensionId);
+      await sendPage.amountInput.fill((amountSats / 1e8).toFixed(8));
+      await sendPage.recipientInput.fill(recipient);
+      await sendPage.previewSendTxButton.click();
+      const lowOption = sendPage.feesListItem.filter({ hasText: BtcFeeType.Low });
+      const optionText = await textOf(lowOption);
+      await lowOption.click();
+      await expect(sendPage.confirmationDetails).toBeVisible();
+      const recipientText = await textOf(sendPage.confirmationDetailsRecipient);
+      const reviewText = await textOf(sendPage.confirmationDetails);
+      await sendPage.clickInfoCardButton();
+      await expect
+        .poll(() => capture.txids.length, { message: 'the send never broadcast' })
+        .toBe(1);
+
+      const tx = await getEsploraTx(capture.txids[0]);
+      expect(tx.vin.map(i => `${i.txid}:${i.vout}`)).toEqual([clean.outpoint]);
+      const [sent, ...change] = tx.vout;
+      expect(sent).toMatchObject({ scriptpubkey_address: recipient, value: amountSats });
+      expect(change).toHaveLength(changeOutputs);
+      for (const output of change) {
+        expect(output).toMatchObject({
+          scriptpubkey_address: paymentAddress,
+          value: cleanSats - amountSats - tx.fee,
+        });
+      }
+
+      expect(recipientText.replaceAll(' ', '')).toContain(recipient);
+      expect(reviewText).toContain(`Sending ${shownBtc(amountSats)}`);
+      // The total the account spends: the amount and the fee.
+      expect(reviewText).toContain(`Total spend ${shownBtc(amountSats + tx.fee)}`);
+      expect(optionText).toContain(shownBtc(tx.fee));
+    });
+  }
 });
