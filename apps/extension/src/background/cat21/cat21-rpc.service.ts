@@ -193,11 +193,12 @@ export interface Cat21RpcDeps {
    */
   spendableUtxos(address: string): Promise<CoreFundingUtxo[]>;
   /**
-   * The free sats the last `spendableUtxos` read found at other addresses of
-   * the account, which cannot pay a cat action; null when there are none or
-   * nothing was read. A refusal about the paying coins carries them.
+   * The sats at other addresses of the account that the send form would send,
+   * from the coins the last `spendableUtxos` read found: they cannot pay a cat
+   * action. Null when there are none or it is not known. A refusal about the
+   * paying coins carries them; it scans those coins, so nothing else asks.
    */
-  otherAddressFunds(): OtherAddressFunds | null;
+  otherAddressFunds(): Promise<OtherAddressFunds | null>;
   /**
    * The sats these deps' signers booked against the daily limit so far, a
    * running total; `namingWhatStaysBooked` tells an attempt's share from it.
@@ -444,7 +445,7 @@ export class Cat21RpcService {
    * that would pay also names the sats at the account's other addresses, the
    * fact the dialog shows a person.
    */
-  private fundedActionDenial(err: unknown): Cat21RpcResult {
+  private async fundedActionDenial(err: unknown): Promise<Cat21RpcResult> {
     const result = mapCoreError(err);
     if (result.ok) return result;
     // `funding-pick-failed` is a funding block or no coin that covers.
@@ -453,7 +454,7 @@ export class Cat21RpcService {
       result.value.reason === 'funding-selection-changed' ||
       result.value.detail?.startsWith('funding-pick-failed: ');
     if (!isAboutFunding) return result;
-    const elsewhere = this.deps.otherAddressFunds();
+    const elsewhere = await this.deps.otherAddressFunds();
     return elsewhere
       ? { ok: false, value: { ...result.value, otherAddressFunds: elsewhere } }
       : result;
@@ -572,7 +573,7 @@ export class Cat21RpcService {
         funding.options
       );
     } catch (err) {
-      return this.fundedActionDenial(err);
+      return await this.fundedActionDenial(err);
     }
 
     return { ok: true, value: { kind: 'broadcast', txid: out.txid, channel: out.channel } };
@@ -684,7 +685,7 @@ export class Cat21RpcService {
         funding.options
       );
     } catch (err) {
-      return this.fundedActionDenial(err);
+      return await this.fundedActionDenial(err);
     }
 
     return {
@@ -1060,7 +1061,7 @@ export class Cat21RpcService {
         funding.options
       );
     } catch (err) {
-      return this.fundedActionDenial(err);
+      return await this.fundedActionDenial(err);
     }
 
     const psbtBase64 = Buffer.from(artifact.bidPsbt).toString('base64');

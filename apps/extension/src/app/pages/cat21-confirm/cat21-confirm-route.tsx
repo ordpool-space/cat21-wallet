@@ -10,7 +10,6 @@ import { getCat21OrdApiClient, getOrdpoolOrdBasePath } from '@leather.io/service
 import { Button } from '@leather.io/ui';
 
 import { catThumbnailSrc, fetchCatById } from '@shared/cat21/cat21-ord-cats';
-import { otherAddressFunds } from '@shared/cat21/other-address-funds';
 
 import { Content } from '@app/components/layout';
 import { Cat21AssetConsent } from '@app/features/cat21-confirmation/cat21-asset-consent';
@@ -67,6 +66,7 @@ import {
 } from '@app/features/cat21-confirmation/cat21-mint-landing';
 import { Cat21OtherAddressFunds } from '@app/features/cat21-confirmation/cat21-other-address-funds';
 import { Cat21ProceedsLine } from '@app/features/cat21-confirmation/cat21-proceeds-line';
+import { useOtherAddressFunds } from '@app/features/plain-send-coins/use-other-address-funds';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
 import { useHasActiveInMemoryWalletSecretKey } from '@app/store/in-memory-key/in-memory-key.selectors';
 import { useCurrentNetworkState } from '@app/store/networks/networks.hooks';
@@ -84,7 +84,6 @@ import { consentConfirmable } from './consent-confirmable';
 import { consentOutlookOf, currentTransferConsentKey } from './consent-outlook';
 import { type DeclaredCat21Intent, declaredCat21Intent } from './declared-cat21-intent';
 import { extractCatIdHint } from './extract-cat-id-hint';
-import { fundingPreviewApplies } from './simulate-funding-preview';
 import { tradeNamesFor } from './trade-names';
 import { useCat21CatUnit } from './use-cat21-cat-unit';
 import { useCat21FundingPreview } from './use-cat21-funding-preview';
@@ -282,6 +281,13 @@ function Cat21ConfirmRoute() {
     fundingUtxos.setKey,
     fundingUtxos.readFailed
   );
+  // Sats at other addresses cannot pay a mint, a transfer or a bid. Their
+  // coins are scanned once the price is in.
+  const elsewhere = useOtherAddressFunds({
+    coins: fundingUtxos.otherAddressCoins,
+    paymentAddress: deps.getAccountContext().paymentAddress,
+    enabled: fundingState.status !== 'not-applicable' && fundingState.status !== 'loading',
+  });
   // What sits on the cat UTXO a transfer, ask, buy or accept moves, under
   // the rule its execute applies (a bid against the names it carries): every
   // item is named, and a coin the SDK refuses holds Approve with the SDK's
@@ -779,10 +785,6 @@ function Cat21ConfirmRoute() {
     }
   }
   const catUnitView = describeCatUnit(catUnit, fundingViewContext.linkFor);
-  // Free sats at other addresses cannot pay a mint, a transfer or a bid.
-  const elsewhere = fundingPreviewApplies(intent)
-    ? otherAddressFunds(fundingUtxos.otherAddressSats, accountContext.paymentAddress)
-    : null;
   const fundingBox =
     shownNotice.kind === 'none' &&
     pickerModel == null &&

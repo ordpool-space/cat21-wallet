@@ -6,7 +6,7 @@
 import { type AgentActionKind, type CoreFundingUtxo, broadcastVia } from 'ordpool-sdk/core';
 
 import type { OwnedUtxo } from '@leather.io/models';
-import { type UtxoTotals, coinSats, paysSameScript } from '@leather.io/services';
+import { type UtxoTotals, paysSameScript } from '@leather.io/services';
 
 import type { CoinAddresses } from '@shared/cat21/coin-addresses';
 
@@ -98,8 +98,8 @@ function catFundingCoins(totals: FundingCoinTotals, paymentAddress: string): Cor
 export interface CatFunding {
   /** The coins the action may be paid with (`catFundingCoins`). */
   coins: CoreFundingUtxo[];
-  /** The free sats at the account's other addresses, which cannot pay (`coinSats`). */
-  otherAddressSats: number;
+  /** The free coins at the account's other addresses, which cannot pay. */
+  otherAddressCoins: OwnedUtxo[];
   /**
    * The address the scan found each coin at, those that cannot pay included:
    * the signer checks the coins it is asked to spend against it, whatever the
@@ -111,7 +111,7 @@ export interface CatFunding {
 export function catFunding(totals: UtxoTotals, paymentAddress: string): CatFunding {
   return {
     coins: catFundingCoins(totals, paymentAddress),
-    otherAddressSats: coinSats(totals, paymentAddress).otherAddressSats,
+    otherAddressCoins: totals.available.filter(u => !paysSameScript(u.address, paymentAddress)),
     coinAddresses: Object.fromEntries(
       [...totals.available, ...totals.protected].map(u => [`${u.txid}:${u.vout}`, u.address])
     ),

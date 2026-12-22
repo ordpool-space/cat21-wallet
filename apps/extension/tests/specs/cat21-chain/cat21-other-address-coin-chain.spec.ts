@@ -97,7 +97,7 @@ async function openMintDialog(page: Page, extensionId: string) {
 
 /** The sentence of the dialog for `sats` (grouped) and the payment address. */
 function otherAddressSentence(sats: string, paymentAddress: string) {
-  return `Up to ${sats}\u00a0sats sit at other addresses of this account and cannot pay here. To use them, first "Send max" to your own address ${paymentAddress}.`;
+  return `Up to ${sats}\u00a0sats sit at other addresses of this account and cannot pay here. To use them, first send everything to your own address ${paymentAddress} with "Send max".`;
 }
 
 /** The coin, on both ords: the wallet's scan reads it from each. */

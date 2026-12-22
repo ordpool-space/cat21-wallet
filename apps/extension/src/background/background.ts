@@ -266,6 +266,7 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
     fetchCat: catId => fetchCatById(getCat21OrdApiClient(), catId, { skipCache: true }),
     readFunding: readCatFunding,
     contentPorts: ordContentPorts,
+    feeRates: () => getOrdpoolFeeRatesClient().fetchBitcoinFeeRates(),
     broadcaster: network =>
       tellingSpends(
         broadcastViaBitcoinApi(rawHex =>

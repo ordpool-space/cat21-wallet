@@ -30,12 +30,24 @@ import {
   storedRoot,
 } from '@tests/unit/key-access-fixtures';
 import axios, { AxiosError, AxiosHeaders } from 'axios';
-import { type AgentPolicy, type CatUtxoContent, formatSats, parseCatId } from 'ordpool-sdk/core';
+import {
+  type AgentPolicy,
+  type CatUtxoContent,
+  type UtxoClassification,
+  formatSats,
+  parseCatId,
+} from 'ordpool-sdk/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { deriveAddressAt } from '@leather.io/bitcoin';
 import { defaultCurrentNetwork } from '@leather.io/models';
-import { coinSats, getCat21OrdApiClient, getUtxosService } from '@leather.io/services';
+import {
+  coinSats,
+  getAddressScanService,
+  getCat21OrdApiClient,
+  getOrdpoolFeeRatesClient,
+  getUtxosService,
+} from '@leather.io/services';
 import { keychainSlice } from '@leather.io/state/keychains';
 import { walletSlice } from '@leather.io/state/wallet';
 
@@ -83,6 +95,12 @@ interface Io {
   toldSpent: [string, string[]][];
   /** The answer to a broadcast, null for the txid of what was sent. */
   broadcastAnswer: (() => Response | Error | Promise<Response>) | null;
+  /** What the content scan finds, by outpoint; a coin not named is clean. */
+  content: Map<string, UtxoClassification | 'failed'>;
+  /** Every outpoint the content scan was asked for. */
+  scanned: string[];
+  /** The network's fee rate. */
+  feeRate: number;
 }
 const io = vi.hoisted(
   (): Io => ({
@@ -91,6 +109,9 @@ const io = vi.hoisted(
     unfiltered: false,
     toldSpent: [],
     broadcastAnswer: null,
+    content: new Map(),
+    scanned: [],
+    feeRate: 2,
   })
 );
 
@@ -132,10 +153,23 @@ const CAT_ID = parseCatId(CAT_TXID);
 vi.mock('./cat21-deps-io', async importOriginal => ({
   ...(await importOriginal<typeof import('./cat21-deps-io')>()),
   ordContentPorts: () => ({
-    classifyOutpoint: () => Promise.resolve('clean'),
+    classifyOutpoint: classify,
     catUtxoContent: { inspectCatUtxo: (outpoint: string) => Promise.resolve(onlyTheCat(outpoint)) },
   }),
 }));
+
+/** What the content scan answers for an outpoint: `io.content`, else clean. */
+function classify(outpoint: string): Promise<UtxoClassification> {
+  io.scanned.push(outpoint);
+  const content = io.content.get(outpoint) ?? 'clean';
+  return content === 'failed'
+    ? Promise.reject(new Error('ord: HTTP 503'))
+    : Promise.resolve(content);
+}
+
+function feeRatesOf(rate: number) {
+  return { high: { rate }, standard: { rate }, low: { rate } };
+}
 
 function onlyTheCat(outpoint: string): CatUtxoContent {
   return {
@@ -145,6 +179,21 @@ function onlyTheCat(outpoint: string): CatUtxoContent {
     runeBalances: null,
   };
 }
+
+const NAMED_ASSETS: UtxoClassification = {
+  verdict: 'has-assets',
+  assets: {
+    inscriptionIds: [`${'ab'.repeat(32)}i0`],
+    runeNames: [],
+    catIds: [],
+    cats: [],
+    catSat: null,
+    rareSat: null,
+    runeBalances: null,
+    rareSats: [],
+    incomplete: false,
+  },
+};
 
 const POLICY: AgentPolicy = {
   enabled: true,
@@ -340,9 +389,10 @@ async function agentCall(
       readFunding: async (fingerprint, descriptor, paymentAddress) =>
         catFunding(await coins.read({ fingerprint, descriptor }), paymentAddress),
       contentPorts: () => ({
-        classifyOutpoint: () => Promise.resolve('clean'),
+        classifyOutpoint: classify,
         catUtxoContent: { inspectCatUtxo: outpoint => Promise.resolve(onlyTheCat(outpoint)) },
       }),
+      feeRates: () => Promise.resolve(feeRatesOf(io.feeRate)),
       broadcaster: () =>
         tellingSpends(
           broadcastViaBitcoinApi(rawHex =>
@@ -575,8 +625,16 @@ beforeEach(() => {
   io.unfiltered = false;
   io.toldSpent.length = 0;
   io.broadcastAnswer = null;
+  io.content.clear();
+  io.scanned.length = 0;
+  io.feeRate = 2;
   vi.spyOn(Date, 'now').mockImplementation(() => (clock += 1_000));
   initBackgroundServices(() => defaultCurrentNetwork);
+  // Every case starts with a full address scan, as after an unlock.
+  getAddressScanService().forgetFrontiers();
+  vi.spyOn(getOrdpoolFeeRatesClient(), 'fetchBitcoinFeeRates').mockImplementation(() =>
+    Promise.resolve(feeRatesOf(io.feeRate))
+  );
   vi.spyOn(axios, 'post').mockImplementation(orderbookPost);
   vi.spyOn(getCat21OrdApiClient(), 'fetchOutput').mockImplementation(() =>
     Promise.resolve({ value: 1, indexed: true, cats: [] })
@@ -632,10 +690,40 @@ describe('a cat action with coins at other addresses of the account', () => {
         otherAddressFunds: {
           sats: 100_000,
           paymentAddress: BIP84_FIRST_ADDRESS,
-          message: `Up to 100\u00a0000\u00a0sats sit at other addresses of this account and cannot pay here. To use them, first "Send max" to your own address ${BIP84_FIRST_ADDRESS}.`,
+          message: `Up to 100\u00a0000\u00a0sats sit at other addresses of this account and cannot pay here. To use them, first send everything to your own address ${BIP84_FIRST_ADDRESS} with "Send max".`,
         },
       },
     });
+  });
+
+  describe.each(['popup', 'agent'] as const)('%s: the sats elsewhere are what', path => {
+    const OWN = `${RECEIVE_1_COIN.txid}:0`;
+    async function satsElsewhere(coins: Coin[]) {
+      const { result } = await run(path, 'mint', coins);
+      if (result.ok) throw new Error('expected a refusal');
+      return result.value.otherAddressFunds?.sats ?? null;
+    }
+
+    it.each([
+      ['has-assets', NAMED_ASSETS],
+      ['a failed scan', 'failed'],
+    ] as const)('the send form sends: not a coin with %s', async (_label, content) => {
+      io.content.set(OWN, content);
+      expect(await satsElsewhere([RECEIVE_1_COIN, await changeCoin()])).toBe(60_000);
+      expect(await satsElsewhere([RECEIVE_1_COIN])).toBeNull();
+    });
+
+    it('pays its own fee', async () => {
+      const small = { ...RECEIVE_1_COIN, value: 1_000 };
+      expect(await satsElsewhere([small])).toBe(1_000);
+      io.feeRate = 20;
+      expect(await satsElsewhere([small])).toBeNull();
+    });
+  });
+
+  it('scans coins elsewhere for a refusal only', async () => {
+    await run('agent', 'mint', [RECEIVE_1_COIN, PAYMENT_COIN]);
+    expect(new Set(io.scanned)).toEqual(new Set([PAYMENT_OUTPOINT]));
   });
 
   it.each(['popup', 'agent'] as const)(

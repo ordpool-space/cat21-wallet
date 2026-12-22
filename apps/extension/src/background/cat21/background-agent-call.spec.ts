@@ -49,7 +49,7 @@ const FUNDING = { txid: 'aa'.repeat(32), vout: 1, value: 100_000 };
 /** The call's coin read: one coin, at the payment address. */
 const FUNDING_READ = {
   coins: [FUNDING],
-  otherAddressSats: 0,
+  otherAddressCoins: [],
   coinAddresses: { [`${FUNDING.txid}:${FUNDING.vout}`]: BIP84_FIRST_ADDRESS },
 };
 const POLICY: AgentPolicy = {
@@ -142,6 +142,7 @@ async function harness(
     spentToday: id => ledger.spentToday(id),
     fetchCat: vi.fn(() => Promise.resolve(opts.cat ?? CAT)),
     readFunding: vi.fn(() => Promise.resolve(FUNDING_READ)),
+    feeRates: () => Promise.resolve({ standard: { rate: 1 } }),
     contentPorts: () => ({
       classifyOutpoint: () => Promise.resolve('clean' as const),
       catUtxoContent: {

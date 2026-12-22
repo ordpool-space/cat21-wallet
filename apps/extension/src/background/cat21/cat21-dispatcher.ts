@@ -153,7 +153,7 @@ export function makeWiringPendingDeps(): Cat21RpcDeps {
       return Promise.reject(new Error('cat21-dispatcher: spendableUtxos not yet wired (iter 10)'));
     },
     otherAddressFunds() {
-      return null;
+      return Promise.resolve(null);
     },
     bookedSats() {
       return 0;

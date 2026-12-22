@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import type { OwnedUtxo } from '@leather.io/models';
 import { useOnMount } from '@leather.io/ui';
 
 import { useCurrentNativeSegwitUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
@@ -16,8 +17,8 @@ interface FreshFundingUtxos {
   readFailed: boolean;
   /** `fundingSetKey` of the spendable set. */
   setKey: string;
-  /** The free sats at the account's other addresses, which cannot pay a cat action; 0 until read. */
-  otherAddressSats: number;
+  /** The free coins at the account's other addresses, which cannot pay a cat action; none until read. */
+  otherAddressCoins: OwnedUtxo[];
 }
 
 /**
@@ -50,6 +51,6 @@ export function useFreshFundingUtxos(paymentAddress: string): FreshFundingUtxos 
     loading,
     readFailed,
     setKey: fundingSetKey(funding.coins),
-    otherAddressSats: loading || readFailed ? 0 : funding.otherAddressSats,
+    otherAddressCoins: loading || readFailed ? [] : funding.otherAddressCoins,
   };
 }

@@ -26,6 +26,11 @@ import type {
  */
 const coinContentQuery = 'cat21-ord-coin-content';
 
+/** The key one coin's scan is cached under. */
+export function coinContentQueryKey(endpoints: ContentIndexEndpoints | null, outpoint: string) {
+  return [coinContentQuery, endpoints, outpoint];
+}
+
 /** A coin the query list does not hold has not been scanned: never clean. */
 const notScanned = 'This coin was not scanned.';
 
@@ -41,17 +46,21 @@ interface CoinScans {
  * outpoint: what sits on a confirmed output does not change, so an answer
  * stays valid (`staleTime: Infinity`). A failed scan is not cached as an
  * answer; it stays failed until `retryFailed`. Nothing is fetched without
- * endpoints.
+ * endpoints or while not `enabled`.
  */
-function useCoinScans(outpoints: string[], endpoints: ContentIndexEndpoints | null): CoinScans {
+export function useCoinScans(
+  outpoints: string[],
+  endpoints: ContentIndexEndpoints | null,
+  enabled = true
+): CoinScans {
   const results = useQueries({
     queries: outpoints.map(outpoint => ({
-      queryKey: [coinContentQuery, endpoints, outpoint],
+      queryKey: coinContentQueryKey(endpoints, outpoint),
       queryFn: () =>
         endpoints
           ? classifyOutpointAt(outpoint, endpoints)
           : Promise.reject(new Error('This network has no content index.')),
-      enabled: endpoints != null,
+      enabled: enabled && endpoints != null,
       staleTime: Infinity,
       retry: false,
       // A failed scan is not fetched again when another part of the screen
@@ -82,7 +91,7 @@ function useCoinScans(outpoints: string[], endpoints: ContentIndexEndpoints | nu
   };
 }
 
-function useContentCheck(): {
+export function useContentCheck(): {
   contentCheck: ContentCheck;
   endpoints: ContentIndexEndpoints | null;
 } {

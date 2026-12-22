@@ -64,7 +64,7 @@ describe('useFreshFundingUtxos', () => {
 
     // The cached set is there, but the dialog waits for its own read.
     expect(result.current.loading).toBe(true);
-    expect(result.current.otherAddressSats).toBe(0);
+    expect(result.current.otherAddressCoins).toEqual([]);
     expect(mocks.utxos.refetchUtxos).toHaveBeenCalledTimes(1);
 
     await act(async () => {
@@ -75,7 +75,7 @@ describe('useFreshFundingUtxos', () => {
       loading: false,
       readFailed: false,
       setKey: 'aa:0:1000',
-      otherAddressSats: 700,
+      otherAddressCoins: [expect.objectContaining({ value: 700 })],
     });
   });
 

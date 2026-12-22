@@ -103,11 +103,14 @@ answers each call when it comes:
   `{ connected: false, next }`.
   - `spendableSats`: confirmed coins, checked and free of cats. Other assets
     are not looked for here; an action names them before it spends a coin.
-  - `otherAddressSats`: free sats at other addresses of the account, from a seed
-    that is also used in another wallet. They cannot pay for a `cat21_*` action
-    until the person sends them to `paymentAddress`. An action refused
-    over the coins that would pay (none covers, or assets sit on them) says the same in `otherAddressFunds: { sats, paymentAddress,
-message }`.
+  - `otherAddressSats`: confirmed sats without a cat at other addresses of the
+    account, from a seed that is also used in another wallet. They cannot pay for
+    a `cat21_*` action until the person sends them to `paymentAddress`. Other
+    assets are not looked for here either, so the wallet may not send all of
+    them. An action refused over the coins that would pay (none covers, or assets
+    sit on them) scans these coins and says what the wallet's "Send max" would
+    send in `otherAddressFunds: { sats, paymentAddress, message }`; the field is
+    absent when that is nothing or could not be read within 10 seconds.
   - `protectedSats`: coins held back because a cat sits on them.
   - `uncheckedSats`: coins held back because they could not be checked, for the
     reasons in `uncheckedCauses`; they may turn spendable once they can be.

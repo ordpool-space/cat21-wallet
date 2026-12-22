@@ -30,9 +30,10 @@ import type { BitcoinNetworkModes, NetworkConfiguration } from '@leather.io/mode
 
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
 import { type CoinAddresses, catCoinAddress } from '@shared/cat21/coin-addresses';
-import { otherAddressFunds } from '@shared/cat21/other-address-funds';
 import { withSpentCoinText } from '@shared/cat21/spent-coin-refusals';
 
+import { contentIndexEndpoints } from '@app/features/plain-send-coins/content-index-endpoints';
+import { readOtherAddressFunds } from '@app/features/plain-send-coins/other-address-sats';
 import {
   type CatFunding,
   stripCat21Prefix,
@@ -98,6 +99,8 @@ export interface AgentCallWires {
   contentPorts(
     network: BitcoinNetworkModes
   ): Pick<Cat21RpcDeps, 'classifyOutpoint' | 'catUtxoContent'>;
+  /** The network's fee rates (`fetchBitcoinFeeRates`). */
+  feeRates(): Promise<{ standard: { rate: number } }>;
   /** The broadcast to the network's bitcoin API. */
   broadcaster(network: NetworkConfiguration): Cat21RpcDeps['broadcast'];
   /** The bid post, its session signed by `signBip322`. */
@@ -188,6 +191,7 @@ export async function runAutonomousCat21Call(
 
   const postBid = wires.bidPoster(message => signer.signOrderbookSessionMessage(message));
   const publishAsk = wires.askPublisher(message => signer.signOrderbookSessionMessage(message));
+  const contentPorts = wires.contentPorts(account.network);
   const deps: Cat21RpcDeps = {
     getAccountContext: () => ({
       paymentAddress: account.paymentAddress,
@@ -222,8 +226,14 @@ export async function runAutonomousCat21Call(
       }
     },
     otherAddressFunds: () =>
-      otherAddressFunds(funding?.otherAddressSats ?? 0, account.paymentAddress),
-    ...wires.contentPorts(account.network),
+      readOtherAddressFunds({
+        coins: funding?.otherAddressCoins ?? [],
+        paymentAddress: account.paymentAddress,
+        contentCheck: contentIndexEndpoints(account.network) ? 'checked' : 'not-checkable',
+        classify: contentPorts.classifyOutpoint,
+        feeRates: wires.feeRates,
+      }),
+    ...contentPorts,
     resolveCatUtxo: requested => {
       if (cat === null || requested !== catId) {
         throw new Error(

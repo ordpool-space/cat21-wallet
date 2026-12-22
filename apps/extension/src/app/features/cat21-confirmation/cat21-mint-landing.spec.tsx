@@ -229,7 +229,7 @@ function previewDeps(
     agentMode: { enabled: false },
     evaluateAgentPolicy: () => ({ allowed: true }),
     spendableUtxos: () => Promise.resolve(coins),
-    otherAddressFunds: () => null,
+    otherAddressFunds: () => Promise.resolve(null),
     bookedSats: () => 0,
     classifyOutpoint: (outpoint: string) => Promise.resolve(classify(outpoint)),
     catUtxoContent,

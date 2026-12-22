@@ -12,8 +12,7 @@ interface Cat21OtherAddressFundsProps {
 
 /**
  * The sats of the account that cannot pay a cat action, and how to make them:
- * the shared sentence word for word, its address in a button that copies it (the
- * full stop sits in the button too, so it never stands on a line of its own).
+ * the shared sentence word for word, its address in a button that copies it.
  */
 export function Cat21OtherAddressFunds({ funds }: Cat21OtherAddressFundsProps) {
   const { onCopy, hasCopied } = useClipboard(funds.paymentAddress);
@@ -36,8 +35,8 @@ export function Cat21OtherAddressFunds({ funds }: Cat21OtherAddressFundsProps) {
         <styled.span textDecoration="underline" data-testid="cat21-other-address">
           {funds.paymentAddress}
         </styled.span>
-        {after}
       </styled.button>
+      {after}
     </styled.p>
   );
 }

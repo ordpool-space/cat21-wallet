@@ -157,7 +157,7 @@ function previewDeps(
     // A snapshot at call time, like a real UTXO read: coins added after a query
     // ran are not visible to that query.
     spendableUtxos: () => Promise.resolve([...coins]),
-    otherAddressFunds: () => null,
+    otherAddressFunds: () => Promise.resolve(null),
     bookedSats: () => 0,
     classifyOutpoint: classify,
     // The cat UTXO carries only its cat, on the cat's sat: the preview's

@@ -4,7 +4,9 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { isBefore } from '@tests/unit/document-order';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import BigNumber from 'bignumber.js';
+import type { UtxoClassification } from 'ordpool-sdk/core';
+import { type Mock, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { OwnedUtxo } from '@leather.io/models';
 
@@ -45,6 +47,8 @@ interface LedgerPort {
 }
 
 interface RouteMocks {
+  /** The content scan of one coin. */
+  scan: Mock<(outpoint: string) => Promise<UtxoClassification>>;
   ledger: LedgerPort | null;
   /** How many ports the page opened to the service worker. */
   connects: number;
@@ -53,6 +57,8 @@ interface RouteMocks {
   policy: Record<string, unknown>;
   /** The page's fresh read of the coin set; the funding gate holds until it settles. */
   fundingRead(): Promise<void>;
+  /** The funding preview's own read of the coin set; the price waits for it. */
+  previewRead(): Promise<void>;
   /** The free coins of the account's scan. */
   coins: OwnedUtxo[];
   /** The mode of the stashed request. */
@@ -67,8 +73,10 @@ const mocks = vi.hoisted(
     sendMessage: vi.fn(() => Promise.resolve()),
     policy: {},
     fundingRead: () => Promise.resolve(),
+    previewRead: () => Promise.resolve(),
     coins: [],
     mode: 'autonomous',
+    scan: vi.fn(),
   })
 );
 
@@ -122,7 +130,7 @@ vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
     isError: false,
     utxos: coinSet(),
     refetchUtxos: () => mocks.fundingRead(),
-    readFreshUtxos: () => Promise.resolve(coinSet()),
+    readFreshUtxos: () => mocks.previewRead().then(coinSet),
   }),
 }));
 vi.mock('@app/common/cat21-orderbook/use-cat21-session-signer', () => ({
@@ -135,6 +143,14 @@ vi.mock('@app/features/cat21-confirmation/cat21-funding-notice', async importOri
   ...(await importOriginal<object>()),
   useRuneEtchingTxids: () => ({}),
 }));
+vi.mock('@app/query/bitcoin/fees/bitcoin-fee-rates.hooks', () => ({
+  useBitcoinFeeRates: ({ enabled }: { enabled: boolean }) => ({
+    data: enabled ? { standard: { rate: 1 } } : undefined,
+  }),
+}));
+vi.mock('@app/features/plain-send-coins/classify-coin', () => ({
+  classifyOutpointAt: (outpoint: string) => mocks.scan(outpoint),
+}));
 vi.mock('@leather.io/features', () => ({ getBitcoinExplorerLink: () => null }));
 // The services' container is not built in this page; the mint reads no cat.
 vi.mock('@leather.io/services', async importOriginal => ({
@@ -145,7 +161,13 @@ vi.mock('@leather.io/services', async importOriginal => ({
 }));
 // The package does not load in jsdom and no case signs; the coin list reads the
 // network's address prefixes from it, mainnet's here.
+// The send form's fee math is replaced too: no coin is too small, no fee.
 vi.mock('@leather.io/bitcoin', () => ({
+  filterUneconomicalUtxos: ({ utxos }: { utxos: OwnedUtxo[] }) => utxos,
+  getSpendableAmount: ({ utxos }: { utxos: OwnedUtxo[] }) => ({
+    spendableAmount: new BigNumber(utxos.reduce((sum, coin) => sum + coin.value, 0)),
+    fee: 0,
+  }),
   getBtcSignerLibNetworkConfigByMode: () => ({
     bech32: 'bc',
     pubKeyHash: 0x00,
@@ -158,8 +180,10 @@ beforeEach(() => {
   mocks.ledger = null;
   mocks.connects = 0;
   mocks.fundingRead = () => Promise.resolve();
+  mocks.previewRead = () => Promise.resolve();
   mocks.coins = [];
   mocks.mode = 'autonomous';
+  mocks.scan.mockReset().mockResolvedValue('clean');
   mocks.sign.mockReset();
   mocks.sendMessage.mockClear();
   vi.stubGlobal('chrome', {
@@ -438,11 +462,20 @@ describe('sats at other addresses of the account', () => {
     await everythingButTheLedgerIn();
   }
 
+  function lineIn() {
+    return waitFor(() => {
+      const line = document.querySelector('[data-testid="cat21-other-address-funds"]');
+      expect(line).not.toBeNull();
+      return line;
+    });
+  }
+
   it('the dialog names them, with the full payment address, before the button', async () => {
     await openDialog([coin('a1', 40_000, ELSEWHERE), coin('a2', 60_000, ELSEWHERE)]);
+    await lineIn();
     const line = document.querySelector('[data-testid="cat21-other-address-funds"]');
     expect(line?.textContent).toBe(
-      `Up to 100\u00a0000\u00a0sats sit at other addresses of this account and cannot pay here. To use them, first "Send max" to your own address ${PAYMENT}.`
+      `Up to 100\u00a0000\u00a0sats sit at other addresses of this account and cannot pay here. To use them, first send everything to your own address ${PAYMENT} with "Send max".`
     );
     const approve = document.querySelector('[data-testid="cat21-confirmation-approve"]');
     if (!line || !approve) throw new Error('the line or the button is missing');
@@ -458,6 +491,7 @@ describe('sats at other addresses of the account', () => {
     });
     Object.defineProperty(document, 'execCommand', { configurable: true, value: copy });
     await openDialog([coin('a1', 40_000, ELSEWHERE)]);
+    await lineIn();
     const button = document.querySelector('[data-testid="cat21-other-address-copy"]');
     const shown = document.querySelector('[data-testid="cat21-other-address"]');
     expect(shown?.textContent).toBe(PAYMENT);
@@ -465,6 +499,34 @@ describe('sats at other addresses of the account', () => {
     fireEvent.click(button);
     expect(copy).toHaveBeenCalledWith('copy');
     expect(copied).toBe(PAYMENT);
+  });
+
+  it('says nothing while a coin is scanned, and none of a coin the send form keeps', async () => {
+    const answers: ((content: 'clean') => void)[] = [];
+    mocks.scan.mockImplementation(outpoint =>
+      outpoint.startsWith('a1')
+        ? Promise.reject(new Error('ord: HTTP 503'))
+        : new Promise(resolve => answers.push(resolve))
+    );
+    await openDialog([coin('a1', 40_000, ELSEWHERE), coin('a2', 60_000, ELSEWHERE)]);
+    await waitFor(() => expect(answers).toHaveLength(1));
+    expect(document.querySelector('[data-testid="cat21-other-address-funds"]')).toBeNull();
+    answers[0]('clean');
+    expect((await lineIn())?.textContent).toMatch(/^Up to 60\u00a0000\u00a0sats sit/u);
+  });
+
+  it('scans no coin before the price is in', async () => {
+    let releasePreview: (() => void) | undefined;
+    mocks.previewRead = () =>
+      new Promise<void>(resolve => {
+        releasePreview = resolve;
+      });
+    await openDialog([coin('a1', 40_000, ELSEWHERE)]);
+    await waitFor(() => expect(releasePreview).toBeDefined());
+    expect(mocks.scan).not.toHaveBeenCalled();
+    releasePreview?.();
+    await lineIn();
+    expect(mocks.scan.mock.calls).toEqual([[`${'a1'.repeat(32)}:0`]]);
   });
 
   it('says nothing when every coin is at the payment address', async () => {
