@@ -61,6 +61,7 @@ export function wireCat21Dispatcher(args: WireCat21DispatcherArgs): Cat21Dispatc
     catUtxoContent: wiringPending.catUtxoContent,
     resolveCatUtxo: wiringPending.resolveCatUtxo,
     confirmAskPublication: wiringPending.confirmAskPublication,
+    confirmAskCoin: wiringPending.confirmAskCoin,
     validateBidPsbt: wiringPending.validateBidPsbt,
     signWithConfirmation: wiringPending.signWithConfirmation,
     signSilently: wiringPending.signSilently,

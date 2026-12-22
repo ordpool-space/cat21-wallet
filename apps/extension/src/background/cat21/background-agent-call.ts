@@ -51,7 +51,7 @@ import type { AgentCallCoins } from './agent-coins';
 import { evaluateCat21Caps } from './agent-policy-deps';
 import { type AccountPublic, type ExpectedAccount, SignerError } from './background-signer';
 import { validateBidPsbtWithSdk } from './builders/validate-bid-psbt';
-import type { postBidWithSession, publishAskWithSession } from './cat21-deps-io';
+import { askCoinCheck, type postBidWithSession, type publishAskWithSession } from './cat21-deps-io';
 import { type Cat21RpcDeps, Cat21RpcService } from './cat21-rpc.service';
 import { type LimitBookings, namingWhatStaysBooked } from './daily-limit-booking';
 import { storedAgentAccount } from './decode-agent-policy';
@@ -221,6 +221,9 @@ export async function runAutonomousCat21Call(
   if (cat && 'found' in cat) catCoin = catCoinAddress(cat.found);
   const [fingerprint] = expected.accountId.split(':');
 
+  const confirmAskCoin = askCoinCheck(
+    async outpoint => (await coins.spentAmong([outpoint])).size > 0
+  );
   function signBip322(message: string) {
     return signer.signOrderbookSessionMessage(message);
   }
@@ -280,6 +283,7 @@ export async function runAutonomousCat21Call(
     // An autonomous ask needs no consent; the service asks for it only
     // in manual mode, which runs in the popup.
     confirmAskPublication: () => Promise.reject(new Error('manual confirmation runs in the popup')),
+    confirmAskCoin,
     validateBidPsbt: args => validateBidPsbtWithSdk(args),
     signWithConfirmation: () => Promise.reject(new Error('manual signing runs in the popup')),
     signSilently: (psbt, inputIndexes, purpose) => signer.signSilently(psbt, inputIndexes, purpose),
@@ -295,8 +299,15 @@ export async function runAutonomousCat21Call(
         await signer.confirmUnspent(base64.decode(bid.psbtBase64));
       },
     }),
-    // An ask leaves only while the policy still holds, like a bid.
-    publishAsk: wires.askPublisher({ signBip322, confirmPost: () => signer.confirmPolicy() }),
+    // An ask leaves only while the policy still holds and nothing spent the
+    // cat's coin since, like a bid.
+    publishAsk: wires.askPublisher({
+      signBip322,
+      confirmPost: async ask => {
+        await signer.confirmPolicy();
+        await confirmAskCoin(ask.sellerUtxo);
+      },
+    }),
     broadcast: wires.broadcaster(stored.networkConfiguration, coins),
     bookings: signer.bookings,
   };

@@ -7,7 +7,8 @@ import { type SpendOutcome, isOutpoint } from './cat21/spent-outpoints';
  * #12): the account's spend booked today, and booking what a manual signature
  * is about to spend, before the popup signs. The same port takes its word on
  * which coins a transaction spends, before it is sent and once its answer is in
- * (`coins-spent`), which books nothing. They go over their own port
+ * (`coins-spent`), and says whether one spent a coin (`coin-state`); neither books
+ * anything. They go over their own port
  * (`CAT21_SPEND_PORT`), one question per connection the popup opens, so only
  * the service worker answers: every open extension page answers a broadcast runtime
  * message. The service worker answers only its own extension pages
@@ -28,6 +29,12 @@ export type Cat21SpendRequest =
       outcome: SpendOutcome | 'refused';
       outpoints: string[];
     }
+  /**
+   * Whether a broadcast of this wallet spent `outpoint`, or may have: noted, or
+   * since the page began to read (`since`, milliseconds since the epoch). Refused
+   * with the coin's reason (`SpentCoinRefusal`) when one did.
+   */
+  | { source: 'cat21-spend'; kind: 'coin-state'; outpoint: string; since: number }
   | {
       source: 'cat21-spend';
       kind: 'book-manual';
@@ -60,6 +67,9 @@ export function isCat21SpendRequest(message: unknown): message is Cat21SpendRequ
       message.outpoints.length > 0 &&
       message.outpoints.every(isOutpoint)
     );
+  }
+  if (message.kind === 'coin-state') {
+    return isOutpoint(message.outpoint) && Number.isSafeInteger(message.since);
   }
   if (typeof message.accountId !== 'string') return false;
   if (message.kind === 'spent-today') return true;

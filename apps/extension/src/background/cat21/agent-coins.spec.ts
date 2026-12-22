@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'vitest';
+
+import type { UtxoTotals } from '@leather.io/services';
+
+import { createAgentCoins } from './agent-coins';
+
+const ACCOUNT = { fingerprint: 'f00dbabe', descriptor: 'wpkh' };
+const ADDRESS = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
+const COIN = {
+  txid: 'a1'.repeat(32),
+  vout: 0,
+  value: 80_000,
+  address: ADDRESS,
+  path: "m/84'/0'/0'/0/0",
+  keyOrigin: "f00dbabe/84'/0'/0'/0/0",
+};
+const OUTPOINT = `${COIN.txid}:0`;
+
+function totals(coins: Partial<UtxoTotals>): UtxoTotals {
+  return {
+    confirmed: [],
+    inbound: [],
+    outbound: [],
+    protected: [],
+    dust: [],
+    unspendable: [],
+    available: [],
+    unchecked: [],
+    ...coins,
+  };
+}
+/** The read of an electrs that has seen the spend: the coin is a pending transaction's input. */
+const GONE = totals({ confirmed: [COIN], outbound: [COIN] });
+
+/** The agent's coins over a storage in memory; `scan` is the account read. */
+function agentCoins(scan: () => Promise<UtxoTotals>) {
+  const items = new Map<string, unknown>();
+  const clock = { ms: 1_000_000 };
+  const coins = createAgentCoins({
+    scan,
+    area: {
+      get: key => Promise.resolve(items.has(key) ? { [key]: items.get(key) } : {}),
+      set: entries => {
+        for (const [key, value] of Object.entries(entries)) items.set(key, value);
+        return Promise.resolve();
+      },
+    },
+    now: () => clock.ms,
+    isUnspent: () => Promise.reject(new Error('not asked')),
+  });
+  return { coins, clock };
+}
+
+describe("the agent's coins", () => {
+  it('tells a page of a coin spent since it opened, though a read has released it', async () => {
+    const { coins, clock } = agentCoins(() => Promise.resolve(GONE));
+    const opened = clock.ms;
+    await coins.settle({ id: 'popup', outpoints: [OUTPOINT] }, 'sent');
+    await coins.read(ACCOUNT);
+    expect(await coins.spentSince(OUTPOINT, opened)).toBe('sent');
+    expect(await coins.spentSince(OUTPOINT, opened + 1)).toBeNull();
+    expect(await coins.spentSince(`${COIN.txid}:1`, opened)).toBeNull();
+  });
+});

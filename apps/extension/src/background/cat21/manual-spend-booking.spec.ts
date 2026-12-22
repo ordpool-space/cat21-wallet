@@ -17,6 +17,7 @@ import { deriveRootKeychainFromMnemonicSync } from '@leather.io/crypto';
 
 import { type Cat21SpendRequest, isCat21SpendRequest } from '@shared/cat21-spend-messages';
 import type { CoinAddresses } from '@shared/cat21/coin-addresses';
+import type { SpendOutcome } from '@shared/cat21/spent-outpoints';
 
 import { type ExpectedAccount, createBackgroundSigner, keyAccessOn } from './background-signer';
 import { answerCat21SpendPort, answerCat21SpendRequest } from './manual-spend-booking';
@@ -97,6 +98,9 @@ async function harness(opts: { policy?: unknown; walletType?: 'software' | 'ledg
       }),
     spentToday: (id: string) => ledger.spentToday(id),
     noteSpend: vi.fn(() => Promise.resolve(true)),
+    spentSince: vi.fn(
+      (_outpoint: string, _since: number): Promise<SpendOutcome | null> => Promise.resolve(null)
+    ),
   };
   return { wires, ledger };
 }
@@ -200,6 +204,49 @@ describe("the popup's spend questions to the service worker", () => {
       ok: false,
       reason: 'spent-coins-unreadable',
     });
+  });
+
+  it("says whether a broadcast spent a cat's coin, to its own pages only", async () => {
+    const { wires, ledger } = await harness();
+    const outpoint = `${'07'.repeat(32)}:0`;
+    const asked: Cat21SpendRequest = {
+      source: 'cat21-spend',
+      kind: 'coin-state',
+      outpoint,
+      since: 1_000,
+    };
+    expect(await answerCat21SpendRequest(asked, OWN_PAGE, wires)).toEqual({ ok: true, sats: 0 });
+    expect(wires.spentSince.mock.calls).toEqual([[outpoint, 1_000]]);
+    const refusals: [SpendOutcome, string][] = [
+      ['sent', 'coin-already-spent'],
+      ['unclear', 'coin-maybe-spent'],
+    ];
+    for (const [outcome, reason] of refusals) {
+      wires.spentSince.mockResolvedValueOnce(outcome);
+      expect(await answerCat21SpendRequest(asked, OWN_PAGE, wires)).toEqual({ ok: false, reason });
+    }
+    wires.spentSince.mockRejectedValueOnce(new Error('storage is gone'));
+    expect(await answerCat21SpendRequest(asked, OWN_PAGE, wires)).toEqual({
+      ok: false,
+      reason: 'spent-coins-unreadable',
+    });
+    expect(wires.spentSince).toHaveBeenCalledTimes(4);
+    const website = { id: 'own', url: 'https://example.com/', tab: {} };
+    expect(await answerCat21SpendRequest(asked, website, wires)).toEqual({
+      ok: false,
+      reason: 'sender-refused',
+    });
+    expect(wires.spentSince).toHaveBeenCalledTimes(4);
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+
+  it('reads a question about a coin only with an outpoint and a time', () => {
+    const asked = { source: 'cat21-spend', kind: 'coin-state' };
+    const outpoint = `${'07'.repeat(32)}:0`;
+    expect(isCat21SpendRequest({ ...asked, outpoint, since: 1_000 })).toBe(true);
+    expect(isCat21SpendRequest({ ...asked, outpoint })).toBe(false);
+    expect(isCat21SpendRequest({ ...asked, outpoint, since: Number.NaN })).toBe(false);
+    expect(isCat21SpendRequest({ ...asked, outpoint: '07', since: 1_000 })).toBe(false);
   });
 
   it('answers no other sender: no state read, nothing booked', async () => {

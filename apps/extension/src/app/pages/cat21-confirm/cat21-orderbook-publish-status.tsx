@@ -5,6 +5,7 @@ import { Button } from '@leather.io/ui';
 
 import {
   ASK_MAYBE_POSTED,
+  ASK_NOT_POSTED,
   Cat21OrderbookError,
   Cat21OrderbookPublishState,
 } from '@app/common/cat21-orderbook/cat21-orderbook.types';
@@ -40,6 +41,9 @@ function errorCopy(error: Cat21OrderbookError): string {
       return 'Network mismatch between the wallet and the orderbook.';
     case 'rate-limited':
       return 'Too many asks in a short time. Wait a minute and try again.';
+    case 'cat-coin-spent':
+    case 'spent-coins-unreadable':
+      return ASK_NOT_POSTED[error.code];
     case 'maybe-posted':
       return ASK_MAYBE_POSTED;
     case 'network-error':

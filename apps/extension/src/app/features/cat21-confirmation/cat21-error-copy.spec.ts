@@ -233,6 +233,17 @@ describe('humanizeCat21Error', () => {
     );
   });
 
+  it("an ask held back over the cat's coin says why", () => {
+    expect(
+      humanizeCat21Error('broadcast-failed', 'ask-publish-failed: cat-coin-spent: any text')
+    ).toBe("This cat's coin was just spent by another transaction, so your ask was not published.");
+    expect(
+      humanizeCat21Error('broadcast-failed', 'ask-publish-failed: spent-coins-unreadable: any text')
+    ).toBe(
+      'The wallet could not check which coins are already spent, so your ask was not published.'
+    );
+  });
+
   it('names an unreadable coin set and a fee rate under the relay minimum', () => {
     expect(humanizeCat21Error('build-failed', 'funding-read-failed: Failed to fetch')).toBe(
       'Your coins could not be read. Check your connection, then try again.'

@@ -236,6 +236,7 @@ function previewDeps(
     catUtxoContent,
     resolveCatUtxo: vi.fn(),
     signWithConfirmation: vi.fn(),
+    confirmAskCoin: vi.fn(() => Promise.resolve()),
     confirmAskPublication: vi.fn(),
     validateBidPsbt: vi.fn(),
     signSilently: vi.fn(),

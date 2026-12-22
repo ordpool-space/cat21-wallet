@@ -179,6 +179,9 @@ export function makeWiringPendingDeps(): Cat21RpcDeps {
     confirmAskPublication() {
       return Promise.reject(new Error('confirmAskPublication: wiring pending'));
     },
+    confirmAskCoin() {
+      return Promise.reject(new Error('confirmAskCoin: wiring pending'));
+    },
     validateBidPsbt() {
       return { ok: false, reason: 'sighash-not-all', detail: 'wiring pending' };
     },

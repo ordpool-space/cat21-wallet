@@ -91,6 +91,23 @@ describe('the coins a broadcast spent, kept for the agent', () => {
     expect(await worker.spentAmong([COIN], later)).toEqual(new Map([[COIN, 'unclear']]));
   });
 
+  it('a page that names when it began to read finds only what was spent from then on', async () => {
+    const { clock, startWorker } = browserSession();
+    const worker = startWorker();
+    await worker.read('a', [COIN, OTHER]);
+    await worker.remember([OTHER], 'sent');
+    clock.ms += 1;
+    const opened = clock.ms;
+    await worker.remember([COIN], 'sent');
+    // Both transactions are seen, which takes the notes away.
+    await worker.read('a', []);
+    expect(await worker.spentAmong([COIN, OTHER], worker.markAt(opened))).toEqual(
+      new Map([[COIN, 'sent']])
+    );
+    expect(await worker.spentAmong([COIN, OTHER], worker.markAt(opened + 1))).toEqual(new Map());
+    expect(worker.markAt(0)).toBe(0);
+  });
+
   it('a clear refusal takes only its own spend away, for a running call too', async () => {
     const { startWorker } = browserSession();
     const worker = startWorker();

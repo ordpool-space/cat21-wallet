@@ -125,6 +125,7 @@ chrome.runtime.onConnect.addListener(port => {
       signerOnLedger(expected, readPolicy, checkedPolicy, coinAddresses, agentCoins.startCall()),
     spentToday: accountId => spendLedger.spentToday(accountId),
     noteSpend: (attempt, outcome) => agentCoins.settle(attempt, outcome),
+    spentSince: (outpoint, since) => agentCoins.spentSince(outpoint, since),
   });
 });
 

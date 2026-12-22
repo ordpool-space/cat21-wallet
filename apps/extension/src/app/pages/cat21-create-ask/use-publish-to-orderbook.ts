@@ -14,6 +14,7 @@ import { useRef, useState } from 'react';
 import { getCat21OrdApiClient } from '@leather.io/services';
 
 import { Cat21OrderbookPublishState } from '@app/common/cat21-orderbook/cat21-orderbook.types';
+import { useAskCoinCheck } from '@app/common/cat21-orderbook/use-ask-coin-check';
 import { useCat21SessionSigner } from '@app/common/cat21-orderbook/use-cat21-session-signer';
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 import { askPublisher } from '@background/cat21/cat21-deps-io';
@@ -41,6 +42,7 @@ export function usePublishToOrderbook(): UsePublishToOrderbookResult {
   const runningRef = useRef(false);
 
   const { ordinalsAddress, signBip322 } = useCat21SessionSigner();
+  const confirmAskCoin = useAskCoinCheck();
   const network = useCurrentNetwork();
 
   function publish(args: PublishToOrderbookArgs) {
@@ -50,7 +52,7 @@ export function usePublishToOrderbook(): UsePublishToOrderbookResult {
     const publishAsk = askPublisher({
       ord: getCat21OrdApiClient(),
       signBip322,
-      confirmPost: () => Promise.resolve(),
+      confirmPost: ask => confirmAskCoin(ask.sellerUtxo),
       onStep: step => setState({ step }),
     });
 

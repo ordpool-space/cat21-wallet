@@ -229,6 +229,7 @@ describe('HARD RULE #6: browser surface is Leather, cat21_* is internal-only', (
       .map(m => m[1])
       .sort();
     expect(exported).toEqual([
+      'askCoinCheck',
       'askPublisher',
       'ordContentPorts',
       'orderbookReads',

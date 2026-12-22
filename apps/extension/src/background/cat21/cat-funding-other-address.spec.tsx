@@ -34,6 +34,7 @@ import {
   type AgentPolicy,
   type CatUtxoContent,
   type UtxoClassification,
+  cat21OrdKeyOfCat,
   formatSats,
   parseCatId,
 } from 'ordpool-sdk/core';
@@ -88,6 +89,10 @@ vi.mock('@scure/bip39', async importOriginal =>
 interface Io {
   /** The bids handed to the orderbook post. */
   posted: { psbtBase64: string }[];
+  /** How many asks reached the orderbook. */
+  asks: number;
+  /** Runs while the content of the cat's coin is read. */
+  whileReadingCat: (() => Promise<unknown>) | null;
   /** The code the orderbook refuses a post with (HTTP 400), or null when it takes it. */
   postRefusal: string | null;
   /** A post without a clear answer: the status without a code, or none at all. */
@@ -108,6 +113,8 @@ interface Io {
 const io = vi.hoisted(
   (): Io => ({
     posted: [],
+    asks: 0,
+    whileReadingCat: null,
     postRefusal: null,
     postUnclear: null,
     unfiltered: false,
@@ -147,6 +154,10 @@ function orderbookPost(_url: string, bid: unknown): Promise<unknown> {
       })
     );
   }
+  if (typeof bid === 'object' && bid !== null && 'askSats' in bid) {
+    io.asks += 1;
+    return Promise.resolve({ status: 201 });
+  }
   if (typeof bid !== 'object' || bid === null || !('psbtBase64' in bid)) {
     return Promise.reject(new Error('not a bid'));
   }
@@ -172,7 +183,12 @@ vi.mock('./cat21-deps-io', async importOriginal => ({
   ...(await importOriginal<typeof import('./cat21-deps-io')>()),
   ordContentPorts: () => ({
     classifyOutpoint: classify,
-    catUtxoContent: { inspectCatUtxo: (outpoint: string) => Promise.resolve(onlyTheCat(outpoint)) },
+    catUtxoContent: {
+      inspectCatUtxo: async (outpoint: string) => {
+        await io.whileReadingCat?.();
+        return onlyTheCat(outpoint);
+      },
+    },
   }),
 }));
 
@@ -504,6 +520,7 @@ async function popupDeps(
                 now: () => Date.now(),
               }),
             spentToday: id => ledger.spentToday(id),
+            spentSince: (outpoint, since) => coins.spentSince(outpoint, since),
           }
         );
         return {
@@ -653,6 +670,8 @@ let clock = Date.now() + 24 * 60 * 60 * 1_000;
 
 beforeEach(() => {
   io.posted.length = 0;
+  io.asks = 0;
+  io.whileReadingCat = null;
   io.postRefusal = null;
   io.postUnclear = null;
   io.unfiltered = false;
@@ -884,6 +903,64 @@ describe('a cat action with coins at other addresses of the account', () => {
     const signed = deps.signWithConfirmation(bid.toPSBT(), ACTIONS.transfer, [0]);
     if (signs) expect((await signed).weight).toBeGreaterThan(0);
     else await expect(signed).rejects.toThrow('spend-refused: coin-not-at-payment-address');
+  });
+});
+
+describe('an ask the popup publishes for an agent, the cat already sent by this wallet', () => {
+  const CAT_COIN = `${CAT_TXID}:0`;
+
+  async function publishAsk(worker: Worker) {
+    vi.spyOn(getCat21OrdApiClient(), 'fetchCat21').mockResolvedValue({
+      ...ordCat(BIP86_FIRST_ADDRESS),
+      id: cat21OrdKeyOfCat(CAT_ID),
+    });
+    vi.spyOn(getCat21OrdApiClient(), 'fetchOutput').mockResolvedValue({
+      value: 546,
+      indexed: true,
+      cats: [cat21OrdKeyOfCat(CAT_ID)],
+    });
+    const service = new Cat21RpcService(await popupDeps('transfer', worker));
+    return service.createAsk(
+      {
+        catId: CAT_ID,
+        expectedCatIds: [CAT_ID],
+        expectedInscriptionIds: [],
+        priceSats: 50_000,
+        paymentAddress: BIP84_FIRST_ADDRESS,
+      },
+      'mcp-nmh'
+    );
+  }
+  const refusal = {
+    ok: false,
+    value: {
+      reason: 'broadcast-failed',
+      detail:
+        "ask-publish-failed: cat-coin-spent: This cat's coin was just spent by another transaction, so your ask was not published.",
+    },
+  };
+
+  it('publishes it while nothing spent the coin', async () => {
+    expect(await publishAsk(startWorker())).toMatchObject({ ok: true });
+    expect(io.asks).toBe(1);
+  });
+
+  it('sent before: refused before the coin is read', async () => {
+    const worker = startWorker();
+    await worker.coins.settle({ id: 'transfer', outpoints: [CAT_COIN] }, 'unclear');
+    const read = vi.fn(() => Promise.resolve());
+    io.whileReadingCat = read;
+    expect(await publishAsk(worker)).toEqual(refusal);
+    expect(read).not.toHaveBeenCalled();
+    expect(io.asks).toBe(0);
+  });
+
+  it('sent while the ask is made: refused right before the POST', async () => {
+    const worker = startWorker();
+    io.whileReadingCat = () =>
+      worker.coins.settle({ id: 'transfer', outpoints: [CAT_COIN] }, 'sent');
+    expect(await publishAsk(worker)).toEqual(refusal);
+    expect(io.asks).toBe(0);
   });
 });
 

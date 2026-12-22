@@ -4,7 +4,8 @@
  * manual signature's spend before the popup signs, both on the spend ledger
  * the agent's calls book into, so the daily limits count both modes on one
  * counter (HARD RULE #12). It also takes the popup's word on the coins of a
- * transaction, before it is sent and after, and keeps them from the agent.
+ * transaction, before it is sent and after, and keeps them from the agent, and
+ * tells the popup whether one spent the coin of a cat it is about to offer.
  *
  * Only our own extension pages are answered (`isOwnPage`). The account the
  * popup names must be the active account of the stored wallet state; another
@@ -20,6 +21,7 @@ import {
   isCat21SpendRequest,
 } from '@shared/cat21-spend-messages';
 import type { CoinAddresses } from '@shared/cat21/coin-addresses';
+import { type SpentCoinRefusal, refusalOf } from '@shared/cat21/spent-coin-refusals';
 import type { SpendAttempt, SpendOutcome } from '@shared/cat21/spent-outpoints';
 
 import { type ExpectedAccount, SignerError } from './background-signer';
@@ -48,9 +50,13 @@ interface Cat21SpendWires {
   };
   /** Keeps a broadcast's coins from the agent (`settle` of its coins); whether it is stored. */
   noteSpend(attempt: SpendAttempt, outcome: SpendOutcome | 'refused'): Promise<boolean>;
+  /** Whether a broadcast spent the coin, for a page (`spentSince` of the agent's coins). */
+  spentSince(outpoint: string, since: number): Promise<SpendOutcome | null>;
   /** `SpendLedger.spentToday`. */
   spentToday(accountId: string): Promise<number>;
 }
+
+const UNREADABLE = 'spent-coins-unreadable' satisfies SpentCoinRefusal;
 
 function refused(reason: string): Cat21SpendReply {
   return { ok: false, reason };
@@ -67,7 +73,15 @@ export async function answerCat21SpendRequest(
     // It books nothing.
     return (await wires.noteSpend({ id, outpoints }, outcome))
       ? { ok: true, sats: 0 }
-      : refused('spent-coins-unreadable');
+      : refused(UNREADABLE);
+  }
+  if (request.kind === 'coin-state') {
+    try {
+      const outcome = await wires.spentSince(request.outpoint, request.since);
+      return outcome ? refused(refusalOf(outcome)) : { ok: true, sats: 0 };
+    } catch {
+      return refused(UNREADABLE);
+    }
   }
   try {
     const stored = storedAgentAccount(await wires.readRoot(), () => wires.readRoot());

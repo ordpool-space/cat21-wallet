@@ -17,8 +17,11 @@ import {
 } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { UtxoTotals } from '@leather.io/services';
+
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
 
+import { createAgentCoins } from './agent-coins';
 import { type AgentCallWires, runAutonomousCat21Call } from './background-agent-call';
 import { type ExpectedAccount, createBackgroundSigner, keyAccessOn } from './background-signer';
 import type { Cat21RpcDeps } from './cat21-rpc.service';
@@ -85,6 +88,27 @@ function onlyTheCat(outpoint: string): CatUtxoContent {
     runeBalances: null,
   };
 }
+
+/** An account read that lists the cat's coin as spent by a pending transaction. */
+const CAT_COIN_SPENT: UtxoTotals = {
+  confirmed: [],
+  inbound: [],
+  outbound: [
+    {
+      txid: CAT_TXID,
+      vout: 0,
+      value: 546,
+      address: BIP86_FIRST_ADDRESS,
+      path: "m/86'/0'/0'/0/0",
+      keyOrigin: `${FINGERPRINT}/86'/0'/0'/0/0`,
+    },
+  ],
+  protected: [],
+  dust: [],
+  unspendable: [],
+  available: [],
+  unchecked: [],
+};
 
 async function harness(
   opts: {
@@ -624,5 +648,91 @@ describe('an ask over MCP is published by the wallet', () => {
       value: { reason: 'broadcast-failed', detail: `ask-publish-failed: ${reason}` },
     });
     expect(publishAsk).not.toHaveBeenCalled();
+  });
+
+  describe("once the cat's coin is spent by another transaction of this wallet", () => {
+    const CAT_COIN = `${CAT_TXID}:0`;
+    const ACCOUNT_READ = { fingerprint: FINGERPRINT, descriptor: 'wpkh' };
+    const spentRefusal = {
+      ok: false,
+      value: {
+        reason: 'broadcast-failed',
+        detail:
+          "ask-publish-failed: cat-coin-spent: This cat's coin was just spent by another transaction, so your ask was not published.",
+      },
+    };
+
+    /** The harness with the worker's real list of spent coins, over a session storage of its own. */
+    async function withSpentCoins() {
+      const items = new Map<string, unknown>();
+      const fails = { get: false };
+      const coins = createAgentCoins({
+        scan: () => Promise.resolve(CAT_COIN_SPENT),
+        area: {
+          get: key =>
+            fails.get
+              ? Promise.reject(new Error('storage is gone'))
+              : Promise.resolve(items.has(key) ? { [key]: items.get(key) } : {}),
+          set: entries => {
+            for (const [key, value] of Object.entries(entries)) items.set(key, value);
+            return Promise.resolve();
+          },
+        },
+        now: () => 1_000,
+        isUnspent: () => Promise.resolve(false),
+      });
+      const call = await harness();
+      const reads = vi.fn((outpoint: string) => Promise.resolve(onlyTheCat(outpoint)));
+      call.wires.startCall = () => coins.startCall();
+      call.wires.contentPorts = () => ({
+        classifyOutpoint: () => Promise.resolve('clean' as const),
+        catUtxoContent: { inspectCatUtxo: reads },
+      });
+      return { ...call, coins, reads, fails };
+    }
+
+    it.each(['sent', 'unclear'] as const)(
+      'noted as %s before the call: refused at the start, before the coin is read',
+      async outcome => {
+        const { wires, coins, reads, publishAsk } = await withSpentCoins();
+        await coins.settle({ id: 'popup', outpoints: [CAT_COIN] }, outcome);
+        expect(await runAutonomousCat21Call(askCall, wires)).toEqual(spentRefusal);
+        expect(reads).not.toHaveBeenCalled();
+        expect(publishAsk).not.toHaveBeenCalled();
+      }
+    );
+
+    it('spent while the call runs, and released by a read since: refused right before the POST', async () => {
+      const { wires, coins, reads, publishAsk } = await withSpentCoins();
+      reads.mockImplementation(async outpoint => {
+        await coins.settle({ id: 'popup', outpoints: [CAT_COIN] }, 'sent');
+        // The coin's account lists it no longer, which takes the note away.
+        await coins.read(ACCOUNT_READ);
+        return onlyTheCat(outpoint);
+      });
+      expect(await runAutonomousCat21Call(askCall, wires)).toEqual(spentRefusal);
+      expect(publishAsk).not.toHaveBeenCalled();
+    });
+
+    it('says that the coins could not be checked when the list cannot be read', async () => {
+      const { wires, fails, publishAsk } = await withSpentCoins();
+      fails.get = true;
+      expect(await runAutonomousCat21Call(askCall, wires)).toEqual({
+        ok: false,
+        value: {
+          reason: 'broadcast-failed',
+          detail:
+            'ask-publish-failed: spent-coins-unreadable: The wallet could not check which coins are already spent, so your ask was not published.',
+        },
+      });
+      expect(publishAsk).not.toHaveBeenCalled();
+    });
+
+    it('a spend of another coin does not hold the ask back', async () => {
+      const { wires, coins, publishAsk } = await withSpentCoins();
+      await coins.settle({ id: 'popup', outpoints: [`${CAT_TXID}:1`] }, 'sent');
+      expect(await runAutonomousCat21Call(askCall, wires)).toMatchObject({ ok: true });
+      expect(publishAsk).toHaveBeenCalledTimes(1);
+    });
   });
 });

@@ -12,6 +12,14 @@ describe('Cat21OrderbookPublishStatus: a failed publish', () => {
       'maybe-posted',
       'It is not certain that your ask reached the orderbook. Try again in 10 minutes.',
     ],
+    [
+      'cat-coin-spent',
+      "This cat's coin was just spent by another transaction, so your ask was not published.",
+    ],
+    [
+      'spent-coins-unreadable',
+      'The wallet could not check which coins are already spent, so your ask was not published.',
+    ],
     ['network-error', 'Could not reach the orderbook. Check your connection and try again.'],
   ] as const)('%s', (code, text) => {
     render(

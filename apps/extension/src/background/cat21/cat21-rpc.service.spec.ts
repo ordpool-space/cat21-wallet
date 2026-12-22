@@ -493,6 +493,7 @@ function makeDeps(overrides: Partial<Cat21RpcDeps> = {}): SpyDeps {
       ),
     },
     resolveCatUtxo: vi.fn(() => defaultCatUtxo()),
+    confirmAskCoin: vi.fn(() => Promise.resolve()),
     confirmAskPublication: vi.fn(() => Promise.resolve()),
     validateBidPsbt: vi.fn(
       (): Cat21BidValidation => ({
@@ -2304,6 +2305,28 @@ describe('Cat21RpcService.createAsk', () => {
       expect(result.ok).toBe(true);
       expect(order).toEqual(['confirm', 'publish']);
     });
+
+    it.each(['popup', 'mcp-nmh'] as const)(
+      '%s: a coin that is spent is refused before the coin is read and anyone is asked',
+      async transport => {
+        deps = makeDeps({
+          confirmAskCoin: vi.fn(() => Promise.reject(new Error('cat-coin-spent: it is gone'))),
+        });
+        service = new Cat21RpcService(deps);
+        expect(await service.createAsk(ownPayoutIntent(), transport)).toEqual({
+          ok: false,
+          value: {
+            reason: 'broadcast-failed',
+            detail: 'ask-publish-failed: cat-coin-spent: it is gone',
+          },
+        });
+        const { txid, vout } = defaultCatUtxo();
+        expect(deps.confirmAskCoin).toHaveBeenCalledWith({ txid, vout });
+        expect(deps.catUtxoContent.inspectCatUtxo).not.toHaveBeenCalled();
+        expect(deps.confirmAskPublication).not.toHaveBeenCalled();
+        expect(deps.publishAsk).not.toHaveBeenCalled();
+      }
+    );
 
     it('manual over MCP: a cancelled confirmation publishes nothing', async () => {
       deps = makeDeps({

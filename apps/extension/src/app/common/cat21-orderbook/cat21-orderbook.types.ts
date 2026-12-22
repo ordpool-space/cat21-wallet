@@ -121,6 +121,14 @@ export const ASK_MAYBE_POSTED =
 export const BID_MAYBE_POSTED =
   'It is not certain that your bid reached the orderbook. Try again in 10 minutes.';
 
+/** Why the wallet itself held an ask back, right before the orderbook would have got it. */
+export const ASK_NOT_POSTED = {
+  'cat-coin-spent':
+    "This cat's coin was just spent by another transaction, so your ask was not published.",
+  'spent-coins-unreadable':
+    'The wallet could not check which coins are already spent, so your ask was not published.',
+} as const;
+
 /** `<code>: <detail>` of a failed post, with `maybePosted` when the orderbook may have it. */
 export function postFailureText(
   { code, detail }: { code: string; detail?: string },
@@ -175,6 +183,8 @@ export type Cat21OrderbookErrorCode =
   | 'rejected'
   /** Fetch failed / backend unreachable; for a posted ask also a 5xx without a known code. */
   | 'network-error'
+  /** The wallet's own refusals (`ASK_NOT_POSTED`): nothing was posted. */
+  | keyof typeof ASK_NOT_POSTED
   /** The sell form's word for `network-error` of the post itself: the orderbook may have the ask. */
   | 'maybe-posted';
 
@@ -184,7 +194,7 @@ export interface Cat21OrderbookError {
   detail?: string;
 }
 
-/** An ask the orderbook did not take, carrying its mapped error. */
+/** An ask that is not on the orderbook, or may not be, carrying its mapped error. */
 export class Cat21AskPublishError extends Error {
   constructor(readonly orderbookError: Cat21OrderbookError) {
     super(postFailureText(orderbookError, ASK_MAYBE_POSTED));

@@ -145,6 +145,14 @@ export function createAgentCoins({ scan, area, now, isUnspent }: AgentCoinsDeps)
       };
     },
     /**
+     * What became of the broadcast that spent `outpoint`, for a page that read
+     * its coins from `since` on (milliseconds since the epoch); null when none did.
+     */
+    async spentSince(outpoint: string, since: number): Promise<SpendOutcome | null> {
+      const spent = await spentCoins.spentAmong([outpoint], spentCoins.markAt(since));
+      return spent.get(outpoint) ?? null;
+    },
+    /**
      * Notes what became of a broadcast, the agent's or a person's; a person's is
      * noted as `unclear` before it is sent. One that went out or may have also
      * ends the reuse of the kept read. Answers whether the note is stored.

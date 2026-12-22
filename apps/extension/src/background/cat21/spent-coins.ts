@@ -48,6 +48,8 @@ interface SpendNote {
 /** A spend this worker heard of; the numbers count up in the order they came in. */
 interface HeardSpend {
   number: number;
+  /** Milliseconds since the epoch. */
+  at: number;
   outcome: SpendOutcome;
 }
 
@@ -224,7 +226,7 @@ export function createSpentCoins({ area, now, isUnspent }: SpentCoinsDeps) {
     for (const outpoint of outpoints) {
       const attempts = heardOf.get(outpoint) ?? new Map<string, HeardSpend>();
       if (outcome === 'refused') attempts.delete(id);
-      else attempts.set(id, { number: heard, outcome });
+      else attempts.set(id, { number: heard, at: now(), outcome });
       heardOf.set(outpoint, attempts);
     }
   }
@@ -280,6 +282,14 @@ export function createSpentCoins({ area, now, isUnspent }: SpentCoinsDeps) {
   return {
     /** The count of spends heard of so far; a call takes it before it reads a coin. */
     mark: () => heard,
+
+    /** The mark of a page that read its coins from `since` on, by the clock both share. */
+    markAt(since: number): number {
+      const earlier = [...heardOf.values()].flatMap(attempts =>
+        [...attempts.values()].filter(({ at }) => at < since).map(({ number }) => number)
+      );
+      return Math.max(0, ...earlier);
+    },
 
     /**
      * Notes the coins of the agent's transaction before it is sent, in one step

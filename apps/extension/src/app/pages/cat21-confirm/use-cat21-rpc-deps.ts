@@ -18,6 +18,7 @@ import { tellingSpends } from '@shared/cat21/after-broadcast';
 import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
 import { catCoinAddress } from '@shared/cat21/coin-addresses';
 
+import { useAskCoinCheck } from '@app/common/cat21-orderbook/use-ask-coin-check';
 import { useCat21SessionSigner } from '@app/common/cat21-orderbook/use-cat21-session-signer';
 import { pageSpendNotes } from '@app/common/tell-coins-spent';
 import { contentIndexEndpoints } from '@app/features/plain-send-coins/content-index-endpoints';
@@ -199,6 +200,7 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
   // the agent-policy gate is not rebuilt each render. postBid reads the latest
   // signer off the ref when it actually runs (a user action, long after render).
   const { signBip322 } = useCat21SessionSigner();
+  const confirmAskCoin = useAskCoinCheck();
   const signBip322Ref = useRef(signBip322);
   signBip322Ref.current = signBip322;
   // A bid PSBT arrives with the seller's cat input (input 0) carrying
@@ -368,6 +370,7 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
       // to building the ask. Autonomous mode skips the callback
       // upstream in cat21-rpc.service.ts.
       confirmAskPublication: () => Promise.resolve(),
+      confirmAskCoin,
       // Signer wiring: both `signWithConfirmation` and `signSilently`
       // route to Leather's existing `useSignBitcoinTx()` here, which
       // dispatches to the keychain (software wallet) or the
@@ -430,7 +433,7 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
       publishAsk: publishAskWithSession({
         ord: getCat21OrdApiClient(),
         signBip322: message => signBip322Ref.current(message),
-        confirmPost: () => Promise.resolve(),
+        confirmPost: ask => confirmAskCoin(ask.sellerUtxo),
       }),
     };
     // tanstack-query returns a fresh result object on every render even
@@ -451,6 +454,7 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
     signBitcoinTx,
     addMissingTapInternalKeys,
     getAssumedSigningConfig,
+    confirmAskCoin,
     catIdHint,
     catQuery.data,
     catQuery.error,

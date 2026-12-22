@@ -208,8 +208,13 @@ agent call that already runs: the call chose its coins before, and our
 transactions signal RBF, so sending it would replace the one that spent them.
 Each call therefore takes the worker's count of spends before it reads a coin
 or cat, and is refused any input spent after that, before the signature, before
-the broadcast and before a signed bid is posted (`startCall`). A transaction or
-bid refused after its signature is dropped, never kept or sent later. A signed
+the broadcast and before every POST of a signed bid or an ask (`startCall`). A
+transaction or bid refused after its signature is dropped, never kept or sent
+later. An ask names a cat's coin, which cat21-ord lists until the transaction that
+spends it confirms, so it is refused, before anything else is asked and again
+before every POST, when that coin is noted or was spent since the call started
+(`askCoinCheck`, `cat-coin-spent`). The popup asks the service worker the same
+question for its own asks, the sell form's included, and no answer refuses. A signed
 bid whose post got no answer, or a 5xx without a known refusal, may stand on the
 orderbook, so neither a person nor an agent is told that nothing was sent. The
 count lives in the worker's memory, which no call outlives. Two limits: a person's transaction goes
@@ -217,7 +222,7 @@ out also when its note could not be stored within 3 seconds, and such a note is
 lost if the service worker stops before the storage takes writes again; and the
 notes empty with the browser. When a site broadcasts a PSBT itself the wallet is not told, so
 that spend is not in the list. The popup is not held to the list: a fee bump
-spends the same coins on purpose. No source calls `setAccessLevel`, so content
+spends the same coins on purpose. Only its asks are, as above. No source calls `setAccessLevel`, so content
 scripts cannot read that storage (pinned in `architecture.spec.ts`).
 
 ## 5. No hardcoded secrets in source

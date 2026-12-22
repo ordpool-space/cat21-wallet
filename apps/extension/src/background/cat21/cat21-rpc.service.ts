@@ -267,6 +267,12 @@ export interface Cat21RpcDeps {
    */
   confirmAskPublication(intent: Cat21CreateAskIntent): Promise<void>;
   /**
+   * Rejects when a broadcast of this wallet spent the cat's coin, or may have,
+   * or nobody can tell (`askCoinCheck`). `publishAsk` asks it again right
+   * before every POST.
+   */
+  confirmAskCoin(coin: { txid: string; vout: number }): Promise<void>;
+  /**
    * Delegate into the SDK's `validateCat21BidPsbt`. Wired by the
    * dispatcher at startup; tests stub it. Returning a typed validation
    * result keeps the service untyped against ordpool-sdk's exports.
@@ -720,6 +726,7 @@ export class Cat21RpcService {
    *   1. validateCat21Operation({ kind: 'create_ask', intent })
    *   2. resolveSigningMode(...)
    *   3. resolveCatUtxo(catId): proves wallet owns the cat
+   *      and confirmAskCoin(cat UTXO): no transaction of ours spent its coin
    *   4. readBidCatUtxo(cat UTXO, expectedInscriptionIds): ord's accept
    *      rule with the names the ask gives, so a coin an accept would
    *      refuse is never listed (`cat-utxo-refused`)
@@ -746,6 +753,13 @@ export class Cat21RpcService {
       catUtxo = this.deps.resolveCatUtxo(resources.catId);
     } catch (err) {
       return denied('intent-invariant-violated', `cat-utxo-resolve-failed: ${errorDetail(err)}`);
+    }
+
+    // A cat this wallet has just sent is no longer for sale.
+    try {
+      await this.deps.confirmAskCoin({ txid: catUtxo.txid, vout: catUtxo.vout });
+    } catch (err) {
+      return denied('broadcast-failed', `ask-publish-failed: ${errorDetail(err)}`);
     }
 
     // An ask offers the coin an accept will hand over, so it passes the
