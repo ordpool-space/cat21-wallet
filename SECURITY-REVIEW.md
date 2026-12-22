@@ -258,6 +258,38 @@ HTTP (all I/O is stdio framing).
   the coin, a named item missing or an item away from the first sat stay
   refused.
 
+## 9. A site's request signs only named coins that the named network has
+
+**Status:** verified by unit specs through the real pages and signer; the
+regtest spec is `tests/specs/cat21-chain/sign-psbt-network-chain.spec.ts`.
+
+`planPsbtSigning` (`features/psbt-signer/psbt-signing-plan.ts`) reads from the
+PSBT which inputs contain one of the account's two keys: in the output script,
+the redeem or witness script, the taproot internal key or a taproot leaf. The
+dialog names all of them and hands the signer the coins it named
+(`approvedCoins`). `usePsbtSigningGate` runs before every signature of
+`signPsbt`, of the legacy `/psbt` popup, of a descriptor request and of a
+Ledger, and works from the PSBT again:
+
+- Only planned inputs are signed. An index the site named without a key of the
+  account, an input that cannot be read, or a coin that was not named refuses
+  the request.
+- Each coin is read afresh from the named network's own bitcoin API
+  (`readCoinsOnNetwork`, `coin-on-network.ts`): script, amount and the form of
+  the address (bc1, tb1, bcrt1 and the legacy forms) have to match.
+- On a test network anything but a match signs nothing. On mainnet a mismatch
+  signs nothing; a coin that is not found, or could not be read, is signed only
+  when the dialog said so and the fresh read gives the same answer.
+- An input that was to be signed and got no signature is an error. A Ledger is
+  shown the key derivations of the inputs to sign only, and a signature on any
+  other input is an error.
+
+`sendTransfer` checks the coins the wallet picked the same way
+(`useAssertPickedCoinsOnNetwork`); there every coin has to be found.
+Confirm stays disabled while a coin is read or its content scan runs.
+
+**Limit:** the bitcoin API of the named network is trusted for what it answers.
+
 ## Audit metadata
 
 - Performed: 2026-06-14.

@@ -3501,3 +3501,48 @@ describe('the recipient list shows what BTC the active account can pay only on t
     );
   });
 });
+
+describe('a site request reaches the signer only through the signing gate', () => {
+  const APP = join(EXTENSION_ROOT, 'src/app');
+
+  it('each caller of the raw bitcoin signer is known', () => {
+    // A new caller states here how it knows which coins it signs.
+    const callers = findFiles([APP], ['.ts', '.tsx'])
+      .filter(file => !/\.spec\.tsx?$/u.test(file))
+      .filter(file => /= useSignBitcoinTx\(\)/u.test(liveCode(read(file))))
+      .map(file => relative(APP, file))
+      .sort();
+    expect(callers).toEqual([
+      'common/cat21-orderbook/use-cat21-session-signer.ts',
+      'features/dialogs/transaction-action-dialog/hooks/use-btc-increase-fee.ts',
+      'features/psbt-signer/hooks/use-psbt-signer.tsx',
+      'pages/cat21-confirm/use-cat21-rpc-deps.ts',
+      'pages/rpc-send-transfer/use-rpc-send-transfer-actions.tsx',
+      'pages/rpc-sign-bip322-message/use-sign-bip322-message.ts',
+      'pages/send/send-crypto-asset-form/form/btc/use-btc-choose-fee.tsx',
+    ]);
+  });
+
+  it('the gate stands before the signature on every way in', () => {
+    function expectOrder(file: string, gate: string, signature: string) {
+      const src = liveCode(read(join(APP, file)));
+      expect(src.indexOf(gate), `${file}: ${gate}`).toBeGreaterThan(-1);
+      expect(src.indexOf(signature), `${file}: ${signature}`).toBeGreaterThan(src.indexOf(gate));
+    }
+    expectOrder(
+      'features/psbt-signer/hooks/use-psbt-signer.tsx',
+      'await passSigningGate(',
+      'return signBitcoinTx('
+    );
+    expectOrder(
+      'pages/rpc-sign-psbt/descriptor-psbt.hooks.ts',
+      'await passSigningGate(',
+      'return listenForBitcoinTxLedgerSigning('
+    );
+    expectOrder(
+      'pages/rpc-send-transfer/use-rpc-send-transfer-actions.tsx',
+      'await assertPickedCoinsOnNetwork(',
+      'await signTransaction('
+    );
+  });
+});

@@ -105,6 +105,12 @@ export const CAT21_WALLET_MAPPING: readonly MappingArea[] = [
         ref: '-',
       },
       { id: 'LRPC-23', value: 'cat21Wallet legacy events', status: 'match', ref: 'A-12' },
+      {
+        id: 'LRPC-24',
+        value: 'named inputs, coin read on the named network',
+        status: 'deliberate',
+        ref: '-',
+      },
       { id: 'MCP-01', value: 'server/discover missing', status: 'open', ref: 'B-33' },
       { id: 'MCP-02', value: 'legacy initialize', status: 'match', ref: '-' },
       { id: 'MCP-03', value: '_meta not read', status: 'open', ref: 'B-33' },

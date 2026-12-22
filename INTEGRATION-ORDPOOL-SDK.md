@@ -128,6 +128,15 @@ pages, so a dapp written for Leather works unchanged:
   Stacks account, although the wallet's Stacks surface is switched off
   (`apps/extension/src/app/pages/rpc-get-addresses/use-get-addresses.ts`).
 
+### Deliberate deviation from Leather: `signPsbt` and `sendTransfer` check the network
+
+`network` names the chain the coins are on, and the wallet reads each coin it
+signs from that network's bitcoin API. A regtest coin needs
+`network: 'regtest'`: under `mainnet` or `testnet` its request is refused. A
+`signAtIndex` the account has no key for, and an input that cannot be signed,
+refuse the request instead of coming back unsigned. Without `signAtIndex`,
+inputs of others stay as they came.
+
 ### Deliberate deviation from Leather and WBIP003
 
 `getAddresses` sends each address's `descriptor` empty. A descriptor carries
