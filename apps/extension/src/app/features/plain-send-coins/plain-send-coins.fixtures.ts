@@ -138,12 +138,14 @@ export const ordAnswers = {
   palindromeMainnet: plainAnswer(paymentAddress, [[50_100_000_105, 50_100_000_108]]),
   withoutAddress: {
     ord: {
+      address: null,
       indexed: true,
       inscriptions: [],
       runes: {},
       sat_ranges: [[5_000_000_100, 5_000_000_103]],
     },
     cat21Ord: {
+      address: null,
       indexed: true,
       cats: [],
       runes: null,

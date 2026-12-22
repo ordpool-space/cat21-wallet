@@ -5,12 +5,13 @@ import { type ClassifyOutpointOptions, Network } from 'ordpool-sdk/core';
  * (`ord.ordpool.space`) and cat21-ord (`ord.cat21.space`) answer it, for the
  * outpoints given, and 404 for everything else. A spec stubs `fetch` with it
  * to run the real content scan (`classifyOutpointAt`) at its IO boundary.
+ * cat21-network-reads-chain.spec.ts pins these answers against real ords.
  */
 
 /** ord's `/output/<outpoint>` fields the content scan reads (`api::Output`). */
 export interface OrdOutputAnswer {
-  /** The output's address; the scan refuses one that is not on its network. */
-  address?: string;
+  /** The output's address, null for a script without one; the scan refuses one off its network. */
+  address: string | null;
   indexed: boolean;
   /** `null` from an ord without an inscription index. */
   inscriptions: string[] | null;
@@ -21,7 +22,7 @@ export interface OrdOutputAnswer {
 
 /** cat21-ord's `/output/<outpoint>` fields: `cats` is its renamed inscription list. */
 export interface Cat21OrdOutputAnswer {
-  address?: string;
+  address: string | null;
   indexed: boolean;
   cats: string[];
   /** cat21-ord indexes no runes. */
@@ -58,7 +59,13 @@ export function ordOutputFetch(answers: Record<string, OutputAnswers>) {
       if (url === `${ordBase}/output/${outpoint}`) return json(answer.ord);
       if (url === `${cat21OrdBase}/output/${outpoint}`) return json(answer.cat21Ord);
     }
-    return Promise.resolve(new Response('not found', { status: 404 }));
+    const outpoint = url.slice(url.lastIndexOf('/') + 1);
+    return Promise.resolve(
+      new Response(`output ${outpoint} not found`, {
+        status: 404,
+        headers: { 'content-type': 'text/plain; charset=utf-8' },
+      })
+    );
   };
 }
 

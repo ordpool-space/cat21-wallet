@@ -11,9 +11,10 @@ export type CoinSpend = 'unspent' | 'unconfirmed' | 'confirmed';
 /**
  * What became of `outpoint`, asked now from the network's bitcoin API
  * (`GET /txs/outspends?txids=<txid>`: per txid, the spend of each output with the
- * `status` of its transaction; `[]`
- * for a transaction it does not know). An answer without that output rejects:
- * it does not say the coin is unspent.
+ * `status` of its transaction; 200 with `[]` for a transaction it does not know). An
+ * answer without that output, `[]` or a list that ends before it, rejects: it
+ * does not say the coin is unspent. `/tx/<txid>/outspend/<vout>` is no way
+ * around that, it answers `spent: false` for an output that does not exist.
  */
 export async function readCoinSpend(bitcoinUrl: string, outpoint: string): Promise<CoinSpend> {
   const [txid, vout] = outpoint.split(':');

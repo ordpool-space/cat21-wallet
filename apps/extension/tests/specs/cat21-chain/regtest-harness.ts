@@ -90,7 +90,7 @@ const MINER_WALLET = 'e2e-miner';
  * cat always takes output 0, so its coins never carry a cat.
  */
 const MINTER_WALLET = 'e2e-cat-minter';
-const ELECTRS_BASE = process.env.E2E_ELECTRS_URL ?? 'http://localhost:3010';
+export const ELECTRS_BASE = process.env.E2E_ELECTRS_URL ?? 'http://localhost:3010';
 const CAT21_ORD_BASE = process.env.E2E_CAT21_ORD_URL ?? 'http://localhost:8080';
 // The full ord (`--index-sats --index-runes`, NO --index-cat21), the second
 // `/output` source the four-class funding-safety scan reads (inscriptions +
@@ -109,6 +109,12 @@ const regtestScan: ClassifyOutpointOptions['contentScan'] = {
   network: Network.Regtest,
   rarePalindromes: process.env.CAT21_REGTEST_RARE_PALINDROMES === 'on' ? 'on' : 'off',
 };
+/** Both regtest ords with that setting, as the content scan takes them. */
+export const regtestIndexes = {
+  ordApiUrl: ORD_STOCK_BASE,
+  cat21OrdApiUrl: CAT21_ORD_BASE,
+  contentScan: regtestScan,
+} satisfies ClassifyOutpointOptions;
 /**
  * The REAL CAT-21 orderbook backend (cat21-indexer) running locally against the
  * regtest chain (BACKEND_NETWORK=regtest, ORD_API_URL -> local cat21-ord,
@@ -617,11 +623,7 @@ export async function waitOutpointClassifiedDirty(
   let last = 'no attempt';
   for (;;) {
     try {
-      const c = await classifyOutpoint(outpoint, {
-        ordApiUrl: ORD_STOCK_BASE,
-        cat21OrdApiUrl: CAT21_ORD_BASE,
-        contentScan: regtestScan,
-      });
+      const c = await classifyOutpoint(outpoint, regtestIndexes);
       if (!c.clean) {
         if (++streak >= stableReads) return;
       } else {
@@ -657,11 +659,7 @@ export async function waitOutpointClassifiedClean(
   let last = 'no attempt';
   for (;;) {
     try {
-      const c = await classifyOutpoint(outpoint, {
-        ordApiUrl: ORD_STOCK_BASE,
-        cat21OrdApiUrl: CAT21_ORD_BASE,
-        contentScan: regtestScan,
-      });
+      const c = await classifyOutpoint(outpoint, regtestIndexes);
       if (c.clean) {
         if (++streak >= stableReads) return;
       } else {
@@ -688,11 +686,7 @@ export async function waitOutpointClassifiedClean(
  * answer, never from a block number it assumes.
  */
 export async function landingRareSatOf(outpoint: string): Promise<RareSatOnCoin | null> {
-  const c = await classifyOutpoint(outpoint, {
-    ordApiUrl: ORD_STOCK_BASE,
-    cat21OrdApiUrl: CAT21_ORD_BASE,
-    contentScan: regtestScan,
-  });
+  const c = await classifyOutpoint(outpoint, regtestIndexes);
   return c.rareSats.find(r => r.offset === 0) ?? null;
 }
 

@@ -76,8 +76,8 @@ describe('classifyOutpointAt', () => {
 
   it('rejects an unindexed empty answer, so a lagging ord never reads as clean', async () => {
     const unindexed: OutputAnswers = {
-      ord: { indexed: false, inscriptions: [], runes: {}, sat_ranges: [] },
-      cat21Ord: { indexed: false, cats: [], runes: null, sat_ranges: [] },
+      ord: { address: null, indexed: false, inscriptions: [], runes: {}, sat_ranges: [] },
+      cat21Ord: { address: null, indexed: false, cats: [], runes: null, sat_ranges: [] },
     };
     await expect(scanWith(unindexed, 'mainnet', 'off')).rejects.toThrow(/has not indexed/);
   });

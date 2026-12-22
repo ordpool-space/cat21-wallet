@@ -13,6 +13,7 @@ import {
 } from '@tests/page-object-models/onboarding.page';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { KnownOrdinalWalletType, Network, executeMint } from 'ordpool-sdk/core';
+import { seedDirtyCoin } from 'ordpool-sdk/e2e';
 
 import { BtcFeeType } from '@leather.io/models';
 
@@ -31,6 +32,7 @@ import {
   waitElectrsSynced,
   waitForCatAtOutput,
   waitOrdStockIndexed,
+  waitOutpointClassifiedDirty,
   waitOutputIndexed,
 } from './regtest-harness';
 
@@ -47,6 +49,8 @@ import {
  *   3. THE ADVICE   - what the dialog tells the person to do works: "Send max"
  *                     to the own address, then the mint pays with that coin and
  *                     the sentence is gone.
+ *   4. WHAT COUNTS  - a coin elsewhere that carries an inscription is not in the
+ *                     dialog's sum, which the real ords decide.
  *
  * Prerequisites + run: see cat21-mint-chain.spec.ts header (same stack/config).
  */
@@ -250,6 +254,37 @@ test.describe('a coin at another address of the account (regtest chain truth)', 
     expect((await waitForCatAtOutput(mintTxid, 0)).cats.length).toBeGreaterThan(0);
 
     await sweep(foreignCoin, other);
+  });
+
+  test('the dialog counts the clean coin elsewhere, not the one with an inscription', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    await installRegtestRoutes(context, newCapture());
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    const mnemonic = generateMnemonic(wordlist);
+    await onboardingPage.signInExistingUser(mnemonic);
+    await switchToRegtestNetwork(page, extensionId);
+    const paymentAddress = await readReceiveAddress(page, extensionId, 'btc');
+
+    await fundOnBothOrds(paymentAddress, SMALL_PAYMENT_BTC);
+    await fundOnBothOrds(keyAt(mnemonic, '1/0').address, CHANGE_BTC);
+    const inscribed = await seedDirtyCoin({
+      asset: 'inscription',
+      address: keyAt(mnemonic, '0/1').address,
+      valueSats: 200_000,
+    });
+    mine(1);
+    await waitElectrsSynced();
+    await waitOutputIndexed(inscribed.txid, inscribed.vout);
+    await waitOutpointClassifiedDirty(inscribed.outpoint);
+
+    await openMintDialog(page, extensionId);
+    await expect(page.getByTestId('cat21-other-address-funds')).toHaveText(
+      otherAddressSentence('50\u00a0000', paymentAddress)
+    );
   });
 
   test('"Send max" to the own address, as the dialog says, makes the sats pay for a mint', async ({
