@@ -13,7 +13,7 @@
  * mode policy gate fires in the extension, not here — the host is just a
  * typed-tool front door.
  *
- *   - `wallet_status`    : connection, lock, network, agent mode, addresses, spendable sats, limits.
+ *   - `wallet_status`    : connection, lock, network, agent mode, addresses, sats, limits.
  *   - `list_cats`        : the active account's cats (id, number, outpoint, value).
  *   - `fee_rates`        : the wallet's fast, normal and slow fee rates.
  *   - `orderbook_asks`  : a page of the orderbook's open asks.
@@ -213,8 +213,11 @@ export const CAT21_MCP_TOOLS = [
       'Call this first. Answers connected, unlocked, network, agentMode (active or off), ' +
       'paymentAddress, ordinalsAddress, spendableSats, protectedSats, uncheckedSats, ' +
       'uncheckedCauses, limits { perActionSats, remainingTodaySats } and next: one sentence ' +
-      'saying what to do next. Plan with spendableSats only: protectedSats sit on coins with a ' +
-      'cat, uncheckedSats on coins that could not be checked, for the reasons in uncheckedCauses.',
+      'saying what to do next. Plan with spendableSats only: confirmed coins at the payment ' +
+      'address without a cat (checked on mainnet only; other assets are not looked for here). ' +
+      'protectedSats sit on coins with a cat, uncheckedSats on coins that could not be checked, ' +
+      'for the reasons in uncheckedCauses. The numbers can be up to 30 seconds old, so ' +
+      'subtract what you just spent.',
     inputSchema: { type: 'object', properties: {} },
   },
   {

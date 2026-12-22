@@ -153,7 +153,8 @@ end today. The rest of this section describes the intended design.
 
 - `list_cats` → the cats the extension last pushed (`[]` before any push and
   while the extension is not connected, so `[]` does not mean no cats)
-- `wallet_status` → `{ extensionConnected }`, answered by the host itself
+- `wallet_status` → the wallet's state; its fields are in
+  `tools/src/mcp-host/README.md`
 - `cat21_ord_status` → cat21-ord's `/status` snapshot as the extension last
   pushed it (a JSON-RPC error "extension not connected" while it is not connected)
 

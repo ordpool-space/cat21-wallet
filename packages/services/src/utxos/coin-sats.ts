@@ -1,9 +1,11 @@
+import type { OwnedUtxo } from '@leather.io/models';
+
 import type { UtxoTotals } from './utxos.types';
 import { filterOutMatchesAnyUtxoId, sumUtxoValues } from './utxos.utils';
 
-/** What an account's coins are worth, by what may be done with them. */
+/** What the coins at one address are worth, by what may be done with them. */
 export interface CoinSats {
-  /** The `available` bucket: what the wallet spends without asking. */
+  /** The `available` bucket. It says nothing about inscriptions, runes or rare sats. */
   spendableSats: number;
   /** Held back because a cat sits on the coin. */
   protectedSats: number;
@@ -14,24 +16,30 @@ export interface CoinSats {
 }
 
 /**
- * Sums the coin buckets so that every coin counts in one number at most: the
+ * Sums the coin buckets at `address`: the account's scan also finds coins at
+ * its other addresses, which a signer for `address` cannot spend. Sums them so that every coin counts in one number at most: the
  * `protected` bucket holds the unchecked coins as well, so they are taken out
  * of `protectedSats`. A held-back coin that a pending transaction already
  * spends, or that is below the dust threshold, counts nowhere, as it would not
  * be available without a cat on it either.
  */
 export function coinSats(
-  totals: Pick<UtxoTotals, 'available' | 'protected' | 'unchecked' | 'outbound' | 'dust'>
+  totals: Pick<UtxoTotals, 'available' | 'protected' | 'unchecked' | 'outbound' | 'dust'>,
+  address: string
 ): CoinSats {
-  const uncheckedCoins = totals.unchecked.map(({ utxo }) => utxo);
+  function isHere(utxo: OwnedUtxo) {
+    return utxo.address === address;
+  }
+  const unchecked = totals.unchecked.filter(({ utxo }) => isHere(utxo));
+  const uncheckedCoins = unchecked.map(({ utxo }) => utxo);
   return {
-    spendableSats: sumUtxoValues(totals.available).toNumber(),
+    spendableSats: sumUtxoValues(totals.available.filter(isHere)).toNumber(),
     protectedSats: sumUtxoValues(
-      totals.protected.filter(
-        filterOutMatchesAnyUtxoId([...uncheckedCoins, ...totals.outbound, ...totals.dust])
-      )
+      totals.protected
+        .filter(isHere)
+        .filter(filterOutMatchesAnyUtxoId([...uncheckedCoins, ...totals.outbound, ...totals.dust]))
     ).toNumber(),
     uncheckedSats: sumUtxoValues(uncheckedCoins).toNumber(),
-    uncheckedCauses: [...new Set(totals.unchecked.map(({ cause }) => cause))],
+    uncheckedCauses: [...new Set(unchecked.map(({ cause }) => cause))],
   };
 }

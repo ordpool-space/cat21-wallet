@@ -96,26 +96,29 @@ since no network is known without the extension.
 **Read-only probes**: no popup, no signature; the extension's service worker
 answers each call when it comes:
 
-- `wallet_status`: `{ connected, unlocked, network, agentMode, paymentAddress,
-ordinalsAddress, spendableSats, protectedSats, uncheckedSats,
-uncheckedCauses, limits: { perActionSats, remainingTodaySats }, next }`,
-  where `next` says in one sentence what to do next. The sats are the payment
-  address's, and no coin counts twice: `spendableSats` are free of cats,
-  `protectedSats` are held back because a cat sits on the coin, `uncheckedSats`
-  because the coin could not be checked, for the reasons in `uncheckedCauses`
-  (they may turn spendable once it can be). Coins are checked for cats on
-  mainnet only. All four are null while the wallet
-  is locked or its coins cannot be read. While the
-  extension is not connected the host answers `{ connected: false, next }`.
+- `wallet_status`: connection, lock, network, agent mode, `paymentAddress`,
+  `ordinalsAddress`, the sats at the payment address (below),
+  `limits: { perActionSats, remainingTodaySats }`, and `next`, one sentence on
+  what to do next. While the extension is not connected the host answers
+  `{ connected: false, next }`.
+  - `spendableSats`: confirmed coins, checked and free of cats. Other assets
+    are not looked for here; an action names them before it spends a coin.
+  - `protectedSats`: coins held back because a cat sits on them.
+  - `uncheckedSats`: coins held back because they could not be checked, for the
+    reasons in `uncheckedCauses`; they may turn spendable once they can be.
+  - No coin counts twice. Unconfirmed coins, dust and coins already being spent
+    count nowhere. Coins are checked for cats on mainnet only. The numbers can
+    be up to 30 seconds old, also after a spend. All four are null, not 0,
+    while the wallet is locked or its coins cannot be read.
 - `list_cats`: `[{ catId, catNumber, outpoint: { txid, vout }, valueSats }]`,
   the account's cats; `{ error }` names the fix (a locked wallet: unlock it).
   cat21-ord is the mainnet indexer on every network.
 - `fee_rates`: `{ fastSatPerVb, normalSatPerVb, slowSatPerVb }` from the
   wallet's fee source.
 - `orderbook_asks({ page? })`: `{ items: [{ catId, catNumber, priceSats,
-sellerPaymentAddress }], nextPage }`, the orderbook's open asks, 25 per page.
+  sellerPaymentAddress }], nextPage }`, the orderbook's open asks, 25 per page.
 - `orderbook_bids({ page? })`: `{ items: [{ bidId, catId, bidSats,
-buyerOrdinalsAddress }], nextPage }`, the open bids on the account's own
+  buyerOrdinalsAddress }], nextPage }`, the open bids on the account's own
   cats, 10 cats per page. The cat list is read again for each page: after a
   transfer or an accept, start again at page 1.
 - `cat21_ord_status`: forwarded `GET /status` from cat21-ord, the extension's
@@ -186,8 +189,8 @@ The text of each mutating call's answer is the JSON of the whole result, one of:
   (the previewed funding coin is gone or no longer covers, with the fresh
   recommendation), `assetSpendNotPermitted` (the funding coin carries assets
   and the policy refuses, with the coin's named assets), `catUtxoRefused:
-{ outpoint, reason, message, assets, runeNames, runeBalances, catIds, inscriptionIds,
-unknownCause }` (the same
+  { outpoint, reason, message, assets, runeNames, runeBalances, catIds, inscriptionIds,
+  unknownCause }` (the same
   facts the dialog shows), `consentFacts: { code, userMessage, requests }` on
   every refusal a person's confirmation lifts (a cat coin's transfer or accept,
   a mint's landing: the requests the dialog shows, statements word for word,

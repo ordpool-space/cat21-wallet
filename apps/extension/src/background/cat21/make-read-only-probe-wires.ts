@@ -44,8 +44,9 @@ interface WalletStatusAnswer {
   /** Where cats land; null while locked. */
   ordinalsAddress: string | null;
   /**
-   * The payment address's coins that cat21-ord names no cat on (it is asked on
-   * mainnet only); null while locked or unread. A rune, an inscription or a rare sat is not looked for
+   * The confirmed coins at `paymentAddress` that cat21-ord checked and found
+   * free of cats (it is asked on mainnet only); null while locked or unread. A
+   * rune, an inscription or a rare sat is not looked for
    * here: the funding scan names those before an action spends a coin.
    */
   spendableSats: number | null;
@@ -107,8 +108,12 @@ interface MakeProbeWiresArgs {
   readAccount(expected: ExpectedAccount): Promise<AccountPublic>;
   /** `SpendLedger.spentToday`. */
   spentToday(accountId: string): Promise<number>;
-  /** The native-segwit descriptor's sats by coin bucket (`coinSats`). */
-  paymentCoinSats(fingerprint: string, nativeSegwitDescriptor: string): Promise<CoinSats>;
+  /** The sats at the payment address, by coin bucket (`coinSats`). */
+  paymentCoinSats(
+    fingerprint: string,
+    nativeSegwitDescriptor: string,
+    paymentAddress: string
+  ): Promise<CoinSats>;
   cat21OrdClient: Pick<Cat21OrdApiClient, 'fetchAddressCat21s' | 'fetchCat21' | 'fetchStatus'>;
   /** The wallet's fee rates (`fetchBitcoinFeeRates`, fresh). */
   feeRates(): Promise<{
@@ -358,7 +363,7 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
       const [fingerprint] = stored.expected.accountId.split(':');
       // A coin read that fails leaves the balance unknown; the status stands.
       const sats = await orNull(() =>
-        args.paymentCoinSats(fingerprint, account.nativeSegwitDescriptor)
+        args.paymentCoinSats(fingerprint, account.nativeSegwitDescriptor, account.paymentAddress)
       );
       return {
         ...status,

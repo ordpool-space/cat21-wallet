@@ -3460,7 +3460,7 @@ describe('no request reaches Leather’s API: coins and history come address by 
     // wallet_status reports the buckets apart (`coinSats`), never the funding
     // list, which holds the cat-bearing and unchecked coins as well.
     expect(src).toContain(
-      'return coinSats(await agentUtxoCache.get({ fingerprint, descriptor }));'
+      'return coinSats(await agentUtxoCache.get({ fingerprint, descriptor }), address);'
     );
     expect(src).toContain('paymentCoinSats: readPaymentCoinSats,');
     expect(src).not.toMatch(

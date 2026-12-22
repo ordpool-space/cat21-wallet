@@ -10,13 +10,15 @@ import { dustSatThreshold, getUtxoTotals } from './utxos.utils';
 const HTTP_503 = 'cat21-ord answered HTTP 503';
 const NOT_INDEXED = 'cat21-ord has not indexed this coin yet';
 
-function owned(fill: string, value: number): OwnedUtxo {
+const PAYMENT = 'bc1q-payment';
+
+function owned(fill: string, value: number, address = PAYMENT): OwnedUtxo {
   return {
     txid: fill.repeat(64),
     vout: 0,
     value,
     height: 840_000,
-    address: 'bc1qtest',
+    address,
     path: "m/84'/0'/0'/0/0",
     keyOrigin: 'f/84/0/0/0/0',
   };
@@ -41,11 +43,27 @@ describe(coinSats.name, () => {
     });
     // The bucket the numbers must not double: it holds all three held-back coins.
     expect(totals.protected).toEqual([cat, unread, unindexed]);
-    expect(coinSats(totals)).toEqual({
+    expect(coinSats(totals, PAYMENT)).toEqual({
       spendableSats: 30_000,
       protectedSats: 546,
       uncheckedSats: 57_000,
       uncheckedCauses: [HTTP_503, NOT_INDEXED],
+    });
+  });
+
+  it('counts only the coins at the asked address, whichever bucket they are in', () => {
+    const elsewhere = ['1', '2', '3'].map(fill => owned(fill, 90_000, 'bc1q-change-7'));
+    const [free, withCat, notRead] = elsewhere;
+    const totals = getUtxoTotals('f', [plain, ...elsewhere], [], {
+      catBearing: [idOf(withCat)],
+      unchecked: [{ id: idOf(notRead), cause: HTTP_503 }],
+    });
+    expect(totals.available).toEqual([plain, free]);
+    expect(coinSats(totals, PAYMENT)).toEqual({
+      spendableSats: 30_000,
+      protectedSats: 0,
+      uncheckedSats: 0,
+      uncheckedCauses: [],
     });
   });
 
@@ -54,7 +72,7 @@ describe(coinSats.name, () => {
       catBearing: [],
       unchecked: [unread, unindexed].map(c => ({ id: idOf(c), cause: HTTP_503 })),
     });
-    expect(coinSats(totals).uncheckedCauses).toEqual([HTTP_503]);
+    expect(coinSats(totals, PAYMENT).uncheckedCauses).toEqual([HTTP_503]);
   });
 
   it('counts a held-back coin that is dust, or that a pending transaction spends, nowhere', () => {
@@ -72,7 +90,7 @@ describe(coinSats.name, () => {
       unchecked: [],
     });
     expect(totals.protected).toHaveLength(2);
-    expect(coinSats(totals)).toEqual({
+    expect(coinSats(totals, PAYMENT)).toEqual({
       spendableSats: 30_000,
       protectedSats: 0,
       uncheckedSats: 0,

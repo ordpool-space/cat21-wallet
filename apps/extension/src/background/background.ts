@@ -223,8 +223,8 @@ async function readAvailableUtxos(fingerprint: string, descriptor: string) {
 }
 // HACK -- Cat21: the same read as `wallet_status` reports it, where a coin with
 // a cat or one the probe could not check is not spendable.
-async function readPaymentCoinSats(fingerprint: string, descriptor: string) {
-  return coinSats(await agentUtxoCache.get({ fingerprint, descriptor }));
+async function readPaymentCoinSats(fingerprint: string, descriptor: string, address: string) {
+  return coinSats(await agentUtxoCache.get({ fingerprint, descriptor }), address);
 }
 
 // HACK -- Cat21: a sender in the shape the own-page check reads.

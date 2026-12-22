@@ -190,7 +190,11 @@ describe('wallet_status: what the agent needs before it acts', () => {
       next: expect.stringMatching(/^Ready/u),
     });
     expect(readAccount).toHaveBeenCalledWith({ accountId: ACCOUNT_ID, network: 'mainnet' });
-    expect(paymentCoinSats).toHaveBeenCalledWith(FINGERPRINT, 'wpkh(xpub-of-the-account)');
+    expect(paymentCoinSats).toHaveBeenCalledWith(
+      FINGERPRINT,
+      'wpkh(xpub-of-the-account)',
+      'bc1q-payment'
+    );
   });
 
   it('locked: no keys read, no addresses, and the answer says to unlock', async () => {
