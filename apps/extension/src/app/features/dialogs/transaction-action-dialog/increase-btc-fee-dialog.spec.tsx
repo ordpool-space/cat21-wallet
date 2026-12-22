@@ -280,4 +280,38 @@ describe('IncreaseBtcFeeSheet: the inputs decide whether a fee may be raised', (
     expect(screen.queryByRole('button', { name: /try again/iu })).toBeNull();
     expect(screen.getByTestId('bump-submit').hasAttribute('disabled')).toBe(true);
   });
+
+  it.each([
+    [
+      'the reason of the inputs over a failed read of what spends it',
+      { status: 'refused', reason: 'input-carries-assets', message: 'the reason' },
+      { status: 'blocked', reason: 'read-failed', detail: 'HTTP 503' },
+      'increase-fee-inputs-blocked',
+      'increase-fee-descendants-blocked',
+    ],
+    [
+      'a pending reveal over the reason of the inputs',
+      { status: 'refused', reason: 'input-carries-assets', message: 'the reason' },
+      { status: 'blocked', reason: 'reveal', detail: 'e'.repeat(64) },
+      'increase-fee-descendants-blocked',
+      'increase-fee-inputs-blocked',
+    ],
+    [
+      'a failed read of what spends it while the inputs are checked',
+      { status: 'checking' },
+      { status: 'blocked', reason: 'read-failed', detail: 'HTTP 503' },
+      'increase-fee-descendants-blocked',
+      'increase-fee-inputs-blocked',
+    ],
+  ])('shows one reason: %s', (_label, check, spenders, shown, hidden) => {
+    balanceQuery.current = knownBalance;
+    coinQuery.current = knownCoins;
+    coinQuery.signing = knownCoins;
+    bumpCheckState.current = check;
+    descendantsState.current = spenders;
+    renderSheet();
+    expect(screen.getAllByTestId(shown)).toHaveLength(1);
+    expect(screen.queryByTestId(hidden)).toBeNull();
+    expect(screen.queryByTestId('fee-input')).toBeNull();
+  });
 });

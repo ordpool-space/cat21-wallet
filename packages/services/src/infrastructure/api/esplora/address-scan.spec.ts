@@ -329,6 +329,39 @@ describe('AddressScanService: a full scan after forgetFrontiers', () => {
   }, 60_000);
 });
 
+describe('AddressScanService: the highest used index per chain', () => {
+  it('is known after a scan, asks nothing, and outlives forgetFrontiers', async () => {
+    const a3 = addressAt(E2E_TR, 0, 3);
+    installFakeEsplora({
+      txs: new Map([[a3, [esploraTx('1'.repeat(64), a3, 1000, [], 900_000)]]]),
+      utxos: new Map(),
+    });
+    const service = new AddressScanService(settingsOn('mainnet'));
+    expect(service.highestUsedIndices(E2E_TR)).toEqual({ receive: -1, change: -1 });
+    await service.scan(E2E_TR);
+    const asked = requests.length;
+    expect(service.highestUsedIndices(E2E_TR)).toEqual({ receive: 3, change: -1 });
+    service.forgetFrontiers();
+    expect(service.highestUsedIndices(E2E_TR)).toEqual({ receive: 3, change: -1 });
+    expect(service.highestUsedIndices(E2E_WPKH)).toEqual({ receive: -1, change: -1 });
+    expect(requests).toHaveLength(asked);
+  }, 60_000);
+
+  it('keeps the highest index when a later scan finds only a lower one', async () => {
+    const [a0, a3] = [addressAt(E2E_TR, 0, 0), addressAt(E2E_TR, 0, 3)];
+    const service = new AddressScanService(settingsOn('mainnet'));
+    for (const address of [a3, a0]) {
+      installFakeEsplora({
+        txs: new Map([[address, [esploraTx('1'.repeat(64), address, 1000, [], 900_000)]]]),
+        utxos: new Map(),
+      });
+      service.forgetFrontiers();
+      await service.scan(E2E_TR);
+    }
+    expect(service.highestUsedIndices(E2E_TR)).toEqual({ receive: 3, change: -1 });
+  }, 60_000);
+});
+
 describe('scanDescriptor: fail closed', () => {
   const failures: [string, () => Response][] = [
     ['429', () => new Response('rate limited', { status: 429, headers: { 'Retry-After': '10' } })],

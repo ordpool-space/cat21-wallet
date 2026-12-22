@@ -5,8 +5,8 @@ claim cites file + line.
 
 The wallet's responsibilities (see CLAUDE.md → "What this repo is — scope"):
 
-  (a) display cats and respect nLockTime=21
-  (b) offer an MCP server
+(a) display cats and respect nLockTime=21
+(b) offer an MCP server
 
 PSBT construction, the reading of a broadcast's answer and agent-mode
 policy live in `ordpool-sdk`.
@@ -52,10 +52,17 @@ read or scanned refuses the bump, and so does a network without content indexes.
 
 A replacement has another txid, which voids every transaction signed to spend
 the original. The same check therefore refuses while a descendant of any
-generation spends from an address of the account (its own later transaction),
-mints a cat (nLockTime 21) or cannot be read (`readEvictableDescendants`), and when an output pays an address that is neither
-the account's own nor a public key hash (P2WPKH, P2PKH), because a spender of
+generation spends from an address of the wallet (the person's own later
+transaction), mints a cat (nLockTime 21) or cannot be read
+(`readEvictableDescendants`), and when an output pays an address that is neither
+the wallet's own nor a public key hash (P2WPKH, P2PKH), because a spender of
 such an output may be signed already without being in the mempool.
+
+The wallet's own addresses are derived locally from the keys of every account,
+receive and change, 20 past the highest used index (`deriveOwnAddresses`). An
+account without a stored key makes them unknown, which refuses the bump. An
+address further out, which only a second wallet on the same seed uses, looks
+foreign until a scan has seen it.
 
 This is the single nLockTime invariant the wallet enforces. The mint
 builder itself lives in ordpool-sdk; whatever locktime the SDK puts on
@@ -157,7 +164,7 @@ which the extension background dispatches to the same handler.
 
 **Neither transport is the browser provider.** `window.Cat21Provider`
 stays Leather-compatible (signPsbt, sendTransfer, etc.) — typed
-cat21_* methods are NOT exposed to dapps. cat21.space and other
+cat21\_\* methods are NOT exposed to dapps. cat21.space and other
 dapps build PSBTs via ordpool-sdk and call the standard signPsbt RPC,
 identical to how they reach Xverse / Leather / Unisat.
 

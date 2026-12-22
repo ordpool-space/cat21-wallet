@@ -8,6 +8,12 @@ import type { SettingsService } from '../../settings/settings.service';
 import { type DescriptorScan, type ScanFrontier, scanDescriptor } from './address-scan';
 import { createEsploraAddressClient } from './esplora-address.client';
 
+/** The highest used address index per chain; -1 for a chain without a used address. */
+interface HighestUsedIndices {
+  receive: number;
+  change: number;
+}
+
 /** One scan in flight, the callers waiting for it, and how to end it. */
 interface SharedScan {
   promise: Promise<DescriptorScan>;
@@ -40,6 +46,7 @@ export class AddressScanService {
   private readonly frontiers = new Map<string, ScanFrontier>();
   private readonly inFlight = new Map<string, SharedScan>();
   private activeDescriptors = new Set<string>();
+  private readonly highestUsed = new Map<string, HighestUsedIndices>();
   private generation = 0;
 
   constructor(@inject(Types.SettingsService) private readonly settingsService: SettingsService) {}
@@ -49,7 +56,7 @@ export class AddressScanService {
     const settings = this.settingsService.getSettings();
     const bitcoinUrl = selectBitcoinApiUrl(settings);
     const network = selectBitcoinNetworkMode(settings);
-    const key = `${network} ${bitcoinUrl} ${descriptor}`;
+    const key = this.keyOf(descriptor);
     const generation = this.generation;
     const flightKey = `${generation} ${key}`;
     let shared = this.inFlight.get(flightKey);
@@ -71,6 +78,7 @@ export class AddressScanService {
         })
           .then(scan => {
             if (generation === this.generation) this.frontiers.set(key, scan.frontier);
+            this.rememberHighestUsed(key, scan.frontier);
             return scan;
           })
           .finally(() => {
@@ -83,6 +91,15 @@ export class AddressScanService {
     return this.waitFor(flightKey, shared, signal);
   }
 
+  /**
+   * The highest index any scan in this JS context found used, per chain; -1
+   * for none. It asks nothing and outlives `forgetFrontiers`: an address once
+   * seen used stays the account's own.
+   */
+  public highestUsedIndices(descriptor: string): HighestUsedIndices {
+    return this.highestUsed.get(this.keyOf(descriptor)) ?? { receive: -1, change: -1 };
+  }
+
   public forgetFrontiers(): void {
     this.generation += 1;
     this.frontiers.clear();
@@ -91,6 +108,19 @@ export class AddressScanService {
   /** The active account's descriptors: their requests wait in the `active` lane. */
   public setActiveDescriptors(descriptors: string[]): void {
     this.activeDescriptors = new Set(descriptors);
+  }
+
+  private keyOf(descriptor: string): string {
+    const settings = this.settingsService.getSettings();
+    return `${selectBitcoinNetworkMode(settings)} ${selectBitcoinApiUrl(settings)} ${descriptor}`;
+  }
+
+  private rememberHighestUsed(key: string, { receive, change }: ScanFrontier): void {
+    const before = this.highestUsed.get(key) ?? { receive: -1, change: -1 };
+    this.highestUsed.set(key, {
+      receive: Math.max(before.receive, ...receive),
+      change: Math.max(before.change, ...change),
+    });
   }
 
   private laneOf(descriptor: string): LimiterLane {

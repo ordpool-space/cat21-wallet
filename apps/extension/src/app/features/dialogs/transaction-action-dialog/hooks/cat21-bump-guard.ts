@@ -21,8 +21,10 @@ import {
  *
  * A replacement has another txid, so a transaction signed to spend the original
  * is void. A bump is refused while an unconfirmed transaction that must not be
- * lost spends from the original (`readEvictableDescendants`), and when an output pays a foreign script address, whose spender may
- * be signed already without being in the mempool.
+ * lost spends from the original (`readEvictableDescendants`), and when an
+ * output pays a script address that is none of the wallet's own
+ * (`deriveOwnAddresses`): its spender may be signed already without being in
+ * the mempool.
  */
 
 const cannotBeRaised =
@@ -57,6 +59,8 @@ const refusalMessages = {
   'foreign-script-output': laterMayDepend,
   'coins-not-read': couldNotBeChecked,
   'input-not-checked': couldNotBeChecked,
+  /** An account of the wallet has no stored key, so an address may be its own. */
+  'own-addresses-not-known': couldNotBeChecked,
   /** An input the scan cannot answer for until its transaction is in a block. */
   'input-unconfirmed': spendsUnconfirmedCoin,
   /** The network has no content index. */
@@ -81,8 +85,8 @@ interface CheckBumpArgs {
   tx: BumpTx;
   /** The account's payment address (0/0), where the wallet puts its change. */
   paymentAddress: string;
-  /** The account's address for cats and inscriptions (taproot 0/0). */
-  ordinalsAddress: string;
+  /** Every address the wallet's own keys derive; null when it cannot name them. */
+  readOwnAddresses(): ReadonlySet<string> | null;
   /** The network the output addresses are written for. */
   network: typeof btc.NETWORK;
   /** The unconfirmed transactions the bump evicts with `tx`, or why it may not, as of now. */
@@ -161,7 +165,7 @@ function ownInput(
 export async function checkBump({
   tx,
   paymentAddress,
-  ordinalsAddress,
+  readOwnAddresses,
   network,
   readDescendants,
   readCoins,
@@ -174,12 +178,14 @@ export async function checkBump({
   if (tx.vout.some(output => !output.scriptpubkey_address)) {
     return refused('output-without-address');
   }
-  const ownAddresses = [paymentAddress, ordinalsAddress];
-  const paysForeignScript = tx.vout.some(
-    ({ scriptpubkey_address: address }) =>
-      !ownAddresses.includes(address) && !paysPublicKeyHash(address, network)
-  );
-  if (paysForeignScript) return refused('foreign-script-output');
+  const paidScripts = tx.vout
+    .map(output => output.scriptpubkey_address)
+    .filter(address => !paysPublicKeyHash(address, network));
+  if (paidScripts.length > 0) {
+    const own = readOwnAddresses();
+    if (!own) return refused('own-addresses-not-known');
+    if (paidScripts.some(address => !own.has(address))) return refused('foreign-script-output');
+  }
 
   const [read] = await Promise.allSettled([readCoins()]);
   if (read.status === 'rejected') return refused('coins-not-read');

@@ -428,7 +428,7 @@ describe('readEvictableDescendants: what a replacement may evict', () => {
    * nLockTime; a foreign address and 0 unless named.
    */
   function port(
-    named: Record<string, { address?: unknown; locktime?: unknown }> = {}
+    named: Record<string, { address?: unknown; script?: unknown; locktime?: unknown }> = {}
   ): DescendantReadPort {
     return {
       outspends: chain(nodes).outspends,
@@ -441,9 +441,13 @@ describe('readEvictableDescendants: what a replacement may evict', () => {
             ...input,
             prevout: {
               ...input.prevout,
+              scriptpubkey: '0014',
               scriptpubkey_address: 'bc1q-foreign',
               ...(named[txid] && 'address' in named[txid]
                 ? { scriptpubkey_address: named[txid].address }
+                : {}),
+              ...(named[txid] && 'script' in named[txid]
+                ? { scriptpubkey: named[txid].script }
                 : {}),
             },
           })),
@@ -454,7 +458,7 @@ describe('readEvictableDescendants: what a replacement may evict', () => {
         }),
     };
   }
-  function read(reads: DescendantReadPort, own = () => Promise.resolve([OWN])) {
+  function read(reads: DescendantReadPort, own: () => Set<string> | null = () => new Set([OWN])) {
     return readEvictableDescendants(ROOT, 2, reads, own);
   }
 
@@ -478,7 +482,7 @@ describe('readEvictableDescendants: what a replacement may evict', () => {
     expect(result).toEqual({ status: 'blocked', reason: 'own-spend', detail: txid });
     if (result.status !== 'blocked') throw new Error('not blocked');
     expect(replacementDescendantsMessage(result)).toBe(
-      `The fee of this transaction cannot be raised, because your later transaction ${shown} spends from it. Raise the fee of that one instead.`
+      `The fee of this transaction cannot be raised, because your later transaction ${shown} spends from it.`
     );
   });
 
@@ -495,7 +499,7 @@ describe('readEvictableDescendants: what a replacement may evict', () => {
   });
 
   it.each([
-    ['names no address for an input', { address: undefined }],
+    ['has an unreadable address on an input', { address: 7 }],
     ['names no nLockTime', { locktime: undefined }],
   ])('blocks when a descendant %s', async (_label, answer) => {
     expect(await read(port({ [GRANDCHILD]: answer }))).toEqual({
@@ -505,19 +509,31 @@ describe('readEvictableDescendants: what a replacement may evict', () => {
     });
   });
 
-  it("blocks when the account's addresses cannot be read", async () => {
-    expect(await read(port(), () => Promise.reject(new Error('HTTP 503')))).toMatchObject({
+  it('lets a spend from a script without an address through', async () => {
+    expect(await read(port({ [GRANDCHILD]: { address: undefined } }))).toMatchObject({
+      status: 'known',
+      feeSats: 1_500,
+    });
+  });
+
+  it('blocks when a previous output without an address names no script either', async () => {
+    const reads = port({ [CHILD]: { address: undefined, script: undefined } });
+    expect(await read(reads)).toMatchObject({ status: 'blocked', reason: 'read-failed' });
+  });
+
+  it('blocks when the wallet cannot name its addresses', async () => {
+    expect(await read(port(), () => null)).toMatchObject({
       status: 'blocked',
       reason: 'read-failed',
     });
   });
 
-  it("reads the account's addresses only when there is a descendant", async () => {
+  it("asks for the wallet's addresses only when there is a descendant", async () => {
     let reads = 0;
     const unspent = chain({ [ROOT]: { fee: 300, weight: 560, spentBy: [null, null] } });
     const result = await read(unspent, () => {
       reads += 1;
-      return Promise.resolve([OWN]);
+      return new Set([OWN]);
     });
     expect(result).toEqual({ status: 'known', descendants: [], feeSats: 0 });
     expect(reads).toBe(0);

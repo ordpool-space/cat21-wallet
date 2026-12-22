@@ -90,6 +90,16 @@ export function IncreaseBtcFeeSheet() {
      proven clean and the descendants are known. */
   const offersBump =
     unknownCoins === null && bumpCheck.status === 'allowed' && descendants.status === 'known';
+  /* HACK -- Cat21: one reason at a time. What spends the transaction comes
+     first, but a failed read of it never hides why the check refuses. */
+  const showsDescendants =
+    bumpCheck.status === 'allowed' ||
+    (descendants.status === 'blocked' &&
+      !(
+        descendants.reason === 'read-failed' &&
+        bumpCheck.status === 'refused' &&
+        bumpCheck.message !== replacementDescendantsMessage(descendants)
+      ));
 
   /* HACK -- Cat21: the balance line reads "Balance unknown" for an unread
      balance; the fee increase itself comes out of the transaction's own
@@ -170,28 +180,24 @@ export function IncreaseBtcFeeSheet() {
                         <BtcBalanceNotKnown balance={unknownCoins} subject="coins" />
                       )}
                       {/* HACK -- Cat21: the inputs are being checked, or why the fee stays as it is. */}
-                      {!unknownCoins &&
-                        bumpCheck.status !== 'allowed' &&
-                        descendants.status !== 'blocked' && (
-                          <Caption
-                            data-testid="increase-fee-inputs-blocked"
-                            data-reason={
-                              bumpCheck.status === 'refused' ? bumpCheck.reason : undefined
-                            }
-                          >
-                            {bumpCheck.status === 'checking'
-                              ? 'Checking the coins of this transaction…'
-                              : bumpCheck.message}
-                          </Caption>
-                        )}
+                      {!unknownCoins && bumpCheck.status !== 'allowed' && !showsDescendants && (
+                        <Caption
+                          data-testid="increase-fee-inputs-blocked"
+                          data-reason={
+                            bumpCheck.status === 'refused' ? bumpCheck.reason : undefined
+                          }
+                        >
+                          {bumpCheck.status === 'checking'
+                            ? 'Checking the coins of this transaction…'
+                            : bumpCheck.message}
+                        </Caption>
+                      )}
                       {/* HACK -- Cat21: the descendants the replacement must pay for are unread or unreadable. */}
-                      {!unknownCoins &&
-                        (bumpCheck.status === 'allowed' || descendants.status === 'blocked') &&
-                        descendants.status !== 'known' && (
-                          <Caption data-testid="increase-fee-descendants-blocked">
-                            {replacementDescendantsMessage(descendants)}
-                          </Caption>
-                        )}
+                      {!unknownCoins && showsDescendants && descendants.status !== 'known' && (
+                        <Caption data-testid="increase-fee-descendants-blocked">
+                          {replacementDescendantsMessage(descendants)}
+                        </Caption>
+                      )}
                       {/* HACK -- Cat21: what the replacement drops along with the original. */}
                       {offersBump && descendants.status === 'known' && (
                         <DroppedDescendants message={droppedDescendantsMessage(descendants)} />

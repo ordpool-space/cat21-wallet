@@ -67,13 +67,22 @@ export async function cleanCoin(address: string, sats: number): Promise<Coin> {
   return { txid, vout, value: sats };
 }
 
-/** Opens the increase-fee dialog of the one pending transaction in the activity list. */
-export async function openIncreaseFee(page: Page, extensionId: string) {
+/**
+ * Opens the increase-fee dialog of a pending transaction in the activity list:
+ * of `txid`, or of the only one that offers it.
+ */
+export async function openIncreaseFee(page: Page, extensionId: string, txid?: string) {
   await page.goto(`chrome-extension://${extensionId}/index.html#/activity`);
   await page.reload();
+  // The row names its transaction by the first and last four characters.
+  const rows = txid
+    ? page
+        .getByRole('button')
+        .filter({ hasText: new RegExp(`${txid.slice(0, 4)}\\W+${txid.slice(-4)}`, 'u') })
+    : page;
   // Exact: the activity row is itself a button whose name contains its
   // "Increase fee" button's name.
-  const increaseFee = page.getByRole('button', { name: 'Increase fee', exact: true });
+  const increaseFee = rows.getByRole('button', { name: 'Increase fee', exact: true });
   await expect(increaseFee).toHaveCount(1, { timeout: 60_000 });
   await increaseFee.click();
 }

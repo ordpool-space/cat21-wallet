@@ -193,30 +193,35 @@ export async function readUnconfirmedDescendants(
   };
 }
 
-/** The addresses a descendant's inputs spend from, or null when one is unreadable. */
+/**
+ * The addresses a descendant's inputs spend from, or null when an input's
+ * previous output is unreadable. Esplora names no address for a script without
+ * one (P2PK, bare multisig); the wallet has no key of that kind.
+ */
 function spentAddresses(tx: Record<string, unknown>): string[] | null {
   if (!Array.isArray(tx.vin)) return null;
   const addresses: string[] = [];
   for (const input of tx.vin) {
     if (!isRecord(input) || !isRecord(input.prevout)) return null;
     const address = input.prevout.scriptpubkey_address;
-    if (typeof address !== 'string') return null;
-    addresses.push(address);
+    if (typeof address === 'string') addresses.push(address);
+    else if (address !== undefined || typeof input.prevout.scriptpubkey !== 'string') return null;
   }
   return addresses;
 }
 
 /**
  * The unconfirmed descendants a replacement may evict, or why it may evict
- * none: one of them spends from an address of the account (its own later
- * transaction, which would disappear), or mints a cat (nLockTime 21). The
- * account's addresses are read only when there is a descendant.
+ * none: one of them spends from an address of the wallet (the person's own
+ * later transaction, which would disappear), or mints a cat (nLockTime 21).
+ * `readOwnAddresses` answers null when the wallet cannot name its addresses;
+ * it is asked only when there is a descendant.
  */
 export async function readEvictableDescendants(
   rootTxid: string,
   rootOutputCount: number,
   port: DescendantReadPort,
-  readOwnAddresses: () => Promise<string[]>
+  readOwnAddresses: () => ReadonlySet<string> | null
 ): Promise<ReplacementDescendants> {
   const txs = new Map<string, unknown>();
   const result = await readUnconfirmedDescendants(rootTxid, rootOutputCount, {
@@ -229,15 +234,15 @@ export async function readEvictableDescendants(
   });
   if (result.status === 'blocked' || result.descendants.length === 0) return result;
 
-  const [own] = await Promise.allSettled([readOwnAddresses()]);
-  if (own.status === 'rejected') return blocked('read-failed', 'own addresses');
+  const own = readOwnAddresses();
+  if (!own) return blocked('read-failed', 'own addresses');
   for (const { txid } of result.descendants) {
     const tx = txs.get(txid);
     const addresses = isRecord(tx) ? spentAddresses(tx) : null;
     if (!isRecord(tx) || addresses === null || typeof tx.locktime !== 'number') {
       return blocked('read-failed', `tx ${txid}: unreadable`);
     }
-    if (addresses.some(address => own.value.includes(address))) return blocked('own-spend', txid);
+    if (addresses.some(address => own.has(address))) return blocked('own-spend', txid);
     if (tx.locktime === 21) return blocked('cat-mint', txid);
   }
   return result;
@@ -255,7 +260,7 @@ export function replacementDescendantsMessage(
     return `A transaction that spends this one (${shortTxid(state.detail)}) is, or may be, a pending inscription reveal. Raising this fee would replace it and invalidate the signed reveal, which can leave the funds locked in the inscription's commit output. Wait until it confirms.`;
   }
   if (state.reason === 'own-spend') {
-    return `The fee of this transaction cannot be raised, because your later transaction ${shortTxid(state.detail)} spends from it. Raise the fee of that one instead.`;
+    return `The fee of this transaction cannot be raised, because your later transaction ${shortTxid(state.detail)} spends from it.`;
   }
   if (state.reason === 'cat-mint') {
     return 'The fee of this transaction cannot be raised, because a cat that is being minted depends on it.';

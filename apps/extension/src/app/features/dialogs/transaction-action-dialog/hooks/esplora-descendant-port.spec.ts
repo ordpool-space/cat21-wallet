@@ -13,17 +13,20 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('readIsConfirmed', () => {
   it.each([
-    [true, { confirmed: true, block_height: 900_000 }],
-    [false, { confirmed: false }],
+    [true, { status: { confirmed: true, block_height: 900_000 } }],
+    [false, { status: { confirmed: false } }],
   ])('reads %s from the status', async (confirmed, body) => {
     const fetchStub = answers(body);
     await expect(readIsConfirmed('https://esplora.test/api', txid)).resolves.toBe(confirmed);
-    expect(fetchStub).toHaveBeenCalledWith(`https://esplora.test/api/tx/${txid}/status`);
+    expect(fetchStub).toHaveBeenCalledWith(`https://esplora.test/api/tx/${txid}`, {
+      cache: 'no-store',
+    });
   });
 
   it.each([
     ['an answer without a status', {}, 200],
-    ['a failed read', { confirmed: true }, 503],
+    ['a transaction the network does not know', 'Transaction not found', 404],
+    ['a failed read', { status: { confirmed: true } }, 503],
   ])('rejects on %s', async (_label, body, status) => {
     answers(body, status);
     await expect(readIsConfirmed('https://esplora.test/api', txid)).rejects.toThrow();

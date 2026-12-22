@@ -76,7 +76,7 @@ function check(tx: Tx, over: Partial<Parameters<typeof checkBump>[0]> = {}) {
   return checkBump({
     tx,
     paymentAddress,
-    ordinalsAddress: taprootAddress,
+    readOwnAddresses: () => new Set([paymentAddress, taprootAddress]),
     network: btc.NETWORK,
     readDescendants: () => Promise.resolve({ status: 'known', descendants: [], feeSats: 0 }),
     readCoins: () => Promise.resolve([first, second]),
@@ -277,6 +277,23 @@ describe('checkBump: a fee bump needs clean inputs of its own and its change las
       reason: 'foreign-script-output',
       message:
         'The fee of this transaction cannot be raised, because a later transaction may depend on it.',
+    });
+  });
+
+  it('allows an output at any address of the wallet', async () => {
+    const secondAccount = 'bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0';
+    const vout = [pays(secondAccount, 20_000), pays(paymentAddress, 49_000)];
+    await expect(
+      check(pending({ vout }), { readOwnAddresses: () => new Set([secondAccount]) })
+    ).resolves.toMatchObject({ status: 'allowed' });
+  });
+
+  it('refuses a script output while the wallet cannot name its addresses', async () => {
+    const vout = [pays(taprootAddress, 20_000), pays(paymentAddress, 49_000)];
+    await expect(check(pending({ vout }), { readOwnAddresses: () => null })).resolves.toEqual({
+      status: 'refused',
+      reason: 'own-addresses-not-known',
+      message: couldNotBeChecked,
     });
   });
 

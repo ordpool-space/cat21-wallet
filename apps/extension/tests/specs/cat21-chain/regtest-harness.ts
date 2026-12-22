@@ -305,14 +305,21 @@ export function twoCatsOnTwoSats(address: string): {
 /**
  * An unconfirmed child of `parentTxid`: the miner wallet spends output `vout`
  * of it (an output paying a miner address) together with coins of its own, at
- * `feeRate` sat/vB, and broadcasts without mining. Returns the child's txid.
+ * `feeRate` sat/vB with nLockTime `locktime` (21 mints a cat), and broadcasts
+ * without mining. Returns the child's txid.
  */
-export function spendUnconfirmedOutput(parentTxid: string, vout: number, feeRate: number): string {
+export function spendUnconfirmedOutput(
+  parentTxid: string,
+  vout: number,
+  feeRate: number,
+  locktime = 0
+): string {
   const raw = bitcoinCli(
     [
       'createrawtransaction',
       JSON.stringify([{ txid: parentTxid, vout }]),
       JSON.stringify([{ [newRegtestAddress('bech32')]: 0.00001 }]),
+      String(locktime),
     ],
     MINER_WALLET
   );
