@@ -14,12 +14,15 @@ import type { EsploraAddressClient } from './esplora-address.client';
  * is also the first page of its history. Only used addresses are asked for
  * further pages and for their coins.
  *
- * A refresh asks the addresses the last scan found used, plus the first
- * address past the highest used one per chain; when that one has become used,
- * it goes on to the next until one is unused, so the window moves with the
- * wallet. Funds sent to an address further out, or to an unused address
- * below the highest used one, are seen at the next full scan (unlock, account
- * switch, "Try again"); that is the refresh the security decision Q3 sets.
+ * A refresh asks receive index 0, the addresses the last scan found used, and
+ * the first address past the highest used one per chain; when that one has
+ * become used, it goes on to the next until one is unused, so the window moves
+ * with the wallet. Index 0 is the address the wallet shows and pays from, so
+ * what arrives there is seen even when only a higher index was used before, as
+ * by another wallet with the same seed. Funds sent to an address further out,
+ * or to another unused address below the highest used one, are seen at the next
+ * full scan (unlock, account switch, "Try again"). A security decision sets
+ * this refresh.
  *
  * Any failed request rejects the whole scan, and the other requests of the
  * scan are aborted: there is no partial set.
@@ -79,7 +82,7 @@ interface ScanDescriptorArgs {
   descriptor: string;
   network: BitcoinNetworkModes;
   client: EsploraAddressClient;
-  /** Absent: a full gap scan. Present: the used addresses plus the first unused one per chain. */
+  /** Absent: a full gap scan. Present: a refresh (receive index 0, the used ones, the next). */
   previous: ScanFrontier | undefined;
   signal: AbortSignal | undefined;
 }
@@ -157,12 +160,14 @@ export async function scanDescriptor({
 
   async function discoverChain(chain: AddressChain, usedBefore: number[] | undefined) {
     if (!usedBefore) return walk(chain, 0, ADDRESS_GAP_LIMIT);
+    const next = usedBefore.length > 0 ? Math.max(...usedBefore) + 1 : 0;
+    // The chain with index 0 unused and a higher one used: `walk` starts past it.
+    const isFirstSkipped = chain === 0 && next > 0 && !usedBefore.includes(0);
     const known: Discovered[] = [];
-    for (const index of usedBefore) {
+    for (const index of isFirstSkipped ? [0, ...usedBefore] : usedBefore) {
       const asked = await ask(chain, index);
       if (asked.firstPage.length > 0) known.push(asked);
     }
-    const next = usedBefore.length > 0 ? Math.max(...usedBefore) + 1 : 0;
     return [...known, ...(await walk(chain, next, 1))];
   }
 

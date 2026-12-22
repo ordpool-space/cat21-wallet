@@ -744,6 +744,18 @@ describe('a cat action with coins at other addresses of the account', () => {
     }
   );
 
+  it('sees the first payment to the payment address after a scan that found only a higher one used', async () => {
+    const worker = startWorker();
+    const coins = [RECEIVE_1_COIN];
+    fakeEsplora(coins);
+    expect((await runAgent('mint', worker)).ok).toBe(false);
+    coins.push(PAYMENT_COIN);
+    // A worker without the 30 s read, the address scan's memory still there.
+    const { result, spent } = await run('agent', 'mint', coins, startWorker(worker));
+    expect(result).toMatchObject({ ok: true });
+    expect(spent).toEqual([`${PAYMENT_COIN.txid}:0`]);
+  });
+
   it('scans coins elsewhere for a refusal only', async () => {
     await run('agent', 'mint', [RECEIVE_1_COIN, PAYMENT_COIN]);
     expect(new Set(io.scanned)).toEqual(new Set([PAYMENT_OUTPOINT]));

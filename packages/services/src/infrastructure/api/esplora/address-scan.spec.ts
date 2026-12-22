@@ -296,6 +296,43 @@ describe('scanDescriptor: gap limit 20 per chain', () => {
     expect(askedIndices(E2E_WPKH, 0)).toEqual([0, 1, 2]);
     expect(moved.frontier).toEqual({ receive: [0, 1], change: [] });
   });
+
+  it('a refresh of an unused descriptor asks index 0 of each chain once', async () => {
+    installFakeEsplora({ txs: new Map(), utxos: new Map() });
+    const { frontier } = await scan(E2E_WPKH, { receive: [], change: [] });
+    expect(askedIndices(E2E_WPKH, 0)).toEqual([0]);
+    expect(askedIndices(E2E_WPKH, 1)).toEqual([0]);
+    expect(frontier).toEqual({ receive: [], change: [] });
+  });
+
+  // Payments go to receive index 0, cats to index 0 of the ordinals descriptor.
+  it.each([
+    ['payment', E2E_WPKH],
+    ['ordinals', E2E_TR],
+  ])('a refresh of the %s descriptor asks receive index 0 too, unused before', async (_l, xpub) => {
+    const [a0, a1] = [addressAt(xpub, 0, 0), addressAt(xpub, 0, 1)];
+    const fake: FakeEsplora = {
+      txs: new Map(
+        [a1, addressAt(xpub, 1, 1)].map(a => [a, [esploraTx('1'.repeat(64), a, 1000, [], 900_000)]])
+      ),
+      utxos: new Map(),
+    };
+    installFakeEsplora(fake);
+    const full = await scan(xpub);
+    expect(full.frontier).toEqual({ receive: [1], change: [1] });
+
+    fake.txs.set(a0, [esploraTx('2'.repeat(64), a0, 546)]);
+    fake.utxos.set(a0, [
+      { txid: '2'.repeat(64), vout: 0, value: 546, status: { confirmed: false } },
+    ]);
+    requests = [];
+    const refreshed = await scan(xpub, full.frontier);
+    expect(askedIndices(xpub, 0)).toEqual([0, 1, 2]);
+    // The change chain has no such address.
+    expect(askedIndices(xpub, 1)).toEqual([1, 2]);
+    expect(refreshed.frontier).toEqual({ receive: [0, 1], change: [1] });
+    expect(refreshed.used[0].utxos.map(u => u.txid)).toEqual(['2'.repeat(64)]);
+  });
 });
 
 describe('AddressScanService: a full scan after forgetFrontiers', () => {
