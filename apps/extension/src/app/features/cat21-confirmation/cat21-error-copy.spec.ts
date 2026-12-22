@@ -185,6 +185,22 @@ describe('humanizeCat21Error', () => {
       'no-answer',
       'The daily limit could not be checked, so nothing was signed. Try again in a moment.',
     ],
+    [
+      'read-failed',
+      'The daily limit could not be checked, so nothing was signed. Try again in a moment.',
+    ],
+    [
+      'persist-failed',
+      'The daily limit could not be checked, so nothing was signed. Try again in a moment.',
+    ],
+    [
+      'spend-ledger-failed',
+      'The daily limit could not be checked, so nothing was signed. Try again in a moment.',
+    ],
+    [
+      'policy-unreadable',
+      'Your spending limits could not be read, so nothing was signed. Try again in a moment.',
+    ],
   ])('a spend the daily limit did not take says that nothing was signed: %s', (reason, text) => {
     const refused = new SpendRefusedError(reason).message;
     expect(humanizeCat21Error('broadcast-failed', `sign-failed: ${refused}`)).toBe(text);

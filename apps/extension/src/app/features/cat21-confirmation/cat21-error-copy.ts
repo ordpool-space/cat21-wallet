@@ -52,7 +52,7 @@ const POLICY_COPY: Record<AgentPolicyDenyReason, string> = {
  * alone, the popup's behind `spend-refused` (`SpendRefusedError`).
  */
 const SPEND_NOT_BOOKED =
-  /^sign-failed: (?:spend-refused: )?(over-limit|booking-unclear|no-answer)$/u;
+  /^sign-failed: (?:spend-refused: )?(over-limit|policy-unreadable|booking-unclear|no-answer|read-failed|persist-failed|spend-ledger-failed)$/u;
 
 const MALFORMED_REQUEST =
   'This request is not well formed, so it was not carried out. Start it again.';
@@ -202,6 +202,9 @@ export function humanizeCat21Error(
     const unbooked = SPEND_NOT_BOOKED.exec(detail ?? '')?.[1];
     if (unbooked === 'over-limit') {
       return 'This is more than your spending limits allow, so nothing was signed.';
+    }
+    if (unbooked === 'policy-unreadable') {
+      return 'Your spending limits could not be read, so nothing was signed. Try again in a moment.';
     }
     if (unbooked != null) {
       return 'The daily limit could not be checked, so nothing was signed. Try again in a moment.';
