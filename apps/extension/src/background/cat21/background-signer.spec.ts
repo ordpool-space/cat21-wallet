@@ -1306,6 +1306,28 @@ describe('background signer: a coin a broadcast of this wallet already spent', (
     expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(0);
   });
 
+  it('is refused when the broadcast lands while the booking waits; the booking stays', async () => {
+    function none() {
+      return Promise.resolve(new Map<string, SpendOutcome>());
+    }
+    const spentAmong = vi
+      .fn(spentCoins(COIN))
+      .mockImplementationOnce(none)
+      .mockImplementationOnce(none);
+    const { signer, ledger } = await setup({ spentAmong });
+    const signSpy = vi.spyOn(btc.Transaction.prototype, 'signIdx');
+    await expect(signer.signSilently(mint(), 'all', NO_CAT)).rejects.toEqual(
+      new SignerError('coin-already-spent')
+    );
+    expect(spentAmong.mock.calls).toEqual([[[COIN]], [[COIN]], [[COIN]]]);
+    expect(signSpy).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBeGreaterThan(0);
+    expect(signer.bookings()).toEqual({
+      sats: await ledger.spentToday(ACCOUNT_0.accountId),
+      unclear: 0,
+    });
+  });
+
   it('signs nothing, the orderbook session included, when the spent coins cannot be read', async () => {
     const { signer, ledger, keyAccess } = await setup({
       spentAmong: () => Promise.reject(new Error('storage is gone')),

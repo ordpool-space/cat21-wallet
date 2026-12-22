@@ -93,6 +93,8 @@ interface Io {
   asks: number;
   /** Runs while the content of the cat's coin is read. */
   whileReadingCat: (() => Promise<unknown>) | null;
+  /** Runs once the agent has signed. */
+  whenSigned: (() => Promise<unknown>) | null;
   /** The code the orderbook refuses a post with (HTTP 400), or null when it takes it. */
   postRefusal: string | null;
   /** A post without a clear answer: the status without a code, or none at all. */
@@ -115,6 +117,7 @@ const io = vi.hoisted(
     posted: [],
     asks: 0,
     whileReadingCat: null,
+    whenSigned: null,
     postRefusal: null,
     postUnclear: null,
     unfiltered: false,
@@ -382,6 +385,12 @@ function startWorker({ ledger = ledgerInMemory(), area = sessionArea() } = {}) {
 }
 type Worker = ReturnType<typeof startWorker>;
 
+/** Runs `io.whenSigned` between the agent's signature and what follows it. */
+async function afterSigning<T>(signed: T): Promise<T> {
+  await io.whenSigned?.();
+  return signed;
+}
+
 function runAgent(action: Action, worker: Worker): Promise<Cat21RpcResult> {
   return agentCall(action, ACTIONS[action], catFor(action), worker);
 }
@@ -400,8 +409,8 @@ async function agentCall(
       isUnlocked: () => keyAccess.isUnlocked(),
       readRoot: () => Promise.resolve(root),
       startCall: () => coins.startCall(),
-      signerFor: (expected: ExpectedAccount, readPolicy, checkedPolicy, coinAddresses, call) =>
-        createBackgroundSigner({
+      signerFor: (expected: ExpectedAccount, readPolicy, checkedPolicy, coinAddresses, call) => {
+        const signer = createBackgroundSigner({
           keyAccess,
           ledger,
           expected: () => expected,
@@ -410,7 +419,13 @@ async function agentCall(
           coinAddresses,
           spentAmong: outpoints => call.spentAmong(outpoints),
           now: () => Date.now(),
-        }),
+        });
+        return {
+          ...signer,
+          signSilently: (...args) => signer.signSilently(...args).then(afterSigning),
+          signBidInputs: (...args) => signer.signBidInputs(...args).then(afterSigning),
+        };
+      },
       spentToday: id => ledger.spentToday(id),
       fetchCat: () => Promise.resolve(cat),
       // As `readCatFunding` in background.ts.
@@ -658,6 +673,7 @@ beforeEach(() => {
   io.posted.length = 0;
   io.asks = 0;
   io.whileReadingCat = null;
+  io.whenSigned = null;
   io.postRefusal = null;
   io.postUnclear = null;
   io.unfiltered = false;
@@ -1459,7 +1475,8 @@ describe('an agent action after a broadcast, while electrs still lists the spent
   describe.each(['popup', 'agent'] as const)('another %s action spends the coin, then', spender => {
     it.each([
       ['between the coin read and the signature', 'read'],
-      ['between the booking and the POST', 'booking'],
+      ['between the booking and the signature', 'booking'],
+      ['between the signature and the POST', 'signature'],
     ] as const)(
       '%s wallet_status reads the account: the agent sends nothing',
       async (_l, moment) => {
@@ -1483,6 +1500,8 @@ describe('an agent action after a broadcast, while electrs still lists the spent
             await spendAndRelease();
             return totals;
           });
+        } else if (moment === 'signature') {
+          io.whenSigned = spendAndRelease;
         } else {
           const { bookIfAllowed } = worker.ledger;
           vi.spyOn(worker.ledger, 'bookIfAllowed').mockImplementation(async (...booking) => {
@@ -1495,7 +1514,16 @@ describe('an agent action after a broadcast, while electrs still lists the spent
         expect(isDone).toBe(true);
         expect(broadcast.map(spentBy)).toEqual([[PAYMENT_OUTPOINT]]);
         expect(result.ok ? '' : result.value.detail).toContain(
-          `coin-already-spent: This coin was already used in an earlier transaction of this wallet, so nothing was ${moment === 'read' ? 'signed' : 'sent'}.`
+          `coin-already-spent: This coin was already used in an earlier transaction of this wallet, so nothing was ${moment === 'signature' ? 'sent' : 'signed'}.`
+        );
+        // What was booked before the refusal stays booked, and the agent reads so.
+        expect(result.ok ? null : result.value.dailyLimit).toEqual(
+          moment === 'read'
+            ? undefined
+            : {
+                bookedSats: expect.any(Number),
+                message: expect.stringMatching(/^This attempt still counts towards today's limit/u),
+              }
         );
       }
     );
@@ -1504,12 +1532,7 @@ describe('an agent action after a broadcast, while electrs still lists the spent
   it('a coin spent after the agent signed its bid: the bid is not posted', async () => {
     const worker = startWorker();
     fakeEsplora([PAYMENT_COIN]);
-    const { bookIfAllowed } = worker.ledger;
-    vi.spyOn(worker.ledger, 'bookIfAllowed').mockImplementation(async (...booking) => {
-      const booked = await bookIfAllowed(...booking);
-      await noteSent(worker.coins, PAYMENT_OUTPOINT);
-      return booked;
-    });
+    io.whenSigned = async () => void (await noteSent(worker.coins, PAYMENT_OUTPOINT));
     const result = await runAgent('place_bid', worker);
     expect(io.posted).toEqual([]);
     expect(result).toMatchObject({

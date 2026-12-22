@@ -25,7 +25,8 @@
  *      a coin whose address is not known does not match.
  *      Before all of that no input may be a coin a broadcast of this wallet
  *      spent or may have (`coin-already-spent`, `coin-maybe-spent`), checked
- *      again right before step 6; when those coins cannot be read nothing is
+ *      again right before step 6 and, as step 6 may wait, right before the
+ *      signature, where the booking stays; when those coins cannot be read nothing is
  *      signed (`spent-coins-unreadable`);
  *   4. the inputs to sign, always an explicit list: `'all'` (a PSBT the
  *      wallet built: mint, transfer) becomes every index, and then every
@@ -557,6 +558,8 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
       // A last read after the booking, which may have waited in the ledger's
       // queue: a policy changed meanwhile signs nothing (the booking stays).
       await activePolicy(p.expected.accountId);
+      // The same for a coin the popup broadcast meanwhile.
+      await checkNoSpentCoin(readPsbt(psbt));
       return keys.signInputs(psbt, p.indexes);
     });
   }
