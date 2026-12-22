@@ -3523,6 +3523,13 @@ describe('a site request reaches the signer only through the signing gate', () =
     ]);
   });
 
+  it('the service worker answers closed requests from its start, before its boot code', () => {
+    const src = liveCode(read(join(EXTENSION_ROOT, 'src/background/background.ts')));
+    const start = src.search(/^answerClosedRequests\(\);$/mu);
+    expect(start).toBeGreaterThan(-1);
+    expect(src.indexOf('installCat21NmhAgent(')).toBeGreaterThan(start);
+  });
+
   it('the gate stands before the signature on every way in', () => {
     function expectOrder(file: string, gate: string, signature: string) {
       const src = liveCode(read(join(APP, file)));

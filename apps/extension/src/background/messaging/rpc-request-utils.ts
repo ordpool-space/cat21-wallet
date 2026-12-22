@@ -13,7 +13,7 @@ import { isUndefined } from '@leather.io/utils';
 import { logger } from '@shared/logger';
 import { InternalMethods } from '@shared/message-types';
 import { sendMessage } from '@shared/messages';
-import { readAnswerOnClose } from '@shared/messaging/answer-on-window-close';
+import { keepRejectionOnClose } from '@shared/messaging/answer-on-window-close';
 import {
   type OriginatingFrame,
   sendMessageToOriginatingFrame,
@@ -125,8 +125,9 @@ export function sendErrorResponseOnUserPopupClose({
   message,
   request,
 }: SendErrorResponseOnUserPopupCloseArgs) {
-  /* HACK -- Cat21: only a window whose page kept no answer of its own was closed as a
-   * rejection; `answerClosedRequests` gives the site a kept one. Upstream:
+  /* HACK -- Cat21: kept in the session storage, where `answerClosedRequests` finds it also
+   * after a restart of the service worker, and only while the page kept no answer of its
+   * own. A listener stands in when it cannot be stored. Upstream:
   listenForPopupClose({
     documentId,
     tabId,
@@ -140,15 +141,20 @@ export function sendErrorResponseOnUserPopupClose({
       message: message ?? RpcErrorMessage.UserRejectedOperation,
     },
   });
-  async function rejectUnlessAnswered() {
-    if (!tabId || (await readAnswerOnClose(id))) return;
-    await sendMessageToOriginatingFrame({ documentId, tabId }, response);
-  }
-  chrome.windows.onRemoved.addListener(windowId => {
-    if (windowId !== id) return;
-    rejectUnlessAnswered().catch(error =>
-      logger.error('A closed request could not be answered', error)
-    );
+  if (!tabId) return;
+  keepRejectionOnClose(id, {
+    frame: { documentId, tabId },
+    response,
+    ifUnreadable: createRpcErrorResponse(request.method, {
+      id: request.id,
+      error: {
+        code: RpcErrorCode.INTERNAL_ERROR,
+        message: RpcErrorMessage.SendingOutcomeUnknown,
+      },
+    }),
+  }).catch(error => {
+    logger.error('The rejection of a closed request was not stored', error);
+    listenForPopupClose({ documentId, tabId, id, response });
   });
 }
 

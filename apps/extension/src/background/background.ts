@@ -120,7 +120,7 @@ chrome.runtime.onConnect.addListener(port => {
   });
 });
 
-// HACK -- Cat21: the answer the page of a request kept for the case that its window closes.
+// HACK -- Cat21: what was kept for the site of a request in case its window closes.
 answerClosedRequests();
 
 //

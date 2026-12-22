@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { RpcErrorCode, type RpcRequest, type getAddresses } from '@leather.io/rpc';
 
+import { answerClosedRequests } from '../answer-closed-request';
 import { getAddressesHandler } from './get-addresses';
 
 const mocks = vi.hoisted(() => ({
@@ -82,11 +83,13 @@ function buildPort(): chrome.runtime.Port {
 
 describe('getAddressesHandler', () => {
   beforeEach(() => {
+    const { storage, windows } = requestWindow().chrome;
     vi.stubGlobal('chrome', {
       tabs: { sendMessage: mocks.sendMessage },
-      windows: { onRemoved: { addListener: mocks.addWindowRemovedListener } },
-      storage: requestWindow().chrome.storage,
+      windows: { ...windows, onRemoved: { addListener: mocks.addWindowRemovedListener } },
+      storage,
     });
+    answerClosedRequests();
     mocks.popup.mockResolvedValue({ id: popupWindowId });
   });
 

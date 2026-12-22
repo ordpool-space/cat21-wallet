@@ -44,7 +44,7 @@ interface PsbtSignerProps {
   name?: string;
   origin: string;
   /* HACK -- Cat21: told whether the dialog refuses the request. Upstream: onCancel(): void; */
-  onCancel(dialog: { isRefused: boolean }): void;
+  onCancel(dialog: { isRefused: boolean }): unknown;
   /** HACK -- Cat21: told when the dialog starts or stops refusing the request. */
   onRefusalShown?(isRefused: boolean): void;
   /* HACK -- Cat21: settles when the request is answered, so Confirm is busy until then. Upstream:
@@ -184,7 +184,13 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
 
   return (
     <PsbtSignerProvider value={psbtSignerContext}>
-      <PopupHeader showSwitchAccount balance="all" />
+      {/* HACK -- Cat21: the account stays the one that signs. Upstream:
+      <PopupHeader showSwitchAccount balance="all" /> */}
+      <PopupHeader
+        showSwitchAccount
+        balance="all"
+        isSwitchAccountOff={signing.isRunning || isBroadcasting}
+      />
       {banner}
       <Card
         dataTestId={PsbtSelectors.PsbtSignerCard}

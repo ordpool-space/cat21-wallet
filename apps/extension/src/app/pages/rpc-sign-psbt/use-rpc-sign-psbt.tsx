@@ -5,12 +5,14 @@ import { bytesToHex } from '@stacks/common';
 
 import { finalizeWshDescriptorPsbt } from '@leather.io/bitcoin';
 import type { Money } from '@leather.io/models';
+/* HACK -- Cat21: the error answers come from `requestAnswers`. Upstream:
 import { RpcErrorCode, createRpcErrorResponse, createRpcSuccessResponse } from '@leather.io/rpc';
+*/
+import { createRpcSuccessResponse } from '@leather.io/rpc';
 import { createMoney, isError, sumMoney } from '@leather.io/utils';
 
-/* HACK -- Cat21: answers only the requesting document (documentId; 2fd3af365: frameId). Upstream
- * a6460b4d answers with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
-import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
+/* HACK -- Cat21: `requestAnswers` answers only the requesting document. Upstream a6460b4d answers
+ * with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
 import { RouteUrls } from '@shared/route-urls';
 import { closeWindow } from '@shared/utils';
 import { analytics } from '@shared/utils/analytics';
@@ -109,7 +111,7 @@ export function useRpcSignPsbt() {
           })
         );
         */
-        answers.answer(successOf(txid));
+        await answers.answer(successOf(txid));
 
         await refetchUtxos();
 
@@ -150,7 +152,7 @@ export function useRpcSignPsbt() {
           })
         );
         */
-        answers.sendingFailed(tx, e, { hex: psbt });
+        void answers.sendingFailed(tx, e, { hex: psbt });
         void navigate(RouteUrls.RequestError, {
           state: { message: isError(e) ? e.message : '', title: 'Failed to broadcast' },
         });
@@ -181,15 +183,23 @@ export function useRpcSignPsbt() {
       // signatures + relayed preimages) and broadcast; if it can't be fully
       // satisfied we fall back to returning the partially-signed PSBT for the
       // coordinator to complete.
+      // HACK -- Cat21: after signing, `answers` has told the site, or keeps for it,
+      // that nothing was sent.
+      let isSigned = false;
       if (descriptor) {
         try {
+          // HACK -- Cat21: a window closed from here on was closed after the approval.
+          await answers.approve();
           const signedTx = await signDescriptorPsbt(psbtHex, descriptor, {
             coins: approvedCoins,
             isOpen,
           });
+          isSigned = true;
           const signedPsbtHex = bytesToHex(signedTx.toPSBT());
 
           if (broadcast) {
+            // HACK -- Cat21: a window closed from here on was closed after signing.
+            await answers.signedNotSent();
             const rawTx = finalizeWshDescriptorPsbt({
               signedPsbt: signedTx.toPSBT(),
               preimagePsbt: hexToBytes(psbtHex),
@@ -201,8 +211,6 @@ export function useRpcSignPsbt() {
                 ? sumMoney(destinations.map(destination => destination.value))
                 : createMoney(0, 'BTC');
 
-              // HACK -- Cat21: a window closed from here on was closed after signing.
-              await answers.signedNotSent();
               await broadcastSignedPsbtTx({
                 addressNativeSegwitTotal: amountSentFromPolicy,
                 addressTaprootTotal: createMoney(0, 'BTC'),
@@ -214,12 +222,17 @@ export function useRpcSignPsbt() {
             }
           }
 
+          /* HACK -- Cat21: also recorded as answered. Upstream:
           void sendMessageToOriginatingFrame(
             { documentId, tabId },
             createRpcSuccessResponse('signPsbt', {
               id: requestId,
               result: { hex: signedPsbtHex },
             })
+          );
+          */
+          await answers.answer(
+            createRpcSuccessResponse('signPsbt', { id: requestId, result: { hex: signedPsbtHex } })
           );
           closeWindow();
           return;
@@ -238,7 +251,7 @@ export function useRpcSignPsbt() {
             })
           );
           */
-          answers.refuse();
+          if (!isSigned) void answers.refuse();
           return navigate(RouteUrls.RequestError, {
             state: { message: isError(e) ? e.message : '', title: 'Failed to sign' },
           });
@@ -248,6 +261,8 @@ export function useRpcSignPsbt() {
       const tx = getPsbtAsTransaction(psbtHex);
 
       try {
+        // HACK -- Cat21: a window closed from here on was closed after the approval.
+        await answers.approve();
         // HACK -- Cat21: an input to sign may use defaultAllowedSighashTypes and the
         // request's allowedSighash. The dialog refuses a request with any other type
         // before Confirm (`planPsbtSigning`), and the signer works from the same plan.
@@ -260,11 +275,20 @@ export function useRpcSignPsbt() {
           request: signingRequestOf(signAtIndex),
         });
 
+        isSigned = true;
         const psbt = signedTx.toPSBT();
 
         if (!broadcast) {
+          /* HACK -- Cat21: also recorded as answered. Upstream:
           void sendMessageToOriginatingFrame(
             { documentId, tabId },
+            createRpcSuccessResponse('signPsbt', {
+              id: requestId,
+              result: { hex: bytesToHex(psbt) },
+            })
+          );
+          */
+          await answers.answer(
             createRpcSuccessResponse('signPsbt', {
               id: requestId,
               result: { hex: bytesToHex(psbt) },
@@ -306,7 +330,7 @@ export function useRpcSignPsbt() {
         // HACK -- Cat21: the closed request has its answer already.
         if (e instanceof RequestClosedError) return;
         // HACK -- Cat21: the site hears of a refusal at once.
-        answers.refuse();
+        if (!isSigned) void answers.refuse();
         return navigate(RouteUrls.RequestError, {
           state: { message: isError(e) ? e.message : '', title: 'Failed to sign' },
         });
@@ -316,15 +340,16 @@ export function useRpcSignPsbt() {
     onRefusalShown: answers.showRefusal,
     // HACK -- Cat21: also takes whether the dialog refuses the request. Upstream:
     // onCancel() {
-    onCancel({ isRefused }: { isRefused: boolean } = { isRefused: false }) {
+    async onCancel({ isRefused }: { isRefused: boolean } = { isRefused: false }) {
       // HACK -- Cat21: nothing is signed any more.
       close();
       // HACK -- Cat21: a refusal is the wallet's answer, not the person's.
       if (isRefused) {
-        answers.refuse();
+        await answers.refuse();
         closeWindow();
         return;
       }
+      /* HACK -- Cat21: also recorded as answered. Upstream:
       void sendMessageToOriginatingFrame(
         { documentId, tabId },
         createRpcErrorResponse('signPsbt', {
@@ -335,6 +360,8 @@ export function useRpcSignPsbt() {
           },
         })
       );
+      */
+      await answers.reject('User rejected signing PSBT request');
       closeWindow();
     },
   };

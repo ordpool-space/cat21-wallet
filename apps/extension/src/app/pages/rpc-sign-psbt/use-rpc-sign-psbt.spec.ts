@@ -204,10 +204,13 @@ const transferTotals = {
 };
 
 describe(useRpcSignPsbt.name, () => {
+  let browser: ReturnType<typeof requestWindow>;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    browser = requestWindow();
     vi.stubGlobal('chrome', {
-      ...requestWindow().chrome,
+      ...browser.chrome,
       tabs: { sendMessage: mocks.sendMessage },
     });
     mocks.useDescriptorPsbtDetails.mockReturnValue(null);
@@ -268,6 +271,75 @@ describe(useRpcSignPsbt.name, () => {
       expect.objectContaining({ state: expect.objectContaining({ txId: 'txid-123' }) })
     );
     expect(mocks.closeWindow).not.toHaveBeenCalled();
+  });
+
+  test('keeps for a closed window that an approved descriptor psbt is not signed yet', async () => {
+    const psbtHex = bytesToHex(buildPolicyTx(singleSigDescriptor, []).toPSBT());
+    setRpcSignPsbtParams({ broadcast: false, descriptor: singleSigDescriptor, psbtHex });
+    const storedAtSigning: unknown[] = [];
+    mocks.signDescriptorPsbt.mockImplementation(() => {
+      storedAtSigning.push(...browser.stored());
+      return Promise.resolve(buildPolicyTx(singleSigDescriptor, [1]));
+    });
+
+    await useRpcSignPsbt().onSignPsbt({ inputs: [] });
+
+    expect(storedAtSigning).toEqual([
+      expect.objectContaining({
+        answer: {
+          kind: 'answer',
+          response: createRpcErrorResponse('signPsbt', {
+            id: requestId,
+            error: { code: 4002, message: RpcErrorMessage.ClosedBeforeSigning },
+          }),
+        },
+      }),
+    ]);
+  });
+
+  test('keeps for a closed window that a signed descriptor psbt was not sent', async () => {
+    const psbtHex = bytesToHex(buildPolicyTx(singleSigDescriptor, []).toPSBT());
+    setRpcSignPsbtParams({ broadcast: true, descriptor: singleSigDescriptor, psbtHex });
+    mocks.signDescriptorPsbt.mockResolvedValue(buildPolicyTx(singleSigDescriptor, [1]));
+    mocks.broadcastTx.mockResolvedValue(undefined);
+
+    await useRpcSignPsbt().onSignPsbt({ inputs: [] });
+
+    expect(mocks.broadcastTx).toHaveBeenCalledTimes(1);
+    expect(browser.stored()).toEqual([
+      expect.objectContaining({
+        answer: {
+          kind: 'answer',
+          response: createRpcErrorResponse('signPsbt', {
+            id: requestId,
+            error: { code: 4002, message: RpcErrorMessage.ClosedBeforeSending },
+          }),
+        },
+      }),
+    ]);
+  });
+
+  test('sends no signed descriptor psbt when that cannot be recorded', async () => {
+    const psbtHex = bytesToHex(buildPolicyTx(singleSigDescriptor, []).toPSBT());
+    setRpcSignPsbtParams({ broadcast: true, descriptor: singleSigDescriptor, psbtHex });
+    mocks.signDescriptorPsbt.mockImplementation(() => {
+      browser.failWrites(1);
+      return Promise.resolve(buildPolicyTx(singleSigDescriptor, [1]));
+    });
+
+    await useRpcSignPsbt().onSignPsbt({ inputs: [] });
+
+    expect(mocks.broadcastTx).not.toHaveBeenCalled();
+    expect(mocks.sendMessage.mock.calls).toEqual([
+      [
+        tabId,
+        createRpcErrorResponse('signPsbt', {
+          id: requestId,
+          error: { code: 4002, message: RpcErrorMessage.NotSent },
+        }),
+        { documentId },
+      ],
+    ]);
   });
 
   test('falls back to returning the partially signed psbt when the policy cannot be satisfied', async () => {
@@ -430,11 +502,11 @@ describe(useRpcSignPsbt.name, () => {
     expect(mocks.navigate).not.toHaveBeenCalled();
   });
 
-  test('rejects the request when the user cancels', () => {
+  test('rejects the request when the user cancels', async () => {
     const psbtHex = bytesToHex(buildTransferTx({ signed: false }).toPSBT());
     setRpcSignPsbtParams({ broadcast: false, psbtHex });
 
-    useRpcSignPsbt().onCancel();
+    await useRpcSignPsbt().onCancel();
 
     expect(mocks.sendMessage).toHaveBeenCalledWith(
       tabId,

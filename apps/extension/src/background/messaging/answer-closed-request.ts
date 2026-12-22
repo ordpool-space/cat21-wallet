@@ -5,6 +5,7 @@ import { delay } from '@leather.io/utils';
 import { logger } from '@shared/logger';
 import {
   type AnswerOnClose,
+  closedWindowsWithAnswer,
   forgetAnswerOnClose,
   readAnswerOnClose,
 } from '@shared/messaging/answer-on-window-close';
@@ -44,20 +45,36 @@ async function responseFor(answer: Exclude<AnswerOnClose, { kind: 'answered' }>)
   return answer.unknown;
 }
 
-/** Gives the site the answer the page of a closed request window kept for it, if it kept one. */
+/**
+ * Gives the site of a closed window the answer kept for it. The note goes once
+ * the answer is on its way, so a service worker that stops before that answers
+ * after its next start.
+ */
 async function answerClosedRequest(windowId: number) {
   const kept = await readAnswerOnClose(windowId);
-  if (!kept) return;
-  await forgetAnswerOnClose(windowId);
-  if (kept.answer.kind === 'answered') return;
-  await sendMessageToOriginatingFrame(kept.frame, await responseFor(kept.answer));
+  if (!kept || kept.answer.kind === 'answered') return forgetAnswerOnClose(windowId);
+  const response = await responseFor(kept.answer);
+  await Promise.all([
+    sendMessageToOriginatingFrame(kept.frame, response),
+    forgetAnswerOnClose(windowId),
+  ]);
 }
 
-/** Registered as the service worker starts, so that a window closed after a restart is heard too. */
+/**
+ * Registered as the service worker starts, so that a window closed after a
+ * restart is heard too. Answers also what a stopped worker left behind.
+ */
 export function answerClosedRequests() {
-  chrome.windows.onRemoved.addListener(windowId => {
-    answerClosedRequest(windowId).catch(error =>
-      logger.error('A closed request could not be answered', error)
-    );
-  });
+  const answering = new Set<number>();
+  function answerOnce(windowId: number) {
+    if (answering.has(windowId)) return;
+    answering.add(windowId);
+    answerClosedRequest(windowId)
+      .catch(error => logger.error('A closed request could not be answered', error))
+      .finally(() => answering.delete(windowId));
+  }
+  chrome.windows.onRemoved.addListener(answerOnce);
+  closedWindowsWithAnswer()
+    .then(windowIds => windowIds.forEach(answerOnce))
+    .catch(error => logger.error('The kept answers could not be read', error));
 }

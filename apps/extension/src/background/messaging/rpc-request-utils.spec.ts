@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { RpcErrorCode, type RpcRequests } from '@leather.io/rpc';
 
+import { answerClosedRequests } from './answer-closed-request';
 import {
   createConnectingAppMetadataSearchParams,
   createConnectingAppSearchParamsWithLastKnownAccount,
@@ -96,11 +97,17 @@ function closePopupWindow(windowId: number) {
 }
 
 describe('rpc-request-utils: answers reach only the requesting frame', () => {
+  let browser: ReturnType<typeof requestWindow>;
+
   beforeEach(() => {
+    browser = requestWindow(popupWindowId);
     vi.stubGlobal('chrome', {
       tabs: { sendMessage: mocks.sendMessage },
-      windows: { onRemoved: { addListener: mocks.addWindowRemovedListener } },
-      storage: requestWindow().chrome.storage,
+      windows: {
+        ...browser.chrome.windows,
+        onRemoved: { addListener: mocks.addWindowRemovedListener },
+      },
+      storage: browser.chrome.storage,
     });
   });
 
@@ -129,6 +136,7 @@ describe('rpc-request-utils: answers reach only the requesting frame', () => {
   });
 
   test('closing the popup sends the rejection to the requesting frame only', async () => {
+    answerClosedRequests();
     sendErrorResponseOnUserPopupClose({ documentId, tabId, id: popupWindowId, request });
 
     closePopupWindow(popupWindowId);
@@ -138,6 +146,22 @@ describe('rpc-request-utils: answers reach only the requesting frame', () => {
       tabId,
       expect.objectContaining({
         id: request.id,
+        error: expect.objectContaining({ code: RpcErrorCode.USER_REJECTION }),
+      }),
+      { documentId }
+    );
+  });
+
+  test('closing the popup sends the rejection when the session storage takes none', async () => {
+    browser.failWrites(1);
+    sendErrorResponseOnUserPopupClose({ documentId, tabId, id: popupWindowId, request });
+    await vi.waitFor(() => expect(mocks.addWindowRemovedListener).toHaveBeenCalledTimes(1));
+
+    closePopupWindow(popupWindowId);
+
+    expect(mocks.sendMessage).toHaveBeenCalledWith(
+      tabId,
+      expect.objectContaining({
         error: expect.objectContaining({ code: RpcErrorCode.USER_REJECTION }),
       }),
       { documentId }

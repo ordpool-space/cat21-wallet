@@ -14,6 +14,9 @@ export const RpcErrorMessage = {
   /* HACK -- Cat21: the wallet's own answers to signPsbt and sendTransfer. None says which
    * coin, asset or address was the reason; the person reads that in the window. */
   RefusedByWallet: 'The wallet did not sign this request.',
+  ClosedBeforeSigning:
+    'The wallet window was closed before the transaction was signed. Nothing was signed.',
+  NotSent: 'The transaction was not sent.',
   ClosedBeforeSending:
     'The wallet window was closed before the transaction was sent. The transaction was not sent.',
   ClosedWhileSending:

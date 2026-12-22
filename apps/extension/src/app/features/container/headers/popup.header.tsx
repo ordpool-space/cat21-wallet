@@ -12,9 +12,15 @@ import { TotalBalance } from '@app/features/total-balance/total-balance';
 interface PopupHeaderProps {
   showSwitchAccount?: boolean;
   balance?: 'all' | 'stx';
+  /* HACK -- Cat21: names the account, and does not switch it. */
+  isSwitchAccountOff?: boolean;
 }
 
-export function PopupHeader({ showSwitchAccount, balance }: PopupHeaderProps) {
+export function PopupHeader({
+  showSwitchAccount,
+  balance,
+  isSwitchAccountOff = false,
+}: PopupHeaderProps) {
   const { isShowingSwitchAccount, setIsShowingSwitchAccount } = useSwitchAccountSheet();
 
   return (
@@ -27,8 +33,15 @@ export function PopupHeader({ showSwitchAccount, balance }: PopupHeaderProps) {
               <Flag
                 align="middle"
                 img={<CurrentAccountAvatar />}
-                onClick={() => setIsShowingSwitchAccount(!isShowingSwitchAccount)}
-                cursor="pointer"
+                // HACK -- Cat21: upstream:
+                // onClick={() => setIsShowingSwitchAccount(!isShowingSwitchAccount)}
+                // cursor="pointer"
+                onClick={
+                  isSwitchAccountOff
+                    ? undefined
+                    : () => setIsShowingSwitchAccount(!isShowingSwitchAccount)
+                }
+                cursor={isSwitchAccountOff ? 'default' : 'pointer'}
                 width="100%"
               >
                 <CurrentAccountName />

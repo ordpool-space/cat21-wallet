@@ -7,8 +7,8 @@ import { RpcErrorCode, createRpcErrorResponse } from '@leather.io/rpc';
 import { logger } from '@shared/logger';
 import {
   type AnswerOnClose,
-  clearAnswerOnClose,
-  setAnswerOnClose,
+  keepAnswerOnClose,
+  withdrawRefusalOnClose,
 } from '@shared/messaging/answer-on-window-close';
 import {
   type OriginatingFrame,
@@ -16,7 +16,7 @@ import {
 } from '@shared/messaging/send-message-to-originating-frame';
 import { RpcErrorMessage } from '@shared/rpc/methods/validation.utils';
 
-/** JSON-RPC client code of a transaction that was not sent. */
+/** JSON-RPC client code of a request that ended without a transaction being sent. */
 const notSentCode = 4002;
 
 interface SiteRequest {
@@ -45,41 +45,68 @@ export function requestAnswers({ method, requestId, frame }: SiteRequest) {
   }
   const refusal = error(RpcErrorCode.INVALID_REQUEST, RpcErrorMessage.RefusedByWallet);
 
-  /** Gives the site its one answer: closing the window afterwards adds none. */
-  function answer(response: unknown) {
+  /**
+   * Gives the site its one answer. Closing the window afterwards adds none, so
+   * the window closes only after this has settled.
+   */
+  async function answer(response: unknown) {
     void sendMessageToOriginatingFrame(frame, response);
-    setAnswerOnClose(frame, { kind: 'answered' }).catch(e =>
-      logger.error('The answer of the request was not recorded', e)
-    );
+    try {
+      await keepAnswerOnClose('answered', frame, { kind: 'answered' });
+    } catch (e) {
+      logger.error('The answer of the request was not recorded', e);
+    }
   }
-  function keepForClose(kept: AnswerOnClose) {
-    return setAnswerOnClose(frame, kept);
+  function errorOnClose(code: number, message: string): AnswerOnClose {
+    return { kind: 'answer', response: error(code, message) };
   }
 
   return {
     answer,
     /** The wallet does not sign the request. */
     refuse() {
-      answer(refusal);
+      return answer(refusal);
+    },
+    /** The person rejects the request. */
+    reject(message: string) {
+      return answer(error(RpcErrorCode.USER_REJECTION, message));
     },
     /** The dialog shows a refusal that reading again may lift, or shows none any more. */
     showRefusal(isRefused: boolean) {
       const kept = isRefused
-        ? keepForClose({ kind: 'answer', response: refusal })
-        : clearAnswerOnClose();
+        ? keepAnswerOnClose('refused', frame, { kind: 'answer', response: refusal })
+        : withdrawRefusalOnClose();
       kept.catch(e => logger.error('The refusal of the request was not recorded', e));
     },
-    /** The signature exists, and nothing was sent yet. */
-    signedNotSent() {
-      return keepForClose({
-        kind: 'answer',
-        response: error(notSentCode, RpcErrorMessage.ClosedBeforeSending),
-      });
+    /** The person approved the request, and nothing is signed yet. */
+    approve() {
+      return keepAnswerOnClose(
+        'approved',
+        frame,
+        errorOnClose(notSentCode, RpcErrorMessage.ClosedBeforeSigning)
+      );
+    },
+    /**
+     * The signature exists, and nothing was sent yet. When that cannot be
+     * recorded the site hears at once that nothing was sent, and this rejects,
+     * so nothing is.
+     */
+    async signedNotSent() {
+      try {
+        await keepAnswerOnClose(
+          'signed',
+          frame,
+          errorOnClose(notSentCode, RpcErrorMessage.ClosedBeforeSending)
+        );
+      } catch (e) {
+        await answer(error(notSentCode, RpcErrorMessage.NotSent));
+        throw e;
+      }
     },
     /** The transaction leaves next; `successOf` is the site's result once the network has it. */
     sending(rawTx: string, bitcoinUrl: string, successOf: (txid: string) => unknown) {
       const txid = txidOf(rawTx);
-      return keepForClose({
+      return keepAnswerOnClose('sending', frame, {
         kind: 'look-up',
         bitcoinUrl,
         txid,
@@ -94,7 +121,7 @@ export function requestAnswers({ method, requestId, frame }: SiteRequest) {
         const { SendingOutcomeUnknown } = RpcErrorMessage;
         return answer(error(RpcErrorCode.INTERNAL_ERROR, SendingOutcomeUnknown, { txid }));
       }
-      answer(error(notSentCode, 'Failed to broadcast transaction', data));
+      return answer(error(notSentCode, 'Failed to broadcast transaction', data));
     },
   };
 }

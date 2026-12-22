@@ -82,6 +82,8 @@ export function useRpcSendTransferActions() {
         const resp = generateTx({ amount, recipients }, feeRate, utxos);
         if (!resp) return logger.error('Attempted to generate raw tx, but no tx exists');
 
+        // HACK -- Cat21: a window closed from here on was closed after the approval.
+        await answers.approve();
         // HACK -- Cat21: a signature needs every coin on the network the request names.
         await assertPickedCoinsOnNetwork(resp.psbt);
         if (!isOpen()) throw new RequestClosedError();
@@ -115,7 +117,7 @@ export function useRpcSendTransferActions() {
               })
             );
             */
-            answers.answer(successOf(txid));
+            await answers.answer(successOf(txid));
 
             setIsSubmitted(true);
             await delay(500);
@@ -124,16 +126,16 @@ export function useRpcSendTransferActions() {
           // HACK -- Cat21: the site hears whether it was sent. Upstream:
           // onError,
           onError(e) {
-            answers.sendingFailed(tx.hex, e);
+            void answers.sendingFailed(tx.hex, e);
             onError(e);
           },
         });
       } catch (error) {
         // HACK -- Cat21: the closed request has its answer already.
         if (error instanceof RequestClosedError) return;
-        // HACK -- Cat21: the site hears of a refusal at once; after signing, the kept
-        // answer says that nothing was sent.
-        if (!isSigned) answers.refuse();
+        // HACK -- Cat21: the site hears of a refusal at once; after signing, `answers`
+        // has told it, or keeps for it, that nothing was sent.
+        if (!isSigned) void answers.refuse();
         onError(error);
       } finally {
         setIsBroadcasting(false);

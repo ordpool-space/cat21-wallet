@@ -74,6 +74,9 @@ function ledgerKeychains() {
   };
 }
 
+/** Dispatched to the store below, it makes the second account the current one. */
+export const switchToSecondAccount = { type: 'test/switch-to-second-account' };
+
 export function walletStore({ type = 'software', networkId = 'mainnet' }: WalletStateArgs = {}) {
   const state = {
     active: { account: { fingerprint, accountIndex: 0 } },
@@ -87,7 +90,11 @@ export function walletStore({ type = 'software', networkId = 'mainnet' }: Wallet
       entities: { [fingerprint]: { fingerprint, type, name: 'Test', createdOn: null } },
     },
   };
-  return configureStore({ reducer: () => state });
+  const second = { ...state, active: { account: { fingerprint, accountIndex: 1 } } };
+  return configureStore({
+    reducer: (current: typeof state = state, { type: action }: { type: string }) =>
+      action === switchToSecondAccount.type ? second : current,
+  });
 }
 
 interface WalletWrapperArgs extends WalletStateArgs {

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@tests/unit/jsdom-bytes';
 
+import { useDispatch } from 'react-redux';
 import { Route, Routes } from 'react-router';
 
 import { bytesToHex } from '@noble/hashes/utils';
@@ -14,6 +15,7 @@ import {
   foreignKey,
   psbtOf,
   segwitPayment,
+  switchToSecondAccount,
   walletWrapper,
 } from '@tests/unit/psbt-signing-wallet';
 import { requestWindow } from '@tests/unit/request-window';
@@ -46,7 +48,11 @@ vi.mock('@background/popup', () => ({ popup: () => undefined }));
 vi.mock('@app/features/plain-send-coins/classify-coin', () => ({
   classifyOutpointAt: () => Promise.resolve(cleanScan),
 }));
-vi.mock('@app/features/container/headers/popup.header', () => ({ PopupHeader: () => null }));
+vi.mock('@app/features/container/headers/popup.header', () => ({
+  PopupHeader: ({ isSwitchAccountOff }: { isSwitchAccountOff?: boolean }) => (
+    <output data-testid="switch-account">{isSwitchAccountOff ? 'off' : 'on'}</output>
+  ),
+}));
 vi.mock('@app/query/common/compliance-checker/compliance-checker.query', () => ({
   useBreakOnNonCompliantEntity: () => undefined,
 }));
@@ -121,27 +127,32 @@ type Method = 'signPsbt' | 'sendTransfer';
 const network: Record<string, EsploraAnswer> = {};
 let browser: ReturnType<typeof requestWindow>;
 
+/** Switches the wallet to its second account, as another window can. */
+function SwitchAccount() {
+  const dispatch = useDispatch();
+  return <button onClick={() => dispatch(switchToSecondAccount)}>Second account</button>;
+}
+
 function SendTransfer() {
   return useRpcSendTransferActions().approverActions;
 }
 
-/** Opens the request; `heardBy` says which of the background's listeners still live. */
+/** The background opens the request, and its page shows it. */
 function openRequest(
   method: Method,
   {
     isComplete = true,
-    heardBy = 'both',
-  }: { isComplete?: boolean; heardBy?: 'both' | 'restarted' } = {}
+    broadcast = true,
+    type = 'software',
+  }: { isComplete?: boolean; broadcast?: boolean; type?: 'software' | 'ledger' } = {}
 ) {
-  if (heardBy === 'both') {
-    sendErrorResponseOnUserPopupClose({
-      documentId,
-      tabId,
-      id: browser.windowId,
-      request: { jsonrpc: '2.0', id: requestId, method: 'getInfo' },
-    });
-  }
   answerClosedRequests();
+  sendErrorResponseOnUserPopupClose({
+    documentId,
+    tabId,
+    id: browser.windowId,
+    request: { jsonrpc: '2.0', id: requestId, method: 'getInfo' },
+  });
   const inputs = [{ txid, index: 0, witnessUtxo: { script: own.script, amount: BigInt(value) } }];
   const psbt = psbtOf(isComplete ? inputs : [...inputs, foreignInput]);
   mocks.params = new URLSearchParams({
@@ -150,11 +161,12 @@ function openRequest(
     documentId,
     requestId,
     hex: bytesToHex(psbt.toPSBT()),
-    broadcast: 'true',
+    broadcast: String(broadcast),
   });
-  const Wrapper = walletWrapper();
+  const Wrapper = walletWrapper({ type });
   render(
     <Wrapper>
+      <SwitchAccount />
       <RadixTooltip.Provider>
         <Routes>
           <Route path="/" element={method === 'signPsbt' ? <RpcSignPsbt /> : <SendTransfer />} />
@@ -165,9 +177,13 @@ function openRequest(
   );
 }
 async function approve(method: Method) {
+  await readable(method);
+  fireEvent.click(screen.getByText(method === 'signPsbt' ? 'Confirm' : 'Approve'));
+}
+/** Waits until the dialog has read the coin; a sendTransfer reads it after the approval only. */
+async function readable(method: Method) {
   const button = await screen.findByText(method === 'signPsbt' ? 'Confirm' : 'Approve');
   await waitFor(() => expect(button.closest('button')).toHaveProperty('disabled', false));
-  fireEvent.click(button);
 }
 function settle() {
   return act(() => new Promise(resolve => setTimeout(resolve)));
@@ -177,6 +193,10 @@ async function closeWindow() {
   await settle();
   browser.close();
   await settle();
+}
+/** Nothing is kept of a request whose window is gone. */
+function expectNothingStored() {
+  expect(browser.stored()).toEqual([]);
 }
 /** The posted transaction's txid. */
 async function postedTxid() {
@@ -188,6 +208,10 @@ function answered(error: { code: number; message: string; data?: object }) {
 }
 const rejected = answered({ code: 4001, message: 'User rejected request' });
 const refused = answered({ code: -32600, message: 'The wallet did not sign this request.' });
+const notSigned = answered({
+  code: 4002,
+  message: 'The wallet window was closed before the transaction was signed. Nothing was signed.',
+});
 const notSent = answered({
   code: 4002,
   message:
@@ -214,6 +238,7 @@ beforeEach(() => {
   mocks.holdsTaproot.mockResolvedValue(false);
 });
 afterEach(() => {
+  if (browser.isClosed()) expectNothingStored();
   vi.useRealTimers();
   vi.restoreAllMocks();
   cleanup();
@@ -284,6 +309,111 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])('the window of a %s request'
     ]);
   });
 
+  it('is closed after the account was switched while sending: its txid', async () => {
+    mocks.post.mockReturnValue(new Promise(() => undefined));
+    openRequest(method);
+    await approve(method);
+    const sent = await postedTxid();
+    network[sent] = [];
+    fireEvent.click(screen.getByText('Second account'));
+    await closeWindow();
+    expect(browser.answers).toEqual([
+      expect.objectContaining({ result: expect.objectContaining({ txid: sent }) }),
+    ]);
+  });
+
+  it('is closed after the approval, while the coin is read: nothing was signed', async () => {
+    openRequest(method);
+    await readable(method);
+    vi.stubGlobal('fetch', () => new Promise(() => undefined));
+    await approve(method);
+    await closeWindow();
+    expect(browser.answers).toEqual([notSigned]);
+    expect(browser.stored()).toEqual([]);
+  });
+
+  it('hears at once that nothing was sent when the signature cannot be recorded', async () => {
+    openRequest(method);
+    await readable(method);
+    // The approval is stored; what comes after it is not.
+    const answer = Response.json({ txid, vout: [ownOutput] });
+    vi.stubGlobal('fetch', () => {
+      browser.failWrites(1);
+      return Promise.resolve(answer);
+    });
+    await approve(method);
+    await screen.findByTestId('next-page');
+    expect(browser.answers).toEqual([
+      answered({ code: 4002, message: 'The transaction was not sent.' }),
+    ]);
+    expect(mocks.post).not.toHaveBeenCalled();
+    await closeWindow();
+    expect(browser.answers).toHaveLength(1);
+  });
+
+  it('is not signed when the approval cannot be recorded', async () => {
+    openRequest(method);
+    await readable(method);
+    browser.failWrites(1);
+    await approve(method);
+    await screen.findByTestId('next-page');
+    expect(browser.answers).toEqual([refused]);
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
+
+  it('is closed while the background is stopped: answered once after its start', async () => {
+    openRequest(method);
+    browser.stopBackground();
+    await closeWindow();
+    expect(browser.answers).toEqual([]);
+    answerClosedRequests();
+    await settle();
+    expect(browser.answers).toEqual([rejected]);
+    expect(browser.stored()).toEqual([]);
+    browser.stopBackground();
+    answerClosedRequests();
+    await settle();
+    expect(browser.answers).toEqual([rejected]);
+  });
+
+  it('is not answered by a start of the background while it is open', async () => {
+    openRequest(method);
+    await settle();
+    browser.stopBackground();
+    answerClosedRequests();
+    await settle();
+    expect(browser.answers).toEqual([]);
+    await closeWindow();
+    expect(browser.answers).toEqual([rejected]);
+  });
+
+  it('is answered once when its close starts the background', async () => {
+    openRequest(method);
+    await settle();
+    browser.stopBackground();
+    browser.close();
+    answerClosedRequests();
+    // The event that started the service worker reaches it, too.
+    browser.close();
+    await settle();
+    expect(browser.answers).toEqual([rejected]);
+  });
+
+  it('keeps its note until the answer is out', async () => {
+    mocks.post.mockReturnValue(new Promise(() => undefined));
+    openRequest(method);
+    await approve(method);
+    const sent = await postedTxid();
+    const look = Promise.withResolvers<Response>();
+    vi.stubGlobal('fetch', () => look.promise);
+    await closeWindow();
+    expect(browser.answers).toEqual([]);
+    expect(browser.stored()).toHaveLength(2);
+    look.resolve(Response.json({ txid: sent }));
+    await waitFor(() => expect(browser.stored()).toEqual([]));
+    expect(browser.answers).toHaveLength(1);
+  });
+
   it('is known to the background as sending before the transaction leaves', async () => {
     const storedAtPost: unknown[] = [];
     mocks.post.mockImplementation(() => {
@@ -293,16 +423,18 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])('the window of a %s request'
     openRequest(method);
     await approve(method);
     const sent = await postedTxid();
-    expect(storedAtPost).toEqual([
-      expect.objectContaining({ answer: expect.objectContaining({ kind: 'look-up', txid: sent }) }),
-    ]);
+    expect(storedAtPost).toContainEqual(
+      expect.objectContaining({ answer: expect.objectContaining({ kind: 'look-up', txid: sent }) })
+    );
   });
 
   it('is closed after the background restarted while sending: its txid', async () => {
     mocks.post.mockReturnValue(new Promise(() => undefined));
-    openRequest(method, { heardBy: 'restarted' });
+    openRequest(method);
     await approve(method);
     const sent = await postedTxid();
+    browser.stopBackground();
+    answerClosedRequests();
     network[sent] = [];
     await closeWindow();
     expect(browser.answers).toEqual([
@@ -370,6 +502,49 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])('the window of a %s request'
   });
 });
 
+describe('the dialog of a signPsbt request', () => {
+  it('switches no account once the signing started', async () => {
+    mocks.post.mockReturnValue(new Promise(() => undefined));
+    openRequest('signPsbt');
+    expect((await screen.findByTestId('switch-account')).textContent).toBe('on');
+    await approve('signPsbt');
+    await postedTxid();
+    expect(screen.getByTestId('switch-account').textContent).toBe('off');
+  });
+
+  it('gives its signature, and nothing more when the window closes', async () => {
+    openRequest('signPsbt', { broadcast: false });
+    await approve('signPsbt');
+    await waitFor(() => expect(browser.answers).toHaveLength(1));
+    await closeWindow();
+    expect(browser.answers).toEqual([
+      { jsonrpc: '2.0', id: requestId, result: { hex: expect.any(String) } },
+    ]);
+  });
+
+  it('is closed while a Ledger is asked for the signature: nothing was signed', async () => {
+    openRequest('signPsbt', { type: 'ledger' });
+    await approve('signPsbt');
+    await screen.findByTestId('next-page');
+    await closeWindow();
+    expect(browser.answers).toEqual([notSigned]);
+  });
+});
+
+describe('a kept answer that cannot be read', () => {
+  it('is told as not known, and removed', async () => {
+    openRequest('signPsbt');
+    await settle();
+    await browser.chrome.storage.session.set({
+      [`answer-on-close-${browser.windowId}`]: { stage: 'later' },
+    });
+    await closeWindow();
+    expect(browser.answers).toEqual([
+      answered({ code: -32603, message: 'It is not known whether the transaction was sent.' }),
+    ]);
+  });
+});
+
 describe('a signPsbt request the person cancelled', () => {
   it('is not signed any more, also when Confirm is pressed before the window is gone', async () => {
     openRequest('signPsbt');
@@ -385,7 +560,6 @@ describe('a signPsbt request the person cancelled', () => {
     await closeWindow();
     expect(browser.answers).toEqual([
       answered({ code: 4001, message: 'User rejected signing PSBT request' }),
-      rejected,
     ]);
     expect(mocks.post).not.toHaveBeenCalled();
   });

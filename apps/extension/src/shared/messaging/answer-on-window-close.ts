@@ -1,11 +1,14 @@
 import { z } from 'zod';
 
+import { logger } from '@shared/logger';
+
 import type { OriginatingFrame } from './send-message-to-originating-frame';
 
 /**
- * What the site hears when the window of its request closes, once "the person
- * rejected" is no longer true. The page of the request keeps it up to date
- * before each step; the background reads it after the window is gone.
+ * What the site hears when the window of its request closes. The background
+ * keeps the person's rejection as it opens the window; the page of the request
+ * keeps an answer of its own as soon as that one is no longer true, before each
+ * step. The background reads both after the window is gone.
  */
 const answerSchema = z.discriminatedUnion('kind', [
   // The site has its answer.
@@ -23,40 +26,120 @@ const answerSchema = z.discriminatedUnion('kind', [
 
 export type AnswerOnClose = z.infer<typeof answerSchema>;
 
-const recordSchema = z.object({
-  frame: z.object({ documentId: z.string(), tabId: z.number() }),
+/** How far a request is, in order. */
+const stages = ['refused', 'approved', 'signed', 'sending', 'answered'] as const;
+type RequestStage = (typeof stages)[number];
+
+const frameSchema = z.object({ documentId: z.string(), tabId: z.number() });
+const pageNoteSchema = z.object({
+  stage: z.enum(stages),
+  frame: frameSchema,
   answer: answerSchema,
 });
+const rejectionSchema = z.object({
+  frame: frameSchema,
+  response: z.unknown(),
+  /** The answer when the page kept a note that cannot be read. */
+  ifUnreadable: z.unknown(),
+});
+type Rejection = z.infer<typeof rejectionSchema>;
 
-/** Kept in the browser's session storage, which outlives the window and the service worker. */
-function keyOf(windowId: number) {
-  return `answer-on-close-${windowId}`;
-}
+/* Kept in the browser's session storage, which outlives the window and the
+ * service worker. Two keys per window, so that the background and the page
+ * never write over each other. */
+const rejectionPrefix = 'reject-on-close-';
+const notePrefix = 'answer-on-close-';
 
 async function keyOfThisWindow() {
   const { id } = await chrome.windows.getCurrent();
   if (id === undefined) throw new Error('This page is in no window.');
-  return keyOf(id);
+  return `${notePrefix}${id}`;
 }
 
-/** For the page of a request: from here on, closing its window gives the site this answer. */
-export async function setAnswerOnClose(frame: OriginatingFrame, answer: AnswerOnClose) {
-  await chrome.storage.session.set({ [await keyOfThisWindow()]: { frame, answer } });
-}
-
-/** For the page of a request: closing its window is the person's rejection again. */
-export async function clearAnswerOnClose() {
-  await chrome.storage.session.remove(await keyOfThisWindow());
-}
-
-/** For the background: the answer kept for a window, or `null` when its page kept none. */
-export async function readAnswerOnClose(windowId: number) {
-  const key = keyOf(windowId);
+async function readKey(key: string): Promise<unknown> {
   const stored = await chrome.storage.session.get(key);
-  if (stored[key] === undefined) return null;
-  return recordSchema.parse(stored[key]);
+  return stored[key];
+}
+
+let lastChange: Promise<unknown> = Promise.resolve();
+/** One change after the other, so that each one sees what the one before it kept. */
+function inTurn<T>(change: () => Promise<T>): Promise<T> {
+  const result = lastChange.then(change);
+  // The caller hears of a failure through `result`; the next change does not wait on it.
+  lastChange = result.catch(() => undefined);
+  return result;
+}
+
+async function stageOf(key: string): Promise<number> {
+  const note = pageNoteSchema.safeParse(await readKey(key));
+  return note.success ? stages.indexOf(note.data.stage) : -1;
+}
+
+/**
+ * For the page of a request: from here on, closing its window gives the site
+ * this answer. The note of a later stage stays as it is.
+ */
+export function keepAnswerOnClose(
+  stage: RequestStage,
+  frame: OriginatingFrame,
+  answer: AnswerOnClose
+) {
+  return inTurn(async () => {
+    const key = await keyOfThisWindow();
+    if ((await stageOf(key)) > stages.indexOf(stage)) return;
+    await chrome.storage.session.set({ [key]: { stage, frame, answer } });
+  });
+}
+
+/** For the page of a request: it refuses no longer, so closing its window is a rejection again. */
+export function withdrawRefusalOnClose() {
+  return inTurn(async () => {
+    const key = await keyOfThisWindow();
+    if ((await stageOf(key)) > stages.indexOf('refused')) return;
+    await chrome.storage.session.remove(key);
+  });
+}
+
+/** For the background, as it opens a window: closing it is the person's rejection. */
+export async function keepRejectionOnClose(windowId: number, rejection: Rejection) {
+  await chrome.storage.session.set({ [`${rejectionPrefix}${windowId}`]: rejection });
+}
+
+interface ClosedRequest {
+  frame: OriginatingFrame;
+  answer: AnswerOnClose;
+}
+
+/** For the background: what the site of a closed window hears, or `null` when nothing was kept. */
+export async function readAnswerOnClose(windowId: number): Promise<ClosedRequest | null> {
+  const stored = await readKey(`${notePrefix}${windowId}`);
+  const rejection = rejectionSchema.safeParse(await readKey(`${rejectionPrefix}${windowId}`));
+  if (stored !== undefined) {
+    const note = pageNoteSchema.safeParse(stored);
+    if (note.success) return note.data;
+    logger.error('The kept answer of a request cannot be read', note.error);
+  }
+  if (!rejection.success) return null;
+  const { frame, response, ifUnreadable } = rejection.data;
+  return {
+    frame,
+    answer: { kind: 'answer', response: stored === undefined ? response : ifUnreadable },
+  };
 }
 
 export async function forgetAnswerOnClose(windowId: number) {
-  await chrome.storage.session.remove(keyOf(windowId));
+  await chrome.storage.session.remove([
+    `${notePrefix}${windowId}`,
+    `${rejectionPrefix}${windowId}`,
+  ]);
+}
+
+/** The windows something is kept for that are not open any more. */
+export async function closedWindowsWithAnswer(): Promise<number[]> {
+  const kept = Object.keys(await chrome.storage.session.get(null)).flatMap(key => {
+    const prefix = [notePrefix, rejectionPrefix].find(start => key.startsWith(start));
+    return prefix ? [Number(key.slice(prefix.length))] : [];
+  });
+  const open = new Set((await chrome.windows.getAll()).map(({ id }) => id));
+  return [...new Set(kept)].filter(windowId => !open.has(windowId));
 }

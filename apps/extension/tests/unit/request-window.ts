@@ -7,28 +7,47 @@ export function requestWindow(windowId = 11) {
   const session = new Map<string, unknown>();
   const closeListeners: ((windowId: number) => void)[] = [];
   const answers: unknown[] = [];
+  let isOpen = true;
+  let failingWrites = 0;
+  function checkWrite() {
+    if (failingWrites === 0) return;
+    failingWrites--;
+    throw new Error('Session storage quota exceeded');
+  }
   return {
     windowId,
     /** What the site was told, in order. */
     answers,
     /** What the browser session holds, as stored. */
     stored: () => [...session.values()],
-    close: () => closeListeners.forEach(listener => listener(windowId)),
+    close() {
+      isOpen = false;
+      closeListeners.forEach(listener => listener(windowId));
+    },
+    isClosed: () => !isOpen,
+    /** The service worker stops: nobody listens any more. */
+    stopBackground: () => closeListeners.splice(0),
+    /** The session storage takes none of the next writes. */
+    failWrites(count: number) {
+      failingWrites = count;
+    },
     chrome: {
       ...chrome,
       storage: {
         ...chrome.storage,
         session: {
-          get: (key: string) =>
-            Promise.resolve(session.has(key) ? { [key]: session.get(key) } : {}),
-          set(items: Record<string, unknown>) {
+          get: (key: string | null) =>
+            Promise.resolve(
+              Object.fromEntries([...session].filter(([stored]) => key === null || stored === key))
+            ),
+          async set(items: Record<string, unknown>) {
+            checkWrite();
             for (const [key, value] of Object.entries(items)) {
               session.set(key, structuredClone(value));
             }
-            return Promise.resolve();
           },
-          remove(key: string) {
-            session.delete(key);
+          remove(keys: string | string[]) {
+            for (const key of [keys].flat()) session.delete(key);
             return Promise.resolve();
           },
         },
@@ -41,6 +60,7 @@ export function requestWindow(windowId = 11) {
       },
       windows: {
         getCurrent: () => Promise.resolve({ id: windowId }),
+        getAll: () => Promise.resolve(isOpen ? [{ id: windowId }] : []),
         onRemoved: {
           addListener: (listener: (windowId: number) => void) => closeListeners.push(listener),
         },
