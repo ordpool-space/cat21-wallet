@@ -1,0 +1,98 @@
+import type { ReactNode } from 'react';
+import { Provider } from 'react-redux';
+import { MemoryRouter } from 'react-router';
+
+import { configureStore } from '@reduxjs/toolkit';
+import { HDKey } from '@scure/bip32';
+import { mnemonicToSeedSync } from '@scure/bip39';
+import * as btc from '@scure/btc-signer';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+
+import {
+  type BtcSignerNetwork,
+  getBtcSignerLibNetworkConfigByMode,
+  getNativeSegwitPaymentFromAddressIndex,
+  getTaprootPaymentFromAddressIndex,
+} from '@leather.io/bitcoin';
+import type { BitcoinNetworkModes } from '@leather.io/models';
+
+import { encodeText } from '@shared/utils/text-encoding';
+
+/**
+ * A signed-in wallet for the specs that run a site's PSBT request through the
+ * real signer: the test account's key in a store of the shape the selectors
+ * read, its addresses, and coins of its own and of others.
+ */
+
+const mnemonic = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+const root = HDKey.fromMasterSeed(mnemonicToSeedSync(mnemonic));
+const fingerprint = root.fingerprint.toString(16).padStart(8, '0');
+
+function requireKey(key: HDKey) {
+  if (!key.privateKey || !key.publicKey) throw new Error('The test key is not complete');
+  return { privateKey: key.privateKey, publicKey: key.publicKey, node: key };
+}
+
+export const segwitAccount = root.derive("m/84'/0'/0'");
+export const taprootAccount = root.derive("m/86'/0'/0'");
+/** The account's payment key (0/0). */
+export const segwitKey = requireKey(segwitAccount.deriveChild(0).deriveChild(0));
+/** The account's ordinals key (0/0). */
+export const taprootKey = requireKey(taprootAccount.deriveChild(0).deriveChild(0));
+/** Somebody else's key. */
+export const foreignKey = requireKey(HDKey.fromMasterSeed(new Uint8Array(32).fill(7)));
+
+export function segwitPayment(mode: BitcoinNetworkModes = 'mainnet') {
+  return getNativeSegwitPaymentFromAddressIndex(segwitKey.node, mode);
+}
+
+export function taprootPayment(mode: BitcoinNetworkModes = 'mainnet') {
+  return getTaprootPaymentFromAddressIndex(taprootKey.node, mode);
+}
+
+export function networkOf(mode: BitcoinNetworkModes): BtcSignerNetwork {
+  return getBtcSignerLibNetworkConfigByMode(mode);
+}
+
+interface WalletStateArgs {
+  type?: 'software' | 'ledger';
+  networkId?: string;
+}
+
+export function walletStore({ type = 'software', networkId = 'mainnet' }: WalletStateArgs = {}) {
+  const state = {
+    active: { account: { fingerprint, accountIndex: 0 } },
+    inMemoryKeys: { keys: { [fingerprint]: encodeText(mnemonic) } },
+    keychains: { ids: [], entities: {} },
+    networks: { ids: [], entities: {}, currentNetworkId: networkId },
+    softwareKeys: { ids: [fingerprint], entities: { [fingerprint]: { id: fingerprint } } },
+    ui: { hasSwitched: false },
+    wallets: {
+      ids: [fingerprint],
+      entities: { [fingerprint]: { fingerprint, type, name: 'Test', createdOn: null } },
+    },
+  };
+  return configureStore({ reducer: () => state });
+}
+
+export function walletWrapper(args: WalletStateArgs = {}) {
+  const store = walletStore(args);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return function Wrapper({ children }: { children: ReactNode }) {
+    return (
+      <Provider store={store}>
+        <QueryClientProvider client={client}>
+          <MemoryRouter>{children}</MemoryRouter>
+        </QueryClientProvider>
+      </Provider>
+    );
+  };
+}
+
+/** A PSBT over the given inputs, paying somebody else. */
+export function psbtOf(inputs: Parameters<btc.Transaction['addInput']>[0][]) {
+  const tx = new btc.Transaction({ allowUnknownInputs: true, disableScriptCheck: true });
+  for (const input of inputs) tx.addInput(input);
+  tx.addOutput({ script: btc.p2wpkh(foreignKey.publicKey).script, amount: 1_000n });
+  return tx;
+}
