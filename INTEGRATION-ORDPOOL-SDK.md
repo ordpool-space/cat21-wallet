@@ -155,7 +155,8 @@ A site tells these errors apart by `error.code`:
 - `4001`: the person rejected the request.
 - `-32600`, "The wallet did not sign this request.": the wallet refused. The
   reason is shown to the person only.
-- `4002`: the transaction was signed and not sent, or the node refused it.
+- `4002`: nothing was sent. The window was closed after Confirm and before the
+  signature, the transaction was signed and not sent, or the node refused it.
 - `-32603` with `data.txid`: it is not known whether the transaction was sent.
   Look the txid up before asking for another transaction.
 

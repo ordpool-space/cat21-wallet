@@ -298,8 +298,11 @@ is signed as a whole or not at all:
   gives the same answer.
 - An input that already carries a valid signature of the account counts as
   signed (`existing-signature.ts`); one that is not valid is an error, and so is
-  one on a legacy input without its parent transaction, because it cannot be
-  checked. An own input that is final already stays as it came.
+  one that cannot be checked: on a legacy input without its parent transaction,
+  or on a taproot input that does not name the scripts its address allows. A
+  valid one has the sighash type its input names, and a form nodes relay (low S;
+  64 bytes, or 65 with a type BIP 341 has, for taproot). An own input that is
+  final already stays as it came.
 - An input that was to be signed and got no signature is an error. A Ledger is
   shown the key derivations of the inputs to sign only, and a signature on any
   other input is an error.
@@ -315,21 +318,30 @@ content scan runs.
 What the site hears (`request-answers.ts`). The page keeps the answer for a
 closed window in `chrome.storage.session`, and the background gives it when the
 window closes (`answer-closed-request.ts`), also after the service worker was
-restarted. "Sending" is stored before the transaction leaves the wallet:
+restarted: the person's rejection is kept there too, from the moment the window
+opens, and a note goes only once its answer is on its way. Each step is stored
+before it is taken, and the note of a later step is never replaced by an earlier
+one (`answer-on-window-close.ts`). A step that cannot be stored is not taken.
+The dialog switches no account while it signs or sends:
 
 | When                                                    | Answer                                   |
 | ------------------------------------------------------- | ---------------------------------------- |
 | the person cancels or closes the window before Confirm  | 4001, rejected by the person             |
+| closed after Confirm, before the signature, Ledger too  | 4002, nothing signed                     |
 | the wallet refuses, after Confirm                       | -32600, at once                          |
 | the wallet refuses, in the dialog                       | -32600, when it is cancelled or closed   |
 | signed, and not sent                                    | 4002, not sent                           |
+| signed, and that cannot be stored                       | 4002, not sent, at once                  |
 | closed while sending, and the network has the txid      | the txid                                 |
 | closed while sending, and the network does not show it  | -32603, not known, with the txid         |
 
 A refusal has one text for the site; the coin and the reason are shown to the
 person only.
 
-**Limits:** the bitcoin API of the named network is trusted for what it answers.
+**Limits:** the wallet does not check the final scripts of an input that is
+already final; the network does when the transaction is sent. A request whose
+own inputs are all final is answered as signed.
+The bitcoin API of the named network is trusted for what it answers.
 A read ends after 15 seconds, and a coin's parent transaction can be several MB,
 so on a slow line the read can fail; the request is then refused.
 
