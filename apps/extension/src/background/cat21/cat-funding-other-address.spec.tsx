@@ -628,9 +628,11 @@ const CASES = (['popup', 'agent'] as const).flatMap(path =>
 /**
  * The address limiter lets 50 requests through per 10 s, and a full scan asks
  * more than 40. A clock that moves on with every look keeps it from waiting;
- * it runs on across the cases, as the limiter remembers its last starts.
+ * it runs on across the cases, as the limiter remembers its last starts. It
+ * starts a day ahead of the machine's clock, which the limiter reads between two
+ * cases: a start in the future would make it wait.
  */
-let clock = Date.parse('2026-12-22T12:00:00Z');
+let clock = Date.now() + 24 * 60 * 60 * 1_000;
 
 beforeEach(() => {
   io.posted.length = 0;
