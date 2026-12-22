@@ -29,7 +29,6 @@ import {
   areas,
   storedRoot,
 } from '@tests/unit/key-access-fixtures';
-import axios, { AxiosError, AxiosHeaders } from 'axios';
 import {
   type AgentPolicy,
   type CatUtxoContent,
@@ -55,6 +54,7 @@ import { walletSlice } from '@leather.io/state/wallet';
 import { tellingSpends } from '@shared/cat21/after-broadcast';
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
 
+import { CAT21_ORDERBOOK_BASE_URL } from '@app/common/cat21-orderbook/cat21-orderbook.types';
 import { humanizeCat21Error } from '@app/features/cat21-confirmation/cat21-error-copy';
 import { fundingPreviewCoin } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 import { broadcastViaBitcoinApi, catFunding } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
@@ -126,43 +126,21 @@ const io = vi.hoisted(
   })
 );
 
-/** The orderbook's `POST /api/v1/bids`: takes the bid, or refuses it with `io.postRefusal`. */
-function orderbookPost(_url: string, bid: unknown): Promise<unknown> {
-  const config = { headers: new AxiosHeaders() };
-  if (io.postUnclear === 'no-answer') {
-    return Promise.reject(new AxiosError('Network Error', 'ERR_NETWORK', config, null));
-  }
+/** The orderbook's `POST`s: takes the ask or the bid, or refuses it with `io.postRefusal`. */
+function orderbookPost(posted: unknown): Promise<Response> {
+  if (io.postUnclear === 'no-answer') return Promise.reject(new TypeError('Failed to fetch'));
   if (io.postUnclear) {
-    return Promise.reject(
-      new AxiosError('Request failed with status code 502', 'ERR_BAD_RESPONSE', config, null, {
-        status: io.postUnclear,
-        statusText: 'Bad Gateway',
-        headers: {},
-        config,
-        data: '<html>bad gateway</html>',
-      })
-    );
+    return Promise.resolve(new Response('<html>bad gateway</html>', { status: io.postUnclear }));
   }
   if (io.postRefusal) {
-    return Promise.reject(
-      new AxiosError('Request failed with status code 400', 'ERR_BAD_REQUEST', config, null, {
-        status: 400,
-        statusText: 'Bad Request',
-        headers: {},
-        config,
-        data: { statusCode: 400, code: io.postRefusal },
-      })
-    );
+    const refusal = JSON.stringify({ statusCode: 400, code: io.postRefusal });
+    return Promise.resolve(new Response(refusal, { status: 400 }));
   }
-  if (typeof bid === 'object' && bid !== null && 'askSats' in bid) {
-    io.asks += 1;
-    return Promise.resolve({ status: 201 });
-  }
-  if (typeof bid !== 'object' || bid === null || !('psbtBase64' in bid)) {
-    return Promise.reject(new Error('not a bid'));
-  }
-  io.posted.push({ psbtBase64: String(bid.psbtBase64) });
-  return Promise.resolve({ status: 201 });
+  if (typeof posted === 'object' && posted !== null && 'askSats' in posted) io.asks += 1;
+  else if (typeof posted === 'object' && posted !== null && 'psbtBase64' in posted) {
+    io.posted.push({ psbtBase64: String(posted.psbtBase64) });
+  } else return Promise.reject(new Error('neither an ask nor a bid'));
+  return Promise.resolve(new Response(null, { status: 201 }));
 }
 
 // The one address comparison of the coin list, real unless a case takes it away.
@@ -279,7 +257,8 @@ async function changeAddress() {
 
 /**
  * Answers Esplora for `coins`, which a broadcast does not change (an electrs
- * that lags), and takes every broadcast with its txid or `io.broadcastAnswer`.
+ * that lags), and takes every broadcast with its txid or `io.broadcastAnswer`,
+ * and answers for the orderbook (`orderbookPost`).
  */
 function fakeEsplora(coins: Coin[]) {
   const broadcast: string[] = [];
@@ -292,6 +271,9 @@ function fakeEsplora(coins: Coin[]) {
       if (answer instanceof Error) return Promise.reject(answer);
       if (answer) return Promise.resolve(answer);
       return Promise.resolve(new Response(btc.Transaction.fromRaw(hex.decode(rawHex)).id));
+    }
+    if (url.startsWith(`${CAT21_ORDERBOOK_BASE_URL}/api/v1/`) && typeof init?.body === 'string') {
+      return orderbookPost(JSON.parse(init.body));
     }
     const match = /\/address\/([^/]+)\/(txs|utxo)/u.exec(url);
     if (!match) return Promise.reject(new Error(`unexpected request: ${url}`));
@@ -687,7 +669,6 @@ beforeEach(() => {
   vi.spyOn(getOrdpoolFeeRatesClient(), 'fetchBitcoinFeeRates').mockImplementation(() =>
     Promise.resolve(feeRatesOf(io.feeRate))
   );
-  vi.spyOn(axios, 'post').mockImplementation(orderbookPost);
   vi.spyOn(getCat21OrdApiClient(), 'fetchOutput').mockImplementation(() =>
     Promise.resolve({ value: 1, indexed: true, cats: [] })
   );
@@ -910,6 +891,7 @@ describe('an ask the popup publishes for an agent, the cat already sent by this 
   const CAT_COIN = `${CAT_TXID}:0`;
 
   async function publishAsk(worker: Worker) {
+    fakeEsplora([]);
     vi.spyOn(getCat21OrdApiClient(), 'fetchCat21').mockResolvedValue({
       ...ordCat(BIP86_FIRST_ADDRESS),
       id: cat21OrdKeyOfCat(CAT_ID),

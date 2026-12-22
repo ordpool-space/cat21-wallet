@@ -269,13 +269,13 @@ list is still reachable wherever its CORS allows.
 
 ## 7. New code uses native fetch; upstream Leather code keeps axios
 
-**Status:** verified 2026-12-08 for the call sites named here.
+**Status:** verified 2026-12-22 for the call sites named here.
 
 Code we write uses native `fetch` (HQ rule), as in
 `packages/services/src/infrastructure/api/ordpool/precise-fee-rates.ts` and
-`ordpool-prices.ts`. Two cat21 call sites still use axios,
-`cat21-ord-api.client.ts` and `cat21-orderbook-client.ts`; they move to `fetch`
-when they are next touched. Upstream Leather code keeps axios (ADR-11), since
+`ordpool-prices.ts` or the orderbook client (`cat21-orderbook-client.ts`). One
+cat21 call site still uses axios, `cat21-ord-api.client.ts`; it moves to `fetch`
+when it is next touched. Upstream Leather code keeps axios (ADR-11), since
 rewriting it creates merge conflicts with no gain. The MCP host binary does no
 HTTP (all I/O is stdio framing).
 

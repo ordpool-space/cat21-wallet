@@ -1,19 +1,15 @@
 /**
  * HTTP client for the CAT-21 Orderbook (backend2.cat21.space).
  *
- * Uses axios; it moves to native `fetch` when this client is next
- * reworked (repo HARD RULE #4). The
- * extension's `https://backend2.cat21.space/*` host permission
+ * The extension's `https://backend2.cat21.space/*` host permission
  * exempts these calls from CORS, so the backend's browser-origin
- * allowlist doesn't apply.
+ * allowlist doesn't apply. No call has a time limit of its own.
  *
  * Error mapping is exhaustive on our side: every failure lands in
  * the `Cat21OrderbookErrorCode` union: UI copy renders from codes,
  * never raw HTTP statuses. On 401 the caller is expected to
  * `clearCat21Session` + optionally retry once with a fresh token.
  */
-import axios, { isAxiosError } from 'axios';
-
 import {
   CAT21_ORDERBOOK_BASE_URL,
   Cat21OrderbookBidError,
@@ -24,6 +20,54 @@ import {
   Cat21OrderbookErrorCode,
   Cat21SessionHeaders,
 } from './cat21-orderbook.types';
+
+/** An answer with another status than 2xx. */
+class OrderbookHttpError extends Error {
+  constructor(
+    readonly status: number,
+    /** The JSON of the body, or its text when it is none. */
+    readonly data: unknown
+  ) {
+    super(`http-${status}`);
+    this.name = 'OrderbookHttpError';
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+/**
+ * One request; resolves with the body of a 2xx answer, read to its end. Any other
+ * status throws `OrderbookHttpError`, and no answer, or one that breaks off, an
+ * error that reads "Network Error": `fetch` words it differently per browser.
+ */
+async function request(path: string, init?: RequestInit, baseUrl?: string): Promise<unknown> {
+  let response: Response;
+  let text: string;
+  try {
+    response = await fetch(`${baseUrl ?? CAT21_ORDERBOOK_BASE_URL}${path}`, init);
+    text = await response.text();
+  } catch (cause) {
+    throw new Error('Network Error', { cause });
+  }
+  let data: unknown = text;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    // An error page, or no body: the status alone tells.
+  }
+  if (!response.ok) throw new OrderbookHttpError(response.status, data);
+  return data;
+}
+
+function jsonPost(body: object, headers: Cat21SessionHeaders): RequestInit {
+  return {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  };
+}
 
 type Cat21OrderbookResult<T> = { ok: true; value: T } | { ok: false; error: Cat21OrderbookError };
 
@@ -43,22 +87,27 @@ function isPassthroughCode(code: string): code is Cat21OrderbookErrorCode {
   return (PASSTHROUGH_CODES as readonly string[]).includes(code);
 }
 
+/**
+ * NestJS error bodies carry the rejection code on `message` (string or
+ * string[]) or a custom `code` field, depending on the layer that threw.
+ */
+function rejectionCodes(data: unknown): string[] {
+  if (!isRecord(data)) return [];
+  const { code, message } = data;
+  return [code, ...(Array.isArray(message) ? message : [message])].filter(
+    text => typeof text === 'string'
+  );
+}
+
 function mapHttpError(err: unknown): Cat21OrderbookError {
-  if (!isAxiosError(err) || !err.response) {
+  if (!(err instanceof OrderbookHttpError)) {
     return { code: 'network-error', detail: err instanceof Error ? err.message : String(err) };
   }
-  const { status, data } = err.response;
+  const { status, data } = err;
   if (status === 401) return { code: 'session-rejected' };
   if (status === 429) return { code: 'rate-limited' };
-  // NestJS error bodies carry the rejection code on `message` (string
-  // or string[]) or a custom `code` field, depending on the layer that
-  // threw. Probe both, verbatim-map the known ownership codes.
-  const raw = (data ?? {}) as { message?: string | string[]; code?: string };
-  const candidates = [
-    ...(typeof raw.code === 'string' ? [raw.code] : []),
-    ...(typeof raw.message === 'string' ? [raw.message] : []),
-    ...(Array.isArray(raw.message) ? raw.message : []),
-  ];
+  // The known ownership codes pass verbatim.
+  const candidates = rejectionCodes(data);
   const known = candidates.find(isPassthroughCode);
   if (known) return { code: known };
   return { code: 'rejected', detail: candidates[0] ?? `http-${status}` };
@@ -72,7 +121,7 @@ function postFailure<E extends { code: string }>(
   err: unknown,
   refusal: E
 ): E | { code: 'network-error'; detail: string } {
-  const status = isAxiosError(err) ? err.response?.status : undefined;
+  const status = err instanceof OrderbookHttpError ? err.status : undefined;
   if (refusal.code !== 'rejected' || status === undefined || status < 500) return refusal;
   return { code: 'network-error', detail: `http-${status}` };
 }
@@ -102,22 +151,17 @@ function isBidPassthroughCode(code: string): code is Cat21OrderbookBidErrorCode 
 }
 
 function mapBidHttpError(err: unknown): Cat21OrderbookBidError {
-  if (!isAxiosError(err) || !err.response) {
+  if (!(err instanceof OrderbookHttpError)) {
     return { code: 'network-error', detail: err instanceof Error ? err.message : String(err) };
   }
-  const { status, data } = err.response;
+  const { status, data } = err;
   if (status === 429) return { code: 'rate-limited' };
   // 401 means the session token is missing/expired/invalid: the caller clears
   // it and retries with a fresh one. A 403 (session address != buyer) is a
   // genuine wrong-address, not a stale token, so it falls through to 'rejected'
   // and is NOT retried.
   if (status === 401) return { code: 'session-rejected' };
-  const raw = (data ?? {}) as { message?: string | string[]; code?: string };
-  const candidates = [
-    ...(typeof raw.code === 'string' ? [raw.code] : []),
-    ...(typeof raw.message === 'string' ? [raw.message] : []),
-    ...(Array.isArray(raw.message) ? raw.message : []),
-  ];
+  const candidates = rejectionCodes(data);
   const known = candidates.find(isBidPassthroughCode);
   if (known) return { code: known };
   return { code: 'rejected', detail: candidates[0] ?? `http-${status}` };
@@ -140,11 +184,8 @@ export async function postBidToCat21Orderbook(args: {
   headers: Cat21SessionHeaders;
   baseUrl?: string;
 }): Promise<{ ok: true } | { ok: false; error: Cat21OrderbookBidError }> {
-  const baseUrl = args.baseUrl ?? CAT21_ORDERBOOK_BASE_URL;
   try {
-    await axios.post(`${baseUrl}/api/v1/bids`, args.request, {
-      headers: { 'Content-Type': 'application/json', ...args.headers },
-    });
+    await request('/api/v1/bids', jsonPost(args.request, args.headers), args.baseUrl);
     return { ok: true };
   } catch (err) {
     return { ok: false, error: postFailure(err, mapBidHttpError(err)) };
@@ -161,11 +202,8 @@ export async function publishCat21Ask(args: {
   headers: Cat21SessionHeaders;
   baseUrl?: string;
 }): Promise<Cat21OrderbookResult<void>> {
-  const baseUrl = args.baseUrl ?? CAT21_ORDERBOOK_BASE_URL;
   try {
-    await axios.post(`${baseUrl}/api/v1/asks`, args.request, {
-      headers: { 'Content-Type': 'application/json', ...args.headers },
-    });
+    await request('/api/v1/asks', jsonPost(args.request, args.headers), args.baseUrl);
     return { ok: true, value: undefined };
   } catch (err) {
     return { ok: false, error: postFailure(err, mapHttpError(err)) };
@@ -182,11 +220,12 @@ export async function unlistCat21(args: {
   headers: Cat21SessionHeaders;
   baseUrl?: string;
 }): Promise<Cat21OrderbookResult<void>> {
-  const baseUrl = args.baseUrl ?? CAT21_ORDERBOOK_BASE_URL;
   try {
-    await axios.delete(`${baseUrl}/api/v1/asks/cat/${args.catNumber}`, {
-      headers: { ...args.headers },
-    });
+    await request(
+      `/api/v1/asks/cat/${args.catNumber}`,
+      { method: 'DELETE', headers: { ...args.headers } },
+      args.baseUrl
+    );
     return { ok: true, value: undefined };
   } catch (err) {
     return { ok: false, error: mapHttpError(err) };
@@ -203,13 +242,13 @@ export async function fetchCat21AskForCat(args: {
   catNumber: number;
   baseUrl?: string;
 }): Promise<Cat21OrderbookResult<{ askSats: number; payTo: string } | null>> {
-  const baseUrl = args.baseUrl ?? CAT21_ORDERBOOK_BASE_URL;
   try {
-    const res = await axios.get<{ askSats: number; payTo: string } | null>(
-      `${baseUrl}/api/v1/asks/cat/${args.catNumber}`
-    );
-    if (res.data === null) return { ok: true, value: null };
-    return { ok: true, value: { askSats: res.data.askSats, payTo: res.data.payTo } };
+    const ask = await request(`/api/v1/asks/cat/${args.catNumber}`, undefined, args.baseUrl);
+    if (ask === null) return { ok: true, value: null };
+    if (!isRecord(ask) || typeof ask.askSats !== 'number' || typeof ask.payTo !== 'string') {
+      return { ok: false, error: { code: 'rejected', detail: 'not-an-ask' } };
+    }
+    return { ok: true, value: { askSats: ask.askSats, payTo: ask.payTo } };
   } catch (err) {
     return { ok: false, error: mapHttpError(err) };
   }
