@@ -202,7 +202,7 @@ beforeEach(() => {
   for (const key of Object.keys(network)) delete network[key];
   api = esploraTxFetch(network);
   vi.stubGlobal('fetch', api.fetch);
-  vi.stubGlobal('chrome', { tabs: { sendMessage: mocks.sendMessage } });
+  vi.stubGlobal('chrome', { ...chrome, tabs: { sendMessage: mocks.sendMessage } });
   mocks.sendMessage.mockReset();
   mocks.scan.mockReset();
   mocks.scan.mockResolvedValue(cleanScan);
