@@ -176,6 +176,28 @@ post-build asserts → sign → broadcast), not the transport. The
 mode-resolver uses transport (NMH vs popup) only to decide whether
 the caller may request `mode: 'autonomous'`.
 
+**Only coins at the payment address pay.** Every PSBT builder writes the script
+of the payment address (receive index 0/0) on a funding input, so the script
+cannot tell a coin at another address of the account. The funding list holds
+only coins the scan found at that address (`catFundingCoins`), and the
+background signer compares each input again with the address the scan found it
+at (`checkCoinAtPaymentAddress` in `background-signer.ts`), for the agent and
+for a manual cat action, before anything is booked and before a key is touched.
+A coin with another or no known address is refused (`coin-not-at-payment-address`).
+
+**An agent never spends a coin twice.** The coins of every broadcast that went
+out or may have, by the agent or in the popup, are kept in
+`chrome.storage.session` (`spent-coins.ts`), so they outlive a restart of the
+service worker. They count nowhere in the agent's coin list and in
+`wallet_status` (`agent-coins.ts`), and the signer refuses them before it books
+or touches a key (`coin-already-spent`). A coin is free again when a read of
+its account that started after the broadcast no longer lists it; after an
+unclear outcome also when 10 minutes have passed and a fresh outspend read says
+it is unspent. When a site broadcasts a PSBT itself the wallet is not told, so
+that spend is not in the list. The popup is not held to the list: a fee bump
+spends the same coins on purpose. No source calls `setAccessLevel`, so content
+scripts cannot read that storage (pinned in `architecture.spec.ts`).
+
 ## 5. No hardcoded secrets in source
 
 **Status:** verified.
@@ -236,6 +258,8 @@ HTTP (all I/O is stdio framing).
   be spent vs cats accidentally spent).
 - **/status reports wrong chain or missing index flag** → Zod schema
   throws; UI degrades to "indexer unavailable" mode.
+- **The spent coins cannot be read or stored** → the agent signs nothing
+  (`spent-coins-unreadable`); an outspend read that fails frees no coin.
 - **RBF replacement locktime mismatch** → assert throws before signing.
 - **Accepted bid's signed settle differs from the bid** (another
   input, the seller input unsigned, a buyer signature changed) → the
