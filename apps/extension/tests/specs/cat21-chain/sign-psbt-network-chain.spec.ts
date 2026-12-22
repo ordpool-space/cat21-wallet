@@ -1,9 +1,12 @@
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { type BrowserContext, type Page, expect } from '@playwright/test';
-import { generateMnemonic } from '@scure/bip39';
+import { HDKey } from '@scure/bip32';
+import { generateMnemonic, mnemonicToSeedSync } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english';
 import * as btc from '@scure/btc-signer';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
+import { KnownOrdinalWalletType, Network, createChildInscribeTransactions } from 'ordpool-sdk';
+import { seedDirtyCoin } from 'ordpool-sdk/e2e';
 
 import { BITCOIN_API_BASE_URL_TESTNET3 } from '@leather.io/models';
 
@@ -74,7 +77,7 @@ async function openSite(context: BrowserContext): Promise<Page> {
 async function requestSignature(
   context: BrowserContext,
   site: Page,
-  params: { hex: string; network: string }
+  params: { hex: string; network: string; signAtIndex?: number }
 ) {
   const popupOpens = context.waitForEvent('page');
   const response: Promise<unknown> = site.evaluate(
@@ -93,11 +96,13 @@ function signedHexOf(response: unknown): string {
 
 test.describe('signPsbt on the network the request names (regtest)', () => {
   let owner = '';
+  let mnemonic = '';
 
   test.beforeEach(async ({ context, page, extensionId, onboardingPage }) => {
     await installRegtestRoutes(context, newCapture());
     await page.goto(`chrome-extension://${extensionId}/index.html`);
-    await onboardingPage.signInExistingUser(generateMnemonic(wordlist));
+    mnemonic = generateMnemonic(wordlist);
+    await onboardingPage.signInExistingUser(mnemonic);
     await switchToRegtestNetwork(page, extensionId);
     owner = await readReceiveAddress(page, extensionId, 'btc');
   });
@@ -158,11 +163,14 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     // Testnet's bitcoin API is answered by the regtest electrs: it knows the
     // coin, at a regtest address.
     const testnetApi = BITCOIN_API_BASE_URL_TESTNET3;
+    const answers: { path: string; status: number }[] = [];
     await context.route(
       url => url.href.startsWith(`${testnetApi}/`),
       ignoreClosedContext(async route => {
         const url = route.request().url().replace(testnetApi, electrsUrl);
-        await route.fulfill({ response: await route.fetch({ url }) });
+        const answer = await route.fetch({ url });
+        answers.push({ path: url.slice(electrsUrl.length), status: answer.status() });
+        await route.fulfill({ response: answer });
       })
     );
     const coin = await fundIndexedCoin();
@@ -176,10 +184,111 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
       'Network: Testnet3'
     );
     await expect(popup.getByTestId(SendCryptoAssetSelectors.PsbtRefusal)).toContainText(
-      'This request is for Testnet3, but a coin in it could not be found there, so nothing was signed.'
+      'This request describes a coin differently than the network does, so nothing was signed.'
     );
+    expect(answers).toContainEqual({ path: `/tx/${coin.txid}`, status: 200 });
     await expect(popup.getByRole('button', { name: 'Confirm' })).toBeDisabled();
     await popup.close();
     expect(await response).toMatchObject({ error: { code: 4001 } });
+  });
+
+  test('a child inscription whose commit is not broadcast yet is signed, and the node accepts both transactions', async ({
+    context,
+    page,
+    extensionId,
+  }) => {
+    // The keys the wallet derives, held against the addresses it shows.
+    const root = HDKey.fromMasterSeed(mnemonicToSeedSync(mnemonic));
+    const paymentKey = root.derive("m/84'/0'/0'/0/0").publicKey;
+    const ordinalsKey = root.derive("m/86'/0'/0'/0/0").publicKey;
+    if (!paymentKey || !ordinalsKey) throw new Error('No public keys for this account');
+    const internalKey = ordinalsKey.slice(1);
+    const ordinals = btc.p2tr(internalKey, undefined, regtest);
+    const ordinalsAddress = await readReceiveAddress(page, extensionId, 'btc-taproot');
+    expect(ordinals.address).toBe(ordinalsAddress);
+    expect(btc.p2wpkh(paymentKey, regtest).address).toBe(owner);
+
+    const parent = await seedDirtyCoin({
+      asset: 'inscription',
+      address: ordinalsAddress,
+      valueSats: 546,
+    });
+    mine(1);
+    await waitElectrsSynced();
+    await waitOutputIndexed(parent.txid, parent.vout);
+    await waitOrdStockIndexed(parent.txid, parent.vout);
+    const funding = await fundIndexedCoin();
+
+    const child = createChildInscribeTransactions({
+      paymentOutput: {
+        txid: funding.txid,
+        vout: funding.vout,
+        value: Math.round(coinBtc * 1e8),
+        status: { confirmed: true },
+      },
+      paymentPublicKey: paymentKey,
+      paymentAddress: owner,
+      recipientAddress: ordinalsAddress,
+      body: new TextEncoder().encode('child'),
+      contentType: 'text/plain',
+      feeRatePerVbyte: 5,
+      walletType: KnownOrdinalWalletType.cat21wallet,
+      parentInscriptionId: parent.assetId,
+      parentUtxo: {
+        utxo: {
+          txid: parent.txid,
+          vout: parent.vout,
+          value: parent.value,
+          scriptPubKey: ordinals.script,
+          tapInternalKey: internalKey,
+        },
+        returnAddress: ordinalsAddress,
+      },
+      network: Network.Regtest,
+    });
+    // The reveal spends the commit by its amount and script only.
+    const revealForWallet = btc.Transaction.fromPSBT(child.revealPsbtForWallet);
+    expect(revealForWallet.getInput(1).nonWitnessUtxo).toBeUndefined();
+
+    const site = await openSite(context);
+    const commitRequest = await requestSignature(context, site, {
+      hex: bytesToHex(child.commitPsbt),
+      network: 'regtest',
+      signAtIndex: 0,
+    });
+    await commitRequest.popup.getByRole('button', { name: 'Confirm' }).click();
+    const commit = btc.Transaction.fromPSBT(hexToBytes(signedHexOf(await commitRequest.response)), {
+      allowUnknownOutputs: true,
+    });
+    commit.finalize();
+    expect(commit.id).toBe(child.commitTxid);
+
+    const revealRequest = await requestSignature(context, site, {
+      hex: bytesToHex(child.revealPsbtForWallet),
+      network: 'regtest',
+      signAtIndex: 0,
+    });
+    await expect(
+      revealRequest.popup.getByTestId(SendCryptoAssetSelectors.PsbtFeeUnknown)
+    ).toContainText(
+      'The fee could not be checked, because this transaction spends a coin that the network does not know yet.'
+    );
+    await revealRequest.popup.getByRole('button', { name: 'Confirm' }).click();
+    const signedReveal = btc.Transaction.fromPSBT(
+      hexToBytes(signedHexOf(await revealRequest.response))
+    );
+    const { tapKeySig } = signedReveal.getInput(0);
+    expect(tapKeySig).toBeDefined();
+    const reveal = btc.Transaction.fromPSBT(child.revealPsbt, { allowUnknownInputs: true });
+    reveal.updateInput(0, { tapKeySig }, true);
+    reveal.finalize();
+
+    expect(await postRawTx(commit.hex)).toEqual({ status: 200, body: child.commitTxid });
+    expect(await postRawTx(reveal.hex)).toEqual({ status: 200, body: child.revealTxid });
+    mine(1);
+    await waitElectrsSynced();
+    for (const txid of [child.commitTxid, child.revealTxid]) {
+      expect((await getEsploraTx(txid)).status.confirmed).toBe(true);
+    }
   });
 });
