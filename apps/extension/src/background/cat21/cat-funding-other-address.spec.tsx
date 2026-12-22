@@ -378,7 +378,8 @@ async function agentCall(
     {
       isUnlocked: () => keyAccess.isUnlocked(),
       readRoot: () => Promise.resolve(root),
-      signerFor: (expected: ExpectedAccount, readPolicy, checkedPolicy, coinAddresses) =>
+      startCall: () => coins.startCall(),
+      signerFor: (expected: ExpectedAccount, readPolicy, checkedPolicy, coinAddresses, call) =>
         createBackgroundSigner({
           keyAccess,
           ledger,
@@ -386,7 +387,7 @@ async function agentCall(
           policy: () => readPolicy(),
           checkedPolicy,
           coinAddresses,
-          spentAmong: outpoints => coins.spentAmong(outpoints),
+          spentAmong: outpoints => call.spentAmong(outpoints),
           now: () => Date.now(),
         }),
       spentToday: id => ledger.spentToday(id),
@@ -399,13 +400,13 @@ async function agentCall(
         catUtxoContent: { inspectCatUtxo: outpoint => Promise.resolve(onlyTheCat(outpoint)) },
       }),
       feeRates: () => Promise.resolve(feeRatesOf(io.feeRate)),
-      broadcaster: () =>
+      broadcaster: (_network, call) =>
         tellingSpends(
           broadcastViaBitcoinApi(rawHex =>
             fetch('https://api.ordpool.space/api/tx', { method: 'POST', body: rawHex })
           ),
           {
-            hold: attempt => coins.hold(attempt),
+            hold: attempt => call.hold(attempt),
             settle: async (attempt, outcome) => void (await coins.settle(attempt, outcome)),
           }
         ),
@@ -476,7 +477,7 @@ async function popupDeps(
                 policy: () => readPolicy(),
                 checkedPolicy,
                 coinAddresses,
-                spentAmong: outpoints => coins.spentAmong(outpoints),
+                spentAmong: outpoints => coins.startCall().spentAmong(outpoints),
                 now: () => Date.now(),
               }),
             spentToday: id => ledger.spentToday(id),
@@ -1166,10 +1167,16 @@ describe('an agent action after a broadcast, while electrs still lists the spent
 
   it('a coin the popup spends after the agent signed: the agent sends nothing', async () => {
     const worker = startWorker();
-    const { hold } = worker.coins;
-    vi.spyOn(worker.coins, 'hold').mockImplementation(async attempt => {
-      await noteSent(worker.coins, PAYMENT_OUTPOINT);
-      return hold(attempt);
+    const { startCall } = worker.coins;
+    vi.spyOn(worker.coins, 'startCall').mockImplementation(() => {
+      const call = startCall();
+      return {
+        ...call,
+        hold: async attempt => {
+          await noteSent(worker.coins, PAYMENT_OUTPOINT);
+          return call.hold(attempt);
+        },
+      };
     });
     const { result, sent, booked } = await run('agent', 'mint', [PAYMENT_COIN], worker);
     expect(sent).toBe(0);
@@ -1229,6 +1236,72 @@ describe('an agent action after a broadcast, while electrs still lists the spent
     io.broadcastAnswer = null;
     expect((await runAgent('mint', restarted)).ok).toBe(false);
     expect(broadcast).toHaveLength(1);
+  });
+
+  // A read of the account releases a spent coin; a call that chose it earlier must not send.
+  describe.each(['popup', 'agent'] as const)('another %s action spends the coin, then', spender => {
+    it.each([
+      ['between the coin read and the signature', 'read'],
+      ['between the booking and the POST', 'booking'],
+    ] as const)(
+      '%s wallet_status reads the account: the agent sends nothing',
+      async (_l, moment) => {
+        const worker = startWorker();
+        const listed = [PAYMENT_COIN];
+        const broadcast = fakeEsplora(listed);
+        let isDone = false;
+        async function spendAndRelease() {
+          if (isDone) return;
+          isDone = true;
+          expect(await PATHS[spender]('mint', worker)).toMatchObject({ ok: true });
+          listed.length = 0;
+          const { nativeSegwitDescriptor: descriptor } = await account();
+          const status = await worker.coins.read({ fingerprint: FINGERPRINT, descriptor });
+          expect(status.available).toEqual([]);
+        }
+        if (moment === 'read') {
+          const { read } = worker.coins;
+          vi.spyOn(worker.coins, 'read').mockImplementation(async key => {
+            const totals = await read(key);
+            await spendAndRelease();
+            return totals;
+          });
+        } else {
+          const { bookIfAllowed } = worker.ledger;
+          vi.spyOn(worker.ledger, 'bookIfAllowed').mockImplementation(async (...booking) => {
+            const booked = await bookIfAllowed(...booking);
+            await spendAndRelease();
+            return booked;
+          });
+        }
+        const result = await runAgent('mint', worker);
+        expect(isDone).toBe(true);
+        expect(broadcast.map(spentBy)).toEqual([[PAYMENT_OUTPOINT]]);
+        expect(result.ok ? '' : result.value.detail).toContain(
+          `coin-already-spent: This coin was already used in an earlier transaction of this wallet, so nothing was ${moment === 'read' ? 'signed' : 'sent'}.`
+        );
+      }
+    );
+  });
+
+  it('a coin spent after the agent signed its bid: the bid is not posted', async () => {
+    const worker = startWorker();
+    fakeEsplora([PAYMENT_COIN]);
+    const { bookIfAllowed } = worker.ledger;
+    vi.spyOn(worker.ledger, 'bookIfAllowed').mockImplementation(async (...booking) => {
+      const booked = await bookIfAllowed(...booking);
+      await noteSent(worker.coins, PAYMENT_OUTPOINT);
+      return booked;
+    });
+    const result = await runAgent('place_bid', worker);
+    expect(io.posted).toEqual([]);
+    expect(result).toMatchObject({
+      ok: false,
+      value: {
+        reason: 'broadcast-failed',
+        detail: expect.stringMatching(/coin-already-spent: .*, so nothing was sent\./u),
+      },
+    });
   });
 
   it('an answer that breaks off is no refusal: the agent keeps off the coin', async () => {

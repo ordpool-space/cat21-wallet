@@ -24,6 +24,7 @@
  * Everything the call reads lives in this call only: no account, key or
  * snapshot is kept between calls.
  */
+import { base64 } from '@scure/base';
 import { type AgentPolicy, type CatId, isCatId, parseCatId } from 'ordpool-sdk/core';
 
 import type { BitcoinNetworkModes, NetworkConfiguration } from '@leather.io/models';
@@ -45,6 +46,7 @@ import {
 } from '@app/pages/cat21-confirm/declared-cat21-intent';
 import { resolveCatFundingUtxo } from '@app/pages/cat21-confirm/resolve-cat-funding-utxo';
 
+import type { AgentCallCoins } from './agent-coins';
 import { evaluateCat21Caps } from './agent-policy-deps';
 import { type AccountPublic, type ExpectedAccount, SignerError } from './background-signer';
 import { validateBidPsbtWithSdk } from './builders/validate-bid-psbt';
@@ -65,6 +67,7 @@ interface AgentCallSigner {
   signBidInputs(psbt: Uint8Array, inputIndexes: number[]): Promise<Uint8Array>;
   signOrderbookSessionMessage(message: string): Promise<string>;
   confirmPolicy(): Promise<void>;
+  confirmUnspent(psbt: Uint8Array): Promise<void>;
   /** What it booked against the daily limit so far. */
   bookings(): LimitBookings;
 }
@@ -78,14 +81,18 @@ export interface AgentCallWires {
    * The background signer for this call's account; `readPolicy` reads the
    * account's stored policy fresh, and the signer refuses unless it equals
    * `checkedPolicy`, the policy the caps checked at the call's start.
-   * `coinAddresses` is where this call's coin read found each coin.
+   * `coinAddresses` is where this call's coin read found each coin, `coins`
+   * which of them were spent since the call started.
    */
   signerFor(
     expected: ExpectedAccount,
     readPolicy: () => Promise<AgentPolicy | undefined>,
     checkedPolicy: AgentPolicy,
-    coinAddresses: () => CoinAddresses
+    coinAddresses: () => CoinAddresses,
+    coins: AgentCallCoins
   ): AgentCallSigner;
+  /** The spent coins as this call asks for them (`createAgentCoins`), from now on. */
+  startCall(): AgentCallCoins;
   /** The account's booked spend today (`SpendLedger.spentToday`). */
   spentToday(accountId: string): Promise<number>;
   /** The cat `catId` as cat21-ord has it now (`fetchCatById`). */
@@ -101,8 +108,8 @@ export interface AgentCallWires {
   ): Pick<Cat21RpcDeps, 'classifyOutpoint' | 'catUtxoContent'>;
   /** The network's fee rates (`fetchBitcoinFeeRates`). */
   feeRates(): Promise<{ standard: { rate: number } }>;
-  /** The broadcast to the network's bitcoin API. */
-  broadcaster(network: NetworkConfiguration): Cat21RpcDeps['broadcast'];
+  /** The broadcast to the network's bitcoin API, the call's coins held in `coins` first. */
+  broadcaster(network: NetworkConfiguration, coins: AgentCallCoins): Cat21RpcDeps['broadcast'];
   /** The bid post, its session signed by `signBip322`. */
   bidPoster(signBip322: (message: string) => Promise<string>): Cat21RpcDeps['postBid'];
   /** The ask publish, its orderbook session signed with the given BIP-322 signer. */
@@ -154,10 +161,15 @@ export async function runAutonomousCat21Call(
   // This call's last read of the coins, and the cat it acts on.
   let funding: CatFunding | null = null;
   let catCoin: CoinAddresses = {};
-  const signer = wires.signerFor(expected, stored.readPolicy, policy, () => ({
-    ...catCoin,
-    ...funding?.coinAddresses,
-  }));
+  // Before the first read of a coin or cat: what is spent from here on is noticed.
+  const coins = wires.startCall();
+  const signer = wires.signerFor(
+    expected,
+    stored.readPolicy,
+    policy,
+    () => ({ ...catCoin, ...funding?.coinAddresses }),
+    coins
+  );
   let account: AccountPublic;
   let spentTodaySats: number;
   try {
@@ -252,9 +264,11 @@ export async function runAutonomousCat21Call(
     signBidInputs: (psbt, inputIndexes) => signer.signBidInputs(psbt, inputIndexes),
     // The signed bid leaves only while the policy still holds: agent mode
     // switched off or the policy changed after the signature posts nothing
-    // (the booking stays).
+    // (the booking stays), and neither does a bid whose coin was spent since:
+    // the sale it offers would replace that transaction.
     postBid: async bid => {
       await signer.confirmPolicy();
+      await signer.confirmUnspent(base64.decode(bid.psbtBase64));
       await postBid(bid);
     },
     // An ask leaves only while the policy still holds, like a bid.
@@ -262,7 +276,7 @@ export async function runAutonomousCat21Call(
       await signer.confirmPolicy();
       await publishAsk(ask);
     },
-    broadcast: wires.broadcaster(stored.networkConfiguration),
+    broadcast: wires.broadcaster(stored.networkConfiguration, coins),
     bookings: signer.bookings,
   };
 

@@ -7,6 +7,8 @@ import { OUTSPEND_RELEASE_MS, createSpentCoins } from './spent-coins';
 const KEY = 'cat21:spent-coins';
 const COIN = `${'a1'.repeat(32)}:0`;
 const OTHER = `${'a2'.repeat(32)}:1`;
+/** The mark of a caller that asks for no call: only what is noted counts. */
+const NO_CALL = Number.POSITIVE_INFINITY;
 const NOTE = { id: 'a', at: 1, outcome: 'sent' };
 
 /** One browser session: its storage outlives the workers started on it. */
@@ -51,7 +53,7 @@ function browserSession() {
 }
 
 async function isSpent(worker: Pick<ReturnType<typeof createSpentCoins>, 'spentAmong'>) {
-  return [...(await worker.spentAmong([COIN, OTHER])).keys()];
+  return [...(await worker.spentAmong([COIN, OTHER], NO_CALL)).keys()];
 }
 
 describe('the coins a broadcast spent, kept for the agent', () => {
@@ -65,6 +67,44 @@ describe('the coins a broadcast spent, kept for the agent', () => {
     await restarted.read('a', [OTHER]);
     expect(await isSpent(restarted)).toEqual([]);
     expect(await isSpent(startWorker())).toEqual([]);
+  });
+
+  it('a call that runs since before the broadcast still finds the coin spent after its release', async () => {
+    const { startWorker } = browserSession();
+    const worker = startWorker();
+    await worker.read('a', [COIN]);
+    const running = worker.mark();
+    await worker.remember([COIN], 'unclear');
+    await worker.read('a', []);
+    const later = worker.mark();
+    expect(await worker.spentAmong([COIN], NO_CALL)).toEqual(new Map());
+
+    expect(await worker.spentAmong([COIN], running)).toEqual(new Map([[COIN, 'unclear']]));
+    expect(await worker.holdForAgent({ id: 'x', outpoints: [COIN] }, running)).toBe('unclear');
+    // One that starts now reads its coins anew.
+    expect(await worker.spentAmong([COIN], later)).toEqual(new Map());
+    expect(await worker.holdForAgent({ id: 'y', outpoints: [COIN] }, later)).toBeNull();
+    // Another call that started then finds that hold in turn, though a read saw
+    // the transaction before its answer was in.
+    await worker.read('a', [], [COIN]);
+    expect(await worker.spentAmong([COIN], NO_CALL)).toEqual(new Map());
+    expect(await worker.spentAmong([COIN], later)).toEqual(new Map([[COIN, 'unclear']]));
+  });
+
+  it('a clear refusal takes only its own spend away, for a running call too', async () => {
+    const { startWorker } = browserSession();
+    const worker = startWorker();
+    await worker.read('a', [COIN]);
+    const running = worker.mark();
+    const refused = await worker.remember([COIN], 'unclear');
+    await worker.note({ id: refused, outpoints: [COIN] }, 'refused');
+    expect(await worker.spentAmong([COIN], running)).toEqual(new Map());
+
+    const second = await worker.remember([COIN], 'unclear');
+    await worker.remember([COIN], 'sent');
+    await worker.note({ id: second, outpoints: [COIN] }, 'refused');
+    await worker.read('a', []);
+    expect(await worker.spentAmong([COIN], running)).toEqual(new Map([[COIN, 'sent']]));
   });
 
   it('a read that was running at the broadcast releases nothing', async () => {
@@ -158,7 +198,7 @@ describe('the coins a broadcast spent, kept for the agent', () => {
     isUnspent.mockResolvedValue(true);
     clock.ms += OUTSPEND_RELEASE_MS - 1;
     // One of the two clearly went out.
-    expect(await worker.spentAmong([COIN])).toEqual(new Map([[COIN, 'sent']]));
+    expect(await worker.spentAmong([COIN], NO_CALL)).toEqual(new Map([[COIN, 'sent']]));
     expect(isUnspent).not.toHaveBeenCalled();
     clock.ms += 1;
     expect(await isSpent(worker)).toEqual([]);
@@ -195,8 +235,8 @@ describe('the coins a broadcast spent, kept for the agent', () => {
     const { startWorker, items } = browserSession();
     const worker = startWorker();
     const attempt = { id: 'one', outpoints: [COIN] };
-    expect(await worker.holdForAgent(attempt)).toBeNull();
-    expect(await worker.spentAmong([COIN])).toEqual(new Map([[COIN, 'unclear']]));
+    expect(await worker.holdForAgent(attempt, NO_CALL)).toBeNull();
+    expect(await worker.spentAmong([COIN], NO_CALL)).toEqual(new Map([[COIN, 'unclear']]));
     await worker.note(attempt, 'sent');
     expect(items.get(KEY)).toEqual({
       [COIN]: { notes: [{ id: 'one', at: 1_000_000, outcome: 'sent' }], readBy: null },
@@ -209,7 +249,9 @@ describe('the coins a broadcast spent, kept for the agent', () => {
       const { startWorker } = browserSession();
       const worker = startWorker();
       await worker.remember([COIN], outcome);
-      expect(await worker.holdForAgent({ id: 'agent', outpoints: [OTHER, COIN] })).toBe(outcome);
+      expect(await worker.holdForAgent({ id: 'agent', outpoints: [OTHER, COIN] }, NO_CALL)).toBe(
+        outcome
+      );
       expect(await isSpent(worker)).toEqual([COIN]);
     }
   );
@@ -218,7 +260,7 @@ describe('the coins a broadcast spent, kept for the agent', () => {
     const { fails, startWorker } = browserSession();
     const worker = startWorker();
     fails.set = true;
-    await expect(worker.holdForAgent({ id: 'agent', outpoints: [COIN] })).rejects.toThrow(
+    await expect(worker.holdForAgent({ id: 'agent', outpoints: [COIN] }, NO_CALL)).rejects.toThrow(
       'spent-coins-unreadable'
     );
     fails.set = false;
@@ -229,7 +271,7 @@ describe('the coins a broadcast spent, kept for the agent', () => {
     const { fails, startWorker } = browserSession();
     const attempt = { id: 'agent', outpoints: [COIN] };
     const worker = startWorker();
-    await worker.holdForAgent(attempt);
+    await worker.holdForAgent(attempt, NO_CALL);
     fails.set = true;
     expect(await worker.note(attempt, 'sent')).toBe(false);
     // The worker stops before the storage takes writes again.
@@ -254,7 +296,7 @@ describe('the coins a broadcast spent, kept for the agent', () => {
     const worker = startWorker();
     await worker.remember([COIN], 'sent');
     fails.get = true;
-    await expect(worker.spentAmong([])).rejects.toThrow('spent-coins-unreadable');
+    await expect(worker.spentAmong([], NO_CALL)).rejects.toThrow('spent-coins-unreadable');
     await expect(worker.read('a', [])).rejects.toThrow('spent-coins-unreadable');
     fails.get = false;
     expect(await isSpent(worker)).toEqual([COIN]);
@@ -272,7 +314,7 @@ describe('the coins a broadcast spent, kept for the agent', () => {
   ])('stored coins of another shape refuse: %s', async (_label, stored) => {
     const { items, startWorker } = browserSession();
     items.set(KEY, stored);
-    await expect(startWorker().spentAmong([])).rejects.toThrow('spent-coins-unreadable');
+    await expect(startWorker().spentAmong([], NO_CALL)).rejects.toThrow('spent-coins-unreadable');
   });
 
   it('a broadcast whose coins cannot be stored blocks the agent until they are', async () => {
@@ -280,7 +322,7 @@ describe('the coins a broadcast spent, kept for the agent', () => {
     const worker = startWorker();
     fails.set = true;
     expect(await worker.note({ id: 'popup', outpoints: [COIN] }, 'sent')).toBe(false);
-    await expect(worker.spentAmong([])).rejects.toThrow('spent-coins-unreadable');
+    await expect(worker.spentAmong([], NO_CALL)).rejects.toThrow('spent-coins-unreadable');
     fails.set = false;
     expect(await isSpent(worker)).toEqual([COIN]);
     expect(await isSpent(startWorker())).toEqual([COIN]);

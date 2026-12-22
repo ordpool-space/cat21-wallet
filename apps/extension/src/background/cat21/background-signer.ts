@@ -613,6 +613,15 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
     },
 
     /**
+     * The spent-coin check of a signature, alone, for the bid post: refused with
+     * the coin's reason when a broadcast of this wallet spent an input of `psbt`
+     * since the call started. Decrypts nothing.
+     */
+    confirmUnspent(psbt: Uint8Array): Promise<void> {
+      return refusing(() => checkNoSpentCoin(readPsbt(psbt)));
+    },
+
+    /**
      * The public values of the account and network the pipeline checked, for
      * building its transaction (addresses, public keys, the payment
      * descriptor). Refused without a policy, before anything is decrypted.

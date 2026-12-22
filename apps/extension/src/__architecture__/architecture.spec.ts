@@ -3472,16 +3472,26 @@ describe('no request reaches Leather’s API: coins and history come address by 
     const agentCoins = liveCode(read(join(EXTENSION_ROOT, 'src/background/cat21/agent-coins.ts')));
     expect(agentCoins).toMatch(/const cache = createAgentUtxoCache\(/u);
     expect(agentCoins).toMatch(
-      /async read\([^)]*\)[^{]*\{\s*const totals = await cache\.get\(account\);/u
+      /async read\([^)]*\)[^{]*\{\s*const mark = spentCoins\.mark\(\);\s*const totals = await cache\.get\(account\);/u
     );
     // A broadcast ends the reuse and keeps its coins from the agent, noted
     // before it is sent: the agent's own, and any of the popup's.
     expect(src).toMatch(
-      /broadcaster: network =>\s*tellingSpends\([\s\S]{0,400}\{\s*hold: attempt => agentCoins\.hold\(attempt\),\s*settle: async \(attempt, outcome\) => void \(await agentCoins\.settle\(attempt, outcome\)\),\s*\}\s*\)/u
+      /broadcaster: \(network, coins\) =>\s*tellingSpends\([\s\S]{0,400}\{\s*hold: attempt => coins\.hold\(attempt\),\s*settle: async \(attempt, outcome\) => void \(await agentCoins\.settle\(attempt, outcome\)\),\s*\}\s*\)/u
     );
     expect(src).toContain('noteSpend: (attempt, outcome) => agentCoins.settle(attempt, outcome),');
-    // The signer asks the same list, whatever the coin read handed out.
-    expect(src).toContain('spentAmong: outpoints => agentCoins.spentAmong(outpoints),');
+    // The signer asks the same list, whatever the coin read handed out, and the
+    // call takes its count of spends before it reads a cat or a coin.
+    expect(src).toContain('spentAmong: outpoints => coins.spentAmong(outpoints),');
+    expect(src).toContain('startCall: () => agentCoins.startCall(),');
+    const call = liveCode(
+      read(join(EXTENSION_ROOT, 'src/background/cat21/background-agent-call.ts'))
+    );
+    const started = call.indexOf('const coins = wires.startCall();');
+    expect(started).toBeGreaterThan(0);
+    for (const reading of ['signer.readAccount()', 'wires.fetchCat(', 'wires.readFunding(']) {
+      expect(call.indexOf(reading)).toBeGreaterThan(started);
+    }
     const popupBroadcasts = findFiles([join(EXTENSION_ROOT, 'src/app')], SOURCE_EXTS)
       .filter(f => !/\.spec\.tsx?$/u.test(f))
       .filter(f => /transactionsApi\.broadcastTransaction\(/u.test(liveCode(read(f))));

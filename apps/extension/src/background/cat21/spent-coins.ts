@@ -18,6 +18,12 @@
  *     also frees a coin no account read lists, as a cat's. A failed read or one
  *     that cannot tell releases nothing.
  *
+ * A release forgets nothing for a call that already runs: it chose its coins
+ * before, and its transaction would replace the one that spent them. So the
+ * worker also counts every spend it hears of (`mark`), and a call asks what was
+ * spent since its own start, released or not. That list lives in memory only:
+ * a call never outlives its worker, and a call of the next one reads anew.
+ *
  * Storage that cannot be read, holds another shape, or does not take a note
  * refuses (`SpentCoinsError`); it is never read as empty.
  */
@@ -35,6 +41,12 @@ interface SpendNote {
   id: string;
   /** Milliseconds since the epoch, when the note was written. */
   at: number;
+  outcome: SpendOutcome;
+}
+
+/** A spend this worker heard of; the numbers count up in the order they came in. */
+interface HeardSpend {
+  number: number;
   outcome: SpendOutcome;
 }
 
@@ -111,7 +123,7 @@ function hasSameNotes(earlier: SpentCoin | undefined, coin: SpentCoin | undefine
 }
 
 /** One clear broadcast is enough: the coin is spent, whatever became of another. */
-function outcomeOf(notes: readonly SpendNote[]): SpendOutcome {
+function outcomeOf(notes: readonly { outcome: SpendOutcome }[]): SpendOutcome {
   return notes.some(note => note.outcome === 'sent') ? 'sent' : 'unclear';
 }
 
@@ -140,6 +152,9 @@ export function createSpentCoins({ area, now, isUnspent }: SpentCoinsDeps) {
   const unsaved = new Set<NoteChange>();
   /** Per account read, the coins its last one named, for a broadcast that follows. */
   const lastKnown = new Map<string, ReadonlySet<string>>();
+  /** Every spend this worker heard of, by outpoint and attempt, with its number. */
+  const heardOf = new Map<string, Map<string, HeardSpend>>();
+  let heard = 0;
 
   /** Runs `step` after every earlier one; its result and failure go to its caller. */
   function oneAtATime<T>(step: () => Promise<T>): Promise<T> {
@@ -191,6 +206,22 @@ export function createSpentCoins({ area, now, isUnspent }: SpentCoinsDeps) {
     return coins;
   }
 
+  function hear({ id, outpoints }: SpendAttempt, outcome: NoteChange['outcome']): void {
+    heard += 1;
+    for (const outpoint of outpoints) {
+      const attempts = heardOf.get(outpoint) ?? new Map<string, HeardSpend>();
+      if (outcome === 'refused') attempts.delete(id);
+      else attempts.set(id, { number: heard, outcome });
+      heardOf.set(outpoint, attempts);
+    }
+  }
+
+  /** What became of the spends of `outpoint` heard of after `mark`, or null when there was none. */
+  function heardSince(outpoint: string, mark: number): SpendOutcome | null {
+    const later = [...(heardOf.get(outpoint)?.values() ?? [])].filter(s => s.number > mark);
+    return later.length > 0 ? outcomeOf(later) : null;
+  }
+
   /** Takes `outpoint` out unless something was noted on it since `seen` was read. */
   function release(outpoint: string, seen: SpentCoin): Promise<void> {
     return oneAtATime(async () => {
@@ -221,19 +252,26 @@ export function createSpentCoins({ area, now, isUnspent }: SpentCoinsDeps) {
   }
 
   return {
+    /** The count of spends heard of so far; a call takes it before it reads a coin. */
+    mark: () => heard,
+
     /**
      * Notes the coins of the agent's transaction before it is sent, in one step
-     * with the check that no other broadcast has noted one of them meanwhile.
-     * Answers the outcome of that other one, or null once the note is stored. A
+     * with the check that no other broadcast has noted one of them, nor spent
+     * one since `mark`, the start of the call. Answers the outcome of that other one, or null once the note is stored. A
      * note the storage does not take rejects and is not tried again: nothing is sent.
      */
-    holdForAgent(attempt: SpendAttempt): Promise<SpendOutcome | null> {
+    holdForAgent(attempt: SpendAttempt, mark: number): Promise<SpendOutcome | null> {
       return oneAtATime(async () => {
         const coins = await load();
-        const taken = attempt.outpoints.flatMap(outpoint => coins.get(outpoint)?.notes ?? []);
+        const taken = attempt.outpoints.flatMap(outpoint => {
+          const since = heardSince(outpoint, mark);
+          return [...(coins.get(outpoint)?.notes ?? []), ...(since ? [{ outcome: since }] : [])];
+        });
         if (taken.length > 0) return outcomeOf(taken);
         applyTo(coins, changeOf(attempt, 'unclear'));
         await write(coins);
+        hear(attempt, 'unclear');
         return null;
       });
     },
@@ -244,6 +282,7 @@ export function createSpentCoins({ area, now, isUnspent }: SpentCoinsDeps) {
      * blocks the agent until it does. Answers whether it is stored.
      */
     async note(attempt: SpendAttempt, outcome: NoteChange['outcome']): Promise<boolean> {
+      hear(attempt, outcome);
       unsaved.add(changeOf(attempt, outcome));
       try {
         await oneAtATime(load);
@@ -283,9 +322,13 @@ export function createSpentCoins({ area, now, isUnspent }: SpentCoinsDeps) {
 
     /**
      * Which of `outpoints` the agent may not spend, each with what became of
-     * its broadcast; rejects when that cannot be known.
+     * its broadcast: those noted, and those spent since `mark` though a read
+     * released them since. Rejects when that cannot be known.
      */
-    async spentAmong(outpoints: readonly string[]): Promise<ReadonlyMap<string, SpendOutcome>> {
+    async spentAmong(
+      outpoints: readonly string[],
+      mark: number
+    ): Promise<ReadonlyMap<string, SpendOutcome>> {
       const coins = await oneAtATime(load);
       for (const outpoint of new Set(outpoints)) {
         const coin = coins.get(outpoint);
@@ -296,7 +339,8 @@ export function createSpentCoins({ area, now, isUnspent }: SpentCoinsDeps) {
       return new Map(
         outpoints.flatMap(outpoint => {
           const coin = left.get(outpoint);
-          return coin ? [[outpoint, outcomeOf(coin.notes)] as const] : [];
+          const outcome = coin ? outcomeOf(coin.notes) : heardSince(outpoint, mark);
+          return outcome ? [[outpoint, outcome] as const] : [];
         })
       );
     },

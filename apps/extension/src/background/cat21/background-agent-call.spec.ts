@@ -128,6 +128,10 @@ async function harness(
   const wires: AgentCallWires = {
     isUnlocked: () => keyAccess.isUnlocked(),
     readRoot: vi.fn(() => Promise.resolve(root)),
+    startCall: () => ({
+      spentAmong: () => Promise.resolve(new Map()),
+      hold: () => Promise.resolve(),
+    }),
     signerFor: (expected: ExpectedAccount, readPolicy, checkedPolicy, coinAddresses) =>
       createBackgroundSigner({
         keyAccess,
@@ -379,8 +383,8 @@ describe('the policy between the signed bid and its post', () => {
     const sellerCat: Cat21OrdCat = { ...CAT, address: BIP84_SECOND_ADDRESS };
     const { wires, ledger, postBid, storePolicy } = await harness({ cat: sellerCat });
     const makeSigner = wires.signerFor;
-    wires.signerFor = (expected, readPolicy, checkedPolicy, coinAddresses) => {
-      const signer = makeSigner(expected, readPolicy, checkedPolicy, coinAddresses);
+    wires.signerFor = (expected, readPolicy, checkedPolicy, coinAddresses, coins) => {
+      const signer = makeSigner(expected, readPolicy, checkedPolicy, coinAddresses, coins);
       return {
         ...signer,
         signBidInputs: async (psbt, inputIndexes) => {

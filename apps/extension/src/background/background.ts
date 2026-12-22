@@ -34,7 +34,7 @@ import {
 
 import { queueAnalyticsRequest } from './background-analytics';
 import { resolveAcceptBid } from './cat21/accept-bid-resolver';
-import { createAgentCoins } from './cat21/agent-coins';
+import { type AgentCallCoins, createAgentCoins } from './cat21/agent-coins';
 import { runAutonomousCat21Call } from './cat21/background-agent-call';
 import { makeBackgroundProbeStateCache } from './cat21/background-probe-state';
 import {
@@ -118,7 +118,9 @@ chrome.runtime.onConnect.addListener(port => {
   answerCat21SpendPort(port, {
     isOwnPage: s => isOwnExtensionPageSender(isSenderLike(s) ? s : undefined, chrome.runtime.id),
     readRoot: readPersistedRoot,
-    signerFor: signerOnLedger,
+    // A person's signature is only booked; the signer asks its coins nothing.
+    signerFor: (expected, readPolicy, checkedPolicy, coinAddresses) =>
+      signerOnLedger(expected, readPolicy, checkedPolicy, coinAddresses, agentCoins.startCall()),
     spentToday: accountId => spendLedger.spentToday(accountId),
     noteSpend: (attempt, outcome) => agentCoins.settle(attempt, outcome),
   });
@@ -188,13 +190,14 @@ async function readPersistedRoot(): Promise<unknown> {
 }
 
 // HACK -- Cat21: the background signer for one account on this worker's
-// ledger, its policy read by `readPolicy` and its coins' addresses by
-// `coinAddresses` each time it asks.
+// ledger, its policy read by `readPolicy`, its coins' addresses by
+// `coinAddresses` and the spent ones by `coins` each time it asks.
 function signerOnLedger(
   expected: ExpectedAccount,
   readPolicy: () => Promise<AgentPolicy | undefined>,
   checkedPolicy: AgentPolicy | null,
-  coinAddresses: () => CoinAddresses
+  coinAddresses: () => CoinAddresses,
+  coins: AgentCallCoins
 ) {
   return createBackgroundSigner({
     keyAccess,
@@ -204,7 +207,7 @@ function signerOnLedger(
       accountId === expected.accountId ? readPolicy() : Promise.resolve(undefined),
     checkedPolicy,
     coinAddresses,
-    spentAmong: outpoints => agentCoins.spentAmong(outpoints),
+    spentAmong: outpoints => coins.spentAmong(outpoints),
     now: () => Date.now(),
   });
 }
@@ -260,6 +263,7 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
   return runAutonomousCat21Call(request, {
     isUnlocked: () => keyAccess.isUnlocked(),
     readRoot: readPersistedRoot,
+    startCall: () => agentCoins.startCall(),
     signerFor: signerOnLedger,
     spentToday: accountId => spendLedger.spentToday(accountId),
     // Read now, not from a cache: a cat that moved is checked where it is.
@@ -267,7 +271,7 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
     readFunding: readCatFunding,
     contentPorts: ordContentPorts,
     feeRates: () => getOrdpoolFeeRatesClient().fetchBitcoinFeeRates(),
-    broadcaster: network =>
+    broadcaster: (network, coins) =>
       tellingSpends(
         broadcastViaBitcoinApi(rawHex =>
           bitcoinClient({
@@ -276,7 +280,7 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
           }).transactionsApi.broadcastTransaction(rawHex)
         ),
         {
-          hold: attempt => agentCoins.hold(attempt),
+          hold: attempt => coins.hold(attempt),
           settle: async (attempt, outcome) => void (await agentCoins.settle(attempt, outcome)),
         }
       ),

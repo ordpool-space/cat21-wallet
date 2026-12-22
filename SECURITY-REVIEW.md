@@ -198,7 +198,14 @@ unclear). A clear refusal (a 4xx or the busy API) takes away the note of its own
 attempt and no other. Otherwise a coin is free again when a read of its account
 that started after its last note no longer lists it, or when 10 minutes have
 passed since that note and a fresh outspend read says it is unspent; a failed
-or unclear outspend read frees nothing. Two limits: a person's transaction goes
+or unclear outspend read frees nothing. A coin freed that way stays spent for an
+agent call that already runs: the call chose its coins before, and our
+transactions signal RBF, so sending it would replace the one that spent them.
+Each call therefore takes the worker's count of spends before it reads a coin
+or cat, and is refused any input spent after that, before the signature, before
+the broadcast and before a signed bid is posted (`startCall`). A transaction or
+bid refused after its signature is dropped, never kept or sent later. The
+count lives in the worker's memory, which no call outlives. Two limits: a person's transaction goes
 out also when its note could not be stored within 3 seconds, and such a note is
 lost if the service worker stops before the storage takes writes again; and the
 notes empty with the browser. When a site broadcasts a PSBT itself the wallet is not told, so

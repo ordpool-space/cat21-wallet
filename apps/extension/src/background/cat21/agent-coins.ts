@@ -22,6 +22,18 @@ type AgentCoinsDeps = Parameters<typeof createSpentCoins>[0] & {
   scan(account: CoinAccount): Promise<UtxoTotals>;
 };
 
+/** What one agent call asks about its coins. */
+export interface AgentCallCoins {
+  /** Which of these outpoints a broadcast of this wallet spent or may have; rejects when unknown. */
+  spentAmong(outpoints: readonly string[]): Promise<ReadonlyMap<string, SpendOutcome>>;
+  /**
+   * Notes the coins of the call's own transaction before it is sent. It rejects,
+   * and nothing may be sent, when another broadcast has one of them or the note
+   * is not stored.
+   */
+  hold(attempt: SpendAttempt): Promise<void>;
+}
+
 function outpointOf({ txid, vout }: { txid: string; vout: number }): string {
   return `${txid}:${vout}`;
 }
@@ -67,25 +79,34 @@ export function createAgentCoins({ scan, area, now, isUnspent }: AgentCoinsDeps)
   return {
     /** The account's coins the agent may count and spend. */
     async read(account: CoinAccount): Promise<UtxoTotals> {
+      // A coin spent while the read runs stays out, whatever releases it meanwhile.
+      const mark = spentCoins.mark();
       const totals = await cache.get(account);
       const spent = await spentCoins.spentAmong(
-        [...totals.confirmed, ...totals.inbound].map(outpointOf)
+        [...totals.confirmed, ...totals.inbound].map(outpointOf),
+        mark
       );
       return withoutSpent(totals, spent);
     },
     /**
-     * Notes the coins of the agent's own transaction before it is sent. It
-     * rejects, and nothing may be sent, when another broadcast has one of them
-     * or the note is not stored.
+     * The spent coins as one agent call asks for them, started before it reads a
+     * coin or a cat: a coin spent after that is spent for this call, even when a
+     * read of the account has released it since.
      */
-    async hold(attempt: SpendAttempt): Promise<void> {
-      let taken: SpendOutcome | null;
-      try {
-        taken = await spentCoins.holdForAgent(attempt);
-      } catch {
-        throw new Error(spentCoinText('spent-coins-unreadable', 'sent'));
-      }
-      if (taken) throw new Error(spentCoinText(refusalOf(taken), 'sent'));
+    startCall(): AgentCallCoins {
+      const mark = spentCoins.mark();
+      return {
+        spentAmong: outpoints => spentCoins.spentAmong(outpoints, mark),
+        async hold(attempt) {
+          let taken: SpendOutcome | null;
+          try {
+            taken = await spentCoins.holdForAgent(attempt, mark);
+          } catch {
+            throw new Error(spentCoinText('spent-coins-unreadable', 'sent'));
+          }
+          if (taken) throw new Error(spentCoinText(refusalOf(taken), 'sent'));
+        },
+      };
     },
     /**
      * Notes what became of a broadcast, the agent's or a person's; a person's is
@@ -96,6 +117,5 @@ export function createAgentCoins({ scan, area, now, isUnspent }: AgentCoinsDeps)
       if (outcome !== 'refused') cache.drop();
       return spentCoins.note(attempt, outcome);
     },
-    spentAmong: spentCoins.spentAmong,
   };
 }
