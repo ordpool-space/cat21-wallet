@@ -191,8 +191,11 @@ coins of every broadcast, by the agent or in the popup, are noted in
 (`tellingSpends`), so the note stands while the answer is out and outlives a
 restart of the service worker or a closed popup. The agent sends nothing when
 its note is not stored, or when another broadcast noted one of the coins after
-the signature. Noted coins count nowhere in the agent's coin list and in
-`wallet_status` (`agent-coins.ts`), and the signer refuses them before it books
+the signature. Noted coins are in no coin list of the agent and in no balance of
+`wallet_status` (`agent-coins.ts`); while the network still lists them, both that
+answer (`heldSats`) and a refusal over the paying coins (`heldCoins`) say that
+they are held back and when to try again, so an agent does not read missing
+money. And the signer refuses them before it books
 or touches a key (`coin-already-spent`, `coin-maybe-spent` while the outcome is
 unclear). A clear refusal (a 4xx or the busy API) takes away the note of its own
 attempt and no other. Otherwise a coin is free again when a read of its account

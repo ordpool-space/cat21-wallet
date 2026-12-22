@@ -36,6 +36,7 @@ import type {
   Cat21TransferIntent as SdkCat21TransferIntent,
 } from 'ordpool-sdk/core';
 
+import type { HeldCoins } from '@shared/cat21/held-coins';
 import type { OtherAddressFunds } from '@shared/cat21/other-address-funds';
 
 /* ------------------------------- Intents ------------------------------- */
@@ -277,6 +278,12 @@ interface Cat21RpcDenied {
    * to the payment address. The same sentence a person reads in the dialog.
    */
   otherAddressFunds?: OtherAddressFunds;
+  /**
+   * Set on such a refusal to an agent while coins at the payment address are held
+   * back, since an earlier transaction of this wallet spent them or may have:
+   * how many sats, and when to try again.
+   */
+  heldCoins?: HeldCoins;
   /**
    * Structured facts for a `funding-selection-changed` denial: the pinned
    * funding coin the preview showed is gone or no longer covers, so the flow

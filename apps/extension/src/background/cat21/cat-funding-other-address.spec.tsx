@@ -66,7 +66,7 @@ import { inMemoryKeySlice } from '@app/store/in-memory-key/in-memory-key.slice';
 import { networksSlice } from '@app/store/networks/networks.slice';
 import { uiSlice } from '@app/store/ui/ui.slice';
 
-import { createAgentCoins } from './agent-coins';
+import { createAgentCoins, heldAt } from './agent-coins';
 import { runAutonomousCat21Call } from './background-agent-call';
 import { type ExpectedAccount, createBackgroundSigner, keyAccessOn } from './background-signer';
 import { postBidWithSession } from './cat21-deps-io';
@@ -393,8 +393,11 @@ async function agentCall(
       spentToday: id => ledger.spentToday(id),
       fetchCat: () => Promise.resolve(cat),
       // As `readCatFunding` in background.ts.
-      readFunding: async (fingerprint, descriptor, paymentAddress) =>
-        catFunding(await coins.read({ fingerprint, descriptor }), paymentAddress),
+      readFunding: (fingerprint, descriptor, paymentAddress) =>
+        coins.read({ fingerprint, descriptor }).then(utxos => ({
+          ...catFunding(utxos, paymentAddress),
+          held: heldAt(utxos, paymentAddress),
+        })),
       contentPorts: () => ({
         classifyOutpoint: classify,
         catUtxoContent: { inspectCatUtxo: outpoint => Promise.resolve(onlyTheCat(outpoint)) },
@@ -1023,7 +1026,16 @@ describe('an agent action after a broadcast, while electrs still lists the spent
       expect(broadcast.map(spentBy)).toEqual([[PAYMENT_OUTPOINT], [SECOND_OUTPOINT]]);
 
       const third = await runAgent('mint', later);
-      expect(third.ok ? '' : third.value.detail).toMatch(/^funding-pick-failed: Insufficient/u);
+      if (third.ok) throw new Error('expected a refusal');
+      expect(third.value.detail).toMatch(/^funding-pick-failed: Insufficient/u);
+      // The money is there, and the agent reads so.
+      expect(third.value.heldCoins).toEqual({
+        sats: PAYMENT_COIN.value + SECOND_PAYMENT_COIN.value,
+        message:
+          outcome === 'sent'
+            ? 'Some coins are held back, because an earlier transaction spent them. Try again once it has confirmed.'
+            : 'Some coins are held back, because an earlier transaction may have spent them. Try again in 10 minutes.',
+      });
       expect(broadcast).toHaveLength(2);
     }
   );
@@ -1098,6 +1110,68 @@ describe('an agent action after a broadcast, while electrs still lists the spent
     expect(await runAgent('mint', worker)).toMatchObject({ ok: true });
     expect(await runPopup('mint', worker)).toMatchObject({ ok: true });
     expect(broadcast.map(spentBy)).toEqual([[PAYMENT_OUTPOINT], [PAYMENT_OUTPOINT]]);
+  });
+
+  it('holds back no coin that is gone, at another address or already dust', async () => {
+    const { coins } = startWorker();
+    const dust = { ...PAYMENT_COIN, txid: 'a4'.repeat(32), value: 300 };
+    const listed = [PAYMENT_COIN, RECEIVE_1_COIN, dust];
+    fakeEsplora(listed);
+    const own = await account();
+    const key = { fingerprint: FINGERPRINT, descriptor: own.nativeSegwitDescriptor };
+    async function held() {
+      return heldAt(await coins.read(key), own.paymentAddress);
+    }
+    expect(await held()).toBeNull();
+    await noteSent(coins, `${RECEIVE_1_COIN.txid}:0`, `${dust.txid}:0`);
+    expect(await held()).toBeNull();
+    await noteSent(coins, PAYMENT_OUTPOINT);
+    expect(await held()).toMatchObject({ sats: 80_000 });
+    listed.shift();
+    await noteSent(coins, PAYMENT_OUTPOINT);
+    expect(await held()).toBeNull();
+  });
+
+  it('a held cat coin that is dust or a pending input counts nowhere', async () => {
+    const utxo = { ...PAYMENT_COIN, path: '', keyOrigin: '' };
+    const [gone, dust] = ['a4', 'a5'].map(byte => ({ ...utxo, txid: byte.repeat(32) }));
+    const all = [utxo, gone, dust];
+    const coins: Worker['coins'] = createAgentCoins({
+      scan: async () => {
+        // Noted while the read runs, so this read frees none of them.
+        await noteSent(coins, ...all.map(({ txid }) => `${txid}:0`));
+        return {
+          confirmed: all,
+          inbound: [],
+          outbound: [gone],
+          protected: all,
+          dust: [dust],
+          unspendable: all,
+          available: [],
+          unchecked: [],
+        };
+      },
+      area: sessionArea(),
+      now: () => 0,
+      isUnspent: () => Promise.reject(new Error('not asked')),
+    });
+    const { held } = await coins.read({ fingerprint: FINGERPRINT, descriptor: 'wpkh(any)' });
+    expect(held).toEqual([{ utxo, outcome: 'sent' }]);
+  });
+
+  it('a held coin with a cat counts once', async () => {
+    const { coins } = startWorker();
+    fakeEsplora([PAYMENT_COIN]);
+    vi.spyOn(getCat21OrdApiClient(), 'fetchOutput').mockResolvedValue({
+      value: 80_000,
+      indexed: true,
+      cats: [`${CAT_ID}i0`],
+    });
+    const own = await account();
+    const key = { fingerprint: FINGERPRINT, descriptor: own.nativeSegwitDescriptor };
+    expect((await coins.read(key)).protected).toHaveLength(1);
+    await noteSent(coins, PAYMENT_OUTPOINT);
+    expect(heldAt(await coins.read(key), own.paymentAddress)).toMatchObject({ sats: 80_000 });
   });
 
   it('wallet_status counts no spent coin, wherever it sat', async () => {

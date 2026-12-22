@@ -3465,9 +3465,7 @@ describe('no request reaches Leather’s API: coins and history come address by 
     expect(src).toContain('const utxos = await agentCoins.read({ fingerprint, descriptor });');
     // wallet_status reports the buckets apart (`coinSats`), never the funding
     // list, which holds the cat-bearing and unchecked coins as well.
-    expect(src).toContain(
-      'return coinSats(await agentCoins.read({ fingerprint, descriptor }), address);'
-    );
+    expect(src).toContain('return { ...coinSats(utxos, address), held: heldAt(utxos, address) };');
     expect(src).toContain('paymentCoinSats: readPaymentCoinSats,');
     const agentCoins = liveCode(read(join(EXTENSION_ROOT, 'src/background/cat21/agent-coins.ts')));
     expect(agentCoins).toMatch(/const cache = createAgentUtxoCache\(/u);
@@ -3506,7 +3504,7 @@ describe('no request reaches Leather’s API: coins and history come address by 
     }
     // The funding read itself never goes past the cache.
     const readCatFunding = /async function readCatFunding\([\s\S]*?\n\}/u.exec(src)?.[0] ?? '';
-    expect(readCatFunding).toContain('return catFunding(utxos, ');
+    expect(readCatFunding).toContain('...catFunding(utxos, paymentAddress), held: heldAt(');
     expect(readCatFunding).not.toContain('getUtxosService');
     expect(src.match(/\.getDescriptorUtxos\(/gu)).toHaveLength(1);
   });

@@ -64,6 +64,7 @@ import {
   COIN_NOT_AT_PAYMENT_ADDRESS,
   COIN_NOT_AT_PAYMENT_ADDRESS_SENTENCE,
 } from '@shared/cat21/coin-addresses';
+import type { HeldCoins } from '@shared/cat21/held-coins';
 import type { OtherAddressFunds } from '@shared/cat21/other-address-funds';
 import { withSpentCoinText } from '@shared/cat21/spent-coin-refusals';
 
@@ -200,6 +201,12 @@ export interface Cat21RpcDeps {
    * paying coins carries them; it scans those coins, so nothing else asks.
    */
   otherAddressFunds(): Promise<OtherAddressFunds | null>;
+  /**
+   * What the last `spendableUtxos` read held back at the payment address, since
+   * an earlier transaction of this wallet spent it or may have. Null when
+   * nothing, and in the popup, where a person may spend such a coin again.
+   */
+  heldCoins(): HeldCoins | null;
   /**
    * What these deps' signers booked against the daily limit so far, running
    * totals; `namingWhatStaysBooked` tells an attempt's share from them.
@@ -444,7 +451,7 @@ export class Cat21RpcService {
   /**
    * The denial of a failed mint, transfer or bid. A refusal about the coins
    * that would pay also names the sats at the account's other addresses, the
-   * fact the dialog shows a person.
+   * fact the dialog shows a person, and the coins held back from an agent.
    */
   private async fundedActionDenial(err: unknown): Promise<Cat21RpcResult> {
     const result = mapCoreError(err);
@@ -455,10 +462,16 @@ export class Cat21RpcService {
       result.value.reason === 'funding-selection-changed' ||
       result.value.detail?.startsWith('funding-pick-failed: ');
     if (!isAboutFunding) return result;
+    const held = this.deps.heldCoins();
     const elsewhere = await this.deps.otherAddressFunds();
-    return elsewhere
-      ? { ok: false, value: { ...result.value, otherAddressFunds: elsewhere } }
-      : result;
+    return {
+      ok: false,
+      value: {
+        ...result.value,
+        ...(held ? { heldCoins: held } : {}),
+        ...(elsewhere ? { otherAddressFunds: elsewhere } : {}),
+      },
+    };
   }
 
   /**

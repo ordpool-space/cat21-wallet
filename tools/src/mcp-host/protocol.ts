@@ -178,6 +178,8 @@ const RESULT_UNKNOWN_NOTE =
   'answered; bookedSats null means it is not known whether the attempt counts. When the host ' +
   'itself stopped waiting it cannot know the booking: read ' +
   'limits.remainingTodaySats in wallet_status.' +
+  ' If a denial has heldCoins, the money is there but held back for now: its message says when ' +
+  'to try again.' +
   ' If a denial has consentFacts, a person would be asked to confirm what leaves with a coin: ' +
   'its requests are the ones the wallet dialog shows (statements word for word), which only a ' +
   'person in the wallet can confirm.';
@@ -217,16 +219,17 @@ export const CAT21_MCP_TOOLS = [
     description:
       'Call this first. Answers connected, unlocked, network, agentMode (active or off), ' +
       'paymentAddress, ordinalsAddress, spendableSats, otherAddressSats, protectedSats, ' +
-      'uncheckedSats, uncheckedCauses, limits { perActionSats, remainingTodaySats } and next: one sentence ' +
+      'uncheckedSats, uncheckedCauses, heldSats, limits { perActionSats, remainingTodaySats } and next: one sentence ' +
       'saying what to do next. Plan with spendableSats only: confirmed coins at the payment ' +
       'address without a cat (checked on mainnet only; other assets are not looked for here). ' +
       'otherAddressSats sit at other addresses of this account and cannot pay for a cat21_* ' +
       'action: the person sends them to paymentAddress first (the wallet keeps back coins with ' +
       'other assets). ' +
       'protectedSats sit on coins with a cat, uncheckedSats on coins that could not be checked, ' +
-      'for the reasons in uncheckedCauses. The numbers can be up to 30 seconds old. A transaction ' +
-      "this wallet sends itself, yours or the person's, shows at once: the coins it spent no " +
-      'longer count, also when its answer was unclear, and its change counts once it is ' +
+      'for the reasons in uncheckedCauses, heldSats on coins that an earlier transaction of ' +
+      'this wallet spent or may have spent: they are not missing, next says when to try again. The numbers can be up to 30 seconds old. A transaction ' +
+      "this wallet sends itself, yours or the person's, shows at once: the coins it spent leave " +
+      'spendableSats, also when its answer was unclear, and its change counts once it is ' +
       'confirmed. When a website lets the wallet sign and sends the transaction itself, the ' +
       'wallet is not told: the old numbers can still come back for up to 30 seconds, and until ' +
       'electrs knows the transaction.',

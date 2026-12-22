@@ -34,7 +34,7 @@ import {
 
 import { queueAnalyticsRequest } from './background-analytics';
 import { resolveAcceptBid } from './cat21/accept-bid-resolver';
-import { type AgentCallCoins, createAgentCoins } from './cat21/agent-coins';
+import { type AgentCallCoins, createAgentCoins, heldAt } from './cat21/agent-coins';
 import { runAutonomousCat21Call } from './cat21/background-agent-call';
 import { makeBackgroundProbeStateCache } from './cat21/background-probe-state';
 import {
@@ -236,12 +236,13 @@ const agentCoins = createAgentCoins({
 });
 async function readCatFunding(fingerprint: string, descriptor: string, paymentAddress: string) {
   const utxos = await agentCoins.read({ fingerprint, descriptor });
-  return catFunding(utxos, paymentAddress);
+  return { ...catFunding(utxos, paymentAddress), held: heldAt(utxos, paymentAddress) };
 }
 // HACK -- Cat21: the same read as `wallet_status` reports it, where a coin with
-// a cat or one the probe could not check is not spendable.
+// a cat or one the probe could not check is not spendable, and what is held back.
 async function readPaymentCoinSats(fingerprint: string, descriptor: string, address: string) {
-  return coinSats(await agentCoins.read({ fingerprint, descriptor }), address);
+  const utxos = await agentCoins.read({ fingerprint, descriptor });
+  return { ...coinSats(utxos, address), held: heldAt(utxos, address) };
 }
 
 // HACK -- Cat21: a sender in the shape the own-page check reads.

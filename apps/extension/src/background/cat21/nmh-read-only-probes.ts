@@ -17,7 +17,7 @@
  *          payload: { connected, unlocked, network, agentMode,
  *                     paymentAddress, ordinalsAddress, spendableSats,
  *                     otherAddressSats, protectedSats, uncheckedSats,
- *                     uncheckedCauses, limits, next } }
+ *                     uncheckedCauses, heldSats, limits, next } }
  *
  *   in : { type: 'fee_rates',         id: string }
  *   out: { type: 'fee_rates:result',

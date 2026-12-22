@@ -2,10 +2,12 @@
  * The agent's coins in the service worker: the 30 s read (`agent-utxo-cache.ts`)
  * without the coins this wallet's broadcasts spent (`spent-coins.ts`). They are
  * taken out of every answer when it is handed out, so a read that was running
- * or already kept at the broadcast does not hand one out either.
+ * or already kept at the broadcast does not hand one out either; they are named
+ * apart as `held`, so the agent does not take them for missing money.
  */
-import type { UtxoTotals } from '@leather.io/services';
+import { type UtxoTotals, paysSameScript } from '@leather.io/services';
 
+import { type HeldCoins, heldCoins } from '@shared/cat21/held-coins';
 import { refusalOf, spentCoinText } from '@shared/cat21/spent-coin-refusals';
 import type { SpendAttempt, SpendOutcome } from '@shared/cat21/spent-outpoints';
 
@@ -48,7 +50,41 @@ function listingOf(totals: UtxoTotals): CoinListing {
   };
 }
 
-/** Takes the spent coins out of every bucket; they count nowhere. */
+interface HeldCoin {
+  utxo: UtxoTotals['available'][number];
+  outcome: SpendOutcome;
+}
+
+/** The account's coins without the spent ones, and those of them that would count otherwise. */
+export interface AgentUtxos extends UtxoTotals {
+  held: HeldCoin[];
+}
+
+/**
+ * The spent coins the chain still lists as unspent and worth spending: a pending
+ * transaction's inputs are gone, not held, and dust counts nowhere either.
+ */
+function heldOf(totals: UtxoTotals, spent: ReadonlyMap<string, SpendOutcome>): HeldCoin[] {
+  const never = new Set([...totals.outbound, ...totals.dust].map(outpointOf));
+  const listed = new Map(
+    [...totals.available, ...totals.protected].map(utxo => [outpointOf(utxo), utxo])
+  );
+  return [...listed].flatMap(([outpoint, utxo]) => {
+    const outcome = never.has(outpoint) ? undefined : spent.get(outpoint);
+    return outcome ? [{ utxo, outcome }] : [];
+  });
+}
+
+/** What is held back of the coins at `address`, the only ones an action pays with. */
+export function heldAt({ held }: AgentUtxos, address: string): HeldCoins | null {
+  return heldCoins(
+    held
+      .filter(({ utxo }) => paysSameScript(utxo.address, address))
+      .map(({ utxo, outcome }) => ({ value: utxo.value, outcome }))
+  );
+}
+
+/** Takes the spent coins out of every bucket. */
 function withoutSpent(totals: UtxoTotals, spent: ReadonlyMap<string, SpendOutcome>): UtxoTotals {
   function isLeft(utxo: { txid: string; vout: number }) {
     return !spent.has(outpointOf(utxo));
@@ -78,7 +114,7 @@ export function createAgentCoins({ scan, area, now, isUnspent }: AgentCoinsDeps)
   });
   return {
     /** The account's coins the agent may count and spend. */
-    async read(account: CoinAccount): Promise<UtxoTotals> {
+    async read(account: CoinAccount): Promise<AgentUtxos> {
       // A coin spent while the read runs stays out, whatever releases it meanwhile.
       const mark = spentCoins.mark();
       const totals = await cache.get(account);
@@ -86,7 +122,7 @@ export function createAgentCoins({ scan, area, now, isUnspent }: AgentCoinsDeps)
         [...totals.confirmed, ...totals.inbound].map(outpointOf),
         mark
       );
-      return withoutSpent(totals, spent);
+      return { ...withoutSpent(totals, spent), held: heldOf(totals, spent) };
     },
     /**
      * The spent coins as one agent call asks for them, started before it reads a

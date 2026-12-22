@@ -114,14 +114,18 @@ answers each call when it comes:
   - `protectedSats`: coins held back because a cat sits on them.
   - `uncheckedSats`: coins held back because they could not be checked, for the
     reasons in `uncheckedCauses`; they may turn spendable once they can be.
+  - `heldSats`: coins held back because an earlier transaction of this wallet
+    spent them, or may have, while the network still lists them. They are not
+    missing money: `next` says when to try again, and an action refused over the
+    coins that would pay carries the same in `heldCoins: { sats, message }`.
   - No coin counts twice. Unconfirmed coins, dust and coins already being spent
     count nowhere. Coins are checked for cats on mainnet only. The numbers can
     be up to 30 seconds old. A transaction this wallet sends itself, the agent's
-    or the person's, shows at once: the coins it spent no longer count, also
-    when its answer was unclear, and its change counts once it is confirmed.
+    or the person's, shows at once: the coins it spent leave the other numbers,
+    also when its answer was unclear, and its change counts once it is confirmed.
     When a website lets the wallet sign a PSBT and sends the transaction itself,
     the wallet is not told: the old numbers can still come back for up to 30
-    seconds, and until electrs knows the transaction. All five are null, not 0,
+    seconds, and until electrs knows the transaction. All six are null, not 0,
     while the wallet is locked or its coins cannot be read.
 - `list_cats`: `[{ catId, catNumber, outpoint: { txid, vout }, valueSats }]`,
   the account's cats; `{ error }` names the fix (a locked wallet: unlock it).

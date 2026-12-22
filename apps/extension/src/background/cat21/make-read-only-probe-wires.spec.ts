@@ -9,6 +9,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { Cat21OrdApiClient, OrdCat21 } from '@leather.io/services';
 
+import type { HeldCoins } from '@shared/cat21/held-coins';
+
 import type { AccountPublic, ExpectedAccount } from './background-signer';
 import { makeReadOnlyProbeWires } from './make-read-only-probe-wires';
 
@@ -101,6 +103,7 @@ async function wires(
       protectedSats: 546,
       uncheckedSats: 7_000,
       uncheckedCauses: ['cat21-ord answered HTTP 503'],
+      held: null as HeldCoins | null,
     })
   );
   const cat21OrdClient = {
@@ -188,6 +191,7 @@ describe('wallet_status: what the agent needs before it acts', () => {
       protectedSats: 546,
       uncheckedSats: 7_000,
       uncheckedCauses: ['cat21-ord answered HTTP 503'],
+      heldSats: 0,
       limits: { perActionSats: 100_000, remainingTodaySats: 380_000 },
       next: expect.stringMatching(/^Ready/u),
     });
@@ -211,6 +215,7 @@ describe('wallet_status: what the agent needs before it acts', () => {
       protectedSats: null,
       uncheckedSats: null,
       uncheckedCauses: null,
+      heldSats: null,
       limits: { perActionSats: 100_000, remainingTodaySats: 380_000 },
     });
     expect(status.next).toMatch(/locked/u);
@@ -248,6 +253,7 @@ describe('every call reads the stored state again: nothing is captured', () => {
           protectedSats: 0,
           uncheckedSats: 0,
           uncheckedCauses: [],
+          held: null,
         }),
       cat21OrdClient: {
         fetchAddressCat21s: () => Promise.resolve({ cats: [] }),
@@ -310,6 +316,16 @@ describe('wallet_status still answers when a read it can do without fails', () =
     expect(status.paymentAddress).toBe('bc1q-payment');
   });
 
+  it('coins held back: their sats, and next says when to try again', async () => {
+    const { probes, paymentCoinSats } = await wires();
+    const read = await paymentCoinSats();
+    paymentCoinSats.mockResolvedValueOnce({ ...read, held: { sats: 80_000, message: 'Wait.' } });
+    const status = await probes.readWalletStatus();
+    expect(status).toMatchObject({ spendableSats: 42_000, heldSats: 80_000 });
+    expect(status).not.toHaveProperty('held');
+    expect(status.next).toMatch(/^Ready: .*\. Wait\.$/u);
+  });
+
   it('a coin read that fails: every coin number null, not zero, the rest answered', async () => {
     const { probes, paymentCoinSats } = await wires();
     paymentCoinSats.mockRejectedValueOnce(new Error('HTTP 503'));
@@ -320,6 +336,7 @@ describe('wallet_status still answers when a read it can do without fails', () =
       protectedSats: null,
       uncheckedSats: null,
       uncheckedCauses: null,
+      heldSats: null,
     });
     expect(status.limits).toEqual({ perActionSats: 100_000, remainingTodaySats: 380_000 });
   });

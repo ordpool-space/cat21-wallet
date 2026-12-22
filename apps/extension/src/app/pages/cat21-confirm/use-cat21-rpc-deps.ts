@@ -332,6 +332,7 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
             }),
           feeRates: () => getOrdpoolFeeRatesClient().fetchBitcoinFeeRates(),
         }),
+      heldCoins: () => null,
       bookings: () => ({ ...bookings }),
       // The four-class funding-safety scan and the cat UTXO content read,
       // shared with the background's agent calls (`ordContentPorts`).

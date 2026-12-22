@@ -1,13 +1,21 @@
-import { describe, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
+
+import { heldCoins } from './held-coins';
 
 describe('coins kept from the agent while an earlier transaction may have spent them', () => {
-  it.todo('a call that chose its coin before it was spent sends nothing, though a read freed it');
-  it.todo('a coin the outspend read says is spent counts as sent and is not asked for again');
-  it.todo('a refusal and wallet_status say that coins are held back and when to try again');
-  it.todo('the held sats are a number of their own');
-});
+  const sent = { value: 1_000, outcome: 'sent' } as const;
+  const unclear = { value: 20_000, outcome: 'unclear' } as const;
+  const later = 'Some coins are held back, because an earlier transaction ';
 
-describe('coins at other addresses are scanned within bounds', () => {
-  it.todo('a few at a time, none after the wait is over, each coin once');
-  it.todo('the dialog scans them only when the payment address does not cover the action');
+  it.each([
+    [[unclear], 20_000, `${later}may have spent them. Try again in 10 minutes.`],
+    [[sent, unclear], 21_000, `${later}may have spent them. Try again in 10 minutes.`],
+    [[sent, sent], 2_000, `${later}spent them. Try again once it has confirmed.`],
+  ])('%j', (coins, sats, message) => {
+    expect(heldCoins(coins)).toEqual({ sats, message });
+  });
+
+  it('says nothing when none is held', () => {
+    expect(heldCoins([])).toBeNull();
+  });
 });

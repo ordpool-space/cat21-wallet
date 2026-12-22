@@ -480,6 +480,7 @@ function makeDeps(overrides: Partial<Cat21RpcDeps> = {}): SpyDeps {
       Promise.resolve([{ txid: defaultUtxo().txid, vout: 0, value: 50_000 }])
     ),
     otherAddressFunds: () => Promise.resolve(null),
+    heldCoins: () => null,
     bookings: () => ({ sats: 0, unclear: 0 }),
     classifyOutpoint: vi.fn(() => Promise.resolve('clean' as const)),
     // The cat UTXO carries only its cat, on the cat's sat; any other coin (a
@@ -768,8 +769,9 @@ describe('Cat21RpcService.mint', () => {
       }
     );
 
-    describe('every funding refusal names the sats at other addresses, like the dialog', () => {
+    describe('every funding refusal names the sats at other addresses and those held back', () => {
       const ELSEWHERE = { sats: 40_000, paymentAddress: ACCOUNT_PAYMENT_ADDR, message: 'there' };
+      const HELD = { sats: 7_000, message: 'later' };
       const KINDS = ['mint', 'transfer', 'place_bid'] as const;
 
       it.each(
@@ -786,7 +788,11 @@ describe('Cat21RpcService.mint', () => {
         const pin = why === 'changed' ? { ...FUNDING_COIN, bucket: 'clean' as const } : null;
         async function refusal(funds: typeof ELSEWHERE | null) {
           const service = new Cat21RpcService(
-            makeDeps({ ...base, otherAddressFunds: () => Promise.resolve(funds) })
+            makeDeps({
+              ...base,
+              otherAddressFunds: () => Promise.resolve(funds),
+              heldCoins: () => (funds ? HELD : null),
+            })
           );
           const result = await runFunded(service, kind, pin);
           if (result.ok) throw new Error('expected a denial');
@@ -802,12 +808,17 @@ describe('Cat21RpcService.mint', () => {
             missing: without.detail?.startsWith('funding-pick-failed: '),
           }[why]
         ).toBeTruthy();
-        expect((await refusal(ELSEWHERE)).otherAddressFunds).toEqual(ELSEWHERE);
+        expect(without).not.toHaveProperty('heldCoins');
+        expect(await refusal(ELSEWHERE)).toMatchObject({
+          otherAddressFunds: ELSEWHERE,
+          heldCoins: HELD,
+        });
       });
 
       it('a refusal that is not about funding does not', async () => {
         const deps = makeDeps({
           otherAddressFunds: () => Promise.resolve(ELSEWHERE),
+          heldCoins: () => HELD,
           signWithConfirmation: vi.fn(() => Promise.reject(new Error('cancelled'))),
         });
         const result = await new Cat21RpcService(deps).mint(makeIntent(), 'popup');

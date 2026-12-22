@@ -25,6 +25,7 @@ import {
   fetchCatIdsAtAddress,
   fetchCatIdsAtAddressSkippingOthers,
 } from '@shared/cat21/cat21-ord-cats';
+import type { HeldCoins } from '@shared/cat21/held-coins';
 
 import { toBidNetwork } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
 
@@ -61,9 +62,14 @@ interface WalletStatusAnswer {
   uncheckedSats: number | null;
   /** Why coins could not be checked, each cause once; null like `spendableSats`. */
   uncheckedCauses: string[] | null;
+  /**
+   * Its sats held back because an earlier transaction of this wallet spent them
+   * or may have; null like `spendableSats`. `next` then says when to try again.
+   */
+  heldSats: number | null;
   /** The per-action limit and what is left of today's (UTC); null without a policy. */
   limits: { perActionSats: number; remainingTodaySats: number } | null;
-  /** What to do next, in one sentence. */
+  /** What to do next, in one sentence, and one more while coins are held back. */
   next: string;
 }
 
@@ -113,12 +119,12 @@ interface MakeProbeWiresArgs {
   readAccount(expected: ExpectedAccount): Promise<AccountPublic>;
   /** `SpendLedger.spentToday`. */
   spentToday(accountId: string): Promise<number>;
-  /** The sats at the payment address, by coin bucket (`coinSats`). */
+  /** The sats at the payment address, by coin bucket (`coinSats`), and those held back. */
   paymentCoinSats(
     fingerprint: string,
     nativeSegwitDescriptor: string,
     paymentAddress: string
-  ): Promise<CoinSats>;
+  ): Promise<CoinSats & { held: HeldCoins | null }>;
   cat21OrdClient: Pick<Cat21OrdApiClient, 'fetchAddressCat21s' | 'fetchCat21' | 'fetchStatus'>;
   /** The wallet's fee rates (`fetchBitcoinFeeRates`, fresh). */
   feeRates(): Promise<{
@@ -354,6 +360,7 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
         protectedSats: null,
         uncheckedSats: null,
         uncheckedCauses: null,
+        heldSats: null,
         // Unknown while the ledger cannot be read: null, not a guess.
         limits:
           policy && spent !== null
@@ -368,14 +375,21 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
       const account = await readAccountOnce(stored.expected);
       const [fingerprint] = stored.expected.accountId.split(':');
       // A coin read that fails leaves the balance unknown; the status stands.
-      const sats = await orNull(() =>
+      const read = await orNull(() =>
         args.paymentCoinSats(fingerprint, account.nativeSegwitDescriptor, account.paymentAddress)
       );
-      return {
+      const answer = {
         ...status,
         paymentAddress: account.paymentAddress,
         ordinalsAddress: account.ordinalsAddress,
+      };
+      if (!read) return answer;
+      const { held, ...sats } = read;
+      return {
+        ...answer,
         ...sats,
+        heldSats: held?.sats ?? 0,
+        next: held ? `${answer.next} ${held.message}` : answer.next,
       };
     },
 

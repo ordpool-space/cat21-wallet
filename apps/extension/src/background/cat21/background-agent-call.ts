@@ -31,6 +31,7 @@ import type { BitcoinNetworkModes, NetworkConfiguration } from '@leather.io/mode
 
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
 import { type CoinAddresses, catCoinAddress } from '@shared/cat21/coin-addresses';
+import type { HeldCoins } from '@shared/cat21/held-coins';
 import { withSpentCoinText } from '@shared/cat21/spent-coin-refusals';
 
 import { contentIndexEndpoints } from '@app/features/plain-send-coins/content-index-endpoints';
@@ -72,6 +73,10 @@ interface AgentCallSigner {
   bookings(): LimitBookings;
 }
 
+export interface AgentFunding extends CatFunding {
+  held: HeldCoins | null;
+}
+
 export interface AgentCallWires {
   /** Whether `chrome.storage.session` holds the session key; its value is not read. */
   isUnlocked(): Promise<boolean>;
@@ -97,12 +102,15 @@ export interface AgentCallWires {
   spentToday(accountId: string): Promise<number>;
   /** The cat `catId` as cat21-ord has it now (`fetchCatById`). */
   fetchCat(catId: CatId): Promise<Cat21OrdCat>;
-  /** The descriptor's coins as a cat action paid from `paymentAddress` uses them (`catFunding`). */
+  /**
+   * The descriptor's coins as a cat action paid from `paymentAddress` uses them
+   * (`catFunding`), and what is held back of them (`heldAt`).
+   */
   readFunding(
     fingerprint: string,
     nativeSegwitDescriptor: string,
     paymentAddress: string
-  ): Promise<CatFunding>;
+  ): Promise<AgentFunding>;
   contentPorts(
     network: BitcoinNetworkModes
   ): Pick<Cat21RpcDeps, 'classifyOutpoint' | 'catUtxoContent'>;
@@ -159,7 +167,7 @@ export async function runAutonomousCat21Call(
   const { expected, policy } = stored;
   if (!policy || !policy.enabled) return denied('agent-disabled', 'agent mode is off');
   // This call's last read of the coins, and the cat it acts on.
-  let funding: CatFunding | null = null;
+  let funding: AgentFunding | null = null;
   let catCoin: CoinAddresses = {};
   // Before the first read of a coin or cat: what is spent from here on is noticed.
   const coins = wires.startCall();
@@ -237,6 +245,7 @@ export async function runAutonomousCat21Call(
         throw new Error(`funding-read-failed: ${withSpentCoinText(why, 'signed')}`);
       }
     },
+    heldCoins: () => funding?.held ?? null,
     otherAddressFunds: () =>
       readOtherAddressFunds({
         coins: funding?.otherAddressCoins ?? [],

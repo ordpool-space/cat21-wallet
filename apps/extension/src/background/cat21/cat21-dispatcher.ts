@@ -155,6 +155,9 @@ export function makeWiringPendingDeps(): Cat21RpcDeps {
     otherAddressFunds() {
       return Promise.resolve(null);
     },
+    heldCoins() {
+      return null;
+    },
     bookings() {
       return { sats: 0, unclear: 0 };
     },

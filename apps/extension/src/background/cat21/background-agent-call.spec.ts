@@ -50,6 +50,7 @@ const FUNDING = { txid: 'aa'.repeat(32), vout: 1, value: 100_000 };
 const FUNDING_READ = {
   coins: [FUNDING],
   otherAddressCoins: [],
+  held: null,
   coinAddresses: { [`${FUNDING.txid}:${FUNDING.vout}`]: BIP84_FIRST_ADDRESS },
 };
 const POLICY: AgentPolicy = {
