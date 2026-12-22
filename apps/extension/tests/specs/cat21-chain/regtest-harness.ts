@@ -477,6 +477,12 @@ export async function getEsploraTx(txid: string, timeoutMs = 30_000): Promise<Es
   }
 }
 
+/** Posts a raw transaction to electrs; its status and body, a refusal by the node included. */
+export async function postRawTx(rawHex: string): Promise<{ status: number; body: string }> {
+  const resp = await fetch(`${ELECTRS_BASE}/tx`, { method: 'POST', body: rawHex });
+  return { status: resp.status, body: (await resp.text()).trim() };
+}
+
 export interface EsploraUtxo {
   txid: string;
   vout: number;

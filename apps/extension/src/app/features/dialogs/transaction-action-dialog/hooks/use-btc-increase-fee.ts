@@ -7,10 +7,15 @@ import BigNumber from 'bignumber.js';
 import { changeDustFloor } from 'ordpool-sdk/core';
 import * as yup from 'yup';
 
+/* HACK -- Cat21: `isTaprootPayer` served only the upstream input code kept below. Upstream:
 import { getSizeInfo, isTaprootPayer } from '@leather.io/bitcoin';
+*/
+import { getSizeInfo } from '@leather.io/bitcoin';
 import { keyOriginToDerivationPath } from '@leather.io/crypto';
 import type { BitcoinTx } from '@leather.io/models';
+/* HACK -- Cat21: used only by the upstream input code kept below.
 import { emptyUtxos } from '@leather.io/services';
+*/
 /* HACK -- Cat21: `sumMoney` served only the balance check commented out below. Upstream:
 import { createMoney, isError, sumMoney } from '@leather.io/utils';
 */
@@ -30,10 +35,14 @@ import { useBitcoinFeeRates } from '@app/query/bitcoin/fees/bitcoin-fee-rates.ho
 import { useBitcoinBroadcastTransaction } from '@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction';
 import { useCurrentNativeSegwitUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import { useBitcoinScureLibNetworkConfig } from '@app/store/accounts/blockchain/bitcoin/bitcoin-keychain';
+/* HACK -- Cat21: the inputs' keys come from the bump check (use-bump-check.ts).
 import { useBitcoinPayerFromInput } from '@app/store/accounts/blockchain/bitcoin/bitcoin-payer';
+*/
 import { useSignBitcoinTx } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 import { useCurrentAccountNativeSegwitIndexZeroPayer } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
 
+// HACK -- Cat21: a fee bump needs clean inputs of the account's own.
+import type { BumpInput } from './cat21-bump-guard';
 // HACK -- Cat21: the replacement pays its unconfirmed descendants' fees too.
 import { replacementDescendantsMessage } from './cat21-rbf-descendants';
 /* HACK -- Cat21: the replacement's fee follows Bitcoin Core's rules through the
@@ -52,6 +61,7 @@ import {
   createLocktimePreservingReplacement,
   replacementInputSequence,
 } from './cat21-rbf-replacement';
+import { useBumpCheck } from './use-bump-check';
 import { useReplacementDescendants } from './use-replacement-descendants';
 
 export function useBtcIncreaseFee(btcTx: BitcoinTx) {
@@ -61,12 +71,18 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
 
   const indexZeroPayer = useCurrentAccountNativeSegwitIndexZeroPayer();
   const currentBitcoinAddress = indexZeroPayer.address;
+  /* HACK -- Cat21: no input falls back to the 0/0 key. Upstream:
   const publicKey = indexZeroPayer.publicKey;
   const zeroIndexDerivationPath = keyOriginToDerivationPath(indexZeroPayer.keyOrigin);
   const { utxos, refetchUtxos } = useCurrentNativeSegwitUtxos();
+  */
+  const { refetchUtxos } = useCurrentNativeSegwitUtxos();
   const signTransaction = useSignBitcoinTx();
   const { broadcastTx, isBroadcasting } = useBitcoinBroadcastTransaction();
+  /* HACK -- Cat21: Upstream:
   const getPayerForOwnedUtxo = useBitcoinPayerFromInput();
+  */
+  const bumpCheck = useBumpCheck(btcTx, currentBitcoinAddress);
 
   const recipients = btcTx.vout.map(output => ({
     amount: createMoney(output.value, 'BTC'),
@@ -117,7 +133,11 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
     replacementVsize: feeVsize,
   });
 
+  /* HACK -- Cat21: the inputs are the checked ones (`checkBump`), each with its
+   * own script and key. Upstream:
   function generateUnsignedTx(payload: { feeRate: string; tx: BitcoinTx }) {
+  */
+  function generateUnsignedTx(payload: { feeRate: string; tx: BitcoinTx; inputs: BumpInput[] }) {
     /* HACK -- Cat21: preserve nLockTime through RBF per CLAUDE.md HARD RULE #1.
      * If the original tx is a CAT-21 mint (or any locktime-bearing tx) the
      * replacement MUST carry the same locktime value, otherwise the protocol
@@ -125,14 +145,16 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
      * a new Transaction with lockTime=0; `createLocktimePreservingReplacement`
      * (cat21-rbf-replacement.ts, unit-tested) copies the original's locktime. */
     const newTx = createLocktimePreservingReplacement(payload.tx.locktime);
-    const { vin, vout, fee: prevFee } = payload.tx;
+    const { vout, fee: prevFee } = payload.tx;
+    const signingConfig: BitcoinInputSigningConfig[] = [];
+
+    /* HACK -- Cat21: Upstream:
     const p2wpkh = btc.p2wpkh(publicKey, networkMode);
     const rbfAvailableUtxos = [
       ...(utxos ?? emptyUtxos).available,
       ...(utxos ?? emptyUtxos).outbound,
     ];
     const utxoMap = new Map(rbfAvailableUtxos.map(utxo => [`${utxo.txid}:${utxo.vout}`, utxo]));
-    const signingConfig: BitcoinInputSigningConfig[] = [];
 
     vin.forEach(input => {
       const ownedUtxo = utxoMap.get(`${input.txid}:${input.vout}`);
@@ -141,7 +163,8 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
       const tapInternalKey = isTaprootPayer(payer)
         ? { tapInternalKey: payer.payment.tapInternalKey }
         : {};
-
+    */
+    payload.inputs.forEach(input => {
       /* HACK -- Cat21: every replacement input takes sequence 0xfffffffd
        * (`replacementInputSequence`, cat21-rbf-replacement.ts, unit-tested):
        * it signals RBF, carries the BIP68 disable flag so no relative lock
@@ -155,17 +178,23 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
         sequence: replacementSequence,
         witnessUtxo: {
           // script = 0014 + pubKeyHash
+          /* HACK -- Cat21: Upstream:
           script: payer ? payer.payment.script : p2wpkh.script,
           amount: ownedUtxo ? BigInt(ownedUtxo.value) : BigInt(input.prevout.value),
+          */
+          script: input.script,
+          amount: BigInt(input.valueSats),
         },
-        ...tapInternalKey,
       });
 
       signingConfig.push({
         index: newTx.inputsLength - 1,
+        /* HACK -- Cat21: Upstream:
         derivationPath: payer
           ? keyOriginToDerivationPath(payer.keyOrigin)
           : zeroIndexDerivationPath,
+        */
+        derivationPath: keyOriginToDerivationPath(input.keyOrigin),
       });
     });
 
@@ -228,7 +257,17 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
 
   async function onSubmit(values: { feeRate: string }) {
     try {
+      /* HACK -- Cat21: checked afresh right before signing, not only when the
+       * dialog opened; a refusal signs nothing. Upstream:
       const { tx, signingConfig } = generateUnsignedTx({ feeRate: values.feeRate, tx: btcTx });
+      */
+      const checked = await bumpCheck.check();
+      if (checked.status === 'refused') throw new Error(checked.message);
+      const { tx, signingConfig } = generateUnsignedTx({
+        feeRate: values.feeRate,
+        tx: btcTx,
+        inputs: checked.inputs,
+      });
       await initiateTransaction(tx, signingConfig);
     } catch (e) {
       onError(e);
@@ -314,5 +353,7 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
     minimumFeeRate,
     /* HACK -- Cat21: the unconfirmed descendants the replacement evicts, or why it is blocked. */
     descendants,
+    /* HACK -- Cat21: whether the fee may be raised at all, or why not. */
+    bumpCheck: bumpCheck.state,
   };
 }

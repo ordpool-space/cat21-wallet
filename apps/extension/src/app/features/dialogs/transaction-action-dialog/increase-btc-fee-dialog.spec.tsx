@@ -58,6 +58,8 @@ vi.mock('@app/common/hooks/use-location-state', () => ({
 const descendantsState: { current: unknown } = {
   current: { status: 'known', descendants: [], feeSats: 0 },
 };
+/** Whether the fee may be raised; allowed unless a test sets it. */
+const bumpCheckState: { current: unknown } = { current: { status: 'allowed', inputs: [] } };
 vi.mock('./hooks/use-btc-increase-fee', () => ({
   useBtcIncreaseFee: () => ({
     isBroadcasting: false,
@@ -66,6 +68,7 @@ vi.mock('./hooks/use-btc-increase-fee', () => ({
     recipients: [],
     minimumFeeRate: 2,
     descendants: descendantsState.current,
+    bumpCheck: bumpCheckState.current,
   }),
 }));
 vi.mock('@app/components/bitcoin-transaction-item/bitcoin-transaction-item', () => ({
@@ -108,6 +111,7 @@ const knownCoins = {
 afterEach(() => {
   cleanup();
   descendantsState.current = { status: 'known', descendants: [], feeSats: 0 };
+  bumpCheckState.current = { status: 'allowed', inputs: [] };
 });
 
 function renderSheet() {
@@ -254,5 +258,26 @@ describe('IncreaseBtcFeeSheet: an unchecked coin', () => {
     expect(screen.queryByText(/Balance: \d/u)).toBeNull();
     fireEvent.click(screen.getByTestId('increase-fee-balance-unchecked-retry'));
     expect(retryBtcReads).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('IncreaseBtcFeeSheet: the inputs decide whether a fee may be raised', () => {
+  it.each([
+    ['while they are checked', { status: 'checking' }, 'Checking the coins of this transaction…'],
+    [
+      'and says why, when it is refused',
+      { status: 'refused', reason: 'input-carries-assets', message: 'the reason' },
+      'the reason',
+    ],
+  ])('offers no fee field %s', (_label, state, text) => {
+    balanceQuery.current = knownBalance;
+    coinQuery.current = knownCoins;
+    coinQuery.signing = knownCoins;
+    bumpCheckState.current = state;
+    renderSheet();
+    expect(screen.getByTestId('increase-fee-inputs-blocked').textContent).toBe(text);
+    expect(screen.queryByTestId('fee-input')).toBeNull();
+    expect(screen.queryByRole('button', { name: /try again/iu })).toBeNull();
+    expect(screen.getByTestId('bump-submit').hasAttribute('disabled')).toBe(true);
   });
 });

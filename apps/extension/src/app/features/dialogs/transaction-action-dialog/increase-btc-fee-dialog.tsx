@@ -77,8 +77,19 @@ export function IncreaseBtcFeeSheet() {
   const { isBroadcasting, sizeInfo, onSubmit, validationSchema, recipients } =
     useBtcIncreaseFee(btcTx);
   */
-  const { isBroadcasting, onSubmit, validationSchema, recipients, minimumFeeRate, descendants } =
-    useBtcIncreaseFee(btcTx);
+  const {
+    isBroadcasting,
+    onSubmit,
+    validationSchema,
+    recipients,
+    minimumFeeRate,
+    descendants,
+    bumpCheck,
+  } = useBtcIncreaseFee(btcTx);
+  /* HACK -- Cat21: the fee input only once the coins are read, the inputs are
+     proven clean and the descendants are known. */
+  const offersBump =
+    unknownCoins === null && bumpCheck.status === 'allowed' && descendants.status === 'known';
 
   /* HACK -- Cat21: the balance line reads "Balance unknown" for an unread
      balance; the fee increase itself comes out of the transaction's own
@@ -115,7 +126,10 @@ export function IncreaseBtcFeeSheet() {
         validateOnMount={false}
         validationSchema={validationSchema}
       >
+        {/* HACK -- Cat21: `isSubmitting` covers the check before signing. Upstream:
         {({ submitForm }) => (
+        */}
+        {({ submitForm, isSubmitting }) => (
           <>
             <Sheet
               isShowing={location.pathname === RouteUrls.IncreaseBtcFee}
@@ -126,9 +140,7 @@ export function IncreaseBtcFeeSheet() {
                   /* HACK -- Cat21: Upstream:
                   isDisabled={isBroadcasting}
                   */
-                  isDisabled={
-                    isBroadcasting || unknownCoins !== null || descendants.status !== 'known'
-                  }
+                  isDisabled={isBroadcasting || isSubmitting || !offersBump}
                   isBroadcasting={isBroadcasting}
                   onSubmit={submitForm}
                   onCancel={() => navigate(RouteUrls.Home)}
@@ -154,17 +166,27 @@ export function IncreaseBtcFeeSheet() {
                       {unknownCoins && (
                         <BtcBalanceNotKnown balance={unknownCoins} subject="coins" />
                       )}
-                      {/* HACK -- Cat21: the descendants the replacement must pay for are unread or unreadable. */}
-                      {!unknownCoins && descendants.status !== 'known' && (
-                        <Caption data-testid="increase-fee-descendants-blocked">
-                          {replacementDescendantsMessage(descendants)}
+                      {/* HACK -- Cat21: the inputs are being checked, or why the fee stays as it is. */}
+                      {!unknownCoins && bumpCheck.status !== 'allowed' && (
+                        <Caption data-testid="increase-fee-inputs-blocked">
+                          {bumpCheck.status === 'checking'
+                            ? 'Checking the coins of this transaction…'
+                            : bumpCheck.message}
                         </Caption>
                       )}
+                      {/* HACK -- Cat21: the descendants the replacement must pay for are unread or unreadable. */}
+                      {!unknownCoins &&
+                        bumpCheck.status === 'allowed' &&
+                        descendants.status !== 'known' && (
+                          <Caption data-testid="increase-fee-descendants-blocked">
+                            {replacementDescendantsMessage(descendants)}
+                          </Caption>
+                        )}
                       {/* HACK -- Cat21: what the replacement drops along with the original. */}
-                      {!unknownCoins && descendants.status === 'known' && (
+                      {offersBump && descendants.status === 'known' && (
                         <DroppedDescendants message={droppedDescendantsMessage(descendants)} />
                       )}
-                      {!unknownCoins && descendants.status === 'known' && (
+                      {offersBump && (
                         <Stack gap="space.01">
                           <BitcoinCustomFeeInput
                             isSendingMax={false}

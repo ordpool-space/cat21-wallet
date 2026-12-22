@@ -12,6 +12,9 @@ export const TEST_ACCOUNT_SECRET_KEY = process.env.EXTENSION_INTEGRATION_TEST_MN
 
 // If default wallet state changes, this needs to be updated
 export const testFingerprint = 'e87a850b';
+/** The session key that decrypts the test account's stored seed. */
+export const testAccountSessionKey =
+  'd904f412b8d116540017c302f3f7033813c95902af5a067c7befcc34fa5e5290709f157f80548603a1e4f8edc2c0d5d7';
 export function getTestSoftwareAccountDefaultWalletState() {
   return {
     active: {
@@ -350,14 +353,11 @@ export class OnboardingPage {
    * account
    */
   async signInWithTestAccount(id: string) {
-    const testAccountDerivedKey =
-      'd904f412b8d116540017c302f3f7033813c95902af5a067c7befcc34fa5e5290709f157f80548603a1e4f8edc2c0d5d7';
-
     const isSignedIn = async () => {
       const { encryptionKey } = await this.page.evaluate(() =>
         chrome.storage.session.get(['encryptionKey'])
       );
-      const hasSessionKey = encryptionKey === testAccountDerivedKey;
+      const hasSessionKey = encryptionKey === testAccountSessionKey;
       const hasTokensTab = await this.page.getByTestId(HomePageSelectors.TokensTabBtn).isVisible();
       const hasCollectiblesTab = await this.page
         .getByTestId(HomePageSelectors.CollectiblesTabBtn)
@@ -381,7 +381,7 @@ export class OnboardingPage {
 
       await this.page.evaluate(
         async encryptionKey => chrome.storage.session.set({ encryptionKey }),
-        testAccountDerivedKey
+        testAccountSessionKey
       );
 
       await this.page.goto(`chrome-extension://${id}/index.html`);

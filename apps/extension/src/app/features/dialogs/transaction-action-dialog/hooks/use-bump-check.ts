@@ -1,0 +1,53 @@
+import { useQuery } from '@tanstack/react-query';
+
+import type { BitcoinTx } from '@leather.io/models';
+
+import { classifyOutpointAt } from '@app/features/plain-send-coins/classify-coin';
+import { contentIndexEndpoints } from '@app/features/plain-send-coins/content-index-endpoints';
+import { useCurrentNativeSegwitUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
+import { useBitcoinPayerFromInput } from '@app/store/accounts/blockchain/bitcoin/bitcoin-payer';
+import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
+
+import { type BumpCheck, checkBump } from './cat21-bump-guard';
+
+type BumpCheckState = BumpCheck | { status: 'checking' };
+
+/**
+ * Whether the fee of `tx` may be raised (`checkBump`): `state` for the dialog,
+ * read when it opens, and `check` for a fresh answer right before signing.
+ */
+export function useBumpCheck(
+  tx: BitcoinTx,
+  paymentAddress: string
+): { state: BumpCheckState; check(): Promise<BumpCheck> } {
+  const { readFreshUtxos } = useCurrentNativeSegwitUtxos();
+  const payerFromCoin = useBitcoinPayerFromInput();
+  const endpoints = contentIndexEndpoints(useCurrentNetwork().chain.bitcoin.mode);
+
+  function check() {
+    return checkBump({
+      tx,
+      paymentAddress,
+      async readCoins() {
+        const { available, outbound } = await readFreshUtxos();
+        return [...available, ...outbound];
+      },
+      payerOf(coin) {
+        const { address, payment, keyOrigin } = payerFromCoin(coin);
+        return { address, script: payment.script, keyOrigin };
+      },
+      classify: endpoints && (outpoint => classifyOutpointAt(outpoint, endpoints)),
+    });
+  }
+
+  // The head starts with `cat21-ord-`, so the persisted cache leaves it out.
+  const query = useQuery({
+    queryKey: ['cat21-ord-bump-check', endpoints, paymentAddress, tx.txid],
+    queryFn: check,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  return { state: query.isFetching || !query.data ? { status: 'checking' } : query.data, check };
+}

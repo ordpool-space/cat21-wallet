@@ -288,7 +288,24 @@ describe('HARD RULE #1: nLockTime=21 cannot be silently dropped', () => {
         'src/app/features/dialogs/transaction-action-dialog/increase-btc-fee-dialog.tsx'
       )
     );
-    expect(dialog).toMatch(/\|\| descendants\.status !== 'known'/);
+    expect(dialog).toMatch(
+      /const offersBump =\s*unknownCoins === null && bumpCheck\.status === 'allowed' && descendants\.status === 'known';/
+    );
+  });
+
+  it('a fee bump needs clean inputs: checked right before signing, no input on a guessed key', () => {
+    // The rules are unit-tested (cat21-bump-guard.spec.ts); this pins that the
+    // hook signs only what the check returned, and that the dialog waits for it.
+    const dir = 'src/app/features/dialogs/transaction-action-dialog';
+    const hook = liveCode(read(join(EXTENSION_ROOT, dir, 'hooks/use-btc-increase-fee.ts')));
+    expect(hook).toMatch(
+      /const checked = await bumpCheck\.check\(\);\s*if \(checked\.status === 'refused'\) throw new Error\(checked\.message\);\s*const \{ tx, signingConfig \} = generateUnsignedTx\(\{[^}]*inputs: checked\.inputs,/u
+    );
+    expect(hook).toMatch(/payload\.inputs\.forEach\(input => \{/u);
+    expect(hook).not.toMatch(/zeroIndexDerivationPath|p2wpkh/u);
+    const dialog = liveCode(read(join(EXTENSION_ROOT, dir, 'increase-btc-fee-dialog.tsx')));
+    expect(dialog).toMatch(/bumpCheck\.status === 'allowed'/u);
+    expect(dialog).toMatch(/isDisabled=\{isBroadcasting \|\| isSubmitting \|\| !offersBump\}/u);
   });
 
   it('the increase-fee hook gives every input the replacement sequence', () => {

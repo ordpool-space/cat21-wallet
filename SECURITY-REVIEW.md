@@ -43,6 +43,13 @@ inscription reveal (ordpool-sdk `spendsOutputIntoEnvelope`, which also blocks
 on an input it cannot read): replacing the set would invalidate the signed
 reveal, which can leave the funds locked in its commit output.
 
+A fee bump needs clean inputs (`checkBump`, `cat21-bump-guard.ts`): every
+input is a coin of the payment addresses with the address, script and value of
+the output it spends, the content scan finds nothing on it, and the change is
+the last output and not the cat a mint makes. The check runs when the dialog
+opens and again, on a fresh read, right before signing. A coin that cannot be
+read or scanned refuses the bump, and so does a network without content indexes.
+
 This is the single nLockTime invariant the wallet enforces. The mint
 builder itself lives in ordpool-sdk; whatever locktime the SDK puts on
 a PSBT, the wallet preserves it through RBF.

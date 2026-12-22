@@ -1,10 +1,17 @@
 // @vitest-environment jsdom
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
-import { renderHook } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { BitcoinTx } from '@leather.io/models';
+
+import {
+  assetDetails,
+  cleanScan,
+  hasAssets,
+} from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 
 import { useBtcIncreaseFee } from './use-btc-increase-fee';
 
@@ -13,8 +20,10 @@ import { useBtcIncreaseFee } from './use-btc-increase-fee';
  * original's inputs and pays the higher fee out of its change: it adds no
  * coin, so it cannot spend a coin carrying an asset that the original did not
  * already spend (HARD RULE #2). The account's coin set holds an extra coin the
- * replacement must not take. Mocked at the hook's collaborators: the account,
- * the coin set, the fee rates, the signer and the broadcast.
+ * replacement must not take. Submitting checks the inputs afresh and signs
+ * nothing unless they are clean. Mocked at the hook's collaborators: the
+ * account, the coin set, the content scan, the fee rates, the signer and the
+ * broadcast.
  */
 
 // The secp256k1 generator point, a valid compressed public key.
@@ -26,7 +35,22 @@ const RECIPIENT = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
 const ORIGINAL_INPUT = { txid: 'a'.repeat(64), vout: 1, value: 80_000 };
 const EXTRA_COIN = { txid: 'b'.repeat(64), vout: 0, value: 500_000 };
 
+const collaborators = vi.hoisted(() => ({
+  readFreshUtxos: vi.fn(),
+  classify: vi.fn(),
+  sign: vi.fn(),
+  broadcast: vi.fn(),
+  toastError: vi.fn(),
+  bitcoinMode: { current: 'mainnet' },
+}));
+
 vi.mock('react-router', () => ({ useNavigate: () => vi.fn() }));
+vi.mock('@app/store/networks/networks.selectors', () => ({
+  useCurrentNetwork: () => ({ chain: { bitcoin: { mode: collaborators.bitcoinMode.current } } }),
+}));
+vi.mock('@app/features/plain-send-coins/classify-coin', () => ({
+  classifyOutpointAt: collaborators.classify,
+}));
 vi.mock('@app/store/accounts/blockchain/bitcoin/bitcoin-keychain', () => ({
   useBitcoinScureLibNetworkConfig: () => btc.NETWORK,
 }));
@@ -39,6 +63,7 @@ vi.mock('@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks', ()
 }));
 vi.mock('@app/store/accounts/blockchain/bitcoin/bitcoin-payer', () => ({
   useBitcoinPayerFromInput: () => () => ({
+    address: OWN_ADDRESS,
     payment: { script: payment.script },
     keyOrigin: 'abcd1234/84h/0h/0h/0/0',
   }),
@@ -46,33 +71,32 @@ vi.mock('@app/store/accounts/blockchain/bitcoin/bitcoin-payer', () => ({
 vi.mock('@leather.io/crypto', () => ({ keyOriginToDerivationPath: () => "m/84'/0'/0'/0/0" }));
 vi.mock('@leather.io/bitcoin', () => ({
   getSizeInfo: () => ({ txVBytes: 141 }),
-  isTaprootPayer: () => false,
 }));
 vi.mock('@leather.io/services', () => ({
-  emptyUtxos: { available: [], outbound: [] },
+  getOrdpoolOrdBasePath: () => 'https://ord.ordpool.space',
+  getCat21OrdBasePath: () => 'https://ord.cat21.space',
 }));
 vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
   useCurrentNativeSegwitUtxos: () => ({
-    utxos: {
-      available: [
-        { ...EXTRA_COIN, address: OWN_ADDRESS, path: '', keyOrigin: '' },
-        { ...ORIGINAL_INPUT, address: OWN_ADDRESS, path: '', keyOrigin: '' },
-      ],
-      outbound: [],
-    },
+    readFreshUtxos: collaborators.readFreshUtxos,
     refetchUtxos: () => Promise.resolve(),
   }),
 }));
 vi.mock('@app/store/accounts/blockchain/bitcoin/bitcoin.hooks', () => ({
-  useSignBitcoinTx: () => vi.fn(),
+  useSignBitcoinTx: () => collaborators.sign,
 }));
 vi.mock('@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction', () => ({
-  useBitcoinBroadcastTransaction: () => ({ broadcastTx: vi.fn(), isBroadcasting: false }),
+  useBitcoinBroadcastTransaction: () => ({
+    broadcastTx: collaborators.broadcast,
+    isBroadcasting: false,
+  }),
 }));
 vi.mock('@app/query/bitcoin/fees/bitcoin-fee-rates.hooks', () => ({
   useBitcoinFeeRates: () => ({ data: undefined }),
 }));
-vi.mock('@app/features/toasts/use-toast', () => ({ useToast: () => ({}) }));
+vi.mock('@app/features/toasts/use-toast', () => ({
+  useToast: () => ({ error: collaborators.toastError }),
+}));
 vi.mock('@app/common/persistence', () => ({ queryClient: {} }));
 vi.mock('@app/components/bitcoin-custom-fee/hooks/use-bitcoin-custom-fee', () => ({
   MAX_FEE_RATE_MULTIPLIER: 50,
@@ -90,7 +114,11 @@ const original = {
     {
       txid: ORIGINAL_INPUT.txid,
       vout: ORIGINAL_INPUT.vout,
-      prevout: { scriptpubkey_address: OWN_ADDRESS, value: ORIGINAL_INPUT.value },
+      prevout: {
+        scriptpubkey: hex.encode(payment.script),
+        scriptpubkey_address: OWN_ADDRESS,
+        value: ORIGINAL_INPUT.value,
+      },
     },
   ],
   vout: [
@@ -99,13 +127,91 @@ const original = {
   ],
 } as unknown as BitcoinTx;
 
+/** The coin set as the network has it: the original's input is spent by the original. */
+const coinSet = {
+  available: [{ ...EXTRA_COIN, address: OWN_ADDRESS, path: '', keyOrigin: '' }],
+  outbound: [{ ...ORIGINAL_INPUT, address: OWN_ADDRESS, path: '', keyOrigin: '' }],
+};
+
+const queryClient = new QueryClient();
+
+function renderBump(tx: BitcoinTx) {
+  collaborators.readFreshUtxos.mockResolvedValue(coinSet);
+  collaborators.classify.mockResolvedValue(cleanScan);
+  // The generator point's private key is 1.
+  collaborators.sign.mockImplementation((psbt: Uint8Array) => {
+    const signed = btc.Transaction.fromPSBT(psbt);
+    signed.sign(hex.decode('1'.padStart(64, '0')));
+    return Promise.resolve(signed);
+  });
+  return renderHook(() => useBtcIncreaseFee(tx), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    ),
+  });
+}
+
+afterEach(() => {
+  cleanup();
+  queryClient.clear();
+  vi.clearAllMocks();
+  collaborators.bitcoinMode.current = 'mainnet';
+});
+
 describe('useBtcIncreaseFee', () => {
-  it('the replacement spends exactly the original inputs and adds no coin', () => {
-    const { result } = renderHook(() => useBtcIncreaseFee(original));
-    const { tx } = result.current.generateTx({ feeRate: '10', tx: original });
+  it('the replacement spends exactly the original inputs and adds no coin', async () => {
+    const { result } = renderBump(original);
+    await result.current.onSubmit({ feeRate: '10' });
+    expect(collaborators.toastError).not.toHaveBeenCalled();
+    expect(collaborators.broadcast).toHaveBeenCalledTimes(1);
+    const [{ tx: raw }] = collaborators.broadcast.mock.calls[0];
+    const tx = btc.Transaction.fromRaw(hex.decode(raw));
     const inputs = Array.from({ length: tx.inputsLength }, (_, i) => tx.getInput(i));
     expect(inputs.map(input => [hex.encode(input.txid ?? new Uint8Array()), input.index])).toEqual(
       original.vin.map(vin => [vin.txid, vin.vout])
     );
+    expect(tx.lockTime).toBe(original.locktime);
+    // The recipient's output is untouched; the change alone pays.
+    expect(tx.getOutput(0).amount).toBe(30_000n);
+    expect(Number(tx.getOutput(1).amount)).toBeLessThan(49_000);
+  });
+
+  it('says what it is doing, then that the fee may be raised', async () => {
+    const { result } = renderBump(original);
+    expect(result.current.bumpCheck).toEqual({ status: 'checking' });
+    await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
+  });
+
+  it('checks again on Submit: an asset found since the dialog opened signs nothing', async () => {
+    const { result } = renderBump(original);
+    await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
+    collaborators.classify.mockResolvedValue(hasAssets(assetDetails.cat));
+    await result.current.onSubmit({ feeRate: '10' });
+    expect(collaborators.toastError).toHaveBeenCalledWith(
+      'The fee of this transaction cannot be raised, because it could move or lose a cat, an inscription, a rune or a rare sat.'
+    );
+    expect(collaborators.sign).not.toHaveBeenCalled();
+    expect(collaborators.broadcast).not.toHaveBeenCalled();
+  });
+
+  it('a coin read that fails on Submit signs nothing', async () => {
+    const { result } = renderBump(original);
+    await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
+    collaborators.readFreshUtxos.mockRejectedValue(new Error('funding-read-failed: HTTP 503'));
+    await result.current.onSubmit({ feeRate: '10' });
+    expect(collaborators.toastError).toHaveBeenCalledWith(
+      'The fee cannot be raised right now, because the coins of this transaction could not be checked. Try again in a moment.'
+    );
+    expect(collaborators.sign).not.toHaveBeenCalled();
+  });
+
+  it.each(['testnet', 'signet'])('refuses on %s, which has no content index', async mode => {
+    collaborators.bitcoinMode.current = mode;
+    const { result } = renderBump(original);
+    await waitFor(() =>
+      expect(result.current.bumpCheck).toMatchObject({ reason: 'not-checkable-here' })
+    );
+    await result.current.onSubmit({ feeRate: '10' });
+    expect(collaborators.sign).not.toHaveBeenCalled();
   });
 });
