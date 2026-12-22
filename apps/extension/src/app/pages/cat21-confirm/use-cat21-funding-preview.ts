@@ -118,7 +118,7 @@ export function useCat21FundingPreview(
   // A failed try counts at once, while the query still tries again: an earlier
   // "nothing covers" is no longer known to be true.
   if (fundingReadFailed || isCoinsNotRead(query.error) || isCoinsNotRead(query.failureReason)) {
-    return { status: 'coins-not-read' };
+    return { status: 'coins-not-read', readsAgain: reads === 'repeat' };
   }
   if (fundingLoading || catLoading) return { status: 'loading' };
   if (query.isError) return { status: 'error' };

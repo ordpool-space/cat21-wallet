@@ -1747,7 +1747,8 @@ describe('the reason that holds the button now is the one shown', () => {
 describe('what the notice says when nothing covers', () => {
   const NO_FUNDS =
     'Not enough spendable Bitcoin to cover this action’s postage and network fee. Add funds to the payment address. This window finds them by itself once they are confirmed, so you can leave it open.';
-  const COINS_NOT_READ = 'Your coins could not be read. Check your connection, then try again.';
+  const COINS_NOT_READ =
+    'Your coins could not be read. Check your connection. This window tries again by itself.';
   const NBSP = '\u00A0';
 
   /** A coin at the payment address, too small to pay any action on its own unless said. */
@@ -1803,6 +1804,46 @@ describe('what the notice says when nothing covers', () => {
       expect(approve().hasAttribute('disabled')).toBe(true);
     }
   );
+
+  it.each(FUNDED_ACTIONS)(
+    'a $action goes on without a click once the server answers again',
+    async ({ route, intent }) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      mocks.intent = intent;
+      mocks.coins = [coin(90_000)];
+      mocks.previewRead = () => Promise.reject(new Error('funding-read-failed: offline'));
+      await openAction(0, route);
+      await waitFor(() => expect(reason()).toBe(COINS_NOT_READ));
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(reason()).toBe(COINS_NOT_READ);
+      mocks.previewRead = () => Promise.resolve();
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+      expect(reason()).toBeNull();
+      expect(mocks.asked).toEqual([expect.objectContaining({ kind: 'spent-today' })]);
+      expect(mocks.broadcast).not.toHaveBeenCalled();
+      expect(answers()).toEqual([]);
+    }
+  );
+
+  it('while a limit holds the button the coins are not read again, and it does not say so', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // The postage alone is over the limit, so it is known without the coins.
+    policy({ maxSpendPerActionSats: 200, dailyCapSats: 100_000 });
+    mocks.previewRead = () => Promise.reject(new Error('funding-read-failed: offline'));
+    await openAction();
+    await waitFor(() =>
+      expect(reason()).toBe('Your coins could not be read. Check your connection, then try again.')
+    );
+    const reads = mocks.readCoins.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(90_000));
+    expect(mocks.readCoins).toHaveBeenCalledTimes(reads);
+    policy({ dailyCapSats: 100_000 });
+    act(() => mocks.storeListeners.forEach(listener => listener()));
+    await waitFor(() => expect(reason()).toBe(COINS_NOT_READ));
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(mocks.readCoins.mock.calls.length).toBeGreaterThan(reads);
+  });
 
   it('a failed first read of the dialog says so too', async () => {
     mocks.fundingRead = () => Promise.reject(new Error('offline'));

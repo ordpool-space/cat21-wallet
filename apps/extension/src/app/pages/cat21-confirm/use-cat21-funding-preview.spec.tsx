@@ -864,7 +864,7 @@ describe('useCat21FundingPreview', () => {
       () => useCat21FundingPreview(MINT, deps, false, false, null, '', true, 'repeat'),
       { wrapper: wrapper() }
     );
-    expect(result.current).toEqual({ status: 'coins-not-read' });
+    expect(result.current).toEqual({ status: 'coins-not-read', readsAgain: true });
   });
 
   it('reports the coins as not read at the first failed try, while it still tries again', async () => {
@@ -886,7 +886,7 @@ describe('useCat21FundingPreview', () => {
       await waitFor(() => expect(result.current.status).toBe('insufficient'), UNTIL_SIMULATED);
       read.mockRejectedValue(new Error('funding-read-failed: HTTP 503'));
       await act(() => vi.advanceTimersByTimeAsync(30_000));
-      expect(result.current).toEqual({ status: 'coins-not-read' });
+      expect(result.current).toEqual({ status: 'coins-not-read', readsAgain: true });
     } finally {
       unmount();
       vi.useRealTimers();
@@ -905,11 +905,11 @@ describe('useCat21FundingPreview', () => {
       await waitFor(() => expect(result.current.status).toBe('insufficient'), UNTIL_SIMULATED);
       read.mockRejectedValue(new Error('funding-read-failed: HTTP 503'));
       await act(() => vi.advanceTimersByTimeAsync(30_000));
-      expect(result.current).toEqual({ status: 'coins-not-read' });
+      expect(result.current).toEqual({ status: 'coins-not-read', readsAgain: true });
       read.mockReset().mockReturnValue(new Promise(() => undefined));
       await act(() => vi.advanceTimersByTimeAsync(30_000));
       expect(read).toHaveBeenCalledTimes(1);
-      expect(result.current).toEqual({ status: 'coins-not-read' });
+      expect(result.current).toEqual({ status: 'coins-not-read', readsAgain: true });
     } finally {
       unmount();
       vi.useRealTimers();

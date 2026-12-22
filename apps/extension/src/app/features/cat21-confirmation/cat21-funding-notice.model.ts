@@ -51,7 +51,11 @@ export type FundingPreviewState =
   | { status: 'not-applicable' }
   | { status: 'loading' }
   | { status: 'error' }
-  | { status: 'coins-not-read' }
+  | {
+      status: 'coins-not-read';
+      /** Whether the dialog reads them again by itself (`CoinReads`). */
+      readsAgain: boolean;
+    }
   | {
       status: MintStatus;
       assets: UtxoAssetDetail | null;
@@ -261,9 +265,13 @@ export function assetNoticeChrome(model: { kind: 'assets' | 'assets-blocked' }):
 const INSUFFICIENT_REASON =
   'Not enough spendable Bitcoin to cover this action’s postage and network fee. Add funds to the payment address. This window finds them by itself once they are confirmed, so you can leave it open.';
 
-/** The coin set could not be read; the same words before a click and after one. */
+/** The coin set could not be read, and is read again only when the person acts: after a click, or while a limit holds the button. */
 export const COINS_NOT_READ =
   'Your coins could not be read. Check your connection, then try again.';
+
+/** The same while the dialog reads them again by itself. */
+const COINS_READ_AGAIN =
+  'Your coins could not be read. Check your connection. This window tries again by itself.';
 
 /** The sats at the payment address that no payment takes by itself. */
 export type HeldBackSats = Pick<CoinSats, 'protectedSats' | 'uncheckedSats'>;
@@ -312,7 +320,9 @@ export function txidOfInscriptionId(inscriptionId: string): string {
 export function describeFundingNotice(state: FundingPreviewState): FundingNoticeModel {
   if (state.status === 'not-applicable') return { kind: 'none' };
   if (state.status === 'loading') return { kind: 'checking' };
-  if (state.status === 'coins-not-read') return { kind: 'unavailable', reason: COINS_NOT_READ };
+  if (state.status === 'coins-not-read') {
+    return { kind: 'unavailable', reason: state.readsAgain ? COINS_READ_AGAIN : COINS_NOT_READ };
+  }
   if (state.status === 'error') return { kind: 'unavailable', reason: previewFailedReason() };
   // A mint's landing no confirmation lifts: the SDK's sentence, Approve held;
   // the coin list stays (`describeFundingPicker` opens it).

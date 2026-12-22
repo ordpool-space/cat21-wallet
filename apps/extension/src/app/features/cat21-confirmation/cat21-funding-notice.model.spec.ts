@@ -1077,10 +1077,20 @@ describe('coinListOpener: the coin list stays reachable', () => {
 });
 
 describe('coins that could not be read', () => {
-  const NOT_READ = { status: 'coins-not-read' } satisfies FundingPreviewState;
+  const NOT_READ = { status: 'coins-not-read', readsAgain: true } satisfies FundingPreviewState;
 
-  it('says so in the words of a refused click, and holds Approve', () => {
+  it('says that the window tries again by itself, and holds Approve', () => {
     const model = describeFundingNotice(NOT_READ);
+    expect(model).toEqual({
+      kind: 'unavailable',
+      reason:
+        'Your coins could not be read. Check your connection. This window tries again by itself.',
+    });
+    expect(isApproveBlocked(model)).toBe(true);
+  });
+
+  it('says so in the words of a refused click while they are not read again', () => {
+    const model = describeFundingNotice({ ...NOT_READ, readsAgain: false });
     expect(model).toEqual({
       kind: 'unavailable',
       reason: humanizeCat21Error('intent-invariant-violated', 'funding-read-failed: HTTP 503'),
