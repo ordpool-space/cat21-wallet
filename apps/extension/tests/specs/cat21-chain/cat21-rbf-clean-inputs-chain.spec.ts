@@ -4,6 +4,7 @@ import { ActivitySelectors } from '@tests/selectors/activity.selectors';
 import { test } from '../../fixtures/fixtures';
 import { FEE_SATS, cleanCoin, openIncreaseFee, sendUnconfirmed } from './rbf-chain-helpers';
 import {
+  fundAddressUnconfirmed,
   getEsploraTx,
   installRegtestRoutes,
   mine,
@@ -24,9 +25,11 @@ import {
  *   1. a pending transaction with a cat among its inputs gets no fee field, and
  *      the dialog says why;
  *   2. a pending transaction whose inputs are clean is bumped, and the
- *      replacement confirms.
+ *      replacement confirms;
+ *   3. a pending transaction that spends an unconfirmed coin gets no fee field,
+ *      and the dialog says to wait for that coin.
  *
- * Both are signed here with the account's own key and sent straight to the
+ * All are signed here with the account's own key and sent straight to the
  * node, the way a transaction a site built reaches the account's history.
  *
  * Prerequisites + run: see cat21-mint-chain.spec.ts header (same stack/config).
@@ -116,5 +119,38 @@ test.describe('Increase fee needs clean inputs (regtest chain truth)', () => {
     expect(replacement.status.confirmed).toBe(true);
     expect(replacement.fee).toBeGreaterThan(FEE_SATS);
     expect(replacement.vout[0]).toMatchObject({ scriptpubkey_address: recipient, value: 20_000 });
+  });
+
+  test('an unconfirmed coin among the inputs: no fee field, and to wait for it', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    await installRegtestRoutes(context, newCapture());
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await onboardingPage.signInWithTestAccount(extensionId);
+    await switchToRegtestNetwork(page, extensionId);
+    const address = await readReceiveAddress(page, extensionId, 'btc');
+
+    const value = 60_000;
+    const parent = fundAddressUnconfirmed(address, value / 1e8);
+    const { vout: outputs } = await getEsploraTx(parent);
+    const vout = outputs.findIndex(output => output.scriptpubkey_address === address);
+    await sendUnconfirmed(
+      [{ txid: parent, vout, value }],
+      [
+        [newRegtestAddress('bech32'), 20_000],
+        [address, value - 20_000 - FEE_SATS],
+      ]
+    );
+
+    await openIncreaseFee(page, extensionId);
+    const blocked = page.getByTestId('increase-fee-inputs-blocked');
+    await expect(blocked).toHaveAttribute('data-reason', 'input-unconfirmed', { timeout: 60_000 });
+    await expect(blocked).toHaveText(
+      'The fee cannot be raised yet, because this transaction spends a coin that is still unconfirmed. Try again once that coin has confirmed.'
+    );
+    await expect(page.getByTestId(ActivitySelectors.TransactionActionFeeInput)).toHaveCount(0);
   });
 });

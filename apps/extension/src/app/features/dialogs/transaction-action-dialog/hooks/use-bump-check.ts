@@ -14,7 +14,7 @@ import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 
 import { type BumpCheck, checkBump } from './cat21-bump-guard';
 import { readEvictableDescendants } from './cat21-rbf-descendants';
-import { esploraDescendantPort } from './esplora-descendant-port';
+import { esploraDescendantPort, readIsConfirmed } from './esplora-descendant-port';
 
 type BumpCheckState = BumpCheck | { status: 'checking' };
 
@@ -65,6 +65,7 @@ export function useBumpCheck(
         return { address, script: payment.script, keyOrigin };
       },
       classify: endpoints && (outpoint => classifyOutpointAt(outpoint, endpoints)),
+      isConfirmed: txid => readIsConfirmed(bitcoinUrl, txid),
     });
   }
 

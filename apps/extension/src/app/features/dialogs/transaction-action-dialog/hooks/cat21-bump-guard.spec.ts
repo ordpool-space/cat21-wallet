@@ -82,6 +82,7 @@ function check(tx: Tx, over: Partial<Parameters<typeof checkBump>[0]> = {}) {
     readCoins: () => Promise.resolve([first, second]),
     payerOf: () => ({ address: paymentAddress, script: paymentScript, keyOrigin }),
     classify: () => Promise.resolve(cleanScan),
+    isConfirmed: () => Promise.resolve(true),
     ...over,
   });
 }
@@ -214,6 +215,34 @@ describe('checkBump: a fee bump needs clean inputs of its own and its change las
       reason: 'input-not-checked',
       message: couldNotBeChecked,
     });
+  });
+
+  it('says to wait for the coin when the input without a scan is unconfirmed', async () => {
+    const asked: string[] = [];
+    await expect(
+      check(pending(), {
+        classify: secondScans(() => Promise.reject(new Error('not indexed'))),
+        isConfirmed(txid) {
+          asked.push(txid);
+          return Promise.resolve(false);
+        },
+      })
+    ).resolves.toEqual({
+      status: 'refused',
+      reason: 'input-unconfirmed',
+      message:
+        'The fee cannot be raised yet, because this transaction spends a coin that is still unconfirmed. Try again once that coin has confirmed.',
+    });
+    expect(asked).toEqual([second.txid]);
+  });
+
+  it('does not call a coin unconfirmed when that could not be read', async () => {
+    await expect(
+      check(pending(), {
+        classify: secondScans(() => Promise.reject(new Error('not indexed'))),
+        isConfirmed: () => Promise.reject(new Error('HTTP 503')),
+      })
+    ).resolves.toMatchObject({ reason: 'input-not-checked', message: couldNotBeChecked });
   });
 
   it('refuses when the coins could not be read', async () => {

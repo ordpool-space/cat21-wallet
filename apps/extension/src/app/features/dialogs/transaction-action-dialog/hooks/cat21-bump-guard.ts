@@ -31,6 +31,8 @@ const couldNotBeChecked =
   'The fee cannot be raised right now, because the coins of this transaction could not be checked. Try again in a moment.';
 const notCheckableHere =
   'The fee of this transaction cannot be raised on this network, because its coins cannot be checked for cats and other assets here.';
+const spendsUnconfirmedCoin =
+  'The fee cannot be raised yet, because this transaction spends a coin that is still unconfirmed. Try again once that coin has confirmed.';
 const laterMayDepend =
   'The fee of this transaction cannot be raised, because a later transaction may depend on it.';
 
@@ -55,6 +57,8 @@ const refusalMessages = {
   'foreign-script-output': laterMayDepend,
   'coins-not-read': couldNotBeChecked,
   'input-not-checked': couldNotBeChecked,
+  /** An input the scan cannot answer for until its transaction is in a block. */
+  'input-unconfirmed': spendsUnconfirmedCoin,
   /** The network has no content index. */
   'not-checkable-here': notCheckableHere,
 };
@@ -89,6 +93,8 @@ interface CheckBumpArgs {
   payerOf(coin: OwnedUtxo): CoinPayer;
   /** The content scan of one coin; null on a network without content indexes. */
   classify: ((outpoint: string) => Promise<UtxoClassification>) | null;
+  /** Whether a transaction is in a block; asked only for an input the scan had no answer for. */
+  isConfirmed(txid: string): Promise<boolean>;
 }
 
 function refused(reason: keyof typeof refusalMessages): BumpCheck {
@@ -161,6 +167,7 @@ export async function checkBump({
   readCoins,
   payerOf,
   classify,
+  isConfirmed,
 }: CheckBumpArgs): Promise<BumpCheck> {
   if (!classify) return refused('not-checkable-here');
   if (!changePaysTheFee(tx, paymentAddress)) return refused('change-output');
@@ -185,7 +192,12 @@ export async function checkBump({
     scan.status === 'fulfilled' ? classificationVerdict(scan.value) : 'not-checked'
   );
   if (verdicts.includes('has-assets')) return refused('input-carries-assets');
-  if (verdicts.some(verdict => verdict !== 'clean')) return refused('input-not-checked');
+  const unanswered = inputs.filter((_input, index) => verdicts[index] !== 'clean');
+  if (unanswered.length > 0) {
+    const parents = await Promise.allSettled(unanswered.map(({ txid }) => isConfirmed(txid)));
+    const waits = parents.some(parent => parent.status === 'fulfilled' && !parent.value);
+    return refused(waits ? 'input-unconfirmed' : 'input-not-checked');
+  }
 
   // Last, so that the answer is as fresh as possible when the wallet signs.
   const spenders = await readDescendants();

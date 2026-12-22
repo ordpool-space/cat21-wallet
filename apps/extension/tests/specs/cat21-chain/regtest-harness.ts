@@ -413,6 +413,12 @@ export function fundAddress(address: string, amountBtc: number): string {
   return txid;
 }
 
+/** Sends `amountBtc` to `address` from the miner and leaves it in the mempool. Returns the txid. */
+export function fundAddressUnconfirmed(address: string, amountBtc: number): string {
+  ensureSpendableMinerFunds();
+  return bitcoinCli(['sendtoaddress', address, amountBtc.toFixed(8)], MINER_WALLET);
+}
+
 // ── electrs / cat21-ord polling (node-side fetch, not through the wallet) ───
 
 async function fetchText(url: string): Promise<string> {
