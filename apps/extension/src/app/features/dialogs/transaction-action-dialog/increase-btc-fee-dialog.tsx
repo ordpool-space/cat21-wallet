@@ -141,7 +141,10 @@ export function IncreaseBtcFeeSheet() {
                   isDisabled={isBroadcasting}
                   */
                   isDisabled={isBroadcasting || isSubmitting || !offersBump}
+                  /* HACK -- Cat21: busy during the check before signing too. Upstream:
                   isBroadcasting={isBroadcasting}
+                  */
+                  isBroadcasting={isBroadcasting || isSubmitting}
                   onSubmit={submitForm}
                   onCancel={() => navigate(RouteUrls.Home)}
                 />
@@ -168,7 +171,12 @@ export function IncreaseBtcFeeSheet() {
                       )}
                       {/* HACK -- Cat21: the inputs are being checked, or why the fee stays as it is. */}
                       {!unknownCoins && bumpCheck.status !== 'allowed' && (
-                        <Caption data-testid="increase-fee-inputs-blocked">
+                        <Caption
+                          data-testid="increase-fee-inputs-blocked"
+                          data-reason={
+                            bumpCheck.status === 'refused' ? bumpCheck.reason : undefined
+                          }
+                        >
                           {bumpCheck.status === 'checking'
                             ? 'Checking the coins of this transaction…'
                             : bumpCheck.message}

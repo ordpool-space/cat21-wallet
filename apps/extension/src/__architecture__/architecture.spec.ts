@@ -299,7 +299,7 @@ describe('HARD RULE #1: nLockTime=21 cannot be silently dropped', () => {
     const dir = 'src/app/features/dialogs/transaction-action-dialog';
     const hook = liveCode(read(join(EXTENSION_ROOT, dir, 'hooks/use-btc-increase-fee.ts')));
     expect(hook).toMatch(
-      /const checked = await bumpCheck\.check\(\);\s*if \(checked\.status === 'refused'\) throw new Error\(checked\.message\);\s*const \{ tx, signingConfig \} = generateUnsignedTx\(\{[^}]*inputs: checked\.inputs,/u
+      /const checked = await bumpCheck\.check\(\);\s*if \(!isOpen\.current\) return;\s*if \(checked\.status === 'refused'\) throw new Error\(checked\.message\);\s*const \{ tx, signingConfig \} = generateUnsignedTx\(\{[^}]*inputs: checked\.inputs,/u
     );
     expect(hook).toMatch(/payload\.inputs\.forEach\(input => \{/u);
     expect(hook).not.toMatch(/zeroIndexDerivationPath|p2wpkh/u);

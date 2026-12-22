@@ -120,6 +120,18 @@ describe('checkBump: a fee bump needs clean inputs of its own and its change las
     });
   });
 
+  it('refuses an output that pays no address', async () => {
+    // Esplora names no address for a data output.
+    const dataOutput = pays(RECIPIENT, 0);
+    Reflect.deleteProperty(dataOutput, 'scriptpubkey_address');
+    const vout = [pays(RECIPIENT, 20_000), dataOutput, pays(paymentAddress, 49_000)];
+    await expect(check({ ...pending(), vout })).resolves.toEqual({
+      status: 'refused',
+      reason: 'output-without-address',
+      message: cannotBeRaised,
+    });
+  });
+
   it('allows a mint whose change is the last output', async () => {
     const mint = pending({
       locktime: 21,

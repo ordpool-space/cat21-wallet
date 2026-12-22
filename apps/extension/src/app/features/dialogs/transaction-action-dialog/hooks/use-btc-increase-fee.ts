@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 
 import * as btc from '@scure/btc-signer';
@@ -83,6 +84,15 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
   const getPayerForOwnedUtxo = useBitcoinPayerFromInput();
   */
   const bumpCheck = useBumpCheck(btcTx, currentBitcoinAddress);
+  /* HACK -- Cat21: the check before signing takes a network read; a dialog
+   * closed meanwhile signs nothing. */
+  const isOpen = useRef(false);
+  useEffect(() => {
+    isOpen.current = true;
+    return () => {
+      isOpen.current = false;
+    };
+  }, []);
 
   const recipients = btcTx.vout.map(output => ({
     amount: createMoney(output.value, 'BTC'),
@@ -262,6 +272,7 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
       const { tx, signingConfig } = generateUnsignedTx({ feeRate: values.feeRate, tx: btcTx });
       */
       const checked = await bumpCheck.check();
+      if (!isOpen.current) return;
       if (checked.status === 'refused') throw new Error(checked.message);
       const { tx, signingConfig } = generateUnsignedTx({
         feeRate: values.feeRate,

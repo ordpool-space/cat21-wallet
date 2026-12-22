@@ -33,6 +33,8 @@ export interface BumpInput {
 const refusalMessages = {
   /** Not exactly one output at the payment address, not the last one, or the minted cat's. */
   'change-output': cannotBeRaised,
+  /** An output that pays no address, which the replacement cannot repeat. */
+  'output-without-address': cannotBeRaised,
   /** An input that is no coin of the payment addresses, or whose script is another. */
   'input-not-known': cannotBeRaised,
   'input-carries-assets': cannotBeRaised,
@@ -128,6 +130,9 @@ export async function checkBump({
 }: CheckBumpArgs): Promise<BumpCheck> {
   if (!classify) return refused('not-checkable-here');
   if (!changePaysTheFee(tx, paymentAddress)) return refused('change-output');
+  if (tx.vout.some(output => !output.scriptpubkey_address)) {
+    return refused('output-without-address');
+  }
 
   const [read] = await Promise.allSettled([readCoins()]);
   if (read.status === 'rejected') return refused('coins-not-read');

@@ -104,6 +104,12 @@ async function openIncreaseFee(page: Page, extensionId: string) {
 }
 
 test.describe('Increase fee needs clean inputs (regtest chain truth)', () => {
+  // No pending transaction of the shared test account carries into a later test.
+  test.afterEach(async () => {
+    mine(1);
+    await waitElectrsSynced();
+  });
+
   test('a cat among the inputs: no fee field, and the reason', async ({
     context,
     page,
@@ -127,21 +133,22 @@ test.describe('Increase fee needs clean inputs (regtest chain truth)', () => {
     await sendUnconfirmed(
       [clean, cat],
       [
-        [address, clean.value],
-        [newRegtestAddress('bech32m'), cat.value - FEE_SATS],
+        [newRegtestAddress('bech32m'), 20_000],
+        [address, clean.value + cat.value - 20_000 - FEE_SATS],
       ]
     );
 
     await openIncreaseFee(page, extensionId);
-    await expect(page.getByTestId('increase-fee-inputs-blocked')).toHaveText(
+    const blocked = page.getByTestId('increase-fee-inputs-blocked');
+    // The content scan refuses, not the shape of the transaction.
+    await expect(blocked).toHaveAttribute('data-reason', 'input-carries-assets', {
+      timeout: 60_000,
+    });
+    await expect(blocked).toHaveText(
       'The fee of this transaction cannot be raised, because it could move or lose a cat, an inscription, a rune or a rare sat.'
     );
     await expect(page.getByTestId(ActivitySelectors.TransactionActionFeeInput)).toHaveCount(0);
     await expect(page.getByTestId(ActivitySelectors.TransactionSubmitAction)).toBeDisabled();
-    // Confirm it, so no pending transaction of the shared test account carries
-    // into a later spec.
-    mine(1);
-    await waitElectrsSynced();
   });
 
   test('clean inputs: the fee is raised, and the replacement confirms', async ({

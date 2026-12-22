@@ -194,6 +194,21 @@ describe('useBtcIncreaseFee', () => {
     expect(collaborators.broadcast).not.toHaveBeenCalled();
   });
 
+  it('a dialog closed during the check on Submit signs nothing', async () => {
+    const { result, unmount } = renderBump(original);
+    await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
+    const scan = Promise.withResolvers<typeof cleanScan>();
+    collaborators.classify.mockReturnValue(scan.promise);
+    const submitted = result.current.onSubmit({ feeRate: '10' });
+    await waitFor(() => expect(collaborators.classify).toHaveBeenCalledTimes(2));
+    unmount();
+    scan.resolve(cleanScan);
+    await submitted;
+    expect(collaborators.sign).not.toHaveBeenCalled();
+    expect(collaborators.broadcast).not.toHaveBeenCalled();
+    expect(collaborators.toastError).not.toHaveBeenCalled();
+  });
+
   it('a coin read that fails on Submit signs nothing', async () => {
     const { result } = renderBump(original);
     await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
