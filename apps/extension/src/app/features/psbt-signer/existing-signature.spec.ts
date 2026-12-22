@@ -1,6 +1,7 @@
 import * as nobleSecp from '@noble/secp256k1';
 import * as btc from '@scure/btc-signer';
 import type { TransactionInput } from '@scure/btc-signer/psbt';
+import { signSchnorr, taprootTweakPrivKey } from '@scure/btc-signer/utils';
 import {
   foreignKey,
   psbtOf,
@@ -170,6 +171,93 @@ describe('a signature of ours that a request already carries', () => {
   it('is not the signature of a co-signer, valid or not', () => {
     const input = own(policy.script, { witnessScript: policy.witnessScript });
     expect(carriesOwnSignature(signed(input, foreignKey.privateKey, ALL), 0, keys)).toBe(false);
+  });
+
+  describe('on a taproot input', () => {
+    const script = taprootPayment().script;
+    const tapInternalKey = xOnly(taprootKey.publicKey);
+    function withSignature(tapKeySig: Uint8Array) {
+      const tx = psbtOf([own(script, { tapInternalKey }), foreign]);
+      tx.updateInput(0, { tapKeySig }, true);
+      return tx;
+    }
+    /** A signature over the hash of `sighashType`, with these bytes after it. */
+    function signatureOf(sighashType: number, ...end: number[]) {
+      const tx = psbtOf([own(script, { tapInternalKey }), foreign]);
+      const hash = tx.preimageWitnessV1(
+        0,
+        [script, btc.p2wpkh(foreignKey.publicKey).script],
+        sighashType,
+        [amount, amount]
+      );
+      const key = taprootTweakPrivKey(taprootKey.privateKey);
+      return Uint8Array.of(...signSchnorr(hash, key), ...end);
+    }
+
+    it('counts with the default type in 64 bytes', () => {
+      expect(carriesOwnSignature(withSignature(signatureOf(DEFAULT)), 0, keys)).toBe(true);
+    });
+
+    it.each<[string, Uint8Array]>([
+      ['names the default type in a 65th byte', signatureOf(DEFAULT, 0)],
+      ['names a type BIP 341 does not have', signatureOf(4, 4)],
+      ['names a type the input does not', signatureOf(SINGLE_ANYONECANPAY, SINGLE_ANYONECANPAY)],
+    ])('is an error when it %s', (_, signature) => {
+      expect(() => carriesOwnSignature(withSignature(signature), 0, keys)).toThrow(
+        existingSignatureCopy.invalid(0)
+      );
+    });
+
+    it.each([signatureOf(DEFAULT).slice(0, 63), signatureOf(ALL, ALL, 0)])(
+      'is not read into a PSBT with another length (%#)',
+      signature => {
+        expect(() => withSignature(signature)).toThrow('Schnorr signature should be 64 or 65');
+      }
+    );
+
+    it('cannot be checked when the request names our key and not the scripts of the address', () => {
+      const withScripts = btc.p2tr(
+        tapInternalKey,
+        btc.p2tr_pk(xOnly(foreignKey.publicKey)),
+        undefined,
+        true
+      );
+      const { tapMerkleRoot } = withScripts;
+      const complete = own(withScripts.script, { tapInternalKey, tapMerkleRoot });
+      const tx = signed(complete, taprootKey.privateKey, DEFAULT);
+      expect(carriesOwnSignature(tx, 0, keys)).toBe(true);
+      const incomplete = psbtOf([own(withScripts.script, { tapInternalKey }), foreign]);
+      incomplete.updateInput(0, signaturesOf(tx), true);
+      expect(() => carriesOwnSignature(incomplete, 0, keys)).toThrow(
+        'Input 1 carries a signature of this wallet that cannot be checked, because the request does not say which scripts its address allows, so nothing was signed.'
+      );
+    });
+  });
+
+  describe('on a payment address', () => {
+    const { script } = segwitPayment();
+    async function withSignature(sighashType: number, change: (s: bigint) => bigint) {
+      const tx = psbtOf([own(script), foreign]);
+      const code = btc.p2pkh(segwitKey.publicKey).script;
+      const digest = tx.preimageWitnessV0(0, code, sighashType, amount);
+      const { r, s } = await nobleSecp.signAsync(digest, segwitKey.privateKey);
+      const compact = new nobleSecp.Signature(r, change(s)).toCompactRawBytes();
+      const encoded = bitcoinScript.signature.encode(Buffer.from(compact), sighashType);
+      tx.updateInput(0, { partialSig: [[segwitKey.publicKey, Uint8Array.from(encoded)]] }, true);
+      return tx;
+    }
+
+    it('is an error with a high S, which nodes do not relay', async () => {
+      const low = await withSignature(ALL, s => s);
+      expect(carriesOwnSignature(low, 0, keys)).toBe(true);
+      const high = await withSignature(ALL, s => nobleSecp.CURVE.n - s);
+      expect(() => carriesOwnSignature(high, 0, keys)).toThrow(existingSignatureCopy.invalid(0));
+    });
+
+    it('is an error when its sighash type is not the one the input names', async () => {
+      const tx = await withSignature(SINGLE_ANYONECANPAY, s => s);
+      expect(() => carriesOwnSignature(tx, 0, keys)).toThrow(existingSignatureCopy.invalid(0));
+    });
   });
 
   it('is an error when it cannot be decoded', () => {

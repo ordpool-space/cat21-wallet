@@ -6,7 +6,7 @@ import type { TransactionInput } from '@scure/btc-signer/psbt';
 import { getInputType, getPrevOut } from '@scure/btc-signer/utxo';
 import { Transaction as LegacyTransaction, script as bitcoinScript } from 'bitcoinjs-lib';
 
-import { ecdsaPublicKeyToSchnorr } from '@leather.io/bitcoin';
+import { defaultAllowedSighashTypes, ecdsaPublicKeyToSchnorr } from '@leather.io/bitcoin';
 
 import type { OwnPublicKeys } from './psbt-signing-plan';
 
@@ -16,15 +16,49 @@ export const existingSignatureCopy = {
     `Input ${position + 1} carries a signature of this wallet that is not valid, so nothing was signed.`,
   notCheckable: (position: number) =>
     `Input ${position + 1} carries a signature of this wallet that cannot be checked without the transaction its coin comes from, so nothing was signed.`,
+  scriptsUnknown: (position: number) =>
+    `Input ${position + 1} carries a signature of this wallet that cannot be checked, because the request does not say which scripts its address allows, so nothing was signed.`,
 };
 
+/** The strict check of the library: S in the lower half of the curve order. */
+const isLowS = true;
 const schnorrSignatureLength = 64;
+/**
+ * The sighash types a taproot signature may name in a 65th byte. 0x00 is the
+ * default and has the 64-byte form only. BIP 341, "Common signature message"
+ * and "Taproot key path spending"
+ * (https://github.com/bitcoin/bips/blob/master/bip-0341.mediawiki).
+ */
+const taprootSighashTypes = [0x01, 0x02, 0x03, 0x81, 0x82, 0x83];
+
+/** The sighash type a taproot signature names, or `null` when it has no valid form. */
+function schnorrSighashOf(signature: Uint8Array): number | null {
+  if (signature.length === schnorrSignatureLength) return btc.SigHash.DEFAULT;
+  const type = signature[schnorrSignatureLength];
+  const isTyped = signature.length === schnorrSignatureLength + 1;
+  return isTyped && taprootSighashTypes.includes(type) ? type : null;
+}
+
+/** The output script of a taproot key that allows no script. */
+function taprootScriptOf(xOnly: Uint8Array): Uint8Array {
+  const [pubkey] = btc.utils.taprootTweakPubkey(xOnly, new Uint8Array());
+  return btc.OutScript.encode({ type: 'tr', pubkey });
+}
 
 function isSame(a: Uint8Array | undefined, b: Uint8Array): boolean {
   return a !== undefined && bytesToHex(a) === bytesToHex(b);
 }
 
-/** Checks a taproot signature: 64 bytes, and the sighash type when it is not the default. */
+/**
+ * Whether a signature has the sighash type its input names, which is the one
+ * the dialog shows and the plan allows. An input without a type takes the
+ * default ones.
+ */
+function isSighashOfInput({ sighashType }: TransactionInput, signed: number): boolean {
+  return sighashType ? signed === sighashType : defaultAllowedSighashTypes.includes(signed);
+}
+
+/** Checks a taproot signature by the hash its sighash type asks for. */
 function verifySchnorr(
   tx: btc.Transaction,
   position: number,
@@ -32,7 +66,8 @@ function verifySchnorr(
   publicKey: Uint8Array,
   leaf?: { script: Uint8Array; version: number }
 ): boolean {
-  const sighash = signature.at(schnorrSignatureLength) ?? btc.SigHash.DEFAULT;
+  const sighash = schnorrSighashOf(signature);
+  if (sighash === null || !isSighashOfInput(tx.getInput(position), sighash)) return false;
   const coins = Array.from({ length: tx.inputsLength }, (_, at) => getPrevOut(tx.getInput(at)));
   const hash = tx.preimageWitnessV1(
     position,
@@ -49,7 +84,8 @@ function verifySchnorr(
 /**
  * Checks an ECDSA signature: DER, and the sighash type as its last byte. The
  * hash of a segwit v0 input commits to its amount, the one of a legacy input to
- * the script alone.
+ * the script alone. Only the low form of S counts, because nodes do not relay
+ * the high one (BIP 146).
  */
 function verifyEcdsa(
   tx: btc.Transaction,
@@ -60,18 +96,19 @@ function verifyEcdsa(
   const input = tx.getInput(position);
   const { txType, last, lastScript } = getInputType(input);
   const { signature, hashType } = bitcoinScript.signature.decode(Buffer.from(encoded));
+  if (!isSighashOfInput(input, hashType)) return false;
   if (txType === 'legacy') {
     const hash = LegacyTransaction.fromBuffer(Buffer.from(tx.unsignedTx)).hashForSignature(
       position,
       Buffer.from(lastScript),
       hashType
     );
-    return ecc.verify(hash, publicKey, signature);
+    return ecc.verify(hash, publicKey, signature, isLowS);
   }
   const script =
     last.type === 'wpkh' ? btc.OutScript.encode({ type: 'pkh', hash: last.hash }) : lastScript;
   const hash = tx.preimageWitnessV0(position, script, hashType, getPrevOut(input).amount);
-  return ecc.verify(hash, publicKey, signature);
+  return ecc.verify(hash, publicKey, signature, isLowS);
 }
 
 /**
@@ -87,6 +124,20 @@ function isLegacyWithoutParent(input: TransactionInput): boolean {
     // An input without the scripts its type needs: the check of the signature fails on it.
     return false;
   }
+}
+
+/**
+ * Whether an input names our taproot key but not the scripts its address
+ * commits to, so that the key its signature is for is not known.
+ */
+function isKeyPathWithoutScripts(input: TransactionInput, { segwit, taproot }: OwnPublicKeys) {
+  const { tapKeySig, tapInternalKey, tapMerkleRoot } = input;
+  if (!tapKeySig || tapMerkleRoot) return false;
+  const { script } = getPrevOut(input);
+  return [segwit, taproot].some(publicKey => {
+    const xOnly = ecdsaPublicKeyToSchnorr(publicKey);
+    return isSame(tapInternalKey, xOnly) && !isSame(taprootScriptOf(xOnly), script);
+  });
 }
 
 /** Whether an input has its final scripts, so that nothing in it is left to sign. */
@@ -159,6 +210,9 @@ export function carriesOwnSignature(
   const checks = ownSignatureChecks(tx, position, keys);
   if (checks.length === 0) return false;
   if (isLegacyWithoutParent(input)) throw new Error(existingSignatureCopy.notCheckable(position));
+  if (isKeyPathWithoutScripts(input, keys)) {
+    throw new Error(existingSignatureCopy.scriptsUnknown(position));
+  }
   const areValid = checks.every(check => {
     try {
       return check();
