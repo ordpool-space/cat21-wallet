@@ -1022,7 +1022,7 @@ describe('HARD RULE #2: no spend auto-spends a coin that is not proven clean', (
       'background/background.ts',
     ]) {
       const src = liveCode(read(join(SRC, file)));
-      expect(src).toMatch(/catFundingCoins\(/);
+      expect(src).toMatch(/catFunding\(/);
       expect(src).not.toMatch(/\.available\.map\(/);
     }
   });
@@ -2058,7 +2058,9 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     );
     expect(src).toContain('data-testid="cat21-funding-choose-coin"');
     expect(src).toContain('open={pickerOpen || pickerModel.mustChoose}');
-    expect(src).toContain('const fundingUtxos = useFreshFundingUtxos();');
+    expect(src).toContain(
+      'const fundingUtxos = useFreshFundingUtxos(deps.getAccountContext().paymentAddress);'
+    );
     expect(src).toContain('const fundingQueryLoading = fundingUtxos.loading;');
     expect(src).toMatch(/pickedCoin,\s*fundingUtxos\.setKey,\s*fundingUtxos\.readFailed\s*\)/);
     const fresh = read(
@@ -2071,8 +2073,10 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(read(join(EXTENSION_ROOT, 'src/app/query/bitcoin/utxos/utxos.hooks.ts'))).toMatch(
       /const fresh = await getUtxosService\(\)\s*\.getAccountUtxos\(request\)/
     );
-    expect(fresh).toContain("loading: read === 'reading' || (isLoading && !isError),");
-    expect(fresh).toContain("readFailed: read === 'failed' || (read === 'fresh' && isError),");
+    expect(fresh).toContain("const loading = read === 'reading' || (isLoading && !isError);");
+    expect(fresh).toContain(
+      "const readFailed = read === 'failed' || (read === 'fresh' && isError);"
+    );
     expect(src).toMatch(/model=\{shownNotice\}/);
   });
 

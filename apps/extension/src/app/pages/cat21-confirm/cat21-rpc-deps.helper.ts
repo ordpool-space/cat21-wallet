@@ -6,6 +6,7 @@
 import { type AgentActionKind, type CoreFundingUtxo, broadcastVia } from 'ordpool-sdk/core';
 
 import type { OwnedUtxo } from '@leather.io/models';
+import { type UtxoTotals, coinSats, paysSameScript } from '@leather.io/services';
 
 /**
  * Map the wallet's bitcoin network mode to the coarse label the cat pipeline
@@ -72,7 +73,10 @@ interface FundingCoinTotals {
 }
 
 /**
- * The payment coins a cat action funds from: `available` plus `protected`
+ * The payment coins a cat action funds from, at `paymentAddress` alone: the
+ * SDK builds every funding input for that address's key and the signer holds
+ * no other, while the account's scan also finds coins at its other addresses.
+ * They are `available` plus `protected`
  * (on mainnet the coins cat21-ord names as cat-bearing, or could not probe),
  * so the SDK's funding scan (`recommendFunding`) sees a cat coin and names it
  * instead of the coin missing from the list. The core auto-selects only a
@@ -80,8 +84,28 @@ interface FundingCoinTotals {
  * (`outbound`) or that is below the dust threshold stays out, as it does from
  * `available`.
  */
-export function catFundingCoins(totals: FundingCoinTotals): CoreFundingUtxo[] {
+export function catFundingCoins(
+  totals: FundingCoinTotals,
+  paymentAddress: string
+): CoreFundingUtxo[] {
   const held = new Set([...totals.outbound, ...totals.dust].map(u => `${u.txid}:${u.vout}`));
   const extra = totals.protected.filter(u => !held.has(`${u.txid}:${u.vout}`));
-  return [...totals.available, ...extra].map(u => ({ txid: u.txid, vout: u.vout, value: u.value }));
+  return [...totals.available, ...extra]
+    .filter(u => paysSameScript(u.address, paymentAddress))
+    .map(u => ({ txid: u.txid, vout: u.vout, value: u.value }));
+}
+
+/** One read of the account's coins, as a cat action uses it. */
+export interface CatFunding {
+  /** The coins the action may be paid with (`catFundingCoins`). */
+  coins: CoreFundingUtxo[];
+  /** The free sats at the account's other addresses, which cannot pay (`coinSats`). */
+  otherAddressSats: number;
+}
+
+export function catFunding(totals: UtxoTotals, paymentAddress: string): CatFunding {
+  return {
+    coins: catFundingCoins(totals, paymentAddress),
+    otherAddressSats: coinSats(totals, paymentAddress).otherAddressSats,
+  };
 }

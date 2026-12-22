@@ -53,4 +53,6 @@ export * from './transactions/stacks-transactions.service';
 export * from './types';
 // HACK -- Cat21: the sats `wallet_status` reports to an agent.
 export * from './utxos/coin-sats';
+// HACK -- Cat21: which coins of an account scan are the payment address's.
+export * from './utxos/pays-same-script';
 export * from './utxos/utxos.service';

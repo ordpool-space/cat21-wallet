@@ -4,7 +4,7 @@ import { useOnMount } from '@leather.io/ui';
 
 import { useCurrentNativeSegwitUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 
-import { catFundingCoins } from './cat21-rpc-deps.helper';
+import { catFunding } from './cat21-rpc-deps.helper';
 import { fundingSetKey } from './funding-set-key';
 
 type FreshRead = 'reading' | 'fresh' | 'failed';
@@ -16,6 +16,8 @@ interface FreshFundingUtxos {
   readFailed: boolean;
   /** `fundingSetKey` of the spendable set. */
   setKey: string;
+  /** The free sats at the account's other addresses, which cannot pay a cat action; 0 until read. */
+  otherAddressSats: number;
 }
 
 /**
@@ -28,7 +30,7 @@ interface FreshFundingUtxos {
  * transactions signal RBF). So the dialog drops both caches, reads again, and
  * reports loading until that read is in.
  */
-export function useFreshFundingUtxos(): FreshFundingUtxos {
+export function useFreshFundingUtxos(paymentAddress: string): FreshFundingUtxos {
   const { isLoading, isError, utxos, refetchUtxos } = useCurrentNativeSegwitUtxos();
   const [read, setRead] = useState<FreshRead>('reading');
 
@@ -41,9 +43,13 @@ export function useFreshFundingUtxos(): FreshFundingUtxos {
 
   // A failed fetch leaves the query in error (refetch does not reject); a
   // failed cache clear rejects. Both are a read that did not land.
+  const loading = read === 'reading' || (isLoading && !isError);
+  const readFailed = read === 'failed' || (read === 'fresh' && isError);
+  const funding = catFunding(utxos, paymentAddress);
   return {
-    loading: read === 'reading' || (isLoading && !isError),
-    readFailed: read === 'failed' || (read === 'fresh' && isError),
-    setKey: fundingSetKey(catFundingCoins(utxos)),
+    loading,
+    readFailed,
+    setKey: fundingSetKey(funding.coins),
+    otherAddressSats: loading || readFailed ? 0 : funding.otherAddressSats,
   };
 }

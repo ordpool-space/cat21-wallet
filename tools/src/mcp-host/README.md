@@ -103,12 +103,17 @@ answers each call when it comes:
   `{ connected: false, next }`.
   - `spendableSats`: confirmed coins, checked and free of cats. Other assets
     are not looked for here; an action names them before it spends a coin.
+  - `otherAddressSats`: free sats at other addresses of the account, from a seed
+    that is also used in another wallet. They cannot pay for a `cat21_*` action
+    until the person sends them to `paymentAddress`. An action refused for
+    missing funds says the same in `otherAddressFunds: { sats, paymentAddress,
+message }`.
   - `protectedSats`: coins held back because a cat sits on them.
   - `uncheckedSats`: coins held back because they could not be checked, for the
     reasons in `uncheckedCauses`; they may turn spendable once they can be.
   - No coin counts twice. Unconfirmed coins, dust and coins already being spent
     count nowhere. Coins are checked for cats on mainnet only. The numbers can
-    be up to 30 seconds old, also after a spend. All four are null, not 0,
+    be up to 30 seconds old, also after a spend. All five are null, not 0,
     while the wallet is locked or its coins cannot be read.
 - `list_cats`: `[{ catId, catNumber, outpoint: { txid, vout }, valueSats }]`,
   the account's cats; `{ error }` names the fix (a locked wallet: unlock it).
@@ -116,9 +121,9 @@ answers each call when it comes:
 - `fee_rates`: `{ fastSatPerVb, normalSatPerVb, slowSatPerVb }` from the
   wallet's fee source.
 - `orderbook_asks({ page? })`: `{ items: [{ catId, catNumber, priceSats,
-  sellerPaymentAddress }], nextPage }`, the orderbook's open asks, 25 per page.
+sellerPaymentAddress }], nextPage }`, the orderbook's open asks, 25 per page.
 - `orderbook_bids({ page? })`: `{ items: [{ bidId, catId, bidSats,
-  buyerOrdinalsAddress }], nextPage }`, the open bids on the account's own
+buyerOrdinalsAddress }], nextPage }`, the open bids on the account's own
   cats, 10 cats per page. The cat list is read again for each page: after a
   transfer or an accept, start again at page 1.
 - `cat21_ord_status`: forwarded `GET /status` from cat21-ord, the extension's
@@ -189,8 +194,8 @@ The text of each mutating call's answer is the JSON of the whole result, one of:
   (the previewed funding coin is gone or no longer covers, with the fresh
   recommendation), `assetSpendNotPermitted` (the funding coin carries assets
   and the policy refuses, with the coin's named assets), `catUtxoRefused:
-  { outpoint, reason, message, assets, runeNames, runeBalances, catIds, inscriptionIds,
-  unknownCause }` (the same
+{ outpoint, reason, message, assets, runeNames, runeBalances, catIds, inscriptionIds,
+unknownCause }` (the same
   facts the dialog shows), `consentFacts: { code, userMessage, requests }` on
   every refusal a person's confirmation lifts (a cat coin's transfer or accept,
   a mint's landing: the requests the dialog shows, statements word for word,

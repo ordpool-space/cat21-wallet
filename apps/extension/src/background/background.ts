@@ -26,7 +26,7 @@ import { warnUsersAboutDevToolsDangers } from '@shared/utils/dev-tools-warning-l
 
 import {
   broadcastViaBitcoinApi,
-  catFundingCoins,
+  catFunding,
   toBidNetwork,
 } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
 
@@ -204,7 +204,7 @@ function signerOnLedger(
 // HACK -- Cat21: the payment account's coins a cat action funds from, from the
 // same UTXO service the popup reads: `available` plus the held-back
 // `protected` coins, cat-bearing or not checked by the cat probe
-// (`catFundingCoins`). Any of them may carry an inscription,
+// (`catFunding`), at the payment address alone. Any of them may carry an inscription,
 // rune, rare sat or cat; the SDK core's funding scan (`classifyOutpoint`,
 // `recommendFunding`) names what is on each coin and auto-selects only a
 // clean one.
@@ -217,9 +217,9 @@ const agentUtxoCache = createAgentUtxoCache({
   keyOf: ({ fingerprint, descriptor }) => `${fingerprint} ${descriptor}`,
   now: () => Date.now(),
 });
-async function readAvailableUtxos(fingerprint: string, descriptor: string) {
+async function readCatFunding(fingerprint: string, descriptor: string, paymentAddress: string) {
   const utxos = await agentUtxoCache.get({ fingerprint, descriptor });
-  return catFundingCoins(utxos);
+  return catFunding(utxos, paymentAddress);
 }
 // HACK -- Cat21: the same read as `wallet_status` reports it, where a coin with
 // a cat or one the probe could not check is not spendable.
@@ -250,7 +250,7 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
     spentToday: accountId => spendLedger.spentToday(accountId),
     // Read now, not from a cache: a cat that moved is checked where it is.
     fetchCat: catId => fetchCatById(getCat21OrdApiClient(), catId, { skipCache: true }),
-    availableUtxos: readAvailableUtxos,
+    readFunding: readCatFunding,
     contentPorts: ordContentPorts,
     broadcaster: network =>
       broadcastViaBitcoinApi(rawHex =>

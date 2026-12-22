@@ -229,6 +229,7 @@ function previewDeps(
     agentMode: { enabled: false },
     evaluateAgentPolicy: () => ({ allowed: true }),
     spendableUtxos: () => Promise.resolve(coins),
+    otherAddressFunds: () => null,
     classifyOutpoint: (outpoint: string) => Promise.resolve(classify(outpoint)),
     catUtxoContent,
     resolveCatUtxo: vi.fn(),

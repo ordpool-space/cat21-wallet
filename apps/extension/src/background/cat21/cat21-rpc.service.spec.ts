@@ -477,6 +477,7 @@ function makeDeps(overrides: Partial<Cat21RpcDeps> = {}): SpyDeps {
     spendableUtxos: vi.fn(() =>
       Promise.resolve([{ txid: defaultUtxo().txid, vout: 0, value: 50_000 }])
     ),
+    otherAddressFunds: () => null,
     classifyOutpoint: vi.fn(() => Promise.resolve('clean' as const)),
     // The cat UTXO carries only its cat, on the cat's sat; any other coin (a
     // funding coin a mint lands on) carries nothing the index places.
@@ -1623,7 +1624,11 @@ describe('Cat21RpcService.transfer', () => {
       // A cat on a coin large enough to pay the fee, so only the SDK's filter,
       // not the coin's size, keeps the pin from being honoured.
       const cat = { ...defaultCatUtxo(), value: 30_000 };
-      const owned = { address: 'bc1q', path: '', keyOrigin: '' };
+      const owned = {
+        address: 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu',
+        path: '',
+        keyOrigin: '',
+      };
       const catDetail = {
         inscriptionIds: [],
         runeNames: [],
@@ -1639,12 +1644,15 @@ describe('Cat21RpcService.transfer', () => {
         resolveCatUtxo: vi.fn(() => cat),
         spendableUtxos: vi.fn(() =>
           Promise.resolve(
-            catFundingCoins({
-              available: [{ txid: 'b'.repeat(64), vout: 0, value: 50_000, ...owned }],
-              protected: [{ txid: cat.txid, vout: cat.vout, value: cat.value, ...owned }],
-              outbound: [],
-              dust: [],
-            })
+            catFundingCoins(
+              {
+                available: [{ txid: 'b'.repeat(64), vout: 0, value: 50_000, ...owned }],
+                protected: [{ txid: cat.txid, vout: cat.vout, value: cat.value, ...owned }],
+                outbound: [],
+                dust: [],
+              },
+              owned.address
+            )
           )
         ),
         classifyOutpoint: vi.fn((outpoint: string) =>

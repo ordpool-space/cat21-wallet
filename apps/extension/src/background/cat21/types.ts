@@ -36,6 +36,8 @@ import type {
   Cat21TransferIntent as SdkCat21TransferIntent,
 } from 'ordpool-sdk/core';
 
+import type { OtherAddressFunds } from '@shared/cat21/other-address-funds';
+
 /* ------------------------------- Intents ------------------------------- */
 
 /** Optional transport-routing hint the wallet's mode-resolver reads. */
@@ -268,6 +270,12 @@ interface Cat21RpcDenied {
    * prose in `detail`. Mirrors the SDK's `FundingBlockedError.toJSON()`.
    */
   funding?: FundingBlockedErrorJson;
+  /**
+   * Set on a refusal for missing funds while free sats sit at other addresses
+   * of the account: they cannot pay a cat action until they are sent to the
+   * payment address. The same sentence a person reads in the dialog.
+   */
+  otherAddressFunds?: OtherAddressFunds;
   /**
    * Structured facts for a `funding-selection-changed` denial: the pinned
    * funding coin the preview showed is gone or no longer covers, so the flow

@@ -24,19 +24,18 @@
  * Everything the call reads lives in this call only: no account, key or
  * snapshot is kept between calls.
  */
-import {
-  type AgentPolicy,
-  type CatId,
-  type CoreFundingUtxo,
-  isCatId,
-  parseCatId,
-} from 'ordpool-sdk/core';
+import { type AgentPolicy, type CatId, isCatId, parseCatId } from 'ordpool-sdk/core';
 
 import type { BitcoinNetworkModes, NetworkConfiguration } from '@leather.io/models';
 
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
+import { otherAddressFunds } from '@shared/cat21/other-address-funds';
 
-import { stripCat21Prefix, toNetworkLabel } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
+import {
+  type CatFunding,
+  stripCat21Prefix,
+  toNetworkLabel,
+} from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
 import { declaredCat21Intent } from '@app/pages/cat21-confirm/declared-cat21-intent';
 import { resolveCatFundingUtxo } from '@app/pages/cat21-confirm/resolve-cat-funding-utxo';
 
@@ -80,8 +79,12 @@ export interface AgentCallWires {
   spentToday(accountId: string): Promise<number>;
   /** The cat `catId` as cat21-ord has it now (`fetchCatById`). */
   fetchCat(catId: CatId): Promise<Cat21OrdCat>;
-  /** The `available` bucket (no cat, no asset) of the native-segwit descriptor. */
-  availableUtxos(fingerprint: string, nativeSegwitDescriptor: string): Promise<CoreFundingUtxo[]>;
+  /** The descriptor's coins as a cat action paid from `paymentAddress` uses them (`catFunding`). */
+  readFunding(
+    fingerprint: string,
+    nativeSegwitDescriptor: string,
+    paymentAddress: string
+  ): Promise<CatFunding>;
   contentPorts(
     network: BitcoinNetworkModes
   ): Pick<Cat21RpcDeps, 'classifyOutpoint' | 'catUtxoContent'>;
@@ -168,6 +171,8 @@ export async function runAutonomousCat21Call(
 
   const postBid = wires.bidPoster(message => signer.signOrderbookSessionMessage(message));
   const publishAsk = wires.askPublisher(message => signer.signOrderbookSessionMessage(message));
+  // This call's last read of the coins.
+  let funding: CatFunding | null = null;
   const deps: Cat21RpcDeps = {
     getAccountContext: () => ({
       paymentAddress: account.paymentAddress,
@@ -190,11 +195,18 @@ export async function runAutonomousCat21Call(
       ),
     spendableUtxos: async () => {
       try {
-        return await wires.availableUtxos(fingerprint, account.nativeSegwitDescriptor);
+        funding = await wires.readFunding(
+          fingerprint,
+          account.nativeSegwitDescriptor,
+          account.paymentAddress
+        );
+        return funding.coins;
       } catch (err) {
         throw new Error(`funding-read-failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     },
+    otherAddressFunds: () =>
+      otherAddressFunds(funding?.otherAddressSats ?? 0, account.paymentAddress),
     ...wires.contentPorts(account.network),
     resolveCatUtxo: requested => {
       if (cat === null || requested !== catId) {

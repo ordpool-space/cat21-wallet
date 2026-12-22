@@ -3,7 +3,10 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { isBefore } from '@tests/unit/document-order';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { OwnedUtxo } from '@leather.io/models';
 
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
 import { RouteUrls } from '@shared/route-urls';
@@ -50,6 +53,10 @@ interface RouteMocks {
   policy: Record<string, unknown>;
   /** The page's fresh read of the coin set; the funding gate holds until it settles. */
   fundingRead(): Promise<void>;
+  /** The free coins of the account's scan. */
+  coins: OwnedUtxo[];
+  /** The mode of the stashed request. */
+  mode: 'autonomous' | 'manual';
 }
 
 const mocks = vi.hoisted(
@@ -60,8 +67,22 @@ const mocks = vi.hoisted(
     sendMessage: vi.fn(() => Promise.resolve()),
     policy: {},
     fundingRead: () => Promise.resolve(),
+    coins: [],
+    mode: 'autonomous',
   })
 );
+
+/** The account's coins as the UTXO service sorts them, all of them free. */
+function coinSet() {
+  return {
+    available: mocks.coins,
+    protected: [],
+    unchecked: [],
+    outbound: [],
+    inbound: [],
+    dust: [],
+  };
+}
 
 vi.mock('react-redux', async importOriginal => ({
   ...(await importOriginal<object>()),
@@ -99,10 +120,9 @@ vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
   useCurrentNativeSegwitUtxos: () => ({
     isLoading: false,
     isError: false,
-    utxos: { available: [], protected: [], outbound: [], inbound: [], dust: [] },
+    utxos: coinSet(),
     refetchUtxos: () => mocks.fundingRead(),
-    readFreshUtxos: () =>
-      Promise.resolve({ available: [], protected: [], outbound: [], inbound: [], dust: [] }),
+    readFreshUtxos: () => Promise.resolve(coinSet()),
   }),
 }));
 vi.mock('@app/common/cat21-orderbook/use-cat21-session-signer', () => ({
@@ -123,13 +143,23 @@ vi.mock('@leather.io/services', async importOriginal => ({
   getOrdpoolOrdBasePath: () => 'https://ord.ordpool.space',
   getCat21OrdBasePath: () => 'https://ord.cat21.space',
 }));
-// The signing libraries do not load in jsdom; no case signs.
-vi.mock('@leather.io/bitcoin', () => ({}));
+// The package does not load in jsdom and no case signs; the coin list reads the
+// network's address prefixes from it, mainnet's here.
+vi.mock('@leather.io/bitcoin', () => ({
+  getBtcSignerLibNetworkConfigByMode: () => ({
+    bech32: 'bc',
+    pubKeyHash: 0x00,
+    scriptHash: 0x05,
+    wif: 0x80,
+  }),
+}));
 
 beforeEach(() => {
   mocks.ledger = null;
   mocks.connects = 0;
   mocks.fundingRead = () => Promise.resolve();
+  mocks.coins = [];
+  mocks.mode = 'autonomous';
   mocks.sign.mockReset();
   mocks.sendMessage.mockClear();
   vi.stubGlobal('chrome', {
@@ -139,7 +169,7 @@ beforeEach(() => {
           const all: Record<string, unknown> = {
             encryptionKey: 'session-key',
             [`cat21-request-${REQUEST_ID}`]: {
-              intent: { recipient: RECIPIENT, feeRate: 5, mode: 'autonomous' },
+              intent: { recipient: RECIPIENT, feeRate: 5, mode: mocks.mode },
               transport: 'mcp-nmh',
               stashedAt: Date.now(),
             },
@@ -390,5 +420,37 @@ describe('the Path-3 autoconfirm and today’s booked spend', () => {
       },
     });
     expect(mocks.sign).not.toHaveBeenCalled();
+  });
+});
+
+describe('sats at other addresses of the account', () => {
+  /** A free coin at `address`; the first is BIP84's second receive address. */
+  function coin(txidByte: string, value: number, address: string): OwnedUtxo {
+    return { txid: txidByte.repeat(32), vout: 0, value, address, path: '', keyOrigin: '' };
+  }
+  const ELSEWHERE = 'bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g';
+
+  async function openDialog(coins: OwnedUtxo[]) {
+    policy();
+    mocks.mode = 'manual';
+    mocks.coins = coins;
+    renderRoute();
+    await everythingButTheLedgerIn();
+  }
+
+  it('the dialog names them, with the full payment address, before the button', async () => {
+    await openDialog([coin('a1', 40_000, ELSEWHERE), coin('a2', 60_000, ELSEWHERE)]);
+    const line = document.querySelector('[data-testid="cat21-other-address-funds"]');
+    expect(line?.textContent).toBe(
+      `100\u00a0000\u00a0sats sit at other addresses of this account and cannot pay here. To use them, send them to ${PAYMENT} first.`
+    );
+    const approve = document.querySelector('[data-testid="cat21-confirmation-approve"]');
+    if (!line || !approve) throw new Error('the line or the button is missing');
+    expect(isBefore(line, approve)).toBe(true);
+  });
+
+  it('says nothing when every coin is at the payment address', async () => {
+    await openDialog([coin('a1', 40_000, PAYMENT)]);
+    expect(document.querySelector('[data-testid="cat21-other-address-funds"]')).toBeNull();
   });
 });

@@ -10,7 +10,9 @@ import { dustSatThreshold, getUtxoTotals } from './utxos.utils';
 const HTTP_503 = 'cat21-ord answered HTTP 503';
 const NOT_INDEXED = 'cat21-ord has not indexed this coin yet';
 
-const PAYMENT = 'bc1q-payment';
+// BIP84's first receive address and its first change address (the BIP's test vectors).
+const PAYMENT = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
+const CHANGE = 'bc1q8c6fshw2dlwun7ekn9qwf37cu2rn755upcp6el';
 
 function owned(fill: string, value: number, address = PAYMENT): OwnedUtxo {
   return {
@@ -45,14 +47,15 @@ describe(coinSats.name, () => {
     expect(totals.protected).toEqual([cat, unread, unindexed]);
     expect(coinSats(totals, PAYMENT)).toEqual({
       spendableSats: 30_000,
+      otherAddressSats: 0,
       protectedSats: 546,
       uncheckedSats: 57_000,
       uncheckedCauses: [HTTP_503, NOT_INDEXED],
     });
   });
 
-  it('counts only the coins at the asked address, whichever bucket they are in', () => {
-    const elsewhere = ['1', '2', '3'].map(fill => owned(fill, 90_000, 'bc1q-change-7'));
+  it('counts only the coins at the asked address, and the free ones elsewhere apart', () => {
+    const elsewhere = ['1', '2', '3'].map(fill => owned(fill, 90_000, CHANGE));
     const [free, withCat, notRead] = elsewhere;
     const totals = getUtxoTotals('f', [plain, ...elsewhere], [], {
       catBearing: [idOf(withCat)],
@@ -61,6 +64,7 @@ describe(coinSats.name, () => {
     expect(totals.available).toEqual([plain, free]);
     expect(coinSats(totals, PAYMENT)).toEqual({
       spendableSats: 30_000,
+      otherAddressSats: 90_000,
       protectedSats: 0,
       uncheckedSats: 0,
       uncheckedCauses: [],
@@ -92,6 +96,7 @@ describe(coinSats.name, () => {
     expect(totals.protected).toHaveLength(2);
     expect(coinSats(totals, PAYMENT)).toEqual({
       spendableSats: 30_000,
+      otherAddressSats: 0,
       protectedSats: 0,
       uncheckedSats: 0,
       uncheckedCauses: [],

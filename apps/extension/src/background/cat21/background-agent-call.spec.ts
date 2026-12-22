@@ -128,7 +128,7 @@ async function harness(
       }),
     spentToday: id => ledger.spentToday(id),
     fetchCat: vi.fn(() => Promise.resolve(opts.cat ?? CAT)),
-    availableUtxos: vi.fn(() => Promise.resolve([FUNDING])),
+    readFunding: vi.fn(() => Promise.resolve({ coins: [FUNDING], otherAddressSats: 0 })),
     contentPorts: () => ({
       classifyOutpoint: () => Promise.resolve('clean' as const),
       catUtxoContent: {
@@ -405,9 +405,9 @@ describe('agent mode switched off while a call runs', () => {
   it('stops the call at the signer: nothing booked, nothing broadcast', async () => {
     const { wires, ledger, broadcast, switchAgentModeOff } = await harness();
     // The coin read happens after the account read and before the signer.
-    vi.mocked(wires.availableUtxos).mockImplementationOnce(() => {
+    vi.mocked(wires.readFunding).mockImplementationOnce(() => {
       switchAgentModeOff();
-      return Promise.resolve([FUNDING]);
+      return Promise.resolve({ coins: [FUNDING], otherAddressSats: 0 });
     });
     const result = await runAutonomousCat21Call(
       {

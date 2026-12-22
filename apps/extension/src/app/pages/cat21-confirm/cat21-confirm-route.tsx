@@ -10,6 +10,7 @@ import { getCat21OrdApiClient, getOrdpoolOrdBasePath } from '@leather.io/service
 import { Button } from '@leather.io/ui';
 
 import { catThumbnailSrc, fetchCatById } from '@shared/cat21/cat21-ord-cats';
+import { otherAddressFunds } from '@shared/cat21/other-address-funds';
 
 import { Content } from '@app/components/layout';
 import { Cat21AssetConsent } from '@app/features/cat21-confirmation/cat21-asset-consent';
@@ -64,6 +65,7 @@ import {
   mintLandingHoldsApprove,
   mintLandingOf,
 } from '@app/features/cat21-confirmation/cat21-mint-landing';
+import { Cat21OtherAddressFunds } from '@app/features/cat21-confirmation/cat21-other-address-funds';
 import { Cat21ProceedsLine } from '@app/features/cat21-confirmation/cat21-proceeds-line';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
 import { useHasActiveInMemoryWalletSecretKey } from '@app/store/in-memory-key/in-memory-key.selectors';
@@ -81,6 +83,7 @@ import { consentConfirmable } from './consent-confirmable';
 import { consentOutlookOf, currentTransferConsentKey } from './consent-outlook';
 import { type DeclaredCat21Intent, declaredCat21Intent } from './declared-cat21-intent';
 import { extractCatIdHint } from './extract-cat-id-hint';
+import { fundingPreviewApplies } from './simulate-funding-preview';
 import { tradeNamesFor } from './trade-names';
 import { useCat21CatUnit } from './use-cat21-cat-unit';
 import { useCat21FundingPreview } from './use-cat21-funding-preview';
@@ -216,7 +219,7 @@ function Cat21ConfirmRoute() {
   // when it opens and counts as loading until that read is in
   // (`useFreshFundingUtxos`), so it never funds from a set cached before the
   // account's last broadcast.
-  const fundingUtxos = useFreshFundingUtxos();
+  const fundingUtxos = useFreshFundingUtxos(deps.getAccountContext().paymentAddress);
   // Today's booked spend, which the caps check reads; the autoconfirm waits for it.
   const spentToday = useCat21SpentToday();
   // What an inbound bid pays and the seller input it pays back, as
@@ -775,8 +778,15 @@ function Cat21ConfirmRoute() {
     }
   }
   const catUnitView = describeCatUnit(catUnit, fundingViewContext.linkFor);
+  // Free sats at other addresses cannot pay a mint, a transfer or a bid.
+  const elsewhere = fundingPreviewApplies(intent)
+    ? otherAddressFunds(fundingUtxos.otherAddressSats, accountContext.paymentAddress)
+    : null;
   const fundingBox =
-    shownNotice.kind === 'none' && pickerModel == null && mintLanding == null ? undefined : (
+    shownNotice.kind === 'none' &&
+    pickerModel == null &&
+    mintLanding == null &&
+    elsewhere == null ? undefined : (
       <>
         {shownNotice.kind === 'none' ? null : (
           <Cat21FundingNotice
@@ -785,6 +795,7 @@ function Cat21ConfirmRoute() {
             onChooseCoin={() => setPickerOpen(true)}
           />
         )}
+        {elsewhere ? <Cat21OtherAddressFunds funds={elsewhere} /> : null}
         {mintLanding ? (
           <Cat21MintLanding
             landing={mintLanding}

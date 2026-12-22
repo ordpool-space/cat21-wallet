@@ -50,7 +50,12 @@ interface WalletStatusAnswer {
    * here: the funding scan names those before an action spends a coin.
    */
   spendableSats: number | null;
-  /** Its sats held back because a cat sits on the coin; null like `spendableSats`. */
+  /**
+   * Free sats at the account's other addresses, which a cat action cannot be
+   * paid with until they are sent to `paymentAddress`; null like `spendableSats`.
+   */
+  otherAddressSats: number | null;
+  /** The sats at `paymentAddress` held back because a cat sits on the coin; null like `spendableSats`. */
   protectedSats: number | null;
   /** Its sats held back because the coin could not be checked; null like `spendableSats`. */
   uncheckedSats: number | null;
@@ -345,6 +350,7 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
         paymentAddress: null,
         ordinalsAddress: null,
         spendableSats: null,
+        otherAddressSats: null,
         protectedSats: null,
         uncheckedSats: null,
         uncheckedCauses: null,

@@ -124,9 +124,13 @@ describe('broadcastViaBitcoinApi', () => {
   });
 });
 
+// BIP84's first two receive addresses (the BIP's test vectors).
+const PAYMENT = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
+const RECEIVE_1 = 'bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g';
+
 describe('catFundingCoins', () => {
   function owned(txidChar: string, value: number) {
-    return { txid: txidChar.repeat(64), vout: 0, value, address: 'bc1q', path: '', keyOrigin: '' };
+    return { txid: txidChar.repeat(64), vout: 0, value, address: PAYMENT, path: '', keyOrigin: '' };
   }
   const plain = owned('1', 10_000);
   const cat = owned('2', 546);
@@ -135,7 +139,7 @@ describe('catFundingCoins', () => {
 
   it('funds a cat action from `available` plus the cat-bearing coins, so the scan can name a cat', () => {
     expect(
-      catFundingCoins({ available: [plain], protected: [cat], outbound: [], dust: [] })
+      catFundingCoins({ available: [plain], protected: [cat], outbound: [], dust: [] }, PAYMENT)
     ).toEqual([
       { txid: plain.txid, vout: 0, value: 10_000 },
       { txid: cat.txid, vout: 0, value: 546 },
@@ -144,15 +148,41 @@ describe('catFundingCoins', () => {
 
   it('leaves out a cat-bearing coin a pending transaction spends or that is dust', () => {
     expect(
-      catFundingCoins({
-        available: [plain],
-        protected: [cat, catBeingSpent, subDustCat],
-        outbound: [catBeingSpent],
-        dust: [subDustCat],
-      })
+      catFundingCoins(
+        {
+          available: [plain],
+          protected: [cat, catBeingSpent, subDustCat],
+          outbound: [catBeingSpent],
+          dust: [subDustCat],
+        },
+        PAYMENT
+      )
     ).toEqual([
       { txid: plain.txid, vout: 0, value: 10_000 },
       { txid: cat.txid, vout: 0, value: 546 },
     ]);
+  });
+
+  it('keeps to the payment address, free and held-back coins alike', () => {
+    const elsewhere = { ...owned('5', 20_000), address: RECEIVE_1 };
+    const catElsewhere = { ...owned('6', 546), address: RECEIVE_1 };
+    expect(
+      catFundingCoins(
+        {
+          available: [elsewhere, plain],
+          protected: [cat, catElsewhere],
+          outbound: [],
+          dust: [],
+        },
+        PAYMENT
+      ).map(coin => coin.txid)
+    ).toEqual([plain.txid, cat.txid]);
+  });
+
+  it('takes no coin without an address it can read, nor for an empty payment address', () => {
+    const unread = { ...owned('7', 20_000), address: '' };
+    const totals = { available: [unread], protected: [], outbound: [], dust: [] };
+    expect(catFundingCoins(totals, PAYMENT)).toEqual([]);
+    expect(catFundingCoins(totals, '')).toEqual([]);
   });
 });

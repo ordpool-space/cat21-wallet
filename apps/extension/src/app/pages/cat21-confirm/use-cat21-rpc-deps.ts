@@ -10,6 +10,7 @@ import { getCat21OrdApiClient } from '@leather.io/services';
 
 import { askCat21Spend, askOverCat21SpendPort, bookOrRefuse } from '@shared/cat21-spend-messages';
 import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
+import { otherAddressFunds } from '@shared/cat21/other-address-funds';
 
 import { useCat21SessionSigner } from '@app/common/cat21-orderbook/use-cat21-session-signer';
 import { useBitcoinClient } from '@app/query/bitcoin/clients/bitcoin-client';
@@ -39,8 +40,9 @@ import {
 import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 
 import {
+  type CatFunding,
   broadcastViaBitcoinApi,
-  catFundingCoins,
+  catFunding,
   stripCat21Prefix,
   toNetworkLabel,
 } from './cat21-rpc-deps.helper';
@@ -100,7 +102,8 @@ export function useCat21SpentToday() {
  *   - `broadcast(signedTxHex)`: the network's bitcoin API through
  *     Leather's existing `transactionsApi.broadcastTransaction`
  *   - `spendableUtxos(address)`: the native-segwit spendable bucket as a
- *     `CoreFundingUtxo[]`; the SDK core selects + fees over it
+ *     `CoreFundingUtxo[]`, at the payment address alone; the SDK core
+ *     selects + fees over it
  *   - `classifyOutpoint(outpoint)`: four-class funding-safety scan via the
  *     SDK's `classifyOutpoint` (full ord for inscriptions + runes + rare sats,
  *     cat21-ord for cats); rejects on scan failure (core treats it as not-auto)
@@ -212,6 +215,8 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
 
   return useMemo<Cat21RpcDeps>(() => {
     const contentPorts = ordContentPorts(networkMode);
+    // The last read of the coins, the preview's or the click's.
+    let funding: CatFunding | null = null;
     const agentPolicy = makeAgentPolicyDeps({
       getState: () => store.getState(),
       accountId: accountKey,
@@ -281,9 +286,13 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
       spendableUtxos: async (_address: string): Promise<CoreFundingUtxo[]> => {
         const utxos = await readFreshUtxosRef.current();
         // `available` plus the held-back coins (cat-bearing, or not checked by the
-        // cat probe), so the scan names what is on them (`catFundingCoins`).
-        return catFundingCoins(utxos);
+        // cat probe), so the scan names what is on them, all at the payment
+        // address, whose key signs (`catFunding`).
+        funding = catFunding(utxos, paymentAddress ?? '');
+        return funding.coins;
       },
+      otherAddressFunds: () =>
+        otherAddressFunds(funding?.otherAddressSats ?? 0, paymentAddress ?? ''),
       // The four-class funding-safety scan and the cat UTXO content read,
       // shared with the background's agent calls (`ordContentPorts`).
       classifyOutpoint: contentPorts.classifyOutpoint,

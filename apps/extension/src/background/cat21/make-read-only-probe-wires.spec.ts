@@ -97,6 +97,7 @@ async function wires(
   const paymentCoinSats = vi.fn(() =>
     Promise.resolve({
       spendableSats: 42_000,
+      otherAddressSats: 9_000,
       protectedSats: 546,
       uncheckedSats: 7_000,
       uncheckedCauses: ['cat21-ord answered HTTP 503'],
@@ -183,6 +184,7 @@ describe('wallet_status: what the agent needs before it acts', () => {
       paymentAddress: 'bc1q-payment',
       ordinalsAddress: 'bc1p-ordinals',
       spendableSats: 42_000,
+      otherAddressSats: 9_000,
       protectedSats: 546,
       uncheckedSats: 7_000,
       uncheckedCauses: ['cat21-ord answered HTTP 503'],
@@ -205,6 +207,7 @@ describe('wallet_status: what the agent needs before it acts', () => {
       paymentAddress: null,
       ordinalsAddress: null,
       spendableSats: null,
+      otherAddressSats: null,
       protectedSats: null,
       uncheckedSats: null,
       uncheckedCauses: null,
@@ -241,6 +244,7 @@ describe('every call reads the stored state again: nothing is captured', () => {
       paymentCoinSats: () =>
         Promise.resolve({
           spendableSats: 0,
+          otherAddressSats: 0,
           protectedSats: 0,
           uncheckedSats: 0,
           uncheckedCauses: [],
@@ -312,6 +316,7 @@ describe('wallet_status still answers when a read it can do without fails', () =
     const status = await probes.readWalletStatus();
     expect(status).toMatchObject({
       spendableSats: null,
+      otherAddressSats: null,
       protectedSats: null,
       uncheckedSats: null,
       uncheckedCauses: null,

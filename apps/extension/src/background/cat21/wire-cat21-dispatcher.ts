@@ -54,6 +54,7 @@ export function wireCat21Dispatcher(args: WireCat21DispatcherArgs): Cat21Dispatc
     // Sign / broadcast / UTXO selection (wiring-pending, iter 11+):
     getAccountContext: wiringPending.getAccountContext,
     spendableUtxos: wiringPending.spendableUtxos,
+    otherAddressFunds: wiringPending.otherAddressFunds,
     classifyOutpoint: wiringPending.classifyOutpoint,
     catUtxoContent: wiringPending.catUtxoContent,
     resolveCatUtxo: wiringPending.resolveCatUtxo,

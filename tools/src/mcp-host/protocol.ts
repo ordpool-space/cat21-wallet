@@ -211,10 +211,12 @@ export const CAT21_MCP_TOOLS = [
     name: 'wallet_status',
     description:
       'Call this first. Answers connected, unlocked, network, agentMode (active or off), ' +
-      'paymentAddress, ordinalsAddress, spendableSats, protectedSats, uncheckedSats, ' +
-      'uncheckedCauses, limits { perActionSats, remainingTodaySats } and next: one sentence ' +
+      'paymentAddress, ordinalsAddress, spendableSats, otherAddressSats, protectedSats, ' +
+      'uncheckedSats, uncheckedCauses, limits { perActionSats, remainingTodaySats } and next: one sentence ' +
       'saying what to do next. Plan with spendableSats only: confirmed coins at the payment ' +
       'address without a cat (checked on mainnet only; other assets are not looked for here). ' +
+      'otherAddressSats sit at other addresses of this account and cannot pay for a cat21_* ' +
+      'action: the person sends them to paymentAddress first. ' +
       'protectedSats sit on coins with a cat, uncheckedSats on coins that could not be checked, ' +
       'for the reasons in uncheckedCauses. The numbers can be up to 30 seconds old, so ' +
       'subtract what you just spent.',

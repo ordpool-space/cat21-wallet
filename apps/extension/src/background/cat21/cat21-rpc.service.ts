@@ -60,6 +60,8 @@ import {
   validateCat21Operation,
 } from 'ordpool-sdk/core';
 
+import type { OtherAddressFunds } from '@shared/cat21/other-address-funds';
+
 import { accountOwnAddresses } from './account-own-addresses';
 import { validateAcceptBid } from './builders/accept-bid-validator';
 import { buildAsk } from './builders/ask-builder';
@@ -185,6 +187,12 @@ export interface Cat21RpcDeps {
    * Backs the core's `UtxosPort`.
    */
   spendableUtxos(address: string): Promise<CoreFundingUtxo[]>;
+  /**
+   * The free sats the last `spendableUtxos` read found at other addresses of
+   * the account, which cannot pay a cat action; null when there are none or
+   * nothing was read. A refusal for missing funds carries them.
+   */
+  otherAddressFunds(): OtherAddressFunds | null;
   /**
    * Content-safety verdict for one outpoint (`<txid>:<vout>`): the SDK's
    * four-class scan (inscriptions, runes and rare sats from full ord at
@@ -422,6 +430,24 @@ export class Cat21RpcService {
   }
 
   /**
+   * The denial of a failed mint, transfer or bid. Missing funds also name the
+   * sats at the account's other addresses, the fact the dialog shows a person.
+   */
+  private fundedActionDenial(err: unknown): Cat21RpcResult {
+    const result = mapCoreError(err);
+    // A funding block (`funding`) names coins to decide about; without one no coin covers.
+    const missingFunds =
+      !result.ok &&
+      result.value.funding === undefined &&
+      result.value.detail?.startsWith('funding-pick-failed: ');
+    if (!missingFunds) return result;
+    const elsewhere = this.deps.otherAddressFunds();
+    return elsewhere
+      ? { ok: false, value: { ...result.value, otherAddressFunds: elsewhere } }
+      : result;
+  }
+
+  /**
    * Broadcast adapter, one-to-one with the core's `BroadcastPort`
    * (hex in, `{txid, channel}` out). A broadcast the node may have taken
    * passes as the SDK's `BroadcastOutcomeUnknownError` (`result-unknown`);
@@ -534,7 +560,7 @@ export class Cat21RpcService {
         funding.options
       );
     } catch (err) {
-      return mapCoreError(err);
+      return this.fundedActionDenial(err);
     }
 
     return { ok: true, value: { kind: 'broadcast', txid: out.txid, channel: out.channel } };
@@ -646,7 +672,7 @@ export class Cat21RpcService {
         funding.options
       );
     } catch (err) {
-      return mapCoreError(err);
+      return this.fundedActionDenial(err);
     }
 
     return {
@@ -1021,7 +1047,7 @@ export class Cat21RpcService {
         funding.options
       );
     } catch (err) {
-      return mapCoreError(err);
+      return this.fundedActionDenial(err);
     }
 
     const psbtBase64 = Buffer.from(artifact.bidPsbt).toString('base64');
