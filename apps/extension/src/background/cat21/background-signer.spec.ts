@@ -28,6 +28,13 @@ import {
 } from './key-access';
 import { SpendLedgerError, createSpendLedger } from './spend-ledger';
 
+vi.mock('@stacks/encryption', async importOriginal =>
+  (await import('@tests/unit/key-stretching-once')).decryptingOnce(importOriginal)
+);
+vi.mock('@scure/bip39', async importOriginal =>
+  (await import('@tests/unit/key-stretching-once')).seedingOnce(importOriginal)
+);
+
 const ACCOUNT_0 = { accountId: `${FINGERPRINT}:0`, network: 'mainnet' as const };
 const PAYMENT = btc.OutScript.encode(btc.Address(btc.NETWORK).decode(BIP84_FIRST_ADDRESS));
 const ORDINALS = btc.OutScript.encode(btc.Address(btc.NETWORK).decode(BIP86_FIRST_ADDRESS));

@@ -22,6 +22,13 @@ import { type ExpectedAccount, createBackgroundSigner, keyAccessOn } from './bac
 import { answerCat21SpendPort, answerCat21SpendRequest } from './manual-spend-booking';
 import { createSpendLedger } from './spend-ledger';
 
+vi.mock('@stacks/encryption', async importOriginal =>
+  (await import('@tests/unit/key-stretching-once')).decryptingOnce(importOriginal)
+);
+vi.mock('@scure/bip39', async importOriginal =>
+  (await import('@tests/unit/key-stretching-once')).seedingOnce(importOriginal)
+);
+
 const ACCOUNT_ID = `${FINGERPRINT}:0`;
 const OWN_PAGE = { id: 'own', url: 'chrome-extension://own/popup.html' };
 const POLICY: AgentPolicy = {

@@ -65,6 +65,13 @@ import { answerCat21SpendPort } from './manual-spend-booking';
 import { createSpendLedger } from './spend-ledger';
 import type { Cat21Intent, Cat21RpcResult } from './types';
 
+vi.mock('@stacks/encryption', async importOriginal =>
+  (await import('@tests/unit/key-stretching-once')).decryptingOnce(importOriginal)
+);
+vi.mock('@scure/bip39', async importOriginal =>
+  (await import('@tests/unit/key-stretching-once')).seedingOnce(importOriginal)
+);
+
 interface Io {
   /** The bids handed to the orderbook post. */
   posted: { psbtBase64: string }[];

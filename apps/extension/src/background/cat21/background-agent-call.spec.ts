@@ -25,6 +25,13 @@ import type { Cat21RpcDeps } from './cat21-rpc.service';
 import { createSpendLedger } from './spend-ledger';
 import type { Cat21Intent } from './types';
 
+vi.mock('@stacks/encryption', async importOriginal =>
+  (await import('@tests/unit/key-stretching-once')).decryptingOnce(importOriginal)
+);
+vi.mock('@scure/bip39', async importOriginal =>
+  (await import('@tests/unit/key-stretching-once')).seedingOnce(importOriginal)
+);
+
 // The decryption key access runs, observed: the same function, a spy around it.
 vi.mock('@stacks/encryption', async importOriginal => {
   const actual = await importOriginal<typeof import('@stacks/encryption')>();

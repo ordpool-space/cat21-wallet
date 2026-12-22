@@ -17,10 +17,17 @@ export const BIP86_FIRST_ADDRESS = 'bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20ca
 export const SESSION_KEY = 'a-session-key-for-the-spec';
 export const FINGERPRINT = '73c5da0a';
 
+/** The encrypted seed, made once per spec file: the encryption stretches its key (100,000 rounds). */
+let encryptedSeed: Promise<string> | null = null;
+function encryptOnce(): Promise<string> {
+  encryptedSeed ??= encryptMnemonic(MNEMONIC, SESSION_KEY).then(bytes => hex.encode(bytes));
+  return encryptedSeed;
+}
+
 export async function storedRoot(
   opts: { walletType?: 'software' | 'ledger'; networkId?: string; accountIndex?: number } = {}
 ) {
-  const encrypted = await encryptMnemonic(MNEMONIC, SESSION_KEY);
+  const encryptedSecretKey = await encryptOnce();
   return {
     networks: { currentNetworkId: opts.networkId ?? 'mainnet', ids: [], entities: {} },
     active: { account: { fingerprint: FINGERPRINT, accountIndex: opts.accountIndex ?? 0 } },
@@ -32,7 +39,7 @@ export async function storedRoot(
     },
     softwareKeys: {
       ids: [FINGERPRINT],
-      entities: { [FINGERPRINT]: { id: FINGERPRINT, encryptedSecretKey: hex.encode(encrypted) } },
+      entities: { [FINGERPRINT]: { id: FINGERPRINT, encryptedSecretKey } },
     },
   };
 }
