@@ -157,8 +157,8 @@ function Cat21ConfirmRoute() {
   // The full address a refusal names, shown on hover over the error line.
   const [errorTitle, setErrorTitle] = useState<string | null>(null);
   // A refusal by the person's own limits (caps, allowlist; HARD RULE #12 binds
-  // both modes, no override): Approve stays disabled until the dialog opens
-  // again, after the limit is changed.
+  // both modes, no override): Approve stays disabled while those limits and
+  // today's spend are what they were at the click.
   const [policyRefusal, setPolicyRefusal] = useState<LimitBasis | null>(null);
   // The transaction may have gone out: Approve stays held in this dialog, a
   // coin pick does not release it (outcomeHoldsApprove).
@@ -258,7 +258,9 @@ function Cat21ConfirmRoute() {
       intent != null && 'expectedPriceSats' in intent
         ? new Cat21RpcService(deps).acceptBidProceeds(intent)
         : null,
-    [intent, deps]
+    // `policy` is read behind `deps`, whose object stays the same.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [intent, deps, policy]
   );
   // The wallet's BTC price, for the cost line's fiat half.
   const btcMarketData = useCryptoCurrencyMarketDataMeanAverage('BTC');
@@ -306,7 +308,10 @@ function Cat21ConfirmRoute() {
   // sentence before the click.
   const tradeNames = useMemo(
     () => tradeNamesFor(declared, transport, new Cat21RpcService(deps)),
-    [declared, transport, deps]
+    // `policy` is read behind `deps`, whose object stays the same: a gate that
+    // refuses the action keeps its names to itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [declared, transport, deps, policy]
   );
   // The person may confirm what leaves with the coin of a manual transfer or
   // the seller's manual accept, whichever transport delivered it: the click
@@ -386,7 +391,8 @@ function Cat21ConfirmRoute() {
   // The request to confirm: a transfer's from its preview (the simulated
   // transaction), an accept's from the bid's own outputs.
   const acceptConsentQuery = useQuery({
-    queryKey: ['cat21-accept-consent-request', declared, deps.catUtxoContent],
+    // A policy that does not allow the accept gives no request to confirm.
+    queryKey: ['cat21-accept-consent-request', declared, deps.catUtxoContent, policy ?? null],
     enabled: confirmable && declared?.kind === 'accept_bid' && !outcomeUnknown,
     gcTime: 0,
     refetchOnWindowFocus: false,

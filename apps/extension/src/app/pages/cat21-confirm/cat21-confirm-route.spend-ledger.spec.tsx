@@ -15,6 +15,8 @@ import {
   type UtxoAssetDetail,
   type UtxoClassification,
   cat21OrdKeyOfCat,
+  formatSatAmount,
+  normalizeInscriptionId,
   parseCatId,
 } from 'ordpool-sdk/core';
 import {
@@ -1408,6 +1410,119 @@ describe('limits that change while the dialog is open', () => {
     }
   );
 
+  describe('the allowed actions changed while the dialog is open', () => {
+    const NOT_ALLOWED = 'Your agent settings do not allow this action. Turn it on in settings.';
+    const NO_ACTION = { maxSpendPerActionSats: 100_000, allowedOperations: ['cat21_mint'] };
+    const EVERY_ACTION = { maxSpendPerActionSats: 100_000 };
+    /** Requests that name the cat alone; the gate reads a bid's first bytes only. */
+    const NAMED = [
+      {
+        action: 'an ask',
+        route: RouteUrls.Cat21CreateAskConfirm,
+        intent: {
+          catId: CAT_ID,
+          expectedCatIds: [CAT_ID],
+          expectedInscriptionIds: [],
+          priceSats: 50_000,
+          paymentAddress: PAYMENT,
+        },
+      },
+      {
+        action: 'an accept',
+        route: RouteUrls.Cat21AcceptBidConfirm,
+        intent: { ...ACCEPT, bidPsbt: '70736274ff00' },
+      },
+    ];
+
+    /** An inscription beside the cat, which neither request names. */
+    function withInscription(outpoint: string): CatUtxoContent {
+      const cat = catAlone(outpoint);
+      return {
+        ...cat,
+        assets: [
+          ...cat.assets,
+          {
+            kind: 'inscription',
+            number: 8,
+            inscriptionId: normalizeInscriptionId(`${'ab'.repeat(32)}i0`),
+            satpoint: `${outpoint}:0`,
+            sat: 5_000,
+          },
+        ],
+      };
+    }
+
+    function error() {
+      return shown('cat21-confirmation-error')?.textContent ?? null;
+    }
+
+    it.each(NAMED)(
+      '$action allowed meanwhile is checked for what the request does not name',
+      async ({ route, intent }) => {
+        mocks.policy = { [ACCOUNT_KEY]: { ...LIMITS, ...NO_ACTION } };
+        mocks.intent = intent;
+        mocks.catContent.mockImplementation(outpoint => Promise.resolve(withInscription(outpoint)));
+        await openAction(0, route);
+        await waitFor(() => expect(error()).toBe(NOT_ALLOWED));
+        await storedElsewhere(rootWith(EVERY_ACTION));
+        await waitFor(() => expect(error()).toBeNull());
+        await waitFor(() => expect(document.body.textContent).toContain('which is not named'));
+        expect(held()).toBe(true);
+      }
+    );
+
+    it.each(NAMED)(
+      '$action no longer allowed is held, and its names count again once it is',
+      async ({ route, intent }) => {
+        mocks.policy = { [ACCOUNT_KEY]: { ...LIMITS, ...EVERY_ACTION } };
+        mocks.intent = intent;
+        await openAction(0, route);
+        await waitFor(() => expect(held()).toBe(false));
+        mocks.catContent.mockImplementation(outpoint => Promise.resolve(withInscription(outpoint)));
+        await storedElsewhere(rootWith(NO_ACTION));
+        await waitFor(() => expect(error()).toBe(NOT_ALLOWED));
+        expect(held()).toBe(true);
+        await storedElsewhere(rootWith(EVERY_ACTION));
+        await waitFor(() => expect(error()).toBeNull());
+        await waitFor(() => expect(document.body.textContent).toContain('which is not named'));
+        expect(held()).toBe(true);
+      }
+    );
+
+    it('an accept allowed meanwhile shows what it pays and asks what to confirm', async () => {
+      // The service gives neither while the action is not allowed.
+      let allowed = false;
+      const proceeds = vi
+        .spyOn(Cat21RpcService.prototype, 'acceptBidProceeds')
+        .mockImplementation(() =>
+          allowed ? { pricePaidSats: 21_000, sellerInputValueSats: CAT_SATS } : null
+        );
+      const request = vi
+        .spyOn(Cat21RpcService.prototype, 'acceptBidConsentRequest')
+        .mockImplementation(() => Promise.resolve(allowed ? UNREAD : null));
+      try {
+        mocks.policy = { [ACCOUNT_KEY]: { ...LIMITS, ...NO_ACTION } };
+        mocks.intent = NAMED[1].intent;
+        await openAction(0, RouteUrls.Cat21AcceptBidConfirm);
+        await waitFor(() => expect(error()).toBe(NOT_ALLOWED));
+        expect(shown('cat21-proceeds-line')).toBeNull();
+        allowed = true;
+        await storedElsewhere(rootWith(EVERY_ACTION));
+        await waitFor(() => expect(shown('cat21-proceeds-line')).not.toBeNull());
+        await waitFor(() =>
+          expect(document.querySelector('[data-testid^="cat21-asset-consent"]')).not.toBeNull()
+        );
+        expect(held()).toBe(true);
+        allowed = false;
+        await storedElsewhere(rootWith(NO_ACTION));
+        await waitFor(() => expect(shown('cat21-proceeds-line')).toBeNull());
+      } finally {
+        proceeds.mockRestore();
+        request.mockRestore();
+      }
+    });
+  });
+
   it('a limit lowered meanwhile holds the button once the window is back in front', async () => {
     mocks.policy = { [ACCOUNT_KEY]: { ...LIMITS, maxSpendPerActionSats: 100_000 } };
     await openAction();
@@ -1796,7 +1911,6 @@ describe('what the notice says when nothing covers', () => {
     'Not enough spendable Bitcoin to cover this action’s postage and network fee. Add funds to the payment address. This window finds them by itself once they are confirmed, so you can leave it open.';
   const COINS_NOT_READ =
     'Your coins could not be read. Check your connection. This window tries again by itself.';
-  const NBSP = '\u00A0';
 
   /** A coin at the payment address, too small to pay any action on its own unless said. */
   function heldCoin(id: string, value: number, address = PAYMENT): OwnedUtxo {
@@ -1918,7 +2032,7 @@ describe('what the notice says when nothing covers', () => {
       await openAction(0, route);
       await waitFor(() => expect(reason()).toBe(NO_FUNDS));
       expect(heldBack()).toEqual([
-        `1${NBSP}246${NBSP}sat at the payment address are kept back because they carry cats.`,
+        `${formatSatAmount(1_246)} at the payment address are kept back because they carry cats.`,
       ]);
     }
   );
@@ -1931,7 +2045,7 @@ describe('what the notice says when nothing covers', () => {
       await openAction(0, route);
       await waitFor(() => expect(reason()).toBe(NO_FUNDS));
       expect(heldBack()).toEqual([
-        `1${NBSP}500${NBSP}sat at the payment address are kept back because they could not be checked.`,
+        `${formatSatAmount(1_500)} at the payment address are kept back because they could not be checked.`,
       ]);
     }
   );
@@ -1942,8 +2056,8 @@ describe('what the notice says when nothing covers', () => {
     await openAction();
     await waitFor(() => expect(reason()).toBe(NO_FUNDS));
     expect(heldBack()).toEqual([
-      `546${NBSP}sat at the payment address are kept back because they carry cats.`,
-      `800${NBSP}sat at the payment address are kept back because they could not be checked.`,
+      `${formatSatAmount(546)} at the payment address are kept back because they carry cats.`,
+      `${formatSatAmount(800)} at the payment address are kept back because they could not be checked.`,
     ]);
   });
 
@@ -2029,8 +2143,8 @@ describe('what the notice says when nothing covers', () => {
   });
 
   describe('what else sits on a kept-back cat coin', () => {
-    const CATS_ALONE = `546${NBSP}sat at the payment address are kept back because they carry cats.`;
-    const CATS_AND_MORE = `546${NBSP}sat at the payment address are kept back because they carry cats and other assets.`;
+    const CATS_ALONE = `${formatSatAmount(546)} at the payment address are kept back because they carry cats.`;
+    const CATS_AND_MORE = `${formatSatAmount(546)} at the payment address are kept back because they carry cats and other assets.`;
     const ONLY_A_CAT = {
       inscriptionIds: [],
       runeNames: [],
@@ -2077,7 +2191,7 @@ describe('what the notice says when nothing covers', () => {
       await openAction();
       await waitFor(() =>
         expect(heldBack()).toEqual([
-          `1${NBSP}246${NBSP}sat at the payment address are kept back because they carry cats and other assets.`,
+          `${formatSatAmount(1_246)} at the payment address are kept back because they carry cats and other assets.`,
         ])
       );
     });
@@ -2111,7 +2225,7 @@ describe('what the notice says when nothing covers', () => {
       await waitFor(() => expect(reason()).toBe(NO_FUNDS));
       await everythingButTheLedgerIn();
       expect(heldBack()).toEqual([
-        `800${NBSP}sat at the payment address are kept back because they could not be checked.`,
+        `${formatSatAmount(800)} at the payment address are kept back because they could not be checked.`,
       ]);
       expect(mocks.scan).not.toHaveBeenCalled();
     });
