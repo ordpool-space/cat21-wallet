@@ -13,13 +13,17 @@ export interface OtherAddressFunds {
   message: string;
 }
 
-/** The facts and their sentence, or null when no such sats exist. */
+/**
+ * The facts and their sentence, or null when no such sats exist. "Send max" is
+ * the send form's own label. "Up to", because the send form keeps coins with
+ * assets back and takes its fee from the rest.
+ */
 export function otherAddressFunds(sats: number, paymentAddress: string): OtherAddressFunds | null {
   if (sats <= 0) return null;
   const amount = `${formatSats(sats)}${NBSP}`;
   const message =
     sats === 1
-      ? `${amount}sat sits at other addresses of this account and cannot pay here. To use it, send it to ${paymentAddress} first.`
-      : `${amount}sats sit at other addresses of this account and cannot pay here. To use them, send them to ${paymentAddress} first.`;
+      ? `Up to ${amount}sat sits at other addresses of this account and cannot pay here. To use it, first "Send max" to your own address ${paymentAddress}.`
+      : `Up to ${amount}sats sit at other addresses of this account and cannot pay here. To use them, first "Send max" to your own address ${paymentAddress}.`;
   return { sats, paymentAddress, message };
 }

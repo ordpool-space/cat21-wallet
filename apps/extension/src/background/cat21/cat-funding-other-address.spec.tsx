@@ -622,7 +622,7 @@ describe('a cat action with coins at other addresses of the account', () => {
         otherAddressFunds: {
           sats: 100_000,
           paymentAddress: BIP84_FIRST_ADDRESS,
-          message: `100\u00a0000\u00a0sats sit at other addresses of this account and cannot pay here. To use them, send them to ${BIP84_FIRST_ADDRESS} first.`,
+          message: `Up to 100\u00a0000\u00a0sats sit at other addresses of this account and cannot pay here. To use them, first "Send max" to your own address ${BIP84_FIRST_ADDRESS}.`,
         },
       },
     });

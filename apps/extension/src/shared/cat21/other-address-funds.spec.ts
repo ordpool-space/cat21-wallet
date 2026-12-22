@@ -9,13 +9,13 @@ describe(otherAddressFunds.name, () => {
     expect(otherAddressFunds(40_000, PAYMENT)).toEqual({
       sats: 40_000,
       paymentAddress: PAYMENT,
-      message: `40\u00a0000\u00a0sats sit at other addresses of this account and cannot pay here. To use them, send them to ${PAYMENT} first.`,
+      message: `Up to 40\u00a0000\u00a0sats sit at other addresses of this account and cannot pay here. To use them, first "Send max" to your own address ${PAYMENT}.`,
     });
   });
 
   it('uses the singular for 1 sat', () => {
     expect(otherAddressFunds(1, PAYMENT)?.message).toBe(
-      `1\u00a0sat sits at other addresses of this account and cannot pay here. To use it, send it to ${PAYMENT} first.`
+      `Up to 1\u00a0sat sits at other addresses of this account and cannot pay here. To use it, first "Send max" to your own address ${PAYMENT}.`
     );
   });
 

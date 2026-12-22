@@ -2,7 +2,7 @@
 import { MemoryRouter, Route, Routes } from 'react-router';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { isBefore } from '@tests/unit/document-order';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -442,11 +442,28 @@ describe('sats at other addresses of the account', () => {
     await openDialog([coin('a1', 40_000, ELSEWHERE), coin('a2', 60_000, ELSEWHERE)]);
     const line = document.querySelector('[data-testid="cat21-other-address-funds"]');
     expect(line?.textContent).toBe(
-      `100\u00a0000\u00a0sats sit at other addresses of this account and cannot pay here. To use them, send them to ${PAYMENT} first.`
+      `Up to 100\u00a0000\u00a0sats sit at other addresses of this account and cannot pay here. To use them, first "Send max" to your own address ${PAYMENT}.`
     );
     const approve = document.querySelector('[data-testid="cat21-confirmation-approve"]');
     if (!line || !approve) throw new Error('the line or the button is missing');
     expect(isBefore(line, approve)).toBe(true);
+  });
+
+  it('copies the payment address from the sentence', async () => {
+    let copied: string | undefined;
+    // The clipboard is the page's selected text field at `execCommand('copy')`.
+    const copy = vi.fn(() => {
+      copied = document.querySelector('textarea')?.value;
+      return true;
+    });
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: copy });
+    await openDialog([coin('a1', 40_000, ELSEWHERE)]);
+    const button = document.querySelector('[data-testid="cat21-other-address-copy"]');
+    expect(button?.textContent).toBe(PAYMENT);
+    if (!button) throw new Error('no button');
+    fireEvent.click(button);
+    expect(copy).toHaveBeenCalledWith('copy');
+    expect(copied).toBe(PAYMENT);
   });
 
   it('says nothing when every coin is at the payment address', async () => {
