@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -15,6 +15,7 @@ import { Content } from '@app/components/layout';
 import { Cat21AssetConsent } from '@app/features/cat21-confirmation/cat21-asset-consent';
 import { Cat21CatUnitNotice } from '@app/features/cat21-confirmation/cat21-cat-unit-notice';
 import {
+  catContentUnknown,
   catUnitHoldsApprove,
   consentBoxShown,
   consentHoldsApprove,
@@ -88,7 +89,7 @@ import { type DeclaredCat21Intent, declaredCat21Intent } from './declared-cat21-
 import { extractCatIdHint } from './extract-cat-id-hint';
 import { tradeNamesFor } from './trade-names';
 import { useCat21CatUnit } from './use-cat21-cat-unit';
-import { useCat21FundingPreview } from './use-cat21-funding-preview';
+import { COINS_READ_AGAIN_MS, useCat21FundingPreview } from './use-cat21-funding-preview';
 import { useCat21RequestFromUrl } from './use-cat21-request-from-url';
 import { useCat21RpcDeps, useCat21SpentToday } from './use-cat21-rpc-deps';
 import { useFreshFundingUtxos } from './use-fresh-funding-utxos';
@@ -274,6 +275,23 @@ function Cat21ConfirmRoute() {
   // for a pick (`mustChoose`). Both belong to one dialog: the route is mounted
   // fresh per dialog (`Cat21ConfirmDialogRoute`).
   const [pickerOpen, setPickerOpen] = useState(false);
+  // What sits on the cat UTXO a transfer, ask, buy or accept moves, under
+  // the rule its execute applies (a bid against the names it carries): every
+  // item is named, and a coin the SDK refuses holds Approve with the SDK's
+  // sentence before the click.
+  const tradeNames = useMemo(
+    () => tradeNamesFor(declared, transport, new Cat21RpcService(deps)),
+    [declared, transport, deps]
+  );
+  // The person may confirm what leaves with the coin of a manual transfer or
+  // the seller's manual accept, whichever transport delivered it: the click
+  // in this dialog is the only source of the confirmation. An autonomous
+  // request never shows a box.
+  const confirmable = consentConfirmable(declared);
+  const catUnit = useCat21CatUnit(declared, deps, catQueryLoading, tradeNames, confirmable);
+  // What is on the coin stays on it: a coin the action cannot move is not
+  // helped by another funding coin.
+  const catRefusedForGood = catUnit.status === 'refused' && !catContentUnknown(catUnit);
   const fundingState = useCat21FundingPreview(
     intent,
     deps,
@@ -281,7 +299,8 @@ function Cat21ConfirmRoute() {
     catQueryLoading,
     pickedCoin,
     fundingUtxos.setKey,
-    fundingUtxos.readFailed
+    fundingUtxos.readFailed,
+    !catRefusedForGood
   );
   // Sats at other addresses cannot pay a mint, a transfer or a bid. Their
   // coins are scanned once the price is in and the payment address does not
@@ -308,20 +327,6 @@ function Cat21ConfirmRoute() {
       address: refusedAllowlistAddress(denial.detail),
     };
   }, [declared, deps, transport, paidSats, spentTodaySats]);
-  // What sits on the cat UTXO a transfer, ask, buy or accept moves, under
-  // the rule its execute applies (a bid against the names it carries): every
-  // item is named, and a coin the SDK refuses holds Approve with the SDK's
-  // sentence before the click.
-  const tradeNames = useMemo(
-    () => tradeNamesFor(declared, transport, new Cat21RpcService(deps)),
-    [declared, transport, deps]
-  );
-  // The person may confirm what leaves with the coin of a manual transfer or
-  // the seller's manual accept, whichever transport delivered it: the click
-  // in this dialog is the only source of the confirmation. An autonomous
-  // request never shows a box.
-  const confirmable = consentConfirmable(declared);
-  const catUnit = useCat21CatUnit(declared, deps, catQueryLoading, tradeNames, confirmable);
   // The request to confirm: a transfer's from its preview (the simulated
   // transaction), an accept's from the bid's own outputs.
   const acceptConsentQuery = useQuery({
@@ -329,6 +334,7 @@ function Cat21ConfirmRoute() {
     enabled: confirmable && declared?.kind === 'accept_bid',
     gcTime: 0,
     refetchOnWindowFocus: false,
+    refetchInterval: ({ state }) => (state.data?.unchecked == null ? false : COINS_READ_AGAIN_MS),
     queryFn: () =>
       declared?.kind === 'accept_bid'
         ? new Cat21RpcService(deps).acceptBidConsentRequest(declared.intent)
@@ -390,6 +396,21 @@ function Cat21ConfirmRoute() {
       void queryClient.resetQueries({ queryKey });
     }
   }
+  // A person may confirm a cat coin that could not be checked. Once it is
+  // checked, that tick was for something else: it goes, and the requests are
+  // read for what is on the coin. Before paint, so no click falls in between.
+  const catWasUnchecked = useRef(false);
+  const catIsUnchecked = catContentUnknown(catUnit);
+  const catIsRead = catUnit.status !== 'loading';
+  useLayoutEffect(() => {
+    if (!catIsRead) return;
+    if (catWasUnchecked.current && !catIsUnchecked) {
+      setAssetConsents([]);
+      void queryClient.resetQueries({ queryKey: ['cat21-funding-preview'] });
+      void queryClient.resetQueries({ queryKey: ['cat21-accept-consent-request'] });
+    }
+    catWasUnchecked.current = catIsUnchecked;
+  }, [catIsRead, catIsUnchecked, queryClient]);
 
   async function runService(action: DeclaredCat21Intent): Promise<Cat21RpcResult> {
     const service = new Cat21RpcService(deps);

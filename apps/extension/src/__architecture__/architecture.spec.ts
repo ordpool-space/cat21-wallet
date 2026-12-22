@@ -1992,7 +1992,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // buy resolve their cat inside the preview. The 5th arg is the coin the
     // person picked, so the notice describes the coin that will be spent.
     expect(src).toMatch(
-      /useCat21FundingPreview\(\s*intent,\s*deps,\s*fundingQueryLoading,\s*catQueryLoading,\s*pickedCoin,\s*fundingUtxos\.setKey,\s*fundingUtxos\.readFailed\s*\)/
+      /useCat21FundingPreview\(\s*intent,\s*deps,\s*fundingQueryLoading,\s*catQueryLoading,\s*pickedCoin,\s*fundingUtxos\.setKey,\s*fundingUtxos\.readFailed,\s*!catRefusedForGood\s*\)/
     );
     expect(src).toMatch(/describeFundingNotice\(fundingState\)/);
     // The coin picker comes from the same preview state, never a second source.
@@ -2065,7 +2065,9 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
       'const fundingUtxos = useFreshFundingUtxos(deps.getAccountContext().paymentAddress);'
     );
     expect(src).toContain('const fundingQueryLoading = fundingUtxos.loading;');
-    expect(src).toMatch(/pickedCoin,\s*fundingUtxos\.setKey,\s*fundingUtxos\.readFailed\s*\)/);
+    expect(src).toMatch(
+      /pickedCoin,\s*fundingUtxos\.setKey,\s*fundingUtxos\.readFailed,\s*!catRefusedForGood\s*\)/
+    );
     const fresh = read(
       join(EXTENSION_ROOT, 'src/app/pages/cat21-confirm/use-fresh-funding-utxos.ts')
     );

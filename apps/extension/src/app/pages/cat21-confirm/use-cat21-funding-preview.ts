@@ -13,17 +13,25 @@ import type { Cat21Intent } from '@background/cat21/types';
 import { fundingPreviewApplies, simulateFundingPreview } from './simulate-funding-preview';
 
 /** How often the coins are read again while none can pay, as often as the balance is. */
-const COINS_READ_AGAIN_MS = secondsInMs(30);
+export const COINS_READ_AGAIN_MS = secondsInMs(30);
 
 /** Whether the preview failed because the coin set could not be read (`readFreshUtxos`). */
 function isCoinsNotRead(error: Error | null): boolean {
   return error?.message.includes('funding-read-failed') ?? false;
 }
 
+/** Whether the preview asks to confirm a coin whose content could not be checked. */
+function asksAboutUncheckedContent(preview: FundingPreviewState): boolean {
+  if (!('picker' in preview)) return false;
+  const requests = [preview.assetConsentRequest, ...(preview.mintLanding?.requests ?? [])];
+  return requests.some(request => request?.unchecked != null);
+}
+
 /**
  * Whether another read of the coins can release Approve without the person: a
  * coin arrives in a wallet where nothing covers the action, the index reads a
- * coin it has not caught up to, or a failed read succeeds.
+ * coin it has not caught up to, or a failed read succeeds. A confirmation asked
+ * for because a coin could not be checked is such a failed read too.
  */
 function newReadMayRelease(preview: FundingPreviewState | undefined, failed: boolean): boolean {
   if (failed) return true;
@@ -31,7 +39,8 @@ function newReadMayRelease(preview: FundingPreviewState | undefined, failed: boo
   return (
     preview.status === 'insufficient' ||
     preview.status === 'error' ||
-    (preview.status === 'expert-required' && preview.cause === 'unknown-content')
+    (preview.status === 'expert-required' && preview.cause === 'unknown-content') ||
+    asksAboutUncheckedContent(preview)
   );
 }
 
@@ -67,7 +76,12 @@ export function useCat21FundingPreview(
    */
   fundingSetKey: string,
   /** The dialog's fresh read of the coin set failed, so the set may be stale. */
-  fundingReadFailed: boolean
+  fundingReadFailed: boolean,
+  /**
+   * Whether a coin that cannot pay now is read again: not while the button is
+   * held for a reason no other coin changes.
+   */
+  readsAgain: boolean
 ): FundingPreviewState {
   const applies = fundingPreviewApplies(intent);
   const query = useQuery({
@@ -85,7 +99,7 @@ export function useCat21FundingPreview(
     // reason to read it again.
     refetchOnWindowFocus: false,
     refetchInterval: ({ state }) =>
-      newReadMayRelease(state.data, fundingReadFailed || state.status === 'error')
+      readsAgain && newReadMayRelease(state.data, fundingReadFailed || state.status === 'error')
         ? COINS_READ_AGAIN_MS
         : false,
     queryFn: (): Promise<FundingPreviewState> =>

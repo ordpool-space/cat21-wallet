@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   type CatUnitState,
   type TradeNames,
+  catContentUnknown,
   readCatUnit,
   readConfirmableCatUnit,
 } from '@app/features/cat21-confirmation/cat21-cat-unit.model';
@@ -10,12 +11,14 @@ import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 
 import { catUnitOutpoint } from './cat-unit-outpoint';
 import type { DeclaredCat21Intent } from './declared-cat21-intent';
+import { COINS_READ_AGAIN_MS } from './use-cat21-funding-preview';
 
 /**
  * What sits on the cat UTXO the dialog's action moves, read before Approve
  * (`readCatUnit`): the assets that move with the cat, or the SDK's refusal.
  * A bid is checked under ord's offer rule against `tradeNames`
- * (`tradeNamesFor`), a transfer under the transfer rule.
+ * (`tradeNamesFor`), a transfer under the transfer rule. A coin that could not
+ * be checked is read again until it is; a refusal for what is on it is final.
  */
 export function useCat21CatUnit(
   declared: DeclaredCat21Intent | null,
@@ -51,6 +54,10 @@ export function useCat21CatUnit(
     // dialogs, and Approve must never stand on an earlier read.
     gcTime: 0,
     refetchOnWindowFocus: false,
+    refetchInterval: ({ state }) =>
+      state.status === 'error' || (state.data != null && catContentUnknown(state.data))
+        ? COINS_READ_AGAIN_MS
+        : false,
     queryFn: () => {
       if (outpoint == null) return Promise.resolve<CatUnitState>({ status: 'not-applicable' });
       if (confirmable && declared?.kind === 'transfer') {

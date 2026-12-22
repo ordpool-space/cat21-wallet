@@ -9,6 +9,9 @@ import { isBefore } from '@tests/unit/document-order';
 import BigNumber from 'bignumber.js';
 import {
   type AgentPolicy,
+  type AssetConsentRequest,
+  type CatUtxoContent,
+  Network,
   type UtxoClassification,
   cat21OrdKeyOfCat,
   parseCatId,
@@ -23,6 +26,7 @@ import { RouteUrls } from '@shared/route-urls';
 import { contentIndexEndpoints } from '@app/features/plain-send-coins/content-index-endpoints';
 import { coinContentScan } from '@app/features/plain-send-coins/use-plain-send-coins';
 import { createBackgroundSigner } from '@background/cat21/background-signer';
+import { Cat21RpcService } from '@background/cat21/cat21-rpc.service';
 import { createSpendLedger } from '@background/cat21/spend-ledger';
 
 import { Cat21ConfirmDialogRoute } from './cat21-confirm-route';
@@ -57,6 +61,16 @@ const CAT_ID = parseCatId('01'.repeat(32));
 /** The sats the cat's coin holds. */
 const CAT_SATS = 3_000;
 
+/** The cat's coin with the cat alone on it. */
+function catAlone(outpoint: string): CatUtxoContent {
+  return {
+    indexed: true,
+    assets: [{ kind: 'cat', catId: CAT_ID, number: 7, satpoint: `${outpoint}:0`, sat: 5_000 }],
+    runeNames: [],
+    runeBalances: null,
+  };
+}
+
 interface LedgerPort {
   /** The port name the page connected with. */
   name: string;
@@ -85,6 +99,8 @@ interface RouteMocks {
   fundingRead(): Promise<void>;
   /** The funding preview's own read of the coin set; the price waits for it. */
   previewRead(): Promise<void>;
+  /** Called at each read of the coins from the network. */
+  readCoins: Mock<() => void>;
   /** Whether the page's own coin query failed on its last read. */
   coinReadFails: boolean;
   /** The free coins of the account's scan. */
@@ -97,6 +113,8 @@ interface RouteMocks {
   uncheckedCoins: OwnedUtxo[];
   /** What the network's bitcoin API answers a broadcast. */
   broadcast: Mock<(rawHex: string) => Promise<Response>>;
+  /** What sits on the cat's coin. */
+  catContent: Mock<(outpoint: string) => Promise<CatUtxoContent>>;
   /** The address the cat sits at. */
   catAddress: string;
   /** The mode of the stashed request. */
@@ -116,12 +134,14 @@ const mocks = vi.hoisted(
     policy: {},
     fundingRead: () => Promise.resolve(),
     previewRead: () => Promise.resolve(),
+    readCoins: vi.fn(),
     coinReadFails: false,
     coins: [],
     inbound: [],
     catCoins: [],
     uncheckedCoins: [],
     broadcast: vi.fn(),
+    catContent: vi.fn(),
     catAddress: '',
     mode: 'autonomous',
     intent: {},
@@ -193,11 +213,13 @@ vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
     utxos: coinSet(),
     refetchUtxos: () => mocks.fundingRead(),
     // A good read replaces what the query holds, its error included.
-    readFreshUtxos: () =>
-      mocks.previewRead().then(() => {
+    readFreshUtxos: () => {
+      mocks.readCoins();
+      return mocks.previewRead().then(() => {
         mocks.coinReadFails = false;
         return coinSet();
-      }),
+      });
+    },
   }),
 }));
 vi.mock('@app/common/cat21-orderbook/use-cat21-session-signer', () => ({
@@ -214,7 +236,7 @@ vi.mock('@app/features/plain-send-coins/classify-coin', () => ({
   classifyOutpointAt: (outpoint: string) => mocks.scan(outpoint),
 }));
 vi.mock('@leather.io/features', () => ({ getBitcoinExplorerLink: () => null }));
-// What sits on the cat's coin: the cat alone. The coin scan is `classifyOutpointAt` above.
+// What sits on the cat's coin comes from `mocks.catContent`. The coin scan is `classifyOutpointAt` above.
 vi.mock('@background/cat21/cat21-deps-io', async importOriginal => {
   const original = await importOriginal<typeof import('@background/cat21/cat21-deps-io')>();
   return {
@@ -222,15 +244,7 @@ vi.mock('@background/cat21/cat21-deps-io', async importOriginal => {
     ordContentPorts: (network: Parameters<typeof original.ordContentPorts>[0]) => ({
       ...original.ordContentPorts(network),
       catUtxoContent: {
-        inspectCatUtxo: (outpoint: string) =>
-          Promise.resolve({
-            indexed: true,
-            assets: [
-              { kind: 'cat', catId: CAT_ID, number: 7, satpoint: `${outpoint}:0`, sat: 5_000 },
-            ],
-            runeNames: [],
-            runeBalances: null,
-          }),
+        inspectCatUtxo: (outpoint: string) => mocks.catContent(outpoint),
       },
     }),
   };
@@ -284,12 +298,14 @@ beforeEach(() => {
   mocks.answersLedger = false;
   mocks.fundingRead = () => Promise.resolve();
   mocks.previewRead = () => Promise.resolve();
+  mocks.readCoins.mockReset();
   mocks.coinReadFails = false;
   mocks.coins = [];
   mocks.inbound = [];
   mocks.catCoins = [];
   mocks.uncheckedCoins = [];
   mocks.broadcast.mockReset();
+  mocks.catContent.mockReset().mockImplementation(outpoint => Promise.resolve(catAlone(outpoint)));
   mocks.catAddress = ORDINALS;
   mocks.mode = 'autonomous';
   mocks.intent = { recipient: RECIPIENT, feeRate: 5 };
@@ -989,6 +1005,144 @@ describe('Approve is held with its reason, before any click', () => {
     const scans = mocks.scan.mock.calls.length;
     await act(() => vi.advanceTimersByTimeAsync(90_000));
     expect(mocks.scan).toHaveBeenCalledTimes(scans);
+  });
+});
+
+describe('the cat’s coin is read again only while its content is unknown', () => {
+  const TRANSFER = { ...CAT_ACTION, recipient: RECIPIENT };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mocks.policy = {};
+    mocks.coins = [coin(90_000)];
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+
+  function box() {
+    return document.querySelector<HTMLInputElement>('[data-testid^="cat21-asset-consent"] input');
+  }
+
+  it('a bid held because the coin could not be checked is free once it is', async () => {
+    mocks.intent = BID;
+    mocks.catContent.mockRejectedValue(new Error('ord: HTTP 503'));
+    await openAction(0, RouteUrls.Cat21BuyConfirm);
+    await waitFor(() => expect(shown('cat21-cat-unit-refused')).not.toBeNull());
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    mocks.catContent.mockImplementation(outpoint => Promise.resolve(catAlone(outpoint)));
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+    expect(shown('cat21-cat-unit-refused')).toBeNull();
+  });
+
+  it('a coin the wallet refuses for what is on it is not read again', async () => {
+    mocks.intent = BID;
+    mocks.catContent.mockImplementation(outpoint =>
+      Promise.resolve({ ...catAlone(outpoint), runeNames: ['UNCOMMON•GOODS'] })
+    );
+    await openAction(0, RouteUrls.Cat21BuyConfirm);
+    await waitFor(() => expect(shown('cat21-cat-unit-refused')).not.toBeNull());
+    const reads = mocks.catContent.mock.calls.length;
+    const coinReads = mocks.readCoins.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(90_000));
+    expect(mocks.catContent).toHaveBeenCalledTimes(reads);
+    expect(mocks.readCoins).toHaveBeenCalledTimes(coinReads);
+  });
+
+  it('a read of the coin that breaks is made again', async () => {
+    mocks.intent = BID;
+    // An answer without its list of assets, which no rule can read.
+    mocks.catContent.mockImplementation(() => Promise.resolve(JSON.parse('{"indexed":true}')));
+    await openAction(0, RouteUrls.Cat21BuyConfirm);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    mocks.catContent.mockImplementation(outpoint => Promise.resolve(catAlone(outpoint)));
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+  });
+
+  it('a tick from before the coin was checked stays gone when a later read fails again', async () => {
+    mocks.intent = TRANSFER;
+    mocks.catContent.mockRejectedValue(new Error('ord: HTTP 503'));
+    await openAction(0, RouteUrls.Cat21TransferConfirm);
+    await waitFor(() => expect(box()).not.toBeNull());
+    const tick = box();
+    if (!tick) throw new Error('no box');
+    fireEvent.click(tick);
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+
+    // One read answers, the next ones fail like before: the same request is back.
+    mocks.catContent.mockImplementationOnce(outpoint => Promise.resolve(catAlone(outpoint)));
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    await waitFor(() => expect(box()?.checked).toBe(false));
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
+  it('a tick given while the coin could not be checked does not count once it is', async () => {
+    mocks.intent = TRANSFER;
+    mocks.catContent.mockRejectedValue(new Error('ord: HTTP 503'));
+    await openAction(0, RouteUrls.Cat21TransferConfirm);
+    await waitFor(() => expect(box()).not.toBeNull());
+    const tick = box();
+    if (!tick) throw new Error('no box');
+    fireEvent.click(tick);
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+
+    // The coin answers; the next preview, which reads it too, has not yet.
+    mocks.catContent.mockImplementation(outpoint => Promise.resolve(catAlone(outpoint)));
+    mocks.previewRead = () => new Promise(() => undefined);
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    await waitFor(() => expect(box()).toBeNull());
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
+
+  it('an accept whose confirmation could not be read asks again until it can', async () => {
+    mocks.intent = {
+      bidPsbt: 'aabbcc',
+      expectedCatId: CAT_ID,
+      expectedCatIds: [CAT_ID],
+      expectedInscriptionIds: [],
+      expectedPriceSats: 21_000,
+      expectedSellerUtxo: { txid: CAT_ID, vout: 0 },
+    };
+    const unread: AssetConsentRequest = {
+      network: Network.Mainnet,
+      action: 'accept-bid',
+      role: 'seller-utxo',
+      outpoint: `${CAT_ID}:0`,
+      reason: 'content-unknown',
+      items: [],
+      unchecked: { destinations: [], known: [] },
+      reinscription: null,
+      statements: ['What sits on this coin could not be checked.'],
+      token: 'unread',
+    };
+    const request = vi
+      .spyOn(Cat21RpcService.prototype, 'acceptBidConsentRequest')
+      .mockResolvedValue(unread);
+    try {
+      await openAction(0, RouteUrls.Cat21AcceptBidConfirm);
+      await waitFor(() => expect(box()).not.toBeNull());
+      request.mockResolvedValue(null);
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      await waitFor(() => expect(box()).toBeNull());
+    } finally {
+      request.mockRestore();
+    }
+  });
+
+  it('a transfer whose coin became known needs no tick', async () => {
+    mocks.intent = TRANSFER;
+    mocks.catContent.mockRejectedValue(new Error('ord: HTTP 503'));
+    await openAction(0, RouteUrls.Cat21TransferConfirm);
+    await waitFor(() => expect(box()).not.toBeNull());
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    mocks.catContent.mockImplementation(outpoint => Promise.resolve(catAlone(outpoint)));
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+    expect(box()).toBeNull();
   });
 });
 

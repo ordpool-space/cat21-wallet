@@ -240,6 +240,18 @@ export function consentBoxShown(
   return view.kind === 'confirm' || view.kind === 'moves';
 }
 
+/**
+ * Whether the coin's content is not known for a technical reason: an index did
+ * not answer, answered with an error, or has not caught up. A later read can
+ * tell; every other refusal is about what is on the coin and stays.
+ */
+export function catContentUnknown(state: CatUnitState): boolean {
+  return (
+    (state.status === 'refused' || state.status === 'needs-consent') &&
+    state.reason === 'content-unknown'
+  );
+}
+
 /** Approve waits while the coin is read and stays held when the SDK refuses it. */
 export function catUnitHoldsApprove(state: CatUnitState): boolean {
   return state.status === 'loading' || state.status === 'refused';

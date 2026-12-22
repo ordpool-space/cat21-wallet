@@ -34,6 +34,7 @@ import {
   describeCostLine,
 } from '@app/features/cat21-confirmation/cat21-cost-line.model';
 import {
+  type FundingPreviewState,
   type FundingViewContext,
   describeFundingNotice,
   describeFundingPicker,
@@ -788,7 +789,7 @@ describe('useCat21FundingPreview', () => {
     });
     const { result, rerender } = renderHook(
       ({ catLoading }) =>
-        useCat21FundingPreview(TRANSFER, deps, false, catLoading, null, '', false),
+        useCat21FundingPreview(TRANSFER, deps, false, catLoading, null, '', false, true),
       { wrapper: wrapper(), initialProps: { catLoading: true } }
     );
     expect(result.current).toEqual({ status: 'loading' });
@@ -807,7 +808,7 @@ describe('useCat21FundingPreview', () => {
     const deps = previewDeps(coins);
     const { result, rerender } = renderHook(
       ({ fundingLoading }) =>
-        useCat21FundingPreview(MINT, deps, fundingLoading, false, null, '', false),
+        useCat21FundingPreview(MINT, deps, fundingLoading, false, null, '', false, true),
       { wrapper: wrapper(), initialProps: { fundingLoading: true } }
     );
     expect(result.current).toEqual({ status: 'loading' });
@@ -828,7 +829,8 @@ describe('useCat21FundingPreview', () => {
           false,
           null,
           '',
-          false
+          false,
+          true
         ),
       { wrapper: wrapper() }
     );
@@ -843,7 +845,7 @@ describe('useCat21FundingPreview', () => {
       const coins: CoreFundingUtxo[] = [];
       const deps = previewDeps(coins);
       const { result, rerender } = renderHook(
-        ({ setKey }) => useCat21FundingPreview(MINT, deps, false, false, null, setKey, false),
+        ({ setKey }) => useCat21FundingPreview(MINT, deps, false, false, null, setKey, false, true),
         { wrapper: wrapper(), initialProps: { setKey: fundingSetKey(coins) } }
       );
       await waitFor(() => expect(result.current.status).toBe('insufficient'), UNTIL_SIMULATED);
@@ -858,7 +860,7 @@ describe('useCat21FundingPreview', () => {
   it('reports an error when the fresh read of the coin set failed', () => {
     const deps = previewDeps([coin('c', 100_000)]);
     const { result } = renderHook(
-      () => useCat21FundingPreview(MINT, deps, false, false, null, '', true),
+      () => useCat21FundingPreview(MINT, deps, false, false, null, '', true, true),
       { wrapper: wrapper() }
     );
     expect(result.current).toEqual({ status: 'coins-not-read' });
@@ -872,7 +874,7 @@ describe('useCat21FundingPreview', () => {
       defaultOptions: { queries: { retry: 1, retryDelay: 5_000 } },
     });
     const { result, unmount } = renderHook(
-      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false),
+      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false, true),
       {
         wrapper: ({ children }: { children: ReactNode }) => (
           <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -895,7 +897,7 @@ describe('useCat21FundingPreview', () => {
     const read = vi.fn<() => Promise<CoreFundingUtxo[]>>().mockResolvedValue([]);
     const deps = { ...previewDeps([]), spendableUtxos: read };
     const { result, unmount } = renderHook(
-      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false),
+      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false, true),
       { wrapper: wrapper() }
     );
     try {
@@ -920,7 +922,7 @@ describe('useCat21FundingPreview', () => {
       .mockRejectedValue(new CatUtxoRefusedError('cat', UNKNOWN_CONTENT));
     const deps = { ...previewDeps([]), spendableUtxos: coins };
     const { result, unmount } = renderHook(
-      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false),
+      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false, true),
       { wrapper: wrapper() }
     );
     try {
@@ -949,7 +951,7 @@ describe('useCat21FundingPreview', () => {
       spendableUtxos: coins,
     };
     const { result, unmount } = renderHook(
-      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false),
+      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false, true),
       { wrapper: wrapper() }
     );
     try {
@@ -970,13 +972,48 @@ describe('useCat21FundingPreview', () => {
     }
   });
 
+  it.each([
+    // The cat's own coin of a transfer, and the coin a mint's new cat lands on.
+    { action: 'transfer', intent: TRANSFER },
+    { action: 'mint', intent: MINT },
+  ])(
+    'a $action that asks to confirm a coin nobody could check reads it again',
+    async ({ intent }) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const classify = vi.fn(() => Promise.resolve<UtxoClassification>(NAMED));
+      const base = previewDeps([coin('c', 100_000)], classify);
+      const inspect = vi
+        .fn(base.catUtxoContent.inspectCatUtxo)
+        .mockRejectedValue(new Error('ord: HTTP 503'));
+      const deps = { ...base, catUtxoContent: { inspectCatUtxo: inspect } };
+      function requestsOf(state: FundingPreviewState) {
+        if (!('picker' in state)) return null;
+        return [state.assetConsentRequest, ...(state.mintLanding?.requests ?? [])].filter(Boolean);
+      }
+      const { result, unmount } = renderHook(
+        () => useCat21FundingPreview(intent, deps, false, false, null, '', false, true),
+        { wrapper: wrapper() }
+      );
+      try {
+        await waitFor(() => expect(requestsOf(result.current)).toHaveLength(1), UNTIL_SIMULATED);
+        inspect.mockImplementation(base.catUtxoContent.inspectCatUtxo);
+        classify.mockResolvedValue('clean');
+        await act(() => vi.advanceTimersByTimeAsync(30_000));
+        await waitFor(() => expect(requestsOf(result.current)).toEqual([]), UNTIL_SIMULATED);
+      } finally {
+        unmount();
+        vi.useRealTimers();
+      }
+    }
+  );
+
   it('a preview that fails for another reason is not told as a failed read', async () => {
     const deps = {
       ...previewDeps([]),
       spendableUtxos: () => Promise.reject(new Error('unexpected')),
     };
     const { result } = renderHook(
-      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false),
+      () => useCat21FundingPreview(MINT, deps, false, false, null, '', false, true),
       { wrapper: wrapper() }
     );
     await waitFor(() => expect(result.current).toEqual({ status: 'error' }), UNTIL_SIMULATED);
