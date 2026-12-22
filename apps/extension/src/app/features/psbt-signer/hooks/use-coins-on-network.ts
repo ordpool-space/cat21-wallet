@@ -1,4 +1,4 @@
-import { bytesToHex } from '@noble/hashes/utils';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { useQuery } from '@tanstack/react-query';
 
 import { readCoinsOnNetwork } from '../coin-on-network';
@@ -12,6 +12,7 @@ export interface CoinsOnNetwork {
   /** What the network says about a coin; `undefined` while it is read. */
   coinOf(outpoint: string): CoinOnNetwork | undefined;
   isReading: boolean;
+  isReadingCoin(outpoint: string): boolean;
   readAgain(): void;
   isReadingAgain: boolean;
 }
@@ -22,13 +23,25 @@ export interface CoinsOnNetwork {
  */
 export function useCoinsOnNetwork(coins: SigningTarget[]): CoinsOnNetwork {
   const network = useSigningNetwork();
-  const described = coins.map(
-    ({ outpoint, script, amount }) => `${outpoint} ${bytesToHex(script)} ${amount}`
-  );
+  // The key and the read share one form: a query key holds no bytes and no bigint.
+  const described = coins.map(({ outpoint, txid, vout, script, amount }) => ({
+    outpoint,
+    txid,
+    vout,
+    script: bytesToHex(script),
+    amount: amount.toString(),
+  }));
   const { data, isFetching, refetch } = useQuery({
-    // eslint-disable-next-line @tanstack/query/exhaustive-deps -- `described` is `coins` in a form a key can hold
     queryKey: [coinsOnNetworkQuery, network, described],
-    queryFn: () => readCoinsOnNetwork(coins, network),
+    queryFn: () =>
+      readCoinsOnNetwork(
+        described.map(coin => ({
+          ...coin,
+          script: hexToBytes(coin.script),
+          amount: BigInt(coin.amount),
+        })),
+        network
+      ),
     enabled: coins.length > 0,
     retry: false,
     refetchOnWindowFocus: false,
@@ -39,6 +52,9 @@ export function useCoinsOnNetwork(coins: SigningTarget[]): CoinsOnNetwork {
       return data?.get(outpoint);
     },
     isReading: coins.length > 0 && data === undefined,
+    isReadingCoin(outpoint) {
+      return data === undefined && coins.some(coin => coin.outpoint === outpoint);
+    },
     readAgain() {
       void refetch();
     },

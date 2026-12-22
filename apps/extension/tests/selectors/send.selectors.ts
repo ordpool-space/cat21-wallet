@@ -23,6 +23,7 @@ export enum SendCryptoAssetSelectors {
   PsbtSignedInputUnknown = 'psbt-signed-input-unknown',
   PsbtSignedInputNotCheckable = 'psbt-signed-input-not-checkable',
   // HACK -- Cat21: what the network says about a coin a request signs, and which network it is.
+  PsbtCoinReading = 'psbt-coin-reading',
   PsbtCoinNotFound = 'psbt-coin-not-found',
   PsbtCoinReadFailed = 'psbt-coin-read-failed',
   PsbtRefusal = 'psbt-refusal',

@@ -6,6 +6,7 @@ import { getAddressFromOutScript, getBtcSignerLibNetworkConfigByMode } from '@le
 import type { ApprovedCoin, CoinOnNetwork, SigningNetwork, SpentCoin } from './psbt-signing.types';
 
 export const coinOnNetworkCopy = {
+  reading: 'Checking this coin on the network…',
   notFound: 'This coin was not found on the network.',
   readFailed: 'This coin could not be checked on the network.',
   mismatch: 'This request describes a coin differently from the network, so nothing was signed.',

@@ -351,6 +351,18 @@ describe.each<WayIn>(['signPsbt', 'legacy'])('a request through %s', wayIn => {
     await screen.findByTestId(SendCryptoAssetSelectors.PsbtSignedInputUnknown);
     expect(confirmButton()).toHaveProperty('disabled', false);
   });
+
+  it('keeps Confirm disabled and says so while the coin is read', async () => {
+    const answer = Promise.withResolvers<Response>();
+    vi.stubGlobal('fetch', () => answer.promise);
+    openRequest(wayIn, { inputs: [paymentInput] });
+    const line = await screen.findByTestId(SendCryptoAssetSelectors.PsbtCoinReading);
+    expect(line.textContent).toBe('Checking this coin on the network…');
+    expect(confirmButton()).toHaveProperty('disabled', true);
+    answer.resolve(Response.json({ txid, vout: [outputOf(paymentInput)] }));
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtCoinReading)).toBeNull();
+  });
 });
 
 describe('a request with a descriptor', () => {

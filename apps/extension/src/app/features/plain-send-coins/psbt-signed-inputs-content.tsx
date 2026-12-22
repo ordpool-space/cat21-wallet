@@ -150,6 +150,17 @@ interface CoinOnNetworkLineProps {
 }
 
 function CoinOnNetworkLine({ outpoint, coins }: CoinOnNetworkLineProps) {
+  if (coins.isReadingCoin(outpoint)) {
+    return (
+      <styled.span
+        textStyle="body.02"
+        color="ink.text-subdued"
+        data-testid={SendCryptoAssetSelectors.PsbtCoinReading}
+      >
+        {coinOnNetworkCopy.reading}
+      </styled.span>
+    );
+  }
   const coin = coins.coinOf(outpoint);
   if (coin?.state === 'not-found') {
     return (
