@@ -143,6 +143,34 @@ describe(determineUtxosForSpend.name, () => {
       }
     );
 
+    // Change goes to a native segwit address, whose dust threshold is 294 sats, whoever is paid.
+    test.each([
+      { type: 'P2WPKH', address: recipientAddress },
+      { type: 'P2TR', address: taprootAddress },
+      { type: 'P2WSH', address: 'bc1qrp33g0q5c5txsp9arysrx4k6zdkfs4nce4xj0gdcccefvpysxf3qccfmv3' },
+      { type: 'P2SH', address: '3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy' },
+      { type: 'P2PKH', address: '1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2' },
+    ])('names the change that becomes no output, paying a $type address', ({ address }) => {
+      const paying = [{ address, amount: createMoney(amountSats, 'BTC') }];
+      const atRate = getSizeInfo({ utxos: coinsOf(80_000, 1), recipients: paying }).txVBytes;
+      const dropped = [0, 1, 293, 294, 295].map(left => {
+        const { droppedChange, outputs, fee } = determineUtxosForSpend({
+          utxos: coinsOf(amountSats + Math.ceil(atRate) + left, 1),
+          recipients: paying,
+          feeRate: 1,
+        });
+        expect(fee.amount.toNumber()).toBe(Math.ceil(atRate) + droppedChange.amount.toNumber());
+        return [droppedChange.amount.toNumber(), outputs.length];
+      });
+      expect(dropped).toEqual([
+        [0, 1],
+        [1, 1],
+        [293, 1],
+        [0, 2],
+        [0, 2],
+      ]);
+    });
+
     test('for every amount around the dust threshold, at several rates, over one to five coins', () => {
       let withChange = 0;
       let withoutChange = 0;
@@ -405,7 +433,7 @@ describe('send max', () => {
         generateMockTransactions([200_000, 60_000, 25_001]),
       ]) {
         const { amount } = calculateMaxSpend({ recipient: recipientAddress, utxos, feeRate });
-        const { inputs, outputs, fee } = determineUtxosForSpendAll({
+        const { inputs, outputs, fee, droppedChange } = determineUtxosForSpendAll({
           utxos,
           recipients: [{ address: recipientAddress, amount }],
           feeRate,
@@ -414,6 +442,7 @@ describe('send max', () => {
         expect(outputs).toHaveLength(1);
         const inputSats = inputs.reduce((total, utxo) => total + utxo.value, 0);
         expect(fee.amount.toNumber()).toBe(inputSats - Number(outputs[0].value));
+        expect(droppedChange.amount.toNumber()).toBe(0);
       }
     }
   );

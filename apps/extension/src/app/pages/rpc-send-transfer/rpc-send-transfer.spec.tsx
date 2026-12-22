@@ -57,7 +57,7 @@ vi.mock('./rpc-send-transfer.context', () => ({
 const mocks = vi.hoisted(() => ({
   endReason: vi.fn((): string | null => null),
   areFeesCurrent: true,
-  shown: { shownFee: null, isChanged: false, isNotCovered: false },
+  shown: { shownFee: null, droppedChange: 0, isChanged: false, isNotCovered: false },
 }));
 vi.mock('./use-rpc-send-transfer-actions', () => ({
   useRpcSendTransferActions: () => ({
@@ -103,7 +103,7 @@ vi.mock('@leather.io/ui', async importOriginal => {
 afterEach(() => {
   cleanup();
   mocks.areFeesCurrent = true;
-  mocks.shown = { shownFee: null, isChanged: false, isNotCovered: false };
+  mocks.shown = { shownFee: null, droppedChange: 0, isChanged: false, isNotCovered: false };
 });
 
 describe('RpcSendTransfer: an unchecked coin', () => {
@@ -123,6 +123,18 @@ describe('RpcSendTransfer: a request that ended', () => {
   it('says nothing of the kind before', () => {
     render(<RpcSendTransfer />);
     expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtRefusal)).toBeNull();
+  });
+});
+
+describe('RpcSendTransfer: change that is part of the fee', () => {
+  it.each([
+    [0, null],
+    [1, 'This includes 1 sat of change that is too small to send back to you.'],
+    [293, 'This includes 293 sats of change that is too small to send back to you.'],
+  ])('%i sat(s): %s', (droppedChange, line) => {
+    mocks.shown = { ...mocks.shown, droppedChange };
+    render(<RpcSendTransfer />);
+    expect(screen.queryByText(/of change that is too small/u)?.textContent ?? null).toBe(line);
   });
 });
 

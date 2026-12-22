@@ -5,7 +5,9 @@ import { hexToBytes } from '@noble/hashes/utils';
 import * as btc from '@scure/btc-signer';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
-import { Stack } from 'leather-styles/jsx';
+// HACK -- Cat21: `styled` for the chosen rate. Upstream:
+// import { Stack } from 'leather-styles/jsx';
+import { Stack, styled } from 'leather-styles/jsx';
 import get from 'lodash.get';
 
 import { decodeBitcoinTx } from '@leather.io/bitcoin';
@@ -28,7 +30,11 @@ import { formatCurrency } from '@app/common/currency-formatter';
 // HACK -- Cat21: the fiat half, empty when no price is known.
 import { fiatValueOf, formatFiat } from '@app/common/fiat-value';
 import { queryClient } from '@app/common/persistence';
+// HACK -- Cat21: the rate below the fee.
+import { chosenRateText } from '@app/common/send/utils';
 import { FormAddressDisplayer } from '@app/components/address-displayer/form-address-displayer';
+// HACK -- Cat21: which part of the fee is change.
+import { DroppedChangeLine } from '@app/components/dropped-change-line';
 import {
   InfoCardAssetValue,
   InfoCardRow,
@@ -50,6 +56,9 @@ function useBtcSendFormConfirmationState() {
     tx: get(location.state, 'tx') as string,
     fee: get(location.state, 'fee') as number,
     feeRowValue: get(location.state, 'feeRowValue') as string,
+    // HACK -- Cat21: the chosen rate and the change that is part of the fee, in sats.
+    feeRate: Number(get(location.state, 'feeRate')),
+    droppedChange: Number(get(location.state, 'droppedChange')),
     arrivesIn: get(location.state, 'time') as string,
     recipient: get(location.state, 'recipient') as string,
   };
@@ -58,7 +67,11 @@ function useBtcSendFormConfirmationState() {
 export function BtcSendFormConfirmation() {
   const [isBroadcasting, setIsBroadcasting] = useState(false);
   const navigate = useNavigate();
+  /* HACK -- Cat21: with the chosen rate and the change that is part of the fee. Upstream:
   const { tx, recipient, fee, arrivesIn, feeRowValue } = useBtcSendFormConfirmationState();
+  */
+  const { tx, recipient, fee, arrivesIn, feeRowValue, feeRate, droppedChange } =
+    useBtcSendFormConfirmationState();
 
   const transaction = useMemo(() => btc.Transaction.fromRaw(hexToBytes(tx)), [tx]);
 
@@ -84,9 +97,15 @@ export function BtcSendFormConfirmation() {
   );
   const txFiatValueSymbol = btcMarketData?.price.symbol ?? '';
 
+  /* HACK -- Cat21: summed in sats, so the amount and the fee make up the total. Upstream:
   const feeInBtc = satToBtc(fee);
   const totalSpend = formatCurrency(
     createMoneyFromDecimal(Number(transferAmount) + Number(feeInBtc), symbol),
+    { preset: 'pad-decimals' }
+  );
+  */
+  const totalSpend = formatCurrency(
+    createMoney(Number(decodedTx.outputs[0].amount) + fee, symbol),
     { preset: 'pad-decimals' }
   );
   const sendingValue = formatCurrency(createMoneyFromDecimal(Number(transferAmount), symbol), {
@@ -190,9 +209,17 @@ export function BtcSendFormConfirmation() {
               <InfoCardRow title="Sending" value={sendingValue} />
               <InfoCardRow
                 title="Fee"
+                /* HACK -- Cat21: what the transaction pays. Upstream:
                 value={feeRowValue}
+                */
+                value={summaryFee}
                 data-testid={SendCryptoAssetSelectors.ConfirmationDetailsFee}
               />
+              {/* HACK -- Cat21: the rate that was chosen, and why the fee is higher than it. */}
+              <styled.p color="ink.text-subdued" textAlign="right" textStyle="body.02">
+                {chosenRateText(feeRate)}
+              </styled.p>
+              <DroppedChangeLine sats={droppedChange} />
               {arrivesIn && <InfoCardRow title="Estimated confirmation time" value={arrivesIn} />}
             </Stack>
           </Card>

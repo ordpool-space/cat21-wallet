@@ -59,6 +59,8 @@ export function determineUtxosForSpendAll<T extends InputData>({
     outputs,
     size: sizeInfo.txVBytes,
     fee: createMoney(new BigNumber(fee), 'BTC'),
+    // HACK -- Cat21: sending everything leaves no change.
+    droppedChange: createMoney(0, 'BTC'),
   };
 }
 
@@ -149,6 +151,8 @@ export function determineUtxosForSpend<T extends InputData>({
     fee: createMoney(new BigNumber(fee), 'BTC'),
     */
     fee: createMoney(paidFee, 'BTC'),
+    // HACK -- Cat21: the part of the fee that is change too small to be an output.
+    droppedChange: createMoney(changeUtxos.length ? 0 : Number(changeAmount), 'BTC'),
     ...estimateTransactionSize(),
   };
 }

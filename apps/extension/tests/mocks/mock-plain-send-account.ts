@@ -143,7 +143,7 @@ export function shownBtc(sats: number) {
   return `${(sats / 1e8).toFixed(8)} BTC`;
 }
 
-/** The text of a screen, every kind of space as a plain one. */
+/** The text of a screen, every run of spaces and line breaks as one space. */
 export async function textOf(locator: Locator) {
-  return (await locator.innerText()).replace(/\s/g, ' ');
+  return (await locator.innerText()).replace(/\s+/g, ' ');
 }

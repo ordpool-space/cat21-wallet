@@ -262,6 +262,7 @@ test.describe('A plain BTC send keeps asset coins out (regtest)', () => {
       expect(reviewText).toContain(`Sending ${shownBtc(amountSats)}`);
       // The total the account spends: the amount and the fee.
       expect(reviewText).toContain(`Total spend ${shownBtc(amountSats + tx.fee)}`);
+      expect(reviewText).toContain(`Fee ${shownBtc(tx.fee)} Chosen rate:`);
       expect(optionText).toContain(shownBtc(tx.fee));
     });
   }

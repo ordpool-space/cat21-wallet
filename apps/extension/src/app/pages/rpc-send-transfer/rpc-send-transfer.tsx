@@ -18,6 +18,8 @@ import { useConvertCryptoCurrencyToFiatAmount } from '@app/common/hooks/use-conv
 import { AccountBitcoinAddress } from '@app/components/account/account-bitcoin-address';
 // HACK -- Cat21: why "Approve" is off.
 import { feeRatesUnknown } from '@app/components/bitcoin-custom-fee/custom-fee-rate';
+// HACK -- Cat21: which part of the fee is change.
+import { DroppedChangeLine } from '@app/components/dropped-change-line';
 import { FormError } from '@app/components/form-error';
 import { BackgroundOverlay } from '@app/components/loading-overlay';
 import { TransactionActionsTitle } from '@app/components/rpc-transaction-request/transaction-actions-title';
@@ -76,6 +78,7 @@ export function RpcSendTransfer() {
     isBroadcasting,
     isSubmitted,
     shownFee,
+    droppedChange,
     isChanged,
     isNotCovered,
   } = useRpcSendTransferActions();
@@ -138,6 +141,12 @@ export function RpcSendTransfer() {
             */
             selectedFee={shownFee ? { ...selectedFee, txFee: shownFee } : selectedFee}
           />
+          {/* HACK -- Cat21: why the fee is higher than the chosen rate. */}
+          {droppedChange > 0 && (
+            <Box px="space.05" pb="space.03">
+              <DroppedChangeLine sats={droppedChange} />
+            </Box>
+          )}
           {/* HACK -- Cat21: the coins kept out of this send, before Approve. */}
           <Box px="space.05" pb="space.03">
             <PlainSendCoinsNotice coins={sendCoins} />

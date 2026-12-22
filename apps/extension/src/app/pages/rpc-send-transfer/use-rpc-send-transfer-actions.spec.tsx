@@ -288,6 +288,24 @@ describe('the transaction a sendTransfer shows', () => {
     expect(lastActions()).toMatchObject({ isError: false, isApproveOff: false });
   });
 
+  it('names the change that is part of its fee', () => {
+    function pageWithACoinOf(coinValue: number) {
+      const page = openPage('mainnet', api.fetch);
+      const context = mocks.context();
+      const [coin] = context.utxos;
+      page.unmount();
+      mocks.context.mockReturnValue({ ...context, utxos: [{ ...coin, value: coinValue }] });
+      const { shownFee, droppedChange } = renderHook(() => useRpcSendTransferActions(), {
+        wrapper: walletWrapper(),
+      }).result.current;
+      return { fee: shownFee?.amount.toNumber() ?? 0, droppedChange };
+    }
+    const { fee, droppedChange } = pageWithACoinOf(50_000);
+    expect(droppedChange).toBe(0);
+    expect(pageWithACoinOf(10_000 + fee + 293)).toEqual({ fee: fee + 293, droppedChange: 293 });
+    expect(pageWithACoinOf(10_000 + fee + 294)).toEqual({ fee, droppedChange: 0 });
+  });
+
   it('takes no approval while the fee rates are too old', async () => {
     const page = openPage('mainnet', api.fetch);
     await waitFor(() => expect(lastActions()).toMatchObject({ isApproveOff: false }));

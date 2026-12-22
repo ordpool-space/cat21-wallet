@@ -26,6 +26,9 @@ interface ConfirmationRouteBtcArgs {
   recipient: string;
   fee: number;
   feeRowValue: string;
+  // HACK -- Cat21: the chosen rate and the change that is part of the fee, in sats.
+  feeRate: number;
+  droppedChange: number;
   time: string;
 }
 
@@ -53,6 +56,9 @@ export function useSendFormNavigate() {
         recipient,
         fee,
         feeRowValue,
+        // HACK -- Cat21: for the fee row of the review page.
+        feeRate,
+        droppedChange,
         time,
       }: ConfirmationRouteBtcArgs) {
         return navigate(RouteUrls.SendBtcConfirmation, {
@@ -61,6 +67,9 @@ export function useSendFormNavigate() {
             recipient,
             fee,
             feeRowValue,
+            // HACK -- Cat21: for the fee row of the review page.
+            feeRate,
+            droppedChange,
             time,
           } as ConfirmationRouteState,
         });

@@ -2,8 +2,10 @@ import { type Page, expect } from '@playwright/test';
 import {
   RECIPIENT,
   mockPlainSendAccount,
+  paidFee,
   paymentCoin,
   readTransaction,
+  shownBtc,
   textOf,
 } from '@tests/mocks/mock-plain-send-account';
 import { ActivitySelectors } from '@tests/selectors/activity.selectors';
@@ -70,7 +72,8 @@ test('the amount at the top is the reviewed one for every rate, there and back',
   homePage,
   sendPage,
 }) => {
-  const sent = await mockPlainSendAccount(context, [paymentCoin('a1', 100_000)]);
+  const coin = paymentCoin('a1', 100_000);
+  const sent = await mockPlainSendAccount(context, [coin]);
   await page.goto(`chrome-extension://${extensionId}/index.html`);
   await onboardingPage.signInWithTestAccount(extensionId);
   await openFeePage(homePage, sendPage, () => sendPage.sendMaxButton.click());
@@ -113,10 +116,16 @@ test('the amount at the top is the reviewed one for every rate, there and back',
   await expect(page.getByText('Fee is too high')).toHaveCount(0);
   await sendPage.previewSendTxButton.click();
   expect(await reviewedAmount(sendPage)).toBe(customAmount);
+  const reviewText = await textOf(sendPage.confirmationDetails);
+  await capture(page, 'send-max-review');
   await sendPage.clickInfoCardButton();
   await expect.poll(() => sent.length).toBe(1);
   const { outputs } = readTransaction(sent[0]);
   expect(outputs).toEqual([{ address: RECIPIENT, sats: Math.round(customAmount * 1e8) }]);
+  // Everything is spent: the amount and the fee, and no change is left to mention.
+  expect(reviewText).toContain(`Total spend ${shownBtc(100_000)}`);
+  expect(reviewText).toContain(`Fee ${shownBtc(paidFee(sent[0], [coin]))} Chosen rate: 20 sat/vB`);
+  expect(reviewText).not.toContain('too small to send back');
 });
 
 test('a rate the coins do not cover shows the missing funds, no amount', async ({

@@ -48,7 +48,7 @@ vi.mock('@app/components/address-displayer/form-address-displayer', () => ({
 
 afterEach(cleanup);
 
-function renderConfirmation() {
+function renderConfirmation(droppedChange = 0) {
   render(
     <RadixTooltip.Provider>
       <MemoryRouter
@@ -58,7 +58,9 @@ function renderConfirmation() {
             state: {
               tx: 'aa',
               fee: 500,
-              feeRowValue: '500 sats',
+              feeRowValue: '(Custom) 3.01 sats/vB',
+              feeRate: 3.0123,
+              droppedChange,
               time: '~10 min',
               recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
             },
@@ -84,5 +86,29 @@ describe('BtcSendFormConfirmation', () => {
     // 59 273 USD per BTC, in cents: 10 000 sats are 5.93 USD.
     price.current = createMarketData(createMarketPair('BTC', 'USD'), createMoney(59273_00, 'USD'));
     expect(renderConfirmation()).toContain('$5.93');
+  });
+
+  function reviewText() {
+    const { textContent } = screen.getByTestId(SendCryptoAssetSelectors.ConfirmationDetails);
+    return textContent?.replace(/\s/gu, ' ') ?? '';
+  }
+
+  it('shows the fee as an amount that makes up the total, and the chosen rate below it', () => {
+    renderConfirmation();
+    const text = reviewText();
+    expect(text).toContain('Total spend0.00010500 BTC');
+    expect(text).toContain('Sending0.00010000 BTC');
+    expect(text).toContain('Fee0.00000500 BTCChosen rate: 3.01 sat/vB');
+    expect(text).not.toContain('too small to send back');
+  });
+
+  it.each([
+    [1, '1 sat'],
+    [293, '293 sats'],
+  ])('says that %i sat(s) of change are part of the fee', (droppedChange, amount) => {
+    renderConfirmation(droppedChange);
+    expect(reviewText()).toContain(
+      `This includes ${amount} of change that is too small to send back to you.`
+    );
   });
 });

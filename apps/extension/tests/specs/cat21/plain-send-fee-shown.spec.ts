@@ -1,4 +1,4 @@
-import { type Page, expect } from '@playwright/test';
+import { type Locator, type Page, expect } from '@playwright/test';
 import {
   PAYMENT_ADDRESS,
   RECIPIENT,
@@ -40,16 +40,52 @@ const coins = [cleanCoin, inscriptionCoin];
 // Signing in, the coin scan and the review each take a while on a busy machine.
 test.setTimeout(60_000);
 
-async function capture(target: Page, name: string) {
+async function capture(target: Page, name: string, button: Locator) {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   await target.setViewportSize({ width: 390, height: 640 });
+  // The window slides its lower part in; a trial click waits until the button stands still.
+  await button.click({ trial: true });
   await target.screenshot({ path: path.join(OUT_DIR, `${name}.png`) });
 }
 
 const cases = [
-  { name: 'without a change output', amountSats: 99_500, changeOutputs: 0 },
-  { name: 'with a change output', amountSats: 70_000, changeOutputs: 1 },
+  { name: 'without a change output', shot: 'no-change', amountSats: 99_500, changeOutputs: 0 },
+  { name: 'with a change output', shot: 'change', amountSats: 70_000, changeOutputs: 1 },
 ];
+/** What the coin leaves after the amount and the fee at the rate, around the dust threshold. */
+const remainders = [
+  { left: 1, changeOutputs: 0 },
+  { left: 293, changeOutputs: 0 },
+  { left: 294, changeOutputs: 1 },
+];
+/**
+ * One input and two outputs at the mocked rates, in sats: the "High" option of the send form and
+ * the standard rate of a request. Each test compares them with the transaction it posts.
+ */
+const FEE_AT_RATE = { high: 424, standard: 255 };
+
+function casesAt(feeAtRate: number) {
+  return [
+    ...cases,
+    ...remainders.map(({ left, changeOutputs }) => ({
+      name: `with ${left} sats left`,
+      shot: `${left}-left`,
+      amountSats: CLEAN_SATS - feeAtRate - left,
+      changeOutputs,
+    })),
+  ];
+}
+
+/** What a screen says about change in the fee of the posted transaction, or null. */
+function droppedChangeLine(fee: number, feeAtRate: number) {
+  const dropped = fee - feeAtRate;
+  if (dropped === 0) return null;
+  const unit = dropped === 1 ? 'sat' : 'sats';
+  return `This includes ${dropped} ${unit} of change that is too small to send back to you.`;
+}
+function shownDroppedChangeLine(text: string) {
+  return /This includes [^.]*\./u.exec(text)?.[0] ?? null;
+}
 
 /** The fee the transaction pays, after checking where every sat of it goes. */
 function paidFeeOf(hex: string, amountSats: number, changeOutputs: number) {
@@ -63,7 +99,7 @@ function paidFeeOf(hex: string, amountSats: number, changeOutputs: number) {
   return paidFee(hex, coins);
 }
 
-for (const { name, amountSats, changeOutputs } of cases) {
+for (const { name, shot, amountSats, changeOutputs } of casesAt(FEE_AT_RATE.high)) {
   test(`the review screen of a send ${name} shows what the transaction pays`, async ({
     context,
     page,
@@ -88,7 +124,7 @@ for (const { name, amountSats, changeOutputs } of cases) {
     await highOption.click();
     const details = sendPage.confirmationDetails;
     await expect(details).toBeVisible();
-    await capture(page, `review-send-${changeOutputs === 0 ? 'no-change' : 'change'}`);
+    await capture(page, `review-send-${shot}`, sendPage.infoCardButton);
     const recipientText = await textOf(sendPage.confirmationDetailsRecipient);
     const reviewText = await textOf(details);
     await sendPage.clickInfoCardButton();
@@ -99,9 +135,14 @@ for (const { name, amountSats, changeOutputs } of cases) {
     expect(reviewText).toContain(`Sending ${shownBtc(amountSats)}`);
     // The total the account spends: the amount and the fee.
     expect(reviewText).toContain(`Total spend ${shownBtc(amountSats + fee)}`);
+    expect(reviewText).toContain(`Fee ${shownBtc(fee)} Chosen rate: 3.01 sat/vB`);
+    expect(shownDroppedChangeLine(reviewText)).toBe(droppedChangeLine(fee, FEE_AT_RATE.high));
+    if (changeOutputs === 1) expect(fee).toBe(FEE_AT_RATE.high);
     expect(optionText).toContain(shownBtc(fee));
   });
+}
 
+for (const { name, shot, amountSats, changeOutputs } of casesAt(FEE_AT_RATE.standard)) {
   test(`a site's send request ${name} shows what the transaction pays`, async ({
     context,
     page,
@@ -117,13 +158,15 @@ for (const { name, amountSats, changeOutputs } of cases) {
     await expect(
       popup.getByTestId(SendCryptoAssetSelectors.PlainSendKeptOutAsset).first()
     ).toBeVisible();
-    await capture(popup, `site-request-${changeOutputs === 0 ? 'no-change' : 'change'}`);
+    await capture(popup, `site-request-${shot}`, approve);
     const requestText = await textOf(popup.locator('body'));
     await approve.click();
     await expect.poll(() => sent.length).toBe(1);
 
     const fee = paidFeeOf(sent[0], amountSats, changeOutputs);
     expect(requestText).toContain(shownBtc(fee));
+    expect(shownDroppedChangeLine(requestText)).toBe(droppedChangeLine(fee, FEE_AT_RATE.standard));
+    if (changeOutputs === 1) expect(fee).toBe(FEE_AT_RATE.standard);
     const { txid } = readTransaction(sent[0]);
     expect(await answer).toMatchObject({ jsonrpc: '2.0', result: { txid } });
     await close();

@@ -95,7 +95,10 @@ function paidFee(utxos: OwnedUtxo[], amountSats: number, feeRate: number, isSend
   let outputSats = 0;
   for (let i = 0; i < tx.outputsLength; i++) outputSats += Number(tx.getOutput(i).amount);
   expect(tx.inputsLength).toBe(built.inputs.length);
-  return { fee: inputSats - outputSats, outputs: tx.outputsLength };
+  const fee = inputSats - outputSats;
+  // The number the review page and the request window show.
+  expect(built.fee).toBe(fee);
+  return { fee, outputs: tx.outputsLength, droppedChange: built.droppedChange };
 }
 
 /** The three fees the send form lists, by option. */
@@ -179,6 +182,22 @@ describe('the amounts above reach both kinds of transaction', () => {
   });
 });
 
+describe('the change that is part of the fee', () => {
+  it.each([
+    { left: 0, dropped: 0, outputs: 1 },
+    { left: 1, dropped: 1, outputs: 1 },
+    { left: 293, dropped: 293, outputs: 1 },
+    { left: 294, dropped: 0, outputs: 2 },
+  ])('$left sats left after the fee at the rate: $dropped', ({ left, dropped, outputs }) => {
+    const atRate = paidFee(oneCoin, 70_000, 2.5).fee;
+    expect(paidFee(oneCoin, 100_000 - atRate - left, 2.5)).toEqual({
+      fee: atRate + dropped,
+      outputs,
+      droppedChange: dropped,
+    });
+  });
+});
+
 describe('send max', () => {
   // The amount is computed again for the option chosen (`useBtcChooseFee`).
   it.each(['low', 'standard', 'high'] as const)(
@@ -196,8 +215,9 @@ describe('send max', () => {
           utxos,
           feeRate,
         }).amount.amount.toNumber();
-        const { fee, outputs } = paidFee(utxos, sentAmount, feeRate, true);
+        const { fee, outputs, droppedChange } = paidFee(utxos, sentAmount, feeRate, true);
         expect(outputs).toBe(1);
+        expect(droppedChange).toBe(0);
         expect(listedFees(utxos, formAmount, true)[option]).toBe(fee);
         expect(sentAmount + fee).toBe(100_000);
       }

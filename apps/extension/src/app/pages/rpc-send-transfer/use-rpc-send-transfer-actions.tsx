@@ -273,6 +273,7 @@ export function useRpcSendTransferActions() {
     // HACK -- Cat21: what the screen says about the transaction it shows.
     shownFee:
       shown.kind === 'built' ? createMoney(shown.tx.fee, 'BTC') : (selectedFee?.txFee ?? null),
+    droppedChange: shown.kind === 'built' ? shown.tx.droppedChange : 0,
     isChanged,
     isNotCovered,
   };

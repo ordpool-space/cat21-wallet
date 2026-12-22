@@ -29,7 +29,10 @@ export function useBtcChooseFee() {
     amountAsMoney,
     amountAtRate,
 
+    /* HACK -- Cat21: the fee comes from the transaction. Upstream:
     async previewTransaction({ feeRate, feeValue, time, isCustomFee }: OnChooseFeeArgs) {
+    */
+    async previewTransaction({ feeRate, time, isCustomFee }: OnChooseFeeArgs) {
       /* HACK -- Cat21: Upstream:
       const amount = isSendingMax
         ? calcMaxSpend(txValues.recipient, utxos, feeRate).amount
@@ -63,8 +66,14 @@ export function useBtcChooseFee() {
       void sendFormNavigate.toConfirmAndSignBtcTransaction({
         tx: signedTx.hex,
         recipient: txValues.recipient,
+        /* HACK -- Cat21: what the signed transaction pays. Upstream:
         fee: feeValue,
+        */
+        fee: resp.fee,
         feeRowValue,
+        // HACK -- Cat21: for the fee row of the review page.
+        feeRate,
+        droppedChange: resp.droppedChange,
         time,
       });
     },

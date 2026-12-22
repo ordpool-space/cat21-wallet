@@ -55,7 +55,10 @@ export function useGenerateUnsignedBitcoinTx({
           utxos,
         };
 
+        /* HACK -- Cat21: with the change that is part of the fee. Upstream:
         const { inputs, outputs, fee } = isSendingMax
+        */
+        const { inputs, outputs, fee, droppedChange } = isSendingMax
           ? determineUtxosForSpendAll(determineUtxosArgs)
           : determineUtxosForSpend(determineUtxosArgs);
 
@@ -101,7 +104,12 @@ export function useGenerateUnsignedBitcoinTx({
 
         return {
           hex: tx.hex,
+          /* HACK -- Cat21: what this transaction pays, its inputs minus its outputs. Upstream:
           fee: fee.amount.toNumber(),
+          */
+          fee: Number(tx.fee),
+          // HACK -- Cat21: the part of `fee` that is change too small to be an output, in sats.
+          droppedChange: droppedChange.amount.toNumber(),
           psbt: tx.toPSBT(),
           inputs,
           signingConfig,
