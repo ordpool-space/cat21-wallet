@@ -70,6 +70,7 @@ import { withSpentCoinText } from '@shared/cat21/spent-coin-refusals';
 import { accountOwnAddresses } from './account-own-addresses';
 import { validateAcceptBid } from './builders/accept-bid-validator';
 import { buildAsk } from './builders/ask-builder';
+import type { LimitBookings } from './daily-limit-booking';
 import {
   AgentModeFlag,
   Cat21Transport,
@@ -200,10 +201,10 @@ export interface Cat21RpcDeps {
    */
   otherAddressFunds(): Promise<OtherAddressFunds | null>;
   /**
-   * The sats these deps' signers booked against the daily limit so far, a
-   * running total; `namingWhatStaysBooked` tells an attempt's share from it.
+   * What these deps' signers booked against the daily limit so far, running
+   * totals; `namingWhatStaysBooked` tells an attempt's share from them.
    */
-  bookedSats(): number;
+  bookings(): LimitBookings;
   /**
    * Content-safety verdict for one outpoint (`<txid>:<vout>`): the SDK's
    * four-class scan (inscriptions, runes and rare sats from full ord at

@@ -272,13 +272,19 @@ function fakeEsplora(coins: Coin[]) {
   return broadcast;
 }
 
-function ledgerInMemory() {
+/** The spend ledger over a storage in memory; with `losesReadBack` no read answers after a booking. */
+function ledgerInMemory({ losesReadBack = false } = {}) {
   const store = new Map<string, unknown>();
+  let isBooked = false;
   return createSpendLedger({
     local: {
-      get: (key: string) => Promise.resolve(store.has(key) ? { [key]: store.get(key) } : {}),
+      get: (key: string) =>
+        losesReadBack && isBooked
+          ? Promise.reject(new Error('storage is gone'))
+          : Promise.resolve(store.has(key) ? { [key]: store.get(key) } : {}),
       set: (items: Record<string, unknown>) => {
         for (const [key, value] of Object.entries(items)) store.set(key, structuredClone(value));
+        isBooked = JSON.stringify(items).includes('"sats"');
         return Promise.resolve();
       },
     },
@@ -523,7 +529,7 @@ async function runPopup(action: Action, worker: Worker): Promise<Cat21RpcResult>
   const deps = await popupDeps(action, worker);
   const service = new Cat21RpcService(deps);
   const coin = fundingPreviewCoin(await simulateFundingPreview(ACTIONS[action], deps, null));
-  return namingWhatStaysBooked(deps.bookedSats, () => {
+  return namingWhatStaysBooked(deps.bookings, () => {
     if (action === 'mint') return service.mint(ACTIONS.mint, 'popup', coin);
     if (action === 'transfer') return service.transfer(ACTIONS.transfer, 'popup', coin);
     return service.placeBid(ACTIONS.place_bid, 'popup', coin);
@@ -721,6 +727,22 @@ describe('a cat action with coins at other addresses of the account', () => {
     });
   });
 
+  it.each(['popup', 'agent'] as const)(
+    '%s: a booking that was written but could not be read back is not known to count',
+    async path => {
+      const worker = startWorker({ ledger: ledgerInMemory({ losesReadBack: true }) });
+      const broadcast = fakeEsplora([PAYMENT_COIN]);
+      const result = await PATHS[path]('mint', worker);
+      expect(broadcast).toEqual([]);
+      if (result.ok) throw new Error('expected a refusal');
+      expect(result.value.detail).toContain('booking-unclear');
+      expect(result.value.dailyLimit).toEqual({
+        bookedSats: null,
+        message: "It is not known whether this attempt counts towards today's limit.",
+      });
+    }
+  );
+
   it('scans coins elsewhere for a refusal only', async () => {
     await run('agent', 'mint', [RECEIVE_1_COIN, PAYMENT_COIN]);
     expect(new Set(io.scanned)).toEqual(new Set([PAYMENT_OUTPOINT]));
@@ -839,11 +861,12 @@ describe("what a denied attempt keeps of the day's limit", () => {
   );
 
   it('names only its own attempt, not an earlier one of the same dialog', async () => {
-    let total = 700;
+    // An earlier attempt of the dialog booked 700 sats, another one is unclear.
+    const total = { sats: 700, unclear: 1 };
     const result = await namingWhatStaysBooked(
-      () => total,
+      () => ({ ...total }),
       () => {
-        total += 1;
+        total.sats += 1;
         return Promise.resolve({ ok: false, value: { reason: 'broadcast-failed' } });
       }
     );

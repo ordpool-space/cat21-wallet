@@ -230,7 +230,7 @@ function previewDeps(
     evaluateAgentPolicy: () => ({ allowed: true }),
     spendableUtxos: () => Promise.resolve(coins),
     otherAddressFunds: () => Promise.resolve(null),
-    bookedSats: () => 0,
+    bookings: () => ({ sats: 0, unclear: 0 }),
     classifyOutpoint: (outpoint: string) => Promise.resolve(classify(outpoint)),
     catUtxoContent,
     resolveCatUtxo: vi.fn(),

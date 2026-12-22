@@ -8,7 +8,12 @@ import { type CatId, type CoreFundingUtxo } from 'ordpool-sdk/core';
 
 import { getCat21OrdApiClient, getOrdpoolFeeRatesClient } from '@leather.io/services';
 
-import { askCat21Spend, askOverCat21SpendPort, bookOrRefuse } from '@shared/cat21-spend-messages';
+import {
+  SpendRefusedError,
+  askCat21Spend,
+  askOverCat21SpendPort,
+  bookOrRefuse,
+} from '@shared/cat21-spend-messages';
 import { tellingSpends } from '@shared/cat21/after-broadcast';
 import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
 import { catCoinAddress } from '@shared/cat21/coin-addresses';
@@ -43,6 +48,7 @@ import {
   publishAskWithSession,
 } from '@background/cat21/cat21-deps-io';
 import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
+import type { LimitBookings } from '@background/cat21/daily-limit-booking';
 
 import {
   type CatFunding,
@@ -241,7 +247,7 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
     // Books what the signature is about to spend in the service worker's
     // spend ledger, the counter of the agent too, before anything is signed;
     // a refusal (over a limit, a foreign input named) stops the signature.
-    let bookedSats = 0;
+    const bookings: LimitBookings = { sats: 0, unclear: 0 };
     async function bookBeforeSigning(psbt: Uint8Array, inputIndexes: 'all' | number[]) {
       const booked = await bookOrRefuse(
         message => askOverCat21SpendPort(connectToServiceWorker, message),
@@ -258,8 +264,11 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
             ordinalsPublicKey,
           },
         }
-      );
-      bookedSats += booked;
+      ).catch((err: unknown) => {
+        if (err instanceof SpendRefusedError && err.isBookingUnclear) bookings.unclear += 1;
+        throw err;
+      });
+      bookings.sats += booked;
     }
 
     return {
@@ -323,7 +332,7 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
             }),
           feeRates: () => getOrdpoolFeeRatesClient().fetchBitcoinFeeRates(),
         }),
-      bookedSats: () => bookedSats,
+      bookings: () => ({ ...bookings }),
       // The four-class funding-safety scan and the cat UTXO content read,
       // shared with the background's agent calls (`ordContentPorts`).
       classifyOutpoint: contentPorts.classifyOutpoint,

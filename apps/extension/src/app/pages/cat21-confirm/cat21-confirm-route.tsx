@@ -452,7 +452,7 @@ function Cat21ConfirmRoute() {
     setErrorTitle(null);
     setConsentRefusal(null);
     void (async () => {
-      const result = await namingWhatStaysBooked(deps.bookedSats, () => runService(action));
+      const result = await namingWhatStaysBooked(deps.bookings, () => runService(action));
       setIsSubmitting(false);
       if (urlRequest.status === 'ready') {
         // Deliver the result to the agent's result bus (Path 3), FIRE-AND-

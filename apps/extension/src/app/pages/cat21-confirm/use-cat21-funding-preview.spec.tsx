@@ -158,7 +158,7 @@ function previewDeps(
     // ran are not visible to that query.
     spendableUtxos: () => Promise.resolve([...coins]),
     otherAddressFunds: () => Promise.resolve(null),
-    bookedSats: () => 0,
+    bookings: () => ({ sats: 0, unclear: 0 }),
     classifyOutpoint: classify,
     // The cat UTXO carries only its cat, on the cat's sat: the preview's
     // simulate reads it like the execute does. Any other coin (a funding coin

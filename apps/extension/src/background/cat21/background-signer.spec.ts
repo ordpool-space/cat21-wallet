@@ -843,16 +843,24 @@ describe('background signer: errors', () => {
     expect(refusal instanceof Error ? refusal.cause : 'no error').toBeUndefined();
   });
 
-  it('maps a failed booking to its reason', async () => {
+  it('maps a failed booking to its reason, and counts one that may be stored', async () => {
     const { signer, ledger } = await setup();
-    vi.spyOn(ledger, 'bookIfAllowed').mockRejectedValueOnce(new SpendLedgerError('persist-failed'));
+    vi.spyOn(ledger, 'bookIfAllowed').mockRejectedValueOnce(
+      new SpendLedgerError('booking-unclear')
+    );
     const psbt = psbtOf(
       [{ script: PAYMENT, amount: 20_000 }],
       [{ script: RECIPIENT_SCRIPT, amount: 19_000 }]
     );
     await expect(signer.signSilently(psbt, 'all', NO_CAT)).rejects.toEqual(
-      new SignerError('persist-failed')
+      new SignerError('booking-unclear')
     );
+    expect(signer.bookings()).toEqual({ sats: 0, unclear: 1 });
+    vi.spyOn(ledger, 'bookIfAllowed').mockRejectedValueOnce(new SpendLedgerError('over-limit'));
+    await expect(signer.signSilently(psbt, 'all', NO_CAT)).rejects.toEqual(
+      new SignerError('over-limit')
+    );
+    expect(signer.bookings()).toEqual({ sats: 0, unclear: 1 });
   });
 
   it('refuses when the keys belong to another account than the one it checked', async () => {

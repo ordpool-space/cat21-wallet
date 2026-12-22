@@ -96,17 +96,29 @@ export async function askCat21Spend(
   return isCat21SpendReply(reply) ? reply : { ok: false, reason: 'no-answer' };
 }
 
+/** A manual signature's spend that was not booked, or not surely. */
+export class SpendRefusedError extends Error {
+  /** Whether the spend may be booked all the same: the ledger could not tell, or no answer came. */
+  public readonly isBookingUnclear: boolean;
+
+  constructor(reason: string) {
+    super(`spend-refused: ${reason}`);
+    this.name = 'SpendRefusedError';
+    this.isBookingUnclear = reason === 'booking-unclear' || reason === 'no-answer';
+  }
+}
+
 /**
  * Books a manual signature's spend through the service worker before the popup
  * signs, and answers the booked sats; a refusal or a missing or malformed
- * answer throws, so the signature never runs unbooked.
+ * answer throws (`SpendRefusedError`), so the signature never runs unbooked.
  */
 export async function bookOrRefuse(
   sendMessage: (message: Cat21SpendRequest) => Promise<unknown>,
   request: Extract<Cat21SpendRequest, { kind: 'book-manual' }>
 ): Promise<number> {
   const reply = await askCat21Spend(sendMessage, request);
-  if (!reply.ok) throw new Error(`spend-refused: ${reply.reason}`);
+  if (!reply.ok) throw new SpendRefusedError(reply.reason);
   return reply.sats;
 }
 

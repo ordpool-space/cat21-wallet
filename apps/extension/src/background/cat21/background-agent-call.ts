@@ -49,7 +49,7 @@ import { evaluateCat21Caps } from './agent-policy-deps';
 import { type AccountPublic, type ExpectedAccount, SignerError } from './background-signer';
 import { validateBidPsbtWithSdk } from './builders/validate-bid-psbt';
 import { type Cat21RpcDeps, Cat21RpcService } from './cat21-rpc.service';
-import { namingWhatStaysBooked } from './daily-limit-booking';
+import { type LimitBookings, namingWhatStaysBooked } from './daily-limit-booking';
 import { storedAgentAccount } from './decode-agent-policy';
 import type { Cat21ActionKind } from './popup-bridge';
 import type { Cat21Intent, Cat21RpcDenyReason, Cat21RpcResult, SignPurpose } from './types';
@@ -65,8 +65,8 @@ interface AgentCallSigner {
   signBidInputs(psbt: Uint8Array, inputIndexes: number[]): Promise<Uint8Array>;
   signOrderbookSessionMessage(message: string): Promise<string>;
   confirmPolicy(): Promise<void>;
-  /** The sats it booked against the daily limit so far. */
-  bookedSats(): number;
+  /** What it booked against the daily limit so far. */
+  bookings(): LimitBookings;
 }
 
 export interface AgentCallWires {
@@ -263,11 +263,11 @@ export async function runAutonomousCat21Call(
       await publishAsk(ask);
     },
     broadcast: wires.broadcaster(stored.networkConfiguration),
-    bookedSats: signer.bookedSats,
+    bookings: signer.bookings,
   };
 
   const service = new Cat21RpcService(deps);
-  return namingWhatStaysBooked(deps.bookedSats, () => runDeclared(service, declared));
+  return namingWhatStaysBooked(deps.bookings, () => runDeclared(service, declared));
 }
 
 function runDeclared(

@@ -210,7 +210,8 @@ unknownCause }` (the same
   which only a person in the wallet confirms), `dailyLimit: { bookedSats, message }`
   (the spend is booked against the daily limit before the signature and never
   given back, so an attempt the node, the API or the orderbook refused, or whose
-  outcome is unclear, still counts), and `broadcastNotSent`. A
+  outcome is unclear, still counts; `bookedSats` is null when it is not known
+  whether the attempt counts), and `broadcastNotSent`. A
   `broadcast-failed` denial carries `broadcastNotSent: { retryAfterSeconds }`
   when the bitcoin API was busy and the node never received the transaction:
   calling again after those seconds is safe (`null` when the API named none).

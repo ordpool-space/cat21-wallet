@@ -45,6 +45,18 @@ function fakePort() {
   };
 }
 
+describe('a refused booking says whether the spend may be booked all the same', () => {
+  it.each([
+    [{ ok: false, reason: 'booking-unclear' }, true],
+    [undefined, true],
+    [{ ok: false, reason: 'over-limit' }, false],
+    [{ ok: false, reason: 'account-changed' }, false],
+  ])('%j: %s', async (answer, isBookingUnclear) => {
+    const booking = bookOrRefuse(() => Promise.resolve(answer), REQUEST);
+    await expect(booking).rejects.toMatchObject({ name: 'SpendRefusedError', isBookingUnclear });
+  });
+});
+
 describe('askOverCat21SpendPort: one question over its own port to the service worker', () => {
   it('connects on the spend port, sends the question, answers the first reply and disconnects', async () => {
     const port = fakePort();

@@ -197,7 +197,9 @@ describe('spend ledger: one booking at a time, checked before it counts', () => 
     const local = memoryArea(carried());
     local.set.mockRejectedValueOnce(new Error('QUOTA_BYTES quota exceeded'));
     const ledger = createSpendLedger({ local, now: clockAt(AT_NOON).now });
-    await expect(ledger.book(ACCOUNT, 100)).rejects.toEqual(new SpendLedgerError('persist-failed'));
+    await expect(ledger.book(ACCOUNT, 100)).rejects.toEqual(
+      new SpendLedgerError('booking-unclear')
+    );
     expect(await ledger.book(ACCOUNT, 100)).toBe(100);
   });
 });
@@ -209,7 +211,7 @@ describe('spend ledger: fails closed on storage', () => {
     local.set.mockRejectedValueOnce(quota);
     const ledger = createSpendLedger({ local, now: clockAt(AT_NOON).now });
     const refusal: unknown = await ledger.book(ACCOUNT, 100).catch(e => e);
-    expect(refusal).toEqual(new SpendLedgerError('persist-failed'));
+    expect(refusal).toEqual(new SpendLedgerError('booking-unclear'));
     expect(refusal instanceof Error ? refusal.cause : null).toBe(quota);
   });
 
@@ -218,7 +220,23 @@ describe('spend ledger: fails closed on storage', () => {
     // The write is lost: set resolves, the store keeps its old value.
     local.set.mockImplementationOnce(() => Promise.resolve());
     const ledger = createSpendLedger({ local, now: clockAt(AT_NOON).now });
-    await expect(ledger.book(ACCOUNT, 100)).rejects.toEqual(new SpendLedgerError('persist-failed'));
+    await expect(ledger.book(ACCOUNT, 100)).rejects.toEqual(
+      new SpendLedgerError('booking-unclear')
+    );
+  });
+
+  it('says unclear when the booking is stored and the read back throws', async () => {
+    const local = memoryArea(carried());
+    const ledger = createSpendLedger({ local, now: clockAt(AT_NOON).now });
+    local.set.mockImplementationOnce(items => {
+      for (const [key, value] of Object.entries(items)) local.store.set(key, value);
+      local.get.mockRejectedValueOnce(new Error('storage unavailable'));
+      return Promise.resolve();
+    });
+    await expect(ledger.book(ACCOUNT, 100)).rejects.toEqual(
+      new SpendLedgerError('booking-unclear')
+    );
+    expect(await ledger.spentToday(ACCOUNT)).toBe(100);
   });
 
   it('refuses when reading throws', async () => {

@@ -69,6 +69,7 @@ import type { SpendOutcome } from '@shared/cat21/spent-outpoints';
 import { finalizeRemainingInputs } from '@app/pages/cat21-confirm/finalize-remaining-inputs';
 
 import type { SignedTx } from './cat21-rpc.service';
+import type { LimitBookings } from './daily-limit-booking';
 import {
   type AccountPublic,
   type AccountSigning,
@@ -485,7 +486,7 @@ interface SigningPlan {
 
 export function createBackgroundSigner(deps: BackgroundSignerDeps) {
   /** What this signer booked for its autonomous signatures. */
-  let bookedSats = 0;
+  const bookings: LimitBookings = { sats: 0, unclear: 0 };
 
   async function plan(
     psbt: Uint8Array,
@@ -531,13 +532,20 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
     // And the spent coins: the popup may have broadcast one meanwhile.
     await checkNoSpentCoin(readPsbt(psbt));
     if (p.spendSats > 0) {
-      await deps.ledger.bookIfAllowed(
-        p.expected.accountId,
-        p.spendSats,
-        (spentToday, sats) =>
-          sats <= policy.maxSpendPerActionSats && spentToday + sats <= policy.dailyCapSats
-      );
-      bookedSats += p.spendSats;
+      try {
+        await deps.ledger.bookIfAllowed(
+          p.expected.accountId,
+          p.spendSats,
+          (spentToday, sats) =>
+            sats <= policy.maxSpendPerActionSats && spentToday + sats <= policy.dailyCapSats
+        );
+      } catch (err) {
+        if (err instanceof SpendLedgerError && err.reason === 'booking-unclear') {
+          bookings.unclear += 1;
+        }
+        throw err;
+      }
+      bookings.sats += p.spendSats;
     }
     return deps.keyAccess.withAccountKeys(p.expected, async keys => {
       if (
@@ -589,8 +597,8 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
   }
 
   return {
-    /** The sats booked so far for the autonomous signatures asked of this signer. */
-    bookedSats: () => bookedSats,
+    /** The bookings so far for the autonomous signatures asked of this signer. */
+    bookings: (): LimitBookings => ({ ...bookings }),
 
     /**
      * The policy check of a signature, alone: agent mode still on and the

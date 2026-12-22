@@ -19,7 +19,9 @@
  * counts against it: spending stops early, never late. Bookings run one at a
  * time: `bookIfAllowed` reads the total, asks the caller's check, books, writes
  * and reads the write back, all before the caller signs. A write that fails or
- * does not read back as booked refuses (`persist-failed`), and a stored ledger
+ * does not read back as booked refuses (`booking-unclear`: it may be stored all
+ * the same; `persist-failed` for the carry-over's write, which books nothing),
+ * and a stored ledger
  * of the wrong shape refuses (`read-failed`) instead of being read as empty:
  * nothing is signed on a total that is not stored as booked. A ledger of the
  * wrong shape keeps agent spending stopped until someone looks at it: the
@@ -53,6 +55,8 @@ export type SpendLedgerFailure =
   | 'invalid-amount'
   | 'invalid-account'
   | 'over-limit'
+  /** The booking was written, but nothing confirms whether it is stored. */
+  | 'booking-unclear'
   | 'persist-failed'
   | 'read-failed';
 
@@ -216,7 +220,12 @@ export function createSpendLedger(deps: { local: LocalAreaLike; now(): Date }) {
     if (!isSats(total)) throw new SpendLedgerError('invalid-amount');
     const accounts = new Map(ledger.accounts);
     accounts.set(accountId, { dayKey: laterDay(entry?.dayKey ?? today, today), sats: total });
-    await write({ accounts });
+    try {
+      await write({ accounts });
+    } catch (err) {
+      const cause = err instanceof SpendLedgerError ? err.cause : err;
+      throw new SpendLedgerError('booking-unclear', { cause });
+    }
     return total;
   }
 

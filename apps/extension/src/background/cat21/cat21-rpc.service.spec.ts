@@ -480,7 +480,7 @@ function makeDeps(overrides: Partial<Cat21RpcDeps> = {}): SpyDeps {
       Promise.resolve([{ txid: defaultUtxo().txid, vout: 0, value: 50_000 }])
     ),
     otherAddressFunds: () => Promise.resolve(null),
-    bookedSats: () => 0,
+    bookings: () => ({ sats: 0, unclear: 0 }),
     classifyOutpoint: vi.fn(() => Promise.resolve('clean' as const)),
     // The cat UTXO carries only its cat, on the cat's sat; any other coin (a
     // funding coin a mint lands on) carries nothing the index places.

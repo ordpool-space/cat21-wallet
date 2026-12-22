@@ -316,14 +316,16 @@ interface Cat21RpcDenied {
   broadcastNotSent?: Cat21BroadcastNotSent;
   /**
    * Set on every denial of an attempt that was booked against the daily limit
-   * before it was signed: the booking stays (`namingWhatStaysBooked`).
+   * before it was signed: the booking stays (`namingWhatStaysBooked`). Also on
+   * one whose booking could not be confirmed.
    */
   dailyLimit?: DailyLimitBooking;
 }
 
 /** What a denied attempt keeps of today's limit, and the sentence for it. */
 export interface DailyLimitBooking {
-  bookedSats: number;
+  /** Null when it is not known whether the attempt counts. */
+  bookedSats: number | null;
   message: string;
 }
 

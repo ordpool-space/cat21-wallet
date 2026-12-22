@@ -3504,12 +3504,12 @@ describe('no request reaches Leather’s API: coins and history come address by 
   it('both ways an action runs name in the denial what stays booked of the daily limit', () => {
     const route = read(join(EXTENSION_ROOT, 'src/app/pages/cat21-confirm/cat21-confirm-route.tsx'));
     expect(liveCode(route)).toContain(
-      'const result = await namingWhatStaysBooked(deps.bookedSats, () => runService(action));'
+      'const result = await namingWhatStaysBooked(deps.bookings, () => runService(action));'
     );
     expect(liveCode(route).match(/runService\(/gu)).toHaveLength(2);
     const agent = read(join(EXTENSION_ROOT, 'src/background/cat21/background-agent-call.ts'));
     expect(liveCode(agent)).toContain(
-      'return namingWhatStaysBooked(deps.bookedSats, () => runDeclared(service, declared));'
+      'return namingWhatStaysBooked(deps.bookings, () => runDeclared(service, declared));'
     );
   });
 
