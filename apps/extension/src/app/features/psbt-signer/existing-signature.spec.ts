@@ -118,6 +118,43 @@ describe('a signature of ours that a request already carries', () => {
     }
   );
 
+  describe('on a legacy input', () => {
+    const { script } = btc.p2pkh(segwitKey.publicKey);
+    const parent = new btc.Transaction();
+    parent.addInput({ ...foreign, index: 3 });
+    parent.addOutput({ script, amount });
+    parent.sign(foreignKey.privateKey);
+    parent.finalize();
+    const input: Input = { txid: parent.id, index: 0, nonWitnessUtxo: parent.extract() };
+
+    it.each([ALL, SINGLE_ANYONECANPAY])('counts as signed when it is valid (%i)', sighashType => {
+      const tx = signed({ ...input, sighashType }, segwitKey.privateKey, sighashType);
+      expect(carriesOwnSignature(tx, 0, keys)).toBe(true);
+    });
+
+    it('is an error when it was made for another transaction', () => {
+      const tx = psbtOf([input, foreign]);
+      const other = signed({ ...input, sequence: 7 }, segwitKey.privateKey, ALL);
+      tx.updateInput(0, signaturesOf(other), true);
+      expect(() => carriesOwnSignature(tx, 0, keys)).toThrow(existingSignatureCopy.invalid(0));
+    });
+
+    it('cannot be checked without the parent transaction', () => {
+      const tx = psbtOf([own(script, { txid: parent.id }), foreign]);
+      expect(carriesOwnSignature(tx, 0, keys)).toBe(false);
+      tx.updateInput(0, signaturesOf(signed(input, segwitKey.privateKey, ALL)), true);
+      expect(() => carriesOwnSignature(tx, 0, keys)).toThrow(
+        'Input 1 carries a signature of this wallet that cannot be checked without the transaction its coin comes from, so nothing was signed.'
+      );
+    });
+  });
+
+  it.each(inputs)('counts when the input is final already: %s', (_, input, privateKey, sighash) => {
+    const tx = signed(input, privateKey, sighash);
+    tx.finalizeIdx(0);
+    expect(carriesOwnSignature(btc.Transaction.fromPSBT(tx.toPSBT()), 0, keys)).toBe(true);
+  });
+
   it('counts one made with another nonce', async () => {
     const { script } = segwitPayment();
     const tx = psbtOf([own(script), foreign]);

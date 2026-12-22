@@ -14,6 +14,7 @@ import {
 import { useWalletType } from '@app/common/use-wallet-type';
 import { listenForBitcoinTxLedgerSigning } from '@app/features/ledger/flows/bitcoin-tx-signing/bitcoin-tx-signing-event-listeners';
 import { useLedgerNavigate } from '@app/features/ledger/hooks/use-ledger-navigate';
+import { isFinalInput } from '@app/features/psbt-signer/existing-signature';
 import { usePsbtSigner } from '@app/features/psbt-signer/hooks/use-psbt-signer';
 import { usePsbtSigningGate } from '@app/features/psbt-signer/hooks/use-psbt-signing-gate';
 import type { SigningRequest } from '@app/features/psbt-signer/psbt-signing-plan';
@@ -136,6 +137,8 @@ export function useSignDescriptorPsbt() {
 
     const accountPubkeyHex = bytesToHex(accountKey.pubkey);
     function isInputMissingUserSig(index: number) {
+      // HACK -- Cat21: an input that came final has nothing left to sign.
+      if (isFinalInput(signedTx.getInput(index))) return false;
       return !signedTx
         .getInput(index)
         .partialSig?.some(([pubkey]) => bytesToHex(pubkey) === accountPubkeyHex);

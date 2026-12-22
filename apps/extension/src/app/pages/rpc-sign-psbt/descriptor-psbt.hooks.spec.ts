@@ -145,6 +145,22 @@ describe(useSignDescriptorPsbt.name, () => {
       );
     });
 
+    test('takes an input that came final as signed', async () => {
+      const tx = buildDescriptorTx(multiSigDescriptor, [
+        cosignerAddressIndexKey,
+        accountAddressIndexKey,
+      ]);
+      tx.finalizeIdx(0);
+      mocks.signPsbt.mockImplementation(({ tx }: { tx: btc.Transaction }) => tx);
+
+      const signedTx = await useSignDescriptorPsbt()(
+        bytesToHex(tx.toPSBT()),
+        multiSigDescriptor,
+        approval
+      );
+      expect(signedTx.getInput(0).finalScriptWitness?.length).toBeGreaterThan(0);
+    });
+
     test('rejects when no signature is added at all', async () => {
       const psbtHex = buildDescriptorPsbtHex(multiSigDescriptor, []);
       mocks.signPsbt.mockImplementation(({ tx }: { tx: btc.Transaction }) => tx);
