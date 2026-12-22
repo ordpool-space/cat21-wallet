@@ -130,12 +130,25 @@ pages, so a dapp written for Leather works unchanged:
 
 ### Deliberate deviation from Leather: `signPsbt` and `sendTransfer` check the network
 
-`network` names the chain the coins are on, and the wallet reads each coin it
-signs from that network's bitcoin API. A regtest coin needs
-`network: 'regtest'`: under `mainnet` or `testnet` its request is refused. A
-`signAtIndex` the account has no key for, and an input that cannot be signed,
-refuse the request instead of coming back unsigned. Without `signAtIndex`,
-inputs of others stay as they came.
+`network` names the chain the coins are on, and the wallet reads every coin
+the PSBT spends, its own and those of others, from that network's bitcoin API.
+A regtest coin needs `network: 'regtest'`: under `mainnet` or `testnet` its
+request is refused. A request is signed as a whole or not at all:
+
+- Every input needs its coin in the PSBT (`witnessUtxo`, or `nonWitnessUtxo`
+  with the txid the input names). An input without it refuses the whole
+  request, with or without `signAtIndex`. Script and amount have to be the
+  network's, and a coin may be spent once.
+- A coin the network cannot be asked about refuses the request; the person can
+  retry. A coin it does not know yet (the output of a transaction that is not
+  broadcast) is accepted on mainnet, and on a test network when the wallet does
+  not sign that input. The dialog then shows no fee, unless the PSBT carries the
+  parent as `nonWitnessUtxo`.
+- A `signAtIndex` the account has no key for, a sighash type that is neither
+  the default, `ALL` nor in `allowedSighash`, and a request with no input of the
+  account are errors.
+- Inputs of others stay as they came. An input that already carries a valid
+  signature of the account counts as signed.
 
 ### Deliberate deviation from Leather and WBIP003
 

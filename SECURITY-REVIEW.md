@@ -266,23 +266,41 @@ regtest spec is `tests/specs/cat21-chain/sign-psbt-network-chain.spec.ts`.
 `planPsbtSigning` (`features/psbt-signer/psbt-signing-plan.ts`) reads from the
 PSBT which inputs contain one of the account's two keys: in the output script,
 the redeem or witness script, the taproot internal key or a taproot leaf. The
-dialog names all of them and hands the signer the coins it named
-(`approvedCoins`). `usePsbtSigningGate` runs before every signature of
-`signPsbt`, of the legacy `/psbt` popup, of a descriptor request and of a
-Ledger, and works from the PSBT again:
+dialog names all of them and hands the signer every coin the request spends
+with what it showed about it (`approvedCoins`). `usePsbtSigningGate` runs
+before every signature of `signPsbt`, of the legacy `/psbt` popup, of a
+descriptor request and of a Ledger, and works from the PSBT again. A request
+is signed as a whole or not at all:
 
 - Only planned inputs are signed. An index the site named without a key of the
-  account, an input that cannot be read, or a coin that was not named refuses
-  the request.
-- Each coin is read afresh from the named network's own bitcoin API
-  (`readCoinsOnNetwork`, `coin-on-network.ts`): script, amount and the form of
-  the address (bc1, tb1, bcrt1 and the legacy forms) have to match.
-- On a test network anything but a match signs nothing. On mainnet a mismatch
-  signs nothing; a coin that is not found, or could not be read, is signed only
-  when the dialog said so and the fresh read gives the same answer.
+  account, an input whose coin the PSBT does not give, the same coin at two
+  inputs, a PSBT that gives a coin in two ways, a sighash type the request may
+  not use, or no input of the account at all refuses the request.
+- Every input's coin, signed here or not, is read afresh from the named
+  network's own bitcoin API (`readCoinsOnNetwork`, `coin-on-network.ts`):
+  script, amount and the form of the address (bc1, tb1, bcrt1 and the legacy
+  forms). Every input has to match the network.
+
+| The network's answer                                     | Mainnet                   | Test networks             |
+| -------------------------------------------------------- | ------------------------- | ------------------------- |
+| found, and the same                                      | signed                    | signed                    |
+| found, and script, amount or address differ              | refused                   | refused                   |
+| the read failed (timeout, 5xx, an answer it cannot read) | refused, with Retry       | refused, with Retry       |
+| not found (404), an input the wallet signs               | signed, dialog says so    | refused                   |
+| not found (404), an input of somebody else               | signed                    | signed                    |
+
+- The dialog shows a fee only when every coin is known: found, or carried as a
+  whole parent transaction whose hash is the txid the input names. Otherwise it
+  says that the fee could not be checked.
+- A missing coin is signed only when the dialog said so and the fresh read
+  gives the same answer.
+- An input that already carries a valid signature of the account counts as
+  signed (`existing-signature.ts`); one that is not valid is an error.
 - An input that was to be signed and got no signature is an error. A Ledger is
   shown the key derivations of the inputs to sign only, and a signature on any
   other input is an error.
+- Confirm runs once until the request is answered, and a dialog closed during
+  the read before signing signs nothing (`use-open-request.ts`).
 
 `sendTransfer` checks the coins the wallet picked the same way
 (`useAssertPickedCoinsOnNetwork`); there every coin has to be found.
