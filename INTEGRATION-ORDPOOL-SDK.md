@@ -141,14 +141,26 @@ request is refused. A request is signed as a whole or not at all:
   network's, and a coin may be spent once.
 - A coin the network cannot be asked about refuses the request; the person can
   retry. A coin it does not know yet (the output of a transaction that is not
-  broadcast) is accepted on mainnet, and on a test network when the wallet does
-  not sign that input. The dialog then shows no fee, unless the PSBT carries the
-  parent as `nonWitnessUtxo`.
+  broadcast) is accepted on mainnet, and on a test network when it is not the
+  wallet's own, whether `signAtIndex` names it or not. The dialog then shows no
+  fee, unless the PSBT carries the parent as `nonWitnessUtxo`.
 - A `signAtIndex` the account has no key for, a sighash type that is neither
   the default, `ALL` nor in `allowedSighash`, and a request with no input of the
   account are errors.
 - Inputs of others stay as they came. An input that already carries a valid
-  signature of the account counts as signed.
+  signature of the account, or is final, counts as signed.
+
+A site tells these errors apart by `error.code`:
+
+- `4001`: the person rejected the request.
+- `-32600`, "The wallet did not sign this request.": the wallet refused. The
+  reason is shown to the person only.
+- `4002`: the transaction was signed and not sent, or the node refused it.
+- `-32603` with `data.txid`: it is not known whether the transaction was sent.
+  Look the txid up before asking for another transaction.
+
+When the window closes while the transaction is being sent, the wallet asks the
+network for it first and answers with the txid when it is there.
 
 ### Deliberate deviation from Leather and WBIP003
 

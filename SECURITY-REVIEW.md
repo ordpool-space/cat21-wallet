@@ -258,7 +258,7 @@ HTTP (all I/O is stdio framing).
   the coin, a named item missing or an item away from the first sat stay
   refused.
 
-## 9. A site's request signs only named coins that the named network has
+## 9. A site's request signs only coins the dialog named and the network does not contradict
 
 **Status:** verified by unit specs through the real pages and signer; the
 regtest spec is `tests/specs/cat21-chain/sign-psbt-network-chain.spec.ts`.
@@ -275,19 +275,21 @@ is signed as a whole or not at all:
 - Only planned inputs are signed. An index the site named without a key of the
   account, an input whose coin the PSBT does not give, the same coin at two
   inputs, a PSBT that gives a coin in two ways, a sighash type the request may
-  not use, or no input of the account at all refuses the request.
+  not use, or no input of the account at all refuses the request. Each has a
+  sentence of its own; none of them is compared with the network first.
 - Every input's coin, signed here or not, is read afresh from the named
   network's own bitcoin API (`readCoinsOnNetwork`, `coin-on-network.ts`):
   script, amount and the form of the address (bc1, tb1, bcrt1 and the legacy
-  forms). Every input has to match the network.
+  forms). Every input has to match the network. An amount that is no whole
+  number of sats is an answer it cannot read.
 
 | The network's answer                                     | Mainnet                   | Test networks             |
 | -------------------------------------------------------- | ------------------------- | ------------------------- |
 | found, and the same                                      | signed                    | signed                    |
 | found, and script, amount or address differ              | refused                   | refused                   |
 | the read failed (timeout, 5xx, an answer it cannot read) | refused, with Retry       | refused, with Retry       |
-| not found (404), an input the wallet signs               | signed, dialog says so    | refused                   |
-| not found (404), an input of somebody else               | signed                    | signed                    |
+| not found (404), a coin of the account, signed or not    | signed, dialog says so    | refused                   |
+| not found (404), a coin of somebody else                 | signed                    | signed                    |
 
 - The dialog shows a fee only when every coin is known: found, or carried as a
   whole parent transaction whose hash is the txid the input names. Otherwise it
@@ -295,18 +297,41 @@ is signed as a whole or not at all:
 - A missing coin is signed only when the dialog said so and the fresh read
   gives the same answer.
 - An input that already carries a valid signature of the account counts as
-  signed (`existing-signature.ts`); one that is not valid is an error.
+  signed (`existing-signature.ts`); one that is not valid is an error, and so is
+  one on a legacy input without its parent transaction, because it cannot be
+  checked. An own input that is final already stays as it came.
 - An input that was to be signed and got no signature is an error. A Ledger is
   shown the key derivations of the inputs to sign only, and a signature on any
   other input is an error.
-- Confirm runs once until the request is answered, and a dialog closed during
-  the read before signing signs nothing (`use-open-request.ts`).
+- Confirm runs once until the request is answered (`use-run-once.ts`), Cancel
+  does nothing from then on, and a dialog closed during the read before signing
+  signs nothing (`use-open-request.ts`).
 
 `sendTransfer` checks the coins the wallet picked the same way
-(`useAssertPickedCoinsOnNetwork`); there every coin has to be found.
-Confirm stays disabled while a coin is read or its content scan runs.
+(`useAssertPickedCoinsOnNetwork`); there every coin has to be found. Approve and
+Cancel follow the same rules. Confirm stays disabled while a coin is read or its
+content scan runs.
 
-**Limit:** the bitcoin API of the named network is trusted for what it answers.
+What the site hears (`request-answers.ts`). The page keeps the answer for a
+closed window in `chrome.storage.session`, and the background gives it when the
+window closes (`answer-closed-request.ts`), also after the service worker was
+restarted. "Sending" is stored before the transaction leaves the wallet:
+
+| When                                                    | Answer                                   |
+| ------------------------------------------------------- | ---------------------------------------- |
+| the person cancels or closes the window before Confirm  | 4001, rejected by the person             |
+| the wallet refuses, after Confirm                       | -32600, at once                          |
+| the wallet refuses, in the dialog                       | -32600, when it is cancelled or closed   |
+| signed, and not sent                                    | 4002, not sent                           |
+| closed while sending, and the network has the txid      | the txid                                 |
+| closed while sending, and the network does not show it  | -32603, not known, with the txid         |
+
+A refusal has one text for the site; the coin and the reason are shown to the
+person only.
+
+**Limits:** the bitcoin API of the named network is trusted for what it answers.
+A read ends after 15 seconds, and a coin's parent transaction can be several MB,
+so on a slow line the read can fail; the request is then refused.
 
 ## Audit metadata
 

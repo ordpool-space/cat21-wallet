@@ -79,7 +79,12 @@ export const CAT21_WALLET_MAPPING: readonly MappingArea[] = [
       },
       { id: 'LRPC-13', value: 'METHOD_NOT_FOUND', status: 'match', ref: 'B-39' },
       { id: 'LRPC-14', value: 'METHOD_NOT_FOUND', status: 'deliberate', ref: '-' },
-      { id: 'LRPC-15', value: 'USER_REJECTION on close', status: 'match', ref: 'D-21' },
+      {
+        id: 'LRPC-15',
+        value: 'USER_REJECTION on close, unless the page kept an answer',
+        status: 'deliberate',
+        ref: 'D-21',
+      },
       { id: 'LRPC-16', value: 'answer the requesting frame', status: 'match', ref: 'X-06' },
       { id: 'LRPC-16b', value: 'documentId only', status: 'deliberate', ref: '-' },
       {
