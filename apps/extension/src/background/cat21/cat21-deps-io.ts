@@ -13,6 +13,7 @@ import {
   publishCat21Ask,
 } from '@app/common/cat21-orderbook/cat21-orderbook-client';
 import {
+  BID_MAYBE_POSTED,
   CAT21_ORDERBOOK_BASE_URL,
   Cat21AskPublishError,
   type Cat21OrderbookPublishState,
@@ -110,9 +111,9 @@ export function postBidWithSession(session: {
       result = await postBidToCat21Orderbook({ request, headers });
     }
     if (!result.ok) {
-      throw new Error(
-        result.error.detail ? `${result.error.code}: ${result.error.detail}` : result.error.code
-      );
+      const { code, detail } = result.error;
+      const text = detail ? `${code}: ${detail}` : code;
+      throw new Error(code === 'network-error' ? `${text}. ${BID_MAYBE_POSTED}` : text);
     }
   };
 }

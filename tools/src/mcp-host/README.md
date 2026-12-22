@@ -192,7 +192,10 @@ The text of each mutating call's answer is the JSON of the whole result, one of:
   a `broadcast-failed` denial with `ask-publish-failed: <reason>`).
 - `{ ok: true, value: { kind: 'bid', catNumber, bidSats, catTxid, catVout, psbtBase64, catUtxoAssets } }`:
   only for `cat21_place_bid`; the buyer-signed bid PSBT posted to the orderbook
-  as a bid, no broadcast; the seller accepts and broadcasts it.
+  as a bid, no broadcast; the seller accepts and broadcasts it. A bid the
+  orderbook does not take is a `broadcast-failed` denial with
+  `bid-post-failed: <reason>`; with `network-error` the orderbook may have it
+  all the same.
 - `{ ok: false, value: { reason, detail?, ... } }` where `reason` is one of
   the `Cat21RpcDenyReason` union
   (`apps/extension/src/background/cat21/types.ts`):

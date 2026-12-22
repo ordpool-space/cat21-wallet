@@ -107,6 +107,7 @@ function mapBidHttpError(err: unknown): Cat21OrderbookBidError {
   ];
   const known = candidates.find(isBidPassthroughCode);
   if (known) return { code: known };
+  if (status >= 500) return { code: 'network-error', detail: `http-${status}` };
   return { code: 'rejected', detail: candidates[0] ?? `http-${status}` };
 }
 

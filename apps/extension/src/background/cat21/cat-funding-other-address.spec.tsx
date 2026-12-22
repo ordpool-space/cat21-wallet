@@ -90,6 +90,8 @@ interface Io {
   posted: { psbtBase64: string }[];
   /** The code the orderbook refuses a post with (HTTP 400), or null when it takes it. */
   postRefusal: string | null;
+  /** A post without a clear answer: the status without a code, or none at all. */
+  postUnclear: 502 | 'no-answer' | null;
   /** Hands the funding pick every free coin of the scan, as a list without its address filter would. */
   unfiltered: boolean;
   /** The coins the popup told the service worker of, before and after each broadcast. */
@@ -107,6 +109,7 @@ const io = vi.hoisted(
   (): Io => ({
     posted: [],
     postRefusal: null,
+    postUnclear: null,
     unfiltered: false,
     toldSpent: [],
     broadcastAnswer: null,
@@ -118,8 +121,22 @@ const io = vi.hoisted(
 
 /** The orderbook's `POST /api/v1/bids`: takes the bid, or refuses it with `io.postRefusal`. */
 function orderbookPost(_url: string, bid: unknown): Promise<unknown> {
+  const config = { headers: new AxiosHeaders() };
+  if (io.postUnclear === 'no-answer') {
+    return Promise.reject(new AxiosError('Network Error', 'ERR_NETWORK', config, null));
+  }
+  if (io.postUnclear) {
+    return Promise.reject(
+      new AxiosError('Request failed with status code 502', 'ERR_BAD_RESPONSE', config, null, {
+        status: io.postUnclear,
+        statusText: 'Bad Gateway',
+        headers: {},
+        config,
+        data: '<html>bad gateway</html>',
+      })
+    );
+  }
   if (io.postRefusal) {
-    const config = { headers: new AxiosHeaders() };
     return Promise.reject(
       new AxiosError('Request failed with status code 400', 'ERR_BAD_REQUEST', config, null, {
         status: 400,
@@ -637,6 +654,7 @@ let clock = Date.now() + 24 * 60 * 60 * 1_000;
 beforeEach(() => {
   io.posted.length = 0;
   io.postRefusal = null;
+  io.postUnclear = null;
   io.unfiltered = false;
   io.toldSpent.length = 0;
   io.broadcastAnswer = null;
@@ -810,6 +828,25 @@ describe('a cat action with coins at other addresses of the account', () => {
       expect(result.ok ? '' : humanizeCat21Error(result.value.reason, result.value.detail)).toBe(
         'Your bid could not be posted to the orderbook. Nothing was sent. Try again in a moment.'
       );
+    }
+  );
+
+  it.each([
+    ['popup', 502],
+    ['agent', 502],
+    ['popup', 'no-answer'],
+    ['agent', 'no-answer'],
+  ] as const)(
+    '%s: a bid the orderbook may have taken is not called unsent: %s',
+    async (path, answer) => {
+      io.postUnclear = answer;
+      const { result } = await run(path, 'place_bid', [PAYMENT_COIN]);
+      if (result.ok) throw new Error('the bid went through');
+      const unclear =
+        'It is not certain that your bid reached the orderbook. Try again in 10 minutes.';
+      expect(result.value.detail).toMatch(/^bid-post-failed: network-error: /u);
+      expect(result.value.detail).toContain(unclear);
+      expect(humanizeCat21Error(result.value.reason, result.value.detail)).toBe(unclear);
     }
   );
 

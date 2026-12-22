@@ -112,8 +112,12 @@ export type Cat21OrderbookBidErrorCode =
   | 'session-rejected'
   /** Anything else the backend rejected (bad DTO, unknown code, 403 address mismatch). */
   | 'rejected'
-  /** Fetch failed / backend unreachable. */
+  /** No answer, or a 5xx without a known code: the orderbook may have the bid all the same. */
   | 'network-error';
+
+/** What `network-error` says of a bid: it is signed, and nobody can tell whether it is posted. */
+export const BID_MAYBE_POSTED =
+  'It is not certain that your bid reached the orderbook. Try again in 10 minutes.';
 
 export interface Cat21OrderbookBidError {
   code: Cat21OrderbookBidErrorCode;

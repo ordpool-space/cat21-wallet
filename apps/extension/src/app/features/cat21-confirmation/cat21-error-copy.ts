@@ -12,6 +12,8 @@ import {
   COIN_NOT_AT_PAYMENT_ADDRESS_SENTENCE,
 } from '@shared/cat21/coin-addresses';
 
+import { BID_MAYBE_POSTED } from '@app/common/cat21-orderbook/cat21-orderbook.types';
+
 import { truncateMiddle } from './cat21-funding-notice.model';
 
 /** One sentence per SDK funding-block cause. None is a lack of funds. */
@@ -184,6 +186,7 @@ export function humanizeCat21Error(
     if (has('ask-publish-failed')) {
       return 'Your ask could not be published to the orderbook. Nothing was sent. Try again in a moment.';
     }
+    if (has('bid-post-failed: network-error')) return BID_MAYBE_POSTED;
     if (has('bid-post-failed')) {
       return 'Your bid could not be posted to the orderbook. Nothing was sent. Try again in a moment.';
     }

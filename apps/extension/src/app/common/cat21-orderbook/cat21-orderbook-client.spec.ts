@@ -351,4 +351,24 @@ describe('postBidToCat21Orderbook', () => {
     const res = await postBidToCat21Orderbook({ request: BID_REQUEST, headers: HEADERS });
     expect(res).toEqual({ ok: false, error: { code: 'rejected', detail: 'http-400' } });
   });
+
+  it.each([500, 502, 504])(
+    'a %i without a known code → network-error: the bid may be posted',
+    async status => {
+      vi.mocked(axios.isAxiosError).mockReturnValue(true);
+      vi.mocked(axios.post).mockRejectedValueOnce(axiosError(status, '<html></html>'));
+      const res = await postBidToCat21Orderbook({ request: BID_REQUEST, headers: HEADERS });
+      expect(res).toEqual({
+        ok: false,
+        error: { code: 'network-error', detail: `http-${status}` },
+      });
+    }
+  );
+
+  it('a 503 with a known code is that refusal', async () => {
+    vi.mocked(axios.isAxiosError).mockReturnValue(true);
+    vi.mocked(axios.post).mockRejectedValueOnce(axiosError(503, { code: 'ord-lookup-failed' }));
+    const res = await postBidToCat21Orderbook({ request: BID_REQUEST, headers: HEADERS });
+    expect(res).toEqual({ ok: false, error: { code: 'ord-lookup-failed' } });
+  });
 });

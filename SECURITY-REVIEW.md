@@ -209,7 +209,9 @@ transactions signal RBF, so sending it would replace the one that spent them.
 Each call therefore takes the worker's count of spends before it reads a coin
 or cat, and is refused any input spent after that, before the signature, before
 the broadcast and before a signed bid is posted (`startCall`). A transaction or
-bid refused after its signature is dropped, never kept or sent later. The
+bid refused after its signature is dropped, never kept or sent later. A signed
+bid whose post got no answer, or a 5xx without a known refusal, may stand on the
+orderbook, so neither a person nor an agent is told that nothing was sent. The
 count lives in the worker's memory, which no call outlives. Two limits: a person's transaction goes
 out also when its note could not be stored within 3 seconds, and such a note is
 lost if the service worker stops before the storage takes writes again; and the

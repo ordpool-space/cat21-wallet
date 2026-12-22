@@ -200,7 +200,7 @@ describe('humanizeCat21Error', () => {
     expect(humanizeCat21Error('broadcast-failed', 'ask-cancelled: closed')).toBe(
       'The ask was not published. Start again when you are ready.'
     );
-    expect(humanizeCat21Error('broadcast-failed', 'bid-post-failed: HTTP 503')).toBe(
+    expect(humanizeCat21Error('broadcast-failed', 'bid-post-failed: rate-limited')).toBe(
       'Your bid could not be posted to the orderbook. Nothing was sent. Try again in a moment.'
     );
     expect(
