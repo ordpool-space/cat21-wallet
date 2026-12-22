@@ -76,6 +76,10 @@ const browserSpecificConfig = {
       service_worker: 'background.js',
       type: 'module',
     },
+    /* HACK -- Cat21: `URL.canParse` (requester-initial.ts) is there from Chrome
+       120 on (https://chromestatus.com/feature/5123302532317184), and
+       `chrome.runtime.getContexts` from 116 on. */
+    minimum_chrome_version: '120',
   },
 };
 
