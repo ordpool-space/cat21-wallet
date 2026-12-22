@@ -5,7 +5,8 @@ import * as btc from '@scure/btc-signer';
 
 import { getPsbtTxInputs } from '@leather.io/bitcoin';
 import { createRpcSuccessResponse } from '@leather.io/rpc';
-import { delay } from '@leather.io/utils';
+// HACK -- Cat21: with `createMoney` for the shown fee.
+import { createMoney, delay } from '@leather.io/utils';
 
 import { logger } from '@shared/logger';
 import { RouteUrls } from '@shared/route-urls';
@@ -29,9 +30,14 @@ import { useCheckTaprootUtxos } from '@app/query/bitcoin/transaction/use-check-t
 import { useSignBitcoinTx } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 
 import { useRpcSendTransferContext } from './rpc-send-transfer.context';
+// HACK -- Cat21: the transaction on the screen is the one "Approve" signs.
+import { approvalStep, buildTransaction } from './shown-transaction';
 
 export function useRpcSendTransferActions() {
+  /* HACK -- Cat21: with whether the fee rates are current. Upstream:
   const { availableBalance, selectedFee } = useFeeEditorContext();
+  */
+  const { availableBalance, selectedFee, areFeesCurrent } = useFeeEditorContext();
   const { amount, documentId, isLoadingBalance, recipients, requestId, tabId, utxos } =
     useRpcSendTransferContext();
   const [isSubmitted, setIsSubmitted] = useState(false);
@@ -49,6 +55,29 @@ export function useRpcSendTransferActions() {
   const { broadcastTx } = useBitcoinBroadcastTransaction();
   const { checkIfInputsIncludeTaproot } = useCheckTaprootUtxos();
   const navigate = useNavigate();
+
+  /* HACK -- Cat21: the transaction whose fee is on the screen, built from the
+     chosen rate and the coins when the screen opens (the fee editor is another
+     route, so a new rate opens it again). "Approve" builds it once more and
+     signs only when it is the same one (`approvalStep`). */
+  const [shown, setShown] = useState(build);
+  const [isChanged, setIsChanged] = useState(false);
+  /* With no transaction to show, other coins are tried as they arrive. State
+     adjusted during render, React's pattern for a changed input. */
+  const coins = utxos.map(({ txid, vout }) => `${txid}:${vout}`).join();
+  const [builtOver, setBuiltOver] = useState(coins);
+  if (shown.kind === 'not-covered' && builtOver !== coins) {
+    setBuiltOver(coins);
+    setShown(build());
+  }
+  const isNotCovered = shown.kind === 'not-covered';
+  const isWithoutTransaction = !isBroadcasting && !isSubmitted && isNotCovered;
+
+  function build() {
+    return buildTransaction(() =>
+      generateTx({ amount, recipients }, selectedFee?.feeRate ?? 0, utxos)
+    );
+  }
 
   const isInsufficientBalance = availableBalance.amount.isLessThan(amount.amount);
 
@@ -74,6 +103,21 @@ export function useRpcSendTransferActions() {
     // HACK -- Cat21: run once at a time (`onApprove` below). Upstream:
     // async function onApprove() {
     async function signAndBroadcast() {
+      // HACK -- Cat21: a transaction the person has not seen is shown, not signed.
+      const approval = approvalStep(
+        shown,
+        buildTransaction(() => generateTx({ amount, recipients }, selectedFee?.feeRate ?? 0, utxos))
+      );
+      if (approval.step === 'show') {
+        if (approval.next.kind === 'failed') {
+          await answers.refuse();
+          return onError(approval.next.error);
+        }
+        setShown(approval.next);
+        setIsChanged(approval.next.kind === 'built');
+        return;
+      }
+
       setIsBroadcasting(true);
       let isSigned = false;
 
@@ -90,10 +134,13 @@ export function useRpcSendTransferActions() {
       }
 
       try {
+        /* HACK -- Cat21: signs the shown transaction. Upstream:
         const feeRate = selectedFee?.feeRate;
         if (!feeRate) return logger.error('No fee rate to generate tx');
         const resp = generateTx({ amount, recipients }, feeRate, utxos);
         if (!resp) return logger.error('Attempted to generate raw tx, but no tx exists');
+        */
+        const resp = approval.tx;
 
         // HACK -- Cat21: the taproot warning comes before the approval, so a person who
         // declines it finds the request open as before.
@@ -174,20 +221,27 @@ export function useRpcSendTransferActions() {
 
     return getTransactionActions({
       isLoading: isLoadingBalance,
+      /* HACK -- Cat21: also when the coins do not cover the chosen rate. Upstream:
       isError: isInsufficientBalance,
+      */
+      isError: isInsufficientBalance || isWithoutTransaction,
       isBroadcasting,
       isSubmitted,
-      // HACK -- Cat21: a request that ended is not approved again.
-      isApproveOff: isReadingEnd || endReason !== null,
+      // HACK -- Cat21: a request that ended is not approved again, and none while the
+      // fee rates are too old.
+      isApproveOff: isReadingEnd || endReason !== null || !areFeesCurrent,
       onCancel,
       onApprove,
     });
   }, [
     isLoadingBalance,
     isInsufficientBalance,
+    isWithoutTransaction,
+    areFeesCurrent,
     isBroadcasting,
     isSubmitted,
     navigate,
+    shown,
     selectedFee?.feeRate,
     generateTx,
     amount,
@@ -216,5 +270,10 @@ export function useRpcSendTransferActions() {
     endReason,
     isBroadcasting,
     isSubmitted,
+    // HACK -- Cat21: what the screen says about the transaction it shows.
+    shownFee:
+      shown.kind === 'built' ? createMoney(shown.tx.fee, 'BTC') : (selectedFee?.txFee ?? null),
+    isChanged,
+    isNotCovered,
   };
 }

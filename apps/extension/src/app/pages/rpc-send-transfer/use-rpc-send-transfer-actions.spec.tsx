@@ -38,6 +38,8 @@ const mocks = vi.hoisted(() => ({
   cancel: { current: (): unknown => undefined },
   closeWindow: vi.fn(),
   context: vi.fn(),
+  actions: vi.fn(),
+  areFeesCurrent: true,
 }));
 vi.mock('@app/common/initial-search-params', () => ({
   get initialSearchParams() {
@@ -57,9 +59,11 @@ vi.mock('@app/components/rpc-transaction-request/get-transaction-actions', () =>
   getTransactionActions: ({
     onApprove,
     onCancel,
+    ...state
   }: Record<'onApprove' | 'onCancel', () => unknown>) => {
     mocks.approve.current = onApprove;
     mocks.cancel.current = onCancel;
+    mocks.actions(state);
     return [];
   },
 }));
@@ -67,6 +71,7 @@ vi.mock('@app/features/fee-editor/fee-editor.context', () => ({
   useFeeEditorContext: () => ({
     availableBalance: createMoney(100_000, 'BTC'),
     selectedFee: { feeRate: 2 },
+    areFeesCurrent: mocks.areFeesCurrent,
   }),
 }));
 vi.mock('@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction', () => ({
@@ -137,6 +142,7 @@ function shownError() {
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  mocks.areFeesCurrent = true;
   vi.stubGlobal('chrome', requestWindow().chrome);
   // The background kept the request before its window opened.
   const frame = { documentId: 'DOC', tabId: 1 };
@@ -228,5 +234,68 @@ describe('an approval of a sendTransfer', () => {
     openPage('mainnet', () => Promise.reject(new Error('not asked')));
     mocks.cancel.current();
     expect(mocks.closeWindow).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the transaction a sendTransfer shows', () => {
+  const otherTxid = 'cd'.repeat(32);
+  const api = esploraTxFetch({
+    [apis.mainnet]: { [txid]: [output('mainnet')], [otherTxid]: [output('mainnet')] },
+  });
+
+  /** Gives the open page other coins, by their transaction ids, and renders it again. */
+  function changeCoins(page: ReturnType<typeof openPage>, txids: string[]) {
+    const context = mocks.context();
+    const [coin] = context.utxos;
+    mocks.context.mockReturnValue({
+      ...context,
+      utxos: txids.map(id => ({ ...coin, txid: id })),
+    });
+    page.rerender();
+  }
+  function approveOnce() {
+    return act(async () => void (await mocks.approve.current()));
+  }
+  function lastActions() {
+    return mocks.actions.mock.lastCall?.[0];
+  }
+
+  it('is shown again when other coins give the same fee, and signed at the next approval', async () => {
+    const page = openPage('mainnet', api.fetch);
+    const fee = page.result.current.shownFee;
+    changeCoins(page, [otherTxid]);
+    await approveOnce();
+    expect(mocks.broadcast).not.toHaveBeenCalled();
+    expect(page.result.current.isChanged).toBe(true);
+    expect(page.result.current.shownFee).toEqual(fee);
+
+    await approveOnce();
+    expect(mocks.broadcast).toHaveBeenCalledTimes(1);
+    const signed = btc.Transaction.fromRaw(Buffer.from(mocks.broadcast.mock.calls[0][0].tx, 'hex'));
+    expect(bytesToHex(signed.getInput(0).txid ?? new Uint8Array())).toBe(otherTxid);
+  });
+
+  it('is gone when the coins no longer cover the send, and back when they do', async () => {
+    const page = openPage('mainnet', api.fetch);
+    changeCoins(page, []);
+    await approveOnce();
+    expect(mocks.broadcast).not.toHaveBeenCalled();
+    expect(page.result.current).toMatchObject({ isChanged: false, isNotCovered: true });
+    expect(lastActions()).toMatchObject({ isError: true });
+
+    changeCoins(page, [otherTxid]);
+    expect(page.result.current.isNotCovered).toBe(false);
+    expect(lastActions()).toMatchObject({ isError: false, isApproveOff: false });
+  });
+
+  it('takes no approval while the fee rates are too old', async () => {
+    const page = openPage('mainnet', api.fetch);
+    await waitFor(() => expect(lastActions()).toMatchObject({ isApproveOff: false }));
+    mocks.areFeesCurrent = false;
+    page.rerender();
+    expect(lastActions()).toMatchObject({ isError: false, isApproveOff: true });
+    mocks.areFeesCurrent = true;
+    page.rerender();
+    expect(lastActions()).toMatchObject({ isApproveOff: false });
   });
 });

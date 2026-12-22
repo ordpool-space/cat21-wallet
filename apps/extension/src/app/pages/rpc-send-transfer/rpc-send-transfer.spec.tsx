@@ -35,6 +35,7 @@ vi.mock('@app/features/fee-editor/fee-editor.context', () => ({
   useFeeEditorContext: () => ({
     availableBalance: createMoney(7_000, 'BTC'),
     isLoadingFees: false,
+    areFeesCurrent: mocks.areFeesCurrent,
     marketData: undefined,
     onUserActivatesFeeEditor: () => undefined,
     selectedFee: undefined,
@@ -53,13 +54,18 @@ vi.mock('./rpc-send-transfer.context', () => ({
     tabId: 1,
   }),
 }));
-const mocks = vi.hoisted(() => ({ endReason: vi.fn((): string | null => null) }));
+const mocks = vi.hoisted(() => ({
+  endReason: vi.fn((): string | null => null),
+  areFeesCurrent: true,
+  shown: { shownFee: null, isChanged: false, isNotCovered: false },
+}));
 vi.mock('./use-rpc-send-transfer-actions', () => ({
   useRpcSendTransferActions: () => ({
     approverActions: [],
     endReason: mocks.endReason(),
     isBroadcasting: false,
     isSubmitted: false,
+    ...mocks.shown,
   }),
 }));
 vi.mock('@app/common/hooks/use-convert-to-fiat-amount', () => ({
@@ -94,7 +100,11 @@ vi.mock('@leather.io/ui', async importOriginal => {
   return { ...ui, Approver: Object.assign(Approver, { Actions: ApproverActions }) };
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  mocks.areFeesCurrent = true;
+  mocks.shown = { shownFee: null, isChanged: false, isNotCovered: false };
+});
 
 describe('RpcSendTransfer: an unchecked coin', () => {
   it('hands the signing account card the unchecked payment coins', () => {
@@ -113,5 +123,27 @@ describe('RpcSendTransfer: a request that ended', () => {
   it('says nothing of the kind before', () => {
     render(<RpcSendTransfer />);
     expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtRefusal)).toBeNull();
+  });
+});
+
+describe('RpcSendTransfer: what is said beside "Approve"', () => {
+  const changedLine =
+    'Your coins changed, so the fee was calculated again. Check it and approve again.';
+  const ratesLine = 'The current fee rates could not be loaded. This window tries again by itself.';
+  const fundsLine = 'Available balance insufficient';
+
+  it.each([
+    ['nothing while the shown transaction holds', {}, true, []],
+    ['that the coins changed', { isChanged: true }, true, [changedLine]],
+    ['that the coins do not cover the send', { isNotCovered: true }, true, [fundsLine]],
+    ['that the fee rates are too old', {}, false, [ratesLine]],
+  ])('says %s', (_, shown, areFeesCurrent, lines) => {
+    mocks.shown = { ...mocks.shown, ...shown };
+    mocks.areFeesCurrent = areFeesCurrent;
+    const { container } = render(<RpcSendTransfer />);
+    const said = [changedLine, ratesLine, fundsLine].filter(line =>
+      container.textContent?.includes(line)
+    );
+    expect(said).toEqual(lines);
   });
 });

@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 
-import { Box } from 'leather-styles/jsx';
+import { Box, styled } from 'leather-styles/jsx';
 
 import { Approver, BtcAvatarIcon } from '@leather.io/ui';
 /* HACK -- Cat21: the fiat value comes from `fiatValueOf`. Upstream:
@@ -16,6 +16,9 @@ import { formatCurrency } from '@app/common/currency-formatter';
 import { focusTabAndWindow } from '@app/common/focus-tab';
 import { useConvertCryptoCurrencyToFiatAmount } from '@app/common/hooks/use-convert-to-fiat-amount';
 import { AccountBitcoinAddress } from '@app/components/account/account-bitcoin-address';
+// HACK -- Cat21: why "Approve" is off.
+import { feeRatesUnknown } from '@app/components/bitcoin-custom-fee/custom-fee-rate';
+import { FormError } from '@app/components/form-error';
 import { BackgroundOverlay } from '@app/components/loading-overlay';
 import { TransactionActionsTitle } from '@app/components/rpc-transaction-request/transaction-actions-title';
 import { TransactionError } from '@app/components/rpc-transaction-request/transaction-error';
@@ -38,10 +41,21 @@ import { useRpcSendTransferContext } from './rpc-send-transfer.context';
 import { totalSpendText } from './total-spend-text';
 import { useRpcSendTransferActions } from './use-rpc-send-transfer-actions';
 
+/* HACK -- Cat21: why "Approve" has to be clicked again. */
+const coinsChangedLine =
+  'Your coins changed, so the fee was calculated again. Check it and approve again.';
+
 export function RpcSendTransfer() {
   const currentAccount = useCurrentAccountId();
-  const { availableBalance, isLoadingFees, marketData, onUserActivatesFeeEditor, selectedFee } =
-    useFeeEditorContext();
+  const {
+    availableBalance,
+    isLoadingFees,
+    marketData,
+    onUserActivatesFeeEditor,
+    selectedFee,
+    // HACK -- Cat21: whether the fee rates are current.
+    areFeesCurrent,
+  } = useFeeEditorContext();
   const { recipients, recipientAddresses, amount, origin, isLoadingBalance, tabId } =
     useRpcSendTransferContext();
 
@@ -52,17 +66,35 @@ export function RpcSendTransfer() {
   useBreakOnNonCompliantEntity(recipientAddresses);
 
   const isInsufficientBalance = availableBalance.amount.isLessThan(amount.amount);
-  const { approverActions, endReason, isBroadcasting, isSubmitted } = useRpcSendTransferActions();
+  /* HACK -- Cat21: with why the request ended, and with the fee of the
+     transaction "Approve" signs. Upstream:
+  const { approverActions, isBroadcasting, isSubmitted } = useRpcSendTransferActions();
+  */
+  const {
+    approverActions,
+    endReason,
+    isBroadcasting,
+    isSubmitted,
+    shownFee,
+    isChanged,
+    isNotCovered,
+  } = useRpcSendTransferActions();
   const showOverlay = isBroadcasting || isSubmitted;
 
   const totalFiatValue = useMemo(() => {
+    /* HACK -- Cat21: the shown transaction's fee. Upstream:
     const fee = selectedFee?.txFee;
+    */
+    const fee = shownFee;
     if (!fee) return '';
     /* HACK -- Cat21: the total in BTC when no price is known. Upstream:
     return formatCurrency(baseCurrencyAmountInQuote(sumMoney([amount, fee]), marketData));
     */
     return totalSpendText(sumMoney([amount, fee]), marketData);
+    /* HACK -- Cat21: Upstream:
   }, [amount, marketData, selectedFee?.txFee]);
+    */
+  }, [amount, marketData, shownFee]);
 
   return (
     <TransactionWrapper showOverlay={showOverlay}>
@@ -101,7 +133,10 @@ export function RpcSendTransfer() {
             isSponsored={false}
             marketData={marketData}
             onEditFee={onUserActivatesFeeEditor}
+            /* HACK -- Cat21: the rate with the shown transaction's fee. Upstream:
             selectedFee={selectedFee}
+            */
+            selectedFee={shownFee ? { ...selectedFee, txFee: shownFee } : selectedFee}
           />
           {/* HACK -- Cat21: the coins kept out of this send, before Approve. */}
           <Box px="space.05" pb="space.03">
@@ -112,9 +147,25 @@ export function RpcSendTransfer() {
           {/* HACK -- Cat21: why the request is not approved any more. */}
           <PsbtRefusal reason={endReason} isReadingAgain={false} />
           <TransactionActionsTitle amount={totalFiatValue} isLoading={isLoadingBalance} />
+          {/* HACK -- Cat21: the coins gave another transaction than the one shown
+              before; said beside "Approve", where it is seen without scrolling. */}
+          {isChanged ? (
+            <styled.p pb="space.03" textStyle="body.02" data-testid="request-coins-changed">
+              {coinsChangedLine}
+            </styled.p>
+          ) : null}
+          {/* HACK -- Cat21: why "Approve" is off. */}
+          {areFeesCurrent ? null : (
+            <Box pb="space.03">
+              <FormError text={feeRatesUnknown.options} />
+            </Box>
+          )}
           <TransactionError
             isLoading={isLoadingBalance}
+            /* HACK -- Cat21: also when the coins do not cover the chosen rate. Upstream:
             isInsufficientBalance={isInsufficientBalance}
+            */
+            isInsufficientBalance={isInsufficientBalance || isNotCovered}
           />
         </Approver.Actions>
       </Approver>

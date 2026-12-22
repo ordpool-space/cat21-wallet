@@ -87,6 +87,7 @@ vi.mock('@app/features/fee-editor/fee-editor.context', () => ({
   useFeeEditorContext: () => ({
     availableBalance: createMoney(100_000, 'BTC'),
     selectedFee: { feeRate: 2 },
+    areFeesCurrent: true,
   }),
 }));
 vi.mock('@app/pages/rpc-send-transfer/rpc-send-transfer.context', () => ({

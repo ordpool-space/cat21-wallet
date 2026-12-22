@@ -1,0 +1,165 @@
+import { type BrowserContext, type Page, expect } from '@playwright/test';
+import {
+  mockPlainSendAccount,
+  openSendRequest,
+  paidFee,
+  paymentCoin,
+  readTransaction,
+  shownBtc,
+  textOf,
+} from '@tests/mocks/mock-plain-send-account';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { test } from '../../fixtures/fixtures';
+
+/**
+ * The fee of a site's `sendTransfer` request: a custom rate has the bounds of
+ * the send form, and the transaction signed on "Approve" is the one whose fee
+ * is on the screen. When the account's coins changed since, the first
+ * "Approve" shows the new fee and signs nothing.
+ */
+const here = path.dirname(fileURLToPath(import.meta.url));
+const OUT_DIR =
+  process.env.CAT21_UX_CAPTURE_DIR ?? path.join(here, '../../../playwright-report/ux-capture');
+
+// Signing in and the coin scan each take a while on a busy machine.
+test.setTimeout(60_000);
+
+async function capture(target: Page, name: string) {
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+  await target.setViewportSize({ width: 390, height: 640 });
+  // The window's entrance animations do not run on the clock the spec moves; this is their end.
+  await target.addStyleTag({ content: '* { opacity: 1 !important; transform: none !important }' });
+  await target.screenshot({ path: path.join(OUT_DIR, `${name}.png`), animations: 'disabled' });
+}
+
+/** Opens the request window of a `sendTransfer` of `amountSats` and waits for "Approve". */
+async function openRequest(context: BrowserContext, page: Page, amountSats: number) {
+  const request = await openSendRequest(context, page, amountSats);
+  await request.popup.setViewportSize({ width: 390, height: 640 });
+  await expect(request.approve).toBeVisible({ timeout: 20_000 });
+  return request;
+}
+
+function feeRow(popup: Page) {
+  return popup.getByRole('button').filter({ hasText: 'sats/vB' });
+}
+
+test('a custom rate up to 50 times the high rate is taken, above it the editor says so', async ({
+  context,
+  page,
+  extensionId,
+  onboardingPage,
+}) => {
+  const coins = [paymentCoin('a1', 100_000)];
+  const sent = await mockPlainSendAccount(context, coins);
+  await page.goto(`chrome-extension://${extensionId}/index.html`);
+  await onboardingPage.signInWithTestAccount(extensionId);
+  const { popup, approve, answer, close } = await openRequest(context, page, 20_000);
+
+  await feeRow(popup).click();
+  await popup.getByText('Custom', { exact: true }).click();
+  // The high rate is 3.012 sat/vB, so the bound is 150.6.
+  await popup.getByPlaceholder('0').fill('151');
+  await popup.getByText('Save', { exact: true }).click();
+  await expect(popup.getByText('Fee is too high')).toBeVisible();
+  await expect(approve).toHaveCount(0);
+  await capture(popup, 'site-request-rate-too-high');
+
+  await popup.getByPlaceholder('0').fill('150');
+  await expect(popup.getByText('Fee is too high')).toHaveCount(0);
+  await popup.getByText('Save', { exact: true }).click();
+  await expect(approve).toBeVisible();
+  const requestText = await textOf(popup.locator('body'));
+  expect(sent).toEqual([]);
+  await approve.click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(requestText).toContain(shownBtc(paidFee(sent[0], coins)));
+  expect(await answer).toMatchObject({ result: { txid: readTransaction(sent[0]).txid } });
+  await close();
+});
+
+test('coins that changed while the window was open show their fee before anything is signed', async ({
+  context,
+  page,
+  extensionId,
+  onboardingPage,
+}) => {
+  const large = paymentCoin('a1', 60_000);
+  const small = [paymentCoin('b2', 30_000), paymentCoin('c3', 30_000)];
+  const inscribed = paymentCoin('d4', 200_000, true);
+  const all = [large, ...small, inscribed];
+  const coins = [...all];
+  const sent = await mockPlainSendAccount(context, coins);
+  // The coin set is read again once it is older than ten seconds.
+  await context.clock.install();
+  await page.goto(`chrome-extension://${extensionId}/index.html`);
+  await onboardingPage.signInWithTestAccount(extensionId);
+  const { popup, approve, answer, close } = await openRequest(context, page, 45_000);
+  const firstFee = await textOf(feeRow(popup));
+
+  // Another wallet with the same keys spends the large coin; the window reads
+  // the coins again when the person comes back from the fee editor.
+  await feeRow(popup).click();
+  await expect(popup.getByText('Edit fee')).toBeVisible();
+  coins.splice(coins.indexOf(large), 1);
+  const coinsRead = popup.waitForResponse(response => /\/address\/.*\/utxo$/.test(response.url()));
+  await popup.clock.fastForward(11_000);
+  await popup.getByText('Save', { exact: true }).click();
+  await coinsRead;
+  await expect(popup.getByText(shownBtc(60_000).replace(' ', '\u00a0')).first()).toBeVisible();
+
+  await approve.click();
+  await expect(feeRow(popup)).not.toHaveText(firstFee);
+  await expect(
+    popup.getByText(
+      'Your coins changed, so the fee was calculated again. Check it and approve again.'
+    )
+  ).toBeVisible();
+  expect(sent).toEqual([]);
+  await capture(popup, 'site-request-coins-changed');
+
+  const secondFee = await textOf(feeRow(popup));
+  await approve.click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(readTransaction(sent[0]).inputs.sort()).toEqual(small.map(c => `${c.txid}:${c.vout}`));
+  expect(secondFee).toContain(shownBtc(paidFee(sent[0], all)));
+  expect(await answer).toMatchObject({ result: { txid: readTransaction(sent[0]).txid } });
+  await close();
+});
+
+test('a coin that arrives while the window is open pays only after its own scan', async ({
+  context,
+  page,
+  extensionId,
+  onboardingPage,
+}) => {
+  const first = paymentCoin('a1', 60_000);
+  const clean = paymentCoin('b2', 70_000);
+  const inscribed = paymentCoin('c3', 500_000, true);
+  const coins = [first];
+  const sent = await mockPlainSendAccount(context, coins);
+  await context.clock.install();
+  await page.goto(`chrome-extension://${extensionId}/index.html`);
+  await onboardingPage.signInWithTestAccount(extensionId);
+  const { popup, approve, answer, close } = await openRequest(context, page, 45_000);
+
+  await feeRow(popup).click();
+  await expect(popup.getByText('Edit fee')).toBeVisible();
+  coins.splice(0, 1, clean, inscribed);
+  await popup.clock.fastForward(11_000);
+  await popup.getByText('Save', { exact: true }).click();
+  await expect(popup.getByText(shownBtc(70_000).replace(' ', '\u00a0')).first()).toBeVisible();
+  await expect(approve).toBeVisible();
+
+  // The inscription coin is the largest one, so a selection over every coin takes it.
+  const shownFee = await textOf(feeRow(popup));
+  await approve.click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(readTransaction(sent[0]).inputs).toEqual([`${clean.txid}:${clean.vout}`]);
+  expect(shownFee).toContain(shownBtc(paidFee(sent[0], [clean, inscribed])));
+  expect(await answer).toMatchObject({ result: { txid: readTransaction(sent[0]).txid } });
+  await close();
+});
