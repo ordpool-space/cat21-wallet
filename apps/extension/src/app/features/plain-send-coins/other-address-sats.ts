@@ -38,6 +38,8 @@ interface SendableSatsArgs {
  *
  * The coins are judged without those at the payment address: a fee only those
  * could pay moves nothing.
+ *
+ * @knipignore -- also read by the spec, which knip does not count.
  */
 export function sendableSats({
   coins,

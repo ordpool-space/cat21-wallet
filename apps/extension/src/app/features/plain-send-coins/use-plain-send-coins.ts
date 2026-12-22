@@ -26,18 +26,13 @@ import type {
  */
 const coinContentQuery = 'cat21-ord-coin-content';
 
-/** The key one coin's scan is cached under. */
-export function coinContentQueryKey(endpoints: ContentIndexEndpoints | null, outpoint: string) {
-  return [coinContentQuery, endpoints, outpoint];
-}
-
 /**
  * One coin's scan as a query, for `useCoinScans` and for reads outside a render.
  * What sits on a confirmed output does not change, so an answer stays valid.
  */
 export function coinContentScan(endpoints: ContentIndexEndpoints | null, outpoint: string) {
   return {
-    queryKey: coinContentQueryKey(endpoints, outpoint),
+    queryKey: [coinContentQuery, endpoints, outpoint],
     queryFn: () =>
       endpoints
         ? classifyOutpointAt(outpoint, endpoints)
@@ -63,10 +58,7 @@ interface CoinScans {
  * answer; it stays failed until `retryFailed`. Nothing is fetched without
  * endpoints.
  */
-export function useCoinScans(
-  outpoints: string[],
-  endpoints: ContentIndexEndpoints | null
-): CoinScans {
+function useCoinScans(outpoints: string[], endpoints: ContentIndexEndpoints | null): CoinScans {
   const results = useQueries({
     queries: outpoints.map(outpoint => ({
       ...coinContentScan(endpoints, outpoint),
@@ -99,7 +91,7 @@ export function useCoinScans(
   };
 }
 
-export function useContentCheck(): {
+function useContentCheck(): {
   contentCheck: ContentCheck;
   endpoints: ContentIndexEndpoints | null;
 } {

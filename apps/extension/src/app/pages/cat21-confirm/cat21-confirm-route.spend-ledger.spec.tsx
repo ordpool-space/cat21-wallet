@@ -14,7 +14,7 @@ import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
 import { RouteUrls } from '@shared/route-urls';
 
 import { contentIndexEndpoints } from '@app/features/plain-send-coins/content-index-endpoints';
-import { coinContentQueryKey } from '@app/features/plain-send-coins/use-plain-send-coins';
+import { coinContentScan } from '@app/features/plain-send-coins/use-plain-send-coins';
 
 import { Cat21ConfirmDialogRoute } from './cat21-confirm-route';
 
@@ -528,8 +528,8 @@ describe('sats at other addresses of the account', () => {
 
   it('says nothing of a coin scanned before, by the send form, while the price is covered', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const key = coinContentQueryKey(contentIndexEndpoints('mainnet'), `${'a1'.repeat(32)}:0`);
-    client.setQueryData(key, 'clean');
+    const scan = coinContentScan(contentIndexEndpoints('mainnet'), `${'a1'.repeat(32)}:0`);
+    client.setQueryData(scan.queryKey, 'clean');
     await openDialog([coin('a1', 40_000, ELSEWHERE), coin('a3', 90_000, PAYMENT)], client);
     await waitFor(() => {
       const approve = document.querySelector('[data-testid="cat21-confirmation-approve"]');
