@@ -175,7 +175,8 @@ describe('humanizeCat21Error', () => {
 
   // As the popup's signature reports them (`SpendRefusedError`) and the agent's signer.
   it.each([
-    ['over-limit', "This is more than today's limit allows, so nothing was signed."],
+    // The limit per action and the daily one both answer `over-limit`.
+    ['over-limit', 'This is more than your spending limits allow, so nothing was signed.'],
     [
       'booking-unclear',
       'The daily limit could not be checked, so nothing was signed. Try again in a moment.',

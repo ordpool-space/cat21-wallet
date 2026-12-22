@@ -194,10 +194,11 @@ export function humanizeCat21Error(
     }
     // The signer's own refusal, before a key was used.
     if (has(COIN_NOT_AT_PAYMENT_ADDRESS)) return COIN_NOT_AT_PAYMENT_ADDRESS_SENTENCE;
-    // The daily limit did not take the spend, which is booked before the signature.
+    // The limit per action or the daily one did not take the spend, which is
+    // booked before the signature.
     const unbooked = SPEND_NOT_BOOKED.exec(detail ?? '')?.[1];
     if (unbooked === 'over-limit') {
-      return "This is more than today's limit allows, so nothing was signed.";
+      return 'This is more than your spending limits allow, so nothing was signed.';
     }
     if (unbooked != null) {
       return 'The daily limit could not be checked, so nothing was signed. Try again in a moment.';
