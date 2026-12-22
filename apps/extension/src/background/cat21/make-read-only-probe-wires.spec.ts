@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { Cat21OrdApiClient, OrdCat21 } from '@leather.io/services';
 
-import type { HeldCoins } from '@shared/cat21/held-coins';
+import { heldCoins } from '@shared/cat21/held-coins';
 
 import type { AccountPublic, ExpectedAccount } from './background-signer';
 import { makeReadOnlyProbeWires } from './make-read-only-probe-wires';
@@ -103,7 +103,7 @@ async function wires(
       protectedSats: 546,
       uncheckedSats: 7_000,
       uncheckedCauses: ['cat21-ord answered HTTP 503'],
-      held: null as HeldCoins | null,
+      held: heldCoins([]),
     })
   );
   const cat21OrdClient = {
