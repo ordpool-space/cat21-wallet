@@ -246,7 +246,10 @@ test.describe('A plain BTC send keeps asset coins out (regtest)', () => {
         .poll(() => capture.txids.length, { message: 'the send never broadcast' })
         .toBe(1);
 
+      mine(1);
+      await waitElectrsSynced();
       const tx = await getEsploraTx(capture.txids[0]);
+      expect(tx.status.confirmed).toBe(true);
       expect(tx.vin.map(i => `${i.txid}:${i.vout}`)).toEqual([clean.outpoint]);
       const [sent, ...change] = tx.vout;
       expect(sent).toMatchObject({ scriptpubkey_address: recipient, value: amountSats });

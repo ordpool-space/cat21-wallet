@@ -103,7 +103,10 @@ test.describe('A site asks for a plain BTC send (regtest)', () => {
         .poll(() => capture.txids.length, { message: 'the send never broadcast' })
         .toBe(1);
 
+      mine(1);
+      await waitElectrsSynced();
       const tx = await getEsploraTx(capture.txids[0]);
+      expect(tx.status.confirmed).toBe(true);
       expect(await answer).toMatchObject({ result: { txid: capture.txids[0] } });
       expect(tx.vin.map(i => `${i.txid}:${i.vout}`)).toEqual([clean.outpoint]);
       const [sent, ...change] = tx.vout;
