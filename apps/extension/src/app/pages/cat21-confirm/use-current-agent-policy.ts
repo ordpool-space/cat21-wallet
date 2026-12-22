@@ -8,7 +8,7 @@ import type { RootState } from '@app/store';
 import { useCurrentAccountId } from '@app/store/accounts/account';
 import { accountIdToSliceKey } from '@app/store/agent-policy/agent-policy.hooks';
 import { selectAgentPolicyForAccount } from '@app/store/agent-policy/agent-policy.selectors';
-import { decodeAgentPolicy, hasStoredPolicy } from '@background/cat21/decode-agent-policy';
+import { decodeAgentPolicy, namesNoPolicy } from '@background/cat21/decode-agent-policy';
 
 import { useWindowReturn } from './use-window-return';
 
@@ -26,8 +26,9 @@ interface StoredPolicy {
  * none. Every extension page keeps its own copy of the wallet's state, so a
  * limit changed in another window reaches this page through storage only: when
  * storage says it changed, and when the person comes back to this window. The
- * later of the page's own policy and the stored one counts. A stored policy
- * that cannot be read changes nothing. It is read here and never put into the
+ * later of the page's own policy and the stored one counts. A stored state that
+ * cannot be read changes nothing; one that names no policy for the account
+ * removes the limits (`namesNoPolicy`). It is read here and never put into the
  * page's store, which would write the page's older state back over it.
  */
 export function useCurrentAgentPolicy(): AgentPolicy | undefined {
@@ -43,7 +44,7 @@ export function useCurrentAgentPolicy(): AgentPolicy | undefined {
   const takeRoot = useCallback(
     (root: unknown) => {
       const policy = decodeAgentPolicy(root, accountKey) ?? undefined;
-      if (root == null || (policy === undefined && hasStoredPolicy(root, accountKey))) return;
+      if (policy === undefined && !namesNoPolicy(root, accountKey)) return;
       setStored(last =>
         last?.accountKey === accountKey && isDeepEqual(last.policy, policy)
           ? { ...last, storePolicy: readStorePolicy() }

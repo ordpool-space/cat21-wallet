@@ -1410,6 +1410,20 @@ describe('limits that change while the dialog is open', () => {
     }
   );
 
+  it.each([{ root: 'damaged' }, { root: {} }, { root: { agentPolicy: {} } }])(
+    'a stored state that cannot be read ($root) keeps the button held by the last limits',
+    async ({ root }) => {
+      mocks.policy = { [ACCOUNT_KEY]: { ...LIMITS, maxSpendPerActionSats: 200 } };
+      await openAction();
+      await waitFor(() =>
+        expect(shown('cat21-confirmation-error')?.textContent).toBe(OVER_ACTION_LIMIT)
+      );
+      await storedElsewhere(root);
+      expect(held()).toBe(true);
+      expect(shown('cat21-confirmation-error')?.textContent).toBe(OVER_ACTION_LIMIT);
+    }
+  );
+
   describe('the allowed actions changed while the dialog is open', () => {
     const NOT_ALLOWED = 'Your agent settings do not allow this action. Turn it on in settings.';
     const NO_ACTION = { maxSpendPerActionSats: 100_000, allowedOperations: ['cat21_mint'] };

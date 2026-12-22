@@ -56,6 +56,20 @@ export function hasStoredPolicy(root: unknown, accountId: string): boolean {
   return Object.hasOwn(policies, accountId);
 }
 
+/**
+ * Whether the stored root says that the account has no policy: its agent-policy
+ * slice and the slice's `policies` are there, with no entry for the account. A
+ * root or a slice that is missing or not of its shape says nothing.
+ */
+export function namesNoPolicy(root: unknown, accountId: string): boolean {
+  return (
+    isRecord(root) &&
+    isRecord(root.agentPolicy) &&
+    isRecord(root.agentPolicy.policies) &&
+    !Object.hasOwn(root.agentPolicy.policies, accountId)
+  );
+}
+
 export function decodeAgentPolicy(root: unknown, accountId: string): AgentPolicy | null {
   if (!isRecord(root) || !isRecord(root.agentPolicy)) return null;
   const policies = root.agentPolicy.policies;
