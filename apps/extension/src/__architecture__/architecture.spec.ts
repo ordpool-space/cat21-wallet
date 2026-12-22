@@ -3457,6 +3457,12 @@ describe('no request reaches Leather’s API: coins and history come address by 
   it('the agent reads its coins through the 30 s cache that never serves a failed read', () => {
     const src = liveCode(read(join(EXTENSION_ROOT, 'src/background/background.ts')));
     expect(src).toContain('const utxos = await agentUtxoCache.get({ fingerprint, descriptor });');
+    // wallet_status reports the buckets apart (`coinSats`), never the funding
+    // list, which holds the cat-bearing and unchecked coins as well.
+    expect(src).toContain(
+      'return coinSats(await agentUtxoCache.get({ fingerprint, descriptor }));'
+    );
+    expect(src).toContain('paymentCoinSats: readPaymentCoinSats,');
     expect(src).not.toMatch(
       /readAvailableUtxos[\s\S]{0,200}getUtxosService\(\)\.getDescriptorUtxos\(fingerprint, descriptor\);\s*return/u
     );

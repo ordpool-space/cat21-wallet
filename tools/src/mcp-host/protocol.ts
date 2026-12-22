@@ -211,8 +211,10 @@ export const CAT21_MCP_TOOLS = [
     name: 'wallet_status',
     description:
       'Call this first. Answers connected, unlocked, network, agentMode (active or off), ' +
-      'paymentAddress, ordinalsAddress, spendableSats, limits { perActionSats, ' +
-      'remainingTodaySats } and next: one sentence saying what to do next.',
+      'paymentAddress, ordinalsAddress, spendableSats, protectedSats, uncheckedSats, ' +
+      'uncheckedCauses, limits { perActionSats, remainingTodaySats } and next: one sentence ' +
+      'saying what to do next. Plan with spendableSats only: protectedSats sit on coins with a ' +
+      'cat, uncheckedSats on coins that could not be checked, for the reasons in uncheckedCauses.',
     inputSchema: { type: 'object', properties: {} },
   },
   {

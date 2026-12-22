@@ -1,17 +1,82 @@
-// What `wallet_status` tells an agent about the payment address's sats:
-//
-//   spendableSats    the `available` bucket alone
-//   protectedSats    held back although checked: a cat sits on the coin
-//   uncheckedSats    held back because the cat probe could not check the coin
-//   uncheckedCauses  why, each cause once
-//
-// Every coin counts in one number at most. A coin a pending transaction
-// already spends, or below the dust threshold, counts in none.
+import type { BitcoinTransaction, OwnedUtxo } from '@leather.io/models';
 
-describe('coinSats', () => {
-  it.todo('spendableSats counts neither a cat coin nor an unchecked coin');
-  it.todo('an unchecked coin counts as unchecked, not as protected too');
-  it.todo('names each cause once');
-  it.todo('a held-back coin that is already leaving, or is dust, counts nowhere');
-  it.todo('no coin counts twice: the three numbers add up to the coins themselves');
+import { coinSats } from './coin-sats';
+import { dustSatThreshold, getUtxoTotals } from './utxos.utils';
+
+// What `wallet_status` tells an agent about the payment address's sats. The
+// buckets come from the real `getUtxoTotals`, so a bucket shape it never
+// produces cannot make these pass.
+
+const HTTP_503 = 'cat21-ord answered HTTP 503';
+const NOT_INDEXED = 'cat21-ord has not indexed this coin yet';
+
+function owned(fill: string, value: number): OwnedUtxo {
+  return {
+    txid: fill.repeat(64),
+    vout: 0,
+    value,
+    height: 840_000,
+    address: 'bc1qtest',
+    path: "m/84'/0'/0'/0/0",
+    keyOrigin: 'f/84/0/0/0/0',
+  };
+}
+function idOf({ txid, vout }: { txid: string; vout: number }) {
+  return { txid, vout };
+}
+
+const plain = owned('a', 30_000);
+const cat = owned('c', 546);
+const unread = owned('d', 50_000);
+const unindexed = owned('e', 7_000);
+
+describe(coinSats.name, () => {
+  it('counts neither a cat coin nor an unchecked coin as spendable, and no coin twice', () => {
+    const totals = getUtxoTotals('f', [plain, cat, unread, unindexed], [], {
+      catBearing: [idOf(cat)],
+      unchecked: [
+        { id: idOf(unread), cause: HTTP_503 },
+        { id: idOf(unindexed), cause: NOT_INDEXED },
+      ],
+    });
+    // The bucket the numbers must not double: it holds all three held-back coins.
+    expect(totals.protected).toEqual([cat, unread, unindexed]);
+    expect(coinSats(totals)).toEqual({
+      spendableSats: 30_000,
+      protectedSats: 546,
+      uncheckedSats: 57_000,
+      uncheckedCauses: [HTTP_503, NOT_INDEXED],
+    });
+  });
+
+  it('names each cause once', () => {
+    const totals = getUtxoTotals('f', [unread, unindexed], [], {
+      catBearing: [],
+      unchecked: [unread, unindexed].map(c => ({ id: idOf(c), cause: HTTP_503 })),
+    });
+    expect(coinSats(totals).uncheckedCauses).toEqual([HTTP_503]);
+  });
+
+  it('counts a held-back coin that is dust, or that a pending transaction spends, nowhere', () => {
+    const dust = owned('b', dustSatThreshold - 1);
+    const leaving = owned('9', 20_000);
+    const pendingSpend: BitcoinTransaction = {
+      txid: '8'.repeat(64),
+      vin: [
+        { txid: leaving.txid, n: 0, value: '20000', address: 'bc1qtest', owned: true, path: 'p' },
+      ],
+      vout: [],
+    };
+    const totals = getUtxoTotals('f', [plain, dust], [pendingSpend], {
+      catBearing: [idOf(dust), idOf(leaving)],
+      unchecked: [],
+    });
+    expect(totals.protected).toHaveLength(2);
+    expect(coinSats(totals)).toEqual({
+      spendableSats: 30_000,
+      protectedSats: 0,
+      uncheckedSats: 0,
+      uncheckedCauses: [],
+    });
+  });
 });

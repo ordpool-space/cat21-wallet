@@ -13,11 +13,11 @@
  * limits) and says to unlock it.
  */
 import * as btc from '@scure/btc-signer';
-import type { AgentPolicy, CoreFundingUtxo } from 'ordpool-sdk/core';
+import type { AgentPolicy } from 'ordpool-sdk/core';
 
 import { getBtcSignerLibNetworkConfigByMode } from '@leather.io/bitcoin';
 import { bitcoinNetworkToNetworkMode } from '@leather.io/models';
-import type { Cat21OrdApiClient } from '@leather.io/services';
+import type { Cat21OrdApiClient, CoinSats } from '@leather.io/services';
 
 import {
   fetchCatById,
@@ -43,8 +43,18 @@ interface WalletStatusAnswer {
   paymentAddress: string | null;
   /** Where cats land; null while locked. */
   ordinalsAddress: string | null;
-  /** The spendable sats of the payment address (no cat, no asset); null while locked. */
+  /**
+   * The payment address's coins that cat21-ord names no cat on (it is asked on
+   * mainnet only); null while locked or unread. A rune, an inscription or a rare sat is not looked for
+   * here: the funding scan names those before an action spends a coin.
+   */
   spendableSats: number | null;
+  /** Its sats held back because a cat sits on the coin; null like `spendableSats`. */
+  protectedSats: number | null;
+  /** Its sats held back because the coin could not be checked; null like `spendableSats`. */
+  uncheckedSats: number | null;
+  /** Why coins could not be checked, each cause once; null like `spendableSats`. */
+  uncheckedCauses: string[] | null;
   /** The per-action limit and what is left of today's (UTC); null without a policy. */
   limits: { perActionSats: number; remainingTodaySats: number } | null;
   /** What to do next, in one sentence. */
@@ -97,8 +107,8 @@ interface MakeProbeWiresArgs {
   readAccount(expected: ExpectedAccount): Promise<AccountPublic>;
   /** `SpendLedger.spentToday`. */
   spentToday(accountId: string): Promise<number>;
-  /** The `available` bucket of the native-segwit descriptor. */
-  availableUtxos(fingerprint: string, nativeSegwitDescriptor: string): Promise<CoreFundingUtxo[]>;
+  /** The native-segwit descriptor's sats by coin bucket (`coinSats`). */
+  paymentCoinSats(fingerprint: string, nativeSegwitDescriptor: string): Promise<CoinSats>;
   cat21OrdClient: Pick<Cat21OrdApiClient, 'fetchAddressCat21s' | 'fetchCat21' | 'fetchStatus'>;
   /** The wallet's fee rates (`fetchBitcoinFeeRates`, fresh). */
   feeRates(): Promise<{
@@ -330,6 +340,9 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
         paymentAddress: null,
         ordinalsAddress: null,
         spendableSats: null,
+        protectedSats: null,
+        uncheckedSats: null,
+        uncheckedCauses: null,
         // Unknown while the ledger cannot be read: null, not a guess.
         limits:
           policy && spent !== null
@@ -344,14 +357,14 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
       const account = await readAccountOnce(stored.expected);
       const [fingerprint] = stored.expected.accountId.split(':');
       // A coin read that fails leaves the balance unknown; the status stands.
-      const utxos = await orNull(() =>
-        args.availableUtxos(fingerprint, account.nativeSegwitDescriptor)
+      const sats = await orNull(() =>
+        args.paymentCoinSats(fingerprint, account.nativeSegwitDescriptor)
       );
       return {
         ...status,
         paymentAddress: account.paymentAddress,
         ordinalsAddress: account.ordinalsAddress,
-        spendableSats: utxos ? utxos.reduce((sum, u) => sum + u.value, 0) : null,
+        ...sats,
       };
     },
 

@@ -97,8 +97,15 @@ since no network is known without the extension.
 answers each call when it comes:
 
 - `wallet_status`: `{ connected, unlocked, network, agentMode, paymentAddress,
-  ordinalsAddress, spendableSats, limits: { perActionSats, remainingTodaySats },
-  next }`, where `next` says in one sentence what to do next. While the
+ordinalsAddress, spendableSats, protectedSats, uncheckedSats,
+uncheckedCauses, limits: { perActionSats, remainingTodaySats }, next }`,
+  where `next` says in one sentence what to do next. The sats are the payment
+  address's, and no coin counts twice: `spendableSats` are free of cats,
+  `protectedSats` are held back because a cat sits on the coin, `uncheckedSats`
+  because the coin could not be checked, for the reasons in `uncheckedCauses`
+  (they may turn spendable once it can be). Coins are checked for cats on
+  mainnet only. All four are null while the wallet
+  is locked or its coins cannot be read. While the
   extension is not connected the host answers `{ connected: false, next }`.
 - `list_cats`: `[{ catId, catNumber, outpoint: { txid, vout }, valueSats }]`,
   the account's cats; `{ error }` names the fix (a locked wallet: unlock it).
@@ -106,9 +113,9 @@ answers each call when it comes:
 - `fee_rates`: `{ fastSatPerVb, normalSatPerVb, slowSatPerVb }` from the
   wallet's fee source.
 - `orderbook_asks({ page? })`: `{ items: [{ catId, catNumber, priceSats,
-  sellerPaymentAddress }], nextPage }`, the orderbook's open asks, 25 per page.
+sellerPaymentAddress }], nextPage }`, the orderbook's open asks, 25 per page.
 - `orderbook_bids({ page? })`: `{ items: [{ bidId, catId, bidSats,
-  buyerOrdinalsAddress }], nextPage }`, the open bids on the account's own
+buyerOrdinalsAddress }], nextPage }`, the open bids on the account's own
   cats, 10 cats per page. The cat list is read again for each page: after a
   transfer or an accept, start again at page 1.
 - `cat21_ord_status`: forwarded `GET /status` from cat21-ord, the extension's
@@ -179,8 +186,8 @@ The text of each mutating call's answer is the JSON of the whole result, one of:
   (the previewed funding coin is gone or no longer covers, with the fresh
   recommendation), `assetSpendNotPermitted` (the funding coin carries assets
   and the policy refuses, with the coin's named assets), `catUtxoRefused:
-  { outpoint, reason, message, assets, runeNames, runeBalances, catIds, inscriptionIds,
-  unknownCause }` (the same
+{ outpoint, reason, message, assets, runeNames, runeBalances, catIds, inscriptionIds,
+unknownCause }` (the same
   facts the dialog shows), `consentFacts: { code, userMessage, requests }` on
   every refusal a person's confirmation lifts (a cat coin's transfer or accept,
   a mint's landing: the requests the dialog shows, statements word for word,

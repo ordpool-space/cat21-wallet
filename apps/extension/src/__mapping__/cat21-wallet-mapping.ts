@@ -170,7 +170,7 @@ export const CAT21_WALLET_MAPPING: readonly MappingArea[] = [
       {
         id: 'NMH-15',
         value:
-          '{ connected, unlocked, network, agentMode, paymentAddress, ordinalsAddress, spendableSats, limits, next }',
+          '{ connected, unlocked, network, agentMode, paymentAddress, ordinalsAddress, spendableSats, protectedSats, uncheckedSats, uncheckedCauses, limits, next }',
         status: 'match',
         ref: '-',
       },

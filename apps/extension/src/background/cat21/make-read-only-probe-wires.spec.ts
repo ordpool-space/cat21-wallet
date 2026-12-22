@@ -94,11 +94,13 @@ async function wires(
     agentPolicy: { policies: policy ? { [ACCOUNT_ID]: policy } : {}, spentToday: {} },
   };
   const readAccount = vi.fn((_expected: ExpectedAccount) => Promise.resolve(ACCOUNT));
-  const availableUtxos = vi.fn(() =>
-    Promise.resolve([
-      { txid: 'aa'.repeat(32), vout: 0, value: 30_000 },
-      { txid: 'bb'.repeat(32), vout: 1, value: 12_000 },
-    ])
+  const paymentCoinSats = vi.fn(() =>
+    Promise.resolve({
+      spendableSats: 42_000,
+      protectedSats: 546,
+      uncheckedSats: 7_000,
+      uncheckedCauses: ['cat21-ord answered HTTP 503'],
+    })
   );
   const cat21OrdClient = {
     fetchAddressCat21s: vi.fn<Cat21OrdApiClient['fetchAddressCat21s']>(() =>
@@ -161,18 +163,18 @@ async function wires(
     readRoot: () => Promise.resolve(root),
     readAccount,
     spentToday: opts.spentToday ?? (() => Promise.resolve(120_000)),
-    availableUtxos,
+    paymentCoinSats,
     cat21OrdClient,
     feeRates: () =>
       Promise.resolve({ high: { rate: 12.5 }, standard: { rate: 6 }, low: { rate: 1.2 } }),
     orderbook,
   });
-  return { probes, readAccount, availableUtxos, cat21OrdClient, orderbook };
+  return { probes, readAccount, paymentCoinSats, cat21OrdClient, orderbook };
 }
 
 describe('wallet_status: what the agent needs before it acts', () => {
   it('unlocked with agent mode on: network, addresses, spendable sats, limits and what to do next', async () => {
-    const { probes, readAccount, availableUtxos } = await wires();
+    const { probes, readAccount, paymentCoinSats } = await wires();
     expect(await probes.readWalletStatus()).toEqual({
       connected: true,
       unlocked: true,
@@ -181,11 +183,14 @@ describe('wallet_status: what the agent needs before it acts', () => {
       paymentAddress: 'bc1q-payment',
       ordinalsAddress: 'bc1p-ordinals',
       spendableSats: 42_000,
+      protectedSats: 546,
+      uncheckedSats: 7_000,
+      uncheckedCauses: ['cat21-ord answered HTTP 503'],
       limits: { perActionSats: 100_000, remainingTodaySats: 380_000 },
       next: expect.stringMatching(/^Ready/u),
     });
     expect(readAccount).toHaveBeenCalledWith({ accountId: ACCOUNT_ID, network: 'mainnet' });
-    expect(availableUtxos).toHaveBeenCalledWith(FINGERPRINT, 'wpkh(xpub-of-the-account)');
+    expect(paymentCoinSats).toHaveBeenCalledWith(FINGERPRINT, 'wpkh(xpub-of-the-account)');
   });
 
   it('locked: no keys read, no addresses, and the answer says to unlock', async () => {
@@ -196,6 +201,9 @@ describe('wallet_status: what the agent needs before it acts', () => {
       paymentAddress: null,
       ordinalsAddress: null,
       spendableSats: null,
+      protectedSats: null,
+      uncheckedSats: null,
+      uncheckedCauses: null,
       limits: { perActionSats: 100_000, remainingTodaySats: 380_000 },
     });
     expect(status.next).toMatch(/locked/u);
@@ -226,7 +234,13 @@ describe('every call reads the stored state again: nothing is captured', () => {
       readRoot: () => Promise.resolve(root),
       readAccount,
       spentToday: () => Promise.resolve(0),
-      availableUtxos: () => Promise.resolve([]),
+      paymentCoinSats: () =>
+        Promise.resolve({
+          spendableSats: 0,
+          protectedSats: 0,
+          uncheckedSats: 0,
+          uncheckedCauses: [],
+        }),
       cat21OrdClient: {
         fetchAddressCat21s: () => Promise.resolve({ cats: [] }),
         fetchCat21: () => Promise.reject(new Error('not called')),
@@ -259,7 +273,7 @@ describe('every call reads the stored state again: nothing is captured', () => {
       readRoot: () => Promise.resolve(root),
       readAccount: () => Promise.reject(new Error('not called')),
       spentToday: () => Promise.resolve(0),
-      availableUtxos: () => Promise.reject(new Error('not called')),
+      paymentCoinSats: () => Promise.reject(new Error('not called')),
       cat21OrdClient: {
         fetchAddressCat21s: () => Promise.reject(new Error('not called')),
         fetchCat21: () => Promise.reject(new Error('not called')),
@@ -288,11 +302,16 @@ describe('wallet_status still answers when a read it can do without fails', () =
     expect(status.paymentAddress).toBe('bc1q-payment');
   });
 
-  it('a coin read that fails: spendableSats null, the rest answered', async () => {
-    const { probes, availableUtxos } = await wires();
-    availableUtxos.mockRejectedValueOnce(new Error('HTTP 503'));
+  it('a coin read that fails: every coin number null, not zero, the rest answered', async () => {
+    const { probes, paymentCoinSats } = await wires();
+    paymentCoinSats.mockRejectedValueOnce(new Error('HTTP 503'));
     const status = await probes.readWalletStatus();
-    expect(status.spendableSats).toBeNull();
+    expect(status).toMatchObject({
+      spendableSats: null,
+      protectedSats: null,
+      uncheckedSats: null,
+      uncheckedCauses: null,
+    });
     expect(status.limits).toEqual({ perActionSats: 100_000, remainingTodaySats: 380_000 });
   });
 

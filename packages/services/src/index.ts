@@ -51,4 +51,6 @@ export * from './token-analytics/token-analytics.service';
 export * from './transactions/bitcoin-transactions.service';
 export * from './transactions/stacks-transactions.service';
 export * from './types';
+// HACK -- Cat21: the sats `wallet_status` reports to an agent.
+export * from './utxos/coin-sats';
 export * from './utxos/utxos.service';

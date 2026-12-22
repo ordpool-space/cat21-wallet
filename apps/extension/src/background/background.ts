@@ -11,6 +11,7 @@ import type { AgentPolicy } from 'ordpool-sdk/core';
 import { bitcoinClient } from '@leather.io/query';
 import type { RpcRequests } from '@leather.io/rpc';
 import {
+  coinSats,
   getCat21OrdApiClient,
   getOrdpoolFeeRatesClient,
   getUtxosService,
@@ -220,6 +221,11 @@ async function readAvailableUtxos(fingerprint: string, descriptor: string) {
   const utxos = await agentUtxoCache.get({ fingerprint, descriptor });
   return catFundingCoins(utxos);
 }
+// HACK -- Cat21: the same read as `wallet_status` reports it, where a coin with
+// a cat or one the probe could not check is not spendable.
+async function readPaymentCoinSats(fingerprint: string, descriptor: string) {
+  return coinSats(await agentUtxoCache.get({ fingerprint, descriptor }));
+}
 
 // HACK -- Cat21: a sender in the shape the own-page check reads.
 function isSenderLike(value: unknown): value is { id?: string; url?: string } {
@@ -304,7 +310,7 @@ setTimeout(() => {
       readRoot: readPersistedRoot,
       readAccount: expected => readPublicAccount(keyAccess, expected),
       spentToday: accountId => spendLedger.spentToday(accountId),
-      availableUtxos: readAvailableUtxos,
+      paymentCoinSats: readPaymentCoinSats,
       cat21OrdClient: getCat21OrdApiClient(),
       feeRates: () => getOrdpoolFeeRatesClient().fetchBitcoinFeeRates({ skipCache: true }),
       orderbook: orderbookReads(),
