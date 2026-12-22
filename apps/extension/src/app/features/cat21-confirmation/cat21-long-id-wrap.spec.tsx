@@ -98,6 +98,7 @@ describe('a long id in the SDK’s sentences wraps', () => {
         model={{ kind: 'unavailable', reason: LONG }}
         context={ONE_ADDRESS}
         heldBack={[]}
+        oneCoinPays={false}
         onChooseCoin={() => undefined}
       />
     );

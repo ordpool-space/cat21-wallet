@@ -40,6 +40,7 @@ export function renderFundingDialog(
             model={model}
             context={context}
             heldBack={[]}
+            oneCoinPays={false}
             onChooseCoin={() => undefined}
           />
           {picker ? (

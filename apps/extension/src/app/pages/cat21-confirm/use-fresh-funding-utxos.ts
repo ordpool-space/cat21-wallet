@@ -27,6 +27,8 @@ interface FreshFundingUtxos {
   otherAddressCoins: OwnedUtxo[];
   /** The sats kept back at the payment address, by cause. */
   heldBack: HeldBackSats;
+  /** The free coins at the payment address, as `<txid>:<vout>`. */
+  freeCoins: string[];
   /** The coins behind `heldBack.protectedSats`, as `<txid>:<vout>`. */
   catCoins: string[];
 }
@@ -58,9 +60,9 @@ export function useFreshFundingUtxos(paymentAddress: string): FreshFundingUtxos 
   const rejected = typeof read === 'object' && read.failedAfter === readAt;
   const readFailed = rejected || (read !== 'reading' && isError);
   const funding = catFunding(utxos, paymentAddress);
-  const notCatCoins = new Set(
-    [...utxos.available, ...utxos.unchecked.map(({ utxo }) => utxo)].map(outpointOf)
-  );
+  const coins = funding.coins.map(outpointOf);
+  const available = new Set(utxos.available.map(outpointOf));
+  const unchecked = new Set(utxos.unchecked.map(({ utxo }) => outpointOf(utxo)));
   const { protectedSats, uncheckedSats } = coinSats(utxos, paymentAddress);
   return {
     loading,
@@ -68,6 +70,7 @@ export function useFreshFundingUtxos(paymentAddress: string): FreshFundingUtxos 
     setKey: fundingSetKey(funding.coins),
     otherAddressCoins: loading || readFailed ? [] : funding.otherAddressCoins,
     heldBack: { protectedSats, uncheckedSats },
-    catCoins: funding.coins.map(outpointOf).filter(outpoint => !notCatCoins.has(outpoint)),
+    freeCoins: coins.filter(coin => available.has(coin)),
+    catCoins: coins.filter(coin => !available.has(coin) && !unchecked.has(coin)),
   };
 }

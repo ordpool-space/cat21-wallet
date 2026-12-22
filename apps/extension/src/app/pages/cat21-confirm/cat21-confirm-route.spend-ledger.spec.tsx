@@ -1900,6 +1900,87 @@ describe('what the notice says when nothing covers', () => {
     ]);
   });
 
+  describe('several coins, each too small alone', () => {
+    const ONE_COIN =
+      'One coin has to pay for the whole action, so your deposit has to cover it on its own.';
+    const ELSEWHERE = 'bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g';
+    /** At this rate a mint's or a transfer's fee is above one of the coins below. */
+    const DEAR = { feeRate: 50 };
+    // A bid is priced once a coin covers the price and the cat's coin, without the fee.
+    const PRICED = 21_000 + CAT_SATS + 100;
+    const SMALL_COINS = [
+      { ...FUNDED_ACTIONS[0], fee: DEAR, small: 5_000, tiny: 1_000, enough: 90_000 },
+      { ...FUNDED_ACTIONS[1], fee: DEAR, small: 5_000, tiny: 1_000, enough: 90_000 },
+      { ...FUNDED_ACTIONS[2], fee: {}, small: PRICED, tiny: 1, enough: 90_000 },
+    ];
+
+    function oneCoin() {
+      return shown('cat21-funding-notice-one-coin')?.textContent ?? null;
+    }
+
+    it.each(SMALL_COINS)(
+      'a $action they cover together says that one coin pays',
+      async ({ route, intent, fee, small }) => {
+        mocks.intent = { ...intent, ...fee };
+        mocks.coins = [heldCoin('a1', small), heldCoin('a2', small)];
+        await openAction(0, route);
+        await waitFor(() => expect(reason()).toBe(NO_FUNDS));
+        expect(oneCoin()).toBe(ONE_COIN);
+        expect(approve().hasAttribute('disabled')).toBe(true);
+      }
+    );
+
+    it.each(SMALL_COINS)(
+      'a $action they do not cover together either says nothing of it',
+      async ({ route, intent, fee, small, tiny }) => {
+        mocks.intent = { ...intent, ...fee };
+        mocks.coins = [heldCoin('a1', small), heldCoin('a2', tiny)];
+        await openAction(0, route);
+        await waitFor(() => expect(reason()).toBe(NO_FUNDS));
+        expect(oneCoin()).toBeNull();
+      }
+    );
+
+    it.each(SMALL_COINS)(
+      'a $action one of them covers alone is free to approve, without it',
+      async ({ route, intent, fee, small, enough }) => {
+        mocks.intent = { ...intent, ...fee };
+        mocks.coins = [heldCoin('a1', small), heldCoin('a2', enough)];
+        await openAction(0, route);
+        await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+        expect(oneCoin()).toBeNull();
+      }
+    );
+
+    it.each([
+      { coins: 'a kept-back cat coin', set: () => (mocks.catCoins = [heldCoin('c1', 5_000)]) },
+      { coins: 'a coin not checked', set: () => (mocks.uncheckedCoins = [heldCoin('d1', 5_000)]) },
+      {
+        coins: 'a coin at another address',
+        set: () => (mocks.coins = [...mocks.coins, heldCoin('a2', 5_000, ELSEWHERE)]),
+      },
+    ])('$coins does not count towards what the free coins cover', async ({ set }) => {
+      mocks.intent = { ...FUNDED_ACTIONS[0].intent, ...DEAR };
+      mocks.coins = [heldCoin('a1', 5_000)];
+      set();
+      await openAction();
+      await waitFor(() => expect(reason()).toBe(NO_FUNDS));
+      expect(oneCoin()).toBeNull();
+    });
+
+    it('stands before what is kept back', async () => {
+      mocks.intent = { ...FUNDED_ACTIONS[0].intent, ...DEAR };
+      mocks.coins = [heldCoin('a1', 5_000), heldCoin('a2', 5_000)];
+      mocks.catCoins = [heldCoin('c1', 546)];
+      await openAction();
+      await waitFor(() => expect(heldBack()).toHaveLength(1));
+      const line = shown('cat21-funding-notice-one-coin');
+      const kept = shown('cat21-funding-notice-held-back');
+      if (!line || !kept) throw new Error('a line is missing');
+      expect(isBefore(line, kept)).toBe(true);
+    });
+  });
+
   describe('what else sits on a kept-back cat coin', () => {
     const CATS_ALONE = `546${NBSP}sat at the payment address are kept back because they carry cats.`;
     const CATS_AND_MORE = `546${NBSP}sat at the payment address are kept back because they carry cats and other assets.`;

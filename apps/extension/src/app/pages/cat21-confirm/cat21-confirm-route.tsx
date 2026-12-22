@@ -65,6 +65,7 @@ import {
   heldBackLines,
   isApproveBlocked,
   noticeBesideLimit,
+  oneCoinHasToCover,
   outpointOf,
   walletCoinLink,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
@@ -913,6 +914,7 @@ function Cat21ConfirmRoute() {
             model={shownNotice}
             context={fundingViewContext}
             heldBack={heldBackLines(fundingUtxos.heldBack, otherAssetsOnCatCoins)}
+            oneCoinPays={oneCoinHasToCover(fundingState, fundingUtxos.freeCoins)}
             onChooseCoin={() => setPickerOpen(true)}
           />
         )}

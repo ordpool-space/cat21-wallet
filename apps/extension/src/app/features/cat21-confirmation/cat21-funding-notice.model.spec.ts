@@ -23,6 +23,7 @@ import {
   fundingPreviewCoin,
   isApproveBlocked,
   noticeBesideLimit,
+  oneCoinHasToCover,
   truncateMiddle,
   txidOfInscriptionId,
   walletCoinLink,
@@ -1275,4 +1276,45 @@ describe('a preview the SDK words', () => {
   // SDK gap: the SDK has no sentence for a payment address that cannot cover
   // the action, so the insufficient notice keeps the wallet's own.
   it.todo('the insufficient-funds sentence is the SDK’s');
+});
+
+describe(oneCoinHasToCover.name, () => {
+  function small(txidByte: string, value: number): FundingCandidate {
+    return { txid: txidByte.repeat(32), vout: 0, value, bucket: 'unscanned' };
+  }
+  const COINS = [small('a1', 600), small('a2', 500)];
+  const FREE = COINS.map(coin => `${coin.txid}:0`);
+
+  function nothingCovers(requirementSats: number | undefined) {
+    return {
+      status: 'insufficient',
+      assets: null,
+      fundingUtxo: null,
+      cause: null,
+      picker: { ...NO_PICKER, candidates: COINS },
+      costs: NO_COSTS,
+      requirementSats,
+    } satisfies FundingPreviewState;
+  }
+
+  it.each([
+    { together: 'exactly what the action takes', needed: 1_100, says: true },
+    { together: 'one sat less', needed: 1_101, says: false },
+    // The SDK reports 0 when it could not work the amount out.
+    { together: 'an amount nobody knows', needed: 0, says: false },
+    { together: 'an amount not told', needed: undefined, says: false },
+  ])('$together: $says', ({ needed, says }) => {
+    expect(oneCoinHasToCover(nothingCovers(needed), FREE)).toBe(says);
+  });
+
+  it('counts the free coins alone', () => {
+    expect(oneCoinHasToCover(nothingCovers(1_100), FREE.slice(0, 1))).toBe(false);
+  });
+
+  it('says nothing in any other state', () => {
+    expect(oneCoinHasToCover({ ...nothingCovers(1_100), status: 'expert-required' }, FREE)).toBe(
+      false
+    );
+    expect(oneCoinHasToCover({ status: 'loading' }, FREE)).toBe(false);
+  });
 });

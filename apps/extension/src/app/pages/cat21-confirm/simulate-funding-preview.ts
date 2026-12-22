@@ -103,6 +103,7 @@ function toPreviewState(sim: {
   candidateFees: CandidateFeeRow[];
   droppedSelection: DroppedSelection | null;
   costs: FundingCosts;
+  requirementSats: number;
 }): FundingPreviewState {
   const { status, pick, recommendation, costs } = sim;
   const picker = {
@@ -121,6 +122,7 @@ function toPreviewState(sim: {
       cause: expertRequiredCause(recommendation),
       picker,
       costs,
+      requirementSats: sim.requirementSats,
       assetConsentRequest: sim.assetConsentRequest ?? null,
       consentKey: sim.consentKey,
       mintLanding: sim.mintLanding,
@@ -133,6 +135,7 @@ function toPreviewState(sim: {
     cause: null,
     picker,
     costs,
+    requirementSats: sim.requirementSats,
     assetConsentRequest: sim.assetConsentRequest ?? null,
     consentKey: sim.consentKey,
     mintLanding: sim.mintLanding,
@@ -257,6 +260,7 @@ async function simulateFundingPreviewOrThrow(
       recommendation: sim.recommendation,
       candidateFees: sim.candidateFees,
       droppedSelection: sim.droppedSelection,
+      requirementSats: sim.fundingRequirementSats,
       costs: {
         vsize: sim.vsize,
         feeSats: sim.feeSats,
@@ -307,6 +311,7 @@ async function simulateFundingPreviewOrThrow(
       recommendation: sim.recommendation,
       candidateFees: sim.candidateFees,
       droppedSelection: sim.droppedSelection,
+      requirementSats: sim.fundingRequirementSats,
       costs: {
         vsize: sim.vsize,
         feeSats: sim.feeSats,
@@ -399,6 +404,7 @@ function mintPreviewState(
     recommendation: sim.recommendation,
     candidateFees: sim.candidateFees,
     droppedSelection: sim.droppedSelection,
+    requirementSats: sim.fundingRequirementSats,
     costs: {
       vsize: sim.vsize,
       feeSats: sim.feeSats,

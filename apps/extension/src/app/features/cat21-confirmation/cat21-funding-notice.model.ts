@@ -75,6 +75,12 @@ export type FundingPreviewState =
       consentKey?: string;
       /** A mint's: what the new cat lands on (`MintLanding`). */
       mintLanding?: MintLanding;
+      /**
+       * What one coin has to hold to pay the action, from the SDK
+       * (`fundingRequirementSats`). Absent or 0: not known, and nothing is said
+       * about it.
+       */
+      requirementSats?: number;
     };
 
 /**
@@ -272,6 +278,31 @@ export const COINS_NOT_READ =
 /** The same while the dialog reads them again by itself. */
 const COINS_READ_AGAIN =
   'Your coins could not be read. Check your connection. This window tries again by itself.';
+
+/** One coin pays an action, so a deposit that only fills the gap does not help. */
+export const ONE_COIN_PAYS =
+  'One coin has to pay for the whole action, so your deposit has to cover it on its own.';
+
+/**
+ * Whether to say `ONE_COIN_PAYS`: no coin covers the action, and the free coins
+ * at the payment address (`freeCoins`, as `<txid>:<vout>`) together hold what
+ * one coin would have to. The SDK works that amount out only when a coin covers
+ * the action without its fee (a bid: the price and the cat's coin); without it
+ * nothing is said.
+ */
+export function oneCoinHasToCover(
+  state: FundingPreviewState,
+  freeCoins: readonly string[]
+): boolean {
+  if (state.status !== 'insufficient') return false;
+  const needed = state.requirementSats ?? 0;
+  if (needed <= 0) return false;
+  const free = new Set(freeCoins);
+  const together = state.picker.candidates
+    .filter(coin => free.has(outpointOf(coin)))
+    .reduce((sum, coin) => sum + coin.value, 0);
+  return together >= needed;
+}
 
 /** The sats at the payment address that no payment takes by itself. */
 export type HeldBackSats = Pick<CoinSats, 'protectedSats' | 'uncheckedSats'>;

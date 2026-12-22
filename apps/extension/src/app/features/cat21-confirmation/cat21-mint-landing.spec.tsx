@@ -344,6 +344,7 @@ function MintDialog({
               model={model}
               context={PICKER_CONTEXT}
               heldBack={[]}
+              oneCoinPays={false}
               onChooseCoin={() => undefined}
             />
           )}

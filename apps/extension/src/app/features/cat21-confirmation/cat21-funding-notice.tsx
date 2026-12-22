@@ -6,6 +6,7 @@ import { Cat21CoinContentLine } from './cat21-coin-content-line';
 import {
   type FundingNoticeModel,
   type FundingViewContext,
+  ONE_COIN_PAYS,
   assetNoticeChrome,
   fundingNoticeText,
 } from './cat21-funding-notice.model';
@@ -17,6 +18,8 @@ interface Cat21FundingNoticeProps {
   context: FundingViewContext;
   /** What is kept back at the payment address (`heldBackLines`), told under missing funds. */
   heldBack: string[];
+  /** Whether the free coins would cover only together (`oneCoinHasToCover`). */
+  oneCoinPays: boolean;
   /** Opens the coin list, from the box's action. */
   onChooseCoin(): void;
 }
@@ -54,6 +57,7 @@ export function Cat21FundingNotice({
   model,
   context,
   heldBack,
+  oneCoinPays,
   onChooseCoin,
 }: Cat21FundingNoticeProps) {
   // `pick-required` has no box: the opened coin list carries its words.
@@ -92,6 +96,15 @@ export function Cat21FundingNotice({
         >
           {model.reason}
         </styled.p>
+        {model.kind === 'insufficient' && oneCoinPays ? (
+          <styled.p
+            textStyle="body.02"
+            color="ink.text-subdued"
+            data-testid="cat21-funding-notice-one-coin"
+          >
+            {ONE_COIN_PAYS}
+          </styled.p>
+        ) : null}
         {model.kind === 'insufficient'
           ? heldBack.map(line => (
               <styled.p
