@@ -607,8 +607,9 @@ function Cat21ConfirmRoute() {
       setError(refusal.error);
       setConsentRefusal(refusal.consentRefusal);
       if (refusal.consentRefusal) readConsentRequestsAgain();
-      // The shown coin is gone or carries more: a new plan, for a new click.
-      if (reason === 'funding-selection-changed') {
+      // The coins may not be what the plan was made for: a new plan, for a new
+      // click. After an unknown outcome none is made.
+      if (!outcomeHoldsApprove(reason)) {
         void queryClient.resetQueries({ queryKey: ['cat21-funding-preview'] });
       }
       setErrorTitle(refusedAllowlistAddress(detail));

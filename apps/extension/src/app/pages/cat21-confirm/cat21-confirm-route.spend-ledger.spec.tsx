@@ -1267,6 +1267,16 @@ describe('the cat’s coin is read again only while its content is unknown', () 
       expect(mocks.asked).not.toContainEqual(expect.objectContaining({ kind: 'book-manual' }));
     });
 
+    it('a click that finds no coin any more shows that the funds are missing', async () => {
+      await openAction();
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+      mocks.coins = [];
+      fireEvent.click(approve());
+      await waitFor(() => expect(shown('cat21-funding-notice-insufficient')).not.toBeNull());
+      expect(approve().hasAttribute('disabled')).toBe(true);
+      expect(mocks.asked).not.toContainEqual(expect.objectContaining({ kind: 'book-manual' }));
+    });
+
     it('a network that comes back reads no plan again', async () => {
       await openTicked();
       await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
@@ -1964,9 +1974,10 @@ describe('the reason that holds the button now is the one shown', () => {
 
   it('after a transaction that may be out, tells only that and reads no coins', async () => {
     const client = await open();
+    await waitFor(() => expect(held()).toBe(false));
+    const reads = mocks.readCoins.mock.calls.length;
     await clickEndsWith('mint', { reason: 'result-unknown', detail: 'broadcast HTTP 502' });
     expect(error()).toBe(MAYBE_SENT);
-    const reads = mocks.readCoins.mock.calls.length;
     mocks.coins = [];
     await previewAgain(client);
     await act(() => vi.advanceTimersByTimeAsync(90_000));

@@ -1990,9 +1990,10 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // funded wallet never caches a wrong `insufficient` from the loading set,
     // and until the cat-metadata query settles (4th arg), because transfer and
     // buy resolve their cat inside the preview. The 5th arg is the coin the
-    // person picked, so the notice describes the coin that will be spent.
+    // person picked, so the notice describes the coin that will be spent. The
+    // last arg is what the person confirmed: a ticked request reads no plan again.
     expect(src).toMatch(
-      /useCat21FundingPreview\(\s*intent,\s*deps,\s*fundingQueryLoading,\s*catQueryLoading,\s*pickedCoin,\s*fundingUtxos\.setKey,\s*fundingUtxos\.readFailed,\s*catRefusedForGood && coinReads === 'repeat' \? 'once' : coinReads\s*\)/
+      /useCat21FundingPreview\(\s*intent,\s*deps,\s*fundingQueryLoading,\s*catQueryLoading,\s*pickedCoin,\s*fundingUtxos\.setKey,\s*fundingUtxos\.readFailed,\s*catRefusedForGood && coinReads === 'repeat' \? 'once' : coinReads,\s*assetConsents\s*\)/
     );
     expect(src).toMatch(/describeFundingNotice\(fundingState\)/);
     // The coin picker comes from the same preview state, never a second source.
@@ -2040,9 +2041,9 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(src).toContain('const tipHeld = tipHoldsApprove(intent, costLineModel);');
     // A policy refusal holds Approve too (HARD RULE #12), so does an answer
     // that leaves open whether the transaction went out, and so does a cat
-    // UTXO still being read or refused.
+    // UTXO still being read or refused, and a plan that is being read again.
     expect(src).toMatch(
-      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\|\s*tipHeld \|\|\s*limit != null \|\|\s*needsSpentToday \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*consentRequestOpen;/
+      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\|\s*!planIsRead \|\|\s*tipHeld \|\|\s*limit != null \|\|\s*needsSpentToday \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*consentRequestOpen;/
     );
     expect(src).toMatch(
       /const consentRequestOpen =\s*consentHoldsApprove\(catUnit, consentOutlook, assetConsents\) \|\| landingRequestOpen;/
@@ -2068,7 +2069,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     );
     expect(src).toContain('const fundingQueryLoading = fundingUtxos.loading;');
     expect(src).toMatch(
-      /pickedCoin,\s*fundingUtxos\.setKey,\s*fundingUtxos\.readFailed,\s*catRefusedForGood && coinReads === 'repeat' \? 'once' : coinReads\s*\)/
+      /pickedCoin,\s*fundingUtxos\.setKey,\s*fundingUtxos\.readFailed,\s*catRefusedForGood && coinReads === 'repeat' \? 'once' : coinReads,\s*assetConsents\s*\)/
     );
     const fresh = read(
       join(EXTENSION_ROOT, 'src/app/pages/cat21-confirm/use-fresh-funding-utxos.ts')
