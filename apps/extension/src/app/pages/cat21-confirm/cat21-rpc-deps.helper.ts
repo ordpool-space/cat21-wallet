@@ -86,10 +86,7 @@ interface FundingCoinTotals {
  * (`outbound`) or that is below the dust threshold stays out, as it does from
  * `available`.
  */
-export function catFundingCoins(
-  totals: FundingCoinTotals,
-  paymentAddress: string
-): CoreFundingUtxo[] {
+function catFundingCoins(totals: FundingCoinTotals, paymentAddress: string): CoreFundingUtxo[] {
   const held = new Set([...totals.outbound, ...totals.dust].map(u => `${u.txid}:${u.vout}`));
   const extra = totals.protected.filter(u => !held.has(`${u.txid}:${u.vout}`));
   return [...totals.available, ...extra]

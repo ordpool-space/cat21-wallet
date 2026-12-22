@@ -5,9 +5,11 @@ import {
 } from 'ordpool-sdk/core';
 import { describe, expect, it, vi } from 'vitest';
 
+import { type UtxoTotals, emptyUtxos } from '@leather.io/services';
+
 import {
   broadcastViaBitcoinApi,
-  catFundingCoins,
+  catFunding,
   stripCat21Prefix,
   toBidNetwork,
   toNetworkLabel,
@@ -128,7 +130,15 @@ describe('broadcastViaBitcoinApi', () => {
 const PAYMENT = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
 const RECEIVE_1 = 'bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g';
 
-describe('catFundingCoins', () => {
+describe('catFunding: the coins a cat action is paid with', () => {
+  /** The coins of a set with these buckets; the others stay empty. */
+  function catFundingCoins(
+    buckets: Pick<UtxoTotals, 'available' | 'protected' | 'outbound' | 'dust'>,
+    paymentAddress: string
+  ) {
+    return catFunding({ ...emptyUtxos, ...buckets }, paymentAddress).coins;
+  }
+
   function owned(txidChar: string, value: number) {
     return { txid: txidChar.repeat(64), vout: 0, value, address: PAYMENT, path: '', keyOrigin: '' };
   }

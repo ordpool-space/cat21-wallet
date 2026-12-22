@@ -26,6 +26,8 @@ import {
 } from 'ordpool-sdk/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { emptyUtxos } from '@leather.io/services';
+
 import {
   consentHoldsApprove,
   describeCatUnit,
@@ -36,7 +38,7 @@ import {
   type FundingPreviewState,
   fundingPreviewCoin,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
-import { catFundingCoins } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
+import { catFunding } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
 import { catUnitOutpoint } from '@app/pages/cat21-confirm/cat-unit-outpoint';
 import {
   consentOutlookOf,
@@ -1617,7 +1619,7 @@ describe('Cat21RpcService.transfer', () => {
     });
 
     // Seam (wallet + SDK, load-bearing): the wallet's funding list
-    // (`catFundingCoins`: `available` + `protected`) can hold the very cat the
+    // (`catFunding`: `available` + `protected`) can hold the very cat the
     // transfer moves. The SDK's `withoutActionInputs` takes it out of the
     // candidates, so it is never funding, not even pinned after a notice.
     it('MANUAL: the cat the transfer moves is never its funding coin, even pinned after a notice', async () => {
@@ -1644,15 +1646,16 @@ describe('Cat21RpcService.transfer', () => {
         resolveCatUtxo: vi.fn(() => cat),
         spendableUtxos: vi.fn(() =>
           Promise.resolve(
-            catFundingCoins(
+            catFunding(
               {
+                ...emptyUtxos,
                 available: [{ txid: 'b'.repeat(64), vout: 0, value: 50_000, ...owned }],
                 protected: [{ txid: cat.txid, vout: cat.vout, value: cat.value, ...owned }],
                 outbound: [],
                 dust: [],
               },
               owned.address
-            )
+            ).coins
           )
         ),
         classifyOutpoint: vi.fn((outpoint: string) =>
