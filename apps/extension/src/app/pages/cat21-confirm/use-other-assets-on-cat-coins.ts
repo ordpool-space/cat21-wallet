@@ -18,9 +18,11 @@ export function useOtherAssetsOnCatCoins(
   enabled: boolean
 ): boolean {
   const query = useQuery({
-    queryKey: ['cat21-other-assets-on-cat-coins', [...outpoints].sort()],
+    // `cat21-ord-` keeps the outpoints out of the stored query cache (`persistence.ts`).
+    queryKey: ['cat21-ord-other-assets-on-cat-coins', [...outpoints].sort()],
     enabled: enabled && outpoints.length > 0,
     staleTime: Infinity,
+    retry: false,
     queryFn: async () => {
       for (const outpoint of outpoints) {
         const assets = classificationAssets(await deps.classifyOutpoint(outpoint));

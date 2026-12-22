@@ -2344,6 +2344,17 @@ describe('audit H4: cat21-ord query cache keys are NOT persisted to disk', () =>
     expect(src).toMatch(/CAT21_PRIVACY_LEAK_KEY_PREFIXES[\s\S]{0,600}'cat21-funding-preview'/);
   });
 
+  it('the reads of an accept and of the kept-back cat coins stay out of the stored cache', () => {
+    const src = read(join(REPO_ROOT, PERSISTENCE));
+    expect(src).toMatch(
+      /CAT21_PRIVACY_LEAK_KEY_PREFIXES[\s\S]{0,800}'cat21-accept-consent-request'/
+    );
+    const heldBack = read(
+      join(EXTENSION_ROOT, 'src/app/pages/cat21-confirm/use-other-assets-on-cat-coins.ts')
+    );
+    expect(heldBack).toMatch(/queryKey: \['cat21-ord-/);
+  });
+
   it("CAT21_PRIVACY_LEAK_KEY_PREFIXES lists cat21-replacement-descendants (the account's own txid)", () => {
     const src = read(join(REPO_ROOT, PERSISTENCE));
     expect(src).toMatch(

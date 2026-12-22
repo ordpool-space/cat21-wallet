@@ -114,6 +114,8 @@ const CAT21_PRIVACY_LEAK_KEY_PREFIXES = [
   'mempool-address-',
   // Its key holds the intent, whose `recipient` is a destination address.
   'cat21-funding-preview',
+  // Its key holds the bid (its addresses and coins) and the account's limits.
+  'cat21-accept-consent-request',
   // Its key holds a cat UTXO's outpoint, its data the cats on it; a stored read
   // would also stand in for the fresh one the next dialog needs.
   'cat21-cat-unit',
