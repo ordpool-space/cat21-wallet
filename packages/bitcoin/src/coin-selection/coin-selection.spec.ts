@@ -9,6 +9,7 @@ import {
   taprootAddress,
 } from '../mocks/mocks';
 import { isBitcoinAddress } from '../validation/bitcoin-address';
+import { calculateMaxSpend } from './calculate-max-spend';
 import { determineUtxosForSpend, determineUtxosForSpendAll } from './coin-selection';
 import { generateMockTaprootTransactions, generateMockTransactions } from './coin-selection.mocks';
 import { filterUneconomicalUtxos, getSizeInfo } from './coin-selection.utils';
@@ -83,6 +84,89 @@ describe(determineUtxosForSpend.name, () => {
         feeRate: 1,
       });
       expect(selection.outputs.map(output => output.value)).toEqual([40_000n]);
+    });
+  });
+
+  /* HACK -- Cat21: the fee is what the inputs leave over (inputs minus outputs), so
+     it names what the transaction pays with and without a change output. */
+  describe('the fee is what the inputs leave over', () => {
+    const amountSats = 40_000;
+    const recipients = [{ address: recipientAddress, amount: createMoney(amountSats, 'BTC') }];
+
+    function leftOver(selection: ReturnType<typeof determineUtxosForSpend>) {
+      const inputSats = selection.inputs.reduce((total, utxo) => total + utxo.value, 0);
+      const outputSats = selection.outputs.reduce((total, o) => total + Number(o.value), 0);
+      return inputSats - outputSats;
+    }
+
+    /** `count` coins that together hold `total` sats, all of them needed for the amount. */
+    function coinsOf(total: number, count: number) {
+      const share = Math.floor(total / count);
+      return Array.from({ length: count }, (_, i) => ({
+        txid: `share${i}`,
+        value: i === 0 ? total - share * (count - 1) : share,
+        address: recipientAddress,
+      }));
+    }
+
+    /** The size-based fee of a send of `amountSats` over `count` coins with a change output. */
+    function feeAtRate(count: number, feeRate: number) {
+      const utxos = coinsOf(amountSats * 2, count);
+      return Math.ceil(getSizeInfo({ utxos, recipients }).txVBytes * feeRate);
+    }
+
+    // 1 sat/vB over one and over three native segwit inputs, with two outputs: 141 and 276 sats.
+    test.each([
+      { inputs: 1, left: 0, fee: 141, change: [] },
+      { inputs: 1, left: 1, fee: 142, change: [] },
+      { inputs: 1, left: 293, fee: 434, change: [] },
+      { inputs: 1, left: 294, fee: 141, change: [294n] },
+      { inputs: 1, left: 295, fee: 141, change: [295n] },
+      { inputs: 3, left: 0, fee: 276, change: [] },
+      { inputs: 3, left: 1, fee: 277, change: [] },
+      { inputs: 3, left: 293, fee: 569, change: [] },
+      { inputs: 3, left: 294, fee: 276, change: [294n] },
+      { inputs: 3, left: 295, fee: 276, change: [295n] },
+    ])(
+      '$inputs input(s), $left sats left after the fee at the rate: fee $fee',
+      ({ inputs, left, fee, change }) => {
+        const total = amountSats + feeAtRate(inputs, 1) + left;
+        const selection = determineUtxosForSpend({
+          utxos: coinsOf(total, inputs),
+          recipients,
+          feeRate: 1,
+        });
+        expect(selection.inputs).toHaveLength(inputs);
+        expect(selection.outputs.map(o => o.value)).toEqual([BigInt(amountSats), ...change]);
+        expect(selection.fee.amount.toNumber()).toBe(fee);
+        expect(leftOver(selection)).toBe(fee);
+      }
+    );
+
+    test('for every amount around the dust threshold, at several rates, over one to five coins', () => {
+      let withChange = 0;
+      let withoutChange = 0;
+      for (const count of [1, 2, 3, 5]) {
+        for (const feeRate of [0.1, 0.861, 1, 3.012, 17.5, 60]) {
+          for (let left = 0; left <= 600; left++) {
+            const total = amountSats + feeAtRate(count, feeRate) + left;
+            const selection = determineUtxosForSpend({
+              utxos: coinsOf(total, count),
+              recipients,
+              feeRate,
+            });
+            expect(selection.fee.amount.toNumber()).toBe(leftOver(selection));
+            expect(selection.fee.amount.toNumber()).toBeGreaterThanOrEqual(
+              feeAtRate(selection.inputs.length, feeRate)
+            );
+            if (selection.outputs.length === 2) withChange++;
+            else withoutChange++;
+          }
+        }
+      }
+      // Both sides of the threshold were reached.
+      expect(withChange).toBeGreaterThan(0);
+      expect(withoutChange).toBeGreaterThan(0);
     });
   });
 
@@ -307,6 +391,44 @@ describe(determineUtxosForSpend.name, () => {
     expect(taprootResult.fee.amount.isLessThan(segwitResult.fee.amount)).toBeTruthy();
     expect(taprootResult.size).toBeGreaterThan(200);
     expect(taprootResult.size).toBeLessThan(220);
+  });
+});
+
+/* HACK -- Cat21: a send-max amount is computed for one rate (`calculateMaxSpend`); at
+   that rate the fee and the amount together are the inputs. */
+describe('send max', () => {
+  test.each([0.1, 0.861, 1.812, 3.012, 17.5, 60])(
+    'at %s sat/vB the fee is what the inputs leave over',
+    feeRate => {
+      for (const utxos of [
+        generateMockTransactions([200_000]),
+        generateMockTransactions([200_000, 60_000, 25_001]),
+      ]) {
+        const { amount } = calculateMaxSpend({ recipient: recipientAddress, utxos, feeRate });
+        const { inputs, outputs, fee } = determineUtxosForSpendAll({
+          utxos,
+          recipients: [{ address: recipientAddress, amount }],
+          feeRate,
+        });
+        expect(inputs).toHaveLength(utxos.length);
+        expect(outputs).toHaveLength(1);
+        const inputSats = inputs.reduce((total, utxo) => total + utxo.value, 0);
+        expect(fee.amount.toNumber()).toBe(inputSats - Number(outputs[0].value));
+      }
+    }
+  );
+
+  test('the fee follows the rate asked for, whatever rate the amount was computed at', () => {
+    const utxos = generateMockTransactions([200_000]);
+    const { amount } = calculateMaxSpend({ recipient: recipientAddress, utxos, feeRate: 2 });
+    const fees = [1, 2, 3].map(feeRate =>
+      determineUtxosForSpendAll({
+        utxos,
+        recipients: [{ address: recipientAddress, amount }],
+        feeRate,
+      }).fee.amount.toNumber()
+    );
+    expect(fees).toEqual([110, 219, 329]);
   });
 });
 

@@ -134,12 +134,21 @@ export function determineUtxosForSpend<T extends InputData>({
     ...changeUtxos,
   ];
 
+  /* HACK -- Cat21: the fee is what the inputs leave over. Change below the dust
+     threshold becomes no output, so it is part of the fee. */
+  const paidFee = getUtxoTotal(neededUtxos).minus(
+    outputs.reduce((total, output) => total + output.value, 0n).toString()
+  );
+
   return {
     filteredUtxos,
     inputs: neededUtxos,
     outputs,
     size: estimateTransactionSize().txVBytes,
+    /* HACK -- Cat21: Upstream:
     fee: createMoney(new BigNumber(fee), 'BTC'),
+    */
+    fee: createMoney(paidFee, 'BTC'),
     ...estimateTransactionSize(),
   };
 }

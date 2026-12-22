@@ -149,11 +149,15 @@ describe(generateBitcoinUnsignedTransaction.name, () => {
     expect(result.tx.outputsLength).toBe(1);
     expect(result.tx.getOutput(0).amount).toBe(BigInt(150000));
 
+    /* HACK -- Cat21: the fee is what the inputs leave over, 150400 - 150000:
+       the 141 sats of the rate and the change below dust. Upstream:
     // Change (150400 - 150000 - fee) is below dust, so no change output.
     // The sub-dust remainder becomes an implicit miner tip.
     const remainder = BigInt(150400) - BigInt(150000) - fee;
     expect(remainder).toBeGreaterThan(0n);
     expect(remainder).toBeLessThan(294n);
+    */
+    expect(fee).toBe(400n);
   });
 
   it('should build correct transaction with isSendingMax for segwit inputs', () => {
