@@ -1370,6 +1370,36 @@ describe('the cat’s coin is read again only while its content is unknown', () 
     });
   });
 
+  it('no moment shows a free button beside a coin that was just checked', async () => {
+    mocks.intent = TRANSFER;
+    mocks.catContent.mockRejectedValue(new Error('ord: HTTP 503'));
+    await openAction(0, RouteUrls.Cat21TransferConfirm);
+    await waitFor(() => expect(box()).not.toBeNull());
+    const tick = box();
+    if (!tick) throw new Error('no box');
+    fireEvent.click(tick);
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+
+    // What the page shows after each paint-ready change, as a click would find it.
+    const checkedAndHeld: boolean[] = [];
+    const watch = new MutationObserver(() => {
+      if (box() == null) checkedAndHeld.push(approve().hasAttribute('disabled'));
+    });
+    watch.observe(document.body, { subtree: true, childList: true, attributes: true });
+    mocks.catContent.mockImplementation(outpoint => Promise.resolve(catAlone(outpoint)));
+    mocks.previewRead = () => new Promise(() => undefined);
+    // `act` would run every effect before anything else sees the page.
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false);
+    try {
+      await vi.advanceTimersByTimeAsync(31_000);
+      await vi.waitFor(() => expect(checkedAndHeld.length).toBeGreaterThan(0));
+    } finally {
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      watch.disconnect();
+    }
+    expect(checkedAndHeld).not.toContain(false);
+  });
+
   it('an accept whose confirmation could not be read asks again until it can', async () => {
     mocks.intent = ACCEPT;
     const request = vi
@@ -1482,6 +1512,20 @@ describe('the limits while today’s spend is not read', () => {
       expect(error()).toBeNull();
     }
   );
+
+  it('a figure whose later read failed no longer counts against the daily limit', async () => {
+    policy({ dailyCapSats: 10_000 });
+    mocks.mode = 'manual';
+    const client = renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 9_500 });
+    await waitFor(() => expect(error()).toBe(OVER_DAILY_LIMIT));
+    void client.invalidateQueries({ queryKey: ['cat21-spent-today', ACCOUNT_KEY] });
+    await waitFor(() => expect(mocks.connects).toBe(2));
+    await answerLedger({ ok: false, reason: 'read-failed' });
+    await waitFor(() => expect(error()).toBe(NOT_CHECKED));
+    expect(approve().hasAttribute('disabled')).toBe(true);
+  });
 
   it('says one thing at a time while the coins are checked as well', async () => {
     mocks.previewRead = () => new Promise(() => undefined);
