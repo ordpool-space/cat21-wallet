@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import * as RadixTooltip from '@radix-ui/react-tooltip';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 import { PopupHeader } from './popup.header';
@@ -13,8 +14,8 @@ vi.mock('@app/common/switch-account/use-switch-account-sheet-context', () => ({
 vi.mock('@app/features/current-account/current-account-avatar', () => ({
   CurrentAccountAvatar: () => null,
 }));
-vi.mock('@app/features/current-account/current-account-name', () => ({
-  CurrentAccountName: () => 'Account 1',
+vi.mock('@app/common/hooks/account/use-account-names', () => ({
+  useCurrentAccountDisplayName: () => ({ data: 'Account 1' }),
 }));
 vi.mock('@app/features/total-balance/total-balance', () => ({ TotalBalance: () => null }));
 
@@ -23,14 +24,20 @@ describe('the account in the header of a popup', () => {
   afterEach(cleanup);
 
   it('opens the account list', () => {
-    render(<PopupHeader showSwitchAccount />);
+    render(<PopupHeader showSwitchAccount />, { wrapper: RadixTooltip.Provider });
     fireEvent.click(screen.getByText('Account 1'));
     expect(mocks.setIsShowing).toHaveBeenCalledWith(true);
+    expect(screen.getByRole('button').getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByRole('button').style.cursor).toBe('');
   });
 
   it('is named and opens nothing while switching is off', () => {
-    render(<PopupHeader showSwitchAccount isSwitchAccountOff />);
+    render(<PopupHeader showSwitchAccount isSwitchAccountOff />, {
+      wrapper: RadixTooltip.Provider,
+    });
     fireEvent.click(screen.getByText('Account 1'));
     expect(mocks.setIsShowing).not.toHaveBeenCalled();
+    expect(screen.getByRole('button').getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button').style.cursor).toBe('default');
   });
 });

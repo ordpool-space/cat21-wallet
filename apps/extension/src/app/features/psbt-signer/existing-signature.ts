@@ -14,6 +14,8 @@ import type { OwnPublicKeys } from './psbt-signing-plan';
 export const existingSignatureCopy = {
   invalid: (position: number) =>
     `Input ${position + 1} carries a signature of this wallet that is not valid, so nothing was signed.`,
+  doesNotFit: (position: number) =>
+    `Input ${position + 1} carries a signature of this wallet that does not fit this request, so nothing was signed.`,
   notCheckable: (position: number) =>
     `Input ${position + 1} carries a signature of this wallet that cannot be checked without the transaction its coin comes from, so nothing was signed.`,
   scriptsUnknown: (position: number) =>
@@ -58,6 +60,14 @@ function isSighashOfInput({ sighashType }: TransactionInput, signed: number): bo
   return sighashType ? signed === sighashType : defaultAllowedSighashTypes.includes(signed);
 }
 
+/** What the check of a signature found; `other-type` is a good one with a type the input does not take. */
+type SignatureCheck = 'valid' | 'invalid' | 'other-type';
+
+function checkOf(input: TransactionInput, sighash: number, isGood: boolean): SignatureCheck {
+  if (!isGood) return 'invalid';
+  return isSighashOfInput(input, sighash) ? 'valid' : 'other-type';
+}
+
 /** Checks a taproot signature by the hash its sighash type asks for. */
 function verifySchnorr(
   tx: btc.Transaction,
@@ -65,9 +75,9 @@ function verifySchnorr(
   signature: Uint8Array,
   publicKey: Uint8Array,
   leaf?: { script: Uint8Array; version: number }
-): boolean {
+): SignatureCheck {
   const sighash = schnorrSighashOf(signature);
-  if (sighash === null || !isSighashOfInput(tx.getInput(position), sighash)) return false;
+  if (sighash === null) return 'invalid';
   const coins = Array.from({ length: tx.inputsLength }, (_, at) => getPrevOut(tx.getInput(at)));
   const hash = tx.preimageWitnessV1(
     position,
@@ -78,7 +88,8 @@ function verifySchnorr(
     leaf?.script,
     leaf?.version
   );
-  return ecc.verifySchnorr(hash, publicKey, signature.slice(0, schnorrSignatureLength));
+  const isGood = ecc.verifySchnorr(hash, publicKey, signature.slice(0, schnorrSignatureLength));
+  return checkOf(tx.getInput(position), sighash, isGood);
 }
 
 /**
@@ -92,23 +103,22 @@ function verifyEcdsa(
   position: number,
   encoded: Uint8Array,
   publicKey: Uint8Array
-): boolean {
+): SignatureCheck {
   const input = tx.getInput(position);
   const { txType, last, lastScript } = getInputType(input);
   const { signature, hashType } = bitcoinScript.signature.decode(Buffer.from(encoded));
-  if (!isSighashOfInput(input, hashType)) return false;
   if (txType === 'legacy') {
     const hash = LegacyTransaction.fromBuffer(Buffer.from(tx.unsignedTx)).hashForSignature(
       position,
       Buffer.from(lastScript),
       hashType
     );
-    return ecc.verify(hash, publicKey, signature, isLowS);
+    return checkOf(input, hashType, ecc.verify(hash, publicKey, signature, isLowS));
   }
   const script =
     last.type === 'wpkh' ? btc.OutScript.encode({ type: 'pkh', hash: last.hash }) : lastScript;
   const hash = tx.preimageWitnessV0(position, script, hashType, getPrevOut(input).amount);
-  return ecc.verify(hash, publicKey, signature, isLowS);
+  return checkOf(input, hashType, ecc.verify(hash, publicKey, signature, isLowS));
 }
 
 /**
@@ -157,7 +167,7 @@ function ownSignatureChecks(
   tx: btc.Transaction,
   position: number,
   keys: OwnPublicKeys
-): (() => boolean)[] {
+): (() => SignatureCheck)[] {
   const input = tx.getInput(position);
   const { script } = getPrevOut(input);
   return [keys.segwit, keys.taproot].flatMap(publicKey => {
@@ -178,7 +188,7 @@ function ownSignatureChecks(
           version: versioned[versioned.length - 1],
         }))
         .find(candidate => isSame(tapLeafHash(candidate.script, candidate.version), leafHash));
-      checks.push(() => !!leaf && verifySchnorr(tx, position, signature, xOnly, leaf));
+      checks.push(() => (leaf ? verifySchnorr(tx, position, signature, xOnly, leaf) : 'invalid'));
     }
 
     const { tapKeySig, tapInternalKey, tapMerkleRoot = new Uint8Array() } = input;
@@ -213,14 +223,15 @@ export function carriesOwnSignature(
   if (isKeyPathWithoutScripts(input, keys)) {
     throw new Error(existingSignatureCopy.scriptsUnknown(position));
   }
-  const areValid = checks.every(check => {
+  const found = checks.map((check): SignatureCheck => {
     try {
       return check();
     } catch {
       // A signature that cannot even be decoded is not a valid one.
-      return false;
+      return 'invalid';
     }
   });
-  if (!areValid) throw new Error(existingSignatureCopy.invalid(position));
+  if (found.includes('invalid')) throw new Error(existingSignatureCopy.invalid(position));
+  if (found.includes('other-type')) throw new Error(existingSignatureCopy.doesNotFit(position));
   return true;
 }

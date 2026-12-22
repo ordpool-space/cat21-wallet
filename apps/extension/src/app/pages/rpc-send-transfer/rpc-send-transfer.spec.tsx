@@ -2,6 +2,7 @@
 import type { ReactNode } from 'react';
 
 import { cleanup, render, screen } from '@testing-library/react';
+import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createMoney } from '@leather.io/utils';
@@ -52,9 +53,11 @@ vi.mock('./rpc-send-transfer.context', () => ({
     tabId: 1,
   }),
 }));
+const mocks = vi.hoisted(() => ({ endReason: vi.fn((): string | null => null) }));
 vi.mock('./use-rpc-send-transfer-actions', () => ({
   useRpcSendTransferActions: () => ({
     approverActions: [],
+    endReason: mocks.endReason(),
     isBroadcasting: false,
     isSubmitted: false,
   }),
@@ -97,5 +100,18 @@ describe('RpcSendTransfer: an unchecked coin', () => {
   it('hands the signing account card the unchecked payment coins', () => {
     render(<RpcSendTransfer />);
     expect(JSON.parse(screen.getByTestId('card-unchecked').textContent ?? '')).toEqual(unchecked);
+  });
+});
+
+describe('RpcSendTransfer: a request that ended', () => {
+  it('says why it is not approved any more', () => {
+    mocks.endReason.mockReturnValueOnce('This request was already answered.');
+    render(<RpcSendTransfer />);
+    expect(screen.getByText('This request was already answered.')).toBeDefined();
+  });
+
+  it('says nothing of the kind before', () => {
+    render(<RpcSendTransfer />);
+    expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtRefusal)).toBeNull();
   });
 });

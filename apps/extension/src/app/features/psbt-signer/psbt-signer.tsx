@@ -51,6 +51,8 @@ interface PsbtSignerProps {
   onSignPsbt({ addressNativeSegwitTotal, addressTaprootTotal, fee, inputs }: SignPsbtArgs): void; */
   onSignPsbt(args: SignPsbtArgs): Promise<unknown>;
   psbtHex: string;
+  /** HACK -- Cat21: why the request takes no approval any more; it is read as the page loads. */
+  requestEnd?: { isReading: boolean; reason: string | null };
   willBroadcast?: boolean;
 }
 
@@ -94,6 +96,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
     onRefusalShown,
     onSignPsbt,
     psbtHex,
+    requestEnd = { isReading: false, reason: null },
     willBroadcast,
   } = props;
   const navigate = useNavigate();
@@ -111,6 +114,8 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
       return getRawPsbt(psbtHex);
     } catch (e) {
       void navigate(RouteUrls.RequestError, {
+        // HACK -- Cat21: the way back does not lead to the request.
+        replace: true,
         state: { message: isError(e) ? e.message : '', title: 'Failed request' },
       });
       return;
@@ -210,7 +215,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
               onClick={() => {
                 if (!signing.isStarted()) onCancel({ isRefused });
               }}
-              disabled={signing.isRunning || isBroadcasting}
+              disabled={signing.isRunning || isBroadcasting || requestEnd.isReading}
               variant="outline"
               data-testid="sign-psbt-deny-button"
             >
@@ -226,7 +231,13 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
               // onClick={() =>
               //   onSignPsbt({ addressNativeSegwitTotal, addressTaprootTotal, fee, inputs: psbtTxInputs })
               // }
-              disabled={isRefused || review.coins.isReading || isCheckingNamedInputs}
+              disabled={
+                isRefused ||
+                requestEnd.isReading ||
+                requestEnd.reason !== null ||
+                review.coins.isReading ||
+                isCheckingNamedInputs
+              }
               onClick={onConfirm}
             >
               Confirm
@@ -238,8 +249,10 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
         {/* HACK -- Cat21: the network, when it is not mainnet, and why nothing can be signed. */}
         <PsbtRequestNetwork />
         <PsbtRefusal
-          reason={review.refusal}
-          onReadAgain={review.canReadAgain ? review.coins.readAgain : undefined}
+          reason={requestEnd.reason ?? review.refusal}
+          onReadAgain={
+            review.canReadAgain && requestEnd.reason === null ? review.coins.readAgain : undefined
+          }
           isReadingAgain={review.coins.isReadingAgain}
         />
         <Psbt.PsbtRequestDetailsLayout>

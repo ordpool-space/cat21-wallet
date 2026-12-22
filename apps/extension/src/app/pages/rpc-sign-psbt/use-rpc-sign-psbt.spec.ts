@@ -7,6 +7,7 @@ import { compileWshDescriptor } from '@leather.io/bitcoin';
 import { RpcErrorCode, createRpcErrorResponse, createRpcSuccessResponse } from '@leather.io/rpc';
 import { createMoney } from '@leather.io/utils';
 
+import { keepAnswerOnClose } from '@shared/messaging/answer-on-window-close';
 import { RouteUrls } from '@shared/route-urls';
 import { RpcErrorMessage } from '@shared/rpc/methods/validation.utils';
 
@@ -29,6 +30,7 @@ const mocks = vi.hoisted(() => ({
   getPsbtAsTransaction: vi.fn(),
   broadcastTx: vi.fn(),
   refetchUtxos: vi.fn(),
+  readEndAgain: vi.fn(),
 }));
 
 vi.mock('react-router', async importOriginal => {
@@ -66,6 +68,10 @@ vi.mock('@app/features/psbt-signer/hooks/use-psbt-signer', () => ({
 
 vi.mock('@app/features/psbt-signer/hooks/use-open-request', () => ({
   useOpenRequest: () => ({ isOpen: () => true, close: () => undefined }),
+}));
+
+vi.mock('@app/features/psbt-signer/hooks/use-request-end', () => ({
+  useRequestEnd: () => ({ isReading: false, reason: null, readAgain: mocks.readEndAgain }),
 }));
 
 vi.mock('@app/features/psbt-signer/hooks/use-signing-network', () => ({
@@ -405,8 +411,22 @@ describe(useRpcSignPsbt.name, () => {
       { documentId }
     );
     expect(mocks.navigate).toHaveBeenCalledWith(RouteUrls.RequestError, {
+      replace: true,
       state: { message: 'Ledger rejected', title: 'Failed to sign' },
     });
+  });
+
+  test('signs no descriptor psbt of a request that was answered', async () => {
+    const psbtHex = bytesToHex(buildPolicyTx(singleSigDescriptor, []).toPSBT());
+    setRpcSignPsbtParams({ broadcast: true, descriptor: singleSigDescriptor, psbtHex });
+    await keepAnswerOnClose('answered', { documentId, tabId }, { kind: 'answered' });
+
+    await useRpcSignPsbt().onSignPsbt({ inputs: [], approvedCoins });
+
+    expect(mocks.readEndAgain).toHaveBeenCalledTimes(1);
+    expect(mocks.signDescriptorPsbt).not.toHaveBeenCalled();
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    expect(mocks.navigate).not.toHaveBeenCalled();
   });
 
   test('responds with the signed psbt in the error payload when broadcast fails', async () => {
@@ -434,6 +454,7 @@ describe(useRpcSignPsbt.name, () => {
       { documentId }
     );
     expect(mocks.navigate).toHaveBeenCalledWith(RouteUrls.RequestError, {
+      replace: true,
       state: { message: 'mempool rejected', title: 'Failed to broadcast' },
     });
   });
@@ -481,6 +502,7 @@ describe(useRpcSignPsbt.name, () => {
     expect(mocks.navigate).toHaveBeenCalledWith(
       RouteUrls.RequestError,
       expect.objectContaining({
+        replace: true,
         state: expect.objectContaining({ title: 'Failed to finalize tx' }),
       })
     );

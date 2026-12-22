@@ -300,8 +300,10 @@ is signed as a whole or not at all:
   signed (`existing-signature.ts`); one that is not valid is an error, and so is
   one that cannot be checked: on a legacy input without its parent transaction,
   or on a taproot input that does not name the scripts its address allows. A
-  valid one has the sighash type its input names, and a form nodes relay (low S;
-  64 bytes, or 65 with a type BIP 341 has, for taproot). An own input that is
+  valid one has a form nodes relay (low S; 64 bytes, or 65 with a type BIP 341
+  has, for taproot). A good one with another sighash type than its input names,
+  or with one other than DEFAULT and ALL where the input names none, does not
+  fit the request, and is an error of its own. An own input that is
   final already stays as it came.
 - An input that was to be signed and got no signature is an error. A Ledger is
   shown the key derivations of the inputs to sign only, and a signature on any
@@ -322,7 +324,20 @@ restarted: the person's rejection is kept there too, from the moment the window
 opens, and a note goes only once its answer is on its way. Each step is stored
 before it is taken, and the note of a later step is never replaced by an earlier
 one (`answer-on-window-close.ts`). A step that cannot be stored is not taken.
-The dialog switches no account while it signs or sends:
+The dialog switches no account while it signs or sends.
+
+A request is approved once. `approve` reads the note of its window and takes the
+approval in one turn, before anything is signed, and gives what signing and
+sending go on with; a request that was approved or answered before gets none,
+also when its page was loaded again (`takeApproval`). The dialog then says so
+with Confirm off (`use-request-end.ts`), Cancel closes the window without a
+second answer, and an error page takes the place of the request in the history.
+Retry stands only in a dialog whose refusal the site has not heard: that one is
+told when the window is cancelled or closed. An answer the storage did not take
+is remembered by the page until it is loaded again. A window that closes before
+its rejection is stored is answered right after (`keepRejectionOfWindow`).
+
+The answers:
 
 | When                                                    | Answer                                   |
 | ------------------------------------------------------- | ---------------------------------------- |

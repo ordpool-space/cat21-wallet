@@ -44,7 +44,8 @@ export function PopupHeader({
                 cursor={isSwitchAccountOff ? 'default' : 'pointer'}
                 width="100%"
               >
-                <CurrentAccountName />
+                {/* HACK -- Cat21: upstream: <CurrentAccountName /> */}
+                <CurrentAccountName isSwitchAccountOff={isSwitchAccountOff} />
               </Flag>
             ) : (
               <Box height="headerPopupHeight" margin="auto" px="space.02">

@@ -21,6 +21,7 @@ import {
   isOutsideTestEnvironment,
   liveNetKey,
 } from './live-net-stubs';
+import { type ResponsePeer, liveRequestVerdict } from './live-request-verdict';
 
 interface TestFixtures {
   context: BrowserContext;
@@ -187,18 +188,22 @@ export const test = base.extend<TestFixtures & TestOptions>({
       const url = new URL(request.url());
       if (!url.protocol.startsWith('http')) return;
       const key = liveNetKey(request.method(), url);
-      pending.push(
-        (async () => {
+      async function readPeer(): Promise<ResponsePeer> {
+        try {
           const response = await request.response();
           const peer = response ? await response.serverAddr() : null;
-          if (peer == null) return; // fulfilled by a route, never left the box
-          // Playwright reports the IPv6 loopback in brackets (`[::1]`).
-          if (['127.0.0.1', '::1', '[::1]'].includes(peer.ipAddress)) return;
-          liveRequests.add(key);
-        })().catch(() => {
-          // The response could not be read (e.g. its page closed): keep the
-          // entry, marked, rather than lose a request that may have been live.
-          liveRequests.add(`${key} (unresolved)`);
+          return peer ? { address: peer.ipAddress } : 'none';
+        } catch {
+          // Its page closed meanwhile. The verdict below keeps such a request
+          // as one that may have been live, unless its URL names this machine.
+          return 'unreadable';
+        }
+      }
+      pending.push(
+        readPeer().then(peer => {
+          const verdict = liveRequestVerdict(url, peer);
+          if (verdict === 'live') liveRequests.add(key);
+          if (verdict === 'unresolved') liveRequests.add(`${key} (unresolved)`);
         })
       );
     });

@@ -7,6 +7,7 @@ import {
   type AnswerOnClose,
   closedWindowsWithAnswer,
   forgetAnswerOnClose,
+  keepRejectionOnClose,
   readAnswerOnClose,
 } from '@shared/messaging/answer-on-window-close';
 import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
@@ -52,7 +53,9 @@ async function responseFor(answer: Exclude<AnswerOnClose, { kind: 'answered' }>)
  */
 async function answerClosedRequest(windowId: number) {
   const kept = await readAnswerOnClose(windowId);
-  if (!kept || kept.answer.kind === 'answered') return forgetAnswerOnClose(windowId);
+  // Its rejection may be on the way into the storage, so nothing is removed.
+  if (!kept) return;
+  if (kept.answer.kind === 'answered') return forgetAnswerOnClose(windowId);
   const response = await responseFor(kept.answer);
   await Promise.all([
     sendMessageToOriginatingFrame(kept.frame, response),
@@ -60,21 +63,44 @@ async function answerClosedRequest(windowId: number) {
   ]);
 }
 
+/** The answer under way of each window, so that one after the other finds what is left to say. */
+const answering = new Map<number, Promise<void>>();
+
+function answerOnce(windowId: number) {
+  const answered = (answering.get(windowId) ?? Promise.resolve())
+    .then(() => answerClosedRequest(windowId))
+    .catch(error => logger.error('A closed request could not be answered', error))
+    .finally(() => {
+      if (answering.get(windowId) === answered) answering.delete(windowId);
+    });
+  answering.set(windowId, answered);
+}
+
+/** Answers every request whose window is gone and that something is still kept for. */
+async function answerWhatIsLeft() {
+  try {
+    (await closedWindowsWithAnswer()).forEach(answerOnce);
+  } catch (error) {
+    logger.error('The kept answers could not be read', error);
+  }
+}
+
 /**
  * Registered as the service worker starts, so that a window closed after a
  * restart is heard too. Answers also what a stopped worker left behind.
  */
 export function answerClosedRequests() {
-  const answering = new Set<number>();
-  function answerOnce(windowId: number) {
-    if (answering.has(windowId)) return;
-    answering.add(windowId);
-    answerClosedRequest(windowId)
-      .catch(error => logger.error('A closed request could not be answered', error))
-      .finally(() => answering.delete(windowId));
-  }
   chrome.windows.onRemoved.addListener(answerOnce);
-  closedWindowsWithAnswer()
-    .then(windowIds => windowIds.forEach(answerOnce))
-    .catch(error => logger.error('The kept answers could not be read', error));
+  void answerWhatIsLeft();
+}
+
+/**
+ * Keeps the person's rejection for the window that has just opened. One that
+ * closed before the rejection was stored is answered right after.
+ */
+export async function keepRejectionOfWindow(
+  ...[windowId, rejection]: Parameters<typeof keepRejectionOnClose>
+) {
+  await keepRejectionOnClose(windowId, rejection);
+  await answerWhatIsLeft();
 }

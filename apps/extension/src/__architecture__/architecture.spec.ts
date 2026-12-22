@@ -3530,6 +3530,25 @@ describe('a site request reaches the signer only through the signing gate', () =
     expect(src.indexOf('installCat21NmhAgent(')).toBeGreaterThan(start);
   });
 
+  it('a site request is signed and sent only with its approval', () => {
+    const approval = 'const approved = await answers.approve();';
+    const signatures = {
+      'pages/rpc-sign-psbt/use-rpc-sign-psbt.tsx': /await (?:signDescriptorPsbt|signPsbt)\(/gu,
+      'pages/rpc-send-transfer/use-rpc-send-transfer-actions.tsx': /await signTransaction\(/gu,
+    };
+    for (const [file, signature] of Object.entries(signatures)) {
+      const src = liveCode(read(join(APP, file)));
+      // Each signature has an approval of its own between it and the one before.
+      const beforeEach = src.split(signature).slice(0, -1);
+      expect(beforeEach.length, file).toBeGreaterThan(0);
+      expect(
+        beforeEach.map(part => part.includes(approval)),
+        file
+      ).toEqual(beforeEach.map(() => true));
+      expect(src, file).toContain('onBeforeSending: () => approved.sending(');
+    }
+  });
+
   it('the gate stands before the signature on every way in', () => {
     function expectOrder(file: string, gate: string, signature: string) {
       const src = liveCode(read(join(APP, file)));

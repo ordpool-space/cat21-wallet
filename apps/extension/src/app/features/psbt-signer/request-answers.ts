@@ -8,6 +8,7 @@ import { logger } from '@shared/logger';
 import {
   type AnswerOnClose,
   keepAnswerOnClose,
+  takeApproval,
   withdrawRefusalOnClose,
 } from '@shared/messaging/answer-on-window-close';
 import {
@@ -16,8 +17,18 @@ import {
 } from '@shared/messaging/send-message-to-originating-frame';
 import { RpcErrorMessage } from '@shared/rpc/methods/validation.utils';
 
+import { RequestEndedError } from './request-ended-error';
+
 /** JSON-RPC client code of a request that ended without a transaction being sent. */
 const notSentCode = 4002;
+
+/** The way on for a request whose approval was taken. */
+export interface ApprovedRequest {
+  signedNotSent(): Promise<void>;
+  sending(rawTx: string, bitcoinUrl: string, successOf: (txid: string) => unknown): Promise<void>;
+  sendingFailed(rawTx: string, cause: unknown, data?: Record<string, string>): Promise<void>;
+  succeed(response: unknown): Promise<void>;
+}
 
 interface SiteRequest {
   method: 'signPsbt' | 'sendTransfer';
@@ -61,31 +72,8 @@ export function requestAnswers({ method, requestId, frame }: SiteRequest) {
     return { kind: 'answer', response: error(code, message) };
   }
 
-  return {
-    answer,
-    /** The wallet does not sign the request. */
-    refuse() {
-      return answer(refusal);
-    },
-    /** The person rejects the request. */
-    reject(message: string) {
-      return answer(error(RpcErrorCode.USER_REJECTION, message));
-    },
-    /** The dialog shows a refusal that reading again may lift, or shows none any more. */
-    showRefusal(isRefused: boolean) {
-      const kept = isRefused
-        ? keepAnswerOnClose('refused', frame, { kind: 'answer', response: refusal })
-        : withdrawRefusalOnClose();
-      kept.catch(e => logger.error('The refusal of the request was not recorded', e));
-    },
-    /** The person approved the request, and nothing is signed yet. */
-    approve() {
-      return keepAnswerOnClose(
-        'approved',
-        frame,
-        errorOnClose(notSentCode, RpcErrorMessage.ClosedBeforeSigning)
-      );
-    },
+  /** What only an approved request can do. */
+  const approvedRequest: ApprovedRequest = {
     /**
      * The signature exists, and nothing was sent yet. When that cannot be
      * recorded the site hears at once that nothing was sent, and this rejects,
@@ -122,6 +110,39 @@ export function requestAnswers({ method, requestId, frame }: SiteRequest) {
         return answer(error(RpcErrorCode.INTERNAL_ERROR, SendingOutcomeUnknown, { txid }));
       }
       return answer(error(notSentCode, 'Failed to broadcast transaction', data));
+    },
+    /** The site gets what it asked for. */
+    succeed: answer,
+  };
+
+  return {
+    /** The wallet does not sign the request. */
+    refuse() {
+      return answer(refusal);
+    },
+    /** The person rejects the request. */
+    reject(message: string) {
+      return answer(error(RpcErrorCode.USER_REJECTION, message));
+    },
+    /** The dialog shows a refusal that reading again may lift, or shows none any more. */
+    showRefusal(isRefused: boolean) {
+      const kept = isRefused
+        ? keepAnswerOnClose('refused', frame, { kind: 'answer', response: refusal })
+        : withdrawRefusalOnClose();
+      kept.catch(e => logger.error('The refusal of the request was not recorded', e));
+    },
+    /**
+     * The person approved the request, and nothing is signed yet. Signing and
+     * sending go on with the result only. A request is approved once: one that
+     * was approved or answered before gives a `RequestEndedError` instead.
+     */
+    async approve(): Promise<ApprovedRequest> {
+      const end = await takeApproval(
+        frame,
+        errorOnClose(notSentCode, RpcErrorMessage.ClosedBeforeSigning)
+      );
+      if (end !== null) throw new RequestEndedError(end);
+      return approvedRequest;
     },
   };
 }

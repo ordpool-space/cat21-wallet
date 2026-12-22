@@ -201,11 +201,22 @@ describe('a signature of ours that a request already carries', () => {
     it.each<[string, Uint8Array]>([
       ['names the default type in a 65th byte', signatureOf(DEFAULT, 0)],
       ['names a type BIP 341 does not have', signatureOf(4, 4)],
-      ['names a type the input does not', signatureOf(SINGLE_ANYONECANPAY, SINGLE_ANYONECANPAY)],
     ])('is an error when it %s', (_, signature) => {
       expect(() => carriesOwnSignature(withSignature(signature), 0, keys)).toThrow(
         existingSignatureCopy.invalid(0)
       );
+    });
+
+    it('does not fit when it names a type the input does not', () => {
+      const tx = withSignature(signatureOf(SINGLE_ANYONECANPAY, SINGLE_ANYONECANPAY));
+      expect(() => carriesOwnSignature(tx, 0, keys)).toThrow(
+        'Input 1 carries a signature of this wallet that does not fit this request, so nothing was signed.'
+      );
+    });
+
+    it('is not valid when it names such a type and is for another one', () => {
+      const tx = withSignature(signatureOf(ALL, SINGLE_ANYONECANPAY));
+      expect(() => carriesOwnSignature(tx, 0, keys)).toThrow(existingSignatureCopy.invalid(0));
     });
 
     it.each([signatureOf(DEFAULT).slice(0, 63), signatureOf(ALL, ALL, 0)])(
@@ -254,8 +265,19 @@ describe('a signature of ours that a request already carries', () => {
       expect(() => carriesOwnSignature(high, 0, keys)).toThrow(existingSignatureCopy.invalid(0));
     });
 
-    it('is an error when its sighash type is not the one the input names', async () => {
+    it('does not fit with a sighash type when the input names none', async () => {
       const tx = await withSignature(SINGLE_ANYONECANPAY, s => s);
+      expect(() => carriesOwnSignature(tx, 0, keys)).toThrow(existingSignatureCopy.doesNotFit(0));
+    });
+
+    it('does not fit when its sighash type is not the one the input names', async () => {
+      const tx = await withSignature(ALL, s => s);
+      tx.updateInput(0, { sighashType: SINGLE_ANYONECANPAY }, true);
+      expect(() => carriesOwnSignature(tx, 0, keys)).toThrow(existingSignatureCopy.doesNotFit(0));
+    });
+
+    it('is not valid with a high S, also when its sighash type does not fit', async () => {
+      const tx = await withSignature(SINGLE_ANYONECANPAY, s => nobleSecp.CURVE.n - s);
       expect(() => carriesOwnSignature(tx, 0, keys)).toThrow(existingSignatureCopy.invalid(0));
     });
   });

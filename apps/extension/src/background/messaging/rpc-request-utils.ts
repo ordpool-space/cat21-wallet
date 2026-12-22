@@ -13,7 +13,6 @@ import { isUndefined } from '@leather.io/utils';
 import { logger } from '@shared/logger';
 import { InternalMethods } from '@shared/message-types';
 import { sendMessage } from '@shared/messages';
-import { keepRejectionOnClose } from '@shared/messaging/answer-on-window-close';
 import {
   type OriginatingFrame,
   sendMessageToOriginatingFrame,
@@ -29,6 +28,7 @@ import { getHostnameFromUrl } from '@shared/utils/urls';
 
 import { popup } from '@background/popup';
 
+import { keepRejectionOfWindow } from './answer-closed-request';
 import { trackRpcRequestError } from './rpc-helpers';
 
 /* HACK -- Cat21: answers only the requesting document (documentId; upstream 2fd3af365 addresses
@@ -142,7 +142,7 @@ export function sendErrorResponseOnUserPopupClose({
     },
   });
   if (!tabId) return;
-  keepRejectionOnClose(id, {
+  keepRejectionOfWindow(id, {
     frame: { documentId, tabId },
     response,
     ifUnreadable: createRpcErrorResponse(request.method, {

@@ -61,6 +61,9 @@ async function readKey(key: string): Promise<unknown> {
   return stored[key];
 }
 
+/** The windows whose answer is out and could not be recorded, while their page is loaded. */
+const answeredUnrecorded = new Set<string>();
+
 let lastChange: Promise<unknown> = Promise.resolve();
 /** One change after the other, so that each one sees what the one before it kept. */
 function inTurn<T>(change: () => Promise<T>): Promise<T> {
@@ -87,7 +90,45 @@ export function keepAnswerOnClose(
   return inTurn(async () => {
     const key = await keyOfThisWindow();
     if ((await stageOf(key)) > stages.indexOf(stage)) return;
+    if (stage === 'answered') answeredUnrecorded.add(key);
     await chrome.storage.session.set({ [key]: { stage, frame, answer } });
+    answeredUnrecorded.delete(key);
+  });
+}
+
+/** Why a request takes no approval any more: the site has its answer, or it was approved before. */
+export type RequestEnd = 'answered' | 'approved';
+
+async function endOf(key: string): Promise<RequestEnd | null> {
+  if (answeredUnrecorded.has(key)) return 'answered';
+  const stored = await readKey(key);
+  if (stored === undefined) return null;
+  const note = pageNoteSchema.safeParse(stored);
+  // Nobody knows how far the request of an unreadable note is, so it is not approved again.
+  if (!note.success) return 'approved';
+  if (note.data.stage === 'refused') return null;
+  return note.data.stage === 'answered' ? 'answered' : 'approved';
+}
+
+/** For the page of a request: whether it ended, also before the page was loaded again. */
+export function readRequestEnd() {
+  return inTurn(async () => endOf(await keyOfThisWindow()));
+}
+
+/**
+ * For the page of a request: takes its one approval and keeps the answer for a
+ * window closed from here on. A request that ended takes none, and the end is
+ * the result.
+ */
+export function takeApproval(frame: OriginatingFrame, answer: AnswerOnClose) {
+  return inTurn(async () => {
+    const key = await keyOfThisWindow();
+    const end = await endOf(key);
+    if (end === null) {
+      const stage: RequestStage = 'approved';
+      await chrome.storage.session.set({ [key]: { stage, frame, answer } });
+    }
+    return end;
   });
 }
 

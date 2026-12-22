@@ -160,6 +160,9 @@ A site tells these errors apart by `error.code`:
 - `-32603` with `data.txid`: it is not known whether the transaction was sent.
   Look the txid up before asking for another transaction.
 
+An answered request is over: the wallet signs and sends nothing more for it, so
+a new attempt is a new request.
+
 When the window closes while the transaction is being sent, the wallet asks the
 network for it first and answers with the txid when it is there.
 

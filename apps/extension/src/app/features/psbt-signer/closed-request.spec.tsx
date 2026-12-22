@@ -2,7 +2,7 @@
 import '@tests/unit/jsdom-bytes';
 
 import { useDispatch } from 'react-redux';
-import { Route, Routes } from 'react-router';
+import { Route, Routes, useNavigationType } from 'react-router';
 
 import { bytesToHex } from '@noble/hashes/utils';
 import * as RadixTooltip from '@radix-ui/react-tooltip';
@@ -25,6 +25,8 @@ import {
 import { requestWindow } from '@tests/unit/request-window';
 
 import { createMoney } from '@leather.io/utils';
+
+import { keepAnswerOnClose } from '@shared/messaging/answer-on-window-close';
 
 import { cleanScan } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 import { useRpcSendTransferActions } from '@app/pages/rpc-send-transfer/use-rpc-send-transfer-actions';
@@ -138,7 +140,18 @@ function SwitchAccount() {
 }
 
 function SendTransfer() {
-  return useRpcSendTransferActions().approverActions;
+  const { approverActions, endReason } = useRpcSendTransferActions();
+  return (
+    <>
+      {endReason}
+      {approverActions}
+    </>
+  );
+}
+
+/** The page after the request, with the way it was reached. */
+function NextPage() {
+  return <output data-testid="next-page">{useNavigationType()}</output>;
 }
 
 /** The background opens the request, and its page shows it. */
@@ -167,6 +180,12 @@ function openRequest(
     hex: bytesToHex(psbt.toPSBT()),
     broadcast: String(broadcast),
   });
+  showPage(method, type);
+}
+
+/** Loads the page of the request; what the window kept of it stays. */
+function showPage(method: Method, type: 'software' | 'ledger' = 'software') {
+  cleanup();
   const Wrapper = walletWrapper({ type });
   render(
     <Wrapper>
@@ -174,7 +193,7 @@ function openRequest(
       <RadixTooltip.Provider>
         <Routes>
           <Route path="/" element={method === 'signPsbt' ? <RpcSignPsbt /> : <SendTransfer />} />
-          <Route path="*" element={<output data-testid="next-page" />} />
+          <Route path="*" element={<NextPage />} />
         </Routes>
       </RadixTooltip.Provider>
     </Wrapper>
@@ -221,6 +240,10 @@ const notSent = answered({
   message:
     'The wallet window was closed before the transaction was sent. The transaction was not sent.',
 });
+const alreadyAnswered =
+  'This request was already answered. Close this window and start again on the site.';
+const alreadyApproved =
+  'This request was already approved. Close this window, and the site hears how it ended.';
 const closedWhileSending =
   'The wallet window was closed while the transaction was being sent. It is not known whether it was sent.';
 
@@ -557,11 +580,9 @@ describe('a signPsbt request the person cancelled', () => {
     await waitFor(() =>
       expect(screen.getByText('Confirm').closest('button')).toHaveProperty('disabled', false)
     );
-    const read = vi.fn(fetch);
-    vi.stubGlobal('fetch', read);
     fireEvent.click(screen.getByText('Cancel'));
     fireEvent.click(screen.getByText('Confirm'));
-    await waitFor(() => expect(read).toHaveBeenCalled());
+    await screen.findByText(alreadyAnswered);
     await settle();
     await closeWindow();
     expect(browser.answers).toEqual([
@@ -654,5 +675,183 @@ describe('a dialog that shows a refusal', () => {
     await screen.findByTestId('next-page');
     await closeWindow();
     expect(browser.answers).toEqual([refused]);
+  });
+});
+
+describe.each<Method>(['signPsbt', 'sendTransfer'])('a %s request that ended', method => {
+  /** The dialog says why, and its button for the approval does nothing. */
+  async function expectNoApproval(sentence: string) {
+    await screen.findByText(sentence);
+    const button = screen.getByText(method === 'signPsbt' ? 'Confirm' : 'Approve');
+    expect(button.closest('button')).toHaveProperty('disabled', true);
+    const told = browser.answers.length;
+    const posted = mocks.post.mock.calls.length;
+    fireEvent.click(button);
+    await settle();
+    expect(browser.answers).toHaveLength(told);
+    expect(mocks.post).toHaveBeenCalledTimes(posted);
+  }
+  async function refuseAfterTheApproval() {
+    openRequest(method);
+    await readable(method);
+    network[txid] = 503;
+    await approve(method);
+    await screen.findByTestId('next-page');
+    expect(browser.answers).toEqual([refused]);
+    network[txid] = [ownOutput];
+  }
+
+  it('with a refusal takes no approval, also when its page is loaded again', async () => {
+    await refuseAfterTheApproval();
+    showPage(method);
+    await expectNoApproval(alreadyAnswered);
+    await closeWindow();
+    expect(browser.answers).toEqual([refused]);
+  });
+
+  it('takes no approval while it is read whether it ended', async () => {
+    const { session } = browser.chrome.storage;
+    const read = Promise.withResolvers<void>();
+    vi.stubGlobal('chrome', {
+      ...browser.chrome,
+      storage: {
+        session: {
+          ...session,
+          async get(key: string | null) {
+            await read.promise;
+            return session.get(key);
+          },
+        },
+      },
+    });
+    openRequest(method);
+    // The coins are read and their contents known: nothing else holds Confirm back.
+    if (method === 'signPsbt') await screen.findByText('Transaction fee');
+    await settle();
+    const button = screen.getByText(method === 'signPsbt' ? 'Confirm' : 'Approve');
+    expect(button.closest('button')).toHaveProperty('disabled', true);
+    if (method === 'signPsbt') {
+      expect(screen.getByText('Cancel').closest('button')).toHaveProperty('disabled', true);
+    }
+    read.resolve();
+    await readable(method);
+  });
+
+  it('is not on the way back from the page of its refusal', async () => {
+    await refuseAfterTheApproval();
+    expect(screen.getByTestId('next-page').textContent).toBe('REPLACE');
+  });
+
+  it('is not on the way back from the page of a failed broadcast', async () => {
+    mocks.post.mockResolvedValue(new Response('min relay fee not met', { status: 400 }));
+    openRequest(method);
+    await approve(method);
+    expect((await screen.findByTestId('next-page')).textContent).toBe('REPLACE');
+  });
+
+  it('while its dialog is open is neither read, signed nor answered again', async () => {
+    openRequest(method);
+    await readable(method);
+    await keepAnswerOnClose('answered', { documentId, tabId }, { kind: 'answered' });
+    const read = vi.fn(fetch);
+    vi.stubGlobal('fetch', read);
+    await approve(method);
+    await expectNoApproval(alreadyAnswered);
+    expect(read).not.toHaveBeenCalled();
+    expect(mocks.post).not.toHaveBeenCalled();
+    expect(browser.answers).toEqual([]);
+  });
+
+  it('takes no approval when its answer could not be recorded', async () => {
+    // A window of its own, because the page remembers this one until it is closed.
+    browser = requestWindow(method === 'signPsbt' ? 12 : 13);
+    vi.stubGlobal('chrome', browser.chrome);
+    openRequest(method);
+    await readable(method);
+    // The approval is stored; the answer after it is not.
+    vi.stubGlobal('fetch', () => {
+      browser.failWrites(1);
+      return Promise.resolve(Response.json({}, { status: 503 }));
+    });
+    await approve(method);
+    await screen.findByTestId('next-page');
+    showPage(method);
+    await expectNoApproval(alreadyAnswered);
+    expect(browser.answers).toEqual([refused]);
+  });
+
+  it('is approved once: loaded again while it is sent, it is not sent twice', async () => {
+    mocks.post.mockReturnValue(new Promise(() => undefined));
+    openRequest(method);
+    await approve(method);
+    const sent = await postedTxid();
+    showPage(method);
+    await expectNoApproval(alreadyApproved);
+    // Cancel closes the window only; what the site hears is kept already.
+    fireEvent.click(screen.getByText('Cancel'));
+    await settle();
+    expect(browser.answers).toEqual([]);
+    network[sent] = [];
+    await closeWindow();
+    expect(browser.answers).toEqual([
+      expect.objectContaining({ result: expect.objectContaining({ txid: sent }) }),
+    ]);
+  });
+
+  it('takes no approval when nobody can read how far it is', async () => {
+    openRequest(method);
+    await readable(method);
+    await browser.chrome.storage.session.set({
+      [`answer-on-close-${browser.windowId}`]: { stage: 'later' },
+    });
+    await approve(method);
+    await expectNoApproval(alreadyApproved);
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
+});
+
+describe('a request the person cancelled', () => {
+  it('of signPsbt is not signed when its page is loaded again', async () => {
+    openRequest('signPsbt');
+    await readable('signPsbt');
+    fireEvent.click(screen.getByText('Cancel'));
+    await screen.findByText(alreadyAnswered);
+    showPage('signPsbt');
+    await screen.findByText(alreadyAnswered);
+    expect(screen.getByText('Confirm').closest('button')).toHaveProperty('disabled', true);
+    fireEvent.click(screen.getByText('Cancel'));
+    await closeWindow();
+    expect(browser.answers).toEqual([
+      answered({ code: 4001, message: 'User rejected signing PSBT request' }),
+    ]);
+  });
+
+  it('of signPsbt is answered once for two clicks', async () => {
+    openRequest('signPsbt');
+    await readable('signPsbt');
+    fireEvent.click(screen.getByText('Cancel'));
+    fireEvent.click(screen.getByText('Cancel'));
+    await settle();
+    expect(browser.answers).toHaveLength(1);
+  });
+
+  it('of signPsbt offers no Retry any more', async () => {
+    network[txid] = 503;
+    openRequest('signPsbt');
+    await screen.findByTestId(SendCryptoAssetSelectors.PsbtReadAgain);
+    fireEvent.click(screen.getByText('Cancel'));
+    await screen.findByText(alreadyAnswered);
+    expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtReadAgain)).toBeNull();
+    expect(screen.getByText('Confirm').closest('button')).toHaveProperty('disabled', true);
+  });
+
+  it('of sendTransfer is not approved before the window is gone', async () => {
+    openRequest('sendTransfer');
+    await readable('sendTransfer');
+    fireEvent.click(screen.getByText('Cancel'));
+    fireEvent.click(screen.getByText('Approve'));
+    await closeWindow();
+    expect(browser.answers).toEqual([rejected]);
+    expect(mocks.post).not.toHaveBeenCalled();
   });
 });

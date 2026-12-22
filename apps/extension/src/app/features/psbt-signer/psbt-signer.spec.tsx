@@ -703,6 +703,11 @@ describe.each([
     await first.answer();
     await waitFor(() => expect(mocks.broadcast).toHaveBeenCalledTimes(1));
     first.unmount();
+    // The second request, in a window of its own.
+    vi.stubGlobal('chrome', {
+      ...requestWindow(12).chrome,
+      tabs: { sendMessage: mocks.sendMessage },
+    });
     const second = await clickWhileTheCoinIsRead(true);
     second.unmount();
     await second.answer();

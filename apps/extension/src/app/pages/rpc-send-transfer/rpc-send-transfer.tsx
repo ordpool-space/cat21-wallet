@@ -27,6 +27,8 @@ import { useFeeEditorContext } from '@app/features/fee-editor/fee-editor.context
 // HACK -- Cat21: what the request keeps out, named before Approve.
 import { PlainSendCoinsNotice } from '@app/features/plain-send-coins/plain-send-coins-notice';
 import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
+// HACK -- Cat21: says that the request ended.
+import { PsbtRefusal } from '@app/features/psbt-signer/psbt-request-network';
 import { SigningAccountCard } from '@app/features/rpc-stacks-transaction-request/signing-account-card/signing-account-card';
 import { useBreakOnNonCompliantEntity } from '@app/query/common/compliance-checker/compliance-checker.query';
 import { useCurrentAccountId } from '@app/store/accounts/account';
@@ -50,7 +52,7 @@ export function RpcSendTransfer() {
   useBreakOnNonCompliantEntity(recipientAddresses);
 
   const isInsufficientBalance = availableBalance.amount.isLessThan(amount.amount);
-  const { approverActions, isBroadcasting, isSubmitted } = useRpcSendTransferActions();
+  const { approverActions, endReason, isBroadcasting, isSubmitted } = useRpcSendTransferActions();
   const showOverlay = isBroadcasting || isSubmitted;
 
   const totalFiatValue = useMemo(() => {
@@ -107,6 +109,8 @@ export function RpcSendTransfer() {
           </Box>
         </Box>
         <Approver.Actions actions={approverActions}>
+          {/* HACK -- Cat21: why the request is not approved any more. */}
+          <PsbtRefusal reason={endReason} isReadingAgain={false} />
           <TransactionActionsTitle amount={totalFiatValue} isLoading={isLoadingBalance} />
           <TransactionError
             isLoading={isLoadingBalance}

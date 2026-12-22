@@ -14,10 +14,12 @@ import { getTransactionActions } from '@app/components/rpc-transaction-request/g
 import { useFeeEditorContext } from '@app/features/fee-editor/fee-editor.context';
 import { useAssertPickedCoinsOnNetwork } from '@app/features/psbt-signer/hooks/use-assert-picked-coins-on-network';
 import { useOpenRequest } from '@app/features/psbt-signer/hooks/use-open-request';
+import { useRequestEnd } from '@app/features/psbt-signer/hooks/use-request-end';
 import { useRunOnce } from '@app/features/psbt-signer/hooks/use-run-once';
 import { useSigningNetwork } from '@app/features/psbt-signer/hooks/use-signing-network';
 import { requestAnswers } from '@app/features/psbt-signer/request-answers';
 import { RequestClosedError } from '@app/features/psbt-signer/request-closed-error';
+import { RequestEndedError } from '@app/features/psbt-signer/request-ended-error';
 import { useBitcoinBroadcastTransaction } from '@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction';
 import { useSignBitcoinTx } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 
@@ -36,6 +38,8 @@ export function useRpcSendTransferActions() {
   // HACK -- Cat21: one approval at a time, and nothing is signed for a closed window.
   const { run, isStarted } = useRunOnce();
   const { isOpen, close } = useOpenRequest();
+  // HACK -- Cat21: a request that ended is not approved again, also after a reload.
+  const { isReading: isReadingEnd, reason: endReason, readAgain: readEndAgain } = useRequestEnd();
   const { bitcoinUrl } = useSigningNetwork();
   const { broadcastTx } = useBitcoinBroadcastTransaction();
   const navigate = useNavigate();
@@ -70,6 +74,8 @@ export function useRpcSendTransferActions() {
         setIsBroadcasting(false);
         logger.error('Error broadcasting tx', e);
         void navigate(RouteUrls.SendBtcError, {
+          // HACK -- Cat21: the way back does not lead to the request.
+          replace: true,
           state: {
             error: e,
           },
@@ -83,7 +89,7 @@ export function useRpcSendTransferActions() {
         if (!resp) return logger.error('Attempted to generate raw tx, but no tx exists');
 
         // HACK -- Cat21: a window closed from here on was closed after the approval.
-        await answers.approve();
+        const approved = await answers.approve();
         // HACK -- Cat21: a signature needs every coin on the network the request names.
         await assertPickedCoinsOnNetwork(resp.psbt);
         if (!isOpen()) throw new RequestClosedError();
@@ -92,14 +98,14 @@ export function useRpcSendTransferActions() {
 
         // HACK -- Cat21: a window closed from here on was closed after signing.
         isSigned = true;
-        await answers.signedNotSent();
+        await approved.signedNotSent();
 
         tx.finalize();
 
         await broadcastTx({
           tx: tx.hex,
           // HACK -- Cat21: the background knows that sending begins before the request leaves.
-          onBeforeSending: () => answers.sending(tx.hex, bitcoinUrl, successOf),
+          onBeforeSending: () => approved.sending(tx.hex, bitcoinUrl, successOf),
           async onSuccess(txid) {
             setIsBroadcasting(false);
 
@@ -117,7 +123,7 @@ export function useRpcSendTransferActions() {
               })
             );
             */
-            await answers.answer(successOf(txid));
+            await approved.succeed(successOf(txid));
 
             setIsSubmitted(true);
             await delay(500);
@@ -126,13 +132,15 @@ export function useRpcSendTransferActions() {
           // HACK -- Cat21: the site hears whether it was sent. Upstream:
           // onError,
           onError(e) {
-            void answers.sendingFailed(tx.hex, e);
+            void approved.sendingFailed(tx.hex, e);
             onError(e);
           },
         });
       } catch (error) {
         // HACK -- Cat21: the closed request has its answer already.
         if (error instanceof RequestClosedError) return;
+        // HACK -- Cat21: and so has a request that ended before; the dialog says so.
+        if (error instanceof RequestEndedError) return readEndAgain();
         // HACK -- Cat21: the site hears of a refusal at once; after signing, `answers`
         // has told it, or keeps for it, that nothing was sent.
         if (!isSigned) void answers.refuse();
@@ -144,6 +152,8 @@ export function useRpcSendTransferActions() {
 
     // HACK -- Cat21: two clicks within one render make one transaction.
     function onApprove() {
+      // HACK -- Cat21: the person cancelled already.
+      if (!isOpen()) return;
       return run(signAndBroadcast);
     }
 
@@ -152,6 +162,8 @@ export function useRpcSendTransferActions() {
       isError: isInsufficientBalance,
       isBroadcasting,
       isSubmitted,
+      // HACK -- Cat21: a request that ended is not approved again.
+      isApproveOff: isReadingEnd || endReason !== null,
       onCancel,
       onApprove,
     });
@@ -177,10 +189,15 @@ export function useRpcSendTransferActions() {
     isOpen,
     close,
     bitcoinUrl,
+    isReadingEnd,
+    endReason,
+    readEndAgain,
   ]);
 
   return {
     approverActions,
+    // HACK -- Cat21: why the request takes no approval any more.
+    endReason,
     isBroadcasting,
     isSubmitted,
   };

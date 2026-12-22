@@ -270,3 +270,89 @@ describe('rpc-request-utils: the account a request names', () => {
     expect(urlParams.getAll('accountIndex')).toEqual(['0']);
   });
 });
+
+describe('a window that closes before its rejection is stored', () => {
+  let browser: ReturnType<typeof requestWindow>;
+  beforeEach(() => {
+    browser = requestWindow(popupWindowId);
+    vi.stubGlobal('chrome', browser.chrome);
+    answerClosedRequests();
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  async function expectOneRejection() {
+    await vi.waitFor(() => expect(browser.stored()).toEqual([]));
+    await vi.waitFor(() => expect(browser.answers).toHaveLength(1));
+    await new Promise(resolve => setTimeout(resolve));
+    expect(browser.answers).toEqual([
+      expect.objectContaining({
+        id: request.id,
+        error: expect.objectContaining({ code: RpcErrorCode.USER_REJECTION }),
+      }),
+    ]);
+    expect(browser.stored()).toEqual([]);
+  }
+
+  test('is answered once when it closes before the background knows its id', async () => {
+    browser.close();
+    await new Promise(resolve => setTimeout(resolve));
+    sendErrorResponseOnUserPopupClose({ documentId, tabId, id: popupWindowId, request });
+    await expectOneRejection();
+  });
+
+  test('is answered once when it closes while the rejection is written', async () => {
+    const { session } = browser.chrome.storage;
+    const written = Promise.withResolvers<void>();
+    vi.stubGlobal('chrome', {
+      ...browser.chrome,
+      storage: {
+        session: {
+          ...session,
+          async set(items: Record<string, unknown>) {
+            await written.promise;
+            await session.set(items);
+          },
+        },
+      },
+    });
+    sendErrorResponseOnUserPopupClose({ documentId, tabId, id: popupWindowId, request });
+    browser.close();
+    await new Promise(resolve => setTimeout(resolve));
+    expect(browser.answers).toEqual([]);
+    written.resolve();
+    await expectOneRejection();
+  });
+
+  test('is answered once when the rejection is written while the storage is read', async () => {
+    const { session } = browser.chrome.storage;
+    const secondRead = Promise.withResolvers<void>();
+    let reads = 0;
+    vi.stubGlobal('chrome', {
+      ...browser.chrome,
+      storage: {
+        session: {
+          ...session,
+          async get(key: string | null) {
+            const read = ++reads;
+            const stored = await session.get(key);
+            if (read === 2) await secondRead.promise;
+            return stored;
+          },
+        },
+      },
+    });
+    // The page's note and the rejection are read, and neither is there yet.
+    browser.close();
+    await vi.waitFor(() => expect(reads).toBe(2));
+    sendErrorResponseOnUserPopupClose({ documentId, tabId, id: popupWindowId, request });
+    await vi.waitFor(() => expect(browser.stored()).toHaveLength(1));
+    secondRead.resolve();
+    await expectOneRejection();
+  });
+
+  test('is answered once when it closes right as the rejection is stored', async () => {
+    sendErrorResponseOnUserPopupClose({ documentId, tabId, id: popupWindowId, request });
+    browser.close();
+    await expectOneRejection();
+  });
+});

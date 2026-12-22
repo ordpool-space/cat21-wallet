@@ -99,6 +99,52 @@ test.describe('the closed window of a signPsbt request', () => {
     expect(await answer).toMatchObject({ error: { code: 4001 } });
   });
 
+  test('is not signed on the way back after the wallet refused', async ({ context }) => {
+    await serveCoin(context, amount);
+    const posted: string[] = [];
+    await context.route(
+      url => url.pathname.endsWith('/tx'),
+      route => {
+        posted.push(route.request().postData() ?? '');
+        return route.fulfill({ body: 'ef'.repeat(32) });
+      }
+    );
+    const { popup, answer } = await requestBroadcast(context, script);
+    const requestUrl = popup.url();
+    await expect(confirmButton(popup)).toBeEnabled({ timeout: 15_000 });
+    // The read after Confirm fails; every read after that one works.
+    await context.route(
+      url => url.pathname.endsWith(`/tx/${txid}`),
+      route => route.fulfill({ status: 503 }),
+      { times: 1 }
+    );
+    await confirmButton(popup).click();
+    await popup.waitForURL(/request-error/u);
+    const refusal = { error: { code: -32600, message: 'The wallet did not sign this request.' } };
+    expect(await answer).toMatchObject(refusal);
+
+    await popup.goBack();
+    // The error page took the place of the request in the history.
+    await expect(confirmButton(popup)).toHaveCount(0);
+
+    // Its address opens the dialog again, in the same page and after a reload.
+    async function expectAnswered() {
+      await expect(popup.getByTestId(SendCryptoAssetSelectors.PsbtRefusal)).toContainText(
+        'This request was already answered. Close this window and start again on the site.'
+      );
+      await expect(confirmButton(popup)).toBeDisabled();
+      await confirmButton(popup).click({ force: true });
+    }
+    await popup.goto(requestUrl);
+    await expectAnswered();
+    // A reload drops the requests under way, and nothing reports their end.
+    await waitForOpenRequests(popup, []);
+    await popup.reload();
+    await expectAnswered();
+    await closeOnceAnswered(popup);
+    expect(posted).toEqual([]);
+  });
+
   test('gives the txid when the network has the transaction that was being sent', async ({
     context,
   }) => {

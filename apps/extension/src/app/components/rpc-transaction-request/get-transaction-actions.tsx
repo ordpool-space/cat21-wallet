@@ -7,6 +7,8 @@ interface GetTransactionActionsArgs {
   isError: boolean;
   isBroadcasting: boolean;
   isSubmitted: boolean;
+  /* HACK -- Cat21: names the action, and does not take it. */
+  isApproveOff?: boolean;
   onCancel(): void;
   onApprove(): Promise<void> | void;
 }
@@ -15,6 +17,7 @@ export function getTransactionActions({
   isLoading,
   isBroadcasting,
   isSubmitted,
+  isApproveOff = false,
   onCancel,
   onApprove,
 }: GetTransactionActionsArgs) {
@@ -50,7 +53,8 @@ export function getTransactionActions({
     <Button key="cancel" onClick={onCancel} fullWidth variant="outline">
       <styled.span textStyle="label.02">Cancel</styled.span>
     </Button>,
-    <Button type="submit" key="approve" onClick={onApprove} fullWidth>
+    // HACK -- Cat21: upstream has no `disabled`.
+    <Button type="submit" key="approve" onClick={onApprove} disabled={isApproveOff} fullWidth>
       <styled.span textStyle="label.02">Approve</styled.span>
     </Button>,
   ];

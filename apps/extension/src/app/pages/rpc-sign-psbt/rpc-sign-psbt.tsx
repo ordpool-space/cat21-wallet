@@ -16,6 +16,7 @@ export function RpcSignPsbt() {
     onRefusalShown,
     origin,
     psbtHex,
+    requestEnd,
   } = useRpcSignPsbt();
 
   return (
@@ -30,6 +31,7 @@ export function RpcSignPsbt() {
         onCancel={onCancel}
         onRefusalShown={onRefusalShown}
         psbtHex={psbtHex}
+        requestEnd={requestEnd}
         willBroadcast={broadcast}
       />
       <Outlet />
