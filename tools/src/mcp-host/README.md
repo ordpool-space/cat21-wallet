@@ -112,12 +112,14 @@ message }`.
   - `uncheckedSats`: coins held back because they could not be checked, for the
     reasons in `uncheckedCauses`; they may turn spendable once they can be.
   - No coin counts twice. Unconfirmed coins, dust and coins already being spent
-    count nowhere. Coins are checked for cats on mainnet only. One read
-    serves for 30 seconds at most, and any spend of this wallet, the agent's or
-    the person's, ends it. After a spend the change shows only after the next
-    read, once it is confirmed; until electrs knows the transaction the old
-    numbers can still come back briefly. All five are null, not 0, while the
-    wallet is locked or its coins cannot be read.
+    count nowhere. Coins are checked for cats on mainnet only. The numbers can
+    be up to 30 seconds old. A transaction this wallet sends itself, the agent's
+    or the person's, shows at once: the coins it spent no longer count, also
+    when its answer was unclear, and its change counts once it is confirmed.
+    When a website lets the wallet sign a PSBT and sends the transaction itself,
+    the wallet is not told: the old numbers can still come back for up to 30
+    seconds, and until electrs knows the transaction. All five are null, not 0,
+    while the wallet is locked or its coins cannot be read.
 - `list_cats`: `[{ catId, catNumber, outpoint: { txid, vout }, valueSats }]`,
   the account's cats; `{ error }` names the fix (a locked wallet: unlock it).
   cat21-ord is the mainnet indexer on every network.
