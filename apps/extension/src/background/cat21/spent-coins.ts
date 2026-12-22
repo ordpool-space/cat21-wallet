@@ -111,7 +111,7 @@ function hasSameNotes(earlier: SpentCoin | undefined, coin: SpentCoin | undefine
 }
 
 /** One clear broadcast is enough: the coin is spent, whatever became of another. */
-function outcomeOf({ notes }: SpentCoin): SpendOutcome {
+function outcomeOf(notes: readonly SpendNote[]): SpendOutcome {
   return notes.some(note => note.outcome === 'sent') ? 'sent' : 'unclear';
 }
 
@@ -230,9 +230,8 @@ export function createSpentCoins({ area, now, isUnspent }: SpentCoinsDeps) {
     holdForAgent(attempt: SpendAttempt): Promise<SpendOutcome | null> {
       return oneAtATime(async () => {
         const coins = await load();
-        const taken = attempt.outpoints.flatMap(outpoint => coins.get(outpoint) ?? []);
-        if (taken.length > 0)
-          return outcomeOf({ notes: taken.flatMap(c => c.notes), readBy: null });
+        const taken = attempt.outpoints.flatMap(outpoint => coins.get(outpoint)?.notes ?? []);
+        if (taken.length > 0) return outcomeOf(taken);
         applyTo(coins, changeOf(attempt, 'unclear'));
         await write(coins);
         return null;
@@ -297,7 +296,7 @@ export function createSpentCoins({ area, now, isUnspent }: SpentCoinsDeps) {
       return new Map(
         outpoints.flatMap(outpoint => {
           const coin = left.get(outpoint);
-          return coin ? [[outpoint, outcomeOf(coin)] as const] : [];
+          return coin ? [[outpoint, outcomeOf(coin.notes)] as const] : [];
         })
       );
     },
