@@ -41,6 +41,12 @@ const CAT_TXID = 'bb'.repeat(32);
 /** The cat's id: its mint txid. */
 const CAT_ID = parseCatId(CAT_TXID);
 const FUNDING = { txid: 'aa'.repeat(32), vout: 1, value: 100_000 };
+/** The call's coin read: one coin, at the payment address. */
+const FUNDING_READ = {
+  coins: [FUNDING],
+  otherAddressSats: 0,
+  coinAddresses: { [`${FUNDING.txid}:${FUNDING.vout}`]: BIP84_FIRST_ADDRESS },
+};
 const POLICY: AgentPolicy = {
   enabled: true,
   maxSpendPerActionSats: 100_000,
@@ -117,18 +123,19 @@ async function harness(
   const wires: AgentCallWires = {
     isUnlocked: () => keyAccess.isUnlocked(),
     readRoot: vi.fn(() => Promise.resolve(root)),
-    signerFor: (expected: ExpectedAccount, readPolicy, checkedPolicy) =>
+    signerFor: (expected: ExpectedAccount, readPolicy, checkedPolicy, coinAddresses) =>
       createBackgroundSigner({
         keyAccess,
         ledger,
         expected: () => expected,
         policy: id => (id === expected.accountId ? readPolicy() : Promise.resolve(undefined)),
         checkedPolicy,
+        coinAddresses,
         now: () => Date.parse('2026-12-12T12:00:00Z'),
       }),
     spentToday: id => ledger.spentToday(id),
     fetchCat: vi.fn(() => Promise.resolve(opts.cat ?? CAT)),
-    readFunding: vi.fn(() => Promise.resolve({ coins: [FUNDING], otherAddressSats: 0 })),
+    readFunding: vi.fn(() => Promise.resolve(FUNDING_READ)),
     contentPorts: () => ({
       classifyOutpoint: () => Promise.resolve('clean' as const),
       catUtxoContent: {
@@ -365,8 +372,8 @@ describe('the policy between the signed bid and its post', () => {
     const sellerCat: Cat21OrdCat = { ...CAT, address: BIP84_SECOND_ADDRESS };
     const { wires, ledger, postBid, storePolicy } = await harness({ cat: sellerCat });
     const makeSigner = wires.signerFor;
-    wires.signerFor = (expected, readPolicy, checkedPolicy) => {
-      const signer = makeSigner(expected, readPolicy, checkedPolicy);
+    wires.signerFor = (expected, readPolicy, checkedPolicy, coinAddresses) => {
+      const signer = makeSigner(expected, readPolicy, checkedPolicy, coinAddresses);
       return {
         ...signer,
         signBidInputs: async (psbt, inputIndexes) => {
@@ -407,7 +414,7 @@ describe('agent mode switched off while a call runs', () => {
     // The coin read happens after the account read and before the signer.
     vi.mocked(wires.readFunding).mockImplementationOnce(() => {
       switchAgentModeOff();
-      return Promise.resolve({ coins: [FUNDING], otherAddressSats: 0 });
+      return Promise.resolve(FUNDING_READ);
     });
     const result = await runAutonomousCat21Call(
       {

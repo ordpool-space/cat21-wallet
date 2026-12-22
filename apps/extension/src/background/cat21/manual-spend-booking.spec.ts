@@ -16,6 +16,7 @@ import { deriveTaprootAccount } from '@leather.io/bitcoin';
 import { deriveRootKeychainFromMnemonicSync } from '@leather.io/crypto';
 
 import { type Cat21SpendRequest, isCat21SpendRequest } from '@shared/cat21-spend-messages';
+import type { CoinAddresses } from '@shared/cat21/coin-addresses';
 
 import { type ExpectedAccount, createBackgroundSigner, keyAccessOn } from './background-signer';
 import { answerCat21SpendPort, answerCat21SpendRequest } from './manual-spend-booking';
@@ -73,7 +74,8 @@ async function harness(opts: { policy?: unknown; walletType?: 'software' | 'ledg
     signerFor: (
       expected: ExpectedAccount,
       readPolicy: () => Promise<AgentPolicy | undefined>,
-      checkedPolicy: AgentPolicy | null
+      checkedPolicy: AgentPolicy | null,
+      coinAddresses: () => CoinAddresses
     ) =>
       createBackgroundSigner({
         keyAccess,
@@ -81,6 +83,7 @@ async function harness(opts: { policy?: unknown; walletType?: 'software' | 'ledg
         expected: () => expected,
         policy: () => readPolicy(),
         checkedPolicy,
+        coinAddresses,
         now: () => Date.parse('2026-12-13T12:00:00Z'),
       }),
     spentToday: (id: string) => ledger.spentToday(id),
@@ -108,6 +111,8 @@ const BOOK: Extract<Cat21SpendRequest, { kind: 'book-manual' }> = {
   accountId: ACCOUNT_ID,
   psbtHex: '',
   inputIndexes: 'all',
+  // The coin `manualSendHex` spends, where the popup's scan found it.
+  coinAddresses: { [`${'07'.repeat(32)}:0`]: BIP84_FIRST_ADDRESS },
   account: POPUP_ACCOUNT,
 };
 
@@ -142,6 +147,20 @@ describe("the popup's spend questions to the service worker", () => {
     expect(
       await answerCat21SpendRequest({ ...BOOK, psbtHex: manualSendHex() }, OWN_PAGE, wires)
     ).toEqual({ ok: false, reason: 'over-limit' });
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+
+  it("refuses a coin the popup's scan found at another address, nothing booked", async () => {
+    const { wires, ledger } = await harness({ policy: POLICY });
+    const request = {
+      ...BOOK,
+      psbtHex: manualSendHex(),
+      coinAddresses: { [`${'07'.repeat(32)}:0`]: BIP84_SECOND_ADDRESS },
+    };
+    expect(await answerCat21SpendRequest(request, OWN_PAGE, wires)).toEqual({
+      ok: false,
+      reason: 'coin-not-at-payment-address',
+    });
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
   });
 

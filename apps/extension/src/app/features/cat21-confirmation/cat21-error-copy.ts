@@ -7,6 +7,11 @@ import {
   describeTxFailure,
 } from 'ordpool-sdk/core';
 
+import {
+  COIN_NOT_AT_PAYMENT_ADDRESS,
+  COIN_NOT_AT_PAYMENT_ADDRESS_SENTENCE,
+} from '@shared/cat21/coin-addresses';
+
 import { truncateMiddle } from './cat21-funding-notice.model';
 
 /** One sentence per SDK funding-block cause. None is a lack of funds. */
@@ -180,6 +185,8 @@ export function humanizeCat21Error(
     if (has('settle-refused')) {
       return 'The signed transaction did not match the bid, so nothing was sent. Ask the buyer for a fresh bid.';
     }
+    // The signer's own refusal, before a key was used.
+    if (has(COIN_NOT_AT_PAYMENT_ADDRESS)) return COIN_NOT_AT_PAYMENT_ADDRESS_SENTENCE;
     // Signing, relaying or broadcasting failed: the SDK names the node's or
     // the wallet's reason in one sentence with what to do (Bitcoin Core
     // v30.2's reject reasons). The raw text stays in `detail` for agents.

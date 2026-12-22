@@ -18,6 +18,7 @@ import {
   type Cat21SpendRequest,
   isCat21SpendRequest,
 } from '@shared/cat21-spend-messages';
+import type { CoinAddresses } from '@shared/cat21/coin-addresses';
 
 import { type ExpectedAccount, SignerError } from './background-signer';
 import { storedAgentAccount } from './decode-agent-policy';
@@ -27,11 +28,15 @@ interface Cat21SpendWires {
   isOwnPage(sender: unknown): boolean;
   /** The stored redux root (`persist:root`). */
   readRoot(): Promise<unknown>;
-  /** The background signer for `expected`, its policy read by `readPolicy`. */
+  /**
+   * The background signer for `expected`, its policy read by `readPolicy`, its
+   * coins' addresses the ones the popup's scan found.
+   */
   signerFor(
     expected: ExpectedAccount,
     readPolicy: () => Promise<AgentPolicy | undefined>,
-    checkedPolicy: AgentPolicy | null
+    checkedPolicy: AgentPolicy | null,
+    coinAddresses: () => CoinAddresses
   ): {
     bookManualSpend(
       psbt: Uint8Array,
@@ -70,7 +75,7 @@ export async function answerCat21SpendRequest(
     // A stored policy that cannot be read refuses: its caps are unknown.
     if (stored.policyDamaged) return refused('policy-unreadable');
     // This signer only books; its autonomous methods refuse without a checked policy.
-    const signer = wires.signerFor(expected, stored.readPolicy, null);
+    const signer = wires.signerFor(expected, stored.readPolicy, null, () => request.coinAddresses);
     return {
       ok: true,
       sats: await signer.bookManualSpend(psbt, request.inputIndexes, request.account),

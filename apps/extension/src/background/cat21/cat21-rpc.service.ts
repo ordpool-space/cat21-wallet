@@ -60,6 +60,10 @@ import {
   validateCat21Operation,
 } from 'ordpool-sdk/core';
 
+import {
+  COIN_NOT_AT_PAYMENT_ADDRESS,
+  COIN_NOT_AT_PAYMENT_ADDRESS_SENTENCE,
+} from '@shared/cat21/coin-addresses';
 import type { OtherAddressFunds } from '@shared/cat21/other-address-funds';
 
 import { accountOwnAddresses } from './account-own-addresses';
@@ -1297,7 +1301,7 @@ export class Cat21RpcService {
           ? await this.deps.signWithConfirmation(args.psbt, args.intent, args.inputIndexes)
           : await this.deps.signSilently(args.psbt, args.inputIndexes, args.purpose);
     } catch (err) {
-      return denied('broadcast-failed', `sign-failed: ${errorDetail(err)}`);
+      return deniedSign(errorDetail(err));
     }
 
     // The checks ord's accept runs after signing: the settle spends the
@@ -1608,6 +1612,19 @@ function notSentFacts(err: unknown): Cat21BroadcastNotSent | null {
   return err instanceof BroadcastNotSentError ? { retryAfterSeconds: err.retryAfterSeconds } : null;
 }
 
+/**
+ * A failed signature. The signer answers with a code; a coin it refused
+ * because it is not the payment address's also carries the sentence a person reads.
+ */
+function deniedSign(detail: string): Cat21RpcResult {
+  return denied(
+    'broadcast-failed',
+    detail.includes(COIN_NOT_AT_PAYMENT_ADDRESS)
+      ? `sign-failed: ${COIN_NOT_AT_PAYMENT_ADDRESS}: ${COIN_NOT_AT_PAYMENT_ADDRESS_SENTENCE}`
+      : `sign-failed: ${detail}`
+  );
+}
+
 /** `broadcast-failed`, with the not-sent facts when the busy API took nothing. */
 function deniedBroadcast(detail: string, notSent: Cat21BroadcastNotSent | null): Cat21RpcResult {
   return {
@@ -1647,7 +1664,7 @@ function mapCoreError(err: unknown): Cat21RpcResult {
   // stopped before signing, with the SDK's sentence, and for a refusal a
   // confirmation lifts the request the dialog shows.
   if (err instanceof InscribeInputError) return deniedInscribeInput(err);
-  if (err instanceof SignError) return denied('broadcast-failed', `sign-failed: ${err.message}`);
+  if (err instanceof SignError) return deniedSign(err.message);
   // A broadcast the node may have taken is not a failure an agent may repeat.
   if (err instanceof BroadcastOutcomeUnknownError)
     return denied('result-unknown', errorDetail(err));

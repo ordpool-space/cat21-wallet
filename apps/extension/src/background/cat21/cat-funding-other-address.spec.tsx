@@ -17,6 +17,7 @@ import { MemoryRouter } from 'react-router';
 import { combineReducers, configureStore } from '@reduxjs/toolkit';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
+import { pubECDSA } from '@scure/btc-signer/utils';
 import { QueryClient } from '@tanstack/react-query';
 import {
   BIP84_FIRST_ADDRESS,
@@ -253,13 +254,14 @@ async function runAgent(action: Action, ledger: Ledger): Promise<Cat21RpcResult>
     {
       isUnlocked: () => keyAccess.isUnlocked(),
       readRoot: () => Promise.resolve(root),
-      signerFor: (expected: ExpectedAccount, readPolicy, checkedPolicy) =>
+      signerFor: (expected: ExpectedAccount, readPolicy, checkedPolicy, coinAddresses) =>
         createBackgroundSigner({
           keyAccess,
           ledger,
           expected: () => expected,
           policy: () => readPolicy(),
           checkedPolicy,
+          coinAddresses,
           now: () => Date.now(),
         }),
       spentToday: id => ledger.spentToday(id),
@@ -285,7 +287,11 @@ async function runAgent(action: Action, ledger: Ledger): Promise<Cat21RpcResult>
 }
 
 /** The popup's side: the deps hook on the real store and software signer. */
-async function popupDeps(action: Action, ledger: Ledger): Promise<Cat21RpcDeps> {
+async function popupDeps(
+  action: Action,
+  ledger: Ledger,
+  cat: Cat21OrdCat = catFor(action)
+): Promise<Cat21RpcDeps> {
   const root = await stored();
   const keyAccess = keyAccessOn(areas(root));
   const wallet = {
@@ -329,13 +335,14 @@ async function popupDeps(action: Action, ledger: Ledger): Promise<Cat21RpcDeps> 
           {
             isOwnPage: () => true,
             readRoot: () => Promise.resolve(root),
-            signerFor: (expected, readPolicy, checkedPolicy) =>
+            signerFor: (expected, readPolicy, checkedPolicy, coinAddresses) =>
               createBackgroundSigner({
                 keyAccess,
                 ledger,
                 expected: () => expected,
                 policy: () => readPolicy(),
                 checkedPolicy,
+                coinAddresses,
                 now: () => Date.now(),
               }),
             spentToday: id => ledger.spentToday(id),
@@ -353,7 +360,7 @@ async function popupDeps(action: Action, ledger: Ledger): Promise<Cat21RpcDeps> 
 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(['cat21-spent-today', ACCOUNT_ID], 0);
-  client.setQueryData(['cat21-ord-cat', CAT_ID], catFor(action));
+  client.setQueryData(['cat21-ord-cat', CAT_ID], cat);
   let deps: Cat21RpcDeps | undefined;
   function Probe() {
     deps = useCat21RpcDeps(action === 'mint' ? undefined : CAT_ID);
@@ -412,17 +419,36 @@ async function changeCoin(): Promise<Coin> {
   return { txid: 'a2'.repeat(32), vout: 1, value: 60_000, address: await changeAddress() };
 }
 
+/**
+ * Counts signatures tried with the account's own keys. The SDK's simulation
+ * signs with a dummy key. Read at the call: key access wipes its keys after.
+ */
+function countAccountSignatures(keys: { paymentPublicKey: string; ordinalsPublicKey: string }) {
+  const own = [keys.paymentPublicKey, keys.ordinalsPublicKey];
+  const signatures = { count: 0 };
+  const signIdx = btc.Transaction.prototype.signIdx;
+  vi.spyOn(btc.Transaction.prototype, 'signIdx').mockImplementation(function (
+    this: btc.Transaction,
+    ...args
+  ) {
+    const [key] = args;
+    if (key instanceof Uint8Array && own.includes(hex.encode(pubECDSA(key)))) signatures.count += 1;
+    return signIdx.apply(this, args);
+  });
+  return signatures;
+}
+
 /** Runs one action over `coins`: its answer, what left the wallet and what the day's limit lost. */
 async function run(path: keyof typeof PATHS, action: Action, coins: Coin[]) {
   const ledger = ledgerInMemory();
   const broadcast = fakeEsplora(coins);
-  const signed = vi.spyOn(btc.Transaction.prototype, 'signIdx');
+  const signatures = countAccountSignatures(await account());
   const result = await PATHS[path](action, ledger);
   return {
     result,
     sent: broadcast.length,
     posted: io.posted.length,
-    signatures: signed.mock.calls.length,
+    signatures: signatures.count,
     booked: await ledger.spentToday(ACCOUNT_ID),
     /** The coins the transaction or bid that left spends. */
     spent: outpointsOf(whatLeft(broadcast)),
@@ -494,12 +520,14 @@ describe('a cat action with coins at other addresses of the account', () => {
   });
 
   it.each(CASES)('$path $action: pays with the payment coin, not the smaller one', async c => {
-    const { result, spent, sent, posted } = await run(c.path, c.action, [
+    const { result, spent, sent, posted, signatures } = await run(c.path, c.action, [
       RECEIVE_1_COIN,
       PAYMENT_COIN,
     ]);
     expect(result.ok).toBe(true);
     expect(sent + posted).toBe(1);
+    // The counter the refused cases read as 0.
+    expect(signatures).toBeGreaterThan(0);
     const payment = `${PAYMENT_COIN.txid}:0`;
     expect(spent).toEqual(c.action === 'mint' ? [payment] : [`${CAT_TXID}:0`, payment]);
   });
@@ -537,5 +565,39 @@ describe('a cat action with coins at other addresses of the account', () => {
     }
   );
 
-  it.todo('a foreign coin past the list: the signer refuses in both paths, nothing booked');
+  it.each(CASES)('$path $action: a foreign coin past the list, the signer refuses', async c => {
+    io.unfiltered = true;
+    const { result, ...left } = await run(c.path, c.action, [RECEIVE_1_COIN, PAYMENT_COIN]);
+    expect(left).toEqual(NOTHING_LEFT);
+    if (result.ok) throw new Error('the action went through');
+    expect(result.value.reason).toBe('broadcast-failed');
+    expect(result.value.detail).toBe(
+      'sign-failed: coin-not-at-payment-address: This coin does not belong to your payment address, so nothing was signed.'
+    );
+    expect(humanizeCat21Error(result.value.reason, result.value.detail)).toBe(
+      'This coin does not belong to your payment address, so nothing was signed.'
+    );
+  });
+
+  it.each([
+    { address: BIP84_FIRST_ADDRESS, signs: true },
+    { address: BIP84_SECOND_ADDRESS, signs: false },
+  ])("popup: an accept signs the seller's cat at $address: $signs", async ({ address, signs }) => {
+    // An accept reads no funding coins; cat21-ord says where the cat's coin is.
+    fakeEsplora([]);
+    const deps = await popupDeps('transfer', ledgerInMemory(), ordCat(address));
+    const bid = new btc.Transaction();
+    bid.addInput({
+      txid: CAT_TXID,
+      index: 0,
+      witnessUtxo: {
+        script: btc.OutScript.encode(btc.Address(btc.NETWORK).decode(BIP84_FIRST_ADDRESS)),
+        amount: 546n,
+      },
+    });
+    bid.addOutputAddress(BIP84_FIRST_ADDRESS, 500n, btc.NETWORK);
+    const signed = deps.signWithConfirmation(bid.toPSBT(), ACTIONS.transfer, [0]);
+    if (signs) expect((await signed).weight).toBeGreaterThan(0);
+    else await expect(signed).rejects.toThrow('spend-refused: coin-not-at-payment-address');
+  });
 });

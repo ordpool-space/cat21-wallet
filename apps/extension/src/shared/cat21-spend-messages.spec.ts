@@ -8,6 +8,7 @@ const REQUEST = {
   accountId: 'a1b2c3d4:0',
   psbtHex: '00',
   inputIndexes: 'all' as const,
+  coinAddresses: { [`${'aa'.repeat(32)}:0`]: 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu' },
   account: { paymentAddress: 'p', ordinalsAddress: 'o', ordinalsPublicKey: 'k' },
 };
 

@@ -8,6 +8,8 @@ import { type AgentActionKind, type CoreFundingUtxo, broadcastVia } from 'ordpoo
 import type { OwnedUtxo } from '@leather.io/models';
 import { type UtxoTotals, coinSats, paysSameScript } from '@leather.io/services';
 
+import type { CoinAddresses } from '@shared/cat21/coin-addresses';
+
 /**
  * Map the wallet's bitcoin network mode to the coarse label the cat pipeline
  * uses. Production is 'mainnet'; the E2E chain-truth harness drives 'regtest'
@@ -101,11 +103,20 @@ export interface CatFunding {
   coins: CoreFundingUtxo[];
   /** The free sats at the account's other addresses, which cannot pay (`coinSats`). */
   otherAddressSats: number;
+  /**
+   * The address the scan found each coin at, those that cannot pay included:
+   * the signer checks the coins it is asked to spend against it, whatever the
+   * list above holds.
+   */
+  coinAddresses: CoinAddresses;
 }
 
 export function catFunding(totals: UtxoTotals, paymentAddress: string): CatFunding {
   return {
     coins: catFundingCoins(totals, paymentAddress),
     otherAddressSats: coinSats(totals, paymentAddress).otherAddressSats,
+    coinAddresses: Object.fromEntries(
+      [...totals.available, ...totals.protected].map(u => [`${u.txid}:${u.vout}`, u.address])
+    ),
   };
 }

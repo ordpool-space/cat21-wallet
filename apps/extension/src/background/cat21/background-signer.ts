@@ -19,6 +19,10 @@
  *      refused, since nobody can tell whose it is, and so is one whose two
  *      copies of the previous output disagree. An own taproot input must be
  *      a plain key-path spend of the account's key;
+ *      An own input on the payment script must also be known from the coin
+ *      scan to sit at the payment address (`coin-not-at-payment-address`): the
+ *      PSBT's builder writes the script, the scan says where the coin is, and
+ *      a coin whose address is not known does not match;
  *   4. the inputs to sign, always an explicit list: `'all'` (a PSBT the
  *      wallet built: mint, transfer) becomes every index, and then every
  *      input must be the account's. The list must be exactly the account's
@@ -54,6 +58,8 @@ import {
 
 import { getBtcSignerLibNetworkConfigByMode } from '@leather.io/bitcoin';
 
+import { COIN_NOT_AT_PAYMENT_ADDRESS, type CoinAddresses } from '@shared/cat21/coin-addresses';
+
 import { finalizeRemainingInputs } from '@app/pages/cat21-confirm/finalize-remaining-inputs';
 
 import type { SignedTx } from './cat21-rpc.service';
@@ -88,6 +94,7 @@ type SignerRefusal =
   | 'invalid-account'
   | 'policy-changed'
   | 'session-message-refused'
+  | typeof COIN_NOT_AT_PAYMENT_ADDRESS
   | 'sign-failed'
   | KeyAccessRefusal
   | SpendLedgerFailure;
@@ -124,6 +131,11 @@ interface BackgroundSignerDeps {
    * autonomous methods then refuse with `no-policy`.
    */
   checkedPolicy: AgentPolicy | null;
+  /**
+   * Where the coin scan behind this signature found each coin, read at the
+   * signature. A coin missing from it is refused, never taken as fine.
+   */
+  coinAddresses(): CoinAddresses;
   /** Milliseconds since the epoch, for the session message's validity. */
   now(): number;
 }
@@ -348,6 +360,32 @@ function previousOutputAmount(tx: btc.Transaction, index: number): bigint {
   return BigInt(previousOutput(tx, index).sats);
 }
 
+/**
+ * Refuses an input on the payment script whose coin the scan did not find at
+ * an address with that script. The script on the input is what the builder
+ * wrote for the payment address, so it cannot tell another address's coin;
+ * a signature over it would be one no node accepts.
+ */
+function checkCoinAtPaymentAddress(
+  tx: btc.Transaction,
+  index: number,
+  coinAddresses: CoinAddresses,
+  account: Pick<AccountPublic, 'network'>
+): void {
+  const input = tx.getInput(index);
+  const outpoint = input.txid ? `${hex.encode(input.txid)}:${input.index}` : '';
+  const address = Object.hasOwn(coinAddresses, outpoint) ? coinAddresses[outpoint] : null;
+  let coinScript: string | null;
+  try {
+    coinScript = address === null ? null : scriptOf(address, account);
+  } catch {
+    coinScript = null;
+  }
+  if (coinScript !== hex.encode(previousOutput(tx, index).script)) {
+    throw new SignerError(COIN_NOT_AT_PAYMENT_ADDRESS);
+  }
+}
+
 /** The public values of an account that tell which inputs are its own. */
 type OwnAccount = Pick<
   AccountPublic,
@@ -359,13 +397,15 @@ type OwnAccount = Pick<
  * spends: an input is the account's when its previous output pays the
  * account's payment or ordinals script (an own taproot input must be a plain
  * key-path spend of its key); the named list must be exactly the account's
- * inputs; the spend is the account's inputs minus what goes back to its
+ * inputs, and those on the payment script must be coins the scan found at the
+ * payment address; the spend is the account's inputs minus what goes back to its
  * payment address.
  */
 function ownSpend(
   tx: btc.Transaction,
   inputIndexes: 'all' | number[],
-  account: OwnAccount
+  account: OwnAccount,
+  coinAddresses: CoinAddresses
 ): {
   indexes: number[];
   ownCats: number[];
@@ -403,6 +443,9 @@ function ownSpend(
   const indexes = explicitIndexes(inputIndexes, tx.inputsLength);
   if (indexes.some(i => !own.includes(i))) throw new SignerError('foreign-input-named');
   if (own.some(i => !indexes.includes(i))) throw new SignerError('own-input-not-named');
+  for (const i of own) {
+    if (!ownCats.includes(i)) checkCoinAtPaymentAddress(tx, i, coinAddresses, account);
+  }
 
   let backSats = 0;
   for (let i = 0; i < tx.outputsLength; i++) {
@@ -436,7 +479,8 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
     const { indexes, ownCats, payment, ordinals, ownSats, backSats } = ownSpend(
       tx,
       inputIndexes,
-      account
+      account,
+      deps.coinAddresses()
     );
     checkCatPurpose(tx, {
       purpose,
@@ -565,7 +609,12 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
         const psbt = given.slice();
         const expected = deps.expected();
         const account: OwnAccount = { ...own, network: expected.network };
-        const { ownSats, backSats } = ownSpend(readPsbt(psbt), inputIndexes, account);
+        const { ownSats, backSats } = ownSpend(
+          readPsbt(psbt),
+          inputIndexes,
+          account,
+          deps.coinAddresses()
+        );
         const spendSats = ownSats - backSats;
         if (spendSats <= 0) return 0;
         const policy = await deps.policy(expected.accountId);

@@ -9,7 +9,8 @@ import { type CatId, type CoreFundingUtxo } from 'ordpool-sdk/core';
 import { getCat21OrdApiClient } from '@leather.io/services';
 
 import { askCat21Spend, askOverCat21SpendPort, bookOrRefuse } from '@shared/cat21-spend-messages';
-import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
+import { type Cat21OrdCat, fetchCatById } from '@shared/cat21/cat21-ord-cats';
+import type { CoinAddresses } from '@shared/cat21/coin-addresses';
 import { otherAddressFunds } from '@shared/cat21/other-address-funds';
 
 import { useCat21SessionSigner } from '@app/common/cat21-orderbook/use-cat21-session-signer';
@@ -48,6 +49,16 @@ import {
 } from './cat21-rpc-deps.helper';
 import { finalizeRemainingInputs } from './finalize-remaining-inputs';
 import { resolveCatFundingUtxo } from './resolve-cat-funding-utxo';
+
+/**
+ * Where the cat this dialog is about sits, as cat21-ord has it. An accept
+ * reads no funding coins, and the seller's cat can sit at the payment address.
+ */
+function catCoinAddress(cat: Cat21OrdCat | undefined): CoinAddresses {
+  if (!cat?.address) return {};
+  const [txid, vout] = cat.satpoint.split(':');
+  return { [`${txid}:${vout}`]: cat.address };
+}
 
 /** A connection from this page to the service worker (`chrome.runtime.connect`). */
 function connectToServiceWorker(info: { name: string }) {
@@ -241,6 +252,7 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
         accountId: accountKey,
         psbtHex: hex.encode(psbt),
         inputIndexes,
+        coinAddresses: { ...catCoinAddress(catQuery.data), ...funding?.coinAddresses },
         account: {
           paymentAddress: paymentAddress ?? '',
           ordinalsAddress,

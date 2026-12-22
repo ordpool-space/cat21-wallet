@@ -29,6 +29,7 @@ import { type AgentPolicy, type CatId, isCatId, parseCatId } from 'ordpool-sdk/c
 import type { BitcoinNetworkModes, NetworkConfiguration } from '@leather.io/models';
 
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
+import type { CoinAddresses } from '@shared/cat21/coin-addresses';
 import { otherAddressFunds } from '@shared/cat21/other-address-funds';
 
 import {
@@ -69,11 +70,13 @@ export interface AgentCallWires {
    * The background signer for this call's account; `readPolicy` reads the
    * account's stored policy fresh, and the signer refuses unless it equals
    * `checkedPolicy`, the policy the caps checked at the call's start.
+   * `coinAddresses` is where this call's coin read found each coin.
    */
   signerFor(
     expected: ExpectedAccount,
     readPolicy: () => Promise<AgentPolicy | undefined>,
-    checkedPolicy: AgentPolicy
+    checkedPolicy: AgentPolicy,
+    coinAddresses: () => CoinAddresses
   ): AgentCallSigner;
   /** The account's booked spend today (`SpendLedger.spentToday`). */
   spentToday(accountId: string): Promise<number>;
@@ -138,7 +141,14 @@ export async function runAutonomousCat21Call(
   if (!stored) return denied('agent-disabled', 'no-active-account');
   const { expected, policy } = stored;
   if (!policy || !policy.enabled) return denied('agent-disabled', 'agent mode is off');
-  const signer = wires.signerFor(expected, stored.readPolicy, policy);
+  // This call's last read of the coins.
+  let funding: CatFunding | null = null;
+  const signer = wires.signerFor(
+    expected,
+    stored.readPolicy,
+    policy,
+    () => funding?.coinAddresses ?? {}
+  );
   let account: AccountPublic;
   let spentTodaySats: number;
   try {
@@ -171,8 +181,6 @@ export async function runAutonomousCat21Call(
 
   const postBid = wires.bidPoster(message => signer.signOrderbookSessionMessage(message));
   const publishAsk = wires.askPublisher(message => signer.signOrderbookSessionMessage(message));
-  // This call's last read of the coins.
-  let funding: CatFunding | null = null;
   const deps: Cat21RpcDeps = {
     getAccountContext: () => ({
       paymentAddress: account.paymentAddress,

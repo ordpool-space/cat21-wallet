@@ -1,3 +1,5 @@
+import type { CoinAddresses } from './cat21/coin-addresses';
+
 /**
  * The popup's two questions to the service worker's spend ledger, the one
  * counter of the daily limits for manual and autonomous actions (HARD RULE
@@ -18,6 +20,8 @@ export type Cat21SpendRequest =
       /** The PSBT the popup is about to sign, hex. */
       psbtHex: string;
       inputIndexes: 'all' | number[];
+      /** Where the popup's coin scan found each coin; one missing here is not signed for. */
+      coinAddresses: CoinAddresses;
       /** The popup's account, as it derives it for its own signature. */
       account: { paymentAddress: string; ordinalsAddress: string; ordinalsPublicKey: string };
     };
@@ -36,6 +40,8 @@ export function isCat21SpendRequest(message: unknown): message is Cat21SpendRequ
   return (
     message.kind === 'book-manual' &&
     typeof message.psbtHex === 'string' &&
+    isRecord(message.coinAddresses) &&
+    Object.values(message.coinAddresses).every(address => typeof address === 'string') &&
     isRecord(account) &&
     typeof account.paymentAddress === 'string' &&
     typeof account.ordinalsAddress === 'string' &&

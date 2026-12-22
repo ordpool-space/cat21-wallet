@@ -20,6 +20,7 @@ import {
 import { listenForSessionDurationPort } from '@shared/analytics/session-duration-tracking';
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
 import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
+import type { CoinAddresses } from '@shared/cat21/coin-addresses';
 import { logger } from '@shared/logger';
 import { CONTENT_SCRIPT_PORT, type LegacyMessageFromContentScript } from '@shared/message-types';
 import { warnUsersAboutDevToolsDangers } from '@shared/utils/dev-tools-warning-log';
@@ -184,11 +185,13 @@ async function readPersistedRoot(): Promise<unknown> {
 }
 
 // HACK -- Cat21: the background signer for one account on this worker's
-// ledger, its policy read by `readPolicy` each time it asks.
+// ledger, its policy read by `readPolicy` and its coins' addresses by
+// `coinAddresses` each time it asks.
 function signerOnLedger(
   expected: ExpectedAccount,
   readPolicy: () => Promise<AgentPolicy | undefined>,
-  checkedPolicy: AgentPolicy | null
+  checkedPolicy: AgentPolicy | null,
+  coinAddresses: () => CoinAddresses
 ) {
   return createBackgroundSigner({
     keyAccess,
@@ -197,6 +200,7 @@ function signerOnLedger(
     policy: accountId =>
       accountId === expected.accountId ? readPolicy() : Promise.resolve(undefined),
     checkedPolicy,
+    coinAddresses,
     now: () => Date.now(),
   });
 }
