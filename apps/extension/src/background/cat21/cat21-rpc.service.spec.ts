@@ -767,6 +767,56 @@ describe('Cat21RpcService.mint', () => {
       }
     );
 
+    describe('every funding refusal names the sats at other addresses, like the dialog', () => {
+      const ELSEWHERE = { sats: 40_000, paymentAddress: ACCOUNT_PAYMENT_ADDR, message: 'there' };
+      const KINDS = ['mint', 'transfer', 'place_bid'] as const;
+
+      it.each(
+        KINDS.flatMap(kind =>
+          (['asset', 'block', 'changed', 'missing'] as const).map(why => ({ kind, why }))
+        )
+      )('$kind, $why', async ({ kind, why }) => {
+        const base = {
+          missing: { spendableUtxos: vi.fn(() => Promise.resolve([])) },
+          block: { classifyOutpoint: vi.fn(() => Promise.resolve('has-assets' as const)) },
+          asset: { classifyOutpoint: vi.fn(() => Promise.resolve(NAMED_ASSETS)) },
+          changed: { classifyOutpoint: vi.fn(() => Promise.resolve(NAMED_ASSETS)) },
+        }[why];
+        const pin = why === 'changed' ? { ...FUNDING_COIN, bucket: 'clean' as const } : null;
+        async function refusal(funds: typeof ELSEWHERE | null) {
+          const service = new Cat21RpcService(
+            makeDeps({ ...base, otherAddressFunds: () => funds })
+          );
+          const result = await runFunded(service, kind, pin);
+          if (result.ok) throw new Error('expected a denial');
+          return result.value;
+        }
+        const without = await refusal(null);
+        expect(without).not.toHaveProperty('otherAddressFunds');
+        expect(
+          {
+            asset: without.assetSpendNotPermitted,
+            block: without.funding,
+            changed: without.fundingSelectionChanged,
+            missing: without.detail?.startsWith('funding-pick-failed: '),
+          }[why]
+        ).toBeTruthy();
+        expect((await refusal(ELSEWHERE)).otherAddressFunds).toEqual(ELSEWHERE);
+      });
+
+      it('a refusal that is not about funding does not', async () => {
+        const deps = makeDeps({
+          otherAddressFunds: () => ELSEWHERE,
+          signWithConfirmation: vi.fn(() => Promise.reject(new Error('cancelled'))),
+        });
+        const result = await new Cat21RpcService(deps).mint(makeIntent(), 'popup');
+        expect(result).toEqual({
+          ok: false,
+          value: { reason: 'broadcast-failed', detail: 'sign-failed: cancelled' },
+        });
+      });
+    });
+
     it('MANUAL: proceeds on the previewed named-asset coin (notice-and-proceed)', async () => {
       // The dialog previewed asset-notice, named the assets and hands that coin
       // to mint. Manual threads separate-payment-address with it, so execute

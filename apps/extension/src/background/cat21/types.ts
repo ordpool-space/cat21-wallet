@@ -271,8 +271,8 @@ interface Cat21RpcDenied {
    */
   funding?: FundingBlockedErrorJson;
   /**
-   * Set on a refusal for missing funds while free sats sit at other addresses
-   * of the account: they cannot pay a cat action until they are sent to the
+   * Set on a refusal about the coins that would pay (none covers, assets on
+   * them, a changed pick) while free sats sit at other addresses of the account: they cannot pay a cat action until they are sent to the
    * payment address. The same sentence a person reads in the dialog.
    */
   otherAddressFunds?: OtherAddressFunds;

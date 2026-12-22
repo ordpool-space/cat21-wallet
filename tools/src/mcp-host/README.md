@@ -105,8 +105,8 @@ answers each call when it comes:
     are not looked for here; an action names them before it spends a coin.
   - `otherAddressSats`: free sats at other addresses of the account, from a seed
     that is also used in another wallet. They cannot pay for a `cat21_*` action
-    until the person sends them to `paymentAddress`. An action refused for
-    missing funds says the same in `otherAddressFunds: { sats, paymentAddress,
+    until the person sends them to `paymentAddress`. An action refused
+    over the coins that would pay (none covers, or assets sit on them) says the same in `otherAddressFunds: { sats, paymentAddress,
 message }`.
   - `protectedSats`: coins held back because a cat sits on them.
   - `uncheckedSats`: coins held back because they could not be checked, for the

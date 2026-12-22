@@ -434,17 +434,19 @@ export class Cat21RpcService {
   }
 
   /**
-   * The denial of a failed mint, transfer or bid. Missing funds also name the
-   * sats at the account's other addresses, the fact the dialog shows a person.
+   * The denial of a failed mint, transfer or bid. A refusal about the coins
+   * that would pay also names the sats at the account's other addresses, the
+   * fact the dialog shows a person.
    */
   private fundedActionDenial(err: unknown): Cat21RpcResult {
     const result = mapCoreError(err);
-    // A funding block (`funding`) names coins to decide about; without one no coin covers.
-    const missingFunds =
-      !result.ok &&
-      result.value.funding === undefined &&
+    if (result.ok) return result;
+    // `funding-pick-failed` is a funding block or no coin that covers.
+    const isAboutFunding =
+      result.value.reason === 'asset-spend-not-permitted' ||
+      result.value.reason === 'funding-selection-changed' ||
       result.value.detail?.startsWith('funding-pick-failed: ');
-    if (!missingFunds) return result;
+    if (!isAboutFunding) return result;
     const elsewhere = this.deps.otherAddressFunds();
     return elsewhere
       ? { ok: false, value: { ...result.value, otherAddressFunds: elsewhere } }
