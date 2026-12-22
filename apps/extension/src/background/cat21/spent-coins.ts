@@ -33,7 +33,7 @@ interface SpentCoin {
 
 type SpentCoinMap = Map<string, SpentCoin>;
 
-export class SpentCoinsError extends Error {
+class SpentCoinsError extends Error {
   constructor(options?: { cause: unknown }) {
     super('spent-coins-unreadable', options);
     this.name = 'SpentCoinsError';
