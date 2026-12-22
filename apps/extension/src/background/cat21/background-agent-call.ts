@@ -73,7 +73,7 @@ interface AgentCallSigner {
   bookings(): LimitBookings;
 }
 
-export interface AgentFunding extends CatFunding {
+interface AgentFunding extends CatFunding {
   held: HeldCoins | null;
 }
 

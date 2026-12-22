@@ -56,7 +56,7 @@ interface HeldCoin {
 }
 
 /** The account's coins without the spent ones, and those of them that would count otherwise. */
-export interface AgentUtxos extends UtxoTotals {
+interface AgentUtxos extends UtxoTotals {
   held: HeldCoin[];
 }
 
