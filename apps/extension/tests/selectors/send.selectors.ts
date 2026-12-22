@@ -22,6 +22,11 @@ export enum SendCryptoAssetSelectors {
   PsbtSignedInputHeading = 'psbt-signed-input-heading',
   PsbtSignedInputUnknown = 'psbt-signed-input-unknown',
   PsbtSignedInputNotCheckable = 'psbt-signed-input-not-checkable',
+  // HACK -- Cat21: what the network says about a coin a request signs, and which network it is.
+  PsbtCoinNotFound = 'psbt-coin-not-found',
+  PsbtCoinReadFailed = 'psbt-coin-read-failed',
+  PsbtRefusal = 'psbt-refusal',
+  PsbtNetwork = 'psbt-network',
   SendFiatValue = 'send-fiat-value',
   AmountFieldInputErrorLabel = 'amount-field-input-error-label',
   ConfirmationDetails = 'confirmation-details',

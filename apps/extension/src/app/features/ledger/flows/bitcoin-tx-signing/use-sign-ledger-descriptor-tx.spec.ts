@@ -222,4 +222,59 @@ describe(useSignLedgerDescriptorTx.name, () => {
       signingConfig
     );
   });
+
+  /* HACK -- Cat21: the device signs the inputs of the signing config only. */
+  describe('with an input outside the signing config', () => {
+    function twoInputPsbt() {
+      const { scriptPubKey, witnessScript } = compileWshDescriptor(multiSigDescriptor);
+      const tx = buildDescriptorTx(multiSigDescriptor, []);
+      tx.addInput({
+        txid: hexToBytes('11'.repeat(32)),
+        index: 0,
+        witnessUtxo: { script: scriptPubKey, amount: 20_000n },
+        witnessScript,
+        bip32Derivation: [
+          [
+            requireDefined(accountAddressIndexKey.publicKey),
+            {
+              fingerprint: parseInt(masterFingerprintHex, 16),
+              path: btc.bip32Path("m/84'/0'/0'/0/0"),
+            },
+          ],
+        ],
+      });
+      return tx.toPSBT();
+    }
+
+    test('hides its key derivation from the device and gives it back', async () => {
+      let derivationsAtSignTime: unknown = 'not signed yet';
+      mocks.signLedger.mockImplementation(({ psbt }: { psbt: Psbt }) => {
+        derivationsAtSignTime = psbt.data.inputs[1].bip32Derivation;
+        psbt.updateInput(0, { partialSig: [makeDevicePartialSig()] });
+        return Promise.resolve();
+      });
+
+      const signedTx = await signTx(
+        makeFakeLedgerApp(),
+        twoInputPsbt(),
+        multiSigDescriptor,
+        signingConfig
+      );
+
+      expect(derivationsAtSignTime).toBeUndefined();
+      expect(signedTx.getInput(1).bip32Derivation).toHaveLength(1);
+      expect(signedTx.getInput(1).partialSig).toBeUndefined();
+    });
+
+    test('rejects when the device signs it anyway', async () => {
+      mocks.signLedger.mockImplementation(({ psbt }: { psbt: Psbt }) => {
+        psbt.updateInput(1, { partialSig: [makeDevicePartialSig()] });
+        return Promise.resolve();
+      });
+
+      await expect(
+        signTx(makeFakeLedgerApp(), twoInputPsbt(), multiSigDescriptor, signingConfig)
+      ).rejects.toThrow('The Ledger signed input 2 without being asked');
+    });
+  });
 });

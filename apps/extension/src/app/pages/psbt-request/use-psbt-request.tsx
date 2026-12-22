@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 
-import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
+import { bytesToHex } from '@noble/hashes/utils';
 
 import { isError } from '@leather.io/utils';
 
@@ -9,9 +9,10 @@ import { finalizePsbt } from '@shared/actions/finalize-psbt';
 import { RouteUrls } from '@shared/route-urls';
 import { analytics } from '@shared/utils/analytics';
 
+import type { SignPsbtArgs } from '@app/common/psbt/requests';
 import { usePsbtRequestSearchParams } from '@app/common/psbt/use-psbt-request-params';
 import { usePsbtSigner } from '@app/features/psbt-signer/hooks/use-psbt-signer';
-import { useGetAssumedZeroIndexSigningConfig } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
+import { signingRequestOf } from '@app/features/psbt-signer/psbt-signing-plan';
 
 /* HACK -- Cat21: carries the requesting document's documentId (upstream 2fd3af365 carries the
  * frameId) so the answer reaches only that document, not every frame of the tab. */
@@ -22,7 +23,6 @@ export function usePsbtRequest() {
   const { appName, documentId, origin, payload, requestToken, signAtIndex, tabId } =
     usePsbtRequestSearchParams();
   const { signPsbt, getRawPsbt, getPsbtAsTransaction } = usePsbtSigner();
-  const getDefaultSigningConfig = useGetAssumedZeroIndexSigningConfig();
 
   return useMemo(() => {
     return {
@@ -41,15 +41,23 @@ export function usePsbtRequest() {
           tabId,
         });
       },
-      async onSignPsbt() {
+      // HACK -- Cat21: takes the coins the dialog named. Upstream:
+      // async onSignPsbt() {
+      async onSignPsbt({ approvedCoins = [] }: SignPsbtArgs) {
         setIsLoading(true);
         analytics.track('request_sign_psbt_submit');
 
         const tx = getPsbtAsTransaction(payload.hex);
 
         try {
-          const signingConfig = getDefaultSigningConfig(hexToBytes(payload.hex), signAtIndex);
-          const signedTx = await signPsbt({ tx, signingConfig });
+          // HACK -- Cat21: the signer works out the inputs to sign. Upstream:
+          // const signingConfig = getDefaultSigningConfig(hexToBytes(payload.hex), signAtIndex);
+          // const signedTx = await signPsbt({ tx, signingConfig });
+          const signedTx = await signPsbt({
+            tx,
+            approvedCoins,
+            request: signingRequestOf(signAtIndex),
+          });
 
           const signedPsbt = signedTx.toPSBT();
 
@@ -80,7 +88,6 @@ export function usePsbtRequest() {
     tabId,
     getPsbtAsTransaction,
     signPsbt,
-    getDefaultSigningConfig,
     navigate,
   ]);
 }

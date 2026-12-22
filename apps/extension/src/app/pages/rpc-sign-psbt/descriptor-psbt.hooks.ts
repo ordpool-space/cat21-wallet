@@ -8,6 +8,7 @@ import {
   deriveAddressIndexKeychainFromAccount,
   findAccountKeyByPubkey,
   getDescriptorMatchingInputIndexes,
+  getPsbtTxInputs,
   makeNativeSegwitAddressIndexDerivationPath,
 } from '@leather.io/bitcoin';
 
@@ -15,6 +16,9 @@ import { useWalletType } from '@app/common/use-wallet-type';
 import { listenForBitcoinTxLedgerSigning } from '@app/features/ledger/flows/bitcoin-tx-signing/bitcoin-tx-signing-event-listeners';
 import { useLedgerNavigate } from '@app/features/ledger/hooks/use-ledger-navigate';
 import { usePsbtSigner } from '@app/features/psbt-signer/hooks/use-psbt-signer';
+import { usePsbtSigningGate } from '@app/features/psbt-signer/hooks/use-psbt-signing-gate';
+import type { SigningRequest } from '@app/features/psbt-signer/psbt-signing-plan';
+import type { ApprovedCoin } from '@app/features/psbt-signer/psbt-signing.types';
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 
 import { useCurrentAccountId } from '../../store/accounts/account';
@@ -74,19 +78,28 @@ function useGetDescriptorSigningPlan() {
 export function useSignDescriptorPsbt() {
   const getDescriptorSigningPlan = useGetDescriptorSigningPlan();
   const { signPsbt } = usePsbtSigner();
+  // HACK -- Cat21: the Ledger path signs outside `signPsbt`, so it passes the same gate itself.
+  const passSigningGate = usePsbtSigningGate();
   const { whenWallet } = useWalletType();
   const ledgerNavigate = useLedgerNavigate();
   const location = useLocation();
 
-  return async (psbtHex: string, descriptor: string) => {
+  // HACK -- Cat21: signs the coins the person approved only. Upstream:
+  // return async (psbtHex: string, descriptor: string) => {
+  return async (psbtHex: string, descriptor: string, approvedCoins: ApprovedCoin[]) => {
     const { tx, signingConfig, inputIndexes, keys, accountKey } = getDescriptorSigningPlan(
       psbtHex,
       descriptor
     );
 
+    const request: SigningRequest = { kind: 'descriptor', positions: inputIndexes };
+
     const signedTx = await whenWallet({
-      software: () => signPsbt({ tx, signingConfig }),
-      ledger() {
+      // HACK -- Cat21: the signer works out the config from the request. Upstream:
+      // software: () => signPsbt({ tx, signingConfig }),
+      // ledger() {
+      software: () => signPsbt({ tx, approvedCoins, request }),
+      async ledger() {
         // Ledger can only register a wallet policy whose keys are extended keys
         // (`[fingerprint/path]xpub`). We convert the account's key, but a co-signer
         // supplied as a raw public key has no xpub/origin and cannot be expressed
@@ -96,6 +109,8 @@ export function useSignDescriptorPsbt() {
           throw new Error(
             'Ledger cannot sign this descriptor: another signer is a raw public key. Ledger requires every key to be an extended public key (xpub). Sign this contract with a software wallet instead.'
           );
+
+        await passSigningGate(getPsbtTxInputs(tx), request, approvedCoins);
 
         void ledgerNavigate.toConnectAndSignBitcoinTransactionStep(
           tx.toPSBT(),

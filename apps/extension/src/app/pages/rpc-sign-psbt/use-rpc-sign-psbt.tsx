@@ -23,13 +23,13 @@ import { SignPsbtArgs } from '@app/common/psbt/requests';
 import { useRpcSignPsbtParams } from '@app/common/psbt/use-psbt-request-params';
 import { useDescriptorPsbtDetails } from '@app/features/psbt-signer/hooks/use-descriptor-psbt-details';
 import { usePsbtSigner } from '@app/features/psbt-signer/hooks/use-psbt-signer';
+import { signingRequestOf } from '@app/features/psbt-signer/psbt-signing-plan';
 import { useBitcoinBroadcastTransaction } from '@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction';
 import { useCurrentUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import {
   useCalculateBitcoinFiatValue,
   useCryptoCurrencyMarketDataMeanAverage,
 } from '@app/query/common/market-data/market-data.hooks';
-import { useGetAssumedZeroIndexSigningConfig } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 
 import { useSignDescriptorPsbt } from './descriptor-psbt.hooks';
 
@@ -60,7 +60,6 @@ export function useRpcSignPsbt() {
   const { refetchUtxos } = useCurrentUtxos();
   const btcMarketData = useCryptoCurrencyMarketDataMeanAverage('BTC');
   const calculateBitcoinFiatValue = useCalculateBitcoinFiatValue();
-  const getDefaultSigningConfig = useGetAssumedZeroIndexSigningConfig();
 
   if (!requestId || !psbtHex || !origin) throw new Error('Invalid params in useRpcSignPsbt');
 
@@ -142,7 +141,14 @@ export function useRpcSignPsbt() {
     isBroadcasting,
     origin,
     psbtHex,
-    async onSignPsbt({ addressNativeSegwitTotal, addressTaprootTotal, fee }: SignPsbtArgs) {
+    // HACK -- Cat21: also takes the coins the dialog named. Upstream:
+    // async onSignPsbt({ addressNativeSegwitTotal, addressTaprootTotal, fee }: SignPsbtArgs) {
+    async onSignPsbt({
+      addressNativeSegwitTotal,
+      addressTaprootTotal,
+      approvedCoins = [],
+      fee,
+    }: SignPsbtArgs) {
       // Descriptor signing adds the current account's partial signature for the
       // input(s) the descriptor locks. With broadcast requested, we additionally
       // try to satisfy the whole policy from what the PSBT already carries (other
@@ -151,7 +157,7 @@ export function useRpcSignPsbt() {
       // coordinator to complete.
       if (descriptor) {
         try {
-          const signedTx = await signDescriptorPsbt(psbtHex, descriptor);
+          const signedTx = await signDescriptorPsbt(psbtHex, descriptor, approvedCoins);
           const signedPsbtHex = bytesToHex(signedTx.toPSBT());
 
           if (broadcast) {
@@ -207,15 +213,18 @@ export function useRpcSignPsbt() {
 
       try {
         // The signer restricts each input to defaultAllowedSighashTypes plus the
-        // request's allowedSighash and leaves any other sighash unsigned, so a
-        // disallowed type can never be signed. TODO(B1-3): port upstream's
+        // request's allowedSighash and refuses the request for any other sighash,
+        // so a disallowed type can never be signed. TODO(B1-3): port upstream's
         // getInputsToSignWithDisallowedSighash pre-check (rejectDisallowedSighash
         // in rpc-sign-psbt.tsx) for a clean upfront reject instead of a
         // finalize-time failure.
         const signedTx = await signPsbt({
           allowedSighash,
           tx,
-          signingConfig: getDefaultSigningConfig(hexToBytes(psbtHex), signAtIndex),
+          // HACK -- Cat21: the signer works out the inputs to sign. Upstream:
+          // signingConfig: getDefaultSigningConfig(hexToBytes(psbtHex), signAtIndex),
+          approvedCoins,
+          request: signingRequestOf(signAtIndex),
         });
 
         const psbt = signedTx.toPSBT();

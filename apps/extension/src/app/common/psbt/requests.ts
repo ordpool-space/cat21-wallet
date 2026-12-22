@@ -5,11 +5,15 @@ import { decodeToken } from 'jsontokens';
 import type { Money } from '@leather.io/models';
 import { isString } from '@leather.io/utils';
 
+import type { ApprovedCoin } from '@app/features/psbt-signer/psbt-signing.types';
+
 export interface SignPsbtArgs {
   addressNativeSegwitTotal?: Money;
   addressTaprootTotal?: Money;
   fee?: Money;
   inputs: TransactionInput[];
+  /** HACK -- Cat21: the coins the dialog named; the signer signs no other. */
+  approvedCoins?: ApprovedCoin[];
 }
 
 export function getPsbtPayloadFromToken(requestToken: string): PsbtPayload {

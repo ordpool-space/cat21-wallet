@@ -9,6 +9,8 @@ import { createMoney } from '@leather.io/utils';
 import { RouteUrls } from '@shared/route-urls';
 import { RpcErrorMessage } from '@shared/rpc/methods/validation.utils';
 
+import type { ApprovedCoin } from '@app/features/psbt-signer/psbt-signing.types';
+
 import { useRpcSignPsbt } from './use-rpc-sign-psbt';
 
 const mocks = vi.hoisted(() => ({
@@ -184,6 +186,8 @@ function mockBroadcastSuccess(txid: string) {
   return broadcastedTxs;
 }
 
+const approvedCoins: ApprovedCoin[] = [{ outpoint: `${'00'.repeat(32)}:0`, shown: 'found' }];
+
 const transferTotals = {
   addressNativeSegwitTotal: createMoney(18_000, 'BTC'),
   addressTaprootTotal: createMoney(0, 'BTC'),
@@ -225,9 +229,13 @@ describe(useRpcSignPsbt.name, () => {
     mocks.signDescriptorPsbt.mockResolvedValue(signedTx);
     const broadcastedTxs = mockBroadcastSuccess('txid-123');
 
-    await useRpcSignPsbt().onSignPsbt({ inputs: [] });
+    await useRpcSignPsbt().onSignPsbt({ inputs: [], approvedCoins });
 
-    expect(mocks.signDescriptorPsbt).toHaveBeenCalledWith(psbtHex, singleSigDescriptor);
+    expect(mocks.signDescriptorPsbt).toHaveBeenCalledWith(
+      psbtHex,
+      singleSigDescriptor,
+      approvedCoins
+    );
     expect(mocks.track).toHaveBeenCalledWith('user_approved_sign_and_broadcast_psbt', { origin });
     expect(broadcastedTxs).toHaveLength(1);
     const decoded = btc.Transaction.fromRaw(hexToBytes(broadcastedTxs[0]), {

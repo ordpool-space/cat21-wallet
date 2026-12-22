@@ -24,9 +24,10 @@ import { encodeText } from '@shared/utils/text-encoding';
  * read, its addresses, and coins of its own and of others.
  */
 
-const mnemonic = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+const mnemonic =
+  'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 const root = HDKey.fromMasterSeed(mnemonicToSeedSync(mnemonic));
-const fingerprint = root.fingerprint.toString(16).padStart(8, '0');
+export const fingerprint = root.fingerprint.toString(16).padStart(8, '0');
 
 function requireKey(key: HDKey) {
   if (!key.privateKey || !key.publicKey) throw new Error('The test key is not complete');
@@ -59,11 +60,25 @@ interface WalletStateArgs {
   networkId?: string;
 }
 
+/** The descriptors a Ledger wallet keeps in the store in place of a key. */
+function ledgerKeychains() {
+  const descriptors = [
+    `[${fingerprint}/84'/0'/0']${segwitAccount.publicExtendedKey}`,
+    `[${fingerprint}/86'/0'/0']${taprootAccount.publicExtendedKey}`,
+  ];
+  return {
+    ids: descriptors,
+    entities: Object.fromEntries(
+      descriptors.map(descriptor => [descriptor, { chain: 'bitcoin', descriptor }])
+    ),
+  };
+}
+
 export function walletStore({ type = 'software', networkId = 'mainnet' }: WalletStateArgs = {}) {
   const state = {
     active: { account: { fingerprint, accountIndex: 0 } },
-    inMemoryKeys: { keys: { [fingerprint]: encodeText(mnemonic) } },
-    keychains: { ids: [], entities: {} },
+    inMemoryKeys: { keys: type === 'ledger' ? {} : { [fingerprint]: encodeText(mnemonic) } },
+    keychains: type === 'ledger' ? ledgerKeychains() : { ids: [], entities: {} },
     networks: { ids: [], entities: {}, currentNetworkId: networkId },
     softwareKeys: { ids: [fingerprint], entities: { [fingerprint]: { id: fingerprint } } },
     ui: { hasSwitched: false },

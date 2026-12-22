@@ -17,6 +17,7 @@ import { PopupHeader } from '@app/features/container/headers/popup.header';
 import {
   PsbtSignedInputsContent,
   inputsTheWalletNames,
+  useIsCheckingNamedInputs,
 } from '@app/features/plain-send-coins/psbt-signed-inputs-content';
 import { useBreakOnNonCompliantEntity } from '@app/query/common/compliance-checker/compliance-checker.query';
 import { useOnOriginTabClose } from '@app/routes/hooks/use-on-tab-closed';
@@ -27,6 +28,8 @@ import * as Psbt from './components';
 import { useDescriptorPsbtDetails } from './hooks/use-descriptor-psbt-details';
 import { usePsbtDetails } from './hooks/use-psbt-details';
 import { usePsbtSigner } from './hooks/use-psbt-signer';
+import { usePsbtSigningReview } from './hooks/use-psbt-signing-review';
+import { PsbtRefusal, PsbtRequestNetwork } from './psbt-request-network';
 import { PsbtSignerContext, PsbtSignerProvider } from './psbt-signer.context';
 
 interface PsbtSignerProps {
@@ -92,6 +95,19 @@ export function PsbtSigner(props: PsbtSignerProps) {
 
   const descriptorDetails = useDescriptorPsbtDetails(psbtHex, descriptor ?? '');
 
+  // HACK -- Cat21: what the wallet will sign, and what the network says about it.
+  const review = usePsbtSigningReview({
+    inputs: psbtTxInputs,
+    indexesToSign,
+    descriptorIndexes: descriptor ? (descriptorDetails?.signedInputIndexes ?? []) : undefined,
+  });
+  const namedInputs = inputsTheWalletNames(psbtInputs, {
+    signedInputIndexes: descriptorDetails?.signedInputIndexes ?? [],
+    ownAddresses: [addressNativeSegwit, addressTaproot],
+    ownInputs: review.ownInputs,
+  });
+  const isCheckingNamedInputs = useIsCheckingNamedInputs(namedInputs);
+
   useBreakOnNonCompliantEntity(psbtOutputs.map(output => output.address ?? ''));
 
   const psbtSignerContext: PsbtSignerContext = {
@@ -135,12 +151,16 @@ export function PsbtSigner(props: PsbtSignerProps) {
               flexGrow={1}
               aria-busy={isBroadcasting}
               data-testid="sign-psbt-confirm-button"
+              // HACK -- Cat21: live once every named coin is checked and nothing refuses the request.
+              disabled={review.refusal !== null || review.coins.isReading || isCheckingNamedInputs}
               onClick={() =>
                 onSignPsbt({
                   addressNativeSegwitTotal,
                   addressTaprootTotal,
                   fee,
                   inputs: psbtTxInputs,
+                  // HACK -- Cat21: the coins this dialog names, for the signer.
+                  approvedCoins: review.approvedCoins,
                 })
               }
             >
@@ -150,6 +170,9 @@ export function PsbtSigner(props: PsbtSignerProps) {
         }
       >
         <Psbt.PsbtRequestHeader name={name} origin={origin} />
+        {/* HACK -- Cat21: the network, when it is not mainnet, and why nothing can be signed. */}
+        <PsbtRequestNetwork />
+        <PsbtRefusal reason={review.refusal} />
         <Psbt.PsbtRequestDetailsLayout>
           {isPsbtMutable || descriptorDetails?.hasDisallowedSighash ? (
             <Psbt.PsbtRequestSighashWarningLabel origin={origin} />
@@ -166,12 +189,7 @@ export function PsbtSigner(props: PsbtSignerProps) {
           )}
           {/* HACK -- Cat21: what each input the wallet signs carries, always
               shown, with or without broadcast; it names and does not block. */}
-          <PsbtSignedInputsContent
-            inputs={inputsTheWalletNames(psbtInputs, {
-              signedInputIndexes: descriptorDetails?.signedInputIndexes ?? [],
-              ownAddresses: [addressNativeSegwit, addressTaproot],
-            })}
-          />
+          <PsbtSignedInputsContent inputs={namedInputs} coins={review.coins} />
           <Psbt.PsbtInputsAndOutputs />
           {psbtRaw ? <Psbt.PsbtRequestRaw psbt={psbtRaw} /> : null}
           <Psbt.PsbtRequestFee fee={fee} />

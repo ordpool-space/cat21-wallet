@@ -1,15 +1,18 @@
 import type { BitcoinNetworkModes } from '@leather.io/models';
 
-/** An input of a request that the wallet signs, with the coin it spends. */
-export interface SigningTarget {
-  /** The input's position in the transaction. */
-  position: number;
+/** A coin a transaction spends, its output script and amount as the PSBT gives them. */
+export interface SpentCoin {
   outpoint: string;
   txid: string;
   vout: number;
-  /** The coin's output script and amount as the PSBT gives them. */
   script: Uint8Array;
   amount: bigint;
+}
+
+/** An input of a request that the wallet signs, with the coin it spends. */
+export interface SigningTarget extends SpentCoin {
+  /** The input's position in the transaction. */
+  position: number;
   /** Which of the account's two 0/0 keys the input's scripts contain. */
   key: 'segwit' | 'taproot';
 }

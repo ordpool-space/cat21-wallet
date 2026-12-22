@@ -16,7 +16,7 @@ import {
 } from '@leather.io/bitcoin';
 import { extractAddressIndexFromPath, extractChangeIndexFromPath } from '@leather.io/crypto';
 import { type AccountId, bitcoinNetworkToNetworkMode } from '@leather.io/models';
-import { isNumber, isString, isUndefined } from '@leather.io/utils';
+import { isError, isNumber, isString, isUndefined } from '@leather.io/utils';
 
 import {
   BitcoinInputSigningConfig,
@@ -30,8 +30,10 @@ import { useLedgerNavigate } from '@app/features/ledger/hooks/use-ledger-navigat
 import {
   addNativeSegwitSignaturesToPsbt,
   addTaprootInputSignaturesToPsbt,
+  assertSignaturesFor,
   createNativeSegwitDefaultWalletPolicy,
   createTaprootDefaultWalletPolicy,
+  withoutOtherDerivations,
 } from '@app/features/ledger/utils/bitcoin-ledger-utils';
 import {
   useCurrentAccountTaprootPayer,
@@ -119,8 +121,15 @@ function useSignBitcoinSoftwareTx() {
       } catch {
         try {
           taprootCallbacks.signAtIndex(tx, index, sighashTypes);
-        } catch {
-          // Signing failed, continue without this signature
+        } catch (error) {
+          // HACK -- Cat21: an input that was to be signed and got no signature
+          // is an error, so a request never comes back signed in part. Upstream:
+          // } catch {
+          //   // Signing failed, continue without this signature
+          // }
+          throw new Error(
+            `Input ${index + 1} could not be signed: ${isError(error) ? error.message : 'unknown'}`
+          );
         }
       }
     });
@@ -187,7 +196,13 @@ export function useSignLedgerBitcoinTx() {
         xpub: taprootExtendedPublicKey,
       });
 
-      const taprootSignatures = await app.signPsbt(psbt.toBase64(), taprootPolicy, null);
+      // HACK -- Cat21: the device sees only the inputs of the signing config as
+      // its own, and its answer covers exactly those. Upstream:
+      // const taprootSignatures = await app.signPsbt(psbt.toBase64(), taprootPolicy, null);
+      const taprootSignatures = assertSignaturesFor(
+        await app.signPsbt(withoutOtherDerivations(psbt, signingConfig), taprootPolicy, null),
+        taprootInputsToSign
+      );
 
       addTaprootInputSignaturesToPsbt(psbt, taprootSignatures);
     }
@@ -222,7 +237,12 @@ export function useSignLedgerBitcoinTx() {
         xpub: nativeSegwitExtendedPublicKey,
       });
 
-      const nativeSegwitSignatures = await app.signPsbt(psbt.toBase64(), nativeSegwitPolicy, null);
+      // HACK -- Cat21: as for taproot above. Upstream:
+      // const nativeSegwitSignatures = await app.signPsbt(psbt.toBase64(), nativeSegwitPolicy, null);
+      const nativeSegwitSignatures = assertSignaturesFor(
+        await app.signPsbt(withoutOtherDerivations(psbt, signingConfig), nativeSegwitPolicy, null),
+        nativeSegwitInputsToSign
+      );
 
       addNativeSegwitSignaturesToPsbt(psbt, nativeSegwitSignatures);
     }

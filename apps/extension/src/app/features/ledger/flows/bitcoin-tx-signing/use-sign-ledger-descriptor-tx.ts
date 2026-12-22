@@ -22,6 +22,32 @@ import {
 } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 
+/* HACK -- Cat21: takes the key derivations off every input outside the signing
+ * config and answers how to put them back. */
+function setOtherDerivationsAside(psbt: Psbt, signingConfig: BitcoinInputSigningConfig[]) {
+  const aside = psbt.data.inputs.flatMap((input, index) => {
+    if (signingConfig.some(config => config.index === index)) return [];
+    const { bip32Derivation, tapBip32Derivation } = input;
+    delete input.bip32Derivation;
+    delete input.tapBip32Derivation;
+    return [{ input, bip32Derivation, tapBip32Derivation }];
+  });
+  return () =>
+    aside.forEach(({ input, bip32Derivation, tapBip32Derivation }) => {
+      if (bip32Derivation) input.bip32Derivation = bip32Derivation;
+      if (tapBip32Derivation) input.tapBip32Derivation = tapBip32Derivation;
+    });
+}
+
+function countSignatures(psbt: Psbt) {
+  return psbt.data.inputs.map(
+    input =>
+      (input.partialSig?.length ?? 0) +
+      (input.tapKeySig ? 1 : 0) +
+      (input.tapScriptSig?.length ?? 0)
+  );
+}
+
 // Signs the PSBT input(s) controlled by a `wsh(...)` miniscript descriptor with a
 // Ledger device. Ledger can only sign such inputs through a registered
 // (non-standard) wallet policy, so per request we register a fresh policy (no
@@ -98,6 +124,11 @@ export function useSignLedgerDescriptorTx() {
       else delete input.partialSig;
     });
 
+    // HACK -- Cat21: the device signs every input whose key derivation it
+    // recognises, so the other inputs carry none while it signs.
+    const restoreDerivations = setOtherDerivationsAside(psbt, signingConfig);
+    const signaturesBefore = countSignatures(psbt);
+
     const ledgerState: LedgerState = {};
     await ledger.registerLedgerWallet({
       descriptor: descriptorInstance,
@@ -111,6 +142,15 @@ export function useSignLedgerDescriptorTx() {
       ledgerClient: app,
       ledgerState,
     });
+
+    // HACK -- Cat21: no input outside the signing config gained a signature.
+    restoreDerivations();
+    const signedOther = countSignatures(psbt).findIndex(
+      (count, index) =>
+        count !== signaturesBefore[index] && !signingConfig.some(config => config.index === index)
+    );
+    if (signedOther !== -1)
+      throw new Error(`The Ledger signed input ${signedOther + 1} without being asked`);
 
     return btc.Transaction.fromPSBT(psbt.toBuffer());
   };

@@ -26,6 +26,19 @@ import type {
  */
 const coinContentQuery = 'cat21-ord-coin-content';
 
+/** An index that does not answer in this time has failed the scan, so no screen waits forever. */
+const scanTimeoutMs = 60_000;
+
+function endingInTime<T>(scan: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error('The content index did not answer in time.')),
+      scanTimeoutMs
+    );
+    void scan.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
+
 /** A coin the query list does not hold has not been scanned: never clean. */
 const notScanned = 'This coin was not scanned.';
 
@@ -49,7 +62,7 @@ function useCoinScans(outpoints: string[], endpoints: ContentIndexEndpoints | nu
       queryKey: [coinContentQuery, endpoints, outpoint],
       queryFn: () =>
         endpoints
-          ? classifyOutpointAt(outpoint, endpoints)
+          ? endingInTime(classifyOutpointAt(outpoint, endpoints))
           : Promise.reject(new Error('This network has no content index.')),
       enabled: endpoints != null,
       staleTime: Infinity,

@@ -1,5 +1,256 @@
+// @vitest-environment jsdom
+import '@tests/unit/jsdom-bytes';
+
+import { bytesToHex } from '@noble/hashes/utils';
+import * as btc from '@scure/btc-signer';
+import { renderHook } from '@testing-library/react';
+import { type EsploraAnswer, esploraTxFetch } from '@tests/unit/esplora-tx-fetch';
+import {
+  fingerprint,
+  foreignKey,
+  psbtOf,
+  segwitKey,
+  segwitPayment,
+  taprootKey,
+  taprootPayment,
+  walletWrapper,
+} from '@tests/unit/psbt-signing-wallet';
+import { Psbt } from 'bitcoinjs-lib';
+import AppClient from 'ledger-bitcoin';
+
+import { getPsbtTxInputs } from '@leather.io/bitcoin';
+
+import { useSignLedgerBitcoinTx } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
+
+import { coinOnNetworkCopy } from '../coin-on-network';
+import type { ApprovedCoin } from '../psbt-signing.types';
+import { usePsbtSigner } from './use-psbt-signer';
+
+const mocks = vi.hoisted(() => ({
+  toDevice: vi.fn(),
+  listen: vi.fn(),
+  getTransactionHex: vi.fn(),
+}));
+vi.mock('@app/common/initial-search-params', () => ({
+  initialSearchParams: new URLSearchParams(),
+}));
+vi.mock('@shared/utils/analytics', () => ({ analytics: { track: () => undefined } }));
+vi.mock('@app/features/ledger/hooks/use-ledger-navigate', () => ({
+  useLedgerNavigate: () => ({ toConnectAndSignBitcoinTransactionStep: mocks.toDevice }),
+}));
+vi.mock('@app/features/ledger/flows/bitcoin-tx-signing/bitcoin-tx-signing-event-listeners', () => ({
+  listenForBitcoinTxLedgerSigning: mocks.listen,
+}));
+vi.mock('@app/query/bitcoin/clients/bitcoin-client', () => ({
+  useBitcoinClient: () => ({
+    transactionsApi: { getBitcoinTransactionHex: mocks.getTransactionHex },
+  }),
+}));
+
+const txid = 'ab'.repeat(32);
+const amount = 5_000n;
+const segwitScript = segwitPayment().script;
+const taprootScript = taprootPayment().script;
+
+type Input = Parameters<btc.Transaction['addInput']>[0];
+function inputOf(index: number, script: Uint8Array, extra: Input = {}): Input {
+  return { txid, index, witnessUtxo: { script, amount }, ...extra };
+}
+function serve(outputs: EsploraAnswer) {
+  const api = esploraTxFetch({ 'https://api.ordpool.space/api': { [txid]: outputs } });
+  vi.stubGlobal('fetch', api.fetch);
+}
+const ownOutput = {
+  scriptpubkey: bytesToHex(segwitScript),
+  scriptpubkey_address: segwitPayment().address,
+  value: Number(amount),
+};
+function approve(...vouts: number[]): ApprovedCoin[] {
+  return vouts.map(vout => ({ outpoint: `${txid}:${vout}`, shown: 'found' }));
+}
+function signer(type: 'software' | 'ledger' = 'software') {
+  return renderHook(() => usePsbtSigner(), { wrapper: walletWrapper({ type }) }).result.current;
+}
+function signatures(tx: btc.Transaction) {
+  return getPsbtTxInputs(tx).map(
+    input => (input.partialSig?.length ?? 0) + (input.tapKeySig ? 1 : 0)
+  );
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  serve([ownOutput, ownOutput]);
+});
+afterEach(() => vi.unstubAllGlobals());
+
 describe('the signer', () => {
-  it.todo('signs approved coins only and touches no other input');
-  it.todo('reads every coin afresh right before the signature');
-  it.todo('throws when an input it was to sign got no signature');
+  it('signs approved coins only and touches no other input', async () => {
+    const tx = psbtOf([inputOf(0, segwitScript), inputOf(1, segwitScript)]);
+    await expect(
+      signer().signPsbt({ tx, approvedCoins: approve(0), request: { kind: 'own-inputs' } })
+    ).rejects.toThrow(coinOnNetworkCopy.notApproved);
+    expect(signatures(tx)).toEqual([0, 0]);
+
+    const signed = await signer().signPsbt({
+      tx,
+      approvedCoins: approve(0),
+      request: { kind: 'site-named', positions: [0] },
+    });
+    expect(signatures(signed)).toEqual([1, 0]);
+  });
+
+  it('returns a request without own inputs as it came', async () => {
+    const tx = psbtOf([inputOf(0, btc.p2wpkh(foreignKey.publicKey).script)]);
+    const before = bytesToHex(tx.toPSBT());
+    const signed = await signer().signPsbt({
+      tx,
+      approvedCoins: [],
+      request: { kind: 'own-inputs' },
+    });
+    expect(bytesToHex(signed.toPSBT())).toBe(before);
+  });
+
+  it('throws for a sighash type the request does not allow, and signs it when allowed', async () => {
+    const sighashType = btc.SigHash.SINGLE_ANYONECANPAY;
+    const tx = psbtOf([inputOf(0, segwitScript, { sighashType })]);
+    const args = { tx, approvedCoins: approve(0), request: { kind: 'own-inputs' as const } };
+    await expect(signer().signPsbt(args)).rejects.toThrow(/Input 1 could not be signed/u);
+    const signed = await signer().signPsbt({ ...args, allowedSighash: [sighashType] });
+    const signature = signed.getInput(0).partialSig?.[0][1];
+    expect(signature?.at(-1)).toBe(sighashType);
+  });
+
+  it('throws when an input it was to sign got no signature', async () => {
+    const legacy = btc.p2pkh(segwitKey.publicKey);
+    serve([
+      ownOutput,
+      {
+        ...ownOutput,
+        scriptpubkey: bytesToHex(legacy.script),
+        scriptpubkey_address: legacy.address,
+      },
+    ]);
+    // A legacy input needs its whole parent transaction, which the PSBT lacks.
+    await expect(
+      signer().signPsbt({
+        tx: psbtOf([inputOf(0, segwitScript), inputOf(1, legacy.script)]),
+        approvedCoins: approve(0, 1),
+        request: { kind: 'own-inputs' },
+      })
+    ).rejects.toThrow(/Input 2 could not be signed/u);
+  });
+});
+
+describe('the Ledger path', () => {
+  it('reaches the device with the approved inputs only', async () => {
+    const tx = psbtOf([
+      inputOf(0, segwitScript),
+      inputOf(1, btc.p2wpkh(foreignKey.publicKey).script),
+    ]);
+    mocks.listen.mockResolvedValue(tx);
+    await signer('ledger').signPsbt({
+      tx,
+      approvedCoins: approve(0),
+      request: { kind: 'own-inputs' },
+    });
+    expect(mocks.toDevice.mock.calls.map(([, config]) => config)).toEqual([
+      [{ index: 0, derivationPath: "m/84'/0'/0'/0/0" }],
+    ]);
+  });
+
+  it('does not reach the device for a coin that differs from the network', async () => {
+    serve([{ ...ownOutput, value: 1 }]);
+    await expect(
+      signer('ledger').signPsbt({
+        tx: psbtOf([inputOf(0, segwitScript)]),
+        approvedCoins: approve(0),
+        request: { kind: 'own-inputs' },
+      })
+    ).rejects.toThrow(coinOnNetworkCopy.mismatch);
+    expect(mocks.toDevice).not.toHaveBeenCalled();
+  });
+
+  const segwitPath = "m/84'/0'/0'/0/0";
+  const taprootPath = "m/86'/0'/0'/0/0";
+
+  /**
+   * A device: it signs every input whose derivation names its fingerprint, the
+   * segwit ones under a `wpkh` policy, the taproot ones under a `tr` policy.
+   */
+  function device({ alsoSigns, skips }: { alsoSigns?: number; skips?: number } = {}): AppClient {
+    const app: AppClient = Object.create(AppClient.prototype);
+    app.getMasterFingerprint = () => Promise.resolve(fingerprint);
+    app.getExtendedPubkey = () => Promise.resolve(segwitKey.node.publicExtendedKey);
+    app.signPsbt = (psbt, policy) => {
+      const parsed = Psbt.fromBase64(typeof psbt === 'string' ? psbt : '');
+      const tx = btc.Transaction.fromPSBT(parsed.toBuffer());
+      const isTaproot = policy.descriptorTemplate.startsWith('tr(');
+      const recognised = parsed.data.inputs.flatMap((input, index) => {
+        const derivations = isTaproot ? input.tapBip32Derivation : input.bip32Derivation;
+        return derivations?.some(d => d.masterFingerprint.toString('hex') === fingerprint)
+          ? [index]
+          : [];
+      });
+      const indexes = [...recognised, ...(alsoSigns === undefined ? [] : [alsoSigns])].filter(
+        index => index !== skips
+      );
+      return Promise.resolve(
+        indexes.map(index => {
+          tx.signIdx((isTaproot ? taprootKey : segwitKey).privateKey, index);
+          const { partialSig, tapKeySig } = tx.getInput(index);
+          const signature = isTaproot ? tapKeySig : partialSig?.[0][1];
+          if (!signature) throw new Error('The test device made no signature');
+          return [
+            index,
+            { pubkey: Buffer.from(segwitKey.publicKey), signature: Buffer.from(signature) },
+          ];
+        })
+      );
+    };
+    return app;
+  }
+
+  function psbtWithDerivations() {
+    const tx = psbtOf([
+      inputOf(0, segwitScript),
+      inputOf(1, segwitScript, {
+        bip32Derivation: [
+          [
+            segwitKey.publicKey,
+            { fingerprint: parseInt(fingerprint, 16), path: btc.bip32Path(segwitPath) },
+          ],
+        ],
+      }),
+      inputOf(2, taprootScript, { tapInternalKey: taprootKey.publicKey.slice(1) }),
+    ]);
+    return tx.toPSBT();
+  }
+  const config = [
+    { index: 0, derivationPath: segwitPath },
+    { index: 2, derivationPath: taprootPath },
+  ];
+  function ledgerSigner() {
+    mocks.getTransactionHex.mockRejectedValue(new Error('not served'));
+    return renderHook(() => useSignLedgerBitcoinTx(), {
+      wrapper: walletWrapper({ type: 'ledger' }),
+    }).result.current;
+  }
+
+  it('gets no signature for an input outside the config, whose fields stay', async () => {
+    const signed = await ledgerSigner()(device(), psbtWithDerivations(), config);
+    expect(signatures(signed)).toEqual([1, 0, 1]);
+    expect(signed.getInput(1).bip32Derivation).toHaveLength(1);
+  });
+
+  it('is an error when the device signs an input it was not asked to', async () => {
+    await expect(
+      ledgerSigner()(device({ alsoSigns: 1 }), psbtWithDerivations(), config.slice(0, 1))
+    ).rejects.toThrow('The Ledger signed input 2 without being asked');
+  });
+
+  it('is an error when the device leaves an input unsigned', async () => {
+    await expect(
+      ledgerSigner()(device({ skips: 0 }), psbtWithDerivations(), config)
+    ).rejects.toThrow('Input 1 was not signed by the Ledger');
+  });
 });

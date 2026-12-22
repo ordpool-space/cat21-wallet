@@ -5,6 +5,8 @@ import { coinAssetLines, fundingNoticeView } from 'ordpool-sdk/core';
 import { truncateMiddle } from '@leather.io/utils';
 
 import { Cat21CoinContentLine } from '@app/features/cat21-confirmation/cat21-coin-content-line';
+import { coinOnNetworkCopy } from '@app/features/psbt-signer/coin-on-network';
+import type { CoinsOnNetwork } from '@app/features/psbt-signer/hooks/use-coins-on-network';
 
 import { plainSendCopy, useCoinLinkFor } from './plain-send-coins-notice';
 import { coinOutpoint } from './plain-send-coins.model';
@@ -32,12 +34,17 @@ interface SignedInput {
 /**
  * Which inputs the dialog names: every input the wallet signs, whether the
  * signer marks it (`toSign`, the index-zero addresses) or the descriptor signs
- * it (`signedInputIndexes`, a wsh policy), and every input on the wallet's own
+ * it (`signedInputIndexes`, a wsh policy), every input whose scripts contain
+ * one of the wallet's keys (`ownInputs`), and every input on the wallet's own
  * addresses it does not sign.
  */
 export function inputsTheWalletNames(
   inputs: RequestInput[],
-  wallet: { signedInputIndexes: readonly number[]; ownAddresses: readonly string[] }
+  wallet: {
+    signedInputIndexes: readonly number[];
+    ownAddresses: readonly string[];
+    ownInputs: readonly number[];
+  }
 ): SignedInput[] {
   return inputs.map((input, position) => ({
     txid: input.txid,
@@ -45,6 +52,7 @@ export function inputsTheWalletNames(
     named:
       input.toSign ||
       wallet.signedInputIndexes.includes(position) ||
+      wallet.ownInputs.includes(position) ||
       (input.address != null && wallet.ownAddresses.includes(input.address)),
   }));
 }
@@ -60,6 +68,8 @@ const noOutpoint = 'The request does not name the coin this input spends.';
 
 interface PsbtSignedInputsContentProps {
   inputs: SignedInput[];
+  /** What the network says about the coins the wallet signs. */
+  coins: CoinsOnNetwork;
 }
 
 /** Every input the dialog names, each with its outpoint when the PSBT names one. */
@@ -75,14 +85,25 @@ function signedOutpoints(inputs: SignedInput[]): SignedOutpoint[] {
 }
 
 /**
+ * Whether the content scan of a named input still runs. A finished scan counts
+ * as checked whatever it answers, "Content unknown" included.
+ */
+export function useIsCheckingNamedInputs(inputs: SignedInput[]): boolean {
+  const outpoints = signedOutpoints(inputs).flatMap(({ outpoint }) => outpoint ?? []);
+  const contents = useSignedInputContents(outpoints);
+  return outpoints.some(outpoint => contents.contentOf(outpoint).state === 'checking');
+}
+
+/**
  * What each of the wallet's inputs in a signPsbt request carries (every input
  * it signs, and every input on its own addresses it does not sign), always
  * visible above the collapsed inputs and outputs: the SDK's asset lines,
  * "Plain bitcoin", "Content unknown" for a failed or unindexed scan (with
- * Retry), or that the coin cannot be checked on this network. It names and
+ * Retry), or that the coin cannot be checked on this network. Under a coin the
+ * network does not have, or could not be asked about, it says so. It names and
  * never blocks: the request is the site's, and the person decides.
  */
-export function PsbtSignedInputsContent({ inputs }: PsbtSignedInputsContentProps) {
+export function PsbtSignedInputsContent({ inputs, coins }: PsbtSignedInputsContentProps) {
   const signed = signedOutpoints(inputs);
   const contents = useSignedInputContents(
     signed.flatMap(({ outpoint }) => (outpoint == null ? [] : [outpoint]))
@@ -116,9 +137,61 @@ export function PsbtSignedInputsContent({ inputs }: PsbtSignedInputsContentProps
             onRetry={contents.retryScans}
             isRetrying={contents.isRetrying}
           />
+          {label ? <CoinOnNetworkLine outpoint={label} coins={coins} /> : null}
         </Flex>
       ))}
     </Flex>
+  );
+}
+
+interface CoinOnNetworkLineProps {
+  outpoint: string;
+  coins: CoinsOnNetwork;
+}
+
+function CoinOnNetworkLine({ outpoint, coins }: CoinOnNetworkLineProps) {
+  const coin = coins.coinOf(outpoint);
+  if (coin?.state === 'not-found') {
+    return (
+      <styled.span textStyle="body.02" data-testid={SendCryptoAssetSelectors.PsbtCoinNotFound}>
+        {coinOnNetworkCopy.notFound}
+      </styled.span>
+    );
+  }
+  if (coin?.state === 'read-failed') {
+    return (
+      <Flex gap="space.03" alignItems="center" flexWrap="wrap">
+        <styled.span
+          textStyle="body.02"
+          title={coin.reason}
+          data-testid={SendCryptoAssetSelectors.PsbtCoinReadFailed}
+        >
+          {coinOnNetworkCopy.readFailed}
+        </styled.span>
+        <RetryButton onRetry={coins.readAgain} isRetrying={coins.isReadingAgain} />
+      </Flex>
+    );
+  }
+  return null;
+}
+
+interface RetryButtonProps {
+  onRetry(): void;
+  isRetrying: boolean;
+}
+
+function RetryButton({ onRetry, isRetrying }: RetryButtonProps) {
+  return (
+    <styled.button
+      type="button"
+      onClick={onRetry}
+      aria-busy={isRetrying}
+      textStyle="label.02"
+      textDecoration="underline"
+      cursor="pointer"
+    >
+      Retry
+    </styled.button>
   );
 }
 
@@ -172,16 +245,7 @@ function SignedInputLine({ content, linkFor, onRetry, isRetrying }: SignedInputL
         >
           {plainSendCopy.contentUnknown}
         </styled.span>
-        <styled.button
-          type="button"
-          onClick={onRetry}
-          aria-busy={isRetrying}
-          textStyle="label.02"
-          textDecoration="underline"
-          cursor="pointer"
-        >
-          Retry
-        </styled.button>
+        <RetryButton onRetry={onRetry} isRetrying={isRetrying} />
       </Flex>
     );
   }

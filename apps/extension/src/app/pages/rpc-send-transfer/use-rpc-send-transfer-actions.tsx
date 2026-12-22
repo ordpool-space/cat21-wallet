@@ -15,6 +15,7 @@ import { analytics } from '@shared/utils/analytics';
 import { useGenerateUnsignedBitcoinTx } from '@app/common/transactions/bitcoin/use-generate-bitcoin-tx';
 import { getTransactionActions } from '@app/components/rpc-transaction-request/get-transaction-actions';
 import { useFeeEditorContext } from '@app/features/fee-editor/fee-editor.context';
+import { useAssertPickedCoinsOnNetwork } from '@app/features/psbt-signer/hooks/use-assert-picked-coins-on-network';
 import { useBitcoinBroadcastTransaction } from '@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction';
 import { useSignBitcoinTx } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 
@@ -28,6 +29,8 @@ export function useRpcSendTransferActions() {
   const [isBroadcasting, setIsBroadcasting] = useState(false);
   const generateTx = useGenerateUnsignedBitcoinTx({ throwError: true });
   const signTransaction = useSignBitcoinTx();
+  // HACK -- Cat21: the request names the network, so the coins are checked on it.
+  const assertPickedCoinsOnNetwork = useAssertPickedCoinsOnNetwork();
   const { broadcastTx } = useBitcoinBroadcastTransaction();
   const navigate = useNavigate();
 
@@ -56,6 +59,9 @@ export function useRpcSendTransferActions() {
         if (!feeRate) return logger.error('No fee rate to generate tx');
         const resp = generateTx({ amount, recipients }, feeRate, utxos);
         if (!resp) return logger.error('Attempted to generate raw tx, but no tx exists');
+
+        // HACK -- Cat21: a signature needs every coin on the network the request names.
+        await assertPickedCoinsOnNetwork(resp.psbt);
 
         const tx = await signTransaction(resp.psbt, resp.signingConfig);
 
@@ -113,6 +119,7 @@ export function useRpcSendTransferActions() {
     recipients,
     utxos,
     signTransaction,
+    assertPickedCoinsOnNetwork,
     broadcastTx,
     tabId,
     requestId,

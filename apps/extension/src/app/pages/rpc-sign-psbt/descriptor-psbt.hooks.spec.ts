@@ -4,6 +4,8 @@ import * as btc from '@scure/btc-signer';
 
 import { compileWshDescriptor } from '@leather.io/bitcoin';
 
+import type { ApprovedCoin } from '@app/features/psbt-signer/psbt-signing.types';
+
 import { useSignDescriptorPsbt } from './descriptor-psbt.hooks';
 
 const mocks = vi.hoisted(() => {
@@ -11,6 +13,7 @@ const mocks = vi.hoisted(() => {
   return {
     walletState,
     signPsbt: vi.fn(),
+    passSigningGate: vi.fn(),
     toConnectAndSignBitcoinTransactionStep: vi.fn(),
     listenForBitcoinTxLedgerSigning: vi.fn(),
   };
@@ -44,6 +47,10 @@ vi.mock('@app/features/psbt-signer/hooks/use-psbt-signer', () => ({
   usePsbtSigner: () => ({ signPsbt: mocks.signPsbt }),
 }));
 
+vi.mock('@app/features/psbt-signer/hooks/use-psbt-signing-gate', () => ({
+  usePsbtSigningGate: () => mocks.passSigningGate,
+}));
+
 vi.mock('@app/store/networks/networks.selectors', () => ({
   useCurrentNetwork: () => ({ chain: { bitcoin: { mode: 'mainnet' } } }),
 }));
@@ -72,6 +79,7 @@ function deriveAddressIndexKey(seedByte: number) {
 const accountKeychain = makeNativeSegwitAccountKeychain(1);
 const accountAddressIndexKey = deriveAddressIndexKey(1);
 const cosignerAddressIndexKey = deriveAddressIndexKey(2);
+const approvedCoins: ApprovedCoin[] = [{ outpoint: `${'00'.repeat(32)}:0`, shown: 'found' }];
 const accountDerivationPath = "m/84'/0'/0'/0/0";
 const multiSigDescriptor = `wsh(multi(2,${makeNativeSegwitAccountKeychain(2).publicExtendedKey}/0/0,${accountKeychain.publicExtendedKey}/0/0))`;
 const rawPubkeyCosignerDescriptor = `wsh(multi(2,${bytesToHex(requireBytes(cosignerAddressIndexKey.publicKey))},${accountKeychain.publicExtendedKey}/0/0))`;
@@ -129,18 +137,18 @@ describe(useSignDescriptorPsbt.name, () => {
       const psbtHex = buildDescriptorPsbtHex(multiSigDescriptor, [cosignerAddressIndexKey]);
       mocks.signPsbt.mockImplementation(({ tx }: { tx: btc.Transaction }) => tx);
 
-      await expect(useSignDescriptorPsbt()(psbtHex, multiSigDescriptor)).rejects.toThrow(
-        'Failed to add signature to descriptor input'
-      );
+      await expect(
+        useSignDescriptorPsbt()(psbtHex, multiSigDescriptor, approvedCoins)
+      ).rejects.toThrow('Failed to add signature to descriptor input');
     });
 
     test('rejects when no signature is added at all', async () => {
       const psbtHex = buildDescriptorPsbtHex(multiSigDescriptor, []);
       mocks.signPsbt.mockImplementation(({ tx }: { tx: btc.Transaction }) => tx);
 
-      await expect(useSignDescriptorPsbt()(psbtHex, multiSigDescriptor)).rejects.toThrow(
-        'Failed to add signature to descriptor input'
-      );
+      await expect(
+        useSignDescriptorPsbt()(psbtHex, multiSigDescriptor, approvedCoins)
+      ).rejects.toThrow('Failed to add signature to descriptor input');
     });
 
     test('resolves with the signed psbt when the wallet adds its own signature', async () => {
@@ -150,7 +158,7 @@ describe(useSignDescriptorPsbt.name, () => {
         return tx;
       });
 
-      const signedTx = await useSignDescriptorPsbt()(psbtHex, multiSigDescriptor);
+      const signedTx = await useSignDescriptorPsbt()(psbtHex, multiSigDescriptor, approvedCoins);
 
       expect(hasPartialSigFor(signedTx, 0, requireBytes(accountAddressIndexKey.publicKey))).toBe(
         true
@@ -165,18 +173,18 @@ describe(useSignDescriptorPsbt.name, () => {
     test('rejects when no psbt input is locked by the descriptor', async () => {
       const psbtHex = buildNonDescriptorPsbtHex();
 
-      await expect(useSignDescriptorPsbt()(psbtHex, multiSigDescriptor)).rejects.toThrow(
-        'No PSBT input is locked by the provided descriptor'
-      );
+      await expect(
+        useSignDescriptorPsbt()(psbtHex, multiSigDescriptor, approvedCoins)
+      ).rejects.toThrow('No PSBT input is locked by the provided descriptor');
       expect(mocks.signPsbt).not.toHaveBeenCalled();
     });
 
     test('rejects when the current account is not part of the descriptor', async () => {
       const psbtHex = buildDescriptorPsbtHex(foreignDescriptor, []);
 
-      await expect(useSignDescriptorPsbt()(psbtHex, foreignDescriptor)).rejects.toThrow(
-        'is not part of this descriptor'
-      );
+      await expect(
+        useSignDescriptorPsbt()(psbtHex, foreignDescriptor, approvedCoins)
+      ).rejects.toThrow('is not part of this descriptor');
       expect(mocks.signPsbt).not.toHaveBeenCalled();
     });
   });
@@ -189,9 +197,9 @@ describe(useSignDescriptorPsbt.name, () => {
     test('fails fast when a co-signer key is a raw public key', async () => {
       const psbtHex = buildDescriptorPsbtHex(rawPubkeyCosignerDescriptor, []);
 
-      await expect(useSignDescriptorPsbt()(psbtHex, rawPubkeyCosignerDescriptor)).rejects.toThrow(
-        'Ledger cannot sign this descriptor'
-      );
+      await expect(
+        useSignDescriptorPsbt()(psbtHex, rawPubkeyCosignerDescriptor, approvedCoins)
+      ).rejects.toThrow('Ledger cannot sign this descriptor');
       expect(mocks.toConnectAndSignBitcoinTransactionStep).not.toHaveBeenCalled();
       expect(mocks.listenForBitcoinTxLedgerSigning).not.toHaveBeenCalled();
     });
@@ -208,7 +216,7 @@ describe(useSignDescriptorPsbt.name, () => {
       });
       mocks.listenForBitcoinTxLedgerSigning.mockResolvedValue(deviceSignedTx);
 
-      const signedTx = await useSignDescriptorPsbt()(psbtHex, multiSigDescriptor);
+      const signedTx = await useSignDescriptorPsbt()(psbtHex, multiSigDescriptor, approvedCoins);
 
       expect(signedTx).toBe(deviceSignedTx);
       expect(mocks.toConnectAndSignBitcoinTransactionStep).toHaveBeenCalledWith(
@@ -227,15 +235,30 @@ describe(useSignDescriptorPsbt.name, () => {
       );
     });
 
+    test('passes the approved coins through the signing gate before the device signs', async () => {
+      const psbtHex = buildDescriptorPsbtHex(multiSigDescriptor, [cosignerAddressIndexKey]);
+      mocks.passSigningGate.mockRejectedValueOnce(new Error('not found there'));
+
+      await expect(
+        useSignDescriptorPsbt()(psbtHex, multiSigDescriptor, approvedCoins)
+      ).rejects.toThrow('not found there');
+      expect(mocks.passSigningGate).toHaveBeenCalledWith(
+        [expect.objectContaining({ index: 0 })],
+        { kind: 'descriptor', positions: [0] },
+        approvedCoins
+      );
+      expect(mocks.toConnectAndSignBitcoinTransactionStep).not.toHaveBeenCalled();
+    });
+
     test('rejects when the device result lacks the wallet signature', async () => {
       const psbtHex = buildDescriptorPsbtHex(multiSigDescriptor, [cosignerAddressIndexKey]);
       mocks.listenForBitcoinTxLedgerSigning.mockResolvedValue(
         buildDescriptorTx(multiSigDescriptor, [cosignerAddressIndexKey])
       );
 
-      await expect(useSignDescriptorPsbt()(psbtHex, multiSigDescriptor)).rejects.toThrow(
-        'Failed to add signature to descriptor input'
-      );
+      await expect(
+        useSignDescriptorPsbt()(psbtHex, multiSigDescriptor, approvedCoins)
+      ).rejects.toThrow('Failed to add signature to descriptor input');
     });
   });
 });
