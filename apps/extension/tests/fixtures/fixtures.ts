@@ -1,4 +1,4 @@
-import { BrowserContext, Page, test as base, chromium } from '@playwright/test';
+import { BrowserContext, Page, type Request, test as base, chromium } from '@playwright/test';
 import { GlobalPage } from '@tests/page-object-models/global.page';
 import { HomePage } from '@tests/page-object-models/home.page';
 import { NetworkPage } from '@tests/page-object-models/network.page';
@@ -165,11 +165,18 @@ export const test = base.extend<TestFixtures & TestOptions>({
     const liveRequests = new Set<string>();
     const unstubbedRequests = new Set<string>();
     const servedStubs = new Set<string>();
+    /* The requests a stub answered. When a page closes meanwhile, the browser
+       may send such a request itself: no host but loopback resolves
+       (`browserLockArgs`), and the run's net log is checked for any other. */
+    const stubbedRequests = new WeakSet<Request>();
     const pending: Promise<void>[] = [];
     await installLiveNetStubs(
       context,
       key => unstubbedRequests.add(key),
-      stubKey => servedStubs.add(stubKey)
+      (stubKey, request) => {
+        servedStubs.add(stubKey);
+        stubbedRequests.add(request);
+      }
     );
     /* HACK -- Cat21: Stacks off in cat21-wallet. The extension refuses every
        request to Hiro, BNS v2, Gamma and Sanity before it is sent
@@ -195,7 +202,8 @@ export const test = base.extend<TestFixtures & TestOptions>({
           return peer ? { address: peer.ipAddress } : 'none';
         } catch {
           // Its page closed meanwhile. The verdict below keeps such a request
-          // as one that may have been live, unless its URL names this machine.
+          // as one that may have been live, unless its URL names this machine
+          // or a stub took it.
           return 'unreadable';
         }
       }
@@ -203,7 +211,10 @@ export const test = base.extend<TestFixtures & TestOptions>({
         readPeer().then(peer => {
           const verdict = liveRequestVerdict(url, peer);
           if (verdict === 'live') liveRequests.add(key);
-          if (verdict === 'unresolved') liveRequests.add(`${key} (unresolved)`);
+          // One a stub took is left to the browser lock and the net-log check.
+          if (verdict === 'unresolved' && !stubbedRequests.has(request)) {
+            liveRequests.add(`${key} (unresolved)`);
+          }
         })
       );
     });

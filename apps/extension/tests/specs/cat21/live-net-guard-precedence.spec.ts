@@ -1,4 +1,4 @@
-import { chromium, expect, test } from '@playwright/test';
+import { type Request, chromium, expect, test } from '@playwright/test';
 import { GlobalPage } from '@tests/page-object-models/global.page';
 
 import { installLiveNetStubs } from '../../fixtures/live-net-stubs';
@@ -52,6 +52,36 @@ test.describe('live-network guard precedence', () => {
         'GET 127.0.0.2 /chrome-extension-probe',
       ]);
       expect(served).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  });
+
+  test('a request a stub answered is named, also once its page is closed', async () => {
+    const overrideExe = process.env.PW_CHROMIUM_EXE || undefined;
+    const browser = await chromium.launch(overrideExe ? { executablePath: overrideExe } : {});
+    try {
+      const context = await browser.newContext();
+      const finished: Request[] = [];
+      const answered: Request[] = [];
+      const unstubbed: string[] = [];
+      context.on('requestfinished', request => finished.push(request));
+      await installLiveNetStubs(
+        context,
+        key => unstubbed.push(key),
+        (_stubKey, request) => answered.push(request)
+      );
+      const page = await context.newPage();
+      // The stub names no CORS header; the request finishes all the same.
+      await page.evaluate(() =>
+        fetch('https://api.ordpool.space/api/v1/prices', { mode: 'no-cors' })
+      );
+      await expect.poll(() => finished.length).toBe(1);
+      await page.close();
+
+      expect(answered).toHaveLength(1);
+      expect(answered[0] === finished[0]).toBe(true);
+      expect(unstubbed).toEqual([]);
     } finally {
       await browser.close();
     }

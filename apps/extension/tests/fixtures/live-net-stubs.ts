@@ -1,4 +1,4 @@
-import type { BrowserContext, Route } from '@playwright/test';
+import type { BrowserContext, Request, Route } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,7 +24,9 @@ import { fileURLToPath } from 'node:url';
 
    Every fixture a request was answered from is reported through `onServed`
    (`<match> <METHOD> <url>`), so a run shows which captured hosts the
-   extension still asks and a fixture no test is served can be dropped. */
+   extension still asks and a fixture no test is served can be dropped.
+   `onServed` also names the request itself: the fixture then knows that a
+   stub took it even when its page closes before the response is read. */
 
 interface LiveNetStub {
   match: 'exact' | 'template';
@@ -106,7 +108,7 @@ export function liveNetKey(method: string, url: URL): string {
 export async function installLiveNetStubs(
   context: BrowserContext,
   onUnstubbed: (key: string) => void,
-  onServed: (stubKey: string) => void
+  onServed: (stubKey: string, request: Request) => void
 ): Promise<void> {
   await context.route(isRemoteHttp, async (route: Route) => {
     const request = route.request();
@@ -116,7 +118,7 @@ export async function installLiveNetStubs(
       STUBS.get(`exact ${method} ${url.href}`) ??
       STUBS.get(`template ${method} ${liveNetTemplateOf(url.href)}`);
     if (stub) {
-      onServed(`${stub.match} ${stub.method} ${stub.url}`);
+      onServed(`${stub.match} ${stub.method} ${stub.url}`, request);
       await route.fulfill({
         status: stub.status,
         contentType: stub.contentType,
