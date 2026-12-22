@@ -7,6 +7,7 @@ import {
   assertCoinsApproved,
   assertCoinsFound,
   coinOnNetworkCopy,
+  inputsOnNetwork,
   readCoinsOnNetwork,
 } from './coin-on-network';
 import type {
@@ -133,8 +134,41 @@ describe('a coin on the named network', () => {
   it('asks once per transaction', async () => {
     const api = serve(mainnet, [outputOn(mainnet), outputOn(mainnet)]);
     const read = await readCoinsOnNetwork([coin, coinOf(coin.script, 1)], mainnet);
-    expect([...read.values()]).toEqual([{ state: 'found' }, { state: 'found' }]);
+    const found = { state: 'found', script: coin.script, value: coin.amount };
+    expect([...read.values()]).toEqual([found, found]);
     expect(api.calls).toHaveLength(1);
+  });
+});
+
+describe('the inputs of a request as the network answers them', () => {
+  const second = { ...coin, vout: 1, outpoint: `${coin.txid}:1`, amount: 7_000n };
+  const plan: PsbtSigningPlan = {
+    ownInputs: [],
+    coins: [second, coin],
+    targets: [],
+    refusal: null,
+  };
+  const found: CoinOnNetwork = { state: 'found', script: coin.script, value: 5_000n };
+
+  it('gives script and value of a coin it has, and unknown for one it does not know', () => {
+    const answers = new Map<string, CoinOnNetwork>([
+      [coin.outpoint, found],
+      [second.outpoint, { state: 'not-found' }],
+    ]);
+    expect(inputsOnNetwork(plan, outpoint => answers.get(outpoint))).toEqual([
+      { index: 0, outpoint: second.outpoint, coin: 'unknown' },
+      { index: 1, outpoint: coin.outpoint, coin: { script: coin.script, value: 5_000n } },
+    ]);
+  });
+
+  it.each<CoinOnNetwork | undefined>([
+    undefined,
+    { state: 'read-failed', reason: 'HTTP 503' },
+    { state: 'mismatch', reason: 'The amount differs.' },
+  ])('gives nothing while a coin has no usable answer: %o', answer => {
+    expect(
+      inputsOnNetwork(plan, outpoint => (outpoint === coin.outpoint ? answer : found))
+    ).toBeNull();
   });
 });
 

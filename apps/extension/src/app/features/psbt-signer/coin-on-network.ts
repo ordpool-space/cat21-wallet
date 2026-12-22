@@ -1,4 +1,4 @@
-import { bytesToHex } from '@noble/hashes/utils';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { z } from 'zod';
 
 import { getAddressFromOutScript, getBtcSignerLibNetworkConfigByMode } from '@leather.io/bitcoin';
@@ -6,6 +6,7 @@ import { getAddressFromOutScript, getBtcSignerLibNetworkConfigByMode } from '@le
 import type {
   ApprovedCoin,
   CoinOnNetwork,
+  InputOnNetwork,
   PsbtSigningPlan,
   SigningNetwork,
   SpentCoin,
@@ -102,7 +103,13 @@ function compareCoin(
   const isOfThisNetwork = address
     ? output.scriptpubkey_address === address
     : network.mode === 'mainnet';
-  if (isOfThisNetwork) return { state: 'found' };
+  if (isOfThisNetwork) {
+    return {
+      state: 'found',
+      script: hexToBytes(output.scriptpubkey),
+      value: BigInt(output.value),
+    };
+  }
   return mismatch('The address is not of this network.');
 }
 
@@ -148,6 +155,24 @@ export function refusalFor(
     return coinOnNetworkCopy.notOnTestNetwork(network.name);
   }
   return null;
+}
+
+/**
+ * Every input of a request with its coin as the network answered it, in the
+ * order of the transaction, or `null` while a coin has no usable answer: it is
+ * still read, could not be read, or differs from the PSBT.
+ */
+export function inputsOnNetwork(
+  { coins }: PsbtSigningPlan,
+  coinOf: (outpoint: string) => CoinOnNetwork | undefined
+): InputOnNetwork[] | null {
+  const inputs = coins.flatMap(({ outpoint }, index): InputOnNetwork[] => {
+    const read = coinOf(outpoint);
+    if (read?.state === 'not-found') return [{ index, outpoint, coin: 'unknown' }];
+    if (read?.state !== 'found') return [];
+    return [{ index, outpoint, coin: { script: read.script, value: read.value } }];
+  });
+  return inputs.length === coins.length ? inputs : null;
 }
 
 /** Why a request is refused after its coins were read, or `null`. */

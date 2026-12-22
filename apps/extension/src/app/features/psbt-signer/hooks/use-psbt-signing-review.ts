@@ -1,8 +1,8 @@
 import type { TransactionInput } from '@scure/btc-signer/psbt';
 
-import { refusalAfterRead } from '../coin-on-network';
+import { inputsOnNetwork, refusalAfterRead } from '../coin-on-network';
 import { planPsbtSigning, signingRequestOf } from '../psbt-signing-plan';
-import type { ApprovedCoin } from '../psbt-signing.types';
+import type { ApprovedCoin, InputOnNetwork } from '../psbt-signing.types';
 import { type CoinsOnNetwork, useCoinsOnNetwork } from './use-coins-on-network';
 import { useOwnPublicKeys } from './use-own-public-keys';
 import { useSigningNetwork } from './use-signing-network';
@@ -31,6 +31,8 @@ interface PsbtSigningReview {
   /** Whether a coin could not be read, so that reading again may help. */
   canReadAgain: boolean;
   fee: FeeKnowledge;
+  /** Every input with its coin as the network answered it; `null` until all are read. */
+  networkInputs: InputOnNetwork[] | null;
   /** The coins of the request with what is known about each: what Confirm approves. */
   approvedCoins: ApprovedCoin[];
 }
@@ -55,16 +57,19 @@ export function usePsbtSigningReview({
     allowedSighash
   );
   const coins = useCoinsOnNetwork(plan.coins);
-  const read = plan.coins.flatMap(({ outpoint, isProven }) => {
+  const read = plan.coins.flatMap(({ outpoint }) => {
     const coin = coins.coinOf(outpoint);
-    return coin ? [{ outpoint, isProven, state: coin.state }] : [];
+    return coin ? [{ outpoint, state: coin.state }] : [];
   });
+  const networkInputs = inputsOnNetwork(plan, coins.coinOf);
   const refusal = plan.refusal ?? refusalAfterRead(plan, coins.coinOf, network);
 
   function feeKnowledge(): FeeKnowledge {
     if (refusal !== null) return 'none';
-    if (coins.isReading) return 'reading';
-    return read.every(({ state, isProven }) => state === 'found' || isProven)
+    if (networkInputs === null) return 'reading';
+    return networkInputs.every(
+      ({ coin, index }) => coin !== 'unknown' || plan.coins[index].isProven
+    )
       ? 'known'
       : 'coin-unknown';
   }
@@ -75,6 +80,7 @@ export function usePsbtSigningReview({
     refusal,
     canReadAgain: read.some(({ state }) => state === 'read-failed'),
     fee: feeKnowledge(),
+    networkInputs,
     approvedCoins: read.map(({ outpoint, state }) => ({ outpoint, shown: state })),
   };
 }

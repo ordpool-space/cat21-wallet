@@ -32,10 +32,22 @@ export interface PsbtSigningPlan {
 
 /** What the named network's bitcoin API says about a coin a request spends. */
 export type CoinOnNetwork =
-  | { state: 'found' }
+  | { state: 'found'; script: Uint8Array; value: bigint }
   | { state: 'not-found' }
   | { state: 'read-failed'; reason: string }
   | { state: 'mismatch'; reason: string };
+
+/**
+ * One input of a request with the coin as the network answered it, not as the
+ * PSBT gives it: its script and value, or `unknown` for a coin the network does
+ * not know.
+ */
+export interface InputOnNetwork {
+  /** The input's position in the transaction. */
+  index: number;
+  outpoint: string;
+  coin: { script: Uint8Array; value: bigint } | 'unknown';
+}
 
 /** The network a request is for: its name, its address form and its bitcoin API. */
 export interface SigningNetwork {
