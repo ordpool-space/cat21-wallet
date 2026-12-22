@@ -1,0 +1,62 @@
+import { type BrowserContext, type Page, type Request, expect } from '@playwright/test';
+
+/** How long a page asks nothing before its requests count as done. */
+const quietMs = 500;
+
+interface PageRequests {
+  open: Set<Request>;
+  changedAt: number;
+}
+const requestsOf = new WeakMap<Page, PageRequests>();
+
+/** Follows the requests of every page the context opens from here on. */
+export function followRequests(context: BrowserContext) {
+  context.on('page', page => {
+    const requests: PageRequests = { open: new Set(), changedAt: Date.now() };
+    requestsOf.set(page, requests);
+    function remove(request: Request) {
+      requests.open.delete(request);
+      requests.changedAt = Date.now();
+    }
+    page.on('request', request => {
+      requests.open.add(request);
+      requests.changedAt = Date.now();
+    });
+    page.on('requestfailed', remove);
+    page.on('requestfinished', async request => {
+      // The live-net guard reads this too, and cannot once the page is closed.
+      try {
+        await (await request.response())?.serverAddr();
+      } catch (error) {
+        // A page that closed itself meanwhile has nothing left to wait for.
+        if (!page.isClosed()) throw error;
+      }
+      remove(request);
+    });
+  });
+}
+
+/** Waits until exactly the requests of these methods are open, and no other follows. */
+export async function waitForOpenRequests(page: Page, methods: string[]) {
+  const requests = requestsOf.get(page);
+  if (!requests) throw new Error('followRequests has to run before the page opens');
+  await expect
+    .poll(
+      () => ({
+        open: [...requests.open].map(request => request.method()),
+        isQuiet: Date.now() - requests.changedAt >= quietMs,
+      }),
+      { timeout: 15_000 }
+    )
+    .toEqual({ open: methods, isQuiet: true });
+}
+
+/**
+ * Closes a page once no request of it is open. A request that is under way when
+ * its page closes loses its route: the browser starts it itself and cancels it,
+ * so the net log lists it as tried and not answered.
+ */
+export async function closeOnceAnswered(page: Page) {
+  await waitForOpenRequests(page, []);
+  await page.close();
+}

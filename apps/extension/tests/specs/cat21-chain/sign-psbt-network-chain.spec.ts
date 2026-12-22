@@ -1,4 +1,5 @@
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
+import * as secp from '@noble/secp256k1';
 import { type BrowserContext, type Page, expect } from '@playwright/test';
 import { HDKey } from '@scure/bip32';
 import { generateMnemonic, mnemonicToSeedSync } from '@scure/bip39';
@@ -6,23 +7,27 @@ import { wordlist } from '@scure/bip39/wordlists/english';
 import * as btc from '@scure/btc-signer';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { KnownOrdinalWalletType, Network, createChildInscribeTransactions } from 'ordpool-sdk';
+import { buildCat21BidPsbt, buildCat21MintPsbt, buildCat21TransferPsbt } from 'ordpool-sdk/core';
 import { seedDirtyCoin } from 'ordpool-sdk/e2e';
 
-import { BITCOIN_API_BASE_URL_TESTNET3 } from '@leather.io/models';
-
+import { closeOnceAnswered, followRequests } from '../../fixtures/close-once-answered';
 import { test } from '../../fixtures/fixtures';
 import {
+  cat21OrdKeyOf,
   fundCleanCoin,
+  getCatIdAtOutput,
   getEsploraTx,
   ignoreClosedContext,
   installRegtestRoutes,
   mine,
+  mintCatViaRawTx,
   newCapture,
   newRegtestAddress,
   postRawTx,
   readReceiveAddress,
   switchToRegtestNetwork,
   waitElectrsSynced,
+  waitForCatAtOutput,
   waitOrdStockIndexed,
   waitOutputIndexed,
 } from './regtest-harness';
@@ -39,7 +44,8 @@ import {
  * null. Every refusal test goes RED.
  */
 
-const siteUrl = 'https://site.example/';
+// On this machine and answered by a route: nothing listens on the port.
+const siteUrl = 'http://localhost:4821/';
 const electrsUrl = process.env.E2E_ELECTRS_URL ?? 'http://localhost:3010';
 const coinBtc = 0.0005;
 const feeSats = 1_000n;
@@ -94,11 +100,56 @@ function signedHexOf(response: unknown): string {
   throw new Error(`The wallet returned no signed PSBT: ${JSON.stringify(response)}`);
 }
 
+/** Stores a network in the wallet's list, as its "Add network" page does. */
+async function addNetwork(page: Page, extensionId: string, network: { id: string }) {
+  await page.evaluate(async added => {
+    const stored = await chrome.storage.local.get('persist:root');
+    const root = stored['persist:root'];
+    const { ids = [], entities = {} } = root.networks;
+    root.networks = {
+      ...root.networks,
+      ids: [...ids, added.id],
+      entities: { ...entities, [added.id]: added },
+    };
+    await chrome.storage.local.set({ 'persist:root': root });
+  }, network);
+  await page.goto(`chrome-extension://${extensionId}/index.html`);
+}
+
+/** The site asks for a signature of one input, the person confirms, and the site gets the PSBT. */
+async function signedBySite(
+  context: BrowserContext,
+  site: Page,
+  psbt: Uint8Array,
+  signAtIndex: number
+) {
+  const { popup, response } = await requestSignature(context, site, {
+    hex: bytesToHex(psbt),
+    network: 'regtest',
+    signAtIndex,
+  });
+  await popup.getByRole('button', { name: 'Confirm' }).click();
+  return btc.Transaction.fromPSBT(hexToBytes(signedHexOf(await response)));
+}
+
+/** Sends a complete transaction to the node and mines it. */
+async function sendAndMine(tx: btc.Transaction) {
+  expect(await postRawTx(tx.hex)).toEqual({ status: 200, body: tx.id });
+  mine(1);
+  await waitElectrsSynced();
+  return getEsploraTx(tx.id);
+}
+
+/** Somebody else in a trade, with one key for payment and cats; a fixed test key. */
+const tradePartnerKey = new Uint8Array(32).fill(0x21);
+const tradePartner = btc.p2wpkh(secp.getPublicKey(tradePartnerKey, true), regtest);
+
 test.describe('signPsbt on the network the request names (regtest)', () => {
   let owner = '';
   let mnemonic = '';
 
   test.beforeEach(async ({ context, page, extensionId, onboardingPage }) => {
+    followRequests(context);
     await installRegtestRoutes(context, newCapture());
     await page.goto(`chrome-extension://${extensionId}/index.html`);
     mnemonic = generateMnemonic(wordlist);
@@ -107,13 +158,43 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     owner = await readReceiveAddress(page, extensionId, 'btc');
   });
 
-  async function fundIndexedCoin(): Promise<Coin> {
-    const coin = await fundCleanCoin(owner, coinBtc);
+  async function fundIndexedCoin(address = owner): Promise<Coin> {
+    const coin = await fundCleanCoin(address, coinBtc);
     mine(1);
     await waitElectrsSynced();
     await waitOutputIndexed(coin.txid, coin.vout);
     await waitOrdStockIndexed(coin.txid, coin.vout);
     return coin;
+  }
+
+  /** The keys the wallet derives, held against the addresses it shows. */
+  async function walletKeys(page: Page, extensionId: string) {
+    const root = HDKey.fromMasterSeed(mnemonicToSeedSync(mnemonic));
+    const paymentKey = root.derive("m/84'/0'/0'/0/0").publicKey;
+    const ordinalsKey = root.derive("m/86'/0'/0'/0/0").publicKey;
+    if (!paymentKey || !ordinalsKey) throw new Error('No public keys for this account');
+    const internalKey = ordinalsKey.slice(1);
+    const payment = btc.p2wpkh(paymentKey, regtest);
+    const ordinals = btc.p2tr(internalKey, undefined, regtest);
+    const ordinalsAddress = await readReceiveAddress(page, extensionId, 'btc-taproot');
+    expect(ordinals.address).toBe(ordinalsAddress);
+    expect(payment.address).toBe(owner);
+    return { paymentKey, payment, internalKey, ordinals, ordinalsAddress };
+  }
+
+  /** A payment coin of `address`, in the shape the SDK's builders take. */
+  async function fundingInput(address: string, scriptPubKey: Uint8Array) {
+    const coin = await fundIndexedCoin(address);
+    return { ...coin, value: Math.round(coinBtc * 1e8), scriptPubKey };
+  }
+
+  /** A fresh cat on `address`, in the shape the SDK's builders take, with its id. */
+  async function catInput(address: string, scriptPubKey: Uint8Array) {
+    const txid = mintCatViaRawTx(address);
+    await waitElectrsSynced();
+    const catId = await getCatIdAtOutput(txid, 0);
+    const [{ value }] = (await getEsploraTx(txid)).vout;
+    return { catId, input: { txid, vout: 0, value, scriptPubKey } };
   }
 
   test('a coin regtest has is signed, and the node accepts the transaction', async ({
@@ -155,19 +236,35 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
       'This request is for Regtest, but a coin in it could not be found there, so nothing was signed.'
     );
     await expect(popup.getByRole('button', { name: 'Confirm' })).toBeDisabled();
-    await popup.close();
-    expect(await response).toMatchObject({ error: { code: 4001 } });
+    await closeOnceAnswered(popup);
+    expect(await response).toMatchObject({
+      error: { code: -32600, message: 'The wallet did not sign this request.' },
+    });
   });
 
-  test('a request naming testnet does not sign a coin of regtest', async ({ context }) => {
-    // Testnet's bitcoin API is answered by the regtest electrs: it knows the
-    // coin, at a regtest address.
-    const testnetApi = BITCOIN_API_BASE_URL_TESTNET3;
+  test('a request naming a testnet does not sign a coin of regtest', async ({
+    context,
+    page,
+    extensionId,
+  }) => {
+    // A testnet of the wallet's own network list, with its bitcoin API on this
+    // machine. The regtest electrs answers for it: it knows the coin, at a
+    // regtest address.
+    const testnet = {
+      id: 'local-testnet',
+      name: 'Local testnet',
+      chainId: 2147483648,
+      url: 'http://localhost:3999',
+      bitcoinNetwork: 'testnet3',
+      mode: 'testnet',
+      bitcoinUrl: `${siteUrl}testnet/api`,
+    };
+    await addNetwork(page, extensionId, testnet);
     const answers: { path: string; status: number }[] = [];
     await context.route(
-      url => url.href.startsWith(`${testnetApi}/`),
+      url => url.href.startsWith(`${testnet.bitcoinUrl}/`),
       ignoreClosedContext(async route => {
-        const url = route.request().url().replace(testnetApi, electrsUrl);
+        const url = route.request().url().replace(testnet.bitcoinUrl, electrsUrl);
         const answer = await route.fetch({ url });
         answers.push({ path: url.slice(electrsUrl.length), status: answer.status() });
         await route.fulfill({ response: answer });
@@ -177,19 +274,21 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     const site = await openSite(context);
     const { popup, response } = await requestSignature(context, site, {
       hex: psbtSpending(coin, owner),
-      network: 'testnet',
+      network: testnet.id,
     });
 
     await expect(popup.getByTestId(SendCryptoAssetSelectors.PsbtNetwork)).toHaveText(
-      'Network: Testnet3'
+      `Network: ${testnet.name}`
     );
     await expect(popup.getByTestId(SendCryptoAssetSelectors.PsbtRefusal)).toContainText(
       'This request describes a coin differently than the network does, so nothing was signed.'
     );
     expect(answers).toContainEqual({ path: `/tx/${coin.txid}`, status: 200 });
     await expect(popup.getByRole('button', { name: 'Confirm' })).toBeDisabled();
-    await popup.close();
-    expect(await response).toMatchObject({ error: { code: 4001 } });
+    await closeOnceAnswered(popup);
+    expect(await response).toMatchObject({
+      error: { code: -32600, message: 'The wallet did not sign this request.' },
+    });
   });
 
   test('a child inscription whose commit is not broadcast yet is signed, and the node accepts both transactions', async ({
@@ -197,16 +296,10 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     page,
     extensionId,
   }) => {
-    // The keys the wallet derives, held against the addresses it shows.
-    const root = HDKey.fromMasterSeed(mnemonicToSeedSync(mnemonic));
-    const paymentKey = root.derive("m/84'/0'/0'/0/0").publicKey;
-    const ordinalsKey = root.derive("m/86'/0'/0'/0/0").publicKey;
-    if (!paymentKey || !ordinalsKey) throw new Error('No public keys for this account');
-    const internalKey = ordinalsKey.slice(1);
-    const ordinals = btc.p2tr(internalKey, undefined, regtest);
-    const ordinalsAddress = await readReceiveAddress(page, extensionId, 'btc-taproot');
-    expect(ordinals.address).toBe(ordinalsAddress);
-    expect(btc.p2wpkh(paymentKey, regtest).address).toBe(owner);
+    const { paymentKey, internalKey, ordinals, ordinalsAddress } = await walletKeys(
+      page,
+      extensionId
+    );
 
     const parent = await seedDirtyCoin({
       asset: 'inscription',
@@ -290,5 +383,122 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     for (const txid of [child.commitTxid, child.revealTxid]) {
       expect((await getEsploraTx(txid)).status.confirmed).toBe(true);
     }
+  });
+
+  test('a mint and the transfer of its cat, as the SDK builds them, are signed and accepted', async ({
+    context,
+    page,
+    extensionId,
+  }) => {
+    const { payment, internalKey, ordinals, ordinalsAddress } = await walletKeys(page, extensionId);
+    const site = await openSite(context);
+    const mint = buildCat21MintPsbt({
+      walletType: KnownOrdinalWalletType.cat21wallet,
+      network: Network.Regtest,
+      fundingInput: await fundingInput(owner, payment.script),
+      destinations: { recipientAddress: ordinalsAddress, senderChangeAddress: owner },
+      feeSats: Number(feeSats),
+    });
+    const signedMint = await signedBySite(context, site, mint.psbt, 0);
+    signedMint.finalize();
+    const minted = await sendAndMine(signedMint);
+    expect(minted.locktime).toBe(21);
+    const catId = await getCatIdAtOutput(signedMint.id, 0);
+
+    const recipient = newRegtestAddress('bech32m');
+    const transfer = buildCat21TransferPsbt({
+      walletType: KnownOrdinalWalletType.cat21wallet,
+      network: Network.Regtest,
+      catUtxo: {
+        txid: signedMint.id,
+        vout: 0,
+        value: minted.vout[0].value,
+        scriptPubKey: ordinals.script,
+        tapInternalKey: internalKey,
+      },
+      fundingInputs: [await fundingInput(owner, payment.script)],
+      destinations: { recipientAddress: recipient, senderChangeAddress: owner },
+      feeSats: Number(feeSats),
+    });
+    // A site asks for one input at a time and hands the signed PSBT on.
+    const catSigned = await signedBySite(context, site, transfer.psbt, 0);
+    const signedTransfer = await signedBySite(context, site, catSigned.toPSBT(), 1);
+    signedTransfer.finalize();
+    await sendAndMine(signedTransfer);
+    const output = await waitForCatAtOutput(signedTransfer.id, 0);
+    expect(output.address).toBe(recipient);
+    expect(output.cats).toContain(cat21OrdKeyOf(catId));
+  });
+
+  test('a bid, as the SDK builds it, is signed, and the seller settles with it', async ({
+    context,
+    page,
+    extensionId,
+  }) => {
+    const { payment, ordinalsAddress } = await walletKeys(page, extensionId);
+    const seller = tradePartner.address;
+    if (!seller) throw new Error('No address for the seller');
+    const cat = await catInput(seller, tradePartner.script);
+    const bid = buildCat21BidPsbt({
+      walletType: KnownOrdinalWalletType.cat21wallet,
+      network: Network.Regtest,
+      sellerInput: cat.input,
+      buyerInputs: [await fundingInput(owner, payment.script)],
+      destinations: {
+        buyerReceiveAddress: ordinalsAddress,
+        sellerPaymentAddress: seller,
+        buyerChangeAddress: owner,
+      },
+      priceSats: 20_000,
+      feeSats: Number(feeSats),
+    });
+    const signedBid = await signedBySite(context, await openSite(context), bid.psbt, 1);
+    expect(signedBid.getInput(0).partialSig).toBeUndefined();
+
+    signedBid.signIdx(tradePartnerKey, 0);
+    signedBid.finalize();
+    await sendAndMine(signedBid);
+    const output = await waitForCatAtOutput(signedBid.id, 0);
+    expect(output.address).toBe(ordinalsAddress);
+    expect(output.cats).toContain(cat21OrdKeyOf(cat.catId));
+  });
+
+  test('accepting a bid, as the SDK builds it, is signed, and the node accepts the settlement', async ({
+    context,
+    page,
+    extensionId,
+  }) => {
+    const { ordinals, ordinalsAddress } = await walletKeys(page, extensionId);
+    const buyer = tradePartner.address;
+    if (!buyer) throw new Error('No address for the buyer');
+    const cat = await catInput(ordinalsAddress, ordinals.script);
+    const bid = buildCat21BidPsbt({
+      walletType: KnownOrdinalWalletType.cat21wallet,
+      network: Network.Regtest,
+      sellerInput: cat.input,
+      buyerInputs: [await fundingInput(buyer, tradePartner.script)],
+      destinations: {
+        buyerReceiveAddress: buyer,
+        sellerPaymentAddress: owner,
+        buyerChangeAddress: buyer,
+      },
+      priceSats: 20_000,
+      feeSats: Number(feeSats),
+    });
+    const signedByBuyer = btc.Transaction.fromPSBT(bid.psbt);
+    signedByBuyer.signIdx(tradePartnerKey, 1);
+    signedByBuyer.finalizeIdx(1);
+    const offer = signedByBuyer.toPSBT();
+
+    const settlement = await signedBySite(context, await openSite(context), offer, 0);
+    settlement.finalizeIdx(0);
+    const settled = await sendAndMine(settlement);
+    expect(settled.vout[1]).toMatchObject({
+      scriptpubkey_address: owner,
+      value: 20_000 + cat.input.value,
+    });
+    const output = await waitForCatAtOutput(settlement.id, 0);
+    expect(output.address).toBe(buyer);
+    expect(output.cats).toContain(cat21OrdKeyOf(cat.catId));
   });
 });
