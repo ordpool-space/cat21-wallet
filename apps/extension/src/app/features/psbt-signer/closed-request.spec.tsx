@@ -716,6 +716,18 @@ describe('a transaction that is signed and not sent', () => {
 });
 
 describe('a dialog that shows a refusal', () => {
+  it('in another window leaves the request with its own: the person rejected', async () => {
+    await openRequest('signPsbt');
+    await readable('signPsbt');
+    network[txid] = [{ ...ownOutput, value: value - 1 }];
+    browser.showIn(12);
+    showPage('signPsbt');
+    await screen.findByTestId(SendCryptoAssetSelectors.PsbtRefusal);
+    await settle();
+    await closeWindow();
+    expect(browser.answers).toEqual([rejected]);
+  });
+
   async function openRefused() {
     network[txid] = 503;
     await openRequest('signPsbt');

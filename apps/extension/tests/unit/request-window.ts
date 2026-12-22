@@ -26,6 +26,7 @@ export function requestWindow(windowId = 11) {
   let isOpen = true;
   let shownIn = windowId;
   let failingWrites = 0;
+  let pages: string[] = [];
   function isWriteFailing() {
     if (failingWrites === 0) return false;
     failingWrites--;
@@ -52,8 +53,18 @@ export function requestWindow(windowId = 11) {
     showIn(otherWindowId: number) {
       shownIn = otherWindowId;
     },
+    /** The addresses of the pages this window has while it is open. */
+    showPages(...addresses: string[]) {
+      pages = addresses;
+    },
     chrome: {
       ...chrome,
+      runtime: {
+        ...chrome.runtime,
+        ContextType: { TAB: 'TAB' },
+        getContexts: () =>
+          Promise.resolve(isOpen ? pages.map(documentUrl => ({ documentUrl, windowId })) : []),
+      },
       storage: {
         ...chrome.storage,
         session: {

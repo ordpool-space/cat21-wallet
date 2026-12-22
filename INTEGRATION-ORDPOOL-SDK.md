@@ -157,6 +157,8 @@ A site tells these errors apart by `error.code`:
   reason is shown to the person only.
 - `4002`: nothing was sent. The window was closed after Confirm and before the
   signature, the transaction was signed and not sent, or the node refused it.
+- `-32603`, "The wallet window could not be opened.": the browser opened no
+  window, so nothing was signed.
 - `-32603` with `data.txid`: it is not known whether the transaction was sent.
   Look the txid up before asking for another transaction.
 

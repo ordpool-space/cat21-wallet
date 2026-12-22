@@ -3,6 +3,7 @@ import { requestWindow } from '@tests/unit/request-window';
 import {
   forgetRequest,
   keepAnswerOnClose,
+  keepOwnWindowOfRequest,
   keepRequest,
   keepWindowOfRequest,
   readAnswerOnClose,
@@ -69,11 +70,55 @@ describe('the answer kept for a closed window', () => {
     expect(await keptResponse()).toEqual(answerOf('signed'));
   });
 
+  it('is kept from the window of the request only', async () => {
+    await keepWindowOfRequest(key, windowId);
+    browser.showIn(otherWindowId);
+    expect(await keepAnswerOnClose(key, 'refused', answerOf('refused'))).toBe(false);
+    expect(await keptResponse()).toEqual(answerOf('rejected'));
+    browser.showIn(windowId);
+    expect(await keepAnswerOnClose(key, 'refused', answerOf('refused'))).toBe(true);
+    expect(await keptResponse()).toEqual(answerOf('refused'));
+  });
+
+  it('is withdrawn from the window of the request only', async () => {
+    await keepWindowOfRequest(key, windowId);
+    await keepAnswerOnClose(key, 'refused', answerOf('refused'));
+    browser.showIn(otherWindowId);
+    await withdrawRefusalOnClose(key);
+    expect(await keptResponse()).toEqual(answerOf('refused'));
+    browser.showIn(windowId);
+    await withdrawRefusalOnClose(key);
+    expect(await keptResponse()).toEqual(answerOf('rejected'));
+  });
+
   it('is gone once forgotten', async () => {
     await keepAnswerOnClose(key, 'approved', answerOf('approved'));
     await forgetRequest(key);
     expect(browser.stored()).toEqual([]);
     expect(await readAnswerOnClose(key)).toBeNull();
+  });
+});
+
+describe('the window a page keeps for its request', () => {
+  it('is its own while the background has named none', async () => {
+    await keepOwnWindowOfRequest(key);
+    browser.showIn(otherWindowId);
+    expect(await readRequestEnd(key)).toBe('elsewhere');
+    browser.showIn(windowId);
+    expect(await readRequestEnd(key)).toBeNull();
+  });
+
+  it('never takes the place of the one that is kept', async () => {
+    await keepWindowOfRequest(key, windowId);
+    browser.showIn(otherWindowId);
+    await keepOwnWindowOfRequest(key);
+    expect(await readRequestEnd(key)).toBe('elsewhere');
+  });
+
+  it('brings no removed request back', async () => {
+    await forgetRequest(key);
+    await keepOwnWindowOfRequest(key);
+    expect(browser.stored()).toEqual([]);
   });
 });
 

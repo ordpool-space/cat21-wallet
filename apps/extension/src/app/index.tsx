@@ -13,6 +13,7 @@ import { initSentry } from '@shared/utils/analytics';
 import { warnUsersAboutDevToolsDangers } from '@shared/utils/dev-tools-warning-log';
 
 import { persistAndRenderApp } from '@app/common/persistence';
+import { keepWindowOfPage } from '@app/common/request-key';
 import { restoreWalletSession } from '@app/store/session-restore';
 
 import { App } from './app';
@@ -28,6 +29,8 @@ initSentry();
 warnUsersAboutDevToolsDangers();
 setDebugOnGlobal();
 initiateLeatherSessionTrackingPort();
+// HACK -- Cat21: the window of a site request is recorded before a route is shown.
+keepWindowOfPage();
 
 declare global {
   interface Window {

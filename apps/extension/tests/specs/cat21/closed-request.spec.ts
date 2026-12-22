@@ -178,6 +178,59 @@ test.describe('the closed window of a signPsbt request', () => {
     expect(posted).toEqual([]);
   });
 
+  /** The service worker stops, as if it had not stored the window of the request yet. */
+  async function stopBeforeWindowIsStored(context: BrowserContext, popup: Page) {
+    await popup.evaluate(async () => {
+      for (const [name, stored] of Object.entries(await chrome.storage.session.get(null))) {
+        if (!name.startsWith('open-request-')) continue;
+        const { windowId, ...request } = stored;
+        if (windowId === undefined) throw new Error('The window of the request was not stored');
+        await chrome.storage.session.set({ [name]: request });
+      }
+    });
+    const browser = await context.newCDPSession(popup);
+    await browser.send('ServiceWorker.enable');
+    await browser.send('ServiceWorker.stopAllWorkers');
+    await browser.detach();
+  }
+
+  test('gives the rejection when the background stopped before it knew the window', async ({
+    context,
+  }) => {
+    await serveCoin(context, amount);
+    const { popup, answer } = await requestBroadcast(context, script);
+    await expect(confirmButton(popup)).toBeEnabled({ timeout: 15_000 });
+    await stopBeforeWindowIsStored(context, popup);
+    await closeOnceAnswered(popup);
+    expect(await answer).toMatchObject({ error: { code: 4001 } });
+  });
+
+  test('stays open when the background starts and finds its window', async ({ context }) => {
+    await serveCoin(context, amount);
+    const { popup, answer } = await requestBroadcast(context, script);
+    await expect(confirmButton(popup)).toBeEnabled({ timeout: 15_000 });
+    await stopBeforeWindowIsStored(context, popup);
+    // The event of another window that closes starts the background.
+    const windowId = await popup.evaluate(async () => {
+      const other = await chrome.windows.create({ url: 'about:blank' });
+      if (other?.id === undefined) throw new Error('No window');
+      await chrome.windows.remove(other.id);
+      return (await chrome.windows.getCurrent()).id;
+    });
+    await expect
+      .poll(() =>
+        popup.evaluate(async () =>
+          Object.entries(await chrome.storage.session.get(null)).flatMap(([name, stored]) =>
+            name.startsWith('open-request-') ? [stored.windowId] : []
+          )
+        )
+      )
+      .toEqual([windowId]);
+    await expect(confirmButton(popup)).toBeEnabled();
+    await closeOnceAnswered(popup);
+    expect(await answer).toMatchObject({ error: { code: 4001 } });
+  });
+
   /** The window closes while a bitcoin API on this machine has the broadcast and no answer for it. */
   async function closeWhileSending(
     context: BrowserContext,

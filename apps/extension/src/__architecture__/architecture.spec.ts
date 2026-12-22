@@ -3544,6 +3544,13 @@ describe('a site request reaches the signer only through the signing gate', () =
     expect(src.indexOf('installCat21NmhAgent(')).toBeGreaterThan(start);
   });
 
+  it('a page keeps the window of its request before it shows a route', () => {
+    const src = liveCode(read(join(APP, 'index.tsx')));
+    const kept = src.search(/^keepWindowOfPage\(\);$/mu);
+    expect(kept).toBeGreaterThan(-1);
+    expect(src.search(/^persistAndRenderApp\(/mu)).toBeGreaterThan(kept);
+  });
+
   it('the window of a request that ends in a signature opens only once the request is kept', () => {
     const handlers = {
       'rpc-methods/sign-psbt.ts': 'RpcSignPsbt',
@@ -3565,6 +3572,14 @@ describe('a site request reaches the signer only through the signing gate', () =
       read(join(EXTENSION_ROOT, 'src/background/messaging/rpc-request-utils.ts'))
     );
     expect(utils).toContain('return popup({ url: `/popup.html#');
+    // A site hears it when the browser opens none.
+    for (const file of ['get-addresses.ts', 'open.ts', 'sign-message.ts']) {
+      const src = liveCode(
+        read(join(EXTENSION_ROOT, 'src/background/messaging/rpc-methods', file))
+      );
+      expect(src, file).toContain('await openRequestWindow({');
+      expect(src, file).not.toContain('triggerRequestPopupWindowOpen');
+    }
     // No open window is led to another page.
     for (const src of [popup, utils]) expect(src).not.toMatch(/(?:tabs|windows)\.update/u);
   });

@@ -346,9 +346,23 @@ A request is over before its answer leaves (`takeAnswer`). An answer that cannot
 be recorded removes the request, which ends it too; when that fails as well, the
 site hears the kept answer once the window is closed. A window that closes
 before the browser has named it to the background is answered right after
-(`followWindowOfRequest`). When the service worker stops between the two and the
-page has approved nothing, the site hears nothing of the closed window, and
-nothing is signed.
+(`followWindowOfRequest`). When the browser opens no window, the site hears that,
+and the request is removed (`openRequestWindow`).
+
+The service worker can stop before it has stored the window. The page therefore
+stores its own window as it loads (`keepWindowOfPage`), and the next start of the
+worker looks for what is still without one (`followLeftWindows`): the address of
+an open page carries the key of its request, and a request that no open page
+carries is answered and removed. That start also removes a note whose request is
+gone (`removeNotesWithoutRequest`). A page in another window than the request
+keeps no answer for it and withdraws none (`keepAnswerOnClose`,
+`withdrawRefusalOnClose`).
+
+**Remaining limit:** the page stores "answered" first and sends the answer right
+after. A page that ends between the two leaves the request answered and the site
+without an answer, so after a broadcast the site may not hear the txid. The order
+stays: the other way round, a request could be answered and still be open, and
+nothing may be signed or sent after an answer.
 
 The answers:
 

@@ -13,7 +13,12 @@ import { isUndefined } from '@leather.io/utils';
 import { logger } from '@shared/logger';
 import { InternalMethods } from '@shared/message-types';
 import { sendMessage } from '@shared/messages';
-import { keepRequest, requestKeyParam } from '@shared/messaging/answer-on-window-close';
+import {
+  forgetRequest,
+  keepRequest,
+  requestKeyParam,
+  withRequest,
+} from '@shared/messaging/answer-on-window-close';
 import {
   type OriginatingFrame,
   sendMessageToOriginatingFrame,
@@ -29,7 +34,7 @@ import { getHostnameFromUrl } from '@shared/utils/urls';
 
 import { popup } from '@background/popup';
 
-import { followWindowOfRequest } from './answer-closed-request';
+import { followWindowOfRequest, openHere } from './answer-closed-request';
 import { trackRpcRequestError } from './rpc-helpers';
 
 /* HACK -- Cat21: answers only the requesting document (documentId; upstream 2fd3af365 addresses
@@ -119,17 +124,23 @@ interface SiteRequest {
   message?: string;
 }
 
+function errorOf({ method, id }: RpcRequests, code: RpcErrorCode, message: string) {
+  return createRpcErrorResponse(method, { id, error: { code, message } });
+}
+
 /** What a site hears when the window of its request closes without another answer. */
 function rejectionOf({ request, message }: SiteRequest) {
-  function error(code: RpcErrorCode, text: string) {
-    return createRpcErrorResponse(request.method, {
-      id: request.id,
-      error: { code, message: text },
-    });
-  }
   return {
-    response: error(RpcErrorCode.USER_REJECTION, message ?? RpcErrorMessage.UserRejectedOperation),
-    ifUnreadable: error(RpcErrorCode.INTERNAL_ERROR, RpcErrorMessage.SendingOutcomeUnknown),
+    response: errorOf(
+      request,
+      RpcErrorCode.USER_REJECTION,
+      message ?? RpcErrorMessage.UserRejectedOperation
+    ),
+    ifUnreadable: errorOf(
+      request,
+      RpcErrorCode.INTERNAL_ERROR,
+      RpcErrorMessage.SendingOutcomeUnknown
+    ),
   };
 }
 
@@ -153,7 +164,7 @@ export function sendErrorResponseOnUserPopupClose({
   if (!tabId) return;
   const key = crypto.randomUUID();
   const rejection = rejectionOf(siteRequest);
-  keepRequest(key, { frame: { documentId, tabId }, ...rejection })
+  keepRequest(key, { frame: { documentId, tabId }, ...rejection, windowId: id })
     .then(() => followWindowOfRequest(key, id))
     .catch(error => {
       logger.error('The rejection of a closed request was not stored', error);
@@ -161,34 +172,61 @@ export function sendErrorResponseOnUserPopupClose({
     });
 }
 
-interface OpenRequestToApproveArgs extends SiteRequest {
+interface OpenRequestArgs extends SiteRequest {
   path: RouteUrls;
   tabId: number;
   urlParams: URLSearchParams;
 }
 /**
+ * HACK -- Cat21: opens the window of a site request and gives its id. When the
+ * browser opens none, the site is told, and the result is `null`.
+ */
+export async function openRequestWindow({
+  path,
+  urlParams,
+  documentId,
+  tabId,
+  request,
+}: OpenRequestArgs): Promise<number | null> {
+  try {
+    const { id } = await triggerRequestPopupWindowOpen(path, urlParams);
+    return id;
+  } catch (error) {
+    logger.error('The window of a request was not opened', error);
+    sendMessageToOriginatingFrame(
+      { documentId, tabId },
+      errorOf(request, RpcErrorCode.INTERNAL_ERROR, RpcErrorMessage.WindowNotOpened)
+    ).catch(e => logger.error('The site of a request cannot be reached', e));
+    return null;
+  }
+}
+
+/**
  * HACK -- Cat21: opens the window of a request that ends in a signature. The
  * request is kept before the window opens, so its page always finds it: a page
  * that finds none signs nothing. When it cannot be kept, the page opens and
- * says so, and a listener gives the rejection.
+ * says so, and a listener gives the rejection. Without a window it is removed.
  */
-export async function openRequestToApprove({
-  path,
-  urlParams,
-  ...siteRequest
-}: OpenRequestToApproveArgs) {
+export async function openRequestToApprove({ path, urlParams, ...siteRequest }: OpenRequestArgs) {
   const { documentId, tabId } = siteRequest;
   const key = crypto.randomUUID();
   urlParams.set(requestKeyParam, key);
   const rejection = rejectionOf(siteRequest);
   let isKept = true;
+  openHere(key);
   try {
     await keepRequest(key, { frame: { documentId, tabId }, ...rejection });
   } catch (error) {
     logger.error('The request was not stored', error);
     isKept = false;
   }
-  const { id } = await triggerRequestPopupWindowOpen(path, urlParams);
+  const id = await openRequestWindow({ path, urlParams, ...siteRequest });
+  if (id === null) {
+    await withRequest(key, () => forgetRequest(key)).catch(error =>
+      logger.error('A request without a window was not removed', error)
+    );
+    return;
+  }
   if (isKept) await followWindowOfRequest(key, id);
   else listenForPopupClose({ documentId, tabId, id, response: rejection.response });
 }

@@ -22,8 +22,8 @@ import {
   RequestParams,
   createConnectingAppSearchParamsWithLastKnownAccount,
   getOriginatingFrameFromPort,
+  openRequestWindow,
   sendErrorResponseOnUserPopupClose,
-  triggerRequestPopupWindowOpen,
 } from '../rpc-request-utils';
 
 export const signMessageHandler = defineRpcRequestHandler(
@@ -92,7 +92,16 @@ export const signMessageHandler = defineRpcRequestHandler(
 
     const { documentId, urlParams, tabId } =
       await createConnectingAppSearchParamsWithLastKnownAccount(port, requestParams);
-    const { id } = await triggerRequestPopupWindowOpen(RouteUrls.RpcSignBip322Message, urlParams);
+    /* HACK -- Cat21: the site is told when the browser opens no window. Upstream:
+    const { id } = await triggerRequestPopupWindowOpen(RouteUrls.RpcSignBip322Message, urlParams); */
+    const id = await openRequestWindow({
+      path: RouteUrls.RpcSignBip322Message,
+      urlParams,
+      documentId,
+      tabId,
+      request,
+    });
+    if (id === null) return;
 
     sendErrorResponseOnUserPopupClose({ documentId, tabId, id, request });
   }

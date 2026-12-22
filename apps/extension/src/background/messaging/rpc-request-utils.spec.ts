@@ -11,6 +11,7 @@ import {
   takeApproval,
 } from '@shared/messaging/answer-on-window-close';
 import { RouteUrls } from '@shared/route-urls';
+import { RpcErrorMessage } from '@shared/rpc/methods/validation.utils';
 
 import { answerClosedRequests } from './answer-closed-request';
 import {
@@ -361,6 +362,28 @@ describe('a window that closes before its rejection is stored', () => {
     await expectOneRejection();
   });
 
+  test('is kept with its window at once, so a start of the background leaves it open', async () => {
+    const { session } = browser.chrome.storage;
+    let writes = 0;
+    vi.stubGlobal('chrome', {
+      ...browser.chrome,
+      storage: {
+        session: {
+          ...session,
+          set: (items: Record<string, unknown>) =>
+            ++writes === 1 ? session.set(items) : Promise.reject(new Error('No storage')),
+        },
+      },
+    });
+    sendErrorResponseOnUserPopupClose({ documentId, tabId, id: popupWindowId, request });
+    await vi.waitFor(() => expect(writes).toBe(2));
+    browser.stopBackground();
+    answerClosedRequests();
+    await new Promise(resolve => setTimeout(resolve));
+    expect(browser.answers).toEqual([]);
+    expect(browser.stored()).toHaveLength(1);
+  });
+
   test('is answered once when it closes right as the rejection is stored', async () => {
     sendErrorResponseOnUserPopupClose({ documentId, tabId, id: popupWindowId, request });
     browser.close();
@@ -412,6 +435,29 @@ describe(openRequestToApprove.name, () => {
     expect(endsAtOpening).toEqual([null]);
   });
 
+  test('opens no window before the storage has the request', async () => {
+    const { session } = browser.chrome.storage;
+    const written = Promise.withResolvers<void>();
+    vi.stubGlobal('chrome', {
+      ...browser.chrome,
+      storage: {
+        session: {
+          ...session,
+          async set(items: Record<string, unknown>) {
+            await written.promise;
+            await session.set(items);
+          },
+        },
+      },
+    });
+    const opening = open();
+    await settle();
+    expect(mocks.popup).not.toHaveBeenCalled();
+    written.resolve();
+    await opening;
+    expect(mocks.popup).toHaveBeenCalledTimes(1);
+  });
+
   test('keeps two requests with one id of one document apart', async () => {
     await open();
     await open();
@@ -443,6 +489,19 @@ describe(openRequestToApprove.name, () => {
     browser.close();
     await settle();
     expect(browser.answers).toEqual([rejected]);
+  });
+
+  test('is answered and removed when the browser opens no window', async () => {
+    mocks.popup.mockRejectedValue(new Error('No window'));
+    await open();
+    await settle();
+    expect(browser.answers).toEqual([
+      expect.objectContaining({
+        id: request.id,
+        error: { code: RpcErrorCode.INTERNAL_ERROR, message: RpcErrorMessage.WindowNotOpened },
+      }),
+    ]);
+    expect(browser.stored()).toEqual([]);
   });
 
   test('is answered when its window could not be stored', async () => {

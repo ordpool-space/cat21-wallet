@@ -6,8 +6,8 @@ import { trackRpcRequestSuccess } from '../rpc-helpers';
 import { defineRpcRequestHandler } from '../rpc-message-handler';
 import {
   createConnectingAppMetadataSearchParams,
+  openRequestWindow,
   sendErrorResponseOnUserPopupClose,
-  triggerRequestPopupWindowOpen,
 } from '../rpc-request-utils';
 
 /* HACK -- Cat21: carries the requesting document's documentId (upstream 2fd3af365 carries the
@@ -25,7 +25,16 @@ async function sharedGetAddressesHandler(
     urlParams.append('network', request.params.network);
   }
 
-  const { id } = await triggerRequestPopupWindowOpen(RouteUrls.RpcGetAddresses, urlParams);
+  /* HACK -- Cat21: the site is told when the browser opens no window. Upstream:
+  const { id } = await triggerRequestPopupWindowOpen(RouteUrls.RpcGetAddresses, urlParams); */
+  const id = await openRequestWindow({
+    path: RouteUrls.RpcGetAddresses,
+    urlParams,
+    documentId,
+    tabId,
+    request,
+  });
+  if (id === null) return;
   void trackRpcRequestSuccess({ endpoint: request.method });
 
   sendErrorResponseOnUserPopupClose({ documentId, tabId, id, request });

@@ -7,8 +7,9 @@ import {
   type AnswerOnClose,
   forgetRequest,
   keepWindowOfRequest,
+  keptRequests,
   readAnswerOnClose,
-  requestsWithWindow,
+  removeNotesWithoutRequest,
   withRequest,
 } from '@shared/messaging/answer-on-window-close';
 import {
@@ -49,14 +50,21 @@ async function lookUp(answer: Extract<AnswerOnClose, { kind: 'look-up' }>) {
   return answer.unknown;
 }
 
+/** Never rejects or throws, so the request of a site that is gone is removed, too. */
+async function send(frame: OriginatingFrame, response: unknown) {
+  try {
+    await sendMessageToOriginatingFrame(frame, response);
+  } catch (error) {
+    logger.error('The site of a closed request cannot be reached', error);
+  }
+}
+
 /**
  * The request goes once its answer is on its way, so a service worker that
  * stops before that answers after its next start.
  */
 async function tell(key: string, frame: OriginatingFrame, response: unknown) {
-  sendMessageToOriginatingFrame(frame, response).catch(error =>
-    logger.error('The site of a closed request cannot be reached', error)
-  );
+  void send(frame, response);
   await forgetRequest(key);
 }
 
@@ -95,10 +103,18 @@ function answer(keys: string[]) {
 /** The requests this worker opened, by window; the storage has them for the next one. */
 const requestsOfWindow = new Map<number, string>();
 
+/** The requests this worker opens or opened: it follows their windows itself. */
+const openedHere = new Set<string>();
+
+/** Called before the request is kept, so that no start of the worker takes it for a left one. */
+export function openHere(key: string) {
+  openedHere.add(key);
+}
+
 async function answerWindow(windowId: number) {
   const opened = requestsOfWindow.get(windowId);
   requestsOfWindow.delete(windowId);
-  const kept = await requestsWithWindow();
+  const kept = await keptRequests();
   answer([
     ...new Set([
       ...(opened === undefined ? [] : [opened]),
@@ -111,11 +127,39 @@ async function openWindows() {
   return new Set((await chrome.windows.getAll()).map(({ id }) => id));
 }
 
+/** The requests a stopped worker opened, and whose window neither it nor their page has kept. */
+async function requestsWithoutWindow() {
+  const kept = await keptRequests();
+  return kept.flatMap(({ key, windowId }) =>
+    windowId === undefined && !openedHere.has(key) ? [key] : []
+  );
+}
+
+/**
+ * Finds the window of a request by the address of its page, which carries the
+ * key. One that no page carries is answered: its window is gone.
+ */
+async function followLeftWindows() {
+  if ((await requestsWithoutWindow()).length === 0) return;
+  const pages = await chrome.runtime.getContexts({
+    contextTypes: [chrome.runtime.ContextType.TAB],
+  });
+  // Read after the pages: one may keep its window and leave its address meanwhile.
+  for (const key of await requestsWithoutWindow()) {
+    const page = pages.find(({ documentUrl }) => documentUrl?.includes(key));
+    if (page) await followWindowOfRequest(key, page.windowId);
+    else answer([key]);
+  }
+}
+
 /** Answers what a stopped worker left behind. */
 async function answerWhatIsLeft() {
-  const kept = await requestsWithWindow();
+  const kept = await keptRequests();
   const open = await openWindows();
-  answer(kept.flatMap(({ key, windowId }) => (open.has(windowId) ? [] : [key])));
+  answer(
+    kept.flatMap(({ key, windowId }) => (windowId === undefined || open.has(windowId) ? [] : [key]))
+  );
+  await followLeftWindows();
 }
 
 function logUnread(error: unknown) {
@@ -131,6 +175,7 @@ export function answerClosedRequests() {
     answerWindow(windowId).catch(logUnread);
   });
   answerWhatIsLeft().catch(logUnread);
+  removeNotesWithoutRequest().catch(logUnread);
 }
 
 /**

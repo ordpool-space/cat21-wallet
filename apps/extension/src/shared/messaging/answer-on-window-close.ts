@@ -45,14 +45,14 @@ const requestSchema = z.object({
   response: z.unknown(),
   /** The answer when the page kept a note that cannot be read. */
   ifUnreadable: z.unknown(),
-  /** The window it was opened in, from the moment the browser has named it. */
+  /** The window it was opened in, from the moment the background or its page has kept it. */
   windowId: z.number().optional(),
 });
 type KeptRequest = z.infer<typeof requestSchema>;
 
 /* Kept in the browser's session storage, which outlives the window and the
- * service worker, and ends with the browser. Two entries per request, so that
- * the background and the page never write over each other. The key is made for
+ * service worker, and ends with the browser. Two entries per request: the
+ * request itself, and the note of its page. The key is made for
  * each request, because a site chooses the id of its requests itself. */
 const requestPrefix = 'open-request-';
 const notePrefix = 'request-note-';
@@ -146,12 +146,13 @@ function isOpen(stored: StoredRequest | null): stored is StoredRequest {
 /**
  * For the page of a request: from here on, closing its window gives the site
  * this answer. The note of a later stage stays as it is. Says whether the site
- * still waits; when it does not, nothing is kept and the step is not taken.
+ * still waits for this page; when it does not, or when another window has the
+ * request, nothing is kept and the step is not taken.
  */
 export function keepAnswerOnClose(key: string, stage: RequestStage, answer: AnswerOnClose) {
   return withRequest(key, async () => {
     const stored = await readRequest(key);
-    if (!isOpen(stored)) return false;
+    if (!isOpen(stored) || (await isElsewhere(stored))) return false;
     const { note } = stored;
     const kept = note === null || note === 'unreadable' ? -1 : stages.indexOf(note.stage);
     if (kept <= stages.indexOf(stage)) await writeNote(key, stage, answer);
@@ -185,12 +186,13 @@ export function withdrawRefusalOnClose(key: string) {
   return withRequest(key, async () => {
     const stored = await readRequest(key);
     if (!stored?.note || stored.note === 'unreadable' || stored.note.stage !== 'refused') return;
+    if (await isElsewhere(stored)) return;
     await chrome.storage.session.remove(`${notePrefix}${key}`);
   });
 }
 
-/** For the background, before it opens a window: closing it is the person's rejection. */
-export async function keepRequest(key: string, request: Omit<KeptRequest, 'windowId'>) {
+/** For the background: closing the window of the request is the person's rejection. */
+export async function keepRequest(key: string, request: KeptRequest) {
   await chrome.storage.session.set({ [`${requestPrefix}${key}`]: request });
 }
 
@@ -201,6 +203,21 @@ export function keepWindowOfRequest(key: string, windowId: number) {
     if (!stored) return;
     await chrome.storage.session.set({
       [`${requestPrefix}${key}`]: { ...stored.request, windowId },
+    });
+  });
+}
+
+/**
+ * For the page of a request, as it loads: its window has the request when none
+ * is kept yet. The background finds it there also when it stopped before it
+ * could keep the window itself.
+ */
+export function keepOwnWindowOfRequest(key: string) {
+  return withRequest(key, async () => {
+    const stored = await readRequest(key);
+    if (!stored || stored.request.windowId !== undefined) return;
+    await chrome.storage.session.set({
+      [`${requestPrefix}${key}`]: { ...stored.request, windowId: await thisWindow() },
     });
   });
 }
@@ -223,19 +240,33 @@ export async function forgetRequest(key: string) {
   await chrome.storage.session.remove([`${notePrefix}${key}`, `${requestPrefix}${key}`]);
 }
 
-/** Every kept request whose window is known. */
-export async function requestsWithWindow() {
+async function storedKeys(prefix: string) {
   const names = Object.keys(await chrome.storage.session.get(null));
-  const keys = names.flatMap(name =>
-    name.startsWith(requestPrefix) ? [name.slice(requestPrefix.length)] : []
-  );
-  const requests = await Promise.all(
+  return names.flatMap(name => (name.startsWith(prefix) ? [name.slice(prefix.length)] : []));
+}
+
+/** Every kept request, with its window when that is known. */
+export async function keptRequests() {
+  const keys = await storedKeys(requestPrefix);
+  return await Promise.all(
     keys.map(async key => {
       const stored = await readRequest(key);
       return { key, windowId: stored ? windowOf(stored) : undefined };
     })
   );
-  return requests.flatMap(({ key, windowId }) =>
-    windowId === undefined ? [] : [{ key, windowId }]
+}
+
+/**
+ * Removes the notes no request belongs to: what a page that is gone was still
+ * writing can reach the storage after its request was removed.
+ */
+export async function removeNotesWithoutRequest() {
+  const keys = await storedKeys(notePrefix);
+  await Promise.all(
+    keys.map(key =>
+      withRequest(key, async () => {
+        if ((await readRequest(key)) === null) await forgetRequest(key);
+      })
+    )
   );
 }

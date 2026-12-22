@@ -14,9 +14,12 @@ export function popup(options: PopupOptions): Promise<any> {
   const popupWidth = pxStringToNumber(tokens.sizes.popupWidth.value);
   const popupHeight = pxStringToNumber(tokens.sizes.popupHeight.value);
 
-  return new Promise(resolve => {
+  /* HACK -- Cat21: rejects when the browser opens no window, so the caller tells its site.
+   * Upstream: `return new Promise(resolve => {`, whose promise then never settles. */
+  return new Promise((resolve, reject) => {
     // @see https://developer.chrome.com/docs/extensions/reference/windows/#method-getCurrent
-    chrome.windows.getCurrent(async win => {
+    // Upstream: chrome.windows.getCurrent(async win => {
+    async function openCentered(win: chrome.windows.Window) {
       // these units take into account the distance from
       // the farthest left/top sides of all displays
       const dualScreenLeft = win.left ?? 0;
@@ -40,6 +43,9 @@ export function popup(options: PopupOptions): Promise<any> {
       });
 
       resolve(popup);
+    }
+    chrome.windows.getCurrent(win => {
+      openCentered(win).catch(reject);
     });
   });
 }

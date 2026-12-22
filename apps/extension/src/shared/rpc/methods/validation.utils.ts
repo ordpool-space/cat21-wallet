@@ -21,6 +21,7 @@ export const RpcErrorMessage = {
     'The wallet window was closed before the transaction was sent. The transaction was not sent.',
   ClosedWhileSending:
     'The wallet window was closed while the transaction was being sent. It is not known whether it was sent.',
+  WindowNotOpened: 'The wallet window could not be opened.',
   SendingOutcomeUnknown: 'It is not known whether the transaction was sent.',
 } as const;
 
