@@ -20,7 +20,7 @@ interface UsePsbtSigningReviewArgs {
  * transaction spends is known; that a coin is unknown; or nothing (`none`), in
  * a request that is refused.
  */
-export type FeeKnowledge = 'reading' | 'known' | 'coin-unknown' | 'none';
+type FeeKnowledge = 'reading' | 'known' | 'coin-unknown' | 'none';
 
 interface PsbtSigningReview {
   /** Positions of the inputs whose scripts contain one of the wallet's keys. */

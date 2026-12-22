@@ -9,6 +9,7 @@ import { ecdsaPublicKeyToSchnorr } from '@leather.io/bitcoin';
 
 import type { OwnPublicKeys } from './psbt-signing-plan';
 
+/** @knipignore -- the spec compares the sentence with it. */
 export const existingSignatureCopy = {
   invalid: (position: number) =>
     `Input ${position + 1} carries a signature of this wallet that is not valid, so nothing was signed.`,

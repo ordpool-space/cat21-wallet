@@ -144,7 +144,7 @@ export async function readCoinsOnNetwork(
  * output of a transaction not broadcast yet; one the wallet signs has to exist
  * on a test network, because a signature does not say which network it is for.
  */
-export function refusalFor(
+function refusalFor(
   coin: CoinOnNetwork,
   network: SigningNetwork,
   { isSigned }: { isSigned: boolean }

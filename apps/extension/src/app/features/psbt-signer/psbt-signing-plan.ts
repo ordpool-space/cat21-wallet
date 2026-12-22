@@ -10,6 +10,7 @@ import { ecdsaPublicKeyToSchnorr, isDisallowedSighash } from '@leather.io/bitcoi
 import { coinOnNetworkCopy } from './coin-on-network';
 import type { PsbtSigningPlan, SigningTarget, SpentCoin } from './psbt-signing.types';
 
+/** @knipignore -- the specs compare the sentences with it. */
 export const signingPlanCopy = {
   unreadable: (position: number) =>
     `The coin of input ${position + 1} cannot be read from this request, so nothing was signed.`,
