@@ -40,6 +40,12 @@ test.describe('clickThatClosesPopup', () => {
     ).rejects.toBe(notFound);
   });
 
+  test('the open popup decides, not the error text', async () => {
+    await expect(
+      clickThatClosesPopup(fakePopup(), { click: () => Promise.reject(closedDuringClick) })
+    ).rejects.toBe(closedDuringClick);
+  });
+
   test('a click that returns first is done only once the popup has closed', async () => {
     const popup = fakePopup();
     let done = false;
