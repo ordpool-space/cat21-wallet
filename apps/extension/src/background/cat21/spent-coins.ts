@@ -34,6 +34,7 @@ import type { SpentCoinRefusal } from '@shared/cat21/spent-coin-refusals';
 import { type SpendAttempt, type SpendOutcome, isOutpoint } from '@shared/cat21/spent-outpoints';
 import { logger } from '@shared/logger';
 
+import { createOneAtATime } from './one-at-a-time';
 import type { CoinSpend } from './outspend-read';
 
 const SPENT_COINS_KEY = 'cat21:spent-coins';
@@ -180,7 +181,7 @@ function applyTo(coins: SpentCoinMap, { attempt, outcome, at, readBy }: NoteChan
 }
 
 export function createSpentCoins({ area, now, readSpend }: SpentCoinsDeps) {
-  let queue: Promise<unknown> = Promise.resolve();
+  const oneAtATime = createOneAtATime();
   /** Changes the storage has not taken yet, in order; every step tries again to store them. */
   const unsaved = new Set<NoteChange>();
   /** Per account read, the coins its last one named, for a broadcast that follows. */
@@ -188,17 +189,6 @@ export function createSpentCoins({ area, now, readSpend }: SpentCoinsDeps) {
   /** Every spend this worker heard of, by outpoint and attempt, with its number. */
   const heardOf = new Map<string, Map<string, HeardSpend>>();
   let heard = 0;
-
-  /** Runs `step` after every earlier one; its result and failure go to its caller. */
-  function oneAtATime<T>(step: () => Promise<T>): Promise<T> {
-    const result = queue.then(step);
-    // The queue only orders the steps; each caller gets its own outcome.
-    queue = result.then(
-      () => undefined,
-      () => undefined
-    );
-    return result;
-  }
 
   async function readStored(): Promise<SpentCoinMap> {
     let stored: unknown;

@@ -45,6 +45,8 @@
  */
 import { SPEND_LEDGER_KEY } from '@shared/storage/spend-ledger-key';
 
+import { createOneAtATime } from './one-at-a-time';
+
 const ROOT_KEY = 'persist:root';
 /** 21 million bitcoin in sats: no booking or total can exceed what exists. */
 const MAX_MONEY_SATS = 2_100_000_000_000_000;
@@ -126,18 +128,7 @@ function laterDay(a: string, b: string): string {
 }
 
 export function createSpendLedger(deps: { local: LocalAreaLike; now(): Date }) {
-  let queue: Promise<unknown> = Promise.resolve();
-
-  /** Runs `step` after every earlier one; its result and failure go to its caller. */
-  function oneAtATime<T>(step: () => Promise<T>): Promise<T> {
-    const result = queue.then(step);
-    // The queue only orders the steps; each caller gets its own outcome.
-    queue = result.then(
-      () => undefined,
-      () => undefined
-    );
-    return result;
-  }
+  const oneAtATime = createOneAtATime();
 
   async function readKey(key: string): Promise<unknown> {
     try {

@@ -321,6 +321,12 @@ describe('the coins a broadcast spent, kept for the agent', () => {
     expect(await worker.spentAmong([COIN], NO_CALL)).toEqual(new Map([[COIN, 'sent']]));
   });
 
+  it('of two holds of one coin at the same time only the first gets it', async () => {
+    const worker = browserSession().startWorker();
+    const holds = ['one', 'two'].map(id => worker.holdForAgent({ id, outpoints: [COIN] }, NO_CALL));
+    expect(await Promise.all(holds)).toEqual([null, 'unclear']);
+  });
+
   it('a refusal takes its own note away, on every coin, and no other', async () => {
     const { startWorker, items } = browserSession();
     const worker = startWorker();
