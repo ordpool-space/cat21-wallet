@@ -171,6 +171,12 @@ describe('publishCat21Ask error mapping: shapes verified against the real backen
     }
   );
 
+  it('a 503 with a known code is that refusal', async () => {
+    answer(503, { code: 'cats-bundle-drift' });
+    const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS });
+    expect(res).toEqual({ ok: false, error: { code: 'cats-bundle-drift' } });
+  });
+
   it.each([
     'not-current-owner',
     'cats-bundle-drift',

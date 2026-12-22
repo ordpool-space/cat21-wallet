@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { UtxoTotals } from '@leather.io/services';
 
@@ -60,6 +60,22 @@ describe("the agent's coins", () => {
     await coins.read(ACCOUNT);
     await coins.settle({ id: 'agent', outpoints: [OUTPOINT] }, 'sent');
     expect((await coins.read(ACCOUNT)).held).toEqual([]);
+  });
+
+  it('hands out no coin spent while the read ran, though another read has released it', async () => {
+    const scans: ((read: UtxoTotals) => void)[] = [];
+    const { coins } = agentCoins(() => new Promise(resolve => void scans.push(resolve)));
+    const early = coins.read(ACCOUNT);
+    await vi.waitFor(() => expect(scans).toHaveLength(1));
+    await coins.settle({ id: 'popup', outpoints: [OUTPOINT] }, 'sent');
+    // Another descriptor, since a second read of this one waits for the first.
+    const late = coins.read({ ...ACCOUNT, descriptor: 'other' });
+    await vi.waitFor(() => expect(scans).toHaveLength(2));
+    scans[1](GONE);
+    await late;
+    expect(await coins.startCall().spentAmong([OUTPOINT])).toEqual(new Map());
+    scans[0](totals({ confirmed: [COIN], available: [COIN] }));
+    expect(await early).toMatchObject({ available: [], held: [{ utxo: COIN, outcome: 'sent' }] });
   });
 
   it('tells a page of a coin spent since it opened, though a read has released it', async () => {
