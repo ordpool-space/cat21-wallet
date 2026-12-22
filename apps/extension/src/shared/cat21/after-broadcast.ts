@@ -1,28 +1,48 @@
-import { BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
+import { BroadcastNotSentError } from 'ordpool-sdk/core';
 
-import { type SpendOutcome, outpointsSpentBy } from './spent-outpoints';
+import { type SpendAttempt, type SpendOutcome, outpointsSpentBy } from './spent-outpoints';
+
+interface SpendNotes {
+  /** Notes the coins before the transaction is sent; a rejection sends nothing. */
+  hold(attempt: SpendAttempt): Promise<void>;
+  /** Notes what became of it, once an answer is in. It never rejects. */
+  settle(attempt: SpendAttempt, outcome: SpendOutcome | 'refused'): Promise<void> | void;
+}
 
 /**
- * `send`, telling `onSpent` which coins its transaction spends when it went
- * out, or may have: they are then no longer the account's. The answer waits
- * until `onSpent` is done. A clear refusal sent nothing and tells nothing. The
- * answer or error of `send` passes as it is. Bytes that are no transaction
- * throw before anything is sent.
+ * Whether the error says the node did not take the transaction: the busy API,
+ * or the 4xx answer as ordpool-sdk's `broadcastVia` words it. Every other error
+ * (no answer, a 5xx, an answer that broke off) leaves it open.
+ */
+function isClearRefusal(err: unknown): boolean {
+  return (
+    err instanceof BroadcastNotSentError ||
+    (err instanceof Error && /^broadcast HTTP 4\d\d: /u.test(err.message))
+  );
+}
+
+/**
+ * `send`, with the coins of its transaction noted while it runs: `hold` before
+ * the request leaves, so a worker or page that stops meanwhile leaves the note
+ * behind, and `settle` after the answer. Only a clear refusal settles as
+ * `refused`. The answer or error of `send` passes as it is, after `settle`.
+ * Bytes that are no transaction throw before anything is noted or sent.
  */
 export function tellingSpends<T>(
   send: (rawHex: string) => Promise<T>,
-  onSpent: (outpoints: string[], outcome: SpendOutcome) => void | Promise<void>
+  { hold, settle }: SpendNotes
 ): (rawHex: string) => Promise<T> {
   return async rawHex => {
-    const outpoints = outpointsSpentBy(rawHex);
+    const attempt = { id: crypto.randomUUID(), outpoints: outpointsSpentBy(rawHex) };
+    await hold(attempt);
     let sent: T;
     try {
       sent = await send(rawHex);
     } catch (err) {
-      if (err instanceof BroadcastOutcomeUnknownError) await onSpent(outpoints, 'unclear');
+      await settle(attempt, isClearRefusal(err) ? 'refused' : 'unclear');
       throw err;
     }
-    await onSpent(outpoints, 'sent');
+    await settle(attempt, 'sent');
     return sent;
   };
 }

@@ -31,6 +31,7 @@ import type { BitcoinNetworkModes, NetworkConfiguration } from '@leather.io/mode
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
 import { type CoinAddresses, catCoinAddress } from '@shared/cat21/coin-addresses';
 import { otherAddressFunds } from '@shared/cat21/other-address-funds';
+import { withSpentCoinText } from '@shared/cat21/spent-coin-refusals';
 
 import {
   type CatFunding,
@@ -216,7 +217,8 @@ export async function runAutonomousCat21Call(
         );
         return funding.coins;
       } catch (err) {
-        throw new Error(`funding-read-failed: ${err instanceof Error ? err.message : String(err)}`);
+        const why = err instanceof Error ? err.message : String(err);
+        throw new Error(`funding-read-failed: ${withSpentCoinText(why, 'signed')}`);
       }
     },
     otherAddressFunds: () =>

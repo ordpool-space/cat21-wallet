@@ -65,6 +65,7 @@ import {
   COIN_NOT_AT_PAYMENT_ADDRESS_SENTENCE,
 } from '@shared/cat21/coin-addresses';
 import type { OtherAddressFunds } from '@shared/cat21/other-address-funds';
+import { withSpentCoinText } from '@shared/cat21/spent-coin-refusals';
 
 import { accountOwnAddresses } from './account-own-addresses';
 import { validateAcceptBid } from './builders/accept-bid-validator';
@@ -796,7 +797,8 @@ export class Cat21RpcService {
           ordinalsAddress,
         });
       } catch (err) {
-        return denied('broadcast-failed', `ask-publish-failed: ${errorDetail(err)}`);
+        const why = withSpentCoinText(errorDetail(err), 'signed');
+        return denied('broadcast-failed', `ask-publish-failed: ${why}`);
       }
     }
 
@@ -1082,7 +1084,9 @@ export class Cat21RpcService {
         psbtBase64,
       });
     } catch (err) {
-      return denied('broadcast-failed', `bid-post-failed: ${errorDetail(err)}`);
+      // The bid itself is signed by now.
+      const why = withSpentCoinText(errorDetail(err), 'sent');
+      return denied('broadcast-failed', `bid-post-failed: ${why}`);
     }
 
     return {
@@ -1620,15 +1624,15 @@ function notSentFacts(err: unknown): Cat21BroadcastNotSent | null {
 }
 
 /**
- * A failed signature. The signer answers with a code; a coin it refused
- * because it is not the payment address's also carries the sentence a person reads.
+ * A failed signature. The signer answers with a code; a coin it refused as not
+ * the payment address's, or as spent already, also carries the sentence.
  */
 function deniedSign(detail: string): Cat21RpcResult {
   return denied(
     'broadcast-failed',
     detail.includes(COIN_NOT_AT_PAYMENT_ADDRESS)
       ? `sign-failed: ${COIN_NOT_AT_PAYMENT_ADDRESS}: ${COIN_NOT_AT_PAYMENT_ADDRESS_SENTENCE}`
-      : `sign-failed: ${detail}`
+      : `sign-failed: ${withSpentCoinText(detail, 'signed')}`
   );
 }
 

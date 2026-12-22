@@ -95,23 +95,78 @@ describe('useBitcoinBroadcastTransaction', () => {
     expect(onError.mock.calls[0]?.[0]?.message).toMatch(/^The transaction may have been sent\./);
   });
 
-  function coinsSpent(outcome: string) {
-    const outpoints = [`${'11'.repeat(32)}:5`];
-    return { source: 'cat21-spend', kind: 'coins-spent', outcome, outpoints };
-  }
   it.each([
-    ['a sent transaction', () => new Response(TXID, { status: 200 }), [[coinsSpent('sent')]]],
-    ['an unclear outcome', () => new TypeError('Failed to fetch'), [[coinsSpent('unclear')]]],
-    ['a refusal, which sent nothing', () => new Response('dust', { status: 400 }), []],
-  ])('tells the agent which coins it may not spend after %s', async (_label, answer, told) => {
+    ['a sent transaction', () => new Response(TXID, { status: 200 }), 'sent'],
+    ['an unclear outcome', () => new TypeError('Failed to fetch'), 'unclear'],
+    ['a refusal, which sent nothing', () => new Response('dust', { status: 400 }), 'refused'],
+  ])('notes the coins for the agent before the send, then %s', async (_label, answer, outcome) => {
     await broadcast(answer());
-    expect(toWorker.mock.calls).toEqual(told);
+    const attemptId = toWorker.mock.calls[0]?.[0]?.attemptId;
+    expect(attemptId).toMatch(/^[0-9a-f-]{36}$/u);
+    const note = {
+      source: 'cat21-spend',
+      kind: 'coins-spent',
+      attemptId,
+      outpoints: [`${'11'.repeat(32)}:5`],
+    };
+    expect(toWorker.mock.calls).toEqual([
+      [{ ...note, outcome: 'unclear' }],
+      [{ ...note, outcome }],
+    ]);
+    const [before, after] = toWorker.mock.invocationCallOrder;
+    const [send] = broadcastTransaction.mock.invocationCallOrder;
+    expect([before < send, send < after]).toEqual([true, true]);
+  });
+
+  it('a service worker that does not answer holds the send for 3 seconds at most', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    broadcastTransaction.mockReset().mockResolvedValue(new Response(TXID, { status: 200 }));
+    vi.stubGlobal('chrome', {
+      runtime: {
+        connect: () => ({
+          postMessage: () => undefined,
+          disconnect: () => undefined,
+          onMessage: { addListener: () => undefined },
+          onDisconnect: { addListener: () => undefined },
+        }),
+      },
+    });
+    const onSuccess = vi.fn();
+    const { result } = renderHook(() => useBitcoinBroadcastTransaction());
+    await act(async () => {
+      const sent = result.current.broadcastTx({
+        tx: SIGNED_HEX,
+        skipTaprootWarning: true,
+        delayTime: 0,
+        onSuccess,
+      });
+      await vi.advanceTimersByTimeAsync(2_999);
+      expect(broadcastTransaction).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(10);
+      await sent;
+    });
+    vi.useRealTimers();
+    expect(onSuccess).toHaveBeenCalledWith(TXID);
   });
 
   it('a service worker that cannot be reached changes nothing for the sender', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const sent = broadcast(new Response(TXID, { status: 200 }));
+    broadcastTransaction.mockReset().mockResolvedValue(new Response(TXID, { status: 200 }));
     vi.stubGlobal('chrome', { runtime: {} });
-    expect((await sent).onSuccess).toHaveBeenCalledWith(TXID);
+    const onSuccess = vi.fn();
+    const onError = vi.fn();
+    const { result } = renderHook(() => useBitcoinBroadcastTransaction());
+    await act(() =>
+      result.current.broadcastTx({
+        tx: SIGNED_HEX,
+        skipTaprootWarning: true,
+        delayTime: 0,
+        onSuccess,
+        onError,
+      })
+    );
+    expect(onSuccess).toHaveBeenCalledWith(TXID);
+    expect(onError).not.toHaveBeenCalled();
   });
 });

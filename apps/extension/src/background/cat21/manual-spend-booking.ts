@@ -3,8 +3,8 @@
  * (`Cat21SpendRequest`): the account's spend booked today, and booking a
  * manual signature's spend before the popup signs, both on the spend ledger
  * the agent's calls book into, so the daily limits count both modes on one
- * counter (HARD RULE #12). It also takes the popup's word that a transaction
- * went out, or may have, and keeps the coins it spent from the agent.
+ * counter (HARD RULE #12). It also takes the popup's word on the coins of a
+ * transaction, before it is sent and after, and keeps them from the agent.
  *
  * Only our own extension pages are answered (`isOwnPage`). The account the
  * popup names must be the active account of the stored wallet state; another
@@ -20,7 +20,7 @@ import {
   isCat21SpendRequest,
 } from '@shared/cat21-spend-messages';
 import type { CoinAddresses } from '@shared/cat21/coin-addresses';
-import type { SpendOutcome } from '@shared/cat21/spent-outpoints';
+import type { SpendAttempt, SpendOutcome } from '@shared/cat21/spent-outpoints';
 
 import { type ExpectedAccount, SignerError } from './background-signer';
 import { storedAgentAccount } from './decode-agent-policy';
@@ -46,8 +46,8 @@ interface Cat21SpendWires {
       own: { paymentAddress: string; ordinalsAddress: string; ordinalsPublicKey: string }
     ): Promise<number>;
   };
-  /** Keeps a broadcast's coins from the agent (`broadcastSpent` of its coins). */
-  broadcastSpent(outpoints: readonly string[], outcome: SpendOutcome): Promise<void>;
+  /** Keeps a broadcast's coins from the agent (`settle` of its coins); whether it is stored. */
+  noteSpend(attempt: SpendAttempt, outcome: SpendOutcome | 'refused'): Promise<boolean>;
   /** `SpendLedger.spentToday`. */
   spentToday(accountId: string): Promise<number>;
 }
@@ -63,9 +63,11 @@ export async function answerCat21SpendRequest(
 ): Promise<Cat21SpendReply> {
   if (!wires.isOwnPage(sender)) return refused('sender-refused');
   if (request.kind === 'coins-spent') {
-    await wires.broadcastSpent(request.outpoints, request.outcome);
+    const { attemptId: id, outpoints, outcome } = request;
     // It books nothing.
-    return { ok: true, sats: 0 };
+    return (await wires.noteSpend({ id, outpoints }, outcome))
+      ? { ok: true, sats: 0 }
+      : refused('spent-coins-unreadable');
   }
   try {
     const stored = storedAgentAccount(await wires.readRoot(), () => wires.readRoot());

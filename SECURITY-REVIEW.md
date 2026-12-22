@@ -185,15 +185,23 @@ at (`checkCoinAtPaymentAddress` in `background-signer.ts`), for the agent and
 for a manual cat action, before anything is booked and before a key is touched.
 A coin with another or no known address is refused (`coin-not-at-payment-address`).
 
-**An agent never spends a coin twice.** The coins of every broadcast that went
-out or may have, by the agent or in the popup, are kept in
-`chrome.storage.session` (`spent-coins.ts`), so they outlive a restart of the
-service worker. They count nowhere in the agent's coin list and in
+**An agent does not spend a coin again that this wallet's broadcast used.** The
+coins of every broadcast, by the agent or in the popup, are noted in
+`chrome.storage.session` (`spent-coins.ts`) before the request leaves
+(`tellingSpends`), so the note stands while the answer is out and outlives a
+restart of the service worker or a closed popup. The agent sends nothing when
+its note is not stored, or when another broadcast noted one of the coins after
+the signature. Noted coins count nowhere in the agent's coin list and in
 `wallet_status` (`agent-coins.ts`), and the signer refuses them before it books
-or touches a key (`coin-already-spent`). A coin is free again when a read of
-its account that started after the broadcast no longer lists it; after an
-unclear outcome also when 10 minutes have passed and a fresh outspend read says
-it is unspent. When a site broadcasts a PSBT itself the wallet is not told, so
+or touches a key (`coin-already-spent`, `coin-maybe-spent` while the outcome is
+unclear). A clear refusal (a 4xx or the busy API) takes away the note of its own
+attempt and no other. Otherwise a coin is free again when a read of its account
+that started after its last note no longer lists it, or when 10 minutes have
+passed since that note and a fresh outspend read says it is unspent; a failed
+or unclear outspend read frees nothing. Two limits: a person's transaction goes
+out also when its note could not be stored within 3 seconds, and such a note is
+lost if the service worker stops before the storage takes writes again; and the
+notes empty with the browser. When a site broadcasts a PSBT itself the wallet is not told, so
 that spend is not in the list. The popup is not held to the list: a fee bump
 spends the same coins on purpose. No source calls `setAccessLevel`, so content
 scripts cannot read that storage (pinned in `architecture.spec.ts`).
@@ -258,7 +266,8 @@ HTTP (all I/O is stdio framing).
   be spent vs cats accidentally spent).
 - **/status reports wrong chain or missing index flag** → Zod schema
   throws; UI degrades to "indexer unavailable" mode.
-- **The spent coins cannot be read or stored** → the agent signs nothing
+- **The spent coins cannot be read or stored** → the agent signs nothing, or
+  sends nothing when it finds out after the signature
   (`spent-coins-unreadable`); an outspend read that fails frees no coin.
 - **RBF replacement locktime mismatch** → assert throws before signing.
 - **Accepted bid's signed settle differs from the bid** (another

@@ -1,8 +1,17 @@
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 
-/** Whether a broadcast clearly went out, or may have (`BroadcastOutcomeUnknownError`). */
+/** Whether a broadcast clearly went out, or may have: also while its answer is not in yet. */
 export type SpendOutcome = 'sent' | 'unclear';
+
+/**
+ * One try to broadcast a transaction. The id tells it from another try with the
+ * same coins, whose note a refusal of this one must not take away.
+ */
+export interface SpendAttempt {
+  id: string;
+  outpoints: string[];
+}
 
 /** `<txid>:<vout>`, the txid in lower-case hex. */
 const OUTPOINT = /^[0-9a-f]{64}:(0|[1-9]\d{0,9})$/u;

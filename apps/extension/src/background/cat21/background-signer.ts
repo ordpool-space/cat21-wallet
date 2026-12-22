@@ -24,8 +24,9 @@
  *      PSBT's builder writes the script, the scan says where the coin is, and
  *      a coin whose address is not known does not match.
  *      Before all of that no input may be a coin a broadcast of this wallet
- *      spent (`coin-already-spent`), checked again right before step 6; when
- *      those coins cannot be read nothing is signed (`spent-coins-unreadable`);
+ *      spent or may have (`coin-already-spent`, `coin-maybe-spent`), checked
+ *      again right before step 6; when those coins cannot be read nothing is
+ *      signed (`spent-coins-unreadable`);
  *   4. the inputs to sign, always an explicit list: `'all'` (a PSBT the
  *      wallet built: mint, transfer) becomes every index, and then every
  *      input must be the account's. The list must be exactly the account's
@@ -62,6 +63,8 @@ import {
 import { getBtcSignerLibNetworkConfigByMode } from '@leather.io/bitcoin';
 
 import { COIN_NOT_AT_PAYMENT_ADDRESS, type CoinAddresses } from '@shared/cat21/coin-addresses';
+import { type SpentCoinRefusal, refusalOf } from '@shared/cat21/spent-coin-refusals';
+import type { SpendOutcome } from '@shared/cat21/spent-outpoints';
 
 import { finalizeRemainingInputs } from '@app/pages/cat21-confirm/finalize-remaining-inputs';
 
@@ -98,8 +101,7 @@ type SignerRefusal =
   | 'policy-changed'
   | 'session-message-refused'
   | typeof COIN_NOT_AT_PAYMENT_ADDRESS
-  | 'coin-already-spent'
-  | 'spent-coins-unreadable'
+  | SpentCoinRefusal
   | 'sign-failed'
   | KeyAccessRefusal
   | SpendLedgerFailure;
@@ -142,11 +144,11 @@ interface BackgroundSignerDeps {
    */
   coinAddresses(): CoinAddresses;
   /**
-   * Which of these outpoints a broadcast of this wallet spent
+   * Which of these outpoints a broadcast of this wallet spent or may have
    * (`createSpentCoins`); a rejection signs nothing. Only the autonomous methods
    * ask: a person bumps a fee by spending the same coins again.
    */
-  spentAmong(outpoints: readonly string[]): Promise<ReadonlySet<string>>;
+  spentAmong(outpoints: readonly string[]): Promise<ReadonlyMap<string, SpendOutcome>>;
   /** Milliseconds since the epoch, for the session message's validity. */
   now(): number;
 }
@@ -563,7 +565,7 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
   }
 
   /** `spentAmong`, with its failure as the signer's own reason. */
-  async function spentCoinsAmong(outpoints: string[]): Promise<ReadonlySet<string>> {
+  async function spentCoinsAmong(outpoints: string[]): Promise<ReadonlyMap<string, SpendOutcome>> {
     try {
       return await deps.spentAmong(outpoints);
     } catch {
@@ -574,7 +576,9 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
   /** Refuses a transaction with an input a broadcast of this wallet already spent. */
   async function checkNoSpentCoin(tx: btc.Transaction): Promise<void> {
     const outpoints = Array.from({ length: tx.inputsLength }, (_, i) => outpointOfInput(tx, i));
-    if ((await spentCoinsAmong(outpoints)).size > 0) throw new SignerError('coin-already-spent');
+    const outcomes = [...(await spentCoinsAmong(outpoints)).values()];
+    if (outcomes.length === 0) return;
+    throw new SignerError(refusalOf(outcomes.includes('sent') ? 'sent' : 'unclear'));
   }
 
   /** The checked account's public values, after its active policy is found. */

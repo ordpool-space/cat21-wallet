@@ -8,7 +8,7 @@ import { delay } from '@leather.io/utils';
 // HACK -- Cat21: what tells the agent which coins a broadcast spent.
 import { tellingSpends } from '@shared/cat21/after-broadcast';
 
-import { tellCoinsSpent } from '@app/common/tell-coins-spent';
+import { pageSpendNotes } from '@app/common/tell-coins-spent';
 
 import { useBitcoinClient } from '../clients/bitcoin-client';
 import { useCheckTaprootUtxos } from './use-check-taproot-utxos';
@@ -56,10 +56,10 @@ export function useBitcoinBroadcastTransaction() {
         const txid = await resp.text();
         */
         /* HACK -- Cat21: the agent reads the same coins in the service worker,
-           which keeps the ones this spent from it once it went out or may have. */
+           which keeps the ones this spends from it, noted before it is sent. */
         const txid = await tellingSpends(
           broadcastVia(raw => client.transactionsApi.broadcastTransaction(raw)),
-          tellCoinsSpent
+          pageSpendNotes
         )(tx);
         // simulate slower broadcast time to allow mempool refresh
         await delay(delayTime);

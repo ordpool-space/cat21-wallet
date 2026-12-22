@@ -15,7 +15,7 @@ import { catCoinAddress } from '@shared/cat21/coin-addresses';
 import { otherAddressFunds } from '@shared/cat21/other-address-funds';
 
 import { useCat21SessionSigner } from '@app/common/cat21-orderbook/use-cat21-session-signer';
-import { tellCoinsSpent } from '@app/common/tell-coins-spent';
+import { pageSpendNotes } from '@app/common/tell-coins-spent';
 import { useBitcoinClient } from '@app/query/bitcoin/clients/bitcoin-client';
 import { useCurrentNativeSegwitUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import { type RootState } from '@app/store';
@@ -284,7 +284,7 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
         broadcastViaBitcoinApi(rawHex =>
           bitcoinClient.transactionsApi.broadcastTransaction(rawHex)
         ),
-        tellCoinsSpent
+        pageSpendNotes
       ),
       // The account's spendable (non-cat) native-segwit bucket as a plain
       // list. The SDK core does its own content-checked selection + fee

@@ -18,6 +18,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { CoinAddresses } from '@shared/cat21/coin-addresses';
+import type { SpendOutcome } from '@shared/cat21/spent-outpoints';
 
 import { SignerError, createBackgroundSigner } from './background-signer';
 import {
@@ -117,7 +118,7 @@ async function setup(
     root?: unknown;
     coinAddresses?: CoinAddresses;
     readPolicy?(): Promise<AgentPolicy | undefined>;
-    spentAmong?(outpoints: readonly string[]): Promise<ReadonlySet<string>>;
+    spentAmong?(outpoints: readonly string[]): Promise<ReadonlyMap<string, SpendOutcome>>;
   } = {}
 ) {
   const { session, local } = areas(opts.root ?? (await storedRoot()));
@@ -151,7 +152,7 @@ async function setup(
     policy: opts.readPolicy ?? (() => Promise.resolve('policy' in opts ? opts.policy : POLICY)),
     checkedPolicy: 'policy' in opts ? (opts.policy ?? null) : POLICY,
     coinAddresses: () => opts.coinAddresses ?? AT_PAYMENT,
-    spentAmong: opts.spentAmong ?? (() => Promise.resolve(new Set())),
+    spentAmong: opts.spentAmong ?? (() => Promise.resolve(new Map())),
     now: () => NOW_MS,
   });
   return {
@@ -1248,10 +1249,10 @@ describe('background signer: a coin a broadcast of this wallet already spent', (
       ]
     );
   }
-  /** Answers with the ones of `spent` that were asked for. */
-  function spentCoins(...spent: string[]) {
+  /** Answers `outcome` for `spent` when it is asked for. */
+  function spentCoins(spent: string, outcome: SpendOutcome = 'sent') {
     return (outpoints: readonly string[]) =>
-      Promise.resolve(new Set(outpoints.filter(outpoint => spent.includes(outpoint))));
+      Promise.resolve(new Map(outpoints.includes(spent) ? [[spent, outcome] as const] : []));
   }
 
   it('is refused before the booking and the keys, whichever input it is', async () => {
@@ -1277,10 +1278,17 @@ describe('background signer: a coin a broadcast of this wallet already spent', (
     expect(second.keyAccess.withAccountKeys).not.toHaveBeenCalled();
   });
 
+  it('has its own reason while it is unclear whether the broadcast went out', async () => {
+    const { signer, keyAccess } = await setup({ spentAmong: spentCoins(COIN, 'unclear') });
+    const refusal = new SignerError('coin-maybe-spent');
+    await expect(signer.signSilently(mint(), 'all', NO_CAT)).rejects.toEqual(refusal);
+    expect(keyAccess.withAccountKeys).not.toHaveBeenCalled();
+  });
+
   it('is refused when the broadcast lands between the check and the booking', async () => {
     const spentAmong = vi
       .fn(spentCoins(COIN))
-      .mockImplementationOnce(() => Promise.resolve(new Set()));
+      .mockImplementationOnce(() => Promise.resolve(new Map()));
     const { signer, ledger, keyAccess } = await setup({ spentAmong });
     await expect(signer.signSilently(mint(), 'all', NO_CAT)).rejects.toEqual(
       new SignerError('coin-already-spent')

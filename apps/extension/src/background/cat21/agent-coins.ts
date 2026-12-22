@@ -6,7 +6,8 @@
  */
 import type { UtxoTotals } from '@leather.io/services';
 
-import type { SpendOutcome } from '@shared/cat21/spent-outpoints';
+import { refusalOf, spentCoinText } from '@shared/cat21/spent-coin-refusals';
+import type { SpendAttempt, SpendOutcome } from '@shared/cat21/spent-outpoints';
 
 import { createAgentUtxoCache } from './agent-utxo-cache';
 import { type CoinListing, createSpentCoins } from './spent-coins';
@@ -36,7 +37,7 @@ function listingOf(totals: UtxoTotals): CoinListing {
 }
 
 /** Takes the spent coins out of every bucket; they count nowhere. */
-function withoutSpent(totals: UtxoTotals, spent: ReadonlySet<string>): UtxoTotals {
+function withoutSpent(totals: UtxoTotals, spent: ReadonlyMap<string, SpendOutcome>): UtxoTotals {
   function isLeft(utxo: { txid: string; vout: number }) {
     return !spent.has(outpointOf(utxo));
   }
@@ -72,10 +73,28 @@ export function createAgentCoins({ scan, area, now, isUnspent }: AgentCoinsDeps)
       );
       return withoutSpent(totals, spent);
     },
-    /** Takes in a broadcast that went out or may have: its coins, and the end of the kept read. */
-    broadcastSpent(outpoints: readonly string[], outcome: SpendOutcome): Promise<void> {
-      cache.drop();
-      return spentCoins.remember(outpoints, outcome);
+    /**
+     * Notes the coins of the agent's own transaction before it is sent. It
+     * rejects, and nothing may be sent, when another broadcast has one of them
+     * or the note is not stored.
+     */
+    async hold(attempt: SpendAttempt): Promise<void> {
+      let taken: SpendOutcome | null;
+      try {
+        taken = await spentCoins.holdForAgent(attempt);
+      } catch {
+        throw new Error(spentCoinText('spent-coins-unreadable', 'sent'));
+      }
+      if (taken) throw new Error(spentCoinText(refusalOf(taken), 'sent'));
+    },
+    /**
+     * Notes what became of a broadcast, the agent's or a person's; a person's is
+     * noted as `unclear` before it is sent. One that went out or may have also
+     * ends the reuse of the kept read. Answers whether the note is stored.
+     */
+    settle(attempt: SpendAttempt, outcome: SpendOutcome | 'refused'): Promise<boolean> {
+      if (outcome !== 'refused') cache.drop();
+      return spentCoins.note(attempt, outcome);
     },
     spentAmong: spentCoins.spentAmong,
   };

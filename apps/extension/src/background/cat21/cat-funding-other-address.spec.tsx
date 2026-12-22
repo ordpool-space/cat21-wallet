@@ -79,10 +79,10 @@ interface Io {
   postRefusal: string | null;
   /** Hands the funding pick every free coin of the scan, as a list without its address filter would. */
   unfiltered: boolean;
-  /** The coins the popup told the service worker of, per broadcast. */
-  toldSpent: string[][];
+  /** The coins the popup told the service worker of, before and after each broadcast. */
+  toldSpent: [string, string[]][];
   /** The answer to a broadcast, null for the txid of what was sent. */
-  broadcastAnswer: (() => Response | Error) | null;
+  broadcastAnswer: (() => Response | Error | Promise<Response>) | null;
 }
 const io = vi.hoisted(
   (): Io => ({
@@ -278,11 +278,14 @@ function sessionArea() {
   const items = new Map<string, unknown>();
   const area = {
     fails: false,
+    /** Makes every write reject; reads go on. */
+    full: false,
     get: (key: string) =>
       area.fails
         ? Promise.reject(new Error('storage is gone'))
         : Promise.resolve(items.has(key) ? { [key]: structuredClone(items.get(key)) } : {}),
     set: (entries: Record<string, unknown>) => {
+      if (area.full) return Promise.reject(new Error('QUOTA_BYTES'));
       for (const [key, value] of Object.entries(entries)) items.set(key, structuredClone(value));
       return Promise.resolve();
     },
@@ -345,7 +348,10 @@ async function agentCall(
           broadcastViaBitcoinApi(rawHex =>
             fetch('https://api.ordpool.space/api/tx', { method: 'POST', body: rawHex })
           ),
-          (outpoints, outcome) => coins.broadcastSpent(outpoints, outcome)
+          {
+            hold: attempt => coins.hold(attempt),
+            settle: async (attempt, outcome) => void (await coins.settle(attempt, outcome)),
+          }
         ),
       bidPoster: signBip322 => postBidWithSession({ signBip322, storage: sessionStorage() }),
       askPublisher: () => () => Promise.resolve(),
@@ -401,9 +407,9 @@ async function popupDeps(
           },
           {
             isOwnPage: () => true,
-            broadcastSpent: (outpoints, outcome) => {
-              io.toldSpent.push([...outpoints]);
-              return coins.broadcastSpent(outpoints, outcome);
+            noteSpend: (attempt, outcome) => {
+              io.toldSpent.push([outcome, attempt.outpoints]);
+              return coins.settle(attempt, outcome);
             },
             readRoot: () => Promise.resolve(root),
             signerFor: (expected, readPolicy, checkedPolicy, coinAddresses) =>
@@ -607,7 +613,11 @@ describe('a cat action with coins at other addresses of the account', () => {
     expect(result.ok).toBe(true);
     expect(sent + posted).toBe(1);
     // A popup's broadcast reaches the service worker; a bid broadcasts nothing.
-    expect(io.toldSpent).toEqual(c.path === 'popup' && sent > 0 ? [spent] : []);
+    const told = [
+      ['unclear', spent],
+      ['sent', spent],
+    ];
+    expect(io.toldSpent).toEqual(c.path === 'popup' && sent > 0 ? told : []);
     // The counter the refused cases read as 0.
     expect(signatures).toBeGreaterThan(0);
     const payment = `${PAYMENT_COIN.txid}:0`;
@@ -854,6 +864,11 @@ const SECOND_PAYMENT_COIN: Coin = { ...PAYMENT_COIN, txid: 'a3'.repeat(32), valu
 const PAYMENT_OUTPOINT = `${PAYMENT_COIN.txid}:0`;
 const SECOND_OUTPOINT = `${SECOND_PAYMENT_COIN.txid}:0`;
 
+/** A broadcast of `outpoints` that went out. */
+function noteSent(coins: Worker['coins'], ...outpoints: string[]) {
+  return coins.settle({ id: crypto.randomUUID(), outpoints }, 'sent');
+}
+
 function unclearAnswer() {
   return new Response('bad gateway', { status: 502 });
 }
@@ -902,6 +917,57 @@ describe('an agent action after a broadcast, while electrs still lists the spent
     expect(broadcast.map(spentBy)).toEqual([[PAYMENT_OUTPOINT], [PAYMENT_OUTPOINT]]);
   });
 
+  it.each([
+    { path: 'agent', restart: false },
+    { path: 'agent', restart: true },
+    { path: 'popup', restart: false },
+    { path: 'popup', restart: true },
+  ] as const)(
+    'the $path POST has no answer yet, worker restarted: $restart: the agent keeps off its coin',
+    async ({ path, restart }) => {
+      const worker = startWorker();
+      io.broadcastAnswer = () => new Promise<Response>(() => undefined);
+      const broadcast = fakeEsplora([PAYMENT_COIN, SECOND_PAYMENT_COIN]);
+      // Nobody hears of this call again: its worker stops or its page is closed.
+      void PATHS[path]('mint', worker);
+      await vi.waitFor(() => expect(broadcast).toHaveLength(1), { timeout: 4_000 });
+
+      io.broadcastAnswer = null;
+      const later = restart ? startWorker(worker) : worker;
+      expect(await runAgent('mint', later)).toMatchObject({ ok: true });
+      expect(broadcast.map(spentBy)).toEqual([[PAYMENT_OUTPOINT], [SECOND_OUTPOINT]]);
+    }
+  );
+
+  it('a clear refusal keeps the note of an earlier broadcast of the same coin', async () => {
+    const worker = startWorker();
+    const broadcast = fakeEsplora([PAYMENT_COIN]);
+    expect(await runPopup('mint', worker)).toMatchObject({ ok: true });
+    io.broadcastAnswer = () => new Response('dust', { status: 400 });
+    expect(await runPopup('mint', worker)).toMatchObject({ ok: false });
+    io.broadcastAnswer = null;
+    expect((await runAgent('mint', startWorker(worker))).ok).toBe(false);
+    expect(broadcast).toHaveLength(2);
+  });
+
+  it('coins that cannot be noted: the agent sends nothing, a person goes on', async () => {
+    const worker = startWorker();
+    worker.area.full = true;
+    const broadcast = fakeEsplora([PAYMENT_COIN]);
+    expect(await runAgent('mint', worker)).toMatchObject({
+      ok: false,
+      value: {
+        reason: 'broadcast-failed',
+        detail:
+          'spent-coins-unreadable: The wallet could not check which coins are already spent, so nothing was sent.',
+        dailyLimit: { bookedSats: expect.any(Number) },
+      },
+    });
+    expect(broadcast).toEqual([]);
+    expect(await runPopup('mint', worker)).toMatchObject({ ok: true });
+    expect(broadcast).toHaveLength(1);
+  });
+
   it('a popup action spends the coin again: only the agent keeps off', async () => {
     const worker = startWorker();
     const broadcast = fakeEsplora([PAYMENT_COIN]);
@@ -919,8 +985,25 @@ describe('an agent action after a broadcast, while electrs still lists the spent
       return coinSats(await coins.read(key), own.paymentAddress);
     }
     expect(await status()).toMatchObject({ spendableSats: 170_000, otherAddressSats: 40_000 });
-    await coins.broadcastSpent([PAYMENT_OUTPOINT, `${RECEIVE_1_COIN.txid}:0`], 'sent');
+    await noteSent(coins, PAYMENT_OUTPOINT, `${RECEIVE_1_COIN.txid}:0`);
     expect(await status()).toMatchObject({ spendableSats: 90_000, otherAddressSats: 0 });
+  });
+
+  it('a broadcast that went out ends the reuse of the kept read, a refused one does not', async () => {
+    const { coins } = startWorker();
+    const listed = [PAYMENT_COIN];
+    fakeEsplora(listed);
+    const { nativeSegwitDescriptor: descriptor } = await account();
+    async function txids() {
+      const totals = await coins.read({ fingerprint: FINGERPRINT, descriptor });
+      return totals.available.map(u => u.txid);
+    }
+    expect(await txids()).toEqual([PAYMENT_COIN.txid]);
+    listed.push(SECOND_PAYMENT_COIN);
+    await coins.settle({ id: 'refused', outpoints: [PAYMENT_OUTPOINT] }, 'refused');
+    expect(await txids()).toEqual([PAYMENT_COIN.txid]);
+    await noteSent(coins, PAYMENT_OUTPOINT);
+    expect(await txids()).toEqual([SECOND_PAYMENT_COIN.txid]);
   });
 
   it('a read in flight at the broadcast does not hand out the spent coin', async () => {
@@ -936,25 +1019,57 @@ describe('an agent action after a broadcast, while electrs still lists the spent
     const { nativeSegwitDescriptor } = await account();
     const reading = coins.read({ fingerprint: FINGERPRINT, descriptor: nativeSegwitDescriptor });
     await vi.waitFor(() => expect(asked).toHaveBeenCalled());
-    await coins.broadcastSpent([PAYMENT_OUTPOINT], 'sent');
+    await noteSent(coins, PAYMENT_OUTPOINT);
     waiting.forEach(answer => answer());
     expect((await reading).available.map(u => u.txid)).toEqual([SECOND_PAYMENT_COIN.txid]);
   });
 
-  it('a coin spent after the agent picked it: the signer refuses, nothing booked', async () => {
+  it.each([
+    [
+      'sent',
+      'coin-already-spent: This coin was already used in an earlier transaction of this wallet, so nothing was signed. Try again once that transaction has confirmed.',
+    ],
+    [
+      'unclear',
+      'coin-maybe-spent: This coin was already used in an earlier transaction of this wallet, so nothing was signed. It is not certain that the earlier transaction was sent. Try again in 10 minutes.',
+    ],
+  ] as const)(
+    'a coin spent (%s) after the agent picked it: the signer refuses, nothing booked',
+    async (outcome, text) => {
+      const worker = startWorker();
+      const { read } = worker.coins;
+      // The popup's broadcast lands between the agent's coin read and its signature.
+      vi.spyOn(worker.coins, 'read').mockImplementation(async key => {
+        const totals = await read(key);
+        await worker.coins.settle({ id: 'popup', outpoints: [PAYMENT_OUTPOINT] }, outcome);
+        return totals;
+      });
+      const { result, ...left } = await run('agent', 'mint', [PAYMENT_COIN], worker);
+      expect(left).toEqual(NOTHING_LEFT);
+      expect(result).toEqual({
+        ok: false,
+        value: { reason: 'broadcast-failed', detail: `sign-failed: ${text}` },
+      });
+    }
+  );
+
+  it('a coin the popup spends after the agent signed: the agent sends nothing', async () => {
     const worker = startWorker();
-    const { read } = worker.coins;
-    // The popup's broadcast lands between the agent's coin read and its signature.
-    vi.spyOn(worker.coins, 'read').mockImplementation(async key => {
-      const totals = await read(key);
-      await worker.coins.broadcastSpent([PAYMENT_OUTPOINT], 'sent');
-      return totals;
+    const { hold } = worker.coins;
+    vi.spyOn(worker.coins, 'hold').mockImplementation(async attempt => {
+      await noteSent(worker.coins, PAYMENT_OUTPOINT);
+      return hold(attempt);
     });
-    const { result, ...left } = await run('agent', 'mint', [PAYMENT_COIN], worker);
-    expect(left).toEqual(NOTHING_LEFT);
-    expect(result).toMatchObject({
+    const { result, sent, booked } = await run('agent', 'mint', [PAYMENT_COIN], worker);
+    expect(sent).toBe(0);
+    expect(result).toEqual({
       ok: false,
-      value: { reason: 'broadcast-failed', detail: 'sign-failed: coin-already-spent' },
+      value: {
+        reason: 'broadcast-failed',
+        detail:
+          'coin-already-spent: This coin was already used in an earlier transaction of this wallet, so nothing was sent. Try again once that transaction has confirmed.',
+        dailyLimit: { bookedSats: booked, message: expect.any(String) },
+      },
     });
   });
 
@@ -965,7 +1080,57 @@ describe('an agent action after a broadcast, while electrs still lists the spent
       worker.area.fails = true;
       const { result, ...left } = await run('agent', action, [PAYMENT_COIN], worker);
       expect(left).toEqual(NOTHING_LEFT);
-      expect(result.ok ? '' : result.value.detail).toContain('spent-coins-unreadable');
+      expect(result.ok ? '' : result.value.detail).toContain(
+        'funding-read-failed: spent-coins-unreadable: The wallet could not check which coins are already spent, so nothing was signed.'
+      );
     }
   );
+
+  it('spent coins that turn unreadable at the signature: the agent signs nothing and reads why', async () => {
+    const worker = startWorker();
+    const { read } = worker.coins;
+    vi.spyOn(worker.coins, 'read').mockImplementation(async key => {
+      const totals = await read(key);
+      worker.area.fails = true;
+      return totals;
+    });
+    const { result, ...left } = await run('agent', 'mint', [PAYMENT_COIN], worker);
+    expect(left).toEqual(NOTHING_LEFT);
+    expect(result).toMatchObject({
+      value: {
+        detail:
+          'sign-failed: spent-coins-unreadable: The wallet could not check which coins are already spent, so nothing was signed.',
+      },
+    });
+  });
+
+  it('an answer the storage does not take, then a restart: the agent keeps off the coin', async () => {
+    const worker = startWorker();
+    io.broadcastAnswer = () => {
+      worker.area.full = true;
+      return new Response('bad gateway', { status: 502 });
+    };
+    const broadcast = fakeEsplora([PAYMENT_COIN]);
+    expect(await runAgent('mint', worker)).toMatchObject({ value: { reason: 'result-unknown' } });
+    // The worker stops before the storage takes writes again.
+    const restarted = startWorker(worker);
+    worker.area.full = false;
+    io.broadcastAnswer = null;
+    expect((await runAgent('mint', restarted)).ok).toBe(false);
+    expect(broadcast).toHaveLength(1);
+  });
+
+  it('an answer that breaks off is no refusal: the agent keeps off the coin', async () => {
+    const worker = startWorker();
+    io.broadcastAnswer = () => {
+      const answer = new Response('');
+      vi.spyOn(answer, 'text').mockRejectedValue(new TypeError('network error'));
+      return answer;
+    };
+    const broadcast = fakeEsplora([PAYMENT_COIN]);
+    expect((await runAgent('mint', worker)).ok).toBe(false);
+    io.broadcastAnswer = null;
+    expect((await runAgent('mint', worker)).ok).toBe(false);
+    expect(broadcast).toHaveLength(1);
+  });
 });

@@ -120,7 +120,7 @@ chrome.runtime.onConnect.addListener(port => {
     readRoot: readPersistedRoot,
     signerFor: signerOnLedger,
     spentToday: accountId => spendLedger.spentToday(accountId),
-    broadcastSpent: (outpoints, outcome) => agentCoins.broadcastSpent(outpoints, outcome),
+    noteSpend: (attempt, outcome) => agentCoins.settle(attempt, outcome),
   });
 });
 
@@ -274,7 +274,10 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
             basePath: network.chain.bitcoin.bitcoinUrl,
           }).transactionsApi.broadcastTransaction(rawHex)
         ),
-        (outpoints, outcome) => agentCoins.broadcastSpent(outpoints, outcome)
+        {
+          hold: attempt => agentCoins.hold(attempt),
+          settle: async (attempt, outcome) => void (await agentCoins.settle(attempt, outcome)),
+        }
       ),
     bidPoster: signBip322 => postBidWithSession({ signBip322, storage: orderbookSessionStorage }),
     askPublisher: signBip322 =>

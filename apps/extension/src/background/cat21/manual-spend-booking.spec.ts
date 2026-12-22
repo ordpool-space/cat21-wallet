@@ -92,11 +92,11 @@ async function harness(opts: { policy?: unknown; walletType?: 'software' | 'ledg
         checkedPolicy,
         coinAddresses,
         // Every coin is a spent one: a manual booking does not ask.
-        spentAmong: outpoints => Promise.resolve(new Set(outpoints)),
+        spentAmong: outpoints => Promise.resolve(new Map(outpoints.map(o => [o, 'sent'] as const))),
         now: () => Date.parse('2026-12-13T12:00:00Z'),
       }),
     spentToday: (id: string) => ledger.spentToday(id),
-    broadcastSpent: vi.fn(() => Promise.resolve()),
+    noteSpend: vi.fn(() => Promise.resolve(true)),
   };
   return { wires, ledger };
 }
@@ -180,11 +180,12 @@ describe("the popup's spend questions to the service worker", () => {
     const spent: Cat21SpendRequest = {
       source: 'cat21-spend',
       kind: 'coins-spent',
+      attemptId: 'one',
       outcome: 'unclear',
       outpoints,
     };
     expect(await answerCat21SpendRequest(spent, OWN_PAGE, wires)).toEqual({ ok: true, sats: 0 });
-    expect(wires.broadcastSpent.mock.calls).toEqual([[outpoints, 'unclear']]);
+    expect(wires.noteSpend.mock.calls).toEqual([[{ id: 'one', outpoints }, 'unclear']]);
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
 
     const website = { id: 'own', url: 'https://example.com/', tab: {} };
@@ -192,7 +193,13 @@ describe("the popup's spend questions to the service worker", () => {
       ok: false,
       reason: 'sender-refused',
     });
-    expect(wires.broadcastSpent).toHaveBeenCalledTimes(1);
+    expect(wires.noteSpend).toHaveBeenCalledTimes(1);
+
+    wires.noteSpend.mockResolvedValueOnce(false);
+    expect(await answerCat21SpendRequest(spent, OWN_PAGE, wires)).toEqual({
+      ok: false,
+      reason: 'spent-coins-unreadable',
+    });
   });
 
   it('answers no other sender: no state read, nothing booked', async () => {
@@ -254,10 +261,18 @@ describe('isCat21SpendRequest', () => {
 
   it("takes the popup's word of spent coins only with an outcome and well-formed outpoints", () => {
     const coin = `${'07'.repeat(32)}:0`;
-    const spent = { source: 'cat21-spend', kind: 'coins-spent', outcome: 'sent' };
+    const spent = {
+      source: 'cat21-spend',
+      kind: 'coins-spent',
+      attemptId: 'one',
+      outcome: 'sent',
+    };
     expect(isCat21SpendRequest({ ...spent, outpoints: [coin] })).toBe(true);
     expect(isCat21SpendRequest({ ...spent, outcome: 'unclear', outpoints: [coin] })).toBe(true);
-    expect(isCat21SpendRequest({ ...spent, outcome: 'refused', outpoints: [coin] })).toBe(false);
+    expect(isCat21SpendRequest({ ...spent, outcome: 'refused', outpoints: [coin] })).toBe(true);
+    expect(isCat21SpendRequest({ ...spent, outcome: 'gone', outpoints: [coin] })).toBe(false);
+    expect(isCat21SpendRequest({ ...spent, attemptId: '', outpoints: [coin] })).toBe(false);
+    expect(isCat21SpendRequest({ ...spent, attemptId: 7, outpoints: [coin] })).toBe(false);
     for (const outpoints of [
       undefined,
       [],

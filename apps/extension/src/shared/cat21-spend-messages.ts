@@ -5,9 +5,9 @@ import { type SpendOutcome, isOutpoint } from './cat21/spent-outpoints';
  * The popup's questions to the service worker's spend ledger, the one
  * counter of the daily limits for manual and autonomous actions (HARD RULE
  * #12): the account's spend booked today, and booking what a manual signature
- * is about to spend, before the popup signs. The same port takes its word that
- * a transaction went out, or may have, and which coins it spent (`coins-spent`), which books
- * nothing. They go over their own port
+ * is about to spend, before the popup signs. The same port takes its word on
+ * which coins a transaction spends, before it is sent and once its answer is in
+ * (`coins-spent`), which books nothing. They go over their own port
  * (`CAT21_SPEND_PORT`), one question per connection the popup opens, so only
  * the service worker answers: every open extension page answers a broadcast runtime
  * message. The service worker answers only its own extension pages
@@ -16,8 +16,18 @@ import { type SpendOutcome, isOutpoint } from './cat21/spent-outpoints';
 export const CAT21_SPEND_PORT = 'cat21-spend';
 export type Cat21SpendRequest =
   | { source: 'cat21-spend'; kind: 'spent-today'; accountId: string }
-  /** A transaction of the page went out or may have: the agent may not spend its coins again. */
-  | { source: 'cat21-spend'; kind: 'coins-spent'; outcome: SpendOutcome; outpoints: string[] }
+  /**
+   * A transaction of the page is about to go out (`unclear`), or its answer is
+   * in: the agent keeps off its coins unless it was refused.
+   */
+  | {
+      source: 'cat21-spend';
+      kind: 'coins-spent';
+      /** `SpendAttempt.id`. */
+      attemptId: string;
+      outcome: SpendOutcome | 'refused';
+      outpoints: string[];
+    }
   | {
       source: 'cat21-spend';
       kind: 'book-manual';
@@ -41,7 +51,11 @@ export function isCat21SpendRequest(message: unknown): message is Cat21SpendRequ
   if (!isRecord(message) || message.source !== 'cat21-spend') return false;
   if (message.kind === 'coins-spent') {
     return (
-      (message.outcome === 'sent' || message.outcome === 'unclear') &&
+      typeof message.attemptId === 'string' &&
+      message.attemptId.length > 0 &&
+      (message.outcome === 'sent' ||
+        message.outcome === 'unclear' ||
+        message.outcome === 'refused') &&
       Array.isArray(message.outpoints) &&
       message.outpoints.length > 0 &&
       message.outpoints.every(isOutpoint)
