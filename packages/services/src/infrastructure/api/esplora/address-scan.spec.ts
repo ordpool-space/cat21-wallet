@@ -417,6 +417,26 @@ describe('AddressScanService: the highest used index per chain', () => {
     }
     expect(service.highestUsedIndices(E2E_TR)).toEqual({ receive: 3, change: -1 });
   }, 60_000);
+
+  it('a refresh that finds receive index 0 used does not lower the highest index', async () => {
+    const [a0, a3] = [addressAt(E2E_TR, 0, 0), addressAt(E2E_TR, 0, 3)];
+    const service = new AddressScanService(settingsOn('mainnet'));
+    function usedNow(...addresses: string[]) {
+      installFakeEsplora({
+        txs: new Map(addresses.map(a => [a, [esploraTx('1'.repeat(64), a, 1000, [], 900_000)]])),
+        utxos: new Map(),
+      });
+    }
+    usedNow(a3);
+    await service.scan(E2E_TR);
+    usedNow(a0, a3);
+    expect((await service.scan(E2E_TR)).frontier.receive).toEqual([0, 3]);
+    expect(service.highestUsedIndices(E2E_TR)).toEqual({ receive: 3, change: -1 });
+    // Index 3 gone from the answers: a refresh finds index 0 alone.
+    usedNow(a0);
+    expect((await service.scan(E2E_TR)).frontier.receive).toEqual([0]);
+    expect(service.highestUsedIndices(E2E_TR)).toEqual({ receive: 3, change: -1 });
+  }, 60_000);
 });
 
 describe('scanDescriptor: fail closed', () => {
