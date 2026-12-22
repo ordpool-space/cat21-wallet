@@ -13,9 +13,9 @@ const REQUEST = {
 };
 
 describe('bookOrRefuse: the popup signs only after the service worker booked', () => {
-  it('resolves when the service worker booked', async () => {
+  it('answers the sats the service worker booked', async () => {
     const send = vi.fn(() => Promise.resolve({ ok: true, sats: 20_000 }));
-    await expect(bookOrRefuse(send, REQUEST)).resolves.toBeUndefined();
+    await expect(bookOrRefuse(send, REQUEST)).resolves.toBe(20_000);
     expect(send).toHaveBeenCalledWith(REQUEST);
   });
 

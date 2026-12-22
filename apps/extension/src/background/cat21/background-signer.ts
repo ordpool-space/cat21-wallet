@@ -482,6 +482,9 @@ interface SigningPlan {
 }
 
 export function createBackgroundSigner(deps: BackgroundSignerDeps) {
+  /** What this signer booked for its autonomous signatures. */
+  let bookedSats = 0;
+
   async function plan(
     psbt: Uint8Array,
     inputIndexes: 'all' | number[],
@@ -532,6 +535,7 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
         (spentToday, sats) =>
           sats <= policy.maxSpendPerActionSats && spentToday + sats <= policy.dailyCapSats
       );
+      bookedSats += p.spendSats;
     }
     return deps.keyAccess.withAccountKeys(p.expected, async keys => {
       if (
@@ -581,6 +585,9 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
   }
 
   return {
+    /** The sats booked so far for the autonomous signatures asked of this signer. */
+    bookedSats: () => bookedSats,
+
     /**
      * The policy check of a signature, alone: agent mode still on and the
      * policy unchanged since the call started, else `no-policy` or

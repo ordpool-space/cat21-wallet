@@ -400,12 +400,17 @@ describe('the policy between the signed bid and its post', () => {
       },
       wires
     );
+    const booked = await ledger.spentToday(ACCOUNT_ID);
+    expect(booked).toBeGreaterThan(30_000);
     expect(result).toEqual({
       ok: false,
-      value: { reason: 'broadcast-failed', detail: `bid-post-failed: ${reason}` },
+      value: {
+        reason: 'broadcast-failed',
+        detail: `bid-post-failed: ${reason}`,
+        dailyLimit: { bookedSats: booked, message: expect.any(String) },
+      },
     });
     expect(postBid).not.toHaveBeenCalled();
-    expect(await ledger.spentToday(ACCOUNT_ID)).toBeGreaterThan(30_000);
   });
 });
 

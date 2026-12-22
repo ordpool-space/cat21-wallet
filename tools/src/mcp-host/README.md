@@ -204,7 +204,10 @@ unknownCause }` (the same
   facts the dialog shows), `consentFacts: { code, userMessage, requests }` on
   every refusal a person's confirmation lifts (a cat coin's transfer or accept,
   a mint's landing: the requests the dialog shows, statements word for word,
-  which only a person in the wallet confirms), and `broadcastNotSent`. A
+  which only a person in the wallet confirms), `dailyLimit: { bookedSats, message }`
+  (the spend is booked against the daily limit before the signature and never
+  given back, so an attempt the node, the API or the orderbook refused, or whose
+  outcome is unclear, still counts), and `broadcastNotSent`. A
   `broadcast-failed` denial carries `broadcastNotSent: { retryAfterSeconds }`
   when the bitcoin API was busy and the node never received the transaction:
   calling again after those seconds is safe (`null` when the API named none).

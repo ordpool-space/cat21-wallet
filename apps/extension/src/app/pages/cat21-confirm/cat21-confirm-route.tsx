@@ -72,6 +72,7 @@ import { useHasActiveInMemoryWalletSecretKey } from '@app/store/in-memory-key/in
 import { useCurrentNetworkState } from '@app/store/networks/networks.hooks';
 import { postCat21Result } from '@background/cat21/cat21-result-bus';
 import { Cat21RpcService, resolveWalletFundingTopology } from '@background/cat21/cat21-rpc.service';
+import { namingWhatStaysBooked } from '@background/cat21/daily-limit-booking';
 import type { Cat21Transport } from '@background/cat21/mode-resolver';
 import { cat21ActionForRoute, clearCat21Request } from '@background/cat21/popup-bridge';
 import type { Cat21Intent, Cat21RpcBidSuccess, Cat21RpcResult } from '@background/cat21/types';
@@ -445,7 +446,7 @@ function Cat21ConfirmRoute() {
     setErrorTitle(null);
     setConsentRefusal(null);
     void (async () => {
-      const result = await runService(action);
+      const result = await namingWhatStaysBooked(deps.bookedSats, () => runService(action));
       setIsSubmitting(false);
       if (urlRequest.status === 'ready') {
         // Deliver the result to the agent's result bus (Path 3), FIRE-AND-

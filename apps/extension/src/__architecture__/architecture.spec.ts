@@ -3007,7 +3007,9 @@ describe('B-31: the spend ledger has one writer, the service worker', () => {
     const bookings = hook.match(/await bookBeforeSigning\(psbt, inputIndexes\);/gu) ?? [];
     expect(signatures.length).toBeGreaterThan(0);
     expect(bookings.length).toBe(signatures.length);
-    expect(hook).toMatch(/async function bookBeforeSigning\([^)]*\) \{\s*await bookOrRefuse\(/u);
+    expect(hook).toMatch(
+      /async function bookBeforeSigning\([^)]*\) \{\s*const booked = await bookOrRefuse\(/u
+    );
     // Each popup signer books first, before anything is signed.
     for (const signer of ['signWithConfirmation', 'signSilently', 'signBidInputs']) {
       expect(hook).toMatch(
@@ -3499,6 +3501,18 @@ describe('no request reaches Leather’s API: coins and history come address by 
     expect(readCatFunding).toContain('return catFunding(utxos, ');
     expect(readCatFunding).not.toContain('getUtxosService');
     expect(src.match(/\.getDescriptorUtxos\(/gu)).toHaveLength(1);
+  });
+
+  it('both ways an action runs name in the denial what stays booked of the daily limit', () => {
+    const route = read(join(EXTENSION_ROOT, 'src/app/pages/cat21-confirm/cat21-confirm-route.tsx'));
+    expect(liveCode(route)).toContain(
+      'const result = await namingWhatStaysBooked(deps.bookedSats, () => runService(action));'
+    );
+    expect(liveCode(route).match(/runService\(/gu)).toHaveLength(2);
+    const agent = read(join(EXTENSION_ROOT, 'src/background/cat21/background-agent-call.ts'));
+    expect(liveCode(agent)).toContain(
+      'return namingWhatStaysBooked(deps.bookedSats, () => runDeclared(service, declared));'
+    );
   });
 
   it('the spent coins sit in session storage, which no content script can read', () => {

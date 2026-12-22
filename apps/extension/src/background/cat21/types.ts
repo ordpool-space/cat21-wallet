@@ -313,6 +313,17 @@ interface Cat21RpcDenied {
    * the person's sentence in `detail` says.
    */
   broadcastNotSent?: Cat21BroadcastNotSent;
+  /**
+   * Set on every denial of an attempt that was booked against the daily limit
+   * before it was signed: the booking stays (`namingWhatStaysBooked`).
+   */
+  dailyLimit?: DailyLimitBooking;
+}
+
+/** What a denied attempt keeps of today's limit, and the sentence for it. */
+export interface DailyLimitBooking {
+  bookedSats: number;
+  message: string;
 }
 
 export type Cat21RpcResult =

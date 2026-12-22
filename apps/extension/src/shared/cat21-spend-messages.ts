@@ -84,15 +84,16 @@ export async function askCat21Spend(
 
 /**
  * Books a manual signature's spend through the service worker before the popup
- * signs; a refusal or a missing or malformed answer throws, so the signature
- * never runs unbooked.
+ * signs, and answers the booked sats; a refusal or a missing or malformed
+ * answer throws, so the signature never runs unbooked.
  */
 export async function bookOrRefuse(
   sendMessage: (message: Cat21SpendRequest) => Promise<unknown>,
   request: Extract<Cat21SpendRequest, { kind: 'book-manual' }>
-): Promise<void> {
+): Promise<number> {
   const reply = await askCat21Spend(sendMessage, request);
   if (!reply.ok) throw new Error(`spend-refused: ${reply.reason}`);
+  return reply.sats;
 }
 
 /** The parts of a `chrome.runtime.Port` one question needs. */

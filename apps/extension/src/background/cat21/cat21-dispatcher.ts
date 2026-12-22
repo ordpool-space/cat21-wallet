@@ -155,6 +155,9 @@ export function makeWiringPendingDeps(): Cat21RpcDeps {
     otherAddressFunds() {
       return null;
     },
+    bookedSats() {
+      return 0;
+    },
     classifyOutpoint() {
       return Promise.reject(
         new Error('cat21-dispatcher: classifyOutpoint not yet wired (iter 10)')

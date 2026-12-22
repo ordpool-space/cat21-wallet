@@ -194,9 +194,14 @@ export interface Cat21RpcDeps {
   /**
    * The free sats the last `spendableUtxos` read found at other addresses of
    * the account, which cannot pay a cat action; null when there are none or
-   * nothing was read. A refusal for missing funds carries them.
+   * nothing was read. A refusal about the paying coins carries them.
    */
   otherAddressFunds(): OtherAddressFunds | null;
+  /**
+   * The sats these deps' signers booked against the daily limit so far, a
+   * running total; `namingWhatStaysBooked` tells an attempt's share from it.
+   */
+  bookedSats(): number;
   /**
    * Content-safety verdict for one outpoint (`<txid>:<vout>`): the SDK's
    * four-class scan (inscriptions, runes and rare sats from full ord at

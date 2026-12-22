@@ -173,6 +173,10 @@ const RESULT_UNKNOWN_NOTE =
   "check the wallet's transactions before calling again, or it may happen twice." +
   ' If a broadcast-failed answer has broadcastNotSent, nothing reached the node: calling again ' +
   'after its retryAfterSeconds is safe.' +
+  " If a denial has dailyLimit, its bookedSats still count towards today's limit: the spend is " +
+  'booked before the signature and not given back, whatever the node, the API or the orderbook ' +
+  'answered. When the host itself stopped waiting it cannot know the booking: read ' +
+  'limits.remainingTodaySats in wallet_status.' +
   ' If a denial has consentFacts, a person would be asked to confirm what leaves with a coin: ' +
   'its requests are the ones the wallet dialog shows (statements word for word), which only a ' +
   'person in the wallet can confirm.';

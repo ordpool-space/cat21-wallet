@@ -55,6 +55,7 @@ export function wireCat21Dispatcher(args: WireCat21DispatcherArgs): Cat21Dispatc
     getAccountContext: wiringPending.getAccountContext,
     spendableUtxos: wiringPending.spendableUtxos,
     otherAddressFunds: wiringPending.otherAddressFunds,
+    bookedSats: wiringPending.bookedSats,
     classifyOutpoint: wiringPending.classifyOutpoint,
     catUtxoContent: wiringPending.catUtxoContent,
     resolveCatUtxo: wiringPending.resolveCatUtxo,

@@ -30,7 +30,7 @@ import {
   storedRoot,
 } from '@tests/unit/key-access-fixtures';
 import axios, { AxiosError, AxiosHeaders } from 'axios';
-import { type AgentPolicy, type CatUtxoContent, parseCatId } from 'ordpool-sdk/core';
+import { type AgentPolicy, type CatUtxoContent, formatSats, parseCatId } from 'ordpool-sdk/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { deriveAddressAt } from '@leather.io/bitcoin';
@@ -59,6 +59,7 @@ import { runAutonomousCat21Call } from './background-agent-call';
 import { type ExpectedAccount, createBackgroundSigner, keyAccessOn } from './background-signer';
 import { postBidWithSession } from './cat21-deps-io';
 import { type Cat21RpcDeps, Cat21RpcService } from './cat21-rpc.service';
+import { namingWhatStaysBooked } from './daily-limit-booking';
 import { initBackgroundServices } from './init-background-services';
 import { answerCat21SpendPort } from './manual-spend-booking';
 import { createSpendLedger } from './spend-ledger';
@@ -459,9 +460,11 @@ async function runPopup(action: Action, worker: Worker): Promise<Cat21RpcResult>
   const deps = await popupDeps(action, worker);
   const service = new Cat21RpcService(deps);
   const coin = fundingPreviewCoin(await simulateFundingPreview(ACTIONS[action], deps, null));
-  if (action === 'mint') return service.mint(ACTIONS.mint, 'popup', coin);
-  if (action === 'transfer') return service.transfer(ACTIONS.transfer, 'popup', coin);
-  return service.placeBid(ACTIONS.place_bid, 'popup', coin);
+  return namingWhatStaysBooked(deps.bookedSats, () => {
+    if (action === 'mint') return service.mint(ACTIONS.mint, 'popup', coin);
+    if (action === 'transfer') return service.transfer(ACTIONS.transfer, 'popup', coin);
+    return service.placeBid(ACTIONS.place_bid, 'popup', coin);
+  });
 }
 
 const PATHS = { popup: runPopup, agent: runAgent };
@@ -622,13 +625,14 @@ describe('a cat action with coins at other addresses of the account', () => {
     '%s: a bid the orderbook refuses for a foreign script reads as not posted',
     async path => {
       io.postRefusal = 'psbt-prevout-script-mismatch';
-      const { result, posted } = await run(path, 'place_bid', [PAYMENT_COIN]);
+      const { result, posted, booked } = await run(path, 'place_bid', [PAYMENT_COIN]);
       expect(posted).toBe(0);
       expect(result).toEqual({
         ok: false,
         value: {
           reason: 'broadcast-failed',
           detail: 'bid-post-failed: rejected: psbt-prevout-script-mismatch',
+          dailyLimit: { bookedSats: booked, message: expect.any(String) },
         },
       });
       expect(result.ok ? '' : humanizeCat21Error(result.value.reason, result.value.detail)).toBe(
@@ -671,6 +675,83 @@ describe('a cat action with coins at other addresses of the account', () => {
     const signed = deps.signWithConfirmation(bid.toPSBT(), ACTIONS.transfer, [0]);
     if (signs) expect((await signed).weight).toBeGreaterThan(0);
     else await expect(signed).rejects.toThrow('spend-refused: coin-not-at-payment-address');
+  });
+});
+
+describe("what a denied attempt keeps of the day's limit", () => {
+  const BROADCASTS = [
+    ['the node refuses', () => new Response('dust', { status: 400 }), 'broadcast-failed'],
+    [
+      'the API is busy',
+      () => new Response('busy, retry shortly', { status: 503 }),
+      'broadcast-failed',
+    ],
+    [
+      'the outcome is unclear',
+      () => new Response('bad gateway', { status: 502 }),
+      'result-unknown',
+    ],
+    ['no answer came', () => new Error('timeout'), 'result-unknown'],
+  ] as const;
+
+  it.each(
+    BROADCASTS.flatMap(([label, answer, reason]) =>
+      CASES.filter(c => c.action !== 'place_bid').map(c => ({ ...c, label, answer, reason }))
+    )
+  )('$path $action, $label: the denial says so', async ({ path, action, answer, reason }) => {
+    io.broadcastAnswer = answer;
+    const { result, booked } = await run(path, action, [PAYMENT_COIN]);
+    expect(booked).toBeGreaterThan(0);
+    expect(result).toMatchObject({
+      ok: false,
+      value: {
+        reason,
+        dailyLimit: {
+          bookedSats: booked,
+          message: `This attempt still counts towards today's limit, with ${formatSats(booked)}\u00a0sats.`,
+        },
+      },
+    });
+  });
+
+  it.each(['popup', 'agent'] as const)('%s: a bid the orderbook refuses says so', async path => {
+    io.postRefusal = 'psbt-prevout-script-mismatch';
+    const { result, booked } = await run(path, 'place_bid', [PAYMENT_COIN]);
+    expect(booked).toBeGreaterThan(0);
+    expect(result).toMatchObject({ value: { dailyLimit: { bookedSats: booked } } });
+  });
+
+  it.each(CASES)(
+    '$path $action: a refusal by the signer books nothing and says nothing',
+    async c => {
+      io.unfiltered = true;
+      const { result, booked } = await run(c.path, c.action, [RECEIVE_1_COIN, PAYMENT_COIN]);
+      expect(booked).toBe(0);
+      if (result.ok) throw new Error('the action went through');
+      expect(result.value.detail).toMatch(/^sign-failed: /u);
+      expect(result.value).not.toHaveProperty('dailyLimit');
+    }
+  );
+
+  it('names only its own attempt, not an earlier one of the same dialog', async () => {
+    let total = 700;
+    const result = await namingWhatStaysBooked(
+      () => total,
+      () => {
+        total += 1;
+        return Promise.resolve({ ok: false, value: { reason: 'broadcast-failed' } });
+      }
+    );
+    expect(result).toEqual({
+      ok: false,
+      value: {
+        reason: 'broadcast-failed',
+        dailyLimit: {
+          bookedSats: 1,
+          message: "This attempt still counts towards today's limit, with 1\u00a0sat.",
+        },
+      },
+    });
   });
 });
 

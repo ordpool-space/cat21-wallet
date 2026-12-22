@@ -237,20 +237,25 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
     // Books what the signature is about to spend in the service worker's
     // spend ledger, the counter of the agent too, before anything is signed;
     // a refusal (over a limit, a foreign input named) stops the signature.
+    let bookedSats = 0;
     async function bookBeforeSigning(psbt: Uint8Array, inputIndexes: 'all' | number[]) {
-      await bookOrRefuse(message => askOverCat21SpendPort(connectToServiceWorker, message), {
-        source: 'cat21-spend',
-        kind: 'book-manual',
-        accountId: accountKey,
-        psbtHex: hex.encode(psbt),
-        inputIndexes,
-        coinAddresses: { ...catCoinAddress(catQuery.data), ...funding?.coinAddresses },
-        account: {
-          paymentAddress: paymentAddress ?? '',
-          ordinalsAddress,
-          ordinalsPublicKey,
-        },
-      });
+      const booked = await bookOrRefuse(
+        message => askOverCat21SpendPort(connectToServiceWorker, message),
+        {
+          source: 'cat21-spend',
+          kind: 'book-manual',
+          accountId: accountKey,
+          psbtHex: hex.encode(psbt),
+          inputIndexes,
+          coinAddresses: { ...catCoinAddress(catQuery.data), ...funding?.coinAddresses },
+          account: {
+            paymentAddress: paymentAddress ?? '',
+            ordinalsAddress,
+            ordinalsPublicKey,
+          },
+        }
+      );
+      bookedSats += booked;
     }
 
     return {
@@ -301,6 +306,7 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
       },
       otherAddressFunds: () =>
         otherAddressFunds(funding?.otherAddressSats ?? 0, paymentAddress ?? ''),
+      bookedSats: () => bookedSats,
       // The four-class funding-safety scan and the cat UTXO content read,
       // shared with the background's agent calls (`ordContentPorts`).
       classifyOutpoint: contentPorts.classifyOutpoint,
