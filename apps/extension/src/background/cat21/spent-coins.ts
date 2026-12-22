@@ -16,7 +16,8 @@
  *   - `OUTSPEND_RELEASE_MS` after its last note, when an outspend read made
  *     then says it is unspent: the transaction was never taken, or dropped. This
  *     also frees a coin no account read lists, as a cat's. A failed read or one
- *     that cannot tell releases nothing.
+ *     that cannot tell releases nothing. One that says it is spent settles the
+ *     question: the coin counts as sent and is not asked for again.
  *
  * A release forgets nothing for a call that already runs: it chose its coins
  * before, and its transaction would replace the one that spent them. So the
@@ -51,10 +52,12 @@ interface HeardSpend {
 }
 
 interface SpentCoin {
-  /** Never empty: a coin without a note is not kept. */
+  /** Empty only on a coin that is known to be spent; any other without a note is not kept. */
   notes: SpendNote[];
   /** The account read that listed the coin, null until one did. */
   readBy: string | null;
+  /** The network said that a transaction spends it, whatever became of ours. */
+  isSpent: boolean;
 }
 
 type SpentCoinMap = Map<string, SpentCoin>;
@@ -103,7 +106,8 @@ function isSpentCoin(value: unknown): value is SpentCoin {
   return (
     isRecord(value) &&
     Array.isArray(value.notes) &&
-    value.notes.length > 0 &&
+    typeof value.isSpent === 'boolean' &&
+    (value.notes.length > 0 || value.isSpent) &&
     value.notes.every(isSpendNote) &&
     (value.readBy === null || typeof value.readBy === 'string')
   );
@@ -123,8 +127,12 @@ function hasSameNotes(earlier: SpentCoin | undefined, coin: SpentCoin | undefine
 }
 
 /** One clear broadcast is enough: the coin is spent, whatever became of another. */
-function outcomeOf(notes: readonly { outcome: SpendOutcome }[]): SpendOutcome {
-  return notes.some(note => note.outcome === 'sent') ? 'sent' : 'unclear';
+function outcomeOf(outcomes: readonly SpendOutcome[]): SpendOutcome {
+  return outcomes.includes('sent') ? 'sent' : 'unclear';
+}
+
+function outcomeOfCoin({ notes, isSpent }: SpentCoin): SpendOutcome {
+  return isSpent ? 'sent' : outcomeOf(notes.map(({ outcome }) => outcome));
 }
 
 /** A note to write, or with `refused` to take away, on every coin of one attempt. */
@@ -141,8 +149,12 @@ function applyTo(coins: SpentCoinMap, { attempt, outcome, at, readBy }: NoteChan
     const coin = coins.get(outpoint);
     const notes = (coin?.notes ?? []).filter(({ id }) => id !== attempt.id);
     if (outcome !== 'refused') notes.push({ id: attempt.id, at, outcome });
-    if (notes.length === 0) coins.delete(outpoint);
-    else coins.set(outpoint, { notes, readBy: readBy.get(outpoint) ?? coin?.readBy ?? null });
+    const isSpent = coin?.isSpent ?? false;
+    if (notes.length === 0 && !isSpent) coins.delete(outpoint);
+    else {
+      const reader = readBy.get(outpoint) ?? coin?.readBy ?? null;
+      coins.set(outpoint, { notes, readBy: reader, isSpent });
+    }
   }
 }
 
@@ -182,6 +194,7 @@ export function createSpentCoins({ area, now, isUnspent }: SpentCoinsDeps) {
       coins.set(outpoint, {
         notes: coin.notes.map(({ id, at, outcome }) => ({ id, at, outcome })),
         readBy: coin.readBy,
+        isSpent: coin.isSpent,
       });
     }
     return coins;
@@ -219,7 +232,7 @@ export function createSpentCoins({ area, now, isUnspent }: SpentCoinsDeps) {
   /** What became of the spends of `outpoint` heard of after `mark`, or null when there was none. */
   function heardSince(outpoint: string, mark: number): SpendOutcome | null {
     const later = [...(heardOf.get(outpoint)?.values() ?? [])].filter(s => s.number > mark);
-    return later.length > 0 ? outcomeOf(later) : null;
+    return later.length > 0 ? outcomeOf(later.map(({ outcome }) => outcome)) : null;
   }
 
   /** Takes `outpoint` out unless something was noted on it since `seen` was read. */
@@ -232,14 +245,27 @@ export function createSpentCoins({ area, now, isUnspent }: SpentCoinsDeps) {
     });
   }
 
-  /** A failed read is logged and says no: the coin stays, which is the safe side. */
-  async function saysUnspent(outpoint: string): Promise<boolean> {
+  function markSpent(outpoint: string): Promise<void> {
+    return oneAtATime(async () => {
+      const coins = await load();
+      const coin = coins.get(outpoint);
+      if (!coin) return;
+      coins.set(outpoint, { ...coin, isSpent: true });
+      await write(coins);
+    });
+  }
+
+  /** Asks the network about a coin whose notes are old, and keeps the answer. */
+  async function askNetwork(outpoint: string, coin: SpentCoin): Promise<void> {
+    let isFree: boolean;
     try {
-      return await isUnspent(outpoint);
+      isFree = await isUnspent(outpoint);
     } catch (err) {
+      // It stays out, which is the safe side, and is asked for again.
       logger.error('The outspend read failed, so the coin stays out for the agent', err);
-      return false;
+      return;
     }
+    await (isFree ? release(outpoint, coin) : markSpent(outpoint));
   }
 
   function changeOf(attempt: SpendAttempt, outcome: NoteChange['outcome']): NoteChange {
@@ -266,7 +292,8 @@ export function createSpentCoins({ area, now, isUnspent }: SpentCoinsDeps) {
         const coins = await load();
         const taken = attempt.outpoints.flatMap(outpoint => {
           const since = heardSince(outpoint, mark);
-          return [...(coins.get(outpoint)?.notes ?? []), ...(since ? [{ outcome: since }] : [])];
+          const coin = coins.get(outpoint);
+          return [...(coin ? [outcomeOfCoin(coin)] : []), ...(since ? [since] : [])];
         });
         if (taken.length > 0) return outcomeOf(taken);
         applyTo(coins, changeOf(attempt, 'unclear'));
@@ -332,14 +359,15 @@ export function createSpentCoins({ area, now, isUnspent }: SpentCoinsDeps) {
       const coins = await oneAtATime(load);
       for (const outpoint of new Set(outpoints)) {
         const coin = coins.get(outpoint);
-        if (!coin || coin.notes.some(({ at }) => now() - at < OUTSPEND_RELEASE_MS)) continue;
-        if (await saysUnspent(outpoint)) await release(outpoint, coin);
+        if (!coin || coin.isSpent) continue;
+        if (coin.notes.some(({ at }) => now() - at < OUTSPEND_RELEASE_MS)) continue;
+        await askNetwork(outpoint, coin);
       }
       const left = await oneAtATime(load);
       return new Map(
         outpoints.flatMap(outpoint => {
           const coin = left.get(outpoint);
-          const outcome = coin ? outcomeOf(coin.notes) : heardSince(outpoint, mark);
+          const outcome = coin ? outcomeOfCoin(coin) : heardSince(outpoint, mark);
           return outcome ? [[outpoint, outcome] as const] : [];
         })
       );

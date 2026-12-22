@@ -198,7 +198,9 @@ unclear). A clear refusal (a 4xx or the busy API) takes away the note of its own
 attempt and no other. Otherwise a coin is free again when a read of its account
 that started after its last note no longer lists it, or when 10 minutes have
 passed since that note and a fresh outspend read says it is unspent; a failed
-or unclear outspend read frees nothing. A coin freed that way stays spent for an
+or unclear outspend read frees nothing. One that says the coin is spent settles
+it: the coin counts as sent from then on and is not asked for again, so only a
+read of its account, or the end of the browser session, frees it. A coin freed that way stays spent for an
 agent call that already runs: the call chose its coins before, and our
 transactions signal RBF, so sending it would replace the one that spent them.
 Each call therefore takes the worker's count of spends before it reads a coin

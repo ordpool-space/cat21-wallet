@@ -157,7 +157,8 @@ describe('the coins a broadcast spent, kept for the agent', () => {
     expect(await isSpent(worker)).toEqual([COIN]);
     expect(isUnspent).not.toHaveBeenCalled();
     clock.ms += 1;
-    isUnspent.mockResolvedValueOnce(false);
+    // A read that cannot tell is asked again.
+    isUnspent.mockRejectedValueOnce(new Error('outspends: HTTP 503'));
     expect(await isSpent(worker)).toEqual([COIN]);
     expect(await isSpent(worker)).toEqual([]);
     expect(isUnspent.mock.calls).toEqual([[COIN], [COIN]]);
@@ -216,6 +217,42 @@ describe('the coins a broadcast spent, kept for the agent', () => {
     }
   );
 
+  it('a coin the outspend read says is spent counts as sent, and is not asked for again', async () => {
+    const { clock, isUnspent, startWorker } = browserSession();
+    const worker = startWorker();
+    const id = await worker.remember([COIN], 'unclear');
+    clock.ms += OUTSPEND_RELEASE_MS;
+    isUnspent.mockResolvedValue(false);
+    const sent = new Map([[COIN, 'sent']]);
+    expect(await worker.spentAmong([COIN], NO_CALL)).toEqual(sent);
+    clock.ms += OUTSPEND_RELEASE_MS;
+    expect(await worker.spentAmong([COIN], NO_CALL)).toEqual(sent);
+    expect(await startWorker().spentAmong([COIN], NO_CALL)).toEqual(sent);
+    expect(isUnspent).toHaveBeenCalledTimes(1);
+    expect(await worker.holdForAgent({ id: 'agent', outpoints: [COIN] }, NO_CALL)).toBe('sent');
+
+    // Neither a late answer nor another try of the coin changes that.
+    await worker.note({ id, outpoints: [COIN] }, 'refused');
+    expect(await worker.spentAmong([COIN], NO_CALL)).toEqual(sent);
+    await worker.remember([COIN], 'unclear');
+    expect(await worker.spentAmong([COIN], NO_CALL)).toEqual(sent);
+    // The account's own read still frees it.
+    await worker.read('a', [], [COIN]);
+    expect(await isSpent(worker)).toEqual([]);
+  });
+
+  it('a clear "spent" holds for a coin noted again while it was read', async () => {
+    const { clock, isUnspent, startWorker } = browserSession();
+    const worker = startWorker();
+    await worker.remember([COIN], 'unclear');
+    clock.ms += OUTSPEND_RELEASE_MS;
+    isUnspent.mockImplementationOnce(async () => {
+      await worker.remember([COIN], 'unclear');
+      return false;
+    });
+    expect(await worker.spentAmong([COIN], NO_CALL)).toEqual(new Map([[COIN, 'sent']]));
+  });
+
   it('a refusal takes its own note away, on every coin, and no other', async () => {
     const { startWorker, items } = browserSession();
     const worker = startWorker();
@@ -239,7 +276,11 @@ describe('the coins a broadcast spent, kept for the agent', () => {
     expect(await worker.spentAmong([COIN], NO_CALL)).toEqual(new Map([[COIN, 'unclear']]));
     await worker.note(attempt, 'sent');
     expect(items.get(KEY)).toEqual({
-      [COIN]: { notes: [{ id: 'one', at: 1_000_000, outcome: 'sent' }], readBy: null },
+      [COIN]: {
+        notes: [{ id: 'one', at: 1_000_000, outcome: 'sent' }],
+        readBy: null,
+        isSpent: false,
+      },
     });
   });
 
@@ -304,13 +345,20 @@ describe('the coins a broadcast spent, kept for the agent', () => {
 
   it.each([
     ['no map', []],
-    ['a key that is no outpoint', { x: { notes: [NOTE], readBy: null } }],
-    ['no notes', { [COIN]: { readBy: null } }],
-    ['an empty list of notes', { [COIN]: { notes: [], readBy: null } }],
-    ['no id', { [COIN]: { notes: [{ at: 1, outcome: 'sent' }], readBy: null } }],
-    ['no time', { [COIN]: { notes: [{ id: 'a', outcome: 'sent' }], readBy: null } }],
-    ['an unknown outcome', { [COIN]: { notes: [{ ...NOTE, outcome: 'gone' }], readBy: null } }],
-    ['a reader of another type', { [COIN]: { notes: [NOTE], readBy: 7 } }],
+    ['a key that is no outpoint', { x: { notes: [NOTE], readBy: null, isSpent: false } }],
+    ['no notes', { [COIN]: { readBy: null, isSpent: false } }],
+    ['an empty list of notes', { [COIN]: { notes: [], readBy: null, isSpent: false } }],
+    ['no id', { [COIN]: { notes: [{ at: 1, outcome: 'sent' }], readBy: null, isSpent: false } }],
+    [
+      'no time',
+      { [COIN]: { notes: [{ id: 'a', outcome: 'sent' }], readBy: null, isSpent: false } },
+    ],
+    [
+      'an unknown outcome',
+      { [COIN]: { notes: [{ ...NOTE, outcome: 'gone' }], readBy: null, isSpent: false } },
+    ],
+    ['a reader of another type', { [COIN]: { notes: [NOTE], readBy: 7, isSpent: false } }],
+    ['no word on whether it is spent', { [COIN]: { notes: [NOTE], readBy: null } }],
   ])('stored coins of another shape refuse: %s', async (_label, stored) => {
     const { items, startWorker } = browserSession();
     items.set(KEY, stored);
