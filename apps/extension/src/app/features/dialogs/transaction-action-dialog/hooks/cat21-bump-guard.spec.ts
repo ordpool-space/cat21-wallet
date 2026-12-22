@@ -76,7 +76,7 @@ function check(tx: Tx, over: Partial<Parameters<typeof checkBump>[0]> = {}) {
   return checkBump({
     tx,
     paymentAddress,
-    readOwnAddresses: () => new Set([paymentAddress, taprootAddress]),
+    readOwnAddresses: () => Promise.resolve(new Set([paymentAddress, taprootAddress])),
     network: btc.NETWORK,
     readDescendants: () => Promise.resolve({ status: 'known', descendants: [], feeSats: 0 }),
     readCoins: () => Promise.resolve([first, second]),
@@ -284,13 +284,18 @@ describe('checkBump: a fee bump needs clean inputs of its own and its change las
     const secondAccount = 'bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0';
     const vout = [pays(secondAccount, 20_000), pays(paymentAddress, 49_000)];
     await expect(
-      check(pending({ vout }), { readOwnAddresses: () => new Set([secondAccount]) })
+      check(pending({ vout }), {
+        readOwnAddresses: () => Promise.resolve(new Set([secondAccount])),
+      })
     ).resolves.toMatchObject({ status: 'allowed' });
   });
 
-  it('refuses a script output while the wallet cannot name its addresses', async () => {
+  it.each([
+    ['cannot name its addresses', () => Promise.resolve(null)],
+    ['cannot read them', () => Promise.reject(new Error('HTTP 503'))],
+  ])('refuses a script output while the wallet %s', async (_label, readOwnAddresses) => {
     const vout = [pays(taprootAddress, 20_000), pays(paymentAddress, 49_000)];
-    await expect(check(pending({ vout }), { readOwnAddresses: () => null })).resolves.toEqual({
+    await expect(check(pending({ vout }), { readOwnAddresses })).resolves.toEqual({
       status: 'refused',
       reason: 'own-addresses-not-known',
       message: couldNotBeChecked,

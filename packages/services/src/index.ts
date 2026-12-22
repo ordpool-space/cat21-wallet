@@ -29,6 +29,8 @@ export * from './infrastructure/cache/http-cache.service';
 export * from './infrastructure/cache/http-cache.utils';
 export * from './infrastructure/api/leather/leather-auth-api.client';
 export * from './infrastructure/api/leather/leather-auth-api.utils';
+/* HACK -- Cat21: the gap limit of the address scan, for the wallet's own address list. */
+export { ADDRESS_GAP_LIMIT } from './infrastructure/api/esplora/address-scan';
 export * from './infrastructure/environment';
 export * from './infrastructure/auth/auth-session.service';
 export * from './infrastructure/auth/sign-in.types';

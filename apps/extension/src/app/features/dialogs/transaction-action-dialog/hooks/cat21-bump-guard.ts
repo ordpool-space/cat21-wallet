@@ -59,7 +59,7 @@ const refusalMessages = {
   'foreign-script-output': laterMayDepend,
   'coins-not-read': couldNotBeChecked,
   'input-not-checked': couldNotBeChecked,
-  /** An account of the wallet has no stored key, so an address may be its own. */
+  /** The wallet cannot name all of its addresses, so one of these may be its own. */
   'own-addresses-not-known': couldNotBeChecked,
   /** An input the scan cannot answer for until its transaction is in a block. */
   'input-unconfirmed': spendsUnconfirmedCoin,
@@ -85,8 +85,8 @@ interface CheckBumpArgs {
   tx: BumpTx;
   /** The account's payment address (0/0), where the wallet puts its change. */
   paymentAddress: string;
-  /** Every address the wallet's own keys derive; null when it cannot name them. */
-  readOwnAddresses(): ReadonlySet<string> | null;
+  /** Every address the wallet's own keys derive; null or a rejection when it cannot name them. */
+  readOwnAddresses(): Promise<ReadonlySet<string> | null>;
   /** The network the output addresses are written for. */
   network: typeof btc.NETWORK;
   /** The unconfirmed transactions the bump evicts with `tx`, or why it may not, as of now. */
@@ -182,9 +182,11 @@ export async function checkBump({
     .map(output => output.scriptpubkey_address)
     .filter(address => !paysPublicKeyHash(address, network));
   if (paidScripts.length > 0) {
-    const own = readOwnAddresses();
-    if (!own) return refused('own-addresses-not-known');
-    if (paidScripts.some(address => !own.has(address))) return refused('foreign-script-output');
+    const [own] = await Promise.allSettled([readOwnAddresses()]);
+    if (own.status === 'rejected' || !own.value) return refused('own-addresses-not-known');
+    const ownAddresses = own.value;
+    if (paidScripts.some(address => !ownAddresses.has(address)))
+      return refused('foreign-script-output');
   }
 
   const [read] = await Promise.allSettled([readCoins()]);

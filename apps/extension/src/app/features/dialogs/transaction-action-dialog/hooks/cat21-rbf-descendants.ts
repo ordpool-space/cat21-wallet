@@ -214,14 +214,14 @@ function spentAddresses(tx: Record<string, unknown>): string[] | null {
  * The unconfirmed descendants a replacement may evict, or why it may evict
  * none: one of them spends from an address of the wallet (the person's own
  * later transaction, which would disappear), or mints a cat (nLockTime 21).
- * `readOwnAddresses` answers null when the wallet cannot name its addresses;
+ * `readOwnAddresses` answers null or rejects when the wallet cannot name its addresses;
  * it is asked only when there is a descendant.
  */
 export async function readEvictableDescendants(
   rootTxid: string,
   rootOutputCount: number,
   port: DescendantReadPort,
-  readOwnAddresses: () => ReadonlySet<string> | null
+  readOwnAddresses: () => Promise<ReadonlySet<string> | null>
 ): Promise<ReplacementDescendants> {
   const txs = new Map<string, unknown>();
   const result = await readUnconfirmedDescendants(rootTxid, rootOutputCount, {
@@ -234,7 +234,8 @@ export async function readEvictableDescendants(
   });
   if (result.status === 'blocked' || result.descendants.length === 0) return result;
 
-  const own = readOwnAddresses();
+  const [read] = await Promise.allSettled([readOwnAddresses()]);
+  const own = read.status === 'fulfilled' ? read.value : null;
   if (!own) return blocked('read-failed', 'own addresses');
   for (const { txid } of result.descendants) {
     const tx = txs.get(txid);

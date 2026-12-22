@@ -33,8 +33,8 @@ function derive(descriptors: string[], used = { receive: -1, change: -1 }) {
 const taprootReceive0 = 'bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr';
 
 describe('deriveOwnAddresses', () => {
-  it('holds the BIP84 and BIP86 vectors, receive and change', () => {
-    const own = derive([payment, taproot]);
+  it('holds the BIP84 and BIP86 vectors, receive and change', async () => {
+    const own = await derive([payment, taproot]);
     expect([
       own.has('bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu'),
       own.has('bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g'),
@@ -45,18 +45,20 @@ describe('deriveOwnAddresses', () => {
     expect(own.size).toBe(80);
   });
 
-  it('goes 20 past the highest used index of each chain', () => {
-    const own = derive([payment], { receive: 25, change: -1 });
+  it('goes 20 past the highest used index of each chain, and stays complete after it', async () => {
+    const own = await derive([payment], { receive: 25, change: -1 });
     expect(own.has(paymentAddressAt("m/84'/0'/0'/0/45"))).toBe(true);
     expect(own.has(paymentAddressAt("m/84'/0'/0'/0/46"))).toBe(false);
     expect(own.has(paymentAddressAt("m/84'/0'/0'/1/19"))).toBe(true);
     expect(own.has(paymentAddressAt("m/84'/0'/0'/1/20"))).toBe(false);
+    // A smaller answer later does not take back what is derived.
+    expect((await derive([payment])).has(paymentAddressAt("m/84'/0'/0'/0/45"))).toBe(true);
   });
 
-  it('holds the addresses of every account it is given', () => {
+  it('holds the addresses of every account it is given', async () => {
     const address = paymentAddressAt("m/84'/0'/1'/0/0");
-    expect(derive([payment]).has(address)).toBe(false);
-    expect(derive([payment, secondPayment]).has(address)).toBe(true);
+    expect((await derive([payment])).has(address)).toBe(false);
+    expect((await derive([payment, secondPayment])).has(address)).toBe(true);
   });
 
   it("does not hold the commit address of an inscription to the wallet's own account", async () => {
@@ -73,7 +75,7 @@ describe('deriveOwnAddresses', () => {
       feeRatePerVbyte: 5,
       network: Network.Mainnet,
     });
-    const own = derive([payment, taproot]);
+    const own = await derive([payment, taproot]);
     expect(commitAddress).toMatch(/^bc1p/);
     expect(own.has(commitAddress)).toBe(false);
 
@@ -90,7 +92,7 @@ describe('deriveOwnAddresses', () => {
       checkBump({
         tx: { locktime: 0, vin: [], vout: [output(commitAddress), output(paymentAddress)] },
         paymentAddress,
-        readOwnAddresses: () => own,
+        readOwnAddresses: () => Promise.resolve(own),
         network: btc.NETWORK,
         readDescendants: () => Promise.resolve({ status: 'known', descendants: [], feeSats: 0 }),
         readCoins: () => Promise.resolve([]),

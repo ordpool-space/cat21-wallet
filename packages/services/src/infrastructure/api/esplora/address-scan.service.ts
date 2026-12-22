@@ -93,11 +93,17 @@ export class AddressScanService {
 
   /**
    * The highest index any scan in this JS context found used, per chain; -1
-   * for none. It asks nothing and outlives `forgetFrontiers`: an address once
+   * for none, and before the first scan. It asks nothing and outlives `forgetFrontiers`: an address once
    * seen used stays the account's own.
    */
   public highestUsedIndices(descriptor: string): HighestUsedIndices {
     return this.highestUsed.get(this.keyOf(descriptor)) ?? { receive: -1, change: -1 };
+  }
+
+  /** `highestUsedIndices` after the first scan of the descriptor, which it waits for or starts. */
+  public async readHighestUsedIndices(descriptor: string): Promise<HighestUsedIndices> {
+    if (!this.highestUsed.has(this.keyOf(descriptor))) await this.scan(descriptor);
+    return this.highestUsedIndices(descriptor);
   }
 
   public forgetFrontiers(): void {

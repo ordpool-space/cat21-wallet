@@ -79,17 +79,12 @@ export function deriveAddressAt({
     p2tr: makeTaprootAddressIndexDerivationPath,
     p2wpkh: makeNativeSegwitAddressIndexDerivationPath,
   });
-  const address = whenSupportedPaymentType(paymentType)({
-    p2tr: getTaprootAddress({ addressIndex, changeIndex, keychain: accountKeychain, network }),
-    p2wpkh: getNativeSegwitAddress({
-      addressIndex,
-      changeIndex,
-      keychain: accountKeychain,
-      network,
-    }),
+  const deriveAddress = whenSupportedPaymentType(paymentType)({
+    p2tr: getTaprootAddress,
+    p2wpkh: getNativeSegwitAddress,
   });
   return {
-    address,
+    address: deriveAddress({ addressIndex, changeIndex, keychain: accountKeychain, network }),
     path: derivationPathFn({
       network,
       accountIndex: accountKeychain.index - HARDENED_OFFSET,

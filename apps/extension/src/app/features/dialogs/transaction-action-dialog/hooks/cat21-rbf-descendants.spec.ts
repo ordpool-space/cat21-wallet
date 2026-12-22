@@ -458,7 +458,10 @@ describe('readEvictableDescendants: what a replacement may evict', () => {
         }),
     };
   }
-  function read(reads: DescendantReadPort, own: () => Set<string> | null = () => new Set([OWN])) {
+  function read(
+    reads: DescendantReadPort,
+    own: () => Promise<Set<string> | null> = () => Promise.resolve(new Set([OWN]))
+  ) {
     return readEvictableDescendants(ROOT, 2, reads, own);
   }
 
@@ -521,8 +524,11 @@ describe('readEvictableDescendants: what a replacement may evict', () => {
     expect(await read(reads)).toMatchObject({ status: 'blocked', reason: 'read-failed' });
   });
 
-  it('blocks when the wallet cannot name its addresses', async () => {
-    expect(await read(port(), () => null)).toMatchObject({
+  it.each([
+    ['cannot name its addresses', () => Promise.resolve(null)],
+    ['cannot read them', () => Promise.reject(new Error('HTTP 503'))],
+  ])('blocks when the wallet %s', async (_label, own) => {
+    expect(await read(port(), own)).toMatchObject({
       status: 'blocked',
       reason: 'read-failed',
     });
@@ -533,7 +539,7 @@ describe('readEvictableDescendants: what a replacement may evict', () => {
     const unspent = chain({ [ROOT]: { fee: 300, weight: 560, spentBy: [null, null] } });
     const result = await read(unspent, () => {
       reads += 1;
-      return new Set([OWN]);
+      return Promise.resolve(new Set([OWN]));
     });
     expect(result).toEqual({ status: 'known', descendants: [], feeSats: 0 });
     expect(reads).toBe(0);

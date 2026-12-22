@@ -40,6 +40,8 @@ import {
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 
 import { useCurrentAccountId } from '../../account';
+/* HACK -- Cat21: one builder for every reader of the descriptor. */
+import { accountDescriptor } from './account-descriptor';
 import { useBitcoinSoftwareSignerLookup } from './bitcoin-keychain';
 import {
   useCurrentNativeSegwitAccount,
@@ -324,13 +326,19 @@ export function useSignBitcoinTx() {
 function useBitcoinAccountNativeSegwitXpub(accountId: AccountId) {
   const nativeSegwitAccount = useNativeSegwitAccount(accountId);
   if (!nativeSegwitAccount) return null;
+  /* HACK -- Cat21: one builder for every reader of the descriptor. Upstream:
   return `wpkh(${nativeSegwitAccount?.keychain.publicExtendedKey})`;
+  */
+  return accountDescriptor('p2wpkh', nativeSegwitAccount.keychain);
 }
 
 function useBitcoinAccountTaprootXpub(accountId: AccountId) {
   const taprootAccount = useTaprootAccount(accountId);
   if (!taprootAccount) return null;
+  /* HACK -- Cat21: one builder for every reader of the descriptor. Upstream:
   return `tr(${taprootAccount?.keychain.publicExtendedKey})`;
+  */
+  return accountDescriptor('p2tr', taprootAccount.keychain);
 }
 
 export function useBitcoinAccountXpubs(accountId: AccountId) {

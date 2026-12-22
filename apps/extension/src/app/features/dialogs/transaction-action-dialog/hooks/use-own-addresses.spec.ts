@@ -8,14 +8,24 @@ const wallets = vi.hoisted(() => ({ current: [] as unknown[] }));
 const lookup = vi.hoisted(() => vi.fn());
 const derive = vi.hoisted(() => vi.fn());
 const highestUsedIndices = vi.hoisted(() => vi.fn());
+const readHighestUsedIndices = vi.hoisted(() => vi.fn());
+const selectStacksChain = vi.hoisted(() => vi.fn());
+/** The wallets whose account count the store knows. */
+const counted = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
 
-vi.mock('react-redux', () => ({ useSelector: () => lookup }));
+vi.mock('react-redux', () => ({
+  useSelector: (selector: unknown) => (selector === selectStacksChain ? counted.current : lookup),
+}));
 vi.mock('@leather.io/services', () => ({
-  getAddressScanService: () => ({ highestUsedIndices }),
+  getAddressScanService: () => ({ highestUsedIndices, readHighestUsedIndices }),
 }));
 vi.mock('@app/store/accounts/blockchain/bitcoin/bitcoin-keychain', () => ({
   selectCurrentNetworkBitcoinAccountLookup: () => lookup,
 }));
+vi.mock('@app/store/accounts/account', () => ({
+  useCurrentAccountId: () => ({ fingerprint: 'aa', accountIndex: 1 }),
+}));
+vi.mock('@app/store/chains/stx-chain.selectors', () => ({ selectStacksChain }));
 vi.mock('@app/store/common/wallet-type.selectors', () => ({
   useWalletAccountRefTree: () => wallets.current,
 }));
@@ -35,21 +45,27 @@ function keysExcept(missing?: string) {
   );
 }
 function accounts(fingerprint: string, count: number) {
+  counted.current[fingerprint] = { highestAccountIndex: count - 1 };
   return {
+    fingerprint,
+    type: 'software',
     accounts: Array.from({ length: count }, (_, accountIndex) => ({ fingerprint, accountIndex })),
   };
 }
 
-afterEach(() => vi.resetAllMocks());
+afterEach(() => {
+  vi.resetAllMocks();
+  counted.current = {};
+});
 
 describe('useReadOwnAddresses', () => {
-  it('derives from both keys of every account of every wallet', () => {
+  it('derives from both keys of every account of every wallet', async () => {
     keysExcept();
     wallets.current = [accounts('aa', 2), accounts('bb', 1)];
     const own = new Set(['an address']);
-    derive.mockReturnValue(own);
+    derive.mockResolvedValue(own);
     const { result } = renderHook(() => useReadOwnAddresses());
-    expect(result.current()).toBe(own);
+    await expect(result.current()).resolves.toBe(own);
     const [args] = derive.mock.calls[0];
     expect(args).toMatchObject({
       network: 'regtest',
@@ -67,17 +83,53 @@ describe('useReadOwnAddresses', () => {
     expect(highestUsedIndices).toHaveBeenCalledWith('tr(aa-p2tr-0)');
   });
 
-  it.each(['aa-p2wpkh-1', 'aa-p2tr-1'])('answers null when the key %s is missing', missing => {
-    keysExcept(missing);
-    wallets.current = [accounts('aa', 2)];
+  it.each(['aa-p2wpkh-1', 'aa-p2tr-1'])(
+    'answers null when the key %s is missing',
+    async missing => {
+      keysExcept(missing);
+      wallets.current = [accounts('aa', 2)];
+      const { result } = renderHook(() => useReadOwnAddresses());
+      await expect(result.current()).resolves.toBeNull();
+      expect(derive).not.toHaveBeenCalled();
+    }
+  );
+
+  it('answers null when the wallet lists no account', async () => {
+    wallets.current = [];
     const { result } = renderHook(() => useReadOwnAddresses());
-    expect(result.current()).toBeNull();
+    await expect(result.current()).resolves.toBeNull();
+  });
+
+  it('answers null when the store does not know how many accounts a wallet has', async () => {
+    keysExcept();
+    wallets.current = [accounts('aa', 2), accounts('bb', 1)];
+    delete counted.current.bb;
+    const { result } = renderHook(() => useReadOwnAddresses());
+    await expect(result.current()).resolves.toBeNull();
     expect(derive).not.toHaveBeenCalled();
   });
 
-  it('answers null when the wallet lists no account', () => {
-    wallets.current = [];
+  it('derives only after the first scan of the current account, both descriptors', async () => {
+    keysExcept();
+    wallets.current = [accounts('aa', 2)];
+    const scan = Promise.withResolvers<void>();
+    readHighestUsedIndices.mockReturnValue(scan.promise);
+    readHighestUsedIndices.mockResolvedValueOnce(undefined);
     const { result } = renderHook(() => useReadOwnAddresses());
-    expect(result.current()).toBeNull();
+    const reading = result.current();
+    await Promise.resolve();
+    expect(readHighestUsedIndices.mock.calls).toEqual([['wpkh(aa-p2wpkh-1)'], ['tr(aa-p2tr-1)']]);
+    expect(derive).not.toHaveBeenCalled();
+    scan.resolve();
+    await reading;
+    expect(derive).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects when that scan fails', async () => {
+    keysExcept();
+    wallets.current = [accounts('aa', 2)];
+    readHighestUsedIndices.mockRejectedValue(new Error('HTTP 503'));
+    const { result } = renderHook(() => useReadOwnAddresses());
+    await expect(result.current()).rejects.toThrow('HTTP 503');
   });
 });

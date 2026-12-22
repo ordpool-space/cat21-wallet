@@ -5,8 +5,8 @@ claim cites file + line.
 
 The wallet's responsibilities (see CLAUDE.md → "What this repo is — scope"):
 
-(a) display cats and respect nLockTime=21
-(b) offer an MCP server
+  (a) display cats and respect nLockTime=21
+  (b) offer an MCP server
 
 PSBT construction, the reading of a broadcast's answer and agent-mode
 policy live in `ordpool-sdk`.
@@ -50,6 +50,10 @@ the last output and not the cat a mint makes. The check runs when the dialog
 opens and again, on a fresh read, right before signing. A coin that cannot be
 read or scanned refuses the bump, and so does a network without content indexes.
 
+This is the single nLockTime invariant the wallet enforces. The mint
+builder itself lives in ordpool-sdk; whatever locktime the SDK puts on
+a PSBT, the wallet preserves it through RBF.
+
 A replacement has another txid, which voids every transaction signed to spend
 the original. The same check therefore refuses while a descendant of any
 generation spends from an address of the wallet (the person's own later
@@ -60,13 +64,11 @@ such an output may be signed already without being in the mempool.
 
 The wallet's own addresses are derived locally from the keys of every account,
 receive and change, 20 past the highest used index (`deriveOwnAddresses`). An
-account without a stored key makes them unknown, which refuses the bump. An
-address further out, which only a second wallet on the same seed uses, looks
-foreign until a scan has seen it.
-
-This is the single nLockTime invariant the wallet enforces. The mint
-builder itself lives in ordpool-sdk; whatever locktime the SDK puts on
-a PSBT, the wallet preserves it through RBF.
+account without a stored key makes them unknown, which refuses the bump. The
+check waits for the first scan of the current account. Two kinds of address
+look foreign: one further out, which only a second wallet on the same seed
+uses, until a scan since the popup opened has seen it, and one of an account
+that a restore has not found.
 
 ## 2. Cat-bearing UTXOs are protected from the BTC send flow
 
@@ -164,7 +166,7 @@ which the extension background dispatches to the same handler.
 
 **Neither transport is the browser provider.** `window.Cat21Provider`
 stays Leather-compatible (signPsbt, sendTransfer, etc.) — typed
-cat21\_\* methods are NOT exposed to dapps. cat21.space and other
+cat21_* methods are NOT exposed to dapps. cat21.space and other
 dapps build PSBTs via ordpool-sdk and call the standard signPsbt RPC,
 identical to how they reach Xverse / Leather / Unisat.
 

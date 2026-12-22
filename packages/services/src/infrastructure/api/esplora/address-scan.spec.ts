@@ -347,6 +347,26 @@ describe('AddressScanService: the highest used index per chain', () => {
     expect(requests).toHaveLength(asked);
   }, 60_000);
 
+  it('readHighestUsedIndices waits for the first scan, and asks nothing after it', async () => {
+    const a3 = addressAt(E2E_TR, 0, 3);
+    installFakeEsplora({
+      txs: new Map([[a3, [esploraTx('1'.repeat(64), a3, 1000, [], 900_000)]]]),
+      utxos: new Map(),
+    });
+    const service = new AddressScanService(settingsOn('mainnet'));
+    const running = service.scan(E2E_TR);
+    await expect(service.readHighestUsedIndices(E2E_TR)).resolves.toEqual({
+      receive: 3,
+      change: -1,
+    });
+    await running;
+    const asked = requests.length;
+    await service.readHighestUsedIndices(E2E_TR);
+    expect(requests).toHaveLength(asked);
+    // One scan served both: the coins of the one used address were read once.
+    expect(requests.filter(r => r.url.endsWith('/utxo'))).toHaveLength(1);
+  }, 60_000);
+
   it('keeps the highest index when a later scan finds only a lower one', async () => {
     const [a0, a3] = [addressAt(E2E_TR, 0, 0), addressAt(E2E_TR, 0, 3)];
     const service = new AddressScanService(settingsOn('mainnet'));

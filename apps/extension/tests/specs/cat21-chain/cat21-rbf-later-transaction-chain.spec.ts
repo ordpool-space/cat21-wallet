@@ -179,7 +179,7 @@ test.describe('Increase fee keeps a transaction a later one depends on (regtest 
     await expectConfirmed(later);
   });
 
-  test('a cat mint of the recipient: no fee field, and the cat is minted', async ({
+  test('a cat mint of the recipient: no fee field, and the mint confirms', async ({
     context,
     page,
     extensionId,

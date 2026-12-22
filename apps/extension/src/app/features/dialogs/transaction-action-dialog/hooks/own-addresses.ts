@@ -1,15 +1,44 @@
 import { deriveAddressAt } from '@leather.io/bitcoin';
 import type { BitcoinNetworkModes } from '@leather.io/models';
+import { ADDRESS_GAP_LIMIT } from '@leather.io/services';
 
-/** BIP44 "Address gap limit", as the address scan applies it per chain. */
-const ADDRESS_GAP_LIMIT = 20;
+interface HighestUsedIndices {
+  receive: number;
+  change: number;
+}
 
 interface DeriveOwnAddressesArgs {
   /** The payment and the taproot descriptor of every account the wallet has. */
   descriptors: string[];
   network: BitcoinNetworkModes;
   /** The highest index a scan found used, per chain; -1 for none. */
-  highestUsedIndices(descriptor: string): { receive: number; change: number };
+  highestUsedIndices(descriptor: string): HighestUsedIndices;
+}
+
+/** The addresses derived so far, by network, descriptor and chain, in index order. */
+const derived = new Map<string, string[]>();
+
+function chainAddresses(
+  accountDescriptor: string,
+  network: BitcoinNetworkModes,
+  changeIndex: 0 | 1,
+  count: number
+): string[] {
+  const key = `${network} ${accountDescriptor} ${changeIndex}`;
+  const addresses = derived.get(key) ?? [];
+  derived.set(key, addresses);
+  while (addresses.length < count) {
+    const addressIndex = addresses.length;
+    addresses.push(
+      deriveAddressAt({ accountDescriptor, network, changeIndex, addressIndex }).address
+    );
+  }
+  return addresses;
+}
+
+/** Lets the popup paint and answer clicks between two accounts. */
+function yieldToPopup(): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, 0));
 }
 
 /**
@@ -19,26 +48,24 @@ interface DeriveOwnAddressesArgs {
  * to a script, so it is never among them.
  *
  * An address further out is missing. Only a second wallet on the same seed
- * uses one, and until a scan has seen it, a spend from it looks foreign.
+ * uses one, and until a scan since the popup opened has seen it, a spend from
+ * it looks foreign. So does a spend from an account of the seed that the wallet
+ * does not list, such as one a restore has not found.
  */
-export function deriveOwnAddresses({
+export async function deriveOwnAddresses({
   descriptors,
   network,
   highestUsedIndices,
-}: DeriveOwnAddressesArgs): Set<string> {
-  const addresses = new Set<string>();
-  for (const accountDescriptor of descriptors) {
-    const { receive, change } = highestUsedIndices(accountDescriptor);
-    for (const [changeIndex, highestUsed] of [
-      [0, receive],
-      [1, change],
-    ] as const) {
-      for (let index = 0; index <= highestUsed + ADDRESS_GAP_LIMIT; index += 1) {
-        addresses.add(
-          deriveAddressAt({ accountDescriptor, network, changeIndex, addressIndex: index }).address
-        );
-      }
-    }
+}: DeriveOwnAddressesArgs): Promise<Set<string>> {
+  const own = new Set<string>();
+  for (const descriptor of descriptors) {
+    const { receive, change } = highestUsedIndices(descriptor);
+    const addresses = [
+      ...chainAddresses(descriptor, network, 0, receive + 1 + ADDRESS_GAP_LIMIT),
+      ...chainAddresses(descriptor, network, 1, change + 1 + ADDRESS_GAP_LIMIT),
+    ];
+    for (const address of addresses) own.add(address);
+    await yieldToPopup();
   }
-  return addresses;
+  return own;
 }
