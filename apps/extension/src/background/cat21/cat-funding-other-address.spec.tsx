@@ -933,35 +933,44 @@ describe('an ask the popup publishes for an agent, the cat already sent by this 
       'mcp-nmh'
     );
   }
-  const refusal = {
-    ok: false,
-    value: {
-      reason: 'broadcast-failed',
-      detail:
-        "ask-publish-failed: cat-coin-spent: This cat's coin was just spent by another transaction, so your ask was not published.",
-    },
+  const REFUSALS = {
+    sent: "coin-already-spent: This cat's coin was spent by another transaction, so your ask was not published.",
+    unclear:
+      "coin-maybe-spent: This cat's coin may have been spent by another transaction, so your ask was not published. Try again in 10 minutes.",
   };
+  function refusal(outcome: keyof typeof REFUSALS) {
+    return {
+      ok: false,
+      value: {
+        reason: 'broadcast-failed',
+        detail: `ask-publish-failed: ${REFUSALS[outcome]}`,
+      },
+    };
+  }
 
   it('publishes it while nothing spent the coin', async () => {
     expect(await publishAsk(startWorker())).toMatchObject({ ok: true });
     expect(io.asks).toBe(1);
   });
 
-  it('sent before: refused before the coin is read', async () => {
-    const worker = startWorker();
-    await worker.coins.settle({ id: 'transfer', outpoints: [CAT_COIN] }, 'unclear');
-    const read = vi.fn(() => Promise.resolve());
-    io.whileReadingCat = read;
-    expect(await publishAsk(worker)).toEqual(refusal);
-    expect(read).not.toHaveBeenCalled();
-    expect(io.asks).toBe(0);
-  });
+  it.each(['sent', 'unclear'] as const)(
+    '%s before: refused before the coin is read',
+    async outcome => {
+      const worker = startWorker();
+      await worker.coins.settle({ id: 'transfer', outpoints: [CAT_COIN] }, outcome);
+      const read = vi.fn(() => Promise.resolve());
+      io.whileReadingCat = read;
+      expect(await publishAsk(worker)).toEqual(refusal(outcome));
+      expect(read).not.toHaveBeenCalled();
+      expect(io.asks).toBe(0);
+    }
+  );
 
   it('sent while the ask is made: refused right before the POST', async () => {
     const worker = startWorker();
     io.whileReadingCat = () =>
       worker.coins.settle({ id: 'transfer', outpoints: [CAT_COIN] }, 'sent');
-    expect(await publishAsk(worker)).toEqual(refusal);
+    expect(await publishAsk(worker)).toEqual(refusal('sent'));
     expect(io.asks).toBe(0);
   });
 });
@@ -1178,7 +1187,7 @@ describe('an agent action after a broadcast, while electrs still lists the spent
         sats: PAYMENT_COIN.value + SECOND_PAYMENT_COIN.value,
         message:
           outcome === 'sent'
-            ? 'Some coins are held back, because an earlier transaction spent them. Try again once it has confirmed.'
+            ? 'Some coins are held back, because an earlier transaction spent them. Try again once that transaction has confirmed. If it was dropped, the coins are free again within about an hour.'
             : 'Some coins are held back, because an earlier transaction may have spent them. Try again in 10 minutes.',
       });
       expect(broadcast).toHaveLength(2);
@@ -1372,7 +1381,7 @@ describe('an agent action after a broadcast, while electrs still lists the spent
   it.each([
     [
       'sent',
-      'coin-already-spent: This coin was already used in an earlier transaction of this wallet, so nothing was signed. Try again once that transaction has confirmed.',
+      'coin-already-spent: This coin was already used in an earlier transaction of this wallet, so nothing was signed. Try again once that transaction has confirmed. If it was dropped, the coin is free again within about an hour.',
     ],
     [
       'unclear',
@@ -1418,7 +1427,7 @@ describe('an agent action after a broadcast, while electrs still lists the spent
       value: {
         reason: 'broadcast-failed',
         detail:
-          'coin-already-spent: This coin was already used in an earlier transaction of this wallet, so nothing was sent. Try again once that transaction has confirmed.',
+          'coin-already-spent: This coin was already used in an earlier transaction of this wallet, so nothing was sent. Try again once that transaction has confirmed. If it was dropped, the coin is free again within about an hour.',
         dailyLimit: { bookedSats: booked, message: expect.any(String) },
       },
     });

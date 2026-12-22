@@ -194,7 +194,8 @@ export function humanizeCat21Error(
       return 'The ask was not published. Start again when you are ready.';
     }
     if (has('ask-publish-failed: network-error')) return ASK_MAYBE_POSTED;
-    if (has('ask-publish-failed: cat-coin-spent')) return ASK_NOT_POSTED['cat-coin-spent'];
+    if (has('ask-publish-failed: coin-already-spent')) return ASK_NOT_POSTED['coin-already-spent'];
+    if (has('ask-publish-failed: coin-maybe-spent')) return ASK_NOT_POSTED['coin-maybe-spent'];
     if (has('ask-publish-failed: spent-coins-unreadable')) {
       return ASK_NOT_POSTED['spent-coins-unreadable'];
     }

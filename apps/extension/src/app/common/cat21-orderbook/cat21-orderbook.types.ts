@@ -22,6 +22,7 @@
  *   - Guard: cat21-indexer backend/src/modules/shared/cat21-session.guard.ts
  *   - Site client: cat21-indexer frontend/src/app/shared/cat21-ask.service.ts
  */
+import type { SpentCoinRefusal } from '@shared/cat21/spent-coin-refusals';
 
 /** The orderbook backend. Same instance cat21.space talks to. */
 export const CAT21_ORDERBOOK_BASE_URL = 'https://backend2.cat21.space';
@@ -121,13 +122,15 @@ export const ASK_MAYBE_POSTED =
 export const BID_MAYBE_POSTED =
   'It is not certain that your bid reached the orderbook. Try again in 10 minutes.';
 
-/** Why the wallet itself held an ask back, right before the orderbook would have got it. */
+/** Why the wallet itself held an ask back, by its refusal of the cat's coin: one text for agent, popup and sell form. */
 export const ASK_NOT_POSTED = {
-  'cat-coin-spent':
-    "This cat's coin was just spent by another transaction, so your ask was not published.",
+  'coin-already-spent':
+    "This cat's coin was spent by another transaction, so your ask was not published.",
+  'coin-maybe-spent':
+    "This cat's coin may have been spent by another transaction, so your ask was not published. Try again in 10 minutes.",
   'spent-coins-unreadable':
     'The wallet could not check which coins are already spent, so your ask was not published.',
-} as const;
+} as const satisfies Record<SpentCoinRefusal, string>;
 
 /** `<code>: <detail>` of a failed post, with `maybePosted` when the orderbook may have it. */
 export function postFailureText(

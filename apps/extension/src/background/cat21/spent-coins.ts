@@ -30,7 +30,7 @@
  * Storage that cannot be read, holds another shape, or does not take a note
  * refuses (`SpentCoinsError`); it is never read as empty.
  */
-import type { SpentCoinRefusal } from '@shared/cat21/spent-coin-refusals';
+import { type SpentCoinRefusal, UNCONFIRMED_ASK_MS } from '@shared/cat21/spent-coin-refusals';
 import { type SpendAttempt, type SpendOutcome, isOutpoint } from '@shared/cat21/spent-outpoints';
 import { logger } from '@shared/logger';
 
@@ -41,14 +41,6 @@ const SPENT_COINS_KEY = 'cat21:spent-coins';
 
 /** How long a coin's last note stands before an outspend read may release it. */
 export const OUTSPEND_RELEASE_MS = 10 * 60_000;
-
-/**
- * How long an "unconfirmed" outspend answer stands. An hour is about six blocks:
- * most transactions are confirmed by then and never asked for again. Each ask is
- * a request an agent's call waits for, and a coin whose transaction was dropped,
- * which is rare, is only free an hour later than it could be.
- */
-export const UNCONFIRMED_ASK_MS = 60 * 60_000;
 
 interface SpendNote {
   /** The attempt's id. */

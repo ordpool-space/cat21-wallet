@@ -13,8 +13,12 @@ describe('Cat21OrderbookPublishStatus: a failed publish', () => {
       'It is not certain that your ask reached the orderbook. Try again in 10 minutes.',
     ],
     [
-      'cat-coin-spent',
-      "This cat's coin was just spent by another transaction, so your ask was not published.",
+      'coin-already-spent',
+      "This cat's coin was spent by another transaction, so your ask was not published.",
+    ],
+    [
+      'coin-maybe-spent',
+      "This cat's coin may have been spent by another transaction, so your ask was not published. Try again in 10 minutes.",
     ],
     [
       'spent-coins-unreadable',

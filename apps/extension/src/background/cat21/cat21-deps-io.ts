@@ -7,6 +7,8 @@ import { type CatUtxoContentPort, inspectCatUtxoViaOrd, parseCatId } from 'ordpo
 
 import type { BitcoinNetworkModes } from '@leather.io/models';
 
+import type { SpentCoinRefusal } from '@shared/cat21/spent-coin-refusals';
+
 import { buildCreateAskRequest } from '@app/common/cat21-orderbook/build-create-ask-request';
 import {
   postBidToCat21Orderbook,
@@ -185,22 +187,19 @@ interface AskToPublish {
 /**
  * Refuses an ask whose cat coin a broadcast of this wallet spent, or may have:
  * cat21-ord names the coin until that transaction confirms, so an ask would
- * offer a cat that is gone. `isSpent` rejects when nobody can tell, which
- * refuses too. The agent and the sell form check the coin through it, with the
- * same words.
+ * offer a cat that is gone. `refusalFor` answers the refusal of a coin, null for
+ * a free one, and rejects when nobody can tell, which refuses too. The agent, the
+ * popup and the sell form check the coin through it, with the same words.
  */
-export function askCoinCheck(isSpent: (outpoint: string) => Promise<boolean>) {
-  function refusal(code: keyof typeof ASK_NOT_POSTED) {
-    return new Cat21AskPublishError({ code, detail: ASK_NOT_POSTED[code] });
-  }
+export function askCoinCheck(refusalFor: (outpoint: string) => Promise<SpentCoinRefusal | null>) {
   return async ({ txid, vout }: AskToPublish['sellerUtxo']): Promise<void> => {
-    let spent: boolean;
+    let code: SpentCoinRefusal | null;
     try {
-      spent = await isSpent(`${txid}:${vout}`);
+      code = await refusalFor(`${txid}:${vout}`);
     } catch {
-      throw refusal('spent-coins-unreadable');
+      code = 'spent-coins-unreadable';
     }
-    if (spent) throw refusal('cat-coin-spent');
+    if (code) throw new Cat21AskPublishError({ code, detail: ASK_NOT_POSTED[code] });
   };
 }
 

@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { UNCONFIRMED_ASK_MS } from '@shared/cat21/spent-coin-refusals';
 import type { SpendOutcome } from '@shared/cat21/spent-outpoints';
 
 import type { CoinSpend } from './outspend-read';
-import { OUTSPEND_RELEASE_MS, UNCONFIRMED_ASK_MS, createSpentCoins } from './spent-coins';
+import { OUTSPEND_RELEASE_MS, createSpentCoins } from './spent-coins';
 
 const KEY = 'cat21:spent-coins';
 const COIN = `${'a1'.repeat(32)}:0`;

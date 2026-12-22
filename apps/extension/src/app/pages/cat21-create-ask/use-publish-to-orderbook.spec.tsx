@@ -109,7 +109,7 @@ describe("the sell form's publish asks the service worker for the cat's coin", (
 
   it.each(['coin-already-spent', 'coin-maybe-spent'])('%s: nothing is posted', async reason => {
     serviceWorker([{ ok: false, reason }]);
-    expect(await publish()).toMatchObject({ step: 'error', error: { code: 'cat-coin-spent' } });
+    expect(await publish()).toMatchObject({ step: 'error', error: { code: reason } });
     expect(publishCat21Ask).not.toHaveBeenCalled();
   });
 
@@ -131,7 +131,7 @@ describe("the sell form's publish asks the service worker for the cat's coin", (
       ok: false,
       error: { code: 'session-rejected' },
     });
-    expect(await publish()).toMatchObject({ step: 'error', error: { code: 'cat-coin-spent' } });
+    expect(await publish()).toMatchObject({ step: 'error', error: { code: 'coin-already-spent' } });
     expect(publishCat21Ask).toHaveBeenCalledTimes(1);
   });
 });

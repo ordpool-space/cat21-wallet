@@ -32,7 +32,7 @@ import type { BitcoinNetworkModes, NetworkConfiguration } from '@leather.io/mode
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
 import { type CoinAddresses, catCoinAddress } from '@shared/cat21/coin-addresses';
 import type { HeldCoins } from '@shared/cat21/held-coins';
-import { withSpentCoinText } from '@shared/cat21/spent-coin-refusals';
+import { refusalOf, withSpentCoinText } from '@shared/cat21/spent-coin-refusals';
 
 import { contentIndexEndpoints } from '@app/features/plain-send-coins/content-index-endpoints';
 import { readOtherAddressFunds } from '@app/features/plain-send-coins/other-address-sats';
@@ -221,9 +221,10 @@ export async function runAutonomousCat21Call(
   if (cat && 'found' in cat) catCoin = catCoinAddress(cat.found);
   const [fingerprint] = expected.accountId.split(':');
 
-  const confirmAskCoin = askCoinCheck(
-    async outpoint => (await coins.spentAmong([outpoint])).size > 0
-  );
+  const confirmAskCoin = askCoinCheck(async outpoint => {
+    const outcome = (await coins.spentAmong([outpoint])).get(outpoint);
+    return outcome ? refusalOf(outcome) : null;
+  });
   function signBip322(message: string) {
     return signer.signOrderbookSessionMessage(message);
   }

@@ -1,3 +1,4 @@
+import { whenFreeAgain } from './spent-coin-refusals';
 import type { SpendOutcome } from './spent-outpoints';
 
 /**
@@ -19,6 +20,6 @@ export function heldCoins(
     sats: coins.reduce((sum, coin) => sum + coin.value, 0),
     message: coins.some(({ outcome }) => outcome === 'unclear')
       ? 'Some coins are held back, because an earlier transaction may have spent them. Try again in 10 minutes.'
-      : 'Some coins are held back, because an earlier transaction spent them. Try again once it has confirmed.',
+      : `Some coins are held back, because an earlier transaction spent them. ${whenFreeAgain('the coins are')}`,
   };
 }

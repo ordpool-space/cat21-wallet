@@ -265,8 +265,13 @@ describe('humanizeCat21Error', () => {
 
   it("an ask held back over the cat's coin says why", () => {
     expect(
-      humanizeCat21Error('broadcast-failed', 'ask-publish-failed: cat-coin-spent: any text')
-    ).toBe("This cat's coin was just spent by another transaction, so your ask was not published.");
+      humanizeCat21Error('broadcast-failed', 'ask-publish-failed: coin-already-spent: any text')
+    ).toBe("This cat's coin was spent by another transaction, so your ask was not published.");
+    expect(
+      humanizeCat21Error('broadcast-failed', 'ask-publish-failed: coin-maybe-spent: any text')
+    ).toBe(
+      "This cat's coin may have been spent by another transaction, so your ask was not published. Try again in 10 minutes."
+    );
     expect(
       humanizeCat21Error('broadcast-failed', 'ask-publish-failed: spent-coins-unreadable: any text')
     ).toBe(

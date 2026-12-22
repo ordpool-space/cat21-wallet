@@ -2310,14 +2310,14 @@ describe('Cat21RpcService.createAsk', () => {
       '%s: a coin that is spent is refused before the coin is read and anyone is asked',
       async transport => {
         deps = makeDeps({
-          confirmAskCoin: vi.fn(() => Promise.reject(new Error('cat-coin-spent: it is gone'))),
+          confirmAskCoin: vi.fn(() => Promise.reject(new Error('coin-already-spent: it is gone'))),
         });
         service = new Cat21RpcService(deps);
         expect(await service.createAsk(ownPayoutIntent(), transport)).toEqual({
           ok: false,
           value: {
             reason: 'broadcast-failed',
-            detail: 'ask-publish-failed: cat-coin-spent: it is gone',
+            detail: 'ask-publish-failed: coin-already-spent: it is gone',
           },
         });
         const { txid, vout } = defaultCatUtxo();

@@ -253,7 +253,8 @@ describe('fetchCat21AskForCat', () => {
   it.each([
     ['', 'no body'],
     ['<html></html>', 'a page'],
-    [{ askSats: '21000' }, 'another shape'],
+    [{ askSats: '21000', payTo: 'bc1qpayment' }, 'only askSats is wrong'],
+    [{ askSats: 21_000, payTo: 42 }, 'only payTo is wrong'],
   ])('200 with %j is no ask to show (%s)', async (body, _label) => {
     answer(200, body);
     const res = await fetchCat21AskForCat({ catNumber: 42 });

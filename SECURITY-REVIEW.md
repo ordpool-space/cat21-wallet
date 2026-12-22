@@ -219,7 +219,7 @@ transaction or bid refused after its signature is dropped, never kept or sent
 later. An ask names a cat's coin, which cat21-ord lists until the transaction that
 spends it confirms, so it is refused, before anything else is asked and again
 before every POST, when that coin is noted or was spent since the call started
-(`askCoinCheck`, `cat-coin-spent`). The popup asks the service worker the same
+(`askCoinCheck`, `coin-already-spent` or `coin-maybe-spent`). The popup asks the service worker the same
 question for its own asks, the sell form's included, and no answer refuses. A signed
 bid whose post got no answer, or a 5xx without a known refusal, may stand on the
 orderbook, so neither a person nor an agent is told that nothing was sent. The

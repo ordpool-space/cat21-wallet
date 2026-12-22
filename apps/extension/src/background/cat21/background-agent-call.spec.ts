@@ -653,14 +653,20 @@ describe('an ask over MCP is published by the wallet', () => {
   describe("once the cat's coin is spent by another transaction of this wallet", () => {
     const CAT_COIN = `${CAT_TXID}:0`;
     const ACCOUNT_READ = { fingerprint: FINGERPRINT, descriptor: 'wpkh' };
-    const spentRefusal = {
-      ok: false,
-      value: {
-        reason: 'broadcast-failed',
-        detail:
-          "ask-publish-failed: cat-coin-spent: This cat's coin was just spent by another transaction, so your ask was not published.",
-      },
+    const REFUSALS = {
+      sent: "coin-already-spent: This cat's coin was spent by another transaction, so your ask was not published.",
+      unclear:
+        "coin-maybe-spent: This cat's coin may have been spent by another transaction, so your ask was not published. Try again in 10 minutes.",
     };
+    function spentRefusal(outcome: keyof typeof REFUSALS) {
+      return {
+        ok: false,
+        value: {
+          reason: 'broadcast-failed',
+          detail: `ask-publish-failed: ${REFUSALS[outcome]}`,
+        },
+      };
+    }
 
     /** The harness with the worker's real list of spent coins, over a session storage of its own. */
     async function withSpentCoins() {
@@ -696,7 +702,7 @@ describe('an ask over MCP is published by the wallet', () => {
       async outcome => {
         const { wires, coins, reads, publishAsk } = await withSpentCoins();
         await coins.settle({ id: 'popup', outpoints: [CAT_COIN] }, outcome);
-        expect(await runAutonomousCat21Call(askCall, wires)).toEqual(spentRefusal);
+        expect(await runAutonomousCat21Call(askCall, wires)).toEqual(spentRefusal(outcome));
         expect(reads).not.toHaveBeenCalled();
         expect(publishAsk).not.toHaveBeenCalled();
       }
@@ -710,7 +716,7 @@ describe('an ask over MCP is published by the wallet', () => {
         await coins.read(ACCOUNT_READ);
         return onlyTheCat(outpoint);
       });
-      expect(await runAutonomousCat21Call(askCall, wires)).toEqual(spentRefusal);
+      expect(await runAutonomousCat21Call(askCall, wires)).toEqual(spentRefusal('sent'));
       expect(publishAsk).not.toHaveBeenCalled();
     });
 

@@ -1,11 +1,9 @@
 import { useState } from 'react';
 
 import { askCat21Spend, askOverCat21SpendPort } from '@shared/cat21-spend-messages';
-import type { SpentCoinRefusal } from '@shared/cat21/spent-coin-refusals';
+import { spentCoinRefusalIn } from '@shared/cat21/spent-coin-refusals';
 
 import { askCoinCheck } from '@background/cat21/cat21-deps-io';
-
-const SPENT: SpentCoinRefusal[] = ['coin-already-spent', 'coin-maybe-spent'];
 
 /**
  * The check of a cat's coin before an ask of this page goes out (`askCoinCheck`).
@@ -21,9 +19,7 @@ export function useAskCoinCheck() {
         message => askOverCat21SpendPort(info => chrome.runtime.connect(info), message),
         { source: 'cat21-spend', kind: 'coin-state', outpoint, since }
       );
-      if (reply.ok) return false;
-      if (SPENT.some(reason => reason === reply.reason)) return true;
-      throw new Error(reply.reason);
+      return reply.ok ? null : (spentCoinRefusalIn(reply.reason) ?? 'spent-coins-unreadable');
     });
   });
   return check;

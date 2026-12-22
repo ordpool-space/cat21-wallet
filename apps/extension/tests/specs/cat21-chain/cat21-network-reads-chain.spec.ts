@@ -198,7 +198,9 @@ test.describe('the scan of one coin against both real ords (regtest, node side)'
       indexed: true,
       sat_ranges: expect.arrayContaining([[expect.any(Number), expect.any(Number)]]),
     };
-    expect(JSON.parse(ord.body)).toMatchObject({ ...plain, inscriptions: [], runes: {} });
+    expect(JSON.parse(ord.body)).toMatchObject({ ...plain, inscriptions: [] });
+    // `toMatchObject` takes `{}` for any object, runes in it included.
+    expect(JSON.parse(ord.body)).toHaveProperty('runes', {});
     expect(JSON.parse(cat21Ord.body)).toMatchObject({ ...plain, cats: [], runes: null });
   });
 
