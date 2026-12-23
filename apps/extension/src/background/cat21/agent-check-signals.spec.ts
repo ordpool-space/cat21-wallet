@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { UNLOCKED_KEY } from '@shared/storage/unlocked-key';
 
@@ -9,18 +9,22 @@ type StorageListener = (changes: Record<string, { newValue?: unknown }>, area: s
 function signalsOver(accountId: string) {
   const storageListeners: StorageListener[] = [];
   const stateListeners: (() => void)[] = [];
-  const state = { accountId };
+  const state = { accountId, networkConfiguration: { id: 'mainnet' } };
+  const forgetCoinOrder = vi.fn();
   const signals = createAgentCheckSignals({
     onChanged: { addListener: listener => storageListeners.push(listener) },
     walletState: { read: () => state, subscribe: listener => stateListeners.push(listener) },
+    forgetCoinOrder,
   });
   return {
     signals,
+    forgetCoinOrder,
     storageChanges(changes: Record<string, { newValue?: unknown }>, area: string) {
       for (const listener of storageListeners) listener(changes, area);
     },
-    walletStateIs(next: string) {
+    walletStateIs(next: string, network = 'mainnet') {
       state.accountId = next;
+      state.networkConfiguration = { id: network };
       for (const listener of stateListeners) listener();
     },
   };
@@ -51,6 +55,21 @@ describe('createAgentCheckSignals', () => {
     walletStateIs('a:1');
     expect(running.aborted).toBe(true);
     expect(signals.forCall().aborted).toBe(false);
+  });
+
+  it('a lock, another account and another network forget the order of the coins', () => {
+    const { signals, forgetCoinOrder, storageChanges, walletStateIs } = signalsOver('a:0');
+    walletStateIs('a:0');
+    expect(forgetCoinOrder).not.toHaveBeenCalled();
+    storageChanges({ [UNLOCKED_KEY]: {} }, 'session');
+    expect(forgetCoinOrder).toHaveBeenCalledTimes(1);
+    walletStateIs('a:1');
+    expect(forgetCoinOrder).toHaveBeenCalledTimes(2);
+    const running = signals.forCall();
+    walletStateIs('a:1', 'regtest');
+    expect(forgetCoinOrder).toHaveBeenCalledTimes(3);
+    // The call goes on: its checks name the network they are for.
+    expect(running.aborted).toBe(false);
   });
 
   it('the first read of the stored state and a write of the same account abort nothing', () => {

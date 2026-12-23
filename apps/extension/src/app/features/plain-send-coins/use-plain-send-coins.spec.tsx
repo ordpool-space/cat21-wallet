@@ -8,6 +8,7 @@ import {
   onlineManager,
 } from '@tanstack/react-query';
 import { act, render, renderHook, waitFor } from '@testing-library/react';
+import { ordOutputFetch } from '@tests/unit/ord-output-fetch';
 import type { UtxoClassification } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
@@ -17,6 +18,7 @@ import {
   cleanScan,
   coin,
   hasAssets,
+  ordAnswers,
   paymentAddress,
 } from './plain-send-coins.fixtures';
 import { coinOutpoint } from './plain-send-coins.model';
@@ -65,6 +67,8 @@ afterEach(() => {
   mocks.coinSet = null;
   focusManager.setFocused(undefined);
   onlineManager.setOnline(true);
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 /** A query client the test can ask whether anything is still fetching. */
@@ -78,6 +82,13 @@ function clientAndWrapper() {
 
 function scansOf(target: typeof clean) {
   return mocks.classify.mock.calls.filter(([outpoint]) => outpoint === coinOutpoint(target)).length;
+}
+
+/** The real scan, with a line of its own for each test. */
+async function realScan() {
+  vi.resetModules();
+  const real = await vi.importActual<typeof import('./classify-coin')>('./classify-coin');
+  return real.classifyOutpointAt;
 }
 
 /** A part of the screen that mounts only while another reads the coins. */
@@ -180,8 +191,7 @@ describe('usePlainSendCoins', () => {
     vi.useFakeTimers();
     // The time limit is the scan's own, so the coin without an answer runs the
     // real one over an index that never answers.
-    const { classifyOutpointAt } =
-      await vi.importActual<typeof import('./classify-coin')>('./classify-coin');
+    const classifyOutpointAt = await realScan();
     vi.stubGlobal('fetch', () => new Promise(() => undefined));
     mocks.classify.mockImplementation((outpoint, indexes, options) =>
       outpoint === coinOutpoint(flaky)
@@ -210,14 +220,19 @@ describe('usePlainSendCoins', () => {
       vi.useRealTimers();
       vi.unstubAllGlobals();
     });
-    const { classifyOutpointAt } =
-      await vi.importActual<typeof import('./classify-coin')>('./classify-coin');
-    vi.stubGlobal('fetch', () => new Promise(() => undefined));
+    const classifyOutpointAt = await realScan();
+    // The first coin has its answer after 10 seconds, so the index is not silent
+    // for the four beside it. The coin in its place is silent too.
+    const [answered, ...silent] = [...'123456'].map(digit => coin(digit, paymentAddress, 10_000));
+    const waiting = coin('7', paymentAddress, 10_000);
+    const answers = ordOutputFetch({ [coinOutpoint(answered)]: ordAnswers.palindromeRegtest });
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (!url.endsWith(coinOutpoint(answered))) return new Promise(() => undefined);
+      await new Promise(resolve => setTimeout(resolve, 10_000));
+      return answers(url);
+    });
     mocks.classify.mockImplementation(classifyOutpointAt);
-    // Five are checked at the same time, the sixth waits for one of them.
-    const silent = [...'12345'].map(digit => coin(digit, paymentAddress, 10_000));
-    const waiting = coin('6', paymentAddress, 10_000);
-    mocks.coinSet = [...silent, waiting];
+    mocks.coinSet = [answered, ...silent, waiting];
     const { result } = renderHook(() => usePlainSendCoins(), { wrapper });
     function failed() {
       return result.current.keptOut.unknown.map(kept => kept.coin);
@@ -225,7 +240,7 @@ describe('usePlainSendCoins', () => {
 
     await act(() => vi.advanceTimersByTimeAsync(60_100));
     expect(result.current.status).toBe('checking');
-    expect(failed()).toEqual(silent);
+    expect(failed()).toEqual(silent.slice(0, 4));
     // Its own 60 seconds run from the moment its check starts.
     await act(() => vi.advanceTimersByTimeAsync(59_700));
     expect(result.current.status).toBe('checking');
@@ -235,9 +250,99 @@ describe('usePlainSendCoins', () => {
     expect(failed()).toEqual([...silent, waiting]);
   });
 
+  it('with a silent index no coin is spendable after 70 seconds, and Retry checks them afresh', async () => {
+    vi.useFakeTimers();
+    const classifyOutpointAt = await realScan();
+    mocks.classify.mockImplementation(classifyOutpointAt);
+    vi.stubGlobal('fetch', () => new Promise(() => undefined));
+    const coins = [...'123456789abcdef'].map(digit => coin(digit, paymentAddress, 10_000));
+    mocks.coinSet = coins;
+    const { result } = renderHook(() => usePlainSendCoins(), { wrapper });
+    await act(() => vi.advanceTimersByTimeAsync(69_900));
+    expect(result.current.status).toBe('checking');
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(result.current.status).toBe('ready');
+    expect(result.current.spendable).toEqual([]);
+    expect(result.current.keptOut.unknown).toEqual(
+      coins.map(unchecked => ({
+        coin: unchecked,
+        reason: 'The content index did not answer in time.',
+        pick: { bucket: 'failed' },
+      }))
+    );
+
+    vi.stubGlobal(
+      'fetch',
+      ordOutputFetch(
+        Object.fromEntries(coins.map(each => [coinOutpoint(each), ordAnswers.palindromeRegtest]))
+      )
+    );
+    act(() => result.current.retryScans());
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(result.current.keptOut.unknown).toEqual([]);
+    expect(result.current.spendable).toEqual(coins);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it.each(['retryScans', 'readAgain'] as const)(
+    'twelve coins hang in front of ten good ones: %s makes the good ones spendable',
+    async again => {
+      vi.useFakeTimers();
+      mocks.classify.mockImplementation(await realScan());
+      const coins = Array.from({ length: 22 }, (_, position) => {
+        const [digit] = position.toString(22);
+        return { ...coin('0', paymentAddress, 10_000), txid: digit.padStart(64, '0') };
+      });
+      const good = coins.slice(12);
+      const answers = ordOutputFetch(
+        Object.fromEntries(good.map(each => [coinOutpoint(each), ordAnswers.palindromeRegtest]))
+      );
+      vi.stubGlobal('fetch', (url: string) =>
+        good.some(each => url.endsWith(coinOutpoint(each)))
+          ? answers(url)
+          : new Promise(() => undefined)
+      );
+      mocks.coinSet = coins;
+      const { result } = renderHook(() => usePlainSendCoins(), { wrapper });
+      await act(() => vi.advanceTimersByTimeAsync(75_000));
+      expect(result.current.spendable).toEqual([]);
+      act(() => void result.current[again]());
+      await act(() => vi.advanceTimersByTimeAsync(200_000));
+      expect(result.current.spendable).toEqual(good);
+      expect(result.current.keptOut.unknown.map(({ reason }) => reason)).toEqual(
+        coins.slice(0, 12).map(() => 'The content index did not answer in time.')
+      );
+    }
+  );
+
+  it('a coin that hung and then answers with a cat is kept out as a cat', async () => {
+    vi.useFakeTimers();
+    mocks.classify.mockImplementation(await realScan());
+    mocks.coinSet = [clean];
+    vi.stubGlobal('fetch', () => new Promise(() => undefined));
+    const { result } = renderHook(() => usePlainSendCoins(), { wrapper });
+    await act(() => vi.advanceTimersByTimeAsync(60_100));
+    expect(result.current.keptOut.unknown).toHaveLength(1);
+
+    const { ord, cat21Ord } = ordAnswers.palindromeRegtest;
+    const cat = 'c'.repeat(64);
+    const cats = [`${cat}i0`];
+    vi.stubGlobal(
+      'fetch',
+      ordOutputFetch({ [coinOutpoint(clean)]: { ord, cat21Ord: { ...cat21Ord, cats } } })
+    );
+    act(() => result.current.retryScans());
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(result.current.spendable).toEqual([]);
+    expect(result.current.keptOut.unknown).toEqual([]);
+    expect(result.current.keptOut.assets).toMatchObject([
+      { coin: clean, assets: { cats: [{ catId: cat }] } },
+    ]);
+  });
+
   it('coins that wait for their check are not checked once the send is left or the coins are others', async () => {
-    const { classifyOutpointAt } =
-      await vi.importActual<typeof import('./classify-coin')>('./classify-coin');
+    const classifyOutpointAt = await realScan();
     const asked: string[] = [];
     vi.stubGlobal('fetch', (url: string) => {
       asked.push(url.slice(url.lastIndexOf('/') + 1));

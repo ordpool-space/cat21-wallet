@@ -21,6 +21,7 @@ import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
 
 import { type AgentCallWires, runAutonomousCat21Call } from './background-agent-call';
 import { type ExpectedAccount, createBackgroundSigner, keyAccessOn } from './background-signer';
+import { ordContentPorts } from './cat21-deps-io';
 import type { Cat21RpcDeps } from './cat21-rpc.service';
 import { createSpendLedger } from './spend-ledger';
 import type { Cat21Intent } from './types';
@@ -590,5 +591,89 @@ describe('an ask over MCP is published by the wallet', () => {
       value: { reason: 'broadcast-failed', detail: `ask-publish-failed: ${reason}` },
     });
     expect(publishAsk).not.toHaveBeenCalled();
+  });
+});
+
+describe('an autonomous call with many coins while the content index is silent', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  async function harnessWithCoins(count: number) {
+    const { wires, ledger, broadcast } = await harness();
+    const coins = Array.from({ length: count }, (_, position) => ({
+      ...FUNDING,
+      txid: (position + 1).toString(16).padStart(64, '0'),
+    }));
+    const manyCoins: AgentCallWires = {
+      ...wires,
+      availableUtxos: () => Promise.resolve(coins),
+      contentPorts: network => ({
+        ...wires.contentPorts(network),
+        classifyOutpoint: ordContentPorts(network, () => undefined).classifyOutpoint,
+      }),
+    };
+    function mint() {
+      return runAutonomousCat21Call(
+        {
+          type: 'cat21_mint',
+          payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2, mode: 'autonomous' },
+        },
+        manyCoins
+      );
+    }
+    return { ledger, broadcast, coins, mint };
+  }
+
+  function nothingOnIt() {
+    const output = { address: BIP84_FIRST_ADDRESS, indexed: true, runes: {}, cats: [] };
+    const sat_ranges = [[5_000_000_100, 5_000_100_100]];
+    return Promise.resolve(Response.json({ ...output, inscriptions: [], sat_ranges }));
+  }
+
+  it('pays with a good coin when five others hang in front', async () => {
+    const { broadcast, coins, mint } = await harnessWithCoins(15);
+    const hanging = coins.slice(0, 5).map(({ txid, vout }) => `${txid}:${vout}`);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const asked = new Set<string>();
+    vi.stubGlobal('fetch', (url: string) => {
+      const outpoint = url.slice(url.lastIndexOf('/') + 1);
+      asked.add(outpoint);
+      return hanging.includes(outpoint) ? new Promise(() => undefined) : nothingOnIt();
+    });
+    const call = mint();
+    await vi.waitFor(() => expect(asked.size).toBe(5));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await call).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
+    expect(broadcast).toHaveBeenCalledTimes(1);
+    expect(asked.size).toBe(15);
+    // The line is that of the whole file: its last timer ends on this clock.
+    await vi.advanceTimersByTimeAsync(10_000);
+  });
+
+  it('ends after 70 seconds with nothing signed or booked, and the next call checks afresh', async () => {
+    const { ledger, broadcast, mint } = await harnessWithCoins(35);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const asked = new Set<string>();
+    vi.stubGlobal('fetch', (url: string) => {
+      asked.add(url.slice(url.lastIndexOf('/') + 1));
+      return new Promise(() => undefined);
+    });
+    const ended = vi.fn();
+    const call = mint();
+    void call.then(ended);
+    await vi.waitFor(() => expect(asked.size).toBe(5));
+    await vi.advanceTimersByTimeAsync(69_000);
+    expect(ended).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await call).toMatchObject({ ok: false });
+    expect(asked.size).toBe(10);
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+
+    vi.useRealTimers();
+    vi.stubGlobal('fetch', nothingOnIt);
+    expect(await mint()).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
   });
 });
