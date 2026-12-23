@@ -359,10 +359,11 @@ function Cat21ConfirmRoute() {
   );
   // A card's "Check again" scans the coins once more. The preview is reset, not
   // only refetched, so the dialog shows "Checking…" and holds Approve until the
-  // fresh answer is in.
+  // fresh answer is in. What was ticked before counts for nothing, also when the
+  // same request comes back.
   const queryClient = useQueryClient();
   function rescanFundingCoins() {
-    setConsentRefusal(null);
+    changeAssetConsents([]);
     void queryClient.resetQueries({ queryKey: ['cat21-funding-preview'] });
   }
   // A click refused for its confirmation: the SDK's sentence stands above what
@@ -376,6 +377,7 @@ function Cat21ConfirmRoute() {
     setAssetConsents(next);
   }
   function readConsentRequestsAgain() {
+    setAssetConsents([]);
     for (const queryKey of [
       ['cat21-funding-preview'],
       ['cat21-accept-consent-request'],

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { MemoryRouter, Route, Routes } from 'react-router';
 
+import { hex } from '@scure/base';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ordOutputFetch } from '@tests/unit/ord-output-fetch';
@@ -51,7 +52,9 @@ interface RouteMocks {
   sendMessage: ReturnType<typeof vi.fn>;
   policy: Record<string, unknown>;
   /** The stashed request: the agent's autonomous mint, or a manual one. */
-  request: { mode: 'autonomous' | 'manual'; transport: 'mcp-nmh' | 'popup' };
+  request: { mode: 'autonomous' | 'manual'; transport: 'mcp-nmh' | 'popup'; catId?: string };
+  /** cat21-ord's record of a cat, by its key there. */
+  fetchCat21(key: string): Promise<unknown>;
   /** The page's fresh read of the coin set; the funding gate holds until it settles. */
   fundingRead(): Promise<void>;
   /** The account's coins, read at every render and by every fresh read. */
@@ -68,6 +71,7 @@ const mocks = vi.hoisted(
     sendMessage: vi.fn(() => Promise.resolve()),
     policy: {},
     request: { mode: 'autonomous', transport: 'mcp-nmh' },
+    fetchCat21: () => Promise.reject(new Error('no cat to read')),
     fundingRead: () => Promise.resolve(),
     coins: [],
     clickRead: () => Promise.resolve(),
@@ -93,7 +97,8 @@ vi.mock('@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks', ()
 vi.mock('@app/store/accounts/blockchain/bitcoin/taproot-account.hooks', () => ({
   useCurrentAccountTaprootPayer: () => () => ({
     payment: { address: ORDINALS },
-    publicKey: new Uint8Array(33).fill(3),
+    // The curve's generator point, compressed: a key a transaction can be built with.
+    publicKey: hex.decode('0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798'),
   }),
 }));
 vi.mock('@app/store/networks/networks.selectors', () => ({
@@ -129,10 +134,10 @@ vi.mock('@app/features/cat21-confirmation/cat21-funding-notice', async importOri
   useRuneEtchingTxids: () => ({}),
 }));
 vi.mock('@leather.io/features', () => ({ getBitcoinExplorerLink: () => null }));
-// The services' container is not built in this page; the mint reads no cat.
+// The services' container is not built in this page; only a transfer reads a cat.
 vi.mock('@leather.io/services', async importOriginal => ({
   ...(await importOriginal<object>()),
-  getCat21OrdApiClient: () => ({}),
+  getCat21OrdApiClient: () => ({ fetchCat21: (key: string) => mocks.fetchCat21(key) }),
   getOrdpoolOrdBasePath: () => 'https://ord.ordpool.space',
   getCat21OrdBasePath: () => 'https://ord.cat21.space',
 }));
@@ -155,7 +160,12 @@ beforeEach(() => {
           const all: Record<string, unknown> = {
             encryptionKey: 'session-key',
             [`cat21-request-${REQUEST_ID}`]: {
-              intent: { recipient: RECIPIENT, feeRate: 5, mode: mocks.request.mode },
+              intent: {
+                recipient: RECIPIENT,
+                feeRate: 5,
+                mode: mocks.request.mode,
+                ...(mocks.request.catId ? { catId: mocks.request.catId } : {}),
+              },
               transport: mocks.request.transport,
               stashedAt: Date.now(),
             },
@@ -219,11 +229,12 @@ function policy(over: Record<string, unknown> = {}) {
 }
 
 function renderRoute(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+  const path = mocks.request.catId ? RouteUrls.Cat21TransferConfirm : RouteUrls.Cat21MintConfirm;
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[`${RouteUrls.Cat21MintConfirm}?cat21RequestId=${REQUEST_ID}`]}>
+      <MemoryRouter initialEntries={[`${path}?cat21RequestId=${REQUEST_ID}`]}>
         <Routes>
-          <Route path={RouteUrls.Cat21MintConfirm} element={<Cat21ConfirmDialogRoute />} />
+          <Route path={path} element={<Cat21ConfirmDialogRoute />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>
@@ -563,4 +574,137 @@ describe('a manual mint in a wallet without the funds', () => {
     expect(error()).toBeNull();
     expect(mocks.sign).not.toHaveBeenCalled();
   }, 20_000);
+});
+
+/**
+ * "Check again" on a coin's card and a click refused for its confirmation read
+ * the coins once more. What was ticked before counts for nothing, also when the
+ * same request comes back. An accepted bid has a box too, but spends no funding
+ * coin and so has no "Check again".
+ */
+describe('a tick before the coins are read again', () => {
+  const CAT_ID = 'cc'.repeat(32);
+  const INSCRIPTION = `${'dd'.repeat(32)}i0`;
+  const SECOND = `${'ee'.repeat(32)}i0`;
+  const INSCRIBED = { txid: 'aa'.repeat(32), vout: 0, value: 100_000, address: PAYMENT };
+  const CLEAN = { txid: 'ab'.repeat(32), vout: 0, value: 100_000, address: PAYMENT };
+  const UNREAD = { txid: 'bb'.repeat(32), vout: 1, value: 50_000, address: PAYMENT };
+  const SETTLED = { timeout: 8_000 };
+
+  /** What both indexes answer for a coin: common sats, with the inscriptions and cats given. */
+  function answersFor(value: number, address: string, inscriptions: string[], cats: string[]) {
+    const output = {
+      indexed: true,
+      sat_ranges: [[1953000000001000, 1953000000001000 + value]] satisfies [number, number][],
+      address,
+    };
+    return {
+      ord: { ...output, inscriptions, runes: {} },
+      cat21Ord: { ...output, cats, runes: null },
+    };
+  }
+
+  /** The inscriptions on the cat's coin, as the indexes answer it now. */
+  let onCatCoin: string[] = [];
+
+  function box() {
+    return screen.findByTestId('cat21-asset-consent-checkbox', undefined, SETTLED);
+  }
+  function approve() {
+    return screen.getByTestId('cat21-confirmation-approve');
+  }
+
+  beforeEach(() => {
+    policy();
+    onCatCoin = [INSCRIPTION];
+    mocks.fetchCat21 = key =>
+      Promise.resolve({
+        id: key,
+        number: 21,
+        satpoint: `${CAT_ID}:0:0`,
+        address: ORDINALS,
+        value: 546,
+      });
+    vi.stubGlobal('fetch', (input: string) => {
+      const outputs = ordOutputFetch({
+        [`${INSCRIBED.txid}:0`]: answersFor(INSCRIBED.value, PAYMENT, [INSCRIPTION], []),
+        [`${CLEAN.txid}:0`]: answersFor(CLEAN.value, PAYMENT, [], []),
+        [`${CAT_ID}:0`]: answersFor(546, ORDINALS, onCatCoin, [`${CAT_ID}i0`]),
+      });
+      // Where each lies: on the first sat of its coin, beside a cat on another sat.
+      const records = new Map([
+        [
+          `/inscription/${INSCRIPTION}`,
+          {
+            id: INSCRIPTION,
+            number: 7,
+            satpoint: mocks.request.catId ? `${CAT_ID}:0:100` : `${INSCRIBED.txid}:0:0`,
+          },
+        ],
+        [`/inscription/${SECOND}`, { id: SECOND, number: 8, satpoint: `${CAT_ID}:0:200` }],
+        [`/inscription/${CAT_ID}i0`, { id: `${CAT_ID}i0`, number: 21, satpoint: `${CAT_ID}:0:0` }],
+      ]);
+      const record = records.get(new URL(input).pathname);
+      if (!record) return outputs(input);
+      return Promise.resolve(
+        new Response(JSON.stringify(record), {
+          headers: { 'content-type': 'application/json' },
+        })
+      );
+    });
+  });
+
+  const dialogs: [string, string | undefined, RouteMocks['coins']][] = [
+    ['a mint on a coin whose inscription goes along', undefined, [INSCRIBED, UNREAD]],
+    ['a transfer of a cat whose coin carries an inscription', CAT_ID, [CLEAN, UNREAD]],
+  ];
+  it.each(dialogs)(
+    'counts for nothing in %s',
+    async (_, catId, coins) => {
+      mocks.request = { mode: 'manual', transport: 'popup', catId };
+      mocks.coins = coins;
+      renderRoute();
+      await ledgerAsked();
+      await answerLedger({ ok: true, sats: 0 });
+      fireEvent.click(await box());
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+      fireEvent.click(screen.getByRole('button', { name: /details/iu }));
+      fireEvent.click(await screen.findByTestId('cat21-cost-change-coin'));
+      fireEvent.click(screen.getByTestId('cat21-funding-picker-scan'));
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(true));
+      await waitFor(
+        () => expect(screen.queryByTestId('cat21-funding-picker')).not.toBeNull(),
+        SETTLED
+      );
+      expect(await box()).toHaveProperty('checked', false);
+      expect(approve().hasAttribute('disabled')).toBe(true);
+      fireEvent.click(await box());
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+      expect(mocks.sign).not.toHaveBeenCalled();
+    },
+    30_000
+  );
+
+  it('counts for nothing after a refused click, when its request comes back', async () => {
+    mocks.request = { mode: 'manual', transport: 'popup', catId: CAT_ID };
+    mocks.coins = [CLEAN];
+    const client = renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    fireEvent.click(await box());
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+    onCatCoin = [INSCRIPTION, SECOND];
+    fireEvent.click(approve());
+    await screen.findByTestId('cat21-consent-refusal', undefined, SETTLED);
+    await waitFor(() => expect(document.body.textContent).toContain(SECOND), SETTLED);
+    onCatCoin = [INSCRIPTION];
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['cat21-cat-unit'] });
+      await client.invalidateQueries({ queryKey: ['cat21-funding-preview'] });
+    });
+    await waitFor(() => expect(document.body.textContent).not.toContain(SECOND), SETTLED);
+    expect(await box()).toHaveProperty('checked', false);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    expect(mocks.sign).not.toHaveBeenCalled();
+  }, 30_000);
 });
