@@ -12,6 +12,7 @@ import type { TransferRecipient } from '@shared/models/form.model';
 
 import { useOnMount } from '@app/common/hooks/use-on-mount';
 // HACK -- Cat21: the plain send's coins, for the line while they are checked.
+import { notEnoughText } from '@app/features/plain-send-coins/not-enough-text';
 import { plainSendCopy } from '@app/features/plain-send-coins/plain-send-coins-notice';
 import { plainSendCta } from '@app/features/plain-send-coins/plain-send-coins.model';
 import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
@@ -67,7 +68,7 @@ export function BitcoinCustomFeeInput({
   const hasError = hasInsufficientBalanceError || unknownError || customInsufficientBalanceError;
   const errorMessage =
     hasInsufficientBalanceError || customInsufficientBalanceError
-      ? 'Insufficient funds'
+      ? notEnoughText(sendCoins.held, 'Insufficient funds')
       : 'Unknown error';
 
   function processFeeValue(feeRate: string) {

@@ -628,6 +628,21 @@ describe('simulateFundingPreview', () => {
     expect(isApproveBlocked(notice)).toBe(false);
   });
 
+  it.each([
+    ['mint', MINT],
+    ['transfer', TRANSFER],
+  ])('%s: a coin that came free again pays only when no other coin does', async (_kind, intent) => {
+    const freed = { ...coin('b', 50_000), isFreedAgain: true };
+    const other = coin('c', 90_000);
+    const both = await simulateFundingPreview(intent, previewDeps([freed, other]), null);
+    expect(fundingPreviewCoin(both)).toMatchObject({ txid: other.txid });
+    const tooSmall = coin('c', 600);
+    const needed = await simulateFundingPreview(intent, previewDeps([freed, tooSmall]), null);
+    expect(fundingPreviewCoin(needed)).toMatchObject({ txid: freed.txid });
+    const picked = await simulateFundingPreview(intent, previewDeps([freed, other]), freed);
+    expect(fundingPreviewCoin(picked)).toMatchObject({ txid: freed.txid });
+  });
+
   it('autonomous transfer is not-applicable even when called directly', async () => {
     const state = await simulateFundingPreview(
       { ...TRANSFER, mode: 'autonomous' },

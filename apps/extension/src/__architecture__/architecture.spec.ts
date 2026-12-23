@@ -2105,7 +2105,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(src).toMatch(
       /useCat21FundingPreview\(\s*intent,\s*deps,\s*fundingQueryLoading,\s*catQueryLoading,\s*pickedCoin,\s*fundingUtxos\.setKey,\s*fundingUtxos\.readFailed\s*\)/
     );
-    expect(src).toMatch(/describeFundingNotice\(fundingState\)/);
+    expect(src).toMatch(/describeFundingNotice\(fundingState, fundingUtxos\.held\)/);
     // The coin picker comes from the same preview state, never a second source.
     expect(src).toMatch(/describeFundingPicker\(fundingState, fundingViewContext\)/);
     expect(src).toMatch(/<Cat21FundingPicker/);
@@ -2189,8 +2189,12 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // The set comes from the address scan, which keeps no HTTP cache: the
     // fresh read asks the service directly, and "Try again" makes it a full
     // gap scan (see the block on Leather's API below).
-    expect(read(join(EXTENSION_ROOT, 'src/app/query/bitcoin/utxos/utxos.hooks.ts'))).toMatch(
-      /const fresh = await getUtxosService\(\)\s*\.getAccountUtxos\(request\)/
+    const queries = join(EXTENSION_ROOT, 'src/app/query/bitcoin/utxos');
+    expect(read(join(queries, 'utxos.hooks.ts'))).toContain(
+      'const fresh = await readAccountCoins(request)'
+    );
+    expect(read(join(queries, 'account-coins.ts'))).toContain(
+      'await getUtxosService().getAccountUtxos(request, signal)'
     );
     expect(fresh).toContain("loading: read === 'reading' || (isLoading && !isError),");
     expect(fresh).toContain("readFailed: read === 'failed' || (read === 'fresh' && isError),");

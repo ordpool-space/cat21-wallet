@@ -4,7 +4,7 @@ import { useStore } from 'react-redux';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import { useQuery } from '@tanstack/react-query';
-import { type CatId, type CoreFundingUtxo } from 'ordpool-sdk/core';
+import { type CatId } from 'ordpool-sdk/core';
 
 import { getCat21OrdApiClient } from '@leather.io/services';
 
@@ -38,7 +38,7 @@ import {
   postBidWithSession,
   publishAskWithSession,
 } from '@background/cat21/cat21-deps-io';
-import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
+import type { Cat21RpcDeps, WalletFundingUtxo } from '@background/cat21/cat21-rpc.service';
 
 import {
   broadcastThroughWorker,
@@ -313,7 +313,7 @@ export function useCat21RpcDeps(
       // (`funding-selection-changed`) instead of being spent a second time,
       // which with RBF would replace our own pending transaction. A failed read
       // rejects, and the action fails with it.
-      spendableUtxos: async (_address: string): Promise<CoreFundingUtxo[]> => {
+      spendableUtxos: async (_address: string): Promise<WalletFundingUtxo[]> => {
         const utxos = await readFreshUtxosRef.current();
         // `available` plus the held-back coins (cat-bearing, or not checked by the
         // cat probe), so the scan names what is on them (`catFundingCoins`).

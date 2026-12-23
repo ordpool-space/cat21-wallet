@@ -77,7 +77,13 @@ export function determineUtxosForSpend<T extends InputData>({
     if (!validate(recipient.address)) throw new BitcoinError('InvalidAddress');
   });
   const filteredUtxos = filterUneconomicalUtxos({
+    /* HACK -- Cat21: a coin that came free again pays last. Upstream:
     utxos: utxos.sort((a, b) => b.value - a.value),
+    */
+    utxos: utxos.sort(
+      (a, b) =>
+        Number(a.isFreedAgain ?? false) - Number(b.isFreedAgain ?? false) || b.value - a.value
+    ),
     feeRate,
     recipients,
   });

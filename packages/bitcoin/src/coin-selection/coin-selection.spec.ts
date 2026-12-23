@@ -42,6 +42,27 @@ function generate10kSpendWithDummyUtxoSet(recipient: string) {
 }
 
 describe(determineUtxosForSpend.name, () => {
+  /* HACK -- Cat21: `isFreedAgain` puts a coin behind all others, whatever its value. */
+  test('spends a coin that came free again only when the others do not cover the send', () => {
+    const freed = { txid: 'f1', value: 90_000, address: recipientAddress, isFreedAgain: true };
+    const others = [
+      { txid: 'o1', value: 30_000, address: recipientAddress },
+      { txid: 'o2', value: 20_000, address: recipientAddress },
+    ];
+    function spentFor(sats: number) {
+      const recipients = [{ address: recipientAddress, amount: createMoney(sats, 'BTC') }];
+      const { inputs } = determineUtxosForSpend({
+        utxos: [freed, ...others],
+        recipients,
+        feeRate: 1,
+      });
+      return inputs.map(({ txid }) => txid);
+    }
+    expect(spentFor(10_000)).toEqual(['o1']);
+    expect(spentFor(40_000)).toEqual(['o1', 'o2']);
+    expect(spentFor(60_000)).toEqual(['o1', 'o2', 'f1']);
+  });
+
   /* HACK -- Cat21: Bitcoin Core counts an output as dust when its value is
      below the threshold (`IsDust`: value < GetDustThreshold), and 294 sats is
      the P2WPKH threshold, so change of exactly 294 sats is kept, not given to

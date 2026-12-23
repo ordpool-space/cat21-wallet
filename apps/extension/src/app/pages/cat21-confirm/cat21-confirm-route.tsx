@@ -311,7 +311,7 @@ function Cat21ConfirmRoute() {
   // Notice + CTA gate from one model so they cannot disagree. mint, transfer and
   // buy have a preview; create-ask and accept-bid spend no funding coin and
   // are `not-applicable` (no notice, CTA ungated).
-  const fundingModel = describeFundingNotice(fundingState);
+  const fundingModel = describeFundingNotice(fundingState, fundingUtxos.held);
   // Once the funds are there, a refusal from before them goes with the wait: the
   // next click is checked anew, against the limits too. An answer that the
   // transaction may have gone out stays, and holds Approve.

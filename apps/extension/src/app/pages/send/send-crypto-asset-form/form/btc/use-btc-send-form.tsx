@@ -7,6 +7,7 @@ import { bitcoinNetworkModeToCoreNetworkMode } from '@leather.io/bitcoin';
 // HACK -- Cat21: types the known balance `BtcSendForm` hands in.
 import type { BtcBalance } from '@leather.io/models';
 
+import { FormErrorMessages } from '@shared/error-messages';
 import {
   btcAddressNetworkValidator,
   btcAddressValidator,
@@ -27,6 +28,7 @@ import {
   currencyAmountValidator,
 } from '@app/common/validation/forms/currency-validators';
 // HACK -- Cat21: the plain send's one source of coins.
+import { notEnoughText } from '@app/features/plain-send-coins/not-enough-text';
 import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
 import { useUpdatePersistedSendFormValues } from '@app/features/popup-send-form-restoration/use-update-persisted-send-form-values';
 /* HACK -- Cat21: the balance comes in as a known one (`BtcSendForm`). Upstream:
@@ -98,6 +100,8 @@ export function useBtcSendForm(balance: BtcBalance) {
             utxos: utxos.available,
             */
               utxos: sendCoins.spendable,
+              // HACK -- Cat21: why they are not enough, when the wallet knows.
+              message: notEnoughText(sendCoins.held, FormErrorMessages.InsufficientFunds),
             })
           ),
         formatPrecisionError(balance.availableBalance)

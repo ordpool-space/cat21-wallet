@@ -38,17 +38,20 @@ interface BtcInsufficientBalanceValidatorArgs {
   };
   recipient: string;
   utxos: OwnedUtxo[];
+  // HACK -- Cat21: what it says, `FormErrorMessages.InsufficientFunds` without one.
+  message?: string;
 }
 export function btcInsufficientBalanceValidator({
   calcMaxSpend,
   recipient,
   utxos,
+  message = FormErrorMessages.InsufficientFunds,
 }: BtcInsufficientBalanceValidatorArgs) {
   return yup
     .number()
     .typeError(FormErrorMessages.MustBeNumber)
     .test({
-      message: FormErrorMessages.InsufficientFunds,
+      message,
       test(value) {
         if (!value) return false;
         const maxSpend = calcMaxSpend(recipient, utxos);

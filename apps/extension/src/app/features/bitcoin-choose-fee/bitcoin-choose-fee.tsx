@@ -166,7 +166,7 @@ export function BitcoinChooseFee({
         )}
         */}
         {isNotCovered && !isAmountUnknown ? (
-          <InsufficientBalanceError pb={hasAmount ? '0px' : '16px'} />
+          <InsufficientBalanceError held={sendCoins.held} pb={hasAmount ? '0px' : '16px'} />
         ) : null}
         {isNotCovered || isAmountUnknown ? null : (
           <ChooseFeeSubtitle isSendingMax={isSendingMax} isRateChosen={chosenRate != null} />

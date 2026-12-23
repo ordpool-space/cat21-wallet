@@ -24,6 +24,7 @@ import { walletCoinLink } from '@app/features/cat21-confirmation/cat21-funding-n
 import { readFailedBtcReads } from '@app/query/common/account-balance/retry-failed-btc-reads';
 import { useCurrentNetworkState } from '@app/store/networks/networks.hooks';
 
+import { notEnoughText } from './not-enough-text';
 import { keptOutView, plainSendAvailableSats, plainSendCta } from './plain-send-coins.model';
 import type { PlainSendCoinsView } from './use-plain-send-coins';
 
@@ -210,7 +211,11 @@ export function PlainSendHeld({ coins, hold, onReject }: PlainSendHeldProps) {
   return (
     <Stack gap="space.04" p="space.05" width="100%">
       {hold.kind === 'shortfall' ? (
-        <TransactionError isInsufficientBalance isLoading={false} />
+        <TransactionError
+          isInsufficientBalance
+          isLoading={false}
+          text={notEnoughText(coins.held, 'Available balance insufficient')}
+        />
       ) : null}
       {hold.kind === 'invalid' ? <FormError text={hold.reason} /> : null}
       {hold.kind === 'coins' ? (

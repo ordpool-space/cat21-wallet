@@ -64,7 +64,12 @@ describe('useFreshFundingUtxos', () => {
       read.resolve();
       await read.promise;
     });
-    expect(result.current).toEqual({ loading: false, readFailed: false, setKey: 'aa:0:1000' });
+    expect(result.current).toEqual({
+      loading: false,
+      readFailed: false,
+      setKey: 'aa:0:1000',
+      held: null,
+    });
   });
 
   it('reports a failed fetch, which leaves the query in error, as a failed read', async () => {

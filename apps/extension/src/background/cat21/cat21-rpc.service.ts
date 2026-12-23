@@ -175,6 +175,11 @@ export interface BroadcastResult {
  * dependency cleanly. The background-page dispatcher wires the real
  * implementations at startup.
  */
+/** A funding coin, with the mark of one an earlier transaction of this wallet spent. */
+export interface WalletFundingUtxo extends CoreFundingUtxo {
+  isFreedAgain?: boolean;
+}
+
 export interface Cat21RpcDeps {
   getAccountContext(): Cat21AccountContext;
   agentMode: AgentModeFlag;
@@ -192,9 +197,10 @@ export interface Cat21RpcDeps {
    * The account's spendable funding UTXOs (the `available` bucket, not
    * cat-bearing). The SDK core does its own content-checked selection +
    * fee over this list, so the wallet never picks by a size heuristic.
-   * Backs the core's `UtxosPort`.
+   * Backs the core's `UtxosPort`. A coin marked `isFreedAgain` pays only when no
+   * other one does.
    */
-  spendableUtxos(address: string): Promise<CoreFundingUtxo[]>;
+  spendableUtxos(address: string): Promise<WalletFundingUtxo[]>;
   /**
    * Content-safety verdict for one outpoint (`<txid>:<vout>`): the SDK's
    * four-class scan (inscriptions, runes and rare sats from full ord at

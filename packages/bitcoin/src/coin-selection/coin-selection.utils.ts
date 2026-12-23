@@ -13,6 +13,8 @@ export interface InputData {
   value: number;
   txid: string;
   address: string;
+  // HACK -- Cat21: see `OwnedUtxo`.
+  isFreedAgain?: boolean;
 }
 
 export function getUtxoTotal<T extends InputData>(utxos: T[]) {

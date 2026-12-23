@@ -3,9 +3,11 @@
  * hook so they are unit-testable without the React/Redux/inversify harness the
  * hook needs. The hook keeps the IO wiring; these keep the translation rules.
  */
-import { type AgentActionKind, type CoreFundingUtxo } from 'ordpool-sdk/core';
+import type { AgentActionKind } from 'ordpool-sdk/core';
 
 import type { OwnedUtxo } from '@leather.io/models';
+
+import type { WalletFundingUtxo } from '@background/cat21/cat21-rpc.service';
 
 /**
  * Map the wallet's bitcoin network mode to the coarse label the cat pipeline
@@ -79,8 +81,13 @@ interface FundingCoinTotals {
  * (`outbound`) or that is below the dust threshold stays out, as it does from
  * `available`.
  */
-export function catFundingCoins(totals: FundingCoinTotals): CoreFundingUtxo[] {
+export function catFundingCoins(totals: FundingCoinTotals): WalletFundingUtxo[] {
   const held = new Set([...totals.outbound, ...totals.dust].map(u => `${u.txid}:${u.vout}`));
   const extra = totals.protected.filter(u => !held.has(`${u.txid}:${u.vout}`));
-  return [...totals.available, ...extra].map(u => ({ txid: u.txid, vout: u.vout, value: u.value }));
+  return [...totals.available, ...extra].map(({ txid, vout, value, isFreedAgain }) => ({
+    txid,
+    vout,
+    value,
+    ...(isFreedAgain ? { isFreedAgain } : {}),
+  }));
 }

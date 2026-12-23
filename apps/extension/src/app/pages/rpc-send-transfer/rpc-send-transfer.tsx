@@ -31,6 +31,7 @@ import { TransactionWrapper } from '@app/components/rpc-transaction-request/tran
 import { FeeEditor } from '@app/features/fee-editor/fee-editor';
 import { useFeeEditorContext } from '@app/features/fee-editor/fee-editor.context';
 // HACK -- Cat21: what the request keeps out, named before Approve.
+import { notEnoughText } from '@app/features/plain-send-coins/not-enough-text';
 import { PlainSendCoinsNotice } from '@app/features/plain-send-coins/plain-send-coins-notice';
 import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
 // HACK -- Cat21: says that the request ended.
@@ -193,6 +194,7 @@ export function RpcSendTransfer() {
             isInsufficientBalance={isInsufficientBalance}
             */
             isInsufficientBalance={isInsufficientBalance || isNotCovered}
+            text={notEnoughText(sendCoins.held, 'Available balance insufficient')}
           />
         </Approver.Actions>
       </Approver>

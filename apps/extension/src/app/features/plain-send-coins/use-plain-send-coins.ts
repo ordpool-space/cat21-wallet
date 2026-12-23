@@ -1,5 +1,7 @@
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 
+import type { HeldAs } from '@shared/cat21/spent-outpoints';
+
 import { useKeptFailures } from '@app/common/hooks/use-kept-failures';
 import {
   type CoinSetState,
@@ -130,6 +132,8 @@ export interface PlainSendCoinsView extends PlainSendCoins {
    * these coins do not cover yet.
    */
   readAgain(): Promise<unknown>;
+  /** Whether a transaction of this wallet holds coins that would pay otherwise. */
+  held: HeldAs | null;
   /** Why the payment coin set is not known, while it is not. */
   coinsUnknown: Extract<CoinSetState, { state: 'unknown' }> | null;
 }
@@ -183,6 +187,7 @@ export function usePlainSendCoins(): PlainSendCoinsView {
     },
     refetchCoins: refetchUtxos,
     readAgain: () => Promise.all([readAgain(), scans.scanUnknownAgain()]),
+    held: utxos.held ?? null,
     coinsUnknown: coinState.state === 'unknown' ? coinState : null,
   };
 }
