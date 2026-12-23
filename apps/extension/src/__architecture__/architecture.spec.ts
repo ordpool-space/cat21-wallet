@@ -2618,10 +2618,24 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     expect(src.match(/enabled: false,/g)).toHaveLength(2);
   });
 
-  it('the Sanity learn section is disabled, and the collectibles tab has none', () => {
-    expect(code('src/app/pages/home/components/tokens-learn.tsx')).toMatch(
-      /createLearnSectionQueryConfig\('[a-z-]+'\),\s*enabled: false,/
-    );
+  /** Every file a screen is drawn from: the app and the shared components. */
+  const surfaceFiles = findFiles(
+    [join(EXTENSION_ROOT, 'src/app'), join(REPO_ROOT, 'packages/ui/src')],
+    SOURCE_EXTS
+  )
+    .filter(file => !/\.(?:spec|stories|native)\.tsx?$/u.test(file))
+    .map(file => relative(EXTENSION_ROOT, file));
+
+  function surfaceFilesWith(pattern: RegExp) {
+    return surfaceFiles.filter(file => pattern.test(code(file)));
+  }
+
+  it('no screen has a learn section or asks Sanity for one', () => {
+    expect(
+      surfaceFilesWith(
+        /createLearnSectionQueryConfig|@leather\.io\/cms|\bLearn(?:Layout|Item)\b|getLearnIcon|-learn['"]|>\s*Learn\s*</u
+      )
+    ).toEqual([]);
     expect(
       existsSync(
         join(EXTENSION_ROOT, 'src/app/features/collectibles/components/collectibles-learn.tsx')
@@ -2632,21 +2646,37 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     );
   });
 
-  it('the tokens learn section carries no Leather getting-started guide', () => {
-    const src = code('src/app/pages/home/components/tokens-learn.tsx');
-    expect(src).not.toContain('Getting Started with Leather');
-    expect(src).not.toContain('LEATHER_GUIDES_URL');
-    expect(src).toContain('if (items.length === 0) return null;');
+  // Goes with the Stacks removal. The list only shrinks.
+  const stacksScreensWithGuide = [
+    'src/app/components/fees-row/components/fees-row.layout.tsx',
+    'src/app/features/dialogs/edit-nonce-dialog/edit-nonce-dialog.tsx',
+    'src/app/features/rpc-stacks-transaction-request/rpc-transaction-request.layout.tsx',
+    'src/app/pages/rpc-stx-transfer-stx/rpc-stx-transfer-stx.tsx',
+  ];
+
+  it('no screen leads to a guide of Leather, except the listed Stacks screens', () => {
+    expect(
+      surfaceFilesWith(
+        /Getting Started with|LEATHER_(?:GUIDES|LEARN|SUPPORT)_URL|LEATHER_GITBOOK|leather\.io\/(?:guides|learn|contact|support)|leather\.gitbook\.io/u
+      ).sort()
+    ).toEqual(stacksScreensWithGuide);
   });
 
-  it('the tokens learn section drops the sBTC and Stacking guides on the switch', () => {
-    const src = code('src/app/pages/home/components/tokens-learn.tsx');
-    expect(src).toContain(
-      'const stacksLearnUrls: string[] = [LEATHER_SBTC_URL, LEATHER_STACKING_URL];'
-    );
-    expect(src).toContain(
-      '.filter(item => !stacksSwitchedOff || !stacksLearnUrls.includes(item.url))'
-    );
+  it('no screen carries an sBTC or Stacking guide', () => {
+    expect(
+      surfaceFilesWith(
+        /LEATHER_(?:SBTC|STACKING)_URL|What is sBTC|Learn more about stacking|leather\.io\/(?:sbtc|stacking)/iu
+      )
+    ).toEqual([]);
+  });
+
+  it('no screen shows a promo card or promotes an app or a channel of Leather', () => {
+    expect(
+      surfaceFilesWith(
+        /\bPromo(?:Banner|Card)|promo-(?:banner|card)|\busePromos\b|LEATHER_(?:APP|EXTENSION_CHROME_STORE)_URL|https:\/\/app\.leather\.io|leather\.io\/wallet|bridge\.stacks\.co|leatherbtc|Mobile app is here|buybitcoinworldwide|fee calculator/u
+      )
+    ).toEqual([]);
+    expect(code('src/app/pages/home/home.tsx')).not.toContain('stacksSwitchedOff');
   });
 
   it('the restore lookup decides the account count from both BTC addresses alone', () => {
@@ -2663,7 +2693,6 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     ['src/app/components/generic-error/generic-error.layout.tsx', 1],
     ['src/app/pages/receive/components/receive-tokens.tsx', 1],
     ['src/app/pages/receive/components/receive-collectibles.tsx', 1],
-    ['src/app/pages/home/home.tsx', 1],
   ])('%s gates its Stacks surfaces on the switch', (path, count) => {
     expect(code(path).match(/\{!stacksSwitchedOff &&/g)).toHaveLength(count);
   });

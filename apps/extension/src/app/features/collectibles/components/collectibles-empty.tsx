@@ -2,13 +2,10 @@ import { useLocation, useNavigate } from 'react-router';
 
 import { Stack, styled } from 'leather-styles/jsx';
 
-import { BNS_REGISTRATION_URL } from '@leather.io/constants';
 import { Pressable } from '@leather.io/ui';
 
 import { RouteUrls } from '@shared/route-urls';
 import { stacksSwitchedOff } from '@shared/stacks-switched-off';
-
-import { openInNewTab } from '@app/common/utils/open-in-new-tab';
 
 interface NftItem {
   title: string;
@@ -26,13 +23,6 @@ export function CollectiblesEmpty() {
 
   const nftItems: NftItem[] = [
     {
-      title: 'Register .btc domain',
-      caption: 'Decentralized Bitcoin identity',
-      image: '/assets/images/btc-domain.png',
-      testId: 'collectibles-empty-register-btc-domain',
-      onAction: () => openInNewTab(BNS_REGISTRATION_URL),
-    },
-    {
       title: 'Receive Stacks NFT',
       caption: 'Transfer from another account',
       image: '/assets/images/stx-nft.png',
@@ -41,13 +31,6 @@ export function CollectiblesEmpty() {
         void navigate(`${RouteUrls.Home}${RouteUrls.ReceiveStx}`, {
           state: { backgroundLocation },
         }),
-    },
-    {
-      title: 'Discover Stacks NFTs',
-      caption: 'Browse on Gamma',
-      image: '/assets/images/gamma-marketplace.png',
-      testId: 'collectibles-empty-discover-stacks-nfts',
-      onAction: () => openInNewTab('https://stacks.gamma.io/'),
     },
   ];
 
@@ -62,8 +45,8 @@ export function CollectiblesEmpty() {
         </styled.p>
       </Stack>
 
-      {/* HACK -- Cat21: Stacks off in cat21-wallet. All three cards lead to
-          Stacks (a BNS name, a Stacks NFT, Gamma), so none is shown. */}
+      {/* HACK -- Cat21: Stacks off in cat21-wallet. The card leads to a
+          Stacks address, so it is not shown. */}
       {!stacksSwitchedOff &&
         nftItems.map(item => (
           <Pressable

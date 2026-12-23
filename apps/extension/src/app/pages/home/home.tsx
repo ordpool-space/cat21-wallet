@@ -4,7 +4,6 @@ import { HomePageSelectors } from '@tests/selectors/home.selectors';
 import { Flex } from 'leather-styles/jsx';
 
 import { RouteUrls } from '@shared/route-urls';
-import { stacksSwitchedOff } from '@shared/stacks-switched-off';
 
 import { whenPageMode } from '@app/common/utils';
 import { ActivityList } from '@app/features/activity-list/activity-list';
@@ -12,7 +11,6 @@ import { ActivityListLegacy } from '@app/features/activity-list/activity-list-le
 import { Collectibles } from '@app/features/collectibles/collectibles';
 import { useFlags } from '@app/features/feature-flags';
 import { FeedbackButton } from '@app/features/feedback-button/feedback-button';
-import { PromoBanner } from '@app/features/promo-banner/promo-banner';
 import { NotFoundContent } from '@app/pages/not-found/not-found';
 import { useAccountCollectibles } from '@app/query/collectibles/account-collectibles.query';
 import { homePageModalRoutes } from '@app/routes/app-routes';
@@ -61,10 +59,7 @@ export function Home({ isBackground }: HomeProps) {
       <Flex px={['space.05', 0]} pb="space.05" gap="space.05" direction="column">
         <AccountCard />
         <AccountActions />
-        {/* HACK -- Cat21: Stacks off in cat21-wallet. The promo cards advertise
-            Leather's products (the USDCx bridge on Stacks, Stacking, sBTC, the
-            Leather mobile app), none of which is part of this wallet. */}
-        {!stacksSwitchedOff && <PromoBanner />}
+        {/* HACK -- Cat21: the wallet advertises nothing here. */}
       </Flex>
       {whenPageMode({ full: <FeedbackButton />, popup: null })}
       <HomeTabs>

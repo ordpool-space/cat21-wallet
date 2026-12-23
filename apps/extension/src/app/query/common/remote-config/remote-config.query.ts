@@ -124,8 +124,3 @@ export function useConfigSpamFilterWhitelist(): string[] {
   const config = useRemoteConfig();
   return get(config, 'spamFilterWhitelist', []);
 }
-
-export function useConfigPromoCardEnabled() {
-  const config = useRemoteConfig();
-  return get(config, 'promoCardEnabled', false);
-}

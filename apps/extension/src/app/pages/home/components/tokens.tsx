@@ -15,7 +15,6 @@ import { useCurrentAccountId } from '@app/store/accounts/account';
 
 import { AeusdcRetirementCallout } from './aeusdc-retirement-callout';
 import { FirstTokenBanner } from './first-token-banner';
-import { TokensLearn } from './tokens-learn';
 import { TokensTabHeader } from './tokens-tab-header';
 
 export function Tokens() {
@@ -38,7 +37,7 @@ export function Tokens() {
       {!showFirstTokenBanner && <TokensTabHeader />}
       <TokenList filter="enabled" onSelectAsset={handleSelectAsset} showDepositButtons />
       {releaseTrendingTokens && <TrendingTokens onSelectAsset={handleSelectAsset} />}
-      <TokensLearn />
+      {/* HACK -- Cat21: the token list carries no learn section. */}
       <Outlet />
     </Stack>
   );

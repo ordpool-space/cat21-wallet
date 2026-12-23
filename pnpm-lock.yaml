@@ -170,9 +170,6 @@ importers:
       '@leather.io/bitcoin':
         specifier: workspace:*
         version: link:../../packages/bitcoin
-      '@leather.io/cms':
-        specifier: workspace:*
-        version: link:../../packages/cms
       '@leather.io/constants':
         specifier: workspace:*
         version: link:../../packages/constants

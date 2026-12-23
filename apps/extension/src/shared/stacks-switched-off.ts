@@ -10,12 +10,11 @@
  *
  *   - At the source, marked `HACK -- Cat21: Stacks off in cat21-wallet`: no
  *     Stacks address in the account addresses or the activity list, the BNS
- *     name, learn-section and sBTC-deposit queries disabled, the restore
- *     lookup BTC-only, and the Stacks rows, buttons and links of the rendered
- *     screens (home tokens, Swap, Receive, empty collectibles, the error
- *     support link, Leather's promo cards on home, the sBTC and Stacking
- *     guides of the tokens learn section) gated on `stacksSwitchedOff`. So the
- *     screens stay deterministic and no Stacks number is shown.
+ *     name and sBTC-deposit queries disabled, the restore lookup BTC-only, and
+ *     the Stacks rows, buttons and links of the rendered screens (home tokens,
+ *     Receive, empty collectibles, the error support link) gated on
+ *     `stacksSwitchedOff`. So the screens stay deterministic and no Stacks
+ *     number is shown.
  *   - The backstop for every other path, including the upstream Stacks code
  *     that stays in the bundle: `installStacksSwitchOff` replaces `fetch` and
  *     `XMLHttpRequest.prototype.open` in one global scope, so a request to a

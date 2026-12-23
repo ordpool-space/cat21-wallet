@@ -6,11 +6,9 @@ import { Stack, styled } from 'leather-styles/jsx';
 import * as yup from 'yup';
 
 import type { BtcFeeType } from '@leather.io/models';
-import { Button, Link } from '@leather.io/ui';
+import { Button } from '@leather.io/ui';
 
 import type { TransferRecipient } from '@shared/models/form.model';
-
-import { openInNewTab } from '@app/common/utils/open-in-new-tab';
 
 import { OnChooseFeeArgs } from '../bitcoin-fees-list/bitcoin-fees-list';
 import { BitcoinCustomFeeInput } from './bitcoin-custom-fee-input';
@@ -103,13 +101,6 @@ export function BitcoinCustomFee({
             <Stack gap="space.05">
               <styled.span color="ink.text-subdued" textStyle="body.02" maxWidth="21.5rem">
                 Higher fee rates typically lead to faster confirmation times.
-                <Link
-                  ml="space.01"
-                  onClick={() => openInNewTab('https://buybitcoinworldwide.com/fee-calculator/')}
-                  textStyle="body.02"
-                >
-                  View fee calculator
-                </Link>
               </styled.span>
               <BitcoinCustomFeeInput
                 isSendingMax={isSendingMax}
