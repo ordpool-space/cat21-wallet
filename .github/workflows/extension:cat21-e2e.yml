@@ -2,9 +2,7 @@ name: extension:cat21-e2e
 
 # Real-extension Playwright proof that the CAT-21 agent-policy caps bind the
 # running extension on both signing paths (Path 2 manual + Path 3 autonomous
-# NMH). Unlike extension:integration-tests (disabled until the repo mnemonic
-# var is set), these specs seed a signed-in test account via
-# `signInWithTestAccount`, so they need NO EXTENSION_INTEGRATION_TEST_MNEMONIC.
+# NMH). The specs seed a signed-in test account via `signInWithTestAccount`.
 # They build the extension from source and load it unpacked — the real
 # keychain, the real Redux policy store, the real Cat21RpcService pipeline.
 
@@ -90,8 +88,27 @@ jobs:
       # https://playwright.dev/docs/chrome-extensions), so a virtual display
       # (xvfb) is required on the headless CI runner. PW_CHROMIUM_EXE stays
       # unset here, so the fixture uses the bundled browser + --use-gl=egl.
+      # Beside the CAT-21 specs run the wallet's own ones named here. The titles
+      # left out are in scripts/idle-specs-exceptions.txt with their reason.
       - name: run-cat21-caps-e2e
-        run: xvfb-run pnpm playwright test tests/specs/cat21 --workers=1
+        run: |
+          xvfb-run pnpm playwright test \
+            tests/specs/cat21 \
+            tests/specs/activity \
+            tests/specs/compliance-checks \
+            tests/specs/manage-transaction/rbf-btc.spec.ts \
+            tests/specs/onboarding \
+            tests/specs/rpc-get-addresses \
+            tests/specs/rpc-message-signing \
+            tests/specs/rpc-open \
+            tests/specs/rpc-send-transfer \
+            tests/specs/rpc-sign-psbt \
+            tests/specs/security \
+            tests/specs/send/send-btc \
+            tests/specs/settings \
+            tests/specs/store-migrations \
+            --grep-invert "Rpc: stx_getAddresses|generates the correct stacks address" \
+            --workers=1
         env:
           # A Chrome net log per browser context (netLogArgs in
           # tests/fixtures/fixtures.ts), read by check-net-log below.
