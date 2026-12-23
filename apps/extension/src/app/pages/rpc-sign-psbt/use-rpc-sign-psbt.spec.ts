@@ -544,12 +544,10 @@ describe(useRpcSignPsbt.name, () => {
     expect(mocks.navigate).not.toHaveBeenCalled();
   });
 
-  test('responds with the signed psbt in the error payload when broadcast fails', async () => {
+  test('responds without the signed psbt when the broadcast fails', async () => {
     const psbtHex = bytesToHex(buildPolicyTx(singleSigDescriptor, []).toPSBT());
-    const signedTx = buildPolicyTx(singleSigDescriptor, [1]);
-    const signedPsbtHex = bytesToHex(signedTx.toPSBT());
     setRpcSignPsbtParams({ broadcast: true, descriptor: singleSigDescriptor, psbtHex });
-    mocks.signDescriptorPsbt.mockResolvedValue(signedTx);
+    mocks.signDescriptorPsbt.mockResolvedValue(buildPolicyTx(singleSigDescriptor, [1]));
     mocks.broadcastTx.mockImplementation(({ onError }: MockBroadcastTxArgs) =>
       onError?.(new Error('mempool rejected'))
     );
@@ -560,11 +558,7 @@ describe(useRpcSignPsbt.name, () => {
       tabId,
       createRpcErrorResponse('signPsbt', {
         id: requestId,
-        error: {
-          code: 4002,
-          message: 'Failed to broadcast transaction',
-          data: { hex: signedPsbtHex },
-        },
+        error: { code: 4002, message: 'Failed to broadcast transaction' },
       }),
       { documentId }
     );

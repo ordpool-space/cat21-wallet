@@ -28,7 +28,7 @@ const notSentCode = 4002;
 export interface ApprovedRequest {
   signedNotSent(): Promise<void>;
   sending(rawTx: string, bitcoinUrl: string, successOf: (txid: string) => unknown): Promise<void>;
-  sendingFailed(rawTx: string, cause: unknown, data?: Record<string, string>): Promise<void>;
+  sendingFailed(rawTx: string, cause: unknown): Promise<void>;
   succeed(response: unknown): Promise<void>;
 }
 
@@ -117,8 +117,11 @@ export function requestAnswers({ method, requestId, requestKey, frame }: SiteReq
         unknown: error(RpcErrorCode.INTERNAL_ERROR, RpcErrorMessage.ClosedWhileSending, { txid }),
       });
     },
-    /** Sending failed; `data` goes along when it is certain that nothing was sent. */
-    sendingFailed(rawTx: string, cause: unknown, data?: Record<string, string>) {
+    /**
+     * Sending failed. The site gets no signature: it could send the transaction itself
+     * after it heard that the wallet did not.
+     */
+    sendingFailed(rawTx: string, cause: unknown) {
       if (cause instanceof BroadcastOutcomeUnknownError) {
         const txid = txidOf(rawTx);
         const { SendingOutcomeUnknown } = RpcErrorMessage;
@@ -126,7 +129,7 @@ export function requestAnswers({ method, requestId, requestKey, frame }: SiteReq
           isOutcomeUnknown: true,
         });
       }
-      return answer(error(notSentCode, 'Failed to broadcast transaction', data));
+      return answer(error(notSentCode, 'Failed to broadcast transaction'));
     },
     /** The site gets what it asked for. */
     succeed: response => answer(response),

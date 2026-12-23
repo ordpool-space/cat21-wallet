@@ -41,7 +41,10 @@ import { RouteUrls } from '@shared/route-urls';
 import { cleanScan } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 import { useRpcSendTransferActions } from '@app/pages/rpc-send-transfer/use-rpc-send-transfer-actions';
 import { RpcSignPsbt } from '@app/pages/rpc-sign-psbt/rpc-sign-psbt';
-import { answerClosedRequests } from '@background/messaging/answer-closed-request';
+import {
+  answerClosedRequests,
+  answerReturnedDocument,
+} from '@background/messaging/answer-closed-request';
 import { openRequestToApprove } from '@background/messaging/rpc-request-utils';
 
 /**
@@ -145,6 +148,8 @@ const differingOutput = { ...ownOutput, scriptpubkey_address: 'another' };
 const txid = sentTransaction('ab'.repeat(32), [ownOutput]);
 const recipient = btc.p2wpkh(foreignKey.publicKey).address;
 const requestId = 'request';
+/** How every PSBT begins, in hex. */
+const psbtMagic = '70736274ff';
 const documentId = 'DOC';
 const tabId = 7;
 const standardFee = { priority: 'standard', feeRate: 2 };
@@ -616,9 +621,7 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])('the window of a %s request'
     await screen.findByTestId('next-page');
     await closeWindow();
     expect(browser.answers).toEqual([
-      expect.objectContaining({
-        error: expect.objectContaining({ code: 4002, message: 'Failed to broadcast transaction' }),
-      }),
+      answered({ code: 4002, message: 'Failed to broadcast transaction' }),
     ]);
   });
 
@@ -918,6 +921,27 @@ describe('a transaction that is signed and not sent', () => {
     await closeWindow();
     expect(browser.answers).toEqual([notSent]);
     expect(mocks.post).not.toHaveBeenCalled();
+  });
+
+  it('is stored for the site without a signature, also by the next worker', async () => {
+    await openRequest('signPsbt', { isComplete: false });
+    await approve('signPsbt');
+    await screen.findByTestId('next-page');
+    await settle();
+    expect(browser.stored()).toContainEqual(
+      expect.objectContaining({ stage: 'signed', answer: { kind: 'answer', response: notSent } })
+    );
+    expect(JSON.stringify(browser.stored())).not.toContain(psbtMagic);
+    browser.stopBackground();
+    answerClosedRequests();
+    browser.leaveSite();
+    await closeWindow();
+    expect(browser.stored()).toEqual([expect.objectContaining({ response: notSent })]);
+    expect(JSON.stringify(browser.stored())).not.toContain(psbtMagic);
+    browser.returnToSite();
+    answerReturnedDocument({ documentId, tabId }, 'https://site.example');
+    await waitFor(() => expect(browser.stored()).toEqual([]));
+    expect(browser.answers).toEqual([notSent]);
   });
 });
 

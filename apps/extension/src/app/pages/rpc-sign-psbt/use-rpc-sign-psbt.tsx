@@ -147,7 +147,8 @@ export function useRpcSignPsbt() {
         void navigate(RouteUrls.RpcSignPsbtSummary, { state: psbtTxSummaryState });
       },
       async onError(e) {
-        /* HACK -- Cat21: an open outcome is told as open, and the answer is recorded. Upstream:
+        /* HACK -- Cat21: an open outcome is told as open, the answer is recorded, and it
+         * carries no signature. Upstream:
         if (!requestId) throw new Error('Invalid request id');
 
         void sendMessageToOriginatingFrame(
@@ -162,7 +163,7 @@ export function useRpcSignPsbt() {
           })
         );
         */
-        await approved.sendingFailed(tx, e, { hex: psbt });
+        await approved.sendingFailed(tx, e);
         const told = refusalForSite(e);
         void navigate(RouteUrls.RequestError, {
           replace: true,

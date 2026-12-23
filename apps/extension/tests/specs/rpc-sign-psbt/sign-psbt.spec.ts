@@ -397,6 +397,7 @@ test.describe('Sign PSBT', () => {
 
     delete result.id;
 
+    /* HACK -- Cat21: the wallet was to send, so the app gets no signature. Upstream:
     psbt.sign(addressKeychain.privateKey!);
 
     test.expect(result).toEqual(
@@ -404,6 +405,8 @@ test.describe('Sign PSBT', () => {
         hex: bytesToHex(psbt.toPSBT()),
       })
     );
+    */
+    test.expect(result).toEqual(createExpectedError(4002, 'Failed to broadcast transaction'));
   });
 
   test.describe('Taproot inputs', () => {
@@ -836,7 +839,9 @@ test.describe('Sign PSBT', () => {
       test.expect(bytesToHex(partialSig![0][0])).toEqual(bytesToHex(addressKeychain.publicKey!));
     });
 
-    test('that a failed descriptor broadcast returns the signed psbt in the error', async ({
+    // HACK -- Cat21: the wallet was to send, so the app gets no signature. Upstream:
+    // test('that a failed descriptor broadcast returns the signed psbt in the error', async ({
+    test('that a failed descriptor broadcast returns an error without the signed psbt', async ({
       page,
       context,
     }) => {
@@ -863,10 +868,13 @@ test.describe('Sign PSBT', () => {
       test.expect(result.error.code).toEqual(4002);
       test.expect(result.error.message).toEqual('Failed to broadcast transaction');
 
+      /* HACK -- Cat21: the wallet was to send, so the app gets no signature. Upstream:
       const signedTx = btc.Transaction.fromPSBT(hexToBytes(result.error.data.hex));
       const partialSig = signedTx.getInput(0).partialSig;
       test.expect(partialSig).toBeDefined();
       test.expect(bytesToHex(partialSig![0][0])).toEqual(bytesToHex(addressKeychain.publicKey!));
+      */
+      test.expect(result).toEqual(createExpectedError(4002, 'Failed to broadcast transaction'));
     });
 
     test('that a descriptor without the current account is rejected', async ({ page, context }) => {
