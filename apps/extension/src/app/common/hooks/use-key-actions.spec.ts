@@ -3,6 +3,8 @@ import { renderHook } from '@testing-library/react';
 import { requestWindow } from '@tests/unit/request-window';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { keepRequest } from '@shared/messaging/answer-on-window-close';
+
 import { keepUndelivered } from '@background/messaging/undelivered-answers';
 
 import { useKeyActions } from './use-key-actions';
@@ -59,6 +61,15 @@ test('a removed wallet leaves no answer', async () => {
   await keyActions().signOut();
   expect(browser.stored()).toEqual([]);
   expect(steps).toContain('storage cleared');
+});
+
+test('a page that is there hears its answer as the wallet is removed', async () => {
+  const response = { error: { code: 4001 } };
+  await keepRequest('open', { frame, response, ifUnreadable: null, windowId: browser.windowId });
+  await keyActions().signOut();
+  expect(browser.answers).toEqual(expect.arrayContaining([sent, response]));
+  expect(browser.answers).toHaveLength(3);
+  expect(browser.stored()).toEqual([]);
 });
 
 test.each([

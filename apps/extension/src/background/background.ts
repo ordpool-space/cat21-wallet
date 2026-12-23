@@ -66,6 +66,7 @@ import {
   originatingFrameOf,
   triggerRequestPopupWindowOpen,
 } from './messaging/rpc-request-utils';
+import { askLockWith } from './messaging/undelivered-answers';
 import { initAddressMonitor } from './monitors/address-monitor';
 
 // HACK -- Cat21 (MV3 listener-ordering rule): every chrome.runtime
@@ -177,6 +178,8 @@ initBackgroundServices(() => cat21ProbeStateCache.read().networkConfiguration);
 const spendLedger = createSpendLedger({ local: chrome.storage.local, now: () => new Date() });
 // HACK -- Cat21: key access on this worker's storage areas.
 const keyAccess = keyAccessOn({ session: chrome.storage.session, local: chrome.storage.local });
+// HACK -- Cat21: a locked wallet stores no answer for a site.
+askLockWith(() => keyAccess.isUnlocked());
 // HACK -- Cat21: orderbook session tokens of the agent's bids, kept in this
 // worker's memory (a token is a bearer capability for the orderbook, no key).
 const orderbookSessions = new Map<string, string>();

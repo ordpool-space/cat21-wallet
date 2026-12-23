@@ -311,6 +311,12 @@ export function requestsOfDocument(
   });
 }
 
+/** Every key a request or a note is stored under, also one that cannot be read. */
+export async function keysOfRequests() {
+  const stored = await chrome.storage.session.get(null);
+  return [...new Set([...keysIn(stored, requestPrefix), ...keysIn(stored, notePrefix)])];
+}
+
 /** Every kept request, with its window when that is known. */
 export async function keptRequests() {
   const keys = await storedKeys(requestPrefix);

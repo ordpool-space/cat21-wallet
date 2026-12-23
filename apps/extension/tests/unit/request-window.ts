@@ -1,3 +1,5 @@
+import { askLockWith } from '@background/messaging/undelivered-answers';
+
 /** One holder of a name after the other, as the lock manager of the browser gives it. */
 function lockManager() {
   const last = new Map<string, Promise<unknown>>();
@@ -17,6 +19,9 @@ function noReceiver() {
   return new Error('Receiving end does not exist.');
 }
 
+/** The key the session has while the wallet is unlocked. */
+const sessionKey = 'the key of an unlocked wallet';
+
 /**
  * The browser around one request window, for specs that run its page and the
  * background together: session storage both see, the messages the site gets,
@@ -27,12 +32,14 @@ export function requestWindow(windowId = 11) {
     Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
   }
   endLocks();
-  const session = new Map<string, unknown>();
+  const session = new Map<string, unknown>([['encryptionKey', sessionKey]]);
+  askLockWith(() => Promise.resolve(session.has('encryptionKey')));
   const closeListeners: ((windowId: number) => void)[] = [];
   /** The open messages to the page that was left. */
   const openMessages: PromiseWithResolvers<void>[] = [];
   let isSiteLeft = false;
   let isTabOpen = true;
+  let isNamingTabs = true;
   const answers: unknown[] = [];
   let isOpen = true;
   let shownIn = windowId;
@@ -53,8 +60,14 @@ export function requestWindow(windowId = 11) {
     windowId,
     /** What the site was told, in order. */
     answers,
-    /** What the browser session holds, as stored. */
-    stored: () => [...session.values()],
+    /** What the browser session holds, as stored, without the key of the unlocked wallet. */
+    stored: () => [...session.values()].filter(value => value !== sessionKey),
+    /** The session has the key no longer; what waits for a site is still there. */
+    lock: () => session.delete('encryptionKey'),
+    /** The browser fails to say which tabs there are, from here on. */
+    failTabs() {
+      isNamingTabs = false;
+    },
     close() {
       isOpen = false;
       closeListeners.forEach(listener => listener(windowId));
@@ -134,8 +147,10 @@ export function requestWindow(windowId = 11) {
         },
       },
       tabs: {
-        get: (id: number) =>
-          isTabOpen ? Promise.resolve({ id }) : Promise.reject(new Error('No tab with that id')),
+        query: () =>
+          isNamingTabs
+            ? Promise.resolve([{ id: 3 }, ...(isTabOpen ? [{ id: 7 }] : [])])
+            : Promise.reject(new Error('Tabs cannot be queried right now')),
         sendMessage(_tabId: number, message: unknown, options?: { documentId: string }) {
           if (messagesToLose > 0) {
             messagesToLose--;

@@ -167,7 +167,8 @@ reloaded before it has the answer gets none: look the coins up before asking for
 another transaction. A page the person left gets it once they go back, when the
 browser kept the page; when it loads the page anew, there is no answer. The
 answer waits for at most 10 minutes. Locking the wallet meanwhile drops it unless
-it has a txid, and removing the wallet drops it always, so a request without an
+it says that a transaction was or may have been sent, and removing the wallet
+drops it always and ends every open request, so a request without an
 answer says nothing about the transaction: look it up. An answer can arrive
 twice; the provider takes the first.
 

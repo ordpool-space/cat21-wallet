@@ -33,6 +33,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+test('the wallet counts as locked until the background said how to ask', async () => {
+  vi.resetModules();
+  const { isUnlocked } = await import('./undelivered-answers');
+  expect(await isUnlocked()).toBe(false);
+});
+
 async function keep(name: string, response: object) {
   await keepUndelivered(name, { ...frame, origin, response: { ...response, id: name } });
   vi.advanceTimersByTime(1);

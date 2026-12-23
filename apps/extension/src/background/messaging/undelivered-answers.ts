@@ -1,7 +1,16 @@
 import { z } from 'zod';
 
+import { delay } from '@leather.io/utils';
+
 import { logger } from '@shared/logger';
-import { forgetRequest } from '@shared/messaging/answer-on-window-close';
+import {
+  type AnswerOnClose,
+  forgetRequest,
+  keptRequests,
+  keysOfRequests,
+  readAnswerOnClose,
+  withRequest,
+} from '@shared/messaging/answer-on-window-close';
 import {
   type OriginatingFrame,
   sendMessageToOriginatingFrame,
@@ -29,6 +38,15 @@ export const undeliveredLimit = 100;
  */
 export const undeliveredMs = 10 * 60 * 1_000;
 
+/**
+ * How long the removal of the wallet waits for the pages that are there to take
+ * their answers: "about the limit for the user's flow of thought to stay
+ * uninterrupted", https://www.nngroup.com/articles/response-times-3-important-limits/
+ * A page that was left takes none before the person is back, whatever the time.
+ * @knipignore -- pinned by answer-closed-request.spec.ts
+ */
+export const removalWaitMs = 1_000;
+
 const undeliveredSchema = z.object({
   documentId: z.string(),
   tabId: z.number(),
@@ -47,14 +65,14 @@ const mayBeSentSchema = z.union([
   z.object({ error: z.object({ message: z.literal(RpcErrorMessage.SendingOutcomeUnknown) }) }),
 ]);
 /** Whether the site learns from the answer that a transaction was or may have been sent. */
-function saysMayBeSent({ response }: Undelivered) {
+export function saysMayBeSent(response: unknown) {
   return mayBeSentSchema.safeParse(response).success;
 }
 
 const errorSchema = z.object({ error: z.object({}) });
 /** Whether the answer is an error after which nothing was sent. */
 function isRefusal(answer: Undelivered) {
-  return errorSchema.safeParse(answer.response).success && !saysMayBeSent(answer);
+  return errorSchema.safeParse(answer.response).success && !saysMayBeSent(answer.response);
 }
 
 function undeliveredIn(stored: Record<string, unknown>): Stored[] {
@@ -83,13 +101,17 @@ async function remove(answers: Stored[]) {
   await chrome.storage.session.remove(answers.map(({ name }) => name));
 }
 
+/**
+ * A tab is closed when the browser lists its tabs and this one is not among
+ * them. An error of the browser says nothing about the tab, so the answer
+ * stays; its time ends it.
+ */
 async function isTabOpen(tabId: number) {
   try {
-    await chrome.tabs.get(tabId);
+    return (await chrome.tabs.query({})).some(({ id }) => id === tabId);
+  } catch (error) {
+    logger.error('The browser did not say which tabs are open', error);
     return true;
-  } catch {
-    // The browser names no closed tab.
-    return false;
   }
 }
 
@@ -156,23 +178,109 @@ export async function keepUndelivered(key: string, answer: Omit<Undelivered, 'ke
   endInTime(`${prefix}${key}`);
 }
 
-/** Never rejects, so that locking and removing the wallet go on. */
-async function drop(isDropped: (answer: Undelivered) => boolean) {
+/** For a wallet that ends: never rejects, so that locking and removing it go on. */
+async function tryToDrop(drop: () => Promise<void>) {
   try {
-    await remove((await readUndelivered()).filter(isDropped));
+    await drop();
   } catch (error) {
     logger.error('The kept answers were not dropped', error);
   }
 }
 
-/** For a wallet that was locked: only what tells a site that its transaction may be sent stays. */
-export function dropUndeliveredOnLock() {
-  return drop(answer => !saysMayBeSent(answer));
+function staysOnLock(answer: AnswerOnClose) {
+  return answer.kind === 'look-up' || (answer.kind === 'answer' && saysMayBeSent(answer.response));
 }
 
-/** For a wallet that was removed. */
-export function dropUndelivered() {
-  return drop(() => true);
+/**
+ * A request whose window is closed and that is there still, because its answer
+ * could not be stored or is about to be. The change waits for the one that stores
+ * it, so `dropUndeliveredOnLock` finds that answer afterwards.
+ */
+async function dropClosedRequestOnLock(key: string) {
+  await withRequest(key, async () => {
+    const request = (await keptRequests()).find(kept => kept.key === key);
+    if (request?.windowId === undefined) return;
+    const { windowId } = request;
+    if ((await chrome.windows.getAll()).some(({ id }) => id === windowId)) return;
+    const kept = await readAnswerOnClose(key);
+    if (!kept || staysOnLock(kept.answer)) return;
+    if (kept.answer.kind === 'answer' && !(await isAnswerStored(key)))
+      void sendAnswer(kept.frame, kept.answer.response);
+    await forgetRequest(key);
+  });
+}
+
+/**
+ * For a wallet that was locked: only what tells a site that its transaction may
+ * be sent stays. A request whose window is open goes on once the wallet is
+ * unlocked; when the window closes before, nothing is stored (`isUnlocked`).
+ */
+export async function dropUndeliveredOnLock() {
+  await tryToDrop(async () => {
+    await Promise.all((await keysOfRequests()).map(dropClosedRequestOnLock));
+  });
+  await tryToDrop(async () => {
+    const kept = await readUndelivered();
+    await remove(kept.filter(({ response }) => !saysMayBeSent(response)));
+  });
+}
+
+/** What a site hears of a request nobody goes on with. */
+function lastAnswer(answer: AnswerOnClose) {
+  if (answer.kind === 'answered') return null;
+  return { response: answer.kind === 'look-up' ? answer.unknown : answer.response };
+}
+
+/**
+ * For a wallet that was removed: every request ends, also one whose window is
+ * open, and nothing of any stays. A page that is there hears its answer before
+ * that answer is deleted, as long as `removalWaitMs` at most for all of them.
+ */
+export async function dropUndelivered() {
+  const isOverdue = delay(removalWaitMs);
+  function giveInTime(frame: OriginatingFrame, response: unknown) {
+    return Promise.race([sendAnswer(frame, response), isOverdue]);
+  }
+  async function endRequest(key: string) {
+    await withRequest(key, async () => {
+      const kept = await readAnswerOnClose(key);
+      const last = kept && !(await isAnswerStored(key)) ? lastAnswer(kept.answer) : null;
+      if (kept && last) await giveInTime(kept.frame, last.response);
+      await forgetRequest(key);
+    });
+  }
+  await tryToDrop(async () => {
+    await Promise.all((await keysOfRequests()).map(endRequest));
+  });
+  await tryToDrop(async () => {
+    const stored = await chrome.storage.session.get(null);
+    await Promise.all(
+      undeliveredIn(stored).map(({ documentId, tabId, response }) =>
+        giveInTime({ documentId, tabId }, response)
+      )
+    );
+    // By name, so that one nobody can read goes too.
+    const names = Object.keys(stored).filter(name => name.startsWith(prefix));
+    await chrome.storage.session.remove(names);
+  });
+}
+
+/** Until `background.ts` says how to ask, the wallet counts as locked. */
+let askIsUnlocked: (() => Promise<boolean>) | null = null;
+
+/** Key access is the one that knows, and `background.ts` the one that builds it. */
+export function askLockWith(ask: () => Promise<boolean>) {
+  askIsUnlocked = ask;
+}
+
+/** Whether the wallet is unlocked. One nobody can ask about is locked. */
+export async function isUnlocked() {
+  try {
+    return askIsUnlocked !== null && (await askIsUnlocked());
+  } catch (error) {
+    logger.error('The session could not be read, so the wallet counts as locked', error);
+    return false;
+  }
 }
 
 /** Sends every kept answer, each one to the document that asked. */

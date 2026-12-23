@@ -15,6 +15,12 @@ import {
 } from '@shared/messaging/answer-on-window-close';
 
 import { answerClosedRequests, answerReturnedDocument } from './answer-closed-request';
+import {
+  askLockWith,
+  dropUndelivered,
+  dropUndeliveredOnLock,
+  removalWaitMs,
+} from './undelivered-answers';
 
 const key = 'one';
 const frame = { documentId: 'DOC', tabId: 7 };
@@ -169,7 +175,8 @@ describe('a closed request whose site is gone', () => {
       },
     ],
   ])('is removed when the message to it %s', async (_, sendMessage) => {
-    vi.stubGlobal('chrome', { ...browser.chrome, tabs: { sendMessage } });
+    const tabs = { sendMessage, query: () => Promise.resolve([{ id: 3 }]) };
+    vi.stubGlobal('chrome', { ...browser.chrome, tabs });
     await keepRequest(key, { ...rejection, windowId: browser.windowId });
     browser.close();
     answerClosedRequests();
@@ -391,6 +398,20 @@ describe('an answer for a page the person left', () => {
     expect(browser.stored()).toEqual([]);
   });
 
+  test('stays while the browser does not say which tabs are open', async () => {
+    expect(await takeAnswer(key, sent)).toBe(true);
+    browser.close();
+    await settle();
+    browser.failTabs();
+    browser.goOnInTab();
+    await settle();
+    expect(browser.stored()).toHaveLength(1);
+    browser.returnToSite();
+    answerReturnedDocument(frame, origin);
+    await settle();
+    expect(browser.answers).toEqual([sent]);
+  });
+
   test('goes once the page is gone', async () => {
     browser.close();
     await settle();
@@ -413,6 +434,238 @@ describe('an answer for a page the person left', () => {
     await settle();
     expect(browser.answers).toEqual(['rejected']);
     expect(browser.stored()).toEqual([]);
+  });
+});
+
+describe('a window that closes after the wallet was locked', () => {
+  const origin = 'https://site.example';
+  const signed = { error: { code: 4002, message: 'not sent', data: { hex: '70736274ff' } } };
+  const sent = { result: { txid: 'ab'.repeat(32) } };
+  beforeEach(async () => {
+    answerClosedRequests();
+    await keepRequest(key, { ...rejection, origin, windowId: browser.windowId });
+  });
+
+  test.each([
+    ['', () => browser.lock()],
+    [', which nobody can read', () => askLockWith(() => Promise.reject(new Error('no storage')))],
+  ])('stores no signature for a page that was left%s', async (_, lock) => {
+    expect(await takeAnswer(key, signed)).toBe(true);
+    lock();
+    await dropUndeliveredOnLock();
+    browser.leaveSite();
+    browser.close();
+    await settle();
+    expect(browser.stored()).toEqual([]);
+    browser.goOnInTab();
+    browser.returnToSite();
+    answerReturnedDocument(frame, origin);
+    await settle();
+    expect(browser.answers).toEqual([]);
+  });
+
+  test('gives the signature once to a page that is there', async () => {
+    expect(await takeAnswer(key, signed)).toBe(true);
+    browser.lock();
+    await dropUndeliveredOnLock();
+    expect(browser.answers).toEqual([]);
+    browser.close();
+    await settle();
+    expect(browser.answers).toEqual([signed]);
+    expect(browser.stored()).toEqual([]);
+  });
+
+  test('stores the txid for a page that was left', async () => {
+    expect(await takeAnswer(key, sent)).toBe(true);
+    browser.lock();
+    await dropUndeliveredOnLock();
+    browser.leaveSite();
+    browser.close();
+    await settle();
+    expect(browser.stored()).toEqual([
+      { ...frame, origin, response: sent, keptAt: expect.any(Number) },
+    ]);
+  });
+
+  test('is told nothing any more after the wallet was removed', async () => {
+    expect(await takeAnswer(key, sent)).toBe(true);
+    browser.lock();
+    await dropUndelivered();
+    expect(browser.answers).toEqual([sent]);
+    expect(browser.stored()).toEqual([]);
+    browser.leaveSite();
+    browser.close();
+    await settle();
+    expect(browser.stored()).toEqual([]);
+    expect(browser.answers).toEqual([sent]);
+  });
+});
+
+describe('a request whose window is closed and whose answer could not be stored', () => {
+  const origin = 'https://site.example';
+  const signed = { error: { code: 4002, message: 'not sent', data: { hex: '70736274ff' } } };
+  const sent = { result: { txid: 'ab'.repeat(32) } };
+  async function closeUnstored(response: unknown) {
+    answerClosedRequests();
+    await keepRequest(key, { ...rejection, origin, windowId: browser.windowId });
+    expect(await takeAnswer(key, response)).toBe(true);
+    browser.leaveSite();
+    browser.failWrites(1);
+    browser.close();
+    await settle();
+    expect(browser.stored()).toHaveLength(2);
+    browser.lock();
+  }
+
+  test('goes with the lock of the wallet', async () => {
+    await closeUnstored(signed);
+    await dropUndeliveredOnLock();
+    expect(browser.stored()).toEqual([]);
+  });
+
+  test('stays when the wallet is locked if a transaction was sent', async () => {
+    await closeUnstored(sent);
+    await dropUndeliveredOnLock();
+    expect(browser.stored()).toHaveLength(2);
+    browser.returnToSite();
+    answerReturnedDocument(frame, origin);
+    await settle();
+    expect(browser.answers).toEqual([sent]);
+    expect(browser.stored()).toEqual([]);
+  });
+});
+
+test('an answer that is stored as the wallet is locked goes too', async () => {
+  answerClosedRequests();
+  await keepRequest(key, { ...rejection, windowId: browser.windowId });
+  browser.leaveSite();
+  const written = Promise.withResolvers<void>();
+  const { session } = browser.chrome.storage;
+  const set = session.set.bind(session);
+  const isWriting = vi.spyOn(session, 'set').mockImplementation(async items => {
+    await written.promise;
+    await set(items);
+  });
+  browser.close();
+  await vi.waitFor(() => expect(isWriting).toHaveBeenCalledTimes(1));
+  browser.lock();
+  const dropped = dropUndeliveredOnLock();
+  await settle();
+  written.resolve();
+  await dropped;
+  expect(browser.stored()).toEqual([]);
+});
+
+describe('a window that closed before the background heard of it, as the wallet is locked', () => {
+  beforeEach(async () => {
+    await keepRequest(key, { ...rejection, windowId: browser.windowId });
+    browser.close();
+    browser.lock();
+  });
+
+  test('gives its answer to a page that is there', async () => {
+    await dropUndeliveredOnLock();
+    expect(browser.answers).toEqual(['rejected']);
+    expect(browser.stored()).toEqual([]);
+  });
+
+  test('gives none when another one was stored and sent for it', async () => {
+    await browser.chrome.storage.session.set({
+      [`undelivered-answer-${key}`]: { ...frame, response: 'sent', keptAt: Date.now() },
+    });
+    await dropUndeliveredOnLock();
+    expect(browser.answers).toEqual([]);
+    expect(browser.stored()).toEqual([]);
+  });
+});
+
+test('a request that waits for the network stays when the wallet is locked', async () => {
+  await keepRequest(key, { ...rejection, windowId: browser.windowId });
+  const lookUp = { kind: 'look-up', bitcoinUrl: 'https://api.example/api', txid: 'ab' } as const;
+  await keepAnswerOnClose(key, 'sending', { ...lookUp, found: 'found', unknown: 'not known' });
+  browser.close();
+  browser.lock();
+  await dropUndeliveredOnLock();
+  expect(browser.stored()).toHaveLength(2);
+  expect(browser.answers).toEqual([]);
+});
+
+describe('a wallet that is removed', () => {
+  const lookUp = { kind: 'look-up', bitcoinUrl: 'https://api.example/api', txid: 'ab' } as const;
+  beforeEach(async () => {
+    browser.lock();
+    await keepRequest(key, { ...rejection, windowId: browser.windowId });
+  });
+
+  test.each<[string, () => Promise<unknown>, unknown[]]>([
+    ['the rejection of an open request', () => Promise.resolve(), ['rejected']],
+    [
+      'that the outcome is not known while a transaction is being sent',
+      () => keepAnswerOnClose(key, 'sending', { ...lookUp, found: 'found', unknown: 'not known' }),
+      ['not known'],
+    ],
+    [
+      'nothing more when the site has its answer',
+      async () => {
+        await takeAnswer(key, 'told');
+        await answerDelivered(key);
+      },
+      [],
+    ],
+    [
+      'the stored answer, and not the one of its request',
+      () =>
+        browser.chrome.storage.session.set({
+          [`undelivered-answer-${key}`]: { ...frame, response: 'stored', keptAt: Date.now() },
+        }),
+      ['stored'],
+    ],
+  ])('gives a page that is there %s', async (_, prepare, heard) => {
+    await prepare();
+    await dropUndelivered();
+    expect(browser.answers).toEqual(heard);
+    expect(browser.stored()).toEqual([]);
+    expect(await readRequestEnd(key)).toBe('gone');
+  });
+
+  test('gives the answer before it is deleted', async () => {
+    const { tabs } = browser.chrome;
+    let storedMeanwhile = -1;
+    vi.spyOn(tabs, 'sendMessage').mockImplementation(async () => {
+      await settle();
+      storedMeanwhile = browser.stored().length;
+    });
+    await dropUndelivered();
+    expect(storedMeanwhile).toBe(1);
+    expect(browser.stored()).toEqual([]);
+  });
+
+  test('waits for a page that was left as long as set, and no longer', async () => {
+    expect(removalWaitMs).toBe(1_000);
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    await keepRequest('two', { ...rejection, windowId: browser.windowId });
+    await browser.chrome.storage.session.set({
+      'undelivered-answer-three': { ...frame, response: 'stored', keptAt: Date.now() },
+    });
+    browser.leaveSite();
+    const isDropped = vi.fn();
+    void dropUndelivered().then(isDropped);
+    await vi.advanceTimersByTimeAsync(removalWaitMs - 1);
+    expect(isDropped).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(isDropped).toHaveBeenCalledTimes(1);
+    expect(browser.stored()).toEqual([]);
+  });
+
+  test('leaves nothing that cannot be read, and the rest of the session stays', async () => {
+    await browser.chrome.storage.session.set({
+      'open-request-unreadable': 1,
+      'request-note-alone': 2,
+      'undelivered-answer-unreadable': 3,
+      other: 'stays',
+    });
+    await dropUndelivered();
+    expect(browser.stored()).toEqual(['stays']);
   });
 });
 

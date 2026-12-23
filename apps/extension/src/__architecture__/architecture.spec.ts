@@ -3544,6 +3544,11 @@ describe('a site request reaches the signer only through the signing gate', () =
     expect(src.indexOf('installCat21NmhAgent(')).toBeGreaterThan(start);
   });
 
+  it('what is stored for a site depends on the lock as key access reads it', () => {
+    const src = liveCode(read(join(EXTENSION_ROOT, 'src/background/background.ts')));
+    expect(src).toMatch(/^askLockWith\(\(\) => keyAccess\.isUnlocked\(\)\);$/mu);
+  });
+
   it('a page keeps the window of its request before it shows a route', () => {
     const src = liveCode(read(join(APP, 'index.tsx')));
     const kept = src.search(/^keepWindowOfPage\(\);$/mu);

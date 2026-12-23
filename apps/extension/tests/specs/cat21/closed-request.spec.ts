@@ -260,6 +260,24 @@ test.describe('the closed window of a signPsbt request', () => {
     expect(await site.evaluate(() => Reflect.get(window, 'heard'))).toEqual([]);
   });
 
+  test('gives the rejection as the wallet is removed, with the window still open', async ({
+    context,
+    extensionId,
+    homePage,
+    page,
+  }) => {
+    await serveCoin(context, amount);
+    const { popup, answer } = await requestBroadcast(context, script);
+    await expect(confirmButton(popup)).toBeEnabled({ timeout: 15_000 });
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await homePage.signOut();
+    expect(await answer).toMatchObject({ error: { code: 4001 } });
+    await expect
+      .poll(() => page.evaluate(async () => Object.keys(await chrome.storage.session.get(null))))
+      .not.toContainEqual(expect.stringMatching(/^(?:open-request|request-note)-/u));
+    await closeOnceAnswered(popup);
+  });
+
   test.describe('of a page the person left', () => {
     test.use({ keepsLeftPages: true });
 
@@ -373,6 +391,34 @@ test.describe('the closed window of a signPsbt request', () => {
       await page.getByTestId(SettingsSelectors.UnlockWalletBtn).click();
       await homePage.signOut();
       await expect.poll(() => undelivered(page)).toEqual([]);
+    });
+
+    test('stores no signature when the window closes after the wallet was locked', async ({
+      context,
+      extensionId,
+      homePage,
+      page,
+    }) => {
+      await serveCoin(context, amount);
+      await context.route(
+        url => url.pathname.endsWith('/tx'),
+        route => route.fulfill({ status: 400, body: 'min relay fee not met' })
+      );
+      const { site, popup, answer } = await requestBroadcast(context, script);
+      const left = answer.catch(() => 'left');
+      await expect(confirmButton(popup)).toBeEnabled({ timeout: 15_000 });
+      await leave(context, site);
+      expect(await left).toBe('left');
+      await confirmButton(popup).click();
+      await expect.poll(() => storedAnswers(popup)).toEqual(['answered: answer']);
+      await page.goto(`chrome-extension://${extensionId}/index.html`);
+      await homePage.lock();
+      await page.getByTestId(SettingsSelectors.EnterPasswordInput).waitFor();
+      await closeOnceAnswered(popup);
+      await expect
+        .poll(() => page.evaluate(async () => Object.keys(await chrome.storage.session.get(null))))
+        .not.toContainEqual(expect.stringMatching(/^(?:open-request|request-note)-/u));
+      expect(await undelivered(page)).toEqual([]);
     });
 
     test('gives the refusal once the person is back, with the window still open', async ({

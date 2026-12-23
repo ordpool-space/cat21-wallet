@@ -388,7 +388,9 @@ content script connects again only for the browser's own `pageshow` event.
 
 A kept answer goes:
 
-- once the document has it, or once its tab is closed;
+- once the document has it, or once its tab is closed: the browser lists its tabs
+  and this one is not among them (`isTabOpen`). An error of the browser proves
+  nothing, and the answer stays;
 - after 10 minutes (`undeliveredMs`), also for a page that was loaded again, the time Chrome keeps a page that was left
   (3 minutes with `Cache-Control: no-store`,
   <https://developer.chrome.com/docs/web-platform/bfcache-ccns>). It is sent once
@@ -400,12 +402,24 @@ A kept answer goes:
   been sent (`result.txid`, `error.data.txid`, or that the outcome is not known).
   That one stays, because a site that hears nothing may ask for the same payment
   again. A refusal and a signature that was not broadcast go;
-- when the wallet is removed, every one of them, so that nothing of the wallet
-  stays behind;
+- when the wallet is removed, every one of them, with every request and its note,
+  so that nothing of the wallet stays behind (`dropUndelivered`). A page that is
+  there hears its answer before that answer is deleted: for a request whose
+  window is still open the one that closing the window would give, and that the
+  outcome is not known while a transaction is being sent. The removal waits one
+  second for that at most (`removalWaitMs`), because a page that was left takes
+  no message;
 - with the browser session.
 
-A request whose window is still open is no kept answer: it ends with its window,
-also after the wallet was locked or removed. At most 100 answers wait. Above that the
+A request whose window is still open is no kept answer. The lock of the wallet
+leaves it, so the person can unlock the wallet and go on, and it ends with its
+window. While the session holds no key of the wallet, or cannot be read, the
+answer of a window that closes is sent once and not stored, unless it says that a
+transaction was or may have been sent (`tell`). A request whose window is closed
+and whose answer could not be stored goes with the lock by the same rule
+(`dropUndeliveredOnLock`). The removal of the wallet ends every request at once:
+its page takes no approval and no step any more, and a window that closes later
+stores nothing. At most 100 answers wait. Above that the
 oldest error after which nothing was sent goes first, and any other answer only
 when no such error is left. An answer that goes this way is sent as it goes, so a
 page that is there hears it.

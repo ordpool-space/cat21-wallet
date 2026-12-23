@@ -21,7 +21,9 @@ import {
   giveUndeliveredOf,
   giveUndeliveredTo,
   isAnswerStored,
+  isUnlocked,
   keepUndelivered,
+  saysMayBeSent,
   sendAnswer,
 } from './undelivered-answers';
 
@@ -71,9 +73,15 @@ function logUngiven(error: unknown) {
  * cannot be stored, the request goes once its answer was delivered. Nobody waits
  * for that, because a page that was left may take the message never, and the
  * caller holds the lock of the request. Such a page is answered as it connects
- * again (`answerReturnedDocument`).
+ * again (`answerReturnedDocument`). While the wallet is locked, an answer is sent
+ * once and not stored, unless it says that a transaction was or may have been sent.
  */
 async function tell(key: string, { frame, origin }: KeptAnswer, response: unknown) {
+  if (!saysMayBeSent(response) && !(await isUnlocked())) {
+    void sendAnswer(frame, response);
+    await forgetRequest(key);
+    return;
+  }
   try {
     await keepUndelivered(key, { ...frame, origin, response });
   } catch (error) {

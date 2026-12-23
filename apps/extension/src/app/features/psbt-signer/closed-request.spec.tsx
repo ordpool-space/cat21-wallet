@@ -689,6 +689,7 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])(
       answerClosedRequests();
       await settle();
       expect(browser.answers).toEqual([]);
+      expect(browser.stored()).toEqual([]);
     });
 
     it.each(endings)('%s takes no approval when its page is loaded again', async (_, told, end) => {
