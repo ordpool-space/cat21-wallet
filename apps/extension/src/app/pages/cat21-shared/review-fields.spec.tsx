@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import { field, renderCatForm, type, wentOnTo } from '@tests/unit/cat-form-page';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { Cat21BuyPage } from '../cat21-buy/cat21-buy-page';
 import { Cat21CreateAskPage } from '../cat21-create-ask/cat21-create-ask-page';
 import { Cat21TransferPage } from '../cat21-transfer/cat21-transfer-page';
 
@@ -43,6 +44,10 @@ vi.mock('@leather.io/services', () => ({
         });
       }),
   }),
+}));
+vi.mock('@app/common/cat21-orderbook/cat21-orderbook-client', () => ({
+  fetchCat21AskForCat: ({ catNumber }: { catNumber: number }) =>
+    Promise.resolve({ ok: true, value: { askSats: catNumber * 1_000, payTo: OTHER } }),
 }));
 
 beforeEach(() => {
@@ -156,5 +161,51 @@ describe.each(forms)('$name: a review shows what the fields hold', form => {
     await answer(0);
     expect(field('Cat number').value).toBe('');
     expect(wentOnTo()).toBeNull();
+  });
+});
+
+describe('buy: the cat below is the cat in the field', () => {
+  const target = 'Cat number or ask link';
+
+  function find(input: string) {
+    type(target, input);
+    fireEvent.click(button('cat21-buy-lookup'));
+  }
+  function shownCat() {
+    return screen.queryByTestId('cat21-buy-target-ready')?.textContent ?? null;
+  }
+
+  it('an answer for another cat is dropped, whichever comes last', async () => {
+    renderCatForm(<Cat21BuyPage />);
+    find('42');
+    find('7');
+    await answer(1);
+    await waitFor(() => expect(shownCat()).toContain('#7'));
+    await answer(0);
+    expect(shownCat()).toContain('#7');
+    fireEvent.click(button('cat21-buy-form-submit'));
+    await waitFor(() =>
+      expect(wentOnTo()?.state?.intent).toMatchObject({ catNumber: 7, catId: catIds.get('7') })
+    );
+  });
+
+  it.each(['', '421'])('the field changed to %j has no cat and no bid', async input => {
+    renderCatForm(<Cat21BuyPage />);
+    find('42');
+    await answer(0);
+    await waitFor(() => expect(shownCat()).toContain('#42'));
+    type(target, input);
+    expect(shownCat()).toBeNull();
+    expect(screen.queryByTestId('cat21-buy-form')).toBeNull();
+    expect(button('cat21-buy-lookup').disabled).toBe(input === '');
+  });
+
+  it('a field emptied during the lookup stays without a cat', async () => {
+    renderCatForm(<Cat21BuyPage />);
+    find('42');
+    type(target, '');
+    await answer(0);
+    expect(shownCat()).toBeNull();
+    expect(button('cat21-buy-lookup').disabled).toBe(true);
   });
 });

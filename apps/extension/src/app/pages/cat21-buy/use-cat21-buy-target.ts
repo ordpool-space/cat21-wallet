@@ -14,8 +14,11 @@
  * HARD RULE). If neither carries it, the target resolves `ready` with
  * `sellerPaymentAddress: null` and the page asks the buyer to paste a
  * full ask link.
+ *
+ * One lookup counts: the last one asked for. An answer to an earlier one, or
+ * one that arrives after `reset`, is dropped.
  */
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import { getCat21OrdApiClient } from '@leather.io/services';
 
@@ -52,9 +55,18 @@ interface UseCat21BuyTargetResult {
 export function useCat21BuyTarget(): UseCat21BuyTargetResult {
   const [view, setView] = useState<Cat21BuyTargetView>({ step: 'idle' });
 
-  const reset = useCallback(() => setView({ step: 'idle' }), []);
+  const lastLookup = useRef(0);
+
+  const reset = useCallback(() => {
+    lastLookup.current += 1;
+    setView({ step: 'idle' });
+  }, []);
 
   const resolve = useCallback((target: ParsedBuyTarget) => {
+    const lookup = ++lastLookup.current;
+    function answer(view: Cat21BuyTargetView) {
+      if (lookup === lastLookup.current) setView(view);
+    }
     if (target.catNumber == null) {
       setView({ step: 'idle' });
       return;
@@ -70,7 +82,7 @@ export function useCat21BuyTarget(): UseCat21BuyTargetResult {
         resolvedNumber = cat.number;
       } catch {
         // cat21-ord 404s (or fails to parse) on an unknown cat number.
-        setView({ step: 'not-found' });
+        answer({ step: 'not-found' });
         return;
       }
 
@@ -85,7 +97,7 @@ export function useCat21BuyTarget(): UseCat21BuyTargetResult {
         askPayTo = ask.value.payTo;
       }
 
-      setView({
+      answer({
         step: 'ready',
         catId,
         catNumber: resolvedNumber,

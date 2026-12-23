@@ -14,6 +14,7 @@ import { Content } from '@app/components/layout';
 
 import { Cat21FormField } from '../cat21-shared/cat21-form-field';
 import { shownFieldErrors } from '../cat21-shared/field-errors';
+import { useFormOwner } from '../cat21-shared/use-form-owner';
 import {
   type Cat21BuyFormValues,
   DEFAULT_BUY_FORM_VALUES,
@@ -35,6 +36,10 @@ import { useCat21BuyTarget } from './use-cat21-buy-target';
  * field (e.g. a "Buy" button on a cat detail elsewhere).
  */
 export function Cat21BuyPage() {
+  return <BuyForm key={useFormOwner()} />;
+}
+
+function BuyForm() {
   const navigate = useNavigate();
   const location = useLocation();
   const state = (location.state as { prefilledTarget?: string } | null) ?? {};
@@ -43,9 +48,18 @@ export function Cat21BuyPage() {
   const [globalError, setGlobalError] = useState<string | null>(null);
   const target = useCat21BuyTarget();
 
+  const typedTarget = parseBuyTargetInput(targetInput);
+
+  // The cat below belongs to what the field holds: other text has none yet.
+  function changeTarget(input: string) {
+    setTargetInput(input);
+    setGlobalError(null);
+    target.reset();
+  }
+
   function lookUp() {
     setGlobalError(null);
-    target.resolve(parseBuyTargetInput(targetInput));
+    target.resolve(typedTarget);
   }
 
   const ready = target.view.step === 'ready' ? target.view : null;
@@ -72,13 +86,14 @@ export function Cat21BuyPage() {
             label="Cat number or ask link"
             name="buyTarget"
             value={targetInput}
-            onChange={e => setTargetInput(e.target.value)}
+            onChange={e => changeTarget(e.target.value)}
             error={undefined}
           />
           <Button
             variant="outline"
             fullWidth
             type="button"
+            disabled={typedTarget.catNumber === null}
             onClick={lookUp}
             data-testid="cat21-buy-lookup"
           >
