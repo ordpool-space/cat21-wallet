@@ -69,7 +69,12 @@ const refusalMessages = {
 type BumpRefusal = keyof typeof refusalMessages | 'spenders-blocked';
 
 export type BumpCheck =
-  | { status: 'allowed'; inputs: BumpInput[] }
+  | {
+      status: 'allowed';
+      inputs: BumpInput[];
+      /** The summed fee of the descendants the replacement evicts, as read last. */
+      descendantFeeSats: number;
+    }
   | { status: 'refused'; reason: BumpRefusal; message: string };
 
 type BumpTx = Pick<BitcoinTx, 'locktime' | 'vin' | 'vout'>;
@@ -216,5 +221,5 @@ export async function checkBump({
       message: replacementDescendantsMessage(spenders),
     };
   }
-  return { status: 'allowed', inputs };
+  return { status: 'allowed', inputs, descendantFeeSats: spenders.feeSats };
 }

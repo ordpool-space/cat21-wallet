@@ -7,6 +7,9 @@ import { esploraDescendantPort } from './esplora-descendant-port';
 
 type ReplacementDescendantsState = ReplacementDescendants | { status: 'loading' };
 
+/** The head of the query key of `useReplacementDescendants`. */
+export const replacementDescendantsKey = 'cat21-replacement-descendants';
+
 /**
  * The unconfirmed descendants of the transaction the dialog replaces, read
  * fresh each time the dialog opens: what spends a pending transaction changes
@@ -20,7 +23,7 @@ export function useReplacementDescendants(
   const network = useLeatherNetwork();
   const bitcoinUrl = network.chain.bitcoin.bitcoinUrl;
   const query = useQuery({
-    queryKey: ['cat21-replacement-descendants', bitcoinUrl, txid, outputCount],
+    queryKey: [replacementDescendantsKey, bitcoinUrl, txid, outputCount],
     queryFn: () => readUnconfirmedDescendants(txid, outputCount, esploraDescendantPort(bitcoinUrl)),
     gcTime: 0,
     refetchOnWindowFocus: false,

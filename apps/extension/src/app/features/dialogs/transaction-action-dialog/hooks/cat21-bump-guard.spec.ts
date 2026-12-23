@@ -99,6 +99,7 @@ describe('checkBump: a fee bump needs clean inputs of its own and its change las
   it('allows clean inputs, each with the script, value and key of its own coin', async () => {
     await expect(check(pending())).resolves.toEqual({
       status: 'allowed',
+      descendantFeeSats: 0,
       inputs: [first, second].map(({ txid, vout, value }) => ({
         txid,
         vout,

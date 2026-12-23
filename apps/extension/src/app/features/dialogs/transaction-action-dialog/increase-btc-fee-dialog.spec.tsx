@@ -2,7 +2,8 @@
 import { MemoryRouter } from 'react-router';
 
 import * as RadixTooltip from '@radix-ui/react-tooltip';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { ActivitySelectors } from '@tests/selectors/activity.selectors';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -16,7 +17,7 @@ import { IncreaseBtcFeeSheet } from './increase-btc-fee-dialog';
    balance, never 0, and offers no replacement while its coins are unread
    (they name the keys that sign the replacement). The balance and coin
    queries are mocked at their boundary with the fields `toFetchState` reads;
-   the transaction, the fee hook, the fee input and the actions are mocked as
+   the transaction, the fee hook and the actions are mocked as
    the dialog's collaborators. */
 
 const balanceQuery = vi.hoisted(() => {
@@ -60,22 +61,26 @@ const descendantsState: { current: unknown } = {
 };
 /** Whether the fee may be raised; allowed unless a test sets it. */
 const bumpCheckState: { current: unknown } = { current: { status: 'allowed', inputs: [] } };
+const hasFeeChangedState = { current: false };
+const submitted = vi.fn();
 vi.mock('./hooks/use-btc-increase-fee', () => ({
   useBtcIncreaseFee: () => ({
     isBroadcasting: false,
-    onSubmit: () => Promise.resolve(),
+    onSubmit: (...args: unknown[]) => submitted(...args),
     validationSchema: undefined,
     recipients: [],
     minimumFeeRate: 2,
     descendants: descendantsState.current,
     bumpCheck: bumpCheckState.current,
+    quoteFee: (rate: string) =>
+      /^[0-9]+$/u.test(rate)
+        ? { feeSats: Number(rate) * 600, error: null }
+        : { feeSats: null, error: 'the reason' },
+    hasFeeChanged: hasFeeChangedState.current,
   }),
 }));
 vi.mock('@app/components/bitcoin-transaction-item/bitcoin-transaction-item', () => ({
   BitcoinTransactionItem: () => null,
-}));
-vi.mock('@app/components/bitcoin-custom-fee/bitcoin-custom-fee-input', () => ({
-  BitcoinCustomFeeInput: () => <div data-testid="fee-input" />,
 }));
 // "Try again" reads the balances and coins again; the query client is the boundary.
 const retryBtcReads = vi.hoisted(() => vi.fn());
@@ -83,8 +88,8 @@ vi.mock('@app/query/common/account-balance/use-retry-btc-reads', () => ({
   useRetryBtcReads: () => ({ isRetrying: false, retry: retryBtcReads }),
 }));
 vi.mock('./components/transaction-actions', () => ({
-  TransactionActions: ({ isDisabled }: { isDisabled: boolean }) => (
-    <button data-testid="bump-submit" disabled={isDisabled} />
+  TransactionActions: ({ isDisabled, onSubmit }: { isDisabled: boolean; onSubmit(): void }) => (
+    <button data-testid="bump-submit" disabled={isDisabled} onClick={onSubmit} />
   ),
 }));
 
@@ -112,6 +117,8 @@ afterEach(() => {
   cleanup();
   descendantsState.current = { status: 'known', descendants: [], feeSats: 0 };
   bumpCheckState.current = { status: 'allowed', inputs: [] };
+  hasFeeChangedState.current = false;
+  submitted.mockReset();
 });
 
 function renderSheet() {
@@ -140,7 +147,7 @@ describe('IncreaseBtcFeeSheet', () => {
     coinQuery.signing = knownCoins;
     renderSheet();
     expect(screen.getByText('Balance: 0.00012345 BTC')).toBeTruthy();
-    expect(screen.getByTestId('fee-input')).toBeTruthy();
+    expect(screen.getByTestId(ActivitySelectors.TransactionActionFeeInput)).toBeTruthy();
     expect(screen.getByTestId('bump-submit').hasAttribute('disabled')).toBe(false);
   });
 
@@ -150,7 +157,7 @@ describe('IncreaseBtcFeeSheet', () => {
     coinQuery.signing = failedRead;
     renderSheet();
     expect(screen.getByTestId(SendCryptoAssetSelectors.BtcBalanceUnknown)).toBeTruthy();
-    expect(screen.queryByTestId('fee-input')).toBeNull();
+    expect(screen.queryByTestId(ActivitySelectors.TransactionActionFeeInput)).toBeNull();
     expect(screen.getByTestId('bump-submit').hasAttribute('disabled')).toBe(true);
   });
 
@@ -164,7 +171,7 @@ describe('IncreaseBtcFeeSheet', () => {
     expect(screen.getByTestId(SendCryptoAssetSelectors.BtcBalanceUnknown).textContent).toContain(
       'Coins unknown'
     );
-    expect(screen.queryByTestId('fee-input')).toBeNull();
+    expect(screen.queryByTestId(ActivitySelectors.TransactionActionFeeInput)).toBeNull();
     expect(screen.getByTestId('bump-submit').hasAttribute('disabled')).toBe(true);
   });
 
@@ -179,7 +186,7 @@ describe('IncreaseBtcFeeSheet', () => {
     expect(screen.getByTestId('increase-fee-descendants-blocked').textContent).toBe(
       'Checking for transactions that spend this one…'
     );
-    expect(screen.queryByTestId('fee-input')).toBeNull();
+    expect(screen.queryByTestId(ActivitySelectors.TransactionActionFeeInput)).toBeNull();
     expect(screen.getByTestId('bump-submit').hasAttribute('disabled')).toBe(true);
   });
 
@@ -192,7 +199,7 @@ describe('IncreaseBtcFeeSheet', () => {
     expect(screen.getByTestId('increase-fee-descendants-blocked').textContent).toBe(
       'The transactions that spend this one could not be checked, so its fee cannot be raised safely now. Close this and try again in a moment.'
     );
-    expect(screen.queryByTestId('fee-input')).toBeNull();
+    expect(screen.queryByTestId(ActivitySelectors.TransactionActionFeeInput)).toBeNull();
     expect(screen.getByTestId('bump-submit').hasAttribute('disabled')).toBe(true);
   });
 
@@ -208,7 +215,7 @@ describe('IncreaseBtcFeeSheet', () => {
     expect(screen.getByTestId('increase-fee-descendants-blocked').textContent).toBe(
       `A transaction that spends this one (${reveal.slice(0, 8)}…${reveal.slice(-8)}) is, or may be, a pending inscription reveal. Raising this fee would replace it and invalidate the signed reveal, which can leave the funds locked in the inscription's commit output. Wait until it confirms.`
     );
-    expect(screen.queryByTestId('fee-input')).toBeNull();
+    expect(screen.queryByTestId(ActivitySelectors.TransactionActionFeeInput)).toBeNull();
     expect(screen.getByTestId('bump-submit').hasAttribute('disabled')).toBe(true);
   });
 
@@ -225,7 +232,7 @@ describe('IncreaseBtcFeeSheet', () => {
     expect(screen.getByTestId('increase-fee-descendants-dropped').textContent).toContain(
       'also replaces the transaction that spends this one (bbbbbbbb…bbbbbbbb)'
     );
-    expect(screen.getByTestId('fee-input')).toBeTruthy();
+    expect(screen.getByTestId(ActivitySelectors.TransactionActionFeeInput)).toBeTruthy();
   });
 
   it('adds no notice when nothing spends the transaction', () => {
@@ -276,7 +283,7 @@ describe('IncreaseBtcFeeSheet: the inputs decide whether a fee may be raised', (
     bumpCheckState.current = state;
     renderSheet();
     expect(screen.getByTestId('increase-fee-inputs-blocked').textContent).toBe(text);
-    expect(screen.queryByTestId('fee-input')).toBeNull();
+    expect(screen.queryByTestId(ActivitySelectors.TransactionActionFeeInput)).toBeNull();
     expect(screen.queryByRole('button', { name: /try again/iu })).toBeNull();
     expect(screen.getByTestId('bump-submit').hasAttribute('disabled')).toBe(true);
   });
@@ -312,6 +319,57 @@ describe('IncreaseBtcFeeSheet: the inputs decide whether a fee may be raised', (
     renderSheet();
     expect(screen.getAllByTestId(shown)).toHaveLength(1);
     expect(screen.queryByTestId(hidden)).toBeNull();
-    expect(screen.queryByTestId('fee-input')).toBeNull();
+    expect(screen.queryByTestId(ActivitySelectors.TransactionActionFeeInput)).toBeNull();
+  });
+});
+
+describe('IncreaseBtcFeeSheet: the fee of the replacement', () => {
+  function renderKnown() {
+    balanceQuery.current = knownBalance;
+    coinQuery.current = knownCoins;
+    coinQuery.signing = knownCoins;
+    renderSheet();
+  }
+  function rateField() {
+    return screen.getByTestId<HTMLInputElement>(ActivitySelectors.TransactionActionFeeInput);
+  }
+
+  it('shows the fee for the rate in the field beside the one paid now', () => {
+    renderKnown();
+    const line = screen.getByTestId('increase-fee-new-fee');
+    expect(line.textContent).toBe('New fee: 1\u00a0200\u00a0sats (before: 200\u00a0sats)');
+    fireEvent.change(rateField(), { target: { value: '3' } });
+    expect(line.textContent).toBe('New fee: 1\u00a0800\u00a0sats (before: 200\u00a0sats)');
+  });
+
+  it('shows no fee for a rate that is not taken, only the reason', () => {
+    renderKnown();
+    fireEvent.change(rateField(), { target: { value: '3x' } });
+    expect(screen.queryByTestId('increase-fee-new-fee')).toBeNull();
+    expect(screen.getByTestId('increase-fee-error').textContent).toBe('the reason');
+  });
+
+  it('the field is off from Submit until the answer, and Submit hands over what it holds', async () => {
+    const answer = Promise.withResolvers<void>();
+    submitted.mockReturnValue(answer.promise);
+    renderKnown();
+    fireEvent.change(rateField(), { target: { value: '4' } });
+    fireEvent.click(screen.getByTestId('bump-submit'));
+    await waitFor(() => expect(submitted).toHaveBeenCalledTimes(1));
+    const [values, readFeeRate] = submitted.mock.calls[0];
+    expect([values, readFeeRate()]).toEqual([{ feeRate: '4' }, '4']);
+    expect(rateField().disabled).toBe(true);
+    answer.resolve();
+    await waitFor(() => expect(rateField().disabled).toBe(false));
+  });
+
+  it('says that the fee changed during the check, beside the fee there is now', () => {
+    hasFeeChangedState.current = true;
+    renderKnown();
+    expect(screen.getByTestId('increase-fee-changed').textContent).toBe(
+      'The fee changed while your coins were checked. Check it and try again.'
+    );
+    expect(screen.getByTestId('increase-fee-new-fee')).toBeTruthy();
+    expect(screen.getByTestId('bump-submit').hasAttribute('disabled')).toBe(false);
   });
 });

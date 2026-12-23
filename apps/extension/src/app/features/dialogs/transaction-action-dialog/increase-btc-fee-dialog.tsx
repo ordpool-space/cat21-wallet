@@ -1,7 +1,7 @@
-import { Suspense } from 'react';
+import { Suspense, useRef } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 
-import { Formik } from 'formik';
+import { Formik, type FormikProps } from 'formik';
 import { Flex, Stack } from 'leather-styles/jsx';
 
 import type { BitcoinTx } from '@leather.io/models';
@@ -18,7 +18,9 @@ import {
   UncheckedCoinsLine,
   uncheckedAmountText,
 } from '@app/components/balance/unchecked-coins-line';
+/* HACK -- Cat21: the field shows the replacement's own fee (`ReplacementFeeInput`). Upstream:
 import { BitcoinCustomFeeInput } from '@app/components/bitcoin-custom-fee/bitcoin-custom-fee-input';
+*/
 import { BitcoinTransactionItem } from '@app/components/bitcoin-transaction-item/bitcoin-transaction-item';
 /* HACK -- Cat21: the three-state balance, shown as unknown when unread. Upstream:
 import { useCurrentBtcBalanceWithFallback } from '@app/query/bitcoin/balance/btc-balance.hooks';
@@ -31,6 +33,8 @@ import {
   useCurrentUtxos,
 } from '@app/query/bitcoin/utxos/utxos.hooks';
 
+// HACK -- Cat21: the fee-rate field over the fee the replacement pays.
+import { ReplacementFeeInput } from './components/replacement-fee-input';
 import { TransactionActions } from './components/transaction-actions';
 // HACK -- Cat21: why no replacement is offered while descendants are unread.
 import {
@@ -67,8 +71,8 @@ export function IncreaseBtcFeeSheet() {
   */
   const balance = useCurrentBtcBalance();
   /* HACK -- Cat21: the replacement names each input's signing key from the
-     native segwit coins; the fee preview and the taproot check before the
-     broadcast read the whole account's. With either unread it offers no
+     native segwit coins; the taproot check before the broadcast reads the
+     whole account's. With either unread it offers no
      replacement. */
   const { coinState: signingCoins } = useCurrentNativeSegwitUtxos();
   const { coinState: accountCoins } = useCurrentUtxos();
@@ -81,11 +85,14 @@ export function IncreaseBtcFeeSheet() {
     isBroadcasting,
     onSubmit,
     validationSchema,
-    recipients,
     minimumFeeRate,
     descendants,
     bumpCheck,
+    quoteFee,
+    hasFeeChanged,
   } = useBtcIncreaseFee(btcTx);
+  /* HACK -- Cat21: what the field holds once the check before signing is done. */
+  const form = useRef<FormikProps<{ feeRate: string }>>(null);
   /* HACK -- Cat21: the fee input only once the coins are read, the inputs are
      proven clean and the descendants are known. */
   const offersBump =
@@ -130,7 +137,11 @@ export function IncreaseBtcFeeSheet() {
            starts at the minimum that includes their fees. */
         key={`${descendants.status}-${initialFeeRate}`}
         initialValues={{ feeRate: initialFeeRate }}
+        /* HACK -- Cat21: Upstream:
         onSubmit={onSubmit}
+        */
+        innerRef={form}
+        onSubmit={values => onSubmit(values, () => form.current?.values.feeRate)}
         validateOnChange={false}
         validateOnBlur={false}
         validateOnMount={false}
@@ -204,11 +215,19 @@ export function IncreaseBtcFeeSheet() {
                       )}
                       {offersBump && (
                         <Stack gap="space.01">
+                          {/* HACK -- Cat21: Upstream:
                           <BitcoinCustomFeeInput
                             isSendingMax={false}
                             recipients={recipients}
                             hasInsufficientBalanceError={false}
                             customFeeInitialValue={initialFeeRate}
+                          />
+                          */}
+                          <ReplacementFeeInput
+                            originalFeeSats={btcTx.fee}
+                            quoteFee={quoteFee}
+                            hasFeeChanged={hasFeeChanged}
+                            isDisabled={isBroadcasting || isSubmitting}
                           />
                         </Stack>
                       )}

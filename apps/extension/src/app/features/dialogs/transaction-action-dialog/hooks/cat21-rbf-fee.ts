@@ -6,6 +6,8 @@ import {
   minReplacementFeeSats,
 } from 'ordpool-sdk/core';
 
+import { parseDecimalInput } from '@app/common/decimal-input';
+
 /**
  * The fee rules of an RBF replacement (the increase-fee dialog), decided
  * purely so they are unit-tested. The arithmetic is the SDK's: `feeSatsAtRate`
@@ -65,6 +67,10 @@ interface ReplacementFeeRateCheck {
   change: ReplacementChange | null;
 }
 
+/** No rate can replace the transaction: its change cannot pay even the lowest replacement fee. */
+const CHANGE_TOO_SMALL =
+  'Insufficient funds. The change of this transaction does not cover a higher fee.';
+
 /**
  * Why a fee rate cannot replace the transaction, as the sentence the form
  * shows, or null when it can. Every comparison is in sats of the fee the
@@ -98,6 +104,11 @@ export function replacementFeeRateError(check: ReplacementFeeRateCheck): string 
   if (highestFeeSats != null && minimumFeeSats > highestFeeSats) {
     return `This transaction cannot be replaced within the fee limit: replacing it needs at least ${minimumFeeSats} sats, and the limit is ${highestFeeSats} sats (${check.maxFeeMultiplier} times the highest recommended fee rate).`;
   }
+  // The change pays the increase over the original's own fee; the descendants'
+  // fees come from their own inputs.
+  const mostTheChangePays =
+    check.originalFeeSats + check.change.valueSats - check.change.dustFloorSats;
+  if (minimumFeeSats > mostTheChangePays) return CHANGE_TOO_SMALL;
   // Core's rules: 3 and 4 count the original's fee plus its descendants'; the
   // rate rule compares against the original's own fee and vsize only.
   const rules = checkReplacementFee({ ...replacement, replacementFeeSats: feeSats });
@@ -105,13 +116,38 @@ export function replacementFeeRateError(check: ReplacementFeeRateCheck): string 
     return `This fee is too low to replace the transaction. It needs at least ${rules.minimumFeeSats} sats.`;
   }
   if (highestFeeSats != null && feeSats > highestFeeSats) return 'Fee is too high';
-  // The change pays the increase over the original's own fee; the descendants'
-  // fees come from their own inputs.
-  const changeLeft = check.change.valueSats - (feeSats - check.originalFeeSats);
-  if (changeLeft < check.change.dustFloorSats) {
+  // A change below its dust floor is no output a node relays, and the wallet
+  // does not leave it out of the replacement either: the rate is refused.
+  if (feeSats > mostTheChangePays) {
     return 'Fee is too high: the change in this transaction cannot pay it.';
   }
   return null;
+}
+
+/** Why the text of the fee-rate field is no number, or null when it is one. */
+function feeRateTextError(typed: string): string | null {
+  if (typed.trim() === '') return 'Fee is required';
+  if (parseDecimalInput(typed) !== null) return null;
+  return 'Enter the fee rate with a point, for example 2.5.';
+}
+
+/** The fee the replacement pays at a typed rate, or why it cannot be replaced at it. */
+export type ReplacementQuote = { feeSats: number; error: null } | { feeSats: null; error: string };
+
+/**
+ * The one answer the dialog shows and the signature uses: the fee in sats for
+ * the text of the fee-rate field, or the reason there is none.
+ */
+export function quoteReplacementFee(
+  feeRateText: string,
+  check: Omit<ReplacementFeeRateCheck, 'feeRate'>
+): ReplacementQuote {
+  const textError = feeRateTextError(feeRateText);
+  if (textError !== null) return { feeSats: null, error: textError };
+  const feeRate = Number(feeRateText);
+  const error = replacementFeeRateError({ ...check, feeRate });
+  if (error !== null) return { feeSats: null, error };
+  return { feeSats: replacementFeeSats(check.replacementVsize, feeRate), error: null };
 }
 
 /**

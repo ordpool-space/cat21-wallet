@@ -2,7 +2,7 @@
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { BitcoinTx } from '@leather.io/models';
@@ -43,6 +43,7 @@ const collaborators = vi.hoisted(() => ({
   broadcast: vi.fn(),
   readDescendants: vi.fn(),
   toastError: vi.fn(),
+  invalidateQueries: vi.fn(),
   bitcoinMode: { current: 'mainnet' },
 }));
 
@@ -108,11 +109,14 @@ vi.mock('@app/query/bitcoin/fees/bitcoin-fee-rates.hooks', () => ({
 vi.mock('@app/features/toasts/use-toast', () => ({
   useToast: () => ({ error: collaborators.toastError }),
 }));
-vi.mock('@app/common/persistence', () => ({ queryClient: {} }));
+vi.mock('@app/common/persistence', () => ({
+  queryClient: { invalidateQueries: collaborators.invalidateQueries },
+}));
 vi.mock('@app/components/bitcoin-custom-fee/hooks/use-bitcoin-custom-fee', () => ({
   MAX_FEE_RATE_MULTIPLIER: 50,
 }));
 vi.mock('./use-replacement-descendants', () => ({
+  replacementDescendantsKey: 'cat21-replacement-descendants',
   useReplacementDescendants: () => ({ status: 'known', feeSats: 0 }),
 }));
 
@@ -180,7 +184,7 @@ afterEach(() => {
 describe('useBtcIncreaseFee', () => {
   it('the replacement spends exactly the original inputs and adds no coin', async () => {
     const { result } = renderBump(original);
-    await result.current.onSubmit({ feeRate: '10' });
+    await result.current.onSubmit({ feeRate: '10' }, () => '10');
     expect(collaborators.toastError).not.toHaveBeenCalled();
     expect(collaborators.broadcast).toHaveBeenCalledTimes(1);
     const [{ tx: raw }] = collaborators.broadcast.mock.calls[0];
@@ -205,7 +209,7 @@ describe('useBtcIncreaseFee', () => {
     const { result } = renderBump(original);
     await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
     collaborators.classify.mockResolvedValue(hasAssets(assetDetails.cat));
-    await result.current.onSubmit({ feeRate: '10' });
+    await result.current.onSubmit({ feeRate: '10' }, () => '10');
     expect(collaborators.toastError).toHaveBeenCalledWith(
       'The fee of this transaction cannot be raised, because it could move or lose a cat, an inscription, a rune or a rare sat.'
     );
@@ -221,7 +225,7 @@ describe('useBtcIncreaseFee', () => {
       reason: 'own-spend',
       detail: 'd'.repeat(64),
     });
-    await result.current.onSubmit({ feeRate: '10' });
+    await result.current.onSubmit({ feeRate: '10' }, () => '10');
     expect(collaborators.toastError).toHaveBeenCalledWith(
       'The fee of this transaction cannot be raised, because your later transaction dddddddd…dddddddd spends from it.'
     );
@@ -241,7 +245,7 @@ describe('useBtcIncreaseFee', () => {
     await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
     const scan = Promise.withResolvers<typeof cleanScan>();
     collaborators.classify.mockReturnValue(scan.promise);
-    const submitted = result.current.onSubmit({ feeRate: '10' });
+    const submitted = result.current.onSubmit({ feeRate: '10' }, () => '10');
     await waitFor(() => expect(collaborators.classify).toHaveBeenCalledTimes(2));
     unmount();
     scan.resolve(cleanScan);
@@ -262,7 +266,9 @@ describe('useBtcIncreaseFee', () => {
       const scan = Promise.withResolvers<typeof cleanScan>();
       collaborators.classify.mockReturnValue(scan.promise);
       const submitted =
-        during === 'the check on Submit' ? result.current.onSubmit({ feeRate: '10' }) : null;
+        during === 'the check on Submit'
+          ? result.current.onSubmit({ feeRate: '10' }, () => '10')
+          : null;
       await waitFor(() => expect(collaborators.classify).toHaveBeenCalledTimes(1));
       const signal: unknown = collaborators.classify.mock.calls[0][2]?.signal;
       if (!(signal instanceof AbortSignal)) throw new Error('the check names no signal');
@@ -305,7 +311,7 @@ describe('useBtcIncreaseFee', () => {
     const { result } = renderBump(original);
     await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
     collaborators.readFreshUtxos.mockRejectedValue(new Error('funding-read-failed: HTTP 503'));
-    await result.current.onSubmit({ feeRate: '10' });
+    await result.current.onSubmit({ feeRate: '10' }, () => '10');
     expect(collaborators.toastError).toHaveBeenCalledWith(
       'The fee cannot be raised right now, because the coins of this transaction could not be checked. Try again in a moment.'
     );
@@ -318,7 +324,85 @@ describe('useBtcIncreaseFee', () => {
     await waitFor(() =>
       expect(result.current.bumpCheck).toMatchObject({ reason: 'not-checkable-here' })
     );
-    await result.current.onSubmit({ feeRate: '10' });
+    await result.current.onSubmit({ feeRate: '10' }, () => '10');
+    expect(collaborators.sign).not.toHaveBeenCalled();
+  });
+
+  /** The fee of the one broadcast transaction: what its inputs leave over. */
+  function paidSats(inputs: { value: number }[]): number {
+    expect(collaborators.broadcast).toHaveBeenCalledTimes(1);
+    const [{ tx: raw }] = collaborators.broadcast.mock.calls[0];
+    const tx = btc.Transaction.fromRaw(hex.decode(raw));
+    let out = 0;
+    for (let i = 0; i < tx.outputsLength; i++) out += Number(tx.getOutput(i).amount);
+    return inputs.reduce((sum, input) => sum + input.value, 0) - out;
+  }
+
+  const secondInput = { txid: 'd'.repeat(64), vout: 3, value: 7_000 };
+  const twoInputs = {
+    ...original,
+    weight: 834,
+    fee: 8_000,
+    vin: [ORIGINAL_INPUT, secondInput].map(({ txid, vout, value }) => ({
+      txid,
+      vout,
+      prevout: { ...original.vin[0].prevout, value },
+    })),
+  } as unknown as BitcoinTx;
+
+  it.each([
+    ['a whole rate', original, [ORIGINAL_INPUT], '10', 1_420],
+    ['a fractional rate', original, [ORIGINAL_INPUT], '10.013', 1_422],
+    ['a fractional rate over two inputs', twoInputs, [ORIGINAL_INPUT, secondInput], '50.7', 10_647],
+  ])('the fee shown is the fee paid: %s', async (_name, tx, inputs, feeRate, sats) => {
+    const { result } = renderBump(tx);
+    collaborators.readFreshUtxos.mockResolvedValue({
+      ...coinSet,
+      outbound: inputs.map(coin => ({ ...coin, address: OWN_ADDRESS, path: '', keyOrigin: '' })),
+    });
+    expect(result.current.quoteFee(feeRate)).toEqual({ feeSats: sats, error: null });
+    await result.current.onSubmit({ feeRate }, () => feeRate);
+    expect(collaborators.toastError).not.toHaveBeenCalled();
+    expect(paidSats(inputs)).toBe(sats);
+  });
+
+  it('another rate in the field after the check signs nothing and says the fee changed', async () => {
+    const { result } = renderBump(original);
+    await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
+    await act(() => result.current.onSubmit({ feeRate: '10' }, () => '11'));
+    expect(result.current.hasFeeChanged).toBe(true);
+    expect(collaborators.sign).not.toHaveBeenCalled();
+    expect(collaborators.broadcast).not.toHaveBeenCalled();
+
+    await act(() => result.current.onSubmit({ feeRate: '11' }, () => '11'));
+    expect(result.current.hasFeeChanged).toBe(false);
+    expect(paidSats([ORIGINAL_INPUT])).toBe(1_562);
+  });
+
+  it('a rate that no longer pays for what the replacement evicts signs nothing and is read again', async () => {
+    const { result } = renderBump(original);
+    await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
+    collaborators.readDescendants.mockResolvedValue({
+      status: 'known',
+      descendants: [{ txid: 'e'.repeat(64), feeSats: 900 }],
+      feeSats: 900,
+    });
+    await act(() => result.current.onSubmit({ feeRate: '10' }, () => '10'));
+    expect(result.current.hasFeeChanged).toBe(true);
+    expect(collaborators.sign).not.toHaveBeenCalled();
+    expect(collaborators.invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ['cat21-replacement-descendants'],
+    });
+  });
+
+  it.each([
+    ['a change that would fall below its dust floor', '351'],
+    ['no number', '0x10'],
+    ['an empty field', ''],
+  ])('%s has no fee to show and signs nothing', async (_name, feeRate) => {
+    const { result } = renderBump(original);
+    expect(result.current.quoteFee(feeRate)).toMatchObject({ feeSats: null });
+    await result.current.onSubmit({ feeRate }, () => feeRate);
     expect(collaborators.sign).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import * as btc from '@scure/btc-signer';
@@ -50,9 +50,9 @@ import { replacementDescendantsMessage } from './cat21-rbf-descendants';
  * SDK (fractional rates, fees rounded up in sats, the incremental relay fee),
  * extracted so it is unit-tested on its own. */
 import {
+  type ReplacementQuote,
   minimumReplacementFeeRate,
-  replacementFeeRateError,
-  replacementFeeSats,
+  quoteReplacementFee,
   replacementVsize,
 } from './cat21-rbf-fee';
 /* HACK -- Cat21: the RBF locktime + sequence invariants (WAL HARD RULE #1),
@@ -63,7 +63,10 @@ import {
   replacementInputSequence,
 } from './cat21-rbf-replacement';
 import { useBumpCheck } from './use-bump-check';
-import { useReplacementDescendants } from './use-replacement-descendants';
+import {
+  replacementDescendantsKey,
+  useReplacementDescendants,
+} from './use-replacement-descendants';
 
 export function useBtcIncreaseFee(btcTx: BitcoinTx) {
   const toast = useToast();
@@ -143,11 +146,35 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
     replacementVsize: feeVsize,
   });
 
+  /* HACK -- Cat21: the fee in sats the replacement pays at the typed rate, or
+   * why it cannot be replaced at it. The dialog shows this answer and the
+   * signature pays it (`onSubmit`). */
+  function quoteFee(feeRate: string, evictedFeeSats: number = descendantFeeSats): ReplacementQuote {
+    if (descendants.status !== 'known') {
+      return { feeSats: null, error: replacementDescendantsMessage(descendants) };
+    }
+    return quoteReplacementFee(feeRate, {
+      originalFeeSats: btcTx.fee,
+      descendantFeeSats: evictedFeeSats,
+      originalVsize,
+      replacementVsize: feeVsize,
+      highestRecommendedRate: feeRates ? feeRates.high.rate : null,
+      maxFeeMultiplier: MAX_FEE_RATE_MULTIPLIER,
+      change: replacementChange,
+    });
+  }
+  /* HACK -- Cat21: `quoteFee` of the last render, for the comparison after the check. */
+  const latestQuoteFee = useRef(quoteFee);
+  useEffect(() => {
+    latestQuoteFee.current = quoteFee;
+  });
+  const [hasFeeChanged, setHasFeeChanged] = useState(false);
+
   /* HACK -- Cat21: the inputs are the checked ones (`checkBump`), each with its
-   * own script and key. Upstream:
+   * own script and key, and the fee is the one the dialog shows. Upstream:
   function generateUnsignedTx(payload: { feeRate: string; tx: BitcoinTx }) {
   */
-  function generateUnsignedTx(payload: { feeRate: string; tx: BitcoinTx; inputs: BumpInput[] }) {
+  function generateUnsignedTx(payload: { feeSats: number; tx: BitcoinTx; inputs: BumpInput[] }) {
     /* HACK -- Cat21: preserve nLockTime through RBF per CLAUDE.md HARD RULE #1.
      * If the original tx is a CAT-21 mint (or any locktime-bearing tx) the
      * replacement MUST carry the same locktime value, otherwise the protocol
@@ -208,10 +235,10 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
       });
     });
 
-    /* HACK -- Cat21: rounded up for the replacement's real size. Upstream:
+    /* HACK -- Cat21: Upstream:
     const newFee = Math.ceil(sizeInfo.txVBytes * Number(payload.feeRate));
     */
-    const newFee = replacementFeeSats(feeVsize, Number(payload.feeRate));
+    const newFee = payload.feeSats;
     const feeDiff = newFee - prevFee;
 
     vout.forEach(output => {
@@ -238,6 +265,10 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
      * sign (`assertReplacementKeepsLocktime`, cat21-rbf-replacement.ts,
      * unit-tested). */
     assertReplacementKeepsLocktime(newTx, payload.tx.locktime);
+    /* HACK -- Cat21: what the inputs leave over is exactly the fee shown. */
+    if (newTx.fee !== BigInt(payload.feeSats)) {
+      throw new Error('The fee of the replacement is not the fee shown. Nothing was signed.');
+    }
 
     return { tx: newTx, signingConfig };
   }
@@ -265,7 +296,18 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
     });
   }
 
+  /* HACK -- Cat21: the fee shown at the click is the fee signed. `readFeeRate`
+   * reads the field after the check; another fee by then signs nothing, and the
+   * dialog shows the new one for a new click. Upstream:
   async function onSubmit(values: { feeRate: string }) {
+  */
+  async function onSubmit(
+    values: { feeRate: string },
+    readFeeRate: () => string | undefined
+  ): Promise<void> {
+    setHasFeeChanged(false);
+    const shown = quoteFee(values.feeRate);
+    if (shown.feeSats === null) return;
     try {
       /* HACK -- Cat21: checked afresh right before signing, not only when the
        * dialog opened; a refusal signs nothing. Upstream:
@@ -274,8 +316,15 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
       const checked = await bumpCheck.check();
       if (!isOpen.current) return;
       if (checked.status === 'refused') throw new Error(checked.message);
+      const now = latestQuoteFee.current(readFeeRate() ?? '', checked.descendantFeeSats);
+      if (now.feeSats !== shown.feeSats) {
+        setHasFeeChanged(true);
+        // The dialog reads what the replacement evicts again.
+        void queryClient.invalidateQueries({ queryKey: [replacementDescendantsKey] });
+        return;
+      }
       const { tx, signingConfig } = generateUnsignedTx({
-        feeRate: values.feeRate,
+        feeSats: shown.feeSats,
         tx: btcTx,
         inputs: checked.inputs,
       });
@@ -329,27 +378,12 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
     });
   */
   const validationSchema = yup.object({
-    feeRate: yup
-      .number()
-      .required('Fee is required')
-      .test({
-        test(value, context) {
-          if (descendants.status !== 'known') {
-            return context.createError({ message: replacementDescendantsMessage(descendants) });
-          }
-          const error = replacementFeeRateError({
-            feeRate: value,
-            originalFeeSats: btcTx.fee,
-            descendantFeeSats,
-            originalVsize,
-            replacementVsize: feeVsize,
-            highestRecommendedRate: feeRates ? feeRates.high.rate : null,
-            maxFeeMultiplier: MAX_FEE_RATE_MULTIPLIER,
-            change: replacementChange,
-          });
-          return error == null ? true : context.createError({ message: error });
-        },
-      }),
+    feeRate: yup.string().test({
+      test(value, context) {
+        const { error } = quoteFee(value ?? '');
+        return error === null ? true : context.createError({ message: error });
+      },
+    }),
   });
 
   return {
@@ -366,5 +400,9 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
     descendants,
     /* HACK -- Cat21: whether the fee may be raised at all, or why not. */
     bumpCheck: bumpCheck.state,
+    /* HACK -- Cat21: the fee for the typed rate, as `onSubmit` signs it. */
+    quoteFee,
+    /* HACK -- Cat21: the last Submit signed nothing, because the fee changed during its check. */
+    hasFeeChanged,
   };
 }

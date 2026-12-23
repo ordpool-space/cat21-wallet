@@ -1,5 +1,7 @@
 import { BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE, NBSP, isRelayableFeeRate } from 'ordpool-sdk/core';
 
+import { parseDecimalInput } from '@app/common/decimal-input';
+
 /**
  * The fee rate a form field holds: a relayable rate, from the minimum relay fee
  * up (`isRelayableFeeRate`, the SDK gate's own floor). Fractional rates are
@@ -9,7 +11,8 @@ export function parseFeeRateField(
   raw: string,
   label = 'Fee rate'
 ): { ok: true; feeRate: number } | { ok: false; error: string } {
-  const feeRate = Number(raw);
+  // Formik hands over a number for a `type="number"` field.
+  const feeRate = Number(parseDecimalInput(String(raw)) ?? NaN);
   if (isRelayableFeeRate(feeRate)) return { ok: true, feeRate };
   return {
     ok: false,

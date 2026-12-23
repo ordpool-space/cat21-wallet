@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   minimumReplacementFeeRate,
+  quoteReplacementFee,
   replacementFeeRateError,
   replacementFeeSats,
   replacementVsize,
@@ -120,6 +121,53 @@ describe('replacementFeeRateError', () => {
   });
 });
 
+describe('a change that cannot pay for any replacement', () => {
+  const sentence =
+    'Insufficient funds. The change of this transaction does not cover a higher fee.';
+
+  it('says so at every rate, and names no rate that would do', () => {
+    // Core's minimum here is 1020 sats, 20 over the original's 1000.
+    const change = { valueSats: 319, dustFloorSats: 300 };
+    expect(check(5.1, { change })).toBe(sentence);
+    expect(check(30, { change })).toBe(sentence);
+  });
+
+  it('a change that pays exactly the minimum and keeps its dust floor is enough', () => {
+    expect(check(5.1, { change: { valueSats: 320, dustFloorSats: 300 } })).toBeNull();
+  });
+});
+
+describe('quoteReplacementFee: what the dialog shows and the signature pays', () => {
+  const args = {
+    originalFeeSats: 1000,
+    descendantFeeSats: 0,
+    originalVsize: 200,
+    replacementVsize: 201,
+    highestRecommendedRate: null,
+    maxFeeMultiplier: 50,
+    change: { valueSats: 50_000, dustFloorSats: 300 },
+  };
+
+  it.each([
+    ['10', 2010],
+    ['10.001', 2011],
+    ['7.5', 1508],
+    ['.75e1', null],
+  ])('%s sat/vB pays %s sats', (rate, feeSats) => {
+    expect(quoteReplacementFee(rate, args).feeSats).toBe(feeSats);
+  });
+
+  it.each([
+    ['', 'Fee is required'],
+    ['0x10', 'Enter the fee rate with a point, for example 2.5.'],
+    ['7,5', 'Enter the fee rate with a point, for example 2.5.'],
+    ['0.05', 'Fee rate must be at least 0.1 sat/vB'],
+    ['5', 'This fee is too low to replace the transaction. It needs at least 1021 sats.'],
+  ])('%j has no fee, only the reason', (rate, error) => {
+    expect(quoteReplacementFee(rate, args)).toEqual({ feeSats: null, error });
+  });
+});
+
 describe('minimumReplacementFeeRate', () => {
   it('is the lowest rate, in 0.001 sat/vB steps, whose fee meets Core’s replacement minimum', () => {
     // Original 1000 sats over 200 vB, replacement 202 vB: Core requires
@@ -182,7 +230,7 @@ describe('a replacement of a transaction with unconfirmed descendants', () => {
     // of change leave 279, below its 300-sat dust floor, and 3821 leave 300.
     expect(
       check(22.377, { ...withDescendants, change: { valueSats: 3800, dustFloorSats: 300 } })
-    ).toBe('Fee is too high: the change in this transaction cannot pay it.');
+    ).toBe('Insufficient funds. The change of this transaction does not cover a higher fee.');
     expect(
       check(22.377, { ...withDescendants, change: { valueSats: 3821, dustFloorSats: 300 } })
     ).toBeNull();

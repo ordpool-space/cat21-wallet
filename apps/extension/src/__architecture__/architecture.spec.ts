@@ -281,7 +281,9 @@ describe('HARD RULE #1: nLockTime=21 cannot be silently dropped', () => {
     expect(hook).toMatch(
       /const descendants = useReplacementDescendants\(btcTx\.txid, btcTx\.vout\.length\);/
     );
-    expect(hook.match(/^\s*descendantFeeSats,$/gm)).toHaveLength(2);
+    expect(hook).toMatch(/^\s*descendantFeeSats,$/m);
+    expect(hook).toMatch(/evictedFeeSats: number = descendantFeeSats/);
+    expect(hook).toMatch(/descendantFeeSats: evictedFeeSats,/);
     expect(hook).toMatch(/if \(descendants\.status !== 'known'\) \{/);
     const dialog = read(
       join(
@@ -300,7 +302,7 @@ describe('HARD RULE #1: nLockTime=21 cannot be silently dropped', () => {
     const dir = 'src/app/features/dialogs/transaction-action-dialog';
     const hook = liveCode(read(join(EXTENSION_ROOT, dir, 'hooks/use-btc-increase-fee.ts')));
     expect(hook).toMatch(
-      /const checked = await bumpCheck\.check\(\);\s*if \(!isOpen\.current\) return;\s*if \(checked\.status === 'refused'\) throw new Error\(checked\.message\);\s*const \{ tx, signingConfig \} = generateUnsignedTx\(\{[^}]*inputs: checked\.inputs,/u
+      /const checked = await bumpCheck\.check\(\);\s*if \(!isOpen\.current\) return;\s*if \(checked\.status === 'refused'\) throw new Error\(checked\.message\);\s*const now = latestQuoteFee\.current\(readFeeRate\(\) \?\? '', checked\.descendantFeeSats\);\s*if \(now\.feeSats !== shown\.feeSats\) \{[^}]*\{[^}]*\}\);\s*return;\s*\}\s*const \{ tx, signingConfig \} = generateUnsignedTx\(\{[^}]*inputs: checked\.inputs,/u
     );
     expect(hook).toMatch(/payload\.inputs\.forEach\(input => \{/u);
     expect(hook).not.toMatch(/zeroIndexDerivationPath|p2wpkh/u);
@@ -2309,10 +2311,12 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
       'src/app/features/dialogs/transaction-action-dialog/hooks/use-btc-increase-fee.ts'
     );
     expect(rbf).not.toMatch(/\.integer\(/);
-    expect(rbf).toMatch(
-      /const newFee = replacementFeeSats\(feeVsize, Number\(payload\.feeRate\)\)/
-    );
-    expect(rbf).toMatch(/const error = replacementFeeRateError\(\{/);
+    expect(rbf).toMatch(/const newFee = payload\.feeSats;/);
+    // One answer for the line in the dialog and for the signature.
+    expect(rbf).toMatch(/const shown = quoteFee\(values\.feeRate\);/);
+    expect(rbf).toMatch(/feeSats: shown\.feeSats,/);
+    expect(rbf).toMatch(/newTx\.fee !== BigInt\(payload\.feeSats\)/);
+    expect(rbf).toMatch(/return quoteReplacementFee\(feeRate, \{/);
     expect(rbf).toMatch(/replacementVsize: feeVsize,/);
     // The original's real size, and the single change output the increase comes from.
     expect(rbf).toMatch(/const feeVsize = replacementVsize\(btcTx\.weight, btcTx\.vin\.length\)/);

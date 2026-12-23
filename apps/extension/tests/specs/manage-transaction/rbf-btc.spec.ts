@@ -72,6 +72,10 @@ test.describe('Bitcoin RBF increase fee', () => {
     const feeInput = page.getByTestId(ActivitySelectors.TransactionActionFeeInput);
     await feeInput.clear();
     await feeInput.fill('25');
+    // HACK -- Cat21: the line in the dialog, compared with what is paid below.
+    const newFee = page.getByTestId('increase-fee-new-fee');
+    await expect(newFee).toContainText('New fee');
+    const shownFee = Number((await newFee.innerText()).split('(')[0].replace(/\D/gu, ''));
 
     const submitBtn = page.getByTestId(ActivitySelectors.TransactionSubmitAction);
     await submitBtn.click();
@@ -86,6 +90,7 @@ test.describe('Bitcoin RBF increase fee', () => {
     const { vin, vout } = mockPendingNativeSegwitBtcTx;
     expect(inputs).toEqual(vin.map(({ txid, vout }) => `${txid}:${vout}`));
     const paid = vin[0].prevout.value - outputs.reduce((total, { sats }) => total + sats, 0);
+    expect(paid).toBe(shownFee);
     expect(paid / vsize).toBeGreaterThanOrEqual(25);
     expect(paid / vsize).toBeLessThan(25.5);
     const raise = paid - mockPendingNativeSegwitBtcTx.fee;

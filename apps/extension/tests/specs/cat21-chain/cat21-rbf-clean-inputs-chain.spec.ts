@@ -121,6 +121,57 @@ test.describe('Increase fee needs clean inputs (regtest chain truth)', () => {
     expect(replacement.vout[0]).toMatchObject({ scriptpubkey_address: recipient, value: 20_000 });
   });
 
+  test('the fee shown is the fee paid: two inputs, a fractional rate', async ({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  }) => {
+    const broadcasts = newCapture();
+    await installRegtestRoutes(context, broadcasts);
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await onboardingPage.signInWithTestAccount(extensionId);
+    await switchToRegtestNetwork(page, extensionId);
+    const address = await readReceiveAddress(page, extensionId, 'btc');
+
+    const coins = [await cleanCoin(address, 60_000), await cleanCoin(address, 7_000)];
+    // A third coin of the account the replacement has no use for.
+    await cleanCoin(address, 90_000);
+    await sendUnconfirmed(coins, [
+      [newRegtestAddress('bech32'), 20_000],
+      [address, 67_000 - 20_000 - FEE_SATS],
+    ]);
+
+    await openIncreaseFee(page, extensionId);
+    const field = page.getByTestId(ActivitySelectors.TransactionActionFeeInput);
+    const line = page.getByTestId('increase-fee-new-fee');
+    await field.fill('0x10');
+    await expect(page.getByTestId('increase-fee-error')).toHaveText(
+      'Enter the fee rate with a point, for example 2.5.'
+    );
+    await expect(line).toHaveCount(0);
+    // No rate this high leaves the change above its dust floor.
+    await field.fill('225');
+    await expect(page.getByTestId('increase-fee-error')).toBeVisible();
+    await expect(line).toHaveCount(0);
+
+    await field.fill('17.3');
+    await expect(line).toContainText(/^New fee: [\d\s]+ sats \(before: 2\s000 sats\)$/u);
+    const shown = Number(
+      /New fee: ([\d\s]+) sats/u.exec(await line.innerText())?.[1].replace(/\s/gu, '')
+    );
+    await page.getByTestId(ActivitySelectors.TransactionSubmitAction).click();
+    await expect.poll(() => broadcasts.txids.length, { timeout: 60_000 }).toBe(1);
+
+    mine(1);
+    await waitElectrsSynced();
+    const replacement = await getEsploraTx(broadcasts.txids[0]);
+    expect(replacement.status.confirmed).toBe(true);
+    expect(replacement.vin).toHaveLength(2);
+    expect(replacement.fee).toBe(shown);
+    expect(replacement.fee / (replacement.weight / 4)).toBeGreaterThanOrEqual(17.3);
+  });
+
   test('an unconfirmed coin among the inputs: no fee field, and to wait for it', async ({
     context,
     page,
