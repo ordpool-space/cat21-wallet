@@ -4,9 +4,9 @@ import { type Sip9MediaInfo, getSip9MediaInfo } from '@leather.io/features';
 import type { Sip9Asset } from '@leather.io/models';
 
 import { CollectibleAudio } from './collectible-audio';
-import { CollectibleGltf } from './collectible-gltf';
 import { CollectibleImage } from './collectible-image';
 import { CollectibleVideo } from './collectible-video';
+import { ImageUnavailable } from './image-unavailable';
 
 interface Sip9Props {
   item: Sip9Asset;
@@ -63,7 +63,9 @@ export function Sip9({
       return <CollectibleAudio src={contentUrl} alt={name} onPress={onPress} />;
     case 'model/gltf+json':
     case 'model/gltf-binary':
-      return <CollectibleGltf src={contentUrl} onPress={onPress} />;
+      // HACK -- Cat21: no 3D models, nothing is loaded for one. Upstream draws
+      // them in a frame with a viewer from another server.
+      return <ImageUnavailable />;
     case 'text/plain':
     case '':
       if (mediaInfo.isVideo) {
