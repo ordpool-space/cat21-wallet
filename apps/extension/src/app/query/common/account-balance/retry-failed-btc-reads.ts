@@ -9,6 +9,14 @@ function hasFailed(query: Query): boolean {
   return query.state.status === 'error' && readsCoins(query);
 }
 
+/** Every shown balance and coin set that could not be read. */
+const failedReads = { predicate: hasFailed, type: 'active' } as const;
+
+/** Reads what failed again. */
+export function readFailedBtcReads(): Promise<void> {
+  return queryClient.refetchQueries(failedReads, { cancelRefetch: false });
+}
+
 /** The read whose notice has the button. */
 interface ShownRead {
   refetch(options: { cancelRefetch: boolean }): Promise<unknown>;
@@ -22,7 +30,7 @@ interface ShownRead {
  */
 export function retryFailedBtcReads(shown: ShownRead): void {
   forgetAddressScanFrontiers();
-  void queryClient.refetchQueries({ predicate: hasFailed, type: 'active' });
+  void queryClient.refetchQueries(failedReads, { cancelRefetch: false });
   // Joins its own read when that one failed; one that ended with nothing starts here.
   void shown.refetch({ cancelRefetch: false });
 }

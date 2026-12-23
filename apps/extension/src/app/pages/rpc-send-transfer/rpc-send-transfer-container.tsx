@@ -11,6 +11,8 @@ import { RouteUrls } from '@shared/route-urls';
 // HACK -- Cat21: "Reject" answers the site the way closing the window does.
 import { closeWindow } from '@shared/utils';
 
+// HACK -- Cat21: the request opens by itself.
+import { useReadAgainWhileHeld } from '@app/common/hooks/use-read-again-while-held';
 /* HACK -- Cat21: the three-state balance; the request waits for a known one. Upstream:
 import { useCurrentBtcBalanceWithFallback } from '@app/query/bitcoin/balance/btc-balance.hooks';
 */
@@ -29,7 +31,6 @@ import {
   usePlainSendFeeQuotes,
 } from '@app/features/plain-send-coins/plain-send-fees';
 import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
-import { useReadCoinsAgain } from '@app/features/plain-send-coins/use-read-coins-again';
 import { useCurrentBtcBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
 // HACK -- Cat21: the coin set the screen also waits on.
 import { useCurrentUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
@@ -94,7 +95,7 @@ export function RpcSendTransferContainer() {
   const openQuotes = hasOpened ? lastQuotes : quotes;
   // HACK -- Cat21: the request opens by itself once the coins cover it.
   const fallsShort = openQuotes != null && !coversEveryOption(openQuotes);
-  useReadCoinsAgain(fallsShort && sendCoins.status === 'ready', sendCoins.refetchCoins);
+  useReadAgainWhileHeld(fallsShort && sendCoins.status === 'ready', sendCoins.readAgain);
 
   /* HACK -- Cat21: a site's send request is shown only against a known
      balance and coin set, which set the send limit and the coins it pays

@@ -7,6 +7,8 @@ import { isBefore } from '@tests/unit/document-order';
 import { coinAssetLines, defaultCoinLink } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { readAgainInterval } from '@app/common/hooks/use-read-again-while-held';
+
 import {
   PlainSendAvailableBalance,
   PlainSendCoinsNotice,
@@ -42,6 +44,9 @@ vi.mock('@app/features/cat21-confirmation/cat21-funding-notice', () => ({
   useRuneEtchingTxids: () => ({}),
 }));
 
+const readFailedBtcReads = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock('@app/query/common/account-balance/retry-failed-btc-reads', () => ({ readFailedBtcReads }));
+
 afterEach(cleanup);
 
 function view(overrides: Partial<PlainSendCoinsView>): PlainSendCoinsView {
@@ -54,6 +59,8 @@ function view(overrides: Partial<PlainSendCoinsView>): PlainSendCoinsView {
     retryScans: vi.fn(),
     isRetrying: false,
     refetchCoins: () => Promise.resolve(),
+    readAgain: () => Promise.resolve(),
+    coinsUnknown: null,
     ...overrides,
   };
 }
@@ -195,6 +202,38 @@ describe('a plain send held while its coins are not settled', () => {
     );
     fireEvent.click(screen.getByTestId(SendCryptoAssetSelectors.BtcBalanceReject));
     expect(onReject).toHaveBeenCalledTimes(1);
+  });
+
+  it('says why the coins could not be read, and reads them again on "Try again" and by itself', () => {
+    vi.useFakeTimers();
+    const retry = vi.fn();
+    const coinsUnknown = {
+      state: 'unknown' as const,
+      errorMessage: 'https://api.ordpool.space/api/address/bc1q answered HTTP 503',
+      isRetrying: false,
+      retry,
+    };
+    renderHeld(view({ status: 'coins-unknown', coinsUnknown }), null);
+    expect(screen.getByTestId(SendCryptoAssetSelectors.BtcBalanceUnknownReason).textContent).toBe(
+      'Reason: https://api.ordpool.space answered HTTP 503'
+    );
+    const tryAgain = screen.getByRole('button', { name: 'Try again' });
+    expect(tryAgain.getAttribute('aria-busy')).toBe('false');
+    fireEvent.click(tryAgain);
+    expect(retry).toHaveBeenCalledTimes(1);
+
+    expect(readFailedBtcReads).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(readAgainInterval);
+    expect(readFailedBtcReads).toHaveBeenCalledTimes(1);
+    cleanup();
+    renderHeld(
+      view({ status: 'coins-unknown', coinsUnknown: { ...coinsUnknown, isRetrying: true } }),
+      null
+    );
+    expect(screen.getByRole('button', { name: 'Try again' }).getAttribute('aria-busy')).toBe(
+      'true'
+    );
+    vi.useRealTimers();
   });
 
   it('a site request: the held line and the kept-out coins come before Reject', () => {

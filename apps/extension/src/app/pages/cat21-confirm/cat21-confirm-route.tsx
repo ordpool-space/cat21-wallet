@@ -56,6 +56,7 @@ import {
   fundingPickerRuneNames,
   fundingPreviewCoin,
   isApproveBlocked,
+  isPreviewOpen,
   outpointOf,
   waitsForFunds,
   walletCoinLink,
@@ -813,6 +814,8 @@ function Cat21ConfirmRoute() {
             limitReason={
               limitRefusal ? humanizeCat21Error(limitRefusal.reason, limitRefusal.detail) : null
             }
+            limitTitle={limitRefusal ? refusedAllowlistAddress(limitRefusal.detail) : null}
+            onTryAgain={isPreviewOpen(fundingState) ? rescanFundingCoins : null}
             context={fundingViewContext}
             onChooseCoin={() => setPickerOpen(true)}
           />

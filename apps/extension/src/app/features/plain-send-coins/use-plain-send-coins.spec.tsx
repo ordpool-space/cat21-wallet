@@ -8,6 +8,7 @@ import {
   onlineManager,
 } from '@tanstack/react-query';
 import { act, render, renderHook, waitFor } from '@testing-library/react';
+import type { UtxoClassification } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { classifyOutpointAt } from './classify-coin';
@@ -34,6 +35,7 @@ const flaky = coin('3', paymentAddress, 30_000);
 const mocks = vi.hoisted(() => ({
   classify: vi.fn<typeof classifyOutpointAt>(),
   coinSet: null as unknown[] | null,
+  readCoins: vi.fn(() => Promise.resolve()),
 }));
 
 vi.mock('@leather.io/services', () => ({
@@ -45,6 +47,7 @@ vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
     coinState: { state: 'known' },
     utxos: { available: mocks.coinSet ?? [clean, inscribed, flaky], unchecked: [] },
     refetchUtxos: () => Promise.resolve(),
+    readAgain: mocks.readCoins,
   }),
 }));
 vi.mock('@app/store/networks/networks.selectors', () => ({
@@ -255,5 +258,34 @@ describe('usePlainSendCoins', () => {
     act(() => result.current.retryScans());
     await waitFor(() => expect(result.current.keptOut.unknown).toEqual([]));
     expect(result.current.spendable).toEqual([clean, inscribed, flaky]);
+  });
+
+  it('reads again: the coin set, and the content of the coins not known yet only', async () => {
+    const unnamed = coin('4', paymentAddress, 40_000);
+    mocks.coinSet = [clean, flaky, unnamed];
+    let flakyAnswer = Promise.withResolvers<UtxoClassification>();
+    flakyAnswer.reject(new Error('ord has not indexed it'));
+    let unnamedAnswer: UtxoClassification = 'has-assets';
+    mocks.classify.mockImplementation(outpoint => {
+      if (outpoint === coinOutpoint(flaky)) return flakyAnswer.promise;
+      return Promise.resolve(outpoint === coinOutpoint(unnamed) ? unnamedAnswer : cleanScan);
+    });
+    const { result } = renderHook(() => usePlainSendCoins(), { wrapper });
+    await waitFor(() => expect(result.current.keptOut.unknown).toHaveLength(2));
+    const { unknown } = result.current.keptOut;
+
+    // While the scan runs again the coin stays named with its reason, not "checking".
+    flakyAnswer = Promise.withResolvers<UtxoClassification>();
+    unnamedAnswer = cleanScan;
+    mocks.readCoins.mockClear();
+    act(() => void result.current.readAgain());
+    await waitFor(() => expect(result.current.isRetrying).toBe(true));
+    expect(result.current.status).toBe('ready');
+    expect(result.current.keptOut.unknown).toContainEqual(unknown[0]);
+
+    act(() => flakyAnswer.resolve(cleanScan));
+    await waitFor(() => expect(result.current.spendable).toEqual([clean, flaky, unnamed]));
+    expect(mocks.readCoins).toHaveBeenCalledTimes(1);
+    expect([clean, flaky, unnamed].map(scansOf)).toEqual([1, 2, 2]);
   });
 });

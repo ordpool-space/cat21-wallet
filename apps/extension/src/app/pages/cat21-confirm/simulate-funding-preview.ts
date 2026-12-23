@@ -8,6 +8,7 @@ import {
   type DroppedSelection,
   type FundingPinContent,
   type FundingRecommendation,
+  type InscribeInputError,
   KnownOrdinalWalletType,
   type MintCoreParams,
   type MintSimulationResult,
@@ -197,7 +198,11 @@ export async function simulateFundingPreview(
     // may refuse while the cat line's read did not (a failed `/inscription`
     // read is unknown content): hold Approve like any failed preview. When the
     // cat line shows the refusal, the dialog shows that line alone.
-    if (err instanceof CatUtxoRefusedError) return { status: 'error' };
+    if (err instanceof CatUtxoRefusedError) {
+      return err.reason === 'content-unknown'
+        ? { status: 'error' }
+        : { status: 'error', certain: true };
+    }
     throw err;
   }
 }
@@ -349,7 +354,7 @@ async function simulateFundingPreviewOrThrow(
       return mintPreviewState(unconfirmed.simulation, landingOf(unconfirmed.simulation, null));
     }
     const facts = assetConsentFactsOf(unconfirmed.refusal);
-    if (!facts) return hardLanding(unconfirmed.simulation, unconfirmed.refusal.userMessage);
+    if (!facts) return hardLanding(unconfirmed.simulation, unconfirmed.refusal);
     const priced = await previewMint(
       { ...mintParams, assetConsents: facts.requests.map(request => ({ token: request.token })) },
       ports
@@ -358,7 +363,7 @@ async function simulateFundingPreviewOrThrow(
       return mintPreviewState(priced.simulation, landingOf(priced.simulation, facts.userMessage));
     }
     if (!assetConsentFactsOf(priced.refusal)) {
-      return hardLanding(priced.simulation, priced.refusal.userMessage);
+      return hardLanding(priced.simulation, priced.refusal);
     }
   }
   return { status: 'error' };
@@ -372,8 +377,14 @@ async function simulateFundingPreviewOrThrow(
 const MINT_PREVIEW_ATTEMPTS = 2;
 
 /** A refusal no confirmation lifts: its sentence, no box, the coins kept for another pick. */
-function hardLanding(sim: MintSimulationResult, refusal: string): FundingPreviewState {
-  return mintPreviewState(sim, { info: sim.landingInfo, requests: [], message: null, refusal });
+function hardLanding(sim: MintSimulationResult, refusal: InscribeInputError): FundingPreviewState {
+  return mintPreviewState(sim, {
+    info: sim.landingInfo,
+    requests: [],
+    message: null,
+    refusal: refusal.userMessage,
+    ...(refusal.code === 'funding-inscription-not-found' ? { isRefusalOpen: true } : {}),
+  });
 }
 
 /** The landing of a priced run: its information lines, its requests and the sentence asking for them. */

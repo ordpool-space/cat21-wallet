@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createBtcBalance, createMoney } from '@leather.io/utils';
 
+import { readAgainInterval } from '@app/common/hooks/use-read-again-while-held';
+
 import { RpcSendTransferContainer } from './rpc-send-transfer-container';
 
 /* HACK -- Cat21: a site's send request is not shown against a balance that
@@ -58,9 +60,15 @@ vi.mock('@app/components/loaders/bitcoin-utxos-loader', () => ({
 }));
 // The plain send's coins (`usePlainSendCoins`), mocked as the screen's
 // collaborator: settled, nothing kept out.
+const plainSend = vi.hoisted(() => ({
+  status: 'ready',
+  covers: true,
+  hasQuotes: false,
+  readAgain: vi.fn(() => Promise.resolve()),
+}));
 vi.mock('@app/features/plain-send-coins/use-plain-send-coins', () => ({
   usePlainSendCoins: () => ({
-    status: 'ready',
+    status: plainSend.status,
     contentCheck: 'checked',
     spendable: [],
     keptOut: { assets: [], unknown: [], scanning: [] },
@@ -68,6 +76,8 @@ vi.mock('@app/features/plain-send-coins/use-plain-send-coins', () => ({
     retryScans: () => undefined,
     isRetrying: false,
     refetchCoins: () => Promise.resolve(),
+    readAgain: plainSend.readAgain,
+    coinsUnknown: null,
   }),
 }));
 vi.mock('@app/features/plain-send-coins/plain-send-coins-notice', () => ({
@@ -83,9 +93,10 @@ const feeQuotes = vi.hoisted(() => {
 vi.mock('@app/features/plain-send-coins/plain-send-fees', () => ({
   usePlainSendFeeQuotes: (args: { enabled: boolean }) => {
     feeQuotes.enabled = args.enabled;
-    return { quotes: null, isLoading: true };
+    const quotes = plainSend.hasQuotes ? {} : null;
+    return { quotes, lastQuotes: quotes, isLoading: quotes == null };
   },
-  coversEveryOption: () => true,
+  coversEveryOption: () => plainSend.covers,
 }));
 vi.mock('@app/features/fee-editor/bitcoin/bitcoin-fee-editor.provider', () => ({
   BitcoinFeeEditorProvider: () => null,
@@ -169,6 +180,28 @@ describe('RpcSendTransferContainer', () => {
     coinQuery.current = knownCoins;
     renderContainer();
     expect(feeQuotes.enabled).toBe(true);
+  });
+
+  it('reads the coins again by itself while they fall short, and only then', () => {
+    vi.useFakeTimers();
+    query.current = knownBalance;
+    coinQuery.current = knownCoins;
+    function readsInOneInterval(coins: { status: string; covers: boolean }) {
+      Object.assign(plainSend, coins, { hasQuotes: true });
+      plainSend.readAgain.mockClear();
+      renderContainer();
+      vi.advanceTimersByTime(readAgainInterval - 1);
+      expect(plainSend.readAgain).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      cleanup();
+      return plainSend.readAgain.mock.calls.length;
+    }
+    expect(readsInOneInterval({ status: 'ready', covers: false })).toBe(1);
+    expect(readsInOneInterval({ status: 'ready', covers: true })).toBe(0);
+    // The scans it waits for are running.
+    expect(readsInOneInterval({ status: 'checking', covers: false })).toBe(0);
+    Object.assign(plainSend, { status: 'ready', covers: true, hasQuotes: false });
+    vi.useRealTimers();
   });
 
   // Closing the window is how the site gets its rejection (the background

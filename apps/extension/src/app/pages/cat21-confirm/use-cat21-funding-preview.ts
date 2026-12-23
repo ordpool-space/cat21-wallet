@@ -1,11 +1,16 @@
-import { useQuery } from '@tanstack/react-query';
-import type { CoreFundingUtxo, FundingPinContent } from 'ordpool-sdk/core';
+import { useRef } from 'react';
 
+import { useQuery } from '@tanstack/react-query';
+import type { CoreFundingUtxo, FundingPinContent, UtxoClassification } from 'ordpool-sdk/core';
+
+import { useKeptFailures } from '@app/common/hooks/use-kept-failures';
+import { useReadAgainWhileHeld } from '@app/common/hooks/use-read-again-while-held';
 import {
   type FundingPreviewState,
+  isPreviewOpen,
   outpointOf,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
-import { coinsReadInterval } from '@app/features/plain-send-coins/use-read-coins-again';
+import { coinVerdict } from '@app/features/plain-send-coins/plain-send-coins.model';
 import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 import type { Cat21Intent } from '@background/cat21/types';
 
@@ -16,7 +21,8 @@ import { fundingPreviewApplies, simulateFundingPreview } from './simulate-fundin
  * SDK's `simulate*` (content-checked selection + fee, no signing), same inputs
  * as the execute so the notice matches Approve. Returns a `FundingPreviewState`
  * for `describeFundingNotice` / `isApproveBlocked`. create-ask, accept-bid
- * and autonomous intents are `not-applicable`.
+ * and autonomous intents are `not-applicable`. While it is open (`isPreviewOpen`)
+ * it runs again by itself, without a new scan of a coin whose content is known.
  */
 export function useCat21FundingPreview(
   intent: Cat21Intent | undefined,
@@ -46,6 +52,9 @@ export function useCat21FundingPreview(
   fundingReadFailed: boolean
 ): FundingPreviewState {
   const applies = fundingPreviewApplies(intent);
+  const known = useRef(new Map<string, UtxoClassification>());
+  const isRepeat = useRef(false);
+  const failureOf = useKeptFailures();
   const query = useQuery({
     // Key varies on the intent; deps' ports are stable memoised. The enabled
     // gate holds the query until funding and the cat have loaded.
@@ -60,26 +69,56 @@ export function useCat21FundingPreview(
     // Each run reads the coin set from the network; a window focus is no
     // reason to read it again.
     refetchOnWindowFocus: false,
-    // Without the funds it asks again, so Approve opens once they are there.
-    refetchInterval: ({ state }) =>
-      state.data?.status === 'insufficient' ? coinsReadInterval : false,
     // The coin checks end with this run's own signal. React Query drops a run
     // whose dialog is closed, so a check that was given up is never the answer
     // the next dialog shows.
-    queryFn: ({ signal }): Promise<FundingPreviewState> =>
-      intent
-        ? simulateFundingPreview(
-            intent,
-            { ...deps, classifyOutpoint: outpoint => deps.classifyOutpoint(outpoint, signal) },
-            selection
-          )
-        : Promise.resolve({ status: 'not-applicable' }),
+    queryFn: ({ signal }): Promise<FundingPreviewState> => {
+      if (!intent) return Promise.resolve({ status: 'not-applicable' });
+      // Only a repeat keeps the scans before it: the first run, another coin and
+      // "Check again" scan every coin.
+      if (!isRepeat.current) known.current.clear();
+      return simulateFundingPreview(
+        intent,
+        {
+          ...deps,
+          classifyOutpoint: scanningOnce(
+            outpoint => deps.classifyOutpoint(outpoint, signal),
+            known.current
+          ),
+        },
+        selection
+      );
+    },
   });
 
-  if (!applies) return { status: 'not-applicable' };
-  if (fundingReadFailed) return { status: 'error' };
-  if (fundingLoading || catLoading) return { status: 'loading' };
-  if (query.isError) return { status: 'error' };
-  if (query.data) return query.data;
-  return { status: 'loading' };
+  function currentState(): FundingPreviewState {
+    if (!applies) return { status: 'not-applicable' };
+    if (fundingReadFailed) return { status: 'error' };
+    if (fundingLoading || catLoading) return { status: 'loading' };
+    // A failed run stays shown while it runs again.
+    if (failureOf('preview', query)) return { status: 'error' };
+    if (query.data) return query.data;
+    return { status: 'loading' };
+  }
+  const state = currentState();
+  useReadAgainWhileHeld(isPreviewOpen(state), async () => {
+    isRepeat.current = true;
+    await query.refetch({ cancelRefetch: false });
+    isRepeat.current = false;
+  });
+  return state;
+}
+
+/** The scan of a coin, without a second one for a coin whose content `known` tells. */
+function scanningOnce(
+  classify: Cat21RpcDeps['classifyOutpoint'],
+  known: Map<string, UtxoClassification>
+): Cat21RpcDeps['classifyOutpoint'] {
+  return async outpoint => {
+    const answer = known.get(outpoint) ?? (await classify(outpoint));
+    if (coinVerdict({ state: 'scanned', classification: answer }).kind !== 'unknown') {
+      known.set(outpoint, answer);
+    }
+    return answer;
+  };
 }

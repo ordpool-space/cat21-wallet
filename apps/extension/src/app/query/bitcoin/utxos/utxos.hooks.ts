@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 
 import { type AccountRequest, emptyUtxos, getUtxosService } from '@leather.io/services';
 
+import { useKeptFailures } from '@app/common/hooks/use-kept-failures';
 import { retryFailedBtcReads } from '@app/query/common/account-balance/retry-failed-btc-reads';
 import { useAccountRequest } from '@app/services/accounts/use-account-request';
 import { toFetchState } from '@app/services/fetch-state';
@@ -21,7 +22,12 @@ export type CoinSetState =
 
 function useUtxos(request: AccountRequest) {
   const query = useGetAccountUtxosQuery(request);
+  /* HACK -- Cat21: a set that could not be read stays unknown, with its reason,
+     while it is read again. Upstream:
   const utxos = toFetchState(query);
+  */
+  const failure = useKeptFailures()('coins', query);
+  const utxos = toFetchState(failure ? { isLoading: false, isError: true, error: failure } : query);
   const coinState = readCoinSetState(query, utxos);
 
   const refetchUtxos = useCallback(async () => {
@@ -34,6 +40,10 @@ function useUtxos(request: AccountRequest) {
     */
     await query.refetch();
   }, [query]);
+
+  /* HACK -- Cat21: the read a waiting window repeats: it joins one that runs
+     already. */
+  const readAgain = useCallback(() => query.refetch({ cancelRefetch: false }), [query]);
 
   /* HACK -- Cat21: the set as the network has it now, for a funding pick. The
      service is asked directly, not through `query.refetch()`: a refetch
@@ -57,9 +67,10 @@ function useUtxos(request: AccountRequest) {
     isLoading: utxos.state !== 'success',
     /* HACK -- Cat21: a failed read, which `isLoading` alone reports as loading
        for good; the cat21 confirm dialog shows it as an error. */
-    isError: query.isError,
+    isError: failure != null,
     utxos: utxos.value ?? emptyUtxos,
     refetchUtxos,
+    readAgain,
     readFreshUtxos,
   };
 }
