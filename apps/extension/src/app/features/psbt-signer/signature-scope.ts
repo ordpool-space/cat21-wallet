@@ -1,4 +1,4 @@
-import { SigHash } from '@scure/btc-signer';
+import { OutScript, SigHash } from '@scure/btc-signer';
 
 /**
  * What a signature fixes of the transaction it is made for (BIP 143 and BIP
@@ -46,6 +46,16 @@ export function isOutputFixed({ position, scope }: ScopedInput, vout: number): b
 /** Whether the signature of this input fixes the whole transaction. */
 export function isTransactionFixed({ scope }: ScopedInput): boolean {
   return scope.inputs === 'every' && scope.outputs === 'every';
+}
+
+/**
+ * Whether the signature of this input fixes the amounts of all inputs, so that a
+ * wrong one makes it invalid. A taproot signature commits to all of them unless
+ * its type has ANYONECANPAY (BIP 341, "Common signature message"). One for a
+ * segwit v0 coin commits to its own amount only (BIP 143), a legacy one to none.
+ */
+export function isEveryAmountFixed({ scope, script }: ScopedInput & { script: Uint8Array }) {
+  return scope.inputs === 'every' && OutScript.decode(script).type === 'tr';
 }
 
 /** What sits on a coin: something on one sat (`null`: not known which), a rune, or not known. */

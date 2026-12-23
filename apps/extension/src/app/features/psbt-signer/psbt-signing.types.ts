@@ -28,6 +28,12 @@ export interface SigningTarget extends SpentCoin, ScopedInput {
 /** An input the dialog showed as signed: its coin, the amount and the kind of signature. */
 type ShownInput = Pick<SigningTarget, 'position' | 'outpoint' | 'amount' | 'sighashType'>;
 
+/** A coin at the position of the input that spends it. */
+export interface CoinAtInput {
+  position: number;
+  outpoint: string;
+}
+
 /** What a request spends and has the wallet sign, read from the PSBT alone. */
 export interface PsbtSigningPlan {
   /** The coin of every input, whoever signs it; empty when one cannot be read. */
@@ -90,9 +96,10 @@ export interface WalletAddresses {
 /** What the dialog put on screen: the very values its parts were given. */
 export interface ShownRequest {
   inputs: ShownInput[];
+  /** The coins whose content was looked up and shown, each at its input. */
+  contents: CoinAtInput[];
   amounts: SignedAmounts;
   change: WhatCanChange;
-  wallet: WalletAddresses;
 }
 
 /** What the person approved with Confirm, while their dialog is open. */

@@ -16,6 +16,7 @@ import { listenForBitcoinTxLedgerSigning } from '@app/features/ledger/flows/bitc
 import { useLedgerNavigate } from '@app/features/ledger/hooks/use-ledger-navigate';
 import { isFinalInput } from '@app/features/psbt-signer/existing-signature';
 import { useAddressOfScript } from '@app/features/psbt-signer/hooks/use-address-of-script';
+import { useCheckAddresses } from '@app/features/psbt-signer/hooks/use-check-addresses';
 import { usePsbtSigner } from '@app/features/psbt-signer/hooks/use-psbt-signer';
 import { usePsbtSigningGate } from '@app/features/psbt-signer/hooks/use-psbt-signing-gate';
 import type { SigningRequest } from '@app/features/psbt-signer/psbt-signing-plan';
@@ -87,6 +88,7 @@ export function useSignDescriptorPsbt() {
   // HACK -- Cat21: the Ledger path signs outside `signPsbt`, so it passes the same gate itself.
   const passSigningGate = usePsbtSigningGate();
   const addressOf = useAddressOfScript();
+  const readOurAddresses = useCheckAddresses();
   const { whenWallet } = useWalletType();
   const ledgerNavigate = useLedgerNavigate();
   const location = useLocation();
@@ -134,6 +136,7 @@ export function useSignDescriptorPsbt() {
             'Ledger cannot sign this descriptor: another signer is a raw public key. Ledger requires every key to be an extended public key (xpub). Sign this contract with a software wallet instead.'
           );
 
+        const wallet = await readOurAddresses();
         const stillToSign = await passSigningGate({
           tx,
           request,
@@ -154,7 +157,7 @@ export function useSignDescriptorPsbt() {
         const signed = await listenForBitcoinTxLedgerSigning(bytesToHex(tx.toPSBT()));
         // An answer without our signature gets the sentence that says so.
         if (signed) assertUserSigned(signed);
-        assertSignedAsShown(tx, signed, approval.shown, addressOf);
+        assertSignedAsShown(tx, signed, approval, { wallet, addressOf });
         return signed;
       },
     })();

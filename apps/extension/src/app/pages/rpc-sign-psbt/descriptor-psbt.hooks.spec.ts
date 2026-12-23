@@ -49,6 +49,10 @@ vi.mock('@app/features/psbt-signer/hooks/use-address-of-script', () => ({
   useAddressOfScript: () => addressOnMainnet,
 }));
 
+vi.mock('@app/features/psbt-signer/hooks/use-check-addresses', () => ({
+  useCheckAddresses: () => () => Promise.resolve({ own: new Set(), home: [] }),
+}));
+
 vi.mock('@app/features/psbt-signer/hooks/use-psbt-signer', () => ({
   usePsbtSigner: () => ({ signPsbt: mocks.signPsbt }),
 }));
@@ -98,9 +102,10 @@ const approval: RequestApproval = {
         sighashType: undefined,
       },
     ],
+    contents: [{ position: 0, outpoint: `${'00'.repeat(32)}:0` }],
     amounts: {
       ...nothingShown.amounts,
-      groups: [{ positions: [0], spentWith: [], amounts: [], protectedOutput: null }],
+      groups: [{ positions: [0], spentWith: [], amounts: [], missing: [], protectedOutput: null }],
       ownRules: [{ position: 0, address: policyAddress(), amount: 20_000n }],
     },
   },

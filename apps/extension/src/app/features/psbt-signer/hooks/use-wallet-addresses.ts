@@ -7,6 +7,8 @@ import {
   deriveAddressIndexZeroFromAccount,
   ecdsaPublicKeyToSchnorr,
   getBtcSignerLibNetworkConfigByMode,
+  inferPaymentTypeFromPath,
+  initializeBitcoinAccountKeychainFromDescriptor,
 } from '@leather.io/bitcoin';
 import type { BitcoinNetworkModes } from '@leather.io/models';
 import { getAddressScanService } from '@leather.io/services';
@@ -16,6 +18,7 @@ import { useCurrentAccountId } from '@app/store/accounts/account';
 import { accountDescriptor } from '@app/store/accounts/blockchain/bitcoin/account-descriptor';
 import { selectCurrentNetworkBitcoinAccountLookup } from '@app/store/accounts/blockchain/bitcoin/bitcoin-keychain';
 import { useWalletAccountRefTree } from '@app/store/common/wallet-type.selectors';
+import { selectBitcoinKeychains } from '@app/store/keychains/keychain.selectors';
 
 import type { WalletAddresses } from '../psbt-signing.types';
 import { useSigningNetwork } from './use-signing-network';
@@ -55,14 +58,28 @@ export function useWalletAddresses(home: readonly string[]): WalletAddressesRead
   const { mode } = useSigningNetwork();
   const [derived, setDerived] = useState<{ key: string; own: ReadonlySet<string> | null }>();
 
+  const stored = useSelector(selectBitcoinKeychains);
+
   const { descriptors, first } = useMemo(() => {
-    const keychains = [current, ...wallets.flatMap(({ accounts }) => accounts)].flatMap(
+    const listed = [current, ...wallets.flatMap(({ accounts }) => accounts)].flatMap(
       ({ fingerprint, accountIndex }) =>
         (['p2wpkh', 'p2tr'] as const).flatMap(paymentType => {
           const account = accountLookup(fingerprint)({ paymentType, accountIndex });
           return account ? [{ paymentType, keychain: account.keychain }] : [];
         })
     );
+    // A Ledger wallet keeps the keys of its accounts, whatever their numbers.
+    const keychains = [
+      ...listed,
+      ...stored.flatMap(({ descriptor }) => {
+        const { keychain, keyOrigin } = initializeBitcoinAccountKeychainFromDescriptor(descriptor);
+        const paymentType = inferPaymentTypeFromPath(keyOrigin);
+        const isOfNetwork = keyOrigin.split('/')[2] === (mode === 'mainnet' ? "0'" : "1'");
+        return isOfNetwork && (paymentType === 'p2wpkh' || paymentType === 'p2tr')
+          ? [{ paymentType, keychain }]
+          : [];
+      }),
+    ];
     return {
       descriptors: [
         ...new Set(
@@ -74,7 +91,7 @@ export function useWalletAddresses(home: readonly string[]): WalletAddressesRead
         return publicKey ? addressesOfKey(publicKey, mode) : [];
       }),
     };
-  }, [accountLookup, current, mode, wallets]);
+  }, [accountLookup, current, mode, stored, wallets]);
 
   const key = [mode, ...descriptors].join();
   useEffect(() => {

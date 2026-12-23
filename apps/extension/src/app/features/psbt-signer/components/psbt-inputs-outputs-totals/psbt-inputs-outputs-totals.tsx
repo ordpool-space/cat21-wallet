@@ -1,3 +1,5 @@
+import { Fragment } from 'react';
+
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { Box, styled } from 'leather-styles/jsx';
 
@@ -20,7 +22,7 @@ function GroupAmounts({ group, title }: { group: AmountGroup; title: string | nu
   const received = group.amounts.filter(({ amount }) => amount < 0n);
   // With one card the text about what can change names the protected output.
   const protectedOutput = title ? group.protectedOutput : null;
-  if (group.amounts.length === 0 && !protectedOutput) return null;
+  if (group.amounts.length === 0 && group.missing.length === 0 && !protectedOutput) return null;
   return (
     <PsbtRequestDetailsSectionLayout p="unset" data-testid={SendCryptoAssetSelectors.PsbtAmounts}>
       {title ? (
@@ -28,6 +30,18 @@ function GroupAmounts({ group, title }: { group: AmountGroup; title: string | nu
           {title}
         </styled.span>
       ) : null}
+      {group.missing.map((address, index) => (
+        <styled.span
+          key={index}
+          textStyle="label.02"
+          overflowWrap="anywhere"
+          px="space.05"
+          pt="space.05"
+          data-testid={SendCryptoAssetSelectors.PsbtMissingAmount}
+        >
+          {`Not complete: the amount of your coin at ${address} is not known.`}
+        </styled.span>
+      ))}
       {transferred.length > 0 ? (
         <Box p="space.05" data-testid={SendCryptoAssetSelectors.PsbtTransfer}>
           <PsbtRequestDetailsSectionHeader title="You'll transfer" />
@@ -71,12 +85,35 @@ function cardTitle({ positions, spentWith }: AmountGroup): string {
   return `I${text.join(', spent together with ').slice(1)}`;
 }
 
-function unsignedText({ address, amount, carries, spentBy }: UnsignedCoin): string {
-  const coin =
-    spentBy === 'our-key'
-      ? `This transaction also spends your coin at ${address}, which this request does not ask you to sign.`
-      : `This transaction also spends ${amountText(amount)} held at ${address}, which this request does not ask you to sign. This coin has its own spending rules.`;
-  return carries ? `${coin} It carries ${carries}.` : coin;
+function unsignedText({ address, amount, spentBy }: UnsignedCoin): string {
+  const isOwnRules = spentBy === 'own-rules';
+  const coin = isOwnRules && amount !== null ? `${amountText(amount)} held` : 'your coin';
+  const text = `This transaction also spends ${coin} at ${address}, which this request does not ask you to sign.`;
+  return isOwnRules ? `${text} This coin has its own spending rules.` : text;
+}
+
+/** What stands before a name in "It carries A, B and C". */
+function wordsBefore(index: number, count: number): string {
+  if (index === 0) return ' It carries ';
+  return index === count - 1 ? ' and ' : ', ';
+}
+
+/** Every asset on the coin, a shortened name with the full one in its tooltip. */
+function CarriedText({ carries: { assets, isComplete } }: Pick<UnsignedCoin, 'carries'>) {
+  return (
+    <>
+      {assets.map(({ name, fullName }, index) => (
+        <Fragment key={index}>
+          {wordsBefore(index, assets.length)}
+          <span title={fullName ?? undefined}>{name}</span>
+        </Fragment>
+      ))}
+      {assets.length > 0 ? '.' : null}
+      {isComplete
+        ? null
+        : ` What ${assets.length > 0 ? 'else ' : ''}it carries could not be checked.`}
+    </>
+  );
 }
 
 /* HACK -- Cat21: what the person can lose through the signatures, whatever form their address has,
@@ -94,6 +131,7 @@ export function PsbtInputsOutputsTotals() {
           data-testid={SendCryptoAssetSelectors.PsbtUnsignedCoin}
         >
           {unsignedText(coin)}
+          <CarriedText carries={coin.carries} />
         </styled.span>
       ))}
       {ownRules.map(({ address, amount, position }) => (

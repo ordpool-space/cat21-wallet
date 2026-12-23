@@ -9,13 +9,14 @@ import {
   fingerprint,
   foreignKey,
   psbtOf,
+  secondAccountKeys,
   segwitKey,
   segwitPayment,
   taprootKey,
   taprootPayment,
   walletWrapper,
 } from '@tests/unit/psbt-signing-wallet';
-import { shownRequest } from '@tests/unit/shown-request';
+import { addressOnMainnet, shownRequest } from '@tests/unit/shown-request';
 import { Psbt } from 'bitcoinjs-lib';
 import AppClient from 'ledger-bitcoin';
 
@@ -35,6 +36,11 @@ const mocks = vi.hoisted(() => ({
   toDevice: vi.fn(),
   listen: vi.fn(),
   getTransactionHex: vi.fn(),
+}));
+// No scan ran yet: the wallet knows its addresses from its keys alone.
+vi.mock('@leather.io/services', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  getAddressScanService: () => ({ highestUsedIndices: () => ({ receive: -1, change: -1 }) }),
 }));
 vi.mock('@app/common/initial-search-params', () => ({
   initialSearchParams: new URLSearchParams(),
@@ -212,6 +218,37 @@ describe('the signer', () => {
         request: { kind: 'own-inputs' },
       })
     ).rejects.toThrow(signingPlanCopy.noParent(1));
+  });
+});
+
+describe('the addresses of the check', () => {
+  const second = [secondAccountKeys.segwit, secondAccountKeys.taproot].map(
+    ({ publicKey }) => publicKey
+  );
+  const secondScripts = [
+    btc.p2wpkh(second[0]).script,
+    btc.p2tr(second[1].slice(1)).script,
+    btc.p2sh(btc.p2wpkh(second[0])).script,
+  ];
+
+  it.each(secondScripts)('come from the keys, whatever the dialog knew (%#)', async script => {
+    const address = addressOnMainnet(script);
+    if (!address) throw new Error('The test script has no address');
+    serve([
+      ownOutput,
+      { ...ownOutput, scriptpubkey: bytesToHex(script), scriptpubkey_address: address },
+    ]);
+    const tx = psbtOf([inputOf(0, segwitScript), inputOf(1, script)]);
+    const args = { tx, request: { kind: 'own-inputs' as const } };
+    await expect(
+      signer().signPsbt({ ...args, approval: approve(shownOf(tx), 0, 1) })
+    ).rejects.toThrow(signedAsShownCopy.differs);
+
+    const keys = { segwit: segwitKey.publicKey, taproot: taprootKey.publicKey };
+    const wallet = { own: new Set([...home, address]), home };
+    const { shown } = shownRequest({ tx, keys, wallet });
+    const signed = await signer().signPsbt({ ...args, approval: approve(shown, 0, 1) });
+    expect(signatures(signed)).toEqual([1, 0]);
   });
 });
 

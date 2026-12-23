@@ -35,6 +35,7 @@ export enum SendCryptoAssetSelectors {
   PsbtReceive = 'psbt-receive',
   PsbtOwnRules = 'psbt-own-rules',
   PsbtUnsignedCoin = 'psbt-unsigned-coin',
+  PsbtMissingAmount = 'psbt-missing-amount',
   PsbtProtected = 'psbt-protected',
   PsbtCanChange = 'psbt-can-change',
   PsbtToRead = 'psbt-to-read',

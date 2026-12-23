@@ -4,7 +4,7 @@ import { type CoinAssetKind, type UtxoAssetDetail, coinAssetLines } from 'ordpoo
 
 import type { SignedInputContent } from '@app/features/plain-send-coins/plain-send-coins.types';
 
-import type { PsbtSigningPlan, SigningTarget } from './psbt-signing.types';
+import type { CoinAtInput, PsbtSigningPlan, SigningTarget } from './psbt-signing.types';
 import { type PlacedAsset, isLandingCertain, isTransactionFixed } from './signature-scope';
 import type { RequestOutput } from './signed-amounts';
 
@@ -32,6 +32,8 @@ export const whatCanChangeCopy = {
 /** An asset whose way is open after signing: what the dialog says, and what the person ticks. */
 interface AssetAtRisk {
   text: string;
+  /** The coin the statement is about. */
+  coin: CoinAtInput;
   /** Names this very statement for this very request; another content or request has another one. */
   token: string;
   /** The label of the checkbox. */
@@ -69,27 +71,52 @@ function placeOf(kind: CoinAssetKind | undefined): PlacedAsset {
   return kind === 'rune' ? { kind } : { kind: 'sat', offset: null };
 }
 
+interface NamedAsset {
+  name: string;
+  /** What `name` shortens, or `null` when it is complete. */
+  fullName: string | null;
+  asset: PlacedAsset;
+}
+
+const unknownContent: NamedAsset = {
+  name: unknownAsset,
+  fullName: null,
+  asset: { kind: 'unknown' },
+};
+
 /** Each named asset with its place; the scan does not say on which sat most of them sit. */
-function placedAssets(assets: UtxoAssetDetail): { name: string; asset: PlacedAsset }[] {
-  const named = coinAssetLines(assets).map(({ parts, text }) => ({
+function placedAssets(assets: UtxoAssetDetail): NamedAsset[] {
+  const named = coinAssetLines(assets).map(({ parts, text, title }) => ({
     name: text,
+    fullName: title,
     asset: placeOf(parts?.kind),
   }));
   const isComplete = named.length > 0 && !assets.incomplete;
-  return isComplete ? named : [...named, { name: unknownAsset, asset: { kind: 'unknown' } }];
+  return isComplete ? named : [...named, unknownContent];
 }
 
-function placedContent(content: SignedInputContent): { name: string; asset: PlacedAsset }[] {
+function placedContent(content: SignedInputContent): NamedAsset[] {
   // Confirm stays off until every coin is checked, so there is nothing to ask before that.
   if (content.state === 'plain' || content.state === 'checking') return [];
   if (content.state === 'assets') return placedAssets(content.assets);
-  return [{ name: unknownAsset, asset: { kind: 'unknown' } }];
+  return [unknownContent];
 }
 
-/** The names of the assets on a coin, or `null` when it has none or is still checked. */
-export function assetsCarried(content: SignedInputContent): string | null {
-  const names = placedContent(content).map(({ name }) => name);
-  return names.length > 0 ? listOf(names) : null;
+/** What a coin carries: every asset that could be named, and whether that is all. */
+export interface CoinContents {
+  assets: Pick<NamedAsset, 'name' | 'fullName'>[];
+  isComplete: boolean;
+}
+
+/** What the dialog says a coin carries; nothing for plain bitcoin and while it is checked. */
+export function assetsCarried(content: SignedInputContent): CoinContents {
+  const placed = placedContent(content);
+  return {
+    assets: placed.flatMap(({ asset, name, fullName }) =>
+      asset.kind === 'unknown' && name === unknownAsset ? [] : [{ name, fullName }]
+    ),
+    isComplete: !placed.includes(unknownContent),
+  };
 }
 
 /**
@@ -144,6 +171,7 @@ export function whatCanChange({
     if (names.length === 0) return [];
     const asset = listOf(names);
     const ownOutput = scope.outputs === 'own-position' ? outputs[position] : undefined;
+    const coin = { position, outpoint };
     const token = bytesToHex(
       sha256(utf8ToBytes(JSON.stringify([psbtHex, position, sighashType, names])))
     );
@@ -151,6 +179,7 @@ export function whatCanChange({
       const paid = formatAmount(ownOutput.amount);
       return [
         {
+          coin,
           token,
           text: whatCanChangeCopy.exchanged(asset, paid, ownOutput.address),
           statements: [whatCanChangeCopy.exchangedConsent(asset, formatAmount(amount), paid)],
@@ -160,7 +189,9 @@ export function whatCanChange({
     const says = isTransactionFixed(target)
       ? whatCanChangeCopy.placeUnknown
       : whatCanChangeCopy.mayBeLost;
-    return [{ token, text: says(asset), statements: [whatCanChangeCopy.mayBeLostConsent(asset)] }];
+    return [
+      { coin, token, text: says(asset), statements: [whatCanChangeCopy.mayBeLostConsent(asset)] },
+    ];
   }
 
   return { text: text(), assets: targets.flatMap(assetsOf) };

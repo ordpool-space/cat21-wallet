@@ -161,8 +161,16 @@ request is refused. A request is signed as a whole or not at all:
   go elsewhere, or when it is not known what the coin carries. Each signature
   stands for itself: what it does not fix by its own type is not counted as
   coming back. The signatures handed out are the ones the dialog showed.
-- Every input that spends a coin of the wallet, of any of its accounts, is shown
-  as spent, whether `signAtIndex` names it or not.
+- Every input that spends a coin of the wallet, of any account it lists, is shown
+  as spent, whether `signAtIndex` names it or not. Its amount is shown when the
+  network has the coin, when the PSBT carries the parent transaction, or when
+  every signature is a taproot one without `ANYONECANPAY`, which commits to it.
+  Otherwise the card says that this amount is missing.
+- These coins count as somebody else's: coins of an account of the seed that the
+  wallet does not list (after a restore with fewer accounts than before, for
+  example), of an address more than the gap limit past the highest used one the
+  wallet knows, of a further address in another form than its own, and of a bare
+  public key.
 - Inputs of others stay as they came. An input that already carries a valid
   signature of the account, or is final, is not signed again and is shown as
   spent. One with a signature of the account that is not valid refuses the

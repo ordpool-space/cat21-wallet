@@ -7,6 +7,7 @@ import { truncateMiddle } from '@leather.io/utils';
 import { Cat21CoinContentLine } from '@app/features/cat21-confirmation/cat21-coin-content-line';
 import { coinOnNetworkCopy } from '@app/features/psbt-signer/coin-on-network';
 import type { CoinsOnNetwork } from '@app/features/psbt-signer/hooks/use-coins-on-network';
+import type { CoinAtInput } from '@app/features/psbt-signer/psbt-signing.types';
 
 import { plainSendCopy, useCoinLinkFor } from './plain-send-coins-notice';
 import { coinOutpoint } from './plain-send-coins.model';
@@ -60,6 +61,7 @@ export function inputsTheWalletNames(
 /** An input the dialog names: its outpoint, or `null` when the PSBT names none. */
 interface SignedOutpoint {
   key: string;
+  position: number;
   outpoint: string | null;
 }
 
@@ -77,9 +79,16 @@ function signedOutpoints(inputs: SignedInput[]): SignedOutpoint[] {
   return inputs.flatMap((input, position): SignedOutpoint[] => {
     if (!input.named) return [];
     const key = `input-${position}`;
-    if (input.index == null || input.txid === '') return [{ key, outpoint: null }];
-    return [{ key, outpoint: coinOutpoint({ txid: input.txid, vout: input.index }) }];
+    if (input.index == null || input.txid === '') return [{ key, position, outpoint: null }];
+    return [{ key, position, outpoint: coinOutpoint({ txid: input.txid, vout: input.index }) }];
   });
+}
+
+/** The coins this part names the content of, each at its input. */
+export function coinsNamed(inputs: SignedInput[]): CoinAtInput[] {
+  return signedOutpoints(inputs).flatMap(({ position, outpoint }) =>
+    outpoint === null ? [] : [{ position, outpoint }]
+  );
 }
 
 /** The coins to scan, each once: a request can name a coin at two inputs. */

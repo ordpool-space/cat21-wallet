@@ -8,14 +8,21 @@ import { PsbtInputOutputItemLayout } from '../../psbt-input-output-item.layout';
 
 const hoverLabel = `Value you're approving as contribution to transaction.`;
 
-export function PsbtInputItem({ utxo }: { utxo: PsbtInput }) {
+interface PsbtInputItemProps {
+  utxo: PsbtInput;
+  /** HACK -- Cat21: whether anything but the request says how much the coin is. */
+  isAmountKnown: boolean;
+}
+
+export function PsbtInputItem({ utxo, isAmountKnown }: PsbtInputItemProps) {
   if (utxo.address === null) return null;
 
   return (
     <PsbtInputOutputItemLayout
       address={truncateMiddle(utxo.address)}
       addressHoverLabel={utxo.address}
-      amount={formatCurrency(createMoney(utxo.value, 'BTC'))}
+      // HACK -- Cat21: upstream: amount={formatCurrency(createMoney(utxo.value, 'BTC'))}
+      amount={isAmountKnown ? formatCurrency(createMoney(utxo.value, 'BTC')) : 'Amount not known'}
       label={
         utxo.toSign ? (
           <BadgeWithTooltip hoverLabel={hoverLabel} label="Approve" outlined />

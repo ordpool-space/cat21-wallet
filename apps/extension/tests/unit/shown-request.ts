@@ -8,7 +8,11 @@ import {
   type SigningRequest,
   planPsbtSigning,
 } from '@app/features/psbt-signer/psbt-signing-plan';
-import type { ShownRequest, WalletAddresses } from '@app/features/psbt-signer/psbt-signing.types';
+import type {
+  ApprovedCoin,
+  ShownRequest,
+  WalletAddresses,
+} from '@app/features/psbt-signer/psbt-signing.types';
 import { signedAmounts } from '@app/features/psbt-signer/signed-amounts';
 import { assetsCarried, whatCanChange } from '@app/features/psbt-signer/what-can-change';
 
@@ -25,6 +29,8 @@ interface ShownRequestArgs {
   request?: SigningRequest;
   allowed?: number[];
   contentOf?(outpoint: string): SignedInputContent;
+  /** Positions of the inputs whose amount only the request says. */
+  unknownAmounts?: number[];
 }
 
 /** The plan of a mainnet request and what the dialog shows of it, every coin known. */
@@ -35,21 +41,26 @@ export function shownRequest({
   request = { kind: 'own-inputs' },
   allowed,
   contentOf = () => ({ state: 'plain' }),
+  unknownAmounts = [],
 }: ShownRequestArgs) {
   const plan = planPsbtSigning(getPsbtTxInputs(tx), tx.outputsLength, keys, request, allowed);
   const outputs = getPsbtTxOutputs(tx).map(({ amount = 0n, script }) => ({
     address: script ? addressOnMainnet(script) : null,
     amount,
   }));
+  function isAmountKnown(position: number) {
+    return !unknownAmounts.includes(position);
+  }
   const shown: ShownRequest = {
-    wallet,
     inputs: plan.targets,
+    contents: plan.coins.map(({ outpoint }, position) => ({ position, outpoint })),
     amounts: signedAmounts({
       plan,
       outputs,
       wallet,
       addressOf: addressOnMainnet,
       carriedBy: outpoint => assetsCarried(contentOf(outpoint)),
+      isAmountKnown,
     }),
     change: whatCanChange({
       psbtHex: '',
@@ -57,9 +68,15 @@ export function shownRequest({
       outputs,
       ownAddresses: wallet.home,
       contentOf,
-      isAmountKnown: () => true,
+      isAmountKnown,
       formatAmount: amount => `${amount} sats`,
     }),
   };
-  return { plan, shown };
+  const coins = plan.coins.map(
+    ({ outpoint }, position): ApprovedCoin => ({
+      outpoint,
+      shown: isAmountKnown(position) ? 'found' : 'not-found',
+    })
+  );
+  return { plan, coins, shown };
 }

@@ -17,6 +17,7 @@ import type { SigningRequest } from '../psbt-signing-plan';
 import type { RequestApproval } from '../psbt-signing.types';
 import { assertSignedAsShown } from '../signed-as-shown';
 import { useAddressOfScript } from './use-address-of-script';
+import { useCheckAddresses } from './use-check-addresses';
 import { usePsbtSigningGate } from './use-psbt-signing-gate';
 
 export type RawPsbt = ReturnType<typeof RawPSBTV0.decode>;
@@ -35,6 +36,7 @@ export function usePsbtSigner() {
   const signBitcoinTx = useSignBitcoinTx();
   const passSigningGate = usePsbtSigningGate();
   const addressOf = useAddressOfScript();
+  const readOurAddresses = useCheckAddresses();
 
   return useMemo(
     () => ({
@@ -42,6 +44,7 @@ export function usePsbtSigner() {
       // network right before. Upstream:
       // async signPsbt({ allowedSighash, signingConfig, tx }: SignPsbtArgs) {
       async signPsbt({ allowedSighash, approval, request, tx }: SignPsbtArgs) {
+        const wallet = await readOurAddresses();
         const signingConfig = await passSigningGate({ tx, request, allowedSighash, approval });
         // Every input asked for already carries our signature.
         if (signingConfig.length === 0) return tx;
@@ -49,7 +52,7 @@ export function usePsbtSigner() {
         // HACK -- Cat21: the finished signatures are the ones the dialog showed, or nobody
         // gets them. Upstream: return signBitcoinTx(tx.toPSBT(), signingConfig);
         const signed = await signBitcoinTx(tx.toPSBT(), signingConfig, allowedSighash);
-        assertSignedAsShown(tx, signed, approval.shown, addressOf);
+        assertSignedAsShown(tx, signed, approval, { wallet, addressOf });
         return signed;
       },
       getPsbtAsTransaction(psbt: string | Uint8Array) {
@@ -70,6 +73,6 @@ export function usePsbtSigner() {
         }
       },
     }),
-    [addMissingTapInteralKeys, addressOf, passSigningGate, signBitcoinTx]
+    [addMissingTapInteralKeys, addressOf, passSigningGate, readOurAddresses, signBitcoinTx]
   );
 }

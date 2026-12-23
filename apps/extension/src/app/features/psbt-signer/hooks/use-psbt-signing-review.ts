@@ -12,6 +12,7 @@ import { coinOnNetworkCopy, inputsOnNetwork, refusalAfterRead } from '../coin-on
 import { refusalOfExistingSignatures } from '../existing-signature';
 import { planPsbtSigning, signingRequestOf } from '../psbt-signing-plan';
 import type { ApprovedCoin, InputOnNetwork, ShownRequest } from '../psbt-signing.types';
+import { isEveryAmountFixed } from '../signature-scope';
 import { signedAmounts, unsignedPositions } from '../signed-amounts';
 import { assetsCarried, whatCanChange } from '../what-can-change';
 import { useAddressOfScript } from './use-address-of-script';
@@ -57,8 +58,10 @@ interface PsbtSigningReview {
   networkInputs: InputOnNetwork[] | null;
   /** The coins of the request with what is known about each: what Confirm approves. */
   approvedCoins: ApprovedCoin[];
-  /** What the dialog shows, for its parts and for the check of the finished signatures. */
-  shown: ShownRequest;
+  /** Positions of the inputs whose amount only the request says. */
+  unknownAmounts: number[];
+  /** What the dialog shows of the plan; the coins with their contents come from the part that shows them. */
+  shown: Omit<ShownRequest, 'contents'>;
 }
 
 /**
@@ -133,6 +136,16 @@ export function usePsbtSigningReview({
       : 'coin-unknown';
   }
 
+  function isAmountKnown(position: number): boolean {
+    const { isProven, outpoint } = plan.coins[position];
+    // While the coins are read, Confirm is off.
+    return isProven || coins.coinOf(outpoint)?.state !== 'not-found';
+  }
+  function isSigned(position: number): boolean {
+    return plan.targets.some(target => target.position === position);
+  }
+  const isEveryAmountCertain = plan.targets.length > 0 && plan.targets.every(isEveryAmountFixed);
+
   return {
     ownInputs: [...new Set([...plan.ownInputs, ...unsigned])],
     isReadingAddresses: addresses.isReading,
@@ -142,8 +155,10 @@ export function usePsbtSigningReview({
     fee: feeKnowledge(),
     networkInputs,
     approvedCoins: read.map(({ outpoint, state }) => ({ outpoint, shown: state })),
+    unknownAmounts: plan.coins.flatMap((_, position) =>
+      isSigned(position) || isAmountKnown(position) || isEveryAmountCertain ? [] : [position]
+    ),
     shown: {
-      wallet,
       inputs: plan.targets.map(({ position, outpoint, amount, sighashType }) => ({
         position,
         outpoint,
@@ -156,6 +171,7 @@ export function usePsbtSigningReview({
         wallet,
         addressOf,
         carriedBy: outpoint => assetsCarried(contents.contentOf(outpoint)),
+        isAmountKnown,
       }),
       change: whatCanChange({
         psbtHex,
@@ -163,9 +179,7 @@ export function usePsbtSigningReview({
         outputs: requestOutputs,
         ownAddresses,
         contentOf: contents.contentOf,
-        isAmountKnown: position =>
-          plan.coins[position].isProven ||
-          coins.coinOf(plan.coins[position].outpoint)?.state !== 'not-found',
+        isAmountKnown,
         formatAmount: amount => formatCurrency(createMoney(Number(amount), 'BTC')),
       }),
     },

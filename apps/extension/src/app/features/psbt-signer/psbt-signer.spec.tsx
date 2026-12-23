@@ -1010,7 +1010,48 @@ describe('what stays open after signing', () => {
   });
 });
 
+/** What a screen reader reads after the name of the button. */
+function descriptionOfConfirm() {
+  const id = confirmButton().getAttribute('aria-describedby');
+  return id === null ? null : document.getElementById(id)?.textContent;
+}
+
 describe('Confirm of a request that leaves something open', () => {
+  it('says nothing about the amounts any more when only the tick is missing', async () => {
+    openWindow({ isInView: false });
+    mocks.scan.mockResolvedValue(hasAssets(assetDetails.inscription));
+    const inputs = [{ ...paymentInput, sighashType: SINGLE_ANYONECANPAY }];
+    serveCoins(inputs);
+    openTyped({ inputs, outputs: [back] });
+    const box = await screen.findByTestId('cat21-asset-consent-checkbox');
+    await waitFor(() => expect(screen.queryByText('Checking…')).toBeNull());
+    expect(descriptionOfConfirm()).toBe('Scroll down to see all amounts.');
+    act(scrollToEnd);
+    expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([]);
+    expect(descriptionOfConfirm()).toBeNull();
+    expect(confirmButton()).toHaveProperty('disabled', true);
+    fireEvent.click(box);
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+  });
+
+  it('is free at once when everything is in the window', async () => {
+    const inputs = [{ ...paymentInput, sighashType: SINGLE_ANYONECANPAY }];
+    serveCoins(inputs);
+    openTyped({ inputs, outputs: [back] });
+    expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([]);
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+  });
+
+  it('has a part to scroll that takes the focus of the keyboard', () => {
+    serveCoins([paymentInput]);
+    openTyped({ inputs: [paymentInput], outputs: [back] });
+    const region = screen.getByRole('region', { name: 'Transaction' });
+    region.focus();
+    expect(document.activeElement).toBe(region);
+    expect(region.contains(screen.getByTestId(SendCryptoAssetSelectors.PsbtAmounts))).toBe(true);
+    expect(region.contains(confirmButton())).toBe(false);
+  });
+
   it('waits until the amounts and the text below them were in the window', async () => {
     openWindow({ isInView: false });
     const inputs = [
@@ -1021,11 +1062,13 @@ describe('Confirm of a request that leaves something open', () => {
     openTyped({ inputs, outputs: [back, away] });
     await waitFor(() => expect(screen.queryByText('Checking…')).toBeNull());
     expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([
-      '2 separate amounts. Scroll down to see them all.',
+      'Scroll down to see all amounts.',
     ]);
     expect(confirmButton()).toHaveProperty('disabled', true);
+    expect(descriptionOfConfirm()).toBe('Scroll down to see all amounts.');
     act(scrollToEnd);
     expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([]);
+    expect(descriptionOfConfirm()).toBeNull();
     await confirm();
     expect(signatures(await signedPsbt())).toEqual([1, 1]);
   });
@@ -1054,6 +1097,19 @@ describe('several inputs', () => {
     expect(textOf(SendCryptoAssetSelectors.PsbtCanChange)).toEqual([
       'Others can still add coins to this transaction after you sign it. The outputs stay as shown.',
     ]);
+  });
+
+  it('are all named on a card that counts them', () => {
+    const inputs = [
+      { ...paymentInput, sighashType: SINGLE },
+      ordinalsInput,
+      { ...paymentInput, txid: 'ef'.repeat(32) },
+    ];
+    serveCoins(inputs);
+    openTyped({ inputs, outputs: [back, away] });
+    expect(textOf(SendCryptoAssetSelectors.PsbtAmounts)[1]).toContain(
+      'Input 1, spent together with inputs 2 and 3'
+    );
   });
 
   it('name on each card the one output its signature protects', async () => {
@@ -1128,15 +1184,55 @@ describe('an own coin the request does not sign', () => {
     );
   });
 
-  it('is named with what it carries', async () => {
-    mocks.scan.mockResolvedValue(hasAssets(assetDetails.inscription));
+  async function openWithContent(scan: Promise<UtxoClassification>) {
+    mocks.scan.mockImplementation((outpoint: string) =>
+      outpoint === `${foreignTxid}:0` ? scan : Promise.resolve(cleanScan)
+    );
     const inputs = [paymentInput, ofSecondAccount];
     serveCoins(inputs);
     openTyped({ inputs, outputs: [away] });
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
-    expect(textOf(SendCryptoAssetSelectors.PsbtUnsignedCoin)).toEqual([
-      `${lineFor(ofSecondAccount)} It carries Inscription abababab…abababi0.`,
+    return screen.getByTestId(SendCryptoAssetSelectors.PsbtUnsignedCoin);
+  }
+  const ids = ['1', '2', '3', '4'].map(digit => `${digit.repeat(64)}i0`);
+  const four = { ...assetDetails.inscription, inscriptionIds: ids };
+
+  it('is named with everything it carries, the full ids in the tooltips', async () => {
+    const line = await openWithContent(Promise.resolve(hasAssets(four)));
+    const names = ids.map(id => `Inscription ${id.slice(0, 8)}…${id.slice(-8)}`);
+    expect(line.textContent).toBe(
+      `${lineFor(ofSecondAccount)} It carries ${names.slice(0, 3).join(', ')} and ${names[3]}.`
+    );
+    const titles = [...line.querySelectorAll('[title]')].map(name => name.getAttribute('title'));
+    expect(titles).toEqual(ids);
+  });
+
+  it('says so when what it carries could not be checked, in whole or in part', async () => {
+    const line = await openWithContent(Promise.reject(new Error('no answer')));
+    expect(line.textContent).toBe(
+      `${lineFor(ofSecondAccount)} What it carries could not be checked.`
+    );
+    cleanup();
+    const partly = { ...assetDetails.inscription, incomplete: true };
+    expect((await openWithContent(Promise.resolve(hasAssets(partly)))).textContent).toBe(
+      `${lineFor(ofSecondAccount)} It carries Inscription abababab…abababi0. What else it carries could not be checked.`
+    );
+  });
+
+  it('leaves the card without its amount when only the request says it', async () => {
+    const inputs = [paymentInput, ofSecondAccount];
+    serveCoins([paymentInput]);
+    openTyped({ inputs, outputs: [away] });
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    const script = ofSecondAccount.witnessUtxo.script;
+    expect(textOf(SendCryptoAssetSelectors.PsbtMissingAmount)).toEqual([
+      `Not complete: the amount of your coin at ${addressOf(script, 'mainnet')} is not known.`,
     ]);
+    expect(rowsOf(SendCryptoAssetSelectors.PsbtTransfer, [script])).toEqual([]);
+    screen.getAllByText('See details').forEach(link => fireEvent.click(link));
+    expect(screen.getAllByText('Amount not known')).toHaveLength(1);
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1, 0]);
   });
 });
 

@@ -1,5 +1,6 @@
 import type { PsbtSigningPlan, SigningTarget, WalletAddresses } from './psbt-signing.types';
-import { isOutputFixed } from './signature-scope';
+import { isEveryAmountFixed, isOutputFixed } from './signature-scope';
+import type { CoinContents } from './what-can-change';
 
 /** An output of a request with its address in the form of the request's network. */
 export interface RequestOutput {
@@ -20,6 +21,8 @@ export interface AmountGroup {
   /** Positions of the other coins of ours the card counts. */
   spentWith: number[];
   amounts: AddressAmount[];
+  /** The addresses of the coins of ours whose amount is not known, so that `amounts` lacks it. */
+  missing: string[];
   /** The one output the signature fixes, or `null` when it fixes every one. */
   protectedOutput: RequestOutput | null;
 }
@@ -32,10 +35,12 @@ interface OwnRulesCoin {
 }
 
 /** A coin of ours the transaction spends and this request does not have the wallet sign. */
-export interface UnsignedCoin extends OwnRulesCoin {
+export interface UnsignedCoin extends Omit<OwnRulesCoin, 'amount'> {
+  outpoint: string;
+  /** `null` when only the request says how much it is. */
+  amount: bigint | null;
   spentBy: SigningTarget['spentBy'];
-  /** The assets on the coin, or `null` for plain bitcoin. */
-  carries: string | null;
+  carries: CoinContents;
 }
 
 export interface SignedAmounts {
@@ -74,8 +79,24 @@ export function unsignedPositions(args: CoinsOfOursArgs): number[] {
 
 interface SignedAmountsArgs extends CoinsOfOursArgs {
   outputs: RequestOutput[];
-  /** The names of the assets on a coin, or `null` for plain bitcoin. */
-  carriedBy(outpoint: string): string | null;
+  carriedBy(outpoint: string): CoinContents;
+  /** Whether the amount of this input is known from the network or from its parent transaction. */
+  isAmountKnown(position: number): boolean;
+}
+
+/**
+ * Whether the amount of a coin is certain for whoever uses these signatures: it
+ * is known, or each of them is invalid with another one.
+ */
+function isAmountCertain(
+  position: number,
+  signed: SigningTarget[],
+  isAmountKnown: SignedAmountsArgs['isAmountKnown']
+): boolean {
+  return (
+    isAmountKnown(position) ||
+    (signed.length > 0 && signed.every(target => isEveryAmountFixed(target)))
+  );
 }
 
 /**
@@ -86,7 +107,7 @@ interface SignedAmountsArgs extends CoinsOfOursArgs {
  * cards count a coin more than once and are not to be added up.
  */
 export function signedAmounts(args: SignedAmountsArgs): SignedAmounts {
-  const { plan, outputs, wallet, addressOf, carriedBy } = args;
+  const { plan, outputs, wallet, addressOf, carriedBy, isAmountKnown } = args;
   const { coins, ownRules, targets } = plan;
   const ours = coinsOfOurs(args);
   const unsigned = unsignedPositions(args);
@@ -108,6 +129,21 @@ export function signedAmounts(args: SignedAmountsArgs): SignedAmounts {
       amount === 0n ? [] : [{ address, amount }]
     );
   }
+  function certainAmounts(spent: number[], signed: SigningTarget[], paid: RequestOutput[]) {
+    // A signature commits to the amount of its own input; for a legacy one the plan asks for the
+    // parent transaction.
+    const certain = spent.filter(
+      position =>
+        signed.some(target => target.position === position) ||
+        isAmountCertain(position, signed, isAmountKnown)
+    );
+    return {
+      amounts: amountsOf(certain, paid),
+      missing: spent
+        .filter(position => !certain.includes(position))
+        .map(position => placeOf(position).address),
+    };
+  }
   function groupOf(group: SigningTarget[]): AmountGroup {
     const [first] = group;
     const positions = group.map(({ position }) => position);
@@ -118,8 +154,9 @@ export function signedAmounts(args: SignedAmountsArgs): SignedAmounts {
     return {
       positions,
       spentWith: spent.filter(position => !positions.includes(position)),
-      amounts: amountsOf(
+      ...certainAmounts(
         spent,
+        group,
         outputs.filter((_, vout) => isOutputFixed(first, vout))
       ),
       protectedOutput: isSingle ? outputs[first.position] : null,
@@ -139,7 +176,7 @@ export function signedAmounts(args: SignedAmountsArgs): SignedAmounts {
     groups.unshift({
       positions: [],
       spentWith: uncounted,
-      amounts: amountsOf(uncounted, []),
+      ...certainAmounts(uncounted, [], []),
       protectedOutput: null,
     });
   }
@@ -152,6 +189,8 @@ export function signedAmounts(args: SignedAmountsArgs): SignedAmounts {
     ),
     unsigned: unsigned.map(position => ({
       ...placeOf(position),
+      amount: isAmountCertain(position, targets, isAmountKnown) ? coins[position].amount : null,
+      outpoint: coins[position].outpoint,
       spentBy: ownRules.includes(position) ? 'own-rules' : 'our-key',
       carries: carriedBy(coins[position].outpoint),
     })),

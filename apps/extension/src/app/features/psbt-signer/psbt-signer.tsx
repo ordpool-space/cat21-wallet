@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useId, useMemo, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 
 import { PsbtSelectors } from '@tests/selectors/requests.selectors';
@@ -19,6 +19,7 @@ import { PopupHeader } from '@app/features/container/headers/popup.header';
 // HACK -- Cat21: names what each signed input carries, from the coin scan.
 import {
   PsbtSignedInputsContent,
+  coinsNamed,
   inputsTheWalletNames,
   useIsCheckingNamedInputs,
 } from '@app/features/plain-send-coins/psbt-signed-inputs-content';
@@ -167,16 +168,18 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
   // HACK -- Cat21: when something stays open after signing, Confirm waits until the amounts and
   // the text below them were in the window.
   const { setEnd, isSeen } = useSeen(psbtHex);
-  const amountCount = amounts.groups.length;
   const isSomethingOpen = change.text !== null || change.assets.length > 0;
   const isToRead = isSomethingOpen && !isSeen;
   const isRefused = review.refusal !== null;
+  const isToReadShown = isToRead && !isRefused;
+  const toReadId = useId();
   useTellRefusal(isRefused, onRefusalShown);
 
   useBreakOnNonCompliantEntity(psbtOutputs.map(output => output.address ?? ''));
 
   const psbtSignerContext: PsbtSignerContext = {
     amounts,
+    unknownAmounts: review.unknownAmounts,
     fee,
     psbtInputs,
     psbtOutputs,
@@ -191,7 +194,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
         inputs: psbtTxInputs,
         // HACK -- Cat21: the coins of this dialog, for the signer.
         approvedCoins: review.approvedCoins,
-        shown: review.shown,
+        shown: { ...review.shown, contents: coinsNamed(namedInputs) },
       })
     );
   }
@@ -212,21 +215,24 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
         dataTestId={PsbtSelectors.PsbtSignerCard}
         contentStyle={{
           maxHeight: '80vh',
+          // HACK -- Cat21: the arrow keys scroll it too, so all of it can be seen without a mouse.
+          role: 'region',
+          'aria-label': 'Transaction',
+          tabIndex: 0,
         }}
         overflow="hidden"
         footerBorder
         footer={
           <ButtonRow flexDirection="row" flexWrap="wrap">
             {/* HACK -- Cat21: why Confirm waits, right above it. */}
-            {isToRead && !isRefused ? (
+            {isToReadShown ? (
               <styled.p
                 textStyle="caption.01"
                 width="100%"
+                id={toReadId}
                 data-testid={SendCryptoAssetSelectors.PsbtToRead}
               >
-                {amountCount > 1
-                  ? `${amountCount} separate amounts. Scroll down to see them all.`
-                  : 'Scroll down to see what can still change.'}
+                Scroll down to see all amounts.
               </styled.p>
             ) : null}
             {/* HACK -- Cat21: stable testids so the ordpool regtest specs target
@@ -248,6 +254,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
               flexGrow={1}
               // HACK -- Cat21: upstream: aria-busy={isBroadcasting}
               aria-busy={signing.isRunning || isBroadcasting}
+              aria-describedby={isToReadShown ? toReadId : undefined}
               data-testid="sign-psbt-confirm-button"
               // HACK -- Cat21: live once every coin is checked and nothing refuses the
               // request; a busy button is disabled by itself. Upstream has no `disabled` and:
