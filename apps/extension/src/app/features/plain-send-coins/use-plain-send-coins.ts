@@ -120,7 +120,7 @@ export interface PlainSendCoinsView extends PlainSendCoins {
   retryScans(): void;
   /**
    * Whether coins that could pay for a send are read again. Their status is
-   * `checking` then, so no button of a send is on.
+   * `checking` then, and no new transaction is made from them.
    */
   isReadAgain: boolean;
   /** Reads the payment coin set afresh. */
@@ -162,9 +162,11 @@ export function usePlainSendCoins(): PlainSendCoinsView {
       return scans.scanOf(coinOutpoint(coin));
     },
   });
-  // Every button of a send waits for the status, so this is the one place that
-  // turns them off while something is read again. Coins that pay for nothing have
-  // no button on, and the screen keeps saying why.
+  // The buttons that choose the coins of a send wait for the status, so this is
+  // the one place that turns them off while something is read again. The review
+  // page holds a signed transaction and looks at the status only when its fee is
+  // too old and the send is calculated again. Coins that pay for nothing have no
+  // button on, and the screen keeps saying why.
   const isReadAgain =
     plan.status === 'ready' &&
     spendableSats(plan) > 0 &&
