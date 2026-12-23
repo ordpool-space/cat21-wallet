@@ -35,7 +35,8 @@ import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send
 // HACK -- Cat21: says that the request ended.
 import { PsbtRefusal } from '@app/features/psbt-signer/psbt-request-network';
 import { SigningAccountCard } from '@app/features/rpc-stacks-transaction-request/signing-account-card/signing-account-card';
-// HACK -- Cat21: why "Approve" has to be clicked again.
+// HACK -- Cat21: why "Approve" has to be clicked again, and for which fee.
+import { ChangedFee } from '@app/features/shown-fee/changed-fee';
 import { FeeChangedLine } from '@app/features/shown-fee/fee-changed-line';
 import { useBreakOnNonCompliantEntity } from '@app/query/common/compliance-checker/compliance-checker.query';
 import { useCurrentAccountId } from '@app/store/accounts/account';
@@ -150,6 +151,8 @@ export function RpcSendTransfer() {
         <Approver.Actions actions={approverActions}>
           {/* HACK -- Cat21: why the request is not approved any more. */}
           <PsbtRefusal reason={endReason} isReadingAgain={false} />
+          {/* HACK -- Cat21: the fee to check, where it is seen without scrolling. */}
+          {change && shownFee ? <ChangedFee fee={shownFee} rate={shownRate} /> : null}
           <TransactionActionsTitle amount={totalFiatValue} isLoading={isLoadingBalance} />
           {/* HACK -- Cat21: why the fee is another one than shown before; said beside
               "Approve", where it is seen without scrolling. */}

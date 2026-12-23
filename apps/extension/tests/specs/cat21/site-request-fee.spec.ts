@@ -1,5 +1,6 @@
-import { type BrowserContext, type Page, expect } from '@playwright/test';
+import { type BrowserContext, type Locator, type Page, expect } from '@playwright/test';
 import { singlePresses } from '@tests/fixtures/single-presses';
+import { expectInView } from '@tests/fixtures/window-sizes';
 import {
   mockPlainSendAccount,
   openSendRequest,
@@ -53,6 +54,16 @@ async function openRequest(context: BrowserContext, page: Page, amountSats: numb
   return request;
 }
 
+/** The fee beside "Approve", while it has to be approved again. */
+function changedFee(popup: Page) {
+  return popup.getByTestId('changed-fee');
+}
+
+/** The BTC amount of a row. */
+async function shownAmount(row: Locator) {
+  return /[\d.]+ BTC/u.exec(await textOf(row))?.[0] ?? 'no amount';
+}
+
 function feeRow(popup: Page) {
   return popup.getByRole('button').filter({ hasText: 'sats/vB' });
 }
@@ -91,8 +102,48 @@ test('a custom rate up to 50 times the high rate is taken, above it the editor s
   await close();
 });
 
+test('a double click on "Save" in the fee editor approves nothing', async ({
+  context,
+  page,
+  extensionId,
+  onboardingPage,
+}) => {
+  const sent = await mockPlainSendAccount(context, [paymentCoin('a1', 100_000)]);
+  await page.goto(`chrome-extension://${extensionId}/index.html`);
+  await onboardingPage.signInWithTestAccount(extensionId);
+  const { popup, approve, answer, close } = await openRequest(context, page, 20_000);
+
+  for (const option of ['Standard', 'Fast']) {
+    await feeRow(popup).click();
+    await popup.getByText(option, { exact: true }).click();
+    const box = await popup.getByRole('button', { name: 'Save' }).boundingBox();
+    if (!box) throw new Error('the button is not on the screen');
+    await popup.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await popup.mouse.down({ clickCount: 1 });
+    await popup.mouse.up({ clickCount: 1 });
+    // The second click of the pair comes when "Approve" is there.
+    await expect(approve).toBeVisible();
+    await expect(approve).toBeDisabled();
+    await popup.mouse.down({ clickCount: 2 });
+    await popup.mouse.up({ clickCount: 2 });
+    await expect(feeRow(popup)).toContainText(option);
+    await expect(approve).toBeEnabled();
+    expect(sent).toEqual([]);
+    // It was under the pointer all the time.
+    expect(await approve.evaluate(button => button.matches(':hover'))).toBe(true);
+  }
+
+  await approve.click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(await answer).toMatchObject({ result: { txid: readTransaction(sent[0]).txid } });
+  await close();
+});
+
 const coinsLine =
   'Your coins changed, so the fee was calculated again. Check it and approve again.';
+
+const bothLine =
+  'Your coins and the fee rates changed, so the fee was calculated again. Check it and approve again.';
 
 /**
  * A request of 45 000 sats whose window shows a transaction over a coin that is
@@ -143,13 +194,51 @@ test('coins that changed while the window was open show their fee before anythin
   await expect(feeRow(popup)).not.toHaveText(firstFee);
   await expect(popup.getByRole('alert')).toHaveText(coinsLine);
   expect(sent).toEqual([]);
+  await expectInView(changedFee(popup), popup.getByRole('alert'), approve);
   await capture(popup, 'site-request-coins-changed');
 
   const secondFee = await textOf(feeRow(popup));
+  expect(secondFee).toContain(await shownAmount(changedFee(popup)));
   await approve.click();
   await expect.poll(() => sent.length).toBe(1);
   expect(readTransaction(sent[0]).inputs.sort()).toEqual(small.map(c => `${c.txid}:${c.vout}`));
   expect(secondFee).toContain(shownBtc(paidFee(sent[0], all)));
+  expect(await answer).toMatchObject({ result: { txid: readTransaction(sent[0]).txid } });
+  await close();
+});
+
+test('coins and rates that both changed show their fee beside the button', async ({
+  context,
+  page,
+  extensionId,
+  onboardingPage,
+}) => {
+  const { popup, approve, answer, close, sent, all } = await openRequestWithSpentCoin({
+    context,
+    page,
+    extensionId,
+    onboardingPage,
+  });
+  await context.route('**/v1/fees/precise', route =>
+    route.fulfill({
+      json: { ...preciseFeesFixture(), fastestFee: 20, halfHourFee: 12, hourFee: 5 },
+    })
+  );
+  const answered = popup.waitForResponse('**/v1/fees/precise');
+  await popup.clock.fastForward('02:15');
+  await answered;
+
+  await approve.click();
+  await expect(popup.getByRole('alert')).toHaveText(bothLine);
+  await expect(changedFee(popup)).toContainText('Chosen rate: 12 sat/vB');
+  await expectInView(changedFee(popup), popup.getByRole('alert'), approve);
+  await capture(popup, 'site-request-both-changed');
+  expect(sent).toEqual([]);
+
+  const newFee = await shownAmount(changedFee(popup));
+  await approve.click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(newFee).toBe(shownBtc(paidFee(sent[0], all)));
   expect(await answer).toMatchObject({ result: { txid: readTransaction(sent[0]).txid } });
   await close();
 });

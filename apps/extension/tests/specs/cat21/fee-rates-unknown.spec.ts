@@ -1,5 +1,6 @@
 import { type BrowserContext, type Page, expect } from '@playwright/test';
 import { singlePresses } from '@tests/fixtures/single-presses';
+import { expectInView } from '@tests/fixtures/window-sizes';
 import {
   RECIPIENT,
   mockPlainSendAccount,
@@ -11,6 +12,7 @@ import {
   textOf,
 } from '@tests/mocks/mock-plain-send-account';
 import { ActivitySelectors } from '@tests/selectors/activity.selectors';
+import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -182,6 +184,11 @@ test('a reviewed send older than ten minutes is shown at the present rates first
   await expect(sendPage.confirmationDetails).toContainText('Chosen rate: 20 sat/vB');
   await expect(page.getByRole('alert')).toHaveText(ratesChangedLine);
   expect(sent).toEqual([]);
+  await expectInView(
+    page.getByTestId(SendCryptoAssetSelectors.ConfirmationDetailsFee),
+    page.getByRole('alert'),
+    sendPage.infoCardButton
+  );
   await capture(page, 'review-send-rates-changed');
 
   const reviewText = await textOf(sendPage.confirmationDetails);
@@ -246,9 +253,14 @@ test("a site's send request waits for the rates, and again when they become too 
   await expect(popup.getByText(optionsLine)).toHaveCount(0);
   const feeRow = popup.getByRole('button').filter({ hasText: 'sats/vB' });
   const shownFee = await textOf(feeRow);
-
+  await expect(approve).toBeEnabled();
+  // The shown fee is valid for ten minutes, also when the rates are too old before that.
   rates.isDown = true;
-  await popup.clock.fastForward('10:01');
+  await popup.clock.fastForward('09:30');
+  await expect(approve).toBeEnabled();
+  await expect(popup.getByText(optionsLine)).toHaveCount(0);
+
+  await popup.clock.fastForward('01:00');
   await expect(popup.getByText(optionsLine)).toBeVisible({ timeout: 15_000 });
   await expect(approve).toBeDisabled();
   expect(await textOf(feeRow)).toBe(shownFee);
@@ -264,6 +276,8 @@ test("a site's send request waits for the rates, and again when they become too 
   await expect(popup.getByRole('alert')).toHaveText(ratesChangedLine);
   await expect(feeRow).toContainText('12 sats/vB');
   expect(sent).toEqual([]);
+  await expectInView(popup.getByTestId('changed-fee'), popup.getByRole('alert'), approve);
+  await expect(popup.getByTestId('changed-fee')).toContainText('Chosen rate: 12 sat/vB');
   await capture(popup, 'site-request-rates-changed');
 
   const newFee = await textOf(feeRow);

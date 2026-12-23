@@ -168,6 +168,19 @@ describe('RpcSendTransfer: what is said beside "Approve"', () => {
     expect(said).toEqual(lines);
   });
 
+  it.each([
+    ['coins', true],
+    ['rates', true],
+    ['both', true],
+    [null, false],
+  ])('shows the fee to check as an amount with its rate (%s: %s)', (change, isShown) => {
+    const shownFee = createMoney(1_686, 'BTC');
+    mocks.shown = { ...mocks.shown, change, shownFee, shownRate: 12.004 };
+    render(<RpcSendTransfer />);
+    const text = screen.queryByTestId('changed-fee')?.textContent?.replace(/\s/gu, ' ');
+    expect(text).toBe(isShown ? 'Fee0.00001686 BTCChosen rate: 12 sat/vB' : undefined);
+  });
+
   it('tells a screen reader at once why it is approved again', () => {
     mocks.shown = { ...mocks.shown, change: 'rates' };
     render(<RpcSendTransfer />);

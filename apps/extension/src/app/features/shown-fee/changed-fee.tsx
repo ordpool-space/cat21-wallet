@@ -1,0 +1,23 @@
+import { HStack, Stack, styled } from 'leather-styles/jsx';
+
+import type { Money } from '@leather.io/models';
+
+import { formatCurrency } from '@app/common/currency-formatter';
+import { chosenRateText } from '@app/common/send/utils';
+
+/** The fee a request has to be approved for again, for the place beside its button. */
+export function ChangedFee({ fee, rate }: { fee: Money; rate: number }) {
+  return (
+    <HStack alignItems="start" justify="space-between" mb="space.03" data-testid="changed-fee">
+      <styled.span textStyle="label.02">Fee</styled.span>
+      <Stack alignItems="end" gap="space.00">
+        <styled.span textStyle="label.02">
+          {formatCurrency(fee, { preset: 'pad-decimals' })}
+        </styled.span>
+        <styled.span color="ink.text-subdued" textStyle="caption.01">
+          {chosenRateText(rate)}
+        </styled.span>
+      </Stack>
+    </HStack>
+  );
+}
