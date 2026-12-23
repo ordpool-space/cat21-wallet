@@ -1,12 +1,11 @@
 import { type Page, expect } from '@playwright/test';
+import { readReview, shownBtc, textOf } from '@tests/fixtures/shown-send';
 import {
   RECIPIENT,
   mockPlainSendAccount,
   paidFee,
   paymentCoin,
   readTransaction,
-  shownBtc,
-  textOf,
 } from '@tests/mocks/mock-plain-send-account';
 import { ActivitySelectors } from '@tests/selectors/activity.selectors';
 import fs from 'node:fs';
@@ -56,8 +55,8 @@ async function openFeePage(
 /** The amount the review page reads from the transaction. */
 async function reviewedAmount(sendPage: SendPage) {
   await expect(sendPage.confirmationDetails).toBeVisible();
-  const [, amount] = /Sending ([\d.]+) BTC/.exec(await textOf(sendPage.confirmationDetails)) ?? [];
-  return Number(amount);
+  const { sending } = await readReview(sendPage.page);
+  return Number(sending.replace(' BTC', ''));
 }
 
 async function headline(page: Page) {
@@ -116,16 +115,20 @@ test('the amount at the top is the reviewed one for every rate, there and back',
   await expect(page.getByText('Fee is too high')).toHaveCount(0);
   await sendPage.previewSendTxButton.click();
   expect(await reviewedAmount(sendPage)).toBe(customAmount);
-  const reviewText = await textOf(sendPage.confirmationDetails);
+  const review = await readReview(page);
   await capture(page, 'send-max-review');
   await sendPage.clickInfoCardButton();
   await expect.poll(() => sent.length).toBe(1);
   const { outputs } = readTransaction(sent[0]);
   expect(outputs).toEqual([{ address: RECIPIENT, sats: Math.round(customAmount * 1e8) }]);
   // Everything is spent: the amount and the fee, and no change is left to mention.
-  expect(reviewText).toContain(`Total spend ${shownBtc(100_000)}`);
-  expect(reviewText).toContain(`Fee ${shownBtc(paidFee(sent[0], [coin]))} Chosen rate: 20 sat/vB`);
-  expect(reviewText).not.toContain('too small to send back');
+  expect(review).toEqual({
+    sending: shownBtc(outputs[0].sats),
+    fee: shownBtc(paidFee(sent[0], [coin])),
+    totalSpend: shownBtc(100_000),
+    chosenRate: 'Chosen rate: 20 sat/vB',
+    droppedChange: null,
+  });
 });
 
 test('a rate the coins do not cover shows the missing funds, no amount', async ({

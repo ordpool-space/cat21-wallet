@@ -1,3 +1,5 @@
+import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
+import { styled } from 'leather-styles/jsx';
 /* HACK -- Cat21: roundFeeRate for the fee rate shown. */
 import { roundFeeRate } from 'ordpool-sdk/core';
 
@@ -29,7 +31,12 @@ function feeRateCaption(feeRate: number | undefined, txFee: Money, marketData: M
   const fiat = formatFiat(
     fiatValueOf(createMoney(Math.ceil(txFee.amount.toNumber()), txFee.symbol), marketData)
   );
-  return fiat ? `${rate} | ${fiat}` : rate;
+  return [
+    <span key="rate" data-testid={SharedComponentsSelectors.FeeRateItemRate}>
+      {rate}
+    </span>,
+    fiat ? ` | ${fiat}` : null,
+  ];
 }
 
 interface FeeRateItemLayoutProps {
@@ -51,7 +58,14 @@ export function FeeRateItemLayout({ fee, marketData, showChevron }: FeeRateItemL
       showChevron={showChevron}
       titleLeft={capitalize(priority)}
       captionLeft={time}
+      /* HACK -- Cat21: the fee with its test id. Upstream:
       titleRight={txFee ? formatCurrency(txFee, { preset: 'pad-decimals' }) : 'N/A'}
+      */
+      titleRight={
+        <styled.span textStyle="label.02" data-testid={SharedComponentsSelectors.FeeRateItemAmount}>
+          {txFee ? formatCurrency(txFee, { preset: 'pad-decimals' }) : 'N/A'}
+        </styled.span>
+      }
       /* HACK -- Cat21: the rate at most two decimals, rounded half up (SDK
          `roundFeeRate`), and a vertical bar between rate and value. Upstream:
       captionRight={

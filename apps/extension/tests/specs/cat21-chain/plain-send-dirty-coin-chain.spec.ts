@@ -1,6 +1,13 @@
-import { type BrowserContext, type Locator, type Page, expect } from '@playwright/test';
+import { type BrowserContext, type Page, expect } from '@playwright/test';
 import { generateMnemonic } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english';
+import {
+  droppedChangeLine,
+  feeOfOption,
+  readReview,
+  shownBtc,
+  textOf,
+} from '@tests/fixtures/shown-send';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { seedDirtyCoin } from 'ordpool-sdk/e2e';
 
@@ -55,6 +62,8 @@ import {
 const CLEAN_BTC = 0.0005; // 50 000 sats, covers the amount plus fee
 const DIRTY_SATS = 200_000; // the largest coin: what largest-first selection takes
 const SEND_BTC = '0.0002';
+/** One input and two outputs at the low rate of the stack's fee rates, 0.861 sat/vB, in sats. */
+const FEE_AT_LOW_RATE = 121;
 
 async function openSendForm(page: Page, extensionId: string) {
   await page.goto(`chrome-extension://${extensionId}/popup.html#/send/btc`);
@@ -73,16 +82,6 @@ async function sendAtLowFee(sendPage: SendPage, capture: BroadcastCapture): Prom
     .poll(() => capture.txids.length, { message: 'the send never broadcast' })
     .toBe(before + 1);
   return capture.txids[capture.txids.length - 1];
-}
-
-/** Sats as the review screen writes them, for example `0.00049600 BTC`. */
-function shownBtc(sats: number) {
-  return `${(sats / 1e8).toFixed(8)} BTC`;
-}
-
-/** The text of a screen, every kind of space as a plain one. */
-async function textOf(locator: Locator) {
-  return (await locator.innerText()).replace(/\s/g, ' ');
 }
 
 async function onboard(
@@ -236,11 +235,11 @@ test.describe('A plain BTC send keeps asset coins out (regtest)', () => {
       await sendPage.recipientInput.fill(recipient);
       await sendPage.previewSendTxButton.click();
       const lowOption = sendPage.feesListItem.filter({ hasText: BtcFeeType.Low });
-      const optionText = await textOf(lowOption);
+      const optionFee = await feeOfOption(lowOption);
       await lowOption.click();
       await expect(sendPage.confirmationDetails).toBeVisible();
       const recipientText = await textOf(sendPage.confirmationDetailsRecipient);
-      const reviewText = await textOf(sendPage.confirmationDetails);
+      const review = await readReview(page);
       await sendPage.clickInfoCardButton();
       await expect
         .poll(() => capture.txids.length, { message: 'the send never broadcast' })
@@ -261,12 +260,17 @@ test.describe('A plain BTC send keeps asset coins out (regtest)', () => {
         });
       }
 
-      expect(recipientText.replaceAll(' ', '')).toContain(recipient);
-      expect(reviewText).toContain(`Sending ${shownBtc(amountSats)}`);
-      // The total the account spends: the amount and the fee.
-      expect(reviewText).toContain(`Total spend ${shownBtc(amountSats + tx.fee)}`);
-      expect(reviewText).toContain(`Fee ${shownBtc(tx.fee)} Chosen rate:`);
-      expect(optionText).toContain(shownBtc(tx.fee));
+      if (changeOutputs === 1) expect(tx.fee).toBe(FEE_AT_LOW_RATE);
+      expect(recipientText.replaceAll(' ', '')).toBe(`To${recipient}`);
+      expect(review).toEqual({
+        sending: shownBtc(amountSats),
+        fee: shownBtc(tx.fee),
+        // What the account spends: the amount and the fee.
+        totalSpend: shownBtc(amountSats + tx.fee),
+        chosenRate: 'Chosen rate: 0.86 sat/vB',
+        droppedChange: droppedChangeLine(tx.fee - FEE_AT_LOW_RATE),
+      });
+      expect(optionFee).toBe(shownBtc(tx.fee));
     });
   }
 });

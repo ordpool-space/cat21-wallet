@@ -1,4 +1,5 @@
-import { type BrowserContext, type Locator, type Page, expect } from '@playwright/test';
+import { type BrowserContext, type Page, expect } from '@playwright/test';
+import { readChangedFee, readSendRequest, shownBtc, textOf } from '@tests/fixtures/shown-send';
 import { singlePresses } from '@tests/fixtures/single-presses';
 import { expectInView } from '@tests/fixtures/window-sizes';
 import {
@@ -7,9 +8,8 @@ import {
   paidFee,
   paymentCoin,
   readTransaction,
-  shownBtc,
-  textOf,
 } from '@tests/mocks/mock-plain-send-account';
+import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -56,12 +56,7 @@ async function openRequest(context: BrowserContext, page: Page, amountSats: numb
 
 /** The fee beside "Approve", while it has to be approved again. */
 function changedFee(popup: Page) {
-  return popup.getByTestId('changed-fee');
-}
-
-/** The BTC amount of a row. */
-async function shownAmount(row: Locator) {
-  return /[\d.]+ BTC/u.exec(await textOf(row))?.[0] ?? 'no amount';
+  return popup.getByTestId(SendCryptoAssetSelectors.ChangedFee);
 }
 
 function feeRow(popup: Page) {
@@ -93,11 +88,11 @@ test('a custom rate up to 50 times the high rate is taken, above it the editor s
   await expect(popup.getByText('Fee is too high')).toHaveCount(0);
   await popup.getByText('Save', { exact: true }).click();
   await expect(approve).toBeVisible();
-  const requestText = await textOf(popup.locator('body'));
+  const { fee } = await readSendRequest(popup);
   expect(sent).toEqual([]);
   await approve.click();
   await expect.poll(() => sent.length).toBe(1);
-  expect(requestText).toContain(shownBtc(paidFee(sent[0], coins)));
+  expect(fee).toBe(shownBtc(paidFee(sent[0], coins)));
   expect(await answer).toMatchObject({ result: { txid: readTransaction(sent[0]).txid } });
   await close();
 });
@@ -197,12 +192,12 @@ test('coins that changed while the window was open show their fee before anythin
   await expectInView(changedFee(popup), popup.getByRole('alert'), approve);
   await capture(popup, 'site-request-coins-changed');
 
-  const secondFee = await textOf(feeRow(popup));
-  expect(secondFee).toContain(await shownAmount(changedFee(popup)));
+  const { fee } = await readSendRequest(popup);
+  expect(await readChangedFee(popup)).toEqual({ fee, chosenRate: 'Chosen rate: 1.81 sat/vB' });
   await approve.click();
   await expect.poll(() => sent.length).toBe(1);
   expect(readTransaction(sent[0]).inputs.sort()).toEqual(small.map(c => `${c.txid}:${c.vout}`));
-  expect(secondFee).toContain(shownBtc(paidFee(sent[0], all)));
+  expect(fee).toBe(shownBtc(paidFee(sent[0], all)));
   expect(await answer).toMatchObject({ result: { txid: readTransaction(sent[0]).txid } });
   await close();
 });
@@ -230,15 +225,15 @@ test('coins and rates that both changed show their fee beside the button', async
 
   await approve.click();
   await expect(popup.getByRole('alert')).toHaveText(bothLine);
-  await expect(changedFee(popup)).toContainText('Chosen rate: 12 sat/vB');
   await expectInView(changedFee(popup), popup.getByRole('alert'), approve);
   await capture(popup, 'site-request-both-changed');
   expect(sent).toEqual([]);
 
-  const newFee = await shownAmount(changedFee(popup));
+  const { fee } = await readSendRequest(popup);
+  expect(await readChangedFee(popup)).toEqual({ fee, chosenRate: 'Chosen rate: 12 sat/vB' });
   await approve.click();
   await expect.poll(() => sent.length).toBe(1);
-  expect(newFee).toBe(shownBtc(paidFee(sent[0], all)));
+  expect(fee).toBe(shownBtc(paidFee(sent[0], all)));
   expect(await answer).toMatchObject({ result: { txid: readTransaction(sent[0]).txid } });
   await close();
 });
@@ -291,6 +286,7 @@ test('fee rates that move all the time do not stop the first approval, for ten m
   await onboardingPage.signInWithTestAccount(extensionId);
   const { popup, approve, answer, close } = await openRequest(context, page, 20_000);
   const shownFee = await textOf(feeRow(popup));
+  const { fee } = await readSendRequest(popup);
 
   // An open window asks every two minutes.
   for (let i = 0; i < 4; i++) {
@@ -301,7 +297,7 @@ test('fee rates that move all the time do not stop the first approval, for ten m
   expect(await textOf(feeRow(popup))).toBe(shownFee);
   await approve.click();
   await expect.poll(() => sent.length).toBe(1);
-  expect(shownFee).toContain(shownBtc(paidFee(sent[0], coins)));
+  expect(fee).toBe(shownBtc(paidFee(sent[0], coins)));
   expect(await answer).toMatchObject({ result: { txid: readTransaction(sent[0]).txid } });
   await close();
 });
@@ -336,11 +332,11 @@ test('a coin that arrives while the window is open pays only after its own scan'
   expect(sent).toEqual([]);
 
   // The inscription coin is the largest one, so a selection over every coin takes it.
-  const shownFee = await textOf(feeRow(popup));
+  const { fee } = await readSendRequest(popup);
   await approve.click();
   await expect.poll(() => sent.length).toBe(1);
   expect(readTransaction(sent[0]).inputs).toEqual([`${clean.txid}:${clean.vout}`]);
-  expect(shownFee).toContain(shownBtc(paidFee(sent[0], [clean, inscribed])));
+  expect(fee).toBe(shownBtc(paidFee(sent[0], [clean, inscribed])));
   expect(await answer).toMatchObject({ result: { txid: readTransaction(sent[0]).txid } });
   await close();
 });

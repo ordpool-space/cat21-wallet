@@ -21,6 +21,9 @@ export enum SharedComponentsSelectors {
   MiddleFeeEstimateItem = 'standard-fee',
   FeesListItem = 'fee-list-item',
   FeesListItemFeeValue = 'fee-list-item-fee-value',
+  // HACK -- Cat21: the fee and the rate of a fee row, each on its own.
+  FeeRateItemAmount = 'fee-rate-item-amount',
+  FeeRateItemRate = 'fee-rate-item-rate',
 
   // Error
   BroadcastErrorTitle = 'broadcast-error-title',

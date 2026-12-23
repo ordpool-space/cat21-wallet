@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from '@testing-library/react';
+import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createMarketData, createMarketPair } from '@leather.io/models';
@@ -17,6 +18,15 @@ const marketData = createMarketData(createMarketPair('BTC', 'USD'), createMoney(
 
 afterEach(cleanup);
 
+function shownRate() {
+  return screen.getByTestId(SharedComponentsSelectors.FeeRateItemRate).textContent;
+}
+/** The rate with the value of the fee behind it, every kind of space as a plain one. */
+function caption() {
+  const rate = screen.getByTestId(SharedComponentsSelectors.FeeRateItemRate);
+  return rate.parentElement?.textContent?.replace(/\s/gu, ' ');
+}
+
 describe('FeeRateItemLayout', () => {
   it.each([
     [0.373, '0.37 sats/vB'],
@@ -29,7 +39,8 @@ describe('FeeRateItemLayout', () => {
         marketData={marketData}
       />
     );
-    expect(screen.getByText(content => content.startsWith(`${text} | `))).toBeTruthy();
+    expect(shownRate()).toBe(text);
+    expect(caption()).toBe(`${text} | < $0.01`);
   });
 
   it('keeps a fee without a rate as upstream shows it', () => {
@@ -39,7 +50,8 @@ describe('FeeRateItemLayout', () => {
         marketData={marketData}
       />
     );
-    expect(screen.getByText(content => content.startsWith('undefined sats/vB | '))).toBeTruthy();
+    expect(shownRate()).toBe('undefined sats/vB');
+    expect(caption()).toBe('undefined sats/vB | < $0.01');
   });
 
   // HACK -- Cat21: no fiat segment, and no bar before it, without a price.
@@ -50,7 +62,7 @@ describe('FeeRateItemLayout', () => {
         marketData={null}
       />
     );
-    expect(screen.getByText('0.37 sats/vB')).toBeTruthy();
+    expect(caption()).toBe('0.37 sats/vB');
     expect(screen.queryByText(content => content.includes('$'))).toBeNull();
   });
 });

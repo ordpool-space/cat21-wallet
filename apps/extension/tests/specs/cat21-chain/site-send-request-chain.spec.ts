@@ -1,6 +1,8 @@
-import { type Locator, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { generateMnemonic } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english';
+import { droppedChangeLine, readSendRequest, shownBtc, textOf } from '@tests/fixtures/shown-send';
+import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 import { seedDirtyCoin } from 'ordpool-sdk/e2e';
 
 import { test } from '../../fixtures/fixtures';
@@ -37,16 +39,8 @@ const SITE = 'http://localhost:4999/';
 const CLEAN_BTC = 0.0005;
 const CLEAN_SATS = 50_000;
 const DIRTY_SATS = 200_000;
-
-/** Sats as the window writes them, for example `0.00000500 BTC`. */
-function shownBtc(sats: number) {
-  return `${(sats / 1e8).toFixed(8)} BTC`;
-}
-
-/** The text of a screen, every kind of space as a plain one. */
-async function textOf(locator: Locator) {
-  return (await locator.innerText()).replace(/\s/g, ' ');
-}
+/** One input and two outputs at the standard rate of the stack's fee rates, 1.812 sat/vB, in sats. */
+const FEE_AT_STANDARD_RATE = 255;
 
 test.describe('A site asks for a plain BTC send (regtest)', () => {
   for (const { name, amountSats, changeOutputs } of [
@@ -86,18 +80,20 @@ test.describe('A site asks for a plain BTC send (regtest)', () => {
       // The content script adds the provider after the page has loaded.
       await page.waitForFunction(`'LeatherProvider' in window`);
       const popupOpened = context.waitForEvent('page');
-      const request = JSON.stringify({
+      const params = JSON.stringify({
         recipients: [{ address: recipient, amount: String(amountSats) }],
         network: 'sbtcDevenv',
       });
       const answer = page.evaluate(
-        `window.LeatherProvider.request('sendTransfer', ${request}).catch(e => e)`
+        `window.LeatherProvider.request('sendTransfer', ${params}).catch(e => e)`
       );
       const popup = await popupOpened;
       const approve = popup.getByRole('button', { name: 'Approve' });
       await expect(approve).toBeVisible();
-      const windowText = await textOf(popup.locator('body'));
-      const feeText = await textOf(popup.getByRole('button').filter({ hasText: 'sats/vB' }));
+      const recipientText = await textOf(
+        popup.getByTestId(SharedComponentsSelectors.AddressDisplayer)
+      );
+      const request = await readSendRequest(popup);
       await approve.click();
       await expect
         .poll(() => capture.txids.length, { message: 'the send never broadcast' })
@@ -119,9 +115,14 @@ test.describe('A site asks for a plain BTC send (regtest)', () => {
         });
       }
 
-      expect(windowText.replaceAll(' ', '')).toContain(recipient);
-      expect(windowText).toContain(`${amountSats / 1e8} BTC`);
-      expect(feeText).toContain(shownBtc(tx.fee));
+      if (changeOutputs === 1) expect(tx.fee).toBe(FEE_AT_STANDARD_RATE);
+      expect(recipientText.replaceAll(' ', '')).toBe(recipient);
+      expect(request).toEqual({
+        sending: `${amountSats / 1e8} BTC`,
+        fee: shownBtc(tx.fee),
+        chosenRate: '1.81 sats/vB',
+        droppedChange: droppedChangeLine(tx.fee - FEE_AT_STANDARD_RATE),
+      });
     });
   }
 });

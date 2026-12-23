@@ -1,4 +1,11 @@
 import { type BrowserContext, type Page, expect } from '@playwright/test';
+import {
+  readChangedFee,
+  readReview,
+  readSendRequest,
+  shownBtc,
+  textOf,
+} from '@tests/fixtures/shown-send';
 import { singlePresses } from '@tests/fixtures/single-presses';
 import { expectInView } from '@tests/fixtures/window-sizes';
 import {
@@ -8,8 +15,6 @@ import {
   paidFee,
   paymentCoin,
   readTransaction,
-  shownBtc,
-  textOf,
 } from '@tests/mocks/mock-plain-send-account';
 import { ActivitySelectors } from '@tests/selectors/activity.selectors';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
@@ -135,6 +140,7 @@ test('a reviewed send posts the reviewed transaction when coins and rates change
   await sendPage.feesListItem.filter({ hasText: 'High' }).click();
   await expect(sendPage.confirmationDetails).toBeVisible();
   const reviewText = await textOf(sendPage.confirmationDetails);
+  const review = await readReview(page);
 
   coins.splice(0, 1, paymentCoin('b2', 90_000), paymentCoin('c3', 80_000));
   rates.isDown = true;
@@ -144,7 +150,8 @@ test('a reviewed send posts the reviewed transaction when coins and rates change
   await sendPage.clickInfoCardButton();
   await expect.poll(() => sent.length).toBe(1);
   expect(readTransaction(sent[0]).inputs).toEqual([`${reviewed.txid}:${reviewed.vout}`]);
-  expect(reviewText).toContain(`Total spend ${shownBtc(70_000 + paidFee(sent[0], [reviewed]))}`);
+  const fee = paidFee(sent[0], [reviewed]);
+  expect(review).toMatchObject({ fee: shownBtc(fee), totalSpend: shownBtc(70_000 + fee) });
 });
 
 test('a reviewed send older than ten minutes is shown at the present rates first', async ({
@@ -191,10 +198,10 @@ test('a reviewed send older than ten minutes is shown at the present rates first
   );
   await capture(page, 'review-send-rates-changed');
 
-  const reviewText = await textOf(sendPage.confirmationDetails);
+  const { fee } = await readReview(page);
   await sendPage.clickInfoCardButton();
   await expect.poll(() => sent.length).toBe(1);
-  expect(reviewText).toContain(`Fee ${shownBtc(paidFee(sent[0], coins))}`);
+  expect(fee).toBe(shownBtc(paidFee(sent[0], coins)));
 });
 
 for (const { name, press } of singlePresses) {
@@ -276,14 +283,18 @@ test("a site's send request waits for the rates, and again when they become too 
   await expect(popup.getByRole('alert')).toHaveText(ratesChangedLine);
   await expect(feeRow).toContainText('12 sats/vB');
   expect(sent).toEqual([]);
-  await expectInView(popup.getByTestId('changed-fee'), popup.getByRole('alert'), approve);
-  await expect(popup.getByTestId('changed-fee')).toContainText('Chosen rate: 12 sat/vB');
+  await expectInView(
+    popup.getByTestId(SendCryptoAssetSelectors.ChangedFee),
+    popup.getByRole('alert'),
+    approve
+  );
   await capture(popup, 'site-request-rates-changed');
 
-  const newFee = await textOf(feeRow);
+  const { fee } = await readSendRequest(popup);
+  expect(await readChangedFee(popup)).toEqual({ fee, chosenRate: 'Chosen rate: 12 sat/vB' });
   await approve.click();
   await expect.poll(() => sent.length).toBe(1);
-  expect(newFee).toContain(shownBtc(paidFee(sent[0], coins)));
+  expect(fee).toBe(shownBtc(paidFee(sent[0], coins)));
   expect(await answer).toMatchObject({ result: { txid: readTransaction(sent[0]).txid } });
   await close();
 });

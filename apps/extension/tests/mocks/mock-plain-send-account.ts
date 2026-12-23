@@ -1,5 +1,5 @@
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
-import type { BrowserContext, Locator, Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import * as btc from '@scure/btc-signer';
 import { preciseFeesFixture } from 'ordpool-sdk/testing';
 
@@ -136,14 +136,4 @@ export function paidFee(hex: string, coins: PlainSendCoin[]) {
     return total + coin.value;
   }, 0);
   return inputSats - outputs.reduce((total, output) => total + output.sats, 0);
-}
-
-/** Sats as the screens write them, for example `0.00099500 BTC`. */
-export function shownBtc(sats: number) {
-  return `${(sats / 1e8).toFixed(8)} BTC`;
-}
-
-/** The text of a screen, every run of spaces and line breaks as one space. */
-export async function textOf(locator: Locator) {
-  return (await locator.innerText()).replace(/\s+/g, ' ');
 }

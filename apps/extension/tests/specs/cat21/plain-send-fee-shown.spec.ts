@@ -1,5 +1,13 @@
 import { type Locator, type Page, expect } from '@playwright/test';
 import {
+  droppedChangeLine,
+  feeOfOption,
+  readReview,
+  readSendRequest,
+  shownBtc,
+  textOf,
+} from '@tests/fixtures/shown-send';
+import {
   PAYMENT_ADDRESS,
   RECIPIENT,
   mockPlainSendAccount,
@@ -7,8 +15,6 @@ import {
   paidFee,
   paymentCoin,
   readTransaction,
-  shownBtc,
-  textOf,
 } from '@tests/mocks/mock-plain-send-account';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import fs from 'node:fs';
@@ -78,17 +84,6 @@ function casesAt(feeAtRate: number) {
   ];
 }
 
-/** What a screen says about change in the fee of the posted transaction, or null. */
-function droppedChangeLine(fee: number, feeAtRate: number) {
-  const dropped = fee - feeAtRate;
-  if (dropped === 0) return null;
-  const unit = dropped === 1 ? 'sat' : 'sats';
-  return `This includes ${dropped} ${unit} of change that is too small to send back to you.`;
-}
-function shownDroppedChangeLine(text: string) {
-  return /This includes [^.]*\./u.exec(text)?.[0] ?? null;
-}
-
 /** The fee the transaction pays, after checking where every sat of it goes. */
 function paidFeeOf(hex: string, amountSats: number, changeOutputs: number) {
   const { inputs, outputs } = readTransaction(hex);
@@ -122,7 +117,7 @@ for (const { name, shot, amountSats, changeOutputs } of casesAt(FEE_AT_RATE.high
     await sendPage.previewSendTxButton.click();
 
     const highOption = sendPage.feesListItem.filter({ hasText: 'High' });
-    const optionText = await textOf(highOption);
+    const optionFee = await feeOfOption(highOption);
     await highOption.click();
     const details = sendPage.confirmationDetails;
     await expect(details).toBeVisible();
@@ -133,19 +128,22 @@ for (const { name, shot, amountSats, changeOutputs } of casesAt(FEE_AT_RATE.high
       details.getByText('Fee', { exact: true })
     );
     const recipientText = await textOf(sendPage.confirmationDetailsRecipient);
-    const reviewText = await textOf(details);
+    const review = await readReview(page);
     await sendPage.clickInfoCardButton();
     await expect.poll(() => sent.length).toBe(1);
 
     const fee = paidFeeOf(sent[0], amountSats, changeOutputs);
-    expect(recipientText.replaceAll(' ', '')).toContain(RECIPIENT);
-    expect(reviewText).toContain(`Sending ${shownBtc(amountSats)}`);
-    // The total the account spends: the amount and the fee.
-    expect(reviewText).toContain(`Total spend ${shownBtc(amountSats + fee)}`);
-    expect(reviewText).toContain(`Fee ${shownBtc(fee)} Chosen rate: 3.01 sat/vB`);
-    expect(shownDroppedChangeLine(reviewText)).toBe(droppedChangeLine(fee, FEE_AT_RATE.high));
+    expect(recipientText.replaceAll(' ', '')).toBe(`To${RECIPIENT}`);
+    expect(review).toEqual({
+      sending: shownBtc(amountSats),
+      fee: shownBtc(fee),
+      // What the account spends: the amount and the fee.
+      totalSpend: shownBtc(amountSats + fee),
+      chosenRate: 'Chosen rate: 3.01 sat/vB',
+      droppedChange: droppedChangeLine(fee - FEE_AT_RATE.high),
+    });
     if (changeOutputs === 1) expect(fee).toBe(FEE_AT_RATE.high);
-    expect(optionText).toContain(shownBtc(fee));
+    expect(optionFee).toBe(shownBtc(fee));
   });
 }
 
@@ -169,13 +167,17 @@ for (const { name, shot, amountSats, changeOutputs } of casesAt(FEE_AT_RATE.stan
     ).toBeVisible();
     const feeRow = popup.getByRole('button').filter({ hasText: 'sats/vB' });
     await capture(popup, `site-request-${shot}`, approve, feeRow);
-    const requestText = await textOf(popup.locator('body'));
+    const request = await readSendRequest(popup);
     await approve.click();
     await expect.poll(() => sent.length).toBe(1);
 
     const fee = paidFeeOf(sent[0], amountSats, changeOutputs);
-    expect(requestText).toContain(shownBtc(fee));
-    expect(shownDroppedChangeLine(requestText)).toBe(droppedChangeLine(fee, FEE_AT_RATE.standard));
+    expect(request).toEqual({
+      sending: `${amountSats / 1e8} BTC`,
+      fee: shownBtc(fee),
+      chosenRate: '1.81 sats/vB',
+      droppedChange: droppedChangeLine(fee - FEE_AT_RATE.standard),
+    });
     if (changeOutputs === 1) expect(fee).toBe(FEE_AT_RATE.standard);
     const { txid } = readTransaction(sent[0]);
     expect(await answer).toMatchObject({ jsonrpc: '2.0', result: { txid } });

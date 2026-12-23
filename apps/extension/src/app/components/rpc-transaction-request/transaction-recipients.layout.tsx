@@ -1,5 +1,7 @@
+// HACK -- Cat21: the test id of the amount.
+import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
-import { HStack } from 'leather-styles/jsx';
+import { HStack, styled } from 'leather-styles/jsx';
 
 import type { Money } from '@leather.io/models';
 import { AddressDisplayer, Approver, Avatar, ItemLayout, UserIcon } from '@leather.io/ui';
@@ -31,7 +33,14 @@ export function TransactionRecipientsLayout({
   return recipients.map(({ address, amount }) => {
     const fiatAmount = convertToFiatAmount(amount);
 
+    /* HACK -- Cat21: the amount with its test id. Upstream:
     const titleRight = formatCurrency(amount);
+    */
+    const titleRight = (
+      <styled.span textStyle="label.02" data-testid={SendCryptoAssetSelectors.SendRequestAmount}>
+        {formatCurrency(amount)}
+      </styled.span>
+    );
     /* HACK -- Cat21: Upstream:
     const captionRight = formatCurrency(fiatAmount);
     */

@@ -222,8 +222,17 @@ export function BtcSendFormConfirmation() {
                 data-testid={SendCryptoAssetSelectors.ConfirmationDetailsRecipient}
               />
               <InfoCardSeparator />
-              <InfoCardRow title="Total spend" value={totalSpend} />
-              <InfoCardRow title="Sending" value={sendingValue} />
+              {/* HACK -- Cat21: test ids of the total, the amount and the rate. */}
+              <InfoCardRow
+                title="Total spend"
+                value={totalSpend}
+                data-testid={SendCryptoAssetSelectors.ConfirmationDetailsTotalSpend}
+              />
+              <InfoCardRow
+                title="Sending"
+                value={sendingValue}
+                data-testid={SendCryptoAssetSelectors.ConfirmationDetailsSending}
+              />
               <InfoCardRow
                 title="Fee"
                 /* HACK -- Cat21: what the transaction pays. Upstream:
@@ -233,7 +242,12 @@ export function BtcSendFormConfirmation() {
                 data-testid={SendCryptoAssetSelectors.ConfirmationDetailsFee}
               />
               {/* HACK -- Cat21: the rate that was chosen, and why the fee is higher than it. */}
-              <styled.p color="ink.text-subdued" textAlign="right" textStyle="body.02">
+              <styled.p
+                color="ink.text-subdued"
+                textAlign="right"
+                textStyle="body.02"
+                data-testid={SendCryptoAssetSelectors.ConfirmationDetailsChosenRate}
+              >
                 {chosenRateText(feeRate)}
               </styled.p>
               <DroppedChangeLine sats={droppedChange} />
