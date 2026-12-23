@@ -13,6 +13,7 @@ import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
 import { RouteUrls } from '@shared/route-urls';
 
 import { Cat21ConfirmDialogRoute } from './cat21-confirm-route';
+import { assertSignedAsShown } from './signed-as-shown';
 
 /**
  * The real confirm route on a Path-3 request (an agent's AUTONOMOUS mint
@@ -60,6 +61,8 @@ interface RouteMocks {
     catId?: string;
     /** The bid the seller accepts, in place of a mint or a transfer. */
     bid?: Record<string, unknown>;
+    /** The window's route, where the request alone does not tell it. */
+    path?: string;
   };
   /** cat21-ord's record of a cat, by its key there. */
   fetchCat21(key: string): Promise<unknown>;
@@ -86,6 +89,11 @@ const mocks = vi.hoisted(
   })
 );
 
+// The real comparison, with its calls on record.
+vi.mock('./signed-as-shown', async importOriginal => {
+  const real = await importOriginal<typeof import('./signed-as-shown')>();
+  return { ...real, assertSignedAsShown: vi.fn(real.assertSignedAsShown) };
+});
 vi.mock('react-redux', async importOriginal => ({
   ...(await importOriginal<object>()),
   useStore: () => ({ getState: () => ({ agentPolicy: { policies: mocks.policy } }) }),
@@ -239,7 +247,7 @@ function policy(over: Record<string, unknown> = {}) {
 
 function renderRoute(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   const own = mocks.request.catId ? RouteUrls.Cat21TransferConfirm : RouteUrls.Cat21MintConfirm;
-  const path = mocks.request.bid ? RouteUrls.Cat21AcceptBidConfirm : own;
+  const path = mocks.request.path ?? (mocks.request.bid ? RouteUrls.Cat21AcceptBidConfirm : own);
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[`${path}?cat21RequestId=${REQUEST_ID}`]}>
@@ -678,6 +686,40 @@ describe('a tick before the coins are read again', () => {
     });
   });
 
+  /** A buyer's bid for the cat, as the seller's window gets it. */
+  function bidToAccept() {
+    function scriptOf(address: string) {
+      return btc.OutScript.encode(btc.Address(btc.NETWORK).decode(address));
+    }
+    const bid = new btc.Transaction({ lockTime: 21 });
+    bid.addInput({
+      txid: CAT_ID,
+      index: 0,
+      witnessUtxo: { script: scriptOf(ORDINALS), amount: 546n },
+    });
+    bid.addInput({
+      txid: 'ab'.repeat(32),
+      index: 1,
+      witnessUtxo: { script: scriptOf(RECIPIENT), amount: 200_000n },
+    });
+    bid.addOutputAddress(RECIPIENT, 546n, btc.NETWORK);
+    // The price and what the seller's coin held.
+    bid.addOutputAddress(PAYMENT, 100_546n, btc.NETWORK);
+    // The buyer's input is final, set last: it freezes the outputs.
+    bid.updateInput(1, {
+      finalScriptWitness: [new Uint8Array([0x30, 0x01]), new Uint8Array(33)],
+    });
+    return {
+      mode: 'manual',
+      bidPsbt: hex.encode(bid.toPSBT()),
+      expectedCatId: CAT_ID,
+      expectedCatIds: [CAT_ID],
+      expectedInscriptionIds: [],
+      expectedPriceSats: 100_000,
+      expectedSellerUtxo: { txid: CAT_ID, vout: 0 },
+    };
+  }
+
   const dialogs: [string, string | undefined, RouteMocks['coins']][] = [
     ['a mint on a coin whose inscription goes along', undefined, [INSCRIBED, UNREAD]],
     ['a transfer of a cat whose coin carries an inscription', CAT_ID, [CLEAN, UNREAD]],
@@ -733,41 +775,12 @@ describe('a tick before the coins are read again', () => {
   }, 30_000);
 
   it('counts for nothing after a refused click on a bid to accept, when its request comes back', async () => {
-    function scriptOf(address: string) {
-      return btc.OutScript.encode(btc.Address(btc.NETWORK).decode(address));
-    }
-    const bid = new btc.Transaction({ lockTime: 21 });
-    bid.addInput({
-      txid: CAT_ID,
-      index: 0,
-      witnessUtxo: { script: scriptOf(ORDINALS), amount: 546n },
-    });
-    bid.addInput({
-      txid: 'ab'.repeat(32),
-      index: 1,
-      witnessUtxo: { script: scriptOf(RECIPIENT), amount: 200_000n },
-    });
-    bid.addOutputAddress(RECIPIENT, 546n, btc.NETWORK);
-    // The price and what the seller's coin held.
-    bid.addOutputAddress(PAYMENT, 100_546n, btc.NETWORK);
-    // The buyer's input is final, set last: it freezes the outputs.
-    bid.updateInput(1, {
-      finalScriptWitness: [new Uint8Array([0x30, 0x01]), new Uint8Array(33)],
-    });
     onCatCoin = [];
     runesOnCatCoin = ['UNCOMMON•GOODS'];
     mocks.request = {
       mode: 'manual',
       transport: 'popup',
-      bid: {
-        mode: 'manual',
-        bidPsbt: hex.encode(bid.toPSBT()),
-        expectedCatId: CAT_ID,
-        expectedCatIds: [CAT_ID],
-        expectedInscriptionIds: [],
-        expectedPriceSats: 100_000,
-        expectedSellerUtxo: { txid: CAT_ID, vout: 0 },
-      },
+      bid: bidToAccept(),
     };
     const client = renderRoute();
     await ledgerAsked();
@@ -788,6 +801,63 @@ describe('a tick before the coins are read again', () => {
     expect(approve().hasAttribute('disabled')).toBe(true);
     expect(mocks.sign).not.toHaveBeenCalled();
   }, 30_000);
+
+  const windows: [string, () => Partial<RouteMocks['request']>][] = [
+    ['a mint', () => ({})],
+    ['a transfer', () => ({ catId: CAT_ID })],
+    [
+      'a bid',
+      () => ({
+        path: RouteUrls.Cat21BuyConfirm,
+        bid: {
+          mode: 'manual',
+          catId: CAT_ID,
+          catNumber: 21,
+          bidSats: 21_000,
+          sellerPaymentAddress: RECIPIENT,
+          feeRate: 5,
+          expectedCatIds: [CAT_ID],
+          expectedInscriptionIds: [],
+        },
+      }),
+    ],
+    ['a bid to accept', () => ({ bid: bidToAccept() })],
+  ];
+  it.each(windows)(
+    '%s that is not as shown: the window and the agent read the same sentence',
+    async (_name, request) => {
+      policy({ dailyCapSats: 1_000_000 });
+      onCatCoin = [];
+      mocks.request = { mode: 'manual', transport: 'mcp-nmh', ...request() };
+      mocks.coins = [CLEAN];
+      const { assertSignedAsShown: compare } =
+        await vi.importActual<typeof import('./signed-as-shown')>('./signed-as-shown');
+      vi.mocked(assertSignedAsShown).mockImplementationOnce((psbt, _shown, context) =>
+        compare(psbt, null, context)
+      );
+      renderRoute();
+      await ledgerAsked();
+      await answerLedger({ ok: true, sats: 0 });
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SETTLED);
+      fireEvent.click(approve());
+      const sentence =
+        'What would be signed is not what the confirm window shows, so nothing was signed or sent. Close the window and start again.';
+      const shown = await screen.findByTestId('cat21-confirmation-error', undefined, SETTLED);
+      expect(shown.textContent).toBe(sentence);
+      expect(answers()).toEqual([
+        expect.objectContaining({
+          result: {
+            ok: false,
+            value: expect.objectContaining({ detail: expect.stringContaining(sentence) }),
+          },
+        }),
+      ]);
+      // The ledger was asked for the day's spend alone: nothing was booked.
+      expect(mocks.connects).toBe(1);
+      expect(mocks.sign).not.toHaveBeenCalled();
+    },
+    30_000
+  );
 });
 
 describe('an action by hand that the limits refuse', () => {
@@ -891,6 +961,29 @@ describe('an action by hand that the limits refuse', () => {
       expect(await screen.findByText('The limits page')).toBeTruthy();
     }
   );
+
+  it('what is signed is compared with the fee on the window', async () => {
+    policy({ dailyCapSats: 1_000_000 });
+    vi.mocked(assertSignedAsShown).mockClear();
+    renderByHand();
+    await approve();
+    await waitFor(() => expect(mocks.ledger?.request).toMatchObject({ kind: 'book-manual' }));
+    fireEvent.click(screen.getByTestId('cat21-cost-details-toggle'));
+    const row = await screen.findByTestId('cat21-cost-part-fee');
+    const [psbt] = vi.mocked(assertSignedAsShown).mock.lastCall ?? [];
+    if (!psbt) throw new Error('nothing was compared');
+    const tx = btc.Transaction.fromPSBT(psbt);
+    let fee = BigInt(COIN.value);
+    for (let index = 0; index < tx.outputsLength; index++) {
+      fee -= tx.getOutput(index).amount ?? 0n;
+    }
+    // A mint of one input and two outputs, 153 vB, at the 2 sat/vB asked for.
+    expect(fee).toBe(306n);
+    expect(row.textContent).toContain('306');
+    expect(vi.mocked(assertSignedAsShown).mock.lastCall?.[2]).toMatchObject({ feeSats: 306 });
+    await answerLedger({ ok: false, reason: 'spend-ledger-failed' });
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
 
   it('an entry without a list of actions leaves the action to the person', async () => {
     policy({ allowedOperations: undefined });
