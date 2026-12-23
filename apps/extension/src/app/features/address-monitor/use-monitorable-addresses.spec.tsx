@@ -47,6 +47,7 @@ describe('useMonitorableAddresses', () => {
         chain: 'bitcoin',
         isCurrent: true,
         bitcoinUrl: 'https://mempool.space/testnet4/api',
+        hasDollarValue: false,
       },
       {
         accountIndex: 0,
@@ -54,6 +55,7 @@ describe('useMonitorableAddresses', () => {
         chain: 'bitcoin',
         isCurrent: true,
         bitcoinUrl: 'https://mempool.space/testnet4/api',
+        hasDollarValue: false,
       },
     ]);
   });

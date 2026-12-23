@@ -15,6 +15,8 @@ const CAPTURED_ORDPOOL_PRICES =
   '{"time":1795878000,"USD":59273,"EUR":54255,"GBP":45345,"CAD":84461,"CHF":49623,"AUD":89221,"JPY":9461860}';
 
 beforeEach(() => {
+  // The clock stands at the time of the capture, so the price is current.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-28T15:38:39Z') });
   vi.stubGlobal(
     'fetch',
     vi.fn(() => Promise.resolve(new Response(CAPTURED_ORDPOOL_PRICES, { status: 200 })))
@@ -23,6 +25,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
   resetOrdpoolPricesCache();
 });
 

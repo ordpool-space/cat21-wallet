@@ -30,6 +30,9 @@ const query = vi.hoisted(() => {
 /* HACK -- Cat21: "Try again" makes the next address scan a full one; the scan
    service is the module's IO boundary. */
 const forgetAddressScanFrontiers = vi.hoisted(() => vi.fn());
+// The services package also loads the signing libraries, which jsdom cannot run;
+// nothing here calls them.
+vi.mock('@leather.io/bitcoin', () => ({}));
 vi.mock('@app/query/bitcoin/address-scan', () => ({ forgetAddressScanFrontiers }));
 vi.mock('@app/query/bitcoin/balance/btc-balance.query', () => ({
   useGetBtcAccountBalanceWithoutQuoteQuery: () => query.current,

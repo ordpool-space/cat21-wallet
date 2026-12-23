@@ -35,6 +35,9 @@ vi.mock('@app/query/bitcoin/address-scan', () => ({ forgetAddressScanFrontiers }
 vi.mock('@app/query/bitcoin/balance/btc-balance.query', () => ({
   useGetBtcAccountBalanceWithoutQuoteQuery: () => query.current,
 }));
+// The dollar value comes from the services package, which also loads the signing
+// libraries, which jsdom cannot run; nothing here calls them.
+vi.mock('@leather.io/bitcoin', () => ({}));
 // The account's addresses load the signing libraries, which jsdom cannot run.
 vi.mock('@app/services/accounts/use-account-addresses', () => ({
   useAccountAddresses: () => ({}),

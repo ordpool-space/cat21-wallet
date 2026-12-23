@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { renderHook } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { btcAsset } from '@leather.io/constants';
 import { createMoney } from '@leather.io/utils';
@@ -16,17 +16,40 @@ const change = vi.hoisted(() => {
   return stub;
 });
 
+const marketData = vi.hoisted(() => {
+  const stub: { current: object } = { current: {} };
+  return stub;
+});
+const changeRead = vi.hoisted(() => vi.fn());
 vi.mock('@app/query/common/market-data/market-data.query', () => ({
-  useMarketData: () => ({ state: 'success', value: { price: createMoney(100_000, 'USD') } }),
+  useMarketData: () => marketData.current,
 }));
 vi.mock('@app/query/assets/fungible-asset-info.query', () => ({
   useAssetDescription: () => ({ state: 'success', value: { description: 'Bitcoin' } }),
 }));
 vi.mock('@app/query/market-history/market-history.query', () => ({
-  usePriceChangePercentage: () => change.current,
+  usePriceChangePercentage: (_asset: unknown, options: unknown) => {
+    changeRead(options);
+    return change.current;
+  },
 }));
 
+beforeEach(() => {
+  marketData.current = { state: 'success', value: { price: createMoney(100_000, 'USD') } };
+  changeRead.mockClear();
+});
+
 describe('useTokenMarketInfo', () => {
+  it('has no change without a price and asks for none', () => {
+    marketData.current = { state: 'error', errorMessage: 'No price' };
+    change.current = { state: 'success', value: 2 };
+    const { result } = renderHook(() => useTokenMarketInfo(btcAsset));
+    expect(result.current.price).toBeUndefined();
+    expect(result.current.changePercent).toBeUndefined();
+    expect(result.current.priceChangeDelta).toBeUndefined();
+    expect(changeRead).toHaveBeenCalledWith({ enabled: false });
+  });
+
   it('reports no change percent when the change read failed', () => {
     change.current = { state: 'error', errorMessage: 'HTTP 503' };
     const { result } = renderHook(() => useTokenMarketInfo(btcAsset));

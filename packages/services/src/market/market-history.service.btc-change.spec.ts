@@ -3,7 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { btcAsset, stxAsset } from '@leather.io/constants';
 import { type Sip10Asset, defaultNetworksKeyedById } from '@leather.io/models';
 
-import { resetOrdpoolPricesCache } from '../infrastructure/api/ordpool/ordpool-prices';
+import {
+  fetchOrdpoolPrices,
+  resetOrdpoolPricesCache,
+} from '../infrastructure/api/ordpool/ordpool-prices';
 import type { SettingsService } from '../infrastructure/settings/settings.service';
 import { MarketHistoryService } from './market-history.service';
 
@@ -56,11 +59,14 @@ function stubPrices(historical: Response) {
 }
 
 beforeEach(() => {
+  // The clock stands at the time of the capture, so the price is current.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-08T21:24:48Z') });
   resetOrdpoolPricesCache();
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -80,6 +86,17 @@ describe('MarketHistoryService BTC change over a day', () => {
     await expect(service().getPriceChangePercentage(btcAsset, '1d')).rejects.toThrow(
       'ordpool historical price: HTTP 503'
     );
+  });
+
+  it('shares a price read up to ten minutes ago and starts no second request for it', async () => {
+    const fetchMock = stubPrices(answer(CAPTURED_HISTORICAL_PRICE));
+    await fetchOrdpoolPrices();
+    vi.setSystemTime(Date.now() + 9 * 60_000);
+    await service().getPriceChangePercentage(btcAsset, '1d');
+    expect(fetchMock.mock.calls.map(call => new URL(urlOf(call[0])).pathname).sort()).toEqual([
+      '/api/v1/historical-price',
+      '/api/v1/prices',
+    ]);
   });
 
   it('asks ordpool and no other host for the BTC change', async () => {

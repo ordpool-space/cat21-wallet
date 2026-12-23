@@ -2,11 +2,22 @@
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { OwnedUtxo } from '@leather.io/models';
+import {
+  type MarketData,
+  type OwnedUtxo,
+  createMarketData,
+  createMarketPair,
+} from '@leather.io/models';
 import type { BtcAccountBalanceWithoutQuote } from '@leather.io/services';
 import { createBtcBalance, createMoney } from '@leather.io/utils';
 
-import { useCurrentBtcBalance } from './btc-balance.hooks';
+import {
+  useBtcAccountBalance,
+  useCurrentBtcBalance,
+  useListedBtcAccountBalance,
+  useNativeSegwitBtcAccountBalance,
+  useTaprootBtcAccountBalance,
+} from './btc-balance.hooks';
 
 /* HACK -- Cat21: the current account's balance has three states, and a read
    that failed is `unknown`, never a 0 balance. The balance query is mocked at
@@ -37,9 +48,20 @@ const query = vi.hoisted(() => {
 /* HACK -- Cat21: "Try again" makes the next address scan a full one; the scan
    service is the module's IO boundary. */
 const forgetAddressScanFrontiers = vi.hoisted(() => vi.fn());
+// The dollar value comes from the services package, which also loads the signing
+// libraries, which jsdom cannot run; nothing here calls them.
+vi.mock('@leather.io/bitcoin', () => ({}));
 vi.mock('@app/query/bitcoin/address-scan', () => ({ forgetAddressScanFrontiers }));
 vi.mock('./btc-balance.query', () => ({
   useGetBtcAccountBalanceWithoutQuoteQuery: () => query.current,
+  useGetBtcAccountBalanceOnceQuery: () => query.current,
+}));
+const price = vi.hoisted(() => {
+  const stub: { current: MarketData | null } = { current: null };
+  return stub;
+});
+vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
+  useCryptoCurrencyMarketDataMeanAverage: () => price.current,
 }));
 // The account's addresses load the signing libraries, which jsdom cannot run.
 vi.mock('@app/services/accounts/use-account-addresses', () => ({
@@ -54,6 +76,7 @@ const refetch = vi.fn(() => Promise.resolve());
 beforeEach(() => {
   refetch.mockClear();
   forgetAddressScanFrontiers.mockClear();
+  price.current = null;
   query.current = { isLoading: false, isError: false, isFetching: false, error: null, refetch };
 });
 
@@ -140,5 +163,41 @@ describe('useCurrentBtcBalance: unchecked coins', () => {
     query.current = { ...query.current, data: { btc, unchecked } };
     const { result } = renderHook(() => useCurrentBtcBalance());
     expect(result.current).toEqual({ state: 'known', btc, unchecked });
+  });
+});
+
+describe('an account’s balance and its value in dollars', () => {
+  const accountId = { fingerprint: 'f', accountIndex: 0 };
+  const btc = createBtcBalance(createMoney(100_000, 'BTC'));
+  const hooks = [
+    ['useBtcAccountBalance', useBtcAccountBalance],
+    ['useListedBtcAccountBalance', useListedBtcAccountBalance],
+    ['useNativeSegwitBtcAccountBalance', useNativeSegwitBtcAccountBalance],
+    ['useTaprootBtcAccountBalance', useTaprootBtcAccountBalance],
+  ] as const;
+
+  it.each(hooks)('%s: the balance is known without a price', (_name, useBalance) => {
+    query.current = { ...query.current, data: { btc, unchecked: [] } };
+    const { result } = renderHook(() => useBalance(accountId));
+    expect(result.current).toEqual({
+      state: 'success',
+      value: { btc, unchecked: [], quote: null },
+    });
+  });
+
+  it.each(hooks)('%s: the dollars follow the price once there is one', (_name, useBalance) => {
+    query.current = { ...query.current, data: { btc, unchecked: [] } };
+    const { result, rerender } = renderHook(() => useBalance(accountId));
+    price.current = createMarketData(createMarketPair('BTC', 'USD'), createMoney(59_273_00, 'USD'));
+    rerender();
+    // 100 000 sats at 59 273 USD per BTC: 59.273 USD, in cents.
+    expect(result.current.value?.quote?.totalBalance.amount.toNumber()).toBe(5927.3);
+    expect(result.current.value?.btc).toEqual(btc);
+  });
+
+  it('a balance that could not be read is an error, with or without a price', () => {
+    query.current = { ...query.current, isError: true, error: new Error('utxos: HTTP 503') };
+    const { result } = renderHook(() => useBtcAccountBalance(accountId));
+    expect(result.current).toEqual({ state: 'error', errorMessage: 'utxos: HTTP 503' });
   });
 });

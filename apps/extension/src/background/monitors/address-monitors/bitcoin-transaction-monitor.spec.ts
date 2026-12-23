@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fetchOrdpoolPrices } from '@leather.io/services';
+
 import { logger } from '@shared/logger';
 import { monitorSocketLogKey } from '@shared/monitor-socket-log';
 
@@ -53,7 +55,14 @@ function isMonitoredAddressList(value: unknown): value is MonitoredAddress[] {
 }
 
 function bitcoin(address: string, bitcoinUrl = ORDPOOL_API): MonitoredAddress {
-  return { chain: 'bitcoin', accountIndex: 0, isCurrent: true, address, bitcoinUrl };
+  return {
+    chain: 'bitcoin',
+    accountIndex: 0,
+    isCurrent: true,
+    address,
+    bitcoinUrl,
+    hasDollarValue: true,
+  };
 }
 
 beforeEach(() => {
@@ -81,6 +90,7 @@ describe('createBitcoinTransactionMonitor', () => {
         isCurrent: true,
         address: 'SP1',
         bitcoinUrl: ORDPOOL_API,
+        hasDollarValue: true,
       },
     ]);
     expect(FakeWebSocket.all.map(ws => ws.url)).toEqual(['wss://api.ordpool.space/api/v1/ws']);
@@ -170,5 +180,60 @@ describe('createBitcoinTransactionMonitor', () => {
       'Bitcoin transaction monitor: subscription refused, ',
       'too many addresses requested'
     );
+  });
+});
+
+describe('the notification of a confirmed transaction', () => {
+  const address = 'bc1qa';
+  const received = {
+    'multi-address-transactions': {
+      [address]: {
+        mempool: [],
+        removed: [],
+        confirmed: [
+          {
+            txid: 'a'.repeat(64),
+            vin: [],
+            vout: [{ scriptpubkey_address: address, value: 100_000 }],
+            fee: 100,
+            status: { confirmed: true, block_height: 840_000 },
+          },
+        ],
+      },
+    },
+  };
+
+  async function notificationFor(monitored: MonitoredAddress) {
+    const create = vi.fn();
+    vi.stubGlobal('chrome', {
+      notifications: { create },
+      runtime: { getURL: (path: string) => path },
+    });
+    createBitcoinTransactionMonitor([monitored]);
+    FakeWebSocket.all[0]?.serverOpens();
+    FakeWebSocket.all[0]?.serverSends(received);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(create).toHaveBeenCalledTimes(1);
+    return create.mock.calls[0]?.[0].message;
+  }
+
+  beforeEach(() => {
+    vi.mocked(fetchOrdpoolPrices).mockReset();
+  });
+
+  it('names the value in dollars', async () => {
+    vi.mocked(fetchOrdpoolPrices).mockResolvedValue({ time: 1_795_878_000, USD: 59_273 });
+    expect(await notificationFor(bitcoin(address))).toBe('Account 1 received 0.001 BTC ($59.27)');
+  });
+
+  it('names the BTC alone without a price', async () => {
+    vi.mocked(fetchOrdpoolPrices).mockRejectedValue(new Error('ordpool prices: HTTP 503'));
+    expect(await notificationFor(bitcoin(address))).toBe('Account 1 received 0.001 BTC');
+  });
+
+  it('names the BTC alone, and asks for no price, where the coins have no value in dollars', async () => {
+    const monitored = { ...bitcoin(address), hasDollarValue: false };
+    expect(await notificationFor(monitored)).toBe('Account 1 received 0.001 BTC');
+    expect(fetchOrdpoolPrices).not.toHaveBeenCalled();
   });
 });

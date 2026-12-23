@@ -62,6 +62,18 @@ describe('TokensTabHeader: Available', () => {
     expect(screen.getByTestId(HomePageSelectors.AvailableBalance).textContent).toBe('$731.76');
   });
 
+  it('known without a price: the amount in BTC and no dollars', () => {
+    state.availableBalance = {
+      state: 'success',
+      value: { state: 'known', value: createMoney(12_345, 'BTC') },
+    };
+    renderHeader();
+    expect(screen.getByTestId(HomePageSelectors.AvailableBalance).textContent).toBe(
+      '0.00012345\u00a0BTC'
+    );
+    expect(shown()).not.toContain('$');
+  });
+
   it('one unchecked coin: "Unknown", "1 coin could not be checked: <cause>" and Try again', () => {
     const retry = vi.fn();
     state.retry = retry;

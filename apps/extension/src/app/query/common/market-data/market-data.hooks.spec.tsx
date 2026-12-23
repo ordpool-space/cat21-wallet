@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { defaultNetworksKeyedById } from '@leather.io/models';
 import { resetOrdpoolPricesCache } from '@leather.io/services';
 import { createMoney } from '@leather.io/utils';
 
@@ -25,13 +26,20 @@ const CAPTURED_PRICES =
 // cannot run; the price path calls nothing from them.
 vi.mock('@leather.io/bitcoin', () => ({}));
 
+vi.mock('@app/store/networks/networks.selectors', () => ({
+  useCurrentNetwork: () => defaultNetworksKeyedById.mainnet,
+}));
+
 // `fetchOrdpoolPrices` keeps its last answer for all callers; each test
 // drops it, so no answer carries over. The modules load once per file.
 beforeEach(() => {
+  // The clock stands at the time of the capture, so the price is current.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-28T15:38:39Z') });
   resetOrdpoolPricesCache();
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 

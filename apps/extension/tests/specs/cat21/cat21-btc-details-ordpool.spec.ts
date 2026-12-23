@@ -1,4 +1,5 @@
 import { expect } from '@playwright/test';
+import { capturedPriceDay } from '@tests/mocks/mock-market-data';
 import { CoreAssetSelectors } from '@tests/selectors/mocked-tokens.selectors';
 import { TokenDetailsSelectors } from '@tests/selectors/token-details.selectors';
 import fs from 'node:fs';
@@ -6,19 +7,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { test } from '../../fixtures/fixtures';
+import { withPresentTime } from '../../fixtures/live-net-stubs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT_DIR =
   process.env.CAT21_UX_CAPTURE_DIR ?? path.join(here, '../../../playwright-report/ux-capture');
-
-// Real answers of https://api.ordpool.space, captured 2026-12-08 with curl:
-// /api/v1/prices at 21:24:48Z, and
-// /api/v1/historical-price?currency=USD&timestamp=1796677204 (24 hours before
-// that answer's `time`) at 21:41:30Z.
-const CAPTURED_PRICES =
-  '{"time":1796763604,"USD":47461,"EUR":43687,"GBP":36580,"CAD":67725,"CHF":40648,"AUD":72213,"JPY":7653802}';
-const CAPTURED_HISTORICAL_PRICE =
-  '{"prices":[{"time":1796677200,"USD":47714}],"exchangeRates":{"USDEUR":0.92,"USDGBP":0.77,"USDCAD":1.43,"USDCHF":0.86,"USDAUD":1.52,"USDJPY":161.27}}';
 
 /**
  * Real-extension proof that the BTC details page takes its 24h change from
@@ -36,12 +29,18 @@ test.describe('BTC details from ordpool and the bundled description', () => {
   }) => {
     fs.mkdirSync(OUT_DIR, { recursive: true });
     await context.route('**/api/v1/prices', route =>
-      route.fulfill({ contentType: 'application/json', body: CAPTURED_PRICES })
+      route.fulfill({
+        contentType: 'application/json',
+        body: withPresentTime(capturedPriceDay.prices),
+      })
     );
     let historicalReads = 0;
     await context.route('**/api/v1/historical-price**', route => {
       historicalReads += 1;
-      return route.fulfill({ contentType: 'application/json', body: CAPTURED_HISTORICAL_PRICE });
+      return route.fulfill({
+        contentType: 'application/json',
+        body: withPresentTime(capturedPriceDay.dayBefore, 24 * 60 * 60),
+      });
     });
 
     await page.goto(`chrome-extension://${extensionId}/index.html`);

@@ -28,6 +28,10 @@ const coinQuery = vi.hoisted(() => {
 vi.mock('@app/query/bitcoin/utxos/utxos.query', () => ({
   useGetAccountUtxosQuery: () => coinQuery.current,
 }));
+// The BTC price is the balance's collaborator; nothing here shows dollars.
+vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
+  useCryptoCurrencyMarketDataMeanAverage: () => null,
+}));
 vi.mock('@leather.io/services', () => ({
   emptyUtxos: { available: [], confirmed: [], inbound: [], outbound: [] },
   getHttpCacheService: () => ({ clear: () => Promise.resolve() }),

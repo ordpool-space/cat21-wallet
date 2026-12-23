@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { MemoryRouter } from 'react-router';
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createBtcBalance, createMoney } from '@leather.io/utils';
@@ -32,7 +32,7 @@ vi.mock('@app/query/bitcoin/balance/btc-balance.hooks', () => {
       state: 'success',
       value: {
         btc: createBtcBalance(createMoney(1_000, 'BTC')),
-        quote: createBtcBalance(createMoney(1, 'USD')),
+        quote: market.hasPrice ? createBtcBalance(createMoney(1, 'USD')) : null,
         unchecked,
       },
     };
@@ -42,13 +42,17 @@ vi.mock('@app/query/bitcoin/balance/btc-balance.hooks', () => {
     useTaprootBtcAccountBalance: () => balance([]),
   };
 });
+const market = vi.hoisted(() => ({ hasPrice: true, hasDollarValue: true }));
+vi.mock('@app/query/common/market-data/vendors/ordpool-market-data.query', () => ({
+  useHasDollarValue: () => market.hasDollarValue,
+}));
 vi.mock('./hooks/use-token-market-info', () => ({
   useTokenMarketInfo: () => ({
-    price: createMoney(100_000, 'USD'),
-    changePercent: 1,
+    price: market.hasPrice ? createMoney(100_000, 'USD') : undefined,
+    changePercent: market.hasPrice ? 1 : undefined,
     descriptionText: '',
-    isLoading: false,
-    hasError: false,
+    isLoading: !market.hasPrice,
+    hasError: !market.hasPrice,
   }),
 }));
 vi.mock('@app/features/toasts/use-toast', () => ({ useToast: () => ({ success: vi.fn() }) }));
@@ -59,11 +63,28 @@ vi.mock('./bitcoin-token-details.layout', () => ({
   BitcoinTokenDetailsLayout: ({
     activity: given,
     balances,
+    totalBalance,
+    fiatBalance,
+    price,
+    hasPriceRows,
   }: {
-    activity: unknown;
+    activity: { onRetry?(): void };
     balances: { title: string; unchecked: unknown }[];
+    totalBalance: { amount: { toNumber(): number } };
+    fiatBalance?: { amount: { toNumber(): number } };
+    price?: unknown;
+    hasPriceRows: boolean;
   }) => (
     <>
+      <p data-testid="amounts-given">
+        {JSON.stringify({
+          sats: totalBalance.amount.toNumber(),
+          cents: fiatBalance?.amount.toNumber() ?? null,
+          hasPrice: Boolean(price),
+          hasPriceRows,
+        })}
+      </p>
+      <button data-testid="activity-retry" onClick={() => given.onRetry?.()} />
       <pre data-testid="activity-given">{JSON.stringify(given)}</pre>
       <pre data-testid="balances-given">
         {JSON.stringify(balances.map(({ title, unchecked }) => ({ title, unchecked })))}
@@ -102,6 +123,14 @@ describe('BitcoinTokenDetails activity', () => {
     ]);
   });
 
+  it('says that a first read waiting for the network was not read', () => {
+    activity.current = { data: undefined, isError: false, isPaused: true, error: null };
+    renderPage();
+    expect(JSON.parse(screen.getByTestId('activity-given').textContent ?? '')).toEqual({
+      unavailable: 'Your activity could not be read.',
+    });
+  });
+
   it('hands on no activity while the first read runs', () => {
     activity.current = { data: undefined, isError: false, error: null };
     renderPage();
@@ -132,5 +161,48 @@ describe('BitcoinTokenDetails: an unchecked coin', () => {
       { title: 'Native Segwit', unchecked: [{ cause: 'cat21-ord answered HTTP 503' }] },
       { title: 'Taproot', unchecked: [] },
     ]);
+  });
+});
+
+describe('BitcoinTokenDetails and the price', () => {
+  function amounts(): unknown {
+    return JSON.parse(screen.getByTestId('amounts-given').textContent ?? '');
+  }
+
+  it('shows the page with its BTC and without dollars while no price is known', () => {
+    activity.current = { data: [], isError: false, error: null };
+    market.hasPrice = false;
+    renderPage();
+    market.hasPrice = true;
+    expect(amounts()).toEqual({ sats: 2_000, cents: null, hasPrice: false, hasPriceRows: true });
+  });
+
+  it('adds the dollars of both address types once there is one', () => {
+    activity.current = { data: [], isError: false, error: null };
+    renderPage();
+    expect(amounts()).toEqual({ sats: 2_000, cents: 2, hasPrice: true, hasPriceRows: true });
+  });
+
+  it('has no price rows where the coins have no value in dollars', () => {
+    activity.current = { data: [], isError: false, error: null };
+    market.hasPrice = false;
+    market.hasDollarValue = false;
+    renderPage();
+    market.hasPrice = true;
+    market.hasDollarValue = true;
+    expect(amounts()).toEqual({ sats: 2_000, cents: null, hasPrice: false, hasPriceRows: false });
+  });
+});
+
+describe('BitcoinTokenDetails: an activity that could not be read', () => {
+  it('is unavailable also when the read before it found no entry, and can be read again', () => {
+    const refetch = vi.fn();
+    activity.current = { data: [], isError: true, error: new Error('txs: HTTP 503'), refetch };
+    renderPage();
+    expect(JSON.parse(screen.getByTestId('activity-given').textContent ?? '')).toEqual({
+      unavailable: 'txs: HTTP 503',
+    });
+    fireEvent.click(screen.getByTestId('activity-retry'));
+    expect(refetch).toHaveBeenCalledTimes(1);
   });
 });

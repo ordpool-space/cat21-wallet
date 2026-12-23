@@ -56,6 +56,19 @@ describe('AccountTotalBalance', () => {
   });
 });
 
+describe('AccountTotalBalance without a price', () => {
+  it('shows the total in BTC and no dollars', () => {
+    render(
+      <AccountTotalBalanceLayout
+        balance={{ state: 'known', value: createMoney(12_345, 'BTC') }}
+        isCurrent={false}
+      />
+    );
+    expect(screen.getByTestId('account-total-balance').textContent).toBe('0.00012345\u00a0BTC');
+    expect(shown()).not.toContain('$');
+  });
+});
+
 describe('AccountTotalBalanceLayout: a still reads whole', () => {
   it('"Scanning addresses" and "Not loaded yet" carry no mask that fades the text end', () => {
     for (const isCurrent of [true, false]) {

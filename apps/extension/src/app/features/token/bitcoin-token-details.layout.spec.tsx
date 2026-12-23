@@ -26,11 +26,11 @@ vi.mock('@app/query/common/account-balance/use-retry-btc-reads', () => ({
 
 afterEach(cleanup);
 
-function entry(title: string, unchecked: { cause: string }[]) {
+function entry(title: string, unchecked: { cause: string }[], isPriced = true) {
   return {
     title,
     btcBalance: createMoney(12_345, 'BTC'),
-    fiatBalance: createMoney(731, 'USD'),
+    fiatBalance: isPriced ? createMoney(731, 'USD') : undefined,
     unchecked,
   };
 }
@@ -41,6 +41,7 @@ function renderLayout(balances: ReturnType<typeof entry>[]) {
       icon={null}
       totalBalance={createMoney(12_345, 'BTC')}
       fiatBalance={createMoney(731, 'USD')}
+      hasPriceRows
       price={createMoney(100_000_00, 'USD')}
       changePercent={undefined}
       descriptionText=""
@@ -74,5 +75,13 @@ describe('BitcoinTokenDetailsLayout: an unchecked coin', () => {
     expect(screen.getAllByText(/0\.00012345/u)).toHaveLength(2);
     expect(screen.getAllByText('$7.31')).toHaveLength(2);
     expect(screen.queryByTestId('btc-details-unchecked-retry')).toBeNull();
+  });
+});
+
+describe('BitcoinTokenDetailsLayout without a price', () => {
+  it('shows each address type’s BTC and no dollars', () => {
+    renderLayout([entry('Native Segwit', [], false), entry('Taproot', [], false)]);
+    expect(screen.getAllByText(/0\.00012345/u)).toHaveLength(2);
+    expect(document.body.textContent).not.toContain('$');
   });
 });

@@ -70,4 +70,12 @@ describe('AccountCard: Total balance', () => {
     expect(screen.getAllByTestId(prefix)[0]?.textContent).toBe('$731.76');
     expect(screen.queryByTestId(`${prefix}-unknown`)).toBeNull();
   });
+
+  it('known without a price: the amount in BTC, no dollars and nothing in their place', () => {
+    state.totalBalance = { state: 'success', value: createMoney(12_345, 'BTC') };
+    render(<AccountCard />);
+    expect(screen.getAllByTestId(prefix)[0]?.textContent).toBe('0.00012345\u00a0BTC');
+    expect(document.body.textContent).not.toContain('$');
+    expect(screen.queryByTestId(`${prefix}-unknown`)).toBeNull();
+  });
 });

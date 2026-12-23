@@ -2,7 +2,7 @@
 import { MemoryRouter } from 'react-router';
 
 import * as RadixTooltip from '@radix-ui/react-tooltip';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ActivityView } from '@leather.io/features';
@@ -12,11 +12,10 @@ import { TokenDetailsLayout } from './token-details.layout';
 
 /* HACK -- Cat21: an activity read that failed says so, with its reason and
    without the account in the URL, instead of showing no activity; a 24h
-   change that could not be read is "Unknown", not 0%. The actions row and
-   the overview are mocked as the layout's collaborators. */
+   change that could not be read is "Unknown", not 0%. The actions row
+   is mocked as the layout's collaborator. */
 
 vi.mock('./components/token-details-actions', () => ({ TokenDetailsActionsRow: () => null }));
-vi.mock('./components/token-overview', () => ({ TokenOverview: () => null }));
 vi.mock('../activity-list/components/activity-item', () => ({
   ActivityItem: ({ item }: { item: { key: string } }) => (
     <p data-testid="activity-item">{item.key}</p>
@@ -55,6 +54,7 @@ function renderLayout(props: Partial<React.ComponentProps<typeof TokenDetailsLay
           availableBalance={createMoney(0, 'BTC')}
           fiatBalance={createMoney(0, 'USD')}
           name="Bitcoin (BTC)"
+          hasPriceRows
           changePercent={1.5}
           layer="Layer 1 (Bitcoin)"
           activity={[]}
@@ -67,13 +67,16 @@ function renderLayout(props: Partial<React.ComponentProps<typeof TokenDetailsLay
 
 describe('TokenDetailsLayout', () => {
   it('says the activity is unavailable, with the reason cut to the host', () => {
-    renderLayout({ activity: { unavailable: ACTIVITY_FAILURE } });
+    const onRetry = vi.fn();
+    renderLayout({ activity: { unavailable: ACTIVITY_FAILURE, onRetry } });
     const section = screen.getByTestId('token-details-activity-unavailable').textContent;
     expect(section).toContain('Activity unavailable');
     expect(section).toContain(
       'Reason: Leather API (https://staging.api.leather.io): 503 Service Unavailable'
     );
     expect(section).not.toContain('xpub');
+    fireEvent.click(screen.getByTestId('token-details-activity-retry'));
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   it('lists the activity it was given', () => {
@@ -94,6 +97,40 @@ describe('TokenDetailsLayout', () => {
     renderLayout({ changePercent: undefined });
     expect(screen.getByTestId('token-details-price-change').textContent).toContain('Unknown');
     expect(screen.getByTestId('token-details-price-change').textContent).not.toContain('0%');
+  });
+
+  it('says the price is unknown while there is none, and shows one it has', () => {
+    renderLayout({ price: undefined });
+    expect(screen.getByTestId('token-details-price').textContent).toContain('Unknown');
+    cleanup();
+    renderLayout({ price: createMoney(59_273_00, 'USD') });
+    expect(screen.getByTestId('token-details-price').textContent).toContain('$59,273.00');
+  });
+
+  it('shows an unknown price and an unknown change in the same colour', () => {
+    renderLayout({ price: undefined, changePercent: undefined });
+    const unknown = screen.getAllByText('Unknown');
+    expect(unknown).toHaveLength(2);
+    for (const value of unknown) expect(value.className).toContain('c_ink.text-subdued');
+  });
+
+  it('keeps the dollar line of the amount while no price is known', () => {
+    renderLayout({ price: undefined, fiatBalance: undefined });
+    expect(screen.getByTestId('token-overview-fiat-space').textContent).toBe('');
+  });
+
+  it('has no price rows, and nothing unknown, where the coins have no value in dollars', () => {
+    renderLayout({
+      hasPriceRows: false,
+      fiatBalance: undefined,
+      price: undefined,
+      changePercent: undefined,
+    });
+    expect(screen.queryByTestId('token-details-price')).toBeNull();
+    expect(screen.queryByTestId('token-details-price-change')).toBeNull();
+    expect(document.body.textContent).not.toContain('Unknown');
+    expect(screen.queryByTestId('token-overview-fiat-space')).toBeNull();
+    expect(screen.getByTestId('token-details-name').textContent).toContain('Bitcoin (BTC)');
   });
 
   it('shows a 24h change it read', () => {

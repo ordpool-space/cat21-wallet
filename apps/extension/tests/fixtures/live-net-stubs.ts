@@ -118,6 +118,19 @@ export function liveNetKey(method: string, url: URL): string {
   return `${method} ${url.hostname} /${firstSegment}`;
 }
 
+const PRICES_URL = 'https://api.ordpool.space/api/v1/prices';
+
+/**
+ * A captured prices answer with the present time as its `time`, or one that lies
+ * `secondsAgo` back: the backend stamps its answer when it reads the price, and
+ * the wallet counts a price only for three hours. Every other field stays as
+ * captured.
+ */
+export function withPresentTime(capturedPrices: string, secondsAgo = 0): string {
+  const time = Math.floor(Date.now() / 1000) - secondsAgo;
+  return capturedPrices.replace(/"time":\d+/u, `"time":${time}`);
+}
+
 export async function installLiveNetStubs(
   context: BrowserContext,
   onUnstubbed: (key: string) => void,
@@ -135,7 +148,10 @@ export async function installLiveNetStubs(
       await route.fulfill({
         status: stub.status,
         contentType: stub.contentType,
-        body: Buffer.from(stub.body, stub.bodyEncoding),
+        body:
+          stub.url === PRICES_URL
+            ? withPresentTime(stub.body)
+            : Buffer.from(stub.body, stub.bodyEncoding),
       });
       return;
     }
