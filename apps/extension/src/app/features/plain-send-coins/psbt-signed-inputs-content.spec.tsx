@@ -6,6 +6,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { isBefore } from '@tests/unit/document-order';
 import { type OutputAnswers, ordOutputFetch } from '@tests/unit/ord-output-fetch';
+import { openWindow } from '@tests/unit/scrolled-window';
 import { type UtxoClassification, coinAssetLines, defaultCoinLink } from 'ordpool-sdk/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -108,11 +109,12 @@ vi.mock('@app/features/psbt-signer/hooks/use-psbt-signing-review', () => ({
   usePsbtSigningReview: () => ({
     ownInputs: [],
     coins: {
-      coinOf: () => undefined,
+      coinOf: () => ({ state: 'found' }),
       isReading: false,
       isReadingCoin: () => false,
       isReadingAgain: false,
       readAgain: () => undefined,
+      readAt: 1,
     },
     refusal: null,
     canReadAgain: false,
@@ -121,7 +123,7 @@ vi.mock('@app/features/psbt-signer/hooks/use-psbt-signing-review', () => ({
     isReadingAddresses: false,
     shown: {
       amounts: { groups: [], ownRules: [], unsigned: [], sent: 0n },
-      change: { text: null, assets: [] },
+      change: { open: null, assets: [] },
     },
   }),
 }));
@@ -184,6 +186,7 @@ vi.mock('@app/common/utils/open-in-new-tab', () => ({ openInNewTab }));
 const inscribed: UtxoClassification = hasAssets(assetDetails.inscription);
 
 beforeEach(() => {
+  openWindow();
   mocks.mode = 'mainnet';
   mocks.scans = new Map<string, unknown>([
     [`${INSCRIBED}:0`, inscribed],

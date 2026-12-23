@@ -6,15 +6,26 @@ import { Route, Routes, useLocation } from 'react-router';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import * as RadixTooltip from '@radix-ui/react-tooltip';
 import * as btc from '@scure/btc-signer';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import {
   type EsploraAnswer,
   type EsploraOutput,
   esploraTransaction,
   esploraTxFetch,
+  nameOfTx,
+  txidNamed,
 } from '@tests/unit/esplora-tx-fetch';
 import {
+  coinsSent,
   foreignKey,
   psbtOf,
   secondAccountKeys,
@@ -96,11 +107,16 @@ vi.mock('@shared/utils', async importOriginal => ({
   closeWindow: () => undefined,
 }));
 
+// The dialog reads several things before Confirm is free, longer than the usual second on a busy machine.
+configure({ asyncUtilTimeout: 4_000 });
+
 const differently =
   'This request describes a coin differently than the network does, so nothing was signed.';
 const inTwoWays = 'This request describes a coin in two different ways, so nothing was signed.';
 const notChecked =
-  'The coins in this request could not be checked, so nothing was signed. Try again in a moment.';
+  'The coins in this request could not be checked just now, so nothing was signed. Try again in a moment.';
+const notProven =
+  'This request spends a coin that the network does not know yet, and does not prove what it holds, so nothing was signed. If the coin was sent just now, try again in a moment.';
 const feeUnknown =
   'The fee could not be checked, because this transaction spends a coin that the network does not know yet.';
 
@@ -118,8 +134,7 @@ const amount = 5_000n;
 function own(script: Uint8Array, extra: Input = {}): Input {
   return { txid, index: 0, witnessUtxo: { script, amount }, ...extra };
 }
-function foreign(index: number): Input {
-  const { script } = btc.p2wpkh(foreignKey.publicKey);
+function foreign(index: number, script = btc.p2wpkh(foreignKey.publicKey).script): Input {
   return { txid: foreignTxid, index, witnessUtxo: { script, amount } };
 }
 const foreignSh = btc.p2sh(btc.p2wpkh(foreignKey.publicKey));
@@ -151,6 +166,13 @@ function outputOf(input: Input, mode: BitcoinNetworkModes = 'mainnet') {
     scriptpubkey_address: addressOf(script, mode),
     value: Number(amount),
   };
+}
+
+/** The coin was sent as `input` gives it, and the request gives it with this difference. */
+function differing(input: Input, difference: { script?: Uint8Array; amount?: bigint }): Input {
+  const [sent] = coinsSent([input]);
+  if (!sent.witnessUtxo) throw new Error('The test input has no coin');
+  return { ...sent, witnessUtxo: { ...sent.witnessUtxo, ...difference } };
 }
 
 const network: Record<string, Record<string, EsploraAnswer>> = {};
@@ -254,9 +276,10 @@ function expectNoSignature(wayIn: WayIn) {
 }
 function namedCoins() {
   const section = screen.queryByTestId(SendCryptoAssetSelectors.PsbtSignedInputContent);
-  return [...(section?.querySelectorAll('[title*=":"]') ?? [])].map(node =>
-    node.getAttribute('title')
-  );
+  return [...(section?.querySelectorAll('[title*=":"]') ?? [])].map(node => {
+    const [spent, vout] = (node.getAttribute('title') ?? '').split(':');
+    return `${nameOfTx(spent)}:${vout}`;
+  });
 }
 
 /** The background kept the request before its window opened. */
@@ -372,15 +395,15 @@ describe.each<WayIn>(['signPsbt', 'legacy'])('a request through %s', wayIn => {
   });
 
   it('refuses a mainnet coin whose amount differs from the network', async () => {
-    network[apis.mainnet] = { [txid]: [{ ...outputOf(paymentInput), value: 9_999 }] };
-    openRequest(wayIn, { inputs: [paymentInput] });
+    serveCoins([paymentInput]);
+    openRequest(wayIn, { inputs: [differing(paymentInput, { amount: 9_999n })] });
     const refusal = await screen.findByTestId(SendCryptoAssetSelectors.PsbtRefusal);
     expect(refusal.textContent).toContain(differently);
     expect(confirmButton()).toHaveProperty('disabled', true);
   });
 
-  it('says that a mainnet coin was not found, and signs it', async () => {
-    openRequest(wayIn, { inputs: [paymentInput] });
+  it('says that a mainnet coin was not found, and signs when the signature fixes every coin', async () => {
+    openRequest(wayIn, { inputs: [own(taprootPayment().script)] });
     expect((await screen.findByTestId(SendCryptoAssetSelectors.PsbtCoinNotFound)).textContent).toBe(
       'This coin was not found on the network.'
     );
@@ -388,7 +411,36 @@ describe.each<WayIn>(['signPsbt', 'legacy'])('a request through %s', wayIn => {
     expect(signatures(await signedPsbt())).toEqual([1]);
   });
 
-  it('refuses while a mainnet coin could not be read, and signs after Retry read it', async () => {
+  it('refuses a mainnet coin nobody can prove, until the network has it', async () => {
+    openRequest(wayIn, { inputs: [paymentInput] });
+    await expectRefused(notProven);
+    serveCoins([paymentInput]);
+    fireEvent.click(screen.getByTestId(SendCryptoAssetSelectors.PsbtReadAgain));
+    await confirm();
+    expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtRefusal)).toBeNull();
+    expect(signatures(await signedPsbt())).toEqual([1]);
+  });
+
+  it.each([
+    ['amount', { amount: 9_999n }],
+    ['owner', { script: btc.p2wpkh(foreignKey.publicKey).script }],
+  ])('refuses it still when the network has it with another %s', async (_, difference) => {
+    openRequest(wayIn, {
+      inputs: [ordinalsInput, differing({ ...paymentInput, txid: foreignTxid }, difference)].map(
+        input => ({ ...input, sighashType: btc.SigHash.ALL_ANYONECANPAY })
+      ),
+      allowed: [btc.SigHash.ALL_ANYONECANPAY],
+    });
+    if (wayIn === 'legacy') return expectRefused('does not give');
+    await expectRefused(notProven);
+    serveCoins([ordinalsInput, { ...paymentInput, txid: foreignTxid }]);
+    fireEvent.click(screen.getByTestId(SendCryptoAssetSelectors.PsbtReadAgain));
+    await waitFor(async () => expect(await refusalText()).toContain(differently));
+    await expectRefused(differently);
+    expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtReadAgain)).toBeNull();
+  });
+
+  it('refuses while a mainnet coin could not be read, and signs after another read', async () => {
     network[apis.mainnet] = { [txid]: 503 };
     openRequest(wayIn, { inputs: [paymentInput] });
     const refusal = await screen.findByTestId(SendCryptoAssetSelectors.PsbtRefusal);
@@ -406,7 +458,9 @@ describe.each<WayIn>(['signPsbt', 'legacy'])('a request through %s', wayIn => {
     openRequest(wayIn, { inputs: [paymentInput] });
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
     expect(api.calls).toHaveLength(1);
-    network[apis.mainnet] = { [txid]: [{ ...outputOf(paymentInput), value: 1 }] };
+    network[apis.mainnet] = {
+      [txid]: [{ ...outputOf(paymentInput), scriptpubkey_address: 'another' }],
+    };
     fireEvent.click(confirmButton());
     const error = await screen.findByTestId('error');
     expect(error.textContent).toContain(differently);
@@ -421,7 +475,7 @@ describe.each<WayIn>(['signPsbt', 'legacy'])('a request through %s', wayIn => {
     network[apis.mainnet] = { [txid]: 503 };
     fireEvent.click(confirmButton());
     expect((await screen.findByTestId('error')).textContent).toContain(
-      'The coins in this request could not be checked, so nothing was signed. Start the request again from the site.'
+      'The coins in this request could not be checked just now, so nothing was signed. Start the request again from the site.'
     );
     expectNoSignature(wayIn);
   });
@@ -446,7 +500,7 @@ describe.each<WayIn>(['signPsbt', 'legacy'])('a request through %s', wayIn => {
     const line = await screen.findByTestId(SendCryptoAssetSelectors.PsbtCoinReading);
     expect(line.textContent).toBe('Checking this coin on the network…');
     expect(confirmButton()).toHaveProperty('disabled', true);
-    answer.resolve(Response.json(esploraTransaction(txid, [outputOf(paymentInput)])));
+    answer.resolve(Response.json(esploraTransaction(txidNamed(txid), [outputOf(paymentInput)])));
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
     expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtCoinReading)).toBeNull();
   });
@@ -462,7 +516,7 @@ describe('a request with a descriptor', () => {
     openRequest('signPsbt', { inputs, descriptor });
     await confirm();
     expect(signatures(await signedPsbt())).toEqual([1, 0]);
-    const reads = [`${apis.mainnet}/tx/${txid}`, `${apis.mainnet}/tx/${foreignTxid}`];
+    const reads = [txid, foreignTxid].map(name => `${apis.mainnet}/tx/${txidNamed(name)}`);
     expect(api.calls).toEqual([...reads, ...reads]);
   });
 
@@ -497,19 +551,21 @@ async function expectRefused(sentence: string) {
 const ordinalsInput = own(taprootPayment().script, { index: 1 });
 
 describe.each<WayIn>(['signPsbt', 'legacy'])('every input of a request through %s', wayIn => {
-  it.each<[string, Partial<EsploraOutput>]>([
-    ['amount', { value: 9_999 }],
-    ['script', { scriptpubkey: bytesToHex(ordinalsInput.witnessUtxo?.script ?? new Uint8Array()) }],
+  it.each<[string, Parameters<typeof differing>[1]]>([
+    ['amount', { amount: 9_999n }],
+    ['script', { script: taprootPayment().script }],
   ])('has the %s of the network, or the request is refused', async (_, difference) => {
     serveCoins([paymentInput, foreign(0)]);
-    network[apis.mainnet][foreignTxid] = [{ ...outputOf(foreign(0)), ...difference }];
-    openRequest(wayIn, { inputs: [paymentInput, foreign(0)], signAtIndex: [0] });
+    const inputs = [paymentInput, differing(foreign(0), difference)];
+    openRequest(wayIn, { inputs, signAtIndex: [0] });
     await expectRefused(differently);
   });
 
   it('refuses a coin of the wallet that the request gives as somebody else’s', async () => {
-    serveCoins([paymentInput, ordinalsInput]);
-    openRequest(wayIn, { inputs: [paymentInput, { ...foreign(1), txid }] });
+    const others = { ...ordinalsInput, txid: foreignTxid };
+    serveCoins([paymentInput, others]);
+    const { script } = btc.p2wpkh(foreignKey.publicKey);
+    openRequest(wayIn, { inputs: [paymentInput, differing(others, { script })] });
     await expectRefused(differently);
   });
 
@@ -519,12 +575,10 @@ describe.each<WayIn>(['signPsbt', 'legacy'])('every input of a request through %
   ])('refuses when the %s own input differs and is not named', async (_, signAtIndex) => {
     const inputs = [paymentInput, ordinalsInput];
     serveCoins(inputs);
-    const differing = inputs.map((input, position) =>
-      signAtIndex.includes(position) || !input.witnessUtxo
-        ? input
-        : { ...input, witnessUtxo: { ...input.witnessUtxo, amount: 1n } }
+    const given = coinsSent(inputs).map((input, position) =>
+      signAtIndex.includes(position) ? input : differing(input, { amount: 1n })
     );
-    openRequest(wayIn, { inputs: differing, signAtIndex });
+    openRequest(wayIn, { inputs: given, signAtIndex });
     await expectRefused(differently);
   });
 
@@ -536,15 +590,24 @@ describe.each<WayIn>(['signPsbt', 'legacy'])('every input of a request through %
   });
 
   it.each(['mainnet', 'testnet'] as const)(
-    'may be unknown to %s when it is not ours, and then no fee figure is shown',
+    'may be unknown to %s when it is not ours and ours fix it, and then no fee figure is shown',
     async mode => {
-      serveCoins([paymentInput], mode);
-      openRequest(wayIn, { inputs: [paymentInput, foreign(0)], networkId: mode });
+      serveCoins([ordinalsInput], mode);
+      openRequest(wayIn, { inputs: [ordinalsInput, foreign(0)], networkId: mode });
       const fee = await screen.findByTestId(SendCryptoAssetSelectors.PsbtFeeUnknown);
       expect(fee.textContent).toBe(feeUnknown);
       expect(screen.queryByText('0.00009 BTC')).toBeNull();
       await confirm();
       expect(signatures(await signedPsbt())).toEqual([1, 0]);
+    }
+  );
+
+  it.each(['mainnet', 'testnet'] as const)(
+    'is refused when it is unknown to %s and nothing proves it',
+    async mode => {
+      serveCoins([paymentInput], mode);
+      openRequest(wayIn, { inputs: [paymentInput, foreign(0)], networkId: mode });
+      await expectRefused(notProven);
     }
   );
 
@@ -589,7 +652,7 @@ describe.each<WayIn>(['signPsbt', 'legacy'])('every input of a request through %
     parent.addOutput({ script: segwitPayment().script, amount });
     serveCoins([paymentInput]);
     openRequest(wayIn, {
-      inputs: [{ ...paymentInput, nonWitnessUtxo: parent.toBytes(true, false) }],
+      inputs: [{ ...coinsSent([paymentInput])[0], nonWitnessUtxo: parent.toBytes(true, false) }],
     });
     await expectRefused(inTwoWays);
   });
@@ -612,7 +675,7 @@ describe.each<WayIn>(['signPsbt', 'legacy'])('every input of a request through %
     );
   });
 
-  it('offers Retry for a failed read only, not while a coin differs', async () => {
+  it('offers another read for a failed one only, not while a coin differs', async () => {
     serveCoins([paymentInput]);
     network[apis.mainnet][foreignTxid] = 503;
     openRequest(wayIn, { inputs: [foreign(0), paymentInput] });
@@ -620,8 +683,7 @@ describe.each<WayIn>(['signPsbt', 'legacy'])('every input of a request through %
     expect(screen.getByTestId(SendCryptoAssetSelectors.PsbtReadAgain)).toBeTruthy();
     cleanup();
 
-    network[apis.mainnet][txid] = [{ ...outputOf(paymentInput), value: 9_999 }];
-    openRequest(wayIn, { inputs: [foreign(0), paymentInput] });
+    openRequest(wayIn, { inputs: [foreign(0), differing(paymentInput, { amount: 9_999n })] });
     await expectRefused(differently);
     expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtReadAgain)).toBeNull();
   });
@@ -702,7 +764,7 @@ describe.each([
       button.click();
     });
     async function answer() {
-      const response = Response.json(esploraTransaction(txid, [outputOf(input)]));
+      const response = Response.json(esploraTransaction(txidNamed(txid), [outputOf(input)]));
       held.resolve(response);
       await waitFor(() => expect(response.bodyUsed).toBe(true));
     }
@@ -990,13 +1052,13 @@ describe('the amounts of a request', () => {
 });
 
 describe('what stays open after signing', () => {
-  it('is decided by the input that leaves the most open', async () => {
+  it('is said for each kind of signature', async () => {
     const inputs = [paymentInput, { ...ordinalsInput, sighashType: SINGLE_ANYONECANPAY }];
     serveCoins(inputs);
     openTyped({ inputs, outputs: [back, away] });
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
     expect(textOf(SendCryptoAssetSelectors.PsbtCanChange)).toEqual([
-      `Others can still change this transaction after you sign it. Only this output is protected: 0.00001 BTC to ${addressOf(foreignScript, 'mainnet')}.`,
+      'Others can still change this transaction after you sign it. A signature whose card names a protected output protects only that one. The other signatures protect every output.',
     ]);
   });
 
@@ -1010,6 +1072,7 @@ describe('what stays open after signing', () => {
   });
 });
 
+const toScroll = 'Scroll down to see all amounts.';
 /** What a screen reader reads after the name of the button. */
 function descriptionOfConfirm() {
   const id = confirmButton().getAttribute('aria-describedby');
@@ -1024,8 +1087,7 @@ describe('Confirm of a request that leaves something open', () => {
     serveCoins(inputs);
     openTyped({ inputs, outputs: [back] });
     const box = await screen.findByTestId('cat21-asset-consent-checkbox');
-    await waitFor(() => expect(screen.queryByText('Checking…')).toBeNull());
-    expect(descriptionOfConfirm()).toBe('Scroll down to see all amounts.');
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toScroll));
     act(scrollToEnd);
     expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([]);
     expect(descriptionOfConfirm()).toBeNull();
@@ -1034,12 +1096,26 @@ describe('Confirm of a request that leaves something open', () => {
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
   });
 
+  it('waits after the tick too, until all was seen', async () => {
+    openWindow({ isInView: false });
+    mocks.scan.mockResolvedValue(hasAssets(assetDetails.inscription));
+    const inputs = [{ ...paymentInput, sighashType: SINGLE_ANYONECANPAY }];
+    serveCoins(inputs);
+    openTyped({ inputs, outputs: [back] });
+    fireEvent.click(await screen.findByTestId('cat21-asset-consent-checkbox'));
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toScroll));
+    expect(confirmButton()).toHaveProperty('disabled', true);
+    act(scrollToEnd);
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1]);
+  });
+
   it('is free at once when everything is in the window', async () => {
     const inputs = [{ ...paymentInput, sighashType: SINGLE_ANYONECANPAY }];
     serveCoins(inputs);
     openTyped({ inputs, outputs: [back] });
-    expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([]);
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([]);
   });
 
   it('has a part to scroll that takes the focus of the keyboard', () => {
@@ -1060,12 +1136,9 @@ describe('Confirm of a request that leaves something open', () => {
     ];
     serveCoins(inputs);
     openTyped({ inputs, outputs: [back, away] });
-    await waitFor(() => expect(screen.queryByText('Checking…')).toBeNull());
-    expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([
-      'Scroll down to see all amounts.',
-    ]);
+    await waitFor(() => expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([toScroll]));
     expect(confirmButton()).toHaveProperty('disabled', true);
-    expect(descriptionOfConfirm()).toBe('Scroll down to see all amounts.');
+    expect(descriptionOfConfirm()).toBe(toScroll);
     act(scrollToEnd);
     expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([]);
     expect(descriptionOfConfirm()).toBeNull();
@@ -1073,12 +1146,77 @@ describe('Confirm of a request that leaves something open', () => {
     expect(signatures(await signedPsbt())).toEqual([1, 1]);
   });
 
-  it('does not wait when the signatures fix everything', async () => {
+  it('waits also when the signatures fix everything', async () => {
     openWindow({ isInView: false });
     serveCoins([paymentInput]);
     openTyped({ inputs: [paymentInput], outputs: [back, away] });
-    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
-    expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([]);
+    await waitFor(() => expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([toScroll]));
+    expect(confirmButton()).toHaveProperty('disabled', true);
+    act(scrollToEnd);
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1]);
+  });
+
+  it('counts nothing as seen while something is still read', async () => {
+    const scan = Promise.withResolvers<UtxoClassification>();
+    mocks.scan.mockReturnValue(scan.promise);
+    serveCoins([paymentInput]);
+    openTyped({ inputs: [paymentInput], outputs: [back, away] });
+    await waitFor(() => expect(mocks.scan).toHaveBeenCalled());
+    openWindow({ isInView: false });
+    await act(() => {
+      scan.resolve(cleanScan);
+      return scan.promise;
+    });
+    await waitFor(() => expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([toScroll]));
+    expect(confirmButton()).toHaveProperty('disabled', true);
+  });
+
+  it('waits again, and without a tick, after the coins were read again', async () => {
+    const inputs = [
+      { ...paymentInput, sighashType: SINGLE_ANYONECANPAY },
+      { ...foreign(0), sighashType: ALL },
+    ];
+    mocks.scan.mockResolvedValue(hasAssets(assetDetails.inscription));
+    serveCoins(inputs.slice(0, 1));
+    openTyped({ inputs, outputs: [back] });
+    await expectRefused(notProven);
+    await waitFor(() => expect(screen.queryByText('Checking…')).toBeNull());
+    fireEvent.click(screen.getByTestId('cat21-asset-consent-checkbox'));
+    openWindow({ isInView: false });
+    serveCoins(inputs);
+    const held = Promise.withResolvers<undefined>();
+    const reads = vi.fn((url: string) => held.promise.then(() => api.fetch(url)));
+    vi.stubGlobal('fetch', reads);
+    const button = screen.getByTestId(SendCryptoAssetSelectors.PsbtReadAgain);
+    expect(button.textContent).toBe('Try again');
+    act(() => {
+      button.click();
+      button.click();
+    });
+    await waitFor(() => expect(button).toHaveProperty('disabled', true));
+    held.resolve(undefined);
+    await waitFor(() => expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([toScroll]));
+    // Each coin once, for two clicks; the site has no answer yet.
+    expect(reads).toHaveBeenCalledTimes(2);
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    act(scrollToEnd);
+    const tick = screen.getByTestId<HTMLInputElement>('cat21-asset-consent-checkbox');
+    expect(tick.checked).toBe(false);
+    expect(confirmButton()).toHaveProperty('disabled', true);
+    fireEvent.click(tick);
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1, 0]);
+  });
+
+  it('says what it waits for while the addresses are worked out', async () => {
+    serveCoins([paymentInput]);
+    openTyped({ inputs: [paymentInput], outputs: [back, away] });
+    expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual(['Checking your addresses.']);
+    expect(descriptionOfConfirm()).toBe('Checking your addresses.');
+    await waitFor(() => expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([]));
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1]);
   });
 });
 
@@ -1184,9 +1322,9 @@ describe('an own coin the request does not sign', () => {
     );
   });
 
-  async function openWithContent(scan: Promise<UtxoClassification>) {
+  async function openWithContent(scan: () => Promise<UtxoClassification>) {
     mocks.scan.mockImplementation((outpoint: string) =>
-      outpoint === `${foreignTxid}:0` ? scan : Promise.resolve(cleanScan)
+      outpoint === `${txidNamed(foreignTxid)}:0` ? scan() : Promise.resolve(cleanScan)
     );
     const inputs = [paymentInput, ofSecondAccount];
     serveCoins(inputs);
@@ -1198,7 +1336,7 @@ describe('an own coin the request does not sign', () => {
   const four = { ...assetDetails.inscription, inscriptionIds: ids };
 
   it('is named with everything it carries, the full ids in the tooltips', async () => {
-    const line = await openWithContent(Promise.resolve(hasAssets(four)));
+    const line = await openWithContent(() => Promise.resolve(hasAssets(four)));
     const names = ids.map(id => `Inscription ${id.slice(0, 8)}…${id.slice(-8)}`);
     expect(line.textContent).toBe(
       `${lineFor(ofSecondAccount)} It carries ${names.slice(0, 3).join(', ')} and ${names[3]}.`
@@ -1208,29 +1346,55 @@ describe('an own coin the request does not sign', () => {
   });
 
   it('says so when what it carries could not be checked, in whole or in part', async () => {
-    const line = await openWithContent(Promise.reject(new Error('no answer')));
+    const line = await openWithContent(() => Promise.reject(new Error('no answer')));
     expect(line.textContent).toBe(
       `${lineFor(ofSecondAccount)} What it carries could not be checked.`
     );
     cleanup();
     const partly = { ...assetDetails.inscription, incomplete: true };
-    expect((await openWithContent(Promise.resolve(hasAssets(partly)))).textContent).toBe(
+    expect((await openWithContent(() => Promise.resolve(hasAssets(partly)))).textContent).toBe(
       `${lineFor(ofSecondAccount)} It carries Inscription abababab…abababi0. What else it carries could not be checked.`
     );
   });
 
-  it('leaves the card without its amount when only the request says it', async () => {
-    const inputs = [paymentInput, ofSecondAccount];
+  it('is refused when only the request says what it holds', async () => {
     serveCoins([paymentInput]);
-    openTyped({ inputs, outputs: [away] });
-    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
-    const script = ofSecondAccount.witnessUtxo.script;
-    expect(textOf(SendCryptoAssetSelectors.PsbtMissingAmount)).toEqual([
-      `Not complete: the amount of your coin at ${addressOf(script, 'mainnet')} is not known.`,
+    openTyped({ inputs: [paymentInput, ofSecondAccount], outputs: [away] });
+    await expectRefused(notProven);
+  });
+
+  it('says that it is signed already', async () => {
+    const inputs = [
+      paymentInput,
+      { ...ordinalsInput, tapInternalKey: taprootKey.publicKey.slice(1) },
+    ];
+    serveCoins(inputs);
+    const before = psbtOf(inputs, [away]);
+    before.signIdx(taprootKey.privateKey, 1);
+    openRequest('signPsbt', { inputs, hex: bytesToHex(before.toPSBT()), signAtIndex: [0] });
+    expect(textOf(SendCryptoAssetSelectors.PsbtUnsignedCoin)).toEqual([
+      `This transaction also spends your coin at ${addressOf(taprootPayment().script, 'mainnet')}, which is already signed.`,
     ]);
-    expect(rowsOf(SendCryptoAssetSelectors.PsbtTransfer, [script])).toEqual([]);
-    screen.getAllByText('See details').forEach(link => fireEvent.click(link));
-    expect(screen.getAllByText('Amount not known')).toHaveLength(1);
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1, 1]);
+  });
+
+  it('has a line when it needs a key of another account next to others', async () => {
+    const shared = btc.p2wsh(
+      btc.p2ms(1, [foreignKey.publicKey, secondAccountKeys.segwit.publicKey])
+    );
+    const coin = {
+      ...foreign(0),
+      witnessUtxo: { script: shared.script, amount },
+      witnessScript: shared.witnessScript,
+    };
+    const inputs = [paymentInput, coin];
+    serveCoins(inputs);
+    openTyped({ inputs, outputs: [away] });
+    expect(textOf(SendCryptoAssetSelectors.PsbtUnsignedCoin)).toEqual([
+      `This transaction also spends 0.00005 BTC held at ${addressOf(shared.script, 'mainnet')}, which this request does not ask you to sign. This coin has its own spending rules.`,
+    ]);
+    expect(namedCoins()).toHaveLength(2);
     await confirm();
     expect(signatures(await signedPsbt())).toEqual([1, 0]);
   });
@@ -1309,20 +1473,127 @@ describe('an asset on a coin whose signature leaves its way open', () => {
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
   });
 
-  it('needs one where the amount of a coin before it is not known', async () => {
-    mocks.scan.mockResolvedValue(hasAssets(assetDetails.inscription));
-    const inputs = [foreign(0), { ...inscribed, sighashType: ALL }];
-    serveCoins([inputs[1]]);
+  it('needs one, for whatever is on it, where the network does not know its coin', async () => {
+    mocks.scan.mockResolvedValue(cleanScan);
+    const inputs = [withParent(inscribed)];
     openTyped({ inputs, outputs: [price] });
-    await waitFor(() =>
-      expect(textOf(SendCryptoAssetSelectors.PsbtCanChange)[0]).toContain(
-        `The amount of a coin before yours is not known, so ${name} may go to someone else.`
-      )
+    await scanned();
+    expect(textOf(SendCryptoAssetSelectors.PsbtCanChange)[0]).toContain(
+      'I give away whatever is on this coin'
     );
+    expect(mocks.scan).not.toHaveBeenCalled();
     expect(confirmButton()).toHaveProperty('disabled', true);
     fireEvent.click(box());
     await confirm();
-    expect(signatures(await signedPsbt())).toEqual([0, 1]);
+    expect(signatures(await signedPsbt())).toEqual([1]);
+  });
+});
+
+describe('a coin the network does not know', () => {
+  const inscriptionOutput = { script: taprootPayment().script, amount: 4_000n };
+
+  it('is signed next to a parent when it is the output of a commit nobody sent', async () => {
+    // As ordpool-sdk builds it (src/inscription/inscription-child-reveal.helper.ts): the parents
+    // first, each to an output of the same value, and the commit output last, with its witness
+    // UTXO alone.
+    const commit = foreign(0, btc.p2tr(foreignKey.publicKey.slice(1)).script);
+    const inputs = [ordinalsInput, commit];
+    serveCoins([ordinalsInput]);
+    const hex = bytesToHex(
+      psbtOf(inputs, [{ script: taprootPayment().script, amount }, inscriptionOutput]).toPSBT(0)
+    );
+    openRequest('signPsbt', { inputs, hex, signAtIndex: [0], allowed: [ALL] });
+    expect(await screen.findByTestId(SendCryptoAssetSelectors.PsbtFeeUnknown)).toBeTruthy();
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1, 0]);
+  });
+
+  /** A bid: the seller's coin first, the buyer's coins signed already. */
+  function bidFor(sold: Input) {
+    const inputs = [sold, foreign(0)];
+    const bid = psbtOf(inputs, [
+      { script: foreignScript, amount },
+      { script: ownScript, amount: 4_000n },
+    ]);
+    bid.signIdx(foreignKey.privateKey, 1);
+    serveCoins([sold]);
+    openRequest('signPsbt', {
+      inputs,
+      hex: bytesToHex(bid.toPSBT()),
+      signAtIndex: [0],
+      allowed: [ALL],
+    });
+  }
+
+  it('is the buyer’s of a bid on a coin of the ordinals address: signed', async () => {
+    bidFor(ordinalsInput);
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1, 1]);
+  });
+
+  it('is the buyer’s of a bid on a coin of the payment address: refused', async () => {
+    bidFor(paymentInput);
+    await expectRefused(notProven);
+  });
+
+  it('decides for each request on its own', async () => {
+    const inputs = [paymentInput, ordinalsInput, foreign(0)];
+    serveCoins(inputs.slice(0, 2));
+    openTyped({ inputs, outputs: [away], signAtIndex: [1] });
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    cleanup();
+    openTyped({ inputs, outputs: [away], signAtIndex: [0] });
+    await expectRefused(notProven);
+  });
+
+  it('is proven by its own transaction, whose coins nobody knows either', async () => {
+    const first = withParent(own(ownScript));
+    const second = new btc.Transaction();
+    second.addInput(first);
+    second.addOutput({ script: ownScript, amount: 4_500n });
+    second.sign(segwitKey.privateKey);
+    second.finalize();
+    const third = new btc.Transaction();
+    third.addInput({
+      txid: second.id,
+      index: 0,
+      witnessUtxo: { script: ownScript, amount: 4_500n },
+    });
+    third.addOutput({ script: ownScript, amount: 4_000n });
+    third.sign(segwitKey.privateKey);
+    third.finalize();
+    const input = { txid: third.id, index: 0, nonWitnessUtxo: third.extract() };
+    openRequest('signPsbt', { inputs: [input] });
+    await screen.findByTestId(SendCryptoAssetSelectors.PsbtCoinNotFound);
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1]);
+    expect(mocks.scan).not.toHaveBeenCalled();
+  });
+
+  it('is not the one of another output of the transaction the request carries', async () => {
+    const parent = new btc.Transaction();
+    parent.addInput({ ...foreign(5), txid: 'ee'.repeat(32) });
+    parent.addOutput({ script: ownScript, amount: 3_000n });
+    parent.addOutput({ script: ownScript, amount: 1_000n });
+    parent.sign(foreignKey.privateKey);
+    parent.finalize();
+    const witnessUtxo = { script: ownScript, amount: 1_000n };
+    const coin = { txid: parent.id, nonWitnessUtxo: parent.extract(), witnessUtxo };
+    const hex = bytesToHex(psbtOf([{ ...coin, index: 1 }]).toPSBT());
+    // The library writes no such request, so the amount of output 0 goes into the bytes.
+    const at = hex.lastIndexOf(`e80300000000000016${bytesToHex(ownScript)}`);
+    expect(at).toBeGreaterThan(0);
+    openRequest('signPsbt', { inputs: [], hex: `${hex.slice(0, at)}b80b${hex.slice(at + 4)}` });
+    await expectRefused(inTwoWays);
+  });
+
+  it('is compared once more after Confirm, when the network has it by then', async () => {
+    openRequest('signPsbt', { inputs: [differing(ordinalsInput, { amount: 9_999n })] });
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    serveCoins([ordinalsInput]);
+    fireEvent.click(confirmButton());
+    expect((await screen.findByTestId('error')).textContent).toContain(differently);
+    expectNoSignature('signPsbt');
   });
 });
 

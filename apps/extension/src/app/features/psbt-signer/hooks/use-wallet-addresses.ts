@@ -21,6 +21,7 @@ import { useWalletAccountRefTree } from '@app/store/common/wallet-type.selectors
 import { selectBitcoinKeychains } from '@app/store/keychains/keychain.selectors';
 
 import type { WalletAddresses } from '../psbt-signing.types';
+import { addressesFailed, addressesInTime } from './addresses-in-time';
 import { useSigningNetwork } from './use-signing-network';
 
 /** Every address form a single key has: P2WPKH, P2SH-P2WPKH, P2PKH and P2TR without scripts. */
@@ -41,9 +42,6 @@ interface WalletAddressesRead extends WalletAddresses {
   failure: string | null;
 }
 
-const addressesFailed =
-  'The addresses of this wallet could not be worked out, so nothing was signed.';
-
 /**
  * The addresses of every account the wallet lists, worked out from its keys and
  * without a request to a server: the first payment and ordinals key in every
@@ -60,7 +58,7 @@ export function useWalletAddresses(home: readonly string[]): WalletAddressesRead
 
   const stored = useSelector(selectBitcoinKeychains);
 
-  const { descriptors, first } = useMemo(() => {
+  const { descriptors, first, keys } = useMemo(() => {
     const listed = [current, ...wallets.flatMap(({ accounts }) => accounts)].flatMap(
       ({ fingerprint, accountIndex }) =>
         (['p2wpkh', 'p2tr'] as const).flatMap(paymentType => {
@@ -80,16 +78,17 @@ export function useWalletAddresses(home: readonly string[]): WalletAddressesRead
           : [];
       }),
     ];
+    const firstKeys = keychains.flatMap(
+      ({ keychain }) => deriveAddressIndexZeroFromAccount(keychain).publicKey ?? []
+    );
     return {
+      keys: firstKeys,
       descriptors: [
         ...new Set(
           keychains.map(({ paymentType, keychain }) => accountDescriptor(paymentType, keychain))
         ),
       ],
-      first: keychains.flatMap(({ keychain }) => {
-        const { publicKey } = deriveAddressIndexZeroFromAccount(keychain);
-        return publicKey ? addressesOfKey(publicKey, mode) : [];
-      }),
+      first: firstKeys.flatMap(publicKey => addressesOfKey(publicKey, mode)),
     };
   }, [accountLookup, current, mode, stored, wallets]);
 
@@ -102,11 +101,13 @@ export function useWalletAddresses(home: readonly string[]): WalletAddressesRead
     void Promise.resolve()
       .then(() => {
         const scans = getAddressScanService();
-        return deriveOwnAddresses({
-          descriptors,
-          network: mode,
-          highestUsedIndices: descriptor => scans.highestUsedIndices(descriptor),
-        });
+        return addressesInTime(
+          deriveOwnAddresses({
+            descriptors,
+            network: mode,
+            highestUsedIndices: descriptor => scans.highestUsedIndices(descriptor),
+          })
+        );
       })
       .then(keep, () => keep(null));
     return () => {
@@ -121,6 +122,7 @@ export function useWalletAddresses(home: readonly string[]): WalletAddressesRead
   const own = useMemo(() => new Set([...first, ...(further ?? [])]), [first, further]);
   return {
     own,
+    keys,
     home,
     isReading,
     failure: !isReading && further === null ? addressesFailed : null,

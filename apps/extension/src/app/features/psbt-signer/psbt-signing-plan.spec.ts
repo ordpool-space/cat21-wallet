@@ -1,6 +1,7 @@
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import * as btc from '@scure/btc-signer';
 import type { TransactionInput } from '@scure/btc-signer/psbt';
+import { txidNamed } from '@tests/unit/esplora-tx-fetch';
 import {
   foreignKey,
   psbtOf,
@@ -103,7 +104,7 @@ describe('which inputs of a request the wallet signs', () => {
     expect(refusal).toBeNull();
     expect(ownInputs).toEqual([1]);
     expect(targets.map(target => [target.position, target.outpoint, target.key])).toEqual([
-      [1, `${txid}:1`, key],
+      [1, `${txidNamed(txid)}:1`, key],
     ]);
   });
 
@@ -123,9 +124,9 @@ describe('which inputs of a request the wallet signs', () => {
       {
         position: 3,
         key: 'segwit',
-        txid,
+        txid: txidNamed(txid),
         vout: 3,
-        outpoint: `${txid}:3`,
+        outpoint: `${txidNamed(txid)}:3`,
         script: segwitPayment().script,
         amount: 5_000n,
         isProven: false,
@@ -144,6 +145,7 @@ describe('which inputs of a request the wallet signs', () => {
       ownInputs: [],
       ownRules: [],
       signedBefore: [],
+      areCoinsFixed: false,
       coins: [],
       targets: [],
       refusal: signingPlanCopy.noOwnCoin,
@@ -171,6 +173,7 @@ describe('which inputs of a request the wallet signs', () => {
       ownInputs: [1],
       ownRules: [],
       signedBefore: [],
+      areCoinsFixed: false,
       coins: [],
       targets: [],
       refusal: signingPlanCopy.noKey(position),
@@ -293,7 +296,65 @@ describe('what a request has to show about a coin the wallet signs', () => {
   });
 });
 
+describe('whether the signatures are invalid for any other coin', () => {
+  const { ALL, ALL_ANYONECANPAY, DEFAULT, SINGLE, SINGLE_ANYONECANPAY } = btc.SigHash;
+  const ordinals = coin(taprootPayment().script);
+  const leaf = leafOf(taprootKey.publicKey);
+  function areFixed(inputs: Input[], request?: SigningRequest) {
+    const allowed = [ALL_ANYONECANPAY, SINGLE, SINGLE_ANYONECANPAY];
+    const { areCoinsFixed, refusal } = plan(inputs, request, allowed);
+    expect(refusal).toBeNull();
+    return areCoinsFixed;
+  }
+
+  it.each([
+    ['the key', ordinals],
+    ['a leaf', leaf],
+  ])('is so for %s of taproot without ANYONECANPAY', (_, input) => {
+    for (const sighashType of [undefined, DEFAULT, ALL, SINGLE]) {
+      expect(areFixed([{ ...input, sighashType }, foreignP2wpkh])).toBe(true);
+    }
+    for (const sighashType of [ALL_ANYONECANPAY, SINGLE_ANYONECANPAY]) {
+      expect(areFixed([{ ...input, sighashType }])).toBe(false);
+    }
+  });
+
+  it.each([
+    ['P2WPKH', ownP2wpkh],
+    ['P2WSH', wshOf(segwitKey.publicKey)],
+    ['P2SH-P2WPKH', coin(ownNested.script, { redeemScript: ownNested.redeemScript })],
+    ['the key of taproot with ANYONECANPAY', { ...ordinals, sighashType: ALL_ANYONECANPAY }],
+    ['a leaf with ANYONECANPAY', { ...leaf, sighashType: ALL_ANYONECANPAY }],
+  ])('is not so with one signature for %s', (_, input) => {
+    expect(areFixed([ordinals, input])).toBe(false);
+    expect(areFixed([leaf, input])).toBe(false);
+    // Left out, it makes no signature.
+    expect(areFixed([ordinals, input], { kind: 'site-named', positions: [0] })).toBe(true);
+  });
+
+  it('is not so next to an input that carries a signature of ours', () => {
+    const tx = psbtOf([ownP2wpkh, ordinals].map((input, index) => ({ txid, index, ...input })));
+    tx.signIdx(segwitKey.privateKey, 0);
+    const inputs = getPsbtTxInputs(tx);
+    expect(planPsbtSigning(inputs, 1, keys, { kind: 'own-inputs' }, undefined)).toMatchObject({
+      signedBefore: [0],
+      areCoinsFixed: false,
+    });
+  });
+});
+
 describe('what a request says about its coins', () => {
+  it('refuses a leaf that is not part of the coin, at any input', () => {
+    const { tapLeafScript } = leafOf(foreignKey.publicKey);
+    for (const input of [foreignP2tr, coin(taprootPayment().script)]) {
+      const { refusal } = plan([ownP2wpkh, { ...input, tapLeafScript }], {
+        kind: 'site-named',
+        positions: [0],
+      });
+      expect(refusal).toBe(signingPlanCopy.formUnknown(1));
+    }
+  });
+
   it('refuses the same coin at two inputs', () => {
     expect(plan([ownP2wpkh, { ...ownP2wpkh, index: 0 }]).refusal).toBe(
       signingPlanCopy.sameCoinTwice

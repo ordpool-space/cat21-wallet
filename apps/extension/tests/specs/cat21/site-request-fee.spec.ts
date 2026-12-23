@@ -181,6 +181,104 @@ async function openRequestWithSpentCoin({
   return { ...request, sent, small, all, firstFee };
 }
 
+/** What the page of a request that ended without a transaction says, and what the site hears. */
+interface EndWithoutTransaction {
+  shown: string[];
+  code: number;
+  message: string;
+}
+async function expectNothingSent(
+  { popup, answer }: Awaited<ReturnType<typeof openRequest>>,
+  { shown, code, message }: EndWithoutTransaction
+) {
+  await expect(popup.getByText('Nothing was sent', { exact: true })).toBeVisible();
+  for (const text of shown) await expect(popup.getByText(text, { exact: true })).toBeVisible();
+  // The whole answer: neither a signature nor a transaction is in it.
+  expect(await answer).toEqual({
+    jsonrpc: '2.0',
+    id: expect.any(String),
+    error: { code, message },
+  });
+}
+
+const notChecked = {
+  shown: [
+    'The transaction was not signed.',
+    'The coins in this request could not be checked just now, so nothing was signed. Start the request again from the site.',
+  ],
+  code: -32600,
+  message: 'The wallet did not sign this request.',
+};
+
+test('a coin whose transaction cannot be read after the approval: nothing is sent, and the window says why', async ({
+  context,
+  page,
+  extensionId,
+  onboardingPage,
+}) => {
+  const sent = await mockPlainSendAccount(context, [paymentCoin('a1', 100_000)]);
+  await context.route('**/api/tx/*', route => route.fulfill({ status: 503, body: 'error' }));
+  await page.goto(`chrome-extension://${extensionId}/index.html`);
+  await onboardingPage.signInWithTestAccount(extensionId);
+  const request = await openRequest(context, page, 20_000);
+
+  await request.approve.click();
+  await expectNothingSent(request, notChecked);
+  expect(sent).toEqual([]);
+  await capture(request.popup, 'site-request-coin-not-read');
+});
+
+test('a coin whose txid does not fit the transaction the server gives: nothing is sent, and the window says why', async ({
+  context,
+  page,
+  extensionId,
+  onboardingPage,
+}) => {
+  const coin = { ...paymentCoin('a1', 100_000), txid: 'a1'.repeat(32) };
+  const sent = await mockPlainSendAccount(context, [coin]);
+  await page.goto(`chrome-extension://${extensionId}/index.html`);
+  await onboardingPage.signInWithTestAccount(extensionId);
+  const request = await openRequest(context, page, 20_000);
+
+  const read = context.waitForEvent('response', r => r.url().endsWith(`/api/tx/${coin.txid}`));
+  await request.approve.click();
+  expect((await read).status()).toBe(200);
+  await expectNothingSent(request, notChecked);
+  expect(sent).toEqual([]);
+});
+
+test('a signed transaction that cannot be noted: nothing is sent, and the window does not say it was not signed', async ({
+  context,
+  page,
+  extensionId,
+  onboardingPage,
+}) => {
+  const sent = await mockPlainSendAccount(context, [paymentCoin('a1', 100_000)]);
+  await page.goto(`chrome-extension://${extensionId}/index.html`);
+  await onboardingPage.signInWithTestAccount(extensionId);
+  const request = await openRequest(context, page, 20_000);
+  // The note a signed transaction leaves in the session storage is not taken.
+  await request.popup.evaluate(() => {
+    const { session } = chrome.storage;
+    const set = session.set.bind(session);
+    session.set = (items: Record<string, unknown>) =>
+      JSON.stringify(items).includes('"stage":"signed"')
+        ? Promise.reject(new Error('Session storage is full'))
+        : set(items);
+  });
+
+  await request.approve.click();
+  await expectNothingSent(request, {
+    shown: ['Session storage is full'],
+    code: 4002,
+    message: 'The transaction was not sent.',
+  });
+  await expect(request.popup.getByText('not signed')).toHaveCount(0);
+  await expect(request.popup.getByText('broadcast')).toHaveCount(0);
+  expect(sent).toEqual([]);
+  await capture(request.popup, 'site-request-signed-not-sent');
+});
+
 test('coins that changed while the window was open show their fee before anything is signed', async ({
   context,
   page,

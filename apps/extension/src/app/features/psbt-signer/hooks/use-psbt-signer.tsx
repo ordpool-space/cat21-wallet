@@ -45,14 +45,19 @@ export function usePsbtSigner() {
       // async signPsbt({ allowedSighash, signingConfig, tx }: SignPsbtArgs) {
       async signPsbt({ allowedSighash, approval, request, tx }: SignPsbtArgs) {
         const wallet = await readOurAddresses();
-        const signingConfig = await passSigningGate({ tx, request, allowedSighash, approval });
+        const { signingConfig, coins } = await passSigningGate({
+          tx,
+          request,
+          allowedSighash,
+          approval,
+        });
         // Every input asked for already carries our signature.
         if (signingConfig.length === 0) return tx;
         addMissingTapInteralKeys(tx, signingConfig);
         // HACK -- Cat21: the finished signatures are the ones the dialog showed, or nobody
         // gets them. Upstream: return signBitcoinTx(tx.toPSBT(), signingConfig);
         const signed = await signBitcoinTx(tx.toPSBT(), signingConfig, allowedSighash);
-        assertSignedAsShown(tx, signed, approval, { wallet, addressOf });
+        assertSignedAsShown(tx, signed, approval.shown, { coins, wallet, addressOf });
         return signed;
       },
       getPsbtAsTransaction(psbt: string | Uint8Array) {

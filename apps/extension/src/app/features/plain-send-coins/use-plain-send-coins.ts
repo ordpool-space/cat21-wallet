@@ -146,7 +146,7 @@ export function usePlainSendCoins(): PlainSendCoinsView {
   };
 }
 
-interface SignedInputContents {
+export interface SignedInputContents {
   contentOf(outpoint: string): SignedInputContent;
   retryScans(): void;
   isRetrying: boolean;

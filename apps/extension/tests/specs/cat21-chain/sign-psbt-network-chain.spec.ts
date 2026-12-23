@@ -18,6 +18,7 @@ import {
   followRequests,
   waitForOpenRequests,
 } from '../../fixtures/close-once-answered';
+import { confirmSignature } from '../../fixtures/confirm-signature';
 import { test } from '../../fixtures/fixtures';
 import { startLoopbackBitcoinApi } from '../../fixtures/loopback-bitcoin-api';
 import {
@@ -149,7 +150,7 @@ async function signedBySite(
     network: 'regtest',
     signAtIndex,
   });
-  await popup.getByRole('button', { name: 'Confirm' }).click();
+  await confirmSignature(popup);
   return btc.Transaction.fromPSBT(hexToBytes(signedHexOf(await response)));
 }
 
@@ -231,7 +232,7 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     await expect(popup.getByTestId(SendCryptoAssetSelectors.PsbtNetwork)).toHaveText(
       'Network: Regtest'
     );
-    await popup.getByRole('button', { name: 'Confirm' }).click();
+    await confirmSignature(popup);
 
     const signed = btc.Transaction.fromPSBT(hexToBytes(signedHexOf(await response)));
     signed.finalize();
@@ -318,7 +319,7 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     });
 
     await expect(popup.getByTestId(SendCryptoAssetSelectors.PsbtRefusal)).toContainText(
-      'The coins in this request could not be checked, so nothing was signed. Try again in a moment.'
+      'The coins in this request could not be checked just now, so nothing was signed. Try again in a moment.'
     );
     expect((await failedReads).failure()?.errorText).toBe('net::ERR_CONNECTION_REFUSED');
     await expect(popup.getByRole('button', { name: 'Confirm' })).toBeDisabled();
@@ -347,7 +348,7 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
         network: 'regtest',
         broadcast: true,
       });
-      await popup.getByRole('button', { name: 'Confirm' }).click();
+      await confirmSignature(popup);
       await expect.poll(() => sink.posted).toHaveLength(1);
       const tx = btc.Transaction.fromRaw(hexToBytes(sink.posted[0]));
       expect(tx.getInput(0)).toMatchObject({ txid: hexToBytes(coin.txid), index: coin.vout });
@@ -492,13 +493,14 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
       network: 'regtest',
       signAtIndex: 0,
     });
-    await commitRequest.popup.getByRole('button', { name: 'Confirm' }).click();
+    await confirmSignature(commitRequest.popup);
     const commit = btc.Transaction.fromPSBT(hexToBytes(signedHexOf(await commitRequest.response)), {
       allowUnknownOutputs: true,
     });
     commit.finalize();
     expect(commit.id).toBe(child.commitTxid);
 
+    const commitLookUp = context.waitForEvent('response', isElectrsAnswerFor(child.commitTxid));
     const revealRequest = await requestSignature(context, site, {
       hex: bytesToHex(child.revealPsbtForWallet),
       network: 'regtest',
@@ -509,7 +511,9 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     ).toContainText(
       'The fee could not be checked, because this transaction spends a coin that the network does not know yet.'
     );
-    await revealRequest.popup.getByRole('button', { name: 'Confirm' }).click();
+    // The commit was looked up on regtest, and electrs does not have it.
+    await expectFromElectrs(await commitLookUp, 404);
+    await confirmSignature(revealRequest.popup);
     const signedReveal = btc.Transaction.fromPSBT(
       hexToBytes(signedHexOf(await revealRequest.response))
     );

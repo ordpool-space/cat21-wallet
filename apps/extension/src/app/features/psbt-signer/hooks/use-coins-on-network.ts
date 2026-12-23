@@ -13,6 +13,7 @@ export interface CoinsOnNetwork {
   coinOf(outpoint: string): CoinOnNetwork | undefined;
   isReading: boolean;
   isReadingCoin(outpoint: string): boolean;
+  /** Reads every coin of this request once more, also when it is called twice. */
   readAgain(): void;
   isReadingAgain: boolean;
 }
@@ -57,7 +58,7 @@ export function useCoinsOnNetwork(coins: SpentCoin[]): CoinsOnNetwork {
       return data === undefined && coins.some(coin => coin.outpoint === outpoint);
     },
     readAgain() {
-      void refetch();
+      void refetch({ cancelRefetch: false });
     },
     isReadingAgain: data !== undefined && isFetching,
   };

@@ -1,10 +1,13 @@
-import { bytesToHex } from '@noble/hashes/utils';
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import * as btc from '@scure/btc-signer';
 import {
   type EsploraAnswer,
+  type EsploraOutput,
   esploraTransaction,
   esploraTxFetch,
+  sentTransaction,
 } from '@tests/unit/esplora-tx-fetch';
+import { listedOnMainnet } from '@tests/unit/listed-on-mainnet';
 import { segwitKey, segwitPayment, taprootPayment } from '@tests/unit/psbt-signing-wallet';
 
 import {
@@ -12,8 +15,11 @@ import {
   assertCoinsFound,
   coinOnNetworkCopy,
   inputsOnNetwork,
+  mayReadAgain,
   readCoinsOnNetwork,
+  refusalAfterRead,
 } from './coin-on-network';
+import { isCoinProven } from './parent-transaction';
 import type {
   CoinOnNetwork,
   PsbtSigningPlan,
@@ -22,7 +28,9 @@ import type {
   SpentCoin,
 } from './psbt-signing.types';
 
-const txid = 'cd'.repeat(32);
+const paid = { scriptpubkey: bytesToHex(segwitPayment().script), value: 5_000 };
+/** A transaction with two equal outputs of ours. */
+const txid = sentTransaction('cd'.repeat(32), [paid, paid]);
 const mainnet: SigningNetwork = {
   name: 'Mainnet',
   mode: 'mainnet',
@@ -48,8 +56,16 @@ const coin = coinOf();
 interface Whose {
   isSigned: boolean;
   isOwn?: boolean;
+  /** Whether the request carries the transaction the coin comes from. */
+  isProven?: boolean;
+  areCoinsFixed?: boolean;
 }
-function planOf({ isSigned, isOwn = false }: Whose): PsbtSigningPlan {
+function planOf({
+  isSigned,
+  isOwn = false,
+  isProven = false,
+  areCoinsFixed = false,
+}: Whose): PsbtSigningPlan {
   const targets: SigningTarget[] = isSigned
     ? [
         {
@@ -66,7 +82,8 @@ function planOf({ isSigned, isOwn = false }: Whose): PsbtSigningPlan {
     ownInputs: isOwn ? [0] : [],
     ownRules: [],
     signedBefore: [],
-    coins: [coin],
+    areCoinsFixed,
+    coins: [{ ...coin, isProven }],
     targets,
     refusal: null,
   };
@@ -80,9 +97,14 @@ function outputOn(network: SigningNetwork) {
   };
 }
 
-function serve(network: SigningNetwork, answer: EsploraAnswer | undefined) {
+/** The transaction as this network lists it. */
+function bothOn(network: SigningNetwork) {
+  return [outputOn(network), outputOn(network)];
+}
+
+function serve(network: SigningNetwork, answer: EsploraAnswer | undefined, of = txid) {
   const api = esploraTxFetch(
-    answer === undefined ? {} : { [network.bitcoinUrl]: { [txid]: answer } }
+    answer === undefined ? {} : { [network.bitcoinUrl]: { [of]: answer } }
   );
   vi.stubGlobal('fetch', api.fetch);
   return api;
@@ -97,44 +119,107 @@ describe('a coin on the named network', () => {
   it.each([mainnet, testnet, regtest])(
     'is found on $name with its script, amount and address',
     async network => {
-      const api = serve(network, [outputOn(network)]);
+      const api = serve(network, bothOn(network));
       expect(await stateOf(coin, network)).toBe('found');
       expect(api.calls).toEqual([`${network.bitcoinUrl}/tx/${txid}`]);
     }
   );
 
-  it.each([
-    ['the amount', { value: 5_001 }],
-    ['the script', { scriptpubkey: bytesToHex(taprootPayment().script) }],
-    ['the address', { scriptpubkey_address: taprootPayment().address }],
-    ['the address (none given)', { scriptpubkey_address: undefined }],
-  ])('is a mismatch when the answer differs in %s', async (_, difference) => {
-    serve(mainnet, [{ ...outputOn(mainnet), ...difference }]);
-    expect(await stateOf(coin, mainnet)).toBe('mismatch');
+  it.each<[string, Partial<SpentCoin>]>([
+    ['another amount', { amount: 5_001n }],
+    ['another script', { script: taprootPayment().script }],
+    ['another output of the transaction', { vout: 3 }],
+    ['the output after the last one', { vout: 2 }],
+  ])('is a mismatch when the request gives %s', async (_, difference) => {
+    serve(mainnet, bothOn(mainnet));
+    expect(await stateOf({ ...coin, ...difference }, mainnet)).toBe('mismatch');
   });
 
-  it.each([1, 3])('is a mismatch when the transaction has no output %i', async vout => {
-    serve(mainnet, [outputOn(mainnet)]);
-    expect(await stateOf(coinOf(coin.script, vout), mainnet)).toBe('mismatch');
+  it.each([taprootPayment().address, undefined])(
+    'is a mismatch when the network lists it at another address (%s)',
+    async address => {
+      const listed = { ...outputOn(mainnet), scriptpubkey_address: address };
+      serve(mainnet, [listed, listed]);
+      expect(await stateOf(coin, mainnet)).toBe('mismatch');
+    }
+  );
+
+  it.each([
+    ['amount', { value: 5_001 }],
+    ['script', { scriptpubkey: bytesToHex(taprootPayment().script) }],
+  ])(
+    'is a failed read when the answer has another %s than its txid stands for',
+    async (_, difference) => {
+      const asListed = { ...outputOn(mainnet), ...difference };
+      for (const answer of [
+        [asListed, outputOn(mainnet)],
+        [outputOn(mainnet), asListed],
+        [outputOn(mainnet)],
+      ]) {
+        serve(mainnet, answer);
+        expect(await stateOf(coin, mainnet)).toBe('read-failed');
+      }
+    }
+  );
+
+  it('comes with the transaction that proves it', async () => {
+    serve(mainnet, bothOn(mainnet));
+    const read = (await readCoinsOnNetwork([coin], mainnet)).get(coin.outpoint);
+    if (read?.state !== 'found') throw new Error('The coin was not found');
+    expect(isCoinProven(read.parent, coin)).toBe(true);
+    expect(isCoinProven(read.parent, { ...coin, amount: 4_999n })).toBe(false);
+    expect(isCoinProven(read.parent, { ...coin, vout: 2 })).toBe(false);
+    expect(isCoinProven(read.parent, { ...coin, txid: 'ab'.repeat(32) })).toBe(false);
+  });
+
+  it.each(listedOnMainnet)('is worked out for the listed transaction %#', async listed => {
+    vi.stubGlobal('fetch', () => Promise.resolve(Response.json(listed)));
+    const [{ scriptpubkey, value }] = listed.vout;
+    const spent: SpentCoin = {
+      ...coin,
+      txid: listed.txid,
+      vout: 0,
+      outpoint: `${listed.txid}:0`,
+      script: hexToBytes(scriptpubkey),
+      amount: BigInt(value),
+    };
+    expect((await readCoinsOnNetwork([spent], mainnet)).get(spent.outpoint)).not.toMatchObject({
+      state: 'read-failed',
+    });
+    const [first] = listed.vin;
+    vi.stubGlobal('fetch', () =>
+      Promise.resolve(Response.json({ ...listed, vin: [{ ...first, sequence: 1 }] }))
+    );
+    expect(await stateOf(spent, mainnet)).toBe('read-failed');
   });
 
   it('is a mismatch on regtest when the API reports it at a mainnet address', async () => {
-    serve(regtest, [outputOn(mainnet)]);
+    serve(regtest, bothOn(mainnet));
     expect(await stateOf(coin, regtest)).toBe('mismatch');
   });
 
+  function coinIn(output: EsploraOutput): SpentCoin {
+    const parent = sentTransaction('ef'.repeat(32), [output]);
+    const script = hexToBytes(output.scriptpubkey);
+    return { ...coin, txid: parent, outpoint: `${parent}:0`, script };
+  }
+
   it('finds a pay-to-anchor output, whose address this wallet does not write', async () => {
-    const anchor = coinOf(Uint8Array.from([0x51, 0x02, 0x4e, 0x73]));
-    serve(mainnet, [
-      { scriptpubkey: '51024e73', scriptpubkey_address: 'bc1pfeessrawgf', value: 5_000 },
-    ]);
+    const output = {
+      scriptpubkey: '51024e73',
+      scriptpubkey_address: 'bc1pfeessrawgf',
+      value: 5_000,
+    };
+    const anchor = coinIn(output);
+    serve(mainnet, [output], anchor.txid);
     expect(await stateOf(anchor, mainnet)).toBe('found');
   });
 
   it('counts a script without an address form on mainnet only', async () => {
-    const bare = coinOf(btc.OutScript.encode({ type: 'pk', pubkey: segwitKey.publicKey }));
-    const output = { scriptpubkey: bytesToHex(bare.script), value: 5_000 };
-    serve(mainnet, [output]);
+    const script = btc.OutScript.encode({ type: 'pk', pubkey: segwitKey.publicKey });
+    const output = { scriptpubkey: bytesToHex(script), value: 5_000 };
+    const bare = coinIn(output);
+    serve(mainnet, [output], bare.txid);
     expect(await stateOf(bare, mainnet)).toBe('found');
     expect(await stateOf(bare, regtest)).toBe('mismatch');
   });
@@ -187,7 +272,7 @@ describe('a coin on the named network', () => {
   });
 
   it('is a failed read when the answer cannot be compared', async () => {
-    serve(mainnet, [outputOn(mainnet)]);
+    serve(mainnet, bothOn(mainnet));
     const unusable: SpentCoin = { ...coin };
     Object.defineProperty(unusable, 'script', {
       get() {
@@ -201,10 +286,10 @@ describe('a coin on the named network', () => {
   });
 
   it('asks once per transaction', async () => {
-    const api = serve(mainnet, [outputOn(mainnet), outputOn(mainnet)]);
+    const api = serve(mainnet, bothOn(mainnet));
     const read = await readCoinsOnNetwork([coin, coinOf(coin.script, 1)], mainnet);
     const found = { state: 'found', script: coin.script, value: coin.amount };
-    expect([...read.values()]).toEqual([found, found]);
+    expect([...read.values()]).toMatchObject([found, found]);
     expect(api.calls).toHaveLength(1);
   });
 });
@@ -215,11 +300,13 @@ describe('the inputs of a request as the network answers them', () => {
     ownInputs: [],
     ownRules: [],
     signedBefore: [],
+    areCoinsFixed: false,
     coins: [second, coin],
     targets: [],
     refusal: null,
   };
-  const found: CoinOnNetwork = { state: 'found', script: coin.script, value: 5_000n };
+  const parent = { version: 2, inputs: [], outputs: [], lockTime: 0 };
+  const found: CoinOnNetwork = { state: 'found', script: coin.script, value: 5_000n, parent };
 
   it('gives script and value of a coin it has, and unknown for one it does not know', () => {
     const answers = new Map<string, CoinOnNetwork>([
@@ -253,63 +340,98 @@ describe('the approval of a coin', () => {
   }
 
   it('is refused for a coin that was not shown, before anything is read', async () => {
-    const api = serve(mainnet, [outputOn(mainnet)]);
+    const api = serve(mainnet, bothOn(mainnet));
     await expect(assertCoinsApproved(planOf({ isSigned: false }), [], mainnet)).rejects.toThrow(
       coinOnNetworkCopy.notApproved
     );
     expect(api.calls).toEqual([]);
   });
 
-  it.each([mainnet, testnet])(
-    'is refused on $name when the coin differs or was not read',
-    async network => {
-      for (const isSigned of [true, false]) {
-        serve(network, [{ ...outputOn(network), value: 1 }]);
-        await expect(approve('found', network, { isSigned })).rejects.toThrow(
+  it.each([mainnet, testnet])('is refused on $name when the coin differs', async network => {
+    for (const isSigned of [true, false]) {
+      for (const isCertain of [true, false]) {
+        const listed = { ...outputOn(network), scriptpubkey_address: 'another' };
+        serve(network, [listed, listed]);
+        const whose = { isSigned, isProven: isCertain, areCoinsFixed: isCertain };
+        await expect(approve('found', network, whose)).rejects.toThrow(
           'This request describes a coin differently than the network does, so nothing was signed.'
-        );
-        serve(network, 503);
-        await expect(approve('read-failed', network, { isSigned })).rejects.toThrow(
-          'The coins in this request could not be checked, so nothing was signed. Start the request again from the site.'
         );
       }
     }
-  );
+  });
 
-  it.each<Whose>([{ isSigned: true }, { isSigned: false, isOwn: true }])(
-    'is refused on a test network for an own coin that is not found (signed: $isSigned)',
-    async whose => {
-      serve(testnet, undefined);
-      await expect(approve('not-found', testnet, whose)).rejects.toThrow(
-        'This request is for Testnet3, but a coin in it could not be found there, so nothing was signed.'
-      );
-    }
-  );
+  describe.each<[string, EsploraAnswer | undefined, CoinOnNetwork['state'], string]>([
+    [
+      'does not know',
+      undefined,
+      'not-found',
+      'This request spends a coin that the network does not know yet, and does not prove what it holds, so nothing was signed. If the coin was sent just now, try again in a moment.',
+    ],
+    [
+      'did not answer for',
+      503,
+      'read-failed',
+      'The coins in this request could not be checked just now, so nothing was signed. Start the request again from the site.',
+    ],
+  ])('of a coin the network %s', (_, answer, shown, sentence) => {
+    it.each<Whose>([{ isSigned: true }, { isSigned: false, isOwn: true }, { isSigned: false }])(
+      'is refused when nothing proves it (signed: $isSigned, own: $isOwn)',
+      async whose => {
+        serve(mainnet, answer);
+        await expect(approve(shown, mainnet, whose)).rejects.toThrow(sentence);
+      }
+    );
 
-  it.each([
-    { network: mainnet, isSigned: true },
-    { network: mainnet, isSigned: false },
-    { network: testnet, isSigned: false },
-  ])(
-    'holds on $network.name for a missing coin shown as missing (signed: $isSigned)',
-    async ({ network, isSigned }) => {
-      serve(network, undefined);
-      await expect(approve('not-found', network, { isSigned })).resolves.toBeUndefined();
-      await expect(approve('found', network, { isSigned })).rejects.toThrow(
+    it.each<Whose>([
+      { isSigned: true, isProven: true },
+      { isSigned: true, areCoinsFixed: true },
+      { isSigned: false, isProven: true },
+      { isSigned: false, areCoinsFixed: true },
+    ])('holds when the request proves it or every signature fixes it (%o)', async whose => {
+      serve(mainnet, answer);
+      await expect(approve(shown, mainnet, whose)).resolves.toBeInstanceOf(Map);
+      await expect(approve('found', mainnet, whose)).rejects.toThrow(
         coinOnNetworkCopy.changedSinceShown
       );
-    }
-  );
+    });
+
+    it('is refused on a test network for an own coin, proven or not', async () => {
+      serve(testnet, answer);
+      const reason = answer === undefined ? 'This request is for Testnet3' : sentence;
+      for (const isSigned of [true, false]) {
+        const whose = { isSigned, isOwn: true, isProven: true, areCoinsFixed: true };
+        await expect(approve(shown, testnet, whose)).rejects.toThrow(reason);
+      }
+      await expect(
+        approve(shown, testnet, { isSigned: false, isProven: true })
+      ).resolves.toBeInstanceOf(Map);
+    });
+  });
 
   it('holds when a coin shown as missing is found by now', async () => {
-    serve(mainnet, [outputOn(mainnet)]);
-    await expect(approve('not-found', mainnet)).resolves.toBeUndefined();
+    serve(mainnet, bothOn(mainnet));
+    const read = await approve('not-found', mainnet);
+    expect(read.get(coin.outpoint)?.state).toBe('found');
+  });
+
+  it('names a lasting reason before one that another read can lift', () => {
+    const second = { ...coin, outpoint: `${txid}:1` };
+    const plan = { ...planOf({ isSigned: true }), coins: [coin, second] };
+    const states: Record<string, CoinOnNetwork> = {
+      [coin.outpoint]: { state: 'read-failed', reason: 'HTTP 503' },
+      [second.outpoint]: { state: 'mismatch', reason: 'The amount differs.' },
+    };
+    const refusal = refusalAfterRead(plan, outpoint => states[outpoint], mainnet);
+    expect(refusal).toBe(coinOnNetworkCopy.mismatch);
+    expect(
+      [refusal, coinOnNetworkCopy.readFailed, coinOnNetworkCopy.notProven, null].map(mayReadAgain)
+    ).toEqual([false, true, true, false]);
   });
 });
 
 describe('a coin the wallet picked itself', () => {
   it('has to be found, on mainnet too', async () => {
-    serve(mainnet, [outputOn(mainnet)]);
+    serve(mainnet, bothOn(mainnet));
     await expect(assertCoinsFound([coin], mainnet)).resolves.toBeUndefined();
     serve(mainnet, undefined);
     await expect(assertCoinsFound([coin], mainnet)).rejects.toThrow(
@@ -319,7 +441,7 @@ describe('a coin the wallet picked itself', () => {
     await expect(assertCoinsFound([coin], regtest)).rejects.toThrow(
       coinOnNetworkCopy.notOnTestNetwork('Regtest')
     );
-    serve(regtest, [outputOn(mainnet)]);
+    serve(regtest, bothOn(mainnet));
     await expect(assertCoinsFound([coin], regtest)).rejects.toThrow(coinOnNetworkCopy.mismatch);
   });
 });

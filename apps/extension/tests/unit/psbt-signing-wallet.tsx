@@ -2,6 +2,7 @@ import type { ComponentProps, ReactNode } from 'react';
 import { Provider } from 'react-redux';
 import { MemoryRouter } from 'react-router';
 
+import { bytesToHex } from '@noble/hashes/utils';
 import { configureStore } from '@reduxjs/toolkit';
 import { HDKey } from '@scure/bip32';
 import { mnemonicToSeedSync } from '@scure/bip39';
@@ -17,6 +18,8 @@ import {
 import type { BitcoinNetworkModes } from '@leather.io/models';
 
 import { encodeText } from '@shared/utils/text-encoding';
+
+import { type EsploraOutput, isListed, listTransaction, sentTransaction } from './esplora-tx-fetch';
 
 /**
  * A signed-in wallet for the specs that run a site's PSBT request through the
@@ -130,13 +133,38 @@ interface Output {
 /** What `psbtOf` pays when a spec names nothing: an output of somebody else. */
 const foreignOutput: Output = { script: btc.p2wpkh(foreignKey.publicKey).script, amount: 1_000n };
 
-/** A PSBT over the given inputs and outputs. */
-export function psbtOf(
-  inputs: Parameters<btc.Transaction['addInput']>[0][],
-  outputs: Output[] = [foreignOutput]
-) {
+type Input = Parameters<btc.Transaction['addInput']>[0];
+
+/**
+ * The inputs with the txids of transactions that have their coins. Inputs under
+ * one name, 64 hex digits, spend one transaction; the answer a spec gives for
+ * that name is the answer for it. An input that carries its transaction, or
+ * whose txid is one already, stays as it is.
+ */
+export function coinsSent(inputs: Input[]): Input[] {
+  const outputs = new Map<string, EsploraOutput[]>();
+  for (const { index, nonWitnessUtxo, txid, witnessUtxo } of inputs) {
+    if (nonWitnessUtxo instanceof Uint8Array) listTransaction(nonWitnessUtxo);
+    else if (typeof txid === 'string' && index !== undefined && witnessUtxo && !isListed(txid)) {
+      const coins = outputs.get(txid) ?? [];
+      coins[index] = {
+        scriptpubkey: bytesToHex(witnessUtxo.script),
+        value: Number(witnessUtxo.amount),
+      };
+      outputs.set(txid, coins);
+    }
+  }
+  const txids = new Map([...outputs].map(([name, coins]) => [name, sentTransaction(name, coins)]));
+  return inputs.map(input => {
+    const txid = typeof input.txid === 'string' ? txids.get(input.txid) : undefined;
+    return txid === undefined || input.nonWitnessUtxo ? input : { ...input, txid };
+  });
+}
+
+/** A PSBT over the given inputs, their coins sent, and outputs. */
+export function psbtOf(inputs: Input[], outputs: Output[] = [foreignOutput]) {
   const tx = new btc.Transaction({ allowUnknownInputs: true, disableScriptCheck: true });
-  for (const input of inputs) tx.addInput(input);
+  for (const input of coinsSent(inputs)) tx.addInput(input);
   // The sighash types of the inputs say nothing yet: nobody signed.
   for (const output of outputs) tx.addOutput(output, true);
   return tx;

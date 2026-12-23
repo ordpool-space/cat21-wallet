@@ -1,7 +1,7 @@
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { HDKey } from '@scure/bip32';
 import * as btc from '@scure/btc-signer';
-import { addressOnMainnet } from '@tests/unit/shown-request';
+import { addressOnMainnet, parentWith } from '@tests/unit/shown-request';
 
 import { compileWshDescriptor } from '@leather.io/bitcoin';
 
@@ -50,7 +50,7 @@ vi.mock('@app/features/psbt-signer/hooks/use-address-of-script', () => ({
 }));
 
 vi.mock('@app/features/psbt-signer/hooks/use-check-addresses', () => ({
-  useCheckAddresses: () => () => Promise.resolve({ own: new Set(), home: [] }),
+  useCheckAddresses: () => () => Promise.resolve({ own: new Set(), home: [], keys: [] }),
 }));
 
 vi.mock('@app/features/psbt-signer/hooks/use-psbt-signer', () => ({
@@ -90,31 +90,26 @@ const accountKeychain = makeNativeSegwitAccountKeychain(1);
 const accountAddressIndexKey = deriveAddressIndexKey(1);
 const cosignerAddressIndexKey = deriveAddressIndexKey(2);
 const multiSigDescriptor = `wsh(multi(2,${makeNativeSegwitAccountKeychain(2).publicExtendedKey}/0/0,${accountKeychain.publicExtendedKey}/0/0))`;
+const { scriptPubKey: policyScript } = compileWshDescriptor(multiSigDescriptor);
+/** The coin of the policy, as the network has it. */
+const { txid: policyTxid, coins } = parentWith([{ script: policyScript, amount: 20_000n }]);
+const policyCoin = { position: 0, outpoint: `${policyTxid}:0`, amount: 20_000n };
 const approval: RequestApproval = {
-  coins: [{ outpoint: `${'00'.repeat(32)}:0`, shown: 'found' }],
+  coins: [{ outpoint: policyCoin.outpoint, shown: 'found' }],
   shown: {
     ...nothingShown,
-    inputs: [
-      {
-        position: 0,
-        outpoint: `${'00'.repeat(32)}:0`,
-        amount: 20_000n,
-        sighashType: undefined,
-      },
-    ],
-    contents: [{ position: 0, outpoint: `${'00'.repeat(32)}:0` }],
+    inputs: [{ ...policyCoin, sighashType: undefined }],
+    contents: [{ ...policyCoin, carries: { assets: [], isComplete: true } }],
     amounts: {
       ...nothingShown.amounts,
-      groups: [{ positions: [0], spentWith: [], amounts: [], missing: [], protectedOutput: null }],
-      ownRules: [{ position: 0, address: policyAddress(), amount: 20_000n }],
+      groups: [{ positions: [0], spentWith: [], amounts: [], protectedOutput: null }],
+      ownRules: [
+        { ...policyCoin, address: btc.Address().encode(btc.OutScript.decode(policyScript)) },
+      ],
     },
   },
   isOpen: () => true,
 };
-function policyAddress() {
-  const { scriptPubKey } = compileWshDescriptor(multiSigDescriptor);
-  return btc.Address().encode(btc.OutScript.decode(scriptPubKey));
-}
 const accountDerivationPath = "m/84'/0'/0'/0/0";
 const rawPubkeyCosignerDescriptor = `wsh(multi(2,${bytesToHex(requireBytes(cosignerAddressIndexKey.publicKey))},${accountKeychain.publicExtendedKey}/0/0))`;
 const foreignDescriptor = `wsh(multi(2,${makeNativeSegwitAccountKeychain(2).publicExtendedKey}/0/0,${makeNativeSegwitAccountKeychain(3).publicExtendedKey}/0/0))`;
@@ -123,7 +118,7 @@ function buildDescriptorTx(descriptor: string, signWith: HDKey[]) {
   const { scriptPubKey, witnessScript } = compileWshDescriptor(descriptor);
   const tx = new btc.Transaction({ allowUnknownInputs: true });
   tx.addInput({
-    txid: hexToBytes('00'.repeat(32)),
+    txid: hexToBytes(policyTxid),
     index: 0,
     witnessUtxo: { script: scriptPubKey, amount: 20_000n },
     witnessScript,
@@ -242,9 +237,10 @@ describe(useSignDescriptorPsbt.name, () => {
   describe('ledger signing', () => {
     beforeEach(() => {
       mocks.walletState.walletType = 'ledger';
-      mocks.passSigningGate.mockResolvedValue([
-        { index: 0, derivationPath: accountDerivationPath },
-      ]);
+      mocks.passSigningGate.mockResolvedValue({
+        signingConfig: [{ index: 0, derivationPath: accountDerivationPath }],
+        coins,
+      });
     });
 
     test('fails fast when a co-signer key is a raw public key', async () => {
@@ -305,7 +301,7 @@ describe(useSignDescriptorPsbt.name, () => {
     });
 
     test('does not reach the device when every locked input carries our signature', async () => {
-      mocks.passSigningGate.mockResolvedValue([]);
+      mocks.passSigningGate.mockResolvedValue({ signingConfig: [], coins });
       const psbtHex = buildDescriptorPsbtHex(multiSigDescriptor, [accountAddressIndexKey]);
 
       const signedTx = await useSignDescriptorPsbt()(psbtHex, multiSigDescriptor, approval);

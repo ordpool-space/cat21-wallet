@@ -137,7 +137,7 @@ export function useSignDescriptorPsbt() {
           );
 
         const wallet = await readOurAddresses();
-        const stillToSign = await passSigningGate({
+        const { signingConfig: stillToSign, coins } = await passSigningGate({
           tx,
           request,
           allowedSighash: undefined,
@@ -157,7 +157,7 @@ export function useSignDescriptorPsbt() {
         const signed = await listenForBitcoinTxLedgerSigning(bytesToHex(tx.toPSBT()));
         // An answer without our signature gets the sentence that says so.
         if (signed) assertUserSigned(signed);
-        assertSignedAsShown(tx, signed, approval, { wallet, addressOf });
+        assertSignedAsShown(tx, signed, approval.shown, { coins, wallet, addressOf });
         return signed;
       },
     })();

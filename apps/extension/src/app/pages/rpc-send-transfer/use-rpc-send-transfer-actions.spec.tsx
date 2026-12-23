@@ -8,6 +8,7 @@ import {
   type EsploraAnswer,
   esploraTransaction,
   esploraTxFetch,
+  sentTransaction,
 } from '@tests/unit/esplora-tx-fetch';
 import {
   fingerprint,
@@ -21,6 +22,7 @@ import { BITCOIN_API_BASE_URL_TESTNET3, type BitcoinNetworkModes } from '@leathe
 import { createMoney } from '@leather.io/utils';
 
 import { keepRequest, requestKeyParam } from '@shared/messaging/answer-on-window-close';
+import { RpcErrorMessage } from '@shared/rpc/methods/validation.utils';
 
 import type { Fee } from '@app/features/fee-editor/fee-editor.context';
 
@@ -105,7 +107,6 @@ function fee(priority: Fee['priority'], feeRate: number): Fee {
 const standardFee = fee('standard', 2);
 
 const requestKey = 'request-key';
-const txid = 'ab'.repeat(32);
 const value = 50_000;
 const apis = {
   mainnet: 'https://api.ordpool.space/api',
@@ -123,6 +124,9 @@ function output(mode: BitcoinNetworkModes) {
     value,
   };
 }
+
+/** The script and the amount are the same on each network, so the txid is too. */
+const txid = sentTransaction('ab'.repeat(32), [output('mainnet')]);
 
 /** Opens the page of a request on the network `mode` names. */
 function openPage(mode: 'mainnet' | 'testnet', fetchTx: typeof fetch, selectedFee = standardFee) {
@@ -186,11 +190,13 @@ function shownError() {
   return String(mocks.navigate.mock.calls[0]?.[1]?.state?.error);
 }
 
+let site: ReturnType<typeof requestWindow>;
 beforeEach(async () => {
   vi.clearAllMocks();
   mocks.areFeesCurrent = true;
   mocks.rates.current = networkRates(1, 2, 3);
-  vi.stubGlobal('chrome', requestWindow().chrome);
+  site = requestWindow();
+  vi.stubGlobal('chrome', site.chrome);
   // The background kept the request before its window opened.
   const frame = { documentId: 'DOC', tabId: 1 };
   await keepRequest(requestKey, { frame, response: 'rejected', ifUnreadable: 'unknown' });
@@ -223,18 +229,84 @@ describe('sendTransfer on the network the request names', () => {
     [
       'cannot be read',
       503,
-      'The coins in this request could not be checked, so nothing was signed. Start the request again from the site.',
+      'The coins in this request could not be checked just now, so nothing was signed. Start the request again from the site.',
     ],
   ])('signs nothing when a picked coin %s', async (_, answer, sentence) => {
     await approve('testnet', answer);
     expect(shownError()).toContain(sentence);
+    expect(mocks.navigate.mock.calls[0][1].state).toMatchObject({
+      title: 'Nothing was sent',
+      body: 'The transaction was not signed.',
+    });
     expect(mocks.broadcast).not.toHaveBeenCalled();
   });
 
   it('signs nothing on mainnet when a picked coin differs', async () => {
-    await approve('mainnet', [{ ...output('mainnet'), value: 1 }]);
+    await approve('mainnet', [{ ...output('mainnet'), scriptpubkey_address: 'another' }]);
     expect(shownError()).toContain('describes a coin differently than the network does');
     expect(mocks.broadcast).not.toHaveBeenCalled();
+  });
+});
+
+describe('the error page of a sendTransfer', () => {
+  function shownState() {
+    return mocks.navigate.mock.calls[0][1].state;
+  }
+
+  it('says that nothing was sent, not that it was not signed, when a signed transaction stops in the wallet', async () => {
+    const error = new Error('Not finalized');
+    vi.spyOn(btc.Transaction.prototype, 'finalize').mockImplementationOnce(() => {
+      throw error;
+    });
+    await approve('mainnet', [output('mainnet')]);
+    expect(shownState()).toEqual({ error, title: 'Nothing was sent', body: '' });
+    expect(mocks.broadcast).not.toHaveBeenCalled();
+    // The site hears it when the window closes, and no refusal before.
+    expect(site.answers).toEqual([]);
+    expect(site.stored()).toContainEqual(
+      expect.objectContaining({
+        stage: 'signed',
+        answer: {
+          kind: 'answer',
+          response: expect.objectContaining({
+            error: expect.objectContaining({ message: RpcErrorMessage.ClosedBeforeSending }),
+          }),
+        },
+      })
+    );
+  });
+
+  it('says the same when the signer fails, and the site hears at once that nothing is signed', async () => {
+    const signer = vi.spyOn(btc.Transaction.prototype, 'signIdx').mockImplementation(() => {
+      throw new Error('The signer failed');
+    });
+    await approve('mainnet', [output('mainnet')]);
+    signer.mockRestore();
+    expect(shownState()).toEqual({
+      error: expect.any(Error),
+      title: 'Nothing was sent',
+      body: '',
+    });
+    expect(shownError()).toContain('could not be signed: The signer failed');
+    expect(mocks.broadcast).not.toHaveBeenCalled();
+    expect(site.answers).toEqual([
+      expect.objectContaining({
+        error: expect.objectContaining({ message: RpcErrorMessage.RefusedByWallet }),
+      }),
+    ]);
+  });
+
+  it.each<[string, (error: Error) => (args: { onError(e: Error): void }) => Promise<void>]>([
+    ['is told', error => args => Promise.resolve(args.onError(error))],
+    ['ends with an error', error => () => Promise.reject(error)],
+  ])('says neither once sending began, when it %s', async (_, failing) => {
+    const error = new Error('No answer');
+    mocks.broadcast.mockImplementationOnce(failing(error));
+    openPage('mainnet', esploraTxFetch({ [apis.mainnet]: { [txid]: [output('mainnet')] } }).fetch);
+    await act(async () => {
+      await mocks.approve.current();
+    });
+    expect(shownState()).toEqual({ error });
   });
 });
 
@@ -288,7 +360,7 @@ describe('an approval of a sendTransfer', () => {
 });
 
 describe('the transaction a sendTransfer shows', () => {
-  const otherTxid = 'cd'.repeat(32);
+  const otherTxid = sentTransaction('cd'.repeat(32), [output('mainnet')]);
   const api = esploraTxFetch({
     [apis.mainnet]: { [txid]: [output('mainnet')], [otherTxid]: [output('mainnet')] },
   });

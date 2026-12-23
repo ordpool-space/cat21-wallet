@@ -139,11 +139,17 @@ request is refused. A request is signed as a whole or not at all:
   with the txid the input names). An input without it refuses the whole
   request, with or without `signAtIndex`. Script and amount have to be the
   network's, and a coin may be spent once.
-- A coin the network cannot be asked about refuses the request; the person can
-  retry. A coin it does not know yet (the output of a transaction that is not
-  broadcast) is accepted on mainnet, and on a test network when it is not the
-  wallet's own, whether `signAtIndex` names it or not. The dialog then shows no
-  fee, unless the PSBT carries the parent as `nonWitnessUtxo`.
+- A coin the network does not know yet (the output of a transaction that is not
+  broadcast), or could not be asked about, refuses the request, whoever it
+  belongs to; the person can try again. It is accepted in two cases: the PSBT
+  carries the whole transaction the coin comes from as `nonWitnessUtxo`, or every
+  signature the wallet makes for the request is a taproot one without
+  `ANYONECANPAY`. So a site that spends the output of its own unsent transaction
+  next to a P2WPKH input of the wallet puts that transaction into the PSBT. When
+  that transaction spends native segwit and taproot inputs only, this works
+  before it is signed too, because its signatures do not change its txid. The
+  dialog shows a fee only when every coin is known or carried this way. On a test
+  network a coin of the wallet always has to be there.
 - A `signAtIndex` the account has no key for, a sighash type that is neither
   the default, `ALL` nor in `allowedSighash`, and a request with no input of the
   account are errors.
@@ -155,28 +161,30 @@ request is refused. A request is signed as a whole or not at all:
   `tapLeafScript`, as its form needs). A legacy input (P2PKH, P2SH multisig)
   needs its whole parent as `nonWitnessUtxo`, because its signature does not
   cover the amount. A `descriptor` has to name the account's payment key.
+- Confirm waits in every request until the amounts, and the text below them, were
+  in the window; a test that clicks it scrolls the region "Transaction" to its
+  end first.
 - With a type that leaves something open (`SINGLE`, `ANYONECANPAY`) the dialog
-  says what others can still change, and Confirm waits until that text was in the
-  window. It asks for a tick before Confirm when an asset on a signed input can
+  says what others can still change. It asks for a tick before Confirm when an asset on a signed input can
   go elsewhere, or when it is not known what the coin carries. Each signature
   stands for itself: what it does not fix by its own type is not counted as
   coming back. The signatures handed out are the ones the dialog showed.
 - Every input that spends a coin of the wallet, of any account it lists, is shown
-  as spent, whether `signAtIndex` names it or not. Its amount is shown when the
-  network has the coin, when the PSBT carries the parent transaction, or when
-  every signature is a taproot one without `ANYONECANPAY`, which commits to it.
-  Otherwise the card says that this amount is missing.
+  as spent, whether `signAtIndex` names it or not. A coin that
+  needs a key of one of these accounts next to other rules has a line with its
+  amount.
 - These coins count as somebody else's: coins of an account of the seed that the
   wallet does not list (after a restore with fewer accounts than before, for
   example), of an address more than the gap limit past the highest used one the
-  wallet knows, of a further address in another form than its own, and of a bare
-  public key.
+  wallet knows, and of a further address in another form than its own. A bare
+  public key and a bare multisig count so too, and the wallet signs for neither. A
+  coin whose script the PSBT does not carry cannot be told to need our key.
 - Inputs of others stay as they came. An input that already carries a valid
   signature of the account, or is final, is not signed again and is shown as
   spent. One with a signature of the account that is not valid refuses the
   request before Confirm.
-- A taproot input that names a script with the account's key has to belong to it:
-  its control block leads to the output key.
+- Every script a taproot input names has to belong to its coin: the control block
+  leads to the output key. That goes for every input, whoever it belongs to.
 
 A site tells these errors apart by `error.code`:
 

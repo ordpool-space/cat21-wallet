@@ -284,27 +284,57 @@ is signed as a whole or not at all:
   forms). Every input has to match the network. An amount that is no whole
   number of sats is an answer it cannot read.
 
-| The network's answer                                     | Mainnet                   | Test networks             |
-| -------------------------------------------------------- | ------------------------- | ------------------------- |
-| found, and the same                                      | signed                    | signed                    |
-| found, and script, amount or address differ              | refused                   | refused                   |
-| the read failed (timeout, 5xx, an answer it cannot read) | refused, with Retry       | refused, with Retry       |
-| not found (404), a coin of the account, signed or not    | signed, dialog says so    | refused                   |
-| not found (404), a coin of somebody else                 | signed                    | signed                    |
+| The network's answer | Mainnet | Test networks |
+|---|---|---|
+| found, and the same | signed | signed |
+| found, and script, amount or address differ | refused | refused |
+| the read failed (timeout, 5xx, an answer it cannot read) | refused, with Try again | refused, with Try again |
+| the same, and the coin is certain without the network | signed, dialog says so | the account's refused, somebody else's signed |
+| not found (404) | refused, with Try again | refused; somebody else's with Try again |
+| the same, and the coin is certain without the network | signed, dialog says so | the account's refused, somebody else's signed |
 
+- A coin is certain without the network in two cases, whoever it belongs to. The
+  request carries the whole transaction the coin comes from, its hash is the txid
+  the input names, and its output has the script and the amount of the input. Or
+  every signature the wallet makes for the request is a taproot one, by key or by
+  leaf, without `ANYONECANPAY`: BIP 341 has it commit to the script and the amount
+  of every input, so it is not valid for any other coin. One other signature ends
+  this case for the whole request, and so does a signature of the account that an
+  input carries already.
+- The network is not believed for the script or the amount either. The wallet
+  works out the txid of what it answers; when it is not the txid asked for, the
+  read failed. This takes no further request: inputs that spend outputs of one
+  transaction ask once, and four requests run at a time.
+- Certain are the owner and the amount only. What a coin carries is looked up only
+  when the network has the coin; otherwise it counts as unknown, and an asset
+  whose way stays open needs the person's tick.
+- Try again reads the coins of the same request once more, one read for any number
+  of clicks. Everything shown is worked out from that read; no tick stays, and
+  the amounts count as not seen. The site gets no answer from it.
 - The dialog shows a fee only when every coin is known: found, or carried as a
   whole parent transaction whose hash is the txid the input names. Otherwise it
   says that the fee could not be checked.
-- A missing coin is signed only when the dialog said so and the fresh read
-  gives the same answer.
+- A coin the dialog showed as found has to be there still in the read after
+  Confirm.
+- Confirm waits in every request until the amounts and the text below them were in
+  the window, as they are shown now: other content, or another read, starts
+  unseen, and nothing counts as seen while something is still read.
+- After signing, `assertSignedAsShown` (`signed-as-shown.ts`) works out from the
+  finished transaction what the dialog has to have shown: the inputs with the
+  types in the bytes of their signatures, each card with its amounts, its coins
+  and its protected output, each line about a coin, what stays open, and each box,
+  which has to be ticked. It compares all of it with what was on screen and
+  proves every coin once more. A difference hands out nothing. The addresses and
+  keys come from the store and not from the dialog (`use-check-addresses.ts`).
 - An input that already carries a valid signature of the account counts as
-  signed (`existing-signature.ts`); one that is not valid is an error, and so is
-  one that cannot be checked: on a legacy input without its parent transaction,
+  signed (`existing-signature.ts`); one that is not valid refuses the
+  request before Confirm, and so does one that cannot be checked: on a legacy
+  input without its parent transaction,
   or on a taproot input that does not name the scripts its address allows. A
   valid one has a form nodes relay (low S; 64 bytes, or 65 with a type BIP 341
   has, for taproot). A good one with another sighash type than its input names,
   or with one other than DEFAULT and ALL where the input names none, does not
-  fit the request, and is an error of its own. An own input that is
+  fit the request, and refuses it with a sentence of its own. An own input that is
   final already stays as it came.
 - An input that was to be signed and got no signature is an error. A Ledger is
   shown the key derivations of the inputs to sign only, and a signature on any
@@ -339,7 +369,7 @@ signing and sending go on with; a request that was approved or answered before,
 or that another window has, gets none (`takeApproval`). The dialog then says so
 with Confirm off (`use-request-end.ts`), Cancel closes the window without a
 second answer, and an error page takes the place of the request in the history.
-Retry stands only in a dialog whose refusal the site has not heard: that one is
+Try again stands only in a dialog whose refusal the site has not heard: that one is
 told when the window is cancelled or closed. `sendTransfer` shows its taproot
 warning before the approval, so declining it leaves the request open.
 
@@ -475,7 +505,8 @@ person only.
 **Limits:** the wallet does not check the final scripts of an input that is
 already final; the network does when the transaction is sent. A request whose
 own inputs are all final is answered as signed.
-The bitcoin API of the named network is trusted for what it answers.
+The bitcoin API of the named network is trusted for whether a coin is there, not
+for its script or its amount.
 A read ends after 15 seconds, and a coin's parent transaction can be several MB,
 so on a slow line the read can fail; the request is then refused.
 

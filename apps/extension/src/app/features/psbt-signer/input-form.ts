@@ -48,6 +48,18 @@ function isLeafOf(outputKey: Uint8Array, [{ version, internalKey, merklePath }, 
   return isSame(tweaked, outputKey) && version === leafVersion + parity;
 }
 
+/** Whether an input names a taproot leaf that the coin with this output script does not have. */
+export function hasForeignLeaf({ tapLeafScript = [] }: TransactionInput, script: Uint8Array) {
+  if (tapLeafScript.length === 0) return false;
+  try {
+    const output = btc.OutScript.decode(script);
+    return output.type !== 'tr' || !tapLeafScript.every(leaf => isLeafOf(output.pubkey, leaf));
+  } catch {
+    // Leaves and an output script that cannot be read do not belong together.
+    return true;
+  }
+}
+
 function taprootForm(
   { tapInternalKey, tapLeafScript = [], tapMerkleRoot }: TransactionInput,
   outputKey: Uint8Array,
@@ -65,9 +77,8 @@ function taprootForm(
   }
   const isOurKeyPath =
     isSame(tapInternalKey, xOnly) && isOutputOf(tapMerkleRoot ?? new Uint8Array());
+  if (!tapLeafScript.every(leaf => isLeafOf(outputKey, leaf))) return null;
   const ourLeaves = tapLeafScript.filter(([, script]) => hasItem(script.subarray(0, -1), [xOnly]));
-  // Each leaf with our key would get a signature, so the coin has to have every one of them.
-  if (!ourLeaves.every(leaf => isLeafOf(outputKey, leaf))) return null;
   return isOurKeyPath || ourLeaves.length > 0 ? { spentBy: 'own-rules', coversAmount: true } : null;
 }
 

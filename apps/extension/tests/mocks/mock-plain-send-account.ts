@@ -5,7 +5,7 @@ import { preciseFeesFixture } from 'ordpool-sdk/testing';
 
 import { closeOnceAnswered, followRequests } from '../fixtures/close-once-answered';
 import { SendCryptoAssetSelectors } from '../selectors/send.selectors';
-import { esploraNotFound, esploraTransaction } from '../unit/esplora-tx-fetch';
+import { esploraNotFound, esploraTransaction, sentTransaction } from '../unit/esplora-tx-fetch';
 import { type AddressCoinMock, mockEsploraAddressCoins } from './mock-utxos';
 
 /**
@@ -23,10 +23,19 @@ interface PlainSendCoin extends AddressCoinMock {
   inscribed: boolean;
 }
 
-/** A coin on the payment address; `tag` is the hex byte its txid repeats. */
+/** The transaction output a coin is, as the network lists it. */
+function outputOf({ address, value }: Pick<PlainSendCoin, 'address' | 'value'>) {
+  const script = btc.OutScript.encode(btc.Address().decode(address));
+  return { scriptpubkey: bytesToHex(script), scriptpubkey_address: address, value };
+}
+
+/**
+ * A coin on the payment address, the output of a transaction whose txid fits it;
+ * coins with another `tag`, a hex byte, come from other transactions.
+ */
 export function paymentCoin(tag: string, value: number, inscribed = false): PlainSendCoin {
   return {
-    txid: tag.repeat(32),
+    txid: sentTransaction(tag.repeat(32), [outputOf({ address: PAYMENT_ADDRESS, value })]),
     vout: 0,
     value,
     height: 850_000,
@@ -71,13 +80,7 @@ export async function mockPlainSendAccount(context: BrowserContext, coins: Plain
     const txid = new URL(route.request().url()).pathname.split('/').pop() ?? '';
     const coin = coins.find(c => c.txid === txid);
     if (!coin) return route.fulfill(esploraNotFound);
-    const script = btc.OutScript.encode(btc.Address().decode(coin.address));
-    const output = {
-      scriptpubkey: bytesToHex(script),
-      scriptpubkey_address: coin.address,
-      value: coin.value,
-    };
-    return route.fulfill({ json: esploraTransaction(txid, [output]) });
+    return route.fulfill({ json: esploraTransaction(txid, [outputOf(coin)]) });
   });
   await context.route('**/api/tx', async route => {
     const hex = route.request().postData() ?? '';

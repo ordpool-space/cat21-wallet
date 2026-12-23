@@ -37,7 +37,7 @@ describe('the scope of a signature', () => {
 });
 
 describe('the landing of an asset', () => {
-  const inputAmounts = [1_000n, 1_000n, 1_000n].map(amount => ({ amount, isKnown: true }));
+  const inputAmounts = [1_000n, 1_000n, 1_000n];
   const outputAmounts = [1_500n, 1_000n, 100n];
   function sat(offset: bigint | null): PlacedAsset {
     return { kind: 'sat', offset };
@@ -68,17 +68,5 @@ describe('the landing of an asset', () => {
     expect(isLandingCertain({ ...args, asset: sat(998n) })).toBe(true);
     expect(isLandingCertain({ ...args, asset: sat(999n) })).toBe(false);
     expect(isLandingCertain({ ...args, asset: sat(null) })).toBe(false);
-  });
-
-  it('is open for a sat when the amount of an input before it is not known', () => {
-    const args = { signed: signedWith(ALL, 1), outputAmounts };
-    function knownExcept(position: number) {
-      return inputAmounts.map((input, at) => ({ ...input, isKnown: at !== position }));
-    }
-    for (const asset of [sat(0n), sat(null), unknown]) {
-      expect(isLandingCertain({ ...args, asset, inputAmounts: knownExcept(0) })).toBe(false);
-      expect(isLandingCertain({ ...args, asset, inputAmounts: knownExcept(2) })).toBe(true);
-    }
-    expect(isLandingCertain({ ...args, asset: rune, inputAmounts: knownExcept(0) })).toBe(true);
   });
 });

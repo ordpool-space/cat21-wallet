@@ -3,7 +3,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-import { CAT21_MCP_TOOLS, CAT21_MUTATING_TOOLS, HELLO_NETWORKS, NMH_PROTOCOL_VERSION } from './protocol.js';
+import {
+  CAT21_MCP_TOOLS,
+  CAT21_MUTATING_TOOLS,
+  HELLO_NETWORKS,
+  NMH_PROTOCOL_VERSION,
+} from './protocol.js';
 
 // The host and the extension are built separately and share no module, so the
 // two values both sides must agree on are compared at their source.

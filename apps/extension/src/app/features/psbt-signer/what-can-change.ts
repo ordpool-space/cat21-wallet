@@ -8,42 +8,52 @@ import type { CoinAtInput, PsbtSigningPlan, SigningTarget } from './psbt-signing
 import { type PlacedAsset, isLandingCertain, isTransactionFixed } from './signature-scope';
 import type { RequestOutput } from './signed-amounts';
 
-const unknownAsset = 'whatever is on this coin';
+/** What stands for everything on a coin that could not be named. */
+export const unknownAsset = 'whatever is on this coin';
 const maxNamedAssets = 3;
 
-export const whatCanChangeCopy = {
+const whatCanChangeCopy = {
   coinsAdded:
     'Others can still add coins to this transaction after you sign it. The outputs stay as shown.',
   changeable: 'Others can still change this transaction after you sign it.',
   onlyOutput: (amount: string, address: string) =>
     `Only this output is protected: ${amount} to ${address}.`,
   outputPerCard: 'Each signature protects only the output on its own card.',
+  outputOnSomeCards:
+    'A signature whose card names a protected output protects only that one. The other signatures protect every output.',
   exchanged: (asset: string, amount: string, address: string) =>
     `Whoever completes this transaction gets ${asset}. You get ${amount} at ${address}.`,
   exchangedConsent: (asset: string, value: string, amount: string) =>
     `I give away ${asset} and the ${value} it sits on for ${amount}.`,
   mayBeLost: (asset: string) =>
     `Others can change this transaction so that ${asset} goes to someone else.`,
-  placeUnknown: (asset: string) =>
-    `The amount of a coin before yours is not known, so ${asset} may go to someone else.`,
   mayBeLostConsent: (asset: string) => `I understand that I may lose ${asset}.`,
 };
 
-/** An asset whose way is open after signing: what the dialog says, and what the person ticks. */
-interface AssetAtRisk {
-  text: string;
-  /** The coin the statement is about. */
-  coin: CoinAtInput;
+/** What others can change once the wallet signed. */
+export type OpenAfterSigning =
+  /** Every signature fixes every output, and one of them lets others add coins. */
+  | { kind: 'coins-added' }
+  /** The only signature protects this one output. */
+  | { kind: 'one-output'; output: RequestOutput }
+  /** Several signatures, each with a protected output on its card. */
+  | { kind: 'output-per-card' }
+  /** Some signatures protect one output, the others all of them. */
+  | { kind: 'output-on-some-cards' };
+
+/** The assets of a coin whose way is open after signing: one box to tick. */
+export interface AssetsAtRisk extends CoinAtInput {
+  names: string[];
+  /** What the coin holds and what the protected output pays us for it, or `null` without such a one. */
+  exchange: { value: bigint; paid: RequestOutput } | null;
   /** Names this very statement for this very request; another content or request has another one. */
   token: string;
-  /** The label of the checkbox. */
-  statements: string[];
 }
 
 export interface WhatCanChange {
-  /** What others can change, or `null` when the signatures fix the whole transaction. */
-  text: string | null;
-  assets: AssetAtRisk[];
+  /** `null` when the signatures fix the whole transaction. */
+  open: OpenAfterSigning | null;
+  assets: AssetsAtRisk[];
 }
 
 interface WhatCanChangeArgs {
@@ -53,9 +63,6 @@ interface WhatCanChangeArgs {
   outputs: RequestOutput[];
   ownAddresses: readonly string[];
   contentOf(outpoint: string): SignedInputContent;
-  /** Whether the amount of this input is known from the network or from its parent transaction. */
-  isAmountKnown(position: number): boolean;
-  formatAmount(amount: bigint): string;
 }
 
 /** "A", "A and B", "A, B and C", "A, B, C and 4 more". */
@@ -64,6 +71,43 @@ function listOf(names: string[]): string {
   const shown = rest > 0 ? [...names.slice(0, maxNamedAssets), `${rest} more`] : names;
   if (shown.length === 1) return shown[0];
   return `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
+}
+
+type FormatAmount = (amount: bigint) => string;
+
+/** The words of the dialog for what others can change. */
+export function openText(open: OpenAfterSigning, formatAmount: FormatAmount): string {
+  const { changeable, coinsAdded, onlyOutput, outputOnSomeCards, outputPerCard } =
+    whatCanChangeCopy;
+  switch (open.kind) {
+    case 'coins-added':
+      return coinsAdded;
+    case 'one-output': {
+      const { amount, address } = open.output;
+      return `${changeable} ${onlyOutput(formatAmount(amount), address ?? 'a script without an address')}`;
+    }
+    case 'output-per-card':
+      return `${changeable} ${outputPerCard}`;
+    case 'output-on-some-cards':
+    default:
+      return `${changeable} ${outputOnSomeCards}`;
+  }
+}
+
+/** What the dialog says about the assets of a coin, and the statement the person ticks. */
+export function assetsText({ names, exchange }: AssetsAtRisk, formatAmount: FormatAmount) {
+  const asset = listOf(names);
+  if (exchange === null) {
+    return {
+      text: whatCanChangeCopy.mayBeLost(asset),
+      statement: whatCanChangeCopy.mayBeLostConsent(asset),
+    };
+  }
+  const paid = formatAmount(exchange.paid.amount);
+  return {
+    text: whatCanChangeCopy.exchanged(asset, paid, exchange.paid.address ?? ''),
+    statement: whatCanChangeCopy.exchangedConsent(asset, formatAmount(exchange.value), paid),
+  };
 }
 
 function placeOf(kind: CoinAssetKind | undefined): PlacedAsset {
@@ -104,7 +148,7 @@ function placedContent(content: SignedInputContent): NamedAsset[] {
 
 /** What a coin carries: every asset that could be named, and whether that is all. */
 export interface CoinContents {
-  assets: Pick<NamedAsset, 'name' | 'fullName'>[];
+  assets: NamedAsset[];
   isComplete: boolean;
 }
 
@@ -112,18 +156,15 @@ export interface CoinContents {
 export function assetsCarried(content: SignedInputContent): CoinContents {
   const placed = placedContent(content);
   return {
-    assets: placed.flatMap(({ asset, name, fullName }) =>
-      asset.kind === 'unknown' && name === unknownAsset ? [] : [{ name, fullName }]
-    ),
+    assets: placed.filter(asset => asset !== unknownContent),
     isComplete: !placed.includes(unknownContent),
   };
 }
 
 /**
- * What others can still change once the wallet signed, in the words of the
- * dialog, from the inputs the wallet signs and the types it signs them with. A
- * request whose signatures fix everything has no such text; an asset is named
- * there only when its place among the sats is not known.
+ * What others can still change once the wallet signed, from the inputs the
+ * wallet signs and the types it signs them with. A request whose signatures fix
+ * everything leaves nothing open; an asset is named only when its way is.
  */
 export function whatCanChange({
   psbtHex,
@@ -131,28 +172,20 @@ export function whatCanChange({
   outputs,
   ownAddresses,
   contentOf,
-  isAmountKnown,
-  formatAmount,
 }: WhatCanChangeArgs): WhatCanChange {
   const { coins, targets } = plan;
 
-  function text(): string | null {
+  function openAfterSigning(): OpenAfterSigning | null {
     const single = targets.filter(({ scope }) => scope.outputs !== 'every');
-    if (single.length > 1) {
-      return `${whatCanChangeCopy.changeable} ${whatCanChangeCopy.outputPerCard}`;
+    if (single.length === 0) {
+      return targets.every(isTransactionFixed) ? null : { kind: 'coins-added' };
     }
-    if (single.length === 1) {
-      const { amount, address } = outputs[single[0].position];
-      const only = whatCanChangeCopy.onlyOutput(
-        formatAmount(amount),
-        address ?? 'a script without an address'
-      );
-      return `${whatCanChangeCopy.changeable} ${only}`;
-    }
-    return targets.every(isTransactionFixed) ? null : whatCanChangeCopy.coinsAdded;
+    if (single.length < targets.length) return { kind: 'output-on-some-cards' };
+    if (single.length > 1) return { kind: 'output-per-card' };
+    return { kind: 'one-output', output: outputs[single[0].position] };
   }
 
-  function assetsOf(target: SigningTarget): AssetAtRisk[] {
+  function assetsOf(target: SigningTarget): AssetsAtRisk[] {
     const { position, outpoint, amount, scope, sighashType } = target;
     const names = placedContent(contentOf(outpoint))
       .filter(
@@ -160,39 +193,26 @@ export function whatCanChange({
           !isLandingCertain({
             signed: target,
             asset,
-            inputAmounts: coins.map((coin, at) => ({
-              amount: coin.amount,
-              isKnown: isAmountKnown(at),
-            })),
+            inputAmounts: coins.map(coin => coin.amount),
             outputAmounts: outputs.map(output => output.amount),
           })
       )
       .map(({ name }) => name);
     if (names.length === 0) return [];
-    const asset = listOf(names);
     const ownOutput = scope.outputs === 'own-position' ? outputs[position] : undefined;
-    const coin = { position, outpoint };
-    const token = bytesToHex(
-      sha256(utf8ToBytes(JSON.stringify([psbtHex, position, sighashType, names])))
-    );
-    if (ownOutput?.address && ownAddresses.includes(ownOutput.address)) {
-      const paid = formatAmount(ownOutput.amount);
-      return [
-        {
-          coin,
-          token,
-          text: whatCanChangeCopy.exchanged(asset, paid, ownOutput.address),
-          statements: [whatCanChangeCopy.exchangedConsent(asset, formatAmount(amount), paid)],
-        },
-      ];
-    }
-    const says = isTransactionFixed(target)
-      ? whatCanChangeCopy.placeUnknown
-      : whatCanChangeCopy.mayBeLost;
+    const isPaidToUs = !!ownOutput?.address && ownAddresses.includes(ownOutput.address);
     return [
-      { coin, token, text: says(asset), statements: [whatCanChangeCopy.mayBeLostConsent(asset)] },
+      {
+        position,
+        outpoint,
+        names,
+        exchange: isPaidToUs ? { value: amount, paid: ownOutput } : null,
+        token: bytesToHex(
+          sha256(utf8ToBytes(JSON.stringify([psbtHex, position, sighashType, names])))
+        ),
+      },
     ];
   }
 
-  return { text: text(), assets: targets.flatMap(assetsOf) };
+  return { open: openAfterSigning(), assets: targets.flatMap(assetsOf) };
 }

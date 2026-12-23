@@ -13,6 +13,7 @@ import {
   type EsploraAnswer,
   esploraTransaction,
   esploraTxFetch,
+  sentTransaction,
 } from '@tests/unit/esplora-tx-fetch';
 import {
   fingerprint,
@@ -23,6 +24,7 @@ import {
   walletWrapper,
 } from '@tests/unit/psbt-signing-wallet';
 import { requestWindow } from '@tests/unit/request-window';
+import { openWindow } from '@tests/unit/scrolled-window';
 import { it as vitestIt } from 'vitest';
 
 import { createMoney } from '@leather.io/utils';
@@ -130,9 +132,16 @@ vi.mock('@shared/utils', async importOriginal => ({
 }));
 
 const api = 'https://api.ordpool.space/api';
-const txid = 'ab'.repeat(32);
 const value = 50_000;
 const own = segwitPayment();
+const ownOutput = {
+  scriptpubkey: bytesToHex(own.script),
+  scriptpubkey_address: own.address,
+  value,
+};
+/** How another network lists it: the wallet refuses it. */
+const differingOutput = { ...ownOutput, scriptpubkey_address: 'another' };
+const txid = sentTransaction('ab'.repeat(32), [ownOutput]);
 const recipient = btc.p2wpkh(foreignKey.publicKey).address;
 const requestId = 'request';
 const documentId = 'DOC';
@@ -159,11 +168,6 @@ const sendTransferContext = {
       keyOrigin: `${fingerprint}/84'/0'/0'/0/0`,
     },
   ],
-};
-const ownOutput = {
-  scriptpubkey: bytesToHex(own.script),
-  scriptpubkey_address: own.address,
-  value,
 };
 const foreignInput = {
   txid: 'cd'.repeat(32),
@@ -348,6 +352,7 @@ beforeEach(() => {
       value: 5_000,
     },
   ];
+  openWindow();
   browser = requestWindow();
   vi.stubGlobal('chrome', browser.chrome);
   vi.stubGlobal('fetch', esploraTxFetch({ [api]: network }).fetch);
@@ -635,7 +640,7 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])('the window of a %s request'
         expect(screen.getByText('Confirm').closest('button')).toHaveProperty('disabled', false)
       );
     }
-    network[txid] = [{ ...ownOutput, value: 1 }];
+    network[txid] = [differingOutput];
     await approve(method);
     await screen.findByTestId('next-page');
     expect(browser.answers).toEqual([refused]);
@@ -913,7 +918,7 @@ describe('a dialog that shows a refusal', () => {
   it('in another window leaves the request with its own: the person rejected', async () => {
     await openRequest('signPsbt');
     await readable('signPsbt');
-    network[txid] = [{ ...ownOutput, value: value - 1 }];
+    network[txid] = [differingOutput];
     browser.showIn(12);
     showPage('signPsbt');
     await screen.findByTestId(SendCryptoAssetSelectors.PsbtRefusal);
@@ -943,7 +948,7 @@ describe('a dialog that shows a refusal', () => {
     expect(browser.answers).toEqual([refused]);
   });
 
-  it('is closed after Retry lifted the refusal: the person rejected', async () => {
+  it('is closed after another read lifted the refusal: the person rejected', async () => {
     await openRefused();
     network[txid] = [ownOutput];
     fireEvent.click(screen.getByTestId(SendCryptoAssetSelectors.PsbtReadAgain));

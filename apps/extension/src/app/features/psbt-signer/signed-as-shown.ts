@@ -1,17 +1,19 @@
-import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex } from '@noble/hashes/utils';
 import { OutScript, SigHash, type Transaction } from '@scure/btc-signer';
 import type { TransactionInput } from '@scure/btc-signer/psbt';
-import { RawOldTx } from '@scure/btc-signer/script';
 
-import { isFinalInput } from './existing-signature';
+import { isFinalInput, isSignedByOneOf } from './existing-signature';
+import { inputFormOf } from './input-form';
+import { isCoinProven } from './parent-transaction';
 import type {
   CoinAtInput,
+  CoinOnNetwork,
   RequestApproval,
   ShownRequest,
   WalletAddresses,
 } from './psbt-signing.types';
-import { whatCanChangeCopy } from './what-can-change';
+import type { AddressAmount, AmountGroup, SignedAmounts } from './signed-amounts';
+import { type AssetsAtRisk, type OpenAfterSigning, unknownAsset } from './what-can-change';
 
 /** @knipignore -- the spec compares the sentence with it. */
 export const signedAsShownCopy = {
@@ -47,208 +49,311 @@ function isTypeShown(shown: number | undefined, signed: number): boolean {
   return isDefault ? signed === SigHash.DEFAULT || signed === SigHash.ALL : signed === shown;
 }
 
-function coinOf({ index, nonWitnessUtxo, witnessUtxo }: TransactionInput) {
-  const parentOutput = index === undefined ? undefined : nonWitnessUtxo?.outputs[index];
-  return parentOutput ?? witnessUtxo;
-}
-
-function outpointOf({ index, txid }: TransactionInput): string | null {
-  return txid === undefined ? null : `${bytesToHex(txid)}:${index}`;
-}
-
-/** Whether the input carries the very transaction its coin comes from. */
-function isParentProven({ nonWitnessUtxo, txid }: TransactionInput): boolean {
-  if (!nonWitnessUtxo || !txid) return false;
-  const hash = sha256(sha256(RawOldTx.encode(nonWitnessUtxo))).reverse();
-  return bytesToHex(hash) === bytesToHex(txid);
-}
-
-interface OursArgs {
-  /** Our addresses, worked out for this check and not by the dialog. */
-  wallet: WalletAddresses;
-  addressOf(script: Uint8Array): string | null;
-}
-
 /** What a page passes on that showed nothing: no signature fits it. */
 export const nothingShown: ShownRequest = {
   inputs: [],
   amounts: { groups: [], ownRules: [], unsigned: [], sent: 0n },
   contents: [],
-  change: { text: null, assets: [] },
+  change: { open: null, assets: [] },
+  ticked: [],
 };
 
 /** The part of a sighash type that says which outputs it covers, and its flag for the inputs. */
 const outputsMask = 0x1f;
 const anyoneCanPay = 0x80;
 
-type AmountsByAddress = Map<string, bigint>;
+function isSingle(type: number): boolean {
+  return (type & outputsMask) === SigHash.SINGLE;
+}
+function isOpenForCoins(type: number): boolean {
+  return (type & anyoneCanPay) !== 0;
+}
 
-function isEqual(a: AmountsByAddress, b: AmountsByAddress): boolean {
-  return a.size === b.size && [...a].every(([address, amount]) => b.get(address) === amount);
+/** Data as text that is the same for the same data, whatever the order of its keys. */
+function textOf(data: unknown): string {
+  return JSON.stringify(data, (_, value: unknown) => {
+    if (typeof value === 'bigint') return `${value}n`;
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)));
+  });
+}
+function byAddress(amounts: AddressAmount[]): AddressAmount[] {
+  return [...amounts].sort((a, b) => (a.address < b.address ? -1 : 1));
+}
+
+/** A coin as the finished transaction spends it. */
+interface FinishedInput extends CoinAtInput {
+  before: TransactionInput;
+  after: TransactionInput;
+  script: Uint8Array;
+  amount: bigint;
+  address: string | null;
+  /** The type each new signature names. */
+  types: number[];
+  isProven: boolean;
+}
+
+interface FinishedArgs {
+  /** What the read right before the signature gave for each coin. */
+  coins: ReadonlyMap<string, CoinOnNetwork>;
+  addressOf(script: Uint8Array): string | null;
+}
+
+/** The input with its new signatures, or `null` when it does not say what it spends or cannot be judged. */
+function finishedInput(
+  position: number,
+  before: TransactionInput,
+  after: TransactionInput,
+  { coins, addressOf }: FinishedArgs
+): FinishedInput | null {
+  const { index, nonWitnessUtxo, txid, witnessUtxo } = after;
+  if (txid === undefined || index === undefined) return null;
+  const coin = nonWitnessUtxo?.outputs[index] ?? witnessUtxo;
+  if (!coin || (!isFinalInput(before) && isFinalInput(after))) return null;
+  const { amount, script } = coin;
+  const described = { txid: bytesToHex(txid), vout: index, script, amount };
+  const outpoint = `${described.txid}:${index}`;
+  const read = coins.get(outpoint);
+  const known = signaturesOf(before);
+  return {
+    position,
+    outpoint,
+    before,
+    after,
+    script,
+    amount,
+    address: addressOf(script),
+    types: [...signaturesOf(after)].flatMap(([signature, type]) =>
+      known.has(signature) ? [] : [type]
+    ),
+    isProven:
+      isCoinProven(nonWitnessUtxo, described) ||
+      (read?.state === 'found' && isCoinProven(read.parent, described)),
+  };
+}
+
+interface OursArgs extends FinishedArgs {
+  /** Our addresses and keys, worked out for this check and not by the dialog. */
+  wallet: WalletAddresses;
+}
+
+/**
+ * What the dialog has to have shown for exactly these signatures, worked out
+ * from the finished transaction, or `null` when nothing it can show fits them.
+ * Only what the coins carry is taken from the screen: the check cannot know it.
+ */
+function toBeShown(
+  before: Transaction,
+  after: Transaction,
+  contents: ShownRequest['contents'],
+  { coins, wallet, addressOf }: OursArgs
+) {
+  const inputs = Array.from({ length: after.inputsLength }, (_, position) =>
+    finishedInput(position, before.getInput(position), after.getInput(position), {
+      coins,
+      addressOf,
+    })
+  ).filter(input => input !== null);
+  if (inputs.length !== after.inputsLength) return null;
+  const paid = Array.from({ length: after.outputsLength }, (_, vout) => {
+    const { amount = 0n, script } = after.getOutput(vout);
+    return { amount, address: script ? addressOf(script) : null };
+  });
+
+  const signed = inputs.flatMap(input => {
+    const [type] = input.types;
+    // Two signatures of an input name the type of the input, so they name the same one.
+    return type === undefined ? [] : [{ ...input, type }];
+  });
+  if (signed.some(({ type, types }) => types.some(other => other !== type))) return null;
+  function isSigned({ position }: CoinAtInput): boolean {
+    return signed.some(input => input.position === position);
+  }
+  function isOurs({ address }: FinishedInput): boolean {
+    return address !== null && wallet.own.has(address);
+  }
+  function hasOwnRules({ after: input, script }: FinishedInput): boolean {
+    return wallet.keys.some(key => inputFormOf(input, script, key)?.spentBy === 'own-rules');
+  }
+  const unsigned = inputs.filter(
+    input => !isSigned(input) && (isOurs(input) || hasOwnRules(input))
+  );
+  function isSignedAlready(input: FinishedInput): boolean {
+    return isSignedByOneOf(input.before, wallet.keys, { isOurKeyAlone: isOurs(input) });
+  }
+  // A taproot signature is invalid for any other script or amount, unless its type has ANYONECANPAY.
+  // One that was there before may be of any kind, so it ends that.
+  const areCoinsFixed =
+    signed.length > 0 &&
+    signed.every(
+      ({ script, type }) => OutScript.decode(script).type === 'tr' && !isOpenForCoins(type)
+    ) &&
+    !unsigned.some(isSignedAlready);
+  if (!areCoinsFixed && !inputs.every(({ isProven }) => isProven)) return null;
+
+  function placeOf({ address, amount, outpoint, position }: FinishedInput) {
+    return { address, amount, outpoint, position };
+  }
+  function lossOf(spent: FinishedInput[], back: typeof paid): AddressAmount[] {
+    const loss = new Map<string, bigint>();
+    for (const { address, amount } of spent) {
+      if (address !== null) loss.set(address, (loss.get(address) ?? 0n) + amount);
+    }
+    for (const { address, amount } of back) {
+      if (address !== null && wallet.home.includes(address)) {
+        loss.set(address, (loss.get(address) ?? 0n) - amount);
+      }
+    }
+    const rows = [...loss].map(([address, amount]) => ({ address, amount }));
+    return byAddress(rows.filter(({ amount }) => amount !== 0n));
+  }
+  function cardOf(
+    positions: number[],
+    spent: FinishedInput[],
+    back: typeof paid,
+    protectedOutput: AmountGroup['protectedOutput']
+  ): AmountGroup {
+    const others = spent.filter(({ position }) => !positions.includes(position));
+    return {
+      positions,
+      spentWith: others.map(({ position }) => position),
+      amounts: lossOf(spent, back),
+      protectedOutput,
+    };
+  }
+
+  const ours = inputs.filter(isOurs);
+  const single = signed.filter(({ type }) => isSingle(type));
+  const whole = signed.filter(({ type }) => !isSingle(type));
+  const cards = [
+    ...(whole.length > 0
+      ? [
+          cardOf(
+            whole.map(({ position }) => position),
+            ours,
+            paid,
+            null
+          ),
+        ]
+      : []),
+    ...single.map(({ position, type }) => {
+      const spent = isOpenForCoins(type) ? ours.filter(coin => coin.position === position) : ours;
+      return cardOf([position], spent, [paid[position]], paid[position]);
+    }),
+  ];
+  const counted = cards.flatMap(({ positions, spentWith }) => [...positions, ...spentWith]);
+  const uncounted = ours.filter(({ position }) => !counted.includes(position));
+
+  function open(): OpenAfterSigning | null {
+    if (single.length === 0) {
+      return whole.some(({ type }) => isOpenForCoins(type)) ? { kind: 'coins-added' } : null;
+    }
+    if (whole.length > 0) return { kind: 'output-on-some-cards' };
+    const [{ position }] = single;
+    return single.length > 1
+      ? { kind: 'output-per-card' }
+      : { kind: 'one-output', output: paid[position] };
+  }
+  function contentOf({ outpoint, position }: CoinAtInput) {
+    return contents.find(coin => coin.position === position && coin.outpoint === outpoint)?.carries;
+  }
+  /** What needs a tick: where a sat goes is certain with one fixed output only for the first coin in it. */
+  function atRisk({
+    amount,
+    outpoint,
+    position,
+    type,
+  }: (typeof signed)[number]): Omit<AssetsAtRisk, 'token'>[] {
+    const isAllFixed = !isSingle(type) && !isOpenForCoins(type);
+    const { assets = [], isComplete = false } = contentOf({ outpoint, position }) ?? {};
+    if (isAllFixed) return [];
+    const isSatCertain =
+      isSingle(type) && !isOpenForCoins(type) && position === 0 && amount <= paid[0].amount;
+    const named = assets.filter(({ asset }) => asset.kind !== 'sat' || !isSatCertain);
+    const names = [...named.map(({ name }) => name), ...(isComplete ? [] : [unknownAsset])];
+    if (names.length === 0) return [];
+    const { address } = paid[position] ?? {};
+    const isPaidToUs = isSingle(type) && !!address && wallet.home.includes(address);
+    const exchange = isPaidToUs ? { value: amount, paid: paid[position] } : null;
+    return [{ position, outpoint, names, exchange }];
+  }
+
+  if (![...signed, ...unsigned].every(contentOf)) return null;
+  return {
+    signed,
+    change: { open: open(), assets: signed.flatMap(atRisk) },
+    amounts: {
+      groups: [...(uncounted.length > 0 ? [cardOf([], uncounted, [], null)] : []), ...cards],
+      ownRules: signed.filter(input => !isOurs(input)).map(placeOf),
+      unsigned: unsigned.map(input => ({
+        ...placeOf(input),
+        spentBy: isOurs(input) ? 'our-key' : 'own-rules',
+        isSigned: isSignedAlready(input),
+        carries: contentOf(input),
+      })),
+      sent: lossOf(ours, paid).reduce((sum, { amount }) => sum + amount, 0n),
+    },
+  };
+}
+
+function inOneOrder(amounts: SignedAmounts): SignedAmounts {
+  return {
+    ...amounts,
+    groups: amounts.groups.map(group => ({ ...group, amounts: byAddress(group.amounts) })),
+  };
 }
 
 /**
  * Throws unless the wallet hands out what the dialog showed. It reads the
- * finished transaction: that every input shown as signed has a new signature,
- * the type in the bytes of each, and from the coins and outputs what each gives
- * away and what it fixes. That has to be what was on screen: the type, the coin,
- * the amounts on the card, the protected output, and that something stays open.
- * The wallet makes no final scripts here, so new ones are refused, and so is an
- * answer without a transaction.
+ * finished transaction: the type in the bytes of each new signature, the coins
+ * and the outputs. From these it works out everything the dialog has to have
+ * shown, and compares it as a whole: the inputs, each card with its amounts,
+ * coins and protected output, each line about a coin, what stays open, and each
+ * box, which has to be ticked. Every coin has to be proven once more by the
+ * transaction it comes from, unless each signature is invalid for any other
+ * coin. The wallet makes no final scripts here, so new ones are refused, and so
+ * is an answer without a transaction.
  *
- * Which addresses are ours comes from `wallet`, not from the dialog. The names
- * of assets are not checked, but that each content on screen was looked up for
- * the very coin the input spends.
+ * Which addresses are ours comes from `wallet`, not from the dialog. What a coin
+ * carries is not checked, but that it was looked up for the very coin the input
+ * spends, and that each part of the dialog says the same about it.
  */
 export function assertSignedAsShown(
   before: Transaction,
   after: Transaction | undefined,
-  { coins, shown }: Pick<RequestApproval, 'coins' | 'shown'>,
-  { wallet, addressOf }: OursArgs
+  shown: RequestApproval['shown'],
+  ours: OursArgs
 ): asserts after is Transaction {
   if (!after || bytesToHex(before.unsignedTx) !== bytesToHex(after.unsignedTx)) {
     throw new Error(signedAsShownCopy.differs);
   }
-  const { amounts, change, contents, inputs } = shown;
-  const positions = Array.from({ length: after.inputsLength }, (_, position) => position);
-  const spent = positions.map(position => {
-    const input = after.getInput(position);
-    const { amount, script } = coinOf(input) ?? {};
-    const outpoint = outpointOf(input);
-    return {
-      input,
-      amount,
-      outpoint,
-      address: script ? addressOf(script) : null,
-      isTaproot: script !== undefined && OutScript.decode(script).type === 'tr',
-      // The coins were read again right before the signature, and `found` is what the dialog showed.
-      isAmountKnown:
-        isParentProven(input) ||
-        coins.some(coin => coin.outpoint === outpoint && coin.shown === 'found'),
-    };
+  const expected = toBeShown(before, after, shown.contents, ours);
+  if (expected === null) throw new Error(signedAsShownCopy.differs);
+  const { signed, amounts, change } = expected;
+
+  const areInputsShown =
+    shown.inputs.length === signed.length &&
+    signed.every(({ amount, outpoint, position, type }) =>
+      shown.inputs.some(
+        input =>
+          input.position === position &&
+          input.outpoint === outpoint &&
+          input.amount === amount &&
+          isTypeShown(input.sighashType, type)
+      )
+    );
+  const areContentsOfTheseCoins = shown.contents.every(({ outpoint, position }) => {
+    if (position >= after.inputsLength) return false;
+    const { index, txid } = after.getInput(position);
+    return txid !== undefined && outpoint === `${bytesToHex(txid)}:${index}`;
   });
-  const paid = Array.from({ length: after.outputsLength }, (_, vout) => {
-    const { amount, script } = after.getOutput(vout);
-    return { amount, address: script ? addressOf(script) : null };
-  });
-
-  function isOurs(position: number): boolean {
-    const { address } = spent[position];
-    return address !== null && wallet.own.has(address);
-  }
-  /** Whether whoever uses these signatures can only do so with the amount the request gives. */
-  function isAmountCertain(at: number, signed: { position: number; type: number }[]): boolean {
-    return (
-      spent[at].isAmountKnown ||
-      signed.some(({ position }) => position === at) ||
-      (signed.length > 0 &&
-        signed.every(({ position, type }) => spent[position].isTaproot && !(type & anyoneCanPay)))
-    );
-  }
-  function coinsSpentWith(position: number, type: number): number[] {
-    const isAlone = (type & outputsMask) === SigHash.SINGLE && (type & anyoneCanPay) !== 0;
-    return (isAlone ? [position] : positions).filter(isOurs);
-  }
-  function lossThrough(position: number, type: number, certain: number[]): AmountsByAddress {
-    const isSingle = (type & outputsMask) === SigHash.SINGLE;
-    const loss: AmountsByAddress = new Map();
-    function add(address: string | null, amount: bigint) {
-      if (address !== null) loss.set(address, (loss.get(address) ?? 0n) + amount);
-    }
-    for (const at of certain) add(spent[at].address, spent[at].amount ?? 0n);
-    for (const { address, amount = 0n } of isSingle ? [paid[position]] : paid) {
-      if (address !== null && wallet.home.includes(address)) add(address, -amount);
-    }
-    return new Map([...loss].filter(([, amount]) => amount !== 0n));
-  }
-  /** Whether the dialog said that others can change what this type leaves open. */
-  function isOpennessShown(position: number, type: number): boolean {
-    const isSingle = (type & outputsMask) === SigHash.SINGLE;
-    if (isSingle) {
-      const { protectedOutput } =
-        amounts.groups.find(group => group.positions.includes(position)) ?? {};
-      return (
-        change.text?.startsWith(whatCanChangeCopy.changeable) === true &&
-        protectedOutput?.amount === paid[position].amount &&
-        protectedOutput?.address === paid[position].address
-      );
-    }
-    return (type & anyoneCanPay) === 0 || change.text !== null;
-  }
-
-  /** The new signatures of an input with the type each names, or `null` when one cannot be judged. */
-  function addedTypes(position: number): number[] | null {
-    const earlier = before.getInput(position);
-    const { input } = spent[position];
-    if (!isFinalInput(earlier) && isFinalInput(input)) return null;
-    const known = signaturesOf(earlier);
-    return [...signaturesOf(input)].flatMap(([signature, type]) =>
-      known.has(signature) ? [] : [type]
-    );
-  }
-  /** The content on screen was looked up for the coin this input spends. */
-  function isContentShown(position: number): boolean {
-    const { outpoint } = spent[position];
-    return contents.some(coin => coin.position === position && coin.outpoint === outpoint);
-  }
-  function isSameCoin({ position, outpoint }: CoinAtInput): boolean {
-    return spent[position]?.outpoint === outpoint;
-  }
-
-  function isAsShown(position: number): boolean {
-    const { amount, address, outpoint } = spent[position];
-    const added = addedTypes(position);
-    if (added === null) return false;
-    const entry = inputs.find(candidate => candidate.position === position);
-    if (added.length === 0) return entry === undefined;
-    const group = amounts.groups.find(({ positions: signed }) => signed.includes(position));
-    if (!entry || !group || amount === undefined) return false;
-    const signed = group.positions.flatMap(at =>
-      (addedTypes(at) ?? []).map(type => ({ position: at, type }))
-    );
-    const onCard = new Map(group.amounts.map(row => [row.address, row.amount]));
-    const isCoinShown =
-      isOurs(position) ||
-      amounts.ownRules.some(
-        coin => coin.position === position && coin.amount === amount && coin.address === address
-      );
-    return (
-      isCoinShown &&
-      isContentShown(position) &&
-      entry.outpoint === outpoint &&
-      entry.amount === amount &&
-      added.every(type => {
-        const ours = coinsSpentWith(position, type);
-        const certain = ours.filter(at => isAmountCertain(at, signed));
-        return (
-          isTypeShown(entry.sighashType, type) &&
-          isEqual(onCard, lossThrough(position, type, certain)) &&
-          ours.every(at => certain.includes(at) || isNamedMissing(group.missing, at)) &&
-          isOpennessShown(position, type)
-        );
-      })
-    );
-  }
-  function isNamedMissing(missing: string[], position: number): boolean {
-    const { address } = spent[position];
-    return address !== null && missing.includes(address);
-  }
-  /** Every coin of ours the wallet does not sign here has its line. */
-  function isUnsignedShown(position: number): boolean {
-    const { address, outpoint } = spent[position];
-    return (
-      !isOurs(position) ||
-      inputs.some(entry => entry.position === position) ||
-      (isContentShown(position) &&
-        amounts.unsigned.some(
-          coin =>
-            coin.position === position && coin.outpoint === outpoint && coin.address === address
-        ))
-    );
-  }
+  const boxes = shown.change.assets.map(({ token: _, ...box }) => box);
   if (
-    !positions.every(position => isAsShown(position) && isUnsignedShown(position)) ||
-    !change.assets.every(({ coin }) => isSameCoin(coin))
+    !areInputsShown ||
+    !areContentsOfTheseCoins ||
+    textOf(inOneOrder(shown.amounts)) !== textOf(amounts) ||
+    textOf({ open: shown.change.open, assets: boxes }) !== textOf(change) ||
+    !shown.change.assets.every(({ token }) => shown.ticked.includes(token))
   ) {
     throw new Error(signedAsShownCopy.differs);
   }

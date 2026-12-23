@@ -19,9 +19,8 @@ import { PopupHeader } from '@app/features/container/headers/popup.header';
 // HACK -- Cat21: names what each signed input carries, from the coin scan.
 import {
   PsbtSignedInputsContent,
-  coinsNamed,
   inputsTheWalletNames,
-  useIsCheckingNamedInputs,
+  useNamedContents,
 } from '@app/features/plain-send-coins/psbt-signed-inputs-content';
 import { useBreakOnNonCompliantEntity } from '@app/query/common/compliance-checker/compliance-checker.query';
 import { useOnOriginTabClose } from '@app/routes/hooks/use-on-tab-closed';
@@ -159,32 +158,54 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
     ownAddresses,
     ownInputs: review.ownInputs,
   });
-  const isCheckingNamedInputs = useIsCheckingNamedInputs(namedInputs);
+  const named = useNamedContents(namedInputs, review.coins);
   // HACK -- Cat21: an asset whose way stays open needs a tick of its own. A tick is for one
   // statement (its token), so another request or another content shows an unticked box.
   const [consents, setConsents] = useState<AssetConsent[]>([]);
   const { amounts, change } = review.shown;
   const isEveryAssetTicked = change.assets.every(asset => consentGiven(asset, consents));
-  // HACK -- Cat21: when something stays open after signing, Confirm waits until the amounts and
-  // the text below them were in the window.
-  const { setEnd, isSeen } = useSeen(psbtHex);
-  const isSomethingOpen = change.text !== null || change.assets.length > 0;
-  const isToRead = isSomethingOpen && !isSeen;
   const isRefused = review.refusal !== null;
-  const isToReadShown = isToRead && !isRefused;
-  const toReadId = useId();
+  // HACK -- Cat21: Confirm waits until the amounts and the text below them were in the window, as
+  // they are now: anything else on screen starts unseen, a refusal that is gone too.
+  const isReading =
+    review.coins.isReading ||
+    review.coins.isReadingAgain ||
+    review.isReadingAddresses ||
+    named.isChecking;
+  const { setEnd, isSeen } = useSeen(
+    isReading
+      ? null
+      : JSON.stringify(
+          [psbtHex, review.refusal, review.fee, review.shown, named.contents],
+          (_, value: unknown) => (typeof value === 'bigint' ? value.toString() : value)
+        )
+  );
+  // What Confirm waits for, right above it: the first of these that is not done.
+  const waitsFor = review.isReadingAddresses
+    ? 'Checking your addresses.'
+    : 'Scroll down to see all amounts.';
+  const isWaitShown =
+    !isRefused &&
+    requestEnd.reason === null &&
+    (review.isReadingAddresses || (!isReading && !isSeen));
+  const waitId = useId();
   useTellRefusal(isRefused, onRefusalShown);
 
   useBreakOnNonCompliantEntity(psbtOutputs.map(output => output.address ?? ''));
 
   const psbtSignerContext: PsbtSignerContext = {
     amounts,
-    unknownAmounts: review.unknownAmounts,
     fee,
     psbtInputs,
     psbtOutputs,
     shouldDefaultToAdvancedView,
   };
+
+  /** The same request, worked out from another read: what was ticked before counts for nothing. */
+  function readAgain() {
+    setConsents([]);
+    review.coins.readAgain();
+  }
 
   async function onConfirm() {
     await signing.run(() =>
@@ -194,7 +215,13 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
         inputs: psbtTxInputs,
         // HACK -- Cat21: the coins of this dialog, for the signer.
         approvedCoins: review.approvedCoins,
-        shown: { ...review.shown, contents: coinsNamed(namedInputs) },
+        shown: {
+          ...review.shown,
+          contents: named.contents,
+          ticked: change.assets
+            .filter(asset => consentGiven(asset, consents))
+            .map(({ token }) => token),
+        },
       })
     );
   }
@@ -225,14 +252,14 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
         footer={
           <ButtonRow flexDirection="row" flexWrap="wrap">
             {/* HACK -- Cat21: why Confirm waits, right above it. */}
-            {isToReadShown ? (
+            {isWaitShown ? (
               <styled.p
                 textStyle="caption.01"
                 width="100%"
-                id={toReadId}
+                id={waitId}
                 data-testid={SendCryptoAssetSelectors.PsbtToRead}
               >
-                Scroll down to see all amounts.
+                {waitsFor}
               </styled.p>
             ) : null}
             {/* HACK -- Cat21: stable testids so the ordpool regtest specs target
@@ -254,7 +281,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
               flexGrow={1}
               // HACK -- Cat21: upstream: aria-busy={isBroadcasting}
               aria-busy={signing.isRunning || isBroadcasting}
-              aria-describedby={isToReadShown ? toReadId : undefined}
+              aria-describedby={isWaitShown ? waitId : undefined}
               data-testid="sign-psbt-confirm-button"
               // HACK -- Cat21: live once every coin is checked and nothing refuses the
               // request; a busy button is disabled by itself. Upstream has no `disabled` and:
@@ -265,11 +292,8 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
                 isRefused ||
                 requestEnd.isReading ||
                 requestEnd.reason !== null ||
-                review.coins.isReading ||
-                review.isReadingAddresses ||
-                isCheckingNamedInputs ||
                 !isEveryAssetTicked ||
-                isToRead
+                !isSeen
               }
               onClick={onConfirm}
             >
@@ -283,9 +307,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
         <PsbtRequestNetwork />
         <PsbtRefusal
           reason={requestEnd.reason ?? review.refusal}
-          onReadAgain={
-            review.canReadAgain && requestEnd.reason === null ? review.coins.readAgain : undefined
-          }
+          onReadAgain={review.canReadAgain && requestEnd.reason === null ? readAgain : undefined}
           isReadingAgain={review.coins.isReadingAgain}
         />
         <Psbt.PsbtRequestDetailsLayout>
@@ -310,9 +332,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
             {/* What follows the amounts and the text: once its beginning is in the window, both were.
                 Its top keeps clear of the line above the buttons. It reaches to the end, so that a
                 jump there counts too. */}
-            {isSomethingOpen ? (
-              <Box ref={setEnd} position="absolute" top="space.05" bottom={0} width="1px" />
-            ) : null}
+            <Box ref={setEnd} position="absolute" top="space.05" bottom={0} width="1px" />
             <Psbt.PsbtRequestDetailsLayout>
               {/* HACK -- Cat21: what each input the wallet signs carries, always
               shown, with or without broadcast; it names and does not block. */}

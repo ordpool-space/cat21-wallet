@@ -22,7 +22,6 @@ function GroupAmounts({ group, title }: { group: AmountGroup; title: string | nu
   const received = group.amounts.filter(({ amount }) => amount < 0n);
   // With one card the text about what can change names the protected output.
   const protectedOutput = title ? group.protectedOutput : null;
-  if (group.amounts.length === 0 && group.missing.length === 0 && !protectedOutput) return null;
   return (
     <PsbtRequestDetailsSectionLayout p="unset" data-testid={SendCryptoAssetSelectors.PsbtAmounts}>
       {title ? (
@@ -30,18 +29,6 @@ function GroupAmounts({ group, title }: { group: AmountGroup; title: string | nu
           {title}
         </styled.span>
       ) : null}
-      {group.missing.map((address, index) => (
-        <styled.span
-          key={index}
-          textStyle="label.02"
-          overflowWrap="anywhere"
-          px="space.05"
-          pt="space.05"
-          data-testid={SendCryptoAssetSelectors.PsbtMissingAmount}
-        >
-          {`Not complete: the amount of your coin at ${address} is not known.`}
-        </styled.span>
-      ))}
       {transferred.length > 0 ? (
         <Box p="space.05" data-testid={SendCryptoAssetSelectors.PsbtTransfer}>
           <PsbtRequestDetailsSectionHeader title="You'll transfer" />
@@ -85,10 +72,11 @@ function cardTitle({ positions, spentWith }: AmountGroup): string {
   return `I${text.join(', spent together with ').slice(1)}`;
 }
 
-function unsignedText({ address, amount, spentBy }: UnsignedCoin): string {
+function unsignedText({ address, amount, isSigned, spentBy }: UnsignedCoin): string {
   const isOwnRules = spentBy === 'own-rules';
-  const coin = isOwnRules && amount !== null ? `${amountText(amount)} held` : 'your coin';
-  const text = `This transaction also spends ${coin} at ${address}, which this request does not ask you to sign.`;
+  const coin = isOwnRules ? `${amountText(amount)} held` : 'your coin';
+  const why = isSigned ? 'which is already signed' : 'which this request does not ask you to sign';
+  const text = `This transaction also spends ${coin} at ${address}, ${why}.`;
   return isOwnRules ? `${text} This coin has its own spending rules.` : text;
 }
 
@@ -116,13 +104,32 @@ function CarriedText({ carries: { assets, isComplete } }: Pick<UnsignedCoin, 'ca
   );
 }
 
+/** Whether a card has anything on it; with one card the text below names the protected output. */
+function isOnScreen({ amounts, protectedOutput }: AmountGroup, isOneOfSeveral: boolean): boolean {
+  return amounts.length > 0 || (isOneOfSeveral && protectedOutput !== null);
+}
+
 /* HACK -- Cat21: what the person can lose through the signatures, whatever form their address has,
- * in one card, or in one per input when each fixes an output of its own. The coins no card names as
- * an amount of ours stand above. Upstream shows the totals of the account's two addresses. */
+ * in one card, or in one per input when each fixes an output of its own. The amounts come first, the
+ * lines about single coins after them. Upstream shows the totals of the account's two addresses. */
 export function PsbtInputsOutputsTotals() {
   const { groups, ownRules, unsigned } = usePsbtSignerContext().amounts;
+  const isSeveral = groups.length > 1;
+  const cards = groups.filter(group => isOnScreen(group, isSeveral));
   return (
     <>
+      {cards.length > 1 ? (
+        <styled.p textStyle="body.02" data-testid={SendCryptoAssetSelectors.PsbtAmountsCount}>
+          {`${cards.length} amounts. They can count the same coin more than once, do not add them up.`}
+        </styled.p>
+      ) : null}
+      {cards.map(group => (
+        <GroupAmounts
+          key={group.positions.join()}
+          group={group}
+          title={isSeveral ? cardTitle(group) : null}
+        />
+      ))}
       {unsigned.map(coin => (
         <styled.span
           key={coin.position}
@@ -143,13 +150,6 @@ export function PsbtInputsOutputsTotals() {
         >
           {`You also sign for ${amountText(amount)} held at ${address}. This coin has its own spending rules.`}
         </styled.span>
-      ))}
-      {groups.map(group => (
-        <GroupAmounts
-          key={group.positions.join()}
-          group={group}
-          title={groups.length > 1 ? cardTitle(group) : null}
-        />
       ))}
     </>
   );

@@ -3,16 +3,12 @@ import { useMemo } from 'react';
 import type { Transaction } from '@scure/btc-signer';
 import type { TransactionInput, TransactionOutput } from '@scure/btc-signer/psbt';
 
-import { createMoney } from '@leather.io/utils';
+import { useContentsOfCoins } from '@app/features/plain-send-coins/psbt-signed-inputs-content';
 
-import { formatCurrency } from '@app/common/currency-formatter';
-import { useSignedInputContents } from '@app/features/plain-send-coins/use-plain-send-coins';
-
-import { coinOnNetworkCopy, inputsOnNetwork, refusalAfterRead } from '../coin-on-network';
+import { inputsOnNetwork, mayReadAgain, refusalAfterRead } from '../coin-on-network';
 import { refusalOfExistingSignatures } from '../existing-signature';
 import { planPsbtSigning, signingRequestOf } from '../psbt-signing-plan';
 import type { ApprovedCoin, InputOnNetwork, ShownRequest } from '../psbt-signing.types';
-import { isEveryAmountFixed } from '../signature-scope';
 import { signedAmounts, unsignedPositions } from '../signed-amounts';
 import { assetsCarried, whatCanChange } from '../what-can-change';
 import { useAddressOfScript } from './use-address-of-script';
@@ -51,17 +47,15 @@ interface PsbtSigningReview {
   coins: CoinsOnNetwork;
   /** Why the request is not signed, or `null`. */
   refusal: string | null;
-  /** Whether a failed read is all that refuses the request, so that reading again may help. */
+  /** Whether another read of the coins may lift the refusal. */
   canReadAgain: boolean;
   fee: FeeKnowledge;
   /** Every input with its coin as the network answered it; `null` until all are read. */
   networkInputs: InputOnNetwork[] | null;
   /** The coins of the request with what is known about each: what Confirm approves. */
   approvedCoins: ApprovedCoin[];
-  /** Positions of the inputs whose amount only the request says. */
-  unknownAmounts: number[];
-  /** What the dialog shows of the plan; the coins with their contents come from the part that shows them. */
-  shown: Omit<ShownRequest, 'contents'>;
+  /** What the dialog shows of the plan; the rest comes from the parts that show it. */
+  shown: Omit<ShownRequest, 'contents' | 'ticked'>;
 }
 
 /**
@@ -114,12 +108,14 @@ export function usePsbtSigningReview({
     refusalAfterRead(plan, coins.coinOf, network);
 
   const addressOf = useAddressOfScript();
-  const wallet = { own: addresses.own, home: addresses.home };
-  const unsigned = unsignedPositions({ plan, wallet, addressOf });
-  const contents = useSignedInputContents(
+  const { home, keys, own } = addresses;
+  const wallet = { home, keys, own };
+  const unsigned = unsignedPositions({ plan, inputs, wallet, addressOf });
+  const contents = useContentsOfCoins(
     [...plan.targets.map(({ position }) => position), ...unsigned].map(
       position => plan.coins[position].outpoint
-    )
+    ),
+    coins
   );
   const requestOutputs = outputs.map(({ amount = 0n, script }) => ({
     address: script ? addressOf(script) : null,
@@ -136,28 +132,15 @@ export function usePsbtSigningReview({
       : 'coin-unknown';
   }
 
-  function isAmountKnown(position: number): boolean {
-    const { isProven, outpoint } = plan.coins[position];
-    // While the coins are read, Confirm is off.
-    return isProven || coins.coinOf(outpoint)?.state !== 'not-found';
-  }
-  function isSigned(position: number): boolean {
-    return plan.targets.some(target => target.position === position);
-  }
-  const isEveryAmountCertain = plan.targets.length > 0 && plan.targets.every(isEveryAmountFixed);
-
   return {
     ownInputs: [...new Set([...plan.ownInputs, ...unsigned])],
     isReadingAddresses: addresses.isReading,
     coins,
     refusal,
-    canReadAgain: refusal === coinOnNetworkCopy.readFailed,
+    canReadAgain: mayReadAgain(refusal),
     fee: feeKnowledge(),
     networkInputs,
     approvedCoins: read.map(({ outpoint, state }) => ({ outpoint, shown: state })),
-    unknownAmounts: plan.coins.flatMap((_, position) =>
-      isSigned(position) || isAmountKnown(position) || isEveryAmountCertain ? [] : [position]
-    ),
     shown: {
       inputs: plan.targets.map(({ position, outpoint, amount, sighashType }) => ({
         position,
@@ -167,11 +150,11 @@ export function usePsbtSigningReview({
       })),
       amounts: signedAmounts({
         plan,
+        inputs,
         outputs: requestOutputs,
         wallet,
         addressOf,
         carriedBy: outpoint => assetsCarried(contents.contentOf(outpoint)),
-        isAmountKnown,
       }),
       change: whatCanChange({
         psbtHex,
@@ -179,8 +162,6 @@ export function usePsbtSigningReview({
         outputs: requestOutputs,
         ownAddresses,
         contentOf: contents.contentOf,
-        isAmountKnown,
-        formatAmount: amount => formatCurrency(createMoney(Number(amount), 'BTC')),
       }),
     },
   };

@@ -43,6 +43,20 @@ import { useRpcSendTransferContext } from './rpc-send-transfer.context';
 // HACK -- Cat21: what is on the screen.
 import { type ShownSend, choiceOf } from './shown-send';
 
+// HACK -- Cat21: how far a transaction is, which an error itself does not say.
+type Progress = 'unsigned' | 'signing' | 'signed' | 'sending';
+/**
+ * The headings of the error page where it is certain that nothing left the
+ * wallet. A signer that fails may have signed, so only a transaction that did
+ * not reach it is said to be unsigned. Once sending began the network may have
+ * the transaction, and the page keeps its own headings.
+ */
+const headingsAt: Partial<Record<Progress, { title: string; body: string }>> = {
+  unsigned: { title: 'Nothing was sent', body: 'The transaction was not signed.' },
+  signing: { title: 'Nothing was sent', body: '' },
+  signed: { title: 'Nothing was sent', body: '' },
+};
+
 export function useRpcSendTransferActions() {
   /* HACK -- Cat21: with what a new calculation needs. Upstream:
   const { availableBalance, selectedFee } = useFeeEditorContext();
@@ -141,6 +155,8 @@ export function useRpcSendTransferActions() {
     // HACK -- Cat21: run once at a time (`onApprove` below). Upstream:
     // async function onApprove() {
     async function signAndBroadcast() {
+      // HACK -- Cat21: what the error page and the site are told depends on it.
+      let progress: Progress = 'unsigned';
       /* HACK -- Cat21: a valid fee needs no present rates; after that nothing is
          approved with rates that are too old. */
       const isValid = shown.calculatedAt != null && isCurrent(shown.calculatedAt);
@@ -181,7 +197,6 @@ export function useRpcSendTransferActions() {
       if (!isValid) setShown({ ...shown, choice, rate, coins, calculatedAt });
 
       setIsBroadcasting(true);
-      let isSigned = false;
 
       function onError(e: unknown) {
         setIsBroadcasting(false);
@@ -191,6 +206,8 @@ export function useRpcSendTransferActions() {
           replace: true,
           state: {
             error: e,
+            // HACK -- Cat21: what is certain about the transaction.
+            ...headingsAt[progress],
           },
         });
       }
@@ -216,14 +233,16 @@ export function useRpcSendTransferActions() {
         await assertPickedCoinsOnNetwork(resp.psbt);
         if (!isOpen()) throw new RequestClosedError();
 
+        progress = 'signing';
         const tx = await signTransaction(resp.psbt, resp.signingConfig);
 
         // HACK -- Cat21: a window closed from here on was closed after signing.
-        isSigned = true;
+        progress = 'signed';
         await approved.signedNotSent();
 
         tx.finalize();
 
+        progress = 'sending';
         await broadcastTx({
           tx: tx.hex,
           // HACK -- Cat21: asked before the approval.
@@ -267,7 +286,7 @@ export function useRpcSendTransferActions() {
         if (error instanceof RequestEndedError) return readEndAgain();
         // HACK -- Cat21: the site hears of a refusal at once; after signing, `answers`
         // has told it, or keeps for it, that nothing was sent.
-        if (!isSigned) await answers.refuse();
+        if (progress === 'unsigned' || progress === 'signing') await answers.refuse();
         onError(error);
       } finally {
         setIsBroadcasting(false);

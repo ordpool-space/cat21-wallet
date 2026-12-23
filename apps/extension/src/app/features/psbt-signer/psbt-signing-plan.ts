@@ -3,14 +3,14 @@ import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex } from '@noble/hashes/utils';
 import * as btc from '@scure/btc-signer';
 import type { TransactionInput } from '@scure/btc-signer/psbt';
-import { RawOldTx } from '@scure/btc-signer/script';
 
 import { ecdsaPublicKeyToSchnorr, isDisallowedSighash } from '@leather.io/bitcoin';
 
 import { isSignedBefore } from './existing-signature';
-import { inputFormOf } from './input-form';
+import { hasForeignLeaf, inputFormOf } from './input-form';
+import { txidOf } from './parent-transaction';
 import type { PsbtSigningPlan, SigningTarget, SpentCoin } from './psbt-signing.types';
-import { signatureScopeOf } from './signature-scope';
+import { isEveryCoinFixed, signatureScopeOf } from './signature-scope';
 
 /** @knipignore -- the specs compare the sentences with it. */
 export const signingPlanCopy = {
@@ -96,11 +96,6 @@ function ownKeyReader(keys: OwnPublicKeys) {
   };
 }
 
-/** The txid of a parent transaction as the PSBT carries it: the hash without witnesses. */
-function txidOf(parent: NonNullable<TransactionInput['nonWitnessUtxo']>): string {
-  return bytesToHex(sha256(sha256(RawOldTx.encode(parent))).reverse());
-}
-
 /**
  * The coin an input spends as the signer reads it, or why it cannot be read:
  * the PSBT does not say (no outpoint, no output), or it contradicts itself (a
@@ -153,7 +148,15 @@ export function planPsbtSigning(
   const coins: SpentCoin[] = [];
 
   function refuse(refusal: string): PsbtSigningPlan {
-    return { ownInputs, ownRules: [], coins: [], signedBefore: [], targets: [], refusal };
+    return {
+      ownInputs,
+      ownRules: [],
+      coins: [],
+      signedBefore: [],
+      targets: [],
+      areCoinsFixed: false,
+      refusal,
+    };
   }
   if (request.kind === 'descriptor' && !request.isOurs) {
     return refuse(signingPlanCopy.notInDescriptor);
@@ -168,7 +171,13 @@ export function planPsbtSigning(
     return refuse(signingPlanCopy.sameCoinTwice);
   }
 
-  const positions = request.kind === 'own-inputs' ? ownInputs : [...new Set(request.positions)];
+  const foreignLeaf = inputs.findIndex((input, at) => hasForeignLeaf(input, coins[at].script));
+  if (foreignLeaf !== -1) return refuse(signingPlanCopy.formUnknown(foreignLeaf));
+
+  const positions =
+    request.kind === 'own-inputs'
+      ? ownInputs
+      : [...new Set(request.positions)].sort((a, b) => a - b);
   // A descriptor's script carries the payment key; the PSBT need not repeat it.
   if (positions.length === 0 || (request.kind !== 'descriptor' && ownInputs.length === 0)) {
     return refuse(signingPlanCopy.noOwnCoin);
@@ -204,12 +213,16 @@ export function planPsbtSigning(
     return key && formAt(position, key)?.spentBy === 'own-rules';
   });
   if (request.kind === 'descriptor') ownRules.push(...positions);
+  const toSign = targets.filter(({ position }) => !signedBefore.includes(position));
+  const isAnySignedBefore =
+    signedBefore.length > 0 || ownInputs.some(position => isSignedBefore(inputs[position], keys));
   return {
     ownInputs,
     ownRules: [...new Set(ownRules)],
     coins,
     signedBefore,
-    targets: targets.filter(({ position }) => !signedBefore.includes(position)),
+    targets: toSign,
+    areCoinsFixed: toSign.length > 0 && !isAnySignedBefore && toSign.every(isEveryCoinFixed),
     refusal: null,
   };
 }

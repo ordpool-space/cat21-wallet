@@ -49,12 +49,14 @@ export function isTransactionFixed({ scope }: ScopedInput): boolean {
 }
 
 /**
- * Whether the signature of this input fixes the amounts of all inputs, so that a
- * wrong one makes it invalid. A taproot signature commits to all of them unless
- * its type has ANYONECANPAY (BIP 341, "Common signature message"). One for a
- * segwit v0 coin commits to its own amount only (BIP 143), a legacy one to none.
+ * Whether the signature of this input fixes the scripts and amounts of all
+ * inputs, so that a wrong one makes it invalid. A taproot signature commits to
+ * all of them, through the key and through a leaf alike, unless its type has
+ * ANYONECANPAY (BIP 341, "Common signature message", `sha_amounts` and
+ * `sha_scriptpubkeys`). One for a segwit v0 coin commits to its own only (BIP
+ * 143), a legacy one to no amount.
  */
-export function isEveryAmountFixed({ scope, script }: ScopedInput & { script: Uint8Array }) {
+export function isEveryCoinFixed({ scope, script }: ScopedInput & { script: Uint8Array }) {
   return scope.inputs === 'every' && OutScript.decode(script).type === 'tr';
 }
 
@@ -69,7 +71,7 @@ interface LandingArgs {
   signed: ScopedInput;
   asset: PlacedAsset;
   /** The amounts of every input and output, in the order of the transaction. */
-  inputAmounts: { amount: bigint; isKnown: boolean }[];
+  inputAmounts: bigint[];
   outputAmounts: bigint[];
 }
 
@@ -77,22 +79,20 @@ interface LandingArgs {
  * Whether an asset on a coin the wallet signs goes, in every transaction that
  * can use the signature, where it goes in this one. A sat goes by its place
  * among the sats of all inputs (ord's first-in first-out rule), so every input
- * and every output up to its own has to be fixed, and the amounts of the inputs
- * before it known. Runes go by the runestone or to the first output that can
+ * and every output up to its own has to be fixed. Runes go by the runestone or to the first output that can
  * hold them, so all outputs have to be. An asset nobody could name is certain
  * only where nothing can change.
  */
 export function isLandingCertain(args: LandingArgs): boolean {
   const { asset, signed, inputAmounts, outputAmounts } = args;
   const before = inputAmounts.slice(0, signed.position);
-  const isPlaceKnown = asset.kind === 'rune' || before.every(({ isKnown }) => isKnown);
-  if (signed.scope.inputs !== 'every' || !isPlaceKnown) return false;
+  if (signed.scope.inputs !== 'every') return false;
   if (isTransactionFixed(signed)) return true;
   if (asset.kind !== 'sat') return false;
   // Without a known place the last sat of the coin decides: it goes the farthest.
   const sat =
-    before.reduce((sum, { amount }) => sum + amount, 0n) +
-    (asset.offset ?? inputAmounts[signed.position].amount - 1n);
+    before.reduce((sum, amount) => sum + amount, 0n) +
+    (asset.offset ?? inputAmounts[signed.position] - 1n);
   let end = 0n;
   for (const [vout, amount] of outputAmounts.entries()) {
     if (!isOutputFixed(signed, vout)) return false;

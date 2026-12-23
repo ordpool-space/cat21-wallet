@@ -6,17 +6,21 @@ interface Seen {
   isSeen: boolean;
 }
 
-/** Whether the end of `request`'s text was in the window once; another request starts unseen. */
-export function useSeen(request: string): Seen {
+/**
+ * Whether the end of `shown` was in the window once. It stands for everything on
+ * screen, so other content starts unseen; `null` while something is still read,
+ * and then nothing counts as seen.
+ */
+export function useSeen(shown: string | null): Seen {
   const [end, setEnd] = useState<HTMLElement | null>(null);
   const [seen, setSeen] = useState<string | null>(null);
   useEffect(() => {
-    if (!end) return;
+    if (!end || shown === null) return;
     const observer = new IntersectionObserver(entries => {
-      if (entries.some(({ isIntersecting }) => isIntersecting)) setSeen(request);
+      if (entries.some(({ isIntersecting }) => isIntersecting)) setSeen(shown);
     });
     observer.observe(end);
     return () => observer.disconnect();
-  }, [end, request]);
-  return { setEnd, isSeen: seen === request };
+  }, [end, shown]);
+  return { setEnd, isSeen: shown !== null && seen === shown };
 }

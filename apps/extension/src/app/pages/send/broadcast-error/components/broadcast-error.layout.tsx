@@ -32,9 +32,12 @@ export function BroadcastErrorLayout(props: BroadcastErrorProps) {
       >
         {title}
       </styled.span>
-      <styled.span color="ink.text-subdued" mt="space.04" textAlign="center" textStyle="body.02">
-        {body}
-      </styled.span>
+      {/* HACK -- Cat21: no empty line where there is nothing to say. Upstream renders it always. */}
+      {body && (
+        <styled.span color="ink.text-subdued" mt="space.04" textAlign="center" textStyle="body.02">
+          {body}
+        </styled.span>
+      )}
       {errorPayload && (
         <Box
           bg="ink.component-background-default"

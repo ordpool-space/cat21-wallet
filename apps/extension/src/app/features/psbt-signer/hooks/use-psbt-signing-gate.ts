@@ -15,7 +15,7 @@ import { useCurrentAccountId } from '@app/store/accounts/account';
 import { assertCoinsApproved } from '../coin-on-network';
 import { refusalOfExistingSignatures } from '../existing-signature';
 import { type SigningRequest, planPsbtSigning } from '../psbt-signing-plan';
-import type { RequestApproval } from '../psbt-signing.types';
+import type { CoinOnNetwork, RequestApproval } from '../psbt-signing.types';
 import { RequestClosedError } from '../request-closed-error';
 import { useOwnPublicKeys } from './use-own-public-keys';
 import { useSigningNetwork } from './use-signing-network';
@@ -32,13 +32,19 @@ interface PassSigningGateArgs {
   approval: RequestApproval;
 }
 
+interface PassedSigningGate {
+  /** The inputs that still need our signature, and no other. */
+  signingConfig: BitcoinInputSigningConfig[];
+  /** What the network just said about each coin, for the check of the signatures. */
+  coins: ReadonlyMap<string, CoinOnNetwork>;
+}
+
 /**
  * What every signature a site asks for passes right before it is made, in the
  * software and the Ledger path alike: the inputs to sign are worked out from
  * the PSBT again, every coin the request spends has to be one the dialog
  * showed and is read afresh from the network, and the dialog is still open
- * after that read. Answers the signing config of exactly the inputs that still
- * need our signature, or throws the sentence that says why nothing is signed.
+ * after that read. Throws the sentence that says why nothing is signed.
  */
 export function usePsbtSigningGate() {
   const { accountIndex } = useCurrentAccountId();
@@ -51,7 +57,7 @@ export function usePsbtSigningGate() {
       request,
       allowedSighash,
       approval,
-    }: PassSigningGateArgs): Promise<BitcoinInputSigningConfig[]> => {
+    }: PassSigningGateArgs): Promise<PassedSigningGate> => {
       const keys = { segwit, taproot };
       const plan = planPsbtSigning(
         getPsbtTxInputs(tx),
@@ -61,11 +67,11 @@ export function usePsbtSigningGate() {
         allowedSighash
       );
       if (plan.refusal) throw new Error(plan.refusal);
-      await assertCoinsApproved(plan, approval.coins, network);
+      const coins = await assertCoinsApproved(plan, approval.coins, network);
       if (!approval.isOpen()) throw new RequestClosedError();
       const refusal = refusalOfExistingSignatures(tx, plan.signedBefore, keys);
       if (refusal) throw new Error(refusal);
-      return plan.targets.map(({ position, key }) => ({
+      const signingConfig = plan.targets.map(({ position, key }) => ({
         index: position,
         derivationPath: makeDerivationPath[key]({
           network: network.mode,
@@ -74,6 +80,7 @@ export function usePsbtSigningGate() {
           addressIndex: 0,
         }),
       }));
+      return { signingConfig, coins };
     },
     [accountIndex, network, segwit, taproot]
   );

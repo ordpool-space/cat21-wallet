@@ -1,9 +1,10 @@
 import type { BitcoinNetworkModes } from '@leather.io/models';
 
 import type { InputForm } from './input-form';
+import type { ParentTransaction } from './parent-transaction';
 import type { ScopedInput } from './signature-scope';
 import type { SignedAmounts } from './signed-amounts';
-import type { WhatCanChange } from './what-can-change';
+import type { CoinContents, WhatCanChange } from './what-can-change';
 
 /** A coin a transaction spends, its output script and amount as the PSBT gives them. */
 export interface SpentCoin {
@@ -49,13 +50,19 @@ export interface PsbtSigningPlan {
   signedBefore: number[];
   /** The inputs the wallet signs. */
   targets: SigningTarget[];
+  /**
+   * Every signature of ours in the request, made here or carried, is a new one that commits to
+   * script and amount of all inputs, so that it is invalid when the request describes a coin
+   * wrongly.
+   */
+  areCoinsFixed: boolean;
   /** Why the request cannot be signed as it stands, or `null`. */
   refusal: string | null;
 }
 
 /** What the named network's bitcoin API says about a coin a request spends. */
 export type CoinOnNetwork =
-  | { state: 'found'; script: Uint8Array; value: bigint }
+  | { state: 'found'; script: Uint8Array; value: bigint; parent: ParentTransaction }
   | { state: 'not-found' }
   | { state: 'read-failed'; reason: string }
   | { state: 'mismatch'; reason: string };
@@ -89,17 +96,25 @@ export interface ApprovedCoin {
 export interface WalletAddresses {
   /** Every address of every account. A coin there is ours, whoever signs it. */
   own: ReadonlySet<string>;
+  /** The first payment and ordinals key of every account: scripts that name one are looked for. */
+  keys: readonly Uint8Array[];
   /** The two addresses of the account in use: only what is paid there comes back to the person. */
   home: readonly string[];
+}
+
+/** What the dialog says a coin carries, at the input that spends it. */
+export interface ShownContent extends CoinAtInput {
+  carries: CoinContents;
 }
 
 /** What the dialog put on screen: the very values its parts were given. */
 export interface ShownRequest {
   inputs: ShownInput[];
-  /** The coins whose content was looked up and shown, each at its input. */
-  contents: CoinAtInput[];
+  contents: ShownContent[];
   amounts: SignedAmounts;
   change: WhatCanChange;
+  /** The tokens of the boxes that were ticked. */
+  ticked: string[];
 }
 
 /** What the person approved with Confirm, while their dialog is open. */

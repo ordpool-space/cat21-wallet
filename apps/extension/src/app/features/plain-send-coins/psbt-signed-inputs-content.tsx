@@ -7,12 +7,13 @@ import { truncateMiddle } from '@leather.io/utils';
 import { Cat21CoinContentLine } from '@app/features/cat21-confirmation/cat21-coin-content-line';
 import { coinOnNetworkCopy } from '@app/features/psbt-signer/coin-on-network';
 import type { CoinsOnNetwork } from '@app/features/psbt-signer/hooks/use-coins-on-network';
-import type { CoinAtInput } from '@app/features/psbt-signer/psbt-signing.types';
+import type { ShownContent } from '@app/features/psbt-signer/psbt-signing.types';
+import { assetsCarried } from '@app/features/psbt-signer/what-can-change';
 
 import { plainSendCopy, useCoinLinkFor } from './plain-send-coins-notice';
 import { coinOutpoint } from './plain-send-coins.model';
 import type { SignedInputContent } from './plain-send-coins.types';
-import { useSignedInputContents } from './use-plain-send-coins';
+import { type SignedInputContents, useSignedInputContents } from './use-plain-send-coins';
 
 /**
  * An input of the request, as the signer parses it (`PsbtInput`): `index` is
@@ -67,6 +68,7 @@ interface SignedOutpoint {
 
 /** Why a named input without an outpoint in the PSBT has unknown content. */
 const noOutpoint = 'The request does not name the coin this input spends.';
+const notOnNetwork = 'The network did not find this coin.';
 
 interface PsbtSignedInputsContentProps {
   inputs: SignedInput[];
@@ -84,26 +86,51 @@ function signedOutpoints(inputs: SignedInput[]): SignedOutpoint[] {
   });
 }
 
-/** The coins this part names the content of, each at its input. */
-export function coinsNamed(inputs: SignedInput[]): CoinAtInput[] {
-  return signedOutpoints(inputs).flatMap(({ position, outpoint }) =>
-    outpoint === null ? [] : [{ position, outpoint }]
-  );
-}
-
 /** The coins to scan, each once: a request can name a coin at two inputs. */
 function outpointsToScan(signed: SignedOutpoint[]): string[] {
   return [...new Set(signed.flatMap(({ outpoint }) => outpoint ?? []))];
 }
 
 /**
- * Whether the content scan of a named input still runs. A finished scan counts
- * as checked whatever it answers, "Content unknown" included.
+ * What each coin carries that the network has. The transaction a coin comes
+ * from says who owns it and how much it is, not what it carries, so the content
+ * of one the network did not find or answer for is unknown and not looked up.
  */
-export function useIsCheckingNamedInputs(inputs: SignedInput[]): boolean {
-  const outpoints = outpointsToScan(signedOutpoints(inputs));
-  const contents = useSignedInputContents(outpoints);
-  return outpoints.some(outpoint => contents.contentOf(outpoint).state === 'checking');
+export function useContentsOfCoins(
+  outpoints: string[],
+  coins: CoinsOnNetwork
+): SignedInputContents {
+  const found = outpoints.filter(outpoint => coins.coinOf(outpoint)?.state === 'found');
+  const contents = useSignedInputContents(found);
+  return {
+    ...contents,
+    contentOf(outpoint) {
+      if (found.includes(outpoint)) return contents.contentOf(outpoint);
+      return coins.isReading ? { state: 'checking' } : unknownContent(notOnNetwork);
+    },
+  };
+}
+
+interface NamedContents {
+  /**
+   * Whether the content scan of a named input still runs. A finished scan counts
+   * as checked whatever it answers, "Content unknown" included.
+   */
+  isChecking: boolean;
+  /** What the dialog says each named coin carries, at its input. */
+  contents: ShownContent[];
+}
+
+export function useNamedContents(inputs: SignedInput[], coins: CoinsOnNetwork): NamedContents {
+  const signed = signedOutpoints(inputs);
+  const outpoints = outpointsToScan(signed);
+  const { contentOf } = useContentsOfCoins(outpoints, coins);
+  return {
+    isChecking: outpoints.some(outpoint => contentOf(outpoint).state === 'checking'),
+    contents: signed.flatMap(({ position, outpoint }) =>
+      outpoint === null ? [] : [{ position, outpoint, carries: assetsCarried(contentOf(outpoint)) }]
+    ),
+  };
 }
 
 /**
@@ -117,7 +144,7 @@ export function useIsCheckingNamedInputs(inputs: SignedInput[]): boolean {
  */
 export function PsbtSignedInputsContent({ inputs, coins }: PsbtSignedInputsContentProps) {
   const signed = signedOutpoints(inputs);
-  const contents = useSignedInputContents(outpointsToScan(signed));
+  const contents = useContentsOfCoins(outpointsToScan(signed), coins);
   const named = signed.map(({ key, outpoint }) => ({
     key,
     label: outpoint ?? '',
@@ -144,7 +171,8 @@ export function PsbtSignedInputsContent({ inputs, coins }: PsbtSignedInputsConte
           <SignedInputLine
             content={content}
             linkFor={linkFor}
-            onRetry={contents.retryScans}
+            // Nothing is looked up for a coin the network does not have.
+            onRetry={coins.coinOf(label)?.state === 'found' ? contents.retryScans : null}
             isRetrying={contents.isRetrying}
           />
           {label ? <CoinOnNetworkLine outpoint={label} coins={coins} /> : null}
@@ -209,7 +237,7 @@ function unknownContent(reason: string): SignedInputContent {
 interface SignedInputLineProps {
   content: SignedInputContent;
   linkFor: ReturnType<typeof useCoinLinkFor>;
-  onRetry(): void;
+  onRetry: (() => void) | null;
   isRetrying: boolean;
 }
 
@@ -252,7 +280,7 @@ function SignedInputLine({ content, linkFor, onRetry, isRetrying }: SignedInputL
         >
           {plainSendCopy.contentUnknown}
         </styled.span>
-        <RetryButton onRetry={onRetry} isRetrying={isRetrying} />
+        {onRetry ? <RetryButton onRetry={onRetry} isRetrying={isRetrying} /> : null}
       </Flex>
     );
   }

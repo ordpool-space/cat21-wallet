@@ -18,7 +18,7 @@ export function PsbtRequestNetwork() {
 
 interface PsbtRefusalProps {
   reason: string | null;
-  /** Reads the coins again; given only when a failed read is all that refuses the request. */
+  /** Reads the coins again; given only when that is all that may help the request. */
   onReadAgain?(): void;
   isReadingAgain: boolean;
 }
@@ -39,6 +39,8 @@ export function PsbtRefusal({ reason, onReadAgain, isReadingAgain }: PsbtRefusal
           type="button"
           onClick={onReadAgain}
           aria-busy={isReadingAgain}
+          disabled={isReadingAgain}
+          _disabled={{ color: 'ink.text-non-interactive', cursor: 'default' }}
           display="block"
           mt="space.02"
           textStyle="label.02"
@@ -46,7 +48,7 @@ export function PsbtRefusal({ reason, onReadAgain, isReadingAgain }: PsbtRefusal
           cursor="pointer"
           data-testid={SendCryptoAssetSelectors.PsbtReadAgain}
         >
-          Retry
+          Try again
         </styled.button>
       ) : null}
     </Callout>

@@ -210,6 +210,31 @@ export function isSignedBefore(input: TransactionInput, keys: OwnPublicKeys): bo
 }
 
 /**
+ * Whether the coin of an input is already signed for by one of `publicKeys`, as
+ * the request gives it: nothing is checked here. With `isOurKeyAlone`, a coin
+ * nobody else can spend, every signature on it is ours.
+ */
+export function isSignedByOneOf(
+  input: TransactionInput,
+  publicKeys: readonly Uint8Array[],
+  { isOurKeyAlone }: { isOurKeyAlone: boolean }
+): boolean {
+  const { partialSig = [], tapInternalKey, tapKeySig, tapScriptSig = [] } = input;
+  function isOneOf(key: Uint8Array) {
+    return publicKeys.some(
+      publicKey => isSame(key, publicKey) || isSame(key, ecdsaPublicKeyToSchnorr(publicKey))
+    );
+  }
+  if (isFinalInput(input)) return true;
+  if (isOurKeyAlone) return partialSig.length > 0 || tapKeySig !== undefined;
+  return (
+    partialSig.some(([signer]) => isOneOf(signer)) ||
+    tapScriptSig.some(([{ pubKey }]) => isOneOf(pubKey)) ||
+    (tapKeySig !== undefined && tapInternalKey !== undefined && isOneOf(tapInternalKey))
+  );
+}
+
+/**
  * Throws when an input carries a signature of ours that does not hold for this
  * very transaction, or cannot be checked: a request with it would come back as
  * if the wallet had signed. An input that is already final has nothing left to
