@@ -210,10 +210,13 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
     return null;
   }
 
-  /** The same request, worked out from another read: what was ticked before counts for nothing. */
-  function readAgain() {
+  /**
+   * The coins of the request, or what they carry, are read again, which only a
+   * press starts: what was ticked before counts for nothing, whatever comes.
+   */
+  function onReadAgain(read: () => void) {
     setConsents([]);
-    review.coins.readAgain();
+    read();
   }
 
   async function onConfirm() {
@@ -318,7 +321,11 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
         <PsbtRequestNetwork />
         <PsbtRefusal
           reason={requestEnd.reason ?? review.refusal}
-          onReadAgain={review.canReadAgain && requestEnd.reason === null ? readAgain : undefined}
+          onReadAgain={
+            review.canReadAgain && requestEnd.reason === null
+              ? () => onReadAgain(review.coins.readAgain)
+              : undefined
+          }
           isReadingAgain={review.coins.isReadingAgain}
         />
         <Psbt.PsbtRequestDetailsLayout>
@@ -341,7 +348,11 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
           <Psbt.PsbtWhatCanChange change={change} given={consents} onChange={setConsents} />
           {/* HACK -- Cat21: what each input the wallet signs carries, always
           shown, with or without broadcast; it names and does not block. */}
-          <PsbtSignedInputsContent inputs={namedInputs} coins={review.coins} />
+          <PsbtSignedInputsContent
+            inputs={namedInputs}
+            coins={review.coins}
+            onRetry={onReadAgain}
+          />
           <Psbt.PsbtInputsAndOutputs />
           {psbtRaw ? <Psbt.PsbtRequestRaw psbt={psbtRaw} /> : null}
           {/* HACK -- Cat21: a figure only when every coin is known, because the amounts

@@ -57,7 +57,7 @@ function view(overrides: Partial<PlainSendCoinsView>): PlainSendCoinsView {
     keptOut: { assets: [], unknown: [], scanning: [] },
     unchecked: [],
     retryScans: vi.fn(),
-    isRetrying: false,
+    isReadAgain: false,
     refetchCoins: () => Promise.resolve(),
     readAgain: () => Promise.resolve(),
     coinsUnknown: null,

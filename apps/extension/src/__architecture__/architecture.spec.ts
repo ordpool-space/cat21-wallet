@@ -970,6 +970,33 @@ describe('HARD RULE #2: no spend auto-spends a coin that is not proven clean', (
     );
   });
 
+  it('every user of the coins is listed; one with a button has its place in checked-again.spec.tsx', () => {
+    // `usePlainSendCoins` turns the buttons of a send off while coins are read
+    // again. A new form with a button goes into the table of that spec and here.
+    const users = findFiles([join(SRC, 'app')], ['.ts', '.tsx'])
+      .filter(file => !/\.spec\.tsx?$/u.test(file))
+      .filter(file =>
+        /\b(?:usePlainSendCoins|useSignedInputContents)\(/u.test(liveCode(read(file)))
+      )
+      .map(file => relative(join(SRC, 'app'), file));
+    expect(users.sort()).toEqual([
+      'components/bitcoin-custom-fee/bitcoin-custom-fee-input.tsx',
+      'components/bitcoin-custom-fee/hooks/use-bitcoin-custom-fee.tsx',
+      'components/loaders/bitcoin-utxos-loader.tsx',
+      'features/bitcoin-choose-fee/bitcoin-choose-fee.tsx',
+      'features/bitcoin-choose-fee/hooks/use-validate-bitcoin-spend.ts',
+      'features/plain-send-coins/psbt-signed-inputs-content.tsx',
+      'features/plain-send-coins/use-plain-send-coins.ts',
+      'pages/rpc-send-transfer/rpc-send-transfer-container.tsx',
+      'pages/rpc-send-transfer/rpc-send-transfer.tsx',
+      'pages/send/send-crypto-asset-form/components/recipient-accounts-dialog/active-account-send-balance.tsx',
+      'pages/send/send-crypto-asset-form/family/bitcoin/components/bitcoin-send-max-button.tsx',
+      'pages/send/send-crypto-asset-form/form/btc/btc-choose-fee.tsx',
+      'pages/send/send-crypto-asset-form/form/btc/use-btc-send-form.tsx',
+      'pages/send/send-crypto-asset-form/form/btc/use-confirm-reviewed-send.ts',
+    ]);
+  });
+
   it('no plain-send consumer reads `utxos.available`; each reads the one source', () => {
     const readsAvailable = PLAIN_SEND_CONSUMERS.filter(file =>
       /\.available\b/u.test(liveCode(read(join(SRC, file))))

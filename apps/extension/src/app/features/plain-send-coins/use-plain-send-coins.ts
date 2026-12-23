@@ -1,4 +1,4 @@
-import { useQueries } from '@tanstack/react-query';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
 
 import { useKeptFailures } from '@app/common/hooks/use-kept-failures';
 import {
@@ -15,6 +15,7 @@ import {
   isTaprootAddress,
   planPlainSendCoins,
   signedInputContent,
+  spendableSats,
 } from './plain-send-coins.model';
 import type {
   CoinScan,
@@ -37,42 +38,49 @@ const notScanned = 'This coin was not scanned.';
 
 interface CoinScans {
   scanOf(outpoint: string): CoinScan;
-  /** Scans every coin whose content no scan has told yet once more. */
+  /**
+   * "Retry": scans every coin whose content is not known from the start. Such a
+   * coin counts as scanning again on every part of the screen, so whatever waits
+   * for the scans (each button of a send, Confirm of signPsbt) waits for these.
+   */
+  retryUnknown(): void;
+  /** Scans the same coins again by itself; they stay named with their reason. */
   scanUnknownAgain(): Promise<unknown>;
-  isRetrying: boolean;
+  /** Whether a repeat of `scanUnknownAgain` runs. */
+  isScanningAgain: boolean;
 }
 
 /**
  * One scan per outpoint against the network's content indexes, cached per
  * outpoint: what sits on a confirmed output does not change, so an answer
  * stays valid (`staleTime: Infinity`). A failed scan is not cached as an
- * answer; it stays failed, also while it runs again, until a scan answers.
- * Nothing is fetched without endpoints.
+ * answer; it stays failed, also while it runs again by itself, until a scan
+ * answers or Retry starts it anew. Nothing is fetched without endpoints.
  */
 function useCoinScans(outpoints: string[], endpoints: ContentIndexEndpoints | null): CoinScans {
-  const results = useQueries({
-    queries: outpoints.map(outpoint => ({
-      queryKey: [coinContentQuery, endpoints, outpoint],
-      queryFn: () =>
-        endpoints
-          ? endingInTime(classifyOutpointAt(outpoint, endpoints))
-          : Promise.reject(new Error('This network has no content index.')),
-      enabled: endpoints != null,
-      staleTime: Infinity,
-      retry: false,
-      // A failed scan is not fetched again when another part of the screen
-      // mounts: that refetch turns the coin back to "scanning", which unmounts
-      // and remounts the parts that wait on settled coins (send max), whose new
-      // observer would refetch again, without end. `scanUnknownAgain` is the way.
-      retryOnMount: false,
-      // Nor on window focus or a reconnect: a coin with no answer counts as
-      // stale whatever its staleTime, so either would scan every failed coin
-      // again. A scan runs once per coin, then only on Retry, in a window that
-      // is held (`useReadAgainWhileHeld`) or for a coin new to the set.
-      refetchOnWindowFocus: false,
-      refetchOnReconnect: false,
-    })),
-  });
+  const queryClient = useQueryClient();
+  const queries = outpoints.map(outpoint => ({
+    queryKey: [coinContentQuery, endpoints, outpoint],
+    queryFn: () =>
+      endpoints
+        ? endingInTime(classifyOutpointAt(outpoint, endpoints))
+        : Promise.reject(new Error('This network has no content index.')),
+    enabled: endpoints != null,
+    staleTime: Infinity,
+    retry: false,
+    // A failed scan is not fetched again when another part of the screen
+    // mounts: that refetch turns the coin back to "scanning", which unmounts
+    // and remounts the parts that wait on settled coins (send max), whose new
+    // observer would refetch again, without end. `scanUnknownAgain` is the way.
+    retryOnMount: false,
+    // Nor on window focus or a reconnect: a coin with no answer counts as
+    // stale whatever its staleTime, so either would scan every failed coin
+    // again. A scan runs once per coin, then only on Retry, in a window that
+    // is held (`useReadAgainWhileHeld`) or for a coin new to the set.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  }));
+  const results = useQueries({ queries });
   const failureOf = useKeptFailures();
   const scans = results.map((result, index): CoinScan => {
     const failure = failureOf(outpoints[index], result);
@@ -80,13 +88,21 @@ function useCoinScans(outpoints: string[], endpoints: ContentIndexEndpoints | nu
     if (result.isSuccess) return { state: 'scanned', classification: result.data };
     return { state: 'scanning' };
   });
-  const unknown = results.filter((_, index) => coinVerdict(scans[index]).kind === 'unknown');
+  function isUnknown(index: number) {
+    return coinVerdict(scans[index]).kind === 'unknown';
+  }
+  const unknown = results.filter((_, index) => isUnknown(index));
   return {
     scanOf: outpoint =>
       scans[outpoints.indexOf(outpoint)] ?? { state: 'failed', reason: notScanned },
+    retryUnknown() {
+      queries.forEach(({ queryKey }, index) => {
+        if (isUnknown(index)) void queryClient.resetQueries({ queryKey, exact: true });
+      });
+    },
     scanUnknownAgain: () =>
       Promise.all(unknown.map(result => result.refetch({ cancelRefetch: false }))),
-    isRetrying: unknown.some(result => result.isFetching),
+    isScanningAgain: unknown.some(result => result.isFetching),
   };
 }
 
@@ -101,7 +117,11 @@ function useContentCheck(): {
 
 export interface PlainSendCoinsView extends PlainSendCoins {
   retryScans(): void;
-  isRetrying: boolean;
+  /**
+   * Whether coins that could pay for a send are read again. Their status is
+   * `checking` then, so no button of a send is on.
+   */
+  isReadAgain: boolean;
   /** Reads the payment coin set afresh. */
   refetchCoins(): Promise<void>;
   /**
@@ -122,7 +142,13 @@ export interface PlainSendCoinsView extends PlainSendCoins {
  */
 export function usePlainSendCoins(): PlainSendCoinsView {
   const { contentCheck, endpoints } = useContentCheck();
-  const { coinState, utxos, refetchUtxos, readAgain } = useCurrentNativeSegwitUtxos();
+  const {
+    coinState,
+    utxos,
+    isReading: isReadingCoins,
+    refetchUtxos,
+    readAgain,
+  } = useCurrentNativeSegwitUtxos();
   const coins = utxos.available;
   const outpoints = coins.filter(coin => !isTaprootAddress(coin.address)).map(coinOutpoint);
   const scans = useCoinScans(outpoints, endpoints);
@@ -135,15 +161,23 @@ export function usePlainSendCoins(): PlainSendCoinsView {
       return scans.scanOf(coinOutpoint(coin));
     },
   });
+  // Every button of a send waits for the status, so this is the one place that
+  // turns them off while something is read again. Coins that pay for nothing have
+  // no button on, and the screen keeps saying why.
+  const isReadAgain =
+    plan.status === 'ready' &&
+    spendableSats(plan) > 0 &&
+    (scans.isScanningAgain || (utxos.unchecked.length > 0 && isReadingCoins));
   return {
     ...plan,
+    status: isReadAgain ? 'checking' : plan.status,
+    isReadAgain,
     // Retry scans the coins whose content is not known again, and reads the
     // coin set again when the cat probe could not check a coin.
     retryScans() {
-      void scans.scanUnknownAgain();
+      scans.retryUnknown();
       if (utxos.unchecked.length > 0) void refetchUtxos();
     },
-    isRetrying: scans.isRetrying,
     refetchCoins: refetchUtxos,
     readAgain: () => Promise.all([readAgain(), scans.scanUnknownAgain()]),
     coinsUnknown: coinState.state === 'unknown' ? coinState : null,
@@ -153,7 +187,6 @@ export function usePlainSendCoins(): PlainSendCoinsView {
 export interface SignedInputContents {
   contentOf(outpoint: string): SignedInputContent;
   retryScans(): void;
-  isRetrying: boolean;
 }
 
 /**
@@ -167,7 +200,6 @@ export function useSignedInputContents(outpoints: string[]): SignedInputContents
     contentOf(outpoint) {
       return signedInputContent(contentCheck, scans.scanOf(outpoint));
     },
-    retryScans: () => void scans.scanUnknownAgain(),
-    isRetrying: scans.isRetrying,
+    retryScans: scans.retryUnknown,
   };
 }

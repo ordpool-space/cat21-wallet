@@ -74,7 +74,7 @@ vi.mock('@app/features/plain-send-coins/use-plain-send-coins', () => ({
     keptOut: { assets: [], unknown: [], scanning: [] },
     unchecked: [],
     retryScans: () => undefined,
-    isRetrying: false,
+    isReadAgain: false,
     refetchCoins: () => Promise.resolve(),
     readAgain: plainSend.readAgain,
     coinsUnknown: null,

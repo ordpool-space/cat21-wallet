@@ -68,6 +68,8 @@ function useUtxos(request: AccountRequest) {
     /* HACK -- Cat21: a failed read, which `isLoading` alone reports as loading
        for good; the cat21 confirm dialog shows it as an error. */
     isError: failure != null,
+    // HACK -- Cat21: the set is read, the first time or again.
+    isReading: query.isFetching,
     utxos: utxos.value ?? emptyUtxos,
     refetchUtxos,
     readAgain,

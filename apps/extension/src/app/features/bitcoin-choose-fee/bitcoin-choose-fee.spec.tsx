@@ -60,7 +60,7 @@ const settledCoins = {
   keptOut: { assets: [], unknown: [], scanning: [] },
   unchecked: [],
   retryScans: () => undefined,
-  isRetrying: false,
+  isReadAgain: false,
   refetchCoins: () => Promise.resolve(),
   readAgain: () => Promise.resolve(),
   coinsUnknown: null,
