@@ -204,7 +204,7 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
   const spentTodayRef = useRef(spentTodayQuery.data);
   spentTodayRef.current = spentTodayQuery.data;
   const catQuery = useQuery({
-    queryKey: ['cat21-ord-cat', catIdHint],
+    queryKey: ['cat21-ord-cat', network.chain.bitcoin.bitcoinNetwork, catIdHint],
     queryFn: () =>
       catIdHint
         ? fetchCatById(getCat21OrdApiClient(), catIdHint)

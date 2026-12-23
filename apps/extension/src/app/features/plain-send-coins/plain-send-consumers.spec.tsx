@@ -88,10 +88,7 @@ const mocks = vi.hoisted(() => ({
   feeRatesEnabled: [] as unknown[],
 }));
 
-vi.mock('@leather.io/services', () => ({
-  getOrdpoolOrdBasePath: () => 'https://ord.ordpool.space',
-  getCat21OrdBasePath: () => 'https://ord.cat21.space',
-}));
+vi.mock('@leather.io/services', () => ({}));
 vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => {
   function read() {
     return {

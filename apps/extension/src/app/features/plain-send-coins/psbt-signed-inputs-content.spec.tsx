@@ -131,10 +131,7 @@ vi.mock('@app/features/psbt-signer/hooks/use-descriptor-psbt-details', () => ({
   useDescriptorPsbtDetails: () => ({ hasDisallowedSighash: false, signedInputIndexes: [5] }),
 }));
 vi.mock('@leather.io/bitcoin', () => ({ getPsbtTxInputs: () => [], getPsbtTxOutputs: () => [] }));
-vi.mock('@leather.io/services', () => ({
-  getOrdpoolOrdBasePath: () => 'https://ord.ordpool.space',
-  getCat21OrdBasePath: () => 'https://ord.cat21.space',
-}));
+vi.mock('@leather.io/services', () => ({}));
 vi.mock('@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks', () => ({
   useCurrentAccountNativeSegwitIndexZeroPayer: () => ({ address: 'bc1q-payment' }),
 }));

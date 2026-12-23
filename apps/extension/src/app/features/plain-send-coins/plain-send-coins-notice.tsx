@@ -3,7 +3,7 @@ import { Flex, HStack, Stack, styled } from 'leather-styles/jsx';
 import type { CoinLinkFor, UtxoAssetDetail } from 'ordpool-sdk/core';
 
 import { getBitcoinExplorerLink } from '@leather.io/features';
-import { getOrdpoolOrdBasePath } from '@leather.io/services';
+import { serverFor } from '@leather.io/models';
 import { Button } from '@leather.io/ui';
 import { createMoney } from '@leather.io/utils';
 
@@ -90,7 +90,7 @@ export function useCoinLinkFor(assets: readonly UtxoAssetDetail[]): CoinLinkFor 
   const { chain } = useCurrentNetworkState();
   const runeTxids = useRuneEtchingTxids(
     assets.flatMap(detail => detail.runeNames),
-    getOrdpoolOrdBasePath()
+    serverFor('ord', chain.bitcoin.bitcoinNetwork)
   );
   return walletCoinLink({
     mainnet: chain.bitcoin.bitcoinNetwork === 'mainnet',

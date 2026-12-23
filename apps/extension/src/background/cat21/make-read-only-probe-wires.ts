@@ -344,9 +344,12 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
       const account = await readAccountOnce(stored.expected);
       const [fingerprint] = stored.expected.accountId.split(':');
       // A coin read that fails leaves the balance unknown; the status stands.
-      const utxos = await orNull(() =>
-        args.availableUtxos(fingerprint, account.nativeSegwitDescriptor)
-      );
+      // Off mainnet no coin is checked for a cat (`UtxosService`), so none
+      // counts as spendable and the balance is unknown as well.
+      const utxos =
+        network === 'mainnet'
+          ? await orNull(() => args.availableUtxos(fingerprint, account.nativeSegwitDescriptor))
+          : null;
       return {
         ...status,
         paymentAddress: account.paymentAddress,

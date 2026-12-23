@@ -31,10 +31,7 @@ import type { PlainSendCoinsView } from './use-plain-send-coins';
  * the filter is pinned in `plain-send-consumers.spec.tsx`, the words here.
  */
 
-vi.mock('@leather.io/services', () => ({
-  getOrdpoolOrdBasePath: () => 'https://ord.ordpool.space',
-  getCat21OrdBasePath: () => 'https://ord.cat21.space',
-}));
+vi.mock('@leather.io/services', () => ({}));
 vi.mock('@app/store/networks/networks.hooks', () => ({
   useCurrentNetworkState: () => ({ chain: { bitcoin: { bitcoinNetwork: 'mainnet' } } }),
 }));

@@ -1,17 +1,15 @@
 import axios from 'axios';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { BitcoinNetwork } from '@leather.io/models';
+
 import {
   fetchCat21AskForCat,
   postBidToCat21Orderbook,
   publishCat21Ask,
   unlistCat21,
 } from './cat21-orderbook-client';
-import {
-  CAT21_ORDERBOOK_BASE_URL,
-  Cat21OrderbookCreateBidRequest,
-  Cat21SessionHeaders,
-} from './cat21-orderbook.types';
+import { Cat21OrderbookCreateBidRequest, Cat21SessionHeaders } from './cat21-orderbook.types';
 
 vi.mock('axios');
 
@@ -44,10 +42,10 @@ describe('publishCat21Ask', () => {
     vi.mocked(axios.post).mockResolvedValueOnce({ status: 201 });
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
 
-    const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS });
+    const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS, network: 'mainnet' });
 
     expect(res).toEqual({ ok: true, value: undefined });
-    expect(axios.post).toHaveBeenCalledWith(`${CAT21_ORDERBOOK_BASE_URL}/api/v1/asks`, REQUEST, {
+    expect(axios.post).toHaveBeenCalledWith(`https://backend2.cat21.space/api/v1/asks`, REQUEST, {
       headers: { 'Content-Type': 'application/json', ...HEADERS },
     });
   });
@@ -55,42 +53,42 @@ describe('publishCat21Ask', () => {
   it('401 → session-rejected', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.post).mockRejectedValueOnce(axiosError(401));
-    const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS });
+    const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS, network: 'mainnet' });
     expect(res).toEqual({ ok: false, error: { code: 'session-rejected' } });
   });
 
   it('422 not-current-owner → mapped verbatim', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.post).mockRejectedValueOnce(axiosError(422, { message: 'not-current-owner' }));
-    const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS });
+    const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS, network: 'mainnet' });
     expect(res).toEqual({ ok: false, error: { code: 'not-current-owner' } });
   });
 
   it('422 cats-bundle-drift → mapped verbatim', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.post).mockRejectedValueOnce(axiosError(422, { code: 'cats-bundle-drift' }));
-    const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS });
+    const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS, network: 'mainnet' });
     expect(res).toEqual({ ok: false, error: { code: 'cats-bundle-drift' } });
   });
 
   it('422 with an unknown backend code → rejected with the code in detail', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.post).mockRejectedValueOnce(axiosError(422, { message: 'some-new-code' }));
-    const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS });
+    const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS, network: 'mainnet' });
     expect(res).toEqual({ ok: false, error: { code: 'rejected', detail: 'some-new-code' } });
   });
 
   it('429 → rate-limited', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.post).mockRejectedValueOnce(axiosError(429));
-    const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS });
+    const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS, network: 'mainnet' });
     expect(res).toEqual({ ok: false, error: { code: 'rate-limited' } });
   });
 
   it('no response (network failure) → network-error', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(false);
     vi.mocked(axios.post).mockRejectedValueOnce(new Error('ECONNREFUSED'));
-    const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS });
+    const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS, network: 'mainnet' });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.code).toBe('network-error');
   });
@@ -117,7 +115,7 @@ describe('publishCat21Ask error mapping: shapes verified against the real backen
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.post).mockRejectedValueOnce(axiosError(400, REAL_VALIDATION_ARRAY_BODY));
 
-    const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS });
+    const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS, network: 'mainnet' });
 
     expect(res).toEqual({
       ok: false,
@@ -131,7 +129,7 @@ describe('publishCat21Ask error mapping: shapes verified against the real backen
       axiosError(422, { message: ['some-preamble', 'outpoint-mismatch'] })
     );
 
-    const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS });
+    const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS, network: 'mainnet' });
 
     expect(res).toEqual({ ok: false, error: { code: 'outpoint-mismatch' } });
   });
@@ -140,7 +138,7 @@ describe('publishCat21Ask error mapping: shapes verified against the real backen
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.post).mockRejectedValueOnce(axiosError(500, undefined));
 
-    const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS });
+    const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS, network: 'mainnet' });
 
     expect(res).toEqual({ ok: false, error: { code: 'rejected', detail: 'http-500' } });
   });
@@ -155,7 +153,7 @@ describe('publishCat21Ask error mapping: shapes verified against the real backen
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.post).mockRejectedValueOnce(axiosError(422, { code }));
 
-    const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS });
+    const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS, network: 'mainnet' });
 
     expect(res).toEqual({ ok: false, error: { code } });
   });
@@ -165,9 +163,9 @@ describe('unlistCat21', () => {
   it('DELETEs <base>/api/v1/asks/cat/<catNumber> with the session headers', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.delete).mockResolvedValueOnce({ status: 204 });
-    const res = await unlistCat21({ catNumber: 42, headers: HEADERS });
+    const res = await unlistCat21({ catNumber: 42, headers: HEADERS, network: 'mainnet' });
     expect(res).toEqual({ ok: true, value: undefined });
-    expect(axios.delete).toHaveBeenCalledWith(`${CAT21_ORDERBOOK_BASE_URL}/api/v1/asks/cat/42`, {
+    expect(axios.delete).toHaveBeenCalledWith(`https://backend2.cat21.space/api/v1/asks/cat/42`, {
       headers: { ...HEADERS },
     });
   });
@@ -175,7 +173,7 @@ describe('unlistCat21', () => {
   it('401 → session-rejected', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.delete).mockRejectedValueOnce(axiosError(401));
-    const res = await unlistCat21({ catNumber: 42, headers: HEADERS });
+    const res = await unlistCat21({ catNumber: 42, headers: HEADERS, network: 'mainnet' });
     expect(res).toEqual({ ok: false, error: { code: 'session-rejected' } });
   });
 });
@@ -184,28 +182,28 @@ describe('fetchCat21AskForCat', () => {
   it('200 → { askSats, payTo }', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.get).mockResolvedValueOnce({ data: { askSats: 21_000, payTo: 'bc1qpayment' } });
-    const res = await fetchCat21AskForCat({ catNumber: 42 });
+    const res = await fetchCat21AskForCat({ catNumber: 42, network: 'mainnet' });
     expect(res).toEqual({ ok: true, value: { askSats: 21_000, payTo: 'bc1qpayment' } });
   });
 
   it('200 with a null body → value null (no ask is not an error)', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.get).mockResolvedValueOnce({ data: null });
-    const res = await fetchCat21AskForCat({ catNumber: 42 });
+    const res = await fetchCat21AskForCat({ catNumber: 42, network: 'mainnet' });
     expect(res).toEqual({ ok: true, value: null });
   });
 
   it('404 is a failure: the backend answers an unlisted cat with 200 and null', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.get).mockRejectedValueOnce(axiosError(404));
-    const res = await fetchCat21AskForCat({ catNumber: 42 });
+    const res = await fetchCat21AskForCat({ catNumber: 42, network: 'mainnet' });
     expect(res.ok).toBe(false);
   });
 
   it('a non-404 server error is a real failure, not a silent "no ask"', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.get).mockRejectedValueOnce(axiosError(500, undefined));
-    const res = await fetchCat21AskForCat({ catNumber: 42 });
+    const res = await fetchCat21AskForCat({ catNumber: 42, network: 'mainnet' });
     // Must NOT collapse to value:null; that would hide an outage as "unlisted".
     expect(res).toEqual({ ok: false, error: { code: 'rejected', detail: 'http-500' } });
   });
@@ -213,7 +211,7 @@ describe('fetchCat21AskForCat', () => {
   it('a network failure (no response) surfaces as network-error, not null', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(false);
     vi.mocked(axios.get).mockRejectedValueOnce(new Error('ECONNREFUSED'));
-    const res = await fetchCat21AskForCat({ catNumber: 42 });
+    const res = await fetchCat21AskForCat({ catNumber: 42, network: 'mainnet' });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.code).toBe('network-error');
   });
@@ -237,11 +235,15 @@ describe('postBidToCat21Orderbook', () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.post).mockResolvedValueOnce({ status: 201 });
 
-    const res = await postBidToCat21Orderbook({ request: BID_REQUEST, headers: HEADERS });
+    const res = await postBidToCat21Orderbook({
+      request: BID_REQUEST,
+      headers: HEADERS,
+      network: 'mainnet',
+    });
 
     expect(res).toEqual({ ok: true });
     expect(axios.post).toHaveBeenCalledWith(
-      `${CAT21_ORDERBOOK_BASE_URL}/api/v1/bids`,
+      `https://backend2.cat21.space/api/v1/bids`,
       BID_REQUEST,
       {
         headers: { 'Content-Type': 'application/json', ...HEADERS },
@@ -252,7 +254,11 @@ describe('postBidToCat21Orderbook', () => {
   it('401 → session-rejected (caller clears the token and retries)', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.post).mockRejectedValueOnce(axiosError(401));
-    const res = await postBidToCat21Orderbook({ request: BID_REQUEST, headers: HEADERS });
+    const res = await postBidToCat21Orderbook({
+      request: BID_REQUEST,
+      headers: HEADERS,
+      network: 'mainnet',
+    });
     expect(res).toEqual({ ok: false, error: { code: 'session-rejected' } });
   });
 
@@ -261,7 +267,11 @@ describe('postBidToCat21Orderbook', () => {
     vi.mocked(axios.post).mockRejectedValueOnce(
       axiosError(403, { code: 'session-address-mismatch' })
     );
-    const res = await postBidToCat21Orderbook({ request: BID_REQUEST, headers: HEADERS });
+    const res = await postBidToCat21Orderbook({
+      request: BID_REQUEST,
+      headers: HEADERS,
+      network: 'mainnet',
+    });
     expect(res).toEqual({
       ok: false,
       error: { code: 'rejected', detail: 'session-address-mismatch' },
@@ -273,35 +283,55 @@ describe('postBidToCat21Orderbook', () => {
     vi.mocked(axios.post).mockRejectedValueOnce(
       axiosError(400, { message: 'psbt-price-mismatch' })
     );
-    const res = await postBidToCat21Orderbook({ request: BID_REQUEST, headers: HEADERS });
+    const res = await postBidToCat21Orderbook({
+      request: BID_REQUEST,
+      headers: HEADERS,
+      network: 'mainnet',
+    });
     expect(res).toEqual({ ok: false, error: { code: 'psbt-price-mismatch' } });
   });
 
   it('400 cats-bundle-drift → mapped verbatim (buyer must re-observe)', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.post).mockRejectedValueOnce(axiosError(400, { code: 'cats-bundle-drift' }));
-    const res = await postBidToCat21Orderbook({ request: BID_REQUEST, headers: HEADERS });
+    const res = await postBidToCat21Orderbook({
+      request: BID_REQUEST,
+      headers: HEADERS,
+      network: 'mainnet',
+    });
     expect(res).toEqual({ ok: false, error: { code: 'cats-bundle-drift' } });
   });
 
   it('400 with an unknown backend code → rejected with the code in detail', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.post).mockRejectedValueOnce(axiosError(400, { message: 'some-new-code' }));
-    const res = await postBidToCat21Orderbook({ request: BID_REQUEST, headers: HEADERS });
+    const res = await postBidToCat21Orderbook({
+      request: BID_REQUEST,
+      headers: HEADERS,
+      network: 'mainnet',
+    });
     expect(res).toEqual({ ok: false, error: { code: 'rejected', detail: 'some-new-code' } });
   });
 
   it('429 → rate-limited', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.post).mockRejectedValueOnce(axiosError(429));
-    const res = await postBidToCat21Orderbook({ request: BID_REQUEST, headers: HEADERS });
+    const res = await postBidToCat21Orderbook({
+      request: BID_REQUEST,
+      headers: HEADERS,
+      network: 'mainnet',
+    });
     expect(res).toEqual({ ok: false, error: { code: 'rate-limited' } });
   });
 
   it('no response (network failure) → network-error', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(false);
     vi.mocked(axios.post).mockRejectedValueOnce(new Error('ECONNREFUSED'));
-    const res = await postBidToCat21Orderbook({ request: BID_REQUEST, headers: HEADERS });
+    const res = await postBidToCat21Orderbook({
+      request: BID_REQUEST,
+      headers: HEADERS,
+      network: 'mainnet',
+    });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.code).toBe('network-error');
   });
@@ -317,7 +347,11 @@ describe('postBidToCat21Orderbook', () => {
         statusCode: 400,
       })
     );
-    const res = await postBidToCat21Orderbook({ request: BID_REQUEST, headers: HEADERS });
+    const res = await postBidToCat21Orderbook({
+      request: BID_REQUEST,
+      headers: HEADERS,
+      network: 'mainnet',
+    });
     expect(res).toEqual({
       ok: false,
       error: { code: 'rejected', detail: 'catTxid must be 64-char lowercase hex' },
@@ -341,14 +375,64 @@ describe('postBidToCat21Orderbook', () => {
   ] as const)('passes through the bid rejection code %s verbatim', async code => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.post).mockRejectedValueOnce(axiosError(400, { code }));
-    const res = await postBidToCat21Orderbook({ request: BID_REQUEST, headers: HEADERS });
+    const res = await postBidToCat21Orderbook({
+      request: BID_REQUEST,
+      headers: HEADERS,
+      network: 'mainnet',
+    });
     expect(res).toEqual({ ok: false, error: { code } });
   });
 
   it('falls back to http-<status> when the bid error body is empty', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.post).mockRejectedValueOnce(axiosError(400, undefined));
-    const res = await postBidToCat21Orderbook({ request: BID_REQUEST, headers: HEADERS });
+    const res = await postBidToCat21Orderbook({
+      request: BID_REQUEST,
+      headers: HEADERS,
+      network: 'mainnet',
+    });
     expect(res).toEqual({ ok: false, error: { code: 'rejected', detail: 'http-400' } });
   });
+});
+
+describe('the orderbook of the network the wallet is on', () => {
+  function everyCall(network: BitcoinNetwork) {
+    return Promise.all([
+      publishCat21Ask({ request: REQUEST, headers: HEADERS, network }),
+      unlistCat21({ catNumber: 42, headers: HEADERS, network }),
+      fetchCat21AskForCat({ catNumber: 42, network }),
+      postBidToCat21Orderbook({ request: BID_REQUEST, headers: HEADERS, network }),
+    ]);
+  }
+
+  it('regtest asks the orderbook on this computer', async () => {
+    vi.mocked(axios.post).mockResolvedValue({ status: 201 });
+    vi.mocked(axios.delete).mockResolvedValue({ status: 200 });
+    vi.mocked(axios.get).mockResolvedValue({ data: null });
+    await everyCall('regtest');
+    const asked = [axios.post, axios.delete, axios.get].flatMap(send =>
+      vi.mocked(send).mock.calls.map(([url]) => url)
+    );
+    expect(asked.sort()).toEqual([
+      'http://localhost:3333/api/v1/asks',
+      'http://localhost:3333/api/v1/asks/cat/42',
+      'http://localhost:3333/api/v1/asks/cat/42',
+      'http://localhost:3333/api/v1/bids',
+    ]);
+  });
+
+  it.each(['testnet3', 'testnet4', 'signet'] as const)(
+    '%s has no orderbook: nothing is asked and every call fails',
+    async network => {
+      vi.mocked(axios.isAxiosError).mockReturnValue(false);
+      const failure = {
+        ok: false,
+        error: { code: 'network-error', detail: `no orderbook server for ${network}` },
+      };
+      expect(await everyCall(network)).toEqual([failure, failure, failure, failure]);
+      expect(axios.post).not.toHaveBeenCalled();
+      expect(axios.delete).not.toHaveBeenCalled();
+      expect(axios.get).not.toHaveBeenCalled();
+    }
+  );
 });

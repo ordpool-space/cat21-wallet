@@ -145,8 +145,6 @@ vi.mock('@leather.io/features', () => ({ getBitcoinExplorerLink: () => null }));
 vi.mock('@leather.io/services', async importOriginal => ({
   ...(await importOriginal<object>()),
   getCat21OrdApiClient: () => ({ fetchCat21: (key: string) => mocks.fetchCat21(key) }),
-  getOrdpoolOrdBasePath: () => 'https://ord.ordpool.space',
-  getCat21OrdBasePath: () => 'https://ord.cat21.space',
 }));
 // The signing libraries do not load in jsdom; no case signs.
 vi.mock('@leather.io/bitcoin', () => ({}));

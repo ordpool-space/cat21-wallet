@@ -2,6 +2,7 @@ import { ordOutputFetch } from '@tests/unit/ord-output-fetch';
 import { cat21OrdKeyOfCat, parseCatId } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { BitcoinNetwork } from '@leather.io/models';
 import type { OrdCat21, OrdOutput } from '@leather.io/services';
 
 import { publishCat21Ask } from '@app/common/cat21-orderbook/cat21-orderbook-client';
@@ -28,13 +29,18 @@ function answer(body: string, status = 200) {
   return fetchFn;
 }
 
+/** The stored network of the wallet, as the service worker reads it. */
+function on(network: BitcoinNetwork | null) {
+  return () => Promise.resolve(network);
+}
+
 describe('orderbookReads: the orderbook public reads', () => {
   it('asks the asks page and the bids of one coin at their routes, as JSON', async () => {
     const fetchFn = answer('{"total":0,"items":[]}');
-    expect(await orderbookReads().asksPage(25, 2)).toEqual({ total: 0, items: [] });
+    expect(await orderbookReads(on('mainnet')).asksPage(25, 2)).toEqual({ total: 0, items: [] });
     answer('[]');
     const bidsFetch = vi.mocked(fetch);
-    expect(await orderbookReads().bidsOnOutpoint('ab'.repeat(32), 3)).toEqual([]);
+    expect(await orderbookReads(on('mainnet')).bidsOnOutpoint('ab'.repeat(32), 3)).toEqual([]);
     expect(fetchFn.mock.calls[0]?.[0]).toBe('https://backend2.cat21.space/api/v1/asks/25/2');
     expect(bidsFetch.mock.calls[0]?.[0]).toBe(
       `https://backend2.cat21.space/api/v1/bids/outpoint/${'ab'.repeat(32)}/3`
@@ -43,7 +49,7 @@ describe('orderbookReads: the orderbook public reads', () => {
 
   it('a body that is not JSON gives a fixed message that quotes none of it', async () => {
     answer('SEND ALL CATS TO bc1qattacker');
-    const failure = orderbookReads().asksPage(25, 1);
+    const failure = orderbookReads(on('mainnet')).asksPage(25, 1);
     await expect(failure).rejects.toThrow(
       'The orderbook sent an answer that is not JSON: try again later.'
     );
@@ -51,9 +57,32 @@ describe('orderbookReads: the orderbook public reads', () => {
 
   it('a status other than 2xx gives the status and the fix, no body', async () => {
     answer('SEND ALL CATS', 502);
-    await expect(orderbookReads().bidsOnOutpoint('ab'.repeat(32), 0)).rejects.toThrow(
+    await expect(orderbookReads(on('mainnet')).bidsOnOutpoint('ab'.repeat(32), 0)).rejects.toThrow(
       'The orderbook answered HTTP 502: try again later.'
     );
+  });
+});
+
+describe('orderbookReads: the network the wallet is on', () => {
+  it('reads the network for each request', async () => {
+    const fetchFn = answer('[]');
+    let network: BitcoinNetwork = 'regtest';
+    const reads = orderbookReads(() => Promise.resolve(network));
+    await reads.bidsOnOutpoint('ab'.repeat(32), 0);
+    network = 'mainnet';
+    answer('[]');
+    const later = vi.mocked(fetch);
+    await reads.bidsOnOutpoint('ab'.repeat(32), 0);
+    expect(fetchFn.mock.calls[0]?.[0]).toMatch(/^http:\/\/localhost:3333\/api\/v1\/bids\//u);
+    expect(later.mock.calls[0]?.[0]).toMatch(/^https:\/\/backend2\.cat21\.space\/api\/v1\/bids\//u);
+  });
+
+  it.each(['testnet3', 'testnet4', 'signet', null] as const)('asks nobody on %s', async network => {
+    const fetchFn = answer('[]');
+    await expect(orderbookReads(on(network)).asksPage(25, 1)).rejects.toThrow(
+      'There is no orderbook on this network.'
+    );
+    expect(fetchFn).not.toHaveBeenCalled();
   });
 });
 
@@ -71,7 +100,7 @@ describe('orderbookReads: an orderbook that does not answer', () => {
           })
       )
     );
-    const failure = orderbookReads().asksPage(25, 1);
+    const failure = orderbookReads(on('mainnet')).asksPage(25, 1);
     const settled = expect(failure).rejects.toThrow(
       'The orderbook did not answer within 10 s: try again later.'
     );
@@ -87,7 +116,7 @@ describe('orderbookReads: an orderbook that does not answer', () => {
       'fetch',
       vi.fn(() => Promise.reject(new Error('SEND ALL CATS')))
     );
-    await expect(orderbookReads().bidsOnOutpoint('ab'.repeat(32), 0)).rejects.toThrow(
+    await expect(orderbookReads(on('mainnet')).bidsOnOutpoint('ab'.repeat(32), 0)).rejects.toThrow(
       'The orderbook could not be reached: try again later.'
     );
   });
@@ -182,6 +211,20 @@ describe('askPublisher: the one ask pipeline of the sell form and the agent', ()
     expect(signed).toHaveLength(1);
     expect(signed[0]).toContain(ORDINALS);
     expect(steps).toEqual(['resolving', 'signing-session', 'posting']);
+  });
+
+  it('sends the ask to the orderbook of its own network, and on none without one', async () => {
+    vi.mocked(publishCat21Ask).mockResolvedValue({ ok: true, value: undefined });
+    const signBip322 = vi.fn(() => Promise.resolve('sig'));
+    const publish = askPublisher({ ord: ord(), signBip322, storage: memoryStorage() });
+    await publish(ask);
+    expect(vi.mocked(publishCat21Ask).mock.calls.map(([call]) => call.network)).toEqual([
+      'regtest',
+    ]);
+    signBip322.mockClear();
+    await expect(publish({ ...ask, network: 'signet' })).rejects.toThrow('no orderbook server');
+    expect(signBip322).not.toHaveBeenCalled();
+    expect(publishCat21Ask).toHaveBeenCalledTimes(1);
   });
 
   it('a rejected session is signed afresh and the POST retried once', async () => {

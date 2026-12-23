@@ -2,9 +2,13 @@ import axios from 'axios';
 import { inject, injectable } from 'inversify';
 import { z } from 'zod';
 
+import { requireServerFor } from '@leather.io/models';
+
 import { Types } from '../../../inversify.types';
 import type { HttpCacheService } from '../../cache/http-cache.service';
 import { RateLimiterService, RateLimiterType } from '../../rate-limiter/rate-limiter.service';
+import { selectBitcoinNetwork } from '../../settings/settings.selectors';
+import type { SettingsService } from '../../settings/settings.service';
 import { ApiRequestOptions } from '../types';
 import {
   OrdAddressCat21s,
@@ -16,7 +20,6 @@ import {
   ordOutputSchema,
   ordStatusSchema,
 } from './cat21-ord-api.schema';
-import { getCat21OrdBasePath } from './cat21-ord-api.utils';
 
 /**
  * cat21-ord is the sole authority on cat data (ADR-9). Endpoints follow ord's
@@ -28,6 +31,10 @@ import { getCat21OrdBasePath } from './cat21-ord-api.utils';
  * to HTML rendering even on the /inscription/<id> endpoint (which is ord's
  * canonical URL path for what we model as a cat).
  *
+ * Every request goes to the cat21-ord of the network the wallet is on, and each
+ * answer is cached under that server. A network without one rejects
+ * (`NoServerError`): its cats are unknown, never none.
+ *
  * All requests share the Cat21Ord rate-limiter queue and the http-cache.
  * Per ADR-11, axios is the HTTP client — the same library Leather uses, kept
  * uniform across the codebase.
@@ -36,8 +43,14 @@ import { getCat21OrdBasePath } from './cat21-ord-api.utils';
 export class Cat21OrdApiClient {
   constructor(
     @inject(Types.CacheService) private readonly cache: HttpCacheService,
-    private readonly limiter: RateLimiterService
+    private readonly limiter: RateLimiterService,
+    @inject(Types.SettingsService) private readonly settingsService: SettingsService
   ) {}
+
+  /** The cat21-ord of the network the wallet is on now. */
+  private server(): string {
+    return requireServerFor('cat21-ord', selectBitcoinNetwork(this.settingsService.getSettings()));
+  }
 
   /**
    * `GET /address/<address>` — list of cat IDs at a bitcoin address.
@@ -47,7 +60,8 @@ export class Cat21OrdApiClient {
     address: string,
     { signal, skipCache }: ApiRequestOptions = {}
   ): Promise<OrdAddressCat21s> {
-    const url = `${getCat21OrdBasePath()}/address/${encodeURIComponent(address)}`;
+    const server = this.server();
+    const url = `${server}/address/${encodeURIComponent(address)}`;
 
     const fetchFn = async () => {
       const res = await this.limiter.add(
@@ -64,7 +78,7 @@ export class Cat21OrdApiClient {
 
     return skipCache
       ? fetchFn()
-      : this.cache.fetchWithCache(['cat21-ord-address-cat21s', address], fetchFn);
+      : this.cache.fetchWithCache(['cat21-ord-address-cat21s', server, address], fetchFn);
   }
 
   /**
@@ -77,7 +91,8 @@ export class Cat21OrdApiClient {
     id: string,
     { signal, skipCache }: ApiRequestOptions = {}
   ): Promise<OrdCat21> {
-    const url = `${getCat21OrdBasePath()}/cat/${encodeURIComponent(id)}`;
+    const server = this.server();
+    const url = `${server}/cat/${encodeURIComponent(id)}`;
 
     const fetchFn = async () => {
       const res = await this.limiter.add(
@@ -92,7 +107,9 @@ export class Cat21OrdApiClient {
       return ordCat21Schema.parse(res.data);
     };
 
-    return skipCache ? fetchFn() : this.cache.fetchWithCache(['cat21-ord-cat21', id], fetchFn);
+    return skipCache
+      ? fetchFn()
+      : this.cache.fetchWithCache(['cat21-ord-cat21', server, id], fetchFn);
   }
 
   /**
@@ -105,7 +122,8 @@ export class Cat21OrdApiClient {
     outpoint: string,
     { signal, skipCache }: ApiRequestOptions = {}
   ): Promise<OrdOutput> {
-    const url = `${getCat21OrdBasePath()}/output/${encodeURIComponent(outpoint)}`;
+    const server = this.server();
+    const url = `${server}/output/${encodeURIComponent(outpoint)}`;
 
     const fetchFn = async () => {
       const res = await this.limiter.add(
@@ -122,7 +140,7 @@ export class Cat21OrdApiClient {
 
     return skipCache
       ? fetchFn()
-      : this.cache.fetchWithCache(['cat21-ord-output', outpoint], fetchFn);
+      : this.cache.fetchWithCache(['cat21-ord-output', server, outpoint], fetchFn);
   }
 
   /**
@@ -134,7 +152,8 @@ export class Cat21OrdApiClient {
    * "cat21-ord unreachable" mode.
    */
   public async fetchStatus({ signal, skipCache }: ApiRequestOptions = {}): Promise<OrdStatus> {
-    const url = `${getCat21OrdBasePath()}/status`;
+    const server = this.server();
+    const url = `${server}/status`;
 
     const fetchFn = async () => {
       const res = await this.limiter.add(
@@ -149,7 +168,7 @@ export class Cat21OrdApiClient {
       return ordStatusSchema.parse(res.data);
     };
 
-    return skipCache ? fetchFn() : this.cache.fetchWithCache(['cat21-ord-status'], fetchFn);
+    return skipCache ? fetchFn() : this.cache.fetchWithCache(['cat21-ord-status', server], fetchFn);
   }
 }
 

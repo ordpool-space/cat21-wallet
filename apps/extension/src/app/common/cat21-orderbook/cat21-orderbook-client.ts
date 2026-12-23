@@ -14,8 +14,9 @@
  */
 import axios, { isAxiosError } from 'axios';
 
+import { type BitcoinNetwork, requireServerFor } from '@leather.io/models';
+
 import {
-  CAT21_ORDERBOOK_BASE_URL,
   Cat21OrderbookBidError,
   Cat21OrderbookBidErrorCode,
   Cat21OrderbookCreateAskRequest,
@@ -125,10 +126,11 @@ function mapBidHttpError(err: unknown): Cat21OrderbookBidError {
 export async function postBidToCat21Orderbook(args: {
   request: Cat21OrderbookCreateBidRequest;
   headers: Cat21SessionHeaders;
-  baseUrl?: string;
+  /** The network whose orderbook is asked; one without an orderbook asks nobody. */
+  network: BitcoinNetwork;
 }): Promise<{ ok: true } | { ok: false; error: Cat21OrderbookBidError }> {
-  const baseUrl = args.baseUrl ?? CAT21_ORDERBOOK_BASE_URL;
   try {
+    const baseUrl = requireServerFor('orderbook', args.network);
     await axios.post(`${baseUrl}/api/v1/bids`, args.request, {
       headers: { 'Content-Type': 'application/json', ...args.headers },
     });
@@ -146,10 +148,11 @@ export async function postBidToCat21Orderbook(args: {
 export async function publishCat21Ask(args: {
   request: Cat21OrderbookCreateAskRequest;
   headers: Cat21SessionHeaders;
-  baseUrl?: string;
+  /** The network whose orderbook is asked; one without an orderbook asks nobody. */
+  network: BitcoinNetwork;
 }): Promise<Cat21OrderbookResult<void>> {
-  const baseUrl = args.baseUrl ?? CAT21_ORDERBOOK_BASE_URL;
   try {
+    const baseUrl = requireServerFor('orderbook', args.network);
     await axios.post(`${baseUrl}/api/v1/asks`, args.request, {
       headers: { 'Content-Type': 'application/json', ...args.headers },
     });
@@ -167,10 +170,11 @@ export async function publishCat21Ask(args: {
 export async function unlistCat21(args: {
   catNumber: number;
   headers: Cat21SessionHeaders;
-  baseUrl?: string;
+  /** The network whose orderbook is asked; one without an orderbook asks nobody. */
+  network: BitcoinNetwork;
 }): Promise<Cat21OrderbookResult<void>> {
-  const baseUrl = args.baseUrl ?? CAT21_ORDERBOOK_BASE_URL;
   try {
+    const baseUrl = requireServerFor('orderbook', args.network);
     await axios.delete(`${baseUrl}/api/v1/asks/cat/${args.catNumber}`, {
       headers: { ...args.headers },
     });
@@ -188,10 +192,11 @@ export async function unlistCat21(args: {
  */
 export async function fetchCat21AskForCat(args: {
   catNumber: number;
-  baseUrl?: string;
+  /** The network whose orderbook is asked; one without an orderbook asks nobody. */
+  network: BitcoinNetwork;
 }): Promise<Cat21OrderbookResult<{ askSats: number; payTo: string } | null>> {
-  const baseUrl = args.baseUrl ?? CAT21_ORDERBOOK_BASE_URL;
   try {
+    const baseUrl = requireServerFor('orderbook', args.network);
     const res = await axios.get<{ askSats: number; payTo: string } | null>(
       `${baseUrl}/api/v1/asks/cat/${args.catNumber}`
     );

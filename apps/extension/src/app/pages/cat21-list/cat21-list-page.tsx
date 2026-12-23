@@ -15,6 +15,7 @@ import { truncateMiddle } from '@app/features/cat21-confirmation/cat21-funding-n
 import { useCurrentAccountId } from '@app/store/accounts/account';
 import { useNativeSegwitAccountIndexAddressIndexZero } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
 import { useCurrentAccountTaprootPayer } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
+import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 
 import { catCardHeading, mergeAccountCats } from './cat21-list-cats';
 
@@ -35,6 +36,7 @@ import { catCardHeading, mergeAccountCats } from './cat21-list-cats';
 export function Cat21ListPage() {
   const navigate = useNavigate();
   const currentAccount = useCurrentAccountId();
+  const network = useCurrentNetwork().chain.bitcoin.bitcoinNetwork;
   const paymentAddress = useNativeSegwitAccountIndexAddressIndexZero(currentAccount);
   // The ordinals (Taproot) address, where the wallet receives cats and the
   // only address transfer and ask spend a cat from.
@@ -44,7 +46,7 @@ export function Cat21ListPage() {
   // Both addresses of the account: a cat can sit at either.
   const [ordinalsQuery, paymentQuery] = useQueries({
     queries: [ordinalsAddress, paymentAddress].map(address => ({
-      queryKey: ['cat21-ord-address-cat21s', address],
+      queryKey: ['cat21-ord-address-cat21s', network, address],
       queryFn: () => {
         if (address == null) throw new Error('address not yet derived');
         return fetchCatIdsAtAddress(getCat21OrdApiClient(), address);
@@ -67,7 +69,7 @@ export function Cat21ListPage() {
   // confirm dialog, so opening a cat's action reuses what the list loaded.
   const catQueries = useQueries({
     queries: cats.map(({ catId }) => ({
-      queryKey: ['cat21-ord-cat', catId],
+      queryKey: ['cat21-ord-cat', network, catId],
       queryFn: () => fetchCatById(getCat21OrdApiClient(), catId),
       staleTime: 30_000,
     })),

@@ -1,8 +1,10 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+
+import { walletServers } from '@leather.io/models';
 
 const EXTENSION = path.resolve(__dirname, '../..');
 const REPO = path.resolve(EXTENSION, '../..');
@@ -40,35 +42,6 @@ function check(dir: string, hostsFile: string) {
       line.replace(/^ {2}NOT ALLOWED /u, '')
     ),
   };
-}
-
-/**
- * The values of every line `export const <name> = '<value>'` in the packages' and the extension's
- * non-spec sources. A spec's string literal never counts as a definition.
- */
-function definitionsOf(name: string): string[] {
-  const pattern = new RegExp(`^export const ${name} = '([^']*)'`, 'gmu');
-  const files = [
-    ...sourceFiles(path.join(REPO, 'packages')),
-    ...sourceFiles(path.join(REPO, 'apps/extension/src'), true),
-  ];
-  return files.flatMap(file =>
-    Array.from(readFileSync(file, 'utf8').matchAll(pattern), match => match[1])
-  );
-}
-
-/**
- * Every non-spec `.ts` file under a `src/` directory (or under `dir` itself when `inSrc`), never
- * descending into `node_modules` or `dist`.
- */
-function sourceFiles(dir: string, inSrc = false): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
-    if (entry.name === 'node_modules' || entry.name === 'dist') return [];
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) return sourceFiles(full, inSrc || entry.name === 'src');
-    const isSource = entry.name.endsWith('.ts') && !entry.name.endsWith('.spec.ts');
-    return inSrc && isSource ? [full] : [];
-  });
 }
 
 /** The listed hosts and, per host, the comment lines above it. */
@@ -116,7 +89,7 @@ describe('the net-log gate of the e2e lanes', () => {
     expect(check(dirWithForeignLog(), hostsFile)).toEqual({ status: 0, notAllowed: [] });
   });
 
-  it('every listed host carries a comment that names why and its caller (file:line)', () => {
+  it('every listed host carries a comment that names why and its row in the table of servers (file:line)', () => {
     const entries = hostsWithComments();
     expect(entries.map(entry => entry.host)).toEqual([
       'api.ordpool.space',
@@ -125,16 +98,16 @@ describe('the net-log gate of the e2e lanes', () => {
       'ord.ordpool.space',
     ]);
     for (const { host, comment } of entries) {
-      // "# <why>: <CONSTANT>, <file>:<line>."
-      const named = /: ([A-Z][A-Z0-9_]+), ([\w./-]+\.ts):(\d+)\./u.exec(comment);
+      // "# <why>: walletServers, <file>:<line>."
+      const named = /: walletServers, (packages\/models\/[\w./-]+\.ts):(\d+)\./u.exec(comment);
       expect(named, host).not.toBeNull();
       if (!named) continue;
-      const [, constant, file, lineNumber] = named;
-      // The caller uses the constant on that very line ...
+      const [, file, lineNumber] = named;
+      // The row on that very line is a server the wallet asks at this host.
       const line = readFileSync(path.join(REPO, file), 'utf8').split('\n')[Number(lineNumber) - 1];
-      expect(line, `${host}: ${file}:${lineNumber}`).toContain(constant);
-      // ... and the constant is that host's base URL.
-      expect(definitionsOf(constant), host).toEqual([`https://${host}`]);
+      const url = /\burl: '([^']+)'/u.exec(line)?.[1] ?? '';
+      expect(walletServers.map(server => server.url)).toContain(url);
+      expect(new URL(url).host, `${file}:${lineNumber}`).toBe(host);
     }
   });
 

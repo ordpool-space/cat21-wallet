@@ -5,7 +5,7 @@
  */
 import { type CatUtxoContentPort, inspectCatUtxoViaOrd, parseCatId } from 'ordpool-sdk/core';
 
-import type { BitcoinNetworkModes } from '@leather.io/models';
+import { type BitcoinNetwork, type BitcoinNetworkModes, serverFor } from '@leather.io/models';
 
 import { buildCreateAskRequest } from '@app/common/cat21-orderbook/build-create-ask-request';
 import {
@@ -13,7 +13,6 @@ import {
   publishCat21Ask,
 } from '@app/common/cat21-orderbook/cat21-orderbook-client';
 import {
-  CAT21_ORDERBOOK_BASE_URL,
   Cat21AskPublishError,
   type Cat21OrderbookPublishState,
 } from '@app/common/cat21-orderbook/cat21-orderbook.types';
@@ -83,7 +82,7 @@ type SessionStorage = Parameters<typeof clearCat21Session>[1];
  * service's try/catch maps it to a typed 'broadcast-failed' denial.
  *
  * `signBip322` signs the session message with the ordinals key; `storage`
- * caches the token per address (the popup's localStorage, or the service
+ * caches the token per orderbook and address (the popup's localStorage, or the service
  * worker's memory).
  */
 export function postBidWithSession(session: {
@@ -103,18 +102,19 @@ export function postBidWithSession(session: {
       sellerPaymentAddress: postArgs.sellerPaymentAddress,
       psbtBase64: postArgs.psbtBase64,
     };
-    const address = postArgs.buyerOrdinalsAddress;
+    const { network } = request;
+    const owner = { address: postArgs.buyerOrdinalsAddress, network };
     function signBip322(message: string) {
       return session.signBip322(message);
     }
-    let headers = await getOrCreateCat21Session({ address, signBip322, storage: session.storage });
-    let result = await postBidToCat21Orderbook({ request, headers });
+    let headers = await getOrCreateCat21Session({ ...owner, signBip322, storage: session.storage });
+    let result = await postBidToCat21Orderbook({ request, headers, network });
     // A cached token the backend rejects (expired, rotated): clear it, sign
     // a fresh one once, retry. Same recovery the ask flow uses.
     if (!result.ok && result.error.code === 'session-rejected') {
-      clearCat21Session(address, session.storage);
-      headers = await getOrCreateCat21Session({ address, signBip322, storage: session.storage });
-      result = await postBidToCat21Orderbook({ request, headers });
+      clearCat21Session(owner, session.storage);
+      headers = await getOrCreateCat21Session({ ...owner, signBip322, storage: session.storage });
+      result = await postBidToCat21Orderbook({ request, headers, network });
     }
     if (!result.ok) {
       throw new Error(
@@ -156,7 +156,7 @@ interface AskToPublish {
  *   1. `resolving`: the headline cat number and the live bundle on the
  *      seller's coin from cat21-ord (`resolveAskBundle`).
  *   2. `signing-session`: a session token for the ordinals address, signed
- *      with BIP-322 over the wallet's own fixed message (cached per address).
+ *      with BIP-322 over the wallet's own fixed message (cached per orderbook and address).
  *   3. `posting`: the POST; a session the orderbook rejects is cleared, signed
  *      afresh and the POST retried once.
  *
@@ -192,17 +192,18 @@ export function askPublisher(session: {
       catVout: ask.sellerUtxo.vout,
       network: ask.network,
     });
-    const address = request.ordinalsAddress;
+    const { network } = ask;
+    const owner = { address: request.ordinalsAddress, network };
     step('signing-session');
-    let headers = await getOrCreateCat21Session({ address, signBip322, storage: session.storage });
+    let headers = await getOrCreateCat21Session({ ...owner, signBip322, storage: session.storage });
     step('posting');
-    let result = await publishCat21Ask({ request, headers });
+    let result = await publishCat21Ask({ request, headers, network });
     if (!result.ok && result.error.code === 'session-rejected') {
-      clearCat21Session(address, session.storage);
+      clearCat21Session(owner, session.storage);
       step('signing-session');
-      headers = await getOrCreateCat21Session({ address, signBip322, storage: session.storage });
+      headers = await getOrCreateCat21Session({ ...owner, signBip322, storage: session.storage });
       step('posting');
-      result = await publishCat21Ask({ request, headers });
+      result = await publishCat21Ask({ request, headers, network });
     }
     if (!result.ok) {
       throw new Cat21AskPublishError(result.error);
@@ -230,17 +231,21 @@ export function publishAskWithSession(session: {
  * The orderbook's public reads the agent's `orderbook_asks` and `orderbook_bids`
  * tools need, as raw JSON for `make-read-only-probe-wires.ts` to validate
  * (it keeps structured, checked fields only, never free text). A non-2xx
- * answer rejects with its status.
+ * answer rejects with its status. `readNetwork` names the network the wallet is
+ * on, read for each request; a network without an orderbook asks nobody.
  */
-export function orderbookReads() {
+export function orderbookReads(readNetwork: () => Promise<BitcoinNetwork | null>) {
   async function getJson(path: string): Promise<unknown> {
+    const network = await readNetwork();
+    const orderbook = network === null ? null : serverFor('orderbook', network);
+    if (orderbook === null) throw new Error('There is no orderbook on this network.');
     // An orderbook that never answers would hold slots of the read tools' shared
     // request gate and stall the cat21-ord reads waiting behind them.
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), ORDERBOOK_READ_TIMEOUT_MS);
     let response: Response;
     try {
-      response = await fetch(`${CAT21_ORDERBOOK_BASE_URL}${path}`, {
+      response = await fetch(`${orderbook}${path}`, {
         headers: { Accept: 'application/json' },
         signal: controller.signal,
       });

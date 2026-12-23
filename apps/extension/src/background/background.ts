@@ -243,6 +243,11 @@ async function readAvailableUtxos(fingerprint: string, descriptor: string) {
   return catFundingCoins(utxos);
 }
 
+// HACK -- Cat21: the network the wallet is on, read from its stored state now.
+async function storedBitcoinNetwork() {
+  return decodeWalletProbeState(await readPersistedRoot()).bitcoinNetwork;
+}
+
 // HACK -- Cat21: a sender in the shape the own-page check reads.
 function isSenderLike(value: unknown): value is { id?: string; url?: string } {
   return typeof value === 'object' && value !== null;
@@ -330,7 +335,7 @@ setTimeout(() => {
       availableUtxos: readAvailableUtxos,
       cat21OrdClient: getCat21OrdApiClient(),
       feeRates: () => getOrdpoolFeeRatesClient().fetchBitcoinFeeRates({ skipCache: true }),
-      orderbook: orderbookReads(),
+      orderbook: orderbookReads(storedBitcoinNetwork),
     }),
     // cat21-result-bus integrity check: accept only messages from one of
     // our own extension pages (isOwnExtensionPageSender: our id and our
@@ -342,7 +347,7 @@ setTimeout(() => {
     resolveAcceptBid: payload =>
       resolveAcceptBid(payload, {
         walletNetwork: async () => {
-          const network = decodeWalletProbeState(await readPersistedRoot()).bitcoinNetwork;
+          const network = await storedBitcoinNetwork();
           if (network === null) throw new Error('The wallet is on no known network.');
           return toBidNetwork(network);
         },
@@ -359,7 +364,8 @@ setTimeout(() => {
             );
           }
         },
-        bidsOnOutpoint: (txid, vout) => orderbookReads().bidsOnOutpoint(txid, vout),
+        bidsOnOutpoint: (txid, vout) =>
+          orderbookReads(storedBitcoinNetwork).bidsOnOutpoint(txid, vout),
       }),
     onHostNotInstalled: () => logger.info('cat21 NMH host not installed — Path 3 disabled'),
   });

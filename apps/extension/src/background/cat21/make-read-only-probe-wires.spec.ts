@@ -188,6 +188,22 @@ describe('wallet_status: what the agent needs before it acts', () => {
     expect(availableUtxos).toHaveBeenCalledWith(FINGERPRINT, 'wpkh(xpub-of-the-account)');
   });
 
+  it.each(['testnet', 'testnet4', 'signet', 'regtest'])(
+    'on %s no coin is checked for a cat, so the spendable sats are unknown',
+    async networkId => {
+      const { probes, availableUtxos } = await wires({
+        root: {
+          ...(await storedRoot({ networkId })),
+          agentPolicy: { policies: { [ACCOUNT_ID]: POLICY }, spentToday: {} },
+        },
+      });
+      const status = await probes.readWalletStatus();
+      expect(status).toMatchObject({ unlocked: true, paymentAddress: 'bc1q-payment' });
+      expect(status.spendableSats).toBeNull();
+      expect(availableUtxos).not.toHaveBeenCalled();
+    }
+  );
+
   it('locked: no keys read, no addresses, and the answer says to unlock', async () => {
     const { probes, readAccount } = await wires({ unlocked: false });
     const status = await probes.readWalletStatus();

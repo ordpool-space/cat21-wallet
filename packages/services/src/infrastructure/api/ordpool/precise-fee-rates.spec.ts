@@ -33,21 +33,23 @@ describe('preciseFeesUrl', () => {
     expect(preciseFeesUrl(bitcoinNetwork, bitcoinUrl)).toBe(url);
   });
 
-  it('asks ordpool for mainnet rates whatever bitcoin API the network names', () => {
-    expect(preciseFeesUrl('mainnet', 'https://example.com/api')).toBe(MAINNET_URL);
-  });
+  it.each(['mainnet', 'testnet3', 'testnet4', 'signet', 'regtest'] as const)(
+    'offers no rate on %s for a bitcoin API the wallet does not ask',
+    network => {
+      expect(() => preciseFeesUrl(network, 'https://example.com/api')).toThrow(
+        `no bitcoin-api server for ${network}`
+      );
+    }
+  );
 
-  it('asks mempool.space’s public test API whatever bitcoin API a test network names', () => {
-    expect(preciseFeesUrl('testnet3', 'https://example.com/api')).toBe(
-      'https://mempool.space/testnet/api/v1/fees/precise'
-    );
-    expect(preciseFeesUrl('testnet4', 'https://example.com/api')).toBe(
-      'https://mempool.space/testnet4/api/v1/fees/precise'
-    );
-    expect(preciseFeesUrl('signet', 'https://example.com/api')).toBe(
-      'https://mempool.space/signet/api/v1/fees/precise'
-    );
-  });
+  it.each(['mainnet', 'testnet3', 'testnet4', 'signet'] as const)(
+    'asks the bitcoin API on this computer that the person entered for %s',
+    network => {
+      expect(preciseFeesUrl(network, 'http://127.0.0.1:8999/api/')).toBe(
+        'http://127.0.0.1:8999/api/v1/fees/precise'
+      );
+    }
+  );
 
   it('asks a regtest network’s own bitcoin API, the only one that knows its mempool', () => {
     expect(preciseFeesUrl('regtest', 'http://localhost:3010/api/proxy')).toBe(

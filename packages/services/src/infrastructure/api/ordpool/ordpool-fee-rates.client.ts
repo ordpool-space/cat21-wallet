@@ -8,10 +8,8 @@ import { ApiRequestOptions } from '../types';
 import { type PreciseFeeRates, fetchPreciseFeeRates, preciseFeesUrl } from './precise-fee-rates';
 
 /**
- * The bitcoin fee rates the wallet offers: the precise rates of ordpool's API
- * on mainnet, of mempool.space's public test APIs on testnet3, testnet4 and
- * signet, and of the network's own bitcoin API on regtest
- * (`precise-fee-rates.ts`). One cached answer per URL serves 60 s
+ * The bitcoin fee rates the wallet offers: the precise rates of the network's
+ * bitcoin API (`precise-fee-rates.ts`). One cached answer per URL serves 60 s
  * (`httpCacheConfig['bitcoin-api-fee-rates']`).
  */
 @injectable()

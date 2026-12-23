@@ -3,7 +3,7 @@
  * network's own Bitcoin API (the network configuration's `bitcoinUrl`), one
  * socket per batch of addresses the backend tracks on one connection.
  */
-import { isListedServer } from '@leather.io/models';
+import { isListedServer, requireServerFor } from '@leather.io/models';
 
 /**
  * Addresses one `track-addresses` subscription may name on ordpool's backend,
@@ -14,15 +14,15 @@ import { isListedServer } from '@leather.io/models';
  */
 export const MAX_TRACKED_ADDRESSES_PER_SOCKET = 100;
 
-/** The host whose subscription limit is known: ordpool's own API. */
-const ORDPOOL_API_HOST = 'api.ordpool.space';
+/** The socket whose subscription limit is known: ordpool's own API. */
+const ordpoolSocket = requireServerFor('transaction-socket', 'mainnet');
 
 /**
  * Addresses one socket at `url` tracks: the known limit on ordpool's backend,
  * one elsewhere, where the limit is unknown (the backend's code default is one).
  */
 function addressesPerSocket(url: string): number {
-  return new URL(url).hostname === ORDPOOL_API_HOST ? MAX_TRACKED_ADDRESSES_PER_SOCKET : 1;
+  return url === ordpoolSocket ? MAX_TRACKED_ADDRESSES_PER_SOCKET : 1;
 }
 
 /**

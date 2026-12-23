@@ -6,7 +6,8 @@ import { Flex, styled } from 'leather-styles/jsx';
 import { type AssetConsent, NBSP, consentGiven, formatSatAmount } from 'ordpool-sdk/core';
 
 import { getBitcoinExplorerLink } from '@leather.io/features';
-import { getCat21OrdApiClient, getOrdpoolOrdBasePath } from '@leather.io/services';
+import { serverFor } from '@leather.io/models';
+import { getCat21OrdApiClient } from '@leather.io/services';
 import { Button } from '@leather.io/ui';
 
 import { catThumbnailSrc, fetchCatById } from '@shared/cat21/cat21-ord-cats';
@@ -246,6 +247,8 @@ function Cat21ConfirmRoute() {
     declared.kind !== 'create_ask' &&
     declared.kind !== 'accept_bid';
 
+  const { chain } = useCurrentNetworkState();
+
   // Path-3 cat-resolution gate. transfer / acceptBid resolve a cat UTXO
   // synchronously in the deps' `resolveCatUtxo`, backed by the cached
   // `/cat/<id>` fetch keyed on `catIdHint`. On a cold NMH boot that fetch may
@@ -255,7 +258,7 @@ function Cat21ConfirmRoute() {
   // fetch). Intents with no cat (mint) pass `catIdHint === undefined`, are not
   // enabled, and skip the gate.
   const catQuery = useQuery({
-    queryKey: ['cat21-ord-cat', catIdHint],
+    queryKey: ['cat21-ord-cat', chain.bitcoin.bitcoinNetwork, catIdHint],
     queryFn: () =>
       catIdHint
         ? fetchCatById(getCat21OrdApiClient(), catIdHint)
@@ -264,7 +267,6 @@ function Cat21ConfirmRoute() {
   });
   const catQueryLoading = catQuery.isLoading;
 
-  const { chain } = useCurrentNetworkState();
   // Gate on fundingQueryLoading: a preview over the still-loading empty utxo set
   // caches a wrong `insufficient` for a funded wallet. Gate on catQueryLoading:
   // transfer and buy resolve their cat inside the preview.
@@ -355,7 +357,7 @@ function Cat21ConfirmRoute() {
   // Rune etching links for the coin cards, resolved for every rune on a listed coin.
   const pickerRuneTxids = useRuneEtchingTxids(
     fundingPickerRuneNames(fundingState),
-    getOrdpoolOrdBasePath()
+    serverFor('ord', chain.bitcoin.bitcoinNetwork)
   );
   // A card's "Check again" scans the coins once more. The preview is reset, not
   // only refetched, so the dialog shows "Checking…" and holds Approve until the

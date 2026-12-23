@@ -32,12 +32,14 @@ interface Cat21FundingNoticeProps {
  */
 export function useRuneEtchingTxids(
   runeNames: readonly string[],
-  ordBaseUrl: string
+  /** The full ord of the network; without one no rune is looked up. */
+  ordBaseUrl: string | null
 ): Record<string, string> {
   const query = useQuery({
     queryKey: ['cat21-rune-etchings', ordBaseUrl, [...runeNames].sort()],
-    enabled: runeNames.length > 0,
+    enabled: runeNames.length > 0 && ordBaseUrl !== null,
     queryFn: async (): Promise<Record<string, string>> => {
+      if (ordBaseUrl === null) return {};
       const entries = await Promise.all(
         runeNames.map(async name => {
           const txid = await resolveRuneEtchingTxid(name, { ordBaseUrl });

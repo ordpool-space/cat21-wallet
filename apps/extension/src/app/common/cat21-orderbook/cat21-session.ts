@@ -8,7 +8,8 @@
  *
  * One signature authorises POST/DELETE mutations for
  * CAT21_SESSION_VALIDITY_MS (24 h). Cached in localStorage keyed by
- * address (the popup's chrome-extension origin persists it across
+ * orderbook server and address, so a token goes only to the server it was
+ * signed for (the popup's chrome-extension origin persists it across
  * popup openings), re-signed only when missing / expired / rejected.
  *
  * The signer is dependency-injected: the caller provides an async
@@ -24,6 +25,8 @@ import {
   checkSessionValidity,
 } from 'ordpool-sdk/core';
 
+import { type BitcoinNetwork, requireServerFor } from '@leather.io/models';
+
 import { CachedCat21Session, Cat21SessionHeaders } from './cat21-orderbook.types';
 
 /**
@@ -38,18 +41,24 @@ function defaultStorage(): StorageLike {
   return window.localStorage;
 }
 
-/** Storage key per ordinals address. */
-function cat21SessionStorageKey(address: string): string {
-  return `cat21-session-${address}`;
+/** Whose session: an ordinals address at the orderbook of a network. */
+interface SessionOwner {
+  address: string;
+  network: BitcoinNetwork;
+}
+
+/** Storage key per orderbook server and ordinals address. Throws without an orderbook. */
+function cat21SessionStorageKey({ address, network }: SessionOwner): string {
+  return `cat21-session-${requireServerFor('orderbook', network)}-${address}`;
 }
 
 /** Parse + validate a stored session entry; null on miss/expiry/corrupt. */
 function readCachedCat21Session(
-  address: string,
+  owner: SessionOwner,
   nowMs: number,
   storage: StorageLike
 ): CachedCat21Session | null {
-  const raw = storage.getItem(cat21SessionStorageKey(address));
+  const raw = storage.getItem(cat21SessionStorageKey(owner));
   if (!raw) return null;
   let parsed: unknown;
   try {
@@ -60,7 +69,7 @@ function readCachedCat21Session(
   if (typeof parsed !== 'object' || parsed === null) return null;
   const entry = parsed as Partial<CachedCat21Session>;
   if (
-    entry.address !== address ||
+    entry.address !== owner.address ||
     typeof entry.validUntilIso !== 'string' ||
     typeof entry.signatureBase64 !== 'string'
   ) {
@@ -82,10 +91,13 @@ function toHeaders(session: CachedCat21Session): Cat21SessionHeaders {
 
 /**
  * Return valid session headers for `address`, signing a fresh
- * session message iff no cached session has > 60 s validity left.
+ * session message iff no cached session has > 60 s validity left. On a
+ * network without an orderbook it rejects before anything is signed.
  */
 export async function getOrCreateCat21Session(args: {
   address: string;
+  /** The network whose orderbook the session is for. */
+  network: BitcoinNetwork;
   /** Sign `message` BIP-322 with the taproot key owning `address`; resolve base64 witness. */
   signBip322(message: string): Promise<string>;
   /** Injectable clock for spec determinism. Defaults to Date.now. */
@@ -96,7 +108,7 @@ export async function getOrCreateCat21Session(args: {
   const nowMs = args.nowMs ?? Date.now();
   const storage = args.storage ?? defaultStorage();
 
-  const cached = readCachedCat21Session(args.address, nowMs, storage);
+  const cached = readCachedCat21Session(args, nowMs, storage);
   if (cached) return toHeaders(cached);
 
   const validUntilIso = new Date(nowMs + CAT21_SESSION_VALIDITY_MS).toISOString();
@@ -104,14 +116,14 @@ export async function getOrCreateCat21Session(args: {
   const signatureBase64 = await args.signBip322(message);
 
   const session: CachedCat21Session = { address: args.address, validUntilIso, signatureBase64 };
-  storage.setItem(cat21SessionStorageKey(args.address), JSON.stringify(session));
+  storage.setItem(cat21SessionStorageKey(args), JSON.stringify(session));
   return toHeaders(session);
 }
 
 /**
- * Drop the cached session for `address`. Called on any 401 so the
+ * Drop the cached session of `owner`. Called on any 401 so the
  * next mutation re-signs instead of retrying a dead token.
  */
-export function clearCat21Session(address: string, storage?: StorageLike): void {
-  (storage ?? defaultStorage()).removeItem(cat21SessionStorageKey(address));
+export function clearCat21Session(owner: SessionOwner, storage?: StorageLike): void {
+  (storage ?? defaultStorage()).removeItem(cat21SessionStorageKey(owner));
 }

@@ -23,9 +23,6 @@
  *   - Site client: cat21-indexer frontend/src/app/shared/cat21-ask.service.ts
  */
 
-/** The orderbook backend. Same instance cat21.space talks to. */
-export const CAT21_ORDERBOOK_BASE_URL = 'https://backend2.cat21.space';
-
 /**
  * POST /api/v1/asks request body, field-for-field mirror of the
  * backend's CreateAskDto. The backend cross-checks every claim

@@ -30,6 +30,10 @@ vi.mock('@app/common/cat21-orderbook/cat21-orderbook-client', () => ({
   fetchCat21AskForCat: (...args: unknown[]) => fetchCat21AskForCat(...args),
 }));
 
+vi.mock('@app/store/networks/networks.selectors', () => ({
+  useCurrentNetwork: () => ({ chain: { bitcoin: { bitcoinNetwork: 'mainnet' } } }),
+}));
+
 /** The cat's id (its mint txid), and cat21-ord's key for it on the wire. */
 const CAT_ID = 'ab'.repeat(32);
 const CAT_KEY = `${CAT_ID}i0`;
@@ -71,6 +75,8 @@ describe('useCat21BuyTarget', () => {
     });
     // by-number path resolves the cat number as a string for cat21-ord.
     expect(fetchCat21).toHaveBeenCalledWith('42', undefined);
+    // The ask comes from the orderbook of the network the wallet is on.
+    expect(fetchCat21AskForCat).toHaveBeenCalledWith({ catNumber: 42, network: 'mainnet' });
   });
 
   it('prefers the LINK ask + payTo over the ask (payment-address provenance)', async () => {

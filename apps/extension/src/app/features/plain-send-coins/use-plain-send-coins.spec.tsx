@@ -38,10 +38,7 @@ const mocks = vi.hoisted(() => ({
   readCoins: vi.fn(() => Promise.resolve()),
 }));
 
-vi.mock('@leather.io/services', () => ({
-  getOrdpoolOrdBasePath: () => 'https://ord.ordpool.space',
-  getCat21OrdBasePath: () => 'https://ord.cat21.space',
-}));
+vi.mock('@leather.io/services', () => ({}));
 vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
   useCurrentNativeSegwitUtxos: () => ({
     coinState: { state: 'known' },
@@ -168,8 +165,8 @@ describe('usePlainSendCoins', () => {
     expect(mocks.classify).toHaveBeenCalledWith(
       coinOutpoint(clean),
       {
-        ordApiUrl: 'https://ord.ordpool.space',
-        cat21OrdApiUrl: 'https://ord.cat21.space',
+        ordApiUrl: 'http://localhost:8081',
+        cat21OrdApiUrl: 'http://localhost:8080',
         contentScan: { network: 'regtest', rarePalindromes: 'off' },
       },
       { signal: expect.any(AbortSignal) }

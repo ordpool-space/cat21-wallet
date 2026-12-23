@@ -83,10 +83,7 @@ vi.mock('@leather.io/crypto', () => ({ keyOriginToDerivationPath: () => "m/84'/0
 vi.mock('@leather.io/bitcoin', () => ({
   getSizeInfo: () => ({ txVBytes: 141 }),
 }));
-vi.mock('@leather.io/services', () => ({
-  getOrdpoolOrdBasePath: () => 'https://ord.ordpool.space',
-  getCat21OrdBasePath: () => 'https://ord.cat21.space',
-}));
+vi.mock('@leather.io/services', () => ({}));
 vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
   useCurrentNativeSegwitUtxos: () => ({
     readFreshUtxos: collaborators.readFreshUtxos,
