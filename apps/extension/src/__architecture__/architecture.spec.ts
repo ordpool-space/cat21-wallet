@@ -2641,6 +2641,17 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     }
   );
 
+  it('a page names its network to the guard before it starts anything', () => {
+    const src = code('src/app/index.tsx');
+    const binds = src.match(
+      /^askServersOf\(\(\) => selectCurrentNetwork\(store\.getState\(\)\)\.chain\.bitcoin\);$/m
+    );
+    const starts = ['initAppServices();', 'restoreWalletSession();', 'persistAndRenderApp('];
+    expect(src.match(/askServersOf\(/g)).toHaveLength(1);
+    for (const start of starts)
+      expect(src.indexOf(start)).toBeGreaterThan(binds?.index ?? Infinity);
+  });
+
   it('the install module installs the guard', () => {
     expect(code('src/shared/install-server-guard.ts')).toMatch(/^installServerGuard\(\);$/m);
   });
