@@ -175,6 +175,14 @@ function isExcepted({ file, text }: SourceText) {
   return exceptions.some(([path, start]) => path === file && text.startsWith(start));
 }
 
+function fromUi({ moduleSpecifier }: ts.ImportDeclaration | ts.ExportDeclaration) {
+  return (
+    moduleSpecifier !== undefined &&
+    ts.isStringLiteral(moduleSpecifier) &&
+    moduleSpecifier.text === '@leather.io/ui'
+  );
+}
+
 describe('the name a person reads is CAT-21 wallet', () => {
   it('no text carries Leather’s name or a page of Leather, except the listed ones', () => {
     expect(found.filter(entry => !isExcepted(entry))).toEqual([]);
@@ -187,21 +195,28 @@ describe('the name a person reads is CAT-21 wallet', () => {
     expect(stale).toEqual([]);
   });
 
-  it('the extension draws no logo of Leather', () => {
-    const drawing = extensionFiles.filter(file => {
+  it('the extension and the packages beside the shared components draw no logo of Leather', () => {
+    const ui = join(packagesRoot, 'ui/src/');
+    const drawing = allFiles.filter(file => {
+      if (file.startsWith(ui)) return false;
       let drawsLogo = false;
       function visit(node: ts.Node) {
         if (ts.isIdentifier(node) && /^Leather\w*Icon$/u.test(node.text)) drawsLogo = true;
-        // `Logo` of the shared components is Leather's, whatever name it is imported by.
-        if (ts.isImportSpecifier(node) && (node.propertyName ?? node.name).text === 'Logo')
+        // `Logo` of the shared components is Leather's, whatever name it is taken or passed on by.
+        if (
+          (ts.isImportSpecifier(node) || ts.isExportSpecifier(node)) &&
+          (node.propertyName ?? node.name).text === 'Logo'
+        )
           drawsLogo = true;
         // Under a name for the whole package every picture of it can be drawn.
         if (
-          ts.isImportDeclaration(node) &&
-          ts.isStringLiteral(node.moduleSpecifier) &&
-          node.moduleSpecifier.text === '@leather.io/ui' &&
-          node.importClause?.namedBindings !== undefined &&
-          ts.isNamespaceImport(node.importClause.namedBindings)
+          (ts.isImportDeclaration(node) &&
+            fromUi(node) &&
+            node.importClause?.namedBindings !== undefined &&
+            ts.isNamespaceImport(node.importClause.namedBindings)) ||
+          (ts.isExportDeclaration(node) &&
+            fromUi(node) &&
+            (node.exportClause === undefined || ts.isNamespaceExport(node.exportClause)))
         )
           drawsLogo = true;
         ts.forEachChild(node, visit);
@@ -215,11 +230,16 @@ describe('the name a person reads is CAT-21 wallet', () => {
   it('no shared component draws a logo of Leather, except the unused `Logo`', () => {
     const ui = join(packagesRoot, 'ui/src');
     const naming = sourceFiles(ui)
-      .filter(file => /\bLeather\w*Icon\b|\/logo\.web\b/u.test(readFileSync(file, 'utf8')))
+      .filter(file =>
+        /\bLeather\w*Icon\b|\/logo\.web\b|leather-(?:logomark|lettermark)/u.test(
+          readFileSync(file, 'utf8')
+        )
+      )
       .map(file => relative(ui, file));
     expect(naming.sort()).toEqual([
       'components/logo.web.tsx',
       'exports.web.ts',
+      'icons/index.web.ts',
       'icons/leather-lettermark-icon.web.tsx',
       'icons/leather-logomark-icon.web.tsx',
     ]);

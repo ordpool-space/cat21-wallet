@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 
 import { checkBuiltExtension } from '../../scripts/check-built-extension.js';
+import { miscountedExceptions } from '../../scripts/leathers-name-in-build.js';
 
 /**
  * The check the release workflows run on the folder the zip is packed from,
@@ -64,6 +65,12 @@ it.each([
   ['a page of Leather', 'a.js', 'open("https://leather.io/blog");', 'https://leather.io/blog'],
   ['the page', 'popup.html', '<title>Leather</title>', '<title>Leather</title>'],
   ['a style sheet', 'a.css', 'p::after { content: "Leather" }', 'p::after { content: "Leather" }'],
+  [
+    'a word a style sheet shows',
+    'a.css',
+    '.leather-p_1::after { content: "leather-wallet" }',
+    '.p_1::after { content: "leather-wallet" }',
+  ],
 ])('refuses the name of Leather in %s', (_place, file, text, named) => {
   write(file, text);
   expect(checkBuiltExtension(folder)).toEqual([`${file} names Leather: ${named}`]);
@@ -88,8 +95,33 @@ it('takes class names of the style sheet and the listed texts', () => {
     'el.className = "leather-p_1 md:leather-m_2"; el.style = "var(--leather-sizes-md)";'
   );
   write('b.js', "id = 'LeatherProvider'; headers = { 'X-Partner': 'Leather' };");
-  write('c.css', '.leather-p_1 { color: var(--leather-colors-red) }');
+  write(
+    'c.css',
+    String.raw`.leather-p_1 { color: var(--leather-colors-red) } .\[a\=\"b\"\]\:leather-p_1 { top: 0 }`
+  );
   expect(checkBuiltExtension(folder)).toEqual([]);
+});
+
+it('counts how often each part of the build says a listed text', () => {
+  const inpage = /^LeatherProvider is listed 1 times for inpage, found (\d)$/u;
+  function foundInInpage() {
+    return miscountedExceptions(folder).flatMap(line => inpage.exec(line)?.[1] ?? []);
+  }
+  expect(foundInInpage()).toEqual(['0']);
+  write('inpage.js', "id = 'LeatherProvider';");
+  expect(foundInInpage()).toEqual([]);
+  write('inpage.js', "id = 'LeatherProvider'; title = 'LeatherProvider';");
+  expect(foundInInpage()).toEqual(['2']);
+});
+
+it('counts the scripts of the pages as one, however they are split', () => {
+  function countedForPages() {
+    return miscountedExceptions(folder).filter(line => line.startsWith('Leather Lounge '));
+  }
+  write('index.js', "title = 'Leather Lounge';");
+  expect(countedForPages()).toEqual([]);
+  write('12.chunk.js', "title = 'Leather Lounge';");
+  expect(countedForPages()).toEqual(['Leather Lounge is listed 1 times for pages, found 2']);
 });
 
 it.each([
@@ -175,6 +207,8 @@ it.each([
   fs.rmSync(path.join(folder, 'background.js'));
   expect(run(folder)).toEqual({
     status: 1,
-    said: expect.stringContaining('The manifest names background.js, which is not in the build'),
+    said: expect.stringMatching(
+      /The manifest names background\.js, which is not in the build[^]* is listed \d+ times for /u
+    ),
   });
 });

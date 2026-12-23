@@ -10,7 +10,7 @@ import { closeOnceAnswered, followRequests } from '../../fixtures/close-once-ans
 import { test } from '../../fixtures/fixtures';
 
 /**
- * The pages below are read as the browser shows it: its text, its
+ * The pages below are read as the browser shows them: their text, their
  * title, and what a screen reader says for a picture or a button. None names
  * Leather. `src/__architecture__/own-name.spec.ts` reads the source.
  */

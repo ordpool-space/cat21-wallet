@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { leathersNameIn } from './leathers-name-in-build.js';
+import { leathersNameIn, miscountedExceptions } from './leathers-name-in-build.js';
 
 /** The pages people open. The page of the test builds is not one of them. */
 const pages = ['action-popup.html', 'index.html', 'popup.html'];
@@ -88,6 +88,7 @@ if (
 ) {
   const folder = path.resolve(process.argv[2] ?? 'dist');
   const problems = checkBuiltExtension(folder);
+  if (fs.existsSync(folder)) problems.push(...miscountedExceptions(folder));
   if (problems.length > 0) {
     console.error(problems.join('\n'));
     process.exit(1);

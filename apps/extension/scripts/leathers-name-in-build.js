@@ -16,58 +16,110 @@ const stacks = 'goes with the Stacks removal';
 const website = "content of Leather's website, in the bundle through a package, on no screen";
 const sdk = 'a text of ordpool-sdk on other wallets, for sites';
 const signIn = "the message Leather's sign-in signs, not used by this wallet";
+const anyNumber = 'any number';
 const wordLists = 'a word in the lists of the password meter';
 
-/** [how a text reads, why it stays]. A string is the whole text, an expression names its form. */
+/**
+ * [how a text reads, why it stays, how often each part of the build says it]. A string is the whole
+ * text, an expression names its form. Another place that says it changes the number.
+ */
 const exceptions = [
   [
     /^CAT-21 wallet speaks Leather's Bitcoin interface, so it works with Bitcoin sites/u,
     realLeather,
+    { contentScript: 1 },
   ],
-  ['CAT-21 wallet: This site is connecting to Leather.', realLeather],
-  [/^Both wallets are active right now, so CAT-21 wallet gives way to Leather\./u, realLeather],
-  ['LeatherProvider', provider],
-  [/^(?:The provider object is deprecated\. )?Use `?LeatherProvider\b/u, provider],
-  ['Unable to set LeatherProvider', provider],
-  [/^WARNING: Legacy request to CAT-21 wallet detected/u, provider],
-  ['https://leather.io/install-extension', sdk],
-  [/^https:\/\/leather\.io\/?$/u, sdk],
-  [/^Alby does not support per-input signing yet/u, sdk],
-  [/^Desktop extension only\. Ordinals and BRC-20 are supported\./u, sdk],
-  ['Leather signs one input index per call (multiInput: chain)', sdk],
-  [/^(?:https:\/\/)?(?:staging\.)?api\.leather\.io$/u, host],
-  [/^(?:https:\/\/)?(?:app\.|app\.staging\.|earn\.)?leather\.io$/u, host],
-  [/^https:\/\/leather\.io\/(?:contact|learn)$/u, host],
-  ['https://leather.gitbook.io/developers', host],
-  [/^https:\/\/chromewebstore\.google\.com\/detail\/leather\//u, host],
-  [/^https:\/\/leather-bitcoin-balances\.wallet-6d1\.workers\.dev\//u, host],
-  ['https://leather.quicknode-ipfs.com/ipfs/', host],
-  [/^https:\/\/leather\.gitbook\.io\/guides(?:\/transactions\/(?:fees|nonces))?$/u, stacks],
-  [/^https:\/\/leather\.io\/guides(?:\/send-stacks-from-app)?$/u, stacks],
-  ['https://app.leather.io/support', website],
-  ['Leather Lounge', website],
-  [/^Sign in to Leather\b/u, signIn],
+  ['CAT-21 wallet: This site is connecting to Leather.', realLeather, { contentScript: 1 }],
+  [
+    /^Both wallets are active right now, so CAT-21 wallet gives way to Leather\./u,
+    realLeather,
+    { contentScript: 1 },
+  ],
+  ['LeatherProvider', provider, { pages: 1, background: 1, inpage: 1 }],
+  [/^(?:The provider object is deprecated\. )?Use `?LeatherProvider\b/u, provider, { inpage: 4 }],
+  ['Unable to set LeatherProvider', provider, { inpage: 1 }],
+  [/^WARNING: Legacy request to CAT-21 wallet detected/u, provider, { inpage: 1 }],
+  ['https://leather.io/install-extension', sdk, { pages: 1, background: 1 }],
+  [/^https:\/\/leather\.io\/?$/u, sdk, { pages: 3, background: 3 }],
+  [/^Alby does not support per-input signing yet/u, sdk, { pages: 4, background: 4 }],
+  [
+    /^Desktop extension only\. Ordinals and BRC-20 are supported\./u,
+    sdk,
+    { pages: 2, background: 2 },
+  ],
+  ['Leather signs one input index per call (multiInput: chain)', sdk, { pages: 2, background: 2 }],
+  [/^(?:https:\/\/)?(?:staging\.)?api\.leather\.io$/u, host, { pages: 3, background: 3 }],
+  [
+    /^(?:https:\/\/)?(?:app\.|app\.staging\.|earn\.)?leather\.io$/u,
+    host,
+    { pages: 5, background: 2 },
+  ],
+  [/^https:\/\/leather\.io\/(?:contact|learn)$/u, host, { pages: 2, background: 2 }],
+  ['https://leather.gitbook.io/developers', host, { pages: 1, background: 1 }],
+  [/^https:\/\/chromewebstore\.google\.com\/detail\/leather\//u, host, { pages: 1, background: 1 }],
+  [
+    /^https:\/\/leather-bitcoin-balances\.wallet-6d1\.workers\.dev\//u,
+    host,
+    { pages: 1, background: 1 },
+  ],
+  ['https://leather.quicknode-ipfs.com/ipfs/', host, { pages: 1, background: 1 }],
+  [
+    /^https:\/\/leather\.gitbook\.io\/guides(?:\/transactions\/(?:fees|nonces))?$/u,
+    stacks,
+    { pages: 3, background: 1 },
+  ],
+  [/^https:\/\/leather\.io\/guides(?:\/send-stacks-from-app)?$/u, stacks, { pages: 2 }],
+  ['https://app.leather.io/support', website, { pages: 1 }],
+  ['Leather Lounge', website, { pages: 1 }],
+  [/^Sign in to Leather\b/u, signIn, { pages: 2, background: 2 }],
   // The bare name stands with what it is given to, so a screen that says it is none of these.
-  ['label: Leather', sdk],
-  ['name: Leather', provider],
-  ['policyName: Leather', 'the name of the policy a Ledger device is asked to register'],
-  [/^(?:X-Partner|x-partner|set|stringAsciiCV): Leather$/u, 'the client in a request'],
-  [/^(?:prefix|walletProvider|a name of an enum): leather$/iu, internal],
-  ['Leather API (', internal],
-  [/^Leather(?:ApiError|Lettermark|LogomarkIcon|LettermarkIcon)$/u, internal],
-  [/^No LeatherNetwork set, use LeatherQueryProvider/u, internal],
-  [/^VaultReducer generated Leather detected/u, internal],
-  [/^@leather\.io\/[\w-]+:?$/u, internal],
-  [/^webpackChunk_leather_io_/u, internal],
-  [/^(?:leather-io|leather-provider|leather-session)$/u, internal],
-  [/^leather-api-[a-z\d-]+$/u, internal],
-  [/^(?:cat21LeatherNoticeHidden|data-cat21-leather-notice)$/u, internal],
-  [/^\{"\$schema":"\.\/wallet-config\.schema\.json"/u, internal],
-  [/^(?:[^\s,]+,){200}/u, wordLists],
+  ['label: Leather', sdk, { pages: 2, background: 2 }],
+  ['name: Leather', provider, { pages: 1, background: 1 }],
+  [
+    'policyName: Leather',
+    'the name of the policy a Ledger device is asked to register',
+    { pages: 1 },
+  ],
+  [
+    /^(?:X-Partner|x-partner|set|stringAsciiCV): Leather$/u,
+    'the client in a request',
+    { pages: 4, background: 3 },
+  ],
+  [
+    /^(?:prefix|walletProvider|a name of an enum): leather$/iu,
+    internal,
+    { pages: 10, background: 6 },
+  ],
+  ['Leather API (', internal, { pages: 1, background: 1 }],
+  [
+    /^Leather(?:ApiError|Lettermark|LogomarkIcon|LettermarkIcon)$/u,
+    internal,
+    { pages: 3, background: 1 },
+  ],
+  [/^No LeatherNetwork set, use LeatherQueryProvider/u, internal, { pages: 1 }],
+  [/^VaultReducer generated Leather detected/u, internal, { pages: 1 }],
+  [/^@leather\.io\/[\w-]+:?$/u, internal, { pages: 1, background: 1 }],
+  [/^webpackChunk_leather_io_/u, internal, anyNumber],
+  [
+    /^(?:leather-io|leather-provider|leather-session)$/u,
+    internal,
+    { pages: 2, background: 1, contentScript: 1 },
+  ],
+  [/^leather-api-[a-z\d-]+$/u, internal, { pages: 30, background: 30 }],
+  [/^(?:cat21LeatherNoticeHidden|data-cat21-leather-notice)$/u, internal, { contentScript: 2 }],
+  [/^\{"\$schema":"\.\/wallet-config\.schema\.json"/u, internal, { pages: 1 }],
+  [/^(?:[^\s,]+,){200}/u, wordLists, { pages: 3 }],
 ];
 
-function isExcepted(text) {
-  return exceptions.some(([form]) => (typeof form === 'string' ? form === text : form.test(text)));
+/** The scripts with a name of their own. The bundler splits the rest, the pages, as it likes. */
+const parts = {
+  'background.js': 'background',
+  'content-script.js': 'contentScript',
+  'inpage.js': 'inpage',
+};
+
+function exceptionOf(text) {
+  return exceptions.find(([form]) => (typeof form === 'string' ? form === text : form.test(text)));
 }
 
 /** A style sheet, as a file or as a text of the script that puts it into the page. */
@@ -77,7 +129,13 @@ function isStyleSheet(text) {
 
 /** The text without the class names and variables of the style sheet, which begin with `leather-`. */
 function withoutStyleNames(text) {
-  if (isStyleSheet(text)) return text.replace(/leather-[\w\\-]/gu, '');
+  // A text in quotes is one the style sheet shows, so it stays as it is. A
+  // quote behind a backslash is part of a class name.
+  if (isStyleSheet(text))
+    return text.replace(
+      /(?<!\\)("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(?<=--|\.|\\:)leather-(?=[\w\\-])/gu,
+      (_name, quoted) => quoted ?? ''
+    );
   return text
     .replace(/--leather-[\w-]/gu, '')
     .replace(/(?<=^|[\s:.\]>&~+])leather-[a-z\d]+(?:-[a-z\d]+)*(?:_|--)/giu, '');
@@ -116,18 +174,45 @@ function textsOfScript(file, source) {
   return texts;
 }
 
-/** The texts of the file `name` of the build in `folder` that name Leather without an exception. */
-export function leathersNameIn(folder, name) {
-  if (/leather/iu.test(name)) return [`${name} is a file of Leather by its name`];
+/** The texts of the file `name` that name Leather. */
+function textsNaming(folder, name) {
   if (!/\.(?:css|html|js|json)$/u.test(name)) return [];
   const source = fs.readFileSync(path.join(folder, name), 'utf8');
   if (!/leather/iu.test(source)) return [];
   const texts = name.endsWith('.js') ? textsOfScript(name, source) : [source];
-  return texts
-    .map(text => withoutStyleNames(text).trim())
-    .filter(text => /leather/iu.test(text) && !isExcepted(text))
+  return texts.map(text => withoutStyleNames(text).trim()).filter(text => /leather/iu.test(text));
+}
+
+/** The texts of the file `name` of the build in `folder` that name Leather without an exception. */
+export function leathersNameIn(folder, name) {
+  if (/leather/iu.test(name)) return [`${name} is a file of Leather by its name`];
+  return textsNaming(folder, name)
+    .filter(text => !exceptionOf(text))
     .map(text => {
       const at = Math.max(0, text.search(/leather/iu) - 40);
       return `${name} names Leather: ${text.slice(at, at + 100).replace(/\s+/gu, ' ')}`;
     });
+}
+
+/** The exceptions the build in `folder` does not say as often as listed, one line each. */
+export function miscountedExceptions(folder) {
+  const said = new Map(exceptions.map(exception => [exception, {}]));
+  for (const name of fs.readdirSync(folder, { recursive: true })) {
+    const part = parts[name] ?? 'pages';
+    for (const text of textsNaming(folder, name)) {
+      const counts = said.get(exceptionOf(text));
+      if (counts) counts[part] = (counts[part] ?? 0) + 1;
+    }
+  }
+  return exceptions.flatMap(exception => {
+    const [form, , listed] = exception;
+    const counts = said.get(exception);
+    if (listed === anyNumber)
+      return Object.keys(counts).length > 0 ? [] : [`No text reads ${form}`];
+    return ['pages', ...Object.values(parts)].flatMap(part =>
+      (counts[part] ?? 0) === (listed[part] ?? 0)
+        ? []
+        : [`${form} is listed ${listed[part] ?? 0} times for ${part}, found ${counts[part] ?? 0}`]
+    );
+  });
 }
