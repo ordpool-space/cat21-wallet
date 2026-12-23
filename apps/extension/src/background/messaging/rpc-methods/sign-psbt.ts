@@ -14,6 +14,7 @@ import {
   getRpcParamErrors,
   validateRpcParams,
 } from '@shared/rpc/methods/validation.utils';
+import { namesUnknownNetwork, unknownNetworkMessage } from '@shared/rpc/rpc-schemas';
 
 import { trackRpcRequestError, trackRpcRequestSuccess } from '../rpc-helpers';
 import { defineRpcRequestHandler } from '../rpc-message-handler';
@@ -63,6 +64,19 @@ export const signPsbtHandler = defineRpcRequestHandler(signPsbt.method, async (r
           code: RpcErrorCode.INVALID_PARAMS,
           message: getRpcSignPsbtParamErrors(request.params),
         },
+      })
+    );
+    return;
+  }
+
+  /* HACK -- Cat21: an unknown network name is refused, as `sendTransfer` and `signMessage` do. */
+  if (namesUnknownNetwork(request.params.network)) {
+    void trackRpcRequestError({ endpoint: request.method, error: 'Invalid parameters' });
+    void sendMessageToOriginatingFrame(
+      getOriginatingFrameFromPort(port),
+      createRpcErrorResponse(request.method, {
+        id: request.id,
+        error: { code: RpcErrorCode.INVALID_PARAMS, message: unknownNetworkMessage },
       })
     );
     return;

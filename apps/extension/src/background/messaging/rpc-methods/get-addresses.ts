@@ -1,11 +1,21 @@
-import { type RpcRequest, encodeBase64Json, getAddresses, stxGetAddresses } from '@leather.io/rpc';
+import {
+  RpcErrorCode,
+  type RpcRequest,
+  createRpcErrorResponse,
+  encodeBase64Json,
+  getAddresses,
+  stxGetAddresses,
+} from '@leather.io/rpc';
 
+import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to-originating-frame';
 import { RouteUrls } from '@shared/route-urls';
+import { namesUnknownNetwork, unknownNetworkMessage } from '@shared/rpc/rpc-schemas';
 
-import { trackRpcRequestSuccess } from '../rpc-helpers';
+import { trackRpcRequestError, trackRpcRequestSuccess } from '../rpc-helpers';
 import { defineRpcRequestHandler } from '../rpc-message-handler';
 import {
   createConnectingAppMetadataSearchParams,
+  getOriginatingFrameFromPort,
   openRequestWindow,
   sendErrorResponseOnUserPopupClose,
 } from '../rpc-request-utils';
@@ -16,6 +26,19 @@ async function sharedGetAddressesHandler(
   request: RpcRequest<typeof getAddresses> | RpcRequest<typeof stxGetAddresses>,
   port: chrome.runtime.Port
 ) {
+  /* HACK -- Cat21: an unknown network name is refused, as `sendTransfer` and `signMessage` do. */
+  if (namesUnknownNetwork(request.params?.network)) {
+    void trackRpcRequestError({ endpoint: request.method, error: 'Invalid parameters' });
+    void sendMessageToOriginatingFrame(
+      getOriginatingFrameFromPort(port),
+      createRpcErrorResponse(request.method, {
+        id: request.id,
+        error: { code: RpcErrorCode.INVALID_PARAMS, message: unknownNetworkMessage },
+      })
+    );
+    return;
+  }
+
   const { documentId, origin, urlParams, tabId } = createConnectingAppMetadataSearchParams(port, [
     ['requestId', request.id],
     ['rpcRequest', encodeBase64Json(request)],
