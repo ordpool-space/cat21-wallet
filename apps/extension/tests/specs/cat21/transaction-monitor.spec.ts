@@ -9,16 +9,16 @@ import { readReceiveAddress } from '../cat21-chain/regtest-harness';
 
 /**
  * The service worker's transaction monitor against a WebSocket stub on this
- * machine. The wallet's regtest network (`sbtcDevenv`) has the Bitcoin API
- * http://localhost:3010/api/proxy, so the monitor's socket is
- * ws://localhost:3010/api/proxy/v1/ws; the stub answers it with Node's own
+ * machine. The wallet's regtest network has the Bitcoin API
+ * http://localhost:3010, so the monitor's socket is
+ * ws://localhost:3010/v1/ws; the stub answers it with Node's own
  * http upgrade (RFC 6455), records each frame the wallet sends and can drop
  * the connection. The fixture starts every test with notifications off; this
  * one turns them on.
  */
 
 const STUB_PORT = 3010;
-const MONITOR_PATH = '/api/proxy/v1/ws';
+const MONITOR_PATH = '/v1/ws';
 const WEBSOCKET_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
 interface StubConnection {
@@ -155,7 +155,7 @@ test.describe('transaction monitor', () => {
       await page.evaluate(async () => {
         const stored = await chrome.storage.local.get('persist:root');
         const root = stored['persist:root'];
-        root.networks = { ...root.networks, currentNetworkId: 'sbtcDevenv' };
+        root.networks = { ...root.networks, currentNetworkId: 'regtest' };
         root.settings = { ...root.settings, isNotificationsEnabled: true };
         await chrome.storage.local.set({ 'persist:root': root });
       });

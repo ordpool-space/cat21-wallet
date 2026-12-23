@@ -115,9 +115,9 @@ describe('`sendTransfer` method', () => {
     expect(result.success).toEqual(false);
   });
 
-  test('that it supports regtest addresses', () => {
+  test.each(['devnet', 'regtest'])('that it supports regtest addresses on %s', network => {
     const result = rpcSendTransferParamsSchema.safeParse({
-      network: 'sbtcTestnet',
+      network,
       account: 0,
       recipients: [
         {

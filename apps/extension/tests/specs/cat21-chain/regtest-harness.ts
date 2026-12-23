@@ -61,16 +61,12 @@ export function ignoreClosedContext(
  * up with the bootstrap's `--with-ord-stock` flag.
  *
  * How the wallet reaches regtest:
- *   - We switch its `currentNetworkId` to the built-in `sbtcDevenv` config
- *     (mode='regtest', bitcoinUrl='http://localhost:3010/api/proxy'). That
- *     makes the keychain derive bcrt addresses AND makes the UTXO/broadcast
- *     clients resolve a real base URL. (The built-in `regtest` reads electrs
- *     at `http://localhost:3010` directly; the harness keeps `sbtcDevenv`,
- *     whose `/api/proxy` prefix is what the interception below keys on.)
- *   - Every wallet Bitcoin request is `http://localhost:3010/api/proxy/...`;
- *     interception strips `/api/proxy` and forwards to electrs at :3000
- *     (identical Esplora path shapes: /address/:a/utxo, /tx, /tx/:id/hex,
- *     POST /tx).
+ *   - We switch its `currentNetworkId` to the built-in `regtest` config
+ *     (mode='regtest', bitcoinUrl='http://localhost:3010'). That makes the
+ *     keychain derive bcrt addresses AND makes the UTXO/broadcast clients
+ *     resolve a real base URL.
+ *   - Every wallet Bitcoin request is `http://localhost:3010/...`;
+ *     interception forwards it to electrs (`ELECTRS_BASE`).
  *   - cat21-ord is hardcoded to ord.cat21.space in the wallet; interception
  *     rewrites that host -> localhost:8080.
  */
@@ -116,15 +112,10 @@ const regtestScan: ClassifyOutpointOptions['contentScan'] = {
  */
 const ORDERBOOK_BACKEND_BASE = process.env.E2E_ORDERBOOK_BACKEND_URL ?? 'http://127.0.0.1:3333';
 
-/**
- * Built-in sBTC-devenv network id (WalletDefaultNetworkConfigurationIds.sbtcDevenv).
- * mode='regtest' (⇒ bcrt address derivation) and its bitcoinUrl resolves via
- * `getMempoolUrlFromUserSettings`, unlike the bare `regtest` id.
- */
-const REGTEST_NETWORK_ID = 'sbtcDevenv';
-/** Host of every wallet Bitcoin request under sbtcDevenv (path-prefixed /api/proxy). */
+/** The built-in regtest network (mode='regtest', so bcrt address derivation). */
+const REGTEST_NETWORK_ID = 'regtest';
+/** Host of every wallet Bitcoin request on regtest. */
 const WALLET_BITCOIN_HOST = 'localhost:3010';
-const WALLET_BITCOIN_PATH_PREFIX = '/api/proxy';
 
 // ── bitcoind control (docker exec bitcoin-cli) ──────────────────────────────
 
@@ -904,7 +895,7 @@ export function newCapture(): BroadcastCapture {
 
 /**
  * Install the regtest route rewrites on the browser context:
- *   - localhost:3010/api/proxy -> electrs (wallet Bitcoin client, sbtcDevenv)
+ *   - localhost:3010   -> electrs (wallet Bitcoin client)
  *   - ord.cat21.space  -> localhost:8080  (wallet cat21-ord client)
  *   - ord.ordpool.space -> localhost:8081 (wallet full-ord classify scan)
  *   - the precise fee endpoint -> the SDK's captured answer (electrs has no
@@ -917,22 +908,20 @@ export async function installRegtestRoutes(
   context: BrowserContext,
   capture: BroadcastCapture
 ): Promise<void> {
-  // Wallet Bitcoin client (electrs Esplora): strip the /api/proxy prefix the
-  // sbtcDevenv bitcoinUrl carries and forward to electrs at the same host.
+  // Wallet Bitcoin client (electrs Esplora).
   await context.route(
-    url => url.host === WALLET_BITCOIN_HOST && url.pathname.startsWith(WALLET_BITCOIN_PATH_PREFIX),
+    url => url.host === WALLET_BITCOIN_HOST,
     ignoreClosedContext(async route => {
-      const original = new URL(route.request().url());
-      const strippedPath = original.pathname.slice(WALLET_BITCOIN_PATH_PREFIX.length);
-      const target = `${ELECTRS_BASE}${strippedPath}${original.search}`;
-      const isBroadcast = route.request().method() === 'POST' && strippedPath === '/tx';
+      const { pathname, search } = new URL(route.request().url());
+      const target = `${ELECTRS_BASE}${pathname}${search}`;
+      const isBroadcast = route.request().method() === 'POST' && pathname === '/tx';
       if (isBroadcast) {
         capture.lastRawHex = route.request().postData();
       }
       const resp = await route.fetch({ url: target });
       const bodyText = await resp.text();
       if (isBroadcast && resp.ok()) capture.txids.push(bodyText.trim());
-      if (route.request().method() === 'GET' && /\/address\/[^/]+\/utxo$/.test(strippedPath)) {
+      if (route.request().method() === 'GET' && /\/address\/[^/]+\/utxo$/.test(pathname)) {
         capture.utxoResponses += 1;
       }
       await route.fulfill({ response: resp, body: bodyText });
@@ -1010,8 +999,8 @@ export async function installRegtestRoutes(
 }
 
 /**
- * Switch the signed-in wallet to the built-in regtest-mode network
- * `REGTEST_NETWORK_ID` (`sbtcDevenv`) by patching `currentNetworkId` in the
+ * Switch the signed-in wallet to the built-in regtest network
+ * (`REGTEST_NETWORK_ID`) by patching `currentNetworkId` in the
  * persisted redux root, then reloading so redux-persist rehydrates. The
  * networks selector merges `defaultNetworksKeyedById`, so the id resolves to
  * the built-in config without adding a custom entity.

@@ -46,7 +46,7 @@ function scriptHexFor(address: string): string {
  *      the REAL backend match the ask + the wallet's addresses; the bid
  *      PSBT is present.
  *
- * NO STUB: backend2.cat21.space is forwarded to the real cat21-indexer backend
+ * NO STUB: the orderbook is forwarded to the real cat21-indexer backend
  * running against regtest (the backend validates the bid's buyer inputs against
  * electrs + the cat against cat21-ord, then persists it). Prereqs: the regtest
  * stack AND the backend up (see cat21-create-ask-chain.spec.ts).

@@ -72,7 +72,7 @@ describe('decodeWalletProbeState network normalisation', () => {
   });
 
   it("maps every non-mainnet network id → 'testnet' (testnet, testnet4, signet, regtest, …)", () => {
-    for (const id of ['testnet', 'testnet4', 'signet', 'sbtcTestnet', 'sbtcDevenv', 'devnet']) {
+    for (const id of ['testnet', 'testnet4', 'signet', 'devnet', 'regtest']) {
       const root = persistedRoot({ networks: { currentNetworkId: id } });
       expect(decodeWalletProbeState(root).network).toBe('testnet');
     }
@@ -169,8 +169,7 @@ describe('decodeWalletProbeState bitcoinNetwork (the network named in the hello)
     ['testnet4', 'testnet4'],
     ['signet', 'signet'],
     ['regtest', 'regtest'],
-    // The regtest harness runs the wallet on this built-in id.
-    ['sbtcDevenv', 'regtest'],
+    ['devnet', 'regtest'],
   ])('reads the Bitcoin network of the built-in network %s as %s', (id, expected) => {
     const root = persistedRoot({ networks: { currentNetworkId: id } });
     expect(decodeWalletProbeState(root).bitcoinNetwork).toBe(expected);

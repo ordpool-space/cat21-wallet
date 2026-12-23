@@ -13,8 +13,9 @@ export function getMempoolUrlFromUserSettings(settings: UserSettings): string | 
   const networkConfigurationId = selectNetworkConfigurationId(settings);
   const isCustomNetwork =
     !defaultNetworkConfigurationsSchema.safeParse(networkConfigurationId).success;
-  /* HACK -- Cat21: the built-in regtest network reads its coins and history
-     from its `bitcoinUrl`, the local regtest stack's electrs. Upstream:
+  /* HACK -- Cat21: the built-in regtest network, also under its second name
+     devnet, reads its coins and history from its `bitcoinUrl`, the local
+     regtest stack's electrs. Upstream:
   return isCustomNetwork ||
     networkConfigurationId === WalletDefaultNetworkConfigurationIds.sbtcTestnet ||
     networkConfigurationId === WalletDefaultNetworkConfigurationIds.sbtcDevenv
@@ -22,9 +23,8 @@ export function getMempoolUrlFromUserSettings(settings: UserSettings): string | 
     : null;
   */
   return isCustomNetwork ||
-    networkConfigurationId === WalletDefaultNetworkConfigurationIds.sbtcTestnet ||
-    networkConfigurationId === WalletDefaultNetworkConfigurationIds.sbtcDevenv ||
-    networkConfigurationId === WalletDefaultNetworkConfigurationIds.regtest
+    networkConfigurationId === WalletDefaultNetworkConfigurationIds.regtest ||
+    networkConfigurationId === WalletDefaultNetworkConfigurationIds.devnet
     ? selectBitcoinApiUrl(settings)
     : null;
 }

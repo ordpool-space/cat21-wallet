@@ -853,7 +853,7 @@ describe('background signer: errors', () => {
 
   it('refuses when the wallet is on another network than the one it checked, before the keys', async () => {
     const { signer, keyAccess } = await setup({
-      root: await storedRoot({ networkId: 'sbtcDevenv' }),
+      root: await storedRoot({ networkId: 'regtest' }),
     });
     const psbt = psbtOf(
       [{ script: PAYMENT, amount: 20_000 }],

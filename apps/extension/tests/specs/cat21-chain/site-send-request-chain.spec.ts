@@ -82,7 +82,7 @@ test.describe('A site asks for a plain BTC send (regtest)', () => {
       const popupOpened = context.waitForEvent('page');
       const params = JSON.stringify({
         recipients: [{ address: recipient, amount: String(amountSats) }],
-        network: 'sbtcDevenv',
+        network: 'regtest',
       });
       const answer = page.evaluate(
         `window.LeatherProvider.request('sendTransfer', ${params}).catch(e => e)`

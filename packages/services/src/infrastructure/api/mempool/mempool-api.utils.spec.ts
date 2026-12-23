@@ -1,4 +1,8 @@
-import { NetworkConfiguration, defaultNetworksKeyedById } from '@leather.io/models';
+import {
+  NetworkConfiguration,
+  defaultNetworkConfigurationsSchema,
+  defaultNetworksKeyedById,
+} from '@leather.io/models';
 
 import { UserSettings } from '../../settings/settings.service';
 import { getMempoolUrlFromUserSettings } from './mempool-api.utils';
@@ -37,25 +41,22 @@ describe(getMempoolUrlFromUserSettings.name, () => {
     expect(getMempoolUrlFromUserSettings(makeUserSettings(defaultNetworksKeyedById.testnet))).toBe(
       null
     );
-    expect(getMempoolUrlFromUserSettings(makeUserSettings(defaultNetworksKeyedById.devnet))).toBe(
-      null
-    );
   });
 
-  it('returns the configured bitcoin url for sbtc networks', () => {
-    expect(
-      getMempoolUrlFromUserSettings(makeUserSettings(defaultNetworksKeyedById.sbtcTestnet))
-    ).toEqual(defaultNetworksKeyedById.sbtcTestnet.chain.bitcoin.bitcoinUrl);
-    expect(
-      getMempoolUrlFromUserSettings(makeUserSettings(defaultNetworksKeyedById.sbtcDevenv))
-    ).toEqual(defaultNetworksKeyedById.sbtcDevenv.chain.bitcoin.bitcoinUrl);
+  // HACK -- Cat21: these two names have no network and no Bitcoin API.
+  it.each(['sbtcTestnet', 'sbtcDevenv'])('has no network and no bitcoin url for %s', name => {
+    expect(Object.keys(defaultNetworksKeyedById)).not.toContain(name);
+    expect(defaultNetworkConfigurationsSchema.safeParse(name).success).toBe(false);
   });
 
   // HACK -- Cat21: the built-in regtest network reads its coins and history
   // from the local regtest stack's electrs, its `bitcoinUrl`.
-  it('returns the configured bitcoin url for the built-in regtest network', () => {
+  it('returns the configured bitcoin url for the built-in regtest network and its second name devnet', () => {
     expect(
       getMempoolUrlFromUserSettings(makeUserSettings(defaultNetworksKeyedById.regtest))
+    ).toEqual('http://localhost:3010');
+    expect(
+      getMempoolUrlFromUserSettings(makeUserSettings(defaultNetworksKeyedById.devnet))
     ).toEqual('http://localhost:3010');
   });
 

@@ -32,7 +32,7 @@ const PRICE_SATS = 50_000;
  *   2. INTENT TRUTH    — askSats / payTo / ordinalsAddress / network read back
  *      from the backend match what the user typed and the wallet's addresses.
  *
- * NO STUB: backend2.cat21.space is forwarded to the REAL cat21-indexer backend
+ * NO STUB: the orderbook is forwarded to the REAL cat21-indexer backend
  * running locally against regtest (BACKEND_NETWORK=regtest, ORD_API_URL -> the
  * local cat21-ord, MariaDB). The backend verifies the wallet's real BIP-322
  * session, cross-checks cat ownership against cat21-ord, and persists the

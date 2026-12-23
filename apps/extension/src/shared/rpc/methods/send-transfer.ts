@@ -30,9 +30,9 @@ function defaultNetworkIdToBitcoinNetworkMode(
     case 'testnet':
     case 'testnet4':
       return 'testnet';
-    case 'sbtcTestnet':
-    case 'sbtcDevenv':
+    // HACK -- Cat21: `devnet`, also by its Bitcoin name.
     case 'devnet':
+    case 'regtest':
       return 'regtest';
     case 'signet':
       return 'signet';

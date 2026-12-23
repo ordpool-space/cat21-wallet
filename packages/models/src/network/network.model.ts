@@ -44,8 +44,6 @@ export enum WalletDefaultNetworkConfigurationIds {
   testnet = 'testnet',
   testnet4 = 'testnet4',
   signet = 'signet',
-  sbtcTestnet = 'sbtcTestnet',
-  sbtcDevenv = 'sbtcDevenv',
   devnet = 'devnet',
   // HACK -- Cat21: `regtest` is the Bitcoin-standard name for the
   // same network upstream Leather calls `devnet` (devnet is a
@@ -62,8 +60,6 @@ export const defaultNetworkConfigurationsSchema = z.enum([
   'testnet',
   'testnet4',
   'signet',
-  'sbtcTestnet',
-  'sbtcDevenv',
   'devnet',
   // HACK -- Cat21: see `WalletDefaultNetworkConfigurationIds.regtest`.
   'regtest',
@@ -198,45 +194,11 @@ const networkSignet: NetworkConfiguration = {
   },
 };
 
-const networkSbtcTestnet: NetworkConfiguration = {
-  id: WalletDefaultNetworkConfigurationIds.sbtcTestnet,
-  name: 'sBTC Testnet',
-  chain: {
-    stacks: {
-      blockchain: 'stacks',
-      chainId: ChainId.Testnet,
-      url: HIRO_API_BASE_URL_TESTNET,
-    },
-    bitcoin: {
-      blockchain: 'bitcoin',
-      bitcoinNetwork: 'regtest',
-      mode: 'regtest',
-      bitcoinUrl: 'https://beta.sbtc-mempool.tech/api/proxy',
-    },
-  },
-};
-
-const networkSbtcDevenv: NetworkConfiguration = {
-  id: WalletDefaultNetworkConfigurationIds.sbtcDevenv,
-  name: 'sBTC Devenv',
-  chain: {
-    stacks: {
-      blockchain: 'stacks',
-      chainId: ChainId.Testnet,
-      url: 'http://localhost:3999',
-    },
-    bitcoin: {
-      blockchain: 'bitcoin',
-      bitcoinNetwork: 'regtest',
-      mode: 'regtest',
-      bitcoinUrl: 'http://localhost:3010/api/proxy',
-    },
-  },
-};
-
 const networkDevnet: NetworkConfiguration = {
   id: WalletDefaultNetworkConfigurationIds.devnet,
-  name: 'Devnet',
+  // HACK -- Cat21: devnet is a second name of regtest, so it shows as regtest.
+  // Upstream: name: 'Devnet',
+  name: 'Regtest',
   chain: {
     stacks: {
       blockchain: 'stacks',
@@ -247,7 +209,10 @@ const networkDevnet: NetworkConfiguration = {
       blockchain: 'bitcoin',
       bitcoinNetwork: 'regtest',
       mode: 'regtest',
+      /* HACK -- Cat21: devnet is a second name of regtest. Upstream:
       bitcoinUrl: 'http://localhost:18443',
+      */
+      bitcoinUrl: 'http://localhost:3010',
     },
   },
 };
@@ -288,8 +253,6 @@ export const defaultNetworksKeyedById: Record<
   [WalletDefaultNetworkConfigurationIds.testnet4]: networkTestnet4,
   [WalletDefaultNetworkConfigurationIds.testnet]: networkTestnet,
   [WalletDefaultNetworkConfigurationIds.signet]: networkSignet,
-  [WalletDefaultNetworkConfigurationIds.sbtcTestnet]: networkSbtcTestnet,
-  [WalletDefaultNetworkConfigurationIds.sbtcDevenv]: networkSbtcDevenv,
   [WalletDefaultNetworkConfigurationIds.devnet]: networkDevnet,
   // HACK -- Cat21: Bitcoin-standard regtest slot; see `networkRegtest`.
   [WalletDefaultNetworkConfigurationIds.regtest]: networkRegtest,

@@ -82,8 +82,8 @@ test.describe('with no wallet page open', () => {
   }) => {
     let [worker] = context.serviceWorkers();
     if (!worker) worker = await context.waitForEvent('serviceworker');
-    // The regtest harness runs the wallet on the built-in `sbtcDevenv` network,
-    // whose Bitcoin network is regtest. Only the stored state changes; no page
+    // The regtest harness runs the wallet on the built-in `regtest`
+    // network. Only the stored state changes; no page
     // of the wallet is opened.
     await worker.evaluate(async () => {
       const stored = await chrome.storage.local.get('persist:root');
@@ -91,7 +91,7 @@ test.describe('with no wallet page open', () => {
       await chrome.storage.local.set({
         'persist:root': {
           ...(typeof root === 'object' && root !== null ? root : {}),
-          networks: { currentNetworkId: 'sbtcDevenv', ids: [], entities: {} },
+          networks: { currentNetworkId: 'regtest', ids: [], entities: {} },
         },
       });
     });

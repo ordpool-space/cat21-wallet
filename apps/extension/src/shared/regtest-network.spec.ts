@@ -29,3 +29,11 @@ describe('the built-in regtest network', () => {
     });
   });
 });
+
+describe('devnet, the second name of regtest', () => {
+  it('is regtest in everything but its id: name, servers and addresses', () => {
+    const { devnet, regtest } = defaultNetworksKeyedById;
+    expect(devnet.name).toBe(regtest.name);
+    expect(devnet.chain.bitcoin).toEqual(regtest.chain.bitcoin);
+  });
+});

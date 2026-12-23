@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { useSelector } from 'react-redux';
+
+// import { useSelector } from 'react-redux';
 
 import {
   ChainId,
@@ -18,7 +19,7 @@ import { whenStacksChainId } from '@leather.io/stacks';
 import { useAppDispatch } from '@app/store';
 
 import { networksActions } from './networks.actions';
-import { selectAppRequestedNetworkId, useCurrentNetwork } from './networks.selectors';
+import { useCurrentNetwork } from './networks.selectors';
 import { PersistedNetworkConfiguration } from './networks.slice';
 
 export function getStacksNetworkFromChainId(chainId: number) {
@@ -98,6 +99,8 @@ export function useNetworksActions() {
   );
 }
 
+/* HACK -- Cat21: `useCurrentNetworkId` reads the id of the current network. Upstream:
 export function useAppRequestedNetworkId() {
   return useSelector(selectAppRequestedNetworkId);
 }
+*/

@@ -35,7 +35,7 @@ const CLEAN_FUNDING_BTC = 0.001; // 100_000 sats, well above
 
 // All four asset classes the wallet guards. Cats come from cat21-ord
 // (--index-cat21); inscriptions + runes + rare sats come from the full ord
-// (ord.ordpool.space, --index-runes --index-sats), the two `/output` sources the
+// (--index-runes --index-sats), the two `/output` sources the
 // SDK's `classifyOutpoint` merges.
 const ASSET_CLASSES: DirtyCoinAsset[] = ['inscription', 'cat', 'rune', 'rareSat'];
 

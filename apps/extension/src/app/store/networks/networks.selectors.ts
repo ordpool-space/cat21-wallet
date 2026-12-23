@@ -11,7 +11,6 @@ import {
 import { initialSearchParams } from '@app/common/initial-search-params';
 import { RootState } from '@app/store';
 
-import { useAppRequestedNetworkId } from './networks.hooks';
 import { networksAdapter } from './networks.slice';
 import {
   findMatchingNetworkKey,
@@ -35,7 +34,8 @@ const selectNetworks = createSelector(
 
 const selectCurrentNetworkId = createSelector(selectNetworksSlice, state => state.currentNetworkId);
 
-export const selectAppRequestedNetworkId = createSelector(selectNetworks, networks => {
+// HACK -- Cat21: read in this file only. Upstream: `export const`.
+const selectAppRequestedNetworkId = createSelector(selectNetworks, networks => {
   // CoreAPI URL and networkChainId are from legacy Stacks transactions
   const coreApiUrl = initialSearchParams.get('coreApiUrl');
   const networkChainId = initialSearchParams.get('networkChainId');
@@ -61,9 +61,13 @@ export function useNetworks(): Record<string, NetworkConfiguration> {
 }
 
 export function useCurrentNetworkId() {
+  /* HACK -- Cat21: the id of the network the wallet is on, so the id and the
+     configuration never name two networks. Upstream:
   const requestNetworkId = useAppRequestedNetworkId();
   const currentNetworkId = useSelector(selectCurrentNetworkId);
   return requestNetworkId ?? currentNetworkId;
+  */
+  return useSelector(selectCurrentNetwork).id;
 }
 
 export function useCurrentNetwork(): NetworkConfiguration {

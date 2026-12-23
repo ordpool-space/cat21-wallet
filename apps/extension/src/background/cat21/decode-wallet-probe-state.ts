@@ -28,7 +28,7 @@
  *   - `network`: `WalletDefaultNetworkConfigurationIds.mainnet` etc.
  *     from `packages/models/src/network/network.model.ts`. Only
  *     'mainnet' maps to 'mainnet'; every other id (testnet,
- *     testnet4, signet, sbtcTestnet, sbtcDevenv, devnet, regtest)
+ *     testnet4, signet, devnet, regtest)
  *     normalises to 'testnet' for the agent-facing label.
  *   - `accountId`: format `<fingerprint>:<accountIndex>` matches
  *     `accountIdToSliceKey` in
@@ -140,8 +140,7 @@ function decodeNetwork(value: unknown): 'mainnet' | 'testnet' {
  * built-in networks, overlaid with the ones the user added (stored flat,
  * `PersistedNetworkConfiguration`, and turned into the multichain shape by the
  * popup's own `transformNetworkStateToMultichainStucture`), looked up by
- * `currentNetworkId`. The regtest harness, for one, runs on the built-in
- * `sbtcDevenv` id, whose Bitcoin network is `regtest`.
+ * `currentNetworkId`.
  *
  * `known` is false when that lookup finds nothing (an unknown id, or
  * an added network stored without the fields below). The configuration is then

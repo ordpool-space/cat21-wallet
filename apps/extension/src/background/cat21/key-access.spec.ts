@@ -102,7 +102,7 @@ describe('key access: public values for the read tools', () => {
     ['mainnet', 'mainnet', 0],
     ['mainnet', 'mainnet', 1],
     ['testnet', 'testnet', 1],
-    ['sbtcDevenv', 'regtest', 2],
+    ['regtest', 'regtest', 2],
   ] as const)(
     'on network %s (mode %s), account %i matches the derivation the popup uses',
     async (networkId, mode, accountIndex) => {
@@ -128,7 +128,7 @@ describe('key access: the payment descriptor for the coin reads', () => {
   it.each([
     ['mainnet', 'mainnet', 0],
     ['testnet', 'testnet', 1],
-    ['sbtcDevenv', 'regtest', 2],
+    ['regtest', 'regtest', 2],
   ] as const)(
     "on network %s (mode %s), account %i: the popup's native-segwit descriptor, public part only",
     async (networkId, mode, accountIndex) => {

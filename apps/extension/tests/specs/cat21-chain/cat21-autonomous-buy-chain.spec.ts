@@ -52,7 +52,7 @@ function scriptHexFor(address: string): string {
  * Setup mints a cat owned by a SELLER (non-wallet). Agent mode on, an AUTONOMOUS
  * buy intent stashed as the NMH host does (the seller payout address is carried
  * in the intent, per "never derive a payment address from an on-chain lookup").
- * Open the confirm route in a fresh popup page, NO click. NO STUB: backend2.cat21.space is
+ * Open the confirm route in a fresh popup page, NO click. NO STUB: the orderbook is
  * forwarded to the real cat21-indexer backend on regtest, which validates the
  * bid's buyer inputs against electrs + the cat against cat21-ord before
  * persisting. We prove:
