@@ -23,10 +23,10 @@ on:
 env:
   # Harden installs against transient registry blips like ECONNRESET: more
   # retries over a longer backoff window than npm's default of 2.
-  npm_config_fetch_retries: "5"
-  npm_config_fetch_retry_mintimeout: "20000"
-  npm_config_fetch_retry_maxtimeout: "120000"
-  npm_config_fetch_timeout: "600000"
+  npm_config_fetch_retries: '5'
+  npm_config_fetch_retry_mintimeout: '20000'
+  npm_config_fetch_retry_maxtimeout: '120000'
+  npm_config_fetch_timeout: '600000'
   DO_NOT_TRACK: 1
 
 permissions:
@@ -38,9 +38,15 @@ concurrency:
 
 jobs:
   cat21-e2e:
-    name: cat21-caps-e2e
+    # Two halves of one lane, each a check of its own: a commit is green when both are.
+    # scripts/check-idle-specs.mjs asks Playwright for the tests of each half.
+    name: cat21-caps-e2e-${{ matrix.shard }}-of-2
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     defaults:
       run:
         working-directory: apps/extension
@@ -96,8 +102,10 @@ jobs:
             tests/specs/cat21 \
             tests/specs/activity \
             tests/specs/compliance-checks \
+            tests/specs/home-tabs \
             tests/specs/manage-transaction/rbf-btc.spec.ts \
             tests/specs/onboarding \
+            tests/specs/receive \
             tests/specs/rpc-get-addresses \
             tests/specs/rpc-message-signing \
             tests/specs/rpc-open \
@@ -108,6 +116,7 @@ jobs:
             tests/specs/settings \
             tests/specs/store-migrations \
             --grep-invert "Rpc: stx_getAddresses|generates the correct stacks address" \
+            --shard=${{ matrix.shard }}/2 \
             --workers=1
         env:
           # A Chrome net log per browser context (netLogArgs in
@@ -124,7 +133,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: cat21-e2e-net-log
+          name: cat21-e2e-net-log-${{ matrix.shard }}
           path: apps/extension/net-log
           retention-days: 7
           if-no-files-found: warn
@@ -133,7 +142,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: cat21-e2e-report
+          name: cat21-e2e-report-${{ matrix.shard }}
           path: apps/extension/test-results
           retention-days: 3
           if-no-files-found: ignore

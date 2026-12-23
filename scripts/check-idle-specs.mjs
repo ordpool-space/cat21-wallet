@@ -5,25 +5,36 @@
  * A spec nobody runs protects nothing: it turns red without anyone noticing.
  * The script takes every `*.spec.*` and `*.test.*` file of the repo and asks
  * the test runners themselves which of them the workflows run:
- *   - only a workflow that starts on its own counts (push, pull request, merge
- *     queue, schedule), with branch and path filters that main and a file of the
- *     repo pass; a manual or reusable one does not;
+ *   - only a workflow that starts by a push to main or on a schedule counts, and
+ *     for a push only for the spec files its path filter takes: a change of the
+ *     spec has to start it. One for pull requests alone does not count, since
+ *     changes reach main without one;
  *   - `pnpm test:unit` runs `vitest run` in every workspace that has a
  *     `test:unit` script, so `vitest list` answers per workspace;
  *   - `playwright test <args>` is asked again with the same arguments and
- *     `--list`;
+ *     `--list`, once per shard: `--shard=${{ matrix.shard }}/2` runs what the
+ *     shards named in the job's matrix run together;
  *   - a file whose tests are all skipped is not run. One that holds nothing but
- *     `todo` tests is a plan and needs no entry.
+ *     `todo` tests is a plan and needs no entry;
+ *   - a file with test calls is a spec file whatever its name.
+ * Every `skip`, `fixme`, `skipIf`, `runIf` and `only` in a file that is run
+ * needs an entry with their number.
  * A test command in a form the script does not know, one behind an `if:` of its
  * step, its job or a job it needs, and a title filter in a runner's config fail
  * it: what cannot be read is not known to run.
  *
  * Exceptions: scripts/idle-specs-exceptions.txt, one per line,
  *   <path>|<full title "describe > test", or * for the whole file>|<reason>
- * An entry fails the script when its file is gone and when its file or title is
- * run. The list only shrinks: an entry that the list of the base commit does not
- * hold fails too, and so does a base that cannot be read. A base without this
- * script has no list to compare with.
+ *   <path>|skips <number>|<reason>
+ * An entry fails the script when its file is gone, when its file or title is
+ * run, and when the number of skips is another one. The list only shrinks: it
+ * has exactly `ENTRIES` entries, so one less lowers that number in the same
+ * change; and an entry that the list of the base commit does not hold, or not
+ * with as many skips, fails too, as does a base that cannot be read. A base
+ * without this script has no list to compare with.
+ *
+ * Not seen: a workflow switched off on GitHub itself, which no file of the repo
+ * says, and a test that ends early by its own `if` or `return`.
  *
  * Needs built packages (the vitest configs import one).
  * Usage: node scripts/check-idle-specs.mjs [--base <commit>], origin/main by default
@@ -35,15 +46,32 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import ts from 'typescript';
 
-const REASONS = ['stacks', 'ui', 'plan', 'not a test', 'goes with apps/web'];
+/** How many entries the list has. It only goes down. */
+const ENTRIES = 42;
+const REASONS = [
+  'stacks',
+  'red, needs repair',
+  'feature removed',
+  'plan',
+  'not a test',
+  'goes with apps/web',
+  'one case of a table',
+];
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const listFile = 'scripts/idle-specs-exceptions.txt';
 const scriptFile = 'scripts/check-idle-specs.mjs';
 const specFile = /\.(spec|test)\.[cm]?[jt]sx?$/u;
-const automaticTriggers = ['push', 'pull_request', 'merge_group', 'schedule'];
-const knownTriggers = [...automaticTriggers, 'workflow_dispatch', 'workflow_call'];
+const automaticTriggers = ['push', 'schedule'];
+const knownTriggers = [
+  ...automaticTriggers,
+  'pull_request',
+  'merge_group',
+  'workflow_dispatch',
+  'workflow_call',
+];
 const testCommand =
   /\b(playwright test|vitest|test:[a-z]\S*|(?:pnpm|turbo|turbo run|npm run) test)(?=\s|$)/u;
 
@@ -104,9 +132,9 @@ function canStart(name, block, files) {
     if (!line.trim() || indentOf(line) !== 4) return;
     filters.set(line.trim().replace(/:.*$/u, ''), listAt(block, at));
   });
-  if (name === 'schedule' || name === 'merge_group') return true;
+  if (name === 'schedule') return true;
   for (const key of filters.keys())
-    if (!/^(branches|paths|tags)(-ignore)?$|^types$/u.test(key))
+    if (!/^(branches|paths|tags)(-ignore)?$/u.test(key))
       throw new Error(`unknown filter ${key} of ${name}`);
   const branches = filters.get('branches');
   // A push that names tags alone starts for no branch.
@@ -165,12 +193,26 @@ function isConditional(jobs, name) {
 const directoryIn = lines =>
   lines.map(line => /^\s*(?:- )?working-directory:\s*(\S+)/u.exec(line)?.[1]).find(Boolean);
 
-/** The test commands an automatic workflow runs, each with its directory. */
+/** The shards a job's matrix names; any other key of a matrix could leave some out. */
+function shardsOf(job) {
+  const at = job.findIndex(line => /^ {6}matrix:/u.test(line));
+  const matrix = at === -1 ? [] : blockAt(job, at);
+  const keys = matrix.filter(line => line.trim() && indentOf(line) === 8);
+  if (keys.length !== 1 || !/^ {8}shard:/u.test(keys[0]))
+    throw new Error('a shard without a matrix that names `shard` alone');
+  return listAt(matrix, matrix.indexOf(keys[0]));
+}
+
+/**
+ * The test commands an automatic workflow runs, each with its directory and
+ * whether a change of a file starts it. A sharded command is one per shard.
+ */
 function testCommandsOf(text, files = ['a.ts']) {
   const lines = text
     .split('\n')
     .map(line => (/^\s*#/u.test(line) ? '' : line.replace(/\s#.*$/u, '')));
   if (!startsItself(lines, files)) return [];
+  const startsFor = file => startsItself(lines, [file]);
   const jobs = jobsOf(lines);
   const commands = [];
   for (const [name, job] of jobs) {
@@ -197,7 +239,10 @@ function testCommandsOf(text, files = ['a.ts']) {
         step.some(entry => /^\s*(- )?(if|continue-on-error):/u.test(entry))
       )
         throw new Error(`conditional test command: ${command}`);
-      commands.push({ command, cwd: directoryIn(step) ?? directoryIn(jobHead) ?? '.' });
+      const cwd = directoryIn(step) ?? directoryIn(jobHead) ?? '.';
+      const shard = '${{ matrix.shard }}';
+      for (const number of command.includes(shard) ? shardsOf(jobHead) : [''])
+        commands.push({ command: command.replaceAll(shard, number), cwd, startsFor });
     });
   }
   return commands;
@@ -228,12 +273,12 @@ function readCommand(command) {
   return { runner: 'playwright', args: rest.slice(2) };
 }
 
-/** `args` without the flags that pick tests by title. */
-function withoutTitleFilter(args) {
+/** `args` without the flags that pick tests by title or shard. */
+function withoutFilters(args) {
   const kept = [];
   for (let i = 0; i < args.length; i += 1) {
     if (['--grep', '-g', '--grep-invert'].includes(args[i])) i += 1;
-    else if (!/^--grep(-invert)?=/u.test(args[i])) kept.push(args[i]);
+    else if (!/^--(grep(-invert)?|shard)=/u.test(args[i])) kept.push(args[i]);
   }
   return kept;
 }
@@ -250,6 +295,61 @@ function isPlan(text) {
   return calls.length > 0 && calls.every(([, modifiers]) => modifiers === '.todo');
 }
 
+function parse(text, name) {
+  const kind = /x$/u.test(name) ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  return ts.createSourceFile(name, text, ts.ScriptTarget.Latest, false, kind);
+}
+
+function countNodes(node, isCounted) {
+  let count = isCounted(node) ? 1 : 0;
+  ts.forEachChild(node, child => {
+    count += countNodes(child, isCounted);
+  });
+  return count;
+}
+
+/** `it` of `it.each(rows)`: the name a chain of calls and properties begins with. */
+function rootOf(node) {
+  let root = node;
+  while (ts.isPropertyAccessExpression(root) || ts.isCallExpression(root)) root = root.expression;
+  return ts.isIdentifier(root) ? root.text : '';
+}
+
+const testNames = ['it', 'test', 'describe'];
+
+/** How often a spec file names one of the ways to leave a test out. */
+function skipsIn(text, name = 'a.tsx') {
+  const ways = ['skip', 'fixme', 'skipIf', 'runIf'];
+  return countNodes(parse(text, name), node => {
+    if (ts.isPropertyAccessExpression(node))
+      return (
+        ways.includes(node.name.text) ||
+        (node.name.text === 'only' && testNames.includes(rootOf(node)))
+      );
+    if (ts.isElementAccessExpression(node))
+      return ts.isStringLiteralLike(node.argumentExpression)
+        ? [...ways, 'only'].includes(node.argumentExpression.text)
+        : false;
+    if (ts.isPropertyAssignment(node) || ts.isBindingElement(node))
+      return [...ways, 'only'].includes((node.propertyName ?? node.name).text);
+    return false;
+  });
+}
+
+/** Whether a file calls `describe`, `it` or `test` with a title and a function. */
+function holdsTests(text, name = 'a.tsx') {
+  if (!/\b(?:describe|it|test)\b[^;]*\(/u.test(text)) return false;
+  return (
+    countNodes(
+      parse(text, name),
+      node =>
+        ts.isCallExpression(node) &&
+        testNames.includes(rootOf(node.expression)) &&
+        node.arguments.slice(1).some(a => ts.isArrowFunction(a) || ts.isFunctionExpression(a))
+    ) > 0
+  );
+}
+
 function readExceptions(text) {
   return text
     .split('\n')
@@ -258,34 +358,51 @@ function readExceptions(text) {
       const [file, title, reason, ...rest] = line.split('|');
       if (!file || !title || rest.length > 0 || !REASONS.includes(reason))
         throw new Error(
-          `${listFile}: not "<path>|<full title or *>|<${REASONS.join(', ')}>": ${line}`
+          `${listFile}: not "<path>|<full title, * or skips n>|<${REASONS.join(' or ')}>": ${line}`
         );
-      return { file, title, reason };
+      const skips = /^skips ([1-9]\d*)$/u.exec(title)?.[1];
+      return skips
+        ? { file, title: 'skips', reason, skips: Number(skips) }
+        : { file, title, reason };
     });
 }
 
 /**
  * `specs`: every spec file. `run`: the files a workflow runs. `left`: per run
- * file, the titles its workflow leaves out. `base`: the exceptions of the base
- * commit, or null when it has none to compare with.
+ * file, the titles its workflow leaves out. `skips`: per run file, how often it
+ * leaves a test out itself. `entries`: how many exceptions there have to be.
+ * `base`: the exceptions of the base commit, or null when it has none to compare
+ * with.
  */
-function judge({ specs, run, left, exceptions, base }) {
+function judge({ specs, run, left, skips, exceptions, entries, base }) {
   const errors = [];
+  if (exceptions.length > entries)
+    errors.push(`${exceptions.length} entries, the list only shrinks: at most ${entries}`);
+  if (exceptions.length < entries)
+    errors.push(`${exceptions.length} entries: lower ENTRIES from ${entries} in ${scriptFile}`);
   const whole = new Set(exceptions.filter(e => e.title === '*').map(e => e.file));
   const seen = new Set();
-  const inBase = base && new Set(base.map(e => `${e.file}|${e.title}`));
-  for (const { file, title } of exceptions) {
+  const inBase = base && new Map(base.map(e => [`${e.file}|${e.title}`, e.skips ?? 1]));
+  for (const { file, title, skips: count = 1 } of exceptions) {
     const key = `${file}|${title}`;
     if (seen.has(key)) errors.push(`listed twice: ${key}`);
     seen.add(key);
-    if (inBase && !inBase.has(key)) errors.push(`new entry, the list only shrinks: ${key}`);
+    if (inBase && count > (inBase.get(key) ?? 0))
+      errors.push(`new entry, the list only shrinks: ${key}`);
     if (!specs.includes(file)) errors.push(`listed, but there is no such file: ${file}`);
-    else if (title === '*' && run.has(file)) errors.push(`listed, but a workflow runs it: ${file}`);
+    else if (title === 'skips') {
+      if (!skips.has(file)) errors.push(`listed, but no test in it is skipped: ${file}`);
+    } else if (title === '*' && run.has(file))
+      errors.push(`listed, but a workflow runs it: ${file}`);
     else if (title !== '*' && !(left.get(file) ?? []).includes(title))
       errors.push(`listed, but no workflow leaves such a title out: ${key}`);
   }
   for (const file of specs)
     if (!run.has(file) && !whole.has(file)) errors.push(`no workflow runs it: ${file}`);
+  for (const [file, count] of skips) {
+    const listed = exceptions.find(e => e.file === file && e.title === 'skips')?.skips ?? 0;
+    if (count !== listed) errors.push(`skips ${count}, the list says ${listed}: ${file}`);
+  }
   for (const [file, titles] of left)
     for (const name of titles)
       if (!exceptions.some(e => e.file === file && e.title === name))
@@ -352,7 +469,10 @@ async function main(baseCommit) {
   const files = gitText('ls-files', '-co', '--exclude-standard')
     .split('\n')
     .filter(file => file && existsSync(path.join(root, file)));
-  const specs = files.filter(file => specFile.test(file));
+  const textOf = file => readFileSync(path.join(root, file), 'utf8');
+  const specs = files.filter(
+    file => specFile.test(file) || (/\.[cm]?[jt]sx?$/u.test(file) && holdsTests(textOf(file), file))
+  );
   const run = new Set();
   const planned = new Map();
   const kept = new Map();
@@ -369,7 +489,7 @@ async function main(baseCommit) {
     .flatMap(name => {
       try {
         return testCommandsOf(readFileSync(path.join(root, workflows, name), 'utf8'), files).map(
-          ({ command, cwd }) => ({ cwd, ...readCommand(command) })
+          ({ command, cwd, startsFor }) => ({ cwd, startsFor, ...readCommand(command) })
         );
       } catch (error) {
         throw new Error(`${name}: ${error.message}`);
@@ -377,7 +497,8 @@ async function main(baseCommit) {
     });
 
   const scriptsOf = file => JSON.parse(readFileSync(path.join(root, file), 'utf8')).scripts ?? {};
-  if (commands.some(({ runner }) => runner === 'vitest')) {
+  const units = commands.filter(({ runner }) => runner === 'vitest');
+  if (units.length > 0) {
     if (scriptsOf('package.json')['test:unit'] !== 'turbo run test:unit')
       throw new Error('package.json: test:unit is not `turbo run test:unit`');
     const workspaces = files.filter(file =>
@@ -391,18 +512,20 @@ async function main(baseCommit) {
         return vitestFiles(path.dirname(file));
       })
     );
-    for (const file of lists.flat()) run.add(file);
+    for (const file of lists.flat())
+      if (units.some(({ startsFor }) => startsFor(file))) run.add(file);
     for (const file of specs)
       if (!run.has(file) && isPlan(readFileSync(path.join(root, file), 'utf8'))) run.add(file);
   }
 
-  for (const { runner, cwd, args } of commands) {
+  for (const { runner, cwd, args, startsFor } of commands) {
     if (runner !== 'playwright') continue;
     for (const [file, titles] of await playwrightTests(cwd, args)) {
+      if (!startsFor(file)) continue;
       run.add(file);
       kept.set(file, [...(kept.get(file) ?? []), ...titles]);
     }
-    for (const [file, titles] of await playwrightTests(cwd, withoutTitleFilter(args)))
+    for (const [file, titles] of await playwrightTests(cwd, withoutFilters(args)))
       planned.set(file, titles);
   }
   const left = new Map();
@@ -411,8 +534,23 @@ async function main(baseCommit) {
     if (missing.length > 0 && run.has(file)) left.set(file, missing);
   }
 
-  const exceptions = readExceptions(readFileSync(path.join(root, listFile), 'utf8'));
-  const errors = judge({ specs, run, left, exceptions, base: exceptionsAt(baseCommit) });
+  const skips = new Map(
+    specs
+      .filter(file => run.has(file))
+      .map(file => [file, skipsIn(textOf(file), file)])
+      .filter(([, count]) => count > 0)
+  );
+
+  const exceptions = readExceptions(textOf(listFile));
+  const errors = judge({
+    specs,
+    run,
+    left,
+    skips,
+    exceptions,
+    entries: ENTRIES,
+    base: exceptionsAt(baseCommit),
+  });
   for (const error of errors) console.error(error);
   console.log(
     `${specs.length} spec files, ${specs.filter(file => run.has(file)).length} run by a workflow, ${exceptions.length} exceptions, ${errors.length} errors`
@@ -441,11 +579,15 @@ function selfTest() {
     specs: ['a.spec.ts', 'b.spec.ts'],
     run: new Set(['a.spec.ts']),
     left: new Map(),
-    exceptions: [{ file: 'b.spec.ts', title: '*', reason: 'ui' }],
-    base: [{ file: 'b.spec.ts', title: '*', reason: 'ui' }],
+    skips: new Map(),
+    entries: 1,
+    exceptions: [{ file: 'b.spec.ts', title: '*', reason: 'stacks' }],
+    base: [{ file: 'b.spec.ts', title: '*', reason: 'stacks' }],
   };
   check('clean', judge(state), []);
-  check('idle file', judge({ ...state, exceptions: [] }), ['no workflow runs it: b.spec.ts']);
+  check('idle file', judge({ ...state, exceptions: [], entries: 0 }), [
+    'no workflow runs it: b.spec.ts',
+  ]);
   check('listed and run', judge({ ...state, run: new Set(state.specs) }), [
     'listed, but a workflow runs it: b.spec.ts',
   ]);
@@ -457,19 +599,24 @@ function selfTest() {
   ]);
   check(
     'an entry less than the base',
-    judge({ ...state, run: new Set(state.specs), exceptions: [] }),
+    judge({ ...state, run: new Set(state.specs), exceptions: [], entries: 0 }),
     []
   );
   check('no list to compare with', judge({ ...state, base: null }), []);
   check(
     'listed twice',
-    judge({ ...state, exceptions: [...state.exceptions, ...state.exceptions] }),
+    judge({ ...state, entries: 2, exceptions: [...state.exceptions, ...state.exceptions] }),
     ['listed twice: b.spec.ts|*']
   );
-  const title = { file: 'a.spec.ts', title: 'old > x', reason: 'ui' };
+  const title = { file: 'a.spec.ts', title: 'old > x', reason: 'stacks' };
   const partly = { ...state, left: new Map([['a.spec.ts', ['old > x']]]) };
   check('title left out', judge(partly), ['its workflow leaves this test out: a.spec.ts: old > x']);
-  const listed = { ...partly, exceptions: [...state.exceptions, title], base: null };
+  const listed = {
+    ...partly,
+    exceptions: [...state.exceptions, title],
+    entries: 2,
+    base: null,
+  };
   check('title listed', judge(listed), []);
   check(
     'part of a title',
@@ -483,10 +630,41 @@ function selfTest() {
     'listed, but no workflow leaves such a title out: a.spec.ts|old > x',
   ]);
 
-  check('exception', readExceptions('# c\n\na.spec.ts|*|ui\n'), [
-    { file: 'a.spec.ts', title: '*', reason: 'ui' },
+  check('more entries than ever', judge({ ...state, entries: 0 }), [
+    '1 entries, the list only shrinks: at most 0',
   ]);
-  for (const line of ['a|*|other', 'a|ui', 'a|*|ui|more'])
+  check('an entry less, the number as it was', judge({ ...state, entries: 2 }), [
+    '1 entries: lower ENTRIES from 2 in scripts/check-idle-specs.mjs',
+  ]);
+  const skipped = { ...state, skips: new Map([['a.spec.ts', 2]]) };
+  const skips = count => ({
+    entries: 2,
+    exceptions: [...state.exceptions, { file: 'a.spec.ts', title: 'skips', skips: count }],
+  });
+  check('skips not listed', judge(skipped), ['skips 2, the list says 0: a.spec.ts']);
+  check('skips listed', judge({ ...skipped, ...skips(2), base: null }), []);
+  check('another number of skips', judge({ ...skipped, ...skips(3), base: null }), [
+    'skips 2, the list says 3: a.spec.ts',
+  ]);
+  check('listed skips are gone', judge({ ...state, ...skips(2), base: null }), [
+    'listed, but no test in it is skipped: a.spec.ts',
+  ]);
+  check('more skips than the base', judge({ ...skipped, ...skips(2), base: skips(1).exceptions }), [
+    'new entry, the list only shrinks: a.spec.ts|skips',
+  ]);
+  check(
+    'fewer skips than the base',
+    judge({ ...skipped, ...skips(2), base: skips(3).exceptions }),
+    []
+  );
+
+  check('skips entry', readExceptions('a.spec.ts|skips 2|stacks'), [
+    { file: 'a.spec.ts', title: 'skips', reason: 'stacks', skips: 2 },
+  ]);
+  check('exception', readExceptions('# c\n\na.spec.ts|*|stacks\n'), [
+    { file: 'a.spec.ts', title: '*', reason: 'stacks' },
+  ]);
+  for (const line of ['a|*|other', 'a|stacks', 'a|*|stacks|more', 'a|skips 0|x'])
     check(line, message(() => readExceptions(line)).endsWith(line), true);
 
   const workflow = (on, step, head = '') =>
@@ -496,6 +674,39 @@ function selfTest() {
     { command: 'pnpm test:unit', cwd: '.' },
   ]);
   check('manual', testCommandsOf(workflow('  workflow_dispatch:', unit)), []);
+  check('pull request alone', testCommandsOf(workflow('  pull_request:', unit)), []);
+  check(
+    'pull request with a label',
+    testCommandsOf(workflow('  pull_request:\n    types: [labeled]', unit)),
+    []
+  );
+  check('merge queue alone', testCommandsOf(workflow('  merge_group:', unit)), []);
+  check('schedule', testCommandsOf(workflow('  schedule:', unit)).length, 1);
+  const [onSource] = testCommandsOf(workflow("  push:\n    paths: ['src/**']", unit), ['src/a.ts']);
+  check(
+    'a change of the spec starts it',
+    ['src/a.spec.ts', 'tests/a.spec.ts'].map(onSource.startsFor),
+    [true, false]
+  );
+  const sharded = (matrix, shards = '1, 2') =>
+    testCommandsOf(
+      workflow(
+        '  push:',
+        'run: pnpm playwright test --shard=${{ matrix.shard }}/2',
+        `    strategy:\n      matrix:\n        ${matrix}: [${shards}]\n`
+      )
+    ).map(({ command }) => command);
+  check('two shards', sharded('shard'), [
+    'pnpm playwright test --shard=1/2',
+    'pnpm playwright test --shard=2/2',
+  ]);
+  check('one shard of two', sharded('shard', '1'), ['pnpm playwright test --shard=1/2']);
+  for (const matrix of ['part', "exclude: ['a']\n        shard"])
+    check(
+      `matrix ${matrix}`,
+      message(() => sharded(matrix)),
+      'a shard without a matrix that names `shard` alone'
+    );
   check('manual inline', testCommandsOf(`on: workflow_dispatch\njobs:\n`), []);
   check(
     'unknown trigger',
@@ -579,6 +790,25 @@ function selfTest() {
   check('skipped file', isPlan("describe.skip('a', () => {\n  it('b', () => {});\n});"), false);
   check('skipped test in a plan', isPlan("it.todo('a');\nit.skip('b', () => {});"), false);
 
+  for (const [code, count] of [
+    ["it('a', () => {}); it.each([1])('b', () => {});", 0],
+    ["describe.skip('a', () => {}); it.skip('b', () => {}); it('c', () => {});", 2],
+    ["test('a', () => { test.skip(); test.skip(true, 'why'); });", 2],
+    ["test.describe.fixme('a', () => {}); it.skipIf(x)('b', () => {}); it.runIf(x)('c', f);", 3],
+    ["it('a', { skip: true }, () => {}); it('b', ({ skip }) => skip()); it['skip']('c', f);", 3],
+    ["it.only('a', () => {}); describe.only('b', () => {}); list.only(1);", 2],
+    ["route('**/api/tx/*'); it.skip('a', f); route('**/x'); // it.skip('b')", 1],
+  ])
+    check(code, skipsIn(code), count);
+  for (const [code, holds] of [
+    ["test('a', async () => {});", true],
+    ["test.describe('a', () => {});", true],
+    ['it.each([1])(name, function () {});', true],
+    ["/a/.test('b'); // it('a', () => {});", false],
+    ["import { test } from '../fixtures';\nexport const x = test.extend({ a: f });", false],
+  ])
+    check(code, holdsTests(code), holds);
+
   check('unit command', readCommand('pnpm test:unit'), { runner: 'vitest' });
   check(
     'playwright command',
@@ -600,7 +830,16 @@ function selfTest() {
     );
   check(
     'title filter',
-    withoutTitleFilter(['a', '-g', 'x', '--grep=y', '--grep-invert', 'z', '--workers=1']),
+    withoutFilters([
+      'a',
+      '-g',
+      'x',
+      '--grep=y',
+      '--grep-invert',
+      'z',
+      '--shard=1/2',
+      '--workers=1',
+    ]),
     ['a', '--workers=1']
   );
 
