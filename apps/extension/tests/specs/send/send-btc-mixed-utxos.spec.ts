@@ -50,6 +50,7 @@ test.describe('send btc with mixed utxos', () => {
 
     await test.expect(sendPage.amountInputErrorLabel).toContainText('Insufficient funds');
     await test.expect(sendPage.feesListItem).toHaveCount(0);
+    test.expect(sent).toEqual([]);
   });
 
   test('that send max spends the payment coin and leaves the taproot coin', async ({
@@ -99,5 +100,6 @@ test.describe('send btc with mixed utxos', () => {
     await sendPage.previewSendTxButton.click();
 
     await test.expect(sendPage.amountInputErrorLabel).toContainText('Insufficient funds');
+    test.expect(sent).toEqual([]);
   });
 });

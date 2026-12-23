@@ -4,14 +4,13 @@ import {
   TEST_ACCOUNT_1_TAPROOT_ADDRESS,
 } from '@tests/mocks/constants';
 import {
-  mockBitcoinMainnetBroadcast,
   mockPendingBitcoinTransactions,
   mockPendingInboundBtcTx,
   mockPendingMixedInputBtcTx,
   mockPendingNativeSegwitBtcTx,
 } from '@tests/mocks/mock-btc-txs';
 // HACK -- Cat21: a fee is raised only for coins that carry nothing.
-import { mockCoinContents } from '@tests/mocks/mock-plain-send-account';
+import { keepPosted, mockCoinContents, readOnlyPosted } from '@tests/mocks/mock-plain-send-account';
 import { mockMixedUtxoRequests } from '@tests/mocks/mock-utxos';
 import { ActivitySelectors } from '@tests/selectors/activity.selectors';
 
@@ -61,7 +60,7 @@ test.describe('Bitcoin RBF increase fee', () => {
       },
     ]);
     await mockPendingBitcoinTransactions(page, [mockPendingNativeSegwitBtcTx]);
-    await mockBitcoinMainnetBroadcast(page);
+    const sent = await keepPosted(context);
     await mockCoinContents(context, spentCoins(mockPendingNativeSegwitBtcTx));
 
     await homePage.clickActivityTab();
@@ -80,6 +79,22 @@ test.describe('Bitcoin RBF increase fee', () => {
     await expect(page.getByText('Fee increased successfully', { exact: true })).toBeVisible({
       timeout: 30000,
     });
+
+    // HACK -- Cat21: the posted transaction spends the same coin, pays the same
+    // recipient, and takes the higher fee from the change.
+    const { inputs, outputs, vsize } = await readOnlyPosted(sent);
+    const { vin, vout } = mockPendingNativeSegwitBtcTx;
+    expect(inputs).toEqual(vin.map(({ txid, vout }) => `${txid}:${vout}`));
+    const paid = vin[0].prevout.value - outputs.reduce((total, { sats }) => total + sats, 0);
+    expect(paid / vsize).toBeGreaterThanOrEqual(25);
+    expect(paid / vsize).toBeLessThan(25.5);
+    const raise = paid - mockPendingNativeSegwitBtcTx.fee;
+    expect(outputs).toEqual(
+      vout.map(({ scriptpubkey_address: address, value }) => ({
+        address,
+        sats: address === TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS ? value - raise : value,
+      }))
+    );
   });
 
   test('that the fee cannot be raised on a mixed taproot + native segwit transaction', async ({
@@ -108,7 +123,7 @@ test.describe('Bitcoin RBF increase fee', () => {
       },
     ]);
     await mockPendingBitcoinTransactions(page, [mockPendingMixedInputBtcTx]);
-    await mockBitcoinMainnetBroadcast(page);
+    const sent = await keepPosted(context);
     await mockCoinContents(context, spentCoins(mockPendingMixedInputBtcTx));
 
     await homePage.clickActivityTab();
@@ -126,6 +141,7 @@ test.describe('Bitcoin RBF increase fee', () => {
     await expect(refusal).toHaveAttribute('data-reason', 'input-not-known');
     await expect(page.getByTestId(ActivitySelectors.TransactionActionFeeInput)).toHaveCount(0);
     await expect(page.getByTestId(ActivitySelectors.TransactionSubmitAction)).toBeDisabled();
+    expect(sent).toEqual([]);
   });
 
   test('that increase fee button does not appear for inbound transactions', async ({

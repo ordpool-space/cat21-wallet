@@ -52,7 +52,9 @@ test.describe('Rpc: Open', () => {
     await page.goto('localhost:3000');
     await callGetAddresses(page, context);
 
-    const openPromise = await initiateOpen(page);
+    // HACK -- Cat21: the wallet answers once its window is open, so the wait for the
+    // window begins before the answer. Upstream: await initiateOpen(page);
+    const openPromise = initiateOpen(page);
 
     const popup = await interceptRequestPopup(context);
     await assertWalletHomeOpens(popup);

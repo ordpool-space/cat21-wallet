@@ -13,18 +13,25 @@ test.describe('Settings menu', () => {
     await onboardingPage.signInWithTestAccount(extensionId);
   });
 
-  test('that menu item takes user to support page', async ({ context, page, settingsPage }) => {
-    await context.route(issuesPageUrl, route =>
-      route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Issues</title>' })
-    );
+  // HACK -- Cat21: the page is not opened, since the browser asks for its host by
+  // itself before a route can answer. What the wallet opens is read instead.
+  // Upstream waits for the popup and compares its address.
+  test('that menu item takes user to support page', async ({ page, settingsPage }) => {
     await settingsPage.openSettingsPage();
+    const opened = await page.evaluateHandle(() => {
+      const calls: unknown[][] = [];
+      window.open = (...call) => {
+        calls.push(call);
+        return null;
+      };
+      return calls;
+    });
 
-    const [supportPage] = await Promise.all([
-      page.waitForEvent('popup'),
-      page.getByTestId(SettingsSelectors.GetSupportMenuItem).click(),
-    ]);
+    await page.getByTestId(SettingsSelectors.GetSupportMenuItem).click();
 
-    await test.expect(supportPage).toHaveURL(issuesPageUrl);
+    await test.expect
+      .poll(() => opened.jsonValue())
+      .toEqual([[issuesPageUrl, '_blank', 'noopener,noreferrer']]);
   });
 
   test('that menu item can perform sign out', async ({ homePage, onboardingPage }) => {

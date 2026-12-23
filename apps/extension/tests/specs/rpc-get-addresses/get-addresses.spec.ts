@@ -3,7 +3,7 @@ import type { BrowserContext, Page } from '@playwright/test';
 import { HDKey } from '@scure/bip32';
 import { TEST_NETWORK, p2tr, p2wpkh } from '@scure/btc-signer';
 // HACK -- Cat21: the testnet's bitcoin API runs on this machine.
-import { LOOPBACK_TESTNET, startLoopbackTestnet } from '@tests/fixtures/loopback-testnet';
+import { startLoopbackTestnet } from '@tests/fixtures/loopback-testnet';
 import { TEST_PASSWORD } from '@tests/mocks/constants';
 import { makeLedgerTestAccountWalletState } from '@tests/page-object-models/onboarding.page';
 
@@ -203,11 +203,10 @@ getAddressesMethods.forEach(method => {
             // which takes the second window of the request limiter: approving
             // earlier closes the popup on open requests.
             test.slow();
-            const testnet = await startLoopbackTestnet(page, extensionId);
+            const testnet = await startLoopbackTestnet(page, extensionId, 'testnet');
             await page.goto('localhost:3000');
-            // HACK -- Cat21: Upstream: { network: 'testnet' }
             const getAddressesPromise = initiateGetAddresses(page, method, {
-              network: LOOPBACK_TESTNET,
+              network: 'testnet',
             });
             const popup = await interceptRequestPopup(context);
             await test

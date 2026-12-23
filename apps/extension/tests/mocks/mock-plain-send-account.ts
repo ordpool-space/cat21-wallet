@@ -89,13 +89,23 @@ export async function mockCoinsPaidBy(page: Page, txs: BitcoinTx[], addresses: s
   await mockCoinContents(page.context(), coins);
 }
 
+/** Collects the transactions the wallet posts, each answered with its id. */
+export async function keepPosted(context: BrowserContext) {
+  const sent: string[] = [];
+  await context.route('**/api/tx', async route => {
+    const hex = route.request().postData() ?? '';
+    sent.push(hex);
+    await route.fulfill({ body: btc.Transaction.fromRaw(hexToBytes(hex)).id });
+  });
+  return sent;
+}
+
 /**
  * Answers the account's reads from `coins` and collects what it posts. `coins`
  * is read on every request, so a spec can change it while the wallet is open.
  */
 export async function mockPlainSendAccount(context: BrowserContext, coins: PlainSendCoin[]) {
   followRequests(context);
-  const sent: string[] = [];
   await mockEsploraAddressCoins(context, coins);
   await context.route('**/v1/fees/precise', route => route.fulfill({ json: preciseFeesFixture() }));
   await mockCoinContents(context, coins);
@@ -106,12 +116,7 @@ export async function mockPlainSendAccount(context: BrowserContext, coins: Plain
     if (!coin) return route.fulfill(esploraNotFound);
     return route.fulfill({ json: esploraTransaction(txid, [outputOf(coin)]) });
   });
-  await context.route('**/api/tx', async route => {
-    const hex = route.request().postData() ?? '';
-    sent.push(hex);
-    await route.fulfill({ body: btc.Transaction.fromRaw(hexToBytes(hex)).id });
-  });
-  return sent;
+  return keepPosted(context);
 }
 
 /**
@@ -178,7 +183,7 @@ export function readTransaction(hex: string) {
     address: tx.getOutputAddress(i),
     sats: Number(tx.getOutput(i).amount),
   }));
-  return { txid: tx.id, inputs, outputs };
+  return { txid: tx.id, vsize: tx.vsize, inputs, outputs };
 }
 
 /** The one transaction an account posted, once it has. */

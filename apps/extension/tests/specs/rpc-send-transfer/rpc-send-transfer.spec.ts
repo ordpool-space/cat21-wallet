@@ -5,6 +5,7 @@ import { TEST_ACCOUNT_1_TAPROOT_ADDRESS } from '@tests/mocks/constants';
 // HACK -- Cat21: this wallet is on mainnet, so the account, its coins and the
 // recipient are; the transaction it posts is kept.
 import {
+  PAYMENT_ADDRESS,
   RECIPIENT,
   mockPlainSendAccount,
   paymentCoin,
@@ -95,9 +96,10 @@ test.describe('RPC: sendTransfer', () => {
       result: { txid },
     });
     test.expect(inputs).toEqual([`${coin.txid}:${coin.vout}`]);
-    test.expect(outputs.slice(0, 2)).toEqual([
+    test.expect(outputs).toEqual([
       { address: RECIPIENT, sats: 800 },
       { address: RECIPIENT, sats: 900 },
+      { address: PAYMENT_ADDRESS, sats: test.expect.any(Number) },
     ]);
   });
 

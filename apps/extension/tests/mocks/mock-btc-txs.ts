@@ -465,11 +465,3 @@ export async function mockPendingBitcoinTransactions(page: Page, txs: BitcoinTx[
     });
   });
 }
-
-export async function mockBitcoinMainnetBroadcast(page: Page) {
-  await page.route('**/api.ordpool.space/api/tx', route =>
-    route.fulfill({
-      body: 'aabb1122334455667788990011223344aabb1122334455667788990011223344',
-    })
-  );
-}
