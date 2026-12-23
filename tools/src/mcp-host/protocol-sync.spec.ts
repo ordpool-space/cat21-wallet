@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-import { CAT21_MUTATING_TOOLS, HELLO_NETWORKS, NMH_PROTOCOL_VERSION } from './protocol.js';
+import { CAT21_MCP_TOOLS, CAT21_MUTATING_TOOLS, HELLO_NETWORKS, NMH_PROTOCOL_VERSION } from './protocol.js';
 
 // The host and the extension are built separately and share no module, so the
 // two values both sides must agree on are compared at their source.
@@ -44,5 +44,21 @@ describe('host and extension agree on the wire contract', () => {
       ),
     ].sort();
     expect(accepted).toEqual([...CAT21_MUTATING_TOOLS].sort());
+  });
+
+  it('an agent signs through the five typed actions only, never a PSBT of its own', () => {
+    expect(CAT21_MCP_TOOLS.map(({ name }) => name).sort()).toEqual([
+      'cat21_accept_bid',
+      'cat21_create_ask',
+      'cat21_mint',
+      'cat21_ord_status',
+      'cat21_place_bid',
+      'cat21_transfer',
+      'fee_rates',
+      'list_cats',
+      'orderbook_asks',
+      'orderbook_bids',
+      'wallet_status',
+    ]);
   });
 });

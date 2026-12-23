@@ -147,8 +147,28 @@ request is refused. A request is signed as a whole or not at all:
 - A `signAtIndex` the account has no key for, a sighash type that is neither
   the default, `ALL` nor in `allowedSighash`, and a request with no input of the
   account are errors.
+- Every signature has to fix at least one output. `NONE`, with and without
+  `ANYONECANPAY`, is refused, also when `allowedSighash` names it, and so is
+  `SINGLE` at an input without an output at its position.
+- An input the wallet signs has to show how its coin can be spent
+  (`redeemScript`, `witnessScript`, or `tapInternalKey` with `tapMerkleRoot` or
+  `tapLeafScript`, as its form needs). A legacy input (P2PKH, P2SH multisig)
+  needs its whole parent as `nonWitnessUtxo`, because its signature does not
+  cover the amount. A `descriptor` has to name the account's payment key.
+- With a type that leaves something open (`SINGLE`, `ANYONECANPAY`) the dialog
+  says what others can still change, and Confirm waits until that text was in the
+  window. It asks for a tick before Confirm when an asset on a signed input can
+  go elsewhere, or when it is not known what the coin carries. Each signature
+  stands for itself: what it does not fix by its own type is not counted as
+  coming back. The signatures handed out are the ones the dialog showed.
+- Every input that spends a coin of the wallet, of any of its accounts, is shown
+  as spent, whether `signAtIndex` names it or not.
 - Inputs of others stay as they came. An input that already carries a valid
-  signature of the account, or is final, counts as signed.
+  signature of the account, or is final, is not signed again and is shown as
+  spent. One with a signature of the account that is not valid refuses the
+  request before Confirm.
+- A taproot input that names a script with the account's key has to belong to it:
+  its control block leads to the output key.
 
 A site tells these errors apart by `error.code`:
 

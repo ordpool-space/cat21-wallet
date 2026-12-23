@@ -40,6 +40,11 @@ export const taprootAccount = root.derive("m/86'/0'/0'");
 export const segwitKey = requireKey(segwitAccount.deriveChild(0).deriveChild(0));
 /** The account's ordinals key (0/0). */
 export const taprootKey = requireKey(taprootAccount.deriveChild(0).deriveChild(0));
+/** The payment and the ordinals key (0/0) of the wallet's second account. */
+export const secondAccountKeys = {
+  segwit: requireKey(root.derive("m/84'/0'/1'").deriveChild(0).deriveChild(0)),
+  taproot: requireKey(root.derive("m/86'/0'/1'").deriveChild(0).deriveChild(0)),
+};
 /** Somebody else's key. */
 export const foreignKey = requireKey(HDKey.fromMasterSeed(new Uint8Array(32).fill(7)));
 
@@ -80,6 +85,9 @@ export const switchToSecondAccount = { type: 'test/switch-to-second-account' };
 export function walletStore({ type = 'software', networkId = 'mainnet' }: WalletStateArgs = {}) {
   const state = {
     active: { account: { fingerprint, accountIndex: 0 } },
+    chains: {
+      stx: { [fingerprint]: { highestAccountIndex: 1, currentAccountStacksDescriptor: '' } },
+    },
     inMemoryKeys: { keys: type === 'ledger' ? {} : { [fingerprint]: encodeText(mnemonic) } },
     keychains: type === 'ledger' ? ledgerKeychains() : { ids: [], entities: {} },
     networks: { ids: [], entities: {}, currentNetworkId: networkId },
@@ -115,10 +123,21 @@ export function walletWrapper({ initialEntries, ...args }: WalletWrapperArgs = {
   };
 }
 
-/** A PSBT over the given inputs, paying somebody else. */
-export function psbtOf(inputs: Parameters<btc.Transaction['addInput']>[0][]) {
+interface Output {
+  script: Uint8Array;
+  amount: bigint;
+}
+/** What `psbtOf` pays when a spec names nothing: an output of somebody else. */
+const foreignOutput: Output = { script: btc.p2wpkh(foreignKey.publicKey).script, amount: 1_000n };
+
+/** A PSBT over the given inputs and outputs. */
+export function psbtOf(
+  inputs: Parameters<btc.Transaction['addInput']>[0][],
+  outputs: Output[] = [foreignOutput]
+) {
   const tx = new btc.Transaction({ allowUnknownInputs: true, disableScriptCheck: true });
   for (const input of inputs) tx.addInput(input);
-  tx.addOutput({ script: btc.p2wpkh(foreignKey.publicKey).script, amount: 1_000n });
+  // The sighash types of the inputs say nothing yet: nobody signed.
+  for (const output of outputs) tx.addOutput(output, true);
   return tx;
 }

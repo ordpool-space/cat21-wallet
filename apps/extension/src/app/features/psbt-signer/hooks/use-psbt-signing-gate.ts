@@ -13,7 +13,7 @@ import type { BitcoinInputSigningConfig } from '@shared/crypto/bitcoin/signer-co
 import { useCurrentAccountId } from '@app/store/accounts/account';
 
 import { assertCoinsApproved } from '../coin-on-network';
-import { carriesOwnSignature } from '../existing-signature';
+import { refusalOfExistingSignatures } from '../existing-signature';
 import { type SigningRequest, planPsbtSigning } from '../psbt-signing-plan';
 import type { RequestApproval } from '../psbt-signing.types';
 import { RequestClosedError } from '../request-closed-error';
@@ -53,21 +53,27 @@ export function usePsbtSigningGate() {
       approval,
     }: PassSigningGateArgs): Promise<BitcoinInputSigningConfig[]> => {
       const keys = { segwit, taproot };
-      const plan = planPsbtSigning(getPsbtTxInputs(tx), keys, request, allowedSighash);
+      const plan = planPsbtSigning(
+        getPsbtTxInputs(tx),
+        tx.outputsLength,
+        keys,
+        request,
+        allowedSighash
+      );
       if (plan.refusal) throw new Error(plan.refusal);
       await assertCoinsApproved(plan, approval.coins, network);
       if (!approval.isOpen()) throw new RequestClosedError();
-      return plan.targets
-        .filter(({ position }) => !carriesOwnSignature(tx, position, keys))
-        .map(({ position, key }) => ({
-          index: position,
-          derivationPath: makeDerivationPath[key]({
-            network: network.mode,
-            accountIndex,
-            changeIndex: 0,
-            addressIndex: 0,
-          }),
-        }));
+      const refusal = refusalOfExistingSignatures(tx, plan.signedBefore, keys);
+      if (refusal) throw new Error(refusal);
+      return plan.targets.map(({ position, key }) => ({
+        index: position,
+        derivationPath: makeDerivationPath[key]({
+          network: network.mode,
+          accountIndex,
+          changeIndex: 0,
+          addressIndex: 0,
+        }),
+      }));
     },
     [accountIndex, network, segwit, taproot]
   );

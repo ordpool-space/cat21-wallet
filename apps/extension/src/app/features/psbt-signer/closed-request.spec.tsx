@@ -53,6 +53,11 @@ const mocks = vi.hoisted(() => ({
   holdsTaproot: vi.fn(),
   isHolding: false,
 }));
+// No scan ran yet: the wallet knows its addresses from its keys alone.
+vi.mock('@leather.io/services', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  getAddressScanService: () => ({ highestUsedIndices: () => ({ receive: -1, change: -1 }) }),
+}));
 vi.mock('@app/common/initial-search-params', () => ({
   get initialSearchParams() {
     return mocks.params;

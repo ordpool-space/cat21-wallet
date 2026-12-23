@@ -1,10 +1,12 @@
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { HDKey } from '@scure/bip32';
 import * as btc from '@scure/btc-signer';
+import { addressOnMainnet } from '@tests/unit/shown-request';
 
 import { compileWshDescriptor } from '@leather.io/bitcoin';
 
 import type { RequestApproval } from '@app/features/psbt-signer/psbt-signing.types';
+import { nothingShown, signedAsShownCopy } from '@app/features/psbt-signer/signed-as-shown';
 
 import { useSignDescriptorPsbt } from './descriptor-psbt.hooks';
 
@@ -43,6 +45,10 @@ vi.mock('@app/features/ledger/hooks/use-ledger-navigate', () => ({
   }),
 }));
 
+vi.mock('@app/features/psbt-signer/hooks/use-address-of-script', () => ({
+  useAddressOfScript: () => addressOnMainnet,
+}));
+
 vi.mock('@app/features/psbt-signer/hooks/use-psbt-signer', () => ({
   usePsbtSigner: () => ({ signPsbt: mocks.signPsbt }),
 }));
@@ -79,12 +85,32 @@ function deriveAddressIndexKey(seedByte: number) {
 const accountKeychain = makeNativeSegwitAccountKeychain(1);
 const accountAddressIndexKey = deriveAddressIndexKey(1);
 const cosignerAddressIndexKey = deriveAddressIndexKey(2);
+const multiSigDescriptor = `wsh(multi(2,${makeNativeSegwitAccountKeychain(2).publicExtendedKey}/0/0,${accountKeychain.publicExtendedKey}/0/0))`;
 const approval: RequestApproval = {
   coins: [{ outpoint: `${'00'.repeat(32)}:0`, shown: 'found' }],
+  shown: {
+    ...nothingShown,
+    inputs: [
+      {
+        position: 0,
+        outpoint: `${'00'.repeat(32)}:0`,
+        amount: 20_000n,
+        sighashType: undefined,
+      },
+    ],
+    amounts: {
+      ...nothingShown.amounts,
+      groups: [{ positions: [0], spentWith: [], amounts: [], protectedOutput: null }],
+      ownRules: [{ position: 0, address: policyAddress(), amount: 20_000n }],
+    },
+  },
   isOpen: () => true,
 };
+function policyAddress() {
+  const { scriptPubKey } = compileWshDescriptor(multiSigDescriptor);
+  return btc.Address().encode(btc.OutScript.decode(scriptPubKey));
+}
 const accountDerivationPath = "m/84'/0'/0'/0/0";
-const multiSigDescriptor = `wsh(multi(2,${makeNativeSegwitAccountKeychain(2).publicExtendedKey}/0/0,${accountKeychain.publicExtendedKey}/0/0))`;
 const rawPubkeyCosignerDescriptor = `wsh(multi(2,${bytesToHex(requireBytes(cosignerAddressIndexKey.publicKey))},${accountKeychain.publicExtendedKey}/0/0))`;
 const foreignDescriptor = `wsh(multi(2,${makeNativeSegwitAccountKeychain(2).publicExtendedKey}/0/0,${makeNativeSegwitAccountKeychain(3).publicExtendedKey}/0/0))`;
 
@@ -265,7 +291,10 @@ describe(useSignDescriptorPsbt.name, () => {
         'not found there'
       );
       expect(mocks.passSigningGate).toHaveBeenCalledWith(
-        expect.objectContaining({ request: { kind: 'descriptor', positions: [0] }, approval })
+        expect.objectContaining({
+          request: { kind: 'descriptor', positions: [0], isOurs: true },
+          approval,
+        })
       );
       expect(mocks.toConnectAndSignBitcoinTransactionStep).not.toHaveBeenCalled();
     });
@@ -280,6 +309,16 @@ describe(useSignDescriptorPsbt.name, () => {
         true
       );
       expect(mocks.toConnectAndSignBitcoinTransactionStep).not.toHaveBeenCalled();
+    });
+
+    test('hands out no signature of the device that the dialog did not show', async () => {
+      const psbtHex = buildDescriptorPsbtHex(multiSigDescriptor, [cosignerAddressIndexKey]);
+      mocks.listenForBitcoinTxLedgerSigning.mockResolvedValue(
+        buildDescriptorTx(multiSigDescriptor, [cosignerAddressIndexKey, accountAddressIndexKey])
+      );
+      await expect(
+        useSignDescriptorPsbt()(psbtHex, multiSigDescriptor, { ...approval, shown: nothingShown })
+      ).rejects.toThrow(signedAsShownCopy.differs);
     });
 
     test('rejects when the device result lacks the wallet signature', async () => {

@@ -3719,12 +3719,23 @@ describe('a site request reaches the signer only through the signing gate', () =
     expectOrder(
       'features/psbt-signer/hooks/use-psbt-signer.tsx',
       'await passSigningGate(',
-      'return signBitcoinTx('
+      'await signBitcoinTx('
+    );
+    // What was signed goes on only when it is what the dialog showed.
+    expectOrder(
+      'features/psbt-signer/hooks/use-psbt-signer.tsx',
+      'await signBitcoinTx(',
+      'assertSignedAsShown('
+    );
+    expectOrder(
+      'pages/rpc-sign-psbt/descriptor-psbt.hooks.ts',
+      'await listenForBitcoinTxLedgerSigning(',
+      'assertSignedAsShown('
     );
     expectOrder(
       'pages/rpc-sign-psbt/descriptor-psbt.hooks.ts',
       'await passSigningGate(',
-      'return listenForBitcoinTxLedgerSigning('
+      'await listenForBitcoinTxLedgerSigning('
     );
     expectOrder(
       'pages/rpc-send-transfer/use-rpc-send-transfer-actions.tsx',

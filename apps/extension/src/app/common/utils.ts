@@ -163,10 +163,6 @@ export function linearInterpolation({ start, end, t }: LinearInterpolation) {
   return (1 - t) * start + t * end;
 }
 
-export function removeMinusSign(value: string) {
-  return value.replace('-', '');
-}
-
 export function serializeError(err: unknown) {
   if (err instanceof Error) {
     const errorObj: Record<string, any> = {

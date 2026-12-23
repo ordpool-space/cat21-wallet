@@ -15,7 +15,6 @@ import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 export interface PsbtInput {
   address: string | null;
   index?: number;
-  isMutable: boolean;
   toSign: boolean;
   txid: string;
   value: number;
@@ -32,7 +31,7 @@ export function useParsedInputs({ inputs, indexesToSign }: UseParsedInputsArgs) 
   const { address: bitcoinAddressTaproot } = useCurrentAccountTaprootIndexZeroPayer();
   const signAll = isUndefined(indexesToSign);
 
-  const psbtInputs = useMemo(
+  return useMemo(
     () =>
       inputs.map((input, i) => {
         const inputAddress = isDefined(input.index)
@@ -40,18 +39,14 @@ export function useParsedInputs({ inputs, indexesToSign }: UseParsedInputsArgs) 
           : null;
         const isCurrentAddress =
           inputAddress === bitcoinAddressNativeSegwit || inputAddress === bitcoinAddressTaproot;
-        // Flags when not signing ALL inputs/outputs (NONE, SINGLE, and ANYONECANPAY)
-        const canChange =
-          isCurrentAddress &&
-          !(!input.sighashType || input.sighashType === 0 || input.sighashType === 1);
-        // Should we check the sighashType here before it gets to the signing lib?
+        // HACK -- Cat21: what others can change after signing is decided in `signature-scope.ts`.
+        // Upstream marks an input as mutable here by its address and its sighash type.
         const toSignAll = isCurrentAddress && signAll;
         const toSignIndex = isCurrentAddress && !signAll && indexesToSign.includes(i);
 
         return {
           address: inputAddress,
           index: input.index,
-          isMutable: canChange,
           toSign: toSignAll || toSignIndex,
           txid: input.txid ? bytesToHex(input.txid) : '',
           value: isDefined(input.index) ? getBitcoinInputValue(input) : 0,
@@ -66,8 +61,4 @@ export function useParsedInputs({ inputs, indexesToSign }: UseParsedInputsArgs) 
       signAll,
     ]
   );
-
-  const isPsbtMutable = useMemo(() => psbtInputs.some(input => input.isMutable), [psbtInputs]);
-
-  return { isPsbtMutable, parsedInputs: psbtInputs };
 }

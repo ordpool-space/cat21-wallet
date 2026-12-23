@@ -1,5 +1,10 @@
 import type { BitcoinNetworkModes } from '@leather.io/models';
 
+import type { InputForm } from './input-form';
+import type { ScopedInput } from './signature-scope';
+import type { SignedAmounts } from './signed-amounts';
+import type { WhatCanChange } from './what-can-change';
+
 /** A coin a transaction spends, its output script and amount as the PSBT gives them. */
 export interface SpentCoin {
   outpoint: string;
@@ -12,12 +17,16 @@ export interface SpentCoin {
 }
 
 /** An input of a request that the wallet signs, with the coin it spends. */
-export interface SigningTarget extends SpentCoin {
-  /** The input's position in the transaction. */
-  position: number;
+export interface SigningTarget extends SpentCoin, ScopedInput {
   /** Which of the account's two 0/0 keys the input's scripts contain. */
   key: 'segwit' | 'taproot';
+  /** The sighash type the request names for the input, or `undefined` for the default one. */
+  sighashType: number | undefined;
+  spentBy: InputForm['spentBy'];
 }
+
+/** An input the dialog showed as signed: its coin, the amount and the kind of signature. */
+type ShownInput = Pick<SigningTarget, 'position' | 'outpoint' | 'amount' | 'sighashType'>;
 
 /** What a request spends and has the wallet sign, read from the PSBT alone. */
 export interface PsbtSigningPlan {
@@ -25,6 +34,14 @@ export interface PsbtSigningPlan {
   coins: SpentCoin[];
   /** Positions of the inputs whose scripts contain one of the wallet's keys. */
   ownInputs: number[];
+  /** Positions of the coins our key signs for that others can spend too, signed here or not. */
+  ownRules: number[];
+  /**
+   * Positions the request asks for that are final or carry a signature of ours. Nothing is
+   * signed there, and what is there says nothing about what others can change.
+   */
+  signedBefore: number[];
+  /** The inputs the wallet signs. */
   targets: SigningTarget[];
   /** Why the request cannot be signed as it stands, or `null`. */
   refusal: string | null;
@@ -62,8 +79,26 @@ export interface ApprovedCoin {
   shown: CoinOnNetwork['state'];
 }
 
+/** The wallet's own addresses, as far as it knows them without asking the network. */
+export interface WalletAddresses {
+  /** Every address of every account. A coin there is ours, whoever signs it. */
+  own: ReadonlySet<string>;
+  /** The two addresses of the account in use: only what is paid there comes back to the person. */
+  home: readonly string[];
+}
+
+/** What the dialog put on screen: the very values its parts were given. */
+export interface ShownRequest {
+  inputs: ShownInput[];
+  amounts: SignedAmounts;
+  change: WhatCanChange;
+  wallet: WalletAddresses;
+}
+
 /** What the person approved with Confirm, while their dialog is open. */
 export interface RequestApproval {
   coins: ApprovedCoin[];
+  /** What the dialog showed; the signer hands out no other signature. */
+  shown: ShownRequest;
   isOpen(): boolean;
 }

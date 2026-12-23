@@ -7,6 +7,7 @@ import { getInputType, getPrevOut } from '@scure/btc-signer/utxo';
 import { Transaction as LegacyTransaction, script as bitcoinScript } from 'bitcoinjs-lib';
 
 import { defaultAllowedSighashTypes, ecdsaPublicKeyToSchnorr } from '@leather.io/bitcoin';
+import { isError } from '@leather.io/utils';
 
 import type { OwnPublicKeys } from './psbt-signing-plan';
 
@@ -162,13 +163,11 @@ export function finalizeOpenInputs(tx: btc.Transaction) {
   }
 }
 
-/** Every signature of ours an input carries, each with its check. */
+/** Every signature of ours an input carries, each with its check in the transaction it stands in. */
 function ownSignatureChecks(
-  tx: btc.Transaction,
-  position: number,
+  input: TransactionInput,
   keys: OwnPublicKeys
-): (() => SignatureCheck)[] {
-  const input = tx.getInput(position);
+): ((tx: btc.Transaction, position: number) => SignatureCheck)[] {
   const { script } = getPrevOut(input);
   return [keys.segwit, keys.taproot].flatMap(publicKey => {
     const xOnly = ecdsaPublicKeyToSchnorr(publicKey);
@@ -176,7 +175,7 @@ function ownSignatureChecks(
       .filter(([signer]) => isSame(signer, publicKey))
       .map(
         ([, signature]) =>
-          () =>
+          (tx: btc.Transaction, position: number) =>
             verifyEcdsa(tx, position, signature, publicKey)
       );
 
@@ -188,7 +187,9 @@ function ownSignatureChecks(
           version: versioned[versioned.length - 1],
         }))
         .find(candidate => isSame(tapLeafHash(candidate.script, candidate.version), leafHash));
-      checks.push(() => (leaf ? verifySchnorr(tx, position, signature, xOnly, leaf) : 'invalid'));
+      checks.push((tx, position) =>
+        leaf ? verifySchnorr(tx, position, signature, xOnly, leaf) : 'invalid'
+      );
     }
 
     const { tapKeySig, tapInternalKey, tapMerkleRoot = new Uint8Array() } = input;
@@ -197,35 +198,35 @@ function ownSignatureChecks(
       isSame(tapInternalKey, xOnly) ||
       isSame(btc.OutScript.encode({ type: 'tr', pubkey: outputKey }), script);
     if (tapKeySig && isOurKeyPath) {
-      checks.push(() => verifySchnorr(tx, position, tapKeySig, outputKey));
+      checks.push((tx, position) => verifySchnorr(tx, position, tapKeySig, outputKey));
     }
     return checks;
   });
 }
 
+/** Whether nothing of ours is left to sign at an input: it is final, or has a signature of ours. */
+export function isSignedBefore(input: TransactionInput, keys: OwnPublicKeys): boolean {
+  return isFinalInput(input) || ownSignatureChecks(input, keys).length > 0;
+}
+
 /**
- * Whether an input already carries a signature of ours, so that it counts as
- * signed. One that does not hold for this very transaction, or cannot be
- * checked, is an error: a request with it would come back as if the wallet had
- * signed. An input that is already final has nothing left to sign and stays as
- * it is.
+ * Throws when an input carries a signature of ours that does not hold for this
+ * very transaction, or cannot be checked: a request with it would come back as
+ * if the wallet had signed. An input that is already final has nothing left to
+ * sign and stays as it is.
  */
-export function carriesOwnSignature(
-  tx: btc.Transaction,
-  position: number,
-  keys: OwnPublicKeys
-): boolean {
+function assertOwnSignatures(tx: btc.Transaction, position: number, keys: OwnPublicKeys): void {
   const input = tx.getInput(position);
-  if (isFinalInput(input)) return true;
-  const checks = ownSignatureChecks(tx, position, keys);
-  if (checks.length === 0) return false;
+  if (isFinalInput(input)) return;
+  const checks = ownSignatureChecks(input, keys);
+  if (checks.length === 0) return;
   if (isLegacyWithoutParent(input)) throw new Error(existingSignatureCopy.notCheckable(position));
   if (isKeyPathWithoutScripts(input, keys)) {
     throw new Error(existingSignatureCopy.scriptsUnknown(position));
   }
   const found = checks.map((check): SignatureCheck => {
     try {
-      return check();
+      return check(tx, position);
     } catch {
       // A signature that cannot even be decoded is not a valid one.
       return 'invalid';
@@ -233,5 +234,18 @@ export function carriesOwnSignature(
   });
   if (found.includes('invalid')) throw new Error(existingSignatureCopy.invalid(position));
   if (found.includes('other-type')) throw new Error(existingSignatureCopy.doesNotFit(position));
-  return true;
+}
+
+/** Why a request is refused for a signature of ours it carries, or `null`. */
+export function refusalOfExistingSignatures(
+  tx: btc.Transaction,
+  positions: number[],
+  keys: OwnPublicKeys
+): string | null {
+  try {
+    positions.forEach(position => assertOwnSignatures(tx, position, keys));
+    return null;
+  } catch (error) {
+    return isError(error) ? error.message : 'A signature in this request cannot be checked.';
+  }
 }

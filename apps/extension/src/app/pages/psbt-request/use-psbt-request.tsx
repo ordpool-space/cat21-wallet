@@ -15,6 +15,7 @@ import { useOpenRequest } from '@app/features/psbt-signer/hooks/use-open-request
 import { usePsbtSigner } from '@app/features/psbt-signer/hooks/use-psbt-signer';
 import { signingRequestOf } from '@app/features/psbt-signer/psbt-signing-plan';
 import { RequestClosedError } from '@app/features/psbt-signer/request-closed-error';
+import { nothingShown } from '@app/features/psbt-signer/signed-as-shown';
 
 /* HACK -- Cat21: carries the requesting document's documentId (upstream 2fd3af365 carries the
  * frameId) so the answer reaches only that document, not every frame of the tab. */
@@ -47,7 +48,7 @@ export function usePsbtRequest() {
       },
       // HACK -- Cat21: takes the coins the dialog named. Upstream:
       // async onSignPsbt() {
-      async onSignPsbt({ approvedCoins = [] }: SignPsbtArgs) {
+      async onSignPsbt({ approvedCoins = [], shown = nothingShown }: SignPsbtArgs) {
         setIsLoading(true);
         analytics.track('request_sign_psbt_submit');
 
@@ -59,7 +60,7 @@ export function usePsbtRequest() {
           // const signedTx = await signPsbt({ tx, signingConfig });
           const signedTx = await signPsbt({
             tx,
-            approval: { coins: approvedCoins, isOpen },
+            approval: { coins: approvedCoins, shown, isOpen },
             request: signingRequestOf(signAtIndex),
           });
 

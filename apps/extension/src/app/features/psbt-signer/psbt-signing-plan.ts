@@ -7,7 +7,10 @@ import { RawOldTx } from '@scure/btc-signer/script';
 
 import { ecdsaPublicKeyToSchnorr, isDisallowedSighash } from '@leather.io/bitcoin';
 
+import { isSignedBefore } from './existing-signature';
+import { inputFormOf } from './input-form';
 import type { PsbtSigningPlan, SigningTarget, SpentCoin } from './psbt-signing.types';
+import { signatureScopeOf } from './signature-scope';
 
 /** @knipignore -- the specs compare the sentences with it. */
 export const signingPlanCopy = {
@@ -19,6 +22,14 @@ export const signingPlanCopy = {
   sameCoinTwice: 'This request spends the same coin twice, so nothing was signed.',
   sighashNotAllowed:
     'This request asks for a kind of signature this wallet does not give, so nothing was signed.',
+  noFixedOutput:
+    'This request asks for a signature that fixes no output of the transaction, so nothing was signed.',
+  formUnknown: (position: number) =>
+    `This request does not show how the coin of input ${position + 1} can be spent, so nothing was signed.`,
+  noParent: (position: number) =>
+    `This request does not carry the transaction the coin of input ${position + 1} comes from, so its amount is not certain and nothing was signed.`,
+  notInDescriptor:
+    'This account is not part of the descriptor in this request, so nothing was signed.',
 };
 
 /** The compressed public keys of the account's payment and ordinals addresses (0/0). */
@@ -34,7 +45,7 @@ export interface OwnPublicKeys {
 export type SigningRequest =
   | { kind: 'own-inputs' }
   | { kind: 'site-named'; positions: number[] }
-  | { kind: 'descriptor'; positions: number[] };
+  | { kind: 'descriptor'; positions: number[]; isOurs: boolean };
 
 /** What a request without a descriptor asks for: the inputs the site named, or what is ours. */
 export function signingRequestOf(signAtIndex: number[] | undefined): SigningRequest {
@@ -127,10 +138,12 @@ export function readSpentCoin(input: TransactionInput): { coin: SpentCoin } | { 
  * coins from it and the signer signs from it, so both see the same inputs. A
  * request is signed as asked or refused as a whole: every input has to say
  * which coin it spends, each coin is spent once, at least one is ours, and each
- * one the wallet signs has our key and a sighash type the request may use.
+ * one the wallet signs has our key, a form and an amount the request proves, and
+ * a sighash type that fixes an output and that the request may use.
  */
 export function planPsbtSigning(
   inputs: TransactionInput[],
+  outputCount: number,
   keys: OwnPublicKeys,
   request: SigningRequest,
   allowedSighash: number[] | undefined
@@ -140,7 +153,10 @@ export function planPsbtSigning(
   const coins: SpentCoin[] = [];
 
   function refuse(refusal: string): PsbtSigningPlan {
-    return { ownInputs, coins: [], targets: [], refusal };
+    return { ownInputs, ownRules: [], coins: [], signedBefore: [], targets: [], refusal };
+  }
+  if (request.kind === 'descriptor' && !request.isOurs) {
+    return refuse(signingPlanCopy.notInDescriptor);
   }
 
   for (const input of inputs) {
@@ -157,15 +173,43 @@ export function planPsbtSigning(
   if (positions.length === 0 || (request.kind !== 'descriptor' && ownInputs.length === 0)) {
     return refuse(signingPlanCopy.noOwnCoin);
   }
+  function formAt(position: number, key: SigningTarget['key']) {
+    return inputFormOf(inputs[position], coins[position].script, keys[key]);
+  }
   const targets: SigningTarget[] = [];
   for (const position of positions) {
     const coin = position < 0 ? undefined : coins.at(position);
     const key = keyAt[position] ?? (request.kind === 'descriptor' ? 'segwit' : null);
     if (!coin || !key) return refuse(signingPlanCopy.noKey(position));
-    if (isDisallowedSighash(inputs[position].sighashType, allowedSighash)) {
+    const { sighashType } = inputs[position];
+    if (isDisallowedSighash(sighashType, allowedSighash)) {
       return refuse(signingPlanCopy.sighashNotAllowed);
     }
-    targets.push({ position, key, ...coin });
+    const scope = signatureScopeOf(sighashType);
+    if (!scope || (scope.outputs === 'own-position' && position >= outputCount)) {
+      return refuse(signingPlanCopy.noFixedOutput);
+    }
+    // The descriptor itself gives the script of the inputs it locks.
+    const form =
+      request.kind === 'descriptor'
+        ? { spentBy: 'own-rules' as const, coversAmount: true }
+        : formAt(position, key);
+    if (!form) return refuse(signingPlanCopy.formUnknown(position));
+    if (!form.coversAmount && !coin.isProven) return refuse(signingPlanCopy.noParent(position));
+    targets.push({ position, key, sighashType, scope, spentBy: form.spentBy, ...coin });
   }
-  return { ownInputs, coins, targets, refusal: null };
+  const signedBefore = positions.filter(position => isSignedBefore(inputs[position], keys));
+  const ownRules = ownInputs.filter(position => {
+    const key = keyAt[position];
+    return key && formAt(position, key)?.spentBy === 'own-rules';
+  });
+  if (request.kind === 'descriptor') ownRules.push(...positions);
+  return {
+    ownInputs,
+    ownRules: [...new Set(ownRules)],
+    coins,
+    signedBefore,
+    targets: targets.filter(({ position }) => !signedBefore.includes(position)),
+    refusal: null,
+  };
 }

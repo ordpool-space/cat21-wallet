@@ -2,7 +2,7 @@ import { Flex, styled } from 'leather-styles/jsx';
 import { type AssetConsent, type AssetConsentRequest, consentGiven } from 'ordpool-sdk/core';
 
 interface Cat21AssetConsentProps {
-  request: AssetConsentRequest;
+  request: Pick<AssetConsentRequest, 'token' | 'statements'>;
   /** The confirmations the dialog holds; the box is ticked only when this request's token is among them. */
   consents: readonly AssetConsent[];
   onChange(consents: AssetConsent[]): void;

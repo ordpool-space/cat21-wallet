@@ -401,11 +401,18 @@ describe('key access: signing', () => {
     });
   });
 
-  it('refuses an input whose sighash is outside the allowed list', async () => {
+  it('signs with the default type and ALL, and with no other', async () => {
+    const { ALL, ALL_ANYONECANPAY, DEFAULT, NONE, NONE_ANYONECANPAY, SINGLE, SINGLE_ANYONECANPAY } =
+      btc.SigHash;
     await signing(account => {
-      expect(() =>
-        account.signInputs(spendOf([OWN], btc.SigHash.SINGLE_ANYONECANPAY), [0])
-      ).toThrow(new KeyAccessError('sign-failed'));
+      for (const type of [DEFAULT, ALL]) {
+        expect(() => account.signInputs(spendOf([OWN], type), [0])).not.toThrow();
+      }
+      for (const type of [NONE, SINGLE, ALL_ANYONECANPAY, NONE_ANYONECANPAY, SINGLE_ANYONECANPAY]) {
+        expect(() => account.signInputs(spendOf([OWN], type), [0])).toThrow(
+          new KeyAccessError('sign-failed')
+        );
+      }
     });
   });
 

@@ -15,6 +15,8 @@ import {
 
 import type { SigningRequest } from '../psbt-signing-plan';
 import type { RequestApproval } from '../psbt-signing.types';
+import { assertSignedAsShown } from '../signed-as-shown';
+import { useAddressOfScript } from './use-address-of-script';
 import { usePsbtSigningGate } from './use-psbt-signing-gate';
 
 export type RawPsbt = ReturnType<typeof RawPSBTV0.decode>;
@@ -32,6 +34,7 @@ export function usePsbtSigner() {
   const addMissingTapInteralKeys = useAddTapInternalKeysIfMissing();
   const signBitcoinTx = useSignBitcoinTx();
   const passSigningGate = usePsbtSigningGate();
+  const addressOf = useAddressOfScript();
 
   return useMemo(
     () => ({
@@ -43,7 +46,11 @@ export function usePsbtSigner() {
         // Every input asked for already carries our signature.
         if (signingConfig.length === 0) return tx;
         addMissingTapInteralKeys(tx, signingConfig);
-        return signBitcoinTx(tx.toPSBT(), signingConfig, allowedSighash);
+        // HACK -- Cat21: the finished signatures are the ones the dialog showed, or nobody
+        // gets them. Upstream: return signBitcoinTx(tx.toPSBT(), signingConfig);
+        const signed = await signBitcoinTx(tx.toPSBT(), signingConfig, allowedSighash);
+        assertSignedAsShown(tx, signed, approval.shown, addressOf);
+        return signed;
       },
       getPsbtAsTransaction(psbt: string | Uint8Array) {
         const bytes = isString(psbt) ? hexToBytes(psbt) : psbt;
@@ -63,6 +70,6 @@ export function usePsbtSigner() {
         }
       },
     }),
-    [addMissingTapInteralKeys, passSigningGate, signBitcoinTx]
+    [addMissingTapInteralKeys, addressOf, passSigningGate, signBitcoinTx]
   );
 }

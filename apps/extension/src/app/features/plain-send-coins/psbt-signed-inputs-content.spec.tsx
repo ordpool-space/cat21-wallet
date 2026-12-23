@@ -62,36 +62,30 @@ vi.mock('@app/features/psbt-signer/hooks/use-psbt-signer', () => ({
 }));
 vi.mock('@app/features/psbt-signer/hooks/use-psbt-details', () => ({
   usePsbtDetails: () => ({
-    addressNativeSegwitTotal: 0,
-    addressTaprootTotal: 0,
     fee: 0,
-    isPsbtMutable: false,
     psbtInputs: [
       {
         address: 'bc1q-payment',
         index: 0,
-        isMutable: false,
         toSign: true,
         txid: INSCRIBED,
         value: 1,
       },
-      { address: 'bc1p-ordinals', index: 1, isMutable: false, toSign: true, txid: PLAIN, value: 1 },
-      { address: 'bc1q-payment', index: 2, isMutable: false, toSign: true, txid: FAILED, value: 1 },
+      { address: 'bc1p-ordinals', index: 1, toSign: true, txid: PLAIN, value: 1 },
+      { address: 'bc1q-payment', index: 2, toSign: true, txid: FAILED, value: 1 },
       {
         address: 'bc1q-site',
         index: 0,
-        isMutable: false,
         toSign: false,
         txid: NOT_SIGNED,
         value: 1,
       },
       // The wallet signs it, but the PSBT names no outpoint for it.
-      { address: 'bc1q-payment', isMutable: false, toSign: true, txid: '', value: 1 },
+      { address: 'bc1q-payment', toSign: true, txid: '', value: 1 },
       // Signed through the wsh descriptor: the signer does not mark it (position 5).
       {
         address: 'bc1q-wsh-policy',
         index: 0,
-        isMutable: false,
         toSign: false,
         txid: WSH_POLICY,
         value: 1,
@@ -100,7 +94,6 @@ vi.mock('@app/features/psbt-signer/hooks/use-psbt-details', () => ({
       {
         address: 'bc1p-ordinals',
         index: 3,
-        isMutable: false,
         toSign: false,
         txid: OWN_UNSIGNED,
         value: 1,
@@ -125,6 +118,11 @@ vi.mock('@app/features/psbt-signer/hooks/use-psbt-signing-review', () => ({
     canReadAgain: false,
     fee: 'known',
     approvedCoins: [],
+    isReadingAddresses: false,
+    shown: {
+      amounts: { groups: [], ownRules: [], unsigned: [], sent: 0n },
+      change: { text: null, assets: [] },
+    },
   }),
 }));
 vi.mock('@app/features/psbt-signer/hooks/use-descriptor-psbt-details', () => ({
@@ -154,12 +152,12 @@ vi.mock('@app/features/psbt-signer/components', () => {
     PsbtDescriptorPolicy: none,
     PsbtInputsAndOutputs: none,
     PsbtInputsOutputsTotals: none,
-    PsbtRequestDetailsHeader: none,
     PsbtRequestDetailsLayout: ({ children }: { children: unknown }) => children,
     PsbtRequestFee: none,
+    PsbtRequestAdvice: none,
     PsbtRequestHeader: none,
     PsbtRequestRaw: none,
-    PsbtRequestSighashWarningLabel: none,
+    PsbtWhatCanChange: none,
   };
 });
 vi.mock('@app/store/networks/networks.selectors', async importOriginal => ({

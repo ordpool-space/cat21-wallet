@@ -15,10 +15,12 @@ import { useWalletType } from '@app/common/use-wallet-type';
 import { listenForBitcoinTxLedgerSigning } from '@app/features/ledger/flows/bitcoin-tx-signing/bitcoin-tx-signing-event-listeners';
 import { useLedgerNavigate } from '@app/features/ledger/hooks/use-ledger-navigate';
 import { isFinalInput } from '@app/features/psbt-signer/existing-signature';
+import { useAddressOfScript } from '@app/features/psbt-signer/hooks/use-address-of-script';
 import { usePsbtSigner } from '@app/features/psbt-signer/hooks/use-psbt-signer';
 import { usePsbtSigningGate } from '@app/features/psbt-signer/hooks/use-psbt-signing-gate';
 import type { SigningRequest } from '@app/features/psbt-signer/psbt-signing-plan';
 import type { RequestApproval } from '@app/features/psbt-signer/psbt-signing.types';
+import { assertSignedAsShown } from '@app/features/psbt-signer/signed-as-shown';
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 
 import { useCurrentAccountId } from '../../store/accounts/account';
@@ -84,6 +86,7 @@ export function useSignDescriptorPsbt() {
   const { signPsbt } = usePsbtSigner();
   // HACK -- Cat21: the Ledger path signs outside `signPsbt`, so it passes the same gate itself.
   const passSigningGate = usePsbtSigningGate();
+  const addressOf = useAddressOfScript();
   const { whenWallet } = useWalletType();
   const ledgerNavigate = useLedgerNavigate();
   const location = useLocation();
@@ -96,7 +99,24 @@ export function useSignDescriptorPsbt() {
       descriptor
     );
 
-    const request: SigningRequest = { kind: 'descriptor', positions: inputIndexes };
+    const request: SigningRequest = {
+      kind: 'descriptor',
+      positions: inputIndexes,
+      isOurs: true,
+    };
+
+    const accountPubkeyHex = bytesToHex(accountKey.pubkey);
+    function assertUserSigned(candidate: btc.Transaction) {
+      function isInputMissingUserSig(index: number) {
+        // HACK -- Cat21: an input that came final has nothing left to sign.
+        if (isFinalInput(candidate.getInput(index))) return false;
+        return !candidate
+          .getInput(index)
+          .partialSig?.some(([pubkey]) => bytesToHex(pubkey) === accountPubkeyHex);
+      }
+      if (inputIndexes.some(isInputMissingUserSig))
+        throw new Error('Failed to add signature to descriptor input');
+    }
 
     const signedTx = await whenWallet({
       // HACK -- Cat21: the signer works out the config from the request. Upstream:
@@ -131,20 +151,15 @@ export function useSignDescriptorPsbt() {
           location,
           descriptor
         );
-        return listenForBitcoinTxLedgerSigning(bytesToHex(tx.toPSBT()));
+        const signed = await listenForBitcoinTxLedgerSigning(bytesToHex(tx.toPSBT()));
+        // An answer without our signature gets the sentence that says so.
+        if (signed) assertUserSigned(signed);
+        assertSignedAsShown(tx, signed, approval.shown, addressOf);
+        return signed;
       },
     })();
 
-    const accountPubkeyHex = bytesToHex(accountKey.pubkey);
-    function isInputMissingUserSig(index: number) {
-      // HACK -- Cat21: an input that came final has nothing left to sign.
-      if (isFinalInput(signedTx.getInput(index))) return false;
-      return !signedTx
-        .getInput(index)
-        .partialSig?.some(([pubkey]) => bytesToHex(pubkey) === accountPubkeyHex);
-    }
-    if (inputIndexes.some(isInputMissingUserSig))
-      throw new Error('Failed to add signature to descriptor input');
+    assertUserSigned(signedTx);
 
     return signedTx;
   };

@@ -33,6 +33,7 @@ import { signingRequestOf } from '@app/features/psbt-signer/psbt-signing-plan';
 import { type ApprovedRequest, requestAnswers } from '@app/features/psbt-signer/request-answers';
 import { RequestClosedError } from '@app/features/psbt-signer/request-closed-error';
 import { RequestEndedError } from '@app/features/psbt-signer/request-ended-error';
+import { nothingShown } from '@app/features/psbt-signer/signed-as-shown';
 import { useBitcoinBroadcastTransaction } from '@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction';
 import { useCurrentUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import {
@@ -43,8 +44,7 @@ import {
 import { useSignDescriptorPsbt } from './descriptor-psbt.hooks';
 
 interface BroadcastSignedPsbtTxArgs {
-  addressNativeSegwitTotal: Money;
-  addressTaprootTotal: Money;
+  amountSent: Money;
   fee: Money;
   tx: string;
   psbt: string;
@@ -88,13 +88,11 @@ export function useRpcSignPsbt() {
 
   async function broadcastSignedPsbtTx(
     approved: ApprovedRequest,
-    { addressNativeSegwitTotal, addressTaprootTotal, fee, tx, psbt }: BroadcastSignedPsbtTxArgs
+    { amountSent, fee, tx, psbt }: BroadcastSignedPsbtTxArgs
   ) {
     analytics.track('user_approved_sign_and_broadcast_psbt', {
       origin: origin || 'no_origin',
     });
-
-    const transferTotalAsMoney = sumMoney([addressNativeSegwitTotal, addressTaprootTotal]);
 
     function successOf(txid: string) {
       if (!requestId) throw new Error('Invalid request id');
@@ -124,21 +122,21 @@ export function useRpcSignPsbt() {
 
         const psbtTxSummaryState = {
           fee: formatCurrency(fee, { preset: 'pad-decimals' }),
-          sendingValue: formatCurrency(transferTotalAsMoney),
-          totalSpend: formatCurrency(sumMoney([transferTotalAsMoney, fee])),
+          sendingValue: formatCurrency(amountSent),
+          totalSpend: formatCurrency(sumMoney([amountSent, fee])),
           /* HACK -- Cat21: no fiat value (and no symbol) when no price is
              known. Upstream:
-          txFiatValue: formatCurrency(calculateBitcoinFiatValue(transferTotalAsMoney)),
+          txFiatValue: formatCurrency(calculateBitcoinFiatValue(amountSent)),
           txFiatValueSymbol: btcMarketData.price.symbol,
           */
-          txFiatValue: formatFiat(calculateBitcoinFiatValue(transferTotalAsMoney)),
+          txFiatValue: formatFiat(calculateBitcoinFiatValue(amountSent)),
           txFiatValueSymbol: btcMarketData?.price.symbol ?? '',
           txId: txid,
           txLink: {
             blockchain: 'bitcoin',
             txId: txid || '',
           },
-          txValue: formatCurrency(transferTotalAsMoney),
+          txValue: formatCurrency(amountSent),
         };
 
         void navigate(RouteUrls.RpcSignPsbtSummary, { state: psbtTxSummaryState });
@@ -180,12 +178,7 @@ export function useRpcSignPsbt() {
     requestEnd,
     // HACK -- Cat21: also takes the coins the dialog named. Upstream:
     // async onSignPsbt({ addressNativeSegwitTotal, addressTaprootTotal, fee }: SignPsbtArgs) {
-    async onSignPsbt({
-      addressNativeSegwitTotal,
-      addressTaprootTotal,
-      approvedCoins = [],
-      fee,
-    }: SignPsbtArgs) {
+    async onSignPsbt({ amountSent, approvedCoins = [], fee, shown = nothingShown }: SignPsbtArgs) {
       // Descriptor signing adds the current account's partial signature for the
       // input(s) the descriptor locks. With broadcast requested, we additionally
       // try to satisfy the whole policy from what the PSBT already carries (other
@@ -201,6 +194,7 @@ export function useRpcSignPsbt() {
           const approved = await answers.approve();
           const signedTx = await signDescriptorPsbt(psbtHex, descriptor, {
             coins: approvedCoins,
+            shown,
             isOpen,
           });
           isSigned = true;
@@ -221,8 +215,7 @@ export function useRpcSignPsbt() {
                 : createMoney(0, 'BTC');
 
               await broadcastSignedPsbtTx(approved, {
-                addressNativeSegwitTotal: amountSentFromPolicy,
-                addressTaprootTotal: createMoney(0, 'BTC'),
+                amountSent: amountSentFromPolicy,
                 fee: descriptorDetails?.fee ?? createMoney(0, 'BTC'),
                 tx: rawTx,
                 psbt: signedPsbtHex,
@@ -283,7 +276,7 @@ export function useRpcSignPsbt() {
           tx,
           // HACK -- Cat21: the signer works out the inputs to sign. Upstream:
           // signingConfig: getDefaultSigningConfig(hexToBytes(psbtHex), signAtIndex),
-          approval: { coins: approvedCoins, isOpen },
+          approval: { coins: approvedCoins, shown, isOpen },
           request: signingRequestOf(signAtIndex),
         });
 
@@ -315,14 +308,13 @@ export function useRpcSignPsbt() {
 
         // Optional args are handled here bc we support two request apis,
         // but we only support broadcasting using the rpc request method
-        if (broadcast && addressNativeSegwitTotal && addressTaprootTotal && fee) {
+        if (broadcast && amountSent && fee) {
           try {
             // HACK -- Cat21: an input can come final already. Upstream: signedTx.finalize();
             finalizeOpenInputs(signedTx);
 
             await broadcastSignedPsbtTx(approved, {
-              addressNativeSegwitTotal,
-              addressTaprootTotal,
+              amountSent,
               fee,
               tx: signedTx.hex,
               psbt: bytesToHex(psbt),

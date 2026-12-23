@@ -18,6 +18,7 @@ import type {
   CoinOnNetwork,
   PsbtSigningPlan,
   SigningNetwork,
+  SigningTarget,
   SpentCoin,
 } from './psbt-signing.types';
 
@@ -49,8 +50,26 @@ interface Whose {
   isOwn?: boolean;
 }
 function planOf({ isSigned, isOwn = false }: Whose): PsbtSigningPlan {
-  const targets = isSigned ? [{ ...coin, position: 0, key: 'segwit' as const }] : [];
-  return { ownInputs: isOwn ? [0] : [], coins: [coin], targets, refusal: null };
+  const targets: SigningTarget[] = isSigned
+    ? [
+        {
+          ...coin,
+          position: 0,
+          key: 'segwit',
+          sighashType: undefined,
+          scope: { inputs: 'every', outputs: 'every' },
+          spentBy: 'our-key',
+        },
+      ]
+    : [];
+  return {
+    ownInputs: isOwn ? [0] : [],
+    ownRules: [],
+    signedBefore: [],
+    coins: [coin],
+    targets,
+    refusal: null,
+  };
 }
 
 function outputOn(network: SigningNetwork) {
@@ -194,6 +213,8 @@ describe('the inputs of a request as the network answers them', () => {
   const second = { ...coin, vout: 1, outpoint: `${coin.txid}:1`, amount: 7_000n };
   const plan: PsbtSigningPlan = {
     ownInputs: [],
+    ownRules: [],
+    signedBefore: [],
     coins: [second, coin],
     targets: [],
     refusal: null,

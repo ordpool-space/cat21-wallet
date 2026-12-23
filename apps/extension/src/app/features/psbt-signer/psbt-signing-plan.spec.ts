@@ -32,7 +32,7 @@ function plan(
 ) {
   const tx = psbtOf(inputs.map((input, index) => ({ txid, index, ...input })));
   const psbt = btc.Transaction.fromPSBT(tx.toPSBT());
-  return planPsbtSigning(getPsbtTxInputs(psbt), keys, request, allowedSighash);
+  return planPsbtSigning(getPsbtTxInputs(psbt), 1, keys, request, allowedSighash);
 }
 /** A transaction whose output 0 is the given script. */
 function parentOf(script: Uint8Array, amount: bigint) {
@@ -78,7 +78,6 @@ const treeWithOurInternalKey = btc.p2tr(
 const ownInputs: [string, Input, 'segwit' | 'taproot'][] = [
   ['the payment address', ownP2wpkh, 'segwit'],
   ['the ordinals address, without its internal key', coin(taprootPayment().script), 'taproot'],
-  ['a P2PKH of the payment key', coin(btc.p2pkh(segwitKey.publicKey).script), 'segwit'],
   [
     'a P2SH-wrapped P2WPKH of the payment key',
     coin(ownNested.script, { redeemScript: ownNested.redeemScript }),
@@ -90,7 +89,10 @@ const ownInputs: [string, Input, 'segwit' | 'taproot'][] = [
   ['a taproot leaf with the ordinals key', leafOf(taprootKey.publicKey), 'taproot'],
   [
     'a taproot tree under our internal key',
-    coin(treeWithOurInternalKey.script, { tapInternalKey: treeWithOurInternalKey.tapInternalKey }),
+    coin(treeWithOurInternalKey.script, {
+      tapInternalKey: treeWithOurInternalKey.tapInternalKey,
+      tapMerkleRoot: treeWithOurInternalKey.tapMerkleRoot,
+    }),
     'taproot',
   ],
 ];
@@ -127,6 +129,9 @@ describe('which inputs of a request the wallet signs', () => {
         script: segwitPayment().script,
         amount: 5_000n,
         isProven: false,
+        sighashType: undefined,
+        scope: { inputs: 'every', outputs: 'every' },
+        spentBy: 'our-key',
       },
     ]);
   });
@@ -137,6 +142,8 @@ describe('which inputs of a request the wallet signs', () => {
   ])('refuses a request without an own input that %s', (_, request) => {
     expect(plan([foreignP2wpkh, foreignP2tr], request)).toEqual({
       ownInputs: [],
+      ownRules: [],
+      signedBefore: [],
       coins: [],
       targets: [],
       refusal: signingPlanCopy.noOwnCoin,
@@ -162,6 +169,8 @@ describe('which inputs of a request the wallet signs', () => {
       plan([foreignP2wpkh, ownP2wpkh], { kind: 'site-named', positions: [1, position] })
     ).toEqual({
       ownInputs: [1],
+      ownRules: [],
+      signedBefore: [],
       coins: [],
       targets: [],
       refusal: signingPlanCopy.noKey(position),
@@ -194,10 +203,93 @@ describe('which inputs of a request the wallet signs', () => {
     const { targets } = plan([foreignP2wpkh, coin(wsh.script)], {
       kind: 'descriptor',
       positions: [1],
+      isOurs: true,
     });
     expect(targets.map(({ position, script }) => [position, bytesToHex(script)])).toEqual([
       [1, bytesToHex(wsh.script)],
     ]);
+  });
+});
+
+describe('what a request has to show about a coin the wallet signs', () => {
+  const legacy = btc.p2pkh(segwitKey.publicKey).script;
+
+  it('is the whole parent transaction of a legacy one, with the amount it has there', () => {
+    expect(plan([coin(legacy)]).refusal).toBe(signingPlanCopy.noParent(0));
+    const parent = parentOf(legacy, 9_000n);
+    const full = { txid: parent.id, index: 0, nonWitnessUtxo: parent.extract() };
+    const { targets, refusal } = plan([full]);
+    expect(refusal).toBeNull();
+    expect(targets.map(({ amount, spentBy }) => [amount, spentBy])).toEqual([[9_000n, 'our-key']]);
+    const [input] = getPsbtTxInputs(psbtOf([full]));
+    const differing = { ...input, witnessUtxo: { script: legacy, amount: 5_000n } };
+    expect(planPsbtSigning([differing], 1, keys, { kind: 'own-inputs' }, undefined).refusal).toBe(
+      signingPlanCopy.describedTwice
+    );
+  });
+
+  it('is how it can be spent', () => {
+    const { tapInternalKey } = treeWithOurInternalKey;
+    expect(plan([coin(treeWithOurInternalKey.script, { tapInternalKey })]).refusal).toBe(
+      signingPlanCopy.formUnknown(0)
+    );
+  });
+
+  it('leaves an own input that is not signed out of it', () => {
+    const request: SigningRequest = { kind: 'site-named', positions: [1] };
+    const { ownInputs, refusal, targets } = plan([coin(legacy), ownP2wpkh], request);
+    expect(refusal).toBeNull();
+    expect(ownInputs).toEqual([0, 1]);
+    expect(targets.map(({ position }) => position)).toEqual([1]);
+  });
+
+  it('names a coin with its own rules, signed or not', () => {
+    const request: SigningRequest = { kind: 'site-named', positions: [1] };
+    const inputs = [wshOf(segwitKey.publicKey), wshOf(segwitKey.publicKey), foreignP2wpkh];
+    expect(plan(inputs, request).ownRules).toEqual([0, 1]);
+  });
+
+  it('is nothing for an input that is final or carries a signature of ours', () => {
+    const tx = psbtOf([0, 1, 2].map(index => ({ txid, index, ...ownP2wpkh })));
+    tx.signIdx(segwitKey.privateKey, 0);
+    tx.signIdx(segwitKey.privateKey, 1);
+    tx.finalizeIdx(0);
+    const { signedBefore, targets } = planPsbtSigning(
+      getPsbtTxInputs(tx),
+      1,
+      keys,
+      { kind: 'own-inputs' },
+      undefined
+    );
+    expect(signedBefore).toEqual([0, 1]);
+    expect(targets.map(({ position }) => position)).toEqual([2]);
+  });
+
+  it.each([btc.SigHash.NONE, btc.SigHash.NONE_ANYONECANPAY])(
+    'is an output its signature fixes: type %i is refused, also when it is allowed',
+    sighashType => {
+      const input = { ...ownP2wpkh, sighashType };
+      expect(plan([input]).refusal).toBe(signingPlanCopy.sighashNotAllowed);
+      expect(plan([input], undefined, [sighashType]).refusal).toBe(signingPlanCopy.noFixedOutput);
+    }
+  );
+
+  it.each([btc.SigHash.SINGLE, btc.SigHash.SINGLE_ANYONECANPAY])(
+    'is the output at the position of an input with type %i',
+    sighashType => {
+      const input = { ...ownP2wpkh, sighashType };
+      expect(plan([input], undefined, [sighashType]).refusal).toBeNull();
+      expect(plan([foreignP2wpkh, input], undefined, [sighashType]).refusal).toBe(
+        signingPlanCopy.noFixedOutput
+      );
+    }
+  );
+
+  it('is a descriptor that names our key', () => {
+    const request: SigningRequest = { kind: 'descriptor', positions: [0], isOurs: false };
+    expect(plan([wshOf(segwitKey.publicKey)], request).refusal).toBe(
+      signingPlanCopy.notInDescriptor
+    );
   });
 });
 
@@ -223,7 +315,7 @@ describe('what a request says about its coins', () => {
     ])
   );
   function planWith(changes: Partial<TransactionInput>) {
-    return planPsbtSigning([{ ...input, ...changes }], keys, { kind: 'own-inputs' }, undefined);
+    return planPsbtSigning([{ ...input, ...changes }], 1, keys, { kind: 'own-inputs' }, undefined);
   }
 
   it('takes the whole parent transaction as proof of the coin', () => {

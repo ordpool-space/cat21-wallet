@@ -5,15 +5,18 @@ import { decodeToken } from 'jsontokens';
 import type { Money } from '@leather.io/models';
 import { isString } from '@leather.io/utils';
 
-import type { ApprovedCoin } from '@app/features/psbt-signer/psbt-signing.types';
+import type { ApprovedCoin, ShownRequest } from '@app/features/psbt-signer/psbt-signing.types';
 
 export interface SignPsbtArgs {
-  addressNativeSegwitTotal?: Money;
-  addressTaprootTotal?: Money;
+  /* HACK -- Cat21: what the person gives, net of what comes back. Upstream: the totals
+   * of the account's two addresses, `addressNativeSegwitTotal` and `addressTaprootTotal`. */
+  amountSent?: Money;
   fee?: Money;
   inputs: TransactionInput[];
   /** HACK -- Cat21: the coins the dialog named; the signer signs no other. */
   approvedCoins?: ApprovedCoin[];
+  /** HACK -- Cat21: what the dialog showed; no other signature is handed out. */
+  shown?: ShownRequest;
 }
 
 export function getPsbtPayloadFromToken(requestToken: string): PsbtPayload {

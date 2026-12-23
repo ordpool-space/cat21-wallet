@@ -2,6 +2,7 @@ import * as nobleSecp from '@noble/secp256k1';
 import * as btc from '@scure/btc-signer';
 import type { TransactionInput } from '@scure/btc-signer/psbt';
 import { signSchnorr, taprootTweakPrivKey } from '@scure/btc-signer/utils';
+import { carriesOwnSignature } from '@tests/unit/own-signature';
 import {
   foreignKey,
   psbtOf,
@@ -12,7 +13,7 @@ import {
 } from '@tests/unit/psbt-signing-wallet';
 import { script as bitcoinScript } from 'bitcoinjs-lib';
 
-import { carriesOwnSignature, existingSignatureCopy } from './existing-signature';
+import { existingSignatureCopy } from './existing-signature';
 
 const keys = { segwit: segwitKey.publicKey, taproot: taprootKey.publicKey };
 const txid = 'ab'.repeat(32);
@@ -154,6 +155,14 @@ describe('a signature of ours that a request already carries', () => {
     const tx = signed(input, privateKey, sighash);
     tx.finalizeIdx(0);
     expect(carriesOwnSignature(btc.Transaction.fromPSBT(tx.toPSBT()), 0, keys)).toBe(true);
+  });
+
+  it('counts when the input is final, whatever signature stands beside it', () => {
+    const tx = signed(own(segwitPayment().script), segwitKey.privateKey, ALL);
+    tx.finalizeIdx(0);
+    tx.updateInput(0, { partialSig: [[segwitKey.publicKey, Uint8Array.of(1, 2, 3)]] }, true);
+    expect(tx.getInput(0).partialSig).toHaveLength(1);
+    expect(carriesOwnSignature(tx, 0, keys)).toBe(true);
   });
 
   it('counts one made with another nonce', async () => {

@@ -213,8 +213,7 @@ function mockBroadcastSuccess(txid: string) {
 const approvedCoins: ApprovedCoin[] = [{ outpoint: `${'00'.repeat(32)}:0`, shown: 'found' }];
 
 const transferTotals = {
-  addressNativeSegwitTotal: createMoney(18_000, 'BTC'),
-  addressTaprootTotal: createMoney(0, 'BTC'),
+  amountSent: createMoney(18_000, 'BTC'),
   fee: createMoney(2_000, 'BTC'),
 };
 
