@@ -69,14 +69,14 @@ export type CoinOnNetwork =
 
 /**
  * One input of a request with the coin as the network answered it, not as the
- * PSBT gives it: its script and value, or `unknown` for a coin the network does
- * not know.
+ * PSBT gives it: its script and value, `unknown` for a coin the network does not
+ * know, or `not-checked` for one it gave no usable answer for.
  */
 export interface InputOnNetwork {
   /** The input's position in the transaction. */
   index: number;
   outpoint: string;
-  coin: { script: Uint8Array; value: bigint } | 'unknown';
+  coin: { script: Uint8Array; value: bigint } | 'unknown' | 'not-checked';
 }
 
 /** The network a request is for: its name, its address form and its bitcoin API. */

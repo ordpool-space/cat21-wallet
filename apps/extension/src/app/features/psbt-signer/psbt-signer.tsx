@@ -347,8 +347,8 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
           {/* HACK -- Cat21: a figure only when every coin is known, because the amounts
           of all inputs make the fee. Upstream: <Psbt.PsbtRequestFee fee={fee} /> */}
           {review.fee === 'known' ? <Psbt.PsbtRequestFee fee={fee} /> : null}
-          {review.fee === 'reading' || review.fee === 'coin-unknown' ? (
-            <Psbt.PsbtUnknownFee isReading={review.fee === 'reading'} />
+          {review.fee !== 'known' && review.fee !== 'none' ? (
+            <Psbt.PsbtUnknownFee why={review.fee} />
           ) : null}
           {/* HACK -- Cat21: the end of the request, for useSeen. */}
           <Box position="relative">

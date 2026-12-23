@@ -106,7 +106,9 @@ export function useContentsOfCoins(
     ...contents,
     contentOf(outpoint) {
       if (found.includes(outpoint)) return contents.contentOf(outpoint);
-      return coins.isReading ? { state: 'checking' } : unknownContent(notOnNetwork);
+      if (coins.isReading) return { state: 'checking' };
+      const isAnswered = coins.coinOf(outpoint)?.state !== 'read-failed';
+      return unknownContent(isAnswered ? notOnNetwork : coinOnNetworkCopy.notChecked);
     },
   };
 }

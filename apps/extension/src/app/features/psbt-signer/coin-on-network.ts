@@ -16,6 +16,7 @@ import type {
 export const coinOnNetworkCopy = {
   reading: 'Checking this coin on the network…',
   notFound: 'This coin was not found on the network.',
+  notChecked: 'This coin could not be checked just now.',
   readFailed:
     'The coins in this request could not be checked just now, so nothing was signed. Try again in a moment.',
   readFailedAfterConfirm:
@@ -27,6 +28,8 @@ export const coinOnNetworkCopy = {
   feeReading: 'Checking the coins of this transaction on the network…',
   feeUnknown:
     'The fee could not be checked, because this transaction spends a coin that the network does not know yet.',
+  feeNotChecked:
+    'The fee could not be checked, because a coin of this transaction could not be checked just now.',
   notOnTestNetwork: (network: string) =>
     `This request is for ${network}, but a coin in it could not be found there, so nothing was signed.`,
   notApproved: 'A coin in this request was not shown for approval, so nothing was signed.',
@@ -225,8 +228,8 @@ export function mayReadAgain(refusal: string | null): boolean {
 
 /**
  * Every input of a request with its coin as the network answered it, in the
- * order of the transaction, or `null` while a coin has no usable answer: it is
- * still read, could not be read, or differs from the PSBT.
+ * order of the transaction, or `null` while one is still read or differs from the
+ * PSBT.
  */
 export function inputsOnNetwork(
   { coins }: PsbtSigningPlan,
@@ -235,6 +238,7 @@ export function inputsOnNetwork(
   const inputs = coins.flatMap(({ outpoint }, index): InputOnNetwork[] => {
     const read = coinOf(outpoint);
     if (read?.state === 'not-found') return [{ index, outpoint, coin: 'unknown' }];
+    if (read?.state === 'read-failed') return [{ index, outpoint, coin: 'not-checked' }];
     if (read?.state !== 'found') return [];
     return [{ index, outpoint, coin: { script: read.script, value: read.value } }];
   });

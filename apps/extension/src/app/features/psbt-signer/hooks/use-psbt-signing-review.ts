@@ -37,7 +37,7 @@ interface UsePsbtSigningReviewArgs {
  * transaction spends is known; that a coin is unknown; or nothing (`none`), in
  * a request that is refused.
  */
-type FeeKnowledge = 'reading' | 'known' | 'coin-unknown' | 'none';
+type FeeKnowledge = 'reading' | 'known' | 'coin-unknown' | 'coin-not-checked' | 'none';
 
 interface PsbtSigningReview {
   /** Positions of the inputs whose scripts contain one of the wallet's keys, or that are ours. */
@@ -126,11 +126,9 @@ export function usePsbtSigningReview({
   function feeKnowledge(): FeeKnowledge {
     if (refusal !== null) return 'none';
     if (networkInputs === null) return 'reading';
-    return networkInputs.every(
-      ({ coin, index }) => coin !== 'unknown' || plan.coins[index].isProven
-    )
-      ? 'known'
-      : 'coin-unknown';
+    const unproven = networkInputs.filter(({ index }) => !plan.coins[index].isProven);
+    if (unproven.some(({ coin }) => coin === 'not-checked')) return 'coin-not-checked';
+    return unproven.some(({ coin }) => coin === 'unknown') ? 'coin-unknown' : 'known';
   }
 
   return {
