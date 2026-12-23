@@ -2602,6 +2602,16 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     expect(src).not.toContain('useStacksAccount(');
   });
 
+  it.each([
+    'src/app/features/errors/app-error-boundary.tsx',
+    'src/app/pages/settings/menu-buttons.tsx',
+    'src/app/components/connect-account/connect-account.layout.tsx',
+    'src/app/components/rpc-transaction-request/transaction-header.tsx',
+    'src/app/pages/rpc-send-transfer/rpc-send-transfer.tsx',
+  ])('%s leads to no page of Leather', path => {
+    expect(code(path)).not.toMatch(/https:\/\/[\w.]*leather|LEATHER_\w+/u);
+  });
+
   it('both BNS account-name queries are disabled', () => {
     const src = code('src/app/common/hooks/account/use-account-names.ts');
     expect(src.match(/enabled: false,/g)).toHaveLength(2);

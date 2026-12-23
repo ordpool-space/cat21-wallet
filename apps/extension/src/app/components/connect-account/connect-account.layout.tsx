@@ -3,14 +3,7 @@ import type { ReactNode } from 'react';
 import { motion, useAnimationControls } from 'framer-motion';
 import { Box, Flex, VStack, styled } from 'leather-styles/jsx';
 
-import {
-  Approver,
-  Button,
-  CheckmarkIcon,
-  Flag,
-  LeatherLogomarkIcon,
-  QuestionCircleIcon,
-} from '@leather.io/ui';
+import { Approver, Button, CheckmarkIcon, Flag, LeatherLogomarkIcon } from '@leather.io/ui';
 import { delay } from '@leather.io/utils';
 
 import { closeWindow } from '@shared/utils';
@@ -101,6 +94,7 @@ export function ConnectAccountLayout({
         <Approver requester={requester} width="100%" mt="space.01">
           <Approver.Header
             title="Connect app"
+            /* HACK -- Cat21: no "?" to a page of Leather. Upstream:
             info={
               <styled.a
                 display="block"
@@ -111,6 +105,7 @@ export function ConnectAccountLayout({
                 <QuestionCircleIcon variant="small" />
               </styled.a>
             }
+            */
             onPressRequestedByLink={e => {
               e.preventDefault();
               onClickRequestedByLink();

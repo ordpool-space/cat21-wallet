@@ -6,13 +6,11 @@ import { Flex, styled } from 'leather-styles/jsx';
 // so it stays identical to the Ordpool family footer (single source, no drift).
 import { CAT21_LORE_POINTER, CAT21_WALLET_POSITIONING } from 'ordpool-sdk/core';
 
-import { LEATHER_GITBOOK_DEVS, LEATHER_GUIDES_URL } from '@leather.io/constants';
 /* HACK -- Cat21: GlobeTiltedIcon import dropped — only consumer was the Network
  * settings button hidden below per ADR-7 (mainnet only). */
 import {
   BellAlarmIcon,
   BellIcon,
-  CodeIcon,
   KeyIcon,
   MegaphoneIcon,
   // HACK -- Cat21: PulseIcon for the Cat21 Agent Mode settings entry
@@ -22,6 +20,8 @@ import {
   SupportIcon,
 } from '@leather.io/ui';
 
+// HACK -- Cat21: see the Help button.
+import { issuesPageUrl, neverSendSecretKeyText } from '@shared/issues-page';
 import { RouteUrls } from '@shared/route-urls';
 import { analytics, openFeedbackSheet } from '@shared/utils/analytics';
 
@@ -109,19 +109,13 @@ export function MenuButtons() {
         data-testid={SettingsSelectors.GetSupportMenuItem}
         variant="external"
         title="Help"
+        // HACK -- Cat21: help is this wallet's own issues page. Upstream:
+        // openInNewTab(LEATHER_GUIDES_URL);
+        caption={neverSendSecretKeyText}
         onClick={() => {
-          openInNewTab(LEATHER_GUIDES_URL);
+          openInNewTab(issuesPageUrl);
         }}
         icon={<SupportIcon />}
-      />
-
-      <SettingsButton
-        variant="external"
-        title="Dev docs"
-        onClick={() => {
-          openInNewTab(LEATHER_GITBOOK_DEVS);
-        }}
-        icon={<CodeIcon />}
       />
 
       <SettingsButton

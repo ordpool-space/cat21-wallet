@@ -100,7 +100,8 @@ export function RpcSendTransfer() {
           <BackgroundOverlay show={showOverlay} />
           <TransactionHeader
             title="Send token"
-            href="https://leather.io/guides/connect-dapps"
+            // HACK -- Cat21: no "?" to a page of Leather. Upstream:
+            // href="https://leather.io/guides/connect-dapps"
             onPressRequestedByLink={e => {
               e.preventDefault();
               analytics.track('user_clicked_requested_by_link', {

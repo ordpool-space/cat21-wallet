@@ -7,6 +7,9 @@ import { Box, Center, Flex, HStack, styled } from 'leather-styles/jsx';
 import { Button, CopyIcon, Link } from '@leather.io/ui';
 import { isError } from '@leather.io/utils';
 
+// HACK -- Cat21: see ErroBoundaryBody.
+import { issuesPageUrl, neverSendSecretKeyText } from '@shared/issues-page';
+
 import { Prism } from '@app/common/clarity-prism';
 import { useClipboard } from '@app/common/hooks/use-copy-to-clipboard';
 import { isPopupMode } from '@app/common/utils';
@@ -14,6 +17,7 @@ import { compliantErrorBody } from '@app/query/common/compliance-checker/complia
 import { CodeBlock } from '@app/ui/components/codeblock';
 
 import { useToast } from '../toasts/use-toast';
+import { buildErrorReport } from './error-report';
 
 function shouldShowContactSupportMessage(errorMsg: string) {
   if (errorMsg.includes(compliantErrorBody)) return false;
@@ -28,26 +32,40 @@ function ErroBoundaryBody() {
       mt="space.05"
       textStyle="label.02"
     >
+      {/* HACK -- Cat21: names this wallet and its own issues page. Upstream:
       Leather has crashed. If this problem persists, contact our{' '}
-      <Link href="https://app.leather.io/support" target="_blank" textDecoration="underline">
+      <Link href="https://app.leather.io/support" target="_blank" textDecoration="underline"> */}
+      The CAT-21 wallet has crashed. If this problem persists, tell us on our{' '}
+      <Link href={issuesPageUrl} target="_blank" textDecoration="underline">
         <styled.span
           data-testid={SharedComponentsSelectors.BroadcastErrorTitle}
           textStyle="label.02"
         >
-          support team.
+          {/* HACK -- Cat21: upstream: support team. */}
+          issues page.
         </styled.span>
-      </Link>
+      </Link>{' '}
+      {neverSendSecretKeyText}
     </styled.span>
   );
 }
 
 const title = 'Something went wrong';
 
+/* HACK -- Cat21: the text is a fixed list, never the error's own words. Upstream:
 const defaultErrorText = 'Unknown error';
 
 function getErrorText(error: unknown) {
   if (!isError(error)) return defaultErrorText;
   return error.stack || defaultErrorText;
+}
+*/
+function getErrorText(error: unknown) {
+  return buildErrorReport(error, {
+    version: VERSION,
+    userAgent: navigator.userAgent,
+    bundleUrl: `${window.location.origin}/`,
+  });
 }
 
 function ErrorIcon() {
@@ -116,9 +134,11 @@ function ActionButtons({ onClickCopy }: ActionButtonsProps) {
 
 interface ContentWrapperProps {
   errorText: string;
+  // HACK -- Cat21: the text on the page does not hold the message.
+  errorMessage: string;
 }
 
-function ContentWrapper({ errorText }: ContentWrapperProps) {
+function ContentWrapper({ errorText, errorMessage }: ContentWrapperProps) {
   return (
     <Flex
       alignItems="center"
@@ -129,7 +149,7 @@ function ContentWrapper({ errorText }: ContentWrapperProps) {
     >
       <ErrorIcon />
       <ErrorTitle />
-      {shouldShowContactSupportMessage(errorText) && <ErroBoundaryBody />}
+      {shouldShowContactSupportMessage(errorMessage) && <ErroBoundaryBody />}
       <ErrorCodeBlock errorText={errorText} />
     </Flex>
   );
@@ -141,7 +161,11 @@ export function RouterErrorBoundary() {
 
   const errorText = getErrorText(error);
 
+  /* HACK -- Cat21: what is copied is what is shown. Upstream:
   const { onCopy } = useClipboard(getErrorText(error));
+  */
+  const errorMessage = isError(error) ? error.message : '';
+  const { onCopy } = useClipboard(errorText);
 
   function onClickCopy() {
     onCopy();
@@ -170,7 +194,7 @@ export function RouterErrorBoundary() {
           flexDirection="column"
           alignItems="center"
         >
-          <ContentWrapper errorText={errorText} />
+          <ContentWrapper errorText={errorText} errorMessage={errorMessage} />
         </Flex>
 
         {/* Sticky buttons at bottom */}
@@ -202,7 +226,7 @@ export function RouterErrorBoundary() {
         width="100%"
         maxWidth="500px"
       >
-        <ContentWrapper errorText={errorText} />
+        <ContentWrapper errorText={errorText} errorMessage={errorMessage} />
         <ActionButtons onClickCopy={onClickCopy} />
       </Flex>
     </Center>

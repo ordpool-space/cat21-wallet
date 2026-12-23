@@ -4,8 +4,9 @@ import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
 
-import { LEATHER_GUIDES_URL } from '@leather.io/constants';
 import { WalletDefaultNetworkConfigurationIds } from '@leather.io/models';
+
+import { issuesPageUrl } from '@shared/issues-page';
 
 import { test } from '../../fixtures/fixtures';
 
@@ -15,7 +16,10 @@ test.describe('Settings menu', () => {
     await onboardingPage.signInWithTestAccount(extensionId);
   });
 
-  test('that menu item takes user to support page', async ({ page, settingsPage }) => {
+  test('that menu item takes user to support page', async ({ context, page, settingsPage }) => {
+    await context.route(issuesPageUrl, route =>
+      route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Issues</title>' })
+    );
     await settingsPage.openSettingsPage();
 
     const [supportPage] = await Promise.all([
@@ -23,7 +27,7 @@ test.describe('Settings menu', () => {
       page.getByTestId(SettingsSelectors.GetSupportMenuItem).click(),
     ]);
 
-    await test.expect(supportPage).toHaveURL(LEATHER_GUIDES_URL);
+    await test.expect(supportPage).toHaveURL(issuesPageUrl);
   });
 
   test('that menu item can perform sign out', async ({ homePage, onboardingPage }) => {
