@@ -48,7 +48,8 @@ export function BroadcastErrorLayout(props: BroadcastErrorProps) {
           textAlign="left"
           textStyle="code"
           fontSize="10px"
-          wordBreak="break-all"
+          // HACK -- Cat21: a sentence breaks between its words. Upstream: wordBreak="break-all"
+          overflowWrap="anywhere"
         >
           {errorPayload}
         </Box>
