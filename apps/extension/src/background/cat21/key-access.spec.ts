@@ -152,6 +152,17 @@ describe('key access: refusals', () => {
     expect(decryptMnemonic).not.toHaveBeenCalled();
   });
 
+  it('answers locked when the session says unlocked and holds no key', async () => {
+    const { local } = areas(await storedRoot());
+    const session = {
+      get: (key: string) => Promise.resolve(key === UNLOCKED_KEY ? { [UNLOCKED_KEY]: true } : {}),
+    };
+    await expect(readAccountPublic({ session, local }, null)).rejects.toEqual(
+      new KeyAccessError('locked')
+    );
+    expect(decryptMnemonic).not.toHaveBeenCalled();
+  });
+
   it('isWalletUnlocked checks only that the key exists', async () => {
     const { session } = areas(null);
     expect(await isWalletUnlocked(session)).toBe(true);

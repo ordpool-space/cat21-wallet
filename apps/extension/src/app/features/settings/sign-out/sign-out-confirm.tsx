@@ -18,9 +18,14 @@ export function SignOut({ onClose }: SignOutProps) {
     <SignOutSheet
       isShowing
       onUserDeleteWallet={() => {
+        /* HACK -- Cat21: the wallet is reset when `signOut` returns, and what it
+           still waits for must not move a person who went on. Upstream:
         void signOut().finally(() => {
           void navigate(RouteUrls.Onboarding);
         });
+        */
+        void signOut();
+        void navigate(RouteUrls.Onboarding);
       }}
       onClose={onClose}
     />
