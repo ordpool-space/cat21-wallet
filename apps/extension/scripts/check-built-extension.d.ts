@@ -1,2 +1,4 @@
 /** Types for the check of a built extension, read by `built-extension.spec.ts`. */
 export function checkBuiltExtension(folder: string): string[];
+
+export function manifestProblems(folder: string): string[];

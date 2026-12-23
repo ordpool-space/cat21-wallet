@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { checkBuiltExtension } from '../../scripts/check-built-extension.js';
+import { checkBuiltExtension, manifestProblems } from '../../scripts/check-built-extension.js';
+import { finishedManifest } from '../../scripts/generate-manifest.js';
 import { miscountedExceptions } from '../../scripts/leathers-name-in-build.js';
 
 /**
@@ -259,5 +260,35 @@ it.each([
     said: expect.stringMatching(
       /The manifest names background\.js, which is not in the build[^]* is listed \d+ times for /u
     ),
+  });
+});
+
+describe('the manifest of the build', () => {
+  const builds = [
+    { browser: 'chromium', environment: 'production', isPreview: false },
+    { browser: 'chromium', environment: 'production', isPreview: true },
+    { browser: 'chromium', environment: 'development', isPreview: false },
+    { browser: 'firefox', environment: 'production', isPreview: false },
+    { browser: 'firefox', environment: 'production', isPreview: true },
+    { browser: 'firefox', environment: 'development', isPreview: false },
+  ];
+
+  it.each(builds)('is taken as the generator gives it: %j', build => {
+    write('manifest.json', JSON.stringify(finishedManifest('6.1.0', build), null, 2));
+    expect(manifestProblems(folder)).toEqual([]);
+  });
+
+  it.each([
+    ['one more host', { host_permissions: ['https://node.example.org/*'] }],
+    ['another policy', { content_security_policy: { extension_pages: "default-src 'self'" } }],
+    ['one more field', { sandbox: { pages: ['index.html'] } }],
+    ['no version', { version: undefined }],
+  ])('is refused with %s', (_change, change) => {
+    for (const build of builds) {
+      write('manifest.json', JSON.stringify({ ...finishedManifest('6.1.0', build), ...change }));
+      expect(manifestProblems(folder)).toEqual([
+        'The manifest is not the one generate-manifest.js gives for any build',
+      ]);
+    }
   });
 });

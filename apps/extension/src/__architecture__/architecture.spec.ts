@@ -3888,4 +3888,59 @@ describe('the wallet reaches only the servers of one table', () => {
       [...new Set([...remote.map(({ url }) => new URL(url).hostname), ...ownComputerHosts])].sort()
     );
   });
+
+  it('webpack writes the finished manifest as the generator gives it', () => {
+    /** A webpack file without its comments. */
+    function config(file: string) {
+      const source = readFileSync(join(EXTENSION_ROOT, 'webpack', file), 'utf8');
+      const { outputText } = ts.transpileModule(source, {
+        compilerOptions: {
+          module: ts.ModuleKind.ESNext,
+          removeComments: true,
+          target: ts.ScriptTarget.ESNext,
+        },
+      });
+      return outputText;
+    }
+    const base = config('webpack.config.base.js');
+    expect(base).toMatch(
+      /new GenerateJsonPlugin\(\s*'manifest\.json',\s*generateManifest\(VERSION\),\s*undefined,\s*2\s*\)/u
+    );
+    expect(base.match(/manifest/giu)).toHaveLength(4);
+    expect(readdirSync(join(EXTENSION_ROOT, 'webpack')).sort()).toEqual([
+      'dev-server.js',
+      'webpack.config.base.js',
+      'webpack.config.dev.js',
+      'webpack.config.prod.js',
+    ]);
+    for (const file of ['dev-server.js', 'webpack.config.dev.js', 'webpack.config.prod.js']) {
+      expect(config(file)).not.toMatch(/manifest/iu);
+    }
+    // Every plugin of a build. None of them writes to a file another one made,
+    // but the source maps, which reach scripts and style sheets.
+    const all = readdirSync(join(EXTENSION_ROOT, 'webpack'));
+    const plugins = all.flatMap(
+      file => config(file).match(/new [\w.]*Plugin\b|new Dotenv\b/gu) ?? []
+    );
+    expect([...new Set(plugins)].sort()).toEqual([
+      'new BundleAnalyzerPlugin',
+      'new CopyWebpackPlugin',
+      'new Dotenv',
+      'new GenerateJsonPlugin',
+      'new HtmlWebpackPlugin',
+      'new ProgressBarPlugin',
+      'new ReactRefreshWebpackPlugin',
+      'new TsconfigPathsPlugin',
+      'new webpack.DefinePlugin',
+      'new webpack.EnvironmentPlugin',
+      'new webpack.HotModuleReplacementPlugin',
+      'new webpack.IgnorePlugin',
+      'new webpack.ProvidePlugin',
+      'new webpack.SourceMapDevToolPlugin',
+    ]);
+    for (const file of all) expect(config(file)).not.toMatch(/hooks|processAssets|writeFile/u);
+    const { scripts } = JSON.parse(readFileSync(join(EXTENSION_ROOT, 'package.json'), 'utf8'));
+    expect(scripts.build).toBe('webpack --config webpack/webpack.config.prod.js');
+    expect(Object.keys(scripts)).not.toContain('postbuild');
+  });
 });

@@ -19,15 +19,23 @@ function loadDevExtensionKey() {
 }
 const DEV_EXTENSION_KEY = loadDevExtensionKey();
 
-// Manifest can only be prod or dev
+/* HACK -- Cat21: which build it is, read from the environment. The manifest of
+   any other build comes from `finishedManifest` too, so the names and icons of
+   a build are in `devManifest` and `prodManifest`. Upstream:
 const WALLET_ENVIRONMENT =
   process.env.WALLET_ENVIRONMENT === 'production' ? 'production' : 'development';
-
 const IS_DEV = WALLET_ENVIRONMENT === 'development';
-
 const PREVIEW_RELEASE = process.env.PREVIEW_RELEASE;
-
 const TARGET_BROWSER = process.env.TARGET_BROWSER ?? 'chromium';
+const environmentIcons = { development: { icons }, production: { icons } };
+const defaultIconEnvironment = { development: icon, production: icon };
+*/
+const buildOfEnvironment = {
+  // Manifest can only be prod or dev
+  environment: process.env.WALLET_ENVIRONMENT === 'production' ? 'production' : 'development',
+  isPreview: Boolean(process.env.PREVIEW_RELEASE),
+  browser: process.env.TARGET_BROWSER ?? 'chromium',
+};
 
 function generateImageAssetUrlsWithSuffix(suffix = '') {
   return {
@@ -36,15 +44,6 @@ function generateImageAssetUrlsWithSuffix(suffix = '') {
     512: `assets/icons/cat21-icon-512${suffix}.png`,
   };
 }
-
-const environmentIcons = {
-  development: {
-    icons: generateImageAssetUrlsWithSuffix('-dev'),
-  },
-  production: {
-    icons: generateImageAssetUrlsWithSuffix(PREVIEW_RELEASE ? '-preview' : ''),
-  },
-};
 
 /* HACK -- Cat21: `connect-src` and the host permissions come from the one table
    of servers (`packages/models/src/network/wallet-servers.ts`). A row with
@@ -87,11 +86,6 @@ const contentSecurityPolicy = Object.entries({
 })
   .map(([directive, sources]) => `${directive} ${sources.join(' ')};`)
   .join(' ');
-
-const defaultIconEnvironment = {
-  development: 'assets/icons/cat21-icon-128-dev.png',
-  production: 'assets/icons/cat21-icon-128.png',
-};
 
 const browserSpecificConfig = {
   firefox: {
@@ -146,7 +140,6 @@ const manifest = {
   action: {
     default_title: 'CAT-21 wallet',
     default_popup: 'action-popup.html',
-    default_icon: defaultIconEnvironment[WALLET_ENVIRONMENT],
   },
   options_ui: {
     page: 'index.html',
@@ -165,33 +158,36 @@ const manifest = {
 const devManifest = {
   name: 'CAT-21 wallet Dev',
   ...(DEV_EXTENSION_KEY ? { key: DEV_EXTENSION_KEY } : {}),
+  icons: generateImageAssetUrlsWithSuffix('-dev'),
+  action: { default_icon: 'assets/icons/cat21-icon-128-dev.png' },
 };
 
-const name = PREVIEW_RELEASE ? 'CAT-21 wallet Preview' : 'CAT-21 wallet';
+function prodManifest(isPreview) {
+  const suffix = isPreview ? '-preview' : '';
+  return {
+    name: isPreview ? 'CAT-21 wallet Preview' : 'CAT-21 wallet',
+    icons: generateImageAssetUrlsWithSuffix(suffix),
+    action: { default_icon: `assets/icons/cat21-icon-128${suffix}.png` },
+  };
+}
 
-const prodManifest = {
-  name,
-  icons: generateImageAssetUrlsWithSuffix(PREVIEW_RELEASE ? '-preview' : ''),
-  action: {
-    default_icon: `assets/icons/cat21-icon-128${PREVIEW_RELEASE ? '-preview' : ''}.png`,
-  },
-};
-
-export default function generateManifest(packageVersion) {
+/* HACK -- Cat21: the finished manifest of a build, as webpack writes it: nothing
+   is added to it or changed in it afterwards (`architecture.spec.ts`), and
+   `check-built-extension.js` compares the written file with it. */
+export function finishedManifest(packageVersion, { browser, environment, isPreview }) {
   if (!packageVersion)
     throw new Error('Version number must be passed to `generateManifest` function');
 
   const version = packageVersion.includes('-') ? packageVersion.split('-')[0] : packageVersion;
 
-  const releaseEnvironmentConfig = IS_DEV ? devManifest : prodManifest;
-
-  const browserConfig = browserSpecificConfig[TARGET_BROWSER];
-
   return deepMerge.all([
     { version },
     manifest,
-    releaseEnvironmentConfig,
-    browserConfig,
-    environmentIcons[WALLET_ENVIRONMENT],
+    environment === 'development' ? devManifest : prodManifest(isPreview),
+    browserSpecificConfig[browser],
   ]);
+}
+
+export default function generateManifest(packageVersion) {
+  return finishedManifest(packageVersion, buildOfEnvironment);
 }

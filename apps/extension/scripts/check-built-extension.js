@@ -1,15 +1,18 @@
 /**
  * Checks a production build of the extension, the folder the zip is packed
- * from: which pages it has, that its manifest names files that are there, that
- * the licence texts are in it, that no text names Leather unlisted and that text uses the font
- * of the system.
+ * from: which pages it has, that its manifest is the one generate-manifest.js
+ * gives for one of the builds and names files that are there, that the licence
+ * texts are in it, that no text names Leather unlisted and that text uses the
+ * font of the system.
  *
  *   node scripts/check-built-extension.js [folder]
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
+import { finishedManifest } from './generate-manifest.js';
 import { leathersNameIn, miscountedExceptions } from './leathers-name-in-build.js';
 
 /** The pages people open. The page of the test builds is not one of them. */
@@ -119,6 +122,28 @@ export function checkBuiltExtension(folder) {
   return problems;
 }
 
+/** Every build there is; a preview is a production build. */
+const builds = ['chromium', 'firefox'].flatMap(browser => [
+  { browser, environment: 'production', isPreview: false },
+  { browser, environment: 'production', isPreview: true },
+  { browser, environment: 'development', isPreview: false },
+]);
+
+/**
+ * Whether the written manifest is, field for field, the finished one of a build.
+ * Its version is the only thing taken from the file.
+ */
+export function manifestProblems(folder) {
+  const file = path.join(folder, 'manifest.json');
+  if (!fs.existsSync(file)) return [];
+  const written = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const isFinished =
+    typeof written.version === 'string' &&
+    written.version !== '' &&
+    builds.some(build => isDeepStrictEqual(written, finishedManifest(written.version, build)));
+  return isFinished ? [] : ['The manifest is not the one generate-manifest.js gives for any build'];
+}
+
 // Either path can lead through a link.
 if (
   process.argv[1] &&
@@ -126,7 +151,8 @@ if (
 ) {
   const folder = path.resolve(process.argv[2] ?? 'dist');
   const problems = checkBuiltExtension(folder);
-  if (fs.existsSync(folder)) problems.push(...miscountedExceptions(folder));
+  if (fs.existsSync(folder))
+    problems.push(...miscountedExceptions(folder), ...manifestProblems(folder));
   if (problems.length > 0) {
     console.error(problems.join('\n'));
     process.exit(1);
