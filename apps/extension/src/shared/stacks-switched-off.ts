@@ -43,6 +43,7 @@ const switchedOffHostSuffixes = [
   'sanity.io',
   'api.leather.io',
   'alexlab.co',
+  'alexgo.io',
 ];
 
 /** @knipignore -- read by the e2e fixture and the spec, which knip does not scan. */

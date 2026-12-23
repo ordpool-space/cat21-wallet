@@ -26,6 +26,7 @@ const STACKS_URLS = [
   'https://gamma.io/api/get-stacks-nft?id=SP37WN2BYHKZ90T1ATHTCNG8EFYHS3B49KNGS02ZK.ALEX-voucher_2599',
   'https://70cnou7r.apicdn.sanity.io/v2024-01-01/data/query/production',
   'https://alex-sdk-api.alexlab.co/',
+  'https://api.alexgo.io/v2/public/token-prices',
 ];
 
 const BITCOIN_URLS = [

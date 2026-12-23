@@ -2577,7 +2577,7 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
   it('the guard covers the switched-off hosts', () => {
     const src = code('src/shared/stacks-switched-off.ts');
     expect(src).toMatch(
-      /switchedOffHostSuffixes = \[\s*'hiro\.so',\s*'bnsv2\.com',\s*'gamma\.io',\s*'sanity\.io',\s*'api\.leather\.io',\s*'alexlab\.co',?\s*\]/
+      /switchedOffHostSuffixes = \[\s*'hiro\.so',\s*'bnsv2\.com',\s*'gamma\.io',\s*'sanity\.io',\s*'api\.leather\.io',\s*'alexlab\.co',\s*'alexgo\.io',?\s*\]/
     );
     expect(src).toContain('export const stacksSwitchedOff = true;');
   });
@@ -2686,14 +2686,36 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     );
   });
 
+  /** A read of ALEX: its package, a file of it, or anything of ALEX another package gives. */
+  function readsAlex(source: string) {
+    const imports = source.match(/(?:import|export)\s[^;'"]*from\s*['"][^'"]+['"]/gu) ?? [];
+    return (
+      /['"]alex-sdk['"/]|\/alex-sdk\/|createGetAlex/u.test(source) ||
+      imports.some(text => /@leather\.io\//u.test(text) && /alex/iu.test(text))
+    );
+  }
+
+  it.each([
+    "import { alex } from '@leather.io/query';",
+    "import {\n  alex,\n  other,\n} from '@leather.io/query';",
+    "import {\n  other,\n  type AlexThing as Thing,\n} from\n  '@leather.io/query';",
+    "export { alex } from '@leather.io/query';",
+    "import { AlexSDK } from 'alex-sdk';",
+    "await import('alex-sdk');",
+  ])('knows a read of ALEX: %s', source => {
+    expect(readsAlex(source)).toBe(true);
+  });
+
+  it('knows an import that reads nothing of ALEX', () => {
+    expect(
+      readsAlex("import { a } from './alex';\nimport {\n  b,\n} from '@leather.io/query';")
+    ).toBe(false);
+  });
+
   it('no source of the extension reads the list or the prices of ALEX', () => {
     const readers = findFiles([join(EXTENSION_ROOT, 'src')], SOURCE_EXTS)
       .filter(file => !/\.spec\.tsx?$/u.test(file))
-      .filter(file =>
-        /['"]alex-sdk['"/]|\/alex-sdk\/|createGetAlex|\balex\b[^\n]*@leather\.io\/query/u.test(
-          read(file)
-        )
-      )
+      .filter(file => readsAlex(read(file)))
       .map(file => relative(EXTENSION_ROOT, file));
     expect(readers).toEqual([]);
   });
