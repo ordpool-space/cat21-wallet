@@ -1,4 +1,5 @@
-import { Page } from '@playwright/test';
+import { Page, expect } from '@playwright/test';
+import { encryptMnemonic } from '@stacks/encryption';
 import { TEST_PASSWORD } from '@tests/mocks/constants';
 import { HomePageSelectors } from '@tests/selectors/home.selectors';
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
@@ -8,24 +9,32 @@ import { createCounter, delay } from '@leather.io/utils';
 
 import { RouteUrls } from '@shared/route-urls';
 
-export const TEST_ACCOUNT_SECRET_KEY = process.env.EXTENSION_INTEGRATION_TEST_MNEMONIC ?? '';
+/* HACK -- Cat21: the BIP39 test mnemonic of BIP84 and BIP86, public, so a test
+   that types a secret key or signs with one runs anywhere. Upstream:
+export const TEST_ACCOUNT_SECRET_KEY = process.env.EXTENSION_INTEGRATION_TEST_MNEMONIC ?? ''; */
+export const TEST_ACCOUNT_SECRET_KEY =
+  'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+/** The fingerprint of the wallet of `TEST_ACCOUNT_SECRET_KEY`. */
+export const publicTestFingerprint = '73c5da0a';
 
 // If default wallet state changes, this needs to be updated
 export const testFingerprint = 'e87a850b';
 /** The session key that decrypts the test account's stored seed. */
 export const testAccountSessionKey =
   'd904f412b8d116540017c302f3f7033813c95902af5a067c7befcc34fa5e5290709f157f80548603a1e4f8edc2c0d5d7';
-export function getTestSoftwareAccountDefaultWalletState() {
+// HACK -- Cat21: for either test wallet. Upstream:
+// export function getTestSoftwareAccountDefaultWalletState() {
+export function getTestSoftwareAccountDefaultWalletState(fingerprint = testFingerprint) {
   return {
     active: {
       account: {
-        fingerprint: testFingerprint,
+        fingerprint,
         accountIndex: 0,
       },
     },
     chains: {
       stx: {
-        [testFingerprint]: {
+        [fingerprint]: {
           highestAccountIndex: 10,
           currentAccountStacksDescriptor: '',
         },
@@ -36,10 +45,10 @@ export function getTestSoftwareAccountDefaultWalletState() {
       ids: [],
     },
     wallets: {
-      ids: [testFingerprint],
+      ids: [fingerprint],
       entities: {
-        [testFingerprint]: {
-          fingerprint: testFingerprint,
+        [fingerprint]: {
+          fingerprint,
           name: 'Wallet 1',
           type: 'software',
           createdOn: null,
@@ -48,11 +57,11 @@ export function getTestSoftwareAccountDefaultWalletState() {
     },
     softwareKeys: {
       salt: 'a086b877fc757a4daa7c6343d2861c05',
-      ids: [testFingerprint],
+      ids: [fingerprint],
       entities: {
-        [testFingerprint]: {
+        [fingerprint]: {
           type: 'software',
-          id: testFingerprint,
+          id: fingerprint,
           encryptedSecretKey:
             'ff735c244c72e1c7f7dc411b240ce6e30f87a43106cd1c87a77d3a6f80679176558ce2e73d1a089d6a83d8764b31d9d9043a6f79ca1104fb8238a6ae4f1e063bc1f1c3ba99c4c4e8b38d871963a7e3d8a0a4ed5e6525ec6702d9074dd9ee376c',
         },
@@ -73,6 +82,8 @@ export function getTestSoftwareAccountDefaultWalletState() {
       isNotificationsEnabled: false,
     },
     manageTokens: { entities: {}, ids: [] },
+    // HACK -- Cat21: agent mode, without a policy of any account.
+    agentPolicy: { policies: {}, spentToday: {} },
     _persist: { version: 3, rehydrated: true },
   };
 }
@@ -357,7 +368,12 @@ export class OnboardingPage {
    * onboarding flow and initialise the wallet in a signed in state for the test
    * account
    */
-  async signInWithTestAccount(id: string) {
+  // HACK -- Cat21: with the stored state of either test wallet. Upstream:
+  // async signInWithTestAccount(id: string) {
+  async signInWithTestAccount(
+    id: string,
+    storedState = getTestSoftwareAccountDefaultWalletState()
+  ) {
     const isSignedIn = async () => {
       const { encryptionKey } = await this.page.evaluate(() =>
         chrome.storage.session.get(['encryptionKey'])
@@ -381,7 +397,9 @@ export class OnboardingPage {
 
       await this.page.evaluate(
         async walletState => chrome.storage.local.set({ 'persist:root': walletState }),
-        getTestSoftwareAccountDefaultWalletState()
+        // HACK -- Cat21: see above. Upstream:
+        // getTestSoftwareAccountDefaultWalletState()
+        storedState
       );
 
       await this.page.evaluate(
@@ -397,8 +415,22 @@ export class OnboardingPage {
 
     await this.page.evaluate(
       fingerprint => window.debug.setHighestAccountIndex(fingerprint, 2),
-      testFingerprint
+      // HACK -- Cat21: see above. Upstream:
+      // testFingerprint
+      storedState.active.account.fingerprint
     );
+  }
+
+  /**
+   * HACK -- Cat21: signs in the wallet of the public `TEST_ACCOUNT_SECRET_KEY`,
+   * for a test that compares what the wallet signs with its own signature.
+   */
+  async signInWithPublicTestWallet(id: string) {
+    const encrypted = await encryptMnemonic(TEST_ACCOUNT_SECRET_KEY, testAccountSessionKey);
+    const state = getTestSoftwareAccountDefaultWalletState(publicTestFingerprint);
+    state.softwareKeys.entities[publicTestFingerprint].encryptedSecretKey =
+      Buffer.from(encrypted).toString('hex');
+    await this.signInWithTestAccount(id, state);
   }
 
   /**
@@ -413,6 +445,10 @@ export class OnboardingPage {
     // open or 2) the popup would open but it would load the unsigned in state.
     // This behaviour took place before I upgraded the playwright version in
     // that PR.
+    /* HACK -- Cat21: a page of the wallet stores its own state too, so none is
+       open while the service worker, which lives on without one, writes the
+       state. The wallet then loads once and has to show the signed-in home
+       screen. Upstream:
     await delay(2000);
     await this.page.evaluate(
       async walletState => chrome.storage.local.set({ 'persist:root': walletState }),
@@ -421,5 +457,18 @@ export class OnboardingPage {
     await delay(2000);
     await this.page.goto(`chrome-extension://${id}/index.html`);
     await delay(2000);
+    */
+    await this.page.goto('about:blank');
+    const worker = this.page
+      .context()
+      .serviceWorkers()
+      .find(serviceWorker => serviceWorker.url().startsWith(`chrome-extension://${id}/`));
+    if (!worker) throw new Error('The extension has no service worker');
+    await worker.evaluate(
+      walletState => chrome.storage.local.set({ 'persist:root': walletState }),
+      state
+    );
+    await this.page.goto(`chrome-extension://${id}/index.html`);
+    await expect(this.page.getByTestId(HomePageSelectors.TokensTabBtn)).toBeVisible();
   }
 }

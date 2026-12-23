@@ -4,7 +4,12 @@ import { HDKey } from '@scure/bip32';
 import { mnemonicToSeedSync } from '@scure/bip39';
 import * as btc from '@scure/btc-signer';
 import { bytesToHex } from '@stacks/common';
+// HACK -- Cat21: the testnet's bitcoin API runs on this machine.
+import { clickThatClosesPopup } from '@tests/click-that-closes-popup';
+import { LOOPBACK_TESTNET, startLoopbackTestnet } from '@tests/fixtures/loopback-testnet';
 import { TEST_ACCOUNT_SECRET_KEY } from '@tests/page-object-models/onboarding.page';
+import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
+import { esploraTransaction } from '@tests/unit/esplora-tx-fetch';
 
 import {
   type BtcSignerNetwork,
@@ -22,12 +27,22 @@ import { test } from '../../fixtures/fixtures';
 // upstream string 'not-a-real-txid-response' is not.
 const BROADCAST_TXID = 'f'.repeat(64);
 
+// HACK -- Cat21: what electrs answers when the node refuses a transaction
+// (`src/rest.rs`). Only a refusal says it was not sent; upstream answers 500.
+const refusedByNode = {
+  status: 400,
+  contentType: 'text/plain',
+  body: 'sendrawtransaction RPC error: {"code":-26,"message":"min relay fee not met"}',
+};
+
 function createKeychainFromTestMnmeonic() {
   const seed = mnemonicToSeedSync(TEST_ACCOUNT_SECRET_KEY);
   const keychain = HDKey.fromMasterSeed(seed);
   return keychain.derive(
     makeNativeSegwitAddressIndexDerivationPath({
-      network: 'testnet',
+      // HACK -- Cat21: coin type 0 on every network (coinTypeMap in
+      // packages/bitcoin/src/utils/bitcoin.utils.ts). Upstream: network: 'testnet',
+      network: 'mainnet',
       accountIndex: 0,
       changeIndex: 0,
       addressIndex: 0,
@@ -40,7 +55,9 @@ function createTaprootKeychainFromTestMnemonic() {
   const keychain = HDKey.fromMasterSeed(seed);
   return keychain.derive(
     makeTaprootAddressIndexDerivationPath({
-      network: 'testnet',
+      // HACK -- Cat21: coin type 0 on every network (coinTypeMap in
+      // packages/bitcoin/src/utils/bitcoin.utils.ts). Upstream: network: 'testnet',
+      network: 'mainnet',
       accountIndex: 0,
       changeIndex: 0,
       addressIndex: 0,
@@ -49,10 +66,27 @@ function createTaprootKeychainFromTestMnemonic() {
 }
 
 test.describe('Sign PSBT', () => {
+  /* HACK -- Cat21: the wallet signs a coin its network has, so the testnet is
+     one of this machine and knows the coins of each request. The wallet is the
+     one of the public secret key the signatures are compared with. Upstream:
   test.beforeEach(async ({ extensionId, globalPage, onboardingPage, page }) => {
     await globalPage.setupAndUseApiCalls(extensionId);
     await onboardingPage.signInWithTestAccount(extensionId);
     await page.goto('localhost:3000');
+  }); */
+  test.setTimeout(60_000);
+  let testnet: Awaited<ReturnType<typeof startLoopbackTestnet>> | undefined;
+
+  test.beforeEach(async ({ extensionId, globalPage, onboardingPage, page }) => {
+    await globalPage.setupAndUseApiCalls(extensionId);
+    await onboardingPage.signInWithPublicTestWallet(extensionId);
+    testnet = await startLoopbackTestnet(page, extensionId);
+    await page.goto('localhost:3000');
+  });
+
+  test.afterEach(async () => {
+    await testnet?.stop();
+    testnet = undefined;
   });
 
   const addressKeychain = createKeychainFromTestMnmeonic();
@@ -98,13 +132,14 @@ test.describe('Sign PSBT', () => {
     };
   }
 
-  async function clickErrorCloseWindowButton(context: BrowserContext) {
+  /* HACK -- Cat21: the dialog says why it does not sign before anything is
+     confirmed. Upstream signs after "Confirm" and shows "Failed to sign". */
+  async function readRefusalAndCancel(context: BrowserContext, reason: string) {
     const popup = await context.waitForEvent('page');
-    await popup.waitForTimeout(1000);
-    const errorMsg = popup.locator('text="Failed to sign"');
-    const btn = popup.locator('text="Close window"');
-    test.expect(errorMsg).toBeTruthy();
-    await btn.click();
+    const refusal = popup.getByTestId(SendCryptoAssetSelectors.PsbtRefusal);
+    await test.expect(refusal).toContainText(reason, { timeout: 15_000 });
+    await test.expect(popup.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+    await clickThatClosesPopup(popup, popup.locator('text="Cancel"'));
   }
 
   async function interceptBroadcastRequest(
@@ -117,15 +152,42 @@ test.describe('Sign PSBT', () => {
     return requestPromise;
   }
 
+  /** HACK -- Cat21: the network has the coins the PSBT spends, as the PSBT describes them. */
+  function publishCoins(hex: string) {
+    if (!testnet) throw new Error('The testnet is not running');
+    const psbt = btc.Transaction.fromPSBT(hexToBytes(hex));
+    for (let i = 0; i < psbt.inputsLength; i += 1) {
+      const { txid, index, witnessUtxo } = psbt.getInput(i);
+      if (!txid || index === undefined || !witnessUtxo) throw new Error(`Input ${i} is no coin`);
+      const coin = {
+        scriptpubkey: bytesToHex(witnessUtxo.script),
+        scriptpubkey_address: btc
+          .Address(bitcoinTestnet)
+          .encode(btc.OutScript.decode(witnessUtxo.script)),
+        value: Number(witnessUtxo.amount),
+      };
+      const id = bytesToHex(txid);
+      testnet.transactions.set(
+        id,
+        esploraTransaction(
+          id,
+          Array.from({ length: index + 1 }, () => coin)
+        )
+      );
+    }
+  }
+
   function initiatePsbtSigning(page: Page) {
-    return async (params: RpcParams<typeof signPsbt> & { broadcast?: boolean }) =>
-      page.evaluate(
+    return async (params: RpcParams<typeof signPsbt> & { broadcast?: boolean }) => {
+      publishCoins(params.hex);
+      return page.evaluate(
         params =>
           (window as any).LeatherProvider.request('signPsbt', {
             ...params,
           }).catch((e: unknown) => e),
         { ...params }
       );
+    };
   }
 
   function createExpectedResult(hex: string, txid?: string) {
@@ -143,8 +205,9 @@ test.describe('Sign PSBT', () => {
   }
 
   // Hard coded result of tx above
+  // HACK -- Cat21: with the coins of the public test wallet, here and in the signed one below.
   const unsignedPsbtHexWithTwoInputs =
-    '70736274ff01007b02000000025f9f604745537f28f9ea6a963c35355dd60696a52d909c528b0212a062dc65290100000000fffffffffe690823a3d0fec1513ac8f40e3a3672208a08919fff13763ae01a38ef368d2f0100000000ffffffff01e803000000000000160014a8113965cee4d5ffa2d9996a204866a58200131d000000000001011fc512000000000000160014a8113965cee4d5ffa2d9996a204866a58200131d0001011f7feff10000000000160014a8113965cee4d5ffa2d9996a204866a58200131d0000';
+    '70736274ff01007b02000000025f9f604745537f28f9ea6a963c35355dd60696a52d909c528b0212a062dc65290100000000fffffffffe690823a3d0fec1513ac8f40e3a3672208a08919fff13763ae01a38ef368d2f0100000000ffffffff01e803000000000000160014a8113965cee4d5ffa2d9996a204866a58200131d000000000001011fc512000000000000160014c0cebcd6c3d3ca8c75dc5ec62ebe55330ef910e20001011f7feff10000000000160014c0cebcd6c3d3ca8c75dc5ec62ebe55330ef910e20000';
 
   test.expect(bytesToHex(createTestPsbt().toPSBT())).toEqual(unsignedPsbtHexWithTwoInputs);
 
@@ -160,7 +223,7 @@ test.describe('Sign PSBT', () => {
     );
     const [result] = await Promise.all([
       initiatePsbtSigning(page)({
-        network: 'testnet',
+        network: LOOPBACK_TESTNET,
         hex: bytesToHex(psbt.toPSBT()),
         broadcast: true,
       }),
@@ -180,7 +243,7 @@ test.describe('Sign PSBT', () => {
     const psbt = createTestPsbt();
     const [result] = await Promise.all([
       initiatePsbtSigning(page)({
-        network: 'testnet',
+        network: LOOPBACK_TESTNET,
         hex: bytesToHex(psbt.toPSBT()),
         signAtIndex: 0,
         broadcast: false,
@@ -205,7 +268,7 @@ test.describe('Sign PSBT', () => {
 
     const [result] = await Promise.all([
       initiatePsbtSigning(page)({
-        network: 'testnet',
+        network: LOOPBACK_TESTNET,
         hex: bytesToHex(psbt.toPSBT()),
         broadcast: true,
       }),
@@ -222,7 +285,7 @@ test.describe('Sign PSBT', () => {
       .expect(result)
       .toEqual(
         createExpectedResult(
-          '70736274ff01007b02000000025f9f604745537f28f9ea6a963c35355dd60696a52d909c528b0212a062dc65290100000000fffffffffe690823a3d0fec1513ac8f40e3a3672208a08919fff13763ae01a38ef368d2f0100000000ffffffff01e803000000000000160014a8113965cee4d5ffa2d9996a204866a58200131d000000000001011fc512000000000000160014a8113965cee4d5ffa2d9996a204866a58200131d220203fe21e3444109e30ff7d19da0f530c344cad2e35fbee89afb2413858e4a9d7aa5483045022100d3019073de66ea52a3c93edc9a1b8bb1c9f64902ade9983c588abb45ee5db04d02201011e4b245b115c6f5a80c3ae540f4a9e8c0fa52ca0a459d461917907385cfa7010001011f7feff10000000000160014a8113965cee4d5ffa2d9996a204866a58200131d220203fe21e3444109e30ff7d19da0f530c344cad2e35fbee89afb2413858e4a9d7aa54730440220092a70ffba140cf72576969b22e7da9b510ece28365f558724aab1b80daf952c0220524f8dff67bc5661f5c95043e02ffd926bc9ee53042195fcbd7cd6aad37848dc010000',
+          '70736274ff01007b02000000025f9f604745537f28f9ea6a963c35355dd60696a52d909c528b0212a062dc65290100000000fffffffffe690823a3d0fec1513ac8f40e3a3672208a08919fff13763ae01a38ef368d2f0100000000ffffffff01e803000000000000160014a8113965cee4d5ffa2d9996a204866a58200131d000000000001011fc512000000000000160014c0cebcd6c3d3ca8c75dc5ec62ebe55330ef910e222020330d54fd0dd420a6e5f8d3624f5f3482cae350f79d5f0753bf5beef9c2d91af3c47304402204165bc815438d7e350d0c78d557db6f0cb11f859422ee2d841ed97edfcef40c0022070b18c1b52788936d6e5b6f361852397f378b837114ba5df8300ea44b72d6cf6010001011f7feff10000000000160014c0cebcd6c3d3ca8c75dc5ec62ebe55330ef910e222020330d54fd0dd420a6e5f8d3624f5f3482cae350f79d5f0753bf5beef9c2d91af3c4830450221009bc5c1a510f3395a442f2da6b41bd1e0ff5b45d817ed2fdbaebf7d841be0f7d2022027c28051dcbf791cb74191d80aacaa7c74b7712e420a5871521336f9ab4c0067010000',
           BROADCAST_TXID
         )
       );
@@ -240,7 +303,7 @@ test.describe('Sign PSBT', () => {
     const psbt = createTestPsbt();
     const [result] = await Promise.all([
       initiatePsbtSigning(page)({
-        network: 'testnet',
+        network: LOOPBACK_TESTNET,
         hex: bytesToHex(psbt.toPSBT()),
         broadcast: false,
       }),
@@ -260,29 +323,34 @@ test.describe('Sign PSBT', () => {
 
     const [result] = await Promise.all([
       initiatePsbtSigning(page)({
-        network: 'testnet',
+        network: LOOPBACK_TESTNET,
         hex: bytesToHex(psbt.toPSBT()),
         signAtIndex: 4,
         broadcast: false,
       }),
-      clickActionButton(context)('Confirm'),
-      clickErrorCloseWindowButton(context),
+      readRefusalAndCancel(context, 'This account has no key for input 5'),
     ]);
 
     delete result.id;
 
-    test.expect(result).toEqual(createExpectedError(4001, 'User rejected signing PSBT request'));
+    // HACK -- Cat21: the wallet refused, not the person. Upstream:
+    // test.expect(result).toEqual(createExpectedError(4001, 'User rejected signing PSBT request'));
+    test
+      .expect(result)
+      .toEqual(
+        createExpectedError(RpcErrorCode.INVALID_REQUEST, 'The wallet did not sign this request.')
+      );
   });
 
   test('that failed broadcasts return an error to the app', async ({ page, context }) => {
     const psbt = createTestPsbt();
     const requestPromise = interceptBroadcastRequest(context, route =>
-      route.fulfill({ status: 500 })
+      route.fulfill(refusedByNode)
     );
 
     const [result] = await Promise.all([
       initiatePsbtSigning(page)({
-        network: 'testnet',
+        network: LOOPBACK_TESTNET,
         hex: bytesToHex(psbt.toPSBT()),
         broadcast: true,
       }),
@@ -368,7 +436,7 @@ test.describe('Sign PSBT', () => {
       );
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
-          network: 'testnet',
+          network: LOOPBACK_TESTNET,
           hex: bytesToHex(psbt.toPSBT()),
           broadcast: true,
         }),
@@ -392,7 +460,7 @@ test.describe('Sign PSBT', () => {
       const psbt = createTaprootTestPsbt();
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
-          network: 'testnet',
+          network: LOOPBACK_TESTNET,
           hex: bytesToHex(psbt.toPSBT()),
           signAtIndex: 0,
           broadcast: false,
@@ -422,7 +490,7 @@ test.describe('Sign PSBT', () => {
       );
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
-          network: 'testnet',
+          network: LOOPBACK_TESTNET,
           hex: bytesToHex(psbt.toPSBT()),
           broadcast: true,
         }),
@@ -442,7 +510,7 @@ test.describe('Sign PSBT', () => {
       const psbt = createTaprootTestPsbt();
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
-          network: 'testnet',
+          network: LOOPBACK_TESTNET,
           hex: bytesToHex(psbt.toPSBT()),
           broadcast: false,
         }),
@@ -496,7 +564,7 @@ test.describe('Sign PSBT', () => {
       );
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
-          network: 'testnet',
+          network: LOOPBACK_TESTNET,
           hex: bytesToHex(psbt.toPSBT()),
           broadcast: true,
         }),
@@ -520,7 +588,7 @@ test.describe('Sign PSBT', () => {
       const psbt = createMixedTestPsbt();
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
-          network: 'testnet',
+          network: LOOPBACK_TESTNET,
           hex: bytesToHex(psbt.toPSBT()),
           signAtIndex: 1,
           broadcast: false,
@@ -541,8 +609,9 @@ test.describe('Sign PSBT', () => {
 
   test.describe('Descriptor (wsh miniscript) inputs', () => {
     const seed = mnemonicToSeedSync(TEST_ACCOUNT_SECRET_KEY);
+    // HACK -- Cat21: coin type 0, see above. Upstream: m/84'/1'/0'
     const nativeSegwitAccountXpub =
-      HDKey.fromMasterSeed(seed).derive("m/84'/1'/0'").publicExtendedKey;
+      HDKey.fromMasterSeed(seed).derive("m/84'/0'/0'").publicExtendedKey;
     const otherAccountXpub = HDKey.fromMasterSeed(new Uint8Array(32).fill(2)).derive(
       "m/84'/1'/0'"
     ).publicExtendedKey;
@@ -568,7 +637,7 @@ test.describe('Sign PSBT', () => {
       const psbt = createDescriptorTestPsbt();
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
-          network: 'testnet',
+          network: LOOPBACK_TESTNET,
           hex: bytesToHex(psbt.toPSBT()),
           descriptor,
         }),
@@ -603,7 +672,7 @@ test.describe('Sign PSBT', () => {
 
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
-          network: 'testnet',
+          network: LOOPBACK_TESTNET,
           hex: bytesToHex(psbt.toPSBT()),
           descriptor: rawPubkeyDescriptor,
         }),
@@ -644,7 +713,7 @@ test.describe('Sign PSBT', () => {
 
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
-          network: 'testnet',
+          network: LOOPBACK_TESTNET,
           hex: bytesToHex(psbt.toPSBT()),
           descriptor: singleKeyDescriptor,
           broadcast: true,
@@ -689,7 +758,7 @@ test.describe('Sign PSBT', () => {
 
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
-          network: 'testnet',
+          network: LOOPBACK_TESTNET,
           hex: bytesToHex(psbt.toPSBT()),
           descriptor,
           broadcast: true,
@@ -717,12 +786,12 @@ test.describe('Sign PSBT', () => {
     }) => {
       const psbt = createSingleKeyDescriptorPsbt();
       const requestPromise = interceptBroadcastRequest(context, route =>
-        route.fulfill({ status: 500 })
+        route.fulfill(refusedByNode)
       );
 
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
-          network: 'testnet',
+          network: LOOPBACK_TESTNET,
           hex: bytesToHex(psbt.toPSBT()),
           descriptor: singleKeyDescriptor,
           broadcast: true,
@@ -749,25 +818,26 @@ test.describe('Sign PSBT', () => {
       const psbt = createDescriptorTestPsbt();
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
-          network: 'testnet',
+          network: LOOPBACK_TESTNET,
           hex: bytesToHex(psbt.toPSBT()),
           descriptor: foreignDescriptor,
         }),
-        clickActionButton(context)('Confirm'),
-        clickErrorCloseWindowButton(context),
+        readRefusalAndCancel(context, 'so nothing was signed'),
       ]);
 
       delete result.id;
 
       test
         .expect(result)
-        .toEqual(createExpectedError(RpcErrorCode.INVALID_REQUEST, 'Error signing transaction'));
+        .toEqual(
+          createExpectedError(RpcErrorCode.INVALID_REQUEST, 'The wallet did not sign this request.')
+        );
     });
 
     test('that a non-wsh descriptor is rejected with invalid params', async ({ page }) => {
       const psbt = createDescriptorTestPsbt();
       const result = await initiatePsbtSigning(page)({
-        network: 'testnet',
+        network: LOOPBACK_TESTNET,
         hex: bytesToHex(psbt.toPSBT()),
         descriptor: `wpkh(${nativeSegwitAccountXpub}/0/*)`,
       });

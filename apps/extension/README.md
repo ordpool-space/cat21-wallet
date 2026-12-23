@@ -88,10 +88,7 @@ When running integration tests locally, you must configure your `.env` file with
 
 ```
 WALLET_ENVIRONMENT=testing
-EXTENSION_INTEGRATION_TEST_MNEMONIC=[mnemonic phrase here]
 ```
-
-The test mnemonic phrase can be found in 1Password under "Wallet for integration tests".
 
 ### Unit tests
 

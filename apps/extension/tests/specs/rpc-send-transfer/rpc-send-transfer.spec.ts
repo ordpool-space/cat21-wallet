@@ -1,74 +1,56 @@
 import { BrowserContext, Page } from '@playwright/test';
 // HACK -- Cat21: the click that closes the request window.
 import { clickThatClosesPopup } from '@tests/click-that-closes-popup';
+import { TEST_ACCOUNT_1_TAPROOT_ADDRESS } from '@tests/mocks/constants';
+// HACK -- Cat21: this wallet is on mainnet, so the account, its coins and the
+// recipient are; the transaction it posts is kept.
 import {
-  TEST_TESNET_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
-  TEST_TESTNET_ACCOUNT_2_BTC_ADDRESS,
-  TEST_TESTNET_ACCOUNT_2_TAPROOT_ADDRESS,
-} from '@tests/mocks/constants';
-import { mockBitcoinFeeRequests } from '@tests/mocks/mock-bitcoin-fees';
-import { mockTestAccountBtcBroadcastTransaction } from '@tests/mocks/mock-bitcoin-tx';
-// HACK -- Cat21: the coins are answered on the Esplora address routes.
-import { mockEsploraAddressCoins } from '@tests/mocks/mock-utxos';
+  RECIPIENT,
+  mockPlainSendAccount,
+  paymentCoin,
+  readTransaction,
+} from '@tests/mocks/mock-plain-send-account';
 
 import type { RpcParams, sendTransfer } from '@leather.io/rpc';
 
 import { test } from '../../fixtures/fixtures';
 
+// The transaction it comes from has its txid, so the wallet signs it.
+const coin = paymentCoin('a1', 200_000);
+const taprootCoin = {
+  txid: 'b7'.repeat(32),
+  vout: 0,
+  value: 300_000,
+  height: 850_000,
+  address: TEST_ACCOUNT_1_TAPROOT_ADDRESS,
+  inscribed: false,
+};
+
 const baseParams = {
   recipients: [
     {
-      address: TEST_TESTNET_ACCOUNT_2_BTC_ADDRESS,
+      address: RECIPIENT,
       amount: '800',
     },
     {
-      address: TEST_TESTNET_ACCOUNT_2_BTC_ADDRESS,
+      address: RECIPIENT,
       amount: '900',
     },
   ],
-  network: 'testnet4',
+  network: 'mainnet',
 };
 
 function clickActionButton(context: BrowserContext) {
   return async (buttonToPress: 'Cancel' | 'Approve') => {
     const popup = await context.waitForEvent('page');
-    await popup.waitForTimeout(1000);
+    // HACK -- Cat21: the buttons show once the account's coins are read. Upstream:
+    // await popup.waitForTimeout(1000);
     const btn = popup.locator(`text="${buttonToPress}"`);
     /* HACK -- Cat21: "Cancel" closes the window in its click handler, which can
        beat the click's own answer (see clickThatClosesPopup). */
     if (buttonToPress === 'Cancel') await clickThatClosesPopup(popup, btn);
     else await btn.click();
   };
-}
-
-async function approveAndAcceptTaprootWarning(context: BrowserContext) {
-  const popup = await context.waitForEvent('page');
-  await popup.waitForTimeout(1000);
-  await popup.locator('text="Approve"').click();
-  const continueBtn = popup.locator('text="I understand, continue"');
-  await continueBtn.click({ timeout: 10000 });
-}
-
-async function mockPopupRequests(context: BrowserContext) {
-  const popup = await context.waitForEvent('page');
-  await mockBitcoinFeeRequests(popup);
-  await mockEsploraAddressCoins(popup, [
-    {
-      txid: 'b7f3c61e89524a1d7f8e0b2c3d4a5f6e7d8c9b0a1f2e3d4c5b6a7f8e9d0c1b2a',
-      vout: 0,
-      value: 300_000,
-      height: 98330,
-      address: TEST_TESTNET_ACCOUNT_2_TAPROOT_ADDRESS,
-    },
-    {
-      txid: 'a8e2a50d68479d233ce3cd31cdca04160f003ca6ac49149070b6ade627553e80',
-      vout: 1,
-      value: 200_000,
-      height: 98330,
-      address: TEST_TESNET_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS,
-    },
-  ]);
-  await mockTestAccountBtcBroadcastTransaction(popup);
 }
 
 function openSendTransfer(page: Page) {
@@ -83,31 +65,43 @@ function openSendTransfer(page: Page) {
 }
 
 test.describe('RPC: sendTransfer', () => {
-  test.beforeEach(async ({ extensionId, globalPage, onboardingPage, page }) => {
-    await globalPage.setupAndUseApiCalls(extensionId);
+  // HACK -- Cat21: the coin scan takes a while on a busy machine.
+  test.setTimeout(60_000);
+  let sent: string[] = [];
+
+  // HACK -- Cat21: a taproot coin worth more than the request beside the
+  // payment coin; a plain send leaves it alone.
+  test.beforeEach(async ({ context, extensionId, globalPage, onboardingPage, page }) => {
+    sent = await mockPlainSendAccount(context, [coin, taprootCoin]);
+    await globalPage.gotoNakedRoot(extensionId);
     await onboardingPage.signInWithTestAccount(extensionId);
     await page.goto('localhost:3000', { waitUntil: 'networkidle' });
   });
 
   test('that the request can be broadcast', async ({ page, context }) => {
-    void mockPopupRequests(context);
-
     const [result] = await Promise.all([
       openSendTransfer(page)(baseParams),
-      approveAndAcceptTaprootWarning(context),
+      clickActionButton(context)('Approve'),
     ]);
 
     delete result.id;
 
+    // HACK -- Cat21: the answer names the transaction the wallet posted, which
+    // pays both recipients from the payment coin.
+    test.expect(sent).toHaveLength(1);
+    const { txid, inputs, outputs } = readTransaction(sent[0]);
     test.expect(result).toEqual({
       jsonrpc: '2.0',
-      result: { txid: '58d44000884f0ba4cdcbeb1ac082e6c802d300c16b0d3251738e8cf6a57397ce' },
+      result: { txid },
     });
+    test.expect(inputs).toEqual([`${coin.txid}:${coin.vout}`]);
+    test.expect(outputs.slice(0, 2)).toEqual([
+      { address: RECIPIENT, sats: 800 },
+      { address: RECIPIENT, sats: 900 },
+    ]);
   });
 
   test('that the request can be cancelled', async ({ page, context }) => {
-    void mockPopupRequests(context);
-
     const [result] = await Promise.all([
       openSendTransfer(page)(baseParams),
       clickActionButton(context)('Cancel'),

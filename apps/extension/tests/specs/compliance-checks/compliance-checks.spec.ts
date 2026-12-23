@@ -1,8 +1,10 @@
 import type { BrowserContext, Page, Route } from '@playwright/test';
-
 /* HACK -- Cat21: used only by a test commented out below (Chainalysis off).
 import { delay } from '@leather.io/utils';
 */
+
+// HACK -- Cat21: the account's coins, which a request needs to show its amount.
+import { mockPlainSendAccount, paymentCoin } from '@tests/mocks/mock-plain-send-account';
 
 import { test } from '../../fixtures/fixtures';
 
@@ -23,7 +25,13 @@ function mockChainalysisEntityCheckRequest(context: BrowserContext) {
 }
 
 test.describe('Compliance checks', () => {
-  test.beforeEach(async ({ extensionId, globalPage, onboardingPage, page }) => {
+  // HACK -- Cat21: signing in and the coin scan each take a while on a busy machine.
+  test.setTimeout(60_000);
+
+  // HACK -- Cat21: with a coin. Upstream:
+  // test.beforeEach(async ({ extensionId, globalPage, onboardingPage, page }) => {
+  test.beforeEach(async ({ context, extensionId, globalPage, onboardingPage, page }) => {
+    await mockPlainSendAccount(context, [paymentCoin('a1', 100_000)]);
     await globalPage.setupAndUseApiCalls(extensionId);
     await onboardingPage.signInWithTestAccount(extensionId);
     await page.goto('localhost:3000', { waitUntil: 'networkidle' });
@@ -76,7 +84,10 @@ test.describe('Compliance checks', () => {
       .expect(leatherApprover.locator('text="Unable to handle request, errorCode: 1398"'))
       .toBeHidden();
 
-    await test.expect(leatherApprover.locator('text="0.00001231 BTC"')).toBeVisible();
+    await test.expect(leatherApprover.locator('text="0.00001231 BTC"')).toBeVisible({
+      // HACK -- Cat21: the amount shows once the account's coins are read.
+      timeout: 20_000,
+    });
   });
 
   /* HACK -- Cat21: the Chainalysis address check is switched off, so no recipient

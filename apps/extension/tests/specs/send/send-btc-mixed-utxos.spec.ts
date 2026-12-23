@@ -1,7 +1,13 @@
-import { mockMixedUtxosForSend } from '@tests/mocks/mock-mixed-utxos';
-import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
+// HACK -- Cat21: a plain send pays from the payment (native segwit) address and
+// never from the ordinals (taproot) one. The tests hold that rule; upstream
+// combines both. The transaction that is signed is read, not the window alone.
+import { mockNativeSegwitUtxo, mockTaprootUtxo } from '@tests/mocks/mock-mixed-utxos';
+import {
+  mockPlainSendAccount,
+  paidFee,
+  readOnlyPosted,
+} from '@tests/mocks/mock-plain-send-account';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
-import { withNbsp } from '@tests/utils';
 
 import { BtcFeeType } from '@leather.io/models';
 
@@ -9,67 +15,64 @@ import { test } from '../../fixtures/fixtures';
 
 const recipient = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
 
-test.describe('send btc with mixed utxos', () => {
-  test.beforeEach(async ({ page, extensionId, globalPage, homePage, onboardingPage, sendPage }) => {
-    await globalPage.setupAndUseApiCalls(extensionId);
-    await mockMixedUtxosForSend(page);
-    await onboardingPage.signInWithTestAccount(extensionId);
-    await homePage.sendButton.click();
-    await sendPage.selectBtcAndGoToSendForm();
-    await sendPage.page
-      .getByTestId(SendCryptoAssetSelectors.SendForm)
-      .waitFor({ state: 'attached' });
-    await sendPage.page.waitForTimeout(1000);
-  });
+// 300,000 sats on the ordinals address and 200,000 on the payment address, with
+// nothing on either coin.
+const coins = [mockTaprootUtxo, mockNativeSegwitUtxo].map(coin => ({
+  ...coin,
+  value: Number(coin.value),
+  inscribed: false,
+}));
+const paymentOutpoint = `${mockNativeSegwitUtxo.txid}:${mockNativeSegwitUtxo.vout}`;
 
-  test('that send succeeds when amount requires both taproot and native segwit utxos', async ({
+test.describe('send btc with mixed utxos', () => {
+  test.setTimeout(60_000);
+  let sent: string[];
+
+  test.beforeEach(
+    async ({ context, extensionId, globalPage, homePage, onboardingPage, sendPage }) => {
+      sent = await mockPlainSendAccount(context, coins);
+      await globalPage.gotoNakedRoot(extensionId);
+      await onboardingPage.signInWithTestAccount(extensionId);
+      await homePage.sendButton.click();
+      await sendPage.selectBtcAndGoToSendForm();
+      await test.expect(sendPage.previewSendTxButton).toHaveText('Continue', { timeout: 15_000 });
+    }
+  );
+
+  test('that an amount only both address types together cover is not sent', async ({
     sendPage,
   }) => {
-    // 0.004 BTC = 400,000 sats — exceeds either the 300k taproot or 200k native
-    // segwit UTXO alone. Only succeeds if coin selection combines both types.
-    const amount = '0.004';
-
-    await sendPage.amountInput.fill(amount);
+    // 0.004 BTC = 400,000 sats: more than either coin, less than both.
+    await sendPage.amountInput.fill('0.004');
     await sendPage.recipientInput.fill(recipient);
     await sendPage.recipientInput.blur();
-    await sendPage.page.waitForTimeout(1000);
-
     await sendPage.previewSendTxButton.click();
-    await sendPage.feesListItem.filter({ hasText: BtcFeeType.Low }).click();
 
-    const confirmationAssetValue = await sendPage.confirmationDetails
-      .getByTestId(SharedComponentsSelectors.InfoCardAssetValue)
-      .innerText();
-
-    test.expect(confirmationAssetValue).toEqual(withNbsp(`${amount} BTC`));
+    await test.expect(sendPage.amountInputErrorLabel).toContainText('Insufficient funds');
+    await test.expect(sendPage.feesListItem).toHaveCount(0);
   });
 
-  test('that send max reflects combined balance from both utxo types', async ({ sendPage }) => {
+  test('that send max spends the payment coin and leaves the taproot coin', async ({
+    sendPage,
+  }) => {
     await sendPage.recipientInput.fill(recipient);
     await sendPage.sendMaxButton.click();
-
-    const amountValue = await sendPage.amountInput.inputValue();
-
-    // Total UTXOs = 500,000 sats (0.005 BTC). Send max should be slightly
-    // less than 0.005 due to fees, but greater than 0.003 which proves both
-    // UTXO types are included. If only native segwit (200k) or only taproot
-    // (300k) were used, the amount would be at most ~0.003.
-    test.expect(Number(amountValue)).toBeGreaterThan(0.003);
-    test.expect(Number(amountValue)).toBeLessThan(0.005);
+    await test.expect(sendPage.amountInput).toHaveValue('0.00199801');
 
     await sendPage.previewSendTxButton.click();
     await sendPage.feesListItem.filter({ hasText: BtcFeeType.Low }).click();
-
     await test.expect(sendPage.confirmationDetails).toBeVisible();
+    await sendPage.clickInfoCardButton();
+
+    const { inputs, outputs } = await readOnlyPosted(sent);
+    test.expect(inputs).toEqual([paymentOutpoint]);
+    test.expect(outputs).toEqual([{ address: recipient, sats: 199_905 }]);
   });
 
-  test('that fee estimation produces valid fees for mixed input types', async ({ sendPage }) => {
-    // Use a smaller amount so all fee tiers have room within the 500k sats total
-    await sendPage.amountInput.fill('0.003');
+  test('that the fees are those of the payment coin alone', async ({ sendPage }) => {
+    await sendPage.amountInput.fill('0.0015');
     await sendPage.recipientInput.fill(recipient);
     await sendPage.recipientInput.blur();
-    await sendPage.page.waitForTimeout(1000);
-
     await sendPage.previewSendTxButton.click();
 
     const lowFee = sendPage.feesListItem.filter({ hasText: BtcFeeType.Low });
@@ -79,8 +82,12 @@ test.describe('send btc with mixed utxos', () => {
       .getByTestId(SharedComponentsSelectors.FeesListItemFeeValue)
       .innerText();
 
-    test.expect(lowFeeValue).toBeTruthy();
-    test.expect(lowFeeValue).not.toContain('NaN');
+    await lowFee.click();
+    await sendPage.clickInfoCardButton();
+
+    const { inputs } = await readOnlyPosted(sent);
+    test.expect(inputs).toEqual([paymentOutpoint]);
+    test.expect(lowFeeValue).toContain((paidFee(sent[0], coins) / 1e8).toFixed(8));
   });
 
   test('that shows insufficient funds when amount exceeds combined balance', async ({

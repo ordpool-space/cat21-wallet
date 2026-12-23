@@ -5,6 +5,7 @@ import type { Page } from '@playwright/test';
 import type { BitcoinTx } from '@leather.io/models';
 
 import { TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS, TEST_ACCOUNT_1_TAPROOT_ADDRESS } from './constants';
+import { mockCoinsPaidBy } from './mock-plain-send-account';
 
 // Transaction with both native segwit and taproot inputs from the test account.
 // Inputs:  300,000 (native segwit) + 200,000 (taproot) = 500,000 sats
@@ -98,5 +99,12 @@ export async function mockMixedInputBitcoinTransactions(page: Page) {
   await page.route(
     `**/api.ordpool.space/api/address/${TEST_ACCOUNT_1_TAPROOT_ADDRESS}/txs`,
     route => route.fulfill({ json: [mockMixedInputBtcTx] })
+  );
+
+  // HACK -- Cat21: the wallet asks what is on a coin it finds.
+  await mockCoinsPaidBy(
+    page,
+    [mockMixedInputBtcTx],
+    [TEST_ACCOUNT_1_NATIVE_SEGWIT_ADDRESS, TEST_ACCOUNT_1_TAPROOT_ADDRESS]
   );
 }

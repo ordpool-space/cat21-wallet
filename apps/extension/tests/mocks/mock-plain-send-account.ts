@@ -1,7 +1,9 @@
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
-import type { BrowserContext, Page } from '@playwright/test';
+import { type BrowserContext, type Page, expect } from '@playwright/test';
 import * as btc from '@scure/btc-signer';
 import { preciseFeesFixture } from 'ordpool-sdk/testing';
+
+import type { BitcoinTx } from '@leather.io/models';
 
 import { closeOnceAnswered, followRequests } from '../fixtures/close-once-answered';
 import { SendCryptoAssetSelectors } from '../selectors/send.selectors';
@@ -44,15 +46,8 @@ export function paymentCoin(tag: string, value: number, inscribed = false): Plai
   };
 }
 
-/**
- * Answers the account's reads from `coins` and collects what it posts. `coins`
- * is read on every request, so a spec can change it while the wallet is open.
- */
-export async function mockPlainSendAccount(context: BrowserContext, coins: PlainSendCoin[]) {
-  followRequests(context);
-  const sent: string[] = [];
-  await mockEsploraAddressCoins(context, coins);
-  await context.route('**/v1/fees/precise', route => route.fulfill({ json: preciseFeesFixture() }));
+/** The ords' answers for `coins`: common sats, no cat, and an inscription where a coin has one. */
+export async function mockCoinContents(context: BrowserContext, coins: PlainSendCoin[]) {
   await context.route(
     url =>
       /^ord\.(cat21|ordpool)\.space$/.test(url.hostname) && url.pathname.startsWith('/output/'),
@@ -75,6 +70,35 @@ export async function mockPlainSendAccount(context: BrowserContext, coins: Plain
       return route.fulfill({ json: { ...answer, inscriptions, runes: {} } });
     }
   );
+}
+
+/** `addresses` hold what `txs` pay to them, common sats, and nothing else. */
+export async function mockCoinsPaidBy(page: Page, txs: BitcoinTx[], addresses: string[]) {
+  const coins = txs.flatMap(({ txid, vout, status }) =>
+    vout.flatMap(({ scriptpubkey_address: address, value }, index) =>
+      address && addresses.includes(address)
+        ? [{ txid, vout: index, value, status, address, height: 0, inscribed: false }]
+        : []
+    )
+  );
+  for (const address of addresses) {
+    await page.route(`**/api.ordpool.space/api/address/${address}/utxo`, route =>
+      route.fulfill({ json: coins.filter(coin => coin.address === address) })
+    );
+  }
+  await mockCoinContents(page.context(), coins);
+}
+
+/**
+ * Answers the account's reads from `coins` and collects what it posts. `coins`
+ * is read on every request, so a spec can change it while the wallet is open.
+ */
+export async function mockPlainSendAccount(context: BrowserContext, coins: PlainSendCoin[]) {
+  followRequests(context);
+  const sent: string[] = [];
+  await mockEsploraAddressCoins(context, coins);
+  await context.route('**/v1/fees/precise', route => route.fulfill({ json: preciseFeesFixture() }));
+  await mockCoinContents(context, coins);
   // Approving a site's request reads each coin's transaction from the network.
   await context.route('**/api/tx/*', route => {
     const txid = new URL(route.request().url()).pathname.split('/').pop() ?? '';
@@ -155,6 +179,12 @@ export function readTransaction(hex: string) {
     sats: Number(tx.getOutput(i).amount),
   }));
   return { txid: tx.id, inputs, outputs };
+}
+
+/** The one transaction an account posted, once it has. */
+export async function readOnlyPosted(sent: string[]) {
+  await expect.poll(() => sent.length).toBe(1);
+  return readTransaction(sent[0]);
 }
 
 /** What a posted transaction pays: its inputs, valued from `coins`, minus its outputs. */
