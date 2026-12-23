@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { coinTypeMap } from '@leather.io/bitcoin';
 
 import type { SendOrder } from '@shared/cat21/send-order';
 
@@ -25,7 +27,11 @@ function rootWith({
     networks: { currentNetworkId: networkId },
     chains: { stx: { [fingerprint]: { highestAccountIndex } } },
     keychains: {
-      entities: { key: { descriptor: `[${fingerprint}/84'/0'/${highestAccountIndex}']xpub` } },
+      entities: {
+        key: {
+          descriptor: `[${fingerprint}/84'/${coinTypeMap.testnet}'/${highestAccountIndex}']xpub`,
+        },
+      },
     },
     active: { account: { fingerprint, accountIndex: 0 } },
   };
@@ -81,6 +87,67 @@ describe('an order is sent only while the wallet stands behind it', () => {
     const answer = check(bare, 'first', first);
     if (type === 'software') await expect(answer).resolves.toBeUndefined();
     else await expect(answer).rejects.toMatchObject({ reason: 'account-changed' });
+  });
+
+  describe('a Ledger has the account by a bitcoin key of its own', () => {
+    async function isItsOwn(networkId: string, path: string) {
+      const ledger = {
+        ...rootWith({ types: ['ledger'], networkId }),
+        keychains: { entities: { key: { descriptor: `[aabbccdd/${path}]xpub` } } },
+      };
+      const order = { ...ORDER, accountId: 'aabbccdd:0', networkId };
+      try {
+        await check(ledger, null, order);
+        return true;
+      } catch (err) {
+        expect(err).toMatchObject({ reason: 'account-changed' });
+        return false;
+      }
+    }
+    const { mainnet, testnet } = coinTypeMap;
+    afterEach(() => {
+      Object.assign(coinTypeMap, { mainnet, testnet });
+    });
+
+    // One table says the coin type of a network, whatever it says.
+    it.each([
+      ['as it is', testnet],
+      ['0 for the test networks', 0],
+      ['1 for the test networks', 1],
+    ])('with the coin types of the table: %s', async (_label, ofTestNetworks) => {
+      Object.assign(coinTypeMap, { testnet: ofTestNetworks });
+      for (const [networkId, own] of [
+        ['mainnet', mainnet],
+        ['testnet4', ofTestNetworks],
+        ['signet', ofTestNetworks],
+      ] as const) {
+        const other = own === 0 ? 1 : 0;
+        const answers = {
+          payment: await isItsOwn(networkId, `84'/${own}'/0'`),
+          ordinals: await isItsOwn(networkId, `86'/${own}'/0'`),
+          otherCoinType: await isItsOwn(networkId, `84'/${other}'/0'`),
+          stacks: await isItsOwn(networkId, "44'/5757'/0'/0/0"),
+          otherPurpose: await isItsOwn(networkId, `49'/${own}'/0'`),
+          tooDeep: await isItsOwn(networkId, `84'/${own}'/0'/0`),
+        };
+        expect({ networkId, ...answers }).toEqual({
+          networkId,
+          payment: true,
+          ordinals: true,
+          otherCoinType: false,
+          stacks: false,
+          otherPurpose: false,
+          tooDeep: false,
+        });
+      }
+    });
+  });
+
+  it('not on a network the wallet does not know', async () => {
+    const order = { ...ORDER, networkId: 'gone', isNetworkNamedBySite: true };
+    await expect(check(rootWith(), 'first', order)).rejects.toMatchObject({
+      reason: 'network-changed',
+    });
   });
 
   it('not on another network than the one that is set, unless the site named it', async () => {

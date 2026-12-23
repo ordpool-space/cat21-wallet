@@ -1,7 +1,13 @@
+import {
+  makeNativeSegwitAccountDerivationPath,
+  makeTaprootAccountDerivationPath,
+} from '@leather.io/bitcoin';
+import type { BitcoinNetworkModes } from '@leather.io/models';
+
 import type { SendOrder } from '@shared/cat21/send-order';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
 
-import { decodeWalletProbeState } from './decode-wallet-probe-state';
+import { decodeWalletProbeState, storedNetworkOf } from './decode-wallet-probe-state';
 
 interface OrderInUseDeps {
   /** The id of the unlock the wallet is in; null while it is locked. */
@@ -28,26 +34,35 @@ function accountCountOf(root: unknown, fingerprint: string): number {
     : 1;
 }
 
-/** Whether a Ledger wallet keeps a key of the account: `[<fingerprint>/84'/0'/<index>']<xpub>`. */
-function hasLedgerKey(root: unknown, fingerprint: string, index: number): boolean {
+/**
+ * Whether a Ledger wallet keeps a bitcoin key of the account, for its payment or its
+ * ordinals address: `[<path with the fingerprint in place of m>]<xpub>`. The paths are
+ * those the wallet derives its keys with, coin type included (`coinTypeMap`).
+ */
+function hasLedgerKey(
+  root: unknown,
+  { fingerprint, index, mode }: { fingerprint: string; index: number; mode: BitcoinNetworkModes }
+): boolean {
   if (!isRecord(root) || !isRecord(root.keychains) || !isRecord(root.keychains.entities)) {
     return false;
   }
+  const origins = [
+    makeNativeSegwitAccountDerivationPath(mode, index),
+    makeTaprootAccountDerivationPath(mode, index),
+  ].map(path => `[${path.replace('m', fingerprint)}]`);
   return Object.values(root.keychains.entities).some(keychain => {
-    if (!isRecord(keychain) || typeof keychain.descriptor !== 'string') return false;
-    const [origin] = keychain.descriptor.replace(/^\[/u, '').split(']');
-    const [owner, , , account] = origin.split('/');
-    return owner === fingerprint && account === `${index}'`;
+    const descriptor = isRecord(keychain) ? keychain.descriptor : null;
+    return typeof descriptor === 'string' && origins.some(origin => descriptor.startsWith(origin));
   });
 }
 
-function hasAccount(root: unknown, wallets: Record<string, unknown>[], accountId: string) {
+function hasAccount(root: unknown, accountId: string, mode: BitcoinNetworkModes): boolean {
   const [fingerprint, position] = accountId.split(':');
   const index = Number(position);
-  return wallets.some(wallet => {
+  return walletsIn(root).some(wallet => {
     if (wallet.fingerprint !== fingerprint) return false;
     return wallet.type === 'ledger'
-      ? hasLedgerKey(root, fingerprint, index)
+      ? hasLedgerKey(root, { fingerprint, index, mode })
       : index < accountCountOf(root, fingerprint);
   });
 }
@@ -75,9 +90,9 @@ export async function assertOrderInUse(
   const isLedgerOnly = wallets.length > 0 && wallets.every(({ type }) => type === 'ledger');
   const isSameUnlock = current !== null && unlockId === current;
   if (!isSameUnlock && !isLedgerOnly) throw new SendRefusedError('locked');
-  if (!hasAccount(root, wallets, accountId)) {
-    throw new SendRefusedError('account-changed');
-  }
+  const mode = storedNetworkOf(root, networkId)?.chain.bitcoin.mode;
+  if (!mode) throw new SendRefusedError('network-changed');
+  if (!hasAccount(root, accountId, mode)) throw new SendRefusedError('account-changed');
   const { bitcoinNetwork, networkConfiguration } = decodeWalletProbeState(root);
   const isSet = bitcoinNetwork !== null && networkConfiguration.id === networkId;
   if (!isSet && !isNetworkNamedBySite) throw new SendRefusedError('network-changed');

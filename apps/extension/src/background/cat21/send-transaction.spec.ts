@@ -132,6 +132,69 @@ describe('one place sends every transaction', () => {
   });
 });
 
+describe('between the note of the coins and the sending', () => {
+  it('no server is asked; the look-up of noted coins comes before the note', async () => {
+    const steps: string[] = [];
+    vi.stubGlobal('fetch', (url: unknown) => {
+      steps.push(`fetch ${String(url)}`);
+      return Promise.reject(new TypeError('Failed to fetch'));
+    });
+    const area = { get: () => Promise.resolve({}), set: () => Promise.resolve() };
+    const coins = createSpentCoins({
+      area,
+      inTurn: createOneAtATime(),
+      now: () => Date.now(),
+      readSpend() {
+        steps.push('read a coin');
+        return Promise.reject(new TypeError('Failed to fetch'));
+      },
+    });
+    const send = createSendTransaction({
+      coins: {
+        touchedAmong(...args) {
+          steps.push('looked up');
+          return coins.touchedAmong(...args);
+        },
+        async hold(...args) {
+          const taken = await coins.hold(...args);
+          steps.push('noted');
+          return taken;
+        },
+        settle(...args) {
+          steps.push('settled');
+          return coins.settle(...args);
+        },
+      },
+      networkOf(id) {
+        steps.push('network configuration');
+        const networks = Object.values(defaultNetworksKeyedById);
+        return Promise.resolve(networks.find(network => network.id === id));
+      },
+      conditions: [
+        () => {
+          steps.push('condition');
+          return Promise.resolve();
+        },
+      ],
+      post() {
+        steps.push('sent');
+        return Promise.resolve(new Response('ab'.repeat(32)));
+      },
+    });
+    await send(order(TX_A));
+    expect(steps).toEqual([
+      'network configuration',
+      'condition',
+      'looked up',
+      'condition',
+      'noted',
+      'sent',
+      'settled',
+    ]);
+    vi.unstubAllGlobals();
+  });
+});
+
 describe('nothing is noted and nothing is sent', () => {
   it.each([
     [
@@ -279,6 +342,59 @@ describe('a coin of somebody else', () => {
     const other = order(rawTxPaying(2, ['22'.repeat(32)]));
     await expect(send(other)).rejects.toMatchObject({ reason: 'coin-already-spent' });
     expect(post).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a coin that was noted long ago', () => {
+  async function twoLooksLater() {
+    const session = browserSession();
+    const { send } = session.startWorker();
+    session.post.mockResolvedValueOnce(new Response('oops', { status: 502 }));
+    await answerOf(send(order(TX_A)));
+    session.readSpend.mockResolvedValue('unspent');
+    vi.setSystemTime(Date.now() + RELEASE_MS);
+    await expect(send(order(TX_B))).rejects.toMatchObject({ reason: 'coin-free-soon' });
+    vi.setSystemTime(Date.now() + SECOND_LOOK_MS);
+    session.post.mockClear();
+    session.readSpend.mockClear();
+    return { ...session, send };
+  }
+
+  it.each([
+    ['both hear at once that it is free', false, 'coin-maybe-spent'],
+    ['one hears it only when the other is sent', true, 'coin-already-spent'],
+  ])('pays for one of two transactions: %s', async (_label, isLate, reason) => {
+    const { post, readSpend, send } = await twoLooksLater();
+    const looks = [Promise.withResolvers<CoinSpend>(), Promise.withResolvers<CoinSpend>()];
+    for (const { promise } of looks) readSpend.mockReturnValueOnce(promise);
+    const one = send(order(TX_B));
+    const other = answerOf(send(order(rawTxPaying(3))));
+    await vi.waitFor(() => expect(readSpend).toHaveBeenCalledTimes(2));
+    looks[0].resolve('unspent');
+    if (isLate) await one;
+    looks[1].resolve('unspent');
+    expect(await one).toBe(spendOf(TX_B).txid);
+    expect(await other).toEqual({ result: 'refused', reason });
+    expect(post.mock.calls.map(([, rawTx]) => rawTx)).toEqual([TX_B]);
+  });
+
+  it('is not asked about for an order that is refused anyway', async () => {
+    const { condition, post, readSpend, send } = await twoLooksLater();
+    condition.mockRejectedValue(new SendRefusedError('locked'));
+    await expect(send(order(TX_B))).rejects.toMatchObject({ reason: 'locked' });
+    expect(readSpend).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('pays for nothing when the condition stops holding while the network is asked', async () => {
+    const { condition, items, post, readSpend, send } = await twoLooksLater();
+    readSpend.mockImplementationOnce(() => {
+      condition.mockRejectedValue(new SendRefusedError('locked'));
+      return Promise.resolve('unspent');
+    });
+    await expect(send(order(TX_B))).rejects.toMatchObject({ reason: 'locked' });
+    expect(post).not.toHaveBeenCalled();
+    expect(JSON.stringify([...items.values()])).not.toContain(spendOf(TX_B).txid);
   });
 });
 

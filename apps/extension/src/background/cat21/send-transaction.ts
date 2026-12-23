@@ -1,11 +1,11 @@
 /**
  * The one function of the service worker that sends a bitcoin transaction; the
- * agent's actions go through it. In order: the transaction is read, the network is asked about
- * those of its coins that were noted long enough ago, everything in
- * `conditions` is asked and its coins are checked and noted, in one step under one
- * lock (`SpentCoins.hold`), and only then it is sent, once, to the server the
- * wallet itself knows under the order's network id. Nothing is noted or sent
- * when any of that fails. Between the note and the request no server is asked.
+ * agent's actions go through it. In order: the transaction is read, everything in
+ * `conditions` is asked, the network is asked about those of its coins that were
+ * noted long enough ago, `conditions` are asked again and its coins are checked and
+ * noted, in one step under one lock (`SpentCoins.hold`), and only then it is sent,
+ * once, to the server the wallet itself knows under the order's network id. Nothing is
+ * noted or sent when any of that fails. Between the note and the request no server is asked.
  *
  * The request runs outside the lock of the notes, so one that hangs holds up no
  * other. The notes from before it stay when this service worker ends meanwhile.
@@ -40,7 +40,9 @@ import type { HoldRefusal, createSpentCoins } from './spent-coins';
  * longer than 30 seconds for its answer
  * (developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle);
  * ending it here first keeps the outcome "unknown" a told one. Together with the
- * look-up of noted coins before it (`OUTSPEND_TIMEOUT_MS`) it is 25 seconds at most.
+ * look-up of noted coins before it (`OUTSPEND_TIMEOUT_MS`) `sendTransaction` waits 25
+ * seconds at most for servers. A whole agent's call takes longer: it reads its own coins
+ * before it signs.
  */
 export const SEND_TIMEOUT_MS = 20_000;
 
@@ -127,7 +129,13 @@ export function createSendTransaction({ coins, networkOf, conditions, post }: Se
     { assertMaySend, alsoStore }: SendStep
   ): Promise<void> {
     let taken: HoldRefusal | null;
+    async function assertInUse(): Promise<void> {
+      for (const assertHolds of conditions) await assertHolds(order);
+    }
     try {
+      // An order that is refused anyway waits for no server. The answer that counts is the
+      // one under the lock, since the wallet may be locked meanwhile.
+      await assertInUse();
       // Only the network frees a coin, and it is asked here about every one, also about
       // those of somebody else, which no list of this wallet's own coins has. Without an
       // answer the coin stays held.
@@ -136,7 +144,7 @@ export function createSendTransaction({ coins, networkOf, conditions, post }: Se
         replacedTxid: order.replacedTxid,
         alsoStore,
         async assertMayHold() {
-          for (const assertHolds of conditions) await assertHolds(order);
+          await assertInUse();
           await assertMaySend?.();
         },
       });
