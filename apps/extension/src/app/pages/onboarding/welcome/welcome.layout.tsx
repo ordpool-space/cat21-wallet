@@ -1,5 +1,5 @@
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
-import { Box, Flex, styled } from 'leather-styles/jsx';
+import { Flex, styled } from 'leather-styles/jsx';
 
 import { Button } from '@leather.io/ui';
 
@@ -31,7 +31,9 @@ export function WelcomeLayout({
           justifyContent={['end', null, 'flex-start']}
           color="ink.text-primary"
         >
-          <styled.h1 hideBelow="md" textStyle="display.01" fontSize="9vw" lineHeight="7vw">
+          {/* HACK -- Cat21: the name and the symbol of this wallet, above what it is. */}
+          <WalletName mb="space.05" />
+          <styled.h1 hideBelow="md" textStyle="display.02">
             {welcomeTitle}
           </styled.h1>
           <styled.h1 hideFrom="md" textStyle="heading.03" maxWidth="996px">
@@ -82,19 +84,16 @@ export function WelcomeLayout({
           </Flex>
         </Flex>
       </Flex>
+      {/* HACK -- Cat21: the symbol of this wallet, and no link away. */}
       <Flex
+        hideBelow="md"
         p="space.05"
-        bg={['ink.background-primary', null, 'ink.text-primary']}
-        color={['ink.text-primary', null, 'ink.background-primary']}
+        bg="ink.text-primary"
         flexDir="column"
-        justifyContent="space-between"
-        flex={[0, 1]}
+        justifyContent="flex-end"
+        flex={1}
       >
-        {/* HACK -- Cat21: the name and the symbol of this wallet, and no link away. */}
-        <WalletName color="inherit" />
-        <Box hideBelow="md">
-          <WalletSymbol size="100%" />
-        </Box>
+        <WalletSymbol size="100%" />
       </Flex>
     </Flex>
   );
