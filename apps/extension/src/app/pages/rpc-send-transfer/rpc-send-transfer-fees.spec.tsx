@@ -113,7 +113,7 @@ it('opens with the next answer when the stored fee rates are older than ten minu
   mocks.fetchBitcoinFeeRates.mockReturnValue(held.promise);
   const { text } = openWindow({ rate: 2, answeredAt: START - 10 * MINUTE - 1 });
   await pass(5_000);
-  expect(text()).toBe('Loading');
+  expect(text()).toBe('CAT-21 walletLoading');
   held.resolve(rates(20));
   await pass(10);
   expect(text()).toBe('Rate 20');
@@ -135,7 +135,7 @@ it('keeps the choice while the coins are checked again', async () => {
 
   mocks.coins = { ...mocks.coins, status: 'checking' };
   again();
-  expect(text()).toBe('Checking the coins');
+  expect(text()).toBe('CAT-21 walletChecking the coins');
   mocks.coins = { spendable: [coin('a1'), coin('b2')], status: 'ready' };
   again();
   expect(text()).toBe('Rate 1');

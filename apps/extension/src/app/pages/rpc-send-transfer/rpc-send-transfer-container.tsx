@@ -1,6 +1,8 @@
 // HACK -- Cat21: whether the request was open already.
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Outlet, useNavigate } from 'react-router';
+
+import { Box } from 'leather-styles/jsx';
 
 // HACK -- Cat21: the spendable coins' total as money.
 import { createMoney } from '@leather.io/utils';
@@ -17,6 +19,7 @@ import { BtcBalanceNotKnown } from '@app/components/balance/btc-balance-not-know
 import { feeRatesUnknown } from '@app/components/bitcoin-custom-fee/custom-fee-rate';
 import { BitcoinUtxosLoader } from '@app/components/loaders/bitcoin-utxos-loader';
 import { LoadingSpinner } from '@app/components/loading-spinner';
+import { WalletName } from '@app/components/wallet-name';
 import { BitcoinFeeEditorProvider } from '@app/features/fee-editor/bitcoin/bitcoin-fee-editor.provider';
 // HACK -- Cat21: the plain send's coins, held until they are settled and cover the send.
 import { PlainSendHeld } from '@app/features/plain-send-coins/plain-send-coins-notice';
@@ -35,6 +38,18 @@ import { useAccountRequest } from '@app/services/accounts/use-account-request';
 // HACK -- Cat21: with what the window holds.
 import { type KeptSendTransfer, RpcSendTransferProvider } from './rpc-send-transfer.context';
 import { useRpcSendTransfer } from './use-rpc-send-transfer';
+
+/* HACK -- Cat21: the window says which wallet asks also before the request is shown. */
+function WaitingRequest({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <Box m="space.05">
+        <WalletName />
+      </Box>
+      {children}
+    </>
+  );
+}
 
 export function RpcSendTransferContainer() {
   const sendTransferState = useRpcSendTransfer();
@@ -82,32 +97,52 @@ export function RpcSendTransferContainer() {
      from; until then the window says why it waits, and the user can reject
      the request. */
   if (balance.state !== 'known')
-    return <BtcBalanceNotKnown balance={balance} subject="balance" onReject={closeWindow} />;
+    return (
+      <WaitingRequest>
+        <BtcBalanceNotKnown balance={balance} subject="balance" onReject={closeWindow} />
+      </WaitingRequest>
+    );
   if (coinState.state !== 'known')
-    return <BtcBalanceNotKnown balance={coinState} subject="coins" onReject={closeWindow} />;
+    return (
+      <WaitingRequest>
+        <BtcBalanceNotKnown balance={coinState} subject="coins" onReject={closeWindow} />
+      </WaitingRequest>
+    );
   /* HACK -- Cat21: the request waits while the coins are checked, and says the
      coins fall short, naming the coins it keeps out, when the spendable ones do
      not cover it. */
   if (sendCoins.status !== 'ready')
-    return <PlainSendHeld coins={sendCoins} hold={{ kind: 'coins' }} onReject={closeWindow} />;
+    return (
+      <WaitingRequest>
+        <PlainSendHeld coins={sendCoins} hold={{ kind: 'coins' }} onReject={closeWindow} />
+      </WaitingRequest>
+    );
   if (openQuotes == null && areRatesUnknown)
     return (
-      <PlainSendHeld
-        coins={sendCoins}
-        hold={{ kind: 'invalid', reason: feeRatesUnknown.options }}
-        onReject={closeWindow}
-      />
+      <WaitingRequest>
+        <PlainSendHeld
+          coins={sendCoins}
+          hold={{ kind: 'invalid', reason: feeRatesUnknown.options }}
+          onReject={closeWindow}
+        />
+      </WaitingRequest>
     );
   if (pricingError != null)
     return (
-      <PlainSendHeld
-        coins={sendCoins}
-        hold={{ kind: 'invalid', reason: pricingError }}
-        onReject={closeWindow}
-      />
+      <WaitingRequest>
+        <PlainSendHeld
+          coins={sendCoins}
+          hold={{ kind: 'invalid', reason: pricingError }}
+          onReject={closeWindow}
+        />
+      </WaitingRequest>
     );
   if (openQuotes != null && !coversEveryOption(openQuotes))
-    return <PlainSendHeld coins={sendCoins} hold={{ kind: 'shortfall' }} onReject={closeWindow} />;
+    return (
+      <WaitingRequest>
+        <PlainSendHeld coins={sendCoins} hold={{ kind: 'shortfall' }} onReject={closeWindow} />
+      </WaitingRequest>
+    );
   /* HACK -- Cat21: what the request can pay from is the spendable coins'
      total, not the balance, which counts the coins it keeps out. Upstream:
   const btcBalance = balance.btc;
@@ -120,7 +155,9 @@ export function RpcSendTransferContainer() {
       {utxos =>
         // HACK -- Cat21: the first fee rates are still loading.
         !hasOpened ? (
-          <LoadingSpinner />
+          <WaitingRequest>
+            <LoadingSpinner />
+          </WaitingRequest>
         ) : (
           <BitcoinFeeEditorProvider
             account={account}
