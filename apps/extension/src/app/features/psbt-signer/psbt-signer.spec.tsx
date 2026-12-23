@@ -1058,7 +1058,7 @@ describe('what stays open after signing', () => {
     openTyped({ inputs, outputs: [back, away] });
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
     expect(textOf(SendCryptoAssetSelectors.PsbtCanChange)).toEqual([
-      'Others can still change this transaction after you sign it. A signature whose card names a protected output protects only that one. The other signatures protect every output.',
+      'Others can still change this transaction after you sign it. A coin whose card names a protected output can be spent as soon as that one output is paid. What you sign now for your other coins only counts if every output stays as shown.',
     ]);
   });
 
@@ -1374,6 +1374,58 @@ describe('an own coin the request does not sign', () => {
     openRequest('signPsbt', { inputs, hex: bytesToHex(before.toPSBT()), signAtIndex: [0] });
     expect(textOf(SendCryptoAssetSelectors.PsbtUnsignedCoin)).toEqual([
       `This transaction also spends your coin at ${addressOf(taprootPayment().script, 'mainnet')}, which is already signed.`,
+    ]);
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1, 1]);
+  });
+
+  it.each([
+    ['DEFAULT', btc.SigHash.DEFAULT, ''],
+    ['ALL', ALL, ''],
+    ['ALL with ANYONECANPAY', btc.SigHash.ALL_ANYONECANPAY, ''],
+    ['SINGLE', SINGLE, ' That signature does not protect every output.'],
+    [
+      'SINGLE with ANYONECANPAY',
+      SINGLE_ANYONECANPAY,
+      ' That signature does not protect every output.',
+    ],
+    [
+      'NONE',
+      btc.SigHash.NONE,
+      ' That signature protects no output, so this coin can be sent anywhere.',
+    ],
+    [
+      'NONE with ANYONECANPAY',
+      btc.SigHash.NONE_ANYONECANPAY,
+      ' That signature protects no output, so this coin can be sent anywhere.',
+    ],
+  ])('says what its older signature leaves open, with type %s', async (_, sighashType, added) => {
+    const tapInternalKey = taprootKey.publicKey.slice(1);
+    const inputs = [paymentInput, { ...ordinalsInput, tapInternalKey, sighashType }];
+    serveCoins(inputs);
+    const before = psbtOf(inputs, [away, away]);
+    before.signIdx(taprootKey.privateKey, 1, [sighashType]);
+    openRequest('signPsbt', { inputs, hex: bytesToHex(before.toPSBT()), signAtIndex: [0] });
+    expect(textOf(SendCryptoAssetSelectors.PsbtUnsignedCoin)).toEqual([
+      `This transaction also spends your coin at ${addressOf(taprootPayment().script, 'mainnet')}, which is already signed.${added}`,
+    ]);
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1, 1]);
+  });
+
+  it('says when it is not known what its older signature leaves open', async () => {
+    const inputs = [paymentInput, ofSecondAccount];
+    serveCoins(inputs);
+    const before = psbtOf(inputs, [away]);
+    before.signIdx(secondAccountKeys.segwit.privateKey, 1);
+    const [[publicKey, signature]] = before.getInput(1).partialSig ?? [];
+    // 0x04 is none of the types there are.
+    const partialSig = [[publicKey, Uint8Array.from([...signature.slice(0, -1), 0x04])]];
+    const carried = { ...ofSecondAccount, partialSig } as typeof ofSecondAccount;
+    const hex = bytesToHex(psbtOf([paymentInput, carried], [away]).toPSBT());
+    openRequest('signPsbt', { inputs, hex, signAtIndex: [0] });
+    expect(textOf(SendCryptoAssetSelectors.PsbtUnsignedCoin)).toEqual([
+      `This transaction also spends your coin at ${addressOf(ofSecondAccount.witnessUtxo.script, 'mainnet')}, which is already signed. What that signature protects could not be checked.`,
     ]);
     await confirm();
     expect(signatures(await signedPsbt())).toEqual([1, 1]);

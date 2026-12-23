@@ -35,7 +35,7 @@ const schnorrSignatureLength = 64;
 const taprootSighashTypes = [0x01, 0x02, 0x03, 0x81, 0x82, 0x83];
 
 /** The sighash type a taproot signature names, or `null` when it has no valid form. */
-function schnorrSighashOf(signature: Uint8Array): number | null {
+export function schnorrSighashOf(signature: Uint8Array): number | null {
   if (signature.length === schnorrSignatureLength) return btc.SigHash.DEFAULT;
   const type = signature[schnorrSignatureLength];
   const isTyped = signature.length === schnorrSignatureLength + 1;
@@ -207,31 +207,6 @@ function ownSignatureChecks(
 /** Whether nothing of ours is left to sign at an input: it is final, or has a signature of ours. */
 export function isSignedBefore(input: TransactionInput, keys: OwnPublicKeys): boolean {
   return isFinalInput(input) || ownSignatureChecks(input, keys).length > 0;
-}
-
-/**
- * Whether the coin of an input is already signed for by one of `publicKeys`, as
- * the request gives it: nothing is checked here. With `isOurKeyAlone`, a coin
- * nobody else can spend, every signature on it is ours.
- */
-export function isSignedByOneOf(
-  input: TransactionInput,
-  publicKeys: readonly Uint8Array[],
-  { isOurKeyAlone }: { isOurKeyAlone: boolean }
-): boolean {
-  const { partialSig = [], tapInternalKey, tapKeySig, tapScriptSig = [] } = input;
-  function isOneOf(key: Uint8Array) {
-    return publicKeys.some(
-      publicKey => isSame(key, publicKey) || isSame(key, ecdsaPublicKeyToSchnorr(publicKey))
-    );
-  }
-  if (isFinalInput(input)) return true;
-  if (isOurKeyAlone) return partialSig.length > 0 || tapKeySig !== undefined;
-  return (
-    partialSig.some(([signer]) => isOneOf(signer)) ||
-    tapScriptSig.some(([{ pubKey }]) => isOneOf(pubKey)) ||
-    (tapKeySig !== undefined && tapInternalKey !== undefined && isOneOf(tapInternalKey))
-  );
 }
 
 /**

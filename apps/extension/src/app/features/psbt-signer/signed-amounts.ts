@@ -1,6 +1,6 @@
 import type { TransactionInput } from '@scure/btc-signer/psbt';
 
-import { isSignedByOneOf } from './existing-signature';
+import { type OutputsFixed, outputsFixedBySignatures } from './carried-signatures';
 import { inputFormOf } from './input-form';
 import type { PsbtSigningPlan, SigningTarget, WalletAddresses } from './psbt-signing.types';
 import { isOutputFixed } from './signature-scope';
@@ -40,8 +40,11 @@ interface OwnRulesCoin {
 /** A coin of ours the transaction spends and this request does not have the wallet sign. */
 export interface UnsignedCoin extends OwnRulesCoin {
   spentBy: SigningTarget['spentBy'];
-  /** Whether the request already carries a signature for it, or its final scripts. */
-  isSigned: boolean;
+  /**
+   * What the signatures the request already carries for it fix of the outputs, or
+   * `null` when it carries none.
+   */
+  signedFor: OutputsFixed | null;
   carries: CoinContents;
 }
 
@@ -172,7 +175,11 @@ export function signedAmounts(args: SignedAmountsArgs): SignedAmounts {
       return {
         ...placeOf(position),
         spentBy: isOurKeyAlone ? 'our-key' : 'own-rules',
-        isSigned: isSignedByOneOf(inputs[position], wallet.keys, { isOurKeyAlone }),
+        signedFor: outputsFixedBySignatures(inputs[position], wallet.keys, {
+          isOurKeyAlone,
+          position,
+          outputsLength: outputs.length,
+        }),
         carries: carriedBy(coins[position].outpoint),
       };
     }),

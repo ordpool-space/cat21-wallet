@@ -72,11 +72,21 @@ function cardTitle({ positions, spentWith }: AmountGroup): string {
   return `I${text.join(', spent together with ').slice(1)}`;
 }
 
-function unsignedText({ address, amount, isSigned, spentBy }: UnsignedCoin): string {
+/** What an older signature leaves open; one that fixes every output needs no word. */
+const olderSignature = {
+  every: '',
+  one: ' That signature does not protect every output.',
+  none: ' That signature protects no output, so this coin can be sent anywhere.',
+  unknown: ' What that signature protects could not be checked.',
+};
+
+function unsignedText({ address, amount, signedFor, spentBy }: UnsignedCoin): string {
   const isOwnRules = spentBy === 'own-rules';
   const coin = isOwnRules ? `${amountText(amount)} held` : 'your coin';
-  const why = isSigned ? 'which is already signed' : 'which this request does not ask you to sign';
-  const text = `This transaction also spends ${coin} at ${address}, ${why}.`;
+  const why = signedFor
+    ? `which is already signed.${olderSignature[signedFor]}`
+    : 'which this request does not ask you to sign.';
+  const text = `This transaction also spends ${coin} at ${address}, ${why}`;
   return isOwnRules ? `${text} This coin has its own spending rules.` : text;
 }
 

@@ -238,7 +238,7 @@ describe('an own coin the request does not sign', () => {
           outpoint: `${txid}:1`,
           ...row(script, 1_000n),
           spentBy: 'our-key',
-          isSigned: false,
+          signedFor: null,
           carries: nothing,
         },
       ]);
@@ -262,11 +262,35 @@ describe('an own coin the request does not sign', () => {
       if (isFinal) tx.finalizeIdx(1);
       const { plan, shown } = shownRequest({ tx, keys, wallet, allowed });
       expect(plan.targets.map(({ position }) => position)).toEqual([0]);
-      expect(shown.amounts.unsigned).toMatchObject([{ position: 1, isSigned: true }]);
+      expect(shown.amounts.unsigned).toMatchObject([{ position: 1, signedFor: 'every' }]);
       expect(shown.amounts.groups).toMatchObject([
         { positions: [], spentWith: [1], amounts: [row(payment, 1_000n)] },
         { positions: [0], amounts: [row(payment, -800n)] },
       ]);
+    }
+  });
+
+  it('is not handed out when its older signature fixes other outputs than shown', () => {
+    for (const [signedFor, type] of [
+      ['every', ALL],
+      ['one', SINGLE],
+      ['none', btc.SigHash.NONE],
+      [null, ALL],
+    ] as const) {
+      const spent = [spend(payment, 100n, ALL), spend(payment, 1_000n, type)];
+      const { network, tx } = requestOf(spent, [...paid, ...paid]);
+      if (signedFor) tx.signIdx(segwitKey.privateKey, 1, [type]);
+      const request = signingRequestOf([0]);
+      const { plan, shown } = shownRequest({ tx, keys, wallet, request, allowed });
+      expect(shown.amounts.unsigned).toMatchObject([{ position: 1, signedFor }]);
+      const signed = sign({ tx, plan });
+      for (const other of ['every', 'one', 'none', 'unknown', null] as const) {
+        const unsigned = shown.amounts.unsigned.map(coin => ({ ...coin, signedFor: other }));
+        const seen = { ...shown, amounts: { ...shown.amounts, unsigned } };
+        const checked = expect(() => assertSignedAsShown(tx, signed, seen, oursWith(network)));
+        if (other === signedFor) checked.not.toThrow();
+        else checked.toThrow(signedAsShownCopy.differs);
+      }
     }
   });
 
@@ -280,7 +304,7 @@ describe('an own coin the request does not sign', () => {
           outpoint: `${txid}:1`,
           ...row(script, 700n),
           spentBy: 'own-rules',
-          isSigned: false,
+          signedFor: null,
           carries: nothing,
         },
       ]);
@@ -493,7 +517,7 @@ describe('whatever the wallet signs is shown', () => {
             ...row(coin.script, amount),
             outpoint: `${txid}:${position}`,
             spentBy: 'our-key',
-            isSigned: false,
+            signedFor: null,
             carries: assetsCarried(contents[position]),
           });
         }
@@ -599,7 +623,6 @@ describe('whatever the wallet signs is shown', () => {
         "amounts.unsigned.n.carries.assets without n",
         "amounts.unsigned.n.carries.assets.n.asset.kind",
         "amounts.unsigned.n.carries.isComplete",
-        "amounts.unsigned.n.isSigned",
         "amounts.unsigned.n.outpoint",
         "amounts.unsigned.n.position",
         "amounts.unsigned.n.spentBy",

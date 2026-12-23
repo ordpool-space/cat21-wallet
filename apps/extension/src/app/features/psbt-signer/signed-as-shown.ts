@@ -2,7 +2,8 @@ import { bytesToHex } from '@noble/hashes/utils';
 import { OutScript, SigHash, type Transaction } from '@scure/btc-signer';
 import type { TransactionInput } from '@scure/btc-signer/psbt';
 
-import { isFinalInput, isSignedByOneOf } from './existing-signature';
+import { outputsFixedBySignatures } from './carried-signatures';
+import { isFinalInput } from './existing-signature';
 import { inputFormOf } from './input-form';
 import { isCoinProven } from './parent-transaction';
 import type {
@@ -178,8 +179,12 @@ function toBeShown(
   const unsigned = inputs.filter(
     input => !isSigned(input) && (isOurs(input) || hasOwnRules(input))
   );
-  function isSignedAlready(input: FinishedInput): boolean {
-    return isSignedByOneOf(input.before, wallet.keys, { isOurKeyAlone: isOurs(input) });
+  function signedBefore(input: FinishedInput) {
+    return outputsFixedBySignatures(input.before, wallet.keys, {
+      isOurKeyAlone: isOurs(input),
+      position: input.position,
+      outputsLength: paid.length,
+    });
   }
   // A taproot signature is invalid for any other script or amount, unless its type has ANYONECANPAY.
   // One that was there before may be of any kind, so it ends that.
@@ -188,7 +193,7 @@ function toBeShown(
     signed.every(
       ({ script, type }) => OutScript.decode(script).type === 'tr' && !isOpenForCoins(type)
     ) &&
-    !unsigned.some(isSignedAlready);
+    unsigned.every(input => signedBefore(input) === null);
   if (!areCoinsFixed && !inputs.every(({ isProven }) => isProven)) return null;
 
   function placeOf({ address, amount, outpoint, position }: FinishedInput) {
@@ -288,7 +293,7 @@ function toBeShown(
       unsigned: unsigned.map(input => ({
         ...placeOf(input),
         spentBy: isOurs(input) ? 'our-key' : 'own-rules',
-        isSigned: isSignedAlready(input),
+        signedFor: signedBefore(input),
         carries: contentOf(input),
       })),
       sent: lossOf(ours, paid).reduce((sum, { amount }) => sum + amount, 0n),

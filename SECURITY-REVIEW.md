@@ -326,6 +326,13 @@ is signed as a whole or not at all:
   which has to be ticked. It compares all of it with what was on screen and
   proves every coin once more. A difference hands out nothing. The addresses and
   keys come from the store and not from the dialog (`use-check-addresses.ts`).
+- A coin of the wallet that carries an older signature has a line of its own, which
+  says when that signature does not fix every output (`carried-signatures.ts`).
+  It reads the type in the bytes of the signature; of several the weakest counts:
+  no output, not known, one output, every output. SINGLE without an output at its
+  position fixes none before taproot. Final scripts are read where the signature
+  stands at a known place (P2PKH, P2WPKH, the taproot key path); where a script
+  decides which signature counts, it is not known. The line refuses nothing.
 - An input that already carries a valid signature of the account counts as
   signed (`existing-signature.ts`); one that is not valid refuses the
   request before Confirm, and so does one that cannot be checked: on a legacy

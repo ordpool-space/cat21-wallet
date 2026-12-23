@@ -20,7 +20,7 @@ const whatCanChangeCopy = {
     `Only this output is protected: ${amount} to ${address}.`,
   outputPerCard: 'Each signature protects only the output on its own card.',
   outputOnSomeCards:
-    'A signature whose card names a protected output protects only that one. The other signatures protect every output.',
+    'A coin whose card names a protected output can be spent as soon as that one output is paid. What you sign now for your other coins only counts if every output stays as shown.',
   exchanged: (asset: string, amount: string, address: string) =>
     `Whoever completes this transaction gets ${asset}. You get ${amount} at ${address}.`,
   exchangedConsent: (asset: string, value: string, amount: string) =>
