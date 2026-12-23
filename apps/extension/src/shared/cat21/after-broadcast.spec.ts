@@ -5,7 +5,7 @@ import {
 } from 'ordpool-sdk/core';
 import { describe, expect, it, vi } from 'vitest';
 
-import { outcomeOfFailure } from './after-broadcast';
+import { isTurnedDown, outcomeOfFailure } from './after-broadcast';
 
 /** A legacy transaction with one input, `11...11`:5, and one empty output. */
 const RAW_TX = `0200000001${'11'.repeat(32)}0500000000ffffffff01${'00'.repeat(13)}`;
@@ -77,6 +77,28 @@ describe('what a failed broadcast says about its coins', () => {
       'unclear'
     );
     expect(outcomeOfFailure('min relay fee not met')).toBe('unclear');
+  });
+});
+
+describe('whether the transaction was surely not taken', () => {
+  it.each([
+    ['min relay fee not met, 11 < 14', 400],
+    ['insufficient fee, rejecting replacement', 400],
+  ])('yes: %s', async (message, status) => {
+    expect(isTurnedDown(await failureOf(status, nodeSays(-26, message)))).toBe(true);
+  });
+
+  it.each([
+    ['ETIMEDOUT', 400],
+    ['load failed', 400],
+    ['request rejected', 400],
+    ['a reason nobody has heard of', 400],
+    // Also the node's answer to a transaction that is in a block by now.
+    ['bad-txns-inputs-missingorspent', 400],
+    ['too many requests', 429],
+    ['forbidden', 403],
+  ])('nobody can tell: %s', async (message, status) => {
+    expect(isTurnedDown(await failureOf(status, message))).toBe(false);
   });
 });
 

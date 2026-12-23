@@ -154,10 +154,14 @@ export async function isWalletUnlocked(session: StorageAreaLike): Promise<boolea
   return (await readArea(session, UNLOCKED_KEY)) === true;
 }
 
+function isUnlockId(value: unknown): value is string {
+  return typeof value === 'string' && value !== '';
+}
+
 /** The id of the unlock the wallet is in; null while it is locked. */
 export async function readUnlockId(session: StorageAreaLike): Promise<string | null> {
   const id = await readArea(session, UNLOCK_ID_KEY);
-  return typeof id === 'string' && id !== '' ? id : null;
+  return isUnlockId(id) ? id : null;
 }
 
 /**
@@ -165,10 +169,13 @@ export async function readUnlockId(session: StorageAreaLike): Promise<string | n
  * that wallet is unlocked, so nothing would be sent from it. The person unlocks once.
  */
 export async function lockSessionWithoutId(
-  session: StorageAreaLike & { remove(keys: string[]): Promise<void> }
+  session: Record<'get', (keys: string[]) => Promise<Record<string, unknown>>> & {
+    remove(keys: string[]): Promise<void>;
+  }
 ): Promise<void> {
-  if ((await readUnlockId(session)) !== null) return;
-  if ((await readArea(session, SESSION_KEY)) === undefined) return;
+  // One read, so an unlock that falls in between is seen whole or not at all.
+  const stored = await session.get([SESSION_KEY, UNLOCK_ID_KEY]);
+  if (stored[SESSION_KEY] === undefined || isUnlockId(stored[UNLOCK_ID_KEY])) return;
   await session.remove([SESSION_KEY, UNLOCKED_KEY, UNLOCK_ID_KEY]);
 }
 

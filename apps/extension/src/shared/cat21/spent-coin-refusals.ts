@@ -1,11 +1,16 @@
-import type { SpendOutcome } from './spent-outpoints';
+import type { HeldAs } from './spent-outpoints';
 
 /** Why the agent may not spend a coin: a broadcast of this wallet used it, or may have, or nobody can tell. */
-export type SpentCoinRefusal = 'coin-already-spent' | 'coin-maybe-spent' | 'spent-coins-unreadable';
+export type SpentCoinRefusal =
+  | 'coin-already-spent'
+  | 'coin-maybe-spent'
+  | 'coin-free-soon'
+  | 'spent-coins-unreadable';
 
-/** The refusal for a coin, by what became of the broadcast that used it. */
-export function refusalOf(outcome: SpendOutcome): SpentCoinRefusal {
-  return outcome === 'sent' ? 'coin-already-spent' : 'coin-maybe-spent';
+/** The refusal for a coin, by how it is held. */
+export function refusalOf(held: HeldAs): Exclude<SpentCoinRefusal, 'spent-coins-unreadable'> {
+  if (held === 'sent') return 'coin-already-spent';
+  return held === 'unclear' ? 'coin-maybe-spent' : 'coin-free-soon';
 }
 
 /**
@@ -32,6 +37,6 @@ export function spentCoinText(refusal: SpentCoinRefusal): string {
   const next =
     refusal === 'coin-already-spent'
       ? whenFreeAgain()
-      : 'It is not certain that the earlier transaction was sent. Try again in 10 minutes.';
+      : `It is not certain that the earlier transaction was sent. Try again in ${refusal === 'coin-free-soon' ? 2 : 10} minutes.`;
   return `${refusal}: This coin was already used in an earlier transaction of this wallet, so nothing was signed. ${next}`;
 }

@@ -1,5 +1,5 @@
-/** How long one outspend read may take: an agent's call waits for it. */
-const OUTSPEND_TIMEOUT_MS = 10_000;
+/** How long one outspend read may take: an agent's call and a send wait for it. */
+export const OUTSPEND_TIMEOUT_MS = 5_000;
 
 /** How many transactions the server takes in one question. */
 const TXIDS_PER_QUESTION = 50;

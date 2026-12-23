@@ -149,9 +149,11 @@ export function requestWindow(windowId = 11) {
       storage: {
         ...chrome.storage,
         session: {
-          get: (key: string | null) =>
+          get: (keys: string | string[] | null) =>
             storageCall('get', () =>
-              Object.fromEntries([...session].filter(([stored]) => key === null || stored === key))
+              Object.fromEntries(
+                [...session].filter(([stored]) => keys === null || [keys].flat().includes(stored))
+              )
             ),
           set(items: Record<string, unknown>) {
             if (isWriteFailing()) {

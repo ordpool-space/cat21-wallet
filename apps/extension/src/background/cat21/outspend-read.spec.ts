@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { readCoinSpend } from './outspend-read';
+import { OUTSPEND_TIMEOUT_MS, readCoinSpend } from './outspend-read';
 
 const TXID = 'a1'.repeat(32);
 const TX_A = 'b1'.repeat(32);
@@ -73,6 +73,23 @@ describe(readCoinSpend.name, () => {
   ])('rejects on %s: it does not say unspent', async (_label, body, status) => {
     answering(body, status);
     await expect(ask()).rejects.toThrow('outspends: ');
+  });
+
+  it('gives up a server that does not answer, and says nothing about the coin', async () => {
+    const limit = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(limit.signal);
+    vi.stubGlobal(
+      'fetch',
+      (_url: string, { signal }: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('signal timed out')));
+        })
+    );
+    const reading = ask();
+    expect(timeout).toHaveBeenCalledWith(OUTSPEND_TIMEOUT_MS);
+    limit.abort();
+    await expect(reading).rejects.toThrow('signal timed out');
+    timeout.mockRestore();
   });
 
   it('asks nothing when it could not name every transaction in one question', async () => {

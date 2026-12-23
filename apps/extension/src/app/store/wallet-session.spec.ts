@@ -61,3 +61,14 @@ test('a key without an id is removed once, any other session stays', async () =>
   await lockSessionWithoutId(session);
   expect(await session.get(null)).toEqual(unlocked);
 });
+
+test('an unlock while the service worker looks for a key without an id stays', async () => {
+  const get = session.get;
+  vi.spyOn(session, 'get').mockImplementationOnce(async keys => {
+    const found = await get(keys);
+    await initalizeWalletSession('key');
+    return found;
+  });
+  await lockSessionWithoutId(session);
+  expect(await isWalletUnlocked(session)).toBe(true);
+});

@@ -179,16 +179,17 @@ describe('the network frees a coin', () => {
       // Without an answer the worker ended between the note and the request.
       if (outcome) await first.settle(attempt, outcome);
       const held = { [COIN]: outcome ?? 'unclear' };
+      const heldAfterOne = { [COIN]: outcome === 'sent' ? 'sent' : 'soon-free' };
 
       expect([RELEASE_MS, SECOND_LOOK_MS]).toEqual([600_000, 60_000]);
       clock.ms += RELEASE_MS - 1;
       expect(await heldBy(startWorker())).toEqual(held);
       expect(readSpend).not.toHaveBeenCalled();
       clock.ms += 1;
-      expect(await heldBy(startWorker())).toEqual(held);
+      expect(await heldBy(startWorker())).toEqual(heldAfterOne);
       expect(readSpend).toHaveBeenCalledTimes(1);
       clock.ms += SECOND_LOOK_MS - 1;
-      expect(await heldBy(startWorker())).toEqual(held);
+      expect(await heldBy(startWorker())).toEqual(heldAfterOne);
       expect(readSpend).toHaveBeenCalledTimes(1);
       clock.ms += 1;
       expect(await heldBy(startWorker())).toEqual({});
@@ -210,7 +211,7 @@ describe('the network frees a coin', () => {
     const worker = startWorker();
     await worker.hold(tryOf(TX_A));
     clock.ms += RELEASE_MS;
-    expect(await heldBy(worker)).toEqual({ [COIN]: 'unclear' });
+    expect(await heldBy(worker)).toEqual({ [COIN]: 'soon-free' });
     clock.ms += SECOND_LOOK_MS;
     readSpend.mockResolvedValueOnce('unconfirmed');
     expect(await heldBy(worker)).toEqual({ [COIN]: 'sent' });
@@ -220,7 +221,7 @@ describe('the network frees a coin', () => {
     await heldBy(worker);
     expect(readSpend).toHaveBeenCalledTimes(2);
     clock.ms += 1;
-    expect(await heldBy(worker)).toEqual({ [COIN]: 'unclear' });
+    expect(await heldBy(worker)).toEqual({ [COIN]: 'soon-free' });
     clock.ms += SECOND_LOOK_MS;
     expect(await heldBy(worker)).toEqual({});
   });
@@ -231,7 +232,7 @@ describe('the network frees a coin', () => {
     await worker.hold(tryOf(TX_A));
     clock.ms += RELEASE_MS;
     await Promise.all([heldBy(worker), heldBy(worker), heldBy(worker)]);
-    expect(await heldBy(worker)).toEqual({ [COIN]: 'unclear' });
+    expect(await heldBy(worker)).toEqual({ [COIN]: 'soon-free' });
   });
 
   it('not when a question fails', async () => {
@@ -242,10 +243,10 @@ describe('the network frees a coin', () => {
     readSpend.mockRejectedValueOnce(new Error('outspends: HTTP 503'));
     expect(await heldBy(worker)).toEqual({ [COIN]: 'unclear' });
     clock.ms += SECOND_LOOK_MS;
-    expect(await heldBy(worker)).toEqual({ [COIN]: 'unclear' });
+    expect(await heldBy(worker)).toEqual({ [COIN]: 'soon-free' });
     clock.ms += SECOND_LOOK_MS;
     readSpend.mockRejectedValueOnce(new Error('outspends: HTTP 503'));
-    expect(await heldBy(worker)).toEqual({ [COIN]: 'unclear' });
+    expect(await heldBy(worker)).toEqual({ [COIN]: 'soon-free' });
     expect(await heldBy(worker)).toEqual({});
   });
 
@@ -266,7 +267,7 @@ describe('the network frees a coin', () => {
     expect(readSpend).toHaveBeenCalledTimes(2);
     clock.ms += 1;
     // Both answers count from the last note on.
-    expect(await heldBy(worker)).toEqual({ [COIN]: 'unclear' });
+    expect(await heldBy(worker)).toEqual({ [COIN]: 'soon-free' });
   });
 
   it('never once a block holds the transaction that spends it', async () => {
@@ -294,7 +295,7 @@ describe('the network frees a coin', () => {
     await heldBy(worker);
     await worker.settle(attempt, 'refused');
     clock.ms += UNCONFIRMED_ASK_MS;
-    expect(await heldBy(worker)).toEqual({ [COIN]: 'unclear' });
+    expect(await heldBy(worker)).toEqual({ [COIN]: 'soon-free' });
     clock.ms += SECOND_LOOK_MS;
     expect(await heldBy(worker)).toEqual({});
   });
@@ -307,7 +308,7 @@ it('each coin is asked of its own network, with every transaction noted on it', 
   await worker.hold(tryOf(TX_B, [COIN], NetworkIds.testnet4), { isReplacement: true });
   await worker.hold(tryOf(TX_B, [OTHER], NetworkIds.mainnet));
   clock.ms += RELEASE_MS;
-  expect(await heldBy(worker)).toEqual({ [COIN]: 'unclear', [OTHER]: 'unclear' });
+  expect(await heldBy(worker)).toEqual({ [COIN]: 'soon-free', [OTHER]: 'soon-free' });
   expect(readSpend.mock.calls).toEqual([
     ['testnet4', { outpoint: COIN, spentBy: [TX_A, TX_B] }],
     ['mainnet', { outpoint: OTHER, spentBy: [TX_B] }],

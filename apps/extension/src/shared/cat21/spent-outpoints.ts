@@ -11,6 +11,17 @@ import {
 /** Whether a broadcast clearly went out, or may have: also while its answer is not in yet. */
 export type SpendOutcome = 'sent' | 'unclear';
 
+/**
+ * How a coin is held, worst first. `soon-free` is an `unclear` one the network has said
+ * once to be unspent, so its next answer, a minute later, frees it.
+ */
+const HELD_AS = ['sent', 'unclear', 'soon-free'] as const;
+export type HeldAs = (typeof HELD_AS)[number];
+
+export function worstOf(held: readonly HeldAs[]): HeldAs | null {
+  return HELD_AS.find(one => held.includes(one)) ?? null;
+}
+
 /** The coins a transaction spends, and its own id. */
 export interface TransactionSpend {
   txid: string;

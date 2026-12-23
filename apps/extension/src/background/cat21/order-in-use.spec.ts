@@ -13,11 +13,20 @@ const ORDER: SendOrder = {
   isReplacement: false,
 };
 
-function rootWith({ types = ['software'], networkId = 'testnet4', fingerprint = 'aabbccdd' } = {}) {
+function rootWith({
+  types = ['software'],
+  networkId = 'testnet4',
+  fingerprint = 'aabbccdd',
+  highestAccountIndex = 3,
+} = {}) {
   const wallets = types.map((type, i) => [i, { type, fingerprint }]);
   return {
     wallets: { entities: Object.fromEntries(wallets) },
     networks: { currentNetworkId: networkId },
+    chains: { stx: { [fingerprint]: { highestAccountIndex } } },
+    keychains: {
+      entities: { key: { descriptor: `[${fingerprint}/84'/0'/${highestAccountIndex}']xpub` } },
+    },
     active: { account: { fingerprint, accountIndex: 0 } },
   };
 }
@@ -59,6 +68,19 @@ describe('an order is sent only while the wallet stands behind it', () => {
   it('not once its wallet is gone', async () => {
     const other = rootWith({ fingerprint: '00000000' });
     await expect(check(other)).rejects.toMatchObject({ reason: 'account-changed' });
+  });
+
+  it.each(['software', 'ledger'])('not once its account is gone: %s', async type => {
+    const fewer = rootWith({ types: [type], highestAccountIndex: 2 });
+    await expect(check(fewer)).rejects.toMatchObject({ reason: 'account-changed' });
+    const before = rootWith({ types: [type] });
+    await expect(check(before)).resolves.toBeUndefined();
+    const first = { ...ORDER, accountId: 'aabbccdd:0' };
+    const { chains: _chains, keychains: _keychains, ...bare } = before;
+    // A software wallet shows its first account whatever is stored about more.
+    const answer = check(bare, 'first', first);
+    if (type === 'software') await expect(answer).resolves.toBeUndefined();
+    else await expect(answer).rejects.toMatchObject({ reason: 'account-changed' });
   });
 
   it('not on another network than the one that is set, unless the site named it', async () => {

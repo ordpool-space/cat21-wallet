@@ -1,5 +1,6 @@
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
+import { pubECDSA } from '@scure/btc-signer/utils';
 import { decryptMnemonic } from '@stacks/encryption';
 import {
   BIP84_FIRST_ADDRESS,
@@ -41,6 +42,9 @@ vi.mock('@stacks/encryption', async importOriginal => {
   const actual = await importOriginal<typeof import('@stacks/encryption')>();
   return { ...actual, decryptMnemonic: vi.fn(actual.decryptMnemonic) };
 });
+
+// Every call decrypts the seed anew for each step, which is slow on purpose.
+vi.setConfig({ testTimeout: 30_000 });
 
 afterEach(() => {
   vi.mocked(decryptMnemonic).mockClear();
@@ -922,6 +926,65 @@ describe('a coin another transaction of this wallet holds', () => {
       value: { reason: 'broadcast-failed', detail: expect.stringContaining('coin-maybe-spent: ') },
     });
     expect(broadcast).not.toHaveBeenCalled();
+  });
+
+  it('may be the buyer’s: a bid over it is accepted once the network freed it', async () => {
+    const buyerKey = new Uint8Array(32).fill(7);
+    const buyer = btc.p2wpkh(pubECDSA(buyerKey));
+    const paid = { txid: 'ad'.repeat(32), vout: 3 };
+    const offer = new btc.Transaction({ lockTime: 21, allowUnknownInputs: true });
+    offer.addInput({
+      txid: CAT_TXID,
+      index: 0,
+      sequence: 0xfffffffd,
+      witnessUtxo: {
+        script: btc.OutScript.encode(btc.Address(btc.NETWORK).decode(BIP86_FIRST_ADDRESS)),
+        amount: 546n,
+      },
+    });
+    offer.addInput({
+      txid: paid.txid,
+      index: paid.vout,
+      sequence: 0xfffffffd,
+      witnessUtxo: { script: buyer.script, amount: 60_000n },
+    });
+    offer.addOutput({ script: buyer.script, amount: 546n });
+    offer.addOutput({ script: PAYMENT, amount: 50_546n });
+    offer.addOutput({ script: buyer.script, amount: 9_000n });
+    offer.signIdx(buyerKey, 1);
+    offer.finalizeIdx(1);
+    const accept = {
+      type: 'cat21_accept_bid',
+      payload: {
+        bidPsbt: hex.encode(offer.toPSBT()),
+        expectedPriceSats: 50_000,
+        expectedCatId: CAT_ID,
+        expectedCatIds: [CAT_ID],
+        expectedInscriptionIds: [],
+        expectedSellerUtxo: { txid: CAT_TXID, vout: 0 },
+        mode: 'autonomous' as const,
+      },
+    };
+    const { wires, broadcast, spentCoins, clock } = await account([], []);
+    await spentCoins.hold({
+      id: 'an earlier sale',
+      txid: 'cc'.repeat(32),
+      accountId: ACCOUNT_ID,
+      outpoints: [outpointOf(paid)],
+      network: WalletDefaultNetworkConfigurationIds.mainnet,
+    });
+    clock.ms += RELEASE_MS;
+    expect(await runAutonomousCat21Call(accept, wires)).toMatchObject({
+      ok: false,
+      value: {
+        detail: expect.stringMatching(/coin-free-soon: .* Try again in about 2 minutes\.$/u),
+      },
+    });
+    clock.ms += SECOND_LOOK_MS;
+    expect(await runAutonomousCat21Call(accept, wires)).toMatchObject({ ok: true });
+    expect(broadcast.mock.calls.map(([rawHex]) => inputsOf(rawHex))).toEqual([
+      [`${CAT_TXID}:0`, outpointOf(paid)],
+    ]);
   });
 
   it('is chosen last once the network freed it', async () => {

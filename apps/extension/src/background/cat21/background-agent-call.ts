@@ -38,7 +38,7 @@ import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
 import type { SendOrder } from '@shared/cat21/send-order';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
 import { refusalOf, spentCoinText } from '@shared/cat21/spent-coin-refusals';
-import type { SpendOutcome } from '@shared/cat21/spent-outpoints';
+import { type HeldAs, worstOf } from '@shared/cat21/spent-outpoints';
 import { LIMITS_UNREADABLE, withLimitsSentence } from '@shared/cat21/stored-agent-policy';
 
 import { stripCat21Prefix, toNetworkLabel } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
@@ -133,8 +133,8 @@ function outpointOf({ txid, vout }: { txid: string; vout: number }): string {
 }
 
 /** Why a coin another transaction of this wallet holds is not signed for. */
-function heldCoinText(outcome: SpendOutcome): string {
-  return spentCoinText(refusalOf(outcome));
+function heldCoinText(held: HeldAs): string {
+  return spentCoinText(refusalOf(held));
 }
 
 /** Which of `coins` are touched; a wallet that cannot tell signs nothing. */
@@ -247,7 +247,7 @@ export async function runAutonomousCat21Call(
           })
           .catch((error: unknown) => ({ error }));
   const [fingerprint] = expected.accountId.split(':');
-  const heldOutcomes = new Set<SpendOutcome>();
+  const heldOutcomes = new Set<HeldAs>();
   let takesFreedCoins = false;
   let leftOutFreedCoins = false;
 
@@ -325,9 +325,10 @@ export async function runAutonomousCat21Call(
     takesFreedCoins = true;
     result = await runDeclared(service, declared);
   }
-  if (result.ok || heldOutcomes.size === 0 || !isFundingRefused(result)) return result;
+  const worst = worstOf([...heldOutcomes]);
+  if (result.ok || worst === null || !isFundingRefused(result)) return result;
   // The coins that are left out are why none can pay.
-  const why = heldCoinText(heldOutcomes.has('sent') ? 'sent' : 'unclear');
+  const why = heldCoinText(worst);
   const detail = `${result.value.detail} (${why})`;
   return { ok: false, value: { ...result.value, detail } };
 }

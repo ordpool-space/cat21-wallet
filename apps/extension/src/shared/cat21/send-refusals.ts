@@ -2,6 +2,7 @@
 export type SendRefusal =
   | 'coin-already-spent'
   | 'coin-maybe-spent'
+  | 'coin-free-soon'
   | 'spent-coins-unreadable'
   | 'locked'
   | 'account-changed'
@@ -27,6 +28,8 @@ function textOf(reason: SendRefusal): string {
       return 'This coin is used by a transaction that is still waiting for a block, so nothing was sent. Try again once it is confirmed.';
     case 'coin-maybe-spent':
       return 'This coin may already be used by an earlier transaction, so nothing was sent. Try again in about 10 minutes.';
+    case 'coin-free-soon':
+      return 'This coin may already be used by an earlier transaction, so nothing was sent. Try again in about 2 minutes.';
     case 'spent-coins-unreadable':
       return 'The wallet could not check which coins are already spent, so nothing was sent.';
     case 'locked':

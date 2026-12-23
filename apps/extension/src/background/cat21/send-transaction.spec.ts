@@ -12,16 +12,21 @@ import { SendRefusedError } from '@shared/cat21/send-refusals';
 import { spendOf } from '@shared/cat21/spent-outpoints';
 
 import { createOneAtATime } from './one-at-a-time';
+import { type CoinQuestion, type CoinSpend, OUTSPEND_TIMEOUT_MS } from './outspend-read';
 import { MAX_TX_BYTES, SEND_TIMEOUT_MS, answerOf, createSendTransaction } from './send-transaction';
-import { createSpentCoins } from './spent-coins';
+import { RELEASE_MS, SECOND_LOOK_MS, createSpentCoins } from './spent-coins';
 
 const COIN = `${'11'.repeat(32)}:5`;
 
-/** A legacy transaction that spends `11...11`:5 and pays `sats` to an empty script. */
-function rawTxPaying(sats: number): string {
+/** A coin of somebody else, which no list of this wallet has. */
+const FOREIGN = `${'22'.repeat(32)}:5`;
+
+/** A legacy transaction that spends output 5 of each txid and pays `sats` to an empty script. */
+function rawTxPaying(sats: number, txids = ['11'.repeat(32)]): string {
   const value = new Uint8Array(8);
   new DataView(value.buffer).setUint32(0, sats, true);
-  return `0200000001${'11'.repeat(32)}0500000000ffffffff01${hex.encode(value)}00${'00'.repeat(4)}`;
+  const inputs = txids.map(txid => `${txid}0500000000ffffffff`).join('');
+  return `020000000${txids.length}${inputs}01${hex.encode(value)}00${'00'.repeat(4)}`;
 }
 const TX_A = rawTxPaying(1);
 const TX_B = rawTxPaying(2);
@@ -48,6 +53,9 @@ function order(rawTx: string, changes: Partial<SendOrder> = {}): SendOrder {
 function browserSession() {
   const items = new Map<string, unknown>();
   const storage = { isFull: false };
+  const readSpend = vi.fn((_network: NetworkIds, _question: CoinQuestion) =>
+    Promise.reject<CoinSpend>(new Error('the network is not asked here'))
+  );
   const condition = vi.fn((_order: SendOrder) => Promise.resolve());
   const post = vi.fn((_url: string, _rawTx: string, _signal: AbortSignal) =>
     Promise.resolve(new Response('ab'.repeat(32)))
@@ -65,7 +73,7 @@ function browserSession() {
       },
       inTurn: createOneAtATime(),
       now: () => Date.now(),
-      readSpend: () => Promise.reject(new Error('the network is not asked here')),
+      readSpend,
     });
     const send = createSendTransaction({
       coins,
@@ -79,7 +87,7 @@ function browserSession() {
     }
     return { send, heldNow };
   }
-  return { condition, items, post, startWorker, storage };
+  return { condition, items, post, readSpend, startWorker, storage };
 }
 
 function nodeSays(message: string): Response {
@@ -187,6 +195,57 @@ it('a transaction that replaces another on purpose takes over its coin', async (
   await expect(send(order(TX_A))).rejects.toMatchObject({ reason: 'coin-already-spent' });
 });
 
+describe('a coin of somebody else', () => {
+  it('is asked about like an own one, and free again once the network says so twice', async () => {
+    const { post, readSpend, startWorker } = browserSession();
+    const { send } = startWorker();
+    const first = rawTxPaying(1, ['11'.repeat(32), '22'.repeat(32)]);
+    const second = rawTxPaying(1, ['33'.repeat(32), '22'.repeat(32)]);
+    readSpend.mockResolvedValue('unspent');
+    post.mockResolvedValueOnce(new Response('oops', { status: 502 }));
+    await answerOf(send(order(first)));
+
+    await expect(send(order(second))).rejects.toMatchObject({ reason: 'coin-maybe-spent' });
+    expect(readSpend).not.toHaveBeenCalled();
+    vi.setSystemTime(Date.now() + RELEASE_MS);
+    await expect(send(order(second))).rejects.toMatchObject({ reason: 'coin-free-soon' });
+    vi.setSystemTime(Date.now() + SECOND_LOOK_MS);
+    expect(await send(order(second))).toBe(spendOf(second).txid);
+    const question = { outpoint: FOREIGN, spentBy: [spendOf(first).txid] };
+    expect(readSpend.mock.calls).toEqual([
+      ['mainnet', question],
+      ['mainnet', question],
+    ]);
+  });
+
+  it('stays out while the network gives no answer, however often it is asked', async () => {
+    const { post, readSpend, startWorker } = browserSession();
+    const { send } = startWorker();
+    post.mockResolvedValueOnce(new Response('oops', { status: 502 }));
+    await answerOf(send(order(rawTxPaying(1, ['22'.repeat(32)]))));
+    readSpend.mockRejectedValue(new Error('signal timed out'));
+    const other = order(rawTxPaying(2, ['22'.repeat(32)]));
+    for (const wait of [RELEASE_MS, SECOND_LOOK_MS]) {
+      vi.setSystemTime(Date.now() + wait);
+      await expect(send(other)).rejects.toMatchObject({ reason: 'coin-maybe-spent' });
+    }
+    expect(readSpend).toHaveBeenCalledTimes(2);
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('that the network knows as spent stays out', async () => {
+    const { post, readSpend, startWorker } = browserSession();
+    const { send } = startWorker();
+    post.mockResolvedValueOnce(new Response('oops', { status: 502 }));
+    await answerOf(send(order(rawTxPaying(1, ['22'.repeat(32)]))));
+    vi.setSystemTime(Date.now() + RELEASE_MS);
+    readSpend.mockResolvedValue('unconfirmed');
+    const other = order(rawTxPaying(2, ['22'.repeat(32)]));
+    await expect(send(other)).rejects.toMatchObject({ reason: 'coin-already-spent' });
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('the same transaction', () => {
   it('asked for twice at a time is sent once, and both hear what became of it', async () => {
     const { post, startWorker } = browserSession();
@@ -256,6 +315,15 @@ describe('what became of it', () => {
     expect(await heldNow()).toEqual({});
   });
 
+  it('another server says that it was busy: nobody can tell, and the coin stays out', async () => {
+    const { post, startWorker } = browserSession();
+    const { send, heldNow } = startWorker();
+    post.mockResolvedValueOnce(new Response('busy, retry shortly', { status: 503 }));
+    const sending = send(order(TX_A, { networkId: NetworkIds.testnet4 }));
+    expect(await answerOf(sending)).toMatchObject({ result: 'unknown' });
+    expect(await heldNow()).toEqual({ [COIN]: 'unclear' });
+  });
+
   it('another transaction spends the coin: the node turned it down, and the coin stays out', async () => {
     const { post, startWorker } = browserSession();
     const { send, heldNow } = startWorker();
@@ -266,10 +334,17 @@ describe('what became of it', () => {
 
   it.each([
     ['the server had a fault', () => Promise.resolve(new Response('oops', { status: 502 }))],
+    ['another text of a busy server', () => Promise.resolve(new Response('busy', { status: 503 }))],
+    ['it refuses us', () => Promise.resolve(new Response('forbidden', { status: 403 }))],
+    ['it is asked too often', () => Promise.resolve(new Response('slow down', { status: 429 }))],
     ['the server timed out', () => Promise.resolve(new Response('timeout', { status: 408 }))],
     [
       'the text of the refusal is unheard of',
       () => Promise.resolve(new Response('Interruption by external signal', { status: 400 })),
+    ],
+    [
+      'the refusal is one of the network, not of the node',
+      () => Promise.resolve(new Response('ETIMEDOUT', { status: 400 })),
     ],
     ['the connection broke', () => Promise.reject(new TypeError('Failed to fetch'))],
     [
@@ -291,7 +366,8 @@ describe('what became of it', () => {
 
   it('a server that never answers is given up before Chrome ends the worker', async () => {
     vi.useRealTimers();
-    expect(SEND_TIMEOUT_MS).toBeLessThan(30_000);
+    // Also with the look-up before it: Chrome's limit is 30 seconds.
+    expect(OUTSPEND_TIMEOUT_MS + SEND_TIMEOUT_MS).toBeLessThanOrEqual(25_000);
     const given = new AbortController();
     const timedOut = new Error('signal timed out');
     const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(given.signal);

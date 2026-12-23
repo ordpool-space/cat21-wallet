@@ -27,11 +27,13 @@
 import type { BroadcastOutcome } from '@shared/cat21/after-broadcast';
 import { type SpentCoinRefusal, UNCONFIRMED_ASK_MS } from '@shared/cat21/spent-coin-refusals';
 import {
+  type HeldAs,
   type SpendAttempt,
   type SpendOutcome,
   isFixedNetworkId,
   isOutpoint,
   isTxid,
+  worstOf,
 } from '@shared/cat21/spent-outpoints';
 import { logger } from '@shared/logger';
 
@@ -155,6 +157,12 @@ function outcomeOf(coin: SpentCoin): SpendOutcome | null {
   return coin.notes.some(({ outcome }) => outcome === 'sent') ? 'sent' : 'unclear';
 }
 
+/** How the coin is held; null when it is not. */
+function heldAs(coin: SpentCoin): HeldAs | null {
+  const outcome = outcomeOf(coin);
+  return outcome === 'unclear' && coin.answer?.spend === 'unspent' ? 'soon-free' : outcome;
+}
+
 function withNote(
   coins: SpentCoinMap,
   { id, txid, accountId, network, outpoints }: SpendAttempt,
@@ -199,8 +207,8 @@ interface HoldOptions {
 
 /** The coins of a list this wallet's transactions touched. */
 export interface TouchedCoins {
-  /** Not to be spent, each with what became of the transaction that holds it. */
-  held: ReadonlyMap<string, SpendOutcome>;
+  /** Not to be spent, and how each is held. */
+  held: ReadonlyMap<string, HeldAs>;
   /** Held once and free again: chosen after all others. */
   freed: ReadonlySet<string>;
 }
@@ -285,8 +293,8 @@ export function createSpentCoins({ area, inTurn, now, readSpend }: SpentCoinsDep
   return {
     /**
      * Notes the coins of a transaction before it is sent, in one step with the
-     * check that no other transaction holds one of them. Answers what became of
-     * that other one, or null once every note is stored; with an answer nothing
+     * check that no other transaction holds one of them. Answers how that other one
+     * holds it, or null once every note is stored; with an answer nothing
      * is noted. The same transaction may always be sent again. `isReplacement`
      * notes without the check, for a transaction that replaces another on
      * purpose. A note the storage does not take rejects: nothing may be sent.
@@ -298,15 +306,15 @@ export function createSpentCoins({ area, inTurn, now, readSpend }: SpentCoinsDep
     hold(
       attempt: SpendAttempt,
       { isReplacement = false, assertMayHold, alsoStore }: HoldOptions = {}
-    ): Promise<SpendOutcome | null> {
+    ): Promise<HeldAs | null> {
       return inTurn(async () => {
         const coins = await load();
         const taken = attempt.outpoints.flatMap(outpoint => {
           const coin = coins.get(outpoint);
           if (!coin || coin.notes.some(({ txid }) => txid === attempt.txid)) return [];
-          return outcomeOf(coin) ?? [];
+          return heldAs(coin) ?? [];
         });
-        if (!isReplacement && taken.length > 0) return taken.includes('sent') ? 'sent' : 'unclear';
+        if (!isReplacement && taken.length > 0) return worstOf(taken);
         await assertMayHold?.();
         withNote(coins, attempt, 'unclear', now());
         await write(coins, alsoStore);
@@ -348,13 +356,13 @@ export function createSpentCoins({ area, inTurn, now, readSpend }: SpentCoinsDep
         })
       );
       const left = await inTurn(load);
-      const held = new Map<string, SpendOutcome>();
+      const held = new Map<string, HeldAs>();
       const freed = new Set<string>();
       for (const outpoint of outpoints) {
         const coin = left.get(outpoint);
         if (!coin) continue;
-        const outcome = outcomeOf(coin);
-        if (outcome) held.set(outpoint, outcome);
+        const how = heldAs(coin);
+        if (how) held.set(outpoint, how);
         else freed.add(outpoint);
       }
       return { held, freed };

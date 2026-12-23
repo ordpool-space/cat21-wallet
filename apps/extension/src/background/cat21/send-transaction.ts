@@ -1,10 +1,11 @@
 /**
  * The one function of the service worker that sends a bitcoin transaction; the
- * agent's actions go through it. In order: the transaction is read, everything in
+ * agent's actions go through it. In order: the transaction is read, the network is asked about
+ * those of its coins that were noted long enough ago, everything in
  * `conditions` is asked and its coins are checked and noted, in one step under one
  * lock (`SpentCoins.hold`), and only then it is sent, once, to the server the
  * wallet itself knows under the order's network id. Nothing is noted or sent
- * when any of that fails.
+ * when any of that fails. Between the note and the request no server is asked.
  *
  * The request runs outside the lock of the notes, so one that hangs holds up no
  * other. The notes from before it stay when this service worker ends meanwhile.
@@ -16,17 +17,17 @@ import {
   BroadcastNotSentError,
   BroadcastOutcomeUnknownError,
   broadcastVia,
-  describeTxFailure,
 } from 'ordpool-sdk/core';
 
-import type { NetworkConfiguration } from '@leather.io/models';
+import { BITCOIN_API_BASE_URL_MAINNET, type NetworkConfiguration } from '@leather.io/models';
 
-import { outcomeOfFailure } from '@shared/cat21/after-broadcast';
+import { isTurnedDown, outcomeOfFailure } from '@shared/cat21/after-broadcast';
 import type { SendAnswer, SendOrder } from '@shared/cat21/send-order';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
+import { refusalOf } from '@shared/cat21/spent-coin-refusals';
 import {
+  type HeldAs,
   type SpendAttempt,
-  type SpendOutcome,
   type TransactionSpend,
   fixedNetworkIdOf,
   spendOf,
@@ -38,9 +39,10 @@ import type { createSpentCoins } from './spent-coins';
  * How long the server may take. Chrome ends a service worker whose fetch waits
  * longer than 30 seconds for its answer
  * (developer.chrome.com/docs/extensions/develop/concepts/service-workers/lifecycle);
- * ending it here first keeps the outcome "unknown" a told one.
+ * ending it here first keeps the outcome "unknown" a told one. Together with the
+ * look-up of noted coins before it (`OUTSPEND_TIMEOUT_MS`) it is 25 seconds at most.
  */
-export const SEND_TIMEOUT_MS = 25_000;
+export const SEND_TIMEOUT_MS = 20_000;
 
 /**
  * The most bytes a transaction has that nodes relay: `MAX_STANDARD_TX_WEIGHT`,
@@ -49,7 +51,7 @@ export const SEND_TIMEOUT_MS = 25_000;
 export const MAX_TX_BYTES = 400_000;
 
 interface SendDeps {
-  coins: Pick<ReturnType<typeof createSpentCoins>, 'hold' | 'settle'>;
+  coins: Pick<ReturnType<typeof createSpentCoins>, 'hold' | 'settle' | 'touchedAmong'>;
   /** The network configuration the wallet has stored under this id; undefined for none. */
   networkOf(networkId: string): Promise<NetworkConfiguration | undefined>;
   /**
@@ -90,23 +92,23 @@ function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/** Whether the server's error says that it did not take the transaction. */
-function isTurnedDown(message: string): boolean {
-  if (!/^broadcast HTTP 4\d\d: /u.test(message) || message.startsWith('broadcast HTTP 408: ')) {
-    return false;
-  }
-  // The text of a 400 nobody knows may be a fault between the server and its node.
-  return (
-    !message.startsWith('broadcast HTTP 400: ') || describeTxFailure(message).code !== 'unknown'
-  );
+/** Whether it is the server of this wallet, whose busy answer comes before it passes anything on. */
+function isOwnServer(bitcoinUrl: string): boolean {
+  return bitcoinUrl === BITCOIN_API_BASE_URL_MAINNET;
+}
+
+/** A busy answer of any other server promises nothing. */
+function withoutPromise(err: unknown): unknown {
+  return err instanceof BroadcastNotSentError
+    ? new BroadcastOutcomeUnknownError('broadcast HTTP 503: busy', { cause: err })
+    : err;
 }
 
 /** An error of the request as its callers tell them apart: any that leaves it open says so. */
 function toldAs(err: unknown): unknown {
   if (err instanceof BroadcastNotSentError || err instanceof BroadcastOutcomeUnknownError)
     return err;
-  const message = messageOf(err);
-  return isTurnedDown(message) ? err : new BroadcastOutcomeUnknownError(message, { cause: err });
+  return isTurnedDown(err) ? err : new BroadcastOutcomeUnknownError(messageOf(err), { cause: err });
 }
 
 export function createSendTransaction({ coins, networkOf, conditions, post }: SendDeps) {
@@ -117,8 +119,12 @@ export function createSendTransaction({ coins, networkOf, conditions, post }: Se
     order: SendOrder,
     { assertMaySend, alsoStore }: SendStep
   ): Promise<void> {
-    let taken: SpendOutcome | null;
+    let taken: HeldAs | null;
     try {
+      // Only the network frees a coin, and it is asked here about every one, also about
+      // those of somebody else, which no list of this wallet's own coins has. Without an
+      // answer the coin stays held.
+      await coins.touchedAmong(attempt.outpoints);
       taken = await coins.hold(attempt, {
         isReplacement: order.isReplacement,
         alsoStore,
@@ -132,7 +138,7 @@ export function createSendTransaction({ coins, networkOf, conditions, post }: Se
       throw new SendRefusedError('spent-coins-unreadable', { cause });
     }
     if (taken) {
-      throw new SendRefusedError(taken === 'sent' ? 'coin-already-spent' : 'coin-maybe-spent');
+      throw new SendRefusedError(refusalOf(taken));
     }
   }
 
@@ -154,7 +160,8 @@ export function createSendTransaction({ coins, networkOf, conditions, post }: Se
     try {
       const signal = AbortSignal.timeout(SEND_TIMEOUT_MS);
       await broadcastVia(raw => post(bitcoinUrl, raw, signal))(rawTx);
-    } catch (err) {
+    } catch (failure) {
+      const err = isOwnServer(bitcoinUrl) ? failure : withoutPromise(failure);
       const outcome = outcomeOfFailure(err);
       await coins.settle(attempt, outcome, { isReplacement });
       // The node has this very transaction already.
