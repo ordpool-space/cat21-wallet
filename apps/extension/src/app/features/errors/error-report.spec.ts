@@ -14,9 +14,9 @@ const frames = [
   `    at ${bundleUrl}index.js:9:10`,
 ];
 const shownFrames = [
-  '    at readCoins (index.js:120:15)',
-  '    at async Object.queryFn (149.9e089e0f.chunk.js:7:3)',
-  '    at new Signer (242.js:1:2)',
+  '    at index.js:120:15',
+  '    at 149.9e089e0f.chunk.js:7:3',
+  '    at 242.js:1:2',
   '    at index.js:9:10',
 ];
 
@@ -68,6 +68,12 @@ describe('the report of an error', () => {
     expect(report(error)).toBe(['Error', ...head].join('\n'));
   });
 
+  it('reads no frame when the message as it is now is only the start of a line', () => {
+    const error = errorWith('Failed for legal winner');
+    error.message = 'Failed';
+    expect(report(error)).toBe(['Error', ...head].join('\n'));
+  });
+
   it('takes the name from the known ones only', () => {
     for (const name of [phrase, address, 'legal', `TypeError ${phrase}`, 'TypeError\nlegal']) {
       const error = errorWith('It broke');
@@ -87,7 +93,6 @@ describe('the report of an error', () => {
 
   it.each([
     ['words', '    at legal winner thank year'],
-    ['words before a place', `    at legal winner (${bundleUrl}index.js:1:1)`],
     ['words after a place', `    at a (${bundleUrl}index.js:1:1) legal`],
     ['another script', '    at a (https://site.example/index.js:1:1)'],
     [
@@ -97,17 +102,22 @@ describe('the report of an error', () => {
     ['a file that is not a script of the build', `    at a (${bundleUrl}legal.js:1:1)`],
     ['a query after the file', `    at a (${bundleUrl}index.js?legal:1:1)`],
     ['no column', `    at a (${bundleUrl}index.js:1)`],
-    ['a function named like an address', `    at Object.${address} (${bundleUrl}index.js:1:1)`],
     ['native code', '    at Array.map (<anonymous>)'],
     ['no indent', `at a (${bundleUrl}index.js:1:1)`],
   ])('drops a line with %s', (_, line) => {
     expect(report(errorWith('It broke', [line]))).toBe(['Error', ...head].join('\n'));
   });
 
-  it('keeps a long name of our own and leaves out what it is called as', () => {
-    const line = `    at Object.useCat21MintConfirmationState [as legal] (${bundleUrl}index.js:1:1)`;
-    expect(report(errorWith('It broke', [line])).split('\n')[3]).toBe(
-      '    at Object.useCat21MintConfirmationState (index.js:1:1)'
+  it.each([
+    `Object.${address}`,
+    'Object.site.example',
+    'Object.legal [as winner]',
+    'legal winner thank year',
+    'Object.a (b) c',
+  ])('leaves out the name of a function: %s', name => {
+    const line = `    at ${name} (${bundleUrl}index.js:1:1)`;
+    expect(report(errorWith('It broke', [line]))).toBe(
+      ['Error', ...head, '    at index.js:1:1'].join('\n')
     );
   });
 

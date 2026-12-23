@@ -54,34 +54,18 @@ function readBrowser(userAgent: string) {
 /** The scripts of the build, as webpack names them. */
 const scriptPattern =
   '(?:index|background|content-script|inpage|decryption-worker|browser-polyfill|\\d{1,5}|\\d{1,5}\\.[0-9a-f]{8}\\.chunk)\\.js';
-const functionPattern = '(?:async |new )?[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*';
-const framePattern = new RegExp(
-  `^ {4}at (?:(${functionPattern})(?: \\[as [\\w$]+\\])? \\((.+)\\)|(.+))$`,
-  'u'
-);
 const placePattern = new RegExp(`^${scriptPattern}:\\d{1,7}:\\d{1,7}$`, 'u');
 
 /**
- * A function can take its name from data, an object's key for one. A long name
- * with a digit reads like an address or a hash.
+ * The place a frame names, without the function: a function can take its name
+ * from data, an object's key for one.
  */
-function readsLikeData(functionName: string) {
-  return functionName
-    .replace(/cat21/giu, '')
-    .split('.')
-    .some(part => part.length > 24 && /\d/u.test(part));
-}
-
 function readFrame(line: string, bundleUrl: string) {
-  const match = framePattern.exec(line);
-  const url = match?.[2] ?? match?.[3];
+  const [, named, unnamed] = /^ {4}at (?:.* \((.+)\)|(\S+))$/u.exec(line) ?? [];
+  const url = named ?? unnamed;
   if (!url?.startsWith(bundleUrl)) return [];
   const place = url.slice(bundleUrl.length);
-  if (!placePattern.test(place)) return [];
-  const functionName = match?.[1];
-  if (functionName === undefined) return [`    at ${place}`];
-  if (readsLikeData(functionName)) return [];
-  return [`    at ${functionName} (${place})`];
+  return placePattern.test(place) ? [`    at ${place}`] : [];
 }
 
 /**
