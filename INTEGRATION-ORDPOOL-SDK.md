@@ -129,7 +129,8 @@ pages, so a dapp written for Leather works unchanged:
   (`apps/extension/src/app/pages/rpc-get-addresses/use-get-addresses.ts`).
   An account without a bitcoin address (a Ledger wallet with Stacks keys only)
   cannot be connected: the answer is error `-32000`, "This account has no
-  bitcoin address.", never an empty list.
+  bitcoin address.", never an empty list. Closing the window by
+  itself answers `4001`, "User rejected request".
 
 ### Deliberate deviation from Leather: `signPsbt` and `sendTransfer` check the network
 
