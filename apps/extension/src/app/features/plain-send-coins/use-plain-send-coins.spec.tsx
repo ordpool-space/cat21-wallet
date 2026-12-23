@@ -274,18 +274,19 @@ describe('usePlainSendCoins', () => {
     await waitFor(() => expect(result.current.keptOut.unknown).toHaveLength(2));
     const { unknown } = result.current.keptOut;
 
-    // While the scan runs again the coin stays named with its reason, not "checking".
+    // While the scan runs again the coin stays named with its reason; no button is on.
     flakyAnswer = Promise.withResolvers<UtxoClassification>();
     unnamedAnswer = cleanScan;
     mocks.readCoins.mockClear();
     act(() => void result.current.readAgain());
-    await waitFor(() => expect(result.current.isRetrying).toBe(true));
-    expect(result.current.status).toBe('ready');
+    await waitFor(() => expect(result.current.isReadAgain).toBe(true));
+    expect(result.current.status).toBe('checking');
     expect(result.current.keptOut.unknown).toContainEqual(unknown[0]);
 
     act(() => flakyAnswer.resolve(cleanScan));
     await waitFor(() => expect(result.current.spendable).toEqual([clean, flaky, unnamed]));
     expect(mocks.readCoins).toHaveBeenCalledTimes(1);
+    expect(result.current).toMatchObject({ status: 'ready', isReadAgain: false });
     expect([clean, flaky, unnamed].map(scansOf)).toEqual([1, 2, 2]);
   });
 });

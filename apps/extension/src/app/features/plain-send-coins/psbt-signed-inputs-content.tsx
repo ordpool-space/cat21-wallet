@@ -74,6 +74,8 @@ interface PsbtSignedInputsContentProps {
   inputs: SignedInput[];
   /** What the network says about the coins of the request. */
   coins: CoinsOnNetwork;
+  /** Runs the scan a press on Retry asks for: the dialog's ticks end with it. */
+  onRetry(scanAgain: () => void): void;
 }
 
 /** Every input the dialog names, each with its outpoint when the PSBT names one. */
@@ -144,7 +146,7 @@ export function useNamedContents(inputs: SignedInput[], coins: CoinsOnNetwork): 
  * network does not have it says so. The content of a coin refuses no request:
  * Confirm waits until it was looked up, and then the person decides.
  */
-export function PsbtSignedInputsContent({ inputs, coins }: PsbtSignedInputsContentProps) {
+export function PsbtSignedInputsContent({ inputs, coins, onRetry }: PsbtSignedInputsContentProps) {
   const signed = signedOutpoints(inputs);
   const contents = useContentsOfCoins(outpointsToScan(signed), coins);
   const named = signed.map(({ key, outpoint }) => ({
@@ -174,8 +176,9 @@ export function PsbtSignedInputsContent({ inputs, coins }: PsbtSignedInputsConte
             content={content}
             linkFor={linkFor}
             // Nothing is looked up for a coin the network does not have.
-            onRetry={coins.coinOf(label)?.state === 'found' ? contents.retryScans : null}
-            isRetrying={contents.isRetrying}
+            onRetry={
+              coins.coinOf(label)?.state === 'found' ? () => onRetry(contents.retryScans) : null
+            }
           />
           {label ? <CoinOnNetworkLine outpoint={label} coins={coins} /> : null}
         </Flex>
@@ -214,15 +217,13 @@ function CoinOnNetworkLine({ outpoint, coins }: CoinOnNetworkLineProps) {
 
 interface RetryButtonProps {
   onRetry(): void;
-  isRetrying: boolean;
 }
 
-function RetryButton({ onRetry, isRetrying }: RetryButtonProps) {
+function RetryButton({ onRetry }: RetryButtonProps) {
   return (
     <styled.button
       type="button"
       onClick={onRetry}
-      aria-busy={isRetrying}
       textStyle="label.02"
       textDecoration="underline"
       cursor="pointer"
@@ -240,10 +241,9 @@ interface SignedInputLineProps {
   content: SignedInputContent;
   linkFor: ReturnType<typeof useCoinLinkFor>;
   onRetry: (() => void) | null;
-  isRetrying: boolean;
 }
 
-function SignedInputLine({ content, linkFor, onRetry, isRetrying }: SignedInputLineProps) {
+function SignedInputLine({ content, linkFor, onRetry }: SignedInputLineProps) {
   if (content.state === 'assets') {
     // A partial scan: the SDK's box words for a coin whose contents could not
     // be checked, its heading over what it did find (`fundingNoticeView`).
@@ -282,7 +282,7 @@ function SignedInputLine({ content, linkFor, onRetry, isRetrying }: SignedInputL
         >
           {plainSendCopy.contentUnknown}
         </styled.span>
-        {onRetry ? <RetryButton onRetry={onRetry} isRetrying={isRetrying} /> : null}
+        {onRetry ? <RetryButton onRetry={onRetry} /> : null}
       </Flex>
     );
   }

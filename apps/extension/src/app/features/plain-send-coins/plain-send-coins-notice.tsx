@@ -166,7 +166,7 @@ export function PlainSendCoinsNotice({ coins }: PlainSendCoinsNoticeProps) {
           <styled.button
             type="button"
             onClick={() => coins.retryScans()}
-            aria-busy={coins.isRetrying}
+            aria-busy={coins.isReadAgain}
             textStyle="label.02"
             textDecoration="underline"
             cursor="pointer"

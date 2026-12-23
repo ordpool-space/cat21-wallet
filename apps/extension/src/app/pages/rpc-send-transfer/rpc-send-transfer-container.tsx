@@ -95,7 +95,9 @@ export function RpcSendTransferContainer() {
   const openQuotes = hasOpened ? lastQuotes : quotes;
   // HACK -- Cat21: the request opens by itself once the coins cover it.
   const fallsShort = openQuotes != null && !coversEveryOption(openQuotes);
-  useReadAgainWhileHeld(fallsShort && sendCoins.status === 'ready', sendCoins.readAgain);
+  // The repeat runs while the window says so; its own scans do not change what it says.
+  const isShortfall = fallsShort && (sendCoins.status === 'ready' || sendCoins.isReadAgain);
+  useReadAgainWhileHeld(isShortfall, sendCoins.readAgain);
 
   /* HACK -- Cat21: a site's send request is shown only against a known
      balance and coin set, which set the send limit and the coins it pays
@@ -116,7 +118,7 @@ export function RpcSendTransferContainer() {
   /* HACK -- Cat21: the request waits while the coins are checked, and says the
      coins fall short, naming the coins it keeps out, when the spendable ones do
      not cover it. */
-  if (sendCoins.status !== 'ready')
+  if (sendCoins.status !== 'ready' && !isShortfall)
     return (
       <WaitingRequest>
         <PlainSendHeld coins={sendCoins} hold={{ kind: 'coins' }} onReject={closeWindow} />

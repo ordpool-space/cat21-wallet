@@ -1302,6 +1302,28 @@ describe('Confirm of a request that leaves something open', () => {
     expect(signatures(await signedPsbt())).toEqual([1]);
   });
 
+  it('waits for every check of a coin again, and is free after one that says nothing new', async () => {
+    openWindow({ isInView: false });
+    mocks.scan.mockRejectedValue(new Error('ord answered HTTP 503'));
+    serveCoins([paymentInput]);
+    openTyped({ inputs: [paymentInput], outputs: [back, away] });
+    await waitFor(() => expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([toScroll]));
+    act(scrollToEnd);
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    for (const _ of ['first', 'second']) {
+      const scan = Promise.withResolvers<UtxoClassification>();
+      mocks.scan.mockReturnValue(scan.promise);
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      await waitFor(() =>
+        expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([checkingCoins])
+      );
+      expect(confirmButton()).toHaveProperty('disabled', true);
+      scan.reject(new Error('ord answered HTTP 503'));
+      await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+      expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([]);
+    }
+  });
+
   it('stays free when a folded part is opened after the end was seen', async () => {
     serveCoins([paymentInput]);
     openTyped({ inputs: [paymentInput], outputs: [back, away] });
@@ -1766,6 +1788,22 @@ describe('an asset on a coin whose signature leaves its way open', () => {
     await waitFor(() => expect(box().checked).toBe(false));
     expect(textOf(SendCryptoAssetSelectors.PsbtCanChange)[0]).toContain(`I give away ${name}`);
     expect(confirmButton()).toHaveProperty('disabled', true);
+  });
+
+  it('needs a new tick after its content was checked again, also when nothing new came', async () => {
+    mocks.scan.mockRejectedValue(new Error('ord answered HTTP 503'));
+    serveCoins([inscribed]);
+    openTyped({ inputs: [inscribed], outputs: [price] });
+    await scanned();
+    fireEvent.click(box());
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(mocks.scan).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([toTick]));
+    expect(box().checked).toBe(false);
+    expect(confirmButton()).toHaveProperty('disabled', true);
+    fireEvent.click(box());
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
   });
 
   it('needs none where every signature fixes the way of its coin', async () => {
