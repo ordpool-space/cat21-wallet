@@ -7,6 +7,7 @@ import {
 } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
+import { errorBesideNotice, refusalCode } from './cat21-error-copy';
 import {
   type FundingCandidate,
   type FundingCosts,
@@ -21,9 +22,9 @@ import {
   fundingPickerRuneNames,
   fundingPreviewCoin,
   isApproveBlocked,
-  noticeBesideError,
   truncateMiddle,
   txidOfInscriptionId,
+  waitsForFunds,
   walletCoinLink,
 } from './cat21-funding-notice.model';
 
@@ -353,7 +354,10 @@ describe('describeFundingNotice', () => {
       costs: NO_COSTS,
     });
     expect(model.kind).toBe('insufficient');
-    if (model.kind === 'insufficient') expect(model.reason).toMatch(/Add funds/u);
+    if (model.kind === 'insufficient')
+      expect(model.reason).toBe(
+        'Not enough spendable Bitcoin to cover this action’s postage and network fee. Add funds to the payment address. This window finds them by itself, so you can leave it open.'
+      );
     expect(isApproveBlocked(model)).toBe(true);
   });
 
@@ -991,7 +995,7 @@ describe('walletCoinLink', () => {
   });
 });
 
-describe('noticeBesideError', () => {
+describe('errorBesideNotice', () => {
   const insufficient = describeFundingNotice({
     status: 'insufficient',
     assets: null,
@@ -1002,17 +1006,73 @@ describe('noticeBesideError', () => {
   });
   const assets = describeFundingNotice(assetNotice({ inscriptionIds: [INSCRIPTION_ID] }));
 
-  it('shows every notice while no click has failed', () => {
-    expect(noticeBesideError(insufficient, false)).toBe(insufficient);
-    expect(noticeBesideError(assets, false)).toBe(assets);
+  const fundsMissing = {
+    message: 'Add funds to your wallet, then try again.',
+    code: refusalCode({
+      reason: 'intent-invariant-violated',
+      detail: 'funding-pick-failed: Insufficient funds for mint at the current fee rate',
+    }),
+  };
+  const overLimit = {
+    message: 'over the limit',
+    code: refusalCode({
+      reason: 'policy-denied',
+      detail: 'spend-above-daily-cap: 900 + 546 > 1000',
+    }),
+  };
+  const notSent = {
+    message: 'not sent',
+    code: refusalCode({ reason: 'broadcast-failed', detail: 'insufficient fee' }),
+  };
+
+  it('shows nothing while no click has failed', () => {
+    expect(errorBesideNotice(null, null, insufficient, null)).toBeNull();
+    expect(errorBesideNotice(null, null, assets, null)).toBeNull();
   });
 
-  it('drops the "can\'t fund" notice beside a click\'s error', () => {
+  it('drops the error that says funds are missing beside the "can\'t fund" notice', () => {
     expect(insufficient.kind).toBe('insufficient');
-    expect(noticeBesideError(insufficient, true)).toEqual({ kind: 'none' });
+    expect(
+      errorBesideNotice(fundsMissing.message, fundsMissing.code, insufficient, null)
+    ).toBeNull();
   });
 
-  it('keeps every notice that says why Approve is held, or what a click spends', () => {
+  it('drops the error for the limit the box names, whatever the amounts in it', () => {
+    const boxLimit = refusalCode({
+      reason: 'policy-denied',
+      detail: 'spend-above-daily-cap: 0 + 1200 > 1000',
+    });
+    expect(errorBesideNotice(overLimit.message, overLimit.code, insufficient, boxLimit)).toBeNull();
+    expect(errorBesideNotice(overLimit.message, overLimit.code, insufficient, null)).toBe(
+      overLimit.message
+    );
+    const otherLimit = refusalCode({
+      reason: 'policy-denied',
+      detail: 'spend-above-action-cap: 1200 > 1000',
+    });
+    expect(errorBesideNotice(overLimit.message, overLimit.code, insufficient, otherLimit)).toBe(
+      overLimit.message
+    );
+  });
+
+  it('keeps an error that says something else beside the "can\'t fund" notice', () => {
+    expect(errorBesideNotice(notSent.message, notSent.code, insufficient, null)).toBe(
+      notSent.message
+    );
+    const blockedPick = {
+      message: 'carries assets',
+      code: refusalCode({
+        reason: 'intent-invariant-violated',
+        detail: 'funding-pick-failed: Select a funding UTXO',
+        funding: { cause: 'named-assets' },
+      }),
+    };
+    expect(errorBesideNotice(blockedPick.message, blockedPick.code, insufficient, null)).toBe(
+      blockedPick.message
+    );
+  });
+
+  it('keeps every error beside a notice that says something else', () => {
     const unavailable = describeFundingNotice({ status: 'error' });
     const checking = describeFundingNotice({ status: 'loading' });
     const blocked = describeFundingNotice({
@@ -1030,8 +1090,31 @@ describe('noticeBesideError', () => {
       'assets',
     ]);
     for (const model of [unavailable, checking, blocked, assets]) {
-      expect(noticeBesideError(model, true)).toBe(model);
+      expect(errorBesideNotice(fundsMissing.message, fundsMissing.code, model, null)).toBe(
+        fundsMissing.message
+      );
     }
+  });
+});
+
+describe('waitsForFunds', () => {
+  const missing = { kind: 'insufficient', reason: 'no funds' } as const;
+  const checking = { kind: 'checking' } as const;
+  const failed = { kind: 'unavailable', reason: 'failed' } as const;
+
+  it('waits from the first notice that nothing pays until coins are found', () => {
+    expect(waitsForFunds(false, missing)).toBe(true);
+    expect(waitsForFunds(true, missing)).toBe(true);
+    expect(waitsForFunds(true, checking)).toBe(true);
+    expect(waitsForFunds(true, failed)).toBe(true);
+    expect(waitsForFunds(true, { kind: 'none' })).toBe(false);
+    expect(waitsForFunds(true, { kind: 'pick-required' })).toBe(false);
+  });
+
+  it('does not wait where funds were never missing', () => {
+    expect(waitsForFunds(false, checking)).toBe(false);
+    expect(waitsForFunds(false, failed)).toBe(false);
+    expect(waitsForFunds(false, { kind: 'none' })).toBe(false);
   });
 });
 

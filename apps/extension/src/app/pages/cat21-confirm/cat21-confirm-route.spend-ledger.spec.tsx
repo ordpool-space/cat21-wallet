@@ -2,7 +2,8 @@
 import { MemoryRouter, Route, Routes } from 'react-router';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { ordOutputFetch } from '@tests/unit/ord-output-fetch';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
@@ -53,6 +54,10 @@ interface RouteMocks {
   request: { mode: 'autonomous' | 'manual'; transport: 'mcp-nmh' | 'popup' };
   /** The page's fresh read of the coin set; the funding gate holds until it settles. */
   fundingRead(): Promise<void>;
+  /** The account's coins, read at every render and by every fresh read. */
+  coins: { txid: string; vout: number; value: number; address: string }[];
+  /** The fresh read of the coins a click makes. */
+  clickRead(): Promise<void>;
 }
 
 const mocks = vi.hoisted(
@@ -64,6 +69,8 @@ const mocks = vi.hoisted(
     policy: {},
     request: { mode: 'autonomous', transport: 'mcp-nmh' },
     fundingRead: () => Promise.resolve(),
+    coins: [],
+    clickRead: () => Promise.resolve(),
   })
 );
 
@@ -103,10 +110,12 @@ vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
   useCurrentNativeSegwitUtxos: () => ({
     isLoading: false,
     isError: false,
-    utxos: { available: [], protected: [], outbound: [], inbound: [], dust: [] },
+    utxos: { available: mocks.coins, protected: [], outbound: [], inbound: [], dust: [] },
     refetchUtxos: () => mocks.fundingRead(),
-    readFreshUtxos: () =>
-      Promise.resolve({ available: [], protected: [], outbound: [], inbound: [], dust: [] }),
+    readFreshUtxos: async () => {
+      await mocks.clickRead();
+      return { available: mocks.coins, protected: [], outbound: [], inbound: [], dust: [] };
+    },
   }),
 }));
 vi.mock('@app/common/cat21-orderbook/use-cat21-session-signer', () => ({
@@ -135,6 +144,8 @@ beforeEach(() => {
   mocks.connects = 0;
   mocks.request = { mode: 'autonomous', transport: 'mcp-nmh' };
   mocks.fundingRead = () => Promise.resolve();
+  mocks.coins = [];
+  mocks.clickRead = () => Promise.resolve();
   mocks.sign.mockReset();
   mocks.sendMessage.mockClear();
   vi.stubGlobal('chrome', {
@@ -402,6 +413,37 @@ describe('a manual mint in a wallet without the funds', () => {
   const NO_FUNDS = 'cat21-funding-notice-insufficient';
   const LIMIT = 'cat21-funding-notice-limit';
 
+  const COIN = { txid: 'aa'.repeat(32), vout: 0, value: 100_000, address: PAYMENT };
+  const SIMULATED = { timeout: 4_000 };
+
+  beforeEach(() => {
+    const output = { indexed: true, sat_ranges: ranges(COIN.value), address: PAYMENT };
+    vi.stubGlobal(
+      'fetch',
+      ordOutputFetch({
+        [`${COIN.txid}:${COIN.vout}`]: {
+          ord: { ...output, inscriptions: [], runes: {} },
+          cat21Ord: { ...output, cats: [], runes: null },
+        },
+      })
+    );
+  });
+
+  /** Common sats, inside one block's subsidy. */
+  function ranges(value: number): [number, number][] {
+    return [[1953000000001000, 1953000000001000 + value]];
+  }
+
+  function error() {
+    return screen.queryByTestId('cat21-confirmation-error');
+  }
+
+  /** The account's coins change, and the wallet reads them again. */
+  async function setCoins(client: QueryClient, coins: RouteMocks['coins']) {
+    mocks.coins = coins;
+    await act(() => client.invalidateQueries({ queryKey: ['cat21-funding-preview'] }));
+  }
+
   function approve() {
     return screen.getByTestId('cat21-confirmation-approve');
   }
@@ -431,4 +473,67 @@ describe('a manual mint in a wallet without the funds', () => {
     expect(screen.getByTestId(LIMIT).textContent).toContain('per-action spending limit');
     expect(mocks.sign).not.toHaveBeenCalled();
   });
+
+  /** A click fails, then the coins go, so the box stands beside that click's refusal. */
+  async function refuseThenLoseFunds(
+    refusal: RegExp,
+    clickRead: RouteMocks['clickRead'] = () => Promise.resolve()
+  ) {
+    mocks.request = { mode: 'manual', transport: 'popup' };
+    mocks.coins = [COIN];
+    const client = renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SIMULATED);
+    mocks.clickRead = clickRead;
+    fireEvent.click(approve());
+    await waitFor(() => expect(error()?.textContent).toMatch(refusal), SIMULATED);
+    mocks.clickRead = () => Promise.resolve();
+    await setCoins(client, []);
+    await screen.findByTestId(NO_FUNDS, undefined, SIMULATED);
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    return client;
+  }
+
+  it('keeps the box beside an error that says something else, and both go once funds are there', async () => {
+    policy();
+    const client = await refuseThenLoseFunds(/could not be read/u, () =>
+      Promise.reject(new Error('funding-read-failed'))
+    );
+    expect(error()?.textContent).toMatch(/could not be read/u);
+
+    await setCoins(client, [COIN]);
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SIMULATED);
+    expect(screen.queryByTestId(NO_FUNDS)).toBeNull();
+    expect(error()).toBeNull();
+  }, 20_000);
+
+  it('drops the error for the limit the box names, and a click is open again once funds are there', async () => {
+    policy({ maxSpendPerActionSats: 200 });
+    const client = await refuseThenLoseFunds(/per-action spending limit/u);
+    expect(screen.getByTestId(LIMIT).textContent).toContain('per-action spending limit');
+    expect(error()).toBeNull();
+
+    await setCoins(client, [COIN]);
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SIMULATED);
+    fireEvent.click(approve());
+    await waitFor(() => expect(error()?.textContent).toMatch(/per-action/u), SIMULATED);
+    expect(mocks.sign).not.toHaveBeenCalled();
+  }, 20_000);
+
+  it('drops the error of a click that found no funds', async () => {
+    policy();
+    mocks.request = { mode: 'manual', transport: 'popup' };
+    mocks.coins = [COIN];
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SIMULATED);
+    mocks.coins = [];
+    fireEvent.click(approve());
+    await screen.findByTestId(NO_FUNDS, undefined, SIMULATED);
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(true));
+    expect(error()).toBeNull();
+    expect(mocks.sign).not.toHaveBeenCalled();
+  }, 20_000);
 });

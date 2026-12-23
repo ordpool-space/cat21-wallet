@@ -7,7 +7,7 @@ import {
   describeTxFailure,
 } from 'ordpool-sdk/core';
 
-import { truncateMiddle } from './cat21-funding-notice.model';
+import { type FundingNoticeModel, truncateMiddle } from './cat21-funding-notice.model';
 
 /** One sentence per SDK funding-block cause. None is a lack of funds. */
 const FUNDING_BLOCK_COPY: Record<ExpertRequiredCause, string> = {
@@ -276,7 +276,7 @@ export function humanizeCat21Error(
  * `policy-denied`; the operation gate's allowed actions). HARD RULE #12 binds
  * both modes with no override, so the same click cannot succeed; the person
  * changes the limit and starts again. A different funding coin can change the
- * fee and so the spend, which is why picking one releases the hold.
+ * fee and so the spend, which is why picking one, or new funds, release the hold.
  */
 export function refusalHoldsApprove(reason: string, detail: string | undefined): boolean {
   return reason === 'policy-denied' || (detail ?? '').includes('operation-kind-not-allowed');
@@ -340,4 +340,43 @@ export function clickRefusalView(denial: {
     error: humanizeCat21Error(denial.reason, denial.detail, denial.funding?.cause),
     consentRefusal: null,
   };
+}
+
+/**
+ * The code of a refusal: its reason, the code its detail starts with
+ * (`spend-above-daily-cap: 900 + 546 > 1000`) and the cause of a funding block.
+ */
+export function refusalCode(denial: {
+  reason: string;
+  detail?: string;
+  funding?: { cause?: ExpertRequiredCause };
+}): string {
+  const detailCode = /^[a-z0-9-]+(?=:|$)/u.exec(denial.detail ?? '')?.[0];
+  return [denial.reason, detailCode, denial.funding?.cause].filter(Boolean).join(' ');
+}
+
+/** The code of an action no coin pays for: a refused pick without a coin to decide about. */
+const fundsMissingCode = refusalCode({
+  reason: 'intent-invariant-violated',
+  detail: 'funding-pick-failed',
+});
+
+/**
+ * The error of a click to show beside the notice, so the dialog says one thing
+ * once (FAMILY_UX "a screen stays calm"). The notice always stays: it says why
+ * Approve is held, or what a click spends. While nothing pays for the action
+ * its box says that funds are missing and which limit refuses the action, so an
+ * error for one of the two is dropped, told by its code (`refusalCode`). Every
+ * other error stays beside it.
+ */
+export function errorBesideNotice(
+  error: string | null,
+  /** What the error is about (`refusalCode`). */
+  errorCode: string | null,
+  model: FundingNoticeModel,
+  /** The code of the limit the box names, or null without one. */
+  limitCode: string | null
+): string | null {
+  const boxSaysIt = errorCode === fundsMissingCode || errorCode === limitCode;
+  return model.kind === 'insufficient' && boxSaysIt ? null : error;
 }

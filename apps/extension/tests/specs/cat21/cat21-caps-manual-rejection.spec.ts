@@ -173,7 +173,9 @@ test.describe('a wallet without the funds', () => {
     const reason = page.getByTestId('cat21-funding-notice-insufficient');
 
     await expect(reason).toBeVisible({ timeout: 20_000 });
-    await expect(reason).toContainText('Add funds');
+    await expect(reason).toContainText(
+      'Add funds to the payment address. This window finds them by itself, so you can leave it open.'
+    );
     await expect(approve).toBeDisabled();
     await expect(page.getByTestId('cat21-funding-notice-limit')).toHaveCount(0);
     await capture(page, 'mint-without-funds');
@@ -198,6 +200,27 @@ test.describe('a wallet without the funds', () => {
     );
     await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
     await capture(page, 'mint-without-funds-over-limit');
+  });
+
+  test('a click that finds the funds gone gets the box alone, and the button opens again with them', async ({
+    page,
+    extensionId,
+  }) => {
+    coins.push(paymentCoin('aa', 100_000));
+    await openMintDialog(page, extensionId);
+    const approve = page.getByTestId('cat21-confirmation-approve');
+    const reason = page.getByTestId('cat21-funding-notice-insufficient');
+    await expect(approve).toBeEnabled(OPENS_BY_ITSELF);
+
+    coins.pop();
+    await approve.click();
+    await expect(reason).toBeVisible({ timeout: 20_000 });
+    await expect(approve).toBeDisabled();
+    await expect(page.getByTestId('cat21-confirmation-error')).toHaveCount(0);
+
+    coins.push(paymentCoin('bb', 100_000));
+    await expect(approve).toBeEnabled(OPENS_BY_ITSELF);
+    await expect(reason).toHaveCount(0);
   });
 
   test('holds a mint while its coins are searched, and opens it with the answer', async ({
