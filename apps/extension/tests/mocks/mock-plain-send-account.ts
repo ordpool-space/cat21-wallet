@@ -23,6 +23,8 @@ export const RECIPIENT = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
 interface PlainSendCoin extends AddressCoinMock {
   /** The coin carries an inscription. */
   inscribed: boolean;
+  /** The coin is the output of a mint and carries its cat. */
+  hasCat?: boolean;
 }
 
 /** The transaction output a coin is, as the network lists it. */
@@ -36,13 +38,22 @@ function outputOf({ address, value }: Pick<PlainSendCoin, 'address' | 'value'>) 
  * coins with another `tag`, a hex byte, come from other transactions.
  */
 export function paymentCoin(tag: string, value: number, inscribed = false): PlainSendCoin {
+  return { ...coinAt(PAYMENT_ADDRESS, tag, value), inscribed };
+}
+
+/** A cat's coin on `address`, as its mint leaves it: 546 sats, and the txid is the cat's id. */
+export function catCoin(tag: string, address: string): PlainSendCoin {
+  return { ...coinAt(address, tag, 546), hasCat: true };
+}
+
+function coinAt(address: string, tag: string, value: number): PlainSendCoin {
   return {
-    txid: sentTransaction(tag.repeat(32), [outputOf({ address: PAYMENT_ADDRESS, value })]),
+    txid: sentTransaction(tag.repeat(32), [outputOf({ address, value })]),
     vout: 0,
     value,
     height: 850_000,
-    address: PAYMENT_ADDRESS,
-    inscribed,
+    address,
+    inscribed: false,
   };
 }
 
@@ -65,7 +76,9 @@ export async function mockOrdOutputs(context: BrowserContext, coins: PlainSendCo
       sat_ranges: [[1953000000001000, 1953000000001000 + coin.value]],
     };
     if (url.hostname === 'ord.cat21.space') {
-      return route.fulfill({ json: { ...answer, cats: [], runes: null } });
+      return route.fulfill({
+        json: { ...answer, cats: coin.hasCat ? [`${coin.txid}i0`] : [], runes: null },
+      });
     }
     const inscriptions = coin.inscribed ? [`${coin.txid}i0`] : [];
     return route.fulfill({ json: { ...answer, inscriptions, runes: {} } });
