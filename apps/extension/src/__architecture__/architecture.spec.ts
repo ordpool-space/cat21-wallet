@@ -2574,10 +2574,10 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
       .replace(/^\s*\/\/.*$/gm, '');
   }
 
-  it('the guard covers the four switched-off hosts', () => {
+  it('the guard covers the switched-off hosts', () => {
     const src = code('src/shared/stacks-switched-off.ts');
     expect(src).toMatch(
-      /switchedOffHostSuffixes = \['hiro\.so', 'bnsv2\.com', 'gamma\.io', 'sanity\.io', 'api\.leather\.io'\]/
+      /switchedOffHostSuffixes = \[\s*'hiro\.so',\s*'bnsv2\.com',\s*'gamma\.io',\s*'sanity\.io',\s*'api\.leather\.io',\s*'alexlab\.co',?\s*\]/
     );
     expect(src).toContain('export const stacksSwitchedOff = true;');
   });
@@ -2650,7 +2650,7 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     ['src/app/features/asset-list/token-list.tsx', 3],
     ['src/app/features/collectibles/components/collectibles-empty.tsx', 1],
     ['src/app/components/generic-error/generic-error.layout.tsx', 1],
-    ['src/app/pages/receive/components/receive-tokens.tsx', 2],
+    ['src/app/pages/receive/components/receive-tokens.tsx', 1],
     ['src/app/pages/receive/components/receive-collectibles.tsx', 1],
     ['src/app/pages/home/home.tsx', 1],
   ])('%s gates its Stacks surfaces on the switch', (path, count) => {
@@ -2670,11 +2670,22 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     expect(src).toContain("const stxAddress = stacksSwitchedOff ? '' : currentStxAddress;");
   });
 
-  it.each([
-    'src/app/query/sbtc/sbtc-deposits.query.ts',
-    'src/app/query/common/alex-sdk/alex-sdk.hooks.ts',
-  ])('%s never fetches its Stacks list', path => {
-    expect(code(path)).toContain('enabled: !stacksSwitchedOff,');
+  it('the sBTC deposits never fetch their Stacks list', () => {
+    expect(code('src/app/query/sbtc/sbtc-deposits.query.ts')).toContain(
+      'enabled: !stacksSwitchedOff,'
+    );
+  });
+
+  it('no source of the extension reads the list or the prices of ALEX', () => {
+    const readers = findFiles([join(EXTENSION_ROOT, 'src')], SOURCE_EXTS)
+      .filter(file => !/\.spec\.tsx?$/u.test(file))
+      .filter(file =>
+        /['"]alex-sdk['"/]|\/alex-sdk\/|createGetAlex|\balex\b[^\n]*@leather\.io\/query/u.test(
+          read(file)
+        )
+      )
+      .map(file => relative(EXTENSION_ROOT, file));
+    expect(readers).toEqual([]);
   });
 
   it('the BTC price comes from ordpool’s API only, no price vendor is asked', () => {
@@ -3346,7 +3357,7 @@ describe('no request reaches Leather’s API: coins and history come address by 
 
   it('the backstop refuses api.leather.io and its subdomains', () => {
     const src = liveCode(read(join(EXTENSION_ROOT, 'src/shared/stacks-switched-off.ts')));
-    expect(src).toMatch(/switchedOffHostSuffixes = \[[^\]]*'api\.leather\.io'\]/u);
+    expect(src).toMatch(/switchedOffHostSuffixes = \[[^\]]*'api\.leather\.io'[^\]]*\]/u);
   });
 
   it.each([

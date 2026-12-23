@@ -88,7 +88,6 @@
     "@tanstack/react-query-persist-client": "5.85.5",
     "@types/lodash.uniqby": "4.7.7",
     "@zondax/ledger-stacks": "1.1.1",
-    "alex-sdk": "3.1.0",
     "are-passive-events-supported": "1.1.1",
     "argon2-browser": "1.18.0",
     "assert": "2.1.0",

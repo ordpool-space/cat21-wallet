@@ -1,17 +1,13 @@
-import { useMemo } from 'react';
-
 import { HomePageSelectors } from '@tests/selectors/home.selectors';
 import { css } from 'leather-styles/css';
 import { Stack } from 'leather-styles/jsx';
 
-import { Avatar, BtcAvatarIcon, StxAvatarIcon } from '@leather.io/ui';
-import { isString } from '@leather.io/utils';
+import { BtcAvatarIcon, StxAvatarIcon } from '@leather.io/ui';
 
 import { stacksSwitchedOff } from '@shared/stacks-switched-off';
 
 import { copyToClipboard } from '@app/common/utils/copy-to-clipboard';
 import { useToast } from '@app/features/toasts/use-toast';
-import { useAlexSwappableAssets } from '@app/query/common/alex-sdk/alex-sdk.hooks';
 
 import { receiveTabStyle } from '../receive-dialog';
 import { ReceiveItem } from './receive-item';
@@ -33,18 +29,6 @@ export function ReceiveTokens({
   onClickQrStx,
 }: ReceiveTokensProps) {
   const toast = useToast();
-  const { data: swapAssets = [] } = useAlexSwappableAssets(stxAddress);
-
-  const receivableAssets = useMemo(
-    () =>
-      swapAssets
-        .filter(asset => asset.name !== 'STX')
-        .map(asset => ({
-          ...asset,
-          address: stxAddress,
-        })),
-    [stxAddress, swapAssets]
-  );
 
   return (
     <Stack className={css(receiveTabStyle)}>
@@ -71,7 +55,7 @@ export function ReceiveTokens({
         title="Bitcoin Taproot"
       />
       {/* HACK -- Cat21: Stacks off in cat21-wallet. No Stacks address to
-          receive on, and no SIP-10 rows (their list is not fetched). */}
+          receive on, and no SIP-10 rows: nothing here asks ALEX for tokens. */}
       {!stacksSwitchedOff && (
         <ReceiveItem
           address={stxAddress}
@@ -85,26 +69,6 @@ export function ReceiveTokens({
           title="Stacks (STX)"
         />
       )}
-
-      {!stacksSwitchedOff &&
-        receivableAssets.map(asset => (
-          <ReceiveItem
-            key={asset.name}
-            address={asset.address}
-            icon={
-              isString(asset.icon) ? (
-                <Avatar image={asset.icon} fallback={asset.fallback} />
-              ) : (
-                asset.icon
-              )
-            }
-            onCopyAddress={async () => {
-              await copyToClipboard(asset.address);
-              toast.success('Copied to clipboard!');
-            }}
-            title={asset.name}
-          />
-        ))}
     </Stack>
   );
 }

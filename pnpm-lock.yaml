@@ -293,9 +293,6 @@ importers:
       '@zondax/ledger-stacks':
         specifier: 1.1.1
         version: 1.1.1(encoding@0.1.13)
-      alex-sdk:
-        specifier: 3.1.0
-        version: 3.1.0(@stacks/common@7.0.2)(@stacks/network@7.0.2(encoding@0.1.13))(@stacks/transactions@7.4.0(encoding@0.1.13))
       are-passive-events-supported:
         specifier: 1.1.1
         version: 1.1.1

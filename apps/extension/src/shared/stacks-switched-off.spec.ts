@@ -10,7 +10,7 @@ import {
 
 /**
  * The backstop of the Stacks switch-off: whatever client builds a request to
- * Hiro, BNS v2, Gamma or Sanity, it is refused before it is sent. Each scope
+ * Hiro, BNS v2, Gamma, ALEX or Sanity, it is refused before it is sent. Each scope
  * here is a fresh object, so the native `fetch` / `open` it wraps is a mock
  * that records whether a request left.
  *
@@ -25,6 +25,7 @@ const STACKS_URLS = [
   'https://api.bnsv2.com/names/address/SPS8CKF63P16J28AYF7PXW9E5AACH0NZNTEFWSFE/valid',
   'https://gamma.io/api/get-stacks-nft?id=SP37WN2BYHKZ90T1ATHTCNG8EFYHS3B49KNGS02ZK.ALEX-voucher_2599',
   'https://70cnou7r.apicdn.sanity.io/v2024-01-01/data/query/production',
+  'https://alex-sdk-api.alexlab.co/',
 ];
 
 const BITCOIN_URLS = [

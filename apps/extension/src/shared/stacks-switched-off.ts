@@ -1,6 +1,6 @@
 /**
  * Stacks is switched off in the CAT-21 wallet: the wallet makes no request to
- * Hiro, BNS v2, Gamma or Leather's Sanity CMS, and shows no Stacks balance,
+ * Hiro, BNS v2, Gamma, ALEX or Leather's Sanity CMS, and shows no Stacks balance,
  * action or link a user could follow there. Leather's API (`api.leather.io`
  * and its subdomains, such as `staging.api.leather.io`) is switched off the
  * same way: the wallet reads its coins and history from the network's own
@@ -10,7 +10,7 @@
  *
  *   - At the source, marked `HACK -- Cat21: Stacks off in cat21-wallet`: no
  *     Stacks address in the account addresses or the activity list, the BNS
- *     name, learn-section, sBTC-deposit and ALEX queries disabled, the restore
+ *     name, learn-section and sBTC-deposit queries disabled, the restore
  *     lookup BTC-only, and the Stacks rows, buttons and links of the rendered
  *     screens (home tokens, Swap, Receive, empty collectibles, the error
  *     support link, Leather's promo cards on home, the sBTC and Stacking
@@ -36,7 +36,14 @@
 export const stacksSwitchedOff = true;
 
 /** Hosts matched by suffix, so every subdomain is covered (`api.testnet.hiro.so`, `70cnou7r.apicdn.sanity.io`, `staging.api.leather.io`). */
-const switchedOffHostSuffixes = ['hiro.so', 'bnsv2.com', 'gamma.io', 'sanity.io', 'api.leather.io'];
+const switchedOffHostSuffixes = [
+  'hiro.so',
+  'bnsv2.com',
+  'gamma.io',
+  'sanity.io',
+  'api.leather.io',
+  'alexlab.co',
+];
 
 /** @knipignore -- read by the e2e fixture and the spec, which knip does not scan. */
 export const stacksSwitchedOffLogPrefix = '[cat21] host is switched off, request refused:';

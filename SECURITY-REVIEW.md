@@ -214,7 +214,8 @@ rules), never in this repo.
 (cat21-ord, ordpool, the orderbook, ord.io, ordinals.com, mempool,
 blockstream, and localhost as `localhost` and `127.0.0.1`).
 No Hiro host is among them: Stacks is switched off
-(`src/shared/stacks-switched-off.ts`). `host_permissions` does not cap the
+(`src/shared/stacks-switched-off.ts`, which also refuses the ALEX token list,
+`alexlab.co`). `host_permissions` does not cap the
 network: the production CSP is `connect-src *`, so a host missing from the
 list is still reachable wherever its CORS allows.
 
