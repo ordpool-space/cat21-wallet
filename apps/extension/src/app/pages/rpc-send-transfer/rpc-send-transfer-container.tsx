@@ -29,6 +29,7 @@ import {
   usePlainSendFeeQuotes,
 } from '@app/features/plain-send-coins/plain-send-fees';
 import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
+import { useReadCoinsAgain } from '@app/features/plain-send-coins/use-read-coins-again';
 import { useCurrentBtcBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
 // HACK -- Cat21: the coin set the screen also waits on.
 import { useCurrentUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
@@ -91,6 +92,9 @@ export function RpcSendTransferContainer() {
     shown: null,
   }));
   const openQuotes = hasOpened ? lastQuotes : quotes;
+  // HACK -- Cat21: the request opens by itself once the coins cover it.
+  const fallsShort = openQuotes != null && !coversEveryOption(openQuotes);
+  useReadCoinsAgain(fallsShort && sendCoins.status === 'ready', sendCoins.refetchCoins);
 
   /* HACK -- Cat21: a site's send request is shown only against a known
      balance and coin set, which set the send limit and the coins it pays
@@ -137,7 +141,7 @@ export function RpcSendTransferContainer() {
         />
       </WaitingRequest>
     );
-  if (openQuotes != null && !coversEveryOption(openQuotes))
+  if (fallsShort)
     return (
       <WaitingRequest>
         <PlainSendHeld coins={sendCoins} hold={{ kind: 'shortfall' }} onReject={closeWindow} />

@@ -170,6 +170,13 @@ export function plainSendCta(coins: PlainSendCoins): { held: boolean; label: str
   return { held: false, label: null };
 }
 
+/** The send form's CTA: held too while no coin pays for a send, with why. */
+export function plainSendFormCta(coins: PlainSendCoins): { held: boolean; label: string | null } {
+  const cta = plainSendCta(coins);
+  if (cta.held || spendableSats(coins) > 0) return cta;
+  return { held: true, label: 'No bitcoin to spend' };
+}
+
 /** What the kept-out line says, before the CTA. */
 interface KeptOutView {
   /**

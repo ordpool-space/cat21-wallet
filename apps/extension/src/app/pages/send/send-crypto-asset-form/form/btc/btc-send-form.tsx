@@ -32,8 +32,9 @@ import {
 } from '@app/features/plain-send-coins/plain-send-coins-notice';
 import {
   plainSendAvailableSats,
-  plainSendCta,
+  plainSendFormCta,
 } from '@app/features/plain-send-coins/plain-send-coins.model';
+import { useReadCoinsAgain } from '@app/features/plain-send-coins/use-read-coins-again';
 // HACK -- Cat21: the three-state balance the form waits on.
 import { useCurrentBtcBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
 // HACK -- Cat21: the coin set the form also waits on.
@@ -109,11 +110,13 @@ function BtcSendFormWithBalance({ balance: knownBalance }: BtcSendFormWithBalanc
   } = useBtcSendForm();
   */
   } = useBtcSendForm(knownBalance);
-  const cta = plainSendCta(sendCoins);
+  const cta = plainSendFormCta(sendCoins);
   /* HACK -- Cat21: what the send can pay from (the spendable coins), shown and
      used for send max in place of the account balance; send max waits while
      that total is not known. */
   const availableSats = plainSendAvailableSats(sendCoins);
+  // HACK -- Cat21: "Continue" opens by itself once there is a coin to spend.
+  useReadCoinsAgain(availableSats === 0, sendCoins.refetchCoins);
 
   return (
     <>

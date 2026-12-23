@@ -2,12 +2,13 @@
 import { MemoryRouter } from 'react-router';
 
 import * as RadixTooltip from '@radix-ui/react-tooltip';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { isBefore } from '@tests/unit/document-order';
 import { type OutputAnswers, mainnetIndexes, ordOutputFetch } from '@tests/unit/ord-output-fetch';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { OwnedUtxo } from '@leather.io/models';
 import { createBtcBalance, createMoney } from '@leather.io/utils';
 
 import { classifyOutpointAt } from '@app/features/plain-send-coins/classify-coin';
@@ -23,6 +24,7 @@ import {
   planPlainSendCoins,
 } from '@app/features/plain-send-coins/plain-send-coins.model';
 import type { CoinScan } from '@app/features/plain-send-coins/plain-send-coins.types';
+import { coinsReadInterval } from '@app/features/plain-send-coins/use-read-coins-again';
 
 import { BtcSendForm } from './btc-send-form';
 
@@ -119,6 +121,7 @@ const knownCoins = {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   useBtcSendForm.mockReset();
   openInNewTab.mockReset();
   vi.unstubAllGlobals();
@@ -316,12 +319,45 @@ describe('BtcSendForm', () => {
     const result = formHookResult();
     useBtcSendForm.mockReturnValue({
       ...result,
-      sendCoins: { ...result.sendCoins, contentCheck: 'not-checkable' },
+      sendCoins: {
+        ...result.sendCoins,
+        contentCheck: 'not-checkable',
+        spendable: [coin('8', paymentAddress, 8_000)],
+      },
     });
     renderPage();
     const cta = screen.getByTestId(SendCryptoAssetSelectors.PreviewSendTxBtn);
     expect(cta.textContent).toBe('Continue');
     expect(cta.hasAttribute('disabled')).toBe(false);
+  });
+
+  it('holds the button with the reason while no coin pays for a send, and opens it once one does', () => {
+    vi.useFakeTimers();
+    balanceQuery.current = knownBalance;
+    coinQuery.current = knownCoins;
+    const result = formHookResult();
+    const spendable: OwnedUtxo[] = [];
+    const refetchCoins = vi.fn(() => {
+      spendable.push(coin('8', paymentAddress, 8_000));
+      return Promise.resolve();
+    });
+    useBtcSendForm.mockImplementation(() => ({
+      ...result,
+      sendCoins: { ...result.sendCoins, spendable: [...spendable], refetchCoins },
+    }));
+    renderPage();
+    const cta = screen.getByTestId(SendCryptoAssetSelectors.PreviewSendTxBtn);
+    expect(cta.textContent).toBe('No bitcoin to spend');
+    expect(cta.hasAttribute('disabled')).toBe(true);
+
+    act(() => void vi.advanceTimersByTime(coinsReadInterval));
+    expect(refetchCoins).toHaveBeenCalledTimes(1);
+    expect(cta.textContent).toBe('Continue');
+    expect(cta.hasAttribute('disabled')).toBe(false);
+
+    // Covered: the coins are not read again.
+    act(() => void vi.advanceTimersByTime(3 * coinsReadInterval));
+    expect(refetchCoins).toHaveBeenCalledTimes(1);
   });
 
   // HACK -- Cat21: what a kept-out coin carries, from the indexes' own answers.
