@@ -96,6 +96,7 @@ describe('a long id in the SDK’s sentences wraps', () => {
     render(
       <Cat21FundingNotice
         model={{ kind: 'unavailable', reason: LONG }}
+        limitReason={null}
         context={ONE_ADDRESS}
         onChooseCoin={() => undefined}
       />

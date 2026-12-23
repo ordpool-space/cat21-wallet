@@ -1,4 +1,6 @@
 import { type Page, expect } from '@playwright/test';
+import { mockOrdOutputs, paymentCoin } from '@tests/mocks/mock-plain-send-account';
+import { mockEsploraAddressCoins } from '@tests/mocks/mock-utxos';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -204,11 +206,16 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
   });
 
   test('captures a REAL per-action cap denial in the error slot', async ({
+    context,
     page,
     extensionId,
     onboardingPage,
   }) => {
     fs.mkdirSync(OUT_DIR, { recursive: true });
+    // A coin that covers the buy: a buy nothing pays for is held before the click.
+    const coins = [paymentCoin('aa', 2 * BID_SATS)];
+    await mockEsploraAddressCoins(context, coins);
+    await mockOrdOutputs(context, coins);
 
     await page.goto(`chrome-extension://${extensionId}/index.html`);
     await onboardingPage.signInWithTestAccount(extensionId);
@@ -255,16 +262,14 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
       `chrome-extension://${extensionId}/action-popup.html#${ROUTE.buy}?cat21RequestId=${requestId}`
     );
     await page.getByTestId('cat21-confirmation-approve').waitFor({ state: 'visible' });
-    // Before the click the preview says the wallet cannot fund the bid.
-    const cannotFund = page.getByTestId('cat21-funding-notice-insufficient');
-    await cannotFund.waitFor({ state: 'visible', timeout: 30_000 });
+    // The funds are there, so the button opens and the click meets the cap.
+    await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled({ timeout: 30_000 });
     await page.getByTestId('cat21-confirmation-approve').click();
 
     const errorLabel = page.getByTestId('cat21-confirmation-error');
     await errorLabel.waitFor({ state: 'visible' });
-    // One problem box: the click's error (the cap, checked before funding)
-    // replaces the preview's "can't fund" notice.
-    await expect(cannotFund).toHaveCount(0);
+    // One problem box: the click's error.
+    await expect(page.getByTestId('cat21-funding-notice-insufficient')).toHaveCount(0);
     const errorText = (await errorLabel.textContent()) ?? '';
     // eslint-disable-next-line no-console
     console.log(`[capture] denial error slot reads: ${errorText}`);

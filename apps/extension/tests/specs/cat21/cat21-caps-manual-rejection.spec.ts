@@ -1,4 +1,13 @@
-import { expect } from '@playwright/test';
+import { hexToBytes } from '@noble/hashes/utils';
+import { type Page, expect } from '@playwright/test';
+import * as btc from '@scure/btc-signer';
+import {
+  mockPlainSendAccount,
+  openSendRequest,
+  paymentCoin,
+} from '@tests/mocks/mock-plain-send-account';
+import fs from 'node:fs';
+import path from 'node:path';
 
 import { test } from '../../fixtures/fixtures';
 
@@ -20,14 +29,54 @@ import { test } from '../../fixtures/fixtures';
  *
  * "A cap is a cap": manual mode is not a cap-free path. No chain is
  * needed because the rejection happens before the PSBT is built.
+ *
+ * The coins of the account and the ords' answers for them come from routes. A
+ * wallet without the funds holds the button, says why beside it, and opens it
+ * by itself once the funds are there.
  */
 
 // A valid mainnet P2TR distinct from the test account's own address, so the
 // SDK gate's self-send check doesn't fire first. BIP-350 reference vector.
 const RECIPIENT = 'bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0';
 
+const outDir =
+  process.env.CAT21_UX_CAPTURE_DIR ??
+  path.join(import.meta.dirname, '../../../playwright-report/ux-capture');
+
+/** The dialog at the width of a phone. */
+async function capture(page: Page, name: string) {
+  fs.mkdirSync(outDir, { recursive: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: path.join(outDir, `${name}.png`), animations: 'disabled' });
+}
+
+/** Saves `sats` as the limit per action, in the real agent-policy wizard. */
+async function saveActionLimit(page: Page, extensionId: string, sats: string) {
+  await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-agent-policy`);
+  await page.getByTestId('cat21-agent-policy-form').waitFor();
+  await page.locator('[name="maxSpendPerActionSats"]').fill(sats);
+  await page.getByTestId('cat21-agent-policy-save').click();
+}
+
+/** Fills the mint form and opens the confirmation dialog. */
+async function openMintDialog(page: Page, extensionId: string) {
+  await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-mint`);
+  await page.getByTestId('cat21-mint-form').waitFor();
+  await page.locator('[name="recipient"]').fill(RECIPIENT);
+  await page.locator('[name="feeRate"]').fill('5');
+  await page.getByTestId('cat21-mint-form-submit').click();
+}
+
+type Coins = Parameters<typeof mockPlainSendAccount>[1];
+
+/** Once the funds are there the button opens by itself: the wallet asks every 15 seconds. */
+const OPENS_BY_ITSELF = { timeout: 40_000 };
+
 test.describe('CAT-21 caps bind the real manual (Path 2) pipeline', () => {
-  test.beforeEach(async ({ page, extensionId, onboardingPage }) => {
+  let sent: string[];
+
+  test.beforeEach(async ({ context, page, extensionId, onboardingPage }) => {
+    sent = await mockPlainSendAccount(context, [paymentCoin('aa', 100_000)]);
     // Prime the page onto an extension context so `chrome.storage` exists
     // before signInWithTestAccount seeds the persisted wallet state.
     await page.goto(`chrome-extension://${extensionId}/index.html`);
@@ -73,6 +122,7 @@ test.describe('CAT-21 caps bind the real manual (Path 2) pipeline', () => {
     await expect(error).toBeVisible({ timeout: 20_000 });
     await expect(error).toContainText('per-action spending limit');
     await expect(error).not.toContainText('spend-above-action-cap');
+    expect(sent).toEqual([]);
   });
 
   test('control: the SAME mint with a cap ABOVE the spend is NOT cap-rejected (passes the gate)', async ({
@@ -82,9 +132,7 @@ test.describe('CAT-21 caps bind the real manual (Path 2) pipeline', () => {
     // Controlled contrast with the test above: identical mint, but a
     // per-action cap of 10 000 (ABOVE the 546-sat spend). This proves the
     // cap VALUE is the discriminator, not a blanket "any policy rejects".
-    // The mint clears the cap gate and reaches funding selection, which
-    // fails with a DIFFERENT, humanised reason ("Add funds…", from
-    // funding-pick-failed) — never the cap message.
+    // The mint clears the cap gate: it is built, signed and sent.
     await page.goto(`chrome-extension://${extensionId}/index.html#/cat21-agent-policy`);
     await page.getByTestId('cat21-agent-policy-form').waitFor();
     await page.locator('[name="maxSpendPerActionSats"]').fill('10000');
@@ -98,16 +146,93 @@ test.describe('CAT-21 caps bind the real manual (Path 2) pipeline', () => {
 
     await page.getByTestId('cat21-confirmation-approve').click();
 
-    // Passed the cap gate: the failure is funding, not the cap. The humanised
-    // funding message ("Add funds…") is distinct from the cap message, so this
-    // still discriminates cap-rejection from funding-failure (§7.6: no raw
-    // code reaches the user).
-    // Reaches funding selection (a live UTXO scan) before failing, so the
-    // humanised message is network-bound in arrival: wait for the state with a
-    // network-sized bound rather than the 5s expect default.
-    const error = page.getByTestId('cat21-confirmation-error');
-    await expect(error).toBeVisible({ timeout: 20_000 });
-    await expect(error).toContainText('Add funds');
-    await expect(error).not.toContainText('funding-pick-failed');
+    // Passed the cap gate: the mint is sent, and no refusal is shown.
+    await expect.poll(() => sent.length, { timeout: 30_000 }).toBe(1);
+    expect(btc.Transaction.fromRaw(hexToBytes(sent[0])).lockTime).toBe(21);
+    await expect(page.getByTestId('cat21-confirmation-error')).toHaveCount(0);
+  });
+});
+
+test.describe('a wallet without the funds', () => {
+  let coins: Coins;
+
+  test.beforeEach(async ({ context, page, extensionId, onboardingPage }) => {
+    test.slow();
+    coins = [];
+    await mockPlainSendAccount(context, coins);
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await onboardingPage.signInWithTestAccount(extensionId);
+  });
+
+  test('holds a mint with the reason beside the button, and opens it once the funds are there', async ({
+    page,
+    extensionId,
+  }) => {
+    await openMintDialog(page, extensionId);
+    const approve = page.getByTestId('cat21-confirmation-approve');
+    const reason = page.getByTestId('cat21-funding-notice-insufficient');
+
+    await expect(reason).toBeVisible({ timeout: 20_000 });
+    await expect(reason).toContainText('Add funds');
+    await expect(approve).toBeDisabled();
+    await expect(page.getByTestId('cat21-funding-notice-limit')).toHaveCount(0);
+    await capture(page, 'mint-without-funds');
+
+    coins.push(paymentCoin('aa', 100_000));
+    await expect(approve).toBeEnabled(OPENS_BY_ITSELF);
+    await expect(reason).toHaveCount(0);
+  });
+
+  test('says the limit beside the missing funds, before anything is paid in', async ({
+    page,
+    extensionId,
+  }) => {
+    await saveActionLimit(page, extensionId, '200');
+    await openMintDialog(page, extensionId);
+
+    await expect(page.getByTestId('cat21-funding-notice-insufficient')).toContainText('Add funds', {
+      timeout: 20_000,
+    });
+    await expect(page.getByTestId('cat21-funding-notice-limit')).toContainText(
+      'per-action spending limit'
+    );
+    await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
+    await capture(page, 'mint-without-funds-over-limit');
+  });
+
+  test('holds a mint while its coins are searched, and opens it with the answer', async ({
+    context,
+    page,
+    extensionId,
+  }) => {
+    coins.push(paymentCoin('aa', 100_000));
+    const reads = Promise.withResolvers<void>();
+    await context.route('**/api/address/**', async route => {
+      await reads.promise;
+      await route.fallback();
+    });
+    await openMintDialog(page, extensionId);
+    const approve = page.getByTestId('cat21-confirmation-approve');
+
+    await expect(page.getByTestId('cat21-funding-notice-checking')).toBeVisible();
+    await expect(approve).toBeDisabled();
+    await capture(page, 'mint-coins-searched');
+
+    reads.resolve();
+    await expect(approve).toBeEnabled(OPENS_BY_ITSELF);
+    await expect(page.getByTestId('cat21-funding-notice-checking')).toHaveCount(0);
+  });
+
+  test("a site's send request opens once the funds are there", async ({ context, page }) => {
+    const { popup, approve, close } = await openSendRequest(context, page, 70_000);
+    await expect(popup.getByText('Available balance insufficient')).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(popup.getByText('Reject')).toBeVisible();
+    await expect(approve).toHaveCount(0);
+
+    coins.push(paymentCoin('aa', 100_000));
+    await expect(approve).toBeEnabled(OPENS_BY_ITSELF);
+    await close();
   });
 });

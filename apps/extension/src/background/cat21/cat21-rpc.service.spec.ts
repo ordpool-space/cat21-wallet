@@ -805,8 +805,8 @@ describe('Cat21RpcService.mint', () => {
     });
 
     it('MANUAL without a previewed coin: an asset-only coin is refused (the dialog named nothing)', async () => {
-      // The preview resolved no coin (e.g. `insufficient`, CTA still live) and
-      // an asset coin arrived before the click. No notice named it, so the
+      // The preview resolved no coin and an asset coin arrived before the
+      // click. No notice named it, so the
       // path runs under the `'refuse'` policy and nothing is signed.
       deps = makeDeps({ classifyOutpoint: vi.fn(() => Promise.resolve(NAMED_ASSETS)) });
       service = new Cat21RpcService(deps);
@@ -4880,4 +4880,52 @@ describe('Cat21RpcService: a cat is named by its cat id, never by cat21-ord’s 
       expect(deps.signSilently).not.toHaveBeenCalled();
     }
   );
+});
+
+describe('Cat21RpcService.limitRefusal', () => {
+  const refusal = {
+    allowed: false as const,
+    reason: 'spend-above-action-cap' as const,
+    detail: '546 > 200',
+  };
+
+  it.each([
+    { kind: 'mint' as const, intent: makeIntent() },
+    { kind: 'transfer' as const, intent: makeTransferIntent() },
+    { kind: 'place_bid' as const, intent: makeBuyIntent() },
+  ])('names the limit that refuses a $kind, as its execute does', async action => {
+    const deps = makeDeps({ evaluateAgentPolicy: vi.fn(() => refusal) });
+    const service = new Cat21RpcService(deps);
+    const named = service.limitRefusal(action, 'popup');
+    expect(named).toMatchObject({
+      reason: 'policy-denied',
+      detail: 'spend-above-action-cap: 546 > 200',
+    });
+    const asked = deps.evaluateAgentPolicy.mock.calls[0];
+
+    const executed = await runFunded(service, action.kind, null);
+    expect(executed).toEqual({ ok: false, value: named });
+    // The caps are asked about the same action: its spend, its counterparties.
+    expect(deps.evaluateAgentPolicy.mock.calls[1]).toEqual(asked);
+    expect(deps.spendableUtxos).not.toHaveBeenCalled();
+    expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+  });
+
+  it('is null within the limits', () => {
+    const service = new Cat21RpcService(makeDeps());
+    expect(service.limitRefusal({ kind: 'mint', intent: makeIntent() }, 'popup')).toBeNull();
+  });
+
+  it('is null for a refusal that is no limit: an unread cat', () => {
+    const service = new Cat21RpcService(
+      makeDeps({
+        resolveCatUtxo: vi.fn(() => {
+          throw new Error('cat-data-not-loaded');
+        }),
+      })
+    );
+    expect(
+      service.limitRefusal({ kind: 'transfer', intent: makeTransferIntent() }, 'popup')
+    ).toBeNull();
+  });
 });

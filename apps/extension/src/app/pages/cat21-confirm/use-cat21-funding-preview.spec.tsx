@@ -4,7 +4,7 @@ import { type ReactNode, useMemo } from 'react';
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, renderHook, screen, waitFor } from '@testing-library/react';
 import { renderFundingDialog } from '@tests/unit/cat21-funding-dialog';
 import { isBefore } from '@tests/unit/document-order';
 import {
@@ -51,6 +51,7 @@ import {
   ordAnswers,
   palindromeSat,
 } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
+import { coinsReadInterval } from '@app/features/plain-send-coins/use-read-coins-again';
 import type { Cat21AccountContext, Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 import type {
   Cat21AcceptBidIntent,
@@ -892,6 +893,38 @@ describe('useCat21FundingPreview', () => {
     },
     TWO_SIMULATIONS_MS
   );
+
+  it('without the funds asks again by itself, and is ready once a coin is there', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const coins: CoreFundingUtxo[] = [];
+      const deps = previewDeps(coins);
+      const reads = vi.spyOn(deps, 'spendableUtxos');
+      const { result } = renderHook(
+        () => useCat21FundingPreview(MINT, deps, false, false, null, '', false),
+        { wrapper: wrapper() }
+      );
+      /** Lets the simulation run, which only the faked interval would start again. */
+      async function until(status: string) {
+        const end = Date.now() + UNTIL_SIMULATED.timeout;
+        while (result.current.status !== status && Date.now() < end)
+          await act(() => new Promise<void>(resolve => setTimeout(resolve, 20)));
+        expect(result.current.status).toBe(status);
+      }
+      await until('insufficient');
+
+      coins.push(coin('c', 100_000));
+      act(() => void vi.advanceTimersByTime(coinsReadInterval));
+      await until('ready');
+
+      // Funded: no further read of the coins.
+      const readsWhenFunded = reads.mock.calls.length;
+      act(() => void vi.advanceTimersByTime(3 * coinsReadInterval));
+      expect(reads).toHaveBeenCalledTimes(readsWhenFunded);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it('reports an error when the fresh read of the coin set failed', () => {
     const deps = previewDeps([coin('c', 100_000)]);

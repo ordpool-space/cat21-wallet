@@ -322,17 +322,17 @@ function failClosedOnUnknownStatus(_status: never): FundingNoticeModel {
 }
 
 /**
- * Hold the CTA whenever a click could spend a coin the human may not spend:
- * `checking` (scan in flight), `unavailable` (the preview failed or a refusal
- * no confirmation lifts), `pick-required` (the covering coins' content is
- * unknown or unnamed, until a deliberate pick) and `assets-blocked` (named
- * assets on a one-address wallet).
- * `insufficient` stays live: no covering coin exists to lose, and the service
- * blocks the click.
+ * Hold the CTA while nothing pays for the action (`insufficient`) and whenever
+ * a click could spend a coin the human may not spend: `checking` (scan in
+ * flight), `unavailable` (the preview failed or a refusal no confirmation
+ * lifts), `pick-required` (the covering coins' content is unknown or unnamed,
+ * until a deliberate pick) and `assets-blocked` (named assets on a one-address
+ * wallet).
  */
 export function isApproveBlocked(model: FundingNoticeModel): boolean {
   return (
     model.kind === 'checking' ||
+    model.kind === 'insufficient' ||
     model.kind === 'unavailable' ||
     model.kind === 'pick-required' ||
     model.kind === 'assets-blocked'

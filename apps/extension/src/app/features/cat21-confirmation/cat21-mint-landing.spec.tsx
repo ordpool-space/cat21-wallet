@@ -338,6 +338,7 @@ function MintDialog({
           {model.kind === 'none' ? null : (
             <Cat21FundingNotice
               model={model}
+              limitReason={null}
               context={PICKER_CONTEXT}
               onChooseCoin={() => undefined}
             />

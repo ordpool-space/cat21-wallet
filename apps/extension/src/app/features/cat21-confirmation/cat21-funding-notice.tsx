@@ -13,6 +13,8 @@ import {
 /** Funding-safety notice, rendered from the `FundingNoticeModel`. */
 interface Cat21FundingNoticeProps {
   model: FundingNoticeModel;
+  /** The account's limit that refuses the action, whatever pays for it; shown with `insufficient`. */
+  limitReason: string | null;
   /** Links, rune etchings and the wallet's layout for the box's words. */
   context: FundingViewContext;
   /** Opens the coin list, from the box's action. */
@@ -48,7 +50,12 @@ export function useRuneEtchingTxids(
   return query.data ?? {};
 }
 
-export function Cat21FundingNotice({ model, context, onChooseCoin }: Cat21FundingNoticeProps) {
+export function Cat21FundingNotice({
+  model,
+  limitReason,
+  context,
+  onChooseCoin,
+}: Cat21FundingNoticeProps) {
   // `pick-required` has no box: the opened coin list carries its words.
   if (model.kind === 'none' || model.kind === 'pick-required') return null;
 
@@ -65,8 +72,8 @@ export function Cat21FundingNotice({ model, context, onChooseCoin }: Cat21Fundin
   }
 
   if (model.kind === 'insufficient' || model.kind === 'unavailable') {
-    // Same box, distinct testid so the CTA gate (isApproveBlocked) is observable:
-    // `insufficient` leaves Approve live, `unavailable` holds it.
+    // Same box, distinct testid: both hold Approve (isApproveBlocked), for want
+    // of funds or for a preview that could not be prepared.
     return (
       <Flex
         direction="column"
@@ -85,6 +92,16 @@ export function Cat21FundingNotice({ model, context, onChooseCoin }: Cat21Fundin
         >
           {model.reason}
         </styled.p>
+        {model.kind === 'insufficient' && limitReason != null ? (
+          <styled.p
+            textStyle="body.02"
+            color="ink.text-subdued"
+            overflowWrap="anywhere"
+            data-testid="cat21-funding-notice-limit"
+          >
+            {limitReason}
+          </styled.p>
+        ) : null}
       </Flex>
     );
   }

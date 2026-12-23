@@ -5,6 +5,7 @@ import {
   type FundingPreviewState,
   outpointOf,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
+import { coinsReadInterval } from '@app/features/plain-send-coins/use-read-coins-again';
 import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 import type { Cat21Intent } from '@background/cat21/types';
 
@@ -59,6 +60,9 @@ export function useCat21FundingPreview(
     // Each run reads the coin set from the network; a window focus is no
     // reason to read it again.
     refetchOnWindowFocus: false,
+    // Without the funds it asks again, so Approve opens once they are there.
+    refetchInterval: ({ state }) =>
+      state.data?.status === 'insufficient' ? coinsReadInterval : false,
     // The coin checks end with this run's own signal. React Query drops a run
     // whose dialog is closed, so a check that was given up is never the answer
     // the next dialog shows.
