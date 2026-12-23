@@ -657,6 +657,53 @@ describe('a wallet that is removed', () => {
     expect(browser.stored()).toEqual([]);
   });
 
+  /** What waits as the wallet is removed: an open request with its note, and a signature. */
+  async function keepAll() {
+    await keepAnswerOnClose(key, 'signed', { kind: 'answer', response: 'signed' });
+    await browser.chrome.storage.session.set({
+      'undelivered-answer-two': { ...frame, response: 'signature', keptAt: Date.now() },
+    });
+  }
+  /** How often the removal reads and removes, so that each of these can fail. */
+  const callsOfRemoval = { get: 7, remove: 2 };
+
+  test('reads and removes as often as the tests below let fail', async () => {
+    await keepAll();
+    const { session } = browser.chrome.storage;
+    const calls = { get: vi.spyOn(session, 'get'), remove: vi.spyOn(session, 'remove') };
+    await dropUndelivered();
+    expect({ get: calls.get.mock.calls.length, remove: calls.remove.mock.calls.length }).toEqual(
+      callsOfRemoval
+    );
+  });
+
+  test.each(
+    (['get', 'remove'] as const).flatMap(step =>
+      Array.from({ length: callsOfRemoval[step] }, (_, index) => [step, index + 1] as const)
+    )
+  )(
+    'leaves nothing, and every page is told, when storage %s number %i fails',
+    async (step, call) => {
+      await keepAll();
+      browser.failStorage(step, call);
+      await dropUndelivered();
+      expect(browser.stored()).toEqual([]);
+      expect([...browser.answers].sort()).toEqual(['signature', 'signed']);
+    }
+  );
+
+  test('ends a request that comes meanwhile, and its page is told', async () => {
+    const { tabs } = browser.chrome;
+    const { sendMessage } = tabs;
+    vi.spyOn(tabs, 'sendMessage').mockImplementationOnce(async (...message) => {
+      await keepRequest('late', { ...rejection, response: 'late', windowId: 12 });
+      await sendMessage(...message);
+    });
+    await dropUndelivered();
+    expect(browser.answers).toEqual(['rejected', 'late']);
+    expect(browser.stored()).toEqual([]);
+  });
+
   test('leaves nothing that cannot be read, and the rest of the session stays', async () => {
     await browser.chrome.storage.session.set({
       'open-request-unreadable': 1,

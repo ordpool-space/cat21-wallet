@@ -31,8 +31,8 @@
  * Errors leave as `KeyAccessError` with a fixed reason, never with the text of
  * the error underneath; an error the caller's own callback throws passes
  * through as thrown. Locked means no `encryptionKey` in
- * `chrome.storage.session`; everywhere in the background outside this module
- * only that key's existence is checked (`isWalletUnlocked`), never its value.
+ * `chrome.storage.session`; the entry written and removed with it says whether
+ * it is there (`isWalletUnlocked`), so that question does not read the key.
  */
 import { hex } from '@scure/base';
 import { HARDENED_OFFSET, HDKey } from '@scure/bip32';
@@ -54,6 +54,7 @@ import { extractAddressIndexFromPath, extractChangeIndexFromPath } from '@leathe
 import { type BitcoinNetworkModes, bitcoinNetworkToNetworkMode } from '@leather.io/models';
 
 import { getAssumedZeroIndexSigningConfig } from '@shared/crypto/bitcoin/signer-config';
+import { UNLOCKED_KEY } from '@shared/storage/unlocked-key';
 
 import { decodeWalletProbeState } from './decode-wallet-probe-state';
 
@@ -87,12 +88,9 @@ export class KeyAccessError extends Error {
 interface StorageAreaLike {
   get(key: string): Promise<Record<string, unknown>>;
 }
-interface SessionAreaLike extends StorageAreaLike {
-  getKeys(): Promise<string[]>;
-}
 
 interface KeyAccessDeps {
-  session: SessionAreaLike;
+  session: StorageAreaLike;
   local: StorageAreaLike;
 }
 
@@ -133,17 +131,6 @@ export interface AccountSigning extends AccountPublic {
   signOrdinalsMessage(message: string): Promise<string>;
 }
 
-/** Whether the wallet is unlocked: the session key exists. Its value is not read. */
-export async function isWalletUnlocked(session: SessionAreaLike): Promise<boolean> {
-  let keys: string[];
-  try {
-    keys = await session.getKeys();
-  } catch {
-    throw new KeyAccessError('storage-failed');
-  }
-  return keys.includes(SESSION_KEY);
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -160,6 +147,11 @@ async function readArea(area: StorageAreaLike, key: string): Promise<unknown> {
   } catch {
     throw new KeyAccessError('storage-failed');
   }
+}
+
+/** Whether the wallet is unlocked: the session key exists. Its value is not read. */
+export async function isWalletUnlocked(session: StorageAreaLike): Promise<boolean> {
+  return (await readArea(session, UNLOCKED_KEY)) === true;
 }
 
 /** The active software account and its encrypted seed, or the refusal. */

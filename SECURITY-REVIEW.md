@@ -406,16 +406,25 @@ A kept answer goes:
   so that nothing of the wallet stays behind (`dropUndelivered`). A page that is
   there hears its answer before that answer is deleted: for a request whose
   window is still open the one that closing the window would give, and that the
-  outcome is not known while a transaction is being sent. The removal waits one
-  second for that at most (`removalWaitMs`), because a page that was left takes
-  no message;
+  outcome is not known while a transaction is being sent. The session key, the
+  stored wallet and the answers go in one step, so the wallet is gone also when
+  its page closes right after the click. The removal ends once the answers are
+  done, after one second at most (`removalWaitMs`), because a page that was left
+  takes no message. At the end it removes by name whatever is left of a request
+  or an answer, and tries that twice, so one failed read or removal leaves
+  nothing behind;
 - with the browser session.
 
 A request whose window is still open is no kept answer. The lock of the wallet
 leaves it, so the person can unlock the wallet and go on, and it ends with its
 window. While the session holds no key of the wallet, or cannot be read, the
 answer of a window that closes is sent once and not stored, unless it says that a
-transaction was or may have been sent (`tell`). A request whose window is closed
+transaction was or may have been sent (`tell`). A wallet with Ledger accounts only
+has no session key and counts as locked at all times. A page that was left
+therefore loses a refusal or a signature that was not sent, and has to ask again;
+an answer about a transaction that was or may have been sent is kept as with any
+other wallet. Whether the key is there is said by an entry written and removed
+with it (`UNLOCKED_KEY`), so the background asks without reading the key. A request whose window is closed
 and whose answer could not be stored goes with the lock by the same rule
 (`dropUndeliveredOnLock`). The removal of the wallet ends every request at once:
 its page takes no approval and no step any more, and a window that closes later
@@ -431,7 +440,9 @@ site gets the txid; any other answer of the page stands.
 
 The manifest names Chrome 120 as the oldest one, for Chromium only:
 `URL.canParse` (`requester-initial.ts`) is there from 120 on, and
-`chrome.runtime.getContexts` from 116 on. In a browser without the latter, a
+`chrome.runtime.getContexts` from 116 on. `chrome-api-versions.spec.ts` compares
+every extension API the source names with the version labels of `@types/chrome`
+and fails for one that is newer than the manifest's oldest Chrome. In a browser without the latter, a
 request whose window was not stored is answered and removed at the next start.
 
 **Remaining limits, where the site cannot be told:** the document that asked is

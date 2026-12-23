@@ -2,6 +2,8 @@ import { decryptMnemonic as decrypt } from '@stacks/encryption';
 import z from 'zod';
 
 import { logger } from '@shared/logger';
+/* HACK -- Cat21: see `UNLOCKED_KEY`. */
+import { UNLOCKED_KEY } from '@shared/storage/unlocked-key';
 
 import { persistor, store } from '@app/store';
 import { selectSoftwareKeys } from '@app/store/software-keys/software-key.selectors';
@@ -9,11 +11,17 @@ import { selectSoftwareKeys } from '@app/store/software-keys/software-key.select
 import { inMemoryKeyActions } from './in-memory-key/in-memory-key.actions';
 
 export async function initalizeWalletSession(encryptionKey: string) {
+  /* HACK -- Cat21: the key and the entry that says it is there, in one step. Upstream:
   return chrome.storage.session.set({ encryptionKey });
+  */
+  return chrome.storage.session.set({ encryptionKey, [UNLOCKED_KEY]: true });
 }
 
 export async function clearWalletSession() {
+  /* HACK -- Cat21: see `initalizeWalletSession`. Upstream:
   return chrome.storage.session.remove('encryptionKey');
+  */
+  return chrome.storage.session.remove(['encryptionKey', UNLOCKED_KEY]);
 }
 
 async function getWalletSessionKey() {

@@ -16,9 +16,17 @@ export async function clearChromeStorage(): Promise<void> {
   */
   // Removes every other key and never writes the ledger, so a booking the
   // service worker makes meanwhile stays as it is.
-  const all = await chrome.storage.local.get(null);
-  const others = Object.keys(all).filter(key => key !== SPEND_LEDGER_KEY);
-  if (others.length > 0) await chrome.storage.local.remove(others);
+  async function removeOthers() {
+    const all = await chrome.storage.local.get(null);
+    const others = Object.keys(all).filter(key => key !== SPEND_LEDGER_KEY);
+    if (others.length > 0) await chrome.storage.local.remove(others);
+  }
+  // The wallet itself goes at once, by name, so it is gone also when the page
+  // closes before the other keys are read.
+  await Promise.all([
+    chrome.storage.local.remove([`persist:${persistConfig.key}`]),
+    removeOthers(),
+  ]);
 }
 
 interface HiddenUntypeDeserializeOption {

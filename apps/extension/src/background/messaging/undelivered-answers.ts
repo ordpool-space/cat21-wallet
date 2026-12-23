@@ -6,6 +6,7 @@ import { logger } from '@shared/logger';
 import {
   type AnswerOnClose,
   forgetRequest,
+  isNameOfRequest,
   keptRequests,
   keysOfRequests,
   readAnswerOnClose,
@@ -178,6 +179,16 @@ export async function keepUndelivered(key: string, answer: Omit<Undelivered, 'ke
   endInTime(`${prefix}${key}`);
 }
 
+/** The storage can fail once. What fails a second time rejects. */
+async function twice<T>(step: () => Promise<T>) {
+  try {
+    return await step();
+  } catch (error) {
+    logger.error('The session storage failed, so it is asked again', error);
+    return await step();
+  }
+}
+
 /** For a wallet that ends: never rejects, so that locking and removing it go on. */
 async function tryToDrop(drop: () => Promise<void>) {
   try {
@@ -217,12 +228,15 @@ async function dropClosedRequestOnLock(key: string) {
  */
 export async function dropUndeliveredOnLock() {
   await tryToDrop(async () => {
-    await Promise.all((await keysOfRequests()).map(dropClosedRequestOnLock));
+    const keys = await twice(keysOfRequests);
+    await Promise.all(keys.map(key => tryToDrop(() => twice(() => dropClosedRequestOnLock(key)))));
   });
-  await tryToDrop(async () => {
-    const kept = await readUndelivered();
-    await remove(kept.filter(({ response }) => !saysMayBeSent(response)));
-  });
+  await tryToDrop(() =>
+    twice(async () => {
+      const kept = await readUndelivered();
+      await remove(kept.filter(({ response }) => !saysMayBeSent(response)));
+    })
+  );
 }
 
 /** What a site hears of a request nobody goes on with. */
@@ -241,28 +255,46 @@ export async function dropUndelivered() {
   function giveInTime(frame: OriginatingFrame, response: unknown) {
     return Promise.race([sendAnswer(frame, response), isOverdue]);
   }
+  /** What the site hears still, or `null` when another answer is stored for it. */
+  async function readLast(key: string) {
+    const kept = await readAnswerOnClose(key);
+    const last = kept && !(await isAnswerStored(key)) ? lastAnswer(kept.answer) : null;
+    return kept && last ? { frame: kept.frame, response: last.response } : null;
+  }
   async function endRequest(key: string) {
     await withRequest(key, async () => {
-      const kept = await readAnswerOnClose(key);
-      const last = kept && !(await isAnswerStored(key)) ? lastAnswer(kept.answer) : null;
-      if (kept && last) await giveInTime(kept.frame, last.response);
-      await forgetRequest(key);
+      try {
+        const last = await twice(() => readLast(key));
+        if (last) await giveInTime(last.frame, last.response);
+      } finally {
+        await forgetRequest(key);
+      }
     });
   }
-  await tryToDrop(async () => {
-    await Promise.all((await keysOfRequests()).map(endRequest));
-  });
-  await tryToDrop(async () => {
-    const stored = await chrome.storage.session.get(null);
+  const ended = new Set<string>();
+  async function endRequests() {
+    const keys = (await keysOfRequests()).filter(key => !ended.has(key));
+    for (const key of keys) ended.add(key);
+    await Promise.all(keys.map(key => tryToDrop(() => endRequest(key))));
+  }
+  async function giveStored() {
+    const stored = await readUndelivered();
     await Promise.all(
-      undeliveredIn(stored).map(({ documentId, tabId, response }) =>
-        giveInTime({ documentId, tabId }, response)
-      )
+      stored.map(({ documentId, tabId, response }) => giveInTime({ documentId, tabId }, response))
     );
-    // By name, so that one nobody can read goes too.
-    const names = Object.keys(stored).filter(name => name.startsWith(prefix));
-    await chrome.storage.session.remove(names);
-  });
+  }
+  /** By name, so that one nobody can read goes too, and one that could not be removed before. */
+  async function sweep() {
+    // One that came meanwhile hears its answer as well.
+    await endRequests();
+    const names = Object.keys(await chrome.storage.session.get(null));
+    await chrome.storage.session.remove(
+      names.filter(name => name.startsWith(prefix) || isNameOfRequest(name))
+    );
+  }
+  await tryToDrop(() => twice(endRequests));
+  await tryToDrop(() => twice(giveStored));
+  await tryToDrop(() => twice(sweep));
 }
 
 /** Until `background.ts` says how to ask, the wallet counts as locked. */

@@ -44,6 +44,24 @@ export function requestWindow(windowId = 11) {
   let isOpen = true;
   let shownIn = windowId;
   let failingWrites = 0;
+  /** For each call of the session storage that fails once, how many it is away. */
+  const failing = new Map<'get' | 'remove', number>();
+  function assertWorks(step: 'get' | 'remove') {
+    const callsLeft = failing.get(step);
+    if (callsLeft === undefined) return;
+    if (callsLeft > 1) {
+      failing.set(step, callsLeft - 1);
+      return;
+    }
+    failing.delete(step);
+    throw new Error('The storage failed');
+  }
+  function storageCall<T>(step: 'get' | 'remove', give: () => T) {
+    return new Promise<T>(resolve => {
+      assertWorks(step);
+      resolve(give());
+    });
+  }
   let pages: string[] = [];
   let messagesToLose = 0;
   let lostMessages = 0;
@@ -80,6 +98,10 @@ export function requestWindow(windowId = 11) {
     /** The session storage takes none of the next writes. */
     failWrites(count: number) {
       failingWrites = count;
+    },
+    /** One read or removal of the session storage fails: the first, or the one that is named. */
+    failStorage(step: 'get' | 'remove', call = 1) {
+      failing.set(step, call);
     },
     /** The page of this window is in another one from here on, as a second tab of it is. */
     showIn(otherWindowId: number) {
@@ -128,7 +150,7 @@ export function requestWindow(windowId = 11) {
         ...chrome.storage,
         session: {
           get: (key: string | null) =>
-            Promise.resolve(
+            storageCall('get', () =>
               Object.fromEntries([...session].filter(([stored]) => key === null || stored === key))
             ),
           set(items: Record<string, unknown>) {
@@ -140,10 +162,8 @@ export function requestWindow(windowId = 11) {
             }
             return Promise.resolve();
           },
-          remove(keys: string | string[]) {
-            for (const key of [keys].flat()) session.delete(key);
-            return Promise.resolve();
-          },
+          remove: (keys: string | string[]) =>
+            storageCall('remove', () => [keys].flat().forEach(key => session.delete(key))),
         },
       },
       tabs: {

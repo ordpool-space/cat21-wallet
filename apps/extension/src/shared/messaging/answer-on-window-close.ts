@@ -311,6 +311,11 @@ export function requestsOfDocument(
   });
 }
 
+/** Whether a request or a note is stored under the name. */
+export function isNameOfRequest(name: string) {
+  return name.startsWith(requestPrefix) || name.startsWith(notePrefix);
+}
+
 /** Every key a request or a note is stored under, also one that cannot be read. */
 export async function keysOfRequests() {
   const stored = await chrome.storage.session.get(null);

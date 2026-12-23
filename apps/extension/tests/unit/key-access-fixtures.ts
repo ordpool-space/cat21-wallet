@@ -9,6 +9,8 @@ import { hex } from '@scure/base';
 import { encryptMnemonic } from '@stacks/encryption';
 import { vi } from 'vitest';
 
+import { UNLOCKED_KEY } from '@shared/storage/unlocked-key';
+
 export const MNEMONIC =
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 export const BIP84_FIRST_ADDRESS = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
@@ -38,14 +40,13 @@ export async function storedRoot(
 }
 
 export function areas(root: unknown, opts: { unlocked?: boolean; sessionKey?: string } = {}) {
-  const unlocked = opts.unlocked ?? true;
+  // What `initalizeWalletSession` writes; a locked wallet has neither entry.
+  const held: Record<string, unknown> =
+    (opts.unlocked ?? true)
+      ? { encryptionKey: opts.sessionKey ?? SESSION_KEY, [UNLOCKED_KEY]: true }
+      : {};
   const session = {
-    getKeys: vi.fn(() => Promise.resolve(unlocked ? ['encryptionKey'] : [])),
-    get: vi.fn((key: string) =>
-      Promise.resolve(
-        unlocked && key === 'encryptionKey' ? { encryptionKey: opts.sessionKey ?? SESSION_KEY } : {}
-      )
-    ),
+    get: vi.fn((key: string) => Promise.resolve(key in held ? { [key]: held[key] } : {})),
   };
   const local = { get: vi.fn((key: string) => Promise.resolve({ [key]: root })) };
   return { session, local };

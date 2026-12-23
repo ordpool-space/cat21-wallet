@@ -57,6 +57,18 @@ test('a locked wallet keeps only the answers that name a transaction', async () 
   expect(steps).toEqual(['inMemoryKey/lockWallet', 'locked']);
 });
 
+test.each(['get', 'remove'] as const)(
+  'a locked wallet keeps no signature when the storage fails once (%s)',
+  async step => {
+    await browser.chrome.storage.session.remove(['undelivered-answer-refusal']);
+    await keepUndelivered('signature', { ...frame, response: { result: { hex: '70736274ff' } } });
+    // The first removal is the one of the session key.
+    browser.failStorage(step, step === 'remove' ? 2 : 1);
+    await keyActions().lockWallet({});
+    expect(browser.stored()).toEqual([expect.objectContaining({ response: sent })]);
+  }
+);
+
 test('a removed wallet leaves no answer', async () => {
   await keyActions().signOut();
   expect(browser.stored()).toEqual([]);

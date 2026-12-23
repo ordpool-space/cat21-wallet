@@ -22,6 +22,8 @@ import {
 } from '@leather.io/bitcoin';
 import { deriveRootKeychainFromMnemonicSync } from '@leather.io/crypto';
 
+import { UNLOCKED_KEY } from '@shared/storage/unlocked-key';
+
 import {
   type AccountSigning,
   KeyAccessError,
@@ -141,19 +143,19 @@ describe('key access: the payment descriptor for the coin reads', () => {
 });
 
 describe('key access: refusals', () => {
-  it('answers locked while the session holds no encryptionKey, without reading a value or decrypting', async () => {
+  it('answers locked while the session holds no encryptionKey, without reading the key or decrypting', async () => {
     const { session, local } = areas(await storedRoot(), { unlocked: false });
     await expect(readAccountPublic({ session, local }, null)).rejects.toEqual(
       new KeyAccessError('locked')
     );
-    expect(session.get).not.toHaveBeenCalled();
+    expect(session.get.mock.calls).toEqual([[UNLOCKED_KEY]]);
     expect(decryptMnemonic).not.toHaveBeenCalled();
   });
 
   it('isWalletUnlocked checks only that the key exists', async () => {
     const { session } = areas(null);
     expect(await isWalletUnlocked(session)).toBe(true);
-    expect(session.get).not.toHaveBeenCalled();
+    expect(session.get.mock.calls).toEqual([[UNLOCKED_KEY]]);
   });
 
   it('refuses a Ledger account before decrypting', async () => {

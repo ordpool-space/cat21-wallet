@@ -380,7 +380,7 @@ export class OnboardingPage {
       );
 
       await this.page.evaluate(
-        async encryptionKey => chrome.storage.session.set({ encryptionKey }),
+        async encryptionKey => chrome.storage.session.set({ encryptionKey, walletUnlocked: true }),
         testAccountSessionKey
       );
 

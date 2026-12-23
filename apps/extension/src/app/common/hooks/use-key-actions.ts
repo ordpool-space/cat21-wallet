@@ -73,14 +73,21 @@ export function useKeyActions() {
       },
 
       async signOut() {
+        /* HACK -- Cat21: everything starts in one step, so the wallet is gone
+           also when the page closes right after. No answer for a site outlives
+           the wallet, and that wait is the longest. Upstream:
         await clearWalletSession();
-        // HACK -- Cat21: no answer for a site outlives the wallet.
-        await dropUndelivered();
         dispatch(resetWallet());
         await clearChromeStorage();
+        */
+        const sessionCleared = clearWalletSession();
+        const answersDropped = dropUndelivered();
+        dispatch(resetWallet());
+        const storageCleared = clearChromeStorage();
         partiallyClearLocalStorage();
         analytics.track('sign_out');
         queryClient.clear();
+        await Promise.all([sessionCleared, storageCleared, answersDropped]);
       },
 
       async lockWallet({ afterLock }: { afterLock?(): void }) {
