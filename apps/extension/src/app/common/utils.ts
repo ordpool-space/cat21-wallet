@@ -106,6 +106,7 @@ export function getUrlHostname(url: string) {
   return new URL(url).hostname;
 }
 
+/* HACK -- Cat21: no screen names a server by its port. Upstream:
 function getUrlPort(url: string) {
   return new URL(url).port;
 }
@@ -114,6 +115,7 @@ export function addPortSuffix(url: string) {
   const port = getUrlPort(url);
   return port ? `:${port}` : '';
 }
+*/
 
 export function doesBrowserSupportWebUsbApi() {
   return Boolean((navigator as any).usb);

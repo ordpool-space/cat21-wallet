@@ -1,4 +1,4 @@
-import { HStack } from 'leather-styles/jsx';
+import { Grid } from 'leather-styles/jsx';
 
 import { Button } from '@leather.io/ui';
 
@@ -14,13 +14,15 @@ export function SignMessageActions(props: StacksSignMessageActionsProps) {
   const { whenWallet } = useWalletType();
 
   return (
-    <HStack gap="space.04">
-      <Button onClick={onSignMessageCancel} variant="outline" width="50%">
+    // HACK -- Cat21: the two buttons share the width that is there. Upstream: an HStack, each
+    // button with width="50%".
+    <Grid columns={2} gap="space.04">
+      <Button onClick={onSignMessageCancel} variant="outline" width="100%">
         Cancel
       </Button>
-      <Button aria-busy={isLoading} onClick={onSignMessage} width="50%">
+      <Button aria-busy={isLoading} onClick={onSignMessage} width="100%">
         {whenWallet({ software: 'Sign', ledger: 'Sign on Ledger' })}
       </Button>
-    </HStack>
+    </Grid>
   );
 }
