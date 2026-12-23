@@ -115,7 +115,7 @@ jobs:
             tests/specs/send/send-btc \
             tests/specs/settings \
             tests/specs/store-migrations \
-            --grep-invert "Rpc: stx_getAddresses|generates the correct stacks address" \
+            --grep-invert "generates the correct stacks address" \
             --shard=${{ matrix.shard }}/2 \
             --workers=1
         env:

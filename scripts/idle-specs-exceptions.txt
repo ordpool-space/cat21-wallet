@@ -11,7 +11,7 @@
 #   goes with apps/web    its subject is apps/web, it stays or goes with that app
 #   one case of a table   a case of a table of tests that does not apply to one row
 # The list only shrinks: a new spec file belongs in a workflow, not here. The
-# number of entries stands in the script and goes down with it.
+# number of exceptions stands in idle-specs-ceiling.txt and goes down with it.
 apps/extension/src/app/features/psbt-signer/psbt-signer.spec.tsx|skips 1|one case of a table
 apps/extension/src/background/messaging/window-not-opened.spec.ts|skips 1|one case of a table
 apps/extension/tests/picture-tools/inherited-approvals-pictures.spec.ts|*|not a test
@@ -23,17 +23,6 @@ apps/extension/tests/specs/manage-tokens/manage-tokens.spec.ts|*|stacks
 apps/extension/tests/specs/manage-transaction/manage-transaction.spec.ts|*|stacks
 apps/extension/tests/specs/network/add-network.spec.ts|*|feature removed
 apps/extension/tests/specs/onboarding/onboarding.spec.ts|Onboarding an existing user > Address generation > Stacks > that restoring a wallet generates the correct stacks address|stacks
-apps/extension/tests/specs/rpc-get-addresses/get-addresses.spec.ts|Rpc: stx_getAddresses > softwareWallet  > the promise resolves with addresses successfully|stacks
-apps/extension/tests/specs/rpc-get-addresses/get-addresses.spec.ts|Rpc: stx_getAddresses > softwareWallet  > the promise rejects when user closes popup window|stacks
-apps/extension/tests/specs/rpc-get-addresses/get-addresses.spec.ts|Rpc: stx_getAddresses > softwareWallet  > it redirects back to get addresses flow when wallet is locked|stacks
-apps/extension/tests/specs/rpc-get-addresses/get-addresses.spec.ts|Rpc: stx_getAddresses > softwareWallet  > it returns testnet addresses with the network param set|stacks
-apps/extension/tests/specs/rpc-get-addresses/get-addresses.spec.ts|Rpc: stx_getAddresses > softwareWallet  > it returns the second accounts data after changing account|stacks
-apps/extension/tests/specs/rpc-get-addresses/get-addresses.spec.ts|Rpc: stx_getAddresses > ledgerWithBitcoinAndStacksKey  > the promise resolves with addresses successfully|stacks
-apps/extension/tests/specs/rpc-get-addresses/get-addresses.spec.ts|Rpc: stx_getAddresses > ledgerWithBitcoinAndStacksKey  > the promise rejects when user closes popup window|stacks
-apps/extension/tests/specs/rpc-get-addresses/get-addresses.spec.ts|Rpc: stx_getAddresses > ledgerWithStacksKeysOnly  > the promise resolves with addresses successfully|stacks
-apps/extension/tests/specs/rpc-get-addresses/get-addresses.spec.ts|Rpc: stx_getAddresses > ledgerWithStacksKeysOnly  > the promise rejects when user closes popup window|stacks
-apps/extension/tests/specs/rpc-get-addresses/get-addresses.spec.ts|Rpc: stx_getAddresses > ledgerWithBitcoinKeysOnly  > the promise resolves with addresses successfully|stacks
-apps/extension/tests/specs/rpc-get-addresses/get-addresses.spec.ts|Rpc: stx_getAddresses > ledgerWithBitcoinKeysOnly  > the promise rejects when user closes popup window|stacks
 apps/extension/tests/specs/rpc-sip30-requests/rpc-stx-call-contract.spec.ts|*|stacks
 apps/extension/tests/specs/rpc-sip30-requests/rpc-stx-deploy-contract.spec.ts|*|stacks
 apps/extension/tests/specs/rpc-sip30-requests/rpc-stx-message-signing.spec.ts|*|stacks

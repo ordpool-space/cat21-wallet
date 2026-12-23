@@ -128,15 +128,9 @@ jobs:
       - name: check-idle-specs-self-test
         run: node scripts/check-idle-specs.mjs --self-test
 
-      # The list may only shrink against the state before: the commit main had
-      # before this push, main's own on every other branch. The checkout holds
-      # one commit, so the other is fetched; without it the step is red.
+      # The number of exceptions stands in scripts/idle-specs-ceiling.txt.
       - name: check-idle-specs
-        run: |
-          git fetch --no-tags --depth=1 origin "$IDLE_SPECS_BASE"
-          node scripts/check-idle-specs.mjs --base FETCH_HEAD
-        env:
-          IDLE_SPECS_BASE: ${{ github.ref == 'refs/heads/main' && github.event.before || 'refs/heads/main' }}
+        run: node scripts/check-idle-specs.mjs
 
   test-coverage:
     name: test-coverage

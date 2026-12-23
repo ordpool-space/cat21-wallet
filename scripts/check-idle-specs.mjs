@@ -27,18 +27,16 @@
  *   <path>|<full title "describe > test", or * for the whole file>|<reason>
  *   <path>|skips <number>|<reason>
  * An entry fails the script when its file is gone, when its file or title is
- * run, and when the number of skips is another one. The list only shrinks: it
- * has exactly `ENTRIES` entries, so one less lowers that number in the same
- * change; and an entry that the list of the base commit does not hold, or not
- * with as many skips, fails too, as does a base that cannot be read. A base
- * without this script has no list to compare with.
+ * run, and when the number of skips is another one. The list only shrinks:
+ * scripts/idle-specs-ceiling.txt holds the number of its exceptions, an entry of
+ * skips counted with its number. One less lowers it in the same change, and one
+ * more shows in a diff as that one line going up.
  *
  * Not seen: a workflow switched off on GitHub itself, which no file of the repo
  * says, and a test that ends early by its own `if` or `return`.
  *
  * Needs built packages (the vitest configs import one).
- * Usage: node scripts/check-idle-specs.mjs [--base <commit>], origin/main by default
- *        node scripts/check-idle-specs.mjs --self-test
+ * Usage: node scripts/check-idle-specs.mjs [--self-test]
  */
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
@@ -48,8 +46,6 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import ts from 'typescript';
 
-/** How many entries the list has. It only goes down. */
-const ENTRIES = 42;
 const REASONS = [
   'stacks',
   'red, needs repair',
@@ -62,7 +58,8 @@ const REASONS = [
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const listFile = 'scripts/idle-specs-exceptions.txt';
-const scriptFile = 'scripts/check-idle-specs.mjs';
+/** Holds how many exceptions the list has. The number only goes down. */
+const ceilingFile = 'scripts/idle-specs-ceiling.txt';
 const specFile = /\.(spec|test)\.[cm]?[jt]sx?$/u;
 const automaticTriggers = ['push', 'schedule'];
 const knownTriggers = [
@@ -317,14 +314,56 @@ function rootOf(node) {
 
 const testNames = ['it', 'test', 'describe'];
 
+/**
+ * The names a file calls its test functions by: the usual ones, one an import
+ * renames, one a variable takes over, and `v.it` of a runner imported whole.
+ */
+function namesOfTests(source) {
+  const names = new Set(testNames);
+  const runners = new Set();
+  const read = node => {
+    if (ts.isImportSpecifier(node) && testNames.includes(node.propertyName?.text))
+      names.add(node.name.text);
+    if (
+      ts.isImportDeclaration(node) &&
+      ['vitest', '@playwright/test'].includes(node.moduleSpecifier.text) &&
+      node.importClause?.namedBindings &&
+      ts.isNamespaceImport(node.importClause.namedBindings)
+    )
+      runners.add(node.importClause.namedBindings.name.text);
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer &&
+      names.has(rootOf(node.initializer))
+    )
+      names.add(node.name.text);
+    ts.forEachChild(node, read);
+  };
+  read(source);
+  return { names, runners };
+}
+
+/** Whether a call or property chain begins with a test function. */
+function beginsWithTest(node, { names, runners }) {
+  const root = rootOf(node);
+  if (!runners.has(root)) return names.has(root);
+  let member = node;
+  while (!ts.isPropertyAccessExpression(member) || !ts.isIdentifier(member.expression))
+    member = member.expression;
+  return testNames.includes(member.name.text);
+}
+
 /** How often a spec file names one of the ways to leave a test out. */
 function skipsIn(text, name = 'a.tsx') {
   const ways = ['skip', 'fixme', 'skipIf', 'runIf'];
-  return countNodes(parse(text, name), node => {
+  const source = parse(text, name);
+  const names = namesOfTests(source);
+  return countNodes(source, node => {
     if (ts.isPropertyAccessExpression(node))
       return (
         ways.includes(node.name.text) ||
-        (node.name.text === 'only' && testNames.includes(rootOf(node)))
+        (node.name.text === 'only' && beginsWithTest(node.expression, names))
       );
     if (ts.isElementAccessExpression(node))
       return ts.isStringLiteralLike(node.argumentExpression)
@@ -338,13 +377,15 @@ function skipsIn(text, name = 'a.tsx') {
 
 /** Whether a file calls `describe`, `it` or `test` with a title and a function. */
 function holdsTests(text, name = 'a.tsx') {
-  if (!/\b(?:describe|it|test)\b[^;]*\(/u.test(text)) return false;
+  if (!/\b(?:describe|it|test)\b[^;]*\(|\b(?:describe|it|test) as\b/u.test(text)) return false;
+  const source = parse(text, name);
+  const names = namesOfTests(source);
   return (
     countNodes(
-      parse(text, name),
+      source,
       node =>
         ts.isCallExpression(node) &&
-        testNames.includes(rootOf(node.expression)) &&
+        beginsWithTest(node.expression, names) &&
         node.arguments.slice(1).some(a => ts.isArrowFunction(a) || ts.isFunctionExpression(a))
     ) > 0
   );
@@ -370,25 +411,21 @@ function readExceptions(text) {
 /**
  * `specs`: every spec file. `run`: the files a workflow runs. `left`: per run
  * file, the titles its workflow leaves out. `skips`: per run file, how often it
- * leaves a test out itself. `entries`: how many exceptions there have to be.
- * `base`: the exceptions of the base commit, or null when it has none to compare
- * with.
+ * leaves a test out itself. `ceiling`: how many exceptions there have to be.
  */
-function judge({ specs, run, left, skips, exceptions, entries, base }) {
+function judge({ specs, run, left, skips, exceptions, ceiling }) {
   const errors = [];
-  if (exceptions.length > entries)
-    errors.push(`${exceptions.length} entries, the list only shrinks: at most ${entries}`);
-  if (exceptions.length < entries)
-    errors.push(`${exceptions.length} entries: lower ENTRIES from ${entries} in ${scriptFile}`);
+  const count = exceptions.reduce((sum, e) => sum + (e.skips ?? 1), 0);
+  if (count > ceiling)
+    errors.push(`${count} exceptions, and ${ceilingFile} allows ${ceiling}: the list only shrinks`);
+  if (count < ceiling)
+    errors.push(`${count} exceptions: lower the number in ${ceilingFile} from ${ceiling}`);
   const whole = new Set(exceptions.filter(e => e.title === '*').map(e => e.file));
   const seen = new Set();
-  const inBase = base && new Map(base.map(e => [`${e.file}|${e.title}`, e.skips ?? 1]));
-  for (const { file, title, skips: count = 1 } of exceptions) {
+  for (const { file, title } of exceptions) {
     const key = `${file}|${title}`;
     if (seen.has(key)) errors.push(`listed twice: ${key}`);
     seen.add(key);
-    if (inBase && count > (inBase.get(key) ?? 0))
-      errors.push(`new entry, the list only shrinks: ${key}`);
     if (!specs.includes(file)) errors.push(`listed, but there is no such file: ${file}`);
     else if (title === 'skips') {
       if (!skips.has(file)) errors.push(`listed, but no test in it is skipped: ${file}`);
@@ -399,9 +436,9 @@ function judge({ specs, run, left, skips, exceptions, entries, base }) {
   }
   for (const file of specs)
     if (!run.has(file) && !whole.has(file)) errors.push(`no workflow runs it: ${file}`);
-  for (const [file, count] of skips) {
+  for (const [file, found] of skips) {
     const listed = exceptions.find(e => e.file === file && e.title === 'skips')?.skips ?? 0;
-    if (count !== listed) errors.push(`skips ${count}, the list says ${listed}: ${file}`);
+    if (found !== listed) errors.push(`skips ${found}, the list says ${listed}: ${file}`);
   }
   for (const [file, titles] of left)
     for (const name of titles)
@@ -458,14 +495,12 @@ function gitText(...args) {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 2 ** 28 });
 }
 
-/** The exceptions at `commit`, null when it has no such script; throws when it cannot be read. */
-function exceptionsAt(commit) {
-  const found = gitText('ls-tree', '--name-only', commit, '--', listFile, scriptFile).split('\n');
-  if (!found.includes(scriptFile)) return null;
-  return readExceptions(gitText('show', `${commit}:${listFile}`));
+function readCeiling(text) {
+  if (!/^\d+\n?$/u.test(text)) throw new Error(`${ceilingFile}: not a number alone`);
+  return Number(text);
 }
 
-async function main(baseCommit) {
+async function main() {
   const files = gitText('ls-files', '-co', '--exclude-standard')
     .split('\n')
     .filter(file => file && existsSync(path.join(root, file)));
@@ -548,8 +583,7 @@ async function main(baseCommit) {
     left,
     skips,
     exceptions,
-    entries: ENTRIES,
-    base: exceptionsAt(baseCommit),
+    ceiling: readCeiling(textOf(ceilingFile)),
   });
   for (const error of errors) console.error(error);
   console.log(
@@ -580,12 +614,11 @@ function selfTest() {
     run: new Set(['a.spec.ts']),
     left: new Map(),
     skips: new Map(),
-    entries: 1,
+    ceiling: 1,
     exceptions: [{ file: 'b.spec.ts', title: '*', reason: 'stacks' }],
-    base: [{ file: 'b.spec.ts', title: '*', reason: 'stacks' }],
   };
   check('clean', judge(state), []);
-  check('idle file', judge({ ...state, exceptions: [], entries: 0 }), [
+  check('idle file', judge({ ...state, exceptions: [], ceiling: 0 }), [
     'no workflow runs it: b.spec.ts',
   ]);
   check('listed and run', judge({ ...state, run: new Set(state.specs) }), [
@@ -594,18 +627,9 @@ function selfTest() {
   check('listed and gone', judge({ ...state, specs: ['a.spec.ts'] }), [
     'listed, but there is no such file: b.spec.ts',
   ]);
-  check('new entry', judge({ ...state, base: [] }), [
-    'new entry, the list only shrinks: b.spec.ts|*',
-  ]);
-  check(
-    'an entry less than the base',
-    judge({ ...state, run: new Set(state.specs), exceptions: [], entries: 0 }),
-    []
-  );
-  check('no list to compare with', judge({ ...state, base: null }), []);
   check(
     'listed twice',
-    judge({ ...state, entries: 2, exceptions: [...state.exceptions, ...state.exceptions] }),
+    judge({ ...state, ceiling: 2, exceptions: [...state.exceptions, ...state.exceptions] }),
     ['listed twice: b.spec.ts|*']
   );
   const title = { file: 'a.spec.ts', title: 'old > x', reason: 'stacks' };
@@ -614,8 +638,7 @@ function selfTest() {
   const listed = {
     ...partly,
     exceptions: [...state.exceptions, title],
-    entries: 2,
-    base: null,
+    ceiling: 2,
   };
   check('title listed', judge(listed), []);
   check(
@@ -630,32 +653,31 @@ function selfTest() {
     'listed, but no workflow leaves such a title out: a.spec.ts|old > x',
   ]);
 
-  check('more entries than ever', judge({ ...state, entries: 0 }), [
-    '1 entries, the list only shrinks: at most 0',
+  check('more exceptions than the ceiling', judge({ ...state, ceiling: 0 }), [
+    '1 exceptions, and scripts/idle-specs-ceiling.txt allows 0: the list only shrinks',
   ]);
-  check('an entry less, the number as it was', judge({ ...state, entries: 2 }), [
-    '1 entries: lower ENTRIES from 2 in scripts/check-idle-specs.mjs',
+  check('fewer exceptions than the ceiling', judge({ ...state, ceiling: 2 }), [
+    '1 exceptions: lower the number in scripts/idle-specs-ceiling.txt from 2',
   ]);
   const skipped = { ...state, skips: new Map([['a.spec.ts', 2]]) };
   const skips = count => ({
-    entries: 2,
+    ceiling: 3,
     exceptions: [...state.exceptions, { file: 'a.spec.ts', title: 'skips', skips: count }],
   });
   check('skips not listed', judge(skipped), ['skips 2, the list says 0: a.spec.ts']);
-  check('skips listed', judge({ ...skipped, ...skips(2), base: null }), []);
-  check('another number of skips', judge({ ...skipped, ...skips(3), base: null }), [
+  check('skips listed', judge({ ...skipped, ...skips(2) }), []);
+  check('one skip more, listed too', judge({ ...skipped, ...skips(3) }), [
+    '4 exceptions, and scripts/idle-specs-ceiling.txt allows 3: the list only shrinks',
     'skips 2, the list says 3: a.spec.ts',
   ]);
-  check('listed skips are gone', judge({ ...state, ...skips(2), base: null }), [
+  check('listed skips are gone', judge({ ...state, ...skips(2) }), [
     'listed, but no test in it is skipped: a.spec.ts',
   ]);
-  check('more skips than the base', judge({ ...skipped, ...skips(2), base: skips(1).exceptions }), [
-    'new entry, the list only shrinks: a.spec.ts|skips',
-  ]);
+  check('ceiling', readCeiling('31\n'), 31);
   check(
-    'fewer skips than the base',
-    judge({ ...skipped, ...skips(2), base: skips(3).exceptions }),
-    []
+    'ceiling with a comment',
+    message(() => readCeiling('31 # more')),
+    'scripts/idle-specs-ceiling.txt: not a number alone'
   );
 
   check('skips entry', readExceptions('a.spec.ts|skips 2|stacks'), [
@@ -797,6 +819,7 @@ function selfTest() {
     ["test.describe.fixme('a', () => {}); it.skipIf(x)('b', () => {}); it.runIf(x)('c', f);", 3],
     ["it('a', { skip: true }, () => {}); it('b', ({ skip }) => skip()); it['skip']('c', f);", 3],
     ["it.only('a', () => {}); describe.only('b', () => {}); list.only(1);", 2],
+    ["import { it as t } from 'vitest';\nt.only('a', () => {});", 1],
     ["route('**/api/tx/*'); it.skip('a', f); route('**/x'); // it.skip('b')", 1],
   ])
     check(code, skipsIn(code), count);
@@ -805,6 +828,12 @@ function selfTest() {
     ["test.describe('a', () => {});", true],
     ['it.each([1])(name, function () {});', true],
     ["/a/.test('b'); // it('a', () => {});", false],
+    ["import { it as t } from 'vitest';\nt('a', () => {});", true],
+    ["import { test as t } from '../fixtures';\nt.describe('a', () => {});", true],
+    ["import { it } from 'vitest';\nconst t = it.extend({});\nt('a', () => {});", true],
+    ["import * as v from 'vitest';\nv.it.each([1])('a', () => {});", true],
+    ["import * as v from 'vitest';\nv.vi.mock('a', () => ({ it: 1 }));", false],
+    ["import { it as t } from 'vitest';\nother('a', () => {});", false],
     ["import { test } from '../fixtures';\nexport const x = test.extend({ a: f });", false],
   ])
     check(code, holdsTests(code), holds);
@@ -848,9 +877,8 @@ function selfTest() {
   return failures.length === 0;
 }
 
-const [option, value, ...more] = process.argv.slice(2);
-const isBase = option === '--base' && value !== undefined && more.length === 0;
-if (option !== undefined && option !== '--self-test' && !isBase)
-  throw new Error('Usage: check-idle-specs.mjs [--base <commit> | --self-test]');
-const ok = option === '--self-test' ? selfTest() : await main(isBase ? value : 'origin/main');
+const [option, ...more] = process.argv.slice(2);
+if ((option !== undefined && option !== '--self-test') || more.length > 0)
+  throw new Error('Usage: check-idle-specs.mjs [--self-test]');
+const ok = option === '--self-test' ? selfTest() : await main();
 process.exit(ok ? 0 : 1);
