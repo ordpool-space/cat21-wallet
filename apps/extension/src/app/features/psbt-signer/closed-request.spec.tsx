@@ -50,6 +50,7 @@ const mocks = vi.hoisted(() => ({
   popup: vi.fn(),
   post: vi.fn(),
   holdsTaproot: vi.fn(),
+  isHolding: false,
 }));
 vi.mock('@app/common/initial-search-params', () => ({
   get initialSearchParams() {
@@ -91,10 +92,17 @@ vi.mock('@app/features/fee-editor/fee-editor.context', () => ({
     onSetSelectedFee: () => undefined,
   }),
 }));
-// Without the first second in which the page takes no press; its own spec covers it.
-vi.mock('@app/features/shown-fee/use-deliberate-press', () => ({
-  useDeliberatePress: () => ({ isHeld: false, pressProps: () => undefined }),
-}));
+// Without the first second in which the page takes no press, unless a test is about it.
+vi.mock('@app/features/shown-fee/use-deliberate-press', async importOriginal => {
+  const { useDeliberatePress } =
+    await importOriginal<typeof import('@app/features/shown-fee/use-deliberate-press')>();
+  return {
+    useDeliberatePress(shown: string) {
+      const press = useDeliberatePress(shown);
+      return mocks.isHolding ? press : { isHeld: false, pressProps: () => undefined };
+    },
+  };
+});
 // The network's rates are current and stay the same.
 vi.mock('@app/query/bitcoin/fees/current-fee-rates', async importOriginal => {
   function peek() {
@@ -314,6 +322,7 @@ beforeEach(() => {
   browser = requestWindow();
   vi.stubGlobal('chrome', browser.chrome);
   vi.stubGlobal('fetch', esploraTxFetch({ [api]: network }).fetch);
+  mocks.isHolding = false;
   mocks.post.mockReset();
   mocks.holdsTaproot.mockReset();
   mocks.holdsTaproot.mockResolvedValue(false);
@@ -1255,6 +1264,58 @@ describe('a request the person cancelled', () => {
     fireEvent.click(screen.getByText('Approve'));
     await closeWindow();
     expect(browser.answers).toEqual([rejected]);
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
+});
+
+describe('the first second of a sendTransfer request, in which Approve is off', () => {
+  beforeEach(() => {
+    mocks.isHolding = true;
+  });
+  function approveButton() {
+    return screen.getByText('Approve').closest('button');
+  }
+  async function pressInFirstSecond() {
+    await screen.findByText('Approve');
+    await settle();
+    expect(approveButton()).toHaveProperty('disabled', true);
+    fireEvent.click(screen.getByText('Approve'));
+    await settle();
+  }
+
+  it('is no approval: a window closed in it gives the rejection', async () => {
+    await openRequest('sendTransfer');
+    await pressInFirstSecond();
+    await closeWindow();
+    expect(browser.answers).toEqual([rejected]);
+    expect(mocks.post).not.toHaveBeenCalled();
+  });
+
+  it('ends, and the press after it sends', async () => {
+    mocks.post.mockReturnValue(new Promise(() => undefined));
+    await openRequest('sendTransfer');
+    await pressInFirstSecond();
+    expect(mocks.post).not.toHaveBeenCalled();
+    await waitFor(() => expect(approveButton()).toHaveProperty('disabled', false), {
+      timeout: 3_000,
+    });
+    fireEvent.click(screen.getByText('Approve'));
+    await postedTxid();
+  });
+
+  it('does not give Approve back when the request was approved before', async () => {
+    await openRequest('sendTransfer');
+    await screen.findByText('Approve');
+    await settle();
+    await browser.chrome.storage.session.set({
+      [`request-note-${requestKey()}`]: { stage: 'later' },
+    });
+    showPage('sendTransfer');
+    await screen.findByText(alreadyApproved);
+    await act(() => new Promise(resolve => setTimeout(resolve, 1_200)));
+    expect(approveButton()).toHaveProperty('disabled', true);
+    fireEvent.click(screen.getByText('Approve'));
+    await settle();
     expect(mocks.post).not.toHaveBeenCalled();
   });
 });
