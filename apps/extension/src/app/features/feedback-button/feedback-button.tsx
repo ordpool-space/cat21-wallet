@@ -1,10 +1,11 @@
-import { Box, Flex } from 'leather-styles/jsx';
+import { Box, Flex, Stack, styled } from 'leather-styles/jsx';
 
 import { Button, MegaphoneIcon } from '@leather.io/ui';
 
-import { openFeedbackSheet } from '@shared/utils/analytics';
+import { issuesPageUrl, neverSendSecretKeyText } from '@shared/issues-page';
 
 import { useThemeSwitcher } from '@app/common/theme-provider';
+import { openInNewTab } from '@app/common/utils/open-in-new-tab';
 
 export function FeedbackButton() {
   const { theme } = useThemeSwitcher();
@@ -14,6 +15,9 @@ export function FeedbackButton() {
       bg="ink.background-primary"
       variant="ghost"
       size="sm"
+      // HACK -- Cat21: the button is as high as its two lines and their padding.
+      height="auto"
+      py="space.02"
       pos="fixed"
       bottom="space.04"
       right="space.04"
@@ -30,13 +34,22 @@ export function FeedbackButton() {
           : undefined
       }
       zIndex={9}
-      onClick={openFeedbackSheet}
+      // HACK -- Cat21: feedback goes to the issues page, like Help. Upstream:
+      // onClick={openFeedbackSheet}
+      onClick={() => {
+        openInNewTab(issuesPageUrl);
+      }}
     >
       <Flex>
         <Box mr="space.01" mt="2px">
           <MegaphoneIcon variant="small" />
         </Box>
-        Give feedback
+        <Stack gap="space.00" alignItems="flex-start">
+          <styled.span>Give feedback</styled.span>
+          <styled.span textStyle="caption.01" color="ink.text-subdued">
+            {neverSendSecretKeyText}
+          </styled.span>
+        </Stack>
       </Flex>
     </Button>
   );

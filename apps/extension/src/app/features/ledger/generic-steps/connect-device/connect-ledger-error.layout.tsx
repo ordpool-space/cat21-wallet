@@ -2,7 +2,7 @@ import { Box, Flex, HStack, Stack, styled } from 'leather-styles/jsx';
 
 import { Button, Callout, CircleIcon, Link } from '@leather.io/ui';
 
-import { issuesPageUrl } from '@shared/issues-page';
+import { issuesPageUrl, neverSendSecretKeyText } from '@shared/issues-page';
 
 import { walletName } from '@app/components/wallet-name';
 import { ConnectLedgerErr } from '@app/features/ledger/illustrations/ledger-illu-connect-ledger-error';
@@ -67,6 +67,10 @@ export function ConnectLedgerErrorLayout(props: ConnectLedgerErrorLayoutProps) {
           Support Page
         </Link>
       </HStack>
+      {/* HACK -- Cat21: what never to send, where the way to the issues page is. */}
+      <styled.span color="ink.text-subdued" mt="space.01" textStyle="label.03">
+        {neverSendSecretKeyText}
+      </styled.span>
     </LedgerWrapper>
   );
 }

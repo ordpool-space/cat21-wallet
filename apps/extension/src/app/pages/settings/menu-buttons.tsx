@@ -23,7 +23,7 @@ import {
 // HACK -- Cat21: see the Help button.
 import { issuesPageUrl, neverSendSecretKeyText } from '@shared/issues-page';
 import { RouteUrls } from '@shared/route-urls';
-import { analytics, openFeedbackSheet } from '@shared/utils/analytics';
+import { analytics } from '@shared/utils/analytics';
 
 import { useHasKeys } from '@app/common/hooks/auth/use-has-keys';
 import { useWalletType } from '@app/common/use-wallet-type';
@@ -122,7 +122,12 @@ export function MenuButtons() {
         data-testid={SettingsSelectors.FeedbackMenuItem}
         variant="external"
         title="Feedback"
-        onClick={() => openFeedbackSheet()}
+        // HACK -- Cat21: feedback goes to the issues page, like Help. Upstream:
+        // onClick={() => openFeedbackSheet()}
+        caption={neverSendSecretKeyText}
+        onClick={() => {
+          openInNewTab(issuesPageUrl);
+        }}
         icon={<MegaphoneIcon />}
       />
 

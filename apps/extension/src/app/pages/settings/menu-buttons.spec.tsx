@@ -47,6 +47,15 @@ test('Help opens the issues page of this wallet and says what never to send', ()
   ]);
 });
 
+test('Feedback opens the issues page of this wallet and says what never to send', () => {
+  const feedback = screen.getByTestId(SettingsSelectors.FeedbackMenuItem);
+  expect(feedback.textContent).toBe('FeedbackNever send anyone your Secret Key.');
+  fireEvent.click(feedback);
+  expect(openInNewTab.mock.calls).toEqual([
+    ['https://github.com/ordpool-space/cat21-wallet/issues'],
+  ]);
+});
+
 test('the settings have no page for developers', () => {
   // The mark of a tooltip is a button without a text.
   const names = screen.getAllByRole('button').map(button => button.textContent);
@@ -56,6 +65,6 @@ test('the settings have no page for developers', () => {
     'Cat21 Agent Mode',
     'Notification',
     'HelpNever send anyone your Secret Key.',
-    'Feedback',
+    'FeedbackNever send anyone your Secret Key.',
   ]);
 });
