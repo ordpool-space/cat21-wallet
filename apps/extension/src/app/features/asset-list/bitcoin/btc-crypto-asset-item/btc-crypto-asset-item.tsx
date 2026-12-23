@@ -7,10 +7,7 @@ import { type SerializedCryptoAssetId, getAssetId, serializeAssetId } from '@lea
 
 import { formatCurrency } from '@app/common/currency-formatter';
 import { CryptoAssetItemLayout } from '@app/components/crypto-asset-item/crypto-asset-item.layout';
-import { DepositItem } from '@app/components/deposit-item/deposit-item';
 import { useIsPrivateMode } from '@app/store/settings/settings.selectors';
-
-import { useCryptoAssetBuy } from '../../utils';
 
 const btcAssetId = serializeAssetId(getAssetId(btcAsset));
 
@@ -19,37 +16,20 @@ interface BtcCryptoAssetItemProps {
   isLoading: boolean;
   isLoadingAdditionalData?: boolean;
   onSelectAsset?(assetId: SerializedCryptoAssetId): void;
-  showDepositButtons?: boolean;
 }
 export function BtcCryptoAssetItem({
   balance,
   isLoading,
   onSelectAsset: _onSelectAsset,
   isLoadingAdditionalData,
-  showDepositButtons,
 }: BtcCryptoAssetItemProps) {
   const isPrivate = useIsPrivateMode();
-  const { onBuy, showBuyButton } = useCryptoAssetBuy(btcAsset);
 
   const icon = <BtcAvatarIcon size="xl" indicator={<BitcoinFilledCircleIcon variant="small" />} />;
   const dataTestId = CoreAssetSelectors.BtcAsset;
   const titleLeft = 'Bitcoin';
   const captionLeft = 'BTC';
   const onSelectAsset = _onSelectAsset ? () => _onSelectAsset(btcAssetId) : undefined;
-
-  if (showDepositButtons && showBuyButton) {
-    return (
-      <DepositItem
-        onBuy={onBuy}
-        dataTestId={dataTestId}
-        buttonDataTestId={CoreAssetSelectors.BtcAssetBuyButton}
-        titleLeft={titleLeft}
-        icon={icon}
-        captionLeft={captionLeft}
-        onSelectAsset={onSelectAsset}
-      />
-    );
-  }
 
   return (
     <CryptoAssetItemLayout

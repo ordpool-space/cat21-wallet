@@ -3,7 +3,7 @@
  * ships zero telemetry per PRIVACY-POLICY.md. The upstream Leather
  * surface shipped a clientId-derived identifier + app version to
  * LaunchDarkly on every popup open; the returned flags were
- * Leather-only (onramper buy/sell, swap revamp) and unused on the
+ * Leather-only (swap revamp) and unused on the
  * cat21 paths.
  *
  * The exports stay so the upstream call sites still compile.
@@ -26,16 +26,12 @@ export function createLaunchDarklyProvider(): Promise<typeof NoopProvider> {
 }
 
 interface FeatureFlags {
-  releaseOnramperBuy: boolean;
-  releaseOnramperSell: boolean;
   assetsRevamp: boolean;
   activityRevamp: boolean;
   releaseTrendingTokens: boolean;
 }
 
 const ALL_FLAGS_DISABLED: FeatureFlags = {
-  releaseOnramperBuy: false,
-  releaseOnramperSell: false,
   assetsRevamp: false,
   activityRevamp: false,
   releaseTrendingTokens: false,

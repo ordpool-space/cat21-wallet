@@ -4,10 +4,6 @@ import { Flex, styled } from 'leather-styles/jsx';
 
 import { RouteUrls } from '@shared/route-urls';
 
-import { whenPageMode } from '@app/common/utils';
-import { openIndexPageInNewTab } from '@app/common/utils/open-in-new-tab';
-import { useFlags } from '@app/features/feature-flags';
-
 interface TokenDetailsPillButtonProps {
   label: string;
   onClick(): void;
@@ -43,27 +39,11 @@ function TokenDetailsPillButton({ label, onClick, disabled, testId }: TokenDetai
 
 interface TokenDetailsActionsRowProps {
   receivePath: string;
-  isBuyEnabled?: boolean;
 }
 
-export function TokenDetailsActionsRow({
-  receivePath,
-  isBuyEnabled = true,
-}: TokenDetailsActionsRowProps) {
+export function TokenDetailsActionsRow({ receivePath }: TokenDetailsActionsRowProps) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { releaseOnramperBuy } = useFlags();
-
-  function pageModeRoutingAction(url: string) {
-    return whenPageMode({
-      full() {
-        void navigate(url);
-      },
-      popup() {
-        void openIndexPageInNewTab(url);
-      },
-    })();
-  }
 
   return (
     <Flex
@@ -89,14 +69,6 @@ export function TokenDetailsActionsRow({
         onClick={() => void navigate(receivePath, { state: { backgroundLocation: location } })}
         testId="token-details-receive-btn"
       />
-      {releaseOnramperBuy && (
-        <TokenDetailsPillButton
-          label="Buy"
-          disabled={!isBuyEnabled}
-          onClick={() => pageModeRoutingAction(RouteUrls.Fund)}
-          testId="token-details-buy-btn"
-        />
-      )}
     </Flex>
   );
 }

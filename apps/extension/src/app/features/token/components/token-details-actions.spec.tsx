@@ -2,15 +2,12 @@
 import { MemoryRouter } from 'react-router';
 
 import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { TokenDetailsActionsRow } from './token-details-actions';
 
 /* HACK -- Cat21: the wallet has no swap, so the token details actions offer
-   Send and Receive and no Swap. The feature flags are mocked as the row's
-   collaborator. */
-
-vi.mock('@app/features/feature-flags', () => ({ useFlags: () => ({ releaseOnramperBuy: false }) }));
+   Send and Receive and no Swap. */
 
 afterEach(cleanup);
 

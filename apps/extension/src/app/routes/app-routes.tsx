@@ -26,7 +26,6 @@ import { HomeHeader } from '@app/features/container/headers/home.header';
  */
 import { IncreaseBtcFeeSheet } from '@app/features/dialogs/transaction-action-dialog/increase-btc-fee-dialog';
 import { RouterErrorBoundary } from '@app/features/errors/app-error-boundary';
-import { useFlags } from '@app/features/feature-flags';
 import { TokenDetails } from '@app/features/token/token-details';
 import { Cat21AgentPolicyWizard } from '@app/pages/cat21-agent-policy-wizard/cat21-agent-policy-wizard';
 import { Cat21BuyPage } from '@app/pages/cat21-buy/cat21-buy-page';
@@ -35,7 +34,6 @@ import { Cat21CreateAskPage } from '@app/pages/cat21-create-ask/cat21-create-ask
 import { Cat21ListPage } from '@app/pages/cat21-list/cat21-list-page';
 import { Cat21MintPage } from '@app/pages/cat21-mint/cat21-mint-page';
 import { Cat21TransferPage } from '@app/pages/cat21-transfer/cat21-transfer-page';
-import { FundPage } from '@app/pages/fund/fund';
 import { Home } from '@app/pages/home/home';
 import { LegacyAccountAuth } from '@app/pages/legacy-account-auth/legacy-account-auth';
 import { ManageTokensPage } from '@app/pages/manage-tokens/manage-tokens';
@@ -52,7 +50,6 @@ import { ForgotPassword } from '@app/pages/onboarding/sign-in/forgot-password';
 import { SignIn } from '@app/pages/onboarding/sign-in/sign-in';
 import { WelcomePage } from '@app/pages/onboarding/welcome/welcome';
 import { RequestError } from '@app/pages/request-error/request-error';
-import { SellPage } from '@app/pages/sell/sell';
 /* HACK -- Cat21: BroadcastError import hidden — only consumer was the Stacks
  * increase-fee broadcast-error route, which is gone per ADR-1. Original:
  * import { BroadcastError } from '@app/pages/send/broadcast-error/broadcast-error';
@@ -93,8 +90,6 @@ export const homePageModalRoutes = (
 );
 
 function useAppRoutes() {
-  const { releaseOnramperBuy, releaseOnramperSell } = useFlags();
-
   return sentryCreateBrowserRouter(
     createRoutesFromElements(
       <Route element={<Container />}>
@@ -148,28 +143,6 @@ function useAppRoutes() {
               <Route path={RouteUrls.AddNetwork} element={<AccountGate><CurrentAddNetwork /></AccountGate>} />
               <Route path={RouteUrls.EditNetwork} element={<AccountGate><CurrentEditNetwork /></AccountGate>} />
           */}
-
-          {releaseOnramperBuy && (
-            <Route
-              path={RouteUrls.Fund}
-              element={
-                <AccountGate>
-                  <FundPage />
-                </AccountGate>
-              }
-            />
-          )}
-
-          {releaseOnramperSell && (
-            <Route
-              path={RouteUrls.Sell}
-              element={
-                <AccountGate>
-                  <SellPage />
-                </AccountGate>
-              }
-            />
-          )}
 
           {sendCryptoAssetFormRoutes}
 

@@ -83,9 +83,6 @@ jobs:
           BITFLOW_PROVIDER_ADDRESS: ${{ vars.PUBLIC_BITFLOW_PROVIDER_ADDRESS }}
           PR_NUMBER: ${{ github.event.number }}
           COMMIT_SHA: ${{ needs.sha-hash.outputs.SHORT_SHA }}
-          ONRAMPER_API_KEY: ${{ vars.PUBLIC_ONRAMPER_API_KEY }}
-          ONRAMPER_WIDGET_HOST: ${{ vars.PUBLIC_ONRAMPER_WIDGET_HOST }}
-          ONRAMPER_SIGNING_SECRET: ${{ vars.PUBLIC_ONRAMPER_SIGNING_SECRET }}
 
       - name: check-built-extension
         working-directory: apps/extension

@@ -222,7 +222,7 @@ export const CAT21_WALLET_MAPPING: readonly MappingArea[] = [
       { id: 'PRIV-08', value: 'bitcoin API only', status: 'match', ref: '-' },
       { id: 'PRIV-09', value: 'images.leather.io', status: 'open', ref: 'C-27' },
       { id: 'PRIV-10', value: 'no remote avatar', status: 'match', ref: '-' },
-      { id: 'PRIV-11', value: 'frame-src *.onramper.com', status: 'match', ref: '-' },
+      { id: 'PRIV-11', value: "frame-src 'none'", status: 'match', ref: '-' },
       { id: 'PRIV-12', value: 'compliance check off', status: 'match', ref: '-' },
       { id: 'PRIV-13', value: 'bundled config', status: 'match', ref: '-' },
       { id: 'PRIV-14', value: 'five hosts refused', status: 'match', ref: '-' },

@@ -18,7 +18,6 @@ export class HomePage {
   readonly signOutDeleteWalletBtn: Locator;
   readonly signOutSettingsListItem: Locator;
   readonly lockSettingsListItem: Locator;
-  readonly fundAccountBtn: Locator;
   readonly manageTokensBtn: Locator;
   readonly assetList: Locator;
   readonly manageTokensAssetsList: Locator;
@@ -49,7 +48,6 @@ export class HomePage {
     );
     this.signOutSettingsListItem = page.getByTestId(SettingsSelectors.SignOutListItem);
     this.lockSettingsListItem = page.getByTestId(SettingsSelectors.LockListItem);
-    this.fundAccountBtn = page.getByTestId(HomePageSelectors.FundAccountBtn);
     this.manageTokensBtn = page.getByTestId(HomePageSelectors.ManageTokensBtn);
     this.assetList = page.getByTestId(HomePageSelectors.AssetList);
     this.manageTokensAssetsList = page.getByTestId(HomePageSelectors.ManageTokensAssetsList);
@@ -113,10 +111,6 @@ export class HomePage {
   async lock() {
     await this.clickSettingsButton();
     await this.lockSettingsListItem.click();
-  }
-
-  async goToFundChooseCurrencyPage() {
-    await this.fundAccountBtn.click();
   }
 
   async goToManageTokensPage() {

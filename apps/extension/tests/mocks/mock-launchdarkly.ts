@@ -5,13 +5,6 @@ const launchDarklyEvalx = '**/sdk/evalx/**';
 const launchDarklyStream = '**/eval/**';
 
 const flagData = {
-  releaseOnramperBuy: {
-    flagVersion: 7,
-    trackEvents: false,
-    value: true,
-    variation: 0,
-    version: 8,
-  },
   releaseTrendingTokens: {
     flagVersion: 1,
     trackEvents: false,

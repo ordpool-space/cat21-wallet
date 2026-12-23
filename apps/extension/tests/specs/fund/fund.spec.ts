@@ -38,25 +38,15 @@ test.describe('Fund', () => {
       await onboardingPage.signInWithTestAccount(extensionId);
     });
 
-    test('that STX asset shows a buy button that forwards to fund page', async ({
-      homePage,
-      page,
-    }) => {
-      const stxAsset = homePage.assetList.getByTestId(CoreAssetSelectors.StxAsset);
-      const buyButton = stxAsset.getByTestId(CoreAssetSelectors.StxAssetBuyButton);
-      await buyButton.click();
-
-      await expect(page).toHaveURL(/fund\/stacks/);
+    // HACK -- Cat21: the wallet sells no bitcoin and opens no provider that does.
+    test('that STX asset shows no buy button', async ({ homePage, page }) => {
+      await expect(homePage.assetList.getByTestId(CoreAssetSelectors.StxAsset)).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Buy' })).toHaveCount(0);
     });
-    test('that BTC asset shows a buy button that forwards to fund page', async ({
-      homePage,
-      page,
-    }) => {
-      const btcAsset = homePage.assetList.getByTestId(CoreAssetSelectors.BtcAsset);
-      const buyButton = btcAsset.getByTestId(CoreAssetSelectors.BtcAssetBuyButton);
-      await buyButton.click();
-
-      await expect(page).toHaveURL(/fund\/bitcoin/);
+    // HACK -- Cat21: the wallet sells no bitcoin and opens no provider that does.
+    test('that BTC asset shows no buy button', async ({ homePage, page }) => {
+      await expect(homePage.assetList.getByTestId(CoreAssetSelectors.BtcAsset)).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Buy' })).toHaveCount(0);
     });
   });
 });

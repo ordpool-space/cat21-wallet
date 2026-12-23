@@ -8,9 +8,6 @@ import { type SerializedCryptoAssetId, getAssetId, serializeAssetId } from '@lea
 
 import { formatCurrency } from '@app/common/currency-formatter';
 import { CryptoAssetItemLayout } from '@app/components/crypto-asset-item/crypto-asset-item.layout';
-import { DepositItem } from '@app/components/deposit-item/deposit-item';
-
-import { useCryptoAssetBuy } from '../../utils';
 
 const stxAssetId = serializeAssetId(getAssetId(stxAsset));
 
@@ -19,7 +16,6 @@ interface StxCryptoAssetItemProps {
   isLoading: boolean;
   isPrivate?: boolean;
   onSelectAsset?(assetId: SerializedCryptoAssetId): void;
-  showDepositButtons?: boolean;
 }
 
 export function StxCryptoAssetItem({
@@ -27,10 +23,7 @@ export function StxCryptoAssetItem({
   isLoading,
   isPrivate,
   onSelectAsset: _onSelectAsset,
-  showDepositButtons,
 }: StxCryptoAssetItemProps) {
-  const { onBuy, showBuyButton } = useCryptoAssetBuy(stxAsset);
-
   const { lockedBalance, totalBalance } = balance.stx;
   const showLockedBalance = lockedBalance.amount.isGreaterThan(0) && !isPrivate;
 
@@ -48,20 +41,6 @@ export function StxCryptoAssetItem({
   const titleLeft = 'Stacks';
   const captionLeft = 'STX';
   const onSelectAsset = _onSelectAsset ? () => _onSelectAsset(stxAssetId) : undefined;
-
-  if (showDepositButtons && showBuyButton) {
-    return (
-      <DepositItem
-        onBuy={onBuy}
-        dataTestId={dataTestId}
-        buttonDataTestId={CoreAssetSelectors.StxAssetBuyButton}
-        titleLeft={titleLeft}
-        icon={icon}
-        captionLeft={captionLeft}
-        onSelectAsset={onSelectAsset}
-      />
-    );
-  }
 
   return (
     <CryptoAssetItemLayout
