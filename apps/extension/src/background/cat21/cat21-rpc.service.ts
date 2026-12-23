@@ -99,6 +99,13 @@ type FundingPinCoin = CoreFundingUtxo & FundingPinContent;
 // HACK -- Cat21: removed `export` (pre-wired for iter 10/11 consumers (popup pages + agent-policy store); restore on wire-up). HARD RULE #5: restore on consumer wire-up.
 type TransferUtxo = Cat21TransferCatInput;
 
+/** An action as its dialog declares it: three are paid from a funding coin, two are not. */
+type FundedOrFreeAction =
+  | { kind: 'mint'; intent: Cat21MintIntent }
+  | { kind: 'transfer'; intent: Cat21TransferIntent }
+  | { kind: 'place_bid'; intent: Cat21PlaceBidIntent }
+  | { kind: 'create_ask' | 'accept_bid' };
+
 /**
  * Active-account context the service needs to build a signable PSBT.
  * The dispatcher (background page) resolves this at call time from the
@@ -564,27 +571,9 @@ export class Cat21RpcService {
      */
     assetConsents: readonly AssetConsent[] = []
   ): Promise<Cat21RpcResult> {
-    // Resolve the cat UTXO up front (synchronous, cached): its value is the
-    // transfer's real outflow (the whole UTXO moves to the recipient), and
-    // the cap gate inside openPipeline must see it. The intent alone doesn't
-    // carry it, so we feed it as the spend override; without it the amount
-    // caps would undercount a large-value cat.
-    // The gate first: the cat is read only under a cat id the gate accepted
-    // (a malformed id or cat21-ord's key is refused with the gate's reason).
-    const gated = this.gatePipeline({ kind: 'transfer', intent });
-    if ('result' in gated) return gated.result;
-    let catUtxo: TransferUtxo;
-    try {
-      catUtxo = this.deps.resolveCatUtxo(gated.resources.catId);
-    } catch (err) {
-      return denied('intent-invariant-violated', `cat-utxo-resolve-failed: ${errorDetail(err)}`);
-    }
-
-    const opened = this.openPipeline({ kind: 'transfer', intent }, transport, {
-      spendSats: catUtxo.value,
-    });
+    const opened = this.openTransfer(intent, transport);
     if ('result' in opened) return opened.result;
-    const { mode, accountCtx } = opened;
+    const { mode, accountCtx, catUtxo } = opened;
     const consentDenial = consentsNotAllowed(assetConsents, mode);
     if (consentDenial) return consentDenial;
 
@@ -919,33 +908,9 @@ export class Cat21RpcService {
      */
     selectedFundingUtxo?: FundingPinCoin | null
   ): Promise<Cat21RpcResult> {
-    const gated = this.gatePipeline({ kind: 'place_bid', intent });
-    if ('result' in gated) return gated.result;
-
-    // The seller's cat UTXO, resolved on-chain by cat21-ord (current
-    // location + the seller's scriptPubKey; this is NOT our own cat).
-    // That resolver is authoritative for where the cat lives right now,
-    // so there's no separate "expected outpoint" to cross-check against
-    // (unlike acceptBid, where the seller declares expectedSellerUtxo).
-    // Resolved before the policy gate, which checks the address the cat
-    // sits at as a counterparty, under the cat id the gate normalised. A
-    // moved cat's current UTXO differs from its mint txid.
-    let sellerCatUtxo: TransferUtxo;
-    try {
-      sellerCatUtxo = this.deps.resolveCatUtxo(gated.resources.catId);
-    } catch (err) {
-      return denied('intent-invariant-violated', `cat-utxo-resolve-failed: ${errorDetail(err)}`);
-    }
-
-    const opened = this.resolvePipelineMode(gated, intent, transport, {
-      counterpartyAddresses: createBidCounterparties({
-        sellerPaymentAddress: intent.sellerPaymentAddress,
-        targetCatScriptPubKey: sellerCatUtxo.scriptPubKey,
-        network: walletNetworkToSdkNetwork(gated.accountCtx.network),
-      }),
-    });
+    const opened = this.openPlaceBid(intent, transport);
     if ('result' in opened) return opened.result;
-    const { mode, accountCtx } = opened;
+    const { mode, accountCtx, resources, sellerCatUtxo } = opened;
 
     const paymentPublicKey = accountCtx.paymentPublicKey;
     // The cat lands at the buyer's ordinals (taproot) address. Fail
@@ -972,8 +937,8 @@ export class Cat21RpcService {
       sellerCoin = await readBidCatUtxo(
         {
           expectedSellerUtxo: { txid: sellerCatUtxo.txid, vout: sellerCatUtxo.vout },
-          expectedCatIds: gated.resources.expectedCatIds,
-          expectedInscriptionIds: gated.resources.expectedInscriptionIds,
+          expectedCatIds: resources.expectedCatIds,
+          expectedInscriptionIds: resources.expectedInscriptionIds,
         },
         this.deps.catUtxoContent
       );
@@ -1006,8 +971,8 @@ export class Cat21RpcService {
           },
           // The bid names everything it buys (ord's `offer accept` rule, the
           // one the seller's accept applies); the core refuses a mismatch.
-          expectedCatIds: gated.resources.expectedCatIds,
-          expectedInscriptionIds: gated.resources.expectedInscriptionIds,
+          expectedCatIds: resources.expectedCatIds,
+          expectedInscriptionIds: resources.expectedInscriptionIds,
           priceSats: intent.bidSats,
           feeRatePerVbyte: intent.feeRate,
           ...funding.params,
@@ -1083,6 +1048,77 @@ export class Cat21RpcService {
     const gated = this.gatePipeline(operation);
     if ('result' in gated) return gated;
     return this.resolvePipelineMode(gated, operation.intent, transport, resolved);
+  }
+
+  /** A transfer's preamble: the gate, the cat's coin, then the caps on its whole value. */
+  private openTransfer(intent: Cat21TransferIntent, transport: Cat21Transport) {
+    // Resolve the cat UTXO up front (synchronous, cached): its value is the
+    // transfer's real outflow (the whole UTXO moves to the recipient), and
+    // the cap gate inside openPipeline must see it. The intent alone doesn't
+    // carry it, so we feed it as the spend override; without it the amount
+    // caps would undercount a large-value cat.
+    // The gate first: the cat is read only under a cat id the gate accepted
+    // (a malformed id or cat21-ord's key is refused with the gate's reason).
+    const gated = this.gatePipeline({ kind: 'transfer', intent });
+    if ('result' in gated) return gated;
+    const cat = this.readCatUtxo(gated.resources.catId);
+    if ('result' in cat) return cat;
+    const opened = this.openPipeline({ kind: 'transfer', intent }, transport, {
+      spendSats: cat.catUtxo.value,
+    });
+    return 'result' in opened ? opened : { ...opened, catUtxo: cat.catUtxo };
+  }
+
+  /** A bid's preamble: the gate, the seller's coin, then the caps with whom the bid pays. */
+  private openPlaceBid(intent: Cat21PlaceBidIntent, transport: Cat21Transport) {
+    const gated = this.gatePipeline({ kind: 'place_bid', intent });
+    if ('result' in gated) return gated;
+    // The seller's cat UTXO, resolved on-chain by cat21-ord (current
+    // location + the seller's scriptPubKey; this is NOT our own cat).
+    // That resolver is authoritative for where the cat lives right now,
+    // so there's no separate "expected outpoint" to cross-check against
+    // (unlike acceptBid, where the seller declares expectedSellerUtxo).
+    // Resolved before the policy gate, which checks the address the cat
+    // sits at as a counterparty, under the cat id the gate normalised. A
+    // moved cat's current UTXO differs from its mint txid.
+    const cat = this.readCatUtxo(gated.resources.catId);
+    if ('result' in cat) return cat;
+    const opened = this.resolvePipelineMode(gated, intent, transport, {
+      counterpartyAddresses: createBidCounterparties({
+        sellerPaymentAddress: intent.sellerPaymentAddress,
+        targetCatScriptPubKey: cat.catUtxo.scriptPubKey,
+        network: walletNetworkToSdkNetwork(gated.accountCtx.network),
+      }),
+    });
+    return 'result' in opened ? opened : { ...opened, sellerCatUtxo: cat.catUtxo };
+  }
+
+  private readCatUtxo(catId: CatId): { result: Cat21RpcResult } | { catUtxo: TransferUtxo } {
+    try {
+      return { catUtxo: this.deps.resolveCatUtxo(catId) };
+    } catch (err) {
+      return {
+        result: denied('intent-invariant-violated', `cat-utxo-resolve-failed: ${errorDetail(err)}`),
+      };
+    }
+  }
+
+  /**
+   * The account's limit that would refuse this action whatever pays for it, or
+   * null: the same preamble its execute runs, up to the caps. Null for an ask
+   * and an accept, which spend no coin of their own. Reads only.
+   */
+  limitRefusal(action: FundedOrFreeAction, transport: Cat21Transport) {
+    const opened = this.openFunded(action, transport);
+    if (opened == null || !('result' in opened) || opened.result.ok) return null;
+    return opened.result.value.reason === 'policy-denied' ? opened.result.value : null;
+  }
+
+  private openFunded(action: FundedOrFreeAction, transport: Cat21Transport) {
+    if (action.kind === 'mint') return this.openPipeline(action, transport);
+    if (action.kind === 'transfer') return this.openTransfer(action.intent, transport);
+    if (action.kind === 'place_bid') return this.openPlaceBid(action.intent, transport);
+    return null;
   }
 
   /**

@@ -47,7 +47,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
  *      notice names neither, and Approve stays live.
  *      `seedDirtyCoin` seeds it through an ord wallet of its own (a name unique
  *      to the call), so it draws on no other spec's coins.
- *   3. INSUFFICIENT: no covering coin, add-funds notice, Approve live.
+ *   3. INSUFFICIENT: no covering coin, add-funds notice, Approve held.
  *
  * Fresh mnemonic per test. Prereq: regtest stack with full ord (:8081),
  * `--with-ord-stock`.
@@ -250,7 +250,7 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
     await page.screenshot({ path: path.join(OUT_DIR, 'mint-notice-inscription-popup-390.png') });
   });
 
-  test('INSUFFICIENT: no covering coin — add-funds notice, Approve live', async ({
+  test('INSUFFICIENT: no covering coin: add-funds notice, Approve held', async ({
     context,
     page,
     extensionId,
@@ -271,9 +271,8 @@ test.describe('CAT-21 mint funding-safety notice (manual Path 2, regtest)', () =
 
     const notice = page.getByTestId('cat21-funding-notice-insufficient');
     await notice.waitFor({ state: 'visible', timeout: 30_000 });
-    // No covering coin to lose, so a click is safe (the service blocks it, and a
-    // cap violation would surface first): Approve stays live.
-    await expect(page.getByTestId('cat21-confirmation-approve')).toBeEnabled();
+    // Nothing pays for the mint: the notice says why, and Approve waits.
+    await expect(page.getByTestId('cat21-confirmation-approve')).toBeDisabled();
     await page.screenshot({ path: path.join(OUT_DIR, 'mint-insufficient-popup-390.png') });
   });
 

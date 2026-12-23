@@ -46,30 +46,38 @@ export function paymentCoin(tag: string, value: number, inscribed = false): Plai
   };
 }
 
+function isOrdOutputLookup(url: URL) {
+  return /^ord\.(cat21|ordpool)\.space$/.test(url.hostname) && url.pathname.startsWith('/output/');
+}
+
+/** Both ords' answers for `coins`; a read of any other output is left to the next route. */
+export async function mockOrdOutputs(context: BrowserContext, coins: PlainSendCoin[]) {
+  await context.route(isOrdOutputLookup, route => {
+    const url = new URL(route.request().url());
+    const outpoint = decodeURIComponent(url.pathname.slice('/output/'.length));
+    const coin = coins.find(c => `${c.txid}:${c.vout}` === outpoint);
+    if (!coin) return route.fallback();
+    const answer = {
+      address: coin.address,
+      indexed: true,
+      value: coin.value,
+      // Common sats, inside one block's subsidy.
+      sat_ranges: [[1953000000001000, 1953000000001000 + coin.value]],
+    };
+    if (url.hostname === 'ord.cat21.space') {
+      return route.fulfill({ json: { ...answer, cats: [], runes: null } });
+    }
+    const inscriptions = coin.inscribed ? [`${coin.txid}i0`] : [];
+    return route.fulfill({ json: { ...answer, inscriptions, runes: {} } });
+  });
+}
+
 /** The ords' answers for `coins`: common sats, no cat, and an inscription where a coin has one. */
 export async function mockCoinContents(context: BrowserContext, coins: PlainSendCoin[]) {
-  await context.route(
-    url =>
-      /^ord\.(cat21|ordpool)\.space$/.test(url.hostname) && url.pathname.startsWith('/output/'),
-    route => {
-      const url = new URL(route.request().url());
-      const outpoint = decodeURIComponent(url.pathname.slice('/output/'.length));
-      const coin = coins.find(c => `${c.txid}:${c.vout}` === outpoint);
-      if (!coin) return route.fulfill({ status: 404, body: 'unknown output' });
-      const answer = {
-        address: coin.address,
-        indexed: true,
-        value: coin.value,
-        // Common sats, inside one block's subsidy.
-        sat_ranges: [[1953000000001000, 1953000000001000 + coin.value]],
-      };
-      if (url.hostname === 'ord.cat21.space') {
-        return route.fulfill({ json: { ...answer, cats: [], runes: null } });
-      }
-      const inscriptions = coin.inscribed ? [`${coin.txid}i0`] : [];
-      return route.fulfill({ json: { ...answer, inscriptions, runes: {} } });
-    }
+  await context.route(isOrdOutputLookup, route =>
+    route.fulfill({ status: 404, body: 'unknown output' })
   );
+  await mockOrdOutputs(context, coins);
 }
 
 /** `addresses` hold what `txs` pay to them, common sats, and nothing else. */

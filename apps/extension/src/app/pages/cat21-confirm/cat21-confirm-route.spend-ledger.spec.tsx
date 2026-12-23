@@ -2,7 +2,7 @@
 import { MemoryRouter, Route, Routes } from 'react-router';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
@@ -20,7 +20,8 @@ import { Cat21ConfirmDialogRoute } from './cat21-confirm-route';
  * (`chrome.runtime.sendMessage`), and the wallet's store and keychain hooks
  * the deps read (account, keys,
  * network, the signer, which every case asserts is never reached). The
- * service, the SDK gate, the caps and the route run for real.
+ * service, the SDK gate, the caps and the route run for real. The last block
+ * runs the same harness on a manual mint in a wallet without coins.
  */
 
 const ACCOUNT = { fingerprint: 'f00dbabe', accountIndex: 0 };
@@ -48,6 +49,8 @@ interface RouteMocks {
   sign: ReturnType<typeof vi.fn>;
   sendMessage: ReturnType<typeof vi.fn>;
   policy: Record<string, unknown>;
+  /** The stashed request: the agent's autonomous mint, or a manual one. */
+  request: { mode: 'autonomous' | 'manual'; transport: 'mcp-nmh' | 'popup' };
   /** The page's fresh read of the coin set; the funding gate holds until it settles. */
   fundingRead(): Promise<void>;
 }
@@ -59,6 +62,7 @@ const mocks = vi.hoisted(
     sign: vi.fn(),
     sendMessage: vi.fn(() => Promise.resolve()),
     policy: {},
+    request: { mode: 'autonomous', transport: 'mcp-nmh' },
     fundingRead: () => Promise.resolve(),
   })
 );
@@ -129,6 +133,7 @@ vi.mock('@leather.io/bitcoin', () => ({}));
 beforeEach(() => {
   mocks.ledger = null;
   mocks.connects = 0;
+  mocks.request = { mode: 'autonomous', transport: 'mcp-nmh' };
   mocks.fundingRead = () => Promise.resolve();
   mocks.sign.mockReset();
   mocks.sendMessage.mockClear();
@@ -139,8 +144,8 @@ beforeEach(() => {
           const all: Record<string, unknown> = {
             encryptionKey: 'session-key',
             [`cat21-request-${REQUEST_ID}`]: {
-              intent: { recipient: RECIPIENT, feeRate: 5, mode: 'autonomous' },
-              transport: 'mcp-nmh',
+              intent: { recipient: RECIPIENT, feeRate: 5, mode: mocks.request.mode },
+              transport: mocks.request.transport,
               stashedAt: Date.now(),
             },
           };
@@ -389,6 +394,41 @@ describe('the Path-3 autoconfirm and today’s booked spend', () => {
         value: { reason: 'policy-denied', detail: 'spend-above-daily-cap: 900 + 546 > 1000' },
       },
     });
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+});
+
+describe('a manual mint in a wallet without the funds', () => {
+  const NO_FUNDS = 'cat21-funding-notice-insufficient';
+  const LIMIT = 'cat21-funding-notice-limit';
+
+  function approve() {
+    return screen.getByTestId('cat21-confirmation-approve');
+  }
+
+  /** The mint's dialog, once today's booked spend is in and the missing funds are said. */
+  async function openWithoutFunds() {
+    mocks.request = { mode: 'manual', transport: 'popup' };
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    await screen.findByTestId(NO_FUNDS, undefined, { timeout: 4_000 });
+  }
+
+  it('holds Approve and says that funds are missing', async () => {
+    policy();
+    await openWithoutFunds();
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    expect(screen.getByTestId('cat21-funding-notice-reason').textContent).toMatch(/Add funds/u);
+    expect(screen.queryByTestId(LIMIT)).toBeNull();
+  });
+
+  it('says the limit too when the mint is over it, before any click', async () => {
+    policy({ maxSpendPerActionSats: 200 });
+    await openWithoutFunds();
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    expect(screen.getByTestId('cat21-funding-notice-reason').textContent).toMatch(/Add funds/u);
+    expect(screen.getByTestId(LIMIT).textContent).toContain('per-action spending limit');
     expect(mocks.sign).not.toHaveBeenCalled();
   });
 });

@@ -35,6 +35,7 @@ import {
 import {
   type ConsentRefusal,
   clickRefusalView,
+  humanizeCat21Error,
   outcomeHoldsApprove,
   refusalHoldsApprove,
   refusedAllowlistAddress,
@@ -695,6 +696,11 @@ function Cat21ConfirmRoute() {
   // buy have a preview; create-ask and accept-bid spend no funding coin and
   // are `not-applicable` (no notice, CTA ungated).
   const fundingModel = describeFundingNotice(fundingState);
+  // Said with the missing funds: a limit refuses the action after they arrive too.
+  const limitRefusal =
+    fundingModel.kind === 'insufficient'
+      ? new Cat21RpcService(deps).limitRefusal(declared, transport)
+      : null;
   // The notice shown: one problem box per decision, so a click's error
   // replaces the "can't fund" notice beside it (`noticeBesideError`). The CTA
   // gate below still reads the full model.
@@ -781,6 +787,9 @@ function Cat21ConfirmRoute() {
         {shownNotice.kind === 'none' ? null : (
           <Cat21FundingNotice
             model={shownNotice}
+            limitReason={
+              limitRefusal ? humanizeCat21Error(limitRefusal.reason, limitRefusal.detail) : null
+            }
             context={fundingViewContext}
             onChooseCoin={() => setPickerOpen(true)}
           />
