@@ -26,16 +26,17 @@ export class SendRefusedError extends Error {
   }
 }
 
-const SIGNED_BEFORE_LOCK =
-  'The wallet was locked or reloaded after this was signed, so nothing was sent.';
+const START_AGAIN = 'Start again.';
 
 /**
  * The refusal of a transaction a site asked for, as its window tells it: the
  * signature is of no use any more, and only the site can ask for another one.
  */
 export function refusalForSite(err: unknown): unknown {
-  return err instanceof SendRefusedError && err.reason === 'locked'
-    ? new Error(`${SIGNED_BEFORE_LOCK} Start the request again from the site.`, { cause: err })
+  return err instanceof SendRefusedError && err.message.endsWith(START_AGAIN)
+    ? new Error(err.message.replace(START_AGAIN, 'Start the request again from the site.'), {
+        cause: err,
+      })
     : err;
 }
 
@@ -46,7 +47,7 @@ export function refusalForSite(err: unknown): unknown {
 export function signingFailure(err: unknown): string {
   const told = refusalForSite(err);
   if (!(told instanceof Error)) return '';
-  return told instanceof SendRefusedError
+  return err instanceof SendRefusedError
     ? told.message.replace('nothing was sent', 'nothing was signed')
     : told.message;
 }
@@ -60,13 +61,13 @@ function textOf(reason: SendRefusal): string {
     case 'coin-free-soon':
       return 'This coin may already be used by an earlier transaction, so nothing was sent. Try again in about 2 minutes.';
     case 'spent-coins-unreadable':
-      return 'The wallet could not check which coins are already spent, so nothing was sent.';
+      return 'The wallet could not check which coins are already spent, so nothing was sent. Try again in a moment.';
     case 'locked':
-      return `${SIGNED_BEFORE_LOCK} Start again.`;
+      return 'The wallet was locked or reloaded after this was signed, so nothing was sent. Start again.';
     case 'account-changed':
-      return 'The wallet is on another account now, so nothing was sent.';
+      return 'The wallet is on another account now, so nothing was sent. Start again.';
     case 'network-changed':
-      return 'The wallet is on another network now, so nothing was sent.';
+      return 'The wallet is on another network now, so nothing was sent. Start again.';
     case 'storage-failed':
       return 'The wallet could not read its own state, so nothing was sent.';
     case 'network-unknown':

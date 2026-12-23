@@ -456,6 +456,26 @@ describe(useRpcSignPsbt.name, () => {
     });
   });
 
+  test.each([
+    ['the wallet was to send it', true, 'nothing was sent', 'Failed to broadcast'],
+    ['the site is to send it', false, 'nothing was signed', 'Failed to sign'],
+  ])('says after a lock what did not happen: %s', async (_, broadcast, whatDidNotHappen, title) => {
+    const tx = buildTransferTx({ signed: true });
+    setRpcSignPsbtParams({ broadcast, psbtHex: bytesToHex(tx.toPSBT()) });
+    mocks.getPsbtAsTransaction.mockReturnValue(tx);
+    mocks.signPsbt.mockResolvedValue(tx);
+    const refused = new SendRefusedError('locked');
+    mocks.noteTransaction.mockRejectedValue(refused);
+    mocks.broadcastTx.mockImplementation(({ onError }: MockBroadcastTxArgs) => onError?.(refused));
+    await useRpcSignPsbt().onSignPsbt({ inputs: [], ...transferTotals });
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+    const message = `The wallet was locked or reloaded after this was signed, so ${whatDidNotHappen}. Start the request again from the site.`;
+    expect(mocks.navigate).toHaveBeenCalledWith(RouteUrls.RequestError, {
+      replace: true,
+      state: { message, title },
+    });
+  });
+
   test.each(SEND_REFUSALS)(
     'tells the site the same for every reason, and no coin: %s',
     async reason => {

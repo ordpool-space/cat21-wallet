@@ -17,26 +17,19 @@ export function refusalOf(held: HeldAs): Exclude<SpentCoinRefusal, 'spent-coins-
  * How long an "unconfirmed" outspend answer stands. An hour is about six blocks:
  * most transactions are confirmed by then and never asked for again. Each ask is
  * a request an agent's call waits for, and a coin whose transaction was dropped,
- * which is rare, is only free an hour later than it could be. The refusals name
- * this time (`whenFreeAgain`).
+ * which is rare, is only free an hour later than it could be. No refusal names a time
+ * for that: it also depends on when somebody tries again.
  */
 export const UNCONFIRMED_ASK_MS = 60 * 60_000;
-
-/** When a coin whose spending transaction went out can pay again. */
-function whenFreeAgain(): string {
-  const hours = UNCONFIRMED_ASK_MS / 3_600_000;
-  const time = hours === 1 ? 'an hour' : `${hours} hours`;
-  return `Try again once that transaction has confirmed. If it was dropped, the coin is free again within about ${time}.`;
-}
 
 /** `<code>: <sentence>`, as an agent reads the refusal. */
 export function spentCoinText(refusal: SpentCoinRefusal): string {
   if (refusal === 'spent-coins-unreadable') {
-    return `${refusal}: The wallet could not check which coins are already spent, so nothing was signed.`;
+    return `${refusal}: The wallet could not check which coins are already spent, so nothing was signed. Try again in a moment.`;
   }
   const next =
     refusal === 'coin-already-spent'
-      ? whenFreeAgain()
+      ? 'Try again once that transaction has confirmed. If the network dropped it, the coin becomes free again after the wallet has checked it twice.'
       : `It is not certain that the earlier transaction was sent. Try again in ${refusal === 'coin-free-soon' ? 2 : 10} minutes.`;
   return `${refusal}: This coin was already used in an earlier transaction of this wallet, so nothing was signed. ${next}`;
 }
