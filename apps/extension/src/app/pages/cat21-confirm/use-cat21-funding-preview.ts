@@ -11,6 +11,7 @@ import {
   outpointOf,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 import { coinVerdict } from '@app/features/plain-send-coins/plain-send-coins.model';
+import { endingInTime } from '@app/features/plain-send-coins/scan-time-limit';
 import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 import type { Cat21Intent } from '@background/cat21/types';
 
@@ -85,6 +86,9 @@ export function useCat21FundingPreview(
             outpoint => deps.classifyOutpoint(outpoint, signal),
             known.current
           ),
+          catUtxoContent: {
+            inspectCatUtxo: outpoint => endingInTime(deps.catUtxoContent.inspectCatUtxo(outpoint)),
+          },
         },
         selection
       );
@@ -101,7 +105,9 @@ export function useCat21FundingPreview(
     return { status: 'loading' };
   }
   const state = currentState();
-  useReadAgainWhileHeld(isPreviewOpen(state), async () => {
+  // A failed coin read is shown while the cat loads too, but a repeat then would
+  // run without the cat.
+  useReadAgainWhileHeld(isPreviewOpen(state) && !catLoading, async () => {
     isRepeat.current = true;
     await query.refetch({ cancelRefetch: false });
     isRepeat.current = false;
@@ -109,7 +115,11 @@ export function useCat21FundingPreview(
   return state;
 }
 
-/** The scan of a coin, without a second one for a coin whose content `known` tells. */
+/**
+ * The scan of a coin, without a second one for a coin whose content `known`
+ * tells. A scan without an answer in time is a failed one, so no repeat waits
+ * for it.
+ */
 function scanningOnce(
   classify: Cat21RpcDeps['classifyOutpoint'],
   known: Map<string, UtxoClassification>
