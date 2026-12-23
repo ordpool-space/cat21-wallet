@@ -45,7 +45,8 @@ import type { Cat21RpcDeps } from './cat21-rpc.service';
  *
  * `callerSignal` says whether the caller still wants the scan: aborted (the
  * dialog is gone, the wallet locked, the account changed), a coin still
- * waiting for its check is not checked and the scan rejects.
+ * waiting for its check is not checked and the scan rejects. A scan that names
+ * its own signal ends with that one instead.
  */
 export function ordContentPorts(
   network: BitcoinNetworkModes,
@@ -63,8 +64,8 @@ export function ordContentPorts(
   };
   return {
     // The scan the plain send runs too (`classifyOutpointAt`).
-    classifyOutpoint: async (outpoint: string) =>
-      classifyOutpointAt(outpoint, indexes(), { signal: callerSignal() }),
+    classifyOutpoint: async (outpoint: string, signal = callerSignal()) =>
+      classifyOutpointAt(outpoint, indexes(), { signal }),
     catUtxoContent,
   };
 }

@@ -192,8 +192,11 @@ export interface Cat21RpcDeps {
    * the named assets, or `clean`. Rejects on a scan failure; the core
    * treats a failed scan as not-auto (expert-mode), never as clean. Backs
    * the core's `ContentScanPort`.
+   *
+   * `signal` is the caller's own for this scan; without it the scan ends with
+   * whoever holds these deps (the dialog, the agent call).
    */
-  classifyOutpoint(outpoint: string): Promise<UtxoClassification>;
+  classifyOutpoint(outpoint: string, signal?: AbortSignal): Promise<UtxoClassification>;
   /**
    * Reads what sits on a cat UTXO (every cat and ord inscription with its
    * satpoint, and the runes), from both indexes: the SDK's

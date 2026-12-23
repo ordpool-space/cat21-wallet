@@ -253,6 +253,17 @@ describe('ordContentPorts: the content scan of the given network', () => {
     expect(fetched.mock.calls).toHaveLength(before);
   });
 
+  it('a scan with a signal of its own ends with that one, not with the caller', async () => {
+    vi.stubGlobal('fetch', ordOutputFetch({ [outpoint]: ordAnswers.palindromeRegtest }));
+    const ports = ordContentPorts('regtest', () => AbortSignal.abort());
+    expect(await ports.classifyOutpoint(outpoint, new AbortController().signal)).toEqual({
+      verdict: 'clean',
+    });
+    await expect(
+      ordContentPorts('regtest', () => undefined).classifyOutpoint(outpoint, AbortSignal.abort())
+    ).rejects.toThrow('The coin check was given up.');
+  });
+
   it('rejects every read on a network without content indexes', async () => {
     vi.stubGlobal('fetch', ordOutputFetch({ [outpoint]: ordAnswers.palindromeMainnet }));
     await expect(

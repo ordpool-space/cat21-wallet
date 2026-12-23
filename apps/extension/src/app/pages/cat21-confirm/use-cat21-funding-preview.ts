@@ -59,9 +59,16 @@ export function useCat21FundingPreview(
     // Each run reads the coin set from the network; a window focus is no
     // reason to read it again.
     refetchOnWindowFocus: false,
-    queryFn: (): Promise<FundingPreviewState> =>
+    // The coin checks end with this run's own signal. React Query drops a run
+    // whose dialog is closed, so a check that was given up is never the answer
+    // the next dialog shows.
+    queryFn: ({ signal }): Promise<FundingPreviewState> =>
       intent
-        ? simulateFundingPreview(intent, deps, selection)
+        ? simulateFundingPreview(
+            intent,
+            { ...deps, classifyOutpoint: outpoint => deps.classifyOutpoint(outpoint, signal) },
+            selection
+          )
         : Promise.resolve({ status: 'not-applicable' }),
   });
 

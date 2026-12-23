@@ -34,7 +34,7 @@ export function useBumpCheck(
   // Coin checks of a dialog that is closed, or of another account, do not start.
   const checksSignal = useSignalWhileShown(paymentAddress);
 
-  function check() {
+  function check(signalNow: () => AbortSignal) {
     return checkBump({
       tx,
       paymentAddress,
@@ -56,8 +56,7 @@ export function useBumpCheck(
         return { address, script: payment.script, keyOrigin };
       },
       classify:
-        endpoints &&
-        (outpoint => classifyOutpointAt(outpoint, endpoints, { signal: checksSignal() })),
+        endpoints && (outpoint => classifyOutpointAt(outpoint, endpoints, { signal: signalNow() })),
       isConfirmed: txid => readIsConfirmed(bitcoinUrl, txid),
     });
   }
@@ -65,11 +64,16 @@ export function useBumpCheck(
   // The head starts with `cat21-ord-`, so the persisted cache leaves it out.
   const query = useQuery({
     queryKey: ['cat21-ord-bump-check', endpoints, paymentAddress, tx.txid],
-    queryFn: check,
+    // React Query drops a run whose dialog is closed, so a check that was given
+    // up is never the answer the next dialog shows.
+    queryFn: ({ signal }) => check(() => signal),
     gcTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
-  return { state: query.isFetching || !query.data ? { status: 'checking' } : query.data, check };
+  return {
+    state: query.isFetching || !query.data ? { status: 'checking' } : query.data,
+    check: () => check(checksSignal),
+  };
 }

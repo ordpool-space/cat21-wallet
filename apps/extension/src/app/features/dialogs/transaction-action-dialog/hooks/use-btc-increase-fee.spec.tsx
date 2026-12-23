@@ -146,7 +146,7 @@ const coinSet = {
 
 const queryClient = new QueryClient();
 
-function renderBump(tx: BitcoinTx) {
+function answerEveryRead() {
   collaborators.readFreshUtxos.mockResolvedValue(coinSet);
   collaborators.classify.mockResolvedValue(cleanScan);
   collaborators.readDescendants.mockResolvedValue({ status: 'known', descendants: [], feeSats: 0 });
@@ -156,11 +156,18 @@ function renderBump(tx: BitcoinTx) {
     signed.sign(hex.decode('1'.padStart(64, '0')));
     return Promise.resolve(signed);
   });
+}
+function openBump(tx: BitcoinTx) {
   return renderHook(() => useBtcIncreaseFee(tx), {
     wrapper: ({ children }) => (
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     ),
   });
+}
+
+function renderBump(tx: BitcoinTx) {
+  answerEveryRead();
+  return openBump(tx);
 }
 
 afterEach(() => {
@@ -244,14 +251,54 @@ describe('useBtcIncreaseFee', () => {
     expect(collaborators.toastError).not.toHaveBeenCalled();
   });
 
-  it('gives up the coin checks of a dialog that is closed', async () => {
-    const { result, unmount } = renderBump(original);
-    await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
-    const signal: unknown = collaborators.classify.mock.calls[0][2]?.signal;
-    if (!(signal instanceof AbortSignal)) throw new Error('the check names no signal');
-    expect(signal.aborted).toBe(false);
-    unmount();
-    expect(signal.aborted).toBe(true);
+  it.each(['its first check', 'the check on Submit'])(
+    'gives up the coin checks of a dialog that is closed during %s',
+    async during => {
+      const { result, unmount } = renderBump(original);
+      if (during === 'the check on Submit') {
+        await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
+        collaborators.classify.mockClear();
+      }
+      const scan = Promise.withResolvers<typeof cleanScan>();
+      collaborators.classify.mockReturnValue(scan.promise);
+      const submitted =
+        during === 'the check on Submit' ? result.current.onSubmit({ feeRate: '10' }) : null;
+      await waitFor(() => expect(collaborators.classify).toHaveBeenCalledTimes(1));
+      const signal: unknown = collaborators.classify.mock.calls[0][2]?.signal;
+      if (!(signal instanceof AbortSignal)) throw new Error('the check names no signal');
+      expect(signal.aborted).toBe(false);
+      unmount();
+      expect(signal.aborted).toBe(true);
+      scan.resolve(cleanScan);
+      await submitted;
+      expect(collaborators.sign).not.toHaveBeenCalled();
+    }
+  );
+
+  it('a dialog closed while the coins are read and opened again checks afresh', async () => {
+    answerEveryRead();
+    const read = Promise.withResolvers<typeof coinSet>();
+    collaborators.readFreshUtxos.mockReturnValue(read.promise);
+    // A check whose caller has gone is rejected, as `classifyOutpointAt` does.
+    function classifyForCaller(
+      _outpoint: string,
+      _indexes: unknown,
+      { signal }: { signal: AbortSignal }
+    ) {
+      return signal.aborted
+        ? Promise.reject(new Error('The coin check was given up.'))
+        : Promise.resolve(cleanScan);
+    }
+    collaborators.classify.mockImplementation(classifyForCaller);
+    const closed = openBump(original);
+    await waitFor(() => expect(collaborators.readFreshUtxos).toHaveBeenCalledTimes(1));
+    closed.unmount();
+
+    const { result } = openBump(original);
+    read.resolve(coinSet);
+    await waitFor(() => expect(result.current.bumpCheck.status).not.toBe('checking'));
+    expect(result.current.bumpCheck.status).toBe('allowed');
+    expect(collaborators.readFreshUtxos).toHaveBeenCalledTimes(2);
   });
 
   it('a coin read that fails on Submit signs nothing', async () => {

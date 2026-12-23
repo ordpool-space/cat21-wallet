@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { type ReactNode } from 'react';
+import { type ReactNode, useMemo } from 'react';
 
 import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
@@ -27,6 +27,7 @@ import {
 } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { useSignalWhileShown } from '@app/common/hooks/use-signal-while-shown';
 import {
   costLedger,
   describeCostLine,
@@ -45,6 +46,7 @@ import {
   mintLandingOf,
 } from '@app/features/cat21-confirmation/cat21-mint-landing';
 import { classifyOutpointAt } from '@app/features/plain-send-coins/classify-coin';
+import { createCoinCheckLine } from '@app/features/plain-send-coins/coin-check-line';
 import {
   ordAnswers,
   palindromeSat,
@@ -801,6 +803,57 @@ describe('useCat21FundingPreview', () => {
     rerender({ fundingLoading: false });
     await waitFor(() => expect(result.current.status).toBe('ready'), UNTIL_SIMULATED);
   });
+
+  it.each(['before the new one checks', 'while the closed one still runs'])(
+    'a dialog closed during its coin checks and opened again checks afresh: %s',
+    async reopened => {
+      const client = new QueryClient();
+      const answer = Promise.withResolvers<'clean'>();
+      const inTurn = createCoinCheckLine({ atOnce: 5, checkMs: 60_000 });
+      const signals: AbortSignal[] = [];
+      const seen: string[] = [];
+      function openDialog() {
+        return renderHook(
+          () => {
+            // The dialog's own signal stands in for a scan without one, as in `useCat21RpcDeps`.
+            const signalNow = useSignalWhileShown('account');
+            const deps = useMemo(
+              () => ({
+                ...previewDeps([coin('c', 100_000)]),
+                classifyOutpoint: (_outpoint: string, signal = signalNow()) => {
+                  signals.push(signal);
+                  return inTurn(() => answer.promise, signal);
+                },
+              }),
+              [signalNow]
+            );
+            const state = useCat21FundingPreview(MINT, deps, false, false, null, 'set', false);
+            seen.push(state.status);
+            return state;
+          },
+          {
+            wrapper: ({ children }: { children: ReactNode }) => (
+              <QueryClientProvider client={client}>{children}</QueryClientProvider>
+            ),
+          }
+        );
+      }
+      const closed = openDialog();
+      await waitFor(() => expect(signals).toHaveLength(1), UNTIL_SIMULATED);
+      closed.unmount();
+      expect(signals[0].aborted).toBe(true);
+      if (reopened === 'before the new one checks') {
+        await waitFor(() => expect(client.isFetching()).toBe(0), UNTIL_SIMULATED);
+      }
+
+      const { result } = openDialog();
+      await waitFor(() => expect(signals).toHaveLength(2), UNTIL_SIMULATED);
+      answer.resolve('clean');
+      await waitFor(() => expect(result.current.status).toBe('ready'), UNTIL_SIMULATED);
+      expect([...new Set(seen)]).toEqual(['loading', 'ready']);
+    },
+    TWO_SIMULATIONS_MS
+  );
 
   it('is not-applicable for an autonomous transfer (no dialog, no simulate)', () => {
     const deps = previewDeps([coin('c', 100_000)]);
