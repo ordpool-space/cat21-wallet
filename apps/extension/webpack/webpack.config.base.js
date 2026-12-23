@@ -299,7 +299,7 @@ export const config = {
           new HtmlWebpackPlugin({
             template: path.join(SRC_ROOT_PATH, '../', 'public', 'html', 'debug.html'),
             filename: 'debug.html',
-            title: 'Leather—Debugger',
+            title: 'CAT-21 wallet debugger',
             chunks: ['debug'],
           }),
         ]
