@@ -7,6 +7,11 @@ import {
 } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
+import { NoServerError } from '@leather.io/models';
+
+import { broadcastToNetwork } from '@shared/broadcast-to-network';
+import { ServerRefusedError } from '@shared/server-guard';
+
 import {
   clickRefusalView,
   humanizeCat21Error,
@@ -175,13 +180,49 @@ describe('humanizeCat21Error', () => {
     expect(humanizeCat21Error('broadcast-failed', 'ask-cancelled: closed')).toBe(
       'The ask was not published. Start again when you are ready.'
     );
-    expect(humanizeCat21Error('broadcast-failed', 'bid-post-failed: HTTP 503')).toBe(
+    expect(humanizeCat21Error('broadcast-failed', 'bid-post-failed: psbt-malformed')).toBe(
       'Your bid could not be posted to the orderbook. Nothing was sent. Try again in a moment.'
     );
-    expect(
-      humanizeCat21Error('broadcast-failed', 'ask-publish-failed: network-error: timeout')
-    ).toBe(
+    expect(humanizeCat21Error('broadcast-failed', 'ask-publish-failed: cats-bundle-drift')).toBe(
       'Your ask could not be published to the orderbook. Nothing was sent. Try again in a moment.'
+    );
+  });
+
+  it.each([
+    'network-error: timeout of 10000ms exceeded',
+    'network-error: Request aborted',
+    'rejected: http-502',
+    'rejected: http-500: Internal server error',
+  ])('an ask or a bid that left and got no answer of the orderbook may be there: %s', error => {
+    expect(humanizeCat21Error('broadcast-failed', `bid-post-failed: ${error}`)).toBe(
+      'Your bid may have reached the orderbook, but no answer came back. Check the orderbook before you try again.'
+    );
+    expect(humanizeCat21Error('broadcast-failed', `ask-publish-failed: ${error}`)).toBe(
+      'Your ask may have reached the orderbook, but no answer came back. Check the orderbook before you try again.'
+    );
+  });
+
+  it.each([
+    `network-error: ${new NoServerError('orderbook', 'signet').message}`,
+    `network-error: ${new ServerRefusedError('https://node.example.org/api/v1/bids').message}`,
+  ])('an ask or a bid the wallet refused itself never left: %s', error => {
+    expect(humanizeCat21Error('broadcast-failed', `bid-post-failed: ${error}`)).toBe(
+      'Your bid could not be posted to the orderbook. Nothing was sent. Try again in a moment.'
+    );
+    expect(humanizeCat21Error('broadcast-failed', `ask-publish-failed: ${error}`)).toBe(
+      'Your ask could not be published to the orderbook. Nothing was sent. Try again in a moment.'
+    );
+  });
+
+  it('says that a transaction did not go to a server outside the list', async () => {
+    const send = broadcastToNetwork(() =>
+      Promise.reject(new ServerRefusedError('https://node.example.org/api/tx'))
+    );
+    const error: unknown = await send('00').catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(Error);
+    if (!(error instanceof Error)) throw new Error('narrowing');
+    expect(humanizeCat21Error('broadcast-failed', error.message)).toBe(
+      "This server is not on the wallet's list, so nothing was sent to it."
     );
   });
 

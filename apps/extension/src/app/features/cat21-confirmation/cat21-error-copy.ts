@@ -7,6 +7,9 @@ import {
   describeTxFailure,
 } from 'ordpool-sdk/core';
 
+import { notSentToUnlistedServer } from '@shared/broadcast-to-network';
+import { serverRefusedLogPrefix } from '@shared/server-guard';
+
 import { type FundingNoticeModel, truncateMiddle } from './cat21-funding-notice.model';
 
 /** One sentence per SDK funding-block cause. None is a lack of funds. */
@@ -132,6 +135,18 @@ export function refusedAllowlistAddress(detail: string | undefined): string | nu
 }
 
 /**
+ * Whether an ask or a bid may have reached the orderbook although no answer of
+ * the orderbook itself came back: the request ended without one
+ * (`network-error`) or a server on the way failed (`http-5xx`). A request the
+ * wallet refused itself never left.
+ */
+function mayHaveReachedOrderbook(detail: string): boolean {
+  if (detail.includes(serverRefusedLogPrefix) || detail.includes('no orderbook server for'))
+    return false;
+  return /network-error|http-5\d\d/u.test(detail);
+}
+
+/**
  * Turn a Cat21 rpc failure into ONE actionable, second-person sentence a
  * person can act on: "Add funds to your wallet, then try again." never
  * "funding-pick-failed: Insufficient funds".
@@ -164,15 +179,23 @@ export function humanizeCat21Error(
   // A failed broadcast is decided first: a node's text carries words the
   // rules below match (Core's replacement refusal reads "insufficient fee").
   if (reason === 'broadcast-failed') {
+    // A server the wallet does not ask was refused before anything left.
+    if (detail?.includes(notSentToUnlistedServer)) return notSentToUnlistedServer;
     // An ask the person did not confirm, an ask or a bid the orderbook did
     // not take: no transaction was involved.
     if (has('ask-cancelled')) {
       return 'The ask was not published. Start again when you are ready.';
     }
     if (has('ask-publish-failed')) {
+      if (mayHaveReachedOrderbook(haystack)) {
+        return 'Your ask may have reached the orderbook, but no answer came back. Check the orderbook before you try again.';
+      }
       return 'Your ask could not be published to the orderbook. Nothing was sent. Try again in a moment.';
     }
     if (has('bid-post-failed')) {
+      if (mayHaveReachedOrderbook(haystack)) {
+        return 'Your bid may have reached the orderbook, but no answer came back. Check the orderbook before you try again.';
+      }
       return 'Your bid could not be posted to the orderbook. Nothing was sent. Try again in a moment.';
     }
     // The signed settle did not match the bid: nothing was sent, and the

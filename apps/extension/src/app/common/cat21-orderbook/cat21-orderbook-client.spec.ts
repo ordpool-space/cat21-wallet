@@ -134,6 +134,19 @@ describe('publishCat21Ask error mapping: shapes verified against the real backen
     expect(res).toEqual({ ok: false, error: { code: 'outpoint-mismatch' } });
   });
 
+  it('keeps the status of a failing server in front of its words', async () => {
+    vi.mocked(axios.isAxiosError).mockReturnValue(true);
+    vi.mocked(axios.post).mockRejectedValueOnce(
+      axiosError(500, { message: 'Internal server error' })
+    );
+    expect(
+      await publishCat21Ask({ request: REQUEST, headers: HEADERS, network: 'mainnet' })
+    ).toEqual({
+      ok: false,
+      error: { code: 'rejected', detail: 'http-500: Internal server error' },
+    });
+  });
+
   it('falls back to http-<status> in detail when the error body is empty', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.post).mockRejectedValueOnce(axiosError(500, undefined));

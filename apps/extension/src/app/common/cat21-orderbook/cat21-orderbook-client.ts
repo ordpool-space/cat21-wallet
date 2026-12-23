@@ -44,6 +44,12 @@ function isPassthroughCode(code: string): code is Cat21OrderbookErrorCode {
   return (PASSTHROUGH_CODES as readonly string[]).includes(code);
 }
 
+/** The orderbook's own words; a failure of a server (5xx) keeps its status in front of them. */
+function rejectionDetail(status: number, message: string | undefined): string {
+  if (message === undefined) return `http-${status}`;
+  return status >= 500 ? `http-${status}: ${message}` : message;
+}
+
 function mapHttpError(err: unknown): Cat21OrderbookError {
   if (!isAxiosError(err) || !err.response) {
     return { code: 'network-error', detail: err instanceof Error ? err.message : String(err) };
@@ -62,7 +68,7 @@ function mapHttpError(err: unknown): Cat21OrderbookError {
   ];
   const known = candidates.find(isPassthroughCode);
   if (known) return { code: known };
-  return { code: 'rejected', detail: candidates[0] ?? `http-${status}` };
+  return { code: 'rejected', detail: rejectionDetail(status, candidates[0]) };
 }
 
 /**
@@ -108,7 +114,7 @@ function mapBidHttpError(err: unknown): Cat21OrderbookBidError {
   ];
   const known = candidates.find(isBidPassthroughCode);
   if (known) return { code: known };
-  return { code: 'rejected', detail: candidates[0] ?? `http-${status}` };
+  return { code: 'rejected', detail: rejectionDetail(status, candidates[0]) };
 }
 
 /**

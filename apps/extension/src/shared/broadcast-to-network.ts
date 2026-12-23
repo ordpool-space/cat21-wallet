@@ -7,9 +7,7 @@ import { ServerRefusedError } from './server-guard';
 /**
  * What the person reads. It speaks of this one attempt: an earlier one with the
  * same transaction can have reached another server.
- * @knipignore -- also read by the specs, which knip does not scan.
  */
-// ts-unused-exports:disable-next-line
 export const notSentToUnlistedServer =
   "This server is not on the wallet's list, so nothing was sent to it.";
 
