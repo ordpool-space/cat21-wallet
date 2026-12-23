@@ -7,11 +7,13 @@ import { useContentsOfCoins } from '@app/features/plain-send-coins/psbt-signed-i
 
 import { inputsOnNetwork, mayReadAgain, refusalAfterRead } from '../coin-on-network';
 import { refusalOfExistingSignatures } from '../existing-signature';
+import { txidBeforeSigning } from '../finished-transaction';
 import { planPsbtSigning, signingRequestOf } from '../psbt-signing-plan';
 import type { ApprovedCoin, InputOnNetwork, ShownRequest } from '../psbt-signing.types';
 import { areCoinsFixedFor, signedAmounts, unsignedPositions } from '../signed-amounts';
 import { assetsCarried, whatCanChange } from '../what-can-change';
 import { useAddressOfScript } from './use-address-of-script';
+import { useCoinStanding } from './use-coin-standing';
 import { type CoinsOnNetwork, useCoinsOnNetwork } from './use-coins-on-network';
 import { useOwnPublicKeys } from './use-own-public-keys';
 import { useSigningNetwork } from './use-signing-network';
@@ -30,6 +32,8 @@ interface UsePsbtSigningReviewArgs {
   descriptorIndexes: number[] | undefined;
   /** Whether the request's descriptor names our payment key. */
   isInDescriptor: boolean;
+  /** Whether the wallet sends the transaction, and not the site. */
+  willBroadcast: boolean;
 }
 
 /**
@@ -45,6 +49,8 @@ interface PsbtSigningReview {
   /** Whether the wallet still works out its own addresses. */
   isReadingAddresses: boolean;
   coins: CoinsOnNetwork;
+  /** What this wallet did with the coins before. */
+  standing: ReturnType<typeof useCoinStanding>;
   /** Why the request is not signed, or `null`. */
   refusal: string | null;
   /** Whether another read of the coins may lift the refusal. */
@@ -72,6 +78,7 @@ export function usePsbtSigningReview({
   indexesToSign,
   descriptorIndexes,
   isInDescriptor,
+  willBroadcast,
 }: UsePsbtSigningReviewArgs): PsbtSigningReview {
   const network = useSigningNetwork();
   const { segwit, taproot } = useOwnPublicKeys();
@@ -90,6 +97,11 @@ export function usePsbtSigningReview({
     return coin ? [{ outpoint, state: coin.state }] : [];
   });
   const networkInputs = inputsOnNetwork(plan, coins.coinOf);
+  const standing = useCoinStanding({
+    outpoints: plan.targets.map(({ outpoint }) => outpoint),
+    txid: txidBeforeSigning(tx),
+    willBroadcast,
+  });
   const isDescriptor = descriptorIndexes !== undefined;
   const signedBefore = plan.signedBefore.join();
   // The inputs a descriptor locks get their script from it, so the signer checks those later.
@@ -107,11 +119,9 @@ export function usePsbtSigningReview({
   const ofOurs = { plan, inputs, wallet, addressOf };
   const unsigned = unsignedPositions(ofOurs);
   const areCoinsFixed = areCoinsFixedFor(ofOurs, outputs.length);
+  const refusalOfCoins = refusalAfterRead({ ...plan, areCoinsFixed }, coins.coinOf, network);
   const refusal =
-    plan.refusal ??
-    existingRefusal ??
-    addresses.failure ??
-    refusalAfterRead({ ...plan, areCoinsFixed }, coins.coinOf, network);
+    plan.refusal ?? existingRefusal ?? addresses.failure ?? refusalOfCoins ?? standing.refusal;
   const contents = useContentsOfCoins(
     [...plan.targets.map(({ position }) => position), ...unsigned].map(
       position => plan.coins[position].outpoint
@@ -136,7 +146,8 @@ export function usePsbtSigningReview({
     isReadingAddresses: addresses.isReading,
     coins,
     refusal,
-    canReadAgain: mayReadAgain(refusal),
+    canReadAgain: mayReadAgain(refusal) || (standing.canReadAgain && refusal === standing.refusal),
+    standing,
     fee: feeKnowledge(),
     networkInputs,
     approvedCoins: read.map(({ outpoint, state }) => ({ outpoint, shown: state })),

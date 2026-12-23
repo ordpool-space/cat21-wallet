@@ -24,7 +24,7 @@ import { BITCOIN_API_BASE_URL_MAINNET, type NetworkConfiguration } from '@leathe
 import { isTurnedDown, outcomeOfFailure } from '@shared/cat21/after-broadcast';
 import type { SendAnswer, SendOrder } from '@shared/cat21/send-order';
 import { type SendRefusal, SendRefusedError } from '@shared/cat21/send-refusals';
-import { refusalOf } from '@shared/cat21/spent-coin-refusals';
+import { refusalOf as refusalOfHeld } from '@shared/cat21/spent-coin-refusals';
 import {
   type SpendAttempt,
   type TransactionSpend,
@@ -94,7 +94,7 @@ function readTransaction({ rawTx, replacedTxid }: SendOrder): TransactionSpend {
 
 /** The refusal for the answer of the notes. */
 function toRefusal(held: HoldRefusal): SendRefusal {
-  return held === 'replaced-confirmed' ? held : refusalOf(held);
+  return held === 'replaced-confirmed' ? held : refusalOfHeld(held);
 }
 
 function messageOf(err: unknown): string {
@@ -120,42 +120,67 @@ function toldAs(err: unknown): unknown {
   return isTurnedDown(err) ? err : new BroadcastOutcomeUnknownError(messageOf(err), { cause: err });
 }
 
+function attemptOf(
+  { accountId }: SendOrder,
+  spend: TransactionSpend,
+  network: NetworkConfiguration
+): SpendAttempt {
+  return { id: crypto.randomUUID(), network: fixedNetworkIdOf(network), accountId, ...spend };
+}
+
+/** The one step that asks every condition and notes the coins, or refuses. */
+async function holdCoins(
+  { coins, conditions }: Pick<SendDeps, 'coins' | 'conditions'>,
+  attempt: SpendAttempt,
+  order: SendOrder,
+  { assertMaySend, alsoStore, mayShareUnclear }: SendStep & { mayShareUnclear?: boolean }
+): Promise<void> {
+  let taken: HoldRefusal | null;
+  async function assertInUse(): Promise<void> {
+    for (const assertHolds of conditions) await assertHolds(order);
+  }
+  try {
+    // An order that is refused anyway waits for no server. The answer that counts is the
+    // one under the lock, since the wallet may be locked meanwhile.
+    await assertInUse();
+    // Only the network frees a coin, and it is asked here about every one, also about
+    // those of somebody else, which no list of this wallet's own coins has. Without an
+    // answer the coin stays held.
+    await coins.touchedAmong(attempt.outpoints);
+    taken = await coins.hold(attempt, {
+      replacedTxid: order.replacedTxid,
+      mayShareUnclear,
+      alsoStore,
+      async assertMayHold() {
+        await assertInUse();
+        await assertMaySend?.();
+      },
+    });
+  } catch (cause) {
+    if (cause instanceof SendRefusedError) throw cause;
+    throw new SendRefusedError('spent-coins-unreadable', { cause });
+  }
+  if (taken) {
+    throw new SendRefusedError(toRefusal(taken));
+  }
+}
+
+/**
+ * Notes the coins of a finished transaction a site gets and may send itself, under the
+ * same conditions as sending. Rejects with a `SendRefusedError`, and then the site must
+ * not get it.
+ */
+export function createNoteTransaction({ networkOf, ...deps }: Omit<SendDeps, 'post'>) {
+  return async function noteTransaction(order: SendOrder): Promise<void> {
+    const spend = readTransaction(order);
+    const network = await networkOf(order.networkId);
+    if (!network) throw new SendRefusedError('network-unknown');
+    await holdCoins(deps, attemptOf(order, spend, network), order, { mayShareUnclear: true });
+  };
+}
+
 export function createSendTransaction({ coins, networkOf, conditions, post }: SendDeps) {
   const underway = new Map<string, Promise<string>>();
-
-  async function holdCoins(
-    attempt: SpendAttempt,
-    order: SendOrder,
-    { assertMaySend, alsoStore }: SendStep
-  ): Promise<void> {
-    let taken: HoldRefusal | null;
-    async function assertInUse(): Promise<void> {
-      for (const assertHolds of conditions) await assertHolds(order);
-    }
-    try {
-      // An order that is refused anyway waits for no server. The answer that counts is the
-      // one under the lock, since the wallet may be locked meanwhile.
-      await assertInUse();
-      // Only the network frees a coin, and it is asked here about every one, also about
-      // those of somebody else, which no list of this wallet's own coins has. Without an
-      // answer the coin stays held.
-      await coins.touchedAmong(attempt.outpoints);
-      taken = await coins.hold(attempt, {
-        replacedTxid: order.replacedTxid,
-        alsoStore,
-        async assertMayHold() {
-          await assertInUse();
-          await assertMaySend?.();
-        },
-      });
-    } catch (cause) {
-      if (cause instanceof SendRefusedError) throw cause;
-      throw new SendRefusedError('spent-coins-unreadable', { cause });
-    }
-    if (taken) {
-      throw new SendRefusedError(toRefusal(taken));
-    }
-  }
 
   async function sendOnce(
     order: SendOrder,
@@ -164,13 +189,8 @@ export function createSendTransaction({ coins, networkOf, conditions, post }: Se
     network: NetworkConfiguration
   ): Promise<string> {
     const { rawTx, replacedTxid } = order;
-    const attempt = {
-      id: crypto.randomUUID(),
-      network: fixedNetworkIdOf(network),
-      accountId: order.accountId,
-      ...spend,
-    };
-    await holdCoins(attempt, order, step);
+    const attempt = attemptOf(order, spend, network);
+    await holdCoins({ coins, conditions }, attempt, order, step);
     const { bitcoinUrl } = network.chain.bitcoin;
     try {
       const signal = AbortSignal.timeout(SEND_TIMEOUT_MS);
@@ -211,6 +231,17 @@ export function createSendTransaction({ coins, networkOf, conditions, post }: Se
       underway.delete(key);
     }
   };
+}
+
+/** Why nothing was noted, or null once it is, as the data a window gets over the port. */
+export async function refusalOf(noting: Promise<void>): Promise<SendRefusal | null> {
+  try {
+    await noting;
+    return null;
+  } catch (err) {
+    if (err instanceof SendRefusedError) return err.reason;
+    throw err;
+  }
 }
 
 /** The end of an order as the data a window gets over the port. */

@@ -6,6 +6,7 @@ export enum TransactionRequestSelectors {
 
 export enum PsbtSelectors {
   PsbtSignerCard = 'psbt-signer-card',
+  PsbtCoinSignedBefore = 'psbt-coin-signed-before',
 }
 
 export enum DlcSelectors {

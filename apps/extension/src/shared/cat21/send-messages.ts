@@ -1,6 +1,7 @@
 /**
  * What a window asks the service worker about sending: to send a finished
- * transaction, and which coins of a list this wallet's transactions touched. One
+ * transaction, to note one a site gets, which coins of a list this wallet's transactions
+ * touched, and whether a site may have coins signed. One
  * question per connection over a port of its own, so only the service worker
  * answers, and it answers only our own extension pages (`answerSendPort`).
  *
@@ -11,16 +12,26 @@ import { BroadcastNotSentError, BroadcastOutcomeUnknownError } from 'ordpool-sdk
 
 import type { SendAnswer, SendOrder } from './send-order';
 import { SEND_REFUSALS, type SendRefusal, SendRefusedError } from './send-refusals';
-import { type HeldAs, isHeldAs, isOutpoint, isTxid } from './spent-outpoints';
+import {
+  COIN_STANDINGS,
+  type CoinStanding,
+  type HeldAs,
+  isHeldAs,
+  isOutpoint,
+  isTxid,
+} from './spent-outpoints';
 
 export const SEND_PORT = 'cat21-send';
 
 export type SendRequest =
-  | { kind: 'send'; order: SendOrder }
+  | { kind: 'send' | 'note'; order: SendOrder }
+  | { kind: 'standing'; outpoints: string[]; txid: string | null }
   | { kind: 'touched'; outpoints: string[] };
 
 export type SendReply =
   | { kind: 'send'; answer: SendAnswer }
+  | { kind: 'note'; refusal: SendRefusal | null }
+  | { kind: 'standing'; standing: CoinStanding }
   | { kind: 'touched'; held: [string, HeldAs][]; freed: string[] };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -45,8 +56,17 @@ function isOrder(value: unknown): value is SendOrder {
 
 export function isSendRequest(message: unknown): message is SendRequest {
   if (!isRecord(message)) return false;
-  if (message.kind === 'touched') return isOutpoints(message.outpoints);
-  return message.kind === 'send' && isOrder(message.order);
+  switch (message.kind) {
+    case 'touched':
+      return isOutpoints(message.outpoints);
+    case 'standing':
+      return isOutpoints(message.outpoints) && (message.txid === null || isTxid(message.txid));
+    case 'send':
+    case 'note':
+      return isOrder(message.order);
+    default:
+      return false;
+  }
 }
 
 function isSendRefusal(value: unknown): value is SendRefusal {
@@ -78,6 +98,8 @@ function isHeldEntry(value: unknown): value is [string, HeldAs] {
 function isReply(value: unknown): value is SendReply {
   if (!isRecord(value)) return false;
   if (value.kind === 'send') return isAnswer(value.answer);
+  if (value.kind === 'note') return value.refusal === null || isSendRefusal(value.refusal);
+  if (value.kind === 'standing') return COIN_STANDINGS.some(one => one === value.standing);
   return (
     value.kind === 'touched' &&
     isOutpoints(value.freed) &&
@@ -145,4 +167,25 @@ export async function askTouchedAmong(connect: Connect, outpoints: string[]) {
   const reply = await ask(connect, { kind: 'touched', outpoints });
   if (reply?.kind !== 'touched') throw new SendRefusedError('spent-coins-unreadable');
   return { held: new Map(reply.held), freed: new Set(reply.freed) };
+}
+
+/**
+ * Has the coins of a finished transaction noted before a site gets it. Rejects with a
+ * `SendRefusedError` when they are not, also without an answer: the site must not get it then.
+ */
+export async function noteOverPort(connect: Connect, order: SendOrder): Promise<void> {
+  const reply = await ask(connect, { kind: 'note', order });
+  if (reply?.kind !== 'note') throw new SendRefusedError('spent-coins-unreadable');
+  if (reply.refusal) throw new SendRefusedError(reply.refusal);
+}
+
+/** Whether a site may have coins signed (`CoinStanding`); rejects when that cannot be known. */
+export async function askStandingOf(
+  connect: Connect,
+  outpoints: string[],
+  txid: string | null
+): Promise<CoinStanding> {
+  const reply = await ask(connect, { kind: 'standing', outpoints, txid });
+  if (reply?.kind !== 'standing') throw new SendRefusedError('spent-coins-unreadable');
+  return reply.standing;
 }

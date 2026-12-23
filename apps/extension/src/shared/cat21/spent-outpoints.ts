@@ -26,6 +26,13 @@ export function worstOf(held: readonly HeldAs[]): HeldAs | null {
   return HELD_AS.find(one => held.includes(one)) ?? null;
 }
 
+/**
+ * What this wallet and the network know about the coins a site wants signed: spent by
+ * another transaction, signed before for one that is not known to be out, or neither.
+ */
+export const COIN_STANDINGS = ['spent', 'signed-before', 'free'] as const;
+export type CoinStanding = (typeof COIN_STANDINGS)[number];
+
 /** The coins a transaction spends, and its own id. */
 export interface TransactionSpend {
   txid: string;

@@ -2,14 +2,15 @@ import { type SendReply, type SendRequest, isSendRequest } from '@shared/cat21/s
 import type { SendOrder } from '@shared/cat21/send-order';
 import { logger } from '@shared/logger';
 
-import { answerOf } from './send-transaction';
+import { answerOf, refusalOf } from './send-transaction';
 import type { createSpentCoins } from './spent-coins';
 
 interface SendPortWires {
   /** Whether the sender is one of our own extension pages (`isOwnExtensionPageSender`). */
   isOwnPage(sender: unknown): boolean;
   sendTransaction(order: SendOrder): Promise<string>;
-  coins: Pick<ReturnType<typeof createSpentCoins>, 'touchedAmong'>;
+  noteTransaction(order: SendOrder): Promise<void>;
+  coins: Pick<ReturnType<typeof createSpentCoins>, 'touchedAmong' | 'standingOf'>;
 }
 
 /** The parts of a `chrome.runtime.Port` the service worker answers on. */
@@ -22,13 +23,27 @@ interface AnsweredPort {
 
 async function replyTo(
   request: SendRequest,
-  { sendTransaction, coins }: SendPortWires
+  { sendTransaction, noteTransaction, coins }: SendPortWires
 ): Promise<SendReply> {
-  if (request.kind === 'send') {
-    return { kind: 'send', answer: await answerOf(sendTransaction(request.order)) };
+  switch (request.kind) {
+    case 'send':
+      return { kind: 'send', answer: await answerOf(sendTransaction(request.order)) };
+    case 'note':
+      return { kind: 'note', refusal: await refusalOf(noteTransaction(request.order)) };
+    case 'standing':
+      return {
+        kind: 'standing',
+        standing: await coins.standingOf(request.outpoints, request.txid),
+      };
+    case 'touched': {
+      const { held, freed } = await coins.touchedAmong(request.outpoints);
+      return { kind: 'touched', held: [...held], freed: [...freed] };
+    }
+    default: {
+      const exhaustive: never = request;
+      return exhaustive;
+    }
   }
-  const { held, freed } = await coins.touchedAmong(request.outpoints);
-  return { kind: 'touched', held: [...held], freed: [...freed] };
 }
 
 /**

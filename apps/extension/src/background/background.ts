@@ -20,6 +20,7 @@ import { listenForSessionDurationPort } from '@shared/analytics/session-duration
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
 import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
 import { SEND_PORT } from '@shared/cat21/send-messages';
+import type { SendOrder } from '@shared/cat21/send-order';
 import { logger } from '@shared/logger';
 import { CONTENT_SCRIPT_PORT, type LegacyMessageFromContentScript } from '@shared/message-types';
 import { warnUsersAboutDevToolsDangers } from '@shared/utils/dev-tools-warning-log';
@@ -57,7 +58,7 @@ import { assertOrderInUse } from './cat21/order-in-use';
 import { readCoinSpend } from './cat21/outspend-read';
 import { postTransaction } from './cat21/post-transaction';
 import { answerSendPort } from './cat21/send-port';
-import { createSendTransaction } from './cat21/send-transaction';
+import { createNoteTransaction, createSendTransaction } from './cat21/send-transaction';
 import { createSpendLedger } from './cat21/spend-ledger';
 import { createSpentCoins } from './cat21/spent-coins';
 import { initContextMenuActions } from './init-context-menus';
@@ -144,6 +145,7 @@ chrome.runtime.onConnect.addListener(port => {
   answerSendPort(port, {
     isOwnPage: s => isOwnExtensionPageSender(isSenderLike(s) ? s : undefined, chrome.runtime),
     sendTransaction,
+    noteTransaction,
     coins: spentCoins,
   });
 });
@@ -240,18 +242,20 @@ async function readPersistedRoot(): Promise<unknown> {
 
 // HACK -- Cat21: the one way a bitcoin transaction leaves this worker, one per
 // worker, so the same transaction asked for twice at a time is sent once.
-const sendTransaction = createSendTransaction({
+const sendDeps = {
   coins: spentCoins,
-  networkOf: async id => storedNetworkOf(await readPersistedRoot(), id),
+  networkOf: async (id: string) => storedNetworkOf(await readPersistedRoot(), id),
   conditions: [
-    order =>
+    (order: SendOrder) =>
       assertOrderInUse(order, {
         readUnlockId: () => keyAccess.readUnlockId(),
         readRoot: readPersistedRoot,
       }),
   ],
-  post: postTransaction,
-});
+};
+const sendTransaction = createSendTransaction({ ...sendDeps, post: postTransaction });
+// HACK -- Cat21: the coins of a transaction a site gets, noted before it gets it.
+const noteTransaction = createNoteTransaction(sendDeps);
 
 // HACK -- Cat21: the background signer for one account on this worker's
 // ledger, its policy read by `readPolicy` each time it asks.

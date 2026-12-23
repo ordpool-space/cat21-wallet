@@ -3252,13 +3252,18 @@ describe('the coins of this wallet’s transactions have one keeper, the service
         [
           'signDescriptorPsbt',
           'broadcastSignedPsbtTx',
-          ['approved.signedNotSent', 'broadcastSignedPsbtTx'],
+          ['noteTransaction', 'approved.signedNotSent', 'broadcastSignedPsbtTx'],
         ],
-        // The first of the two answers the site and ends there.
+        // The notes and the answer are for a site that gets the transaction, and end there.
         [
           'signPsbt',
           'broadcastSignedPsbtTx',
-          ['approved.succeed', 'approved.signedNotSent', 'broadcastSignedPsbtTx'],
+          [
+            'noteTransaction',
+            'approved.succeed',
+            'approved.signedNotSent',
+            'broadcastSignedPsbtTx',
+          ],
         ],
         [null, 'broadcastTx', ['broadcastTx']],
       ],
@@ -3322,8 +3327,12 @@ describe('the coins of this wallet’s transactions have one keeper, the service
     expect(main.match(/\bpostTransaction\b/gu)).toHaveLength(2);
     expect(main.match(/\bcreateSendTransaction\(/gu)).toHaveLength(1);
     expect(main).toMatch(
-      /const sendTransaction = createSendTransaction\(\{\s*coins: spentCoins,[\s\S]{0,400}?assertOrderInUse\([\s\S]{0,200}?post: postTransaction,\s*\}\);/u
+      /const sendDeps = \{\s*coins: spentCoins,[\s\S]{0,400}?assertOrderInUse\(/u
     );
+    expect(main).toContain(
+      'const sendTransaction = createSendTransaction({ ...sendDeps, post: postTransaction });'
+    );
+    expect(main).toContain('const noteTransaction = createNoteTransaction(sendDeps);');
   });
 });
 

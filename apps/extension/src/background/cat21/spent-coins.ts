@@ -35,6 +35,8 @@
 import type { BroadcastOutcome } from '@shared/cat21/after-broadcast';
 import { type SpentCoinRefusal, UNCONFIRMED_ASK_MS } from '@shared/cat21/spent-coin-refusals';
 import {
+  COIN_STANDINGS,
+  type CoinStanding,
   type HeldAs,
   type SpendAttempt,
   type SpendOutcome,
@@ -302,6 +304,8 @@ export type HoldRefusal = HeldAs | 'replaced-confirmed';
 interface HoldOptions {
   /** The transaction this one replaces on purpose. */
   replacedTxid?: string | null;
+  /** Whether a coin may be held twice whose other transaction is not known to be out. */
+  mayShareUnclear?: boolean;
   assertMayHold?(): Promise<void>;
   /** Session records by their keys. */
   alsoStore?: Record<string, unknown>;
@@ -408,8 +412,9 @@ export function createSpentCoins({ area, inTurn, now, readSpend }: SpentCoinsDep
      * is noted. The same transaction may always be sent again. One that replaces
      * another on purpose (`replacedTxid`) joins its line and may spend the coins of that
      * line, when it shares a coin with each member that can still go through, and no
-     * other. The name of a transaction nobody noted on this network says nothing. A note
-     * the storage does not take rejects: nothing may be sent.
+     * other. The name of a transaction nobody noted on this network says nothing. One a site
+     * gets signed may share a coin with a transaction not known to be out
+     * (`mayShareUnclear`). A note the storage does not take rejects: nothing may be sent.
      *
      * `assertMayHold` is asked in the same step, right before the write; when it
      * rejects, so does this, and nothing is written. `alsoStore` goes out in the
@@ -417,7 +422,7 @@ export function createSpentCoins({ area, inTurn, now, readSpend }: SpentCoinsDep
      */
     hold(
       attempt: SpendAttempt,
-      { replacedTxid = null, assertMayHold, alsoStore }: HoldOptions = {}
+      { replacedTxid = null, mayShareUnclear = false, assertMayHold, alsoStore }: HoldOptions = {}
     ): Promise<HoldRefusal | null> {
       return inTurn(async () => {
         const coins = await load();
@@ -438,7 +443,8 @@ export function createSpentCoins({ area, inTurn, now, readSpend }: SpentCoinsDep
           if (!coin || maySendAgain(coin, attempt.txid)) return [];
           return (replaced === null ? heldAs(coin) : heldBeyond(coin, lines)) ?? [];
         });
-        if (taken.length > 0) return worstOf(taken);
+        if (taken.includes('sent')) return 'sent';
+        if (!mayShareUnclear && taken.length > 0) return worstOf(taken);
         await assertMayHold?.();
         // The whole line takes the id of its latest try, so one that is in two lines makes them one.
         const line = attempt.id;
@@ -488,6 +494,31 @@ export function createSpentCoins({ area, inTurn, now, readSpend }: SpentCoinsDep
       } catch (err) {
         logger.error('What became of a broadcast was not stored; its coins stay out', err);
       }
+    },
+
+    /**
+     * Whether a site may have `outpoints` signed for the transaction `txid` (null when
+     * it is not known yet), worst answer first. The network is asked about a coin whose
+     * other transaction may not be out, and its answer is not kept. Rejects when it
+     * cannot tell.
+     */
+    async standingOf(outpoints: readonly string[], txid: string | null): Promise<CoinStanding> {
+      const coins = await inTurn(load);
+      const standings = await Promise.all(
+        outpoints.map(async (outpoint): Promise<CoinStanding> => {
+          const coin = coins.get(outpoint);
+          const outcome = coin ? outcomeOf(coin) : null;
+          if (!coin || !outcome || maySendAgain(coin, txid ?? '')) return 'free';
+          if (outcome === 'sent') return 'spent';
+          const spentBy = coin.notes.map(note => note.txid);
+          const spend = await readSpend(coin.network, { outpoint, spentBy });
+          return spend === 'unspent' ? 'signed-before' : 'spent';
+        })
+      );
+      return (
+        COIN_STANDINGS.find(standing => standing !== 'free' && standings.includes(standing)) ??
+        'free'
+      );
     },
 
     /** Which of `outpoints` are held or freed. Rejects when that cannot be known. */

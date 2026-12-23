@@ -39,6 +39,18 @@ export function refusalForSite(err: unknown): unknown {
     : err;
 }
 
+/**
+ * What a page says when a request is not signed. The coins of a transaction a site gets
+ * are noted before it gets it, so for the person nothing was signed then.
+ */
+export function signingFailure(err: unknown): string {
+  const told = refusalForSite(err);
+  if (!(told instanceof Error)) return '';
+  return told instanceof SendRefusedError
+    ? told.message.replace('nothing was sent', 'nothing was signed')
+    : told.message;
+}
+
 function textOf(reason: SendRefusal): string {
   switch (reason) {
     case 'coin-already-spent':

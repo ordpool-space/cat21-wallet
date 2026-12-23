@@ -7,7 +7,7 @@ import { Box, styled } from 'leather-styles/jsx';
 import { type AssetConsent, consentGiven } from 'ordpool-sdk/core';
 
 import { getPsbtTxInputs, getPsbtTxOutputs } from '@leather.io/bitcoin';
-import { Button } from '@leather.io/ui';
+import { Button, Callout } from '@leather.io/ui';
 import { createMoney, isError } from '@leather.io/utils';
 
 import { RouteUrls } from '@shared/route-urls';
@@ -152,6 +152,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
     allowedSighash,
     indexesToSign,
     descriptorIndexes: descriptor ? (descriptorDetails?.signedInputIndexes ?? []) : undefined,
+    willBroadcast: willBroadcast ?? false,
   });
   const namedInputs = inputsTheWalletNames(psbtInputs, {
     signedInputIndexes: descriptorDetails?.signedInputIndexes ?? [],
@@ -171,13 +172,15 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
   const isReading =
     review.coins.isReading ||
     review.coins.isReadingAgain ||
+    review.standing.isReading ||
+    review.standing.isReadingAgain ||
     review.isReadingAddresses ||
     named.isChecking;
   const { setEnd, isSeen } = useSeen(
     isReading
       ? null
       : JSON.stringify(
-          [psbtHex, review.refusal, review.fee, review.shown, named.contents],
+          [psbtHex, review.refusal, review.standing.note, review.fee, review.shown, named.contents],
           (_, value: unknown) => (typeof value === 'bigint' ? value.toString() : value)
         )
   );
@@ -323,10 +326,14 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
           reason={requestEnd.reason ?? review.refusal}
           onReadAgain={
             review.canReadAgain && requestEnd.reason === null
-              ? () => onReadAgain(review.coins.readAgain)
+              ? () =>
+                  onReadAgain(() => {
+                    review.coins.readAgain();
+                    review.standing.readAgain();
+                  })
               : undefined
           }
-          isReadingAgain={review.coins.isReadingAgain}
+          isReadingAgain={review.coins.isReadingAgain || review.standing.isReadingAgain}
         />
         <Psbt.PsbtRequestDetailsLayout>
           {/* HACK -- Cat21: what stays open after signing stands below the amounts. Upstream:
@@ -335,6 +342,12 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
           ) : null}
           <Psbt.PsbtRequestDetailsHeader /> */}
           <styled.h2 textStyle="heading.05">Transaction</styled.h2>
+          {/* HACK -- Cat21: another transaction over the same coin may still be sent. */}
+          {review.standing.note !== null && !isRefused ? (
+            <Callout variant="warning" data-testid={PsbtSelectors.PsbtCoinSignedBefore}>
+              {review.standing.note}
+            </Callout>
+          ) : null}
           {descriptor ? (
             <Psbt.PsbtDescriptorPolicy
               descriptor={descriptor}

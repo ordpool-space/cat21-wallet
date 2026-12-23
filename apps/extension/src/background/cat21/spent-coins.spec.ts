@@ -717,3 +717,63 @@ describe('what else goes with the notes', () => {
     expect(await heldBy(worker)).toEqual({ [OTHER]: 'unclear' });
   });
 });
+
+describe('a transaction a site gets signed', () => {
+  it('may share a coin whose other transaction is not known to be out, and no other', async () => {
+    const { startWorker, tryOf } = browserSession();
+    const worker = startWorker();
+    const first = tryOf(TX_A);
+    await worker.hold(first);
+    expect(await worker.hold(tryOf(TX_B), { mayShareUnclear: true })).toBeNull();
+    await worker.settle(first, 'sent');
+    const third = tryOf('b3'.repeat(32));
+    expect(await worker.hold(third, { mayShareUnclear: true })).toBe('sent');
+  });
+
+  it('finds a coin free without a note, or with one of the same transaction', async () => {
+    const { startWorker, tryOf, readSpend } = browserSession();
+    const worker = startWorker();
+    expect(await worker.standingOf([COIN], TX_A)).toBe('free');
+    await worker.hold(tryOf(TX_A));
+    expect(await worker.standingOf([COIN], TX_A)).toBe('free');
+    expect(readSpend).not.toHaveBeenCalled();
+  });
+
+  it.each<[CoinSpend, string]>([
+    ['unspent', 'signed-before'],
+    ['unconfirmed', 'spent'],
+    ['confirmed', 'spent'],
+  ])('asks the network about a coin signed for before: %s', async (spend, standing) => {
+    const { startWorker, tryOf, readSpend, items } = browserSession();
+    const worker = startWorker();
+    await worker.hold(tryOf(TX_A));
+    const before = structuredClone(items.get(KEY));
+    readSpend.mockResolvedValueOnce(spend);
+    expect(await worker.standingOf([OTHER, COIN], TX_B)).toBe(standing);
+    expect(readSpend.mock.calls).toEqual([
+      [NetworkIds.mainnet, { outpoint: COIN, spentBy: [TX_A] }],
+    ]);
+    // An answer from before the ten minutes frees nothing later.
+    expect(items.get(KEY)).toEqual(before);
+  });
+
+  it('finds a coin of a sent transaction spent, without asking', async () => {
+    const { startWorker, tryOf, readSpend } = browserSession();
+    const worker = startWorker();
+    const first = tryOf(TX_A);
+    await worker.hold(first);
+    await worker.settle(first, 'sent');
+    expect(await worker.standingOf([COIN], null)).toBe('spent');
+    expect(readSpend).not.toHaveBeenCalled();
+  });
+
+  it('gets no answer while the network or the storage gives none', async () => {
+    const { startWorker, tryOf, readSpend, fails } = browserSession();
+    const worker = startWorker();
+    await worker.hold(tryOf(TX_A));
+    readSpend.mockRejectedValueOnce(new Error('HTTP 503'));
+    await expect(worker.standingOf([COIN], TX_B)).rejects.toThrow('HTTP 503');
+    fails.get = true;
+    await expect(worker.standingOf([COIN], TX_B)).rejects.toThrow('spent-coins-unreadable');
+  });
+});

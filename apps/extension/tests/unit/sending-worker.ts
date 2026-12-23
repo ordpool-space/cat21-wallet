@@ -7,7 +7,7 @@ import type { SendOrder } from '@shared/cat21/send-order';
 import { createOneAtATime } from '@background/cat21/one-at-a-time';
 import type { CoinSpend } from '@background/cat21/outspend-read';
 import { answerSendPort } from '@background/cat21/send-port';
-import { createSendTransaction } from '@background/cat21/send-transaction';
+import { createNoteTransaction, createSendTransaction } from '@background/cat21/send-transaction';
 import { createSpentCoins } from '@background/cat21/spent-coins';
 
 type Listener<T> = (value: T) => void;
@@ -35,11 +35,13 @@ export function sendingWorker(
   readSpend: () => Promise<CoinSpend> = () =>
     Promise.reject(new Error('the network is not asked here'))
 ) {
+  let isStorageFull = false;
   const session = new Map<string, unknown>();
   const coins = createSpentCoins({
     area: {
       get: key => Promise.resolve(session.has(key) ? { [key]: session.get(key) } : {}),
       set(entries) {
+        if (isStorageFull) return Promise.reject(new Error('Session storage quota exceeded'));
         for (const [key, value] of Object.entries(entries)) {
           session.set(key, structuredClone(value));
         }
@@ -51,15 +53,23 @@ export function sendingWorker(
     readSpend,
   });
   const conditions = [vi.fn(condition)];
-  const sendTransaction = createSendTransaction({
+  const deps = {
     coins,
-    networkOf: id =>
+    networkOf: (id: string) =>
       Promise.resolve(Object.values(defaultNetworksKeyedById).find(network => network.id === id)),
     conditions,
+  };
+  const sendTransaction = createSendTransaction({
+    ...deps,
     post: (bitcoinUrl, rawTx) => post(rawTx, bitcoinUrl),
   });
+  const noteTransaction = createNoteTransaction(deps);
   return {
     session,
+    /** The storage takes nothing from here on. */
+    fillStorage() {
+      isStorageFull = true;
+    },
     /** The orders that got as far as the check of the wallet, which asks twice for each. */
     orders: () => [...new Set(conditions[0].mock.calls.map(([order]) => order))],
     /** `chrome.runtime.connect` of a window. */
@@ -73,7 +83,7 @@ export function sendingWorker(
           postMessage: window.hear,
           disconnect: window.hearEnd,
         },
-        { isOwnPage: () => true, sendTransaction, coins }
+        { isOwnPage: () => true, sendTransaction, noteTransaction, coins }
       );
       return {
         onMessage: window.onMessage,

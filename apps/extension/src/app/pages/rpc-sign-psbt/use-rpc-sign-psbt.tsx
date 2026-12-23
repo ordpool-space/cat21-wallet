@@ -13,7 +13,7 @@ import { createMoney, isError, sumMoney } from '@leather.io/utils';
 
 /* HACK -- Cat21: `requestAnswers` answers only the requesting document. Upstream a6460b4d answers
  * with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
-import { refusalForSite } from '@shared/cat21/send-refusals';
+import { refusalForSite, signingFailure } from '@shared/cat21/send-refusals';
 import { RouteUrls } from '@shared/route-urls';
 import { closeWindow } from '@shared/utils';
 import { analytics } from '@shared/utils/analytics';
@@ -25,6 +25,7 @@ import { SignPsbtArgs } from '@app/common/psbt/requests';
 import { useRpcSignPsbtParams } from '@app/common/psbt/use-psbt-request-params';
 import { requestKeyOfPage } from '@app/common/request-key';
 import { finalizeOpenInputs } from '@app/features/psbt-signer/existing-signature';
+import { finishedTransactionOf } from '@app/features/psbt-signer/finished-transaction';
 import { useDescriptorPsbtDetails } from '@app/features/psbt-signer/hooks/use-descriptor-psbt-details';
 import { useOpenRequest } from '@app/features/psbt-signer/hooks/use-open-request';
 import { usePsbtSigner } from '@app/features/psbt-signer/hooks/use-psbt-signer';
@@ -36,6 +37,7 @@ import { RequestClosedError } from '@app/features/psbt-signer/request-closed-err
 import { RequestEndedError } from '@app/features/psbt-signer/request-ended-error';
 import { nothingShown } from '@app/features/psbt-signer/signed-as-shown';
 import { useBitcoinBroadcastTransaction } from '@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction';
+import { useNoteTransaction } from '@app/query/bitcoin/transaction/use-send-transaction';
 import { useCurrentUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import {
   useCalculateBitcoinFiatValue,
@@ -72,6 +74,8 @@ export function useRpcSignPsbt() {
   const descriptorDetails = useDescriptorPsbtDetails(psbtHex ?? '', descriptor ?? '');
   const { broadcastTx, isBroadcasting } = useBitcoinBroadcastTransaction();
   const { refetchUtxos } = useCurrentUtxos();
+  // HACK -- Cat21: for a transaction the site gets.
+  const noteTransaction = useNoteTransaction();
   const btcMarketData = useCryptoCurrencyMarketDataMeanAverage('BTC');
   const calculateBitcoinFiatValue = useCalculateBitcoinFiatValue();
   // HACK -- Cat21: names the api that is asked after a window closed while sending.
@@ -201,8 +205,17 @@ export function useRpcSignPsbt() {
             shown,
             isOpen,
           });
-          isSigned = true;
           const signedPsbtHex = bytesToHex(signedTx.toPSBT());
+          // HACK -- Cat21: the site may send it itself, so its coins are noted first.
+          if (!broadcast) {
+            const finished = finalizeWshDescriptorPsbt({
+              signedPsbt: signedTx.toPSBT(),
+              preimagePsbt: hexToBytes(psbtHex),
+              descriptor,
+            });
+            if (finished) await noteTransaction(finished);
+          }
+          isSigned = true;
 
           if (broadcast) {
             // HACK -- Cat21: a window closed from here on was closed after signing.
@@ -262,7 +275,8 @@ export function useRpcSignPsbt() {
           if (!isSigned) await answers.refuse();
           return navigate(RouteUrls.RequestError, {
             replace: true,
-            state: { message: isError(e) ? e.message : '', title: 'Failed to sign' },
+            // HACK -- Cat21: a refusal says that nothing was signed. Upstream: isError(e) ? e.message : ''
+            state: { message: signingFailure(e), title: 'Failed to sign' },
           });
         }
       }
@@ -284,6 +298,9 @@ export function useRpcSignPsbt() {
           request: signingRequestOf(signAtIndex),
         });
 
+        // HACK -- Cat21: the site may send it itself, so its coins are noted first.
+        const finished = broadcast ? null : finishedTransactionOf(signedTx);
+        if (finished) await noteTransaction(finished);
         isSigned = true;
         const psbt = signedTx.toPSBT();
 
@@ -344,7 +361,8 @@ export function useRpcSignPsbt() {
         if (!isSigned) await answers.refuse();
         return navigate(RouteUrls.RequestError, {
           replace: true,
-          state: { message: isError(e) ? e.message : '', title: 'Failed to sign' },
+          // HACK -- Cat21: a refusal says that nothing was signed. Upstream: isError(e) ? e.message : ''
+          state: { message: signingFailure(e), title: 'Failed to sign' },
         });
       }
     },

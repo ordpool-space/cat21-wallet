@@ -8,6 +8,7 @@ import * as RadixTooltip from '@radix-ui/react-tooltip';
 import * as btc from '@scure/btc-signer';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { PsbtSelectors } from '@tests/selectors/requests.selectors';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import {
   type EsploraAnswer,
@@ -31,6 +32,7 @@ import {
 } from '@tests/unit/psbt-signing-wallet';
 import { requestWindow } from '@tests/unit/request-window';
 import { isWatched, openWindow, scrollToEnd } from '@tests/unit/scrolled-window';
+import { sendingWorker } from '@tests/unit/sending-worker';
 import { givePagesTime } from '@tests/unit/whole-page';
 import { createUnsecuredToken } from 'jsontokens';
 import { type UtxoClassification } from 'ordpool-sdk/core';
@@ -52,6 +54,7 @@ import {
 } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 import { PsbtRequest } from '@app/pages/psbt-request/psbt-request';
 import { RpcSignPsbt } from '@app/pages/rpc-sign-psbt/rpc-sign-psbt';
+import type { CoinSpend } from '@background/cat21/outspend-read';
 
 import { PsbtSigner } from './psbt-signer';
 
@@ -183,6 +186,18 @@ function serveCoins(inputs: Input[], mode: keyof typeof apis = 'mainnet') {
   network[apis[mode]] = answers;
 }
 let api: ReturnType<typeof esploraTxFetch>;
+/** What the network says of a coin that was signed for before. */
+const spend = vi.fn<() => Promise<CoinSpend>>();
+let worker: ReturnType<typeof sendingWorker>;
+/** The window of a request, connected to the service worker. */
+function chromeOf(windowId?: number) {
+  const { chrome } = requestWindow(windowId);
+  return {
+    ...chrome,
+    runtime: { ...chrome.runtime, connect: worker.connect },
+    tabs: { sendMessage: mocks.sendMessage },
+  };
+}
 
 type WayIn = 'signPsbt' | 'legacy';
 interface Request {
@@ -290,10 +305,9 @@ beforeEach(async () => {
   for (const key of Object.keys(network)) delete network[key];
   api = esploraTxFetch(network);
   vi.stubGlobal('fetch', api.fetch);
-  vi.stubGlobal('chrome', {
-    ...requestWindow().chrome,
-    tabs: { sendMessage: mocks.sendMessage },
-  });
+  spend.mockReset().mockResolvedValue('unspent');
+  worker = sendingWorker(() => Promise.reject(new Error('nothing is sent here')), undefined, spend);
+  vi.stubGlobal('chrome', chromeOf());
   mocks.sendMessage.mockReset();
   mocks.broadcast.mockReset();
   mocks.scan.mockReset();
@@ -834,10 +848,7 @@ describe.each([
     await waitFor(() => expect(mocks.broadcast).toHaveBeenCalledTimes(1));
     first.unmount();
     // The second request, in a window of its own.
-    vi.stubGlobal('chrome', {
-      ...requestWindow(12).chrome,
-      tabs: { sendMessage: mocks.sendMessage },
-    });
+    vi.stubGlobal('chrome', chromeOf(12));
     await keepSiteRequest();
     const second = await clickWhileTheCoinIsRead(true);
     second.unmount();
@@ -1974,5 +1985,119 @@ describe('a request the wallet cannot sign as asked is refused before Confirm', 
     serveCoins(inputs);
     openRequest('signPsbt', { inputs });
     await expectRefused('does not carry the transaction the coin of input 1 comes from');
+  });
+});
+
+describe('a coin this wallet signed for before', () => {
+  const signedBefore =
+    'This wallet already signed another transaction with this coin. Only one of the two can go through.';
+  const spentCoin =
+    'This coin is used by a transaction that is still waiting for a block, so nothing was signed. Try again once it is confirmed.';
+  const inputs = [paymentInput];
+  /** Another transaction over the same coin. */
+  const other = bytesToHex(psbtOf(inputs, [{ script: foreignSh.script, amount: 700n }]).toPSBT());
+  const coinOfRequest = `${txidNamed(txid)}:0`;
+
+  function notes() {
+    return worker.session.get('cat21:spent-coins');
+  }
+  async function signOnce(wayIn: WayIn, request: Partial<Request> = {}) {
+    serveCoins(inputs);
+    const page = openRequest(wayIn, { inputs, ...request });
+    await confirm();
+    await signedPsbt();
+    page.unmount();
+    mocks.sendMessage.mockClear();
+    vi.stubGlobal('chrome', chromeOf(13));
+    await keepSiteRequest();
+  }
+
+  it.each<WayIn>(['signPsbt', 'legacy'])(
+    'is noted before the site gets the signature (%s)',
+    async wayIn => {
+      const heldThen: unknown[] = [];
+      mocks.sendMessage.mockImplementation(() => {
+        heldThen.push(notes());
+        return Promise.resolve();
+      });
+      await signOnce(wayIn);
+      const held = {
+        [coinOfRequest]: expect.objectContaining({
+          notes: [expect.objectContaining({ outcome: 'unclear' })],
+        }),
+      };
+      expect(heldThen).toEqual([held]);
+    }
+  );
+
+  it.each<WayIn>(['signPsbt', 'legacy'])(
+    'is not handed out when it cannot be noted, and the site hears no reason (%s)',
+    async wayIn => {
+      serveCoins(inputs);
+      openRequest(wayIn, { inputs });
+      await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+      worker.fillStorage();
+      fireEvent.click(confirmButton());
+      const error = await screen.findByTestId('error');
+      expect(error.textContent).toContain(
+        'The wallet could not check which coins are already spent, so nothing was signed.'
+      );
+      expectNoSignature(wayIn);
+    }
+  );
+
+  it('may be signed for again, and the dialog says so', async () => {
+    await signOnce('signPsbt');
+    openRequest('signPsbt', { inputs, hex: other });
+    const note = await screen.findByTestId(PsbtSelectors.PsbtCoinSignedBefore);
+    expect(note.textContent).toBe(signedBefore);
+    await confirm();
+    await signedPsbt();
+  });
+
+  it('is signed for again without a word in the same transaction', async () => {
+    await signOnce('signPsbt');
+    openRequest('signPsbt', { inputs });
+    await confirm();
+    await signedPsbt();
+    expect(screen.queryByTestId(PsbtSelectors.PsbtCoinSignedBefore)).toBeNull();
+  });
+
+  it('is refused once the network knows that it is spent', async () => {
+    await signOnce('signPsbt');
+    spend.mockResolvedValue('unconfirmed');
+    openRequest('signPsbt', { inputs, hex: other });
+    await expectRefused(spentCoin);
+  });
+
+  it('is refused while the network does not answer, until it does', async () => {
+    await signOnce('signPsbt');
+    spend.mockRejectedValue(new Error('HTTP 503'));
+    openRequest('signPsbt', { inputs, hex: other });
+    await expectRefused(
+      'The wallet could not check which coins are already spent, so nothing was signed.'
+    );
+    spend.mockResolvedValue('unspent');
+    fireEvent.click(screen.getByTestId(SendCryptoAssetSelectors.PsbtReadAgain));
+    await confirm();
+    await signedPsbt();
+  });
+
+  it('is refused when the wallet is to send the second transaction itself', async () => {
+    await signOnce('signPsbt');
+    openRequest('signPsbt', { inputs, hex: other, broadcast: true });
+    await expectRefused(
+      'This coin may already be used by an earlier transaction, so nothing was signed. Try again in about 10 minutes.'
+    );
+  });
+
+  it('is free after an ask, whose signature leaves the rest of the transaction open', async () => {
+    const sighashType = btc.SigHash.SINGLE_ANYONECANPAY;
+    const ask = [{ ...paymentInput, sighashType }];
+    serveCoins(ask);
+    openRequest('signPsbt', { inputs: ask, allowed: [sighashType] });
+    await confirm();
+    await signedPsbt();
+    expect(notes()).toBeUndefined();
   });
 });
