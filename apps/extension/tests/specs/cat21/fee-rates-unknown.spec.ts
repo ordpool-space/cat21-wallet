@@ -58,7 +58,7 @@ async function capture(target: Page, name: string) {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   await target.setViewportSize({ width: 390, height: 640 });
   // The window's entrance animations do not run on the clock the spec moves; this is their end.
-  await target.addStyleTag({ content: '* { opacity: 1 !important; transform: none !important }' });
+  await target.addStyleTag({ content: '* { opacity: 1 !important }' });
   await target.screenshot({ path: path.join(OUT_DIR, `${name}.png`), animations: 'disabled' });
 }
 

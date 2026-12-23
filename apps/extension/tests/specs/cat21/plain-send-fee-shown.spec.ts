@@ -50,7 +50,7 @@ async function capture(target: Page, name: string, button: Locator, line: Locato
   fs.mkdirSync(OUT_DIR, { recursive: true });
   await target.setViewportSize({ width: 390, height: 640 });
   // The parts of a request's window fade in; this is their end.
-  await target.addStyleTag({ content: '* { opacity: 1 !important; transform: none !important }' });
+  await target.addStyleTag({ content: '* { opacity: 1 !important }' });
   await line.evaluate(element => element.scrollIntoView({ block: 'center' }));
   await button.click({ trial: true });
   await target.screenshot({ path: path.join(OUT_DIR, `${name}.png`), animations: 'disabled' });

@@ -27,7 +27,8 @@ export function FeedbackButton() {
       top="auto"
       */
       alignSelf="center"
-      my="space.06"
+      mt="space.05"
+      mb="space.06"
       boxShadow={
         theme === 'light'
           ? '0px 12px 24px 0px rgba(18, 16, 15, 0.08), 0px 4px 8px 0px rgba(18, 16, 15, 0.08), 0px 0px 2px 0px rgba(18, 16, 15, 0.08);'
