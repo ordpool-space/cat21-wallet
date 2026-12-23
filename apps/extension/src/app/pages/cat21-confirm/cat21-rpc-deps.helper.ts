@@ -3,9 +3,11 @@
  * hook so they are unit-testable without the React/Redux/inversify harness the
  * hook needs. The hook keeps the IO wiring; these keep the translation rules.
  */
-import { type AgentActionKind, type CoreFundingUtxo, broadcastVia } from 'ordpool-sdk/core';
+import type { AgentActionKind, CoreFundingUtxo } from 'ordpool-sdk/core';
 
 import type { OwnedUtxo } from '@leather.io/models';
+
+import { broadcastToNetwork } from '@shared/broadcast-to-network';
 
 /**
  * Map the wallet's bitcoin network mode to the coarse label the cat pipeline
@@ -51,8 +53,8 @@ export function stripCat21Prefix(
 }
 
 /**
- * The CAT-21 broadcast port's sender: ordpool-sdk's `broadcastVia` over `post`
- * (the bitcoin API's POST /tx). A busy API comes back as
+ * The CAT-21 broadcast port's sender: ordpool-sdk's `broadcastVia`
+ * (`broadcastToNetwork`) over `post` (the bitcoin API's POST /tx). A busy API comes back as
  * `BroadcastNotSentError` (nothing sent, when to send again), an answer or a
  * failed request the node may have taken as `BroadcastOutcomeUnknownError`;
  * the service turns them into `broadcastNotSent` facts and `result-unknown`.
@@ -60,7 +62,7 @@ export function stripCat21Prefix(
  * way; one the node refuses as non-standard comes back as an error.
  */
 export function broadcastViaBitcoinApi(post: (rawHex: string) => Promise<Response>) {
-  const send = broadcastVia(post);
+  const send = broadcastToNetwork(post);
   return async (rawHex: string) => ({ txid: await send(rawHex), channel: 'mempool' as const });
 }
 

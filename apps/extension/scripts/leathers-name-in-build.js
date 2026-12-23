@@ -52,7 +52,7 @@ const exceptions = [
     { pages: 2, background: 2 },
   ],
   ['Leather signs one input index per call (multiInput: chain)', sdk, { pages: 2, background: 2 }],
-  [/^(?:https:\/\/)?(?:staging\.)?api\.leather\.io$/u, host, { pages: 3, background: 3 }],
+  [/^(?:https:\/\/)?(?:staging\.)?api\.leather\.io$/u, host, { pages: 2, background: 2 }],
   [
     /^(?:https:\/\/)?(?:app\.|app\.staging\.|earn\.)?leather\.io$/u,
     host,

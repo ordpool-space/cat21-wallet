@@ -20,6 +20,8 @@ import { isValidUrl } from '@shared/utils/urls';
 import { removeTrailingSlash } from '@app/common/url-join';
 import { useNetworksActions } from '@app/store/networks/networks.hooks';
 
+import { unlistedServerNote } from '../unlisted-server';
+
 /**
  * The **peer** network ID.
  * Not used in signing, but needed to determine the parent of a subnet.
@@ -106,6 +108,16 @@ export function useAddNetwork() {
 
       if (!isValidUrl(bitcoinUrl)) {
         setError('Enter a valid Bitcoin API URL');
+        return;
+      }
+
+      // HACK -- Cat21: a server the wallet does not ask is no entry to make.
+      const unlistedServer = unlistedServerNote({
+        bitcoinNetwork,
+        bitcoinUrl: removeTrailingSlash(new URL(bitcoinUrl).href),
+      });
+      if (unlistedServer !== null) {
+        setError(unlistedServer);
         return;
       }
 

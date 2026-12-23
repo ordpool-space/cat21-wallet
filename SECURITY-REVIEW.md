@@ -200,7 +200,7 @@ rules), never in this repo.
 
 ## 6. Chrome extension manifest permissions are minimal
 
-**Status:** verified, host_permissions deliberately broad.
+**Status:** verified, the servers are one closed list.
 
 `apps/extension/scripts/generate-manifest.js` requests:
 
@@ -210,14 +210,29 @@ rules), never in this repo.
 - `notifications` — for cat-received notifications
 - `nativeMessaging` — for the MCP NMH bridge (Cat21-specific addition)
 
-`host_permissions` is narrowed to 9 explicit patterns
-(cat21-ord, ordpool, the orderbook, ord.io, ordinals.com, mempool,
-blockstream, and localhost as `localhost` and `127.0.0.1`).
-No Hiro host is among them: Stacks is switched off
-(`src/shared/stacks-switched-off.ts`, which also refuses the hosts of ALEX,
-`alexlab.co` and `alexgo.io`). `host_permissions` does not cap the
-network: the production CSP is `connect-src *`, so a host missing from the
-list is still reachable wherever its CORS allows.
+The servers the wallet asks stand in one table,
+`packages/models/src/network/wallet-servers.ts`: address, purpose, networks
+and caller. Three things come from it:
+
+- `host_permissions`: the hosts of the table, and `localhost` and `127.0.0.1`
+  for a regtest network and a bitcoin API the person enters on this computer.
+- The policy of every extension page and of the service worker. `connect-src`
+  names the paths of the table and this computer, `default-src` is `'none'`,
+  and pictures come from the extension itself or are `data:`. One policy holds
+  for every build and browser. It leaves out `upgrade-insecure-requests`, which
+  Firefox adds to an extension without a policy of its own.
+- The check before a request (`apps/extension/src/shared/server-guard.ts`,
+  installed by the first import of the page and of the service worker). It
+  stands around `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource` and
+  `sendBeacon`, refuses a server, a path or a query the table does not name,
+  and takes no answer from another place. A page also asks only the servers of
+  the network it is on. The service worker answers for several networks at
+  once; there every address outside the table is refused, and each caller names
+  the server of its network.
+
+A refused request is an error, never an empty answer. `architecture.spec.ts`
+compares policy and permissions with the table for Chromium and Firefox, and
+`servers-and-links.spec.ts` lists the links that lead out of the wallet.
 
 ## 7. New code uses native fetch; upstream Leather code keeps axios
 

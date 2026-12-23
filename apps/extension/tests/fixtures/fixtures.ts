@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { netLogArgs } from 'ordpool-sdk/e2e';
 
 import { monitorSocketLogKey } from '@shared/monitor-socket-log';
-import { stacksRefusalsKey, stacksSwitchedOffLogPrefix } from '@shared/stacks-switched-off';
+import { serverRefusalsKey, serverRefusedLogPrefix } from '@shared/server-guard';
 
 import {
   browserLockArgs,
@@ -182,18 +182,18 @@ export const test = base.extend<TestFixtures & TestOptions>({
         stubbedRequests.add(request);
       }
     );
-    /* HACK -- Cat21: Stacks off in cat21-wallet. The extension refuses every
-       request to Hiro, BNS v2, Gamma and Sanity before it is sent
-       (src/shared/stacks-switched-off.ts). Such a request never reaches the
-       network, so the live-net guard cannot see it; this does. A refusal means
-       a caller is still switched on, so it fails the test like a live request.
+    /* HACK -- Cat21: the extension refuses every request to a server outside
+       its list before it is sent (src/shared/server-guard.ts). Such a request
+       never reaches the network, so the live-net guard cannot see it; this
+       does. A refusal means a caller asks a server it should not, so it fails
+       the test like a live request.
        Pages: their console lines, through the context's `console` event. The
        service worker starts before this fixture can subscribe, so its
        refusals are read at teardown from the list the guard keeps on `self`. */
-    const stacksRefusals = new Set<string>();
+    const serverRefusals = new Set<string>();
     context.on('console', message => {
       const text = message.text();
-      if (text.startsWith(stacksSwitchedOffLogPrefix)) stacksRefusals.add(text);
+      if (text.startsWith(serverRefusedLogPrefix)) serverRefusals.add(text);
     });
     context.on('requestfinished', request => {
       const url = new URL(request.url());
@@ -259,32 +259,32 @@ export const test = base.extend<TestFixtures & TestOptions>({
       try {
         const recorded: unknown = await worker.evaluate(
           key => Reflect.get(globalThis, key),
-          stacksRefusalsKey
+          serverRefusalsKey
         );
         if (Array.isArray(recorded)) {
-          for (const entry of recorded) stacksRefusals.add(String(entry));
+          for (const entry of recorded) serverRefusals.add(String(entry));
         } else {
           workerErrors.push(
-            `the service worker ${worker.url()} has no Stacks switch-off guard (${stacksRefusalsKey} missing)`
+            `the service worker ${worker.url()} has no guard around its requests (${serverRefusalsKey} missing)`
           );
         }
       } catch (error) {
         workerErrors.push(
-          `the service worker ${worker.url()} stopped before its Stacks refusal list was read: ${String(error)}`
+          `the service worker ${worker.url()} stopped before its list of refused servers was read: ${String(error)}`
         );
       }
     }
     const live = [...liveRequests].sort();
     const unstubbed = [...unstubbedRequests].sort();
     const served = [...servedStubs].sort();
-    const refusedStacks = [...stacksRefusals].sort();
+    const refusedServers = [...serverRefusals].sort();
     await testInfo.attach('live-network-requests', {
-      body: JSON.stringify({ live, unstubbed, refusedStacks, served }, null, 2),
+      body: JSON.stringify({ live, unstubbed, refusedServers, served }, null, 2),
       contentType: 'application/json',
     });
     // eslint-disable-next-line no-console
     console.log(
-      `LIVE-NET ${testInfo.titlePath.join(' > ')} :: ${JSON.stringify({ live, unstubbed, refusedStacks, served })}`
+      `LIVE-NET ${testInfo.titlePath.join(' > ')} :: ${JSON.stringify({ live, unstubbed, refusedServers, served })}`
     );
     await context.close();
     // HACK -- Cat21: the profile made for a native host is ours to remove.
@@ -307,12 +307,12 @@ export const test = base.extend<TestFixtures & TestOptions>({
       throw new Error(`Transaction monitor socket check: ${monitorErrors.join('; ')}.`);
     }
     if (workerErrors.length > 0) {
-      throw new Error(`Stacks switch-off check: ${workerErrors.join('; ')}.`);
+      throw new Error(`Server guard check: ${workerErrors.join('; ')}.`);
     }
-    if (refusedStacks.length > 0) {
+    if (refusedServers.length > 0) {
       throw new Error(
-        `A caller still asked a switched-off host, Stacks or Leather API (src/shared/stacks-switched-off.ts): ` +
-          JSON.stringify(refusedStacks)
+        `A caller asked a server that is not on the wallet's list (src/shared/server-guard.ts): ` +
+          JSON.stringify(refusedServers)
       );
     }
   },

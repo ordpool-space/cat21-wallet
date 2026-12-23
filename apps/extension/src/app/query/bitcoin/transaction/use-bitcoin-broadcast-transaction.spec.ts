@@ -2,6 +2,9 @@ import { act, renderHook } from '@testing-library/react';
 import { BroadcastNotSentError } from 'ordpool-sdk/core';
 import { describe, expect, it, vi } from 'vitest';
 
+import { notSentToUnlistedServer } from '@shared/broadcast-to-network';
+import { ServerRefusedError } from '@shared/server-guard';
+
 import { useBitcoinBroadcastTransaction } from './use-bitcoin-broadcast-transaction';
 
 const broadcastTransaction = vi.fn<(tx: string) => Promise<Response>>();
@@ -69,6 +72,18 @@ describe('useBitcoinBroadcastTransaction', () => {
     expect(onError.mock.calls[0]?.[0]?.message).toMatch(
       /^The transaction may have been sent\. Check your wallet activity before you try again\./
     );
+  });
+
+  it('says that nothing was sent to a server the wallet does not ask, asked once', async () => {
+    const refusal = new ServerRefusedError('https://node.example.org/api/tx');
+    const { onSuccess, onError } = await broadcast(refusal);
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError.mock.calls[0]?.[0]).toMatchObject({
+      message: notSentToUnlistedServer,
+      cause: refusal,
+    });
+    expect(broadcastTransaction).toHaveBeenCalledTimes(1);
   });
 
   it('says a failed request may have been sent', async () => {

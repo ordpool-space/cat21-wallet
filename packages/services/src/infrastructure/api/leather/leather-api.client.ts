@@ -35,8 +35,8 @@ export type LeatherApiTokenAnalyticsMapEntry = Extract<
    from the network's Esplora API address by address (`AddressScanService`),
    fee rates from `OrdpoolFeeRatesClient`, the BTC price and its change from
    ordpool; the client keeps only the methods the Stacks and SIP-10 code
-   calls, and the backstop (`apps/extension/src/shared/stacks-switched-off.ts`)
-   refuses every request to this API's hosts. No client identifier is sent. */
+   calls, and the guard (`apps/extension/src/shared/server-guard.ts`) refuses
+   every request to this API, which the table of servers does not name. No client identifier is sent. */
 @injectable()
 export class LeatherApiClient {
   private readonly client;

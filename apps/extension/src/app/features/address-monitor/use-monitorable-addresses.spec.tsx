@@ -8,6 +8,13 @@ const getAccount = vi.fn(
     descriptor: `${args.paymentType}-${args.network}-${args.accountIndex}`,
   })
 );
+const network = vi.hoisted(() => ({
+  bitcoin: {
+    mode: 'testnet',
+    bitcoinNetwork: 'testnet4',
+    bitcoinUrl: 'https://mempool.space/testnet4/api',
+  },
+}));
 const derivePayer = vi.fn((descriptor: string, network: string) => () => ({
   address: `${descriptor}@${network}`,
 }));
@@ -27,9 +34,7 @@ vi.mock('@app/store/accounts/blockchain/stacks/stacks-account.hooks', () => ({
 }));
 vi.mock('@app/store/networks/networks.selectors', () => ({
   useCurrentNetworkId: () => 'testnet4',
-  useCurrentNetwork: () => ({
-    chain: { bitcoin: { mode: 'testnet', bitcoinUrl: 'https://mempool.space/testnet4/api' } },
-  }),
+  useCurrentNetwork: () => ({ chain: network }),
 }));
 
 describe('useMonitorableAddresses', () => {
@@ -56,5 +61,13 @@ describe('useMonitorableAddresses', () => {
         bitcoinUrl: 'https://mempool.space/testnet4/api',
       },
     ]);
+  });
+
+  it('names no server for an address whose network has none the wallet asks', () => {
+    const { bitcoinUrl } = network.bitcoin;
+    network.bitcoin.bitcoinUrl = 'https://api.ordpool.space/api';
+    const { result } = renderHook(() => useMonitorableAddresses());
+    network.bitcoin.bitcoinUrl = bitcoinUrl;
+    expect(result.current?.map(address => address.bitcoinUrl)).toEqual(['', '', '']);
   });
 });

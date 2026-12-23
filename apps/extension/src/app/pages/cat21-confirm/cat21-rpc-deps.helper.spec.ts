@@ -5,6 +5,9 @@ import {
 } from 'ordpool-sdk/core';
 import { describe, expect, it, vi } from 'vitest';
 
+import { notSentToUnlistedServer } from '@shared/broadcast-to-network';
+import { ServerRefusedError } from '@shared/server-guard';
+
 import {
   broadcastViaBitcoinApi,
   catFundingCoins,
@@ -113,6 +116,16 @@ describe('broadcastViaBitcoinApi', () => {
     expect(error).not.toBeInstanceOf(BroadcastOutcomeUnknownError);
     expect(error).not.toBeInstanceOf(BroadcastNotSentError);
     expect(error instanceof Error ? error.message : '').toMatch(/broadcast HTTP 400.*tx-size/);
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('says that nothing was sent to a server the wallet does not ask, asked once', async () => {
+    const refusal = new ServerRefusedError('https://node.example.org/api/tx');
+    const post = vi.fn(() => Promise.reject(refusal));
+    await expect(broadcastViaBitcoinApi(post)('hex')).rejects.toMatchObject({
+      message: notSentToUnlistedServer,
+      cause: refusal,
+    });
     expect(post).toHaveBeenCalledTimes(1);
   });
 

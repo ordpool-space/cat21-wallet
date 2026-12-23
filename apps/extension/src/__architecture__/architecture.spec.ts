@@ -15,9 +15,9 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { serverFor } from '@leather.io/models';
+import { isListedServer, ownComputerHosts, serverFor, walletServers } from '@leather.io/models';
 
 const REPO_ROOT = join(fileURLToPath(import.meta.url), '../../../../..');
 const EXTENSION_ROOT = join(REPO_ROOT, 'apps/extension');
@@ -240,14 +240,14 @@ describe('HARD RULE #6: browser surface is Leather, cat21_* is internal-only', (
     ]);
   });
 
-  it('the orderbook POST targets backend2.cat21.space and that host is in the manifest', () => {
+  it('the orderbook POST targets backend2.cat21.space and that host is in the manifest', async () => {
     const client = read(
       join(EXTENSION_ROOT, 'src/app/common/cat21-orderbook/cat21-orderbook-client.ts')
     );
     expect(client.match(/requireServerFor\('orderbook', args\.network\)/gu)).toHaveLength(4);
     expect(serverFor('orderbook', 'mainnet')).toBe('https://backend2.cat21.space');
-    const manifest = read(join(EXTENSION_ROOT, 'scripts/generate-manifest.js'));
-    expect(manifest).toContain("'https://backend2.cat21.space/*'");
+    const { default: generateManifest } = await import('../../scripts/generate-manifest.js');
+    expect(generateManifest('0.0.0').host_permissions).toContain('https://backend2.cat21.space/*');
   });
 });
 
@@ -2607,8 +2607,8 @@ describe('iter 12g-prep3: decodeWalletProbeState fail-closed contract', () => {
 
 describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or Sanity', () => {
   // The Stacks plumbing inherited from Leather sends nothing. Two layers: the
-  // guard in src/shared/stacks-switched-off.ts refuses every fetch and XHR to
-  // those hosts in the popup and the service worker, and every caller and
+  // guard in src/shared/server-guard.ts refuses every request to a server
+  // outside the table in the popup and the service worker, and every caller and
   // surface the wallet renders is switched off at its source, so the guard
   // never has to fire and no Stacks number or link is shown. An upstream
   // Leather sync that restores any of these lines turns this block red.
@@ -2625,26 +2625,24 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
       .replace(/^\s*\/\/.*$/gm, '');
   }
 
-  it('the guard covers the switched-off hosts', () => {
-    const src = code('src/shared/stacks-switched-off.ts');
-    expect(src).toMatch(
-      /switchedOffHostSuffixes = \[\s*'hiro\.so',\s*'bnsv2\.com',\s*'gamma\.io',\s*'sanity\.io',\s*'api\.leather\.io',\s*'alexlab\.co',\s*'alexgo\.io',?\s*\]/
+  it('the guard refuses a host outside the table', () => {
+    const asked = ['https://example.org/x', 'https://api.example.org/x', 'wss://example.org/x'];
+    expect(asked.filter(url => isListedServer(url))).toEqual([]);
+    expect(code('src/shared/stacks-switched-off.ts')).toContain(
+      'export const stacksSwitchedOff = true;'
     );
-    expect(src).toContain('export const stacksSwitchedOff = true;');
   });
 
   it.each(['src/app/index.tsx', 'src/background/background.ts'])(
     '%s installs the guard with its first import',
     entry => {
       const firstImport = code(entry).match(/^import .*$/m);
-      expect(firstImport?.[0]).toBe("import '@shared/install-stacks-switch-off';");
+      expect(firstImport?.[0]).toBe("import '@shared/install-server-guard';");
     }
   );
 
   it('the install module installs the guard', () => {
-    expect(code('src/shared/install-stacks-switch-off.ts')).toMatch(
-      /^installStacksSwitchOff\(\);$/m
-    );
+    expect(code('src/shared/install-server-guard.ts')).toMatch(/^installServerGuard\(\);$/m);
   });
 
   it('account addresses carry no Stacks address, so the services skip their Stacks half', () => {
@@ -2875,13 +2873,11 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
   it('the manifest asks for no Hiro host permission', async () => {
     const { default: generateManifest } = await import('../../scripts/generate-manifest.js');
     expect(generateManifest('0.0.0').host_permissions).toEqual([
+      'https://api.ordpool.space/*',
+      'https://ord.ordpool.space/*',
       'https://ord.cat21.space/*',
-      'https://*.ordpool.space/*',
       'https://backend2.cat21.space/*',
-      'https://ord.io/*',
-      'https://ordinals.com/*',
       'https://mempool.space/*',
-      'https://blockstream.info/*',
       'http://localhost/*',
       'http://127.0.0.1/*',
     ]);
@@ -2925,10 +2921,10 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
 
   it('the e2e fixture fails a test whose run hit the guard, in a page or the service worker', () => {
     const src = code('tests/fixtures/fixtures.ts');
-    expect(src).toContain('text.startsWith(stacksSwitchedOffLogPrefix)');
+    expect(src).toContain('text.startsWith(serverRefusedLogPrefix)');
     expect(src).toContain('for (const worker of context.serviceWorkers()) {');
-    expect(src).toMatch(/worker\.evaluate\([\s\S]*?stacksRefusalsKey/);
-    expect(src).toContain('if (refusedStacks.length > 0) {');
+    expect(src).toMatch(/worker\.evaluate\([\s\S]*?serverRefusalsKey/);
+    expect(src).toContain('if (refusedServers.length > 0) {');
   });
 });
 
@@ -3482,8 +3478,8 @@ describe('no request reaches Leather’s API: coins and history come address by 
   // No descriptor, xpub or client id leaves the wallet. It derives its
   // addresses itself and asks the network's own Esplora API one address per
   // request
-  // (packages/services/src/infrastructure/api/esplora/); the backstop refuses
-  // Leather's API hosts (src/shared/stacks-switched-off.ts).
+  // (packages/services/src/infrastructure/api/esplora/); the guard refuses
+  // every server outside the table (src/shared/server-guard.ts).
 
   it('the manifest host list carries no leather.io host', async () => {
     const { default: generateManifest } = await import('../../scripts/generate-manifest.js');
@@ -3494,9 +3490,13 @@ describe('no request reaches Leather’s API: coins and history come address by 
     ).toEqual([]);
   });
 
-  it('the backstop refuses api.leather.io and its subdomains', () => {
-    const src = liveCode(read(join(EXTENSION_ROOT, 'src/shared/stacks-switched-off.ts')));
-    expect(src).toMatch(/switchedOffHostSuffixes = \[[^\]]*'api\.leather\.io'[^\]]*\]/u);
+  it('the guard refuses a path that the table does not name for a host in it', () => {
+    const asked = [
+      'https://api.ordpool.space/v1/x',
+      'https://mempool.space/api/x',
+      'https://mempool.space/v1/x',
+    ];
+    expect(asked.filter(url => isListedServer(url))).toEqual([]);
   });
 
   it.each([
@@ -3791,6 +3791,101 @@ describe('a site request reaches the signer only through the signing gate', () =
       'pages/rpc-send-transfer/use-rpc-send-transfer-actions.tsx',
       'await assertPickedCoinsOnNetwork(',
       'await signTransaction('
+    );
+  });
+});
+
+describe('the wallet reaches only the servers of one table', () => {
+  // packages/models/src/network/wallet-servers.ts. The policy and the host
+  // permissions of the manifest are written from it, and every request is
+  // checked against it before it is sent (src/shared/server-guard.ts).
+  async function manifestFor(browser: string, environment: string) {
+    vi.resetModules();
+    vi.stubEnv('TARGET_BROWSER', browser);
+    vi.stubEnv('WALLET_ENVIRONMENT', environment);
+    try {
+      const { default: generateManifest } = await import('../../scripts/generate-manifest.js');
+      return generateManifest('0.0.0');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }
+  const builds = [
+    ['chromium', 'production'],
+    ['chromium', 'development'],
+    ['firefox', 'production'],
+    ['firefox', 'development'],
+  ];
+
+  function directives(policy: string) {
+    return Object.fromEntries(
+      policy
+        .split(';')
+        .map(directive => directive.trim())
+        .filter(directive => directive !== '')
+        .map(directive => {
+          const [name = '', ...sources] = directive.split(' ');
+          return [name, sources];
+        })
+    );
+  }
+
+  it.each(builds)('the policy of %s, %s, names them and nothing else', async (browser, env) => {
+    const { content_security_policy: policy } = await manifestFor(browser, env);
+    // A directive that is missing falls back to `default-src 'none'`. With
+    // `upgrade-insecure-requests` Firefox asks this computer over https.
+    expect(directives(policy.extension_pages)).toEqual({
+      'default-src': ["'none'"],
+      'connect-src': [
+        "'self'",
+        'https://api.ordpool.space/api/v1/prices',
+        'https://api.ordpool.space/api/v1/historical-price',
+        'https://api.ordpool.space/api/',
+        'wss://api.ordpool.space/api/v1/ws',
+        'https://ord.ordpool.space/',
+        'https://ord.cat21.space/',
+        'https://backend2.cat21.space/',
+        'https://mempool.space/testnet/api/',
+        'wss://mempool.space/testnet/api/v1/ws',
+        'https://mempool.space/testnet4/api/',
+        'wss://mempool.space/testnet4/api/v1/ws',
+        'https://mempool.space/signet/api/',
+        'wss://mempool.space/signet/api/v1/ws',
+        'http://localhost:*',
+        'ws://localhost:*',
+        'http://127.0.0.1:*',
+        'ws://127.0.0.1:*',
+      ],
+      'script-src': ["'self'", "'wasm-unsafe-eval'"],
+      'style-src': ["'self'", "'unsafe-inline'"],
+      'img-src': ["'self'", 'data:'],
+      'font-src': ["'self'"],
+      'worker-src': ["'self'"],
+      'object-src': ["'none'"],
+      'frame-src': ["'none'"],
+      'manifest-src': ["'none'"],
+      'form-action': ["'none'"],
+      'base-uri': ["'none'"],
+      'frame-ancestors': ["'none'"],
+    });
+  });
+
+  it.each(builds)('%s, %s: policy and permissions are the table', async (browser, env) => {
+    const manifest = await manifestFor(browser, env);
+    const remote = walletServers.filter(
+      server => !ownComputerHosts.includes(new URL(server.url).hostname)
+    );
+    const connect = directives(manifest.content_security_policy.extension_pages)['connect-src'];
+    const named = connect
+      .filter(source => /^(?:https|wss):/u.test(source))
+      .map(source => new URL(source).href.replace(/\/$/u, ''));
+    expect(named).toEqual(remote.map(server => new URL(server.url).href.replace(/\/$/u, '')));
+
+    const permitted = manifest.host_permissions.map(
+      host => new URL(host.replace('*', '')).hostname
+    );
+    expect([...permitted].sort()).toEqual(
+      [...new Set([...remote.map(({ url }) => new URL(url).hostname), ...ownComputerHosts])].sort()
     );
   });
 });

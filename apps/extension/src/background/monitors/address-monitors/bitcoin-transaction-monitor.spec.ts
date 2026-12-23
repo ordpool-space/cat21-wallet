@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { logger } from '@shared/logger';
 import { monitorSocketLogKey } from '@shared/monitor-socket-log';
+import { installServerGuard, serverRefusalsKey } from '@shared/server-guard';
 
 import type { MonitoredAddress } from '../address-monitor';
 import { createBitcoinTransactionMonitor } from './bitcoin-transaction-monitor';
@@ -71,6 +72,18 @@ afterEach(() => {
 });
 
 describe('createBitcoinTransactionMonitor', () => {
+  it('opens its socket through the guard of the scope', () => {
+    installServerGuard();
+    createBitcoinTransactionMonitor([bitcoin('bc1qguarded')]);
+    const [ws] = FakeWebSocket.all;
+    expect(ws?.url).toBe('wss://api.ordpool.space/api/v1/ws');
+    // Made by the guard's class, which refuses every other server.
+    expect(ws).toBeInstanceOf(WebSocket);
+    expect(WebSocket).not.toBe(FakeWebSocket);
+    expect(() => new WebSocket('wss://node.example.org/api/v1/ws')).toThrow('refused');
+    expect(Reflect.get(globalThis, serverRefusalsKey)).toHaveLength(1);
+  });
+
   it('tracks the bitcoin addresses on the active network’s own WebSocket, with a ping the backend answers', () => {
     createBitcoinTransactionMonitor([
       bitcoin('bc1qa'),

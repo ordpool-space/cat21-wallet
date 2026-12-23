@@ -14,7 +14,7 @@ Each table row is mirrored in the code table `apps/extension/src/__mapping__/cat
 | Files                      | `src/api.rs`, `src/subcommand/server.rs`, `src/index.rs`, `docs/src/guides/api.md`                                                                                                     |
 | Flags of `ord.cat21.space` | `--index-cat21` (the JSON text layer renames `inscription` to `cat`, server.rs:879-896), `--disable-html`, `cat_index`, `address_index`, `sat_index` true (live `/status`, 2026-12-08) |
 
-Variant: Producer. The wallet reads only cat21-ord (`W/cat21-ord-api.utils.ts:9`, a mainnet constant); stock ord and our ord instance are not asked.
+Variant: Producer. The wallet reads only cat21-ord (the `cat21-ord` rows of `packages/models/src/network/wallet-servers.ts`) through this client; stock ord and our ord instance are not asked.
 
 ## Rows
 
@@ -36,7 +36,7 @@ Variant: Producer. The wallet reads only cat21-ord (`W/cat21-ord-api.utils.ts:9`
 
 ## Branches per variant
 
-None: one producer (`W/cat21-ord-api.utils.ts:9`), on every wallet network. On a test network the wallet still asks the mainnet indexer.
+None: one producer. Mainnet asks `ord.cat21.space`, regtest the cat21-ord on this computer. The public test networks have none, so nobody is asked and the content of a coin there is not known.
 
 ## Deliberate deviations
 

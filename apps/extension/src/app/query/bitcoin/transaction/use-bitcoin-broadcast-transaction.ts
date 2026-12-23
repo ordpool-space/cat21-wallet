@@ -1,9 +1,9 @@
 import { useCallback, useState } from 'react';
 
-import { broadcastVia } from 'ordpool-sdk/core';
-
 import { decodeBitcoinTx } from '@leather.io/bitcoin';
 import { delay } from '@leather.io/utils';
+
+import { broadcastToNetwork } from '@shared/broadcast-to-network';
 
 import { useBitcoinClient } from '../clients/bitcoin-client';
 import { useCheckTaprootUtxos } from './use-check-taproot-utxos';
@@ -43,7 +43,7 @@ export function useBitcoinBroadcastTransaction() {
         setIsBroadcasting(true);
         // HACK -- Cat21: awaited, so that what it records is there before the request leaves.
         await onBeforeSending?.();
-        /* HACK -- Cat21: ordpool-sdk's broadcastVia sends and reads the answer:
+        /* HACK -- Cat21: ordpool-sdk's broadcastVia (`broadcastToNetwork`) sends and reads the answer:
            a txid only from a 2xx with a txid, a busy API as
            BroadcastNotSentError (nothing sent, when to try again), a refusal
            (4xx) as an error naming status and body, a failed request or any
@@ -55,9 +55,9 @@ export function useBitcoinBroadcastTransaction() {
         if (!resp.ok) throw new Error(await resp.text());
         const txid = await resp.text();
         */
-        const txid = await broadcastVia(raw => client.transactionsApi.broadcastTransaction(raw))(
-          tx
-        );
+        const txid = await broadcastToNetwork(raw =>
+          client.transactionsApi.broadcastTransaction(raw)
+        )(tx);
         // simulate slower broadcast time to allow mempool refresh
         await delay(delayTime);
         onSuccess?.(txid);

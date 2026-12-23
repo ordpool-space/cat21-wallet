@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 
 import { type SupportedPaymentType, deriveBitcoinPayerFromAccount } from '@leather.io/bitcoin';
+import { bitcoinApiUrl } from '@leather.io/models';
 import { createNullArrayOfLength, isDefined } from '@leather.io/utils';
 
 import { useCurrentAccountId } from '@app/store/accounts/account';
@@ -21,6 +22,9 @@ export function useMonitorableAddresses() {
 
   return useMemo(() => {
     if (!stacksAccounts || !currentNetworkId) return;
+    /* HACK -- Cat21: the monitor tracks an address on this network's API. Without
+       one the wallet asks, it tracks the address nowhere. */
+    const bitcoinUrl = bitcoinApiUrl(currentNetwork.chain.bitcoin) ?? '';
 
     const stacksAddresses = stacksAccounts.map(
       account =>
@@ -29,8 +33,7 @@ export function useMonitorableAddresses() {
           address: account.address,
           chain: 'stacks',
           isCurrent: account.index === currentAccount.accountIndex,
-          // HACK -- Cat21: the monitor tracks the address on this network's API.
-          bitcoinUrl: currentNetwork.chain.bitcoin.bitcoinUrl,
+          bitcoinUrl,
         }) satisfies MonitoredAddress
     );
 
@@ -69,8 +72,7 @@ export function useMonitorableAddresses() {
             address: payer.address,
             chain: 'bitcoin',
             isCurrent: index === currentAccount.accountIndex,
-            // HACK -- Cat21: the monitor tracks the address on this network's API.
-            bitcoinUrl: currentNetwork.chain.bitcoin.bitcoinUrl,
+            bitcoinUrl,
           } satisfies MonitoredAddress;
         })
         .filter(isDefined);

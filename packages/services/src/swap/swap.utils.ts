@@ -37,7 +37,7 @@ export function mapBitflowDexProviderToSwapDexId(dex = 'Unknown') {
   return 'unknown';
 }
 
-export function calculateMinReceiveAmount(quoteAmount: Money, slippage: BigNumber): Money {
+function calculateMinReceiveAmount(quoteAmount: Money, slippage: BigNumber): Money {
   const minReceiveAmount = quoteAmount.amount.times(BigNumber(1).minus(slippage));
   return createMoney(
     minReceiveAmount.integerValue(BigNumber.ROUND_DOWN),

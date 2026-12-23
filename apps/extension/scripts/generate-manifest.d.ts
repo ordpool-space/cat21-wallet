@@ -4,6 +4,7 @@
  */
 interface GeneratedManifest {
   host_permissions: string[];
+  content_security_policy: { extension_pages: string };
   [field: string]: unknown;
 }
 

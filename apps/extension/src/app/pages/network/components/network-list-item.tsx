@@ -10,6 +10,8 @@ import { NetworkItemMenu } from '@app/pages/network/components/network-list-item
 import { useGetStacksNetworkStatusQuery } from '@app/query/stacks/network/network.query';
 import { useCurrentNetworkId, useNetworks } from '@app/store/networks/networks.selectors';
 
+import { unlistedServerNote } from '../unlisted-server';
+
 function getCursorStyle(isOnline: boolean, isActive: boolean) {
   if (!isOnline) return 'not-allowed';
   if (isActive) return 'default';
@@ -37,6 +39,8 @@ export function NetworkListItem({
   const { isSuccess: isOnline } = useGetStacksNetworkStatusQuery(network.chain.stacks.url);
   const isActive = networkId === currentNetworkId;
   const unselectable = !isOnline || isActive;
+  // HACK -- Cat21: an entry with a server the wallet does not ask stays, with this note.
+  const serverNote = unlistedServerNote(network.chain.bitcoin);
 
   return (
     <Flex direction="column" data-testid={SettingsSelectors.NetworkListItem}>
@@ -95,6 +99,11 @@ export function NetworkListItem({
             </Flex>
           }
         />
+        {serverNote && (
+          <styled.p textStyle="caption.01" color="ink.text-subdued" pt="space.01">
+            {serverNote}
+          </styled.p>
+        )}
       </styled.div>
     </Flex>
   );

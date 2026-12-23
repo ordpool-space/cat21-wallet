@@ -1,13 +1,14 @@
 //
 // This file is the entrypoint to the extension's background script
 // https://developer.chrome.com/docs/extensions/mv3/architecture-overview/#background_script
-/* HACK -- Cat21: Stacks off in cat21-wallet. First import, so the guard is in
-   place before any other module of the service worker is evaluated: no request
-   of it reaches Hiro, BNS v2, Gamma or Sanity (see stacks-switched-off.ts). */
-import '@shared/install-stacks-switch-off';
+/* HACK -- Cat21: first import, so the guard is in place before any other module
+   of the service worker is evaluated: it asks no server outside the wallet's
+   list (see server-guard.ts). */
+import '@shared/install-server-guard';
 
 import type { AgentPolicy } from 'ordpool-sdk/core';
 
+import { NoServerError, bitcoinApiUrl } from '@leather.io/models';
 import { bitcoinClient } from '@leather.io/query';
 import type { RpcRequests } from '@leather.io/rpc';
 import {
@@ -274,13 +275,16 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
     fetchCat: catId => fetchCatById(getCat21OrdApiClient(), catId, { skipCache: true }),
     availableUtxos: readAvailableUtxos,
     contentPorts: network => ordContentPorts(network, () => checksSignal),
-    broadcaster: network =>
-      broadcastViaBitcoinApi(rawHex =>
-        bitcoinClient({
-          networkName: network.chain.bitcoin.bitcoinNetwork,
-          basePath: network.chain.bitcoin.bitcoinUrl,
-        }).transactionsApi.broadcastTransaction(rawHex)
-      ),
+    broadcaster: ({ chain: { bitcoin } }) =>
+      broadcastViaBitcoinApi(rawHex => {
+        const basePath = bitcoinApiUrl(bitcoin);
+        if (basePath === null)
+          return Promise.reject(new NoServerError('bitcoin-api', bitcoin.bitcoinNetwork));
+        return bitcoinClient({
+          networkName: bitcoin.bitcoinNetwork,
+          basePath,
+        }).transactionsApi.broadcastTransaction(rawHex);
+      }),
     bidPoster: signBip322 => postBidWithSession({ signBip322, storage: orderbookSessionStorage }),
     askPublisher: signBip322 =>
       publishAskWithSession({
