@@ -26,6 +26,8 @@ export * from './money.model';
 export * from './multisig.model';
 export * from './network/network.model';
 export * from './network/network.schema';
+// HACK -- Cat21: the wallet's servers.
+export * from './network/wallet-servers';
 export * from './settings.model';
 export * from './protocols/stacks-protocol.model';
 export * from './swap/swap.model';

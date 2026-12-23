@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 import { Blockchain } from '../types';
 import { networkConfigurationSchema } from './network.schema';
+// HACK -- Cat21: every server's address comes from the one table.
+import { requireServerFor } from './wallet-servers';
 
 export const HIRO_API_BASE_URL_MAINNET = 'https://api.hiro.so';
 export const HIRO_API_BASE_URL_TESTNET = 'https://api.testnet.hiro.so';
@@ -22,10 +24,10 @@ export const BITCOIN_API_BASE_URL_MAINNET = 'https://<leather-mempool-host>/api'
 export const BITCOIN_API_BASE_URL_TESTNET3 = 'https://<leather-mempool-host>/testnet/api';
 export const BITCOIN_API_BASE_URL_TESTNET4 = 'https://<leather-mempool-host>/testnet4/api';
 */
-export const BITCOIN_API_BASE_URL_MAINNET = `${ORDPOOL_API_URL}/api`;
-export const BITCOIN_API_BASE_URL_TESTNET3 = 'https://mempool.space/testnet/api';
-export const BITCOIN_API_BASE_URL_TESTNET4 = 'https://mempool.space/testnet4/api';
-export const BITCOIN_API_BASE_URL_SIGNET = 'https://mempool.space/signet/api';
+export const BITCOIN_API_BASE_URL_MAINNET = requireServerFor('bitcoin-api', 'mainnet');
+export const BITCOIN_API_BASE_URL_TESTNET3 = requireServerFor('bitcoin-api', 'testnet3');
+export const BITCOIN_API_BASE_URL_TESTNET4 = requireServerFor('bitcoin-api', 'testnet4');
+export const BITCOIN_API_BASE_URL_SIGNET = requireServerFor('bitcoin-api', 'signet');
 
 export const BNS_V2_API_BASE_URL = 'https://api.bnsv2.com';
 
@@ -212,7 +214,7 @@ const networkDevnet: NetworkConfiguration = {
       /* HACK -- Cat21: devnet is a second name of regtest. Upstream:
       bitcoinUrl: 'http://localhost:18443',
       */
-      bitcoinUrl: 'http://localhost:3010',
+      bitcoinUrl: requireServerFor('bitcoin-api', 'regtest'),
     },
   },
 };
@@ -238,7 +240,7 @@ const networkRegtest: NetworkConfiguration = {
       blockchain: 'bitcoin',
       bitcoinNetwork: 'regtest',
       mode: 'regtest',
-      bitcoinUrl: 'http://localhost:3010',
+      bitcoinUrl: requireServerFor('bitcoin-api', 'regtest'),
     },
   },
 };

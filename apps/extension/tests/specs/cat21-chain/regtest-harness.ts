@@ -1,4 +1,4 @@
-import { type BrowserContext, type Page, type Route } from '@playwright/test';
+import { type BrowserContext, type Page, type Request, type Route } from '@playwright/test';
 import { getTestSoftwareAccountDefaultWalletState } from '@tests/page-object-models/onboarding.page';
 import { execFileSync } from 'node:child_process';
 import {
@@ -12,6 +12,8 @@ import {
 } from 'ordpool-sdk/core';
 import { fundCommonSats, waitForElectrsBlock, waitForUtxoMatching } from 'ordpool-sdk/e2e';
 import { preciseFeesFixture } from 'ordpool-sdk/testing';
+
+import { type ServerPurpose, requireServerFor } from '@leather.io/models';
 
 /**
  * A route can fire while the context is being torn down: the test body finished,
@@ -62,13 +64,12 @@ export function ignoreClosedContext(
  *
  * How the wallet reaches regtest:
  *   - We switch its `currentNetworkId` to the built-in `regtest` config
- *     (mode='regtest', bitcoinUrl='http://localhost:3010'). That makes the
- *     keychain derive bcrt addresses AND makes the UTXO/broadcast clients
- *     resolve a real base URL.
- *   - Every wallet Bitcoin request is `http://localhost:3010/...`;
- *     interception forwards it to electrs (`ELECTRS_BASE`).
- *   - cat21-ord is hardcoded to ord.cat21.space in the wallet; interception
- *     rewrites that host -> localhost:8080.
+ *     (mode='regtest'). That makes the keychain derive bcrt addresses AND makes
+ *     every client ask the servers the wallet's table names for regtest:
+ *     electrs at localhost:3010, cat21-ord at :8080, the full ord at :8081 and
+ *     the orderbook at :3333 (`walletServers`, @leather.io/models).
+ *   - Interception forwards each to the same service under its env-overridable
+ *     address and records broadcasts, coin reads and orderbook posts.
  */
 
 // Endpoints + container name are env-overridable so the same specs run against
@@ -90,9 +91,8 @@ const ELECTRS_BASE = process.env.E2E_ELECTRS_URL ?? 'http://localhost:3010';
 const CAT21_ORD_BASE = process.env.E2E_CAT21_ORD_URL ?? 'http://localhost:8080';
 // The full ord (`--index-sats --index-runes`, NO --index-cat21), the second
 // `/output` source the four-class funding-safety scan reads (inscriptions +
-// runes + rare sats). The wallet's classify port hits `ord.ordpool.space`; the
-// route rewrite below forwards it here. Kept in step with the SDK seed helpers'
-// REGTEST_ORD_STOCK_URL (same :8081 default).
+// runes + rare sats) of the wallet's classify port. Kept in step with the SDK
+// seed helpers' REGTEST_ORD_STOCK_URL (same :8081 default).
 const ORD_STOCK_BASE = process.env.E2E_ORD_STOCK_URL ?? 'http://localhost:8081';
 
 /**
@@ -112,10 +112,24 @@ const regtestScan: ClassifyOutpointOptions['contentScan'] = {
  */
 const ORDERBOOK_BACKEND_BASE = process.env.E2E_ORDERBOOK_BACKEND_URL ?? 'http://127.0.0.1:3333';
 
-/** The built-in regtest network (mode='regtest', so bcrt address derivation). */
+/** The built-in regtest network: bcrt addresses, and the servers below. */
 const REGTEST_NETWORK_ID = 'regtest';
-/** Host of every wallet Bitcoin request on regtest. */
-const WALLET_BITCOIN_HOST = 'localhost:3010';
+
+/** The address the wallet asks on regtest for `purpose`. */
+function walletServer(purpose: ServerPurpose): string {
+  return requireServerFor(purpose, 'regtest');
+}
+
+function isAskedAt(purpose: ServerPurpose) {
+  const { origin } = new URL(walletServer(purpose));
+  return (url: URL) => url.origin === origin;
+}
+
+/** The request's own path and query at `base`. */
+function pathAt(base: string, request: Request): string {
+  const { pathname, search } = new URL(request.url());
+  return `${base}${pathname}${search}`;
+}
 
 // ── bitcoind control (docker exec bitcoin-cli) ──────────────────────────────
 
@@ -595,7 +609,7 @@ export async function waitOutputIndexed(
  * process, so it hits the local ords directly (browser-context route rewrites
  * don't apply here).
  *
- * Not a production concern: mainnet ord.ordpool.space is always fully synced, so
+ * Not a production concern: the mainnet ord is always fully synced, so
  * this settling window exists only on a regtest ord indexing fresh blocks.
  */
 export async function waitOutpointClassifiedDirty(
@@ -882,7 +896,7 @@ export interface BroadcastCapture {
    */
   utxoResponses: number;
   /**
-   * Bodies POSTed to the CAT-21 Orderbook (backend2.cat21.space), captured so a
+   * Bodies POSTed to the CAT-21 Orderbook, captured so a
    * create-ask test can find the published ask; the request itself goes
    * to the real regtest orderbook backend (`ORDERBOOK_BACKEND_BASE`).
    */
@@ -895,9 +909,10 @@ export function newCapture(): BroadcastCapture {
 
 /**
  * Install the regtest route rewrites on the browser context:
- *   - localhost:3010   -> electrs (wallet Bitcoin client)
- *   - ord.cat21.space  -> localhost:8080  (wallet cat21-ord client)
- *   - ord.ordpool.space -> localhost:8081 (wallet full-ord classify scan)
+ *   - the bitcoin API  -> electrs (`ELECTRS_BASE`)
+ *   - cat21-ord        -> `CAT21_ORD_BASE`
+ *   - the full ord     -> `ORD_STOCK_BASE`
+ *   - the orderbook    -> the real cat21-indexer backend (`ORDERBOOK_BACKEND_BASE`)
  *   - the precise fee endpoint -> the SDK's captured answer (electrs has no
  *     fee endpoint; the mint uses the form's rate)
  *
@@ -910,74 +925,60 @@ export async function installRegtestRoutes(
 ): Promise<void> {
   // Wallet Bitcoin client (electrs Esplora).
   await context.route(
-    url => url.host === WALLET_BITCOIN_HOST,
+    isAskedAt('bitcoin-api'),
     ignoreClosedContext(async route => {
-      const { pathname, search } = new URL(route.request().url());
-      const target = `${ELECTRS_BASE}${pathname}${search}`;
-      const isBroadcast = route.request().method() === 'POST' && pathname === '/tx';
+      const request = route.request();
+      const { pathname } = new URL(request.url());
+      const isBroadcast = request.method() === 'POST' && pathname === '/tx';
       if (isBroadcast) {
-        capture.lastRawHex = route.request().postData();
+        capture.lastRawHex = request.postData();
       }
-      const resp = await route.fetch({ url: target });
+      const resp = await route.fetch({ url: pathAt(ELECTRS_BASE, request) });
       const bodyText = await resp.text();
       if (isBroadcast && resp.ok()) capture.txids.push(bodyText.trim());
-      if (route.request().method() === 'GET' && /\/address\/[^/]+\/utxo$/.test(pathname)) {
+      if (request.method() === 'GET' && /\/address\/[^/]+\/utxo$/.test(pathname)) {
         capture.utxoResponses += 1;
       }
       await route.fulfill({ response: resp, body: bodyText });
     })
   );
 
-  // cat21-ord client host rewrite.
   await context.route(
-    url => url.hostname === 'ord.cat21.space',
+    isAskedAt('cat21-ord'),
     ignoreClosedContext(async route => {
-      const target = route
-        .request()
-        .url()
-        .replace('https://ord.cat21.space', CAT21_ORD_BASE)
-        .replace('http://ord.cat21.space', CAT21_ORD_BASE);
-      const resp = await route.fetch({ url: target });
+      const resp = await route.fetch({ url: pathAt(CAT21_ORD_BASE, route.request()) });
       const bodyText = await resp.text();
       await route.fulfill({ response: resp, body: bodyText });
     })
   );
 
-  // Full-ord host rewrite: the four-class funding-safety scan reads
-  // inscriptions + runes + rare sats from `ord.ordpool.space`. cat21-ord
-  // (--index-cat21) cannot answer these, so every cat21 action that selects
-  // funding hits this host per candidate; forward it to the stock ord (:8081).
+  // The four-class funding-safety scan reads inscriptions + runes + rare sats
+  // from the full ord. cat21-ord (--index-cat21) cannot answer these, so every
+  // cat21 action that selects funding asks it per candidate.
   await context.route(
-    url => url.hostname === 'ord.ordpool.space',
+    isAskedAt('ord'),
     ignoreClosedContext(async route => {
-      const target = route
-        .request()
-        .url()
-        .replace('https://ord.ordpool.space', ORD_STOCK_BASE)
-        .replace('http://ord.ordpool.space', ORD_STOCK_BASE);
-      const resp = await route.fetch({ url: target });
+      const resp = await route.fetch({ url: pathAt(ORD_STOCK_BASE, route.request()) });
       const bodyText = await resp.text();
       await route.fulfill({ response: resp, body: bodyText });
     })
   );
 
-  // CAT-21 Orderbook: forward backend2.cat21.space to the REAL cat21-indexer
-  // backend running locally against regtest. The ask POST (with its
-  // BIP-322 session headers + body) is replayed verbatim; the backend verifies
-  // the session, cross-checks cat ownership against the local cat21-ord, and
-  // persists the ask in MariaDB. No stub.
+  // CAT-21 Orderbook: the REAL cat21-indexer backend running locally against
+  // regtest. The ask POST (with its BIP-322 session headers + body) is replayed
+  // verbatim; the backend verifies the session, cross-checks cat ownership
+  // against the local cat21-ord, and persists the ask in MariaDB. No stub.
   await context.route(
-    url => url.hostname === 'backend2.cat21.space',
+    isAskedAt('orderbook'),
     ignoreClosedContext(async route => {
-      const req = route.request();
-      const target = req.url().replace(/https?:\/\/backend2\.cat21\.space/, ORDERBOOK_BACKEND_BASE);
-      if (req.method() === 'POST') {
+      const request = route.request();
+      if (request.method() === 'POST') {
         capture.orderbookPosts.push({
-          path: new URL(req.url()).pathname,
-          body: req.postData() ?? '',
+          path: new URL(request.url()).pathname,
+          body: request.postData() ?? '',
         });
       }
-      const resp = await route.fetch({ url: target });
+      const resp = await route.fetch({ url: pathAt(ORDERBOOK_BACKEND_BASE, request) });
       const bodyText = await resp.text();
       await route.fulfill({ response: resp, body: bodyText });
     })
@@ -999,8 +1000,7 @@ export async function installRegtestRoutes(
 }
 
 /**
- * Switch the signed-in wallet to the built-in regtest network
- * (`REGTEST_NETWORK_ID`) by patching `currentNetworkId` in the
+ * Switch the signed-in wallet to the built-in `regtest` network by patching `currentNetworkId` in the
  * persisted redux root, then reloading so redux-persist rehydrates. The
  * networks selector merges `defaultNetworksKeyedById`, so the id resolves to
  * the built-in config without adding a custom entity.

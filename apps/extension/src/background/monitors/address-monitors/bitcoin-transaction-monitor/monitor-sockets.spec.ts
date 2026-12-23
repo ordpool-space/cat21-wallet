@@ -27,6 +27,12 @@ describe('monitorSocketUrl', () => {
     expect(monitorSocketUrl('http://localhost:8999/api/')).toBe('ws://localhost:8999/api/v1/ws');
   });
 
+  it('has no socket at a server the wallet does not ask', () => {
+    expect(monitorSocketUrl('https://node.example.org/api')).toBeNull();
+    expect(monitorSocketUrl('https://api.ordpool.space.example.org/api')).toBeNull();
+    expect(monitorSocketUrl('https://mempool.space/api')).toBeNull();
+  });
+
   it('has no socket for an unreadable or non-http URL', () => {
     expect(monitorSocketUrl('not a url')).toBeNull();
     expect(monitorSocketUrl('ftp://example.org/api')).toBeNull();

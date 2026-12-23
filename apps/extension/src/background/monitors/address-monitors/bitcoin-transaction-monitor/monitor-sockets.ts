@@ -3,6 +3,7 @@
  * network's own Bitcoin API (the network configuration's `bitcoinUrl`), one
  * socket per batch of addresses the backend tracks on one connection.
  */
+import { isListedServer } from '@leather.io/models';
 
 /**
  * Addresses one `track-addresses` subscription may name on ordpool's backend,
@@ -25,7 +26,8 @@ function addressesPerSocket(url: string): number {
 }
 
 /**
- * The WebSocket of a mempool-style Bitcoin API at `bitcoinUrl`, or null when there is none.
+ * The WebSocket of a mempool-style Bitcoin API at `bitcoinUrl`, or null when
+ * there is none or the wallet does not ask it.
  *
  * @knipignore -- also read by the spec, which knip does not count.
  */
@@ -42,7 +44,8 @@ export function monitorSocketUrl(bitcoinUrl: string): string | null {
   url.pathname = `${url.pathname.replace(/\/+$/, '')}/v1/ws`;
   url.search = '';
   url.hash = '';
-  return url.toString();
+  // A stored address can name a server the wallet does not ask.
+  return isListedServer(url.toString()) ? url.toString() : null;
 }
 
 interface MonitorSocketAddress {
