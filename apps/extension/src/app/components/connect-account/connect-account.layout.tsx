@@ -9,6 +9,7 @@ import { delay } from '@leather.io/utils';
 import { closeWindow } from '@shared/utils';
 
 import { useOnMount } from '@app/common/hooks/use-on-mount';
+import { ErrorLabel } from '@app/components/error-label';
 import { FaviconDisplayer } from '@app/components/favicon-displayer/favicon-displayer';
 import { WalletName } from '@app/components/wallet-name';
 
@@ -19,6 +20,10 @@ interface ConnectAccountLayoutProps {
   onBeforeAnimation?(): void;
   onUserApprovesGetAddresses(): void | Promise<void>;
   onClickRequestedByLink(): void;
+  /* HACK -- Cat21: why this account cannot be connected, said beside the button that is off then. */
+  notConnectable?: string | null;
+  /* HACK -- Cat21: answers the site before "Deny" closes the window. */
+  onUserDenies?(): Promise<void>;
 }
 export function ConnectAccountLayout({
   banner,
@@ -27,6 +32,8 @@ export function ConnectAccountLayout({
   onBeforeAnimation,
   onUserApprovesGetAddresses,
   onClickRequestedByLink,
+  notConnectable = null,
+  onUserDenies,
 }: ConnectAccountLayoutProps) {
   const originLogoAnimation = useAnimationControls();
   const contentDisappears = useAnimationControls();
@@ -64,6 +71,12 @@ export function ConnectAccountLayout({
       opacity: 0,
       dur: 0.004,
     });
+    closeWindow();
+  }
+
+  /* HACK -- Cat21: see `onUserDenies`. */
+  async function userDenies() {
+    await onUserDenies?.();
     closeWindow();
   }
 
@@ -134,18 +147,28 @@ export function ConnectAccountLayout({
           </Approver.Section>
           <Approver.Actions
             actions={[
-              <Button key="cancel" variant="outline" onClick={() => closeWindow()}>
+              /* HACK -- Cat21: upstream: onClick={() => closeWindow()} */
+              <Button key="cancel" variant="outline" onClick={() => void userDenies()}>
                 Deny
               </Button>,
               <Button
                 key="confirm"
                 onClick={userApprovesGetAddresses}
+                // HACK -- Cat21: see `notConnectable`.
+                disabled={notConnectable !== null}
                 data-testid="get-addresses-approve-button"
               >
                 Confirm
               </Button>,
             ]}
-          />
+          >
+            {/* HACK -- Cat21: why "Confirm" is off. Upstream has no children here. */}
+            {notConnectable === null ? null : (
+              <Box pb="space.03">
+                <ErrorLabel data-testid="not-connectable">{notConnectable}</ErrorLabel>
+              </Box>
+            )}
+          </Approver.Actions>
         </Approver>
       </motion.div>
     </Flex>

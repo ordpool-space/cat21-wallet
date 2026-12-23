@@ -5,6 +5,7 @@ import { TEST_NETWORK, p2tr, p2wpkh } from '@scure/btc-signer';
 // HACK -- Cat21: the testnet's bitcoin API runs on this machine.
 import { startLoopbackTestnet } from '@tests/fixtures/loopback-testnet';
 import { requestReady } from '@tests/fixtures/request-ready';
+import { expectInView } from '@tests/fixtures/window-sizes';
 import { TEST_PASSWORD } from '@tests/mocks/constants';
 import { makeLedgerTestAccountWalletState } from '@tests/page-object-models/onboarding.page';
 
@@ -147,7 +148,9 @@ getAddressesMethods.forEach(method => {
       },
       ledgerWithStacksKeysOnly: {
         beforeEach: ledgerBeforeEach(makeLedgerTestAccountWalletState(['stacks'])),
-        expectedResult: getExpectedResponseForKeys(['stacks']),
+        // HACK -- Cat21: no bitcoin address, so an error. Upstream:
+        // expectedResult: getExpectedResponseForKeys(['stacks']),
+        expectedResult: null,
       },
       ledgerWithBitcoinKeysOnly: {
         beforeEach: ledgerBeforeEach(makeLedgerTestAccountWalletState(['bitcoin'])),
@@ -159,18 +162,51 @@ getAddressesMethods.forEach(method => {
       test.describe(`${walletPreset} `, () => {
         beforeEach();
 
-        test('the promise resolves with addresses successfully', async ({ page, context }) => {
-          await page.goto('localhost:3000');
-          const getAddressesPromise = initiateGetAddresses(page, method);
+        /* HACK -- Cat21: an account without a bitcoin address is not connected. */
+        if (expectedResult === null) {
+          test('the window says that there is no bitcoin address, and so does the answer', async ({
+            page,
+            context,
+          }) => {
+            await page.goto('localhost:3000');
+            const answer = page.evaluate(
+              `window.LeatherProvider.request('${method}').catch(error => error)`
+            );
+            const popup = await interceptRequestPopup(context);
+            const reason = popup.getByTestId('not-connectable');
+            await test.expect(reason).toHaveText('This account has no bitcoin address.');
+            await test.expect(popup.getByTestId('get-addresses-approve-button')).toBeDisabled();
+            // The bar with the buttons fades in.
+            await test
+              .expect(reason.locator('xpath=ancestor::footer/div'))
+              .toHaveCSS('opacity', '1');
+            await expectInView(reason);
+            if (process.env.CAT21_UX_CAPTURE_DIR) {
+              await popup.setViewportSize({ width: 390, height: 844 });
+              await popup.screenshot({
+                path: `${process.env.CAT21_UX_CAPTURE_DIR}/connect-no-bitcoin-address.png`,
+              });
+            }
+            await popup.getByRole('button', { name: 'Deny' }).click();
+            test.expect(await answer).toEqual({
+              id: test.expect.any(String),
+              jsonrpc: '2.0',
+              error: { code: -32000, message: 'This account has no bitcoin address.' },
+            });
+          });
+        } else
+          test('the promise resolves with addresses successfully', async ({ page, context }) => {
+            await page.goto('localhost:3000');
+            const getAddressesPromise = initiateGetAddresses(page, method);
 
-          const popup = await interceptRequestPopup(context);
-          await clickConnectLeatherButton(popup);
+            const popup = await interceptRequestPopup(context);
+            await clickConnectLeatherButton(popup);
 
-          const result = await getAddressesPromise;
-          if (!result) throw new Error('Expected result');
+            const result = await getAddressesPromise;
+            if (!result) throw new Error('Expected result');
 
-          test.expect(result).toEqual(expectedResult);
-        });
+            test.expect(result).toEqual(expectedResult);
+          });
 
         test('the promise rejects when user closes popup window', async ({ page, context }) => {
           await page.goto('localhost:3000');
@@ -202,7 +238,9 @@ getAddressesMethods.forEach(method => {
               .expect(popup.getByTestId('get-addresses-approve-button'))
               .toBeVisible({ timeout: 15_000 });
             await clickConnectLeatherButton(popup);
-            await test.expect(getAddressesPromise).resolves.toMatchObject(expectedResult);
+            await test
+              .expect(getAddressesPromise)
+              .resolves.toMatchObject(specs.softwareWallet.expectedResult);
           });
 
           test('it returns testnet addresses with the network param set', async ({
