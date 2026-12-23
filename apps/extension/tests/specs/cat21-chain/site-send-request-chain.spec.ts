@@ -40,7 +40,7 @@ const CLEAN_BTC = 0.0005;
 const CLEAN_SATS = 50_000;
 const DIRTY_SATS = 200_000;
 /** One input and two outputs at the standard rate of the stack's fee rates, 1.812 sat/vB, in sats. */
-const FEE_AT_STANDARD_RATE = 255;
+const FEE_AT_STANDARD_RATE = 256;
 
 test.describe('A site asks for a plain BTC send (regtest)', () => {
   for (const { name, amountSats, changeOutputs } of [

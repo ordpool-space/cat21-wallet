@@ -71,7 +71,7 @@ const remainders = [
  * One input and two outputs at the mocked rates, in sats: the "High" option of the send form and
  * the standard rate of a request. Each test compares them with the transaction it posts.
  */
-const FEE_AT_RATE = { high: 424, standard: 255 };
+const FEE_AT_RATE = { high: 425, standard: 256 };
 
 function casesAt(feeAtRate: number) {
   return [

@@ -63,7 +63,7 @@ const CLEAN_BTC = 0.0005; // 50 000 sats, covers the amount plus fee
 const DIRTY_SATS = 200_000; // the largest coin: what largest-first selection takes
 const SEND_BTC = '0.0002';
 /** One input and two outputs at the low rate of the stack's fee rates, 0.861 sat/vB, in sats. */
-const FEE_AT_LOW_RATE = 121;
+const FEE_AT_LOW_RATE = 122;
 
 async function openSendForm(page: Page, extensionId: string) {
   await page.goto(`chrome-extension://${extensionId}/popup.html#/send/btc`);

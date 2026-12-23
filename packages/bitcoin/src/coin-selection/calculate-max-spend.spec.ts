@@ -31,8 +31,8 @@ describe(calculateMaxSpend.name, () => {
       utxos: mockUtxos,
       feeRate: 5,
     });
-    expect(maxBitcoinSpend.amount.amount.toNumber()).toEqual(50085497);
-    expect(maxBitcoinSpend.spendAllFee).toEqual(3103);
+    expect(maxBitcoinSpend.amount.amount.toNumber()).toEqual(50085495);
+    expect(maxBitcoinSpend.spendAllFee).toEqual(3105);
   });
 
   test('with 30 sat/vb fee', () => {
@@ -41,8 +41,8 @@ describe(calculateMaxSpend.name, () => {
       utxos: mockUtxos,
       feeRate: 30,
     });
-    expect(maxBitcoinSpend.amount.amount.toNumber()).toEqual(50074515);
-    expect(maxBitcoinSpend.spendAllFee).toEqual(10485);
+    expect(maxBitcoinSpend.amount.amount.toNumber()).toEqual(50074500);
+    expect(maxBitcoinSpend.spendAllFee).toEqual(10500);
   });
 
   test('with 100 sat/vb fee', () => {
@@ -51,8 +51,8 @@ describe(calculateMaxSpend.name, () => {
       utxos: mockUtxos,
       feeRate: 100,
     });
-    expect(maxBitcoinSpend.amount.amount.toNumber()).toEqual(50050050);
-    expect(maxBitcoinSpend.spendAllFee).toEqual(34950);
+    expect(maxBitcoinSpend.amount.amount.toNumber()).toEqual(50050000);
+    expect(maxBitcoinSpend.spendAllFee).toEqual(35000);
   });
 
   test('with 400 sat/vb fee', () => {
@@ -61,8 +61,8 @@ describe(calculateMaxSpend.name, () => {
       utxos: mockUtxos,
       feeRate: 400,
     });
-    expect(maxBitcoinSpend.amount.amount.toNumber()).toEqual(49981500);
-    expect(maxBitcoinSpend.spendAllFee).toEqual(58500);
+    expect(maxBitcoinSpend.amount.amount.toNumber()).toEqual(49981200);
+    expect(maxBitcoinSpend.spendAllFee).toEqual(58800);
   });
 
   describe('with taproot UTXOs', () => {
@@ -115,8 +115,8 @@ describe(calculateMaxSpend.name, () => {
         utxos: mockTaprootUtxos,
         feeRate: 400,
       });
-      expect(result.amount.amount.toNumber()).toEqual(49979600);
-      expect(result.spendAllFee).toEqual(85400);
+      expect(result.amount.amount.toNumber()).toEqual(49979400);
+      expect(result.spendAllFee).toEqual(85600);
     });
 
     test('taproot inputs have lower fees than native segwit at same fee rate', () => {
@@ -162,8 +162,8 @@ describe(calculateMaxSpend.name, () => {
         utxos: mockUtxos,
         feeRate: 30,
       });
-      expect(segwitRecipientResult.amount.amount.toNumber()).toEqual(50073585);
-      expect(taprootRecipientResult.amount.amount.toNumber()).toEqual(50073225);
+      expect(segwitRecipientResult.amount.amount.toNumber()).toEqual(50073570);
+      expect(taprootRecipientResult.amount.amount.toNumber()).toEqual(50073210);
       expect(taprootRecipientResult.spendAllFee).toBeGreaterThan(segwitRecipientResult.spendAllFee);
     });
   });

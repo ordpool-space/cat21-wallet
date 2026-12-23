@@ -38,6 +38,14 @@ export function countInputsByScriptType<T extends InputData>(
   );
 }
 
+/** HACK -- Cat21: the fee in whole sats for a size at a rate, rounded up; exact for a rate like 0.1. */
+export function feeAtRate(vBytes: number, feeRate: number): number {
+  return new BigNumber(vBytes).multipliedBy(feeRate).integerValue(BigNumber.ROUND_CEIL).toNumber();
+}
+
+/* HACK -- Cat21: `txVBytes` is the size a node counts, in whole vbytes. A node
+   rounds a transaction's weight up to the next vbyte and compares the fee with
+   the rate at that size, so every fee of a send is taken from it. */
 export function getSizeInfo<T extends InputData>(payload: {
   utxos: T[];
   recipients: CoinSelectionRecipient[];
@@ -78,11 +86,15 @@ export function getSizeInfo<T extends InputData>(payload: {
   const { p2wpkh, p2tr } = countInputsByScriptType(utxos);
   const txSizer = new BtcSizeFeeEstimator();
 
+  /* HACK -- Cat21: Upstream:
   return txSizer.calcMixedInputTxSize({
+  */
+  const size = txSizer.calcMixedInputTxSize({
     p2wpkh_input_count: p2wpkh,
     p2tr_input_count: p2tr,
     ...outputsData,
   });
+  return { ...size, txVBytes: Math.ceil(size.txVBytes) };
 }
 
 interface GetSpendableAmountArgs<T> {
@@ -104,7 +116,10 @@ export function getSpendableAmount<T extends InputData>({
     recipients,
     isSendMax,
   });
+  /* HACK -- Cat21: Upstream:
   const fee = Math.ceil(size.txVBytes * feeRate);
+  */
+  const fee = feeAtRate(size.txVBytes, feeRate);
   const bigNumberBalance = BigNumber(balance);
   return {
     spendableAmount: BigNumber.max(0, bigNumberBalance.minus(fee)),

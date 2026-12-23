@@ -8,6 +8,7 @@ import { createMoney, sumMoney } from '@leather.io/utils';
 import { BitcoinError } from '../validation/bitcoin-error';
 import {
   type InputData,
+  feeAtRate,
   filterUneconomicalUtxos,
   getSizeInfo,
   getUtxoTotal,
@@ -52,7 +53,10 @@ export function determineUtxosForSpendAll<T extends InputData>({
     address,
   }));
 
+  /* HACK -- Cat21: Upstream:
   const fee = Math.ceil(sizeInfo.txVBytes * feeRate);
+  */
+  const fee = feeAtRate(sizeInfo.txVBytes, feeRate);
 
   return {
     inputs: filteredUtxos,
@@ -93,7 +97,10 @@ export function determineUtxosForSpend<T extends InputData>({
 
   function hasSufficientUtxosForTx() {
     const txEstimation = estimateTransactionSize();
+    /* HACK -- Cat21: the coins cover the fee that is paid. Upstream:
     const neededAmount = new BigNumber(txEstimation.txVBytes * feeRate).plus(amount.amount);
+    */
+    const neededAmount = amount.amount.plus(feeAtRate(txEstimation.txVBytes, feeRate));
     return getUtxoTotal(neededUtxos).isGreaterThanOrEqualTo(neededAmount);
   }
 
@@ -107,9 +114,12 @@ export function determineUtxosForSpend<T extends InputData>({
     neededUtxos.push(nextUtxo);
   }
 
+  /* HACK -- Cat21: Upstream:
   const fee = Math.ceil(
     new BigNumber(estimateTransactionSize().txVBytes).multipliedBy(feeRate).toNumber()
   );
+  */
+  const fee = feeAtRate(estimateTransactionSize().txVBytes, feeRate);
 
   const changeAmount =
     BigInt(getUtxoTotal(neededUtxos).toString()) - BigInt(amount.amount.toNumber()) - BigInt(fee);

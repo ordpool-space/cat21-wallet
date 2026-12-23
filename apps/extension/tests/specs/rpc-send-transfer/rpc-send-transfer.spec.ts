@@ -32,13 +32,13 @@ const taprootCoin = {
 };
 
 /* HACK -- Cat21: what the request below costs at the half-hour rate, which the
-   window opens with. The fee is the rate times the weight divided by four,
-   rounded up: one segwit input and three segwit outputs weigh 685, and
-   171.25 x 1.812 is 310.305. */
+   window opens with. The fee is the rate times the size in whole vbytes,
+   rounded up: one segwit input and three segwit outputs are 172 vbytes, and
+   172 x 1.812 is 311.664. */
 const halfHourRate = 1.812;
 const requestVsize = 172;
-const requestFee = 311;
-const changeSats = 197_989;
+const requestFee = 312;
+const changeSats = 197_988;
 
 const baseParams = {
   recipients: [
@@ -108,7 +108,7 @@ test.describe('RPC: sendTransfer', () => {
     await approve.waitFor();
     await test
       .expect(popup.getByTestId(SharedComponentsSelectors.FeeRateItemAmount))
-      .toHaveText('0.00000311 BTC');
+      .toHaveText('0.00000312 BTC');
     await test
       .expect(popup.getByTestId(SharedComponentsSelectors.FeeRateItemRate))
       .toHaveText('1.81 sats/vB');

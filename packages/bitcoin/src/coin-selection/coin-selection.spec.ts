@@ -228,8 +228,7 @@ describe(determineUtxosForSpend.name, () => {
         ],
         feeRate: 20,
       });
-      expect(estimation.txVBytes).toBeGreaterThan(208);
-      expect(estimation.txVBytes).toBeLessThan(209);
+      expect(estimation.txVBytes).toBe(209);
     });
 
     test('that Native Segwit, 10 input 2 outputs weighs 200vBytes', () => {
@@ -254,8 +253,7 @@ describe(determineUtxosForSpend.name, () => {
         ],
         feeRate: 20,
       });
-      expect(estimation.txVBytes).toBeGreaterThan(750);
-      expect(estimation.txVBytes).toBeLessThan(751);
+      expect(estimation.txVBytes).toBe(751);
     });
   });
 
@@ -347,7 +345,7 @@ describe(determineUtxosForSpend.name, () => {
       feeRate,
       recipients,
     });
-    const amount = filteredUtxos.reduce((total, utxo) => total + utxo.value, 0) - 2251;
+    const amount = filteredUtxos.reduce((total, utxo) => total + utxo.value, 0) - 2253;
     recipients[0].amount = createMoney(amount, 'BTC');
 
     const result = determineUtxosForSpend({
@@ -362,7 +360,7 @@ describe(determineUtxosForSpend.name, () => {
     });
     expect(result.inputs.length).toEqual(10);
     expect(result.outputs.length).toEqual(1);
-    expect(result.fee.amount.isEqualTo(2251)).toBeTruthy();
+    expect(result.fee.amount.isEqualTo(2253)).toBeTruthy();
   });
 
   test('that spending all utxos with sendMax does not result in dust utxos', () => {
@@ -457,7 +455,7 @@ describe('send max', () => {
         feeRate,
       }).fee.amount.toNumber()
     );
-    expect(fees).toEqual([110, 219, 329]);
+    expect(fees).toEqual([110, 220, 330]);
   });
 });
 
