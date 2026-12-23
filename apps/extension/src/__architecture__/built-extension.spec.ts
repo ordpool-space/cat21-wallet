@@ -92,6 +92,30 @@ it('takes class names of the style sheet and the listed texts', () => {
   expect(checkBuiltExtension(folder)).toEqual([]);
 });
 
+it.each([
+  [
+    'assets/base.css',
+    "font-family: 'Diatype';",
+    'assets/base.css names a font of its own: Diatype',
+  ],
+  ['index.js', '"Marche"', 'index.js names a font of its own: Marche'],
+  ['index.js.map', 'MarchePro-Super', 'index.js.map names a font of its own: Marche'],
+  [
+    'assets/fonts/diatype/regular.woff2',
+    '',
+    'assets/fonts/diatype/regular.woff2 is not the font of the build',
+  ],
+  ['a/other.otf', '', 'a/other.otf is not the font of the build'],
+])('refuses a font other than Fira Code: %s', (file, text, problem) => {
+  write(file, text);
+  expect(checkBuiltExtension(folder)).toEqual([problem]);
+});
+
+it('takes the files of Fira Code', () => {
+  write('assets/fonts/fira-code/FiraCode-Retina.woff2');
+  expect(checkBuiltExtension(folder)).toEqual([]);
+});
+
 it('refuses a page that is not one of the wallet', () => {
   write('other.html');
   expect(checkBuiltExtension(folder)).toEqual([

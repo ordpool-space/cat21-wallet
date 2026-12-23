@@ -1,7 +1,8 @@
 /**
  * Checks a production build of the extension, the folder the zip is packed
  * from: which pages it has, that its manifest names files that are there, that
- * the licence texts are in it, and that no text names Leather unlisted.
+ * the licence texts are in it, that no text names Leather unlisted and that text uses the font
+ * of the system.
  *
  *   node scripts/check-built-extension.js [folder]
  */
@@ -25,6 +26,11 @@ const testBuildMarks = [
   'window.debug =',
   'keepNotificationsOff',
 ];
+
+/** Beside the font of the system the build has Fira Code, and no other font. */
+const fontFile = /\.(?:woff2?|[ot]tf|eot)$/u;
+const fontsOfBuild = ['FiraCode-Medium.woff2', 'FiraCode-Retina.woff2'];
+const otherFonts = /Diatype|Marche(?![a-z])/u;
 
 /** Every file the manifest names by its path. */
 function filesOfManifest(value) {
@@ -50,10 +56,14 @@ export function checkBuiltExtension(folder) {
   for (const file of files) {
     if (/(?:^|\/)debug\./u.test(file)) problems.push(`${file} belongs to the test builds`);
     problems.push(...leathersNameIn(folder, file));
-    if (!/\.(?:html|js|json|map)$/u.test(file)) continue;
+    if (fontFile.test(file) && !fontsOfBuild.includes(path.basename(file)))
+      problems.push(`${file} is not the font of the build`);
+    if (!/\.(?:css|html|js|json|map)$/u.test(file)) continue;
     const text = fs.readFileSync(path.join(folder, file), 'utf8');
     for (const mark of testBuildMarks)
       if (text.includes(mark)) problems.push(`${file} names ${mark}`);
+    const font = otherFonts.exec(text)?.[0];
+    if (font) problems.push(`${file} names a font of its own: ${font}`);
   }
 
   for (const [file, source] of Object.entries(licences))

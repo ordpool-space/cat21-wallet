@@ -106,13 +106,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       [
         'expo-font',
         {
+          // HACK -- Cat21: text uses the font of the system.
           fonts: [
             'node_modules/@leather.io/ui/src/assets-native/fonts/FiraCode-Retina.otf',
             'node_modules/@leather.io/ui/src/assets-native/fonts/FiraCode-Medium.otf',
-            'node_modules/@leather.io/ui/src/assets-native/fonts/ABCDiatype-Regular.otf',
-            'node_modules/@leather.io/ui/src/assets-native/fonts/ABCDiatype-Light.otf',
-            'node_modules/@leather.io/ui/src/assets-native/fonts/ABCDiatype-Medium.otf',
-            'node_modules/@leather.io/ui/src/assets-native/fonts/MarchePro-Super.otf',
           ],
         },
       ],

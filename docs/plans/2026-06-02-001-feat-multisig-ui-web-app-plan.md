@@ -152,7 +152,7 @@ The prototype's `ds/colors_and_type.css` uses semantic names that mirror `@leath
 - **No name match** (chain accents `--stacks #5546FF` / `--bitcoin #F7931A`, squircle radius, status tints) → check `@leather.io/tokens` first, then local constant + `// TOKEN-GAP:`.
 - Batch all TOKEN-GAP entries into one README note for a maintainer decision. Do not commit speculative additions to `@leather.io/tokens`.
 
-**Rationale:** The 2026-05-26 plan feared a heavy mapping because it assumed `ds/` predated the tokens; the truth is subtler — the *vocabulary* aligns but the *values* drifted, which is a worse trap than no alignment because it invites a wrong "direct match → use the token" shortcut. Comparing values is the only safe rule. Typography (Diatype body / Marche display / Fira Code mono) maps to existing `textStyle` tokens (`heading.0x`, `label.0x`, `body.0x`, `caption.01`); confirm the web app already loads these faces before adding any `@font-face`.
+**Rationale:** The 2026-05-26 plan feared a heavy mapping because it assumed `ds/` predated the tokens; the truth is subtler: the *vocabulary* aligns but the *values* drifted, which is a worse trap than no alignment because it invites a wrong "direct match → use the token" shortcut. Comparing values is the only safe rule. Typography (system font for body and display / Fira Code mono) maps to existing `textStyle` tokens (`heading.0x`, `label.0x`, `body.0x`, `caption.01`); confirm the web app already loads these faces before adding any `@font-face`.
 
 ### KTD-7 — Status, chain, role taxonomies as typed unions
 
@@ -346,7 +346,7 @@ apps/web/public/multisig/              # account-icon glyphs + illustrations cop
 
 **Approach:**
 - Read `ds/colors_and_type.css` end-to-end. Map each `--ink-*` / semantic var to the web Panda token (names align closely — see KTD-6). Record direct matches; flag close-but-not-exact drift; for genuine gaps (chain accents `--stacks #5546FF`, `--bitcoin #F7931A`, squircle radius, status tints) check `@leather.io/tokens` first, then use a local constant with a `// TOKEN-GAP:` comment.
-- Confirm Diatype / Marche / Fira Code are already loaded by the web app (Leather brand fonts). If a face is genuinely missing, note it; do not add `@font-face` speculatively.
+- Confirm Fira Code is already loaded by the web app; body and display use the system font. If a face is genuinely missing, note it; do not add `@font-face` speculatively.
 - Icons: reuse `@leather.io/ui` icon components for the ~16 system glyphs that have equivalents. Copy prototype-only account glyphs to `apps/web/public/multisig/icons/account/` and render via CSS `mask-image` so they recolor to chain/theme color (the prototype uses mask-image for exactly this). Illustrations → `<img>`. Document the design-only asset path in the README; production extraction routes icons through the UI icon registry.
 
 **Patterns to follow:**

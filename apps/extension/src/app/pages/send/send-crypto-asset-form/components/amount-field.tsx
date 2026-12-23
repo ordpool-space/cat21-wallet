@@ -147,7 +147,8 @@ export function AmountField({
           justifyContent="center"
           fontWeight={500}
           position="relative"
-          fontFamily="Marche"
+          // HACK -- Cat21: text uses the font of the system.
+          fontFamily="system-ui, sans-serif"
         >
           {isSendingMax ? <styled.span style={{ fontSize: fontSize + 'px' }}>~</styled.span> : null}
           <styled.input
@@ -207,7 +208,8 @@ export function AmountField({
             {field.value}
           </styled.span>
           <styled.span
-            fontFamily="Marche"
+            // HACK -- Cat21: text uses the font of the system.
+            fontFamily="system-ui, sans-serif"
             color="ink.text-primary"
             letterSpacing="0.64px"
             pl="space.02"

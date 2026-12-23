@@ -87,7 +87,7 @@ and is documented, not silent.)
 
 ## Fonts
 
-Diatype / Marche / Fira Code are already loaded by the web app (`public/fonts/`) and exposed
+Text uses the font of the system; Fira Code is loaded by the web app (`public/fonts/`). Both are exposed
 via `textStyle` tokens — no `@font-face` was added. Use `textStyle` tokens
 (`heading.0x`, `label.0x`, `body.0x`, `caption.01`).
 
