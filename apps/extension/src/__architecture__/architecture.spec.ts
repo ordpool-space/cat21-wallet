@@ -14,6 +14,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 const REPO_ROOT = join(fileURLToPath(import.meta.url), '../../../../..');
@@ -2686,12 +2687,24 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     );
   });
 
-  /** A read of ALEX: its package, a file of it, or anything of ALEX another package gives. */
+  /**
+   * A read of ALEX: its package or a file of it, or a name of ALEX in a file
+   * that takes something from a package of the repository.
+   */
   function readsAlex(source: string) {
-    const imports = source.match(/(?:import|export)\s[^;'"]*from\s*['"][^'"]+['"]/gu) ?? [];
+    if (!/alex/iu.test(source)) return false;
+    const names: string[] = [];
+    const modules: string[] = [];
+    function visit(node: ts.Node) {
+      if (ts.isIdentifier(node)) names.push(node.text);
+      if (ts.isStringLiteralLike(node)) modules.push(node.text);
+      ts.forEachChild(node, visit);
+    }
+    visit(ts.createSourceFile('a.tsx', source, ts.ScriptTarget.Latest, false, ts.ScriptKind.TSX));
     return (
-      /['"]alex-sdk['"/]|\/alex-sdk\/|createGetAlex/u.test(source) ||
-      imports.some(text => /@leather\.io\//u.test(text) && /alex/iu.test(text))
+      modules.some(name => /(?:^|\/)alex-sdk(?:\/|$)/u.test(name)) ||
+      (modules.some(name => name.startsWith('@leather.io/')) &&
+        [...names, ...modules].some(name => /alex/iu.test(name)))
     );
   }
 
@@ -2700,16 +2713,23 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     "import {\n  alex,\n  other,\n} from '@leather.io/query';",
     "import {\n  other,\n  type AlexThing as Thing,\n} from\n  '@leather.io/query';",
     "export { alex } from '@leather.io/query';",
+    "import * as q from '@leather.io/query';\nq.alex();",
+    "import * as q from '@leather.io/query';\nq['alex']();",
+    "const { alex } = await import('@leather.io/query');",
+    'const q = await import(`@leather.io/query`);\nq.alex();',
     "import { AlexSDK } from 'alex-sdk';",
     "await import('alex-sdk');",
+    'await import(`alex-sdk`);',
+    "import '../query/common/alex-sdk/a';",
   ])('knows a read of ALEX: %s', source => {
     expect(readsAlex(source)).toBe(true);
   });
 
-  it('knows an import that reads nothing of ALEX', () => {
-    expect(
-      readsAlex("import { a } from './alex';\nimport {\n  b,\n} from '@leather.io/query';")
-    ).toBe(false);
+  it.each([
+    "import { a } from './alex';\nimport { b } from './b';",
+    "// alex\nimport { b } from '@leather.io/query';",
+  ])('knows what reads nothing of ALEX: %s', source => {
+    expect(readsAlex(source)).toBe(false);
   });
 
   it('no source of the extension reads the list or the prices of ALEX', () => {
