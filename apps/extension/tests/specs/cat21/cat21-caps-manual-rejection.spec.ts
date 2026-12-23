@@ -203,6 +203,7 @@ test.describe('a wallet without the funds', () => {
   });
 
   test('a click that finds the funds gone gets the box alone, and the button opens again with them', async ({
+    context,
     page,
     extensionId,
   }) => {
@@ -212,8 +213,16 @@ test.describe('a wallet without the funds', () => {
     const reason = page.getByTestId('cat21-funding-notice-insufficient');
     await expect(approve).toBeEnabled(OPENS_BY_ITSELF);
 
-    coins.pop();
+    // The window also reads the coins by itself. Held until the click, no such read can
+    // find the funds gone first and close the button.
+    const clicked = Promise.withResolvers<void>();
+    await context.route('**/api/address/**', async route => {
+      await clicked.promise;
+      await route.fallback();
+    });
     await approve.click();
+    coins.pop();
+    clicked.resolve();
     await expect(reason).toBeVisible({ timeout: 20_000 });
     await expect(approve).toBeDisabled();
     await expect(page.getByTestId('cat21-confirmation-error')).toHaveCount(0);
