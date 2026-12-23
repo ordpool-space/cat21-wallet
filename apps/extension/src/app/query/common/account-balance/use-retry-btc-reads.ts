@@ -14,7 +14,8 @@ const coinReadKeyHeads = [
   'account-balances-service--',
 ];
 
-function readsCoins(query: Query): boolean {
+/** Whether the query reads the account's coins, or a BTC balance from them. */
+export function readsCoins(query: Query): boolean {
   const [head] = query.queryKey;
   return typeof head === 'string' && coinReadKeyHeads.some(prefix => head.startsWith(prefix));
 }

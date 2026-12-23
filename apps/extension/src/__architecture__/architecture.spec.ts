@@ -3542,14 +3542,16 @@ describe('no request reaches Leather’s API: coins and history come address by 
   it('the coin read drops no Leather cache keys, and "Try again" makes the next scan a full one', () => {
     const hooks = read(join(EXTENSION_ROOT, 'src/app/query/bitcoin/utxos/utxos.hooks.ts'));
     expect(liveCode(hooks)).not.toContain('leather-api');
-    expect(hooks).toMatch(
-      /retry\(\) \{\s*forgetAddressScanFrontiers\(\);\s*void query\.refetch\(\);/u
-    );
+    expect(liveCode(hooks)).toContain('retry: () => retryFailedBtcReads(query),');
     const balance = read(
       join(EXTENSION_ROOT, 'src/app/query/bitcoin/balance/btc-balance.hooks.ts')
     );
-    expect(balance).toMatch(
-      /retry\(\) \{\s*forgetAddressScanFrontiers\(\);\s*void query\.refetch\(\);/u
+    expect(liveCode(balance)).toContain('retry: () => retryFailedBtcReads(query),');
+    const retry = read(
+      join(EXTENSION_ROOT, 'src/app/query/common/account-balance/retry-failed-btc-reads.ts')
+    );
+    expect(retry).toMatch(
+      /retryFailedBtcReads\(shown: ShownRead\): void \{\s*forgetAddressScanFrontiers\(\);\s*void queryClient\.refetchQueries\(/u
     );
     const keys = read(join(EXTENSION_ROOT, 'src/app/common/hooks/use-key-actions.ts'));
     expect(keys).toMatch(/unlockWallet\(password: string\) \{\s*forgetAddressScanFrontiers\(\);/u);

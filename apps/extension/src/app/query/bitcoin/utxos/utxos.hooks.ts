@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 
 import { type AccountRequest, emptyUtxos, getUtxosService } from '@leather.io/services';
 
-import { forgetAddressScanFrontiers } from '@app/query/bitcoin/address-scan';
+import { retryFailedBtcReads } from '@app/query/common/account-balance/retry-failed-btc-reads';
 import { useAccountRequest } from '@app/services/accounts/use-account-request';
 import { toFetchState } from '@app/services/fetch-state';
 
@@ -75,11 +75,7 @@ function readCoinSetState(
     state: 'unknown',
     errorMessage: utxos.state === 'error' ? utxos.errorMessage : '',
     isRetrying: query.isFetching,
-    // "Try again" runs a full gap scan, not only the known addresses.
-    retry() {
-      forgetAddressScanFrontiers();
-      void query.refetch();
-    },
+    retry: () => retryFailedBtcReads(query),
   };
 }
 

@@ -112,7 +112,9 @@ async function readAgainWhenUnrouted(popup: Page) {
 
 /**
  * A site asks for a send of `amountSats` to `RECIPIENT`. The request's window
- * does not close itself: `close` ends it once its requests have their answers.
+ * does not close itself: `close` ends it once its requests have their answers,
+ * and gives what the site hears. An answer still under way when a test ends
+ * makes the test fail, so every test ends with one that has arrived.
  */
 export async function openSendRequest(context: BrowserContext, site: Page, amountSats: number) {
   await site.goto('localhost:3000', { waitUntil: 'networkidle' });
@@ -133,7 +135,10 @@ export async function openSendRequest(context: BrowserContext, site: Page, amoun
     popup,
     approve: popup.getByRole('button', { name: 'Approve' }),
     answer,
-    close: () => closeOnceAnswered(popup),
+    async close() {
+      await closeOnceAnswered(popup);
+      return await answer;
+    },
   };
 }
 
