@@ -9,6 +9,8 @@ interface GetTransactionActionsArgs {
   isError: boolean;
   isBroadcasting: boolean;
   isSubmitted: boolean;
+  /* HACK -- Cat21: a window that cannot be approved keeps "Cancel". */
+  isCancelKept?: boolean;
   /* HACK -- Cat21: names the action, and does not take it. */
   isApproveOff?: boolean;
   /* HACK -- Cat21: the handlers of "Approve", for a window whose fee can be
@@ -22,6 +24,7 @@ export function getTransactionActions({
   isLoading,
   isBroadcasting,
   isSubmitted,
+  isCancelKept = false,
   isApproveOff = false,
   approveProps,
   onCancel,
@@ -34,7 +37,16 @@ export function getTransactionActions({
     ];
   }
 
+  // HACK -- Cat21: "Cancel" by itself, for a window that cannot be approved.
+  const cancel = (
+    <Button key="cancel" onClick={onCancel} fullWidth variant="outline">
+      <styled.span textStyle="label.02">Cancel</styled.span>
+    </Button>
+  );
+  /* HACK -- Cat21: Upstream:
   if (isError) return [];
+  */
+  if (isError) return isCancelKept ? [cancel] : [];
 
   if (isBroadcasting) {
     return [
@@ -56,9 +68,12 @@ export function getTransactionActions({
   }
 
   return [
+    /* HACK -- Cat21: see `cancel`. Upstream:
     <Button key="cancel" onClick={onCancel} fullWidth variant="outline">
       <styled.span textStyle="label.02">Cancel</styled.span>
     </Button>,
+    */
+    cancel,
     // HACK -- Cat21: upstream has no `disabled` and no `approveProps`.
     <Button
       type="submit"

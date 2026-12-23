@@ -471,13 +471,35 @@ describe('a sendTransfer whose transaction cannot be built', () => {
     expectHeld(page);
     expect(site.answers).toEqual([]);
 
+    await expectOneRefusal('Cancel');
+  });
+
+  /** The person ends the request, and the site hears one refusal of it, also from a background that starts again. */
+  async function expectOneRefusal(how: 'Cancel' | 'the frame of the window') {
     mocks.closeWindow.mockImplementationOnce(() => site.close());
-    mocks.cancel.current();
+    if (how === 'Cancel') mocks.cancel.current();
+    else site.close();
     expect(site.isClosed()).toBe(true);
     // The background answers for a window that closed.
     answerClosedRequests();
     await waitFor(() => expect(site.answers).toEqual(['rejected']));
-  });
+    answerClosedRequests();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(site.answers).toEqual(['rejected']);
+  }
+
+  it.each(['Cancel', 'the frame of the window'] as const)(
+    'whose coins do not cover it keeps Cancel, and %s gives the site its one refusal',
+    async how => {
+      const page = openPage('mainnet', api.fetch);
+      changeCoins(page, []);
+      await act(async () => void (await mocks.approve.current()));
+      expect(page.result.current.isNotCovered).toBe(true);
+      expect(lastActions()).toMatchObject({ isError: true, isCancelKept: true });
+      expect(site.answers).toEqual([]);
+      await expectOneRefusal(how);
+    }
+  );
 
   it('shows no fee either while the coins do not cover the send', () => {
     const page = openPage('mainnet', api.fetch);

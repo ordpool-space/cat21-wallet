@@ -316,6 +316,8 @@ export function useRpcSendTransferActions() {
       isError: isInsufficientBalance,
       */
       isError: isInsufficientBalance || isWithoutTransaction,
+      // HACK -- Cat21: the request can be refused as long as nothing is approved.
+      isCancelKept: !isBroadcasting && !isSubmitted,
       isBroadcasting,
       isSubmitted,
       // HACK -- Cat21: a request that ended is not approved again, none while it
