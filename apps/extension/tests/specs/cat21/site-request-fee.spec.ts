@@ -1,4 +1,4 @@
-import { type BrowserContext, type Page, expect } from '@playwright/test';
+import { type BrowserContext, type Locator, type Page, expect } from '@playwright/test';
 import { passTime } from '@tests/fixtures/close-once-answered';
 import { requestReady } from '@tests/fixtures/request-ready';
 import { readChangedFee, readSendRequest, shownBtc, textOf } from '@tests/fixtures/shown-send';
@@ -202,6 +202,20 @@ async function expectNothingSent(
   });
 }
 
+/** The words of a text that go over the end of a line. */
+function brokenWords(text: Locator) {
+  return text.evaluate(element => {
+    const node = element.firstChild;
+    if (!node) throw new Error('There is no text');
+    return [...(node.textContent ?? '').matchAll(/\S+/gu)].flatMap(({ 0: word, index }) => {
+      const range = document.createRange();
+      range.setStart(node, index);
+      range.setEnd(node, index + word.length);
+      return new Set([...range.getClientRects()].map(({ top }) => top)).size > 1 ? [word] : [];
+    });
+  });
+}
+
 const notChecked = {
   shown: [
     'The transaction was not signed.',
@@ -225,6 +239,7 @@ test('a coin whose transaction cannot be read after the approval: nothing is sen
 
   await request.approve.click();
   await expectNothingSent(request, notChecked);
+  expect(await brokenWords(request.popup.getByText(notChecked.shown[1]))).toEqual([]);
   expect(sent).toEqual([]);
   await capture(request.popup, 'site-request-coin-not-read');
 });
