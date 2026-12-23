@@ -15,7 +15,7 @@ import type { RefusedForm } from '../cat21-shared/field-errors';
  * The "free-form" field `allowedCounterpartiesRaw` is split on `,` and
  * `\n` at submit. Empty (whitespace only) means "allow any".
  */
-export interface AgentPolicyWizardValues {
+interface AgentPolicyWizardValues {
   enabled: boolean;
   maxSpendPerActionSats: string;
   dailyCapSats: string;
@@ -70,7 +70,7 @@ export const ALLOWED_ACTIONS_NOTE =
   'Choose which actions are allowed, then save. An action that is not ticked is also blocked when you do it yourself.';
 
 /** What the page says instead of taking a form that turns agent mode on without an action. */
-export const NO_ACTION_ALLOWED = 'Choose at least one action, or turn agent mode off.';
+const NO_ACTION_ALLOWED = 'Choose at least one action, or turn agent mode off.';
 
 function tickedOnly(allowed: readonly AgentActionKind[]): Record<AgentActionKind, boolean> {
   return {

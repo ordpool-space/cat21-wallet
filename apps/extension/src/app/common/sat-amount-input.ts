@@ -7,7 +7,7 @@ const MAX_SATS = 2_100_000_000_000_000;
 export const SAT_AMOUNT_INPUT_ERROR = `Enter whole sats without a comma or a point, for example 21${NBSP}000.`;
 
 /** What a person typed into a sats field. An empty field is neither an amount nor a mistake. */
-export type SatAmountInput =
+type SatAmountInput =
   | { kind: 'empty' }
   | { kind: 'amount'; sats: number }
   | { kind: 'invalid'; message: string };

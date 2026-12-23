@@ -43,7 +43,7 @@ export function withLimitsSentence(detail: string): string {
 }
 
 /** The limits as they count, with the allowed actions written out. */
-export type ReadAgentPolicy = AgentPolicy & { allowedOperations: AgentActionKind[] };
+type ReadAgentPolicy = AgentPolicy & { allowedOperations: AgentActionKind[] };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
