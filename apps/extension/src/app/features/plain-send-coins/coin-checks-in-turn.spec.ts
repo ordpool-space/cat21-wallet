@@ -622,6 +622,22 @@ describe('coins that hang do not keep the others from their check', () => {
     }
   });
 
+  it('keeps its place when the order was forgotten while its check ran', async () => {
+    const outpoints = outpointsOf(22);
+    indexesThatAnswer(outpoints, { replyOf: () => 'silent' });
+    // Five have all their time, five are cut short, and two only wait.
+    const checks = checkAll(outpoints.slice(0, 12));
+    await vi.advanceTimersByTimeAsync(checkMs - 1_000);
+    forgetCoinOrder();
+    await vi.advanceTimersByTimeAsync(silenceMs);
+    expect(await checks).toEqual(outpoints.slice(0, 12).map(() => unanswered));
+    const index = indexesThatAnswer(outpoints);
+    const next = checkAll(outpoints);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await next;
+    expect(index.started).toEqual(outpoints);
+  });
+
   it('that hangs again comes behind one that hung before', async () => {
     const outpoints = outpointsOf(8);
     const [first, second, ...others] = outpoints;

@@ -24,6 +24,8 @@ interface CoinCheck {
   coin: string;
   /** Its number, counted from the first check of the line. */
   joined: number;
+  /** How often the order had been forgotten when it joined. */
+  generation: number;
   start(): void;
   end(reason: Error): void;
 }
@@ -39,9 +41,16 @@ interface CoinCheck {
  * index may be silent, or only these coins hang. So the next ones take the free
  * places, and when none is finished in `lastTryMs`, every check that was in line at
  * the beginning of the last try ends without an answer. Each would wait for the
- * same silence. One that joined later goes on: it is a try of its own. A
- * finished check is one that ended by itself, with an answer, a refusal of the index or
- * a failed connection. One that its caller gave up is neither finished nor a silence.
+ * same silence. One that joined later goes on: it is a try of its own. So with a
+ * silent index a check ends at the latest `checkMs` and twice `lastTryMs` after it
+ * joined.
+ *
+ * A slow index that answers ends nothing as long as no coin hangs. When one hangs and
+ * an answer takes longer than `lastTryMs`, the others can end with it, and have their
+ * answers at the next try.
+ *
+ * A finished check is one that ended by itself, with an answer, a refusal of the index
+ * or a failed connection. One that its caller gave up is neither finished nor a silence.
  *
  * A coin that was asked about and had no answer is checked after all others the
  * next time, also after those that join later, so coins that hang do not
@@ -56,6 +65,7 @@ export function createCoinCheckLine({ atOnce, checkMs, lastTryMs }: CoinCheckLin
   /** The coins without an answer, the oldest first. */
   const unanswered = new Map<string, Unanswered>();
   let joined = 0;
+  let generation = 0;
   let finished = 0;
   let silences = 0;
   let isLastTry = false;
@@ -83,10 +93,12 @@ export function createCoinCheckLine({ atOnce, checkMs, lastTryMs }: CoinCheckLin
 
   function endWithoutAnswer(check: CoinCheck, how: Unanswered) {
     // Asked anew, so it is the youngest.
-    unanswered.delete(check.coin);
-    unanswered.set(check.coin, how);
-    const [oldest] = unanswered.keys();
-    if (unanswered.size > rememberedCoins) unanswered.delete(oldest);
+    if (check.generation === generation) {
+      unanswered.delete(check.coin);
+      unanswered.set(check.coin, how);
+      const [oldest] = unanswered.keys();
+      if (unanswered.size > rememberedCoins) unanswered.delete(oldest);
+    }
     check.end(noAnswer());
   }
 
@@ -156,7 +168,7 @@ export function createCoinCheckLine({ atOnce, checkMs, lastTryMs }: CoinCheckLin
       }
 
       joined += 1;
-      const entry: CoinCheck = { coin, joined, start, end };
+      const entry: CoinCheck = { coin, joined, generation, start, end };
       callerSignal?.addEventListener('abort', giveUp);
       waiting.push(entry);
       // Not at once: a caller that asks for several coins has all of them in line first.
@@ -166,8 +178,9 @@ export function createCoinCheckLine({ atOnce, checkMs, lastTryMs }: CoinCheckLin
 
   return {
     checkInTurn,
-    /** Every coin is back in its place. */
+    /** Every coin is back in its place, also one whose check still runs. */
     forgetOrder() {
+      generation += 1;
       unanswered.clear();
     },
   };
