@@ -18,6 +18,7 @@
     "format:check": "prettier . --check --ignore-path ../../.prettierignore",
     "lint": "eslint --cache --max-warnings 0",
     "lint:fix": "pnpm lint --fix",
+    "test:unit": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "exports": {
