@@ -4,6 +4,7 @@ import { HDKey } from '@scure/bip32';
 import { TEST_NETWORK, p2tr, p2wpkh } from '@scure/btc-signer';
 // HACK -- Cat21: the testnet's bitcoin API runs on this machine.
 import { startLoopbackTestnet } from '@tests/fixtures/loopback-testnet';
+import { requestReady } from '@tests/fixtures/request-ready';
 import { TEST_PASSWORD } from '@tests/mocks/constants';
 import { makeLedgerTestAccountWalletState } from '@tests/page-object-models/onboarding.page';
 
@@ -119,9 +120,15 @@ async function initiateGetAddresses(page: Page, eventName: GetAddressesMethods, 
 
 async function clickConnectLeatherButton(popup: Page) {
   const button = popup.getByTestId('get-addresses-approve-button');
+  /* HACK -- Cat21: the window shows it once the wallet is loaded. Upstream:
   await test.expect(button).toBeVisible();
+  */
+  await test.expect(button).toBeVisible(requestReady);
   await button.click();
 }
+
+// HACK -- Cat21: the sign-in and one window of a request.
+test.setTimeout(60_000);
 
 getAddressesMethods.forEach(method => {
   test.describe(`Rpc: ${method}`, () => {
@@ -169,8 +176,14 @@ getAddressesMethods.forEach(method => {
           await page.goto('localhost:3000');
           const getAddressesPromise = initiateGetAddresses(page, method);
           const popup = await interceptRequestPopup(context);
+          /* HACK -- Cat21: the rejection can arrive before the closing is done, so
+             it is expected from before that on. Upstream:
           await popup.close();
           await test.expect(getAddressesPromise).rejects.toThrow();
+          */
+          const rejection = test.expect(getAddressesPromise).rejects.toThrow();
+          await popup.close();
+          await rejection;
         });
 
         if (walletPreset === 'softwareWallet') {

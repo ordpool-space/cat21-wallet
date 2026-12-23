@@ -42,6 +42,9 @@ async function initiateOpen(page: Page) {
   return page.evaluate(() => (window as any).LeatherProvider?.request('open').catch((e: any) => e));
 }
 
+// HACK -- Cat21: the sign-in and two windows of a request, one after the other.
+test.setTimeout(60_000);
+
 test.describe('Rpc: Open', () => {
   test.beforeEach(async ({ extensionId, globalPage, onboardingPage }) => {
     await globalPage.setupAndUseApiCalls(extensionId);

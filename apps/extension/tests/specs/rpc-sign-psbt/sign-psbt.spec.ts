@@ -6,10 +6,11 @@ import * as btc from '@scure/btc-signer';
 import { bytesToHex } from '@stacks/common';
 // HACK -- Cat21: the testnet's bitcoin API runs on this machine.
 import { clickThatClosesPopup } from '@tests/click-that-closes-popup';
+import { confirmSignature } from '@tests/fixtures/confirm-signature';
 import { LOOPBACK_TESTNET, startLoopbackTestnet } from '@tests/fixtures/loopback-testnet';
 import { TEST_ACCOUNT_SECRET_KEY } from '@tests/page-object-models/onboarding.page';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
-import { esploraTransaction } from '@tests/unit/esplora-tx-fetch';
+import { esploraTransaction, sentTransaction } from '@tests/unit/esplora-tx-fetch';
 
 import {
   type BtcSignerNetwork,
@@ -34,6 +35,12 @@ const refusedByNode = {
   contentType: 'text/plain',
   body: 'sendrawtransaction RPC error: {"code":-26,"message":"min relay fee not met"}',
 };
+
+interface SpentCoin {
+  txid: string;
+  index: number;
+  witnessUtxo: { amount: bigint; script: Uint8Array };
+}
 
 function createKeychainFromTestMnmeonic() {
   const seed = mnemonicToSeedSync(TEST_ACCOUNT_SECRET_KEY);
@@ -99,25 +106,47 @@ test.describe('Sign PSBT', () => {
     wif: 0xef,
   };
 
+  /** HACK -- Cat21: the wallet signs a coin whose transaction hashes to its txid, so
+     each is paid by such a one, made from the txid upstream names. */
+  function coinOf<T extends SpentCoin>(input: T): T {
+    return { ...input, txid: sentTransaction(input.txid, outputsWith(input)) };
+  }
+
+  /** The outputs of a transaction up to the one `index` names, each the coin itself. */
+  function outputsWith({ index, witnessUtxo }: Omit<SpentCoin, 'txid'>) {
+    const coin = {
+      scriptpubkey: bytesToHex(witnessUtxo.script),
+      scriptpubkey_address: btc
+        .Address(bitcoinTestnet)
+        .encode(btc.OutScript.decode(witnessUtxo.script)),
+      value: Number(witnessUtxo.amount),
+    };
+    return Array.from({ length: index + 1 }, () => coin);
+  }
+
   function createTestPsbt() {
     const psbt = new btc.Transaction();
-    psbt.addInput({
-      txid: '2965dc62a012028b529c902da59606d65d35353c966aeaf9287f534547609f5f',
-      index: 1,
-      witnessUtxo: {
-        amount: 4805n,
-        script: btc.p2wpkh(addressKeychain.publicKey!, bitcoinTestnet).script,
-      },
-    });
+    psbt.addInput(
+      coinOf({
+        txid: '2965dc62a012028b529c902da59606d65d35353c966aeaf9287f534547609f5f',
+        index: 1,
+        witnessUtxo: {
+          amount: 4805n,
+          script: btc.p2wpkh(addressKeychain.publicKey!, bitcoinTestnet).script,
+        },
+      })
+    );
 
-    psbt.addInput({
-      txid: '2f8d36ef381ae03a7613ff9f91088a2072363a0ef4c83a51c1fed0a3230869fe',
-      index: 1,
-      witnessUtxo: {
-        amount: 15855487n,
-        script: btc.p2wpkh(addressKeychain.publicKey!, bitcoinTestnet).script,
-      },
-    });
+    psbt.addInput(
+      coinOf({
+        txid: '2f8d36ef381ae03a7613ff9f91088a2072363a0ef4c83a51c1fed0a3230869fe',
+        index: 1,
+        witnessUtxo: {
+          amount: 15855487n,
+          script: btc.p2wpkh(addressKeychain.publicKey!, bitcoinTestnet).script,
+        },
+      })
+    );
 
     psbt.addOutputAddress('tb1q4qgnjewwun2llgken94zqjrx5kpqqycaz5522d', 1000n, bitcoinTestnet);
     return psbt;
@@ -127,6 +156,8 @@ test.describe('Sign PSBT', () => {
     return async (buttonToPress: 'Cancel' | 'Confirm') => {
       const popup = await context.waitForEvent('page');
       await popup.waitForTimeout(1000);
+      // HACK -- Cat21: Confirm is free once the end of the request was in view.
+      if (buttonToPress === 'Confirm') return confirmSignature(popup);
       const btn = popup.locator(`text="${buttonToPress}"`);
       await btn.click();
     };
@@ -159,21 +190,8 @@ test.describe('Sign PSBT', () => {
     for (let i = 0; i < psbt.inputsLength; i += 1) {
       const { txid, index, witnessUtxo } = psbt.getInput(i);
       if (!txid || index === undefined || !witnessUtxo) throw new Error(`Input ${i} is no coin`);
-      const coin = {
-        scriptpubkey: bytesToHex(witnessUtxo.script),
-        scriptpubkey_address: btc
-          .Address(bitcoinTestnet)
-          .encode(btc.OutScript.decode(witnessUtxo.script)),
-        value: Number(witnessUtxo.amount),
-      };
       const id = bytesToHex(txid);
-      testnet.transactions.set(
-        id,
-        esploraTransaction(
-          id,
-          Array.from({ length: index + 1 }, () => coin)
-        )
-      );
+      testnet.transactions.set(id, esploraTransaction(id, outputsWith({ index, witnessUtxo })));
     }
   }
 
@@ -207,7 +225,7 @@ test.describe('Sign PSBT', () => {
   // Hard coded result of tx above
   // HACK -- Cat21: with the coins of the public test wallet, here and in the signed one below.
   const unsignedPsbtHexWithTwoInputs =
-    '70736274ff01007b02000000025f9f604745537f28f9ea6a963c35355dd60696a52d909c528b0212a062dc65290100000000fffffffffe690823a3d0fec1513ac8f40e3a3672208a08919fff13763ae01a38ef368d2f0100000000ffffffff01e803000000000000160014a8113965cee4d5ffa2d9996a204866a58200131d000000000001011fc512000000000000160014c0cebcd6c3d3ca8c75dc5ec62ebe55330ef910e20001011f7feff10000000000160014c0cebcd6c3d3ca8c75dc5ec62ebe55330ef910e20000';
+    '70736274ff01007b02000000028a457809337ca26120182e5af8b97444af6b89ed4ab375ea1ac7116e53849f5b0100000000ffffffffe850fd5f720bff5ef393a3f8a9be6dbd3a22892fb453ad753692e4a8cb8b968d0100000000ffffffff01e803000000000000160014a8113965cee4d5ffa2d9996a204866a58200131d000000000001011fc512000000000000160014c0cebcd6c3d3ca8c75dc5ec62ebe55330ef910e20001011f7feff10000000000160014c0cebcd6c3d3ca8c75dc5ec62ebe55330ef910e20000';
 
   test.expect(bytesToHex(createTestPsbt().toPSBT())).toEqual(unsignedPsbtHexWithTwoInputs);
 
@@ -285,7 +303,7 @@ test.describe('Sign PSBT', () => {
       .expect(result)
       .toEqual(
         createExpectedResult(
-          '70736274ff01007b02000000025f9f604745537f28f9ea6a963c35355dd60696a52d909c528b0212a062dc65290100000000fffffffffe690823a3d0fec1513ac8f40e3a3672208a08919fff13763ae01a38ef368d2f0100000000ffffffff01e803000000000000160014a8113965cee4d5ffa2d9996a204866a58200131d000000000001011fc512000000000000160014c0cebcd6c3d3ca8c75dc5ec62ebe55330ef910e222020330d54fd0dd420a6e5f8d3624f5f3482cae350f79d5f0753bf5beef9c2d91af3c47304402204165bc815438d7e350d0c78d557db6f0cb11f859422ee2d841ed97edfcef40c0022070b18c1b52788936d6e5b6f361852397f378b837114ba5df8300ea44b72d6cf6010001011f7feff10000000000160014c0cebcd6c3d3ca8c75dc5ec62ebe55330ef910e222020330d54fd0dd420a6e5f8d3624f5f3482cae350f79d5f0753bf5beef9c2d91af3c4830450221009bc5c1a510f3395a442f2da6b41bd1e0ff5b45d817ed2fdbaebf7d841be0f7d2022027c28051dcbf791cb74191d80aacaa7c74b7712e420a5871521336f9ab4c0067010000',
+          '70736274ff01007b02000000028a457809337ca26120182e5af8b97444af6b89ed4ab375ea1ac7116e53849f5b0100000000ffffffffe850fd5f720bff5ef393a3f8a9be6dbd3a22892fb453ad753692e4a8cb8b968d0100000000ffffffff01e803000000000000160014a8113965cee4d5ffa2d9996a204866a58200131d000000000001011fc512000000000000160014c0cebcd6c3d3ca8c75dc5ec62ebe55330ef910e222020330d54fd0dd420a6e5f8d3624f5f3482cae350f79d5f0753bf5beef9c2d91af3c483045022100d1f029ef3afeeca1cc7d58f5d3ae91bf7f13d4747e41271fcca2feb8b80a3ff10220656856c22a937aebe8a4e30acc0ff87639196636eb40f785b18fa133b0cbf61c010001011f7feff10000000000160014c0cebcd6c3d3ca8c75dc5ec62ebe55330ef910e222020330d54fd0dd420a6e5f8d3624f5f3482cae350f79d5f0753bf5beef9c2d91af3c48304502210097908ba21a97c7efcdf4b61e01a89a3c572b5fd0d5a72f0180b29c3e6c06d09c0220158c1803c9b4301770548395a8d5ca7816bf3729b6bd1ed720f3ca1b1d54eaee010000',
           BROADCAST_TXID
         )
       );
@@ -379,25 +397,29 @@ test.describe('Sign PSBT', () => {
 
     function createTaprootTestPsbt() {
       const psbt = new btc.Transaction();
-      psbt.addInput({
-        txid: '3f6c95b9895cd22943c8f8bcac899c10997b99651f0a7d9bd8c0c6f3536cbbc7',
-        index: 2,
-        witnessUtxo: {
-          amount: 5000n,
-          script: taprootPayment.script,
-        },
-        tapInternalKey: taprootPayment.tapInternalKey,
-      });
+      psbt.addInput(
+        coinOf({
+          txid: '3f6c95b9895cd22943c8f8bcac899c10997b99651f0a7d9bd8c0c6f3536cbbc7',
+          index: 2,
+          witnessUtxo: {
+            amount: 5000n,
+            script: taprootPayment.script,
+          },
+          tapInternalKey: taprootPayment.tapInternalKey,
+        })
+      );
 
-      psbt.addInput({
-        txid: 'b7a3e8d14f2c6a0953e1d4b8c7f5a2e9d6b3c0f1a4e7d2c5b8f1a4d7c0e3f6a9',
-        index: 3,
-        witnessUtxo: {
-          amount: 10000n,
-          script: taprootPayment.script,
-        },
-        tapInternalKey: taprootPayment.tapInternalKey,
-      });
+      psbt.addInput(
+        coinOf({
+          txid: 'b7a3e8d14f2c6a0953e1d4b8c7f5a2e9d6b3c0f1a4e7d2c5b8f1a4d7c0e3f6a9',
+          index: 3,
+          witnessUtxo: {
+            amount: 10000n,
+            script: taprootPayment.script,
+          },
+          tapInternalKey: taprootPayment.tapInternalKey,
+        })
+      );
 
       psbt.addOutputAddress('tb1q4qgnjewwun2llgken94zqjrx5kpqqycaz5522d', 1000n, bitcoinTestnet);
       return psbt;
@@ -405,23 +427,27 @@ test.describe('Sign PSBT', () => {
 
     function createTaprootTestPsbtWithoutTapInternalKey() {
       const psbt = new btc.Transaction();
-      psbt.addInput({
-        txid: '3f6c95b9895cd22943c8f8bcac899c10997b99651f0a7d9bd8c0c6f3536cbbc7',
-        index: 2,
-        witnessUtxo: {
-          amount: 5000n,
-          script: taprootPayment.script,
-        },
-      });
+      psbt.addInput(
+        coinOf({
+          txid: '3f6c95b9895cd22943c8f8bcac899c10997b99651f0a7d9bd8c0c6f3536cbbc7',
+          index: 2,
+          witnessUtxo: {
+            amount: 5000n,
+            script: taprootPayment.script,
+          },
+        })
+      );
 
-      psbt.addInput({
-        txid: 'b7a3e8d14f2c6a0953e1d4b8c7f5a2e9d6b3c0f1a4e7d2c5b8f1a4d7c0e3f6a9',
-        index: 3,
-        witnessUtxo: {
-          amount: 10000n,
-          script: taprootPayment.script,
-        },
-      });
+      psbt.addInput(
+        coinOf({
+          txid: 'b7a3e8d14f2c6a0953e1d4b8c7f5a2e9d6b3c0f1a4e7d2c5b8f1a4d7c0e3f6a9',
+          index: 3,
+          witnessUtxo: {
+            amount: 10000n,
+            script: taprootPayment.script,
+          },
+        })
+      );
 
       psbt.addOutputAddress('tb1q4qgnjewwun2llgken94zqjrx5kpqqycaz5522d', 1000n, bitcoinTestnet);
       return psbt;
@@ -532,24 +558,28 @@ test.describe('Sign PSBT', () => {
 
     function createMixedTestPsbt() {
       const psbt = new btc.Transaction();
-      psbt.addInput({
-        txid: '2965dc62a012028b529c902da59606d65d35353c966aeaf9287f534547609f5f',
-        index: 1,
-        witnessUtxo: {
-          amount: 4805n,
-          script: btc.p2wpkh(addressKeychain.publicKey!, bitcoinTestnet).script,
-        },
-      });
+      psbt.addInput(
+        coinOf({
+          txid: '2965dc62a012028b529c902da59606d65d35353c966aeaf9287f534547609f5f',
+          index: 1,
+          witnessUtxo: {
+            amount: 4805n,
+            script: btc.p2wpkh(addressKeychain.publicKey!, bitcoinTestnet).script,
+          },
+        })
+      );
 
-      psbt.addInput({
-        txid: '3f6c95b9895cd22943c8f8bcac899c10997b99651f0a7d9bd8c0c6f3536cbbc7',
-        index: 2,
-        witnessUtxo: {
-          amount: 10000n,
-          script: taprootPayment.script,
-        },
-        tapInternalKey: taprootPayment.tapInternalKey,
-      });
+      psbt.addInput(
+        coinOf({
+          txid: '3f6c95b9895cd22943c8f8bcac899c10997b99651f0a7d9bd8c0c6f3536cbbc7',
+          index: 2,
+          witnessUtxo: {
+            amount: 10000n,
+            script: taprootPayment.script,
+          },
+          tapInternalKey: taprootPayment.tapInternalKey,
+        })
+      );
 
       psbt.addOutputAddress('tb1q4qgnjewwun2llgken94zqjrx5kpqqycaz5522d', 1000n, bitcoinTestnet);
       return psbt;
@@ -624,11 +654,13 @@ test.describe('Sign PSBT', () => {
 
     function createDescriptorTestPsbt() {
       const psbt = new btc.Transaction();
-      psbt.addInput({
-        txid: '2965dc62a012028b529c902da59606d65d35353c966aeaf9287f534547609f5f',
-        index: 0,
-        witnessUtxo: { amount: 20000n, script: scriptPubKey },
-      });
+      psbt.addInput(
+        coinOf({
+          txid: '2965dc62a012028b529c902da59606d65d35353c966aeaf9287f534547609f5f',
+          index: 0,
+          witnessUtxo: { amount: 20000n, script: scriptPubKey },
+        })
+      );
       psbt.addOutputAddress('tb1q4qgnjewwun2llgken94zqjrx5kpqqycaz5522d', 1000n, bitcoinTestnet);
       return psbt;
     }
@@ -663,11 +695,13 @@ test.describe('Sign PSBT', () => {
       const { scriptPubKey: rawScriptPubKey } = compileWshDescriptor(rawPubkeyDescriptor);
 
       const psbt = new btc.Transaction();
-      psbt.addInput({
-        txid: '2965dc62a012028b529c902da59606d65d35353c966aeaf9287f534547609f5f',
-        index: 0,
-        witnessUtxo: { amount: 20000n, script: rawScriptPubKey },
-      });
+      psbt.addInput(
+        coinOf({
+          txid: '2965dc62a012028b529c902da59606d65d35353c966aeaf9287f534547609f5f',
+          index: 0,
+          witnessUtxo: { amount: 20000n, script: rawScriptPubKey },
+        })
+      );
       psbt.addOutputAddress('tb1q4qgnjewwun2llgken94zqjrx5kpqqycaz5522d', 1000n, bitcoinTestnet);
 
       const [result] = await Promise.all([
@@ -693,11 +727,13 @@ test.describe('Sign PSBT', () => {
 
     function createSingleKeyDescriptorPsbt() {
       const psbt = new btc.Transaction();
-      psbt.addInput({
-        txid: '2965dc62a012028b529c902da59606d65d35353c966aeaf9287f534547609f5f',
-        index: 0,
-        witnessUtxo: { amount: 20000n, script: singleKeyScriptPubKey },
-      });
+      psbt.addInput(
+        coinOf({
+          txid: '2965dc62a012028b529c902da59606d65d35353c966aeaf9287f534547609f5f',
+          index: 0,
+          witnessUtxo: { amount: 20000n, script: singleKeyScriptPubKey },
+        })
+      );
       psbt.addOutputAddress('tb1q4qgnjewwun2llgken94zqjrx5kpqqycaz5522d', 1000n, bitcoinTestnet);
       return psbt;
     }
