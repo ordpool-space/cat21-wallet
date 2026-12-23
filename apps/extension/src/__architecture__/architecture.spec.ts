@@ -2018,9 +2018,12 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // The CTA gate is `isApproveBlocked(model)`, which holds the button while
     // loading (checking) and on any blocked status, not only insufficient.
     expect(src).toMatch(/approveDisabled\s*=\s*isApproveBlocked\(fundingModel\)/);
-    // The notice shown beside a click's error is one problem box; the gate
-    // above still reads the full model.
-    expect(src).toMatch(/const shownNotice = noticeBesideError\(fundingModel, error != null\)/);
+    // The notice shown is the gate's own model, also beside a click's error;
+    // the error steps back when the box says the same.
+    expect(src).toMatch(/<Cat21FundingNotice\s+model=\{fundingModel\}/);
+    expect(src).toMatch(
+      /const shownError = errorBesideNotice\(\s*error,\s*errorCode,\s*fundingModel,/
+    );
     // The dialog funds from a coin set read fresh on open, and the preview
     // re-runs whenever that set changes.
     // The cost line comes from the same preview as the notice, its fiat from
@@ -2064,13 +2067,15 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // coin pick never releases it (a second transaction with other coins).
     expect(src).toContain('if (outcomeHoldsApprove(reason)) setOutcomeUnknown(true);');
     expect(src).not.toMatch(/setOutcomeUnknown\(false\)/);
+    // New funds clear an older refusal, but not that answer.
+    expect(src).toContain('if (!isWaitingForFunds && !outcomeUnknown) {');
     expect(src).toContain('setPolicyRefused(refusalHoldsApprove(reason, detail));');
     // Another coin releases the hold: the fee, and so the spend, can change.
     expect(src).toMatch(/setPickedCoin\(coin\);\s*\/\/[^\n]*\n\s*setPolicyRefused\(false\);/);
     // Where neither "Change" nor the notice action exists, the dialog's own
     // "Choose a coin" keeps the list reachable.
     expect(src).toMatch(
-      /coinListOpener\(pickerModel, costLineModel != null, shownNotice\) === 'own' &&\s*!pickerOpen/
+      /coinListOpener\(pickerModel, costLineModel != null, fundingModel\) === 'own' &&\s*!pickerOpen/
     );
     expect(src).toContain('data-testid="cat21-funding-choose-coin"');
     expect(src).toContain('open={pickerOpen || pickerModel.mustChoose}');
@@ -2089,7 +2094,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     );
     expect(fresh).toContain("loading: read === 'reading' || (isLoading && !isError),");
     expect(fresh).toContain("readFailed: read === 'failed' || (read === 'fresh' && isError),");
-    expect(src).toMatch(/model=\{shownNotice\}/);
+    expect(src).toMatch(/model=\{fundingModel\}/);
   });
 
   it('the preview runs the SAME simulate the execute repeats, per funding action (mint, transfer, buy)', () => {
@@ -2318,7 +2323,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(src).toContain(
       'const landingRequestOpen = mintLandingHoldsApprove(mintLanding, assetConsents);'
     );
-    expect(src).toContain('submitError={landingRequestOpen ? null : error}');
+    expect(src).toContain('submitError={landingRequestOpen ? null : shownError}');
     expect(src).toMatch(/!landingRequestOpen &&\s*tipHoldsApprove\(intent, costLineModel\) &&/);
   });
 });

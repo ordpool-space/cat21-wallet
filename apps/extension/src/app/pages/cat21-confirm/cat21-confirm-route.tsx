@@ -35,8 +35,10 @@ import {
 import {
   type ConsentRefusal,
   clickRefusalView,
+  errorBesideNotice,
   humanizeCat21Error,
   outcomeHoldsApprove,
+  refusalCode,
   refusalHoldsApprove,
   refusedAllowlistAddress,
   shownConsentRefusal,
@@ -54,8 +56,8 @@ import {
   fundingPickerRuneNames,
   fundingPreviewCoin,
   isApproveBlocked,
-  noticeBesideError,
   outpointOf,
+  waitsForFunds,
   walletCoinLink,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 import { Cat21FundingPicker } from '@app/features/cat21-confirmation/cat21-funding-picker';
@@ -128,11 +130,14 @@ function Cat21ConfirmRoute() {
   const navigate = useNavigate();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // What `error` is about (`refusalCode`).
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   // The full address a refusal names, shown on hover over the error line.
   const [errorTitle, setErrorTitle] = useState<string | null>(null);
   // A refusal by the person's own limits (caps, allowlist; HARD RULE #12 binds
   // both modes, no override): Approve stays disabled until the dialog opens
-  // again, after the limit is changed.
+  // again, after the limit is changed, or until another coin or new funds change
+  // what the action spends.
   const [policyRefused, setPolicyRefused] = useState(false);
   // The transaction may have gone out: Approve stays held in this dialog, a
   // coin pick does not release it (outcomeHoldsApprove).
@@ -279,6 +284,23 @@ function Cat21ConfirmRoute() {
     fundingUtxos.setKey,
     fundingUtxos.readFailed
   );
+  // Notice + CTA gate from one model so they cannot disagree. mint, transfer and
+  // buy have a preview; create-ask and accept-bid spend no funding coin and
+  // are `not-applicable` (no notice, CTA ungated).
+  const fundingModel = describeFundingNotice(fundingState);
+  // Once the funds are there, a refusal from before them goes with the wait: the
+  // next click is checked anew, against the limits too. An answer that the
+  // transaction may have gone out stays, and holds Approve.
+  const [waitedForFunds, setWaitedForFunds] = useState(false);
+  const isWaitingForFunds = waitsForFunds(waitedForFunds, fundingModel);
+  if (isWaitingForFunds !== waitedForFunds) {
+    setWaitedForFunds(isWaitingForFunds);
+    if (!isWaitingForFunds && !outcomeUnknown) {
+      setPolicyRefused(false);
+      setError(null);
+      setErrorTitle(null);
+    }
+  }
   // What sits on the cat UTXO a transfer, ask, buy or accept moves, under
   // the rule its execute applies (a bid against the names it carries): every
   // item is named, and a coin the SDK refuses holds Approve with the SDK's
@@ -484,6 +506,7 @@ function Cat21ConfirmRoute() {
       // refusal that asks for a confirmation shows the SDK's own sentence.
       const refusal = clickRefusalView(result.value);
       setError(refusal.error);
+      setErrorCode(refusalCode(result.value));
       setConsentRefusal(refusal.consentRefusal);
       if (refusal.consentRefusal) readConsentRequestsAgain();
       setErrorTitle(refusedAllowlistAddress(detail));
@@ -692,19 +715,19 @@ function Cat21ConfirmRoute() {
   const renderedCat = catQuery.data ? catThumbnailSrc(catQuery.data) : '';
   const catImageSrc = renderedCat || undefined;
 
-  // Notice + CTA gate from one model so they cannot disagree. mint, transfer and
-  // buy have a preview; create-ask and accept-bid spend no funding coin and
-  // are `not-applicable` (no notice, CTA ungated).
-  const fundingModel = describeFundingNotice(fundingState);
   // Said with the missing funds: a limit refuses the action after they arrive too.
   const limitRefusal =
     fundingModel.kind === 'insufficient'
       ? new Cat21RpcService(deps).limitRefusal(declared, transport)
       : null;
-  // The notice shown: one problem box per decision, so a click's error
-  // replaces the "can't fund" notice beside it (`noticeBesideError`). The CTA
-  // gate below still reads the full model.
-  const shownNotice = noticeBesideError(fundingModel, error != null);
+  // The notice stays beside a click's error, which is dropped when the "can't
+  // fund" box says the same.
+  const shownError = errorBesideNotice(
+    error,
+    errorCode,
+    fundingModel,
+    limitRefusal ? refusalCode(limitRefusal) : null
+  );
   const accountContext = deps.getAccountContext();
   const fundingViewContext: FundingViewContext = {
     feeRate: 'feeRate' in intent ? intent.feeRate : null,
@@ -782,11 +805,11 @@ function Cat21ConfirmRoute() {
   }
   const catUnitView = describeCatUnit(catUnit, fundingViewContext.linkFor);
   const fundingBox =
-    shownNotice.kind === 'none' && pickerModel == null && mintLanding == null ? undefined : (
+    fundingModel.kind === 'none' && pickerModel == null && mintLanding == null ? undefined : (
       <>
-        {shownNotice.kind === 'none' ? null : (
+        {fundingModel.kind === 'none' ? null : (
           <Cat21FundingNotice
-            model={shownNotice}
+            model={fundingModel}
             limitReason={
               limitRefusal ? humanizeCat21Error(limitRefusal.reason, limitRefusal.detail) : null
             }
@@ -801,7 +824,7 @@ function Cat21ConfirmRoute() {
             onChange={changeAssetConsents}
           />
         ) : null}
-        {coinListOpener(pickerModel, costLineModel != null, shownNotice) === 'own' &&
+        {coinListOpener(pickerModel, costLineModel != null, fundingModel) === 'own' &&
         !pickerOpen ? (
           <styled.button
             type="button"
@@ -898,7 +921,7 @@ function Cat21ConfirmRoute() {
       fundingNotice={fundingNotice}
       approveDisabled={approveDisabled}
       isSubmitting={isSubmitting}
-      submitError={landingRequestOpen ? null : error}
+      submitError={landingRequestOpen ? null : shownError}
       submitErrorTitle={errorTitle}
       // An intent over the agent bridge: the person did not click it themselves.
       requestedByAgent={transport === 'mcp-nmh'}

@@ -247,8 +247,9 @@ export function assetNoticeChrome(model: { kind: 'assets' | 'assets-blocked' }):
     : { testId: 'cat21-funding-notice', action: 'Choose another coin' };
 }
 
+/** The window reads the coins again by itself while it shows this (`useCat21FundingPreview`). */
 const INSUFFICIENT_REASON =
-  'Not enough spendable Bitcoin to cover this action’s postage and network fee. Add funds to the payment address and try again.';
+  'Not enough spendable Bitcoin to cover this action’s postage and network fee. Add funds to the payment address. This window finds them by itself, so you can leave it open.';
 /**
  * A preview that could not be prepared, in the SDK's words (`preview-failed`):
  * it names no cause, as the wallet does not know one.
@@ -455,22 +456,13 @@ export function fundingPickerRuneNames(state: FundingPreviewState): string[] {
 }
 
 /**
- * The notice to show beside the error of a click, so the dialog carries one
- * problem box per decision (FAMILY_UX "a screen stays calm"). The click's
- * error is the answer to that attempt: a cap error from the policy gate
- * (checked before anything is funded), or the funding error, which says what
- * the "can't fund" notice says. So an `insufficient` notice steps back while
- * the error shows; the error clears on the next Approve. Every other notice
- * stays: `checking`, `unavailable` and `pick-required` (with the list's line)
- * say why Approve is held, and the asset
- * notices name what a click would spend.
+ * Whether the dialog waits for funds: from the first notice that nothing pays
+ * for the action until a preview finds coins that do. A preview that runs
+ * again, or fails, in between does not end the wait.
  */
-export function noticeBesideError(
-  model: FundingNoticeModel,
-  hasError: boolean
-): FundingNoticeModel {
-  if (hasError && model.kind === 'insufficient') return { kind: 'none' };
-  return model;
+export function waitsForFunds(waited: boolean, model: FundingNoticeModel): boolean {
+  if (model.kind === 'insufficient') return true;
+  return waited && (model.kind === 'checking' || model.kind === 'unavailable');
 }
 
 /**
