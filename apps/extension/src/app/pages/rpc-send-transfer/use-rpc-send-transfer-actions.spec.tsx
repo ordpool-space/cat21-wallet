@@ -17,6 +17,7 @@ import {
   walletWrapper,
 } from '@tests/unit/psbt-signing-wallet';
 import { requestWindow } from '@tests/unit/request-window';
+import { AxiosError } from 'axios';
 
 import { BITCOIN_API_BASE_URL_TESTNET3, type BitcoinNetworkModes } from '@leather.io/models';
 import { createMoney } from '@leather.io/utils';
@@ -430,45 +431,58 @@ describe('the transaction a sendTransfer shows', () => {
 
 describe('a sendTransfer whose transaction cannot be built', () => {
   const api = esploraTxFetch({ [apis.mainnet]: { [txid]: [output('mainnet')] } });
-  function failBuilds() {
+  const noAnswer = new AxiosError('Network Error');
+  const lasting = new Error('No input');
+  function failBuilds(error: Error) {
     return vi.spyOn(btc.Transaction.prototype, 'addInput').mockImplementation(() => {
-      throw new Error('No input');
+      throw error;
     });
   }
-  function expectHeld(page: ReturnType<typeof openPage>) {
-    expect(page.result.current).toMatchObject({ isBuildFailed: true, shownFee: null });
+  function expectHeld(page: ReturnType<typeof openPage>, isPassing: boolean) {
+    expect(page.result.current).toMatchObject({ buildFailure: { isPassing }, shownFee: null });
     expect(lastActions()).toMatchObject({ isApproveOff: true, isError: false });
     expect(mocks.broadcast).not.toHaveBeenCalled();
     expect(mocks.navigate).not.toHaveBeenCalled();
   }
   afterEach(() => void vi.restoreAllMocks());
 
-  it.each(['by itself', 'at "Try again"', 'with other coins'])(
-    'shows no fee and holds Approve, and works again %s',
-    async how => {
-      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-      const failing = failBuilds();
-      const page = openPage('mainnet', api.fetch);
-      await act(() => new Promise<void>(resolve => setTimeout(resolve, 1_100)));
-      expectHeld(page);
+  it.each([
+    ['by itself', noAnswer],
+    ['at "Try again"', noAnswer],
+    ['with other coins', lasting],
+  ])('shows no fee and holds Approve, and works again %s', async (how, error) => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const failing = failBuilds(error);
+    const page = openPage('mainnet', api.fetch);
+    await act(() => new Promise<void>(resolve => setTimeout(resolve, 1_100)));
+    expectHeld(page, error === noAnswer);
 
-      failing.mockRestore();
-      if (how === 'by itself') await act(() => vi.advanceTimersByTimeAsync(readAgainInterval));
-      else if (how === 'with other coins') changeCoins(page, ['cd'.repeat(32)]);
-      else act(() => page.result.current.buildAgain());
-      await untilApproveIsOn();
-      expect(page.result.current.isBuildFailed).toBe(false);
-      expect(shownSats(page)).toBeGreaterThan(0);
-    }
-  );
+    failing.mockRestore();
+    if (how === 'by itself') await act(() => vi.advanceTimersByTimeAsync(readAgainInterval));
+    else if (how === 'with other coins') changeCoins(page, ['cd'.repeat(32)]);
+    else act(() => page.result.current.buildAgain());
+    await untilApproveIsOn();
+    expect(page.result.current.buildFailure).toBeNull();
+    expect(shownSats(page)).toBeGreaterThan(0);
+  });
+
+  it('is not built again by itself for a lasting cause', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const failing = failBuilds(lasting);
+    const page = openPage('mainnet', api.fetch);
+    const builds = failing.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(2 * readAgainInterval));
+    expect(failing).toHaveBeenCalledTimes(builds);
+    expectHeld(page, false);
+  });
 
   it('at the click: it is held, and Cancel gives the site its one refusal', async () => {
     const page = openPage('mainnet', api.fetch);
     await untilApproveIsOn();
     changeCoins(page, ['cd'.repeat(32)]);
-    failBuilds();
+    failBuilds(lasting);
     await act(async () => void (await mocks.approve.current()));
-    expectHeld(page);
+    expectHeld(page, false);
     expect(site.answers).toEqual([]);
 
     await expectOneRefusal('Cancel');

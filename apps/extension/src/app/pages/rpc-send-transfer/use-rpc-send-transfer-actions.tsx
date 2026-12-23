@@ -42,6 +42,7 @@ import { useBitcoinBroadcastTransaction } from '@app/query/bitcoin/transaction/u
 import { useCheckTaprootUtxos } from '@app/query/bitcoin/transaction/use-check-taproot-utxos';
 import { useSignBitcoinTx } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 
+import { buildFailureOf } from './build-failure';
 import { useRpcSendTransferContext } from './rpc-send-transfer.context';
 // HACK -- Cat21: what is on the screen.
 import { type ShownSend, choiceOf } from './shown-send';
@@ -104,17 +105,18 @@ export function useRpcSendTransferActions() {
     },
     [kept]
   );
-  /* A build that failed holds "Approve": there is no fee to show. It is tried
-     again every 15 seconds and at "Try again". */
+  /* A build that failed holds "Approve": there is no fee to show. For a cause
+     that passes it is tried again every 15 seconds and at "Try again". */
   const failure = shown.transaction.kind === 'failed' ? shown.transaction : null;
   const isBuildFailed = failure !== null;
+  const buildFailure = failure && buildFailureOf(failure.error);
   useEffect(() => {
     if (failure) logger.error('The transaction could not be built', failure.error);
   }, [failure]);
   function buildAgain() {
     setShown(firstShown());
   }
-  useReadAgainWhileHeld(isBuildFailed, () => Promise.resolve(buildAgain()));
+  useReadAgainWhileHeld(buildFailure?.isPassing === true, () => Promise.resolve(buildAgain()));
   /* With no transaction to show, other coins are tried as they arrive. State
      adjusted during render, React's pattern for a changed input. */
   const coins = utxos.map(({ txid, vout }) => `${txid}:${vout}`).join();
@@ -380,7 +382,7 @@ export function useRpcSendTransferActions() {
     isWaitingForRates,
     isNotCovered,
     // HACK -- Cat21: why there is no fee; missing rates are said by themselves.
-    isBuildFailed: isBuildFailed && !isWaitingForRates,
+    buildFailure: isWaitingForRates ? null : buildFailure,
     buildAgain,
   };
 }

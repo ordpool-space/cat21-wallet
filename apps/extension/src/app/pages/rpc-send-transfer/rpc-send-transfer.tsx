@@ -76,7 +76,7 @@ export function RpcSendTransfer() {
     change,
     isWaitingForRates,
     isNotCovered,
-    isBuildFailed,
+    buildFailure,
     buildAgain,
   } = useRpcSendTransferActions();
   const showOverlay = isBroadcasting || isSubmitted;
@@ -170,19 +170,21 @@ export function RpcSendTransfer() {
               <FormError text={feeRatesUnknown.options} />
             </Box>
           ) : null}
-          {isBuildFailed ? (
+          {buildFailure ? (
             <Box pb="space.03">
-              <FormError text="The fee could not be worked out, so this cannot be approved yet. This window tries again by itself, so you can leave it open." />
-              <styled.button
-                type="button"
-                onClick={buildAgain}
-                textStyle="label.02"
-                textDecoration="underline"
-                cursor="pointer"
-                mt="space.02"
-              >
-                Try again
-              </styled.button>
+              <FormError text={buildFailure.text} />
+              {buildFailure.isPassing ? (
+                <styled.button
+                  type="button"
+                  onClick={buildAgain}
+                  textStyle="label.02"
+                  textDecoration="underline"
+                  cursor="pointer"
+                  mt="space.02"
+                >
+                  Try again
+                </styled.button>
+              ) : null}
             </Box>
           ) : null}
           <TransactionError

@@ -1,7 +1,10 @@
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
 import { QueryCache, QueryClient } from '@tanstack/react-query';
 import { persistQueryClient } from '@tanstack/react-query-persist-client';
+/* HACK -- Cat21: `isRetryableError` is a module of its own. Upstream:
 import { HttpStatusCode, isAxiosError } from 'axios';
+*/
+import { isAxiosError } from 'axios';
 import { BigNumber } from 'bignumber.js';
 import superjson from 'superjson';
 import { ZodError } from 'zod';
@@ -11,6 +14,9 @@ import { PERSISTENCE_CACHE_TIME } from '@leather.io/constants';
 import { IS_TEST_ENV } from '@shared/environment';
 import { logger } from '@shared/logger';
 import { analytics } from '@shared/utils/analytics';
+
+// HACK -- Cat21: also read by a send request that could not be built.
+import { isRetryableError } from '@app/common/is-retryable-error';
 
 const RETRY_LIMIT = 5;
 
@@ -43,6 +49,7 @@ function isZodError(error: Error): error is ZodError {
   return error instanceof ZodError || error.name === 'ZodError';
 }
 
+/* HACK -- Cat21: in `is-retryable-error.ts`. Upstream:
 function isRetryableError(error: Error): boolean {
   if (!isAxiosError(error)) return false;
   if (!error.response) return true;
@@ -54,6 +61,7 @@ function isRetryableError(error: Error): boolean {
     status === HttpStatusCode.TooManyRequests
   );
 }
+*/
 
 export const queryClient = new QueryClient({
   queryCache: new QueryCache({

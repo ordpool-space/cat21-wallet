@@ -61,7 +61,7 @@ const mocks = vi.hoisted(() => {
     change: null,
     isWaitingForRates: false,
     isNotCovered: false,
-    isBuildFailed: false,
+    buildFailure: null,
     buildAgain: vi.fn(),
   };
   return { endReason: vi.fn((): string | null => null), unchanged, shown: unchanged };
@@ -158,8 +158,7 @@ describe('RpcSendTransfer: what is said beside "Approve"', () => {
   const [coinsLine, feeLine, bothLine] = changedLines;
   const ratesLine = 'The current fee rates could not be loaded. This window tries again by itself.';
   const fundsLine = 'Available balance insufficient';
-  const buildLine =
-    'The fee could not be worked out, so this cannot be approved yet. This window tries again by itself, so you can leave it open.';
+  const buildLine = 'Why there is no transaction.';
 
   it.each([
     ['nothing while the shown transaction holds', {}, []],
@@ -168,7 +167,11 @@ describe('RpcSendTransfer: what is said beside "Approve"', () => {
     ['that both changed', { change: 'both' }, [bothLine]],
     ['that the coins do not cover the send', { isNotCovered: true }, [fundsLine]],
     ['that the fee rates are too old', { isWaitingForRates: true }, [ratesLine]],
-    ['that the fee is not worked out', { isBuildFailed: true }, [buildLine]],
+    [
+      'that the fee is not worked out',
+      { buildFailure: { isPassing: false, text: buildLine } },
+      [buildLine],
+    ],
   ])('says %s', (_, shown, lines) => {
     mocks.shown = { ...mocks.shown, ...shown };
     const { container } = render(<RpcSendTransfer />);
@@ -191,13 +194,19 @@ describe('RpcSendTransfer: what is said beside "Approve"', () => {
     expect(text).toBe(isShown ? 'Fee0.00001686 BTCChosen rate: 12 sat/vB' : undefined);
   });
 
-  it('has "Try again" and no total while the fee is not worked out', () => {
+  it.each([
+    ['"Try again" for a cause that passes', true, 1],
+    ['no "Try again" for a lasting one', false, 0],
+  ])('has no total while there is no transaction, and %s', (_, isPassing, count) => {
     const buildAgain = vi.fn();
-    mocks.shown = { ...mocks.shown, isBuildFailed: true, buildAgain };
+    const buildFailure = { isPassing, text: buildLine };
+    mocks.shown = { ...mocks.shown, buildFailure, buildAgain };
     const { container } = render(<RpcSendTransfer />);
     expect(container.textContent).toContain('Total spendN/A');
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(buildAgain).toHaveBeenCalledTimes(1);
+    const buttons = screen.queryAllByRole('button', { name: 'Try again' });
+    expect(buttons).toHaveLength(count);
+    for (const button of buttons) fireEvent.click(button);
+    expect(buildAgain).toHaveBeenCalledTimes(count);
   });
 
   it('tells a screen reader at once why it is approved again', () => {
