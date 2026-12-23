@@ -412,6 +412,17 @@ function opensForeignPage(node: ts.CallExpression): boolean {
   });
 }
 
+/** Whether a block around `node` declares a function of its own under this name. */
+function isOwnFunction(node: ts.Node, name: string): boolean {
+  for (let around = node.parent; around; around = around.parent) {
+    if (!ts.isBlock(around) && !ts.isSourceFile(around)) continue;
+    if (around.statements.some(s => ts.isFunctionDeclaration(s) && s.name?.text === name)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function opensOrSetsAddress(node: ts.Node): boolean {
   if (ts.isNewExpression(node)) return /(^|\.)(Shared)?Worker$/u.test(calleeOf(node));
   if (ts.isCallExpression(node)) {
@@ -424,6 +435,7 @@ function opensOrSetsAddress(node: ts.Node): boolean {
       if (!name || !ts.isStringLiteralLike(name)) return true;
       return addressProperties.has(name.text.toLowerCase()) && !isOwnAddress(value);
     }
+    if (callee === 'open' && isOwnFunction(node, 'open')) return false;
     return /^((window|globalThis|self|top|parent)\.)*open$|(^|\.)(window\.open|location\.(assign|replace))$/u.test(
       callee
     );
@@ -627,6 +639,8 @@ describe('the scan finds', () => {
     ],
     ['address in code', 'window.open(a);'],
     ['address in code', 'open(a);'],
+    ['address in code', '{ function open() {} } open(a);'],
+    ['address in code', 'function open() {} window.open(a);'],
     ['address in code', "window['open'](a);"],
     ['address in code', 'globalThis.window?.open(a);'],
     ['address in code', 'location = a;'],
@@ -663,6 +677,7 @@ describe('the scan finds', () => {
       'chrome.tabs.update(1, { active: true }, tab => tab);',
       "el.setAttribute('role', a);",
       'type A = Function;',
+      'function b() { function open() {} return { a: open() }; }',
       "const SOME_URL = 'https://host.example';",
       "import { issuesPageUrl as page } from '@shared/issues-page';",
       '<a href={page} />;',
