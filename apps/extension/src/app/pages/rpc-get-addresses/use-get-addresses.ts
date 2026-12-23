@@ -8,7 +8,8 @@ import { ecdsaPublicKeyToSchnorr } from '@leather.io/bitcoin';
 import { keyOriginToDerivationPath } from '@leather.io/crypto';
 import {
   type BtcAddress,
-  type StxAddress,
+  // HACK -- Cat21: no Stacks address (see below).
+  // type StxAddress,
   createRequestEncoder,
   createRpcSuccessResponse,
   getAddresses,
@@ -36,7 +37,8 @@ import {
 */
 import { useCurrentAccountNativeSegwitPayer } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
 import { useCurrentAccountTaprootPayer } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
-import { useCurrentStacksAccount } from '@app/store/accounts/blockchain/stacks/stacks-account.hooks';
+// HACK -- Cat21: no Stacks address (see below).
+// import { useCurrentStacksAccount } from '@app/store/accounts/blockchain/stacks/stacks-account.hooks';
 import { useAppPermissions } from '@app/store/app-permissions/app-permissions.slice';
 
 /* HACK -- Cat21: no account descriptor (see useGetDescriptors below).
@@ -85,7 +87,8 @@ export function useGetAddresses() {
   const { documentId, tabId, origin, request } = useGetAddressesParams();
   const createNativeSegwitPayer = useCurrentAccountNativeSegwitPayer();
   const createTaprootPayer = useCurrentAccountTaprootPayer();
-  const stacksAccount = useCurrentStacksAccount();
+  // HACK -- Cat21: no Stacks address (see below).
+  // const stacksAccount = useCurrentStacksAccount();
   /* HACK -- Cat21: no account descriptor (see useGetDescriptors above).
   const { nativeSegwitDescriptor, taprootDescriptor } = useGetDescriptors();
   */
@@ -148,6 +151,8 @@ export function useGetAddresses() {
         keysToIncludeInResponse.push(taprootAddressResponse);
       }
 
+      /* HACK -- Cat21: a site gets the bitcoin addresses the window shows, and
+         no Stacks address or key. Upstream:
       if (stacksAccount) {
         const stacksAddressResponse = {
           symbol: 'STX',
@@ -157,6 +162,7 @@ export function useGetAddresses() {
 
         keysToIncludeInResponse.push(stacksAddressResponse);
       }
+      */
 
       void sendMessageToOriginatingFrame(
         { documentId, tabId },

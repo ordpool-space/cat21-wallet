@@ -33,7 +33,7 @@ async function approve(context: BrowserContext) {
   await button.click();
 }
 
-test('getAddresses answers with addresses and public keys, without the xpub', async ({
+test('getAddresses answers with the two bitcoin addresses and nothing else', async ({
   page,
   context,
   extensionId,
@@ -47,10 +47,11 @@ test('getAddresses answers with addresses and public keys, without the xpub', as
   await approve(context);
 
   const result = await answer;
-  expect(result).toMatchObject({
+  expect(result).toEqual({
+    id: expect.any(String),
     jsonrpc: '2.0',
     result: {
-      addresses: expect.arrayContaining([
+      addresses: [
         {
           symbol: 'BTC',
           type: 'p2wpkh',
@@ -68,7 +69,7 @@ test('getAddresses answers with addresses and public keys, without the xpub', as
           derivationPath: "m/86'/0'/0'/0/0",
           descriptor: '',
         },
-      ]),
+      ],
     },
   });
   // The account's extended public keys, as the wallet derives them for the

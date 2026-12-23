@@ -287,7 +287,12 @@ export function makeLedgerTestAccountWalletState(keysToInclude: SupportedBlockch
     },
     keychains,
     networks: { currentNetworkId: 'mainnet', entities: {}, ids: [] },
-    settings: { dismissedMessages: [], userSelectedTheme: 'system' },
+    // HACK -- Cat21: notifications off, like the software account above.
+    settings: {
+      dismissedMessages: [],
+      isNotificationsEnabled: false,
+      userSelectedTheme: 'system',
+    },
     appPermissions: {
       entities: {},
       ids: [],

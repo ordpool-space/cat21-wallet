@@ -124,8 +124,8 @@ pages, so a dapp written for Leather works unchanged:
   `apps/extension/src/background/messaging/rpc-methods/get-info.ts`), and
   `getAddresses` answers Leather's `{ addresses: [...] }` with `BtcAddress`
   entries (`p2wpkh`, `p2tr`) (`packages/rpc/src/methods/get-addresses.ts`).
-- `getAddresses` adds a `symbol: 'STX'` entry whenever the account has a
-  Stacks account, although the wallet's Stacks surface is switched off
+- `getAddresses` answers no `symbol: 'STX'` entry, because the wallet's Stacks
+  surface is switched off
   (`apps/extension/src/app/pages/rpc-get-addresses/use-get-addresses.ts`).
 
 ### Deliberate deviation from Leather: `signPsbt` and `sendTransfer` check the network

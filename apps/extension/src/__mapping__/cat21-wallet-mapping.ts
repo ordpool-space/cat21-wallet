@@ -49,7 +49,7 @@ export const CAT21_WALLET_MAPPING: readonly MappingArea[] = [
       { id: 'LRPC-07', value: '5 action methods', status: 'deliberate', ref: 'D-22' },
       {
         id: 'LRPC-08',
-        value: 'STX entry when a Stacks account exists',
+        value: 'bitcoin addresses only',
         status: 'deliberate',
         ref: 'D-22',
       },

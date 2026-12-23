@@ -21,6 +21,7 @@ Stored locally:
 - Your **encrypted seed phrase**. Encryption uses a password only you
   know. The unencrypted seed is never persisted.
 - Your **derived addresses** (taproot, native segwit).
+- The **date and time** each wallet was created or restored on this computer.
 - The **answers of cat21-ord** about your cats and your addresses,
   refreshed automatically.
 - Your **agent-mode settings** per account: whether it is on, the actions
@@ -36,8 +37,8 @@ Stored locally:
   name of your wallet and how many accounts it has.
 
 To open faster, the wallet also keeps your balances, coins and
-transactions, the public keys of your accounts, your sign-in at the
-orderbook (up to 24 hours) and a technical log. These are not encrypted.
+transactions, prices and fee rates, the public keys of your accounts, your
+sign-in at the orderbook (up to 24 hours) and a technical log. These are not encrypted.
 Someone who can read this browser's files could see them, but could not
 spend your bitcoin with them.
 
@@ -111,10 +112,13 @@ for a site, no data leaves your machine. Your wallet itself lives only on your m
 
 A site you connect (an approved `getAddresses` request) receives the
 native-segwit and Taproot address of your current account with their
-public keys and derivation paths, and the account's Stacks address and
-public key where it has one. No connection request gives a site your
+public keys and derivation paths. No connection request gives a site your
 extended public key, so a site cannot derive the account's other
-addresses or follow their history. A request you approve to sign returns
+addresses or follow their history. A sign-in, message or transaction
+request in the format of old Stacks sites, once you approve it, gives the
+site the account's Stacks address or public key; such a sign-in also gives
+it the account's bitcoin addresses, those of the test networks included,
+and their public keys. A request you approve to sign returns
 its signature or signed transaction to the site. Account avatars and the
 icons of requesting sites are drawn in the wallet and fetched from no service.
 

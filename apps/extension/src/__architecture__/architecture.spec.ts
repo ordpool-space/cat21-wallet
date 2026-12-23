@@ -2617,6 +2617,12 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     expect(code('src/app/components/account/account-addresses.tsx')).not.toMatch(/stacks/iu);
   });
 
+  it('the answer to getAddresses carries no Stacks address', () => {
+    expect(code('src/app/pages/rpc-get-addresses/use-get-addresses.ts')).not.toMatch(
+      /StacksAccount|StxAddress|stxPublicKey|'STX'/u
+    );
+  });
+
   it('both BNS account-name queries are disabled', () => {
     const src = code('src/app/common/hooks/account/use-account-names.ts');
     expect(src.match(/enabled: false,/g)).toHaveLength(2);

@@ -6,8 +6,11 @@ import { BITCOIN_API_BASE_URL_TESTNET3, type SupportedBlockchains } from '@leath
 
 import { test } from '../../fixtures/fixtures';
 
+/* HACK -- Cat21: `stx_getAddresses` is no method of this wallet; see the last block. Upstream:
 const getAddressesMethods = ['getAddresses', 'stx_getAddresses'] as const;
-type GetAddressesMethods = (typeof getAddressesMethods)[number];
+*/
+const getAddressesMethods = ['getAddresses'] as const;
+type GetAddressesMethods = (typeof getAddressesMethods)[number] | 'stx_getAddresses';
 
 function softwareBeforeEach() {
   return () =>
@@ -53,6 +56,7 @@ function getExpectedResponseForKeys(keys: SupportedBlockchains[]) {
       descriptor: '',
     },
   ];
+  /* HACK -- Cat21: a site gets no Stacks address or key. Upstream:
   const stacksKeys = [
     {
       symbol: 'STX',
@@ -60,14 +64,13 @@ function getExpectedResponseForKeys(keys: SupportedBlockchains[]) {
       address: 'SPS8CKF63P16J28AYF7PXW9E5AACH0NZNTEFWSFE',
     },
   ];
+  */
   return {
     id: test.expect.any(String),
     jsonrpc: '2.0',
     result: {
-      addresses: [
-        ...(keys.includes('bitcoin') ? bitcoinKeys : []),
-        ...(keys.includes('stacks') ? stacksKeys : []),
-      ],
+      // Upstream: ...(keys.includes('stacks') ? stacksKeys : []),
+      addresses: keys.includes('bitcoin') ? bitcoinKeys : [],
     },
   };
 }
@@ -214,6 +217,66 @@ getAddressesMethods.forEach(method => {
           });
         }
       });
+    });
+  });
+});
+
+// HACK -- Cat21: `stx_getAddresses` is answered like every method the wallet
+// does not know, whatever keys the wallet has, and opens no window.
+test.describe('Rpc: stx_getAddresses', () => {
+  test.beforeEach(
+    async ({ extensionId, globalPage }) => await globalPage.setupAndUseApiCalls(extensionId)
+  );
+
+  async function expectNoSuchMethod(page: Page, context: BrowserContext, params?: object) {
+    await page.goto('localhost:3000');
+    const opened: Page[] = [];
+    context.on('page', window => opened.push(window));
+    const answer = await page.evaluate(
+      `window.LeatherProvider.request('stx_getAddresses', ${JSON.stringify(params)}).catch(error => error)`
+    );
+    test.expect(answer).toEqual({
+      id: test.expect.any(String),
+      jsonrpc: '2.0',
+      error: {
+        code: -32601,
+        message: test.expect.stringContaining('"stx_getAddresses" is not supported.'),
+      },
+    });
+    test.expect(opened).toEqual([]);
+  }
+
+  const wallets = {
+    softwareWallet: softwareBeforeEach(),
+    ledgerWithBitcoinAndStacksKey: ledgerBeforeEach(
+      makeLedgerTestAccountWalletState(['bitcoin', 'stacks'])
+    ),
+    ledgerWithStacksKeysOnly: ledgerBeforeEach(makeLedgerTestAccountWalletState(['stacks'])),
+    ledgerWithBitcoinKeysOnly: ledgerBeforeEach(makeLedgerTestAccountWalletState(['bitcoin'])),
+  } as const;
+
+  Object.entries(wallets).forEach(([walletPreset, beforeEach]) => {
+    test.describe(`${walletPreset} `, () => {
+      beforeEach();
+
+      test('the promise rejects: no such method', async ({ page, context }) => {
+        await expectNoSuchMethod(page, context);
+      });
+
+      if (walletPreset === 'softwareWallet') {
+        test('it rejects the same way when the wallet is locked', async ({
+          homePage,
+          page,
+          context,
+        }) => {
+          await homePage.lock();
+          await expectNoSuchMethod(page, context);
+        });
+
+        test('it rejects the same way with the network param set', async ({ page, context }) => {
+          await expectNoSuchMethod(page, context, { network: 'testnet' });
+        });
+      }
     });
   });
 });
