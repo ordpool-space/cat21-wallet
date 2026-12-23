@@ -9,7 +9,7 @@ import { inputsOnNetwork, mayReadAgain, refusalAfterRead } from '../coin-on-netw
 import { refusalOfExistingSignatures } from '../existing-signature';
 import { planPsbtSigning, signingRequestOf } from '../psbt-signing-plan';
 import type { ApprovedCoin, InputOnNetwork, ShownRequest } from '../psbt-signing.types';
-import { signedAmounts, unsignedPositions } from '../signed-amounts';
+import { areCoinsFixedFor, signedAmounts, unsignedPositions } from '../signed-amounts';
 import { assetsCarried, whatCanChange } from '../what-can-change';
 import { useAddressOfScript } from './use-address-of-script';
 import { type CoinsOnNetwork, useCoinsOnNetwork } from './use-coins-on-network';
@@ -101,16 +101,17 @@ export function usePsbtSigningReview({
     [isDescriptor, segwit, signedBefore, taproot, tx]
   );
   const addresses = useWalletAddresses(ownAddresses);
+  const addressOf = useAddressOfScript();
+  const { home, keys, own } = addresses;
+  const wallet = { home, keys, own };
+  const ofOurs = { plan, inputs, wallet, addressOf };
+  const unsigned = unsignedPositions(ofOurs);
+  const areCoinsFixed = areCoinsFixedFor(ofOurs, outputs.length);
   const refusal =
     plan.refusal ??
     existingRefusal ??
     addresses.failure ??
-    refusalAfterRead(plan, coins.coinOf, network);
-
-  const addressOf = useAddressOfScript();
-  const { home, keys, own } = addresses;
-  const wallet = { home, keys, own };
-  const unsigned = unsignedPositions({ plan, inputs, wallet, addressOf });
+    refusalAfterRead({ ...plan, areCoinsFixed }, coins.coinOf, network);
   const contents = useContentsOfCoins(
     [...plan.targets.map(({ position }) => position), ...unsigned].map(
       position => plan.coins[position].outpoint
@@ -149,11 +150,8 @@ export function usePsbtSigningReview({
         sighashType,
       })),
       amounts: signedAmounts({
-        plan,
-        inputs,
+        ...ofOurs,
         outputs: requestOutputs,
-        wallet,
-        addressOf,
         carriedBy: outpoint => assetsCarried(contents.contentOf(outpoint)),
       }),
       change: whatCanChange({

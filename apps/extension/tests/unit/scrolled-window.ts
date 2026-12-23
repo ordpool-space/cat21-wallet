@@ -22,6 +22,11 @@ export function openWindow({ isInView = true } = {}) {
   vi.stubGlobal('IntersectionObserver', WindowObserver);
 }
 
+/** Whether an element is watched. In an open window it was seen then. */
+export function isWatched() {
+  return looks.size > 0;
+}
+
 export function scrollToEnd() {
   isEverythingInView = true;
   looks.forEach(look => look());

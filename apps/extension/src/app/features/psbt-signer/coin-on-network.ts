@@ -259,11 +259,11 @@ export function refusalAfterRead(
   return refusals.find(refusal => !mayReadAgain(refusal)) ?? refusals[0] ?? null;
 }
 
-/** The page after Confirm has no button to read again, so a failed read names the way that is left. */
+/** The page after Confirm has no button to read again, so these name the way that is left. */
 function sentenceAfterConfirm(refusal: string): string {
-  return refusal === coinOnNetworkCopy.readFailed
-    ? coinOnNetworkCopy.readFailedAfterConfirm
-    : refusal;
+  if (refusal === coinOnNetworkCopy.readFailed) return coinOnNetworkCopy.readFailedAfterConfirm;
+  if (refusal === coinOnNetworkCopy.notProven) return coinOnNetworkCopy.changedSinceShown;
+  return refusal;
 }
 
 /**

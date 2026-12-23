@@ -365,7 +365,7 @@ describe('the approval of a coin', () => {
       'does not know',
       undefined,
       'not-found',
-      'This request spends a coin that the network does not know yet, and does not prove what it holds, so nothing was signed. If the coin was sent just now, try again in a moment.',
+      'A coin in this request could no longer be checked on the network, so nothing was signed. Start the request again from the site.',
     ],
     [
       'did not answer for',

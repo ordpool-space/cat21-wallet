@@ -12,7 +12,7 @@ import {
   taprootKey,
   taprootPayment,
 } from '@tests/unit/psbt-signing-wallet';
-import { Transaction as LegacyTransaction, script as bitcoinScript } from 'bitcoinjs-lib';
+import { script as bitcoinScript } from 'bitcoinjs-lib';
 
 import { getPsbtTxInputs } from '@leather.io/bitcoin';
 
@@ -125,11 +125,8 @@ function signedWithoutOutput({ input, privateKey }: Form, sighashType: number) {
     last.type === 'wpkh' ? btc.OutScript.encode({ type: 'pkh', hash: last.hash }) : lastScript;
   const hash =
     txType === 'legacy'
-      ? LegacyTransaction.fromBuffer(Buffer.from(tx.unsignedTx)).hashForSignature(
-          1,
-          Buffer.from(script),
-          sighashType
-        )
+      ? // The number 1 in the byte order of a hash (Bitcoin Core, `SignatureHash`: `uint256::ONE`).
+        Uint8Array.from([1, ...new Uint8Array(31)])
       : tx.preimageWitnessV0(1, script, sighashType, amount);
   const signature = bitcoinScript.signature.encode(
     Buffer.from(ecc.sign(hash, privateKey)),
@@ -199,9 +196,7 @@ describe('what a signature that is there already fixes of the outputs', () => {
   );
 
   it('is no output for such a signature on a legacy coin', () => {
-    const tx = signedWithoutOutput(legacyForm, SINGLE);
-    expect(fixedBy(tx, true)).toBe('none');
-    expect(holdsWith(tx, [changed])).toBe(true);
+    expect(fixedBy(signedWithoutOutput(legacyForm, SINGLE), true)).toBe('none');
     expect(fixedBy(signedWith(legacyForm, SINGLE), true)).toBe('one');
   });
 
@@ -238,6 +233,43 @@ describe('what a signature that is there already fixes of the outputs', () => {
     const shared = { ...forms['a shared P2WSH'], privateKey: foreignKey.privateKey };
     expect(fixedBy(signedWith(shared, NONE), false)).toBeNull();
   });
+
+  it('is nothing for a taproot signature of somebody else, by leaf or by key', () => {
+    const { privateKey, publicKey } = foreignKey;
+    const key = xOnly(publicKey);
+    const byLeaf = btc.p2tr(key, btc.p2tr_pk(key), undefined, true);
+    const byKey = btc.p2tr(key);
+    const leafPath = signedWith(
+      {
+        privateKey,
+        isOurKeyAlone: false,
+        input: {
+          txid,
+          index: 1,
+          witnessUtxo: { script: byLeaf.script, amount },
+          tapLeafScript: byLeaf.tapLeafScript,
+        },
+      },
+      NONE
+    );
+    expect(leafPath.getInput(1).tapScriptSig).toHaveLength(1);
+    expect(fixedBy(leafPath, false)).toBeNull();
+    const keyPath = signedWith(
+      {
+        privateKey,
+        isOurKeyAlone: false,
+        input: {
+          txid,
+          index: 1,
+          witnessUtxo: { script: byKey.script, amount },
+          tapInternalKey: key,
+        },
+      },
+      NONE
+    );
+    expect(keyPath.getInput(1).tapKeySig).toHaveLength(65);
+    expect(fixedBy(keyPath, false)).toBeNull();
+  });
 });
 
 describe('the final scripts of an input', () => {
@@ -255,6 +287,19 @@ describe('the final scripts of an input', () => {
       }
     }
   );
+
+  it('are not known for P2WPKH with a key of another length', () => {
+    const tx = signedWith(forms.P2WPKH, ALL);
+    tx.finalizeIdx(1);
+    const [, input] = getPsbtTxInputs(tx);
+    const [signature] = input.finalScriptWitness ?? [];
+    const options = { isOurKeyAlone: true, position: 1, outputsLength: 2 };
+    for (const length of [32, 65]) {
+      const finalScriptWitness = [signature, new Uint8Array(length).fill(4)];
+      const carried = { ...input, finalScriptWitness };
+      expect(outputsFixedBySignatures(carried, ownKeys, options)).toBe('unknown');
+    }
+  });
 
   it('are read for a legacy coin', () => {
     const tx = signedWith(legacyForm, NONE);

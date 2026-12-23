@@ -341,6 +341,24 @@ describe('whether the signatures are invalid for any other coin', () => {
       areCoinsFixed: false,
     });
   });
+
+  it('is not so either when the site did not name that input', () => {
+    const tx = psbtOf([ordinals, ownP2wpkh].map((input, index) => ({ txid, index, ...input })));
+    const request: SigningRequest = { kind: 'site-named', positions: [0] };
+    function areFixedNow() {
+      const { areCoinsFixed, refusal } = planPsbtSigning(
+        getPsbtTxInputs(tx),
+        1,
+        keys,
+        request,
+        undefined
+      );
+      return { areCoinsFixed, refusal };
+    }
+    expect(areFixedNow()).toEqual({ areCoinsFixed: true, refusal: null });
+    tx.signIdx(segwitKey.privateKey, 1);
+    expect(areFixedNow()).toEqual({ areCoinsFixed: false, refusal: null });
+  });
 });
 
 describe('what a request says about its coins', () => {

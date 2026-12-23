@@ -682,3 +682,45 @@ describe('whatever the wallet signs is shown', () => {
     }
   });
 });
+
+describe('a transaction the signer hands back', () => {
+  const spent = [spend(policy.script, 1_000n, ALL)];
+  const paid = [
+    { script: payment, amount: 300n },
+    { script: foreign, amount: 600n },
+  ];
+
+  it('is the one of the request, down to its lock time and the outputs of others', () => {
+    const { network, plan, shown, tx } = requestOf(spent, paid);
+    function check(outputs: Paid[], lockTime: number) {
+      const other = new btc.Transaction({ lockTime });
+      other.addInput(tx.getInput(0) as Input);
+      for (const output of outputs) other.addOutput(output);
+      assertSignedAsShown(tx, sign({ tx: other, plan }), shown, oursWith(network));
+    }
+    const elsewhere = { script: btc.p2wsh(btc.p2pk(foreignKey.publicKey)).script, amount: 600n };
+    expect(() => check(paid, 0)).not.toThrow();
+    expect(() => check(paid, 21)).toThrow(signedAsShownCopy.differs);
+    expect(() => check([paid[0], elsewhere], 0)).toThrow(signedAsShownCopy.differs);
+  });
+
+  it('has one type for all new signatures of an input', () => {
+    const { network, plan, shown, tx } = requestOf(spent, paid);
+    const signed = sign({ tx, plan });
+    signed.signIdx(foreignKey.privateKey, 0);
+    const { partialSig = [] } = signed.getInput(0);
+    expect(partialSig).toHaveLength(2);
+    expect(() => assertSignedAsShown(tx, signed, shown, oursWith(network))).not.toThrow();
+    for (const odd of [0, 1]) {
+      const changed = btc.Transaction.fromPSBT(tx.toPSBT());
+      const signatures = partialSig.map(([publicKey, signature], at) => [
+        publicKey,
+        at === odd ? Uint8Array.from([...signature.slice(0, -1), SINGLE]) : signature,
+      ]);
+      changed.updateInput(0, { partialSig: signatures as typeof partialSig }, true);
+      expect(() => assertSignedAsShown(tx, changed, shown, oursWith(network))).toThrow(
+        signedAsShownCopy.differs
+      );
+    }
+  });
+});

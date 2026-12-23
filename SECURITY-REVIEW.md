@@ -333,6 +333,11 @@ is signed as a whole or not at all:
   position fixes none before taproot. Final scripts are read where the signature
   stands at a known place (P2PKH, P2WPKH, the taproot key path); where a script
   decides which signature counts, it is not known. The line refuses nothing.
+  The script of a final input is read from its witness or its final script. An
+  older signature on a coin of any account ends the exception for coins that the
+  request does not prove, before Confirm and in the check. A taproot coin with
+  further rules that is final and spent by its key path shows no script, so it
+  counts as somebody else's.
 - An input that already carries a valid signature of the account counts as
   signed (`existing-signature.ts`); one that is not valid refuses the
   request before Confirm, and so does one that cannot be checked: on a legacy

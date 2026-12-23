@@ -7,6 +7,7 @@ import { script as bitcoinScript } from 'bitcoinjs-lib';
 import { ecdsaPublicKeyToSchnorr } from '@leather.io/bitcoin';
 
 import { isFinalInput, schnorrSighashOf } from './existing-signature';
+import { withoutAnnex } from './input-form';
 
 /** What signatures that are there already fix of the outputs, the weakest first. */
 const weakestFirst = ['none', 'unknown', 'one', 'every'] as const;
@@ -14,7 +15,6 @@ export type OutputsFixed = (typeof weakestFirst)[number];
 
 /** The part of a sighash type that says which outputs it covers. */
 const outputsMask = 0x1f;
-const annexTag = 0x50;
 const compressedKeyLength = 33;
 
 /** The sighash type in the last byte of an ECDSA signature, or `null` when it has no valid form. */
@@ -31,8 +31,7 @@ function finalSighashOf(input: TransactionInput): number | null {
   const { finalScriptSig = new Uint8Array(), finalScriptWitness: witness = [] } = input;
   const { type } = OutScript.decode(getPrevOut(input).script);
   if (type === 'tr') {
-    const hasAnnex = witness.length > 1 && witness[witness.length - 1][0] === annexTag;
-    const stack = hasAnnex ? witness.slice(0, -1) : witness;
+    const stack = withoutAnnex(witness);
     return stack.length === 1 ? schnorrSighashOf(stack[0]) : null;
   }
   if (type === 'pkh') {

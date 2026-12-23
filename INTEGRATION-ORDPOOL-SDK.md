@@ -142,14 +142,16 @@ request is refused. A request is signed as a whole or not at all:
 - A coin the network does not know yet (the output of a transaction that is not
   broadcast), or could not be asked about, refuses the request, whoever it
   belongs to; the person can try again. It is accepted in two cases: the PSBT
-  carries the whole transaction the coin comes from as `nonWitnessUtxo`, or every
-  signature the wallet makes for the request is a taproot one without
-  `ANYONECANPAY`. So a site that spends the output of its own unsent transaction
-  next to a P2WPKH input of the wallet puts that transaction into the PSBT. When
-  that transaction spends native segwit and taproot inputs only, this works
-  before it is signed too, because its signatures do not change its txid. The
-  dialog shows a fee only when every coin is known or carried this way. On a test
-  network a coin of the wallet always has to be there.
+  carries the whole transaction the coin comes from as `nonWitnessUtxo`, or
+  every signature the wallet makes for the request is a taproot one without
+  `ANYONECANPAY` and no coin of the wallet in it carries an older signature. So
+  a site that spends the output of its own unsent transaction next to a P2WPKH
+  input of the wallet, a reveal with its unsent commit for example, puts that
+  transaction into the PSBT. When that transaction spends native segwit and
+  taproot inputs only, this works before it is signed too, because its
+  signatures do not change its txid. The dialog shows a fee only when every coin
+  is known or carried this way. On a test network a coin of the wallet always
+  has to be there.
 - A `signAtIndex` the account has no key for, a sighash type that is neither
   the default, `ALL` nor in `allowedSighash`, and a request with no input of the
   account are errors.
@@ -178,7 +180,9 @@ request is refused. A request is signed as a whole or not at all:
   example), of an address more than the gap limit past the highest used one the
   wallet knows, and of a further address in another form than its own. A bare
   public key and a bare multisig count so too, and the wallet signs for neither. A
-  coin whose script the PSBT does not carry cannot be told to need our key.
+  coin whose script the request does not show cannot be told to need our key. A
+  final input shows it in its witness or its final script, except a taproot one
+  spent by its key path.
 - Inputs of others stay as they came. An input that already carries a valid
   signature of the account, or is final, is not signed again and is shown as
   spent. One with a signature of the account that is not valid refuses the

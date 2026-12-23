@@ -25,6 +25,7 @@ import {
 } from '@tests/unit/psbt-signing-wallet';
 import { requestWindow } from '@tests/unit/request-window';
 import { openWindow } from '@tests/unit/scrolled-window';
+import { givePagesTime } from '@tests/unit/whole-page';
 import { it as vitestIt } from 'vitest';
 
 import { createMoney } from '@leather.io/utils';
@@ -131,6 +132,8 @@ vi.mock('@shared/utils', async importOriginal => ({
   closeWindow: () => undefined,
 }));
 
+givePagesTime();
+
 const api = 'https://api.ordpool.space/api';
 const value = 50_000;
 const own = segwitPayment();
@@ -174,9 +177,6 @@ const foreignInput = {
   index: 0,
   witnessUtxo: { script: btc.p2wpkh(foreignKey.publicKey).script, amount: 5_000n },
 };
-
-// The slowest test was measured at 4.1 s on a machine with a load average above 20.
-vi.setConfig({ testTimeout: 20_000, hookTimeout: 20_000 });
 
 type Body<T extends unknown[]> = (...args: T) => Promise<void>;
 /** The test that is under way; it goes on when it ran out of time. */
@@ -402,7 +402,7 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])('the window of a %s request'
     await closeWindow();
     expect(browser.answers).toEqual([]);
     network[sent] = [];
-    await waitFor(() => expect(browser.answers).toHaveLength(1), { timeout: 5_000 });
+    await waitFor(() => expect(browser.answers).toHaveLength(1));
     expect(browser.answers).toEqual([
       { jsonrpc: '2.0', id: requestId, result: expect.objectContaining({ txid: sent }) },
     ]);
@@ -578,7 +578,7 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])('the window of a %s request'
     mocks.post.mockResolvedValue(new Response('ef'.repeat(32), { status: 200 }));
     await openRequest(method);
     await approve(method);
-    await waitFor(() => expect(browser.answers).toHaveLength(1), { timeout: 3_000 });
+    await waitFor(() => expect(browser.answers).toHaveLength(1));
     await closeWindow();
     expect(browser.answers).toEqual([
       expect.objectContaining({ result: expect.objectContaining({ txid: 'ef'.repeat(32) }) }),
@@ -599,7 +599,7 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])('the window of a %s request'
       expect(browser.stored()).toContainEqual(expect.objectContaining({ stage: 'answered' }))
     );
     network[sent] = [];
-    await waitFor(() => expect(browser.stored()).toEqual([]), { timeout: 5_000 });
+    await waitFor(() => expect(browser.stored()).toEqual([]));
     expect(browser.answers).toEqual([
       { jsonrpc: '2.0', id: requestId, result: expect.objectContaining({ txid: sent }) },
     ]);
@@ -698,7 +698,7 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])(
       await settle();
       browser.loseMessages(1);
       await end();
-      await waitFor(() => expect(browser.lostMessages()).toBe(1), { timeout: 3_000 });
+      await waitFor(() => expect(browser.lostMessages()).toBe(1));
       expect(browser.stored()).toContainEqual(expect.objectContaining({ stage: 'answered' }));
       expect(browser.answers).toEqual([]);
     }
@@ -764,7 +764,7 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])(
       browser.loseMessages(1);
       await approve(method);
       const lookedUp = await postedTxid();
-      await waitFor(() => expect(browser.lostMessages()).toBe(1), { timeout: 3_000 });
+      await waitFor(() => expect(browser.lostMessages()).toBe(1));
       expect(browser.answers).toEqual([]);
       await closeWindow();
       expect(browser.answers).toEqual([

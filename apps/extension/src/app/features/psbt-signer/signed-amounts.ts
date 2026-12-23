@@ -92,6 +92,28 @@ export function unsignedPositions(args: CoinsOfOursArgs): number[] {
     .sort((a, b) => a - b);
 }
 
+/** What the older signatures of an unsigned coin fix, by the keys of every account. */
+function signedForAt(args: CoinsOfOursArgs, position: number, outputsLength: number) {
+  return outputsFixedBySignatures(args.inputs[position], args.wallet.keys, {
+    isOurKeyAlone: coinsOfOurs(args).includes(position),
+    position,
+    outputsLength,
+  });
+}
+
+/**
+ * Whether nothing we signed is valid for any other coin, so that no coin has to
+ * be proven: the new signatures, as the plan says, and no older one, which may
+ * be of any kind. The plan knows the keys of this account only, so the older
+ * ones of every account are looked for here.
+ */
+export function areCoinsFixedFor(args: CoinsOfOursArgs, outputsLength: number): boolean {
+  return (
+    args.plan.areCoinsFixed &&
+    unsignedPositions(args).every(position => signedForAt(args, position, outputsLength) === null)
+  );
+}
+
 interface SignedAmountsArgs extends CoinsOfOursArgs {
   outputs: RequestOutput[];
   carriedBy(outpoint: string): CoinContents;
@@ -106,7 +128,7 @@ interface SignedAmountsArgs extends CoinsOfOursArgs {
  * as the request gives them, which is refused unless they are certain.
  */
 export function signedAmounts(args: SignedAmountsArgs): SignedAmounts {
-  const { plan, inputs, outputs, wallet, addressOf, carriedBy } = args;
+  const { plan, outputs, wallet, addressOf, carriedBy } = args;
   const { coins, targets } = plan;
   const ours = coinsOfOurs(args);
 
@@ -170,18 +192,11 @@ export function signedAmounts(args: SignedAmountsArgs): SignedAmounts {
     ownRules: targets.flatMap(({ position, spentBy }) =>
       spentBy === 'own-rules' ? [placeOf(position)] : []
     ),
-    unsigned: unsignedPositions(args).map(position => {
-      const isOurKeyAlone = ours.includes(position);
-      return {
-        ...placeOf(position),
-        spentBy: isOurKeyAlone ? 'our-key' : 'own-rules',
-        signedFor: outputsFixedBySignatures(inputs[position], wallet.keys, {
-          isOurKeyAlone,
-          position,
-          outputsLength: outputs.length,
-        }),
-        carries: carriedBy(coins[position].outpoint),
-      };
-    }),
+    unsigned: unsignedPositions(args).map(position => ({
+      ...placeOf(position),
+      spentBy: ours.includes(position) ? 'our-key' : 'own-rules',
+      signedFor: signedForAt(args, position, outputs.length),
+      carries: carriedBy(coins[position].outpoint),
+    })),
   };
 }

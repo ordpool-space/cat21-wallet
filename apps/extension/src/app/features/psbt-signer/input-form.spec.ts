@@ -1,5 +1,7 @@
 import * as btc from '@scure/btc-signer';
-import { foreignKey, segwitKey, taprootKey } from '@tests/unit/psbt-signing-wallet';
+import { foreignKey, psbtOf, segwitKey, taprootKey } from '@tests/unit/psbt-signing-wallet';
+
+import { getPsbtTxInputs } from '@leather.io/bitcoin';
 
 import { inputFormOf } from './input-form';
 
@@ -99,5 +101,77 @@ describe('a taproot coin whose request names scripts', () => {
     expect(
       inputFormOf({ tapLeafScript: [...tapLeafScript, ...other] }, tree.script, publicKey)
     ).toBeNull();
+  });
+});
+
+describe('a coin whose input is final', () => {
+  const ours = publicKey.slice(1);
+  const theirs = foreignKey.publicKey.slice(1);
+  const txid = 'ab'.repeat(32);
+  const ownRules = { spentBy: 'own-rules', coversAmount: true };
+  type Input = Parameters<btc.Transaction['addInput']>[0];
+
+  /** The input as finalizing leaves it: with its final scripts and without the others. */
+  function finalOf(script: Uint8Array, extra: Input, privateKey = segwitKey.privateKey) {
+    const witnessUtxo = { script, amount: 5_000n };
+    const tx = psbtOf([{ txid, index: 0, witnessUtxo, ...extra }]);
+    tx.signIdx(privateKey, 0);
+    tx.finalizeIdx(0);
+    const [input] = getPsbtTxInputs(tx);
+    expect(input.witnessScript ?? input.redeemScript ?? input.tapLeafScript).toBeUndefined();
+    return input;
+  }
+  const { redeemScript, witnessScript } = nestedPolicy;
+  const ourLeaf = btc.p2tr(theirs, btc.p2tr_pk(ours), undefined, true);
+  const theirLeaf = btc.p2tr(ours, btc.p2tr_pk(theirs), undefined, true);
+
+  it.each([
+    ['P2WSH', policy.script, finalOf(policy.script, { witnessScript })],
+    [
+      'P2SH-P2WSH',
+      nestedPolicy.script,
+      finalOf(nestedPolicy.script, { redeemScript, witnessScript }),
+    ],
+    ['a leaf with our key', ourLeaf.script, finalOf(ourLeaf.script, ourLeaf)],
+    [
+      'a leaf next to our key',
+      theirLeaf.script,
+      finalOf(theirLeaf.script, { tapLeafScript: theirLeaf.tapLeafScript }, foreignKey.privateKey),
+    ],
+  ])('shows its script in the final witness: %s', (_, script, input) => {
+    expect(inputFormOf(input, script, publicKey)).toEqual(ownRules);
+    expect(inputFormOf(input, script, taprootKey.publicKey)).toBeNull();
+  });
+
+  it('shows a legacy script in its final script', () => {
+    const redeem = legacyPolicy.redeemScript ?? new Uint8Array();
+    const finalScriptSig = btc.Script.encode([0, new Uint8Array(71), redeem]);
+    expect(inputFormOf({ finalScriptSig }, legacyPolicy.script, publicKey)).toEqual({
+      spentBy: 'own-rules',
+      coversAmount: false,
+    });
+  });
+
+  it('shows its leaf before an annex too', () => {
+    const { finalScriptWitness = [] } = finalOf(ourLeaf.script, ourLeaf);
+    const annexed = [...finalScriptWitness, Uint8Array.from([0x50, 1])];
+    expect(inputFormOf({ finalScriptWitness: annexed }, ourLeaf.script, publicKey)).toEqual(
+      ownRules
+    );
+  });
+
+  it('is not known by a script that does not belong to the coin', () => {
+    const inLeaf = finalOf(ourLeaf.script, ourLeaf);
+    const inWitness = finalOf(policy.script, { witnessScript });
+    expect(inputFormOf(inWitness, other.script, publicKey)).toBeNull();
+    expect(inputFormOf(inLeaf, theirLeaf.script, publicKey)).toBeNull();
+    expect(inputFormOf({ finalScriptWitness: [ours] }, ourLeaf.script, publicKey)).toBeNull();
+  });
+
+  it('is known by the scripts the request names as well', () => {
+    const finalScriptWitness = [new Uint8Array(64), new Uint8Array(33)];
+    expect(inputFormOf({ finalScriptWitness, witnessScript }, policy.script, publicKey)).toEqual(
+      ownRules
+    );
   });
 });

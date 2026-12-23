@@ -32,19 +32,25 @@ function hasItem(script: Uint8Array, items: Uint8Array[]): boolean {
 
 type TapLeaf = NonNullable<TransactionInput['tapLeafScript']>[number];
 
+/** The root the control block of a leaf leads to. */
+function merkleRootOf([{ merklePath }, leaf]: TapLeaf): Uint8Array {
+  let root = tapLeafHash(leaf.subarray(0, -1), leaf[leaf.length - 1]);
+  for (const node of merklePath) {
+    const [left, right] = compareBytes(root, node) < 0 ? [root, node] : [node, root];
+    root = tagSchnorr('TapBranch', left, right);
+  }
+  return root;
+}
+
 /**
  * Whether an output key commits to this leaf: the control block leads from the
  * leaf to the root, and the root with the internal key to the output key (BIP
  * 341, "Script validation rules").
  */
-function isLeafOf(outputKey: Uint8Array, [{ version, internalKey, merklePath }, leaf]: TapLeaf) {
-  const leafVersion = leaf[leaf.length - 1];
-  let root = tapLeafHash(leaf.subarray(0, -1), leafVersion);
-  for (const node of merklePath) {
-    const [left, right] = compareBytes(root, node) < 0 ? [root, node] : [node, root];
-    root = tagSchnorr('TapBranch', left, right);
-  }
-  const [tweaked, parity] = btc.utils.taprootTweakPubkey(internalKey, root);
+function isLeafOf(outputKey: Uint8Array, leaf: TapLeaf) {
+  const [{ version, internalKey }, script] = leaf;
+  const leafVersion = script[script.length - 1];
+  const [tweaked, parity] = btc.utils.taprootTweakPubkey(internalKey, merkleRootOf(leaf));
   return isSame(tweaked, outputKey) && version === leafVersion + parity;
 }
 
@@ -101,12 +107,68 @@ function hashedForm(
     : null;
 }
 
+const annexTag = 0x50;
+const leafVersionMask = 0xfe;
+
+/** The items of a taproot witness without its annex (BIP 341). */
+export function withoutAnnex(witness: Uint8Array[]): Uint8Array[] {
+  const hasAnnex = witness.length > 1 && witness[witness.length - 1][0] === annexTag;
+  return hasAnnex ? witness.slice(0, -1) : witness;
+}
+
+/**
+ * The scripts a final input shows in what spends it, as the fields the PSBT has
+ * for them: finalizing removes those. The last item of a P2WSH witness is its
+ * script, the last push of a P2SH spend the redeem script, and a taproot script
+ * spend ends with the script and its control block.
+ */
+function finalScriptsOf(
+  { finalScriptSig, finalScriptWitness: witness = [] }: TransactionInput,
+  type: ReturnType<typeof btc.OutScript.decode>['type']
+): TransactionInput {
+  if (type === 'tr') {
+    const [script, control] = withoutAnnex(witness).slice(-2);
+    if (!control) return {};
+    const block = btc.TaprootControlBlock.decode(control);
+    const leaf: TapLeaf = [block, Uint8Array.from([...script, block.version & leafVersionMask])];
+    return {
+      tapInternalKey: block.internalKey,
+      tapLeafScript: [leaf],
+      tapMerkleRoot: merkleRootOf(leaf),
+    };
+  }
+  const redeemScript = finalScriptSig?.length
+    ? btc.Script.decode(finalScriptSig).at(-1)
+    : undefined;
+  return {
+    witnessScript: witness.at(-1),
+    redeemScript: redeemScript instanceof Uint8Array ? redeemScript : undefined,
+  };
+}
+
 /**
  * How the coin of `input` can be spent, where `publicKey` is the key of ours
- * its scripts name. `null` when the request does not show it: a script is
- * missing, does not belong to the coin, or has no address.
+ * its scripts name. The scripts are the ones the request names, or the ones in
+ * its final scripts. `null` when neither shows it: a script is missing, does
+ * not belong to the coin, or has no address.
  */
 export function inputFormOf(
+  input: TransactionInput,
+  script: Uint8Array,
+  publicKey: Uint8Array
+): InputForm | null {
+  const form = shownFormOf(input, script, publicKey);
+  if (form || !(input.finalScriptWitness?.length || input.finalScriptSig?.length)) return form;
+  try {
+    const { type } = btc.OutScript.decode(script);
+    return shownFormOf(finalScriptsOf(input, type), script, publicKey);
+  } catch {
+    // Final scripts that cannot be read show nothing.
+    return null;
+  }
+}
+
+function shownFormOf(
   input: TransactionInput,
   script: Uint8Array,
   publicKey: Uint8Array

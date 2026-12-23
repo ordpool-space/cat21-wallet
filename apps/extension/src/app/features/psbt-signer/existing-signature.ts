@@ -109,6 +109,8 @@ function verifyEcdsa(
   const { txType, last, lastScript } = getInputType(input);
   const { signature, hashType } = bitcoinScript.signature.decode(Buffer.from(encoded));
   if (txType === 'legacy') {
+    // For SINGLE without an output at its position the library has another hash than the
+    // nodes (1 in the other byte order), so such a signature is not valid here and refuses.
     const hash = LegacyTransaction.fromBuffer(Buffer.from(tx.unsignedTx)).hashForSignature(
       position,
       Buffer.from(lastScript),

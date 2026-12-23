@@ -6,15 +6,7 @@ import { Route, Routes, useLocation } from 'react-router';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import * as RadixTooltip from '@radix-ui/react-tooltip';
 import * as btc from '@scure/btc-signer';
-import {
-  act,
-  cleanup,
-  configure,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import {
   type EsploraAnswer,
@@ -37,7 +29,8 @@ import {
   walletWrapper,
 } from '@tests/unit/psbt-signing-wallet';
 import { requestWindow } from '@tests/unit/request-window';
-import { openWindow, scrollToEnd } from '@tests/unit/scrolled-window';
+import { isWatched, openWindow, scrollToEnd } from '@tests/unit/scrolled-window';
+import { givePagesTime } from '@tests/unit/whole-page';
 import { createUnsecuredToken } from 'jsontokens';
 import { type UtxoClassification } from 'ordpool-sdk/core';
 
@@ -107,8 +100,7 @@ vi.mock('@shared/utils', async importOriginal => ({
   closeWindow: () => undefined,
 }));
 
-// The dialog reads several things before Confirm is free, longer than the usual second on a busy machine.
-configure({ asyncUtilTimeout: 4_000 });
+givePagesTime();
 
 const differently =
   'This request describes a coin differently than the network does, so nothing was signed.';
@@ -1183,6 +1175,8 @@ describe('Confirm of a request that leaves something open', () => {
     await expectRefused(notProven);
     await waitFor(() => expect(screen.queryByText('Checking…')).toBeNull());
     fireEvent.click(screen.getByTestId('cat21-asset-consent-checkbox'));
+    // The refused dialog was seen to its end; what the next read shows was not.
+    await waitFor(() => expect(isWatched()).toBe(true));
     openWindow({ isInView: false });
     serveCoins(inputs);
     const held = Promise.withResolvers<undefined>();
@@ -1429,6 +1423,50 @@ describe('an own coin the request does not sign', () => {
     ]);
     await confirm();
     expect(signatures(await signedPsbt())).toEqual([1, 1]);
+  });
+
+  const second = secondAccountKeys.segwit;
+  const inWitness = btc.p2wsh(btc.p2ms(1, [foreignKey.publicKey, second.publicKey]));
+  const inLeaf = btc.p2tr(
+    foreignKey.publicKey.slice(1),
+    btc.p2tr_pk(second.publicKey.slice(1)),
+    undefined,
+    true
+  );
+  it.each([
+    ['P2WSH', { witnessScript: inWitness.witnessScript }, inWitness.script],
+    ['a taproot leaf', { tapLeafScript: inLeaf.tapLeafScript }, inLeaf.script],
+  ])('has a line when it is final and has its own rules, in %s', async (_, scripts, script) => {
+    const sighashType = btc.SigHash.NONE_ANYONECANPAY;
+    const coin = { ...foreign(0, script), ...scripts, sighashType };
+    const inputs = [paymentInput, coin];
+    serveCoins(inputs);
+    const before = psbtOf(inputs, [away]);
+    before.signIdx(second.privateKey, 1, [sighashType]);
+    before.finalizeIdx(1);
+    openRequest('signPsbt', { inputs, hex: bytesToHex(before.toPSBT()), signAtIndex: [0] });
+    expect(textOf(SendCryptoAssetSelectors.PsbtUnsignedCoin)).toEqual([
+      `This transaction also spends 0.00005 BTC held at ${addressOf(script, 'mainnet')}, which is already signed. What that signature protects could not be checked. This coin has its own spending rules.`,
+    ]);
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1, 0]);
+  });
+
+  it('is refused before Confirm when it is signed and only the request says what it holds', async () => {
+    const inputs = [
+      { ...ordinalsInput, tapInternalKey: taprootKey.publicKey.slice(1) },
+      ofSecondAccount,
+    ];
+    serveCoins(inputs.slice(0, 1));
+    const before = psbtOf(inputs, [away]);
+    const unsigned = bytesToHex(before.toPSBT());
+    before.signIdx(second.privateKey, 1);
+    openRequest('signPsbt', { inputs, hex: bytesToHex(before.toPSBT()), signAtIndex: [0] });
+    await expectRefused(notProven);
+    cleanup();
+    openRequest('signPsbt', { inputs, hex: unsigned, signAtIndex: [0] });
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1, 0]);
   });
 
   it('has a line when it needs a key of another account next to others', async () => {
