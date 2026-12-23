@@ -314,6 +314,9 @@ export const config = {
           to: path.join(DIST_ROOT_PATH, 'assets'),
         },
         { from: 'node_modules/argon2-browser/dist/argon2.wasm', to: '.' },
+        // HACK -- Cat21: the licence texts ship with the extension, at stable paths.
+        { from: '../../LICENSE', to: 'licenses/cat21-wallet.txt', toType: 'file' },
+        { from: 'public/licenses/*.txt', to: 'licenses/[name][ext]' },
       ],
     }),
     new CopyWebpackPlugin({

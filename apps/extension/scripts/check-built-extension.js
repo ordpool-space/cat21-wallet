@@ -1,6 +1,7 @@
 /**
  * Checks a production build of the extension, the folder the zip is packed
- * from: which pages it has, and that its manifest names files that are there.
+ * from: which pages it has, that its manifest names files that are there, and
+ * that the licence texts are in it.
  *
  *   node scripts/check-built-extension.js [folder]
  */
@@ -10,6 +11,12 @@ import { fileURLToPath } from 'node:url';
 
 /** The pages people open. The page of the test builds is not one of them. */
 const pages = ['action-popup.html', 'index.html', 'popup.html'];
+const extension = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+/** The licence texts of the build and where each comes from. */
+const licences = {
+  'licenses/cat21-wallet.txt': path.join(extension, '../../LICENSE'),
+  'licenses/fira-code.txt': path.join(extension, 'public/licenses/fira-code.txt'),
+};
 const testPageMarks = ['debug.html', 'decrypt-mnemonic-form'];
 
 /** Every file the manifest names by its path. */
@@ -39,6 +46,13 @@ export function checkBuiltExtension(folder) {
     for (const mark of testPageMarks)
       if (text.includes(mark)) problems.push(`${file} names ${mark}`);
   }
+
+  for (const [file, source] of Object.entries(licences))
+    if (
+      !files.includes(file) ||
+      !fs.readFileSync(path.join(folder, file)).equals(fs.readFileSync(source))
+    )
+      problems.push(`${file} is not the licence text`);
 
   if (!files.includes('manifest.json')) return [...problems, 'The manifest is missing'];
   const manifest = JSON.parse(fs.readFileSync(path.join(folder, 'manifest.json'), 'utf8'));

@@ -17,10 +17,16 @@ function write(file: string, text = '') {
   fs.writeFileSync(target, text);
 }
 
+function read(file: string) {
+  return fs.readFileSync(new URL(file, import.meta.url), 'utf8');
+}
+
 beforeEach(() => {
   folder = fs.mkdtempSync(path.join(os.tmpdir(), 'built-extension-'));
   for (const page of ['action-popup.html', 'index.html', 'popup.html']) write(page);
   write('background.js');
+  write('licenses/cat21-wallet.txt', read('../../../../LICENSE'));
+  write('licenses/fira-code.txt', read('../../public/licenses/fira-code.txt'));
   write('assets/icons/icon.png');
   write(
     'manifest.json',
@@ -59,6 +65,13 @@ it.each(['background.js', 'assets/icons/icon.png'])('misses %s of the manifest',
   expect(checkBuiltExtension(folder)).toEqual([
     `The manifest names ${file}, which is not in the build`,
   ]);
+});
+
+it.each(['licenses/cat21-wallet.txt', 'licenses/fira-code.txt'])('misses %s', file => {
+  write(file, 'another text');
+  expect(checkBuiltExtension(folder)).toEqual([`${file} is not the licence text`]);
+  fs.rmSync(path.join(folder, file));
+  expect(checkBuiltExtension(folder)).toEqual([`${file} is not the licence text`]);
 });
 
 it('misses the manifest', () => {
