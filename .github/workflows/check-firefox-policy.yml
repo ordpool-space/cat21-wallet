@@ -1,0 +1,40 @@
+name: check-firefox-policy
+
+on:
+  push:
+    branches: ['check/firefox-policy']
+
+permissions:
+  contents: read
+
+jobs:
+  firefox-policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: versions
+        run: |
+          firefox --version
+          "$GECKOWEBDRIVER/geckodriver" --version | head -1
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/provision
+
+      - name: build-packages
+        run: pnpm build:packages
+
+      - name: build-firefox-extension
+        working-directory: apps/extension
+        run: pnpm build
+        env:
+          WALLET_ENVIRONMENT: production
+          TARGET_BROWSER: firefox
+
+      - name: check-built-extension
+        run: pnpm --filter @leather.io/extension run check:built firefox-production
+
+      - name: restore-lock-unlock
+        run: node apps/extension/tests/firefox-policy.mjs apps/extension/dist "$GECKOWEBDRIVER/geckodriver"
