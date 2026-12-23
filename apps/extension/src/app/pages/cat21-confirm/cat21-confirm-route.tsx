@@ -87,6 +87,7 @@ import { consentConfirmable } from './consent-confirmable';
 import { consentOutlookOf, currentTransferConsentKey } from './consent-outlook';
 import { type DeclaredCat21Intent, declaredCat21Intent } from './declared-cat21-intent';
 import { extractCatIdHint } from './extract-cat-id-hint';
+import { assertAskAsShown } from './signed-as-shown';
 import { tradeNamesFor } from './trade-names';
 import { useCat21CatUnit } from './use-cat21-cat-unit';
 import { useCat21FundingPreview } from './use-cat21-funding-preview';
@@ -213,7 +214,12 @@ function Cat21ConfirmRoute() {
   // Transfer/createAsk carry it as `catId`; acceptBid as `expectedCatId`;
   // mint has none. The hook treats `undefined` as "no cat to look up".
   const catIdHint = extractCatIdHint(intent);
-  const deps = useCat21RpcDeps(catIdHint);
+  // What this window shows, for the comparison right before a signature.
+  const shownRef = useRef(declared);
+  useEffect(() => {
+    shownRef.current = declared;
+  }, [declared]);
+  const deps = useCat21RpcDeps(catIdHint, shownRef);
   const orderbook = usePublishToOrderbook();
 
   // Path-3 funding gate. mint/transfer/buy read the native-segwit spendable set
@@ -486,6 +492,14 @@ function Cat21ConfirmRoute() {
       if (result.ok) {
         if (transport === 'popup' && result.value.kind === 'ask' && action.kind === 'create_ask') {
           const { ask } = result.value;
+          try {
+            assertAskAsShown(ask, shownRef.current);
+          } catch (cause) {
+            const denial = { reason: 'broadcast-failed', detail: String(cause) };
+            setError(humanizeCat21Error(denial.reason, denial.detail));
+            setErrorCode(refusalCode(denial));
+            return;
+          }
           orderbook.publish({
             catId: ask.catId,
             askSats: ask.priceSats,

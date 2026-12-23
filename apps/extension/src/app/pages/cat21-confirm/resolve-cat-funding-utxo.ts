@@ -46,7 +46,7 @@ export function resolveCatFundingUtxo(
 }
 
 /** Map the wallet's coarse network label to the SDK `Network` enum. */
-function toSdkNetwork(networkLabel: 'mainnet' | 'testnet' | 'regtest'): Network {
+export function toSdkNetwork(networkLabel: 'mainnet' | 'testnet' | 'regtest'): Network {
   if (networkLabel === 'mainnet') return Network.Mainnet;
   if (networkLabel === 'regtest') return Network.Regtest;
   return Network.Testnet3;

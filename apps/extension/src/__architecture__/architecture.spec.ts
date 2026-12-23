@@ -1707,9 +1707,9 @@ describe('iter 13b: wizard form surfaces allowedOperations', () => {
     'apps/extension/src/app/pages/cat21-agent-policy-wizard/cat21-agent-policy-wizard.tsx';
   const HELPER =
     'apps/extension/src/app/pages/cat21-agent-policy-wizard/cat21-agent-policy-wizard.helper.ts';
+  const STORED_POLICY = 'apps/extension/src/shared/cat21/stored-agent-policy.ts';
 
   it('wizard renders a checkbox per AGENT_OPERATION_KINDS entry', () => {
-  const STORED_POLICY = 'apps/extension/src/shared/cat21/stored-agent-policy.ts';
     const src = read(join(REPO_ROOT, WIZARD));
     expect(src).toMatch(/AGENT_OPERATION_KINDS\.map\(kind =>/);
     expect(src).toMatch(/name=\{`allowedOperations\.\$\{kind\}`\}/);
@@ -3183,11 +3183,12 @@ describe('B-31: the spend ledger has one writer, the service worker', () => {
     expect(signatures.length).toBeGreaterThan(0);
     expect(bookings.length).toBe(signatures.length);
     expect(hook).toMatch(/async function bookBeforeSigning\([^)]*\) \{\s*await bookOrRefuse\(/u);
-    // Each popup signer books first, before anything is signed.
+    // Each popup signer compares the transaction with what the window shows and
+    // books it, before anything is signed.
     for (const signer of ['signWithConfirmation', 'signSilently', 'signBidInputs']) {
       expect(hook).toMatch(
         new RegExp(
-          `${signer}: async \\([^)]*\\) => \\{\\s*await bookBeforeSigning\\(psbt, inputIndexes\\);`,
+          `${signer}: async \\([^)]*\\) => \\{\\s*assertAsShown\\(psbt\\);\\s*await bookBeforeSigning\\(psbt, inputIndexes\\);`,
           'u'
         )
       );

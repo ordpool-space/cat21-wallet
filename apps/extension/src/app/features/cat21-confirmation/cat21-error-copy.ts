@@ -14,6 +14,9 @@ import {
 
 import { type FundingNoticeModel, truncateMiddle } from './cat21-funding-notice.model';
 
+/** The code of a signature held back because the window shows something else. */
+export const SIGNED_NOT_AS_SHOWN = 'signed-not-as-shown';
+
 /** One sentence per SDK funding-block cause. None is a lack of funds. */
 const FUNDING_BLOCK_COPY: Record<ExpertRequiredCause, string> = {
   'unknown-content':
@@ -161,13 +164,16 @@ export function humanizeCat21Error(
   if (fundingCause) return FUNDING_BLOCK_COPY[fundingCause];
 
   const haystack = `${reason} ${detail ?? ''}`.toLowerCase();
-  function has(...needles: string[]): boolean {
-    return needles.some(n => haystack.includes(n));
-  }
   // Before the failed-broadcast texts: the booking's refusal arrives as one.
   const limitsSentence = limitsRefusalSentence(haystack);
   if (limitsSentence !== null) return limitsSentence;
+  function has(...needles: string[]): boolean {
+    return needles.some(n => haystack.includes(n));
+  }
 
+  if (has(SIGNED_NOT_AS_SHOWN)) {
+    return 'What would be signed is not what this window shows, so nothing was signed. Close it and start again.';
+  }
   // A failed broadcast is decided first: a node's text carries words the
   // rules below match (Core's replacement refusal reads "insufficient fee").
   if (reason === 'broadcast-failed') {

@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { type RefObject, useMemo, useRef } from 'react';
 import { useStore } from 'react-redux';
 
 import { hex } from '@scure/base';
@@ -46,8 +46,10 @@ import {
   stripCat21Prefix,
   toNetworkLabel,
 } from './cat21-rpc-deps.helper';
+import type { DeclaredCat21Intent } from './declared-cat21-intent';
 import { finalizeRemainingInputs } from './finalize-remaining-inputs';
 import { resolveCatFundingUtxo } from './resolve-cat-funding-utxo';
+import { assertAskAsShown, assertSignedAsShown } from './signed-as-shown';
 
 /** A connection from this page to the service worker (`chrome.runtime.connect`). */
 function connectToServiceWorker(info: { name: string }) {
@@ -137,9 +139,15 @@ export function useCat21SpentToday() {
  * `catIdHint` is the cat id the popup is about to act on, taken from
  * the intent (`catId` for transfer / createAsk, `expectedCatId` for
  * acceptBid). When set, the hook pre-fetches the cat from cat21-ord
- * so `resolveCatUtxo` can answer synchronously. Mint flows omit it.
+ * so `resolveCatUtxo` can answer synchronously. Mint flows pass undefined.
+ *
+ * `shownRef` holds the action the window shows, as of its last render. Every
+ * signer compares the transaction with it before anything is booked or signed.
  */
-export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
+export function useCat21RpcDeps(
+  catIdHint: CatId | undefined,
+  shownRef: RefObject<DeclaredCat21Intent | null>
+): Cat21RpcDeps {
   const store = useStore<RootState>();
   const currentAccount = useCurrentAccountId();
   const paymentAddress = useNativeSegwitAccountIndexAddressIndexZero(currentAccount);
@@ -230,6 +238,26 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
       getOwnAddresses: () => [paymentAddress ?? '', ordinalsAddress],
     });
 
+    function resolveCatUtxo(catId: string) {
+      if (catIdHint == null || catId !== catIdHint) {
+        throw new Error(
+          `catId mismatch: hook hint ${catIdHint ?? '<none>'}, service asked for ${catId}`
+        );
+      }
+      if (catQuery.error) throw catQuery.error;
+      if (!catQuery.data) throw new Error('cat-data-not-loaded');
+      return resolveCatFundingUtxo(catQuery.data, networkLabel);
+    }
+
+    function assertAsShown(psbt: Uint8Array) {
+      assertSignedAsShown(psbt, shownRef.current, {
+        networkLabel,
+        paymentAddress: paymentAddress ?? '',
+        ordinalsAddress,
+        resolveCatUtxo,
+      });
+    }
+
     // Books what the signature is about to spend in the service worker's
     // spend ledger, the counter of the agent too, before anything is signed;
     // a refusal (over a limit, a foreign input named) stops the signature.
@@ -308,16 +336,7 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
       //   - the query errored,
       //   - the helper rejects the cat (no address / no value / bad
       //     satpoint); see resolve-cat-funding-utxo.ts.
-      resolveCatUtxo: catId => {
-        if (catIdHint == null || catId !== catIdHint) {
-          throw new Error(
-            `catId mismatch: hook hint ${catIdHint ?? '<none>'}, service asked for ${catId}`
-          );
-        }
-        if (catQuery.error) throw catQuery.error;
-        if (!catQuery.data) throw new Error('cat-data-not-loaded');
-        return resolveCatFundingUtxo(catQuery.data, networkLabel);
-      },
+      resolveCatUtxo,
       // The popup dialog the user clicked Confirm on already states
       // the cat, price, and payment address: it IS the consent. No
       // second prompt; resolve immediately so the service moves on
@@ -345,6 +364,7 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
       // assembles witness data into the tx; `hex` + `weight` go to
       // the service for submission.
       signWithConfirmation: async (psbt, _intent, inputIndexes) => {
+        assertAsShown(psbt);
         await bookBeforeSigning(psbt, inputIndexes);
         const inputsToSign = inputIndexes === 'all' ? undefined : inputIndexes;
         const tx = btc.Transaction.fromPSBT(psbt);
@@ -354,6 +374,7 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
         return { hex: signedTx.hex, weight: signedTx.weight };
       },
       signSilently: async (psbt, inputIndexes) => {
+        assertAsShown(psbt);
         await bookBeforeSigning(psbt, inputIndexes);
         const inputsToSign = inputIndexes === 'all' ? undefined : inputIndexes;
         const tx = btc.Transaction.fromPSBT(psbt);
@@ -369,6 +390,7 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
       // buyer's partial signatures; the seller loads it, signs input 0,
       // finalises, broadcasts.
       signBidInputs: async (psbt, inputIndexes) => {
+        assertAsShown(psbt);
         await bookBeforeSigning(psbt, inputIndexes);
         const signedTx = await signBitcoinTx(psbt, inputIndexes);
         return signedTx.toPSBT();
@@ -379,10 +401,13 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
       postBid: postBidWithSession({ signBip322: message => signBip322Ref.current(message) }),
       // An ask an agent asks for in manual mode is published here, after
       // the person confirms it, through the same pipeline as the sell form.
-      publishAsk: publishAskWithSession({
-        ord: getCat21OrdApiClient(),
-        signBip322: message => signBip322Ref.current(message),
-      }),
+      publishAsk: async ask => {
+        assertAskAsShown(ask, shownRef.current);
+        await publishAskWithSession({
+          ord: getCat21OrdApiClient(),
+          signBip322: message => signBip322Ref.current(message),
+        })(ask);
+      },
     };
     // tanstack-query returns a fresh result object on every render even
     // when the data didn't change. Depend on the load-bearing fields
@@ -400,6 +425,7 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
     checksSignal,
     bitcoinClient,
     signBitcoinTx,
+    shownRef,
     addMissingTapInternalKeys,
     getAssumedSigningConfig,
     catIdHint,
