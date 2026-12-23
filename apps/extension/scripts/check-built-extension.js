@@ -68,8 +68,11 @@ export function checkBuiltExtension(folder) {
   return problems;
 }
 
-// The path this was started with can lead through a link; the one of the module does not.
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Either path can lead through a link.
+if (
+  process.argv[1] &&
+  fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
+) {
   const folder = path.resolve(process.argv[2] ?? 'dist');
   const problems = checkBuiltExtension(folder);
   if (problems.length > 0) {
