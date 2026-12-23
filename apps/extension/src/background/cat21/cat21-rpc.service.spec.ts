@@ -233,6 +233,31 @@ function spentTxids(psbt: Uint8Array): string[] {
   return txids;
 }
 
+/** A ready preview that showed `FUNDING_COIN` as clean. */
+function cleanPreview(): FundingPreviewState {
+  return {
+    status: 'ready',
+    assets: null,
+    fundingUtxo: { ...FUNDING_COIN, bucket: 'clean' },
+    cause: null,
+    picker: {
+      candidates: [],
+      recommended: null,
+      recommendationStatus: 'auto',
+      candidateFees: [],
+      droppedSelection: null,
+      recommendedUsable: true,
+    },
+    costs: {
+      vsize: 200,
+      feeSats: 1_000,
+      changeSats: null,
+      absorbedSubDustSats: null,
+      catSats: null,
+    },
+  };
+}
+
 /** Runs one of the three funding actions with the coin the dialog pinned. */
 function runFunded(
   service: Cat21RpcService,
@@ -726,28 +751,7 @@ describe('Cat21RpcService.mint', () => {
     it.each(['mint', 'transfer', 'place_bid'] as const)(
       "MANUAL %s: a ready preview's clean pin on a coin that now carries assets is refused, never signed",
       async kind => {
-        const readyPreview: FundingPreviewState = {
-          status: 'ready',
-          assets: null,
-          fundingUtxo: { ...FUNDING_COIN, bucket: 'clean' },
-          cause: null,
-          picker: {
-            candidates: [],
-            recommended: null,
-            recommendationStatus: 'auto',
-            candidateFees: [],
-            droppedSelection: null,
-            recommendedUsable: true,
-          },
-          costs: {
-            vsize: 200,
-            feeSats: 1_000,
-            changeSats: null,
-            absorbedSubDustSats: null,
-            catSats: null,
-          },
-        };
-        const pin = fundingPreviewCoin(readyPreview);
+        const pin = fundingPreviewCoin(cleanPreview());
         expect(pin).toMatchObject({ txid: FUNDING_COIN.txid, bucket: 'clean' });
         deps = makeDeps({ classifyOutpoint: vi.fn(() => Promise.resolve(NAMED_ASSETS)) });
         service = new Cat21RpcService(deps);
@@ -761,6 +765,31 @@ describe('Cat21RpcService.mint', () => {
         });
         expect(deps.signWithConfirmation).not.toHaveBeenCalled();
         expect(deps.signBidInputs).not.toHaveBeenCalled();
+      }
+    );
+
+    it.each(['mint', 'transfer', 'place_bid'] as const)(
+      "MANUAL %s: a ready preview's clean pin on a coin whose check fails at the click is refused, never signed",
+      async kind => {
+        const pin = fundingPreviewCoin(cleanPreview());
+        expect(pin).toMatchObject({ txid: FUNDING_COIN.txid, bucket: 'clean' });
+        deps = makeDeps({
+          classifyOutpoint: vi.fn(() => Promise.reject(new Error('ord answered HTTP 503'))),
+        });
+        service = new Cat21RpcService(deps);
+        const result = await runFunded(service, kind, pin);
+        expect(result).toMatchObject({
+          ok: false,
+          value: { reason: 'funding-selection-changed' },
+        });
+        // The coin that was shown is asked about, and no other coin stands in.
+        expect(deps.classifyOutpoint).toHaveBeenCalledWith(
+          `${FUNDING_COIN.txid}:${FUNDING_COIN.vout}`
+        );
+        expect(deps.signWithConfirmation).not.toHaveBeenCalled();
+        expect(deps.signBidInputs).not.toHaveBeenCalled();
+        expect(deps.broadcast).not.toHaveBeenCalled();
+        expect(deps.postBid).not.toHaveBeenCalled();
       }
     );
 
