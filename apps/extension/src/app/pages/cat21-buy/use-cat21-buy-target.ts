@@ -4,7 +4,7 @@
  * Given a cat number (parsed from a bare number OR a shared ask link),
  * this fetches two things:
  *   - the cat's id (its mint txid) + current existence, from cat21-ord
- *     (`fetchCatByNumber`): the `catId` the SDK gate + buy builder need;
+ *     (`findCatByNumber`): the `catId` the SDK gate + buy builder need;
  *   - the cat's active orderbook ask (`fetchCat21AskForCat`):
  *     the ask price + seller payment address, when the cat is listed.
  *
@@ -17,9 +17,10 @@
  */
 import { useCallback, useState } from 'react';
 
+import { NoServerError } from '@leather.io/models';
 import { getCat21OrdApiClient } from '@leather.io/services';
 
-import { fetchCatByNumber } from '@shared/cat21/cat21-ord-cats';
+import { findCatByNumber } from '@shared/cat21/cat21-ord-cats';
 
 import { fetchCat21AskForCat } from '@app/common/cat21-orderbook/cat21-orderbook-client';
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
@@ -41,6 +42,7 @@ type Cat21BuyTargetView =
     }
   /** cat21-ord doesn't know this cat number (never minted / bad number). */
   | { step: 'not-found' }
+  /** Whether there is such a cat is not known: cat21-ord was not asked or did not answer. */
   | { step: 'error'; detail: string };
 
 interface UseCat21BuyTargetResult {
@@ -48,6 +50,12 @@ interface UseCat21BuyTargetResult {
   /** Resolve the target for a parsed discovery input. */
   resolve(target: ParsedBuyTarget): void;
   reset(): void;
+}
+
+/** Why the cat could not be looked up, for the sentence on the page. */
+function lookUpFailure(err: unknown): string {
+  if (err instanceof NoServerError) return 'this network has no list of cats.';
+  return 'the list of cats did not answer. Try again.';
 }
 
 export function useCat21BuyTarget(): UseCat21BuyTargetResult {
@@ -68,12 +76,15 @@ export function useCat21BuyTarget(): UseCat21BuyTargetResult {
         let catId: string;
         let resolvedNumber: number;
         try {
-          const cat = await fetchCatByNumber(getCat21OrdApiClient(), catNumber);
+          const cat = await findCatByNumber(getCat21OrdApiClient(), catNumber);
+          if (cat === null) {
+            setView({ step: 'not-found' });
+            return;
+          }
           catId = cat.catId;
           resolvedNumber = cat.number;
-        } catch {
-          // cat21-ord 404s (or fails to parse) on an unknown cat number.
-          setView({ step: 'not-found' });
+        } catch (err) {
+          setView({ step: 'error', detail: lookUpFailure(err) });
           return;
         }
 

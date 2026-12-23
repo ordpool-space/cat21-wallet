@@ -6,7 +6,8 @@
  *     then fall back to the orderbook ask, NEVER from an on-chain owner lookup
  *     (payment-address-provenance HARD RULE). This spec pins that precedence:
  *     when a link value and an ask value disagree, the link wins.
- *   - cat21-ord not knowing the number is `not-found`, not an error.
+ *   - cat21-ord not knowing the number (404) is `not-found`; any other failure
+ *     is an error, since nobody said that there is no such cat.
  *   - a missing (or failed) ask is best-effort context, never fatal: the
  *     target still resolves `ready`, with whatever the link carried.
  *
@@ -17,6 +18,8 @@
  */
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { NoServerError } from '@leather.io/models';
 
 import { useCat21BuyTarget } from './use-cat21-buy-target';
 
@@ -157,7 +160,9 @@ describe('useCat21BuyTarget', () => {
   });
 
   it('is not-found when cat21-ord does not know the cat number', async () => {
-    fetchCat21.mockRejectedValueOnce(new Error('404'));
+    fetchCat21.mockRejectedValueOnce(
+      Object.assign(new Error('404'), { response: { status: 404 } })
+    );
 
     const { result } = renderHook(() => useCat21BuyTarget());
     act(() =>
@@ -166,6 +171,23 @@ describe('useCat21BuyTarget', () => {
 
     await waitFor(() => expect(result.current.view.step).toBe('not-found'));
     // A cat that doesn't exist must never reach the ask read.
+    expect(fetchCat21AskForCat).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [new NoServerError('cat21-ord', 'signet'), 'this network has no list of cats.'],
+    [new Error('Network Error'), 'the list of cats did not answer. Try again.'],
+    [
+      Object.assign(new Error('503'), { response: { status: 503 } }),
+      'the list of cats did not answer. Try again.',
+    ],
+  ])('is an error, not an unknown cat, when nobody answered: %s', async (error, detail) => {
+    fetchCat21.mockRejectedValueOnce(error);
+
+    const { result } = renderHook(() => useCat21BuyTarget());
+    act(() => result.current.resolve({ catNumber: 42, askSats: null, sellerPaymentAddress: null }));
+
+    await waitFor(() => expect(result.current.view).toEqual({ step: 'error', detail }));
     expect(fetchCat21AskForCat).not.toHaveBeenCalled();
   });
 
