@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { SAT_AMOUNT_INPUT_ERROR } from '@app/common/sat-amount-input';
+
 import { parseBuyTargetInput, validateAndCoerceBuyForm } from './cat21-buy-form.helper';
 
 const VALID_CAT_ID = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
@@ -90,7 +92,14 @@ describe('validateAndCoerceBuyForm', () => {
     const result = validateAndCoerceBuyForm(args({ bidSats: '21000.5' }));
     expect(result.ok).toBe(false);
     if (result.ok) throw new Error('expected error');
-    expect(result.errors.bidSats).toBeDefined();
+    expect(result.errors.bidSats).toBe(SAT_AMOUNT_INPUT_ERROR);
+  });
+
+  it('asks for the bid while the field is empty', () => {
+    const result = validateAndCoerceBuyForm(args({ bidSats: '' }));
+    if (result.ok) throw new Error('expected error');
+    expect(result.errors.bidSats).toBe('Enter your bid');
+    expect(result.empty).toEqual(['bidSats']);
   });
 
   it('rejects a non-positive fee rate', () => {

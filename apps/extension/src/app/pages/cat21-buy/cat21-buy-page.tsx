@@ -13,6 +13,7 @@ import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
 
 import { Cat21FormField } from '../cat21-shared/cat21-form-field';
+import { shownFieldErrors } from '../cat21-shared/field-errors';
 import {
   type Cat21BuyFormValues,
   DEFAULT_BUY_FORM_VALUES,
@@ -159,7 +160,7 @@ export function Cat21BuyPage() {
                 catNumber: ready.catNumber,
                 sellerPaymentAddress,
               });
-              const fieldErrors = validation.ok ? null : validation.errors;
+              const fieldErrors = shownFieldErrors(validation, globalError !== null);
 
               return (
                 <Form data-testid="cat21-buy-form">
@@ -167,7 +168,6 @@ export function Cat21BuyPage() {
                     <Cat21FormField
                       label="Your bid (sat)"
                       name="bidSats"
-                      type="number"
                       value={values.bidSats}
                       onChange={handleChange}
                       error={fieldErrors?.bidSats}

@@ -1,11 +1,11 @@
-import { BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE, NBSP, isRelayableFeeRate } from 'ordpool-sdk/core';
-
+import { parseSatAmountInput } from '@app/common/sat-amount-input';
 import type { Cat21MintIntent } from '@background/cat21/types';
 
+import { parseFeeRateField } from '../cat21-shared/fee-rate-field';
+
 /**
- * Form-values shape used by the Cat21 mint page. Numeric fields are
- * typed as `string` because HTML form inputs always emit strings;
- * coercion to numbers happens at submit time inside
+ * Form-values shape used by the Cat21 mint page. Numeric fields hold
+ * the text as typed; coercion to numbers happens at submit time inside
  * `validateAndCoerceMintForm`. The tip is optional; an empty
  * `tipValueSats` means "no tip output" (consistent with how the SDK
  * mint builder skips output 1 when tip value is 0).
@@ -47,6 +47,7 @@ type Cat21MintFormResult =
  *     (`isRelayableFeeRate`, the SDK gate's own floor); fractional
  *     rates are valid, the fee in sats is rounded up when built.
  *   - tip: BOTH address and value are required if EITHER is present.
+ *     Whole sats, read by `parseSatAmountInput`.
  *     Empty value AND empty address = no tip. Value 0 with a
  *     non-empty address rejects (use empty value instead).
  */
@@ -66,35 +67,25 @@ export function validateAndCoerceMintForm(values: Cat21MintFormValues): Cat21Min
     errors.errors.recipient = 'Recipient address is required';
   }
 
-  const feeRate = Number(values.feeRate);
-  let feeRateValid = true;
-  if (!isRelayableFeeRate(feeRate)) {
-    errors.errors.feeRate = `Fee rate must be at least ${BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE}${NBSP}sat/vB`;
-    feeRateValid = false;
-  }
+  const feeRate = parseFeeRateField(values.feeRate);
+  if (!feeRate.ok) errors.errors.feeRate = feeRate.error;
 
   const tipAddress = values.tipAddress.trim();
-  const tipValueRaw = values.tipValueSats.trim();
-  const tipPartial =
-    (tipAddress.length > 0 && tipValueRaw.length === 0) ||
-    (tipAddress.length === 0 && tipValueRaw.length > 0);
+  const tipValue = parseSatAmountInput(values.tipValueSats);
+  const tipPartial = tipAddress.length > 0 !== (tipValue.kind !== 'empty');
   if (tipPartial) {
     errors.errors.tipAddress = 'Tip needs both an address and a value (or leave both blank)';
     errors.errors.tipValueSats = 'Tip needs both an address and a value (or leave both blank)';
   }
 
   let tip: { address: string; value: number } | undefined;
-  if (!tipPartial && tipAddress.length > 0 && tipValueRaw.length > 0) {
-    const tipValue = Number(tipValueRaw);
-    if (!Number.isFinite(tipValue) || !Number.isInteger(tipValue) || tipValue <= 0) {
-      errors.errors.tipValueSats = 'Tip must be a positive integer (sat)';
-    } else {
-      tip = { address: tipAddress, value: tipValue };
-    }
+  if (tipValue.kind === 'invalid') errors.errors.tipValueSats = tipValue.message;
+  if (tipValue.kind === 'amount' && !tipPartial) {
+    if (tipValue.sats === 0) errors.errors.tipValueSats = 'Tip must be a positive integer (sat)';
+    else tip = { address: tipAddress, value: tipValue.sats };
   }
 
-  const anyError = Object.values(errors.errors).some(v => v !== undefined);
-  if (anyError || !feeRateValid) {
+  if (!feeRate.ok || Object.values(errors.errors).some(v => v !== undefined)) {
     return errors;
   }
 
@@ -102,7 +93,7 @@ export function validateAndCoerceMintForm(values: Cat21MintFormValues): Cat21Min
     ok: true,
     intent: {
       recipient,
-      feeRate,
+      feeRate: feeRate.feeRate,
       ...(tip !== undefined ? { tip } : {}),
     },
   };

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { SAT_AMOUNT_INPUT_ERROR } from '@app/common/sat-amount-input';
+
 import {
   DEFAULT_WIZARD_VALUES,
   coerceAllowedOperations,
@@ -65,9 +67,7 @@ describe('validateAndCoerceWizardValues', () => {
       });
       expect(result.ok).toBe(false);
       if (!result.ok) {
-        expect(result.errors.dailyCapSats).toMatch(
-          /^Daily cap .*must be a positive integer \(sat\)$/
-        );
+        expect(result.errors.dailyCapSats).toBe(SAT_AMOUNT_INPUT_ERROR);
       }
     });
 
@@ -130,6 +130,30 @@ describe('validateAndCoerceWizardValues', () => {
         expect(result.errors.maxFeeRateSatPerVbyte).toBeDefined();
         expect(result.errors.floorPriceSatsPerCat).toBeDefined();
       }
+    });
+  });
+
+  describe('the three sats limits', () => {
+    const limits = ['maxSpendPerActionSats', 'dailyCapSats', 'floorPriceSatsPerCat'] as const;
+
+    it.each(limits)('%s: digits with spaces are the amount', field => {
+      const result = validateAndCoerceWizardValues({ ...DEFAULT_WIZARD_VALUES, [field]: '50 000' });
+      expect(result.ok ? result.policy[field] : result.errors).toBe(50_000);
+    });
+
+    it.each(limits.flatMap(field => ['21,000', '21.000', '1e6', '-5'].map(text => [field, text])))(
+      '%s: %j is refused with the sentence',
+      (field, text) => {
+        const result = validateAndCoerceWizardValues({ ...DEFAULT_WIZARD_VALUES, [field]: text });
+        expect(result.ok ? null : result.errors).toMatchObject({ [field]: SAT_AMOUNT_INPUT_ERROR });
+      }
+    );
+
+    it.each(limits)('%s: an empty field is refused as missing, neither 0 nor no limit', field => {
+      const result = validateAndCoerceWizardValues({ ...DEFAULT_WIZARD_VALUES, [field]: '' });
+      if (result.ok) throw new Error('taken');
+      expect(result.errors[field]).toMatch(/ is missing$/u);
+      expect(result.empty).toEqual([field]);
     });
   });
 

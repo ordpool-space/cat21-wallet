@@ -1,6 +1,8 @@
 import { parseCatId } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
+import { SAT_AMOUNT_INPUT_ERROR } from '@app/common/sat-amount-input';
+
 import {
   DEFAULT_CREATE_ASK_FORM_VALUES,
   createAskIntentFor,
@@ -68,8 +70,10 @@ describe('validateAndCoerceCreateAskForm', () => {
         paymentAddress: 'bc1qaaa',
       });
       expect(result.ok).toBe(false);
-      if (!result.ok)
-        expect(result.errors.priceSats).toBe('Price must be a positive integer (sat)');
+      if (!result.ok) {
+        expect(result.errors.priceSats).toBe('Enter a price');
+        expect(result.empty).toEqual(['priceSats']);
+      }
     });
 
     it('rejects a malformed cat number', () => {
@@ -109,8 +113,7 @@ describe('validateAndCoerceCreateAskForm', () => {
         paymentAddress: 'bc1qaaa',
       });
       expect(result.ok).toBe(false);
-      if (!result.ok)
-        expect(result.errors.priceSats).toBe('Price must be a positive integer (sat)');
+      if (!result.ok) expect(result.errors.priceSats).toBe(SAT_AMOUNT_INPUT_ERROR);
     });
 
     it('rejects a non-positive price', () => {
@@ -120,7 +123,7 @@ describe('validateAndCoerceCreateAskForm', () => {
         paymentAddress: 'bc1qaaa',
       });
       expect(result.ok).toBe(false);
-      if (!result.ok) expect(result.errors.priceSats).toMatch(/positive integer/);
+      if (!result.ok) expect(result.errors.priceSats).toBe('Price must be at least 546\u00A0sat');
     });
 
     it('rejects an empty payment address', () => {

@@ -16,6 +16,7 @@ import { useNativeSegwitAccountIndexAddressIndexZero } from '@app/store/accounts
 
 import { Cat21FormField } from '../cat21-shared/cat21-form-field';
 import { lookupCatIdByNumber, parseCatNumberField } from '../cat21-shared/cat-number-field';
+import { shownFieldErrors } from '../cat21-shared/field-errors';
 import { prefilledCatNumberOf } from '../cat21-shared/prefilled-cat-number';
 import {
   type Cat21CreateAskFormValues,
@@ -105,7 +106,7 @@ export function Cat21CreateAskPage() {
     >
       {({ handleChange, handleSubmit, values, isSubmitting }) => {
         const validation = validateAndCoerceCreateAskForm(values);
-        const fieldErrors = validation.ok ? null : validation.errors;
+        const fieldErrors = shownFieldErrors(validation, globalError !== null);
         const payoutError =
           fieldErrors?.paymentAddress ?? ownPayoutError(values.paymentAddress, ownPaymentAddress);
         // The title and the "already listed" panel name the cat the field
@@ -175,7 +176,6 @@ export function Cat21CreateAskPage() {
                   <Cat21FormField
                     label="Asking price (sat)"
                     name="priceSats"
-                    type="number"
                     value={values.priceSats}
                     onChange={handleChange}
                     error={fieldErrors?.priceSats}

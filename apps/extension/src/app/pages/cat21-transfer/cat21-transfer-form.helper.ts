@@ -1,13 +1,9 @@
-import {
-  BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE,
-  type CatId,
-  NBSP,
-  isRelayableFeeRate,
-} from 'ordpool-sdk/core';
+import type { CatId } from 'ordpool-sdk/core';
 
 import type { Cat21TransferIntent } from '@background/cat21/types';
 
 import { parseCatNumberField } from '../cat21-shared/cat-number-field';
+import { parseFeeRateField } from '../cat21-shared/fee-rate-field';
 
 /**
  * Form-values shape for the Send page. The cat is named by its number,
@@ -55,16 +51,14 @@ export function validateAndCoerceTransferForm(
     errors.errors.recipient = 'Recipient address is required';
   }
 
-  const feeRate = Number(values.feeRate);
-  if (!isRelayableFeeRate(feeRate)) {
-    errors.errors.feeRate = `Fee rate must be at least ${BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE}${NBSP}sat/vB`;
-  }
+  const feeRate = parseFeeRateField(values.feeRate);
+  if (!feeRate.ok) errors.errors.feeRate = feeRate.error;
 
-  if (!cat.ok || Object.values(errors.errors).some(v => v !== undefined)) {
+  if (!cat.ok || !feeRate.ok || Object.values(errors.errors).some(v => v !== undefined)) {
     return errors;
   }
 
-  return { ok: true, catNumber: cat.catNumber, recipient, feeRate };
+  return { ok: true, catNumber: cat.catNumber, recipient, feeRate: feeRate.feeRate };
 }
 
 /** The send intent for the looked-up cat. */

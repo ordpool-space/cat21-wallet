@@ -15,6 +15,7 @@ import {
 } from '@app/store/agent-policy/agent-policy.hooks';
 
 import { Cat21FormField } from '../cat21-shared/cat21-form-field';
+import { shownFieldErrors } from '../cat21-shared/field-errors';
 import {
   AGENT_OPERATION_KINDS,
   type AgentPolicyWizardValues,
@@ -111,7 +112,7 @@ export function Cat21AgentPolicyWizard() {
     >
       {({ handleChange, handleSubmit, values, isSubmitting, setFieldValue }) => {
         const validation = validateAndCoerceWizardValues(values);
-        const fieldErrors = validation.ok ? null : validation.errors;
+        const fieldErrors = shownFieldErrors(validation, globalError !== null);
 
         return (
           <Content>
@@ -135,7 +136,6 @@ export function Cat21AgentPolicyWizard() {
                   <Cat21FormField
                     label="Per-action cap (sat)"
                     name="maxSpendPerActionSats"
-                    type="number"
                     value={values.maxSpendPerActionSats}
                     onChange={handleChange}
                     error={fieldErrors?.maxSpendPerActionSats}
@@ -143,7 +143,6 @@ export function Cat21AgentPolicyWizard() {
                   <Cat21FormField
                     label="Daily cap (sat)"
                     name="dailyCapSats"
-                    type="number"
                     value={values.dailyCapSats}
                     onChange={handleChange}
                     error={fieldErrors?.dailyCapSats}
@@ -160,7 +159,6 @@ export function Cat21AgentPolicyWizard() {
                   <Cat21FormField
                     label="Floor price per cat (sat)"
                     name="floorPriceSatsPerCat"
-                    type="number"
                     value={values.floorPriceSatsPerCat}
                     onChange={handleChange}
                     error={fieldErrors?.floorPriceSatsPerCat}

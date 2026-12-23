@@ -1,8 +1,10 @@
 import { CAT21_POSTAGE_SATS, type CatId, NBSP } from 'ordpool-sdk/core';
 
+import { parseSatAmountInput } from '@app/common/sat-amount-input';
 import type { Cat21CreateAskIntent } from '@background/cat21/types';
 
 import { parseCatNumberField } from '../cat21-shared/cat-number-field';
+import type { RefusedForm } from '../cat21-shared/field-errors';
 
 /**
  * Form-values shape for the List-for-sale page. The cat is named by its
@@ -29,13 +31,15 @@ export const DEFAULT_CREATE_ASK_FORM_VALUES: Cat21CreateAskFormValues = {
 
 type Cat21CreateAskFormResult =
   | { ok: true; catNumber: number; priceSats: number; paymentAddress: string }
-  | { ok: false; errors: Record<keyof Cat21CreateAskFormValues, string | undefined> };
+  | RefusedForm<keyof Cat21CreateAskFormValues>;
 
 export function validateAndCoerceCreateAskForm(
   values: Cat21CreateAskFormValues
 ): Cat21CreateAskFormResult {
+  const price = parseSatAmountInput(values.priceSats);
   const errors: Cat21CreateAskFormResult & { ok: false } = {
     ok: false,
+    empty: price.kind === 'empty' ? ['priceSats'] : [],
     errors: {
       catNumber: undefined,
       priceSats: undefined,
@@ -46,10 +50,9 @@ export function validateAndCoerceCreateAskForm(
   const cat = parseCatNumberField(values.catNumber);
   if (!cat.ok) errors.errors.catNumber = cat.error;
 
-  const priceSats = Number(values.priceSats);
-  if (!Number.isFinite(priceSats) || !Number.isInteger(priceSats) || priceSats <= 0) {
-    errors.errors.priceSats = 'Price must be a positive integer (sat)';
-  } else if (priceSats < CAT21_POSTAGE_SATS) {
+  if (price.kind === 'empty') errors.errors.priceSats = 'Enter a price';
+  if (price.kind === 'invalid') errors.errors.priceSats = price.message;
+  if (price.kind === 'amount' && price.sats < CAT21_POSTAGE_SATS) {
     errors.errors.priceSats = `Price must be at least ${CAT21_POSTAGE_SATS}${NBSP}sat`;
   }
 
@@ -58,11 +61,15 @@ export function validateAndCoerceCreateAskForm(
     errors.errors.paymentAddress = 'Payment address is required';
   }
 
-  if (!cat.ok || Object.values(errors.errors).some(v => v !== undefined)) {
+  if (
+    !cat.ok ||
+    price.kind !== 'amount' ||
+    Object.values(errors.errors).some(v => v !== undefined)
+  ) {
     return errors;
   }
 
-  return { ok: true, catNumber: cat.catNumber, priceSats, paymentAddress };
+  return { ok: true, catNumber: cat.catNumber, priceSats: price.sats, paymentAddress };
 }
 
 /**

@@ -3244,6 +3244,74 @@ describe('a refused form submit leaves the cat21 form usable', () => {
 });
 
 /**
+ * An amount in sats is read in one place, `src/app/common/sat-amount-input.ts`:
+ * whole digits with spaces, everything else refused with one sentence. It needs
+ * the text as typed, so a sats field is a text field: `type="number"` lets the
+ * browser and Formik change the text before a form sees it.
+ */
+describe('cat forms: every number field is read by its one reader', () => {
+  // The readers themselves: a cat number is checked for digits first, a fee rate has a floor.
+  const READERS = [
+    'src/app/pages/cat21-shared/cat-number-field.ts',
+    'src/app/pages/cat21-shared/fee-rate-field.ts',
+  ];
+  const NUMBER_READ =
+    /\b(?:Number|BigInt|BigNumber|parseInt|parseFloat)\s*\(|\bNumber\.parse|\.valueAsNumber\b/u;
+  const pages = join(EXTENSION_ROOT, 'src/app/pages');
+  const formDirs = readdirSync(pages).filter(
+    dir => dir.startsWith('cat21-') && dir !== 'cat21-confirm'
+  );
+  const files = findFiles(
+    formDirs.map(dir => join(pages, dir)),
+    ['.ts', '.tsx']
+  ).filter(file => !/\.spec\.tsx?$/u.test(file));
+  /** Each form field's own source, from `<Cat21FormField` to its end. */
+  const fields = files.flatMap(file =>
+    Array.from(read(file).matchAll(/<Cat21FormField\b[\s\S]*?\n\s*\/>/gu), m => ({
+      file,
+      src: m[0],
+    }))
+  );
+  function isSatsField(src: string) {
+    return /label="[^"]*\(sat[,)]/u.test(src);
+  }
+
+  it('no cat form turns text into a number itself', () => {
+    const own = files
+      .map(file => relative(EXTENSION_ROOT, file))
+      .filter(file => !READERS.includes(file));
+    expect(own.length).toBeGreaterThan(10);
+    expect(own.filter(file => NUMBER_READ.test(read(join(EXTENSION_ROOT, file))))).toEqual([]);
+  });
+
+  it('a sats field is a text field, and only a fee rate is a number field', () => {
+    const sats = fields.filter(({ src }) => isSatsField(src));
+    expect(sats.map(({ src }) => /name="(\w+)"/u.exec(src)?.[1]).sort()).toEqual([
+      'bidSats',
+      'dailyCapSats',
+      'floorPriceSatsPerCat',
+      'maxSpendPerActionSats',
+      'priceSats',
+      'tipValueSats',
+    ]);
+    const numberFields = fields.filter(({ src }) => /type="number"/u.test(src));
+    expect(numberFields.length).toBeGreaterThan(0);
+    expect(numberFields.filter(({ src }) => !/label="[^"]*\(sat\/vB\)"/u.test(src))).toEqual([]);
+  });
+
+  it('every helper of a sats field reads it with parseSatAmountInput', () => {
+    for (const helper of [
+      'cat21-mint/cat21-mint-form.helper.ts',
+      'cat21-create-ask/cat21-create-ask-form.helper.ts',
+      'cat21-buy/cat21-buy-form.helper.ts',
+      'cat21-agent-policy-wizard/cat21-agent-policy-wizard.helper.ts',
+    ]) {
+      expect(read(join(pages, helper)), helper).toMatch(/= parseSatAmountInput\(/u);
+    }
+  });
+});
+
+/**
  * A cat is not an inscription: its id is its mint txid (`CatId`). cat21-ord
  * keys a cat `<txid>i0`, and the extension converts between the two in one
  * module only, `src/shared/cat21/cat21-ord-cats.ts`. Every other module asks

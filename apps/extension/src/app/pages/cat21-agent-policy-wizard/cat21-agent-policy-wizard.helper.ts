@@ -1,10 +1,9 @@
-import {
-  type AgentActionKind,
-  type AgentPolicy,
-  BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE,
-  NBSP,
-  isRelayableFeeRate,
-} from 'ordpool-sdk/core';
+import type { AgentActionKind, AgentPolicy } from 'ordpool-sdk/core';
+
+import { SAT_AMOUNT_INPUT_ERROR, parseSatAmountInput } from '@app/common/sat-amount-input';
+
+import { parseFeeRateField } from '../cat21-shared/fee-rate-field';
+import type { RefusedForm } from '../cat21-shared/field-errors';
 
 /**
  * The operation kinds the wizard's allowlist UI offers. Order is fixed
@@ -21,9 +20,9 @@ export const AGENT_OPERATION_KINDS: readonly AgentActionKind[] = [
 ];
 
 /**
- * Form-values shape used by the wizard. Numeric fields are typed as
- * `string` because HTML form inputs always emit strings; we coerce
- * to numbers via `validateAndCoerceWizardValues` at submit time.
+ * Form-values shape used by the wizard. Numeric fields hold the
+ * text as typed; we coerce to numbers via
+ * `validateAndCoerceWizardValues` at submit time.
  *
  * The "free-form" field `allowedCounterpartiesRaw` is split on `,` and
  * `\n` at submit. Empty (whitespace only) means "allow any".
@@ -76,9 +75,11 @@ export const DEFAULT_WIZARD_VALUES: AgentPolicyWizardValues = {
   },
 };
 
+type SatLimitField = 'maxSpendPerActionSats' | 'dailyCapSats' | 'floorPriceSatsPerCat';
+
 type AgentPolicyValidationResult =
   | { ok: true; policy: AgentPolicy }
-  | { ok: false; errors: Record<keyof AgentPolicyWizardValues, string | undefined> };
+  | RefusedForm<keyof AgentPolicyWizardValues>;
 
 /**
  * Collapse the checkbox map into the SDK's allowlist shape. Returns
@@ -109,8 +110,8 @@ export function coerceAllowedOperations(
  * strings the wizard can drop next to each input.
  *
  * Rules:
- *   - the three sat fields: positive integer (parseable as a Number AND
- *     `Number.isInteger` AND > 0)
+ *   - the three sat fields: whole sats above 0 (`parseSatAmountInput`); an
+ *     empty one is refused, never read as 0 or as "no limit"
  *   - the fee-rate ceiling: a relayable rate, fractional allowed, from the
  *     minimum relay fee up (`isRelayableFeeRate`, the SDK gate's own floor)
  *   - `allowedCounterpartiesRaw`: split on `,` and `\n`, trim, drop
@@ -123,8 +124,10 @@ export function coerceAllowedOperations(
 export function validateAndCoerceWizardValues(
   values: AgentPolicyWizardValues
 ): AgentPolicyValidationResult {
+  const empty: (keyof AgentPolicyWizardValues)[] = [];
   const errors: AgentPolicyValidationResult & { ok: false } = {
     ok: false,
+    empty,
     errors: {
       enabled: undefined,
       maxSpendPerActionSats: undefined,
@@ -136,39 +139,23 @@ export function validateAndCoerceWizardValues(
     },
   };
 
-  function coercePositiveInt(
-    raw: string,
-    field: keyof AgentPolicyWizardValues,
-    label: string
-  ): number | null {
-    const n = Number(raw);
-    if (!Number.isFinite(n) || !Number.isInteger(n) || n <= 0) {
-      errors.errors[field] = `${label} must be a positive integer (sat)`;
-      return null;
-    }
-    return n;
+  function coerceLimit(field: SatLimitField, label: string): number | null {
+    const limit = parseSatAmountInput(values[field]);
+    if (limit.kind === 'amount' && limit.sats > 0) return limit.sats;
+    if (limit.kind === 'empty') empty.push(field);
+    errors.errors[field] = {
+      amount: `${label} must be a positive integer (sat)`,
+      empty: `${label} is missing`,
+      invalid: SAT_AMOUNT_INPUT_ERROR,
+    }[limit.kind];
+    return null;
   }
 
-  const maxSpendPerActionSats = coercePositiveInt(
-    values.maxSpendPerActionSats,
-    'maxSpendPerActionSats',
-    'Per-action cap'
-  );
-  const dailyCapSats = coercePositiveInt(values.dailyCapSats, 'dailyCapSats', 'Daily cap');
-  function coerceFeeRate(raw: string): number | null {
-    const n = Number(raw);
-    if (!isRelayableFeeRate(n)) {
-      errors.errors.maxFeeRateSatPerVbyte = `Max fee-rate must be at least ${BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE}${NBSP}sat/vB`;
-      return null;
-    }
-    return n;
-  }
-  const maxFeeRateSatPerVbyte = coerceFeeRate(values.maxFeeRateSatPerVbyte);
-  const floorPriceSatsPerCat = coercePositiveInt(
-    values.floorPriceSatsPerCat,
-    'floorPriceSatsPerCat',
-    'Floor price per cat'
-  );
+  const maxSpendPerActionSats = coerceLimit('maxSpendPerActionSats', 'Per-action cap');
+  const dailyCapSats = coerceLimit('dailyCapSats', 'Daily cap');
+  const maxFeeRate = parseFeeRateField(values.maxFeeRateSatPerVbyte, 'Max fee-rate');
+  if (!maxFeeRate.ok) errors.errors.maxFeeRateSatPerVbyte = maxFeeRate.error;
+  const floorPriceSatsPerCat = coerceLimit('floorPriceSatsPerCat', 'Floor price per cat');
 
   const allowedCounterparties = values.allowedCounterpartiesRaw
     .split(/[,\n]+/u)
@@ -178,7 +165,7 @@ export function validateAndCoerceWizardValues(
   if (
     maxSpendPerActionSats === null ||
     dailyCapSats === null ||
-    maxFeeRateSatPerVbyte === null ||
+    !maxFeeRate.ok ||
     floorPriceSatsPerCat === null
   ) {
     return errors;
@@ -189,7 +176,7 @@ export function validateAndCoerceWizardValues(
   // protocol invariant.
   if (dailyCapSats < maxSpendPerActionSats) {
     return {
-      ok: false,
+      ...errors,
       errors: {
         ...errors.errors,
         dailyCapSats: 'Daily cap must be at least the per-action cap',
@@ -205,7 +192,7 @@ export function validateAndCoerceWizardValues(
       enabled: values.enabled,
       maxSpendPerActionSats,
       dailyCapSats,
-      maxFeeRateSatPerVbyte,
+      maxFeeRateSatPerVbyte: maxFeeRate.feeRate,
       floorPriceSatsPerCat,
       allowedCounterparties,
       ...(allowedOperations !== undefined ? { allowedOperations } : {}),

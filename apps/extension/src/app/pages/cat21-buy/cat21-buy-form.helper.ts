@@ -1,11 +1,11 @@
-import {
-  BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE,
-  NBSP,
-  isRelayableFeeRate,
-  parseBidQueryParams,
-} from 'ordpool-sdk/core';
+import { parseBidQueryParams } from 'ordpool-sdk/core';
 
+import { parseSatAmountInput } from '@app/common/sat-amount-input';
 import type { Cat21PlaceBidIntent } from '@background/cat21/types';
+
+import { parseCatNumberField } from '../cat21-shared/cat-number-field';
+import { parseFeeRateField } from '../cat21-shared/fee-rate-field';
+import type { RefusedForm } from '../cat21-shared/field-errors';
 
 /**
  * Pure helpers for the Cat21 Buy page. Two jobs:
@@ -57,9 +57,8 @@ export function parseBuyTargetInput(input: string): ParsedBuyTarget {
   if (trimmed.length === 0) {
     return { catNumber: null, askSats: null, sellerPaymentAddress: null };
   }
-  if (/^\d+$/u.test(trimmed)) {
-    return { catNumber: Number(trimmed), askSats: null, sellerPaymentAddress: null };
-  }
+  const bare = parseCatNumberField(trimmed);
+  if (bare.ok) return { catNumber: bare.catNumber, askSats: null, sellerPaymentAddress: null };
   const parsed = parseBidQueryParams(extractQueryParams(trimmed));
   return {
     catNumber: parsed.catNumber,
@@ -86,7 +85,7 @@ function extractQueryParams(input: string): URLSearchParams {
 
 type Cat21BuyFormResult =
   | { ok: true; intent: Cat21PlaceBidIntent }
-  | { ok: false; errors: Record<keyof Cat21BuyFormValues, string | undefined> };
+  | RefusedForm<keyof Cat21BuyFormValues>;
 
 /**
  * Coerce the resolved target + bid/fee inputs into a `Cat21PlaceBidIntent`.
@@ -100,33 +99,32 @@ export function validateAndCoerceBuyForm(args: {
   catNumber: number;
   sellerPaymentAddress: string;
 }): Cat21BuyFormResult {
+  const bid = parseSatAmountInput(args.values.bidSats);
   const errors: Cat21BuyFormResult & { ok: false } = {
     ok: false,
+    empty: bid.kind === 'empty' ? ['bidSats'] : [],
     errors: { bidSats: undefined, feeRate: undefined },
   };
 
-  const bidSats = Number(args.values.bidSats);
-  if (!Number.isFinite(bidSats) || !Number.isInteger(bidSats) || bidSats <= 0) {
+  if (bid.kind === 'empty') errors.errors.bidSats = 'Enter your bid';
+  if (bid.kind === 'invalid') errors.errors.bidSats = bid.message;
+  if (bid.kind === 'amount' && bid.sats === 0) {
     errors.errors.bidSats = 'Bid must be a positive integer (sat)';
   }
 
-  const feeRate = Number(args.values.feeRate);
-  if (!isRelayableFeeRate(feeRate)) {
-    errors.errors.feeRate = `Fee rate must be at least ${BITCOIN_MIN_RELAY_FEE_SAT_PER_VBYTE}${NBSP}sat/vB`;
-  }
+  const feeRate = parseFeeRateField(args.values.feeRate);
+  if (!feeRate.ok) errors.errors.feeRate = feeRate.error;
 
-  if (Object.values(errors.errors).some(v => v !== undefined)) {
-    return errors;
-  }
+  if (bid.kind !== 'amount' || bid.sats === 0 || !feeRate.ok) return errors;
 
   return {
     ok: true,
     intent: {
       catId: args.catId,
       catNumber: args.catNumber,
-      bidSats,
+      bidSats: bid.sats,
       sellerPaymentAddress: args.sellerPaymentAddress,
-      feeRate,
+      feeRate: feeRate.feeRate,
       // The cat the buyer chose. The confirm dialog adds everything else on
       // the seller's coin it shows before Approve (`withShownCoinNames`).
       expectedCatIds: [args.catId],

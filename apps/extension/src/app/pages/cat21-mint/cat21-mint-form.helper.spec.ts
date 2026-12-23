@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { SAT_AMOUNT_INPUT_ERROR } from '@app/common/sat-amount-input';
+
 import { DEFAULT_MINT_FORM_VALUES, validateAndCoerceMintForm } from './cat21-mint-form.helper';
 
 describe('validateAndCoerceMintForm', () => {
@@ -150,7 +152,7 @@ describe('validateAndCoerceMintForm', () => {
         tipValueSats: '1.5',
       });
       expect(frac.ok).toBe(false);
-      if (!frac.ok) expect(frac.errors.tipValueSats).toMatch(/positive integer/);
+      if (!frac.ok) expect(frac.errors.tipValueSats).toBe(SAT_AMOUNT_INPUT_ERROR);
     });
   });
 
