@@ -18,6 +18,7 @@
     "sanity:schema-extract": "sanity schema extract --enforce-required-fields",
     "sanity:start": "sanity start",
     "test": "vitest run",
+    "test:unit": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
   },
