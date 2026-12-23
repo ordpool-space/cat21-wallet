@@ -1360,6 +1360,64 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])(
       expect(browser.answers).toEqual([sentAnswer(sent)]);
       expect(mocks.post).toHaveBeenCalledTimes(1);
     });
+
+    /** Cancel closes the window at once. A page of another test can close its own a moment later. */
+    function cancelClosesWindow() {
+      mocks.closeWindow.mockClear();
+      fireEvent.click(screen.getByText('Cancel'));
+      expect(mocks.closeWindow).toHaveBeenCalledTimes(1);
+    }
+    /** The page of the request goes this far, and no further. */
+    async function stopAt(stage: 'approved' | 'signed') {
+      const { session } = browser.chrome.storage;
+      vi.stubGlobal('chrome', {
+        ...browser.chrome,
+        storage: {
+          session: {
+            ...session,
+            set: (items: Record<string, unknown>) =>
+              JSON.stringify(items).includes('"stage":"sending"')
+                ? new Promise<void>(() => undefined)
+                : session.set(items),
+          },
+        },
+      });
+      await openRequest(method);
+      await readable(method);
+      if (stage === 'approved') vi.stubGlobal('fetch', () => new Promise(() => undefined));
+      await approve(method);
+      await waitFor(() =>
+        expect(browser.stored()).toContainEqual(expect.objectContaining({ stage }))
+      );
+    }
+
+    it.each<['approved' | 'signed', ReturnType<typeof answered>]>([
+      ['approved', notSigned],
+      ['signed', notSent],
+    ])('leaves the site the one answer kept when an earlier page %s it', async (stage, kept) => {
+      await stopAt(stage);
+      await showUnread();
+      cancelClosesWindow();
+      await settle();
+      expect(browser.answers).toEqual([]);
+      await endPage();
+      expect(browser.answers).toEqual([kept]);
+      expect(mocks.post).not.toHaveBeenCalled();
+    });
+
+    it('leaves the site the one answer kept when it is pressed again after the read', async () => {
+      await stopAt('approved');
+      const { answer } = await showUnread();
+      cancelClosesWindow();
+      answer();
+      await screen.findByText(alreadyApproved);
+      cancelClosesWindow();
+      await settle();
+      expect(browser.answers).toEqual([]);
+      await endPage();
+      expect(browser.answers).toEqual([notSigned]);
+      expect(mocks.post).not.toHaveBeenCalled();
+    });
   }
 );
 

@@ -6,6 +6,7 @@ import { Route, Routes, useLocation } from 'react-router';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import * as RadixTooltip from '@radix-ui/react-tooltip';
 import * as btc from '@scure/btc-signer';
+import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import {
@@ -51,6 +52,8 @@ import {
 } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 import { PsbtRequest } from '@app/pages/psbt-request/psbt-request';
 import { RpcSignPsbt } from '@app/pages/rpc-sign-psbt/rpc-sign-psbt';
+
+import { PsbtSigner } from './psbt-signer';
 
 /**
  * A site's request to sign a PSBT through the real page, the real signer and a
@@ -1299,6 +1302,87 @@ describe('Confirm of a request that leaves something open', () => {
     await waitFor(() => expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([]));
     await confirm();
     expect(signatures(await signedPsbt())).toEqual([1]);
+  });
+});
+
+describe('Confirm after the end of the request was seen', () => {
+  interface Shown {
+    psbtHex: string;
+    indexesToSign?: number[];
+  }
+  /** The dialog alone; it can get other props, and its coins can be read again. */
+  async function showSeen(props: Shown) {
+    const queries: QueryClient[] = [];
+    function Dialog(shown: Shown) {
+      queries[0] = useQueryClient();
+      return (
+        <RadixTooltip.Provider>
+          <PsbtSigner
+            allowedSighash={undefined}
+            name="Site"
+            origin="https://site.example"
+            onCancel={() => undefined}
+            onSignPsbt={() => Promise.resolve()}
+            {...shown}
+          />
+        </RadixTooltip.Provider>
+      );
+    }
+    const { rerender } = render(<Dialog {...props} />, { wrapper: walletWrapper() });
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    openWindow({ isInView: false });
+    return {
+      show: (other: Partial<Shown>) => rerender(<Dialog {...props} {...other} />),
+      readAgain: () => act(() => void queries[0].refetchQueries()),
+    };
+  }
+  async function expectToWait() {
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toScroll));
+    expect(confirmButton()).toHaveProperty('disabled', true);
+    act(scrollToEnd);
+    expect(confirmButton()).toHaveProperty('disabled', false);
+  }
+
+  it('waits for another PSBT, also when it reads the same', async () => {
+    serveCoins([paymentInput]);
+    const tx = psbtOf([paymentInput]);
+    const { show } = await showSeen({ psbtHex: bytesToHex(tx.toPSBT()) });
+    const before = document.body.textContent;
+    tx.updateInput(0, { sequence: 0 }, true);
+    show({ psbtHex: bytesToHex(tx.toPSBT()) });
+    await expectToWait();
+    expect(document.body.textContent).toBe(before);
+  });
+
+  it('waits when another input is signed', async () => {
+    const inputs = [paymentInput, ordinalsInput];
+    serveCoins(inputs);
+    const psbtHex = bytesToHex(psbtOf(inputs).toPSBT());
+    const { show } = await showSeen({ psbtHex, indexesToSign: [0] });
+    show({ indexesToSign: [0, 1] });
+    await expectToWait();
+  });
+
+  it('waits when the fee cannot be checked any more', async () => {
+    const inputs = [ordinalsInput, foreign(0)];
+    serveCoins(inputs);
+    const { readAgain } = await showSeen({ psbtHex: bytesToHex(psbtOf(inputs).toPSBT()) });
+    serveCoins([ordinalsInput]);
+    readAgain();
+    await screen.findByTestId(SendCryptoAssetSelectors.PsbtFeeUnknown);
+    await expectToWait();
+  });
+
+  it('waits while the coins are read again, and is free when they are the same', async () => {
+    serveCoins([paymentInput]);
+    const { readAgain } = await showSeen({ psbtHex: bytesToHex(psbtOf([paymentInput]).toPSBT()) });
+    const held = Promise.withResolvers<void>();
+    vi.stubGlobal('fetch', (url: string) => held.promise.then(() => api.fetch(url)));
+    readAgain();
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(checkingCoins));
+    expect(confirmButton()).toHaveProperty('disabled', true);
+    held.resolve();
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
   });
 });
 
