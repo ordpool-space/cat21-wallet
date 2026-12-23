@@ -36,14 +36,10 @@ export function CollectiblesEmpty() {
 
   return (
     <Stack gap="space.00" data-testid="collectibles-empty">
-      <Stack gap="space.01" pb="space.04">
-        <styled.h3 textStyle="label.01" margin="0">
-          Get your first NFT
-        </styled.h3>
-        <styled.p textStyle="label.03" color="ink.text-primary" margin="0">
-          Add your first NFT by buying or transferring from another account.
-        </styled.p>
-      </Stack>
+      {/* HACK -- Cat21: says what is there, and offers nothing to buy. */}
+      <styled.h3 textStyle="label.01" margin="0" pb="space.04">
+        No collectibles yet
+      </styled.h3>
 
       {/* HACK -- Cat21: Stacks off in cat21-wallet. The card leads to a
           Stacks address, so it is not shown. */}
