@@ -1221,8 +1221,23 @@ describe('popup-side deps wire every Cat21RpcDeps field', () => {
     // rebuilds them when it changes.
     const src = read(join(REPO_ROOT, HOOK_PATH));
     expect(src).toContain('const networkMode = network.chain.bitcoin.mode;');
-    expect(src).toContain('const contentPorts = ordContentPorts(networkMode);');
+    expect(src).toContain('const contentPorts = ordContentPorts(networkMode, checksSignal);');
     expect(src).toMatch(/\n {4}networkMode,\n/);
+  });
+
+  it('the coin checks of a closed dialog, another account or a locked wallet do not start', () => {
+    // A coin check waits for its turn (`classify-coin.ts`); what asks for it
+    // says when it no longer wants it.
+    const hook = read(join(REPO_ROOT, HOOK_PATH));
+    expect(hook).toContain('const checksSignal = useSignalWhileShown(accountKey);');
+    expect(hook).toMatch(/\n {4}checksSignal,\n/);
+    const background = read(
+      join(REPO_ROOT, 'apps', 'extension', 'src', 'background', 'background.ts')
+    );
+    expect(background).toContain('const checksSignal = agentCheckSignals.forCall();');
+    expect(background).toContain(
+      'contentPorts: network => ordContentPorts(network, () => checksSignal),'
+    );
   });
 
   it('the hook routes signers through Leather`s useSignBitcoinTx', () => {

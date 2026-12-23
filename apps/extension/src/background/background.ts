@@ -31,6 +31,7 @@ import {
 
 import { queueAnalyticsRequest } from './background-analytics';
 import { resolveAcceptBid } from './cat21/accept-bid-resolver';
+import { createAgentCheckSignals } from './cat21/agent-check-signals';
 import { createAgentUtxoCache } from './cat21/agent-utxo-cache';
 import { runAutonomousCat21Call } from './cat21/background-agent-call';
 import { makeBackgroundProbeStateCache } from './cat21/background-probe-state';
@@ -168,6 +169,11 @@ const cat21ProbeStateCache = makeBackgroundProbeStateCache({
 cat21ProbeStateCache.bootstrap().catch(e => {
   logger.error('cat21 probe-state bootstrap failed: ', e);
 });
+// HACK -- Cat21: an agent call's coin checks end with a lock or a change of account.
+const agentCheckSignals = createAgentCheckSignals({
+  onChanged: chrome.storage.onChanged,
+  walletState: cat21ProbeStateCache,
+});
 // HACK -- Cat21: the services the agent surface reads through (cat21-ord, and
 // the read tools) come from the services container, which the popup builds for
 // itself; the service worker builds its own, on the network the stored wallet
@@ -253,6 +259,7 @@ function isSenderLike(value: unknown): value is { id?: string; url?: string } {
 const CAT21_ORD_READ_TIMEOUT_MS = 10_000;
 
 function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
+  const checksSignal = agentCheckSignals.forCall();
   return runAutonomousCat21Call(request, {
     isUnlocked: () => keyAccess.isUnlocked(),
     readRoot: readPersistedRoot,
@@ -261,7 +268,7 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
     // Read now, not from a cache: a cat that moved is checked where it is.
     fetchCat: catId => fetchCatById(getCat21OrdApiClient(), catId, { skipCache: true }),
     availableUtxos: readAvailableUtxos,
-    contentPorts: ordContentPorts,
+    contentPorts: network => ordContentPorts(network, () => checksSignal),
     broadcaster: network =>
       broadcastViaBitcoinApi(rawHex =>
         bitcoinClient({

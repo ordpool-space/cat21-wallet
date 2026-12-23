@@ -12,6 +12,7 @@ import { askCat21Spend, askOverCat21SpendPort, bookOrRefuse } from '@shared/cat2
 import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
 
 import { useCat21SessionSigner } from '@app/common/cat21-orderbook/use-cat21-session-signer';
+import { useSignalWhileShown } from '@app/common/hooks/use-signal-while-shown';
 import { useBitcoinClient } from '@app/query/bitcoin/clients/bitcoin-client';
 import { useCurrentNativeSegwitUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import { type RootState } from '@app/store';
@@ -162,6 +163,8 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
   const networkLabel = toNetworkLabel(networkMode);
   const accountKey = accountIdToSliceKey(currentAccount);
   const bitcoinClient = useBitcoinClient();
+  // Coin checks of a dialog that is closed, or of another account, do not start.
+  const checksSignal = useSignalWhileShown(accountKey);
   const utxoQuery = useCurrentNativeSegwitUtxos();
   // The funding pick reads the set as the network has it at that moment (see
   // `spendableUtxos`). Held in a ref so the deps object stays stable: the
@@ -211,7 +214,7 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
   });
 
   return useMemo<Cat21RpcDeps>(() => {
-    const contentPorts = ordContentPorts(networkMode);
+    const contentPorts = ordContentPorts(networkMode, checksSignal);
     const agentPolicy = makeAgentPolicyDeps({
       getState: () => store.getState(),
       accountId: accountKey,
@@ -391,6 +394,7 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
     networkLabel,
     networkMode,
     accountKey,
+    checksSignal,
     bitcoinClient,
     signBitcoinTx,
     addMissingTapInternalKeys,

@@ -10,6 +10,7 @@ import {
 import { act, render, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { classifyOutpointAt } from './classify-coin';
 import {
   assetDetails,
   cleanScan,
@@ -31,7 +32,7 @@ const inscribed = coin('2', paymentAddress, 20_000);
 const flaky = coin('3', paymentAddress, 30_000);
 
 const mocks = vi.hoisted(() => ({
-  classify: vi.fn<(outpoint: string, indexes: unknown) => Promise<unknown>>(),
+  classify: vi.fn<typeof classifyOutpointAt>(),
   coinSet: null as unknown[] | null,
 }));
 
@@ -161,17 +162,28 @@ describe('usePlainSendCoins', () => {
     await waitFor(() => expect(result.current.status).toBe('ready'));
     expect(result.current.spendable).toEqual([clean, flaky]);
     expect(result.current.keptOut.assets.map(a => a.coin)).toEqual([inscribed]);
-    expect(mocks.classify).toHaveBeenCalledWith(coinOutpoint(clean), {
-      ordApiUrl: 'https://ord.ordpool.space',
-      cat21OrdApiUrl: 'https://ord.cat21.space',
-      contentScan: { network: 'regtest', rarePalindromes: 'off' },
-    });
+    expect(mocks.classify).toHaveBeenCalledWith(
+      coinOutpoint(clean),
+      {
+        ordApiUrl: 'https://ord.ordpool.space',
+        cat21OrdApiUrl: 'https://ord.cat21.space',
+        contentScan: { network: 'regtest', rarePalindromes: 'off' },
+      },
+      { signal: expect.any(AbortSignal) }
+    );
   });
 
   it('counts a scan without an answer after 60 seconds as failed, and not earlier', async () => {
     vi.useFakeTimers();
-    mocks.classify.mockImplementation(outpoint =>
-      outpoint === coinOutpoint(flaky) ? new Promise(() => undefined) : Promise.resolve(cleanScan)
+    // The time limit is the scan's own, so the coin without an answer runs the
+    // real one over an index that never answers.
+    const { classifyOutpointAt } =
+      await vi.importActual<typeof import('./classify-coin')>('./classify-coin');
+    vi.stubGlobal('fetch', () => new Promise(() => undefined));
+    mocks.classify.mockImplementation((outpoint, indexes, options) =>
+      outpoint === coinOutpoint(flaky)
+        ? classifyOutpointAt(outpoint, indexes, options)
+        : Promise.resolve(cleanScan)
     );
     const { result } = renderHook(() => usePlainSendCoins(), { wrapper });
     await act(() => vi.advanceTimersByTimeAsync(59_900));
@@ -186,6 +198,42 @@ describe('usePlainSendCoins', () => {
       },
     ]);
     vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('coins that wait for their check are not checked once the send is left or the coins are others', async () => {
+    const { classifyOutpointAt } =
+      await vi.importActual<typeof import('./classify-coin')>('./classify-coin');
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', (url: string) => {
+      asked.push(url.slice(url.lastIndexOf('/') + 1));
+      return new Promise(() => undefined);
+    });
+    mocks.classify.mockImplementation(classifyOutpointAt);
+    const ofTheFirst = [...'123456789'].map(digit => coin(digit, paymentAddress, 10_000));
+    const ofTheSecond = [...'abc'].map(digit => coin(digit, paymentAddress, 10_000));
+    mocks.coinSet = ofTheFirst;
+    const { result, rerender, unmount } = renderHook(() => usePlainSendCoins(), { wrapper });
+    expect(result.current.status).toBe('checking');
+    const started = ofTheFirst.slice(0, 5).map(coinOutpoint);
+    await waitFor(() => expect([...new Set(asked)]).toEqual(started));
+
+    // Another account: only its coins are asked for from here on.
+    mocks.coinSet = ofTheSecond;
+    rerender();
+    await waitFor(() =>
+      expect([...new Set(asked)]).toEqual([...started, ...ofTheSecond.map(coinOutpoint)])
+    );
+
+    // Nine more, then the send is left: the four in line are never asked for.
+    asked.length = 0;
+    mocks.coinSet = ofTheFirst;
+    rerender();
+    await waitFor(() => expect([...new Set(asked)]).toEqual(started));
+    unmount();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect([...new Set(asked)]).toEqual(started);
+    vi.unstubAllGlobals();
   });
 
   it('keeps a coin whose scan failed out until Retry scans it clean', async () => {

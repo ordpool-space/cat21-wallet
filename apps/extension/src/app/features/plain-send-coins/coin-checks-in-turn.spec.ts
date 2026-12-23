@@ -171,4 +171,89 @@ describe('coins are checked a few at a time', () => {
     );
     expect(answers.slice(atOnce).every(answer => answer.status === 'fulfilled')).toBe(true);
   });
+
+  it('a check that waits is never started once its caller gave up, and the next one starts', async () => {
+    const outpoints = outpointsOf(12);
+    const givenUp = outpoints.slice(atOnce, 10);
+    const index = indexesThatAnswer(outpoints);
+    const caller = new AbortController();
+    const checks = Promise.allSettled(
+      outpoints.map(outpoint =>
+        classifyOutpointAt(outpoint, indexes, {
+          signal: givenUp.includes(outpoint) ? caller.signal : undefined,
+        })
+      )
+    );
+    caller.abort();
+    await vi.advanceTimersByTimeAsync(5_000);
+    const answers = await checks;
+    expect(index.started).toEqual(outpoints.filter(outpoint => !givenUp.includes(outpoint)));
+    expect(answers.map(answer => answer.status)).toEqual(
+      outpoints.map(outpoint => (givenUp.includes(outpoint) ? 'rejected' : 'fulfilled'))
+    );
+  });
+
+  it('a check that runs gives its place back once its caller gave up, whether the request ends or not', async () => {
+    const outpoints = outpointsOf(10);
+    const givenUp = outpoints.slice(0, atOnce);
+    const index = indexesThatAnswer(outpoints, {
+      replyOf: outpoint => (givenUp.includes(outpoint) ? 'silent' : 'clean'),
+    });
+    const caller = new AbortController();
+    const abandoned = Promise.allSettled(
+      givenUp.map(outpoint => classifyOutpointAt(outpoint, indexes, { signal: caller.signal }))
+    );
+    const wanted = checkAll(outpoints.slice(atOnce));
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(index.started).toEqual(givenUp);
+    caller.abort();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect((await abandoned).every(answer => answer.status === 'rejected')).toBe(true);
+    expect((await wanted).every(answer => answer.status === 'fulfilled')).toBe(true);
+  });
+
+  it.each(['one signal for all', 'a signal for each'])(
+    'starts no further check when a caller gives up running and waiting ones together: %s',
+    async kind => {
+      const outpoints = outpointsOf(20);
+      const index = indexesThatAnswer(outpoints);
+      const shared = new AbortController();
+      const callers = outpoints.map(() =>
+        kind === 'one signal for all' ? shared : new AbortController()
+      );
+      const checks = Promise.allSettled(
+        outpoints.map((outpoint, position) =>
+          classifyOutpointAt(outpoint, indexes, { signal: callers[position].signal })
+        )
+      );
+      expect(index.started).toEqual(outpoints.slice(0, atOnce));
+      for (const caller of callers) caller.abort();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect((await checks).every(answer => answer.status === 'rejected')).toBe(true);
+      expect(index.started).toEqual(outpoints.slice(0, atOnce));
+    }
+  );
+
+  it('ends the request of a check whose caller gave up', async () => {
+    const signals: (AbortSignal | null | undefined)[] = [];
+    vi.stubGlobal('fetch', (_url: string, init?: RequestInit) => {
+      signals.push(init?.signal);
+      return new Promise<Response>(() => undefined);
+    });
+    const caller = new AbortController();
+    const check = classifyOutpointAt(outpointOf(1), indexes, { signal: caller.signal });
+    const rejected = expect(check).rejects.toThrow('The coin check was given up.');
+    caller.abort();
+    await rejected;
+    // One request to each index.
+    expect(signals.map(signal => signal?.aborted)).toEqual([true, true]);
+  });
+
+  it('a check whose caller has already given up starts nothing', async () => {
+    const index = indexesThatAnswer(outpointsOf(1));
+    await expect(
+      classifyOutpointAt(outpointOf(1), indexes, { signal: AbortSignal.abort() })
+    ).rejects.toThrow('The coin check was given up.');
+    expect(index.started).toEqual([]);
+  });
 });

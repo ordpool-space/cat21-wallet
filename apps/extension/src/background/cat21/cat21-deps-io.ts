@@ -42,9 +42,14 @@ import type { Cat21RpcDeps } from './cat21-rpc.service';
  *     with its satpoint, and the runes). The SDK refuses to move a coin with
  *     anything on another sat than the cat; a failed read rejects and is
  *     refused as unknown content, never read as "only the cat".
+ *
+ * `callerSignal` says whether the caller still wants the scan: aborted (the
+ * dialog is gone, the wallet locked, the account changed), a coin still
+ * waiting for its check is not checked and the scan rejects.
  */
 export function ordContentPorts(
-  network: BitcoinNetworkModes
+  network: BitcoinNetworkModes,
+  callerSignal: () => AbortSignal | undefined
 ): Pick<Cat21RpcDeps, 'classifyOutpoint' | 'catUtxoContent'> {
   // The network's indexes and its content-scan setting; a network without
   // them rejects every read, so no coin there is read as clean.
@@ -58,7 +63,8 @@ export function ordContentPorts(
   };
   return {
     // The scan the plain send runs too (`classifyOutpointAt`).
-    classifyOutpoint: async (outpoint: string) => classifyOutpointAt(outpoint, indexes()),
+    classifyOutpoint: async (outpoint: string) =>
+      classifyOutpointAt(outpoint, indexes(), { signal: callerSignal() }),
     catUtxoContent,
   };
 }

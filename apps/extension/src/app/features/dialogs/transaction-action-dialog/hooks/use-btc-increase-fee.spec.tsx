@@ -244,6 +244,16 @@ describe('useBtcIncreaseFee', () => {
     expect(collaborators.toastError).not.toHaveBeenCalled();
   });
 
+  it('gives up the coin checks of a dialog that is closed', async () => {
+    const { result, unmount } = renderBump(original);
+    await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
+    const signal: unknown = collaborators.classify.mock.calls[0][2]?.signal;
+    if (!(signal instanceof AbortSignal)) throw new Error('the check names no signal');
+    expect(signal.aborted).toBe(false);
+    unmount();
+    expect(signal.aborted).toBe(true);
+  });
+
   it('a coin read that fails on Submit signs nothing', async () => {
     const { result } = renderBump(original);
     await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));

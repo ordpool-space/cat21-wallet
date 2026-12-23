@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import type { BitcoinTx } from '@leather.io/models';
 
+import { useSignalWhileShown } from '@app/common/hooks/use-signal-while-shown';
 import { classifyOutpointAt } from '@app/features/plain-send-coins/classify-coin';
 import { contentIndexEndpoints } from '@app/features/plain-send-coins/content-index-endpoints';
 import { useCurrentNativeSegwitUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
@@ -30,6 +31,8 @@ export function useBumpCheck(
   const readOwnAddresses = useReadOwnAddresses();
   const { mode, bitcoinUrl } = useCurrentNetwork().chain.bitcoin;
   const endpoints = contentIndexEndpoints(mode);
+  // Coin checks of a dialog that is closed, or of another account, do not start.
+  const checksSignal = useSignalWhileShown(paymentAddress);
 
   function check() {
     return checkBump({
@@ -52,7 +55,9 @@ export function useBumpCheck(
         const { address, payment, keyOrigin } = payerFromCoin(coin);
         return { address, script: payment.script, keyOrigin };
       },
-      classify: endpoints && (outpoint => classifyOutpointAt(outpoint, endpoints)),
+      classify:
+        endpoints &&
+        (outpoint => classifyOutpointAt(outpoint, endpoints, { signal: checksSignal() })),
       isConfirmed: txid => readIsConfirmed(bitcoinUrl, txid),
     });
   }

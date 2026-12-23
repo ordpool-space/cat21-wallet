@@ -233,21 +233,33 @@ describe('ordContentPorts: the content scan of the given network', () => {
   it('scans a regtest coin with the regtest setting, so a mainnet scan would refuse its answer', async () => {
     vi.stubGlobal('fetch', ordOutputFetch({ [outpoint]: ordAnswers.palindromeRegtest }));
     // The build's regtest setting leaves the palindrome uncounted: clean.
-    expect(await ordContentPorts('regtest').classifyOutpoint(outpoint)).toEqual({
+    expect(await ordContentPorts('regtest', () => undefined).classifyOutpoint(outpoint)).toEqual({
       verdict: 'clean',
     });
-    await expect(ordContentPorts('mainnet').classifyOutpoint(outpoint)).rejects.toThrow(
-      /not an address on it/
-    );
+    await expect(
+      ordContentPorts('mainnet', () => undefined).classifyOutpoint(outpoint)
+    ).rejects.toThrow(/not an address on it/);
+  });
+
+  it('checks no coin for a caller that no longer wants the scan', async () => {
+    const fetched = vi.fn(ordOutputFetch({ [outpoint]: ordAnswers.palindromeRegtest }));
+    vi.stubGlobal('fetch', fetched);
+    const caller = new AbortController();
+    const ports = ordContentPorts('regtest', () => caller.signal);
+    expect(await ports.classifyOutpoint(outpoint)).toEqual({ verdict: 'clean' });
+    const before = fetched.mock.calls.length;
+    caller.abort();
+    await expect(ports.classifyOutpoint(outpoint)).rejects.toThrow('The coin check was given up.');
+    expect(fetched.mock.calls).toHaveLength(before);
   });
 
   it('rejects every read on a network without content indexes', async () => {
     vi.stubGlobal('fetch', ordOutputFetch({ [outpoint]: ordAnswers.palindromeMainnet }));
-    await expect(ordContentPorts('testnet').classifyOutpoint(outpoint)).rejects.toThrow(
-      /no content index for testnet/
-    );
-    await expect(ordContentPorts('signet').catUtxoContent.inspectCatUtxo(outpoint)).rejects.toThrow(
-      /no content index for signet/
-    );
+    await expect(
+      ordContentPorts('testnet', () => undefined).classifyOutpoint(outpoint)
+    ).rejects.toThrow(/no content index for testnet/);
+    await expect(
+      ordContentPorts('signet', () => undefined).catUtxoContent.inspectCatUtxo(outpoint)
+    ).rejects.toThrow(/no content index for signet/);
   });
 });
