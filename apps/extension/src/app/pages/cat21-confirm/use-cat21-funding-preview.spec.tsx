@@ -1070,6 +1070,34 @@ describe('useCat21FundingPreview', () => {
       expect(scans.filter(scan => scan === outpointOf(unread))).toHaveLength(3);
     });
 
+    it('"Check again" while a repeat runs scans every coin too', async () => {
+      const unread = coin('c', 100_000);
+      const named = coin('d', 90_000);
+      let isSilent = false;
+      const scans: string[] = [];
+      const deps = previewDeps([unread, named], outpoint => {
+        scans.push(outpoint);
+        if (outpoint === outpointOf(named)) return Promise.resolve(NAMED);
+        return isSilent ? new Promise(() => undefined) : Promise.reject(new Error('HTTP 503'));
+      });
+      const { until, repeat, settle, checkAgain } = openPreview(MINT, {
+        ...deps,
+        getAccountContext: () => ({ ...ctx(), ordinalsAddress: PAYMENT_ADDR }),
+      });
+      await until('expert-required');
+      isSilent = true;
+      repeat();
+      await settle();
+      expect(scans.filter(scan => scan === outpointOf(unread))).toHaveLength(2);
+      expect(scans.filter(scan => scan === outpointOf(named))).toHaveLength(1);
+
+      isSilent = false;
+      await checkAgain();
+      await until('expert-required');
+      expect(scans.filter(scan => scan === outpointOf(named))).toHaveLength(2);
+      expect(scans.filter(scan => scan === outpointOf(unread))).toHaveLength(3);
+    });
+
     it('does not run without the cat: a failed coin read holds until the cat is there', async () => {
       vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
       onTestFinished(() => void vi.useRealTimers());

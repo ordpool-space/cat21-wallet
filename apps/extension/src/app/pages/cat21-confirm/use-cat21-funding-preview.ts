@@ -76,8 +76,9 @@ export function useCat21FundingPreview(
     queryFn: ({ signal }): Promise<FundingPreviewState> => {
       if (!intent) return Promise.resolve({ status: 'not-applicable' });
       // Only a repeat keeps the scans before it: the first run, another coin and
-      // "Check again" scan every coin.
-      if (!isRepeat.current) known.current.clear();
+      // "Check again" scan every coin. Each of them starts a list of its own, so
+      // a run it took the place of adds nothing to it.
+      if (!isRepeat.current) known.current = new Map();
       return simulateFundingPreview(
         intent,
         {
@@ -108,9 +109,12 @@ export function useCat21FundingPreview(
   // A failed coin read is shown while the cat loads too, but a repeat then would
   // run without the cat.
   useReadAgainWhileHeld(isPreviewOpen(state) && !catLoading, async () => {
+    // `refetch` starts its run before it returns, so the mark is on for that run
+    // alone: "Check again" while it runs scans every coin.
     isRepeat.current = true;
-    await query.refetch({ cancelRefetch: false });
+    const run = query.refetch({ cancelRefetch: false });
     isRepeat.current = false;
+    await run;
   });
   return state;
 }
