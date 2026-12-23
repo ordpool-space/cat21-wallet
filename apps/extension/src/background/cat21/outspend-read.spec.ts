@@ -92,10 +92,39 @@ describe(readCoinSpend.name, () => {
     timeout.mockRestore();
   });
 
-  it('asks nothing when it could not name every transaction in one question', async () => {
-    const fetched = answering([]);
-    const many = Array.from({ length: 50 }, (_, i) => i.toString(16).padStart(64, '0'));
-    await expect(ask(0, many)).rejects.toThrow('outspends: too many transactions');
-    expect(fetched).not.toHaveBeenCalled();
+  it.each([
+    [49, 1],
+    [50, 2],
+    [120, 3],
+  ])(
+    'names all of %i transactions, in %i questions with the coin in each',
+    async (count, asked) => {
+      const many = Array.from({ length: count }, (_, i) => i.toString(16).padStart(64, '0'));
+      const known = new Set<string>();
+      const questions: string[][] = [];
+      vi.stubGlobal('fetch', (url: string) => {
+        const txids = new URL(url).searchParams.get('txids')?.split(',') ?? [];
+        questions.push(txids);
+        const answer = txids.map(txid => (txid === TXID || known.has(txid) ? [UNSPENT] : UNKNOWN));
+        return Promise.resolve(new Response(JSON.stringify(answer)));
+      });
+      expect(await ask(0, many)).toBe('unspent');
+      expect(questions).toHaveLength(asked);
+      expect(questions.every(([first, ...rest]) => first === TXID && rest.length <= 49)).toBe(true);
+      expect(questions.flatMap(([, ...rest]) => rest)).toEqual(many);
+      known.add(many[count - 1]);
+      expect(await ask(0, many)).toBe('unconfirmed');
+    }
+  );
+
+  it('says nothing when one of several questions has no answer', async () => {
+    const many = Array.from({ length: 60 }, (_, i) => i.toString(16).padStart(64, '0'));
+    vi.stubGlobal('fetch', (url: string) => {
+      const txids = new URL(url).searchParams.get('txids')?.split(',') ?? [];
+      const answer = txids.map(txid => (txid === TXID ? [UNSPENT] : UNKNOWN));
+      const status = txids.includes(many[59]) ? 503 : 200;
+      return Promise.resolve(new Response(JSON.stringify(answer), { status }));
+    });
+    await expect(ask(0, many)).rejects.toThrow('outspends: HTTP 503');
   });
 });

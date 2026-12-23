@@ -35,22 +35,9 @@ async function readOutspends(bitcoinUrl: string, txids: string[]): Promise<unkno
   return answer;
 }
 
-/**
- * What became of a coin, asked now. One question covers the coin and the
- * wallet's own transactions over it, so both are answered from the same moment.
- * `unspent` is said only when the server knows none of those transactions; one it knows
- * counts as unconfirmed. An answer that does not name the output (`[]`, or a
- * list that ends before it) rejects: it does not say the coin is unspent.
- * `/tx/<txid>/outspend/<vout>` is no way around that, it answers `spent: false`
- * for an output that does not exist.
- */
-export async function readCoinSpend(
-  bitcoinUrl: string,
-  { outpoint, spentBy }: CoinQuestion
-): Promise<CoinSpend> {
+/** The answer of one question about the coin and as many of the transactions as fit into it. */
+async function askOnce(bitcoinUrl: string, outpoint: string, others: string[]): Promise<CoinSpend> {
   const [txid, vout] = outpoint.split(':');
-  const others = [...new Set(spentBy)];
-  if (others.length >= TXIDS_PER_QUESTION) throw new Error('outspends: too many transactions');
   const [outputs, ...known] = await readOutspends(bitcoinUrl, [txid, ...others]);
   const spend: unknown = Array.isArray(outputs) ? outputs[Number(vout)] : null;
   if (!isRecord(spend) || typeof spend.spent !== 'boolean') {
@@ -64,4 +51,32 @@ export async function readCoinSpend(
   }
   // Only a clear word makes the spend final.
   return isRecord(spend.status) && spend.status.confirmed === true ? 'confirmed' : 'unconfirmed';
+}
+
+/**
+ * What became of a coin, asked now. One question covers the coin and the
+ * wallet's own transactions over it, so both are answered from the same moment;
+ * more transactions than fit into one are asked about in several, each with the coin,
+ * all at the same time, and an answer that names a spend counts more than one that does not.
+ * `unspent` is said only when the server knows none of those transactions; one it knows
+ * counts as unconfirmed. An answer that does not name the output (`[]`, or a
+ * list that ends before it) rejects: it does not say the coin is unspent.
+ * `/tx/<txid>/outspend/<vout>` is no way around that, it answers `spent: false`
+ * for an output that does not exist.
+ */
+export async function readCoinSpend(
+  bitcoinUrl: string,
+  { outpoint, spentBy }: CoinQuestion
+): Promise<CoinSpend> {
+  const others = [...new Set(spentBy)];
+  const perQuestion = TXIDS_PER_QUESTION - 1;
+  const questions = Array.from(
+    { length: Math.max(1, Math.ceil(others.length / perQuestion)) },
+    (_, i) => others.slice(i * perQuestion, (i + 1) * perQuestion)
+  );
+  const answers = await Promise.all(
+    questions.map(question => askOnce(bitcoinUrl, outpoint, question))
+  );
+  if (answers.includes('confirmed')) return 'confirmed';
+  return answers.includes('unconfirmed') ? 'unconfirmed' : 'unspent';
 }

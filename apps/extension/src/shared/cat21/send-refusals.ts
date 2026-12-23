@@ -9,7 +9,8 @@ export type SendRefusal =
   | 'network-changed'
   | 'storage-failed'
   | 'network-unknown'
-  | 'transaction-unreadable';
+  | 'transaction-unreadable'
+  | 'replaced-confirmed';
 
 /** The wallet did not send the transaction. Its message is what a person or an agent reads. */
 export class SendRefusedError extends Error {
@@ -44,6 +45,8 @@ function textOf(reason: SendRefusal): string {
       return 'The wallet does not know this network, so nothing was sent.';
     case 'transaction-unreadable':
       return 'The transaction could not be read, so nothing was sent.';
+    case 'replaced-confirmed':
+      return 'The earlier transaction is already in a block and can no longer be replaced, so nothing was sent.';
     default: {
       const exhaustive: never = reason;
       return exhaustive;

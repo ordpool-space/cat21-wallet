@@ -198,9 +198,37 @@ it('a transaction that replaces another on purpose takes over its coin', async (
   expect(post).toHaveBeenCalledTimes(2);
   expect(await heldNow()).toEqual({ [COIN]: 'sent' });
   await expect(send(order(TX_A))).rejects.toMatchObject({ reason: 'coin-already-spent' });
-  const otherwise = order(rawTxPaying(3), { replacedTxid: spendOf(TX_A).txid });
-  await expect(send(otherwise)).rejects.toMatchObject({ reason: 'coin-already-spent' });
-  expect(post).toHaveBeenCalledTimes(2);
+  // The first one stays known as part of the line, so another one may name it.
+  await send(order(rawTxPaying(3), { replacedTxid: spendOf(TX_A).txid }));
+  expect(post).toHaveBeenCalledTimes(3);
+});
+
+it.each(['', 'x', 'B1'.repeat(32)])(
+  'a name that is no txid is refused before anything is noted: "%s"',
+  async replacedTxid => {
+    const { post, startWorker } = browserSession();
+    const { send, heldNow } = startWorker();
+    await expect(send(order(TX_A, { replacedTxid }))).rejects.toMatchObject({
+      reason: 'transaction-unreadable',
+    });
+    expect(post).not.toHaveBeenCalled();
+    expect(await heldNow()).toEqual({});
+    await send(order(TX_B));
+    expect(post).toHaveBeenCalledTimes(1);
+  }
+);
+
+it('a transaction in a block is not replaced any more, and the refusal says so', async () => {
+  const { post, readSpend, startWorker } = browserSession();
+  const { send } = startWorker();
+  await send(order(TX_A));
+  vi.setSystemTime(Date.now() + RELEASE_MS);
+  readSpend.mockResolvedValue('confirmed');
+  const bump = order(TX_B, { replacedTxid: spendOf(TX_A).txid });
+  await expect(send(bump)).rejects.toThrow(
+    'The earlier transaction is already in a block and can no longer be replaced, so nothing was sent.'
+  );
+  expect(post).toHaveBeenCalledTimes(1);
 });
 
 describe('a coin of somebody else', () => {

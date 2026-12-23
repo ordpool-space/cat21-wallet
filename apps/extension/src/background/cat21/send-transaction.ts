@@ -23,17 +23,17 @@ import { BITCOIN_API_BASE_URL_MAINNET, type NetworkConfiguration } from '@leathe
 
 import { isTurnedDown, outcomeOfFailure } from '@shared/cat21/after-broadcast';
 import type { SendAnswer, SendOrder } from '@shared/cat21/send-order';
-import { SendRefusedError } from '@shared/cat21/send-refusals';
+import { type SendRefusal, SendRefusedError } from '@shared/cat21/send-refusals';
 import { refusalOf } from '@shared/cat21/spent-coin-refusals';
 import {
-  type HeldAs,
   type SpendAttempt,
   type TransactionSpend,
   fixedNetworkIdOf,
+  isTxid,
   spendOf,
 } from '@shared/cat21/spent-outpoints';
 
-import type { createSpentCoins } from './spent-coins';
+import type { HoldRefusal, createSpentCoins } from './spent-coins';
 
 /**
  * How long the server may take. Chrome ends a service worker whose fetch waits
@@ -76,7 +76,9 @@ interface SendStep {
   onJoined?(): void;
 }
 
-function readTransaction(rawTx: string): TransactionSpend {
+function readTransaction({ rawTx, replacedTxid }: SendOrder): TransactionSpend {
+  if (replacedTxid !== null && !isTxid(replacedTxid))
+    throw new SendRefusedError('transaction-unreadable');
   if (rawTx.length > MAX_TX_BYTES * 2) throw new SendRefusedError('transaction-unreadable');
   let spend: TransactionSpend;
   try {
@@ -86,6 +88,11 @@ function readTransaction(rawTx: string): TransactionSpend {
   }
   if (spend.outpoints.length === 0) throw new SendRefusedError('transaction-unreadable');
   return spend;
+}
+
+/** The refusal for the answer of the notes. */
+function toRefusal(held: HoldRefusal): SendRefusal {
+  return held === 'replaced-confirmed' ? held : refusalOf(held);
 }
 
 function messageOf(err: unknown): string {
@@ -119,7 +126,7 @@ export function createSendTransaction({ coins, networkOf, conditions, post }: Se
     order: SendOrder,
     { assertMaySend, alsoStore }: SendStep
   ): Promise<void> {
-    let taken: HeldAs | null;
+    let taken: HoldRefusal | null;
     try {
       // Only the network frees a coin, and it is asked here about every one, also about
       // those of somebody else, which no list of this wallet's own coins has. Without an
@@ -138,7 +145,7 @@ export function createSendTransaction({ coins, networkOf, conditions, post }: Se
       throw new SendRefusedError('spent-coins-unreadable', { cause });
     }
     if (taken) {
-      throw new SendRefusedError(refusalOf(taken));
+      throw new SendRefusedError(toRefusal(taken));
     }
   }
 
@@ -178,7 +185,7 @@ export function createSendTransaction({ coins, networkOf, conditions, post }: Se
    * that turned it down, and else with a `BroadcastOutcomeUnknownError`.
    */
   return async function sendTransaction(order: SendOrder, step: SendStep = {}): Promise<string> {
-    const spend = readTransaction(order.rawTx);
+    const spend = readTransaction(order);
     const network = await networkOf(order.networkId);
     if (!network) throw new SendRefusedError('network-unknown');
 

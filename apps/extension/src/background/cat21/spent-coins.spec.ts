@@ -81,7 +81,7 @@ describe('a transaction is noted before it is sent', () => {
       txid: TX_A,
       accountId: ACCOUNT,
       at: clock.ms,
-      replacedTxid: null,
+      line: attempt.id,
     };
     const coin = { network: NetworkIds.testnet4, answer: null, wasFreed: false };
     expect(items.get(KEY)).toEqual({
@@ -143,7 +143,7 @@ describe('a transaction is noted before it is sent', () => {
 });
 
 describe('a transaction that replaces another on purpose', () => {
-  it('holds the coins alone once it is sent', async () => {
+  it('holds the coins once it is sent, and the network is asked about both', async () => {
     const { startWorker, tryOf, clock, readSpend } = browserSession();
     const worker = startWorker();
     const first = tryOf(TX_A);
@@ -154,7 +154,8 @@ describe('a transaction that replaces another on purpose', () => {
     await worker.settle(bump, 'sent', { replacedTxid: TX_A });
     clock.ms += RELEASE_MS;
     await heldBy(worker);
-    expect(readSpend.mock.calls).toEqual([['mainnet', { outpoint: COIN, spentBy: [TX_B] }]]);
+    expect(readSpend.mock.calls).toEqual([['mainnet', { outpoint: COIN, spentBy: [TX_A, TX_B] }]]);
+    expect(await worker.hold(tryOf(TX_A))).toBe('sent');
   });
 
   it.each(['refused', 'unclear'] as const)(
@@ -237,6 +238,196 @@ describe('a transaction that names the one it replaces', () => {
     await worker.settle(first, 'sent');
     await worker.hold(tryOf(TX_B), { replacedTxid: TX_A });
     expect(await worker.hold(tryOf(TX_C), { replacedTxid: txid })).toBeNull();
+  });
+});
+
+describe('transactions that replace one another', () => {
+  const THIRD = `${'a3'.repeat(32)}:0`;
+  const [TX_C, TX_D, TX_E] = ['b3', 'b4', 'b5'].map(byte => byte.repeat(32));
+
+  function line() {
+    const session = browserSession();
+    const worker = session.startWorker();
+    /** Notes `txid` in place of `replacedTxid`, and keeps `outcome` when there is one. */
+    async function add(
+      txid: string,
+      outpoints: string[],
+      replacedTxid: string | null = null,
+      outcome: 'sent' | 'unclear' | 'refused' | null = 'sent'
+    ) {
+      const attempt = session.tryOf(txid, outpoints);
+      const held = await worker.hold(attempt, { replacedTxid });
+      if (held === null && outcome) await worker.settle(attempt, outcome, { replacedTxid });
+      return held;
+    }
+    return { ...session, worker, add };
+  }
+
+  it('share a coin with the first one too, which can still go through', async () => {
+    const { add } = line();
+    expect(await add(TX_A, [COIN])).toBeNull();
+    expect(await add(TX_B, [COIN, THIRD], TX_A)).toBeNull();
+    // It shares one with B, but none with A.
+    expect(await add(TX_C, [THIRD], TX_B)).toBe('sent');
+    expect(await add(TX_C, [COIN], TX_B)).toBeNull();
+  });
+
+  it('may each leave out a coin of the first one', async () => {
+    const { add } = line();
+    await add(TX_A, [COIN, OTHER]);
+    await add(TX_B, [COIN], TX_A);
+    expect(await add(TX_C, [COIN], TX_B)).toBeNull();
+  });
+
+  it('stay one line when one in the middle is refused', async () => {
+    const { add, worker, tryOf } = line();
+    await add(TX_A, [COIN, OTHER]);
+    const second = tryOf(TX_B, [COIN]);
+    await worker.hold(second, { replacedTxid: TX_A });
+    await add(TX_C, [COIN], TX_B, 'unclear');
+    await worker.settle(second, 'refused', { replacedTxid: TX_A });
+    // It shares a coin with A, but none with C.
+    expect(await add(TX_D, [OTHER], TX_A)).toBe('unclear');
+    expect(await add(TX_D, [COIN, OTHER], TX_A)).toBeNull();
+  });
+
+  it.each([
+    ['the first', TX_A],
+    ['the last', TX_D],
+  ])('are all looked at, also from the one named at %s', async (_label, named) => {
+    const { add } = line();
+    await add(TX_A, [COIN, OTHER]);
+    await add(TX_B, [COIN, OTHER, THIRD], TX_A);
+    await add(TX_C, [COIN, OTHER, THIRD], TX_B);
+    await add(TX_D, [COIN, THIRD], TX_C);
+    // Every one of the four has another coin in common with it, but one of them none.
+    const beside = named === TX_A ? OTHER : THIRD;
+    expect(await add(TX_E, [beside], named)).toBe('sent');
+    expect(await add(TX_E, [COIN], named)).toBeNull();
+  });
+
+  it('a refused one holds no coin, and is forgotten with the last of its line', async () => {
+    const { add, worker, tryOf, items } = line();
+    const first = tryOf(TX_A);
+    await worker.hold(first);
+    await add(TX_B, [COIN, OTHER], TX_A, 'refused');
+    expect(await heldBy(worker)).toEqual({ [COIN]: 'unclear' });
+    expect(await freedBy(worker)).toEqual([]);
+    expect(await add(TX_C, [OTHER], null, null)).toBeNull();
+    await worker.settle(first, 'refused');
+    expect(items.get(KEY)).toEqual({
+      [OTHER]: expect.objectContaining({ notes: [expect.objectContaining({ txid: TX_C })] }),
+    });
+  });
+
+  it('a coin freed by time still counts for the line, and holds nothing', async () => {
+    const { add, worker, clock, readSpend } = line();
+    await add(TX_A, [COIN]);
+    await add(TX_B, [COIN, THIRD], TX_A);
+    clock.ms += RELEASE_MS;
+    await worker.touchedAmong([COIN]);
+    clock.ms += SECOND_LOOK_MS;
+    expect(await heldBy(worker)).toEqual({});
+    expect(await freedBy(worker)).toEqual([COIN]);
+    expect(readSpend.mock.calls.map(([, { outpoint }]) => outpoint)).toEqual([COIN, COIN]);
+    // The network named neither, but A may be known elsewhere, and this one shares none with it.
+    expect(await add(TX_C, [THIRD], TX_B)).toBe('unclear');
+    expect(await add(TX_C, [COIN, THIRD], TX_B)).toBeNull();
+    expect(await heldBy(worker)).toEqual({ [COIN]: 'sent' });
+  });
+
+  it('a coin freed by time stays free when another one joins without it', async () => {
+    const { add, worker, clock } = line();
+    await add(TX_A, [COIN, OTHER]);
+    for (const wait of [RELEASE_MS, SECOND_LOOK_MS]) {
+      clock.ms += wait;
+      await worker.touchedAmong([OTHER]);
+    }
+    expect(await add(TX_B, [COIN], TX_A)).toBeNull();
+    expect(await heldBy(worker)).toEqual({ [COIN]: 'sent' });
+    expect(await freedBy(worker)).toEqual([OTHER]);
+  });
+
+  it('ends with its last coin', async () => {
+    const { add, worker, clock, items } = line();
+    await add(TX_A, [COIN]);
+    await add(TX_B, [COIN, OTHER], TX_A);
+    for (const wait of [RELEASE_MS, SECOND_LOOK_MS]) {
+      clock.ms += wait;
+      await worker.touchedAmong([COIN]);
+    }
+    for (const _look of [1, 2]) {
+      await worker.touchedAmong([OTHER]);
+      clock.ms += SECOND_LOOK_MS;
+    }
+    const free = { network: 'mainnet', notes: [], answer: null, wasFreed: true };
+    expect(items.get(KEY)).toEqual({ [COIN]: free, [OTHER]: free });
+    expect(await add(TX_C, [OTHER])).toBeNull();
+  });
+
+  it('is not over when a block holds a coin only a refused one had', async () => {
+    const { add, worker, clock, readSpend } = line();
+    await add(TX_A, [COIN]);
+    await add(TX_B, [COIN, OTHER], TX_A, 'refused');
+    await add(TX_C, [OTHER]);
+    clock.ms += RELEASE_MS;
+    readSpend.mockResolvedValue('confirmed');
+    await worker.touchedAmong([OTHER]);
+    expect(await add(TX_D, [COIN], TX_A)).toBeNull();
+  });
+
+  it('a replaced one is not sent again, also when its own answer comes late', async () => {
+    const { add, worker, tryOf } = line();
+    const first = tryOf(TX_A);
+    await worker.hold(first);
+    await add(TX_B, [COIN], TX_A);
+    await worker.settle(first, 'sent');
+    expect(await add(TX_A, [COIN])).toBe('sent');
+    expect(await add(TX_A, [COIN], TX_A)).toBe('sent');
+    expect(await add(TX_B, [COIN])).toBeNull();
+  });
+
+  it('a name nobody noted says nothing, also later', async () => {
+    const { add } = line();
+    expect(await add(TX_D, [THIRD], TX_A)).toBeNull();
+    await add(TX_A, [COIN]);
+    expect(await add(TX_C, [COIN, THIRD], TX_A)).toBe('sent');
+  });
+
+  it('two lines are one once a transaction is in both', async () => {
+    const { add, worker, clock, readSpend } = line();
+    await add(TX_A, [COIN, OTHER]);
+    clock.ms += RELEASE_MS;
+    readSpend.mockImplementation((_network, { outpoint }) =>
+      Promise.resolve(outpoint === COIN ? 'unspent' : 'unconfirmed')
+    );
+    await heldBy(worker);
+    clock.ms += SECOND_LOOK_MS;
+    expect(await heldBy(worker)).toEqual({ [OTHER]: 'sent' });
+    await add(TX_B, [COIN, THIRD]);
+    expect(await add(TX_A, [COIN, OTHER], TX_B)).toBeNull();
+    expect(await add(TX_C, [OTHER], TX_A)).toBe('sent');
+    expect(await add(TX_C, [COIN, OTHER], TX_A)).toBeNull();
+  });
+
+  it.each([
+    ['confirmed', 'replaced-confirmed'],
+    ['unconfirmed', null],
+  ] as const)('the next one, while the network says "%s" of a coin', async (spend, answer) => {
+    const { add, worker, clock, readSpend } = line();
+    await add(TX_A, [COIN, OTHER]);
+    clock.ms += RELEASE_MS;
+    readSpend.mockResolvedValue(spend);
+    await worker.touchedAmong([COIN]);
+    expect(await add(TX_B, [COIN], TX_A)).toBe(answer);
+    expect(await add(TX_C, [OTHER], TX_A)).toBe(spend === 'confirmed' ? answer : 'sent');
+  });
+
+  it('one of another network is replaced by none, also over the same coin', async () => {
+    const { add, worker, tryOf } = line();
+    await add(TX_A, [COIN]);
+    const elsewhere = tryOf(TX_B, [COIN], NetworkIds.testnet4);
+    expect(await worker.hold(elsewhere, { replacedTxid: TX_A })).toBe('sent');
   });
 });
 
@@ -408,7 +599,7 @@ describe('storage that does not work', () => {
     expect(await heldBy(startWorker())).toEqual({ [COIN]: 'unclear' });
   });
 
-  const note = { id: 'a', txid: TX_A, accountId: ACCOUNT, at: 1, outcome: 'sent' };
+  const note = { id: 'a', txid: TX_A, accountId: ACCOUNT, at: 1, outcome: 'sent', line: 'a' };
   const coin = { network: 'mainnet', notes: [note], answer: null, wasFreed: false };
   it.each([
     ['no record', []],
@@ -416,6 +607,8 @@ describe('storage that does not work', () => {
     ['another network', { [COIN]: { ...coin, network: 'elsewhere' } }],
     ['another note', { [COIN]: { ...coin, notes: [{ ...note, txid: 'b1' }] } }],
     ['a note of no account', { [COIN]: { ...coin, notes: [{ ...note, accountId: undefined }] } }],
+    ['another outcome', { [COIN]: { ...coin, notes: [{ ...note, outcome: 'gone' }] } }],
+    ['a note of no line', { [COIN]: { ...coin, notes: [{ ...note, line: undefined }] } }],
     ['another answer', { [COIN]: { ...coin, answer: { spend: 'spent', since: 1, at: 1 } } }],
     ['nothing known of a coin', { [COIN]: { ...coin, notes: [] } }],
   ])('is never read as empty: %s', async (_label, stored) => {
