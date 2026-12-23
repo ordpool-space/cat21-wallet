@@ -308,22 +308,24 @@ describe('the inputs of a request as the network answers them', () => {
   const parent = { version: 2, inputs: [], outputs: [], lockTime: 0 };
   const found: CoinOnNetwork = { state: 'found', script: coin.script, value: 5_000n, parent };
 
-  it('gives script and value of a coin it has, and unknown for one it does not know', () => {
+  it.each<[string, CoinOnNetwork]>([
+    ['unknown', { state: 'not-found' }],
+    ['not-checked', { state: 'read-failed', reason: 'HTTP 503' }],
+  ])('gives script and value of a coin it has, and %s for another', (word, answer) => {
     const answers = new Map<string, CoinOnNetwork>([
       [coin.outpoint, found],
-      [second.outpoint, { state: 'not-found' }],
+      [second.outpoint, answer],
     ]);
     expect(inputsOnNetwork(plan, outpoint => answers.get(outpoint))).toEqual([
-      { index: 0, outpoint: second.outpoint, coin: 'unknown' },
+      { index: 0, outpoint: second.outpoint, coin: word },
       { index: 1, outpoint: coin.outpoint, coin: { script: coin.script, value: 5_000n } },
     ]);
   });
 
   it.each<CoinOnNetwork | undefined>([
     undefined,
-    { state: 'read-failed', reason: 'HTTP 503' },
     { state: 'mismatch', reason: 'The amount differs.' },
-  ])('gives nothing while a coin has no usable answer: %o', answer => {
+  ])('gives nothing while a coin is not read or differs: %o', answer => {
     expect(
       inputsOnNetwork(plan, outpoint => (outpoint === coin.outpoint ? answer : found))
     ).toBeNull();

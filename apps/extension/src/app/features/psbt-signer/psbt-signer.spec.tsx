@@ -115,6 +115,8 @@ const notProven =
 const feeUnknown =
   'The fee could not be checked, because this transaction spends a coin that the network does not know yet.';
 
+const feeReading = 'Checking the coins of this transaction on the network…';
+
 const txid = 'ab'.repeat(32);
 const foreignTxid = 'cd'.repeat(32);
 const apis = {
@@ -620,6 +622,47 @@ describe.each<WayIn>(['signPsbt', 'legacy'])('every input of a request through %
     expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtFeeUnknown)).toBeNull();
     await confirm();
     expect(signatures(await signedPsbt())).toEqual([1, 0]);
+  });
+
+  it('shows the fee when a coin is not read whose whole parent the request carries', async () => {
+    const proven = withParent(foreign(0));
+    serveCoins([paymentInput]);
+    network[apis.mainnet][String(proven.txid)] = 503;
+    openRequest(wayIn, { inputs: [paymentInput, proven] });
+    expect(await screen.findByText('0.00009 BTC')).toBeTruthy();
+    expect(screen.queryByTestId(SendCryptoAssetSelectors.PsbtFeeUnknown)).toBeNull();
+    expect(screen.queryByText(feeReading)).toBeNull();
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1, 0]);
+  });
+
+  it.each<[string, Input[]]>([
+    ['', []],
+    [' and another one is not known', [{ ...foreign(0), txid: 'ef'.repeat(32) }]],
+  ])('has no fee figure when one is not read%s, and the line says so', async (_, others) => {
+    const inputs = [ordinalsInput, foreign(0), ...others];
+    serveCoins([ordinalsInput]);
+    network[apis.mainnet][foreignTxid] = 503;
+    openRequest(wayIn, { inputs });
+    const fee = await screen.findByTestId(SendCryptoAssetSelectors.PsbtFeeUnknown);
+    expect(fee.textContent).toBe(
+      'The fee could not be checked, because a coin of this transaction could not be checked just now.'
+    );
+    expect(screen.queryByText(feeReading)).toBeNull();
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual(inputs.map((__, at) => (at === 0 ? 1 : 0)));
+  });
+
+  it.each<[string, EsploraAnswer | undefined, string]>([
+    ['not known', undefined, 'The network did not find this coin.'],
+    ['not read', 503, 'This coin could not be checked just now.'],
+  ])('has a reason for its unknown content when it is %s', async (_, answer, reason) => {
+    network[apis.mainnet] = answer === undefined ? {} : { [txid]: answer };
+    openRequest(wayIn, { inputs: [own(taprootPayment().script)] });
+    const content = await screen.findByTestId(SendCryptoAssetSelectors.PsbtSignedInputUnknown);
+    expect(content.getAttribute('title')).toBe(reason);
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1]);
   });
 
   // The library decodes a version 0 PSBT with such copies; a version 2 one it does
