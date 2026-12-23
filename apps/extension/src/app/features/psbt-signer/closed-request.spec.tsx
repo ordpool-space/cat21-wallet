@@ -352,13 +352,17 @@ beforeEach(() => {
   mocks.holdsTaproot.mockResolvedValue(false);
 });
 afterEach(async () => {
-  // Its own failure is told by the runner.
-  await running.catch(() => undefined);
-  if (browser.isClosed()) expectNothingStored();
+  // First, because a test that waits for a stopped clock never ends.
   vi.useRealTimers();
-  vi.restoreAllMocks();
-  cleanup();
-  vi.unstubAllGlobals();
+  try {
+    // Its own failure is told by the runner.
+    await running.catch(() => undefined);
+    if (browser.isClosed()) expectNothingStored();
+  } finally {
+    vi.restoreAllMocks();
+    cleanup();
+    vi.unstubAllGlobals();
+  }
 });
 
 describe.each<Method>(['signPsbt', 'sendTransfer'])('the window of a %s request', method => {
