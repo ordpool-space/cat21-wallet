@@ -3,30 +3,27 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { test } from '../../fixtures/fixtures';
+import { test } from '../fixtures/fixtures';
 
 /**
- * UX-round-2 capture of the INHERITED Leather approval popups that the wallet
- * renders on its browser (window.Cat21Provider) surface: the connect /
- * permission request (getAddresses), the sign-message prompt, and the generic
- * sign-PSBT confirmation. These are upstream-Leather UI, NOT the Cat21 copy we
- * rewrote — captured only so a reviewer sees what a person meets on those
- * paths (per the round's scope note). We render, we do not approve.
+ * A tool that takes pictures, not a test: no workflow runs it, and a run says
+ * nothing about what these windows show or sign.
  *
- * Runs under the DEFAULT playwright config (not the chain config), because it
- * needs the test-app dapp on :3000 to invoke the provider RPCs. electrs is on
- * :3010 in this stack, so :3000 is free for the dapp.
+ * It opens the approval windows the wallet has from Leather, connect
+ * (getAddresses), sign a message and sign a PSBT, takes a picture of each and
+ * closes it without an answer. It uses the default Playwright config, whose
+ * test site on port 3000 sends the requests.
  *
  * Run:
- *   CAT21_UX_CAPTURE_DIR=/path/to/ux-round2/cat21-wallet \
+ *   CAT21_UX_CAPTURE_DIR=/path/to/pictures \
  *   PW_CHROMIUM_EXE="~/Library/Caches/ms-playwright/chromium-1234/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing" \
  *     pnpm --filter @leather.io/extension exec playwright test \
- *       tests/specs/rpc-inherited-capture
+ *       tests/picture-tools
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT_DIR =
-  process.env.CAT21_UX_CAPTURE_DIR ?? path.join(here, '../../../playwright-report/ux-capture');
+  process.env.CAT21_UX_CAPTURE_DIR ?? path.join(here, '../../playwright-report/ux-capture');
 
 // A real unsigned PSBT with two inputs and one output, from the sign-psbt
 // integration spec — enough for the generic signer to render inputs/outputs/fee.
@@ -43,7 +40,7 @@ async function shootPopup(popup: Page, name: string) {
   await popup.screenshot({ path: path.join(OUT_DIR, `${name}.png`) });
 }
 
-test.describe('Inherited Leather approval popups (UX round 2 capture)', () => {
+test.describe('Pictures of the approval windows from Leather', () => {
   test.beforeEach(async ({ extensionId, globalPage, onboardingPage }) => {
     await globalPage.setupAndUseApiCalls(extensionId);
     await onboardingPage.signInWithTestAccount(extensionId);
@@ -94,8 +91,6 @@ test.describe('Inherited Leather approval popups (UX round 2 capture)', () => {
     await page.goto('localhost:3000');
     const rpc = fireRpc(page, 'signPsbt', { hex: UNSIGNED_PSBT_HEX });
     const popup = await interceptPopup(context);
-    // The waitFor on the Confirm button IS the assertion: it fails if the
-    // stock signer popup does not render.
     await popup.getByRole('button', { name: 'Confirm' }).waitFor({ state: 'visible' });
     await shootPopup(popup, 'inherited-sign-psbt-popup-390');
     await popup.close();

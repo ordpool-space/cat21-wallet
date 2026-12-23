@@ -1,0 +1,50 @@
+# Spec files no workflow runs, read by scripts/check-idle-specs.mjs.
+# <path>|<full title, or * for the whole file>|<reason>, the reason one of:
+#   stacks              its subject is Stacks
+#   ui                  its subject is a screen, outside the lanes
+#   plan                its feature does not exist yet
+#   not a test          a tool that takes pictures
+#   goes with apps/web  its subject is apps/web, it stays or goes with that app
+# The list only shrinks: a new spec file belongs in a workflow, not here.
+apps/extension/tests/picture-tools/inherited-approvals-pictures.spec.ts|*|not a test
+apps/extension/tests/specs/bns-names/bns-names.spec.ts|*|stacks
+apps/extension/tests/specs/cat21-chain/cat21-two-agent-trade-chain.spec.ts|*|plan
+apps/extension/tests/specs/fund/fund.spec.ts|*|ui
+apps/extension/tests/specs/home-tabs/home-tabs.spec.ts|*|ui
+apps/extension/tests/specs/ledger/ledger.spec.ts|*|ui
+apps/extension/tests/specs/manage-tokens/manage-tokens.spec.ts|*|stacks
+apps/extension/tests/specs/manage-transaction/manage-transaction.spec.ts|*|stacks
+apps/extension/tests/specs/network/add-network.spec.ts|*|ui
+apps/extension/tests/specs/onboarding/onboarding.spec.ts|Onboarding an existing user > Address generation > Stacks > that restoring a wallet generates the correct stacks address|stacks
+apps/extension/tests/specs/receive/receive.spec.ts|*|ui
+apps/extension/tests/specs/rpc-get-addresses/get-addresses.spec.ts|Rpc: stx_getAddresses > softwareWallet  > the promise resolves with addresses successfully|stacks
+apps/extension/tests/specs/rpc-get-addresses/get-addresses.spec.ts|Rpc: stx_getAddresses > softwareWallet  > the promise rejects when user closes popup window|stacks
+apps/extension/tests/specs/rpc-get-addresses/get-addresses.spec.ts|Rpc: stx_getAddresses > softwareWallet  > it redirects back to get addresses flow when wallet is locked|stacks
+apps/extension/tests/specs/rpc-get-addresses/get-addresses.spec.ts|Rpc: stx_getAddresses > softwareWallet  > it returns testnet addresses with the network param set|stacks
+apps/extension/tests/specs/rpc-get-addresses/get-addresses.spec.ts|Rpc: stx_getAddresses > softwareWallet  > it returns the second accounts data after changing account|stacks
+apps/extension/tests/specs/rpc-get-addresses/get-addresses.spec.ts|Rpc: stx_getAddresses > ledgerWithBitcoinAndStacksKey  > the promise resolves with addresses successfully|stacks
+apps/extension/tests/specs/rpc-get-addresses/get-addresses.spec.ts|Rpc: stx_getAddresses > ledgerWithBitcoinAndStacksKey  > the promise rejects when user closes popup window|stacks
+apps/extension/tests/specs/rpc-get-addresses/get-addresses.spec.ts|Rpc: stx_getAddresses > ledgerWithStacksKeysOnly  > the promise resolves with addresses successfully|stacks
+apps/extension/tests/specs/rpc-get-addresses/get-addresses.spec.ts|Rpc: stx_getAddresses > ledgerWithStacksKeysOnly  > the promise rejects when user closes popup window|stacks
+apps/extension/tests/specs/rpc-get-addresses/get-addresses.spec.ts|Rpc: stx_getAddresses > ledgerWithBitcoinKeysOnly  > the promise resolves with addresses successfully|stacks
+apps/extension/tests/specs/rpc-get-addresses/get-addresses.spec.ts|Rpc: stx_getAddresses > ledgerWithBitcoinKeysOnly  > the promise rejects when user closes popup window|stacks
+apps/extension/tests/specs/rpc-sip30-requests/rpc-stx-call-contract.spec.ts|*|stacks
+apps/extension/tests/specs/rpc-sip30-requests/rpc-stx-deploy-contract.spec.ts|*|stacks
+apps/extension/tests/specs/rpc-sip30-requests/rpc-stx-message-signing.spec.ts|*|stacks
+apps/extension/tests/specs/rpc-sip30-requests/rpc-stx-sign-transaction.spec.ts|*|stacks
+apps/extension/tests/specs/rpc-sip30-requests/rpc-stx-transfer-sip10-ft.spec.ts|*|stacks
+apps/extension/tests/specs/rpc-sip30-requests/rpc-stx-transfer-sip9-nft.spec.ts|*|stacks
+apps/extension/tests/specs/rpc-sip30-requests/rpc-stx-transfer-stx.spec.tsx|*|stacks
+apps/extension/tests/specs/send/send-sip10.spec.ts|*|stacks
+apps/extension/tests/specs/send/send-stx.spec.ts|*|stacks
+apps/extension/tests/specs/token-details/token-details.spec.ts|*|ui
+apps/extension/tests/specs/tokens/tokens-tab.spec.ts|*|ui
+apps/extension/tests/specs/transactions/transactions.spec.ts|*|stacks
+apps/extension/tests/specs/trending-tokens/trending-tokens.spec.ts|*|ui
+apps/mobile/src/queries/stacks/use-transactions-with-transfers.query.spec.ts|*|stacks
+apps/web/app/pages/sbtc/sbtc-rewards.test.tsx|*|stacks
+apps/web/tests/help-center-redirects.spec.ts|*|ui
+apps/web/tests/mode-fixture.spec.ts|*|ui
+apps/web/tests/pooled-stacking.spec.ts|*|stacks
+apps/web/tests/protocol-overview.spec.ts|*|stacks
+apps/web/tests/xss-protection.spec.ts|*|goes with apps/web
