@@ -11,6 +11,7 @@
   "scripts": {
     "build": "webpack --config webpack/webpack.config.prod.js",
     "build:analyze": "cross-env ANALYZE=true webpack --config webpack/webpack.config.prod.js",
+    "check:built": "node scripts/check-built-extension.js",
     "build:dev": "cross-env WALLET_ENVIRONMENT=development webpack --config webpack/webpack.config.dev.js",
     "build:ext:test": "cross-env WALLET_ENVIRONMENT=testing webpack --config webpack/webpack.config.prod.js",
     "build:ext:test:watch": "cross-env WALLET_ENVIRONMENT=testing webpack --config webpack/webpack.config.prod.js --watch",

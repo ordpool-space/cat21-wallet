@@ -1,0 +1,59 @@
+/**
+ * Checks a production build of the extension, the folder the zip is packed
+ * from: which pages it has, and that its manifest names files that are there.
+ *
+ *   node scripts/check-built-extension.js [folder]
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/** The pages people open. The page of the test builds is not one of them. */
+const pages = ['action-popup.html', 'index.html', 'popup.html'];
+const testPageMarks = ['debug.html', 'decrypt-mnemonic-form'];
+
+/** Every file the manifest names by its path. */
+function filesOfManifest(value) {
+  if (typeof value === 'string')
+    return /^[\w./-]+\.(?:html|js|png|svg)$/u.test(value) ? [value] : [];
+  if (typeof value === 'object' && value !== null)
+    return Object.values(value).flatMap(filesOfManifest);
+  return [];
+}
+
+/** What is wrong with the build in `folder`, one line each. */
+export function checkBuiltExtension(folder) {
+  const files = fs
+    .readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile())
+    .map(entry => path.relative(folder, path.join(entry.parentPath, entry.name)));
+  const problems = [];
+
+  const builtPages = files.filter(file => file.endsWith('.html')).sort();
+  if (builtPages.join() !== pages.join())
+    problems.push(`The pages are ${builtPages.join(', ')}, not ${pages.join(', ')}`);
+  for (const file of files) {
+    if (/(?:^|\/)debug\./u.test(file)) problems.push(`${file} belongs to the test builds`);
+    if (!/\.(?:html|js|json|map)$/u.test(file)) continue;
+    const text = fs.readFileSync(path.join(folder, file), 'utf8');
+    for (const mark of testPageMarks)
+      if (text.includes(mark)) problems.push(`${file} names ${mark}`);
+  }
+
+  if (!files.includes('manifest.json')) return [...problems, 'The manifest is missing'];
+  const manifest = JSON.parse(fs.readFileSync(path.join(folder, 'manifest.json'), 'utf8'));
+  for (const file of new Set(filesOfManifest(manifest)))
+    if (!files.includes(path.normalize(file)))
+      problems.push(`The manifest names ${file}, which is not in the build`);
+  return problems;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const folder = path.resolve(process.argv[2] ?? 'dist');
+  const problems = checkBuiltExtension(folder);
+  if (problems.length > 0) {
+    console.error(problems.join('\n'));
+    process.exit(1);
+  }
+  console.log(`${folder} is complete`);
+}

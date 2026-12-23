@@ -68,6 +68,10 @@ jobs:
           ONRAMPER_SIGNING_SECRET: ${{ vars.PUBLIC_ONRAMPER_SIGNING_SECRET }}
         run: pnpm build
 
+      - name: check-built-extension
+        working-directory: apps/extension
+        run: pnpm check:built
+
       - name: package-extension
         working-directory: apps/extension
         env:

@@ -1,0 +1,67 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+
+import { checkBuiltExtension } from '../../scripts/check-built-extension.js';
+
+/**
+ * The check the release workflows run on the folder the zip is packed from,
+ * against small folders of the same form.
+ */
+let folder: string;
+
+function write(file: string, text = '') {
+  const target = path.join(folder, file);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, text);
+}
+
+beforeEach(() => {
+  folder = fs.mkdtempSync(path.join(os.tmpdir(), 'built-extension-'));
+  for (const page of ['action-popup.html', 'index.html', 'popup.html']) write(page);
+  write('background.js');
+  write('assets/icons/icon.png');
+  write(
+    'manifest.json',
+    JSON.stringify({
+      action: { default_popup: 'action-popup.html', default_icon: 'assets/icons/icon.png' },
+      background: { service_worker: 'background.js' },
+      host_permissions: ['https://ordpool.space/*'],
+    })
+  );
+});
+afterEach(() => fs.rmSync(folder, { recursive: true }));
+
+it('takes a complete build', () => {
+  expect(checkBuiltExtension(folder)).toEqual([]);
+});
+
+it.each([
+  ['debug.html', '', 'debug.html belongs to the test builds'],
+  ['debug.js', '', 'debug.js belongs to the test builds'],
+  ['index.js', "open('debug.html')", 'index.js names debug.html'],
+  ['a/b.js.map', '.decrypt-mnemonic-form', 'a/b.js.map names decrypt-mnemonic-form'],
+])('refuses the page of the test builds: %s', (file, text, problem) => {
+  write(file, text);
+  expect(checkBuiltExtension(folder)).toContain(problem);
+});
+
+it('refuses a page that is not one of the wallet', () => {
+  write('other.html');
+  expect(checkBuiltExtension(folder)).toEqual([
+    'The pages are action-popup.html, index.html, other.html, popup.html, not action-popup.html, index.html, popup.html',
+  ]);
+});
+
+it.each(['background.js', 'assets/icons/icon.png'])('misses %s of the manifest', file => {
+  fs.rmSync(path.join(folder, file));
+  expect(checkBuiltExtension(folder)).toEqual([
+    `The manifest names ${file}, which is not in the build`,
+  ]);
+});
+
+it('misses the manifest', () => {
+  fs.rmSync(path.join(folder, 'manifest.json'));
+  expect(checkBuiltExtension(folder)).toEqual(['The manifest is missing']);
+});

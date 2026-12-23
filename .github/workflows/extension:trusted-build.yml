@@ -132,6 +132,10 @@ jobs:
           NODE_ENV: production
         run: pnpm build:extension
 
+      - name: check-built-extension
+        working-directory: apps/extension
+        run: pnpm check:built
+
       - name: pack-zip-artifact
         id: pack
         run: |
