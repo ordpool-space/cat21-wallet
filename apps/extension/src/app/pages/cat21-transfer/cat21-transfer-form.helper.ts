@@ -4,6 +4,7 @@ import type { Cat21TransferIntent } from '@background/cat21/types';
 
 import { parseCatNumberField } from '../cat21-shared/cat-number-field';
 import { parseFeeRateField } from '../cat21-shared/fee-rate-field';
+import { parseRecipientField } from '../cat21-shared/recipient-field';
 
 /**
  * Form-values shape for the Send page. The cat is named by its number,
@@ -34,22 +35,18 @@ type Cat21TransferFormResult =
 export function validateAndCoerceTransferForm(
   values: Cat21TransferFormValues
 ): Cat21TransferFormResult {
+  const recipient = parseRecipientField(values.recipient);
   const errors: Cat21TransferFormResult & { ok: false } = {
     ok: false,
     errors: {
       catNumber: undefined,
-      recipient: undefined,
+      recipient: recipient.error,
       feeRate: undefined,
     },
   };
 
   const cat = parseCatNumberField(values.catNumber);
   if (!cat.ok) errors.errors.catNumber = cat.error;
-
-  const recipient = values.recipient.trim();
-  if (recipient.length === 0) {
-    errors.errors.recipient = 'Recipient address is required';
-  }
 
   const feeRate = parseFeeRateField(values.feeRate);
   if (!feeRate.ok) errors.errors.feeRate = feeRate.error;
@@ -58,7 +55,12 @@ export function validateAndCoerceTransferForm(
     return errors;
   }
 
-  return { ok: true, catNumber: cat.catNumber, recipient, feeRate: feeRate.feeRate };
+  return {
+    ok: true,
+    catNumber: cat.catNumber,
+    recipient: recipient.address,
+    feeRate: feeRate.feeRate,
+  };
 }
 
 /** The send intent for the looked-up cat. */

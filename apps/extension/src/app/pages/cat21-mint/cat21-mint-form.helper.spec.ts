@@ -49,6 +49,12 @@ describe('validateAndCoerceMintForm', () => {
   });
 
   describe('field errors', () => {
+    it.each(['', '   '])('names the missing recipient for %j', recipient => {
+      const result = validateAndCoerceMintForm({ ...DEFAULT_MINT_FORM_VALUES, recipient });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.errors.recipient).toBe('Recipient address is required');
+    });
+
     it('rejects an empty recipient', () => {
       const result = validateAndCoerceMintForm({
         ...DEFAULT_MINT_FORM_VALUES,

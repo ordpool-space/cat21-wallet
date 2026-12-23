@@ -80,6 +80,12 @@ describe('validateAndCoerceTransferForm', () => {
       }
     );
 
+    it.each(['', '   '])('names the missing recipient for %j', recipient => {
+      const result = validateAndCoerceTransferForm({ catNumber: '42', recipient, feeRate: '5' });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.errors.recipient).toBe('Recipient address is required');
+    });
+
     it('rejects an empty recipient', () => {
       const result = validateAndCoerceTransferForm({
         catNumber: '42',

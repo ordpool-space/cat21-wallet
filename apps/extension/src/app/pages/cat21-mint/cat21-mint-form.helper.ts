@@ -2,6 +2,7 @@ import { parseSatAmountInput } from '@app/common/sat-amount-input';
 import type { Cat21MintIntent } from '@background/cat21/types';
 
 import { parseFeeRateField } from '../cat21-shared/fee-rate-field';
+import { parseRecipientField } from '../cat21-shared/recipient-field';
 
 /**
  * Form-values shape used by the Cat21 mint page. Numeric fields hold
@@ -52,20 +53,16 @@ type Cat21MintFormResult =
  *     non-empty address rejects (use empty value instead).
  */
 export function validateAndCoerceMintForm(values: Cat21MintFormValues): Cat21MintFormResult {
+  const recipient = parseRecipientField(values.recipient);
   const errors: Cat21MintFormResult & { ok: false } = {
     ok: false,
     errors: {
-      recipient: undefined,
+      recipient: recipient.error,
       feeRate: undefined,
       tipAddress: undefined,
       tipValueSats: undefined,
     },
   };
-
-  const recipient = values.recipient.trim();
-  if (recipient.length === 0) {
-    errors.errors.recipient = 'Recipient address is required';
-  }
 
   const feeRate = parseFeeRateField(values.feeRate);
   if (!feeRate.ok) errors.errors.feeRate = feeRate.error;
@@ -92,7 +89,7 @@ export function validateAndCoerceMintForm(values: Cat21MintFormValues): Cat21Min
   return {
     ok: true,
     intent: {
-      recipient,
+      recipient: recipient.address,
       feeRate: feeRate.feeRate,
       ...(tip !== undefined ? { tip } : {}),
     },
