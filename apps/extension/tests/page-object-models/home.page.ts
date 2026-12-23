@@ -110,9 +110,11 @@ export class HomePage {
     await this.signOutDeleteWalletBtn.click();
   }
 
+  // HACK -- Cat21: a lock loads the page anew, and that load would end a navigation a
+  // spec begins right after the click. Upstream: await this.lockSettingsListItem.click();
   async lock() {
     await this.clickSettingsButton();
-    await this.lockSettingsListItem.click();
+    await Promise.all([this.page.waitForEvent('load'), this.lockSettingsListItem.click()]);
   }
 
   async goToFundChooseCurrencyPage() {
