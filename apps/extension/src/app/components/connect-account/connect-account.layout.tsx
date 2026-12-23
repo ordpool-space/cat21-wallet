@@ -3,13 +3,14 @@ import type { ReactNode } from 'react';
 import { motion, useAnimationControls } from 'framer-motion';
 import { Box, Flex, VStack, styled } from 'leather-styles/jsx';
 
-import { Approver, Button, CheckmarkIcon, Flag, LeatherLogomarkIcon } from '@leather.io/ui';
+import { Approver, Button, CheckmarkIcon, Flag } from '@leather.io/ui';
 import { delay } from '@leather.io/utils';
 
 import { closeWindow } from '@shared/utils';
 
 import { useOnMount } from '@app/common/hooks/use-on-mount';
 import { FaviconDisplayer } from '@app/components/favicon-displayer/favicon-displayer';
+import { WalletName } from '@app/components/wallet-name';
 
 interface ConnectAccountLayoutProps {
   banner?: ReactNode;
@@ -73,8 +74,12 @@ export function ConnectAccountLayout({
       background="ink.background-secondary"
       boxShadow="0px 0px 2px 0px rgba(18, 16, 15, 0.08), 0px 4px 8px 0px rgba(18, 16, 15, 0.08), 0px 12px 24px 0px rgba(18, 16, 15, 0.08)"
     >
+      {/* HACK -- Cat21: this wallet's name. Upstream:
       <Box mx="space.05" mt="space.05" height={18} width={86}>
         <LeatherLogomarkIcon height={18} width={86} />
+      </Box> */}
+      <Box mx="space.05" mt="space.05">
+        <WalletName />
       </Box>
       <Flex zIndex={0}>
         <motion.div style={{ display: 'inline-block', zIndex: 1 }} animate={originLogoAnimation}>

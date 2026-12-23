@@ -3,10 +3,9 @@ import { Suspense, lazy, useMemo } from 'react';
 import { Box, HStack, Stack, styled } from 'leather-styles/jsx';
 
 import type { SupportedBlockchains } from '@leather.io/models';
-import { BitcoinIcon, Button, Callout, Link, StacksIcon } from '@leather.io/ui';
+import { BitcoinIcon, Button, Callout, StacksIcon } from '@leather.io/ui';
 
 import { usePlatformInfo } from '@app/common/hooks/use-platform-info';
-import { Divider } from '@app/components/layout/divider';
 
 import { LedgerWrapper } from '../../components/ledger-wrapper';
 
@@ -18,7 +17,6 @@ interface ConnectLedgerProps {
   chain?: SupportedBlockchains;
   awaitingLedgerConnection?: boolean;
   warning?: React.ReactNode;
-  showInstructions?: boolean;
   onConnectLedger?(): void;
   connectBitcoin?(): void;
   connectStacks?(): void;
@@ -28,7 +26,6 @@ export function ConnectLedger(props: ConnectLedgerProps) {
   const {
     onConnectLedger,
     warning,
-    showInstructions,
     awaitingLedgerConnection,
     connectBitcoin,
     connectStacks,
@@ -111,23 +108,6 @@ export function ConnectLedger(props: ConnectLedgerProps) {
           latest version in Ledger Live.
         </Callout>
       )}
-
-      {showInstructions ? (
-        <Stack gap="space.05" width="100%">
-          <Divider />
-          <Stack alignItems="center" gap="space.01">
-            <styled.span textStyle="label.03" color="ink.text-subdued">
-              First time using Ledger on Leather?
-            </styled.span>
-            <Link
-              href="https://www.hiro.so/wallet-faq/how-can-i-use-my-ledger-device-with-hiro-wallet"
-              size="sm"
-            >
-              Learn how to use Ledger device with Leather ↗
-            </Link>
-          </Stack>
-        </Stack>
-      ) : null}
     </LedgerWrapper>
   );
 }

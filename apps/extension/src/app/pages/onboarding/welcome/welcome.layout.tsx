@@ -1,7 +1,14 @@
 import { OnboardingSelectors } from '@tests/selectors/onboarding.selectors';
 import { Box, Flex, styled } from 'leather-styles/jsx';
 
-import { Button, LeatherLettermarkIcon, LeatherLogomarkIcon, Link } from '@leather.io/ui';
+import { Button } from '@leather.io/ui';
+
+import { WalletName, WalletSymbol } from '@app/components/wallet-name';
+
+/* HACK -- Cat21: what this wallet says about itself. */
+const welcomeTitle = 'A wallet for bitcoin and CAT-21 cats';
+const welcomeText =
+  'Send and receive bitcoin. Mint, send, sell and bid on cats. Your AI agents can use it too, within the limits you set. This is a hot wallet: your Secret Key is stored in this browser, encrypted with your password.';
 
 interface WelcomeLayoutProps {
   isGeneratingWallet: boolean;
@@ -15,19 +22,6 @@ export function WelcomeLayout({
   onSelectConnectLedger,
   onRestoreWallet,
 }: WelcomeLayoutProps): React.JSX.Element {
-  const tagline = (
-    <>
-      <styled.span whiteSpace="nowrap">Buy. send.</styled.span>
-      <br />
-      <styled.span whiteSpace="nowrap">swap. earn.</styled.span>
-      <br />
-      grow.
-    </>
-  );
-  const taglineExtended = 'The bitcoin wallet for the rest of us';
-  const subheader =
-    'Leather is a wallet for Bitcoin and Stacks, designed for security, clarity, and growth. Join 100,000+ users on your favorite platform.';
-
   return (
     <Flex flexDir={['column-reverse', null, 'row']} minW="100vw" minH="100vh">
       <Flex flexDir="column" bg="ink.background-primary" flex={[1, null, 2]} p="space.05">
@@ -38,19 +32,19 @@ export function WelcomeLayout({
           color="ink.text-primary"
         >
           <styled.h1 hideBelow="md" textStyle="display.01" fontSize="9vw" lineHeight="7vw">
-            {tagline}
+            {welcomeTitle}
           </styled.h1>
           <styled.h1 hideFrom="md" textStyle="heading.03" maxWidth="996px">
-            {taglineExtended}
+            {welcomeTitle}
           </styled.h1>
 
-          <styled.h2
+          <styled.p
             textStyle={['label.01', 'heading.04']}
             mt={['space.02', 'space.07']}
             maxW="556px"
           >
-            {subheader}
-          </styled.h2>
+            {welcomeText}
+          </styled.p>
         </Flex>
         <Flex flexDir={['column', null, 'row']} gap="space.04" mt="space.07" width="100%">
           <Button
@@ -96,19 +90,10 @@ export function WelcomeLayout({
         justifyContent="space-between"
         flex={[0, 1]}
       >
-        <Flex justifyContent="space-between">
-          <Box hideFrom="md">
-            <LeatherLogomarkIcon height={34} width={150} color="ink.action-primary-default" />
-          </Box>
-          <Box hideBelow="md">
-            <LeatherLogomarkIcon height={34} width={150} color="ink.background-primary" />
-          </Box>
-          <Link href="https://leather.io/" hideBelow="md" variant="text" mt="13px">
-            leather.io
-          </Link>
-        </Flex>
+        {/* HACK -- Cat21: the name and the symbol of this wallet, and no link away. */}
+        <WalletName color="inherit" />
         <Box hideBelow="md">
-          <LeatherLettermarkIcon height="auto" width="100%" color="ink.background-primary" />
+          <WalletSymbol size="100%" />
         </Box>
       </Flex>
     </Flex>

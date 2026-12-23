@@ -6,11 +6,12 @@ import { createNullArrayOfLength } from '@leather.io/utils';
 import { Content } from '@app/components/layout';
 import { Header } from '@app/components/layout/headers/header';
 import { HeaderBackButton } from '@app/components/layout/headers/header-back-button';
-import { HeaderGrid } from '@app/components/layout/headers/header-grid';
+import { HeaderGrid, HeaderGridRightCol } from '@app/components/layout/headers/header-grid';
 import {
   DescriptionColumn,
   TwoColumnLayout,
 } from '@app/components/layout/layouts/two-column.layout';
+import { WalletName } from '@app/components/wallet-name';
 import { MnemonicForm } from '@app/pages/onboarding/sign-in/mnemonic-form';
 
 interface EnterMnemonicProps {
@@ -32,7 +33,15 @@ export function EnterMnemonic({ title, description }: EnterMnemonicProps) {
   return (
     <>
       <Header px="space.04">
-        <HeaderGrid leftCol={<HeaderBackButton />} rightCol={null} />
+        {/* HACK -- Cat21: this wallet's name beside the way back. */}
+        <HeaderGrid
+          leftCol={<HeaderBackButton />}
+          rightCol={
+            <HeaderGridRightCol>
+              <WalletName />
+            </HeaderGridRightCol>
+          }
+        />
       </Header>
       <Content>
         <TwoColumnLayout

@@ -1,10 +1,11 @@
 import { Box } from 'leather-styles/jsx';
 
-import { Flag, Logo } from '@leather.io/ui';
+import { Flag } from '@leather.io/ui';
 
 import { useSwitchAccountSheet } from '@app/common/switch-account/use-switch-account-sheet-context';
 import { Header } from '@app/components/layout/headers/header';
 import { HeaderGrid, HeaderGridRightCol } from '@app/components/layout/headers/header-grid';
+import { WalletName } from '@app/components/wallet-name';
 import { CurrentAccountAvatar } from '@app/features/current-account/current-account-avatar';
 import { CurrentAccountName } from '@app/features/current-account/current-account-name';
 import { TotalBalance } from '@app/features/total-balance/total-balance';
@@ -25,6 +26,12 @@ export function PopupHeader({
 
   return (
     <Header>
+      {/* HACK -- Cat21: every request window says which wallet asks. */}
+      {showSwitchAccount && (
+        <Box px="space.02" pb="space.03">
+          <WalletName />
+        </Box>
+      )}
       <HeaderGrid
         gridTemplateColumns="auto auto"
         leftCol={
@@ -49,7 +56,8 @@ export function PopupHeader({
               </Flag>
             ) : (
               <Box height="headerPopupHeight" margin="auto" px="space.02">
-                <Logo />
+                {/* HACK -- Cat21: this wallet's name. Upstream: <Logo /> */}
+                <WalletName />
               </Box>
             )}
           </>

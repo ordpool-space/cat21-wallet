@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router';
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { Box, Stack, styled } from 'leather-styles/jsx';
 
-import { Button, Input, Link, Logo } from '@leather.io/ui';
+import { Button, Input, Link } from '@leather.io/ui';
 
 import { RouteUrls } from '@shared/route-urls';
 import { analytics } from '@shared/utils/analytics';
@@ -13,6 +13,7 @@ import { useKeyActions } from '@app/common/hooks/use-key-actions';
 import { buildEnterKeyEvent } from '@app/common/hooks/use-modifier-key';
 import { WaitingMessages, useWaitingMessage } from '@app/common/hooks/use-waiting-message';
 import { Card, Page } from '@app/components/layout';
+import { WalletName } from '@app/components/wallet-name';
 
 import { ErrorLabel } from './error-label';
 
@@ -65,7 +66,8 @@ export function RequestPassword({ onSuccess, showForgotPassword = false }: Reque
         header={
           <styled.h1 p="space.04" hideBelow="sm">
             <Box px="space.02">
-              <Logo />
+              {/* HACK -- Cat21: this wallet's name. Upstream: <Logo /> */}
+              <WalletName />
             </Box>
           </styled.h1>
         }

@@ -34,10 +34,11 @@ function AmountWithFiat({ value }: { value: Money }) {
   );
 }
 
+/* HACK -- Cat21: "this wallet", where upstream names itself. */
 const policyWarningIntro =
-  'This spends from a shared policy (descriptor), not your personal wallet. Leather is adding your signature for the input(s) you control; other signers or spending conditions may also apply.';
+  'This spends from a shared policy (descriptor), not your personal wallet. This wallet is adding your signature for the input(s) you control; other signers or spending conditions may also apply.';
 const broadcastWarning =
-  'If your signature completes the policy, Leather will broadcast this transaction immediately and it cannot be undone.';
+  'If your signature completes the policy, this wallet will broadcast this transaction immediately and it cannot be undone.';
 const trustNote = 'Only approve if you understand and trust this contract.';
 
 interface PsbtDescriptorPolicyProps {
@@ -100,7 +101,7 @@ export function PsbtDescriptorPolicy({
         </>
       ) : (
         <Callout variant="error" title="Unable to read transaction details">
-          Leather could not parse the amounts for this descriptor transaction. Verify the policy
+          This wallet could not parse the amounts for this descriptor transaction. Verify the policy
           descriptor below and the raw transaction before approving.
         </Callout>
       )}

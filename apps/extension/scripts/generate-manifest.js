@@ -89,7 +89,7 @@ const browserSpecificConfig = {
 const manifest = {
   manifest_version: 3,
   author: 'ordpool-space',
-  description: 'CAT-21 wallet — hot wallet for active CAT-21 cat trading. BTC L1 mainnet only.',
+  description: 'A hot wallet for active CAT-21 cat trading. Bitcoin mainnet.',
   permissions: ['contextMenus', 'storage', 'unlimitedStorage', 'notifications', 'nativeMessaging'],
   commands: {
     _execute_browser_action: {

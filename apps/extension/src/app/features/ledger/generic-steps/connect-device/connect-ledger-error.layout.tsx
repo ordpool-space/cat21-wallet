@@ -2,6 +2,9 @@ import { Box, Flex, HStack, Stack, styled } from 'leather-styles/jsx';
 
 import { Button, Callout, CircleIcon, Link } from '@leather.io/ui';
 
+import { issuesPageUrl } from '@shared/issues-page';
+
+import { walletName } from '@app/components/wallet-name';
 import { ConnectLedgerErr } from '@app/features/ledger/illustrations/ledger-illu-connect-ledger-error';
 
 import { LedgerTitle } from '../../components/ledger-title';
@@ -46,7 +49,10 @@ export function ConnectLedgerErrorLayout(props: ConnectLedgerErrorLayoutProps) {
 
       <Stack borderRadius="md" gap="space.01" textAlign="left" py="space.05">
         <PossibleReasonUnableToConnect text="Check if Ledger Live is open. Close it and try again" />
-        <PossibleReasonUnableToConnect text="Ensure you only have one instance of Leather open" />
+        {/* HACK -- Cat21: this wallet by its name. */}
+        <PossibleReasonUnableToConnect
+          text={`Ensure you only have one instance of ${walletName} open`}
+        />
         <PossibleReasonUnableToConnect text={`Verify the ${appName} app is installed and open`} />
         <PossibleReasonUnableToConnect text="Check you've approved the browser USB pop up" />
       </Stack>
@@ -57,10 +63,7 @@ export function ConnectLedgerErrorLayout(props: ConnectLedgerErrorLayoutProps) {
         <styled.span color="ink.text-subdued" textStyle="label.03">
           If the problem persists, check our
         </styled.span>
-        <Link
-          href="https://leather.gitbook.io/guides/securing-the-wallet/using-ledger-with-leather"
-          size="sm"
-        >
+        <Link href={issuesPageUrl} target="_blank" size="sm">
           Support Page
         </Link>
       </HStack>

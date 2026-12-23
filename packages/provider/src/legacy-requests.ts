@@ -261,16 +261,17 @@ function legacyRequests(): LegacyRequests {
     },
 
     authenticationRequest: async authenticationRequest => {
+      // HACK -- Cat21: this wallet by its name, and its own document.
       // eslint-disable-next-line no-console
       console.warn(`
-        WARNING: Legacy Leather request detected
+        WARNING: Legacy request to CAT-21 wallet detected
 
-        Leather now uses an RPC-style API, that can be used directly,
+        CAT-21 wallet uses an RPC-style API, that can be used directly,
         rather than through libraries such as Stacks Connect. For example,
         to get a user's addresses, you should use the
         LeatherProvider.request('getAddresses') method.
 
-        See our docs for more information https://leather.gitbook.io/
+        See our docs for more information https://github.com/ordpool-space/cat21-wallet/blob/main/INTEGRATION-ORDPOOL-SDK.md
       `);
       const event = new CustomEvent<AuthenticationRequestEventDetails>(
         DomEventName.authenticationRequest,

@@ -51,7 +51,6 @@ function ConnectLedgerStart() {
       <ConnectLedger
         connectBitcoin={() => connectChain('bitcoin')}
         connectStacks={() => connectChain('stacks')}
-        showInstructions
       />
     </Sheet>
   );

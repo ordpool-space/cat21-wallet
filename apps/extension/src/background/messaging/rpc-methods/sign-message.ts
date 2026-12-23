@@ -69,8 +69,9 @@ export const signMessageHandler = defineRpcRequestHandler(
           id: request.id,
           error: {
             code: RpcErrorCode.INVALID_PARAMS,
+            // HACK -- Cat21: "this wallet", where upstream names itself.
             message:
-              'Unsupported payment type. Leather only supports signing messages for Native Segwit (p2wpkh) and Taproot (p2tr) addresses.',
+              'Unsupported payment type. This wallet only supports signing messages for Native Segwit (p2wpkh) and Taproot (p2tr) addresses.',
           },
         })
       );

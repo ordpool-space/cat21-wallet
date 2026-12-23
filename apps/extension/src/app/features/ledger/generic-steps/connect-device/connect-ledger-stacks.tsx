@@ -36,7 +36,7 @@ export function ConnectLedgerStacks() {
 
   return (
     <Sheet isShowing header={<SheetHeader />} onClose={() => navigate('../')}>
-      <ConnectLedger connectStacks={onConnectStacks()} showInstructions />
+      <ConnectLedger connectStacks={onConnectStacks()} />
     </Sheet>
   );
 }

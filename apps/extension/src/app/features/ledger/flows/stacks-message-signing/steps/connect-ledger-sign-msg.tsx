@@ -23,7 +23,6 @@ export function ConnectLedgerSignMsg() {
         />
       }
       onConnectLedger={signMessage}
-      showInstructions={false}
     />
   );
 }

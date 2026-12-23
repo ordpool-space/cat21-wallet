@@ -7,6 +7,10 @@ import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to
 import { defineRpcRequestHandler } from '../rpc-message-handler';
 import { createConnectingAppSearchParamsWithLastKnownAccount } from '../rpc-request-utils';
 
+/* HACK -- Cat21: what this wallet answers to a site is described in its repository. */
+const integrationDocUrl =
+  'https://github.com/ordpool-space/cat21-wallet/blob/main/INTEGRATION-ORDPOOL-SDK.md';
+
 export const supportedMethodsHandler = defineRpcRequestHandler(
   supportedMethods.method,
   async (request, port) => {
@@ -16,32 +20,27 @@ export const supportedMethodsHandler = defineRpcRequestHandler(
       createRpcSuccessResponse(supportedMethods.method, {
         id: request.id,
         result: {
-          documentation: 'https://leather.gitbook.io/developers/home/welcome',
+          documentation: integrationDocUrl,
           methods: [
             {
               name: 'open',
-              docsUrl: ['https://leather.gitbook.io/developers/bitcoin/connect-users/open'],
+              docsUrl: [integrationDocUrl],
             },
             {
               name: 'getAddresses',
-              docsUrl: [
-                'https://leather.gitbook.io/developers/bitcoin/connect-users/get-addresses',
-                'https://btckit.org/docs/requests/getaddresses',
-              ],
+              docsUrl: [integrationDocUrl, 'https://btckit.org/docs/requests/getaddresses'],
             },
             {
               name: 'signMessage',
-              docsUrl: 'https://leather.gitbook.io/developers/bitcoin/sign-messages',
+              docsUrl: integrationDocUrl,
             },
             {
               name: 'sendTransfer',
-              docsUrl:
-                'https://leather.gitbook.io/developers/bitcoin/sign-transactions/sending-bitcoin',
+              docsUrl: integrationDocUrl,
             },
             {
               name: 'signPsbt',
-              docsUrl:
-                'https://leather.gitbook.io/developers/bitcoin/sign-transactions/partially-signed-bitcoin-transactions-psbts',
+              docsUrl: integrationDocUrl,
             },
           ],
         },

@@ -26,8 +26,9 @@ export function LegacyRequestCallout({ origin, method }: LegacyRequestCalloutPro
       mb="space.05"
       width="100%"
     >
-      This app uses a deprecated API to communicate with Leather. Ask the developer to upgrade to
-      the latest version.
+      {/* HACK -- Cat21: "this wallet", where upstream names itself. */}
+      This app uses a deprecated API to communicate with this wallet. Ask the developer to upgrade
+      to the latest version.
     </Callout>
   );
 }

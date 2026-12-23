@@ -1,9 +1,8 @@
 import { motion, useAnimationControls } from 'framer-motion';
 import { Box, Flex, Stack } from 'leather-styles/jsx';
 
-import { LeatherLogomarkIcon } from '@leather.io/ui';
-
 import { BackgroundOverlay } from '@app/components/loading-overlay';
+import { WalletName } from '@app/components/wallet-name';
 
 interface TransactionWrapperProps {
   children: React.ReactNode;
@@ -22,8 +21,12 @@ export function TransactionWrapper({ children, showOverlay = false }: Transactio
     >
       <Stack position="relative">
         <BackgroundOverlay show={showOverlay} />
+        {/* HACK -- Cat21: this wallet's name. Upstream:
         <Box mx="space.05" mt="space.05" mb="space.05" height={18} width={86}>
           <LeatherLogomarkIcon height={18} width={86} />
+        </Box> */}
+        <Box mx="space.05" mt="space.05" mb="space.05">
+          <WalletName />
         </Box>
         <Flex zIndex={0}>
           <motion.div style={{ display: 'inline-block', zIndex: 1 }} animate={originLogoAnimation}>

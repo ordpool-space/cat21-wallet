@@ -46,14 +46,14 @@ describe(PsbtDescriptorPolicy.name, () => {
     );
 
     expect(html).toContain('Signing may broadcast this transaction');
-    expect(html).toContain('Leather will broadcast this transaction immediately');
+    expect(html).toContain('this wallet will broadcast this transaction immediately');
   });
 
   test('titles the warning as co-signing when no broadcast is requested', () => {
     const html = renderToString(<PsbtDescriptorPolicy descriptor={descriptor} details={details} />);
 
     expect(html).toContain('You are co-signing a contract transaction');
-    expect(html).not.toContain('Leather will broadcast this transaction immediately');
+    expect(html).not.toContain('this wallet will broadcast this transaction immediately');
   });
 
   test('renders the policy address, destinations and descriptor', () => {

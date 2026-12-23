@@ -90,15 +90,16 @@ export function initInpageProvider({ onDispatch, env }: initInpageProviderArgs) 
           return [
             key,
             (...args: any[]) => {
+              // HACK -- Cat21: the notices lead to this wallet's own document.
               switch (key) {
                 case 'authenticationRequest':
                   consoleDeprecationNotice(
-                    `Use LeatherProvider.request('getAddresses') instead, see docs https://leather.gitbook.io/developers/bitcoin/connect-users/get-addresses`
+                    `Use LeatherProvider.request('getAddresses') instead, see docs https://github.com/ordpool-space/cat21-wallet/blob/main/INTEGRATION-ORDPOOL-SDK.md`
                   );
                   break;
                 case 'psbtRequest':
                   consoleDeprecationNotice(
-                    `Use LeatherProvider.request('signPsbt') instead, see docs https://leather.gitbook.io/developers/bitcoin/sign-transactions/partially-signed-bitcoin-transactions-psbts`
+                    `Use LeatherProvider.request('signPsbt') instead, see docs https://github.com/ordpool-space/cat21-wallet/blob/main/INTEGRATION-ORDPOOL-SDK.md`
                   );
                   break;
                 case 'structuredDataSignatureRequest':
