@@ -18,7 +18,7 @@ import { test } from '../../fixtures/fixtures';
  * The window of a signPsbt request shows what the person sends above its
  * buttons, without scrolling, for a PSBT with a coin the wallet can sign.
  */
-test('the first amount of a signPsbt request stands above the buttons', async ({
+test('the first amount of a signPsbt request stands above the bar with the buttons', async ({
   context,
   extensionId,
   onboardingPage,
@@ -60,9 +60,16 @@ test('the first amount of a signPsbt request stands above the buttons', async ({
   );
   await expectInView(amount, confirm);
   await popup.setViewportSize({ width: 390, height: 600 });
-  const [shown, button] = [await amount.boundingBox(), await confirm.boundingBox()];
-  if (!shown || !button) throw new Error('The window lacks the amount or the button');
-  expect(shown.y + shown.height).toBeLessThanOrEqual(button.y);
+  // The buttons stand on a bar with a space around them, so its top edge counts.
+  const barTop = await confirm.evaluate(button => {
+    let bar = button.parentElement;
+    while (bar && getComputedStyle(bar).position === 'static') bar = bar.parentElement;
+    if (!bar) throw new Error('The buttons stand on no bar');
+    return bar.getBoundingClientRect().top;
+  });
+  const shown = await amount.boundingBox();
+  if (!shown) throw new Error('The window lacks the amount');
+  expect(shown.y + shown.height).toBeLessThanOrEqual(barTop);
 
   await readToEnd(popup);
   await closeOnceAnswered(popup);

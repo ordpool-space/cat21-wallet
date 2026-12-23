@@ -118,7 +118,8 @@ addresses or follow their history. A sign-in, message or transaction
 request in the format of old Stacks sites, once you approve it, gives the
 site the account's Stacks address or public key; such a sign-in also gives
 it the account's bitcoin addresses, those of the test networks included,
-and their public keys. A request you approve to sign returns
+their public keys and, from every wallet but a Ledger, a private key that
+the wallet derives for that site alone. A request you approve to sign returns
 its signature or signed transaction to the site. Account avatars and the
 icons of requesting sites are drawn in the wallet and fetched from no service.
 

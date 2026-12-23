@@ -127,6 +127,9 @@ pages, so a dapp written for Leather works unchanged:
 - `getAddresses` answers no `symbol: 'STX'` entry, because the wallet's Stacks
   surface is switched off
   (`apps/extension/src/app/pages/rpc-get-addresses/use-get-addresses.ts`).
+  An account without a bitcoin address (a Ledger wallet with Stacks keys only)
+  cannot be connected: the answer is error `-32000`, "This account has no
+  bitcoin address.", never an empty list.
 
 ### Deliberate deviation from Leather: `signPsbt` and `sendTransfer` check the network
 

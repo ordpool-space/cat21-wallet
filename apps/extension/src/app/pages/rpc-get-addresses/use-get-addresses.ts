@@ -8,9 +8,12 @@ import { ecdsaPublicKeyToSchnorr } from '@leather.io/bitcoin';
 import { keyOriginToDerivationPath } from '@leather.io/crypto';
 import {
   type BtcAddress,
+  // HACK -- Cat21: for an account without a bitcoin address.
+  RpcErrorCode,
   // HACK -- Cat21: no Stacks address (see below).
   // type StxAddress,
   createRequestEncoder,
+  createRpcErrorResponse,
   createRpcSuccessResponse,
   getAddresses,
   stxGetAddresses,
@@ -82,6 +85,9 @@ function useGetDescriptors() {
 }
 */
 
+/* HACK -- Cat21: a Ledger wallet can hold Stacks keys only. */
+const noBitcoinAddress = 'This account has no bitcoin address.';
+
 export function useGetAddresses() {
   const permissions = useAppPermissions();
   const { documentId, tabId, origin, request } = useGetAddressesParams();
@@ -98,9 +104,23 @@ export function useGetAddresses() {
     focusTabAndWindow(tabId);
   }
 
+  // HACK -- Cat21: a site gets an error for an account without a bitcoin address, no empty list.
+  const notConnectable = createNativeSegwitPayer || createTaprootPayer ? null : noBitcoinAddress;
+
   return {
     origin,
     focusInitiatingTab,
+    notConnectable,
+    async onUserDenies() {
+      if (notConnectable === null || !tabId) return;
+      await sendMessageToOriginatingFrame(
+        { documentId, tabId },
+        createRpcErrorResponse(request.method, {
+          id: request.id,
+          error: { code: RpcErrorCode.SERVER_ERROR, message: notConnectable },
+        })
+      );
+    },
     onUserApproveGetAddresses() {
       if (!tabId || !origin) {
         logger.error('Cannot give app accounts: missing tabId, origin');
