@@ -58,7 +58,7 @@ test.describe('send btc with mixed utxos', () => {
   }) => {
     await sendPage.recipientInput.fill(recipient);
     await sendPage.sendMaxButton.click();
-    await test.expect(sendPage.amountInput).toHaveValue('0.00199801');
+    await test.expect(sendPage.amountInput).toHaveValue('0.001998');
 
     await sendPage.previewSendTxButton.click();
     await sendPage.feesListItem.filter({ hasText: BtcFeeType.Low }).click();

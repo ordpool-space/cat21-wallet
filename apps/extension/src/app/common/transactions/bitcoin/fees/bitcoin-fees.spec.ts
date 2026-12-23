@@ -32,7 +32,7 @@ describe(calculateMaxBitcoinSpend.name, () => {
       utxos,
       feeRate: fee,
     });
-    expect(maxBitcoinSpend.amount.amount.toNumber()).toEqual(50087979);
+    expect(maxBitcoinSpend.amount.amount.toNumber()).toEqual(50087977);
   });
 
   test('with 5 sat/vb fee', () => {
@@ -42,7 +42,7 @@ describe(calculateMaxBitcoinSpend.name, () => {
       utxos,
       feeRate: fee,
     });
-    expect(maxBitcoinSpend.amount.amount.toNumber()).toEqual(50085495);
+    expect(maxBitcoinSpend.amount.amount.toNumber()).toEqual(50085485);
   });
 
   test('with 30 sat/vb fee', () => {
@@ -52,7 +52,7 @@ describe(calculateMaxBitcoinSpend.name, () => {
       utxos,
       feeRate: fee,
     });
-    expect(maxBitcoinSpend.amount.amount.toNumber()).toEqual(50074500);
+    expect(maxBitcoinSpend.amount.amount.toNumber()).toEqual(50074470);
   });
 
   test('with 100 sat/vb fee', () => {
@@ -62,7 +62,7 @@ describe(calculateMaxBitcoinSpend.name, () => {
       utxos,
       feeRate: fee,
     });
-    expect(maxBitcoinSpend.amount.amount.toNumber()).toEqual(50050000);
+    expect(maxBitcoinSpend.amount.amount.toNumber()).toEqual(50049900);
   });
 
   test('with 400 sat/vb fee', () => {

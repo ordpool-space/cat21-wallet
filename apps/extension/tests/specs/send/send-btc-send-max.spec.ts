@@ -64,26 +64,26 @@ test.describe('send btc send max with mixed utxos', () => {
     await sendPage.recipientInput.fill(recipient);
     await sendPage.recipientInput.blur();
     await sendPage.sendMaxButton.click();
-    await test.expect(sendPage.amountInput).toHaveValue('0.00199801');
+    await test.expect(sendPage.amountInput).toHaveValue('0.001998');
 
     const { inputs, outputs } = await sendAtStandardRate(sendPage);
     test.expect(inputs).toEqual([paymentOutpoint]);
-    test.expect(outputs).toEqual([{ address: recipient, sats: 199_801 }]);
+    test.expect(outputs).toEqual([{ address: recipient, sats: 199_800 }]);
   });
 
   test('that send max recalculates when recipient address type changes', async ({ sendPage }) => {
     await sendPage.recipientInput.fill(recipient);
     await sendPage.recipientInput.blur();
     await sendPage.sendMaxButton.click();
-    await test.expect(sendPage.amountInput).toHaveValue('0.00199801');
+    await test.expect(sendPage.amountInput).toHaveValue('0.001998');
 
     await sendPage.recipientInput.clear();
     await sendPage.recipientInput.fill(TEST_ACCOUNT_2_TAPROOT_ADDRESS);
     await sendPage.recipientInput.blur();
-    await test.expect(sendPage.amountInput).toHaveValue('0.00199779');
+    await test.expect(sendPage.amountInput).toHaveValue('0.00199778');
 
     const { inputs, outputs } = await sendAtStandardRate(sendPage);
     test.expect(inputs).toEqual([paymentOutpoint]);
-    test.expect(outputs).toEqual([{ address: TEST_ACCOUNT_2_TAPROOT_ADDRESS, sats: 199_779 }]);
+    test.expect(outputs).toEqual([{ address: TEST_ACCOUNT_2_TAPROOT_ADDRESS, sats: 199_778 }]);
   });
 });

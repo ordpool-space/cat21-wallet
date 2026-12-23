@@ -156,9 +156,9 @@ test.describe('Increase fee needs clean inputs (regtest chain truth)', () => {
     await expect(line).toHaveCount(0);
 
     await field.fill('17.3');
-    await expect(line).toContainText(/^New fee: [\d\s]+ sats \(before: 2\s000 sats\)$/u);
+    await expect(line).toContainText(/^New fee: [\d\s]+\ssats \(before: 2\s000\ssats\)$/u);
     const shown = Number(
-      /New fee: ([\d\s]+) sats/u.exec(await line.innerText())?.[1].replace(/\s/gu, '')
+      /New fee: ([\d\s]+)\ssats/u.exec(await line.innerText())?.[1].replace(/\s/gu, '')
     );
     await page.getByTestId(ActivitySelectors.TransactionSubmitAction).click();
     await expect.poll(() => broadcasts.txids.length, { timeout: 60_000 }).toBe(1);

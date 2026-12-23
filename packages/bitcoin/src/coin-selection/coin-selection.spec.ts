@@ -115,18 +115,18 @@ describe(determineUtxosForSpend.name, () => {
       return Math.ceil(getSizeInfo({ utxos, recipients }).txVBytes * feeRate);
     }
 
-    // 1 sat/vB over one and over three native segwit inputs, with two outputs: 141 and 276 sats.
+    // 1 sat/vB over one and over three native segwit inputs, with two outputs: 141 and 277 sats.
     test.each([
       { inputs: 1, left: 0, fee: 141, change: [] },
       { inputs: 1, left: 1, fee: 142, change: [] },
       { inputs: 1, left: 293, fee: 434, change: [] },
       { inputs: 1, left: 294, fee: 141, change: [294n] },
       { inputs: 1, left: 295, fee: 141, change: [295n] },
-      { inputs: 3, left: 0, fee: 276, change: [] },
-      { inputs: 3, left: 1, fee: 277, change: [] },
-      { inputs: 3, left: 293, fee: 569, change: [] },
-      { inputs: 3, left: 294, fee: 276, change: [294n] },
-      { inputs: 3, left: 295, fee: 276, change: [295n] },
+      { inputs: 3, left: 0, fee: 277, change: [] },
+      { inputs: 3, left: 1, fee: 278, change: [] },
+      { inputs: 3, left: 293, fee: 570, change: [] },
+      { inputs: 3, left: 294, fee: 277, change: [294n] },
+      { inputs: 3, left: 295, fee: 277, change: [295n] },
     ])(
       '$inputs input(s), $left sats left after the fee at the rate: fee $fee',
       ({ inputs, left, fee, change }) => {
@@ -253,7 +253,7 @@ describe(determineUtxosForSpend.name, () => {
         ],
         feeRate: 20,
       });
-      expect(estimation.txVBytes).toBe(751);
+      expect(estimation.txVBytes).toBe(753);
     });
   });
 
@@ -345,7 +345,7 @@ describe(determineUtxosForSpend.name, () => {
       feeRate,
       recipients,
     });
-    const amount = filteredUtxos.reduce((total, utxo) => total + utxo.value, 0) - 2253;
+    const amount = filteredUtxos.reduce((total, utxo) => total + utxo.value, 0) - 2259;
     recipients[0].amount = createMoney(amount, 'BTC');
 
     const result = determineUtxosForSpend({
@@ -360,7 +360,7 @@ describe(determineUtxosForSpend.name, () => {
     });
     expect(result.inputs.length).toEqual(10);
     expect(result.outputs.length).toEqual(1);
-    expect(result.fee.amount.isEqualTo(2253)).toBeTruthy();
+    expect(result.fee.amount.isEqualTo(2259)).toBeTruthy();
   });
 
   test('that spending all utxos with sendMax does not result in dust utxos', () => {
@@ -392,8 +392,8 @@ describe(determineUtxosForSpend.name, () => {
     });
     expect(result.inputs.length).toEqual(utxos.length);
     expect(result.outputs.length).toEqual(1);
-    expect(result.fee.amount.isEqualTo(735)).toBeTruthy();
-    expect(fee).toEqual(735);
+    expect(result.fee.amount.isEqualTo(738)).toBeTruthy();
+    expect(fee).toEqual(738);
   });
 
   test('that spending all taproot utxos with sendMax produces lower fee than native segwit', () => {

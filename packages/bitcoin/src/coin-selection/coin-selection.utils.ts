@@ -94,7 +94,11 @@ export function getSizeInfo<T extends InputData>(payload: {
     p2tr_input_count: p2tr,
     ...outputsData,
   });
-  return { ...size, txVBytes: Math.ceil(size.txVBytes) };
+  /* A transaction with a witness has a byte per input for the item count of its
+     witness, a quarter vbyte each. The estimate holds the length of the input
+     count in their place. */
+  const missingWitnessBytes = Math.max(utxos.length - txSizer.getSizeOfletInt(utxos.length), 0);
+  return { ...size, txVBytes: Math.ceil(size.txVBytes + missingWitnessBytes / 4) };
 }
 
 interface GetSpendableAmountArgs<T> {

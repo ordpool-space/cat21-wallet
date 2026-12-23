@@ -112,16 +112,39 @@ const spends: [string, Kind[]][] = [
   ['one p2tr coin', ['p2tr']],
   ['two p2wpkh coins', repeat('p2wpkh', 2)],
   ['two p2tr coins', repeat('p2tr', 2)],
+  ['one coin of each kind', ['p2wpkh', 'p2tr']],
+  ['12 p2wpkh coins', repeat('p2wpkh', 12)],
+  ['12 p2tr coins', repeat('p2tr', 12)],
+  ['12 coins of both kinds', [...repeat('p2wpkh', 5), ...repeat('p2tr', 7)]],
+  // From 253 inputs on, the input count takes three bytes.
+  ['252 p2tr coins', repeat('p2tr', 252)],
+  ['253 p2wpkh coins', repeat('p2wpkh', 253)],
+  ['253 p2tr coins', repeat('p2tr', 253)],
+  ['253 coins of both kinds', [...repeat('p2wpkh', 100), ...repeat('p2tr', 153)]],
 ];
 
 // The minimum relay rate, fractional rates and a whole one.
 const rates = [0.1, 0.861, 1, 2.5, 7.013];
 
-describe.each(spends)('a send of %s', (_coins, coinKinds) => {
-  test.each(rates)('at %d sat/vB pays at least the rate for its vsize', feeRate => {
+// Hundreds of coins are signed twice per rate, which takes seconds.
+describe.each(spends)('a send of %s', { timeout: 60_000 }, (_coins, coinKinds) => {
+  test.each(rates)('at %d sat/vB is sized as signed and pays the rate for it, no more', feeRate => {
     for (const selection of selectionsOf(coinKinds, feeRate)) {
-      const asked = feeANodeAsks(signedVsize(selection), feeRate);
-      expect(selection.fee.amount.toNumber()).toBeGreaterThanOrEqual(asked);
+      const vsize = signedVsize(selection);
+      expect(selection.size).toBe(vsize);
+      expect(selection.fee.amount.toNumber()).toBe(feeANodeAsks(vsize, feeRate));
     }
   });
+});
+
+// The output count takes three bytes from 253 outputs on; one is the change.
+test.each([251, 252])('a send to %d recipients is sized as signed', count => {
+  const recipient = { address: addressOf('p2tr'), amount: createMoney(1_000, 'BTC') };
+  const selection = determineUtxosForSpend({
+    utxos: coinsOf(repeat('p2wpkh', 12)),
+    feeRate: 1,
+    recipients: Array.from({ length: count }, () => recipient),
+  });
+  expect(selection.outputs).toHaveLength(count + 1);
+  expect(selection.size).toBe(signedVsize(selection));
 });

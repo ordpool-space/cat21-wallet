@@ -496,6 +496,27 @@ export async function postRawTx(rawHex: string): Promise<{ status: number; body:
   return { status: resp.status, body: (await resp.text()).trim() };
 }
 
+/** The lowest fee rate the node relays (`minrelaytxfee`), in sats per 1000 vbytes. */
+export function nodeRelayMinimumSatPerKvb(): number {
+  const info: { minrelaytxfee: number } = JSON.parse(bitcoinCli(['getmempoolinfo']));
+  return Math.round(info.minrelaytxfee * 1e8);
+}
+
+/** The node's answer for a transaction it only checks: its own vsize, and why it refuses it. */
+export interface MempoolVerdict {
+  allowed: boolean;
+  vsize?: number;
+  'reject-reason'?: string;
+}
+
+/** Asks the node whether its mempool would take the transaction, without sending it. */
+export function askMempool(rawHex: string): MempoolVerdict {
+  const [verdict]: MempoolVerdict[] = JSON.parse(
+    bitcoinCli(['testmempoolaccept', JSON.stringify([rawHex])])
+  );
+  return verdict;
+}
+
 export interface EsploraUtxo {
   txid: string;
   vout: number;
