@@ -23,6 +23,7 @@ import type {
   PlainSendCoins,
   SignedInputContent,
 } from './plain-send-coins.types';
+import { endingInTime } from './scan-time-limit';
 
 /**
  * The query key's head. It starts with `cat21-ord-`, so the persisted query
@@ -30,19 +31,6 @@ import type {
  * outpoints.
  */
 const coinContentQuery = 'cat21-ord-coin-content';
-
-/** An index that does not answer in this time has failed the scan, so no screen waits forever. */
-const scanTimeoutMs = 60_000;
-
-function endingInTime<T>(scan: Promise<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error('The content index did not answer in time.')),
-      scanTimeoutMs
-    );
-    void scan.then(resolve, reject).finally(() => clearTimeout(timer));
-  });
-}
 
 /** A coin the query list does not hold has not been scanned: never clean. */
 const notScanned = 'This coin was not scanned.';

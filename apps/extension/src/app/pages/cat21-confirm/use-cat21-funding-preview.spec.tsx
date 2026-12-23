@@ -625,8 +625,7 @@ describe('simulateFundingPreview', () => {
   });
 });
 
-function wrapper() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function wrapper(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return function Wrapper({ children }: { children: ReactNode }) {
     return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   };
@@ -886,17 +885,20 @@ describe('useCat21FundingPreview', () => {
       vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
       onTestFinished(() => void vi.useRealTimers());
       const seen: string[] = [];
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
       const { result } = renderHook(
         () => {
           const state = useCat21FundingPreview(intent, deps, false, false, null, '', false);
           if (seen.at(-1) !== state.status) seen.push(state.status);
           return state;
         },
-        { wrapper: wrapper() }
+        { wrapper: wrapper(client) }
       );
       return {
         result,
         seen,
+        /** What the dialog's "Check again" does. */
+        checkAgain: () => act(() => client.resetQueries({ queryKey: ['cat21-funding-preview'] })),
         repeat: () => act(() => void vi.advanceTimersByTime(readAgainInterval)),
         async until(status: string) {
           const end = Date.now() + UNTIL_SIMULATED.timeout;
@@ -936,6 +938,191 @@ describe('useCat21FundingPreview', () => {
       await settle();
       expect(scans).toHaveLength(scansWhenReady);
     });
+
+    it('a coin whose scan answered without names is scanned again', async () => {
+      const unnamed = coin('c', 100_000);
+      let answer: UtxoClassification = 'has-assets';
+      const classify = vi.fn(() => Promise.resolve(answer));
+      const { until, repeat, settle } = openPreview(MINT, previewDeps([unnamed], classify));
+      await until('expert-required');
+      repeat();
+      await settle();
+      expect(classify).toHaveBeenCalledTimes(2);
+      answer = 'clean';
+      repeat();
+      await until('ready');
+      expect(classify).toHaveBeenCalledTimes(3);
+    });
+
+    it('an inscription the index cannot find is looked up again, and its answer ends the repeats', async () => {
+      const carrying = coin('c', 100_000);
+      let isFound = false;
+      const inspectCatUtxo = vi.fn(() =>
+        Promise.resolve({
+          indexed: true,
+          assets: [
+            {
+              kind: 'inscription' as const,
+              inscriptionId: normalizeInscriptionId(INSCRIPTION_ID),
+              number: 9,
+              satpoint: isFound ? `${outpointOf(carrying)}:50000` : null,
+              sat: null,
+              ...(isFound ? {} : { notFound: true as const }),
+            },
+          ],
+          runeNames: [],
+          runeBalances: null,
+        })
+      );
+      const { until, repeat, settle, result } = openPreview(MINT, {
+        ...previewDeps([carrying], () => Promise.resolve(NAMED)),
+        catUtxoContent: { inspectCatUtxo },
+      });
+      await until('asset-notice');
+      expect(mintLandingOf(result.current)?.refusal).toContain('cannot find it right now');
+
+      isFound = true;
+      repeat();
+      await settle();
+      expect(mintLandingOf(result.current)?.refusal).toBeNull();
+
+      const looksWhenFound = inspectCatUtxo.mock.calls.length;
+      repeat();
+      await settle();
+      expect(inspectCatUtxo).toHaveBeenCalledTimes(looksWhenFound);
+    });
+
+    it('"Check again" after a repeat scans every coin, also one whose content is known', async () => {
+      const unread = coin('c', 100_000);
+      const named = coin('d', 90_000);
+      const scans: string[] = [];
+      const deps = previewDeps([unread, named], outpoint => {
+        scans.push(outpoint);
+        return outpoint === outpointOf(named)
+          ? Promise.resolve(NAMED)
+          : Promise.reject(new Error('HTTP 503'));
+      });
+      const { until, repeat, settle, checkAgain } = openPreview(MINT, {
+        ...deps,
+        getAccountContext: () => ({ ...ctx(), ordinalsAddress: PAYMENT_ADDR }),
+      });
+      await until('expert-required');
+      repeat();
+      await settle();
+      expect(scans.filter(scan => scan === outpointOf(named))).toHaveLength(1);
+
+      await checkAgain();
+      await until('expert-required');
+      expect(scans.filter(scan => scan === outpointOf(named))).toHaveLength(2);
+      expect(scans.filter(scan => scan === outpointOf(unread))).toHaveLength(3);
+    });
+
+    it('does not run without the cat: a failed coin read holds until the cat is there', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      onTestFinished(() => void vi.useRealTimers());
+      let isCatThere = false;
+      const deps = previewDeps([], undefined, () => {
+        if (!isCatThere) throw new Error('cat-data-not-loaded');
+        return CAT_UTXO;
+      });
+      const reads = vi.spyOn(deps, 'spendableUtxos');
+      const seen: string[] = [];
+      const held: boolean[] = [];
+      const { result, rerender } = renderHook(
+        ({ catLoading, readFailed }) => {
+          const state = useCat21FundingPreview(
+            TRANSFER,
+            deps,
+            false,
+            catLoading,
+            null,
+            '',
+            readFailed
+          );
+          if (seen.at(-1) !== state.status) seen.push(state.status);
+          held.push(isApproveBlocked(describeFundingNotice(state)));
+          return state;
+        },
+        { wrapper: wrapper(), initialProps: { catLoading: true, readFailed: true } }
+      );
+      expect(result.current).toEqual({ status: 'error' });
+      await act(async () => {
+        vi.advanceTimersByTime(readAgainInterval);
+        await new Promise<void>(resolve => setTimeout(resolve, 300));
+      });
+      expect(deps.resolveCatUtxo).not.toHaveBeenCalled();
+
+      isCatThere = true;
+      rerender({ catLoading: false, readFailed: false });
+      const end = Date.now() + UNTIL_SIMULATED.timeout;
+      while (result.current.status !== 'insufficient' && Date.now() < end)
+        await act(() => new Promise<void>(resolve => setTimeout(resolve, 20)));
+      expect(reads).toHaveBeenCalled();
+      expect(seen).toEqual(['error', 'loading', 'insufficient']);
+      expect(held).not.toContain(false);
+    });
+
+    it('runs again while the coin read is failed', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      onTestFinished(() => void vi.useRealTimers());
+      const deps = previewDeps([coin('c', 100_000)]);
+      const reads = vi.spyOn(deps, 'spendableUtxos');
+      renderHook(() => useCat21FundingPreview(MINT, deps, false, false, null, '', true), {
+        wrapper: wrapper(),
+      });
+      await waitFor(() => expect(reads).toHaveBeenCalledTimes(1), UNTIL_SIMULATED);
+      await act(() => new Promise<void>(resolve => setTimeout(resolve, 300)));
+      act(() => void vi.advanceTimersByTime(readAgainInterval));
+      await waitFor(() => expect(reads).toHaveBeenCalledTimes(2), UNTIL_SIMULATED);
+    });
+
+    it.each([
+      ['the scan of a coin', 'expert-required'],
+      ['the look-up of what a coin carries', 'error'],
+    ] as const)(
+      '%s without an answer counts as failed after 60 seconds, not earlier, and is asked again',
+      async (read, whenFailed) => {
+        vi.useFakeTimers({
+          toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'],
+        });
+        onTestFinished(() => void vi.useRealTimers());
+        let isSilent = true;
+        const deps = previewDeps([coin('c', 100_000)]);
+        function answering<T>(answer: () => Promise<T>) {
+          return vi.fn(() => (isSilent ? new Promise<T>(() => undefined) : answer()));
+        }
+        const classifyOutpoint = answering(() => Promise.resolve<UtxoClassification>('clean'));
+        const inspectCatUtxo = answering(() =>
+          deps.catUtxoContent.inspectCatUtxo(outpointOf(CAT_UTXO))
+        );
+        const isScan = read === 'the scan of a coin';
+        const { result } = renderHook(
+          () =>
+            useCat21FundingPreview(
+              isScan ? MINT : BUY,
+              {
+                ...deps,
+                ...(isScan ? { classifyOutpoint } : { catUtxoContent: { inspectCatUtxo } }),
+              },
+              false,
+              false,
+              null,
+              '',
+              false
+            ),
+          { wrapper: wrapper() }
+        );
+        await act(() => vi.advanceTimersByTimeAsync(59_900));
+        expect(result.current.status).toBe('loading');
+        await act(() => vi.advanceTimersByTimeAsync(300));
+        expect(result.current.status).toBe(whenFailed);
+        expect(isApproveBlocked(describeFundingNotice(result.current))).toBe(true);
+
+        isSilent = false;
+        await act(() => vi.advanceTimersByTimeAsync(readAgainInterval + 300));
+        expect(result.current.status).toBe('ready');
+      }
+    );
 
     it('a failed read stays an error while it runs again, and is ready with the answer', async () => {
       const deps = previewDeps([coin('c', 100_000)]);

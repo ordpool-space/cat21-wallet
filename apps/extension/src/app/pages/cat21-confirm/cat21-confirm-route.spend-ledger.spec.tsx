@@ -474,6 +474,33 @@ describe('a manual mint in a wallet without the funds', () => {
     expect(mocks.sign).not.toHaveBeenCalled();
   });
 
+  it('shows the whole address on hover when the limit is the list of allowed addresses', async () => {
+    policy({ allowedCounterparties: [ORDINALS] });
+    await openWithoutFunds();
+    const limit = screen.getByTestId(LIMIT);
+    expect(limit.textContent).not.toContain(RECIPIENT);
+    expect(limit.getAttribute('title')).toBe(RECIPIENT);
+  });
+
+  it('"Try again" beside a failed coin read reads the coins again', async () => {
+    policy();
+    mocks.request = { mode: 'manual', transport: 'popup' };
+    mocks.coins = [COIN];
+    mocks.clickRead = vi.fn(() => Promise.reject(new Error('funding-read-failed')));
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    const tryAgain = await screen.findByTestId(
+      'cat21-funding-notice-try-again',
+      undefined,
+      SIMULATED
+    );
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    mocks.clickRead = () => Promise.resolve();
+    fireEvent.click(tryAgain);
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SIMULATED);
+  }, 20_000);
+
   /** A click fails, then the coins go, so the box stands beside that click's refusal. */
   async function refuseThenLoseFunds(
     refusal: RegExp,
