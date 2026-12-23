@@ -3,13 +3,13 @@ import type { BrowserContext, Page } from '@playwright/test';
 import { HDKey } from '@scure/bip32';
 import { TEST_NETWORK, p2tr, p2wpkh } from '@scure/btc-signer';
 // HACK -- Cat21: the testnet's bitcoin API runs on this machine.
-import { startLoopbackTestnet } from '@tests/fixtures/loopback-testnet';
+import { startLoopbackBitcoinApi } from '@tests/fixtures/loopback-bitcoin-api';
 import { requestReady } from '@tests/fixtures/request-ready';
 import { expectInView } from '@tests/fixtures/window-sizes';
 import { TEST_PASSWORD } from '@tests/mocks/constants';
 import { makeLedgerTestAccountWalletState } from '@tests/page-object-models/onboarding.page';
 
-import type { SupportedBlockchains } from '@leather.io/models';
+import { type SupportedBlockchains, defaultNetworksKeyedById } from '@leather.io/models';
 
 import { test } from '../../fixtures/fixtures';
 
@@ -246,15 +246,19 @@ getAddressesMethods.forEach(method => {
           test('it returns testnet addresses with the network param set', async ({
             page,
             context,
-            extensionId,
           }) => {
-            // HACK -- Cat21: the popup asks the testnet's API, which runs on this
-            // machine, for the history of the account's addresses. The test is
+            // HACK -- Cat21: the popup asks the testnet's API, which a server on this
+            // machine answers, for the history of the account's addresses. The test is
             // about the addresses, so every one of them is unused. The total shows once all are read,
             // which takes the second window of the request limiter: approving
             // earlier closes the popup on open requests.
             test.slow();
-            const testnet = await startLoopbackTestnet(page, extensionId, 'testnet');
+            const testnet = await startLoopbackBitcoinApi();
+            const { bitcoinUrl } = defaultNetworksKeyedById.testnet.chain.bitcoin;
+            await context.route(`${bitcoinUrl}/**`, async (route, request) => {
+              const url = request.url().replace(bitcoinUrl, testnet.url);
+              await route.fulfill({ response: await route.fetch({ url }) });
+            });
             await page.goto('localhost:3000');
             const getAddressesPromise = initiateGetAddresses(page, method, {
               network: 'testnet',

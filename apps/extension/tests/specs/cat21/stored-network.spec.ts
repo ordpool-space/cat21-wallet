@@ -7,7 +7,8 @@ import { readReceiveAddress } from '../cat21-chain/regtest-harness';
 /**
  * A wallet whose stored selection names a network the wallet does not have
  * comes up on mainnet. A request for that network is refused, also when the
- * person added a network of that name.
+ * person added a network of that name. An added network under the id of one of
+ * the wallet's own gets an id of its own.
  */
 
 const unknownNetwork = 'sbtcDevenv';
@@ -24,6 +25,7 @@ const added = {
   mode: 'regtest',
   bitcoinUrl: 'http://localhost:3010',
 };
+const addedAsSignet = { ...added, id: 'signet' };
 
 test('a stored network the wallet does not have leads to mainnet', async ({
   context,
@@ -42,21 +44,21 @@ test('a stored network the wallet does not have leads to mainnet', async ({
   await page.goto(`chrome-extension://${extensionId}/manifest.json`);
   const [worker] = context.serviceWorkers();
   await worker.evaluate(
-    async ({ id, network }) => {
+    async ({ id, added }) => {
       const { 'persist:root': root } = await chrome.storage.local.get('persist:root');
       await chrome.storage.local.set({
         'persist:root': {
           ...root,
           networks: {
-            ids: [network.id],
-            entities: { [network.id]: network },
+            ids: added.map(network => network.id),
+            entities: Object.fromEntries(added.map(network => [network.id, network])),
             currentNetworkId: id,
           },
           _persist: { version: 3, rehydrated: true },
         },
       });
     },
-    { id: unknownNetwork, network: added }
+    { id: unknownNetwork, added: [added, addedAsSignet] }
   );
 
   expect(await readReceiveAddress(page, extensionId, 'btc')).toMatch(/^bc1q/u);
@@ -67,7 +69,11 @@ test('a stored network the wallet does not have leads to mainnet', async ({
         return root.networks;
       })
     )
-    .toEqual({ ids: [added.id], entities: { [added.id]: added }, currentNetworkId: 'mainnet' });
+    .toEqual({
+      ids: [added.id, 'signet-added'],
+      entities: { [added.id]: added, 'signet-added': { ...added, id: 'signet-added' } },
+      currentNetworkId: 'mainnet',
+    });
 
   await context.route(siteUrl, route =>
     route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Site</title>' })
@@ -76,7 +82,7 @@ test('a stored network the wallet does not have leads to mainnet', async ({
   await site.goto(siteUrl);
   await site.waitForFunction(`'Cat21Provider' in window`);
   const pagesBefore = context.pages().length;
-  for (const network of [unknownNetwork, added.id]) {
+  for (const network of [unknownNetwork, added.id, 'signet-added']) {
     for (const [method, params] of [
       ['getAddresses', {}],
       ['signMessage', { message: 'Hello', paymentType: 'p2wpkh' }],

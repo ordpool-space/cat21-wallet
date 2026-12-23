@@ -137,7 +137,10 @@ pages, so a dapp written for Leather works unchanged:
 `network` names the chain the coins are on, and the wallet reads every coin
 the PSBT spends, its own and those of others, from that network's bitcoin API.
 A regtest coin needs `network: 'regtest'`: under `mainnet` or `testnet` its
-request is refused. A request is signed as a whole or not at all:
+request is refused. The names are `mainnet`, `testnet`, `testnet4`, `signet`,
+`devnet` and `regtest`; any other answers error `-32602` without a window, here
+as in `getAddresses` and `signMessage`. A network the person added has no name
+a site can use. A request is signed as a whole or not at all:
 
 - Every input needs its coin in the PSBT (`witnessUtxo`, or `nonWitnessUtxo`
   with the txid the input names). An input without it refuses the whole

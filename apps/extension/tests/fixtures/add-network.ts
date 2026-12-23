@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 
-/** Stores a network in the wallet's list, as its "Add network" page does. */
+/** Stores a network in the wallet's list and selects it, as its "Add network" page does. */
 export async function addNetwork(
   page: Page,
   extensionId: string,
@@ -14,6 +14,7 @@ export async function addNetwork(
       ...root.networks,
       ids: [...ids, added.id],
       entities: { ...entities, [added.id]: added },
+      currentNetworkId: added.id,
     };
     await chrome.storage.local.set({ 'persist:root': root });
   }, network);

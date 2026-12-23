@@ -26,8 +26,10 @@ async function sharedGetAddressesHandler(
   request: RpcRequest<typeof getAddresses> | RpcRequest<typeof stxGetAddresses>,
   port: chrome.runtime.Port
 ) {
-  /* HACK -- Cat21: an unknown network name is refused, as `sendTransfer` and `signMessage` do. */
-  if (namesUnknownNetwork(request.params?.network)) {
+  /* HACK -- Cat21: an unknown network name is refused, as `sendTransfer` and `signMessage` do.
+     `null` and an empty name are no name, so the addresses are those of the set network. */
+  const network = request.params?.network || undefined;
+  if (namesUnknownNetwork(network)) {
     void trackRpcRequestError({ endpoint: request.method, error: 'Invalid parameters' });
     void sendMessageToOriginatingFrame(
       getOriginatingFrameFromPort(port),
@@ -44,8 +46,8 @@ async function sharedGetAddressesHandler(
     ['rpcRequest', encodeBase64Json(request)],
   ]);
 
-  if (request.params && request.params.network) {
-    urlParams.append('network', request.params.network);
+  if (network) {
+    urlParams.append('network', network);
   }
 
   /* HACK -- Cat21: the site is told when the browser opens no window. Upstream:

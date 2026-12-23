@@ -7,6 +7,7 @@ import {
   type NetworkConfiguration,
   bitcoinNetworkToNetworkMode,
   bitcoinNetworks,
+  defaultNetworksKeyedById,
 } from '@leather.io/models';
 
 import { PersistedNetworkConfiguration } from './networks.slice';
@@ -70,20 +71,23 @@ function isValidBitcoinNetwork(network: string): network is BitcoinNetwork {
   return bitcoinNetworks.includes(network as BitcoinNetwork);
 }
 
-export function transformNetworkStateToMultichainStucture(
+// HACK -- Cat21: read in this file only. Upstream: `export function`.
+function transformNetworkStateToMultichainStucture(
   state: Record<string, PersistedNetworkConfiguration>
 ) {
   return Object.fromEntries(
     Object.entries(state)
       .map(([key, network]) => {
         if (!network) return ['', null];
-        const { id, name, chainId, subnetChainId, url, bitcoinNetwork, bitcoinUrl } =
+        /* HACK -- Cat21: a network is known by the id it is stored under. Upstream takes `id`
+           from the entry as well. */
+        const { name, chainId, subnetChainId, url, bitcoinNetwork, bitcoinUrl } =
           checkBitcoinNetworkProperties(network);
 
         return [
           key,
           {
-            id,
+            id: key,
             name,
             chain: {
               stacks: {
@@ -106,4 +110,20 @@ export function transformNetworkStateToMultichainStucture(
       })
       .filter(([_, value]) => value !== null)
   ) as Record<string, NetworkConfiguration>;
+}
+
+/* HACK -- Cat21: the page and the service worker read the networks here. */
+/**
+ * Every network of the wallet by its id: its own and those a person added. The
+ * wallet's own win, so no entry of the store stands for one of them.
+ */
+export function networksOfWallet(
+  added: Record<string, PersistedNetworkConfiguration>
+): Record<string, NetworkConfiguration> {
+  return {
+    // First as well, so that they lead a list of the networks.
+    ...defaultNetworksKeyedById,
+    ...transformNetworkStateToMultichainStucture(added),
+    ...defaultNetworksKeyedById,
+  };
 }

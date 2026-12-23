@@ -2,20 +2,13 @@ import { useSelector } from 'react-redux';
 
 import { createSelector } from '@reduxjs/toolkit';
 
-import {
-  type NetworkConfiguration,
-  defaultCurrentNetwork,
-  defaultNetworksKeyedById,
-} from '@leather.io/models';
+import { type NetworkConfiguration, defaultCurrentNetwork } from '@leather.io/models';
 
 import { initialSearchParams } from '@app/common/initial-search-params';
 import { RootState } from '@app/store';
 
 import { networksAdapter } from './networks.slice';
-import {
-  findMatchingNetworkKey,
-  transformNetworkStateToMultichainStucture,
-} from './networks.utils';
+import { findMatchingNetworkKey, networksOfWallet } from './networks.utils';
 
 function selectNetworksSlice(state: RootState) {
   return state.networks;
@@ -23,6 +16,7 @@ function selectNetworksSlice(state: RootState) {
 
 const networksSelectors = networksAdapter.getSelectors<RootState>(selectNetworksSlice);
 
+/* HACK -- Cat21: the networks of the wallet win over an added one of the same id. Upstream:
 const selectNetworks = createSelector(
   networksSelectors.selectEntities,
   state =>
@@ -31,6 +25,8 @@ const selectNetworks = createSelector(
       ...transformNetworkStateToMultichainStucture(state),
     }) as Record<string, NetworkConfiguration>
 );
+*/
+const selectNetworks = createSelector(networksSelectors.selectEntities, networksOfWallet);
 
 const selectCurrentNetworkId = createSelector(selectNetworksSlice, state => state.currentNetworkId);
 

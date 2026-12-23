@@ -151,3 +151,23 @@ describe.each(Object.entries(sites))('a %s request', (_method, ask) => {
     expect(JSON.stringify(mocks.popup.mock.calls[0])).toContain(`network=${network}`);
   });
 });
+
+describe('a getAddresses request without the name of a network', () => {
+  let browser: ReturnType<typeof requestWindow>;
+  beforeEach(() => {
+    browser = requestWindow();
+    vi.stubGlobal('chrome', browser.chrome);
+    mocks.popup.mockReset().mockResolvedValue({ id: browser.windowId });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  test.each([undefined, null, ''])('opens its window on the set network: %j', async network => {
+    // As a site sends it: `null` is no name the type of a request knows.
+    const params = JSON.parse(JSON.stringify({ network }));
+    await getAddressesHandler[1]({ jsonrpc: '2.0', id, method: 'getAddresses', params }, port());
+    await new Promise(resolve => setTimeout(resolve));
+    expect(browser.answers).toEqual([]);
+    expect(mocks.popup).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(mocks.popup.mock.calls[0])).not.toContain('network=');
+  });
+});

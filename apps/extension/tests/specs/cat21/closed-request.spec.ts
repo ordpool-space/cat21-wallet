@@ -37,7 +37,11 @@ const amount = 50_000;
 let txid = '';
 
 /** The site asks to sign and broadcast a transaction that spends one coin of the wallet. */
-async function requestBroadcast(context: BrowserContext, script: Uint8Array, network = 'mainnet') {
+async function requestBroadcast(
+  context: BrowserContext,
+  script: Uint8Array,
+  params: { network?: string } = { network: 'mainnet' }
+) {
   const tx = new btc.Transaction();
   tx.addInput({ txid, index: 0, witnessUtxo: { script, amount: BigInt(amount) } });
   tx.addOutput({ script, amount: BigInt(amount - 1_000) });
@@ -50,9 +54,9 @@ async function requestBroadcast(context: BrowserContext, script: Uint8Array, net
   // The content script adds the provider after the page has loaded.
   await site.waitForFunction(`'LeatherProvider' in window`);
   const popupOpens = context.waitForEvent('page');
-  const params = { hex: bytesToHex(tx.toPSBT()), broadcast: true, network };
+  const request = { hex: bytesToHex(tx.toPSBT()), broadcast: true, ...params };
   const answer: Promise<unknown> = site.evaluate(
-    `window.answer = window.LeatherProvider.request('signPsbt', ${JSON.stringify(params)}).catch(error => error)`
+    `window.answer = window.LeatherProvider.request('signPsbt', ${JSON.stringify(request)}).catch(error => error)`
   );
   return { site, popup: await popupOpens, answer };
 }
@@ -606,7 +610,7 @@ test.describe('the closed window of a signPsbt request', () => {
         mode: 'mainnet',
         bitcoinUrl: api.url,
       });
-      const { popup, answer } = await requestBroadcast(context, script, 'local');
+      const { popup, answer } = await requestBroadcast(context, script, {});
       await confirmSignature(popup);
       await expect.poll(() => api.posted).toHaveLength(1);
       const sent = btc.Transaction.fromRaw(hexToBytes(api.posted[0]));

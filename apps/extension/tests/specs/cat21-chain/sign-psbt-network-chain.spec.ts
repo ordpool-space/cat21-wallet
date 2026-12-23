@@ -98,7 +98,7 @@ async function requestSignature(
   {
     broadcast = false,
     ...params
-  }: { hex: string; network: string; signAtIndex?: number; broadcast?: boolean }
+  }: { hex: string; network?: string; signAtIndex?: number; broadcast?: boolean }
 ) {
   const popupOpens = context.waitForEvent('page');
   const response: Promise<unknown> = site.evaluate(
@@ -315,7 +315,6 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     );
     const { popup, response } = await requestSignature(context, site, {
       hex: psbtSpending({ txid, vout: 0 }, owner),
-      network: unreachable.id,
     });
 
     await expect(popup.getByTestId(SendCryptoAssetSelectors.PsbtRefusal)).toContainText(
@@ -387,7 +386,7 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     expect(response).toMatchObject({ error: { code: -32603, data: { txid } } });
   });
 
-  test('a request naming a testnet does not sign a coin of regtest', async ({
+  test('a request on a testnet does not sign a coin of regtest', async ({
     context,
     page,
     extensionId,
@@ -403,7 +402,6 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
       mode: 'testnet',
       bitcoinUrl: `${siteUrl}testnet/api`,
     };
-    await addNetwork(page, extensionId, testnet);
     const answers: { path: string; status: number }[] = [];
     await context.route(
       url => url.href.startsWith(`${testnet.bitcoinUrl}/`),
@@ -414,11 +412,11 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
         await route.fulfill({ response: answer });
       })
     );
+    await addNetwork(page, extensionId, testnet);
     const coin = await fundIndexedCoin();
     const site = await openSite(context);
     const { popup, response } = await requestSignature(context, site, {
       hex: psbtSpending(coin, owner),
-      network: testnet.id,
     });
 
     await expect(popup.getByTestId(SendCryptoAssetSelectors.PsbtNetwork)).toHaveText(

@@ -7,7 +7,7 @@ import { bytesToHex } from '@stacks/common';
 // HACK -- Cat21: the testnet's bitcoin API runs on this machine.
 import { clickThatClosesPopup } from '@tests/click-that-closes-popup';
 import { confirmSignature } from '@tests/fixtures/confirm-signature';
-import { LOOPBACK_TESTNET, startLoopbackTestnet } from '@tests/fixtures/loopback-testnet';
+import { startLoopbackTestnet } from '@tests/fixtures/loopback-testnet';
 import { TEST_ACCOUNT_SECRET_KEY } from '@tests/page-object-models/onboarding.page';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { esploraTransaction, sentTransaction } from '@tests/unit/esplora-tx-fetch';
@@ -74,8 +74,9 @@ function createTaprootKeychainFromTestMnemonic() {
 
 test.describe('Sign PSBT', () => {
   /* HACK -- Cat21: the wallet signs a coin its network has, so the testnet is
-     one of this machine and knows the coins of each request. The wallet is the
-     one of the public secret key the signatures are compared with. Upstream:
+     one of this machine and knows the coins of each request. It is the network
+     that is set, so the requests name none. The wallet is the one of the public
+     secret key the signatures are compared with. Upstream:
   test.beforeEach(async ({ extensionId, globalPage, onboardingPage, page }) => {
     await globalPage.setupAndUseApiCalls(extensionId);
     await onboardingPage.signInWithTestAccount(extensionId);
@@ -241,7 +242,6 @@ test.describe('Sign PSBT', () => {
     );
     const [result] = await Promise.all([
       initiatePsbtSigning(page)({
-        network: LOOPBACK_TESTNET,
         hex: bytesToHex(psbt.toPSBT()),
         broadcast: true,
       }),
@@ -261,7 +261,6 @@ test.describe('Sign PSBT', () => {
     const psbt = createTestPsbt();
     const [result] = await Promise.all([
       initiatePsbtSigning(page)({
-        network: LOOPBACK_TESTNET,
         hex: bytesToHex(psbt.toPSBT()),
         signAtIndex: 0,
         broadcast: false,
@@ -286,7 +285,6 @@ test.describe('Sign PSBT', () => {
 
     const [result] = await Promise.all([
       initiatePsbtSigning(page)({
-        network: LOOPBACK_TESTNET,
         hex: bytesToHex(psbt.toPSBT()),
         broadcast: true,
       }),
@@ -321,7 +319,6 @@ test.describe('Sign PSBT', () => {
     const psbt = createTestPsbt();
     const [result] = await Promise.all([
       initiatePsbtSigning(page)({
-        network: LOOPBACK_TESTNET,
         hex: bytesToHex(psbt.toPSBT()),
         broadcast: false,
       }),
@@ -341,7 +338,6 @@ test.describe('Sign PSBT', () => {
 
     const [result] = await Promise.all([
       initiatePsbtSigning(page)({
-        network: LOOPBACK_TESTNET,
         hex: bytesToHex(psbt.toPSBT()),
         signAtIndex: 4,
         broadcast: false,
@@ -368,7 +364,6 @@ test.describe('Sign PSBT', () => {
 
     const [result] = await Promise.all([
       initiatePsbtSigning(page)({
-        network: LOOPBACK_TESTNET,
         hex: bytesToHex(psbt.toPSBT()),
         broadcast: true,
       }),
@@ -462,7 +457,6 @@ test.describe('Sign PSBT', () => {
       );
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
-          network: LOOPBACK_TESTNET,
           hex: bytesToHex(psbt.toPSBT()),
           broadcast: true,
         }),
@@ -486,7 +480,6 @@ test.describe('Sign PSBT', () => {
       const psbt = createTaprootTestPsbt();
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
-          network: LOOPBACK_TESTNET,
           hex: bytesToHex(psbt.toPSBT()),
           signAtIndex: 0,
           broadcast: false,
@@ -516,7 +509,6 @@ test.describe('Sign PSBT', () => {
       );
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
-          network: LOOPBACK_TESTNET,
           hex: bytesToHex(psbt.toPSBT()),
           broadcast: true,
         }),
@@ -536,7 +528,6 @@ test.describe('Sign PSBT', () => {
       const psbt = createTaprootTestPsbt();
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
-          network: LOOPBACK_TESTNET,
           hex: bytesToHex(psbt.toPSBT()),
           broadcast: false,
         }),
@@ -594,7 +585,6 @@ test.describe('Sign PSBT', () => {
       );
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
-          network: LOOPBACK_TESTNET,
           hex: bytesToHex(psbt.toPSBT()),
           broadcast: true,
         }),
@@ -618,7 +608,6 @@ test.describe('Sign PSBT', () => {
       const psbt = createMixedTestPsbt();
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
-          network: LOOPBACK_TESTNET,
           hex: bytesToHex(psbt.toPSBT()),
           signAtIndex: 1,
           broadcast: false,
@@ -669,7 +658,6 @@ test.describe('Sign PSBT', () => {
       const psbt = createDescriptorTestPsbt();
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
-          network: LOOPBACK_TESTNET,
           hex: bytesToHex(psbt.toPSBT()),
           descriptor,
         }),
@@ -706,7 +694,6 @@ test.describe('Sign PSBT', () => {
 
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
-          network: LOOPBACK_TESTNET,
           hex: bytesToHex(psbt.toPSBT()),
           descriptor: rawPubkeyDescriptor,
         }),
@@ -749,7 +736,6 @@ test.describe('Sign PSBT', () => {
 
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
-          network: LOOPBACK_TESTNET,
           hex: bytesToHex(psbt.toPSBT()),
           descriptor: singleKeyDescriptor,
           broadcast: true,
@@ -794,7 +780,6 @@ test.describe('Sign PSBT', () => {
 
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
-          network: LOOPBACK_TESTNET,
           hex: bytesToHex(psbt.toPSBT()),
           descriptor,
           broadcast: true,
@@ -827,7 +812,6 @@ test.describe('Sign PSBT', () => {
 
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
-          network: LOOPBACK_TESTNET,
           hex: bytesToHex(psbt.toPSBT()),
           descriptor: singleKeyDescriptor,
           broadcast: true,
@@ -854,7 +838,6 @@ test.describe('Sign PSBT', () => {
       const psbt = createDescriptorTestPsbt();
       const [result] = await Promise.all([
         initiatePsbtSigning(page)({
-          network: LOOPBACK_TESTNET,
           hex: bytesToHex(psbt.toPSBT()),
           descriptor: foreignDescriptor,
         }),
@@ -873,7 +856,6 @@ test.describe('Sign PSBT', () => {
     test('that a non-wsh descriptor is rejected with invalid params', async ({ page }) => {
       const psbt = createDescriptorTestPsbt();
       const result = await initiatePsbtSigning(page)({
-        network: LOOPBACK_TESTNET,
         hex: bytesToHex(psbt.toPSBT()),
         descriptor: `wpkh(${nativeSegwitAccountXpub}/0/*)`,
       });

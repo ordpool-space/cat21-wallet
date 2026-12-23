@@ -62,11 +62,10 @@ import {
   type BitcoinNetwork,
   type NetworkConfiguration,
   defaultCurrentNetwork,
-  defaultNetworksKeyedById,
 } from '@leather.io/models';
 
 import type { PersistedNetworkConfiguration } from '@app/store/networks/networks.slice';
-import { transformNetworkStateToMultichainStucture } from '@app/store/networks/networks.utils';
+import { networksOfWallet } from '@app/store/networks/networks.utils';
 
 interface BackgroundProbeState {
   network: 'mainnet' | 'testnet';
@@ -137,10 +136,9 @@ function decodeNetwork(value: unknown): 'mainnet' | 'testnet' {
  * The active network configuration, resolved as the popup's
  * `selectCurrentNetwork` does, minus its app-requested override (a network a
  * popup window's URL asks for, which the service worker cannot see): the
- * built-in networks, overlaid with the ones the user added (stored flat,
- * `PersistedNetworkConfiguration`, and turned into the multichain shape by the
- * popup's own `transformNetworkStateToMultichainStucture`), looked up by
- * `currentNetworkId`.
+ * built-in networks and the ones the user added (stored flat,
+ * `PersistedNetworkConfiguration`), read by the popup's own `networksOfWallet`
+ * and looked up by `currentNetworkId`.
  *
  * `known` is false when that lookup finds nothing (an unknown id, or
  * an added network stored without the fields below). The configuration is then
@@ -165,10 +163,7 @@ function decodeNetworkConfiguration(value: unknown): {
       if (isPersistedNetwork(entity)) added[key] = entity;
     }
   }
-  const networks: Record<string, NetworkConfiguration> = {
-    ...defaultNetworksKeyedById,
-    ...transformNetworkStateToMultichainStucture(added),
-  };
+  const networks = networksOfWallet(added);
   // Own keys only: an id such as `constructor` must not reach the prototype.
   if (!Object.hasOwn(networks, id)) return unknown;
   return { configuration: networks[id], known: true };

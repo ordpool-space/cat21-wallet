@@ -9,6 +9,7 @@ import {
   type DefaultNetworkConfigurations,
   type NetworkConfiguration,
   bitcoinNetworkToNetworkMode,
+  defaultNetworksKeyedById,
   networkConfigurationSchema,
 } from '@leather.io/models';
 import { isDefined } from '@leather.io/utils';
@@ -110,6 +111,12 @@ export function useAddNetwork() {
 
       if (!key) {
         setError('Enter a unique key');
+        return;
+      }
+
+      // HACK -- Cat21: the ids of the wallet's own networks belong to them alone.
+      if (Object.hasOwn(defaultNetworksKeyedById, key)) {
+        setError('A network of the wallet has this key. Enter another one.');
         return;
       }
 
