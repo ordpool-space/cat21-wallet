@@ -317,6 +317,10 @@ export function createBitcoinTransactionMonitor(addresses: MonitoredAddress[]): 
           const btcValue = result.satValue / 100_000_000;
           const title = `You ${result.isSender ? 'sent' : 'received'} Bitcoin!`;
           const text = `Account ${address.accountIndex + 1} ${result.isSender ? 'sent' : 'received'} ${btcValue} BTC`;
+          if (!address.hasDollarValue) {
+            sendNotification(title, text);
+            continue;
+          }
           fetchOrdpoolPrices()
             .then(prices =>
               sendNotification(title, `${text} ($${(btcValue * prices.USD).toFixed(2)})`)

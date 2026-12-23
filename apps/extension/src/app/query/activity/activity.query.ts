@@ -1,45 +1,42 @@
-import { type UseQueryOptions, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 
-import { type ActivityView, createActivityView } from '@leather.io/features';
+import { createActivityView } from '@leather.io/features';
 import { type AccountAddresses, type Activity, type CryptoAsset } from '@leather.io/models';
-import { createActivityByAssetQueryConfig, createActivityQueryConfig } from '@leather.io/queries';
+import {
+  createActivityByAssetQueryConfig,
+  createActivityWithoutBtcQuoteQueryConfig,
+  createBtcActivityWithoutQuoteQueryConfig,
+} from '@leather.io/queries';
 
 import { useUserSettings } from '@app/hooks/use-user-settings';
+import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
 
-function useActivityQuery(
-  account: AccountAddresses,
-  options: Partial<UseQueryOptions<Activity[], Error, ActivityView[]>> = {}
-) {
+import { withBtcQuote } from './with-btc-quote';
+
+/* HACK -- Cat21: the activity is read without the BTC price and priced here, so
+   it neither waits for the price nor fails with it. Upstream reads both at once
+   (`createActivityQueryConfig`). */
+function useToActivityViews() {
+  const { network } = useUserSettings();
+  const btcMarketData = useCryptoCurrencyMarketDataMeanAverage('BTC');
+  return (activity: Activity[]) =>
+    activity.map(item => createActivityView(withBtcQuote(item, btcMarketData), network));
+}
+
+export function useActivity(account: AccountAddresses) {
   const settings = useUserSettings();
-  const { select, ...rest } = options;
-
-  return useQuery<Activity[], Error, ActivityView[]>({
-    ...createActivityQueryConfig(account, settings),
-    ...rest,
-    select:
-      select ?? (activity => activity.map(item => createActivityView(item, settings.network))),
+  return useQuery({
+    ...createActivityWithoutBtcQuoteQueryConfig(account, settings),
+    select: useToActivityViews(),
   });
 }
 
-export function useActivity(
-  account: AccountAddresses,
-  options?: Partial<UseQueryOptions<Activity[], Error, ActivityView[]>>
-) {
-  return useActivityQuery(account, options);
-}
-
-export function useActivityByAsset(
-  account: AccountAddresses,
-  asset: CryptoAsset,
-  options: Partial<UseQueryOptions<Activity[], Error, ActivityView[]>> = {}
-) {
+export function useActivityByAsset(account: AccountAddresses, asset: CryptoAsset) {
   const settings = useUserSettings();
-  const { select, ...rest } = options;
-
-  return useQuery<Activity[], Error, ActivityView[]>({
-    ...createActivityByAssetQueryConfig(account, asset, settings),
-    ...rest,
-    select:
-      select ?? (activity => activity.map(item => createActivityView(item, settings.network))),
-  });
+  const select = useToActivityViews();
+  const config =
+    asset.protocol === 'nativeBtc'
+      ? createBtcActivityWithoutQuoteQueryConfig(account, settings)
+      : createActivityByAssetQueryConfig(account, asset, settings);
+  return useQuery({ ...config, select });
 }

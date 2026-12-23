@@ -29,7 +29,9 @@ import {
   convertSbtcDepositToListType,
   convertStacksTxsToListType,
 } from './activity-list.utils';
+import { isActivityNotRead } from './activity-not-read.utils';
 import { ActivityEmpty } from './components/activity-empty';
+import { ActivityNotRead } from './components/activity-not-read';
 import { PendingTransactionList } from './components/pending-transaction-list/pending-transaction-list';
 import { SubmittedTransactionList } from './components/submitted-transaction-list/submitted-transaction-list';
 import { ActivityListTabWrapper } from './components/tab-wrapper';
@@ -63,10 +65,18 @@ export function ActivityListLegacy() {
   const stxAddress = stacksSwitchedOff ? '' : currentStxAddress;
   const updateSubmittedTxs = useUpdateSubmittedTransactions();
 
+  const bitcoinQueries = useGetBitcoinTransactionsByAddressListQuery([
+    nsBitcoinAddress,
+    trBitcoinAddress,
+  ]);
   const [
     { isLoading: isLoadingNsBitcoinTransactions, data: nsBitcoinTransactions = [] },
     { isLoading: isLoadingTrBitcoinTransactions, data: trBitcoinTransactions = [] },
-  ] = useGetBitcoinTransactionsByAddressListQuery([nsBitcoinAddress, trBitcoinAddress]);
+  ] = bitcoinQueries;
+  /* HACK -- Cat21: a read without an answer says so; it never looks like an
+     address with no activity. Entries read before stay. */
+  const notReadQueries = bitcoinQueries.filter(isActivityNotRead);
+  const hasAnswer = bitcoinQueries.some(({ data }) => data !== undefined);
 
   const [{ data: nsPendingTxs = [] }, { data: trPendingTxs = [] }] = useBitcoinPendingTransactions([
     nsBitcoinAddress,
@@ -139,10 +149,14 @@ export function ActivityListLegacy() {
       </ActivityListTabWrapper>
     );
 
+  const notRead = notReadQueries.length > 0 && (
+    <ActivityNotRead onRetry={() => notReadQueries.forEach(query => void query.refetch())} />
+  );
+
   if (!hasTxs)
     return (
       <ActivityListTabWrapper padContent>
-        <ActivityEmpty />
+        {notRead || (hasAnswer && <ActivityEmpty />)}
         <Outlet />
       </ActivityListTabWrapper>
     );
@@ -150,6 +164,7 @@ export function ActivityListLegacy() {
   return (
     <>
       <ActivityListTabWrapper>
+        {notRead}
         {hasSubmittedTransactions && <SubmittedTransactionList txs={submittedTransactions} />}
         {hasPendingTransactions && (
           <PendingTransactionList

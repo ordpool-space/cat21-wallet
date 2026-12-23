@@ -1,10 +1,6 @@
-import { hashKey, useIsFetching, useQueryClient } from '@tanstack/react-query';
+import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 
-import {
-  createAccountAvailableBalanceQueryKey,
-  createAccountTotalBalanceQueryKey,
-  createBtcBalanceQueryKey,
-} from '@leather.io/queries';
+import { createBtcBalanceWithoutQuoteQueryConfig } from '@leather.io/queries';
 
 import { useUserSettings } from '@app/hooks/use-user-settings';
 import { forgetAddressScanFrontiers } from '@app/query/bitcoin/address-scan';
@@ -19,26 +15,20 @@ interface BalanceRetry {
 }
 
 /**
- * Reads the current account's balances on Home again (the total, the
- * available balance and the Bitcoin row), from a full gap scan: they fail and
- * recover together, so one "Try again" reads them all.
+ * Reads the current account's BTC balance again, from a full gap scan: Home's
+ * total, its available balance and the Bitcoin row all come from that one read.
  */
 export function useRetryHomeBalances(): BalanceRetry {
   const queryClient = useQueryClient();
   const settings = useUserSettings();
   const account = useAccountAddresses(useCurrentAccountId());
-  const keys = [
-    createAccountTotalBalanceQueryKey({ account }, settings),
-    createAccountAvailableBalanceQueryKey({ account }, settings),
-    createBtcBalanceQueryKey({ account }, settings),
-  ];
-  const hashes = new Set(keys.map(key => hashKey(key)));
-  const fetching = useIsFetching({ predicate: query => hashes.has(query.queryHash) });
+  const { queryKey } = createBtcBalanceWithoutQuoteQueryConfig({ account }, settings);
+  const fetching = useIsFetching({ queryKey, exact: true });
   return {
     isRetrying: fetching > 0,
     retry() {
       forgetAddressScanFrontiers();
-      for (const queryKey of keys) void queryClient.refetchQueries({ queryKey, exact: true });
+      void queryClient.refetchQueries({ queryKey, exact: true });
     },
   };
 }

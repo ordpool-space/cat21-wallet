@@ -2,16 +2,22 @@
 import type { AccountId } from '@leather.io/models';
 */
 import type { AccountId, BtcBalance } from '@leather.io/models';
-import type { UncheckedUtxo } from '@leather.io/services';
+import {
+  type AccountRequest,
+  type BtcAccountBalanceWithoutQuote,
+  type UncheckedUtxo,
+  quoteBtcBalance,
+} from '@leather.io/services';
 
 import { useKeptFailures } from '@app/common/hooks/use-kept-failures';
 import { retryFailedBtcReads } from '@app/query/common/account-balance/retry-failed-btc-reads';
+import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
 import { useAccountAddresses } from '@app/services/accounts/use-account-addresses';
 import { useAccountRequest } from '@app/services/accounts/use-account-request';
 import { toFetchState } from '@app/services/fetch-state';
 
 import {
-  useGetBtcAccountBalanceQuery,
+  useGetBtcAccountBalanceOnceQuery,
   useGetBtcAccountBalanceWithoutQuoteQuery,
 } from './btc-balance.query';
 
@@ -49,29 +55,46 @@ export function useCurrentBtcBalance(): CurrentBtcBalance {
   };
 }
 
+/* HACK -- Cat21: an account's BTC balance and its value in dollars, null while
+   no price is known. The balance is read on its own, so it neither waits for the
+   price nor fails with it. */
+export interface PricedBtcBalance extends BtcAccountBalanceWithoutQuote {
+  quote: BtcBalance | null;
+}
+
+function usePricedBalance(
+  query: Parameters<typeof toFetchState<BtcAccountBalanceWithoutQuote>>[0]
+) {
+  const btcMarketData = useCryptoCurrencyMarketDataMeanAverage('BTC');
+  const balance = toFetchState(query);
+  if (balance.state !== 'success') return balance;
+  const { btc, unchecked } = balance.value;
+  const quote = btcMarketData ? quoteBtcBalance(btc, btcMarketData) : null;
+  const value: PricedBtcBalance = { btc, unchecked, quote };
+  return { state: 'success', value } as const;
+}
+
+/* HACK -- Cat21: the balances below are priced here (`usePricedBalance`), not
+   in the read (`useGetBtcAccountBalanceQuery` upstream). */
 export function useBtcAccountBalance(accountId: AccountId) {
   const account = useAccountAddresses(accountId);
-  return toFetchState(useGetBtcAccountBalanceQuery({ account }));
+  return usePricedBalance(useGetBtcAccountBalanceWithoutQuoteQuery({ account }));
+}
+
+/* HACK -- Cat21: the same balance for a list of accounts, not read again on a timer. */
+export function useListedBtcAccountBalance(accountId: AccountId) {
+  const account = useAccountAddresses(accountId);
+  return usePricedBalance(useGetBtcAccountBalanceOnceQuery({ account }));
 }
 
 export function useNativeSegwitBtcAccountBalance(accountId: AccountId) {
   const account = useAccountAddresses(accountId);
-
-  return toFetchState(
-    useGetBtcAccountBalanceQuery({
-      account,
-      exclusions: { taprootAddresses: true },
-    })
-  );
+  const request: AccountRequest = { account, exclusions: { taprootAddresses: true } };
+  return usePricedBalance(useGetBtcAccountBalanceWithoutQuoteQuery(request));
 }
 
 export function useTaprootBtcAccountBalance(accountId: AccountId) {
   const account = useAccountAddresses(accountId);
-
-  return toFetchState(
-    useGetBtcAccountBalanceQuery({
-      account,
-      exclusions: { nativeSegwitAddresses: true },
-    })
-  );
+  const request: AccountRequest = { account, exclusions: { nativeSegwitAddresses: true } };
+  return usePricedBalance(useGetBtcAccountBalanceWithoutQuoteQuery(request));
 }

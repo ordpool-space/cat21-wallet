@@ -60,3 +60,38 @@ export function createActivityByAssetQueryConfig(
     ...activityQueryOptions,
   } satisfies UseQueryOptions<Activity[], Error>;
 }
+
+/* HACK -- Cat21: the account's activity with no BTC price read, so it is known
+   while the price service is down; a screen adds the dollars itself. */
+export function createActivityWithoutBtcQuoteQueryConfig(
+  account: AccountAddresses,
+  settings: UserSettings
+) {
+  return {
+    queryKey: createServiceQueryKey(
+      'activity-service--get-activity-without-btc-quote',
+      createActivityKeyParams(account),
+      settings
+    ),
+    queryFn: ({ signal }: QueryFunctionContext) =>
+      getActivityService().getActivityWithoutBtcQuote(account, signal),
+    ...activityQueryOptions,
+  } satisfies UseQueryOptions<Activity[], Error>;
+}
+
+/* HACK -- Cat21: the same for the BTC activity alone. */
+export function createBtcActivityWithoutQuoteQueryConfig(
+  account: AccountAddresses,
+  settings: UserSettings
+) {
+  return {
+    queryKey: createServiceQueryKey(
+      'activity-service--get-btc-activity-without-quote',
+      createActivityKeyParams(account),
+      settings
+    ),
+    queryFn: ({ signal }: QueryFunctionContext) =>
+      getActivityService().getBtcActivityWithoutQuote(account, signal),
+    ...activityQueryOptions,
+  } satisfies UseQueryOptions<Activity[], Error>;
+}

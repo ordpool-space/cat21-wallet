@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { btcAsset } from '@leather.io/constants';
 import type { AccountAddresses, AccountId } from '@leather.io/models';
 import { BtcAvatarIcon } from '@leather.io/ui';
-import { createMoney } from '@leather.io/utils';
+import { createMoney, sumMoney } from '@leather.io/utils';
 
 import { RouteUrls } from '@shared/route-urls';
 
@@ -14,6 +14,7 @@ import {
   useNativeSegwitBtcAccountBalance,
   useTaprootBtcAccountBalance,
 } from '@app/query/bitcoin/balance/btc-balance.hooks';
+import { useHasDollarValue } from '@app/query/common/market-data/vendors/ordpool-market-data.query';
 
 import { BitcoinTokenDetailsLayout } from './bitcoin-token-details.layout';
 import { useTokenMarketInfo } from './hooks/use-token-market-info';
@@ -21,10 +22,17 @@ import { TokenDetailsError } from './token-details-error';
 import { TokenDetailsLoading } from './token-details-loading';
 
 /* HACK -- Cat21: the activity the page shows: what it read, the reason a
-   failed read gives, or none yet while the first read runs. */
+   failed read gives, that a first read waiting for the network has no answer,
+   or none yet while the first read runs. */
 function readActivity(query: ReturnType<typeof useActivityByAsset>) {
-  if (query.data) return query.data;
-  if (query.isError) return { unavailable: query.error.message };
+  if (query.data?.length) return query.data;
+  if (query.isError) {
+    return { unavailable: query.error.message, onRetry: () => void query.refetch() };
+  }
+  if (query.isPaused && !query.data) {
+    const unavailable = 'Your activity could not be read.';
+    return { unavailable, onRetry: () => void query.refetch() };
+  }
   return [];
 }
 
@@ -40,6 +48,8 @@ export function BitcoinTokenDetails({ accountId, account }: BitcoinTokenDetailsP
   const nativeSegwitBalance = useNativeSegwitBtcAccountBalance(accountId);
   const taprootBalance = useTaprootBtcAccountBalance(accountId);
   const marketInfo = useTokenMarketInfo(btcAsset);
+  // HACK -- Cat21: no price rows where the coins have no value in dollars.
+  const hasPriceRows = useHasDollarValue();
   const activityQuery = useActivityByAsset(account, btcAsset);
 
   function handleCopyAddress(address: string) {
@@ -51,15 +61,11 @@ export function BitcoinTokenDetails({ accountId, account }: BitcoinTokenDetailsP
     void navigate(`/${RouteUrls.ReceiveBtc}`, { state: { backgroundLocation: location } });
   }
 
-  const isLoading =
-    nativeSegwitBalance.state === 'loading' ||
-    taprootBalance.state === 'loading' ||
-    marketInfo.isLoading;
+  /* HACK -- Cat21: the page needs the balances, not the price. Upstream also
+     waits for `marketInfo.isLoading` and fails with `marketInfo.hasError`. */
+  const isLoading = nativeSegwitBalance.state === 'loading' || taprootBalance.state === 'loading';
 
-  const hasError =
-    nativeSegwitBalance.state === 'error' ||
-    taprootBalance.state === 'error' ||
-    marketInfo.hasError;
+  const hasError = nativeSegwitBalance.state === 'error' || taprootBalance.state === 'error';
 
   if (isLoading) {
     return <TokenDetailsLoading title="Bitcoin" />;
@@ -77,9 +83,13 @@ export function BitcoinTokenDetails({ accountId, account }: BitcoinTokenDetailsP
   const taprootBtc = taprootBalance.value.btc.totalBalance;
   const totalBalance = createMoney(nativeBtc.amount.plus(taprootBtc.amount), nativeBtc.symbol);
 
-  const nativeQuote = nativeSegwitBalance.value.quote.totalBalance;
-  const taprootQuote = taprootBalance.value.quote.totalBalance;
-  const fiatBalance = createMoney(nativeQuote.amount.plus(taprootQuote.amount), nativeQuote.symbol);
+  // HACK -- Cat21: no dollar value while no price is known.
+  const nativeQuote = nativeSegwitBalance.value.quote;
+  const taprootQuote = taprootBalance.value.quote;
+  const fiatBalance =
+    nativeQuote && taprootQuote
+      ? sumMoney([nativeQuote.totalBalance, taprootQuote.totalBalance])
+      : undefined;
 
   const nativeSegwitAddress = account.bitcoin?.zeroIndexNativeSegwitPayerAddress;
   const taprootAddress = account.bitcoin?.zeroIndexTaprootPayerAddress;
@@ -89,7 +99,7 @@ export function BitcoinTokenDetails({ accountId, account }: BitcoinTokenDetailsP
       title: 'Native Segwit',
       address: nativeSegwitAddress,
       btcBalance: nativeSegwitBalance.value.btc.availableBalance,
-      fiatBalance: nativeSegwitBalance.value.quote.availableBalance,
+      fiatBalance: nativeQuote?.availableBalance,
       // HACK -- Cat21: the coins the cat probe could not check.
       unchecked: nativeSegwitBalance.value.unchecked,
       onPressAddress: nativeSegwitAddress
@@ -101,7 +111,7 @@ export function BitcoinTokenDetails({ accountId, account }: BitcoinTokenDetailsP
       title: 'Taproot',
       address: taprootAddress,
       btcBalance: taprootBalance.value.btc.availableBalance,
-      fiatBalance: taprootBalance.value.quote.availableBalance,
+      fiatBalance: taprootQuote?.availableBalance,
       // HACK -- Cat21: the coins the cat probe could not check.
       unchecked: taprootBalance.value.unchecked,
       onPressAddress: taprootAddress ? () => handleCopyAddress(taprootAddress) : undefined,
@@ -114,7 +124,8 @@ export function BitcoinTokenDetails({ accountId, account }: BitcoinTokenDetailsP
       icon={<BtcAvatarIcon size="xl" />}
       totalBalance={totalBalance}
       fiatBalance={fiatBalance}
-      price={marketInfo.price!}
+      hasPriceRows={hasPriceRows}
+      price={marketInfo.price}
       changePercent={marketInfo.changePercent}
       priceChangeDelta={marketInfo.priceChangeDelta}
       descriptionText={marketInfo.descriptionText}

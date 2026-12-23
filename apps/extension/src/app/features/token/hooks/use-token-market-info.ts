@@ -35,16 +35,17 @@ interface TokenMarketInfo {
 export function useTokenMarketInfo(asset: FungibleCryptoAsset): TokenMarketInfo {
   const marketData = useMarketData(asset);
   const description = useAssetDescription(asset);
-  const priceChange = usePriceChangePercentage(asset);
 
   const isLoading = marketData.state === 'loading';
   const hasError = marketData.state === 'error';
 
   const price = marketData.state === 'success' ? marketData.value.price : undefined;
-  /* HACK -- Cat21: a failed read is no change of 0%. Upstream:
+  const priceChange = usePriceChangePercentage(asset, { enabled: price !== undefined });
+  /* HACK -- Cat21: a failed read is no change of 0%, and
+     without a price there is none to show. Upstream:
   const changePercent = priceChange.state === 'success' ? priceChange.value : 0;
   */
-  const changePercent = priceChange.state === 'success' ? priceChange.value : undefined;
+  const changePercent = price && priceChange.state === 'success' ? priceChange.value : undefined;
   const descriptionText =
     description.state === 'success' ? (description.value.description ?? '') : '';
 

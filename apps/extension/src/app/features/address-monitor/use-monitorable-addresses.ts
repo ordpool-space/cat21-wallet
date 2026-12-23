@@ -3,6 +3,8 @@ import { useMemo } from 'react';
 import { type SupportedPaymentType, deriveBitcoinPayerFromAccount } from '@leather.io/bitcoin';
 import { createNullArrayOfLength, isDefined } from '@leather.io/utils';
 
+import { hasDollarValue } from '@shared/dollar-value';
+
 import { useCurrentAccountId } from '@app/store/accounts/account';
 import { useBitcoinAccountLookup } from '@app/store/accounts/blockchain/bitcoin/bitcoin-keychain';
 import { useStacksAccounts } from '@app/store/accounts/blockchain/stacks/stacks-account.hooks';
@@ -31,6 +33,7 @@ export function useMonitorableAddresses() {
           isCurrent: account.index === currentAccount.accountIndex,
           // HACK -- Cat21: the monitor tracks the address on this network's API.
           bitcoinUrl: currentNetwork.chain.bitcoin.bitcoinUrl,
+          hasDollarValue: hasDollarValue(currentNetwork.chain.bitcoin.mode),
         }) satisfies MonitoredAddress
     );
 
@@ -71,6 +74,7 @@ export function useMonitorableAddresses() {
             isCurrent: index === currentAccount.accountIndex,
             // HACK -- Cat21: the monitor tracks the address on this network's API.
             bitcoinUrl: currentNetwork.chain.bitcoin.bitcoinUrl,
+            hasDollarValue: hasDollarValue(currentNetwork.chain.bitcoin.mode),
           } satisfies MonitoredAddress;
         })
         .filter(isDefined);

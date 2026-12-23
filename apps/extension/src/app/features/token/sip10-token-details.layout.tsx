@@ -46,6 +46,8 @@ export function Sip10TokenDetailsLayout({
       availableBalance={availableBalance}
       fiatBalance={fiatBalance}
       name={`${name} (${symbol})`}
+      // HACK -- Cat21: this asset has price rows on every network.
+      hasPriceRows
       price={price}
       changePercent={changePercent}
       priceChangeDelta={priceChangeDelta}

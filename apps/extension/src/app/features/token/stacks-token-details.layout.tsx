@@ -40,6 +40,8 @@ export function StacksTokenDetailsLayout({
       availableBalance={availableBalance}
       fiatBalance={fiatBalance}
       name="Stacks (STX)"
+      // HACK -- Cat21: this asset has price rows on every network.
+      hasPriceRows
       price={price}
       changePercent={changePercent}
       priceChangeDelta={priceChangeDelta}

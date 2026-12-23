@@ -145,6 +145,37 @@ export class ActivityService {
     return activityList.sort(sortActivityByTimestampDesc);
   }
 
+  /* HACK -- Cat21: the BTC activity with its BTC amounts and no price read, so
+     it stays known while the price service is down. */
+  public async getBtcActivityWithoutQuote(
+    account: AccountAddresses,
+    signal?: AbortSignal
+  ): Promise<OnChainActivity[]> {
+    if (!hasBitcoinAddress(account)) return [];
+
+    const bitcoinTransactions = await this.bitcoinTransactionsService.getAccountTransactions(
+      account,
+      signal
+    );
+    return bitcoinTransactions
+      .map(tx => mapBitcoinTxToActivity(tx, account))
+      .filter(isDefined)
+      .map(activity => ({ ...activity, value: { crypto: createMoney(activity.amount, 'BTC') } }))
+      .sort(sortActivityByTimestampDesc);
+  }
+
+  /* HACK -- Cat21: `getActivity` with no BTC price read. */
+  public async getActivityWithoutBtcQuote(
+    account: AccountAddresses,
+    signal?: AbortSignal
+  ): Promise<OnChainActivity[]> {
+    const [btcActivity, stacksActivity] = await Promise.all([
+      this.getBtcActivityWithoutQuote(account, signal),
+      this.getStacksActivity(account, signal),
+    ]);
+    return [...btcActivity, ...stacksActivity].sort(sortActivityByTimestampDesc);
+  }
+
   /*
    *  Gets Stacks chain activity list for an account
    */

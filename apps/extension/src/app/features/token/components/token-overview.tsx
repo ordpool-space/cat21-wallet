@@ -10,7 +10,12 @@ interface TokenOverviewProps {
   icon: ReactNode;
   availableBalance: Money;
   symbol?: string;
-  fiatBalance: Money;
+  /* HACK -- Cat21: undefined while no price is known. */
+  fiatBalance: Money | undefined;
+  /* HACK -- Cat21: whether the asset can have a value in dollars. Its line then
+     keeps its height without one, so that nothing below moves when the price
+     arrives. */
+  hasFiatLine: boolean;
   actions?: ReactNode;
 }
 
@@ -19,6 +24,7 @@ export function TokenOverview({
   availableBalance,
   symbol,
   fiatBalance,
+  hasFiatLine,
   actions,
 }: TokenOverviewProps) {
   return (
@@ -36,13 +42,23 @@ export function TokenOverview({
           {formatCurrency(availableBalance, { showCurrency: false })}
           {symbol && <styled.span color="ink.text-subdued"> {symbol}</styled.span>}
         </styled.div>
-        <styled.div
-          textStyle="label.01"
-          color="ink.text-primary"
-          data-testid="token-overview-fiat-amount"
-        >
-          {formatCurrency(fiatBalance)}
-        </styled.div>
+        {fiatBalance && (
+          <styled.div
+            textStyle="label.01"
+            color="ink.text-primary"
+            data-testid="token-overview-fiat-amount"
+          >
+            {formatCurrency(fiatBalance)}
+          </styled.div>
+        )}
+        {!fiatBalance && hasFiatLine && (
+          <styled.div
+            textStyle="label.01"
+            minHeight="1lh"
+            aria-hidden
+            data-testid="token-overview-fiat-space"
+          />
+        )}
       </Stack>
       {actions}
     </Stack>

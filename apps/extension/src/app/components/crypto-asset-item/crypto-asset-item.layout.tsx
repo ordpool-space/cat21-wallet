@@ -56,13 +56,17 @@ export function CryptoAssetItemLayout({
     <SkeletonLoader width="126px" isLoading={isLoading}>
       <Flex alignItems="center" gap="space.02" textStyle="label.01">
         <BulletSeparator>
-          <PrivateTextLayout
-            isPrivate={isPrivate}
-            data-state={isLoadingAdditionalData ? 'loading' : undefined}
-            className={shimmerStyles}
-          >
-            {fiatBalance}
-          </PrivateTextLayout>
+          {/* HACK -- Cat21: without a dollar value nothing stands in its place,
+              hidden amounts included. Upstream: always rendered. */}
+          {fiatBalance ? (
+            <PrivateTextLayout
+              isPrivate={isPrivate}
+              data-state={isLoadingAdditionalData ? 'loading' : undefined}
+              className={shimmerStyles}
+            >
+              {fiatBalance}
+            </PrivateTextLayout>
+          ) : null}
           {titleRightBulletInfo}
         </BulletSeparator>
       </Flex>

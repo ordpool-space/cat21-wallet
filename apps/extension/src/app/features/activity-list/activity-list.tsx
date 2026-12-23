@@ -9,8 +9,10 @@ import { useActivity } from '@app/query/activity/activity.query';
 import { useAccountAddresses } from '@app/services/accounts/use-account-addresses';
 import { useCurrentAccountId } from '@app/store/accounts/account';
 
+import { isActivityNotRead } from './activity-not-read.utils';
 import { ActivityItem } from './components/activity-item';
 import { ActivityListLayout } from './components/activity-list.layout';
+import { ActivityNotRead } from './components/activity-not-read';
 
 /*
  * Infinite scroll support is built into this component via the onLoadMore prop,
@@ -35,6 +37,17 @@ export function ActivityList() {
   );
 
   const computeItemKey = useCallback((_: number, item: ActivityView) => item.key, []);
+
+  /* HACK -- Cat21: a read without an answer says so; it never looks like an
+     account with no activity. Entries read before stay. */
+  if (isActivityNotRead(activityQuery)) {
+    return (
+      <>
+        <ActivityNotRead onRetry={() => void activityQuery.refetch()} />
+        <Outlet />
+      </>
+    );
+  }
 
   return (
     <ActivityListLayout isLoading={isLoading} hasActivity={activity.length > 0}>

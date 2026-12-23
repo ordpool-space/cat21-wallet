@@ -4,11 +4,13 @@ import { BtcAvatarIcon } from '@leather.io/ui';
 import { Box, Flex, styled } from 'leather-styles/jsx';
 
 import type { AccountId } from '@leather.io/models';
-import type { AccountQuotedBtcBalance } from '@leather.io/services';
 import { BtcAvatarIcon, ItemLayout } from '@leather.io/ui';
 
 import { failedReadReason } from '@app/components/balance/balance-not-known-line';
-import { useBtcAccountBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
+import {
+  type PricedBtcBalance,
+  useBtcAccountBalance,
+} from '@app/query/bitcoin/balance/btc-balance.hooks';
 import { useRetryHomeBalances } from '@app/query/common/account-balance/use-retry-home-balances';
 
 /* HACK -- Cat21: the Bitcoin row says why its balance is unknown (below). Upstream:
@@ -19,7 +21,7 @@ import { CryptoAssetItemPlaceholder } from '../crypto-asset-item/crypto-asset-it
 interface BtcAssetItemBalanceLoaderProps {
   accountId: AccountId;
   children(
-    balance: AccountQuotedBtcBalance,
+    balance: PricedBtcBalance,
     isLoading: boolean,
     isLoadingAdditionalData: boolean
   ): React.ReactNode;

@@ -1,13 +1,13 @@
 import { CoreAssetSelectors } from '@tests/selectors/mocked-tokens.selectors';
 
 import { btcAsset } from '@leather.io/constants';
-import type { AccountQuotedBtcBalance } from '@leather.io/services';
 import { BitcoinFilledCircleIcon, BtcAvatarIcon } from '@leather.io/ui';
 import { type SerializedCryptoAssetId, getAssetId, serializeAssetId } from '@leather.io/utils';
 
-import { formatCurrency } from '@app/common/currency-formatter';
+import { formatFiat } from '@app/common/fiat-value';
 import { CryptoAssetItemLayout } from '@app/components/crypto-asset-item/crypto-asset-item.layout';
 import { DepositItem } from '@app/components/deposit-item/deposit-item';
+import type { PricedBtcBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
 import { useIsPrivateMode } from '@app/store/settings/settings.selectors';
 
 import { useCryptoAssetBuy } from '../../utils';
@@ -15,7 +15,7 @@ import { useCryptoAssetBuy } from '../../utils';
 const btcAssetId = serializeAssetId(getAssetId(btcAsset));
 
 interface BtcCryptoAssetItemProps {
-  balance: AccountQuotedBtcBalance;
+  balance: PricedBtcBalance;
   isLoading: boolean;
   isLoadingAdditionalData?: boolean;
   onSelectAsset?(assetId: SerializedCryptoAssetId): void;
@@ -55,7 +55,7 @@ export function BtcCryptoAssetItem({
     <CryptoAssetItemLayout
       availableBalance={balance.btc.totalBalance}
       captionLeft={captionLeft}
-      fiatBalance={formatCurrency(balance.quote.totalBalance)}
+      fiatBalance={formatFiat(balance.quote?.totalBalance ?? null)}
       icon={icon}
       isLoading={isLoading}
       isLoadingAdditionalData={isLoadingAdditionalData}

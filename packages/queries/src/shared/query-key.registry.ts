@@ -48,6 +48,9 @@ export const querySettingsDepsRegistry = {
   'blockchain-activity-service--get-activity': ['network'],
   'activity-service--get-activity': ['network'],
   'activity-service--get-activity-by-asset': ['network'],
+  // HACK -- Cat21: the activity with no BTC price read.
+  'activity-service--get-activity-without-btc-quote': ['network'],
+  'activity-service--get-btc-activity-without-quote': ['network'],
   'activity-service--get-sip10-activity-by-asset-id': ['network'],
   'activity-service--get-sip10-total-activity-by-asset-id': ['network'],
   // asset list

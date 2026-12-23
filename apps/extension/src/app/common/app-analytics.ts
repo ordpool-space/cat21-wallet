@@ -19,7 +19,6 @@ import {
 } from '@shared/utils/analytics';
 
 import { useBtcAccountBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
-import { useAccountTotalBalance } from '@app/query/common/account-balance/account-balance.query';
 import { useStxAccountBalance } from '@app/query/stacks/balance/stx-balance.hooks';
 import { store } from '@app/store';
 import { selectActiveWalletType } from '@app/store/common/wallet-type.selectors';
@@ -103,8 +102,6 @@ export function useHandleQueuedBackgroundAnalytics() {
 export function useAccountScaledBalanceAnalytics(accountId: AccountId) {
   const btcBalance = useBtcAccountBalance(accountId);
   const stxBalance = useStxAccountBalance(accountId);
-
-  const totalBalance = useAccountTotalBalance(accountId);
   function getScaledValueFromMoney(money: Money | undefined) {
     return money ? scaleValue(Number(convertAmountToBaseUnit(money))) : undefined;
   }
@@ -113,7 +110,7 @@ export function useAccountScaledBalanceAnalytics(accountId: AccountId) {
   );
   const scaledStxLockedBalance = getScaledValueFromMoney(stxBalance.value?.stx.lockedBalance);
   const scaledBtcAvailableBalance = getScaledValueFromMoney(btcBalance.value?.btc.availableBalance);
-  const scaledUsdBalance = getScaledValueFromMoney(totalBalance.value);
+  const scaledUsdBalance = getScaledValueFromMoney(btcBalance.value?.quote?.totalBalance);
 
   useEffect(() => {
     if (

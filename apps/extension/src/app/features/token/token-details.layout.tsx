@@ -20,14 +20,31 @@ import { TokenDetailsScreen } from './components/token-details-screen';
 import { TokenDetailsSection } from './components/token-details-section';
 import { TokenOverview } from './components/token-overview';
 
+/* HACK -- Cat21: a price or a change that is not known. */
+const unknownValue = (
+  <styled.span textStyle="caption.01" color="ink.text-subdued">
+    Unknown
+  </styled.span>
+);
+
+/* HACK -- Cat21: an activity that could not be read, with why. */
+export interface UnavailableActivity {
+  unavailable: string;
+  onRetry(): void;
+}
+
 interface TokenDetailsLayoutProps {
   icon: ReactNode;
   title: string;
   symbol: string;
   receivePath: string;
   availableBalance: Money;
-  fiatBalance: Money;
+  /* HACK -- Cat21: undefined while no price is known. */
+  fiatBalance: Money | undefined;
   name: string;
+  /* HACK -- Cat21: false where the asset has no value in dollars; the page then
+     has no price rows, rather than an unknown price. */
+  hasPriceRows: boolean;
   price?: Money;
   /* HACK -- Cat21: undefined when the 24h change could not be read. Upstream:
   changePercent: number;
@@ -41,7 +58,7 @@ interface TokenDetailsLayoutProps {
   /* HACK -- Cat21: or the reason the activity read failed. Upstream:
   activity: ActivityView[];
   */
-  activity: ActivityView[] | { unavailable: string };
+  activity: ActivityView[] | UnavailableActivity;
   isBuyEnabled?: boolean;
 }
 
@@ -53,6 +70,7 @@ export function TokenDetailsLayout({
   availableBalance,
   fiatBalance,
   name,
+  hasPriceRows,
   price,
   changePercent,
   priceChangeDelta,
@@ -72,6 +90,7 @@ export function TokenDetailsLayout({
           availableBalance={availableBalance}
           symbol={symbol}
           fiatBalance={fiatBalance}
+          hasFiatLine={hasPriceRows}
           actions={<TokenDetailsActionsRow receivePath={receivePath} isBuyEnabled={isBuyEnabled} />}
         />
       }
@@ -88,31 +107,34 @@ export function TokenDetailsLayout({
 
       <TokenDetailsSection title="Token details">
         <TokenDetailsRow label="Name" value={name} testId="token-details-name" />
-        <TokenDetailsRow
-          label="Price"
-          value={price ? formatCurrency(price) : '—'}
-          testId="token-details-price"
-        />
-        <TokenDetailsRow
-          label="Price change (24hr)"
-          value={
-            /* HACK -- Cat21: "Unknown" for a change that could not be read. Upstream:
-            <styled.span textStyle="caption.01" color={getPriceChangeColor(changePercent)}>
-              {formatPriceChangeText({ changePercent, priceChangeDelta })}
-            </styled.span>
-            */
-            changePercent === undefined ? (
-              <styled.span textStyle="caption.01" color="ink.text-subdued">
-                Unknown
-              </styled.span>
-            ) : (
-              <styled.span textStyle="caption.01" color={getPriceChangeColor(changePercent)}>
-                {formatPriceChangeText({ changePercent, priceChangeDelta })}
-              </styled.span>
-            )
-          }
-          testId="token-details-price-change"
-        />
+        {hasPriceRows ? (
+          <>
+            <TokenDetailsRow
+              label="Price"
+              /* HACK -- Cat21: "Unknown", as the change below. Upstream: a dash. */
+              value={price ? formatCurrency(price) : unknownValue}
+              testId="token-details-price"
+            />
+            <TokenDetailsRow
+              label="Price change (24hr)"
+              value={
+                /* HACK -- Cat21: "Unknown" for a change that could not be read. Upstream:
+                <styled.span textStyle="caption.01" color={getPriceChangeColor(changePercent)}>
+                  {formatPriceChangeText({ changePercent, priceChangeDelta })}
+                </styled.span>
+                */
+                changePercent === undefined ? (
+                  unknownValue
+                ) : (
+                  <styled.span textStyle="caption.01" color={getPriceChangeColor(changePercent)}>
+                    {formatPriceChangeText({ changePercent, priceChangeDelta })}
+                  </styled.span>
+                )
+              }
+              testId="token-details-price-change"
+            />
+          </>
+        ) : null}
         <TokenDetailsRow label="Layer" value={layer} testId="token-details-layer" />
         <TokenDetailsRow label="Contract details" value={contractDetails} />
       </TokenDetailsSection>
@@ -139,6 +161,16 @@ export function TokenDetailsLayout({
             >
               Reason: {readFailureReason(activity.unavailable)}
             </styled.p>
+            <styled.button
+              type="button"
+              textStyle="label.03"
+              textDecoration="underline"
+              cursor="pointer"
+              onClick={() => activity.onRetry()}
+              data-testid="token-details-activity-retry"
+            >
+              Try again
+            </styled.button>
           </Box>
         </TokenDetailsSection>
       ) : null}

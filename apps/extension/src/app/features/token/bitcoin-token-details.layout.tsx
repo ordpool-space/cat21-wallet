@@ -14,7 +14,7 @@ import {
 } from '@app/components/balance/unchecked-coins-line';
 
 import { TokenDetailsBalanceItem } from './components/token-details-balance-item';
-import { TokenDetailsLayout } from './token-details.layout';
+import { TokenDetailsLayout, type UnavailableActivity } from './token-details.layout';
 
 /* HACK -- Cat21: the data-testid prefix of an unchecked address type. */
 const btcDetailsUncheckedPrefix = 'btc-details-unchecked';
@@ -23,7 +23,8 @@ interface BalanceEntry {
   title: string;
   address?: string;
   btcBalance: Money;
-  fiatBalance: Money;
+  /* HACK -- Cat21: undefined while no price is known. */
+  fiatBalance: Money | undefined;
   /* HACK -- Cat21: the coins of this address type the cat probe could not
      check; while there are any, its available amount is not known. */
   unchecked: readonly { cause: string }[];
@@ -34,8 +35,11 @@ interface BalanceEntry {
 interface BitcoinTokenDetailsLayoutProps {
   icon: ReactNode;
   totalBalance: Money;
-  fiatBalance: Money;
-  price: Money;
+  /* HACK -- Cat21: both undefined while no price is known. */
+  fiatBalance: Money | undefined;
+  price: Money | undefined;
+  /* HACK -- Cat21: false on a network whose coins have no value in dollars. */
+  hasPriceRows: boolean;
   /* HACK -- Cat21: undefined when the 24h change could not be read. Upstream:
   changePercent: number;
   */
@@ -46,7 +50,7 @@ interface BitcoinTokenDetailsLayoutProps {
   /* HACK -- Cat21: or the reason the activity read failed. Upstream:
   activity: ActivityView[];
   */
-  activity: ActivityView[] | { unavailable: string };
+  activity: ActivityView[] | UnavailableActivity;
 }
 
 export function BitcoinTokenDetailsLayout({
@@ -54,6 +58,7 @@ export function BitcoinTokenDetailsLayout({
   totalBalance,
   fiatBalance,
   price,
+  hasPriceRows,
   changePercent,
   priceChangeDelta,
   descriptionText,
@@ -70,6 +75,7 @@ export function BitcoinTokenDetailsLayout({
       availableBalance={totalBalance}
       fiatBalance={fiatBalance}
       name="Bitcoin (BTC)"
+      hasPriceRows={hasPriceRows}
       price={price}
       changePercent={changePercent}
       priceChangeDelta={priceChangeDelta}
@@ -107,7 +113,9 @@ export function BitcoinTokenDetailsLayout({
                 )
               }
               rightBottom={
-                balance.unchecked.length > 0 ? undefined : formatCurrency(balance.fiatBalance)
+                balance.unchecked.length > 0 || !balance.fiatBalance
+                  ? undefined
+                  : formatCurrency(balance.fiatBalance)
               }
               onPressAddress={balance.onPressAddress}
               onPressRow={balance.onPressRow}

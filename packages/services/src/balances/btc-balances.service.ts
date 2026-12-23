@@ -1,7 +1,7 @@
 import { inject, injectable } from 'inversify';
 
 import { btcAsset } from '@leather.io/constants';
-import { AccountAddresses, BtcBalance } from '@leather.io/models';
+import { AccountAddresses, BtcBalance, MarketData } from '@leather.io/models';
 import {
   aggregateBtcBalances,
   baseCurrencyAmountInQuote,
@@ -41,6 +41,17 @@ export function sumAccountBtcBalance(utxos: UtxoTotals): BtcBalance {
     createMoney(sumUtxoValues(utxos.outbound), 'BTC'),
     createMoney(sumUtxoValues(utxos.dust), 'BTC'),
     createMoney(sumUtxoValues(utxos.unspendable), 'BTC')
+  );
+}
+
+/* HACK -- Cat21: every bucket of a BTC balance at the given price. */
+export function quoteBtcBalance(btc: BtcBalance, btcMarketData: MarketData): BtcBalance {
+  return createBtcBalance(
+    baseCurrencyAmountInQuote(btc.totalBalance, btcMarketData),
+    baseCurrencyAmountInQuote(btc.inboundBalance, btcMarketData),
+    baseCurrencyAmountInQuote(btc.outboundBalance, btcMarketData),
+    baseCurrencyAmountInQuote(btc.dustBalance, btcMarketData),
+    baseCurrencyAmountInQuote(btc.unspendableBalance, btcMarketData)
   );
 }
 
@@ -149,13 +160,7 @@ export class BtcBalancesService {
       account: request.account,
       unchecked: utxos.unchecked,
       btc,
-      quote: createBtcBalance(
-        baseCurrencyAmountInQuote(btc.totalBalance, btcMarketData),
-        baseCurrencyAmountInQuote(btc.inboundBalance, btcMarketData),
-        baseCurrencyAmountInQuote(btc.outboundBalance, btcMarketData),
-        baseCurrencyAmountInQuote(btc.dustBalance, btcMarketData),
-        baseCurrencyAmountInQuote(btc.unspendableBalance, btcMarketData)
-      ),
+      quote: quoteBtcBalance(btc, btcMarketData),
     };
   }
 

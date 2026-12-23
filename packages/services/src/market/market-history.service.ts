@@ -10,6 +10,7 @@ import {
 // HACK -- Cat21: ordpool's current and past BTC prices.
 import { fetchOrdpoolUsdPriceAt } from '../infrastructure/api/ordpool/ordpool-historical-price';
 import { fetchOrdpoolPrices } from '../infrastructure/api/ordpool/ordpool-prices';
+import { priceRefreshMs } from '../infrastructure/api/ordpool/price-age';
 import type { SettingsService } from '../infrastructure/settings/settings.service';
 import { Types } from '../inversify.types';
 
@@ -30,7 +31,8 @@ const priceRecordingIntervalSeconds = 60 * 60;
  * gap in the stored prices, rejects, so the change shows as unknown.
  */
 async function btcUsdChangeOverDay(signal?: AbortSignal): Promise<number> {
-  const current = await fetchOrdpoolPrices();
+  // Any answer the wallet still shows will do: the change is measured at its time.
+  const current = await fetchOrdpoolPrices(priceRefreshMs);
   const dayBefore = await fetchOrdpoolUsdPriceAt(current.time - secondsInDay, signal);
   const span = current.time - dayBefore.time;
   if (Math.abs(span - secondsInDay) > priceRecordingIntervalSeconds) {

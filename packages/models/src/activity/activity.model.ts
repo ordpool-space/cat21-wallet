@@ -64,7 +64,8 @@ export interface SendAssetActivity extends BaseOnChainActivity {
   readonly amount: BigNumber;
   readonly value?: {
     crypto: Money;
-    quote: Money;
+    // HACK -- Cat21: absent while no price is known. Upstream: `quote: Money;`
+    quote?: Money;
   };
 }
 
@@ -75,7 +76,8 @@ export interface ReceiveAssetActivity extends BaseOnChainActivity {
   readonly amount: BigNumber;
   readonly value?: {
     crypto: Money;
-    quote: Money;
+    // HACK -- Cat21: absent while no price is known. Upstream: `quote: Money;`
+    quote?: Money;
   };
 }
 
