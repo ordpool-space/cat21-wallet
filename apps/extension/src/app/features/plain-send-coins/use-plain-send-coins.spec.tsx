@@ -9,7 +9,7 @@ import {
 } from '@tanstack/react-query';
 import { act, render, renderHook, waitFor } from '@testing-library/react';
 import type { UtxoClassification } from 'ordpool-sdk/core';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import type { classifyOutpointAt } from './classify-coin';
 import {
@@ -202,6 +202,37 @@ describe('usePlainSendCoins', () => {
     ]);
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  it('a coin that waits for its turn is being checked, however long the coins before it take', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+    const { classifyOutpointAt } =
+      await vi.importActual<typeof import('./classify-coin')>('./classify-coin');
+    vi.stubGlobal('fetch', () => new Promise(() => undefined));
+    mocks.classify.mockImplementation(classifyOutpointAt);
+    // Five are checked at the same time, the sixth waits for one of them.
+    const silent = [...'12345'].map(digit => coin(digit, paymentAddress, 10_000));
+    const waiting = coin('6', paymentAddress, 10_000);
+    mocks.coinSet = [...silent, waiting];
+    const { result } = renderHook(() => usePlainSendCoins(), { wrapper });
+    function failed() {
+      return result.current.keptOut.unknown.map(kept => kept.coin);
+    }
+
+    await act(() => vi.advanceTimersByTimeAsync(60_100));
+    expect(result.current.status).toBe('checking');
+    expect(failed()).toEqual(silent);
+    // Its own 60 seconds run from the moment its check starts.
+    await act(() => vi.advanceTimersByTimeAsync(59_700));
+    expect(result.current.status).toBe('checking');
+    expect(failed()).toEqual(silent);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(result.current.status).toBe('ready');
+    expect(failed()).toEqual([...silent, waiting]);
   });
 
   it('coins that wait for their check are not checked once the send is left or the coins are others', async () => {
