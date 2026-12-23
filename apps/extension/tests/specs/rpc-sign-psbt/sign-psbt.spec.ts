@@ -1,3 +1,4 @@
+import { sha256 } from '@noble/hashes/sha256';
 import { hexToBytes } from '@noble/hashes/utils';
 import { BrowserContext, Page, type Request, type Route } from '@playwright/test';
 import { HDKey } from '@scure/bip32';
@@ -189,10 +190,15 @@ test.describe('Sign PSBT', () => {
     return requestPromise;
   }
 
-  /** HACK -- Cat21: the wallet names the transaction it posted, not what a server calls it. */
-  function txidOf(request: Request) {
+  /**
+   * HACK -- Cat21: the wallet names the transaction it posted, not what a server calls it.
+   * It is the one that was asked for: a signature of a segwit input does not change the txid.
+   */
+  function txidOf(request: Request, requested: btc.Transaction) {
     const hex = request.postData() ?? '';
-    return btc.Transaction.fromRaw(hexToBytes(hex), { allowUnknownInputs: true }).id;
+    const { id } = btc.Transaction.fromRaw(hexToBytes(hex), { allowUnknownInputs: true });
+    test.expect(id).toEqual(bytesToHex(sha256(sha256(requested.unsignedTx)).reverse()));
+    return id;
   }
 
   /** HACK -- Cat21: the network has the coins the PSBT spends, as the PSBT describes them. */
@@ -260,7 +266,7 @@ test.describe('Sign PSBT', () => {
       clickActionButton(context)('Confirm'),
     ]);
 
-    const txid = txidOf(await reqPromise);
+    const txid = txidOf(await reqPromise, psbt);
 
     delete result.id;
 
@@ -305,7 +311,7 @@ test.describe('Sign PSBT', () => {
       clickActionButton(context)('Confirm'),
     ]);
 
-    const txid = txidOf(await requestPromise);
+    const txid = txidOf(await requestPromise, psbt);
 
     delete result.id;
 
@@ -481,7 +487,7 @@ test.describe('Sign PSBT', () => {
         clickActionButton(context)('Confirm'),
       ]);
 
-      const txid = txidOf(await reqPromise);
+      const txid = txidOf(await reqPromise, psbt);
 
       delete result.id;
 
@@ -535,7 +541,7 @@ test.describe('Sign PSBT', () => {
         clickActionButton(context)('Confirm'),
       ]);
 
-      const txid = txidOf(await reqPromise);
+      const txid = txidOf(await reqPromise, psbt);
 
       delete result.id;
 
@@ -613,7 +619,7 @@ test.describe('Sign PSBT', () => {
         clickActionButton(context)('Confirm'),
       ]);
 
-      const txid = txidOf(await reqPromise);
+      const txid = txidOf(await reqPromise, psbt);
 
       delete result.id;
 
@@ -775,7 +781,7 @@ test.describe('Sign PSBT', () => {
 
       test.expect(result.jsonrpc).toEqual('2.0');
       test.expect(result.result).toBeDefined();
-      test.expect(result.result.txid).toEqual(txidOf(request));
+      test.expect(result.result.txid).toEqual(txidOf(request, psbt));
 
       const signedTx = btc.Transaction.fromPSBT(hexToBytes(result.result.hex));
       const partialSig = signedTx.getInput(0).partialSig;

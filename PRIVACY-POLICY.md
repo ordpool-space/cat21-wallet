@@ -44,7 +44,10 @@ spend your bitcoin with them.
 
 Kept in memory only and gone when you close the browser: the key that
 unlocks your seed, open requests of sites and agents, answers a site has
-not picked up yet, and a send form you have not finished.
+not picked up yet, a send form you have not finished, and the coins your
+transactions used, with the ids of those transactions and the account
+they belong to, so that no coin is spent twice. These notes stay when you
+remove the wallet, so that they are there when you restore it right away.
 
 ## Data CAT-21 wallet sends to remote services
 

@@ -110,6 +110,22 @@ describe('useBitcoinBroadcastTransaction', () => {
     ]);
   });
 
+  it('names the transaction it replaces', async () => {
+    const replacedTxid = 'ef'.repeat(32);
+    broadcastTransaction.mockReset();
+    broadcastTransaction.mockResolvedValue(new Response(TXID, { status: 200 }));
+    const { result } = renderHook(() => useBitcoinBroadcastTransaction());
+    await act(() =>
+      result.current.broadcastTx({
+        tx: RAW_TX,
+        skipTaprootWarning: true,
+        delayTime: 0,
+        replacedTxid,
+      })
+    );
+    expect(worker.orders()).toMatchObject([{ rawTx: RAW_TX, replacedTxid }]);
+  });
+
   it('says it when a site named the network', async () => {
     NETWORK.id = 'testnet4';
     NETWORK.named = true;

@@ -105,6 +105,16 @@ test('the wallet is gone while a page that was left has not taken its answer', a
   expect(browser.stored()).toEqual([]);
 });
 
+test('the notes of spent coins stay, since the same wallet restored needs them', async () => {
+  const notes = { 'a coin': 'noted' };
+  await browser.chrome.storage.session.set({ 'cat21:spent-coins': notes });
+  await signOut();
+  await settle();
+  expect(await browser.chrome.storage.session.get('cat21:spent-coins')).toEqual({
+    'cat21:spent-coins': notes,
+  });
+});
+
 test.each([
   ['its rejection', () => Promise.resolve(), rejection],
   [

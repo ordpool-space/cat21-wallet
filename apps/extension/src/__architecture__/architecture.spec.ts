@@ -3456,6 +3456,80 @@ describe('B-31: the spend ledger has one writer, the service worker', () => {
     expect(tracker).toMatch(/port\.name === CAT21_SPEND_PORT \|\| port\.name === SEND_PORT/u);
   });
 
+  /** The ways a module can send a bitcoin transaction by itself. */
+  const OWN_WAYS_TO_SEND = {
+    // Any mention, so also one taken by destructuring or through another variable.
+    client: /\bbroadcastTransaction\b/u,
+    post: /\bpostTransaction\b/u,
+    url: /\/tx['"`]/u,
+    request: /\bmethod:\s*['"`]POST['"`]|\.post\s*(?:<[^>]*>)?\(/u,
+  };
+  type OwnWay = keyof typeof OWN_WAYS_TO_SEND;
+
+  function ownWaysOf(text: string): string[] {
+    return Object.entries(OWN_WAYS_TO_SEND)
+      .filter(([, pattern]) => pattern.test(text))
+      .map(([way]) => way);
+  }
+
+  it.each<[string, string, OwnWay[]]>([
+    [
+      'the method taken from the client',
+      'const { broadcastTransaction } = useBitcoinClient().transactionsApi;',
+      ['client'],
+    ],
+    [
+      'the client in another variable',
+      'const api = client.transactionsApi; await api.broadcastTransaction(tx);',
+      ['client'],
+    ],
+    [
+      'a request of its own',
+      "await fetch(`${bitcoinUrl}/tx`, { method: 'POST', body: tx });",
+      ['url', 'request'],
+    ],
+    [
+      'the request of the service worker',
+      "import { postTransaction } from '@background/cat21/post-transaction';",
+      ['post'],
+    ],
+  ])('knows a module that sends by itself: %s', (_label, text, ways) => {
+    expect(ownWaysOf(text)).toEqual(ways);
+  });
+
+  it('no module but the one of the service worker can send a bitcoin transaction', () => {
+    const found = files
+      .map(f => ({ file: rel(f), ways: ownWaysOf(liveCode(read(f))) }))
+      .filter(({ ways }) => ways.length > 0)
+      .sort((a, b) => a.file.localeCompare(b.file));
+    expect(found).toEqual([
+      { file: 'app/common/cat21-orderbook/cat21-orderbook-client.ts', ways: ['request'] },
+      // The Stacks method of the same name (@stacks/transactions), here and below.
+      { file: 'app/common/hooks/use-submit-stx-transaction.ts', ways: ['client'] },
+      {
+        file: 'app/common/transactions/stacks/stacks-broadcast-transaction.ts',
+        ways: ['client'],
+      },
+      {
+        file: 'app/features/stacks-transaction-request/hooks/use-legacy-stacks-broadcast-transaction.tsx',
+        ways: ['client'],
+      },
+      { file: 'app/query/sbtc/sponsored-transactions.query.ts', ways: ['request'] },
+      { file: 'background/background.ts', ways: ['post'] },
+      { file: 'background/cat21/post-transaction.ts', ways: ['post', 'url', 'request'] },
+    ]);
+    // A Stacks transaction goes out through that package, not through the bitcoin client.
+    const stacks = found.filter(({ ways }) => ways.includes('client'));
+    for (const { file } of stacks) {
+      const text = read(join(SRC, file));
+      expect({ file, isStacks: /@stacks\/transactions/u.test(text) }).toEqual({
+        file,
+        isStacks: true,
+      });
+      expect(text).not.toMatch(/\btransactionsApi\b/u);
+    }
+  });
+
   it('a window sends a bitcoin transaction only through the service worker', () => {
     const windows = files.map(f => ({ file: rel(f), text: liveCode(read(f)) }));
     function filesWith(pattern: RegExp) {
