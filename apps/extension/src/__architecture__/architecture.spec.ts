@@ -1430,12 +1430,12 @@ describe('iter 12: Path 3 NMH bridge plumbing (popup-mediated MCP autonomous)', 
     expect(src).toMatch(/if\s*\(!verifySender\(sender\)\)\s*return/);
   });
 
-  it('background.ts wires the production sender verifier with chrome.runtime.id (audit C2)', () => {
+  it('background.ts wires the production sender verifier with chrome.runtime (audit C2)', () => {
     // Our id and our origin (isOwnExtensionPageSender). Not the tab: Chrome
     // gives a page in the agent's popup window a tab (popup-window-sender.spec.ts).
     const src = read(join(EXTENSION_ROOT, 'src/background/background.ts'));
     expect(src).toMatch(
-      /verifyResultBusSender:\s*sender\s*=>\s*isOwnExtensionPageSender\(sender,\s*chrome\.runtime\.id\)/
+      /verifyResultBusSender:\s*sender\s*=>\s*isOwnExtensionPageSender\(sender,\s*chrome\.runtime\)/
     );
     expect(src).not.toMatch(/verifyResultBusSender:[^\n]*sender\?\.tab/);
   });

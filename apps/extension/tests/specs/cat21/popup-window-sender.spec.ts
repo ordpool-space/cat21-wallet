@@ -61,5 +61,9 @@ test('accepts the sender Chrome reports for a wallet page in a popup window', as
     true
   );
   expect(typeof sender.tab?.id).toBe('number');
-  expect(isOwnExtensionPageSender(sender, extensionId)).toBe(true);
+  const runtime = {
+    id: extensionId,
+    getURL: (path: string) => `chrome-extension://${extensionId}${path}`,
+  };
+  expect(isOwnExtensionPageSender(sender, runtime)).toBe(true);
 });

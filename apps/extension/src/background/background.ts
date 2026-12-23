@@ -128,7 +128,7 @@ chrome.runtime.onConnect.addListener(port => {
 chrome.runtime.onConnect.addListener(port => {
   if (port.name !== CAT21_SPEND_PORT) return;
   answerCat21SpendPort(port, {
-    isOwnPage: s => isOwnExtensionPageSender(isSenderLike(s) ? s : undefined, chrome.runtime.id),
+    isOwnPage: s => isOwnExtensionPageSender(isSenderLike(s) ? s : undefined, chrome.runtime),
     readRoot: readPersistedRoot,
     signerFor: signerOnLedger,
     spentToday: accountId => spendLedger.spentToday(accountId),
@@ -367,7 +367,7 @@ setTimeout(() => {
     // cat21-result-bus integrity check: accept only messages from one of
     // our own extension pages (isOwnExtensionPageSender: our id and our
     // origin). A page in the agent's popup window has a tab too.
-    verifyResultBusSender: sender => isOwnExtensionPageSender(sender, chrome.runtime.id),
+    verifyResultBusSender: sender => isOwnExtensionPageSender(sender, chrome.runtime),
     runAutonomous,
     // cat21_accept_bid: the cat's coin from cat21-ord (uncached), the bids on
     // it from the orderbook, the network as the orderbook names it.
