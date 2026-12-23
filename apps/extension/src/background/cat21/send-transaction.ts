@@ -126,7 +126,7 @@ export function createSendTransaction({ coins, networkOf, conditions, post }: Se
       // answer the coin stays held.
       await coins.touchedAmong(attempt.outpoints);
       taken = await coins.hold(attempt, {
-        isReplacement: order.isReplacement,
+        replacedTxid: order.replacedTxid,
         alsoStore,
         async assertMayHold() {
           for (const assertHolds of conditions) await assertHolds(order);
@@ -148,7 +148,7 @@ export function createSendTransaction({ coins, networkOf, conditions, post }: Se
     spend: TransactionSpend,
     network: NetworkConfiguration
   ): Promise<string> {
-    const { rawTx, isReplacement } = order;
+    const { rawTx, replacedTxid } = order;
     const attempt = {
       id: crypto.randomUUID(),
       network: fixedNetworkIdOf(network),
@@ -163,12 +163,12 @@ export function createSendTransaction({ coins, networkOf, conditions, post }: Se
     } catch (failure) {
       const err = isOwnServer(bitcoinUrl) ? failure : withoutPromise(failure);
       const outcome = outcomeOfFailure(err);
-      await coins.settle(attempt, outcome, { isReplacement });
+      await coins.settle(attempt, outcome, { replacedTxid });
       // The node has this very transaction already.
       if (outcome === 'sent') return spend.txid;
       throw toldAs(err);
     }
-    await coins.settle(attempt, 'sent', { isReplacement });
+    await coins.settle(attempt, 'sent', { replacedTxid });
     return spend.txid;
   }
 

@@ -10,7 +10,7 @@ const ORDER: SendOrder = {
   unlockId: 'first',
   networkId: 'testnet4',
   isNetworkNamedBySite: false,
-  isReplacement: false,
+  replacedTxid: null,
 };
 
 function rootWith({

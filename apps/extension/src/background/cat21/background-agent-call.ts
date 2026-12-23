@@ -169,7 +169,7 @@ async function sendSigned(
       unlockId,
       networkId: networkConfiguration.id,
       isNetworkNamedBySite: false,
-      isReplacement: false,
+      replacedTxid: null,
     });
     return { txid, channel: 'mempool' };
   } catch (err) {

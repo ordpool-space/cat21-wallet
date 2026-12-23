@@ -76,7 +76,13 @@ describe('a transaction is noted before it is sent', () => {
     const { startWorker, tryOf, items, clock } = browserSession();
     const attempt = tryOf(TX_A, [COIN], NetworkIds.testnet4);
     await startWorker().hold(attempt);
-    const note = { id: attempt.id, txid: TX_A, accountId: ACCOUNT, at: clock.ms };
+    const note = {
+      id: attempt.id,
+      txid: TX_A,
+      accountId: ACCOUNT,
+      at: clock.ms,
+      replacedTxid: null,
+    };
     const coin = { network: NetworkIds.testnet4, answer: null, wasFreed: false };
     expect(items.get(KEY)).toEqual({
       [COIN]: { ...coin, notes: [{ ...note, outcome: 'unclear' }] },
@@ -144,8 +150,8 @@ describe('a transaction that replaces another on purpose', () => {
     await worker.hold(first);
     await worker.settle(first, 'sent');
     const bump = tryOf(TX_B);
-    expect(await worker.hold(bump, { isReplacement: true })).toBeNull();
-    await worker.settle(bump, 'sent', { isReplacement: true });
+    expect(await worker.hold(bump, { replacedTxid: TX_A })).toBeNull();
+    await worker.settle(bump, 'sent', { replacedTxid: TX_A });
     clock.ms += RELEASE_MS;
     await heldBy(worker);
     expect(readSpend.mock.calls).toEqual([['mainnet', { outpoint: COIN, spentBy: [TX_B] }]]);
@@ -160,12 +166,78 @@ describe('a transaction that replaces another on purpose', () => {
       await worker.hold(first);
       await worker.settle(first, 'sent');
       const bump = tryOf(TX_B);
-      await worker.hold(bump, { isReplacement: true });
-      await worker.settle(bump, outcome, { isReplacement: true });
+      await worker.hold(bump, { replacedTxid: TX_A });
+      await worker.settle(bump, outcome, { replacedTxid: TX_A });
       expect(await heldBy(worker)).toEqual({ [COIN]: 'sent' });
       expect(await worker.hold(tryOf(TX_A))).toBeNull();
     }
   );
+});
+
+describe('a transaction that names the one it replaces', () => {
+  const TX_C = 'b3'.repeat(32);
+
+  it.each(['sent', 'unclear'] as const)(
+    'spends no coin of a third one, which is %s',
+    async outcome => {
+      const { startWorker, tryOf, items } = browserSession();
+      const worker = startWorker();
+      const third = tryOf(TX_B, [OTHER]);
+      await worker.hold(tryOf(TX_A));
+      await worker.hold(third);
+      await worker.settle(third, outcome);
+      const before = structuredClone(items.get(KEY));
+      const bump = tryOf(TX_C, [COIN, OTHER]);
+      expect(await worker.hold(bump, { replacedTxid: TX_A })).toBe(outcome);
+      expect(items.get(KEY)).toEqual(before);
+    }
+  );
+
+  it('is refused when it shares no coin with an earlier replacement that may be out', async () => {
+    const { startWorker, tryOf } = browserSession();
+    const worker = startWorker();
+    const first = tryOf(TX_A, [COIN, OTHER]);
+    await worker.hold(first);
+    await worker.settle(first, 'sent');
+    const second = tryOf(TX_B, [COIN]);
+    await worker.hold(second, { replacedTxid: TX_A });
+    await worker.settle(second, 'unclear', { replacedTxid: TX_A });
+    const beside = tryOf(TX_C, [OTHER]);
+    expect(await worker.hold(beside, { replacedTxid: TX_A })).toBe('unclear');
+    const instead = tryOf(TX_C, [COIN, OTHER]);
+    expect(await worker.hold(instead, { replacedTxid: TX_A })).toBeNull();
+  });
+
+  it('is refused when it shares no coin with the one it names', async () => {
+    const { startWorker, tryOf, items } = browserSession();
+    const worker = startWorker();
+    await worker.hold(tryOf(TX_A));
+    const before = structuredClone(items.get(KEY));
+    expect(await worker.hold(tryOf(TX_B, [OTHER]), { replacedTxid: TX_A })).toBe('unclear');
+    expect(items.get(KEY)).toEqual(before);
+  });
+
+  it('lifts nothing with a name nobody noted', async () => {
+    const { startWorker, tryOf } = browserSession();
+    const worker = startWorker();
+    const first = tryOf(TX_A);
+    await worker.hold(first);
+    await worker.settle(first, 'sent');
+    expect(await worker.hold(tryOf(TX_C), { replacedTxid: TX_B })).toBe('sent');
+  });
+
+  it.each([
+    ['the first one', TX_A],
+    ['the earlier replacement', TX_B],
+  ])('may come after a replacement nobody knows of, in place of %s', async (_label, txid) => {
+    const { startWorker, tryOf } = browserSession();
+    const worker = startWorker();
+    const first = tryOf(TX_A);
+    await worker.hold(first);
+    await worker.settle(first, 'sent');
+    await worker.hold(tryOf(TX_B), { replacedTxid: TX_A });
+    expect(await worker.hold(tryOf(TX_C), { replacedTxid: txid })).toBeNull();
+  });
 });
 
 describe('the network frees a coin', () => {
@@ -305,7 +377,7 @@ it('each coin is asked of its own network, with every transaction noted on it', 
   const { startWorker, tryOf, clock, readSpend } = browserSession();
   const worker = startWorker();
   await worker.hold(tryOf(TX_A, [COIN], NetworkIds.testnet4));
-  await worker.hold(tryOf(TX_B, [COIN], NetworkIds.testnet4), { isReplacement: true });
+  await worker.hold(tryOf(TX_B, [COIN], NetworkIds.testnet4), { replacedTxid: TX_A });
   await worker.hold(tryOf(TX_B, [OTHER], NetworkIds.mainnet));
   clock.ms += RELEASE_MS;
   expect(await heldBy(worker)).toEqual({ [COIN]: 'soon-free', [OTHER]: 'soon-free' });

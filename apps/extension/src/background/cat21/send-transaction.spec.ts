@@ -49,7 +49,7 @@ function order(rawTx: string, changes: Partial<SendOrder> = {}): SendOrder {
     unlockId: null,
     networkId: NetworkIds.mainnet,
     isNetworkNamedBySite: false,
-    isReplacement: false,
+    replacedTxid: null,
     ...changes,
   };
 }
@@ -194,10 +194,13 @@ it('a transaction that replaces another on purpose takes over its coin', async (
   const { post, startWorker } = browserSession();
   const { send, heldNow } = startWorker();
   await send(order(TX_A));
-  await send(order(TX_B, { isReplacement: true }));
+  await send(order(TX_B, { replacedTxid: spendOf(TX_A).txid }));
   expect(post).toHaveBeenCalledTimes(2);
   expect(await heldNow()).toEqual({ [COIN]: 'sent' });
   await expect(send(order(TX_A))).rejects.toMatchObject({ reason: 'coin-already-spent' });
+  const otherwise = order(rawTxPaying(3), { replacedTxid: spendOf(TX_A).txid });
+  await expect(send(otherwise)).rejects.toMatchObject({ reason: 'coin-already-spent' });
+  expect(post).toHaveBeenCalledTimes(2);
 });
 
 describe('a coin of somebody else', () => {

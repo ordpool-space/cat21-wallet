@@ -14,8 +14,8 @@ export interface SendOrder {
   networkId: string;
   /** Whether a site's request named that network, whatever the wallet is set to. */
   isNetworkNamedBySite: boolean;
-  /** Whether it replaces another transaction on purpose, so that one's coins may be spent again. */
-  isReplacement: boolean;
+  /** The transaction it replaces on purpose, whose coins it may spend again; null for none. */
+  replacedTxid: string | null;
 }
 
 /** What became of an order. An error does not survive a message, so each is told as data. */

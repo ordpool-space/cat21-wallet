@@ -56,6 +56,8 @@ interface SpendNote {
   /** Milliseconds since the epoch, when the note was written. */
   at: number;
   outcome: SpendOutcome;
+  /** The transaction it replaces on purpose, or null. */
+  replacedTxid: string | null;
 }
 
 /** The network's last answer about a coin, and since when it says so. */
@@ -107,7 +109,8 @@ function isSpendNote(value: unknown): value is SpendNote {
     isTxid(value.txid) &&
     typeof value.accountId === 'string' &&
     Number.isSafeInteger(value.at) &&
-    (value.outcome === 'sent' || value.outcome === 'unclear')
+    (value.outcome === 'sent' || value.outcome === 'unclear') &&
+    (value.replacedTxid === null || isTxid(value.replacedTxid))
   );
 }
 
@@ -157,6 +160,54 @@ function outcomeOf(coin: SpentCoin): SpendOutcome | null {
   return coin.notes.some(({ outcome }) => outcome === 'sent') ? 'sent' : 'unclear';
 }
 
+/** A noted transaction: the coins it spends, and what became of it. */
+interface NotedTransaction {
+  outpoints: Set<string>;
+  outcome: SpendOutcome;
+}
+
+/**
+ * The transaction `txid` and every noted one that replaces it, or that it replaces, over
+ * any steps. Empty without a note of `txid`: a name nobody noted stands for nothing.
+ */
+function lineOf(coins: SpentCoinMap, txid: string): Map<string, NotedTransaction> {
+  const noted = new Map<string, NotedTransaction>();
+  const pairs: [string, string][] = [];
+  for (const [outpoint, { notes }] of coins) {
+    for (const note of notes) {
+      const { outpoints, outcome } = noted.get(note.txid) ?? {
+        outpoints: new Set<string>(),
+        outcome: 'unclear',
+      };
+      noted.set(note.txid, {
+        outpoints: outpoints.add(outpoint),
+        outcome: note.outcome === 'sent' ? 'sent' : outcome,
+      });
+      if (note.replacedTxid !== null) pairs.push([note.txid, note.replacedTxid]);
+    }
+  }
+  const line = new Map<string, NotedTransaction>();
+  const open = [txid];
+  for (let next = open.pop(); next !== undefined; next = open.pop()) {
+    const transaction = noted.get(next);
+    if (!transaction || line.has(next)) continue;
+    line.set(next, transaction);
+    for (const [one, other] of pairs) {
+      if (one === next) open.push(other);
+      if (other === next) open.push(one);
+    }
+  }
+  return line;
+}
+
+/** How the coin is held by transactions outside `line`. */
+function heldBeyond(coin: SpentCoin, line: ReadonlyMap<string, NotedTransaction>): HeldAs | null {
+  const notes = coin.notes.filter(({ txid }) => !line.has(txid));
+  // The last one it had was of the line: the transaction that is replaced holds it.
+  if (notes.length === 0 && coin.notes.length > 0) return null;
+  return heldAs({ ...coin, notes });
+}
+
 /** How the coin is held; null when it is not. */
 function heldAs(coin: SpentCoin): HeldAs | null {
   const outcome = outcomeOf(coin);
@@ -166,8 +217,7 @@ function heldAs(coin: SpentCoin): HeldAs | null {
 function withNote(
   coins: SpentCoinMap,
   { id, txid, accountId, network, outpoints }: SpendAttempt,
-  outcome: SpendOutcome,
-  at: number
+  { outcome, at, replacedTxid }: Pick<SpendNote, 'outcome' | 'at' | 'replacedTxid'>
 ): void {
   for (const outpoint of outpoints) {
     const coin = coins.get(outpoint);
@@ -175,7 +225,7 @@ function withNote(
     const answer = coin && isSpentOnNetwork(coin) ? coin.answer : null;
     coins.set(outpoint, {
       network,
-      notes: [...notes, { id, txid, accountId, at, outcome }],
+      notes: [...notes, { id, txid, accountId, at, outcome, replacedTxid }],
       answer,
       wasFreed: coin?.wasFreed ?? false,
     });
@@ -199,7 +249,8 @@ function keepNotes(
 }
 
 interface HoldOptions {
-  isReplacement?: boolean;
+  /** The transaction this one replaces on purpose. */
+  replacedTxid?: string | null;
   assertMayHold?(): Promise<void>;
   /** Session records by their keys. */
   alsoStore?: Record<string, unknown>;
@@ -295,9 +346,10 @@ export function createSpentCoins({ area, inTurn, now, readSpend }: SpentCoinsDep
      * Notes the coins of a transaction before it is sent, in one step with the
      * check that no other transaction holds one of them. Answers how that other one
      * holds it, or null once every note is stored; with an answer nothing
-     * is noted. The same transaction may always be sent again. `isReplacement`
-     * notes without the check, for a transaction that replaces another on
-     * purpose. A note the storage does not take rejects: nothing may be sent.
+     * is noted. The same transaction may always be sent again. One that replaces
+     * another on purpose (`replacedTxid`) may spend the coins of that one and of its other
+     * replacements, when it shares a coin with each of them, and of no other. A note
+     * the storage does not take rejects: nothing may be sent.
      *
      * `assertMayHold` is asked in the same step, right before the write; when it
      * rejects, so does this, and nothing is written. `alsoStore` goes out in the
@@ -305,18 +357,26 @@ export function createSpentCoins({ area, inTurn, now, readSpend }: SpentCoinsDep
      */
     hold(
       attempt: SpendAttempt,
-      { isReplacement = false, assertMayHold, alsoStore }: HoldOptions = {}
+      { replacedTxid = null, assertMayHold, alsoStore }: HoldOptions = {}
     ): Promise<HeldAs | null> {
       return inTurn(async () => {
         const coins = await load();
+        const line =
+          replacedTxid === null ? new Map<string, NotedTransaction>() : lineOf(coins, replacedTxid);
+        // Only one transaction of a line can go through, and only because each spends a coin
+        // of every other. One this one shares no coin with could go through beside it.
+        for (const [txid, { outpoints, outcome }] of line) {
+          if (txid === attempt.txid) continue;
+          if (!attempt.outpoints.some(outpoint => outpoints.has(outpoint))) return outcome;
+        }
         const taken = attempt.outpoints.flatMap(outpoint => {
           const coin = coins.get(outpoint);
           if (!coin || coin.notes.some(({ txid }) => txid === attempt.txid)) return [];
-          return heldAs(coin) ?? [];
+          return heldBeyond(coin, line) ?? [];
         });
-        if (!isReplacement && taken.length > 0) return worstOf(taken);
+        if (taken.length > 0) return worstOf(taken);
         await assertMayHold?.();
-        withNote(coins, attempt, 'unclear', now());
+        withNote(coins, attempt, { outcome: 'unclear', at: now(), replacedTxid });
         await write(coins, alsoStore);
         return null;
       });
@@ -329,15 +389,15 @@ export function createSpentCoins({ area, inTurn, now, readSpend }: SpentCoinsDep
     async settle(
       attempt: SpendAttempt,
       outcome: BroadcastOutcome,
-      { isReplacement = false } = {}
+      { replacedTxid = null }: Pick<HoldOptions, 'replacedTxid'> = {}
     ): Promise<void> {
       try {
         await inTurn(async () => {
           const coins = await load();
           if (outcome === 'refused') keepNotes(coins, attempt.outpoints, n => n.id !== attempt.id);
-          else withNote(coins, attempt, outcome, now());
+          else withNote(coins, attempt, { outcome, at: now(), replacedTxid });
           // The coins of a replaced transaction are held by the one that replaced it.
-          if (outcome === 'sent' && isReplacement)
+          if (outcome === 'sent' && replacedTxid !== null)
             keepNotes(coins, attempt.outpoints, ({ txid }) => txid === attempt.txid);
           await write(coins);
         });
