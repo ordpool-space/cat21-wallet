@@ -15,9 +15,12 @@ import { useCurrentAccountId } from '@app/store/accounts/account';
 import { useNativeSegwitAccountIndexAddressIndexZero } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
 
 import { Cat21FormField } from '../cat21-shared/cat21-form-field';
-import { lookupCatIdByNumber, parseCatNumberField } from '../cat21-shared/cat-number-field';
+import { parseCatNumberField } from '../cat21-shared/cat-number-field';
 import { shownFieldErrors } from '../cat21-shared/field-errors';
+import { FormFields } from '../cat21-shared/form-fields';
 import { prefilledCatNumberOf } from '../cat21-shared/prefilled-cat-number';
+import { useCatLookup } from '../cat21-shared/use-cat-lookup';
+import { useFormOwner } from '../cat21-shared/use-form-owner';
 import {
   type Cat21CreateAskFormValues,
   DEFAULT_CREATE_ASK_FORM_VALUES,
@@ -42,6 +45,10 @@ import { useCat21AskFor } from './use-cat21-ask';
  * and the confirm route shows the ask details.
  */
 export function Cat21CreateAskPage() {
+  return <CreateAskForm key={useFormOwner()} />;
+}
+
+function CreateAskForm() {
   const navigate = useNavigate();
   const location = useLocation();
   const prefilledCatNumber = prefilledCatNumberOf(location.state);
@@ -60,6 +67,8 @@ export function Cat21CreateAskPage() {
   // stable prefill (not the live form field, which would re-query per
   // keystroke and pull a hook into Formik's render prop).
   const ask = useCat21AskFor(prefilledCatNumber);
+
+  const { form, lookUp } = useCatLookup<Cat21CreateAskFormValues>();
 
   const initialValues: Cat21CreateAskFormValues = {
     ...DEFAULT_CREATE_ASK_FORM_VALUES,
@@ -80,8 +89,9 @@ export function Cat21CreateAskPage() {
 
   return (
     <Formik
-      // A new account starts the form again with its own payment address.
+      // The form starts again once the account's payment address is derived.
       key={ownPaymentAddress}
+      innerRef={form}
       initialValues={initialValues}
       onSubmit={async (values, { setSubmitting }) => {
         const result = validateAndCoerceCreateAskForm(values);
@@ -92,7 +102,8 @@ export function Cat21CreateAskPage() {
           return;
         }
         setGlobalError(null);
-        const cat = await lookupCatIdByNumber(result.catNumber);
+        const cat = await lookUp(values, result.catNumber);
+        if (cat === null) return;
         if (!cat.ok) {
           setCatLookupError(cat.error);
           setSubmitting(false);
@@ -162,7 +173,7 @@ export function Cat21CreateAskPage() {
                 </styled.p>
               ) : null}
               <Form data-testid="cat21-create-ask-form">
-                <Flex direction="column" gap="space.04">
+                <FormFields isOff={isSubmitting}>
                   <Cat21FormField
                     label="Cat number"
                     name="catNumber"
@@ -199,7 +210,7 @@ export function Cat21CreateAskPage() {
                   {globalError && (fieldErrors || payoutError) ? (
                     <ErrorLabel>{globalError}</ErrorLabel>
                   ) : null}
-                </Flex>
+                </FormFields>
               </Form>
               <Grid columns={2} gap="space.03" pt="space.05">
                 <Button

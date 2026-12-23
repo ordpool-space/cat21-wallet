@@ -13,6 +13,7 @@ import { Content } from '@app/components/layout';
 import { useCurrentAccountTaprootPayer } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
 
 import { Cat21FormField } from '../cat21-shared/cat21-form-field';
+import { useFormOwner } from '../cat21-shared/use-form-owner';
 import { DEFAULT_MINT_FORM_VALUES, validateAndCoerceMintForm } from './cat21-mint-form.helper';
 
 /**
@@ -28,6 +29,10 @@ import { DEFAULT_MINT_FORM_VALUES, validateAndCoerceMintForm } from './cat21-min
  * SDK gate is the security boundary.
  */
 export function Cat21MintPage() {
+  return <MintForm key={useFormOwner()} />;
+}
+
+function MintForm() {
   const navigate = useNavigate();
   const [globalError, setGlobalError] = useState<string | null>(null);
   // The cat goes to this account's ordinals (Taproot) address unless the

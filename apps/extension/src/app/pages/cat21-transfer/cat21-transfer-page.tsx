@@ -12,8 +12,10 @@ import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
 
 import { Cat21FormField } from '../cat21-shared/cat21-form-field';
-import { lookupCatIdByNumber } from '../cat21-shared/cat-number-field';
+import { FormFields } from '../cat21-shared/form-fields';
 import { prefilledCatNumberOf } from '../cat21-shared/prefilled-cat-number';
+import { useCatLookup } from '../cat21-shared/use-cat-lookup';
+import { useFormOwner } from '../cat21-shared/use-form-owner';
 import {
   type Cat21TransferFormValues,
   DEFAULT_TRANSFER_FORM_VALUES,
@@ -29,11 +31,17 @@ import {
  * intent carries.
  */
 export function Cat21TransferPage() {
+  return <TransferForm key={useFormOwner()} />;
+}
+
+function TransferForm() {
   const navigate = useNavigate();
   const location = useLocation();
   const prefilledCatNumber = prefilledCatNumberOf(location.state);
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [catLookupError, setCatLookupError] = useState<string | null>(null);
+
+  const { form, lookUp } = useCatLookup<Cat21TransferFormValues>();
 
   const initialValues: Cat21TransferFormValues = {
     ...DEFAULT_TRANSFER_FORM_VALUES,
@@ -42,6 +50,7 @@ export function Cat21TransferPage() {
 
   return (
     <Formik
+      innerRef={form}
       initialValues={initialValues}
       onSubmit={async (values, { setSubmitting }) => {
         const result = validateAndCoerceTransferForm(values);
@@ -52,7 +61,8 @@ export function Cat21TransferPage() {
           return;
         }
         setGlobalError(null);
-        const cat = await lookupCatIdByNumber(result.catNumber);
+        const cat = await lookUp(values, result.catNumber);
+        if (cat === null) return;
         if (!cat.ok) {
           setCatLookupError(cat.error);
           setSubmitting(false);
@@ -77,7 +87,7 @@ export function Cat21TransferPage() {
                 screen shows it before you sign.
               </styled.p>
               <Form data-testid="cat21-transfer-form">
-                <Flex direction="column" gap="space.04">
+                <FormFields isOff={isSubmitting}>
                   <Cat21FormField
                     label="Cat number"
                     name="catNumber"
@@ -106,7 +116,7 @@ export function Cat21TransferPage() {
                   />
                   {/* Shown while a field still has an error, so a fixed form reads clean. */}
                   {globalError && !validation.ok ? <ErrorLabel>{globalError}</ErrorLabel> : null}
-                </Flex>
+                </FormFields>
               </Form>
               <Grid columns={2} gap="space.03" pt="space.05">
                 <Button

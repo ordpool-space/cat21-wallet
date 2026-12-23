@@ -35,6 +35,7 @@ vi.mock('@app/common/hooks/account/use-account-names', () => ({
 vi.mock('@app/store/accounts/account', () => ({
   useCurrentAccountId: () => ({ fingerprint: 'a1b2c3d4', accountIndex: 0 }),
 }));
+vi.mock('@app/store/networks/networks.selectors', () => ({ useCurrentNetworkId: () => 'mainnet' }));
 vi.mock('@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks', () => ({
   useNativeSegwitAccountIndexAddressIndexZero: () => OWN,
 }));

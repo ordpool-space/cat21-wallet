@@ -10,14 +10,19 @@ function PageAfter() {
 
 /** One cat form behind the page it was opened from; every other route shows where the form went. */
 export function renderCatForm(form: ReactNode, state: object = {}) {
-  return render(
-    <MemoryRouter initialEntries={['/before', { pathname: '/form', state }]} initialIndex={1}>
-      <Routes>
-        <Route path="/form" element={form} />
-        <Route path="*" element={<PageAfter />} />
-      </Routes>
-    </MemoryRouter>
-  );
+  function tree(page: ReactNode) {
+    return (
+      <MemoryRouter initialEntries={['/before', { pathname: '/form', state }]} initialIndex={1}>
+        <Routes>
+          <Route path="/form" element={page} />
+          <Route path="*" element={<PageAfter />} />
+        </Routes>
+      </MemoryRouter>
+    );
+  }
+  const view = render(tree(form));
+  /** The same open page once more, for what its hooks answer now. */
+  return { ...view, renderAgain: (page: ReactNode) => view.rerender(tree(page)) };
 }
 
 /** The route the form went on to and the intent it handed over, or null while the form is open. */
