@@ -1,10 +1,11 @@
 import { useCallback } from 'react';
-import { useDispatch, useSelector } from 'react-redux';
+import { useDispatch, useSelector, useStore } from 'react-redux';
 
 import type { AgentPolicy } from 'ordpool-sdk/core';
 
 import type { RootState } from '@app/store';
 import { useCurrentAccountId } from '@app/store/accounts/account';
+import { selectCurrentAccount } from '@app/store/software-keys/software-key.selectors';
 
 import {
   selectAgentPolicyForAccount,
@@ -71,21 +72,28 @@ function useIsAgentModeEnabledForCurrentAccount(): boolean {
   return useSelector((state: RootState) => selectIsAgentModeEnabledForAccount(state, key));
 }
 
+/** The slice key of the account that is active now. */
+export function useCurrentAgentPolicyAccountKey(): string {
+  return accountIdToSliceKey(useCurrentAccountId());
+}
+
 /**
- * Returns a stable setter for the current account's policy. The
- * setter wraps the slice's `setPolicyForAccount` and resolves the
- * accountId from the active slice on each call, so a UI form's
- * submit handler doesn't need to thread accountId through props.
+ * Stores limits for the account they were edited for, `accountKey`
+ * (`accountIdToSliceKey`), and only while that account is the active one. The
+ * comparison reads the store at the moment of storing, not the page's last
+ * render. Limits have no network: an account has one set of them.
+ *
+ * @returns false when another account is active; nothing is stored then.
  */
-export function useSetAgentPolicyForCurrentAccount(): (policy: AgentPolicy) => void {
-  const dispatch = useDispatch();
-  const currentAccount = useCurrentAccountId();
+export function useStoreAgentPolicyFor(): (accountKey: string, policy: AgentPolicy) => boolean {
+  const store = useStore<RootState>();
   return useCallback(
-    (policy: AgentPolicy) => {
-      const key = accountIdToSliceKey(currentAccount);
-      dispatch(setPolicyForAccount({ accountId: key, policy }));
+    (accountKey: string, policy: AgentPolicy) => {
+      if (accountIdToSliceKey(selectCurrentAccount(store.getState())) !== accountKey) return false;
+      store.dispatch(setPolicyForAccount({ accountId: accountKey, policy }));
+      return true;
     },
-    [dispatch, currentAccount]
+    [store]
   );
 }
 

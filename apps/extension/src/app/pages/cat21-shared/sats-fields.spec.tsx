@@ -23,7 +23,14 @@ const stored = vi.hoisted(() => vi.fn());
 
 vi.mock('@app/store/agent-policy/agent-policy.hooks', () => ({
   useAgentPolicyForCurrentAccount: () => undefined,
-  useSetAgentPolicyForCurrentAccount: () => stored,
+  useCurrentAgentPolicyAccountKey: () => 'a1b2c3d4:0',
+  useStoreAgentPolicyFor: () => (_key: string, policy: object) => {
+    stored(policy);
+    return true;
+  },
+}));
+vi.mock('@app/common/hooks/account/use-account-names', () => ({
+  useCurrentAccountDisplayName: () => ({ data: 'Account 1' }),
 }));
 vi.mock('@app/store/accounts/account', () => ({
   useCurrentAccountId: () => ({ fingerprint: 'a1b2c3d4', accountIndex: 0 }),

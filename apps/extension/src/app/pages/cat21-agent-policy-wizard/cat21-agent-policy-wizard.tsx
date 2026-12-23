@@ -2,16 +2,18 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { Form, Formik } from 'formik';
-import { Flex, Grid, styled } from 'leather-styles/jsx';
+import { Box, Flex, Grid, styled } from 'leather-styles/jsx';
 import type { AgentActionKind } from 'ordpool-sdk/core';
 
 import { Button } from '@leather.io/ui';
 
+import { useCurrentAccountDisplayName } from '@app/common/hooks/account/use-account-names';
 import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
 import {
   useAgentPolicyForCurrentAccount,
-  useSetAgentPolicyForCurrentAccount,
+  useCurrentAgentPolicyAccountKey,
+  useStoreAgentPolicyFor,
 } from '@app/store/agent-policy/agent-policy.hooks';
 
 import { Cat21FormField } from '../cat21-shared/cat21-form-field';
@@ -35,6 +37,9 @@ const OPERATION_LABELS: Record<AgentActionKind, string> = {
   cat21_place_bid: 'Place bids',
 };
 
+const SWITCHED_ACCOUNT =
+  'You switched to another account, so nothing was saved. Check the limits of this account.';
+
 /**
  * Cat21 agent-policy wizard (iter 10c).
  *
@@ -57,11 +62,42 @@ const OPERATION_LABELS: Record<AgentActionKind, string> = {
  * The component reads any existing policy via
  * `useAgentPolicyForCurrentAccount` and pre-fills the form with it.
  * New accounts get the default values.
+ *
+ * The form belongs to one account: another account starts it anew with that
+ * account's limits, and storing refuses limits edited for an account that is
+ * not the active one (`useStoreAgentPolicyFor`).
  */
 export function Cat21AgentPolicyWizard() {
+  const accountKey = useCurrentAgentPolicyAccountKey();
+  const [isRefused, setIsRefused] = useState(false);
+  return (
+    <>
+      {isRefused ? (
+        <Box px="space.05" pt="space.05" role="alert" data-testid="cat21-agent-policy-refused">
+          <ErrorLabel>{SWITCHED_ACCOUNT}</ErrorLabel>
+        </Box>
+      ) : null}
+      <AgentPolicyForm
+        key={accountKey}
+        accountKey={accountKey}
+        onAnotherAccount={() => setIsRefused(true)}
+      />
+    </>
+  );
+}
+
+interface AgentPolicyFormProps {
+  /** The account whose limits the fields hold. */
+  accountKey: string;
+  /** Another account is active, so nothing was stored. */
+  onAnotherAccount(): void;
+}
+
+function AgentPolicyForm({ accountKey, onAnotherAccount }: AgentPolicyFormProps) {
   const navigate = useNavigate();
   const existingPolicy = useAgentPolicyForCurrentAccount();
-  const setPolicy = useSetAgentPolicyForCurrentAccount();
+  const storePolicyFor = useStoreAgentPolicyFor();
+  const { data: accountName } = useCurrentAccountDisplayName();
   const [globalError, setGlobalError] = useState<string | null>(null);
 
   // Formik treats `initialValues` as stable: a fresh object reference
@@ -105,8 +141,12 @@ export function Cat21AgentPolicyWizard() {
           setSubmitting(false);
           return;
         }
-        setPolicy(result.policy);
         setGlobalError(null);
+        if (!storePolicyFor(accountKey, result.policy)) {
+          onAnotherAccount();
+          setSubmitting(false);
+          return;
+        }
         void navigate(-1);
       }}
     >
@@ -118,6 +158,9 @@ export function Cat21AgentPolicyWizard() {
           <Content>
             <Flex direction="column" gap="space.05" px="space.05">
               <styled.h1 textStyle="heading.03">CAT-21 agent mode</styled.h1>
+              <styled.p textStyle="label.02" data-testid="cat21-agent-policy-account">
+                Limits of {accountName}
+              </styled.p>
               <styled.p textStyle="body.02" data-testid="cat21-agent-policy-intro">
                 Set what AI agents you connect to this wallet may do with your cats without asking
                 you each time: how much they may spend, at what fee rate, with whom, and the lowest
