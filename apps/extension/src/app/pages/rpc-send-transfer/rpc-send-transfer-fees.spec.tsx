@@ -4,12 +4,15 @@ import '@tests/unit/jsdom-bytes';
 import { MemoryRouter, Route, Routes } from 'react-router';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createBitcoinFeeRatesQueryKey } from '@leather.io/queries';
 import { createMoney } from '@leather.io/utils';
 
+import { RouteUrls } from '@shared/route-urls';
+
+import { FeeEditor } from '@app/features/fee-editor/fee-editor';
 import { useFeeEditorContext } from '@app/features/fee-editor/fee-editor.context';
 
 import { RpcSendTransferContainer } from './rpc-send-transfer-container';
@@ -66,8 +69,13 @@ function coin(tag: string) {
 
 /** The window's page: the rate that is chosen, and the option "Low" to choose. */
 function Chosen() {
-  const { fees, selectedFee, onSetSelectedFee } = useFeeEditorContext();
-  return <button onClick={() => onSetSelectedFee(fees.slow)}>Rate {selectedFee.feeRate}</button>;
+  const { fees, selectedFee, onSetSelectedFee, onUserActivatesFeeEditor } = useFeeEditorContext();
+  return (
+    <>
+      <button onClick={() => onSetSelectedFee(fees.slow)}>Rate {selectedFee.feeRate}</button>
+      <a onClick={onUserActivatesFeeEditor} role="link" />
+    </>
+  );
 }
 
 function openWindow(stored?: { rate: number; answeredAt: number }) {
@@ -84,6 +92,8 @@ function openWindow(stored?: { rate: number; answeredAt: number }) {
           <Routes>
             <Route element={<RpcSendTransferContainer />}>
               <Route path="/" element={<Chosen />} />
+              <Route path={RouteUrls.RpcSendTransfer} element={<Chosen />} />
+              <Route path={RouteUrls.FeeEditor} element={<FeeEditor />} />
             </Route>
           </Routes>
         </MemoryRouter>
@@ -139,4 +149,92 @@ it('keeps the choice while the coins are checked again', async () => {
   mocks.coins = { spendable: [coin('a1'), coin('b2')], status: 'ready' };
   again();
   expect(text()).toBe('Rate 1');
+});
+
+describe('Cancel in the fee editor goes back to the choice the window showed', () => {
+  function edit() {
+    fireEvent.click(screen.getByRole('link'));
+  }
+  function choose(name: RegExp) {
+    fireEvent.click(screen.getByRole('button', { name }));
+  }
+  function press(name: string) {
+    fireEvent.click(screen.getByRole('button', { name }));
+  }
+  function typeRate(rate: string) {
+    fireEvent.change(screen.getByPlaceholderText('0'), { target: { value: rate } });
+  }
+  /** The editor leaves the screen while the coins are checked, and comes back. */
+  function checkCoins(again: () => void) {
+    mocks.coins = { ...mocks.coins, status: 'checking' };
+    again();
+    expect(screen.getByText('Checking the coins')).toBeTruthy();
+    mocks.coins = { ...mocks.coins, status: 'ready' };
+    again();
+  }
+
+  beforeEach(() => {
+    mocks.fetchBitcoinFeeRates.mockResolvedValue(rates(2));
+    // jsdom has none; the option buttons measure themselves with it.
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe = vi.fn();
+        unobserve = vi.fn();
+        disconnect = vi.fn();
+      }
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('after another option', async () => {
+    const { text } = openWindow();
+    await pass(10);
+    edit();
+    choose(/Fast/u);
+    press('Cancel');
+    expect(text()).toBe('Rate 2');
+  });
+
+  it('also when the editor was off the screen in between', async () => {
+    const { text, again } = openWindow();
+    await pass(10);
+    edit();
+    choose(/Fast/u);
+    checkCoins(again);
+    press('Cancel');
+    expect(text()).toBe('Rate 2');
+  });
+
+  it('to a saved typed rate, in the window and in the field', async () => {
+    const { text, again } = openWindow();
+    await pass(10);
+    edit();
+    choose(/Custom/u);
+    typeRate('3');
+    press('Save');
+    expect(text()).toBe('Rate 3');
+    edit();
+    typeRate('7');
+    checkCoins(again);
+    press('Cancel');
+    expect(text()).toBe('Rate 3');
+    edit();
+    expect(screen.getByPlaceholderText<HTMLInputElement>('0').value).toBe('3');
+  });
+
+  it('and Save keeps the new one', async () => {
+    const { text, again } = openWindow();
+    await pass(10);
+    edit();
+    choose(/Fast/u);
+    checkCoins(again);
+    press('Save');
+    expect(text()).toBe('Rate 4');
+    edit();
+    press('Cancel');
+    expect(text()).toBe('Rate 4');
+  });
 });

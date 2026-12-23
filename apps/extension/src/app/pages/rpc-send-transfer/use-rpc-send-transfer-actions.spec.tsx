@@ -138,7 +138,7 @@ function openPage(mode: 'mainnet' | 'testnet', fetchTx: typeof fetch, selectedFe
   ).address;
   mocks.context.mockReturnValue({
     amount: createMoney(10_000, 'BTC'),
-    kept: { selectedFee: null, customFee: null, shown: null },
+    kept: { selectedFee: null, customFee: null, beforeEdit: null, shown: null },
     selectedFee,
     documentId: 'DOC',
     isLoadingBalance: false,
@@ -406,7 +406,7 @@ describe('the transaction a sendTransfer shows', () => {
       page.unmount();
       mocks.context.mockReturnValue({
         ...context,
-        kept: { selectedFee: null, customFee: null, shown: null },
+        kept: { selectedFee: null, customFee: null, beforeEdit: null, shown: null },
         utxos: [{ ...coin, value: coinValue }],
       });
       const { shownFee, droppedChange } = renderHook(() => useRpcSendTransferActions(), {

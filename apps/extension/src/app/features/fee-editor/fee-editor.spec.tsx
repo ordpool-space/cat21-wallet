@@ -49,7 +49,6 @@ function Editor({ highRate, feeType, areFeesCurrent = true, priority = 'custom' 
         availableBalance: createMoney(100_000, 'BTC'),
         customFee,
         feeType,
-        loadedFee: custom,
         isLoadingFees: false,
         isSponsored: false,
         areFeesCurrent,
@@ -65,7 +64,9 @@ function Editor({ highRate, feeType, areFeesCurrent = true, priority = 'custom' 
         getCustomFee: rate => fee('custom', rate, rate > 200 ? 0 : rate * 141),
         onGoBack,
         onSetCustomFee: value => setCustomFee(value ?? ''),
-        onSetLoadedFee: () => undefined,
+        onStartEdit: () => undefined,
+        onCancelEdit: () => undefined,
+        onEndEdit: () => undefined,
         onSetSelectedFee,
         onUserActivatesFeeEditor: () => undefined,
       }}

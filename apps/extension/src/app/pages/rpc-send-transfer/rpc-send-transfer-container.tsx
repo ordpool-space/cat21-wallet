@@ -90,6 +90,7 @@ export function RpcSendTransferContainer() {
   const [kept] = useState<KeptSendTransfer>(() => ({
     selectedFee: null,
     customFee: null,
+    beforeEdit: null,
     shown: null,
   }));
   const openQuotes = hasOpened ? lastQuotes : quotes;

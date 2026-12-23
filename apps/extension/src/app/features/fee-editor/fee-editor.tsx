@@ -24,7 +24,6 @@ interface FeeEditorProps {
 function FeeEditor({ children }: FeeEditorProps) {
   const {
     customFee,
-    loadedFee,
     isLoadingFees,
     fees,
     // HACK -- Cat21: a typed rate has a rule, a typed fee value has none.
@@ -34,18 +33,27 @@ function FeeEditor({ children }: FeeEditorProps) {
     getCustomFee,
     onGoBack,
     onSetCustomFee,
-    onSetLoadedFee,
     onSetSelectedFee,
+    // HACK -- Cat21: see the context.
+    onStartEdit,
+    onCancelEdit,
+    onEndEdit,
   } = useFeeEditorContext();
 
   useOnMount(() => {
+    /* HACK -- Cat21: Upstream:
     onSetLoadedFee(selectedFee);
+    */
+    onStartEdit();
   });
 
   function onCancel() {
     // Reset if user cancels
+    /* HACK -- Cat21: Upstream:
     onSetCustomFee(selectedFee?.feeRate?.toString() || '');
     onSetSelectedFee(loadedFee);
+    */
+    onCancelEdit();
     onGoBack();
   }
 
@@ -75,6 +83,8 @@ function FeeEditor({ children }: FeeEditorProps) {
       if (feeType === 'fee-rate') onSetSelectedFee(fees[selectedFee.priority]);
       onSetCustomFee(selectedFee?.feeRate?.toString() || '');
     }
+    // HACK -- Cat21: the choice is saved.
+    onEndEdit();
     onGoBack();
   }
 

@@ -157,7 +157,7 @@ const sendTransferContext = {
   isLoadingBalance: false,
   // What the window holds; every test opens its own.
   get kept() {
-    return { selectedFee: null, customFee: null, shown: null };
+    return { selectedFee: null, customFee: null, beforeEdit: null, shown: null };
   },
   recipients: [{ address: recipient, amount: createMoney(10_000, 'BTC') }],
   requestId,

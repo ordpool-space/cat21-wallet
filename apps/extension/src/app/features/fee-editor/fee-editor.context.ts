@@ -15,18 +15,28 @@ export interface Fee {
 export type Fees = Record<FeePriority, Fee>;
 export type FeeType = 'fee-rate' | 'fee-value';
 
+/* HACK -- Cat21: a saved choice with the text of the rate field beside it. */
+export interface SavedFeeChoice {
+  selectedFee: Fee;
+  customFee: string;
+}
+
 /* HACK -- Cat21: what a person chose, held by a window that takes the editor
    off the screen for a while and shows it again. */
 export interface KeptFeeChoice {
   selectedFee: Fee | null;
   customFee: string | null;
+  /** The choice "Cancel" goes back to; null while the editor is closed. */
+  beforeEdit: SavedFeeChoice | null;
 }
 
 interface FeeEditorContext {
   availableBalance: Money;
   customFee: string;
   feeType: FeeType;
+  /* HACK -- Cat21: see `onCancelEdit`. Upstream:
   loadedFee: Fee;
+  */
   isLoadingFees: boolean;
   isSponsored: boolean;
   /* HACK -- Cat21: false while the rates behind the fees are too old: what is
@@ -41,7 +51,13 @@ interface FeeEditorContext {
   getCustomFee(rate: number): Fee;
   onGoBack(): void;
   onSetCustomFee(value: string | null): void;
+  /* HACK -- Cat21: the editor starts from the saved choice and "Cancel" goes back
+     to it, also when the editor left the screen in between. Upstream:
   onSetLoadedFee(value: Fee): void;
+  */
+  onStartEdit(): void;
+  onCancelEdit(): void;
+  onEndEdit(): void;
   onSetSelectedFee(value: Fee): void;
   onUserActivatesFeeEditor(): void;
 }
