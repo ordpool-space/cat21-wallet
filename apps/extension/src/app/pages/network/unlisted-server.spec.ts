@@ -19,7 +19,7 @@ describe('the note at the server of a network', () => {
     expect(
       unlistedServerNote({ bitcoinNetwork: 'mainnet', bitcoinUrl: 'https://node.example.org/api' })
     ).toBe(
-      "This server is not on the wallet's list, so the wallet does not use it. You can enter a server on this computer instead."
+      "This server is not on the wallet's list, so the wallet does not use it. You can enter a server on this computer instead, at http://localhost or http://127.0.0.1."
     );
   });
 });
