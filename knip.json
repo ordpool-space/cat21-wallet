@@ -68,6 +68,8 @@
     "apps/extension": {
       "entry": [
         "src/app/index.tsx",
+        // HACK -- Cat21: the test builds alone have it (webpack.config.base.js).
+        "src/app/install-debug-tools.ts",
         "src/background/background.ts",
         "src/inpage/inpage.ts",
         "src/content-scripts/content-script.ts",

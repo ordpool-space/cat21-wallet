@@ -17,7 +17,12 @@ const licences = {
   'licenses/cat21-wallet.txt': path.join(extension, '../../LICENSE'),
   'licenses/fira-code.txt': path.join(extension, 'public/licenses/fira-code.txt'),
 };
-const testPageMarks = ['debug.html', 'decrypt-mnemonic-form'];
+const testBuildMarks = [
+  'debug.html',
+  'decrypt-mnemonic-form',
+  'window.debug =',
+  'keepNotificationsOff',
+];
 
 /** Every file the manifest names by its path. */
 function filesOfManifest(value) {
@@ -43,7 +48,7 @@ export function checkBuiltExtension(folder) {
     if (/(?:^|\/)debug\./u.test(file)) problems.push(`${file} belongs to the test builds`);
     if (!/\.(?:html|js|json|map)$/u.test(file)) continue;
     const text = fs.readFileSync(path.join(folder, file), 'utf8');
-    for (const mark of testPageMarks)
+    for (const mark of testBuildMarks)
       if (text.includes(mark)) problems.push(`${file} names ${mark}`);
   }
 

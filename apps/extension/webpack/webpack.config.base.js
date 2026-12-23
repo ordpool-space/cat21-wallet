@@ -25,8 +25,8 @@ const IS_PUBLISHING = !!process.env.IS_PUBLISHING;
 
 const IS_DEV = WALLET_ENVIRONMENT === 'development';
 const IS_PROD = !IS_DEV;
-// HACK -- Cat21: the debug page is in the test builds only.
-const HAS_DEBUG_PAGE = WALLET_ENVIRONMENT === 'testing';
+// HACK -- Cat21: the debug page and the debug tools are in the test builds only.
+const HAS_DEBUG_TOOLS = WALLET_ENVIRONMENT === 'testing';
 const MAIN_BRANCH = 'refs/heads/main';
 
 function executeGitCommand(command) {
@@ -105,9 +105,12 @@ export const config = {
     background: path.join(SRC_ROOT_PATH, 'background', 'background.ts'),
     inpage: path.join(SRC_ROOT_PATH, 'inpage', 'inpage.ts'),
     'content-script': path.join(SRC_ROOT_PATH, 'content-scripts', 'content-script.ts'),
-    index: path.join(SRC_ROOT_PATH, 'app', 'index.tsx'),
+    index: [
+      path.join(SRC_ROOT_PATH, 'app', 'index.tsx'),
+      ...(HAS_DEBUG_TOOLS ? [path.join(SRC_ROOT_PATH, 'app', 'install-debug-tools.ts')] : []),
+    ],
     'decryption-worker': path.join(SRC_ROOT_PATH, 'shared/workers/decryption-worker.ts'),
-    ...(HAS_DEBUG_PAGE ? { debug: path.join(SRC_ROOT_PATH, '../scripts/debug.js') } : {}),
+    ...(HAS_DEBUG_TOOLS ? { debug: path.join(SRC_ROOT_PATH, '../scripts/debug.js') } : {}),
   },
   output: {
     path: DIST_ROOT_PATH,
@@ -291,7 +294,7 @@ export const config = {
       filename: 'action-popup.html',
       ...HTML_PROD_OPTIONS,
     }),
-    ...(HAS_DEBUG_PAGE
+    ...(HAS_DEBUG_TOOLS
       ? [
           new HtmlWebpackPlugin({
             template: path.join(SRC_ROOT_PATH, '../', 'public', 'html', 'debug.html'),

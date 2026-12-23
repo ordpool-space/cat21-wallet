@@ -47,8 +47,10 @@ it.each([
   ['debug.html', '', 'debug.html belongs to the test builds'],
   ['debug.js', '', 'debug.js belongs to the test builds'],
   ['index.js', "open('debug.html')", 'index.js names debug.html'],
+  ['index.js', 'window.debug = debug;', 'index.js names window.debug ='],
+  ['index.js.map', 'keepNotificationsOff() {', 'index.js.map names keepNotificationsOff'],
   ['a/b.js.map', '.decrypt-mnemonic-form', 'a/b.js.map names decrypt-mnemonic-form'],
-])('refuses the page of the test builds: %s', (file, text, problem) => {
+])('refuses what the test builds alone have: %s', (file, text, problem) => {
   write(file, text);
   expect(checkBuiltExtension(folder)).toContain(problem);
 });

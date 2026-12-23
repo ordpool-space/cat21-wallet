@@ -17,7 +17,6 @@ import { keepWindowOfPage } from '@app/common/request-key';
 import { restoreWalletSession } from '@app/store/session-restore';
 
 import { App } from './app';
-import { setDebugOnGlobal } from './debug';
 import { initAppServices } from './services/init-app-services';
 
 // `bitcoinjs-lib` requires an elliptic curve library to be initialized, here we
@@ -27,7 +26,9 @@ bitcoin.initEccLib(ecc);
 initAppServices();
 initSentry();
 warnUsersAboutDevToolsDangers();
+/* HACK -- Cat21: the test builds alone set the debug tools (install-debug-tools.ts). Upstream:
 setDebugOnGlobal();
+*/
 initiateLeatherSessionTrackingPort();
 // HACK -- Cat21: the window of a site request is recorded before a route is shown.
 keepWindowOfPage();
