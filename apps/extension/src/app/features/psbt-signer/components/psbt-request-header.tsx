@@ -15,9 +15,11 @@ export function PsbtRequestHeader({ name, origin }: PsbtRequestHeaderProps) {
   return (
     <Flex flexDirection="column" mb="space.05" width="100%">
       <styled.h1 mb="space.04" textStyle="heading.03">
+        {/* HACK -- Cat21: one line, so that the first amount stands above the buttons. Upstream:
         Approve
         <br />
-        transaction
+        transaction */}
+        Approve transaction
       </styled.h1>
       <styled.p mb="space.04" textStyle="label.01">
         Please review the recipient address, amount, and associated fees. Authorize only

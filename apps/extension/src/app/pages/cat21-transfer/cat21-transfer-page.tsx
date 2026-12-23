@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 
 import { Form, Formik } from 'formik';
-import { Flex, styled } from 'leather-styles/jsx';
+import { Flex, Grid, styled } from 'leather-styles/jsx';
 
 import { Button } from '@leather.io/ui';
 
@@ -108,7 +108,7 @@ export function Cat21TransferPage() {
                   {globalError && !validation.ok ? <ErrorLabel>{globalError}</ErrorLabel> : null}
                 </Flex>
               </Form>
-              <Flex gap="space.03" pt="space.05">
+              <Grid columns={2} gap="space.03" pt="space.05">
                 <Button
                   variant="outline"
                   fullWidth
@@ -129,7 +129,7 @@ export function Cat21TransferPage() {
                 >
                   Review
                 </Button>
-              </Flex>
+              </Grid>
             </Flex>
           </Content>
         );
