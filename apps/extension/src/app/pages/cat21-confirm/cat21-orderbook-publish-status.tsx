@@ -7,6 +7,7 @@ import {
   Cat21OrderbookError,
   Cat21OrderbookPublishState,
 } from '@app/common/cat21-orderbook/cat21-orderbook.types';
+import { askWithoutAnswer } from '@app/common/cat21-orderbook/unanswered-by-orderbook';
 import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
 
@@ -76,8 +77,10 @@ export function Cat21OrderbookPublishStatus({ state, onClose }: Cat21OrderbookPu
     return (
       <Content>
         <Flex flexDirection="column" gap="space.04" p="space.05">
-          <styled.h1 textStyle="heading.03">Couldn't list this cat</styled.h1>
-          <ErrorLabel>{errorCopy(state.error)}</ErrorLabel>
+          <styled.h1 textStyle="heading.03">
+            {state.mayBeListed ? 'Your ask may be listed' : "Couldn't list this cat"}
+          </styled.h1>
+          <ErrorLabel>{state.mayBeListed ? askWithoutAnswer : errorCopy(state.error)}</ErrorLabel>
           <Button fullWidth onClick={onClose} data-testid="orderbook-publish-error-close">
             Close
           </Button>

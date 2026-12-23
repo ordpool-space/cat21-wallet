@@ -22,6 +22,7 @@ import {
   clearCat21Session,
   getOrCreateCat21Session,
 } from '@app/common/cat21-orderbook/cat21-session';
+import { mayHaveReachedOrderbook } from '@app/common/cat21-orderbook/unanswered-by-orderbook';
 import { useCat21SessionSigner } from '@app/common/cat21-orderbook/use-cat21-session-signer';
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 
@@ -34,7 +35,10 @@ type Cat21AskView =
   | { step: 'listed'; catNumber: number; askSats: number }
   | { step: 'unlisting'; catNumber: number }
   | { step: 'unlisted' }
-  | { step: 'error'; detail: string };
+  /** The orderbook did not say whether the cat is listed. */
+  | { step: 'unread' }
+  /** `mayBeDown`: the request left the wallet and no answer of the orderbook came. */
+  | { step: 'unlist-failed'; mayBeDown: boolean };
 
 interface UseCat21AskResult {
   view: Cat21AskView;
@@ -60,7 +64,7 @@ function useCat21Ask(): UseCat21AskResult {
         try {
           const res = await fetchCat21AskForCat({ catNumber, network });
           if (!res.ok) {
-            setView({ step: 'error', detail: res.error.code });
+            setView({ step: 'unread' });
             return;
           }
           setView(
@@ -68,8 +72,8 @@ function useCat21Ask(): UseCat21AskResult {
               ? { step: 'none' }
               : { step: 'listed', catNumber, askSats: res.value.askSats }
           );
-        } catch (err) {
-          setView({ step: 'error', detail: err instanceof Error ? err.message : String(err) });
+        } catch {
+          setView({ step: 'unread' });
         }
       })();
     },
@@ -90,9 +94,19 @@ function useCat21Ask(): UseCat21AskResult {
             headers = await getOrCreateCat21Session({ ...owner, signBip322 });
             res = await unlistCat21({ catNumber, headers, network });
           }
-          setView(res.ok ? { step: 'unlisted' } : { step: 'error', detail: res.error.code });
-        } catch (err) {
-          setView({ step: 'error', detail: err instanceof Error ? err.message : String(err) });
+          setView(
+            res.ok
+              ? { step: 'unlisted' }
+              : {
+                  step: 'unlist-failed',
+                  mayBeDown: mayHaveReachedOrderbook(
+                    `${res.error.code}: ${res.error.detail ?? ''}`
+                  ),
+                }
+          );
+        } catch {
+          // Only the signature of the session throws, before a request leaves.
+          setView({ step: 'unlist-failed', mayBeDown: false });
         }
       })();
       return { step: 'unlisting', catNumber };

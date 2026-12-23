@@ -8,7 +8,11 @@ import {
 } from 'ordpool-sdk/core';
 
 import { notSentToUnlistedServer } from '@shared/broadcast-to-network';
-import { serverRefusedLogPrefix } from '@shared/server-guard';
+
+import {
+  askWithoutAnswer,
+  mayHaveReachedOrderbook,
+} from '@app/common/cat21-orderbook/unanswered-by-orderbook';
 
 import { type FundingNoticeModel, truncateMiddle } from './cat21-funding-notice.model';
 
@@ -135,18 +139,6 @@ export function refusedAllowlistAddress(detail: string | undefined): string | nu
 }
 
 /**
- * Whether an ask or a bid may have reached the orderbook although no answer of
- * the orderbook itself came back: the request ended without one
- * (`network-error`) or a server on the way failed (`http-5xx`). A request the
- * wallet refused itself never left.
- */
-function mayHaveReachedOrderbook(detail: string): boolean {
-  if (detail.includes(serverRefusedLogPrefix) || detail.includes('no orderbook server for'))
-    return false;
-  return /network-error|http-5\d\d/u.test(detail);
-}
-
-/**
  * Turn a Cat21 rpc failure into ONE actionable, second-person sentence a
  * person can act on: "Add funds to your wallet, then try again." never
  * "funding-pick-failed: Insufficient funds".
@@ -187,9 +179,7 @@ export function humanizeCat21Error(
       return 'The ask was not published. Start again when you are ready.';
     }
     if (has('ask-publish-failed')) {
-      if (mayHaveReachedOrderbook(haystack)) {
-        return 'Your ask may have reached the orderbook, but no answer came back. Check the orderbook before you try again.';
-      }
+      if (mayHaveReachedOrderbook(haystack)) return askWithoutAnswer;
       return 'Your ask could not be published to the orderbook. Nothing was sent. Try again in a moment.';
     }
     if (has('bid-post-failed')) {

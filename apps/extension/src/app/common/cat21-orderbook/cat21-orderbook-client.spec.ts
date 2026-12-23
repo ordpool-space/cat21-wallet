@@ -147,6 +147,14 @@ describe('publishCat21Ask error mapping: shapes verified against the real backen
     });
   });
 
+  it('keeps the status of a request a server gave up on in front of its words', async () => {
+    vi.mocked(axios.isAxiosError).mockReturnValue(true);
+    vi.mocked(axios.post).mockRejectedValueOnce(axiosError(408, { message: 'Request Timeout' }));
+    expect(
+      await publishCat21Ask({ request: REQUEST, headers: HEADERS, network: 'mainnet' })
+    ).toEqual({ ok: false, error: { code: 'rejected', detail: 'http-408: Request Timeout' } });
+  });
+
   it('falls back to http-<status> in detail when the error body is empty', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.post).mockRejectedValueOnce(axiosError(500, undefined));
@@ -394,6 +402,18 @@ describe('postBidToCat21Orderbook', () => {
       network: 'mainnet',
     });
     expect(res).toEqual({ ok: false, error: { code } });
+  });
+
+  it.each([
+    [500, 'Internal server error'],
+    [502, 'Bad Gateway'],
+    [408, 'Request Timeout'],
+  ])('keeps the status %i in front of the words of the server', async (status, message) => {
+    vi.mocked(axios.isAxiosError).mockReturnValue(true);
+    vi.mocked(axios.post).mockRejectedValueOnce(axiosError(status, { message }));
+    expect(
+      await postBidToCat21Orderbook({ request: BID_REQUEST, headers: HEADERS, network: 'mainnet' })
+    ).toEqual({ ok: false, error: { code: 'rejected', detail: `http-${status}: ${message}` } });
   });
 
   it('falls back to http-<status> when the bid error body is empty', async () => {

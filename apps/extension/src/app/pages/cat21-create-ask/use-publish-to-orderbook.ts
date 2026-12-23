@@ -13,7 +13,11 @@ import { useRef, useState } from 'react';
 
 import { getCat21OrdApiClient } from '@leather.io/services';
 
-import { Cat21OrderbookPublishState } from '@app/common/cat21-orderbook/cat21-orderbook.types';
+import {
+  Cat21AskPublishError,
+  Cat21OrderbookPublishState,
+} from '@app/common/cat21-orderbook/cat21-orderbook.types';
+import { mayHaveReachedOrderbook } from '@app/common/cat21-orderbook/unanswered-by-orderbook';
 import { useCat21SessionSigner } from '@app/common/cat21-orderbook/use-cat21-session-signer';
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 import { askPublisher } from '@background/cat21/cat21-deps-io';
@@ -65,7 +69,12 @@ export function usePublishToOrderbook(): UsePublishToOrderbookResult {
         });
         setState({ step: 'success', catNumber });
       } catch (err) {
-        setState({ step: 'error', error: publishFailureOf(err) });
+        setState({
+          step: 'error',
+          error: publishFailureOf(err),
+          // Any other error came before the ask was sent.
+          mayBeListed: err instanceof Cat21AskPublishError && mayHaveReachedOrderbook(err.message),
+        });
       } finally {
         runningRef.current = false;
       }

@@ -44,10 +44,13 @@ function isPassthroughCode(code: string): code is Cat21OrderbookErrorCode {
   return (PASSTHROUGH_CODES as readonly string[]).includes(code);
 }
 
-/** The orderbook's own words; a failure of a server (5xx) keeps its status in front of them. */
+/**
+ * The orderbook's own words. A request a server gave up on (408) or failed at
+ * (5xx) keeps the status in front of them: whether it took effect is open.
+ */
 function rejectionDetail(status: number, message: string | undefined): string {
   if (message === undefined) return `http-${status}`;
-  return status >= 500 ? `http-${status}: ${message}` : message;
+  return status === 408 || status >= 500 ? `http-${status}: ${message}` : message;
 }
 
 function mapHttpError(err: unknown): Cat21OrderbookError {

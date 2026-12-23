@@ -160,6 +160,18 @@ export function Cat21CreateAskPage() {
                   Ask removed.
                 </styled.p>
               ) : null}
+              {ask.view.step === 'unlist-failed' ? (
+                <ErrorLabel data-testid="cat21-unlist-failed">
+                  {ask.view.mayBeDown
+                    ? 'Your ask may be down, but no answer came back. Check the orderbook before you try again.'
+                    : "Couldn't take the ask down."}
+                </ErrorLabel>
+              ) : null}
+              {showsPrefilledCat && ask.view.step === 'unread' ? (
+                <ErrorLabel data-testid="cat21-listing-unread">
+                  Couldn&apos;t check whether this cat is already listed.
+                </ErrorLabel>
+              ) : null}
               <Form data-testid="cat21-create-ask-form">
                 <Flex direction="column" gap="space.04">
                   <Cat21FormField

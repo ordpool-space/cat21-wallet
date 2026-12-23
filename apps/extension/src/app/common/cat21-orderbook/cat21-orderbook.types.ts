@@ -189,4 +189,5 @@ export type Cat21OrderbookPublishState =
   /** POST in flight. */
   | { step: 'posting' }
   | { step: 'success'; catNumber: number }
-  | { step: 'error'; error: Cat21OrderbookError };
+  /** `mayBeListed`: the ask left the wallet and no answer of the orderbook came. */
+  | { step: 'error'; error: Cat21OrderbookError; mayBeListed: boolean };
