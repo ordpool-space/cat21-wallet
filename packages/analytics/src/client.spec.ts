@@ -48,6 +48,7 @@ describe('AnalyticsClient', () => {
     await analytics.identify('1df3_34j3');
     // HACK -- Cat21: identify never sets a group, group does, with the traits
     // it is given.
+    expect(mockExternalAnalyticsClient.setGroup).not.toHaveBeenCalled();
     analytics.group('1df3_34j3', { plan: 'basic' });
 
     expect(mockExternalAnalyticsClient.identify).toHaveBeenCalledWith('1df3_34j3');
