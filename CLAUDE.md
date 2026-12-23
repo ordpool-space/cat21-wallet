@@ -27,7 +27,7 @@ Why: skipping 21 on a non-mint costs a bonus mint, not the cat (ordinal theory);
 - Network with a configured index (mainnet, regtest): fail closed. A failed, unindexed or running scan holds the coin back, and the form names it before the CTA.
 - Network without one (testnet, signet): sending stays possible behind a visible "can't be checked" notice before the CTA; no coin counts as clean. Configuring an index for a network switches it to fail closed.
 - Cat actions fund from the payment address's `available` + `protected` through the SDK's `recommendFunding`, which names the assets (HQ "Never let a user spend an asset to the miners by accident").
-- dApp `signPsbt`: the wallet does not block, because the site chose the inputs; the dialog names what sits on each input the wallet signs, or "Content unknown".
+- dApp `signPsbt`: the site chose the inputs, so the dialog names what sits on each input the wallet signs, or "Content unknown". It asks for a tick before Confirm when an asset or unknown content on a signed input can still go elsewhere after signing, and refuses a signature that fixes no output.
 - apps/mobile is not released until it meets this rule (architecture.spec guard).
 
 ## HARD RULE #3: We do not auto-update from upstream Leather
