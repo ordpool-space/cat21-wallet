@@ -5,6 +5,10 @@ import {
   SIGNED_NOT_AS_SHOWN,
   SIGNED_NOT_AS_SHOWN_SENTENCE,
 } from '@app/features/cat21-confirmation/cat21-error-copy';
+import {
+  type FundingPreviewState,
+  fundingPreviewFee,
+} from '@app/features/cat21-confirmation/cat21-funding-notice.model';
 
 import type { DeclaredCat21Intent } from './declared-cat21-intent';
 import { toSdkNetwork } from './resolve-cat-funding-utxo';
@@ -28,14 +32,34 @@ import { toSdkNetwork } from './resolve-cat-funding-utxo';
  * The change is absent when it is below the dust floor; it is then in the fee.
  */
 
+/**
+ * What the window says about the network fee, stated by the caller:
+ *   - `person`: a person approves it, so the fee was on the window; null when
+ *     there was none, and then nothing is signed
+ *   - `agent`: an autonomous request confirms itself without a preview. The
+ *     booking before the signature counts the fee of this very transaction
+ *     against the limits per action and per day (`ownSpend` in
+ *     background-signer.ts)
+ *   - `buyer-pays`: a bid to accept, whose fee the buyer's inputs pay
+ */
+export type ShownFee =
+  | { kind: 'person'; sats: number | null }
+  | { kind: 'agent' }
+  | { kind: 'buyer-pays' };
+
+export function shownFeeOf(action: DeclaredCat21Intent, preview: FundingPreviewState): ShownFee {
+  if (action.kind === 'accept_bid') return { kind: 'buyer-pays' };
+  if (action.intent.mode === 'autonomous') return { kind: 'agent' };
+  return { kind: 'person', sats: fundingPreviewFee(preview) };
+}
+
 interface ShownContext {
   networkLabel: 'mainnet' | 'testnet' | 'regtest';
   paymentAddress: string;
   ordinalsAddress: string;
   /** The coin the shown cat sits on; throws while it is not known. */
   resolveCatUtxo(catId: string): Pick<Cat21TransferCatInput, 'txid' | 'vout' | 'value'>;
-  /** The network fee the window shows; null where it shows none (no preview, or a bid to accept). */
-  feeSats: number | null;
+  fee: ShownFee;
 }
 
 /** The part for a developer, then the sentence, which an agent reads in the answer's `detail`. */
@@ -84,14 +108,17 @@ export function assertSignedAsShown(
       if (!pays(index, context.paymentAddress)) refuse('change');
     }
   }
+  /** For an action whose fee this account pays. */
   function assertFee() {
-    if (context.feeSats === null) return;
+    const { fee: shownFee } = context;
+    if (shownFee.kind === 'agent' && shown?.intent.mode === 'autonomous') return;
+    if (shownFee.kind !== 'person' || shownFee.sats === null) return refuse('no fee is shown');
     let fee = 0n;
     for (let index = 0; index < tx.inputsLength; index++) {
       fee += tx.getInput(index).witnessUtxo?.amount ?? refuse(`input ${index} has no value`);
     }
     for (let index = 0; index < tx.outputsLength; index++) fee -= sats(index);
-    if (fee !== BigInt(context.feeSats)) refuse('fee');
+    if (fee !== BigInt(shownFee.sats)) refuse('fee');
   }
 
   switch (shown?.kind) {

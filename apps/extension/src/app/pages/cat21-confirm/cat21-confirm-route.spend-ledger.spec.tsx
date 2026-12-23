@@ -980,7 +980,23 @@ describe('an action by hand that the limits refuse', () => {
     // A mint of one input and two outputs, 153 vB, at the 2 sat/vB asked for.
     expect(fee).toBe(306n);
     expect(row.textContent).toContain('306');
-    expect(vi.mocked(assertSignedAsShown).mock.lastCall?.[2]).toMatchObject({ feeSats: 306 });
+    expect(vi.mocked(assertSignedAsShown).mock.lastCall?.[2]).toMatchObject({
+      fee: { kind: 'person', sats: 306 },
+    });
+    await answerLedger({ ok: false, reason: 'spend-ledger-failed' });
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+
+  it('what an agent signs without a click is compared too, without a fee on the window', async () => {
+    policy({ dailyCapSats: 1_000_000 });
+    vi.mocked(assertSignedAsShown).mockClear();
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    await waitFor(() => expect(mocks.ledger?.request).toMatchObject({ kind: 'book-manual' }));
+    expect(vi.mocked(assertSignedAsShown).mock.lastCall?.[2]).toMatchObject({
+      fee: { kind: 'agent' },
+    });
     await answerLedger({ ok: false, reason: 'spend-ledger-failed' });
     expect(mocks.sign).not.toHaveBeenCalled();
   });

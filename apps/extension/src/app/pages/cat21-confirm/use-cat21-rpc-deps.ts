@@ -49,7 +49,7 @@ import {
 import type { DeclaredCat21Intent } from './declared-cat21-intent';
 import { finalizeRemainingInputs } from './finalize-remaining-inputs';
 import { resolveCatFundingUtxo } from './resolve-cat-funding-utxo';
-import { assertAskAsShown, assertSignedAsShown } from './signed-as-shown';
+import { type ShownFee, assertAskAsShown, assertSignedAsShown } from './signed-as-shown';
 
 /** A connection from this page to the service worker (`chrome.runtime.connect`). */
 function connectToServiceWorker(info: { name: string }) {
@@ -143,13 +143,13 @@ export function useCat21SpentToday() {
  *
  * `shownRef` holds the action the window shows, as of its last render. Every
  * signer compares the transaction with it before anything is booked or signed.
- * `shownFeeRef` holds the network fee the window showed at the click, for the
- * same comparison; null where it shows none.
+ * `shownFeeRef` holds what it said about the network fee when it was confirmed
+ * (`ShownFee`), for the same comparison.
  */
 export function useCat21RpcDeps(
   catIdHint: CatId | undefined,
   shownRef: RefObject<DeclaredCat21Intent | null>,
-  shownFeeRef: RefObject<number | null>
+  shownFeeRef: RefObject<ShownFee>
 ): Cat21RpcDeps {
   const store = useStore<RootState>();
   const currentAccount = useCurrentAccountId();
@@ -258,7 +258,7 @@ export function useCat21RpcDeps(
         paymentAddress: paymentAddress ?? '',
         ordinalsAddress,
         resolveCatUtxo,
-        feeSats: shownFeeRef.current,
+        fee: shownFeeRef.current,
       });
     }
 

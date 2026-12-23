@@ -57,7 +57,6 @@ import {
   describeFundingPicker,
   fundingPickerRuneNames,
   fundingPreviewCoin,
-  fundingPreviewFee,
   isApproveBlocked,
   isPreviewOpen,
   outpointOf,
@@ -88,7 +87,7 @@ import { consentConfirmable } from './consent-confirmable';
 import { consentOutlookOf, currentTransferConsentKey } from './consent-outlook';
 import { type DeclaredCat21Intent, declaredCat21Intent } from './declared-cat21-intent';
 import { extractCatIdHint } from './extract-cat-id-hint';
-import { assertAskAsShown } from './signed-as-shown';
+import { type ShownFee, assertAskAsShown, shownFeeOf } from './signed-as-shown';
 import { tradeNamesFor } from './trade-names';
 import { useCat21CatUnit } from './use-cat21-cat-unit';
 import { useCat21FundingPreview } from './use-cat21-funding-preview';
@@ -220,8 +219,9 @@ function Cat21ConfirmRoute() {
   useEffect(() => {
     shownRef.current = declared;
   }, [declared]);
-  // The fee this window shows, set at the click with the coin it was worked out for.
-  const shownFeeRef = useRef<number | null>(null);
+  // What this window says about the fee, set when it is confirmed, with the coin
+  // the fee was worked out for. Nothing is signed on the value it starts with.
+  const shownFeeRef = useRef<ShownFee>({ kind: 'person', sats: null });
   const deps = useCat21RpcDeps(catIdHint, shownRef, shownFeeRef);
   const orderbook = usePublishToOrderbook();
 
@@ -411,7 +411,7 @@ function Cat21ConfirmRoute() {
     // (blocked, insufficient, autonomous) pins nothing, so the service runs
     // under the `'refuse'` policy, which refuses any asset coin.
     const previewCoin = fundingPreviewCoin(fundingState);
-    shownFeeRef.current = fundingPreviewFee(fundingState);
+    shownFeeRef.current = shownFeeOf(action, fundingState);
     // An ask or bid from the popup's own forms names the chosen cat; the
     // names of everything else on its coin are what this dialog showed. An
     // agent's request (Path 3) keeps the names the agent gave.

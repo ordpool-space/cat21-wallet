@@ -1146,6 +1146,24 @@ describe('background signer: a manual signature books into the same ledger befor
     expect(await ledger.spentToday(ACCOUNT_0.accountId)).toBe(15_000);
   });
 
+  // The transaction pays 19,000 and its fee is 1,000.
+  it.each(['maxSpendPerActionSats', 'dailyCapSats'] as const)(
+    'the fee of the transaction itself counts against %s, by hand and for an agent',
+    async limit => {
+      const own = await ownAccount();
+      const under = await setup({ policy: { ...POLICY, [limit]: 19_999 } });
+      await expect(under.signer.bookManualSpend(manualSend(), 'all', own)).rejects.toEqual(
+        new SignerError('over-limit')
+      );
+      await expect(under.signer.signSilently(manualSend(), 'all', NO_CAT)).rejects.toEqual(
+        new SignerError('over-limit')
+      );
+      expect(await under.ledger.spentToday(ACCOUNT_0.accountId)).toBe(0);
+      const at = await setup({ policy: { ...POLICY, [limit]: 20_000 } });
+      expect(await at.signer.bookManualSpend(manualSend(), 'all', own)).toBe(20_000);
+    }
+  );
+
   it('without a policy it books without caps', async () => {
     const { signer, ledger } = await setup({ policy: undefined });
     expect(await signer.bookManualSpend(manualSend(), 'all', await ownAccount())).toBe(20_000);

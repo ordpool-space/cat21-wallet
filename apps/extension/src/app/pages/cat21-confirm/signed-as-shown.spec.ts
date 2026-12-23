@@ -4,7 +4,12 @@ import { describe, expect, it } from 'vitest';
 import { humanizeCat21Error } from '@app/features/cat21-confirmation/cat21-error-copy';
 
 import type { DeclaredCat21Intent } from './declared-cat21-intent';
-import { assertAskAsShown, assertSignedAsShown } from './signed-as-shown';
+import {
+  type ShownFee,
+  assertAskAsShown,
+  assertSignedAsShown,
+  shownFeeOf,
+} from './signed-as-shown';
 
 /* What is signed is what the confirm window shows: one correct transaction per
    action, then the same one with a single part changed. */
@@ -59,13 +64,17 @@ const context = {
     if (catId !== CAT_ID) throw new Error('another cat');
     return { ...catCoin, value: CAT_SATS };
   },
-  feeSats: null,
 } as const;
 
-/** The same window with a network fee on it. */
-function showingFee(feeSats: number) {
-  return { ...context, feeSats };
+/** The same window, with what it says about the network fee. */
+function saying(fee: ShownFee) {
+  return { ...context, fee };
 }
+/** A person's window with this fee on it. */
+function showingFee(sats: number) {
+  return saying({ kind: 'person', sats });
+}
+const buyerPays = saying({ kind: 'buyer-pays' });
 
 const expected = { expectedCatIds: [CAT_ID], expectedInscriptionIds: [] };
 const mint: DeclaredCat21Intent = {
@@ -147,7 +156,9 @@ describe('a signature is for what the window shows', () => {
       ],
     ],
   ])('%s goes on', (_name, shown, coin, outputs) => {
-    expect(assertSignedAsShown(psbt(coin, outputs), shown, context)).toBeUndefined();
+    const rest = CAT_SATS + FUNDING_SATS - outputs.reduce((sum, [, sats]) => sum + sats, 0);
+    const window = shown.kind === 'accept_bid' ? buyerPays : showingFee(rest);
+    expect(assertSignedAsShown(psbt(coin, outputs), shown, window)).toBeUndefined();
   });
 
   it.each<[string, DeclaredCat21Intent | null, Coin, Output[]]>([
@@ -255,7 +266,7 @@ describe('a signature is for what the window shows', () => {
     ['no transaction is shown', createAsk, catCoin, [[RECIPIENT, CAT_SATS]]],
     ['no transaction is shown', null, catCoin, [[RECIPIENT, CAT_SATS]]],
   ])('another %s is refused (%#)', (part, shown, coin, outputs) => {
-    expect(() => assertSignedAsShown(psbt(coin, outputs), shown, context)).toThrow(
+    expect(() => assertSignedAsShown(psbt(coin, outputs), shown, buyerPays)).toThrow(
       `signed-not-as-shown: ${part}`
     );
   });
@@ -311,9 +322,52 @@ describe('the transaction is compared with the window, output by output', () => 
     expect(assertSignedAsShown(psbt(coin, outputs), shown, showingFee(fee))).toBeUndefined();
   });
 
-  it.each(actions)('%s goes on where the window shows no fee', (_name, shown, coin, outputs) => {
+  /** The same action, asked for by an agent that needs no click. */
+  function byAgent(shown: DeclaredCat21Intent): DeclaredCat21Intent {
+    // One spread per action, so each intent keeps its own type.
+    switch (shown.kind) {
+      case 'mint':
+        return { kind: shown.kind, intent: { ...shown.intent, mode: 'autonomous' } };
+      case 'transfer':
+        return { kind: shown.kind, intent: { ...shown.intent, mode: 'autonomous' } };
+      case 'place_bid':
+        return { kind: shown.kind, intent: { ...shown.intent, mode: 'autonomous' } };
+      default:
+        throw new Error('the seller pays no fee');
+    }
+  }
+
+  it.each(actions)('%s of an agent goes on without a preview', (_name, shown, coin, outputs) => {
     const signed = psbt(coin, [...outputs, [PAYMENT, changeOf(outputs)]]);
-    expect(assertSignedAsShown(signed, shown, context)).toBeUndefined();
+    const action = byAgent(shown);
+    const window = saying(shownFeeOf(action, { status: 'not-applicable' }));
+    expect(assertSignedAsShown(signed, action, window)).toBeUndefined();
+  });
+
+  it.each(actions)(
+    '%s a person approves without a preview is refused',
+    (_n, shown, coin, outputs) => {
+      const signed = psbt(coin, [...outputs, [PAYMENT, changeOf(outputs)]]);
+      for (const status of ['loading', 'error', 'not-applicable'] as const) {
+        const window = saying(shownFeeOf(shown, { status }));
+        expect(() => assertSignedAsShown(signed, shown, window)).toThrow(
+          'signed-not-as-shown: no fee is shown'
+        );
+      }
+    }
+  );
+
+  it.each(actions)('%s of a person passes for no other case', (_name, shown, coin, outputs) => {
+    const signed = psbt(coin, [...outputs, [PAYMENT, changeOf(outputs)]]);
+    for (const kind of ['agent', 'buyer-pays'] as const) {
+      expect(() => assertSignedAsShown(signed, shown, saying({ kind }))).toThrow(
+        'signed-not-as-shown: no fee is shown'
+      );
+    }
+  });
+
+  it('a bid to accept is paid by the buyer', () => {
+    expect(shownFeeOf(accept, { status: 'not-applicable' })).toEqual({ kind: 'buyer-pays' });
   });
 
   it('the change is compared by its script, not by how the address is written', () => {
