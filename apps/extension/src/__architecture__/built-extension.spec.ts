@@ -126,17 +126,41 @@ it('counts the scripts of the pages as one, however they are split', () => {
 
 it.each([
   [
-    'assets/base.css',
-    "font-family: 'Diatype';",
-    'assets/base.css names a font of its own: Diatype',
+    'a.css',
+    "p { font-family: 'Example Sans', sans-serif }",
+    'a.css asks for a font that is not on the list: Example Sans',
   ],
-  ['index.js', '"Marche"', 'index.js names a font of its own: Marche'],
-  ['index.js.map', 'MarchePro-Super', 'index.js.map names a font of its own: Marche'],
   [
-    'assets/fonts/diatype/regular.woff2',
-    '',
-    'assets/fonts/diatype/regular.woff2 is not the font of the build',
+    'a.css',
+    'p { font-family: sans-serif, Example }',
+    'a.css asks for a font that is not on the list: Example',
   ],
+  [
+    'index.js',
+    String.raw`css("p { font-family: system-ui, \"Example Sans\" }")`,
+    'index.js asks for a font that is not on the list: Example Sans',
+  ],
+  [
+    'index.js',
+    'style = { fontFamily: "Example Sans" }',
+    'index.js asks for a font that is not on the list: Example Sans',
+  ],
+  [
+    'index.js',
+    '<text font-family="Example Sans, Arial">',
+    'index.js asks for a font that is not on the list: Example Sans',
+  ],
+  [
+    'a.css',
+    ':root{--font-text:Example,Arial}',
+    'a.css asks for a font that is not on the list: Example',
+  ],
+  [
+    'index.js.map',
+    "fontFamily: 'Example Sans'",
+    'index.js.map asks for a font that is not on the list: Example Sans',
+  ],
+  ['a/regular.woff2', '', 'a/regular.woff2 is not the font of the build'],
   ['a/other.otf', '', 'a/other.otf is not the font of the build'],
 ])('refuses a font other than Fira Code: %s', (file, text, problem) => {
   write(file, text);

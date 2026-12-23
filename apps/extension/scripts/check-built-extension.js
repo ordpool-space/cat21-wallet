@@ -30,7 +30,33 @@ const testBuildMarks = [
 /** Beside the font of the system the build has Fira Code, and no other font. */
 const fontFile = /\.(?:woff2?|[ot]tf|eot)$/u;
 const fontsOfBuild = ['FiraCode-Medium.woff2', 'FiraCode-Retina.woff2'];
-const otherFonts = /Diatype|Marche(?![a-z])/u;
+/** Every family a text of the build may ask for. */
+const fontFamilies = new Set([
+  'Fira Code',
+  // The font of the system, and the names systems give it.
+  ...['system-ui', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', 'Helvetica Neue'],
+  ...['Arial', 'sans-serif', 'monospace', 'inherit'],
+  // What packages fall back to on a system that has it. None brings a file.
+  ...['ui-sans-serif', 'Ubuntu', 'Cantarell', 'Noto Sans', 'Helvetica', 'Times New Roman', 'Times'],
+  ...['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'Consolata'],
+  ...['Liberation Mono', 'Courier New', 'Courier', 'Inter', 'DM Sans'],
+  ...['Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji'],
+]);
+const quotedFamily = String.raw`\\*["'][A-Za-z][^"'\\\n]*\\*["']`;
+const family = String.raw`(?:${quotedFamily}|-?[A-Za-z][\w-]*(?: [\w-]+)*(?![\w(-]))`;
+/** `font-family` or a variable of a style sheet or a picture, `fontFamily` of a script with a text. */
+const fontFamily = new RegExp(
+  String.raw`(?:(?:font-family|--[\w-]*font[\w-]*)\s*:\s*|font-family=(?=["'])|fontFamily["']?\s*:\s*(?=["'\x60]))["'\x60]?(${family}(?:\s*,\s*${family})*)`,
+  'gu'
+);
+
+/** The families `text` asks for that are not on the list. */
+function otherFamilies(text) {
+  const asked = Array.from(text.matchAll(fontFamily), ([, names]) =>
+    names.split(',').map(name => name.replace(/[\\"'`]/gu, '').trim())
+  ).flat();
+  return [...new Set(asked)].filter(name => name !== '' && !fontFamilies.has(name));
+}
 
 /** Every file the manifest names by its path. */
 function filesOfManifest(value) {
@@ -62,8 +88,8 @@ export function checkBuiltExtension(folder) {
     const text = fs.readFileSync(path.join(folder, file), 'utf8');
     for (const mark of testBuildMarks)
       if (text.includes(mark)) problems.push(`${file} names ${mark}`);
-    const font = otherFonts.exec(text)?.[0];
-    if (font) problems.push(`${file} names a font of its own: ${font}`);
+    for (const name of otherFamilies(text))
+      problems.push(`${file} asks for a font that is not on the list: ${name}`);
   }
 
   for (const [file, source] of Object.entries(licences))
