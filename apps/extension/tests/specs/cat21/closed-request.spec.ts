@@ -2,6 +2,11 @@ import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { type BrowserContext, type Page, expect } from '@playwright/test';
 import * as btc from '@scure/btc-signer';
 import { TEST_PASSWORD } from '@tests/mocks/constants';
+import {
+  mockPlainSendAccount,
+  openSendRequest,
+  paymentCoin,
+} from '@tests/mocks/mock-plain-send-account';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { SettingsSelectors } from '@tests/selectors/settings.selectors';
 import { esploraTransaction, sentTransaction } from '@tests/unit/esplora-tx-fetch';
@@ -15,6 +20,7 @@ import {
 import { confirmSignature, readToEnd } from '../../fixtures/confirm-signature';
 import { test } from '../../fixtures/fixtures';
 import { startLoopbackBitcoinApi } from '../../fixtures/loopback-bitcoin-api';
+import { requestReady } from '../../fixtures/request-ready';
 import { readReceiveAddress } from '../cat21-chain/regtest-harness';
 
 /**
@@ -49,6 +55,21 @@ async function requestBroadcast(context: BrowserContext, script: Uint8Array, net
     `window.answer = window.LeatherProvider.request('signPsbt', ${JSON.stringify(params)}).catch(error => error)`
   );
   return { site, popup: await popupOpens, answer };
+}
+
+/** The page waits for the kept request without end, and holds its lock. */
+function neverReadRequest(target: BrowserContext | Page) {
+  return target.addInitScript(() => {
+    if (location.pathname !== '/popup.html') return;
+    const { session } = chrome.storage;
+    const { get } = session;
+    Object.assign(session, {
+      get: (...names: unknown[]) =>
+        String(names[0]).startsWith('open-request-')
+          ? new Promise(() => undefined)
+          : Reflect.apply(get, session, names),
+    });
+  });
 }
 
 test.describe('the closed window of a signPsbt request', () => {
@@ -118,46 +139,70 @@ test.describe('the closed window of a signPsbt request', () => {
     expect(await answer).toMatchObject({ error: { code: 4001 } });
   });
 
-  test('gives one rejection when the page never learns the state of its request', async ({
+  /** What the site hears from here on: a code for each error, a txid for each result. */
+  async function recordAnswers(site: Page) {
+    await site.evaluate(() => {
+      const heard: unknown[] = [];
+      Reflect.set(window, 'heard', heard);
+      window.addEventListener('message', ({ data }) => {
+        if (data?.error || data?.result) heard.push(data.error?.code ?? data.result.txid);
+      });
+    });
+    return () => site.evaluate(() => Reflect.get(window, 'heard'));
+  }
+  /** Presses Cancel, which closes the window, and waits until nothing is kept of the request. */
+  async function cancelUnread(popup: Page, wallet: Page) {
+    await expect(confirmButton(popup)).toBeDisabled();
+    await waitForOpenRequests(popup, []);
+    const closes = popup.waitForEvent('close');
+    await popup.getByTestId('sign-psbt-deny-button').click();
+    await closes;
+    await expect
+      .poll(() => wallet.evaluate(async () => Object.keys(await chrome.storage.session.get(null))))
+      .not.toContainEqual(expect.stringMatching(/^(?:open-request|request-note|undelivered)-/u));
+  }
+
+  test('gives one rejection for Cancel when the page never learns the state of its request', async ({
     context,
+    extensionId,
+    page,
   }) => {
     await serveCoin(context);
-    // The page waits for the kept request without end, and holds its lock.
-    await context.addInitScript(() => {
-      if (location.pathname !== '/popup.html') return;
-      const { session } = chrome.storage;
-      const { get } = session;
-      Object.assign(session, {
-        get: (...names: unknown[]) =>
-          String(names[0]).startsWith('open-request-')
-            ? new Promise(() => undefined)
-            : Reflect.apply(get, session, names),
-      });
-    });
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    await neverReadRequest(context);
     const { site, popup, answer } = await requestBroadcast(context, script);
-    await site.evaluate(() => {
-      const answers: unknown[] = [];
-      Object.assign(window, { answers });
-      window.addEventListener('message', ({ data }) => {
-        if (data?.error || data?.result) answers.push(data.error?.code ?? 'result');
-      });
-    });
+    const heard = await recordAnswers(site);
     await popup.getByTestId(SendCryptoAssetSelectors.PsbtAmounts).waitFor();
-    await expect(confirmButton(popup)).toBeDisabled();
-    await closeOnceAnswered(popup);
+    await cancelUnread(popup, page);
     expect(await answer).toMatchObject({ error: { code: 4001 } });
-    const wallet = context.pages().find(page => page.url().startsWith('chrome-extension:'));
-    if (!wallet) throw new Error('No page of the wallet is open');
-    await expect
-      .poll(() =>
-        wallet.evaluate(async () =>
-          Object.keys(await chrome.storage.session.get(null)).filter(name =>
-            name.includes('request-')
-          )
-        )
-      )
-      .toEqual([]);
-    expect(await site.evaluate('window.answers')).toEqual([4001]);
+    expect(await heard()).toEqual([4001]);
+  });
+
+  test('gives the txid of an earlier page for Cancel when the page never learns that', async ({
+    context,
+    extensionId,
+    page,
+  }) => {
+    await serveCoin(context);
+    const posted = await servePost(context);
+    await page.goto(`chrome-extension://${extensionId}/index.html`);
+    const { site, popup, answer } = await requestBroadcast(context, script);
+    const heard = await recordAnswers(site);
+    const requestUrl = popup.url();
+    await readToEnd(popup);
+    await loseMessages(popup);
+    await confirmButton(popup).click();
+    await expect.poll(() => storedAnswers(popup)).toEqual(['answered: answer']);
+    await waitForOpenRequests(popup, []);
+    await neverReadRequest(popup);
+    await popup.goto('about:blank');
+    await popup.goto(requestUrl);
+    await popup.getByTestId(SendCryptoAssetSelectors.PsbtAmounts).waitFor();
+    expect(await heard()).toEqual([]);
+    await cancelUnread(popup, page);
+    expect(await answer).toMatchObject({ result: { txid: 'ef'.repeat(32) } });
+    expect(await heard()).toEqual(['ef'.repeat(32)]);
+    expect(posted).toHaveLength(1);
   });
 
   test('is not signed on the way back after the wallet refused', async ({ context }) => {
@@ -594,4 +639,29 @@ test.describe('the closed window of a signPsbt request', () => {
     const sent = await closeWhileSending(context, page, extensionId, { isListed: false });
     expect(sent.told).toMatchObject({ error: { code: -32603, data: { txid: sent.txid } } });
   });
+});
+
+test('a sendTransfer request gives one rejection for Cancel when its page never learns its state', async ({
+  context,
+  extensionId,
+  onboardingPage,
+  page,
+}) => {
+  test.slow();
+  const sent = await mockPlainSendAccount(context, [paymentCoin('a1', 100_000)]);
+  await page.goto(`chrome-extension://${extensionId}/index.html`);
+  await onboardingPage.signInWithTestAccount(extensionId);
+  await neverReadRequest(context);
+  const { popup, approve, answer, close } = await openSendRequest(context, page, 20_000);
+  await expect(approve).toBeVisible(requestReady);
+  await expect(approve).toBeDisabled();
+  // The test closes the window itself, once its reads are answered.
+  await popup.evaluate(() => {
+    window.close = () => Reflect.set(window, 'isToClose', true);
+  });
+  await popup.getByRole('button', { name: 'Cancel' }).click();
+  expect(await popup.evaluate(() => Reflect.get(window, 'isToClose'))).toBe(true);
+  await close();
+  expect(await answer).toMatchObject({ error: { code: 4001 } });
+  expect(sent).toEqual([]);
 });

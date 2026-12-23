@@ -179,6 +179,8 @@ export function useRpcSignPsbt() {
     // HACK -- Cat21: also takes the coins the dialog named. Upstream:
     // async onSignPsbt({ addressNativeSegwitTotal, addressTaprootTotal, fee }: SignPsbtArgs) {
     async onSignPsbt({ amountSent, approvedCoins = [], fee, shown = nothingShown }: SignPsbtArgs) {
+      // HACK -- Cat21: the person cancelled already.
+      if (!isOpen()) return;
       // Descriptor signing adds the current account's partial signature for the
       // input(s) the descriptor locks. With broadcast requested, we additionally
       // try to satisfy the whole policy from what the PSBT already carries (other
@@ -353,6 +355,9 @@ export function useRpcSignPsbt() {
       if (!isOpen() || requestEnd.reason !== null) return closeWindow();
       // HACK -- Cat21: nothing is signed any more.
       close();
+      // HACK -- Cat21: an earlier page of the request may have its answer, which only the
+      // storage knows. The background reads it as the window closes, and gives the one answer.
+      if (requestEnd.isReading) return closeWindow();
       // HACK -- Cat21: a refusal is the wallet's answer, not the person's.
       if (isRefused) {
         await answers.refuse();

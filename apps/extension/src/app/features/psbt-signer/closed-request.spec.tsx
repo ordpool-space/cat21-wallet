@@ -54,6 +54,7 @@ const mocks = vi.hoisted(() => ({
   popup: vi.fn(),
   post: vi.fn(),
   holdsTaproot: vi.fn(),
+  closeWindow: vi.fn(),
   isHolding: false,
 }));
 // No scan ran yet: the wallet knows its addresses from its keys alone.
@@ -129,7 +130,7 @@ vi.mock('@app/pages/rpc-send-transfer/rpc-send-transfer.context', () => ({
 vi.mock('@shared/utils/analytics', () => ({ analytics: { track: () => undefined } }));
 vi.mock('@shared/utils', async importOriginal => ({
   ...(await importOriginal<object>()),
-  closeWindow: () => undefined,
+  closeWindow: mocks.closeWindow,
 }));
 
 givePagesTime();
@@ -359,6 +360,7 @@ beforeEach(() => {
   mocks.isHolding = false;
   mocks.post.mockReset();
   mocks.holdsTaproot.mockReset();
+  mocks.closeWindow.mockReset();
   mocks.holdsTaproot.mockResolvedValue(false);
 });
 afterEach(async () => {
@@ -1030,9 +1032,7 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])('a %s request that ended', m
     await settle();
     const button = screen.getByText(method === 'signPsbt' ? 'Confirm' : 'Approve');
     expect(button.closest('button')).toHaveProperty('disabled', true);
-    if (method === 'signPsbt') {
-      expect(screen.getByText('Cancel').closest('button')).toHaveProperty('disabled', true);
-    }
+    expect(screen.getByText('Cancel').closest('button')).toHaveProperty('disabled', false);
     read.resolve();
     await readable(method);
   });
@@ -1261,6 +1261,107 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])('a %s request that ended', m
     expect(mocks.post).not.toHaveBeenCalled();
   });
 });
+
+describe.each<Method>(['signPsbt', 'sendTransfer'])(
+  'Cancel of a %s request while it is read whether it ended',
+  method => {
+    /** Loads the page of the request again; the storage gives it nothing before `answer`. */
+    async function showUnread() {
+      await settle();
+      cleanup();
+      browser.endLocks();
+      const { session } = browser.chrome.storage;
+      const read = Promise.withResolvers<void>();
+      vi.stubGlobal('chrome', {
+        ...browser.chrome,
+        storage: {
+          session: {
+            ...session,
+            async get(key: string | null) {
+              await read.promise;
+              return session.get(key);
+            },
+          },
+        },
+      });
+      showPage(method);
+      await waitFor(() => expect(cancelButton()).toHaveProperty('disabled', false));
+      await settle();
+      return { answer: () => read.resolve() };
+    }
+    function cancelButton() {
+      return screen.getByText('Cancel').closest('button');
+    }
+    /** The page is gone with its window, its reads and its locks; the background goes on. */
+    async function endPage() {
+      cleanup();
+      browser.endLocks();
+      vi.stubGlobal('chrome', browser.chrome);
+      await closeWindow();
+    }
+    function sentAnswer(sent: string) {
+      return expect.objectContaining({ result: expect.objectContaining({ txid: sent }) });
+    }
+
+    it('closes the window, and the site hears one rejection', async () => {
+      await openRequest(method);
+      await showUnread();
+      fireEvent.click(screen.getByText('Cancel'));
+      expect(mocks.closeWindow).toHaveBeenCalledTimes(1);
+      await settle();
+      expect(browser.answers).toEqual([]);
+      await endPage();
+      expect(browser.answers).toEqual([rejected]);
+      expect(mocks.post).not.toHaveBeenCalled();
+    });
+
+    it('signs nothing when the read answers before the window is gone', async () => {
+      await openRequest(method);
+      const { answer } = await showUnread();
+      fireEvent.click(screen.getByText('Cancel'));
+      answer();
+      await approve(method);
+      await settle();
+      expect(browser.stored()).not.toContainEqual(expect.objectContaining({ stage: 'approved' }));
+      await endPage();
+      expect(browser.answers).toEqual([rejected]);
+      expect(mocks.post).not.toHaveBeenCalled();
+    });
+
+    it('leaves the site the txid that an earlier page of the request kept', async () => {
+      mocks.post.mockImplementation(hex =>
+        Promise.resolve(new Response(btc.Transaction.fromRaw(Buffer.from(hex, 'hex')).id))
+      );
+      await openRequest(method);
+      await settle();
+      browser.loseMessages(1);
+      await approve(method);
+      const sent = await postedTxid();
+      await waitFor(() => expect(browser.lostMessages()).toBe(1));
+      await showUnread();
+      fireEvent.click(screen.getByText('Cancel'));
+      expect(mocks.closeWindow).toHaveBeenCalled();
+      await settle();
+      expect(browser.answers).toEqual([]);
+      await endPage();
+      expect(browser.answers).toEqual([sentAnswer(sent)]);
+      expect(mocks.post).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves the site the txid when an earlier page of the request was sending', async () => {
+      mocks.post.mockReturnValue(new Promise(() => undefined));
+      await openRequest(method);
+      await approve(method);
+      const sent = await postedTxid();
+      network[sent] = [];
+      await showUnread();
+      fireEvent.click(screen.getByText('Cancel'));
+      await endPage();
+      expect(browser.answers).toEqual([sentAnswer(sent)]);
+      expect(mocks.post).toHaveBeenCalledTimes(1);
+    });
+  }
+);
 
 describe('a request the person cancelled', () => {
   it('of signPsbt is not signed when its page is loaded again', async () => {

@@ -282,7 +282,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
               onClick={() => {
                 if (!signing.isStarted()) onCancel({ isRefused });
               }}
-              disabled={signing.isRunning || isBroadcasting || requestEnd.isReading}
+              disabled={signing.isRunning || isBroadcasting}
               variant="outline"
               data-testid="sign-psbt-deny-button"
             >
