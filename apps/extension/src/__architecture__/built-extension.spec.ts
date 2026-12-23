@@ -1,6 +1,8 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 
 import { checkBuiltExtension } from '../../scripts/check-built-extension.js';
@@ -79,4 +81,41 @@ it.each(['licenses/cat21-wallet.txt', 'licenses/fira-code.txt'])('misses %s', fi
 it('misses the manifest', () => {
   fs.rmSync(path.join(folder, 'manifest.json'));
   expect(checkBuiltExtension(folder)).toEqual(['The manifest is missing']);
+});
+
+it('refuses a folder that is not there', () => {
+  const missing = path.join(folder, 'missing');
+  expect(checkBuiltExtension(missing)).toEqual([`There is no build at ${missing}`]);
+});
+
+const script = fileURLToPath(new URL('../../scripts/check-built-extension.js', import.meta.url));
+
+it.each([
+  ['its own path', () => script],
+  [
+    'a linked path',
+    () => {
+      const link = path.join(folder, 'linked');
+      fs.symlinkSync(path.dirname(script), link);
+      return path.join(link, path.basename(script));
+    },
+  ],
+])('checks when it is started through %s', (_, startedAs) => {
+  const started = startedAs();
+  function run(checked: string) {
+    const { status, stdout, stderr } = spawnSync(process.execPath, [started, checked], {
+      encoding: 'utf8',
+    });
+    return { status, said: stdout + stderr };
+  }
+  const missing = path.join(folder, 'missing');
+  expect(run(missing)).toEqual({
+    status: 1,
+    said: expect.stringContaining(`There is no build at ${missing}`),
+  });
+  fs.rmSync(path.join(folder, 'background.js'));
+  expect(run(folder)).toEqual({
+    status: 1,
+    said: expect.stringContaining('The manifest names background.js, which is not in the build'),
+  });
 });

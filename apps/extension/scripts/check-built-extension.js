@@ -35,6 +35,7 @@ function filesOfManifest(value) {
 
 /** What is wrong with the build in `folder`, one line each. */
 export function checkBuiltExtension(folder) {
+  if (!fs.existsSync(folder)) return [`There is no build at ${folder}`];
   const files = fs
     .readdirSync(folder, { recursive: true, withFileTypes: true })
     .filter(entry => entry.isFile())
@@ -67,7 +68,8 @@ export function checkBuiltExtension(folder) {
   return problems;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// The path this was started with can lead through a link; the one of the module does not.
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const folder = path.resolve(process.argv[2] ?? 'dist');
   const problems = checkBuiltExtension(folder);
   if (problems.length > 0) {
