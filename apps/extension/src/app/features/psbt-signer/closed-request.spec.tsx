@@ -23,6 +23,7 @@ import {
   walletWrapper,
 } from '@tests/unit/psbt-signing-wallet';
 import { requestWindow } from '@tests/unit/request-window';
+import { it as vitestIt } from 'vitest';
 
 import { createMoney } from '@leather.io/utils';
 
@@ -164,6 +165,29 @@ const foreignInput = {
   index: 0,
   witnessUtxo: { script: btc.p2wpkh(foreignKey.publicKey).script, amount: 5_000n },
 };
+
+// The slowest test was measured at 4.1 s on a machine with a load average above 20.
+vi.setConfig({ testTimeout: 20_000, hookTimeout: 20_000 });
+
+type Body<T extends unknown[]> = (...args: T) => Promise<void>;
+/** The test that is under way; it goes on when it ran out of time. */
+let running: Promise<void> = Promise.resolve();
+function tracked<T extends unknown[]>(body: Body<T>): Body<T> {
+  return (...args) => {
+    running = body(...args);
+    return running;
+  };
+}
+/**
+ * The tests of this file share the page, the browser and the network, so each
+ * one starts after the one before it has ended, also when that ran out of time.
+ */
+const it = Object.assign((name: string, body: Body<[]>) => vitestIt(name, tracked(body)), {
+  each:
+    <T extends unknown[]>(cases: T[]) =>
+    (name: string, body: Body<T>) =>
+      vitestIt.each(cases)(name, tracked<T>(body)),
+});
 
 type Method = 'signPsbt' | 'sendTransfer';
 const network: Record<string, EsploraAnswer> = {};
@@ -327,7 +351,9 @@ beforeEach(() => {
   mocks.holdsTaproot.mockReset();
   mocks.holdsTaproot.mockResolvedValue(false);
 });
-afterEach(() => {
+afterEach(async () => {
+  // Its own failure is told by the runner.
+  await running.catch(() => undefined);
   if (browser.isClosed()) expectNothingStored();
   vi.useRealTimers();
   vi.restoreAllMocks();
