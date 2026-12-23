@@ -112,6 +112,10 @@ test('a typed tip reaches the signature window and the transaction', async ({
     timeout: 30_000,
   });
   await page.getByTestId('cat21-confirmation-approve').click();
+  // The coins are read once more before the signature. A cold wallet has used
+  // its budget of address reads by then, and the read waits for the next window
+  // (`ADDRESS_LOOKUP_WINDOW_MS`, 10 s).
+  await expect.poll(() => sent.length, { timeout: 30_000 }).toBe(1);
   const { outputs } = await readOnlyPosted(sent);
   expect(outputs).toContainEqual({ address: RECIPIENT, sats: 12_345 });
   expect(outputs[0]).toEqual({ address: minted, sats: 546 });
