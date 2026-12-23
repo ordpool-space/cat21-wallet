@@ -4,6 +4,7 @@ import * as btc from '@scure/btc-signer';
 import { preciseFeesFixture } from 'ordpool-sdk/testing';
 
 import { closeOnceAnswered, followRequests } from '../fixtures/close-once-answered';
+import { SendCryptoAssetSelectors } from '../selectors/send.selectors';
 import { esploraNotFound, esploraTransaction } from '../unit/esplora-tx-fetch';
 import { type AddressCoinMock, mockEsploraAddressCoins } from './mock-utxos';
 
@@ -39,6 +40,7 @@ export function paymentCoin(tag: string, value: number, inscribed = false): Plai
  * is read on every request, so a spec can change it while the wallet is open.
  */
 export async function mockPlainSendAccount(context: BrowserContext, coins: PlainSendCoin[]) {
+  followRequests(context);
   const sent: string[] = [];
   await mockEsploraAddressCoins(context, coins);
   await context.route('**/v1/fees/precise', route => route.fulfill({ json: preciseFeesFixture() }));
@@ -86,12 +88,31 @@ export async function mockPlainSendAccount(context: BrowserContext, coins: Plain
 }
 
 /**
+ * A window the extension opens can send its first requests before the routes
+ * reach it. No host has a name in the test browser, so such a read ends without
+ * an answer, the window says so, and the person presses "Try again". Any other
+ * failed read stays on the screen.
+ */
+async function readAgainWhenUnrouted(popup: Page) {
+  const retry = popup.getByTestId(SendCryptoAssetSelectors.BtcBalanceRetry);
+  await popup.addLocatorHandler(
+    retry,
+    async () => {
+      const messages = (await popup.consoleMessages()).map(message => message.text());
+      if (!messages.some(text => text.includes('net::ERR_NAME_NOT_RESOLVED')))
+        throw new Error('the coins could not be read although every request had its route');
+      await retry.click();
+    },
+    { times: 1 }
+  );
+}
+
+/**
  * A site asks for a send of `amountSats` to `RECIPIENT`. The request's window
  * does not close itself: `close` ends it once its requests have their answers.
  */
 export async function openSendRequest(context: BrowserContext, site: Page, amountSats: number) {
   await site.goto('localhost:3000', { waitUntil: 'networkidle' });
-  followRequests(context);
   const popupOpened = context.waitForEvent('page');
   const request = JSON.stringify({
     recipients: [{ address: RECIPIENT, amount: String(amountSats) }],
@@ -104,6 +125,7 @@ export async function openSendRequest(context: BrowserContext, site: Page, amoun
   await popup.evaluate(() => {
     window.close = () => undefined;
   });
+  await readAgainWhenUnrouted(popup);
   return {
     popup,
     approve: popup.getByRole('button', { name: 'Approve' }),

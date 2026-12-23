@@ -1,4 +1,5 @@
 import { type BrowserContext, type Page, expect } from '@playwright/test';
+import { passTime } from '@tests/fixtures/close-once-answered';
 import { readChangedFee, readSendRequest, shownBtc, textOf } from '@tests/fixtures/shown-send';
 import { singlePresses } from '@tests/fixtures/single-presses';
 import { expectInView } from '@tests/fixtures/window-sizes';
@@ -113,7 +114,8 @@ test('a double click on "Save" in the fee editor approves nothing', async ({
     await popup.getByText(option, { exact: true }).click();
     const box = await popup.getByRole('button', { name: 'Save' }).boundingBox();
     if (!box) throw new Error('the button is not on the screen');
-    await popup.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    const pointer = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await popup.mouse.move(pointer.x, pointer.y);
     await popup.mouse.down({ clickCount: 1 });
     await popup.mouse.up({ clickCount: 1 });
     // The second click of the pair comes when "Approve" is there.
@@ -124,8 +126,11 @@ test('a double click on "Save" in the fee editor approves nothing', async ({
     await expect(feeRow(popup)).toContainText(option);
     await expect(approve).toBeEnabled();
     expect(sent).toEqual([]);
-    // It was under the pointer all the time.
-    expect(await approve.evaluate(button => button.matches(':hover'))).toBe(true);
+    const isUnderPointer = await approve.evaluate(
+      (button, { x, y }) => button.contains(document.elementFromPoint(x, y)),
+      pointer
+    );
+    expect(isUnderPointer).toBe(true);
   }
 
   await approve.click();
@@ -169,7 +174,7 @@ async function openRequestWithSpentCoin({
   await expect(popup.getByText('Edit fee')).toBeVisible();
   coins.splice(coins.indexOf(large), 1);
   const coinsRead = popup.waitForResponse(response => /\/address\/.*\/utxo$/.test(response.url()));
-  await popup.clock.fastForward(11_000);
+  await passTime(popup, 11_000);
   await popup.getByText('Save', { exact: true }).click();
   await coinsRead;
   await expect(popup.getByText(shownBtc(60_000).replace(' ', '\u00a0')).first()).toBeVisible();
@@ -220,7 +225,7 @@ test('coins and rates that both changed show their fee beside the button', async
     })
   );
   const answered = popup.waitForResponse('**/v1/fees/precise');
-  await popup.clock.fastForward('02:15');
+  await passTime(popup, '02:15');
   await answered;
 
   await approve.click();
@@ -291,7 +296,7 @@ test('fee rates that move all the time do not stop the first approval, for ten m
   // An open window asks every two minutes.
   for (let i = 0; i < 4; i++) {
     const answered = popup.waitForResponse('**/v1/fees/precise');
-    await popup.clock.fastForward('02:15');
+    await passTime(popup, '02:15');
     await answered;
   }
   expect(await textOf(feeRow(popup))).toBe(shownFee);
@@ -321,7 +326,7 @@ test('a coin that arrives while the window is open pays only after its own scan'
   await feeRow(popup).click();
   await expect(popup.getByText('Edit fee')).toBeVisible();
   coins.splice(0, 1, clean, inscribed);
-  await popup.clock.fastForward(11_000);
+  await passTime(popup, 11_000);
   await popup.getByText('Save', { exact: true }).click();
   await expect(popup.getByText(shownBtc(70_000).replace(' ', '\u00a0')).first()).toBeVisible();
   await expect(approve).toBeVisible();

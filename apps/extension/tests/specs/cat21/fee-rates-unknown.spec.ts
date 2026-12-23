@@ -1,4 +1,5 @@
 import { type BrowserContext, type Page, expect } from '@playwright/test';
+import { passTime } from '@tests/fixtures/close-once-answered';
 import {
   readChangedFee,
   readReview,
@@ -101,7 +102,7 @@ test('the send form offers no fee while the rates are too old, and offers them w
   await expect(sendPage.feesListItem).toHaveCount(3);
 
   rates.isDown = true;
-  await page.clock.fastForward('10:01');
+  await passTime(page, '10:01');
   await expect(page.getByText(optionsLine)).toBeVisible({ timeout: 15_000 });
   await expect(sendPage.feesListItem).toHaveCount(0);
   await capture(page, 'send-rates-not-loaded');
@@ -114,7 +115,7 @@ test('the send form offers no fee while the rates are too old, and offers them w
   await expect(sendPage.confirmationDetails).toHaveCount(0);
 
   rates.isDown = false;
-  await page.clock.fastForward(16_000);
+  await passTime(page, 16_000);
   await expect(page.getByText(typedLine)).toHaveCount(0);
   await expect(page.getByText('Fee is too high')).toBeVisible();
   await page.getByTestId('tab-recommended').click();
@@ -144,7 +145,7 @@ test('a reviewed send posts the reviewed transaction when coins and rates change
 
   coins.splice(0, 1, paymentCoin('b2', 90_000), paymentCoin('c3', 80_000));
   rates.isDown = true;
-  await page.clock.fastForward('09:00');
+  await passTime(page, '09:00');
   await expect(sendPage.confirmationDetails).toBeVisible();
   expect(await textOf(sendPage.confirmationDetails)).toBe(reviewText);
   await sendPage.clickInfoCardButton();
@@ -174,18 +175,18 @@ test('a reviewed send older than ten minutes is shown at the present rates first
 
   // Without the present rates the fee page says so, in place of the review.
   rates.isDown = true;
-  await page.clock.fastForward('10:01');
+  await passTime(page, '10:01');
   await sendPage.clickInfoCardButton();
   await expect(page.getByText(optionsLine)).toBeVisible({ timeout: 15_000 });
   expect(sent).toEqual([]);
 
   rates.isDown = false;
-  await page.clock.fastForward(16_000);
+  await passTime(page, 16_000);
   await sendPage.feesListItem.filter({ hasText: 'High' }).click();
   await expect(sendPage.confirmationDetails).toContainText('Chosen rate: 3.01 sat/vB');
   rates.answer = higherRates;
   const answered = page.waitForResponse('**/v1/fees/precise');
-  await page.clock.fastForward('10:01');
+  await passTime(page, '10:01');
   await answered;
   await sendPage.clickInfoCardButton();
   await expect(sendPage.confirmationDetails).toContainText('Chosen rate: 20 sat/vB');
@@ -223,7 +224,7 @@ for (const { name, press } of singlePresses) {
     await expect(sendPage.infoCardButton).toBeEnabled();
     rates.answer = higherRates;
     const answered = page.waitForResponse('**/v1/fees/precise');
-    await page.clock.fastForward('10:01');
+    await passTime(page, '10:01');
     await answered;
 
     await press({ button: sendPage.infoCardButton, changedLine: ratesChangedLine });
@@ -255,7 +256,7 @@ test("a site's send request waits for the rates, and again when they become too 
   await capture(popup, 'site-request-rates-not-loaded');
 
   rates.isDown = false;
-  await popup.clock.fastForward(16_000);
+  await passTime(popup, 16_000);
   await expect(approve).toBeVisible();
   await expect(popup.getByText(optionsLine)).toHaveCount(0);
   const feeRow = popup.getByRole('button').filter({ hasText: 'sats/vB' });
@@ -263,11 +264,11 @@ test("a site's send request waits for the rates, and again when they become too 
   await expect(approve).toBeEnabled();
   // The shown fee is valid for ten minutes, also when the rates are too old before that.
   rates.isDown = true;
-  await popup.clock.fastForward('09:30');
+  await passTime(popup, '09:30');
   await expect(approve).toBeEnabled();
   await expect(popup.getByText(optionsLine)).toHaveCount(0);
 
-  await popup.clock.fastForward('01:00');
+  await passTime(popup, '01:00');
   await expect(popup.getByText(optionsLine)).toBeVisible({ timeout: 15_000 });
   await expect(approve).toBeDisabled();
   expect(await textOf(feeRow)).toBe(shownFee);
@@ -276,7 +277,7 @@ test("a site's send request waits for the rates, and again when they become too 
   // The rates that come after the outage are other ones.
   rates.isDown = false;
   rates.answer = higherRates;
-  await popup.clock.fastForward(16_000);
+  await passTime(popup, 16_000);
   await expect(approve).toBeEnabled();
   expect(await textOf(feeRow)).toBe(shownFee);
   await approve.click();

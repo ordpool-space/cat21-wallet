@@ -9,33 +9,37 @@ interface PageRequests {
 }
 const requestsOf = new WeakMap<Page, PageRequests>();
 
-/** Follows the requests of every page the context opens from here on. */
+/** Follows the requests of the context's pages, the open ones and every later one. */
 export function followRequests(context: BrowserContext) {
-  context.on('page', page => {
-    const requests: PageRequests = { open: new Set(), changedAt: Date.now() };
-    requestsOf.set(page, requests);
-    function remove(request: Request) {
-      requests.open.delete(request);
-      requests.changedAt = Date.now();
+  context.pages().forEach(follow);
+  context.on('page', follow);
+}
+
+function follow(page: Page) {
+  if (requestsOf.has(page)) return;
+  const requests: PageRequests = { open: new Set(), changedAt: Date.now() };
+  requestsOf.set(page, requests);
+  function remove(request: Request) {
+    requests.open.delete(request);
+    requests.changedAt = Date.now();
+  }
+  page.on('request', request => {
+    requests.open.add(request);
+    requests.changedAt = Date.now();
+  });
+  page.on('requestfailed', remove);
+  // The answer ends a request, and not `requestfinished`: the browser finishes
+  // one with `cache-control: no-store` only once the page has read its body,
+  // which a page that needs the status alone never does.
+  page.on('response', async response => {
+    // The live-net guard reads this too, and cannot once the page is closed.
+    try {
+      await response.serverAddr();
+    } catch (error) {
+      // A page that closed itself meanwhile has nothing left to wait for.
+      if (!page.isClosed()) throw error;
     }
-    page.on('request', request => {
-      requests.open.add(request);
-      requests.changedAt = Date.now();
-    });
-    page.on('requestfailed', remove);
-    // The answer ends a request, and not `requestfinished`: the browser finishes
-    // one with `cache-control: no-store` only once the page has read its body,
-    // which a page that needs the status alone never does.
-    page.on('response', async response => {
-      // The live-net guard reads this too, and cannot once the page is closed.
-      try {
-        await response.serverAddr();
-      } catch (error) {
-        // A page that closed itself meanwhile has nothing left to wait for.
-        if (!page.isClosed()) throw error;
-      }
-      remove(response.request());
-    });
+    remove(response.request());
   });
 }
 
@@ -62,4 +66,14 @@ export async function waitForOpenRequests(page: Page, methods: string[]) {
 export async function closeOnceAnswered(page: Page) {
   await waitForOpenRequests(page, []);
   await page.close();
+}
+
+/**
+ * Moves the page's clock on once no request of it is open. The clock moves the
+ * time limit of a request too, so a read under way in a jump of minutes ends as
+ * one that got no answer.
+ */
+export async function passTime(page: Page, ticks: number | string) {
+  await waitForOpenRequests(page, []);
+  await page.clock.fastForward(ticks);
 }
