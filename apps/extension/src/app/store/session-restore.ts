@@ -9,16 +9,19 @@ import { persistor, store } from '@app/store';
 import { selectSoftwareKeys } from '@app/store/software-keys/software-key.selectors';
 
 import { inMemoryKeyActions } from './in-memory-key/in-memory-key.actions';
+import { keepUnlockId } from './unlock-id';
 
 export async function initalizeWalletSession(encryptionKey: string) {
   /* HACK -- Cat21: the key, the entry that says it is there and the id of this unlock, in
      one step. Upstream:
   return chrome.storage.session.set({ encryptionKey });
   */
+  const unlockId = crypto.randomUUID();
+  keepUnlockId(unlockId);
   return chrome.storage.session.set({
     encryptionKey,
     [UNLOCKED_KEY]: true,
-    [UNLOCK_ID_KEY]: crypto.randomUUID(),
+    [UNLOCK_ID_KEY]: unlockId,
   });
 }
 
@@ -30,7 +33,11 @@ export async function clearWalletSession() {
 }
 
 async function getWalletSessionKey() {
+  /* HACK -- Cat21: with the id of the unlock it belongs to. Upstream:
   const key = await chrome.storage.session.get(['encryptionKey']);
+  */
+  const key = await chrome.storage.session.get(['encryptionKey', UNLOCK_ID_KEY]);
+  keepUnlockId(key[UNLOCK_ID_KEY]);
   return z.string().safeParse(key.encryptionKey);
 }
 

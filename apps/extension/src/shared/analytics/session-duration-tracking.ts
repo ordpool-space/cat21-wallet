@@ -2,6 +2,7 @@ import { isDefined } from '@leather.io/utils';
 
 // HACK -- Cat21: the spend port, which is no session.
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
+import { SEND_PORT } from '@shared/cat21/send-messages';
 
 const sessionTrackingPort = 'leather-session';
 
@@ -42,8 +43,8 @@ export function listenForSessionDurationPort({ onSessionEnd }: ListenForSessionD
     const sender = port.sender;
     if (!sender || !sender.origin) return;
     // HACK -- Cat21: the popup's spend questions to the ledger use their own
-    // short-lived port (`CAT21_SPEND_PORT`), which is no session.
-    if (port.name === CAT21_SPEND_PORT) return;
+    // short-lived port (`CAT21_SPEND_PORT`, `SEND_PORT`), which is no session.
+    if (port.name === CAT21_SPEND_PORT || port.name === SEND_PORT) return;
 
     if (port.name !== sessionTrackingPort && !chrome.runtime.getURL('').startsWith(sender.origin))
       return;

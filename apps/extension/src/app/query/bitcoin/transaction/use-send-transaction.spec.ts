@@ -1,0 +1,379 @@
+// @vitest-environment jsdom
+import '@tests/unit/jsdom-bytes';
+
+import { hex } from '@scure/base';
+import * as btc from '@scure/btc-signer';
+import { pubECDSA } from '@scure/btc-signer/utils';
+import { renderHook } from '@testing-library/react';
+import { sendingWorker } from '@tests/unit/sending-worker';
+import { BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { assertOrderInUse } from '@background/cat21/order-in-use';
+import type { CoinSpend } from '@background/cat21/outspend-read';
+import { RELEASE_MS, SECOND_LOOK_MS } from '@background/cat21/spent-coins';
+
+/**
+ * @test-kind integration
+ * Real:   the window's record of its signatures, the connection, the service worker's
+ *         check of the order, its notes of spent coins and its way of sending
+ * Faked:  chrome.storage and the event of its changes, the store's answers about the
+ *         account and the network, the request to the bitcoin API
+ * Proves: which signed transactions a window can still send once the wallet was locked
+ */
+
+const KEY = new Uint8Array(32).fill(1);
+const PAYMENT = btc.p2wpkh(pubECDSA(KEY));
+
+function transaction(txids = ['aa'.repeat(32)]) {
+  const tx = new btc.Transaction();
+  for (const txid of txids) {
+    const witnessUtxo = { script: PAYMENT.script, amount: 10_000n };
+    tx.addInput({ txid, index: 1, witnessUtxo });
+  }
+  tx.addOutput({ script: PAYMENT.script, amount: 9_000n });
+  return tx;
+}
+
+vi.mock('@app/store', () => ({ persistor: {}, store: {} }));
+const shown = vi.hoisted(() => ({ networkId: 'mainnet', namedBySite: '' }));
+vi.mock('@app/store/accounts/account', () => ({
+  useCurrentAccountId: () => ({ fingerprint: 'aabbccdd', accountIndex: 1 }),
+}));
+vi.mock('@app/store/networks/networks.hooks', () => ({
+  useAppRequestedNetworkId: () => shown.namedBySite || undefined,
+}));
+vi.mock('@app/store/networks/networks.selectors', () => ({
+  useCurrentNetwork: () => ({ id: shown.networkId }),
+}));
+
+/** The note about taproot coins, which waits for the person. */
+const taprootNote = vi.hoisted(() => ({
+  call: vi.fn<() => Promise<{ userAcceptedRisk: boolean }>>(),
+}));
+vi.mock('@app/features/dialogs/taproot-utxo-warning-dialog/taproot-utxo-warning-dialog', () => ({
+  TaprootUtxoWarningDialog: taprootNote,
+}));
+vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
+  useCurrentUtxos: () => ({
+    utxos: { confirmed: [], inbound: [], available: [] },
+    coinState: { state: 'unknown' },
+  }),
+}));
+
+type OnChanged = (changes: Record<string, unknown>, area: string) => void;
+
+/** The one storage of the browser, which tells every window of a change unless it misses it. */
+let stored: { unlockId: string | null; wallets: { type: string; fingerprint: string }[] };
+const software = { type: 'software', fingerprint: 'aabbccdd' };
+let windows: OnChanged[];
+let posted: string[];
+/** What the bitcoin API answers. */
+let answer: Promise<Response>;
+/** What the network says of a coin noted long enough ago, and how often it was asked. */
+let spend: Promise<CoinSpend>;
+let asked: number;
+let worker: ReturnType<typeof sendingWorker>;
+
+function setUnlockId(next: string | null, { heardBy = windows }: { heardBy?: OnChanged[] } = {}) {
+  const change = { oldValue: stored.unlockId ?? undefined, newValue: next ?? undefined };
+  stored.unlockId = next;
+  for (const tell of heardBy) tell({ walletUnlockId: change }, 'session');
+}
+
+/** A page of the wallet, with modules of its own, which read the key of the session as it opens. */
+async function openWindow() {
+  vi.resetModules();
+  const { keepUnlockId, noteSigning } = await import('@app/store/unlock-id');
+  const { useSendTransaction } = await import('./use-send-transaction');
+  const { useBitcoinBroadcastTransaction } = await import('./use-bitcoin-broadcast-transaction');
+  keepUnlockId(stored.unlockId);
+  return {
+    unlockHere: keepUnlockId,
+    sign(tx = transaction()) {
+      noteSigning(tx.toPSBT());
+      tx.sign(KEY);
+      tx.finalize();
+      return { rawTx: hex.encode(tx.extract()), txid: tx.id };
+    },
+    send: (rawTx: string) => renderHook(() => useSendTransaction()).result.current(rawTx),
+    broadcastTx: renderHook(() => useBitcoinBroadcastTransaction()).result.current.broadcastTx,
+  };
+}
+
+beforeEach(() => {
+  shown.networkId = 'mainnet';
+  shown.namedBySite = '';
+  stored = { unlockId: 'first', wallets: [software] };
+  windows = [];
+  posted = [];
+  asked = 0;
+  spend = Promise.resolve('unspent');
+  answer = Promise.resolve(new Response(signedOnce().txid));
+  worker = sendingWorker(
+    (_rawTx, bitcoinUrl) => {
+      posted.push(bitcoinUrl);
+      // Two requests get two answers, each of which is read once.
+      return answer.then(response => response.clone());
+    },
+    order =>
+      assertOrderInUse(order, {
+        readUnlockId: () => Promise.resolve(stored.unlockId),
+        readRoot: () =>
+          Promise.resolve({
+            wallets: { entities: Object.fromEntries(stored.wallets.entries()) },
+            chains: { stx: { aabbccdd: { highestAccountIndex: 1 } } },
+            keychains: { entities: { key: { descriptor: "[aabbccdd/84'/0'/1']xpub" } } },
+            networks: { currentNetworkId: 'mainnet' },
+            active: { account: { fingerprint: 'aabbccdd', accountIndex: 0 } },
+          }),
+      }),
+    () => {
+      asked += 1;
+      return spend;
+    }
+  );
+  vi.stubGlobal('chrome', {
+    runtime: { connect: worker.connect },
+    storage: { onChanged: { addListener: (listener: OnChanged) => windows.push(listener) } },
+  });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function signedOnce() {
+  const tx = transaction();
+  tx.sign(KEY);
+  tx.finalize();
+  return { txid: tx.id };
+}
+
+function expectNothingLeft() {
+  expect(posted).toEqual([]);
+  expect([...worker.session.keys()]).toEqual([]);
+}
+
+describe('a window sends what it signed', () => {
+  it('while the wallet stays unlocked, whichever account is active', async () => {
+    const window = await openWindow();
+    const { rawTx, txid } = window.sign();
+    expect(await window.send(rawTx)).toBe(txid);
+    expect(posted).toHaveLength(1);
+    expect([...worker.session.keys()]).toHaveLength(1);
+  });
+
+  it('not after a lock, also when it is unlocked again', async () => {
+    const window = await openWindow();
+    const { rawTx } = window.sign();
+    setUnlockId(null);
+    await expect(window.send(rawTx)).rejects.toMatchObject({ reason: 'locked' });
+    setUnlockId('second');
+    window.unlockHere('second');
+    await expect(window.send(rawTx)).rejects.toMatchObject({ reason: 'locked' });
+    expectNothingLeft();
+  });
+
+  it('not when it did not hear of the lock', async () => {
+    const window = await openWindow();
+    const { rawTx } = window.sign();
+    setUnlockId(null, { heardBy: [] });
+    setUnlockId('second', { heardBy: [] });
+    await expect(window.send(rawTx)).rejects.toMatchObject({ reason: 'locked' });
+    // Nor once it has the id of the present unlock for what it signs from now on.
+    window.unlockHere('second');
+    await expect(window.send(rawTx)).rejects.toMatchObject({ reason: 'locked' });
+    expectNothingLeft();
+  });
+
+  it('not after a lock when a Ledger signed it and the wallet has a Secret Key too', async () => {
+    const ledger = { type: 'ledger', fingerprint: 'aabbccdd' };
+    stored.wallets = [{ ...software, fingerprint: '11223344' }, ledger];
+    const window = await openWindow();
+    const { rawTx, txid } = window.sign();
+    setUnlockId(null);
+    setUnlockId('second');
+    window.unlockHere('second');
+    await expect(window.send(rawTx)).rejects.toMatchObject({ reason: 'locked' });
+    expectNothingLeft();
+    // Signed again in this unlock it is sent.
+    expect(await window.send(window.sign().rawTx)).toBe(txid);
+  });
+
+  it('not when it was locked while the note about taproot coins was open', async () => {
+    const note = { confirm: () => undefined };
+    taprootNote.call.mockImplementation(
+      () =>
+        new Promise(resolve => {
+          Object.assign(note, { confirm: () => resolve({ userAcceptedRisk: true }) });
+        })
+    );
+    const window = await openWindow();
+    async function confirmAfter(whileOpen: () => void) {
+      const onError = vi.fn();
+      const { rawTx } = window.sign();
+      const sending = window.broadcastTx({ tx: rawTx, delayTime: 0, onError });
+      await vi.waitFor(() => expect(taprootNote.call).toHaveBeenCalled());
+      whileOpen();
+      note.confirm();
+      const txid = await sending;
+      taprootNote.call.mockClear();
+      return { txid, errors: onError.mock.calls.flat() };
+    }
+
+    expect(await confirmAfter(() => setUnlockId(null))).toEqual({
+      txid: undefined,
+      errors: [expect.objectContaining({ reason: 'locked' })],
+    });
+    expectNothingLeft();
+    setUnlockId('second');
+    window.unlockHere('second');
+    const lockedAndUnlocked = await confirmAfter(() => {
+      setUnlockId(null);
+      setUnlockId('third');
+      window.unlockHere('third');
+    });
+    expect(lockedAndUnlocked.errors).toEqual([expect.objectContaining({ reason: 'locked' })]);
+    expectNothingLeft();
+    // Without a lock the same confirmation sends it.
+    expect(await confirmAfter(() => undefined)).toEqual({ txid: signedOnce().txid, errors: [] });
+    expect(posted).toHaveLength(1);
+  });
+
+  it('when a Ledger signed it and the wallet has nothing to unlock', async () => {
+    stored = { unlockId: null, wallets: [{ type: 'ledger', fingerprint: 'aabbccdd' }] };
+    const window = await openWindow();
+    const { rawTx, txid } = window.sign();
+    expect(await window.send(rawTx)).toBe(txid);
+  });
+
+  it('when it was signed after the unlock, here and in a window opened later', async () => {
+    const window = await openWindow();
+    setUnlockId(null);
+    setUnlockId('second');
+    window.unlockHere('second');
+    const { rawTx, txid } = window.sign();
+    expect(await window.send(rawTx)).toBe(txid);
+
+    const later = await openWindow();
+    const signed = later.sign();
+    expect(await later.send(signed.rawTx)).toBe(txid);
+    expect(posted).toHaveLength(2);
+  });
+
+  it('not once its wallet was removed', async () => {
+    const window = await openWindow();
+    const { rawTx } = window.sign();
+    stored.wallets = [{ ...software, fingerprint: '00000000' }];
+    await expect(window.send(rawTx)).rejects.toMatchObject({ reason: 'account-changed' });
+    expectNothingLeft();
+  });
+});
+
+describe('a wallet locked while its transaction is under way', () => {
+  function notes() {
+    return [...worker.session.values()];
+  }
+
+  it.each([
+    ['is told as sent', 'sent'],
+    ['is told as unknown when the answer does not come', 'unclear'],
+  ])('%s, and its coin stays noted', async (_label, outcome) => {
+    const ends: ((response: Response | Promise<Response>) => void)[] = [];
+    answer = new Promise(resolve => ends.push(resolve));
+    function respond() {
+      const response =
+        outcome === 'sent'
+          ? new Response(signedOnce().txid)
+          : Promise.reject(new TypeError('Failed to fetch'));
+      ends.forEach(end => end(response));
+    }
+    const window = await openWindow();
+    const { rawTx, txid } = window.sign();
+    const told = window.send(rawTx).then(
+      sent => sent,
+      (err: unknown) => err
+    );
+    await vi.waitFor(() => expect(posted).toHaveLength(1));
+    setUnlockId(null);
+    setUnlockId('second');
+    respond();
+    if (outcome === 'sent') expect(await told).toBe(txid);
+    else expect(await told).toBeInstanceOf(BroadcastOutcomeUnknownError);
+    expect(notes()).toEqual([
+      {
+        [`${'aa'.repeat(32)}:1`]: expect.objectContaining({
+          notes: [expect.objectContaining({ txid, outcome })],
+        }),
+      },
+    ]);
+  });
+});
+
+describe('a coin of somebody else, noted for a transaction nobody knows of', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** A window that signed over a coin the network has called unspent once, a minute ago. */
+  async function beforeSecondAnswer() {
+    const window = await openWindow();
+    const [own, other, foreign] = ['aa', 'cc', 'bb'].map(byte => byte.repeat(32));
+    const first = window.sign(transaction([own, foreign]));
+    answer = Promise.resolve(new Response('oops', { status: 502 }));
+    await expect(window.send(first.rawTx)).rejects.toBeInstanceOf(BroadcastOutcomeUnknownError);
+
+    answer = Promise.resolve(new Response('ab'.repeat(32)));
+    const second = window.sign(transaction([other, foreign]));
+    vi.setSystemTime(Date.now() + RELEASE_MS);
+    await expect(window.send(second.rawTx)).rejects.toMatchObject({ reason: 'coin-free-soon' });
+    expect(posted).toHaveLength(1);
+    vi.setSystemTime(Date.now() + SECOND_LOOK_MS);
+    return { window, second };
+  }
+
+  it('pays for another one once the network said twice that it is unspent', async () => {
+    const { window, second } = await beforeSecondAnswer();
+    expect(await window.send(second.rawTx)).toBe(second.txid);
+    expect(posted).toHaveLength(2);
+  });
+
+  it.each([
+    ['locked', [null]],
+    ['locked and unlocked', [null, 'second']],
+  ])('sends nothing in a wallet %s before the answer that frees it', async (_label, unlocks) => {
+    const { window, second } = await beforeSecondAnswer();
+    const ends: ((spend: CoinSpend) => void)[] = [];
+    spend = new Promise(resolve => ends.push(resolve));
+    const asksBefore = asked;
+    const told = window.send(second.rawTx).then(
+      txid => txid,
+      (err: unknown) => err
+    );
+    await vi.waitFor(() => expect(asked).toBe(asksBefore + 1));
+    unlocks.forEach(unlock => setUnlockId(unlock));
+    ends.forEach(end => end('unspent'));
+    expect(await told).toMatchObject({ reason: 'locked' });
+    expect(posted).toHaveLength(1);
+    expect(JSON.stringify([...worker.session.values()])).not.toContain(second.txid);
+  });
+});
+
+describe('the network a window sends on', () => {
+  it('is the one the site named', async () => {
+    shown.networkId = 'testnet4';
+    shown.namedBySite = 'testnet4';
+    const window = await openWindow();
+    const { rawTx, txid } = window.sign();
+    expect(await window.send(rawTx)).toBe(txid);
+    expect(posted).toEqual(['https://mempool.space/testnet4/api']);
+  });
+
+  it('is no other than the one that is set when no site named it', async () => {
+    shown.networkId = 'testnet4';
+    const window = await openWindow();
+    const { rawTx } = window.sign();
+    await expect(window.send(rawTx)).rejects.toMatchObject({ reason: 'network-changed' });
+    expectNothingLeft();
+  });
+});

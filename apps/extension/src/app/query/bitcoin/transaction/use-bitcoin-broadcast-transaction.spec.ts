@@ -1,19 +1,38 @@
 import { act, renderHook } from '@testing-library/react';
+import { sendingWorker } from '@tests/unit/sending-worker';
 import { BroadcastNotSentError } from 'ordpool-sdk/core';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { spendOf } from '@shared/cat21/spent-outpoints';
 
 import { useBitcoinBroadcastTransaction } from './use-bitcoin-broadcast-transaction';
 
 const broadcastTransaction = vi.fn<(tx: string) => Promise<Response>>();
+const NETWORK = { id: 'mainnet', named: false };
+let worker: ReturnType<typeof sendingWorker>;
 
-vi.mock('../clients/bitcoin-client', () => ({
-  useBitcoinClient: () => ({ transactionsApi: { broadcastTransaction } }),
+vi.mock('@app/store/accounts/account', () => ({
+  useCurrentAccountId: () => ({ fingerprint: 'aabbccdd', accountIndex: 2 }),
 }));
+vi.mock('@app/store/networks/networks.selectors', () => ({
+  useCurrentNetwork: () => NETWORK,
+}));
+vi.mock('@app/store/networks/networks.hooks', () => ({
+  useAppRequestedNetworkId: () => (NETWORK.named ? NETWORK.id : undefined),
+}));
+beforeEach(() => {
+  worker = sendingWorker(rawTx => broadcastTransaction(rawTx));
+  vi.stubGlobal('chrome', { runtime: { connect: worker.connect } });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 vi.mock('./use-check-taproot-utxos', () => ({
   useCheckTaprootUtxos: () => ({ checkIfInputsIncludeTaproot: () => Promise.resolve(false) }),
 }));
 
-const TXID = 'a'.repeat(64);
+const RAW_TX = `0200000001${'11'.repeat(32)}0500000000ffffffff01${'00'.repeat(8)}00${'00'.repeat(4)}`;
+const TXID = spendOf(RAW_TX).txid;
 
 async function broadcast(response: Response | Error) {
   broadcastTransaction.mockReset();
@@ -24,7 +43,7 @@ async function broadcast(response: Response | Error) {
   const { result } = renderHook(() => useBitcoinBroadcastTransaction());
   await act(() =>
     result.current.broadcastTx({
-      tx: 'signed-hex',
+      tx: RAW_TX,
       skipTaprootWarning: true,
       delayTime: 0,
       onSuccess,
@@ -77,6 +96,29 @@ describe('useBitcoinBroadcastTransaction', () => {
     expect(onError.mock.calls[0]?.[0]?.message).toMatch(/^The transaction may have been sent\./);
   });
 
+  it('names what the transaction is for, and nothing the service worker reads itself', async () => {
+    await broadcast(new Response(TXID, { status: 200 }));
+    expect(worker.orders()).toEqual([
+      {
+        rawTx: RAW_TX,
+        accountId: 'aabbccdd:2',
+        unlockId: null,
+        networkId: 'mainnet',
+        isNetworkNamedBySite: false,
+        replacedTxid: null,
+      },
+    ]);
+  });
+
+  it('says it when a site named the network', async () => {
+    NETWORK.id = 'testnet4';
+    NETWORK.named = true;
+    await broadcast(new Response(TXID, { status: 200 }));
+    NETWORK.id = 'mainnet';
+    NETWORK.named = false;
+    expect(worker.orders()).toMatchObject([{ networkId: 'testnet4', isNetworkNamedBySite: true }]);
+  });
+
   describe('what runs before sending', () => {
     function broadcastAfter(onBeforeSending: () => Promise<void>) {
       broadcastTransaction.mockReset();
@@ -85,7 +127,7 @@ describe('useBitcoinBroadcastTransaction', () => {
       const { result } = renderHook(() => useBitcoinBroadcastTransaction());
       const settled = act(() =>
         result.current.broadcastTx({
-          tx: 'signed-hex',
+          tx: RAW_TX,
           skipTaprootWarning: true,
           delayTime: 0,
           onBeforeSending,

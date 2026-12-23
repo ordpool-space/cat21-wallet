@@ -22,6 +22,7 @@ import { AxiosError } from 'axios';
 import { BITCOIN_API_BASE_URL_TESTNET3, type BitcoinNetworkModes } from '@leather.io/models';
 import { createMoney } from '@leather.io/utils';
 
+import { SendRefusedError } from '@shared/cat21/send-refusals';
 import { keepRequest, requestKeyParam } from '@shared/messaging/answer-on-window-close';
 import { RpcErrorMessage } from '@shared/rpc/methods/validation.utils';
 
@@ -282,6 +283,22 @@ describe('the error page of a sendTransfer', () => {
         },
       })
     );
+  });
+
+  it('sends the person back to the site when the wallet was locked after signing', async () => {
+    const error = new SendRefusedError('locked');
+    mocks.broadcast.mockImplementationOnce((args: { onError(e: Error): void }) =>
+      Promise.resolve(args.onError(error))
+    );
+    openPage('mainnet', esploraTxFetch({ [apis.mainnet]: { [txid]: [output('mainnet')] } }).fetch);
+    await act(async () => {
+      await mocks.approve.current();
+    });
+    expect(shownState().error.message).toBe(
+      'The wallet was locked or reloaded after this was signed, so nothing was sent. Start the request again from the site.'
+    );
+    await waitFor(() => expect(site.answers).toHaveLength(1));
+    expect(site.answers[0]).toHaveProperty('error');
   });
 
   it('says the same when the signer fails, and the site hears at once that nothing is signed', async () => {

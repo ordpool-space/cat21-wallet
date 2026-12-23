@@ -1,0 +1,59 @@
+import { type SendReply, type SendRequest, isSendRequest } from '@shared/cat21/send-messages';
+import type { SendOrder } from '@shared/cat21/send-order';
+import { logger } from '@shared/logger';
+
+import { answerOf } from './send-transaction';
+import type { createSpentCoins } from './spent-coins';
+
+interface SendPortWires {
+  /** Whether the sender is one of our own extension pages (`isOwnExtensionPageSender`). */
+  isOwnPage(sender: unknown): boolean;
+  sendTransaction(order: SendOrder): Promise<string>;
+  coins: Pick<ReturnType<typeof createSpentCoins>, 'touchedAmong'>;
+}
+
+/** The parts of a `chrome.runtime.Port` the service worker answers on. */
+interface AnsweredPort {
+  sender?: unknown;
+  postMessage(message: unknown): void;
+  disconnect(): void;
+  onMessage: { addListener(listener: (message: unknown) => void): void };
+}
+
+async function replyTo(
+  request: SendRequest,
+  { sendTransaction, coins }: SendPortWires
+): Promise<SendReply> {
+  if (request.kind === 'send') {
+    return { kind: 'send', answer: await answerOf(sendTransaction(request.order)) };
+  }
+  const { held, freed } = await coins.touchedAmong(request.outpoints);
+  return { kind: 'touched', held: [...held], freed: [...freed] };
+}
+
+/**
+ * Answers the send questions of our own pages. Any other sender and a question
+ * of another shape are cut off before anything is read or sent. A window that
+ * closed meanwhile gets no answer; what it asked for goes on.
+ */
+export function answerSendPort(port: AnsweredPort, wires: SendPortWires): void {
+  port.onMessage.addListener(message => {
+    if (!wires.isOwnPage(port.sender) || !isSendRequest(message)) {
+      port.disconnect();
+      return;
+    }
+    replyTo(message, wires).then(
+      reply => {
+        try {
+          port.postMessage(reply);
+        } catch {
+          // The window is gone; nobody waits for the answer.
+        }
+      },
+      (err: unknown) => {
+        logger.error('A question about sending got no answer', err);
+        port.disconnect();
+      }
+    );
+  });
+}

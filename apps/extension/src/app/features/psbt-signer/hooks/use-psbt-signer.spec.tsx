@@ -28,6 +28,7 @@ import AppClient from 'ledger-bitcoin';
 import { getPsbtTxInputs } from '@leather.io/bitcoin';
 
 import { useSignLedgerBitcoinTx } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
+import { keepUnlockId, unlockIdOf } from '@app/store/unlock-id';
 
 import { coinOnNetworkCopy } from '../coin-on-network';
 import { type SigningRequest, signingPlanCopy } from '../psbt-signing-plan';
@@ -151,6 +152,19 @@ describe('the signer', () => {
       request: onlyFirst,
     });
     expect(signatures(signed)).toEqual([1, 0]);
+  });
+
+  it('counts a request that came signed as approved in this unlock', async () => {
+    keepUnlockId('this unlock');
+    const tx = requestFor([inputOf(0, segwitScript)]);
+    tx.signIdx(segwitKey.privateKey, 0);
+    const signed = await signer().signPsbt({
+      tx,
+      approval: approve(shownOf(tx), 0),
+      request: { kind: 'own-inputs' },
+    });
+    signed.finalize();
+    expect(unlockIdOf(signed.hex)).toBe('this unlock');
   });
 
   it('throws for a request without own inputs', async () => {

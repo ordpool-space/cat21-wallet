@@ -187,7 +187,8 @@ describe('useBtcIncreaseFee', () => {
     await result.current.onSubmit({ feeRate: '10' }, () => '10');
     expect(collaborators.toastError).not.toHaveBeenCalled();
     expect(collaborators.broadcast).toHaveBeenCalledTimes(1);
-    const [{ tx: raw }] = collaborators.broadcast.mock.calls[0];
+    const [{ tx: raw, replacedTxid }] = collaborators.broadcast.mock.calls[0];
+    expect(replacedTxid).toBe(original.txid);
     const tx = btc.Transaction.fromRaw(hex.decode(raw));
     const inputs = Array.from({ length: tx.inputsLength }, (_, i) => tx.getInput(i));
     expect(inputs.map(input => [hex.encode(input.txid ?? new Uint8Array()), input.index])).toEqual(

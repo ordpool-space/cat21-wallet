@@ -143,7 +143,9 @@ vi.mock('@app/store/networks/networks.hooks', () => ({
 vi.mock('@app/store/in-memory-key/in-memory-key.selectors', () => ({
   useHasActiveInMemoryWalletSecretKey: () => true,
 }));
-vi.mock('@app/query/bitcoin/clients/bitcoin-client', () => ({ useBitcoinClient: () => ({}) }));
+vi.mock('@app/query/bitcoin/transaction/use-send-transaction', () => ({
+  useSendTransaction: () => () => Promise.reject(new Error('no case sends')),
+}));
 vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
   useCurrentNativeSegwitUtxos: () => ({
     isLoading: false,

@@ -546,6 +546,45 @@ function makeDeps(overrides: Partial<Cat21RpcDeps> = {}): SpyDeps {
   return deps as SpyDeps;
 }
 
+/** Names what the service and the SDK ask for once the transaction is signed, in order. */
+function watchAfterSigning(deps: SpyDeps) {
+  const fetched = vi.fn(() => Promise.reject(new TypeError('Failed to fetch')));
+  vi.stubGlobal('fetch', fetched);
+  return () => {
+    const spies = { ...deps, ...deps.catUtxoContent, fetch: fetched };
+    const calls = Object.entries(spies)
+      .flatMap(([name, spy]) =>
+        vi.isMockFunction(spy)
+          ? spy.mock.invocationCallOrder.map((order: number) => ({ name, order }))
+          : []
+      )
+      .sort((a, b) => a.order - b.order)
+      .map(({ name }) => name);
+    return calls.slice(
+      calls.findIndex(name => /^sign(WithConfirmation|Silently)$/u.test(name)) + 1
+    );
+  };
+}
+
+describe.each([
+  ['in the dialog', 'manual', 'popup'],
+  ['of an agent', 'autonomous', 'mcp-nmh'],
+] as const)('nothing is asked between the signature and the sending %s', (_, mode, transport) => {
+  it.each([
+    ['of a mint', (service: Cat21RpcService) => service.mint(makeIntent({ mode }), transport)],
+    [
+      'of a transfer',
+      (service: Cat21RpcService) => service.transfer(makeTransferIntent({ mode }), transport),
+    ],
+  ])('%s', async (_action, run) => {
+    const deps = makeDeps();
+    const askedAfterSigning = watchAfterSigning(deps);
+    const result = await run(new Cat21RpcService(deps));
+    expect(result.ok).toBe(true);
+    expect(askedAfterSigning()).toEqual(['broadcast']);
+  });
+});
+
 describe('Cat21RpcService.mint', () => {
   let deps: SpyDeps;
   let service: Cat21RpcService;
@@ -3186,6 +3225,19 @@ describe('Cat21RpcService.acceptBid', () => {
       if (!result.ok) expect(result.value.detail).toContain('cat-utxo-resolve-failed');
     });
   });
+
+  it.each([
+    ['an accept in the dialog', 'manual', 'popup'],
+    ['an accept of an agent', 'autonomous', 'mcp-nmh'],
+  ] as const)(
+    'nothing is asked between the signature and the sending of %s',
+    async (_, mode, transport) => {
+      const askedAfterSigning = watchAfterSigning(deps);
+      const result = await service.acceptBid(makeAcceptBidIntent({ mode }), transport);
+      expect(result.ok).toBe(true);
+      expect(askedAfterSigning()).toEqual(['broadcast']);
+    }
+  );
 
   describe('inbound-bid-mismatch', () => {
     it('returns "inbound-bid-mismatch" when cat21-ord disagrees with intent.expectedSellerUtxo', async () => {

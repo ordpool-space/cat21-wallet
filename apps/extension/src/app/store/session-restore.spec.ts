@@ -8,6 +8,7 @@
  *         `{ encryptionKey }` record initalizeWalletSession writes); the test chooses when each answers
  * Proves: the popup restores the session keys whichever of the two reads finishes first
  */
+import { Transaction } from '@scure/btc-signer';
 import { bytesToHex } from '@stacks/common';
 import { encryptMnemonic } from '@stacks/encryption';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -52,7 +53,7 @@ function deferredChromeStorage(persistedRoot: unknown, sessionValue: unknown): H
       get() {
         harness.sessionReads += 1;
         sessionAnswered.resolve();
-        return Promise.resolve({ encryptionKey: sessionValue });
+        return Promise.resolve({ encryptionKey: sessionValue, walletUnlockId: 'this unlock' });
       },
     },
   });
@@ -118,6 +119,19 @@ describe('restoreWalletSession', () => {
     await restoreWalletSession();
 
     expect(restoredSecretKey(store.getState())).toBe(mnemonic);
+  });
+
+  it('keeps the id of the unlock it was read with, for what this window signs', async () => {
+    const harness = deferredChromeStorage(await persistedRootWithOneSoftwareKey(), sessionKey);
+    const { restoreWalletSession } = await loadSubject();
+    const { noteSigning, unlockIdOf } = await import('./unlock-id');
+    harness.releaseRehydration();
+    await restoreWalletSession();
+    const tx = new Transaction({ allowUnknownOutputs: true });
+    tx.addInput({ txid: 'aa'.repeat(32), index: 0 });
+    tx.addOutput({ script: new Uint8Array([0x51]), amount: 1n });
+    noteSigning(tx.toPSBT());
+    expect(unlockIdOf(bytesToHex(tx.unsignedTx))).toBe('this unlock');
   });
 
   it('returns without waiting for rehydration when there is no session key', async () => {

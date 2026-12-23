@@ -19,6 +19,7 @@ import {
 import { listenForSessionDurationPort } from '@shared/analytics/session-duration-tracking';
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
 import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
+import { SEND_PORT } from '@shared/cat21/send-messages';
 import { logger } from '@shared/logger';
 import { CONTENT_SCRIPT_PORT, type LegacyMessageFromContentScript } from '@shared/message-types';
 import { warnUsersAboutDevToolsDangers } from '@shared/utils/dev-tools-warning-log';
@@ -55,6 +56,7 @@ import { createOneAtATime } from './cat21/one-at-a-time';
 import { assertOrderInUse } from './cat21/order-in-use';
 import { readCoinSpend } from './cat21/outspend-read';
 import { postTransaction } from './cat21/post-transaction';
+import { answerSendPort } from './cat21/send-port';
 import { createSendTransaction } from './cat21/send-transaction';
 import { createSpendLedger } from './cat21/spend-ledger';
 import { createSpentCoins } from './cat21/spent-coins';
@@ -132,6 +134,17 @@ chrome.runtime.onConnect.addListener(port => {
     readRoot: readPersistedRoot,
     signerFor: signerOnLedger,
     spentToday: accountId => spendLedger.spentToday(accountId),
+  });
+});
+
+// HACK -- Cat21: what a window has to send, over a port of its own as well, and
+// from our own pages only (`answerSendPort`).
+chrome.runtime.onConnect.addListener(port => {
+  if (port.name !== SEND_PORT) return;
+  answerSendPort(port, {
+    isOwnPage: s => isOwnExtensionPageSender(isSenderLike(s) ? s : undefined, chrome.runtime),
+    sendTransaction,
+    coins: spentCoins,
   });
 });
 

@@ -1,0 +1,178 @@
+import { BroadcastNotSentError, BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
+import { describe, expect, it, vi } from 'vitest';
+
+import { SEND_PORT, askTouchedAmong, sendOverPort } from '@shared/cat21/send-messages';
+import type { SendOrder } from '@shared/cat21/send-order';
+import { SEND_REFUSALS, SendRefusedError } from '@shared/cat21/send-refusals';
+
+import { answerSendPort } from './send-port';
+
+const TXID = 'ab'.repeat(32);
+const COIN = `${'11'.repeat(32)}:0`;
+const OTHER = `${'22'.repeat(32)}:1`;
+const ORDER: SendOrder = {
+  rawTx: '0200',
+  accountId: 'aabbccdd:0',
+  unlockId: 'this unlock',
+  networkId: 'mainnet',
+  isNetworkNamedBySite: false,
+  replacedTxid: null,
+};
+
+function createEnd() {
+  const messages: ((message: unknown) => void)[] = [];
+  const ends: (() => void)[] = [];
+  return { messages, ends, isOpen: true };
+}
+
+/** A window and a service worker on the two ends of a port, as Chrome connects them. */
+function connected() {
+  const wires = {
+    isOwnPage: vi.fn((_sender: unknown) => true),
+    sendTransaction: vi.fn((_order: SendOrder) => Promise.resolve(TXID)),
+    coins: {
+      touchedAmong: vi.fn((_outpoints: readonly string[]) =>
+        Promise.resolve({
+          held: new Map<string, 'sent' | 'unclear' | 'soon-free'>([[COIN, 'unclear']]),
+          freed: new Set([OTHER]),
+        })
+      ),
+    },
+  };
+  const names: string[] = [];
+  const window = createEnd();
+  const worker = createEnd();
+  function pass(to: ReturnType<typeof createEnd>, message: unknown) {
+    const copy: unknown = JSON.parse(JSON.stringify(message));
+    queueMicrotask(() => to.messages.forEach(listener => listener(copy)));
+  }
+  function endWorker() {
+    queueMicrotask(() => window.ends.forEach(listener => listener()));
+  }
+  function connect({ name }: { name: string }) {
+    names.push(name);
+    answerSendPort(
+      {
+        sender: { id: 'a-sender' },
+        postMessage: message => pass(window, message),
+        disconnect: endWorker,
+        onMessage: { addListener: listener => worker.messages.push(listener) },
+      },
+      wires
+    );
+    return {
+      postMessage: (message: unknown) => pass(worker, message),
+      disconnect: () => undefined,
+      onMessage: {
+        addListener: (listener: (message: unknown) => void) => window.messages.push(listener),
+      },
+      onDisconnect: { addListener: (listener: () => void) => window.ends.push(listener) },
+    };
+  }
+  return { wires, names, connect, endWorker };
+}
+
+describe('a window has the service worker send', () => {
+  it('and gets the txid', async () => {
+    const { wires, names, connect } = connected();
+    expect(await sendOverPort(connect, ORDER)).toBe(TXID);
+    expect(names).toEqual([SEND_PORT]);
+    expect(wires.isOwnPage).toHaveBeenCalledWith({ id: 'a-sender' });
+    expect(wires.sendTransaction.mock.calls).toEqual([[ORDER]]);
+  });
+
+  it.each(SEND_REFUSALS)('and hears why the wallet sent nothing: %s', async reason => {
+    const { wires, connect } = connected();
+    wires.sendTransaction.mockRejectedValueOnce(new SendRefusedError(reason));
+    await expect(sendOverPort(connect, ORDER)).rejects.toEqual(new SendRefusedError(reason));
+  });
+
+  it.each([
+    ['busy', new BroadcastNotSentError(3)],
+    ['turned down', new Error('broadcast HTTP 400: dust')],
+    ['nobody can tell', new BroadcastOutcomeUnknownError('broadcast HTTP 502: oops')],
+  ])('and gets the error its callers know: %s', async (_label, error) => {
+    const { wires, connect } = connected();
+    wires.sendTransaction.mockRejectedValueOnce(error);
+    const failure: unknown = await sendOverPort(connect, ORDER).catch((err: unknown) => err);
+    expect(failure).toEqual(error);
+    expect(failure).toBeInstanceOf(error.constructor);
+  });
+
+  it('and does not know what became of it when the service worker ends', async () => {
+    const { wires, connect, endWorker } = connected();
+    wires.sendTransaction.mockReturnValueOnce(new Promise(() => undefined));
+    const sending = sendOverPort(connect, ORDER);
+    await vi.waitFor(() => expect(wires.sendTransaction).toHaveBeenCalled());
+    endWorker();
+    await expect(sending).rejects.toBeInstanceOf(BroadcastOutcomeUnknownError);
+    expect(wires.sendTransaction).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a window asks which coins are touched', () => {
+  it('and gets both lists', async () => {
+    const { wires, connect } = connected();
+    expect(await askTouchedAmong(connect, [COIN, OTHER])).toEqual({
+      held: new Map([[COIN, 'unclear']]),
+      freed: new Set([OTHER]),
+    });
+    expect(wires.coins.touchedAmong).toHaveBeenCalledWith([COIN, OTHER]);
+  });
+
+  it('and is refused when that cannot be known', async () => {
+    const { wires, connect } = connected();
+    wires.coins.touchedAmong.mockRejectedValueOnce(new Error('storage is gone'));
+    await expect(askTouchedAmong(connect, [COIN])).rejects.toMatchObject({
+      reason: 'spent-coins-unreadable',
+    });
+  });
+});
+
+/** What the service worker does with `message` from a sender, own or not. */
+async function askedWith(message: unknown, isOwn: boolean) {
+  const { wires } = connected();
+  wires.isOwnPage.mockReturnValue(isOwn);
+  const postMessage = vi.fn();
+  const disconnect = vi.fn();
+  answerSendPort(
+    { postMessage, disconnect, onMessage: { addListener: listener => listener(message) } },
+    wires
+  );
+  await vi.waitFor(() =>
+    expect(postMessage.mock.calls.length + disconnect.mock.calls.length).toBe(1)
+  );
+  return { wires, postMessage, disconnect };
+}
+
+describe('the service worker cuts off, before anything is read or sent', () => {
+  it.each([
+    ['send', { kind: 'send', order: ORDER }],
+    ['touched', { kind: 'touched', outpoints: [COIN] }],
+  ])('any sender but our own pages: %s', async (_label, message) => {
+    const { wires, disconnect } = await askedWith(message, false);
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    expect(wires.sendTransaction).not.toHaveBeenCalled();
+    expect(wires.coins.touchedAmong).not.toHaveBeenCalled();
+    expect((await askedWith(message, true)).postMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['nothing', undefined],
+    ['a text', 'send'],
+    ['another kind', { kind: 'hold', order: ORDER }],
+    ['no order', { kind: 'send' }],
+    ['an order without its account', { kind: 'send', order: { ...ORDER, accountId: undefined } }],
+    ['an order without its network', { kind: 'send', order: { ...ORDER, networkId: 7 } }],
+    ['an order without its unlock', { kind: 'send', order: { ...ORDER, unlockId: undefined } }],
+    [
+      'an order that replaces no transaction',
+      { kind: 'send', order: { ...ORDER, replacedTxid: 'no' } },
+    ],
+    ['a coin that is none', { kind: 'touched', outpoints: ['11:0'] }],
+  ])('a question of another shape: %s', async (_label, message) => {
+    const { wires, disconnect } = await askedWith(message, true);
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    expect(wires.sendTransaction).not.toHaveBeenCalled();
+  });
+});

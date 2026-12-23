@@ -2,12 +2,14 @@
 import { MemoryRouter } from 'react-router';
 
 import * as RadixTooltip from '@radix-ui/react-tooltip';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { type MarketData, createMarketData, createMarketPair } from '@leather.io/models';
 import { createMoney } from '@leather.io/utils';
+
+import { SendRefusedError } from '@shared/cat21/send-refusals';
 
 import { BtcSendFormConfirmation } from './btc-send-form-confirmation';
 
@@ -34,20 +36,32 @@ vi.mock('@scure/btc-signer', () => ({
 vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
   useCurrentUtxos: () => ({ refetchUtxos: () => Promise.resolve() }),
 }));
+const broadcast = vi.hoisted(() => vi.fn());
 vi.mock('@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction', () => ({
-  useBitcoinBroadcastTransaction: () => ({ broadcastTx: vi.fn() }),
+  useBitcoinBroadcastTransaction: () => ({ broadcastTx: broadcast }),
 }));
+const toErrorPage = vi.hoisted(() => vi.fn());
 vi.mock('../../hooks/use-send-form-navigate', () => ({
-  useSendFormNavigate: () => ({ toErrorPage: vi.fn() }),
+  useSendFormNavigate: () => ({ toErrorPage }),
 }));
 // Calculates the send again; its own spec covers it.
-const review = vi.hoisted(() => ({ isHeld: false, confirm: vi.fn(), press: vi.fn() }));
+const review = vi.hoisted(() => ({
+  isHeld: false,
+  confirm: vi.fn(),
+  press: vi.fn(),
+  startAgain: vi.fn(),
+  send: (): Promise<void> => Promise.resolve(),
+}));
 vi.mock('./use-confirm-reviewed-send', () => ({
-  useConfirmReviewedSend: () => ({
-    confirm: review.confirm,
-    isHeld: review.isHeld,
-    pressProps: (onPress: () => void) => ({ onClick: () => review.press(onPress) }),
-  }),
+  useConfirmReviewedSend(_reviewed: unknown, send: () => Promise<void>) {
+    review.send = send;
+    return {
+      confirm: review.confirm,
+      isHeld: review.isHeld,
+      pressProps: (onPress: () => void) => ({ onClick: () => review.press(onPress) }),
+      startAgain: review.startAgain,
+    };
+  },
 }));
 vi.mock('@app/common/persistence', () => ({ queryClient: { invalidateQueries: vi.fn() } }));
 vi.mock('@app/features/container/headers/page.header', () => ({ PageHeader: () => null }));
@@ -131,6 +145,39 @@ describe('BtcSendFormConfirmation', () => {
       expect(review.confirm).not.toHaveBeenCalled();
     }
   );
+
+  /** Sends the reviewed transaction, which ends with `error`. */
+  async function sendEndsWith(error: Error) {
+    review.isHeld = false;
+    renderConfirmation();
+    broadcast.mockImplementationOnce(({ onError }: { onError(e: Error): void }) => {
+      onError(error);
+      return Promise.resolve();
+    });
+    await act(() => review.send());
+  }
+
+  it('leads back to the fee page when the signature is from before a lock', async () => {
+    toErrorPage.mockClear();
+    review.startAgain.mockClear();
+    await sendEndsWith(new SendRefusedError('locked'));
+    expect(reviewText()).toContain(
+      'The wallet was locked or reloaded after this was signed, so nothing was sent. Start again.'
+    );
+    const send = screen.getByRole<HTMLButtonElement>('button', { name: /Confirm and send/u });
+    expect(send.disabled).toBe(true);
+    expect(toErrorPage).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Start again' }));
+    expect(review.startAgain).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows any other end on the error page', async () => {
+    toErrorPage.mockClear();
+    const error = new SendRefusedError('coin-already-spent');
+    await sendEndsWith(error);
+    expect(toErrorPage.mock.calls).toEqual([[error]]);
+    expect(screen.queryByRole('button', { name: 'Start again' })).toBeNull();
+  });
 
   it.each([
     [1, '1 sat'],

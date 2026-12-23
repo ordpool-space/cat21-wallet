@@ -7,6 +7,7 @@ import { compileWshDescriptor } from '@leather.io/bitcoin';
 import { RpcErrorCode, createRpcErrorResponse, createRpcSuccessResponse } from '@leather.io/rpc';
 import { createMoney } from '@leather.io/utils';
 
+import { SendRefusedError } from '@shared/cat21/send-refusals';
 import { keepAnswerOnClose, keepRequest } from '@shared/messaging/answer-on-window-close';
 import { RouteUrls } from '@shared/route-urls';
 import { RpcErrorMessage } from '@shared/rpc/methods/validation.utils';
@@ -467,6 +468,28 @@ describe(useRpcSignPsbt.name, () => {
     expect(mocks.navigate).toHaveBeenCalledWith(RouteUrls.RequestError, {
       replace: true,
       state: { message: 'mempool rejected', title: 'Failed to broadcast' },
+    });
+  });
+
+  test('sends the person back to the site when the signature is from before a lock', async () => {
+    const psbtHex = bytesToHex(buildPolicyTx(singleSigDescriptor, []).toPSBT());
+    setRpcSignPsbtParams({ broadcast: true, descriptor: singleSigDescriptor, psbtHex });
+    mocks.signDescriptorPsbt.mockResolvedValue(buildPolicyTx(singleSigDescriptor, [1]));
+    mocks.broadcastTx.mockImplementation(({ onError }: MockBroadcastTxArgs) =>
+      onError?.(new SendRefusedError('locked'))
+    );
+
+    await useRpcSignPsbt().onSignPsbt({ inputs: [] });
+
+    expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+    expect(mocks.sendMessage.mock.calls[0][1]).toMatchObject({ error: { code: 4002 } });
+    expect(mocks.navigate).toHaveBeenCalledWith(RouteUrls.RequestError, {
+      replace: true,
+      state: {
+        message:
+          'The wallet was locked or reloaded after this was signed, so nothing was sent. Start the request again from the site.',
+        title: 'Failed to broadcast',
+      },
     });
   });
 

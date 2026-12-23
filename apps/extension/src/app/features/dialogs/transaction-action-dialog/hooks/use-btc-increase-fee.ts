@@ -281,6 +281,8 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
     tx.finalize();
     await broadcastTx({
       tx: tx.hex,
+      // HACK -- Cat21: it takes the place of the transaction whose coins it spends.
+      replacedTxid: btcTx.txid,
       async onSuccess(txid) {
         toast.success('Fee increased successfully');
         void navigate(RouteUrls.Activity);

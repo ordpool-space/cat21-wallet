@@ -1,6 +1,6 @@
 /**
- * The one function of the service worker that sends a bitcoin transaction; the
- * agent's actions go through it. In order: the transaction is read, everything in
+ * The one place this wallet sends a bitcoin transaction from, for its windows
+ * and for the agent. In order: the transaction is read, everything in
  * `conditions` is asked, the network is asked about those of its coins that were
  * noted long enough ago, `conditions` are asked again and its coins are checked and
  * noted, in one step under one lock (`SpentCoins.hold`), and only then it is sent,

@@ -14,7 +14,7 @@ import { readStoredAgentPolicy } from '@shared/cat21/stored-agent-policy';
 
 import { useCat21SessionSigner } from '@app/common/cat21-orderbook/use-cat21-session-signer';
 import { useSignalWhileShown } from '@app/common/hooks/use-signal-while-shown';
-import { useBitcoinClient } from '@app/query/bitcoin/clients/bitcoin-client';
+import { useSendTransaction } from '@app/query/bitcoin/transaction/use-send-transaction';
 import { useCurrentNativeSegwitUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import { type RootState } from '@app/store';
 import { useCurrentAccountId } from '@app/store/accounts/account';
@@ -41,7 +41,7 @@ import {
 import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 
 import {
-  broadcastViaBitcoinApi,
+  broadcastThroughWorker,
   catFundingCoins,
   stripCat21Prefix,
   toNetworkLabel,
@@ -101,8 +101,8 @@ export function useCat21SpentToday() {
  *   - `validateBidPsbt(args)`: pure SDK call; the deps arg shape
  *     mirrors the SDK input one-to-one, only the network string ↔ enum
  *     translation is local
- *   - `broadcast(signedTxHex)`: the network's bitcoin API through
- *     Leather's existing `transactionsApi.broadcastTransaction`
+ *   - `broadcast(signedTxHex)`: the network's bitcoin API, through the service
+ *     worker (`useSendTransaction`)
  *   - `spendableUtxos(address)`: the native-segwit spendable bucket as a
  *     `CoreFundingUtxo[]`; the SDK core selects + fees over it
  *   - `classifyOutpoint(outpoint)`: four-class funding-safety scan via the
@@ -174,7 +174,7 @@ export function useCat21RpcDeps(
   const networkMode = network.chain.bitcoin.mode;
   const networkLabel = toNetworkLabel(networkMode);
   const accountKey = accountIdToSliceKey(currentAccount);
-  const bitcoinClient = useBitcoinClient();
+  const sendTransaction = useSendTransaction();
   // Coin checks of a dialog that is closed, or of another account, do not start.
   const checksSignal = useSignalWhileShown(accountKey);
   const utxoQuery = useCurrentNativeSegwitUtxos();
@@ -300,12 +300,9 @@ export function useCat21RpcDeps(
       // The SDK validator behind the wallet's network and payment-address
       // translation, one function the seam specs call too.
       validateBidPsbt: validateBidPsbtWithSdk,
-      // Wallet-routed broadcast via Leather's existing
-      // `transactionsApi.broadcastTransaction` (the network's bitcoin API,
-      // `BITCOIN_API_BASE_URL_MAINNET` = api.ordpool.space on mainnet).
-      broadcast: broadcastViaBitcoinApi(rawHex =>
-        bitcoinClient.transactionsApi.broadcastTransaction(rawHex)
-      ),
+      // The service worker notes the coins and sends, to the network's bitcoin
+      // API (`BITCOIN_API_BASE_URL_MAINNET` = api.ordpool.space on mainnet).
+      broadcast: broadcastThroughWorker(sendTransaction),
       // The account's spendable (non-cat) native-segwit bucket as a plain
       // list. The SDK core does its own content-checked selection + fee
       // over this; the wallet picks no coin of its own. Native
@@ -427,7 +424,7 @@ export function useCat21RpcDeps(
     networkMode,
     accountKey,
     checksSignal,
-    bitcoinClient,
+    sendTransaction,
     signBitcoinTx,
     shownRef,
     shownFeeRef,

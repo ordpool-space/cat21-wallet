@@ -3191,6 +3191,116 @@ describe('the coins of this wallet’s transactions have one keeper, the service
     expect(naming.map(({ file }) => file)).toEqual(['background/cat21/spent-coins.ts']);
   });
 
+  /**
+   * What a function waits for after the call named `from` (from its start without one)
+   * up to the call named `to`, in the order of the source.
+   */
+  function waitsBetween(text: string, from: string | null, to: string): string[] {
+    const source = ts.createSourceFile(
+      'a.tsx',
+      text,
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TSX
+    );
+    const waits: { at: number; name: string }[] = [];
+    let start = -1;
+    let end = -1;
+    function calleeOf(node: ts.Expression) {
+      return ts.isCallExpression(node) ? node.expression.getText(source) : node.getText(source);
+    }
+    function visit(node: ts.Node) {
+      if (ts.isAwaitExpression(node)) waits.push({ at: node.pos, name: calleeOf(node.expression) });
+      if (ts.isCallExpression(node)) {
+        const name = calleeOf(node);
+        if (/\.then$/u.test(name)) waits.push({ at: node.pos, name });
+        if (name === from && start === -1) start = node.end;
+        else if (name === to && end === -1 && (from === null || start !== -1)) end = node.pos;
+      }
+      ts.forEachChild(node, visit);
+    }
+    visit(source);
+    if (end === -1 || (from !== null && start === -1)) throw new Error(`no ${from} before ${to}`);
+    if (from === null) {
+      let scope: ts.Node = source;
+      let inner: ts.Node | undefined = source;
+      while (inner) {
+        if (ts.isFunctionLike(inner)) scope = inner;
+        inner = ts.forEachChild(inner, node =>
+          node.pos <= end && node.end > end ? node : undefined
+        );
+      }
+      start = scope.pos;
+    }
+    return waits.filter(({ at }) => at >= start && at < end).map(({ name }) => name);
+  }
+
+  it('no window waits for a server between a signature and the message that sends', () => {
+    // Every wait here is for the person, for this wallet's own service worker, or the sending itself.
+    const between: Record<string, [from: string | null, to: string, waits: string[]][]> = {
+      'app/features/dialogs/transaction-action-dialog/hooks/use-btc-increase-fee.ts': [
+        ['signTransaction', 'broadcastTx', ['broadcastTx']],
+      ],
+      'app/pages/rpc-send-transfer/use-rpc-send-transfer-actions.tsx': [
+        ['signTransaction', 'broadcastTx', ['approved.signedNotSent', 'broadcastTx']],
+      ],
+      'app/pages/rpc-sign-psbt/use-rpc-sign-psbt.tsx': [
+        [
+          'signDescriptorPsbt',
+          'broadcastSignedPsbtTx',
+          ['approved.signedNotSent', 'broadcastSignedPsbtTx'],
+        ],
+        // The first of the two answers the site and ends there.
+        [
+          'signPsbt',
+          'broadcastSignedPsbtTx',
+          ['approved.succeed', 'approved.signedNotSent', 'broadcastSignedPsbtTx'],
+        ],
+        [null, 'broadcastTx', ['broadcastTx']],
+      ],
+      'app/pages/send/send-crypto-asset-form/form/btc/btc-send-form-confirmation.tsx': [
+        [null, 'broadcastTx', ['broadcastTx']],
+      ],
+      'app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction.ts': [
+        [
+          null,
+          'sendTransaction',
+          ['checkIfInputsIncludeTaproot', 'onBeforeSending', 'sendTransaction'],
+        ],
+      ],
+    };
+    // The cat actions sign and send in Cat21RpcService; its spec holds the same rule.
+    const windows = code.filter(
+      ({ file, text }) =>
+        file.startsWith('app/') && /\buse(BitcoinBroadcast|Send)Transaction\(\);/u.test(text)
+    );
+    expect(windows.map(({ file }) => file).sort()).toEqual(
+      [...Object.keys(between), 'app/pages/cat21-confirm/use-cat21-rpc-deps.ts'].sort()
+    );
+    for (const { file, text } of windows) {
+      for (const [from, to, waits] of between[file] ?? []) {
+        expect({ file, from, waits: waitsBetween(text, from, to) }).toEqual({ file, from, waits });
+      }
+    }
+    // The check of the taproot coins reads the coins the window has and asks the person.
+    const taproot =
+      code.find(({ file }) => file.endsWith('/use-check-taproot-utxos.ts'))?.text ?? '';
+    expect(taproot.match(/\bawait\b[^;]*?\(/gu)).toEqual([
+      'await TaprootUtxoWarningDialog.call(',
+      'await TaprootUtxoWarningDialog.call(',
+    ]);
+    expect(taproot).not.toMatch(/\bfetch\w*\(|\brefetch\w*\(|\.then\(/u);
+  });
+
+  it('only "Increase fee" sends a transaction in place of another', () => {
+    const named = code
+      .filter(({ file }) => !file.startsWith('background/'))
+      .filter(({ text }) => /\breplacedTxid: (?!string|null\b)/u.test(text));
+    expect(named.map(({ file }) => file)).toEqual([
+      'app/features/dialogs/transaction-action-dialog/hooks/use-btc-increase-fee.ts',
+    ]);
+  });
+
   it('the worker sends in one function, which notes the coins first', () => {
     const background = code.filter(({ file }) => file.startsWith('background/'));
     function filesWith(pattern: RegExp) {
@@ -3312,7 +3422,46 @@ describe('B-31: the spend ledger has one writer, the service worker', () => {
       'shared/cat21-spend-messages.ts',
     ]);
     const tracker = liveCode(read(join(SRC, 'shared/analytics/session-duration-tracking.ts')));
-    expect(tracker).toMatch(/if \(port\.name === CAT21_SPEND_PORT\) return;/u);
+    expect(tracker).toMatch(/if \(port\.name === CAT21_SPEND_PORT/u);
+  });
+
+  it('only the service worker listens on the port for sending; the session tracker skips it', () => {
+    const naming = files
+      .filter(f => /\bSEND_PORT\b/u.test(liveCode(read(f))))
+      .map(rel)
+      .sort();
+    expect(naming).toEqual([
+      'background/background.ts',
+      'shared/analytics/session-duration-tracking.ts',
+      'shared/cat21/send-messages.ts',
+    ]);
+    const background = liveCode(read(join(SRC, 'background/background.ts')));
+    expect(background).toMatch(
+      /port\.name !== SEND_PORT[\s\S]{0,120}answerSendPort\(port, \{\s*isOwnPage: s => isOwnExtensionPageSender\(/u
+    );
+    const tracker = liveCode(read(join(SRC, 'shared/analytics/session-duration-tracking.ts')));
+    expect(tracker).toMatch(/port\.name === CAT21_SPEND_PORT \|\| port\.name === SEND_PORT/u);
+  });
+
+  it('a window sends a bitcoin transaction only through the service worker', () => {
+    const windows = files.map(f => ({ file: rel(f), text: liveCode(read(f)) }));
+    function filesWith(pattern: RegExp) {
+      return windows
+        .filter(({ text }) => pattern.test(text))
+        .map(({ file }) => file)
+        .sort();
+    }
+    expect(filesWith(/\btransactionsApi\s*\.\s*broadcastTransaction\b/u)).toEqual([]);
+    expect(filesWith(/\bbroadcastVia\b/u)).toEqual(['background/cat21/send-transaction.ts']);
+    expect(filesWith(/\bsendOverPort\b/u)).toEqual([
+      'app/query/bitcoin/transaction/use-send-transaction.ts',
+      'shared/cat21/send-messages.ts',
+    ]);
+    expect(filesWith(/\buseSendTransaction\(/u)).toEqual([
+      'app/pages/cat21-confirm/use-cat21-rpc-deps.ts',
+      'app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction.ts',
+      'app/query/bitcoin/transaction/use-send-transaction.ts',
+    ]);
   });
 
   it('outside the ledger, only sign-out names its key, and it never writes it', () => {

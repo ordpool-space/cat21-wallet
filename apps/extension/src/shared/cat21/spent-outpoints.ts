@@ -18,6 +18,10 @@ export type SpendOutcome = 'sent' | 'unclear';
 const HELD_AS = ['sent', 'unclear', 'soon-free'] as const;
 export type HeldAs = (typeof HELD_AS)[number];
 
+export function isHeldAs(value: unknown): value is HeldAs {
+  return HELD_AS.some(one => one === value);
+}
+
 export function worstOf(held: readonly HeldAs[]): HeldAs | null {
   return HELD_AS.find(one => held.includes(one)) ?? null;
 }

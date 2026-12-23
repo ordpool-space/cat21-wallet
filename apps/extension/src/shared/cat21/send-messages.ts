@@ -1,0 +1,148 @@
+/**
+ * What a window asks the service worker about sending: to send a finished
+ * transaction, and which coins of a list this wallet's transactions touched. One
+ * question per connection over a port of its own, so only the service worker
+ * answers, and it answers only our own extension pages (`answerSendPort`).
+ *
+ * The window names the transaction, and the account, the unlock and the network it
+ * was signed for. The coins, the txid and the server are the service worker's to read.
+ */
+import { BroadcastNotSentError, BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
+
+import type { SendAnswer, SendOrder } from './send-order';
+import { SEND_REFUSALS, type SendRefusal, SendRefusedError } from './send-refusals';
+import { type HeldAs, isHeldAs, isOutpoint, isTxid } from './spent-outpoints';
+
+export const SEND_PORT = 'cat21-send';
+
+export type SendRequest =
+  | { kind: 'send'; order: SendOrder }
+  | { kind: 'touched'; outpoints: string[] };
+
+export type SendReply =
+  | { kind: 'send'; answer: SendAnswer }
+  | { kind: 'touched'; held: [string, HeldAs][]; freed: string[] };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isOutpoints(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(isOutpoint);
+}
+
+function isOrder(value: unknown): value is SendOrder {
+  return (
+    isRecord(value) &&
+    typeof value.rawTx === 'string' &&
+    typeof value.accountId === 'string' &&
+    (value.unlockId === null || typeof value.unlockId === 'string') &&
+    typeof value.networkId === 'string' &&
+    typeof value.isNetworkNamedBySite === 'boolean' &&
+    (value.replacedTxid === null || isTxid(value.replacedTxid))
+  );
+}
+
+export function isSendRequest(message: unknown): message is SendRequest {
+  if (!isRecord(message)) return false;
+  if (message.kind === 'touched') return isOutpoints(message.outpoints);
+  return message.kind === 'send' && isOrder(message.order);
+}
+
+function isSendRefusal(value: unknown): value is SendRefusal {
+  return SEND_REFUSALS.some(reason => reason === value);
+}
+
+function isAnswer(value: unknown): value is SendAnswer {
+  if (!isRecord(value)) return false;
+  switch (value.result) {
+    case 'sent':
+      return isTxid(value.txid);
+    case 'refused':
+      return isSendRefusal(value.reason);
+    case 'busy':
+      return value.retryAfterSeconds === null || Number.isSafeInteger(value.retryAfterSeconds);
+    case 'turned-down':
+      return typeof value.message === 'string';
+    case 'unknown':
+      return typeof value.detail === 'string';
+    default:
+      return false;
+  }
+}
+
+function isHeldEntry(value: unknown): value is [string, HeldAs] {
+  return Array.isArray(value) && value.length === 2 && isOutpoint(value[0]) && isHeldAs(value[1]);
+}
+
+function isReply(value: unknown): value is SendReply {
+  if (!isRecord(value)) return false;
+  if (value.kind === 'send') return isAnswer(value.answer);
+  return (
+    value.kind === 'touched' &&
+    isOutpoints(value.freed) &&
+    Array.isArray(value.held) &&
+    value.held.every(isHeldEntry)
+  );
+}
+
+/** The parts of a `chrome.runtime.Port` one question needs. */
+interface AskedPort {
+  postMessage(message: unknown): void;
+  disconnect(): void;
+  onMessage: { addListener(listener: (message: unknown) => void): void };
+  onDisconnect: { addListener(listener: () => void): void };
+}
+
+type Connect = (info: { name: string }) => AskedPort;
+
+/** Asks one question over a fresh connection; undefined without a well-formed answer. */
+function ask(connect: Connect, request: SendRequest): Promise<SendReply | undefined> {
+  return new Promise(resolve => {
+    const port = connect({ name: SEND_PORT });
+    port.onMessage.addListener(reply => {
+      resolve(isReply(reply) ? reply : undefined);
+      port.disconnect();
+    });
+    port.onDisconnect.addListener(() => resolve(undefined));
+    port.postMessage(request);
+  });
+}
+
+/**
+ * Has the service worker send a transaction, once, and answers its txid. Rejects
+ * with a `SendRefusedError` or a `BroadcastNotSentError` when nothing was sent,
+ * with the server's words when that turned it down, and with a
+ * `BroadcastOutcomeUnknownError` when it may have been sent: also when the
+ * connection ends without an answer, since the service worker may have sent it by then.
+ */
+export async function sendOverPort(connect: Connect, order: SendOrder): Promise<string> {
+  const reply = await ask(connect, { kind: 'send', order });
+  if (reply?.kind !== 'send') {
+    throw new BroadcastOutcomeUnknownError('the wallet stopped before the answer was in');
+  }
+  const { answer } = reply;
+  switch (answer.result) {
+    case 'sent':
+      return answer.txid;
+    case 'refused':
+      throw new SendRefusedError(answer.reason);
+    case 'busy':
+      throw new BroadcastNotSentError(answer.retryAfterSeconds);
+    case 'turned-down':
+      throw new Error(answer.message);
+    case 'unknown':
+      throw new BroadcastOutcomeUnknownError(answer.detail);
+    default: {
+      const exhaustive: never = answer;
+      return exhaustive;
+    }
+  }
+}
+
+/** The coins of a list this wallet's transactions touched; rejects when that cannot be known. */
+export async function askTouchedAmong(connect: Connect, outpoints: string[]) {
+  const reply = await ask(connect, { kind: 'touched', outpoints });
+  if (reply?.kind !== 'touched') throw new SendRefusedError('spent-coins-unreadable');
+  return { held: new Map(reply.held), freed: new Set(reply.freed) };
+}

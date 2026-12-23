@@ -82,6 +82,8 @@ export function useConfirmReviewedSend(
 
   return {
     confirm: () => run(confirm),
+    /** The fee page for the same recipient and amount, in place of this one. */
+    startAgain: toFeePage,
     // The page opens under the pointer that chose the fee.
     ...useDeliberatePress(reviewed.tx),
   };

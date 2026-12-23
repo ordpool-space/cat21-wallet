@@ -2,6 +2,7 @@ import { JSDOM } from 'jsdom';
 
 globalThis.chrome = {
   storage: {
+    onChanged: { addListener() {} },
     // Empty, and it answers as the browser does: the store opens at once.
     local: {
       get(_keys, answer) {

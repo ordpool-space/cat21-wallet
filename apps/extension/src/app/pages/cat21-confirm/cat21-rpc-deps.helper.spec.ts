@@ -1,3 +1,4 @@
+import { sendingWorker } from '@tests/unit/sending-worker';
 import {
   type AgentActionKind,
   BroadcastNotSentError,
@@ -5,8 +6,11 @@ import {
 } from 'ordpool-sdk/core';
 import { describe, expect, it, vi } from 'vitest';
 
+import { sendOverPort } from '@shared/cat21/send-messages';
+import { spendOf } from '@shared/cat21/spent-outpoints';
+
 import {
-  broadcastViaBitcoinApi,
+  broadcastThroughWorker,
   catFundingCoins,
   stripCat21Prefix,
   toBidNetwork,
@@ -78,14 +82,31 @@ describe('toBidNetwork', () => {
  * `BroadcastNotSentError` to the agent's `broadcastNotSent` facts only if this
  * reading lets it through.
  */
-describe('broadcastViaBitcoinApi', () => {
+describe('broadcastThroughWorker', () => {
+  const RAW_TX = `0200000001${'11'.repeat(32)}0500000000ffffffff01${'00'.repeat(8)}00${'00'.repeat(4)}`;
+
+  /** The port over the service worker's sending, with `post` in place of the bitcoin API. */
+  function broadcastWith(post: (rawTx: string, bitcoinUrl: string) => Promise<Response>) {
+    const { connect } = sendingWorker(post);
+    return broadcastThroughWorker(rawTx =>
+      sendOverPort(connect, {
+        rawTx,
+        accountId: 'aabbccdd:0',
+        unlockId: null,
+        networkId: 'mainnet',
+        isNetworkNamedBySite: false,
+        replacedTxid: null,
+      })
+    );
+  }
+
   it('returns the txid of an accepted broadcast, sent through the bitcoin API', async () => {
     const post = vi.fn(() => Promise.resolve(new Response('b'.repeat(64))));
-    await expect(broadcastViaBitcoinApi(post)('hex')).resolves.toEqual({
-      txid: 'b'.repeat(64),
+    await expect(broadcastWith(post)(RAW_TX)).resolves.toEqual({
+      txid: spendOf(RAW_TX).txid,
       channel: 'mempool',
     });
-    expect(post).toHaveBeenCalledWith('hex');
+    expect(post).toHaveBeenCalledWith(RAW_TX, 'https://api.ordpool.space/api');
   });
 
   it('lets a busy API through as BroadcastNotSentError, sent once', async () => {
@@ -94,11 +115,11 @@ describe('broadcastViaBitcoinApi', () => {
         new Response('busy, retry shortly', { status: 503, headers: { 'Retry-After': '7' } })
       )
     );
-    const error = await broadcastViaBitcoinApi(post)('hex').catch((e: unknown) => e);
+    const error = await broadcastWith(post)(RAW_TX).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(BroadcastNotSentError);
     expect(error instanceof BroadcastNotSentError ? error.retryAfterSeconds : null).toBe(7);
     expect(post).toHaveBeenCalledTimes(1);
-    expect(post).toHaveBeenCalledWith('hex');
+    expect(post).toHaveBeenCalledWith(RAW_TX, 'https://api.ordpool.space/api');
   });
 
   it('reads a refusal of the node as not sent, sent once', async () => {
@@ -109,7 +130,7 @@ describe('broadcastViaBitcoinApi', () => {
         })
       )
     );
-    const error = await broadcastViaBitcoinApi(post)('hex').catch((e: unknown) => e);
+    const error = await broadcastWith(post)(RAW_TX).catch((e: unknown) => e);
     expect(error).not.toBeInstanceOf(BroadcastOutcomeUnknownError);
     expect(error).not.toBeInstanceOf(BroadcastNotSentError);
     expect(error instanceof Error ? error.message : '').toMatch(/broadcast HTTP 400.*tx-size/);
@@ -117,9 +138,9 @@ describe('broadcastViaBitcoinApi', () => {
   });
 
   it('reads a failed request as one the node may have taken', async () => {
-    const error = await broadcastViaBitcoinApi(() =>
-      Promise.reject(new TypeError('Failed to fetch'))
-    )('hex').catch((e: unknown) => e);
+    const error = await broadcastWith(() => Promise.reject(new TypeError('Failed to fetch')))(
+      RAW_TX
+    ).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(BroadcastOutcomeUnknownError);
   });
 });

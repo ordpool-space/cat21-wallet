@@ -148,6 +148,7 @@ export function requestWindow(windowId = 11) {
       },
       storage: {
         ...chrome.storage,
+        onChanged: { addListener: () => undefined },
         session: {
           get: (keys: string | string[] | null) =>
             storageCall('get', () =>

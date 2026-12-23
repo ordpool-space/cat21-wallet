@@ -41,6 +41,7 @@ import {
 } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 
+import { noteSigning } from '../../../unlock-id';
 import { useCurrentAccountId } from '../../account';
 /* HACK -- Cat21: one builder for every reader of the descriptor. */
 import { accountDescriptor } from './account-descriptor';
@@ -323,6 +324,8 @@ export function useSignBitcoinTx() {
       return inputsToSign;
     }
 
+    // HACK -- Cat21: what is signed here is sent only within this unlock.
+    noteSigning(psbt);
     return whenWallet({
       async ledger() {
         // Because Ledger signing is a multi-step process that takes place over

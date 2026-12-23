@@ -13,6 +13,7 @@ import { createMoney, isError, sumMoney } from '@leather.io/utils';
 
 /* HACK -- Cat21: `requestAnswers` answers only the requesting document. Upstream a6460b4d answers
  * with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
+import { refusalForSite } from '@shared/cat21/send-refusals';
 import { RouteUrls } from '@shared/route-urls';
 import { closeWindow } from '@shared/utils';
 import { analytics } from '@shared/utils/analytics';
@@ -158,9 +159,10 @@ export function useRpcSignPsbt() {
         );
         */
         await approved.sendingFailed(tx, e, { hex: psbt });
+        const told = refusalForSite(e);
         void navigate(RouteUrls.RequestError, {
           replace: true,
-          state: { message: isError(e) ? e.message : '', title: 'Failed to broadcast' },
+          state: { message: isError(told) ? told.message : '', title: 'Failed to broadcast' },
         });
       },
     });

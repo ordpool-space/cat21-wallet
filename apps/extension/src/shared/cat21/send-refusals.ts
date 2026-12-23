@@ -1,16 +1,19 @@
 /** Why the service worker sent nothing. */
-export type SendRefusal =
-  | 'coin-already-spent'
-  | 'coin-maybe-spent'
-  | 'coin-free-soon'
-  | 'spent-coins-unreadable'
-  | 'locked'
-  | 'account-changed'
-  | 'network-changed'
-  | 'storage-failed'
-  | 'network-unknown'
-  | 'transaction-unreadable'
-  | 'replaced-confirmed';
+export const SEND_REFUSALS = [
+  'coin-already-spent',
+  'coin-maybe-spent',
+  'coin-free-soon',
+  'spent-coins-unreadable',
+  'locked',
+  'account-changed',
+  'network-changed',
+  'storage-failed',
+  'network-unknown',
+  'transaction-unreadable',
+  'replaced-confirmed',
+] as const;
+
+export type SendRefusal = (typeof SEND_REFUSALS)[number];
 
 /** The wallet did not send the transaction. Its message is what a person or an agent reads. */
 export class SendRefusedError extends Error {
@@ -21,6 +24,19 @@ export class SendRefusedError extends Error {
     super(textOf(reason), options);
     this.name = 'SendRefusedError';
   }
+}
+
+const SIGNED_BEFORE_LOCK =
+  'The wallet was locked or reloaded after this was signed, so nothing was sent.';
+
+/**
+ * The refusal of a transaction a site asked for, as its window tells it: the
+ * signature is of no use any more, and only the site can ask for another one.
+ */
+export function refusalForSite(err: unknown): unknown {
+  return err instanceof SendRefusedError && err.reason === 'locked'
+    ? new Error(`${SIGNED_BEFORE_LOCK} Start the request again from the site.`, { cause: err })
+    : err;
 }
 
 function textOf(reason: SendRefusal): string {
@@ -34,7 +50,7 @@ function textOf(reason: SendRefusal): string {
     case 'spent-coins-unreadable':
       return 'The wallet could not check which coins are already spent, so nothing was sent.';
     case 'locked':
-      return 'The wallet was locked or reloaded after this was signed, so nothing was sent. Start again.';
+      return `${SIGNED_BEFORE_LOCK} Start again.`;
     case 'account-changed':
       return 'The wallet is on another account now, so nothing was sent.';
     case 'network-changed':

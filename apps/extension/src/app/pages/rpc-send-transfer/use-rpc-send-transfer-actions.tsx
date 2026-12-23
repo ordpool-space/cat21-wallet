@@ -9,6 +9,7 @@ import { createRpcSuccessResponse } from '@leather.io/rpc';
 // HACK -- Cat21: with `createMoney` for the shown fee.
 import { createMoney, delay } from '@leather.io/utils';
 
+import { refusalForSite } from '@shared/cat21/send-refusals';
 import { logger } from '@shared/logger';
 import { RouteUrls } from '@shared/route-urls';
 import { closeWindow } from '@shared/utils';
@@ -288,7 +289,7 @@ export function useRpcSendTransferActions() {
           // onError,
           onError(e) {
             void approved.sendingFailed(tx.hex, e);
-            onError(e);
+            onError(refusalForSite(e));
           },
         });
       } catch (error) {

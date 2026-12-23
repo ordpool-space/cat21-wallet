@@ -25,6 +25,7 @@ import {
 } from '@tests/unit/psbt-signing-wallet';
 import { requestWindow } from '@tests/unit/request-window';
 import { openWindow } from '@tests/unit/scrolled-window';
+import { sendingWorker } from '@tests/unit/sending-worker';
 import { givePagesTime } from '@tests/unit/whole-page';
 import { it as vitestIt } from 'vitest';
 
@@ -84,10 +85,6 @@ vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
   useCryptoCurrencyMarketDataMeanAverage: () => undefined,
   useCalculateBitcoinFiatValue: () => () => undefined,
 }));
-vi.mock('@app/query/bitcoin/clients/bitcoin-client', () => {
-  const client = { transactionsApi: { broadcastTransaction: mocks.post } };
-  return { useBitcoinClient: () => client };
-});
 vi.mock('@app/query/bitcoin/transaction/use-check-taproot-utxos', () => ({
   useCheckTaprootUtxos: () => ({ checkIfInputsIncludeTaproot: mocks.holdsTaproot }),
 }));
@@ -355,6 +352,9 @@ beforeEach(() => {
   ];
   openWindow();
   browser = requestWindow();
+  // The service worker sends what a window hands it.
+  const { connect } = sendingWorker(rawTx => mocks.post(rawTx));
+  Object.assign(browser.chrome.runtime, { connect });
   vi.stubGlobal('chrome', browser.chrome);
   vi.stubGlobal('fetch', esploraTxFetch({ [api]: network }).fetch);
   mocks.isHolding = false;
@@ -583,7 +583,9 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])('the window of a %s request'
     await waitFor(() => expect(browser.answers).toHaveLength(1));
     await closeWindow();
     expect(browser.answers).toEqual([
-      expect.objectContaining({ result: expect.objectContaining({ txid: 'ef'.repeat(32) }) }),
+      expect.objectContaining({
+        result: expect.objectContaining({ txid: await postedTxid() }),
+      }),
     ]);
   });
 
@@ -661,10 +663,13 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])(
   method => {
     const sentTxid = 'ef'.repeat(32);
     const cancelled = answered({ code: 4001, message: 'User rejected signing PSBT request' });
-    const sent = expect.objectContaining({ result: expect.objectContaining({ txid: sentTxid }) });
+    async function sent() {
+      const result = expect.objectContaining({ txid: await postedTxid() });
+      return expect.objectContaining({ result });
+    }
 
     // The page ends after it stored its answer, and before the message to the site leaves.
-    const endings: [string, unknown, () => Promise<void>][] = [
+    const endings: [string, () => unknown, () => Promise<void>][] = [
       [
         'that was sent',
         sent,
@@ -675,7 +680,7 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])(
       ],
       [
         'the wallet refused',
-        refused,
+        () => refused,
         async () => {
           await readable(method);
           network[txid] = 503;
@@ -688,7 +693,7 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])(
     if (method === 'signPsbt')
       endings.push([
         'the person cancelled',
-        cancelled,
+        () => cancelled,
         async () => {
           await readable(method);
           fireEvent.click(screen.getByText('Cancel'));
@@ -710,7 +715,7 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])(
       async (_, told, end) => {
         await openAndEnd(end);
         await closeWindow();
-        expect(browser.answers).toEqual([told]);
+        expect(browser.answers).toEqual([await told()]);
       }
     );
 
@@ -721,11 +726,11 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])(
       expect(browser.answers).toEqual([]);
       answerClosedRequests();
       await settle();
-      expect(browser.answers).toEqual([told]);
+      expect(browser.answers).toEqual([await told()]);
       browser.stopBackground();
       answerClosedRequests();
       await settle();
-      expect(browser.answers).toEqual([told]);
+      expect(browser.answers).toEqual([await told()]);
     });
 
     it.each(endings)('%s is told to no other document of the tab', async (_, _told, end) => {
@@ -752,7 +757,7 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])(
       await settle();
       expect(mocks.post).toHaveBeenCalledTimes(posted);
       await closeWindow();
-      expect(browser.answers).toEqual([told]);
+      expect(browser.answers).toEqual([await told()]);
     });
 
     it('is told when neither the answer nor the message got out: what was kept for it', async () => {
