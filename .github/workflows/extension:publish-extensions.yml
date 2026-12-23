@@ -70,7 +70,7 @@ jobs:
 
       - name: check-built-extension
         working-directory: apps/extension
-        run: pnpm check:built
+        run: pnpm --filter @leather.io/extension run check:built
 
       - name: package-extension
         working-directory: apps/extension
