@@ -3,6 +3,10 @@
  * the ones listed here with the reason they stay. It reads the finished files,
  * so it sees what a rule on the source cannot: a text that comes with a
  * package, a style sheet, the manifest.
+ *
+ * The counts below are exact. A new version of ordpool-sdk or of another
+ * package can move, add or drop such a text, and the check of the build is red
+ * until the entry's count fits: read the new text, then set the number.
  */
 import fs from 'node:fs';
 import path from 'node:path';

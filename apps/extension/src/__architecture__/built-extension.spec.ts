@@ -160,6 +160,31 @@ it.each([
     "fontFamily: 'Example Sans'",
     'index.js.map asks for a font that is not on the list: Example Sans',
   ],
+  [
+    'a.css',
+    'p{font-family:var(--x), Example}',
+    'a.css asks for a font that is not on the list: Example',
+  ],
+  [
+    'a.css',
+    'p{font-family:var(--x, Example),sans-serif}',
+    'a.css asks for a font that is not on the list: Example',
+  ],
+  [
+    'a.css',
+    'p { font: 700 12px Example }',
+    'a.css asks for a font that is not on the list: Example',
+  ],
+  [
+    'a.css',
+    "p{font:italic 1rem/1.5 'Example Sans',Arial}",
+    'a.css asks for a font that is not on the list: Example Sans',
+  ],
+  [
+    'index.js',
+    'context.font = "12px Example"',
+    'index.js asks for a font that is not on the list: Example',
+  ],
   ['a/regular.woff2', '', 'a/regular.woff2 is not the font of the build'],
   ['a/other.otf', '', 'a/other.otf is not the font of the build'],
 ])('refuses a font other than Fira Code: %s', (file, text, problem) => {

@@ -43,18 +43,30 @@ const fontFamilies = new Set([
   ...['Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji'],
 ]);
 const quotedFamily = String.raw`\\*["'][A-Za-z][^"'\\\n]*\\*["']`;
-const family = String.raw`(?:${quotedFamily}|-?[A-Za-z][\w-]*(?: [\w-]+)*(?![\w(-]))`;
+/** A variable, with what stands for it when it is not set. */
+const variable = String.raw`var\(\s*--[\w-]+\s*(?:,[^()]*)?\)`;
+const family = String.raw`(?:${quotedFamily}|${variable}|-?[A-Za-z][\w-]*(?: [\w-]+)*(?![\w(-]))`;
 /** `font-family` or a variable of a style sheet or a picture, `fontFamily` of a script with a text. */
 const fontFamily = new RegExp(
   String.raw`(?:(?:font-family|--[\w-]*font[\w-]*)\s*:\s*|font-family=(?=["'])|fontFamily["']?\s*:\s*(?=["'\x60]))["'\x60]?(${family}(?:\s*,\s*${family})*)`,
   'gu'
 );
 
+/** The families after the size, and the line height, of the shorthand `font`. */
+const fontShorthand = new RegExp(
+  String.raw`(?<![\w-])font["']?\s*[:=]\s*["'\x60]?[^;{}"'\x60\n]*?(?<![\w-])[\d.]+(?:[a-z]+|%)(?:\s*/\s*[\w.%]+)?\s+(${family}(?:\s*,\s*${family})*)`,
+  'gu'
+);
+
 /** The families `text` asks for that are not on the list. */
 function otherFamilies(text) {
-  const asked = Array.from(text.matchAll(fontFamily), ([, names]) =>
-    names.split(',').map(name => name.replace(/[\\"'`]/gu, '').trim())
-  ).flat();
+  const asked = [...text.matchAll(fontFamily), ...text.matchAll(fontShorthand)].flatMap(
+    ([, names]) =>
+      names
+        .replace(/var\(\s*--[\w-]+|\)/gu, '')
+        .split(',')
+        .map(name => name.replace(/[\\"'`]/gu, '').trim())
+  );
   return [...new Set(asked)].filter(name => name !== '' && !fontFamilies.has(name));
 }
 
