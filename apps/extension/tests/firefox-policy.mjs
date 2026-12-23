@@ -128,6 +128,43 @@ async function countRedacted(when) {
   );
 }
 
+/**
+ * What the form itself holds, which decides about the button: read from React's
+ * tree, as counts. The fields show the page's own copy of a word, so they can be
+ * right while the form's value is not.
+ */
+const formState = () =>
+  run(
+    `const found = document.querySelector('[data-testid="sign-in-btn"]');
+     const button = found?.wrappedJSObject ?? found;
+     const key = button && Object.keys(button).find(k => k.startsWith('__reactFiber$'));
+     for (let node = key && button[key]; node; node = node.return) {
+       const form = node.memoizedProps?.value;
+       if (!form?.touched || !form?.errors || !form?.values) continue;
+       const words = arguments[0];
+       return JSON.stringify({
+         touched: Object.keys(form.touched).length,
+         errors: Object.keys(form.errors).join(),
+         values: Object.values(form.values).filter(v => v !== '').length,
+         asTyped: words.filter((word, i) => form.values[String(i + 1)] === word).length,
+         isValid: form.isValid, dirty: form.dirty, isValidating: form.isValidating });
+     }
+     return 'the form was not found in the tree';`,
+    [phrase]
+  );
+/** Names which of the reasons for the button to be off holds (mnemonic-form.tsx). */
+async function whyOff() {
+  const state = await formState();
+  if (!state.startsWith('{')) return state;
+  const { touched, errors, values, asTyped, isValid } = JSON.parse(state);
+  const reasons = [
+    touched === 0 && 'no field was left (no blur reached the form)',
+    values === 0 && 'the form has no value',
+    !isValid && `the form is not valid: errors at ${errors || 'none'}, ${asTyped} of ${values} words as typed`,
+  ].filter(Boolean);
+  return reasons.join('; ') || 'none of the three reasons, the button is on';
+}
+
 /** Counts what reaches the page while the words are typed. */
 const watchTyping = () =>
   run(`const seen = { focusin: 0, focusout: 0, input: 0 };
@@ -182,14 +219,18 @@ try {
 
   await click('sign-in-link');
   await watchTyping();
-  for (const [index, word] of phrase.entries()) await type(`mnemonic-input-${index + 1}`, word);
+  for (const [index, word] of phrase.entries()) {
+    await type(`mnemonic-input-${index + 1}`, word);
+    console.log(`FORM after word ${index + 1} ${await formState()}`);
+  }
   console.log(`TYPED ${await signInState()}`);
+  console.log(`BUTTON OFF BECAUSE ${await whyOff()}`);
   let typedIsTaken = true;
   try {
     await click('sign-in-btn', 10_000);
   } catch {
     typedIsTaken = false;
-    console.log(`BUTTON STAYS OFF ${await signInState()}`);
+    console.log(`BUTTON STAYS OFF ${await signInState()}\n  BECAUSE ${await whyOff()}`);
     // The other way the page offers: the whole key pasted into a field.
     await run(
       `const data = new DataTransfer();
