@@ -52,9 +52,12 @@ function useScreen() {
   };
 }
 
+/** Closes the screen that was opened last. */
+let leaveScreen: () => void;
+
 async function openScreen(failed: string[]) {
   for (const name of failed) down.add(name);
-  const { result } = renderHook(useScreen, { wrapper });
+  const { result, unmount } = renderHook(useScreen, { wrapper });
   await waitFor(() =>
     expect(Object.values(result.current).every(({ fetchStatus }) => fetchStatus === 'idle')).toBe(
       true
@@ -62,6 +65,7 @@ async function openScreen(failed: string[]) {
   );
   down.clear();
   calls.length = 0;
+  leaveScreen = unmount;
   return result;
 }
 
@@ -107,6 +111,20 @@ describe('retryFailedBtcReads', () => {
     act(() => retryFailedBtcReads(screen.current.allCoins));
     await waitFor(() => expect(screen.current.allCoins.isError).toBe(false));
     expect(calls).toEqual(['full scan', allCoins]);
+  });
+
+  it('reads nothing for a screen that is closed', async () => {
+    await openScreen([balance, allCoins, paymentCoins]);
+    leaveScreen();
+    const { result } = renderHook(() => useRead(balance), { wrapper });
+    await waitFor(() => expect(result.current.data).toBe(balance));
+    calls.length = 0;
+
+    act(() => retryFailedBtcReads(result.current));
+    await waitFor(() => expect(calls).toEqual(['full scan', balance]));
+    expect(queryClient.getQueryState([accountUtxosQueryKeyHead, 'all', allCoins])?.status).toBe(
+      'error'
+    );
   });
 
   it('reads the shown one again when it ended without a failure', async () => {
