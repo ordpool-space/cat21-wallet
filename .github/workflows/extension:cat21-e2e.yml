@@ -38,15 +38,15 @@ concurrency:
 
 jobs:
   cat21-e2e:
-    # Two halves of one lane, each a check of its own: a commit is green when both are.
-    # scripts/check-idle-specs.mjs asks Playwright for the tests of each half.
-    name: cat21-caps-e2e-${{ matrix.shard }}-of-2
+    # Three parts of one lane, each a check of its own: a commit is green when all are.
+    # scripts/check-idle-specs.mjs asks Playwright for the tests of each part.
+    name: cat21-caps-e2e-${{ matrix.shard }}-of-3
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     defaults:
       run:
         working-directory: apps/extension
@@ -116,7 +116,7 @@ jobs:
             tests/specs/settings \
             tests/specs/store-migrations \
             --grep-invert "generates the correct stacks address" \
-            --shard=${{ matrix.shard }}/2 \
+            --shard=${{ matrix.shard }}/3 \
             --workers=1
         env:
           # A Chrome net log per browser context (netLogArgs in
