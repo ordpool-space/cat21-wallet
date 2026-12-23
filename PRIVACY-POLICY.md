@@ -1,6 +1,6 @@
 # CAT-21 wallet — Privacy Policy
 
-Effective: 2026-12-19
+Effective: 2026-12-23
 
 CAT-21 wallet is a Bitcoin-L1 browser-extension wallet for active CAT-21
 cat trading. It is a fork of [Leather](https://github.com/leather-io/mono)
@@ -21,10 +21,29 @@ Stored locally:
 - Your **encrypted seed phrase**. Encryption uses a password only you
   know. The unencrypted seed is never persisted.
 - Your **derived addresses** (taproot, native segwit).
-- Cached **cat21-ord query responses** (cat metadata, the cats at an
-  address). Cached for performance; refreshed automatically.
-- Your **agent-mode policy** (per-action cap, daily cap, fee-rate
-  ceiling, floor price, counterparty allowlist).
+- The **answers of cat21-ord** about your cats and your addresses,
+  refreshed automatically.
+- Your **agent-mode settings** per account: whether it is on, the actions
+  it may take, the limits per action and per day, the highest fee rate,
+  the lowest price, and the addresses it may deal with.
+- What the agent mode **spent per day**, for the daily limit, under a short
+  fingerprint of the wallet and without addresses. This stays when you remove
+  the wallet, so that removing and restoring it does not reset the limit.
+- The **sites you connected**, the account each of them sees, and when it
+  last connected.
+- Your **settings**, such as the theme, the notifications, the chosen
+  network, the tokens you show or hide, the messages you dismissed, the
+  name of your wallet and how many accounts it has.
+
+To open faster, the wallet also keeps your balances, coins and
+transactions, the public keys of your accounts, your sign-in at the
+orderbook (up to 24 hours) and a technical log. These are not encrypted.
+Someone who can read this browser's files could see them, but could not
+spend your bitcoin with them.
+
+Kept in memory only and gone when you close the browser: the key that
+unlocks your seed, open requests of sites and agents, answers a site has
+not picked up yet, and a send form you have not finished.
 
 ## Data CAT-21 wallet sends to remote services
 
@@ -45,22 +64,13 @@ Features inherited from Leather that CAT-21 wallet does not change (for
 example buying bitcoin through Onramper) contact their own providers when
 they run.
 
-Stacks is switched off. The wallet makes no request to Hiro (`hiro.so`),
-the BNS name service (`bnsv2.com`), Gamma (`gamma.io`) or Leather's content
-service Sanity (`sanity.io`), and shows no Stacks balance, swap or link to
-them. Leather's API (`api.leather.io`) is switched off the same way: the
-wallet derives its addresses itself and sends no account descriptor and
-no client identifier anywhere. A request to one of these hosts that any
-part of the wallet's code would make is refused before it is sent.
-
 The service endpoints are fixed in the wallet; there is no setting to
 point the wallet at your own instance of any of them.
 
 ## What CAT-21 wallet does NOT do
 
 - **No analytics.** No Mixpanel, no Segment, no Google Analytics. No
-  click tracking, no error-reporting beacon. The audit of Xverse
-  documented in the workspace headquarter informed this position.
+  click tracking, no error-reporting beacon.
 - **No third-party scripts.** The extension's CSP (Content-Security-
   Policy) is set to `script-src 'self' 'wasm-unsafe-eval'` so no remote
   JavaScript can execute inside the wallet.
@@ -71,9 +81,8 @@ point the wallet at your own instance of any of them.
 
 ## No remote configuration
 
-The wallet's settings are built into it. It fetches no configuration
-file, so no third party can switch a feature such as bitcoin sending off
-or show a message or a promotion in the wallet.
+The wallet fetches no configuration file. What it can do is built into
+it, so nobody can switch a feature on or off from outside.
 
 ## Native Messaging Host / MCP integration
 
