@@ -39,6 +39,7 @@ import {
   describeFundingPicker,
   fundingNoticeText,
   fundingPreviewCoin,
+  fundingPreviewFee,
   isApproveBlocked,
   outpointOf,
 } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
@@ -77,7 +78,7 @@ import { useCat21FundingPreview } from './use-cat21-funding-preview';
  * route would pin it. The hook cases pin what React adds: the query must not
  * run while the funding UTXOs or the cat are still loading, because the query
  * key ignores that data, so an early run caches a wrong answer (`insufficient`
- * from an empty set, `not-applicable` from a cat not yet loaded) for the
+ * from an empty set, `error` from a cat not yet loaded) for the
  * dialog's life.
  *
  * Addresses are real mainnet shapes in the wallet's separate-address layout: a
@@ -290,19 +291,29 @@ describe('simulateFundingPreview', () => {
     }
   });
 
-  it('transfer and buy: an unresolvable cat previews not-applicable, leaving the typed denial to the service', async () => {
-    // The service resolves the same cat before any funding and refuses with
-    // cat-utxo-resolve-failed ("This cat could not be loaded."), so no coin can
-    // be spent; the preview must not hold the CTA behind a scan-failure message.
+  it('transfer and buy: an unresolvable cat holds Approve, since there is no fee to show', async () => {
     // A transfer or buy that fell through to the mint simulate would preview
     // `ready` here instead.
     for (const intent of [TRANSFER, BUY]) {
       const d = previewDeps([coin('c', 100_000)], undefined, () => {
         throw new Error('cat-data-not-loaded');
       });
-      expect(await simulateFundingPreview(intent, d, null)).toEqual({ status: 'not-applicable' });
+      const state = await simulateFundingPreview(intent, d, null);
+      expect(state).toEqual({ status: 'error' });
+      expect(isApproveBlocked(describeFundingNotice(state))).toBe(true);
       expect(d.resolveCatUtxo).toHaveBeenCalledWith(CAT_ID);
     }
+  });
+
+  it.each([
+    ['a mint', MINT, { ...ctx(), paymentPublicKey: '' }],
+    ['a transfer', TRANSFER, { ...ctx(), ordinalsAddress: '' }],
+    ['a bid', BUY, { ...ctx(), ordinalsAddress: '' }],
+  ])('%s of an account that lacks its key or address holds Approve too', async (_, intent, own) => {
+    const deps = previewDeps([coin('c', 100_000)], undefined, undefined, own);
+    const state = await simulateFundingPreview(intent, deps, null);
+    expect(state).toEqual({ status: 'error' });
+    expect(isApproveBlocked(describeFundingNotice(state))).toBe(true);
   });
 
   it('a cat UTXO with an inscription on another sat: a transfer previews with the request to confirm, a buy previews error', async () => {
@@ -766,6 +777,15 @@ describe('the leftover to the miners over the real SDK simulation', () => {
   });
 });
 
+/** Everything a preview is for. */
+interface PreviewInputs {
+  cat: ReturnType<Cat21RpcDeps['resolveCatUtxo']>;
+  picked: Parameters<typeof useCat21FundingPreview>[4];
+  intent: Cat21TransferIntent;
+  account: Cat21AccountContext;
+  setKey: string;
+}
+
 describe('useCat21FundingPreview', () => {
   it('holds a transfer preview at loading while the cat loads, then previews it once the cat lands', async () => {
     let catLoaded = false;
@@ -773,6 +793,7 @@ describe('useCat21FundingPreview', () => {
       if (!catLoaded) throw new Error('cat-data-not-loaded');
       return CAT_UTXO;
     });
+    const reads = vi.spyOn(deps, 'spendableUtxos');
     const { result, rerender } = renderHook(
       ({ catLoading }) =>
         useCat21FundingPreview(TRANSFER, deps, false, catLoading, null, '', false),
@@ -783,8 +804,93 @@ describe('useCat21FundingPreview', () => {
     catLoaded = true;
     rerender({ catLoading: false });
     await waitFor(() => expect(result.current.status).toBe('ready'), UNTIL_SIMULATED);
-    expect(deps.resolveCatUtxo).toHaveBeenCalledTimes(1);
+    expect(reads).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    ['a transfer', TRANSFER],
+    ['a bid', BUY],
+  ])(
+    '%s whose cat is readable later is previewed again, and only then Approve is on',
+    async (_name, intent) => {
+      let catReadable = false;
+      const deps = previewDeps([coin('c', 100_000)], undefined, () => {
+        if (!catReadable) throw new Error('cat-data-not-loaded');
+        return CAT_UTXO;
+      });
+      const { result, rerender } = renderHook(
+        () => useCat21FundingPreview(intent, deps, false, false, null, '', false),
+        { wrapper: wrapper() }
+      );
+      await waitFor(() => expect(result.current).toEqual({ status: 'error' }), UNTIL_SIMULATED);
+      expect(isApproveBlocked(describeFundingNotice(result.current))).toBe(true);
+
+      catReadable = true;
+      rerender();
+      await waitFor(() => expect(result.current.status).toBe('ready'), UNTIL_SIMULATED);
+      expect(fundingPreviewFee(result.current)).toBeGreaterThan(0);
+      expect(isApproveBlocked(describeFundingNotice(result.current))).toBe(false);
+    },
+    TWO_SIMULATIONS_MS
+  );
+
+  it.each<[string, (now: PreviewInputs) => void]>([
+    ['the cat on another coin', now => (now.cat = { ...CAT_UTXO, txid: 'fd'.repeat(32) })],
+    ['another picked coin', now => (now.picked = { ...coin('d', 90_000), bucket: 'clean' })],
+    ['another fee rate', now => (now.intent = { ...TRANSFER, feeRate: 6 })],
+    ['another account', now => (now.account = { ...ctx(), paymentAddress: OTHER_ADDR })],
+    ['another network', now => (now.account = { ...ctx(), network: 'testnet' })],
+    ['another coin set', now => (now.setKey = 'other')],
+  ])('shows no fee of the preview before: %s', async (_, change) => {
+    const now: PreviewInputs = {
+      cat: CAT_UTXO,
+      picked: null,
+      intent: TRANSFER,
+      account: ctx(),
+      setKey: 'set',
+    };
+    const deps = {
+      ...previewDeps([coin('c', 100_000), coin('d', 90_000)], undefined, () => now.cat),
+      getAccountContext: () => now.account,
+    };
+    const { result, rerender } = renderHook(
+      () => useCat21FundingPreview(now.intent, deps, false, false, now.picked, now.setKey, false),
+      { wrapper: wrapper() }
+    );
+    await waitFor(() => expect(result.current.status).toBe('ready'), UNTIL_SIMULATED);
+    change(now);
+    rerender();
+    expect(result.current).toEqual({ status: 'loading' });
+    expect(isApproveBlocked(describeFundingNotice(result.current))).toBe(true);
+  });
+
+  it(
+    'keeps the answer of the second preview when the one before it answers late',
+    async () => {
+      let cat = CAT_UTXO;
+      const first = Promise.withResolvers<'clean'>();
+      const checks: string[] = [];
+      const deps = previewDeps(
+        [coin('c', 100_000)],
+        outpoint => (checks.push(outpoint) === 1 ? first.promise : Promise.resolve('clean')),
+        () => cat
+      );
+      const { result, rerender } = renderHook(
+        () => useCat21FundingPreview(BUY, deps, false, false, null, '', false),
+        { wrapper: wrapper() }
+      );
+      await waitFor(() => expect(checks).toHaveLength(1), UNTIL_SIMULATED);
+      cat = { ...CAT_UTXO, vout: 1, value: 3_000 };
+      rerender();
+      await waitFor(() => expect(result.current.status).toBe('ready'), UNTIL_SIMULATED);
+      expect(result.current).toMatchObject({ costs: { catSats: 3_000 } });
+
+      first.resolve('clean');
+      await act(() => new Promise<void>(resolve => setTimeout(resolve, 200)));
+      expect(result.current).toMatchObject({ status: 'ready', costs: { catSats: 3_000 } });
+    },
+    TWO_SIMULATIONS_MS
+  );
 
   it('holds a mint preview at loading while the funding UTXOs load, then previews the funded wallet', async () => {
     // While the UTXO query loads, the spendable set reads empty. The stub reads

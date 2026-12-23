@@ -15,7 +15,12 @@ import { endingInTime } from '@app/features/plain-send-coins/scan-time-limit';
 import type { Cat21RpcDeps } from '@background/cat21/cat21-rpc.service';
 import type { Cat21Intent } from '@background/cat21/types';
 
-import { fundingPreviewApplies, simulateFundingPreview } from './simulate-funding-preview';
+import {
+  fundingPreviewApplies,
+  previewedAccountKey,
+  previewedCatKey,
+  simulateFundingPreview,
+} from './simulate-funding-preview';
 
 /**
  * Funding preview for the manual confirm dialog (mint, transfer, buy) via the
@@ -37,9 +42,9 @@ export function useCat21FundingPreview(
   /**
    * Whether the cat-metadata query behind `deps.resolveCatUtxo` is still
    * loading. Transfer and buy resolve their cat inside the preview, and
-   * `resolveCatUtxo` fails until that data lands, which would cache
-   * `not-applicable` for a cat that is merely still loading, so the notice for
-   * an asset coin would never appear. False for mint (no cat).
+   * `resolveCatUtxo` fails until that data lands, so a run before it would show
+   * a failure for a cat that is merely still loading. False for mint (no cat)
+   * and once a read of the cat failed: Approve then waits on that failure.
    */
   catLoading: boolean,
   /** The coin the person picked in the coin picker, or null for the SDK's own choice. */
@@ -57,13 +62,17 @@ export function useCat21FundingPreview(
   const isRepeat = useRef(false);
   const failureOf = useKeptFailures();
   const query = useQuery({
-    // Key varies on the intent; deps' ports are stable memoised. The enabled
+    // A fee is shown only for the very preview it comes from: the intent with its
+    // rate, the account and network, the picked coin, the cat's coin and the coin
+    // set. deps' ports are stable memoised. The enabled
     // gate holds the query until funding and the cat have loaded.
     // eslint-disable-next-line @tanstack/query/exhaustive-deps
     queryKey: [
       'cat21-funding-preview',
       intent,
+      previewedAccountKey(deps),
       selection ? outpointOf(selection) : null,
+      catLoading ? null : previewedCatKey(intent, deps),
       fundingSetKey,
     ],
     enabled: applies && !fundingLoading && !catLoading,

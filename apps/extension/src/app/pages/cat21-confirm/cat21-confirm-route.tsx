@@ -12,6 +12,8 @@ import { Button } from '@leather.io/ui';
 import { catThumbnailSrc, fetchCatById } from '@shared/cat21/cat21-ord-cats';
 import { RouteUrls } from '@shared/route-urls';
 
+import { useKeptFailures } from '@app/common/hooks/use-kept-failures';
+import { useReadAgainWhileHeld } from '@app/common/hooks/use-read-again-while-held';
 import { Content } from '@app/components/layout';
 import { Cat21AssetConsent } from '@app/features/cat21-confirmation/cat21-asset-consent';
 import { Cat21CatUnitNotice } from '@app/features/cat21-confirmation/cat21-cat-unit-notice';
@@ -31,7 +33,6 @@ import {
   describeCostLine,
   describeProceedsLine,
   fiatAtPrice,
-  tipHoldsApprove,
 } from '@app/features/cat21-confirmation/cat21-cost-line.model';
 import {
   type ConsentRefusal,
@@ -81,6 +82,7 @@ import { cat21ActionForRoute, clearCat21Request } from '@background/cat21/popup-
 import type { Cat21Intent, Cat21RpcBidSuccess, Cat21RpcResult } from '@background/cat21/types';
 
 import { usePublishToOrderbook } from '../cat21-create-ask/use-publish-to-orderbook';
+import { amountMissingReason, isAmountShown } from './amount-shown';
 import { mayAutoConfirm } from './auto-confirm-gate';
 import { Cat21OrderbookPublishStatus } from './cat21-orderbook-publish-status';
 import { consentConfirmable } from './consent-confirmable';
@@ -275,7 +277,15 @@ function Cat21ConfirmRoute() {
         : Promise.reject(new Error('no cat to read')),
     enabled: catIdHint != null,
   });
-  const catQueryLoading = catQuery.isLoading;
+  // A person's window reads a cat that could not be read again, so its preview
+  // and its fee come without a new dialog; until then the failure stays shown.
+  // An agent is answered at once.
+  const failureOf = useKeptFailures();
+  const catReadFailed = catIdHint != null && failureOf('cat', catQuery) !== null;
+  const catQueryLoading = catQuery.isLoading && !catReadFailed;
+  useReadAgainWhileHeld(catReadFailed && intent?.mode !== 'autonomous', () =>
+    catQuery.refetch({ cancelRefetch: false })
+  );
 
   const { chain } = useCurrentNetworkState();
   // Gate on fundingQueryLoading: a preview over the still-loading empty utxo set
@@ -378,6 +388,7 @@ function Cat21ConfirmRoute() {
   function rescanFundingCoins() {
     changeAssetConsents([]);
     void queryClient.resetQueries({ queryKey: ['cat21-funding-preview'] });
+    if (catReadFailed) void catQuery.refetch({ cancelRefetch: false });
   }
   // A click refused for its confirmation: the SDK's sentence stands above what
   // goes along, and the requests are read again, so the boxes are the
@@ -793,20 +804,6 @@ function Cat21ConfirmRoute() {
       );
     }
     if (proceedsModel != null) return <Cat21ProceedsLine model={proceedsModel} fiat={fiatOf} />;
-    // A tipped mint whose preview is done but whose cost the line refused:
-    // say why Approve waits (while the preview runs, its notice says so).
-    if (
-      !landingRequestOpen &&
-      tipHoldsApprove(intent, costLineModel) &&
-      (fundingState.status === 'ready' || fundingState.status === 'asset-notice')
-    ) {
-      return (
-        <styled.p textStyle="body.02" data-testid="cat21-cost-tip-held">
-          This mint pays a tip, and what it costs could not be worked out, so it cannot be approved.
-          Try again in a moment.
-        </styled.p>
-      );
-    }
     return undefined;
   }
   function linkForTxid(txid: string) {
@@ -928,11 +925,15 @@ function Cat21ConfirmRoute() {
         {fundingArea}
       </>
     );
-  // A mint's tip is read in the cost line; without the line the mint waits.
-  const tipHeld = tipHoldsApprove(intent, costLineModel);
+  // Every action waits for its amount. The window says why, unless a notice or
+  // an open request above the buttons says already why Approve is off.
+  const amountShown = isAmountShown(declared, { costLine: costLineModel });
+  const isReasonSaid =
+    isApproveBlocked(fundingModel) || catUnitHoldsApprove(catUnit) || consentRequestOpen;
+  const amountMissing = amountShown || isReasonSaid ? null : amountMissingReason(declared);
   const approveDisabled =
     isApproveBlocked(fundingModel) ||
-    tipHeld ||
+    !amountShown ||
     policyRefused ||
     outcomeUnknown ||
     catUnitHoldsApprove(catUnit) ||
@@ -951,6 +952,7 @@ function Cat21ConfirmRoute() {
       costLine={renderCostLine()}
       fundingNotice={fundingNotice}
       approveDisabled={approveDisabled}
+      approveHeldReason={amountMissing}
       isSubmitting={isSubmitting}
       submitError={landingRequestOpen ? null : shownError}
       submitErrorTitle={errorTitle}

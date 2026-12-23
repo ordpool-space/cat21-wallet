@@ -74,6 +74,8 @@ interface Cat21ConfirmationDialogProps {
   /** Gate the approve button when funding can't proceed; the reason is in
    * `fundingNotice`. Reject stays enabled. */
   approveDisabled?: boolean;
+  /** Why the approve button is off, said right above the buttons; null when nothing is to say there. */
+  approveHeldReason?: string | null;
   /** Called when the user clicks the approve button. */
   onApprove(): void;
   /** Called when the user clicks the reject button. */
@@ -160,6 +162,7 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
     costLine,
     fundingNotice,
     approveDisabled,
+    approveHeldReason,
     onApprove,
     onReject,
     isSubmitting,
@@ -280,6 +283,11 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
           >
             Open your spending limits
           </Button>
+        ) : null}
+        {approveHeldReason ? (
+          <styled.p textStyle="body.02" data-testid="cat21-confirmation-held">
+            {approveHeldReason}
+          </styled.p>
         ) : null}
         <ButtonRow flexDirection="row" pt="space.05">
           <Button

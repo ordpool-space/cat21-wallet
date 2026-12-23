@@ -6,11 +6,13 @@ import * as btc from '@scure/btc-signer';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ordOutputFetch } from '@tests/unit/ord-output-fetch';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
 import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
 import { RouteUrls } from '@shared/route-urls';
+
+import { readAgainInterval } from '@app/common/hooks/use-read-again-while-held';
 
 import { Cat21ConfirmDialogRoute } from './cat21-confirm-route';
 import { assertSignedAsShown } from './signed-as-shown';
@@ -48,6 +50,8 @@ interface LedgerPort {
 }
 
 interface RouteMocks {
+  /** The cost of an action cannot be worked out. */
+  isCostLineLeftOut: boolean;
   ledger: LedgerPort | null;
   /** How many ports the page opened to the service worker. */
   connects: number;
@@ -76,6 +80,7 @@ interface RouteMocks {
 
 const mocks = vi.hoisted(
   (): RouteMocks => ({
+    isCostLineLeftOut: false,
     ledger: null,
     connects: 0,
     sign: vi.fn(),
@@ -93,6 +98,15 @@ const mocks = vi.hoisted(
 vi.mock('./signed-as-shown', async importOriginal => {
   const real = await importOriginal<typeof import('./signed-as-shown')>();
   return { ...real, assertSignedAsShown: vi.fn(real.assertSignedAsShown) };
+});
+// The real cost line, which a case can leave out.
+vi.mock('@app/features/cat21-confirmation/cat21-cost-line.model', async importOriginal => {
+  const real =
+    await importOriginal<typeof import('@app/features/cat21-confirmation/cat21-cost-line.model')>();
+  function describeCostLine(...args: Parameters<typeof real.describeCostLine>) {
+    return mocks.isCostLineLeftOut ? null : real.describeCostLine(...args);
+  }
+  return { ...real, describeCostLine };
 });
 vi.mock('react-redux', async importOriginal => ({
   ...(await importOriginal<object>()),
@@ -802,23 +816,113 @@ describe('a tick before the coins are read again', () => {
     expect(mocks.sign).not.toHaveBeenCalled();
   }, 30_000);
 
+  /** A bid on the cat, as the buyer's window gets it. */
+  function bidForTheCat() {
+    return {
+      path: RouteUrls.Cat21BuyConfirm,
+      bid: {
+        mode: 'manual',
+        catId: CAT_ID,
+        catNumber: 21,
+        bidSats: 21_000,
+        sellerPaymentAddress: RECIPIENT,
+        feeRate: 5,
+        expectedCatIds: [CAT_ID],
+        expectedInscriptionIds: [],
+      },
+    };
+  }
+
+  /** The person's "Cancel" is on, and the request is answered once. */
+  function expectCancelWorks() {
+    const cancel = screen.getByTestId('cat21-confirmation-reject');
+    expect(cancel.hasAttribute('disabled')).toBe(false);
+    fireEvent.click(cancel);
+    expect(answers()).toEqual([
+      expect.objectContaining({
+        result: { ok: false, value: expect.objectContaining({ detail: 'user-rejected' }) },
+      }),
+    ]);
+    expect(mocks.sign).not.toHaveBeenCalled();
+  }
+
+  const priced: [string, () => Partial<RouteMocks['request']>][] = [
+    ['a mint', () => ({})],
+    ['a transfer', () => ({ catId: CAT_ID })],
+    ['a bid', bidForTheCat],
+  ];
+  it.each(priced)(
+    '%s without its cost line: Approve is off, the window says why, Cancel works',
+    async (_name, request) => {
+      mocks.isCostLineLeftOut = true;
+      onTestFinished(() => void (mocks.isCostLineLeftOut = false));
+      policy({ dailyCapSats: 1_000_000 });
+      onCatCoin = [];
+      mocks.request = { mode: 'manual', transport: 'popup', ...request() };
+      mocks.coins = [CLEAN];
+      renderRoute();
+      await ledgerAsked();
+      await answerLedger({ ok: true, sats: 0 });
+      const held = await screen.findByTestId('cat21-confirmation-held', undefined, SETTLED);
+      expect(held.textContent).toMatch(/^What this costs could not be worked out/u);
+      expect(approve().hasAttribute('disabled')).toBe(true);
+      expectCancelWorks();
+    },
+    30_000
+  );
+
+  it.each([
+    ['by itself', 'a transfer', () => ({ catId: CAT_ID })],
+    ['at "Try again"', 'a transfer', () => ({ catId: CAT_ID })],
+    ['by itself', 'a bid', bidForTheCat],
+    ['at "Try again"', 'a bid', bidForTheCat],
+  ] as const)(
+    'a cat that could not be read is read again %s, for %s: first the fee, then Approve',
+    async (how, _action, request) => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      onTestFinished(() => void vi.useRealTimers());
+      policy({ dailyCapSats: 1_000_000 });
+      onCatCoin = [];
+      mocks.request = { mode: 'manual', transport: 'popup', ...request() };
+      mocks.coins = [CLEAN];
+      const readable = mocks.fetchCat21;
+      mocks.fetchCat21 = () => Promise.reject(new Error('HTTP 503'));
+      async function until(check: () => boolean) {
+        const end = Date.now() + SETTLED.timeout;
+        while (!check() && Date.now() < end)
+          await act(() => new Promise<void>(resolve => setTimeout(resolve, 20)));
+        expect(check()).toBe(true);
+      }
+      function shown(testId: string) {
+        return screen.queryByTestId(testId) !== null;
+      }
+      renderRoute();
+      await until(() => mocks.ledger !== null);
+      await answerLedger({ ok: true, sats: 0 });
+      await until(() => shown('cat21-funding-notice-try-again'));
+      expect(approve().hasAttribute('disabled')).toBe(true);
+      expect(shown('cat21-cost-line')).toBe(false);
+      expect(screen.getByTestId('cat21-funding-notice-reason').textContent).not.toBe('');
+      expect(screen.getByTestId('cat21-confirmation-reject').hasAttribute('disabled')).toBe(false);
+
+      mocks.fetchCat21 = readable;
+      if (how === 'by itself') act(() => void vi.advanceTimersByTime(readAgainInterval));
+      else fireEvent.click(screen.getByTestId('cat21-funding-notice-try-again'));
+      await until(() => shown('cat21-cost-line'));
+      await until(() => !approve().hasAttribute('disabled'));
+      expect(shown('cat21-funding-notice-try-again')).toBe(false);
+      expectCancelWorks();
+    },
+    30_000
+  );
+
   const windows: [string, () => Partial<RouteMocks['request']>][] = [
     ['a mint', () => ({})],
     ['a transfer', () => ({ catId: CAT_ID })],
     [
       'a bid',
       () => ({
-        path: RouteUrls.Cat21BuyConfirm,
-        bid: {
-          mode: 'manual',
-          catId: CAT_ID,
-          catNumber: 21,
-          bidSats: 21_000,
-          sellerPaymentAddress: RECIPIENT,
-          feeRate: 5,
-          expectedCatIds: [CAT_ID],
-          expectedInscriptionIds: [],
-        },
+        ...bidForTheCat(),
       }),
     ],
     ['a bid to accept', () => ({ bid: bidToAccept() })],

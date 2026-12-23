@@ -142,11 +142,8 @@ function toPreviewState(sim: {
 
 /**
  * The transfer/buy cat, or `null` when it cannot be resolved (not owned, data
- * failed to load). The preview then has nothing to fund, and the service
- * resolves the same cat before any funding step and refuses with a typed
- * `cat-utxo-resolve-failed`, which the dialog renders as a refresh step. No coin
- * can be spent on that path, so the preview stays out of the way rather than
- * holding the CTA behind a misleading scan-failure message.
+ * failed to load). There is no fee to show then, so the preview is a failed
+ * one: it holds Approve and is read again.
  */
 function resolveCatOrNull(deps: Cat21RpcDeps, catId: string) {
   try {
@@ -154,6 +151,26 @@ function resolveCatOrNull(deps: Cat21RpcDeps, catId: string) {
   } catch {
     return null;
   }
+}
+
+/**
+ * The account and network a preview is for, as a key: its fee belongs to the
+ * transaction of this account alone.
+ */
+export function previewedAccountKey(deps: Cat21RpcDeps) {
+  const { network, paymentAddress, ordinalsAddress } = deps.getAccountContext();
+  return `${network}:${paymentAddress}:${ordinalsAddress}`;
+}
+
+/**
+ * The coin of the cat a transfer or buy is previewed with, as a key, or null
+ * while it is not known and for a mint. A preview made without the cat, or with
+ * the cat on another coin, is not the answer for this one.
+ */
+export function previewedCatKey(intent: Cat21Intent | undefined, deps: Cat21RpcDeps) {
+  if (!fundingPreviewApplies(intent) || !('catId' in intent)) return null;
+  const cat = resolveCatOrNull(deps, intent.catId);
+  return cat && `${cat.txid}:${cat.vout}:${cat.value}`;
 }
 
 /**
@@ -215,7 +232,8 @@ async function simulateFundingPreviewOrThrow(
   const classified = intent.mode === 'autonomous' ? null : classifyFundingIntent(intent);
   if (classified == null) return { status: 'not-applicable' };
   const ctx = deps.getAccountContext();
-  if (!ctx.paymentPublicKey) return { status: 'not-applicable' };
+  // Without an address, its key or the cat there is no fee to show.
+  if (!ctx.paymentPublicKey) return { status: 'error' };
   const ports = {
     utxos: { spendableUtxos: deps.spendableUtxos },
     scan: { classify: deps.classifyOutpoint },
@@ -233,9 +251,9 @@ async function simulateFundingPreviewOrThrow(
   if (classified.kind === 'place_bid') {
     const buy = classified.intent;
     // The cat lands at the buyer's ordinals address; execute denies without one.
-    if (!ctx.ordinalsAddress) return { status: 'not-applicable' };
+    if (!ctx.ordinalsAddress) return { status: 'error' };
     const cat = resolveCatOrNull(deps, buy.catId);
-    if (cat == null) return { status: 'not-applicable' };
+    if (cat == null) return { status: 'error' };
     const names = await coinNames(deps, cat);
     const sim = await simulateCreateBid(
       {
@@ -275,9 +293,9 @@ async function simulateFundingPreviewOrThrow(
   if (classified.kind === 'transfer') {
     const transfer = classified.intent;
     // The cat rides input 0 at the ordinals address; execute denies without it.
-    if (!ctx.ordinalsPublicKey || !ctx.ordinalsAddress) return { status: 'not-applicable' };
+    if (!ctx.ordinalsPublicKey || !ctx.ordinalsAddress) return { status: 'error' };
     const cat = resolveCatOrNull(deps, transfer.catId);
-    if (cat == null) return { status: 'not-applicable' };
+    if (cat == null) return { status: 'error' };
     const params = {
       ...common,
       ordinalsPublicKey: hex.decode(ctx.ordinalsPublicKey),

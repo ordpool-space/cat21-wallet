@@ -2105,13 +2105,17 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(src).toContain('onChooseCoin={() => setPickerOpen(true)}');
     // An agent's intent says so at the top of the dialog.
     expect(src).toContain("requestedByAgent={transport === 'mcp-nmh'}");
-    // A tipped mint without its cost line waits: the line is where the tip is read.
-    expect(src).toContain('const tipHeld = tipHoldsApprove(intent, costLineModel);');
+    // Every action waits for its amount, by one rule for all kinds
+    // (`isAmountShown`); a mint's tip is read in the same line. The window says why.
+    expect(src).toMatch(
+      /const amountShown = isAmountShown\(declared, \{\s*costLine: costLineModel/
+    );
+    expect(src).toContain('approveHeldReason={amountMissing}');
     // A policy refusal holds Approve too (HARD RULE #12), so does an answer
     // that leaves open whether the transaction went out, and so does a cat
     // UTXO still being read or refused.
     expect(src).toMatch(
-      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\|\s*tipHeld \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*consentRequestOpen;/
+      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\|\s*!amountShown \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*consentRequestOpen;/
     );
     expect(src).toMatch(
       /const consentRequestOpen =\s*consentHoldsApprove\(catUnit, consentOutlook, assetConsents\) \|\| landingRequestOpen;/
@@ -2379,7 +2383,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
       'const landingRequestOpen = mintLandingHoldsApprove(mintLanding, assetConsents);'
     );
     expect(src).toContain('submitError={landingRequestOpen ? null : shownError}');
-    expect(src).toMatch(/!landingRequestOpen &&\s*tipHoldsApprove\(intent, costLineModel\) &&/);
+    expect(src).toMatch(/const isReasonSaid =[^;]*\|\| consentRequestOpen;/);
   });
 });
 
