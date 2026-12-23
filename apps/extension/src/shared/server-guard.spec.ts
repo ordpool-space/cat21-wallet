@@ -242,6 +242,25 @@ describe('a page that is on one network', () => {
     expect(await (await scope.fetch(mainnetUrl)).text()).toBe('ok');
   });
 
+  it('compares an answer with the network its request was opened on', async () => {
+    const { scope, askServersOf } = await makeScope();
+    let network = on('mainnet');
+    askServersOf(() => network);
+    const request = new scope.XMLHttpRequest();
+    request.open('POST', listedUrls[1]);
+    network = on('testnet4');
+    request.answer(listedUrls[1]);
+    expect(FakeXhr.aborted).toBe(0);
+    // An answer from the network the page is on now is not this request's.
+    request.answer(listedUrls[3]);
+    expect(FakeXhr.aborted).toBe(1);
+
+    // The same object opened again belongs to the network of that moment.
+    request.open('GET', listedUrls[3]);
+    request.answer(listedUrls[3]);
+    expect(FakeXhr.aborted).toBe(1);
+  });
+
   it('asks the server on this computer that the person entered, and no other one there', async () => {
     const { scope, askServersOf, ServerRefusedError } = await makeScope();
     askServersOf(() => ({ bitcoinNetwork: 'signet', bitcoinUrl: 'http://127.0.0.1:3999/api' }));

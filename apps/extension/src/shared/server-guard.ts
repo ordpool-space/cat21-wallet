@@ -3,9 +3,12 @@ import { isListedServer, isServerOfNetwork } from '@leather.io/models';
 /**
  * The one function every query of the wallet goes through. It stands around the
  * browser's own ways to ask a server (`fetch`, `XMLHttpRequest`, `WebSocket`,
- * `EventSource`, `sendBeacon`) in each scope the wallet runs in, so it holds for
- * every client, whoever wrote it. A server that `walletServers`
+ * `EventSource`, `sendBeacon`) in the wallet's pages and in the service worker, so
+ * it holds there for every client, whoever wrote it. A server that `walletServers`
  * (`@leather.io/models`) does not name is refused before anything is sent.
+ *
+ * The decryption worker has no guard. It asks no server: it derives a key and
+ * reads one file of the extension, `argon2.wasm`.
  *
  * A page of the wallet is on one network at a time (`askServersOf`), so there
  * the server also has to be one of that network. The service worker answers
@@ -21,8 +24,7 @@ import { isListedServer, isServerOfNetwork } from '@leather.io/models';
  * `serverRefusalsKey`, where the browser tests read it.
  */
 
-/** @knipignore -- read by the e2e fixture and the spec, which knip does not scan. */
-// ts-unused-exports:disable-next-line
+/** The start of every refusal's message; the e2e fixture reads it in the console. */
 export const serverRefusedLogPrefix = "[cat21] not on the wallet's list of servers, refused:";
 
 /** @knipignore -- read by the e2e fixture and the spec, which knip does not scan. */
@@ -65,8 +67,13 @@ export function askServersOf(read: () => AskingNetwork) {
   readNetwork = read;
 }
 
-function mayAsk(url: string): boolean {
-  return readNetwork ? isServerOfNetwork(url, readNetwork()) : isListedServer(url);
+/** The network a request is made on, null where one scope answers for several. */
+function networkNow(): AskingNetwork | null {
+  return readNetwork ? readNetwork() : null;
+}
+
+function mayAsk(url: string, network: AskingNetwork | null): boolean {
+  return network ? isServerOfNetwork(url, network) : isListedServer(url);
 }
 
 export function installServerGuard(scope: GuardedScope = globalThis) {
@@ -87,11 +94,11 @@ export function installServerGuard(scope: GuardedScope = globalThis) {
     return error;
   }
 
-  /** The refusal of `raw`, or null when the wallet may ask it. */
-  function refusalOf(raw: string): ServerRefusedError | null {
+  /** The refusal of `raw`, or null when the wallet may ask it on `network`. */
+  function refusalOf(raw: string, network = networkNow()): ServerRefusedError | null {
     if (!URL.canParse(raw, base)) return refusal(raw);
     const url = new URL(raw, base);
-    if (ownProtocols.includes(url.protocol) || mayAsk(url.href)) return null;
+    if (ownProtocols.includes(url.protocol) || mayAsk(url.href, network)) return null;
     return refusal(url.href);
   }
 
@@ -106,7 +113,9 @@ export function installServerGuard(scope: GuardedScope = globalThis) {
   if (scope.XMLHttpRequest) {
     const { prototype } = scope.XMLHttpRequest;
     const nativeOpen = prototype.open;
-    const watched = new WeakSet<XMLHttpRequest>();
+    // The network each request was opened on: its answer is compared with that
+    // one, whatever network the page is on by then.
+    const openedOn = new WeakMap<XMLHttpRequest, AskingNetwork | null>();
     prototype.open = function guardedOpen(
       this: XMLHttpRequest,
       // `open` is overloaded (2 or 5 arguments); the URL is the second either way.
@@ -114,15 +123,17 @@ export function installServerGuard(scope: GuardedScope = globalThis) {
     ) {
       // Thrown before anything is sent; axios calls `open` inside its request
       // promise, so the throw arrives as that promise's rejection.
-      const refused = refusalOf(String(args[1]));
+      const network = networkNow();
+      const refused = refusalOf(String(args[1]), network);
       if (refused) throw refused;
-      if (!watched.has(this)) {
-        watched.add(this);
+      const isWatched = openedOn.has(this);
+      openedOn.set(this, network);
+      if (!isWatched) {
         // XMLHttpRequest follows redirects by itself: an answer from a server
         // outside the table is dropped before anyone reads it.
         this.addEventListener('readystatechange', () => {
           if (this.readyState !== 2 || this.responseURL === '') return;
-          if (refusalOf(this.responseURL)) this.abort();
+          if (refusalOf(this.responseURL, openedOn.get(this))) this.abort();
         });
       }
       Reflect.apply(nativeOpen, this, args);
