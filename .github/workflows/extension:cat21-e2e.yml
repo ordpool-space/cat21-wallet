@@ -40,13 +40,13 @@ jobs:
   cat21-e2e:
     # Two halves of one lane, each a check of its own: a commit is green when both are.
     # scripts/check-idle-specs.mjs asks Playwright for the tests of each half.
-    name: cat21-caps-e2e-${{ matrix.shard }}-of-2
+    name: cat21-caps-e2e-${{ matrix.shard }}-of-3
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     defaults:
       run:
         working-directory: apps/extension
@@ -116,12 +116,15 @@ jobs:
             tests/specs/settings \
             tests/specs/store-migrations \
             --grep-invert "generates the correct stacks address" \
-            --shard=${{ matrix.shard }}/2 \
+            --shard=${{ matrix.shard }}/3 \
             --workers=1
         env:
           # A Chrome net log per browser context (netLogArgs in
           # tests/fixtures/fixtures.ts), read by check-net-log below.
           ORDPOOL_E2E_NET_LOG_DIR: net-log
+          CAT21_UX_CAPTURE_DIR: test-results/ux-capture
+          # playwright.config.ts records a trace of every test for this value.
+          BRANCH_NAME: dev
 
       # Every host the lane tried must be in the versioned hosts file; a
       # request that left the machine fails too (the SDK's check-net-log.mjs).
@@ -139,7 +142,7 @@ jobs:
           if-no-files-found: warn
 
       - name: upload-report-on-failure
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: cat21-e2e-report-${{ matrix.shard }}
