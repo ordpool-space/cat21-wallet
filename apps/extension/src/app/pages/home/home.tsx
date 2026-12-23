@@ -61,7 +61,9 @@ export function Home({ isBackground }: HomeProps) {
         <AccountActions />
         {/* HACK -- Cat21: the wallet advertises nothing here. */}
       </Flex>
+      {/* HACK -- Cat21: the feedback button follows the tabs. Upstream:
       {whenPageMode({ full: <FeedbackButton />, popup: null })}
+      */}
       <HomeTabs>
         <ModalBackgroundWrapper>
           <Route index element={<Tokens />} />
@@ -74,6 +76,7 @@ export function Home({ isBackground }: HomeProps) {
           <Route path="*" element={<HomeNotFound />} />
         </ModalBackgroundWrapper>
       </HomeTabs>
+      {whenPageMode({ full: <FeedbackButton />, popup: null })}
     </Flex>
   );
 }

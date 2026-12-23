@@ -89,7 +89,7 @@ vi.mock('@app/components/rpc-transaction-request/transaction-recipients.layout',
   TransactionRecipientsLayout: () => null,
 }));
 vi.mock('@app/components/rpc-transaction-request/transaction-header', () => ({
-  TransactionHeader: () => null,
+  TransactionHeader: ({ title }: { title: string }) => <h1>{title}</h1>,
 }));
 vi.mock('@app/components/rpc-transaction-request/transaction-wrapper', () => ({
   TransactionWrapper: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -108,6 +108,11 @@ vi.mock('@leather.io/ui', async importOriginal => {
 afterEach(() => {
   cleanup();
   mocks.shown = mocks.unchanged;
+});
+
+it('says that the request sends bitcoin', () => {
+  render(<RpcSendTransfer />);
+  expect(screen.getByRole('heading').textContent).toBe('Send bitcoin');
 });
 
 describe('RpcSendTransfer: an unchecked coin', () => {

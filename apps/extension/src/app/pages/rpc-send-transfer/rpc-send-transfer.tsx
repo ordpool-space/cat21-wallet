@@ -99,7 +99,9 @@ export function RpcSendTransfer() {
         <Box position="relative">
           <BackgroundOverlay show={showOverlay} />
           <TransactionHeader
-            title="Send token"
+            // HACK -- Cat21: a request sends bitcoin only. Upstream:
+            // title="Send token"
+            title="Send bitcoin"
             // HACK -- Cat21: no "?" to a page of Leather. Upstream:
             // href="https://leather.io/guides/connect-dapps"
             onPressRequestedByLink={e => {

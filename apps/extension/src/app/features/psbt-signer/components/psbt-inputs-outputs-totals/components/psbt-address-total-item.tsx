@@ -37,7 +37,9 @@ export function PsbtAddressTotalItem({
       </HStack>
       <HStack alignItems="center" justifyContent="space-between">
         {subtitle ? (
-          <HStack gap="space.01">
+          // HACK -- Cat21: room between the address and its copy sign. Upstream:
+          // <HStack gap="space.01">
+          <HStack gap="space.02">
             <styled.span mr="space.01" textStyle="caption.01">
               {subtitle}
             </styled.span>

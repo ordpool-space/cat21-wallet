@@ -2613,6 +2613,10 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
     expect(code(path)).not.toMatch(/https:\/\/[\w.]*leather|LEATHER_\w+/u);
   });
 
+  it('the line of an account shows no Stacks address', () => {
+    expect(code('src/app/components/account/account-addresses.tsx')).not.toMatch(/stacks/iu);
+  });
+
   it('both BNS account-name queries are disabled', () => {
     const src = code('src/app/common/hooks/account/use-account-names.ts');
     expect(src.match(/enabled: false,/g)).toHaveLength(2);

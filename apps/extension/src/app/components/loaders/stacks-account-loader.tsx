@@ -1,14 +1,19 @@
 import { ReactNode } from 'react';
 
+/* HACK -- Cat21: Upstream:
 import type { DistributedOmit } from 'type-fest';
 
 import type { AccountId } from '@leather.io/models';
 
 import { useCurrentAccountId } from '@app/store/accounts/account';
+*/
+/* HACK -- Cat21: Upstream:
 import {
   useCurrentStacksAccount,
   useStacksAccount,
 } from '@app/store/accounts/blockchain/stacks/stacks-account.hooks';
+*/
+import { useCurrentStacksAccount } from '@app/store/accounts/blockchain/stacks/stacks-account.hooks';
 import { StacksAccount } from '@app/store/accounts/blockchain/stacks/stacks-account.models';
 
 interface CurrentStacksAccountLoaderProps {
@@ -24,6 +29,8 @@ export function CurrentStacksAccountLoader({
   return children(currentAccount);
 }
 
+/* HACK -- Cat21: Stacks off in cat21-wallet, so nothing names an account by its
+   Stacks address. Upstream:
 interface StacksAccountBaseLoaderProps {
   children(data: StacksAccount): React.ReactNode;
 }
@@ -49,3 +56,4 @@ export function useStacksAccountLoader(
   if (!account) return null;
   return account;
 }
+*/

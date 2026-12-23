@@ -18,11 +18,16 @@ export function FeedbackButton() {
       // HACK -- Cat21: the button is as high as its two lines and their padding.
       height="auto"
       py="space.02"
+      /* HACK -- Cat21: the button stands below the page's content and covers
+         none of it. Upstream:
       pos="fixed"
       bottom="space.04"
       right="space.04"
       left="auto"
       top="auto"
+      */
+      alignSelf="center"
+      my="space.06"
       boxShadow={
         theme === 'light'
           ? '0px 12px 24px 0px rgba(18, 16, 15, 0.08), 0px 4px 8px 0px rgba(18, 16, 15, 0.08), 0px 0px 2px 0px rgba(18, 16, 15, 0.08);'
@@ -33,7 +38,8 @@ export function FeedbackButton() {
           ? 'drop-shadow(0px 12px 24px rgba(247, 245, 243, 0.08)) drop-shadow(0px 4px 8px rgba(247, 245, 243, 0.08)) drop-shadow(0px 0px 2px rgba(247, 245, 243, 0.50));'
           : undefined
       }
-      zIndex={9}
+      // HACK -- Cat21: Upstream:
+      // zIndex={9}
       // HACK -- Cat21: feedback goes to the issues page, like Help. Upstream:
       // onClick={openFeedbackSheet}
       onClick={() => {
