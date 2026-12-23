@@ -244,9 +244,11 @@ it.each([
 ])('checks when it is started through %s', (_, startedAs) => {
   const started = startedAs();
   function run(checked: string) {
-    const { status, stdout, stderr } = spawnSync(process.execPath, [started, checked], {
-      encoding: 'utf8',
-    });
+    const { status, stdout, stderr } = spawnSync(
+      process.execPath,
+      [started, 'chromium-production', checked],
+      { encoding: 'utf8' }
+    );
     return { status, said: stdout + stderr };
   }
   const missing = path.join(folder, 'missing');
@@ -264,18 +266,61 @@ it.each([
 });
 
 describe('the manifest of the build', () => {
-  const builds = [
-    { browser: 'chromium', environment: 'production', isPreview: false },
-    { browser: 'chromium', environment: 'production', isPreview: true },
-    { browser: 'chromium', environment: 'development', isPreview: false },
-    { browser: 'firefox', environment: 'production', isPreview: false },
-    { browser: 'firefox', environment: 'production', isPreview: true },
-    { browser: 'firefox', environment: 'development', isPreview: false },
-  ];
+  const builds = Object.entries({
+    'chromium-production': { browser: 'chromium', environment: 'production', isPreview: false },
+    'chromium-preview': { browser: 'chromium', environment: 'production', isPreview: true },
+    'chromium-development': { browser: 'chromium', environment: 'development', isPreview: false },
+    'firefox-production': { browser: 'firefox', environment: 'production', isPreview: false },
+    'firefox-preview': { browser: 'firefox', environment: 'production', isPreview: true },
+    'firefox-development': { browser: 'firefox', environment: 'development', isPreview: false },
+  });
 
-  it.each(builds)('is taken as the generator gives it: %j', build => {
+  it.each(builds)('is taken as the generator gives it for %s, and for no other', (name, build) => {
     write('manifest.json', JSON.stringify(finishedManifest('6.1.0', build), null, 2));
-    expect(manifestProblems(folder)).toEqual([]);
+    expect(
+      builds.map(([other]) => other).filter(o => manifestProblems(folder, o).length === 0)
+    ).toEqual([name]);
+    expect(manifestProblems(folder, name)).toEqual([]);
+  });
+
+  it.each([undefined, '', 'chromium', 'production', 'toString'])(
+    'is not taken when the expected build is not named: %s',
+    name => {
+      write('manifest.json', JSON.stringify(finishedManifest('6.1.0', builds[0][1])));
+      expect(manifestProblems(folder, name)).toEqual([
+        `Name the build that is expected: ${builds.map(([build]) => build).join(', ')}`,
+      ]);
+    }
+  );
+
+  it('is part of the check that runs', () => {
+    write('manifest.json', JSON.stringify(finishedManifest('6.1.0', builds[0][1])));
+    function said(...args: string[]) {
+      const { status, stderr } = spawnSync(process.execPath, [script, ...args], {
+        cwd: folder,
+        encoding: 'utf8',
+      });
+      expect(status).toBe(1);
+      return stderr.split('\n').filter(line => /^The manifest is not|^Name the build/u.test(line));
+    }
+    expect(said('chromium-production', folder)).toEqual([]);
+    expect(said('firefox-production', folder)).toEqual([
+      'The manifest is not the one generate-manifest.js gives for firefox-production',
+    ]);
+    expect(said()).toEqual([expect.stringMatching(/^Name the build that is expected: /u)]);
+  });
+
+  it.each([
+    ['publish-extensions', 'chromium-production'],
+    ['trusted-build', 'chromium-production'],
+    ['pr-build', '"${TARGET_BROWSER}-development"'],
+  ])('is checked by %s for its own build', (workflow, named) => {
+    const calls = read(`../../../../.github/workflows/extension:${workflow}.yml`)
+      .split('\n')
+      .filter(line => line.includes('check:built'));
+    expect(calls.map(line => line.trim())).toEqual([
+      `run: pnpm --filter @leather.io/extension run check:built ${named}`,
+    ]);
   });
 
   it.each([
@@ -284,10 +329,10 @@ describe('the manifest of the build', () => {
     ['one more field', { sandbox: { pages: ['index.html'] } }],
     ['no version', { version: undefined }],
   ])('is refused with %s', (_change, change) => {
-    for (const build of builds) {
+    for (const [name, build] of builds) {
       write('manifest.json', JSON.stringify({ ...finishedManifest('6.1.0', build), ...change }));
-      expect(manifestProblems(folder)).toEqual([
-        'The manifest is not the one generate-manifest.js gives for any build',
+      expect(manifestProblems(folder, name)).toEqual([
+        `The manifest is not the one generate-manifest.js gives for ${name}`,
       ]);
     }
   });

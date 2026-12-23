@@ -1,11 +1,13 @@
 /**
  * Checks a production build of the extension, the folder the zip is packed
  * from: which pages it has, that its manifest is the one generate-manifest.js
- * gives for one of the builds and names files that are there, that the licence
+ * gives for the named build and names files that are there, that the licence
  * texts are in it, that no text names Leather unlisted and that text uses the
  * font of the system.
  *
- *   node scripts/check-built-extension.js [folder]
+ *   node scripts/check-built-extension.js <build> [folder]
+ *
+ * The build is named by its browser and what it is for, `chromium-production`.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -123,25 +125,29 @@ export function checkBuiltExtension(folder) {
 }
 
 /** Every build there is; a preview is a production build. */
-const builds = ['chromium', 'firefox'].flatMap(browser => [
-  { browser, environment: 'production', isPreview: false },
-  { browser, environment: 'production', isPreview: true },
-  { browser, environment: 'development', isPreview: false },
-]);
+const builds = Object.fromEntries(
+  ['chromium', 'firefox'].flatMap(browser => [
+    [`${browser}-production`, { browser, environment: 'production', isPreview: false }],
+    [`${browser}-preview`, { browser, environment: 'production', isPreview: true }],
+    [`${browser}-development`, { browser, environment: 'development', isPreview: false }],
+  ])
+);
 
 /**
- * Whether the written manifest is, field for field, the finished one of a build.
+ * Whether the written manifest is, field for field, the finished one of the build `name`.
  * Its version is the only thing taken from the file.
  */
-export function manifestProblems(folder) {
+export function manifestProblems(folder, name) {
+  if (!Object.hasOwn(builds, name))
+    return [`Name the build that is expected: ${Object.keys(builds).join(', ')}`];
   const file = path.join(folder, 'manifest.json');
   if (!fs.existsSync(file)) return [];
   const written = JSON.parse(fs.readFileSync(file, 'utf8'));
   const isFinished =
     typeof written.version === 'string' &&
     written.version !== '' &&
-    builds.some(build => isDeepStrictEqual(written, finishedManifest(written.version, build)));
-  return isFinished ? [] : ['The manifest is not the one generate-manifest.js gives for any build'];
+    isDeepStrictEqual(written, finishedManifest(written.version, builds[name]));
+  return isFinished ? [] : [`The manifest is not the one generate-manifest.js gives for ${name}`];
 }
 
 // Either path can lead through a link.
@@ -149,13 +155,13 @@ if (
   process.argv[1] &&
   fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
 ) {
-  const folder = path.resolve(process.argv[2] ?? 'dist');
-  const problems = checkBuiltExtension(folder);
-  if (fs.existsSync(folder))
-    problems.push(...miscountedExceptions(folder), ...manifestProblems(folder));
+  const [, , build, checked = 'dist'] = process.argv;
+  const folder = path.resolve(checked);
+  const problems = [...manifestProblems(folder, build), ...checkBuiltExtension(folder)];
+  if (fs.existsSync(folder)) problems.push(...miscountedExceptions(folder));
   if (problems.length > 0) {
     console.error(problems.join('\n'));
     process.exit(1);
   }
-  console.log(`${folder} is complete`);
+  console.log(`${folder} is a complete ${build} build`);
 }

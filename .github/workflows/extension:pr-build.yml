@@ -85,7 +85,10 @@ jobs:
 
       - name: check-built-extension
         working-directory: apps/extension
-        run: pnpm --filter @leather.io/extension run check:built
+        env:
+          TARGET_BROWSER: ${{ matrix.target }}
+        # Every environment but `production` gives the development manifest.
+        run: pnpm --filter @leather.io/extension run check:built "${TARGET_BROWSER}-development"
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         name: Upload ${{ matrix.target }} extension zip

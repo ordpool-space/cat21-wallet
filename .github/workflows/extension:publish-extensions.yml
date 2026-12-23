@@ -67,7 +67,7 @@ jobs:
 
       - name: check-built-extension
         working-directory: apps/extension
-        run: pnpm --filter @leather.io/extension run check:built
+        run: pnpm --filter @leather.io/extension run check:built chromium-production
 
       - name: package-extension
         working-directory: apps/extension
