@@ -61,7 +61,8 @@ export class StacksSwitchedOffError extends Error {
 }
 
 function isStacksSwitchedOffHost(hostname: string): boolean {
-  const host = hostname.toLowerCase();
+  // `hiro.so.` is the same host, written with the root of the names.
+  const host = hostname.toLowerCase().replace(/\.$/u, '');
   return switchedOffHostSuffixes.some(suffix => host === suffix || host.endsWith(`.${suffix}`));
 }
 

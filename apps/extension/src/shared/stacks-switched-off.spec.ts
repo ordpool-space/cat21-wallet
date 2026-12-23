@@ -27,6 +27,14 @@ const STACKS_URLS = [
   'https://70cnou7r.apicdn.sanity.io/v2024-01-01/data/query/production',
   'https://alex-sdk-api.alexlab.co/',
   'https://api.alexgo.io/v2/public/token-prices',
+  // The same hosts with the dot of the root at the end.
+  'https://hiro.so./',
+  'https://bnsv2.com./',
+  'https://gamma.io./',
+  'https://sanity.io./',
+  'https://api.leather.io./',
+  'https://alexlab.co./',
+  'https://alexgo.io./',
 ];
 
 const BITCOIN_URLS = [
@@ -37,6 +45,7 @@ const BITCOIN_URLS = [
   // Suffix match on a label boundary only: these merely end in the same letters.
   'https://notgamma.io/x',
   'https://hiro.so.example.org/x',
+  'https://api.ordpool.space./x',
 ];
 
 class FakeXhr {
