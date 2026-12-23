@@ -13,6 +13,8 @@ import { createMoneyFromDecimal, isNumber } from '@leather.io/utils';
 /* HACK -- Cat21: Upstream:
 import { formatCurrency } from '@app/common/currency-formatter';
 */
+// HACK -- Cat21: what the field's text says, or that it says no amount.
+import { parseDecimalInput } from '@app/common/decimal-input';
 import { fiatValueOf, formatFiat } from '@app/common/fiat-value';
 
 interface SendFiatInputProps {
@@ -31,7 +33,10 @@ export function SendFiatValue({ marketData, assetSymbol = '', assetDecimals }: S
   );
 
   useEffect(() => {
+    /* HACK -- Cat21: Upstream:
     let amount = Number(field.value);
+    */
+    let amount = Number(parseDecimalInput(String(field.value)) ?? 0);
 
     if (isNaN(amount) || !isNumber(amount) || amount < 0) {
       amount = 0;
@@ -50,6 +55,9 @@ export function SendFiatValue({ marketData, assetSymbol = '', assetDecimals }: S
     </styled.span>
   );
   */
+  // Text that is no amount has no value either.
+  const typed = String(field.value);
+  if (typed.trim() !== '' && parseDecimalInput(typed) === null) return null;
   const fiat = formatFiat(fiatValueOf(assetValue, marketData));
   if (!fiat) return null;
   return (

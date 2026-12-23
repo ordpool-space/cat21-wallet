@@ -23,6 +23,7 @@ import {
 import { complianceValidator } from '@app/common/validation/forms/compliance-validators';
 import {
   btcAmountPrecisionValidator,
+  btcAmountTextValidator,
   currencyAmountValidator,
 } from '@app/common/validation/forms/currency-validators';
 // HACK -- Cat21: the plain send's one source of coins.
@@ -80,23 +81,27 @@ export function useBtcSendForm(balance: BtcBalance) {
     */
     sendCoins,
     validationSchema: yup.object({
-      amount: yup
-        .number()
-        .concat(btcMinimumSpendValidator())
-        .concat(btcAmountPrecisionValidator(formatPrecisionError(balance.availableBalance)))
-        .concat(currencyAmountValidator())
-        .concat(
-          btcInsufficientBalanceValidator({
-            calcMaxSpend,
-            // TODO: investigate yup features for cross-field validation
-            // to prevent need to access form via ref
-            recipient: formRef.current?.values.recipient ?? '',
-            /* HACK -- Cat21: only the coins a plain send may spend. Upstream:
+      // HACK -- Cat21: over the amount the text says (`btcAmountTextValidator`).
+      amount: btcAmountTextValidator(
+        yup
+          .number()
+          .concat(btcMinimumSpendValidator())
+          .concat(btcAmountPrecisionValidator(formatPrecisionError(balance.availableBalance)))
+          .concat(currencyAmountValidator())
+          .concat(
+            btcInsufficientBalanceValidator({
+              calcMaxSpend,
+              // TODO: investigate yup features for cross-field validation
+              // to prevent need to access form via ref
+              recipient: formRef.current?.values.recipient ?? '',
+              /* HACK -- Cat21: only the coins a plain send may spend. Upstream:
             utxos: utxos.available,
             */
-            utxos: sendCoins.spendable,
-          })
-        ),
+              utxos: sendCoins.spendable,
+            })
+          ),
+        formatPrecisionError(balance.availableBalance)
+      ),
       recipient: nonEmptyStringValidator()
         .concat(btcAddressValidator())
         .concat(btcAddressNetworkValidator(currentNetwork.chain.bitcoin.mode))
