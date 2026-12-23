@@ -163,9 +163,9 @@ request is refused. A request is signed as a whole or not at all:
   `tapLeafScript`, as its form needs). A legacy input (P2PKH, P2SH multisig)
   needs its whole parent as `nonWitnessUtxo`, because its signature does not
   cover the amount. A `descriptor` has to name the account's payment key.
-- Confirm waits in every request until the amounts, and the text below them, were
-  in the window; a test that clicks it scrolls the region "Transaction" to its
-  end first.
+- Confirm waits in every request until its end was in the window, with the folded
+  parts closed; a test that clicks it scrolls the region "Transaction" to its end
+  first.
 - With a type that leaves something open (`SINGLE`, `ANYONECANPAY`) the dialog
   says what others can still change. It asks for a tick before Confirm when an asset on a signed input can
   go elsewhere, or when it is not known what the coin carries. Each signature

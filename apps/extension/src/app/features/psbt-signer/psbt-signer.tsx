@@ -165,8 +165,9 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
   const { amounts, change } = review.shown;
   const isEveryAssetTicked = change.assets.every(asset => consentGiven(asset, consents));
   const isRefused = review.refusal !== null;
-  // HACK -- Cat21: Confirm waits until the amounts and the text below them were in the window, as
-  // they are now: anything else on screen starts unseen, a refusal that is gone too.
+  // HACK -- Cat21: Confirm waits until the end of the request was in the window, as the request is
+  // now: anything else on screen starts unseen, a refusal that is gone too. What is folded is not
+  // part of it, and a new fiat price is not either.
   const isReading =
     review.coins.isReading ||
     review.coins.isReadingAgain ||
@@ -180,14 +181,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
           (_, value: unknown) => (typeof value === 'bigint' ? value.toString() : value)
         )
   );
-  // What Confirm waits for, right above it: the first of these that is not done.
-  const waitsFor = review.isReadingAddresses
-    ? 'Checking your addresses.'
-    : 'Scroll down to see all amounts.';
-  const isWaitShown =
-    !isRefused &&
-    requestEnd.reason === null &&
-    (review.isReadingAddresses || (!isReading && !isSeen));
+  const waitsFor = whatConfirmWaitsFor();
   const waitId = useId();
   useTellRefusal(isRefused, onRefusalShown);
 
@@ -200,6 +194,19 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
     psbtOutputs,
     shouldDefaultToAdvancedView,
   };
+
+  /**
+   * What Confirm waits for, said right above it: the first of these that is not
+   * done. A refusal says itself why nothing can be signed.
+   */
+  function whatConfirmWaitsFor() {
+    if (isRefused || requestEnd.reason !== null) return null;
+    if (review.isReadingAddresses) return 'Checking your addresses.';
+    if (isReading) return 'Checking your coins.';
+    if (!isSeen) return 'Scroll down to see the whole request.';
+    if (!isEveryAssetTicked) return 'Tick every box above before you confirm.';
+    return null;
+  }
 
   /** The same request, worked out from another read: what was ticked before counts for nothing. */
   function readAgain() {
@@ -249,10 +256,12 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
         }}
         overflow="hidden"
         footerBorder
+        // HACK -- Cat21: the end of the request is not behind the buttons, whatever their size.
+        isFooterInFlow
         footer={
           <ButtonRow flexDirection="row" flexWrap="wrap">
             {/* HACK -- Cat21: why Confirm waits, right above it. */}
-            {isWaitShown ? (
+            {waitsFor ? (
               <styled.p
                 textStyle="caption.01"
                 width="100%"
@@ -281,7 +290,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
               flexGrow={1}
               // HACK -- Cat21: upstream: aria-busy={isBroadcasting}
               aria-busy={signing.isRunning || isBroadcasting}
-              aria-describedby={isWaitShown ? waitId : undefined}
+              aria-describedby={waitsFor ? waitId : undefined}
               data-testid="sign-psbt-confirm-button"
               // HACK -- Cat21: live once every coin is checked and nothing refuses the
               // request; a busy button is disabled by itself. Upstream has no `disabled` and:
@@ -328,25 +337,21 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
               totals only without one. */}
           <Psbt.PsbtInputsOutputsTotals />
           <Psbt.PsbtWhatCanChange change={change} given={consents} onChange={setConsents} />
+          {/* HACK -- Cat21: what each input the wallet signs carries, always
+          shown, with or without broadcast; it names and does not block. */}
+          <PsbtSignedInputsContent inputs={namedInputs} coins={review.coins} />
+          <Psbt.PsbtInputsAndOutputs />
+          {psbtRaw ? <Psbt.PsbtRequestRaw psbt={psbtRaw} /> : null}
+          {/* HACK -- Cat21: a figure only when every coin is known, because the amounts
+          of all inputs make the fee. Upstream: <Psbt.PsbtRequestFee fee={fee} /> */}
+          {review.fee === 'known' ? <Psbt.PsbtRequestFee fee={fee} /> : null}
+          {review.fee === 'reading' || review.fee === 'coin-unknown' ? (
+            <Psbt.PsbtUnknownFee isReading={review.fee === 'reading'} />
+          ) : null}
+          {/* HACK -- Cat21: the end of the request, for useSeen. */}
           <Box position="relative">
-            {/* What follows the amounts and the text: once its beginning is in the window, both were.
-                Its top keeps clear of the line above the buttons. It reaches to the end, so that a
-                jump there counts too. */}
-            <Box ref={setEnd} position="absolute" top="space.05" bottom={0} width="1px" />
-            <Psbt.PsbtRequestDetailsLayout>
-              {/* HACK -- Cat21: what each input the wallet signs carries, always
-              shown, with or without broadcast; it names and does not block. */}
-              <PsbtSignedInputsContent inputs={namedInputs} coins={review.coins} />
-              <Psbt.PsbtInputsAndOutputs />
-              {psbtRaw ? <Psbt.PsbtRequestRaw psbt={psbtRaw} /> : null}
-              {/* HACK -- Cat21: a figure only when every coin is known, because the amounts
-              of all inputs make the fee. Upstream: <Psbt.PsbtRequestFee fee={fee} /> */}
-              {review.fee === 'known' ? <Psbt.PsbtRequestFee fee={fee} /> : null}
-              {review.fee === 'reading' || review.fee === 'coin-unknown' ? (
-                <Psbt.PsbtUnknownFee isReading={review.fee === 'reading'} />
-              ) : null}
-              <Psbt.PsbtRequestAdvice />
-            </Psbt.PsbtRequestDetailsLayout>
+            <Psbt.PsbtRequestAdvice />
+            <Box ref={setEnd} position="absolute" bottom={0} height="1px" width="1px" />
           </Box>
         </Psbt.PsbtRequestDetailsLayout>
       </Card>

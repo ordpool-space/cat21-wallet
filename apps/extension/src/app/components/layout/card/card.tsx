@@ -10,6 +10,11 @@ interface CardProps {
   footer?: ReactNode;
   footerBorder?: boolean;
   contentStyle?: FlexProps;
+  /**
+   * HACK -- Cat21: the footer takes its own height below the content, however
+   * tall it gets. Without it the footer covers all of the content but `footerHeight`.
+   */
+  isFooterInFlow?: boolean;
 }
 
 export function Card({
@@ -19,6 +24,7 @@ export function Card({
   footer,
   contentStyle,
   footerBorder = false,
+  isFooterInFlow = false,
   ...props
 }: CardProps & FlexProps) {
   return (
@@ -36,7 +42,8 @@ export function Card({
         flexDirection="column"
         width="100%"
         overflowY="auto"
-        style={{ marginBottom: footer ? token('sizes.footerHeight') : 0 }}
+        // HACK -- Cat21: upstream: footer ? token('sizes.footerHeight') : 0
+        style={{ marginBottom: footer && !isFooterInFlow ? token('sizes.footerHeight') : 0 }}
         p="space.05"
         maxHeight={{ base: '70vh', md: '80vh' }}
         {...contentStyle}
@@ -46,7 +53,9 @@ export function Card({
       {footer && (
         <Flex
           bottom={0}
-          position="absolute"
+          // HACK -- Cat21: upstream: position="absolute"
+          position={isFooterInFlow ? 'relative' : 'absolute'}
+          flexShrink={0}
           gap="space.05"
           p="space.05"
           width="100vw"

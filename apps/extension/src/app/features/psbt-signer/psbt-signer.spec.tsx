@@ -1064,7 +1064,9 @@ describe('what stays open after signing', () => {
   });
 });
 
-const toScroll = 'Scroll down to see all amounts.';
+const toScroll = 'Scroll down to see the whole request.';
+const toTick = 'Tick every box above before you confirm.';
+const checkingCoins = 'Checking your coins.';
 /** What a screen reader reads after the name of the button. */
 function descriptionOfConfirm() {
   const id = confirmButton().getAttribute('aria-describedby');
@@ -1072,7 +1074,7 @@ function descriptionOfConfirm() {
 }
 
 describe('Confirm of a request that leaves something open', () => {
-  it('says nothing about the amounts any more when only the tick is missing', async () => {
+  it('asks for the tick once the whole request was seen and only that is missing', async () => {
     openWindow({ isInView: false });
     mocks.scan.mockResolvedValue(hasAssets(assetDetails.inscription));
     const inputs = [{ ...paymentInput, sighashType: SINGLE_ANYONECANPAY }];
@@ -1081,11 +1083,12 @@ describe('Confirm of a request that leaves something open', () => {
     const box = await screen.findByTestId('cat21-asset-consent-checkbox');
     await waitFor(() => expect(descriptionOfConfirm()).toBe(toScroll));
     act(scrollToEnd);
-    expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([]);
-    expect(descriptionOfConfirm()).toBeNull();
+    expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([toTick]);
+    expect(descriptionOfConfirm()).toBe(toTick);
     expect(confirmButton()).toHaveProperty('disabled', true);
     fireEvent.click(box);
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([]);
   });
 
   it('waits after the tick too, until all was seen', async () => {
@@ -1120,7 +1123,7 @@ describe('Confirm of a request that leaves something open', () => {
     expect(region.contains(confirmButton())).toBe(false);
   });
 
-  it('waits until the amounts and the text below them were in the window', async () => {
+  it('waits until the end of the request was in the window', async () => {
     openWindow({ isInView: false });
     const inputs = [
       { ...paymentInput, sighashType: SINGLE_ANYONECANPAY },
@@ -1155,6 +1158,11 @@ describe('Confirm of a request that leaves something open', () => {
     serveCoins([paymentInput]);
     openTyped({ inputs: [paymentInput], outputs: [back, away] });
     await waitFor(() => expect(mocks.scan).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([checkingCoins])
+    );
+    expect(descriptionOfConfirm()).toBe(checkingCoins);
+    expect(confirmButton()).toHaveProperty('disabled', true);
     openWindow({ isInView: false });
     await act(() => {
       scan.resolve(cleanScan);
@@ -1201,6 +1209,64 @@ describe('Confirm of a request that leaves something open', () => {
     fireEvent.click(tick);
     await confirm();
     expect(signatures(await signedPsbt())).toEqual([1, 0]);
+  });
+
+  it('waits while a coin is checked again, and until what it carries was seen', async () => {
+    mocks.scan.mockRejectedValue(new Error('ord answered HTTP 503'));
+    serveCoins([paymentInput]);
+    openTyped({ inputs: [paymentInput], outputs: [back, away] });
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    const scan = Promise.withResolvers<UtxoClassification>();
+    mocks.scan.mockReturnValue(scan.promise);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', true));
+    expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([checkingCoins]);
+    openWindow({ isInView: false });
+    await act(() => {
+      scan.resolve(hasAssets(assetDetails.inscription));
+      return scan.promise;
+    });
+    await waitFor(() => expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([toScroll]));
+    expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
+    expect(confirmButton()).toHaveProperty('disabled', true);
+    act(scrollToEnd);
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1]);
+  });
+
+  it('stays free when a folded part is opened after the end was seen', async () => {
+    serveCoins([paymentInput]);
+    openTyped({ inputs: [paymentInput], outputs: [back, away] });
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    openWindow({ isInView: false });
+    const folded = screen.getAllByText('See details');
+    expect(folded).toHaveLength(2);
+    folded.forEach(part => fireEvent.click(part));
+    expect(screen.getAllByText('See less')).toHaveLength(2);
+    expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([]);
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1]);
+  });
+
+  it('names no other reason beside a refusal, and can be cancelled', async () => {
+    openWindow({ isInView: false });
+    openTyped({ inputs: [paymentInput], outputs: [back] });
+    await expectRefused(notProven);
+    expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([]);
+    expect(descriptionOfConfirm()).toBeNull();
+    expect(screen.getByTestId('sign-psbt-deny-button')).toHaveProperty('disabled', false);
+  });
+
+  it('leaves Cancel free while it waits', async () => {
+    openWindow({ isInView: false });
+    serveCoins([paymentInput]);
+    openTyped({ inputs: [paymentInput], outputs: [back, away] });
+    const cancel = screen.getByTestId('sign-psbt-deny-button');
+    await waitFor(() => expect(cancel).toHaveProperty('disabled', false));
+    await waitFor(() => expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([toScroll]));
+    expect(cancel).toHaveProperty('disabled', false);
+    fireEvent.click(cancel);
+    await waitFor(() => expect(mocks.sendMessage).toHaveBeenCalledTimes(1));
   });
 
   it('says what it waits for while the addresses are worked out', async () => {

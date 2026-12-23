@@ -2,6 +2,7 @@ import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { expect } from '@playwright/test';
 import * as btc from '@scure/btc-signer';
 import { closeOnceAnswered } from '@tests/fixtures/close-once-answered';
+import { readToEnd } from '@tests/fixtures/confirm-signature';
 import { expectInView } from '@tests/fixtures/window-sizes';
 import {
   PAYMENT_ADDRESS,
@@ -9,6 +10,7 @@ import {
   mockPlainSendAccount,
   paymentCoin,
 } from '@tests/mocks/mock-plain-send-account';
+import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 
 import { test } from '../../fixtures/fixtures';
 
@@ -51,13 +53,18 @@ test('the first amount of a signPsbt request stands above the buttons', async ({
   const amount = popup.getByText('0.000705 BTC').first();
   const confirm = popup.getByRole('button', { name: 'Confirm' });
   await expect(amount).toBeVisible({ timeout: 30_000 });
-  await expect(confirm).toBeEnabled({ timeout: 30_000 });
+  // Everything is read, and Confirm waits for the end of the request.
+  await expect(popup.getByTestId(SendCryptoAssetSelectors.PsbtToRead)).toHaveText(
+    'Scroll down to see the whole request.',
+    { timeout: 30_000 }
+  );
   await expectInView(amount, confirm);
   await popup.setViewportSize({ width: 390, height: 600 });
   const [shown, button] = [await amount.boundingBox(), await confirm.boundingBox()];
   if (!shown || !button) throw new Error('The window lacks the amount or the button');
   expect(shown.y + shown.height).toBeLessThanOrEqual(button.y);
 
+  await readToEnd(popup);
   await closeOnceAnswered(popup);
   expect(await answer).toHaveProperty('error');
 });

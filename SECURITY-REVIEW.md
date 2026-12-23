@@ -310,15 +310,16 @@ is signed as a whole or not at all:
   whose way stays open needs the person's tick.
 - Try again reads the coins of the same request once more, one read for any number
   of clicks. Everything shown is worked out from that read; no tick stays, and
-  the amounts count as not seen. The site gets no answer from it.
+  the request counts as not seen while it runs. The site gets no answer from it.
 - The dialog shows a fee only when every coin is known: found, or carried as a
   whole parent transaction whose hash is the txid the input names. Otherwise it
   says that the fee could not be checked.
 - A coin the dialog showed as found has to be there still in the read after
   Confirm.
-- Confirm waits in every request until the amounts and the text below them were in
-  the window, as they are shown now: other content, or another read, starts
-  unseen, and nothing counts as seen while something is still read.
+- Confirm waits in every request until its end was in the window, below the
+  amounts, what the coins carry and the fee, as they are shown now: other content
+  starts unseen, and nothing counts as seen while something is still read. The
+  line above the buttons says what Confirm waits for.
 - After signing, `assertSignedAsShown` (`signed-as-shown.ts`) works out from the
   finished transaction what the dialog has to have shown: the inputs with the
   types in the bytes of their signatures, each card with its amounts, its coins
