@@ -9,7 +9,10 @@ import type { ContentIndexEndpoints } from './plain-send-coins.types';
  * and a fee bump each check all of theirs. The number is that of the SDK's own
  * scanner (`AUTO_SCAN_CONCURRENCY` in `utxo-content-scanner.service.ts`).
  */
-const checkInTurn = createCoinCheckLine({ atOnce: 5, checkMs: 60_000 });
+const line = createCoinCheckLine({ atOnce: 5, checkMs: 60_000, lastTryMs: 10_000 });
+
+/** For a lock, another account and another network: which coins had no answer is forgotten. */
+export const forgetCoinOrder = line.forgetOrder;
 
 /**
  * The four-class content scan of one outpoint against the given indexes: the
@@ -22,16 +25,18 @@ const checkInTurn = createCoinCheckLine({ atOnce: 5, checkMs: 60_000 });
  * has-assets marked `incomplete`. The cat21 ports (`ordContentPorts`) and the
  * plain send's coin scan both run it.
  *
- * A check waits for its turn (`checkInTurn`). It rejects without an answer 60 s
+ * A check waits for its turn (`createCoinCheckLine`). It rejects without an answer 60 s
  * after its start, and when the caller's `signal` is aborted: a check still
- * waiting then never starts.
+ * waiting then never starts. While the index is silent it rejects earlier, also
+ * unasked. A rejected check never counts as clean, and the next one asks anew.
  */
 export async function classifyOutpointAt(
   outpoint: string,
   indexes: ContentIndexEndpoints,
   { signal }: { signal?: AbortSignal } = {}
 ): Promise<UtxoClassification> {
-  return checkInTurn(
+  return line.checkInTurn(
+    `${indexes.ordApiUrl} ${indexes.cat21OrdApiUrl} ${outpoint}`,
     async request =>
       contentScanVerdictOf(await classifyOutpoint(outpoint, { ...indexes, signal: request })),
     signal

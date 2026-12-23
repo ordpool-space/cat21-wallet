@@ -8,21 +8,33 @@ interface AgentCheckSignalsArgs {
     ): void;
   };
   /** The stored wallet state; `accountId` is empty until it was read. */
-  walletState: { read(): { accountId: string }; subscribe(listener: () => void): unknown };
+  walletState: {
+    read(): { accountId: string; networkConfiguration: { id: string } };
+    subscribe(listener: () => void): unknown;
+  };
+  /** Of the coin checks of this worker (`classify-coin.ts`). */
+  forgetCoinOrder(): void;
 }
 
 /**
  * The signals the coin checks of agent calls run under. `forCall()` gives the
  * signal of a call that starts now; it is aborted when the wallet is locked or
  * another account becomes the active one, so no check of the call starts
- * afterwards. A later call gets a new signal.
+ * afterwards. A later call gets a new signal. With both, and with another network,
+ * the coins of the next call are checked in their own order again.
  */
-export function createAgentCheckSignals({ onChanged, walletState }: AgentCheckSignalsArgs) {
+export function createAgentCheckSignals({
+  onChanged,
+  walletState,
+  forgetCoinOrder,
+}: AgentCheckSignalsArgs) {
   let current = new AbortController();
   let accountId = walletState.read().accountId;
+  let networkId = walletState.read().networkConfiguration.id;
 
   function abortCalls() {
     current.abort();
+    forgetCoinOrder();
     current = new AbortController();
   }
 
@@ -31,7 +43,9 @@ export function createAgentCheckSignals({ onChanged, walletState }: AgentCheckSi
     if (changes[UNLOCKED_KEY].newValue === undefined) abortCalls();
   });
   walletState.subscribe(() => {
-    const next = walletState.read().accountId;
+    const { accountId: next, networkConfiguration } = walletState.read();
+    if (networkConfiguration.id !== networkId) forgetCoinOrder();
+    networkId = networkConfiguration.id;
     if (next === accountId) return;
     // The first read of the stored state is no change of account.
     if (accountId !== '') abortCalls();

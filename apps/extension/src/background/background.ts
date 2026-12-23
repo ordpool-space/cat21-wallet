@@ -23,6 +23,7 @@ import { logger } from '@shared/logger';
 import { CONTENT_SCRIPT_PORT, type LegacyMessageFromContentScript } from '@shared/message-types';
 import { warnUsersAboutDevToolsDangers } from '@shared/utils/dev-tools-warning-log';
 
+import { forgetCoinOrder } from '@app/features/plain-send-coins/classify-coin';
 import {
   broadcastViaBitcoinApi,
   catFundingCoins,
@@ -173,6 +174,7 @@ cat21ProbeStateCache.bootstrap().catch(e => {
 const agentCheckSignals = createAgentCheckSignals({
   onChanged: chrome.storage.onChanged,
   walletState: cat21ProbeStateCache,
+  forgetCoinOrder,
 });
 // HACK -- Cat21: the services the agent surface reads through (cat21-ord, and
 // the read tools) come from the services container, which the popup builds for

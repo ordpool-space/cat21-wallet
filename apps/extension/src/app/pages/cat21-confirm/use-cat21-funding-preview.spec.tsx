@@ -809,7 +809,7 @@ describe('useCat21FundingPreview', () => {
     async reopened => {
       const client = new QueryClient();
       const answer = Promise.withResolvers<'clean'>();
-      const inTurn = createCoinCheckLine({ atOnce: 5, checkMs: 60_000 });
+      const line = createCoinCheckLine({ atOnce: 5, checkMs: 60_000, lastTryMs: 10_000 });
       const signals: AbortSignal[] = [];
       const seen: string[] = [];
       function openDialog() {
@@ -820,9 +820,9 @@ describe('useCat21FundingPreview', () => {
             const deps = useMemo(
               () => ({
                 ...previewDeps([coin('c', 100_000)]),
-                classifyOutpoint: (_outpoint: string, signal = signalNow()) => {
+                classifyOutpoint: (outpoint: string, signal = signalNow()) => {
                   signals.push(signal);
-                  return inTurn(() => answer.promise, signal);
+                  return line.checkInTurn(outpoint, () => answer.promise, signal);
                 },
               }),
               [signalNow]
@@ -1174,9 +1174,9 @@ describe('useCat21FundingPreview', () => {
         }
         const scan = answering(() => Promise.resolve<UtxoClassification>('clean'));
         // The line every coin check waits in holds the limit of a scan.
-        const inTurn = createCoinCheckLine({ atOnce: 5, checkMs: 60_000 });
-        function classifyOutpoint(_outpoint: string, signal?: AbortSignal) {
-          return inTurn(scan, signal);
+        const line = createCoinCheckLine({ atOnce: 5, checkMs: 60_000, lastTryMs: 10_000 });
+        function classifyOutpoint(outpoint: string, signal?: AbortSignal) {
+          return line.checkInTurn(outpoint, scan, signal);
         }
         const inspectCatUtxo = answering(() =>
           deps.catUtxoContent.inspectCatUtxo(outpointOf(CAT_UTXO))

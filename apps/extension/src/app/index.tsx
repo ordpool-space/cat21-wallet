@@ -14,6 +14,8 @@ import { warnUsersAboutDevToolsDangers } from '@shared/utils/dev-tools-warning-l
 
 import { persistAndRenderApp } from '@app/common/persistence';
 import { keepWindowOfPage } from '@app/common/request-key';
+import { forgetCoinOrderOnChange } from '@app/features/plain-send-coins/forget-coin-order';
+import { store } from '@app/store';
 import { restoreWalletSession } from '@app/store/session-restore';
 
 import { App } from './app';
@@ -32,6 +34,8 @@ setDebugOnGlobal();
 initiateLeatherSessionTrackingPort();
 // HACK -- Cat21: the window of a site request is recorded before a route is shown.
 keepWindowOfPage();
+// HACK -- Cat21: the order of the coin checks goes with the account, the network and a lock.
+forgetCoinOrderOnChange(store);
 
 declare global {
   interface Window {
