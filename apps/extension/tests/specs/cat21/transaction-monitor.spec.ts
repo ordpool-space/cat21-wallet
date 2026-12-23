@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import http from 'node:http';
+import { type Socket, connect } from 'node:net';
 import type { Duplex } from 'node:stream';
 
 import { test } from '../../fixtures/fixtures';
@@ -72,6 +73,9 @@ async function startMonitorStub() {
     response.writeHead(404);
     response.end();
   });
+  /** Every socket the server accepted, also one that has sent no request yet. */
+  const sockets = new Set<Socket>();
+  server.on('connection', socket => sockets.add(socket));
   server.on('upgrade', (request, socket) => {
     const key = request.headers['sec-websocket-key'];
     if (typeof key !== 'string') {
@@ -113,13 +117,29 @@ async function startMonitorStub() {
   await new Promise<void>(resolve => server.listen(STUB_PORT, '::', resolve));
   return {
     connections,
+    sockets,
+    /* The server takes no new socket first and drops the accepted ones then: the
+       monitor opens a socket at any time, and `server.close` waits for each one. */
     close: () =>
       new Promise<void>(resolve => {
-        for (const connection of connections) connection.socket.destroy();
         server.close(() => resolve());
+        for (const socket of sockets) socket.destroy();
       }),
   };
 }
+
+test('the monitor stub closes with a socket that opens while it closes', async () => {
+  const stub = await startMonitorStub();
+  const socket = connect(STUB_PORT, 'localhost');
+  socket.on('error', () => socket.destroy());
+  await expect.poll(() => stub.sockets.size).toBe(1);
+  const closed = stub.close();
+  socket.write(
+    `GET ${MONITOR_PATH} HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\n` +
+      'Connection: Upgrade\r\nSec-WebSocket-Key: c3R1Yg==\r\n\r\n'
+  );
+  await closed;
+});
 
 test.describe('transaction monitor', () => {
   test('tracks the active network’s addresses on its API’s socket, pings, and reconnects after a drop', async ({
