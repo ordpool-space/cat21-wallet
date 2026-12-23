@@ -90,7 +90,7 @@ export function TokenDetailsLayout({
           availableBalance={availableBalance}
           symbol={symbol}
           fiatBalance={fiatBalance}
-          hasFiatLine={hasPriceRows}
+          hasFiatLine={false}
           actions={<TokenDetailsActionsRow receivePath={receivePath} isBuyEnabled={isBuyEnabled} />}
         />
       }
