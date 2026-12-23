@@ -6,4 +6,4 @@ export { PsbtRequestFee } from './psbt-request-fee';
 export { PsbtRequestAdvice, PsbtRequestHeader } from './psbt-request-header';
 export { PsbtRequestRaw } from './psbt-request-raw';
 export { PsbtWhatCanChange } from './psbt-what-can-change';
-export { PsbtUnknownFee } from './psbt-unknown-fee';
+export { PsbtFeeReading, PsbtUnknownFee } from './psbt-unknown-fee';

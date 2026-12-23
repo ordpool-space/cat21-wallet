@@ -16,6 +16,17 @@ export async function readToEnd(popup: Page) {
     .toBe(true);
 }
 
+/** Ticks the box of a fee that could not be checked, and presses Confirm. */
+export async function confirmWithoutCheckedFee(popup: Page) {
+  const box = popup.getByRole('checkbox', {
+    name: 'I confirm although the fee could not be checked.',
+  });
+  await expect(box).not.toBeChecked(requestReady);
+  await expect(popup.getByTestId('sign-psbt-confirm-button')).toBeDisabled();
+  await box.check();
+  await confirmSignature(popup);
+}
+
 /** Presses Confirm of a signPsbt request once its end was in view, as a person has to. */
 export async function confirmSignature(popup: Page) {
   await readToEnd(popup);

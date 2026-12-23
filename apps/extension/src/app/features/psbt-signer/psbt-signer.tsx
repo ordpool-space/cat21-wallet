@@ -38,6 +38,7 @@ import { useSeen } from './hooks/use-seen';
 import { useTellRefusal } from './hooks/use-tell-refusal';
 import { PsbtRefusal, PsbtRequestNetwork } from './psbt-request-network';
 import { PsbtSignerContext, PsbtSignerProvider } from './psbt-signer.context';
+import { unknownFeeCopy } from './unknown-fee';
 
 interface PsbtSignerProps {
   /* HACK -- Cat21: the sighash types the request may use besides the default ones. */
@@ -163,8 +164,20 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
   // HACK -- Cat21: an asset whose way stays open needs a tick of its own. A tick is for one
   // statement (its token), so another request or another content shows an unticked box.
   const [consents, setConsents] = useState<AssetConsent[]>([]);
-  const { amounts, change } = review.shown;
-  const isEveryAssetTicked = change.assets.every(asset => consentGiven(asset, consents));
+  const { amounts, change, unknownFee } = review.shown;
+  // HACK -- Cat21: a fee that could not be checked has a box of its own, and one tick stands for
+  // no other. A tick is dropped as soon as the request, the reason or the coins are others, so it
+  // does not count either when the earlier ones come back.
+  const [feeConsents, setFeeConsents] = useState<AssetConsent[]>([]);
+  if (feeConsents.some(({ token }) => token !== unknownFee?.token)) setFeeConsents([]);
+  const boxes = [
+    ...change.assets.map(({ token }) => ({ token, given: consents })),
+    ...(unknownFee ? [{ token: unknownFee.token, given: feeConsents }] : []),
+  ];
+  const ticked = boxes.filter(box => consentGiven(box, box.given)).map(({ token }) => token);
+  const isEveryBoxTicked = ticked.length === boxes.length;
+  // HACK -- Cat21: the read after Confirm made the fee known, so it is shown before anything is signed.
+  const [isFeeNew, setIsFeeNew] = useState(false);
   const isRefused = review.refusal !== null;
   // HACK -- Cat21: Confirm waits until the end of the request was in the window, as the request is
   // now: anything else on screen starts unseen, a refusal that is gone too. What is folded is not
@@ -207,8 +220,8 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
     if (review.isReadingAddresses) return 'Checking your addresses.';
     if (isReading) return 'Checking your coins.';
     if (!isSeen) return 'Scroll down to see the whole request.';
-    if (!isEveryAssetTicked) {
-      return `Tick ${change.assets.length === 1 ? 'the' : 'every'} box above before you confirm.`;
+    if (!isEveryBoxTicked) {
+      return `Tick ${boxes.length === 1 ? 'the' : 'every'} box above before you confirm.`;
     }
     return null;
   }
@@ -219,12 +232,17 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
    */
   function onReadAgain(read: () => void) {
     setConsents([]);
+    setFeeConsents([]);
+    setIsFeeNew(false);
     read();
   }
 
+  /** Signs what is on screen. An unchecked fee that can be checked by now is shown first. */
   async function onConfirm() {
-    await signing.run(() =>
-      onSignPsbt({
+    setIsFeeNew(false);
+    await signing.run(async () => {
+      if (unknownFee && (await review.readsFeeNow())) return setIsFeeNew(true);
+      await onSignPsbt({
         amountSent: createMoney(Number(amounts.sent), 'BTC'),
         fee,
         inputs: psbtTxInputs,
@@ -233,12 +251,10 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
         shown: {
           ...review.shown,
           contents: named.contents,
-          ticked: change.assets
-            .filter(asset => consentGiven(asset, consents))
-            .map(({ token }) => token),
+          ticked,
         },
-      })
-    );
+      });
+    });
   }
 
   if (shouldDefaultToAdvancedView && psbtRaw) return <Psbt.PsbtRequestRaw psbt={psbtRaw} />;
@@ -268,6 +284,17 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
         isFooterInFlow
         footer={
           <ButtonRow flexDirection="row" flexWrap="wrap">
+            {/* HACK -- Cat21: why a click on Confirm signed nothing. */}
+            {isFeeNew && review.fee === 'known' ? (
+              <styled.p
+                textStyle="caption.01"
+                width="100%"
+                role="status"
+                data-testid={SendCryptoAssetSelectors.PsbtFeeKnownNow}
+              >
+                {unknownFeeCopy.known}
+              </styled.p>
+            ) : null}
             {/* HACK -- Cat21: why Confirm waits, right above it. */}
             {waitsFor ? (
               <styled.p
@@ -309,7 +336,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
                 isRefused ||
                 requestEnd.isReading ||
                 requestEnd.reason !== null ||
-                !isEveryAssetTicked ||
+                !isEveryBoxTicked ||
                 !isSeen
               }
               onClick={onConfirm}
@@ -371,8 +398,9 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
           {/* HACK -- Cat21: a figure only when every coin is known, because the amounts
           of all inputs make the fee. Upstream: <Psbt.PsbtRequestFee fee={fee} /> */}
           {review.fee === 'known' ? <Psbt.PsbtRequestFee fee={fee} /> : null}
-          {review.fee !== 'known' && review.fee !== 'none' ? (
-            <Psbt.PsbtUnknownFee why={review.fee} />
+          {review.fee === 'reading' ? <Psbt.PsbtFeeReading /> : null}
+          {unknownFee ? (
+            <Psbt.PsbtUnknownFee fee={unknownFee} given={feeConsents} onChange={setFeeConsents} />
           ) : null}
           {/* HACK -- Cat21: the end of the request, for useSeen. */}
           <Box position="relative">

@@ -15,6 +15,8 @@ export interface CoinsOnNetwork {
   isReadingCoin(outpoint: string): boolean;
   /** Reads every coin of this request once more, also when it is called twice. */
   readAgain(): void;
+  /** The same read, for whoever goes on with what it says. */
+  readNow(): Promise<(outpoint: string) => CoinOnNetwork | undefined>;
   isReadingAgain: boolean;
 }
 
@@ -59,6 +61,10 @@ export function useCoinsOnNetwork(coins: SpentCoin[]): CoinsOnNetwork {
     },
     readAgain() {
       void refetch({ cancelRefetch: false });
+    },
+    async readNow() {
+      const { data: read } = await refetch({ cancelRefetch: false });
+      return outpoint => read?.get(outpoint);
     },
     isReadingAgain: data !== undefined && isFetching,
   };

@@ -92,7 +92,13 @@ interface Paid {
   script: Uint8Array;
   amount: bigint;
 }
-function requestOf(spent: Spent[], paid: Paid[], signAtIndex?: number[], contentOf?: ContentOf) {
+function requestOf(
+  spent: Spent[],
+  paid: Paid[],
+  signAtIndex?: number[],
+  contentOf?: ContentOf,
+  isFeeKnown?: boolean
+) {
   const { txid, coins: network } = parentWith(
     spent.map(({ coin, amount }) => ({ script: coin.script, amount }))
   );
@@ -111,7 +117,7 @@ function requestOf(spent: Spent[], paid: Paid[], signAtIndex?: number[], content
     tx,
     txid,
     network,
-    ...shownRequest({ tx, keys, wallet, request, allowed, contentOf }),
+    ...shownRequest({ tx, keys, wallet, request, allowed, contentOf, isFeeKnown }),
   };
 }
 function row(script: Uint8Array, amount: bigint) {
@@ -347,7 +353,14 @@ describe('a coin the network does not vouch for', () => {
     const typed = spent.map((coin, position) =>
       signAtIndex.includes(position) ? { ...coin, type } : coin
     );
-    const { network, txid, ...request } = requestOf(typed, paid, signAtIndex);
+    const isFeeKnown = known.length === spent.length;
+    const { network, txid, ...request } = requestOf(
+      typed,
+      paid,
+      signAtIndex,
+      undefined,
+      isFeeKnown
+    );
     const has = new Map(known.flatMap(at => [...network].filter(([id]) => id === `${txid}:${at}`)));
     return expect(() =>
       assertSignedAsShown(request.tx, sign(request), request.shown, oursWith(has))
@@ -360,6 +373,33 @@ describe('a coin the network does not vouch for', () => {
     ['taproot, no type named', [1], undefined],
   ])('needs no proof when every signature is of the kind %s', (_, positions, type) => {
     checked(positions, type, []).not.toThrow();
+  });
+
+  it('needs the box of its fee, with a tick and the fee the request names', () => {
+    for (const [type, named] of [
+      [ALL, 400n],
+      [SINGLE, null],
+    ] as const) {
+      const typed = spent.map((coin, position) => (position === 1 ? { ...coin, type } : coin));
+      const outputs = [...paid, { script: ordinals, amount: 0n }];
+      const { network, shown, ...request } = requestOf(typed, outputs, [1], undefined, false);
+      const { unknownFee } = shown;
+      if (!unknownFee) throw new Error('The dialog knows no coin');
+      expect(unknownFee.named).toBe(named);
+      const signed = sign(request);
+      function check(seen: ShownRequest, has = new Map() as typeof network) {
+        return expect(() => assertSignedAsShown(request.tx, signed, seen, oursWith(has)));
+      }
+      check(shown).not.toThrow();
+      check({ ...shown, ticked: [] }).toThrow(signedAsShownCopy.differs);
+      check({ ...shown, unknownFee: null }).toThrow(signedAsShownCopy.differs);
+      check({ ...shown, unknownFee: { ...unknownFee, named: 1n } }).toThrow(
+        signedAsShownCopy.differs
+      );
+      // Shown, so ticked, also when the network has every coin by now.
+      check({ ...shown, ticked: [] }, network).toThrow(signedAsShownCopy.differs);
+      check({ ...shown, unknownFee: null, ticked: [] }, network).not.toThrow();
+    }
   });
 
   it.each([

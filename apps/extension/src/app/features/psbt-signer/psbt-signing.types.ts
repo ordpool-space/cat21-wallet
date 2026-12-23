@@ -107,12 +107,23 @@ export interface ShownContent extends CoinAtInput {
   carries: CoinContents;
 }
 
+/** A fee that rests on a coin the network does not know, or gave no usable answer for. */
+export interface UnknownFee {
+  why: 'coin-unknown' | 'coin-not-checked';
+  /** The fee by the amounts of the request, or `null` where it can be another one in the end. */
+  named: bigint | null;
+  /** Names the box for this very request, reason and coins; anything else has another one. */
+  token: string;
+}
+
 /** What the dialog put on screen: the very values its parts were given. */
 export interface ShownRequest {
   inputs: ShownInput[];
   contents: ShownContent[];
   amounts: SignedAmounts;
   change: WhatCanChange;
+  /** `null` when the fee is known. */
+  unknownFee: UnknownFee | null;
   /** The tokens of the boxes that were ticked. */
   ticked: string[];
 }

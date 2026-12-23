@@ -35,6 +35,8 @@ export const coinOnNetworkCopy = {
   notApproved: 'A coin in this request was not shown for approval, so nothing was signed.',
   changedSinceShown:
     'A coin in this request could no longer be checked on the network, so nothing was signed. Start the request again from the site.',
+  feeKnownAfterConfirm:
+    'The fee of this request is known now, and it was not shown, so nothing was signed. Start the request again from the site.',
   pickedCoinUnknown:
     'The network does not know a coin this transaction would spend, so nothing was signed.',
 };
@@ -263,6 +265,14 @@ export function refusalAfterRead(
   return refusals.find(refusal => !mayReadAgain(refusal)) ?? refusals[0] ?? null;
 }
 
+/** Whether every coin is there, or proven by the transaction the request carries: then the fee is known. */
+export function isFeeKnownBy(
+  coins: SpentCoin[],
+  coinOf: (outpoint: string) => CoinOnNetwork | undefined
+): boolean {
+  return coins.every(({ isProven, outpoint }) => isProven || coinOf(outpoint)?.state === 'found');
+}
+
 /** The page after Confirm has no button to read again, so these name the way that is left. */
 function sentenceAfterConfirm(refusal: string): string {
   if (refusal === coinOnNetworkCopy.readFailed) return coinOnNetworkCopy.readFailedAfterConfirm;
@@ -272,7 +282,8 @@ function sentenceAfterConfirm(refusal: string): string {
 
 /**
  * Throws unless every coin of the request was on screen and, read afresh, does
- * not refuse it. One the dialog showed as found has to be there still. Answers
+ * not refuse it. One the dialog showed as found has to be there still, and a fee
+ * it showed as not checked has to be so still: a known one was not shown. Answers
  * what was read, for the check of the finished signatures.
  */
 export async function assertCoinsApproved(
@@ -291,6 +302,12 @@ export async function assertCoinsApproved(
     if (coin.state !== 'found' && shown.get(outpoint) === 'found') {
       throw new Error(coinOnNetworkCopy.changedSinceShown);
     }
+  }
+  const wasFeeShown = plan.coins.every(
+    ({ isProven, outpoint }) => isProven || shown.get(outpoint) === 'found'
+  );
+  if (!wasFeeShown && isFeeKnownBy(plan.coins, outpoint => read.get(outpoint))) {
+    throw new Error(coinOnNetworkCopy.feeKnownAfterConfirm);
   }
   return read;
 }

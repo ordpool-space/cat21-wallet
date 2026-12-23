@@ -5,12 +5,13 @@ import type { TransactionInput, TransactionOutput } from '@scure/btc-signer/psbt
 
 import { useContentsOfCoins } from '@app/features/plain-send-coins/psbt-signed-inputs-content';
 
-import { inputsOnNetwork, mayReadAgain, refusalAfterRead } from '../coin-on-network';
+import { inputsOnNetwork, isFeeKnownBy, mayReadAgain, refusalAfterRead } from '../coin-on-network';
 import { refusalOfExistingSignatures } from '../existing-signature';
 import { planPsbtSigning, signingRequestOf } from '../psbt-signing-plan';
 import type { ApprovedCoin, InputOnNetwork, ShownRequest } from '../psbt-signing.types';
 import { areCoinsFixedFor, signedAmounts, unsignedPositions } from '../signed-amounts';
 import { txidBeforeSigning } from '../transaction-to-note';
+import { unknownFeeOf } from '../unknown-fee';
 import { assetsCarried, whatCanChange } from '../what-can-change';
 import { useAddressOfScript } from './use-address-of-script';
 import { useCoinStanding } from './use-coin-standing';
@@ -38,10 +39,10 @@ interface UsePsbtSigningReviewArgs {
 
 /**
  * What the dialog can say about the fee: its amount, only when every coin the
- * transaction spends is known; that a coin is unknown; or nothing (`none`), in
- * a request that is refused.
+ * transaction spends is known; that it is not checked (`shown.unknownFee`); or
+ * nothing (`none`), in a request that is refused.
  */
-type FeeKnowledge = 'reading' | 'known' | 'coin-unknown' | 'coin-not-checked' | 'none';
+type FeeKnowledge = 'reading' | 'known' | 'unknown' | 'none';
 
 interface PsbtSigningReview {
   /** Positions of the inputs whose scripts contain one of the wallet's keys, or that are ours. */
@@ -56,6 +57,8 @@ interface PsbtSigningReview {
   /** Whether another read of the coins may lift the refusal. */
   canReadAgain: boolean;
   fee: FeeKnowledge;
+  /** Reads every coin once more; whether the network has each one the fee waits for. */
+  readsFeeNow(): Promise<boolean>;
   /** Every input with its coin as the network answered it; `null` until all are read. */
   networkInputs: InputOnNetwork[] | null;
   /** The coins of the request with what is known about each: what Confirm approves. */
@@ -133,12 +136,22 @@ export function usePsbtSigningReview({
     amount,
   }));
 
+  const unknownFee =
+    refusal === null && networkInputs !== null
+      ? unknownFeeOf({
+          psbtHex,
+          plan,
+          networkInputs,
+          outputAmounts: requestOutputs.map(output => output.amount),
+        })
+      : null;
   function feeKnowledge(): FeeKnowledge {
     if (refusal !== null) return 'none';
     if (networkInputs === null) return 'reading';
-    const unproven = networkInputs.filter(({ index }) => !plan.coins[index].isProven);
-    if (unproven.some(({ coin }) => coin === 'not-checked')) return 'coin-not-checked';
-    return unproven.some(({ coin }) => coin === 'unknown') ? 'coin-unknown' : 'known';
+    return unknownFee === null ? 'known' : 'unknown';
+  }
+  async function readsFeeNow(): Promise<boolean> {
+    return isFeeKnownBy(plan.coins, await coins.readNow());
   }
 
   return {
@@ -149,6 +162,7 @@ export function usePsbtSigningReview({
     canReadAgain: mayReadAgain(refusal) || (standing.canReadAgain && refusal === standing.refusal),
     standing,
     fee: feeKnowledge(),
+    readsFeeNow,
     networkInputs,
     approvedCoins: read.map(({ outpoint, state }) => ({ outpoint, shown: state })),
     shown: {
@@ -170,6 +184,7 @@ export function usePsbtSigningReview({
         ownAddresses,
         contentOf: contents.contentOf,
       }),
+      unknownFee,
     },
   };
 }

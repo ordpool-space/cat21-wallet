@@ -410,10 +410,30 @@ describe('the approval of a coin', () => {
     });
   });
 
-  it('holds when a coin shown as missing is found by now', async () => {
+  it('holds when a coin shown as missing, which the request proves, is found by now', async () => {
     serve(mainnet, bothOn(mainnet));
-    const read = await approve('not-found', mainnet);
+    const read = await approve('not-found', mainnet, { isSigned: true, isProven: true });
     expect(read.get(coin.outpoint)?.state).toBe('found');
+  });
+
+  it.each(['not-found', 'read-failed'] as const)(
+    'ends when the fee it was given without is known by now (%s)',
+    async shown => {
+      serve(mainnet, bothOn(mainnet));
+      const whose = { isSigned: true, areCoinsFixed: true };
+      await expect(approve(shown, mainnet, whose)).rejects.toThrow(
+        'The fee of this request is known now, and it was not shown, so nothing was signed. Start the request again from the site.'
+      );
+    }
+  );
+
+  it.each([
+    ['not-found', 503],
+    ['read-failed', undefined],
+  ] as const)('holds when a coin shown as %s has another reason by now', async (shown, answer) => {
+    serve(mainnet, answer);
+    const whose = { isSigned: true, areCoinsFixed: true };
+    await expect(approve(shown, mainnet, whose)).resolves.toBeInstanceOf(Map);
   });
 
   it('names a lasting reason before one that another read can lift', () => {
