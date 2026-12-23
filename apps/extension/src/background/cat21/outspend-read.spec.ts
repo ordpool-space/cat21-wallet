@@ -1,0 +1,84 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { readCoinSpend } from './outspend-read';
+
+const TXID = 'a1'.repeat(32);
+const TX_A = 'b1'.repeat(32);
+const TX_B = 'b2'.repeat(32);
+const API = 'https://api.example/api';
+/** electrs' answer for an output nothing spends, and for one a transaction spends. */
+const UNSPENT = { spent: false };
+const SPENT = { spent: true, txid: TX_A, vin: 0, status: { confirmed: false } };
+/** electrs' answer for a transaction it does not know. */
+const UNKNOWN: unknown[] = [];
+
+function answering(body: unknown, status = 200) {
+  const fetched = vi.fn((_url: string, _init?: RequestInit) =>
+    Promise.resolve(
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json' },
+      })
+    )
+  );
+  vi.stubGlobal('fetch', fetched);
+  return fetched;
+}
+
+function ask(vout = 0, spentBy = [TX_A]) {
+  return readCoinSpend(API, { outpoint: `${TXID}:${vout}`, spentBy });
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe(readCoinSpend.name, () => {
+  it('asks once, past any cache, for the coin and the transactions over it', async () => {
+    const fetched = answering([[SPENT, UNSPENT], UNKNOWN, UNKNOWN]);
+    expect(await ask(1, [TX_A, TX_B, TX_A])).toBe('unspent');
+    expect(fetched).toHaveBeenCalledTimes(1);
+    expect(fetched.mock.calls[0][0]).toBe(`${API}/txs/outspends?txids=${TXID},${TX_A},${TX_B}`);
+    expect(fetched.mock.calls[0][1]).toMatchObject({ cache: 'no-store' });
+  });
+
+  it('is not "unspent" while the server knows one of the transactions', async () => {
+    answering([[UNSPENT], UNKNOWN, [UNSPENT]]);
+    expect(await ask(0, [TX_A, TX_B])).toBe('unconfirmed');
+  });
+
+  it.each([
+    ['in a block', { confirmed: true, block_height: 840_000 }, 'confirmed'],
+    ['in no block', { confirmed: false }, 'unconfirmed'],
+    ['without a word on it', undefined, 'unconfirmed'],
+  ])('a spend %s', async (_label, status, spend) => {
+    answering([[{ ...SPENT, status }], [UNSPENT]]);
+    expect(await ask()).toBe(spend);
+  });
+
+  it.each([
+    ['an unknown transaction', [UNKNOWN, UNKNOWN], 0],
+    ['an output past the last one', [[UNSPENT], UNKNOWN], 1],
+    ['an output past the last one, the others spent', [[SPENT, SPENT], UNKNOWN], 2],
+  ])('rejects on %s, which the network answers with 200', async (_label, body, vout) => {
+    answering(body);
+    await expect(ask(vout)).rejects.toThrow('outspends: the answer does not name the output');
+  });
+
+  it.each([
+    ['no answer for the transaction over it', [[UNSPENT]], 200],
+    ['an answer too many', [[UNSPENT], UNKNOWN, UNKNOWN], 200],
+    ['another shape of the coin', [[{ spent: 'no' }], UNKNOWN], 200],
+    ['another shape of the transaction', [[UNSPENT], null], 200],
+    ['no list', { error: 'busy' }, 200],
+    ['an error status', [[UNSPENT], UNKNOWN], 503],
+  ])('rejects on %s: it does not say unspent', async (_label, body, status) => {
+    answering(body, status);
+    await expect(ask()).rejects.toThrow('outspends: ');
+  });
+
+  it('asks nothing when it could not name every transaction in one question', async () => {
+    const fetched = answering([]);
+    const many = Array.from({ length: 50 }, (_, i) => i.toString(16).padStart(64, '0'));
+    await expect(ask(0, many)).rejects.toThrow('outspends: too many transactions');
+    expect(fetched).not.toHaveBeenCalled();
+  });
+});

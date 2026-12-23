@@ -162,6 +162,17 @@ function decodeNetworkConfiguration(value: unknown): {
   // A slice without an id is the install state: the networks slice starts on mainnet.
   if (id === undefined) return { configuration: defaultCurrentNetwork, known: true };
   if (typeof id !== 'string') return unknown;
+  const configuration = networkIn(slice, id);
+  return configuration ? { configuration, known: true } : unknown;
+}
+
+/** The network the stored root knows by this id, built-in or added; undefined for none. */
+export function storedNetworkOf(root: unknown, id: string): NetworkConfiguration | undefined {
+  const slice = isRecord(root) ? sliceOf(root.networks) : undefined;
+  return networkIn(slice ?? {}, id);
+}
+
+function networkIn(slice: Record<string, unknown>, id: string): NetworkConfiguration | undefined {
   const added: Record<string, PersistedNetworkConfiguration> = {};
   if (isRecord(slice.entities)) {
     for (const [key, entity] of Object.entries(slice.entities)) {
@@ -173,8 +184,7 @@ function decodeNetworkConfiguration(value: unknown): {
     ...transformNetworkStateToMultichainStucture(added),
   };
   // Own keys only: an id such as `constructor` must not reach the prototype.
-  if (!Object.hasOwn(networks, id)) return unknown;
-  return { configuration: networks[id], known: true };
+  return Object.hasOwn(networks, id) ? networks[id] : undefined;
 }
 
 /**

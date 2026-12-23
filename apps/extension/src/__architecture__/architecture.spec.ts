@@ -3170,6 +3170,49 @@ describe('B-31: key access is the one place in the background that reaches the s
   });
 });
 
+describe('the coins of this wallet’s transactions have one keeper, the service worker', () => {
+  const SRC = join(EXTENSION_ROOT, 'src');
+  const code = findFiles([SRC], SOURCE_EXTS)
+    .filter(f => !/\.spec\.tsx?$/u.test(f))
+    .map(f => ({ file: relative(SRC, f), text: liveCode(read(f)) }));
+
+  it('createSpentCoins is called once, at the top level of the background, so every check and note shares one queue', () => {
+    const calls = code
+      .filter(({ file }) => file !== 'background/cat21/spent-coins.ts')
+      .flatMap(({ file, text }) => text.split('\n').map(line => ({ file, line })))
+      .filter(({ line }) => /\bcreateSpentCoins\(/u.test(line));
+    expect(calls).toEqual([
+      { file: 'background/background.ts', line: 'const spentCoins = createSpentCoins({' },
+    ]);
+  });
+
+  it('only that module names their storage entry', () => {
+    const naming = code.filter(({ text }) => text.includes('cat21:spent-coins'));
+    expect(naming.map(({ file }) => file)).toEqual(['background/cat21/spent-coins.ts']);
+  });
+
+  it('the worker sends in one function, which notes the coins first', () => {
+    const background = code.filter(({ file }) => file.startsWith('background/'));
+    function filesWith(pattern: RegExp) {
+      return background.filter(({ text }) => pattern.test(text)).map(({ file }) => file);
+    }
+    // The only POST of a transaction, and the only module that is handed it.
+    expect(filesWith(/\/tx`|\bbroadcastTransaction\b|\bbroadcastViaBitcoinApi\(/u)).toEqual([
+      'background/cat21/post-transaction.ts',
+    ]);
+    expect(filesWith(/\bpostTransaction\b/u)).toEqual([
+      'background/background.ts',
+      'background/cat21/post-transaction.ts',
+    ]);
+    const main = background.find(({ file }) => file === 'background/background.ts')?.text ?? '';
+    expect(main.match(/\bpostTransaction\b/gu)).toHaveLength(2);
+    expect(main.match(/\bcreateSendTransaction\(/gu)).toHaveLength(1);
+    expect(main).toMatch(
+      /const sendTransaction = createSendTransaction\(\{\s*coins: spentCoins,[\s\S]{0,400}?assertOrderInUse\([\s\S]{0,200}?post: postTransaction,\s*\}\);/u
+    );
+  });
+});
+
 describe('B-31: the spend ledger has one writer, the service worker', () => {
   const SRC = join(EXTENSION_ROOT, 'src');
   const files = findFiles([SRC], SOURCE_EXTS).filter(f => !/\.spec\.tsx?$/u.test(f));

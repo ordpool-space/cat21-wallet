@@ -1,0 +1,82 @@
+import { hex } from '@scure/base';
+import { RawOldTx, RawTx } from '@scure/btc-signer/script';
+import { sha256x2 } from '@scure/btc-signer/utils';
+
+import {
+  type NetworkConfiguration,
+  WalletDefaultNetworkConfigurationIds as NetworkIds,
+  defaultNetworksKeyedById,
+} from '@leather.io/models';
+
+/** Whether a broadcast clearly went out, or may have: also while its answer is not in yet. */
+export type SpendOutcome = 'sent' | 'unclear';
+
+/** The coins a transaction spends, and its own id. */
+export interface TransactionSpend {
+  txid: string;
+  outpoints: string[];
+}
+
+/**
+ * One try to broadcast a transaction. The id tells it from another try with the
+ * same coins, whose note a refusal of this one must not take away; the txid
+ * tells the same transaction sent again from another one.
+ */
+export interface SpendAttempt extends TransactionSpend {
+  id: string;
+  network: NetworkIds;
+  /** The account it was signed with, `<fingerprint>:<accountIndex>`. */
+  accountId: string;
+}
+
+const TXID = /^[0-9a-f]{64}$/u;
+/** `<txid>:<vout>`, the txid in lower-case hex. */
+const OUTPOINT = /^[0-9a-f]{64}:(0|[1-9]\d{0,9})$/u;
+
+export function isTxid(value: unknown): value is string {
+  return typeof value === 'string' && TXID.test(value);
+}
+
+export function isOutpoint(value: unknown): value is string {
+  return typeof value === 'string' && OUTPOINT.test(value);
+}
+
+/** The id and the inputs of a raw transaction; throws on bytes that are no transaction. */
+export function spendOf(rawHex: string): TransactionSpend {
+  const tx = RawTx.decode(hex.decode(rawHex));
+  return {
+    // The txid leaves the witnesses out and is written in reverse byte order.
+    txid: hex.encode(sha256x2(RawOldTx.encode(tx)).reverse()),
+    outpoints: tx.inputs.map(({ txid, index }) => `${hex.encode(txid)}:${index}`),
+  };
+}
+
+export function isFixedNetworkId(value: unknown): value is NetworkIds {
+  return typeof value === 'string' && Object.hasOwn(defaultNetworksKeyedById, value);
+}
+
+/**
+ * The built-in network a coin belongs to, whose own bitcoin API is asked about
+ * it later. A network the person added counts as the built-in one with the same
+ * coins.
+ */
+export function fixedNetworkIdOf({ id, chain }: NetworkConfiguration): NetworkIds {
+  if (isFixedNetworkId(id)) return id;
+  const { bitcoinNetwork } = chain.bitcoin;
+  switch (bitcoinNetwork) {
+    case 'mainnet':
+      return NetworkIds.mainnet;
+    case 'testnet3':
+      return NetworkIds.testnet;
+    case 'testnet4':
+      return NetworkIds.testnet4;
+    case 'signet':
+      return NetworkIds.signet;
+    case 'regtest':
+      return NetworkIds.regtest;
+    default: {
+      const exhaustive: never = bitcoinNetwork;
+      return exhaustive;
+    }
+  }
+}

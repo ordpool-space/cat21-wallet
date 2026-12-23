@@ -54,7 +54,7 @@ import { extractAddressIndexFromPath, extractChangeIndexFromPath } from '@leathe
 import { type BitcoinNetworkModes, bitcoinNetworkToNetworkMode } from '@leather.io/models';
 
 import { getAssumedZeroIndexSigningConfig } from '@shared/crypto/bitcoin/signer-config';
-import { UNLOCKED_KEY } from '@shared/storage/unlocked-key';
+import { UNLOCKED_KEY, UNLOCK_ID_KEY } from '@shared/storage/unlocked-key';
 
 import { decodeWalletProbeState } from './decode-wallet-probe-state';
 
@@ -152,6 +152,24 @@ async function readArea(area: StorageAreaLike, key: string): Promise<unknown> {
 /** Whether the wallet is unlocked: the session key exists. Its value is not read. */
 export async function isWalletUnlocked(session: StorageAreaLike): Promise<boolean> {
   return (await readArea(session, UNLOCKED_KEY)) === true;
+}
+
+/** The id of the unlock the wallet is in; null while it is locked. */
+export async function readUnlockId(session: StorageAreaLike): Promise<string | null> {
+  const id = await readArea(session, UNLOCK_ID_KEY);
+  return typeof id === 'string' && id !== '' ? id : null;
+}
+
+/**
+ * Locks a session that holds a key without an id: nobody can tell since when
+ * that wallet is unlocked, so nothing would be sent from it. The person unlocks once.
+ */
+export async function lockSessionWithoutId(
+  session: StorageAreaLike & { remove(keys: string[]): Promise<void> }
+): Promise<void> {
+  if ((await readUnlockId(session)) !== null) return;
+  if ((await readArea(session, SESSION_KEY)) === undefined) return;
+  await session.remove([SESSION_KEY, UNLOCKED_KEY, UNLOCK_ID_KEY]);
 }
 
 /** The active software account and its encrypted seed, or the refusal. */

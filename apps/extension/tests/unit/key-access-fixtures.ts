@@ -9,7 +9,7 @@ import { hex } from '@scure/base';
 import { encryptMnemonic } from '@stacks/encryption';
 import { vi } from 'vitest';
 
-import { UNLOCKED_KEY } from '@shared/storage/unlocked-key';
+import { UNLOCKED_KEY, UNLOCK_ID_KEY } from '@shared/storage/unlocked-key';
 
 export const MNEMONIC =
   'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
@@ -17,6 +17,7 @@ export const BIP84_FIRST_ADDRESS = 'bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu';
 export const BIP84_SECOND_ADDRESS = 'bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g';
 export const BIP86_FIRST_ADDRESS = 'bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr';
 export const SESSION_KEY = 'a-session-key-for-the-spec';
+export const UNLOCK_ID = 'the-unlock-of-the-spec';
 export const FINGERPRINT = '73c5da0a';
 
 export async function storedRoot(
@@ -40,10 +41,14 @@ export async function storedRoot(
 }
 
 export function areas(root: unknown, opts: { unlocked?: boolean; sessionKey?: string } = {}) {
-  // What `initalizeWalletSession` writes; a locked wallet has neither entry.
+  // What `initalizeWalletSession` writes; a locked wallet has none of the entries.
   const held: Record<string, unknown> =
     (opts.unlocked ?? true)
-      ? { encryptionKey: opts.sessionKey ?? SESSION_KEY, [UNLOCKED_KEY]: true }
+      ? {
+          encryptionKey: opts.sessionKey ?? SESSION_KEY,
+          [UNLOCKED_KEY]: true,
+          [UNLOCK_ID_KEY]: UNLOCK_ID,
+        }
       : {};
   const session = {
     get: vi.fn((key: string) => Promise.resolve(key in held ? { [key]: held[key] } : {})),

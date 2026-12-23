@@ -136,6 +136,7 @@ async function agentCall(): Promise<unknown> {
   }
   const wires: AgentCallWires = {
     isUnlocked: () => Promise.resolve(true),
+    readUnlockId: () => Promise.resolve('unlock'),
     readRoot: () => Promise.resolve(disk.root),
     signerFor: (_expected, _readPolicy, checked) => {
       limits = checked;
@@ -150,8 +151,9 @@ async function agentCall(): Promise<unknown> {
     spentToday: notReached,
     fetchCat: notReached,
     availableUtxos: notReached,
+    touchedAmong: notReached,
     contentPorts: notReached,
-    broadcaster: notReached,
+    sendTransaction: notReached,
     bidPoster: notReached,
     askPublisher: notReached,
   };

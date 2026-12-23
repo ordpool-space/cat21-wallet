@@ -32,13 +32,20 @@ import {
   parseCatId,
 } from 'ordpool-sdk/core';
 
-import type { BitcoinNetworkModes, NetworkConfiguration } from '@leather.io/models';
+import type { BitcoinNetworkModes } from '@leather.io/models';
 
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
+import type { SendOrder } from '@shared/cat21/send-order';
+import { SendRefusedError } from '@shared/cat21/send-refusals';
+import { refusalOf, spentCoinText } from '@shared/cat21/spent-coin-refusals';
+import type { SpendOutcome } from '@shared/cat21/spent-outpoints';
 import { LIMITS_UNREADABLE, withLimitsSentence } from '@shared/cat21/stored-agent-policy';
 
 import { stripCat21Prefix, toNetworkLabel } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
-import { declaredCat21Intent } from '@app/pages/cat21-confirm/declared-cat21-intent';
+import {
+  type DeclaredCat21Intent,
+  declaredCat21Intent,
+} from '@app/pages/cat21-confirm/declared-cat21-intent';
 import { resolveCatFundingUtxo } from '@app/pages/cat21-confirm/resolve-cat-funding-utxo';
 
 import { evaluateCat21Caps } from './agent-policy-deps';
@@ -47,6 +54,7 @@ import { validateBidPsbtWithSdk } from './builders/validate-bid-psbt';
 import { type Cat21RpcDeps, Cat21RpcService } from './cat21-rpc.service';
 import { storedAgentAccount } from './decode-agent-policy';
 import type { Cat21ActionKind } from './popup-bridge';
+import type { TouchedCoins } from './spent-coins';
 import type { Cat21Intent, Cat21RpcDenyReason, Cat21RpcResult, SignPurpose } from './types';
 
 /** The signer one call uses, pinned to the account and policy it checked. */
@@ -65,6 +73,8 @@ interface AgentCallSigner {
 export interface AgentCallWires {
   /** Whether `chrome.storage.session` holds the session key; its value is not read. */
   isUnlocked(): Promise<boolean>;
+  /** The id of the unlock the wallet is in; null while it is locked. */
+  readUnlockId(): Promise<string | null>;
   /** The stored redux root (`persist:root`), as redux-persist stores it. */
   readRoot(): Promise<unknown>;
   /**
@@ -83,11 +93,13 @@ export interface AgentCallWires {
   fetchCat(catId: CatId): Promise<Cat21OrdCat>;
   /** The `available` bucket (no cat, no asset) of the native-segwit descriptor. */
   availableUtxos(fingerprint: string, nativeSegwitDescriptor: string): Promise<CoreFundingUtxo[]>;
+  /** Which of these coins a transaction of this wallet holds, or held once; rejects when unknown. */
+  touchedAmong(outpoints: readonly string[]): Promise<TouchedCoins>;
   contentPorts(
     network: BitcoinNetworkModes
   ): Pick<Cat21RpcDeps, 'classifyOutpoint' | 'catUtxoContent'>;
-  /** The broadcast to the network's bitcoin API. */
-  broadcaster(network: NetworkConfiguration): Cat21RpcDeps['broadcast'];
+  /** The one way out for a signed transaction (`createSendTransaction`); answers its txid. */
+  sendTransaction(order: SendOrder): Promise<string>;
   /** The bid post, its session signed by `signBip322`. */
   bidPoster(signBip322: (message: string) => Promise<string>): Cat21RpcDeps['postBid'];
   /** The ask publish, its orderbook session signed with the given BIP-322 signer. */
@@ -114,6 +126,63 @@ function catIdOf(intent: Cat21Intent): string | null {
   return null;
 }
 
+type StoredAccount = NonNullable<ReturnType<typeof storedAgentAccount>>;
+
+function outpointOf({ txid, vout }: { txid: string; vout: number }): string {
+  return `${txid}:${vout}`;
+}
+
+/** Why a coin another transaction of this wallet holds is not signed for. */
+function heldCoinText(outcome: SpendOutcome): string {
+  return spentCoinText(refusalOf(outcome));
+}
+
+/** Which of `coins` are touched; a wallet that cannot tell signs nothing. */
+async function touchedOrRefuse(
+  wires: AgentCallWires,
+  coins: readonly { txid: string; vout: number }[]
+): Promise<TouchedCoins> {
+  try {
+    return await wires.touchedAmong(coins.map(outpointOf));
+  } catch {
+    throw new Error(spentCoinText('spent-coins-unreadable'));
+  }
+}
+
+/**
+ * Sends what the call signed, while the wallet is on the account and the network
+ * the call began on. An agent reads a refusal as `<reason>: <sentence>`.
+ */
+async function sendSigned(
+  rawTx: string,
+  unlockId: string | null,
+  { expected, networkConfiguration }: StoredAccount,
+  wires: AgentCallWires
+): ReturnType<Cat21RpcDeps['broadcast']> {
+  const { accountId } = expected;
+  try {
+    const now = storedAgentAccount(await wires.readRoot(), () => wires.readRoot());
+    if (now?.expected.accountId !== accountId) throw new SendRefusedError('account-changed');
+    const txid = await wires.sendTransaction({
+      rawTx,
+      accountId,
+      unlockId,
+      networkId: networkConfiguration.id,
+      isNetworkNamedBySite: false,
+      isReplacement: false,
+    });
+    return { txid, channel: 'mempool' };
+  } catch (err) {
+    if (!(err instanceof SendRefusedError)) throw err;
+    throw new Error(`${err.reason}: ${err.message}`, { cause: err });
+  }
+}
+
+/** Whether no coin could pay: the SDK's own refusal, raised before anything is signed. */
+function isFundingRefused(result: Cat21RpcResult): boolean {
+  return !result.ok && result.value.detail?.startsWith('funding-pick-failed: ') === true;
+}
+
 export async function runAutonomousCat21Call(
   request: { type: string; payload: Cat21Intent },
   wires: AgentCallWires
@@ -130,6 +199,8 @@ export async function runAutonomousCat21Call(
     return denied('intent-shape-invalid', 'not-autonomous: the background runs autonomous calls');
   }
   if (!(await wires.isUnlocked())) return denied('agent-disabled', 'wallet-locked');
+  // Read before any key, so a lock from here on is seen before anything is sent.
+  const unlockId = await wires.readUnlockId();
 
   const root = await wires.readRoot();
   const stored = storedAgentAccount(root, () => wires.readRoot());
@@ -165,11 +236,20 @@ export async function runAutonomousCat21Call(
   const cat =
     catId === null
       ? null
-      : await wires.fetchCat(catId).then(
-          found => ({ found }),
-          (error: unknown) => ({ error })
-        );
+      : await wires
+          .fetchCat(catId)
+          .then(async found => {
+            const coin = resolveCatFundingUtxo(found, networkLabel);
+            const { held } = await touchedOrRefuse(wires, [coin]);
+            const outcome = held.get(outpointOf(coin));
+            if (outcome) throw new Error(heldCoinText(outcome));
+            return { coin };
+          })
+          .catch((error: unknown) => ({ error }));
   const [fingerprint] = expected.accountId.split(':');
+  const heldOutcomes = new Set<SpendOutcome>();
+  let takesFreedCoins = false;
+  let leftOutFreedCoins = false;
 
   const postBid = wires.bidPoster(message => signer.signOrderbookSessionMessage(message));
   const publishAsk = wires.askPublisher(message => signer.signOrderbookSessionMessage(message));
@@ -195,7 +275,13 @@ export async function runAutonomousCat21Call(
       ),
     spendableUtxos: async () => {
       try {
-        return await wires.availableUtxos(fingerprint, account.nativeSegwitDescriptor);
+        const coins = await wires.availableUtxos(fingerprint, account.nativeSegwitDescriptor);
+        const { held, freed } = await touchedOrRefuse(wires, coins);
+        for (const outcome of held.values()) heldOutcomes.add(outcome);
+        const free = coins.filter(coin => !held.has(outpointOf(coin)));
+        if (takesFreedCoins) return free;
+        leftOutFreedCoins = freed.size > 0;
+        return free.filter(coin => !freed.has(outpointOf(coin)));
       } catch (err) {
         throw new Error(`funding-read-failed: ${err instanceof Error ? err.message : String(err)}`);
       }
@@ -208,7 +294,7 @@ export async function runAutonomousCat21Call(
         );
       }
       if ('error' in cat) throw cat.error;
-      return resolveCatFundingUtxo(cat.found, networkLabel);
+      return cat.coin;
     },
     // An autonomous ask needs no consent; the service asks for it only
     // in manual mode, which runs in the popup.
@@ -229,10 +315,27 @@ export async function runAutonomousCat21Call(
       await signer.confirmPolicy();
       await publishAsk(ask);
     },
-    broadcast: wires.broadcaster(stored.networkConfiguration),
+    broadcast: rawTx => sendSigned(rawTx, unlockId, stored, wires),
   };
 
   const service = new Cat21RpcService(deps);
+  let result = await runDeclared(service, declared);
+  // Coins the network freed again pay only when no other coin does.
+  if (isFundingRefused(result) && leftOutFreedCoins) {
+    takesFreedCoins = true;
+    result = await runDeclared(service, declared);
+  }
+  if (result.ok || heldOutcomes.size === 0 || !isFundingRefused(result)) return result;
+  // The coins that are left out are why none can pay.
+  const why = heldCoinText(heldOutcomes.has('sent') ? 'sent' : 'unclear');
+  const detail = `${result.value.detail} (${why})`;
+  return { ok: false, value: { ...result.value, detail } };
+}
+
+function runDeclared(
+  service: Cat21RpcService,
+  declared: DeclaredCat21Intent
+): Promise<Cat21RpcResult> {
   switch (declared.kind) {
     case 'mint':
       return service.mint(declared.intent, 'mcp-nmh');

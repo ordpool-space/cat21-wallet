@@ -1,0 +1,400 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { WalletDefaultNetworkConfigurationIds as NetworkIds } from '@leather.io/models';
+
+import { UNCONFIRMED_ASK_MS } from '@shared/cat21/spent-coin-refusals';
+import type { SpendAttempt } from '@shared/cat21/spent-outpoints';
+
+import { createOneAtATime } from './one-at-a-time';
+import type { CoinQuestion, CoinSpend } from './outspend-read';
+import { RELEASE_MS, SECOND_LOOK_MS, createSpentCoins } from './spent-coins';
+
+const KEY = 'cat21:spent-coins';
+const ACCOUNT = 'aabbccdd:0';
+const COIN = `${'a1'.repeat(32)}:0`;
+const OTHER = `${'a2'.repeat(32)}:1`;
+const TX_A = 'b1'.repeat(32);
+const TX_B = 'b2'.repeat(32);
+
+/** One browser session: its storage outlives the workers started on it. */
+function browserSession() {
+  const items = new Map<string, unknown>();
+  const fails = { get: false, set: false };
+  const clock = { ms: 1_000_000 };
+  let tries = 0;
+  const readSpend = vi.fn((_network: NetworkIds, _question: CoinQuestion) =>
+    Promise.resolve<CoinSpend>('unspent')
+  );
+  const area = {
+    get: (key: string) =>
+      fails.get
+        ? Promise.reject(new Error('storage is gone'))
+        : Promise.resolve(items.has(key) ? { [key]: structuredClone(items.get(key)) } : {}),
+    set: (entries: Record<string, unknown>) => {
+      if (fails.set) return Promise.reject(new Error('QUOTA_BYTES'));
+      for (const [key, value] of Object.entries(entries)) items.set(key, structuredClone(value));
+      return Promise.resolve();
+    },
+  };
+  return {
+    items,
+    fails,
+    clock,
+    readSpend,
+    startWorker: () =>
+      createSpentCoins({ area, inTurn: createOneAtATime(), now: () => clock.ms, readSpend }),
+    /** One try to send `txid`, which spends `outpoints`. */
+    tryOf(txid: string, outpoints = [COIN], network = NetworkIds.mainnet): SpendAttempt {
+      tries += 1;
+      return { id: `try-${tries}`, txid, accountId: ACCOUNT, outpoints, network };
+    },
+  };
+}
+
+type Worker = ReturnType<typeof createSpentCoins>;
+
+async function heldBy(worker: Worker) {
+  return Object.fromEntries((await worker.touchedAmong([COIN, OTHER])).held);
+}
+async function freedBy(worker: Worker) {
+  return [...(await worker.touchedAmong([COIN, OTHER])).freed];
+}
+
+describe('a transaction is noted before it is sent', () => {
+  it('its coins are held from then on, also by the next worker', async () => {
+    const { startWorker, tryOf } = browserSession();
+    const worker = startWorker();
+    expect(await heldBy(worker)).toEqual({});
+    const attempt = tryOf(TX_A);
+    expect(await worker.hold(attempt)).toBeNull();
+    expect(await heldBy(startWorker())).toEqual({ [COIN]: 'unclear' });
+    await startWorker().settle(attempt, 'sent');
+    expect(await heldBy(startWorker())).toEqual({ [COIN]: 'sent' });
+  });
+
+  it('the note says which transaction of which account, where, when and what became of it', async () => {
+    const { startWorker, tryOf, items, clock } = browserSession();
+    const attempt = tryOf(TX_A, [COIN], NetworkIds.testnet4);
+    await startWorker().hold(attempt);
+    const note = { id: attempt.id, txid: TX_A, accountId: ACCOUNT, at: clock.ms };
+    const coin = { network: NetworkIds.testnet4, answer: null, wasFreed: false };
+    expect(items.get(KEY)).toEqual({
+      [COIN]: { ...coin, notes: [{ ...note, outcome: 'unclear' }] },
+    });
+    clock.ms += 1_000;
+    await startWorker().settle(attempt, 'sent');
+    expect(items.get(KEY)).toEqual({
+      [COIN]: { ...coin, notes: [{ ...note, at: clock.ms, outcome: 'sent' }] },
+    });
+  });
+
+  it('of two transactions over one coin in the same moment one gets through', async () => {
+    const { startWorker, tryOf } = browserSession();
+    const worker = startWorker();
+    const answers = await Promise.all([worker.hold(tryOf(TX_A)), worker.hold(tryOf(TX_B))]);
+    expect(answers).toEqual([null, 'unclear']);
+  });
+
+  it('with one of its two coins taken it leaves no note on either', async () => {
+    const { startWorker, tryOf, items } = browserSession();
+    const worker = startWorker();
+    const first = tryOf(TX_A);
+    await worker.hold(first);
+    await worker.settle(first, 'sent');
+    const before = structuredClone(items.get(KEY));
+    expect(await worker.hold(tryOf(TX_B, [OTHER, COIN]))).toBe('sent');
+    expect(items.get(KEY)).toEqual(before);
+    expect(await heldBy(worker)).toEqual({ [COIN]: 'sent' });
+  });
+
+  it('the same transaction may be sent again, whatever became of it', async () => {
+    const { startWorker, tryOf } = browserSession();
+    const worker = startWorker();
+    const first = tryOf(TX_A);
+    await worker.hold(first);
+    expect(await worker.hold(tryOf(TX_A))).toBeNull();
+    await worker.settle(first, 'sent');
+    const again = tryOf(TX_A);
+    expect(await worker.hold(again)).toBeNull();
+    // The second answer says nothing about the first.
+    await worker.settle(again, 'unclear');
+    expect(await worker.hold(tryOf(TX_B))).toBe('sent');
+  });
+
+  it('a refusal takes its own note away, on every coin, and no other', async () => {
+    const { startWorker, tryOf, items } = browserSession();
+    const worker = startWorker();
+    const first = tryOf(TX_A);
+    const again = tryOf(TX_A, [COIN, OTHER]);
+    await worker.hold(first);
+    await worker.hold(again);
+    await startWorker().settle(again, 'refused');
+    expect(await heldBy(worker)).toEqual({ [COIN]: 'unclear' });
+    await worker.settle(first, 'refused');
+    expect(items.get(KEY)).toEqual({});
+    expect(await worker.hold(tryOf(TX_B))).toBeNull();
+  });
+});
+
+describe('a transaction that replaces another on purpose', () => {
+  it('holds the coins alone once it is sent', async () => {
+    const { startWorker, tryOf, clock, readSpend } = browserSession();
+    const worker = startWorker();
+    const first = tryOf(TX_A);
+    await worker.hold(first);
+    await worker.settle(first, 'sent');
+    const bump = tryOf(TX_B);
+    expect(await worker.hold(bump, { isReplacement: true })).toBeNull();
+    await worker.settle(bump, 'sent', { isReplacement: true });
+    clock.ms += RELEASE_MS;
+    await heldBy(worker);
+    expect(readSpend.mock.calls).toEqual([['mainnet', { outpoint: COIN, spentBy: [TX_B] }]]);
+  });
+
+  it.each(['refused', 'unclear'] as const)(
+    'leaves the first one its note when its own answer is %s',
+    async outcome => {
+      const { startWorker, tryOf } = browserSession();
+      const worker = startWorker();
+      const first = tryOf(TX_A);
+      await worker.hold(first);
+      await worker.settle(first, 'sent');
+      const bump = tryOf(TX_B);
+      await worker.hold(bump, { isReplacement: true });
+      await worker.settle(bump, outcome, { isReplacement: true });
+      expect(await heldBy(worker)).toEqual({ [COIN]: 'sent' });
+      expect(await worker.hold(tryOf(TX_A))).toBeNull();
+    }
+  );
+});
+
+describe('the network frees a coin', () => {
+  it.each(['sent', 'unclear', null] as const)(
+    '10 minutes after its last note, on the second "unspent" a minute later (answer: %s)',
+    async outcome => {
+      const { startWorker, tryOf, clock, readSpend } = browserSession();
+      const attempt = tryOf(TX_A);
+      const first = startWorker();
+      await first.hold(attempt);
+      // Without an answer the worker ended between the note and the request.
+      if (outcome) await first.settle(attempt, outcome);
+      const held = { [COIN]: outcome ?? 'unclear' };
+
+      expect([RELEASE_MS, SECOND_LOOK_MS]).toEqual([600_000, 60_000]);
+      clock.ms += RELEASE_MS - 1;
+      expect(await heldBy(startWorker())).toEqual(held);
+      expect(readSpend).not.toHaveBeenCalled();
+      clock.ms += 1;
+      expect(await heldBy(startWorker())).toEqual(held);
+      expect(readSpend).toHaveBeenCalledTimes(1);
+      clock.ms += SECOND_LOOK_MS - 1;
+      expect(await heldBy(startWorker())).toEqual(held);
+      expect(readSpend).toHaveBeenCalledTimes(1);
+      clock.ms += 1;
+      expect(await heldBy(startWorker())).toEqual({});
+      expect(readSpend).toHaveBeenCalledTimes(2);
+
+      // It is known as freed from then on, and another transaction may have it.
+      expect(await freedBy(startWorker())).toEqual([COIN]);
+      const next = tryOf(TX_B);
+      expect(await startWorker().hold(next)).toBeNull();
+      expect(await freedBy(startWorker())).toEqual([]);
+      await startWorker().settle(next, 'refused');
+      expect(await freedBy(startWorker())).toEqual([COIN]);
+      expect(readSpend).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it('not when it knows the transaction again a minute after the first "unspent"', async () => {
+    const { startWorker, tryOf, clock, readSpend } = browserSession();
+    const worker = startWorker();
+    await worker.hold(tryOf(TX_A));
+    clock.ms += RELEASE_MS;
+    expect(await heldBy(worker)).toEqual({ [COIN]: 'unclear' });
+    clock.ms += SECOND_LOOK_MS;
+    readSpend.mockResolvedValueOnce('unconfirmed');
+    expect(await heldBy(worker)).toEqual({ [COIN]: 'sent' });
+    // The next look is an hour later, and one "unspent" is not enough then either.
+    expect(UNCONFIRMED_ASK_MS).toBe(3_600_000);
+    clock.ms += UNCONFIRMED_ASK_MS - 1;
+    await heldBy(worker);
+    expect(readSpend).toHaveBeenCalledTimes(2);
+    clock.ms += 1;
+    expect(await heldBy(worker)).toEqual({ [COIN]: 'unclear' });
+    clock.ms += SECOND_LOOK_MS;
+    expect(await heldBy(worker)).toEqual({});
+  });
+
+  it('not by two answers of the same moment', async () => {
+    const { startWorker, tryOf, clock } = browserSession();
+    const worker = startWorker();
+    await worker.hold(tryOf(TX_A));
+    clock.ms += RELEASE_MS;
+    await Promise.all([heldBy(worker), heldBy(worker), heldBy(worker)]);
+    expect(await heldBy(worker)).toEqual({ [COIN]: 'unclear' });
+  });
+
+  it('not when a question fails', async () => {
+    const { startWorker, tryOf, clock, readSpend } = browserSession();
+    const worker = startWorker();
+    await worker.hold(tryOf(TX_A));
+    clock.ms += RELEASE_MS;
+    readSpend.mockRejectedValueOnce(new Error('outspends: HTTP 503'));
+    expect(await heldBy(worker)).toEqual({ [COIN]: 'unclear' });
+    clock.ms += SECOND_LOOK_MS;
+    expect(await heldBy(worker)).toEqual({ [COIN]: 'unclear' });
+    clock.ms += SECOND_LOOK_MS;
+    readSpend.mockRejectedValueOnce(new Error('outspends: HTTP 503'));
+    expect(await heldBy(worker)).toEqual({ [COIN]: 'unclear' });
+    expect(await heldBy(worker)).toEqual({});
+  });
+
+  it('not with an answer from before the last note', async () => {
+    const { startWorker, tryOf, clock, readSpend } = browserSession();
+    const worker = startWorker();
+    await worker.hold(tryOf(TX_A));
+    clock.ms += RELEASE_MS;
+    await heldBy(worker);
+    clock.ms += SECOND_LOOK_MS;
+    readSpend.mockImplementationOnce(async () => {
+      await worker.hold(tryOf(TX_A));
+      return 'unspent';
+    });
+    expect(await heldBy(worker)).toEqual({ [COIN]: 'unclear' });
+    clock.ms += RELEASE_MS - 1;
+    await heldBy(worker);
+    expect(readSpend).toHaveBeenCalledTimes(2);
+    clock.ms += 1;
+    // Both answers count from the last note on.
+    expect(await heldBy(worker)).toEqual({ [COIN]: 'unclear' });
+  });
+
+  it('never once a block holds the transaction that spends it', async () => {
+    const { startWorker, tryOf, clock, readSpend } = browserSession();
+    const worker = startWorker();
+    const attempt = tryOf(TX_A);
+    await worker.hold(attempt);
+    clock.ms += RELEASE_MS;
+    readSpend.mockResolvedValueOnce('confirmed');
+    expect(await heldBy(worker)).toEqual({ [COIN]: 'sent' });
+    await worker.settle(attempt, 'refused');
+    clock.ms += UNCONFIRMED_ASK_MS * 24;
+    expect(await heldBy(worker)).toEqual({ [COIN]: 'sent' });
+    expect(readSpend).toHaveBeenCalledTimes(1);
+    expect(await worker.hold(tryOf(TX_B))).toBe('sent');
+  });
+
+  it('on two answers also when its last note was refused meanwhile', async () => {
+    const { startWorker, tryOf, clock, readSpend } = browserSession();
+    const worker = startWorker();
+    const attempt = tryOf(TX_A);
+    await worker.hold(attempt);
+    clock.ms += RELEASE_MS;
+    readSpend.mockResolvedValueOnce('unconfirmed');
+    await heldBy(worker);
+    await worker.settle(attempt, 'refused');
+    clock.ms += UNCONFIRMED_ASK_MS;
+    expect(await heldBy(worker)).toEqual({ [COIN]: 'unclear' });
+    clock.ms += SECOND_LOOK_MS;
+    expect(await heldBy(worker)).toEqual({});
+  });
+});
+
+it('each coin is asked of its own network, with every transaction noted on it', async () => {
+  const { startWorker, tryOf, clock, readSpend } = browserSession();
+  const worker = startWorker();
+  await worker.hold(tryOf(TX_A, [COIN], NetworkIds.testnet4));
+  await worker.hold(tryOf(TX_B, [COIN], NetworkIds.testnet4), { isReplacement: true });
+  await worker.hold(tryOf(TX_B, [OTHER], NetworkIds.mainnet));
+  clock.ms += RELEASE_MS;
+  expect(await heldBy(worker)).toEqual({ [COIN]: 'unclear', [OTHER]: 'unclear' });
+  expect(readSpend.mock.calls).toEqual([
+    ['testnet4', { outpoint: COIN, spentBy: [TX_A, TX_B] }],
+    ['mainnet', { outpoint: OTHER, spentBy: [TX_B] }],
+  ]);
+});
+
+describe('storage that does not work', () => {
+  it('refuses when a note is not stored, and notes nothing later', async () => {
+    const { startWorker, tryOf, fails } = browserSession();
+    const worker = startWorker();
+    fails.set = true;
+    await expect(worker.hold(tryOf(TX_A))).rejects.toThrow('spent-coins-unreadable');
+    fails.set = false;
+    expect(await heldBy(worker)).toEqual({});
+  });
+
+  it('leaves the note from before the request when the answer is not stored', async () => {
+    const { startWorker, tryOf, fails } = browserSession();
+    const worker = startWorker();
+    const attempt = tryOf(TX_A);
+    await worker.hold(attempt);
+    fails.set = true;
+    await worker.settle(attempt, 'refused');
+    fails.set = false;
+    expect(await heldBy(startWorker())).toEqual({ [COIN]: 'unclear' });
+  });
+
+  const note = { id: 'a', txid: TX_A, accountId: ACCOUNT, at: 1, outcome: 'sent' };
+  const coin = { network: 'mainnet', notes: [note], answer: null, wasFreed: false };
+  it.each([
+    ['no record', []],
+    ['another outpoint', { nowhere: coin }],
+    ['another network', { [COIN]: { ...coin, network: 'elsewhere' } }],
+    ['another note', { [COIN]: { ...coin, notes: [{ ...note, txid: 'b1' }] } }],
+    ['a note of no account', { [COIN]: { ...coin, notes: [{ ...note, accountId: undefined }] } }],
+    ['another answer', { [COIN]: { ...coin, answer: { spend: 'spent', since: 1, at: 1 } } }],
+    ['nothing known of a coin', { [COIN]: { ...coin, notes: [] } }],
+  ])('is never read as empty: %s', async (_label, stored) => {
+    const { startWorker, tryOf, items } = browserSession();
+    items.set(KEY, stored);
+    await expect(startWorker().touchedAmong([])).rejects.toThrow('spent-coins-unreadable');
+    await expect(startWorker().hold(tryOf(TX_A))).rejects.toThrow('spent-coins-unreadable');
+    expect(items.get(KEY)).toEqual(stored);
+  });
+
+  it('refuses when it cannot be read', async () => {
+    const { startWorker, tryOf, fails } = browserSession();
+    fails.get = true;
+    await expect(startWorker().touchedAmong([COIN])).rejects.toThrow('spent-coins-unreadable');
+    await expect(startWorker().hold(tryOf(TX_A))).rejects.toThrow('spent-coins-unreadable');
+  });
+});
+
+describe('what else goes with the notes', () => {
+  it('is written in the one call that writes them', async () => {
+    const set = vi.fn((_items: Record<string, unknown>) => Promise.resolve());
+    const worker = createSpentCoins({
+      area: { get: () => Promise.resolve({}), set },
+      inTurn: createOneAtATime(),
+      now: () => 1,
+      readSpend: () => Promise.resolve<CoinSpend>('unspent'),
+    });
+    const { tryOf } = browserSession();
+    await worker.hold(tryOf(TX_A), { alsoStore: { 'a-request': 'sending' } });
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(set.mock.calls[0][0]).toMatchObject({
+      'a-request': 'sending',
+      [KEY]: { [COIN]: expect.anything() },
+    });
+  });
+
+  it('stays out with them when a condition refuses, which is asked under the lock', async () => {
+    const { startWorker, tryOf, items } = browserSession();
+    const worker = startWorker();
+    const asked = Promise.withResolvers<void>();
+    const refused = worker.hold(tryOf(TX_A), {
+      assertMayHold: () => asked.promise,
+      alsoStore: { 'a-request': 'sending' },
+    });
+    let isNextDone = false;
+    const next = worker.hold(tryOf(TX_B, [OTHER])).then(() => (isNextDone = true));
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(isNextDone).toBe(false);
+    asked.reject(new Error('no longer open'));
+    await expect(refused).rejects.toThrow('no longer open');
+    await next;
+    expect([...items.keys()]).toEqual([KEY]);
+    expect(await heldBy(worker)).toEqual({ [OTHER]: 'unclear' });
+  });
+});

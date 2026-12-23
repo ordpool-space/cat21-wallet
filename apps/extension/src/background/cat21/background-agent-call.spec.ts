@@ -6,6 +6,7 @@ import {
   BIP84_SECOND_ADDRESS,
   BIP86_FIRST_ADDRESS,
   FINGERPRINT,
+  UNLOCK_ID,
   areas,
   storedRoot,
 } from '@tests/unit/key-access-fixtures';
@@ -18,6 +19,8 @@ import {
 } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { WalletDefaultNetworkConfigurationIds, defaultNetworksKeyedById } from '@leather.io/models';
+
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
 import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
 
@@ -25,7 +28,12 @@ import { type AgentCallWires, runAutonomousCat21Call } from './background-agent-
 import { type ExpectedAccount, createBackgroundSigner, keyAccessOn } from './background-signer';
 import { ordContentPorts } from './cat21-deps-io';
 import type { Cat21RpcDeps } from './cat21-rpc.service';
+import { createOneAtATime } from './one-at-a-time';
+import { assertOrderInUse } from './order-in-use';
+import type { CoinSpend } from './outspend-read';
+import { createSendTransaction } from './send-transaction';
 import { createSpendLedger } from './spend-ledger';
+import { RELEASE_MS, SECOND_LOOK_MS, createSpentCoins } from './spent-coins';
 import type { Cat21Intent } from './types';
 
 // The decryption key access runs, observed: the same function, a spy around it.
@@ -118,8 +126,41 @@ async function harness(
   const postBid = vi.fn((_bid: Parameters<Cat21RpcDeps['postBid']>[0]) => Promise.resolve());
   const publishAsk = vi.fn((_ask: Parameters<Cat21RpcDeps['publishAsk']>[0]) => Promise.resolve());
   const sessionSigners: ((message: string) => Promise<string>)[] = [];
+  const session = new Map<string, unknown>();
+  const unlock = { id: await keyAccess.readUnlockId() };
+  const clock = { ms: Date.parse('2026-12-12T12:00:00Z') };
+  const storage = { fails: false };
+  const spentCoins = createSpentCoins({
+    area: {
+      get: key =>
+        storage.fails
+          ? Promise.reject(new Error('storage is gone'))
+          : Promise.resolve(session.has(key) ? { [key]: structuredClone(session.get(key)) } : {}),
+      set: items => {
+        for (const [k, v] of Object.entries(items)) session.set(k, structuredClone(v));
+        return Promise.resolve();
+      },
+    },
+    inTurn: createOneAtATime(),
+    now: () => clock.ms,
+    readSpend: () => Promise.resolve<CoinSpend>('unspent'),
+  });
+  const sendTransaction = createSendTransaction({
+    coins: spentCoins,
+    networkOf: id =>
+      Promise.resolve(Object.values(defaultNetworksKeyedById).find(network => network.id === id)),
+    conditions: [
+      order =>
+        assertOrderInUse(order, {
+          readUnlockId: () => Promise.resolve(unlock.id),
+          readRoot: () => Promise.resolve(root),
+        }),
+    ],
+    post: async (_bitcoinUrl, rawTx) => new Response((await broadcast(rawTx)).txid),
+  });
   const wires: AgentCallWires = {
     isUnlocked: () => keyAccess.isUnlocked(),
+    readUnlockId: () => Promise.resolve(unlock.id),
     readRoot: vi.fn(() => Promise.resolve(root)),
     signerFor: (expected: ExpectedAccount, readPolicy, checkedPolicy) =>
       createBackgroundSigner({
@@ -133,13 +174,14 @@ async function harness(
     spentToday: id => ledger.spentToday(id),
     fetchCat: vi.fn(() => Promise.resolve(opts.cat ?? CAT)),
     availableUtxos: vi.fn(() => Promise.resolve([FUNDING])),
+    touchedAmong: outpoints => spentCoins.touchedAmong(outpoints),
     contentPorts: () => ({
       classifyOutpoint: () => Promise.resolve('clean' as const),
       catUtxoContent: {
         inspectCatUtxo: (outpoint: string) => Promise.resolve(onlyTheCat(outpoint)),
       },
     }),
-    broadcaster: () => broadcast,
+    sendTransaction,
     bidPoster: () => postBid,
     askPublisher: signBip322 => {
       sessionSigners.push(signBip322);
@@ -163,6 +205,12 @@ async function harness(
     sessionSigners,
     switchAgentModeOff,
     storePolicy,
+    spentCoins,
+    clock,
+    storage,
+    root,
+    session,
+    unlock,
   };
 }
 
@@ -767,5 +815,204 @@ describe('an autonomous call with many coins while the content index is silent',
     vi.useRealTimers();
     vi.stubGlobal('fetch', nothingOnIt);
     expect(await mint()).toMatchObject({ ok: true, value: { kind: 'broadcast' } });
+  });
+});
+
+describe('a coin another transaction of this wallet holds', () => {
+  const SECOND = { txid: 'ac'.repeat(32), vout: 0, value: 200_000 };
+  const mint = {
+    type: 'cat21_mint',
+    payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2, mode: 'autonomous' as const },
+  };
+  const transfer = {
+    type: 'cat21_transfer',
+    payload: {
+      catId: CAT_ID,
+      recipient: BIP84_SECOND_ADDRESS,
+      feeRate: 2,
+      mode: 'autonomous' as const,
+    },
+  };
+
+  function outpointOf({ txid, vout }: { txid: string; vout: number }) {
+    return `${txid}:${vout}`;
+  }
+  function inputsOf(rawHex: string) {
+    const tx = btc.Transaction.fromRaw(hex.decode(rawHex));
+    return Array.from({ length: tx.inputsLength }, (_, i) => {
+      const { txid, index } = tx.getInput(i);
+      return `${hex.encode(txid ?? new Uint8Array())}:${index}`;
+    });
+  }
+
+  /** The account with `coins`, those of `held` in another transaction. */
+  async function account(coins: (typeof FUNDING)[], held: string[]) {
+    const all = await harness();
+    vi.mocked(all.wires.availableUtxos).mockResolvedValue(coins);
+    const other = {
+      id: 'other',
+      txid: 'cc'.repeat(32),
+      accountId: ACCOUNT_ID,
+      outpoints: held,
+      network: WalletDefaultNetworkConfigurationIds.mainnet,
+    };
+    if (held.length > 0) {
+      await all.spentCoins.hold(other);
+      await all.spentCoins.settle(other, 'sent');
+    }
+    return all;
+  }
+
+  it('is left out: two calls one after the other pay with two coins', async () => {
+    const { wires, broadcast } = await account([FUNDING, SECOND], []);
+    // The server still lists both coins for the second call.
+    expect(await runAutonomousCat21Call(mint, wires)).toMatchObject({ ok: true });
+    expect(await runAutonomousCat21Call(mint, wires)).toMatchObject({ ok: true });
+    expect(broadcast.mock.calls.map(([rawHex]) => inputsOf(rawHex))).toEqual([
+      [outpointOf(FUNDING)],
+      [outpointOf(SECOND)],
+    ]);
+  });
+
+  it('is named when no other coin can pay, and nothing is signed', async () => {
+    const { wires, broadcast, ledger } = await account([FUNDING], [outpointOf(FUNDING)]);
+    const result = await runAutonomousCat21Call(mint, wires);
+    expect(result).toMatchObject({
+      ok: false,
+      value: {
+        reason: 'intent-invariant-violated',
+        detail: expect.stringMatching(/^funding-pick-failed: .*\(coin-already-spent: This coin /u),
+      },
+    });
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+
+  it('does not move with its cat, and nothing is signed', async () => {
+    const { wires, broadcast, ledger } = await account([FUNDING], [`${CAT_TXID}:0`]);
+    const result = await runAutonomousCat21Call(transfer, wires);
+    expect(result).toMatchObject({
+      ok: false,
+      value: { detail: expect.stringContaining('cat-utxo-resolve-failed: coin-already-spent: ') },
+    });
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+
+  it('is found once more before the request leaves: nothing is sent', async () => {
+    const { wires, broadcast, spentCoins } = await account([FUNDING], []);
+    const { contentPorts } = wires;
+    wires.contentPorts = network => ({
+      ...contentPorts(network),
+      // Another transaction takes the coin after this call chose it.
+      classifyOutpoint: async outpoint => {
+        await spentCoins.hold({
+          id: 'window',
+          txid: 'cd'.repeat(32),
+          accountId: ACCOUNT_ID,
+          outpoints: [outpoint],
+          network: WalletDefaultNetworkConfigurationIds.mainnet,
+        });
+        return 'clean';
+      },
+    });
+    const result = await runAutonomousCat21Call(mint, wires);
+    expect(result).toMatchObject({
+      ok: false,
+      value: { reason: 'broadcast-failed', detail: expect.stringContaining('coin-maybe-spent: ') },
+    });
+    expect(broadcast).not.toHaveBeenCalled();
+  });
+
+  it('is chosen last once the network freed it', async () => {
+    const held = [outpointOf(FUNDING)];
+    const { wires, broadcast, spentCoins, clock } = await account([FUNDING, SECOND], held);
+    clock.ms += RELEASE_MS;
+    await spentCoins.touchedAmong(held);
+    clock.ms += SECOND_LOOK_MS;
+    expect(await runAutonomousCat21Call(mint, wires)).toMatchObject({ ok: true });
+    expect(await runAutonomousCat21Call(mint, wires)).toMatchObject({ ok: true });
+    // FUNDING is the smaller coin, which the choice by value takes first.
+    expect(broadcast.mock.calls.map(([rawHex]) => inputsOf(rawHex))).toEqual([
+      [outpointOf(SECOND)],
+      [outpointOf(FUNDING)],
+    ]);
+  });
+
+  it('may be any coin when the notes cannot be read: nothing is signed', async () => {
+    const { wires, broadcast, ledger, storage } = await account([FUNDING], []);
+    storage.fails = true;
+    for (const call of [mint, transfer]) {
+      const result = await runAutonomousCat21Call(call, wires);
+      expect(result).toMatchObject({
+        ok: false,
+        value: { detail: expect.stringContaining('spent-coins-unreadable: ') },
+      });
+    }
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+});
+
+describe('what the agent signed is sent only from the wallet as the call found it', () => {
+  const mint = {
+    type: 'cat21_mint',
+    payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2, mode: 'autonomous' as const },
+  };
+
+  /** A mint, with `change` made to the wallet right after it was signed. */
+  async function mintWith(change: (all: Awaited<ReturnType<typeof harness>>) => void) {
+    const all = await harness();
+    const { wires } = all;
+    const { signerFor } = wires;
+    wires.signerFor = (...args) => {
+      const signer = signerFor(...args);
+      return {
+        ...signer,
+        signSilently: async (...signed) => {
+          const psbt = await signer.signSilently(...signed);
+          change(all);
+          return psbt;
+        },
+      };
+    };
+    const result = await runAutonomousCat21Call(mint, wires);
+    return { ...all, result };
+  }
+
+  it('as long as nothing changed', async () => {
+    const { result, broadcast } = await mintWith(() => undefined);
+    expect(result).toMatchObject({ ok: true });
+    expect(broadcast).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [
+      'another account is active',
+      { active: { account: { fingerprint: FINGERPRINT, accountIndex: 1 } } },
+      'account-changed: ',
+    ],
+    ['another network is set', { networks: { currentNetworkId: 'testnet4' } }, 'network-changed: '],
+    ['the wallet is gone', { wallets: { ids: [], entities: {} } }, 'account-changed: '],
+  ])('not once %s', async (_label, stored, reason) => {
+    const { result, broadcast, session } = await mintWith(({ root }) => {
+      Object.assign(root, stored);
+    });
+    expect(result).toMatchObject({ ok: false, value: { detail: expect.stringContaining(reason) } });
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(session.size).toBe(0);
+  });
+
+  it('not once it was locked, also when it is unlocked again', async () => {
+    const { result, broadcast, session } = await mintWith(({ unlock }) => {
+      unlock.id = 'a later unlock';
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      value: { detail: expect.stringContaining('locked: ') },
+    });
+    expect(JSON.stringify(result)).not.toContain(UNLOCK_ID);
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(session.size).toBe(0);
   });
 });

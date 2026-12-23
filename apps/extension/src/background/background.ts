@@ -8,7 +8,7 @@ import '@shared/install-stacks-switch-off';
 
 import type { AgentPolicy } from 'ordpool-sdk/core';
 
-import { bitcoinClient } from '@leather.io/query';
+import { defaultNetworksKeyedById } from '@leather.io/models';
 import type { RpcRequests } from '@leather.io/rpc';
 import {
   getCat21OrdApiClient,
@@ -24,11 +24,7 @@ import { CONTENT_SCRIPT_PORT, type LegacyMessageFromContentScript } from '@share
 import { warnUsersAboutDevToolsDangers } from '@shared/utils/dev-tools-warning-log';
 
 import { forgetCoinOrder } from '@app/features/plain-send-coins/classify-coin';
-import {
-  broadcastViaBitcoinApi,
-  catFundingCoins,
-  toBidNetwork,
-} from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
+import { catFundingCoins, toBidNetwork } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
 
 import { queueAnalyticsRequest } from './background-analytics';
 import { resolveAcceptBid } from './cat21/accept-bid-resolver';
@@ -40,6 +36,7 @@ import {
   type ExpectedAccount,
   createBackgroundSigner,
   keyAccessOn,
+  lockOldSession,
   readPublicAccount,
 } from './cat21/background-signer';
 import {
@@ -49,12 +46,18 @@ import {
   publishAskWithSession,
 } from './cat21/cat21-deps-io';
 import { isOwnExtensionPageSender } from './cat21/cat21-result-bus';
-import { decodeWalletProbeState } from './cat21/decode-wallet-probe-state';
+import { decodeWalletProbeState, storedNetworkOf } from './cat21/decode-wallet-probe-state';
 import { initBackgroundServices } from './cat21/init-background-services';
 import { installCat21NmhAgent } from './cat21/install-cat21-nmh-agent';
 import { makeReadOnlyProbeWires } from './cat21/make-read-only-probe-wires';
 import { answerCat21SpendPort } from './cat21/manual-spend-booking';
+import { createOneAtATime } from './cat21/one-at-a-time';
+import { assertOrderInUse } from './cat21/order-in-use';
+import { readCoinSpend } from './cat21/outspend-read';
+import { postTransaction } from './cat21/post-transaction';
+import { createSendTransaction } from './cat21/send-transaction';
 import { createSpendLedger } from './cat21/spend-ledger';
+import { createSpentCoins } from './cat21/spent-coins';
 import { initContextMenuActions } from './init-context-menus';
 import { answerClosedRequests, answerReturnedDocument } from './messaging/answer-closed-request';
 import { internalBackgroundMessageHandler } from './messaging/internal-methods/message-handler';
@@ -184,8 +187,24 @@ initBackgroundServices(() => cat21ProbeStateCache.read().networkConfiguration);
 // HACK -- Cat21: the agent's spend ledger, one per service worker, so every
 // booking of every call goes through its one queue.
 const spendLedger = createSpendLedger({ local: chrome.storage.local, now: () => new Date() });
+// HACK -- Cat21: the one queue of the session records that are written together.
+const sessionRecordsInTurn = createOneAtATime();
+// HACK -- Cat21: the coins this wallet's transactions spend, one per service
+// worker, so every check and note goes through its one queue. Each coin is
+// asked for at the built-in server of its own network.
+const spentCoins = createSpentCoins({
+  area: chrome.storage.session,
+  inTurn: sessionRecordsInTurn,
+  now: () => Date.now(),
+  readSpend: (network, question) =>
+    readCoinSpend(defaultNetworksKeyedById[network].chain.bitcoin.bitcoinUrl, question),
+});
 // HACK -- Cat21: key access on this worker's storage areas.
 const keyAccess = keyAccessOn({ session: chrome.storage.session, local: chrome.storage.local });
+// HACK -- Cat21: a session whose unlock has no id is locked once (`lockSessionWithoutId`).
+lockOldSession(chrome.storage.session).catch((err: unknown) => {
+  logger.error('A session without an unlock id was not locked', err);
+});
 // HACK -- Cat21: a locked wallet stores no answer for a site.
 askLockWith(() => keyAccess.isUnlocked());
 // HACK -- Cat21: orderbook session tokens of the agent's bids, kept in this
@@ -205,6 +224,21 @@ const orderbookSessionStorage = {
 async function readPersistedRoot(): Promise<unknown> {
   return (await chrome.storage.local.get('persist:root'))['persist:root'];
 }
+
+// HACK -- Cat21: the one way a bitcoin transaction leaves this worker, one per
+// worker, so the same transaction asked for twice at a time is sent once.
+const sendTransaction = createSendTransaction({
+  coins: spentCoins,
+  networkOf: async id => storedNetworkOf(await readPersistedRoot(), id),
+  conditions: [
+    order =>
+      assertOrderInUse(order, {
+        readUnlockId: () => keyAccess.readUnlockId(),
+        readRoot: readPersistedRoot,
+      }),
+  ],
+  post: postTransaction,
+});
 
 // HACK -- Cat21: the background signer for one account on this worker's
 // ledger, its policy read by `readPolicy` each time it asks.
@@ -264,20 +298,16 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
   const checksSignal = agentCheckSignals.forCall();
   return runAutonomousCat21Call(request, {
     isUnlocked: () => keyAccess.isUnlocked(),
+    readUnlockId: () => keyAccess.readUnlockId(),
     readRoot: readPersistedRoot,
     signerFor: signerOnLedger,
     spentToday: accountId => spendLedger.spentToday(accountId),
     // Read now, not from a cache: a cat that moved is checked where it is.
     fetchCat: catId => fetchCatById(getCat21OrdApiClient(), catId, { skipCache: true }),
     availableUtxos: readAvailableUtxos,
+    touchedAmong: outpoints => spentCoins.touchedAmong(outpoints),
     contentPorts: network => ordContentPorts(network, () => checksSignal),
-    broadcaster: network =>
-      broadcastViaBitcoinApi(rawHex =>
-        bitcoinClient({
-          networkName: network.chain.bitcoin.bitcoinNetwork,
-          basePath: network.chain.bitcoin.bitcoinUrl,
-        }).transactionsApi.broadcastTransaction(rawHex)
-      ),
+    sendTransaction,
     bidPoster: signBip322 => postBidWithSession({ signBip322, storage: orderbookSessionStorage }),
     askPublisher: signBip322 =>
       publishAskWithSession({
