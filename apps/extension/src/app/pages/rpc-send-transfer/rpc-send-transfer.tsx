@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 
-import { Box } from 'leather-styles/jsx';
+// HACK -- Cat21: with `styled` for "Try again".
+import { Box, styled } from 'leather-styles/jsx';
 
 import { Approver, BtcAvatarIcon } from '@leather.io/ui';
 /* HACK -- Cat21: the fiat value comes from `fiatValueOf`. Upstream:
@@ -75,6 +76,8 @@ export function RpcSendTransfer() {
     change,
     isWaitingForRates,
     isNotCovered,
+    isBuildFailed,
+    buildAgain,
   } = useRpcSendTransferActions();
   const showOverlay = isBroadcasting || isSubmitted;
 
@@ -83,7 +86,10 @@ export function RpcSendTransfer() {
     const fee = selectedFee?.txFee;
     */
     const fee = shownFee;
+    /* HACK -- Cat21: no total without the fee of a transaction. Upstream:
     if (!fee) return '';
+    */
+    if (!fee) return 'N/A';
     /* HACK -- Cat21: the total in BTC when no price is known. Upstream:
     return formatCurrency(baseCurrencyAmountInQuote(sumMoney([amount, fee]), marketData));
     */
@@ -136,9 +142,7 @@ export function RpcSendTransfer() {
             /* HACK -- Cat21: the shown transaction's rate and fee. Upstream:
             selectedFee={selectedFee}
             */
-            selectedFee={
-              shownFee ? { ...selectedFee, feeRate: shownRate, txFee: shownFee } : selectedFee
-            }
+            selectedFee={{ ...selectedFee, feeRate: shownRate, txFee: shownFee }}
           />
           {/* HACK -- Cat21: why the fee is higher than the chosen rate. */}
           {droppedChange > 0 && (
@@ -164,6 +168,21 @@ export function RpcSendTransfer() {
           {isWaitingForRates ? (
             <Box pb="space.03">
               <FormError text={feeRatesUnknown.options} />
+            </Box>
+          ) : null}
+          {isBuildFailed ? (
+            <Box pb="space.03">
+              <FormError text="The fee could not be worked out, so this cannot be approved yet. This window tries again by itself, so you can leave it open." />
+              <styled.button
+                type="button"
+                onClick={buildAgain}
+                textStyle="label.02"
+                textDecoration="underline"
+                cursor="pointer"
+                mt="space.02"
+              >
+                Try again
+              </styled.button>
             </Box>
           ) : null}
           <TransactionError

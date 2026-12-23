@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useState } from 'react';
+// HACK -- Cat21: with `useEffect` for the log.
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import * as btc from '@scure/btc-signer';
@@ -13,6 +14,8 @@ import { RouteUrls } from '@shared/route-urls';
 import { closeWindow } from '@shared/utils';
 import { analytics } from '@shared/utils/analytics';
 
+// HACK -- Cat21: a window that holds "Approve" opens by itself.
+import { useReadAgainWhileHeld } from '@app/common/hooks/use-read-again-while-held';
 import { requestKeyOfPage } from '@app/common/request-key';
 import { useGenerateUnsignedBitcoinTx } from '@app/common/transactions/bitcoin/use-generate-bitcoin-tx';
 import { getTransactionActions } from '@app/components/rpc-transaction-request/get-transaction-actions';
@@ -101,10 +104,21 @@ export function useRpcSendTransferActions() {
     },
     [kept]
   );
+  /* A build that failed holds "Approve": there is no fee to show. It is tried
+     again every 15 seconds and at "Try again". */
+  const failure = shown.transaction.kind === 'failed' ? shown.transaction : null;
+  const isBuildFailed = failure !== null;
+  useEffect(() => {
+    if (failure) logger.error('The transaction could not be built', failure.error);
+  }, [failure]);
+  function buildAgain() {
+    setShown(firstShown());
+  }
+  useReadAgainWhileHeld(isBuildFailed, () => Promise.resolve(buildAgain()));
   /* With no transaction to show, other coins are tried as they arrive. State
      adjusted during render, React's pattern for a changed input. */
   const coins = utxos.map(({ txid, vout }) => `${txid}:${vout}`).join();
-  if (shown.transaction.kind === 'not-covered' && shown.coins !== coins)
+  if (shown.transaction.kind !== 'built' && shown.coins !== coins)
     setShown({ ...shown, coins, transaction: buildAt(shown.rate) });
   const isNotCovered = shown.transaction.kind === 'not-covered';
   const isWithoutTransaction = !isBroadcasting && !isSubmitted && isNotCovered;
@@ -179,10 +193,6 @@ export function useRpcSendTransferActions() {
       });
       if (approval.step === 'show') {
         const { next, change } = approval;
-        if (next.kind === 'failed') {
-          await answers.refuse();
-          return onError(next.error);
-        }
         setShown({
           choice,
           rate,
@@ -309,8 +319,9 @@ export function useRpcSendTransferActions() {
       isBroadcasting,
       isSubmitted,
       // HACK -- Cat21: a request that ended is not approved again, none while it
-      // waits for fee rates, and nothing in its first second on the screen.
-      isApproveOff: isReadingEnd || endReason !== null || isWaitingForRates || isHeld,
+      // waits for fee rates or for its transaction, and nothing in its first second on the screen.
+      isApproveOff:
+        isReadingEnd || endReason !== null || isWaitingForRates || isBuildFailed || isHeld,
       // HACK -- Cat21: a press meant for what was there before does not approve.
       approveProps: pressProps(onApprove),
       onCancel,
@@ -321,6 +332,7 @@ export function useRpcSendTransferActions() {
     isInsufficientBalance,
     isWithoutTransaction,
     isWaitingForRates,
+    isBuildFailed,
     isHeld,
     isBroadcasting,
     isSubmitted,
@@ -359,11 +371,14 @@ export function useRpcSendTransferActions() {
     isBroadcasting,
     isSubmitted,
     // HACK -- Cat21: what the screen says about the transaction it shows.
-    shownFee: shownTx ? createMoney(shownTx.fee, 'BTC') : (selectedFee?.txFee ?? null),
+    shownFee: shownTx ? createMoney(shownTx.fee, 'BTC') : null,
     shownRate: shown.rate,
     droppedChange: shownTx?.droppedChange ?? 0,
     change: shown.change,
     isWaitingForRates,
     isNotCovered,
+    // HACK -- Cat21: why there is no fee; missing rates are said by themselves.
+    isBuildFailed: isBuildFailed && !isWaitingForRates,
+    buildAgain,
   };
 }

@@ -16,7 +16,8 @@ import { capitalize, createMoney } from '@leather.io/utils';
 import { formatCurrency } from '@app/common/currency-formatter';
 import { fiatValueOf, formatFiat } from '@app/common/fiat-value';
 
-import type { Fee } from '../fee-editor.context';
+// HACK -- Cat21: `SelectedFee` for `Fee`.
+import type { SelectedFee } from '../fee-editor.context';
 import { FeeItemIcon } from './fee-item-icon';
 
 const feeSymbolToFractionalUnitMap: Record<CryptoCurrency, string> = {
@@ -40,7 +41,10 @@ function feeRateCaption(feeRate: number | undefined, txFee: Money, marketData: M
 }
 
 interface FeeRateItemLayoutProps {
+  /* HACK -- Cat21: "N/A" without its fee. Upstream:
   fee: Fee;
+  */
+  fee: SelectedFee;
   /* HACK -- Cat21: null when no price is known. Upstream:
   marketData: MarketData;
   */

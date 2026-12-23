@@ -4,7 +4,8 @@ import type { MarketData } from '@leather.io/models';
 import { Approver, Avatar, Badge, Flag, GiftIcon, Pressable } from '@leather.io/ui';
 
 import { CryptoAssetItemPlaceholder } from '@app/components/crypto-asset-item/crypto-asset-item-placeholder';
-import type { Fee, FeeType } from '@app/features/fee-editor/fee-editor.context';
+// HACK -- Cat21: `SelectedFee` for `Fee`.
+import type { FeeType, SelectedFee } from '@app/features/fee-editor/fee-editor.context';
 
 import { FeeRateItemLayout } from './fee-rate-item.layout';
 import { FeeValueItemLayout } from './fee-value-item.layout';
@@ -18,7 +19,10 @@ interface SelectedFeeItemProps {
   */
   marketData: MarketData | null;
   onEditFee(): void;
+  /* HACK -- Cat21: without its fee while there is no transaction. Upstream:
   selectedFee: Fee | null;
+  */
+  selectedFee: SelectedFee | null;
 }
 export function SelectedFeeItem({
   feeType,

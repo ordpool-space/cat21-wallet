@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { ReactNode } from 'react';
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -61,6 +61,8 @@ const mocks = vi.hoisted(() => {
     change: null,
     isWaitingForRates: false,
     isNotCovered: false,
+    isBuildFailed: false,
+    buildAgain: vi.fn(),
   };
   return { endReason: vi.fn((): string | null => null), unchanged, shown: unchanged };
 });
@@ -156,6 +158,8 @@ describe('RpcSendTransfer: what is said beside "Approve"', () => {
   const [coinsLine, feeLine, bothLine] = changedLines;
   const ratesLine = 'The current fee rates could not be loaded. This window tries again by itself.';
   const fundsLine = 'Available balance insufficient';
+  const buildLine =
+    'The fee could not be worked out, so this cannot be approved yet. This window tries again by itself, so you can leave it open.';
 
   it.each([
     ['nothing while the shown transaction holds', {}, []],
@@ -164,10 +168,11 @@ describe('RpcSendTransfer: what is said beside "Approve"', () => {
     ['that both changed', { change: 'both' }, [bothLine]],
     ['that the coins do not cover the send', { isNotCovered: true }, [fundsLine]],
     ['that the fee rates are too old', { isWaitingForRates: true }, [ratesLine]],
+    ['that the fee is not worked out', { isBuildFailed: true }, [buildLine]],
   ])('says %s', (_, shown, lines) => {
     mocks.shown = { ...mocks.shown, ...shown };
     const { container } = render(<RpcSendTransfer />);
-    const said = [...changedLines, ratesLine, fundsLine].filter(line =>
+    const said = [...changedLines, ratesLine, fundsLine, buildLine].filter(line =>
       container.textContent?.includes(line)
     );
     expect(said).toEqual(lines);
@@ -184,6 +189,15 @@ describe('RpcSendTransfer: what is said beside "Approve"', () => {
     render(<RpcSendTransfer />);
     const text = screen.queryByTestId('changed-fee')?.textContent?.replace(/\s/gu, ' ');
     expect(text).toBe(isShown ? 'Fee0.00001686 BTCChosen rate: 12 sat/vB' : undefined);
+  });
+
+  it('has "Try again" and no total while the fee is not worked out', () => {
+    const buildAgain = vi.fn();
+    mocks.shown = { ...mocks.shown, isBuildFailed: true, buildAgain };
+    const { container } = render(<RpcSendTransfer />);
+    expect(container.textContent).toContain('Total spendN/A');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(buildAgain).toHaveBeenCalledTimes(1);
   });
 
   it('tells a screen reader at once why it is approved again', () => {

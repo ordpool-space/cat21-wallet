@@ -24,7 +24,9 @@ import { createMoney } from '@leather.io/utils';
 import { keepRequest, requestKeyParam } from '@shared/messaging/answer-on-window-close';
 import { RpcErrorMessage } from '@shared/rpc/methods/validation.utils';
 
+import { readAgainInterval } from '@app/common/hooks/use-read-again-while-held';
 import type { Fee } from '@app/features/fee-editor/fee-editor.context';
+import { answerClosedRequests } from '@background/messaging/answer-closed-request';
 
 import { useRpcSendTransferActions } from './use-rpc-send-transfer-actions';
 
@@ -128,6 +130,17 @@ function output(mode: BitcoinNetworkModes) {
 /** The script and the amount are the same on each network, so the txid is too. */
 const txid = sentTransaction('ab'.repeat(32), [output('mainnet')]);
 
+function coinOn(mode: 'mainnet' | 'testnet') {
+  return {
+    txid,
+    vout: 0,
+    value,
+    address: segwitPayment(mode).address,
+    path: "m/84'/0'/0'/0/0",
+    keyOrigin: `${fingerprint}/84'/0'/0'/0/0`,
+  };
+}
+
 /** Opens the page of a request on the network `mode` names. */
 function openPage(mode: 'mainnet' | 'testnet', fetchTx: typeof fetch, selectedFee = standardFee) {
   mocks.params = new URLSearchParams({ network: mode, [requestKeyParam]: requestKey });
@@ -145,18 +158,14 @@ function openPage(mode: 'mainnet' | 'testnet', fetchTx: typeof fetch, selectedFe
     recipients: [{ address: recipient, amount: createMoney(10_000, 'BTC') }],
     requestId: 'request',
     tabId: 1,
-    utxos: [
-      {
-        txid,
-        vout: 0,
-        value,
-        address: segwitPayment(mode).address,
-        path: "m/84'/0'/0'/0/0",
-        keyOrigin: `${fingerprint}/84'/0'/0'/0/0`,
-      },
-    ],
+    utxos: [coinOn(mode)],
   });
   return renderHook(() => useRpcSendTransferActions(), { wrapper: walletWrapper() });
+}
+
+/** The fee on the screen, in sats. */
+function shownSats(page: ReturnType<typeof openPage>) {
+  return page.result.current.shownFee?.amount.toNumber() ?? 0;
 }
 
 /** What the window's buttons were last made from. */
@@ -165,11 +174,9 @@ function lastActions() {
 }
 /** Gives the open page other coins, by their transaction ids, and renders it again. */
 function changeCoins(page: ReturnType<typeof openPage>, txids: string[]) {
-  const context = mocks.context();
-  const [coin] = context.utxos;
   mocks.context.mockReturnValue({
-    ...context,
-    utxos: txids.map(id => ({ ...coin, txid: id })),
+    ...mocks.context(),
+    utxos: txids.map(id => ({ ...coinOn('mainnet'), txid: id })),
   });
   page.rerender();
 }
@@ -421,6 +428,71 @@ describe('the transaction a sendTransfer shows', () => {
   });
 });
 
+describe('a sendTransfer whose transaction cannot be built', () => {
+  const api = esploraTxFetch({ [apis.mainnet]: { [txid]: [output('mainnet')] } });
+  function failBuilds() {
+    return vi.spyOn(btc.Transaction.prototype, 'addInput').mockImplementation(() => {
+      throw new Error('No input');
+    });
+  }
+  function expectHeld(page: ReturnType<typeof openPage>) {
+    expect(page.result.current).toMatchObject({ isBuildFailed: true, shownFee: null });
+    expect(lastActions()).toMatchObject({ isApproveOff: true, isError: false });
+    expect(mocks.broadcast).not.toHaveBeenCalled();
+    expect(mocks.navigate).not.toHaveBeenCalled();
+  }
+  afterEach(() => void vi.restoreAllMocks());
+
+  it.each(['by itself', 'at "Try again"', 'with other coins'])(
+    'shows no fee and holds Approve, and works again %s',
+    async how => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      const failing = failBuilds();
+      const page = openPage('mainnet', api.fetch);
+      await act(() => new Promise<void>(resolve => setTimeout(resolve, 1_100)));
+      expectHeld(page);
+
+      failing.mockRestore();
+      if (how === 'by itself') await act(() => vi.advanceTimersByTimeAsync(readAgainInterval));
+      else if (how === 'with other coins') changeCoins(page, ['cd'.repeat(32)]);
+      else act(() => page.result.current.buildAgain());
+      await untilApproveIsOn();
+      expect(page.result.current.isBuildFailed).toBe(false);
+      expect(shownSats(page)).toBeGreaterThan(0);
+    }
+  );
+
+  it('at the click: it is held, and Cancel gives the site its one refusal', async () => {
+    const page = openPage('mainnet', api.fetch);
+    await untilApproveIsOn();
+    changeCoins(page, ['cd'.repeat(32)]);
+    failBuilds();
+    await act(async () => void (await mocks.approve.current()));
+    expectHeld(page);
+    expect(site.answers).toEqual([]);
+
+    mocks.closeWindow.mockImplementationOnce(() => site.close());
+    mocks.cancel.current();
+    expect(site.isClosed()).toBe(true);
+    // The background answers for a window that closed.
+    answerClosedRequests();
+    await waitFor(() => expect(site.answers).toEqual(['rejected']));
+  });
+
+  it('shows no fee either while the coins do not cover the send', () => {
+    const page = openPage('mainnet', api.fetch);
+    page.unmount();
+    mocks.context.mockReturnValue({
+      ...mocks.context(),
+      kept: { selectedFee: null, customFee: null, beforeEdit: null, shown: null },
+      selectedFee: { ...standardFee, txFee: createMoney(300, 'BTC') },
+      utxos: [],
+    });
+    const { result } = renderHook(() => useRpcSendTransferActions(), { wrapper: walletWrapper() });
+    expect(result.current).toMatchObject({ isNotCovered: true, shownFee: null });
+  });
+});
+
 describe('the age of the fee a sendTransfer shows', () => {
   const MINUTE = 60_000;
   const START = new Date('2026-12-22T12:00:00Z').getTime();
@@ -450,7 +522,7 @@ describe('the age of the fee a sendTransfer shows', () => {
 
   it('is ten minutes at the most: the first approval within it signs what is shown', async () => {
     const page = openAt();
-    const shown = page.result.current.shownFee.amount.toNumber();
+    const shown = shownSats(page);
     mocks.rates.current = networkRates(10, 20, 30);
     page.rerender();
     expect(page.result.current.shownRate).toBe(2);
@@ -464,12 +536,12 @@ describe('the age of the fee a sendTransfer shows', () => {
     ['when the clock was set back', -MINUTE],
   ])('%s the approval shows the fee at the present rate, valid from then', async (_, at) => {
     const page = openAt();
-    const before = page.result.current.shownFee.amount.toNumber();
+    const before = shownSats(page);
     mocks.rates.current = networkRates(10, 20, 30);
     await approveAt(at);
     expect(mocks.broadcast).not.toHaveBeenCalled();
     expect(page.result.current).toMatchObject({ change: 'rates', shownRate: 20 });
-    const shown = page.result.current.shownFee.amount.toNumber();
+    const shown = shownSats(page);
     expect(shown).toBeGreaterThan(before);
 
     mocks.rates.current = networkRates(11, 21, 31);

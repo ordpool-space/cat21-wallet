@@ -12,6 +12,9 @@ export interface Fee {
   time: string;
 }
 
+/* HACK -- Cat21: a choice whose transaction is not built has no fee yet. */
+export type SelectedFee = Omit<Fee, 'txFee'> & { txFee: Money | null };
+
 export type Fees = Record<FeePriority, Fee>;
 export type FeeType = 'fee-rate' | 'fee-value';
 
