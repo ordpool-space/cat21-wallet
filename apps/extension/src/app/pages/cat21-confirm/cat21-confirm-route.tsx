@@ -757,6 +757,11 @@ function Cat21ConfirmRoute() {
     fundingModel.kind === 'insufficient'
       ? new Cat21RpcService(deps).limitRefusal(declared, transport)
       : null;
+  // What an accept of this bid is refused for, before any click.
+  const bidRefusal =
+    declared.kind === 'accept_bid'
+      ? new Cat21RpcService(deps).acceptBidRefusal(declared.intent)
+      : null;
   // The notice stays beside a click's error, which is dropped when the "can't
   // fund" box says the same.
   const shownError = errorBesideNotice(
@@ -767,7 +772,9 @@ function Cat21ConfirmRoute() {
   );
   // A limit the person lifts on the limits page is named, by the error or the box.
   const opensLimits =
-    (shownError !== null && isLimitsLinkShown) || refusalOpensLimits(limitRefusal?.detail);
+    (shownError !== null && isLimitsLinkShown) ||
+    refusalOpensLimits(limitRefusal?.detail) ||
+    refusalOpensLimits(bidRefusal?.detail);
   const accountContext = deps.getAccountContext();
   const fundingViewContext: FundingViewContext = {
     feeRate: 'feeRate' in intent ? intent.feeRate : null,
@@ -927,10 +934,19 @@ function Cat21ConfirmRoute() {
     );
   // Every action waits for its amount. The window says why, unless a notice or
   // an open request above the buttons says already why Approve is off.
-  const amountShown = isAmountShown(declared, { costLine: costLineModel });
+  const amountShown = isAmountShown(declared, {
+    costLine: costLineModel,
+    proceeds: proceedsModel,
+  });
   const isReasonSaid =
     isApproveBlocked(fundingModel) || catUnitHoldsApprove(catUnit) || consentRequestOpen;
-  const amountMissing = amountShown || isReasonSaid ? null : amountMissingReason(declared);
+  const amountMissing =
+    amountShown || isReasonSaid
+      ? null
+      : amountMissingReason(declared, {
+          catReadFailed,
+          bidRefusal: bidRefusal && humanizeCat21Error(bidRefusal.reason, bidRefusal.detail),
+        });
   const approveDisabled =
     isApproveBlocked(fundingModel) ||
     !amountShown ||
@@ -953,6 +969,7 @@ function Cat21ConfirmRoute() {
       fundingNotice={fundingNotice}
       approveDisabled={approveDisabled}
       approveHeldReason={amountMissing}
+      onTryAgain={amountMissing !== null && catReadFailed ? rescanFundingCoins : null}
       isSubmitting={isSubmitting}
       submitError={landingRequestOpen ? null : shownError}
       submitErrorTitle={errorTitle}

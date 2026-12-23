@@ -76,6 +76,8 @@ interface Cat21ConfirmationDialogProps {
   approveDisabled?: boolean;
   /** Why the approve button is off, said right above the buttons; null when nothing is to say there. */
   approveHeldReason?: string | null;
+  /** Reads again what `approveHeldReason` waits for; null when a read cannot change it. */
+  onTryAgain?: (() => void) | null;
   /** Called when the user clicks the approve button. */
   onApprove(): void;
   /** Called when the user clicks the reject button. */
@@ -163,6 +165,7 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
     fundingNotice,
     approveDisabled,
     approveHeldReason,
+    onTryAgain,
     onApprove,
     onReject,
     isSubmitting,
@@ -288,6 +291,19 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
           <styled.p textStyle="body.02" data-testid="cat21-confirmation-held">
             {approveHeldReason}
           </styled.p>
+        ) : null}
+        {onTryAgain ? (
+          <styled.button
+            type="button"
+            onClick={onTryAgain}
+            textStyle="label.02"
+            textDecoration="underline"
+            cursor="pointer"
+            alignSelf="flex-start"
+            data-testid="cat21-confirmation-try-again"
+          >
+            Try again
+          </styled.button>
         ) : null}
         <ButtonRow flexDirection="row" pt="space.05">
           <Button

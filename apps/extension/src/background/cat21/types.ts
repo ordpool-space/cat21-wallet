@@ -257,7 +257,7 @@ export interface Cat21BroadcastNotSent {
 }
 
 // HACK -- Cat21: removed `export` (pre-wired for iter 10/11 consumers (popup pages + agent-policy store); restore on wire-up). HARD RULE #5: restore on consumer wire-up.
-interface Cat21RpcDenied {
+export interface Cat21RpcDenied {
   reason: Cat21RpcDenyReason;
   detail?: string;
   /**

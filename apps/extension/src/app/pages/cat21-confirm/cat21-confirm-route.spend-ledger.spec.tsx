@@ -701,7 +701,7 @@ describe('a tick before the coins are read again', () => {
   });
 
   /** A buyer's bid for the cat, as the seller's window gets it. */
-  function bidToAccept() {
+  function bidToAccept(over: Record<string, unknown> = {}) {
     function scriptOf(address: string) {
       return btc.OutScript.encode(btc.Address(btc.NETWORK).decode(address));
     }
@@ -731,6 +731,7 @@ describe('a tick before the coins are read again', () => {
       expectedInscriptionIds: [],
       expectedPriceSats: 100_000,
       expectedSellerUtxo: { txid: CAT_ID, vout: 0 },
+      ...over,
     };
   }
 
@@ -833,6 +834,17 @@ describe('a tick before the coins are read again', () => {
     };
   }
 
+  /** Waits without the faked interval. */
+  async function until(check: () => boolean) {
+    const end = Date.now() + SETTLED.timeout;
+    while (!check() && Date.now() < end)
+      await act(() => new Promise<void>(resolve => setTimeout(resolve, 20)));
+    expect(check()).toBe(true);
+  }
+  function shown(testId: string) {
+    return screen.queryByTestId(testId) !== null;
+  }
+
   /** The person's "Cancel" is on, and the request is answered once. */
   function expectCancelWorks() {
     const cancel = screen.getByTestId('cat21-confirmation-reject');
@@ -887,15 +899,6 @@ describe('a tick before the coins are read again', () => {
       mocks.coins = [CLEAN];
       const readable = mocks.fetchCat21;
       mocks.fetchCat21 = () => Promise.reject(new Error('HTTP 503'));
-      async function until(check: () => boolean) {
-        const end = Date.now() + SETTLED.timeout;
-        while (!check() && Date.now() < end)
-          await act(() => new Promise<void>(resolve => setTimeout(resolve, 20)));
-        expect(check()).toBe(true);
-      }
-      function shown(testId: string) {
-        return screen.queryByTestId(testId) !== null;
-      }
       renderRoute();
       await until(() => mocks.ledger !== null);
       await answerLedger({ ok: true, sats: 0 });
@@ -915,6 +918,65 @@ describe('a tick before the coins are read again', () => {
     },
     30_000
   );
+
+  it.each(['by itself', 'at "Try again"'])(
+    'a sale whose cat could not be read is read again %s: first what the person receives, then Approve',
+    async how => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      onTestFinished(() => void vi.useRealTimers());
+      onCatCoin = [];
+      mocks.request = {
+        mode: 'manual',
+        transport: 'popup',
+        path: RouteUrls.Cat21CreateAskConfirm,
+        bid: {
+          mode: 'manual',
+          catId: CAT_ID,
+          expectedCatIds: [CAT_ID],
+          expectedInscriptionIds: [],
+          priceSats: 21_000,
+          paymentAddress: PAYMENT,
+        },
+      };
+      const readable = mocks.fetchCat21;
+      const read = Promise.withResolvers<unknown>();
+      mocks.fetchCat21 = () => read.promise;
+      renderRoute();
+      await until(() => shown('cat21-confirmation-approve'));
+      expect(approve().hasAttribute('disabled')).toBe(true);
+
+      read.reject(new Error('HTTP 503'));
+      await until(() => shown('cat21-confirmation-held'));
+      expect(screen.getByTestId('cat21-confirmation-held').textContent).toBe(
+        'What you receive is not known yet, because the cat could not be read. This window tries again by itself, so you can leave it open.'
+      );
+      expect(approve().hasAttribute('disabled')).toBe(true);
+
+      mocks.fetchCat21 = readable;
+      if (how === 'by itself') act(() => void vi.advanceTimersByTime(readAgainInterval));
+      else fireEvent.click(screen.getByTestId('cat21-confirmation-try-again'));
+      await until(() => !approve().hasAttribute('disabled'));
+      expect(approve().textContent).toMatch(/^List for 21\s000\ssat$/u);
+      expect(shown('cat21-confirmation-held')).toBe(false);
+      expectCancelWorks();
+    },
+    30_000
+  );
+
+  it('a bid that pays less than asked: Approve is off, the window says why, Cancel works', async () => {
+    onCatCoin = [];
+    mocks.request = {
+      mode: 'manual',
+      transport: 'popup',
+      bid: bidToAccept({ expectedPriceSats: 100_001 }),
+    };
+    renderRoute();
+    const held = await screen.findByTestId('cat21-confirmation-held', undefined, SETTLED);
+    expect(held.textContent).toBe('The price does not match the bid. Refresh and try again.');
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    expect(screen.queryByTestId('cat21-confirmation-try-again')).toBeNull();
+    expectCancelWorks();
+  });
 
   const windows: [string, () => Partial<RouteMocks['request']>][] = [
     ['a mint', () => ({})],

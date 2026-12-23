@@ -2108,7 +2108,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // Every action waits for its amount, by one rule for all kinds
     // (`isAmountShown`); a mint's tip is read in the same line. The window says why.
     expect(src).toMatch(
-      /const amountShown = isAmountShown\(declared, \{\s*costLine: costLineModel/
+      /const amountShown = isAmountShown\(declared, \{\s*costLine: costLineModel,\s*proceeds: proceedsModel/
     );
     expect(src).toContain('approveHeldReason={amountMissing}');
     // A policy refusal holds Approve too (HARD RULE #12), so does an answer

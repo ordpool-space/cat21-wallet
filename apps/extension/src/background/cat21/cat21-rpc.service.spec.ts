@@ -3019,6 +3019,7 @@ describe('Cat21RpcService.acceptBid', () => {
         });
         expect(deps.signWithConfirmation).not.toHaveBeenCalled();
         expect(deps.signSilently).not.toHaveBeenCalled();
+        expect(deps.broadcast).not.toHaveBeenCalled();
       }
     );
 
@@ -3040,6 +3041,7 @@ describe('Cat21RpcService.acceptBid', () => {
         });
         expect(deps.signWithConfirmation).not.toHaveBeenCalled();
         expect(deps.signSilently).not.toHaveBeenCalled();
+        expect(deps.broadcast).not.toHaveBeenCalled();
       }
     );
   });

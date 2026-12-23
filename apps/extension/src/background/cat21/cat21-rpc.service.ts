@@ -79,6 +79,7 @@ import type {
   Cat21MintIntent,
   Cat21PlaceBidIntent,
   Cat21ResolvedActionFacts,
+  Cat21RpcDenied,
   Cat21RpcDenyReason,
   Cat21RpcResult,
   Cat21TransferIntent,
@@ -832,7 +833,7 @@ export class Cat21RpcService {
       this.deps.validateBidPsbt
     );
     if (!validation.ok) {
-      return denied('inbound-bid-mismatch', `${validation.reason}: ${validation.detail ?? ''}`);
+      return bidMismatch(validation);
     }
 
     // What the seller hands over: every cat and ord inscription on the coin,
@@ -1139,8 +1140,19 @@ export class Cat21RpcService {
    * both). Reads only: no policy, no signing.
    */
   acceptBidProceeds(intent: Cat21AcceptBidIntent): AcceptBidProceeds | null {
+    const read = this.readBid(intent);
+    return 'refused' in read ? null : read;
+  }
+
+  /** What `acceptBid` refuses the bid for by itself, or null when it pays as asked. Reads only. */
+  acceptBidRefusal(intent: Cat21AcceptBidIntent): Cat21RpcDenied | null {
+    const read = this.readBid(intent);
+    return 'refused' in read && !read.refused.ok ? read.refused.value : null;
+  }
+
+  private readBid(intent: Cat21AcceptBidIntent): AcceptBidProceeds | { refused: Cat21RpcResult } {
     const gated = this.gatePipeline({ kind: 'accept_bid', intent });
-    if ('result' in gated) return null;
+    if ('result' in gated) return { refused: gated.result };
     const validation = validateAcceptBid(
       {
         intent,
@@ -1155,7 +1167,7 @@ export class Cat21RpcService {
           pricePaidSats: validation.pricePaidSats,
           sellerInputValueSats: validation.sellerInputValueSats,
         }
-      : null;
+      : { refused: bidMismatch(validation) };
   }
 
   /**
@@ -1436,6 +1448,11 @@ function denied(
   funding?: FundingBlockedErrorJson
 ): Cat21RpcResult {
   return { ok: false, value: { reason, detail, ...(funding ? { funding } : {}) } };
+}
+
+/** Denial for a bid whose PSBT is not what the intent expects. */
+function bidMismatch({ reason, detail }: Extract<Cat21BidValidation, { ok: false }>) {
+  return denied('inbound-bid-mismatch', `${reason}: ${detail ?? ''}`);
 }
 
 /**

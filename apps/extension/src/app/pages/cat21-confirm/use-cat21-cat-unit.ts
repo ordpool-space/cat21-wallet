@@ -23,7 +23,7 @@ export function useCat21CatUnit(
   deps: Pick<Cat21RpcDeps, 'resolveCatUtxo' | 'catUtxoContent'>,
   /**
    * Whether the cat-metadata query behind `deps.resolveCatUtxo` is still
-   * loading: until it lands a transfer or buy cannot name its cat UTXO.
+   * loading: until it lands a transfer, a bid or an ask cannot name its cat UTXO.
    */
   catLoading: boolean,
   /** The names a bid's coin is checked against; null for a transfer. */
@@ -36,7 +36,10 @@ export function useCat21CatUnit(
   confirmable: boolean
 ): CatUnitState {
   const waitsForCat =
-    catLoading && (declared?.kind === 'transfer' || declared?.kind === 'place_bid');
+    catLoading &&
+    (declared?.kind === 'transfer' ||
+      declared?.kind === 'place_bid' ||
+      declared?.kind === 'create_ask');
   const outpoint = waitsForCat ? null : catUnitOutpoint(declared, deps);
   const query = useQuery({
     queryKey: [
