@@ -3525,6 +3525,18 @@ describe('a site request reaches the signer only through the signing gate', () =
     ]);
   });
 
+  it('a plain send is signed for the fee page and the review page only', () => {
+    const callers = findFiles([APP], ['.ts', '.tsx'])
+      .filter(file => !/\.spec\.tsx?$/u.test(file))
+      .filter(file => /import[^;]*\buseBtcSendTransaction\b/u.test(liveCode(read(file))))
+      .map(file => relative(APP, file))
+      .sort();
+    expect(callers).toEqual([
+      'pages/send/send-crypto-asset-form/form/btc/use-btc-choose-fee.tsx',
+      'pages/send/send-crypto-asset-form/form/btc/use-confirm-reviewed-send.ts',
+    ]);
+  });
+
   it('the service worker answers closed requests from its start, before its boot code', () => {
     const src = liveCode(read(join(EXTENSION_ROOT, 'src/background/background.ts')));
     const start = src.search(/^answerClosedRequests\(\);$/mu);
