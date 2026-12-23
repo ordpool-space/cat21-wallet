@@ -190,6 +190,71 @@ const signInState = () =>
     [phrase]
   );
 
+/** Runs in the browser itself, not in a page. */
+async function inBrowser(script, args) {
+  await inSession('POST', '/moz/context', { context: 'chrome' });
+  try {
+    return await run(script, args);
+  } finally {
+    await inSession('POST', '/moz/context', { context: 'content' });
+  }
+}
+/** Every tab, and which one is in front. */
+const tabs = () =>
+  inBrowser(`const { gBrowser } = Services.wm.getMostRecentWindow('navigator:browser');
+    return gBrowser.tabs.map(tab => ({
+      url: tab.linkedBrowser.currentURI.spec.slice(0, 80), inFront: tab === gBrowser.selectedTab }));`);
+const copy = text =>
+  inBrowser(
+    `Cc['@mozilla.org/widget/clipboardhelper;1'].getService(Ci.nsIClipboardHelper).copyString(arguments[0]);`,
+    [text]
+  );
+/** Control and V, as the browser gets them from a keyboard. */
+const pressPaste = () =>
+  inSession('POST', '/actions', {
+    actions: [{ type: 'key', id: 'keyboard', actions: [
+      { type: 'keyDown', value: '\uE009' }, { type: 'keyDown', value: 'v' },
+      { type: 'keyUp', value: 'v' }, { type: 'keyUp', value: '\uE009' },
+    ] }],
+  });
+
+async function openSignIn() {
+  await inSession('POST', '/url', { url: page });
+  await inSession('POST', '/refresh');
+  await click('sign-in-link');
+  await element('mnemonic-input-1');
+}
+/** Types the words on a page opened anew, and says whether the button came on. */
+async function typeWords(where) {
+  await openSignIn();
+  await watchTyping();
+  for (const [index, word] of phrase.entries()) {
+    await type(`mnemonic-input-${index + 1}`, word);
+    console.log(`${where} after word ${index + 1} ${await formState()}`);
+  }
+  const button = await element('sign-in-btn');
+  const isOn = await until(`the button ${where}`, () => inSession('GET', `/element/${button}/enabled`), 5_000)
+    .catch(() => false);
+  console.log(`${where} ${await signInState()}`);
+  console.log(`${where} BUTTON ${isOn ? 'on' : `off because ${await whyOff()}`}`);
+  return { isOn, hasFocus: await run('return document.hasFocus()') };
+}
+/** What a page left alone does for 5 s: focus events, and the longest time it did not answer. */
+async function idle(where) {
+  await run(`const seen = { focus: 0, blur: 0, visibilitychange: 0, longestGapMs: 0 };
+    for (const name of ['focus', 'blur', 'visibilitychange'])
+      window.addEventListener(name, () => { seen[name] += 1; }, true);
+    let last = performance.now();
+    window.setInterval(() => {
+      const now = performance.now();
+      seen.longestGapMs = Math.max(seen.longestGapMs, Math.round(now - last));
+      last = now;
+      document.documentElement.dataset.idle = JSON.stringify(seen);
+    }, 50);`);
+  await sleep(5_000);
+  console.log(`LEFT ALONE FOR 5 s, ${where}: ${await run('return document.documentElement.dataset.idle')}`);
+}
+
 let failure = null;
 try {
   await driverStarted(() => call('GET', '/status').then(({ ready }) => ready));
@@ -216,32 +281,51 @@ try {
     await inSession('POST', '/url', { url: page });
     return (await inSession('GET', '/url')).startsWith(page);
   });
+  // The installed wallet opens its page in a tab of its own, in front of the one driven here.
+  await until('the tab the wallet opens', async () => (await tabs()).length > 1, 20_000).catch(
+    ({ message }) => console.log(`NO SECOND TAB ${message.split('\n')[0]}`)
+  );
 
-  await click('sign-in-link');
-  await watchTyping();
-  for (const [index, word] of phrase.entries()) {
-    await type(`mnemonic-input-${index + 1}`, word);
-    console.log(`FORM after word ${index + 1} ${await formState()}`);
-  }
-  console.log(`TYPED ${await signInState()}`);
-  console.log(`BUTTON OFF BECAUSE ${await whyOff()}`);
-  let typedIsTaken = true;
-  try {
-    await click('sign-in-btn', 10_000);
-  } catch {
-    typedIsTaken = false;
-    console.log(`BUTTON STAYS OFF ${await signInState()}\n  BECAUSE ${await whyOff()}`);
-    // The other way the page offers: the whole key pasted into a field.
-    await run(
-      `const data = new DataTransfer();
-       data.setData('text/plain', arguments[0]);
-       const field = document.querySelector('[data-testid="mnemonic-input-1"]');
-       field.focus();
-       field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));`,
-      [phrase.join(' ')]
-    );
-    console.log(`PASTED ${await signInState().catch(error => error.message)}`);
-  }
+  // The same words typed twice, and only the tab in front differs.
+  console.log(`TABS ${JSON.stringify(await tabs())}`);
+  const behind = await typeWords('BEHIND');
+  await inSession('POST', '/window', { handle: await inSession('GET', '/window') });
+  console.log(`TABS ${JSON.stringify(await tabs())}`);
+  const inFront = await typeWords('IN FRONT');
+  console.log(`PAIR ${JSON.stringify({ behind, inFront })}`);
+  await idle('sign-in page in front');
+  if (!inFront.isOn) throw new Error('the button stays off for the tab in front, see IN FRONT');
+  if (behind.isOn || behind.hasFocus || !inFront.hasFocus)
+    throw new Error('the focus does not explain the button, see PAIR');
+  await click('sign-in-btn', 10_000);
+  await element('set-or-enter-password-input');
+  console.log('OK typed words lead on');
+
+  await openSignIn();
+  await run(`document.querySelector('[data-testid="mnemonic-input-1"]').addEventListener('paste', e => {
+    document.documentElement.dataset.pasted = String(e.clipboardData.getData('text').length);
+  }, true);`);
+  // An event built in the page carries no text here: ClipboardEventInit of Firefox has no clipboardData.
+  await run(
+    `const data = new DataTransfer();
+     data.setData('text/plain', arguments[0]);
+     document.querySelector('[data-testid="mnemonic-input-1"]')
+       .dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));`,
+    [phrase.join(' ')]
+  );
+  console.log(`PASTE BUILT IN THE PAGE carries ${await run('return document.documentElement.dataset.pasted')} characters`);
+  await copy(phrase.join(' '));
+  await click('mnemonic-input-1');
+  await pressPaste();
+  await until('the page after the paste', async () => {
+    await inSession('POST', '/element', byTestId('set-or-enter-password-input'));
+    return true;
+  }, 10_000).catch(async error => {
+    console.log(`PASTED ${await signInState()}`);
+    throw error;
+  });
+  console.log(`PASTE BY KEYS carries ${await run('return document.documentElement.dataset.pasted')} characters`);
+  console.log('OK pasted key leads on without the button');
   await countRedacted('after the words');
   await type('set-or-enter-password-input', password);
   await click('set-password-btn');
@@ -258,6 +342,7 @@ try {
   await element('current-account-display-name');
   console.log('OK unlocked');
   await countRedacted('after the unlock');
+  await idle('unlocked wallet in front');
   await sleep(45_000);
   await countRedacted('45 s later, nothing done');
 
@@ -279,7 +364,6 @@ try {
     (await browserLog()).browser.some(l => isPolicyLine(l) && l.text.includes('node.example.org'))
   );
   console.log('OK control: a blocked picture shows in the list');
-  if (!typedIsTaken) throw new Error('the typed words were not taken, see TYPED and BUTTON STAYS OFF');
   if (blocked.some(({ text }) => text.includes(uuid) && !isZodProbe(origin(text))))
     throw new Error('the policy blocked something of the wallet, see the list');
 } catch (error) {
