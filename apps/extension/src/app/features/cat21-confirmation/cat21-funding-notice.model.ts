@@ -179,6 +179,15 @@ export function fundingPreviewCoin(
 }
 
 /**
+ * The network fee of the transaction the preview resolved, the one the cost line
+ * shows for `fundingPreviewCoin`'s coin; null in every state without a coin.
+ */
+export function fundingPreviewFee(state: FundingPreviewState): number | null {
+  if (state.status === 'asset-notice' || state.status === 'ready') return state.costs.feeSats;
+  return null;
+}
+
+/**
  * What the notice renders, decided purely so it is unit-testable without a
  * render harness (vitest can't resolve `leather-styles/jsx`). The two asset
  * kinds carry the coin the box is about; its words come from the SDK

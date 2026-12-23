@@ -57,6 +57,7 @@ import {
   describeFundingPicker,
   fundingPickerRuneNames,
   fundingPreviewCoin,
+  fundingPreviewFee,
   isApproveBlocked,
   isPreviewOpen,
   outpointOf,
@@ -219,7 +220,9 @@ function Cat21ConfirmRoute() {
   useEffect(() => {
     shownRef.current = declared;
   }, [declared]);
-  const deps = useCat21RpcDeps(catIdHint, shownRef);
+  // The fee this window shows, set at the click with the coin it was worked out for.
+  const shownFeeRef = useRef<number | null>(null);
+  const deps = useCat21RpcDeps(catIdHint, shownRef, shownFeeRef);
   const orderbook = usePublishToOrderbook();
 
   // Path-3 funding gate. mint/transfer/buy read the native-segwit spendable set
@@ -408,6 +411,7 @@ function Cat21ConfirmRoute() {
     // (blocked, insufficient, autonomous) pins nothing, so the service runs
     // under the `'refuse'` policy, which refuses any asset coin.
     const previewCoin = fundingPreviewCoin(fundingState);
+    shownFeeRef.current = fundingPreviewFee(fundingState);
     // An ask or bid from the popup's own forms names the chosen cat; the
     // names of everything else on its coin are what this dialog showed. An
     // agent's request (Path 3) keeps the names the agent gave.

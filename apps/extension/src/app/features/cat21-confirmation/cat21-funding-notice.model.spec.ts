@@ -22,6 +22,7 @@ import {
   fundingNoticeText,
   fundingPickerRuneNames,
   fundingPreviewCoin,
+  fundingPreviewFee,
   isApproveBlocked,
   isPreviewOpen,
   truncateMiddle,
@@ -633,6 +634,21 @@ describe('fundingPreviewCoin', () => {
     expect(fundingPreviewCoin({ status: 'not-applicable' })).toBeNull();
     expect(fundingPreviewCoin({ status: 'loading' })).toBeNull();
     expect(fundingPreviewCoin({ status: 'error' })).toBeNull();
+  });
+});
+
+describe('fundingPreviewFee', () => {
+  const costs = { ...NO_COSTS, feeSats: 306 };
+  const preview = { assets: null, fundingUtxo: null, cause: null, picker: NO_PICKER, costs };
+
+  it.each(['ready', 'asset-notice'] as const)('is the fee shown with a coin (%s)', status => {
+    expect(fundingPreviewFee({ ...preview, status })).toBe(306);
+  });
+
+  it('is null where the window shows no cost', () => {
+    expect(fundingPreviewFee({ ...preview, status: 'expert-required' })).toBeNull();
+    expect(fundingPreviewFee({ status: 'not-applicable' })).toBeNull();
+    expect(fundingPreviewFee({ status: 'error' })).toBeNull();
   });
 });
 

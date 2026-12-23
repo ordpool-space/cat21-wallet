@@ -143,10 +143,13 @@ export function useCat21SpentToday() {
  *
  * `shownRef` holds the action the window shows, as of its last render. Every
  * signer compares the transaction with it before anything is booked or signed.
+ * `shownFeeRef` holds the network fee the window showed at the click, for the
+ * same comparison; null where it shows none.
  */
 export function useCat21RpcDeps(
   catIdHint: CatId | undefined,
-  shownRef: RefObject<DeclaredCat21Intent | null>
+  shownRef: RefObject<DeclaredCat21Intent | null>,
+  shownFeeRef: RefObject<number | null>
 ): Cat21RpcDeps {
   const store = useStore<RootState>();
   const currentAccount = useCurrentAccountId();
@@ -255,6 +258,7 @@ export function useCat21RpcDeps(
         paymentAddress: paymentAddress ?? '',
         ordinalsAddress,
         resolveCatUtxo,
+        feeSats: shownFeeRef.current,
       });
     }
 
@@ -426,6 +430,7 @@ export function useCat21RpcDeps(
     bitcoinClient,
     signBitcoinTx,
     shownRef,
+    shownFeeRef,
     addMissingTapInternalKeys,
     getAssumedSigningConfig,
     catIdHint,

@@ -1,16 +1,31 @@
 import * as btc from '@scure/btc-signer';
-import { type Cat21TransferCatInput, toScureNetwork } from 'ordpool-sdk/core';
+import { CAT21_POSTAGE_SATS, type Cat21TransferCatInput, toScureNetwork } from 'ordpool-sdk/core';
 
-import { SIGNED_NOT_AS_SHOWN } from '@app/features/cat21-confirmation/cat21-error-copy';
+import {
+  SIGNED_NOT_AS_SHOWN,
+  SIGNED_NOT_AS_SHOWN_SENTENCE,
+} from '@app/features/cat21-confirmation/cat21-error-copy';
 
 import type { DeclaredCat21Intent } from './declared-cat21-intent';
 import { toSdkNetwork } from './resolve-cat-funding-utxo';
 
 /**
  * The last comparison before a signature: the transaction against the action
- * the confirm window shows at that moment. Recipient, tip, cat, price and
- * seller are read from the transaction's own inputs and outputs, so nothing
- * between the window and the signature can make them something else.
+ * the confirm window shows at that moment. The transaction is compared with
+ * the window, output by output: recipient, tip, cat, price and seller are read
+ * from its own inputs and outputs, every other output is change to the
+ * account's payment address, and what the inputs hold beyond the outputs is the
+ * network fee, so nothing between the window and the signature can make them
+ * something else.
+ *
+ * The outputs the SDK builds, in this order:
+ *   - mint (`buildCat21MintPsbt`): the new cat at `CAT21_POSTAGE_SATS`, the tip
+ *     if there is one, the change
+ *   - transfer (`buildCat21TransferPsbt`): the cat at the value of its coin,
+ *     the change
+ *   - bid (`buildCat21BidPsbt`): the cat at the value of its coin, the seller's
+ *     payment, the change
+ * The change is absent when it is below the dust floor; it is then in the fee.
  */
 
 interface ShownContext {
@@ -18,11 +33,14 @@ interface ShownContext {
   paymentAddress: string;
   ordinalsAddress: string;
   /** The coin the shown cat sits on; throws while it is not known. */
-  resolveCatUtxo(catId: string): Pick<Cat21TransferCatInput, 'txid' | 'vout'>;
+  resolveCatUtxo(catId: string): Pick<Cat21TransferCatInput, 'txid' | 'vout' | 'value'>;
+  /** The network fee the window shows; null where it shows none (no preview, or a bid to accept). */
+  feeSats: number | null;
 }
 
+/** The part for a developer, then the sentence, which an agent reads in the answer's `detail`. */
 function refuse(part: string): never {
-  throw new Error(`${SIGNED_NOT_AS_SHOWN}: ${part}`);
+  throw new Error(`${SIGNED_NOT_AS_SHOWN}: ${part}. ${SIGNED_NOT_AS_SHOWN_SENTENCE}`);
 }
 
 function sameScript(a: Uint8Array | undefined, b: Uint8Array): boolean {
@@ -56,26 +74,60 @@ export function assertSignedAsShown(
     return sats(1) - coin.amount;
   }
 
+  /** Output 0 carries the cat, on exactly these sats. */
+  function assertCatOn(value: number) {
+    if (sats(0) !== BigInt(value)) refuse('value');
+  }
+  /** Every output but the first `named` ones is change to the account's payment address. */
+  function assertRestIsChange(named: number) {
+    for (let index = named; index < tx.outputsLength; index++) {
+      if (!pays(index, context.paymentAddress)) refuse('change');
+    }
+  }
+  function assertFee() {
+    if (context.feeSats === null) return;
+    let fee = 0n;
+    for (let index = 0; index < tx.inputsLength; index++) {
+      fee += tx.getInput(index).witnessUtxo?.amount ?? refuse(`input ${index} has no value`);
+    }
+    for (let index = 0; index < tx.outputsLength; index++) fee -= sats(index);
+    if (fee !== BigInt(context.feeSats)) refuse('fee');
+  }
+
   switch (shown?.kind) {
     case 'mint': {
       const { recipient, tip } = shown.intent;
       if (!pays(0, recipient)) refuse('recipient');
-      if (!tip || tip.value === 0) return;
-      for (let index = 1; index < tx.outputsLength; index++) {
-        if (pays(index, tip.address) && sats(index) === BigInt(tip.value)) return;
-      }
-      return refuse('tip');
-    }
-    case 'transfer':
-      if (!spendsFirst(context.resolveCatUtxo(shown.intent.catId))) refuse('cat');
-      if (!pays(0, shown.intent.recipient)) refuse('recipient');
+      assertCatOn(CAT21_POSTAGE_SATS);
+      const isTipped = tip !== undefined && tip.value !== 0;
+      if (isTipped && !(pays(1, tip.address) && sats(1) === BigInt(tip.value))) refuse('tip');
+      assertRestIsChange(isTipped ? 2 : 1);
+      assertFee();
       return;
-    case 'place_bid':
-      if (!spendsFirst(context.resolveCatUtxo(shown.intent.catId))) refuse('cat');
+    }
+    case 'transfer': {
+      const coin = context.resolveCatUtxo(shown.intent.catId);
+      if (!spendsFirst(coin)) refuse('cat');
+      if (!pays(0, shown.intent.recipient)) refuse('recipient');
+      assertCatOn(coin.value);
+      assertRestIsChange(1);
+      assertFee();
+      return;
+    }
+    case 'place_bid': {
+      const coin = context.resolveCatUtxo(shown.intent.catId);
+      if (!spendsFirst(coin)) refuse('cat');
       if (!pays(0, context.ordinalsAddress)) refuse('recipient');
       if (!pays(1, shown.intent.sellerPaymentAddress)) refuse('seller');
       if (price() !== BigInt(shown.intent.bidSats)) refuse('price');
+      assertCatOn(coin.value);
+      assertRestIsChange(2);
+      assertFee();
       return;
+    }
+    // The buyer built this transaction. The seller gives input 0 alone, and its
+    // whole value comes back in output 1 with the price, so every other output
+    // and the fee are paid by the buyer's inputs.
     case 'accept_bid':
       if (!spendsFirst(shown.intent.expectedSellerUtxo)) refuse('cat');
       if (!pays(1, context.paymentAddress)) refuse('seller');
