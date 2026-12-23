@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { TEST_APP_ADDRESS_PORT, readTestAppPort } from '../test-app-port';
+
 /* HACK -- Cat21: live-network stubs (audit T11). HQ: no test talks to a real
    system, and a stubbed response comes only from a captured real one under
    version control, with source and capture date.
@@ -78,15 +80,26 @@ const STUBS = loadStubs();
 const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 
 /**
+ * With the test app on another port than the one in its address, that address
+ * leads to it. An excluded host takes no rule, so `localhost` is then mapped to
+ * itself instead.
+ */
+function browserLockArgsFor(testAppPort: number): string[] {
+  const localhost =
+    testAppPort === TEST_APP_ADDRESS_PORT
+      ? 'MAP * ~NOTFOUND, EXCLUDE localhost'
+      : `MAP localhost:${TEST_APP_ADDRESS_PORT} localhost:${testAppPort}, MAP localhost localhost, MAP * ~NOTFOUND`;
+  return [`--host-resolver-rules=${localhost}, EXCLUDE 127.0.0.1, EXCLUDE 127.0.0.2, EXCLUDE ::1`];
+}
+
+/**
  * Chromium launch arguments that let no host but loopback resolve. A route
  * answers or aborts a request before its host is resolved, so the stubs and a
  * spec's routes keep working; a request no route takes, and a WebSocket,
  * which no route sees, cannot leave this machine. The second line of defence
  * behind the guard below and the fixture's checks.
  */
-export const browserLockArgs = [
-  '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1, EXCLUDE 127.0.0.2, EXCLUDE ::1',
-];
+export const browserLockArgs = browserLockArgsFor(readTestAppPort(process.env.TEST_APP_PORT));
 
 /** True when `url` points outside this machine (a loopback address is inside). */
 export function isOutsideTestEnvironment(url: URL): boolean {

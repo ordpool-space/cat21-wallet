@@ -1,5 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
 
+import { readTestAppPort } from './tests/test-app-port';
+
+const testAppPort = readTestAppPort(process.env.TEST_APP_PORT);
+
 /**
  * See https://playwright.dev/docs/test-configuration
  */
@@ -44,7 +48,11 @@ export default defineConfig({
   ],
   webServer: {
     command: 'pnpm dev:test-app',
-    port: 3000,
+    /* HACK -- Cat21: `TEST_APP_PORT` moves the test app to a free port; the
+       specs keep its address, the browser is led there (live-net-stubs.ts).
+    port: 3000, */
+    port: testAppPort,
+    env: { PORT: String(testAppPort) },
     timeout: 15000,
   },
 });
