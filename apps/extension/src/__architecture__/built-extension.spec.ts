@@ -57,6 +57,41 @@ it.each([
   expect(checkBuiltExtension(folder)).toContain(problem);
 });
 
+it.each([
+  ['a text of a package', 'a.js', 'const title = "Welcome to Leather";', 'Welcome to Leather'],
+  ['capitals', 'a.js', 'const title = `LEATHER ${version}`;', 'LEATHER'],
+  ['the bare name on a screen', 'a.js', 'jsx("p", { children: "Leather" });', 'children: Leather'],
+  ['a page of Leather', 'a.js', 'open("https://leather.io/blog");', 'https://leather.io/blog'],
+  ['the page', 'popup.html', '<title>Leather</title>', '<title>Leather</title>'],
+  ['a style sheet', 'a.css', 'p::after { content: "Leather" }', 'p::after { content: "Leather" }'],
+])('refuses the name of Leather in %s', (_place, file, text, named) => {
+  write(file, text);
+  expect(checkBuiltExtension(folder)).toEqual([`${file} names Leather: ${named}`]);
+});
+
+it('refuses the name of Leather in a style sheet a script carries and in the manifest', () => {
+  write('a.js', `css('.leather-p_1 { color: red } .leather-m_1::after { content: "Leather" }');`);
+  const manifest = path.join(folder, 'manifest.json');
+  const built: unknown = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+  fs.writeFileSync(manifest, JSON.stringify(Object.assign({ description: 'Leather' }, built)));
+  write('assets/leather-logo.svg');
+  expect(checkBuiltExtension(folder).sort()).toEqual([
+    expect.stringMatching(/^a\.js names Leather: .*content: "Leather"/u),
+    'assets/leather-logo.svg is a file of Leather by its name',
+    expect.stringMatching(/^manifest\.json names Leather: \{"description":"Leather"/u),
+  ]);
+});
+
+it('takes class names of the style sheet and the listed texts', () => {
+  write(
+    'a.js',
+    'el.className = "leather-p_1 md:leather-m_2"; el.style = "var(--leather-sizes-md)";'
+  );
+  write('b.js', "id = 'LeatherProvider'; headers = { 'X-Partner': 'Leather' };");
+  write('c.css', '.leather-p_1 { color: var(--leather-colors-red) }');
+  expect(checkBuiltExtension(folder)).toEqual([]);
+});
+
 it('refuses a page that is not one of the wallet', () => {
   write('other.html');
   expect(checkBuiltExtension(folder)).toEqual([

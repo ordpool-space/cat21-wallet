@@ -1,13 +1,15 @@
 /**
  * Checks a production build of the extension, the folder the zip is packed
- * from: which pages it has, that its manifest names files that are there, and
- * that the licence texts are in it.
+ * from: which pages it has, that its manifest names files that are there, that
+ * the licence texts are in it, and that no text names Leather unlisted.
  *
  *   node scripts/check-built-extension.js [folder]
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { leathersNameIn } from './leathers-name-in-build.js';
 
 /** The pages people open. The page of the test builds is not one of them. */
 const pages = ['action-popup.html', 'index.html', 'popup.html'];
@@ -47,6 +49,7 @@ export function checkBuiltExtension(folder) {
     problems.push(`The pages are ${builtPages.join(', ')}, not ${pages.join(', ')}`);
   for (const file of files) {
     if (/(?:^|\/)debug\./u.test(file)) problems.push(`${file} belongs to the test builds`);
+    problems.push(...leathersNameIn(folder, file));
     if (!/\.(?:html|js|json|map)$/u.test(file)) continue;
     const text = fs.readFileSync(path.join(folder, file), 'utf8');
     for (const mark of testBuildMarks)
