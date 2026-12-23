@@ -1,22 +1,18 @@
 import { type Page, expect } from '@playwright/test';
 
-/** Confirm waits for the read of each coin, which may take 15 s. */
-const readTimeoutMs = 15_000;
+import { requestReady } from './request-ready';
 
 /** Scrolls the dialog of a signPsbt request to its end, until Confirm is free. */
 export async function readToEnd(popup: Page) {
   const confirm = popup.getByTestId('sign-psbt-confirm-button');
   await expect
-    .poll(
-      async () => {
-        // The dialog grows as it is read, and what is still read counts as not seen.
-        await popup
-          .getByRole('region', { name: 'Transaction' })
-          .evaluate(region => region.scrollTo({ top: region.scrollHeight }));
-        return confirm.isEnabled();
-      },
-      { timeout: readTimeoutMs }
-    )
+    .poll(async () => {
+      // The dialog grows as it is read, and what is still read counts as not seen.
+      await popup
+        .getByRole('region', { name: 'Transaction' })
+        .evaluate(region => region.scrollTo({ top: region.scrollHeight }));
+      return confirm.isEnabled();
+    }, requestReady)
     .toBe(true);
 }
 

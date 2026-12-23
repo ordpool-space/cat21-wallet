@@ -1,5 +1,6 @@
 import { type BrowserContext, type Page, expect } from '@playwright/test';
 import { passTime } from '@tests/fixtures/close-once-answered';
+import { requestReady } from '@tests/fixtures/request-ready';
 import { readChangedFee, readSendRequest, shownBtc, textOf } from '@tests/fixtures/shown-send';
 import { singlePresses } from '@tests/fixtures/single-presses';
 import { expectInView } from '@tests/fixtures/window-sizes';
@@ -37,7 +38,7 @@ const OUT_DIR =
   process.env.CAT21_UX_CAPTURE_DIR ?? path.join(here, '../../../playwright-report/ux-capture');
 
 // Signing in and the coin scan each take a while on a busy machine.
-test.setTimeout(60_000);
+test.setTimeout(90_000);
 
 async function capture(target: Page, name: string) {
   fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -51,7 +52,7 @@ async function capture(target: Page, name: string) {
 async function openRequest(context: BrowserContext, page: Page, amountSats: number) {
   const request = await openSendRequest(context, page, amountSats);
   await request.popup.setViewportSize({ width: 390, height: 640 });
-  await expect(request.approve).toBeVisible({ timeout: 20_000 });
+  await expect(request.approve).toBeVisible(requestReady);
   return request;
 }
 

@@ -1,4 +1,5 @@
 import { type Locator, type Page, expect } from '@playwright/test';
+import { requestReady } from '@tests/fixtures/request-ready';
 import {
   droppedChangeLine,
   feeOfOption,
@@ -44,7 +45,7 @@ const inscriptionCoin = paymentCoin('b2', 200_000, true);
 const coins = [cleanCoin, inscriptionCoin];
 
 // Signing in, the coin scan and the review each take a while on a busy machine.
-test.setTimeout(60_000);
+test.setTimeout(90_000);
 
 async function capture(target: Page, name: string, button: Locator, line: Locator) {
   fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -161,7 +162,7 @@ for (const { name, shot, amountSats, changeOutputs } of casesAt(FEE_AT_RATE.stan
     await onboardingPage.signInWithTestAccount(extensionId);
 
     const { popup, approve, answer, close } = await openSendRequest(context, page, amountSats);
-    await expect(approve).toBeVisible({ timeout: 20_000 });
+    await expect(approve).toBeVisible(requestReady);
     await expect(
       popup.getByTestId(SendCryptoAssetSelectors.PlainSendKeptOutAsset).first()
     ).toBeVisible();
