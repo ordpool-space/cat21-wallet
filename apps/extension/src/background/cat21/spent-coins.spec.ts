@@ -336,6 +336,59 @@ describe('transactions that replace one another', () => {
     expect(await heldBy(worker)).toEqual({ [COIN]: 'sent' });
   });
 
+  it('one that was refused joins again like a new one, with or without a name', async () => {
+    const { add, worker, clock } = line();
+    await add(TX_A, [COIN, OTHER]);
+    await add(TX_B, [COIN, THIRD], TX_A, 'refused');
+    await add(TX_C, [OTHER], TX_A);
+    for (const wait of [RELEASE_MS, SECOND_LOOK_MS]) {
+      clock.ms += wait;
+      await worker.touchedAmong([COIN]);
+    }
+    expect(await freedBy(worker)).toEqual([COIN]);
+    // It shares no coin with C.
+    expect(await add(TX_B, [COIN, THIRD])).toBe('sent');
+    expect(await add(TX_B, [COIN, THIRD], TX_A)).toBe('sent');
+  });
+
+  it('one that was refused is not sent again once the first one was refused too', async () => {
+    const { add, worker, tryOf } = line();
+    const first = tryOf(TX_A, [COIN, OTHER]);
+    await worker.hold(first);
+    await add(TX_B, [COIN, THIRD], TX_A, 'refused');
+    await add(TX_C, [OTHER], TX_A);
+    await worker.settle(first, 'refused');
+    expect(await heldBy(worker)).toEqual({ [OTHER]: 'sent' });
+    expect(await add(TX_B, [COIN, THIRD])).toBe('sent');
+  });
+
+  it('one whose own note still stands goes through again without a name', async () => {
+    const { add, worker, clock, readSpend } = line();
+    await add(TX_A, [COIN, OTHER]);
+    await add(TX_B, [COIN, THIRD], TX_A, 'unclear');
+    expect(await add(TX_A, [COIN, OTHER])).toBeNull();
+    expect(await add(TX_B, [COIN, THIRD], null, 'unclear')).toBeNull();
+    // Also once a block holds it, which nobody new can join.
+    clock.ms += RELEASE_MS;
+    readSpend.mockResolvedValue('confirmed');
+    await worker.touchedAmong([COIN]);
+    expect(await add(TX_A, [COIN, OTHER])).toBeNull();
+    expect(await add(TX_C, [COIN, OTHER], TX_A)).toBe('replaced-confirmed');
+  });
+
+  it('one of two at once stays in the line when its answer comes last', async () => {
+    const { add, worker, tryOf } = line();
+    await add(TX_A, [COIN, OTHER]);
+    const [second, third] = [tryOf(TX_B, [COIN, THIRD]), tryOf(TX_C, [COIN, OTHER])];
+    const inPlaceOfA = { replacedTxid: TX_A };
+    expect(await worker.hold(second, inPlaceOfA)).toBeNull();
+    expect(await worker.hold(third, inPlaceOfA)).toBeNull();
+    await worker.settle(third, 'sent', inPlaceOfA);
+    await worker.settle(second, 'unclear', inPlaceOfA);
+    // It shares a coin with A and C, but none with B.
+    expect(await add(TX_D, [OTHER], TX_C)).toBe('sent');
+  });
+
   it('a coin freed by time stays free when another one joins without it', async () => {
     const { add, worker, clock } = line();
     await add(TX_A, [COIN, OTHER]);

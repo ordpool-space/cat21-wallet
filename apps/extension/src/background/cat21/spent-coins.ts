@@ -425,7 +425,13 @@ export function createSpentCoins({ area, inTurn, now, readSpend }: SpentCoinsDep
         const isReplacement = replacedTxid !== attempt.txid;
         const replaced = isReplacement ? lineOf(coins, attempt.network, replacedTxid) : null;
         const lines = new Set([replaced, own].filter(line => line !== null));
-        const refusal = replaced === null ? null : refusalToJoin(coins, lines, attempt);
+        // One whose own notes still stand is of its line already. Any other one joins it, also
+        // one that was refused and comes again without a name.
+        const isMember = attempt.outpoints.some(outpoint => {
+          const coin = coins.get(outpoint);
+          return coin && maySendAgain(coin, attempt.txid);
+        });
+        const refusal = replaced === null && isMember ? null : refusalToJoin(coins, lines, attempt);
         if (refusal) return refusal;
         const taken = attempt.outpoints.flatMap(outpoint => {
           const coin = coins.get(outpoint);
