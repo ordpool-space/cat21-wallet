@@ -180,6 +180,78 @@ describe('a window asks whether a site may have coins signed', () => {
   });
 });
 
+/** Every question a window has, with what it says when it gets no answer it can use. */
+const questions: [
+  string,
+  (connect: Parameters<typeof sendOverPort>[0]) => Promise<unknown>,
+  unknown,
+][] = [
+  ['send', connect => sendOverPort(connect, ORDER), expect.any(BroadcastOutcomeUnknownError)],
+  ['note', connect => noteOverPort(connect, ORDER), new SendRefusedError('spent-coins-unreadable')],
+  [
+    'standing',
+    connect => askStandingOf(connect, [COIN], null),
+    new SendRefusedError('spent-coins-unreadable'),
+  ],
+  [
+    'touched',
+    connect => askTouchedAmong(connect, [COIN]),
+    new SendRefusedError('spent-coins-unreadable'),
+  ],
+];
+
+describe('a window takes no answer of another shape', () => {
+  const answers: unknown[] = [
+    undefined,
+    'sent',
+    { kind: 'send' },
+    { kind: 'send', answer: { result: 'sent', txid: 'no' } },
+    { kind: 'send', answer: { result: 'refused', reason: 'tired' } },
+    { kind: 'send', answer: { result: 'busy', retryAfterSeconds: 'soon' } },
+    { kind: 'send', answer: { result: 'turned-down' } },
+    { kind: 'send', answer: { result: 'unknown' } },
+    { kind: 'send', answer: { result: 'done' } },
+    { kind: 'note' },
+    { kind: 'note', refusal: 'tired' },
+    { kind: 'standing', standing: 'fine' },
+    { kind: 'touched', held: [], freed: ['11:0'] },
+    { kind: 'touched', held: [[COIN, 'fine']], freed: [] },
+    { kind: 'touched', held: [[COIN]], freed: [] },
+    { kind: 'touched', freed: [] },
+  ];
+
+  it.each(questions)('%s', async (_label, askWith, told) => {
+    for (const answer of answers) {
+      const listeners: ((message: unknown) => void)[] = [];
+      const asked = askWith(() => ({
+        postMessage: () => queueMicrotask(() => listeners.forEach(listener => listener(answer))),
+        disconnect: () => undefined,
+        onMessage: { addListener: listener => listeners.push(listener) },
+        onDisconnect: { addListener: () => undefined },
+      }));
+      await expect(asked, JSON.stringify(answer)).rejects.toEqual(told);
+    }
+  });
+});
+
+describe('a window whose question the browser does not hand over says so in our words', () => {
+  function failing(): never {
+    throw new Error('Extension context invalidated.');
+  }
+  function connectFailingToPost() {
+    const { connect } = connected();
+    return (info: { name: string }) => ({ ...connect(info), postMessage: failing });
+  }
+
+  it.each(questions)('%s', async (label, askWith) => {
+    const reason = label === 'send' ? 'locked' : 'spent-coins-unreadable';
+    const told = new SendRefusedError(reason);
+    await expect(askWith(failing)).rejects.toEqual(told);
+    await expect(askWith(connectFailingToPost())).rejects.toEqual(told);
+    expect(told.message).toContain('nothing was sent');
+  });
+});
+
 /** What the service worker does with `message` from a sender, own or not. */
 async function askedWith(message: unknown, isOwn: boolean) {
   const { wires } = connected();

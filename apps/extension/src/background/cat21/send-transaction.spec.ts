@@ -8,7 +8,7 @@ import {
 } from '@leather.io/models';
 
 import type { SendOrder } from '@shared/cat21/send-order';
-import { SendRefusedError } from '@shared/cat21/send-refusals';
+import { SEND_REFUSALS, SendRefusedError } from '@shared/cat21/send-refusals';
 import { spendOf } from '@shared/cat21/spent-outpoints';
 
 import { createOneAtATime } from './one-at-a-time';
@@ -160,6 +160,7 @@ describe('between the note of the coins and the sending', () => {
           steps.push('noted');
           return taken;
         },
+        mayBeOut: txid => coins.mayBeOut(txid),
         settle(...args) {
           steps.push('settled');
           return coins.settle(...args);
@@ -260,7 +261,8 @@ it('a transaction that replaces another on purpose takes over its coin', async (
   await send(order(TX_B, { replacedTxid: spendOf(TX_A).txid }));
   expect(post).toHaveBeenCalledTimes(2);
   expect(await heldNow()).toEqual({ [COIN]: 'sent' });
-  await expect(send(order(TX_A))).rejects.toMatchObject({ reason: 'coin-already-spent' });
+  await expect(send(order(TX_A))).rejects.toBeInstanceOf(BroadcastOutcomeUnknownError);
+  expect(post).toHaveBeenCalledTimes(2);
   // The first one stays known as part of the line, so another one may name it.
   await send(order(rawTxPaying(3), { replacedTxid: spendOf(TX_A).txid }));
   expect(post).toHaveBeenCalledTimes(3);
@@ -596,6 +598,70 @@ describe('what became of it', () => {
     expect(await next.heldNow()).toEqual({ [COIN]: 'unclear' });
     await expect(next.send(order(TX_B))).rejects.toMatchObject({ reason: 'coin-maybe-spent' });
     expect(post).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a transaction whose earlier try may have been sent', () => {
+  /** A session in which the bitcoin API answered the first try of TX_A with a 502. */
+  async function afterUnknownTry() {
+    const session = browserSession();
+    session.post.mockResolvedValueOnce(new Response('oops', { status: 502 }));
+    const worker = session.startWorker();
+    await expect(worker.send(order(TX_A))).rejects.toBeInstanceOf(BroadcastOutcomeUnknownError);
+    return { ...session, worker };
+  }
+  function toldOf(sending: Promise<string>) {
+    return sending.catch((err: unknown) => (err instanceof Error ? err.message : err));
+  }
+  const maybeSent = /^The transaction may have been sent\./u;
+
+  it.each(SEND_REFUSALS)('is not called unsent when it is refused now: %s', async reason => {
+    const { condition, post, worker } = await afterUnknownTry();
+    condition.mockRejectedValue(new SendRefusedError(reason));
+    const told = await toldOf(worker.send(order(TX_A)));
+    expect(told).toMatch(maybeSent);
+    expect(told).not.toMatch(/nothing was sent|Start again/iu);
+    // Another one over the same coin was never sent.
+    await expect(worker.send(order(TX_B))).rejects.toMatchObject({ reason });
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not called unsent when its network is not stored any more', async () => {
+    const { worker } = await afterUnknownTry();
+    const elsewhere = { networkId: 'gone' };
+    expect(await toldOf(worker.send(order(TX_A, elsewhere)))).toMatch(maybeSent);
+    await expect(worker.send(order(TX_B, elsewhere))).rejects.toMatchObject({
+      reason: 'network-unknown',
+    });
+  });
+
+  it('is not called unsent when the server is busy now', async () => {
+    const { heldNow, post, send } = await afterUnknownTry().then(({ worker, ...session }) => ({
+      ...session,
+      ...worker,
+    }));
+    post.mockResolvedValueOnce(new Response('busy, retry shortly', { status: 503 }));
+    expect(await toldOf(send(order(TX_A)))).toMatch(maybeSent);
+    expect(await heldNow()).toEqual({ [COIN]: 'unclear' });
+  });
+
+  it('is not called unsent when the notes cannot be read, which would tell', async () => {
+    const { items, post, startWorker } = browserSession();
+    items.set('cat21:spent-coins', 'unreadable');
+    expect(await toldOf(startWorker().send(order(TX_A)))).toMatch(maybeSent);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('is called unsent once the node turned that try down', async () => {
+    const { condition, post, startWorker } = browserSession();
+    const { send } = startWorker();
+    await send(order(TX_A));
+    // Its refused try stays known beside the one it was to replace.
+    const replacement = order(TX_B, { replacedTxid: spendOf(TX_A).txid });
+    post.mockResolvedValueOnce(nodeSays('min relay fee not met'));
+    await expect(send(replacement)).rejects.toThrow('min relay fee not met');
+    condition.mockRejectedValue(new SendRefusedError('locked'));
+    await expect(send(replacement)).rejects.toMatchObject({ reason: 'locked' });
   });
 });
 

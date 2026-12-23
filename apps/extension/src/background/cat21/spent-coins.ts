@@ -521,6 +521,15 @@ export function createSpentCoins({ area, inTurn, now, readSpend }: SpentCoinsDep
       );
     },
 
+    /**
+     * Whether an earlier try of this very transaction may have gone out, on any network.
+     * Rejects when that cannot be known.
+     */
+    async mayBeOut(txid: string): Promise<boolean> {
+      const coins = await inTurn(load);
+      return [...coins.values()].some(coin => holdingNotes(coin).some(note => note.txid === txid));
+    },
+
     /** Which of `outpoints` are held or freed. Rejects when that cannot be known. */
     async touchedAmong(outpoints: readonly string[]): Promise<TouchedCoins> {
       const coins = await inTurn(load);

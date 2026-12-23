@@ -342,6 +342,26 @@ describe('the booking of an autonomous call stays when the node may have taken i
   });
 });
 
+it('an agent hears that the outcome is unknown when the notes cannot be read, and it is booked', async () => {
+  const { wires, ledger, broadcast, storage } = await harness();
+  const result = await runAutonomousCat21Call(
+    {
+      type: 'cat21_mint',
+      payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2, mode: 'autonomous' },
+    },
+    {
+      ...wires,
+      sendTransaction(order) {
+        storage.fails = true;
+        return wires.sendTransaction(order);
+      },
+    }
+  );
+  expect(result).toMatchObject({ ok: false, value: { reason: 'result-unknown' } });
+  expect(broadcast).not.toHaveBeenCalled();
+  expect(await ledger.spentToday(ACCOUNT_ID)).toBeGreaterThan(0);
+});
+
 describe('a bid books before the buyer signs', () => {
   it("books the bid, the seller's cat coin and the fee: own inputs minus change", async () => {
     const sellerCat: Cat21OrdCat = { ...CAT, address: BIP84_SECOND_ADDRESS };

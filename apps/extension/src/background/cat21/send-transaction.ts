@@ -53,7 +53,7 @@ export const SEND_TIMEOUT_MS = 20_000;
 export const MAX_TX_BYTES = 400_000;
 
 interface SendDeps {
-  coins: Pick<ReturnType<typeof createSpentCoins>, 'hold' | 'settle' | 'touchedAmong'>;
+  coins: Pick<ReturnType<typeof createSpentCoins>, 'hold' | 'mayBeOut' | 'settle' | 'touchedAmong'>;
   /** The network configuration the wallet has stored under this id; undefined for none. */
   networkOf(networkId: string): Promise<NetworkConfiguration | undefined>;
   /**
@@ -126,6 +126,30 @@ function attemptOf(
   network: NetworkConfiguration
 ): SpendAttempt {
   return { id: crypto.randomUUID(), network: fixedNetworkIdOf(network), accountId, ...spend };
+}
+
+/**
+ * What to tell when this try sent nothing: just that, or that it may have been sent,
+ * when an earlier try of the same transaction may be out. When the notes cannot be read
+ * nobody knows whether there was one, so that says it too.
+ */
+async function toldWithEarlierTries(
+  { mayBeOut }: Pick<SendDeps['coins'], 'mayBeOut'>,
+  txid: string,
+  err: unknown
+): Promise<unknown> {
+  if (!(err instanceof SendRefusedError || err instanceof BroadcastNotSentError)) return err;
+  let isOut: boolean;
+  try {
+    isOut = await mayBeOut(txid);
+  } catch {
+    return new BroadcastOutcomeUnknownError('the wallet could not read what it sent before', {
+      cause: err,
+    });
+  }
+  return isOut
+    ? new BroadcastOutcomeUnknownError('it was handed to the network before', { cause: err })
+    : err;
 }
 
 /** The one step that asks every condition and notes the coins, or refuses. */
@@ -209,13 +233,15 @@ export function createSendTransaction({ coins, networkOf, conditions, post }: Se
 
   /**
    * Sends the transaction and answers its txid. Rejects with a `SendRefusedError`
-   * or `BroadcastNotSentError` when nothing was sent, with the server's words when
+   * or `BroadcastNotSentError` when nothing was sent, also not by an earlier try, with the server's words when
    * that turned it down, and else with a `BroadcastOutcomeUnknownError`.
    */
   return async function sendTransaction(order: SendOrder, step: SendStep = {}): Promise<string> {
     const spend = readTransaction(order);
     const network = await networkOf(order.networkId);
-    if (!network) throw new SendRefusedError('network-unknown');
+    if (!network) {
+      throw await toldWithEarlierTries(coins, spend.txid, new SendRefusedError('network-unknown'));
+    }
 
     const key = `${order.networkId} ${spend.txid}`;
     const earlier = underway.get(key);
@@ -227,6 +253,8 @@ export function createSendTransaction({ coins, networkOf, conditions, post }: Se
     underway.set(key, sending);
     try {
       return await sending;
+    } catch (err) {
+      throw await toldWithEarlierTries(coins, spend.txid, err);
     } finally {
       underway.delete(key);
     }

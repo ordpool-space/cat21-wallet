@@ -174,6 +174,20 @@ describe('a window sends what it signed', () => {
     expectNothingLeft();
   });
 
+  it('and hears after a lock that it may have been sent when an earlier try was', async () => {
+    const window = await openWindow();
+    const { rawTx } = window.sign();
+    answer = Promise.resolve(new Response('oops', { status: 502 }));
+    await expect(window.send(rawTx)).rejects.toBeInstanceOf(BroadcastOutcomeUnknownError);
+    setUnlockId(null);
+    setUnlockId('second');
+    window.unlockHere('second');
+    await expect(window.send(rawTx)).rejects.toBeInstanceOf(BroadcastOutcomeUnknownError);
+    stored.wallets = [{ ...software, fingerprint: '00000000' }];
+    await expect(window.send(rawTx)).rejects.toBeInstanceOf(BroadcastOutcomeUnknownError);
+    expect(posted).toHaveLength(1);
+  });
+
   it('not when it did not hear of the lock', async () => {
     const window = await openWindow();
     const { rawTx } = window.sign();

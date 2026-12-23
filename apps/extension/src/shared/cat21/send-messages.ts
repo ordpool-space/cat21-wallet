@@ -118,16 +118,28 @@ interface AskedPort {
 
 type Connect = (info: { name: string }) => AskedPort;
 
-/** Asks one question over a fresh connection; undefined without a well-formed answer. */
-function ask(connect: Connect, request: SendRequest): Promise<SendReply | undefined> {
-  return new Promise(resolve => {
-    const port = connect({ name: SEND_PORT });
-    port.onMessage.addListener(reply => {
-      resolve(isReply(reply) ? reply : undefined);
-      port.disconnect();
-    });
-    port.onDisconnect.addListener(() => resolve(undefined));
-    port.postMessage(request);
+/**
+ * Asks one question over a fresh connection; undefined without a well-formed answer.
+ * Rejects with `ifNotAsked` when the browser does not hand the question over, as in a
+ * page of a wallet that was reloaded meanwhile: nothing was done then.
+ */
+function ask(
+  connect: Connect,
+  request: SendRequest,
+  ifNotAsked: SendRefusal
+): Promise<SendReply | undefined> {
+  return new Promise((resolve, reject) => {
+    try {
+      const port = connect({ name: SEND_PORT });
+      port.onMessage.addListener(reply => {
+        resolve(isReply(reply) ? reply : undefined);
+        port.disconnect();
+      });
+      port.onDisconnect.addListener(() => resolve(undefined));
+      port.postMessage(request);
+    } catch (cause) {
+      reject(new SendRefusedError(ifNotAsked, { cause }));
+    }
   });
 }
 
@@ -139,7 +151,7 @@ function ask(connect: Connect, request: SendRequest): Promise<SendReply | undefi
  * connection ends without an answer, since the service worker may have sent it by then.
  */
 export async function sendOverPort(connect: Connect, order: SendOrder): Promise<string> {
-  const reply = await ask(connect, { kind: 'send', order });
+  const reply = await ask(connect, { kind: 'send', order }, 'locked');
   if (reply?.kind !== 'send') {
     throw new BroadcastOutcomeUnknownError('the wallet stopped before the answer was in');
   }
@@ -164,7 +176,7 @@ export async function sendOverPort(connect: Connect, order: SendOrder): Promise<
 
 /** The coins of a list this wallet's transactions touched; rejects when that cannot be known. */
 export async function askTouchedAmong(connect: Connect, outpoints: string[]) {
-  const reply = await ask(connect, { kind: 'touched', outpoints });
+  const reply = await ask(connect, { kind: 'touched', outpoints }, 'spent-coins-unreadable');
   if (reply?.kind !== 'touched') throw new SendRefusedError('spent-coins-unreadable');
   return { held: new Map(reply.held), freed: new Set(reply.freed) };
 }
@@ -174,7 +186,7 @@ export async function askTouchedAmong(connect: Connect, outpoints: string[]) {
  * `SendRefusedError` when they are not, also without an answer: the site must not get it then.
  */
 export async function noteOverPort(connect: Connect, order: SendOrder): Promise<void> {
-  const reply = await ask(connect, { kind: 'note', order });
+  const reply = await ask(connect, { kind: 'note', order }, 'spent-coins-unreadable');
   if (reply?.kind !== 'note') throw new SendRefusedError('spent-coins-unreadable');
   if (reply.refusal) throw new SendRefusedError(reply.refusal);
 }
@@ -185,7 +197,7 @@ export async function askStandingOf(
   outpoints: string[],
   txid: string | null
 ): Promise<CoinStanding> {
-  const reply = await ask(connect, { kind: 'standing', outpoints, txid });
+  const reply = await ask(connect, { kind: 'standing', outpoints, txid }, 'spent-coins-unreadable');
   if (reply?.kind !== 'standing') throw new SendRefusedError('spent-coins-unreadable');
   return reply.standing;
 }
