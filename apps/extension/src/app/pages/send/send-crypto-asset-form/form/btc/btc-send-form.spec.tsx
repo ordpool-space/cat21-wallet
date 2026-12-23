@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OwnedUtxo } from '@leather.io/models';
 import { createBtcBalance, createMoney } from '@leather.io/utils';
 
+import { readAgainInterval } from '@app/common/hooks/use-read-again-while-held';
 import { classifyOutpointAt } from '@app/features/plain-send-coins/classify-coin';
 import {
   coin,
@@ -24,7 +25,6 @@ import {
   planPlainSendCoins,
 } from '@app/features/plain-send-coins/plain-send-coins.model';
 import type { CoinScan } from '@app/features/plain-send-coins/plain-send-coins.types';
-import { coinsReadInterval } from '@app/features/plain-send-coins/use-read-coins-again';
 
 import { BtcSendForm } from './btc-send-form';
 
@@ -149,14 +149,17 @@ function formHookResult() {
   };
 }
 
-function renderPage() {
-  render(
+function page() {
+  return (
     <RadixTooltip.Provider>
       <MemoryRouter>
         <BtcSendForm />
       </MemoryRouter>
     </RadixTooltip.Provider>
   );
+}
+function renderPage() {
+  return render(page());
 }
 
 describe('BtcSendForm', () => {
@@ -337,27 +340,58 @@ describe('BtcSendForm', () => {
     coinQuery.current = knownCoins;
     const result = formHookResult();
     const spendable: OwnedUtxo[] = [];
-    const refetchCoins = vi.fn(() => {
+    const readAgain = vi.fn(() => {
       spendable.push(coin('8', paymentAddress, 8_000));
       return Promise.resolve();
     });
     useBtcSendForm.mockImplementation(() => ({
       ...result,
-      sendCoins: { ...result.sendCoins, spendable: [...spendable], refetchCoins },
+      sendCoins: { ...result.sendCoins, spendable: [...spendable], readAgain },
     }));
-    renderPage();
+    const { rerender } = renderPage();
     const cta = screen.getByTestId(SendCryptoAssetSelectors.PreviewSendTxBtn);
     expect(cta.textContent).toBe('No bitcoin to spend');
     expect(cta.hasAttribute('disabled')).toBe(true);
 
-    act(() => void vi.advanceTimersByTime(coinsReadInterval));
-    expect(refetchCoins).toHaveBeenCalledTimes(1);
+    act(() => void vi.advanceTimersByTime(readAgainInterval));
+    expect(readAgain).toHaveBeenCalledTimes(1);
+    // The answer of the read renders the page.
+    rerender(page());
     expect(cta.textContent).toBe('Continue');
     expect(cta.hasAttribute('disabled')).toBe(false);
 
     // Covered: the coins are not read again.
-    act(() => void vi.advanceTimersByTime(3 * coinsReadInterval));
-    expect(refetchCoins).toHaveBeenCalledTimes(1);
+    act(() => void vi.advanceTimersByTime(3 * readAgainInterval));
+    expect(readAgain).toHaveBeenCalledTimes(1);
+  });
+
+  it('says why the payment coins could not be read beside the held button, with "Try again"', () => {
+    balanceQuery.current = knownBalance;
+    coinQuery.current = knownCoins;
+    const retry = vi.fn();
+    const result = formHookResult();
+    useBtcSendForm.mockReturnValue({
+      ...result,
+      sendCoins: {
+        ...result.sendCoins,
+        status: 'coins-unknown',
+        coinsUnknown: {
+          state: 'unknown',
+          errorMessage: 'utxos: HTTP 503',
+          isRetrying: false,
+          retry,
+        },
+      },
+    });
+    renderPage();
+    expect(screen.getByTestId(SendCryptoAssetSelectors.BtcBalanceUnknownReason).textContent).toBe(
+      'Reason: utxos: HTTP 503'
+    );
+    fireEvent.click(screen.getByTestId(SendCryptoAssetSelectors.BtcBalanceRetry));
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByTestId(SendCryptoAssetSelectors.PreviewSendTxBtn).hasAttribute('disabled')
+    ).toBe(true);
   });
 
   // HACK -- Cat21: what a kept-out coin carries, from the indexes' own answers.

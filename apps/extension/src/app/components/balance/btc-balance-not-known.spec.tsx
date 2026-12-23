@@ -3,10 +3,15 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { readAgainInterval } from '@app/common/hooks/use-read-again-while-held';
+
 import { BtcBalanceNotKnown } from './btc-balance-not-known';
 
 /* HACK -- Cat21: what a spending screen shows in place of its form while the
    balance is not known. */
+
+const readFailedBtcReads = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock('@app/query/common/account-balance/retry-failed-btc-reads', () => ({ readFailedBtcReads }));
 
 afterEach(cleanup);
 
@@ -24,6 +29,24 @@ describe('BtcBalanceNotKnown', () => {
     );
     fireEvent.click(screen.getByTestId(SendCryptoAssetSelectors.BtcBalanceRetry));
     expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads again by itself what failed, and nothing while it loads', () => {
+    vi.useFakeTimers();
+    const { rerender } = render(
+      <BtcBalanceNotKnown subject="coins" balance={{ state: 'loading' }} />
+    );
+    vi.advanceTimersByTime(3 * readAgainInterval);
+    expect(readFailedBtcReads).not.toHaveBeenCalled();
+    rerender(
+      <BtcBalanceNotKnown
+        subject="coins"
+        balance={{ state: 'unknown', errorMessage: '', isRetrying: false, retry: vi.fn() }}
+      />
+    );
+    vi.advanceTimersByTime(readAgainInterval);
+    expect(readFailedBtcReads).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
   });
 
   it('names the reason the read failed by host and status, without the account in the URL', () => {

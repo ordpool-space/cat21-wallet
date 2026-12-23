@@ -3,10 +3,12 @@ import { Flex, HStack, Stack, styled } from 'leather-styles/jsx';
 
 import { Button, Callout } from '@leather.io/ui';
 
+import { useReadAgainWhileHeld } from '@app/common/hooks/use-read-again-while-held';
 import { readFailureReason } from '@app/common/read-failure-reason';
 import { LoadingSpinner } from '@app/components/loading-spinner';
 import type { CurrentBtcBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
 import type { CoinSetState } from '@app/query/bitcoin/utxos/utxos.hooks';
+import { readFailedBtcReads } from '@app/query/common/account-balance/retry-failed-btc-reads';
 
 type NotKnownBtcBalance = Exclude<CurrentBtcBalance | CoinSetState, { state: 'known' }>;
 
@@ -35,9 +37,11 @@ interface BtcBalanceNotKnownProps {
  * once the read has failed, a notice that sending waits for them. The form
  * needs a real balance for its send limit and real coins to spend, so it is
  * not rendered without them. The notice names the reason the read failed,
- * and "Try again" is busy while a new read runs.
+ * and "Try again" is busy while a new read runs. While the notice is shown,
+ * what failed is read again by itself (`useReadAgainWhileHeld`).
  */
 export function BtcBalanceNotKnown({ balance, subject, onReject }: BtcBalanceNotKnownProps) {
+  useReadAgainWhileHeld(balance.state === 'unknown', readFailedBtcReads);
   if (balance.state === 'loading') {
     return (
       <Flex

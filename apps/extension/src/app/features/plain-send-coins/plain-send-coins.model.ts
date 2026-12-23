@@ -50,7 +50,7 @@ type CoinVerdict =
  * found, the rest of the coin unchecked) keeps what it found, so the line names
  * it and says the rest could not be checked.
  */
-function coinVerdict(scan: CoinScan): CoinVerdict {
+export function coinVerdict(scan: CoinScan): CoinVerdict {
   if (scan.state === 'scanning') return { kind: 'scanning' };
   if (scan.state === 'failed') {
     return { kind: 'unknown', reason: scan.reason, pick: { bucket: 'failed' } };

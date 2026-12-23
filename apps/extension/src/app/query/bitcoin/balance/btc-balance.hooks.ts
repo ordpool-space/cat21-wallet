@@ -4,6 +4,7 @@ import type { AccountId } from '@leather.io/models';
 import type { AccountId, BtcBalance } from '@leather.io/models';
 import type { UncheckedUtxo } from '@leather.io/services';
 
+import { useKeptFailures } from '@app/common/hooks/use-kept-failures';
 import { retryFailedBtcReads } from '@app/query/common/account-balance/retry-failed-btc-reads';
 import { useAccountAddresses } from '@app/services/accounts/use-account-addresses';
 import { useAccountRequest } from '@app/services/accounts/use-account-request';
@@ -31,10 +32,14 @@ export function useCurrentBtcBalance(): CurrentBtcBalance {
   const request = useAccountRequest();
   // The BTC-only balance: a price outage leaves it known, and sending possible.
   const query = useGetBtcAccountBalanceWithoutQuoteQuery(request);
+  const failure = useKeptFailures()('balance', query);
   // A balance read once stays known when a later background read fails: the
   // screen keeps what the user entered, and the next read replaces it.
   if (query.data) return { state: 'known', btc: query.data.btc, unchecked: query.data.unchecked };
-  const balance = toFetchState(query);
+  // One that could not be read stays unknown while it is read again.
+  const balance = toFetchState(
+    failure ? { isLoading: false, isError: true, error: failure } : query
+  );
   if (balance.state === 'loading') return { state: 'loading' };
   return {
     state: 'unknown',

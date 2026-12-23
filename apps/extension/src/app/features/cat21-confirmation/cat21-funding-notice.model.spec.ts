@@ -14,6 +14,7 @@ import {
   type FundingPickerSource,
   type FundingPreviewState,
   type FundingViewContext,
+  type MintLanding,
   assetNoticeChrome,
   coinListOpener,
   describeFundingNotice,
@@ -22,6 +23,7 @@ import {
   fundingPickerRuneNames,
   fundingPreviewCoin,
   isApproveBlocked,
+  isPreviewOpen,
   truncateMiddle,
   txidOfInscriptionId,
   waitsForFunds,
@@ -671,6 +673,68 @@ describe('asset-notice render decisions', () => {
       testId: 'cat21-funding-notice',
       action: 'Choose another coin',
     });
+  });
+});
+
+describe('isPreviewOpen', () => {
+  const covering: FundingPreviewState = {
+    status: 'ready',
+    assets: null,
+    fundingUtxo: null,
+    cause: null,
+    picker: NO_PICKER,
+    costs: NO_COSTS,
+  };
+  const landing: MintLanding = { info: [], requests: [], message: null, refusal: 'Refused.' };
+  const failedCoin: FundingCandidate = {
+    txid: 'ef'.repeat(32),
+    vout: 0,
+    value: 20_000,
+    bucket: 'failed',
+  };
+
+  it.each<[string, FundingPreviewState, boolean]>([
+    ['the funds are missing', { ...covering, status: 'insufficient' }, true],
+    ['a read failed', { status: 'error' }, true],
+    ['scans run', { ...covering, status: 'scanning' }, true],
+    [
+      'no coin could be checked',
+      { ...covering, status: 'expert-required', cause: 'unknown-content' },
+      true,
+    ],
+    [
+      'the coins are not named',
+      { ...covering, status: 'expert-required', cause: 'unnamed-assets' },
+      true,
+    ],
+    [
+      'the coins are named, one could not be checked',
+      {
+        ...covering,
+        status: 'expert-required',
+        cause: 'named-assets',
+        picker: { ...NO_PICKER, candidates: [failedCoin] },
+      },
+      true,
+    ],
+    [
+      'the landing could not be read',
+      { ...covering, mintLanding: { ...landing, isRefusalOpen: true } },
+      true,
+    ],
+    ['the landing is refused', { ...covering, mintLanding: landing }, false],
+    ['the coin is refused for what is on it', { status: 'error', certain: true }, false],
+    [
+      'every coin is named',
+      { ...covering, status: 'expert-required', cause: 'named-assets' },
+      false,
+    ],
+    ['the funds are clean', covering, false],
+    ['assets are named beside a live button', { ...covering, status: 'asset-notice' }, false],
+    ['the first run is on its way', { status: 'loading' }, false],
+    ['there is no preview', { status: 'not-applicable' }, false],
+  ])('%s', (_, state, isOpen) => {
+    expect(isPreviewOpen(state)).toBe(isOpen);
   });
 });
 

@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 
+import { useReadAgainWhileHeld } from '@app/common/hooks/use-read-again-while-held';
 import {
   type CatUnitState,
   type TradeNames,
@@ -19,7 +20,7 @@ import type { DeclaredCat21Intent } from './declared-cat21-intent';
  */
 export function useCat21CatUnit(
   declared: DeclaredCat21Intent | null,
-  deps: Cat21RpcDeps,
+  deps: Pick<Cat21RpcDeps, 'resolveCatUtxo' | 'catUtxoContent'>,
   /**
    * Whether the cat-metadata query behind `deps.resolveCatUtxo` is still
    * loading: until it lands a transfer or buy cannot name its cat UTXO.
@@ -62,6 +63,12 @@ export function useCat21CatUnit(
       return readCatUnit(deps.catUtxoContent, outpoint, tradeNames ?? undefined);
     },
   });
+
+  // A coin refused only because its content could not be read is read again.
+  useReadAgainWhileHeld(
+    query.data?.status === 'refused' && query.data.reason === 'content-unknown',
+    () => query.refetch({ cancelRefetch: false })
+  );
 
   if (waitsForCat && declared?.intent.mode !== 'autonomous') return { status: 'loading' };
   if (outpoint == null) return { status: 'not-applicable' };

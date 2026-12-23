@@ -46,6 +46,7 @@ import {
   describeFundingPicker,
   fundingPreviewCoin,
   isApproveBlocked,
+  isPreviewOpen,
 } from './cat21-funding-notice.model';
 import { Cat21FundingPicker } from './cat21-funding-picker';
 import {
@@ -339,6 +340,8 @@ function MintDialog({
             <Cat21FundingNotice
               model={model}
               limitReason={null}
+              limitTitle={null}
+              onTryAgain={null}
               context={PICKER_CONTEXT}
               onChooseCoin={() => undefined}
             />
@@ -944,6 +947,7 @@ describe('a rare sat on the landing sat', () => {
     const sentence =
       'The coin paying for this mint carries Inscription dddddddd…ddddddi0, but the index cannot find it right now, so the coin is not used. Try again in a moment.';
     expect(landing.refusal).toBe(sentence);
+    expect(isPreviewOpen(state)).toBe(true);
     expect(landing.requests).toEqual([]);
     render(<MintDialog intent={mintTo(ORDINALS_ADDR)} state={state} />);
     expect(screen.getByTestId('cat21-funding-notice-unavailable').textContent).toContain(sentence);

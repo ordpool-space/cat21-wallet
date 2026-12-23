@@ -26,7 +26,8 @@ import {
 
 /**
  * The funding preview state: the resolved `MintStatus`, plus `not-applicable`
- * (no preview wired), `loading` (simulate in flight), and `error` (scan failed).
+ * (no preview wired), `loading` (simulate in flight), and `error` (scan failed,
+ * or, `certain`, the SDK refuses the cat's coin for what is on it).
  *
  * `fundingUtxo` is the coin the preview resolved. `null` when the preview
  * produced no spendable pick (blocked / insufficient).
@@ -45,7 +46,7 @@ import {
 export type FundingPreviewState =
   | { status: 'not-applicable' }
   | { status: 'loading' }
-  | { status: 'error' }
+  | { status: 'error'; certain?: true }
   | {
       status: MintStatus;
       assets: UtxoAssetDetail | null;
@@ -66,6 +67,23 @@ export type FundingPreviewState =
       /** A mint's: what the new cat lands on (`MintLanding`). */
       mintLanding?: MintLanding;
     };
+
+/**
+ * Whether the preview may answer otherwise when it is read again: the funds are
+ * missing, a read failed, or what the covering coins carry is not known. A coin
+ * the SDK refuses for what is on it is a certain answer.
+ */
+export function isPreviewOpen(state: FundingPreviewState): boolean {
+  if (state.status === 'error') return !state.certain;
+  if (state.status === 'not-applicable' || state.status === 'loading') return false;
+  if (state.status === 'insufficient' || state.status === 'scanning') return true;
+  if (state.mintLanding?.isRefusalOpen) return true;
+  if (state.status !== 'expert-required') return false;
+  return (
+    state.cause !== 'named-assets' ||
+    state.picker.candidates.some(({ bucket }) => bucket === 'failed')
+  );
+}
 
 /**
  * What the mint does with the funding coin's assets, as the SDK's preview
@@ -92,6 +110,8 @@ export interface MintLanding {
    * otherwise.
    */
   refusal: string | null;
+  /** The refusal is about an answer of the index that contradicts itself, so a later read may lift it. */
+  isRefusalOpen?: true;
 }
 
 /**

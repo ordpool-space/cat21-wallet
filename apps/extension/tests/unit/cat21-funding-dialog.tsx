@@ -39,6 +39,8 @@ export function renderFundingDialog(
           <Cat21FundingNotice
             model={model}
             limitReason={null}
+            limitTitle={null}
+            onTryAgain={null}
             context={context}
             onChooseCoin={() => undefined}
           />

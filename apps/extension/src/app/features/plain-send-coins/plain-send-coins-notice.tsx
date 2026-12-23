@@ -8,6 +8,8 @@ import { Button } from '@leather.io/ui';
 import { createMoney } from '@leather.io/utils';
 
 import { formatCurrency } from '@app/common/currency-formatter';
+import { useReadAgainWhileHeld } from '@app/common/hooks/use-read-again-while-held';
+import { readFailureReason } from '@app/common/read-failure-reason';
 import {
   UncheckedCoinsLine,
   uncheckedAmountText,
@@ -19,6 +21,7 @@ import { TransactionError } from '@app/components/rpc-transaction-request/transa
 import { Cat21CoinContentLine } from '@app/features/cat21-confirmation/cat21-coin-content-line';
 import { useRuneEtchingTxids } from '@app/features/cat21-confirmation/cat21-funding-notice';
 import { walletCoinLink } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
+import { readFailedBtcReads } from '@app/query/common/account-balance/retry-failed-btc-reads';
 import { useCurrentNetworkState } from '@app/store/networks/networks.hooks';
 
 import { keptOutView, plainSendAvailableSats, plainSendCta } from './plain-send-coins.model';
@@ -197,10 +200,13 @@ interface PlainSendHeldProps {
  * A plain send while it cannot go on: the coins are still checked or could
  * not be read, or the coins the send may spend fall short (the existing
  * "Available balance insufficient"). It says why, and the kept-out line says
- * which coins do not count. A site's request can be rejected here.
+ * which coins do not count. A site's request can be rejected here. Coins that
+ * could not be read are read again while it is shown (`useReadAgainWhileHeld`).
  */
 export function PlainSendHeld({ coins, hold, onReject }: PlainSendHeldProps) {
   const cta = plainSendCta(coins);
+  const { coinsUnknown } = coins;
+  useReadAgainWhileHeld(coins.status === 'coins-unknown', readFailedBtcReads);
   return (
     <Stack gap="space.04" p="space.05" width="100%">
       {hold.kind === 'shortfall' ? (
@@ -211,6 +217,16 @@ export function PlainSendHeld({ coins, hold, onReject }: PlainSendHeldProps) {
         <styled.p textStyle="body.02" data-testid={SendCryptoAssetSelectors.PlainSendChecking}>
           {cta.label ?? plainSendCopy.coinsUnknown}
         </styled.p>
+      ) : null}
+      {coinsUnknown?.errorMessage ? (
+        <styled.span
+          textStyle="caption.02"
+          color="ink.text-subdued"
+          overflowWrap="anywhere"
+          data-testid={SendCryptoAssetSelectors.BtcBalanceUnknownReason}
+        >
+          Reason: {readFailureReason(coinsUnknown.errorMessage)}
+        </styled.span>
       ) : null}
       <PlainSendCoinsNotice coins={coins} />
       <HStack gap="space.03">
@@ -224,8 +240,13 @@ export function PlainSendHeld({ coins, hold, onReject }: PlainSendHeldProps) {
             Reject
           </Button>
         ) : null}
-        {coins.status === 'coins-unknown' ? (
-          <Button size="sm" variant="outline" onClick={() => void coins.refetchCoins()}>
+        {coinsUnknown ? (
+          <Button
+            size="sm"
+            variant="outline"
+            aria-busy={coinsUnknown.isRetrying}
+            onClick={() => coinsUnknown.retry()}
+          >
             Try again
           </Button>
         ) : null}

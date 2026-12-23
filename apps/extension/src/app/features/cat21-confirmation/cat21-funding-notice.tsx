@@ -15,6 +15,10 @@ interface Cat21FundingNoticeProps {
   model: FundingNoticeModel;
   /** The account's limit that refuses the action, whatever pays for it; shown with `insufficient`. */
   limitReason: string | null;
+  /** The full address the limit names, shown on hover over it. */
+  limitTitle: string | null;
+  /** Prepares the preview again, from "Try again"; null when that cannot change its answer. */
+  onTryAgain: (() => void) | null;
   /** Links, rune etchings and the wallet's layout for the box's words. */
   context: FundingViewContext;
   /** Opens the coin list, from the box's action. */
@@ -53,6 +57,8 @@ export function useRuneEtchingTxids(
 export function Cat21FundingNotice({
   model,
   limitReason,
+  limitTitle,
+  onTryAgain,
   context,
   onChooseCoin,
 }: Cat21FundingNoticeProps) {
@@ -98,9 +104,23 @@ export function Cat21FundingNotice({
             color="ink.text-subdued"
             overflowWrap="anywhere"
             data-testid="cat21-funding-notice-limit"
+            title={limitTitle ?? undefined}
           >
             {limitReason}
           </styled.p>
+        ) : null}
+        {model.kind === 'unavailable' && onTryAgain != null ? (
+          <styled.button
+            type="button"
+            onClick={onTryAgain}
+            textStyle="label.02"
+            textDecoration="underline"
+            cursor="pointer"
+            alignSelf="flex-start"
+            data-testid="cat21-funding-notice-try-again"
+          >
+            Try again
+          </styled.button>
         ) : null}
       </Flex>
     );

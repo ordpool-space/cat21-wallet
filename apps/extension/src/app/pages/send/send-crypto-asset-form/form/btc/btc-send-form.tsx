@@ -18,6 +18,8 @@ import { createMoney } from '@leather.io/utils';
 /* HACK -- Cat21: the available amount comes from `PlainSendAvailableBalance`. Upstream:
 import { formatCurrency } from '@app/common/currency-formatter';
 */
+// HACK -- Cat21: "Continue" opens by itself.
+import { useReadAgainWhileHeld } from '@app/common/hooks/use-read-again-while-held';
 // HACK -- Cat21: the page in place of the form while the balance is not known.
 import { BtcBalanceNotKnown } from '@app/components/balance/btc-balance-not-known';
 /* HACK -- Cat21: the available line is `PlainSendAvailableBalance`. Upstream:
@@ -34,7 +36,6 @@ import {
   plainSendAvailableSats,
   plainSendFormCta,
 } from '@app/features/plain-send-coins/plain-send-coins.model';
-import { useReadCoinsAgain } from '@app/features/plain-send-coins/use-read-coins-again';
 // HACK -- Cat21: the three-state balance the form waits on.
 import { useCurrentBtcBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
 // HACK -- Cat21: the coin set the form also waits on.
@@ -116,7 +117,7 @@ function BtcSendFormWithBalance({ balance: knownBalance }: BtcSendFormWithBalanc
      that total is not known. */
   const availableSats = plainSendAvailableSats(sendCoins);
   // HACK -- Cat21: "Continue" opens by itself once there is a coin to spend.
-  useReadCoinsAgain(availableSats === 0, sendCoins.refetchCoins);
+  useReadAgainWhileHeld(availableSats === 0, sendCoins.readAgain);
 
   return (
     <>
@@ -162,7 +163,12 @@ function BtcSendFormWithBalance({ balance: knownBalance }: BtcSendFormWithBalanc
                     */
                     footer={
                       <Stack gap="space.03" width="100%">
-                        <PlainSendCoinsNotice coins={sendCoins} />
+                        {/* HACK -- Cat21: why there are no coins to name, with "Try again". */}
+                        {sendCoins.coinsUnknown ? (
+                          <BtcBalanceNotKnown balance={sendCoins.coinsUnknown} subject="coins" />
+                        ) : (
+                          <PlainSendCoinsNotice coins={sendCoins} />
+                        )}
                         <ButtonRow>
                           <Button
                             aria-busy={props.isValidating}

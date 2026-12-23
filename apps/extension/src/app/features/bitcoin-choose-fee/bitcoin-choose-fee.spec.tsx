@@ -62,6 +62,8 @@ const settledCoins = {
   retryScans: () => undefined,
   isRetrying: false,
   refetchCoins: () => Promise.resolve(),
+  readAgain: () => Promise.resolve(),
+  coinsUnknown: null,
 };
 const sendCoins = vi.hoisted(() => {
   const stub: { current: object | null } = { current: null };
