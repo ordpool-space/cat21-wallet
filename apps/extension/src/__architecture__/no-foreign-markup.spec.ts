@@ -43,6 +43,46 @@ const pagesWithFrame = [
 /** The one place that adds a script element: the content script adds the provider. */
 const providerScript = 'apps/extension/src/content-scripts/content-script.ts';
 
+/** The two checks for an http or https address: the extension's and the one of packages/ui. */
+const addressChecks = ['isValidUrl', 'isWebAddress'];
+
+const addressAttributes = new Set(['href', 'src', 'srcSet', 'xlinkHref', 'action', 'formAction']);
+
+/**
+ * The files that put a computed address into the page without checking it, and
+ * where the address comes from. The list may only get shorter.
+ */
+const uncheckedAddresses: Record<string, string> = {
+  'apps/extension/src/app/components/rpc-transaction-request/transaction-header.tsx':
+    'a fixed address of each caller',
+  'apps/extension/src/app/features/rpc-stacks-transaction-request/rpc-transaction-request.layout.tsx':
+    'a fixed address of each caller',
+  'apps/extension/src/app/features/in-app-messages/components/in-app-message-item.tsx':
+    'the picture of a message in the bundled config',
+  'apps/extension/src/app/features/collectibles/components/collectibles-empty.tsx':
+    'a file of the extension',
+  'apps/extension/src/app/features/cat21-confirmation/cat21-confirmation-dialog.tsx':
+    'the picture of a cat the wallet draws',
+  'apps/extension/src/app/pages/cat21-list/cat21-list-page.tsx':
+    'the picture of a cat the wallet draws',
+  'apps/extension/src/app/features/collectibles/components/bns.tsx': 'Stacks NFT media',
+  'apps/extension/src/app/features/collectibles/components/collectible-audio.tsx':
+    'Stacks NFT media',
+  'apps/extension/src/app/features/collectibles/components/collectible-image.tsx':
+    'Stacks NFT media',
+  'apps/extension/src/app/features/collectibles/components/collectible-video.tsx':
+    'Stacks NFT media',
+  'apps/extension/src/app/features/collectibles/components/sip9-card.tsx': 'Stacks NFT media',
+  'apps/extension/src/app/features/collectibles/components/sip9.tsx': 'Stacks NFT media',
+  'packages/ui/src/components/avatar/avatar.web.tsx': 'the picture of a Stacks token',
+};
+
+/** The places that open or set an address in code: the checked window.open and the provider. */
+const addressesSetInCode = [
+  'apps/extension/src/app/common/utils/open-in-new-tab.ts',
+  'apps/extension/src/content-scripts/content-script.ts',
+];
+
 interface Finding {
   rule: string;
   line: number;
@@ -107,6 +147,7 @@ function rulesBrokenBy(node: ts.Node): string[] {
   const element = elementMadeBy(node);
   if (element !== null && frameTags.has(element)) broken.push('frame');
   if (element === 'script') broken.push('script');
+  if (setsAddress(node)) broken.push('address in code');
 
   if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
     const address = node.arguments.at(0);
@@ -120,6 +161,78 @@ function rulesBrokenBy(node: ts.Node): string[] {
     }
   }
   return broken;
+}
+
+/** The names a file of the extension exports for a fixed http or https address. */
+function fixedAddressesOf(module: string): string[] {
+  const path = join(EXTENSION_ROOT, 'src', `${module.replace('@', '')}.ts`);
+  if (!/^@(app|shared)\//u.test(module) || !existsSync(path)) return [];
+  const source = readFileSync(path, 'utf8');
+  return Array.from(source.matchAll(/^export const (\w+) = 'https?:\/\/[^']+';$/gmu), m => m[1]);
+}
+
+/** The names under which a file imports a picture or a fixed address of the extension. */
+function fixedNamesIn(file: ts.SourceFile): Set<string> {
+  return new Set(
+    file.statements.flatMap(statement => {
+      if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) {
+        return [];
+      }
+      const module = statement.moduleSpecifier.text;
+      const clause = statement.importClause;
+      if (/\.(png|svg|webp|jpe?g|gif)$/u.test(module))
+        return clause?.name ? [clause.name.text] : [];
+      const named = clause?.namedBindings;
+      if (!named || !ts.isNamedImports(named)) return [];
+      const addresses = fixedAddressesOf(module);
+      return named.elements
+        .filter(({ name, propertyName }) => addresses.includes((propertyName ?? name).text))
+        .map(({ name }) => name.text);
+    })
+  );
+}
+
+function isConstant(node: ts.Expression, fixedNames: Set<string>): boolean {
+  if (ts.isStringLiteralLike(node)) return true;
+  if (ts.isIdentifier(node))
+    return /^[A-Z][A-Z\d_]+$/u.test(node.text) || fixedNames.has(node.text);
+  if (!ts.isTemplateExpression(node)) return false;
+  // The start decides which site an address names.
+  if (/^(\/[^/]|https:\/\/[^/]+\/)/u.test(node.head.text)) return true;
+  return node.head.text === '' && isConstant(node.templateSpans[0].expression, fixedNames);
+}
+
+/** Computed addresses of a file's elements that the file does not check itself. */
+function uncheckedAddressesIn(file: ts.SourceFile): string[] {
+  const fixedNames = fixedNamesIn(file);
+  const computed: string[] = [];
+  const checked = new Set<string>();
+  function visit(node: ts.Node) {
+    if (ts.isCallExpression(node) && addressChecks.includes(node.expression.getText())) {
+      checked.add(node.arguments.at(0)?.getText() ?? '');
+    }
+    if (ts.isJsxAttribute(node) && addressAttributes.has(node.name.getText())) {
+      const value = node.initializer;
+      if (value && ts.isJsxExpression(value) && value.expression) {
+        if (!isConstant(value.expression, fixedNames)) computed.push(value.expression.getText());
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(file);
+  return computed.filter(address => !checked.has(address));
+}
+
+function setsAddress(node: ts.Node): boolean {
+  if (ts.isCallExpression(node)) {
+    return /(^|\.)(window\.open|location\.(assign|replace))$/u.test(calleeOf(node));
+  }
+  return (
+    ts.isBinaryExpression(node) &&
+    node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+    ts.isPropertyAccessExpression(node.left) &&
+    ['href', 'src', 'srcset', 'location'].includes(node.left.name.text)
+  );
 }
 
 function isForeign(address: string): boolean {
@@ -136,6 +249,9 @@ function scan(path: string, source: string): Finding[] {
     ts.forEachChild(node, visit);
   }
   visit(file);
+  uncheckedAddressesIn(file).forEach(address =>
+    findings.push({ rule: `unchecked address ${address}`, line: 0 })
+  );
   return findings;
 }
 
@@ -174,7 +290,7 @@ function placesOf(isRule: (rule: string) => boolean): string[] {
 
 function filesOf(rule: string): string[] {
   return Array.from(findingsByFile)
-    .filter(([, findings]) => findings.some(finding => finding.rule === rule))
+    .filter(([, findings]) => findings.some(finding => finding.rule.startsWith(rule)))
     .map(([path]) => path)
     .sort();
 }
@@ -187,7 +303,8 @@ describe('no text becomes markup or code', () => {
   });
 
   it('nothing in them writes markup, evaluates text or builds a page', () => {
-    expect(placesOf(rule => rule !== 'frame' && rule !== 'script')).toEqual([]);
+    const ownTests = /^(frame|script|address in code|unchecked address .*)$/su;
+    expect(placesOf(rule => !ownTests.test(rule))).toEqual([]);
   });
 
   it('only the listed pages show a frame, and each of them still does', () => {
@@ -199,6 +316,16 @@ describe('no text becomes markup or code', () => {
     const source = readFileSync(join(REPO_ROOT, providerScript), 'utf8');
     expect(source.match(/createElement\(\s*'script'/gu)).toHaveLength(1);
     expect(source.match(/\.src\s*=[^;]*/gu)).toEqual([".src = chrome.runtime.getURL('inpage.js')"]);
+  });
+
+  it('a computed address is a constant or its file checks it, outside the listed files', () => {
+    expect(filesOf('unchecked address')).toEqual(Object.keys(uncheckedAddresses).sort());
+  });
+
+  it('only the checked helper opens an address, and only the provider script sets one', () => {
+    expect(filesOf('address in code')).toEqual(addressesSetInCode);
+    const helper = readFileSync(join(REPO_ROOT, addressesSetInCode[0]), 'utf8');
+    expect(helper).toMatch(/if \(!isValidUrl\(url\)\) return;[^]*window\.open\(url,/u);
   });
 
   it('the pages of the extension load their scripts from the extension', () => {
@@ -252,11 +379,23 @@ describe('the scan finds', () => {
     ['frame', "document.createElement('iframe');"],
     ['frame', '<object data={a} />'],
     ['frame', '<embed src={a} />'],
+    ['unchecked address a', '<a\n  href={a}\n/>'],
+    ['unchecked address a', '<img src={a} />'],
+    ['unchecked address a', '<p>{isValidUrl(b) && <a href={a} />}</p>'],
+    ['unchecked address `${a}/x`', '<a href={`${a}/x`} />'],
+    ['unchecked address `https://${a}`', '<a href={`https://${a}`} />'],
+    [
+      'unchecked address neverSendSecretKeyText',
+      "import { neverSendSecretKeyText } from '@shared/issues-page';\n<a href={neverSendSecretKeyText} />;",
+    ],
+    ['address in code', 'window.open(a);'],
+    ['address in code', 'window.location.href = a;'],
+    ['address in code', 'location.assign(a);'],
   ])('%s in %j', (rule, code) => {
     expect(scan('sample.tsx', code).map(finding => finding.rule)).toContain(rule);
   });
 
-  it('nothing in comments, in our own images and in imports of our own files', () => {
+  it('nothing in comments, in our own images, imports and checked or constant addresses', () => {
     const code = [
       '// el.innerHTML = a; <iframe />',
       '/* eval(a); document.write(a); */',
@@ -265,6 +404,10 @@ describe('the scan finds', () => {
       "import { b } from '@leather.io/ui';",
       'stream.write(a);',
       '<p>{/* <iframe /> */}</p>;',
+      '<p>{isValidUrl(a) && <a href={a} />}</p>;',
+      "import { issuesPageUrl as page } from '@shared/issues-page';",
+      '<a href={page} />;',
+      '<p><a href={SOME_URL} /><a href={`https://host.example/${a}`} /></p>;',
     ].join('\n');
     expect(scan('sample.tsx', code)).toEqual([]);
   });
