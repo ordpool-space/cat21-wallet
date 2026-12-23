@@ -11,7 +11,6 @@
   "scripts": {
     "build": "webpack --config webpack/webpack.config.prod.js",
     "build:analyze": "cross-env ANALYZE=true webpack --config webpack/webpack.config.prod.js",
-    "check:built": "node scripts/check-built-extension.js",
     "build:dev": "cross-env WALLET_ENVIRONMENT=development webpack --config webpack/webpack.config.dev.js",
     "build:ext:test": "cross-env WALLET_ENVIRONMENT=testing webpack --config webpack/webpack.config.prod.js",
     "build:ext:test:watch": "cross-env WALLET_ENVIRONMENT=testing webpack --config webpack/webpack.config.prod.js --watch",
@@ -19,6 +18,7 @@
     "build:test-api": "concurrently 'pnpm build:ext:test' 'pnpm build:test-app'",
     "build:test-app": "cross-env WALLET_ENVIRONMENT=production webpack --config ./test-app/webpack/webpack.config.prod.cjs",
     "build:test:watch": "cross-env WALLET_ENVIRONMENT=testing webpack --config webpack/webpack.config.prod.js",
+    "check:built": "node scripts/check-built-extension.js",
     "clean": "rm -rf ./dist",
     "clean:all": "rm -rf ./dist && rm -rf ./coverage && rm -rf ./node_modules",
     "dev": "concurrently --raw \"node webpack/dev-server.js\" \"redux-devtools --hostname=localhost --port=8000\"",
