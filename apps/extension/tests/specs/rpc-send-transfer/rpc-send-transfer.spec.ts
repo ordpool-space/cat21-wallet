@@ -8,9 +8,13 @@ import {
   PAYMENT_ADDRESS,
   RECIPIENT,
   mockPlainSendAccount,
+  paidFee,
   paymentCoin,
   readTransaction,
 } from '@tests/mocks/mock-plain-send-account';
+// HACK -- Cat21: the fee the window shows.
+import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
+import { preciseFeesFixture } from 'ordpool-sdk/testing';
 
 import type { RpcParams, sendTransfer } from '@leather.io/rpc';
 
@@ -26,6 +30,15 @@ const taprootCoin = {
   address: TEST_ACCOUNT_1_TAPROOT_ADDRESS,
   inscribed: false,
 };
+
+/* HACK -- Cat21: what the request below costs at the half-hour rate, which the
+   window opens with. The fee is the rate times the weight divided by four,
+   rounded up: one segwit input and three segwit outputs weigh 685, and
+   171.25 x 1.812 is 310.305. */
+const halfHourRate = 1.812;
+const requestVsize = 172;
+const requestFee = 311;
+const changeSats = 197_989;
 
 const baseParams = {
   recipients: [
@@ -80,17 +93,36 @@ test.describe('RPC: sendTransfer', () => {
   });
 
   test('that the request can be broadcast', async ({ page, context }) => {
+    /* HACK -- Cat21: the fee is read in the window before the click. Upstream:
     const [result] = await Promise.all([
       openSendTransfer(page)(baseParams),
       clickActionButton(context)('Approve'),
     ]);
+    */
+    test.expect(preciseFeesFixture().halfHourFee).toBe(halfHourRate);
+    const popupOpened = context.waitForEvent('page');
+    const answer = openSendTransfer(page)(baseParams);
+    const popup = await popupOpened;
+    const approve = popup.locator('text="Approve"');
+    // The buttons show once the account's coins are read.
+    await approve.waitFor();
+    await test
+      .expect(popup.getByTestId(SharedComponentsSelectors.FeeRateItemAmount))
+      .toHaveText('0.00000311 BTC');
+    await test
+      .expect(popup.getByTestId(SharedComponentsSelectors.FeeRateItemRate))
+      .toHaveText('1.81 sats/vB');
+    await approve.click();
+    const result = await answer;
 
     delete result.id;
 
     // HACK -- Cat21: the answer names the transaction the wallet posted, which
-    // pays both recipients from the payment coin.
+    // pays both recipients from the payment coin and the shown fee, to the sat.
     test.expect(sent).toHaveLength(1);
-    const { txid, inputs, outputs } = readTransaction(sent[0]);
+    const { txid, vsize, inputs, outputs } = readTransaction(sent[0]);
+    test.expect(vsize).toBe(requestVsize);
+    test.expect(paidFee(sent[0], [coin])).toBe(requestFee);
     test.expect(result).toEqual({
       jsonrpc: '2.0',
       result: { txid },
@@ -99,7 +131,7 @@ test.describe('RPC: sendTransfer', () => {
     test.expect(outputs).toEqual([
       { address: RECIPIENT, sats: 800 },
       { address: RECIPIENT, sats: 900 },
-      { address: PAYMENT_ADDRESS, sats: test.expect.any(Number) },
+      { address: PAYMENT_ADDRESS, sats: changeSats },
     ]);
   });
 
