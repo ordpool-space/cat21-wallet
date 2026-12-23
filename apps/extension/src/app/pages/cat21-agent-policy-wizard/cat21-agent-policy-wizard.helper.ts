@@ -40,6 +40,8 @@ interface AgentPolicyWizardValues {
  *   - fee-rate: 50 sat/vB, well above current mainnet floors without
  *     being a runaway-bid surface
  *   - floor price: 21 000 sats, anchored to CAT-21 lore
+ *
+ * @knipignore -- used in this file; exported for its spec.
  */
 export const DEFAULT_WIZARD_VALUES: AgentPolicyWizardValues = {
   enabled: true,

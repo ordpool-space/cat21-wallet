@@ -35,7 +35,11 @@ export function replacementVsize(originalWeight: number, inputCount: number): nu
   return Math.ceil(originalWeight / 4) + Math.ceil(inputCount / 2);
 }
 
-/** The replacement's fee in whole sats at `feeRate`, rounded up. */
+/**
+ * The replacement's fee in whole sats at `feeRate`, rounded up.
+ *
+ * @knipignore -- used in this file; exported for its spec.
+ */
 export function replacementFeeSats(vsize: number, feeRate: number): number {
   return feeSatsAtRate(vsize, feeRate);
 }
@@ -75,6 +79,8 @@ const CHANGE_TOO_SMALL =
  * Why a fee rate cannot replace the transaction, as the sentence the form
  * shows, or null when it can. Every comparison is in sats of the fee the
  * replacement pays at that rate.
+ *
+ * @knipignore -- used in this file; exported for its spec.
  */
 export function replacementFeeRateError(check: ReplacementFeeRateCheck): string | null {
   const { feeRate } = check;
