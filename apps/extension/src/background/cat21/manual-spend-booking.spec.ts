@@ -16,6 +16,7 @@ import { deriveTaprootAccount } from '@leather.io/bitcoin';
 import { deriveRootKeychainFromMnemonicSync } from '@leather.io/crypto';
 
 import { type Cat21SpendRequest, isCat21SpendRequest } from '@shared/cat21-spend-messages';
+import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
 
 import { type ExpectedAccount, createBackgroundSigner, keyAccessOn } from './background-signer';
 import { answerCat21SpendPort, answerCat21SpendRequest } from './manual-spend-booking';
@@ -30,6 +31,7 @@ const POLICY: AgentPolicy = {
   maxFeeRateSatPerVbyte: 50,
   floorPriceSatsPerCat: 1_000,
   allowedCounterparties: [],
+  allowedOperations: [...AGENT_OPERATION_KINDS],
 };
 
 /** A send of 20,000 sats from the account's payment address, 1,000 of it fee. */

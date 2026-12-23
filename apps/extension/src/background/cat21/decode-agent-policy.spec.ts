@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
+
 import { decodeAgentPolicy, storedAgentAccount } from './decode-agent-policy';
 
 const POLICY = {
@@ -9,6 +11,7 @@ const POLICY = {
   maxFeeRateSatPerVbyte: 50,
   floorPriceSatsPerCat: 1_000,
   allowedCounterparties: ['bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq'],
+  allowedOperations: [...AGENT_OPERATION_KINDS],
 };
 
 function rootWith(policies: unknown): unknown {
@@ -48,11 +51,33 @@ describe('decodeAgentPolicy: the stored policy of one account', () => {
     ['floorPriceSatsPerCat', null],
     ['allowedCounterparties', 'bc1q'],
     ['allowedCounterparties', [42]],
-    ['allowedOperations', ['cat21_steal']],
     ['allowedOperations', 'cat21_mint'],
+    ['allowedOperations', { 0: 'cat21_mint' }],
+    ['allowedOperations', null],
   ])('a policy whose %s is %s is not read: null, so agent mode stays off', (field, value) => {
     const policy = { ...POLICY, [field]: value };
     expect(decodeAgentPolicy(rootWith({ 'a1b2c3d4:0': policy }), 'a1b2c3d4:0')).toBeNull();
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['empty', []],
+    ['without a known name', ['cat21_steal', 42]],
+  ])('a list that is %s: agent mode off, no action allowed, the numbers stay', (_name, list) => {
+    const policy = { ...POLICY, allowedOperations: list };
+    expect(decodeAgentPolicy(rootWith({ 'a1b2c3d4:0': policy }), 'a1b2c3d4:0')).toEqual({
+      ...POLICY,
+      enabled: false,
+      allowedOperations: [],
+    });
+  });
+
+  it('a name the wallet does not know allows nothing, the known ones count', () => {
+    const policy = { ...POLICY, allowedOperations: ['cat21_steal', 'cat21_transfer'] };
+    expect(decodeAgentPolicy(rootWith({ 'a1b2c3d4:0': policy }), 'a1b2c3d4:0')).toEqual({
+      ...POLICY,
+      allowedOperations: ['cat21_transfer'],
+    });
   });
 
   it('a fee rate with a fraction is a fee rate', () => {

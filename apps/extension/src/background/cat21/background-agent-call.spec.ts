@@ -10,6 +10,7 @@ import {
   storedRoot,
 } from '@tests/unit/key-access-fixtures';
 import {
+  type AgentActionKind,
   type AgentPolicy,
   BroadcastOutcomeUnknownError,
   type CatUtxoContent,
@@ -18,6 +19,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
+import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
 
 import { type AgentCallWires, runAutonomousCat21Call } from './background-agent-call';
 import { type ExpectedAccount, createBackgroundSigner, keyAccessOn } from './background-signer';
@@ -49,6 +51,7 @@ const POLICY: AgentPolicy = {
   maxFeeRateSatPerVbyte: 50,
   floorPriceSatsPerCat: 1_000,
   allowedCounterparties: [],
+  allowedOperations: [...AGENT_OPERATION_KINDS],
 };
 
 /** cat21-ord's record of a cat on the account's ordinals address, a 546-sat coin. */
@@ -466,8 +469,19 @@ describe('an autonomous call refused before anything is decrypted', () => {
       { policy: { ...POLICY, dailyCapSats: '500000' } },
       MINT,
       'agent-disabled',
-      'agent mode is off',
+      'policy-unreadable. Your spending limits could not be read, so nothing was signed. Open the limit settings and save them again.',
     ],
+    ...[
+      ['the policy has no list of actions', undefined],
+      ['the list of actions is empty', []],
+      ['the list names no known action', ['cat21_steal']],
+    ].map(([label, allowedOperations]): [string, object, Cat21Intent, string, string] => [
+      String(label),
+      { policy: { ...POLICY, allowedOperations } },
+      MINT,
+      'agent-disabled',
+      'agent mode is off',
+    ]),
     [
       'the call is manual',
       {},
@@ -514,6 +528,84 @@ describe('an autonomous call refused before anything is decrypted', () => {
     expect(result).toMatchObject({ ok: false, value: { reason: 'intent-shape-invalid' } });
     expect(decryptMnemonic).not.toHaveBeenCalled();
   });
+});
+
+describe('an action that is not ticked is refused in the background', () => {
+  const calls: { type: AgentActionKind; payload: Cat21Intent }[] = [
+    {
+      type: 'cat21_mint',
+      payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2, mode: 'autonomous' },
+    },
+    {
+      type: 'cat21_transfer',
+      payload: { catId: CAT_ID, recipient: BIP84_SECOND_ADDRESS, feeRate: 2, mode: 'autonomous' },
+    },
+    {
+      type: 'cat21_create_ask',
+      payload: {
+        catId: CAT_ID,
+        expectedCatIds: [CAT_ID],
+        expectedInscriptionIds: [],
+        priceSats: 50_000,
+        paymentAddress: BIP84_FIRST_ADDRESS,
+        mode: 'autonomous',
+      },
+    },
+    {
+      type: 'cat21_accept_bid',
+      payload: {
+        bidPsbt: '70736274ff',
+        expectedPriceSats: 50_000,
+        expectedCatId: CAT_ID,
+        expectedCatIds: [CAT_ID],
+        expectedInscriptionIds: [],
+        expectedSellerUtxo: { txid: CAT_TXID, vout: 0 },
+        mode: 'autonomous',
+      },
+    },
+    {
+      type: 'cat21_place_bid',
+      payload: {
+        catId: CAT_ID,
+        catNumber: 7,
+        expectedCatIds: [CAT_ID],
+        expectedInscriptionIds: [],
+        bidSats: 20_000,
+        sellerPaymentAddress: BIP84_SECOND_ADDRESS,
+        feeRate: 2,
+        mode: 'autonomous',
+      },
+    },
+  ];
+
+  it('covers every action there is', () => {
+    expect(calls.map(call => call.type)).toEqual([...AGENT_OPERATION_KINDS]);
+  });
+
+  it.each(calls)(
+    '$type, with every other action ticked and an unknown name beside them',
+    async call => {
+      const allowedOperations = [
+        ...AGENT_OPERATION_KINDS.filter(kind => kind !== call.type),
+        'cat21_steal',
+      ];
+      const { wires, broadcast, postBid, publishAsk, ledger } = await harness({
+        policy: { ...POLICY, allowedOperations },
+      });
+      const result = await runAutonomousCat21Call(call, wires);
+      expect(result).toEqual({
+        ok: false,
+        value: {
+          reason: 'intent-invariant-violated',
+          detail: expect.stringMatching(
+            /^operation-kind-not-allowed.*\. This action is not allowed in your spending limits for this account\. You can allow it there\.$/u
+          ),
+        },
+      });
+      for (const sent of [broadcast, postBid, publishAsk]) expect(sent).not.toHaveBeenCalled();
+      expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+    }
+  );
 });
 
 describe('an ask over MCP is published by the wallet', () => {

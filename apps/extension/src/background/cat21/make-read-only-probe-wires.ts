@@ -25,6 +25,7 @@ import {
   fetchCatIdsAtAddress,
   fetchCatIdsAtAddressSkippingOthers,
 } from '@shared/cat21/cat21-ord-cats';
+import { LIMITS_UNREADABLE_SENTENCE } from '@shared/cat21/stored-agent-policy';
 
 import { toBidNetwork } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
 
@@ -225,14 +226,18 @@ function isAddressOn(value: unknown, network: ScureNetwork): value is string {
   }
 }
 
-function nextStep(unlocked: boolean, hasAccount: boolean, policy: AgentPolicy | null): string {
-  if (!hasAccount) {
+function nextStep(
+  unlocked: boolean,
+  stored: { policy: AgentPolicy | null; policyDamaged: boolean } | null
+): string {
+  if (!stored) {
     return 'The wallet has no active account on a known network: ask the person to open the wallet and pick an account.';
   }
   if (!unlocked) {
     return 'The wallet is locked: ask the person to unlock it, then call wallet_status again.';
   }
-  if (!policy || !policy.enabled) {
+  if (stored.policyDamaged) return LIMITS_UNREADABLE_SENTENCE;
+  if (!stored.policy?.enabled) {
     return 'Agent mode is off: only the person can turn it on in the wallet. Calls with mode manual ask the person.';
   }
   return 'Ready: call list_cats, fee_rates or orderbook_asks, or act with a cat21_* tool within the limits.';
@@ -338,7 +343,7 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
                 remainingTodaySats: Math.max(0, policy.dailyCapSats - spent),
               }
             : null,
-        next: nextStep(unlocked, stored !== null, policy),
+        next: nextStep(unlocked, stored),
       };
       if (!unlocked || !stored) return status;
       const account = await readAccountOnce(stored.expected);

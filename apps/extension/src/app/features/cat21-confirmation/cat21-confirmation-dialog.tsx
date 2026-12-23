@@ -89,6 +89,8 @@ interface Cat21ConfirmationDialogProps {
   submitError?: string | null;
   /** The full value the error names in short (a refused address), on hover. */
   submitErrorTitle?: string | null;
+  /** Opens the limits page while a limit the person lifts there is named; null otherwise. */
+  onOpenLimits: (() => void) | null;
   /** The intent came from an agent over the wallet's bridge, not from the person's click. */
   requestedByAgent?: boolean;
 }
@@ -163,6 +165,7 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
     isSubmitting,
     submitError,
     submitErrorTitle,
+    onOpenLimits,
     requestedByAgent,
   } = props;
   const rowValues = cat21ConfirmationRows();
@@ -267,6 +270,16 @@ export function Cat21ConfirmationDialog(props: Cat21ConfirmationDialogProps) {
           >
             {submitError}
           </ErrorLabel>
+        ) : null}
+        {onOpenLimits ? (
+          <Button
+            variant="ghost"
+            type="button"
+            onClick={onOpenLimits}
+            data-testid="cat21-confirmation-open-limits"
+          >
+            Open your spending limits
+          </Button>
         ) : null}
         <ButtonRow flexDirection="row" pt="space.05">
           <Button

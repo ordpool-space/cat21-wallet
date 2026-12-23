@@ -9,6 +9,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { Cat21OrdApiClient, OrdCat21 } from '@leather.io/services';
 
+import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
+
 import type { AccountPublic, ExpectedAccount } from './background-signer';
 import { makeReadOnlyProbeWires } from './make-read-only-probe-wires';
 
@@ -28,6 +30,7 @@ const POLICY: AgentPolicy = {
   maxFeeRateSatPerVbyte: 50,
   floorPriceSatsPerCat: 1_000,
   allowedCounterparties: [],
+  allowedOperations: [...AGENT_OPERATION_KINDS],
 };
 
 /** Cat ids (the cats' mint txids), and cat21-ord's keys for them on the wire. */

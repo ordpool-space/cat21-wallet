@@ -333,6 +333,7 @@ function MintDialog({
   const landingRequestOpen = mintLandingHoldsApprove(landing, consents);
   return (
     <Cat21ConfirmationDialog
+      onOpenLimits={null}
       copy={makeCat21ConfirmationCopy(intent, null)}
       fundingNotice={
         <>

@@ -1,6 +1,8 @@
 import type { AgentPolicy } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
+import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
+
 import type { RootState } from '@app/store';
 import { agentPolicySlice } from '@app/store/agent-policy/agent-policy.slice';
 
@@ -31,6 +33,7 @@ function policy(overrides: Partial<AgentPolicy> = {}): AgentPolicy {
     maxFeeRateSatPerVbyte: 50,
     floorPriceSatsPerCat: 21_000,
     allowedCounterparties: [],
+    allowedOperations: [...AGENT_OPERATION_KINDS],
     ...overrides,
   };
 }
@@ -434,6 +437,57 @@ describe('makeAgentPolicyDeps', () => {
         reason: 'counterparty-not-allowed',
         detail: FOREIGN,
       });
+    });
+
+    it.each([
+      ['the first characters of a listed one', LISTED.slice(0, -1)],
+      ['the last characters of a listed one', LISTED.slice(1)],
+      ['a listed one with more behind it', `${LISTED}q`],
+      ['a listed one with its last character changed', `${LISTED.slice(0, -1)}2`],
+    ])('compares the whole address: %s is not on the list', (_name, recipient) => {
+      expect(recipient).not.toBe(LISTED);
+      expect(depsWithAllowlist().evaluateAgentPolicy(mintIntent({ recipient }))).toEqual({
+        allowed: false,
+        reason: 'counterparty-not-allowed',
+        detail: recipient,
+      });
+    });
+
+    it('limits that cannot be read allow nothing, in either mode', () => {
+      const damaged = JSON.parse(JSON.stringify({ ...policy(), dailyCapSats: '100' }));
+      const deps = makeAgentPolicyDeps({
+        getState: () => rootWith({ policies: { 'acct-a': damaged }, spentToday: {} }),
+        accountId: 'acct-a',
+        spentToday: () => 0,
+        getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
+      });
+      expect(deps.agentMode.enabled).toBe(false);
+      expect(deps.evaluateAgentPolicy(mintIntent({ recipient: OWN_ORDINALS }))).toEqual({
+        allowed: false,
+        reason: 'policy-unreadable',
+      });
+    });
+
+    it('an entry without a list of actions: agent mode off, the caps still bind', () => {
+      const { allowedOperations: _none, ...entry } = policy({
+        enabled: true,
+        maxSpendPerActionSats: 600,
+      });
+      const deps = makeAgentPolicyDeps({
+        getState: () => rootWith({ policies: { 'acct-a': entry }, spentToday: {} }),
+        accountId: 'acct-a',
+        spentToday: () => 0,
+        getOwnAddresses: () => [OWN_PAYMENT, OWN_ORDINALS],
+      });
+      expect(deps.agentMode.enabled).toBe(false);
+      expect(deps.evaluateAgentPolicy(mintIntent({ recipient: OWN_ORDINALS }))).toEqual({
+        allowed: true,
+      });
+      expect(
+        deps.evaluateAgentPolicy(
+          mintIntent({ recipient: OWN_ORDINALS, tip: { address: FOREIGN, value: 1_000 } })
+        )
+      ).toMatchObject({ allowed: false, reason: 'spend-above-action-cap' });
     });
 
     it('reads the own addresses at decision time', () => {

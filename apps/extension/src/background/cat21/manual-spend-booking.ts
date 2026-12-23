@@ -18,6 +18,7 @@ import {
   type Cat21SpendRequest,
   isCat21SpendRequest,
 } from '@shared/cat21-spend-messages';
+import { LIMITS_UNREADABLE } from '@shared/cat21/stored-agent-policy';
 
 import { type ExpectedAccount, SignerError } from './background-signer';
 import { storedAgentAccount } from './decode-agent-policy';
@@ -68,7 +69,7 @@ export async function answerCat21SpendRequest(
       return refused('invalid-psbt');
     }
     // A stored policy that cannot be read refuses: its caps are unknown.
-    if (stored.policyDamaged) return refused('policy-unreadable');
+    if (stored.policyDamaged) return refused(LIMITS_UNREADABLE);
     // This signer only books; its autonomous methods refuse without a checked policy.
     const signer = wires.signerFor(expected, stored.readPolicy, null);
     return {

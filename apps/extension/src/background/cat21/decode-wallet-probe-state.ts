@@ -65,6 +65,8 @@ import {
   defaultNetworksKeyedById,
 } from '@leather.io/models';
 
+import { readStoredAgentPolicy } from '@shared/cat21/stored-agent-policy';
+
 import type { PersistedNetworkConfiguration } from '@app/store/networks/networks.slice';
 import { transformNetworkStateToMultichainStucture } from '@app/store/networks/networks.utils';
 
@@ -221,7 +223,7 @@ function decodeAccountAndAgentMode(outer: Record<string, unknown>): {
   if (!isRecord(policy)) {
     return { accountId, agentModeEnabled: false };
   }
-  return { accountId, agentModeEnabled: policy.enabled === true };
+  return { accountId, agentModeEnabled: readStoredAgentPolicy(policy)?.enabled === true };
 }
 
 /**

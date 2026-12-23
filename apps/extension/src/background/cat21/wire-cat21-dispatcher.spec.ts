@@ -1,6 +1,8 @@
 import type { AgentPolicy } from 'ordpool-sdk/core';
 import { describe, expect, it } from 'vitest';
 
+import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
+
 import type { RootState } from '@app/store';
 import { agentPolicySlice } from '@app/store/agent-policy/agent-policy.slice';
 
@@ -14,6 +16,7 @@ function policy(overrides: Partial<AgentPolicy> = {}): AgentPolicy {
     maxFeeRateSatPerVbyte: 50,
     floorPriceSatsPerCat: 21_000,
     allowedCounterparties: [],
+    allowedOperations: [...AGENT_OPERATION_KINDS],
     ...overrides,
   };
 }

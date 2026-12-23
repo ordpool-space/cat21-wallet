@@ -62,6 +62,7 @@ export function ConsentDialog({ intent, state, outlook, onApprove }: ConsentDial
       approveDisabled={catUnitHoldsApprove(state) || consentHoldsApprove(state, outlook, consents)}
       onApprove={() => onApprove(confirmed)}
       onReject={() => undefined}
+      onOpenLimits={null}
     />
   );
 }

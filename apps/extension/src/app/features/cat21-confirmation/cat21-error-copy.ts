@@ -7,6 +7,11 @@ import {
   describeTxFailure,
 } from 'ordpool-sdk/core';
 
+import {
+  ACTION_NOT_ALLOWED_SENTENCE,
+  limitsRefusalSentence,
+} from '@shared/cat21/stored-agent-policy';
+
 import { type FundingNoticeModel, truncateMiddle } from './cat21-funding-notice.model';
 
 /** One sentence per SDK funding-block cause. None is a lack of funds. */
@@ -53,8 +58,7 @@ const UNREADABLE_BID = 'This bid could not be read. Ask the buyer for a fresh li
 const GATE_COPY: Record<Cat21GateRejectReason, string> = {
   'intent-not-an-object': MALFORMED_REQUEST,
   'unsupported-operation-kind': MALFORMED_REQUEST,
-  'operation-kind-not-allowed':
-    'Your agent settings do not allow this action. Turn it on in settings, then start again.',
+  'operation-kind-not-allowed': ACTION_NOT_ALLOWED_SENTENCE,
   'own-addresses-not-allowed': MALFORMED_REQUEST,
   'asset-consent-not-allowed':
     'Only you can confirm that assets leave with an action, so it was not carried out. Open the wallet to confirm it yourself.',
@@ -160,6 +164,9 @@ export function humanizeCat21Error(
   function has(...needles: string[]): boolean {
     return needles.some(n => haystack.includes(n));
   }
+  // Before the failed-broadcast texts: the booking's refusal arrives as one.
+  const limitsSentence = limitsRefusalSentence(haystack);
+  if (limitsSentence !== null) return limitsSentence;
 
   // A failed broadcast is decided first: a node's text carries words the
   // rules below match (Core's replacement refusal reads "insufficient fee").
@@ -273,13 +280,19 @@ export function humanizeCat21Error(
 /**
  * Whether a refusal holds Approve until the dialog opens again: one by the
  * person's own limits (the policy gate's caps, floor and allowlist under
- * `policy-denied`; the operation gate's allowed actions). HARD RULE #12 binds
+ * `policy-denied`; the operation gate's allowed actions; limits that cannot be
+ * read). HARD RULE #12 binds
  * both modes with no override, so the same click cannot succeed; the person
  * changes the limit and starts again. A different funding coin can change the
  * fee and so the spend, which is why picking one, or new funds, release the hold.
  */
 export function refusalHoldsApprove(reason: string, detail: string | undefined): boolean {
-  return reason === 'policy-denied' || (detail ?? '').includes('operation-kind-not-allowed');
+  return reason === 'policy-denied' || limitsRefusalSentence(detail ?? '') !== null;
+}
+
+/** Whether the person lifts this refusal on the limits page, so the dialog links to it. */
+export function refusalOpensLimits(detail: string | undefined): boolean {
+  return limitsRefusalSentence(detail ?? '') !== null;
 }
 
 /**

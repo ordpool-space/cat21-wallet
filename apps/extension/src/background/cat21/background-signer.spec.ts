@@ -17,6 +17,8 @@ import {
 } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
+
 import { SignerError, createBackgroundSigner } from './background-signer';
 import {
   type AccountSigning,
@@ -51,6 +53,7 @@ const POLICY: AgentPolicy = {
   maxFeeRateSatPerVbyte: 100,
   floorPriceSatsPerCat: 1_000,
   allowedCounterparties: [],
+  allowedOperations: [...AGENT_OPERATION_KINDS],
 };
 
 afterEach(() => {

@@ -82,6 +82,7 @@ function renderDialog(state: CatUnitState) {
   const view = describeCatUnit(state, (kind, ref) => defaultCoinLink(kind, ref));
   render(
     <Cat21ConfirmationDialog
+      onOpenLimits={null}
       copy={{
         ...acceptCopy,
         approveButtonLabel:

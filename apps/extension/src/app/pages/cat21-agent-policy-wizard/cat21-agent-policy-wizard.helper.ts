@@ -1,23 +1,11 @@
 import type { AgentActionKind, AgentPolicy } from 'ordpool-sdk/core';
 
+import { AGENT_OPERATION_KINDS, readStoredAgentPolicy } from '@shared/cat21/stored-agent-policy';
+
 import { SAT_AMOUNT_INPUT_ERROR, parseSatAmountInput } from '@app/common/sat-amount-input';
 
 import { parseFeeRateField } from '../cat21-shared/fee-rate-field';
 import type { RefusedForm } from '../cat21-shared/field-errors';
-
-/**
- * The operation kinds the wizard's allowlist UI offers. Order is fixed
- * so the rendered checkboxes match the mental model of the pipeline
- * (mint → transfer → list → accept → buy). Matches the SDK's
- * `AgentActionKind` union verbatim.
- */
-export const AGENT_OPERATION_KINDS: readonly AgentActionKind[] = [
-  'cat21_mint',
-  'cat21_transfer',
-  'cat21_create_ask',
-  'cat21_accept_bid',
-  'cat21_place_bid',
-];
 
 /**
  * Form-values shape used by the wizard. Numeric fields hold the
@@ -35,12 +23,9 @@ export interface AgentPolicyWizardValues {
   floorPriceSatsPerCat: string;
   allowedCounterpartiesRaw: string;
   /**
-   * Per-operation allowlist. UI shape is `Record<kind, boolean>`
-   * (one checkbox per kind); coerce time turns it into the
-   * `AgentActionKind[]` the slice stores. All-true OR all-false
-   * collapse to empty array (= permissive) so a wallet user who
-   * doesn't care about per-kind gating doesn't need to learn what
-   * the field does.
+   * One checkbox per action. The ticked ones are stored as an explicit list,
+   * also when all are ticked, so an action the wallet gains later is not
+   * allowed until somebody ticks it.
    */
   allowedOperations: Record<AgentActionKind, boolean>;
 }
@@ -63,9 +48,8 @@ export const DEFAULT_WIZARD_VALUES: AgentPolicyWizardValues = {
   maxFeeRateSatPerVbyte: '50',
   floorPriceSatsPerCat: '21000',
   allowedCounterpartiesRaw: '',
-  // Default permissive: every kind checked. The coerce step
-  // collapses "all checked" to the empty array, which the SDK
-  // treats as "no allowlist; all kinds accepted".
+  // Every action ticked. This proposal is the only place the wallet itself
+  // chooses limits; nothing is stored before the person saves them.
   allowedOperations: {
     cat21_mint: true,
     cat21_transfer: true,
@@ -81,27 +65,44 @@ type AgentPolicyValidationResult =
   | { ok: true; policy: AgentPolicy }
   | RefusedForm<keyof AgentPolicyWizardValues>;
 
+/** What the page says above the checkboxes. */
+export const ALLOWED_ACTIONS_NOTE =
+  'Choose which actions are allowed, then save. An action that is not ticked is also blocked when you do it yourself.';
+
+/** What the page says instead of taking a form that turns agent mode on without an action. */
+export const NO_ACTION_ALLOWED = 'Choose at least one action, or turn agent mode off.';
+
+function tickedOnly(allowed: readonly AgentActionKind[]): Record<AgentActionKind, boolean> {
+  return {
+    cat21_mint: allowed.includes('cat21_mint'),
+    cat21_transfer: allowed.includes('cat21_transfer'),
+    cat21_create_ask: allowed.includes('cat21_create_ask'),
+    cat21_accept_bid: allowed.includes('cat21_accept_bid'),
+    cat21_place_bid: allowed.includes('cat21_place_bid'),
+  };
+}
+
 /**
- * Collapse the checkbox map into the SDK's allowlist shape. Returns
- * `undefined` (= field omitted on AgentPolicy) when ALL kinds are
- * checked OR none are checked; both are "no restriction". The
- * settings UI treats those two extremes as equivalent so a user
- * staring at four checked checkboxes doesn't have to learn that
- * "all four checked" and "all four unchecked" behave the same.
- *
- * Only the partial-selection case (one to three boxes checked)
- * produces a real allowlist.
+ * The form for an account's stored limits as they count
+ * (`readStoredAgentPolicy`), or the proposal for an account without any. For an
+ * entry that cannot be read the numbers are the proposal's, agent mode is off
+ * and no action is ticked: the person chooses anew.
  */
-/** @knipignore -- HACK Cat21: spec-only export (spec files are knip-ignored;
- * the spec covers the all-checked / none-checked collapse rule). */
-export function coerceAllowedOperations(
-  selection: Record<AgentActionKind, boolean>
-): AgentActionKind[] | undefined {
-  const picked = AGENT_OPERATION_KINDS.filter(k => selection[k]);
-  if (picked.length === 0 || picked.length === AGENT_OPERATION_KINDS.length) {
-    return undefined;
+export function wizardValuesOf(stored: AgentPolicy | undefined): AgentPolicyWizardValues {
+  if (stored === undefined) return DEFAULT_WIZARD_VALUES;
+  const policy = readStoredAgentPolicy(stored);
+  if (policy === null) {
+    return { ...DEFAULT_WIZARD_VALUES, enabled: false, allowedOperations: tickedOnly([]) };
   }
-  return picked;
+  return {
+    enabled: policy.enabled,
+    maxSpendPerActionSats: String(policy.maxSpendPerActionSats),
+    dailyCapSats: String(policy.dailyCapSats),
+    maxFeeRateSatPerVbyte: String(policy.maxFeeRateSatPerVbyte),
+    floorPriceSatsPerCat: String(policy.floorPriceSatsPerCat),
+    allowedCounterpartiesRaw: policy.allowedCounterparties.join('\n'),
+    allowedOperations: tickedOnly(policy.allowedOperations),
+  };
 }
 
 /**
@@ -120,6 +121,7 @@ export function coerceAllowedOperations(
  *     `seller === buyer` and similar at sign time).
  *   - `enabled === false` is allowed (lets the user "save off" a policy
  *     with caps pre-set, ready to flip on later).
+ *   - `enabled` needs at least one ticked action.
  */
 export function validateAndCoerceWizardValues(
   values: AgentPolicyWizardValues
@@ -162,6 +164,13 @@ export function validateAndCoerceWizardValues(
     .map(addr => addr.trim())
     .filter(addr => addr.length > 0);
 
+  const allowedOperations = AGENT_OPERATION_KINDS.filter(kind => values.allowedOperations[kind]);
+  if (values.enabled && allowedOperations.length === 0) {
+    errors.errors.allowedOperations = NO_ACTION_ALLOWED;
+    empty.push('allowedOperations');
+    return errors;
+  }
+
   if (
     maxSpendPerActionSats === null ||
     dailyCapSats === null ||
@@ -184,8 +193,6 @@ export function validateAndCoerceWizardValues(
     };
   }
 
-  const allowedOperations = coerceAllowedOperations(values.allowedOperations);
-
   return {
     ok: true,
     policy: {
@@ -195,7 +202,7 @@ export function validateAndCoerceWizardValues(
       maxFeeRateSatPerVbyte: maxFeeRate.feeRate,
       floorPriceSatsPerCat,
       allowedCounterparties,
-      ...(allowedOperations !== undefined ? { allowedOperations } : {}),
+      allowedOperations,
     },
   };
 }

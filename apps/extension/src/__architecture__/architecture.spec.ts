@@ -1707,13 +1707,14 @@ describe('iter 13b: wizard form surfaces allowedOperations', () => {
     'apps/extension/src/app/pages/cat21-agent-policy-wizard/cat21-agent-policy-wizard.helper.ts';
 
   it('wizard renders a checkbox per AGENT_OPERATION_KINDS entry', () => {
+  const STORED_POLICY = 'apps/extension/src/shared/cat21/stored-agent-policy.ts';
     const src = read(join(REPO_ROOT, WIZARD));
     expect(src).toMatch(/AGENT_OPERATION_KINDS\.map\(kind =>/);
     expect(src).toMatch(/name=\{`allowedOperations\.\$\{kind\}`\}/);
   });
 
-  it('helper exposes AGENT_OPERATION_KINDS as the canonical four-kind list', () => {
-    const src = read(join(REPO_ROOT, HELPER));
+  it('one module exposes AGENT_OPERATION_KINDS as the canonical list', () => {
+    const src = read(join(REPO_ROOT, STORED_POLICY));
     // Accept either historical syntax: ReadonlyArray<AgentActionKind> or
     // the eslint-canonical `readonly AgentActionKind[]` (typescript-eslint's
     // array-type rule rejects the generic form).
@@ -1726,12 +1727,31 @@ describe('iter 13b: wizard form surfaces allowedOperations', () => {
     expect(src).toMatch(/'cat21_accept_bid'/);
   });
 
-  it('coerceAllowedOperations collapses all-checked / none-checked to undefined', () => {
+  it('the ticked actions are stored as an explicit list, whatever is ticked', () => {
     const src = read(join(REPO_ROOT, HELPER));
-    // The collapse rule is the load-bearing UX: a settings page that
-    // can leak "all four checked != permissive" creates confusing
-    // behaviour where the gate rejects ops the UI shows as allowed.
-    expect(src).toMatch(/length === 0 \|\| picked\.length === AGENT_OPERATION_KINDS\.length/);
+    // The SDK gate reads a missing or empty list as every action. An action
+    // the wallet gains later must not be allowed by limits saved before it.
+    expect(src).toMatch(
+      /const allowedOperations = AGENT_OPERATION_KINDS\.filter\(kind => values\.allowedOperations\[kind\]\);/
+    );
+    expect(src).toMatch(/\n\s+allowedOperations,\n\s+\},/);
+    expect(src).not.toMatch(
+      /allowedOperations\?:|allowedOperations: undefined }|\.\.\.\(allowedOperations/
+    );
+  });
+
+  it('stored limits are read in one place by the popup and the background', () => {
+    const readers = [
+      'src/background/cat21/decode-agent-policy.ts',
+      'src/background/cat21/decode-wallet-probe-state.ts',
+      'src/background/cat21/agent-policy-deps.ts',
+      'src/app/store/agent-policy/agent-policy.selectors.ts',
+      'src/app/pages/cat21-confirm/use-cat21-rpc-deps.ts',
+      'src/app/pages/cat21-agent-policy-wizard/cat21-agent-policy-wizard.helper.ts',
+    ];
+    for (const file of readers) {
+      expect(read(join(EXTENSION_ROOT, file)), file).toMatch(/readStoredAgentPolicy\(/);
+    }
   });
 });
 

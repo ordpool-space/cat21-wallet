@@ -10,6 +10,7 @@ import { getCat21OrdApiClient } from '@leather.io/services';
 
 import { askCat21Spend, askOverCat21SpendPort, bookOrRefuse } from '@shared/cat21-spend-messages';
 import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
+import { readStoredAgentPolicy } from '@shared/cat21/stored-agent-policy';
 
 import { useCat21SessionSigner } from '@app/common/cat21-orderbook/use-cat21-session-signer';
 import { useSignalWhileShown } from '@app/common/hooks/use-signal-while-shown';
@@ -250,7 +251,9 @@ export function useCat21RpcDeps(catIdHint?: CatId): Cat21RpcDeps {
     return {
       // ---- Real wires ----
       getAccountContext: () => {
-        const policy = selectAgentPolicyForAccount(store.getState(), accountKey);
+        const policy = readStoredAgentPolicy(
+          selectAgentPolicyForAccount(store.getState(), accountKey)
+        );
         return {
           paymentAddress: paymentAddress ?? '',
           paymentPublicKey,

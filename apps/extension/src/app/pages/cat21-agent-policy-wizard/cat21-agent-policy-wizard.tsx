@@ -7,6 +7,8 @@ import type { AgentActionKind } from 'ordpool-sdk/core';
 
 import { Button } from '@leather.io/ui';
 
+import { AGENT_OPERATION_KINDS, readStoredAgentPolicy } from '@shared/cat21/stored-agent-policy';
+
 import { useCurrentAccountDisplayName } from '@app/common/hooks/account/use-account-names';
 import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
@@ -19,10 +21,9 @@ import {
 import { Cat21FormField } from '../cat21-shared/cat21-form-field';
 import { shownFieldErrors } from '../cat21-shared/field-errors';
 import {
-  AGENT_OPERATION_KINDS,
-  type AgentPolicyWizardValues,
-  DEFAULT_WIZARD_VALUES,
+  ALLOWED_ACTIONS_NOTE,
   validateAndCoerceWizardValues,
+  wizardValuesOf,
 } from './cat21-agent-policy-wizard.helper';
 
 /**
@@ -104,31 +105,9 @@ function AgentPolicyForm({ accountKey, onAnotherAccount }: AgentPolicyFormProps)
   // on every render makes it think the user-entered values should be
   // reset. Memoize against the upstream policy so editing a field
   // doesn't blow the form away.
-  const initialValues = useMemo<AgentPolicyWizardValues>(
-    () =>
-      existingPolicy
-        ? {
-            enabled: existingPolicy.enabled,
-            maxSpendPerActionSats: String(existingPolicy.maxSpendPerActionSats),
-            dailyCapSats: String(existingPolicy.dailyCapSats),
-            maxFeeRateSatPerVbyte: String(existingPolicy.maxFeeRateSatPerVbyte),
-            floorPriceSatsPerCat: String(existingPolicy.floorPriceSatsPerCat),
-            allowedCounterpartiesRaw: existingPolicy.allowedCounterparties.join('\n'),
-            // An existing policy without `allowedOperations` means "no
-            // restriction"; render every kind checked. An explicit
-            // non-empty list checks only the listed kinds. The coerce
-            // step on save collapses all-checked back to omitted.
-            allowedOperations: AGENT_OPERATION_KINDS.reduce(
-              (acc, k) => {
-                acc[k] = existingPolicy.allowedOperations?.includes(k) ?? true;
-                return acc;
-              },
-              {} as Record<AgentActionKind, boolean>
-            ),
-          }
-        : DEFAULT_WIZARD_VALUES,
-    [existingPolicy]
-  );
+  const initialValues = useMemo(() => wizardValuesOf(existingPolicy), [existingPolicy]);
+  const isUnreadable =
+    existingPolicy !== undefined && readStoredAgentPolicy(existingPolicy) === null;
 
   return (
     <Formik
@@ -167,6 +146,11 @@ function AgentPolicyForm({ accountKey, onAnotherAccount }: AgentPolicyFormProps)
                 price they may sell at. These limits also apply when you mint, send, list or buy
                 cats yourself in this wallet. Turning agent mode off keeps them.
               </styled.p>
+              {isUnreadable ? (
+                <ErrorLabel data-testid="cat21-agent-policy-unreadable">
+                  Your spending limits could not be read. Check these and save them.
+                </ErrorLabel>
+              ) : null}
               <Form data-testid="cat21-agent-policy-form">
                 <Flex direction="column" gap="space.04">
                   <Cat21FormField
@@ -222,9 +206,10 @@ function AgentPolicyForm({ accountKey, onAnotherAccount }: AgentPolicyFormProps)
                     buyer addresses, and for a bid the seller and the address the cat sits at.
                   </styled.p>
                   <Flex direction="column" gap="space.01">
-                    <styled.label textStyle="label.02">
-                      Allowed operations (check at least one; all-checked = no restriction)
-                    </styled.label>
+                    <styled.span textStyle="label.02">Allowed actions</styled.span>
+                    <styled.p textStyle="body.02" data-testid="cat21-agent-policy-actions-note">
+                      {ALLOWED_ACTIONS_NOTE}
+                    </styled.p>
                     {AGENT_OPERATION_KINDS.map(kind => (
                       <Flex
                         key={kind}
@@ -245,6 +230,11 @@ function AgentPolicyForm({ accountKey, onAnotherAccount }: AgentPolicyFormProps)
                         {OPERATION_LABELS[kind]}
                       </Flex>
                     ))}
+                    {fieldErrors?.allowedOperations ? (
+                      <ErrorLabel data-testid="cat21-agent-policy-no-action">
+                        {fieldErrors.allowedOperations}
+                      </ErrorLabel>
+                    ) : null}
                   </Flex>
                   {/* Shown while a field still has an error, so a fixed form reads clean. */}
                   {globalError && !validation.ok ? <ErrorLabel>{globalError}</ErrorLabel> : null}

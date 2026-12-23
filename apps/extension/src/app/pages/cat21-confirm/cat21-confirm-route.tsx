@@ -10,6 +10,7 @@ import { getCat21OrdApiClient, getOrdpoolOrdBasePath } from '@leather.io/service
 import { Button } from '@leather.io/ui';
 
 import { catThumbnailSrc, fetchCatById } from '@shared/cat21/cat21-ord-cats';
+import { RouteUrls } from '@shared/route-urls';
 
 import { Content } from '@app/components/layout';
 import { Cat21AssetConsent } from '@app/features/cat21-confirmation/cat21-asset-consent';
@@ -40,6 +41,7 @@ import {
   outcomeHoldsApprove,
   refusalCode,
   refusalHoldsApprove,
+  refusalOpensLimits,
   refusedAllowlistAddress,
   shownConsentRefusal,
 } from '@app/features/cat21-confirmation/cat21-error-copy';
@@ -135,6 +137,8 @@ function Cat21ConfirmRoute() {
   const [errorCode, setErrorCode] = useState<string | null>(null);
   // The full address a refusal names, shown on hover over the error line.
   const [errorTitle, setErrorTitle] = useState<string | null>(null);
+  // The refusal is one the limits page lifts.
+  const [isLimitsLinkShown, setIsLimitsLinkShown] = useState(false);
   // A refusal by the person's own limits (caps, allowlist; HARD RULE #12 binds
   // both modes, no override): Approve stays disabled until the dialog opens
   // again, after the limit is changed, or until another coin or new funds change
@@ -514,6 +518,7 @@ function Cat21ConfirmRoute() {
       if (refusal.consentRefusal) readConsentRequestsAgain();
       setErrorTitle(refusedAllowlistAddress(detail));
       setPolicyRefused(refusalHoldsApprove(reason, detail));
+      setIsLimitsLinkShown(refusalOpensLimits(detail));
       if (outcomeHoldsApprove(reason)) setOutcomeUnknown(true);
     })();
   }
@@ -731,6 +736,9 @@ function Cat21ConfirmRoute() {
     fundingModel,
     limitRefusal ? refusalCode(limitRefusal) : null
   );
+  // A limit the person lifts on the limits page is named, by the error or the box.
+  const opensLimits =
+    (shownError !== null && isLimitsLinkShown) || refusalOpensLimits(limitRefusal?.detail);
   const accountContext = deps.getAccountContext();
   const fundingViewContext: FundingViewContext = {
     feeRate: 'feeRate' in intent ? intent.feeRate : null,
@@ -928,6 +936,7 @@ function Cat21ConfirmRoute() {
       isSubmitting={isSubmitting}
       submitError={landingRequestOpen ? null : shownError}
       submitErrorTitle={errorTitle}
+      onOpenLimits={opensLimits ? () => void navigate(RouteUrls.Cat21AgentPolicy) : null}
       // An intent over the agent bridge: the person did not click it themselves.
       requestedByAgent={transport === 'mcp-nmh'}
       onApprove={() => confirm(declared)}

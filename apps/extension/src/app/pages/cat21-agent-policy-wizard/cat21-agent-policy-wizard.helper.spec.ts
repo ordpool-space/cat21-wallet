@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
+import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
+
 import { SAT_AMOUNT_INPUT_ERROR } from '@app/common/sat-amount-input';
 
 import {
   DEFAULT_WIZARD_VALUES,
-  coerceAllowedOperations,
   validateAndCoerceWizardValues,
+  wizardValuesOf,
 } from './cat21-agent-policy-wizard.helper';
 
 describe('validateAndCoerceWizardValues', () => {
@@ -24,6 +26,7 @@ describe('validateAndCoerceWizardValues', () => {
           maxFeeRateSatPerVbyte: 50,
           floorPriceSatsPerCat: 21_000,
           allowedCounterparties: ['bc1qaaa', 'bc1qbbb'],
+          allowedOperations: [...AGENT_OPERATION_KINDS],
         });
       }
     });
@@ -200,46 +203,61 @@ describe('validateAndCoerceWizardValues', () => {
   });
 });
 
-describe('coerceAllowedOperations', () => {
-  it('returns undefined when ALL kinds are checked (= permissive)', () => {
+describe('the allowed actions', () => {
+  type Ticked = typeof DEFAULT_WIZARD_VALUES.allowedOperations;
+  const none: Ticked = {
+    cat21_mint: false,
+    cat21_transfer: false,
+    cat21_create_ask: false,
+    cat21_accept_bid: false,
+    cat21_place_bid: false,
+  };
+  function storedFor(allowedOperations: Ticked, enabled = true) {
+    const result = validateAndCoerceWizardValues({
+      ...DEFAULT_WIZARD_VALUES,
+      enabled,
+      allowedOperations,
+    });
+    return result.ok ? result.policy.allowedOperations : result;
+  }
+
+  it('writes the whole list out when ALL kinds are checked', () => {
     expect(
-      coerceAllowedOperations({
+      storedFor({
         cat21_mint: true,
         cat21_transfer: true,
         cat21_create_ask: true,
         cat21_accept_bid: true,
         cat21_place_bid: true,
       })
-    ).toBeUndefined();
+    ).toEqual([
+      'cat21_mint',
+      'cat21_transfer',
+      'cat21_create_ask',
+      'cat21_accept_bid',
+      'cat21_place_bid',
+    ]);
   });
 
-  it('returns undefined when NO kinds are checked (UI no-op; treated as permissive)', () => {
-    expect(
-      coerceAllowedOperations({
-        cat21_mint: false,
-        cat21_transfer: false,
-        cat21_create_ask: false,
-        cat21_accept_bid: false,
-        cat21_place_bid: false,
-      })
-    ).toBeUndefined();
+  it('refuses agent mode when NO kinds are checked, and says what to do', () => {
+    expect(storedFor(none)).toMatchObject({
+      ok: false,
+      errors: { allowedOperations: 'Choose at least one action, or turn agent mode off.' },
+      empty: ['allowedOperations'],
+    });
+  });
+
+  it('stores an empty list when NO kinds are checked and agent mode is off', () => {
+    expect(storedFor(none, false)).toEqual([]);
   });
 
   it('returns just the picked kinds on a partial selection (mint only)', () => {
-    expect(
-      coerceAllowedOperations({
-        cat21_mint: true,
-        cat21_transfer: false,
-        cat21_create_ask: false,
-        cat21_accept_bid: false,
-        cat21_place_bid: false,
-      })
-    ).toEqual(['cat21_mint']);
+    expect(storedFor({ ...none, cat21_mint: true })).toEqual(['cat21_mint']);
   });
 
   it('preserves the AGENT_OPERATION_KINDS order regardless of selection order', () => {
     expect(
-      coerceAllowedOperations({
+      storedFor({
         cat21_accept_bid: true,
         cat21_mint: true,
         cat21_create_ask: false,
@@ -250,41 +268,59 @@ describe('coerceAllowedOperations', () => {
   });
 
   it('includes cat21_place_bid in the allowlist when it is the partial pick', () => {
-    expect(
-      coerceAllowedOperations({
-        cat21_mint: false,
-        cat21_transfer: false,
-        cat21_create_ask: false,
-        cat21_accept_bid: false,
-        cat21_place_bid: true,
-      })
-    ).toEqual(['cat21_place_bid']);
+    expect(storedFor({ ...none, cat21_place_bid: true })).toEqual(['cat21_place_bid']);
   });
-});
 
-describe('validateAndCoerceWizardValues: allowedOperations', () => {
-  it('default wizard values (all four checked) produce a policy without allowedOperations field', () => {
-    const result = validateAndCoerceWizardValues(DEFAULT_WIZARD_VALUES);
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.policy.allowedOperations).toBeUndefined();
-    }
+  it('the proposed limits have the list written out', () => {
+    expect(storedFor(DEFAULT_WIZARD_VALUES.allowedOperations)).toHaveLength(5);
   });
 
   it('partial selection lands on the policy as a strict allowlist', () => {
-    const result = validateAndCoerceWizardValues({
-      ...DEFAULT_WIZARD_VALUES,
-      allowedOperations: {
-        cat21_mint: true,
-        cat21_transfer: true,
-        cat21_create_ask: false,
-        cat21_accept_bid: false,
-        cat21_place_bid: false,
-      },
+    expect(storedFor({ ...none, cat21_mint: true, cat21_transfer: true })).toEqual([
+      'cat21_mint',
+      'cat21_transfer',
+    ]);
+  });
+});
+
+describe('wizardValuesOf: the form of what is stored', () => {
+  const stored = {
+    enabled: true,
+    maxSpendPerActionSats: 1_000,
+    dailyCapSats: 5_000,
+    maxFeeRateSatPerVbyte: 2.5,
+    floorPriceSatsPerCat: 21_000,
+    allowedCounterparties: ['bc1qa', 'bc1qb'],
+  };
+  function ticked(values: ReturnType<typeof wizardValuesOf>) {
+    return Object.entries(values.allowedOperations).flatMap(([kind, on]) => (on ? [kind] : []));
+  }
+
+  it('shows the stored numbers, addresses and actions', () => {
+    const values = wizardValuesOf({ ...stored, allowedOperations: ['cat21_transfer'] });
+    expect(values).toMatchObject({
+      enabled: true,
+      maxSpendPerActionSats: '1000',
+      dailyCapSats: '5000',
+      maxFeeRateSatPerVbyte: '2.5',
+      floorPriceSatsPerCat: '21000',
+      allowedCounterpartiesRaw: 'bc1qa\nbc1qb',
     });
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.policy.allowedOperations).toEqual(['cat21_mint', 'cat21_transfer']);
-    }
+    expect(ticked(values)).toEqual(['cat21_transfer']);
+  });
+
+  it('without a list: agent mode off and nothing ticked, the numbers stay', () => {
+    const values = wizardValuesOf(stored);
+    expect([values.enabled, ticked(values), values.dailyCapSats]).toEqual([false, [], '5000']);
+  });
+
+  it('an unreadable entry opens with agent mode off and nothing ticked', () => {
+    const damaged = JSON.parse('{"enabled":true,"dailyCapSats":"lots"}');
+    const values = wizardValuesOf(damaged);
+    expect([values.enabled, ticked(values)]).toEqual([false, []]);
+  });
+
+  it('an account without limits gets the proposal', () => {
+    expect(wizardValuesOf(undefined)).toEqual(DEFAULT_WIZARD_VALUES);
   });
 });

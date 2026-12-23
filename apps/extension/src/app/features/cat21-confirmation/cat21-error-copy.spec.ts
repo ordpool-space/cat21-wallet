@@ -12,6 +12,7 @@ import {
   humanizeCat21Error,
   outcomeHoldsApprove,
   refusalHoldsApprove,
+  refusalOpensLimits,
   refusedAllowlistAddress,
   shownConsentRefusal,
 } from './cat21-error-copy';
@@ -231,8 +232,20 @@ describe('humanizeCat21Error', () => {
     expect(
       humanizeCat21Error('intent-invariant-violated', 'operation-kind-not-allowed: cat21_place_bid')
     ).toBe(
-      'Your agent settings do not allow this action. Turn it on in settings, then start again.'
+      'This action is not allowed in your spending limits for this account. You can allow it there.'
     );
+    for (const [reason, detail] of [
+      ['policy-denied', 'policy-unreadable'],
+      ['broadcast-failed', 'sign-failed: spend-refused: policy-unreadable'],
+    ]) {
+      expect(humanizeCat21Error(reason, detail)).toBe(
+        'Your spending limits could not be read, so nothing was signed. Open the limit settings and save them again.'
+      );
+      expect(refusalHoldsApprove(reason, detail)).toBe(true);
+      expect(refusalOpensLimits(detail)).toBe(true);
+    }
+    expect(refusalOpensLimits('operation-kind-not-allowed: mint')).toBe(true);
+    expect(refusalOpensLimits('funding-pick-failed: x')).toBe(false);
     expect(humanizeCat21Error('intent-invariant-violated', 'fee-rate-above-cap: 2000 > 1000')).toBe(
       'This fee rate is above what the wallet allows. Lower it and try again.'
     );

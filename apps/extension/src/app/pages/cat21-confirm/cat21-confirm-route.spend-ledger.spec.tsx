@@ -9,6 +9,7 @@ import { ordOutputFetch } from '@tests/unit/ord-output-fetch';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
+import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
 import { RouteUrls } from '@shared/route-urls';
 
 import { Cat21ConfirmDialogRoute } from './cat21-confirm-route';
@@ -230,6 +231,7 @@ function policy(over: Record<string, unknown> = {}) {
       maxFeeRateSatPerVbyte: 50,
       floorPriceSatsPerCat: 1_000,
       allowedCounterparties: [RECIPIENT],
+      allowedOperations: [...AGENT_OPERATION_KINDS],
       ...over,
     },
   };
@@ -786,4 +788,122 @@ describe('a tick before the coins are read again', () => {
     expect(approve().hasAttribute('disabled')).toBe(true);
     expect(mocks.sign).not.toHaveBeenCalled();
   }, 30_000);
+});
+
+describe('an action by hand that the limits refuse', () => {
+  const COIN = { txid: 'aa'.repeat(32), vout: 0, value: 100_000, address: PAYMENT };
+
+  beforeEach(() => {
+    const output = {
+      indexed: true,
+      sat_ranges: [[1953000000001000, 1953000000101000]] satisfies [number, number][],
+      address: PAYMENT,
+    };
+    vi.stubGlobal(
+      'fetch',
+      ordOutputFetch({
+        [`${COIN.txid}:${COIN.vout}`]: {
+          ord: { ...output, inscriptions: [], runes: {} },
+          cat21Ord: { ...output, cats: [], runes: null },
+        },
+      })
+    );
+    mocks.coins = [COIN];
+  });
+
+  function renderByHand() {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter
+          initialEntries={[
+            {
+              pathname: RouteUrls.Cat21MintConfirm,
+              state: { intent: { recipient: RECIPIENT, feeRate: 2 } },
+            },
+          ]}
+        >
+          <Routes>
+            <Route path={RouteUrls.Cat21MintConfirm} element={<Cat21ConfirmDialogRoute />} />
+            <Route path={RouteUrls.Cat21AgentPolicy} element={<p>The limits page</p>} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+  }
+  async function approve() {
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    const button = await screen.findByTestId('cat21-confirmation-approve');
+    await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false), { timeout: 4_000 });
+    fireEvent.click(button);
+  }
+
+  const refusals: [string, Record<string, unknown>, string][] = [
+    [
+      'an unticked action',
+      { allowedOperations: ['cat21_transfer'] },
+      'This action is not allowed in your spending limits for this account. You can allow it there.',
+    ],
+    [
+      'an entry that cannot be read',
+      { dailyCapSats: 'lots' },
+      'Your spending limits could not be read, so nothing was signed. Open the limit settings and save them again.',
+    ],
+  ];
+
+  it.each(refusals)(
+    '%s: says why, signs nothing and opens the limits',
+    async (_name, over, sentence) => {
+      policy(over);
+      renderByHand();
+      await approve();
+      expect((await screen.findByTestId('cat21-confirmation-error')).textContent).toBe(sentence);
+      expect(mocks.sign).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId('cat21-confirmation-open-limits'));
+      expect(await screen.findByText('The limits page')).toBeTruthy();
+    }
+  );
+
+  it('a limit in sats is refused in its own words, without the link', async () => {
+    policy({ maxSpendPerActionSats: 100 });
+    renderByHand();
+    await approve();
+    expect((await screen.findByTestId('cat21-confirmation-error')).textContent).toBe(
+      'This is over your per-action spending limit. Raise it in settings, then start again.'
+    );
+    expect(screen.queryByTestId('cat21-confirmation-open-limits')).toBeNull();
+  });
+
+  it.each(refusals)(
+    '%s, without the funds: the box says why and opens the limits, before any click',
+    async (_name, over, sentence) => {
+      policy(over);
+      mocks.coins = [];
+      renderByHand();
+      await ledgerAsked();
+      await answerLedger({ ok: true, sats: 0 });
+      const limit = await screen.findByTestId('cat21-funding-notice-limit', undefined, {
+        timeout: 4_000,
+      });
+      expect(limit.textContent).toBe(sentence);
+      expect(screen.queryByTestId('cat21-confirmation-error')).toBeNull();
+      fireEvent.click(screen.getByTestId('cat21-confirmation-open-limits'));
+      expect(await screen.findByText('The limits page')).toBeTruthy();
+    }
+  );
+
+  it('an entry without a list of actions leaves the action to the person', async () => {
+    policy({ allowedOperations: undefined });
+    mocks.coins = [];
+    renderByHand();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    // Only the coins are missing: no limit is named.
+    const reason = await screen.findByTestId('cat21-funding-notice-reason', undefined, {
+      timeout: 4_000,
+    });
+    expect(reason.textContent).toMatch(/Add funds/u);
+    expect(screen.queryByTestId('cat21-funding-notice-limit')).toBeNull();
+    expect(screen.queryByTestId('cat21-confirmation-open-limits')).toBeNull();
+  });
 });

@@ -35,6 +35,7 @@ import {
 import type { BitcoinNetworkModes, NetworkConfiguration } from '@leather.io/models';
 
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
+import { LIMITS_UNREADABLE, withLimitsSentence } from '@shared/cat21/stored-agent-policy';
 
 import { stripCat21Prefix, toNetworkLabel } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
 import { declaredCat21Intent } from '@app/pages/cat21-confirm/declared-cat21-intent';
@@ -134,7 +135,11 @@ export async function runAutonomousCat21Call(
   const stored = storedAgentAccount(root, () => wires.readRoot());
   if (!stored) return denied('agent-disabled', 'no-active-account');
   const { expected, policy } = stored;
-  if (!policy || !policy.enabled) return denied('agent-disabled', 'agent mode is off');
+  if (stored.policyDamaged) return denied('agent-disabled', withLimitsSentence(LIMITS_UNREADABLE));
+  // Agent mode is on only with at least one allowed action (`readStoredAgentPolicy`);
+  // the SDK gate would read an empty list as every action.
+  if (!policy?.enabled || !policy.allowedOperations?.length)
+    return denied('agent-disabled', 'agent mode is off');
   const signer = wires.signerFor(expected, stored.readPolicy, policy);
   let account: AccountPublic;
   let spentTodaySats: number;

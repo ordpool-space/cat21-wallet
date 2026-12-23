@@ -1,5 +1,7 @@
 import type { AgentPolicy } from 'ordpool-sdk/core';
 
+import { readStoredAgentPolicy } from '@shared/cat21/stored-agent-policy';
+
 import type { RootState } from '@app/store';
 
 /**
@@ -14,7 +16,8 @@ import type { RootState } from '@app/store';
  */
 
 /**
- * Return the AgentPolicy for an account, or `undefined` if the account
+ * Return the AgentPolicy for an account as stored (`readStoredAgentPolicy`
+ * says how it counts), or `undefined` if the account
  * has never had a policy set (or it was cleared). A missing policy is
  * the explicit signal that agent mode is OFF for that account; the
  * dispatcher reads `undefined` and refuses any autonomous action.
@@ -28,11 +31,11 @@ export function selectAgentPolicyForAccount(
 
 /**
  * Convenience for first-run wizard / settings UI: `true` iff the account
- * has a stored policy AND the policy says `enabled: true`. UI code reads
+ * has a stored policy that is readable, says `enabled: true` and allows at
+ * least one action (`readStoredAgentPolicy`). UI code reads
  * this to decide whether to show "Agent mode is ON" vs "Set up agent
  * mode" affordances.
  */
 export function selectIsAgentModeEnabledForAccount(state: RootState, accountId: string): boolean {
-  const policy = state.agentPolicy.policies[accountId];
-  return Boolean(policy?.enabled);
+  return readStoredAgentPolicy(state.agentPolicy.policies[accountId])?.enabled === true;
 }

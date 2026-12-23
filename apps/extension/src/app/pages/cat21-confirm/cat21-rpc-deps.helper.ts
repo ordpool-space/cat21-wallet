@@ -38,10 +38,10 @@ type SdkGateOperationKind = 'mint' | 'transfer' | 'create_ask' | 'accept_bid';
  * the SDK chose different conventions; this is the single seam where the prefix
  * is stripped.
  *
- * Returns `undefined` (not an empty array) when the source field is missing OR
- * empty so `gateConfig` can spread-conditionally and omit the
- * `allowedOperations` key entirely (the SDK treats unset and empty array as
- * equivalently permissive, but omitting reads cleaner).
+ * Takes the list as `readStoredAgentPolicy` reads it. Returns `undefined` for
+ * no list or an empty one, which the SDK gate reads as "every action": that is
+ * what an entry without allowed actions means for the person's own actions. An
+ * agent never gets here with one, its agent mode is off.
  */
 export function stripCat21Prefix(
   source: readonly AgentActionKind[] | undefined

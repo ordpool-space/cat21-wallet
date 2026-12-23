@@ -24,6 +24,16 @@ function persistedRoot(slices: Record<string, unknown>): Record<string, unknown>
   return { ...slices };
 }
 
+const LIMITS = {
+  enabled: true,
+  maxSpendPerActionSats: 1_000,
+  dailyCapSats: 5_000,
+  maxFeeRateSatPerVbyte: 50,
+  floorPriceSatsPerCat: 21_000,
+  allowedCounterparties: [],
+  allowedOperations: ['cat21_mint'],
+};
+
 describe('decodeWalletProbeState on a root captured from the built extension', () => {
   it('reads network, active account and agent mode from the stored object form', () => {
     expect(decodeWalletProbeState(capturedRoot)).toEqual({
@@ -104,9 +114,23 @@ describe('decodeWalletProbeState accountId + agentMode wire', () => {
     const root = persistedRoot({
       networks: { currentNetworkId: 'mainnet' },
       active: { account: { fingerprint: 'fp', accountIndex: 0 } },
-      agentPolicy: { policies: { 'fp:0': { enabled: true } }, spentToday: {} },
+      agentPolicy: { policies: { 'fp:0': LIMITS }, spentToday: {} },
     });
     expect(decodeWalletProbeState(root).agentModeEnabled).toBe(true);
+  });
+
+  it.each([
+    ['no list of allowed actions', { ...LIMITS, allowedOperations: undefined }],
+    ['an empty list', { ...LIMITS, allowedOperations: [] }],
+    ['no known name in the list', { ...LIMITS, allowedOperations: ['cat21_steal'] }],
+    ['a list that is no list', { ...LIMITS, allowedOperations: 'cat21_mint' }],
+  ])('returns agentModeEnabled false with %s', (_name, policy) => {
+    const root = persistedRoot({
+      networks: { currentNetworkId: 'mainnet' },
+      active: { account: { fingerprint: 'fp', accountIndex: 0 } },
+      agentPolicy: { policies: { 'fp:0': policy }, spentToday: {} },
+    });
+    expect(decodeWalletProbeState(root).agentModeEnabled).toBe(false);
   });
 
   it('returns agentModeEnabled false when the active account has a disabled policy', () => {

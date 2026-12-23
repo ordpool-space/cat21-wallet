@@ -7,6 +7,8 @@ import {
   evaluateAgentPolicyCaps as sdkEvaluateAgentPolicyCaps,
 } from 'ordpool-sdk/core';
 
+import { LIMITS_UNREADABLE, readStoredAgentPolicy } from '@shared/cat21/stored-agent-policy';
+
 import type { RootState } from '@app/store';
 import {
   selectAgentPolicyForAccount,
@@ -314,10 +316,13 @@ export function makeAgentPolicyDeps(args: AgentPolicyDepsArgs): AgentPolicyDeps 
       intent: Cat21Intent,
       resolved?: Cat21ResolvedActionFacts
     ): { allowed: true } | { allowed: false; reason: string; detail?: string } {
-      const state = getState();
+      const stored = selectAgentPolicyForAccount(getState(), accountId);
+      const policy = stored === undefined ? undefined : readStoredAgentPolicy(stored);
+      // An entry that is there but cannot be read hides caps: nothing is signed.
+      if (policy === null) return { allowed: false, reason: LIMITS_UNREADABLE };
       return evaluateCat21Caps(
         {
-          policy: selectAgentPolicyForAccount(state, accountId),
+          policy,
           spentToday,
           ownAddresses: getOwnAddresses(),
         },

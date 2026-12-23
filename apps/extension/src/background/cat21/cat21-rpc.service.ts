@@ -60,6 +60,8 @@ import {
   validateCat21Operation,
 } from 'ordpool-sdk/core';
 
+import { limitsRefusalSentence, withLimitsSentence } from '@shared/cat21/stored-agent-policy';
+
 import { accountOwnAddresses } from './account-own-addresses';
 import { validateAcceptBid } from './builders/accept-bid-validator';
 import { buildAsk } from './builders/ask-builder';
@@ -1108,13 +1110,17 @@ export class Cat21RpcService {
 
   /**
    * The account's limit that would refuse this action whatever pays for it, or
-   * null: the same preamble its execute runs, up to the caps. Null for an ask
+   * null: the same preamble its execute runs, up to the caps, an action the
+   * limits do not allow included. Null for an ask
    * and an accept, which spend no coin of their own. Reads only.
    */
   limitRefusal(action: FundedOrFreeAction, transport: Cat21Transport) {
     const opened = this.openFunded(action, transport);
     if (opened == null || !('result' in opened) || opened.result.ok) return null;
-    return opened.result.value.reason === 'policy-denied' ? opened.result.value : null;
+    const denial = opened.result.value;
+    const isLimit =
+      denial.reason === 'policy-denied' || limitsRefusalSentence(denial.detail ?? '') !== null;
+    return isLimit ? denial : null;
   }
 
   private openFunded(action: FundedOrFreeAction, transport: Cat21Transport) {
@@ -1284,7 +1290,8 @@ export class Cat21RpcService {
       });
     } catch (err) {
       if (err instanceof ModeResolverError) {
-        return { result: denied(modeResolverReasonToRpcReason(err.rejection), err.detail) };
+        const detail = err.detail && withLimitsSentence(err.detail);
+        return { result: denied(modeResolverReasonToRpcReason(err.rejection), detail) };
       }
       return { result: denied('intent-invariant-violated', errorDetail(err)) };
     }
@@ -1782,7 +1789,7 @@ function runGate<K extends Cat21OperationKind>(
   const gate = validateCat21Operation({ config, operation });
   if (!gate.ok) {
     const detail = gate.detail ? `${gate.reason}: ${gate.detail}` : gate.reason;
-    return { result: denied('intent-invariant-violated', detail) };
+    return { result: denied('intent-invariant-violated', withLimitsSentence(detail)) };
   }
   // SDK's `Cat21GateResources` is discriminated on `kind` and the gate
   // always returns the variant matching the input kind; TS can't prove

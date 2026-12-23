@@ -4,42 +4,21 @@
  * form redux-persist stores). The popup's wizard writes it; the background's
  * agent calls read it per call, for the caps and the signer.
  *
- * Strict: a policy is read only when every field has the type and range the
- * SDK's `AgentPolicy` names (sat amounts as non-negative safe integers, the fee
- * rate as a finite non-negative number, the allowlists as string lists of
- * known kinds). Anything else answers null, which the mode resolver reads as
- * agent mode off and the signer as no policy, so a damaged policy never signs.
- * The answer carries the known fields only.
+ * `readStoredAgentPolicy` says what is read and what counts as damaged. A
+ * damaged entry answers null, which the mode resolver reads as agent mode off
+ * and the signer as no policy, so it never signs.
  */
-import type { AgentActionKind, AgentPolicy } from 'ordpool-sdk/core';
+import type { AgentPolicy } from 'ordpool-sdk/core';
 
 import { type NetworkConfiguration, bitcoinNetworkToNetworkMode } from '@leather.io/models';
+
+import { LIMITS_UNREADABLE, readStoredAgentPolicy } from '@shared/cat21/stored-agent-policy';
 
 import type { ExpectedAccount } from './background-signer';
 import { decodeWalletProbeState } from './decode-wallet-probe-state';
 
-const KINDS: readonly AgentActionKind[] = [
-  'cat21_mint',
-  'cat21_transfer',
-  'cat21_create_ask',
-  'cat21_accept_bid',
-  'cat21_place_bid',
-];
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isSats(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-}
-
-function isKind(value: unknown): value is AgentActionKind {
-  return KINDS.some(kind => kind === value);
-}
-
-function isStringList(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every(item => typeof item === 'string');
 }
 
 /**
@@ -53,7 +32,7 @@ function hasStoredPolicy(root: unknown, accountId: string): boolean {
   const policies = root.agentPolicy.policies;
   if (policies === undefined) return false;
   if (!isRecord(policies)) return true;
-  return Object.hasOwn(policies, accountId);
+  return Object.hasOwn(policies, accountId) && policies[accountId] !== undefined;
 }
 
 export function decodeAgentPolicy(root: unknown, accountId: string): AgentPolicy | null {
@@ -61,40 +40,7 @@ export function decodeAgentPolicy(root: unknown, accountId: string): AgentPolicy
   const policies = root.agentPolicy.policies;
   // Own keys only: an id such as `constructor` must not reach the prototype.
   if (!isRecord(policies) || !Object.hasOwn(policies, accountId)) return null;
-  const stored = policies[accountId];
-  if (!isRecord(stored)) return null;
-  const {
-    enabled,
-    maxSpendPerActionSats,
-    dailyCapSats,
-    maxFeeRateSatPerVbyte,
-    floorPriceSatsPerCat,
-    allowedCounterparties,
-    allowedOperations,
-  } = stored;
-  if (
-    typeof enabled !== 'boolean' ||
-    !isSats(maxSpendPerActionSats) ||
-    !isSats(dailyCapSats) ||
-    typeof maxFeeRateSatPerVbyte !== 'number' ||
-    !Number.isFinite(maxFeeRateSatPerVbyte) ||
-    maxFeeRateSatPerVbyte < 0 ||
-    !isSats(floorPriceSatsPerCat) ||
-    !isStringList(allowedCounterparties)
-  ) {
-    return null;
-  }
-  const policy: AgentPolicy = {
-    enabled,
-    maxSpendPerActionSats,
-    dailyCapSats,
-    maxFeeRateSatPerVbyte,
-    floorPriceSatsPerCat,
-    allowedCounterparties: [...allowedCounterparties],
-  };
-  if (allowedOperations === undefined) return policy;
-  if (!Array.isArray(allowedOperations) || !allowedOperations.every(isKind)) return null;
-  return { ...policy, allowedOperations: [...allowedOperations] };
+  return readStoredAgentPolicy(policies[accountId]);
 }
 
 /**
@@ -129,7 +75,7 @@ export function storedAgentAccount(
       const fresh = await readRoot();
       const policy = decodeAgentPolicy(fresh, accountId);
       if (policy) return policy;
-      if (hasStoredPolicy(fresh, accountId)) throw new Error('policy-unreadable');
+      if (hasStoredPolicy(fresh, accountId)) throw new Error(LIMITS_UNREADABLE);
       return undefined;
     },
   };
