@@ -12,7 +12,12 @@ import { SendRefusedError } from '@shared/cat21/send-refusals';
 import { spendOf } from '@shared/cat21/spent-outpoints';
 
 import { createOneAtATime } from './one-at-a-time';
-import { type CoinQuestion, type CoinSpend, OUTSPEND_TIMEOUT_MS } from './outspend-read';
+import {
+  type CoinQuestion,
+  type CoinSpend,
+  OUTSPEND_TIMEOUT_MS,
+  readCoinSpend,
+} from './outspend-read';
 import { MAX_TX_BYTES, SEND_TIMEOUT_MS, answerOf, createSendTransaction } from './send-transaction';
 import { RELEASE_MS, SECOND_LOOK_MS, createSpentCoins } from './spent-coins';
 
@@ -385,6 +390,53 @@ describe('what became of it', () => {
     given.abort();
     expect(await sending).toMatchObject({ result: 'unknown' });
     expect(await heldNow()).toEqual({ [COIN]: 'unclear' });
+    timeout.mockRestore();
+  });
+
+  it('takes 25 seconds at most when no server answers, however many of its coins were noted', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => {
+      const given = new AbortController();
+      setTimeout(() => given.abort(new DOMException('signal timed out', 'TimeoutError')), ms);
+      return given.signal;
+    });
+    function neverAnswers(signal: AbortSignal) {
+      return new Promise<Response>((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('signal timed out')));
+      });
+    }
+    const asked = vi.fn((_url: string, { signal }: { signal: AbortSignal }) =>
+      neverAnswers(signal)
+    );
+    vi.stubGlobal('fetch', asked);
+    const { post, readSpend, startWorker } = browserSession();
+    readSpend.mockImplementation((_network, question) =>
+      readCoinSpend('https://bitcoin.example', question)
+    );
+    post.mockImplementation((_url, _rawTx, signal) => neverAnswers(signal));
+    const { send } = startWorker();
+    const threeCoins = order(
+      rawTxPaying(
+        1,
+        ['11', '22', '33'].map(byte => byte.repeat(32))
+      )
+    );
+    async function timed() {
+      const from = Date.now();
+      const { result } = await answerOf(send(threeCoins));
+      return { result, seconds: (Date.now() - from) / 1000 };
+    }
+    const first = timed();
+    await vi.advanceTimersByTimeAsync(RELEASE_MS + SEND_TIMEOUT_MS);
+    expect(await first).toEqual({ result: 'unknown', seconds: 20 });
+    expect(asked).not.toHaveBeenCalled();
+
+    // All three are asked about at the same time, each once, and then the one request leaves.
+    const again = timed();
+    await vi.advanceTimersByTimeAsync(RELEASE_MS);
+    expect(await again).toEqual({ result: 'unknown', seconds: 25 });
+    expect(asked).toHaveBeenCalledTimes(3);
+    expect(post).toHaveBeenCalledTimes(2);
+    vi.unstubAllGlobals();
     timeout.mockRestore();
   });
 
