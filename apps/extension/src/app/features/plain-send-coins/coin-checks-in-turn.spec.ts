@@ -1,6 +1,7 @@
 import { type OutputAnswers, ordOutputFetch } from '@tests/unit/ord-output-fetch';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createCoinCheckLine } from './coin-check-line';
 import { contentIndexEndpoints } from './content-index-endpoints';
 import { paymentAddress } from './plain-send-coins.fixtures';
 
@@ -59,7 +60,7 @@ type Reply = 'clean' | 'not found' | 'busy' | 'one index silent' | 'silent';
  */
 function indexesThatAnswer(
   outpoints: string[],
-  { answerMs = 10, replyOf = () => 'clean' }: IndexBehaviour = {}
+  { answerMs = 10, answerMsOf = () => answerMs, replyOf = () => 'clean' }: IndexBehaviour = {}
 ) {
   const answer = ordOutputFetch(
     Object.fromEntries(outpoints.map(outpoint => [outpoint, nothingOnIt]))
@@ -76,7 +77,7 @@ function indexesThatAnswer(
     const isCat21Ord = url.startsWith('https://ord.cat21.space/');
     if (reply === 'silent' || (reply === 'one index silent' && isCat21Ord))
       return new Promise<Response>(() => undefined);
-    await new Promise(resolve => setTimeout(resolve, answerMs));
+    await new Promise(resolve => setTimeout(resolve, answerMsOf(outpoint)));
     const left = (open.get(outpoint) ?? 1) - 1;
     if (left === 0) open.delete(outpoint);
     else open.set(outpoint, left);
@@ -88,6 +89,8 @@ function indexesThatAnswer(
 }
 interface IndexBehaviour {
   answerMs?: number;
+  /** For answers that take a different time each. */
+  answerMsOf?(outpoint: string): number;
   replyOf?(outpoint: string): Reply;
 }
 
@@ -430,6 +433,36 @@ describe('coin checks end together when the index is silent', () => {
     expect(await first).toEqual(silent.map(() => unanswered));
     expect((await late).every(answer => answer.status === 'fulfilled')).toBe(true);
   });
+
+  it('one that starts during the last 10 seconds is not ended by them, nor by the next silence', async () => {
+    const all = outpointsOf(7);
+    const late = all[6];
+    indexesThatAnswer(all, {
+      answerMs: 13_000,
+      replyOf: outpoint => (outpoint === late ? 'clean' : 'silent'),
+    });
+    // One runs out at 60 s and four at 65 s, while the sixth is the last try.
+    void checkAll(all.slice(0, 1));
+    await vi.advanceTimersByTimeAsync(5_000);
+    void checkAll(all.slice(1, 6));
+    await vi.advanceTimersByTimeAsync(57_000);
+    const answer = checkAll([late]);
+    // It gets a place at 65 s and has its answer at 78 s.
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await answer).toEqual([{ status: 'fulfilled', value: { verdict: 'clean' } }]);
+  });
+
+  it('one answer in the last 10 seconds lets all others go on', async () => {
+    const outpoints = outpointsOf(20);
+    const [hanging, good] = [outpoints.slice(0, 5), outpoints.slice(5)];
+    indexesThatAnswer(outpoints, {
+      replyOf: outpoint => (hanging.includes(outpoint) ? 'silent' : 'clean'),
+      answerMsOf: outpoint => (outpoint === good[0] ? 1_000 : 12_000),
+    });
+    const checks = checkAll(outpoints);
+    await vi.advanceTimersByTimeAsync(2 * checkMs);
+    expect((await checks).slice(5).every(answer => answer.status === 'fulfilled')).toBe(true);
+  });
 });
 
 /**
@@ -479,6 +512,22 @@ describe('coins that hang do not keep the others from their check', () => {
     const checks = checkAll(good);
     await vi.advanceTimersByTimeAsync(checkMs);
     expect((await checks).filter(answer => answer.status === 'fulfilled')).toHaveLength(30);
+  });
+
+  it('one hangs and each answer takes 25 seconds: good ones that join at 50 seconds are checked at the second try', async () => {
+    const [hanging, ...good] = outpointsOf(35);
+    indexesThatAnswer([hanging, ...good], {
+      answerMs: 25_000,
+      replyOf: outpoint => (outpoint === hanging ? 'silent' : 'clean'),
+    });
+    void checkAll([hanging]);
+    await vi.advanceTimersByTimeAsync(50_000);
+    const first = checkAll(good);
+    await vi.advanceTimersByTimeAsync(5 * checkMs);
+    expect(await first).toEqual(good.map(() => unanswered));
+    const second = checkAll(good);
+    await vi.advanceTimersByTimeAsync(5 * checkMs);
+    expect((await second).filter(answer => answer.status === 'fulfilled')).toHaveLength(34);
   });
 
   it.each([
@@ -571,6 +620,63 @@ describe('coins that hang do not keep the others from their check', () => {
       });
       expect(order, reply).toEqual(outpoints);
     }
+  });
+
+  it('that hangs again comes behind one that hung before', async () => {
+    const outpoints = outpointsOf(8);
+    const [first, second, ...others] = outpoints;
+    indexesThatAnswer(outpoints, { replyOf: () => 'silent' });
+    for (const hanging of [first, second, first]) {
+      const check = checkAll([hanging]);
+      await vi.advanceTimersByTimeAsync(checkMs);
+      await check;
+    }
+    const index = indexesThatAnswer(outpoints);
+    const checks = checkAll(outpoints);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await checks;
+    expect(index.started).toEqual([...others, second, first]);
+  });
+
+  it('keeps its place when its caller gave the check up', async () => {
+    const outpoints = outpointsOf(12);
+    indexesThatAnswer(outpoints, { replyOf: () => 'silent' });
+    const caller = new AbortController();
+    const givenUp = Promise.allSettled(
+      outpoints
+        .slice(0, 5)
+        .map(outpoint => classifyOutpointAt(outpoint, indexes, { signal: caller.signal }))
+    );
+    await vi.advanceTimersByTimeAsync(1_000);
+    caller.abort();
+    await givenUp;
+    const index = indexesThatAnswer(outpoints);
+    const checks = checkAll(outpoints);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await checks;
+    expect(index.started).toEqual(outpoints);
+  });
+
+  it('is one of a thousand at most: of more, the first to hang is back in its place', async () => {
+    const [neverAsked, ...coins] = outpointsOf(1_002);
+    const { checkInTurn } = createCoinCheckLine({ atOnce: 1_001, checkMs, lastTryMs: 10_000 });
+    const hung = Promise.allSettled(
+      coins.map(coin => checkInTurn(coin, () => new Promise(() => undefined)))
+    );
+    await vi.advanceTimersByTimeAsync(checkMs);
+    await hung;
+    const started: string[] = [];
+    await Promise.all(
+      [...coins.toReversed(), neverAsked].map(coin =>
+        checkInTurn(coin, () => {
+          started.push(coin);
+          return Promise.resolve();
+        })
+      )
+    );
+    // The first one counts as never asked, the others follow from the oldest on.
+    const [forgotten, ...remembered] = coins;
+    expect(started).toEqual([forgotten, neverAsked, ...remembered]);
   });
 
   it('keeps its place at other indexes, and once the order is forgotten', async () => {
