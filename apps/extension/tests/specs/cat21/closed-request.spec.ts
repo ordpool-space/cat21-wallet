@@ -118,6 +118,48 @@ test.describe('the closed window of a signPsbt request', () => {
     expect(await answer).toMatchObject({ error: { code: 4001 } });
   });
 
+  test('gives one rejection when the page never learns the state of its request', async ({
+    context,
+  }) => {
+    await serveCoin(context);
+    // The page waits for the kept request without end, and holds its lock.
+    await context.addInitScript(() => {
+      if (location.pathname !== '/popup.html') return;
+      const { session } = chrome.storage;
+      const { get } = session;
+      Object.assign(session, {
+        get: (...names: unknown[]) =>
+          String(names[0]).startsWith('open-request-')
+            ? new Promise(() => undefined)
+            : Reflect.apply(get, session, names),
+      });
+    });
+    const { site, popup, answer } = await requestBroadcast(context, script);
+    await site.evaluate(() => {
+      const answers: unknown[] = [];
+      Object.assign(window, { answers });
+      window.addEventListener('message', ({ data }) => {
+        if (data?.error || data?.result) answers.push(data.error?.code ?? 'result');
+      });
+    });
+    await popup.getByTestId(SendCryptoAssetSelectors.PsbtAmounts).waitFor();
+    await expect(confirmButton(popup)).toBeDisabled();
+    await closeOnceAnswered(popup);
+    expect(await answer).toMatchObject({ error: { code: 4001 } });
+    const wallet = context.pages().find(page => page.url().startsWith('chrome-extension:'));
+    if (!wallet) throw new Error('No page of the wallet is open');
+    await expect
+      .poll(() =>
+        wallet.evaluate(async () =>
+          Object.keys(await chrome.storage.session.get(null)).filter(name =>
+            name.includes('request-')
+          )
+        )
+      )
+      .toEqual([]);
+    expect(await site.evaluate('window.answers')).toEqual([4001]);
+  });
+
   test('is not signed on the way back after the wallet refused', async ({ context }) => {
     await serveCoin(context);
     const posted = await servePost(context);

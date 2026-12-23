@@ -1,7 +1,7 @@
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { type BrowserContext, type Page, expect } from '@playwright/test';
 import * as btc from '@scure/btc-signer';
-import { closeOnceAnswered, waitForOpenRequests } from '@tests/fixtures/close-once-answered';
+import { closeOnceAnswered } from '@tests/fixtures/close-once-answered';
 import { requestReady } from '@tests/fixtures/request-ready';
 import {
   PAYMENT_ADDRESS,
@@ -46,6 +46,7 @@ async function holdContents(context: BrowserContext) {
   return () => held.resolve();
 }
 
+/** The window of the request does not close itself: the test does, once its reads are answered. */
 async function openRequest(context: BrowserContext, site: Page, size: typeof small) {
   const tx = new btc.Transaction();
   const script = btc.OutScript.encode(btc.Address().decode(PAYMENT_ADDRESS));
@@ -60,6 +61,9 @@ async function openRequest(context: BrowserContext, site: Page, size: typeof sma
     `window.LeatherProvider.request('signPsbt', ${request}).catch(error => error)`
   );
   const popup = await popupOpens;
+  await popup.evaluate(() => {
+    window.close = () => undefined;
+  });
   await popup.setViewportSize(size);
   const confirm = popup.getByTestId('sign-psbt-confirm-button');
   const cancel = popup.getByTestId('sign-psbt-deny-button');
@@ -126,10 +130,9 @@ test('Confirm waits for the end of the request, and says so', async ({ context, 
   await popup.getByText('See details').last().click();
   await expect(popup.getByText('See less')).toHaveCount(1);
   await expect(confirm).toBeEnabled();
-  // The window closes itself after the answer, and a request under way would lose its route.
-  await waitForOpenRequests(popup, []);
   await confirm.click();
   expect(await answer).toHaveProperty('result.hex');
+  await closeOnceAnswered(popup);
 });
 
 test('the keyboard alone reaches the end of the request', async ({ context, page }) => {
@@ -150,9 +153,9 @@ test('the keyboard alone reaches the end of the request', async ({ context, page
     await popup.keyboard.press('Tab');
     await expect(confirm).toBeFocused({ timeout: 100 });
   }).toPass({ timeout: 15_000 });
-  await waitForOpenRequests(popup, []);
   await popup.keyboard.press('Enter');
   expect(await answer).toHaveProperty('result.hex');
+  await closeOnceAnswered(popup);
 });
 
 test('the end counts only once the coins are checked', async ({ context, page }) => {

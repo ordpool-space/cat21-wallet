@@ -1065,7 +1065,8 @@ describe('what stays open after signing', () => {
 });
 
 const toScroll = 'Scroll down to see the whole request.';
-const toTick = 'Tick every box above before you confirm.';
+const toTick = 'Tick the box above before you confirm.';
+const toTickAll = 'Tick every box above before you confirm.';
 const checkingCoins = 'Checking your coins.';
 /** What a screen reader reads after the name of the button. */
 function descriptionOfConfirm() {
@@ -1074,7 +1075,7 @@ function descriptionOfConfirm() {
 }
 
 describe('Confirm of a request that leaves something open', () => {
-  it('asks for the tick once the whole request was seen and only that is missing', async () => {
+  it('asks to scroll first, and for the tick once the end was seen', async () => {
     openWindow({ isInView: false });
     mocks.scan.mockResolvedValue(hasAssets(assetDetails.inscription));
     const inputs = [{ ...paymentInput, sighashType: SINGLE_ANYONECANPAY }];
@@ -1089,6 +1090,27 @@ describe('Confirm of a request that leaves something open', () => {
     fireEvent.click(box);
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
     expect(textOf(SendCryptoAssetSelectors.PsbtToRead)).toEqual([]);
+  });
+
+  it('asks for every tick when there are several boxes, until the last one', async () => {
+    openWindow({ isInView: false });
+    mocks.scan.mockResolvedValue(hasAssets(assetDetails.inscription));
+    const inputs = [
+      { ...paymentInput, sighashType: SINGLE_ANYONECANPAY },
+      { ...ordinalsInput, sighashType: SINGLE_ANYONECANPAY },
+    ];
+    serveCoins(inputs);
+    openTyped({ inputs, outputs: [back, away] });
+    const [first, second] = await screen.findAllByTestId('cat21-asset-consent-checkbox');
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toScroll));
+    act(scrollToEnd);
+    expect(descriptionOfConfirm()).toBe(toTickAll);
+    fireEvent.click(first);
+    expect(descriptionOfConfirm()).toBe(toTickAll);
+    expect(confirmButton()).toHaveProperty('disabled', true);
+    fireEvent.click(second);
+    expect(descriptionOfConfirm()).toBeNull();
+    expect(confirmButton()).toHaveProperty('disabled', false);
   });
 
   it('waits after the tick too, until all was seen', async () => {

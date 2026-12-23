@@ -204,7 +204,9 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
     if (review.isReadingAddresses) return 'Checking your addresses.';
     if (isReading) return 'Checking your coins.';
     if (!isSeen) return 'Scroll down to see the whole request.';
-    if (!isEveryAssetTicked) return 'Tick every box above before you confirm.';
+    if (!isEveryAssetTicked) {
+      return `Tick ${change.assets.length === 1 ? 'the' : 'every'} box above before you confirm.`;
+    }
     return null;
   }
 
