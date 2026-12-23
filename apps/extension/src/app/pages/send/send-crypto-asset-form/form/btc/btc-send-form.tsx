@@ -11,7 +11,7 @@ import { Box, Stack } from 'leather-styles/jsx';
 import type { CryptoCurrency } from '@leather.io/models';
 */
 import type { BtcBalance, CryptoCurrency } from '@leather.io/models';
-import { BtcAvatarIcon, Button, Callout, Link } from '@leather.io/ui';
+import { BtcAvatarIcon, Button, Callout } from '@leather.io/ui';
 // HACK -- Cat21: the spendable coins' total as money, for send max.
 import { createMoney } from '@leather.io/utils';
 
@@ -217,13 +217,6 @@ function BtcSendFormWithBalance({ balance: knownBalance }: BtcSendFormWithBalanc
                     {currentNetwork.chain.bitcoin.mode === 'testnet' && (
                       <Callout variant="warning" title="Funds have no value" mt="space.04">
                         This is a Bitcoin testnet transaction.
-                        <Link
-                          variant="text"
-                          href="https://coinfaucet.eu/en/btc-testnet"
-                          textStyle="caption.01"
-                        >
-                          Get testnet BTC here ↗
-                        </Link>
                       </Callout>
                     )}
                   </Card>

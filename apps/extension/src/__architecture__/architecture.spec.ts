@@ -2673,7 +2673,7 @@ describe('Stacks off in cat21-wallet: no path reaches Hiro, BNS v2, Gamma or San
   it('no screen shows a promo card or promotes an app or a channel of Leather', () => {
     expect(
       surfaceFilesWith(
-        /\bPromo(?:Banner|Card)|promo-(?:banner|card)|\busePromos\b|LEATHER_(?:APP|EXTENSION_CHROME_STORE)_URL|https:\/\/app\.leather\.io|leather\.io\/wallet|bridge\.stacks\.co|leatherbtc|Mobile app is here|buybitcoinworldwide|fee calculator/u
+        /\bPromo(?:Banner|Card)|promo-(?:banner|card)|\busePromos\b|LEATHER_(?:APP|EXTENSION_CHROME_STORE)_URL|https:\/\/app\.leather\.io|leather\.io\/wallet|bridge\.stacks\.co|leatherbtc|Mobile app is here|buybitcoinworldwide|fee calculator|faucet/u
       )
     ).toEqual([]);
     expect(code('src/app/pages/home/home.tsx')).not.toContain('stacksSwitchedOff');
