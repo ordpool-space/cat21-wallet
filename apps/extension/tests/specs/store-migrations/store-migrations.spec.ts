@@ -109,7 +109,7 @@ test.describe('Store migrations', () => {
       chrome.storage.local.get(['persist:root']).then(state => state['persist:root'])
     );
 
-    test.expect(result._persist.version).toEqual(3);
+    test.expect(result._persist.version).toEqual(4);
     test.expect(result.softwareKeys.salt).toEqual(demoSalt);
     test.expect(result.softwareKeys.entities.default).toBeUndefined();
     test.expect(result.softwareKeys.entities.ef7bfd66).toBeDefined();

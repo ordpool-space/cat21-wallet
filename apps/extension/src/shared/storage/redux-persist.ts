@@ -35,7 +35,9 @@ interface HiddenUntypeDeserializeOption {
 export const persistConfig: PersistConfig<LocalRootState> & HiddenUntypeDeserializeOption = {
   key: 'root',
   stateReconciler: autoMergeLevel2,
-  version: 3,
+  // HACK -- Cat21: 4 is the network selection (migrate-3-4). Upstream:
+  // version: 3,
+  version: 4,
   storage,
   serialize: false,
   migrate: migrations,
