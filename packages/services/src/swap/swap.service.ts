@@ -28,7 +28,6 @@ import { AccountQuotedBtcBalance, BtcBalancesService } from '../balances/btc-bal
 import { Sip10AddressBalance, Sip10BalancesService } from '../balances/sip10-balances.service';
 import { AddressQuotedStxBalance, StxBalancesService } from '../balances/stx-balances.service';
 import { AccountRequest } from '../types';
-import { AlexSwapProviderService } from './alex-swap-provider.service';
 import { BitflowBffApiSwapProviderService } from './bitflow-bff-api-swap-provider.service';
 import { BitflowSdkSwapProviderService } from './bitflow-sdk-swap-provider.service';
 import { SbtcBridgeSwapProviderService } from './sbtc-bridge-swap-provider.service';
@@ -52,7 +51,6 @@ export class SwapService {
     private readonly fungibleAssetService: FungibleAssetService,
     // provider services
     private readonly velarProvider: VelarSwapProviderService,
-    private readonly alexProvider: AlexSwapProviderService,
     private readonly bitflowSdkProvider: BitflowSdkSwapProviderService,
     private readonly bitflowBffApiProvider: BitflowBffApiSwapProviderService,
     private readonly sbtcBridgeProvider: SbtcBridgeSwapProviderService
@@ -61,7 +59,6 @@ export class SwapService {
   private getSwapProviderServices(): SwapProviderService[] {
     return [
       this.velarProvider,
-      this.alexProvider,
       this.bitflowSdkProvider,
       this.bitflowBffApiProvider,
       this.sbtcBridgeProvider,

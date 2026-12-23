@@ -2,10 +2,6 @@ import { Page } from '@playwright/test';
 import { json } from '@tests/utils';
 
 import { MOCK_REMOTE_CONFIG } from './constants';
-import {
-  mockMainnetAlexAssetsRequest,
-  mockMainnetAlexTokenPricesRequest,
-} from './mock-alex-assets';
 import { mockBitcoinFeeRequests } from './mock-bitcoin-fees';
 import { mockLaunchDarkly } from './mock-launchdarkly';
 import { mockMarketDataRequests } from './mock-market-data';
@@ -48,8 +44,6 @@ export async function setupMockApis(page: Page) {
     mockMainnetTestAccountStacksFTsRequest(page),
     mockMainnetTestAccountStacksBalancesRequest(page),
     mockMainnetTestAccountStacksBalancesV2Request(page),
-    mockMainnetAlexAssetsRequest(page),
-    mockMainnetAlexTokenPricesRequest(page),
     mockMarketDataRequests(page),
     mockMainnetTestAccountSbtcDepositRequests(page),
     mockLaunchDarkly(page),

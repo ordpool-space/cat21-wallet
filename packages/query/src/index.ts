@@ -7,8 +7,6 @@ export * from './common/compliance-checker/compliance-checker';
 export * from './common/compliance-checker/compliance-checker.query';
 export * from './common/compliance-checker/compliance-checker.constants';
 export * from './common/compliance-checker/compliance-checker.types';
-export * from './common/alex-sdk/alex-sdk-swappable-currency.query';
-export * from './common/alex-sdk/alex-sdk.utils';
 export * from './common/market-data/market-data.utils';
 export * from './common/market-data/market-data.query';
 export * from './common/market-data/vendors/binance-market-data.query';

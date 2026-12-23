@@ -1785,9 +1785,6 @@ importers:
       '@stacks/transactions':
         specifier: 7.4.0
         version: 7.4.0(encoding@0.1.13)
-      alex-sdk:
-        specifier: 3.1.0
-        version: 3.1.0(@stacks/common@7.0.2)(@stacks/network@7.0.2(encoding@0.1.13))(@stacks/transactions@7.4.0(encoding@0.1.13))
       axios:
         specifier: 1.21.1
         version: 1.21.1
@@ -1935,9 +1932,6 @@ importers:
       '@velarprotocol/velar-sdk':
         specifier: 0.7.5-beta
         version: 0.7.5-beta(@stacks/network@7.0.2(encoding@0.1.13))(@stacks/transactions@7.4.0(encoding@0.1.13))
-      alex-sdk:
-        specifier: 3.1.0
-        version: 3.1.0(@stacks/common@7.3.1)(@stacks/network@7.0.2(encoding@0.1.13))(@stacks/transactions@7.4.0(encoding@0.1.13))
       axios:
         specifier: 1.21.1
         version: 1.21.1
@@ -10318,13 +10312,6 @@ packages:
   ajv@8.18.0:
     resolution: {integrity: sha512-PlXPeEWMXMZ7sPYOHqmDyCJzcfNrUr3fGNKtezX14ykXOEIvyK81d+qydx89KY5O71FKMPaQ2vBfBFI5NHR63A==}
 
-  alex-sdk@3.1.0:
-    resolution: {integrity: sha512-nNBrI3H1cQMSFqz2RxvGh/gjEPh9yfyvIjfUYj6O78nUidnMBEcncn3qYq6LlqURaT4cXK1h6RJHxT5sc1eg7A==}
-    engines: {node: '>=10'}
-    peerDependencies:
-      '@stacks/network': ^7.0.2
-      '@stacks/transactions': ^7.0.2
-
   anser@1.4.10:
     resolution: {integrity: sha512-hCv9AqTQ8ycjpSd3upOJd7vFwW1JaoYQ7tpham03GJ1ca8/65rqn0RpaWpItOAd6ylW9wAw6luXYPJIyPFVOww==}
 
@@ -11213,13 +11200,6 @@ packages:
 
   cjs-module-lexer@1.4.3:
     resolution: {integrity: sha512-9z8TZaGM1pfswYeXrUpzPrkx8UnWYdhJclsiYMm6x/w5+nN+8Tf/LnAgfLGQCm59qAOxU8WwHEq2vNwF6i4j+Q==}
-
-  clarity-codegen@1.0.0-beta.1:
-    resolution: {integrity: sha512-cEyEpOoR3xnTMmGWxycWFH0+Xgmuyhw3ueydg5TFeap1ZXh4/aoxqYIg7JwALlv09wZv/JXe3H+yodMra31pDQ==}
-    hasBin: true
-    peerDependencies:
-      '@stacks/common': ^7.0.2
-      '@stacks/transactions': ^7.0.2
 
   classnames@2.5.1:
     resolution: {integrity: sha512-saHYOzhIQs6wy2sVxTM6bUDsQO4F50V9RQ22qBpEdCW+I+/Wmke2HOl6lS6dTpdxVhb88/I6+Hs+438c3lfUow==}
@@ -20533,9 +20513,6 @@ packages:
 
   youch@4.1.0-beta.10:
     resolution: {integrity: sha512-rLfVLB4FgQneDr0dv1oddCVZmKjcJ6yX6mS4pU82Mq/Dt9a3cLZQ62pDBL4AUO+uVrCvtWz3ZFUL2HFAFJ/BXQ==}
-
-  yqueue@1.0.1:
-    resolution: {integrity: sha512-DBxJZBRafFLA/tCc5uO8ZTGFr+sQgn1FRJkZ4cVrIQIk6bv2bInraE3mbpLAJw9z93JGrLkqDoyTLrrZaCNq5w==}
 
   yup@1.4.0:
     resolution: {integrity: sha512-wPbgkJRCqIf+OHyiTBQoJiP5PFuAXaWiJK6AmYkzQAh5/c2K9hzSApBZG5wV9KoKSePF7sAxmNSvh/13YHkFDg==}
@@ -31186,26 +31163,6 @@ snapshots:
       json-schema-traverse: 1.0.0
       require-from-string: 2.0.2
 
-  alex-sdk@3.1.0(@stacks/common@7.0.2)(@stacks/network@7.0.2(encoding@0.1.13))(@stacks/transactions@7.4.0(encoding@0.1.13)):
-    dependencies:
-      '@stacks/network': 7.0.2(encoding@0.1.13)
-      '@stacks/transactions': 7.4.0(encoding@0.1.13)
-      clarity-codegen: 1.0.0-beta.1(@stacks/common@7.0.2)(@stacks/transactions@7.4.0(encoding@0.1.13))
-    transitivePeerDependencies:
-      - '@stacks/common'
-      - debug
-      - supports-color
-
-  alex-sdk@3.1.0(@stacks/common@7.3.1)(@stacks/network@7.0.2(encoding@0.1.13))(@stacks/transactions@7.4.0(encoding@0.1.13)):
-    dependencies:
-      '@stacks/network': 7.0.2(encoding@0.1.13)
-      '@stacks/transactions': 7.4.0(encoding@0.1.13)
-      clarity-codegen: 1.0.0-beta.1(@stacks/common@7.3.1)(@stacks/transactions@7.4.0(encoding@0.1.13))
-    transitivePeerDependencies:
-      - '@stacks/common'
-      - debug
-      - supports-color
-
   anser@1.4.10: {}
 
   anser@2.3.5: {}
@@ -32358,32 +32315,6 @@ snapshots:
       safe-buffer: 5.2.1
 
   cjs-module-lexer@1.4.3: {}
-
-  clarity-codegen@1.0.0-beta.1(@stacks/common@7.0.2)(@stacks/transactions@7.4.0(encoding@0.1.13)):
-    dependencies:
-      '@stacks/common': 7.0.2
-      '@stacks/stacks-blockchain-api-types': 7.14.1
-      '@stacks/transactions': 7.4.0(encoding@0.1.13)
-      axios: 1.21.1
-      lodash: 4.18.1
-      yargs: 17.7.2
-      yqueue: 1.0.1
-    transitivePeerDependencies:
-      - debug
-      - supports-color
-
-  clarity-codegen@1.0.0-beta.1(@stacks/common@7.3.1)(@stacks/transactions@7.4.0(encoding@0.1.13)):
-    dependencies:
-      '@stacks/common': 7.3.1
-      '@stacks/stacks-blockchain-api-types': 7.14.1
-      '@stacks/transactions': 7.4.0(encoding@0.1.13)
-      axios: 1.21.1
-      lodash: 4.18.1
-      yargs: 17.7.2
-      yqueue: 1.0.1
-    transitivePeerDependencies:
-      - debug
-      - supports-color
 
   classnames@2.5.1: {}
 
@@ -43904,8 +43835,6 @@ snapshots:
       '@speed-highlight/core': 1.2.14
       cookie: 1.1.1
       youch-core: 0.3.3
-
-  yqueue@1.0.1: {}
 
   yup@1.4.0:
     dependencies:

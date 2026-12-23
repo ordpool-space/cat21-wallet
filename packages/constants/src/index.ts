@@ -190,7 +190,6 @@ export const cryptoAssetColors: Record<CryptoCurrency, string> = {
   USDh: '#E39B53',
 };
 
-export const ALEX_LINK = 'https://alexgo.io/';
 export const ZEST_LINK = 'https://www.zestprotocol.com/';
 export const ARKADIKO_LINK = 'https://app.arkadiko.finance/';
 export const GRANITE_LINK = 'https://www.granite.world/';
