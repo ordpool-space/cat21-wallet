@@ -2,7 +2,7 @@
 import { MemoryRouter } from 'react-router';
 
 import * as RadixTooltip from '@radix-ui/react-tooltip';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -41,8 +41,13 @@ vi.mock('../../hooks/use-send-form-navigate', () => ({
   useSendFormNavigate: () => ({ toErrorPage: vi.fn() }),
 }));
 // Calculates the send again; its own spec covers it.
+const review = vi.hoisted(() => ({ isHeld: false, confirm: vi.fn(), press: vi.fn() }));
 vi.mock('./use-confirm-reviewed-send', () => ({
-  useConfirmReviewedSend: () => ({ confirm: vi.fn(), isHeld: false, pressProps: () => ({}) }),
+  useConfirmReviewedSend: () => ({
+    confirm: review.confirm,
+    isHeld: review.isHeld,
+    pressProps: (onPress: () => void) => ({ onClick: () => review.press(onPress) }),
+  }),
 }));
 vi.mock('@app/common/persistence', () => ({ queryClient: { invalidateQueries: vi.fn() } }));
 vi.mock('@app/features/container/headers/page.header', () => ({ PageHeader: () => null }));
@@ -112,6 +117,20 @@ describe('BtcSendFormConfirmation', () => {
     expect(text).toContain('Fee0.00000500 BTCChosen rate: 3.01 sat/vB');
     expect(text).not.toContain('too small to send back');
   });
+
+  it.each([true, false])(
+    'takes no press while it is held, and hands every other one to its guard (%s)',
+    isHeld => {
+      review.isHeld = isHeld;
+      renderConfirmation();
+      const button = screen.getByRole<HTMLButtonElement>('button', { name: /Confirm and send/u });
+      expect(button.disabled).toBe(isHeld);
+      review.press.mockClear();
+      fireEvent.click(button);
+      expect(review.press.mock.calls).toEqual(isHeld ? [] : [[review.confirm]]);
+      expect(review.confirm).not.toHaveBeenCalled();
+    }
+  );
 
   it.each([
     [1, '1 sat'],

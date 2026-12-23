@@ -72,7 +72,7 @@ export function RpcSendTransfer() {
     shownRate,
     droppedChange,
     change,
-    areFeesCurrent,
+    isWaitingForRates,
     isNotCovered,
   } = useRpcSendTransferActions();
   const showOverlay = isBroadcasting || isSubmitted;
@@ -155,11 +155,11 @@ export function RpcSendTransfer() {
               "Approve", where it is seen without scrolling. */}
           {change ? <FeeChangedLine change={change} /> : null}
           {/* HACK -- Cat21: why "Approve" is off. */}
-          {areFeesCurrent ? null : (
+          {isWaitingForRates ? (
             <Box pb="space.03">
               <FormError text={feeRatesUnknown.options} />
             </Box>
-          )}
+          ) : null}
           <TransactionError
             isLoading={isLoadingBalance}
             /* HACK -- Cat21: also when the coins do not cover the chosen rate. Upstream:

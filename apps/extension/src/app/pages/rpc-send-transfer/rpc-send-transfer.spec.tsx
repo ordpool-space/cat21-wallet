@@ -59,7 +59,7 @@ const mocks = vi.hoisted(() => {
     shownRate: 2,
     droppedChange: 0,
     change: null,
-    areFeesCurrent: true,
+    isWaitingForRates: false,
     isNotCovered: false,
   };
   return { endReason: vi.fn((): string | null => null), unchanged, shown: unchanged };
@@ -158,7 +158,7 @@ describe('RpcSendTransfer: what is said beside "Approve"', () => {
     ['that the fee rates changed', { change: 'rates' }, [feeLine]],
     ['that both changed', { change: 'both' }, [bothLine]],
     ['that the coins do not cover the send', { isNotCovered: true }, [fundsLine]],
-    ['that the fee rates are too old', { areFeesCurrent: false }, [ratesLine]],
+    ['that the fee rates are too old', { isWaitingForRates: true }, [ratesLine]],
   ])('says %s', (_, shown, lines) => {
     mocks.shown = { ...mocks.shown, ...shown };
     const { container } = render(<RpcSendTransfer />);

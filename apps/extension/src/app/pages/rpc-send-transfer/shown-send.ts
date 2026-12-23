@@ -16,8 +16,8 @@ export interface ShownSend {
   transaction: BuiltTransaction<GeneratedTx>;
   /** From when the fee is valid, null when it has to be calculated at the next approval. */
   calculatedAt: number | null;
-  /** Why it replaced the one before, and when; null for the first one. */
-  replaced: { change: FeeChange; at: number } | null;
+  /** Why it replaced the one before; null for the first one. */
+  change: FeeChange | null;
 }
 
 const optionOf = { slow: 'low', standard: 'standard', fast: 'high' } as const;

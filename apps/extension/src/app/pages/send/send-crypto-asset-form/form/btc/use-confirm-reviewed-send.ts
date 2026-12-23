@@ -1,5 +1,3 @@
-import { useState } from 'react';
-
 import { btcToSat, createMoney } from '@leather.io/utils';
 
 import { useWalletType } from '@app/common/use-wallet-type';
@@ -46,10 +44,6 @@ export function useConfirmReviewedSend(
     utxos,
   });
 
-  // The page opens under the pointer that chose the fee, and again with every new transaction.
-  const [openedAt, setOpenedAt] = useState({ tx: reviewed.tx, at: Date.now() });
-  if (openedAt.tx !== reviewed.tx) setOpenedAt({ tx: reviewed.tx, at: Date.now() });
-
   function toFeePage() {
     void nav.toChooseTransactionFee(isSendingMax, utxos, values, true);
   }
@@ -64,6 +58,7 @@ export function useConfirmReviewedSend(
       shown: { kind: 'built', tx: { hex: reviewed.unsignedTx } },
       shownRate: feeRate,
       rate,
+      isValid: false,
       buildAt: atRate => buildTransaction(() => buildAt(atRate)),
     });
     if (approval.step === 'sign') return send();
@@ -87,6 +82,7 @@ export function useConfirmReviewedSend(
 
   return {
     confirm: () => run(confirm),
-    ...useDeliberatePress(openedAt.at),
+    // The page opens under the pointer that chose the fee.
+    ...useDeliberatePress(reviewed.tx),
   };
 }

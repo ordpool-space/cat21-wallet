@@ -2,36 +2,37 @@ import { type KeyboardEvent, type MouseEvent, useEffect, useState } from 'react'
 
 import { secondsInMs } from '@leather.io/utils';
 
-/** How long a new number is on the screen before it can be approved. */
+/** How long something is on the screen before it can be approved. */
 const HOLD = secondsInMs(1);
 
 /**
- * Keeps a press that was meant for the number before from approving the one
- * that replaced it. `shownAt` is the moment the number came on the screen, null
- * for one that replaced none.
+ * Keeps a press that was meant for something else from approving what came under
+ * the pointer: a screen that opens where another button was, or a new number in
+ * place of the one before. `shown` names what the button approves.
  *
- * For the first second the button is off (`isHeld`). After it a click counts
- * only when it is the first of its series, and a held key does not count.
+ * For the first second the button is off (`isHeld`), and again after every
+ * change of `shown`. After it a click counts only when it is the first of its
+ * series, and a held key does not count.
  */
-export function useDeliberatePress(shownAt: number | null) {
-  const [released, setReleased] = useState<number | null>(null);
+export function useDeliberatePress(shown: string) {
+  const [released, setReleased] = useState<string | null>(null);
+  // State adjusted during render, React's pattern for a changed input.
+  if (released != null && released !== shown) setReleased(null);
   useEffect(() => {
-    if (shownAt == null) return;
-    const timer = setTimeout(() => setReleased(shownAt), HOLD);
+    const timer = setTimeout(() => setReleased(shown), HOLD);
     return () => clearTimeout(timer);
-  }, [shownAt]);
+  }, [shown]);
 
-  const isNew = shownAt != null;
   return {
-    isHeld: isNew && released !== shownAt,
+    isHeld: released === null,
     pressProps(onPress: () => unknown) {
       return {
         onClick(event: MouseEvent) {
-          if (isNew && event.detail > 1) return;
+          if (event.detail > 1) return;
           void onPress();
         },
         onKeyDown(event: KeyboardEvent) {
-          if (isNew && event.repeat) event.preventDefault();
+          if (event.repeat) event.preventDefault();
         },
       };
     },

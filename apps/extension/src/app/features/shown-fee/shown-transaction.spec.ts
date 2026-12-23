@@ -38,8 +38,8 @@ describe('buildTransaction', () => {
 
 describe('approvalStep', () => {
   /** An approval of `shown`, built at 2 sat/vB, with what the coins give now at each rate. */
-  function approve(shown: Built, now: Record<number, Built>, rate = 2) {
-    return approvalStep({ shown, shownRate: 2, rate, buildAt: atRate => now[atRate] });
+  function approve(shown: Built, now: Record<number, Built>, rate = 2, isValid = false) {
+    return approvalStep({ shown, shownRate: 2, rate, isValid, buildAt: atRate => now[atRate] });
   }
 
   it('signs the shown transaction while the coins still give it', () => {
@@ -81,5 +81,17 @@ describe('approvalStep', () => {
   it('signs when another rate gives the same transaction', () => {
     const same = built('aa', 141);
     expect(approve(same, { 2: same, 2.001: same }, 2.001)).toMatchObject({ step: 'sign' });
+  });
+
+  it('signs a fee that is valid at every present rate, over the same coins', () => {
+    const same = built('aa', 141);
+    const now = { 2: same, 3: built('cc', 211) };
+    expect(approve(same, now, 3, true)).toMatchObject({ step: 'sign' });
+  });
+
+  it('shows a send over other coins at the present rate, also while the fee is valid', () => {
+    const next = built('cc', 211);
+    const now = { 2: built('bb', 141), 3: next };
+    expect(approve(built('aa', 141), now, 3, true)).toEqual({ step: 'show', next, change: 'both' });
   });
 });

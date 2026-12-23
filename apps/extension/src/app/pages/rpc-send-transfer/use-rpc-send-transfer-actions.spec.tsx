@@ -159,6 +159,20 @@ function openPage(mode: 'mainnet' | 'testnet', fetchTx: typeof fetch, selectedFe
 function lastActions() {
   return mocks.actions.mock.lastCall?.[0];
 }
+/** Gives the open page other coins, by their transaction ids, and renders it again. */
+function changeCoins(page: ReturnType<typeof openPage>, txids: string[]) {
+  const context = mocks.context();
+  const [coin] = context.utxos;
+  mocks.context.mockReturnValue({
+    ...context,
+    utxos: txids.map(id => ({ ...coin, txid: id })),
+  });
+  page.rerender();
+}
+/** The page takes no approval in its first second. */
+function untilApproveIsOn() {
+  return vi.waitFor(() => expect(lastActions().isApproveOff).toBe(false), 3_000);
+}
 async function approve(mode: 'mainnet' | 'testnet', answer: EsploraAnswer | undefined) {
   const api = esploraTxFetch(answer === undefined ? {} : { [apis[mode]]: { [txid]: answer } });
   openPage(mode, api.fetch);
@@ -279,16 +293,6 @@ describe('the transaction a sendTransfer shows', () => {
     [apis.mainnet]: { [txid]: [output('mainnet')], [otherTxid]: [output('mainnet')] },
   });
 
-  /** Gives the open page other coins, by their transaction ids, and renders it again. */
-  function changeCoins(page: ReturnType<typeof openPage>, txids: string[]) {
-    const context = mocks.context();
-    const [coin] = context.utxos;
-    mocks.context.mockReturnValue({
-      ...context,
-      utxos: txids.map(id => ({ ...coin, txid: id })),
-    });
-    page.rerender();
-  }
   function approveOnce() {
     return act(async () => void (await mocks.approve.current()));
   }
@@ -318,7 +322,8 @@ describe('the transaction a sendTransfer shows', () => {
 
     changeCoins(page, [otherTxid]);
     expect(page.result.current.isNotCovered).toBe(false);
-    expect(lastActions()).toMatchObject({ isError: false, isApproveOff: false });
+    await untilApproveIsOn();
+    expect(lastActions()).toMatchObject({ isError: false });
   });
 
   it('names the change that is part of its fee', () => {
@@ -341,17 +346,6 @@ describe('the transaction a sendTransfer shows', () => {
     expect(droppedChange).toBe(0);
     expect(pageWithACoinOf(10_000 + fee + 293)).toEqual({ fee: fee + 293, droppedChange: 293 });
     expect(pageWithACoinOf(10_000 + fee + 294)).toEqual({ fee, droppedChange: 0 });
-  });
-
-  it('takes no approval while the fee rates are too old', async () => {
-    const page = openPage('mainnet', api.fetch);
-    await waitFor(() => expect(lastActions()).toMatchObject({ isApproveOff: false }));
-    mocks.areFeesCurrent = false;
-    page.rerender();
-    expect(lastActions()).toMatchObject({ isError: false, isApproveOff: true });
-    mocks.areFeesCurrent = true;
-    page.rerender();
-    expect(lastActions()).toMatchObject({ isApproveOff: false });
   });
 });
 
@@ -428,19 +422,20 @@ describe('the age of the fee a sendTransfer shows', () => {
     expect(page.result.current.change).toBeNull();
   });
 
-  it('takes no approval in the first second of a new fee, and then only a new press', async () => {
+  it('takes no approval in the first second of the page and of a new fee, and then only a new press', async () => {
     openAt();
-    await vi.waitFor(() => expect(lastActions().isApproveOff).toBe(false));
+    expect(lastActions().isApproveOff).toBe(true);
+    await untilApproveIsOn();
     mocks.rates.current = networkRates(10, 20, 30);
     await approveAt(11 * MINUTE);
     expect(lastActions().isApproveOff).toBe(true);
-    await vi.waitFor(() => expect(lastActions().isApproveOff).toBe(false), 3_000);
+    await untilApproveIsOn();
 
     // And so it is with every further one.
     mocks.rates.current = networkRates(11, 21, 31);
     await approveAt(22 * MINUTE);
     expect(lastActions().isApproveOff).toBe(true);
-    await vi.waitFor(() => expect(lastActions().isApproveOff).toBe(false), 3_000);
+    await untilApproveIsOn();
 
     const { onClick } = lastActions().approveProps;
     await act(() => onClick({ detail: 2 }));
@@ -477,22 +472,71 @@ describe('the age of the fee a sendTransfer shows', () => {
     expect(mocks.setSelectedFee).toHaveBeenCalledWith(standardFee);
   });
 
-  it('is not extended by fee rates that are too old at the click', async () => {
+  it('takes no approval after it while the fee rates are too old', async () => {
     const page = openAt();
+    await untilApproveIsOn();
     mocks.areFeesCurrent = false;
-    await approveAt(MINUTE);
+    vi.setSystemTime(START + 10 * MINUTE + 1);
+    page.rerender();
+    expect(lastActions()).toMatchObject({ isError: false, isApproveOff: true });
+    expect(page.result.current.isWaitingForRates).toBe(true);
+    await approveAt(11 * MINUTE);
     expect(mocks.broadcast).not.toHaveBeenCalled();
     expect(page.result.current).toMatchObject({ change: null, shownRate: 2 });
+
+    mocks.areFeesCurrent = true;
+    page.rerender();
+    expect(lastActions()).toMatchObject({ isApproveOff: false });
+  });
+
+  it('takes an approval within it, also when the fee rates are too old by then', async () => {
+    const page = openAt();
+    await untilApproveIsOn();
+    mocks.areFeesCurrent = false;
+    vi.setSystemTime(START + 9 * MINUTE);
+    page.rerender();
+    expect(lastActions()).toMatchObject({ isApproveOff: false });
+    expect(page.result.current.isWaitingForRates).toBe(false);
+    await approveAt(10 * MINUTE);
+    expect(mocks.broadcast).toHaveBeenCalledTimes(1);
+  });
+
+  it('has the present rate whenever the coins change', async () => {
+    const page = openAt();
+    for (let i = 1; i <= 5; i++) {
+      mocks.rates.current = networkRates(i, 10 * i, 20 * i);
+      changeCoins(page, [`${i}`.repeat(64)]);
+      await approveAt(i * 9.9 * MINUTE);
+      expect(page.result.current).toMatchObject({ change: 'both', shownRate: 10 * i });
+    }
+    expect(mocks.broadcast).not.toHaveBeenCalled();
+  });
+
+  it('is not extended by a change of the coins without current fee rates', async () => {
+    const page = openAt();
+    mocks.areFeesCurrent = false;
+    changeCoins(page, ['cd'.repeat(32)]);
+    await approveAt(9 * MINUTE);
+    expect(page.result.current).toMatchObject({ change: 'coins', shownRate: 2 });
+    expect(page.result.current.isWaitingForRates).toBe(false);
+    vi.setSystemTime(START + 10 * MINUTE + 1);
+    page.rerender();
+    expect(page.result.current.isWaitingForRates).toBe(true);
+    await approveAt(11 * MINUTE);
+    expect(mocks.broadcast).not.toHaveBeenCalled();
+  });
+
+  it('keeps a typed rate when the coins change', async () => {
+    const page = openAt(fee('custom', 5));
+    mocks.rates.current = networkRates(10, 20, 30);
+    changeCoins(page, ['cd'.repeat(32)]);
+    await approveAt(9 * MINUTE);
+    expect(page.result.current).toMatchObject({ change: 'coins', shownRate: 5 });
   });
 
   it('says so when the coins changed too', async () => {
     const page = openAt();
-    const context = mocks.context();
-    mocks.context.mockReturnValue({
-      ...context,
-      utxos: [{ ...context.utxos[0], txid: 'cd'.repeat(32) }],
-    });
-    page.rerender();
+    changeCoins(page, ['cd'.repeat(32)]);
     mocks.rates.current = networkRates(10, 20, 30);
     await approveAt(11 * MINUTE);
     expect(page.result.current.change).toBe('both');

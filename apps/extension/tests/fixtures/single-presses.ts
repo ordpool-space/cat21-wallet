@@ -24,6 +24,7 @@ export const singlePresses = [
       const page = button.page();
       const box = await button.boundingBox();
       if (!box) throw new Error('the button is not on the screen');
+      await expect(button).toBeEnabled();
       const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
       // The page's time stands still, so the gap is 700 ms on any machine.
       await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1_000)));
@@ -40,6 +41,7 @@ export const singlePresses = [
     name: 'a held Enter key',
     async press({ button, changedLine }: Press) {
       const { keyboard } = button.page();
+      await expect(button).toBeEnabled();
       await button.focus();
       await keyboard.down('Enter');
       await expect(button.page().getByRole('alert')).toHaveText(changedLine);

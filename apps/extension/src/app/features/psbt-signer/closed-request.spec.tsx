@@ -91,6 +91,10 @@ vi.mock('@app/features/fee-editor/fee-editor.context', () => ({
     onSetSelectedFee: () => undefined,
   }),
 }));
+// Without the first second in which the page takes no press; its own spec covers it.
+vi.mock('@app/features/shown-fee/use-deliberate-press', () => ({
+  useDeliberatePress: () => ({ isHeld: false, pressProps: () => undefined }),
+}));
 // The network's rates are current and stay the same.
 vi.mock('@app/query/bitcoin/fees/current-fee-rates', async importOriginal => {
   function peek() {

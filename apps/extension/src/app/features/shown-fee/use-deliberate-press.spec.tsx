@@ -6,8 +6,8 @@ import { useDeliberatePress } from './use-deliberate-press';
 
 const onPress = vi.fn();
 
-function Approve({ shownAt }: { shownAt: number | null }) {
-  const { isHeld, pressProps } = useDeliberatePress(shownAt);
+function Approve({ shown }: { shown: string }) {
+  const { isHeld, pressProps } = useDeliberatePress(shown);
   return (
     <button disabled={isHeld} {...pressProps(onPress)}>
       Approve
@@ -30,12 +30,11 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('a button for a number that replaced another one', () => {
-  it('is off for one second, each time', () => {
-    const { rerender } = render(<Approve shownAt={null} />);
-    expect(button().disabled).toBe(false);
-    for (const shownAt of [1, 2]) {
-      rerender(<Approve shownAt={shownAt} />);
+describe('a button that approves what is on the screen', () => {
+  it('is off for one second when the screen opens, and after every change', () => {
+    const { rerender } = render(<Approve shown="one" />);
+    for (const shown of ['one', 'two', 'one']) {
+      rerender(<Approve shown={shown} />);
       expect(button().disabled).toBe(true);
       pass(999);
       expect(button().disabled).toBe(true);
@@ -45,7 +44,7 @@ describe('a button for a number that replaced another one', () => {
   });
 
   it('takes the first click of a series and none that follows', () => {
-    render(<Approve shownAt={1} />);
+    render(<Approve shown="one" />);
     pass(1_000);
     fireEvent.click(button(), { detail: 2 });
     fireEvent.click(button(), { detail: 3 });
@@ -55,19 +54,10 @@ describe('a button for a number that replaced another one', () => {
   });
 
   it('takes a key pressed and not a key held', () => {
-    render(<Approve shownAt={1} />);
+    render(<Approve shown="one" />);
     pass(1_000);
     // A browser clicks the button for a keydown whose default is not prevented.
     expect(fireEvent.keyDown(button(), { key: 'Enter', repeat: true })).toBe(false);
     expect(fireEvent.keyDown(button(), { key: 'Enter' })).toBe(true);
-  });
-});
-
-describe('a button for the first number', () => {
-  it('takes every press', () => {
-    render(<Approve shownAt={null} />);
-    fireEvent.click(button(), { detail: 2 });
-    expect(onPress).toHaveBeenCalledTimes(1);
-    expect(fireEvent.keyDown(button(), { key: 'Enter', repeat: true })).toBe(true);
   });
 });

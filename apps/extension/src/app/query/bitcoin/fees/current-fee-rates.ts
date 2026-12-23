@@ -79,16 +79,22 @@ export function useCurrentFeeRates({ enabled }: { enabled: boolean }): CurrentFe
   });
   const current = currentFeeRates(read, enabled);
 
-  // The screen follows at the moment the rates become too old.
+  useIsCurrent(current.rates ? read.dataUpdatedAt : null);
+
+  return current;
+}
+
+/** Whether `moment` is current; the screen follows when it becomes too old. Null never is. */
+export function useIsCurrent(moment: number | null): boolean {
   const [, setExpired] = useState(0);
-  const expiresAt = current.rates ? read.dataUpdatedAt + MAX_FEE_RATES_AGE : null;
+  const isNow = moment != null && isCurrent(moment);
+  const expiresAt = isNow ? moment + MAX_FEE_RATES_AGE : null;
   useEffect(() => {
     if (expiresAt == null) return;
     const timer = setTimeout(() => setExpired(count => count + 1), expiresAt - Date.now() + 1);
     return () => clearTimeout(timer);
   }, [expiresAt]);
-
-  return current;
+  return isNow;
 }
 
 /**
