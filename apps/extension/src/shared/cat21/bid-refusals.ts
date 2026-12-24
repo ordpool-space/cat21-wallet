@@ -1,6 +1,6 @@
 import type { Cat21BidRejectionReason, VerifyBip322RejectionReason } from 'ordpool-sdk/core';
 
-import { BID_IS_KEPT, type KeptBid } from './kept-bids';
+import { BID_IS_KEPT, type BidTries } from './kept-bids';
 
 /** One refusal: the status it comes with, and what is said after "it is not posted". */
 interface BidRefusal {
@@ -141,8 +141,8 @@ const NOT_POSTED_NOW =
 
 /** A bid the orderbook did not confirm. The code is ours or listed, never the text of a server. */
 export class BidPostError extends Error {
-  /** Whether this or an earlier try may have reached the orderbook. */
-  readonly mayBePosted: boolean;
+  /** Whether the orderbook surely refused this try before it stored the bid. */
+  readonly isRefusal: boolean;
   /** Whether the signed bid can never be taken, because a coin that pays for it is gone. */
   readonly needsNewSignature: boolean;
 
@@ -160,23 +160,66 @@ export class BidPostError extends Error {
       options
     );
     this.name = 'BidPostError';
-    this.mayBePosted = refusal === null || earlierMayBePosted;
+    this.isRefusal = refusal !== null;
     this.needsNewSignature = code === 'psbt-buyer-input-unspendable';
   }
 }
 
-/**
- * Whether a bid is kept after a failed post, so that the same request posts the same signed bid
- * and books nothing more. What the failure says of the outcome is remembered with it.
- */
-export function staysKept(err: unknown, kept: KeptBid<unknown>): boolean {
-  if (!(err instanceof BidPostError)) return true;
-  kept.mayBePosted = err.mayBePosted;
-  return !err.needsNewSignature;
+/** Whether a bid is kept after a failed post, so that the same request posts it again. */
+export function staysKept(err: unknown): boolean {
+  return !(err instanceof BidPostError && err.needsNewSignature);
 }
 
-/** The person's sentence for a text of `BidPostError`; null for any other text. */
+const EARLIER_TRY = 'An earlier try of this bid may be posted.';
+const CLOCK_CODE = 'clock-wrong';
+/** Why a bid stays here whose session the orderbook would not take, as an agent reads it. */
+export const CLOCK_IS_WRONG = `${CLOCK_CODE}: The clock of this computer seems to be wrong, so the bid was not posted. Set the clock and try again.`;
+
+/** A failure before a signed bid leaves, for a bid whose earlier try ended open. */
+function afterEarlierTry(err: unknown): Error {
+  const text = (err instanceof Error ? err.message : String(err))
+    .replace(/nothing was sent|the bid was not posted/u, 'the bid was not posted this time')
+    .replace(/\.$/u, '');
+  return new Error(`${text}. ${EARLIER_TRY}`, { cause: err });
+}
+
+/**
+ * The one place that decides whether an earlier try of a signed bid may be posted. What fails
+ * before the bid leaves goes through `prepare`, each answer of the orderbook through `send`.
+ */
+export function createBidAttempt(tries: BidTries) {
+  return {
+    async prepare<T>(run: () => Promise<T>): Promise<T> {
+      try {
+        return await run();
+      } catch (err) {
+        throw tries.open > 0 ? afterEarlierTry(err) : err;
+      }
+    },
+    /** Rejects with a `BidPostError` unless the orderbook took the bid. */
+    async send(
+      post: () => Promise<{ ok: true } | { ok: false; error: { code: string } }>
+    ): Promise<void> {
+      const earlierMayBePosted = tries.open > 0;
+      tries.open += 1;
+      const result = await post();
+      if (result.ok) return;
+      const failure = new BidPostError(result.error.code, earlierMayBePosted, {
+        cause: result.error,
+      });
+      if (failure.isRefusal) tries.open -= 1;
+      throw failure;
+    },
+  };
+}
+
+/** The person's sentence for a bid that may be posted or was refused; null for any other text. */
 export function bidPostSentence(text: string): string | null {
+  if (text.includes(EARLIER_TRY)) {
+    return text.includes(CLOCK_CODE)
+      ? "Your computer's clock seems to be wrong, so your bid was not posted this time, but an earlier try may be posted. Set the clock and try again."
+      : 'Your bid could not be posted to the orderbook this time, but an earlier try may be posted. Try again in a moment.';
+  }
   if (text.includes(BID_IS_KEPT)) {
     return 'The orderbook did not confirm your bid, so it may or may not be posted. Approve again to post the same bid.';
   }

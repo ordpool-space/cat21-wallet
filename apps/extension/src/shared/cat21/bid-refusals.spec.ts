@@ -5,10 +5,14 @@ import { humanizeCat21Error } from '@app/features/cat21-confirmation/cat21-error
 import {
   BidPostError,
   type BidRefusalCode,
+  CLOCK_IS_WRONG,
   bidRefusalOf,
+  createBidAttempt,
   isSignInRefusal,
   staysKept,
 } from './bid-refusals';
+import { SEND_REFUSALS, SendRefusedError } from './send-refusals';
+import { LIMITS_UNREADABLE } from './stored-agent-policy';
 
 const LATER = 'Try again in a moment; the same request posts the same signed bid.';
 const FORM = [
@@ -103,7 +107,7 @@ const OPEN_AGENT =
   'The orderbook did not confirm the bid, so it may or may not be posted (the same request posts the same signed bid again).';
 
 /** What the person reads of a failed post, as the dialog gets it. */
-function read(error: BidPostError) {
+function read(error: Error) {
   return humanizeCat21Error('broadcast-failed', `bid-post-failed: ${error.message}`);
 }
 
@@ -123,7 +127,7 @@ describe('a refusal of the orderbook that comes before the bid is stored', () =>
     expect(read(refused)).toBe(
       `The orderbook did not take your bid, so it is not posted. ${person}`
     );
-    expect(refused.mayBePosted).toBe(false);
+    expect(refused.isRefusal).toBe(true);
     expect(isSignInRefusal(code)).toBe(status === 401);
   });
 
@@ -135,7 +139,6 @@ describe('a refusal of the orderbook that comes before the bid is stored', () =>
     expect(read(refused)).toBe(
       `The orderbook did not take your bid this time, but an earlier try may be posted. ${person}`
     );
-    expect(refused.mayBePosted).toBe(true);
   });
 
   it('is known without a code only for too many requests', () => {
@@ -168,27 +171,164 @@ describe('an answer that leaves the outcome open', () => {
       const open = new BidPostError(code, earlier);
       expect(open.message).toBe(`${code}. ${OPEN_AGENT}`);
       expect(read(open)).toBe(OPEN_PERSON);
-      expect(open.mayBePosted).toBe(true);
+      expect(open.isRefusal).toBe(false);
     }
+  });
+});
+
+/** What fails before a signed bid leaves: the text, and what the agent reads after an open try. */
+const BEFORE_IT_LEAVES: [string, Error, string][] = [
+  ['the sign-in', new Error('Wallet is locked'), 'Wallet is locked.'],
+  [
+    'the clock',
+    new Error(CLOCK_IS_WRONG),
+    'clock-wrong: The clock of this computer seems to be wrong, so the bid was not posted this time. Set the clock and try again.',
+  ],
+  [
+    'noting a coin that is used',
+    new SendRefusedError('coin-already-spent'),
+    'This coin is used by a transaction that is still waiting for a block, so the bid was not posted this time. Try again once it is confirmed.',
+  ],
+  [
+    'noting a coin that may be used',
+    new SendRefusedError('coin-maybe-spent'),
+    'This coin may already be used by an earlier transaction, so the bid was not posted this time. Try again in about 10 minutes.',
+  ],
+  [
+    'noting a coin that is free soon',
+    new SendRefusedError('coin-free-soon'),
+    'This coin may already be used by an earlier transaction, so the bid was not posted this time. Try again in about 2 minutes.',
+  ],
+  [
+    'reading the notes',
+    new SendRefusedError('spent-coins-unreadable'),
+    'The wallet could not check which coins are already spent, so the bid was not posted this time. Try again in a moment.',
+  ],
+  [
+    'a lock',
+    new SendRefusedError('locked'),
+    'The wallet was locked or reloaded after this was signed, so the bid was not posted this time. Start again.',
+  ],
+  [
+    'a change of the account',
+    new SendRefusedError('account-changed'),
+    'The wallet is on another account now, so the bid was not posted this time. Start again.',
+  ],
+  [
+    'a change of the network',
+    new SendRefusedError('network-changed'),
+    'The wallet is on another network now, so the bid was not posted this time. Start again.',
+  ],
+  [
+    'storing',
+    new SendRefusedError('storage-failed'),
+    'The wallet could not read its own state, so the bid was not posted this time.',
+  ],
+  [
+    'an unknown network',
+    new SendRefusedError('network-unknown'),
+    'The wallet does not know this network, so the bid was not posted this time.',
+  ],
+  [
+    'reading the bid',
+    new SendRefusedError('transaction-unreadable'),
+    'The transaction could not be read, so the bid was not posted this time.',
+  ],
+  ['the limits', new Error(LIMITS_UNREADABLE), `${LIMITS_UNREADABLE}.`],
+];
+
+const answered = {
+  refused: () => Promise.resolve({ ok: false as const, error: { code: 'cat-not-found' } }),
+  open: () => Promise.resolve({ ok: false as const, error: { code: 'network-error' } }),
+};
+
+/** What an agent and a person read of a rejection. */
+async function textsOf(step: Promise<unknown>) {
+  const err = await step.then(() => null).catch((failure: unknown) => failure);
+  if (!(err instanceof Error)) throw new Error('it did not fail');
+  return { agent: err.message, person: read(err) };
+}
+
+describe('createBidAttempt', () => {
+  it.each(BEFORE_IT_LEAVES)('tells of an earlier open try when %s fails', async (_, err, text) => {
+    const tries = { open: 0 };
+    const attempt = createBidAttempt(tries);
+    function fails() {
+      return attempt.prepare(() => Promise.reject(err));
+    }
+    await expect(fails()).rejects.toBe(err);
+    await expect(attempt.send(answered.refused)).rejects.toThrow('so it is not posted.');
+    await expect(fails()).rejects.toBe(err);
+    await expect(attempt.send(answered.open)).rejects.toThrow('may or may not be posted');
+    const { agent, person } = await textsOf(fails());
+    expect(agent).toBe(`${text} An earlier try of this bid may be posted.`);
+    expect(person).toBe(
+      err.message === CLOCK_IS_WRONG
+        ? "Your computer's clock seems to be wrong, so your bid was not posted this time, but an earlier try may be posted. Set the clock and try again."
+        : 'Your bid could not be posted to the orderbook this time, but an earlier try may be posted. Try again in a moment.'
+    );
+    expect(tries.open).toBe(1);
+  });
+
+  it('covers every reason not to note a coin of a bid', () => {
+    const covered = BEFORE_IT_LEAVES.flatMap(([, err]) =>
+      err instanceof SendRefusedError ? [err.reason] : []
+    );
+    // A bid replaces no transaction.
+    expect([...covered, 'replaced-confirmed'].sort()).toEqual([...SEND_REFUSALS].sort());
+  });
+
+  it('never tells a bid with an open try as not posted or not sent', async () => {
+    const attempt = createBidAttempt({ open: 1 });
+    const codes = [...Object.keys(ANSWERS), 'network-error', 'rejected', 'session-rejected'];
+    const failures = [
+      ...BEFORE_IT_LEAVES.map(
+        ([, err]) =>
+          () =>
+            attempt.prepare(() => Promise.reject(err))
+      ),
+      ...codes.map(
+        code => () => attempt.send(() => Promise.resolve({ ok: false, error: { code } }))
+      ),
+    ];
+    for (const fail of failures) {
+      const { agent, person } = await textsOf(fail());
+      for (const text of [agent, person]) {
+        expect(text).toMatch(/may be posted|may or may not be posted/u);
+        expect(text).not.toMatch(/nothing was sent|not posted(?! this time)/iu);
+      }
+    }
+  });
+
+  it('counts a try from before it leaves, and only its own sure refusal takes it back', async () => {
+    const tries = { open: 0 };
+    const attempt = createBidAttempt(tries);
+    const first = attempt.send(() => {
+      expect(tries.open).toBe(1);
+      return answered.refused();
+    });
+    await expect(first).rejects.toThrow('so it is not posted.');
+    expect(tries.open).toBe(0);
+    await expect(attempt.send(answered.open)).rejects.toThrow('may or may not be posted');
+    await expect(attempt.send(answered.refused)).rejects.toThrow('an earlier try may be posted.');
+    expect(tries.open).toBe(1);
+  });
+
+  it('counts a try that is still under way for the next one', async () => {
+    const attempt = createBidAttempt({ open: 0 });
+    const answers: ((result: { ok: true }) => void)[] = [];
+    const first = attempt.send(() => new Promise(resolve => void answers.push(resolve)));
+    await expect(attempt.send(answered.refused)).rejects.toThrow('an earlier try may be posted.');
+    for (const answer of answers) answer({ ok: true });
+    await first;
   });
 });
 
 describe('staysKept', () => {
   it('drops a signed bid only when a coin that pays for it is gone', () => {
     const codes = [...Object.keys(ANSWERS), 'network-error', 'rejected', 'session-rejected'];
-    const dropped = codes.filter(
-      code => !staysKept(new BidPostError(code, false), { bid: '', mayBePosted: false })
-    );
+    const dropped = codes.filter(code => !staysKept(new BidPostError(code, false)));
     expect(dropped).toEqual(['psbt-buyer-input-unspendable']);
-  });
-
-  it('remembers a try that ended open, and nothing of a failure before the post', () => {
-    const kept = { bid: '', mayBePosted: false };
-    expect(staysKept(new Error('locked'), kept)).toBe(true);
-    staysKept(new BidPostError('rate-limited', kept.mayBePosted), kept);
-    expect(kept.mayBePosted).toBe(false);
-    staysKept(new BidPostError('network-error', kept.mayBePosted), kept);
-    staysKept(new BidPostError('cats-bundle-drift', kept.mayBePosted), kept);
-    expect(kept.mayBePosted).toBe(true);
+    expect(staysKept(new Error('locked'))).toBe(true);
   });
 });

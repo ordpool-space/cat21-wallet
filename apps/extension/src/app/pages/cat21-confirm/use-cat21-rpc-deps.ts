@@ -462,13 +462,13 @@ export function useCat21RpcDeps(
         // It is signed and booked, so whatever fails from here on, the next click posts it.
         const before = findKeptBid();
         const kept =
-          before?.bid === bid ? before : { bid, mayBePosted: false, coins: coinsOf(note) };
+          before?.bid === bid ? before : { bid, tries: { open: 0 }, coins: coinsOf(note) };
         if (request !== null) keptBids.bids.set(request, kept);
         function forget() {
           if (request !== null) keptBids.bids.delete(request);
         }
         const post = postBidWithSession({
-          earlierMayBePosted: kept.mayBePosted,
+          tries: kept.tries,
           signBip322: message => signBip322Ref.current(message),
           async beforePosting() {
             try {
@@ -483,7 +483,7 @@ export function useCat21RpcDeps(
         try {
           await post(bid);
         } catch (err) {
-          if (!staysKept(err, kept)) forget();
+          if (!staysKept(err)) forget();
           throw err;
         }
         forget();

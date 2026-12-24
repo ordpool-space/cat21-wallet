@@ -168,6 +168,8 @@ export function humanizeCat21Error(
   if (fundingCause) return FUNDING_BLOCK_COPY[fundingCause];
 
   const haystack = `${reason} ${detail ?? ''}`.toLowerCase();
+  const bidSentence = bidPostSentence(detail ?? '');
+  if (bidSentence !== null) return bidSentence;
   // Before the failed-broadcast texts: the booking's refusal arrives as one.
   const limitsSentence = limitsRefusalSentence(haystack);
   if (limitsSentence !== null) return limitsSentence;
@@ -191,8 +193,6 @@ export function humanizeCat21Error(
       return "Your computer's clock seems to be wrong, so your bid was not posted. Set the clock and try again.";
     }
     if (has('bid-post-failed')) {
-      const sentence = bidPostSentence(detail ?? '');
-      if (sentence !== null) return sentence;
       return 'Your bid could not be posted to the orderbook. Nothing was sent. Try again in a moment.';
     }
     // The signed settle did not match the bid: nothing was sent, and the

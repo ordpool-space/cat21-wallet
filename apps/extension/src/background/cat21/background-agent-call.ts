@@ -38,6 +38,7 @@ import { staysKept } from '@shared/cat21/bid-refusals';
 import { bidToNote } from '@shared/cat21/bid-to-note';
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
 import {
+  type BidTries,
   type KeptBid,
   bidRequestOf,
   canBeNotedLater,
@@ -121,7 +122,7 @@ export interface AgentCallWires {
   bidPoster(session: {
     signBip322(message: string): Promise<string>;
     beforePosting(bid: Cat21PostBidArgs): Promise<void>;
-    earlierMayBePosted: boolean;
+    tries: BidTries;
   }): Cat21RpcDeps['postBid'];
   /** The signed bids of this service worker's calls that are not posted, or not surely. */
   keptBids: ReturnType<typeof createKeptBids<KeptBid<Cat21PostBidArgs>>>;
@@ -368,12 +369,12 @@ export async function runAutonomousCat21Call(
     keptBid: () => keptBid?.bid ?? null,
     postBid: async bid => {
       // It is signed and booked, so whatever fails from here on, the next try posts it.
-      const kept = keptBid?.bid === bid ? keptBid : { bid, mayBePosted: false };
+      const kept = keptBid?.bid === bid ? keptBid : { bid, tries: { open: 0 } };
       keptBids.set(bidRequest, kept);
       try {
-        await wires.bidPoster({ ...bidSession, earlierMayBePosted: kept.mayBePosted })(bid);
+        await wires.bidPoster({ ...bidSession, tries: kept.tries })(bid);
       } catch (err) {
-        if (!staysKept(err, kept)) keptBids.delete(bidRequest);
+        if (!staysKept(err)) keptBids.delete(bidRequest);
         throw err;
       }
       keptBids.delete(bidRequest);

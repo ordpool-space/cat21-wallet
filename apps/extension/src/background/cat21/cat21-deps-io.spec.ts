@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { OrdCat21, OrdOutput } from '@leather.io/services';
 
+import { SendRefusedError } from '@shared/cat21/send-refusals';
+
 import {
   postBidToCat21Orderbook,
   publishCat21Ask,
@@ -118,17 +120,18 @@ describe('postBidWithSession: what can fail comes before the coins are noted', (
     serverMs = NOW,
     storedMs = serverMs,
     cachedUntilMs,
-    earlierMayBePosted = false,
+    openTries = 0,
   }: {
     /** The orderbook's clock; null for an answer without a `Date`. */
     serverMs?: number | null;
     /** The `Date` of the answer a cache has. */
     storedMs?: number | null;
     cachedUntilMs?: number;
-    earlierMayBePosted?: boolean;
+    openTries?: number;
   }) {
     vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
     const steps: string[] = [];
+    const tries = { open: openTries };
     const items = new Map<string, string>();
     if (cachedUntilMs !== undefined) {
       items.set(
@@ -166,7 +169,7 @@ describe('postBidWithSession: what can fail comes before the coins are noted', (
       removeItem: (key: string) => void items.delete(key),
     };
     function run() {
-      return postBidWithSession({ signBip322, storage, beforePosting, earlierMayBePosted })(bid);
+      return postBidWithSession({ signBip322, storage, beforePosting, tries })(bid);
     }
     return { run, steps, fetched, post, signBip322, beforePosting };
   }
@@ -274,9 +277,33 @@ describe('postBidWithSession: what can fail comes before the coins are noted', (
     const first = poster({});
     first.post.mockResolvedValue(refused);
     await expect(first.run()).rejects.toThrow('so it is not posted.');
-    const later = poster({ earlierMayBePosted: true });
+    const later = poster({ openTries: 1 });
     later.post.mockResolvedValue(refused);
     await expect(later.run()).rejects.toThrow('this time; an earlier try may be posted.');
+  });
+
+  it.each<[string, (step: ReturnType<typeof poster>) => void]>([
+    ['the sign-in', ({ signBip322 }) => signBip322.mockRejectedValue(new Error('locked'))],
+    [
+      'the note',
+      ({ beforePosting }) =>
+        beforePosting.mockRejectedValue(new SendRefusedError('spent-coins-unreadable')),
+    ],
+  ])('says that an earlier try may be posted when %s fails, else not', async (_label, fail) => {
+    const later = poster({ openTries: 1 });
+    fail(later);
+    await expect(later.run()).rejects.toThrow('An earlier try of this bid may be posted.');
+    expect(later.post).not.toHaveBeenCalled();
+    const first = poster({});
+    fail(first);
+    await expect(first.run()).rejects.toThrow(/^(?!.*earlier try)/u);
+  });
+
+  it('says it for a wrong clock too', async () => {
+    const { run } = poster({ openTries: 1, serverMs: NOW + 3 * DAY });
+    await expect(run()).rejects.toThrow(
+      /^clock-wrong: .*not posted this time\..*may be posted\.$/u
+    );
   });
 
   it.each(['session-expired', 'session-rejected'] as const)(

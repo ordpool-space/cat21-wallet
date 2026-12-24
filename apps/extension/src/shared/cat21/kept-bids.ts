@@ -3,10 +3,16 @@ import { SendRefusedError } from './send-refusals';
 /** The signed bids that are not posted yet, by the request each was signed for (`bidRequestOf`). */
 type KeptBids<Bid> = Map<string, Bid>;
 
-/** A signed bid, and whether a try to post it ended open: it may be posted then. */
+/** The tries to post one signed bid that may have reached the orderbook. */
+export interface BidTries {
+  /** Counted right before a try leaves, and taken back only by a sure refusal of that try. */
+  open: number;
+}
+
+/** A signed bid with its tries, in memory only: both are gone together. */
 export interface KeptBid<Bid> {
   bid: Bid;
-  mayBePosted: boolean;
+  tries: BidTries;
 }
 
 /**

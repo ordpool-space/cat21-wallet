@@ -22,7 +22,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { WalletDefaultNetworkConfigurationIds, defaultNetworksKeyedById } from '@leather.io/models';
 
-import { BidPostError } from '@shared/cat21/bid-refusals';
+import { createBidAttempt } from '@shared/cat21/bid-refusals';
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
 import { bidRequestOf, createKeptBids } from '@shared/cat21/kept-bids';
 import type { SendOrder } from '@shared/cat21/send-order';
@@ -699,12 +699,15 @@ describe('a bid whose post failed', () => {
   async function refusedWith(...codes: string[]) {
     const all = await buyer();
     all.wires.bidPoster =
-      ({ beforePosting, earlierMayBePosted }) =>
+      ({ beforePosting, tries }) =>
       async bid => {
-        await beforePosting(bid);
-        await all.postBid(bid);
-        const code = codes.shift();
-        if (code !== undefined) throw new BidPostError(code, earlierMayBePosted);
+        const attempt = createBidAttempt(tries);
+        await attempt.prepare(() => beforePosting(bid));
+        await attempt.send(async () => {
+          await all.postBid(bid);
+          const code = codes.shift();
+          return code === undefined ? { ok: true } : { ok: false, error: { code } };
+        });
       };
     async function bid() {
       const { ok, value } = await runAutonomousCat21Call(bidOf(30_000), all.wires);
@@ -735,6 +738,30 @@ describe('a bid whose post failed', () => {
     expect(await bid()).toContain('this time; an earlier try may be posted.');
     expect(await bid()).toContain('this time; an earlier try may be posted.');
     expect(await bid()).toBe('posted');
+  });
+
+  it('is counted as a try while its answer is out', async () => {
+    const { bid, postBid } = await refusedWith('cats-bundle-drift');
+    const answers: (() => void)[] = [];
+    postBid.mockImplementationOnce(() => new Promise(resolve => void answers.push(resolve)));
+    const first = bid();
+    await vi.waitFor(() => expect(postBid).toHaveBeenCalledTimes(1));
+    expect(await bid()).toContain('this time; an earlier try may be posted.');
+    for (const answer of answers) answer();
+    expect(await first).toBe('posted');
+    const [one, two] = posted(postBid);
+    expect(two).toBe(one);
+  });
+
+  it('is gone with its tries after a restart of the worker, and its coin stays held', async () => {
+    const { bid, postBid, wires } = await refusedWith('cats-bundle-drift');
+    postBid.mockImplementationOnce(() => new Promise(() => undefined));
+    void bid();
+    await vi.waitFor(() => expect(postBid).toHaveBeenCalledTimes(1));
+    wires.keptBids = createKeptBids();
+    // Another bid, on another coin, so the sentence is about that one.
+    expect(await bid()).toContain('so it is not posted.');
+    expect(posted(postBid).map(fundingOf)).toEqual([outpointOf(FUNDING), outpointOf(SECOND)]);
   });
 
   it('is signed anew when a coin that pays for it is not known, and that coin stays held', async () => {

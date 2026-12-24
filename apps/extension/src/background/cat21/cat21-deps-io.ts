@@ -12,7 +12,13 @@ import {
 
 import type { BitcoinNetworkModes } from '@leather.io/models';
 
-import { BidPostError, isSignInRefusal } from '@shared/cat21/bid-refusals';
+import {
+  BidPostError,
+  CLOCK_IS_WRONG,
+  createBidAttempt,
+  isSignInRefusal,
+} from '@shared/cat21/bid-refusals';
+import type { BidTries } from '@shared/cat21/kept-bids';
 
 import { buildCreateAskRequest } from '@app/common/cat21-orderbook/build-create-ask-request';
 import {
@@ -97,13 +103,13 @@ type SessionStorage = Parameters<typeof clearCat21Session>[1];
  * `beforePosting` runs once the session is signed and holds by the orderbook's clock, right
  * before the bid leaves; when it rejects, the bid stays here. A post that fails after it
  * rejects with a `BidPostError`, which says whether the bid may be posted, also by an earlier
- * try of the same signed bid (`earlierMayBePosted`).
+ * try of the same signed bid (`tries`).
  */
 export function postBidWithSession(session: {
   signBip322(message: string): Promise<string>;
   storage?: SessionStorage;
   beforePosting(bid: PostBidArgs): Promise<void>;
-  earlierMayBePosted: boolean;
+  tries: BidTries;
 }): Cat21RpcDeps['postBid'] {
   return async postArgs => {
     const request = {
@@ -125,22 +131,20 @@ export function postBidWithSession(session: {
     function signIn() {
       return getOrCreateCat21Session({ address, signBip322, storage: session.storage });
     }
-    let headers = await signIn();
-    const now = await readOrderbookClock();
-    if (now !== null && !holdsAt(headers, now)) {
-      clearCat21Session(address, session.storage);
-      headers = await signIn();
-      if (!holdsAt(headers, now)) throw new Error(CLOCK_IS_WRONG);
-    }
-    await session.beforePosting(postArgs);
-    let mayBePosted = session.earlierMayBePosted;
-    /** One try. It rejects unless the orderbook took the bid. */
-    async function post() {
-      const result = await postBidToCat21Orderbook({ request, headers });
-      if (result.ok) return;
-      const failure = new BidPostError(result.error.code, mayBePosted, { cause: result.error });
-      mayBePosted = failure.mayBePosted;
-      throw failure;
+    const attempt = createBidAttempt(session.tries);
+    let headers = await attempt.prepare(async () => {
+      let signedIn = await signIn();
+      const now = await readOrderbookClock();
+      if (now !== null && !holdsAt(signedIn, now)) {
+        clearCat21Session(address, session.storage);
+        signedIn = await signIn();
+        if (!holdsAt(signedIn, now)) throw new Error(CLOCK_IS_WRONG);
+      }
+      await session.beforePosting(postArgs);
+      return signedIn;
+    });
+    function post() {
+      return attempt.send(() => postBidToCat21Orderbook({ request, headers }));
     }
     try {
       await post();
@@ -160,10 +164,6 @@ export function postBidWithSession(session: {
 }
 
 type PostBidArgs = Parameters<Cat21RpcDeps['postBid']>[0];
-
-/** Why a bid stays here whose session the orderbook would not take, as a person or an agent reads it. */
-const CLOCK_IS_WRONG =
-  'clock-wrong: The clock of this computer seems to be wrong, so the bid was not posted. Set the clock and try again.';
 
 /** Whether the orderbook, whose clock says `nowMs`, takes the session. */
 function holdsAt(headers: Cat21SessionHeaders, nowMs: number): boolean {
