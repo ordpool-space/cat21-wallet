@@ -28,13 +28,18 @@ function sorted(value: unknown): unknown {
   );
 }
 
+interface AreaState {
+  data: Items;
+  /** What the next writes of the limits or of the held accounts meet. */
+  writes: Write[];
+  /** What reads by promise answer instead of the stored items. */
+  read: null | ((items: Items) => Promise<Items>);
+}
+
 function createArea(name: string, changed: Set<Changed>) {
+  const state: AreaState = { data: {}, writes: [], read: null };
   const area = {
-    data: {} as Items,
-    /** What the next writes of the limits or of the held accounts meet. */
-    writes: [] as Write[],
-    /** What reads by promise answer instead of the stored items. */
-    read: null as null | ((items: Items) => Promise<Items>),
+    ...state,
     get(keys: string | string[] | null, done?: (items: Items) => void): Promise<Items> {
       const wanted = keys === null ? Object.keys(area.data) : [keys].flat();
       const items: Items = Object.fromEntries(
