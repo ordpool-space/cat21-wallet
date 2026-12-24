@@ -27,6 +27,8 @@ import AppClient from 'ledger-bitcoin';
 
 import { getPsbtTxInputs } from '@leather.io/bitcoin';
 
+import { openStoredWallet } from '@shared/storage/wallet-of-window';
+
 import { useSignLedgerBitcoinTx } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 import { keepUnlockId, unlockIdOf } from '@app/store/unlock-id';
 
@@ -130,6 +132,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.highestUsedIndices.mockReturnValue({ receive: -1, change: -1 });
 });
+// The signer asks for the stored wallet; here there is none, and it was opened so.
+beforeAll(() => openStoredWallet());
 afterEach(() => vi.unstubAllGlobals());
 
 const onlyFirst: SigningRequest = { kind: 'site-named', positions: [0] };
@@ -188,6 +192,24 @@ describe('the signer', () => {
       })
     ).rejects.toThrow(RequestClosedError);
     expect(signatures(tx)).toEqual([0]);
+  });
+
+  it('hands out no signature of a dialog that closes while the stored wallet is read', async () => {
+    const tx = requestFor([inputOf(0, segwitScript)]);
+    const reads = vi.spyOn(chrome.storage.local, 'get');
+    // The gate reads it once, the signer a second time.
+    function isOpen() {
+      return reads.mock.calls.length < 2;
+    }
+    await expect(
+      signer().signPsbt({
+        tx,
+        approval: { ...approve(shownOf(tx), 0), isOpen },
+        request: { kind: 'own-inputs' },
+      })
+    ).rejects.toThrow(RequestClosedError);
+    expect(reads).toHaveBeenCalledTimes(2);
+    reads.mockRestore();
   });
 
   it('throws for a sighash type the request does not allow, and signs it when allowed', async () => {

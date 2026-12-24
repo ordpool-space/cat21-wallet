@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 
 import { noteOverPort, sendOverPort } from '@shared/cat21/send-messages';
 import type { NoteOptions, SendOrder, TransactionToNote } from '@shared/cat21/send-order';
+import { ownWalletId } from '@shared/storage/wallet-of-window';
 
 import { useCurrentAccountId } from '@app/store/accounts/account';
 import { accountIdToSliceKey } from '@app/store/agent-policy/agent-policy.hooks';
@@ -20,6 +21,7 @@ function useSendOrder() {
       rawTx,
       accountId,
       unlockId: unlockIdOf(rawTx),
+      walletId: ownWalletId() ?? null,
       networkId,
       isNetworkNamedBySite,
       replacedTxid,

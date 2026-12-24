@@ -93,6 +93,7 @@ describe('broadcastThroughWorker', () => {
         rawTx,
         accountId: 'aabbccdd:0',
         unlockId: null,
+        walletId: null,
         networkId: 'mainnet',
         isNetworkNamedBySite: false,
         replacedTxid: null,

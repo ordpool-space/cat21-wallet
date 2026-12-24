@@ -5,9 +5,12 @@ import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import { pubECDSA } from '@scure/btc-signer/utils';
 import { renderHook } from '@testing-library/react';
+import { lockManager } from '@tests/unit/browser-storage';
 import { sendingWorker } from '@tests/unit/sending-worker';
 import { BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { WALLET_ID_KEY } from '@shared/storage/wallet-of-window';
 
 import { assertOrderInUse } from '@background/cat21/order-in-use';
 import type { CoinSpend } from '@background/cat21/outspend-read';
@@ -67,7 +70,11 @@ vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
 type OnChanged = (changes: Record<string, unknown>, area: string) => void;
 
 /** The one storage of the browser, which tells every window of a change unless it misses it. */
-let stored: { unlockId: string | null; wallets: { type: string; fingerprint: string }[] };
+let stored: {
+  walletId: string | null;
+  unlockId: string | null;
+  wallets: { type: string; fingerprint: string }[];
+};
 const software = { type: 'software', fingerprint: 'aabbccdd' };
 let windows: OnChanged[];
 let posted: string[];
@@ -84,11 +91,20 @@ function setUnlockId(next: string | null, { heardBy = windows }: { heardBy?: OnC
   for (const tell of heardBy) tell({ walletUnlockId: change }, 'session');
 }
 
+/** Another window removes the wallet, and stores the next one when there is one. */
+function setWalletId(next: string | null, { heardBy = windows }: { heardBy?: OnChanged[] } = {}) {
+  const change = { oldValue: stored.walletId ?? undefined, newValue: next ?? undefined };
+  stored.walletId = next;
+  for (const tell of heardBy) tell({ [WALLET_ID_KEY]: change }, 'local');
+}
+
 /** A page of the wallet, with modules of its own, which read the key of the session as it opens. */
 async function openWindow() {
   vi.resetModules();
   const { keepUnlockId, noteSigning } = await import('@app/store/unlock-id');
   const { useSendTransaction } = await import('./use-send-transaction');
+  const { openStoredWallet } = await import('@shared/storage/wallet-of-window');
+  await openStoredWallet();
   const { useBitcoinBroadcastTransaction } = await import('./use-bitcoin-broadcast-transaction');
   keepUnlockId(stored.unlockId);
   return {
@@ -107,7 +123,8 @@ async function openWindow() {
 beforeEach(() => {
   shown.networkId = 'mainnet';
   shown.namedBySite = '';
-  stored = { unlockId: 'first', wallets: [software] };
+  stored = { walletId: 'one', unlockId: 'first', wallets: [software] };
+  Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
   windows = [];
   posted = [];
   asked = 0;
@@ -122,6 +139,7 @@ beforeEach(() => {
     order =>
       assertOrderInUse(order, {
         readUnlockId: () => Promise.resolve(stored.unlockId),
+        readWalletId: () => Promise.resolve(stored.walletId),
         readRoot: () =>
           Promise.resolve({
             wallets: { entities: Object.fromEntries(stored.wallets.entries()) },
@@ -138,7 +156,10 @@ beforeEach(() => {
   );
   vi.stubGlobal('chrome', {
     runtime: { connect: worker.connect },
-    storage: { onChanged: { addListener: (listener: OnChanged) => windows.push(listener) } },
+    storage: {
+      onChanged: { addListener: (listener: OnChanged) => windows.push(listener) },
+      local: { get: () => Promise.resolve({ [WALLET_ID_KEY]: stored.walletId ?? undefined }) },
+    },
   });
 });
 afterEach(() => {
@@ -258,7 +279,8 @@ describe('a window sends what it signed', () => {
   });
 
   it('when a Ledger signed it and the wallet has nothing to unlock', async () => {
-    stored = { unlockId: null, wallets: [{ type: 'ledger', fingerprint: 'aabbccdd' }] };
+    stored.unlockId = null;
+    stored.wallets = [{ type: 'ledger', fingerprint: 'aabbccdd' }];
     const window = await openWindow();
     const { rawTx, txid } = window.sign();
     expect(await window.send(rawTx)).toBe(txid);
@@ -276,6 +298,19 @@ describe('a window sends what it signed', () => {
     const signed = later.sign();
     expect(await later.send(signed.rawTx)).toBe(txid);
     expect(posted).toHaveLength(2);
+  });
+
+  it.each([
+    ['another wallet is stored', 'two', true],
+    ['another wallet is stored and it did not hear of it', 'two', false],
+    ['no wallet is stored', null, true],
+    ['no wallet is stored and it did not hear of it', null, false],
+  ])('not once %s, the same Secret Key or not', async (_label, next, isHeard) => {
+    const window = await openWindow();
+    const { rawTx } = window.sign();
+    setWalletId(next, isHeard ? {} : { heardBy: [] });
+    await expect(window.send(rawTx)).rejects.toMatchObject({ reason: 'wallet-changed' });
+    expectNothingLeft();
   });
 
   it('not once its wallet was removed', async () => {

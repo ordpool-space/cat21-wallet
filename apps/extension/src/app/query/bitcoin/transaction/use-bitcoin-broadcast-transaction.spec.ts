@@ -103,6 +103,7 @@ describe('useBitcoinBroadcastTransaction', () => {
         rawTx: RAW_TX,
         accountId: 'aabbccdd:2',
         unlockId: null,
+        walletId: null,
         networkId: 'mainnet',
         isNetworkNamedBySite: false,
         replacedTxid: null,

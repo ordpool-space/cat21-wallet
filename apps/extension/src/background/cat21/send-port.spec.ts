@@ -21,6 +21,7 @@ const ORDER: SendOrder = {
   rawTx: '0200',
   accountId: 'aabbccdd:0',
   unlockId: 'this unlock',
+  walletId: 'this wallet',
   networkId: 'mainnet',
   isNetworkNamedBySite: false,
   replacedTxid: null,
@@ -306,6 +307,7 @@ describe('the service worker cuts off, before anything is read or sent', () => {
     ['an order without its account', { kind: 'send', order: { ...ORDER, accountId: undefined } }],
     ['an order without its network', { kind: 'send', order: { ...ORDER, networkId: 7 } }],
     ['an order without its unlock', { kind: 'send', order: { ...ORDER, unlockId: undefined } }],
+    ['an order without its wallet', { kind: 'send', order: { ...ORDER, walletId: undefined } }],
     [
       'an order that replaces no transaction',
       { kind: 'send', order: { ...ORDER, replacedTxid: 'no' } },

@@ -1,6 +1,11 @@
+import { useState } from 'react';
+
 import type { Money, OwnedUtxo } from '@leather.io/models';
 
+import { logger } from '@shared/logger';
+
 import { useCalculateMaxBitcoinSpend } from '@app/common/hooks/balance/use-calculate-max-spend';
+import { whyNotSigned } from '@app/common/nothing-signed';
 import { useGenerateUnsignedBitcoinTx } from '@app/common/transactions/bitcoin/use-generate-bitcoin-tx';
 import { useSignBitcoinTx } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 
@@ -18,6 +23,7 @@ export function useBtcSendTransaction(args: UseBtcSendTransactionArgs) {
   const generateTx = useGenerateUnsignedBitcoinTx();
   const calcMaxSpend = useCalculateMaxBitcoinSpend();
   const signTx = useSignBitcoinTx();
+  const [notSigned, setNotSigned] = useState<string | null>(null);
 
   /** What the transaction sends at a fee rate; without one, at the standard rate. */
   function amountAtRate(feeRate?: number) {
@@ -34,13 +40,23 @@ export function useBtcSendTransaction(args: UseBtcSendTransactionArgs) {
   }
 
   return {
+    /** Why the last try signed nothing, for the page to show until the next one. */
+    notSigned,
+    closeNotSigned: () => setNotSigned(null),
     amountAtRate,
     buildAt,
-    /** The signed transaction as hex. */
+    /** The signed transaction as hex, or `null` with the reason in `notSigned`. */
     async sign({ psbt, signingConfig }: NonNullable<ReturnType<typeof buildAt>>) {
-      const signedTx = await signTx(psbt, signingConfig);
-      signedTx.finalize();
-      return signedTx.hex;
+      try {
+        const signedTx = await signTx(psbt, signingConfig);
+        signedTx.finalize();
+        return signedTx.hex;
+      } catch (error) {
+        const { text, kind } = whyNotSigned(error);
+        logger.error('The send was not signed', { kind });
+        setNotSigned(text);
+        return null;
+      }
     },
   };
 }

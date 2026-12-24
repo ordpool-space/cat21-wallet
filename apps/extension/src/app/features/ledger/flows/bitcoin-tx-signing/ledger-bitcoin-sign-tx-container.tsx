@@ -15,6 +15,8 @@ import { RouteUrls } from '@shared/route-urls';
 
 import { useLocationStateWithCache } from '@app/common/hooks/use-location-state';
 import { useScrollLock } from '@app/common/hooks/use-scroll-lock';
+// HACK -- Cat21: the sentence is compared in `whyNotSigned`.
+import { deviceRefusedText } from '@app/common/nothing-signed';
 import { appEvents } from '@app/common/publish-subscribe';
 import { ApproveSignLedgerBitcoinTx } from '@app/features/ledger/flows/bitcoin-tx-signing/steps/approve-bitcoin-sign-ledger-tx';
 import { ledgerSignTxRoutes } from '@app/features/ledger/generic-flows/tx-signing/ledger-sign-tx-route-generator';
@@ -133,7 +135,7 @@ function LedgerSignBitcoinTxContainer() {
             void ledgerNavigate.toOperationRejectedStep(reason);
             appEvents.publish('ledgerBitcoinTxSigningCancelled', {
               unsignedPsbt: unsignedTransactionRaw ?? '',
-              error: reason ?? 'The operation on device was rejected',
+              error: reason ?? deviceRefusedText,
             });
           }
         } finally {

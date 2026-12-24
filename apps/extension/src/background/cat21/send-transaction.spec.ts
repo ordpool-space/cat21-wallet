@@ -54,6 +54,7 @@ function order(rawTx: string, changes: Partial<SendOrder> = {}): SendOrder {
     rawTx,
     accountId: 'aabbccdd:0',
     unlockId: null,
+    walletId: null,
     networkId: NetworkIds.mainnet,
     isNetworkNamedBySite: false,
     replacedTxid: null,

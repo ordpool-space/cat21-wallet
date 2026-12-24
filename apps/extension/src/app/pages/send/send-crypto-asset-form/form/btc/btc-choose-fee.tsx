@@ -14,6 +14,8 @@ import { useBitcoinFeesList } from '@app/components/bitcoin-fees-list/use-bitcoi
 // HACK -- Cat21: why the send cannot be priced.
 import { FormError } from '@app/components/form-error';
 import { Content, Page } from '@app/components/layout';
+// HACK -- Cat21: why nothing was signed.
+import { NotSignedNotice } from '@app/components/not-signed-notice';
 import { BitcoinChooseFee } from '@app/features/bitcoin-choose-fee/bitcoin-choose-fee';
 import { useValidateBitcoinSpend } from '@app/features/bitcoin-choose-fee/hooks/use-validate-bitcoin-spend';
 import { PageHeader } from '@app/features/container/headers/page.header';
@@ -43,7 +45,8 @@ export function BtcChooseFee() {
   const { selectedFeeType, setSelectedFeeType } = useSendBitcoinAssetContextState();
   // HACK -- Cat21: with the amount at a fee rate, for "send max". Upstream:
   // const { amountAsMoney, previewTransaction } = useBtcChooseFee();
-  const { amountAsMoney, amountAtRate, previewTransaction } = useBtcChooseFee();
+  const { amountAsMoney, amountAtRate, previewTransaction, notSigned, closeNotSigned } =
+    useBtcChooseFee();
   const account = useAccountRequest();
 
   /* HACK -- Cat21: with why the send cannot be priced, shown above the fees. Upstream:
@@ -85,6 +88,7 @@ export function BtcChooseFee() {
         <Page>
           {/* HACK -- Cat21: a send that cannot be priced says why. */}
           {pricingError ? <FormError text={pricingError} /> : null}
+          <NotSignedNotice text={notSigned} onClose={closeNotSigned} />
           <BitcoinChooseFee
             amount={amountAsMoney}
             // HACK -- Cat21: the amount follows the chosen rate of a "send max".

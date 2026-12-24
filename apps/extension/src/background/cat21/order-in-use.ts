@@ -12,6 +12,8 @@ import { decodeWalletProbeState, storedNetworkOf } from './decode-wallet-probe-s
 interface OrderInUseDeps {
   /** The id of the unlock the wallet is in; null while it is locked. */
   readUnlockId(): Promise<string | null>;
+  /** The id of the stored wallet; null without one. */
+  readWalletId(): Promise<string | null>;
   /** The stored redux root (`persist:root`). */
   readRoot(): Promise<unknown>;
 }
@@ -68,29 +70,35 @@ function hasAccount(root: unknown, accountId: string, mode: BitcoinNetworkModes)
 }
 
 /**
- * Refuses an order the wallet as it is now does not stand behind: it is locked
- * or was in between, the account the order was signed with is gone, or another network is set. A
- * site's request may name a network of its own, which counts instead of the one
- * that is set. Wallets on a Ledger alone have no session key and are never
- * locked. Which account is the active one is not asked: a window may show another.
+ * Refuses an order the wallet as it is now does not stand behind: another wallet is
+ * stored than the one it was signed for, it is locked or was in between, the account the
+ * order was signed with is gone, or another network is set. A site's request may name a
+ * network of its own, which counts instead of the one that is set. Wallets on a Ledger
+ * alone have no session key and are never locked. Which account is the active one is not
+ * asked: a window may show another.
  */
 export async function assertOrderInUse(
   {
     accountId,
     unlockId,
+    walletId,
     networkId,
     isNetworkNamedBySite,
-  }: Pick<SendOrder, 'accountId' | 'unlockId' | 'networkId' | 'isNetworkNamedBySite'>,
-  { readUnlockId, readRoot }: OrderInUseDeps
+  }: Pick<SendOrder, 'accountId' | 'unlockId' | 'walletId' | 'networkId' | 'isNetworkNamedBySite'>,
+  { readUnlockId, readWalletId, readRoot }: OrderInUseDeps
 ): Promise<void> {
   let root: unknown;
   let current: string | null;
+  let storedId: string | null;
   try {
+    // The id comes last: when it is the one of the order, the root before it was of that wallet.
     root = await readRoot();
     current = await readUnlockId();
+    storedId = await readWalletId();
   } catch (cause) {
     throw new SendRefusedError('storage-failed', { cause });
   }
+  if (walletId === null || walletId !== storedId) throw new SendRefusedError('wallet-changed');
   const wallets = walletsIn(root);
   const isLedgerOnly = wallets.length > 0 && wallets.every(({ type }) => type === 'ledger');
   const isSameUnlock = current !== null && unlockId === current;

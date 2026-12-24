@@ -5,6 +5,8 @@ import { addressOnMainnet, parentWith } from '@tests/unit/shown-request';
 
 import { compileWshDescriptor } from '@leather.io/bitcoin';
 
+import { openStoredWallet } from '@shared/storage/wallet-of-window';
+
 import type { RequestApproval } from '@app/features/psbt-signer/psbt-signing.types';
 import { nothingShown, signedAsShownCopy } from '@app/features/psbt-signer/signed-as-shown';
 
@@ -156,6 +158,9 @@ function hasPartialSigFor(tx: btc.Transaction, inputIndex: number, publicKey: Ui
 }
 
 describe(useSignDescriptorPsbt.name, () => {
+  // The signature of a device is handed out while the window's wallet is stored; here none is.
+  beforeAll(() => openStoredWallet());
+
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.walletState.walletType = 'software';
@@ -320,6 +325,19 @@ describe(useSignDescriptorPsbt.name, () => {
       await expect(
         useSignDescriptorPsbt()(psbtHex, multiSigDescriptor, { ...approval, shown: nothingShown })
       ).rejects.toThrow(signedAsShownCopy.differs);
+    });
+
+    test('hands out no signature of the device when the stored wallet cannot be read', async () => {
+      const psbtHex = buildDescriptorPsbtHex(multiSigDescriptor, [cosignerAddressIndexKey]);
+      mocks.listenForBitcoinTxLedgerSigning.mockResolvedValue(
+        buildDescriptorTx(multiSigDescriptor, [cosignerAddressIndexKey, accountAddressIndexKey])
+      );
+      const read = vi.spyOn(chrome.storage.local, 'get');
+      read.mockImplementation(() => Promise.reject(new Error('IO error')));
+      await expect(useSignDescriptorPsbt()(psbtHex, multiSigDescriptor, approval)).rejects.toThrow(
+        'The wallet could not read its own state, so nothing was signed. Try again.'
+      );
+      read.mockRestore();
     });
 
     test('rejects when the device result lacks the wallet signature', async () => {

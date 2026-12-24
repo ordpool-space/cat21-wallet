@@ -20,7 +20,7 @@ export function useBtcChooseFee() {
   const sendFormNavigate = useSendFormNavigate();
   const amountAsMoney = createMoney(btcToSat(txValues.amount).toNumber(), 'BTC');
   // HACK -- Cat21: the transaction the review page shows, and calculates again when it is too old.
-  const { amountAtRate, buildAt, sign } = useBtcSendTransaction({
+  const { amountAtRate, buildAt, sign, notSigned, closeNotSigned } = useBtcSendTransaction({
     recipient: txValues.recipient,
     amount: amountAsMoney,
     isSendingMax,
@@ -31,6 +31,9 @@ export function useBtcChooseFee() {
 
   return {
     amountAsMoney,
+    // HACK -- Cat21: why the last try signed nothing.
+    notSigned,
+    closeNotSigned,
     /* HACK -- Cat21: what the transaction sends at a fee rate, for the amount
        on the fee page. */
     amountAtRate,
@@ -39,6 +42,7 @@ export function useBtcChooseFee() {
     async previewTransaction({ feeRate, feeValue, time, isCustomFee }: OnChooseFeeArgs) {
     */
     async previewTransaction({ feeRate, time, choice }: OnChooseFeeArgs) {
+      closeNotSigned();
       // HACK -- Cat21: no fee is chosen with fee rates that are too old; the page says so.
       if (readNow() == null) return;
       /* HACK -- Cat21: Upstream:
@@ -81,8 +85,10 @@ export function useBtcChooseFee() {
         time,
       });
       */
+      const tx = await sign(resp);
+      if (tx === null) return;
       void sendFormNavigate.toConfirmAndSignBtcTransaction({
-        tx: await sign(resp),
+        tx,
         unsignedTx: resp.hex,
         values: txValues,
         isSendingMax,

@@ -19,6 +19,8 @@ import { sendMessageToOriginatingFrame } from '@shared/messaging/send-message-to
 import { closeWindow, createDelay } from '@shared/utils';
 import { analytics } from '@shared/utils/analytics';
 
+// HACK -- Cat21: see onUserApproveBip322MessageSigningRequest.
+import { assertSigningOwnWallet } from '@app/common/assert-signing-own-wallet';
 import { useDefaultRequestParams } from '@app/common/hooks/use-default-request-search-params';
 import { initialSearchParams } from '@app/common/initial-search-params';
 import { useToast } from '@app/features/toasts/use-toast';
@@ -92,6 +94,7 @@ function useSignBip322MessageFactory({ address, signPsbt }: SignBip322MessageFac
         return;
       }
 
+      /* HACK -- Cat21: a refusal is told, and the request stays open. Upstream:
       const { signature } = await signBip322MessageSimple({
         message,
         address,
@@ -100,6 +103,23 @@ function useSignBip322MessageFactory({ address, signPsbt }: SignBip322MessageFac
       });
 
       await shortPauseBeforeToast();
+      */
+      let signature: string;
+      try {
+        ({ signature } = await signBip322MessageSimple({
+          message,
+          address,
+          signPsbt,
+          network: network.chain.bitcoin.mode,
+        }));
+        await shortPauseBeforeToast();
+        await assertSigningOwnWallet();
+      } catch (error) {
+        logger.error('The message was not signed', { error: String(error) });
+        toast.error(error instanceof Error ? error.message : String(error));
+        setIsLoading(false);
+        return;
+      }
       toast.success('Message signed successfully');
 
       void sendMessageToOriginatingFrame(

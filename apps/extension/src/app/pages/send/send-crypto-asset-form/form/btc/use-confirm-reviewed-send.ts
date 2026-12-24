@@ -39,7 +39,7 @@ export function useConfirmReviewedSend(
   // Keeps the rates of an open page current.
   useCurrentFeeRates({ enabled: true });
   const { peek } = useFeeRatesAtClick();
-  const { buildAt, sign } = useBtcSendTransaction({
+  const { buildAt, sign, notSigned, closeNotSigned } = useBtcSendTransaction({
     recipient: values.recipient,
     amount: createMoney(btcToSat(values.amount).toNumber(), 'BTC'),
     isSendingMax,
@@ -51,6 +51,7 @@ export function useConfirmReviewedSend(
   }
 
   async function confirm() {
+    closeNotSigned();
     if (isCurrent(calculatedAt)) return send();
 
     const rates = peek();
@@ -69,13 +70,14 @@ export function useConfirmReviewedSend(
     // A hardware device signs on the routes of the fee page.
     const signsHere = whenWallet({ ledger: false, software: true });
     if (next.kind !== 'built' || !signsHere) return toFeePage();
-    const { tx } = next;
+    const signed = await sign(next.tx);
+    if (signed === null) return;
     void nav.toConfirmAndSignBtcTransaction({
       ...reviewed,
-      tx: await sign(tx),
-      unsignedTx: tx.hex,
-      fee: tx.fee,
-      droppedChange: tx.droppedChange,
+      tx: signed,
+      unsignedTx: next.tx.hex,
+      fee: next.tx.fee,
+      droppedChange: next.tx.droppedChange,
       feeRate: rate,
       calculatedAt: Date.now(),
       change,
@@ -84,6 +86,9 @@ export function useConfirmReviewedSend(
 
   return {
     confirm: () => run(() => whileUnderWay(confirm)),
+    /** Why the last try signed nothing. */
+    notSigned,
+    closeNotSigned,
     /** The fee page for the same recipient and amount, in place of this one. */
     startAgain: toFeePage,
     // The page opens under the pointer that chose the fee.

@@ -24,6 +24,8 @@ import { SEND_PORT } from '@shared/cat21/send-messages';
 import type { SendOrder } from '@shared/cat21/send-order';
 import { logger } from '@shared/logger';
 import { CONTENT_SCRIPT_PORT, type LegacyMessageFromContentScript } from '@shared/message-types';
+// HACK -- Cat21: see readPersistedRoot.
+import { storedWalletId } from '@shared/storage/wallet-of-window';
 import { warnUsersAboutDevToolsDangers } from '@shared/utils/dev-tools-warning-log';
 
 import { forgetCoinOrder } from '@app/features/plain-send-coins/classify-coin';
@@ -65,6 +67,8 @@ import { createSpentCoins } from './cat21/spent-coins';
 import { createWalletChangeMark } from './cat21/wallet-change-mark';
 import { initContextMenuActions } from './init-context-menus';
 import { answerClosedRequests, answerReturnedDocument } from './messaging/answer-closed-request';
+// HACK -- Cat21: see orderbookSessions.
+import { forgetWithWallet } from './messaging/internal-methods/end-wallet';
 import { internalBackgroundMessageHandler } from './messaging/internal-methods/message-handler';
 import {
   handleLegacyExternalMethodFormat,
@@ -242,6 +246,8 @@ const orderbookSessionStorage = {
     orderbookSessions.delete(key);
   },
 };
+// HACK -- Cat21: they go with the wallet they were signed for.
+forgetWithWallet(() => orderbookSessions.clear());
 
 // HACK -- Cat21: the stored redux root, read per call.
 async function readPersistedRoot(): Promise<unknown> {
@@ -257,6 +263,7 @@ const sendDeps = {
     (order: SendOrder) =>
       assertOrderInUse(order, {
         readUnlockId: () => keyAccess.readUnlockId(),
+        readWalletId: storedWalletId,
         readRoot: readPersistedRoot,
       }),
   ],
@@ -324,6 +331,7 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
   return runAutonomousCat21Call(request, {
     isUnlocked: () => keyAccess.isUnlocked(),
     readUnlockId: () => keyAccess.readUnlockId(),
+    readWalletId: storedWalletId,
     readRoot: readPersistedRoot,
     changeMark: walletChangeMark,
     signerFor: signerOnLedger,

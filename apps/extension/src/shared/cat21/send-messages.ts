@@ -50,6 +50,7 @@ function isOrder(value: unknown): value is SendOrder {
     typeof value.rawTx === 'string' &&
     typeof value.accountId === 'string' &&
     (value.unlockId === null || typeof value.unlockId === 'string') &&
+    (value.walletId === null || typeof value.walletId === 'string') &&
     typeof value.networkId === 'string' &&
     typeof value.isNetworkNamedBySite === 'boolean' &&
     (value.replacedTxid === null || isTxid(value.replacedTxid))

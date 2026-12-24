@@ -148,6 +148,7 @@ async function harness(
   const sessionSigners: ((message: string) => Promise<string>)[] = [];
   const session = new Map<string, unknown>();
   const unlock = { id: await keyAccess.readUnlockId() };
+  const storedWallet = { id: 'this wallet' };
   const clock = { ms: Date.parse('2026-12-12T12:00:00Z') };
   const storage = { fails: false };
   const today = { now: new Date('2026-12-12T12:00:00Z') };
@@ -174,6 +175,7 @@ async function harness(
       (order: SendOrder) =>
         assertOrderInUse(order, {
           readUnlockId: () => Promise.resolve(unlock.id),
+          readWalletId: () => Promise.resolve(storedWallet.id),
           readRoot: () => Promise.resolve(root),
         }),
     ],
@@ -185,6 +187,7 @@ async function harness(
   const wires: AgentCallWires = {
     isUnlocked: () => keyAccess.isUnlocked(),
     readUnlockId: () => Promise.resolve(unlock.id),
+    readWalletId: () => Promise.resolve(storedWallet.id),
     readRoot: vi.fn(() => Promise.resolve(root)),
     // The harness changes the stored wallet in place.
     changeMark: () => JSON.stringify([root, unlock.id]),
@@ -250,6 +253,7 @@ async function harness(
     unlock,
     sendTransaction,
     today,
+    storedWallet,
   };
 }
 
@@ -1567,6 +1571,18 @@ describe('what the agent signed is sent only from the wallet as the call found i
     expect(session.size).toBe(0);
   });
 
+  it.each(['another wallet', null])('not once the stored wallet is %s', async id => {
+    const { result, broadcast, session } = await mintWith(({ storedWallet }) => {
+      Object.assign(storedWallet, { id });
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      value: { detail: expect.stringContaining('wallet-changed: ') },
+    });
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(session.size).toBe(0);
+  });
+
   it('not once it was locked, also when it is unlocked again', async () => {
     const { result, broadcast, session } = await mintWith(({ unlock }) => {
       unlock.id = 'a later unlock';
@@ -1629,7 +1645,10 @@ describe('the limits are read once more right before what the agent signed leave
     return { ...all, signed: signed.promise, duringTheCoinQuestion };
   }
   /** A transaction the person sends with another coin. */
-  function orderOfAPerson({ unlock }: Pick<Harness, 'unlock'>): SendOrder {
+  function orderOfAPerson({
+    unlock,
+    storedWallet,
+  }: Pick<Harness, 'unlock' | 'storedWallet'>): SendOrder {
     const key = new Uint8Array(32).fill(1);
     const { script } = btc.p2wpkh(pubECDSA(key));
     const tx = new btc.Transaction();
@@ -1642,6 +1661,7 @@ describe('the limits are read once more right before what the agent signed leave
       rawTx: hex.encode(tx.extract()),
       accountId: ACCOUNT_ID,
       unlockId: unlock.id,
+      walletId: storedWallet.id,
       networkId: WalletDefaultNetworkConfigurationIds.mainnet,
       isNetworkNamedBySite: false,
       replacedTxid: null,
@@ -1794,6 +1814,11 @@ describe('the limits are read once more right before what the agent signed leave
   const states: [string, (all: Harness) => void, string][] = [
     ['locked', ({ unlock }) => void (unlock.id = null), LOCKED],
     ['locked and unlocked again', ({ unlock }) => void (unlock.id = 'another unlock'), LOCKED],
+    [
+      'another one than before',
+      ({ storedWallet }) => void Object.assign(storedWallet, { id: 'another wallet' }),
+      'wallet-changed: Your wallet was changed in another window, so nothing was sent.',
+    ],
     [
       'on another account',
       ({ root }) =>

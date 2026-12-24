@@ -24,6 +24,8 @@ import {
 } from '@shared/crypto/bitcoin/signer-config';
 import { analytics } from '@shared/utils/analytics';
 
+// HACK -- Cat21: see useSignBitcoinTx.
+import { assertSigningOwnWallet } from '@app/common/assert-signing-own-wallet';
 import { useWalletType } from '@app/common/use-wallet-type';
 import { listenForBitcoinTxLedgerSigning } from '@app/features/ledger/flows/bitcoin-tx-signing/bitcoin-tx-signing-event-listeners';
 import { useLedgerNavigate } from '@app/features/ledger/hooks/use-ledger-navigate';
@@ -313,17 +315,26 @@ export function useSignBitcoinTx() {
    * Bitcoin signing function. Don't forget to finalize the tx once it's
    * returned. You can broadcast with the hex value from `tx.hex`.
    */
+  /* HACK -- Cat21: async, since the stored wallet is asked for first. Upstream:
   return (
     psbt: Uint8Array,
     inputsToSign?: BitcoinInputSigningConfig[] | number[],
     allowedSighash?: number[]
   ) => {
+  */
+  return async (
+    psbt: Uint8Array,
+    inputsToSign?: BitcoinInputSigningConfig[] | number[],
+    allowedSighash?: number[]
+  ): Promise<btc.Transaction> => {
     function getSigningConfig(inputsToSign?: BitcoinInputSigningConfig[] | number[]) {
       if (!inputsToSign) return getDefaultSigningConfig(psbt);
       if (inputsToSign.every(isNumber)) return getDefaultSigningConfig(psbt, inputsToSign);
       return inputsToSign;
     }
 
+    // HACK -- Cat21: a window signs only for the wallet it was opened with.
+    await assertSigningOwnWallet();
     // HACK -- Cat21: what is signed here is sent only within this unlock.
     noteSigning(psbt);
     return whenWallet({
@@ -337,7 +348,12 @@ export function useSignBitcoinTx() {
           getSigningConfig(inputsToSign),
           location
         );
+        /* HACK -- Cat21: asked again, the device can take minutes. Upstream:
         return listenForBitcoinTxLedgerSigning(bytesToHex(psbt));
+        */
+        const signed = await listenForBitcoinTxLedgerSigning(bytesToHex(psbt));
+        await assertSigningOwnWallet();
+        return signed;
       },
       software() {
         return signSoftwareTx(psbt, getSigningConfig(inputsToSign), allowedSighash);

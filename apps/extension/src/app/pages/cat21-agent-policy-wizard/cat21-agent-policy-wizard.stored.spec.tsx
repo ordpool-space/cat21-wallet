@@ -136,6 +136,7 @@ async function agentCall(): Promise<unknown> {
   const wires: AgentCallWires = {
     isUnlocked: () => Promise.resolve(true),
     readUnlockId: () => Promise.resolve('unlock'),
+    readWalletId: () => Promise.resolve('wallet'),
     readRoot: () => Promise.resolve(disk.root),
     signerFor: (_expected, _readPolicy, checked) => {
       limits = checked;

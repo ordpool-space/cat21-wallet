@@ -8,6 +8,8 @@ import { isString } from '@leather.io/utils';
 
 import { logger } from '@shared/logger';
 
+// HACK -- Cat21: see signPsbt.
+import { useWalletType } from '@app/common/use-wallet-type';
 import {
   useAddTapInternalKeysIfMissing,
   useSignBitcoinTx,
@@ -15,6 +17,7 @@ import {
 
 import type { SigningRequest } from '../psbt-signing-plan';
 import type { RequestApproval } from '../psbt-signing.types';
+import { RequestClosedError } from '../request-closed-error';
 import { assertSignedAsShown } from '../signed-as-shown';
 import { useAddressOfScript } from './use-address-of-script';
 import { useCheckAddresses } from './use-check-addresses';
@@ -34,6 +37,7 @@ interface SignPsbtArgs {
 export function usePsbtSigner() {
   const addMissingTapInteralKeys = useAddTapInternalKeysIfMissing();
   const signBitcoinTx = useSignBitcoinTx();
+  const { whenWallet } = useWalletType();
   const passSigningGate = usePsbtSigningGate();
   const addressOf = useAddressOfScript();
   const readOurAddresses = useCheckAddresses();
@@ -57,6 +61,10 @@ export function usePsbtSigner() {
         // HACK -- Cat21: the finished signatures are the ones the dialog showed, or nobody
         // gets them. Upstream: return signBitcoinTx(tx.toPSBT(), signingConfig);
         const signed = await signBitcoinTx(tx.toPSBT(), signingConfig, allowedSighash);
+        // The stored wallet is read once more before a signature. A dialog closed meanwhile
+        // gets none; on a Ledger the device asks the person.
+        const isSignedHere = whenWallet({ software: true, ledger: false });
+        if (isSignedHere && !approval.isOpen()) throw new RequestClosedError();
         assertSignedAsShown(tx, signed, approval.shown, { coins, wallet, addressOf });
         return signed;
       },
@@ -78,6 +86,13 @@ export function usePsbtSigner() {
         }
       },
     }),
-    [addMissingTapInteralKeys, addressOf, passSigningGate, readOurAddresses, signBitcoinTx]
+    [
+      addMissingTapInteralKeys,
+      addressOf,
+      passSigningGate,
+      readOurAddresses,
+      signBitcoinTx,
+      whenWallet,
+    ]
   );
 }

@@ -215,6 +215,11 @@ const BEFORE_IT_LEAVES: [string, Error, string][] = [
     'The wallet is on another account now, so the bid was not posted this time. Start again.',
   ],
   [
+    'a change of the wallet',
+    new SendRefusedError('wallet-changed'),
+    'Your wallet was changed in another window, so the bid was not posted this time.',
+  ],
+  [
     'a change of the network',
     new SendRefusedError('network-changed'),
     'The wallet is on another network now, so the bid was not posted this time. Start again.',

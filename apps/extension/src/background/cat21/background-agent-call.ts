@@ -93,6 +93,8 @@ export interface AgentCallWires {
   isUnlocked(): Promise<boolean>;
   /** The id of the unlock the wallet is in; null while it is locked. */
   readUnlockId(): Promise<string | null>;
+  /** The id of the stored wallet; null without one. */
+  readWalletId(): Promise<string | null>;
   /** The stored redux root (`persist:root`), as redux-persist stores it. */
   readRoot(): Promise<unknown>;
   /**
@@ -220,21 +222,25 @@ async function asAgentReads<T>(step: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Refuses unless the wallet is as the call began: in the same unlock, on the same account
- * and the same network. All of it is read at the same time.
+ * Refuses unless the wallet is as the call began: the same one is stored, in the same unlock,
+ * on the same account and the same network. All of it is read at the same time.
  */
 async function assertAsBegun(
-  unlockId: string | null,
+  signedIn: Pick<SendOrder, 'unlockId' | 'walletId'>,
   {
     expected: { accountId },
     networkConfiguration,
   }: Pick<StoredAccount, 'expected' | 'networkConfiguration'>,
   wires: AgentCallWires
 ): Promise<void> {
-  const reads = Promise.all([wires.readRoot(), wires.readUnlockId()]);
+  const reads = Promise.all([wires.readRoot(), wires.readUnlockId(), wires.readWalletId()]);
   await assertOrderInUse(
-    { accountId, unlockId, networkId: networkConfiguration.id, isNetworkNamedBySite: false },
-    { readRoot: async () => (await reads)[0], readUnlockId: async () => (await reads)[1] }
+    { accountId, ...signedIn, networkId: networkConfiguration.id, isNetworkNamedBySite: false },
+    {
+      readRoot: async () => (await reads)[0],
+      readUnlockId: async () => (await reads)[1],
+      readWalletId: async () => (await reads)[2],
+    }
   );
   const [root] = await reads;
   const now = storedAgentAccount(root, () => Promise.resolve(root));
@@ -247,7 +253,7 @@ async function assertAsBegun(
  */
 async function handOver<T>(
   rawTx: string,
-  unlockId: string | null,
+  signedIn: Pick<SendOrder, 'unlockId' | 'walletId'>,
   { expected, networkConfiguration }: StoredAccount,
   wires: AgentCallWires,
   take: (order: SendOrder) => Promise<T>
@@ -259,7 +265,7 @@ async function handOver<T>(
     return take({
       rawTx,
       accountId,
-      unlockId,
+      ...signedIn,
       networkId: networkConfiguration.id,
       isNetworkNamedBySite: false,
       replacedTxid: null,
@@ -289,7 +295,8 @@ export async function runAutonomousCat21Call(
   }
   if (!(await wires.isUnlocked())) return denied('agent-disabled', 'wallet-locked');
   // Read before any key, so a lock from here on is seen before anything is sent.
-  const unlockId = await wires.readUnlockId();
+  const signedIn = { unlockId: await wires.readUnlockId(), walletId: await wires.readWalletId() };
+  const { unlockId } = signedIn;
   const keptBids = wires.keptBids.forCall();
 
   const root = await wires.readRoot();
@@ -371,7 +378,7 @@ export async function runAutonomousCat21Call(
         () => null,
         (cause: unknown) => new SendRefusedError('limits-changed', { cause })
       );
-      const wallet = await assertAsBegun(unlockId, { expected, networkConfiguration }, wires).then(
+      const wallet = await assertAsBegun(signedIn, { expected, networkConfiguration }, wires).then(
         () => null,
         (cause: unknown) =>
           cause instanceof SendRefusedError
@@ -398,7 +405,7 @@ export async function runAutonomousCat21Call(
     beforePosting: async (bid: Cat21PostBidArgs) => {
       const { rawTx, outpoints } = bidToNote(bid.psbtBase64);
       try {
-        await handOver(rawTx, unlockId, stored, wires, order =>
+        await handOver(rawTx, signedIn, stored, wires, order =>
           wires.noteTransaction(order, outpoints, { lastLook, mayShareUnclear: false })
         );
       } catch (err) {
@@ -479,7 +486,7 @@ export async function runAutonomousCat21Call(
     },
     publishAsk,
     broadcast: rawTx =>
-      handOver(rawTx, unlockId, stored, wires, async order => ({
+      handOver(rawTx, signedIn, stored, wires, async order => ({
         txid: await wires.sendTransaction(order, { lastLook }),
         channel: 'mempool',
       })),

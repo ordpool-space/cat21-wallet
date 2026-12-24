@@ -22,6 +22,7 @@ interface Wallet {
   rates: { rate: number } | null;
   wallet: 'software' | 'ledger';
   isCovered: boolean;
+  isSigned: boolean;
 }
 const mocks = vi.hoisted(() => {
   const wallet: Wallet = {
@@ -30,8 +31,9 @@ const mocks = vi.hoisted(() => {
     rates: { rate: 2 },
     wallet: 'software',
     isCovered: true,
+    isSigned: true,
   };
-  return { ...wallet, toFeePage: vi.fn(), toReview: vi.fn() };
+  return { ...wallet, toFeePage: vi.fn(), toReview: vi.fn(), closeNotSigned: vi.fn() };
 });
 vi.mock('@app/features/plain-send-coins/use-plain-send-coins', () => ({
   usePlainSendCoins: () => mocks.coins,
@@ -57,9 +59,10 @@ vi.mock('../../hooks/use-send-form-navigate', () => ({
 }));
 vi.mock('./use-btc-send-transaction', () => ({
   useBtcSendTransaction: ({ utxos }: { utxos: string }) => ({
+    closeNotSigned: mocks.closeNotSigned,
     buildAt: (rate: number) =>
       mocks.isCovered ? { hex: `${utxos} at ${rate}`, fee: rate * 141, droppedChange: 7 } : null,
-    sign: ({ hex }: { hex: string }) => Promise.resolve(`signed ${hex}`),
+    sign: ({ hex }: { hex: string }) => Promise.resolve(mocks.isSigned ? `signed ${hex}` : null),
   }),
 }));
 
@@ -109,6 +112,7 @@ beforeEach(() => {
     rates: { rate: 2 },
     wallet: 'software',
     isCovered: true,
+    isSigned: true,
   });
 });
 afterEach(() => {
@@ -125,6 +129,12 @@ describe('confirming a reviewed send', () => {
   it('sends it later when the rate and the coins give the same transaction', async () => {
     await confirmAt(60 * MINUTE);
     expect(outcome()).toEqual(sent);
+  });
+
+  it('stays as it is when the one in its place was not signed', async () => {
+    Object.assign(mocks, { rates: { rate: 20 }, isSigned: false });
+    await confirmAt(10 * MINUTE + 1);
+    expect(outcome()).toEqual([0, 0, 0]);
   });
 
   it.each([
@@ -202,3 +212,11 @@ describe('confirming a reviewed send', () => {
     expect(result.current.isHeld).toBe(true);
   });
 });
+
+it.each([0, 11 * MINUTE])(
+  'takes the notice of the last try away at every press (%i ms)',
+  async ms => {
+    await confirmAt(ms);
+    expect(mocks.closeNotSigned).toHaveBeenCalledOnce();
+  }
+);

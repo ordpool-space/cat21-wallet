@@ -15,6 +15,7 @@ import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
 import { type KeptBid, bidRequestOf, canBeNotedLater } from '@shared/cat21/kept-bids';
 import { readStoredAgentPolicy } from '@shared/cat21/stored-agent-policy';
 
+import { assertSigningOwnWallet } from '@app/common/assert-signing-own-wallet';
 import { useCat21SessionSigner } from '@app/common/cat21-orderbook/use-cat21-session-signer';
 import { useSignalWhileShown } from '@app/common/hooks/use-signal-while-shown';
 import {
@@ -316,7 +317,9 @@ export function useCat21RpcDeps(
     // Books what the signature is about to spend in the service worker's
     // spend ledger, the counter of the agent too, before anything is signed;
     // a refusal (over a limit, a foreign input named) stops the signature.
+    // Asks for the stored wallet first, so nothing is booked for a signature that is not made.
     async function bookBeforeSigning(psbt: Uint8Array, inputIndexes: 'all' | number[]) {
+      await assertSigningOwnWallet();
       await bookOrRefuse(message => askOverCat21SpendPort(connectToServiceWorker, message), {
         source: 'cat21-spend',
         kind: 'book-manual',

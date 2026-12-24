@@ -7,6 +7,8 @@ import { pubECDSA } from '@scure/btc-signer/utils';
 import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { openStoredWallet } from '@shared/storage/wallet-of-window';
+
 import { keepUnlockId, unlockIdOf } from '@app/store/unlock-id';
 
 import { useSignBitcoinTx } from './bitcoin.hooks';
@@ -37,8 +39,14 @@ vi.mock('./bitcoin-keychain', () => ({
 vi.mock('./native-segwit-account.hooks', () => ({}));
 vi.mock('./taproot-account.hooks', () => ({}));
 
-beforeEach(() => {
-  vi.stubGlobal('chrome', { storage: { onChanged: { addListener: () => undefined } } });
+beforeEach(async () => {
+  vi.stubGlobal('chrome', {
+    storage: {
+      onChanged: { addListener: () => undefined },
+      local: { get: () => Promise.resolve({}) },
+    },
+  });
+  await openStoredWallet();
 });
 afterEach(() => {
   vi.unstubAllGlobals();

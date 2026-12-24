@@ -64,6 +64,8 @@ const review = vi.hoisted(() => ({
   confirm: vi.fn(),
   press: vi.fn(),
   startAgain: vi.fn(),
+  notSigned: null as string | null,
+  closeNotSigned: vi.fn(),
   send: (): Promise<void> => Promise.resolve(),
 }));
 vi.mock('./use-confirm-reviewed-send', () => ({
@@ -74,6 +76,8 @@ vi.mock('./use-confirm-reviewed-send', () => ({
       isHeld: review.isHeld,
       pressProps: (onPress: () => void) => ({ onClick: () => review.press(onPress) }),
       startAgain: review.startAgain,
+      notSigned: review.notSigned,
+      closeNotSigned: review.closeNotSigned,
     };
   },
 }));
@@ -235,6 +239,18 @@ describe('BtcSendFormConfirmation', () => {
     expect(toErrorPage).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Start again' }));
     expect(review.startAgain).toHaveBeenCalledTimes(1);
+  });
+
+  it('says above the button why nothing was signed, until it is closed', () => {
+    review.notSigned = 'why';
+    renderConfirmation();
+    review.notSigned = null;
+    const notice = screen.getByRole('alert');
+    expect(notice.textContent).toContain('why');
+    const send = screen.getByRole('button', { name: /Confirm and send/u });
+    expect(notice.compareDocumentPosition(send)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(review.closeNotSigned).toHaveBeenCalledOnce();
   });
 
   it('shows any other end on the error page', async () => {

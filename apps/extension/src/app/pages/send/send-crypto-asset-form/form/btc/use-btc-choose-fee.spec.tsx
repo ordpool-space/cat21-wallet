@@ -5,7 +5,13 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { useBtcChooseFee } from './use-btc-choose-fee';
 
 /** A fee is chosen with fee rates that are current at the click. */
-const mocks = vi.hoisted(() => ({ areRatesCurrent: true, toReview: vi.fn(), buildAt: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  areRatesCurrent: true,
+  isSigned: true,
+  toReview: vi.fn(),
+  buildAt: vi.fn(),
+  closeNotSigned: vi.fn(),
+}));
 vi.mock('./btc-choose-fee', () => ({
   useBtcChooseFeeState: () => ({
     isSendingMax: false,
@@ -16,7 +22,9 @@ vi.mock('./btc-choose-fee', () => ({
 vi.mock('./use-btc-send-transaction', () => ({
   useBtcSendTransaction: () => ({
     buildAt: mocks.buildAt,
-    sign: ({ hex }: { hex: string }) => Promise.resolve(`signed ${hex}`),
+    notSigned: 'why',
+    closeNotSigned: mocks.closeNotSigned,
+    sign: ({ hex }: { hex: string }) => Promise.resolve(mocks.isSigned ? `signed ${hex}` : null),
   }),
 }));
 vi.mock('../../hooks/use-send-form-navigate', () => ({
@@ -31,6 +39,7 @@ const chosen = { feeRate: 3, feeValue: 424, time: '~10 min', choice: { option: '
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.areRatesCurrent = true;
+  mocks.isSigned = true;
   mocks.buildAt.mockReturnValue({ hex: 'aa', fee: 500, droppedChange: 76 });
 });
 
@@ -56,3 +65,23 @@ it('chooses nothing while the fee rates are too old', async () => {
   expect(mocks.buildAt).not.toHaveBeenCalled();
   expect(mocks.toReview).not.toHaveBeenCalled();
 });
+
+it('stays on the fee page when nothing was signed', async () => {
+  mocks.isSigned = false;
+  const { result } = renderHook(() => useBtcChooseFee());
+  await result.current.previewTransaction(chosen);
+  expect(mocks.buildAt).toHaveBeenCalledWith(3);
+  expect(mocks.toReview).not.toHaveBeenCalled();
+});
+
+it.each([true, false])(
+  'takes the notice of the last try away first (current rates: %s)',
+  async is => {
+    mocks.areRatesCurrent = is;
+    const { result } = renderHook(() => useBtcChooseFee());
+    expect(result.current.notSigned).toBe('why');
+    expect(mocks.closeNotSigned).not.toHaveBeenCalled();
+    await result.current.previewTransaction(chosen);
+    expect(mocks.closeNotSigned).toHaveBeenCalledOnce();
+  }
+);

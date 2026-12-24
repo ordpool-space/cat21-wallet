@@ -45,6 +45,8 @@ import {
   InfoCardSeparator,
 } from '@app/components/info-card/info-card';
 import { Card, Content, Page } from '@app/components/layout';
+// HACK -- Cat21: why nothing was signed.
+import { NotSignedNotice } from '@app/components/not-signed-notice';
 // HACK -- Cat21: a coin of this send was signed for before.
 import { SignedBeforeNote } from '@app/components/signed-before-note';
 import { PageHeader } from '@app/features/container/headers/page.header';
@@ -93,10 +95,8 @@ export function BtcSendFormConfirmation() {
   const { recipient } = reviewed.values;
   const feeRowValue = formFeeRowValue(feeRate, 'typed' in choice);
   // HACK -- Cat21: confirms the send, or shows it calculated anew when its fee is too old.
-  const { confirm, isHeld, pressProps, startAgain } = useConfirmReviewedSend(
-    reviewed,
-    initiateTransaction
-  );
+  const { confirm, isHeld, pressProps, startAgain, notSigned, closeNotSigned } =
+    useConfirmReviewedSend(reviewed, initiateTransaction);
   // HACK -- Cat21: why the transaction on this page is of no use any more.
   const [refusal, setRefusal] = useState<string | null>(null);
 
@@ -226,8 +226,9 @@ export function BtcSendFormConfirmation() {
             }}
             dataTestId={SendCryptoAssetSelectors.ConfirmationDetails}
             footer={
-              // HACK -- Cat21: the note stands with the button, seen without scrolling.
+              // HACK -- Cat21: the notes stand with the button, seen without scrolling.
               <Stack gap="space.03" width="100%">
+                <NotSignedNotice text={notSigned} onClose={closeNotSigned} />
                 <SignedBeforeNote isSigned={signedBefore.isSigned} />
                 <Button
                   data-testid={SharedComponentsSelectors.InfoCardButton}

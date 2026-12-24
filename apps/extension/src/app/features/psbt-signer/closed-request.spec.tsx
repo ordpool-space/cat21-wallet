@@ -1078,6 +1078,7 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])('a %s request that ended', m
     vi.stubGlobal('chrome', {
       ...browser.chrome,
       storage: {
+        ...browser.chrome.storage,
         session: {
           ...session,
           async get(key: string | null) {
@@ -1198,7 +1199,10 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])('a %s request that ended', m
     function get() {
       return Promise.reject(new Error('No storage'));
     }
-    vi.stubGlobal('chrome', { ...browser.chrome, storage: { session: { ...session, get } } });
+    vi.stubGlobal('chrome', {
+      ...browser.chrome,
+      storage: { ...browser.chrome.storage, session: { ...session, get } },
+    });
     await openRequest(method);
     await expectNoApproval(noLongerOpen);
   });
@@ -1279,6 +1283,7 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])('a %s request that ended', m
     vi.stubGlobal('chrome', {
       ...browser.chrome,
       storage: {
+        ...browser.chrome.storage,
         session: {
           ...session,
           async set(items: Record<string, unknown>) {
@@ -1346,6 +1351,7 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])(
       vi.stubGlobal('chrome', {
         ...browser.chrome,
         storage: {
+          ...browser.chrome.storage,
           session: {
             ...session,
             async get(key: string | null) {
@@ -1444,6 +1450,7 @@ describe.each<Method>(['signPsbt', 'sendTransfer'])(
       vi.stubGlobal('chrome', {
         ...browser.chrome,
         storage: {
+          ...browser.chrome.storage,
           session: {
             ...session,
             set: (items: Record<string, unknown>) =>

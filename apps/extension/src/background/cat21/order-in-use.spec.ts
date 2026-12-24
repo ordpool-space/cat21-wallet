@@ -10,6 +10,7 @@ const ORDER: SendOrder = {
   rawTx: '',
   accountId: 'aabbccdd:3',
   unlockId: 'first',
+  walletId: 'this wallet',
   networkId: 'testnet4',
   isNetworkNamedBySite: false,
   replacedTxid: null,
@@ -37,9 +38,15 @@ function rootWith({
   };
 }
 
-function check(root: unknown, current: string | null = 'first', order = ORDER) {
+function check(
+  root: unknown,
+  current: string | null = 'first',
+  order = ORDER,
+  storedId: string | null = 'this wallet'
+) {
   return assertOrderInUse(order, {
     readUnlockId: () => Promise.resolve(current),
+    readWalletId: () => Promise.resolve(storedId),
     readRoot: () => Promise.resolve(root),
   });
 }
@@ -69,6 +76,21 @@ describe('an order is sent only while the wallet stands behind it', () => {
     await expect(check(both, current, order)).rejects.toMatchObject({ reason: 'locked' });
     const ledger = rootWith({ types: ['ledger'] });
     await expect(check(ledger, current, order)).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ['another wallet is stored', 'this wallet', 'another wallet'],
+    ['no wallet is stored', 'this wallet', null],
+    ['the window did not know its wallet', null, 'this wallet'],
+    ['nobody knows of any', null, null],
+  ])('not when %s', async (_label, walletId, storedId) => {
+    const order = { ...ORDER, walletId };
+    for (const type of ['software', 'ledger']) {
+      const same = rootWith({ types: [type] });
+      await expect(check(same, 'first', order, storedId)).rejects.toMatchObject({
+        reason: 'wallet-changed',
+      });
+    }
   });
 
   it('not once its wallet is gone', async () => {
@@ -167,7 +189,11 @@ describe('an order is sent only while the wallet stands behind it', () => {
       return Promise.reject(new Error('storage is gone'));
     }
     await expect(
-      assertOrderInUse(ORDER, { readUnlockId: () => Promise.resolve('first'), readRoot })
+      assertOrderInUse(ORDER, {
+        readUnlockId: () => Promise.resolve('first'),
+        readWalletId: () => Promise.resolve('this wallet'),
+        readRoot,
+      })
     ).rejects.toMatchObject({ reason: 'storage-failed' });
   });
 });

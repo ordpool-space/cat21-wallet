@@ -6,6 +6,7 @@ export const SEND_REFUSALS = [
   'spent-coins-unreadable',
   'locked',
   'account-changed',
+  'wallet-changed',
   'network-changed',
   'storage-failed',
   'network-unknown',
@@ -67,6 +68,8 @@ function textOf(reason: SendRefusal): string {
       return 'The wallet was locked or reloaded after this was signed, so nothing was sent. Start again.';
     case 'account-changed':
       return 'The wallet is on another account now, so nothing was sent. Start again.';
+    case 'wallet-changed':
+      return 'Your wallet was changed in another window, so nothing was sent.';
     case 'network-changed':
       return 'The wallet is on another network now, so nothing was sent. Start again.';
     case 'storage-failed':

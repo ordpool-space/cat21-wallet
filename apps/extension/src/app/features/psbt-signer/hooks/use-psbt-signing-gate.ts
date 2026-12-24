@@ -10,6 +10,7 @@ import {
 
 import type { BitcoinInputSigningConfig } from '@shared/crypto/bitcoin/signer-config';
 
+import { assertSigningOwnWallet } from '@app/common/assert-signing-own-wallet';
 import { useCurrentAccountId } from '@app/store/accounts/account';
 import { noteSigning } from '@app/store/unlock-id';
 
@@ -44,8 +45,9 @@ interface PassedSigningGate {
  * What every signature a site asks for passes right before it is made, in the
  * software and the Ledger path alike: the inputs to sign are worked out from
  * the PSBT again, every coin the request spends has to be one the dialog
- * showed and is read afresh from the network, and the dialog is still open
- * after that read. Throws the sentence that says why nothing is signed.
+ * showed and is read afresh from the network, the window's wallet is still the
+ * stored one, and the dialog is still open after these reads. Throws the
+ * sentence that says why nothing is signed.
  */
 export function usePsbtSigningGate() {
   const { accountIndex } = useCurrentAccountId();
@@ -69,6 +71,7 @@ export function usePsbtSigningGate() {
       );
       if (plan.refusal) throw new Error(plan.refusal);
       const coins = await assertCoinsApproved(plan, approval.coins, network);
+      await assertSigningOwnWallet();
       if (!approval.isOpen()) throw new RequestClosedError();
       const refusal = refusalOfExistingSignatures(tx, plan.signedBefore, keys);
       if (refusal) throw new Error(refusal);

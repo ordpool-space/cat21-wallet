@@ -11,6 +11,8 @@ import {
   makeNativeSegwitAddressIndexDerivationPath,
 } from '@leather.io/bitcoin';
 
+// HACK -- Cat21: see useSignDescriptorPsbt.
+import { assertSigningOwnWallet } from '@app/common/assert-signing-own-wallet';
 import { useWalletType } from '@app/common/use-wallet-type';
 import { listenForBitcoinTxLedgerSigning } from '@app/features/ledger/flows/bitcoin-tx-signing/bitcoin-tx-signing-event-listeners';
 import { useLedgerNavigate } from '@app/features/ledger/hooks/use-ledger-navigate';
@@ -155,6 +157,8 @@ export function useSignDescriptorPsbt() {
           descriptor
         );
         const signed = await listenForBitcoinTxLedgerSigning(bytesToHex(tx.toPSBT()));
+        // HACK -- Cat21: asked again, the device can take minutes.
+        await assertSigningOwnWallet();
         // An answer without our signature gets the sentence that says so.
         if (signed) assertUserSigned(signed);
         assertSignedAsShown(tx, signed, approval.shown, { coins, wallet, addressOf });

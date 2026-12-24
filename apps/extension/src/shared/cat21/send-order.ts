@@ -10,6 +10,8 @@ export interface SendOrder {
    * one. Only wallets on a Ledger alone need none.
    */
   unlockId: string | null;
+  /** The id of the stored wallet it was signed for (`wallet-of-window.ts`); null when not known. */
+  walletId: string | null;
   /** The network the person was shown, or the agent's call began on. */
   networkId: string;
   /** Whether a site's request named that network, whatever the wallet is set to. */
