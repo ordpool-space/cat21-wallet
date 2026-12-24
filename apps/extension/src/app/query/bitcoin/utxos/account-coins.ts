@@ -27,10 +27,7 @@ type AskTouched = (outpoints: string[]) => ReturnType<typeof askTouchedAmong>;
  * which pay only when the others do not. A server that does not know a transaction
  * yet still lists its coins as free. Rejects when the service worker cannot tell.
  */
-export async function withoutHeldCoins(
-  totals: UtxoTotals,
-  askTouched: AskTouched
-): Promise<AccountCoins> {
+async function withoutHeldCoins(totals: UtxoTotals, askTouched: AskTouched): Promise<AccountCoins> {
   const spendable = [...totals.available, ...totals.protected];
   if (spendable.length === 0) return { ...totals, held: null };
   const { held, freed } = await askTouched(spendable.map(outpointOf));

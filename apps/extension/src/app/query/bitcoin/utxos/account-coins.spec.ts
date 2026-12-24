@@ -6,13 +6,23 @@ import type { UtxoTotals } from '@leather.io/services';
 
 import type { HeldAs } from '@shared/cat21/spent-outpoints';
 
-import { readAccountCoins, withoutHeldCoins } from './account-coins';
+import { readAccountCoins } from './account-coins';
 
 const service = vi.hoisted(() => ({ getAccountUtxos: vi.fn() }));
 vi.mock('@leather.io/services', async importOriginal => ({
   ...(await importOriginal<object>()),
   getUtxosService: () => service,
 }));
+/** Answers in place of the service worker while it is set. */
+const instead = vi.hoisted((): { ask?(outpoints: string[]): Promise<unknown> } => ({}));
+vi.mock('@shared/cat21/send-messages', async importOriginal => {
+  const original = await importOriginal<typeof import('@shared/cat21/send-messages')>();
+  return {
+    ...original,
+    askTouchedAmong: (...asked: Parameters<typeof original.askTouchedAmong>) =>
+      instead.ask ? instead.ask(asked[1]) : original.askTouchedAmong(...asked),
+  };
+});
 
 function coin(byte: string, value = 10_000): OwnedUtxo {
   return {
@@ -46,11 +56,24 @@ function noted(held: [string, HeldAs][], freed: string[] = []) {
   );
 }
 
+const request = { account: { id: { fingerprint: 'aabbccdd', accountIndex: 0 } } };
+
+/** The account's coins as a window reads them, with this answer of the service worker. */
+function readWith(read: UtxoTotals, ask: ReturnType<typeof noted>) {
+  service.getAccountUtxos.mockResolvedValue(read);
+  instead.ask = ask;
+  return readAccountCoins(request);
+}
+
 describe('the coins of an account', () => {
+  afterEach(() => {
+    instead.ask = undefined;
+  });
+
   it('leave out the ones a transaction of this wallet holds, though the server lists them', async () => {
     const ask = noted([[outpoint('aa'), 'sent']]);
     const read = totals({ available: [coin('aa'), coin('bb')], protected: [coin('cc')] });
-    const coins = await withoutHeldCoins(read, ask);
+    const coins = await readWith(read, ask);
     expect(ask.mock.calls).toEqual([[[outpoint('aa'), outpoint('bb'), outpoint('cc')]]]);
     expect(coins.available).toEqual([coin('bb')]);
     expect(coins.outbound).toEqual([coin('aa')]);
@@ -64,7 +87,7 @@ describe('the coins of an account', () => {
       protected: [coin('cc')],
       unchecked: [{ utxo: coin('cc'), cause: 'cat21-ord: HTTP 503' }],
     });
-    const coins = await withoutHeldCoins(read, noted([[outpoint('cc'), 'sent']]));
+    const coins = await readWith(read, noted([[outpoint('cc'), 'sent']]));
     expect(coins.protected).toEqual([]);
     expect(coins.unchecked).toEqual([]);
     expect(coins.held).toBeNull();
@@ -79,12 +102,12 @@ describe('the coins of an account', () => {
       [outpoint('aa'), first],
       [outpoint('bb'), second],
     ]);
-    expect((await withoutHeldCoins(read, ask)).held).toBe(told);
+    expect((await readWith(read, ask)).held).toBe(told);
   });
 
   it('name a coin that came free again', async () => {
     const read = totals({ available: [coin('aa'), coin('bb')] });
-    const { available, held } = await withoutHeldCoins(read, noted([], [outpoint('aa')]));
+    const { available, held } = await readWith(read, noted([], [outpoint('aa')]));
     expect(available).toEqual([{ ...coin('aa'), isFreedAgain: true }, coin('bb')]);
     expect(held).toBeNull();
   });
@@ -92,18 +115,17 @@ describe('the coins of an account', () => {
   it('are not known when the service worker cannot tell', async () => {
     const read = totals({ available: [coin('aa')] });
     const ask = vi.fn(() => Promise.reject(new Error('no answer')));
-    await expect(withoutHeldCoins(read, ask)).rejects.toThrow('no answer');
+    await expect(readWith(read, ask)).rejects.toThrow('no answer');
   });
 
   it('need no question without a coin to spend', async () => {
     const ask = noted([]);
-    expect(await withoutHeldCoins(totals(), ask)).toEqual({ ...totals(), held: null });
+    expect(await readWith(totals(), ask)).toEqual({ ...totals(), held: null });
     expect(ask).not.toHaveBeenCalled();
   });
 });
 
 describe('a window that reads the coins of an account', () => {
-  const request = { account: { id: { fingerprint: 'aabbccdd', accountIndex: 0 } } };
   afterEach(() => {
     vi.unstubAllGlobals();
   });
