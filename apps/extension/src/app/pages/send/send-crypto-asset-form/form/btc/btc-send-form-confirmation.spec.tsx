@@ -2,9 +2,11 @@
 import { MemoryRouter } from 'react-router';
 
 import * as RadixTooltip from '@radix-ui/react-tooltip';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type MarketData, createMarketData, createMarketPair } from '@leather.io/models';
 import { createMoney } from '@leather.io/utils';
@@ -28,13 +30,20 @@ vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
 }));
 // A transfer of 10 000 sats; decoding loads the signing libraries, which jsdom cannot run.
 vi.mock('@leather.io/bitcoin', () => ({
-  decodeBitcoinTx: () => ({ inputs: [], outputs: [{ amount: 10_000n }] }),
+  decodeBitcoinTx: () => ({
+    inputs: [{ txid: new Uint8Array(32).fill(0xab), index: 3 }],
+    outputs: [{ amount: 10_000n }],
+  }),
 }));
 vi.mock('@scure/btc-signer', () => ({
   Transaction: { fromRaw: () => ({ hex: 'aa' }) },
 }));
 vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
   useCurrentUtxos: () => ({ refetchUtxos: () => Promise.resolve() }),
+}));
+const touched = vi.hoisted(() => vi.fn());
+vi.mock('@shared/cat21/send-messages', () => ({
+  askTouchedAmong: (_connect: unknown, outpoints: string[]) => touched(outpoints),
 }));
 const broadcast = vi.hoisted(() => vi.fn());
 vi.mock('@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction', () => ({
@@ -69,37 +78,52 @@ vi.mock('@app/components/address-displayer/form-address-displayer', () => ({
   FormAddressDisplayer: () => null,
 }));
 
+beforeEach(() => {
+  touched.mockReset().mockResolvedValue({ held: new Map(), freed: new Set() });
+});
 afterEach(cleanup);
+
+/** The page has read what was signed with its coins before. */
+function coinsRead() {
+  return waitFor(() =>
+    expect(screen.getByRole('button', { name: /Confirm and send/u })).toHaveProperty(
+      'disabled',
+      false
+    )
+  );
+}
 
 function renderConfirmation(droppedChange = 0) {
   render(
-    <RadixTooltip.Provider>
-      <MemoryRouter
-        initialEntries={[
-          {
-            pathname: '/send/btc/confirm',
-            state: {
-              tx: 'aa',
-              fee: 500,
-              unsignedTx: 'bb',
-              values: {
-                recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
-                amount: '0.0001',
+    <QueryClientProvider client={new QueryClient()}>
+      <RadixTooltip.Provider>
+        <MemoryRouter
+          initialEntries={[
+            {
+              pathname: '/send/btc/confirm',
+              state: {
+                tx: 'aa',
+                fee: 500,
+                unsignedTx: 'bb',
+                values: {
+                  recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
+                  amount: '0.0001',
+                },
+                isSendingMax: false,
+                choice: { option: 'high' },
+                calculatedAt: Date.now(),
+                change: null,
+                feeRate: 3.0123,
+                droppedChange,
+                time: '~10 min',
               },
-              isSendingMax: false,
-              choice: { option: 'high' },
-              calculatedAt: Date.now(),
-              change: null,
-              feeRate: 3.0123,
-              droppedChange,
-              time: '~10 min',
             },
-          },
-        ]}
-      >
-        <BtcSendFormConfirmation />
-      </MemoryRouter>
-    </RadixTooltip.Provider>
+          ]}
+        >
+          <BtcSendFormConfirmation />
+        </MemoryRouter>
+      </RadixTooltip.Provider>
+    </QueryClientProvider>
   );
   return screen.getByTestId(SendCryptoAssetSelectors.ConfirmationDetailsAssetValue).textContent;
 }
@@ -134,9 +158,10 @@ describe('BtcSendFormConfirmation', () => {
 
   it.each([true, false])(
     'takes no press while it is held, and hands every other one to its guard (%s)',
-    isHeld => {
+    async isHeld => {
       review.isHeld = isHeld;
       renderConfirmation();
+      if (!isHeld) await coinsRead();
       const button = screen.getByRole<HTMLButtonElement>('button', { name: /Confirm and send/u });
       expect(button.disabled).toBe(isHeld);
       review.press.mockClear();
@@ -145,6 +170,35 @@ describe('BtcSendFormConfirmation', () => {
       expect(review.confirm).not.toHaveBeenCalled();
     }
   );
+
+  const signedBefore =
+    'This wallet already signed another transaction with this coin. Only one of the two can go through.';
+  it.each([
+    ['says before the button that its coin was signed for before', [`${'ab'.repeat(32)}:3`]],
+    ['says nothing of a coin that was not', []],
+  ])('%s, and waits for that', async (_, freed) => {
+    review.isHeld = false;
+    const read = Promise.withResolvers<unknown>();
+    touched.mockReturnValue(read.promise);
+    renderConfirmation();
+    const button = screen.getByRole<HTMLButtonElement>('button', { name: /Confirm and send/u });
+    expect(button.disabled).toBe(true);
+    expect(touched.mock.calls).toEqual([[[`${'ab'.repeat(32)}:3`]]]);
+    read.resolve({ held: new Map(), freed: new Set(freed) });
+    await waitFor(() => expect(button.disabled).toBe(false));
+    const note = screen.queryByTestId(SharedComponentsSelectors.SignedBefore);
+    expect(note?.textContent ?? null).toBe(freed.length ? signedBefore : null);
+    if (note) expect(note.compareDocumentPosition(button)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('leaves the answer to the send when that cannot be read', async () => {
+    review.isHeld = false;
+    touched.mockRejectedValue(new Error('unreadable'));
+    renderConfirmation();
+    const button = screen.getByRole<HTMLButtonElement>('button', { name: /Confirm and send/u });
+    await waitFor(() => expect(button.disabled).toBe(false));
+    expect(screen.queryByTestId(SharedComponentsSelectors.SignedBefore)).toBeNull();
+  });
 
   /** Sends the reviewed transaction, which ends with `error`. */
   async function sendEndsWith(error: Error) {

@@ -51,6 +51,11 @@ const mocks = vi.hoisted(() => ({
   areFeesCurrent: true,
   setSelectedFee: vi.fn(),
   declinesTaproot: vi.fn(() => Promise.resolve(false)),
+  touched: vi.fn(),
+}));
+vi.mock('@shared/cat21/send-messages', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  askTouchedAmong: (_connect: unknown, outpoints: string[]) => mocks.touched(outpoints),
 }));
 vi.mock('@app/common/initial-search-params', () => ({
   get initialSearchParams() {
@@ -203,6 +208,7 @@ let site: ReturnType<typeof requestWindow>;
 beforeEach(async () => {
   vi.clearAllMocks();
   mocks.areFeesCurrent = true;
+  mocks.touched.mockResolvedValue({ held: new Map(), freed: new Set() });
   mocks.rates.current = networkRates(1, 2, 3);
   site = requestWindow();
   vi.stubGlobal('chrome', site.chrome);
@@ -407,6 +413,22 @@ describe('the transaction a sendTransfer shows', () => {
     expect(mocks.broadcast).toHaveBeenCalledTimes(1);
     const signed = btc.Transaction.fromRaw(Buffer.from(mocks.broadcast.mock.calls[0][0].tx, 'hex'));
     expect(bytesToHex(signed.getInput(0).txid ?? new Uint8Array())).toBe(otherTxid);
+  });
+
+  it('is approved once it is known which of its coins were signed for before', async () => {
+    const read = Promise.withResolvers<unknown>();
+    mocks.touched.mockReturnValue(read.promise);
+    const page = openPage('mainnet', api.fetch);
+    // The first second of the page is over, and the read still holds the approval.
+    await act(() => new Promise(resolve => setTimeout(resolve, 1_200)));
+    expect(lastActions().isApproveOff).toBe(true);
+    expect(mocks.touched.mock.calls).toEqual([[[`${txid}:0`]]]);
+    await act(async () => {
+      read.resolve({ held: new Map(), freed: new Set([`${txid}:0`]) });
+      await read.promise;
+    });
+    await untilApproveIsOn();
+    expect(page.result.current.isSignedBefore).toBe(true);
   });
 
   it('is gone when the coins no longer cover the send, and back when they do', async () => {

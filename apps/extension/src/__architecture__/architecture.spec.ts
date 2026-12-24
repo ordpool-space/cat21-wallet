@@ -2156,9 +2156,9 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(src).toContain('approveHeldReason={amountMissing}');
     // A policy refusal holds Approve too (HARD RULE #12), so does an answer
     // that leaves open whether the transaction went out, and so does a cat
-    // UTXO still being read or refused.
+    // UTXO still being read or refused, and what was signed with the coins before.
     expect(src).toMatch(
-      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\|\s*!amountShown \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*consentRequestOpen;/
+      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\|\s*!amountShown \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*signedBefore\.isReading \|\|\s*consentRequestOpen;/
     );
     expect(src).toMatch(
       /const consentRequestOpen =\s*consentHoldsApprove\(catUnit, consentOutlook, assetConsents\) \|\| landingRequestOpen;/

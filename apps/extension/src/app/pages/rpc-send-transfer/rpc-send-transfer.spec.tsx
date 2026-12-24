@@ -163,6 +163,20 @@ describe('RpcSendTransfer: change that is part of the fee', () => {
   });
 });
 
+describe('RpcSendTransfer: a coin that was signed for before', () => {
+  it.each([
+    [
+      true,
+      'This wallet already signed another transaction with this coin. Only one of the two can go through.',
+    ],
+    [false, null],
+  ])('%s: %s', (isSignedBefore, note) => {
+    mocks.shown = { ...mocks.shown, isSignedBefore };
+    render(<RpcSendTransfer />);
+    expect(screen.queryByTestId('signed-before')?.textContent ?? null).toBe(note);
+  });
+});
+
 describe('RpcSendTransfer: what is said beside "Approve"', () => {
   const changedLines = [
     'Your coins changed, so the fee was calculated again. Check it and approve again.',

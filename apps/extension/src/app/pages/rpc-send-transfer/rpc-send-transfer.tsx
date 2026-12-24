@@ -28,6 +28,8 @@ import { TransactionError } from '@app/components/rpc-transaction-request/transa
 import { TransactionHeader } from '@app/components/rpc-transaction-request/transaction-header';
 import { TransactionRecipientsLayout } from '@app/components/rpc-transaction-request/transaction-recipients.layout';
 import { TransactionWrapper } from '@app/components/rpc-transaction-request/transaction-wrapper';
+// HACK -- Cat21: a coin of this send was signed for before.
+import { SignedBeforeNote } from '@app/components/signed-before-note';
 import { FeeEditor } from '@app/features/fee-editor/fee-editor';
 import { useFeeEditorContext } from '@app/features/fee-editor/fee-editor.context';
 // HACK -- Cat21: what the request keeps out, named before Approve.
@@ -80,6 +82,7 @@ export function RpcSendTransfer() {
     isNotCovered,
     buildFailure,
     buildAgain,
+    isSignedBefore,
   } = useRpcSendTransferActions();
   const showOverlay = isBroadcasting || isSubmitted;
   // HACK -- Cat21: whether the coins in use are what the request lacks.
@@ -171,6 +174,12 @@ export function RpcSendTransfer() {
           {/* HACK -- Cat21: why the fee is another one than shown before; said beside
               "Approve", where it is seen without scrolling. */}
           {change ? <FeeChangedLine change={change} /> : null}
+          {/* HACK -- Cat21: said beside "Approve" too. */}
+          {isSignedBefore ? (
+            <Box pb="space.03">
+              <SignedBeforeNote isSigned />
+            </Box>
+          ) : null}
           {/* HACK -- Cat21: why "Approve" is off. */}
           {isWaitingForRates ? (
             <Box pb="space.03">

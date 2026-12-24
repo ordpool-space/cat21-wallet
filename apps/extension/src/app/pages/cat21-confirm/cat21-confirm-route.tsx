@@ -15,6 +15,7 @@ import { RouteUrls } from '@shared/route-urls';
 import { useKeptFailures } from '@app/common/hooks/use-kept-failures';
 import { useReadAgainWhileHeld } from '@app/common/hooks/use-read-again-while-held';
 import { Content } from '@app/components/layout';
+import { SignedBeforeNote } from '@app/components/signed-before-note';
 import { Cat21AssetConsent } from '@app/features/cat21-confirmation/cat21-asset-consent';
 import { Cat21CatUnitNotice } from '@app/features/cat21-confirmation/cat21-cat-unit-notice';
 import {
@@ -72,6 +73,7 @@ import {
   mintLandingOf,
 } from '@app/features/cat21-confirmation/cat21-mint-landing';
 import { Cat21ProceedsLine } from '@app/features/cat21-confirmation/cat21-proceeds-line';
+import { useSignedBefore } from '@app/query/bitcoin/utxos/use-signed-before';
 import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market-data/market-data.hooks';
 import { useHasActiveInMemoryWalletSecretKey } from '@app/store/in-memory-key/in-memory-key.selectors';
 import { useCurrentNetworkState } from '@app/store/networks/networks.hooks';
@@ -341,6 +343,15 @@ function Cat21ConfirmRoute() {
   // request never shows a box.
   const confirmable = consentConfirmable(declared);
   const catUnit = useCat21CatUnit(declared, deps, catQueryLoading, tradeNames, confirmable);
+  // The wallet's coins this action spends, for what was signed with them before. The
+  // cat's coin of a bid is the seller's, and an ask spends none.
+  const spentCoin = fundingPreviewCoin(fundingState);
+  const signedBefore = useSignedBefore([
+    ...((declared?.kind === 'transfer' || declared?.kind === 'accept_bid') && 'outpoint' in catUnit
+      ? [catUnit.outpoint]
+      : []),
+    ...(spentCoin ? [outpointOf(spentCoin)] : []),
+  ]);
   // The request to confirm: a transfer's from its preview (the simulated
   // transaction), an accept's from the bid's own outputs.
   const acceptConsentQuery = useQuery({
@@ -924,14 +935,17 @@ function Cat21ConfirmRoute() {
     assetConsents
   );
   const fundingNotice =
-    refusalSentence == null ? (
+    refusalSentence == null && !signedBefore.isSigned ? (
       fundingArea
     ) : (
       <>
-        <styled.p textStyle="body.02" overflowWrap="anywhere" data-testid="cat21-consent-refusal">
-          {refusalSentence}
-        </styled.p>
+        {refusalSentence == null ? null : (
+          <styled.p textStyle="body.02" overflowWrap="anywhere" data-testid="cat21-consent-refusal">
+            {refusalSentence}
+          </styled.p>
+        )}
         {fundingArea}
+        <SignedBeforeNote isSigned={signedBefore.isSigned} />
       </>
     );
   // Every action waits for its amount. The window says why, unless a notice or
@@ -955,6 +969,7 @@ function Cat21ConfirmRoute() {
     policyRefused ||
     outcomeUnknown ||
     catUnitHoldsApprove(catUnit) ||
+    signedBefore.isReading ||
     consentRequestOpen;
   // The button names the action and its amount once the amount is known; an
   // accept whose coin cannot be accepted says so instead.

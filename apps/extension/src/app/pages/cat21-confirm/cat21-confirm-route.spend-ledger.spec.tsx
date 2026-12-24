@@ -93,6 +93,8 @@ interface RouteMocks {
   coins: { txid: string; vout: number; value: number; address: string }[];
   /** The fresh read of the coins a click makes. */
   clickRead(): Promise<void>;
+  /** The coins a transaction the network no longer knows was signed for. */
+  freedCoins(): Promise<Set<string>>;
 }
 
 const mocks = vi.hoisted(
@@ -110,6 +112,7 @@ const mocks = vi.hoisted(
     fundingRead: () => Promise.resolve(),
     coins: [],
     clickRead: () => Promise.resolve(),
+    freedCoins: () => Promise.resolve(new Set()),
   })
 );
 
@@ -161,6 +164,13 @@ vi.mock('@app/store/networks/networks.hooks', () => ({
 vi.mock('@app/store/in-memory-key/in-memory-key.selectors', () => ({
   useHasActiveInMemoryWalletSecretKey: () => true,
 }));
+vi.mock('@shared/cat21/send-messages', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  askTouchedAmong: async (_connect: unknown, outpoints: string[]) => {
+    const freed = await mocks.freedCoins();
+    return { held: new Map(), freed: new Set(outpoints.filter(outpoint => freed.has(outpoint))) };
+  },
+}));
 vi.mock('@app/query/bitcoin/transaction/use-send-transaction', () => ({
   useSendTransaction: () => () => Promise.reject(new Error('no case sends')),
   useNoteTransaction: () => mocks.note,
@@ -210,6 +220,7 @@ beforeEach(() => {
   mocks.coins = [];
   mocks.clickRead = () => Promise.resolve();
   mocks.sign.mockReset();
+  mocks.freedCoins = () => Promise.resolve(new Set());
   mocks.sendMessage.mockClear();
   vi.stubGlobal('chrome', {
     storage: {
@@ -806,6 +817,37 @@ describe('a tick before the coins are read again', () => {
       fireEvent.click(await box());
       await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
       expect(mocks.sign).not.toHaveBeenCalled();
+    },
+    30_000
+  );
+
+  const SIGNED_BEFORE =
+    'This wallet already signed another transaction with this coin. Only one of the two can go through.';
+  it.each<[string, string | undefined, string | null, string | null]>([
+    ['a mint paid with it', undefined, `${CLEAN.txid}:0`, SIGNED_BEFORE],
+    ['a transfer paid with it', CAT_ID, `${CLEAN.txid}:0`, SIGNED_BEFORE],
+    ['a transfer of the cat on it', CAT_ID, `${CAT_ID}:0`, SIGNED_BEFORE],
+    ['a mint paid with another coin', undefined, `${UNREAD.txid}:1`, null],
+  ])(
+    'a coin signed for before is named without a box, and Approve waits for it: %s',
+    async (_, catId, freed, note) => {
+      onCatCoin = [];
+      mocks.request = { mode: 'manual', transport: 'popup', catId };
+      mocks.coins = [CLEAN];
+      const read = Promise.withResolvers<Set<string>>();
+      mocks.freedCoins = () => read.promise;
+      renderRoute();
+      await ledgerAsked();
+      await answerLedger({ ok: true, sats: 0 });
+      await screen.findByTestId('cat21-cost-line', undefined, SETTLED);
+      expect(approve().hasAttribute('disabled')).toBe(true);
+      await act(async () => {
+        read.resolve(new Set(freed ? [freed] : []));
+        await read.promise;
+      });
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SETTLED);
+      expect(screen.queryByTestId('signed-before')?.textContent ?? null).toBe(note);
+      expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
     },
     30_000
   );
