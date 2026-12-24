@@ -4074,6 +4074,23 @@ describe('no request reaches Leather’s API: coins and history come address by 
     );
   });
 
+  it('only the reads that leave out the coins in use ask for the coins of an account', () => {
+    const src = join(EXTENSION_ROOT, 'src');
+    const reading = findFiles([src], SOURCE_EXTS)
+      .filter(file => !/\.spec\.tsx?$/u.test(file))
+      .filter(file => /\bgetUtxosService\b/u.test(liveCode(read(file))))
+      .map(file => relative(src, file));
+    expect(reading.sort()).toEqual([
+      'app/query/bitcoin/utxos/account-coins.ts',
+      'background/background.ts',
+    ]);
+    // The worker's one read, whose users ask for the notes themselves.
+    const worker = liveCode(read(join(src, 'background/background.ts')));
+    expect(worker.match(/getUtxosService\(\)/gu)).toHaveLength(1);
+    expect(worker.match(/availableUtxos: readAvailableUtxos,/gu)).toHaveLength(2);
+    expect(worker.match(/touchedAmong: outpoints => spentCoins\.touchedAmong\(/gu)).toHaveLength(2);
+  });
+
   it('the agent reads its coins through the 30 s cache that never serves a failed read', () => {
     const src = liveCode(read(join(EXTENSION_ROOT, 'src/background/background.ts')));
     expect(src).toContain('const utxos = await agentUtxoCache.get({ fingerprint, descriptor });');

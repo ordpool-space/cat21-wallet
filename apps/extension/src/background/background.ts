@@ -378,6 +378,7 @@ setTimeout(() => {
       readAccount: expected => readPublicAccount(keyAccess, expected),
       spentToday: accountId => spendLedger.spentToday(accountId),
       availableUtxos: readAvailableUtxos,
+      touchedAmong: outpoints => spentCoins.touchedAmong(outpoints),
       cat21OrdClient: getCat21OrdApiClient(),
       feeRates: () => getOrdpoolFeeRatesClient().fetchBitcoinFeeRates({ skipCache: true }),
       orderbook: orderbookReads(),

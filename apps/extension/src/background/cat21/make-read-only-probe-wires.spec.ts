@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { Cat21OrdApiClient, OrdCat21 } from '@leather.io/services';
 
+import type { HeldAs } from '@shared/cat21/spent-outpoints';
 import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
 
 import type { AccountPublic, ExpectedAccount } from './background-signer';
@@ -103,6 +104,9 @@ async function wires(
       { txid: 'bb'.repeat(32), vout: 1, value: 12_000 },
     ])
   );
+  const touchedAmong = vi.fn((_outpoints: readonly string[]) =>
+    Promise.resolve({ held: new Map<string, HeldAs>() })
+  );
   const cat21OrdClient = {
     fetchAddressCat21s: vi.fn<Cat21OrdApiClient['fetchAddressCat21s']>(() =>
       Promise.resolve({ cats: [KEY_A, KEY_B] })
@@ -165,12 +169,13 @@ async function wires(
     readAccount,
     spentToday: opts.spentToday ?? (() => Promise.resolve(120_000)),
     availableUtxos,
+    touchedAmong,
     cat21OrdClient,
     feeRates: () =>
       Promise.resolve({ high: { rate: 12.5 }, standard: { rate: 6 }, low: { rate: 1.2 } }),
     orderbook,
   });
-  return { probes, readAccount, availableUtxos, cat21OrdClient, orderbook };
+  return { probes, readAccount, availableUtxos, touchedAmong, cat21OrdClient, orderbook };
 }
 
 describe('wallet_status: what the agent needs before it acts', () => {
@@ -230,6 +235,7 @@ describe('every call reads the stored state again: nothing is captured', () => {
       readAccount,
       spentToday: () => Promise.resolve(0),
       availableUtxos: () => Promise.resolve([]),
+      touchedAmong: () => Promise.resolve({ held: new Map() }),
       cat21OrdClient: {
         fetchAddressCat21s: () => Promise.resolve({ cats: [] }),
         fetchCat21: () => Promise.reject(new Error('not called')),
@@ -263,6 +269,7 @@ describe('every call reads the stored state again: nothing is captured', () => {
       readAccount: () => Promise.reject(new Error('not called')),
       spentToday: () => Promise.resolve(0),
       availableUtxos: () => Promise.reject(new Error('not called')),
+      touchedAmong: () => Promise.reject(new Error('not called')),
       cat21OrdClient: {
         fetchAddressCat21s: () => Promise.reject(new Error('not called')),
         fetchCat21: () => Promise.reject(new Error('not called')),
@@ -297,6 +304,31 @@ describe('wallet_status still answers when a read it can do without fails', () =
     const status = await probes.readWalletStatus();
     expect(status.spendableSats).toBeNull();
     expect(status.limits).toEqual({ perActionSats: 100_000, remainingTodaySats: 380_000 });
+  });
+
+  it.each<[HeldAs, string]>([
+    ['sent', 'Some of your coins are used by a transaction that is still waiting for a block.'],
+    ['unclear', 'Some of your coins may already be used by an earlier transaction.'],
+  ])(
+    'a coin another transaction holds is no money to spend, and next says so: %s',
+    async (held, why) => {
+      const { probes, touchedAmong } = await wires();
+      const [first, second] = [`${'aa'.repeat(32)}:0`, `${'bb'.repeat(32)}:1`];
+      touchedAmong.mockResolvedValue({ held: new Map([[first, held]]) });
+      const status = await probes.readWalletStatus();
+      expect(touchedAmong.mock.calls).toEqual([[[first, second]]]);
+      expect(status.spendableSats).toBe(12_000);
+      expect(status.next).toMatch(/^Ready: /u);
+      expect(status.next.endsWith(` ${why} spendableSats leaves them out.`)).toBe(true);
+    }
+  );
+
+  it('coins it cannot tell to be free: spendableSats null, the rest answered', async () => {
+    const { probes, touchedAmong } = await wires();
+    touchedAmong.mockRejectedValueOnce(new Error('spent-coins-unreadable'));
+    const status = await probes.readWalletStatus();
+    expect(status.spendableSats).toBeNull();
+    expect(status.paymentAddress).toBe('bc1q-payment');
   });
 
   it('no active account: says so in next, reads no keys', async () => {

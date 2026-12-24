@@ -25,6 +25,8 @@ import {
   fetchCatIdsAtAddress,
   fetchCatIdsAtAddressSkippingOthers,
 } from '@shared/cat21/cat21-ord-cats';
+import { heldCoinsText } from '@shared/cat21/spent-coin-refusals';
+import { worstOf } from '@shared/cat21/spent-outpoints';
 import { LIMITS_UNREADABLE_SENTENCE } from '@shared/cat21/stored-agent-policy';
 
 import { toBidNetwork } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
@@ -32,6 +34,7 @@ import { toBidNetwork } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
 import type { AccountPublic, ExpectedAccount } from './background-signer';
 import { storedAgentAccount } from './decode-agent-policy';
 import { decodeWalletProbeState } from './decode-wallet-probe-state';
+import type { TouchedCoins } from './spent-coins';
 
 /** `wallet_status`: what the agent needs before it acts. */
 interface WalletStatusAnswer {
@@ -44,7 +47,10 @@ interface WalletStatusAnswer {
   paymentAddress: string | null;
   /** Where cats land; null while locked. */
   ordinalsAddress: string | null;
-  /** The spendable sats of the payment address (no cat, no asset); null while locked. */
+  /**
+   * The spendable sats of the payment address: no cat, no asset, and no coin a transaction
+   * of this wallet holds, which `next` says then. Null while locked or not known.
+   */
   spendableSats: number | null;
   /** The per-action limit and what is left of today's (UTC); null without a policy. */
   limits: { perActionSats: number; remainingTodaySats: number } | null;
@@ -100,6 +106,8 @@ interface MakeProbeWiresArgs {
   spentToday(accountId: string): Promise<number>;
   /** The `available` bucket of the native-segwit descriptor. */
   availableUtxos(fingerprint: string, nativeSegwitDescriptor: string): Promise<CoreFundingUtxo[]>;
+  /** Which of these coins a transaction of this wallet holds; rejects when unknown. */
+  touchedAmong(outpoints: readonly string[]): Promise<Pick<TouchedCoins, 'held'>>;
   cat21OrdClient: Pick<Cat21OrdApiClient, 'fetchAddressCat21s' | 'fetchCat21' | 'fetchStatus'>;
   /** The wallet's fee rates (`fetchBitcoinFeeRates`, fresh). */
   feeRates(): Promise<{
@@ -260,6 +268,15 @@ async function orNull<T>(read: () => Promise<T>): Promise<T | null> {
 }
 
 export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
+  /** What the coins of a descriptor can pay, and why some of them cannot. */
+  async function readSpendable(fingerprint: string, descriptor: string) {
+    const coins = await args.availableUtxos(fingerprint, descriptor);
+    const { held } = await args.touchedAmong(coins.map(({ txid, vout }) => `${txid}:${vout}`));
+    const sats = coins
+      .filter(({ txid, vout }) => !held.has(`${txid}:${vout}`))
+      .reduce((sum, { value }) => sum + value, 0);
+    return { sats, held: worstOf([...held.values()]) };
+  }
   // One gate for the wires' lifetime: the service worker builds them once.
   const gate = openRequestGate(MAX_OPEN_REQUESTS_TOTAL);
   const ord = {
@@ -349,14 +366,17 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
       const account = await readAccountOnce(stored.expected);
       const [fingerprint] = stored.expected.accountId.split(':');
       // A coin read that fails leaves the balance unknown; the status stands.
-      const utxos = await orNull(() =>
-        args.availableUtxos(fingerprint, account.nativeSegwitDescriptor)
+      const spendable = await orNull(() =>
+        readSpendable(fingerprint, account.nativeSegwitDescriptor)
       );
       return {
         ...status,
         paymentAddress: account.paymentAddress,
         ordinalsAddress: account.ordinalsAddress,
-        spendableSats: utxos ? utxos.reduce((sum, u) => sum + u.value, 0) : null,
+        spendableSats: spendable ? spendable.sats : null,
+        next: spendable?.held
+          ? `${status.next} ${heldCoinsText(spendable.held)} spendableSats leaves them out.`
+          : status.next,
       };
     },
 

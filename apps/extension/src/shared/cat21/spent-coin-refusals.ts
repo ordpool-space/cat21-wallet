@@ -13,6 +13,13 @@ export function refusalOf(held: HeldAs): Exclude<SpentCoinRefusal, 'spent-coins-
   return held === 'unclear' ? 'coin-maybe-spent' : 'coin-free-soon';
 }
 
+/** What became of the transaction that holds coins of this wallet, in one sentence. */
+export function heldCoinsText(held: HeldAs): string {
+  return held === 'sent'
+    ? 'Some of your coins are used by a transaction that is still waiting for a block.'
+    : 'Some of your coins may already be used by an earlier transaction.';
+}
+
 /**
  * How long an "unconfirmed" outspend answer stands. An hour is about six blocks:
  * most transactions are confirmed by then and never asked for again. Each ask is
