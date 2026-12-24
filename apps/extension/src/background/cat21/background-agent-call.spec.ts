@@ -1095,19 +1095,36 @@ describe('a coin another transaction of this wallet holds', () => {
     ]);
   });
 
-  it('is chosen last once the network freed it', async () => {
+  it('is left to the person once the network freed it', async () => {
     const held = [outpointOf(FUNDING)];
     const { wires, broadcast, spentCoins, clock } = await account([FUNDING, SECOND], held);
     clock.ms += RELEASE_MS;
     await spentCoins.touchedAmong(held);
     clock.ms += SECOND_LOOK_MS;
-    expect(await runAutonomousCat21Call(mint, wires)).toMatchObject({ ok: true });
-    expect(await runAutonomousCat21Call(mint, wires)).toMatchObject({ ok: true });
     // FUNDING is the smaller coin, which the choice by value takes first.
+    expect(await runAutonomousCat21Call(mint, wires)).toMatchObject({ ok: true });
+    vi.mocked(wires.availableUtxos).mockResolvedValue([FUNDING]);
+    expect(await runAutonomousCat21Call(mint, wires)).toMatchObject({
+      ok: false,
+      value: { detail: expect.stringContaining('coin-signed-before: ') },
+    });
     expect(broadcast.mock.calls.map(([rawHex]) => inputsOf(rawHex))).toEqual([
       [outpointOf(SECOND)],
-      [outpointOf(FUNDING)],
     ]);
+  });
+
+  it('is not the cat of a call either once the network freed it', async () => {
+    const held = [`${CAT_TXID}:0`];
+    const { wires, broadcast, ledger, spentCoins, clock } = await account([FUNDING], held);
+    clock.ms += RELEASE_MS;
+    await spentCoins.touchedAmong(held);
+    clock.ms += SECOND_LOOK_MS;
+    expect(await runAutonomousCat21Call(transfer, wires)).toMatchObject({
+      ok: false,
+      value: { detail: expect.stringContaining('coin-signed-before: ') },
+    });
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
   });
 
   it('may be any coin when the notes cannot be read: nothing is signed', async () => {

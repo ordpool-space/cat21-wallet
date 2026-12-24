@@ -28,7 +28,7 @@
  * next look `UNCONFIRMED_ASK_MS` later.
  *
  * A coin freed this way stays known as `freed`, with the transactions it was held for
- * (`freedFrom`): it is chosen after all others, and one of them can still come later.
+ * (`freedFrom`): only a person uses it, after all others, since one of them can still come later.
  *
  * Storage that cannot be read, holds another shape or does not take a note
  * refuses (`SpentCoinsError`); it is never read as empty.
@@ -321,7 +321,7 @@ interface HoldOptions {
 export interface TouchedCoins {
   /** Not to be spent, and how each is held. */
   held: ReadonlyMap<string, HeldAs>;
-  /** Held once and free again: chosen after all others. */
+  /** Held once and free again: chosen after all others, and never by the agent. */
   freed: ReadonlySet<string>;
 }
 

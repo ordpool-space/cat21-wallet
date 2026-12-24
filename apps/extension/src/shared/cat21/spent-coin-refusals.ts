@@ -20,6 +20,17 @@ export function heldCoinsText(held: HeldAs): string {
     : 'Some of your coins may already be used by an earlier transaction.';
 }
 
+/** What a person reads before sending with a coin of an earlier transaction, or signing it for a site. */
+export const SIGNED_BEFORE =
+  'This wallet already signed another transaction with this coin. Only one of the two can go through.';
+
+/**
+ * Why the agent leaves a coin alone that the network has freed: an earlier transaction can still
+ * spend it, and whether to use it all the same is for the person to say.
+ */
+export const LEFT_TO_THE_PERSON =
+  'coin-signed-before: This wallet already signed another transaction with this coin, so nothing was signed. Only the person can use the coin again, in the wallet.';
+
 /**
  * How long an "unconfirmed" outspend answer stands. An hour is about six blocks:
  * most transactions are confirmed by then and never asked for again. Each ask is

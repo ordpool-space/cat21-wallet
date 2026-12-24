@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { askStandingOf } from '@shared/cat21/send-messages';
 import { signingFailure } from '@shared/cat21/send-refusals';
+import { SIGNED_BEFORE } from '@shared/cat21/spent-coin-refusals';
 
 /** Starts with `cat21-ord-`, so the persisted query cache leaves it out: the key holds outpoints. */
 const coinStandingQuery = 'cat21-ord-psbt-coin-standing';
@@ -11,8 +12,6 @@ const coinStandingCopy = {
     'This coin is used by a transaction that is still waiting for a block, so nothing was signed. Try again once it is confirmed.',
   maybeSpent:
     'This coin may already be used by an earlier transaction, so nothing was signed. Try again in about 10 minutes.',
-  signedBefore:
-    'This wallet already signed another transaction with this coin. Only one of the two can go through.',
 };
 
 interface CoinStandingView {
@@ -66,7 +65,7 @@ export function useCoinStanding({
     isReading: outpoints.length > 0 && data === undefined && !error,
     refusal: refusalOfStanding(),
     canReadAgain: error !== null,
-    note: isSignedBefore ? coinStandingCopy.signedBefore : null,
+    note: isSignedBefore ? SIGNED_BEFORE : null,
     readAgain() {
       void refetch({ cancelRefetch: false });
     },

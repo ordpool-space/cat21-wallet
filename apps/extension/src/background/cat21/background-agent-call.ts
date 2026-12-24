@@ -38,7 +38,7 @@ import { bidToNote } from '@shared/cat21/bid-to-note';
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
 import type { SendOrder } from '@shared/cat21/send-order';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
-import { refusalOf, spentCoinText } from '@shared/cat21/spent-coin-refusals';
+import { LEFT_TO_THE_PERSON, refusalOf, spentCoinText } from '@shared/cat21/spent-coin-refusals';
 import { type HeldAs, worstOf } from '@shared/cat21/spent-outpoints';
 import { LIMITS_UNREADABLE, withLimitsSentence } from '@shared/cat21/stored-agent-policy';
 
@@ -246,16 +246,16 @@ export async function runAutonomousCat21Call(
           .fetchCat(catId)
           .then(async found => {
             const coin = resolveCatFundingUtxo(found, networkLabel);
-            const { held } = await touchedOrRefuse(wires, [coin]);
+            const { held, freed } = await touchedOrRefuse(wires, [coin]);
             const outcome = held.get(outpointOf(coin));
             if (outcome) throw new Error(heldCoinText(outcome));
+            if (freed.has(outpointOf(coin))) throw new Error(LEFT_TO_THE_PERSON);
             return { coin };
           })
           .catch((error: unknown) => ({ error }));
   const [fingerprint] = expected.accountId.split(':');
   const heldOutcomes = new Set<HeldAs>();
-  let takesFreedCoins = false;
-  let leftOutFreedCoins = false;
+  let hasFreedCoins = false;
 
   const postBid = wires.bidPoster(message => signer.signOrderbookSessionMessage(message));
   const publishAsk = wires.askPublisher(message => signer.signOrderbookSessionMessage(message));
@@ -284,10 +284,10 @@ export async function runAutonomousCat21Call(
         const coins = await wires.availableUtxos(fingerprint, account.nativeSegwitDescriptor);
         const { held, freed } = await touchedOrRefuse(wires, coins);
         for (const outcome of held.values()) heldOutcomes.add(outcome);
-        const free = coins.filter(coin => !held.has(outpointOf(coin)));
-        if (takesFreedCoins) return free;
-        leftOutFreedCoins = freed.size > 0;
-        return free.filter(coin => !freed.has(outpointOf(coin)));
+        // A coin the network has freed again stays with the person: an earlier
+        // transaction can still spend it.
+        if (freed.size > 0) hasFreedCoins = true;
+        return coins.filter(coin => !held.has(outpointOf(coin)) && !freed.has(outpointOf(coin)));
       } catch (err) {
         throw new Error(`funding-read-failed: ${err instanceof Error ? err.message : String(err)}`);
       }
@@ -334,14 +334,10 @@ export async function runAutonomousCat21Call(
   };
 
   const service = new Cat21RpcService(deps);
-  let result = await runDeclared(service, declared);
-  // Coins the network freed again pay only when no other coin does.
-  if (isFundingRefused(result) && leftOutFreedCoins) {
-    takesFreedCoins = true;
-    result = await runDeclared(service, declared);
-  }
+  const result = await runDeclared(service, declared);
   const worst = worstOf([...heldOutcomes]);
-  if (result.ok || worst === null || !isFundingRefused(result)) return result;
+  if (result.ok || !isFundingRefused(result)) return result;
+  if (worst === null && !hasFreedCoins) return result;
   // Whether the coins that are left out are why none can pay: the same call over all
   // coins, which ends where it would sign.
   let wouldPay = false;
@@ -359,7 +355,7 @@ export async function runAutonomousCat21Call(
     declared
   );
   if (!wouldPay) return result;
-  const why = heldCoinText(worst);
+  const why = worst === null ? LEFT_TO_THE_PERSON : heldCoinText(worst);
   const detail = `${result.value.detail} (${why})`;
   return { ok: false, value: { ...result.value, detail } };
 }
