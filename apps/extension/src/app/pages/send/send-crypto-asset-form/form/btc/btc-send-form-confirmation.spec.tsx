@@ -93,7 +93,7 @@ function coinsRead() {
   );
 }
 
-function renderConfirmation(droppedChange = 0) {
+function renderConfirmation(droppedChange = 0, typedAmount = '0.0001') {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <RadixTooltip.Provider>
@@ -107,7 +107,7 @@ function renderConfirmation(droppedChange = 0) {
                 unsignedTx: 'bb',
                 values: {
                   recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
-                  amount: '0.0001',
+                  amount: typedAmount,
                 },
                 isSendingMax: false,
                 choice: { option: 'high' },
@@ -154,6 +154,12 @@ describe('BtcSendFormConfirmation', () => {
     expect(text).toContain('Sending0.00010000 BTC');
     expect(text).toContain('Fee0.00000500 BTCChosen rate: 3.01 sat/vB');
     expect(text).not.toContain('too small to send back');
+  });
+
+  it('shows the amount the transaction pays, not the typed one', () => {
+    expect(renderConfirmation(0, '0.0002')).toContain('0.0001');
+    expect(reviewText()).toContain('Sending0.00010000 BTC');
+    expect(reviewText()).not.toContain('0.0002');
   });
 
   it.each([true, false])(
