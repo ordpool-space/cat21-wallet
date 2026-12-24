@@ -989,6 +989,17 @@ describe('a coin another transaction of this wallet holds', () => {
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
   });
 
+  it('is not named when it would not pay either', async () => {
+    const few = { ...FUNDING, value: 300 };
+    const { wires, broadcast, ledger } = await account([few], [outpointOf(few)]);
+    const result = await runAutonomousCat21Call(mint, wires);
+    const detail = result.ok ? '' : result.value.detail;
+    expect(detail).toMatch(/^funding-pick-failed: /u);
+    expect(detail).not.toContain('coin-already-spent');
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+
   it('does not move with its cat, and nothing is signed', async () => {
     const { wires, broadcast, ledger } = await account([FUNDING], [`${CAT_TXID}:0`]);
     const result = await runAutonomousCat21Call(transfer, wires);

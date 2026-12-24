@@ -304,7 +304,7 @@ export function txidOfInscriptionId(inscriptionId: string): string {
 
 /**
  * Map preview state to notice content. CTA gating is `isApproveBlocked`. `held` says
- * that a transaction of this wallet holds coins which would pay otherwise.
+ * how a transaction of this wallet holds the coins that would cover a shortfall.
  */
 export function describeFundingNotice(
   state: FundingPreviewState,

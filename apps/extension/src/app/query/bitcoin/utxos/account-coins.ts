@@ -1,3 +1,4 @@
+import type { OwnedUtxo } from '@leather.io/models';
 import { type AccountRequest, type UtxoTotals, getUtxosService } from '@leather.io/services';
 
 import { askTouchedAmong } from '@shared/cat21/send-messages';
@@ -10,6 +11,8 @@ export interface AccountCoins extends UtxoTotals {
    * otherwise: `sent` when any of them is known to be out, null without such a coin.
    */
   held?: HeldAs | null;
+  /** Those coins; none is named while `held` is null. */
+  heldCoins?: OwnedUtxo[];
 }
 
 function outpointOf({ txid, vout }: { txid: string; vout: number }): string {
@@ -39,6 +42,7 @@ export async function withoutHeldCoins(
       .map(coin => (freed.has(outpointOf(coin)) ? { ...coin, isFreedAgain: true } : coin));
   }
   const known = new Set(totals.outbound.map(outpointOf));
+  const heldCoins = totals.available.filter(coin => held.has(outpointOf(coin)));
   return {
     ...totals,
     available: split(totals.available),
@@ -48,7 +52,8 @@ export async function withoutHeldCoins(
       ...totals.outbound,
       ...spendable.filter(coin => held.has(outpointOf(coin)) && !known.has(outpointOf(coin))),
     ],
-    held: worstOf(totals.available.flatMap(coin => held.get(outpointOf(coin)) ?? [])),
+    held: worstOf(heldCoins.flatMap(coin => held.get(outpointOf(coin)) ?? [])),
+    ...(heldCoins.length > 0 ? { heldCoins } : {}),
   };
 }
 

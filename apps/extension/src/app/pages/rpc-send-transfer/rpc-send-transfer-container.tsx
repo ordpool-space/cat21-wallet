@@ -29,6 +29,7 @@ import { spendableSats } from '@app/features/plain-send-coins/plain-send-coins.m
 import {
   coversEveryOption,
   usePlainSendFeeQuotes,
+  withHeldCoins,
 } from '@app/features/plain-send-coins/plain-send-fees';
 import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
 import { useCurrentBtcBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
@@ -70,6 +71,14 @@ export function RpcSendTransferContainer() {
   /* HACK -- Cat21: the coins the request may spend, and whether they cover it
      at every offered fee rate. */
   const sendCoins = usePlainSendCoins();
+  // Whether it would be covered with the coins a transaction of this wallet holds.
+  const { lastQuotes: quotesWithHeld } = usePlainSendFeeQuotes({
+    recipients,
+    utxos: sendCoins.held ? withHeldCoins(sendCoins) : [],
+    isSendingMax: false,
+    enabled: Boolean(sendCoins.held),
+  });
+  const heldWouldCover = quotesWithHeld != null && coversEveryOption(quotesWithHeld);
   const {
     quotes,
     lastQuotes,
@@ -148,7 +157,11 @@ export function RpcSendTransferContainer() {
   if (fallsShort)
     return (
       <WaitingRequest>
-        <PlainSendHeld coins={sendCoins} hold={{ kind: 'shortfall' }} onReject={closeWindow} />
+        <PlainSendHeld
+          coins={sendCoins}
+          hold={{ kind: 'shortfall', held: heldWouldCover ? sendCoins.held : null }}
+          onReject={closeWindow}
+        />
       </WaitingRequest>
     );
   /* HACK -- Cat21: what the request can pay from is the spendable coins'

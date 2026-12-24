@@ -7,6 +7,8 @@ import { getOrdpoolOrdBasePath } from '@leather.io/services';
 import { Button } from '@leather.io/ui';
 import { createMoney } from '@leather.io/utils';
 
+import type { HeldAs } from '@shared/cat21/spent-outpoints';
+
 import { formatCurrency } from '@app/common/currency-formatter';
 import { useReadAgainWhileHeld } from '@app/common/hooks/use-read-again-while-held';
 import { readFailureReason } from '@app/common/read-failure-reason';
@@ -183,11 +185,12 @@ export function PlainSendCoinsNotice({ coins }: PlainSendCoinsNoticeProps) {
 
 /**
  * Why a plain send is held: its coins are not settled, the spendable coins
- * fall short, or the send cannot be priced at all (`reason` says why).
+ * fall short (`held`: how the coins are held that would do), or the send cannot
+ * be priced at all (`reason` says why).
  */
 type PlainSendHold =
   | { kind: 'coins' }
-  | { kind: 'shortfall' }
+  | { kind: 'shortfall'; held: HeldAs | null }
   | { kind: 'invalid'; reason: string };
 
 interface PlainSendHeldProps {
@@ -214,7 +217,7 @@ export function PlainSendHeld({ coins, hold, onReject }: PlainSendHeldProps) {
         <TransactionError
           isInsufficientBalance
           isLoading={false}
-          text={notEnoughText(coins.held, 'Available balance insufficient')}
+          text={notEnoughText(hold.held, 'Available balance insufficient')}
         />
       ) : null}
       {hold.kind === 'invalid' ? <FormError text={hold.reason} /> : null}

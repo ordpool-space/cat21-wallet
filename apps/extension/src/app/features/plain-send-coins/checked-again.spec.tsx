@@ -142,6 +142,7 @@ vi.mock('@app/pages/rpc-send-transfer/use-rpc-send-transfer', () => ({
 vi.mock('./plain-send-fees', () => ({
   usePlainSendFeeQuotes: () => ({ quotes: {}, lastQuotes: {} }),
   coversEveryOption: () => mocks.covers,
+  heldForShortfall: () => null,
 }));
 function SendTransferPage() {
   return (

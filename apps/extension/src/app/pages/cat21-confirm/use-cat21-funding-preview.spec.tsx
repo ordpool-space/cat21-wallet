@@ -57,14 +57,20 @@ import type { Cat21AccountContext, Cat21RpcDeps } from '@background/cat21/cat21-
 import type {
   Cat21AcceptBidIntent,
   Cat21CreateAskIntent,
+  Cat21Intent,
   Cat21MintIntent,
   Cat21PlaceBidIntent,
   Cat21TransferIntent,
 } from '@background/cat21/types';
 
 import { fundingSetKey } from './funding-set-key';
-import { fundingPreviewApplies, simulateFundingPreview } from './simulate-funding-preview';
+import {
+  fundingPreviewApplies,
+  simulateFundingPreview,
+  wouldPayWith,
+} from './simulate-funding-preview';
 import { useCat21FundingPreview } from './use-cat21-funding-preview';
+import { useHeldForShortfall } from './use-held-for-shortfall';
 
 /**
  * The manual pre-approve funding preview (mint, transfer, buy): the pure
@@ -658,6 +664,54 @@ function wrapper(client = new QueryClient({ defaultOptions: { queries: { retry: 
     return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   };
 }
+
+describe('coins in use are why an action falls short', () => {
+  const small = coin('c', 600);
+
+  function heldFor(intent: Cat21Intent, inUse: CoreFundingUtxo[]) {
+    const deps = previewDeps([small]);
+    const spent = { held: 'sent' as const, heldCoins: inUse, setKey: fundingSetKey([small]) };
+    const { result } = renderHook(
+      () => {
+        const preview = useCat21FundingPreview(
+          intent,
+          deps,
+          false,
+          false,
+          null,
+          spent.setKey,
+          false
+        );
+        return useHeldForShortfall(intent, deps, spent, preview);
+      },
+      { wrapper: wrapper() }
+    );
+    return { result, deps };
+  }
+
+  it.each([
+    ['mint', MINT],
+    ['transfer', TRANSFER],
+    ['buy', BUY],
+  ])('when they would pay for it: %s', async (_label, intent) => {
+    const { result, deps } = heldFor(intent, [coin('e', 100_000)]);
+    await waitFor(() => expect(result.current).toBe('sent'), UNTIL_SIMULATED);
+    for (const signs of [deps.signSilently, deps.signWithConfirmation, deps.signBidInputs]) {
+      expect(signs).not.toHaveBeenCalled();
+    }
+  });
+
+  it('not when it would lack bitcoin with them too, nor while nothing is missing', async () => {
+    const few = [coin('e', 700)];
+    expect(await wouldPayWith(few, BUY, previewDeps([small]))).toBe(false);
+    expect(await wouldPayWith([coin('e', 100_000)], BUY, previewDeps([small]))).toBe(true);
+    const enough = previewDeps([coin('f', 100_000)]);
+    expect((await simulateFundingPreview(BUY, enough, null)).status).toBe('ready');
+    const { result } = heldFor(BUY, few);
+    await act(() => new Promise<void>(resolve => setTimeout(resolve, 300)));
+    expect(result.current).toBeNull();
+  });
+});
 
 describe('describeCostLine over the real SDK simulation', () => {
   // What leaves the paying coin (its value less the change) must equal the

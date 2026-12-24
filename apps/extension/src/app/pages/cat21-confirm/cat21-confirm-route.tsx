@@ -96,6 +96,7 @@ import { useCat21FundingPreview } from './use-cat21-funding-preview';
 import { useCat21RequestFromUrl } from './use-cat21-request-from-url';
 import { useCat21RpcDeps, useCat21SpentToday } from './use-cat21-rpc-deps';
 import { useFreshFundingUtxos } from './use-fresh-funding-utxos';
+import { useHeldForShortfall } from './use-held-for-shortfall';
 import { withShownCoinNames } from './with-shown-coin-names';
 
 /**
@@ -311,7 +312,8 @@ function Cat21ConfirmRoute() {
   // Notice + CTA gate from one model so they cannot disagree. mint, transfer and
   // buy have a preview; create-ask and accept-bid spend no funding coin and
   // are `not-applicable` (no notice, CTA ungated).
-  const fundingModel = describeFundingNotice(fundingState, fundingUtxos.held);
+  const heldForShortfall = useHeldForShortfall(intent, deps, fundingUtxos, fundingState);
+  const fundingModel = describeFundingNotice(fundingState, heldForShortfall);
   // Once the funds are there, a refusal from before them goes with the wait: the
   // next click is checked anew, against the limits too. An answer that the
   // transaction may have gone out stays, and holds Approve.

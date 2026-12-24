@@ -55,6 +55,7 @@ describe('the coins of an account', () => {
     expect(coins.available).toEqual([coin('bb')]);
     expect(coins.outbound).toEqual([coin('aa')]);
     expect(coins.held).toBe('sent');
+    expect(coins.heldCoins).toEqual([coin('aa')]);
   });
 
   it('leave out a held coin among the protected ones, which was no money to spend', async () => {

@@ -33,6 +33,7 @@ import { useFeeEditorContext } from '@app/features/fee-editor/fee-editor.context
 // HACK -- Cat21: what the request keeps out, named before Approve.
 import { notEnoughText } from '@app/features/plain-send-coins/not-enough-text';
 import { PlainSendCoinsNotice } from '@app/features/plain-send-coins/plain-send-coins-notice';
+import { heldForShortfall } from '@app/features/plain-send-coins/plain-send-fees';
 import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
 // HACK -- Cat21: says that the request ended.
 import { PsbtRefusal } from '@app/features/psbt-signer/psbt-request-network';
@@ -81,6 +82,8 @@ export function RpcSendTransfer() {
     buildAgain,
   } = useRpcSendTransferActions();
   const showOverlay = isBroadcasting || isSubmitted;
+  // HACK -- Cat21: whether the coins in use are what the request lacks.
+  const held = heldForShortfall(sendCoins, shownRate, { recipients, isSendingMax: false });
 
   const totalFiatValue = useMemo(() => {
     /* HACK -- Cat21: the shown transaction's fee. Upstream:
@@ -194,7 +197,7 @@ export function RpcSendTransfer() {
             isInsufficientBalance={isInsufficientBalance}
             */
             isInsufficientBalance={isInsufficientBalance || isNotCovered}
-            text={notEnoughText(sendCoins.held, 'Available balance insufficient')}
+            text={notEnoughText(held, 'Available balance insufficient')}
           />
         </Approver.Actions>
       </Approver>

@@ -31,6 +31,7 @@ import type {
 import { accountOwnAddresses } from '@background/cat21/account-own-addresses';
 import {
   type Cat21RpcDeps,
+  type WalletFundingUtxo,
   resolveWalletFundingTopology,
   walletNetworkToSdkNetwork,
 } from '@background/cat21/cat21-rpc.service';
@@ -238,6 +239,24 @@ export async function simulateFundingPreview(
     }
     throw err;
   }
+}
+
+/** Whether the action could be paid if `heldCoins` were free as well. */
+export async function wouldPayWith(
+  heldCoins: readonly WalletFundingUtxo[],
+  intent: Cat21Intent,
+  deps: Cat21RpcDeps
+): Promise<boolean> {
+  const state = await simulateFundingPreviewOrThrow(
+    intent,
+    {
+      ...deps,
+      spendableUtxos: async address => [...(await deps.spendableUtxos(address)), ...heldCoins],
+    },
+    null
+  );
+  if (state.status !== 'ready' && state.status !== 'asset-notice') return false;
+  return !state.mintLanding?.refusal;
 }
 
 function isCoin(coin: CoreFundingUtxo, other: CoreFundingUtxo | null): boolean {

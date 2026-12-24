@@ -6,8 +6,12 @@ import {
 } from '@leather.io/bitcoin';
 import type { BitcoinTransactionFeeQuote, OwnedUtxo } from '@leather.io/models';
 
+import type { HeldAs } from '@shared/cat21/spent-outpoints';
+
 import type { BitcoinFeeRatesData } from '@app/query/bitcoin/fees/bitcoin-fee-rates.hooks';
 import { useCurrentFeeRates } from '@app/query/bitcoin/fees/current-fee-rates';
+
+import type { PlainSendCoinsView } from './use-plain-send-coins';
 
 type FeeOption = 'low' | 'standard' | 'high';
 
@@ -50,7 +54,7 @@ function invalidReason(error: unknown): string {
  */
 function feeQuoteOverCoins(
   feeRate: number,
-  { recipients, utxos, isSendingMax }: FeeQuoteArgs
+  { recipients, utxos, isSendingMax }: Omit<FeeQuoteArgs, 'enabled'>
 ): FeeQuoteResult {
   // The selection sorts the list it is given in place; it gets a copy.
   const args = { feeRate, recipients, utxos: [...utxos] };
@@ -75,6 +79,27 @@ function feeQuoteOverCoins(
     }
     return { state: 'invalid', reason: invalidReason(error) };
   }
+}
+
+/** A plain send's coins, with the ones a transaction of this wallet holds. */
+type CoinsWithHeld = Pick<PlainSendCoinsView, 'spendable' | 'held' | 'heldCoins'>;
+
+export function withHeldCoins({ spendable, heldCoins }: CoinsWithHeld): OwnedUtxo[] {
+  return [...spendable, ...heldCoins];
+}
+
+/**
+ * How the coins are held that a send lacks at `feeRate`: null when it would lack bitcoin
+ * with them too, or while the rate is not known.
+ */
+export function heldForShortfall(
+  coins: CoinsWithHeld,
+  feeRate: number | null,
+  send: Pick<FeeQuoteArgs, 'recipients' | 'isSendingMax'>
+): HeldAs | null {
+  if (!coins.held || !feeRate) return null;
+  const { state } = feeQuoteOverCoins(feeRate, { ...send, utxos: withHeldCoins(coins) });
+  return state === 'covered' ? coins.held : null;
 }
 
 function quoteOf(result: FeeQuoteResult): BitcoinTransactionFeeQuote | null {

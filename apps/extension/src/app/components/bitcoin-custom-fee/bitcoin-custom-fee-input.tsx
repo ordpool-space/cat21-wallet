@@ -15,6 +15,7 @@ import { useOnMount } from '@app/common/hooks/use-on-mount';
 import { notEnoughText } from '@app/features/plain-send-coins/not-enough-text';
 import { plainSendCopy } from '@app/features/plain-send-coins/plain-send-coins-notice';
 import { plainSendCta } from '@app/features/plain-send-coins/plain-send-coins.model';
+import { heldForShortfall } from '@app/features/plain-send-coins/plain-send-fees';
 import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
 
 import { ErrorLabel } from '../error-label';
@@ -68,7 +69,10 @@ export function BitcoinCustomFeeInput({
   const hasError = hasInsufficientBalanceError || unknownError || customInsufficientBalanceError;
   const errorMessage =
     hasInsufficientBalanceError || customInsufficientBalanceError
-      ? notEnoughText(sendCoins.held, 'Insufficient funds')
+      ? notEnoughText(
+          heldForShortfall(sendCoins, Number(field.value), { recipients, isSendingMax }),
+          'Insufficient funds'
+        )
       : 'Unknown error';
 
   function processFeeValue(feeRate: string) {

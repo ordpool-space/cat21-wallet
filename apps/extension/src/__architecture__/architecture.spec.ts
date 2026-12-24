@@ -2105,7 +2105,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(src).toMatch(
       /useCat21FundingPreview\(\s*intent,\s*deps,\s*fundingQueryLoading,\s*catQueryLoading,\s*pickedCoin,\s*fundingUtxos\.setKey,\s*fundingUtxos\.readFailed\s*\)/
     );
-    expect(src).toMatch(/describeFundingNotice\(fundingState, fundingUtxos\.held\)/);
+    expect(src).toMatch(/describeFundingNotice\(fundingState, heldForShortfall\)/);
     // The coin picker comes from the same preview state, never a second source.
     expect(src).toMatch(/describeFundingPicker\(fundingState, fundingViewContext\)/);
     expect(src).toMatch(/<Cat21FundingPicker/);

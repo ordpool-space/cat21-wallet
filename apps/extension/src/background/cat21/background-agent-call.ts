@@ -342,7 +342,23 @@ export async function runAutonomousCat21Call(
   }
   const worst = worstOf([...heldOutcomes]);
   if (result.ok || worst === null || !isFundingRefused(result)) return result;
-  // The coins that are left out are why none can pay.
+  // Whether the coins that are left out are why none can pay: the same call over all
+  // coins, which ends where it would sign.
+  let wouldPay = false;
+  function endHere() {
+    wouldPay = true;
+    return Promise.reject(new Error('this call signs nothing'));
+  }
+  await runDeclared(
+    new Cat21RpcService({
+      ...deps,
+      spendableUtxos: () => wires.availableUtxos(fingerprint, account.nativeSegwitDescriptor),
+      signSilently: endHere,
+      signBidInputs: endHere,
+    }),
+    declared
+  );
+  if (!wouldPay) return result;
   const why = heldCoinText(worst);
   const detail = `${result.value.detail} (${why})`;
   return { ok: false, value: { ...result.value, detail } };

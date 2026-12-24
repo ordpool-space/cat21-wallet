@@ -62,6 +62,7 @@ function view(overrides: Partial<PlainSendCoinsView>): PlainSendCoinsView {
     readAgain: () => Promise.resolve(),
     coinsUnknown: null,
     held: null,
+    heldCoins: [],
     ...overrides,
   };
 }

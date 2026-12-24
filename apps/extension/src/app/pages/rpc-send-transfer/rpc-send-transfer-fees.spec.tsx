@@ -25,7 +25,12 @@ import { RpcSendTransferContainer } from './rpc-send-transfer-container';
 const mocks = vi.hoisted(() => ({
   fetchBitcoinFeeRates: vi.fn(),
   settings: { network: { id: 'mainnet' } },
-  coins: { spendable: new Array<unknown>(), status: 'ready' },
+  coins: {
+    spendable: new Array<unknown>(),
+    status: 'ready',
+    held: new Array<string>().at(0),
+    heldCoins: new Array<unknown>(),
+  },
 }));
 vi.mock('@leather.io/services', () => ({
   getOrdpoolFeeRatesClient: () => ({ fetchBitcoinFeeRates: mocks.fetchBitcoinFeeRates }),
@@ -35,7 +40,9 @@ vi.mock('@app/features/plain-send-coins/use-plain-send-coins', () => ({
   usePlainSendCoins: () => mocks.coins,
 }));
 vi.mock('@app/features/plain-send-coins/plain-send-coins-notice', () => ({
-  PlainSendHeld: () => <p>Checking the coins</p>,
+  PlainSendHeld: ({ hold }: { hold: { kind: string; held?: string | null } }) => (
+    <p>{hold.kind === 'shortfall' ? `Short, held: ${hold.held}` : 'Checking the coins'}</p>
+  ),
   PlainSendCoinsNotice: () => null,
 }));
 vi.mock('@app/components/loading-spinner', () => ({ LoadingSpinner: () => <p>Loading</p> }));
@@ -110,7 +117,7 @@ function pass(ms: number) {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(START);
-  mocks.coins = { spendable: [coin('a1')], status: 'ready' };
+  mocks.coins = { spendable: [coin('a1')], status: 'ready', held: undefined, heldCoins: [] };
   mocks.fetchBitcoinFeeRates.mockReset();
 });
 afterEach(() => {
@@ -146,9 +153,21 @@ it('keeps the choice while the coins are checked again', async () => {
   mocks.coins = { ...mocks.coins, status: 'checking' };
   again();
   expect(text()).toBe('CAT-21 walletChecking the coins');
-  mocks.coins = { spendable: [coin('a1'), coin('b2')], status: 'ready' };
+  mocks.coins = { ...mocks.coins, spendable: [coin('a1'), coin('b2')], status: 'ready' };
   again();
   expect(text()).toBe('Rate 1');
+});
+
+it.each([
+  [500_000, 'sent'],
+  [15_000, null],
+])('says whether the coins in use are what is missing: %i sats', async (value, held) => {
+  mocks.fetchBitcoinFeeRates.mockResolvedValue(rates(2));
+  const heldCoins = [{ ...coin('b2'), value }];
+  mocks.coins = { ...mocks.coins, spendable: [], held: 'sent', heldCoins };
+  const { text } = openWindow();
+  await pass(10);
+  expect(text()).toBe(`CAT-21 walletShort, held: ${held}`);
 });
 
 describe('Cancel in the fee editor goes back to the choice the window showed', () => {

@@ -69,6 +69,7 @@ describe('useFreshFundingUtxos', () => {
       readFailed: false,
       setKey: 'aa:0:1000',
       held: null,
+      heldCoins: [],
     });
   });
 
