@@ -724,12 +724,12 @@ describe('the last look, once the coins are noted', () => {
     const onJoined = vi.fn();
     const person = worker.send(order(TX_A), { onJoined });
     await vi.waitFor(() => expect(onJoined).toHaveBeenCalledTimes(1));
-    return { ...all, ...worker, agent, person, answer };
+    return { ...all, ...worker, agent, person, answer, onJoined };
   }
   const refusal = new SendRefusedError('limits-changed');
 
   it('refuses the agent: a person who joined sends it once, with a note of their own', async () => {
-    const { agent, person, answer, post, items, heldNow } = await joinedByAPerson();
+    const { agent, person, answer, post, items, heldNow, onJoined } = await joinedByAPerson();
     const notes: unknown[] = [];
     post.mockImplementation(async () => {
       notes.push(structuredClone(items.get('cat21:spent-coins')));
@@ -741,6 +741,7 @@ describe('the last look, once the coins are noted', () => {
     expect(ofAgent).toEqual({ status: 'rejected', reason: refusal });
     expect(ofPerson).toEqual({ status: 'fulfilled', value: spendOf(TX_A).txid });
     expect(post).toHaveBeenCalledTimes(1);
+    expect(onJoined).toHaveBeenCalledTimes(1);
     expect(notes).toEqual([{ [COIN]: expect.objectContaining({ notes: [expect.anything()] }) }]);
     expect(await heldNow()).toEqual({ [COIN]: 'sent' });
   });
@@ -766,6 +767,35 @@ describe('the last look, once the coins are noted', () => {
     });
     expect(post).not.toHaveBeenCalled();
     expect(await heldNow()).toEqual({ [COIN]: 'unclear' });
+  });
+
+  it('refuses the agent and its note stays: storage that works again at once changes nothing', async () => {
+    const { agent, person, answer, post, storage } = await joinedByAPerson();
+    storage.isFull = true;
+    answer.reject(refusal);
+    const recovered = agent.catch(() => void (storage.isFull = false));
+    const [ofPerson] = await Promise.allSettled([person, recovered]);
+    expect(ofPerson).toMatchObject({
+      status: 'rejected',
+      reason: { reason: 'spent-coins-unreadable' },
+    });
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('refuses the agent: who comes later joins the person who is sending it', async () => {
+    const { agent, person, answer, post, send } = await joinedByAPerson();
+    const request = Promise.withResolvers<Response>();
+    post.mockImplementation(() => request.promise);
+    answer.reject(refusal);
+    await expect(agent).rejects.toBe(refusal);
+    await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    const hasJoined = Promise.withResolvers<void>();
+    const later = send(order(TX_A), { onJoined: hasJoined.resolve });
+    await hasJoined.promise;
+    request.resolve(new Response('ab'.repeat(32)));
+    const { txid } = spendOf(TX_A);
+    expect(await Promise.all([person, later])).toEqual([txid, txid]);
+    expect(post).toHaveBeenCalledTimes(1);
   });
 
   it('allows it and the outcome is unknown: the person who joined hears just that', async () => {

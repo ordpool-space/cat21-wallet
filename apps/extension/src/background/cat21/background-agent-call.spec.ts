@@ -1879,6 +1879,19 @@ describe('the limits are read once more right before what the agent signed leave
     expect(await heldOf(all)).toEqual({});
   });
 
+  it('names the wallet when both the wallet and the limits refuse', async () => {
+    const all = await account();
+    whileTheLookWaits(all, ({ unlock, storePolicy }) => {
+      unlock.id = null;
+      storePolicy({ ...POLICY, enabled: false });
+    });
+    expect(await runAutonomousCat21Call(mint, all.wires)).toEqual({
+      ok: false,
+      value: { reason: 'broadcast-failed', detail: LOCKED },
+    });
+    expect(all.broadcast).not.toHaveBeenCalled();
+  });
+
   it('reads all of it at the same time', async () => {
     const all = await account();
     const { signerFor, readUnlockId } = all.wires;
