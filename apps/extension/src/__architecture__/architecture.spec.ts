@@ -4120,6 +4120,18 @@ describe('no request reaches Leather’s API: coins and history come address by 
     expect(worker.match(/touchedAmong: outpoints => spentCoins\.touchedAmong\(/gu)).toHaveLength(2);
   });
 
+  it('the worker hears of a change of the wallet and asks the network about a coin', () => {
+    const worker = liveCode(read(join(EXTENSION_ROOT, 'src/background/background.ts')));
+    expect(worker).toContain(
+      'const walletChangeMark = createWalletChangeMark({ onChanged: chrome.storage.onChanged });'
+    );
+    expect(worker.match(/\bchangeMark: walletChangeMark,/gu)).toHaveLength(1);
+    // Each coin at the built-in server of its own network.
+    expect(worker).toMatch(
+      /\breadSpend: \(network, question\) =>\s*readCoinSpend\(defaultNetworksKeyedById\[network\]\.chain\.bitcoin\.bitcoinUrl, question\),/u
+    );
+  });
+
   it('the agent reads its coins through the 30 s cache that never serves a failed read', () => {
     const src = liveCode(read(join(EXTENSION_ROOT, 'src/background/background.ts')));
     expect(src).toContain('const utxos = await agentUtxoCache.get({ fingerprint, descriptor });');
