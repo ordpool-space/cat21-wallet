@@ -5,6 +5,7 @@ import { HDKey } from '@scure/bip32';
 import { generateMnemonic, mnemonicToSeedSync } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english';
 import * as btc from '@scure/btc-signer';
+import { stackAddress } from '@tests/browser-run';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
@@ -55,7 +56,7 @@ import {
 
 // On this machine and answered by a route: nothing listens on the port.
 const siteUrl = 'http://localhost:4821/';
-const electrsUrl = process.env.E2E_ELECTRS_URL ?? 'http://localhost:3010';
+const electrsUrl = stackAddress(process.env, 'E2E_ELECTRS_HOST_PORT');
 const coinBtc = 0.0005;
 const feeSats = 1_000n;
 const regtest = { bech32: 'bcrt', pubKeyHash: 0x6f, scriptHash: 0xc4, wif: 0xef };

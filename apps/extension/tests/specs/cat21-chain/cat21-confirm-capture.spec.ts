@@ -31,6 +31,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
  *
  * Run (CAT21_UX_CAPTURE_DIR picks the output dir; PW_CHROMIUM_EXE points at an
  * installed Chrome-for-Testing so no browser is re-downloaded):
+ * The variables of playwright.config.chain.ts have to be set as well.
  *   CAT21_UX_CAPTURE_DIR=/path/to/ux-round2/cat21-wallet \
  *   PW_CHROMIUM_EXE="~/Library/Caches/ms-playwright/chromium-1234/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing" \
  *     pnpm --filter @leather.io/extension exec playwright test \

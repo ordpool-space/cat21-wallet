@@ -75,6 +75,8 @@ All integration tests can be run using:
 pnpm test:integration
 ```
 
+CI runs them. On any other machine the command stops unless the run was agreed on and says so with `BROWSER_RUN_RELEASED=1`; `--list` always works.
+
 To run a suite of tests you can use:
 
 ```bash

@@ -1,4 +1,5 @@
 import { type BrowserContext, type Page, type Route } from '@playwright/test';
+import { namedContainer, stackAddress } from '@tests/browser-run';
 import { getTestSoftwareAccountDefaultWalletState } from '@tests/page-object-models/onboarding.page';
 import { execFileSync } from 'node:child_process';
 import {
@@ -75,12 +76,10 @@ export function ignoreClosedContext(
  *     rewrites that host -> localhost:8080.
  */
 
-// Endpoints + container name are env-overridable so the same specs run against
-// the local `docker-compose.regtest.yml` stack (defaults) OR the CI
-// `consumer-environment` stack, which uses identical ports but a
-// `ordpool-e2e-consumer-*` container prefix. Defaults are the local names, so
-// nothing changes for a local run.
-const BITCOIND_CONTAINER = process.env.E2E_BITCOIND_CONTAINER ?? 'ordpool-e2e-bitcoind';
+// Containers and ports come from the slot of the stack started for the run, so the same
+// specs run against `docker-compose.regtest.yml` OR the CI `consumer-environment` stack.
+// Neither has a default: `docker exec` mines and pays in whatever stack it reaches. By
+// hand, see playwright.config.chain.ts for the whole command.
 const MINER_WALLET = 'e2e-miner';
 /**
  * Funds cat mints only. Specs send cats to miner addresses, so a miner coin
@@ -90,14 +89,13 @@ const MINER_WALLET = 'e2e-miner';
  * cat always takes output 0, so its coins never carry a cat.
  */
 const MINTER_WALLET = 'e2e-cat-minter';
-const ELECTRS_BASE = process.env.E2E_ELECTRS_URL ?? 'http://localhost:3010';
-const CAT21_ORD_BASE = process.env.E2E_CAT21_ORD_URL ?? 'http://localhost:8080';
+const ELECTRS_BASE = stackAddress(process.env, 'E2E_ELECTRS_HOST_PORT');
+const CAT21_ORD_BASE = stackAddress(process.env, 'E2E_ORD_HOST_PORT');
 // The full ord (`--index-sats --index-runes`, NO --index-cat21), the second
 // `/output` source the four-class funding-safety scan reads (inscriptions +
 // runes + rare sats). The wallet's classify port hits `ord.ordpool.space`; the
-// route rewrite below forwards it here. Kept in step with the SDK seed helpers'
-// REGTEST_ORD_STOCK_URL (same :8081 default).
-const ORD_STOCK_BASE = process.env.E2E_ORD_STOCK_URL ?? 'http://localhost:8081';
+// route rewrite below forwards it here. The SDK seed helpers read the same port.
+const ORD_STOCK_BASE = stackAddress(process.env, 'E2E_ORD_STOCK_HOST_PORT');
 
 /**
  * The harness reads the regtest indexes with the content-scan setting the
@@ -114,7 +112,8 @@ const regtestScan: ClassifyOutpointOptions['contentScan'] = {
  * regtest chain (BACKEND_NETWORK=regtest, ORD_API_URL -> local cat21-ord,
  * MariaDB). The create-ask flow publishes a real ask here — no stub.
  */
-const ORDERBOOK_BACKEND_BASE = process.env.E2E_ORDERBOOK_BACKEND_URL ?? 'http://127.0.0.1:3333';
+const ORDERBOOK_BACKEND_BASE =
+  process.env.E2E_ORDERBOOK_BACKEND_URL || '<E2E_ORDERBOOK_BACKEND_URL>';
 
 /**
  * Built-in sBTC-devenv network id (WalletDefaultNetworkConfigurationIds.sbtcDevenv).
@@ -131,7 +130,7 @@ const WALLET_BITCOIN_PATH_PREFIX = '/api/proxy';
 function bitcoinCli(args: string[], wallet?: string): string {
   const base = [
     'exec',
-    BITCOIND_CONTAINER,
+    namedContainer(process.env, 'REGTEST_BITCOIND_CONTAINER'),
     'bitcoin-cli',
     '-regtest',
     '-rpcuser=ordpool',
