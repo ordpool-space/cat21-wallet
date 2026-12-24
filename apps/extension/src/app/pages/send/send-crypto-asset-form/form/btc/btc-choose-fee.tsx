@@ -26,6 +26,8 @@ import { useValidateBitcoinSpend } from '@app/features/bitcoin-choose-fee/hooks/
 import { PageHeader } from '@app/features/container/headers/page.header';
 // HACK -- Cat21: the plain send's one source of coins.
 import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
+// HACK -- Cat21: see `StartAgainNote` below.
+import { StartAgainNote } from '@app/routes/start-again-note';
 import { useAccountRequest } from '@app/services/accounts/use-account-request';
 
 import { useSendBitcoinAssetContextState } from '../../family/bitcoin/components/send-bitcoin-asset-container';
@@ -127,6 +129,8 @@ function BtcChooseFeeOfOwner() {
       <PageHeader title="Send" />
       <Content>
         <Page>
+          {/* HACK -- Cat21: why a send that was reviewed starts again here. */}
+          <StartAgainNote />
           {/* HACK -- Cat21: a send that cannot be priced says why. */}
           {pricingError ? <FormError text={pricingError} /> : null}
           <NotSignedNotice text={notSigned} onClose={closeNotSigned} />

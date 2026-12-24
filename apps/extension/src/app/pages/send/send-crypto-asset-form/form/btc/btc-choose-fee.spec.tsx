@@ -25,6 +25,7 @@ vi.mock('./use-btc-choose-fee', () => ({
     closeNotSigned: mocks.close,
   }),
 }));
+vi.mock('@app/routes/start-again-note', () => ({ StartAgainNote: () => null }));
 vi.mock('react-router', () => ({ Outlet: () => <p>the step of a device</p> }));
 vi.mock('@app/common/hooks/use-location-state', () => ({
   useLocationStateWithCache: (key: string) =>

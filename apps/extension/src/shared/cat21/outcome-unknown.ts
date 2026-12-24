@@ -35,6 +35,21 @@ export function errorPageState(error: unknown, of: string) {
   return { error, ...(isOutcomeUnknown(error) ? { isOutcomeUnknown: true, of } : {}) };
 }
 
+/**
+ * What the state of a page after a send or a request says of its transaction. `none` is a page
+ * nobody opened with an outcome: it says nothing about a transaction. `late` is one whose send
+ * was over once its own page was gone (`LateResult`).
+ */
+export function outcomeOfState(state: unknown): 'none' | 'failed' | 'unknown' | 'late' {
+  if (typeof state !== 'object' || state === null) return 'none';
+  if ('isOutcomeUnknown' in state && state.isOutcomeUnknown === true) return 'unknown';
+  if ('late' in state && (state.late === 'sent' || state.late === 'failed')) return 'late';
+  const isFailed =
+    ('error' in state && state.error !== undefined) ||
+    ('title' in state && state.title !== undefined);
+  return isFailed ? 'failed' : 'none';
+}
+
 /** What the page after a request of a site is opened with when its transaction was not sent. */
 export function requestErrorState(error: unknown, message: string, of: string) {
   return isOutcomeUnknown(error)

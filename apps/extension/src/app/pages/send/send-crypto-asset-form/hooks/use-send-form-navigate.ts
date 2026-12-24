@@ -14,6 +14,8 @@ import { RouteUrls } from '@shared/route-urls';
 
 // HACK -- Cat21: whom a send is made for.
 import { useMadeFor } from '@app/common/made-for';
+// HACK -- Cat21: see `toConfirmAndSignBtcTransaction`.
+import { currentPageLoad } from '@app/common/page-load';
 // HACK -- Cat21: what the review page needs to calculate a fee again.
 import type { FeeChoice } from '@app/features/shown-fee/fee-choice';
 import type { FeeChange } from '@app/features/shown-fee/shown-transaction';
@@ -122,7 +124,8 @@ export function useSendFormNavigate() {
         const reviewed: ReviewedSend = { ...state, madeFor };
         return navigate(RouteUrls.SendBtcConfirmation, {
           replace: state.change != null,
-          state: reviewed,
+          // A page of an earlier page load does not send (`startOfAction`).
+          state: { ...reviewed, madeIn: currentPageLoad() },
         });
       },
       toConfirmAndSignStxTransaction(tx: StacksTransactionWire, showFeeChangeWarning: boolean) {

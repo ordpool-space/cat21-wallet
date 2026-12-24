@@ -11,6 +11,7 @@ import { ledgerStacksTxSigningRoutes } from '@app/features/ledger/flows/stacks-t
 import { StacksHighFeeWarningContainer } from '@app/features/stacks-high-fee-warning/stacks-high-fee-warning-container';
 import { SendBtcDisabled } from '@app/pages/send/choose-crypto-asset/send-btc-disabled';
 import { AccountGate } from '@app/routes/account-gate';
+import { NeedsContent } from '@app/routes/needs-content';
 
 import { BroadcastError } from '../broadcast-error/broadcast-error';
 import { ChooseCryptoAsset } from '../choose-crypto-asset/choose-crypto-asset';
@@ -53,7 +54,8 @@ const broadcastErrorSheetRoute = (
 );
 
 /* HACK -- Cat21: a send page asks for coins only of a wallet that this window stored or read
-   at its start, and that is unlocked. Upstream:
+   at its start, and that is unlocked. A page that needs what it was opened with is shown only
+   with it (`NeedsContent`). Upstream:
   <Route>
 */
 export const sendCryptoAssetFormRoutes = (
@@ -84,13 +86,41 @@ export const sendCryptoAssetFormRoutes = (
         {bitcoinRecipientAccountsSheetRoute}
       </Route>
       <Route path={RouteUrls.SendBtcDisabled} element={<SendBtcDisabled />} />
-      <Route path={RouteUrls.SendBtcError} element={<BroadcastError />} />
+      <Route
+        path={RouteUrls.SendBtcError}
+        element={
+          <NeedsContent page={RouteUrls.SendBtcError}>
+            <BroadcastError />
+          </NeedsContent>
+        }
+      />
 
-      <Route path={RouteUrls.SendBtcConfirmation} element={<BtcSendFormConfirmation />} />
-      <Route path={RouteUrls.SendBtcChooseFee} element={<BtcChooseFee />}>
+      <Route
+        path={RouteUrls.SendBtcConfirmation}
+        element={
+          <NeedsContent page={RouteUrls.SendBtcConfirmation}>
+            <BtcSendFormConfirmation />
+          </NeedsContent>
+        }
+      />
+      <Route
+        path={RouteUrls.SendBtcChooseFee}
+        element={
+          <NeedsContent page={RouteUrls.SendBtcChooseFee}>
+            <BtcChooseFee />
+          </NeedsContent>
+        }
+      >
         {ledgerBitcoinTxSigningRoutes}
       </Route>
-      <Route path={RouteUrls.SentBtcTxSummary} element={<BtcSentSummary />} />
+      <Route
+        path={RouteUrls.SentBtcTxSummary}
+        element={
+          <NeedsContent page={RouteUrls.SentBtcTxSummary}>
+            <BtcSentSummary />
+          </NeedsContent>
+        }
+      />
     </Route>
 
     <Route

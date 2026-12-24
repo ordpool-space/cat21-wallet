@@ -10,8 +10,10 @@ import { Button } from '@leather.io/ui';
 import { RouteUrls } from '@shared/route-urls';
 
 import { useMadeFor } from '@app/common/made-for';
+import { currentPageLoad } from '@app/common/page-load';
 import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
+import { StartAgainNote } from '@app/routes/start-again-note';
 import { useCurrentAccountId } from '@app/store/accounts/account';
 import { useNativeSegwitAccountIndexAddressIndexZero } from '@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks';
 
@@ -113,7 +115,12 @@ function CreateAskForm() {
         }
         setCatLookupError(null);
         void navigate(RouteUrls.Cat21CreateAskConfirm, {
-          state: { intent: createAskIntentFor(result, cat.catId), madeFor },
+          state: {
+            intent: createAskIntentFor(result, cat.catId),
+            catNumber: result.catNumber,
+            madeFor,
+            madeIn: currentPageLoad(),
+          },
         });
       }}
     >
@@ -136,6 +143,7 @@ function CreateAskForm() {
                   ? 'List a cat for sale'
                   : `List Cat${NBSP}#${typedCatNumber} for sale`}
               </styled.h1>
+              <StartAgainNote />
               <styled.p textStyle="body.02">
                 Set an asking price and publish this cat to the CAT-21 orderbook. Buyers browse the
                 orderbook and can purchase it at your price. You can change the price by listing it

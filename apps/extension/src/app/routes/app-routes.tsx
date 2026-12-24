@@ -65,6 +65,7 @@ import { Unlock } from '@app/pages/unlock';
 import { ViewSecretKey } from '@app/pages/view-secret-key/view-secret-key';
 import { AccountGate } from '@app/routes/account-gate';
 import { ReceiveModalWrapper } from '@app/routes/components/receive-modal-wrapper';
+import { NeedsContent } from '@app/routes/needs-content';
 import { receiveRoutes } from '@app/routes/receive-routes';
 import { legacyRequestRoutes } from '@app/routes/request-routes';
 import { rpcRequestRoutes } from '@app/routes/rpc-routes';
@@ -149,7 +150,9 @@ function useAppRoutes() {
               path={RouteUrls.IncreaseBtcFee}
               element={
                 <AccountGate>
-                  <IncreaseBtcFeeSheet />
+                  <NeedsContent page={RouteUrls.IncreaseBtcFee}>
+                    <IncreaseBtcFeeSheet />
+                  </NeedsContent>
                 </AccountGate>
               }
             >
@@ -356,7 +359,9 @@ function useAppRoutes() {
             path={RouteUrls.Cat21MintConfirm}
             element={
               <AccountGate>
-                <Cat21ConfirmDialogRoute />
+                <NeedsContent page={RouteUrls.Cat21MintConfirm}>
+                  <Cat21ConfirmDialogRoute />
+                </NeedsContent>
               </AccountGate>
             }
           />
@@ -364,7 +369,9 @@ function useAppRoutes() {
             path={RouteUrls.Cat21TransferConfirm}
             element={
               <AccountGate>
-                <Cat21ConfirmDialogRoute />
+                <NeedsContent page={RouteUrls.Cat21TransferConfirm}>
+                  <Cat21ConfirmDialogRoute />
+                </NeedsContent>
               </AccountGate>
             }
           />
@@ -372,7 +379,9 @@ function useAppRoutes() {
             path={RouteUrls.Cat21CreateAskConfirm}
             element={
               <AccountGate>
-                <Cat21ConfirmDialogRoute />
+                <NeedsContent page={RouteUrls.Cat21CreateAskConfirm}>
+                  <Cat21ConfirmDialogRoute />
+                </NeedsContent>
               </AccountGate>
             }
           />
@@ -380,7 +389,9 @@ function useAppRoutes() {
             path={RouteUrls.Cat21AcceptBidConfirm}
             element={
               <AccountGate>
-                <Cat21ConfirmDialogRoute />
+                <NeedsContent page={RouteUrls.Cat21AcceptBidConfirm}>
+                  <Cat21ConfirmDialogRoute />
+                </NeedsContent>
               </AccountGate>
             }
           />
@@ -388,7 +399,9 @@ function useAppRoutes() {
             path={RouteUrls.Cat21BuyConfirm}
             element={
               <AccountGate>
-                <Cat21ConfirmDialogRoute />
+                <NeedsContent page={RouteUrls.Cat21BuyConfirm}>
+                  <Cat21ConfirmDialogRoute />
+                </NeedsContent>
               </AccountGate>
             }
           />

@@ -80,7 +80,9 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
       accountId: `${getMnemonicRootKeyFingerprint(words)}:0`,
       networkId: 'mainnet',
     };
-    function reviewOf({ amount, to, isSendingMax }: typeof payment, rawTx: string) {
+    async function reviewOf({ amount, to, isSendingMax }: typeof payment, rawTx: string) {
+      // The page takes only what was made since the window was last unlocked.
+      const { currentPageLoad } = await import('@app/common/page-load');
       return {
         tx: rawTx,
         unsignedTx: rawTx,
@@ -94,6 +96,7 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
         change: null,
         time: '',
         madeFor,
+        madeIn: currentPageLoad(),
       };
     }
     /** The review page asks the service worker as it opens. A send is answered once it is told to. */
@@ -114,7 +117,7 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
     async function confirmSend(app: OpenApp, sent = payment) {
       const order = nextOrder();
       const { rawTx, txid } = await signedTransaction(sent.coin);
-      const review = reviewOf(sent, rawTx);
+      const review = await reviewOf(sent, rawTx);
       await act(() => app.router.navigate(RouteUrls.SendBtcConfirmation, { state: review }));
       await pressConfirm();
       return { answer: await order, txid };
@@ -483,10 +486,7 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
           path: RouteUrls.SendBtcChooseFee,
           state: { values: { recipient: to, amount, symbol: 'btc' }, isSendingMax, madeFor },
         }),
-        review: (open: typeof payment) => ({
-          path: RouteUrls.SendBtcConfirmation,
-          state: reviewOf(open, '00'),
-        }),
+        review: () => ({ path: RouteUrls.SendBtcConfirmation, state: null }),
       };
       it.each([
         ['the form', 'form', payment, payment, 'unknown', RouteUrls.Home],
@@ -521,7 +521,7 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
         await unlock();
         const { rawTx } = await signedTransaction(1);
         const { path, state: given } = pagesOfSend[name](open);
-        const state = name === 'review' ? reviewOf(open, rawTx) : given;
+        const state = name === 'review' ? await reviewOf(open, rawTx) : given;
         await act(() => app.router.navigate(path, { replace: true, state }));
         await ended();
         await hear(() => answer(answers[result](txid)));

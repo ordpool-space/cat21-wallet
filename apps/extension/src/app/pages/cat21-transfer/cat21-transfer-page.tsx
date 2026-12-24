@@ -9,8 +9,10 @@ import { Button } from '@leather.io/ui';
 import { RouteUrls } from '@shared/route-urls';
 
 import { useMadeFor } from '@app/common/made-for';
+import { currentPageLoad } from '@app/common/page-load';
 import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
+import { StartAgainNote } from '@app/routes/start-again-note';
 
 import { Cat21FormField } from '../cat21-shared/cat21-form-field';
 import { FormFields } from '../cat21-shared/form-fields';
@@ -72,7 +74,12 @@ function TransferForm() {
         }
         setCatLookupError(null);
         void navigate(RouteUrls.Cat21TransferConfirm, {
-          state: { intent: transferIntentFor(result, cat.catId), madeFor },
+          state: {
+            intent: transferIntentFor(result, cat.catId),
+            catNumber: result.catNumber,
+            madeFor,
+            madeIn: currentPageLoad(),
+          },
         });
       }}
     >
@@ -84,6 +91,7 @@ function TransferForm() {
           <Content>
             <Flex direction="column" gap="space.05" px="space.05">
               <styled.h1 textStyle="heading.03">Send a cat</styled.h1>
+              <StartAgainNote />
               <styled.p textStyle="body.02">
                 Send one of your cats to another address. You pay only the network fee; the next
                 screen shows it before you sign.

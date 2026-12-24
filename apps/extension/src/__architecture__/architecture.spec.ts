@@ -1763,8 +1763,59 @@ describe('iter 13c: Mint page + home action wire', () => {
   it('mint page submit navigates to Cat21MintConfirm with intent in location.state', () => {
     const src = read(join(EXTENSION_ROOT, 'src/app/pages/cat21-mint/cat21-mint-page.tsx'));
     expect(src).toMatch(
-      /navigate\(RouteUrls\.Cat21MintConfirm,\s*\{\s*state:\s*\{\s*intent:\s*result\.intent,\s*madeFor\s*\}\s*\}\)/
+      /navigate\(RouteUrls\.Cat21MintConfirm,\s*\{\s*state:\s*\{\s*intent:\s*result\.intent,\s*madeFor,\s*madeIn:\s*currentPageLoad\(\)\s*\},?\s*\}\)/
     );
+  });
+});
+
+describe('the pages of a bitcoin payment stand behind the password', () => {
+  it('the higher fee, and every page of a send', () => {
+    const app = liveCode(read(join(EXTENSION_ROOT, 'src/app/routes/app-routes.tsx')));
+    expect(app).toMatch(
+      /path=\{RouteUrls\.IncreaseBtcFee\}\s*element=\{\s*<AccountGate>\s*<NeedsContent page=\{RouteUrls\.IncreaseBtcFee\}>\s*<IncreaseBtcFeeSheet \/>\s*<\/NeedsContent>\s*<\/AccountGate>/u
+    );
+    const send = liveCode(
+      read(
+        join(
+          EXTENSION_ROOT,
+          'src/app/pages/send/send-crypto-asset-form/send-crypto-asset-form.routes.tsx'
+        )
+      )
+    );
+    // The gate stands around all of them, and the pages of bitcoin stand in the container's group.
+    expect(send).toMatch(
+      /sendCryptoAssetFormRoutes = \(\s*<Route\s*element=\{\s*<AccountGate>\s*<Outlet \/>\s*<\/AccountGate>\s*\}\s*>/u
+    );
+    const group =
+      /<Route element=\{<SendBitcoinAssetContainer \/>\}>([\s\S]*?)\n {4}<\/Route>/u.exec(
+        send
+      )?.[1] ?? '';
+    const pages = [
+      'BtcSendForm',
+      'BtcChooseFee',
+      'BtcSendFormConfirmation',
+      'BroadcastError',
+      'BtcSentSummary',
+    ];
+    expect(pages.filter(page => group.includes(`<${page} />`))).toEqual(pages);
+    for (const page of pages) expect(send.split(`<${page} />`)).toHaveLength(2);
+  });
+
+  it('every page that needs its content is shown through the one check for it', () => {
+    const table = liveCode(read(join(EXTENSION_ROOT, 'src/app/routes/start-of-action.ts')));
+    const listed = Array.from(table.matchAll(/^ {2}\[(RouteUrls\.\w+)\]/gmu), match => match[1]);
+    const routes = [
+      'src/app/routes/app-routes.tsx',
+      'src/app/pages/send/send-crypto-asset-form/send-crypto-asset-form.routes.tsx',
+    ].map(file => liveCode(read(join(EXTENSION_ROOT, file))));
+    const checked = routes.flatMap(source =>
+      Array.from(
+        source.matchAll(/path=\{(RouteUrls\.\w+)\}\s*element=\{[^}]*?<NeedsContent page=\{\1\}>/gu),
+        match => match[1]
+      )
+    );
+    expect(listed).toHaveLength(10);
+    expect(checked.sort()).toEqual(listed.sort());
   });
 });
 
@@ -1786,7 +1837,7 @@ describe('iter 13de: Transfer + Create-Ask form pages', () => {
   it('Transfer page submit navigates to Cat21TransferConfirm with intent in location.state', () => {
     const src = read(join(EXTENSION_ROOT, 'src/app/pages/cat21-transfer/cat21-transfer-page.tsx'));
     expect(src).toMatch(
-      /navigate\(RouteUrls\.Cat21TransferConfirm,\s*\{\s*state:\s*\{\s*intent:\s*transferIntentFor\(result,\s*cat\.catId\),\s*madeFor\s*\},?\s*\}\)/
+      /navigate\(RouteUrls\.Cat21TransferConfirm,\s*\{\s*state:\s*\{\s*intent:\s*transferIntentFor\(result,\s*cat\.catId\),\s*catNumber:\s*result\.catNumber,\s*madeFor,\s*madeIn:\s*currentPageLoad\(\),?\s*\},?\s*\}\)/
     );
   });
 
@@ -1795,7 +1846,7 @@ describe('iter 13de: Transfer + Create-Ask form pages', () => {
       join(EXTENSION_ROOT, 'src/app/pages/cat21-create-ask/cat21-create-ask-page.tsx')
     );
     expect(src).toMatch(
-      /navigate\(RouteUrls\.Cat21CreateAskConfirm,\s*\{\s*state:\s*\{\s*intent:\s*createAskIntentFor\(result,\s*cat\.catId\),\s*madeFor\s*\},?\s*\}\)/
+      /navigate\(RouteUrls\.Cat21CreateAskConfirm,\s*\{\s*state:\s*\{\s*intent:\s*createAskIntentFor\(result,\s*cat\.catId\),\s*catNumber:\s*result\.catNumber,\s*madeFor,\s*madeIn:\s*currentPageLoad\(\),?\s*\},?\s*\}\)/
     );
   });
 

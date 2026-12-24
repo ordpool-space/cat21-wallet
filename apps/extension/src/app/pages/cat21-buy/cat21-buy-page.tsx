@@ -10,8 +10,10 @@ import { Button } from '@leather.io/ui';
 import { RouteUrls } from '@shared/route-urls';
 
 import { useMadeFor } from '@app/common/made-for';
+import { currentPageLoad } from '@app/common/page-load';
 import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
+import { StartAgainNote } from '@app/routes/start-again-note';
 
 import { Cat21FormField } from '../cat21-shared/cat21-form-field';
 import { shownFieldErrors } from '../cat21-shared/field-errors';
@@ -77,6 +79,7 @@ function BuyForm() {
     <Content>
       <Flex direction="column" gap="space.05" px="space.05">
         <styled.h1 textStyle="heading.03">Place a bid</styled.h1>
+        <StartAgainNote />
         <styled.p textStyle="body.02">
           Name your price for a cat (a bid, known as an offer in ord). Nothing leaves your wallet
           until the seller accepts. Paste the seller’s ask link, or enter a cat number to find it on
@@ -168,7 +171,7 @@ function BuyForm() {
               }
               setGlobalError(null);
               void navigate(RouteUrls.Cat21BuyConfirm, {
-                state: { intent: result.intent, madeFor },
+                state: { intent: result.intent, madeFor, madeIn: currentPageLoad() },
               });
             }}
           >

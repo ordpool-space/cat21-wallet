@@ -1,8 +1,10 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Outlet } from 'react-router';
 
 // HACK -- Cat21: see its use below.
 import { endMissedLock, missedLockReason, subscribeToMissedLock } from '@app/common/missed-lock';
+// HACK -- Cat21: what was made before the password belongs to the time before.
+import { noteUnlockedHere } from '@app/common/page-load';
 import { Content } from '@app/components/layout';
 import { NotSignedNotice } from '@app/components/not-signed-notice';
 import { RequestPassword } from '@app/components/request-password';
@@ -29,9 +31,11 @@ export function Unlock() {
   const door = useWalletDoor();
   // HACK -- Cat21: a signature was refused, and its page gave way to this one.
   const reason = useSyncExternalStore(subscribeToMissedLock, missedLockReason);
+  const [wasLocked] = useState(door === 'locked');
   useEffect(() => {
+    if (wasLocked && door === 'open') noteUnlockedHere();
     if (door === 'open') endMissedLock();
-  }, [door]);
+  }, [wasLocked, door]);
   if (door === 'open') return <FromUnlock />;
 
   return (

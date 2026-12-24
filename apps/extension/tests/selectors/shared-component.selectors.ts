@@ -27,6 +27,7 @@ export enum SharedComponentsSelectors {
 
   // HACK -- Cat21: a send spends a coin the wallet signed for before.
   SignedBefore = 'signed-before',
+  StartAgain = 'start-again',
 
   // Error
   BroadcastErrorTitle = 'broadcast-error-title',

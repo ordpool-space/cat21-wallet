@@ -9,8 +9,10 @@ import { Button } from '@leather.io/ui';
 import { RouteUrls } from '@shared/route-urls';
 
 import { useMadeFor } from '@app/common/made-for';
+import { currentPageLoad } from '@app/common/page-load';
 import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
+import { StartAgainNote } from '@app/routes/start-again-note';
 import { useCurrentAccountTaprootPayer } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
 
 import { Cat21FormField } from '../cat21-shared/cat21-form-field';
@@ -66,7 +68,9 @@ function MintForm({ enteredRef }: MintFormProps) {
           return;
         }
         setGlobalError(null);
-        void navigate(RouteUrls.Cat21MintConfirm, { state: { intent: result.intent, madeFor } });
+        void navigate(RouteUrls.Cat21MintConfirm, {
+          state: { intent: result.intent, madeFor, madeIn: currentPageLoad() },
+        });
       }}
     >
       {({ handleChange, handleSubmit, values, isSubmitting }) => {
@@ -80,6 +84,7 @@ function MintForm({ enteredRef }: MintFormProps) {
           <Content>
             <Flex direction="column" gap="space.05" px="space.05">
               <styled.h1 textStyle="heading.03">Mint a cat</styled.h1>
+              <StartAgainNote />
               <styled.p textStyle="body.02">
                 Mint a cat for only the network fee. It goes to this wallet&apos;s ordinals address
                 unless you enter another one. The next screen shows the full cost before you sign.
