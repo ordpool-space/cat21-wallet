@@ -8,14 +8,12 @@ import { ordOutputSchema } from '../../../../../packages/services/src/infrastruc
 import { fetchCatBearingUtxoIds } from '../../../../../packages/services/src/infrastructure/api/cat21-ord/fetch-cat-bearing-utxo-ids';
 import { test } from '../../fixtures/fixtures';
 import {
-  fundAddress,
-  getEsploraTx,
+  fundCleanCoin,
   getOrdOutputByOutpoint,
   mintCatViaRawTx,
   newRegtestAddress,
   waitElectrsSynced,
   waitForCatAtOutput,
-  waitOutputIndexed,
 } from './regtest-harness';
 
 /**
@@ -62,16 +60,11 @@ test.describe('CAT-21 UTXO protection (regtest real-infra, node-side — no UI)'
     const catAddress = newRegtestAddress('bech32m');
     const plainAddress = newRegtestAddress('bech32');
     const catTxid = mintCatViaRawTx(catAddress);
-    const plainTxid = fundAddress(plainAddress, 0.0004);
+    const plain = await fundCleanCoin(plainAddress, 0.0004);
 
     await waitElectrsSynced();
     const catOutput = await waitForCatAtOutput(catTxid, 0);
     expect(catOutput.cats.length).toBeGreaterThan(0);
-
-    const plainTx = await getEsploraTx(plainTxid);
-    const plainVout = plainTx.vout.findIndex(o => o.scriptpubkey_address === plainAddress);
-    expect(plainVout).toBeGreaterThanOrEqual(0);
-    await waitOutputIndexed(plainTxid, plainVout);
 
     // 1. SCHEMA AGREEMENT against the REAL cat21-ord /output.
     const catParsed = ordOutputSchema.parse(await getOrdOutputByOutpoint(`${catTxid}:0`));
@@ -80,10 +73,8 @@ test.describe('CAT-21 UTXO protection (regtest real-infra, node-side — no UI)'
     // string-vs-number bug class turns on). Prove it's the real cat's id.
     expect(catParsed.cats[0]).toBe(`${catTxid}i0`);
 
-    const plainParsed = ordOutputSchema.parse(
-      await getOrdOutputByOutpoint(`${plainTxid}:${plainVout}`)
-    );
-    expect(plainParsed.cats).toEqual([]);
+    const plainParsed = ordOutputSchema.parse(await getOrdOutputByOutpoint(plain.outpoint));
+    expect(plainParsed.cats, `the cats on the plain coin ${plain.outpoint}`).toEqual([]);
 
     // 2. FILTER TRUTH: the wallet's real fetchCatBearingUtxoIds over a client
     // that really hits + parses cat21-ord names EXACTLY the cat UTXO, and
@@ -95,7 +86,7 @@ test.describe('CAT-21 UTXO protection (regtest real-infra, node-side — no UI)'
       },
     };
     const catUtxo = { txid: catTxid, vout: 0 };
-    const plainUtxo = { txid: plainTxid, vout: plainVout };
+    const plainUtxo = { txid: plain.txid, vout: plain.vout };
     const flagged = await fetchCatBearingUtxoIds(realFetchClient, [catUtxo, plainUtxo]);
     expect(flagged).toEqual({ catBearing: [catUtxo], unchecked: [] });
   });

@@ -662,6 +662,16 @@ export async function waitOutpointClassifiedDirty(
   }
 }
 
+/** What sits on a coin by its ids, so a failure names where an unexpected asset came from. */
+function contentOf(c: Awaited<ReturnType<typeof classifyOutpoint>>): string {
+  return JSON.stringify({
+    cats: c.catIds,
+    inscriptions: c.inscriptionIds,
+    runes: Object.keys(c.runes ?? {}),
+    rareSat: c.rareSat,
+  });
+}
+
 /**
  * Clean counterpart of {@link waitOutpointClassifiedDirty}: wait until the merged
  * classify reads `outpoint` CLEAN (indexed, no assets) on `stableReads`
@@ -687,7 +697,7 @@ export async function waitOutpointClassifiedClean(
         if (++streak >= stableReads) return;
       } else {
         streak = 0;
-        last = c.indexed ? 'classified dirty' : 'not indexed yet';
+        last = c.indexed ? `classified dirty: ${contentOf(c)}` : 'not indexed yet';
       }
     } catch (e) {
       streak = 0;

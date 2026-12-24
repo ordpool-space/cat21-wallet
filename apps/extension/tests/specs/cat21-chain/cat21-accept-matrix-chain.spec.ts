@@ -23,6 +23,7 @@ import {
   type BroadcastCapture,
   approveUntilBroadcast,
   fundAddress,
+  fundCleanCoin,
   getAddressUtxos,
   getEsploraOutspend,
   getEsploraTx,
@@ -314,8 +315,7 @@ test.describe('the asset-safety matrix, rows 3 and 4: the wallet accepts a bid a
     );
     // A plain coin at the seller's ordinals address, the one this funding made:
     // no cat and no inscription.
-    const fundingTxid = fundAddress(ordinalsAddress, 0.00002);
-    await waitElectrsSynced();
+    const { txid: fundingTxid } = await fundCleanCoin(ordinalsAddress, 0.00002);
     const funding = await getEsploraTx(fundingTxid);
     const vout = funding.vout.findIndex(o => o.scriptpubkey_address === ordinalsAddress);
     const out = funding.vout[vout];
