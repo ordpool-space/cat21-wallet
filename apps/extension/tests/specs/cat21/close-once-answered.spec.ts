@@ -46,4 +46,16 @@ test.describe('the requests of a page that is about to close', () => {
     await answer();
     await closeOnceAnswered(page);
   });
+
+  test('count what the service worker posts until it has an answer', async ({ context }) => {
+    const page = await openPage(context);
+    const asked = Promise.withResolvers<() => Promise<void>>();
+    await context.route(`${siteUrl}answer`, route => asked.resolve(() => route.fulfill()));
+    const [worker] = context.serviceWorkers();
+    await worker.evaluate(`void fetch('${siteUrl}answer', { method: 'POST' })`);
+    const answer = await asked.promise;
+    await waitForOpenRequests(page, ['POST']);
+    await answer();
+    await closeOnceAnswered(page);
+  });
 });
