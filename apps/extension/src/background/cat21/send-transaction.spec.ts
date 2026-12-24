@@ -343,6 +343,17 @@ it('a transaction that replaces another on purpose takes over its coin', async (
   expect(post).toHaveBeenCalledTimes(3);
 });
 
+it('a transaction is replaced also when the node has the new one already', async () => {
+  const { post, startWorker } = browserSession();
+  const { send } = startWorker();
+  await send(order(TX_A));
+  post.mockResolvedValueOnce(nodeSays('txn-already-in-mempool'));
+  const { txid } = spendOf(TX_B);
+  expect(await send(order(TX_B, { replacedTxid: spendOf(TX_A).txid }))).toBe(txid);
+  await expect(send(order(TX_A))).rejects.toBeInstanceOf(BroadcastOutcomeUnknownError);
+  expect(post).toHaveBeenCalledTimes(2);
+});
+
 it.each(['', 'x', 'B1'.repeat(32)])(
   'a name that is no txid is refused before anything is noted: "%s"',
   async replacedTxid => {
