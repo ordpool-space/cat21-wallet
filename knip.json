@@ -138,7 +138,6 @@
         "@types/webpack",
         "@redux-devtools/cli",
         "blns",
-        "web-ext-submit",
         "buffer",
         "base64url",
         "ecdsa-sig-formatter",

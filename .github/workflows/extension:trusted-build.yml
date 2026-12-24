@@ -130,6 +130,7 @@ jobs:
         env:
           WALLET_ENVIRONMENT: production
           NODE_ENV: production
+          TARGET_BROWSER: chromium
         run: pnpm build:extension
 
       - name: check-built-extension
