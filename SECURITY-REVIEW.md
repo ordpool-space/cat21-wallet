@@ -523,6 +523,48 @@ for its script or its amount.
 A read ends after 15 seconds, and a coin's parent transaction can be several MB,
 so on a slow line the read can fail; the request is then refused.
 
+## 10. One place sends, and it notes the coins first
+
+**Status:** verified.
+
+Every bitcoin transaction of this wallet leaves from the service worker
+(`apps/extension/src/background/cat21/send-transaction.ts`): the windows hand it
+over a port that takes only pages of the extension, the agent calls it directly.
+No other module can send (`architecture.spec.ts`). A send belongs to the unlock,
+the account and the network it was signed in, and is refused when one of them
+changed.
+
+Before the request leaves, the coins of the transaction are noted in
+`chrome.storage.session` (`spent-coins.ts`), in one step with the check that no
+other transaction holds them. When the note cannot be read or written, nothing is
+sent. The coin lists of the windows and of the agent leave noted coins out.
+
+- A certain refusal by the server frees the coins of that try and of no other.
+- Any other outcome keeps the note, and the text says that the transaction may
+  have been sent.
+- After that only the network frees a coin: 10 minutes after its last note the
+  server of its own network has to say twice, a minute apart at least, that
+  nothing spends it and that it knows none of the noted transactions. A coin freed
+  this way pays only when a person sends, after all others. An agent leaves it alone.
+- Transactions that replace one another keep their notes together. Only
+  "Increase fee" may replace one.
+
+A transaction somebody else finishes, a site's or a bid's, is noted before it
+leaves the wallet, as soon as one signature of ours in it is for all outputs
+(`transaction-to-note.ts`, `bid-to-note.ts`). When it cannot be noted, the site
+or the orderbook does not get it. When the wallet was to send and did not, the
+site gets no signature.
+
+A signed bid is kept in memory until it is posted (`kept-bids.ts`), so the same
+request posts the same bid: one signature, one booking, no further coin. The
+wallet says that a bid is not posted only for the answers of the orderbook listed
+in `bid-refusals.ts`, each with its own status, and only while no earlier try of
+the same bid is open.
+
+**Limits:** the notes end with the browser session, and the kept bids with the
+service worker or the window. A bid holds the coins that pay for it for about
+11 minutes.
+
 ## Audit metadata
 
 - Performed: 2026-06-14.
