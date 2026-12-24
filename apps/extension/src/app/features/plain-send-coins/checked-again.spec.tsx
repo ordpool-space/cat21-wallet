@@ -147,7 +147,7 @@ vi.mock('./plain-send-fees', () => ({
 function SendTransferPage() {
   return (
     <>
-      <PlainSendCoinsNotice coins={usePlainSendCoins()} />
+      <PlainSendCoinsNotice coins={usePlainSendCoins()} isUseSaid={false} />
       <button>Approve</button>
     </>
   );

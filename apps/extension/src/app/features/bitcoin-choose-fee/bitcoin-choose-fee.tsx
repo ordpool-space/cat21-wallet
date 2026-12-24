@@ -160,7 +160,10 @@ export function BitcoinChooseFee({
           <ChooseFeeAmount amount={shownAmount} showError={showError} />
         )}
         {/* HACK -- Cat21: why coins do not count toward this send. */}
-        <PlainSendCoinsNotice coins={sendCoins} />
+        <PlainSendCoinsNotice
+          coins={sendCoins}
+          isUseSaid={isNotCovered && !isAmountUnknown && held !== null}
+        />
         {/* HACK -- Cat21: also when nothing is left to send at the chosen rate. Upstream:
         {showError ? (
           <InsufficientBalanceError pb={hasAmount ? '0px' : '16px'} />

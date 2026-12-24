@@ -167,7 +167,7 @@ function BtcSendFormWithBalance({ balance: knownBalance }: BtcSendFormWithBalanc
                         {sendCoins.coinsUnknown ? (
                           <BtcBalanceNotKnown balance={sendCoins.coinsUnknown} subject="coins" />
                         ) : (
-                          <PlainSendCoinsNotice coins={sendCoins} />
+                          <PlainSendCoinsNotice coins={sendCoins} isUseSaid={false} />
                         )}
                         <ButtonRow>
                           <Button

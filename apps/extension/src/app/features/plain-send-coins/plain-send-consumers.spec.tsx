@@ -425,7 +425,7 @@ describe('a network without content indexes', () => {
     expect(plainSendCta(result.current).held).toBe(false);
     expect(result.current.spendable).toEqual([cleanPayment, unknownPayment, ...dirtyPayment]);
 
-    render(<PlainSendCoinsNotice coins={result.current} />, { wrapper });
+    render(<PlainSendCoinsNotice coins={result.current} isUseSaid={false} />, { wrapper });
     expect(screen.getByTestId(SendCryptoAssetSelectors.PlainSendNotCheckable).textContent).toBe(
       plainSendCopy.notCheckable
     );

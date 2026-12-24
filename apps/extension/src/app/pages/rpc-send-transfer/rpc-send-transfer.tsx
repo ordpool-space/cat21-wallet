@@ -156,7 +156,10 @@ export function RpcSendTransfer() {
           )}
           {/* HACK -- Cat21: the coins kept out of this send, before Approve. */}
           <Box px="space.05" pb="space.03">
-            <PlainSendCoinsNotice coins={sendCoins} />
+            <PlainSendCoinsNotice
+              coins={sendCoins}
+              isUseSaid={(isInsufficientBalance || isNotCovered) && held !== null}
+            />
           </Box>
         </Box>
         <Approver.Actions actions={approverActions}>

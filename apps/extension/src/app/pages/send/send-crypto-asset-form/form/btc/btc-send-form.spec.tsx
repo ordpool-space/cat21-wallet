@@ -334,6 +334,26 @@ describe('BtcSendForm', () => {
     expect(cta.hasAttribute('disabled')).toBe(false);
   });
 
+  it.each([
+    ['sent', 'Your coins are in use', /^Some of your coins are used by a transaction/u],
+    ['unclear', 'Your coins may be in use', /^Some of your coins may already be used/u],
+  ])('says on the button and before it that all coins are in use (%s)', (held, label, line) => {
+    balanceQuery.current = knownBalance;
+    coinQuery.current = knownCoins;
+    const result = formHookResult();
+    useBtcSendForm.mockImplementation(() => ({
+      ...result,
+      sendCoins: { ...result.sendCoins, held },
+    }));
+    renderPage();
+    const cta = screen.getByTestId(SendCryptoAssetSelectors.PreviewSendTxBtn);
+    expect(cta.textContent).toBe(label);
+    expect(cta.hasAttribute('disabled')).toBe(true);
+    const said = screen.getByTestId(SendCryptoAssetSelectors.PlainSendHeldCoins);
+    expect(said.textContent).toMatch(line);
+    expect(isBefore(said, cta)).toBe(true);
+  });
+
   it('holds the button with the reason while no coin pays for a send, and opens it once one does', () => {
     vi.useFakeTimers();
     balanceQuery.current = knownBalance;
