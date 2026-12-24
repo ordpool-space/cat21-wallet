@@ -3461,8 +3461,13 @@ describe('B-31: the spend ledger has one writer, the service worker', () => {
     // Any mention, so also one taken by destructuring or through another variable.
     client: /\bbroadcastTransaction\b/u,
     post: /\bpostTransaction\b/u,
+    // The module of the request, however it is named and imported.
+    module: /['"`][^'"`\n]*\bpost-transaction(?:\.[jt]sx?)?['"`]/u,
     url: /\/tx['"`]/u,
-    request: /\bmethod:\s*['"`]POST['"`]|\.post\s*(?:<[^>]*>)?\(/u,
+    // `fetch` takes the method in any case.
+    request: /\bmethod['"]?\s*[:=]\s*['"`]POST['"`]|\.post\s*(?:<[^>]*>)?\(/iu,
+    sdk: /\b(?:broadcast(?:CommitAndReveal|Signed|SignedPsbt)|(?:inscribe\w*|mergeParentSig)AndBroadcast)\b/u,
+    port: /['"`]cat21-send['"`]/u,
   };
   type OwnWay = keyof typeof OWN_WAYS_TO_SEND;
 
@@ -3491,10 +3496,48 @@ describe('B-31: the spend ledger has one writer, the service worker', () => {
     [
       'the request of the service worker',
       "import { postTransaction } from '@background/cat21/post-transaction';",
-      ['post'],
+      ['post', 'module'],
     ],
+    [
+      'that request by another name',
+      "import * as wire from '@background/cat21/post-transaction';",
+      ['module'],
+    ],
+    [
+      'that request imported while it runs',
+      "const wire = await import('../../background/cat21/post-transaction.ts');",
+      ['module'],
+    ],
+    ['that request handed on', "export * from './post-transaction';", ['module']],
+    [
+      'a method in small letters',
+      "await fetch(target, { method: 'post', body: tx });",
+      ['request'],
+    ],
+    ['a method set later', "init.method = 'Post';", ['request']],
+    [
+      'a function of the SDK',
+      "import { broadcastSignedPsbt as pass } from 'ordpool-sdk/core';",
+      ['sdk'],
+    ],
+    ['the port by its name', "chrome.runtime.connect({ name: 'cat21-send' });", ['port']],
   ])('knows a module that sends by itself: %s', (_label, text, ways) => {
     expect(ownWaysOf(text)).toEqual(ways);
+  });
+
+  it('knows every function of the SDK that broadcasts', () => {
+    const dist = join(EXTENSION_ROOT, 'node_modules/ordpool-sdk/dist');
+    const declared = findFiles([dist], ['.d.ts']).flatMap(file =>
+      [...read(file).matchAll(/^export declare (?:function|const) (\w*[bB]roadcast\w*)/gmu)].map(
+        ([, name]) => name
+      )
+    );
+    // The first gets its request handed in, and one module names it (below). The other reads an answer.
+    expect(declared.filter(name => !OWN_WAYS_TO_SEND.sdk.test(name)).sort()).toEqual([
+      'broadcastVia',
+      'txidFromBroadcastResponse',
+    ]);
+    expect(declared).toContain('broadcastSignedPsbt');
   });
 
   it('no module but the one of the service worker can send a bitcoin transaction', () => {
@@ -3515,8 +3558,9 @@ describe('B-31: the spend ledger has one writer, the service worker', () => {
         ways: ['client'],
       },
       { file: 'app/query/sbtc/sponsored-transactions.query.ts', ways: ['request'] },
-      { file: 'background/background.ts', ways: ['post'] },
+      { file: 'background/background.ts', ways: ['post', 'module'] },
       { file: 'background/cat21/post-transaction.ts', ways: ['post', 'url', 'request'] },
+      { file: 'shared/cat21/send-messages.ts', ways: ['port'] },
     ]);
     // A Stacks transaction goes out through that package, not through the bitcoin client.
     const stacks = found.filter(({ ways }) => ways.includes('client'));
