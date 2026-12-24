@@ -175,6 +175,8 @@ const sendTransferContext = {
     },
   ],
 };
+/** Leaves a usual fee. */
+const paid = { script: btc.p2wpkh(foreignKey.publicKey).script, amount: BigInt(value) - 1_000n };
 const foreignInput = {
   txid: 'cd'.repeat(32),
   index: 0,
@@ -237,7 +239,7 @@ async function openRequest(
 ) {
   answerClosedRequests();
   const inputs = [{ txid, index: 0, witnessUtxo: { script: own.script, amount: BigInt(value) } }];
-  const psbt = psbtOf(isComplete ? inputs : [...inputs, foreignInput]);
+  const psbt = psbtOf(isComplete ? inputs : [...inputs, foreignInput], [paid]);
   const opened = Promise.withResolvers<string>();
   mocks.popup.mockImplementation(({ url }: { url: string }) => {
     opened.resolve(url);

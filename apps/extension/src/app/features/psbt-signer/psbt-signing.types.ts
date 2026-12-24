@@ -117,6 +117,12 @@ export interface UnknownFee {
   token: string;
 }
 
+/** A fee far above what the transaction needs: its amount, and the box for this very request. */
+export interface HighFee {
+  fee: bigint;
+  token: string;
+}
+
 /** What the dialog put on screen: the very values its parts were given. */
 export interface ShownRequest {
   inputs: ShownInput[];
@@ -125,6 +131,10 @@ export interface ShownRequest {
   change: WhatCanChange;
   /** `null` when the fee is known. */
   unknownFee: UnknownFee | null;
+  /** `null` when the fee is not very high, or can be another one because it is not checked. */
+  highFee: HighFee | null;
+  /** The rate of a fast confirmation the fee was compared with, in sat/vB, or `null` without one. */
+  fastestRate: number | null;
   /** The tokens of the boxes that were ticked. */
   ticked: string[];
 }

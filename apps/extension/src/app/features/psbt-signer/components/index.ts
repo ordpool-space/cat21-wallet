@@ -1,4 +1,5 @@
 export { PsbtDescriptorPolicy } from './psbt-descriptor-policy';
+export { PsbtHighFee } from './psbt-high-fee';
 export { PsbtInputsAndOutputs } from './psbt-inputs-and-outputs/psbt-inputs-and-outputs';
 export { PsbtInputsOutputsTotals } from './psbt-inputs-outputs-totals/psbt-inputs-outputs-totals';
 export { PsbtRequestDetailsLayout } from './psbt-request-details.layout';

@@ -76,6 +76,7 @@ const mocks = vi.hoisted(() => ({
   highestUsedIndices: vi.fn(),
   /** What the check of the finished signature takes for shown; null for what the dialog showed. */
   shownInstead: { current: null as object | null },
+  feeRates: vi.fn(),
 }));
 // The real check. A test can give it another request than the one on the screen.
 vi.mock('./signed-as-shown', async importOriginal => {
@@ -95,6 +96,7 @@ vi.mock('./signed-as-shown', async importOriginal => {
 vi.mock('@leather.io/services', async importOriginal => ({
   ...(await importOriginal<object>()),
   getAddressScanService: () => ({ highestUsedIndices: mocks.highestUsedIndices }),
+  getOrdpoolFeeRatesClient: () => ({ fetchBitcoinFeeRates: mocks.feeRates }),
 }));
 vi.mock('@app/common/initial-search-params', () => ({
   get initialSearchParams() {
@@ -119,6 +121,9 @@ vi.mock('@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction', () =
 }));
 vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
   useCurrentUtxos: () => ({ refetchUtxos: vi.fn() }),
+}));
+vi.mock('@app/hooks/use-user-settings', () => ({
+  useUserSettings: () => ({ network: { id: 'mainnet' } }),
 }));
 vi.mock('@shared/utils/analytics', () => ({ analytics: { track: () => undefined } }));
 vi.mock('@shared/utils', async importOriginal => ({
@@ -186,11 +191,11 @@ function addressOf(script: Uint8Array, mode: BitcoinNetworkModes) {
 /** What the API lists for the coin of `input` (output 0 of `txid`). */
 function outputOf(input: Input, mode: BitcoinNetworkModes = 'mainnet') {
   if (!input.witnessUtxo) throw new Error('The test input has no coin');
-  const { script } = input.witnessUtxo;
+  const { script, amount: value } = input.witnessUtxo;
   return {
     scriptpubkey: bytesToHex(script),
     scriptpubkey_address: addressOf(script, mode),
-    value: Number(amount),
+    value: Number(value),
   };
 }
 
@@ -351,6 +356,7 @@ beforeEach(async () => {
   mocks.broadcast.mockReset();
   mocks.shownInstead.current = null;
   mocks.scan.mockReset();
+  mocks.feeRates.mockReset();
   mocks.highestUsedIndices.mockReturnValue({ receive: -1, change: -1 });
   mocks.scan.mockResolvedValue(cleanScan);
   await keepSiteRequest();
@@ -1669,6 +1675,143 @@ describe('several inputs', () => {
     expect(cards[1]).toContain('Input 2, spent together with input 1');
     await confirm();
     expect(signatures(await signedPsbt())).toEqual([1, 1]);
+  });
+});
+
+describe('a very high fee', () => {
+  const rates = { high: { rate: 2 }, standard: { rate: 1.5 }, low: { rate: 1 } };
+  const checkingRate = 'Checking the present fee rate.';
+  function holding(input: Input, value: bigint): Input {
+    if (!input.witnessUtxo) throw new Error('The test input has no coin');
+    return { ...input, witnessUtxo: { ...input.witnessUtxo, amount: value } };
+  }
+  const rich = holding(ordinalsInput, 65_000n);
+  const outputs = [{ script: ownScript, amount: 5_000n }];
+  function payBox() {
+    return screen.findByRole<HTMLInputElement>('checkbox', { name: 'I want to pay this fee.' });
+  }
+  function warnings() {
+    return textOf(SendCryptoAssetSelectors.PsbtHighFee);
+  }
+  const withTimes =
+    /^The fee is very high: 0\.0006 BTC, about \d+ times what a fast confirmation costs right now\.$/u;
+  beforeEach(() => void mocks.feeRates.mockResolvedValue(rates));
+
+  it('has a warning and a box, and is signed with its tick', async () => {
+    serveCoins([rich]);
+    openTyped({ inputs: [rich], outputs });
+    const box = await payBox();
+    expect(warnings()).toEqual([expect.stringMatching(withTimes)]);
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
+    expect(confirmButton()).toHaveProperty('disabled', true);
+    fireEvent.click(confirmButton());
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+    fireEvent.click(box);
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1]);
+  });
+
+  it('is measured once the present rate is read', async () => {
+    const read = Promise.withResolvers<typeof rates>();
+    mocks.feeRates.mockReturnValue(read.promise);
+    serveCoins([rich]);
+    openTyped({ inputs: [rich], outputs });
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(checkingRate));
+    expect(confirmButton()).toHaveProperty('disabled', true);
+    expect(warnings()).toEqual([]);
+    read.resolve(rates);
+    await payBox();
+    expect(warnings()).toEqual([expect.stringMatching(withTimes)]);
+  });
+
+  it.each<[string, bigint, string[]]>([
+    ['above the highest rate to enter', 205_000n, ['The fee is very high: 0.002 BTC.']],
+    ['up to it', 65_000n, []],
+  ])('is measured without a present rate: %s', async (_, value, expected) => {
+    mocks.feeRates.mockRejectedValue(new Error('no answer'));
+    const input = holding(ordinalsInput, value);
+    serveCoins([input]);
+    openTyped({ inputs: [input], outputs });
+    await screen.findByText('Transaction fee');
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(expected.length > 0 ? toTick : null));
+    expect(warnings()).toEqual(expected);
+    if (expected.length > 0) fireEvent.click(await payBox());
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1]);
+  });
+
+  it('asks for no rate when the fee is small', async () => {
+    serveCoins([paymentInput]);
+    openTyped({ inputs: [paymentInput], outputs: [away] });
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1]);
+    expect(mocks.feeRates).not.toHaveBeenCalled();
+    expect(warnings()).toEqual([]);
+  });
+
+  const theirs = holding(foreign(0), 65_000n);
+  const shared = [{ script: ownScript, amount: 10_000n }];
+
+  it('counts what the coins of others leave', async () => {
+    const inputs = [ordinalsInput, theirs];
+    serveCoins(inputs);
+    openTyped({ inputs, outputs: shared, signAtIndex: [0] });
+    fireEvent.click(await payBox());
+    expect(warnings()).toEqual([expect.stringMatching(withTimes)]);
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1, 0]);
+  });
+
+  it('is measured with the leaf our key signs through', async () => {
+    const data = Array.from({ length: 40 }, () => new Uint8Array(520));
+    const xOnly = taprootKey.publicKey.slice(1);
+    const script = btc.Script.encode([xOnly, 'CHECKSIG', 0, 'IF', ...data, 'ENDIF']);
+    const coin = btc.p2tr(foreignKey.publicKey.slice(1), { script }, undefined, true);
+    const { tapInternalKey, tapLeafScript, tapMerkleRoot } = coin;
+    const input = holding(
+      own(coin.script, { tapInternalKey, tapLeafScript, tapMerkleRoot }),
+      65_000n
+    );
+    serveCoins([input]);
+    openTyped({ inputs: [input], outputs });
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1]);
+    expect(warnings()).toEqual([]);
+  });
+
+  describe('with a coin that is not known', () => {
+    function openWith(sighashType: number) {
+      const inputs = [{ ...ordinalsInput, sighashType }, theirs];
+      serveCoins([ordinalsInput]);
+      openTyped({ inputs, outputs: shared, signAtIndex: [0] });
+    }
+
+    it('has its box when the request names the fee', async () => {
+      openWith(ALL);
+      await tickFee();
+      const box = await payBox();
+      expect(confirmButton()).toHaveProperty('disabled', true);
+      fireEvent.click(box);
+      expect(feeBox()?.checked).toBe(true);
+      await confirm();
+      expect(signatures(await signedPsbt())).toEqual([1, 0]);
+    });
+
+    it('is shown before the signature when it is known after Confirm', async () => {
+      openWith(SINGLE);
+      await tickFee();
+      await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+      expect(warnings()).toEqual([]);
+      serveCoins([ordinalsInput, theirs]);
+      fireEvent.click(confirmButton());
+      const box = await payBox();
+      expect(box.checked).toBe(false);
+      expect(confirmButton()).toHaveProperty('disabled', true);
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+      fireEvent.click(box);
+      await confirm();
+      expect(signatures(await signedPsbt())).toEqual([1, 0]);
+    });
   });
 });
 

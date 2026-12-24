@@ -2,20 +2,26 @@ import { useMemo } from 'react';
 
 import type { Transaction } from '@scure/btc-signer';
 import type { TransactionInput, TransactionOutput } from '@scure/btc-signer/psbt';
+import { compareBytes } from '@scure/btc-signer/utils';
+
+import { ecdsaPublicKeyToSchnorr } from '@leather.io/bitcoin';
 
 import { useContentsOfCoins } from '@app/features/plain-send-coins/psbt-signed-inputs-content';
 
 import { inputsOnNetwork, isFeeKnownBy, mayReadAgain, refusalAfterRead } from '../coin-on-network';
 import { refusalOfExistingSignatures } from '../existing-signature';
+import { highFeeFrom, highFeeOf, timesFastest } from '../high-fee';
 import { planPsbtSigning, signingRequestOf } from '../psbt-signing-plan';
 import type { ApprovedCoin, InputOnNetwork, ShownRequest } from '../psbt-signing.types';
 import { areCoinsFixedFor, signedAmounts, unsignedPositions } from '../signed-amounts';
+import { leastVsize } from '../transaction-size';
 import { txidBeforeSigning } from '../transaction-to-note';
 import { unknownFeeOf } from '../unknown-fee';
 import { assetsCarried, whatCanChange } from '../what-can-change';
 import { useAddressOfScript } from './use-address-of-script';
 import { useCoinStanding } from './use-coin-standing';
 import { type CoinsOnNetwork, useCoinsOnNetwork } from './use-coins-on-network';
+import { useFastestFeeRate } from './use-fastest-fee-rate';
 import { useOwnPublicKeys } from './use-own-public-keys';
 import { useSigningNetwork } from './use-signing-network';
 import { useWalletAddresses } from './use-wallet-addresses';
@@ -66,8 +72,12 @@ interface PsbtSigningReview {
   networkInputs: InputOnNetwork[] | null;
   /** The coins of the request with what is known about each: what Confirm approves. */
   approvedCoins: ApprovedCoin[];
+  /** The rate of a fast confirmation, read only for a fee that can be very high. */
+  fastestRate: ReturnType<typeof useFastestFeeRate>;
+  /** How many times that rate the fee is, or `null` without one. */
+  timesFastestRate: number | null;
   /** What the dialog shows of the plan; the rest comes from the parts that show it. */
-  shown: Omit<ShownRequest, 'contents' | 'ticked'>;
+  shown: Omit<ShownRequest, 'contents' | 'fastestRate' | 'ticked'>;
 }
 
 /**
@@ -148,6 +158,30 @@ export function usePsbtSigningReview({
           outputAmounts: requestOutputs.map(output => output.amount),
         })
       : null;
+  /** Whether our key signs a taproot coin through a leaf only: it is not the coin's internal key. */
+  function isSignedByLeaf(position: number): boolean {
+    const target = plan.targets.find(signed => signed.position === position);
+    const { tapInternalKey } = inputs[position];
+    if (!target || !tapInternalKey) return false;
+    const publicKey = { segwit, taproot }[target.key];
+    return compareBytes(tapInternalKey, ecdsaPublicKeyToSchnorr(publicKey)) !== 0;
+  }
+  function feeLeft(): bigint | null {
+    if (refusal !== null || networkInputs === null) return null;
+    if (unknownFee !== null) return unknownFee.named;
+    const spent = plan.coins.reduce((total, { amount }) => total + amount, 0n);
+    return spent - requestOutputs.reduce((total, { amount }) => total + amount, 0n);
+  }
+  const fee = feeLeft();
+  const fastestRate = useFastestFeeRate({ enabled: fee !== null && fee >= highFeeFrom.sats });
+  const paidFee =
+    fee === null || fastestRate.isReading
+      ? null
+      : {
+          fee,
+          vsize: leastVsize(tx, isSignedByLeaf),
+          fastestRate: fastestRate.rate,
+        };
   function feeKnowledge(): FeeKnowledge {
     if (refusal !== null) return 'none';
     if (networkInputs === null) return 'reading';
@@ -178,6 +212,8 @@ export function usePsbtSigningReview({
     readFeeNow,
     networkInputs,
     approvedCoins,
+    fastestRate,
+    timesFastestRate: paidFee && timesFastest(paidFee),
     shown: {
       inputs: plan.targets.map(({ position, outpoint, amount, sighashType }) => ({
         position,
@@ -198,6 +234,7 @@ export function usePsbtSigningReview({
         contentOf: contents.contentOf,
       }),
       unknownFee,
+      highFee: paidFee && highFeeOf(psbtHex, paidFee),
     },
   };
 }

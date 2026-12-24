@@ -95,6 +95,8 @@ export function shownRequest({
     }),
     change,
     unknownFee,
+    highFee: null,
+    fastestRate: null,
     ticked: [...change.assets, ...(unknownFee ? [unknownFee] : [])].map(({ token }) => token),
   };
   return { plan, shown };

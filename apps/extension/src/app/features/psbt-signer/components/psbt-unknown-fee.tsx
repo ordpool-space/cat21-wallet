@@ -3,14 +3,11 @@ import { Stack, styled } from 'leather-styles/jsx';
 import type { AssetConsent } from 'ordpool-sdk/core';
 
 import { Callout } from '@leather.io/ui';
-import { createMoney } from '@leather.io/utils';
 
-import { formatCurrency } from '@app/common/currency-formatter';
-import { formatFiat } from '@app/common/fiat-value';
 import { Cat21AssetConsent } from '@app/features/cat21-confirmation/cat21-asset-consent';
-import { useCalculateBitcoinFiatValue } from '@app/query/common/market-data/market-data.hooks';
 
 import { coinOnNetworkCopy } from '../coin-on-network';
+import { useAmountText } from '../hooks/use-amount-text';
 import type { UnknownFee } from '../psbt-signing.types';
 import { unknownFeeCopy } from '../unknown-fee';
 import { PsbtRequestDetailsSectionLayout } from './psbt-request-details-section.layout';
@@ -42,14 +39,9 @@ interface PsbtUnknownFeeProps {
  * why, what the request itself says where that holds, and the box to tick.
  */
 export function PsbtUnknownFee({ fee, given, onChange, isOff }: PsbtUnknownFeeProps) {
-  const calculateBitcoinFiatValue = useCalculateBitcoinFiatValue();
+  const amountText = useAmountText();
   const { named, token, why } = fee;
 
-  function amountText(amount: bigint) {
-    const money = createMoney(Number(amount), 'BTC');
-    const fiat = formatFiat(calculateBitcoinFiatValue(money));
-    return fiat ? `${formatCurrency(money)} (${fiat})` : formatCurrency(money);
-  }
   return (
     <PsbtRequestDetailsSectionLayout>
       <Stack gap="space.03">

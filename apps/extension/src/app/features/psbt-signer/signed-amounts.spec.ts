@@ -346,6 +346,46 @@ const contentsToFind: SignedInputContent[] = [
   { state: 'unknown', reason: 'HTTP 503' },
 ];
 
+describe('a very high fee', () => {
+  const paid = [{ script: payment, amount: 1_000n }];
+  function check(seen: Partial<ShownRequest>, { fee = 50_000n, isKnown = true } = {}) {
+    const spent = [spend(ordinals, 1_000n + fee, DEFAULT)];
+    const { network, shown, ...request } = requestOf(spent, paid, [0], undefined, isKnown);
+    const ticked = [...shown.ticked, ...(seen.ticked ?? [])];
+    return expect(() =>
+      assertSignedAsShown(
+        request.tx,
+        sign(request),
+        { ...shown, fastestRate: 1, ...seen, ticked },
+        oursWith(isKnown ? network : new Map())
+      )
+    );
+  }
+
+  it.each([true, false])('needs its box and the tick, with its coins known: %s', isKnown => {
+    const highFee = { fee: 50_000n, token: 'high' };
+    check({ highFee, ticked: ['high'] }, { isKnown }).not.toThrow();
+    check({ highFee }, { isKnown }).toThrow(signedAsShownCopy.differs);
+    check({}, { isKnown }).toThrow(signedAsShownCopy.differs);
+    check({ highFee: { ...highFee, fee: 49_999n }, ticked: ['high'] }, { isKnown }).toThrow(
+      signedAsShownCopy.differs
+    );
+  });
+
+  it('needs none when it is not very high', () => {
+    check({}, { fee: 900n }).not.toThrow();
+    check({ fastestRate: 100 }).not.toThrow();
+    check({ fastestRate: null }).not.toThrow();
+    check({ fastestRate: null }, { fee: 500_000n }).toThrow(signedAsShownCopy.differs);
+  });
+
+  it('is agreed to when the signed transaction is larger than the dialog could tell', () => {
+    const highFee = { fee: 900n, token: 'high' };
+    check({ highFee, ticked: ['high'] }, { fee: 900n }).not.toThrow();
+    check({ highFee }, { fee: 900n }).toThrow(signedAsShownCopy.differs);
+  });
+});
+
 describe('a coin the network does not vouch for', () => {
   const paid = [{ script: payment, amount: 900n }];
   const spent = [spend(payment, 100n), spend(ordinals, 200n), spend(foreign, 1_000n)];

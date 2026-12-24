@@ -31,6 +31,7 @@ export enum SendCryptoAssetSelectors {
   PsbtFeeNamed = 'psbt-fee-named',
   PsbtFeeKnownNow = 'psbt-fee-known-now',
   PsbtFeeCanChange = 'psbt-fee-can-change',
+  PsbtHighFee = 'psbt-high-fee',
   PsbtRefusal = 'psbt-refusal',
   PsbtNetwork = 'psbt-network',
   // HACK -- Cat21: what a signature gives, brings back and leaves open.

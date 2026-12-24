@@ -168,15 +168,19 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
   // HACK -- Cat21: an asset whose way stays open needs a tick of its own. A tick is for one
   // statement (its token), so another request or another content shows an unticked box.
   const [consents, setConsents] = useState<AssetConsent[]>([]);
-  const { amounts, change, unknownFee } = review.shown;
-  // HACK -- Cat21: a fee that could not be checked has a box of its own, and one tick stands for
-  // no other. A tick is dropped as soon as the request, the reason or the coins are others, so it
-  // does not count either when the earlier ones come back.
+  const { amounts, change, highFee, unknownFee } = review.shown;
+  // HACK -- Cat21: a fee that could not be checked has a box of its own, a very high one too, and
+  // one tick stands for no other. A tick is dropped as soon as its box is gone or is about another
+  // request, reason or amount, so it does not count either when the earlier one comes back.
   const [feeConsents, setFeeConsents] = useState<AssetConsent[]>([]);
-  if (feeConsents.some(({ token }) => token !== unknownFee?.token)) setFeeConsents([]);
+  const feeBoxes = [unknownFee, highFee].flatMap(fee => (fee ? [{ token: fee.token }] : []));
+  function isOfFeeBox({ token }: AssetConsent) {
+    return feeBoxes.some(box => box.token === token);
+  }
+  if (!feeConsents.every(isOfFeeBox)) setFeeConsents(feeConsents.filter(isOfFeeBox));
   const boxes = [
     ...change.assets.map(({ token }) => ({ token, given: consents })),
-    ...(unknownFee ? [{ token: unknownFee.token, given: feeConsents }] : []),
+    ...feeBoxes.map(({ token }) => ({ token, given: feeConsents })),
   ];
   const ticked = boxes.filter(box => consentGiven(box, box.given)).map(({ token }) => token);
   const isEveryBoxTicked = ticked.length === boxes.length;
@@ -196,6 +200,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
     review.standing.isReading ||
     review.standing.isReadingAgain ||
     feeRead.isReading ||
+    review.fastestRate.isReading ||
     review.isReadingAddresses ||
     named.isChecking;
   const { setEnd, isSeen } = useSeen(
@@ -227,6 +232,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
   function whatConfirmWaitsFor() {
     if (isRefused || requestEnd.reason !== null) return null;
     if (review.isReadingAddresses) return 'Checking your addresses.';
+    if (review.fastestRate.isReading) return 'Checking the present fee rate.';
     if (isReading) return 'Checking your coins.';
     if (!isSeen) return 'Scroll down to see the whole request.';
     if (!isEveryBoxTicked) {
@@ -271,6 +277,7 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
       ...approved,
       shown: {
         ...review.shown,
+        fastestRate: review.fastestRate.rate,
         contents: named.contents,
         ticked,
       },
@@ -453,6 +460,16 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
           {unknownFee ? (
             <Psbt.PsbtUnknownFee
               fee={unknownFee}
+              given={feeConsents}
+              onChange={given => onBoxClick(() => setFeeConsents(given))}
+              isOff={signing.isRunning}
+            />
+          ) : null}
+          {/* HACK -- Cat21: a very high fee takes a tick. */}
+          {highFee ? (
+            <Psbt.PsbtHighFee
+              fee={highFee}
+              times={review.timesFastestRate}
               given={feeConsents}
               onChange={given => onBoxClick(() => setFeeConsents(given))}
               isOff={signing.isRunning}
