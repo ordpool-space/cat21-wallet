@@ -2,10 +2,20 @@ import { JSDOM } from 'jsdom';
 
 globalThis.chrome = {
   storage: {
+    // Empty, and it answers as the browser does: the store opens at once.
     local: {
-      get() {},
-      set() {},
-      clear() {},
+      get(_keys, answer) {
+        answer?.({});
+        return Promise.resolve({});
+      },
+      set(_items, answer) {
+        answer?.();
+        return Promise.resolve();
+      },
+      clear(answer) {
+        answer?.();
+        return Promise.resolve();
+      },
     },
   },
   runtime: {

@@ -6,6 +6,7 @@ import * as btc from '@scure/btc-signer';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ordOutputFetch } from '@tests/unit/ord-output-fetch';
+import { REHYDRATE } from 'redux-persist';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
@@ -276,9 +277,25 @@ function renderRoute(client = new QueryClient({ defaultOptions: { queries: { ret
   return client;
 }
 
+/**
+ * The store tells the other windows the type of each of its actions, and nothing else, with
+ * the same browser call. It opens at a time of its own, so such a message can come any time.
+ */
+function isOfTheStore(message: unknown) {
+  return (
+    typeof message === 'object' &&
+    message !== null &&
+    Object.keys(message).join() === 'method' &&
+    'method' in message &&
+    message.method === REHYDRATE
+  );
+}
+
 /** What the route answered the agent: the result it posted on the result bus. */
 function answers() {
-  return mocks.sendMessage.mock.calls.map(([message]) => message);
+  return mocks.sendMessage.mock.calls
+    .map(([message]) => message)
+    .filter(message => !isOfTheStore(message));
 }
 
 /** Answers the ledger's pending question inside `act`, so the route re-renders on it. */
