@@ -83,7 +83,7 @@ describe('a transaction is noted before it is sent', () => {
       at: clock.ms,
       line: attempt.id,
     };
-    const coin = { network: NetworkIds.testnet4, answer: null, wasFreed: false };
+    const coin = { network: NetworkIds.testnet4, answer: null, freedFrom: [] };
     expect(items.get(KEY)).toEqual({
       [COIN]: { ...coin, notes: [{ ...note, outcome: 'unclear' }] },
     });
@@ -413,8 +413,11 @@ describe('transactions that replace one another', () => {
       await worker.touchedAmong([OTHER]);
       clock.ms += SECOND_LOOK_MS;
     }
-    const free = { network: 'mainnet', notes: [], answer: null, wasFreed: true };
-    expect(items.get(KEY)).toEqual({ [COIN]: free, [OTHER]: free });
+    const free = { network: 'mainnet', notes: [], answer: null };
+    expect(items.get(KEY)).toEqual({
+      [COIN]: { ...free, freedFrom: [TX_A, TX_B] },
+      [OTHER]: { ...free, freedFrom: [TX_B] },
+    });
     expect(await add(TX_C, [OTHER])).toBeNull();
   });
 
@@ -653,7 +656,7 @@ describe('storage that does not work', () => {
   });
 
   const note = { id: 'a', txid: TX_A, accountId: ACCOUNT, at: 1, outcome: 'sent', line: 'a' };
-  const coin = { network: 'mainnet', notes: [note], answer: null, wasFreed: false };
+  const coin = { network: 'mainnet', notes: [note], answer: null, freedFrom: [] };
   it.each([
     ['no record', []],
     ['another outpoint', { nowhere: coin }],
@@ -663,6 +666,8 @@ describe('storage that does not work', () => {
     ['another outcome', { [COIN]: { ...coin, notes: [{ ...note, outcome: 'gone' }] } }],
     ['a note of no line', { [COIN]: { ...coin, notes: [{ ...note, line: undefined }] } }],
     ['another answer', { [COIN]: { ...coin, answer: { spend: 'spent', since: 1, at: 1 } } }],
+    ['a coin freed from nothing', { [COIN]: { ...coin, freedFrom: undefined } }],
+    ['a coin freed from what is no id', { [COIN]: { ...coin, freedFrom: ['b1'] } }],
     ['nothing known of a coin', { [COIN]: { ...coin, notes: [] } }],
   ])('is never read as empty: %s', async (_label, stored) => {
     const { startWorker, tryOf, items } = browserSession();
@@ -755,6 +760,38 @@ describe('a transaction a site gets signed', () => {
     ]);
     // An answer from before the ten minutes frees nothing later.
     expect(items.get(KEY)).toEqual(before);
+  });
+
+  /** A coin noted for A, which the network freed. */
+  async function freedCoin() {
+    const session = browserSession();
+    const worker = session.startWorker();
+    await worker.hold(session.tryOf(TX_A));
+    for (const wait of [RELEASE_MS, SECOND_LOOK_MS]) {
+      session.clock.ms += wait;
+      await worker.touchedAmong([COIN]);
+    }
+    session.readSpend.mockClear();
+    return { ...session, worker };
+  }
+
+  it.each<[CoinSpend, string]>([
+    ['unspent', 'freed'],
+    ['unconfirmed', 'spent'],
+    ['confirmed', 'spent'],
+  ])('finds a freed coin signed for before, which can still be spent: %s', async (spend, found) => {
+    const { worker, readSpend } = await freedCoin();
+    readSpend.mockResolvedValueOnce(spend);
+    expect(await worker.standingOf([OTHER, COIN], TX_B)).toBe(found);
+    expect(readSpend.mock.calls).toEqual([
+      [NetworkIds.mainnet, { outpoint: COIN, spentBy: [TX_A] }],
+    ]);
+  });
+
+  it('finds a freed coin free for the transaction it was held for', async () => {
+    const { worker, readSpend } = await freedCoin();
+    expect(await worker.standingOf([COIN], TX_A)).toBe('free');
+    expect(readSpend).not.toHaveBeenCalled();
   });
 
   it('finds a coin of a sent transaction spent, without asking', async () => {

@@ -7,10 +7,10 @@ import { useContentsOfCoins } from '@app/features/plain-send-coins/psbt-signed-i
 
 import { inputsOnNetwork, mayReadAgain, refusalAfterRead } from '../coin-on-network';
 import { refusalOfExistingSignatures } from '../existing-signature';
-import { txidBeforeSigning } from '../finished-transaction';
 import { planPsbtSigning, signingRequestOf } from '../psbt-signing-plan';
 import type { ApprovedCoin, InputOnNetwork, ShownRequest } from '../psbt-signing.types';
 import { areCoinsFixedFor, signedAmounts, unsignedPositions } from '../signed-amounts';
+import { txidBeforeSigning } from '../transaction-to-note';
 import { assetsCarried, whatCanChange } from '../what-can-change';
 import { useAddressOfScript } from './use-address-of-script';
 import { useCoinStanding } from './use-coin-standing';

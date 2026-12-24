@@ -45,6 +45,7 @@ import {
 } from '@leather.io/models';
 import { truncateMiddle } from '@leather.io/utils';
 
+import { askTouchedAmong } from '@shared/cat21/send-messages';
 import { keepRequest, requestKeyParam } from '@shared/messaging/answer-on-window-close';
 
 import {
@@ -2002,7 +2003,7 @@ describe('a coin this wallet signed for before', () => {
     return worker.session.get('cat21:spent-coins');
   }
   async function signOnce(wayIn: WayIn, request: Partial<Request> = {}) {
-    serveCoins(inputs);
+    serveCoins(request.inputs ?? inputs);
     const page = openRequest(wayIn, { inputs, ...request });
     await confirm();
     await signedPsbt();
@@ -2045,6 +2046,60 @@ describe('a coin this wallet signed for before', () => {
       expectNoSignature(wayIn);
     }
   );
+
+  const nested = btc.p2sh(btc.p2wpkh(foreignKey.publicKey));
+  const sellerCoin = { ...foreign(0), sighashType: btc.SigHash.SINGLE_ANYONECANPAY };
+  const nestedCoin = {
+    ...foreign(0, nested.script),
+    redeemScript: nested.redeemScript,
+    sighashType: btc.SigHash.SINGLE_ANYONECANPAY,
+  };
+  it.each<[string, WayIn, Input, boolean]>([
+    ['the seller signed first', 'signPsbt', sellerCoin, true],
+    ['the seller signed first', 'legacy', sellerCoin, true],
+    ['the seller has not signed yet', 'signPsbt', sellerCoin, false],
+    ['the seller has not signed yet', 'legacy', sellerCoin, false],
+    ['a nested segwit seller signed first', 'signPsbt', nestedCoin, true],
+    ['a nested segwit seller has not signed yet', 'signPsbt', nestedCoin, false],
+  ])(
+    'is noted for a purchase, and no coin of the seller: %s (%s)',
+    async (_, wayIn, coin, isSold) => {
+      const sale = [coin, paymentInput];
+      serveCoins(sale);
+      const tx = psbtOf(sale);
+      if (isSold) tx.signIdx(foreignKey.privateKey, 0, [btc.SigHash.SINGLE_ANYONECANPAY]);
+      openRequest(wayIn, { inputs: sale, hex: bytesToHex(tx.toPSBT()), signAtIndex: [1] });
+      await confirm();
+      expect(signatures(await signedPsbt())).toEqual([isSold ? 1 : 0, 1]);
+      expect(notes()).toEqual({
+        [coinOfRequest]: expect.objectContaining({
+          notes: [expect.objectContaining({ outcome: 'unclear' })],
+        }),
+      });
+    }
+  );
+
+  it.each([
+    ['the site is to send', false],
+    ['the wallet is to send', true],
+  ])('is told of again once the network has freed it: %s', async (_, broadcast) => {
+    await signOnce('signPsbt', { inputs: [paymentInput, foreign(0)], signAtIndex: [0] });
+    const start = Date.now();
+    const later = vi.spyOn(Date, 'now');
+    for (const minutes of [10, 11]) {
+      later.mockReturnValue(start + minutes * 60_000 + 1_000);
+      await askTouchedAmong(worker.connect, [coinOfRequest]);
+    }
+    later.mockRestore();
+    expect(await askTouchedAmong(worker.connect, [coinOfRequest])).toEqual({
+      held: new Map(),
+      freed: new Set([coinOfRequest]),
+    });
+    openRequest('signPsbt', { inputs, hex: other, broadcast });
+    const note = await screen.findByTestId(PsbtSelectors.PsbtCoinSignedBefore);
+    expect(note.textContent).toBe(signedBefore);
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+  });
 
   it('may be signed for again, and the dialog says so', async () => {
     await signOnce('signPsbt');

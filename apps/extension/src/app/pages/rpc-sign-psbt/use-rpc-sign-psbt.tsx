@@ -25,9 +25,9 @@ import { SignPsbtArgs } from '@app/common/psbt/requests';
 import { useRpcSignPsbtParams } from '@app/common/psbt/use-psbt-request-params';
 import { requestKeyOfPage } from '@app/common/request-key';
 import { finalizeOpenInputs } from '@app/features/psbt-signer/existing-signature';
-import { finishedTransactionOf } from '@app/features/psbt-signer/finished-transaction';
 import { useDescriptorPsbtDetails } from '@app/features/psbt-signer/hooks/use-descriptor-psbt-details';
 import { useOpenRequest } from '@app/features/psbt-signer/hooks/use-open-request';
+import { useOwnPublicKeys } from '@app/features/psbt-signer/hooks/use-own-public-keys';
 import { usePsbtSigner } from '@app/features/psbt-signer/hooks/use-psbt-signer';
 import { useRequestEnd } from '@app/features/psbt-signer/hooks/use-request-end';
 import { useSigningNetwork } from '@app/features/psbt-signer/hooks/use-signing-network';
@@ -36,6 +36,7 @@ import { type ApprovedRequest, requestAnswers } from '@app/features/psbt-signer/
 import { RequestClosedError } from '@app/features/psbt-signer/request-closed-error';
 import { RequestEndedError } from '@app/features/psbt-signer/request-ended-error';
 import { nothingShown } from '@app/features/psbt-signer/signed-as-shown';
+import { transactionToNote } from '@app/features/psbt-signer/transaction-to-note';
 import { useBitcoinBroadcastTransaction } from '@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction';
 import { useNoteTransaction } from '@app/query/bitcoin/transaction/use-send-transaction';
 import { useCurrentUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
@@ -76,6 +77,7 @@ export function useRpcSignPsbt() {
   const { refetchUtxos } = useCurrentUtxos();
   // HACK -- Cat21: for a transaction the site gets.
   const noteTransaction = useNoteTransaction();
+  const keys = useOwnPublicKeys();
   const btcMarketData = useCryptoCurrencyMarketDataMeanAverage('BTC');
   const calculateBitcoinFiatValue = useCalculateBitcoinFiatValue();
   // HACK -- Cat21: names the api that is asked after a window closed while sending.
@@ -207,25 +209,30 @@ export function useRpcSignPsbt() {
             isOpen,
           });
           const signedPsbtHex = bytesToHex(signedTx.toPSBT());
-          // HACK -- Cat21: the site may send it itself, so its coins are noted first.
-          if (!broadcast) {
-            const finished = finalizeWshDescriptorPsbt({
-              signedPsbt: signedTx.toPSBT(),
-              preimagePsbt: hexToBytes(psbtHex),
-              descriptor,
-            });
-            if (finished) await noteTransaction(finished);
+          // HACK -- Cat21: worked out here, since a transaction the policy does not complete
+          // goes to the site also when the wallet was to send it. Others may finish and send
+          // what the site gets, so its coins are noted first.
+          const rawTx = finalizeWshDescriptorPsbt({
+            signedPsbt: signedTx.toPSBT(),
+            preimagePsbt: hexToBytes(psbtHex),
+            descriptor,
+          });
+          if (!broadcast || !rawTx) {
+            const toNote = transactionToNote(signedTx, keys, () => rawTx);
+            if (toNote) await noteTransaction(toNote);
           }
           isSigned = true;
 
           if (broadcast) {
             // HACK -- Cat21: a window closed from here on was closed after signing.
             await approved.signedNotSent();
+            /* HACK -- Cat21: worked out above. Upstream:
             const rawTx = finalizeWshDescriptorPsbt({
               signedPsbt: signedTx.toPSBT(),
               preimagePsbt: hexToBytes(psbtHex),
               descriptor,
             });
+            */
             if (rawTx) {
               const destinations = descriptorDetails?.destinations ?? [];
               const amountSentFromPolicy = destinations.length
@@ -299,9 +306,9 @@ export function useRpcSignPsbt() {
           request: signingRequestOf(signAtIndex),
         });
 
-        // HACK -- Cat21: the site may send it itself, so its coins are noted first.
-        const finished = broadcast ? null : finishedTransactionOf(signedTx);
-        if (finished) await noteTransaction(finished);
+        // HACK -- Cat21: others may finish and send it, so its coins are noted first.
+        const toNote = broadcast ? null : transactionToNote(signedTx, keys);
+        if (toNote) await noteTransaction(toNote);
         isSigned = true;
         const psbt = signedTx.toPSBT();
 

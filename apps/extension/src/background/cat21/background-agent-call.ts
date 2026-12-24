@@ -34,6 +34,7 @@ import {
 
 import type { BitcoinNetworkModes } from '@leather.io/models';
 
+import { bidToNote } from '@shared/cat21/bid-to-note';
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
 import type { SendOrder } from '@shared/cat21/send-order';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
@@ -100,6 +101,11 @@ export interface AgentCallWires {
   ): Pick<Cat21RpcDeps, 'classifyOutpoint' | 'catUtxoContent'>;
   /** The one way out for a signed transaction (`createSendTransaction`); answers its txid. */
   sendTransaction(order: SendOrder): Promise<string>;
+  /**
+   * Notes the coins this wallet signed for in a transaction somebody else may finish and
+   * send (`createNoteTransaction`).
+   */
+  noteTransaction(order: SendOrder, outpoints: readonly string[]): Promise<void>;
   /** The bid post, its session signed by `signBip322`. */
   bidPoster(signBip322: (message: string) => Promise<string>): Cat21RpcDeps['postBid'];
   /** The ask publish, its orderbook session signed with the given BIP-322 signer. */
@@ -150,20 +156,21 @@ async function touchedOrRefuse(
 }
 
 /**
- * Sends what the call signed, while the wallet is on the account and the network
- * the call began on. An agent reads a refusal as `<reason>: <sentence>`.
+ * Gives `take` the order for what the call signed, while the wallet is on the account and
+ * the network the call began on. An agent reads a refusal as `<reason>: <sentence>`.
  */
-async function sendSigned(
+async function handOver<T>(
   rawTx: string,
   unlockId: string | null,
   { expected, networkConfiguration }: StoredAccount,
-  wires: AgentCallWires
-): ReturnType<Cat21RpcDeps['broadcast']> {
+  wires: AgentCallWires,
+  take: (order: SendOrder) => Promise<T>
+): Promise<T> {
   const { accountId } = expected;
   try {
     const now = storedAgentAccount(await wires.readRoot(), () => wires.readRoot());
     if (now?.expected.accountId !== accountId) throw new SendRefusedError('account-changed');
-    const txid = await wires.sendTransaction({
+    return await take({
       rawTx,
       accountId,
       unlockId,
@@ -171,7 +178,6 @@ async function sendSigned(
       isNetworkNamedBySite: false,
       replacedTxid: null,
     });
-    return { txid, channel: 'mempool' };
   } catch (err) {
     if (!(err instanceof SendRefusedError)) throw err;
     throw new Error(`${err.reason}: ${err.message}`, { cause: err });
@@ -306,8 +312,13 @@ export async function runAutonomousCat21Call(
     // The signed bid leaves only while the policy still holds: agent mode
     // switched off or the policy changed after the signature posts nothing
     // (the booking stays).
+    // The seller finishes and sends a bid, so its coins are noted before it leaves.
     postBid: async bid => {
       await signer.confirmPolicy();
+      const { rawTx, outpoints } = bidToNote(bid.psbtBase64);
+      await handOver(rawTx, unlockId, stored, wires, order =>
+        wires.noteTransaction(order, outpoints)
+      );
       await postBid(bid);
     },
     // An ask leaves only while the policy still holds, like a bid.
@@ -315,7 +326,11 @@ export async function runAutonomousCat21Call(
       await signer.confirmPolicy();
       await publishAsk(ask);
     },
-    broadcast: rawTx => sendSigned(rawTx, unlockId, stored, wires),
+    broadcast: rawTx =>
+      handOver(rawTx, unlockId, stored, wires, async order => ({
+        txid: await wires.sendTransaction(order),
+        channel: 'mempool',
+      })),
   };
 
   const service = new Cat21RpcService(deps);

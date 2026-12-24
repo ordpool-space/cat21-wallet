@@ -37,7 +37,7 @@ function connected() {
   const wires = {
     isOwnPage: vi.fn((_sender: unknown) => true),
     sendTransaction: vi.fn((_order: SendOrder) => Promise.resolve(TXID)),
-    noteTransaction: vi.fn((_order: SendOrder) => Promise.resolve()),
+    noteTransaction: vi.fn((_order: SendOrder, _outpoints: string[]) => Promise.resolve()),
     coins: {
       standingOf: vi.fn((_outpoints: readonly string[], _txid: string | null) =>
         Promise.resolve<CoinStanding>('signed-before')
@@ -140,24 +140,26 @@ describe('a window asks which coins are touched', () => {
   });
 });
 
-describe('a window has a transaction noted that a site gets', () => {
+describe('a window has a transaction noted that somebody else gets', () => {
   it('and goes on once it is', async () => {
     const { wires, connect } = connected();
-    await noteOverPort(connect, ORDER);
-    expect(wires.noteTransaction.mock.calls).toEqual([[ORDER]]);
+    await noteOverPort(connect, ORDER, [COIN]);
+    expect(wires.noteTransaction.mock.calls).toEqual([[ORDER, [COIN]]]);
     expect(wires.sendTransaction).not.toHaveBeenCalled();
   });
 
   it.each(SEND_REFUSALS)('and hears why it is not: %s', async reason => {
     const { wires, connect } = connected();
     wires.noteTransaction.mockRejectedValueOnce(new SendRefusedError(reason));
-    await expect(noteOverPort(connect, ORDER)).rejects.toEqual(new SendRefusedError(reason));
+    await expect(noteOverPort(connect, ORDER, [COIN])).rejects.toEqual(
+      new SendRefusedError(reason)
+    );
   });
 
   it('and does not go on without an answer', async () => {
     const { wires, connect, endWorker } = connected();
     wires.noteTransaction.mockReturnValueOnce(new Promise(() => undefined));
-    const noting = noteOverPort(connect, ORDER);
+    const noting = noteOverPort(connect, ORDER, [COIN]);
     await vi.waitFor(() => expect(wires.noteTransaction).toHaveBeenCalled());
     endWorker();
     await expect(noting).rejects.toMatchObject({ reason: 'spent-coins-unreadable' });
@@ -187,7 +189,11 @@ const questions: [
   unknown,
 ][] = [
   ['send', connect => sendOverPort(connect, ORDER), expect.any(BroadcastOutcomeUnknownError)],
-  ['note', connect => noteOverPort(connect, ORDER), new SendRefusedError('spent-coins-unreadable')],
+  [
+    'note',
+    connect => noteOverPort(connect, ORDER, [COIN]),
+    new SendRefusedError('spent-coins-unreadable'),
+  ],
   [
     'standing',
     connect => askStandingOf(connect, [COIN], null),
@@ -271,7 +277,7 @@ async function askedWith(message: unknown, isOwn: boolean) {
 describe('the service worker cuts off, before anything is read or sent', () => {
   it.each([
     ['send', { kind: 'send', order: ORDER }],
-    ['note', { kind: 'note', order: ORDER }],
+    ['note', { kind: 'note', order: ORDER, outpoints: [COIN] }],
     ['standing', { kind: 'standing', outpoints: [COIN], txid: null }],
     ['touched', { kind: 'touched', outpoints: [COIN] }],
   ])('any sender but our own pages: %s', async (_label, message) => {
@@ -297,7 +303,8 @@ describe('the service worker cuts off, before anything is read or sent', () => {
       { kind: 'send', order: { ...ORDER, replacedTxid: 'no' } },
     ],
     ['a coin that is none', { kind: 'touched', outpoints: ['11:0'] }],
-    ['a note without an order', { kind: 'note' }],
+    ['a note without an order', { kind: 'note', outpoints: [COIN] }],
+    ['a note without its coins', { kind: 'note', order: ORDER }],
     ['a txid that is none', { kind: 'standing', outpoints: [COIN], txid: '11' }],
   ])('a question of another shape: %s', async (_label, message) => {
     const { wires, disconnect } = await askedWith(message, true);

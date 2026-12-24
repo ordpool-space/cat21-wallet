@@ -41,10 +41,7 @@ import { RouteUrls } from '@shared/route-urls';
 import { cleanScan } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
 import { useRpcSendTransferActions } from '@app/pages/rpc-send-transfer/use-rpc-send-transfer-actions';
 import { RpcSignPsbt } from '@app/pages/rpc-sign-psbt/rpc-sign-psbt';
-import {
-  answerClosedRequests,
-  answerReturnedDocument,
-} from '@background/messaging/answer-closed-request';
+import { answerClosedRequests } from '@background/messaging/answer-closed-request';
 import { openRequestToApprove } from '@background/messaging/rpc-request-utils';
 
 /**
@@ -939,7 +936,8 @@ describe('a transaction that is signed and not sent', () => {
     expect(browser.stored()).toEqual([expect.objectContaining({ response: notSent })]);
     expect(JSON.stringify(browser.stored())).not.toContain(psbtMagic);
     browser.returnToSite();
-    answerReturnedDocument({ documentId, tabId }, 'https://site.example');
+    browser.stopBackground();
+    answerClosedRequests();
     await waitFor(() => expect(browser.stored()).toEqual([]));
     expect(browser.answers).toEqual([notSent]);
   });

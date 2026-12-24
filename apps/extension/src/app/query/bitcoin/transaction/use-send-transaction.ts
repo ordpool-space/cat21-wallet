@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 
 import { noteOverPort, sendOverPort } from '@shared/cat21/send-messages';
-import type { SendOrder } from '@shared/cat21/send-order';
+import type { SendOrder, TransactionToNote } from '@shared/cat21/send-order';
 
 import { useCurrentAccountId } from '@app/store/accounts/account';
 import { accountIdToSliceKey } from '@app/store/agent-policy/agent-policy.hooks';
@@ -9,7 +9,7 @@ import { useAppRequestedNetworkId } from '@app/store/networks/networks.hooks';
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
 import { unlockIdOf } from '@app/store/unlock-id';
 
-/** The order for a finished transaction, with what this window shows and what it was signed in. */
+/** The order for a signed transaction, with what this window shows and what it was signed in. */
 function useSendOrder() {
   const accountId = accountIdToSliceKey(useCurrentAccountId());
   const { id: networkId } = useCurrentNetwork();
@@ -43,13 +43,15 @@ export function useSendTransaction() {
 }
 
 /**
- * Has the coins of a finished transaction noted before a site gets it, since the site may
- * send it by itself. When this rejects, the site must not get it.
+ * Has the coins this wallet signed for noted before a site or a seller gets the
+ * transaction, since they may finish and send it by themselves. When this rejects, they
+ * must not get it.
  */
 export function useNoteTransaction() {
   const orderOf = useSendOrder();
   return useCallback(
-    (rawTx: string) => noteOverPort(info => chrome.runtime.connect(info), orderOf(rawTx, null)),
+    ({ rawTx, outpoints }: TransactionToNote) =>
+      noteOverPort(info => chrome.runtime.connect(info), orderOf(rawTx, null), outpoints),
     [orderOf]
   );
 }

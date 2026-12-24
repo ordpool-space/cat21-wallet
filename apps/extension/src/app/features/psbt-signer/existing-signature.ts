@@ -42,6 +42,11 @@ export function schnorrSighashOf(signature: Uint8Array): number | null {
   return isTyped && taprootSighashTypes.includes(type) ? type : null;
 }
 
+/** The sighash type of an ECDSA signature, its last byte; null for an empty one. */
+export function ecdsaSighashOf(signature: Uint8Array): number | null {
+  return signature.at(-1) ?? null;
+}
+
 /** The output script of a taproot key that allows no script. */
 function taprootScriptOf(xOnly: Uint8Array): Uint8Array {
   const [pubkey] = btc.utils.taprootTweakPubkey(xOnly, new Uint8Array());
@@ -165,20 +170,25 @@ export function finalizeOpenInputs(tx: btc.Transaction) {
   }
 }
 
-/** Every signature of ours an input carries, each with its check in the transaction it stands in. */
-function ownSignatureChecks(
-  input: TransactionInput,
-  keys: OwnPublicKeys
-): ((tx: btc.Transaction, position: number) => SignatureCheck)[] {
+/** A signature of ours: the type it names, null without a valid form, and its check. */
+interface OwnSignature {
+  sighash: number | null;
+  /** Checks it in the transaction it stands in. */
+  check(tx: btc.Transaction, position: number): SignatureCheck;
+}
+
+/** Every signature of ours an input carries that is not final. */
+function ownSignaturesOf(input: TransactionInput, keys: OwnPublicKeys): OwnSignature[] {
   const { script } = getPrevOut(input);
   return [keys.segwit, keys.taproot].flatMap(publicKey => {
     const xOnly = ecdsaPublicKeyToSchnorr(publicKey);
-    const checks = (input.partialSig ?? [])
+    const signatures = (input.partialSig ?? [])
       .filter(([signer]) => isSame(signer, publicKey))
       .map(
-        ([, signature]) =>
-          (tx: btc.Transaction, position: number) =>
-            verifyEcdsa(tx, position, signature, publicKey)
+        ([, signature]): OwnSignature => ({
+          sighash: ecdsaSighashOf(signature),
+          check: (tx, position) => verifyEcdsa(tx, position, signature, publicKey),
+        })
       );
 
     for (const [{ pubKey, leafHash }, signature] of input.tapScriptSig ?? []) {
@@ -189,9 +199,11 @@ function ownSignatureChecks(
           version: versioned[versioned.length - 1],
         }))
         .find(candidate => isSame(tapLeafHash(candidate.script, candidate.version), leafHash));
-      checks.push((tx, position) =>
-        leaf ? verifySchnorr(tx, position, signature, xOnly, leaf) : 'invalid'
-      );
+      signatures.push({
+        sighash: schnorrSighashOf(signature),
+        check: (tx, position) =>
+          leaf ? verifySchnorr(tx, position, signature, xOnly, leaf) : 'invalid',
+      });
     }
 
     const { tapKeySig, tapInternalKey, tapMerkleRoot = new Uint8Array() } = input;
@@ -200,15 +212,37 @@ function ownSignatureChecks(
       isSame(tapInternalKey, xOnly) ||
       isSame(btc.OutScript.encode({ type: 'tr', pubkey: outputKey }), script);
     if (tapKeySig && isOurKeyPath) {
-      checks.push((tx, position) => verifySchnorr(tx, position, tapKeySig, outputKey));
+      signatures.push({
+        sighash: schnorrSighashOf(tapKeySig),
+        check: (tx, position) => verifySchnorr(tx, position, tapKeySig, outputKey),
+      });
     }
-    return checks;
+    return signatures;
   });
 }
 
 /** Whether nothing of ours is left to sign at an input: it is final, or has a signature of ours. */
 export function isSignedBefore(input: TransactionInput, keys: OwnPublicKeys): boolean {
-  return isFinalInput(input) || ownSignatureChecks(input, keys).length > 0;
+  return isFinalInput(input) || ownSignaturesOf(input, keys).length > 0;
+}
+
+/** The type of the signature of ours that made an input final, when one did. */
+function ownFinalSighashes(input: TransactionInput, { segwit, taproot }: OwnPublicKeys) {
+  const [signature, signer] = input.finalScriptWitness ?? [];
+  if (!signature) return [];
+  if (signer) return isSame(signer, segwit) ? [ecdsaSighashOf(signature)] : [];
+  const ours = taprootScriptOf(ecdsaPublicKeyToSchnorr(taproot));
+  return isSame(getPrevOut(input).script, ours) ? [schnorrSighashOf(signature)] : [];
+}
+
+/** The type of every signature of ours an input carries; null for one without a valid form. */
+export function ownSighashesOf(input: TransactionInput, keys: OwnPublicKeys): (number | null)[] {
+  // Nobody can sign for a coin the request does not show.
+  if (!input.witnessUtxo && !input.nonWitnessUtxo) return [];
+  return [
+    ...ownFinalSighashes(input, keys),
+    ...ownSignaturesOf(input, keys).map(({ sighash }) => sighash),
+  ];
 }
 
 /**
@@ -220,13 +254,13 @@ export function isSignedBefore(input: TransactionInput, keys: OwnPublicKeys): bo
 function assertOwnSignatures(tx: btc.Transaction, position: number, keys: OwnPublicKeys): void {
   const input = tx.getInput(position);
   if (isFinalInput(input)) return;
-  const checks = ownSignatureChecks(input, keys);
-  if (checks.length === 0) return;
+  const signatures = ownSignaturesOf(input, keys);
+  if (signatures.length === 0) return;
   if (isLegacyWithoutParent(input)) throw new Error(existingSignatureCopy.notCheckable(position));
   if (isKeyPathWithoutScripts(input, keys)) {
     throw new Error(existingSignatureCopy.scriptsUnknown(position));
   }
-  const found = checks.map((check): SignatureCheck => {
+  const found = signatures.map(({ check }): SignatureCheck => {
     try {
       return check(tx, position);
     } catch {

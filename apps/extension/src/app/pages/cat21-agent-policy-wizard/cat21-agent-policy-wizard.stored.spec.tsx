@@ -154,6 +154,7 @@ async function agentCall(): Promise<unknown> {
     touchedAmong: notReached,
     contentPorts: notReached,
     sendTransaction: notReached,
+    noteTransaction: notReached,
     bidPoster: notReached,
     askPublisher: notReached,
   };

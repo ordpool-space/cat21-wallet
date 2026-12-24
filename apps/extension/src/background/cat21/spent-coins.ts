@@ -27,7 +27,8 @@
  * nothing. A coin that is spent stays out: for good in a block, else until the
  * next look `UNCONFIRMED_ASK_MS` later.
  *
- * A coin freed this way stays known as `freed`, so it is chosen after all others.
+ * A coin freed this way stays known as `freed`, with the transactions it was held for
+ * (`freedFrom`): it is chosen after all others, and one of them can still come later.
  *
  * Storage that cannot be read, holds another shape or does not take a note
  * refuses (`SpentCoinsError`); it is never read as empty.
@@ -88,8 +89,11 @@ interface SpentCoin {
   network: SpendAttempt['network'];
   notes: SpendNote[];
   answer: NetworkAnswer | null;
-  /** Whether the network freed it once. A coin with neither note nor answer is free. */
-  wasFreed: boolean;
+  /**
+   * The ids of the transactions that held it when the network freed it; empty for a coin that
+   * never was. A coin with neither note nor answer is free.
+   */
+  freedFrom: string[];
 }
 
 type SpentCoinMap = Map<string, SpentCoin>;
@@ -152,8 +156,9 @@ function isSpentCoin(value: unknown): value is SpentCoin {
     Array.isArray(value.notes) &&
     value.notes.every(isSpendNote) &&
     isAnswer(value.answer) &&
-    typeof value.wasFreed === 'boolean' &&
-    (value.notes.length > 0 || value.answer !== null || value.wasFreed)
+    Array.isArray(value.freedFrom) &&
+    value.freedFrom.every(isTxid) &&
+    (value.notes.length > 0 || value.answer !== null || value.freedFrom.length > 0)
   );
 }
 
@@ -276,7 +281,7 @@ function withNote(
       network,
       notes: [...notes, { id, txid, accountId, at, outcome, line }],
       answer,
-      wasFreed: coin?.wasFreed ?? false,
+      freedFrom: coin?.freedFrom ?? [],
     });
   }
 }
@@ -293,7 +298,8 @@ function forgetEnded(coins: SpentCoinMap): void {
   const held = new Set([...coins.values()].flatMap(holdingNotes).map(({ line }) => line));
   for (const [outpoint, coin] of coins) {
     const notes = coin.notes.filter(({ line }) => held.has(line));
-    if (notes.length > 0 || coin.answer || coin.wasFreed) coins.set(outpoint, { ...coin, notes });
+    if (notes.length > 0 || coin.answer || coin.freedFrom.length > 0)
+      coins.set(outpoint, { ...coin, notes });
     else coins.delete(outpoint);
   }
 }
@@ -368,16 +374,16 @@ export function createSpentCoins({ area, inTurn, now, readSpend }: SpentCoinsDep
     const at = now();
     const isSecond = spend === 'unspent' && coin.answer?.spend === 'unspent';
     const since = isSecond && coin.answer ? coin.answer.since : at;
-    return isSecond && at - since >= SECOND_LOOK_MS
-      ? {
-          ...coin,
-          notes: coin.notes.map(note =>
-            note.outcome === 'refused' ? note : { ...note, outcome: 'freed' }
-          ),
-          answer: null,
-          wasFreed: true,
-        }
-      : { ...coin, answer: { spend, since, at } };
+    if (!isSecond || at - since < SECOND_LOOK_MS) return { ...coin, answer: { spend, since, at } };
+    const heldFor = holdingNotes(coin).map(({ txid }) => txid);
+    return {
+      ...coin,
+      notes: coin.notes.map(note =>
+        note.outcome === 'refused' ? note : { ...note, outcome: 'freed' }
+      ),
+      answer: null,
+      freedFrom: [...new Set([...coin.freedFrom, ...heldFor])],
+    };
   }
 
   /** Asks the network about a coin that is due, and keeps the answer. */
@@ -499,20 +505,22 @@ export function createSpentCoins({ area, inTurn, now, readSpend }: SpentCoinsDep
     /**
      * Whether a site may have `outpoints` signed for the transaction `txid` (null when
      * it is not known yet), worst answer first. The network is asked about a coin whose
-     * other transaction may not be out, and its answer is not kept. Rejects when it
-     * cannot tell.
+     * other transaction may not be out, also when it has freed the coin once: that
+     * transaction can still come. Its answer is not kept. Rejects when it cannot tell.
      */
     async standingOf(outpoints: readonly string[], txid: string | null): Promise<CoinStanding> {
       const coins = await inTurn(load);
       const standings = await Promise.all(
         outpoints.map(async (outpoint): Promise<CoinStanding> => {
           const coin = coins.get(outpoint);
-          const outcome = coin ? outcomeOf(coin) : null;
-          if (!coin || !outcome || maySendAgain(coin, txid ?? '')) return 'free';
+          if (!coin || maySendAgain(coin, txid ?? '')) return 'free';
+          const outcome = outcomeOf(coin);
           if (outcome === 'sent') return 'spent';
-          const spentBy = coin.notes.map(note => note.txid);
+          if (!outcome && coin.freedFrom.every(earlier => earlier === txid)) return 'free';
+          const spentBy = [...coin.notes.map(note => note.txid), ...coin.freedFrom];
           const spend = await readSpend(coin.network, { outpoint, spentBy });
-          return spend === 'unspent' ? 'signed-before' : 'spent';
+          if (spend !== 'unspent') return 'spent';
+          return outcome ? 'signed-before' : 'freed';
         })
       );
       return (
@@ -547,7 +555,7 @@ export function createSpentCoins({ area, inTurn, now, readSpend }: SpentCoinsDep
         if (!coin) continue;
         const how = heldAs(coin);
         if (how) held.set(outpoint, how);
-        else if (coin.wasFreed) freed.add(outpoint);
+        else if (coin.freedFrom.length > 0) freed.add(outpoint);
       }
       return { held, freed };
     },

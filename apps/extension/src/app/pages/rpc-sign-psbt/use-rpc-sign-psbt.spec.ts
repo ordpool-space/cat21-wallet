@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   refetchUtxos: vi.fn(),
   readEndAgain: vi.fn(),
   noteTransaction: vi.fn(),
+  useOwnPublicKeys: vi.fn(),
 }));
 
 vi.mock('react-router', async importOriginal => {
@@ -68,6 +69,10 @@ vi.mock('@app/features/psbt-signer/hooks/use-psbt-signer', () => ({
     signPsbt: mocks.signPsbt,
     getPsbtAsTransaction: mocks.getPsbtAsTransaction,
   }),
+}));
+
+vi.mock('@app/features/psbt-signer/hooks/use-own-public-keys', () => ({
+  useOwnPublicKeys: mocks.useOwnPublicKeys,
 }));
 
 vi.mock('@app/features/psbt-signer/hooks/use-open-request', () => ({
@@ -185,6 +190,14 @@ function buildTransferTx({ signed }: { signed: boolean }) {
   return tx;
 }
 
+/** The payment key of the wallet is the one of this seed. */
+function ownKeyIs(seedByte: number) {
+  mocks.useOwnPublicKeys.mockReturnValue({
+    segwit: requireBytes(deriveAddressIndexKey(seedByte).publicKey),
+    taproot: requireBytes(deriveAddressIndexKey(9).publicKey),
+  });
+}
+
 function setRpcSignPsbtParams({
   broadcast,
   descriptor,
@@ -229,6 +242,7 @@ describe(useRpcSignPsbt.name, () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     mocks.noteTransaction.mockReset().mockResolvedValue(undefined);
+    ownKeyIs(1);
     browser = requestWindow();
     vi.stubGlobal('chrome', {
       ...browser.chrome,
@@ -421,6 +435,7 @@ describe(useRpcSignPsbt.name, () => {
       expect(mocks.sendMessage).not.toHaveBeenCalled();
       return Promise.resolve();
     });
+    if (!descriptor) ownKeyIs(5);
     await useRpcSignPsbt().onSignPsbt({ inputs: [] });
     expect(mocks.noteTransaction).toHaveBeenCalledTimes(1);
     expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
@@ -435,6 +450,7 @@ describe(useRpcSignPsbt.name, () => {
     mocks.signPsbt.mockResolvedValue(tx());
     mocks.signDescriptorPsbt.mockResolvedValue(tx());
     mocks.noteTransaction.mockRejectedValue(new SendRefusedError('coin-already-spent'));
+    if (!descriptor) ownKeyIs(5);
     await useRpcSignPsbt().onSignPsbt({ inputs: [] });
     expect(mocks.sendMessage.mock.calls).toEqual([
       [
@@ -466,6 +482,7 @@ describe(useRpcSignPsbt.name, () => {
     mocks.signPsbt.mockResolvedValue(tx);
     const refused = new SendRefusedError('locked');
     mocks.noteTransaction.mockRejectedValue(refused);
+    ownKeyIs(5);
     mocks.broadcastTx.mockImplementation(({ onError }: MockBroadcastTxArgs) => onError?.(refused));
     await useRpcSignPsbt().onSignPsbt({ inputs: [], ...transferTotals });
     expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
@@ -484,6 +501,7 @@ describe(useRpcSignPsbt.name, () => {
       mocks.getPsbtAsTransaction.mockReturnValue(tx);
       mocks.signPsbt.mockResolvedValue(tx);
       mocks.noteTransaction.mockRejectedValue(new SendRefusedError(reason));
+      ownKeyIs(5);
       await useRpcSignPsbt().onSignPsbt({ inputs: [] });
       const refusal = createRpcErrorResponse('signPsbt', {
         id: requestId,
@@ -493,17 +511,54 @@ describe(useRpcSignPsbt.name, () => {
     }
   );
 
-  test('notes no transaction that still lacks a signature', async () => {
+  test.each([
+    ['the site is to send it', false],
+    ['the wallet was to send it', true],
+  ])('notes a transaction that still lacks a signature: %s', async (_, broadcast) => {
     const signedTx = buildPolicyTx(multiSigDescriptor, [1]);
     setRpcSignPsbtParams({
-      broadcast: false,
+      broadcast,
       descriptor: multiSigDescriptor,
       psbtHex: bytesToHex(buildPolicyTx(multiSigDescriptor, []).toPSBT()),
     });
     mocks.signDescriptorPsbt.mockResolvedValue(signedTx);
+    mocks.noteTransaction.mockImplementation(() => {
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+      return Promise.resolve();
+    });
     await useRpcSignPsbt().onSignPsbt({ inputs: [] });
-    expect(mocks.noteTransaction).not.toHaveBeenCalled();
+    expect(mocks.noteTransaction.mock.calls).toEqual([
+      [{ rawTx: bytesToHex(signedTx.unsignedTx), outpoints: [`${'00'.repeat(32)}:0`] }],
+    ]);
+    expect(mocks.broadcastTx).not.toHaveBeenCalled();
     expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  test('gives the site no part of a transaction that cannot be noted', async () => {
+    setRpcSignPsbtParams({
+      broadcast: true,
+      descriptor: multiSigDescriptor,
+      psbtHex: bytesToHex(buildPolicyTx(multiSigDescriptor, []).toPSBT()),
+    });
+    mocks.signDescriptorPsbt.mockResolvedValue(buildPolicyTx(multiSigDescriptor, [1]));
+    mocks.noteTransaction.mockRejectedValue(new SendRefusedError('spent-coins-unreadable'));
+    await useRpcSignPsbt().onSignPsbt({ inputs: [] });
+    const refusal = createRpcErrorResponse('signPsbt', {
+      id: requestId,
+      error: { code: RpcErrorCode.INVALID_REQUEST, message: RpcErrorMessage.RefusedByWallet },
+    });
+    expect(mocks.sendMessage.mock.calls).toEqual([[tabId, refusal, { documentId }]]);
+  });
+
+  test('notes nothing itself of a transaction the wallet sends', async () => {
+    const psbtHex = bytesToHex(buildPolicyTx(singleSigDescriptor, []).toPSBT());
+    setRpcSignPsbtParams({ broadcast: true, descriptor: singleSigDescriptor, psbtHex });
+    mocks.signDescriptorPsbt.mockResolvedValue(buildPolicyTx(singleSigDescriptor, [1]));
+    mockBroadcastSuccess('cd'.repeat(32));
+    await useRpcSignPsbt().onSignPsbt({ inputs: [] });
+    // The service worker notes it in the step that sends it.
+    expect(mocks.broadcastTx).toHaveBeenCalledTimes(1);
+    expect(mocks.noteTransaction).not.toHaveBeenCalled();
   });
 
   test('responds with an error and navigates when descriptor signing fails', async () => {

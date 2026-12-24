@@ -9,6 +9,7 @@ import {
 
 import type { SendOrder } from '@shared/cat21/send-order';
 import { SEND_REFUSALS, SendRefusedError } from '@shared/cat21/send-refusals';
+import { UNCONFIRMED_ASK_MS } from '@shared/cat21/spent-coin-refusals';
 import { spendOf } from '@shared/cat21/spent-outpoints';
 
 import { createOneAtATime } from './one-at-a-time';
@@ -18,7 +19,13 @@ import {
   OUTSPEND_TIMEOUT_MS,
   readCoinSpend,
 } from './outspend-read';
-import { MAX_TX_BYTES, SEND_TIMEOUT_MS, answerOf, createSendTransaction } from './send-transaction';
+import {
+  MAX_TX_BYTES,
+  SEND_TIMEOUT_MS,
+  answerOf,
+  createNoteTransaction,
+  createSendTransaction,
+} from './send-transaction';
 import { RELEASE_MS, SECOND_LOOK_MS, createSpentCoins } from './spent-coins';
 
 const COIN = `${'11'.repeat(32)}:5`;
@@ -80,17 +87,17 @@ function browserSession() {
       now: () => Date.now(),
       readSpend,
     });
-    const send = createSendTransaction({
+    const deps = {
       coins,
-      networkOf: id =>
+      networkOf: (id: string) =>
         Promise.resolve(Object.values(defaultNetworksKeyedById).find(network => network.id === id)),
       conditions: [condition],
-      post,
-    });
+    };
+    const send = createSendTransaction({ ...deps, post });
     async function heldNow() {
       return Object.fromEntries((await coins.touchedAmong([COIN])).held);
     }
-    return { send, heldNow };
+    return { coins, send, note: createNoteTransaction(deps), heldNow };
   }
   return { condition, items, post, readSpend, startWorker, storage };
 }
@@ -129,6 +136,60 @@ describe('one place sends every transaction', () => {
     });
     await send(order(TX_A));
     expect(seen).toEqual([{ [COIN]: 'unclear' }]);
+  });
+});
+
+describe('a transaction somebody else may finish and send', () => {
+  const both = rawTxPaying(1, ['22'.repeat(32), '11'.repeat(32)]);
+  const own = rawTxPaying(3, ['33'.repeat(32)]);
+
+  it('holds the coins this wallet signed for, and no other', async () => {
+    const { startWorker, post } = browserSession();
+    const { coins, note, send } = startWorker();
+    await note(order(both), [COIN]);
+    const { held } = await coins.touchedAmong([COIN, FOREIGN]);
+    expect([...held]).toEqual([[COIN, 'unclear']]);
+    // A payment with another coin goes out, one with the held coin does not.
+    await send(order(own));
+    await expect(send(order(TX_B))).rejects.toMatchObject({ reason: 'coin-maybe-spent' });
+    expect(post.mock.calls.map(([, rawTx]) => rawTx)).toEqual([own]);
+  });
+
+  it('holds them until the network says that nothing spends them, whatever id it knows', async () => {
+    const { startWorker, readSpend } = browserSession();
+    const { coins, note } = startWorker();
+    await note(order(both), [COIN]);
+    // Another party's signature gave it another id, and the network has it under that one.
+    readSpend.mockImplementation((_network, question) =>
+      readCoinSpend('https://api.example', question)
+    );
+    let spend = { spent: true, status: { confirmed: false } };
+    vi.stubGlobal('fetch', (url: string) => {
+      const [, ...noted] = new URL(url).searchParams.get('txids')?.split(',') ?? [];
+      const outputs = Array.from({ length: 6 }, () => spend);
+      return Promise.resolve(Response.json([outputs, ...noted.map(() => [])]));
+    });
+    for (const _look of [1, 2, 3]) {
+      vi.advanceTimersByTime(RELEASE_MS + UNCONFIRMED_ASK_MS);
+      expect([...(await coins.touchedAmong([COIN])).held]).toEqual([[COIN, 'sent']]);
+    }
+    spend = { spent: false, status: { confirmed: false } };
+    vi.advanceTimersByTime(UNCONFIRMED_ASK_MS);
+    await coins.touchedAmong([COIN]);
+    vi.advanceTimersByTime(SECOND_LOOK_MS);
+    expect([...(await coins.touchedAmong([COIN])).freed]).toEqual([COIN]);
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['no coin', []],
+    ['a coin it does not spend', [COIN, `${'33'.repeat(32)}:5`]],
+  ])('is not noted with %s', async (_label, signed) => {
+    const { startWorker, items } = browserSession();
+    await expect(startWorker().note(order(both), signed)).rejects.toMatchObject({
+      reason: 'transaction-unreadable',
+    });
+    expect(items.size).toBe(0);
   });
 });
 

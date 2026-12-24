@@ -1,10 +1,19 @@
 // @vitest-environment jsdom
 import { MemoryRouter, Route, Routes } from 'react-router';
 
-import { hex } from '@scure/base';
+import { base64, hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
+import { pubECDSA } from '@scure/btc-signer/utils';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { ordOutputFetch } from '@tests/unit/ord-output-fetch';
 import { REHYDRATE } from 'redux-persist';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -17,6 +26,7 @@ import { readAgainInterval } from '@app/common/hooks/use-read-again-while-held';
 
 import { Cat21ConfirmDialogRoute } from './cat21-confirm-route';
 import { assertSignedAsShown } from './signed-as-shown';
+import { useCat21RpcDeps } from './use-cat21-rpc-deps';
 
 /**
  * The real confirm route on a Path-3 request (an agent's AUTONOMOUS mint
@@ -57,6 +67,10 @@ interface RouteMocks {
   /** How many ports the page opened to the service worker. */
   connects: number;
   sign: ReturnType<typeof vi.fn>;
+  /** Notes the coins of a transaction somebody else finishes. */
+  note: ReturnType<typeof vi.fn>;
+  /** The first step of posting a bid: the session with the orderbook. */
+  signSession: ReturnType<typeof vi.fn>;
   sendMessage: ReturnType<typeof vi.fn>;
   policy: Record<string, unknown>;
   /** The stashed request: the agent's autonomous mint, or a manual one. */
@@ -85,6 +99,8 @@ const mocks = vi.hoisted(
     ledger: null,
     connects: 0,
     sign: vi.fn(),
+    note: vi.fn(),
+    signSession: vi.fn(),
     sendMessage: vi.fn(() => Promise.resolve()),
     policy: {},
     request: { mode: 'autonomous', transport: 'mcp-nmh' },
@@ -145,6 +161,7 @@ vi.mock('@app/store/in-memory-key/in-memory-key.selectors', () => ({
 }));
 vi.mock('@app/query/bitcoin/transaction/use-send-transaction', () => ({
   useSendTransaction: () => () => Promise.reject(new Error('no case sends')),
+  useNoteTransaction: () => mocks.note,
 }));
 vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
   useCurrentNativeSegwitUtxos: () => ({
@@ -159,7 +176,7 @@ vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
   }),
 }));
 vi.mock('@app/common/cat21-orderbook/use-cat21-session-signer', () => ({
-  useCat21SessionSigner: () => ({ ordinalsAddress: ORDINALS, signBip322: vi.fn() }),
+  useCat21SessionSigner: () => ({ ordinalsAddress: ORDINALS, signBip322: mocks.signSession }),
 }));
 vi.mock('@app/query/common/market-data/market-data.hooks', () => ({
   useCryptoCurrencyMarketDataMeanAverage: () => undefined,
@@ -1045,6 +1062,64 @@ describe('a tick before the coins are read again', () => {
     },
     30_000
   );
+});
+
+describe('a bid by hand, which the seller finishes and sends', () => {
+  const coin = { txid: 'aa'.repeat(32), index: 1 };
+  function signedBid() {
+    const key = new Uint8Array(32).fill(3);
+    const { script } = btc.p2wpkh(pubECDSA(key));
+    const tx = new btc.Transaction({ lockTime: 21 });
+    tx.addInput({ txid: 'bb'.repeat(32), index: 0, witnessUtxo: { script, amount: 546n } });
+    tx.addInput({ ...coin, witnessUtxo: { script, amount: 60_000n } });
+    tx.addOutput({ script, amount: 546n });
+    tx.signIdx(key, 1);
+    // As the SDK hands it over (`finalizeBidBuyerInputs`).
+    tx.finalizeIdx(1);
+    return tx;
+  }
+  function postBid(tx: btc.Transaction) {
+    const fee = { current: { kind: 'person', sats: null } } as const;
+    const { result } = renderHook(() => useCat21RpcDeps(undefined, { current: null }, fee), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
+      ),
+    });
+    return result.current.postBid({
+      network: 'mainnet',
+      catTxid: 'bb'.repeat(32),
+      catVout: 0,
+      cats: [],
+      headlineCatNumber: 7,
+      bidSats: 30_000,
+      buyerOrdinalsAddress: ORDINALS,
+      buyerPaymentAddress: PAYMENT,
+      sellerPaymentAddress: RECIPIENT,
+      psbtBase64: base64.encode(tx.toPSBT()),
+    });
+  }
+  beforeEach(() => {
+    mocks.note.mockReset().mockResolvedValue(undefined);
+    mocks.signSession.mockReset().mockRejectedValue(new Error('the post began'));
+  });
+
+  it('is noted with the coins the wallet signed for before it leaves', async () => {
+    const tx = signedBid();
+    mocks.note.mockImplementation(() => {
+      expect(mocks.signSession).not.toHaveBeenCalled();
+      return Promise.resolve();
+    });
+    await expect(postBid(tx)).rejects.toThrow('the post began');
+    expect(mocks.note.mock.calls).toEqual([
+      [{ rawTx: hex.encode(tx.unsignedTx), outpoints: [`${coin.txid}:${coin.index}`] }],
+    ]);
+  });
+
+  it('does not leave when it cannot be noted', async () => {
+    mocks.note.mockRejectedValue(new Error('not noted'));
+    await expect(postBid(signedBid())).rejects.toThrow('not noted');
+    expect(mocks.signSession).not.toHaveBeenCalled();
+  });
 });
 
 describe('an action by hand that the limits refuse', () => {

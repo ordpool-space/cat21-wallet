@@ -254,7 +254,7 @@ const sendDeps = {
   ],
 };
 const sendTransaction = createSendTransaction({ ...sendDeps, post: postTransaction });
-// HACK -- Cat21: the coins of a transaction a site gets, noted before it gets it.
+// HACK -- Cat21: the coins this wallet signed for in a transaction somebody else sends.
 const noteTransaction = createNoteTransaction(sendDeps);
 
 // HACK -- Cat21: the background signer for one account on this worker's
@@ -325,6 +325,7 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
     touchedAmong: outpoints => spentCoins.touchedAmong(outpoints),
     contentPorts: network => ordContentPorts(network, () => checksSignal),
     sendTransaction,
+    noteTransaction,
     bidPoster: signBip322 => postBidWithSession({ signBip322, storage: orderbookSessionStorage }),
     askPublisher: signBip322 =>
       publishAskWithSession({

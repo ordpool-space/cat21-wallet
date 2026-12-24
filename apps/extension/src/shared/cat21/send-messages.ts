@@ -1,12 +1,13 @@
 /**
  * What a window asks the service worker about sending: to send a finished
- * transaction, to note one a site gets, which coins of a list this wallet's transactions
+ * transaction, to note one somebody else may finish and send, which coins of a list this wallet's transactions
  * touched, and whether a site may have coins signed. One
  * question per connection over a port of its own, so only the service worker
  * answers, and it answers only our own extension pages (`answerSendPort`).
  *
  * The window names the transaction, and the account, the unlock and the network it
- * was signed for. The coins, the txid and the server are the service worker's to read.
+ * was signed for, and which coins of a transaction to note this wallet signed for. All
+ * other coins, the txid and the server are the service worker's to read.
  */
 import { BroadcastNotSentError, BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
 
@@ -24,7 +25,8 @@ import {
 export const SEND_PORT = 'cat21-send';
 
 export type SendRequest =
-  | { kind: 'send' | 'note'; order: SendOrder }
+  | { kind: 'send'; order: SendOrder }
+  | { kind: 'note'; order: SendOrder; outpoints: string[] }
   | { kind: 'standing'; outpoints: string[]; txid: string | null }
   | { kind: 'touched'; outpoints: string[] };
 
@@ -62,8 +64,9 @@ export function isSendRequest(message: unknown): message is SendRequest {
     case 'standing':
       return isOutpoints(message.outpoints) && (message.txid === null || isTxid(message.txid));
     case 'send':
-    case 'note':
       return isOrder(message.order);
+    case 'note':
+      return isOrder(message.order) && isOutpoints(message.outpoints);
     default:
       return false;
   }
@@ -182,11 +185,16 @@ export async function askTouchedAmong(connect: Connect, outpoints: string[]) {
 }
 
 /**
- * Has the coins of a finished transaction noted before a site gets it. Rejects with a
- * `SendRefusedError` when they are not, also without an answer: the site must not get it then.
+ * Has the coins this wallet signed for noted before somebody else gets the transaction.
+ * Rejects with a `SendRefusedError` when they are not, also without an answer: nobody may
+ * get it then.
  */
-export async function noteOverPort(connect: Connect, order: SendOrder): Promise<void> {
-  const reply = await ask(connect, { kind: 'note', order }, 'spent-coins-unreadable');
+export async function noteOverPort(
+  connect: Connect,
+  order: SendOrder,
+  outpoints: string[]
+): Promise<void> {
+  const reply = await ask(connect, { kind: 'note', order, outpoints }, 'spent-coins-unreadable');
   if (reply?.kind !== 'note') throw new SendRefusedError('spent-coins-unreadable');
   if (reply.refusal) throw new SendRefusedError(reply.refusal);
 }

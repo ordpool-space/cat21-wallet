@@ -38,7 +38,8 @@ interface UseCoinStandingArgs {
 /**
  * Whether the coins of a request are spent by another transaction of this wallet, or
  * were signed for one that may still be sent. A coin signed before may be signed again
- * for a site, with a note; the wallet itself sends no second transaction with it.
+ * for a site, with a note; the wallet itself sends no second transaction with it before the
+ * network has freed the coin, and then with the same note.
  */
 export function useCoinStanding({
   outpoints,
@@ -60,11 +61,12 @@ export function useCoinStanding({
     return data === 'signed-before' && willBroadcast ? coinStandingCopy.maybeSpent : null;
   }
 
+  const isSignedBefore = data === 'freed' || (data === 'signed-before' && !willBroadcast);
   return {
     isReading: outpoints.length > 0 && data === undefined && !error,
     refusal: refusalOfStanding(),
     canReadAgain: error !== null,
-    note: data === 'signed-before' && !willBroadcast ? coinStandingCopy.signedBefore : null,
+    note: isSignedBefore ? coinStandingCopy.signedBefore : null,
     readAgain() {
       void refetch({ cancelRefetch: false });
     },

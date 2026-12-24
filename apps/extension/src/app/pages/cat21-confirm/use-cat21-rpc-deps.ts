@@ -9,12 +9,16 @@ import { type CatId } from 'ordpool-sdk/core';
 import { getCat21OrdApiClient } from '@leather.io/services';
 
 import { askCat21Spend, askOverCat21SpendPort, bookOrRefuse } from '@shared/cat21-spend-messages';
+import { bidToNote } from '@shared/cat21/bid-to-note';
 import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
 import { readStoredAgentPolicy } from '@shared/cat21/stored-agent-policy';
 
 import { useCat21SessionSigner } from '@app/common/cat21-orderbook/use-cat21-session-signer';
 import { useSignalWhileShown } from '@app/common/hooks/use-signal-while-shown';
-import { useSendTransaction } from '@app/query/bitcoin/transaction/use-send-transaction';
+import {
+  useNoteTransaction,
+  useSendTransaction,
+} from '@app/query/bitcoin/transaction/use-send-transaction';
 import { useCurrentNativeSegwitUtxos } from '@app/query/bitcoin/utxos/utxos.hooks';
 import { type RootState } from '@app/store';
 import { useCurrentAccountId } from '@app/store/accounts/account';
@@ -175,6 +179,7 @@ export function useCat21RpcDeps(
   const networkLabel = toNetworkLabel(networkMode);
   const accountKey = accountIdToSliceKey(currentAccount);
   const sendTransaction = useSendTransaction();
+  const noteTransaction = useNoteTransaction();
   // Coin checks of a dialog that is closed, or of another account, do not start.
   const checksSignal = useSignalWhileShown(accountKey);
   const utxoQuery = useCurrentNativeSegwitUtxos();
@@ -399,7 +404,11 @@ export function useCat21RpcDeps(
       // Session-authenticated bid POST to the Orderbook (`postBidWithSession`),
       // shared with the background's agent calls. The session is signed with
       // the latest signer off the ref when the post actually runs.
-      postBid: postBidWithSession({ signBip322: message => signBip322Ref.current(message) }),
+      // The seller finishes and sends the bid, so its coins are noted before it leaves.
+      postBid: async bid => {
+        await noteTransaction(bidToNote(bid.psbtBase64));
+        await postBidWithSession({ signBip322: message => signBip322Ref.current(message) })(bid);
+      },
       // An ask an agent asks for in manual mode is published here, after
       // the person confirms it, through the same pipeline as the sell form.
       publishAsk: async ask => {
@@ -425,6 +434,7 @@ export function useCat21RpcDeps(
     accountKey,
     checksSignal,
     sendTransaction,
+    noteTransaction,
     signBitcoinTx,
     shownRef,
     shownFeeRef,

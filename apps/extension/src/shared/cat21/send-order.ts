@@ -18,6 +18,14 @@ export interface SendOrder {
   replacedTxid: string | null;
 }
 
+/** A signed transaction somebody else may finish and send. */
+export interface TransactionToNote {
+  /** Without the signatures it still lacks: another party's can change its id. */
+  rawTx: string;
+  /** Its coins this wallet signed for, `<txid>:<vout>`. */
+  outpoints: string[];
+}
+
 /** What became of an order. An error does not survive a message, so each is told as data. */
 export type SendAnswer =
   | { result: 'sent'; txid: string }

@@ -23,6 +23,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { WalletDefaultNetworkConfigurationIds, defaultNetworksKeyedById } from '@leather.io/models';
 
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
+import type { SendOrder } from '@shared/cat21/send-order';
 import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
 
 import { type AgentCallWires, runAutonomousCat21Call } from './background-agent-call';
@@ -32,7 +33,7 @@ import type { Cat21RpcDeps } from './cat21-rpc.service';
 import { createOneAtATime } from './one-at-a-time';
 import { assertOrderInUse } from './order-in-use';
 import type { CoinSpend } from './outspend-read';
-import { createSendTransaction } from './send-transaction';
+import { createNoteTransaction, createSendTransaction } from './send-transaction';
 import { createSpendLedger } from './spend-ledger';
 import { RELEASE_MS, SECOND_LOOK_MS, createSpentCoins } from './spent-coins';
 import type { Cat21Intent } from './types';
@@ -149,17 +150,20 @@ async function harness(
     now: () => clock.ms,
     readSpend: () => Promise.resolve<CoinSpend>('unspent'),
   });
-  const sendTransaction = createSendTransaction({
+  const sendDeps = {
     coins: spentCoins,
-    networkOf: id =>
+    networkOf: (id: string) =>
       Promise.resolve(Object.values(defaultNetworksKeyedById).find(network => network.id === id)),
     conditions: [
-      order =>
+      (order: SendOrder) =>
         assertOrderInUse(order, {
           readUnlockId: () => Promise.resolve(unlock.id),
           readRoot: () => Promise.resolve(root),
         }),
     ],
+  };
+  const sendTransaction = createSendTransaction({
+    ...sendDeps,
     post: async (_bitcoinUrl, rawTx) => new Response((await broadcast(rawTx)).txid),
   });
   const wires: AgentCallWires = {
@@ -186,6 +190,7 @@ async function harness(
       },
     }),
     sendTransaction,
+    noteTransaction: createNoteTransaction(sendDeps),
     bidPoster: () => postBid,
     askPublisher: signBip322 => {
       sessionSigners.push(signBip322);
@@ -395,6 +400,78 @@ describe('a bid books before the buyer signs', () => {
     expect(booked).toBe(FUNDING.value - change);
     // bid + the seller's 546-sat cat coin + a positive fee
     expect(booked).toBeGreaterThan(30_000 + 546);
+  });
+});
+
+describe('a bid, which the seller finishes and sends', () => {
+  const SECOND = { txid: 'ac'.repeat(32), vout: 0, value: 200_000 };
+  const COIN = `${FUNDING.txid}:${FUNDING.vout}`;
+  const bidCall = {
+    type: 'cat21_place_bid',
+    payload: {
+      catId: CAT_ID,
+      expectedCatIds: [CAT_ID],
+      expectedInscriptionIds: [],
+      catNumber: 7,
+      bidSats: 30_000,
+      sellerPaymentAddress: BIP84_SECOND_ADDRESS,
+      feeRate: 2,
+      mode: 'autonomous' as const,
+    },
+  };
+  const mint = {
+    type: 'cat21_mint',
+    payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2, mode: 'autonomous' as const },
+  };
+  function account() {
+    return harness({ cat: { ...CAT, address: BIP84_SECOND_ADDRESS } });
+  }
+
+  it('holds the coins the wallet signed for before it leaves, and not the coin of the seller', async () => {
+    const { wires, postBid, spentCoins } = await account();
+    const heldThen: unknown[] = [];
+    postBid.mockImplementation(async () => {
+      heldThen.push([...(await spentCoins.touchedAmong([COIN, `${CAT_TXID}:0`])).held]);
+    });
+    expect(await runAutonomousCat21Call(bidCall, wires)).toMatchObject({ ok: true });
+    expect(heldThen).toEqual([[[COIN, 'unclear']]]);
+  });
+
+  it('leaves other coins to pay with, and is remembered once the network has freed its own', async () => {
+    const { wires, broadcast, spentCoins, clock } = await account();
+    expect(await runAutonomousCat21Call(bidCall, wires)).toMatchObject({ ok: true });
+    vi.mocked(wires.availableUtxos).mockResolvedValue([FUNDING, SECOND]);
+    expect(await runAutonomousCat21Call(mint, wires)).toMatchObject({ ok: true });
+    const paid = btc.Transaction.fromRaw(hex.decode(broadcast.mock.calls[0][0]));
+    expect(hex.encode(paid.getInput(0).txid ?? new Uint8Array())).toBe(SECOND.txid);
+    for (const wait of [RELEASE_MS, SECOND_LOOK_MS]) {
+      clock.ms += wait;
+      await spentCoins.touchedAmong([COIN]);
+    }
+    expect([...(await spentCoins.touchedAmong([COIN])).freed]).toEqual([COIN]);
+    expect(await spentCoins.standingOf([COIN], 'ef'.repeat(32))).toBe('freed');
+  });
+
+  it('is not posted when its coins cannot be noted', async () => {
+    const { wires, postBid, unlock } = await account();
+    const { signerFor } = wires;
+    wires.signerFor = (...args) => {
+      const signer = signerFor(...args);
+      return {
+        ...signer,
+        signBidInputs: async (...asked) => {
+          const signed = await signer.signBidInputs(...asked);
+          unlock.id = 'the next unlock';
+          return signed;
+        },
+      };
+    };
+    const result = await runAutonomousCat21Call(bidCall, wires);
+    expect(result).toMatchObject({
+      ok: false,
+      value: { reason: 'broadcast-failed', detail: expect.stringContaining('locked: ') },
+    });
+    expect(postBid).not.toHaveBeenCalled();
   });
 });
 

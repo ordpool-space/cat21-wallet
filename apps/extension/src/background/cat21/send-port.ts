@@ -9,7 +9,7 @@ interface SendPortWires {
   /** Whether the sender is one of our own extension pages (`isOwnExtensionPageSender`). */
   isOwnPage(sender: unknown): boolean;
   sendTransaction(order: SendOrder): Promise<string>;
-  noteTransaction(order: SendOrder): Promise<void>;
+  noteTransaction(order: SendOrder, outpoints: string[]): Promise<void>;
   coins: Pick<ReturnType<typeof createSpentCoins>, 'touchedAmong' | 'standingOf'>;
 }
 
@@ -29,7 +29,10 @@ async function replyTo(
     case 'send':
       return { kind: 'send', answer: await answerOf(sendTransaction(request.order)) };
     case 'note':
-      return { kind: 'note', refusal: await refusalOf(noteTransaction(request.order)) };
+      return {
+        kind: 'note',
+        refusal: await refusalOf(noteTransaction(request.order, request.outpoints)),
+      };
     case 'standing':
       return {
         kind: 'standing',

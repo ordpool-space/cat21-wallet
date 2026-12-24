@@ -190,16 +190,24 @@ async function holdCoins(
 }
 
 /**
- * Notes the coins of a finished transaction a site gets and may send itself, under the
- * same conditions as sending. Rejects with a `SendRefusedError`, and then the site must
- * not get it.
+ * Notes the coins this wallet signed for (`signed`) in a transaction somebody else may
+ * finish and send, under the same conditions as sending. A signature that is still missing
+ * can change its id, so these coins are held whatever id the network knows. Rejects with a
+ * `SendRefusedError`, and then nobody may get it.
  */
 export function createNoteTransaction({ networkOf, ...deps }: Omit<SendDeps, 'post'>) {
-  return async function noteTransaction(order: SendOrder): Promise<void> {
-    const spend = readTransaction(order);
+  return async function noteTransaction(
+    order: SendOrder,
+    signed: readonly string[]
+  ): Promise<void> {
+    const { txid, outpoints: spent } = readTransaction(order);
+    const outpoints = spent.filter(outpoint => signed.includes(outpoint));
+    if (outpoints.length === 0 || outpoints.length !== new Set(signed).size)
+      throw new SendRefusedError('transaction-unreadable');
     const network = await networkOf(order.networkId);
     if (!network) throw new SendRefusedError('network-unknown');
-    await holdCoins(deps, attemptOf(order, spend, network), order, { mayShareUnclear: true });
+    const attempt = attemptOf(order, { txid, outpoints }, network);
+    await holdCoins(deps, attempt, order, { mayShareUnclear: true });
   };
 }
 
