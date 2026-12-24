@@ -56,6 +56,7 @@ export function ConsentDialog({ intent, state, outlook, onApprove }: ConsentDial
                 <Cat21AssetConsent request={request} consents={consents} onChange={setConsents} />
               ) : undefined
             }
+            onTryAgain={null}
           />
         ) : null
       }

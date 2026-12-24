@@ -10,6 +10,7 @@ describe('Cat21CatUnitNotice: a refused bid says why before the click', () => {
   it('shows the heading, the SDK sentence and every item on the coin', () => {
     render(
       <Cat21CatUnitNotice
+        onTryAgain={null}
         view={{
           kind: 'refused',
           title: 'This coin can’t be traded',
@@ -31,6 +32,7 @@ describe('Cat21CatUnitNotice: a refused bid says why before the click', () => {
   it('a refused transfer shows its sentence without an item list', () => {
     render(
       <Cat21CatUnitNotice
+        onTryAgain={null}
         view={{
           kind: 'refused',
           title: 'This cat’s coin can’t move',

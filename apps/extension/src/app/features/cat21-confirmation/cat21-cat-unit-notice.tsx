@@ -36,6 +36,8 @@ interface Cat21CatUnitNoticeProps {
   view: CatUnitView;
   /** The confirmation of what leaves with the coin, under its sentence (`Cat21AssetConsent`). */
   consent?: ReactNode;
+  /** Reads the coin again, beside a confirmation for content that could not be checked; else null. */
+  onTryAgain: (() => void) | null;
 }
 
 /**
@@ -45,7 +47,7 @@ interface Cat21CatUnitNoticeProps {
  * before Approve; Approve waits while the coin is read and stays held on a
  * refusal (`catUnitHoldsApprove`).
  */
-export function Cat21CatUnitNotice({ view, consent }: Cat21CatUnitNoticeProps) {
+export function Cat21CatUnitNotice({ view, consent, onTryAgain }: Cat21CatUnitNoticeProps) {
   if (view.kind === 'checking') {
     return (
       <styled.p textStyle="body.02" color="ink.text-subdued" data-testid="cat21-cat-unit-checking">
@@ -74,6 +76,19 @@ export function Cat21CatUnitNotice({ view, consent }: Cat21CatUnitNoticeProps) {
               <CatUnitItemLine key={item.label} item={item} />
             ))}
           </Flex>
+        ) : null}
+        {onTryAgain ? (
+          <styled.button
+            type="button"
+            onClick={onTryAgain}
+            textStyle="label.02"
+            textDecoration="underline"
+            cursor="pointer"
+            alignSelf="flex-start"
+            data-testid="cat21-cat-unit-try-again"
+          >
+            Try again
+          </styled.button>
         ) : null}
         {consent}
       </Flex>
