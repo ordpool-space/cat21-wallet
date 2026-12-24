@@ -2101,8 +2101,11 @@ describe('an asset on a coin whose signature leaves its way open', () => {
     await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
     mocks.scan.mockResolvedValue(hasAssets(assetDetails.inscription));
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(box().checked).toBe(false));
-    expect(textOf(SendCryptoAssetSelectors.PsbtCanChange)[0]).toContain(`I give away ${name}`);
+    await waitFor(() =>
+      expect(textOf(SendCryptoAssetSelectors.PsbtCanChange)[0]).toContain(`I give away ${name}`)
+    );
+    await waitFor(() => expect(descriptionOfConfirm()).toBe(toTick));
+    expect(box().checked).toBe(false);
     expect(confirmButton()).toHaveProperty('disabled', true);
   });
 
