@@ -4091,7 +4091,13 @@ describe('no request reaches Leather’s API: coins and history come address by 
     // The worker's one read, whose users ask for the notes themselves.
     const worker = liveCode(read(join(src, 'background/background.ts')));
     expect(worker.match(/getUtxosService\(\)/gu)).toHaveLength(1);
-    expect(worker.match(/availableUtxos: readAvailableUtxos,/gu)).toHaveLength(2);
+    expect(worker.match(/availableUtxos: readAvailableUtxos,/gu)).toHaveLength(1);
+    expect(worker).toContain(
+      'return { choice: catFundingCoins(utxos), outbound: utxos.outbound };'
+    );
+    // `wallet_status` sorts the coins by the check of the choice.
+    expect(worker).toContain('ordContentPorts(network, () => signal).classifyOutpoint(outpoint),');
+    expect(worker).toContain('checksSignal: () => agentCheckSignals.forCall(),');
     expect(worker.match(/touchedAmong: outpoints => spentCoins\.touchedAmong\(/gu)).toHaveLength(2);
   });
 

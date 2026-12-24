@@ -13,10 +13,16 @@
  * limits) and says to unlock it.
  */
 import * as btc from '@scure/btc-signer';
-import type { AgentPolicy, CoreFundingUtxo } from 'ordpool-sdk/core';
+import {
+  type AgentPolicy,
+  type CoreFundingUtxo,
+  OrdHttpStatusError,
+  type UtxoClassification,
+  classificationAssets,
+} from 'ordpool-sdk/core';
 
 import { getBtcSignerLibNetworkConfigByMode } from '@leather.io/bitcoin';
-import { bitcoinNetworkToNetworkMode } from '@leather.io/models';
+import { type BitcoinNetworkModes, bitcoinNetworkToNetworkMode } from '@leather.io/models';
 import type { Cat21OrdApiClient } from '@leather.io/services';
 
 import {
@@ -32,12 +38,24 @@ import { LIMITS_UNREADABLE_SENTENCE } from '@shared/cat21/stored-agent-policy';
 import { toBidNetwork } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
 
 import type { AccountPublic, ExpectedAccount } from './background-signer';
+import { type CoinSats, coinSats } from './coin-sats';
 import { storedAgentAccount } from './decode-agent-policy';
 import { decodeWalletProbeState } from './decode-wallet-probe-state';
 import type { TouchedCoins } from './spent-coins';
 
+/** The amounts of the coins an action chooses from; all null while locked or not known. */
+type AmountsOrNull = { [Amount in keyof CoinSats]: CoinSats[Amount] | null };
+
+const NO_AMOUNTS: AmountsOrNull = {
+  spendableSats: null,
+  protectedSats: null,
+  uncheckedSats: null,
+  uncheckedCauses: null,
+  heldSats: null,
+};
+
 /** `wallet_status`: what the agent needs before it acts. */
-interface WalletStatusAnswer {
+interface WalletStatusAnswer extends AmountsOrNull {
   connected: true;
   unlocked: boolean;
   /** The Bitcoin network of the active configuration (regtest included), null while unknown. */
@@ -47,16 +65,6 @@ interface WalletStatusAnswer {
   paymentAddress: string | null;
   /** Where cats land; null while locked. */
   ordinalsAddress: string | null;
-  /**
-   * The spendable sats of the payment address: no cat, no asset, and none of `heldSats`.
-   * Null while locked or not known.
-   */
-  spendableSats: number | null;
-  /**
-   * The sats of its other coins without a cat or an asset: those an earlier transaction of
-   * this wallet spends or may still spend. Null while `spendableSats` is.
-   */
-  heldSats: number | null;
   /** The per-action limit and what is left of today's (UTC); null without a policy. */
   limits: { perActionSats: number; remainingTodaySats: number } | null;
   /** What to do next, in one sentence. */
@@ -100,6 +108,13 @@ interface FeeRatesAnswer {
   slowSatPerVb: number;
 }
 
+interface AccountCoinSet {
+  /** The coins an action chooses from (`catFundingCoins`). */
+  choice: readonly CoreFundingUtxo[];
+  /** The coins a pending transaction spends, as the network knows it. */
+  outbound: readonly CoreFundingUtxo[];
+}
+
 interface MakeProbeWiresArgs {
   /** Whether the session key exists; its value is not read. */
   isUnlocked(): Promise<boolean>;
@@ -109,8 +124,16 @@ interface MakeProbeWiresArgs {
   readAccount(expected: ExpectedAccount): Promise<AccountPublic>;
   /** `SpendLedger.spentToday`. */
   spentToday(accountId: string): Promise<number>;
-  /** The `available` bucket of the native-segwit descriptor. */
-  availableUtxos(fingerprint: string, nativeSegwitDescriptor: string): Promise<CoreFundingUtxo[]>;
+  /** The coins of the native-segwit descriptor. */
+  accountCoins(fingerprint: string, nativeSegwitDescriptor: string): Promise<AccountCoinSet>;
+  /** The check an action makes of a coin (`ordContentPorts`); rejects when it is unread. */
+  classifyOutpoint(
+    network: BitcoinNetworkModes,
+    outpoint: string,
+    signal: AbortSignal
+  ): Promise<UtxoClassification>;
+  /** Ends the coin checks with a lock or a change of account (`createAgentCheckSignals`). */
+  checksSignal(): AbortSignal;
   /** Which of these coins a transaction of this wallet holds, or held once; rejects when unknown. */
   touchedAmong(outpoints: readonly string[]): Promise<TouchedCoins>;
   cat21OrdClient: Pick<Cat21OrdApiClient, 'fetchAddressCat21s' | 'fetchCat21' | 'fetchStatus'>;
@@ -138,6 +161,22 @@ const CATS_PER_BIDS_PAGE = 10;
 
 /** Requests one tool call has open at once against cat21-ord and the orderbook. */
 const MAX_PARALLEL_REQUESTS = 4;
+
+/**
+ * How long one `wallet_status` may take. It is the first call of an agent and often repeated,
+ * so it answers with what it has: a coin without an answer by then counts as unchecked.
+ */
+const STATUS_TIMEOUT_MS = 15_000;
+
+/**
+ * Coins every `wallet_status` together has in the line of the coin checks at once. The line
+ * runs 5 (`classify-coin.ts`), so an action that starts meanwhile finds free places, and its
+ * coins stand before the ones the status has not asked about yet.
+ */
+const MAX_COINS_IN_LINE = 2;
+
+const ASK_AGAIN_TEXT =
+  'Not every coin could be checked in time: call wallet_status again later for the rest.';
 
 /**
  * Requests open at once across every read tool call of the service worker,
@@ -263,6 +302,31 @@ function outpointOf(satpoint: string): { txid: string; vout: number } {
   return { txid: match[1], vout: Number(match[2]) };
 }
 
+const NOT_IN_TIME = 'The check did not end in time.';
+
+function keyOf({ txid, vout }: CoreFundingUtxo): string {
+  return `${txid}:${vout}`;
+}
+
+/** The answer of `read`, or a rejection as soon as `signal` ends. */
+function beforeAbort<T>(read: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    function giveUp() {
+      reject(new Error('The read was given up.'));
+    }
+    if (signal.aborted) giveUp();
+    signal.addEventListener('abort', giveUp, { once: true });
+    read.then(resolve, reject).finally(() => signal.removeEventListener('abort', giveUp));
+  });
+}
+
+/** Why a coin is unchecked, in fixed words: an error can quote what a server answered. */
+function uncheckedCauseOf(err: unknown, timeLimit: AbortSignal): string {
+  if (timeLimit.aborted) return NOT_IN_TIME;
+  if (err instanceof OrdHttpStatusError) return `A content index answered HTTP ${err.status}.`;
+  return 'A content index gave no usable answer.';
+}
+
 /** A read the status can do without: its failure reports null, not an error. */
 async function orNull<T>(read: () => Promise<T>): Promise<T | null> {
   try {
@@ -273,26 +337,77 @@ async function orNull<T>(read: () => Promise<T>): Promise<T | null> {
 }
 
 export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
-  /** What the coins of a descriptor can pay, and why some of them cannot. */
-  async function readSpendable(fingerprint: string, descriptor: string) {
-    const coins = await args.availableUtxos(fingerprint, descriptor);
-    const { held, freed } = await args.touchedAmong(
-      coins.map(({ txid, vout }) => `${txid}:${vout}`)
+  const coinChecks = openRequestGate(MAX_COINS_IN_LINE);
+  /**
+   * What the coins of the last status carry, by network and outpoint, so that a repeated
+   * call asks for no content again. Only full answers, of coins still in the list, and only
+   * until a lock or a change of account. An action never reads it.
+   */
+  let known: { wanted: AbortSignal | null; contents: Map<string, UtxoClassification> } = {
+    wanted: null,
+    contents: new Map(),
+  };
+
+  /** What the coins of the account are worth, and why some of them cannot pay. */
+  async function readCoinSats(
+    accountId: string,
+    account: AccountPublic,
+    limit: AbortSignal
+  ): Promise<{ sats: CoinSats; why: string[] }> {
+    const wanted = args.checksSignal();
+    const signal = AbortSignal.any([wanted, limit]);
+    const [fingerprint] = accountId.split(':');
+    const { choice, outbound } = await beforeAbort(
+      args.accountCoins(fingerprint, account.nativeSegwitDescriptor),
+      signal
     );
-    let sats = 0;
-    let heldSats = 0;
-    for (const { txid, vout, value } of coins) {
-      const outpoint = `${txid}:${vout}`;
-      if (held.has(outpoint) || freed.has(outpoint)) heldSats += value;
-      else sats += value;
+    const inUse = new Map(outbound.map(coin => [keyOf(coin), coin]));
+    const coins = [...choice, ...inUse.values()];
+    const touched = await beforeAbort(args.touchedAmong(coins.map(keyOf)), signal);
+    const held = new Map(touched.held);
+    for (const outpoint of inUse.keys()) held.set(outpoint, 'sent');
+
+    const before = known.wanted === wanted ? known.contents : new Map<string, UtxoClassification>();
+    const contents = new Map<string, UtxoClassification>();
+    async function classify(outpoint: string) {
+      const key = `${account.network} ${outpoint}`;
+      const content =
+        before.get(key) ??
+        (await coinChecks.run(() => args.classifyOutpoint(account.network, outpoint, signal)));
+      if (!classificationAssets(content)?.incomplete) contents.set(key, content);
+      return content;
     }
-    const worst = worstOf([...held.values()]);
+    const { sats, heldAs, hasFreed } = await coinSats(coins, {
+      touched: { held, freed: touched.freed },
+      classify,
+      causeOf: err => uncheckedCauseOf(err, limit),
+    });
+    wanted.throwIfAborted();
+    known = { wanted, contents };
+    const worst = worstOf(heldAs);
     const why = [
       ...(worst === null ? [] : [heldCoinsText(worst)]),
-      ...(freed.size > 0 ? [FREED_COINS_TEXT] : []),
+      ...(hasFreed ? [FREED_COINS_TEXT] : []),
+      ...(sats.heldSats > 0 ? ['heldSats counts them, spendableSats does not.'] : []),
     ];
-    return { sats, heldSats, why };
+    return { sats, why };
   }
+
+  // Calls that overlap share one read of the coins, like the account below.
+  const countingCoins = new Map<string, ReturnType<typeof readCoinSats>>();
+  function readCoinSatsOnce(
+    { accountId, network }: ExpectedAccount,
+    account: AccountPublic,
+    limit: AbortSignal
+  ) {
+    const key = `${accountId}/${network}`;
+    const inFlight = countingCoins.get(key);
+    if (inFlight) return inFlight;
+    const read = readCoinSats(accountId, account, limit).finally(() => countingCoins.delete(key));
+    countingCoins.set(key, read);
+    return read;
+  }
+
   // One gate for the wires' lifetime: the service worker builds them once.
   const gate = openRequestGate(MAX_OPEN_REQUESTS_TOTAL);
   const ord = {
@@ -353,6 +468,7 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
 
   return {
     async readWalletStatus(): Promise<WalletStatusAnswer> {
+      const limit = AbortSignal.timeout(STATUS_TIMEOUT_MS);
       const unlocked = await args.isUnlocked();
       const root = await args.readRoot();
       const network = decodeWalletProbeState(root).bitcoinNetwork;
@@ -367,8 +483,7 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
         agentMode: policy?.enabled ? 'active' : 'off',
         paymentAddress: null,
         ordinalsAddress: null,
-        spendableSats: null,
-        heldSats: null,
+        ...NO_AMOUNTS,
         // Unknown while the ledger cannot be read: null, not a guess.
         limits:
           policy && spent !== null
@@ -381,22 +496,15 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
       };
       if (!unlocked || !stored) return status;
       const account = await readAccountOnce(stored.expected);
-      const [fingerprint] = stored.expected.accountId.split(':');
       // A coin read that fails leaves the balance unknown; the status stands.
-      const spendable = await orNull(() =>
-        readSpendable(fingerprint, account.nativeSegwitDescriptor)
-      );
+      const coins = await orNull(() => readCoinSatsOnce(stored.expected, account, limit));
+      const isLate = coins ? coins.sats.uncheckedCauses.includes(NOT_IN_TIME) : limit.aborted;
       return {
         ...status,
         paymentAddress: account.paymentAddress,
         ordinalsAddress: account.ordinalsAddress,
-        spendableSats: spendable ? spendable.sats : null,
-        heldSats: spendable ? spendable.heldSats : null,
-        next: spendable?.why.length
-          ? [status.next, ...spendable.why, 'heldSats counts them, spendableSats does not.'].join(
-              ' '
-            )
-          : status.next,
+        ...coins?.sats,
+        next: [status.next, ...(coins?.why ?? []), ...(isLate ? [ASK_AGAIN_TEXT] : [])].join(' '),
       };
     },
 

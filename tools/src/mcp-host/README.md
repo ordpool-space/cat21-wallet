@@ -97,12 +97,23 @@ since no network is known without the extension.
 answers each call when it comes:
 
 - `wallet_status`: `{ connected, unlocked, network, agentMode, paymentAddress,
-  ordinalsAddress, spendableSats, heldSats, limits: { perActionSats,
-  remainingTodaySats }, next }`, where `next` says what to do next. `heldSats`
-  are the sats in coins that earlier transactions of this wallet use; no other
-  field counts them. They become free by themselves, or, once the network no
-  longer knows the earlier transaction, only the person can use them. While the
-  extension is not connected the host answers `{ connected: false, next }`.
+  ordinalsAddress, spendableSats, protectedSats, uncheckedSats,
+  uncheckedCauses, heldSats, limits: { perActionSats, remainingTodaySats },
+  next }`, where `next` says what to do next. The sats are those of the coins an
+  action chooses from, sorted by the check that choice makes, and each coin
+  counts in one amount. `spendableSats` are on coins an action pays with.
+  `protectedSats` are on coins with a cat, an inscription, a rune or a rare sat,
+  `uncheckedSats` on coins whose content could not be read, for the reasons in
+  `uncheckedCauses` (they may turn spendable: ask again later). `heldSats` are
+  on coins an earlier transaction of this wallet was signed for: those still in
+  use wait for that transaction, those the network freed again wait for the
+  person, and `next` says which. A coin that still waits for a block, such as
+  the change of a pending transaction, and an unused one below the dust threshold
+  are in no amount. The answer takes 15 s at most, and a coin without an answer by then
+  is unchecked. The amounts are a view of this moment, and an action checks its
+  coins again. All five are null while the wallet is locked or its coins cannot
+  be listed. While the extension is not connected the host answers
+  `{ connected: false, next }`.
 - `list_cats`: `[{ catId, catNumber, outpoint: { txid, vout }, valueSats }]`,
   the account's cats; `{ error }` names the fix (a locked wallet: unlock it).
   cat21-ord is the mainnet indexer on every network.

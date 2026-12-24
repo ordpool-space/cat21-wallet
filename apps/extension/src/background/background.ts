@@ -385,7 +385,13 @@ setTimeout(() => {
       readRoot: readPersistedRoot,
       readAccount: expected => readPublicAccount(keyAccess, expected),
       spentToday: accountId => spendLedger.spentToday(accountId),
-      availableUtxos: readAvailableUtxos,
+      accountCoins: async (fingerprint, descriptor) => {
+        const utxos = await agentUtxoCache.get({ fingerprint, descriptor });
+        return { choice: catFundingCoins(utxos), outbound: utxos.outbound };
+      },
+      classifyOutpoint: (network, outpoint, signal) =>
+        ordContentPorts(network, () => signal).classifyOutpoint(outpoint),
+      checksSignal: () => agentCheckSignals.forCall(),
       touchedAmong: outpoints => spentCoins.touchedAmong(outpoints),
       cat21OrdClient: getCat21OrdApiClient(),
       feeRates: () => getOrdpoolFeeRatesClient().fetchBitcoinFeeRates({ skipCache: true }),

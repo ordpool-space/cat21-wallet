@@ -211,9 +211,15 @@ export const CAT21_MCP_TOOLS = [
     name: 'wallet_status',
     description:
       'Call this first. Answers connected, unlocked, network, agentMode (active or off), ' +
-      'paymentAddress, ordinalsAddress, spendableSats, heldSats, limits { perActionSats, ' +
-      'remainingTodaySats } and next: what to do next. heldSats are in use by earlier ' +
-      'transactions and not part of spendableSats; they become free by themselves.',
+      'paymentAddress, ordinalsAddress, spendableSats, protectedSats, uncheckedSats, ' +
+      'uncheckedCauses, heldSats, limits { perActionSats, remainingTodaySats } and next: what ' +
+      'to do next. The amounts are a view of this moment, and an action checks its coins again. ' +
+      'Plan with spendableSats only; each coin counts in one amount. protectedSats are on coins ' +
+      'with a cat, an inscription, a rune or a rare sat; uncheckedSats on coins whose content ' +
+      'could not be read, for the reasons in uncheckedCauses, so ask again later; heldSats on ' +
+      'coins an earlier transaction was signed for. Those still in use wait for that ' +
+      'transaction; those the network freed again wait for the person. next says which. Coins ' +
+      'that still wait for a block are in no amount.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
