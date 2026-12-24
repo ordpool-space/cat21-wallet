@@ -28,12 +28,17 @@ function Client({ children }: PropsWithChildren) {
   return <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>;
 }
 
-it('an open page learns that agent mode was turned off, and on again', async () => {
+it.each([
+  ['', false],
+  [', also when storage held it only while the browser is open', true],
+])('an open page learns that agent mode was turned off, and on again%s', async (_, isFull) => {
   worker.storeLimits({ [KEY]: LIMITS });
   const { result } = renderHook(() => useAgentLimits(KEY).shown, { wrapper: Client });
   await waitFor(() => expect(result.current).toMatchObject({ limits: LIMITS }));
 
+  worker.local.isFull = isFull;
   await worker.limits.turnOff(KEY);
+  worker.local.isFull = false;
   await waitFor(() => expect(result.current).toMatchObject({ limits: OFF }));
 
   expect(await worker.limits.save(KEY, LIMITS, OFF)).toEqual({ outcome: 'stored' });

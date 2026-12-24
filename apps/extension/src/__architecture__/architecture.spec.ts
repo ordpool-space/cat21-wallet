@@ -1200,6 +1200,41 @@ describe('iter 10: per-account agent-policy slice + dispatcher deps', () => {
     expect(filesNaming(/\.agentModeEnabled\b/u)).toEqual([]);
   });
 
+  it('agent mode is turned off in one way, which counts at once', () => {
+    const src = join(EXTENSION_ROOT, 'src');
+    const store = liveCode(read(join(src, 'background/cat21/agent-limits.ts')));
+    function count(pattern: RegExp) {
+      return [...store.matchAll(pattern)].length;
+    }
+    // Off is noted before anything is awaited, and in this one function.
+    expect(store).toMatch(
+      /async function turningOffAtOnce\([^{]*\): Promise<SavedLimits> \{\s*turningOff\.push\(accountId\);\s*changes \+= 1;\s*try \{\s*await writeOff\(accountId, true\)/u
+    );
+    expect(count(/turningOff\.push\(/gu)).toBe(1);
+    // One function writes the entry for off: at once, and again in its turn.
+    expect(count(/\[agentModeOffKey\(\w+\)\]:/gu)).toBe(1);
+    expect(count(/writeOff\(accountId, true\)/gu)).toBe(2);
+    // Whatever turns it off goes through it, limits saved as off included.
+    expect(store).toMatch(
+      /if \(isAgentModeOn\(limits\)\) return oneAtATime\(\(\) => saveOn\([^;]*;\s*const off = \{ \.\.\.limits, enabled: false \};\s*return turningOffAtOnce\(/u
+    );
+    expect(store).toMatch(
+      /turnOff\(accountId: string\): Promise<SavedLimits> \{\s*return turningOffAtOnce\(/u
+    );
+    expect(count(/\bsaveOff\(/gu)).toBe(2);
+    expect(count(/\bconfirmOff\(/gu)).toBe(2);
+    // A page asks for it through one hook.
+    const asking = findFiles([src], ['.ts', '.tsx'])
+      .filter(file => !/\.spec\.tsx?$/u.test(file))
+      .filter(file => /\baskToTurnAgentModeOff\b/u.test(liveCode(read(file))))
+      .map(file => file.slice(src.length + 1))
+      .sort();
+    expect(asking).toEqual([
+      'app/store/agent-policy/agent-policy.hooks.ts',
+      'shared/cat21-limits-messages.ts',
+    ]);
+  });
+
   it('only the service worker answers on the limits port, and only its own pages', () => {
     const src = join(EXTENSION_ROOT, 'src');
     expect(liveCode(read(join(src, 'background/background.ts')))).toMatch(

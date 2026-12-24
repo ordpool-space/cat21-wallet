@@ -17,6 +17,10 @@ type Changed = (changes: Items, area: string) => void;
 /** What a write meets instead of being stored at once. */
 type Write = (answer: { store(): void; done(): void; fail(): void }) => void;
 
+function full(answer: Parameters<Write>[0]) {
+  answer.fail();
+}
+
 /** As Chrome gives it back: a copy, its keys in order of the alphabet. */
 function sorted(value: unknown): unknown {
   return JSON.parse(
@@ -32,12 +36,14 @@ interface AreaState {
   data: Items;
   /** What the next writes of the limits or of the held accounts meet. */
   writes: Write[];
+  /** Whether storage is full: it takes no such write beyond those. */
+  isFull: boolean;
   /** What reads by promise answer instead of the stored items. */
   read: null | ((items: Items) => Promise<Items>);
 }
 
 function createArea(name: string, changed: Set<Changed>) {
-  const state: AreaState = { data: {}, writes: [], read: null };
+  const state: AreaState = { data: {}, writes: [], isFull: false, read: null };
   const area = {
     ...state,
     get(keys: string | string[] | null, done?: (items: Items) => void): Promise<Items> {
@@ -59,7 +65,7 @@ function createArea(name: string, changed: Set<Changed>) {
         changed.forEach(tell => tell(Object.fromEntries(copies.map(([key]) => [key, {}])), name));
       }
       const write = Object.keys(items).some(key => key.startsWith('cat21'))
-        ? area.writes.shift()
+        ? (area.writes.shift() ?? (area.isFull ? full : undefined))
         : undefined;
       return new Promise<void>((resolve, reject) => {
         function answer() {

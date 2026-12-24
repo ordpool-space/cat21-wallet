@@ -228,8 +228,12 @@ function holdTheNextWrite() {
     },
   };
 }
-function nextWriteFails() {
-  local.writes.push(write => write.fail());
+/** No write of the limits is stored, however often it is tried, until `storageWorks`. */
+function writesFail() {
+  local.isFull = true;
+}
+function storageWorks() {
+  local.isFull = false;
 }
 function noAnswer() {
   return new Promise<never>(() => undefined);
@@ -257,6 +261,7 @@ beforeEach(() => {
   toastError.mockReset();
   for (const area of [local, session]) {
     area.writes = [];
+    area.isFull = false;
     area.read = null;
   }
   session.data = {};
@@ -316,7 +321,7 @@ describe('limits that are not stored', () => {
     'a write that fails, %s: the form stays and says what applies',
     async (_, before, edit, text) => {
       startWith(before);
-      nextWriteFails();
+      writesFail();
       await open();
       edit();
       const typed = field('Per-action cap (sat)').value;
@@ -333,6 +338,7 @@ describe('limits that are not stored', () => {
       expect(await agentCall()).toEqual(applies === old ? old : AGENT_IS_OFF);
 
       // The same form once more, with a storage that works.
+      storageWorks();
       const write = holdTheNextWrite();
       await save();
       await act(() => persistorWrites());
@@ -367,10 +373,12 @@ describe('limits that are not stored', () => {
     await open();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const write = holdTheNextWrite();
+    writesFail();
     onOrOff();
     await save();
     await act(() => vi.advanceTimersByTimeAsync(5_000));
     expect(notSaved()).toBe(OFF_FOR_NOW);
+    storageWorks();
     expect(await agentCall()).toEqual(AGENT_IS_OFF);
     vi.useRealTimers();
     await act(() => write.end());
@@ -403,7 +411,7 @@ describe('limits that are not stored', () => {
 
   it('an entry an agent call cannot read stays off, and the page signs nothing by hand', async () => {
     startWith({ enabled: true });
-    nextWriteFails();
+    writesFail();
     await open();
     expect(screen.getByTestId('cat21-agent-policy-unreadable').textContent).toBe(
       'Your spending limits could not be read. Check these and save them.'
@@ -424,7 +432,7 @@ describe('limits that are not stored', () => {
     ['the first limits', undefined, tighter, STAYS_OFF],
   ])('%s, not saved: further changes in the page leave it so', async (_, before, edit, text) => {
     startWith(before);
-    nextWriteFails();
+    writesFail();
     await open();
     edit();
     const typed = field('Per-action cap (sat)').value;
@@ -449,13 +457,14 @@ describe('limits that are not stored', () => {
       accounts: { [KEY]: { ...old, maxSpendPerActionSats: 1_234 }, [OTHER]: damaged },
       toCheck: [OTHER],
       othersUnreadable: false,
+      revision: expect.any(String),
     });
     expect(local.data[ROOT]).toEqual(root);
   });
 
   it('an entry that cannot be read is kept as it is', async () => {
     startWith({ enabled: true });
-    nextWriteFails();
+    writesFail();
     await open();
     tighter();
     await save();
@@ -467,12 +476,18 @@ describe('limits that are not stored', () => {
   });
 
   it.each([
-    ['fails', () => nextWriteFails()],
-    ['has no answer', () => readFailsAfterTheWrite({ isStored: false })],
+    ['fails', () => writesFail()],
+    [
+      'has no answer',
+      () => {
+        storageWorks();
+        readFailsAfterTheWrite({ isStored: false });
+      },
+    ],
   ])('turned off once, it stays off when looser limits are not saved: %s', async (_, meets) => {
     startWith(old);
     await open();
-    nextWriteFails();
+    writesFail();
     onOrOff();
     await save();
     await waitFor(() => expect(notSaved()).toBe(OFF_FOR_NOW));
@@ -485,6 +500,7 @@ describe('limits that are not stored', () => {
     await waitFor(() => expect(notSaved()).toBe(OFF_FOR_NOW));
     expect(field('Per-action cap (sat)').value).toBe('400000');
     local.read = null;
+    storageWorks();
     await otherChanges();
     worker.restart();
     expect(await agentCall()).toEqual(AGENT_IS_OFF);
@@ -503,7 +519,7 @@ describe('limits that are not stored', () => {
     cleanup();
     await open();
     tighter();
-    nextWriteFails();
+    writesFail();
     await save();
     await waitFor(() => expect(notSaved()).toBe(OLD_APPLY));
     await otherChanges();
@@ -523,11 +539,11 @@ describe('limits that are not stored', () => {
 
     // The answer was missing, not the save: agent mode is held off.
     worker.isAnswering = true;
-    nextWriteFails();
+    writesFail();
     await saveElsewhere(off, old);
     onOrOff();
     type('Per-action cap (sat)', '400000');
-    nextWriteFails();
+    writesFail();
     await save();
     await waitFor(() => expect(notSaved()).toBe(OFF_FOR_NOW));
     await otherChanges();
@@ -538,7 +554,7 @@ describe('limits that are not stored', () => {
     startWith(off);
     await open();
     startWith(old);
-    nextWriteFails();
+    writesFail();
     tighter();
     await save();
     await waitFor(() => expect(notSaved()).toBe(OFF_FOR_NOW));
@@ -566,7 +582,7 @@ describe('limits that are not stored', () => {
     await open();
     onOrOff();
     type('Per-action cap (sat)', '400000');
-    nextWriteFails();
+    writesFail();
     await save();
     await waitFor(() => expect(notSaved()).toBe(STAYS_OFF));
     await otherChanges();
@@ -606,11 +622,23 @@ describe('limits that are not stored', () => {
 });
 
 describe('agent mode turned off that cannot be stored', () => {
+  it('at the first try: it is stored with the second, and the form closes', async () => {
+    startWith(old);
+    await open();
+    local.writes.push(write => write.fail());
+    onOrOff();
+    await save();
+    await waitFor(() => expect(wentOnTo()?.pathname).toBe('/before'));
+    expect(local.data).toMatchObject({ [agentModeOffKey(KEY)]: true });
+    worker.restart();
+    expect(await forAnAgent()).toEqual(off);
+  });
+
   it('nor held: the form says that it is still on', async () => {
     startWith(old);
     await open();
     session.writes.push(write => write.fail());
-    nextWriteFails();
+    writesFail();
     onOrOff();
     await save();
     await waitFor(() => expect(notSaved()).toBe(STILL_ON));
@@ -620,7 +648,7 @@ describe('agent mode turned off that cannot be stored', () => {
   it('it is held in the memory of the browser, not of the service worker', async () => {
     startWith(old);
     await open();
-    nextWriteFails();
+    writesFail();
     onOrOff();
     await save();
     await waitFor(() => expect(notSaved()).toBe(OFF_FOR_NOW));
@@ -940,8 +968,8 @@ describe('agent mode turned off while the limits cannot be read', () => {
   it('a write that fails: off is held, and the page says for how long', async () => {
     await openUnread();
     local.read = null;
-    nextWriteFails();
-    nextWriteFails();
+    writesFail();
+    writesFail();
     await click('cat21-agent-policy-turn-off');
     // The limits are read again meanwhile: the form stands, and says it.
     await screen.findByTestId('cat21-agent-policy-form');
@@ -971,8 +999,8 @@ describe('agent mode turned off while the limits cannot be read', () => {
     await openUnread();
     local.read = null;
     session.writes.push(write => write.fail());
-    nextWriteFails();
-    nextWriteFails();
+    writesFail();
+    writesFail();
     await click('cat21-agent-policy-turn-off');
     await waitFor(() => expect(notTurnedOff()).toBe(STILL_ON));
     expect(await agentCall()).toEqual(old);
