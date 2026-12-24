@@ -2,8 +2,10 @@
 /**
  * @test-kind integration
  * Real:   the hooks that keep a half-filled send form and take it up, the check of the stored wallet
- * Faked:  chrome.storage, the lock manager, the tab, the kind of window
+ * Faked:  chrome.storage, the lock manager, the tab, the kind of window, the account and the
+ *         network in use, whether the stored state is loaded
  * Proves: the form is kept beside the wallet of its window only, and taken up for no other
+ *         wallet, account or network
  */
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
@@ -11,6 +13,18 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const ID = 'cat21:wallet-generation';
 const FORM = { recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4', amount: '1' };
+
+const inUse = vi.hoisted(() => ({
+  account: { fingerprint: 'deadbeef', accountIndex: 0 },
+  network: { id: 'mainnet' },
+  hasLoaded: true,
+}));
+vi.mock('@app/store', () => ({ useHasStateRehydrated: () => inUse.hasLoaded }));
+vi.mock('@app/store/accounts/account', () => ({ useCurrentAccountId: () => inUse.account }));
+vi.mock('@app/store/networks/networks.selectors', () => ({
+  useCurrentNetwork: () => inUse.network,
+}));
+const FILLED_IN_FOR = '["deadbeef",0,"mainnet"]';
 
 const logError = vi.hoisted(() => vi.fn<(message: string) => void>());
 const navigate = vi.hoisted(() => vi.fn<(to: string, options: object) => void>());
@@ -26,6 +40,9 @@ let browser: ReturnType<typeof browserStorage>;
 beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
+  inUse.account = { fingerprint: 'deadbeef', accountIndex: 0 };
+  inUse.network = { id: 'mainnet' };
+  inUse.hasLoaded = true;
   Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
   browser = browserStorage({ local: { [ID]: 'one' } });
   vi.stubGlobal('chrome', { storage: browser.chromeStorage });
@@ -51,7 +68,7 @@ it('is kept for the own wallet, and goes when the person leaves the form', async
   act(() => result.current.onFormStateChange(FORM));
   await vi.waitFor(() =>
     expect(browser.session.all()).toEqual({
-      'form-state-7': { walletId: 'one', form: FORM },
+      'form-state-7': { walletId: 'one', filledInFor: FILLED_IN_FOR, form: FORM },
     })
   );
   unmount();
@@ -81,13 +98,123 @@ it.each([
   ['that names no wallet is not', undefined, []],
 ])('a form %s', async (_, walletId, expected) => {
   await browser.session.put({
-    'form-state-7': { walletId, form: { ...FORM, symbol: 'btc' } },
+    'form-state-7': { walletId, filledInFor: FILLED_IN_FOR, form: { ...FORM, symbol: 'btc' } },
   });
-  const reads = vi.spyOn(browser.chromeStorage.local, 'get');
+  await openPopup();
+  expect(navigate.mock.calls).toEqual(expected);
+  // What is not taken up goes.
+  expect(Object.keys(browser.session.all())).toHaveLength(expected.length);
+});
+
+const FULL_FORM = { ...FORM, symbol: 'btc' };
+/** The person fills in a form and closes the popup, which leaves it in the session. */
+async function leaveForm() {
+  const { result, rerender } = await openForm();
+  act(() => result.current.onFormStateChange(FULL_FORM));
+  await vi.waitFor(() => expect(browser.session.all()).toHaveProperty('form-state-7'));
+  return { result, rerender };
+}
+/** A popup opens over the same tab. */
+async function openPopup() {
+  vi.resetModules();
+  const { openStoredWallet } = await import('@shared/storage/wallet-of-window');
+  await openStoredWallet();
+  return drawPopup();
+}
+async function drawPopup() {
   const { useRestoreFormState } = await import('./use-restore-form-state');
   await act(() => Promise.resolve());
-  renderHook(() => useRestoreFormState());
-  if (walletId !== undefined) await vi.waitFor(() => expect(reads).toHaveBeenCalled());
-  await act(() => new Promise(resolve => setTimeout(resolve)));
-  expect(navigate.mock.calls).toEqual(expected);
+  const view = renderHook(() => useRestoreFormState());
+  await settled();
+  return view;
+}
+function settled() {
+  return act(() => new Promise(resolve => setTimeout(resolve)));
+}
+
+it('a form comes back for the same wallet, account and network', async () => {
+  await leaveForm();
+  await openPopup();
+  expect(navigate.mock.calls).toEqual([['send/btc', { state: FULL_FORM }]]);
+  expect(browser.session.all()).toHaveProperty('form-state-7');
 });
+
+it('is compared only once the stored state is loaded', async () => {
+  await leaveForm();
+  const { account } = inUse;
+  // What the state holds before it is loaded.
+  inUse.account = { fingerprint: 'default', accountIndex: 0 };
+  inUse.hasLoaded = false;
+  const { rerender } = await openPopup();
+  expect(navigate).not.toHaveBeenCalled();
+  expect(browser.session.all()).toHaveProperty('form-state-7');
+  Object.assign(inUse, { account, hasLoaded: true });
+  rerender();
+  await settled();
+  expect(navigate.mock.calls).toEqual([['send/btc', { state: FULL_FORM }]]);
+});
+
+it('an old window neither takes up nor removes the form of the next wallet', async () => {
+  await leaveForm();
+  const next = { 'form-state-7': { walletId: 'two', filledInFor: FILLED_IN_FOR, form: FULL_FORM } };
+  await browser.session.put(next);
+  await browser.local.put({ [ID]: 'two' });
+  await drawPopup();
+  expect(navigate).not.toHaveBeenCalled();
+  expect(browser.session.all()).toEqual(next);
+  expect(logError).toHaveBeenCalledWith('The kept form was not read', expect.anything());
+});
+
+const changes: [string, () => void][] = [
+  ['account', () => void (inUse.account = { fingerprint: 'deadbeef', accountIndex: 1 })],
+  ['key', () => void (inUse.account = { fingerprint: 'cafebabe', accountIndex: 0 })],
+  ['network', () => void (inUse.network = { id: 'testnet4' })],
+];
+
+it.each(changes)('a form does not come back after a change of the %s', async (_, change) => {
+  await leaveForm();
+  const before = { account: inUse.account, network: inUse.network };
+  change();
+  await openPopup();
+  expect(browser.session.all()).toEqual({});
+  Object.assign(inUse, before);
+  await openPopup();
+  expect(navigate).not.toHaveBeenCalled();
+});
+
+it.each(changes)('an open form is kept no more once the %s changes', async (_, change) => {
+  const { result, rerender } = await leaveForm();
+  const before = { account: inUse.account, network: inUse.network };
+  change();
+  rerender();
+  // The page hands over its values each time it is drawn.
+  act(() => result.current.onFormStateChange(FULL_FORM));
+  await vi.waitFor(() => expect(browser.session.all()).toEqual({}));
+  Object.assign(inUse, before);
+  rerender();
+  act(() => result.current.onFormStateChange(FULL_FORM));
+  await act(() => new Promise(resolve => setTimeout(resolve)));
+  expect(browser.session.all()).toEqual({});
+  expect(logError).not.toHaveBeenCalled();
+});
+
+it.each(['is removed', 'is replaced with another Secret Key'])(
+  'a form does not come back once its wallet %s, for the same account and network',
+  async how => {
+    await leaveForm();
+    // Of other tabs.
+    await browser.session.put({ 'form-state-8': { walletId: 'one' }, 'form-state-9': FORM });
+    vi.resetModules();
+    const wallet = await import('@shared/storage/wallet-of-window');
+    const { clearChromeStorage, goesWithWallet } = await import('@shared/storage/goes-with-wallet');
+    const next = { softwareKeys: { ids: ['default'], entities: { default: {} } } };
+    if (how === 'is removed') await clearChromeStorage('one');
+    await wallet.openStoredWallet();
+    wallet.endStart('loaded');
+    if (how === 'is removed') await wallet.createStoredWallet(next);
+    else await wallet.replaceStoredWallet(next, { replacedId: 'one', other: goesWithWallet });
+    expect(browser.session.all()).toEqual({});
+    await openPopup();
+    expect(navigate).not.toHaveBeenCalled();
+  }
+);
