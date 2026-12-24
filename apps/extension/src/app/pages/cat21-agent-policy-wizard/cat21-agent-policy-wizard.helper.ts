@@ -90,7 +90,9 @@ function tickedOnly(allowed: readonly AgentActionKind[]): Record<AgentActionKind
  * entry that cannot be read the numbers are the proposal's, agent mode is off
  * and no action is ticked: the person chooses anew.
  */
-export function wizardValuesOf(stored: AgentPolicy | undefined): AgentPolicyWizardValues {
+export function wizardValuesOf(
+  stored: AgentPolicy | 'unreadable' | undefined
+): AgentPolicyWizardValues {
   if (stored === undefined) return DEFAULT_WIZARD_VALUES;
   const policy = readStoredAgentPolicy(stored);
   if (policy === null) {

@@ -22,7 +22,7 @@ function policy(overrides: Partial<AgentPolicy> = {}): AgentPolicy {
 }
 
 function rootWith(state: ReturnType<typeof agentPolicySlice.reducer>): RootState {
-  return { agentPolicy: state } as unknown as RootState;
+  return { agentPolicy: state, limitsNotStored: {} } as unknown as RootState;
 }
 
 /**

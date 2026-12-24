@@ -57,6 +57,18 @@ export const agentPolicySlice = createSlice({
     },
 
     /**
+     * HACK -- Cat21: put what was read from storage in the place of one account's
+     * policy, just as it was read: an entry that cannot be read stays one, and
+     * `undefined` is no entry. An account without a policy here gets none.
+     */
+    takeOverStoredPolicy(state, action: PayloadAction<{ accountId: string; entry: unknown }>) {
+      const { accountId, entry } = action.payload;
+      if (!Object.hasOwn(state.policies, accountId)) return;
+      if (entry === undefined) delete state.policies[accountId];
+      else Reflect.set(state.policies, accountId, entry);
+    },
+
+    /**
      * Remove an account's policy. Used when a user "turns off agent mode
      * for this account", distinct from setting `enabled: false` because
      * it tears down the whole policy struct rather than leaving stale
@@ -71,4 +83,5 @@ export const agentPolicySlice = createSlice({
 
 // `setPolicyForAccount` + `clearPolicyForAccount` reach the wizard
 // hooks via the normal import graph, no @knipignore needed.
-export const { setPolicyForAccount, clearPolicyForAccount } = agentPolicySlice.actions;
+export const { setPolicyForAccount, takeOverStoredPolicy, clearPolicyForAccount } =
+  agentPolicySlice.actions;

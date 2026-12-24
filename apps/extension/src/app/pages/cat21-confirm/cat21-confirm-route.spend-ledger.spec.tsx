@@ -110,7 +110,9 @@ vi.mock('@app/features/cat21-confirmation/cat21-cost-line.model', async importOr
 });
 vi.mock('react-redux', async importOriginal => ({
   ...(await importOriginal<object>()),
-  useStore: () => ({ getState: () => ({ agentPolicy: { policies: mocks.policy } }) }),
+  useStore: () => ({
+    getState: () => ({ agentPolicy: { policies: mocks.policy }, limitsNotStored: {} }),
+  }),
 }));
 vi.mock('@app/store/accounts/account', () => ({ useCurrentAccountId: () => ACCOUNT }));
 vi.mock('@app/store/accounts/blockchain/bitcoin/bitcoin.hooks', () => ({

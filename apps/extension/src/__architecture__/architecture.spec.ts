@@ -1134,6 +1134,49 @@ describe('iter 10: per-account agent-policy slice + dispatcher deps', () => {
     expect(src).toMatch(/agentPolicy:\s*agentPolicySlice\.reducer/);
   });
 
+  it('every page changes limits and agent mode through the save that ends once they are stored', () => {
+    const src = join(EXTENSION_ROOT, 'src');
+    function filesNaming(name: string) {
+      return findFiles([src], ['.ts', '.tsx'])
+        .filter(file => !/\.spec\.tsx?$/u.test(file))
+        .filter(file => new RegExp(`\\b${name}\\b`, 'u').test(liveCode(read(file))))
+        .map(file => file.slice(src.length + 1))
+        .sort();
+    }
+    const slice = 'app/store/agent-policy/agent-policy.slice.ts';
+    const hooks = 'app/store/agent-policy/agent-policy.hooks.ts';
+    const confirm = 'app/store/agent-policy/confirm-limits.ts';
+    const known = 'app/store/agent-policy/limits-not-stored.slice.ts';
+    expect(filesNaming('setPolicyForAccount')).toEqual([hooks, slice]);
+    expect(filesNaming('clearPolicyForAccount')).toEqual([hooks, slice]);
+    expect(filesNaming('takeOverStoredPolicy')).toEqual([slice, confirm]);
+    // What a read found lives in the page only, never in what redux-persist writes.
+    expect(filesNaming('limitsNotStoredSlice')).toEqual([known, 'app/store/index.ts']);
+    expect(filesNaming('agentModeTurnedOffSlice')).toEqual([known, 'app/store/index.ts']);
+    expect(filesNaming('agentModeTurnedOn')).toEqual([confirm, known]);
+    expect(filesNaming('limitsNotStored')).toEqual([
+      hooks,
+      'app/store/agent-policy/agent-policy.selectors.ts',
+      confirm,
+      known,
+      'app/store/index.ts',
+    ]);
+    expect(liveCode(read(join(src, 'shared/storage/redux-persist.ts')))).not.toMatch(
+      /limitsNotStored|agentModeTurnedOff/u
+    );
+    expect(filesNaming('useStoreAgentPolicyFor')).toEqual([hooks]);
+    expect(filesNaming('useSaveAgentPolicyFor')).toEqual([
+      'app/pages/cat21-agent-policy-wizard/cat21-agent-policy-wizard.tsx',
+      hooks,
+    ]);
+    const saving = liveCode(read(join(src, hooks)));
+    // The clearer waits for a page and is not exported.
+    expect(saving).not.toMatch(/export function useClearAgentPolicyForCurrentAccount/u);
+    expect(saving).toMatch(
+      /if \(!storePolicyFor\(accountKey, policy\)\) return 'another-account';\s+const turn = beginTurn\(accountKey\);\s+const isKeptOff[\s\S]{0,250}?\}\s+store\.dispatch\(limitsNotStored\([^;]+;\s+return confirmLimits\(/u
+    );
+  });
+
   it('the makeAgentPolicyDeps factory translates Cat21Intent → AgentActionContext', () => {
     // The mode resolver passes `Cat21Intent` to `evaluateAgentPolicy`.
     // The SDK's `evaluateAgentPolicy` consumes `AgentActionContext`.

@@ -16,6 +16,10 @@ import {
   useStoreAgentPolicyFor,
 } from '@app/store/agent-policy/agent-policy.hooks';
 import { agentPolicySlice, setPolicyForAccount } from '@app/store/agent-policy/agent-policy.slice';
+import {
+  agentModeTurnedOffSlice,
+  limitsNotStoredSlice,
+} from '@app/store/agent-policy/limits-not-stored.slice';
 import { uiSlice } from '@app/store/ui/ui.slice';
 
 import { Cat21AgentPolicyWizard } from './cat21-agent-policy-wizard';
@@ -24,6 +28,11 @@ vi.mock('@app/common/hooks/account/use-account-names', () => ({
   useCurrentAccountDisplayName: () => ({
     data: `Account ${useCurrentAccountId().accountIndex + 1}`,
   }),
+}));
+// Whether the limits are on the disk: cat21-agent-policy-wizard.stored.spec.tsx.
+vi.mock('@app/store/agent-policy/confirm-limits', () => ({
+  beginTurn: () => 1,
+  confirmLimits: () => Promise.resolve('stored'),
 }));
 
 const first = { fingerprint: 'a1b2c3d4', accountIndex: 0 };
@@ -49,6 +58,8 @@ function newStore() {
     reducer: combineReducers({
       active: activeSlice.reducer,
       agentPolicy: agentPolicySlice.reducer,
+      limitsNotStored: limitsNotStoredSlice.reducer,
+      agentModeTurnedOff: agentModeTurnedOffSlice.reducer,
       ui: uiSlice.reducer,
     }),
   });

@@ -24,9 +24,10 @@ const stored = vi.hoisted(() => vi.fn());
 vi.mock('@app/store/agent-policy/agent-policy.hooks', () => ({
   useAgentPolicyForCurrentAccount: () => undefined,
   useCurrentAgentPolicyAccountKey: () => 'a1b2c3d4:0',
-  useStoreAgentPolicyFor: () => (_key: string, policy: object) => {
+  useReadLimitsFirst: () => ({ reading: 'done' }),
+  useSaveAgentPolicyFor: () => (_key: string, policy: object) => {
     stored(policy);
-    return true;
+    return Promise.resolve('stored');
   },
 }));
 vi.mock('@app/common/hooks/account/use-account-names', () => ({
@@ -94,7 +95,8 @@ const fields: SatsField[] = [
 function press(testId: string) {
   return act(async () => {
     fireEvent.click(screen.getByTestId(testId));
-    await Promise.resolve();
+    // A form that waits for its save ends its submit some ticks later.
+    await new Promise(resolve => setTimeout(resolve));
   });
 }
 

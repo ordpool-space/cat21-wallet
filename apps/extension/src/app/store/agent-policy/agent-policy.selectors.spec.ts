@@ -10,6 +10,7 @@ import {
   selectIsAgentModeEnabledForAccount,
 } from './agent-policy.selectors';
 import { agentPolicySlice } from './agent-policy.slice';
+import type { KnownLimits } from './limits-not-stored.slice';
 
 function policy(overrides: Partial<AgentPolicy> = {}): AgentPolicy {
   return {
@@ -30,8 +31,11 @@ function policy(overrides: Partial<AgentPolicy> = {}): AgentPolicy {
  * never look at other slices. We cast through `unknown` because typing
  * the full RootState here would pull in every other slice for no benefit.
  */
-function rootStateWith(agentPolicy: ReturnType<typeof agentPolicySlice.reducer>): RootState {
-  return { agentPolicy } as unknown as RootState;
+function rootStateWith(
+  agentPolicy: ReturnType<typeof agentPolicySlice.reducer>,
+  limitsNotStored: Record<string, KnownLimits> = {}
+): RootState {
+  return { agentPolicy, limitsNotStored } as unknown as RootState;
 }
 
 describe('selectAgentPolicyForAccount', () => {
@@ -43,12 +47,36 @@ describe('selectAgentPolicyForAccount', () => {
         policy: policy({ dailyCapSats: 42 }),
       })
     );
-    expect(selectAgentPolicyForAccount(rootStateWith(state), 'acct-a')?.dailyCapSats).toBe(42);
+    expect(selectAgentPolicyForAccount(rootStateWith(state), 'acct-a')).toMatchObject({
+      dailyCapSats: 42,
+    });
   });
 
   it('returns undefined for an account with no policy', () => {
     const state = agentPolicySlice.reducer(undefined, { type: 'noop' });
     expect(selectAgentPolicyForAccount(rootStateWith(state), 'acct-a')).toBeUndefined();
+  });
+});
+
+describe('limits that are not known to be stored', () => {
+  const stored = policy({ enabled: true, dailyCapSats: 7 });
+  it.each<[KnownLimits, unknown, boolean]>([
+    [stored, stored, true],
+    ['none', undefined, false],
+    ['unreadable', 'unreadable', false],
+    ['not-read', 'unreadable', false],
+  ])('%j read from storage counts, not the entry of the page', (known, limits, isOn) => {
+    const page = agentPolicySlice.reducer(
+      undefined,
+      agentPolicySlice.actions.setPolicyForAccount({
+        accountId: 'acct-a',
+        policy: policy({ enabled: true, dailyCapSats: 42 }),
+      })
+    );
+    const state = rootStateWith(page, { 'acct-a': known });
+    expect(selectAgentPolicyForAccount(state, 'acct-a')).toEqual(limits);
+    expect(selectIsAgentModeEnabledForAccount(state, 'acct-a')).toBe(isOn);
+    expect(selectAgentPolicyForAccount(state, 'acct-b')).toBeUndefined();
   });
 });
 

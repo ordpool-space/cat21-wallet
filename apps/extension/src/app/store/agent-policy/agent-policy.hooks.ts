@@ -1,7 +1,9 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useDispatch, useSelector, useStore } from 'react-redux';
 
 import type { AgentPolicy } from 'ordpool-sdk/core';
+
+import { readStoredAgentPolicy } from '@shared/cat21/stored-agent-policy';
 
 import type { RootState } from '@app/store';
 import { useCurrentAccountId } from '@app/store/accounts/account';
@@ -12,6 +14,16 @@ import {
   selectIsAgentModeEnabledForAccount,
 } from './agent-policy.selectors';
 import { clearPolicyForAccount, setPolicyForAccount } from './agent-policy.slice';
+import {
+  type StoredOrApplying,
+  beginTurn,
+  checkLimits,
+  checkWrittenLimits,
+  confirmLimits,
+  isLatestTurn,
+  isSameLimits,
+} from './confirm-limits';
+import { agentModeTurnedOff, limitsNotStored } from './limits-not-stored.slice';
 
 /**
  * React hook layer over the agent-policy slice. Consumers:
@@ -53,7 +65,7 @@ export function accountIdToSliceKey(accountId: {
  * signal). Re-renders when the active account changes OR when the
  * stored policy for the active account changes.
  */
-export function useAgentPolicyForCurrentAccount(): AgentPolicy | undefined {
+export function useAgentPolicyForCurrentAccount(): AgentPolicy | 'unreadable' | undefined {
   const currentAccount = useCurrentAccountId();
   const key = accountIdToSliceKey(currentAccount);
   return useSelector((state: RootState) => selectAgentPolicyForAccount(state, key));
@@ -95,6 +107,77 @@ export function useStoreAgentPolicyFor(): (accountKey: string, policy: AgentPoli
     },
     [store]
   );
+}
+
+/**
+ * Saves limits for the account they were edited for (`useStoreAgentPolicyFor`)
+ * and ends once they are stored (`confirmLimits`). Every page that changes limits
+ * or turns agent mode on or off goes this way. The same limits again
+ * after a save storage gave no answer to: it looks first whether they are stored by
+ * now, and sets nothing once a later save or look has begun. Any others are set at once.
+ */
+export function useSaveAgentPolicyFor(): (
+  accountKey: string,
+  policy: AgentPolicy
+) => Promise<StoredOrApplying | 'another-account'> {
+  const store = useStore<RootState>();
+  const storePolicyFor = useStoreAgentPolicyFor();
+  return useCallback(
+    async (accountKey: string, policy: AgentPolicy) => {
+      const before = selectAgentPolicyForAccount(store.getState(), accountKey);
+      const isTurningOff =
+        !policy.enabled && before !== undefined && readStoredAgentPolicy(before)?.enabled !== false;
+      const { limitsNotStored: notStored, agentPolicy } = store.getState();
+      const isAskedAgain =
+        notStored[accountKey] === 'not-read' &&
+        isSameLimits(policy, agentPolicy.policies[accountKey]);
+      if (isAskedAgain) {
+        const look = beginTurn(accountKey);
+        if ((await checkLimits(store, accountKey, look)).isStored) return 'stored';
+        // The form that asked is gone: only a form opened after it begins another turn.
+        if (!isLatestTurn(accountKey, look)) return 'limits-not-checked';
+        // Signing out ends every try: what is noted for the account is gone then.
+        if (!Object.hasOwn(store.getState().limitsNotStored, accountKey)) {
+          return 'limits-not-checked';
+        }
+      }
+      if (!storePolicyFor(accountKey, policy)) return 'another-account';
+      const turn = beginTurn(accountKey);
+      const isKeptOff = Object.hasOwn(store.getState().agentModeTurnedOff, accountKey);
+      if (isTurningOff || (isKeptOff && !policy.enabled)) {
+        store.dispatch(agentModeTurnedOff({ accountId: accountKey, policy }));
+      }
+      store.dispatch(limitsNotStored({ accountId: accountKey, known: 'not-read' }));
+      return confirmLimits(store, accountKey, { limits: policy, isTurningOff, turn });
+    },
+    [store, storePolicyFor]
+  );
+}
+
+/**
+ * For a page that shows the limits of `accountKey`: while they are being saved, or are
+ * not known to be stored, storage is read first. `readAgain` is for a storage that gave
+ * no answer.
+ */
+export function useReadLimitsFirst(accountKey: string): {
+  reading: 'done' | 'reading' | 'not-read';
+  readAgain(): Promise<void>;
+} {
+  const store = useStore<RootState>();
+  const [reading, setReading] = useState<'done' | 'reading' | 'not-read'>(() =>
+    Object.hasOwn(store.getState().limitsNotStored, accountKey) ? 'reading' : 'done'
+  );
+  const readAgain = useCallback(async () => {
+    setReading('reading');
+    const look = beginTurn(accountKey);
+    const { known } = await checkWrittenLimits(store, accountKey, look);
+    if (!isLatestTurn(accountKey, look)) return;
+    setReading(known === 'not-read' ? 'not-read' : 'done');
+  }, [store, accountKey]);
+  useEffect(() => {
+    if (Object.hasOwn(store.getState().limitsNotStored, accountKey)) void readAgain();
+  }, [store, accountKey, readAgain]);
+  return { reading, readAgain };
 }
 
 /**

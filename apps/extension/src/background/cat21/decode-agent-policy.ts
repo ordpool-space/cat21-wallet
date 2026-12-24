@@ -22,17 +22,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Whether the stored root may hold a policy for the account, readable or not:
- * an entry for it, or an agent-policy slice (or its `policies`) that is there
- * but not of its shape, which might hide one.
+ * What the stored root holds as the account's policy, just as it is there: its
+ * entry, or an agent-policy slice (or its `policies`) that is there but not of its
+ * shape, which might hide one. `undefined` when there is none.
  */
-function hasStoredPolicy(root: unknown, accountId: string): boolean {
-  if (!isRecord(root) || root.agentPolicy === undefined) return false;
-  if (!isRecord(root.agentPolicy)) return true;
+export function storedPolicyEntry(root: unknown, accountId: string): unknown {
+  if (!isRecord(root) || root.agentPolicy === undefined) return undefined;
+  if (!isRecord(root.agentPolicy)) return root.agentPolicy;
   const policies = root.agentPolicy.policies;
-  if (policies === undefined) return false;
-  if (!isRecord(policies)) return true;
-  return Object.hasOwn(policies, accountId) && policies[accountId] !== undefined;
+  if (policies === undefined || !isRecord(policies)) return policies;
+  return Object.hasOwn(policies, accountId) ? policies[accountId] : undefined;
+}
+
+/** Whether the stored root may hold a policy for the account, readable or not. */
+function hasStoredPolicy(root: unknown, accountId: string): boolean {
+  return storedPolicyEntry(root, accountId) !== undefined;
 }
 
 export function decodeAgentPolicy(root: unknown, accountId: string): AgentPolicy | null {

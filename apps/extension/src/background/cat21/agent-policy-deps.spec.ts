@@ -60,7 +60,7 @@ function createAskIntent(overrides: Partial<Cat21CreateAskIntent> = {}): Cat21Cr
 }
 
 function rootWith(state: ReturnType<typeof agentPolicySlice.reducer>): RootState {
-  return { agentPolicy: state } as unknown as RootState;
+  return { agentPolicy: state, limitsNotStored: {} } as unknown as RootState;
 }
 
 describe('makeAgentPolicyDeps', () => {
