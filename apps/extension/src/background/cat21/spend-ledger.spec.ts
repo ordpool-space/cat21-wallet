@@ -320,8 +320,9 @@ describe('spend ledger: fails closed on storage', () => {
   ])('refuses a stored ledger with %s, instead of reading it as empty', async (_label, stored) => {
     const local = memoryArea({ [SPEND_LEDGER_KEY]: stored });
     const ledger = createSpendLedger({ local, now: clockAt(AT_NOON).now });
-    await expect(ledger.spentToday(ACCOUNT)).rejects.toEqual(new SpendLedgerError('read-failed'));
-    await expect(ledger.book(ACCOUNT, 1)).rejects.toEqual(new SpendLedgerError('read-failed'));
+    const damaged = new SpendLedgerError('record-damaged');
+    await expect(ledger.spentToday(ACCOUNT)).rejects.toEqual(damaged);
+    await expect(ledger.book(ACCOUNT, 1)).rejects.toEqual(damaged);
     expect(local.store.get(SPEND_LEDGER_KEY)).toEqual(stored);
   });
 

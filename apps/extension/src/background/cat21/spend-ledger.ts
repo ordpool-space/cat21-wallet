@@ -20,8 +20,11 @@
  * time: `bookIfAllowed` reads the total, asks the caller's check, books, writes
  * and reads the write back, all before the caller signs. A write that fails or
  * does not read back as booked refuses (`persist-failed`), and a stored ledger
- * of the wrong shape refuses (`read-failed`) instead of being read as empty:
- * nothing is signed on a total that is not stored as booked. A ledger of the
+ * of the wrong shape refuses (`record-damaged`) instead of being read as empty:
+ * nothing is signed on a total that is not stored as booked. Every call to storage
+ * and the caller's check end in time, so no booking holds up what comes after it. A
+ * write without an answer may still land later: until it is answered nothing more is
+ * booked, so it takes no later booking away, and what landed counts. A ledger of the
  * wrong shape keeps agent spending stopped until someone looks at it: the
  * remedy is removing the extension (sign-out keeps the ledger), never a reset
  * from inside it.
@@ -42,10 +45,13 @@
  * already passed), and records that it carried over.
  */
 import { SPEND_LEDGER_KEY } from '@shared/storage/spend-ledger-key';
+import { within } from '@shared/storage/within';
 
 import type { OneAtATime } from './one-at-a-time';
 
 const ROOT_KEY = 'persist:root';
+/** How long one call to storage, or the caller's check, may take. */
+const CALL_LIMIT_MS = 5_000;
 /** 21 million bitcoin in sats: no booking or total can exceed what exists. */
 const MAX_MONEY_SATS = 2_100_000_000_000_000;
 /** `<fingerprint hex>:<account index>`, as the agent policy keys accounts. */
@@ -56,7 +62,8 @@ export type SpendLedgerFailure =
   | 'invalid-account'
   | 'over-limit'
   | 'persist-failed'
-  | 'read-failed';
+  | 'read-failed'
+  | 'record-damaged';
 
 export class SpendLedgerError extends Error {
   constructor(
@@ -151,26 +158,28 @@ export function createSpendLedger(deps: {
   const { oneAtATime } = deps;
   /** The bookings that were given an id, in memory only: without one everything counts. */
   const named = new Map<string, LedgerEntry & { accountId: string }>();
+  /** Whether storage has not answered a write yet. */
+  let isWriteOpen = false;
 
   async function readKey(key: string): Promise<unknown> {
     try {
-      return (await deps.local.get(key))[key];
+      return (await within(CALL_LIMIT_MS, 'reading the ledger', deps.local.get(key)))[key];
     } catch (cause) {
       throw new SpendLedgerError('read-failed', { cause });
     }
   }
 
-  /** The stored ledger, `null` while absent; any other shape refuses. */
+  /** The stored ledger, `null` while absent; any other shape is a damaged one and refuses. */
   async function readStored(): Promise<StoredLedger | null> {
     const stored = await readKey(SPEND_LEDGER_KEY);
     if (stored === undefined) return null;
     if (!isRecord(stored) || stored.carriedOver !== true || !isRecord(stored.accounts)) {
-      throw new SpendLedgerError('read-failed');
+      throw new SpendLedgerError('record-damaged');
     }
     const accounts = new Map<string, LedgerEntry>();
     for (const [accountId, entry] of Object.entries(stored.accounts)) {
       if (!ACCOUNT_ID.test(accountId) || !isEntry(entry)) {
-        throw new SpendLedgerError('read-failed');
+        throw new SpendLedgerError('record-damaged');
       }
       accounts.set(accountId, { dayKey: entry.dayKey, sats: entry.sats });
     }
@@ -179,10 +188,17 @@ export function createSpendLedger(deps: {
 
   /** Writes the ledger and checks, by value, that what is stored is what was booked. */
   async function write(ledger: StoredLedger): Promise<void> {
+    if (isWriteOpen) throw new SpendLedgerError('persist-failed');
+    function isAnswered() {
+      isWriteOpen = false;
+    }
     try {
-      await deps.local.set({
+      isWriteOpen = true;
+      const landing = deps.local.set({
         [SPEND_LEDGER_KEY]: { carriedOver: true, accounts: Object.fromEntries(ledger.accounts) },
       });
+      landing.then(isAnswered, isAnswered);
+      await within(CALL_LIMIT_MS, 'writing the ledger', landing);
     } catch (cause) {
       throw new SpendLedgerError('persist-failed', { cause });
     }
@@ -250,9 +266,12 @@ export function createSpendLedger(deps: {
     }
     if (!isBooking(sats)) return Promise.reject(new SpendLedgerError('invalid-amount'));
     return oneAtATime(async () => {
+      if (isWriteOpen) throw new SpendLedgerError('persist-failed');
       const today = utcDayKey(deps.now());
       const ledger = await read(today);
-      if (!(await allow(totalOn(ledger.accounts.get(accountId), today), sats))) {
+      const spent = totalOn(ledger.accounts.get(accountId), today);
+      // An answer that comes later books nothing.
+      if (!(await within(CALL_LIMIT_MS, 'checking the limits', allow(spent, sats)))) {
         throw new SpendLedgerError('over-limit');
       }
       return addTo(ledger, accountId, sats, today, bookingId);
