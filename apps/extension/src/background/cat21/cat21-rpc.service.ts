@@ -169,17 +169,17 @@ export interface BroadcastResult {
   channel: 'mempool';
 }
 
+/** A funding coin, with the mark of one an earlier transaction of this wallet spent. */
+export interface WalletFundingUtxo extends CoreFundingUtxo {
+  isFreedAgain?: boolean;
+}
+
 /**
  * Constructor-injected dependencies. All wallet-side state lives behind
  * callbacks so the service stays pure and the spec can stub each
  * dependency cleanly. The background-page dispatcher wires the real
  * implementations at startup.
  */
-/** A funding coin, with the mark of one an earlier transaction of this wallet spent. */
-export interface WalletFundingUtxo extends CoreFundingUtxo {
-  isFreedAgain?: boolean;
-}
-
 export interface Cat21RpcDeps {
   getAccountContext(): Cat21AccountContext;
   agentMode: AgentModeFlag;
