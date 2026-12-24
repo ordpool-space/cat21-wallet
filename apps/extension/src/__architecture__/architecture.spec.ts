@@ -3338,6 +3338,25 @@ describe('the coins of this wallet’s transactions have one keeper, the service
     );
     expect(main).toContain('const noteTransaction = createNoteTransaction(sendDeps);');
   });
+
+  it('only what a site gets may share a coin with a transaction not known to be out', () => {
+    const src = join(EXTENSION_ROOT, 'src');
+    const naming = findFiles([src], SOURCE_EXTS)
+      .filter(file => !/\.spec\.tsx?$/u.test(file))
+      .flatMap(file =>
+        Array.from(liveCode(read(file)).matchAll(/\bmayShareUnclear: (true|false)\b/gu), found => [
+          relative(src, file),
+          found[1],
+        ])
+      );
+    expect(naming.sort()).toEqual([
+      ['app/pages/cat21-confirm/use-cat21-rpc-deps.ts', 'false'],
+      ['app/pages/psbt-request/use-psbt-request.tsx', 'true'],
+      ['app/pages/rpc-sign-psbt/use-rpc-sign-psbt.tsx', 'true'],
+      ['app/pages/rpc-sign-psbt/use-rpc-sign-psbt.tsx', 'true'],
+      ['background/cat21/background-agent-call.ts', 'false'],
+    ]);
+  });
 });
 
 describe('B-31: the spend ledger has one writer, the service worker', () => {

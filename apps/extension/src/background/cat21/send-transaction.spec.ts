@@ -102,6 +102,9 @@ function browserSession() {
   return { condition, items, post, readSpend, startWorker, storage };
 }
 
+/** A transaction of the wallet's own. */
+const OWN = { mayShareUnclear: false };
+
 function nodeSays(message: string): Response {
   return new Response(`sendrawtransaction RPC error: {"code":-26,"message":"${message}"}`, {
     status: 400,
@@ -143,10 +146,20 @@ describe('a transaction somebody else may finish and send', () => {
   const both = rawTxPaying(1, ['22'.repeat(32), '11'.repeat(32)]);
   const own = rawTxPaying(3, ['33'.repeat(32)]);
 
+  it('is noted over a coin another one may have used only when its caller says so', async () => {
+    const { note } = browserSession().startWorker();
+    await note(order(TX_A), [COIN], OWN);
+    await expect(note(order(TX_B), [COIN], OWN)).rejects.toMatchObject({
+      reason: 'coin-maybe-spent',
+    });
+    await note(order(TX_A), [COIN], OWN);
+    await note(order(TX_B), [COIN], { mayShareUnclear: true });
+  });
+
   it('holds the coins this wallet signed for, and no other', async () => {
     const { startWorker, post } = browserSession();
     const { coins, note, send } = startWorker();
-    await note(order(both), [COIN]);
+    await note(order(both), [COIN], OWN);
     const { held } = await coins.touchedAmong([COIN, FOREIGN]);
     expect([...held]).toEqual([[COIN, 'unclear']]);
     // A payment with another coin goes out, one with the held coin does not.
@@ -158,7 +171,7 @@ describe('a transaction somebody else may finish and send', () => {
   it('holds them until the network says that nothing spends them, whatever id it knows', async () => {
     const { startWorker, readSpend } = browserSession();
     const { coins, note } = startWorker();
-    await note(order(both), [COIN]);
+    await note(order(both), [COIN], OWN);
     // Another party's signature gave it another id, and the network has it under that one.
     readSpend.mockImplementation((_network, question) =>
       readCoinSpend('https://api.example', question)
@@ -186,7 +199,7 @@ describe('a transaction somebody else may finish and send', () => {
     ['a coin it does not spend', [COIN, `${'33'.repeat(32)}:5`]],
   ])('is not noted with %s', async (_label, signed) => {
     const { startWorker, items } = browserSession();
-    await expect(startWorker().note(order(both), signed)).rejects.toMatchObject({
+    await expect(startWorker().note(order(both), signed, OWN)).rejects.toMatchObject({
       reason: 'transaction-unreadable',
     });
     expect(items.size).toBe(0);
@@ -815,9 +828,11 @@ describe('the last look, once the coins are noted', () => {
   it('refuses: the note another transaction has for the same coin stays', async () => {
     const { items, startWorker } = browserSession();
     const { note, heldNow } = startWorker();
-    await note(order(TX_A), [COIN]);
+    await note(order(TX_A), [COIN], OWN);
     const noted = structuredClone(items.get('cat21:spent-coins'));
-    await expect(note(order(TX_B), [COIN], { lastLook: refuses })).rejects.toMatchObject({
+    await expect(
+      note(order(TX_B), [COIN], { mayShareUnclear: true, lastLook: refuses })
+    ).rejects.toMatchObject({
       reason: 'limits-changed',
     });
     expect(items.get('cat21:spent-coins')).toEqual(noted);

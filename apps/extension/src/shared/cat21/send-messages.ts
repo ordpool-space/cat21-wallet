@@ -11,7 +11,7 @@
  */
 import { BroadcastNotSentError, BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
 
-import type { SendAnswer, SendOrder } from './send-order';
+import type { NoteOptions, SendAnswer, SendOrder } from './send-order';
 import { SEND_REFUSALS, type SendRefusal, SendRefusedError } from './send-refusals';
 import {
   COIN_STANDINGS,
@@ -26,7 +26,7 @@ export const SEND_PORT = 'cat21-send';
 
 export type SendRequest =
   | { kind: 'send'; order: SendOrder }
-  | { kind: 'note'; order: SendOrder; outpoints: string[] }
+  | ({ kind: 'note'; order: SendOrder; outpoints: string[] } & NoteOptions)
   | { kind: 'standing'; outpoints: string[]; txid: string | null }
   | { kind: 'touched'; outpoints: string[] };
 
@@ -66,7 +66,11 @@ export function isSendRequest(message: unknown): message is SendRequest {
     case 'send':
       return isOrder(message.order);
     case 'note':
-      return isOrder(message.order) && isOutpoints(message.outpoints);
+      return (
+        isOrder(message.order) &&
+        isOutpoints(message.outpoints) &&
+        typeof message.mayShareUnclear === 'boolean'
+      );
     default:
       return false;
   }
@@ -205,9 +209,14 @@ export async function askTouchedAmong(connect: Connect, outpoints: string[]) {
 export async function noteOverPort(
   connect: Connect,
   order: SendOrder,
-  outpoints: string[]
+  outpoints: string[],
+  { mayShareUnclear }: NoteOptions
 ): Promise<void> {
-  const reply = await ask(connect, { kind: 'note', order, outpoints }, 'spent-coins-unreadable');
+  const reply = await ask(
+    connect,
+    { kind: 'note', order, outpoints, mayShareUnclear },
+    'spent-coins-unreadable'
+  );
   if (reply?.kind !== 'note') throw new SendRefusedError('spent-coins-unreadable');
   if (reply.refusal) throw new SendRefusedError(reply.refusal);
 }

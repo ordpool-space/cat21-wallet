@@ -70,7 +70,7 @@ export function usePsbtRequest() {
 
           // HACK -- Cat21: others may finish and send it, so its coins are noted first.
           const toNote = transactionToNote(signedTx, { segwit, taproot });
-          if (toNote) await noteTransaction(toNote);
+          if (toNote) await noteTransaction(toNote, { mayShareUnclear: true });
           const signedPsbt = signedTx.toPSBT();
 
           // HACK -- Cat21: the spinner stays until the window closes, so a request that

@@ -473,7 +473,7 @@ export function useCat21RpcDeps(
           assertMayPostAgain: null,
           async beforePosting() {
             try {
-              await noteTransaction(note);
+              await noteTransaction(note, { mayShareUnclear: false });
             } catch (err) {
               // Else it is of no use any more, and the next click signs a new one.
               if (!canBeNotedLater(err)) forget();

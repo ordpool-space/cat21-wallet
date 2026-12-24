@@ -26,6 +26,14 @@ export interface TransactionToNote {
   outpoints: string[];
 }
 
+export interface NoteOptions {
+  /**
+   * Whether it may share a coin with another transaction that may be out. Only for a site's
+   * request, whose dialog names that coin; the wallet's own bids pay with another one.
+   */
+  mayShareUnclear: boolean;
+}
+
 /** What became of an order. An error does not survive a message, so each is told as data. */
 export type SendAnswer =
   | { result: 'sent'; txid: string }

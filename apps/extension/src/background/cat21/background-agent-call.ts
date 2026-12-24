@@ -44,7 +44,7 @@ import {
   canBeNotedLater,
   type createKeptBids,
 } from '@shared/cat21/kept-bids';
-import type { SendOrder } from '@shared/cat21/send-order';
+import type { NoteOptions, SendOrder } from '@shared/cat21/send-order';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
 import { LEFT_TO_THE_PERSON, refusalOf, spentCoinText } from '@shared/cat21/spent-coin-refusals';
 import { type HeldAs, worstOf } from '@shared/cat21/spent-outpoints';
@@ -129,7 +129,11 @@ export interface AgentCallWires {
    * Notes the coins this wallet signed for in a transaction somebody else may finish and
    * send (`createNoteTransaction`). `lastLook` is asked right before it may leave.
    */
-  noteTransaction(order: SendOrder, outpoints: readonly string[], step: LastLook): Promise<void>;
+  noteTransaction(
+    order: SendOrder,
+    outpoints: readonly string[],
+    step: LastLook & NoteOptions
+  ): Promise<void>;
   /**
    * The bid post, its session signed by `signBip322`; `beforePosting` runs right before
    * the bid leaves, `assertMayPostAgain` right before a retry, and the bid stays here when one
@@ -395,7 +399,7 @@ export async function runAutonomousCat21Call(
       const { rawTx, outpoints } = bidToNote(bid.psbtBase64);
       try {
         await handOver(rawTx, unlockId, stored, wires, order =>
-          wires.noteTransaction(order, outpoints, { lastLook })
+          wires.noteTransaction(order, outpoints, { lastLook, mayShareUnclear: false })
         );
       } catch (err) {
         // Else it is of no use any more, and the next try signs a new one.

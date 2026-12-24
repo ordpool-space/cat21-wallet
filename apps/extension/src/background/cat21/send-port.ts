@@ -1,5 +1,5 @@
 import { type SendReply, type SendRequest, isSendRequest } from '@shared/cat21/send-messages';
-import type { SendOrder } from '@shared/cat21/send-order';
+import type { NoteOptions, SendOrder } from '@shared/cat21/send-order';
 import { logger } from '@shared/logger';
 
 import { answerOf, refusalOf } from './send-transaction';
@@ -9,7 +9,7 @@ interface SendPortWires {
   /** Whether the sender is one of our own extension pages (`isOwnExtensionPageSender`). */
   isOwnPage(sender: unknown): boolean;
   sendTransaction(order: SendOrder): Promise<string>;
-  noteTransaction(order: SendOrder, outpoints: string[]): Promise<void>;
+  noteTransaction(order: SendOrder, outpoints: string[], options: NoteOptions): Promise<void>;
   coins: Pick<ReturnType<typeof createSpentCoins>, 'touchedAmong' | 'standingOf'>;
 }
 
@@ -31,7 +31,11 @@ async function replyTo(
     case 'note':
       return {
         kind: 'note',
-        refusal: await refusalOf(noteTransaction(request.order, request.outpoints)),
+        refusal: await refusalOf(
+          noteTransaction(request.order, request.outpoints, {
+            mayShareUnclear: request.mayShareUnclear,
+          })
+        ),
       };
     case 'standing':
       return {

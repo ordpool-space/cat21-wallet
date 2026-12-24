@@ -22,7 +22,7 @@ import {
 import { BITCOIN_API_BASE_URL_MAINNET, type NetworkConfiguration } from '@leather.io/models';
 
 import { isTurnedDown, outcomeOfFailure } from '@shared/cat21/after-broadcast';
-import type { SendAnswer, SendOrder } from '@shared/cat21/send-order';
+import type { NoteOptions, SendAnswer, SendOrder } from '@shared/cat21/send-order';
 import { type SendRefusal, SendRefusedError } from '@shared/cat21/send-refusals';
 import { refusalOf as refusalOfHeld } from '@shared/cat21/spent-coin-refusals';
 import {
@@ -221,7 +221,7 @@ export function createNoteTransaction({ networkOf, ...deps }: Omit<SendDeps, 'po
   return async function noteTransaction(
     order: SendOrder,
     signed: readonly string[],
-    { lastLook }: Pick<SendStep, 'lastLook'> = {}
+    { mayShareUnclear, lastLook }: NoteOptions & Pick<SendStep, 'lastLook'>
   ): Promise<void> {
     const { txid, outpoints: spent } = readTransaction(order);
     const outpoints = spent.filter(outpoint => signed.includes(outpoint));
@@ -230,7 +230,7 @@ export function createNoteTransaction({ networkOf, ...deps }: Omit<SendDeps, 'po
     const network = await networkOf(order.networkId);
     if (!network) throw new SendRefusedError('network-unknown');
     const attempt = attemptOf(order, { txid, outpoints }, network);
-    await holdCoins(deps, attempt, order, { lastLook, mayShareUnclear: true });
+    await holdCoins(deps, attempt, order, { lastLook, mayShareUnclear });
   };
 }
 

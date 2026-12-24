@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 
 import { noteOverPort, sendOverPort } from '@shared/cat21/send-messages';
-import type { SendOrder, TransactionToNote } from '@shared/cat21/send-order';
+import type { NoteOptions, SendOrder, TransactionToNote } from '@shared/cat21/send-order';
 
 import { useCurrentAccountId } from '@app/store/accounts/account';
 import { accountIdToSliceKey } from '@app/store/agent-policy/agent-policy.hooks';
@@ -50,8 +50,8 @@ export function useSendTransaction() {
 export function useNoteTransaction() {
   const orderOf = useSendOrder();
   return useCallback(
-    ({ rawTx, outpoints }: TransactionToNote) =>
-      noteOverPort(info => chrome.runtime.connect(info), orderOf(rawTx, null), outpoints),
+    ({ rawTx, outpoints }: TransactionToNote, options: NoteOptions) =>
+      noteOverPort(info => chrome.runtime.connect(info), orderOf(rawTx, null), outpoints, options),
     [orderOf]
   );
 }

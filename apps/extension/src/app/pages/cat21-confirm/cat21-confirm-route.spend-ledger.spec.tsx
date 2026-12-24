@@ -1274,7 +1274,10 @@ describe('a bid by hand, which the seller finishes and sends', () => {
     await expect(postBid(tx)).rejects.toThrow('network-error');
     expect(postBidToCat21Orderbook).toHaveBeenCalledTimes(1);
     expect(mocks.note.mock.calls).toEqual([
-      [{ rawTx: hex.encode(tx.unsignedTx), outpoints: [`${coin.txid}:${coin.index}`] }],
+      [
+        { rawTx: hex.encode(tx.unsignedTx), outpoints: [`${coin.txid}:${coin.index}`] },
+        { mayShareUnclear: false },
+      ],
     ]);
   });
 

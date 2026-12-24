@@ -223,7 +223,7 @@ export function useRpcSignPsbt() {
           });
           if (!broadcast || !rawTx) {
             const toNote = transactionToNote(signedTx, keys, () => rawTx);
-            if (toNote) await noteTransaction(toNote);
+            if (toNote) await noteTransaction(toNote, { mayShareUnclear: true });
           }
           isSigned = true;
 
@@ -312,7 +312,7 @@ export function useRpcSignPsbt() {
 
         // HACK -- Cat21: others may finish and send it, so its coins are noted first.
         const toNote = broadcast ? null : transactionToNote(signedTx, keys);
-        if (toNote) await noteTransaction(toNote);
+        if (toNote) await noteTransaction(toNote, { mayShareUnclear: true });
         isSigned = true;
         const psbt = signedTx.toPSBT();
 

@@ -438,7 +438,9 @@ describe(useRpcSignPsbt.name, () => {
     });
     if (!descriptor) ownKeyIs(5);
     await useRpcSignPsbt().onSignPsbt({ inputs: [] });
-    expect(mocks.noteTransaction).toHaveBeenCalledTimes(1);
+    expect(mocks.noteTransaction.mock.calls).toEqual([
+      [expect.anything(), { mayShareUnclear: true }],
+    ]);
     expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
   });
 
@@ -529,7 +531,10 @@ describe(useRpcSignPsbt.name, () => {
     });
     await useRpcSignPsbt().onSignPsbt({ inputs: [] });
     expect(mocks.noteTransaction.mock.calls).toEqual([
-      [{ rawTx: bytesToHex(signedTx.unsignedTx), outpoints: [`${'00'.repeat(32)}:0`] }],
+      [
+        { rawTx: bytesToHex(signedTx.unsignedTx), outpoints: [`${'00'.repeat(32)}:0`] },
+        { mayShareUnclear: true },
+      ],
     ]);
     expect(mocks.broadcastTx).not.toHaveBeenCalled();
     expect(mocks.sendMessage).toHaveBeenCalledTimes(1);

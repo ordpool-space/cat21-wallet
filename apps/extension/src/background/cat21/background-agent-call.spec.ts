@@ -482,6 +482,32 @@ describe('a bid, which the seller finishes and sends', () => {
     expect(await spentCoins.standingOf([COIN], 'ef'.repeat(32))).toBe('freed');
   });
 
+  it('is not posted when another transaction takes its coin after the choice', async () => {
+    const { wires, postBid, spentCoins } = await account();
+    const { signerFor } = wires;
+    wires.signerFor = (...args) => {
+      const signer = signerFor(...args);
+      return {
+        ...signer,
+        signBidInputs: async (...asked) => {
+          await spentCoins.hold({
+            id: 'window',
+            txid: 'cd'.repeat(32),
+            accountId: ACCOUNT_ID,
+            outpoints: [COIN],
+            network: WalletDefaultNetworkConfigurationIds.mainnet,
+          });
+          return signer.signBidInputs(...asked);
+        },
+      };
+    };
+    expect(await runAutonomousCat21Call(bidCall, wires)).toMatchObject({
+      ok: false,
+      value: { reason: 'broadcast-failed', detail: expect.stringContaining('coin-maybe-spent: ') },
+    });
+    expect(postBid).not.toHaveBeenCalled();
+  });
+
   it('is not posted when its coins cannot be noted', async () => {
     const { wires, postBid, unlock } = await account();
     const { signerFor } = wires;
