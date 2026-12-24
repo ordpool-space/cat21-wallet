@@ -135,6 +135,20 @@ jobs:
       - name: make-bootstrap-executable
         run: chmod +x sdk/e2e/consumer-environment-bootstrap.sh
 
+      # The slot gives the stack its container names and host ports and puts them
+      # into the environment of every later step. This lane needs slot 0, the one
+      # the wallet's built-in regtest network points at. The owner is the process
+      # that runs the job's steps, so the slot stays held until the teardown.
+      - name: acquire-stack-slot
+        run: |
+          node sdk/scripts/e2e-slots.mjs acquire --slot 0 --kind consumer --owner-pid "$PPID" \
+            --label cat21-wallet-chain-e2e --format github > slot.env
+          cat slot.env >> "$GITHUB_ENV"
+          if ! grep -qx 'E2E_SLOT=0' slot.env; then
+            echo "::error::slot 0 is not free on this runner"
+            exit 1
+          fi
+
       - name: bring-up-consumer-environment
         env:
           ELECTRS_SRC: ${{ github.workspace }}/ordpool-electrs
@@ -277,25 +291,8 @@ jobs:
       - name: run-chain-truth-flows
         working-directory: apps/extension
         env:
-          # The consumer-environment prefixes containers with -consumer-; ports
-          # match the local stack, so only the bitcoind container name differs.
-          E2E_BITCOIND_CONTAINER: ordpool-e2e-consumer-bitcoind
+          # Container names and ports come from acquire-stack-slot.
           E2E_ORDERBOOK_BACKEND_URL: http://127.0.0.1:3333
-          # The harness's ELECTRS_BASE reads this (falls back to :3010 if unset);
-          # sourced from the SDK descriptor so it tracks the SDK's host port.
-          E2E_ELECTRS_URL: ${{ env.E2E_ELECTRS_URL }}
-          # The harness rewrites ord.ordpool.space -> this (full ord :8081).
-          E2E_ORD_STOCK_URL: http://localhost:8081
-          # The SDK's seed helpers (seedInscribedCoin / seedRuneCoin /
-          # seedRareSatCoin) reach the consumer stack via docker exec. They read
-          # REGTEST_* (distinct from the harness's E2E_*); point them at the
-          # -consumer- containers. REGTEST_WALLET defaults to ordpool-e2e, the
-          # wallet the bootstrap creates and funds.
-          REGTEST_BITCOIND_CONTAINER: ordpool-e2e-consumer-bitcoind
-          REGTEST_ORD_CONTAINER: ordpool-e2e-consumer-cat21-ord
-          REGTEST_ORD_STOCK_CONTAINER: ordpool-e2e-consumer-ord-stock
-          REGTEST_ORD_STOCK_URL: http://localhost:8081
-          REGTEST_ELECTRS_URL: ${{ env.E2E_ELECTRS_URL }}
           # Write the confirm-dialog capture PNGs (funding-safety states, the four
           # cat-touching dialogs) under test-results so they upload as artifacts
           # for review. Relative to this step's working-directory (apps/extension).
@@ -340,6 +337,6 @@ jobs:
           if [ -f cat21-indexer-src/backend/backend.pid ]; then
             kill "$(cat cat21-indexer-src/backend/backend.pid)" 2>/dev/null || true
           fi
-          docker compose \
-            -f sdk/e2e/docker-compose.consumer-environment.yml \
-            down -v || true
+          if [ -n "$E2E_SLOT" ]; then
+            node sdk/scripts/e2e-slots.mjs down "$E2E_SLOT" --force
+          fi

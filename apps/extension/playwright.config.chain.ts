@@ -15,11 +15,12 @@ import { assertBrowserRunReleased, assertStackNamed } from './tests/browser-run'
  *     broadcast → mine → index round-trips are minutes-long, so the timeout
  *     is generous and these never run in the fast unit/integration lane.
  *
- * CI runs it. By hand, once a run on this machine was agreed on, against a regtest
- * stack started for it (see the spec header) and named by its containers:
- *   BROWSER_RUN_RELEASED=1 \
- *   E2E_BITCOIND_CONTAINER=<bitcoind> REGTEST_BITCOIND_CONTAINER=<bitcoind> \
- *   REGTEST_ORD_CONTAINER=<cat21-ord> REGTEST_ORD_STOCK_CONTAINER=<ord-stock> \
+ * CI runs it. By hand, once a run on this machine was agreed on, in a slot of its own
+ * (`ordpool-sdk/scripts/e2e-slots.mjs`). `acquire` takes the slot and sets what
+ * names the stack; start the stack in the same shell (see the spec header), and take it
+ * down with `e2e-slots.mjs down "$E2E_SLOT" --force`:
+ *   eval "$(node node_modules/ordpool-sdk/scripts/e2e-slots.mjs acquire --slot 0 --owner-pid $$)"
+ *   BROWSER_RUN_RELEASED=1 E2E_ORDERBOOK_BACKEND_URL=<cat21-indexer backend> \
  *   PW_CHROMIUM_EXE=~/Library/Caches/ms-playwright/chromium-1234/chrome-mac/Chromium.app/Contents/MacOS/Chromium \
  *     pnpm --filter @leather.io/extension exec playwright test --config playwright.config.chain.ts
  */

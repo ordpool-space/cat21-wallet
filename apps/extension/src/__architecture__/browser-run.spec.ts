@@ -2,12 +2,14 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { slotEnv } from 'ordpool-sdk/e2e/stack';
 import { describe, expect, it } from 'vitest';
 
 import {
   assertBrowserRunReleased,
   assertStackNamed,
   namedContainer,
+  stackAddress,
 } from '../../tests/browser-run';
 
 const EXTENSION = path.resolve(__dirname, '../..');
@@ -17,10 +19,14 @@ const PLAYWRIGHT = path.join(EXTENSION, 'node_modules/@playwright/test/cli.js');
 const RUNS_IN_CI =
   'Tests in a browser run in CI. For a run on this machine that was agreed on, set BROWSER_RUN_RELEASED=1.';
 const stack = {
-  E2E_BITCOIND_CONTAINER: 'own-bitcoind',
+  E2E_SLOT: '0',
   REGTEST_BITCOIND_CONTAINER: 'own-bitcoind',
   REGTEST_ORD_CONTAINER: 'own-ord',
   REGTEST_ORD_STOCK_CONTAINER: 'own-ord-stock',
+  E2E_ELECTRS_HOST_PORT: '3010',
+  E2E_ORD_HOST_PORT: '8080',
+  E2E_ORD_STOCK_HOST_PORT: '8081',
+  E2E_ORDERBOOK_BACKEND_URL: 'http://127.0.0.1:3333',
 };
 
 /**
@@ -79,42 +85,67 @@ describe('a run in the browser', () => {
     60_000
   );
 
-  it('of the chain specs stops without the containers of its own stack', () => {
+  it('of the chain specs stops without a stack of its own', () => {
     const { said, status } = playwright(EXTENSION, chain, { GITHUB_ACTIONS: 'true' });
-    expect(said).toContain(
-      'Name them: E2E_BITCOIND_CONTAINER, REGTEST_BITCOIND_CONTAINER, REGTEST_ORD_CONTAINER, REGTEST_ORD_STOCK_CONTAINER.'
-    );
+    expect(said).toContain(`Name it: ${Object.keys(stack).join(', ')}.`);
+    expect(status).toBe(1);
+  }, 60_000);
+
+  it('of the chain specs stops in another slot than 0', () => {
+    const { said, status } = playwright(EXTENSION, chain, {
+      ...stack,
+      GITHUB_ACTIONS: 'true',
+      E2E_SLOT: '1',
+    });
+    expect(said).toContain('The chain specs work only in the stack of slot 0, not in slot 1.');
     expect(status).toBe(1);
   }, 60_000);
 });
 
-describe('the containers of a stack', () => {
-  it.each(Object.keys(stack))('have to be named, %s too', name => {
+describe('the stack of a run', () => {
+  it.each(Object.keys(stack))('has to be named, %s too', name => {
     expect(() => assertStackNamed({ ...stack, [name]: undefined }, ['test'])).toThrow(
-      `Name them: ${name}.`
+      `Name it: ${name}.`
     );
-    expect(() => assertStackNamed({ ...stack, [name]: '' }, ['test'])).toThrow(
-      `Name them: ${name}.`
+    expect(() => assertStackNamed({ ...stack, [name]: '' }, ['test'])).toThrow(`Name it: ${name}.`);
+  });
+
+  it('is the one in slot 0', () => {
+    expect(() => assertStackNamed({ ...stack, E2E_SLOT: '1' }, ['test'])).toThrow(
+      'The chain specs work only in the stack of slot 0, not in slot 1.'
     );
   });
 
-  it('are named, or not needed for a list', () => {
+  it('is what a slot of the SDK names', () => {
+    expect(() => {
+      const { E2E_ORDERBOOK_BACKEND_URL } = stack;
+      assertStackNamed({ ...slotEnv(0, 'consumer'), E2E_ORDERBOOK_BACKEND_URL }, ['test']);
+    }).not.toThrow();
+  });
+
+  it('is named, or not needed for a list', () => {
     expect(() => assertStackNamed(stack, ['test'])).not.toThrow();
     expect(() => assertStackNamed({}, ['test', '--list'])).not.toThrow();
   });
 
-  it('stand in no test by a name of their own', () => {
+  it('stands in no test by a container name or a port of its own', () => {
     const tests = path.join(EXTENSION, 'tests');
     const naming = readdirSync(tests, { recursive: true, encoding: 'utf8' })
       .filter(file => file.endsWith('.ts'))
-      .filter(file => /['"`]ordpool-e2e/u.test(readFileSync(path.join(tests, file), 'utf8')));
+      .filter(file =>
+        /['"`]ordpool-e2e|process\.env\.(E2E|REGTEST)_\w+ (\?\?|\|\|) ['"`]http/u.test(
+          readFileSync(path.join(tests, file), 'utf8')
+        )
+      );
     expect(naming).toEqual([]);
   });
 
-  it('are taken as named, without a default', () => {
-    expect(namedContainer(stack, 'E2E_BITCOIND_CONTAINER')).toBe('own-bitcoind');
-    expect(() => namedContainer({}, 'E2E_BITCOIND_CONTAINER')).toThrow(
-      "E2E_BITCOIND_CONTAINER has to name a container of this run's own stack."
+  it('is taken as named, without a default', () => {
+    expect(namedContainer(stack, 'REGTEST_BITCOIND_CONTAINER')).toBe('own-bitcoind');
+    expect(() => namedContainer({}, 'REGTEST_BITCOIND_CONTAINER')).toThrow(
+      "REGTEST_BITCOIND_CONTAINER has to name a container of this run's own stack."
     );
+    expect(stackAddress(stack, 'E2E_ORD_HOST_PORT')).toBe('http://localhost:8080');
+    expect(URL.canParse(stackAddress({}, 'E2E_ORD_HOST_PORT'))).toBe(false);
   });
 });
