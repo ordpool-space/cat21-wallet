@@ -650,6 +650,21 @@ describe('simulateFundingPreview', () => {
     expect(fundingPreviewCoin(picked)).toMatchObject({ txid: freed.txid });
   });
 
+  it('a coin that came free again pays before a coin whose assets the person has to accept', async () => {
+    const freed = { ...coin('b', 50_000), isFreedAgain: true };
+    const carrying = coin('c', 90_000);
+    function deps(coins: CoreFundingUtxo[]) {
+      return previewDeps(coins, outpoint =>
+        Promise.resolve(outpoint === outpointOf(carrying) ? NAMED : 'clean')
+      );
+    }
+    const alone = await simulateFundingPreview(MINT, deps([carrying]), null);
+    expect(alone.status).toBe('asset-notice');
+    const both = await simulateFundingPreview(MINT, deps([freed, carrying]), null);
+    expect(both.status).toBe('ready');
+    expect(fundingPreviewCoin(both)).toMatchObject({ txid: freed.txid });
+  });
+
   it('autonomous transfer is not-applicable even when called directly', async () => {
     const state = await simulateFundingPreview(
       { ...TRANSFER, mode: 'autonomous' },

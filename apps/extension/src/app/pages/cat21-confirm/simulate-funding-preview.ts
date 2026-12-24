@@ -263,10 +263,9 @@ function isCoin(coin: CoreFundingUtxo, other: CoreFundingUtxo | null): boolean {
   return coin.txid === other?.txid && coin.vout === other.vout;
 }
 
-/** Whether a coin pays that nobody has to decide about. */
+/** Whether a coin pays that nobody has to decide about: 'ready' is a coin that carries nothing. */
 function paysWithoutHelp(state: FundingPreviewState): boolean {
-  if (state.status === 'not-applicable') return true;
-  return state.status === 'ready' && !state.mintLanding?.refusal;
+  return state.status === 'not-applicable' || state.status === 'ready';
 }
 
 async function simulateFundingPreviewOrThrow(
