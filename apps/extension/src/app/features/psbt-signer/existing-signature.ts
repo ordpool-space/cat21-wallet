@@ -226,13 +226,43 @@ export function isSignedBefore(input: TransactionInput, keys: OwnPublicKeys): bo
   return isFinalInput(input) || ownSignaturesOf(input, keys).length > 0;
 }
 
-/** The type of the signature of ours that made an input final, when one did. */
+/** Whether this is an ECDSA signature with its sighash type: DER, which names its own length. */
+function isEcdsaSignature(data: Uint8Array): boolean {
+  return data[0] === 0x30 && data[1] === data.length - 3;
+}
+
+/**
+ * The type of every signature a final input carries, whatever its scripts are. When none can
+ * be read it counts as one for the whole transaction, so that the coins are noted.
+ */
+export function finalSighashesOf(input: TransactionInput): number[] {
+  const pushed = input.finalScriptSig ? btc.Script.decode(input.finalScriptSig) : [];
+  const found = [...(input.finalScriptWitness ?? []), ...pushed].flatMap(data => {
+    if (!(data instanceof Uint8Array)) return [];
+    const type = isEcdsaSignature(data) ? ecdsaSighashOf(data) : schnorrSighashOf(data);
+    return type === null ? [] : [type];
+  });
+  return found.length > 0 ? found : [btc.SigHash.ALL];
+}
+
+/**
+ * The types of the signatures that made an input of ours final. It is ours when its witness
+ * ends with our key (a plain address) or with a script that names it, before the control
+ * block in a script leaf, and with a signature alone when the coin is on our taproot address.
+ */
 function ownFinalSighashes(input: TransactionInput, { segwit, taproot }: OwnPublicKeys) {
-  const [signature, signer] = input.finalScriptWitness ?? [];
-  if (!signature) return [];
-  if (signer) return isSame(signer, segwit) ? [ecdsaSighashOf(signature)] : [];
-  const ours = taprootScriptOf(ecdsaPublicKeyToSchnorr(taproot));
-  return isSame(getPrevOut(input).script, ours) ? [schnorrSighashOf(signature)] : [];
+  const witness = input.finalScriptWitness ?? [];
+  if (witness.length === 0) return [];
+  if (witness.length === 1) {
+    const ours = taprootScriptOf(ecdsaPublicKeyToSchnorr(taproot));
+    return isSame(getPrevOut(input).script, ours) ? finalSighashesOf(input) : [];
+  }
+  const ends = witness.slice(-2).map(bytesToHex);
+  const isOurs = [segwit, taproot].some(publicKey => {
+    const xOnly = bytesToHex(ecdsaPublicKeyToSchnorr(publicKey));
+    return ends.some(end => end.includes(xOnly));
+  });
+  return isOurs ? finalSighashesOf(input) : [];
 }
 
 /** The type of every signature of ours an input carries; null for one without a valid form. */

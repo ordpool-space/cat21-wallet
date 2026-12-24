@@ -10,6 +10,8 @@ import {
 } from '@tests/unit/psbt-signing-wallet';
 import { describe, expect, it } from 'vitest';
 
+import { ecdsaPublicKeyToSchnorr } from '@leather.io/bitcoin';
+
 import { spendOf } from '@shared/cat21/spent-outpoints';
 
 import { transactionToNote, txidBeforeSigning } from './transaction-to-note';
@@ -110,6 +112,104 @@ describe('what is noted of a transaction a site gets', () => {
     expect(transactionToNote(tx, keys)).toBeNull();
     tx.signIdx(foreignKey.privateKey, 1);
     expect(transactionToNote(tx, keys)?.outpoints).toEqual([coinOf(tx, 0)]);
+  });
+
+  const { ALL, ALL_ANYONECANPAY, NONE } = btc.SigHash;
+  const buyerKey = foreignKey.publicKey;
+  const buyerScript = btc.Script.encode([buyerKey, 'CHECKSIG']);
+  const buyers = {
+    'a plain address': { payment: btc.p2wpkh(buyerKey), extra: {} },
+    'a taproot address': {
+      payment: btc.p2tr(ecdsaPublicKeyToSchnorr(buyerKey)),
+      extra: { tapInternalKey: ecdsaPublicKeyToSchnorr(buyerKey) },
+    },
+    'a script': {
+      payment: btc.p2wsh({ type: 'pk', script: buyerScript }),
+      extra: { witnessScript: buyerScript },
+    },
+  };
+  it.each(
+    Object.entries(buyers).flatMap(([label, buyer]) =>
+      [
+        { type: ALL, isNoted: true },
+        { type: ALL_ANYONECANPAY, isNoted: true },
+        { type: NONE, isNoted: false },
+      ].flatMap(({ type, isNoted }) =>
+        [false, true].map(isFinal => ({ label, buyer, type, isNoted, isFinal }))
+      )
+    )
+  )(
+    'is the coin of an ask with a buyer on $label, type $type, final $isFinal: $isNoted',
+    ({ buyer, type, isNoted, isFinal }) => {
+      const tx = psbtOf([
+        ...inputs(ask).slice(0, 1),
+        {
+          txid,
+          index: 7,
+          sighashType: type,
+          witnessUtxo: { script: buyer.payment.script, amount },
+          ...buyer.extra,
+        },
+      ]);
+      tx.signIdx(segwitKey.privateKey, 0, [ask]);
+      tx.signIdx(foreignKey.privateKey, 1, [type]);
+      if (isFinal) tx.finalizeIdx(1);
+      expect(transactionToNote(tx, keys)?.outpoints ?? null).toEqual(
+        isNoted ? [coinOf(tx, 0)] : null
+      );
+    }
+  );
+
+  it('is the coin of an ask when nobody can read the signatures of the buyer', () => {
+    const tx = psbtOf([
+      ...inputs(ask).slice(0, 1),
+      {
+        txid,
+        index: 7,
+        witnessUtxo: { script: sellerKey.script, amount },
+        finalScriptWitness: [new Uint8Array(3)],
+      },
+    ]);
+    tx.signIdx(segwitKey.privateKey, 0, [ask]);
+    expect(transactionToNote(tx, keys)?.outpoints).toEqual([coinOf(tx, 0)]);
+  });
+
+  it.each([ALL, ask])('is a coin of ours that came final from a script: type %s', type => {
+    const xOnly = ecdsaPublicKeyToSchnorr(taprootKey.publicKey);
+    const leaf = btc.p2tr_pk(xOnly);
+    const tree = btc.p2tr(undefined, leaf, undefined, true);
+    const script = btc.Script.encode([segwitKey.publicKey, 'CHECKSIG']);
+    const wsh = btc.p2wsh({ type: 'pk', script });
+    const tx = psbtOf(
+      [
+        {
+          txid,
+          index: 0,
+          sighashType: type,
+          witnessUtxo: { script: tree.script, amount },
+          tapLeafScript: tree.tapLeafScript,
+        },
+        {
+          txid,
+          index: 1,
+          sighashType: type,
+          witnessUtxo: { script: wsh.script, amount },
+          witnessScript: script,
+        },
+        sellers.segwit,
+      ],
+      [
+        { script: sellerKey.script, amount: 1_000n },
+        { script: sellerKey.script, amount: 1_000n },
+      ]
+    );
+    tx.signIdx(taprootKey.privateKey, 0, [type]);
+    tx.signIdx(segwitKey.privateKey, 1, [type]);
+    tx.finalizeIdx(0);
+    tx.finalizeIdx(1);
+    expect(transactionToNote(tx, keys)?.outpoints ?? null).toEqual(
+      type === ALL ? [coinOf(tx, 0), coinOf(tx, 1)] : null
+    );
   });
 
   it('is the coin of ours that came signed or final, and nothing without one', () => {
