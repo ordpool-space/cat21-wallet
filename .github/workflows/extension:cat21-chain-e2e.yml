@@ -26,6 +26,7 @@ on:
       # The hosts the net-log check allows.
       - 'apps/extension/tests/net-log-allowed-hosts.txt'
       - 'apps/extension/playwright.config.chain.ts'
+      - 'apps/extension/tests/check-chain-parts.sh'
       - 'apps/extension/src/**'
       - 'apps/extension/package.json'
       - 'packages/**'
@@ -50,9 +51,15 @@ env:
 
 jobs:
   chain-e2e:
-    name: cat21-chain-truth-flows-on-regtest
+    # Two parts of one lane, each a check of its own on a regtest stack of its
+    # own: a commit is green when both are.
+    name: cat21-chain-truth-flows-on-regtest-${{ matrix.shard }}-of-2
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - name: checkout-cat21-wallet
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -207,6 +214,11 @@ jobs:
         working-directory: apps/extension
         run: pnpm exec playwright install --with-deps chromium
 
+      # Both parts together are the whole lane: each test is in exactly one.
+      - name: every-test-is-in-one-part
+        working-directory: apps/extension
+        run: bash tests/check-chain-parts.sh 2
+
       # create-ask publishes to the REAL orderbook backend. Bring up the
       # cat21-indexer backend against the consumer stack: MariaDB (cat21 db +
       # user auto-created by mariadb-init), the REAL cat21-ord for the ownership
@@ -292,7 +304,7 @@ jobs:
           ORDPOOL_E2E_NET_LOG_DIR: net-log
         run: |
           xvfb-run --auto-servernum --server-args='-screen 0 1280x900x24' \
-            pnpm exec playwright test --config playwright.config.chain.ts
+            pnpm exec playwright test --config playwright.config.chain.ts --shard=${{ matrix.shard }}/2
 
       # Every host the lane tried must be in the versioned hosts file; a
       # request that left the machine fails too (the SDK's check-net-log.mjs).
@@ -305,7 +317,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: cat21-chain-e2e-net-log-${{ github.run_id }}
+          name: cat21-chain-e2e-net-log-${{ github.run_id }}-${{ matrix.shard }}
           path: apps/extension/net-log
           retention-days: 7
           if-no-files-found: warn
@@ -314,7 +326,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: cat21-chain-e2e-${{ github.run_id }}
+          name: cat21-chain-e2e-${{ github.run_id }}-${{ matrix.shard }}
           path: |
             apps/extension/test-results
             stack.json
