@@ -232,4 +232,34 @@ describe('send max', () => {
       }
     }
   );
+
+  it.each([
+    {
+      name: 'a large coin and small ones',
+      sats: [100_000, 500, 500, 500],
+      feeRate: 100,
+      max: 89_000,
+    },
+    { name: 'a coin that pays its input only', sats: [1_000], feeRate: 10, max: 0 },
+    { name: 'a rest below the smallest output', sats: [1_393], feeRate: 10, max: 0 },
+    { name: 'a rest of the smallest output', sats: [1_394], feeRate: 10, max: 294 },
+  ])('$name: the maximum is what is sent, $max sats', ({ sats, feeRate, max }) => {
+    const utxos = sats.map((value, index) => coin(String(index + 1), paymentAddress, value));
+    const { amount, spendAllFee } = calculateMaxBitcoinSpend({
+      address: RECIPIENT,
+      utxos,
+      feeRate,
+    });
+    expect(amount.amount.toNumber()).toBe(max);
+    if (max === 0) {
+      expect(spendAllFee).toBe(0);
+      expect(() => paidFee(utxos, 546, feeRate, true)).toThrow('InsufficientFunds');
+      return;
+    }
+    expect(paidFee(utxos, max, feeRate, true)).toEqual({
+      fee: spendAllFee,
+      outputs: 1,
+      droppedChange: 0,
+    });
+  });
 });

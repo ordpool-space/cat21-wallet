@@ -8,10 +8,12 @@ import { createMoney, sumMoney } from '@leather.io/utils';
 import { BitcoinError } from '../validation/bitcoin-error';
 import {
   type InputData,
+  areOutputsRelayed,
   feeAtRate,
   filterUneconomicalUtxos,
   getSizeInfo,
   getUtxoTotal,
+  planSpendAll,
 } from './coin-selection.utils';
 
 export interface CoinSelectionOutput {
@@ -37,6 +39,8 @@ export function determineUtxosForSpendAll<T extends InputData>({
   recipients.forEach(recipient => {
     if (!validate(recipient.address)) throw new BitcoinError('InvalidAddress');
   });
+  /* HACK -- Cat21: the kept coins together pay the fee and an output for each
+     recipient that a node relays, or nothing is built. Upstream:
   const filteredUtxos = filterUneconomicalUtxos({ utxos, feeRate, recipients });
 
   if (!filteredUtxos.length) throw new BitcoinError('InsufficientFunds');
@@ -46,6 +50,9 @@ export function determineUtxosForSpendAll<T extends InputData>({
     isSendMax: true,
     recipients,
   });
+  */
+  const { inputs, size, fee, spendable } = planSpendAll({ utxos, feeRate, recipients });
+  if (!spendable || !areOutputsRelayed(recipients)) throw new BitcoinError('InsufficientFunds');
 
   // Fee has already been deducted from the amount with send all
   const outputs = recipients.map(({ address, amount }) => ({
@@ -56,12 +63,17 @@ export function determineUtxosForSpendAll<T extends InputData>({
   /* HACK -- Cat21: Upstream:
   const fee = Math.ceil(sizeInfo.txVBytes * feeRate);
   */
-  const fee = feeAtRate(sizeInfo.txVBytes, feeRate);
 
   return {
+    /* HACK -- Cat21: Upstream:
     inputs: filteredUtxos,
+    */
+    inputs,
     outputs,
+    /* HACK -- Cat21: Upstream:
     size: sizeInfo.txVBytes,
+    */
+    size,
     fee: createMoney(new BigNumber(fee), 'BTC'),
     // HACK -- Cat21: sending everything leaves no change.
     droppedChange: createMoney(0, 'BTC'),

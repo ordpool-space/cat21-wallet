@@ -346,7 +346,7 @@ describe(generateBitcoinUnsignedTransaction.name, () => {
         recipients: [
           {
             address: 'tb1qsqncyhhqdtfn07t3dhupx7smv5gk83ds6k0gfa',
-            amount: createMoney(1, 'BTC'),
+            amount: createMoney(294, 'BTC'),
           },
         ],
         utxos: [
@@ -377,7 +377,7 @@ describe(generateBitcoinUnsignedTransaction.name, () => {
       expect(result.inputs.length).toBe(1);
       expect(result.tx.outputsLength).toBe(1);
 
-      expect(result.tx.getOutput(0).amount).toBe(1n);
+      expect(result.tx.getOutput(0).amount).toBe(294n);
       expect(result.fee.amount.isGreaterThan(0)).toBe(true);
 
       const psbtInput = result.tx.getInput(0);

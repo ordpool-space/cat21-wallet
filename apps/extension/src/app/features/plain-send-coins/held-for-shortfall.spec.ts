@@ -27,9 +27,11 @@ describe('coins in use are why a send falls short', () => {
 
   it('when they are all there is to send', () => {
     const all = { ...coins, spendable: [] };
-    expect(heldForShortfall(all, 2, sending(0, true))).toBe('sent');
+    // What the coin in use leaves for the recipient at that rate.
+    const everything = sending(49_780, true);
+    expect(heldForShortfall(all, 2, everything)).toBe('sent');
     expect(
-      heldForShortfall({ ...all, heldCoins: [{ ...inUse, value: 200 }] }, 2, sending(0, true))
+      heldForShortfall({ ...all, heldCoins: [{ ...inUse, value: 200 }] }, 2, everything)
     ).toBeNull();
   });
 
