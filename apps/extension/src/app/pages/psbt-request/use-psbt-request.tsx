@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router';
 
 import { bytesToHex } from '@noble/hashes/utils';
 
+/* HACK -- Cat21: `noSignatureState` reads the error. Upstream:
+import { isError } from '@leather.io/utils'; */
 import { finalizePsbt } from '@shared/actions/finalize-psbt';
 import { RouteUrls } from '@shared/route-urls';
 import { closeWindow } from '@shared/utils';

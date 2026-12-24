@@ -1059,6 +1059,9 @@ function formsOfOurKeys(): [string, 'our key' | 'own rules', Input][] {
     ],
   ];
 }
+const feeCanChange = [
+  'Others can still change this transaction, so the final fee can be different.',
+];
 const onlyPaymentIsFixed = `Others can still change this transaction after you sign it. Only this output is protected: 0.00002 BTC to ${addressOf(ownScript, 'mainnet')}.`;
 const back = { script: ownScript, amount: 2_000n };
 const away = { script: foreignScript, amount: 1_000n };
@@ -1101,6 +1104,8 @@ describe.each(formsOfOurKeys())('a signature for a coin of the form %s', (_, spe
       openTyped({ inputs, outputs: [back, away] });
       await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
       expect(textOf(SendCryptoAssetSelectors.PsbtCanChange)).toEqual(text ? [text] : []);
+      expect(screen.getByText('Transaction fee')).toBeTruthy();
+      expect(textOf(SendCryptoAssetSelectors.PsbtFeeCanChange)).toEqual(text ? feeCanChange : []);
       expect(screen.queryAllByText(/^(Certain|Uncertain)$/u)).toHaveLength(0);
       await confirm();
       const isTaproot = script[0] === 0x51;
@@ -1154,6 +1159,34 @@ describe('what stays open after signing', () => {
     expect(textOf(SendCryptoAssetSelectors.PsbtCanChange)).toEqual([
       'Others can still change this transaction after you sign it. A coin whose card names a protected output can be spent as soon as that one output is paid. What you sign now for your other coins only counts if every output stays as shown.',
     ]);
+  });
+
+  it.each([
+    ['one of two', [ALL, SINGLE]],
+    ['each of two', [SINGLE, SINGLE]],
+    ['one that others can add coins to', [ALL, ALL_ANYONECANPAY]],
+  ])('can be the fee: %s', async (_, [first, second]) => {
+    const inputs = [
+      { ...paymentInput, sighashType: first },
+      { ...ordinalsInput, sighashType: second },
+    ];
+    serveCoins(inputs);
+    openTyped({ inputs, outputs: [back, away] });
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    expect(textOf(SendCryptoAssetSelectors.PsbtFeeCanChange)).toEqual(feeCanChange);
+  });
+
+  it('is nothing next to a signature of someone else that fixes less', async () => {
+    const inputs = [paymentInput, { ...foreign(0), sighashType: SINGLE_ANYONECANPAY }];
+    serveCoins(inputs);
+    const tx = psbtOf(inputs, [back, away]);
+    tx.signIdx(foreignKey.privateKey, 1, [SINGLE_ANYONECANPAY]);
+    openRequest('signPsbt', { inputs, hex: bytesToHex(tx.toPSBT()), signAtIndex: [0] });
+    await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+    expect(textOf(SendCryptoAssetSelectors.PsbtCanChange)).toEqual([]);
+    expect(textOf(SendCryptoAssetSelectors.PsbtFeeCanChange)).toEqual([]);
+    await confirm();
+    expect(signatures(await signedPsbt())).toEqual([1, 1]);
   });
 
   it('is not decided by an own input that is not signed', async () => {
@@ -2109,6 +2142,7 @@ describe.each<WayIn>(['signPsbt', 'legacy'])(
       expect(confirmButton()).toHaveProperty('disabled', true);
       fireEvent.click(confirmButton());
       expect(mocks.sendMessage).not.toHaveBeenCalled();
+      expect(textOf(SendCryptoAssetSelectors.PsbtFeeCanChange)).toEqual([]);
       await tickFee();
       expect(descriptionOfConfirm()).toBeNull();
       await confirm();
@@ -2395,7 +2429,12 @@ describe.each<WayIn>(['signPsbt', 'legacy'])(
         return api.fetch(url);
       });
       fireEvent.click(confirmButton());
-      expect((await screen.findByTestId('error')).textContent).toContain(feeKnownAtTheEnd);
+      const told = (await screen.findByTestId('error')).textContent;
+      expect(JSON.parse(told ?? '')).toEqual({
+        message: feeKnownAtTheEnd,
+        title: 'Failed to sign',
+        isToReport: false,
+      });
       expect(reads).toBe(2 * inputs.length);
       expectNoSignature(wayIn);
     });

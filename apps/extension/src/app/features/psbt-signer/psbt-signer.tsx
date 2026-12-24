@@ -446,7 +446,9 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
           {psbtRaw ? <Psbt.PsbtRequestRaw psbt={psbtRaw} /> : null}
           {/* HACK -- Cat21: a figure only when every coin is known, because the amounts
           of all inputs make the fee. Upstream: <Psbt.PsbtRequestFee fee={fee} /> */}
-          {review.fee === 'known' ? <Psbt.PsbtRequestFee fee={fee} /> : null}
+          {review.fee === 'known' ? (
+            <Psbt.PsbtRequestFee fee={fee} canChange={change.open !== null} />
+          ) : null}
           {review.fee === 'reading' ? <Psbt.PsbtFeeReading /> : null}
           {unknownFee ? (
             <Psbt.PsbtUnknownFee

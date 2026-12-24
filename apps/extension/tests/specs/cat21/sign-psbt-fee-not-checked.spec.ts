@@ -215,6 +215,8 @@ test.describe('a signPsbt request whose fee could not be checked', () => {
         'The fee of this request is known now, and you have not seen it yet, so nothing was signed. Start the request again from the site.'
       )
     ).toBeVisible();
+    await expect(popup.getByText('Close window')).toBeVisible();
+    await expect(popup.getByText('Please report issue to requesting app')).toHaveCount(0);
     await capture(popup, 'sign-fee-known-at-the-last-read');
     expect(reads).toBe(2);
     expect(await answer).toHaveProperty('error');

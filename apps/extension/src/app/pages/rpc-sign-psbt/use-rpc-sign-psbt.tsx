@@ -195,7 +195,10 @@ export function useRpcSignPsbt() {
   }
 
   // HACK -- Cat21: nothing was sent, which nobody has read once the page of the request is gone.
-  function failedState(state: { message: string; title: string }, of: string) {
+  function failedState(
+    state: { message: string; title: string; isToReport?: boolean },
+    of: string
+  ) {
     return isOpen() || !broadcast ? state : lateState({ result: 'failed', of });
   }
 

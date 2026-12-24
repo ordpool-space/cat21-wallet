@@ -12,6 +12,7 @@ import type {
   SigningNetwork,
   SpentCoin,
 } from './psbt-signing.types';
+import { FeeKnownError } from './signature-not-given';
 
 export const coinOnNetworkCopy = {
   reading: 'Checking this coin on the network…',
@@ -341,7 +342,7 @@ export async function assertCoinsApproved(
     ({ isProven, outpoint }) => isProven || shown.get(outpoint) === 'found'
   );
   if (!wasFeeShown && isFeeKnownBy(plan.coins, outpoint => read.get(outpoint))) {
-    throw new Error(coinOnNetworkCopy.feeKnownAfterConfirm);
+    throw new FeeKnownError(coinOnNetworkCopy.feeKnownAfterConfirm);
   }
   return read;
 }
