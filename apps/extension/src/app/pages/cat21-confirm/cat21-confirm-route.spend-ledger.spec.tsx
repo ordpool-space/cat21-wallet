@@ -1256,6 +1256,31 @@ describe('a tick before the coins are read again', () => {
     }, 30_000);
   });
 
+  it('a transfer says that it checks the coins, and then shows the box by itself', async () => {
+    onCatCoin = [];
+    isCatCoinRead = false;
+    mocks.request = { mode: 'manual', transport: 'popup', catId: CAT_ID };
+    mocks.coins = [CLEAN];
+    const coinsRead = Promise.withResolvers<void>();
+    mocks.fundingRead = () => coinsRead.promise;
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    await screen.findByTestId('cat21-cat-unit-try-again', undefined, SETTLED);
+    expect(screen.getByTestId('cat21-funding-notice-checking').textContent).toBe(
+      'Checking that this action won’t spend a coin carrying an asset…'
+    );
+    expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
+    expect(approve().hasAttribute('disabled')).toBe(true);
+
+    coinsRead.resolve();
+    expect(await box()).toHaveProperty('checked', false);
+    expect(screen.queryByTestId('cat21-funding-notice-checking')).toBeNull();
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    fireEvent.click(await box());
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+  }, 30_000);
+
   it('a coin that was checked has no "Try again" beside its tick', async () => {
     mocks.request = { mode: 'manual', transport: 'popup', catId: CAT_ID };
     mocks.coins = [CLEAN];

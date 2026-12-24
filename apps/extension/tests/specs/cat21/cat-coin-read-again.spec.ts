@@ -145,6 +145,9 @@ for (const { name, open } of [
     const box = page.getByTestId('cat21-asset-consent-checkbox');
     const tryAgain = page.getByTestId('cat21-cat-unit-try-again');
     await expect(tryAgain).toBeVisible(requestReady);
+    // A transfer pays its fee from the wallet's coins. The box comes once they are read, and the
+    // read waits for its turn behind the address scan of the sign-in.
+    await expect(page.getByTestId('cat21-funding-notice-checking')).toHaveCount(0, requestReady);
     await expect(box).not.toBeChecked();
     await capture(page, `${name}-coin-not-checked`);
     await box.click();
