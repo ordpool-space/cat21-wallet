@@ -14,6 +14,8 @@ import {
   limitsRefusalSentence,
 } from '@shared/cat21/stored-agent-policy';
 
+import { otherOwnerSentenceIn } from '@app/common/nothing-signed';
+
 import { type FundingNoticeModel, truncateMiddle } from './cat21-funding-notice.model';
 
 /** The code of a signature held back because the window shows something else. */
@@ -182,6 +184,8 @@ export function humanizeCat21Error(
   // A failed broadcast is decided first: a node's text carries words the
   // rules below match (Core's replacement refusal reads "insufficient fee").
   if (reason === 'broadcast-failed') {
+    const otherOwnerSentence = otherOwnerSentenceIn(detail ?? '');
+    if (otherOwnerSentence !== null) return otherOwnerSentence;
     // An ask the person did not confirm, an ask or a bid the orderbook did
     // not take: no transaction was involved.
     if (has('ask-cancelled')) {

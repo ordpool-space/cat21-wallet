@@ -1,6 +1,7 @@
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import * as btc from '@scure/btc-signer';
 
+import type { SignedFor } from '@shared/cat21/signed-for';
 import { UNLOCK_ID_KEY } from '@shared/storage/unlocked-key';
 
 /**
@@ -12,6 +13,8 @@ import { UNLOCK_ID_KEY } from '@shared/storage/unlocked-key';
 let unlockId: string | null = null;
 /** By the transaction without its signatures, which is the same before and after signing. */
 const unlockOfSigned = new Map<string, string | null>();
+/** The account and the network of each, which another one in the window does not change. */
+const signedForOf = new Map<string, SignedFor>();
 let isFollowing = false;
 
 /**
@@ -37,9 +40,14 @@ export function keepUnlockId(id: unknown): void {
   unlockId = typeof id === 'string' ? id : null;
 }
 
-/** Notes, before a PSBT is signed, that its signature belongs to the unlock of this moment. */
-export function noteSigning(psbt: Uint8Array): void {
-  unlockOfSigned.set(bytesToHex(btc.Transaction.fromPSBT(psbt).unsignedTx), unlockId);
+/**
+ * Notes, before a PSBT is signed, that its signature belongs to the unlock of this moment,
+ * and the account and the network it is signed for.
+ */
+export function noteSigning(psbt: Uint8Array, signedFor: SignedFor): void {
+  const tx = bytesToHex(btc.Transaction.fromPSBT(psbt).unsignedTx);
+  unlockOfSigned.set(tx, unlockId);
+  signedForOf.set(tx, signedFor);
 }
 
 /** Whether this window has begun a signature. */
@@ -47,12 +55,21 @@ export function hasSignedHere() {
   return unlockOfSigned.size > 0;
 }
 
-/** The unlock a finished transaction was signed in; null without one, as on a Ledger alone. */
-export function unlockIdOf(rawTx: string): string | null {
+function withoutSignatures(rawTx: string): string {
   const tx = btc.Transaction.fromRaw(hexToBytes(rawTx), {
     allowUnknownInputs: true,
     allowUnknownOutputs: true,
     disableScriptCheck: true,
   });
-  return unlockOfSigned.get(bytesToHex(tx.unsignedTx)) ?? null;
+  return bytesToHex(tx.unsignedTx);
+}
+
+/** The unlock a finished transaction was signed in; null without one, as on a Ledger alone. */
+export function unlockIdOf(rawTx: string): string | null {
+  return unlockOfSigned.get(withoutSignatures(rawTx)) ?? null;
+}
+
+/** What a finished transaction was signed for; null when this window did not see it signed. */
+export function signedForIn(rawTx: string): SignedFor | null {
+  return signedForOf.get(withoutSignatures(rawTx)) ?? null;
 }

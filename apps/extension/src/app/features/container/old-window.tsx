@@ -4,14 +4,13 @@ import { Box, Flex, styled } from 'leather-styles/jsx';
 
 import { Button } from '@leather.io/ui';
 
-import { requestKeyParam } from '@shared/messaging/answer-on-window-close';
 import { oldWindow, subscribeToOldWindow } from '@shared/storage/wallet-of-window';
 import { closeWindow } from '@shared/utils';
 
-import { initialSearchParams } from '@app/common/initial-search-params';
 import { nothingSignedText } from '@app/common/nothing-signed';
 import { phraseOnScreen, subscribeToPhraseOnScreen } from '@app/common/phrase-on-screen';
 import { reloadWindow } from '@app/common/reload-window';
+import { isRequestWindow } from '@app/common/request-window';
 import {
   phraseNotSavedText,
   reloadedText,
@@ -23,11 +22,6 @@ import { hasSignedHere } from '@app/store/unlock-id';
 const reloadedKey = 'cat21-window-reloaded';
 /** A window the browser does not close is there still after this. */
 const closeWaitMs = 1_000;
-
-/** A window that was opened for one request, of a site or of an agent. */
-function isRequestWindow() {
-  return [requestKeyParam, 'cat21RequestId', 'tabId'].some(name => initialSearchParams.has(name));
-}
 
 function reloadAndTell() {
   sessionStorage.setItem(reloadedKey, 'yes');

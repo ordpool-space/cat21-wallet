@@ -8,6 +8,7 @@ import { Button } from '@leather.io/ui';
 
 import { RouteUrls } from '@shared/route-urls';
 
+import { useMadeFor } from '@app/common/made-for';
 import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
 
@@ -37,7 +38,8 @@ export function Cat21TransferPage() {
 function TransferForm() {
   const navigate = useNavigate();
   const location = useLocation();
-  const prefilledCatNumber = prefilledCatNumberOf(location.state);
+  const madeFor = useMadeFor();
+  const prefilledCatNumber = prefilledCatNumberOf(location.state, madeFor);
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [catLookupError, setCatLookupError] = useState<string | null>(null);
 
@@ -70,7 +72,7 @@ function TransferForm() {
         }
         setCatLookupError(null);
         void navigate(RouteUrls.Cat21TransferConfirm, {
-          state: { intent: transferIntentFor(result, cat.catId) },
+          state: { intent: transferIntentFor(result, cat.catId), madeFor },
         });
       }}
     >

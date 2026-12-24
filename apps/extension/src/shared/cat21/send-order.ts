@@ -1,10 +1,9 @@
 import type { SendRefusal } from './send-refusals';
+import type { SignedFor } from './signed-for';
 
 /** A finished transaction to send, and what it was signed for. */
-export interface SendOrder {
+export interface SendOrder extends SignedFor {
   rawTx: string;
-  /** `<fingerprint>:<accountIndex>` */
-  accountId: string;
   /**
    * The id of the unlock the signing keys come from (`UNLOCK_ID_KEY`); null without
    * one. Only wallets on a Ledger alone need none.
@@ -12,10 +11,6 @@ export interface SendOrder {
   unlockId: string | null;
   /** The id of the stored wallet it was signed for (`wallet-of-window.ts`); null when not known. */
   walletId: string | null;
-  /** The network the person was shown, or the agent's call began on. */
-  networkId: string;
-  /** Whether a site's request named that network, whatever the wallet is set to. */
-  isNetworkNamedBySite: boolean;
   /** The transaction it replaces on purpose, whose coins it may spend again; null for none. */
   replacedTxid: string | null;
 }

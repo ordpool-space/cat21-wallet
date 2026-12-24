@@ -49,6 +49,7 @@ function isOrder(value: unknown): value is SendOrder {
     isRecord(value) &&
     typeof value.rawTx === 'string' &&
     typeof value.accountId === 'string' &&
+    typeof value.isAccountNamedByRequest === 'boolean' &&
     (value.unlockId === null || typeof value.unlockId === 'string') &&
     (value.walletId === null || typeof value.walletId === 'string') &&
     typeof value.networkId === 'string' &&

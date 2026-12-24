@@ -4,7 +4,7 @@ import { createSelector } from '@reduxjs/toolkit';
 
 import { initBigNumber } from '@leather.io/utils';
 
-import { assumedZeroFingerprint } from '@shared/utils';
+import { accountInUse } from '@shared/cat21/signed-for';
 
 import { initialSearchParams } from '@app/common/initial-search-params';
 import { RootState } from '@app/store';
@@ -42,12 +42,14 @@ export const selectCurrentAccount = createSelector(
     const customAccountIndex = hasSwitched ? null : initialSearchParams.get('accountIndex');
     const customFingerprint = hasSwitched ? null : initialSearchParams.get('fingerprint');
 
+    const inUse = accountInUse(activeAccount);
+
     const accountIndex =
       customAccountIndex && initBigNumber(customAccountIndex).isInteger()
         ? initBigNumber(customAccountIndex).toNumber()
-        : (activeAccount?.accountIndex ?? 0);
+        : inUse.accountIndex;
 
-    const fingerprint = customFingerprint ?? activeAccount?.fingerprint ?? assumedZeroFingerprint;
+    const fingerprint = customFingerprint ?? inUse.fingerprint;
 
     return {
       fingerprint,

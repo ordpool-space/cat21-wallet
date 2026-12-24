@@ -18,6 +18,7 @@ import { readStoredAgentPolicy } from '@shared/cat21/stored-agent-policy';
 import { assertSigningOwnWallet } from '@app/common/assert-signing-own-wallet';
 import { useCat21SessionSigner } from '@app/common/cat21-orderbook/use-cat21-session-signer';
 import { useSignalWhileShown } from '@app/common/hooks/use-signal-while-shown';
+import { useSignedFor } from '@app/common/made-for';
 import {
   useNoteTransaction,
   useSendTransaction,
@@ -189,6 +190,7 @@ export function useCat21RpcDeps(
   const networkMode = network.chain.bitcoin.mode;
   const networkLabel = toNetworkLabel(networkMode);
   const accountKey = accountIdToSliceKey(currentAccount);
+  const signedFor = useSignedFor();
   const sendTransaction = useSendTransaction();
   const noteTransaction = useNoteTransaction();
   // Coin checks of a dialog that is closed, or of another account, do not start.
@@ -317,9 +319,10 @@ export function useCat21RpcDeps(
     // Books what the signature is about to spend in the service worker's
     // spend ledger, the counter of the agent too, before anything is signed;
     // a refusal (over a limit, a foreign input named) stops the signature.
-    // Asks for the stored wallet first, so nothing is booked for a signature that is not made.
+    // Asks for the stored wallet, its account and its network first, so nothing is
+    // booked for a signature that is not made.
     async function bookBeforeSigning(psbt: Uint8Array, inputIndexes: 'all' | number[]) {
-      await assertSigningOwnWallet();
+      await assertSigningOwnWallet(signedFor);
       await bookOrRefuse(message => askOverCat21SpendPort(connectToServiceWorker, message), {
         source: 'cat21-spend',
         kind: 'book-manual',
@@ -518,6 +521,7 @@ export function useCat21RpcDeps(
     network.id,
     keptBids,
     accountKey,
+    signedFor,
     checksSignal,
     sendTransaction,
     noteTransaction,

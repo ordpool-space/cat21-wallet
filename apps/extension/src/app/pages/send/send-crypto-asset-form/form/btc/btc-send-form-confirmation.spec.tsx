@@ -1,17 +1,19 @@
 // @vitest-environment jsdom
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router';
 
 import * as RadixTooltip from '@radix-ui/react-tooltip';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
 import { SharedComponentsSelectors } from '@tests/selectors/shared-component.selectors';
+import { BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type MarketData, createMarketData, createMarketPair } from '@leather.io/models';
 import { createMoney } from '@leather.io/utils';
 
 import { SendRefusedError } from '@shared/cat21/send-refusals';
+import type { OwnerChange } from '@shared/cat21/signed-for';
 
 import { BtcSendFormConfirmation } from './btc-send-form-confirmation';
 
@@ -38,8 +40,9 @@ vi.mock('@leather.io/bitcoin', () => ({
 vi.mock('@scure/btc-signer', () => ({
   Transaction: { fromRaw: () => ({ hex: 'aa' }) },
 }));
+const coins = vi.hoisted(() => ({ refetch: vi.fn() }));
 vi.mock('@app/query/bitcoin/utxos/utxos.hooks', () => ({
-  useCurrentUtxos: () => ({ refetchUtxos: () => Promise.resolve() }),
+  useCurrentUtxos: () => ({ refetchUtxos: coins.refetch }),
 }));
 const touched = vi.hoisted(() => vi.fn());
 vi.mock('@shared/cat21/send-messages', () => ({
@@ -61,6 +64,7 @@ vi.mock('../../hooks/use-send-form-navigate', () => ({
 // Calculates the send again; its own spec covers it.
 const review = vi.hoisted(() => ({
   isHeld: false,
+  change: null as OwnerChange | null,
   confirm: vi.fn(),
   press: vi.fn(),
   startAgain: vi.fn(),
@@ -72,6 +76,7 @@ vi.mock('./use-confirm-reviewed-send', () => ({
   useConfirmReviewedSend(_reviewed: unknown, send: () => Promise<void>) {
     review.send = send;
     return {
+      change: review.change,
       confirm: review.confirm,
       isHeld: review.isHeld,
       pressProps: (onPress: () => void) => ({ onClick: () => review.press(onPress) }),
@@ -89,9 +94,27 @@ vi.mock('@app/components/address-displayer/form-address-displayer', () => ({
 
 beforeEach(() => {
   sentFrom.mockReset().mockReturnValueOnce('the wallet at the click').mockReturnValue('later');
+  review.change = null;
+  coins.refetch.mockReset().mockResolvedValue(undefined);
   touched.mockReset().mockResolvedValue({ held: new Map(), freed: new Set() });
 });
 afterEach(cleanup);
+
+function stateOf(droppedChange = 0, amount = '0.0001') {
+  return {
+    tx: 'aa',
+    fee: 500,
+    unsignedTx: 'bb',
+    values: { recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4', amount },
+    isSendingMax: false,
+    choice: { option: 'high' },
+    calculatedAt: Date.now(),
+    change: null,
+    feeRate: 3.0123,
+    droppedChange,
+    time: '~10 min',
+  };
+}
 
 /** The page has read what was signed with its coins before. */
 function coinsRead() {
@@ -103,6 +126,36 @@ function coinsRead() {
   );
 }
 
+/** The page as the fee page opens it; without this it is one that was opened before. */
+function FeePage() {
+  const navigate = useNavigate();
+  function open() {
+    void navigate('/send/btc/confirm', { state: stateOf() });
+  }
+  return <button onClick={open}>Open the review</button>;
+}
+function renderFromFeePage() {
+  const client = new QueryClient();
+  function page() {
+    return (
+      <QueryClientProvider client={client}>
+        <RadixTooltip.Provider>
+          <MemoryRouter>
+            <Routes>
+              <Route path="/" element={<FeePage />} />
+              <Route path="/send/btc/confirm" element={<BtcSendFormConfirmation />} />
+              <Route path="*" element={null} />
+            </Routes>
+          </MemoryRouter>
+        </RadixTooltip.Provider>
+      </QueryClientProvider>
+    );
+  }
+  const { rerender } = render(page());
+  fireEvent.click(screen.getByText('Open the review'));
+  return { renderAgain: () => rerender(page()) };
+}
+
 function renderConfirmation(droppedChange = 0, typedAmount = '0.0001') {
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -111,22 +164,7 @@ function renderConfirmation(droppedChange = 0, typedAmount = '0.0001') {
           initialEntries={[
             {
               pathname: '/send/btc/confirm',
-              state: {
-                tx: 'aa',
-                fee: 500,
-                unsignedTx: 'bb',
-                values: {
-                  recipient: 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
-                  amount: typedAmount,
-                },
-                isSendingMax: false,
-                choice: { option: 'high' },
-                calculatedAt: Date.now(),
-                change: null,
-                feeRate: 3.0123,
-                droppedChange,
-                time: '~10 min',
-              },
+              state: stateOf(droppedChange, typedAmount),
             },
           ]}
         >
@@ -239,6 +277,85 @@ describe('BtcSendFormConfirmation', () => {
     expect(toErrorPage).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Start again' }));
     expect(review.startAgain).toHaveBeenCalledTimes(1);
+  });
+
+  const NOTHING_SENT = {
+    'account-changed': 'The wallet is on another account now, so nothing was sent. Start again.',
+    'network-changed': 'The wallet is on another network now, so nothing was sent. Start again.',
+  };
+  const NOTHING_SIGNED =
+    'The wallet is on another account or network now, so nothing was signed this time. Start again.';
+
+  describe.each(['account-changed', 'network-changed'] as const)('%s', change => {
+    it('takes the button away and leads to a new send, until the wallet is back', async () => {
+      review.isHeld = false;
+      review.startAgain.mockClear();
+      const { renderAgain } = renderFromFeePage();
+      await coinsRead();
+      review.change = change;
+      renderAgain();
+      expect(reviewText()).toContain(NOTHING_SENT[change]);
+      const button = screen.getByRole<HTMLButtonElement>('button', { name: /Confirm and send/u });
+      expect(button.disabled).toBe(true);
+      fireEvent.click(screen.getByRole('button', { name: 'Start again' }));
+      expect(review.startAgain).toHaveBeenCalledOnce();
+      review.change = null;
+      renderAgain();
+      expect(reviewText()).not.toContain('Start again');
+      expect(button.disabled).toBe(false);
+    });
+
+    it('says only that nothing was signed on a page that may have sent it before', () => {
+      review.change = change;
+      renderConfirmation();
+      expect(reviewText()).toContain(NOTHING_SIGNED);
+      expect(reviewText()).not.toContain('nothing was sent');
+    });
+
+    it('says nothing of it while the transaction is under way, nor once it was sent', async () => {
+      review.isHeld = false;
+      const { renderAgain } = renderFromFeePage();
+      await coinsRead();
+      const answer = Promise.withResolvers<void>();
+      let onSuccess: ((txid: string) => Promise<void>) | undefined;
+      broadcast.mockImplementationOnce((args: { onSuccess(txid: string): Promise<void> }) => {
+        onSuccess = args.onSuccess;
+        return answer.promise;
+      });
+      let sending: Promise<void> | undefined;
+      act(() => void (sending = review.send()));
+      review.change = change;
+      renderAgain();
+      expect(reviewText()).not.toContain('Start again');
+      // It is sent, and the page is still there while the coins are read.
+      const refetched = Promise.withResolvers<void>();
+      coins.refetch.mockReturnValueOnce(refetched.promise);
+      await act(async () => {
+        void onSuccess?.('ab'.repeat(32));
+        answer.resolve();
+        await sending;
+      });
+      expect(reviewText()).not.toContain('Start again');
+      await act(async () => {
+        refetched.resolve();
+        await refetched.promise;
+      });
+    });
+
+    it('says it too when the service worker saw it first', async () => {
+      toErrorPage.mockClear();
+      await sendEndsWith(new SendRefusedError(change));
+      expect(reviewText()).toContain(NOTHING_SENT[change]);
+      expect(toErrorPage).not.toHaveBeenCalled();
+    });
+
+    it('leaves an unclear try its own sentence', async () => {
+      toErrorPage.mockClear();
+      review.change = change;
+      const error = new BroadcastOutcomeUnknownError('no answer');
+      await sendEndsWith(error);
+      expect(toErrorPage.mock.calls).toEqual([[error, 'the wallet at the click']]);
+    });
   });
 
   it('says above the button why nothing was signed, until it is closed', () => {

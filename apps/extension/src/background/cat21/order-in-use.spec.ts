@@ -10,6 +10,7 @@ import { assertOrderInUse } from './order-in-use';
 const ORDER: SendOrder = {
   rawTx: '',
   accountId: 'aabbccdd:3',
+  isAccountNamedByRequest: false,
   unlockId: 'first',
   walletId: 'this wallet',
   networkId: 'testnet4',
@@ -22,6 +23,7 @@ function rootWith({
   networkId = 'testnet4',
   fingerprint = 'aabbccdd',
   highestAccountIndex = 3,
+  accountIndex = 3,
 } = {}) {
   const wallets = types.map((type, i) => [i, { type, fingerprint }]);
   return {
@@ -35,7 +37,7 @@ function rootWith({
         },
       },
     },
-    active: { account: { fingerprint, accountIndex: 0 } },
+    active: { account: { fingerprint, accountIndex } },
   };
 }
 
@@ -53,8 +55,32 @@ function check(
 }
 
 describe('an order is sent only while the wallet stands behind it', () => {
-  it('unlocked, with its wallet and on its network, whichever account is active', async () => {
+  it('unlocked, with its wallet, its account and its network', async () => {
     await expect(check(rootWith())).resolves.toBeUndefined();
+  });
+
+  it('whichever account is active, when the request named the account', async () => {
+    const named = { ...ORDER, isAccountNamedByRequest: true };
+    await expect(check(rootWith({ accountIndex: 0 }), 'first', named)).resolves.toBeUndefined();
+    // It names the account alone.
+    const elsewhere = rootWith({ accountIndex: 0, networkId: 'mainnet' });
+    await expect(check(elsewhere, 'first', named)).rejects.toMatchObject({
+      reason: 'network-changed',
+    });
+  });
+
+  it.each([
+    ['another account of the same key', { accountIndex: 0 }],
+    ['the same place on another key', { fingerprint: '11223344' }],
+  ])('not once %s is active', async (_label, account) => {
+    const root = rootWith();
+    const active = { account: { ...root.active.account, ...account } };
+    await expect(check({ ...root, active })).rejects.toMatchObject({ reason: 'account-changed' });
+  });
+
+  it('not while no account is active', async () => {
+    const root = { ...rootWith(), active: { account: null } };
+    await expect(check(root)).rejects.toMatchObject({ reason: 'account-changed' });
   });
 
   it('not while the wallet is locked, unless all of it is on a Ledger', async () => {
@@ -107,7 +133,7 @@ describe('an order is sent only while the wallet stands behind it', () => {
     const first = { ...ORDER, accountId: 'aabbccdd:0' };
     const { chains: _chains, keychains: _keychains, ...bare } = before;
     // A software wallet shows its first account whatever is stored about more.
-    const answer = check(bare, 'first', first);
+    const answer = check({ ...bare, active: rootWith({ accountIndex: 0 }).active }, 'first', first);
     if (type === 'software') await expect(answer).resolves.toBeUndefined();
     else await expect(answer).rejects.toMatchObject({ reason: 'account-changed' });
   });
@@ -115,7 +141,7 @@ describe('an order is sent only while the wallet stands behind it', () => {
   describe('a Ledger has the account by a bitcoin key of its own', () => {
     async function isItsOwn(networkId: string, path: string) {
       const ledger = {
-        ...rootWith({ types: ['ledger'], networkId }),
+        ...rootWith({ types: ['ledger'], networkId, accountIndex: 0 }),
         keychains: { entities: { key: { descriptor: `[aabbccdd/${path}]xpub` } } },
       };
       const order = { ...ORDER, accountId: 'aabbccdd:0', networkId };

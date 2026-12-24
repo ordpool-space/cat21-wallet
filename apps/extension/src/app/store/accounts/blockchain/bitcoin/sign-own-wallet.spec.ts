@@ -3,7 +3,8 @@
  * @test-kind integration
  * Real:   the signing hook of a window, its check of the stored wallet, its record of signatures
  * Faked:  chrome.storage with its events, the lock manager, the keys and the device
- * Proves: a window signs, and hands out what a device signed, only for the wallet it was opened with
+ * Proves: a window signs, and hands out what a device signed, only for the wallet it was opened
+ *         with, and signs only for the account and the network that are set
  */
 import '@tests/unit/jsdom-bytes';
 
@@ -11,18 +12,28 @@ import * as btc from '@scure/btc-signer';
 import { pubECDSA } from '@scure/btc-signer/utils';
 import { renderHook } from '@testing-library/react';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { storedRoot } from '@tests/unit/stored-root';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const ID = 'cat21:wallet-generation';
 const PAYMENT = btc.p2wpkh(pubECDSA(new Uint8Array(32).fill(1)));
 const CHANGED = 'Your wallet was changed in another window, so nothing was signed.';
 const UNREADABLE = 'The wallet could not read its own state, so nothing was signed. Try again.';
+const OTHER_OWNER =
+  'The wallet is on another account or network now, so nothing was signed this time. Start again.';
+const ROOT = 'persist:root';
 
 const mocks = vi.hoisted(() => ({
   type: 'software',
   sign: vi.fn<() => void>(),
   device: vi.fn<() => Promise<unknown>>(),
   toDevice: vi.fn<() => void>(),
+  /** The account and the network in the window. */
+  shown: { fingerprint: 'aabbccdd', accountIndex: 0, networkId: 'mainnet' },
+  isNetworkNamed: false,
+  hasSwitched: false,
+  /** What the address of the window names. */
+  address: new URLSearchParams(),
 }));
 vi.mock('@app/common/use-wallet-type', () => ({
   useWalletType: () => ({ whenWallet: (steps: Record<string, unknown>) => steps[mocks.type] }),
@@ -36,8 +47,16 @@ vi.mock('@app/features/ledger/flows/bitcoin-tx-signing/bitcoin-tx-signing-event-
 }));
 vi.mock('@app/store/networks/networks.selectors', () => ({
   useCurrentNetwork: () => ({ chain: { bitcoin: { bitcoinNetwork: 'mainnet' } } }),
+  useCurrentNetworkId: () => mocks.shown.networkId,
 }));
-vi.mock('../../account', () => ({ useCurrentAccountId: () => ({ accountIndex: 0 }) }));
+vi.mock('@app/store/networks/networks.hooks', () => ({
+  useAppRequestedNetworkId: () => (mocks.isNetworkNamed ? mocks.shown.networkId : undefined),
+}));
+vi.mock('@app/store/ui/ui.hooks', () => ({
+  useHasSwitchedAccounts: () => ({ hasSwitched: mocks.hasSwitched }),
+}));
+vi.mock('@app/common/initial-search-params', () => ({ initialSearchParams: mocks.address }));
+vi.mock('../../account', () => ({ useCurrentAccountId: () => mocks.shown }));
 vi.mock('./bitcoin-keychain', () => ({
   useBitcoinSoftwareSignerLookup: () => () => () => ({ signAtIndex: mocks.sign }),
 }));
@@ -51,7 +70,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.device.mockResolvedValue('what the device signed');
   Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
-  browser = browserStorage({ local: { [ID]: 'one' } });
+  Object.assign(mocks, { isNetworkNamed: false, hasSwitched: false });
+  Object.assign(mocks.shown, { accountIndex: 0, networkId: 'mainnet' });
+  for (const name of [...mocks.address.keys()]) mocks.address.delete(name);
+  browser = browserStorage({ local: { [ID]: 'one', [ROOT]: storedRoot() } });
   vi.stubGlobal('chrome', { storage: browser.chromeStorage });
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -94,7 +116,7 @@ describe.each(['software', 'ledger'])('with a %s wallet', type => {
     const { sign, hasSignedHere } = await openWindow(type);
     if (!isHeard) browser.stopTelling();
     if (next) await browser.local.put(next);
-    else await browser.chromeStorage.local.remove(ID);
+    else await browser.chromeStorage.local.remove([ID, ROOT]);
     await expect(sign()).rejects.toThrow(CHANGED);
     expectNothingSigned(hasSignedHere);
   });
@@ -105,6 +127,88 @@ describe.each(['software', 'ledger'])('with a %s wallet', type => {
     await expect(sign()).rejects.toThrow(UNREADABLE);
     expectNothingSigned(hasSignedHere);
   });
+});
+
+const others = [
+  ['another account', { accountIndex: 1 }],
+  ['the same place on another key', { fingerprint: '11223344' }],
+  ['another network', { networkId: 'testnet4' }],
+] as const;
+
+describe.each(['software', 'ledger'])('with a %s wallet that is by now on', type => {
+  // The window did not hear of it: it shows and signs for the account before.
+  it.each(others)('%s it signs nothing, and on its own again it signs', async (_, other) => {
+    const { sign, hasSignedHere } = await openWindow(type);
+    await browser.local.put({ [ROOT]: storedRoot(other) });
+    await expect(sign()).rejects.toThrow(OTHER_OWNER);
+    expectNothingSigned(hasSignedHere);
+    await browser.local.put({ [ROOT]: storedRoot() });
+    await sign();
+    expect(hasSignedHere()).toBe(true);
+  });
+});
+
+it.each(others)('a window opened for one request says how to start again: %s', async (_, other) => {
+  mocks.address.set('cat21RequestId', 'a request');
+  const { sign, hasSignedHere } = await openWindow('software');
+  await browser.local.put({ [ROOT]: storedRoot(other) });
+  await expect(sign()).rejects.toThrow(
+    'The wallet is on another account or network now, so nothing was signed this time. Close this window and start again.'
+  );
+  expectNothingSigned(hasSignedHere);
+});
+
+describe('a request that names', () => {
+  it('its account is signed for that one, whichever is active', async () => {
+    mocks.address.set('accountIndex', '2');
+    mocks.shown.accountIndex = 2;
+    const { sign, hasSignedHere } = await openWindow('software');
+    await sign();
+    expect(mocks.sign).toHaveBeenCalledTimes(1);
+    expect(hasSignedHere()).toBe(true);
+  });
+
+  it.each([
+    ['above the last one of the wallet', { highestAccountIndex: 1 }],
+    ['of a key the wallet does not have', { fingerprint: '11223344' }],
+  ])('an account %s gets no signature', async (_label, stored) => {
+    mocks.address.set('accountIndex', '2');
+    mocks.shown.accountIndex = 2;
+    const { sign, hasSignedHere } = await openWindow('software');
+    await browser.local.put({ [ROOT]: storedRoot(stored) });
+    await expect(sign()).rejects.toThrow(OTHER_OWNER);
+    expectNothingSigned(hasSignedHere);
+  });
+
+  it('its account names nothing any more once the person switched', async () => {
+    mocks.address.set('accountIndex', '2');
+    mocks.hasSwitched = true;
+    mocks.shown.accountIndex = 1;
+    const { sign, hasSignedHere } = await openWindow('software');
+    await expect(sign()).rejects.toThrow('The wallet is on another account or network now');
+    expectNothingSigned(hasSignedHere);
+  });
+
+  it('its network is signed on that one, for the active account only', async () => {
+    Object.assign(mocks, { isNetworkNamed: true });
+    mocks.shown.networkId = 'testnet4';
+    const { sign } = await openWindow('software');
+    await sign();
+    expect(mocks.sign).toHaveBeenCalledTimes(1);
+    await browser.local.put({ [ROOT]: storedRoot({ accountIndex: 1 }) });
+    await expect(sign()).rejects.toThrow(OTHER_OWNER);
+    expect(mocks.sign).toHaveBeenCalledTimes(1);
+  });
+});
+
+it.each([
+  ['text', 'no state'],
+  ['a wallet without its accounts', { ...storedRoot(), active: undefined }],
+])('it signs nothing when what is stored is %s', async (_, root) => {
+  const { sign, hasSignedHere } = await openWindow('software');
+  await browser.local.put({ [ROOT]: root });
+  await expect(sign()).rejects.toThrow(UNREADABLE);
+  expectNothingSigned(hasSignedHere);
 });
 
 it('hands out nothing a device signed when the wallet changed meanwhile', async () => {

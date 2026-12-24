@@ -30,6 +30,13 @@ function finished(value?: bigint) {
   return hex.encode(tx.extract());
 }
 
+const SIGNED_FOR = {
+  accountId: 'aabbccdd:1',
+  isAccountNamedByRequest: false,
+  networkId: 'mainnet',
+  isNetworkNamedBySite: false,
+};
+
 let listeners: ((changes: Changes, area: string) => void)[];
 let window: typeof import('./unlock-id');
 
@@ -52,7 +59,7 @@ function storageSays(oldValue: unknown, newValue: unknown, area = 'session') {
 describe('the unlock a transaction was signed in', () => {
   it('is the one the window has when it signs', () => {
     window.keepUnlockId('first');
-    window.noteSigning(transaction().toPSBT());
+    window.noteSigning(transaction().toPSBT(), SIGNED_FOR);
     expect(window.unlockIdOf(finished())).toBe('first');
     expect(listeners).toHaveLength(1);
   });
@@ -66,7 +73,7 @@ describe('the unlock a transaction was signed in', () => {
     });
     tx.addOutput({ script: btc.Script.encode(['RETURN', new Uint8Array([1, 2])]), amount: 0n });
     window.keepUnlockId('first');
-    window.noteSigning(tx.toPSBT());
+    window.noteSigning(tx.toPSBT(), SIGNED_FOR);
     tx.sign(KEY);
     tx.finalize();
     expect(window.unlockIdOf(hex.encode(tx.extract()))).toBe('first');
@@ -74,34 +81,45 @@ describe('the unlock a transaction was signed in', () => {
 
   it('is none for another transaction, and none without a key in the session', () => {
     window.keepUnlockId('first');
-    window.noteSigning(transaction().toPSBT());
+    window.noteSigning(transaction().toPSBT(), SIGNED_FOR);
     expect(window.unlockIdOf(finished(8_000n))).toBeNull();
     window.keepUnlockId(undefined);
-    window.noteSigning(transaction().toPSBT());
+    window.noteSigning(transaction().toPSBT(), SIGNED_FOR);
     expect(window.unlockIdOf(finished())).toBeNull();
   });
 
   it('stays that one when the wallet is unlocked again in this window', () => {
     window.keepUnlockId('first');
-    window.noteSigning(transaction().toPSBT());
+    window.noteSigning(transaction().toPSBT(), SIGNED_FOR);
     window.keepUnlockId('second');
     expect(window.unlockIdOf(finished())).toBe('first');
-    window.noteSigning(transaction().toPSBT());
+    window.noteSigning(transaction().toPSBT(), SIGNED_FOR);
     expect(window.unlockIdOf(finished())).toBe('second');
   });
 
   it('goes over to the next one when another window unlocks with no lock in between', () => {
     window.keepUnlockId('first');
-    window.noteSigning(transaction().toPSBT());
+    window.noteSigning(transaction().toPSBT(), SIGNED_FOR);
     storageSays('first', 'second');
     expect(window.unlockIdOf(finished())).toBe('second');
-    window.noteSigning(transaction(8_000n).toPSBT());
+    window.noteSigning(transaction(8_000n).toPSBT(), SIGNED_FOR);
     expect(window.unlockIdOf(finished(8_000n))).toBe('second');
+  });
+
+  it('goes with the account and the network, of the last signature', () => {
+    expect(window.signedForIn(finished())).toBeNull();
+    window.noteSigning(transaction().toPSBT(), SIGNED_FOR);
+    expect(window.signedForIn(finished())).toEqual(SIGNED_FOR);
+    expect(window.signedForIn(finished(8_000n))).toBeNull();
+    const later = { ...SIGNED_FOR, accountId: 'aabbccdd:2' };
+    window.noteSigning(transaction().toPSBT(), later);
+    storageSays('first', undefined);
+    expect(window.signedForIn(finished())).toEqual(later);
   });
 
   it('ends with the lock, whatever comes after', () => {
     window.keepUnlockId('first');
-    window.noteSigning(transaction().toPSBT());
+    window.noteSigning(transaction().toPSBT(), SIGNED_FOR);
     storageSays('first', undefined);
     storageSays(undefined, 'second');
     storageSays('second', 'third');
@@ -110,7 +128,7 @@ describe('the unlock a transaction was signed in', () => {
 
   it('stays when the window missed the lock, so what it signed is not sent any more', () => {
     window.keepUnlockId('first');
-    window.noteSigning(transaction().toPSBT());
+    window.noteSigning(transaction().toPSBT(), SIGNED_FOR);
     storageSays('second', 'third');
     storageSays('first', 'second', 'local');
     expect(window.unlockIdOf(finished())).toBe('first');

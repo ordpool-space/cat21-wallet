@@ -1,3 +1,5 @@
+// HACK -- Cat21: what the form keeps for another account.
+import { type RefObject, useRef, useState } from 'react';
 import { Outlet } from 'react-router';
 
 import { SendCryptoAssetSelectors } from '@tests/selectors/send.selectors';
@@ -36,6 +38,8 @@ import {
   plainSendAvailableSats,
   plainSendFormCta,
 } from '@app/features/plain-send-coins/plain-send-coins.model';
+// HACK -- Cat21: the account and the network the form is for.
+import { useFormOwner } from '@app/pages/cat21-shared/use-form-owner';
 // HACK -- Cat21: the three-state balance the form waits on.
 import { useCurrentBtcBalance } from '@app/query/bitcoin/balance/btc-balance.hooks';
 // HACK -- Cat21: the coin set the form also waits on.
@@ -56,14 +60,17 @@ const symbol: CryptoCurrency = 'BTC';
 
 /* HACK -- Cat21: the form opens only on a known balance and coin set, which
    set its send limit and the coins it pays from; while either loads or could
-   not be read, the page says so in its place. */
+   not be read, the page says so in its place. Another account or network gets a
+   form of its own, which starts with the recipient and the amount typed so far. */
 export function BtcSendForm() {
+  const owner = useFormOwner();
+  const typedRef = useRef<TypedSend | null>(null);
   const balance = useCurrentBtcBalance();
   const { coinState } = useCurrentUtxos();
   if (balance.state !== 'known') return <BtcSendFormNotKnown balance={balance} subject="balance" />;
   if (coinState.state !== 'known')
     return <BtcSendFormNotKnown balance={coinState} subject="coins" />;
-  return <BtcSendFormWithBalance balance={balance.btc} />;
+  return <BtcSendFormWithBalance key={owner} balance={balance.btc} typedRef={typedRef} />;
 }
 
 function BtcSendFormNotKnown({
@@ -82,16 +89,25 @@ function BtcSendFormNotKnown({
   );
 }
 
+interface TypedSend {
+  recipient: string;
+  /** Empty for "send all": what that comes to is of the coins of one account. */
+  amount: string | number;
+}
 interface BtcSendFormWithBalanceProps {
   balance: BtcBalance;
+  /** What the form holds, for the one that takes its place. */
+  typedRef: RefObject<TypedSend | null>;
 }
 /* HACK -- Cat21: the upstream form, on the known balance `BtcSendForm` hands
    it. Upstream:
 export function BtcSendForm() {
 */
-function BtcSendFormWithBalance({ balance: knownBalance }: BtcSendFormWithBalanceProps) {
+function BtcSendFormWithBalance({ balance: knownBalance, typedRef }: BtcSendFormWithBalanceProps) {
   // HACK -- Cat21: "send max" is no entry of the form. Upstream: const routeState = …
   const { isSendingMax: _, ...routeState } = useSendFormRouteState();
+  // HACK -- Cat21: read once, when the form opens.
+  const [typedBefore] = useState(() => typedRef.current);
   const isPrivate = useIsPrivateMode();
   const marketData = useCryptoCurrencyMarketDataMeanAverage('BTC');
   const {
@@ -128,6 +144,8 @@ function BtcSendFormWithBalance({ balance: knownBalance }: BtcSendFormWithBalanc
           <Formik
             initialValues={createDefaultInitialFormValues({
               ...routeState,
+              // HACK -- Cat21: over what the form before it was opened with.
+              ...typedBefore,
               recipientBnsName: '',
               symbol,
             })}
@@ -138,6 +156,9 @@ function BtcSendFormWithBalance({ balance: knownBalance }: BtcSendFormWithBalanc
           >
             {props => {
               onFormStateChange(props.values);
+              // HACK -- Cat21: see `BtcSendForm`.
+              const { recipient, amount } = props.values;
+              typedRef.current = { recipient, amount: isSendingMax ? '' : amount };
 
               return (
                 <Form>

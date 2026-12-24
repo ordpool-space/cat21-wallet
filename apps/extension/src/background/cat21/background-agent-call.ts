@@ -249,7 +249,13 @@ async function assertAsBegun(
 ): Promise<void> {
   const reads = Promise.all([wires.readRoot(), wires.readUnlockId(), wires.readWalletId()]);
   await assertOrderInUse(
-    { accountId, ...signedIn, networkId: networkConfiguration.id, isNetworkNamedBySite: false },
+    {
+      accountId,
+      isAccountNamedByRequest: false,
+      ...signedIn,
+      networkId: networkConfiguration.id,
+      isNetworkNamedBySite: false,
+    },
     {
       readRoot: async () => (await reads)[0],
       readUnlockId: async () => (await reads)[1],
@@ -280,6 +286,7 @@ function handOver<T>(
     return take({
       rawTx,
       accountId,
+      isAccountNamedByRequest: false,
       ...signedIn,
       networkId: networkConfiguration.id,
       isNetworkNamedBySite: false,

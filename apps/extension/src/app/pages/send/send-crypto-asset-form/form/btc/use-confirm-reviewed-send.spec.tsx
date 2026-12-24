@@ -4,7 +4,9 @@ import '@tests/unit/jsdom-bytes';
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ConfirmationRouteBtcArgs } from '../../hooks/use-send-form-navigate';
+import type { MadeFor } from '@shared/cat21/signed-for';
+
+import type { ReviewedSend } from '../../hooks/use-send-form-navigate';
 import { useConfirmReviewedSend } from './use-confirm-reviewed-send';
 
 /**
@@ -23,6 +25,8 @@ interface Wallet {
   wallet: 'software' | 'ledger';
   isCovered: boolean;
   isSigned: boolean;
+  /** The account and the network that are set. */
+  owner: MadeFor;
 }
 const mocks = vi.hoisted(() => {
   const wallet: Wallet = {
@@ -32,8 +36,16 @@ const mocks = vi.hoisted(() => {
     wallet: 'software',
     isCovered: true,
     isSigned: true,
+    owner: { accountId: 'aabbccdd:0', networkId: 'mainnet' },
   };
-  return { ...wallet, toFeePage: vi.fn(), toReview: vi.fn(), closeNotSigned: vi.fn() };
+  return {
+    ...wallet,
+    sign: vi.fn(),
+    toNewSend: vi.fn(),
+    toFeePage: vi.fn(),
+    toReview: vi.fn(),
+    closeNotSigned: vi.fn(),
+  };
 });
 vi.mock('@app/features/plain-send-coins/use-plain-send-coins', () => ({
   usePlainSendCoins: () => mocks.coins,
@@ -51,10 +63,12 @@ vi.mock('@app/query/bitcoin/fees/current-fee-rates', async importOriginal => ({
       mocks.rates && { low: { rate: 1 }, standard: mocks.rates, high: { rate: mocks.highRate } },
   }),
 }));
+vi.mock('@app/common/made-for', () => ({ useMadeFor: () => mocks.owner }));
 vi.mock('../../hooks/use-send-form-navigate', () => ({
   useSendFormNavigate: () => ({
     toChooseTransactionFee: mocks.toFeePage,
     toConfirmAndSignBtcTransaction: mocks.toReview,
+    toNewSend: mocks.toNewSend,
   }),
 }));
 vi.mock('./use-btc-send-transaction', () => ({
@@ -62,11 +76,13 @@ vi.mock('./use-btc-send-transaction', () => ({
     closeNotSigned: mocks.closeNotSigned,
     buildAt: (rate: number) =>
       mocks.isCovered ? { hex: `${utxos} at ${rate}`, fee: rate * 141, droppedChange: 7 } : null,
-    sign: ({ hex }: { hex: string }) => Promise.resolve(mocks.isSigned ? `signed ${hex}` : null),
+    sign: mocks.sign.mockImplementation(({ hex }: { hex: string }) =>
+      Promise.resolve(mocks.isSigned ? `signed ${hex}` : null)
+    ),
   }),
 }));
 
-const reviewed: ConfirmationRouteBtcArgs = {
+const reviewed: ReviewedSend = {
   tx: 'signed coins at 2',
   unsignedTx: 'coins at 2',
   values: {
@@ -87,10 +103,11 @@ const reviewed: ConfirmationRouteBtcArgs = {
   calculatedAt: START,
   change: null,
   time: '~30 min',
+  madeFor: { accountId: 'aabbccdd:0', networkId: 'mainnet' },
 };
 const send = vi.fn(() => Promise.resolve());
 
-async function confirmAt(ms: number, page: Partial<ConfirmationRouteBtcArgs> = {}) {
+async function confirmAt(ms: number, page: Partial<ReviewedSend> = {}) {
   const { result } = renderHook(() => useConfirmReviewedSend({ ...reviewed, ...page }, send));
   vi.setSystemTime(START + ms);
   await act(() => result.current.confirm());
@@ -113,6 +130,7 @@ beforeEach(() => {
     wallet: 'software',
     isCovered: true,
     isSigned: true,
+    owner: reviewed.madeFor,
   });
 });
 afterEach(() => {
@@ -168,7 +186,7 @@ describe('confirming a reviewed send', () => {
     expect(outcome()).toEqual(sent);
   });
 
-  it.each<[string, Partial<Wallet>, Partial<ConfirmationRouteBtcArgs>]>([
+  it.each<[string, Partial<Wallet>, Partial<ReviewedSend>]>([
     ['without current fee rates', { rates: null }, {}],
     ['for a typed rate above its bound', { highRate: 0.01 }, { choice: { typed: 2 } }],
     ['while the coins are checked', { coins: { spendable: 'coins', status: 'checking' } }, {}],
@@ -196,6 +214,52 @@ describe('confirming a reviewed send', () => {
       reviewed.values,
       true
     );
+  });
+
+  describe.each<[string, Partial<MadeFor>]>([
+    ['another account', { accountId: 'aabbccdd:1' }],
+    ['the same place on another key', { accountId: '11223344:0' }],
+    ['another network', { networkId: 'testnet4' }],
+  ])('once the wallet is on %s', (_label, other) => {
+    const owner = { ...reviewed.madeFor, ...other };
+
+    // The fee is too old in the second and the coins are others in the third: neither
+    // makes it a send of the account that is set.
+    it.each<[string, number, Partial<Wallet>]>([
+      ['at once', 0, {}],
+      ['after ten minutes', 11 * MINUTE, { rates: { rate: 20 } }],
+      ['with other coins', 11 * MINUTE, { coins: { spendable: 'its coins', status: 'ready' } }],
+      ['where the fee page would open', 11 * MINUTE, { rates: null }],
+    ])('neither sends nor calculates it again, %s', async (_when, ms, state) => {
+      Object.assign(mocks, { owner }, state);
+      const { result } = renderHook(() => useConfirmReviewedSend(reviewed, send));
+      vi.setSystemTime(START + ms);
+      await act(() => result.current.confirm());
+      await act(() => result.current.confirm());
+      expect(outcome()).toEqual([0, 0, 0]);
+      expect(mocks.sign).not.toHaveBeenCalled();
+      expect(result.current.change).toBe(
+        'networkId' in other ? 'network-changed' : 'account-changed'
+      );
+    });
+
+    it('starts a new send with what was typed', () => {
+      Object.assign(mocks, { owner });
+      const { result } = renderHook(() => useConfirmReviewedSend(reviewed, send));
+      act(() => result.current.startAgain());
+      expect(outcome()).toEqual([0, 0, 0]);
+      expect(mocks.toNewSend.mock.calls).toEqual([[false, reviewed.values]]);
+    });
+
+    it('sends it when the wallet is back on its own', async () => {
+      Object.assign(mocks, { owner });
+      const { result, rerender } = renderHook(() => useConfirmReviewedSend(reviewed, send));
+      mocks.owner = { ...reviewed.madeFor };
+      rerender();
+      expect(result.current.change).toBeNull();
+      await act(() => result.current.confirm());
+      expect(outcome()).toEqual(sent);
+    });
   });
 
   it('waits a second on every transaction it shows', () => {

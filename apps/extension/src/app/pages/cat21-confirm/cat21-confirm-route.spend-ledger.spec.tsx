@@ -16,7 +16,8 @@ import {
   waitFor,
 } from '@testing-library/react';
 import { ordOutputFetch } from '@tests/unit/ord-output-fetch';
-import { parseCatId } from 'ordpool-sdk/core';
+import { storedRoot } from '@tests/unit/stored-root';
+import { BroadcastOutcomeUnknownError, parseCatId } from 'ordpool-sdk/core';
 import { REHYDRATE } from 'redux-persist';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
@@ -29,6 +30,7 @@ import { openStoredWallet } from '@shared/storage/wallet-of-window';
 
 import { postBidToCat21Orderbook } from '@app/common/cat21-orderbook/cat21-orderbook-client';
 import { readAgainInterval } from '@app/common/hooks/use-read-again-while-held';
+import { otherOwnerInRequestText, otherOwnerText } from '@app/common/nothing-signed';
 import { AccountGate } from '@app/routes/account-gate';
 
 import { Cat21ConfirmDialogRoute } from './cat21-confirm-route';
@@ -52,6 +54,7 @@ import { useCat21RpcDeps } from './use-cat21-rpc-deps';
 
 const ACCOUNT = { fingerprint: 'f00dbabe', accountIndex: 0 };
 const ACCOUNT_KEY = 'f00dbabe:0';
+const MADE_FOR = { accountId: ACCOUNT_KEY, networkId: 'mainnet' };
 const PAYMENT = 'bc1q530dz4h80kwlzywlhx2qn0k6vdtftd93c499yq';
 const ORDINALS = 'bc1putuzj9lyfcm8fef9jpy85nmh33cxuq9u6wyuk536t9kemdk37yjqmkc0pg';
 const RECIPIENT = 'bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0';
@@ -99,8 +102,11 @@ interface RouteMocks {
   coins: { txid: string; vout: number; value: number; address: string }[];
   /** Coins a transaction of this wallet holds, and how. */
   inUse: { held: HeldAs; heldCoins: RouteMocks['coins'] } | null;
+  fingerprint: string;
   accountIndex: number;
   networkId: string;
+  /** What the stored state is set to. */
+  stored: { fingerprint?: string; accountIndex: number; networkId: string };
   /** Whether the wallet is unlocked in this window. */
   isUnlocked: boolean;
   /** The fresh read of the coins a click makes. */
@@ -124,8 +130,10 @@ const mocks = vi.hoisted(
     fundingRead: () => Promise.resolve(),
     coins: [],
     inUse: null,
+    fingerprint: 'f00dbabe',
     accountIndex: 0,
     networkId: 'mainnet',
+    stored: { accountIndex: 0, networkId: 'mainnet' },
     isUnlocked: true,
     clickRead: () => Promise.resolve(),
     freedCoins: () => Promise.resolve(new Set()),
@@ -153,7 +161,10 @@ vi.mock('react-redux', async importOriginal => ({
   }),
 }));
 vi.mock('@app/store/accounts/account', () => ({
-  useCurrentAccountId: () => ({ ...ACCOUNT, accountIndex: mocks.accountIndex }),
+  useCurrentAccountId: () => ({
+    fingerprint: mocks.fingerprint,
+    accountIndex: mocks.accountIndex,
+  }),
 }));
 vi.mock('@app/store/accounts/blockchain/bitcoin/bitcoin.hooks', () => ({
   useSignBitcoinTx: () => mocks.sign,
@@ -175,9 +186,14 @@ vi.mock('@app/store/accounts/blockchain/bitcoin/taproot-account.hooks', () => ({
 }));
 vi.mock('@app/store/networks/networks.selectors', () => ({
   useCurrentNetwork: () => ({ id: mocks.networkId, chain: { bitcoin: { mode: 'mainnet' } } }),
+  useCurrentNetworkId: () => mocks.networkId,
 }));
 vi.mock('@app/store/networks/networks.hooks', () => ({
   useCurrentNetworkState: () => ({ chain: { bitcoin: { bitcoinNetwork: 'mainnet' } } }),
+  useAppRequestedNetworkId: () => undefined,
+}));
+vi.mock('@app/store/ui/ui.hooks', () => ({
+  useHasSwitchedAccounts: () => ({ hasSwitched: false }),
 }));
 vi.mock('@app/store/in-memory-key/in-memory-key.selectors', () => ({
   useHasActiveInMemoryWalletSecretKey: () => mocks.isUnlocked,
@@ -252,8 +268,10 @@ beforeEach(async () => {
   mocks.fundingRead = () => Promise.resolve();
   mocks.coins = [];
   mocks.inUse = null;
+  mocks.fingerprint = ACCOUNT.fingerprint;
   mocks.accountIndex = 0;
   mocks.networkId = 'mainnet';
+  mocks.stored = { accountIndex: 0, networkId: 'mainnet' };
   mocks.isUnlocked = true;
   mocks.clickRead = () => Promise.resolve();
   mocks.sign.mockReset();
@@ -262,8 +280,14 @@ beforeEach(async () => {
   vi.stubGlobal('chrome', {
     storage: {
       onChanged: { addListener: () => undefined },
-      // No wallet is stored, and the window was opened so.
-      local: { get: () => Promise.resolve({}) },
+      // The wallet the window was opened with, on the account and the network that are set.
+      local: {
+        get: () =>
+          Promise.resolve({
+            'cat21:wallet-generation': 'one',
+            'persist:root': storedRoot({ ...ACCOUNT, ...mocks.stored }),
+          }),
+      },
       session: {
         get: (keys: string[] | string) => {
           const all: Record<string, unknown> = {
@@ -276,7 +300,7 @@ beforeEach(async () => {
                 ...(mocks.request.catId ? { catId: mocks.request.catId } : {}),
               },
               transport: mocks.request.transport,
-              walletId: null,
+              walletId: 'one',
               stashedAt: Date.now(),
             },
           };
@@ -1170,6 +1194,327 @@ describe('a tick before the coins are read again', () => {
     },
     30_000
   );
+
+  describe('goes with the account and the network it was made for', () => {
+    interface Made {
+      path: string;
+      intent: Record<string, unknown>;
+    }
+    const mint: Made = {
+      path: RouteUrls.Cat21MintConfirm,
+      intent: { recipient: RECIPIENT, feeRate: 5, mode: 'manual' },
+    };
+    const transfer: Made = {
+      path: RouteUrls.Cat21TransferConfirm,
+      intent: { ...mint.intent, catId: CAT_ID },
+    };
+    const ask: Made = {
+      path: RouteUrls.Cat21CreateAskConfirm,
+      intent: {
+        mode: 'manual',
+        catId: CAT_ID,
+        expectedCatIds: [CAT_ID],
+        expectedInscriptionIds: [],
+        priceSats: 21_000,
+        paymentAddress: PAYMENT,
+      },
+    };
+    /** What is signed: the coins spent, and what each output pays. */
+    interface Signed {
+      spends: string[];
+      pays: [string, unknown][];
+    }
+    const catCoin = `${CAT_ID}:0`;
+    const ownCoin = `${CLEAN.txid}:0`;
+    const change: [string, unknown] = [PAYMENT, expect.any(Number)];
+    const made: [string, () => Made, Signed | null][] = [
+      ['a mint', () => mint, { spends: [ownCoin], pays: [[RECIPIENT, 546], change] }],
+      [
+        'a transfer',
+        () => transfer,
+        { spends: [catCoin, ownCoin], pays: [[RECIPIENT, 546], change] },
+      ],
+      [
+        'a bid',
+        () => ({ path: bidForTheCat().path, intent: bidForTheCat().bid }),
+        {
+          spends: [catCoin, ownCoin],
+          pays: [[ORDINALS, 546], [RECIPIENT, 21_546], change],
+        },
+      ],
+      // Its publication spends nothing.
+      ['an ask', () => ask, null],
+      [
+        'a bid to accept',
+        () => ({ path: RouteUrls.Cat21AcceptBidConfirm, intent: bidToAccept() }),
+        {
+          spends: [catCoin, `${CLEAN.txid}:1`],
+          pays: [
+            [RECIPIENT, 546],
+            [PAYMENT, 100_546],
+          ],
+        },
+      ],
+    ];
+    const changes: [string, () => void][] = [
+      ['account', () => void (mocks.accountIndex = 1)],
+      ['key', () => void (mocks.fingerprint = 'aabbccdd')],
+      ['network', () => void (mocks.networkId = 'testnet4')],
+    ];
+
+    beforeEach(() => {
+      policy({ dailyCapSats: 1_000_000, maxSpendPerActionSats: 1_000_000 });
+      // The same limits everywhere, so none of them is what holds another account.
+      const limits = mocks.policy[ACCOUNT_KEY];
+      mocks.policy['f00dbabe:1'] = limits;
+      mocks.policy['aabbccdd:0'] = limits;
+      onCatCoin = [];
+      mocks.coins = [CLEAN];
+    });
+
+    /** Opens a window; the function it returns shows it again on what is set by then. */
+    function open(path: string, entry: string | { pathname: string; state: object }) {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      function page() {
+        return (
+          <QueryClientProvider client={client}>
+            <MemoryRouter initialEntries={[entry]}>
+              <Routes>
+                <Route path={path} element={<Cat21ConfirmDialogRoute />} />
+              </Routes>
+            </MemoryRouter>
+          </QueryClientProvider>
+        );
+      }
+      const { rerender } = render(page());
+      return () => act(() => rerender(page()));
+    }
+    /** As a page of the wallet opens it. */
+    function openMade({ path, intent }: Made, state: object = { madeFor: MADE_FOR }) {
+      return open(path, { pathname: path, state: { intent, ...state } });
+    }
+    /** As a request from outside the wallet opens it. */
+    function openRequest() {
+      return open(mint.path, `${mint.path}?cat21RequestId=${REQUEST_ID}`);
+    }
+    async function answerDaysSpend() {
+      await waitFor(() => expect(mocks.ledger).not.toBeNull());
+      await answerLedger({ ok: true, sats: 0 });
+    }
+    async function approvable() {
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SETTLED);
+    }
+    function backOnTheFirst() {
+      mocks.fingerprint = ACCOUNT.fingerprint;
+      mocks.accountIndex = 0;
+      mocks.networkId = 'mainnet';
+    }
+    function held() {
+      return screen.queryByTestId('cat21-confirmation-held')?.textContent;
+    }
+    /** What the ledger is asked to book, the transaction that would be signed. */
+    async function toSign(): Promise<Signed> {
+      await waitFor(
+        () => expect(mocks.ledger?.request).toMatchObject({ kind: 'book-manual' }),
+        SETTLED
+      );
+      const [psbt] = vi.mocked(assertSignedAsShown).mock.lastCall ?? [];
+      if (!psbt) throw new Error('nothing was compared');
+      expect(mocks.ledger?.request).toMatchObject({ psbtHex: hex.encode(psbt) });
+      const tx = btc.Transaction.fromPSBT(psbt);
+      return {
+        spends: Array.from({ length: tx.inputsLength }, (_, at) => {
+          const { txid, index } = tx.getInput(at);
+          return `${hex.encode(txid ?? new Uint8Array())}:${index}`;
+        }),
+        pays: Array.from({ length: tx.outputsLength }, (_, at) => {
+          const { script, amount } = tx.getOutput(at);
+          const address = btc.Address().encode(btc.OutScript.decode(script ?? new Uint8Array()));
+          return [address, Number(amount)];
+        }),
+      };
+    }
+    /** The coin of every other account and network. */
+    const OTHERS = { ...CLEAN, txid: '77'.repeat(32), value: 900_000 };
+
+    it.each(
+      made.flatMap(([name, action, signed]) =>
+        changes.map(([what, switchTo]) => [name, what, action, signed, switchTo] as const)
+      )
+    )(
+      '%s: on another %s nothing is worked out or signed',
+      async (_name, _what, action, signed, switchTo) => {
+        vi.mocked(assertSignedAsShown).mockClear();
+        const coinReads = vi.spyOn(mocks, 'clickRead');
+        const contentReads = vi.spyOn(globalThis, 'fetch');
+        const show = openMade(action());
+        await answerDaysSpend();
+        await approvable();
+        coinReads.mockClear();
+        switchTo();
+        mocks.coins = [OTHERS];
+        show();
+        await answerLedger({ ok: true, sats: 0 });
+        expect(held()).toBe(otherOwnerText);
+        expect(approve().hasAttribute('disabled')).toBe(true);
+        expect(screen.queryByTestId('cat21-cost-line')).toBeNull();
+        expect(screen.queryByTestId('cat21-confirmation-error')).toBeNull();
+        fireEvent.click(approve());
+        await everythingButTheLedgerIn();
+        // None of its coins is read, looked into or built with.
+        expect(coinReads).not.toHaveBeenCalled();
+        expect(contentReads.mock.calls.map(String).join()).not.toContain(OTHERS.txid);
+        expect(assertSignedAsShown).not.toHaveBeenCalled();
+        expect(mocks.ledger?.request).toMatchObject({ kind: 'spent-today' });
+        expect(mocks.sign).not.toHaveBeenCalled();
+
+        backOnTheFirst();
+        mocks.coins = [CLEAN];
+        show();
+        await answerLedger({ ok: true, sats: 0 });
+        await approvable();
+        expect(held()).toBeUndefined();
+        if (!signed) return;
+        fireEvent.click(approve());
+        expect(await toSign()).toEqual(signed);
+        await answerLedger({ ok: false, reason: 'spend-ledger-failed' });
+        expect(mocks.sign).not.toHaveBeenCalled();
+      },
+      30_000
+    );
+
+    it('one that does not say what it was made for is held', async () => {
+      openMade(mint, {});
+      await answerDaysSpend();
+      await waitFor(() => expect(held()).toBe(otherOwnerText));
+      expect(approve().hasAttribute('disabled')).toBe(true);
+    });
+
+    it('a confirmation counts for nothing after another account, also back on the first one', async () => {
+      onCatCoin = [INSCRIPTION];
+      // The index then says that it lies on the cat's coin.
+      mocks.request = { mode: 'manual', transport: 'popup', catId: CAT_ID };
+      const show = openMade(transfer);
+      await answerDaysSpend();
+      fireEvent.click(await box());
+      await approvable();
+      mocks.accountIndex = 1;
+      show();
+      expect(held()).toBe(otherOwnerText);
+      backOnTheFirst();
+      show();
+      await answerLedger({ ok: true, sats: 0 });
+      expect(await box()).toHaveProperty('checked', false);
+      expect(approve().hasAttribute('disabled')).toBe(true);
+    }, 30_000);
+
+    it('a picked coin counts for nothing after another account, also back on the first one', async () => {
+      mocks.coins = [CLEAN, INSCRIBED];
+      const show = openMade(mint);
+      await answerDaysSpend();
+      await approvable();
+      fireEvent.click(screen.getByRole('button', { name: /details/iu }));
+      fireEvent.click(await screen.findByTestId('cat21-cost-change-coin'));
+      const row = screen
+        .getAllByTestId('cat21-funding-picker-row')
+        .find(({ textContent }) => textContent?.includes('aaaa'));
+      const pick = row?.querySelector('[data-testid="cat21-funding-picker-pick"]');
+      if (!pick) throw new Error('the coin is not offered');
+      fireEvent.click(pick);
+      expect(await box()).toHaveProperty('checked', false);
+      mocks.accountIndex = 1;
+      show();
+      backOnTheFirst();
+      show();
+      await answerLedger({ ok: true, sats: 0 });
+      await approvable();
+      expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
+      fireEvent.click(approve());
+      expect((await toSign()).spends).toEqual([ownCoin]);
+    }, 30_000);
+
+    it.each<[string, RouteMocks['stored']]>([
+      ['account', { accountIndex: 1, networkId: 'mainnet' }],
+      ['key', { fingerprint: 'aabbccdd', accountIndex: 0, networkId: 'mainnet' }],
+      ['network', { accountIndex: 0, networkId: 'testnet4' }],
+    ])(
+      'another %s in the stored state alone: a click books and signs nothing',
+      async (_what, stored) => {
+        openMade(mint);
+        await answerDaysSpend();
+        await approvable();
+        mocks.stored = stored;
+        fireEvent.click(approve());
+        const error = await screen.findByTestId('cat21-confirmation-error', undefined, SETTLED);
+        expect(error.textContent).toBe(otherOwnerText);
+        expect(mocks.ledger?.request).toMatchObject({ kind: 'spent-today' });
+        expect(mocks.sign).not.toHaveBeenCalled();
+      },
+      30_000
+    );
+
+    it('a try that may be out keeps its own sentence on another account', async () => {
+      mocks.sign.mockRejectedValue(new BroadcastOutcomeUnknownError('no answer'));
+      const show = openMade(mint);
+      await answerDaysSpend();
+      await approvable();
+      fireEvent.click(approve());
+      await waitFor(
+        () => expect(mocks.ledger?.request).toMatchObject({ kind: 'book-manual' }),
+        SETTLED
+      );
+      await answerLedger({ ok: true, sats: 0 });
+      const error = await screen.findByTestId('cat21-confirmation-error', undefined, SETTLED);
+      const told = error.textContent;
+      expect(told).not.toBe(otherOwnerText);
+      mocks.accountIndex = 1;
+      show();
+      expect(screen.getByTestId('cat21-confirmation-error').textContent).toBe(told);
+      expect(held()).toBeUndefined();
+      expect(approve().hasAttribute('disabled')).toBe(true);
+    }, 30_000);
+
+    it.each(changes)('a request window says to close it on another %s', async (_what, change) => {
+      mocks.request = { mode: 'manual', transport: 'mcp-nmh' };
+      const show = openRequest();
+      await answerDaysSpend();
+      await approvable();
+      change();
+      show();
+      expect(held()).toBe(otherOwnerInRequestText);
+      expect(approve().hasAttribute('disabled')).toBe(true);
+      expectCancelWorks();
+    });
+
+    it.each(changes)(
+      'an agent’s request without a click is answered once on another %s',
+      async (_what, change) => {
+        mocks.request = { mode: 'autonomous', transport: 'mcp-nmh' };
+        const show = openRequest();
+        await everythingButTheLedgerIn();
+        expect(answers()).toEqual([]);
+        change();
+        show();
+        await waitFor(() => expect(answers()).toHaveLength(1));
+        expect(answers()[0]).toMatchObject({
+          requestId: REQUEST_ID,
+          result: {
+            ok: false,
+            value: {
+              reason: 'intent-invariant-violated',
+              detail: expect.stringContaining(otherOwnerInRequestText),
+            },
+          },
+        });
+        backOnTheFirst();
+        show();
+        await answerLedger({ ok: true, sats: 0 });
+        await everythingButTheLedgerIn();
+        expect(answers()).toHaveLength(1);
+        expect(mocks.sign).not.toHaveBeenCalled();
+      }
+    );
+  });
 });
 
 describe('a bid by hand, which the seller finishes and sends', () => {
@@ -1486,7 +1831,7 @@ describe('an action by hand that the limits refuse', () => {
           initialEntries={[
             {
               pathname: RouteUrls.Cat21MintConfirm,
-              state: { intent: { recipient: RECIPIENT, feeRate: 2 } },
+              state: { intent: { recipient: RECIPIENT, feeRate: 2 }, madeFor: MADE_FOR },
             },
           ]}
         >

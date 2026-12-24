@@ -5,11 +5,12 @@ import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import { pubECDSA } from '@scure/btc-signer/utils';
 import { renderHook } from '@testing-library/react';
+import { storedRoot } from '@tests/unit/stored-root';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { openStoredWallet } from '@shared/storage/wallet-of-window';
 
-import { keepUnlockId, unlockIdOf } from '@app/store/unlock-id';
+import { keepUnlockId, signedForIn, unlockIdOf } from '@app/store/unlock-id';
 
 import { useSignBitcoinTx } from './bitcoin.hooks';
 
@@ -31,8 +32,17 @@ vi.mock('@app/features/ledger/flows/bitcoin-tx-signing/bitcoin-tx-signing-event-
 }));
 vi.mock('@app/store/networks/networks.selectors', () => ({
   useCurrentNetwork: () => ({ chain: { bitcoin: { bitcoinNetwork: 'mainnet' } } }),
+  useCurrentNetworkId: () => 'mainnet',
 }));
-vi.mock('../../account', () => ({ useCurrentAccountId: () => ({ accountIndex: 0 }) }));
+vi.mock('@app/store/networks/networks.hooks', () => ({
+  useAppRequestedNetworkId: () => undefined,
+}));
+vi.mock('@app/store/ui/ui.hooks', () => ({
+  useHasSwitchedAccounts: () => ({ hasSwitched: false }),
+}));
+vi.mock('../../account', () => ({
+  useCurrentAccountId: () => ({ fingerprint: 'aabbccdd', accountIndex: 0 }),
+}));
 vi.mock('./bitcoin-keychain', () => ({
   useBitcoinSoftwareSignerLookup: () => () => () => undefined,
 }));
@@ -43,7 +53,10 @@ beforeEach(async () => {
   vi.stubGlobal('chrome', {
     storage: {
       onChanged: { addListener: () => undefined },
-      local: { get: () => Promise.resolve({}) },
+      local: {
+        get: () =>
+          Promise.resolve({ 'persist:root': storedRoot(), 'cat21:wallet-generation': 'one' }),
+      },
     },
   });
   await openStoredWallet();
@@ -53,7 +66,7 @@ afterEach(() => {
 });
 
 it.each(['software', 'ledger'])(
-  'what a %s wallet signs is known to belong to the unlock it was signed in',
+  'what a %s wallet signs is known to belong to the unlock and the account it was signed in',
   async type => {
     wallet.type = type;
     const tx = new btc.Transaction();
@@ -66,6 +79,13 @@ it.each(['software', 'ledger'])(
     keepUnlockId('a later unlock');
     tx.sign(KEY);
     tx.finalize();
-    expect(unlockIdOf(hex.encode(tx.extract()))).toBe(`the unlock of ${type}`);
+    const signed = hex.encode(tx.extract());
+    expect(unlockIdOf(signed)).toBe(`the unlock of ${type}`);
+    expect(signedForIn(signed)).toEqual({
+      accountId: 'aabbccdd:0',
+      isAccountNamedByRequest: false,
+      networkId: 'mainnet',
+      isNetworkNamedBySite: false,
+    });
   }
 );

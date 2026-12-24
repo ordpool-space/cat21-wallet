@@ -42,15 +42,27 @@ function transaction(txids = ['aa'.repeat(32)]) {
 }
 
 vi.mock('@app/store', () => ({ persistor: {}, store: {} }));
-const shown = vi.hoisted(() => ({ networkId: 'mainnet', namedBySite: '' }));
+const shown = vi.hoisted(() => ({
+  accountIndex: 1,
+  isAccountNamed: false,
+  networkId: 'mainnet',
+  hasSwitched: false,
+  namedBySite: '',
+}));
 vi.mock('@app/store/accounts/account', () => ({
-  useCurrentAccountId: () => ({ fingerprint: 'aabbccdd', accountIndex: 1 }),
+  useCurrentAccountId: () => ({ fingerprint: 'aabbccdd', accountIndex: shown.accountIndex }),
 }));
 vi.mock('@app/store/networks/networks.hooks', () => ({
   useAppRequestedNetworkId: () => shown.namedBySite || undefined,
 }));
 vi.mock('@app/store/networks/networks.selectors', () => ({
-  useCurrentNetwork: () => ({ id: shown.networkId }),
+  useCurrentNetworkId: () => shown.networkId,
+}));
+vi.mock('@app/store/ui/ui.hooks', () => ({
+  useHasSwitchedAccounts: () => ({ hasSwitched: shown.hasSwitched }),
+}));
+vi.mock('@app/common/initial-search-params', () => ({
+  initialSearchParams: { has: () => shown.isAccountNamed },
 }));
 
 /** The note about taproot coins, which waits for the person. */
@@ -74,6 +86,9 @@ let stored: {
   walletId: string | null;
   unlockId: string | null;
   wallets: { type: string; fingerprint: string }[];
+  /** The account and the network that are set. */
+  account: { fingerprint: string; accountIndex: number };
+  networkId: string;
 };
 const software = { type: 'software', fingerprint: 'aabbccdd' };
 let windows: OnChanged[];
@@ -103,6 +118,7 @@ async function openWindow() {
   vi.resetModules();
   const { keepUnlockId, noteSigning } = await import('@app/store/unlock-id');
   const { useSendTransaction } = await import('./use-send-transaction');
+  const { useSignedFor } = await import('@app/common/made-for');
   const { openStoredWallet } = await import('@shared/storage/wallet-of-window');
   await openStoredWallet();
   const { useBitcoinBroadcastTransaction } = await import('./use-bitcoin-broadcast-transaction');
@@ -110,7 +126,7 @@ async function openWindow() {
   return {
     unlockHere: keepUnlockId,
     sign(tx = transaction()) {
-      noteSigning(tx.toPSBT());
+      noteSigning(tx.toPSBT(), renderHook(() => useSignedFor()).result.current);
       tx.sign(KEY);
       tx.finalize();
       return { rawTx: hex.encode(tx.extract()), txid: tx.id };
@@ -121,9 +137,20 @@ async function openWindow() {
 }
 
 beforeEach(() => {
-  shown.networkId = 'mainnet';
-  shown.namedBySite = '';
-  stored = { walletId: 'one', unlockId: 'first', wallets: [software] };
+  Object.assign(shown, {
+    accountIndex: 1,
+    isAccountNamed: false,
+    hasSwitched: false,
+    networkId: 'mainnet',
+    namedBySite: '',
+  });
+  stored = {
+    walletId: 'one',
+    unlockId: 'first',
+    wallets: [software],
+    account: { fingerprint: 'aabbccdd', accountIndex: 1 },
+    networkId: 'mainnet',
+  };
   Object.defineProperty(navigator, 'locks', { configurable: true, value: lockManager() });
   windows = [];
   posted = [];
@@ -145,8 +172,8 @@ beforeEach(() => {
             wallets: { entities: Object.fromEntries(stored.wallets.entries()) },
             chains: { stx: { aabbccdd: { highestAccountIndex: 1 } } },
             keychains: { entities: { key: { descriptor: "[aabbccdd/84'/0'/1']xpub" } } },
-            networks: { currentNetworkId: 'mainnet' },
-            active: { account: { fingerprint: 'aabbccdd', accountIndex: 0 } },
+            networks: { currentNetworkId: stored.networkId },
+            active: { account: stored.account },
           }),
       }),
     () => {
@@ -179,7 +206,16 @@ function expectNothingLeft() {
 }
 
 describe('a window sends what it signed', () => {
-  it('while the wallet stays unlocked, whichever account is active', async () => {
+  it('while the wallet stays unlocked on its account', async () => {
+    const window = await openWindow();
+    const { rawTx, txid } = window.sign();
+    expect(await window.send(rawTx)).toBe(txid);
+    expect(posted).toHaveLength(1);
+  });
+
+  it('whichever account is active, when the request named the account', async () => {
+    shown.isAccountNamed = true;
+    stored.account.accountIndex = 0;
     const window = await openWindow();
     const { rawTx, txid } = window.sign();
     expect(await window.send(rawTx)).toBe(txid);
@@ -319,6 +355,67 @@ describe('a window sends what it signed', () => {
     stored.wallets = [{ ...software, fingerprint: '00000000' }];
     await expect(window.send(rawTx)).rejects.toMatchObject({ reason: 'account-changed' });
     expectNothingLeft();
+  });
+});
+
+describe('another account or network between the signature and the send', () => {
+  const changes = [
+    ['another account', () => (stored.account.accountIndex = 0), 'account-changed'],
+    [
+      'the same place on another key',
+      () => (stored.account.fingerprint = '11223344'),
+      'account-changed',
+    ],
+    ['another network', () => (stored.networkId = 'testnet4'), 'network-changed'],
+  ] as const;
+
+  it.each(changes)('nothing is sent once it is %s', async (_label, change, reason) => {
+    const window = await openWindow();
+    const { rawTx, txid } = window.sign();
+    change();
+    // The window did not hear of it.
+    await expect(window.send(rawTx)).rejects.toMatchObject({ reason });
+    // It did, and shows the account by now.
+    Object.assign(shown, {
+      accountIndex: stored.account.accountIndex,
+      networkId: stored.networkId,
+    });
+    await expect(window.send(rawTx)).rejects.toMatchObject({ reason });
+    expectNothingLeft();
+    // Back on the account it was signed for, it is sent.
+    Object.assign(stored.account, { fingerprint: 'aabbccdd', accountIndex: 1 });
+    stored.networkId = 'mainnet';
+    expect(await window.send(rawTx)).toBe(txid);
+  });
+
+  it.each(changes)(
+    'an earlier try stays unknown, and so do its coins: %s',
+    async (_label, change) => {
+      const window = await openWindow();
+      const { rawTx, txid } = window.sign();
+      answer = Promise.resolve(new Response('oops', { status: 502 }));
+      await expect(window.send(rawTx)).rejects.toBeInstanceOf(BroadcastOutcomeUnknownError);
+      const noted = [...worker.session.entries()];
+      expect(JSON.stringify(noted)).toContain(txid);
+      expect(JSON.stringify(noted)).toContain('"accountId":"aabbccdd:1"');
+      change();
+      await expect(window.send(rawTx)).rejects.toBeInstanceOf(BroadcastOutcomeUnknownError);
+      expect([...worker.session.entries()]).toEqual(noted);
+      expect(posted).toHaveLength(1);
+    }
+  );
+
+  it('what is under way already is told as sent', async () => {
+    const ends: ((response: Response) => void)[] = [];
+    answer = new Promise(resolve => ends.push(resolve));
+    const window = await openWindow();
+    const { rawTx, txid } = window.sign();
+    const told = window.send(rawTx);
+    await vi.waitFor(() => expect(posted).toHaveLength(1));
+    stored.account.accountIndex = 0;
+    ends.forEach(end => end(new Response(txid)));
+    expect(await told).toBe(txid);
+    expect([...worker.session.keys()]).toHaveLength(1);
   });
 });
 

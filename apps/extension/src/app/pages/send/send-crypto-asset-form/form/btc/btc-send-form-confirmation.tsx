@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+// HACK -- Cat21: how the page was reached. Upstream:
+// import { useLocation, useNavigate } from 'react-router';
+import { NavigationType, useLocation, useNavigate, useNavigationType } from 'react-router';
 
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import * as btc from '@scure/btc-signer';
@@ -24,21 +26,21 @@ import { createMoney, createMoneyFromDecimal, satToBtc } from '@leather.io/utils
 
 // HACK -- Cat21: see `initiateTransaction`.
 import { type SendResult, resultOfError } from '@shared/cat21/outcome-unknown';
-import { SendRefusedError } from '@shared/cat21/send-refusals';
+import { type SendRefusal, SendRefusedError } from '@shared/cat21/send-refusals';
 import { RouteUrls } from '@shared/route-urls';
 import { analytics } from '@shared/utils/analytics';
 
 import { formatCurrency } from '@app/common/currency-formatter';
 // HACK -- Cat21: the fiat half, empty when no price is known.
 import { fiatValueOf, formatFiat } from '@app/common/fiat-value';
+// HACK -- Cat21: another account or network than the reviewed one.
+import { otherOwnerText } from '@app/common/nothing-signed';
 import { queryClient } from '@app/common/persistence';
 // HACK -- Cat21: the rate below the fee.
 import { chosenRateText, formFeeRowValue } from '@app/common/send/utils';
 import { FormAddressDisplayer } from '@app/components/address-displayer/form-address-displayer';
 // HACK -- Cat21: which part of the fee is change.
 import { DroppedChangeLine } from '@app/components/dropped-change-line';
-// HACK -- Cat21: why nothing was sent.
-import { FormError } from '@app/components/form-error';
 import {
   InfoCardAssetValue,
   InfoCardRow,
@@ -59,14 +61,15 @@ import { useCryptoCurrencyMarketDataMeanAverage } from '@app/query/common/market
 import { useSendResult } from '@app/routes/hooks/use-send-result';
 import { tellPaid } from '@app/routes/paid-payments';
 
-import {
-  type ConfirmationRouteBtcArgs,
-  useSendFormNavigate,
-} from '../../hooks/use-send-form-navigate';
+import { type ReviewedSend, useSendFormNavigate } from '../../hooks/use-send-form-navigate';
+// HACK -- Cat21: why nothing was sent.
+import { StartAgainNotice } from './start-again-notice';
 // HACK -- Cat21: see `confirm`.
 import { useConfirmReviewedSend } from './use-confirm-reviewed-send';
 
 const symbol: CryptoCurrency = 'BTC';
+// HACK -- Cat21: what a new signature or a new send resolves.
+const refusalsOfPage = new Set<SendRefusal>(['locked', 'account-changed', 'network-changed']);
 
 /* HACK -- Cat21: the state is the one `toConfirmAndSignBtcTransaction` sets. Upstream:
 function useBtcSendFormConfirmationState() {
@@ -80,7 +83,7 @@ function useBtcSendFormConfirmationState() {
   };
 }
 */
-function useReviewedSend(): ConfirmationRouteBtcArgs {
+function useReviewedSend(): ReviewedSend {
   return useLocation().state;
 }
 
@@ -95,10 +98,21 @@ export function BtcSendFormConfirmation() {
   const { recipient } = reviewed.values;
   const feeRowValue = formFeeRowValue(feeRate, 'typed' in choice);
   // HACK -- Cat21: confirms the send, or shows it calculated anew when its fee is too old.
-  const { confirm, isHeld, pressProps, startAgain, notSigned, closeNotSigned } =
+  const { change, confirm, isHeld, pressProps, startAgain, notSigned, closeNotSigned } =
     useConfirmReviewedSend(reviewed, initiateTransaction);
   // HACK -- Cat21: why the transaction on this page is of no use any more.
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [isSent, setIsSent] = useState(false);
+  // HACK -- Cat21: a page that was opened before, by "Back" or a reload, may have sent it.
+  const isFirstVisit = useNavigationType() !== NavigationType.Pop;
+
+  /** HACK -- Cat21: why there is no way on with this transaction; null also while it is sent. */
+  function whyOfNoUse(): string | null {
+    if (refusal !== null) return refusal;
+    if (change === null || isBroadcasting || isSent) return null;
+    return isFirstVisit ? new SendRefusedError(change).message : otherOwnerText;
+  }
+  const ofNoUse = whyOfNoUse();
 
   const transaction = useMemo(() => btc.Transaction.fromRaw(hexToBytes(tx)), [tx]);
 
@@ -160,6 +174,7 @@ export function BtcSendFormConfirmation() {
     await broadcastTx({
       tx: transaction.hex,
       async onSuccess(txid) {
+        setIsSent(true);
         analytics.track('broadcast_transaction', {
           symbol: 'btc',
           amount: Number(transferAmount),
@@ -188,7 +203,9 @@ export function BtcSendFormConfirmation() {
         const { id: txid } = transaction;
         if (tellIfGone(RouteUrls.SendBtcError, { result: resultOfError(e), txid, of })) return;
         // HACK -- Cat21: the way on is a new signature for the same send.
-        if (e instanceof SendRefusedError && e.reason === 'locked') return setRefusal(e.message);
+        if (e instanceof SendRefusedError && refusalsOfPage.has(e.reason)) {
+          return setRefusal(e.message);
+        }
         void nav.toErrorPage(e, of);
       },
     });
@@ -237,7 +254,7 @@ export function BtcSendFormConfirmation() {
                    fee, does not send. Upstream:
                 onClick={initiateTransaction}
                 */
-                  disabled={isHeld || refusal !== null || signedBefore.isReading}
+                  disabled={isHeld || refusal !== null || change !== null || signedBefore.isReading}
                   {...pressProps(confirm)}
                   width="100%"
                 >
@@ -296,14 +313,9 @@ export function BtcSendFormConfirmation() {
               {reviewed.change ? <FeeChangedLine change={reviewed.change} /> : null}
               {arrivesIn && <InfoCardRow title="Estimated confirmation time" value={arrivesIn} />}
               {/* HACK -- Cat21: the fee page keeps the recipient and the amount, reads
-                  the coins anew and signs anew. */}
-              {refusal === null ? null : (
-                <Stack gap="space.03" pt="space.04">
-                  <FormError text={refusal} />
-                  <Button variant="outline" onClick={startAgain}>
-                    Start again
-                  </Button>
-                </Stack>
+                  the coins anew and signs anew; another account gets a new send. */}
+              {ofNoUse === null ? null : (
+                <StartAgainNotice text={ofNoUse} onStartAgain={startAgain} />
               )}
             </Stack>
           </Card>

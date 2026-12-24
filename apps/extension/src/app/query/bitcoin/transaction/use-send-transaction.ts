@@ -4,29 +4,26 @@ import { noteOverPort, sendOverPort } from '@shared/cat21/send-messages';
 import type { NoteOptions, SendOrder, TransactionToNote } from '@shared/cat21/send-order';
 import { ownWalletId } from '@shared/storage/wallet-of-window';
 
-import { useCurrentAccountId } from '@app/store/accounts/account';
-import { accountIdToSliceKey } from '@app/store/agent-policy/agent-policy.hooks';
-import { useAppRequestedNetworkId } from '@app/store/networks/networks.hooks';
-import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
-import { unlockIdOf } from '@app/store/unlock-id';
+import { useSignedFor } from '@app/common/made-for';
+import { signedForIn, unlockIdOf } from '@app/store/unlock-id';
 
-/** The order for a signed transaction, with what this window shows and what it was signed in. */
+/**
+ * The order for a signed transaction, with the account, the network and the unlock it was
+ * signed in, whatever the window shows by now. What it did not see signed, as after a
+ * reload with a Ledger, is ordered for what it shows.
+ */
 function useSendOrder() {
-  const accountId = accountIdToSliceKey(useCurrentAccountId());
-  const { id: networkId } = useCurrentNetwork();
-  const isNetworkNamedBySite = useAppRequestedNetworkId() !== undefined;
+  const shown = useSignedFor();
 
   return useCallback(
     (rawTx: string, replacedTxid: string | null): SendOrder => ({
+      ...(signedForIn(rawTx) ?? shown),
       rawTx,
-      accountId,
       unlockId: unlockIdOf(rawTx),
       walletId: ownWalletId() ?? null,
-      networkId,
-      isNetworkNamedBySite,
       replacedTxid,
     }),
-    [accountId, isNetworkNamedBySite, networkId]
+    [shown]
   );
 }
 

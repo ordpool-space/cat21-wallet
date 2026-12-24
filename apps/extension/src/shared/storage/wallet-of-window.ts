@@ -344,10 +344,12 @@ function assertOwn(stored: StoredWallet) {
 /**
  * Before the window signs, or hands out what it signed. Reads outside the lock, so that a
  * storage call that hangs for another window does not hold up a signature; one read of
- * one entry needs no turn.
+ * one entry needs no turn. Answers the stored state that belongs to it.
  */
-export async function assertOwnWallet() {
-  assertOwn(await readStored());
+export async function assertOwnWallet(): Promise<unknown> {
+  const stored = await readStored();
+  assertOwn(stored);
+  return stored.root;
 }
 
 /** Runs a step that writes something of the window's own wallet, while that one is stored. */

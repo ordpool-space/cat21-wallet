@@ -9,6 +9,7 @@ import { Button } from '@leather.io/ui';
 
 import { RouteUrls } from '@shared/route-urls';
 
+import { useMadeFor } from '@app/common/made-for';
 import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
 
@@ -41,6 +42,7 @@ export function Cat21BuyPage() {
 
 function BuyForm() {
   const navigate = useNavigate();
+  const madeFor = useMadeFor();
   const location = useLocation();
   const state = (location.state as { prefilledTarget?: string } | null) ?? {};
 
@@ -165,7 +167,9 @@ function BuyForm() {
                 return;
               }
               setGlobalError(null);
-              void navigate(RouteUrls.Cat21BuyConfirm, { state: { intent: result.intent } });
+              void navigate(RouteUrls.Cat21BuyConfirm, {
+                state: { intent: result.intent, madeFor },
+              });
             }}
           >
             {({ handleChange, handleSubmit, values }) => {

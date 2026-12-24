@@ -8,6 +8,9 @@ import {
 import { describe, expect, it } from 'vitest';
 
 import { BID_IS_KEPT } from '@shared/cat21/kept-bids';
+import { SendRefusedError } from '@shared/cat21/send-refusals';
+
+import { otherOwnerInRequestText, otherOwnerText } from '@app/common/nothing-signed';
 
 import {
   clickRefusalView,
@@ -111,6 +114,22 @@ describe('humanizeCat21Error', () => {
 
   it('keeps "Add funds" for Insufficient funds behind funding-pick-failed', () => {
     expect(blocked('Insufficient funds')).toBe('Add funds to your wallet, then try again.');
+  });
+
+  it.each([
+    ['sign-failed: ' + otherOwnerText, otherOwnerText],
+    ['sign-failed: ' + otherOwnerInRequestText, otherOwnerInRequestText],
+    ['sign-failed: spend-refused: account-changed', otherOwnerText],
+    [
+      'Error: ' + new SendRefusedError('account-changed').message,
+      'The wallet is on another account now, so nothing was sent. Start again.',
+    ],
+    [
+      'Error: ' + new SendRefusedError('network-changed').message,
+      'The wallet is on another network now, so nothing was sent. Start again.',
+    ],
+  ])('says that the wallet is on another account or network: %s', (detail, sentence) => {
+    expect(humanizeCat21Error('broadcast-failed', detail)).toBe(sentence);
   });
 
   it('maps a locked wallet to an unlock step', () => {

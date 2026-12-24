@@ -136,7 +136,12 @@ describe('restoreWalletSession', () => {
     const tx = new Transaction({ allowUnknownOutputs: true });
     tx.addInput({ txid: 'aa'.repeat(32), index: 0 });
     tx.addOutput({ script: new Uint8Array([0x51]), amount: 1n });
-    noteSigning(tx.toPSBT());
+    noteSigning(tx.toPSBT(), {
+      accountId: 'aabbccdd:0',
+      isAccountNamedByRequest: false,
+      networkId: 'mainnet',
+      isNetworkNamedBySite: false,
+    });
     expect(unlockIdOf(bytesToHex(tx.unsignedTx))).toBe('this unlock');
   });
 

@@ -1,5 +1,8 @@
 import { btcToSat, createMoney } from '@leather.io/utils';
 
+import { ownerChange } from '@shared/cat21/signed-for';
+
+import { useMadeFor } from '@app/common/made-for';
 import { useWalletType } from '@app/common/use-wallet-type';
 import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send-coins';
 import { useRunOnce } from '@app/features/psbt-signer/hooks/use-run-once';
@@ -13,10 +16,7 @@ import {
 } from '@app/query/bitcoin/fees/current-fee-rates';
 import { useWhileUnderWay } from '@app/routes/paid-payments';
 
-import {
-  type ConfirmationRouteBtcArgs,
-  useSendFormNavigate,
-} from '../../hooks/use-send-form-navigate';
+import { type ReviewedSend, useSendFormNavigate } from '../../hooks/use-send-form-navigate';
 import { useBtcSendTransaction } from './use-btc-send-transaction';
 
 /**
@@ -24,18 +24,17 @@ import { useBtcSendTransaction } from './use-btc-send-transaction';
  * is valid for the age fee rates may have. After that the send is calculated
  * again at the click: the same transaction goes out, another one takes its
  * place on the page and waits for its own click. Where it cannot be calculated
- * here, the fee page opens in its place and says why.
+ * here, the fee page opens in its place and says why. For another account or network than
+ * the one it was made for, it is neither sent nor calculated again.
  */
-export function useConfirmReviewedSend(
-  reviewed: ConfirmationRouteBtcArgs,
-  send: () => Promise<void>
-) {
+export function useConfirmReviewedSend(reviewed: ReviewedSend, send: () => Promise<void>) {
   const { values, isSendingMax, feeRate, choice, calculatedAt } = reviewed;
   const { spendable: utxos, status } = usePlainSendCoins();
   const { whenWallet } = useWalletType();
   const nav = useSendFormNavigate();
   const { run } = useRunOnce();
   const whileUnderWay = useWhileUnderWay(reviewed.tx);
+  const otherOwner = ownerChange(reviewed.madeFor, useMadeFor());
   // Keeps the rates of an open page current.
   useCurrentFeeRates({ enabled: true });
   const { peek } = useFeeRatesAtClick();
@@ -52,6 +51,7 @@ export function useConfirmReviewedSend(
 
   async function confirm() {
     closeNotSigned();
+    if (otherOwner) return;
     if (isCurrent(calculatedAt)) return send();
 
     const rates = peek();
@@ -89,8 +89,10 @@ export function useConfirmReviewedSend(
     /** Why the last try signed nothing. */
     notSigned,
     closeNotSigned,
-    /** The fee page for the same recipient and amount, in place of this one. */
-    startAgain: toFeePage,
+    /** What changed since the send was made, null while it is still for this account and network. */
+    change: otherOwner,
+    /** The fee page for the same recipient and amount in place of this one, or a new send. */
+    startAgain: () => (otherOwner ? void nav.toNewSend(isSendingMax, values) : toFeePage()),
     // The page opens under the pointer that chose the fee.
     ...useDeliberatePress(reviewed.tx),
   };

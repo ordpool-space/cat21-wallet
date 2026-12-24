@@ -52,6 +52,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function whileShown() {
+  return undefined;
+}
 async function openForm() {
   const { openStoredWallet } = await import('@shared/storage/wallet-of-window');
   const { useUpdatePersistedSendFormValues } = await import(
@@ -211,8 +214,13 @@ it.each(['is removed', 'is replaced with another Secret Key'])(
     if (how === 'is removed') await clearChromeStorage('one');
     await wallet.openStoredWallet();
     wallet.endStart('loaded');
-    if (how === 'is removed') await wallet.createStoredWallet(next);
-    else await wallet.replaceStoredWallet(next, { replacedId: 'one', other: goesWithWallet });
+    if (how === 'is removed') await wallet.createStoredWallet(next, whileShown);
+    else
+      await wallet.replaceStoredWallet(next, {
+        replacedId: 'one',
+        other: goesWithWallet,
+        beforeWrite: whileShown,
+      });
     expect(browser.session.all()).toEqual({});
     await openPopup();
     expect(navigate).not.toHaveBeenCalled();

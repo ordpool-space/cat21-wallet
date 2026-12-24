@@ -1634,7 +1634,7 @@ describe('iter 13c: Mint page + home action wire', () => {
   it('mint page submit navigates to Cat21MintConfirm with intent in location.state', () => {
     const src = read(join(EXTENSION_ROOT, 'src/app/pages/cat21-mint/cat21-mint-page.tsx'));
     expect(src).toMatch(
-      /navigate\(RouteUrls\.Cat21MintConfirm,\s*\{\s*state:\s*\{\s*intent:\s*result\.intent\s*\}\s*\}\)/
+      /navigate\(RouteUrls\.Cat21MintConfirm,\s*\{\s*state:\s*\{\s*intent:\s*result\.intent,\s*madeFor\s*\}\s*\}\)/
     );
   });
 });
@@ -1657,7 +1657,7 @@ describe('iter 13de: Transfer + Create-Ask form pages', () => {
   it('Transfer page submit navigates to Cat21TransferConfirm with intent in location.state', () => {
     const src = read(join(EXTENSION_ROOT, 'src/app/pages/cat21-transfer/cat21-transfer-page.tsx'));
     expect(src).toMatch(
-      /navigate\(RouteUrls\.Cat21TransferConfirm,\s*\{\s*state:\s*\{\s*intent:\s*transferIntentFor\(result,\s*cat\.catId\)\s*\},?\s*\}\)/
+      /navigate\(RouteUrls\.Cat21TransferConfirm,\s*\{\s*state:\s*\{\s*intent:\s*transferIntentFor\(result,\s*cat\.catId\),\s*madeFor\s*\},?\s*\}\)/
     );
   });
 
@@ -1666,7 +1666,7 @@ describe('iter 13de: Transfer + Create-Ask form pages', () => {
       join(EXTENSION_ROOT, 'src/app/pages/cat21-create-ask/cat21-create-ask-page.tsx')
     );
     expect(src).toMatch(
-      /navigate\(RouteUrls\.Cat21CreateAskConfirm,\s*\{\s*state:\s*\{\s*intent:\s*createAskIntentFor\(result,\s*cat\.catId\)\s*\},?\s*\}\)/
+      /navigate\(RouteUrls\.Cat21CreateAskConfirm,\s*\{\s*state:\s*\{\s*intent:\s*createAskIntentFor\(result,\s*cat\.catId\),\s*madeFor\s*\},?\s*\}\)/
     );
   });
 
@@ -1677,8 +1677,8 @@ describe('iter 13de: Transfer + Create-Ask form pages', () => {
     const bidSrc = read(
       join(EXTENSION_ROOT, 'src/app/pages/cat21-create-ask/cat21-create-ask-page.tsx')
     );
-    expect(transferSrc).toMatch(/prefilledCatNumberOf\(location\.state\)/);
-    expect(bidSrc).toMatch(/prefilledCatNumberOf\(location\.state\)/);
+    expect(transferSrc).toMatch(/prefilledCatNumberOf\(location\.state, madeFor\)/);
+    expect(bidSrc).toMatch(/prefilledCatNumberOf\(location\.state, madeFor\)/);
   });
 });
 
@@ -1713,7 +1713,7 @@ describe('iter 13f: My cats list page + per-cat action wire', () => {
   it('list page deep-links Transfer with prefilledCatNumber in location.state', () => {
     const src = read(join(REPO_ROOT, LIST));
     expect(src).toMatch(
-      /navigate\(RouteUrls\.Cat21Transfer,[\s\S]{0,200}prefilledCatNumber:\s*catNumber/
+      /navigate\(RouteUrls\.Cat21Transfer,[\s\S]{0,200}prefilledCatNumber:\s*catNumber,\s*madeFor/
     );
   });
 
@@ -1722,7 +1722,7 @@ describe('iter 13f: My cats list page + per-cat action wire', () => {
     expect(src).toMatch(
       /navigate\(RouteUrls\.Cat21CreateAsk,[\s\S]{0,400}prefilledCatNumber:\s*catNumber/
     );
-    expect(src).toMatch(/prefilledPaymentAddress:\s*paymentAddress/);
+    expect(src).toMatch(/prefilledPaymentAddress:\s*paymentAddress,\s*madeFor/);
   });
 
   it('list page queries cat21-ord with both addresses of the active account', () => {
@@ -1934,7 +1934,7 @@ describe('audit H1: Path 3 autoconfirm gated on wallet-unlocked state', () => {
   it('autoconfirm effect re-runs on unlock + session-key + funding-query + cat-query + spend-ledger state (no false-deny/false-reject latch)', () => {
     const src = read(join(REPO_ROOT, ROUTE));
     expect(src).toMatch(
-      /\}\s*,\s*\[\s*urlRequest\.status,\s*isWalletUnlocked,\s*hasSessionKey,\s*intentNeedsFunding,\s*fundingQueryLoading,\s*fundingUtxos\.readFailed,\s*catIdHint,\s*catQueryLoading,\s*spentToday\.isFetchedAfterMount,\s*spentToday\.isFetching,\s*spentToday\.isError,?\s*\]\)/
+      /\}\s*,\s*\[\s*urlRequest\.status,\s*otherOwner,\s*isWalletUnlocked,\s*hasSessionKey,\s*intentNeedsFunding,\s*fundingQueryLoading,\s*fundingUtxos\.readFailed,\s*catIdHint,\s*catQueryLoading,\s*spentToday\.isFetchedAfterMount,\s*spentToday\.isFetching,\s*spentToday\.isError,?\s*\]\)/
     );
   });
 
@@ -1982,14 +1982,14 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // Approve while it is read or refused (cat21-cat-unit.model.spec.ts pins
     // the rules themselves).
     const src = read(join(REPO_ROOT, ROUTE));
-    expect(src).toMatch(/tradeNamesFor\(declared, transport, new Cat21RpcService\(deps\)\)/);
+    expect(src).toMatch(/tradeNamesFor\(ownDeclared, transport, new Cat21RpcService\(deps\)\)/);
     expect(src).toMatch(
-      /useCat21CatUnit\(declared, deps, catQueryLoading, tradeNames, confirmable\)/
+      /useCat21CatUnit\(ownDeclared, deps, catQueryLoading, tradeNames, confirmable\)/
     );
     // Only a person's click in this dialog confirms what leaves with a manual
     // transfer's or accept's coin; an autonomous request is read under the
     // strict rule.
-    expect(src).toContain('const confirmable = consentConfirmable(declared);');
+    expect(src).toContain('const confirmable = consentConfirmable(ownDeclared);');
     // Every call of the service's transfer and acceptBid in the extension:
     // only the confirm route passes a confirmation, its `confirmedConsents`.
     const serviceCalls = findFiles([join(EXTENSION_ROOT, 'src')], ['.ts', '.tsx'])
@@ -2107,7 +2107,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // buy resolve their cat inside the preview. The 5th arg is the coin the
     // person picked, so the notice describes the coin that will be spent.
     expect(src).toMatch(
-      /useCat21FundingPreview\(\s*intent,\s*deps,\s*fundingQueryLoading,\s*catQueryLoading,\s*pickedCoin,\s*fundingUtxos\.setKey,\s*fundingUtxos\.readFailed\s*\)/
+      /useCat21FundingPreview\(\s*ownIntent,\s*deps,\s*fundingQueryLoading,\s*catQueryLoading,\s*pickedCoin,\s*fundingUtxos\.setKey,\s*fundingUtxos\.readFailed\s*\)/
     );
     expect(src).toMatch(/describeFundingNotice\(fundingState, heldForShortfall\)/);
     // The coin picker comes from the same preview state, never a second source.
@@ -2122,7 +2122,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     // the error steps back when the box says the same.
     expect(src).toMatch(/<Cat21FundingNotice\s+model=\{fundingModel\}/);
     expect(src).toMatch(
-      /const shownError = errorBesideNotice\(\s*error,\s*errorCode,\s*fundingModel,/
+      /const shownError = errorBesideNotice\(\s*otherOwnerReason === null \? error : null,\s*errorCode,\s*fundingModel,/
     );
     // The dialog funds from a coin set read fresh on open, and the preview
     // re-runs whenever that set changes.
@@ -2139,7 +2139,7 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
       /const proceedsModel = describeProceedsLine\(\s*intent,\s*catQuery\.data\?\.value \?\? null,\s*acceptBidProceeds\s*\)/
     );
     // An accept's price and seller input come from the service's own validation.
-    expect(src).toContain('new Cat21RpcService(deps).acceptBidProceeds(intent)');
+    expect(src).toContain('new Cat21RpcService(deps).acceptBidProceeds(ownIntent)');
     expect(src).toContain('<Cat21ProceedsLine model={proceedsModel} fiat={fiatOf} />');
     expect(src).toContain('costLine={renderCostLine()}');
     // The button names the action and its amount, or for an accept whose coin
@@ -2157,12 +2157,12 @@ describe('funding-safety notice: the manual pre-approve funding preview', () => 
     expect(src).toMatch(
       /const amountShown = isAmountShown\(declared, \{\s*costLine: costLineModel,\s*proceeds: proceedsModel/
     );
-    expect(src).toContain('approveHeldReason={amountMissing}');
+    expect(src).toContain('approveHeldReason={otherOwnerReason ?? amountMissing}');
     // A policy refusal holds Approve too (HARD RULE #12), so does an answer
     // that leaves open whether the transaction went out, and so does a cat
     // UTXO still being read or refused, and what was signed with the coins before.
     expect(src).toMatch(
-      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\|\s*!amountShown \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*signedBefore\.isReading \|\|\s*isMovedByMessage \|\|\s*consentRequestOpen;/
+      /const approveDisabled =\s*isApproveBlocked\(fundingModel\) \|\|\s*!amountShown \|\|\s*policyRefused \|\|\s*outcomeUnknown \|\|\s*catUnitHoldsApprove\(catUnit\) \|\|\s*signedBefore\.isReading \|\|\s*isMovedByMessage \|\|\s*consentRequestOpen \|\|\s*otherOwner !== null;/
     );
     expect(src).toMatch(
       /const consentRequestOpen =\s*consentHoldsApprove\(catUnit, consentOutlook, assetConsents\) \|\| landingRequestOpen;/
@@ -3419,7 +3419,7 @@ describe('B-31: the spend ledger has one writer, the service worker', () => {
     expect(signatures.length).toBeGreaterThan(0);
     expect(bookings.length).toBe(signatures.length);
     expect(hook).toMatch(
-      /async function bookBeforeSigning\([^)]*\) \{\s*await assertSigningOwnWallet\(\);\s*await bookOrRefuse\(/u
+      /async function bookBeforeSigning\([^)]*\) \{\s*await assertSigningOwnWallet\(signedFor\);\s*await bookOrRefuse\(/u
     );
     // Each popup signer compares the transaction with what the window shows and
     // books it, before anything is signed.
@@ -4688,8 +4688,36 @@ describe('a window writes only the wallet it was opened with', () => {
     ]);
   });
 
+  it('what a page made goes on to the next one with its account and network', () => {
+    const confirmations = 'Cat21(?:Mint|Transfer|Buy|CreateAsk|AcceptBid)Confirm';
+    const withWhom = sources.flatMap(({ file, code }) =>
+      [...code.matchAll(new RegExp(`navigate\\(RouteUrls\\.${confirmations},[^;]*;`, 'gu'))].map(
+        ([call]) => ({ file, isNamed: /\bmadeFor\b/u.test(call) })
+      )
+    );
+    expect(withWhom).toEqual(
+      ['buy', 'create-ask', 'mint', 'transfer'].map(form => ({
+        file: `app/pages/cat21-${form}/cat21-${form}-page.tsx`,
+        isNamed: true,
+      }))
+    );
+    // Who compares it, and what is signed with what is stored.
+    expect(filesWith(/\bownerChange\(/u)).toEqual([
+      'app/pages/cat21-confirm/cat21-confirm-route.tsx',
+      'app/pages/cat21-shared/prefilled-cat-number.ts',
+      'app/pages/send/send-crypto-asset-form/form/btc/btc-choose-fee.tsx',
+      'app/pages/send/send-crypto-asset-form/form/btc/use-confirm-reviewed-send.ts',
+      'shared/cat21/signed-for.ts',
+    ]);
+    expect(filesWith(/\bchangeInRoot\(/u)).toEqual([
+      'app/common/assert-signing-own-wallet.ts',
+      'background/cat21/change-in-root.ts',
+      'background/cat21/order-in-use.ts',
+    ]);
+  });
+
   it('every signature asks for the own wallet', () => {
-    expect(filesWith(/await assertSigningOwnWallet\(\)/u)).toEqual([
+    expect(filesWith(/await assertSigningOwnWallet\(signedFor\)/u)).toEqual([
       'app/features/psbt-signer/hooks/use-psbt-signing-gate.ts',
       'app/pages/cat21-confirm/use-cat21-rpc-deps.ts',
       'app/store/accounts/blockchain/bitcoin/bitcoin.hooks.ts',

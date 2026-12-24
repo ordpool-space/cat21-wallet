@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { BitcoinTx } from '@leather.io/models';
 
+import { otherOwnerText } from '@app/common/nothing-signed';
 import {
   assetDetails,
   cleanScan,
@@ -34,6 +35,13 @@ const payment = btc.p2wpkh(PUBLIC_KEY, btc.NETWORK);
 const OWN_ADDRESS = payment.address ?? '';
 const RECIPIENT = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
 
+/** Another account of the wallet, with a coin of its own. */
+const otherPublicKey = hex.decode(
+  '02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5'
+);
+const otherPayment = btc.p2wpkh(otherPublicKey, btc.NETWORK);
+const OTHER_ADDRESS = otherPayment.address ?? '';
+
 const ORIGINAL_INPUT = { txid: 'a'.repeat(64), vout: 1, value: 80_000 };
 const EXTRA_COIN = { txid: 'b'.repeat(64), vout: 0, value: 500_000 };
 
@@ -50,6 +58,7 @@ const collaborators = vi.hoisted(() => ({
   invalidateQueries: vi.fn(),
   bitcoinMode: { current: 'mainnet' },
   sentFrom: vi.fn(() => 'the wallet at the click'),
+  isOtherAccount: { current: false },
 }));
 
 vi.mock('react-router', () => ({ useNavigate: () => vi.fn() }));
@@ -69,8 +78,8 @@ vi.mock('@app/store/accounts/blockchain/bitcoin/bitcoin-keychain', () => ({
 }));
 vi.mock('@app/store/accounts/blockchain/bitcoin/native-segwit-account.hooks', () => ({
   useCurrentAccountNativeSegwitIndexZeroPayer: () => ({
-    address: OWN_ADDRESS,
-    publicKey: PUBLIC_KEY,
+    address: collaborators.isOtherAccount.current ? OTHER_ADDRESS : OWN_ADDRESS,
+    publicKey: collaborators.isOtherAccount.current ? otherPublicKey : PUBLIC_KEY,
     keyOrigin: 'abcd1234/84h/0h/0h/0/0',
   }),
 }));
@@ -81,8 +90,8 @@ vi.mock('./cat21-rbf-descendants', async importOriginal => ({
 vi.mock('./use-own-addresses', () => ({ useReadOwnAddresses: () => () => ownAddresses.current }));
 vi.mock('@app/store/accounts/blockchain/bitcoin/bitcoin-payer', () => ({
   useBitcoinPayerFromInput: () => () => ({
-    address: OWN_ADDRESS,
-    payment: { script: payment.script },
+    address: collaborators.isOtherAccount.current ? OTHER_ADDRESS : OWN_ADDRESS,
+    payment: { script: (collaborators.isOtherAccount.current ? otherPayment : payment).script },
     keyOrigin: 'abcd1234/84h/0h/0h/0/0',
   }),
 }));
@@ -190,6 +199,7 @@ afterEach(() => {
   queryClient.clear();
   vi.clearAllMocks();
   collaborators.bitcoinMode.current = 'mainnet';
+  collaborators.isOtherAccount.current = false;
 });
 
 describe('useBtcIncreaseFee', () => {
@@ -486,5 +496,32 @@ describe('useBtcIncreaseFee', () => {
     expect(result.current.quoteFee(feeRate)).toMatchObject({ feeSats: null });
     await result.current.onSubmit({ feeRate }, () => feeRate);
     expect(collaborators.sign).not.toHaveBeenCalled();
+  });
+
+  const elsewhere: [string, () => void][] = [
+    ['account', () => void (collaborators.isOtherAccount.current = true)],
+    ['network', () => void (collaborators.bitcoinMode.current = 'testnet4')],
+  ];
+  it.each(elsewhere)('signs nothing once the wallet is on another %s', async (_what, change) => {
+    const { result, rerender } = renderBump(original);
+    await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
+    change();
+    collaborators.readFreshUtxos.mockResolvedValue({
+      available: [{ ...EXTRA_COIN, address: OTHER_ADDRESS, path: '', keyOrigin: '' }],
+      outbound: [],
+    });
+    rerender();
+    await act(() => result.current.onSubmit({ feeRate: '10' }, () => '10'));
+    expect(collaborators.sign).not.toHaveBeenCalled();
+    expect(collaborators.broadcast).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing and says why when the signature is refused for another account', async () => {
+    const { result } = renderBump(original);
+    await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
+    collaborators.sign.mockRejectedValue(new Error(otherOwnerText));
+    await result.current.onSubmit({ feeRate: '10' }, () => '10');
+    expect(collaborators.toastError).toHaveBeenCalledWith(otherOwnerText);
+    expect(collaborators.broadcast).not.toHaveBeenCalled();
   });
 });

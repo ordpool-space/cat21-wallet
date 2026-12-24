@@ -84,6 +84,9 @@ function ledgerKeychains() {
 
 /** Dispatched to the store below, it makes the second account the current one. */
 export const switchToSecondAccount = { type: 'test/switch-to-second-account' };
+/** The same for another network, and for the account and the network it started with. */
+export const switchToTestnet4 = { type: 'test/switch-to-testnet4' };
+export const switchBack = { type: 'test/switch-back' };
 
 export function walletStore({ type = 'software', networkId = 'mainnet' }: WalletStateArgs = {}) {
   const state = {
@@ -102,9 +105,15 @@ export function walletStore({ type = 'software', networkId = 'mainnet' }: Wallet
     },
   };
   const second = { ...state, active: { account: { fingerprint, accountIndex: 1 } } };
+  const onTestnet4 = { ...state, networks: { ...state.networks, currentNetworkId: 'testnet4' } };
+  const states = new Map([
+    [switchToSecondAccount.type, second],
+    [switchToTestnet4.type, onTestnet4],
+    [switchBack.type, state],
+  ]);
   return configureStore({
     reducer: (current: typeof state = state, { type: action }: { type: string }) =>
-      action === switchToSecondAccount.type ? second : current,
+      states.get(action) ?? current,
   });
 }
 
@@ -112,8 +121,25 @@ interface WalletWrapperArgs extends WalletStateArgs {
   initialEntries?: ComponentProps<typeof MemoryRouter>['initialEntries'];
 }
 
+/** The store of the window that was opened last. */
+let shown: ReturnType<typeof walletStore> | null = null;
+/**
+ * The stored state follows that store: its account and its network, which are read again
+ * before a signature. It holds no wallet, as the storage of these specs is opened without one.
+ */
+const { local } = chrome.storage;
+const { get } = local;
+local.get = (...parts: unknown[]) => {
+  // A spec that takes only the keys of this wallet keeps the storage it has.
+  if (shown === null) return Reflect.apply(get, local, parts);
+  if (!parts.flat().includes('persist:root')) return Promise.resolve({});
+  const { active, networks } = shown.getState();
+  return Promise.resolve({ 'persist:root': { active, networks } });
+};
+
 export function walletWrapper({ initialEntries, ...args }: WalletWrapperArgs = {}) {
   const store = walletStore(args);
+  shown = store;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return function Wrapper({ children }: { children: ReactNode }) {
     return (

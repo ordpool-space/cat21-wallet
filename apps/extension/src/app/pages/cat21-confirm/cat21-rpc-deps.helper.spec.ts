@@ -92,6 +92,7 @@ describe('broadcastThroughWorker', () => {
       sendOverPort(connect, {
         rawTx,
         accountId: 'aabbccdd:0',
+        isAccountNamedByRequest: false,
         unlockId: null,
         walletId: null,
         networkId: 'mainnet',

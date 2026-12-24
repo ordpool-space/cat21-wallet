@@ -1724,6 +1724,7 @@ describe('the limits are read once more right before what the agent signed leave
     return {
       rawTx: hex.encode(tx.extract()),
       accountId: ACCOUNT_ID,
+      isAccountNamedByRequest: false,
       unlockId: unlock.id,
       walletId: storedWallet.id,
       networkId: WalletDefaultNetworkConfigurationIds.mainnet,

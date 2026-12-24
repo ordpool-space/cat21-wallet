@@ -11,6 +11,7 @@ import {
 import type { BitcoinInputSigningConfig } from '@shared/crypto/bitcoin/signer-config';
 
 import { assertSigningOwnWallet } from '@app/common/assert-signing-own-wallet';
+import { useSignedFor } from '@app/common/made-for';
 import { useCurrentAccountId } from '@app/store/accounts/account';
 import { noteSigning } from '@app/store/unlock-id';
 
@@ -46,12 +47,14 @@ interface PassedSigningGate {
  * software and the Ledger path alike: the inputs to sign are worked out from
  * the PSBT again, every coin the request spends has to be one the dialog
  * showed and is read afresh from the network, the window's wallet is still the
- * stored one, and the dialog is still open after these reads. Throws the
+ * stored one, on the account and the network that are set where the request
+ * names none, and the dialog is still open after these reads. Throws the
  * sentence that says why nothing is signed.
  */
 export function usePsbtSigningGate() {
   const { accountIndex } = useCurrentAccountId();
   const network = useSigningNetwork();
+  const signedFor = useSignedFor();
   const { segwit, taproot } = useOwnPublicKeys();
 
   return useCallback(
@@ -71,13 +74,13 @@ export function usePsbtSigningGate() {
       );
       if (plan.refusal) throw new Error(plan.refusal);
       const coins = await assertCoinsApproved(plan, approval.coins, network);
-      await assertSigningOwnWallet();
+      await assertSigningOwnWallet(signedFor);
       if (!approval.isOpen()) throw new RequestClosedError();
       const refusal = refusalOfExistingSignatures(tx, plan.signedBefore, keys);
       if (refusal) throw new Error(refusal);
       // What the person approves here is sent only within this unlock, also when
       // the request came with every signature of ours.
-      noteSigning(tx.toPSBT());
+      noteSigning(tx.toPSBT(), signedFor);
       const signingConfig = plan.targets.map(({ position, key }) => ({
         index: position,
         derivationPath: makeDerivationPath[key]({
@@ -89,6 +92,6 @@ export function usePsbtSigningGate() {
       }));
       return { signingConfig, coins };
     },
-    [accountIndex, network, segwit, taproot]
+    [accountIndex, network, segwit, signedFor, taproot]
   );
 }

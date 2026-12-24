@@ -30,9 +30,12 @@ import {
   secret,
   served,
   unlock,
+  words,
 } from '@tests/unit/app-window';
 import { answerAtOnce } from '@tests/unit/password-worker';
 import { describe, expect, it, vi } from 'vitest';
+
+import { getMnemonicRootKeyFingerprint } from '@leather.io/crypto';
 
 import { RouteUrls } from '@shared/route-urls';
 
@@ -69,6 +72,11 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
 
     /** A payment as the pages of a send hand it on, and which of the coins it spends. */
     const payment = { amount: '0.0001', to: recipient, isSendingMax: false, coin: 0 };
+    /** The first account of the wallet, on the network it starts with. */
+    const madeFor = {
+      accountId: `${getMnemonicRootKeyFingerprint(words)}:0`,
+      networkId: 'mainnet',
+    };
     function reviewOf({ amount, to, isSendingMax }: typeof payment, rawTx: string) {
       return {
         tx: rawTx,
@@ -82,6 +90,7 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
         calculatedAt: Date.now(),
         change: null,
         time: '',
+        madeFor,
       };
     }
     /** The review page asks the service worker as it opens. A send is answered once it is told to. */
@@ -403,7 +412,7 @@ describe('a locked wallet this window read at its start', { timeout: 60_000 }, (
         }),
         fees: ({ to, amount, isSendingMax }: typeof payment) => ({
           path: RouteUrls.SendBtcChooseFee,
-          state: { values: { recipient: to, amount, symbol: 'btc' }, isSendingMax },
+          state: { values: { recipient: to, amount, symbol: 'btc' }, isSendingMax, madeFor },
         }),
         review: (open: typeof payment) => ({
           path: RouteUrls.SendBtcConfirmation,

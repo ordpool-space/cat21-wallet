@@ -83,6 +83,9 @@ vi.mock('../../components/amount-field', () => ({ AmountField: () => null }));
 vi.mock('../../components/send-fiat-value', () => ({ SendFiatValue: () => null }));
 vi.mock('../../hooks/use-send-form-route-state', () => ({ useSendFormRouteState: () => ({}) }));
 vi.mock('../../components/selected-asset-field', () => ({ SelectedAssetField: () => null }));
+vi.mock('@app/common/made-for', () => ({
+  useMadeFor: () => ({ accountId: 'aabbccdd:0', networkId: 'mainnet' }),
+}));
 vi.mock('@app/store/settings/settings.selectors', () => ({ useIsPrivateMode: () => false }));
 vi.mock('@app/features/container/headers/page.header', () => ({ PageHeader: () => null }));
 // The kept-out line itself renders; its links read the network and the rune etchings.

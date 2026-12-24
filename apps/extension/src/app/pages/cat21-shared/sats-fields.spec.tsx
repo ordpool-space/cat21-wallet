@@ -69,7 +69,10 @@ async function openBuy() {
   await screen.findByTestId('cat21-buy-form');
 }
 function openAsk() {
-  renderCatForm(<Cat21CreateAskPage />, { prefilledCatNumber: 42 });
+  renderCatForm(<Cat21CreateAskPage />, {
+    prefilledCatNumber: 42,
+    madeFor: { accountId: 'a1b2c3d4:0', networkId: 'mainnet' },
+  });
   return Promise.resolve();
 }
 function openMint() {

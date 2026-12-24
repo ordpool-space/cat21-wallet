@@ -6,9 +6,14 @@ import type { BtcFeeType, OwnedUtxo } from '@leather.io/models';
 */
 import type { BtcFeeType } from '@leather.io/models';
 
+// HACK -- Cat21: whether the send is still for the account that is set.
+import { ownerChange } from '@shared/cat21/signed-for';
 import { BitcoinSendFormValues } from '@shared/models/form.model';
 
 import { useLocationStateWithCache } from '@app/common/hooks/use-location-state';
+// HACK -- Cat21: see `BtcChooseFee`.
+import { useMadeFor } from '@app/common/made-for';
+import { otherOwnerText } from '@app/common/nothing-signed';
 import { BitcoinFeesList } from '@app/components/bitcoin-fees-list/bitcoin-fees-list';
 import { useBitcoinFeesList } from '@app/components/bitcoin-fees-list/use-bitcoin-fees-list';
 // HACK -- Cat21: why the send cannot be priced.
@@ -24,11 +29,20 @@ import { usePlainSendCoins } from '@app/features/plain-send-coins/use-plain-send
 import { useAccountRequest } from '@app/services/accounts/use-account-request';
 
 import { useSendBitcoinAssetContextState } from '../../family/bitcoin/components/send-bitcoin-asset-container';
+// HACK -- Cat21: see `BtcChooseFee`.
+import { useSendFormNavigate } from '../../hooks/use-send-form-navigate';
+import { StartAgainNotice } from './start-again-notice';
 import { useBtcChooseFee } from './use-btc-choose-fee';
 
-export function useBtcChooseFeeState() {
+// HACK -- Cat21: read apart from the coins.
+function useBtcSendInRoute() {
   const isSendingMax = useLocationStateWithCache('isSendingMax') as boolean;
   const txValues = useLocationStateWithCache('values') as BitcoinSendFormValues;
+  return { isSendingMax, txValues };
+}
+
+export function useBtcChooseFeeState() {
+  const { isSendingMax, txValues } = useBtcSendInRoute();
   /* HACK -- Cat21: the coins come from the plain send's one source, read here,
      not from the route state. Upstream:
   const utxos = useLocationStateWithCache('utxos') as OwnedUtxo[];
@@ -37,7 +51,34 @@ export function useBtcChooseFeeState() {
   return { isSendingMax, txValues, utxos };
 }
 
+/* HACK -- Cat21: a send is priced and signed only for the account and the network it was
+   begun with. For another one the page says so, and the way on is a new send. The routes
+   of a hardware device below this page stay. */
 export function BtcChooseFee() {
+  const madeFor = useLocationStateWithCache<unknown>('madeFor');
+  const { isSendingMax, txValues } = useBtcSendInRoute();
+  const nav = useSendFormNavigate();
+  if (ownerChange(madeFor, useMadeFor()) === null) return <BtcChooseFeeOfOwner />;
+  return (
+    <>
+      <PageHeader title="Send" />
+      <Content>
+        <Page>
+          <StartAgainNotice
+            text={otherOwnerText}
+            onStartAgain={() => void nav.toNewSend(isSendingMax, txValues)}
+          />
+          <Outlet />
+        </Page>
+      </Content>
+    </>
+  );
+}
+
+/* HACK -- Cat21: the upstream page. Upstream:
+export function BtcChooseFee() {
+*/
+function BtcChooseFeeOfOwner() {
   /* HACK -- Cat21: the fee list is priced over the plain send's coins. Upstream:
   const { isSendingMax, txValues } = useBtcChooseFeeState();
   */

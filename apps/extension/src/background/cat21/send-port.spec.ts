@@ -20,6 +20,7 @@ const OTHER = `${'22'.repeat(32)}:1`;
 const ORDER: SendOrder = {
   rawTx: '0200',
   accountId: 'aabbccdd:0',
+  isAccountNamedByRequest: false,
   unlockId: 'this unlock',
   walletId: 'this wallet',
   networkId: 'mainnet',

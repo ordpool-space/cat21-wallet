@@ -43,6 +43,9 @@ const mocks = vi.hoisted(() => ({
   covers: true,
 }));
 
+vi.mock('@app/common/made-for', () => ({
+  useMadeFor: () => ({ accountId: 'aabbccdd:0', networkId: 'mainnet' }),
+}));
 vi.mock('./classify-coin', () => ({ classifyOutpointAt: mocks.classify }));
 vi.mock('@leather.io/services', () => ({
   getOrdpoolOrdBasePath: () => 'https://ord.ordpool.space',

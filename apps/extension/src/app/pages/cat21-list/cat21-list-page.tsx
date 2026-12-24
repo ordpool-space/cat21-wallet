@@ -9,6 +9,7 @@ import { Button } from '@leather.io/ui';
 import { catThumbnailSrc, fetchCatById, fetchCatIdsAtAddress } from '@shared/cat21/cat21-ord-cats';
 import { RouteUrls } from '@shared/route-urls';
 
+import { useMadeFor } from '@app/common/made-for';
 import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
 import { truncateMiddle } from '@app/features/cat21-confirmation/cat21-funding-notice.model';
@@ -35,6 +36,7 @@ import { catCardHeading, mergeAccountCats } from './cat21-list-cats';
 export function Cat21ListPage() {
   const navigate = useNavigate();
   const currentAccount = useCurrentAccountId();
+  const madeFor = useMadeFor();
   const paymentAddress = useNativeSegwitAccountIndexAddressIndexZero(currentAccount);
   // The ordinals (Taproot) address, where the wallet receives cats and the
   // only address transfer and ask spend a cat from.
@@ -164,7 +166,7 @@ export function Cat21ListPage() {
                     data-testid={`cat21-list-transfer-${catId}`}
                     onClick={() =>
                       void navigate(RouteUrls.Cat21Transfer, {
-                        state: { prefilledCatNumber: catNumber },
+                        state: { prefilledCatNumber: catNumber, madeFor },
                       })
                     }
                   >
@@ -181,6 +183,7 @@ export function Cat21ListPage() {
                         state: {
                           prefilledCatNumber: catNumber,
                           prefilledPaymentAddress: paymentAddress,
+                          madeFor,
                         },
                       })
                     }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type RefObject, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import { Form, Formik } from 'formik';
@@ -8,6 +8,7 @@ import { Button } from '@leather.io/ui';
 
 import { RouteUrls } from '@shared/route-urls';
 
+import { useMadeFor } from '@app/common/made-for';
 import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
 import { useCurrentAccountTaprootPayer } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
@@ -27,13 +28,23 @@ import { DEFAULT_MINT_FORM_VALUES, validateAndCoerceMintForm } from './cat21-min
  * This page does NOT run the gate itself; that's downstream's job.
  * Form-level validation only catches "user typed nonsense"; the
  * SDK gate is the security boundary.
+ *
+ * Another account or network starts the form again. A recipient the person
+ * entered goes along, the preset one of the account before does not.
  */
 export function Cat21MintPage() {
-  return <MintForm key={useFormOwner()} />;
+  const enteredRef = useRef<string | null>(null);
+  return <MintForm key={useFormOwner()} enteredRef={enteredRef} />;
 }
 
-function MintForm() {
+interface MintFormProps {
+  /** The recipient the person entered in place of the preset one, null without one. */
+  enteredRef: RefObject<string | null>;
+}
+function MintForm({ enteredRef }: MintFormProps) {
   const navigate = useNavigate();
+  const madeFor = useMadeFor();
+  const [enteredBefore] = useState(() => enteredRef.current);
   const [globalError, setGlobalError] = useState<string | null>(null);
   // The cat goes to this account's ordinals (Taproot) address unless the
   // user enters another recipient.
@@ -45,7 +56,7 @@ function MintForm() {
     <Formik
       // Another account starts the form again with its own ordinals address.
       key={ordinalsAddress}
-      initialValues={{ ...DEFAULT_MINT_FORM_VALUES, recipient: ordinalsAddress }}
+      initialValues={{ ...DEFAULT_MINT_FORM_VALUES, recipient: enteredBefore ?? ordinalsAddress }}
       onSubmit={(values, { setSubmitting }) => {
         const result = validateAndCoerceMintForm(values);
         if (!result.ok) {
@@ -55,12 +66,15 @@ function MintForm() {
           return;
         }
         setGlobalError(null);
-        void navigate(RouteUrls.Cat21MintConfirm, { state: { intent: result.intent } });
+        void navigate(RouteUrls.Cat21MintConfirm, { state: { intent: result.intent, madeFor } });
       }}
     >
       {({ handleChange, handleSubmit, values, isSubmitting }) => {
         const validation = validateAndCoerceMintForm(values);
         const fieldErrors = validation.ok ? null : validation.errors;
+        const { recipient } = values;
+        const isPreset = recipient === ordinalsAddress && recipient !== enteredBefore;
+        enteredRef.current = recipient === '' || isPreset ? null : recipient;
 
         return (
           <Content>

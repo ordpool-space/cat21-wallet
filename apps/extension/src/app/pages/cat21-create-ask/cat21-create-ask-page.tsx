@@ -9,6 +9,7 @@ import { Button } from '@leather.io/ui';
 
 import { RouteUrls } from '@shared/route-urls';
 
+import { useMadeFor } from '@app/common/made-for';
 import { ErrorLabel } from '@app/components/error-label';
 import { Content } from '@app/components/layout';
 import { useCurrentAccountId } from '@app/store/accounts/account';
@@ -51,7 +52,8 @@ export function Cat21CreateAskPage() {
 function CreateAskForm() {
   const navigate = useNavigate();
   const location = useLocation();
-  const prefilledCatNumber = prefilledCatNumberOf(location.state);
+  const madeFor = useMadeFor();
+  const prefilledCatNumber = prefilledCatNumberOf(location.state, madeFor);
   const [globalError, setGlobalError] = useState<string | null>(null);
   const [catLookupError, setCatLookupError] = useState<string | null>(null);
   // The ask's payout: this account's payment address, the only one the
@@ -111,7 +113,7 @@ function CreateAskForm() {
         }
         setCatLookupError(null);
         void navigate(RouteUrls.Cat21CreateAskConfirm, {
-          state: { intent: createAskIntentFor(result, cat.catId) },
+          state: { intent: createAskIntentFor(result, cat.catId), madeFor },
         });
       }}
     >

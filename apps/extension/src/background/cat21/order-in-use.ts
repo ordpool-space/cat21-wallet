@@ -6,8 +6,10 @@ import type { BitcoinNetworkModes } from '@leather.io/models';
 
 import type { SendOrder } from '@shared/cat21/send-order';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
+import type { MadeFor, SignedFor } from '@shared/cat21/signed-for';
 
-import { decodeWalletProbeState, storedNetworkOf } from './decode-wallet-probe-state';
+import { changeInRoot } from './change-in-root';
+import { storedNetworkOf } from './decode-wallet-probe-state';
 import { isRootUnreadable } from './stored-root';
 
 interface OrderInUseDeps {
@@ -70,24 +72,24 @@ function hasAccount(root: unknown, accountId: string, mode: BitcoinNetworkModes)
   });
 }
 
+/** Whether the wallet has the account, on a network it knows. */
+export function isAccountInRoot(root: unknown, { accountId, networkId }: MadeFor): boolean {
+  const mode = storedNetworkOf(root, networkId)?.chain.bitcoin.mode;
+  return mode !== undefined && hasAccount(root, accountId, mode);
+}
+
 /**
  * Refuses an order the wallet as it is now does not stand behind: another wallet is
  * stored than the one it was signed for, it is locked or was in between, the account the
- * order was signed with is gone, or another network is set. A site's request may name a
- * network of its own, which counts instead of the one that is set. Wallets on a Ledger
- * alone have no session key and are never locked. Which account is the active one is not
- * asked: a window may show another.
+ * order was signed with is gone, or another account or network is set. A site's request may
+ * name an account and a network of its own, which count instead of those that are set.
+ * Wallets on a Ledger alone have no session key and are never locked.
  */
 export async function assertOrderInUse(
-  {
-    accountId,
-    unlockId,
-    walletId,
-    networkId,
-    isNetworkNamedBySite,
-  }: Pick<SendOrder, 'accountId' | 'unlockId' | 'walletId' | 'networkId' | 'isNetworkNamedBySite'>,
+  order: SignedFor & Pick<SendOrder, 'unlockId' | 'walletId'>,
   { readUnlockId, readWalletId, readRoot }: OrderInUseDeps
 ): Promise<void> {
+  const { accountId, unlockId, walletId, networkId } = order;
   let root: unknown;
   let current: string | null;
   let storedId: string | null;
@@ -108,7 +110,6 @@ export async function assertOrderInUse(
   const mode = storedNetworkOf(root, networkId)?.chain.bitcoin.mode;
   if (!mode) throw new SendRefusedError('network-changed');
   if (!hasAccount(root, accountId, mode)) throw new SendRefusedError('account-changed');
-  const { bitcoinNetwork, networkConfiguration } = decodeWalletProbeState(root);
-  const isSet = bitcoinNetwork !== null && networkConfiguration.id === networkId;
-  if (!isSet && !isNetworkNamedBySite) throw new SendRefusedError('network-changed');
+  const change = changeInRoot(root, order);
+  if (change) throw new SendRefusedError(change);
 }

@@ -15,10 +15,13 @@ vi.mock('@app/store/accounts/account', () => ({
   useCurrentAccountId: () => ({ fingerprint: 'aabbccdd', accountIndex: 2 }),
 }));
 vi.mock('@app/store/networks/networks.selectors', () => ({
-  useCurrentNetwork: () => NETWORK,
+  useCurrentNetworkId: () => NETWORK.id,
 }));
 vi.mock('@app/store/networks/networks.hooks', () => ({
   useAppRequestedNetworkId: () => (NETWORK.named ? NETWORK.id : undefined),
+}));
+vi.mock('@app/store/ui/ui.hooks', () => ({
+  useHasSwitchedAccounts: () => ({ hasSwitched: false }),
 }));
 beforeEach(() => {
   worker = sendingWorker(rawTx => broadcastTransaction(rawTx));
@@ -102,6 +105,7 @@ describe('useBitcoinBroadcastTransaction', () => {
       {
         rawTx: RAW_TX,
         accountId: 'aabbccdd:2',
+        isAccountNamedByRequest: false,
         unlockId: null,
         walletId: null,
         networkId: 'mainnet',

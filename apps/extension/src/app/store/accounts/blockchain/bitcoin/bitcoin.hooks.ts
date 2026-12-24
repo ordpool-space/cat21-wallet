@@ -29,6 +29,8 @@ import {
   assertSignedForOwnWallet,
   assertSigningOwnWallet,
 } from '@app/common/assert-signing-own-wallet';
+// HACK -- Cat21: the account and the network of a signature.
+import { useSignedFor } from '@app/common/made-for';
 import { useWalletType } from '@app/common/use-wallet-type';
 import { listenForBitcoinTxLedgerSigning } from '@app/features/ledger/flows/bitcoin-tx-signing/bitcoin-tx-signing-event-listeners';
 import { useLedgerNavigate } from '@app/features/ledger/hooks/use-ledger-navigate';
@@ -313,6 +315,8 @@ export function useSignBitcoinTx() {
   const location = useLocation();
   const signSoftwareTx = useSignBitcoinSoftwareTx();
   const getDefaultSigningConfig = useGetAssumedZeroIndexSigningConfig();
+  // HACK -- Cat21: whose keys sign here.
+  const signedFor = useSignedFor();
 
   /**
    * Bitcoin signing function. Don't forget to finalize the tx once it's
@@ -336,10 +340,11 @@ export function useSignBitcoinTx() {
       return inputsToSign;
     }
 
-    // HACK -- Cat21: a window signs only for the wallet it was opened with.
-    await assertSigningOwnWallet();
-    // HACK -- Cat21: what is signed here is sent only within this unlock.
-    noteSigning(psbt);
+    // HACK -- Cat21: a window signs only for the wallet it was opened with, and only for
+    // the account and the network that are set.
+    await assertSigningOwnWallet(signedFor);
+    // HACK -- Cat21: what is signed here is sent only within this unlock, and for them.
+    noteSigning(psbt, signedFor);
     return whenWallet({
       async ledger() {
         // Because Ledger signing is a multi-step process that takes place over

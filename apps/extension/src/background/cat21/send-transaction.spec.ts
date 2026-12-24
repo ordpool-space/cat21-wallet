@@ -53,6 +53,7 @@ function order(rawTx: string, changes: Partial<SendOrder> = {}): SendOrder {
   return {
     rawTx,
     accountId: 'aabbccdd:0',
+    isAccountNamedByRequest: false,
     unlockId: null,
     walletId: null,
     networkId: NetworkIds.mainnet,

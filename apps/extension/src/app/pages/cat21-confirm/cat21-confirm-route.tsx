@@ -10,10 +10,13 @@ import { getCat21OrdApiClient, getOrdpoolOrdBasePath } from '@leather.io/service
 import { Button } from '@leather.io/ui';
 
 import { catThumbnailSrc, fetchCatById } from '@shared/cat21/cat21-ord-cats';
+import { type OwnerChange, ownerChange } from '@shared/cat21/signed-for';
 import { RouteUrls } from '@shared/route-urls';
 
 import { useKeptFailures } from '@app/common/hooks/use-kept-failures';
 import { useReadAgainWhileHeld } from '@app/common/hooks/use-read-again-while-held';
+import { useMadeFor } from '@app/common/made-for';
+import { otherOwnerInRequestText, otherOwnerText } from '@app/common/nothing-signed';
 import { Content } from '@app/components/layout';
 import { SignedBeforeNote } from '@app/components/signed-before-note';
 import { Cat21AssetConsent } from '@app/features/cat21-confirmation/cat21-asset-consent';
@@ -133,6 +136,11 @@ import { withShownCoinNames } from './with-shown-coin-names';
  *     keychain-touching operation an agent triggers. The keychain
  *     itself requires the wallet to be unlocked, so a sleeping
  *     wallet rejects autonomous calls before any signature happens.
+ *
+ * An action belongs to the account and the network it was made in: the ones the
+ * form names beside the intent (`madeFor`), or those the window of a request
+ * opened with. For any other the dialog previews nothing, holds Approve and says
+ * why; what was picked or confirmed before counts for nothing afterwards.
  */
 
 function Cat21ConfirmRoute() {
@@ -165,8 +173,15 @@ function Cat21ConfirmRoute() {
   // strict-mode double-invoke.
   const autoConfirmedRef = useRef(false);
 
-  const stateIntent = (location.state as { intent?: Cat21Intent } | null)?.intent;
+  const state = location.state as { intent?: Cat21Intent; madeFor?: unknown } | null;
+  const stateIntent = state?.intent;
   const urlRequest = useCat21RequestFromUrl();
+  const owner = useMadeFor();
+  const [openedFor] = useState(owner);
+  const otherOwner: OwnerChange | null = ownerChange(
+    urlRequest.status === 'ready' ? openedFor : state?.madeFor,
+    owner
+  );
   // Audit H1: gate Path 3 autoconfirm on the wallet being unlocked.
   // Otherwise an AFK user (or a sleeping wallet) sees no popup
   // interaction but the keychain access can still proceed if it's
@@ -216,6 +231,9 @@ function Cat21ConfirmRoute() {
     [requestedIntent, declaredAction]
   );
   const intent = declared?.intent;
+  // What is worked out with the coins, keys and limits of the account that is set.
+  const ownDeclared = otherOwner ? null : declared;
+  const ownIntent = ownDeclared?.intent;
 
   // catId for the deps' cat21-ord pre-fetch (used by `resolveCatUtxo`).
   // Transfer/createAsk carry it as `catId`; acceptBid as `expectedCatId`;
@@ -251,10 +269,10 @@ function Cat21ConfirmRoute() {
   // would refuse).
   const acceptBidProceeds = useMemo(
     () =>
-      intent != null && 'expectedPriceSats' in intent
-        ? new Cat21RpcService(deps).acceptBidProceeds(intent)
+      ownIntent != null && 'expectedPriceSats' in ownIntent
+        ? new Cat21RpcService(deps).acceptBidProceeds(ownIntent)
         : null,
-    [intent, deps]
+    [ownIntent, deps]
   );
   // The wallet's BTC price, for the cost line's fiat half.
   const btcMarketData = useCryptoCurrencyMarketDataMeanAverage('BTC');
@@ -305,7 +323,7 @@ function Cat21ConfirmRoute() {
   // fresh per dialog (`Cat21ConfirmDialogRoute`).
   const [pickerOpen, setPickerOpen] = useState(false);
   const fundingState = useCat21FundingPreview(
-    intent,
+    ownIntent,
     deps,
     fundingQueryLoading,
     catQueryLoading,
@@ -316,7 +334,7 @@ function Cat21ConfirmRoute() {
   // Notice + CTA gate from one model so they cannot disagree. mint, transfer and
   // buy have a preview; create-ask and accept-bid spend no funding coin and
   // are `not-applicable` (no notice, CTA ungated).
-  const heldForShortfall = useHeldForShortfall(intent, deps, fundingUtxos, fundingState);
+  const heldForShortfall = useHeldForShortfall(ownIntent, deps, fundingUtxos, fundingState);
   const fundingModel = describeFundingNotice(fundingState, heldForShortfall);
   // Once the funds are there, a refusal from before them goes with the wait: the
   // next click is checked anew, against the limits too. An answer that the
@@ -336,15 +354,15 @@ function Cat21ConfirmRoute() {
   // item is named, and a coin the SDK refuses holds Approve with the SDK's
   // sentence before the click.
   const tradeNames = useMemo(
-    () => tradeNamesFor(declared, transport, new Cat21RpcService(deps)),
-    [declared, transport, deps]
+    () => tradeNamesFor(ownDeclared, transport, new Cat21RpcService(deps)),
+    [ownDeclared, transport, deps]
   );
   // The person may confirm what leaves with the coin of a manual transfer or
   // the seller's manual accept, whichever transport delivered it: the click
   // in this dialog is the only source of the confirmation. An autonomous
   // request never shows a box.
-  const confirmable = consentConfirmable(declared);
-  const catUnit = useCat21CatUnit(declared, deps, catQueryLoading, tradeNames, confirmable);
+  const confirmable = consentConfirmable(ownDeclared);
+  const catUnit = useCat21CatUnit(ownDeclared, deps, catQueryLoading, tradeNames, confirmable);
   // The wallet's coins this action spends, for what was signed with them before. The
   // cat's coin of a bid is the seller's, and an ask spends none.
   const spentCoin = fundingPreviewCoin(fundingState);
@@ -411,6 +429,15 @@ function Cat21ConfirmRoute() {
   // sentence goes with the next tick, pick, scan or click, and shows only
   // while a box for a request it is about is open (`shownConsentRefusal`).
   const [consentRefusal, setConsentRefusal] = useState<ConsentRefusal | null>(null);
+  // The picks and confirmations are for the coins of one account.
+  const [pickedFor, setPickedFor] = useState(owner);
+  if (pickedFor !== owner) {
+    setPickedFor(owner);
+    setPickedCoin(null);
+    setPickerOpen(false);
+    setAssetConsents([]);
+    setConsentRefusal(null);
+  }
   function changeAssetConsents(next: AssetConsent[]) {
     setConsentRefusal(null);
     setAssetConsents(next);
@@ -503,6 +530,7 @@ function Cat21ConfirmRoute() {
   // posting → success | error). On Path 3 the service has already
   // published it (`publishAsk`) before the result arrives here.
   function confirm(action: DeclaredCat21Intent) {
+    if (otherOwner) return;
     setIsSubmitting(true);
     setError(null);
     setErrorTitle(null);
@@ -603,6 +631,17 @@ function Cat21ConfirmRoute() {
     // human-confirm dialog below (see `mayAutoConfirm`).
     if (!mayAutoConfirm(urlRequest)) return;
     if (autoConfirmedRef.current) return;
+    if (otherOwner) {
+      autoConfirmedRef.current = true;
+      void finalisePath3(urlRequest.requestId, {
+        ok: false,
+        value: {
+          reason: 'intent-invariant-violated',
+          detail: `${otherOwner}: ${otherOwnerInRequestText}`,
+        },
+      }).catch(() => undefined);
+      return;
+    }
     // Audit H1: locked-wallet gate. Never let the autoconfirm reach a service
     // call (and therefore any keychain access) while the wallet is not unlocked.
     if (!isWalletUnlocked) {
@@ -675,6 +714,7 @@ function Cat21ConfirmRoute() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     urlRequest.status,
+    otherOwner,
     isWalletUnlocked,
     hasSessionKey,
     intentNeedsFunding,
@@ -769,18 +809,26 @@ function Cat21ConfirmRoute() {
 
   // Said with the missing funds: a limit refuses the action after they arrive too.
   const limitRefusal =
-    fundingModel.kind === 'insufficient'
-      ? new Cat21RpcService(deps).limitRefusal(declared, transport)
+    ownDeclared && fundingModel.kind === 'insufficient'
+      ? new Cat21RpcService(deps).limitRefusal(ownDeclared, transport)
       : null;
   // What an accept of this bid is refused for, before any click.
   const bidRefusal =
-    declared.kind === 'accept_bid'
-      ? new Cat21RpcService(deps).acceptBidRefusal(declared.intent)
+    ownDeclared?.kind === 'accept_bid'
+      ? new Cat21RpcService(deps).acceptBidRefusal(ownDeclared.intent)
       : null;
+  // Why nothing goes on for another account or network. A try that was signed, or may
+  // have gone out, keeps its own sentence.
+  const isTried =
+    isSubmitting ||
+    outcomeUnknown ||
+    (error !== null && errorCode?.startsWith('broadcast-failed') === true);
+  const ownerSentence = urlRequest.status === 'ready' ? otherOwnerInRequestText : otherOwnerText;
+  const otherOwnerReason = otherOwner !== null && !isTried ? ownerSentence : null;
   // The notice stays beside a click's error, which is dropped when the "can't
   // fund" box says the same.
   const shownError = errorBesideNotice(
-    error,
+    otherOwnerReason === null ? error : null,
     errorCode,
     fundingModel,
     limitRefusal ? refusalCode(limitRefusal) : null
@@ -959,7 +1007,7 @@ function Cat21ConfirmRoute() {
   const isReasonSaid =
     isApproveBlocked(fundingModel) || catUnitHoldsApprove(catUnit) || consentRequestOpen;
   const amountMissing =
-    amountShown || isReasonSaid
+    otherOwner || amountShown || isReasonSaid
       ? null
       : amountMissingReason(declared, {
           catReadFailed,
@@ -973,7 +1021,8 @@ function Cat21ConfirmRoute() {
     catUnitHoldsApprove(catUnit) ||
     signedBefore.isReading ||
     isMovedByMessage ||
-    consentRequestOpen;
+    consentRequestOpen ||
+    otherOwner !== null;
   // The button names the action and its amount once the amount is known; an
   // accept whose coin cannot be accepted says so instead.
   const approveLabel =
@@ -988,7 +1037,7 @@ function Cat21ConfirmRoute() {
       costLine={renderCostLine()}
       fundingNotice={fundingNotice}
       approveDisabled={approveDisabled}
-      approveHeldReason={amountMissing}
+      approveHeldReason={otherOwnerReason ?? amountMissing}
       onTryAgain={amountMissing !== null && catReadFailed ? rescanFundingCoins : null}
       isSubmitting={isSubmitting}
       submitError={landingRequestOpen ? null : shownError}
