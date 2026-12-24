@@ -6,6 +6,8 @@ import { AxiosError } from 'axios';
 
 import type { OwnedUtxo } from '@leather.io/models';
 
+// HACK -- Cat21: what the page after a send is opened with.
+import { errorPageState } from '@shared/cat21/outcome-unknown';
 import { BitcoinSendFormValues } from '@shared/models/form.model';
 import { RouteUrls } from '@shared/route-urls';
 
@@ -127,7 +129,9 @@ export function useSendFormNavigate() {
         return navigate('../error', {
           relative: 'path',
           replace: true,
-          state: { error: processedError },
+          // HACK -- Cat21: with whether the outcome is unknown. Upstream:
+          // state: { error: processedError },
+          state: errorPageState(processedError),
         });
       },
     }),

@@ -4286,4 +4286,27 @@ describe('a site request reaches the signer only through the signing gate', () =
       'await signTransaction('
     );
   });
+
+  it('every page that sends reads there what it says when the outcome is unknown', () => {
+    const app = join(EXTENSION_ROOT, 'src/app');
+    const senders = findFiles([app], ['.ts', '.tsx'])
+      .filter(
+        file => !file.includes('.spec.') && /= useBitcoinBroadcastTransaction\(\)/u.test(read(file))
+      )
+      .map(file => relative(app, file))
+      .sort();
+    // Each page that sends, with the file that says how the sending ended.
+    const toldBy: Record<string, string> = {
+      'features/dialogs/transaction-action-dialog/hooks/use-btc-increase-fee.ts':
+        'features/dialogs/transaction-action-dialog/hooks/use-btc-increase-fee.ts',
+      'pages/rpc-send-transfer/use-rpc-send-transfer-actions.tsx':
+        'pages/rpc-send-transfer/use-rpc-send-transfer-actions.tsx',
+      'pages/rpc-sign-psbt/use-rpc-sign-psbt.tsx': 'pages/rpc-sign-psbt/use-rpc-sign-psbt.tsx',
+      'pages/send/send-crypto-asset-form/form/btc/btc-send-form-confirmation.tsx':
+        'pages/send/send-crypto-asset-form/hooks/use-send-form-navigate.ts',
+    };
+    expect(senders).toEqual(Object.keys(toldBy));
+    for (const file of Object.values(toldBy))
+      expect(read(join(app, file)), file).toContain("from '@shared/cat21/outcome-unknown'");
+  });
 });

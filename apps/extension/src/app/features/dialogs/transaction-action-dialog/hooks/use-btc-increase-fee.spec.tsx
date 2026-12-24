@@ -3,6 +3,7 @@ import { hex } from '@scure/base';
 import * as btc from '@scure/btc-signer';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { BitcoinTx } from '@leather.io/models';
@@ -12,6 +13,7 @@ import {
   cleanScan,
   hasAssets,
 } from '@app/features/plain-send-coins/plain-send-coins.fixtures';
+import { useKeptMessages } from '@app/features/toasts/use-kept-messages';
 
 import { useBtcIncreaseFee } from './use-btc-increase-fee';
 
@@ -43,6 +45,8 @@ const collaborators = vi.hoisted(() => ({
   broadcast: vi.fn(),
   readDescendants: vi.fn(),
   toastError: vi.fn(),
+  toastKeep: vi.fn(),
+  toastEndKept: vi.fn(),
   invalidateQueries: vi.fn(),
   bitcoinMode: { current: 'mainnet' },
 }));
@@ -107,7 +111,12 @@ vi.mock('@app/query/bitcoin/fees/bitcoin-fee-rates.hooks', () => ({
   useBitcoinFeeRates: () => ({ data: undefined }),
 }));
 vi.mock('@app/features/toasts/use-toast', () => ({
-  useToast: () => ({ error: collaborators.toastError }),
+  useToast: () => ({
+    error: collaborators.toastError,
+    success: vi.fn(),
+    keep: collaborators.toastKeep,
+    endKept: collaborators.toastEndKept,
+  }),
 }));
 vi.mock('@app/common/persistence', () => ({
   queryClient: { invalidateQueries: collaborators.invalidateQueries },
@@ -231,6 +240,72 @@ describe('useBtcIncreaseFee', () => {
       'The fee of this transaction cannot be raised, because your later transaction dddddddd…dddddddd spends from it.'
     );
     expect(collaborators.sign).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, Error, string[], string[]]>([
+    [
+      'says that it may have been sent when that is not known',
+      new BroadcastOutcomeUnknownError('broadcast HTTP 502: an error, it failed'),
+      [],
+      ['The transaction may have been sent. Check your activity before you try again.'],
+    ],
+    ['shows any other error as it is', new Error('insufficient fee'), ['insufficient fee'], []],
+  ])('%s', async (_, error, errors, messages) => {
+    collaborators.broadcast.mockImplementationOnce((args: { onError(e: Error): void }) =>
+      Promise.resolve(args.onError(error))
+    );
+    const { result } = renderBump(original);
+    await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
+    await result.current.onSubmit({ feeRate: '10' }, () => '10');
+    const [{ tx: raw }] = collaborators.broadcast.mock.calls[0];
+    // About the transaction and the one that takes its place.
+    const txids = [original.txid, btc.Transaction.fromRaw(hex.decode(raw)).id];
+    expect(collaborators.toastError.mock.calls.flat()).toEqual(errors);
+    expect(collaborators.toastKeep.mock.calls.flat()).toEqual(
+      messages.map(message => ({ message, txids }))
+    );
+    expect(collaborators.toastEndKept).not.toHaveBeenCalled();
+  });
+
+  it('takes the message of an earlier try away once a transaction was sent', async () => {
+    collaborators.broadcast.mockImplementationOnce((args: { onSuccess(txid: string): unknown }) =>
+      Promise.resolve(args.onSuccess('d'.repeat(64)))
+    );
+    const { result } = renderBump(original);
+    await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
+    await result.current.onSubmit({ feeRate: '10' }, () => '10');
+    expect(collaborators.toastEndKept.mock.calls).toEqual([[original.txid]]);
+    expect(collaborators.toastKeep).not.toHaveBeenCalled();
+  });
+
+  it('keeps the message while only another waiting transaction is replaced', async () => {
+    const shown = renderHook(() => useKeptMessages());
+    collaborators.toastKeep.mockImplementation(kept => act(() => shown.result.current.keep(kept)));
+    collaborators.toastEndKept.mockImplementation(txid =>
+      act(() => shown.result.current.endKept(txid))
+    );
+    type Ends = Record<'onError' | 'onSuccess', (end: unknown) => unknown>;
+    async function raiseFee(tx: BitcoinTx, end: (ends: Ends) => unknown) {
+      collaborators.broadcast.mockImplementationOnce(async (ends: Ends) => {
+        await end(ends);
+      });
+      const { result } = renderBump(tx);
+      await waitFor(() => expect(result.current.bumpCheck.status).toBe('allowed'));
+      await result.current.onSubmit({ feeRate: '10' }, () => '10');
+      return shown.result.current.kept.length;
+    }
+    const other = { ...original, txid: '9'.repeat(64) };
+    function isOpen({ onError }: Ends) {
+      return onError(new BroadcastOutcomeUnknownError('no answer'));
+    }
+    function isSent({ onSuccess }: Ends) {
+      return onSuccess('d'.repeat(64));
+    }
+
+    expect(await raiseFee(original, isOpen)).toBe(1);
+    expect(await raiseFee(other, isSent)).toBe(1);
+    expect(await raiseFee(original, ({ onError }) => onError(new Error('refused')))).toBe(1);
+    expect(await raiseFee(original, isSent)).toBe(0);
   });
 
   it("walks the original's outputs with the wallet's own addresses", async () => {

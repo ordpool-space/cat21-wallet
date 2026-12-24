@@ -32,6 +32,7 @@ import {
   readCatUnit,
   readConfirmableCatUnit,
 } from '@app/features/cat21-confirmation/cat21-cat-unit.model';
+import { clickRefusalView } from '@app/features/cat21-confirmation/cat21-error-copy';
 import {
   type FundingPreviewState,
   fundingPreviewCoin,
@@ -3415,6 +3416,21 @@ describe('Cat21RpcService.acceptBid', () => {
       const result = await service.acceptBid(makeAcceptBidIntent(), 'popup');
       expect(result.ok).toBe(false);
       if (!result.ok) expect(result.value.reason).toBe('result-unknown');
+    });
+
+    it.each<[string, (service: Cat21RpcService) => Promise<Cat21RpcResult>]>([
+      ['a mint', on => on.mint(makeIntent(), 'popup')],
+      ['a cat that is sent', on => on.transfer(makeTransferIntent(), 'popup')],
+      ['an accepted bid', on => on.acceptBid(makeAcceptBidIntent(), 'popup')],
+    ])('the dialog of %s says so when its outcome is unknown', async (_, approve) => {
+      const error = new BroadcastOutcomeUnknownError('broadcast HTTP 502: an error, it failed');
+      const wires = makeAcceptDeps({ broadcast: vi.fn(() => Promise.reject(error)) });
+      const result = await approve(new Cat21RpcService(wires));
+      expect(wires.broadcast).toHaveBeenCalledTimes(1);
+      expect(result.ok ? null : clickRefusalView(result.value)).toEqual({
+        error: 'The transaction may have been sent. Check your activity before you try again.',
+        consentRefusal: null,
+      });
     });
 
     it('tells an agent the busy API took nothing when an accept broadcast finds it busy', async () => {

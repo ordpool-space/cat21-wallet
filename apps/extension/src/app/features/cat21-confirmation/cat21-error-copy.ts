@@ -8,6 +8,7 @@ import {
 } from 'ordpool-sdk/core';
 
 import { bidPostSentence } from '@shared/cat21/bid-refusals';
+import { outcomeUnknownText } from '@shared/cat21/outcome-unknown';
 import {
   ACTION_NOT_ALLOWED_SENTENCE,
   limitsRefusalSentence,
@@ -209,7 +210,7 @@ export function humanizeCat21Error(
   // Whether the transaction went out is unknown (the node may have taken it, or
   // the answer did not come in time): approving again could send it twice.
   if (reason === 'result-unknown') {
-    return 'The transaction may have been sent. Check your activity before you try again.';
+    return outcomeUnknownText.line;
   }
 
   // The cat UTXO carries something ord would not move with the cat: the SDK's

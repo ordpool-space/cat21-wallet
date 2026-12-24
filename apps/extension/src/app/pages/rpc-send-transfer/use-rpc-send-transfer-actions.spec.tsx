@@ -18,6 +18,7 @@ import {
 } from '@tests/unit/psbt-signing-wallet';
 import { requestWindow } from '@tests/unit/request-window';
 import { AxiosError } from 'axios';
+import { BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
 
 import { BITCOIN_API_BASE_URL_TESTNET3, type BitcoinNetworkModes } from '@leather.io/models';
 import { createMoney } from '@leather.io/utils';
@@ -338,6 +339,18 @@ describe('the error page of a sendTransfer', () => {
       await mocks.approve.current();
     });
     expect(shownState()).toEqual({ error });
+  });
+
+  it('is told when the outcome of the sending is unknown', async () => {
+    const error = new BroadcastOutcomeUnknownError('broadcast HTTP 502: bad gateway');
+    mocks.broadcast.mockImplementationOnce((args: { onError(e: Error): void }) =>
+      Promise.resolve(args.onError(error))
+    );
+    openPage('mainnet', esploraTxFetch({ [apis.mainnet]: { [txid]: [output('mainnet')] } }).fetch);
+    await act(async () => {
+      await mocks.approve.current();
+    });
+    expect(shownState()).toEqual({ error, isOutcomeUnknown: true });
   });
 });
 

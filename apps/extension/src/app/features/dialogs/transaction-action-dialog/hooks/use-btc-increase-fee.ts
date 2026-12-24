@@ -22,6 +22,7 @@ import { createMoney, isError, sumMoney } from '@leather.io/utils';
 */
 import { createMoney, isError } from '@leather.io/utils';
 
+import { isOutcomeUnknown, outcomeUnknownText } from '@shared/cat21/outcome-unknown';
 import type { BitcoinInputSigningConfig } from '@shared/crypto/bitcoin/signer-config';
 import { RouteUrls } from '@shared/route-urls';
 import { analytics } from '@shared/utils/analytics';
@@ -284,6 +285,8 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
       // HACK -- Cat21: it takes the place of the transaction whose coins it spends.
       replacedTxid: btcTx.txid,
       async onSuccess(txid) {
+        // HACK -- Cat21: what an earlier try for this transaction said is over.
+        toast.endKept(btcTx.txid);
         toast.success('Fee increased successfully');
         void navigate(RouteUrls.Activity);
         analytics.track('increase_fee_transaction', {
@@ -293,7 +296,15 @@ export function useBtcIncreaseFee(btcTx: BitcoinTx) {
         await refetchUtxos();
         void queryClient.invalidateQueries({ queryKey: ['btc-txs-by-address'] });
       },
+      /* HACK -- Cat21: a transaction that may be out is no error, and is told until the
+       * person closes it. Upstream:
       onError,
+      */
+      onError(error) {
+        if (!isOutcomeUnknown(error)) return onError(error);
+        toast.keep({ message: outcomeUnknownText.line, txids: [btcTx.txid, tx.id] });
+        void navigate(RouteUrls.Home);
+      },
       delayTime: 5000,
     });
   }

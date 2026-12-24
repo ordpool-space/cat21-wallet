@@ -9,6 +9,8 @@ import { createRpcSuccessResponse } from '@leather.io/rpc';
 // HACK -- Cat21: with `createMoney` for the shown fee.
 import { createMoney, delay } from '@leather.io/utils';
 
+// HACK -- Cat21: what the page after a send is opened with.
+import { errorPageState } from '@shared/cat21/outcome-unknown';
 import { refusalForSite } from '@shared/cat21/send-refusals';
 import { logger } from '@shared/logger';
 import { RouteUrls } from '@shared/route-urls';
@@ -225,7 +227,8 @@ export function useRpcSendTransferActions() {
           // HACK -- Cat21: the way back does not lead to the request.
           replace: true,
           state: {
-            error: e,
+            // HACK -- Cat21: with whether the outcome is unknown. Upstream: error: e,
+            ...errorPageState(e),
             // HACK -- Cat21: what is certain about the transaction.
             ...headingsAt[progress],
           },

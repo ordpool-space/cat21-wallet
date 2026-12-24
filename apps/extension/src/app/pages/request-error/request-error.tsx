@@ -13,11 +13,16 @@ function useRequestErrorState() {
   const message = get(location.state, 'message') as string;
   const title = get(location.state, 'title') as string;
 
-  return { message, title };
+  // HACK -- Cat21: a transaction that may be out is no error, and no fault of the app.
+  const isOutcomeUnknown = get(location.state, 'isOutcomeUnknown') === true;
+
+  return { message, title, isOutcomeUnknown };
 }
 
 export function RequestError() {
-  const { message, title } = useRequestErrorState();
+  const { message, title, isOutcomeUnknown } = useRequestErrorState();
+
+  if (isOutcomeUnknown) return <GenericError body={message} imageAlt="" title={title} />;
 
   return <GenericError body={message} helpTextList={helpTextList} title={title} />;
 }

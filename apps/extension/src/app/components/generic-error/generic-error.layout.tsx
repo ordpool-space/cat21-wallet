@@ -15,15 +15,17 @@ const supportUrl =
 interface GenericErrorProps extends FlexProps {
   body: string;
   helpTextList?: ReactNode[];
+  /** HACK -- Cat21: what the picture is called. */
+  imageAlt?: string;
   onClose(): void;
   title: string;
 }
 export function GenericErrorLayout(props: GenericErrorProps) {
-  const { body, helpTextList, onClose, title, ...rest } = props;
+  const { body, helpTextList, imageAlt = 'Error', onClose, title, ...rest } = props;
 
   return (
     <Flex alignItems="center" flexDirection="column" px="space.05" width="100%" {...rest}>
-      <styled.img src={GenericError} width="106px" height="72px" alt="Error" mt="space.06" />
+      <styled.img src={GenericError} width="106px" height="72px" alt={imageAlt} mt="space.06" />
       <styled.h1 mt="space.05" textStyle="heading.04">
         {title}
       </styled.h1>

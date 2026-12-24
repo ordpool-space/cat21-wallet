@@ -2,6 +2,7 @@ import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { HDKey } from '@scure/bip32';
 import * as btc from '@scure/btc-signer';
 import { requestWindow } from '@tests/unit/request-window';
+import { BroadcastOutcomeUnknownError } from 'ordpool-sdk/core';
 
 import { compileWshDescriptor } from '@leather.io/bitcoin';
 import { RpcErrorCode, createRpcErrorResponse, createRpcSuccessResponse } from '@leather.io/rpc';
@@ -620,6 +621,27 @@ describe(useRpcSignPsbt.name, () => {
     expect(mocks.navigate).toHaveBeenCalledWith(RouteUrls.RequestError, {
       replace: true,
       state: { message: 'mempool rejected', title: 'Failed to broadcast' },
+    });
+  });
+
+  test('does not tell the person that sending failed when its outcome is unknown', async () => {
+    const psbtHex = bytesToHex(buildPolicyTx(singleSigDescriptor, []).toPSBT());
+    setRpcSignPsbtParams({ broadcast: true, descriptor: singleSigDescriptor, psbtHex });
+    mocks.signDescriptorPsbt.mockResolvedValue(buildPolicyTx(singleSigDescriptor, [1]));
+    mocks.broadcastTx.mockImplementation(({ onError }: MockBroadcastTxArgs) =>
+      onError?.(new BroadcastOutcomeUnknownError('broadcast HTTP 502: bad gateway'))
+    );
+
+    await useRpcSignPsbt().onSignPsbt({ inputs: [] });
+
+    expect(mocks.navigate).toHaveBeenCalledWith(RouteUrls.RequestError, {
+      replace: true,
+      state: {
+        message:
+          'Check your activity before you try again. If you send again now, you could pay twice.',
+        title: 'The transaction may have been sent',
+        isOutcomeUnknown: true,
+      },
     });
   });
 

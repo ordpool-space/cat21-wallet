@@ -13,6 +13,8 @@ export function GenericErrorListItem({ text }: { text: ReactNode }) {
 interface GenericErrorProps extends FlexProps {
   body: string;
   helpTextList?: ReactNode[];
+  /** HACK -- Cat21: what the picture is called. */
+  imageAlt?: string;
   onClose?(): void;
   title: string;
 }
