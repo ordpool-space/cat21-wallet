@@ -1106,13 +1106,10 @@ describe('HARD RULE #5: comments in upstream files stay; HACK markers carve out 
 });
 
 describe('iter 10: per-account agent-policy slice + dispatcher deps', () => {
-  it('the agent-policy slice wires two reducers and the expected state shape', () => {
+  it('the agent-policy slice holds the expected state shape, and nothing changes it', () => {
     // Pins the iter 10a contract: changing the slice shape (adding a
-    // policy field, dropping a reducer, renaming a key) must visibly
-    // touch this spec. The wizard / settings UI reads through the
-    // slice; the dispatcher reads through the slice; downstream
-    // refactors that desync the slice from its readers are caught
-    // here before they hit users.
+    // policy field, renaming a key) must visibly touch this spec: the
+    // limits and the ledger read it once, when they move out of it.
     const src = read(
       join(REPO_ROOT, 'apps/extension/src/app/store/agent-policy/agent-policy.slice.ts')
     );
@@ -1121,9 +1118,7 @@ describe('iter 10: per-account agent-policy slice + dispatcher deps', () => {
     expect(src).toMatch(
       /spentToday:\s*Record<string,\s*\{\s*sats:\s*number;\s*dayKey:\s*string\s*\}>/
     );
-    // The two reducers the wizard and the settings UI rely on.
-    expect(src).toMatch(/setPolicyForAccount/);
-    expect(src).toMatch(/clearPolicyForAccount/);
+    expect(src).toMatch(/reducers:\s*\{\}/);
   });
 
   it('the slice is registered in the root reducer under `agentPolicy`', () => {
@@ -1184,15 +1179,12 @@ describe('iter 10: per-account agent-policy slice + dispatcher deps', () => {
       'app/pages/cat21-agent-policy-wizard/cat21-agent-policy-wizard.tsx',
       hooks,
     ]);
-    // Nothing changes the limits in the stored state, and only what moves them out
-    // of there, once, reads them there.
-    expect(filesNaming(/\bsetPolicyForAccount\b|\bclearPolicyForAccount\b/u)).toEqual([slice]);
+    // Only what moves the limits out of the stored state, once, reads them there.
     expect(filesNaming(/\bagentPolicy\b(?!\.(agentMode|evaluateAgentPolicy))/u)).toEqual([
       'app/pages/cat21-confirm/use-cat21-rpc-deps.ts',
       slice,
       'app/store/index.ts',
       store,
-      'background/cat21/decode-wallet-probe-state.ts',
       'background/cat21/spend-ledger.ts',
       'shared/storage/redux-persist.ts',
     ]);
@@ -1200,8 +1192,6 @@ describe('iter 10: per-account agent-policy slice + dispatcher deps', () => {
     expect(liveCode(read(join(src, 'app/pages/cat21-confirm/use-cat21-rpc-deps.ts')))).not.toMatch(
       /getState|useSelector|useStore/u
     );
-    // What the probe state says of agent mode there is read by nobody.
-    expect(filesNaming(/\.agentModeEnabled\b/u)).toEqual([]);
   });
 
   it('agent mode is turned off in one way, which counts at once', () => {
@@ -1879,7 +1869,6 @@ describe('iter 13b: wizard form surfaces allowedOperations', () => {
     const readers = [
       'src/background/cat21/agent-limits.ts',
       'src/shared/cat21/agent-limits.ts',
-      'src/background/cat21/decode-wallet-probe-state.ts',
       'src/background/cat21/agent-policy-deps.ts',
       'src/app/pages/cat21-confirm/limits-gate.ts',
       'src/app/pages/cat21-confirm/use-cat21-rpc-deps.ts',

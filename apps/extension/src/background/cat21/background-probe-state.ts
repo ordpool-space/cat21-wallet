@@ -14,15 +14,15 @@
  * The expected shape of the persisted Redux is a single
  * `'persist:root'` key whose value is an object mapping slice name to
  * slice object (`redux-persist.ts` stores without serialising). The
- * caller passes a `decode` callback that pulls the four fields we
- * surface (network, accountId, activeAccountAddress,
- * agentModeEnabled) out of that envelope. Keeping the decode
+ * caller passes a `decode` callback that pulls the fields we
+ * surface (network, accountId, activeAccountAddress)
+ * out of that envelope. Keeping the decode
  * pluggable means we don't bind this module to the wallet's
  * internal slice shape; the entrypoint owns the schema.
  *
  * Default value before the first load completes:
  *   { network: 'mainnet', accountId: '', activeAccountAddress:
- *     undefined, agentModeEnabled: false }
+ *     undefined }
  * The probes' `wallet_status` returns that as-is; `list_cats`
  * sees `undefined` address and returns `[]` (the boot-race-friendly
  * empty fallback iter 14d added).
@@ -52,7 +52,6 @@ interface BackgroundProbeState {
   networkConfiguration: NetworkConfiguration;
   accountId: string;
   activeAccountAddress: string | undefined;
-  agentModeEnabled: boolean;
 }
 
 /**
@@ -93,7 +92,7 @@ interface MakeBackgroundProbeStateArgs {
    */
   rootKey?: string;
   /**
-   * Pulls the four probe fields out of whatever the wallet has
+   * Pulls the probe fields out of whatever the wallet has
    * stored under `rootKey`. The caller owns the slice-shape
    * dependency; this module stays slice-agnostic. Return the
    * defaults when the input is null/malformed.
@@ -107,7 +106,6 @@ const DEFAULT_STATE: BackgroundProbeState = {
   networkConfiguration: defaultCurrentNetwork,
   accountId: '',
   activeAccountAddress: undefined,
-  agentModeEnabled: false,
 };
 
 /**

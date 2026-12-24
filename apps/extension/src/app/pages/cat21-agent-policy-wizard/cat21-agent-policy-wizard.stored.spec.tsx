@@ -12,6 +12,7 @@ import { field, renderCatForm, type, wentOnTo } from '@tests/unit/cat-form-page'
 import '@tests/unit/jsdom-bytes';
 
 import type { AgentPolicy } from 'ordpool-sdk/core';
+import { REHYDRATE } from 'redux-persist';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { resetWallet } from '@leather.io/state';
@@ -26,12 +27,12 @@ import {
   agentModeOffKey,
 } from '@shared/storage/agent-limits-keys';
 import { clearChromeStorage } from '@shared/storage/goes-with-wallet';
+import { persistConfig } from '@shared/storage/redux-persist';
 import { walletIdOf } from '@shared/storage/wallet-of-window';
 
 import { ToastContext } from '@app/features/toasts/use-toast';
 import { persistor, store } from '@app/store';
 import { userSwitchesAccount } from '@app/store/active/active.slice';
-import { agentPolicySlice } from '@app/store/agent-policy/agent-policy.slice';
 import { makeAgentPolicyDeps } from '@background/cat21/agent-policy-deps';
 import {
   type AgentCallWires,
@@ -160,6 +161,13 @@ async function otherChanges() {
     await act(() => persistor.flush());
     await persistorWrites();
   }
+}
+/** Limits in the state of the store, as an older version left them. */
+function limitsInTheStore(limits: AgentPolicy) {
+  const agentPolicy = { policies: { [KEY]: limits }, spentToday: {} };
+  act(
+    () => void store.dispatch({ type: REHYDRATE, key: persistConfig.key, payload: { agentPolicy } })
+  );
 }
 function click(testId: string) {
   return act(async () => {
@@ -1034,12 +1042,7 @@ it('agent mode turned off beside the limits wins over a form opened before', asy
     stored: off,
   });
   // Nor do limits in the state of the store.
-  act(
-    () =>
-      void store.dispatch(
-        agentPolicySlice.actions.setPolicyForAccount({ accountId: KEY, policy: old })
-      )
-  );
+  limitsInTheStore(old);
   await otherChanges();
   expect(await agentCall()).toEqual(AGENT_IS_OFF);
 });
@@ -1303,12 +1306,7 @@ describe('two windows', () => {
 
   it('limits in the state of the store count for nothing', async () => {
     startWith(off);
-    act(
-      () =>
-        void store.dispatch(
-          agentPolicySlice.actions.setPolicyForAccount({ accountId: KEY, policy: old })
-        )
-    );
+    limitsInTheStore(old);
     await otherChanges();
     expect(local.data[ROOT]).toMatchObject({ agentPolicy: { policies: { [KEY]: old } } });
     expect(await agentCall()).toEqual(AGENT_IS_OFF);
@@ -1320,12 +1318,7 @@ describe('the limits move into their own place', () => {
   const NOTICE =
     'Agent mode is off. An earlier version could lose changes to your spending limits. Please check them, then turn agent mode on again.';
   async function beforeTheMove() {
-    act(
-      () =>
-        void store.dispatch(
-          agentPolicySlice.actions.setPolicyForAccount({ accountId: KEY, policy: old })
-        )
-    );
+    limitsInTheStore(old);
     await otherChanges();
     delete local.data[AGENT_LIMITS_KEY];
     delete local.data[AGENT_LIMITS_MOVED_KEY];

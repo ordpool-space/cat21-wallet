@@ -1,4 +1,4 @@
-import { PayloadAction, createSlice } from '@reduxjs/toolkit';
+import { createSlice } from '@reduxjs/toolkit';
 import type { AgentPolicy } from 'ordpool-sdk/core';
 
 /**
@@ -32,7 +32,7 @@ interface AgentPolicyState {
   /**
    * `accountId` → { sats spent, the day-key they belong to }: the stored
    * total the spend ledger carries over once when it starts. Nothing writes
-   * it; `clearPolicyForAccount` drops an account's entry.
+   * it.
    */
   spentToday: Record<string, { sats: number; dayKey: string }>;
 }
@@ -45,25 +45,5 @@ const initialState: AgentPolicyState = {
 export const agentPolicySlice = createSlice({
   name: 'agentPolicy',
   initialState,
-  reducers: {
-    /**
-     * Set (or replace) the policy for one account. Called by the
-     * first-run wizard on commit and by the settings page on edit.
-     */
-    setPolicyForAccount(state, action: PayloadAction<{ accountId: string; policy: AgentPolicy }>) {
-      const { accountId, policy } = action.payload;
-      state.policies[accountId] = policy;
-    },
-
-    /**
-     * Remove an account's policy. Used when a user "turns off agent mode
-     * for this account", distinct from setting `enabled: false` because
-     * it tears down the whole policy struct rather than leaving stale
-     * caps lying around for a future re-enable.
-     */
-    clearPolicyForAccount(state, action: PayloadAction<{ accountId: string }>) {
-      delete state.policies[action.payload.accountId];
-      delete state.spentToday[action.payload.accountId];
-    },
-  },
+  reducers: {},
 });
