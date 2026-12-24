@@ -1,11 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { CAT21_SPEND_PORT, askOverCat21SpendPort, bookOrRefuse } from './cat21-spend-messages';
+import {
+  CAT21_SPEND_PORT,
+  askIfInUse,
+  askOverCat21SpendPort,
+  bookOrRefuse,
+} from './cat21-spend-messages';
 
 const REQUEST = {
   source: 'cat21-spend' as const,
   kind: 'book-manual' as const,
   accountId: 'a1b2c3d4:0',
+  networkId: 'mainnet',
   psbtHex: '00',
   inputIndexes: 'all' as const,
   account: { paymentAddress: 'p', ordinalsAddress: 'o', ordinalsPublicKey: 'k' },
@@ -28,6 +34,26 @@ describe('bookOrRefuse: the popup signs only after the service worker booked', (
       const send = vi.fn(() => Promise.resolve(answer));
       await expect(bookOrRefuse(send, REQUEST)).rejects.toThrow('spend-refused: no-answer');
     }
+  });
+});
+
+describe('askIfInUse', () => {
+  const request = {
+    source: 'cat21-spend' as const,
+    kind: 'in-use' as const,
+    accountId: 'a1b2c3d4:0',
+    networkId: 'mainnet',
+  };
+  it.each([
+    ['a refusal', { ok: false, reason: 'account-changed' }, 'account-changed'],
+    ['no answer', undefined, 'no-answer'],
+  ])('throws on %s', async (_, reply, reason) => {
+    await expect(askIfInUse(() => Promise.resolve(reply), request)).rejects.toThrow(reason);
+  });
+  it('resolves on a yes', async () => {
+    await expect(
+      askIfInUse(() => Promise.resolve({ ok: true, sats: 0 }), request)
+    ).resolves.toBeUndefined();
   });
 });
 

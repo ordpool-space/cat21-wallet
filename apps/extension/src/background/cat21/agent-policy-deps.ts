@@ -93,7 +93,7 @@ interface AgentPolicyDeps {
  * intent kind drops in here with both the detection branch AND the
  * SDK kind mapping in one place.
  */
-function detectIntentKind(intent: Cat21Intent): AgentActionKind {
+export function detectIntentKind(intent: Cat21Intent): AgentActionKind {
   // `bidSats` is unique to buy, so it is checked before `catId` (buy carries it too).
   if ('bidSats' in intent) return 'cat21_place_bid';
   if ('priceSats' in intent) return 'cat21_create_ask';

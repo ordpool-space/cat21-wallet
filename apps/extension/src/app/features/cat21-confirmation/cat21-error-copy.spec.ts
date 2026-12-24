@@ -5,11 +5,12 @@ import {
   assetConsentFactsOf,
   assetConsentRequest,
 } from 'ordpool-sdk/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { BID_IS_KEPT } from '@shared/cat21/kept-bids';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
 
+import { initialSearchParams } from '@app/common/initial-search-params';
 import { otherOwnerInRequestText, otherOwnerText } from '@app/common/nothing-signed';
 
 import {
@@ -131,6 +132,17 @@ describe('humanizeCat21Error', () => {
   ])('says that the wallet is on another account or network: %s', (detail, sentence) => {
     expect(humanizeCat21Error('broadcast-failed', detail)).toBe(sentence);
   });
+
+  it.each(['spend-refused', 'wallet-not-in-use'])(
+    'says how to start again after another account or network, in a page and in a request window: %s',
+    refusal => {
+      const detail = `sign-failed: ${refusal}: account-changed`;
+      expect(humanizeCat21Error('broadcast-failed', detail)).toBe(otherOwnerText);
+      onTestFinished(() => initialSearchParams.delete('cat21RequestId'));
+      initialSearchParams.set('cat21RequestId', 'a request');
+      expect(humanizeCat21Error('broadcast-failed', detail)).toBe(otherOwnerInRequestText);
+    }
+  );
 
   it('maps a locked wallet to an unlock step', () => {
     expect(humanizeCat21Error('agent-disabled', 'wallet-locked')).toBe(

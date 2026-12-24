@@ -1,8 +1,9 @@
 /**
- * The popup's two questions to the service worker's spend ledger, the one
+ * The popup's three questions to the service worker's spend ledger, the one
  * counter of the daily limits for manual and autonomous actions (HARD RULE
  * #12): the account's spend booked today, and booking what a manual signature
- * is about to spend, before the popup signs. They go over their own port
+ * is about to spend, before the popup signs; and whether the wallet is still on the
+ * account and network a window shows, before it publishes an ask. They go over their own port
  * (`CAT21_SPEND_PORT`), one question per connection the popup opens, so only
  * the service worker answers: every open extension page answers a broadcast runtime
  * message. The service worker answers only its own extension pages
@@ -11,10 +12,13 @@
 export const CAT21_SPEND_PORT = 'cat21-spend';
 export type Cat21SpendRequest =
   | { source: 'cat21-spend'; kind: 'spent-today'; accountId: string }
+  | { source: 'cat21-spend'; kind: 'in-use'; accountId: string; networkId: string }
   | {
       source: 'cat21-spend';
       kind: 'book-manual';
       accountId: string;
+      /** The id of the network configuration the window shows. */
+      networkId: string;
       /** The PSBT the popup is about to sign, hex. */
       psbtHex: string;
       inputIndexes: 'all' | number[];
@@ -32,6 +36,8 @@ export function isCat21SpendRequest(message: unknown): message is Cat21SpendRequ
   if (!isRecord(message) || message.source !== 'cat21-spend') return false;
   if (typeof message.accountId !== 'string') return false;
   if (message.kind === 'spent-today') return true;
+  if (typeof message.networkId !== 'string') return false;
+  if (message.kind === 'in-use') return true;
   const account = message.account;
   return (
     message.kind === 'book-manual' &&
@@ -74,6 +80,15 @@ export async function bookOrRefuse(
 ): Promise<void> {
   const reply = await askCat21Spend(sendMessage, request);
   if (!reply.ok) throw new Error(`spend-refused: ${reply.reason}`);
+}
+
+/** Throws unless the wallet is still on the account and network of `request`. */
+export async function askIfInUse(
+  sendMessage: (message: Cat21SpendRequest) => Promise<unknown>,
+  request: Extract<Cat21SpendRequest, { kind: 'in-use' }>
+): Promise<void> {
+  const reply = await askCat21Spend(sendMessage, request);
+  if (!reply.ok) throw new Error(`wallet-not-in-use: ${reply.reason}`);
 }
 
 /** The parts of a `chrome.runtime.Port` one question needs. */

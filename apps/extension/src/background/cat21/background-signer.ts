@@ -73,6 +73,8 @@ import { type SpendLedger, SpendLedgerError, type SpendLedgerFailure } from './s
 import type { SignPurpose } from './types';
 
 type SignerRefusal =
+  | 'spend-above-action-cap'
+  | 'spend-above-daily-cap'
   | 'no-policy'
   | 'invalid-psbt'
   | 'invalid-indexes'
@@ -433,8 +435,18 @@ interface SigningPlan {
   policy: AgentPolicy;
 }
 
+/** The cap a spend goes over, by the code the SDK's gate has for it, or null within both. */
+function exceededCap(
+  policy: AgentPolicy,
+  spentToday: number,
+  sats: number
+): 'spend-above-action-cap' | 'spend-above-daily-cap' | null {
+  if (sats > policy.maxSpendPerActionSats) return 'spend-above-action-cap';
+  return spentToday + sats > policy.dailyCapSats ? 'spend-above-daily-cap' : null;
+}
+
 function isWithinCaps(policy: AgentPolicy, spentToday: number, sats: number): boolean {
-  return sats <= policy.maxSpendPerActionSats && spentToday + sats <= policy.dailyCapSats;
+  return exceededCap(policy, spentToday, sats) === null;
 }
 
 export function createBackgroundSigner(deps: BackgroundSignerDeps) {
@@ -589,7 +601,10 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
         // The policy is read in the step that books, so it holds until it is booked.
         await deps.ledger.bookIfAllowed(expected.accountId, spendSats, async (spentToday, sats) => {
           const policy = await deps.policy(expected.accountId);
-          return !policy || isWithinCaps(policy, spentToday, sats);
+          const exceeded = policy ? exceededCap(policy, spentToday, sats) : null;
+          // The person reads which of the two it is.
+          if (exceeded) throw new SignerError(exceeded);
+          return true;
         });
         return spendSats;
       });

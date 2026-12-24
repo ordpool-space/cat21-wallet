@@ -2242,6 +2242,105 @@ describe('an action by hand that the limits refuse', () => {
     }
   );
 
+  const NOT_CHECKED =
+    'The wallet could not check your spending limits, so nothing was signed this time. Try again in a moment.';
+  const OVER_THE_DAY =
+    'This is over your daily spending limit. Raise it in settings and start again, or try tomorrow. Nothing was signed this time.';
+  const DAMAGED =
+    "The wallet's record of what you spent today is damaged, so nothing was signed this time. Trying again does not help. Do not remove the extension: that would delete the wallet stored here.";
+  async function booking() {
+    await waitFor(() => expect(mocks.ledger?.request).toMatchObject({ kind: 'book-manual' }));
+  }
+
+  it.each([
+    ['storage does not answer', 'persist-failed', NOT_CHECKED],
+    ['the ledger cannot be read', 'read-failed', NOT_CHECKED],
+    ['the stored state cannot be read', 'storage-failed', NOT_CHECKED],
+    ['the ledger is damaged', 'record-damaged', DAMAGED],
+    ['another account or network by then', 'account-changed', otherOwnerText],
+    ['the day is spent meanwhile', 'spend-above-daily-cap', OVER_THE_DAY],
+  ])('the booking is refused, %s: nothing is signed', async (_, reason, sentence) => {
+    policy({ dailyCapSats: 1_000_000 });
+    renderByHand();
+    await approve();
+    await booking();
+    expect(mocks.ledger?.request).toMatchObject({ accountId: ACCOUNT_KEY, networkId: 'mainnet' });
+    await answerLedger({ ok: false, reason });
+    expect((await screen.findByTestId('cat21-confirmation-error')).textContent).toBe(sentence);
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+
+  it('an earlier click has signed: the sentence speaks of this one', async () => {
+    policy({ dailyCapSats: 1_000_000 });
+    mocks.sign.mockResolvedValue({ hex: '00', weight: 400, inputsLength: 0 });
+    // The node refuses it, so it is known not to be sent and Approve stays free.
+    mocks.send.mockRejectedValue(
+      new Error('sendrawtransaction RPC error: {"code":-26,"message":"tx-size"}')
+    );
+    renderByHand();
+    await approve();
+    await booking();
+    await answerLedger({ ok: true, sats: 852 });
+    await screen.findByTestId('cat21-confirmation-error');
+    expect(mocks.sign).toHaveBeenCalledTimes(1);
+
+    const first = mocks.ledger;
+    const again = screen.getByTestId('cat21-confirmation-approve');
+    await waitFor(() => expect(again.hasAttribute('disabled')).toBe(false), { timeout: 4_000 });
+    fireEvent.click(again);
+    await waitFor(() => expect(mocks.ledger).not.toBe(first));
+    await booking();
+    await answerLedger({ ok: false, reason: 'persist-failed' });
+    await waitFor(() =>
+      expect(screen.getByTestId('cat21-confirmation-error').textContent).toBe(NOT_CHECKED)
+    );
+    expect(mocks.sign).toHaveBeenCalledTimes(1);
+  });
+
+  const answersAtTheEnd: [string, () => void, string][] = [
+    [
+      'the fee ceiling is lowered',
+      () => policy({ dailyCapSats: 1_000_000, maxFeeRateSatPerVbyte: 1 }),
+      'This fee is above your limit. Lower the fee, or raise the limit in settings, then start again. Nothing was signed this time.',
+    ],
+    [
+      'the limits are not answered',
+      () => {
+        mocks.limits = () => Promise.resolve(null);
+      },
+      'Your spending limits could not be read, so nothing was signed. Open the limit settings and save them again.',
+    ],
+  ];
+  it.each(answersAtTheEnd)(
+    'the last question before the signature, %s: not booked, not signed',
+    async (_, change, sentence) => {
+      policy({ dailyCapSats: 1_000_000 });
+      renderByHand();
+      await ledgerAsked();
+      await answerLedger({ ok: true, sats: 0 });
+      const button = await screen.findByTestId('cat21-confirmation-approve');
+      await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false), { timeout: 4_000 });
+      // The page has not heard of it.
+      change();
+      fireEvent.click(button);
+      expect((await screen.findByTestId('cat21-confirmation-error')).textContent).toBe(sentence);
+      expect(mocks.ledger?.request).toMatchObject({ kind: 'spent-today' });
+      expect(mocks.sign).not.toHaveBeenCalled();
+    }
+  );
+
+  it('a damaged ledger is said at the click when the limits need the spend of the day', async () => {
+    policy({ dailyCapSats: 1_000_000 });
+    renderByHand();
+    await ledgerAsked();
+    await answerLedger({ ok: false, reason: 'record-damaged' });
+    const button = await screen.findByTestId('cat21-confirmation-approve');
+    await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false), { timeout: 4_000 });
+    fireEvent.click(button);
+    expect((await screen.findByTestId('cat21-confirmation-error')).textContent).toBe(DAMAGED);
+    expect(mocks.sign).not.toHaveBeenCalled();
+  });
+
   it('what is signed is compared with the fee on the window', async () => {
     policy({ dailyCapSats: 1_000_000 });
     vi.mocked(assertSignedAsShown).mockClear();

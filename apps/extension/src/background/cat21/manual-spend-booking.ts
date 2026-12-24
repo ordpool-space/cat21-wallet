@@ -8,7 +8,8 @@
  * Only our own extension pages are answered (`isOwnPage`). The account the
  * popup names must be the active account of the stored wallet state; another
  * one is refused, so a popup left open on a switched account cannot book onto
- * the wrong one. The policy is read fresh in the step that books.
+ * the wrong one. So must the network a booking names, or the question before an ask is
+ * published (`in-use`). The policy is read fresh in the step that books.
  */
 import { hex } from '@scure/base';
 import type { AgentPolicy } from 'ordpool-sdk/core';
@@ -23,6 +24,7 @@ import { LIMITS_UNREADABLE } from '@shared/cat21/stored-agent-policy';
 
 import { type ExpectedAccount, SignerError } from './background-signer';
 import { storedAgentAccount } from './decode-agent-policy';
+import { SpendLedgerError } from './spend-ledger';
 import { StateUnreadableError, readKnownRoot } from './stored-root';
 
 interface Cat21SpendWires {
@@ -70,6 +72,9 @@ export async function answerCat21SpendRequest(
     if (request.kind === 'spent-today') {
       return { ok: true, sats: await wires.spentToday(expected.accountId) };
     }
+    // By its id: two test networks have the same mode.
+    if (stored.networkConfiguration.id !== request.networkId) return refused('account-changed');
+    if (request.kind === 'in-use') return { ok: true, sats: 0 };
     let psbt: Uint8Array;
     try {
       psbt = hex.decode(request.psbtHex);
@@ -86,7 +91,10 @@ export async function answerCat21SpendRequest(
     };
   } catch (err) {
     if (err instanceof StateUnreadableError) return refused('storage-failed');
-    return refused(err instanceof SignerError ? err.reason : 'spend-ledger-failed');
+    if (err instanceof SignerError) return refused(err.reason);
+    // Trying again does not help there, so it is told apart from storage that fails.
+    const isDamaged = err instanceof SpendLedgerError && err.reason === 'record-damaged';
+    return refused(isDamaged ? err.reason : 'spend-ledger-failed');
   }
 }
 

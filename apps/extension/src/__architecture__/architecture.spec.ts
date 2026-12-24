@@ -1175,7 +1175,11 @@ describe('iter 10: per-account agent-policy slice + dispatcher deps', () => {
     expect(wiring.match(/\blimitsAndSpendInTurn\b/gu)).toHaveLength(3);
     // Every page saves through one hook, and reads through another.
     expect(filesNaming(/\baskToSaveLimits\b/u)).toEqual([hooks, messages]);
-    expect(filesNaming(/\baskForLimits\b/u)).toEqual([reading, messages]);
+    expect(filesNaming(/\baskForLimits\b/u)).toEqual([
+      'app/pages/cat21-confirm/use-cat21-rpc-deps.ts',
+      reading,
+      messages,
+    ]);
     expect(filesNaming(/\buseSaveAgentPolicyFor\b/u)).toEqual([
       'app/pages/cat21-agent-policy-wizard/cat21-agent-policy-wizard.tsx',
       hooks,
@@ -1233,6 +1237,17 @@ describe('iter 10: per-account agent-policy slice + dispatcher deps', () => {
       'app/store/agent-policy/agent-policy.hooks.ts',
       'shared/cat21-limits-messages.ts',
     ]);
+  });
+
+  it('a window puts an action to the stored limits before it signs or publishes', () => {
+    const deps = liveCode(
+      read(join(EXTENSION_ROOT, 'src/app/pages/cat21-confirm/use-cat21-rpc-deps.ts'))
+    );
+    expect(deps).toMatch(
+      /async function assertMayPublish\(\) \{\s*await agentPolicy\.assertStillAllowed\(\);\s*await askIfInUse\(/u
+    );
+    expect(deps).toMatch(/await assertMayPublish\(\);\s*await publishAskWithSession\(/u);
+    expect(deps).toMatch(/confirmAskPublication: assertMayPublish,/u);
   });
 
   it('only the service worker answers on the limits port, and only its own pages', () => {
@@ -1866,6 +1881,7 @@ describe('iter 13b: wizard form surfaces allowedOperations', () => {
       'src/shared/cat21/agent-limits.ts',
       'src/background/cat21/decode-wallet-probe-state.ts',
       'src/background/cat21/agent-policy-deps.ts',
+      'src/app/pages/cat21-confirm/limits-gate.ts',
       'src/app/pages/cat21-confirm/use-cat21-rpc-deps.ts',
       'src/app/pages/cat21-agent-policy-wizard/cat21-agent-policy-wizard.helper.ts',
     ];
@@ -3511,7 +3527,7 @@ describe('B-31: the spend ledger has one writer, the service worker', () => {
     expect(signatures.length).toBeGreaterThan(0);
     expect(bookings.length).toBe(signatures.length);
     expect(hook).toMatch(
-      /async function bookBeforeSigning\([^)]*\) \{\s*await assertSigningOwnWallet\(signedFor\);\s*await bookOrRefuse\(/u
+      /async function bookBeforeSigning\([^)]*\) \{\s*await assertSigningOwnWallet\(signedFor\);\s*await agentPolicy\.assertStillAllowed\(\);\s*await bookOrRefuse\(/u
     );
     // Each popup signer compares the transaction with what the window shows and
     // books it, before anything is signed.

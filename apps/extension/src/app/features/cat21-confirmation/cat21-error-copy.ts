@@ -15,6 +15,7 @@ import {
 } from '@shared/cat21/stored-agent-policy';
 
 import { otherOwnerSentenceIn } from '@app/common/nothing-signed';
+import { otherOwnerTextHere } from '@app/common/request-window';
 
 import { type FundingNoticeModel, truncateMiddle } from './cat21-funding-notice.model';
 
@@ -132,6 +133,29 @@ function copyForCode(copy: Record<string, string>, haystack: string): string | n
   return match ? match[1] : null;
 }
 
+/** The booking could not read or write what it checks a spend against. */
+const NOT_BOOKED =
+  /spend-refused: (persist-failed|read-failed|sign-failed|spend-ledger-failed|storage-failed|no-answer)/u;
+
+/**
+ * A refusal by the last check before a signature (`limits-refused`, `spend-refused`), or
+ * null for any other. It speaks of this click only: an earlier one may have signed.
+ */
+function refusedBeforeSigningSentence(haystack: string): string | null {
+  if (haystack.includes('record-damaged')) {
+    return "The wallet's record of what you spent today is damaged, so nothing was signed this time. Trying again does not help. Do not remove the extension: that would delete the wallet stored here.";
+  }
+  if (/(?:spend-refused|wallet-not-in-use): account-changed/u.test(haystack)) {
+    return otherOwnerTextHere();
+  }
+  if (NOT_BOOKED.test(haystack)) {
+    return 'The wallet could not check your spending limits, so nothing was signed this time. Try again in a moment.';
+  }
+  const refused = /(?:limits|spend)-refused: (.*)/u.exec(haystack);
+  const sentence = refused && copyForCode(POLICY_COPY, refused[1]);
+  return sentence ? `${sentence} Nothing was signed this time.` : null;
+}
+
 /**
  * The full address an allowlist refusal names (`counterparty-not-allowed:
  * <address>`, the policy gate's detail), for the dialog to show in full on
@@ -176,6 +200,8 @@ export function humanizeCat21Error(
   // Before the failed-broadcast texts: the booking's refusal arrives as one.
   const limitsSentence = limitsRefusalSentence(haystack);
   if (limitsSentence !== null) return limitsSentence;
+  const lastCheckSentence = refusedBeforeSigningSentence(haystack);
+  if (lastCheckSentence !== null) return lastCheckSentence;
   function has(...needles: string[]): boolean {
     return needles.some(n => haystack.includes(n));
   }

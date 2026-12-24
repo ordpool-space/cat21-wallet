@@ -32,8 +32,8 @@ export function connectForLimits(info: { name: string }) {
  * The spending limits of `accountId` as the service worker read them from storage.
  * `read` needs an answer to this page: a cached one is no answer. While a page is open
  * it reads again after every change, and goes by the last answer until the next is in;
- * the booking before a signature checks the stored limits in any case. A read that
- * fails is `not-read`, never "no limits".
+ * the stored limits decide right before a signature or a publication (`createLimitsGate`,
+ * and the booking for what is spent). A read that fails is `not-read`, never "no limits".
  */
 export function useAgentLimits(accountId: string): {
   shown: ShownLimits;

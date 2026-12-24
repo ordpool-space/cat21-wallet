@@ -19,11 +19,12 @@ import { deriveRootKeychainFromMnemonicSync } from '@leather.io/crypto';
 
 import { type Cat21SpendRequest, isCat21SpendRequest } from '@shared/cat21-spend-messages';
 import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
+import { SPEND_LEDGER_KEY } from '@shared/storage/spend-ledger-key';
 
 import { type ExpectedAccount, createBackgroundSigner, keyAccessOn } from './background-signer';
 import { answerCat21SpendPort, answerCat21SpendRequest } from './manual-spend-booking';
 import { createOneAtATime } from './one-at-a-time';
-import { createSpendLedger } from './spend-ledger';
+import { SpendLedgerError, createSpendLedger } from './spend-ledger';
 
 const ACCOUNT_ID = `${FINGERPRINT}:0`;
 const OWN_PAGE = { id: 'own', url: 'chrome-extension://own/popup.html' };
@@ -52,10 +53,14 @@ function manualSendHex(): string {
   return hex.encode(tx.toPSBT());
 }
 
-async function harness(opts: { policy?: unknown; walletType?: 'software' | 'ledger' } = {}) {
+async function harness(
+  opts: { policy?: unknown; walletType?: 'software' | 'ledger'; storedLedger?: unknown } = {}
+) {
   const root = await storedRoot({ walletType: opts.walletType });
   const keyAccess = keyAccessOn(areas(root));
-  const store = new Map<string, unknown>();
+  const store = new Map<string, unknown>(
+    opts.storedLedger === undefined ? [] : [[SPEND_LEDGER_KEY, opts.storedLedger]]
+  );
   const ledger = createSpendLedger({
     local: {
       get: (key: string) => Promise.resolve(store.has(key) ? { [key]: store.get(key) } : {}),
@@ -107,6 +112,7 @@ const BOOK: Extract<Cat21SpendRequest, { kind: 'book-manual' }> = {
   source: 'cat21-spend',
   kind: 'book-manual',
   accountId: ACCOUNT_ID,
+  networkId: 'mainnet',
   psbtHex: '',
   inputIndexes: 'all',
   account: POPUP_ACCOUNT,
@@ -142,8 +148,17 @@ describe("the popup's spend questions to the service worker", () => {
     });
     expect(
       await answerCat21SpendRequest({ ...BOOK, psbtHex: manualSendHex() }, OWN_PAGE, wires)
-    ).toEqual({ ok: false, reason: 'over-limit' });
+    ).toEqual({ ok: false, reason: 'spend-above-action-cap' });
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+  });
+
+  it('a booking over what is left of the day says so', async () => {
+    const { wires, ledger } = await harness({ policy: { ...POLICY, dailyCapSats: 26_999 } });
+    await ledger.book(ACCOUNT_ID, 7_000);
+    expect(
+      await answerCat21SpendRequest({ ...BOOK, psbtHex: manualSendHex() }, OWN_PAGE, wires)
+    ).toEqual({ ok: false, reason: 'spend-above-daily-cap' });
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(7_000);
   });
 
   it('answers no other sender: no state read, nothing booked', async () => {
@@ -167,6 +182,30 @@ describe("the popup's spend questions to the service worker", () => {
     ).toEqual({ ok: false, reason: 'account-changed' });
   });
 
+  it.each([
+    ['another account', { accountId: `${FINGERPRINT}:1` }],
+    ['another network', { networkId: 'testnet4' }],
+  ])('the window shows %s than the wallet: nothing booked, no ask', async (_, shown) => {
+    const { wires, ledger } = await harness({ policy: POLICY });
+    const refused = { ok: false, reason: 'account-changed' };
+    expect(
+      await answerCat21SpendRequest(
+        { ...BOOK, ...shown, psbtHex: manualSendHex() },
+        OWN_PAGE,
+        wires
+      )
+    ).toEqual(refused);
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+    const inUse: Cat21SpendRequest = {
+      source: 'cat21-spend',
+      kind: 'in-use',
+      accountId: ACCOUNT_ID,
+      networkId: 'mainnet',
+    };
+    expect(await answerCat21SpendRequest({ ...inUse, ...shown }, OWN_PAGE, wires)).toEqual(refused);
+    expect(await answerCat21SpendRequest(inUse, OWN_PAGE, wires)).toEqual({ ok: true, sats: 0 });
+  });
+
   it('books for a Ledger account too, nothing decrypted', async () => {
     const { wires, ledger } = await harness({ policy: POLICY, walletType: 'ledger' });
     expect(
@@ -183,6 +222,30 @@ describe("the popup's spend questions to the service worker", () => {
     expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
   });
 
+  it('a damaged ledger is told apart from storage that does not answer', async () => {
+    const today: Cat21SpendRequest = {
+      source: 'cat21-spend',
+      kind: 'spent-today',
+      accountId: ACCOUNT_ID,
+    };
+    const booking = { ...BOOK, psbtHex: manualSendHex() };
+    const { wires } = await harness({ storedLedger: 'corrupt' });
+    for (const request of [today, booking]) {
+      expect(await answerCat21SpendRequest(request, OWN_PAGE, wires)).toEqual({
+        ok: false,
+        reason: 'record-damaged',
+      });
+    }
+    const failing = {
+      ...wires,
+      spentToday: () => Promise.reject(new SpendLedgerError('read-failed')),
+    };
+    expect(await answerCat21SpendRequest(today, OWN_PAGE, failing)).toEqual({
+      ok: false,
+      reason: 'spend-ledger-failed',
+    });
+  });
+
   it('refuses bytes that are no hex', async () => {
     const { wires } = await harness();
     expect(await answerCat21SpendRequest({ ...BOOK, psbtHex: 'zz' }, OWN_PAGE, wires)).toEqual({
@@ -193,11 +256,15 @@ describe("the popup's spend questions to the service worker", () => {
 });
 
 describe('isCat21SpendRequest', () => {
-  it('recognises the two questions and nothing else', () => {
+  it('recognises the three questions and nothing else', () => {
     expect(isCat21SpendRequest({ ...BOOK, psbtHex: '00' })).toBe(true);
     expect(
       isCat21SpendRequest({ source: 'cat21-spend', kind: 'spent-today', accountId: ACCOUNT_ID })
     ).toBe(true);
+    const inUse = { source: 'cat21-spend', kind: 'in-use', accountId: ACCOUNT_ID };
+    expect(isCat21SpendRequest({ ...inUse, networkId: 'mainnet' })).toBe(true);
+    expect(isCat21SpendRequest(inUse)).toBe(false);
+    expect(isCat21SpendRequest({ ...BOOK, psbtHex: '00', networkId: undefined })).toBe(false);
     expect(isCat21SpendRequest({ ...BOOK, kind: 'book-anything' })).toBe(false);
     expect(isCat21SpendRequest({ ...BOOK, inputIndexes: ['0'] })).toBe(false);
     expect(isCat21SpendRequest({ source: 'cat21-result-bus' })).toBe(false);
