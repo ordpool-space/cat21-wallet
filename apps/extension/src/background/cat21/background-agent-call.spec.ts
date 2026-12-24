@@ -1853,17 +1853,17 @@ describe('the limits are read once more right before what the agent signed leave
     ['does not answer', () => new Promise<never>(() => undefined), 5_000],
   ])('says so when the read of the wallet %s', async (_label, readUnlockId, ms) => {
     const all = await account();
-    const looks = vi.fn();
+    const isLooking = Promise.withResolvers<void>();
     const { changeMark } = all.wires;
     all.wires.changeMark = () => {
-      looks();
+      isLooking.resolve();
       all.wires.readUnlockId = readUnlockId;
       return changeMark();
     };
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       const answer = runAutonomousCat21Call(mint, all.wires);
-      await vi.waitFor(() => expect(looks).toHaveBeenCalled());
+      await isLooking.promise;
       await vi.advanceTimersByTimeAsync(ms);
       expect(await answer).toEqual({
         ok: false,

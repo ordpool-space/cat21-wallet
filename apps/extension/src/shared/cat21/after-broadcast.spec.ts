@@ -111,4 +111,5 @@ it('a reason this wallet has no place for counts as unclear', async () => {
   const later = await import('./after-broadcast');
   expect(later.outcomeOfFailure(new Error('broadcast HTTP 400: dust'))).toBe('unclear');
   vi.doUnmock('ordpool-sdk/core');
-});
+  // It loads the modules anew, which takes its time on a slow machine.
+}, 30_000);

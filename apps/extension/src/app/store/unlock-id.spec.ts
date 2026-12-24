@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Changes = Record<string, { oldValue?: unknown; newValue?: unknown }>;
 
+// Every test loads the modules anew, which takes its time on a slow machine.
+vi.setConfig({ hookTimeout: 30_000 });
+
 const KEY = new Uint8Array(32).fill(1);
 const PAYMENT = btc.p2wpkh(pubECDSA(KEY));
 

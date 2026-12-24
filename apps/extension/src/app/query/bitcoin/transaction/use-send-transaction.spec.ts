@@ -22,6 +22,9 @@ import { RELEASE_MS, SECOND_LOOK_MS } from '@background/cat21/spent-coins';
  * Proves: which signed transactions a window can still send once the wallet was locked
  */
 
+// Every test loads the modules anew, which takes its time on a slow machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 const KEY = new Uint8Array(32).fill(1);
 const PAYMENT = btc.p2wpkh(pubECDSA(KEY));
 

@@ -432,6 +432,7 @@ describe('the transaction a sendTransfer shows', () => {
     const read = Promise.withResolvers<unknown>();
     mocks.touched.mockReturnValue(read.promise);
     const page = openPage('mainnet', api.fetch);
+    await waitFor(() => expect(mocks.touched).toHaveBeenCalled(), { timeout: 3_000 });
     // The first second of the page is over, and the read still holds the approval.
     await act(() => new Promise(resolve => setTimeout(resolve, 1_200)));
     expect(lastActions().isApproveOff).toBe(true);

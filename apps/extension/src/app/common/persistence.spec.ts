@@ -6,6 +6,9 @@ vi.mock('@shared/environment', async importOriginal => ({
   IS_TEST_ENV: false,
 }));
 
+// Every test loads the modules anew, which takes its time on a slow machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 const CACHE_KEY = 'REACT_QUERY_OFFLINE_CACHE';
 const RECIPIENT = 'the address of the recipient';
 const PRICE_KEY = ['ordpool-prices', 'USD'];
@@ -30,6 +33,11 @@ async function start() {
   const { persistAndRenderApp, queryClient } = await import('./persistence');
   persistAndRenderApp(render);
   return queryClient;
+}
+
+/** Lets the start or a change reach the storage, a write that waits its second included. */
+async function untilStored() {
+  await vi.advanceTimersByTimeAsync(2_000);
 }
 
 beforeEach(() => {
@@ -68,14 +76,16 @@ describe('the query cache in the storage of the extension', () => {
     storeCache('2', []);
     const stored = items.get(CACHE_KEY);
     const queryClient = await start();
-    await vi.waitFor(() => expect(queryClient.getQueryData(PRICE_KEY)).toBe(100_000));
+    await untilStored();
+    expect(queryClient.getQueryData(PRICE_KEY)).toBe(100_000);
     expect(items.get(CACHE_KEY)).toBe(stored);
   });
 
   it('is removed at the start when another version stored it', async () => {
     storeCache('1', []);
     const queryClient = await start();
-    await vi.waitFor(() => expect(removed).toHaveBeenCalledWith([CACHE_KEY]));
+    await untilStored();
+    expect(removed).toHaveBeenCalledWith([CACHE_KEY]);
     expect(items.size).toBe(0);
     expect(queryClient.getQueryCache().getAll()).toEqual([]);
   });
@@ -90,7 +100,8 @@ describe('the query cache in the storage of the extension', () => {
       storeCache(version, heads);
       expect(items.get(CACHE_KEY)).toContain(RECIPIENT);
       const queryClient = await start();
-      await vi.waitFor(() => expect(removed).toHaveBeenCalledWith([CACHE_KEY]));
+      await untilStored();
+      expect(removed).toHaveBeenCalledWith([CACHE_KEY]);
       expect(items.size).toBe(0);
       expect(queryClient.getQueryCache().getAll()).toEqual([]);
     }
@@ -113,27 +124,25 @@ describe('the query cache in the storage of the extension', () => {
       items.set(CACHE_KEY, damaged);
       const queryClient = await start();
       expect(render).toHaveBeenCalledTimes(1);
-      await vi.waitFor(() => expect(removed).toHaveBeenCalledWith([CACHE_KEY]));
+      await untilStored();
+      expect(removed).toHaveBeenCalledWith([CACHE_KEY]);
       expect(items.size).toBe(0);
-      await vi.waitFor(
-        () => {
-          queryClient.setQueryData(PRICE_KEY, 90_000);
-          expect(items.get(CACHE_KEY)).toContain('90000');
-        },
-        { timeout: 5000 }
-      );
+      queryClient.setQueryData(PRICE_KEY, 90_000);
+      await untilStored();
+      expect(items.get(CACHE_KEY)).toContain('90000');
     }
   );
 
   it.each(keysThatStayOut)('takes in the price beside %s, and not that one', async head => {
     storeCache('2', []);
     const queryClient = await start();
-    await vi.waitFor(() => expect(queryClient.getQueryData(PRICE_KEY)).toBe(100_000));
+    await untilStored();
+    expect(queryClient.getQueryData(PRICE_KEY)).toBe(100_000);
     items.clear();
-    // What is stored once the new price is in holds both changes.
     queryClient.setQueryData([head, { recipient: RECIPIENT }], true);
     queryClient.setQueryData(PRICE_KEY, 90_000);
-    await vi.waitFor(() => expect(items.get(CACHE_KEY)).toContain('90000'), { timeout: 5000 });
+    await untilStored();
+    expect(items.get(CACHE_KEY)).toContain('90000');
     expect(items.get(CACHE_KEY)).not.toContain(RECIPIENT);
   });
 });

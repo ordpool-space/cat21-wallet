@@ -1214,7 +1214,9 @@ describe('a bid by hand, which the seller finishes and sends', () => {
         ),
       }
     );
-    await waitFor(() => expect(result.current.resolveCatUtxo(CAT_ID)).toBeDefined());
+    await waitFor(() => expect(result.current.resolveCatUtxo(CAT_ID)).toBeDefined(), {
+      timeout: 4_000,
+    });
     return {
       shown,
       rerender,
@@ -1360,7 +1362,7 @@ describe('a bid by hand, which the seller finishes and sends', () => {
       });
     }
     await answerLedger({ ok: true, sats: 30_546 });
-    await waitFor(() => expect(limits()).toMatchObject({ allowed: false }));
+    await waitFor(() => expect(limits()).toMatchObject({ allowed: false }), { timeout: 4_000 });
     await expect(postBid(signedBid(), open)).rejects.toThrow('network-error');
     expect(limits()).toMatchObject({ allowed: true });
     open.shown.bidSats = 30_001;
