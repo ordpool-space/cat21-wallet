@@ -134,9 +134,9 @@ describe('a window asks which coins are touched', () => {
   it('and is refused when that cannot be known', async () => {
     const { wires, connect } = connected();
     wires.coins.touchedAmong.mockRejectedValueOnce(new Error('storage is gone'));
-    await expect(askTouchedAmong(connect, [COIN])).rejects.toMatchObject({
-      reason: 'spent-coins-unreadable',
-    });
+    await expect(askTouchedAmong(connect, [COIN])).rejects.toThrow(
+      'The wallet could not check which coins are already spent. Try again in a moment.'
+    );
   });
 });
 
@@ -202,7 +202,7 @@ const questions: [
   [
     'touched',
     connect => askTouchedAmong(connect, [COIN]),
-    new SendRefusedError('spent-coins-unreadable'),
+    new Error('The wallet could not check which coins are already spent. Try again in a moment.'),
   ],
 ];
 
@@ -249,12 +249,13 @@ describe('a window whose question the browser does not hand over says so in our 
     return (info: { name: string }) => ({ ...connect(info), postMessage: failing });
   }
 
-  it.each(questions)('%s', async (label, askWith) => {
-    const reason = label === 'send' ? 'locked' : 'spent-coins-unreadable';
-    const told = new SendRefusedError(reason);
+  it.each(questions)('%s', async (label, askWith, answered) => {
+    const told = label === 'send' ? new SendRefusedError('locked') : answered;
     await expect(askWith(failing)).rejects.toEqual(told);
     await expect(askWith(connectFailingToPost())).rejects.toEqual(told);
-    expect(told.message).toContain('nothing was sent');
+    // Only the read of the coins, which sends nothing, does not speak of it.
+    const said = label === 'touched' ? /spent\. Try again/u : /nothing was sent/u;
+    await expect(askWith(failing)).rejects.toThrow(said);
   });
 });
 

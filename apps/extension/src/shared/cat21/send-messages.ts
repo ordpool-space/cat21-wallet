@@ -119,6 +119,9 @@ interface AskedPort {
   onDisconnect: { addListener(listener: () => void): void };
 }
 
+const COINS_UNREADABLE =
+  'The wallet could not check which coins are already spent. Try again in a moment.';
+
 type Connect = (info: { name: string }) => AskedPort;
 
 /**
@@ -177,10 +180,20 @@ export async function sendOverPort(connect: Connect, order: SendOrder): Promise<
   }
 }
 
-/** The coins of a list this wallet's transactions touched; rejects when that cannot be known. */
+/**
+ * The coins of a list this wallet's transactions touched; rejects when that cannot be known.
+ * A window asks this to show coins, before anybody sends, so the error names no send.
+ */
 export async function askTouchedAmong(connect: Connect, outpoints: string[]) {
-  const reply = await ask(connect, { kind: 'touched', outpoints }, 'spent-coins-unreadable');
-  if (reply?.kind !== 'touched') throw new SendRefusedError('spent-coins-unreadable');
+  function unreadable(cause?: unknown) {
+    return new Error(COINS_UNREADABLE, { cause });
+  }
+  const reply = await ask(connect, { kind: 'touched', outpoints }, 'spent-coins-unreadable').catch(
+    (cause: unknown) => {
+      throw unreadable(cause);
+    }
+  );
+  if (reply?.kind !== 'touched') throw unreadable();
   return { held: new Map(reply.held), freed: new Set(reply.freed) };
 }
 

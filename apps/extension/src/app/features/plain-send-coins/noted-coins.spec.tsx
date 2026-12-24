@@ -125,7 +125,7 @@ describe('a site asks for a send', () => {
     openWindow(session => session.set('cat21:spent-coins', 'damaged'));
     const reason = await screen.findByTestId(SendCryptoAssetSelectors.BtcBalanceUnknownReason);
     expect(reason.textContent).toBe(
-      'Reason: The wallet could not check which coins are already spent, so nothing was sent. Try again in a moment.'
+      'Reason: The wallet could not check which coins are already spent. Try again in a moment.'
     );
     await waitFor(() => expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy());
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();

@@ -113,8 +113,8 @@ describe('a window that reads the coins of an account', () => {
     vi.stubGlobal('chrome', { runtime: { connect: worker.connect } });
     expect((await readAccountCoins(request)).available).toEqual([coin('aa')]);
     worker.session.set('cat21:spent-coins', 'damaged');
-    await expect(readAccountCoins(request)).rejects.toMatchObject({
-      reason: 'spent-coins-unreadable',
-    });
+    await expect(readAccountCoins(request)).rejects.toThrow(
+      'The wallet could not check which coins are already spent. Try again in a moment.'
+    );
   });
 });

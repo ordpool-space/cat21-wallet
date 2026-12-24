@@ -148,7 +148,7 @@ async function toldWithEarlierTries(
     });
   }
   return isOut
-    ? new BroadcastOutcomeUnknownError('it was handed to the network before', { cause: err })
+    ? new BroadcastOutcomeUnknownError('it was signed before and may be out', { cause: err })
     : err;
 }
 
