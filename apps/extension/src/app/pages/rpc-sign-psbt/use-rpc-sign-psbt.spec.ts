@@ -251,6 +251,26 @@ describe(useRpcSignPsbt.name, () => {
     expect(() => useRpcSignPsbt()).toThrow('Invalid params in useRpcSignPsbt');
   });
 
+  test.each([undefined, singleSigDescriptor])(
+    'hands the limit in time of the dialog to the signer, with the descriptor %s',
+    async descriptor => {
+      const signedTx = buildPolicyTx(singleSigDescriptor, [1]);
+      const psbtHex = bytesToHex(buildPolicyTx(singleSigDescriptor, []).toPSBT());
+      setRpcSignPsbtParams({ broadcast: false, descriptor, psbtHex });
+      mocks.getPsbtAsTransaction.mockReturnValue(signedTx);
+      mocks.signPsbt.mockResolvedValue(signedTx);
+      mocks.signDescriptorPsbt.mockResolvedValue(signedTx);
+      const wait = { signal: new AbortController().signal, over: () => undefined };
+
+      await useRpcSignPsbt().onSignPsbt({ inputs: [], approvedCoins, wait, ...transferTotals });
+
+      const approval = descriptor
+        ? mocks.signDescriptorPsbt.mock.calls[0][2]
+        : mocks.signPsbt.mock.calls[0][0].approval;
+      expect(approval.wait).toBe(wait);
+    }
+  );
+
   test('finalizes and broadcasts a descriptor psbt when the policy is satisfiable', async () => {
     const psbtHex = bytesToHex(buildPolicyTx(singleSigDescriptor, []).toPSBT());
     const signedTx = buildPolicyTx(singleSigDescriptor, [1]);

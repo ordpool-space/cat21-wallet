@@ -88,7 +88,7 @@ function renderDialog(state: CatUnitState) {
         approveButtonLabel:
           refusedAcceptLabel(acceptIntent, state) ?? acceptCopy.approveButtonLabel,
       }}
-      fundingNotice={view ? <Cat21CatUnitNotice view={view} /> : null}
+      fundingNotice={view ? <Cat21CatUnitNotice view={view} onTryAgain={null} /> : null}
       approveDisabled={
         catUnitHoldsApprove(state) || consentHoldsApprove(state, { status: 'unknown' }, [])
       }

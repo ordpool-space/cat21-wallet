@@ -13,7 +13,9 @@ import type {
   ShownRequest,
   WalletAddresses,
 } from './psbt-signing.types';
+import { signatureScopeOf } from './signature-scope';
 import type { AddressAmount, AmountGroup, SignedAmounts } from './signed-amounts';
+import { feeNamedByRequest } from './unknown-fee';
 import { type AssetsAtRisk, type OpenAfterSigning, unknownAsset } from './what-can-change';
 
 /** @knipignore -- the spec compares the sentence with it. */
@@ -56,6 +58,7 @@ export const nothingShown: ShownRequest = {
   amounts: { groups: [], ownRules: [], unsigned: [], sent: 0n },
   contents: [],
   change: { open: null, assets: [] },
+  unknownFee: null,
   ticked: [],
 };
 
@@ -284,8 +287,21 @@ function toBeShown(
   }
 
   if (![...signed, ...unsigned].every(contentOf)) return null;
+  const scoped = signed.flatMap(({ position, script, type }) => {
+    const scope = signatureScopeOf(type);
+    return scope ? [{ position, scope, script }] : [];
+  });
   return {
     signed,
+    isFeeKnown: inputs.every(({ isProven }) => isProven),
+    feeNamed:
+      scoped.length === signed.length
+        ? feeNamedByRequest(
+            scoped,
+            inputs.map(({ amount }) => amount),
+            paid.map(({ amount }) => amount)
+          )
+        : null,
     change: { open: open(), assets: signed.flatMap(atRisk) },
     amounts: {
       groups: [...(uncounted.length > 0 ? [cardOf([], uncounted, [], null)] : []), ...cards],
@@ -314,7 +330,8 @@ function inOneOrder(amounts: SignedAmounts): SignedAmounts {
  * and the outputs. From these it works out everything the dialog has to have
  * shown, and compares it as a whole: the inputs, each card with its amounts,
  * coins and protected output, each line about a coin, what stays open, and each
- * box, which has to be ticked. Every coin has to be proven once more by the
+ * box, which has to be ticked. A fee that rests on a coin nobody proved has a
+ * box too. Every coin has to be proven once more by the
  * transaction it comes from, unless each signature is invalid for any other
  * coin. The wallet makes no final scripts here, so new ones are refused, and so
  * is an answer without a transaction.
@@ -334,7 +351,7 @@ export function assertSignedAsShown(
   }
   const expected = toBeShown(before, after, shown.contents, ours);
   if (expected === null) throw new Error(signedAsShownCopy.differs);
-  const { signed, amounts, change } = expected;
+  const { signed, amounts, change, feeNamed, isFeeKnown } = expected;
 
   const areInputsShown =
     shown.inputs.length === signed.length &&
@@ -352,10 +369,16 @@ export function assertSignedAsShown(
     const { index, txid } = after.getInput(position);
     return txid !== undefined && outpoint === `${bytesToHex(txid)}:${index}`;
   });
+  const { unknownFee } = shown;
+  const isFeeAgreed =
+    unknownFee === null
+      ? isFeeKnown
+      : unknownFee.named === feeNamed && shown.ticked.includes(unknownFee.token);
   const boxes = shown.change.assets.map(({ token: _, ...box }) => box);
   if (
     !areInputsShown ||
     !areContentsOfTheseCoins ||
+    !isFeeAgreed ||
     textOf(inOneOrder(shown.amounts)) !== textOf(amounts) ||
     textOf({ open: shown.change.open, assets: boxes }) !== textOf(change) ||
     !shown.change.assets.every(({ token }) => shown.ticked.includes(token))

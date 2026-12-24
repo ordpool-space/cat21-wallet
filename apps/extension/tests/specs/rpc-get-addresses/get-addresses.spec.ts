@@ -2,6 +2,8 @@ import type { BrowserContext, Page } from '@playwright/test';
 // HACK -- Cat21: the account's testnet addresses, derived here.
 import { HDKey } from '@scure/bip32';
 import { TEST_NETWORK, p2tr, p2wpkh } from '@scure/btc-signer';
+// HACK -- Cat21: "Deny" closes the window.
+import { clickThatClosesPopup } from '@tests/click-that-closes-popup';
 // HACK -- Cat21: the testnet's bitcoin API runs on this machine.
 import { startLoopbackTestnet } from '@tests/fixtures/loopback-testnet';
 import { requestReady } from '@tests/fixtures/request-ready';
@@ -187,7 +189,7 @@ getAddressesMethods.forEach(method => {
                 path: `${process.env.CAT21_UX_CAPTURE_DIR}/connect-no-bitcoin-address.png`,
               });
             }
-            await popup.getByRole('button', { name: 'Deny' }).click();
+            await clickThatClosesPopup(popup, popup.getByRole('button', { name: 'Deny' }));
             test.expect(await answer).toEqual({
               id: test.expect.any(String),
               jsonrpc: '2.0',

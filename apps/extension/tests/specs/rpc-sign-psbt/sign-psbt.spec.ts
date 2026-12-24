@@ -159,7 +159,8 @@ test.describe('Sign PSBT', () => {
       // HACK -- Cat21: Confirm is free once the end of the request was in view.
       if (buttonToPress === 'Confirm') return confirmSignature(popup);
       const btn = popup.locator(`text="${buttonToPress}"`);
-      await btn.click();
+      // HACK -- Cat21: "Cancel" closes the window. Upstream: await btn.click();
+      await clickThatClosesPopup(popup, btn);
     };
   }
 

@@ -651,6 +651,10 @@ describe('a tick before the coins are read again', () => {
   let onCatCoin: string[] = [];
   /** The runes on it. */
   let runesOnCatCoin: string[] = [];
+  /** Whether the indexes answer for the cat's coin. */
+  let isCatCoinRead = true;
+  /** How often they were asked about it. */
+  let catCoinReads = 0;
 
   function box() {
     return screen.findByTestId('cat21-asset-consent-checkbox', undefined, SETTLED);
@@ -663,6 +667,8 @@ describe('a tick before the coins are read again', () => {
     policy();
     onCatCoin = [INSCRIPTION];
     runesOnCatCoin = [];
+    isCatCoinRead = true;
+    catCoinReads = 0;
     mocks.fetchCat21 = key =>
       Promise.resolve({
         id: key,
@@ -672,6 +678,10 @@ describe('a tick before the coins are read again', () => {
         value: 546,
       });
     vi.stubGlobal('fetch', (input: string) => {
+      if (decodeURIComponent(input).includes(`/output/${CAT_ID}:0`)) {
+        catCoinReads += 1;
+        if (!isCatCoinRead) return Promise.resolve(new Response('', { status: 503 }));
+      }
       const outputs = ordOutputFetch({
         [`${INSCRIBED.txid}:0`]: answersFor(INSCRIBED.value, PAYMENT, [INSCRIPTION], []),
         [`${CLEAN.txid}:0`]: answersFor(CLEAN.value, PAYMENT, [], []),
@@ -815,6 +825,105 @@ describe('a tick before the coins are read again', () => {
     expect(await box()).toHaveProperty('checked', false);
     expect(approve().hasAttribute('disabled')).toBe(true);
     expect(mocks.sign).not.toHaveBeenCalled();
+  }, 30_000);
+
+  const catCoinActions: [string, () => Partial<RouteMocks['request']>][] = [
+    ['a transfer', () => ({ catId: CAT_ID })],
+    ['a bid to accept', () => ({ bid: bidToAccept() })],
+  ];
+  describe.each(catCoinActions)('%s of a coin that could not be checked', (_name, request) => {
+    /** The window with the tick set. */
+    async function openTicked() {
+      policy({ dailyCapSats: 1_000_000 });
+      onCatCoin = [];
+      isCatCoinRead = false;
+      mocks.request = { mode: 'manual', transport: 'popup', ...request() };
+      mocks.coins = [CLEAN];
+      renderRoute();
+      await ledgerAsked();
+      await answerLedger({ ok: true, sats: 0 });
+      fireEvent.click(await box());
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+    }
+    function tryAgain() {
+      return screen.getByTestId('cat21-cat-unit-try-again');
+    }
+
+    it('is read at "Try again", and needs no tick once the coin is known', async () => {
+      await openTicked();
+      isCatCoinRead = true;
+      const reads = catCoinReads;
+      fireEvent.click(tryAgain());
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(true));
+      await screen.findByTestId('cat21-cat-unit-moves', undefined, SETTLED);
+      expect(catCoinReads).toBeGreaterThan(reads);
+      expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
+      expect(screen.queryByTestId('cat21-cat-unit-try-again')).toBeNull();
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false), SETTLED);
+      expect(mocks.sign).not.toHaveBeenCalled();
+    }, 30_000);
+
+    it('takes the tick away at "Try again" that gets no answer', async () => {
+      await openTicked();
+      const reads = catCoinReads;
+      fireEvent.click(tryAgain());
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(true));
+      await waitFor(() => expect(catCoinReads).toBeGreaterThan(reads), SETTLED);
+      expect(await box()).toHaveProperty('checked', false);
+      expect(approve().hasAttribute('disabled')).toBe(true);
+      expect(tryAgain().textContent).toBe('Try again');
+      fireEvent.click(await box());
+      await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+      expect(mocks.sign).not.toHaveBeenCalled();
+    }, 30_000);
+
+    it('is not read again while the approval runs', async () => {
+      await openTicked();
+      const read = Promise.withResolvers<void>();
+      mocks.clickRead = () => read.promise;
+      mocks.sign.mockReturnValue(new Promise(() => undefined));
+      fireEvent.click(approve());
+      await waitFor(() =>
+        expect(screen.getByTestId('cat21-confirmation-reject').hasAttribute('disabled')).toBe(true)
+      );
+      expect(screen.queryByTestId('cat21-cat-unit-try-again')).toBeNull();
+      read.resolve();
+    }, 30_000);
+  });
+
+  it('a transfer says that it checks the coins, and then shows the box by itself', async () => {
+    onCatCoin = [];
+    isCatCoinRead = false;
+    mocks.request = { mode: 'manual', transport: 'popup', catId: CAT_ID };
+    mocks.coins = [CLEAN];
+    const coinsRead = Promise.withResolvers<void>();
+    mocks.fundingRead = () => coinsRead.promise;
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    await screen.findByTestId('cat21-cat-unit-try-again', undefined, SETTLED);
+    expect(screen.getByTestId('cat21-funding-notice-checking').textContent).toBe(
+      'Checking that this action won’t spend a coin carrying an asset…'
+    );
+    expect(screen.queryByTestId('cat21-asset-consent-checkbox')).toBeNull();
+    expect(approve().hasAttribute('disabled')).toBe(true);
+
+    coinsRead.resolve();
+    expect(await box()).toHaveProperty('checked', false);
+    expect(screen.queryByTestId('cat21-funding-notice-checking')).toBeNull();
+    expect(approve().hasAttribute('disabled')).toBe(true);
+    fireEvent.click(await box());
+    await waitFor(() => expect(approve().hasAttribute('disabled')).toBe(false));
+  }, 30_000);
+
+  it('a coin that was checked has no "Try again" beside its tick', async () => {
+    mocks.request = { mode: 'manual', transport: 'popup', catId: CAT_ID };
+    mocks.coins = [CLEAN];
+    renderRoute();
+    await ledgerAsked();
+    await answerLedger({ ok: true, sats: 0 });
+    expect(await box()).toHaveProperty('checked', false);
+    expect(screen.queryByTestId('cat21-cat-unit-try-again')).toBeNull();
   }, 30_000);
 
   /** A bid on the cat, as the buyer's window gets it. */

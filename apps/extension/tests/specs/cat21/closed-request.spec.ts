@@ -1,6 +1,7 @@
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import { type BrowserContext, type Page, expect } from '@playwright/test';
 import * as btc from '@scure/btc-signer';
+import { clickThatClosesPopup } from '@tests/click-that-closes-popup';
 import { TEST_PASSWORD } from '@tests/mocks/constants';
 import {
   mockPlainSendAccount,
@@ -154,9 +155,7 @@ test.describe('the closed window of a signPsbt request', () => {
   async function cancelUnread(popup: Page, wallet: Page) {
     await expect(confirmButton(popup)).toBeDisabled();
     await waitForOpenRequests(popup, []);
-    const closes = popup.waitForEvent('close');
-    await popup.getByTestId('sign-psbt-deny-button').click();
-    await closes;
+    await clickThatClosesPopup(popup, popup.getByTestId('sign-psbt-deny-button'));
     await expect
       .poll(() => wallet.evaluate(async () => Object.keys(await chrome.storage.session.get(null))))
       .not.toContainEqual(expect.stringMatching(/^(?:open-request|request-note|undelivered)-/u));

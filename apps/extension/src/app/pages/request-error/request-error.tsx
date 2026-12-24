@@ -13,11 +13,20 @@ function useRequestErrorState() {
   const message = get(location.state, 'message') as string;
   const title = get(location.state, 'title') as string;
 
-  return { message, title };
+  // HACK -- Cat21: an end the site has no part in (`failedToSign`) asks for no report.
+  const isToReport = get(location.state, 'isToReport') !== false;
+
+  return { isToReport, message, title };
 }
 
 export function RequestError() {
-  const { message, title } = useRequestErrorState();
+  const { isToReport, message, title } = useRequestErrorState();
 
-  return <GenericError body={message} helpTextList={helpTextList} title={title} />;
+  return (
+    <GenericError
+      body={message}
+      helpTextList={isToReport ? helpTextList : undefined}
+      title={title}
+    />
+  );
 }

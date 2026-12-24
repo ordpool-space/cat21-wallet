@@ -11,6 +11,7 @@ import { listedOnMainnet } from '@tests/unit/listed-on-mainnet';
 import { segwitKey, segwitPayment, taprootPayment } from '@tests/unit/psbt-signing-wallet';
 
 import {
+  answeredFirst,
   assertCoinsApproved,
   assertCoinsFound,
   coinOnNetworkCopy,
@@ -261,6 +262,51 @@ describe('a coin on the named network', () => {
     timeout.mockRestore();
   });
 
+  it('is not asked for any more once the read is ended', async () => {
+    const ended = new AbortController();
+    const signals: (AbortSignal | null | undefined)[] = [];
+    vi.stubGlobal('fetch', (_: string, init: RequestInit) => {
+      signals.push(init.signal);
+      return new Promise((_, reject) =>
+        init.signal?.addEventListener('abort', () => reject(new Error('ended')))
+      );
+    });
+    const coins = ['01', '02', '03', '04', '05'].map(byte => ({ ...coin, txid: byte.repeat(32) }));
+    const read = readCoinsOnNetwork(coins, mainnet, ended.signal);
+    expect(signals.map(signal => signal?.aborted)).toEqual([false, false, false, false]);
+    ended.abort();
+    await read;
+    expect(signals.map(signal => signal?.aborted)).toEqual([true, true, true, true]);
+  });
+
+  it('counts every answer that came before the end, whatever is still open', async () => {
+    const ended = new AbortController();
+    const api = serve(mainnet, bothOn(mainnet));
+    const differing = { ...coin, amount: 1n };
+    const open = { ...coin, txid: '02'.repeat(32), outpoint: `${'02'.repeat(32)}:0` };
+    vi.stubGlobal('fetch', (url: string, init: RequestInit) =>
+      url.endsWith(coin.txid)
+        ? api.fetch(url)
+        : new Promise((_, reject) =>
+            init.signal?.addEventListener('abort', () => reject(new Error('ended')))
+          )
+    );
+    const read = readCoinsOnNetwork([open, differing], mainnet, ended.signal);
+    await new Promise(resolve => setTimeout(resolve));
+    ended.abort();
+    expect([...(await read)].map(([outpoint, { state }]) => [outpoint, state])).toEqual([
+      [open.outpoint, 'read-failed'],
+      [coin.outpoint, 'mismatch'],
+    ]);
+  });
+
+  it('is read again in the order of the answers before', () => {
+    const states = ['read-failed', 'not-found', 'found', undefined, 'not-found', 'found'] as const;
+    const coins = states.map((_, vout) => ({ ...coin, vout, outpoint: `${coin.txid}:${vout}` }));
+    const inOrder = answeredFirst(coins, outpoint => states[Number(outpoint.split(':')[1])]);
+    expect(inOrder.map(({ vout }) => vout)).toEqual([2, 5, 1, 4, 0, 3]);
+  });
+
   it.each([5_000.5, -1])('is a failed read when the amount is %d', async value => {
     serve(mainnet, [{ ...outputOn(mainnet), value }]);
     expect(await stateOf(coin, mainnet)).toBe('read-failed');
@@ -410,10 +456,37 @@ describe('the approval of a coin', () => {
     });
   });
 
-  it('holds when a coin shown as missing is found by now', async () => {
+  it('is refused for a coin the network contradicted before, whatever it says now', async () => {
+    const api = serve(mainnet, bothOn(mainnet));
+    const whose = { isSigned: true, isProven: true, areCoinsFixed: true };
+    await expect(approve('mismatch', mainnet, whose)).rejects.toThrow(coinOnNetworkCopy.mismatch);
+    expect(api.calls).toEqual([]);
+  });
+
+  it('holds when a coin shown as missing, which the request proves, is found by now', async () => {
     serve(mainnet, bothOn(mainnet));
-    const read = await approve('not-found', mainnet);
+    const read = await approve('not-found', mainnet, { isSigned: true, isProven: true });
     expect(read.get(coin.outpoint)?.state).toBe('found');
+  });
+
+  it.each(['not-found', 'read-failed'] as const)(
+    'ends when the fee it was given without is known by now (%s)',
+    async shown => {
+      serve(mainnet, bothOn(mainnet));
+      const whose = { isSigned: true, areCoinsFixed: true };
+      await expect(approve(shown, mainnet, whose)).rejects.toThrow(
+        'The fee of this request is known now, and you have not seen it yet, so nothing was signed. Start the request again from the site.'
+      );
+    }
+  );
+
+  it.each([
+    ['not-found', 503],
+    ['read-failed', undefined],
+  ] as const)('holds when a coin shown as %s has another reason by now', async (shown, answer) => {
+    serve(mainnet, answer);
+    const whose = { isSigned: true, areCoinsFixed: true };
+    await expect(approve(shown, mainnet, whose)).resolves.toBeInstanceOf(Map);
   });
 
   it('names a lasting reason before one that another read can lift', () => {

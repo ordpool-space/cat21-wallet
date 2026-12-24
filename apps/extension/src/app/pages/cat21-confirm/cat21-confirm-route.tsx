@@ -837,6 +837,14 @@ function Cat21ConfirmRoute() {
     }
   }
   const catUnitView = describeCatUnit(catUnit, fundingViewContext.linkFor);
+  // A person can read content again that could not be checked, instead of
+  // confirming it. The tick goes with the reread.
+  const catUnitUnchecked =
+    catUnit.status === 'needs-consent' && catUnit.reason === 'content-unknown';
+  function readCatCoinAgain() {
+    setConsentRefusal(null);
+    readConsentRequestsAgain();
+  }
   const fundingBox =
     fundingModel.kind === 'none' && pickerModel == null && mintLanding == null ? undefined : (
       <>
@@ -901,6 +909,7 @@ function Cat21ConfirmRoute() {
               />
             ) : undefined
           }
+          onTryAgain={catUnitUnchecked && !isSubmitting ? readCatCoinAgain : null}
         />
         {catUnitView.kind === 'refused' ? null : fundingBox}
       </>

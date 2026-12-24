@@ -18,7 +18,7 @@ import {
   followRequests,
   waitForOpenRequests,
 } from '../../fixtures/close-once-answered';
-import { confirmSignature } from '../../fixtures/confirm-signature';
+import { confirmSignature, confirmWithoutCheckedFee } from '../../fixtures/confirm-signature';
 import { test } from '../../fixtures/fixtures';
 import { startLoopbackBitcoinApi } from '../../fixtures/loopback-bitcoin-api';
 import {
@@ -513,7 +513,10 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     );
     // The commit was looked up on regtest, and electrs does not have it.
     await expectFromElectrs(await commitLookUp, 404);
-    await confirmSignature(revealRequest.popup);
+    await expect(
+      revealRequest.popup.getByTestId(SendCryptoAssetSelectors.PsbtFeeNamed)
+    ).toContainText('Fee according to the request:');
+    await confirmWithoutCheckedFee(revealRequest.popup);
     const signedReveal = btc.Transaction.fromPSBT(
       hexToBytes(signedHexOf(await revealRequest.response))
     );
