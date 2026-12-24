@@ -253,18 +253,15 @@ export function createSendTransaction({ coins, networkOf, conditions, post }: Se
 
     const key = `${order.networkId} ${spend.txid}`;
     const earlier = underway.get(key);
-    if (earlier) {
-      step.onJoined?.();
-      return earlier;
-    }
-    const sending = sendOnce(order, step, spend, network);
-    underway.set(key, sending);
+    const sending = earlier ?? sendOnce(order, step, spend, network);
+    if (earlier) step.onJoined?.();
+    else underway.set(key, sending);
     try {
       return await sending;
     } catch (err) {
       throw await toldWithEarlierTries(coins, spend.txid, err);
     } finally {
-      underway.delete(key);
+      if (!earlier) underway.delete(key);
     }
   };
 }

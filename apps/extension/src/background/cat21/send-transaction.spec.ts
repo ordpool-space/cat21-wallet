@@ -713,6 +713,21 @@ describe('a transaction whose earlier try may have been sent', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
+  it.each(['busy', 'refused'])('is not called unsent by either of two calls: %s', async end => {
+    const { condition, post, worker } = await afterUnknownTry();
+    const onJoined = vi.fn();
+    const inUse = Promise.withResolvers<void>();
+    // The first call waits here until the second has joined it.
+    condition.mockReturnValueOnce(inUse.promise);
+    post.mockResolvedValueOnce(new Response('busy, retry shortly', { status: 503 }));
+    const both = [worker.send(order(TX_A)), worker.send(order(TX_A), { onJoined })].map(toldOf);
+    await vi.waitFor(() => expect(onJoined).toHaveBeenCalledTimes(1));
+    if (end === 'busy') inUse.resolve();
+    else inUse.reject(new SendRefusedError('locked'));
+    for (const told of await Promise.all(both)) expect(told).toMatch(maybeSent);
+    expect(post).toHaveBeenCalledTimes(end === 'busy' ? 2 : 1);
+  });
+
   it('is called unsent once the node turned that try down', async () => {
     const { condition, post, startWorker } = browserSession();
     const { send } = startWorker();
