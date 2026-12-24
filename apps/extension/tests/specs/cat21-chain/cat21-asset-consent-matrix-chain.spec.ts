@@ -15,7 +15,7 @@ import {
   approveUntilBroadcast,
   captureCat21Result,
   cat21OrdKeyOf,
-  fundAddress,
+  fundCleanCoin,
   getCat21OrdCatPlace,
   getCatNumber,
   installRegtestRoutes,
@@ -305,7 +305,7 @@ test.describe('the asset-safety matrix, the wallet’s rows (regtest chain truth
       extensionId,
       () => onboardingPage.signInWithTestAccount(extensionId)
     );
-    fundAddress(paymentAddress, 0.001);
+    await fundCleanCoin(paymentAddress, 0.001);
     const coin = await extrasCoin(ordinalsAddress);
     const recipient = newRegtestAddress('bech32m');
 
@@ -341,7 +341,7 @@ test.describe('the asset-safety matrix, the wallet’s rows (regtest chain truth
       extensionId,
       () => onboardingPage.signInWithTestAccount(extensionId)
     );
-    fundAddress(paymentAddress, 0.001);
+    await fundCleanCoin(paymentAddress, 0.001);
     const coin = await extrasCoin(ordinalsAddress);
 
     await sendFromMyCats(page, extensionId, coin, ordinalsAddress);
@@ -368,7 +368,7 @@ test.describe('the asset-safety matrix, the wallet’s rows (regtest chain truth
       extensionId,
       () => onboardingPage.signInWithTestAccount(extensionId)
     );
-    fundAddress(paymentAddress, 0.001);
+    await fundCleanCoin(paymentAddress, 0.001);
     const coin = await extrasCoin(ordinalsAddress);
 
     // Agent mode on with the default policy, then the agent's request as the
@@ -414,7 +414,7 @@ test.describe('the asset-safety matrix, the wallet’s rows (regtest chain truth
         extensionId,
         () => onboardingPage.signInWithTestAccount(extensionId)
       );
-      fundAddress(paymentAddress, 0.001);
+      await fundCleanCoin(paymentAddress, 0.001);
       const coin = await seededCoin(ordinalsAddress, extra);
       const before = await seededOutput(coin);
       const items = leavingItemsOf(coin, before);
@@ -455,7 +455,7 @@ test.describe('the asset-safety matrix, the wallet’s rows (regtest chain truth
         extensionId,
         () => onboardingPage.signInWithTestAccount(extensionId)
       );
-      fundAddress(paymentAddress, 0.001);
+      await fundCleanCoin(paymentAddress, 0.001);
       const coin = await seededCoin(ordinalsAddress, extra);
       const before = await seededOutput(coin);
       const items = leavingItemsOf(coin, before);

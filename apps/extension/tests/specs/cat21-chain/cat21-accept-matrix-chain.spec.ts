@@ -22,7 +22,6 @@ import { test } from '../../fixtures/fixtures';
 import {
   type BroadcastCapture,
   approveUntilBroadcast,
-  fundAddress,
   fundCleanCoin,
   getAddressUtxos,
   getEsploraOutspend,
@@ -96,7 +95,7 @@ async function buyerBid(
   const buyer = btc.p2wpkh(secp.getPublicKey(BUYER_PRIV, true), REGTEST);
   const buyerAddress = buyer.address;
   if (!buyerAddress) throw new Error('no buyer address');
-  fundAddress(buyerAddress, 0.01);
+  await fundCleanCoin(buyerAddress, 0.01);
   await waitElectrsSynced();
   const funding = await waitForUtxoAt(buyerAddress, 1_000_000);
   const bid = buildCat21BidPsbt({
@@ -358,7 +357,7 @@ test.describe('the asset-safety matrix, rows 3 and 4: the wallet accepts a bid a
       extensionId,
       () => onboardingPage.signInWithTestAccount(extensionId)
     );
-    fundAddress(paymentAddress, 0.001);
+    await fundCleanCoin(paymentAddress, 0.001);
     const coin = await seedCatCoin({ ordinalsAddress });
     const before = await getStockOrdOutput(`${coin.txid}:${coin.vout}`);
 

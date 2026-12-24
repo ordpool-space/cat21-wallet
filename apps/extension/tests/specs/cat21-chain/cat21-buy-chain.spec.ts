@@ -4,7 +4,7 @@ import * as btc from '@scure/btc-signer';
 
 import { test } from '../../fixtures/fixtures';
 import {
-  fundAddress,
+  fundCleanCoin,
   getCatIdAtOutput,
   getCatNumber,
   getEsploraTx,
@@ -72,7 +72,7 @@ test.describe('CAT-21 buy (regtest chain truth)', () => {
 
     // Fund the buyer (the wallet). Mint a cat owned by a SELLER (non-wallet),
     // with a separate seller payment address.
-    const fundingTxid = fundAddress(buyerFundingAddress, 0.001);
+    const { txid: fundingTxid } = await fundCleanCoin(buyerFundingAddress, 0.001);
     const sellerCatAddress = newRegtestAddress('bech32m');
     const sellerPaymentAddress = newRegtestAddress('bech32');
     const catMintTxid = mintCatViaRawTx(sellerCatAddress);

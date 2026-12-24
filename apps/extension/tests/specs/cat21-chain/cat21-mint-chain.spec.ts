@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 
 import { test } from '../../fixtures/fixtures';
 import {
-  fundAddress,
+  fundCleanCoin,
   getEsploraTx,
   installRegtestRoutes,
   mine,
@@ -64,7 +64,7 @@ test.describe('CAT-21 mint (regtest chain truth)', () => {
     // 3. Fund the wallet on-chain, then wait until electrs + cat21-ord have
     //    indexed the funding output (the mint's content-scan reads cat21-ord
     //    for every candidate funding UTXO).
-    const fundingTxid = fundAddress(fundingAddress, 0.001);
+    const { txid: fundingTxid } = await fundCleanCoin(fundingAddress, 0.001);
     await waitElectrsSynced();
     const fundingTx = await getEsploraTx(fundingTxid);
     const fundingVout = fundingTx.vout.findIndex(o => o.scriptpubkey_address === fundingAddress);

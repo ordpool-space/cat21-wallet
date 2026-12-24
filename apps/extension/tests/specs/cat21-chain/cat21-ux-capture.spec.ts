@@ -17,7 +17,6 @@ import {
   openCoinList,
 } from './cost-line-expect';
 import {
-  fundAddress,
   fundCleanCoin,
   getCatIdAtOutput,
   getCatNumber,
@@ -261,7 +260,7 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     const { fundingAddress, ordinalsAddress } = await signInFresh(page, extensionId, m =>
       onboardingPage.signInExistingUser(m)
     );
-    fundAddress(fundingAddress, 0.001);
+    await fundCleanCoin(fundingAddress, 0.001);
     mine(1);
     // "My cats" lists the cats at both addresses of the account: a cat at the
     // Taproot address, where the wallet receives cats, with its actions, and a
@@ -489,7 +488,7 @@ test.describe('CAT-21 wallet screens for the UX review (regtest)', () => {
     const { fundingAddress, ordinalsAddress } = await signInFresh(page, extensionId, m =>
       onboardingPage.signInExistingUser(m)
     );
-    fundAddress(fundingAddress, 0.001);
+    await fundCleanCoin(fundingAddress, 0.001);
     mine(1);
     await waitElectrsSynced();
     const { buy } = await catsToTradeFrom(ordinalsAddress);

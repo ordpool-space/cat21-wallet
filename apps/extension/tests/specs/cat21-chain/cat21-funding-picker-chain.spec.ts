@@ -361,6 +361,8 @@ test.describe('CAT-21 coin picker on the manual confirm dialog (regtest)', () =>
 
     // A second coin arrives; the next dialog, opened at once, lists it: the
     // dialog reads the set fresh instead of serving the cached one.
+    // `fundAddress` and not `fundCleanCoin`, which waits for both indexes: the dialog has
+    // to open at once, and it lists the coin whatever the coin carries.
     const secondTxid = fundAddress(fundingAddress, 0.001);
     mine(1);
     await waitElectrsSynced();

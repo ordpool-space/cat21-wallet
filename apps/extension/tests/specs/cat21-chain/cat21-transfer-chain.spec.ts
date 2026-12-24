@@ -4,7 +4,7 @@ import { test } from '../../fixtures/fixtures';
 import {
   approveUntilBroadcast,
   cat21OrdKeyOf,
-  fundAddress,
+  fundCleanCoin,
   getCatIdAtOutput,
   getCatNumber,
   getEsploraTx,
@@ -58,7 +58,7 @@ test.describe('CAT-21 transfer (regtest chain truth)', () => {
 
     // Fund the native-segwit address (pays the transfer fee — the cat UTXO is
     // preserved, never spent for fees).
-    const fundingTxid = fundAddress(fundingAddress, 0.001);
+    const { txid: fundingTxid } = await fundCleanCoin(fundingAddress, 0.001);
     // Mint a cat OWNED by the wallet: a real nLockTime=21 tx to its taproot addr.
     const catMintTxid = mintCatViaRawTx(ordinalsAddress);
 

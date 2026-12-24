@@ -5,7 +5,7 @@ import { test } from '../../fixtures/fixtures';
 import {
   type BroadcastCapture,
   approveUntilBroadcast,
-  fundAddress,
+  fundCleanCoin,
   getEsploraTx,
   installRegtestRoutes,
   mine,
@@ -46,7 +46,7 @@ async function mintToMiner(
 ): Promise<string> {
   await switchToRegtestNetwork(page, extensionId);
   const fundingAddress = await readReceiveAddress(page, extensionId, 'btc');
-  const fundingTxid = fundAddress(fundingAddress, 0.001);
+  const { txid: fundingTxid } = await fundCleanCoin(fundingAddress, 0.001);
   await waitElectrsSynced();
   const fundingTx = await getEsploraTx(fundingTxid);
   const fundingVout = fundingTx.vout.findIndex(o => o.scriptpubkey_address === fundingAddress);

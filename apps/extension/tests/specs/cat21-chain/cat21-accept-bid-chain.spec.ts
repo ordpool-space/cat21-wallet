@@ -12,7 +12,7 @@ import { expectProceedsDetails, expectProceedsLine } from './cost-line-expect';
 import {
   approveUntilBroadcast,
   cat21OrdKeyOf,
-  fundAddress,
+  fundCleanCoin,
   getCatIdAtOutput,
   getEsploraTx,
   installRegtestRoutes,
@@ -90,7 +90,7 @@ test.describe('CAT-21 accept bid (regtest chain truth)', () => {
     const buyerP2wpkh = btc.p2wpkh(buyerPub, REGTEST);
     const buyerAddress = buyerP2wpkh.address;
     if (!buyerAddress) throw new Error('failed to derive buyer address');
-    fundAddress(buyerAddress, 0.01);
+    await fundCleanCoin(buyerAddress, 0.01);
     await waitElectrsSynced();
     const buyerFunding = await waitForUtxoAt(buyerAddress, 1_000_000);
 

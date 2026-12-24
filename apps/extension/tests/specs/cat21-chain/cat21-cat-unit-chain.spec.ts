@@ -18,7 +18,7 @@ import {
   captureCat21Result,
   cat21OrdKeyOf,
   catWithBonusCatOnOneSat,
-  fundAddress,
+  fundCleanCoin,
   getCatNumber,
   getEsploraTx,
   installRegtestRoutes,
@@ -114,7 +114,7 @@ async function bidOnCatWithBonusCat(page: Page, extensionId: string) {
   const buyerP2wpkh = btc.p2wpkh(secp.getPublicKey(BUYER_PRIV, true), REGTEST);
   const buyerAddress = buyerP2wpkh.address;
   if (!buyerAddress) throw new Error('failed to derive buyer address');
-  fundAddress(buyerAddress, 0.01);
+  await fundCleanCoin(buyerAddress, 0.01);
   await waitElectrsSynced();
   const buyerFunding = await waitForUtxoAt(buyerAddress, 1_000_000);
   const bid = buildCat21BidPsbt({
@@ -170,7 +170,7 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
 
     const fundingAddress = await readReceiveAddress(page, extensionId, 'btc');
     const ordinalsAddress = await readReceiveAddress(page, extensionId, 'btc-taproot');
-    fundAddress(fundingAddress, 0.001);
+    await fundCleanCoin(fundingAddress, 0.001);
     const { firstMintTxid, moveTxid } = catWithBonusCatOnOneSat(ordinalsAddress);
     await waitElectrsSynced();
     const catId = firstMintTxid;
@@ -353,7 +353,7 @@ test.describe('CAT-21 cat unit (regtest chain truth)', () => {
 
     const fundingAddress = await readReceiveAddress(page, extensionId, 'btc');
     const ordinalsAddress = await readReceiveAddress(page, extensionId, 'btc-taproot');
-    fundAddress(fundingAddress, 0.001);
+    await fundCleanCoin(fundingAddress, 0.001);
     const { firstMintTxid, secondMintTxid, mergeTxid } = twoCatsOnTwoSats(ordinalsAddress);
     await waitElectrsSynced();
     const catId = firstMintTxid;
