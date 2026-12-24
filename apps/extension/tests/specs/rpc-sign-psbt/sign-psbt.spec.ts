@@ -23,6 +23,7 @@ import {
 import { RpcErrorCode, type RpcParams, type signPsbt } from '@leather.io/rpc';
 
 import { test } from '../../fixtures/fixtures';
+import { takeUxPicture } from '../../fixtures/ux-picture';
 
 // HACK -- Cat21: a broadcast answer counts only when it is a txid (64 hex,
 // ordpool-sdk's txidFromBroadcastResponse), so the mocked answer is one; the
@@ -407,6 +408,44 @@ test.describe('Sign PSBT', () => {
     );
     */
     test.expect(result).toEqual(createExpectedError(4002, 'Failed to broadcast transaction'));
+  });
+
+  // HACK -- Cat21: the server's answer does not say whether the network has it.
+  test('that an unknown outcome is told as unknown', async ({ page, context }) => {
+    const psbt = createTestPsbt();
+    const requestPromise = interceptBroadcastRequest(context, route =>
+      route.fulfill({ status: 502, body: 'an error, it failed' })
+    );
+    const popupOpened = context.waitForEvent('page');
+    const answer = initiatePsbtSigning(page)({
+      network: LOOPBACK_TESTNET,
+      hex: bytesToHex(psbt.toPSBT()),
+      broadcast: true,
+    });
+    const popup = await popupOpened;
+    await popup.setViewportSize({ width: 390, height: 600 });
+    await confirmSignature(popup);
+
+    const request = await requestPromise;
+    const result = await answer;
+    test.expect(result).toEqual({
+      ...createExpectedError(-32603, 'It is not known whether the transaction was sent.', {
+        txid: txidOf(request, psbt),
+      }),
+      id: test.expect.any(String),
+    });
+    await test
+      .expect(popup.getByText('The transaction may have been sent'))
+      .toBeInViewport({ ratio: 1 });
+    await test
+      .expect(
+        popup.getByText(
+          'Check your activity before you try again. If you send again now, you could pay twice.'
+        )
+      )
+      .toBeInViewport({ ratio: 1 });
+    await test.expect(popup.getByText('Close window')).toBeInViewport({ ratio: 1 });
+    await takeUxPicture(popup, 'outcome-unknown-sign-psbt-390');
   });
 
   test.describe('Taproot inputs', () => {

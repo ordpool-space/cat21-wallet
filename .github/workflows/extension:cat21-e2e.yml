@@ -112,6 +112,7 @@ jobs:
             tests/specs/rpc-send-transfer \
             tests/specs/rpc-sign-psbt \
             tests/specs/security \
+            tests/specs/send/reviewed-send.spec.ts \
             tests/specs/send/send-btc \
             tests/specs/settings \
             tests/specs/store-migrations \

@@ -19,6 +19,7 @@ import { preciseFeesFixture } from 'ordpool-sdk/testing';
 import type { RpcParams, sendTransfer } from '@leather.io/rpc';
 
 import { test } from '../../fixtures/fixtures';
+import { takeUxPicture } from '../../fixtures/ux-picture';
 
 // The transaction it comes from has its txid, so the wallet signs it.
 const coin = paymentCoin('a1', 200_000);
@@ -133,6 +134,43 @@ test.describe('RPC: sendTransfer', () => {
       { address: RECIPIENT, sats: 900 },
       { address: PAYMENT_ADDRESS, sats: changeSats },
     ]);
+  });
+
+  // HACK -- Cat21: the server's answer does not say whether the network has it.
+  test('that an unknown outcome is told as unknown', async ({ page, context }) => {
+    await context.route('**/api/tx', async route => {
+      sent.push(route.request().postData() ?? '');
+      await route.fulfill({ status: 502, body: 'an error, it failed' });
+    });
+    const popupOpened = context.waitForEvent('page');
+    const answer = openSendTransfer(page)(baseParams);
+    const popup = await popupOpened;
+    await popup.setViewportSize({ width: 390, height: 600 });
+    await popup.locator('text="Approve"').click();
+
+    const result = await answer;
+    test.expect(sent).toHaveLength(1);
+    test.expect(result).toEqual({
+      id: test.expect.any(String),
+      jsonrpc: '2.0',
+      error: {
+        code: -32603,
+        message: 'It is not known whether the transaction was sent.',
+        data: { txid: readTransaction(sent[0]).txid },
+      },
+    });
+    await test
+      .expect(popup.getByText('The transaction may have been sent'))
+      .toBeInViewport({ ratio: 1 });
+    await test
+      .expect(
+        popup.getByText(
+          'Check your activity before you try again. If you send again now, you could pay twice.'
+        )
+      )
+      .toBeInViewport({ ratio: 1 });
+    await test.expect(popup.getByRole('button', { name: 'Go home' })).toBeInViewport({ ratio: 1 });
+    await takeUxPicture(popup, 'outcome-unknown-send-transfer-390');
   });
 
   test('that the request can be cancelled', async ({ page, context }) => {

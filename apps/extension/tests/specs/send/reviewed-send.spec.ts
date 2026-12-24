@@ -14,6 +14,7 @@ import { SharedComponentsSelectors } from '@tests/selectors/shared-component.sel
 
 import { test } from '../../fixtures/fixtures';
 import { readReview, shownBtc } from '../../fixtures/shown-send';
+import { takeUxPicture } from '../../fixtures/ux-picture';
 
 /**
  * The review of a send in the popup page: it says before the button when one of its
@@ -162,6 +163,7 @@ test('a send whose outcome is unknown says so, and leads home only', async ({
   expect(sent).toHaveLength(1);
   const home = page.getByRole('button', { name: 'Go home' });
   await expect(home).toBeInViewport({ ratio: 1 });
+  await takeUxPicture(page, 'outcome-unknown-send-390');
   await home.click();
   await expect(sendPage.broadcastErrorTitle).toBeHidden();
   await expect(page.getByTestId(HomePageSelectors.HomePageContainer)).toBeVisible();

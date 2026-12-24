@@ -17,6 +17,7 @@ import { ActivitySelectors } from '@tests/selectors/activity.selectors';
 import type { BitcoinTx } from '@leather.io/models';
 
 import { test } from '../../fixtures/fixtures';
+import { takeUxPicture } from '../../fixtures/ux-picture';
 
 // HACK -- Cat21: the list's own reads wait behind the sign-in scan of the account's
 // addresses, in the request limiter of packages/query (bitcoin-rate-limiter.ts).
@@ -146,6 +147,7 @@ test.describe('Bitcoin RBF increase fee', () => {
       })
     );
     expect(covered).toEqual([]);
+    await takeUxPicture(page, 'outcome-unknown-increase-fee-390');
 
     // Another page still shows it; a key closes it.
     await mint.click();
