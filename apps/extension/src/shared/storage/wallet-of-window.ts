@@ -286,6 +286,8 @@ function assertLoaded() {
 let own: string | null | undefined;
 /** Set for good once another wallet is stored, or none any more. */
 let old: 'removed' | 'changed' | null = null;
+/** Set for good after a change whose outcome is not known, see `forgettingWhenUnknown`. */
+let hasLostTrack = false;
 /** While this window stores or removes a wallet, its state is not the one that is stored. */
 let isChanging = false;
 /** The state redux-persist wanted to store meanwhile. */
@@ -328,7 +330,19 @@ export function subscribeToOldWindow(listener: () => void) {
   return () => void listeners.delete(listener);
 }
 
-/** For what this window has others do to its wallet; `undefined` while it does not know it. */
+/**
+ * Whether this window lost its wallet: it was told so, or it cannot say any more which one is
+ * stored. It touches nothing beside the wallet from then on. A window that did not read its
+ * wallet yet has not lost it, and neither has the service worker, which has none of its own.
+ */
+export function hasLostWallet() {
+  return old !== null || hasLostTrack;
+}
+
+/**
+ * For what this window has others do to its wallet. `undefined` while it does not know it and
+ * also once it lost it; `hasLostWallet` tells these two apart.
+ */
 export function ownWalletId() {
   return old === null ? own : undefined;
 }
@@ -482,7 +496,10 @@ async function forgettingWhenUnknown<T>(step: () => Promise<T>) {
   try {
     return await step();
   } catch (error) {
-    if (error instanceof StoredWalletError && error.refusal === 'unknown') own = undefined;
+    if (error instanceof StoredWalletError && error.refusal === 'unknown') {
+      own = undefined;
+      hasLostTrack = true;
+    }
     throw error;
   }
 }

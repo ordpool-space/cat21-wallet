@@ -4,13 +4,19 @@
  * removal would put the whole list back. Each of these steps has its turn, under a lock of
  * its own that is never asked for inside another one.
  */
-import { WALLET_ID_KEY, ownWalletId } from './wallet-of-window';
+import { WALLET_ID_KEY, hasLostWallet, ownWalletId } from './wallet-of-window';
 
 export const LOGS_KEY = 'logs';
 export const ANALYTICS_QUEUE_KEY = 'backgroundAnalyticsRequests';
 
 async function inTurn<T>(step: () => Promise<T>): Promise<T> {
   return await navigator.locks.request('cat21-appended-lists', step);
+}
+
+/** Whether the lists beside the stored wallet are those of the window that knew `own` as its wallet. */
+function isOwnList(own: string | null | undefined, storedId: unknown) {
+  if (hasLostWallet()) return false;
+  return own === undefined || (storedId ?? null) === own;
 }
 
 /** Adds to a list. A window whose wallet is not the stored one any more adds nothing. */
@@ -21,7 +27,7 @@ export function changeList(
   const own = ownWalletId();
   return inTurn(async () => {
     const stored = await chrome.storage.local.get([key, WALLET_ID_KEY]);
-    if (typeof own === 'string' && stored[WALLET_ID_KEY] !== own) return;
+    if (!isOwnList(own, stored[WALLET_ID_KEY])) return;
     await chrome.storage.local.set({ [key]: change(stored[key]) });
   });
 }
@@ -31,7 +37,7 @@ export function takeList(key: typeof ANALYTICS_QUEUE_KEY): Promise<unknown> {
   const own = ownWalletId();
   return inTurn(async () => {
     const stored = await chrome.storage.local.get([key, WALLET_ID_KEY]);
-    if (typeof own === 'string' && stored[WALLET_ID_KEY] !== own) return undefined;
+    if (!isOwnList(own, stored[WALLET_ID_KEY])) return undefined;
     if (stored[key] !== undefined) await chrome.storage.local.remove(key);
     return stored[key];
   });
