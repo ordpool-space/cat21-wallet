@@ -727,6 +727,38 @@ describe('coins in use are why an action falls short', () => {
     await act(() => new Promise<void>(resolve => setTimeout(resolve, 300)));
     expect(result.current).toBeNull();
   });
+
+  it('not when the new cat could not land on one of them', async () => {
+    const inUse = coin('e', 100_000);
+    function depsWhere(satpoint: string | null) {
+      return {
+        ...previewDeps([small], outpoint =>
+          Promise.resolve(outpoint === outpointOf(inUse) ? NAMED : 'clean')
+        ),
+        catUtxoContent: {
+          inspectCatUtxo: () =>
+            Promise.resolve({
+              indexed: true,
+              assets: [
+                {
+                  kind: 'inscription' as const,
+                  inscriptionId: normalizeInscriptionId(INSCRIPTION_ID),
+                  number: 9,
+                  satpoint,
+                  sat: null,
+                  ...(satpoint === null ? { notFound: true as const } : {}),
+                },
+              ],
+              runeNames: [],
+              runeBalances: null,
+            }),
+        },
+      };
+    }
+    expect(await wouldPayWith([inUse], MINT, depsWhere(null))).toBe(false);
+    const placed = `${outpointOf(inUse)}:50000`;
+    expect(await wouldPayWith([inUse], MINT, depsWhere(placed))).toBe(true);
+  });
 });
 
 describe('describeCostLine over the real SDK simulation', () => {
