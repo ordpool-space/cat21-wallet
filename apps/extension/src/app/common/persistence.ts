@@ -114,6 +114,8 @@ export const queryClient = new QueryClient({
 // cat-ownership graph; `bitcoin-address-*` and `mempool-*` carry
 // addresses too. Add a key here BEFORE introducing a new query that
 // includes any address-shaped value.
+//
+// A stored cache that holds such a key is not restored, and it is removed at the start.
 const CAT21_PRIVACY_LEAK_KEY_PREFIXES = [
   'cat21-ord-',
   'http-cat21-ord-',
@@ -122,6 +124,10 @@ const CAT21_PRIVACY_LEAK_KEY_PREFIXES = [
   'mempool-address-',
   // Its key holds the intent, whose `recipient` is a destination address.
   'cat21-funding-preview',
+  // Its key holds the same intent and the outpoints of the account's own coins.
+  'cat21-funding-held',
+  // Its key holds the bid to accept, with its addresses and the cat's outpoint.
+  'cat21-accept-consent-request',
   // Its key holds a cat UTXO's outpoint, its data the cats on it; a stored read
   // would also stand in for the fresh one the next dialog needs.
   'cat21-cat-unit',
@@ -138,11 +144,29 @@ function isPrivacyLeakingQueryKey(queryKey: readonly unknown[]): boolean {
   return CAT21_PRIVACY_LEAK_KEY_PREFIXES.some(prefix => head.startsWith(prefix));
 }
 
+// HACK -- Cat21: the filter on writing cannot reach what is stored already, and the
+// library writes only once a query changes.
+const persisterWithoutPrivacyLeaks = {
+  ...chromeStorageLocalPersister,
+  async restoreClient() {
+    try {
+      const stored = await chromeStorageLocalPersister.restoreClient();
+      if (!stored?.clientState.queries.some(query => isPrivacyLeakingQueryKey(query.queryKey)))
+        return stored;
+    } catch (error) {
+      logger.error('The stored query cache cannot be read and is removed', error);
+    }
+    await chromeStorageLocalPersister.removeClient();
+    return undefined;
+  },
+};
+
 export function persistAndRenderApp(renderApp: () => void) {
   if (!IS_TEST_ENV) {
     void persistQueryClient({
       queryClient,
-      persister: chromeStorageLocalPersister,
+      // HACK -- Cat21: upstream passes `chromeStorageLocalPersister` itself.
+      persister: persisterWithoutPrivacyLeaks,
       buster: VERSION,
       dehydrateOptions: {
         shouldDehydrateQuery: query => !isPrivacyLeakingQueryKey(query.queryKey),
