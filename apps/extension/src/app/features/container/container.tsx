@@ -26,6 +26,8 @@ import { useHasStateRehydrated } from '@app/store';
 
 import { useSyncAddressMonitor } from '../address-monitor/use-sync-address-monitor';
 import { useRestoreFormState } from '../popup-send-form-restoration/use-restore-form-state';
+// HACK -- Cat21: see its use below.
+import { OldWindow } from './old-window';
 
 initalizeAnalytics();
 
@@ -70,14 +72,17 @@ export function Container() {
       <InAppMessages />
       {/* HACK -- Cat21: the message that stays until it is closed. */}
       <KeptToast />
-      <ContainerLayout>
-        {/* HACK -- Cat21: tells the gates which page is open. Upstream:
-        <Outlet context={{ isShowingSwitchAccount, setIsShowingSwitchAccount }} />
-        */}
-        <OpenPageProvider>
+      {/* HACK -- Cat21: for a window whose wallet is not the stored one any more. */}
+      <OldWindow>
+        <ContainerLayout>
+          {/* HACK -- Cat21: tells the gates which page is open. Upstream:
           <Outlet context={{ isShowingSwitchAccount, setIsShowingSwitchAccount }} />
-        </OpenPageProvider>
-      </ContainerLayout>
+          */}
+          <OpenPageProvider>
+            <Outlet context={{ isShowingSwitchAccount, setIsShowingSwitchAccount }} />
+          </OpenPageProvider>
+        </ContainerLayout>
+      </OldWindow>
     </>
   );
 }

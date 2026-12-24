@@ -3418,7 +3418,9 @@ describe('B-31: the spend ledger has one writer, the service worker', () => {
     const bookings = hook.match(/await bookBeforeSigning\(psbt, inputIndexes\);/gu) ?? [];
     expect(signatures.length).toBeGreaterThan(0);
     expect(bookings.length).toBe(signatures.length);
-    expect(hook).toMatch(/async function bookBeforeSigning\([^)]*\) \{\s*await bookOrRefuse\(/u);
+    expect(hook).toMatch(
+      /async function bookBeforeSigning\([^)]*\) \{\s*await assertSigningOwnWallet\(\);\s*await bookOrRefuse\(/u
+    );
     // Each popup signer compares the transaction with what the window shows and
     // books it, before anything is signed.
     for (const signer of ['signWithConfirmation', 'signSilently', 'signBidInputs']) {
@@ -4598,5 +4600,64 @@ describe('the password page (app/routes/to-unlock.tsx)', () => {
     expect(code).toMatch(
       /toErrorPage\([^)]*\) \{[^}]*?return navigate\(RouteUrls\.SendBtcError, \{/u
     );
+  });
+});
+
+describe('a window writes only the wallet it was opened with', () => {
+  const SRC = join(EXTENSION_ROOT, 'src');
+  const sources = findFiles([SRC], ['.ts', '.tsx'])
+    .filter(file => !file.includes('.spec.'))
+    .map(file => ({ file: relative(SRC, file), code: liveCode(read(file)) }));
+  function filesWith(pattern: RegExp) {
+    return sources
+      .filter(({ code }) => pattern.test(code))
+      .map(({ file }) => file)
+      .sort();
+  }
+  const owner = 'shared/storage/wallet-of-window.ts';
+
+  it('one file has the lock and the id of the stored wallet', () => {
+    expect(filesWith(/['"`]cat21-stored-wallet['"`]/u)).toEqual([owner]);
+    expect(filesWith(/['"`]cat21:wallet-generation['"`]/u)).toEqual([owner]);
+    expect(filesWith(/\[WALLET_ID_KEY\]: /u)).toEqual([owner]);
+    const code = liveCode(read(join(SRC, owner)));
+    expect(code.match(/navigator\.locks/gu)).toHaveLength(1);
+  });
+
+  it('every write to the local storage is a known one, and none beside the owner names the state', () => {
+    // Whoever writes under another key does it beside the wallet, or in turn (see each file).
+    expect(filesWith(/storage\.local\.(?:set|remove|clear)\(/u)).toEqual([
+      'app/common/persistence.ts',
+      'background/monitors/address-monitor.ts',
+      'shared/storage/appended-lists.ts',
+      owner,
+    ]);
+    const persistence = liveCode(read(join(SRC, 'app/common/persistence.ts')));
+    const beforeSets = persistence.split('chrome.storage.local.set(').slice(0, -1);
+    expect(beforeSets.length).toBeGreaterThan(0);
+    for (const before of beforeSets) expect(before).toMatch(/whileOwnWallet\(\(\) => $/u);
+  });
+
+  it('no step inside the lock sends a message or asks for another lock', () => {
+    const code = liveCode(read(join(SRC, owner)));
+    expect(code).not.toMatch(/sendMessage|fetch\(|runtime\./u);
+    expect(Array.from(code.matchAll(/^import .* from '([^']+)'/gmu), m => m[1])).toEqual([]);
+  });
+
+  it('no page answers for the service worker', () => {
+    expect(filesWith(/\bsendResponse\(/u)).toEqual([
+      'background/messaging/internal-methods/message-handler.ts',
+    ]);
+  });
+
+  it('every signature asks for the own wallet', () => {
+    expect(filesWith(/await assertSigningOwnWallet\(\)/u)).toEqual([
+      'app/common/cat21-orderbook/use-cat21-session-signer.ts',
+      'app/features/psbt-signer/hooks/use-psbt-signing-gate.ts',
+      'app/pages/cat21-confirm/use-cat21-rpc-deps.ts',
+      'app/pages/rpc-sign-bip322-message/use-sign-bip322-message.ts',
+      'app/pages/rpc-sign-psbt/descriptor-psbt.hooks.ts',
+      'app/store/accounts/blockchain/bitcoin/bitcoin.hooks.ts',
+    ]);
   });
 });

@@ -1,3 +1,5 @@
+// HACK -- Cat21: see its use below.
+import { usePhraseOnScreen } from '@app/common/phrase-on-screen';
 import { Content } from '@app/components/layout';
 import { Header } from '@app/components/layout/headers/header';
 import { HeaderBackButton } from '@app/components/layout/headers/header-back-button';
@@ -12,6 +14,8 @@ import { SecretKey } from '@app/ui/components/secret-key/secret-key';
 
 export function UnlockedViewSecretKey() {
   const activeWalletSecretKey = useActiveWalletSecretKey();
+  // HACK -- Cat21: it may be written down now.
+  usePhraseOnScreen('stored');
 
   return (
     <>

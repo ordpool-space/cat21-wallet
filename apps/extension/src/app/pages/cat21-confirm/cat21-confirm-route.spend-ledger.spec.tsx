@@ -25,6 +25,7 @@ import { SendRefusedError } from '@shared/cat21/send-refusals';
 import type { HeldAs } from '@shared/cat21/spent-outpoints';
 import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
 import { RouteUrls } from '@shared/route-urls';
+import { openStoredWallet } from '@shared/storage/wallet-of-window';
 
 import { postBidToCat21Orderbook } from '@app/common/cat21-orderbook/cat21-orderbook-client';
 import { readAgainInterval } from '@app/common/hooks/use-read-again-while-held';
@@ -244,7 +245,7 @@ vi.mock('@leather.io/services', async importOriginal => ({
 // The signing libraries do not load in jsdom; no case signs.
 vi.mock('@leather.io/bitcoin', () => ({}));
 
-beforeEach(() => {
+beforeEach(async () => {
   mocks.ledger = null;
   mocks.connects = 0;
   mocks.request = { mode: 'autonomous', transport: 'mcp-nmh' };
@@ -260,6 +261,9 @@ beforeEach(() => {
   mocks.sendMessage.mockClear();
   vi.stubGlobal('chrome', {
     storage: {
+      onChanged: { addListener: () => undefined },
+      // No wallet is stored, and the window was opened so.
+      local: { get: () => Promise.resolve({}) },
       session: {
         get: (keys: string[] | string) => {
           const all: Record<string, unknown> = {
@@ -272,6 +276,7 @@ beforeEach(() => {
                 ...(mocks.request.catId ? { catId: mocks.request.catId } : {}),
               },
               transport: mocks.request.transport,
+              walletId: null,
               stashedAt: Date.now(),
             },
           };
@@ -312,6 +317,7 @@ beforeEach(() => {
       },
     },
   });
+  await openStoredWallet();
 });
 
 afterEach(() => {
