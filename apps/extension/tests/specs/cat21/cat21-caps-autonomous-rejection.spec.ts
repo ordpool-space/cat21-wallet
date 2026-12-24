@@ -53,8 +53,11 @@ test.describe('CAT-21 caps bind the real autonomous (Path 3 / NMH) pipeline', ()
     const requestId = 'e2e-autonomous-overcap';
     await page.evaluate(
       async ({ id, recipient }) => {
+        const idKey = 'cat21:wallet-generation';
+        const { [idKey]: walletId = null } = await chrome.storage.local.get(idKey);
         await chrome.storage.session.set({
           [`cat21-request-${id}`]: {
+            walletId,
             intent: { recipient, feeRate: 5, mode: 'autonomous' },
             transport: 'mcp-nmh',
             stashedAt: Date.now(),

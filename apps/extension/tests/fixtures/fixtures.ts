@@ -69,6 +69,8 @@ interface TestOptions {
   nativeHostPath: string | null;
   /** Chrome keeps a page that was left for the way back, as it does for people; Playwright turns that off. */
   keepsLeftPages: boolean;
+  /** Absolute path of the built extension to load instead of `dist`, or null: a copy a test may change. */
+  extensionPath: string | null;
 }
 
 /**
@@ -118,8 +120,11 @@ export const test = base.extend<TestFixtures>({
 export const test = base.extend<TestFixtures & TestOptions>({
   nativeHostPath: [null, { option: true }],
   keepsLeftPages: [false, { option: true }],
-  context: async ({ nativeHostPath, keepsLeftPages }, use, testInfo) => {
-    const pathToExtension = path.join(__dirname, '../../dist');
+  extensionPath: [null, { option: true }],
+  context: async ({ nativeHostPath, keepsLeftPages, extensionPath }, use, testInfo) => {
+    // HACK -- Cat21: see `extensionPath`. Upstream:
+    // const pathToExtension = path.join(__dirname, '../../dist');
+    const pathToExtension = extensionPath ?? path.join(__dirname, '../../dist');
     /* HACK -- Cat21: PW_CHROMIUM_EXE lets a local run point at an
        already-installed Chrome-for-Testing binary (e.g. a newer revision
        than the one @playwright/test bundles) so the real-extension suite

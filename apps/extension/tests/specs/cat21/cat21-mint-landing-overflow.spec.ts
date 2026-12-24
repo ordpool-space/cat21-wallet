@@ -94,8 +94,11 @@ test.describe('CAT-21 mint confirm dialog at the popup width', () => {
     const requestId = 'e2e-mint-landing-overflow';
     await page.evaluate(
       async ({ id, recipient }) => {
+        const idKey = 'cat21:wallet-generation';
+        const { [idKey]: walletId = null } = await chrome.storage.local.get(idKey);
         await chrome.storage.session.set({
           [`cat21-request-${id}`]: {
+            walletId,
             intent: { recipient, feeRate: 5, mode: 'manual' },
             transport: 'popup',
           },

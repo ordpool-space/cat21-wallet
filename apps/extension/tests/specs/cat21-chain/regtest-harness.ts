@@ -1075,7 +1075,7 @@ export function regtestWalletState(): object {
 
 /**
  * Stash a Cat21 request in `chrome.storage.session` under the key the confirm
- * route reads (`cat21-request-<id>`), the same way the NMH popup relay does
+ * route reads (`cat21-request-<id>`), for the stored wallet, the same way the NMH popup relay does
  * for Path 3. The route is then reached with `?cat21RequestId=<id>`. With an
  * intent `mode` other than `'autonomous'` the route does NOT auto-confirm, so
  * the test clicks the real Approve button (a manual confirmation reached via
@@ -1089,7 +1089,9 @@ export async function stashCat21Request(
 ): Promise<void> {
   await page.evaluate(
     async ({ key, value }) => {
-      await chrome.storage.session.set({ [key]: value });
+      const id = 'cat21:wallet-generation';
+      const { [id]: walletId = null } = await chrome.storage.local.get(id);
+      await chrome.storage.session.set({ [key]: { ...value, walletId } });
     },
     { key: `cat21-request-${requestId}`, value: { intent, transport } }
   );

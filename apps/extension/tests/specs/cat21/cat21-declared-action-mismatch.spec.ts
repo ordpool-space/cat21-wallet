@@ -36,8 +36,11 @@ test.describe('CAT-21 confirm route executes the DECLARED action only', () => {
     const requestId = 'e2e-declared-action-mismatch';
     await page.evaluate(
       async ({ id, recipient, catId }) => {
+        const idKey = 'cat21:wallet-generation';
+        const { [idKey]: walletId = null } = await chrome.storage.local.get(idKey);
         await chrome.storage.session.set({
           [`cat21-request-${id}`]: {
+            walletId,
             intent: { catId, recipient, feeRate: 5, mode: 'autonomous' },
             transport: 'mcp-nmh',
             stashedAt: Date.now(),

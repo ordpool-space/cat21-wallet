@@ -299,3 +299,72 @@ test("a site's send request waits for the rates, and again when they become too 
   expect(await answer).toMatchObject({ result: { txid: readTransaction(sent[0]).txid } });
   await close();
 });
+
+/** The window's reads of the browser's storage fail from here on. */
+async function failStorageReads(page: Page) {
+  const read = await page.evaluate(() => {
+    chrome.storage.local.get = () => Promise.reject(new Error('IO error'));
+    return chrome.storage.local.get('any').then(
+      () => 'answered',
+      () => 'failed'
+    );
+  });
+  expect(read).toBe('failed');
+}
+const nothingSignedLine =
+  'The wallet could not read its own state, so nothing was signed. Try again.';
+
+test('the fee page says why nothing was signed, and stays', async ({
+  context,
+  page,
+  extensionId,
+  onboardingPage,
+  homePage,
+  sendPage,
+}) => {
+  const sent = await mockPlainSendAccount(context, [paymentCoin('a1', 100_000)]);
+  await page.goto(`chrome-extension://${extensionId}/index.html`);
+  await onboardingPage.signInWithTestAccount(extensionId);
+  await openFeePage(homePage, sendPage);
+  const highOption = sendPage.feesListItem.filter({ hasText: 'High' });
+  await expect(highOption).toBeVisible();
+  await failStorageReads(page);
+  await highOption.click();
+  const notice = page.getByRole('alert').filter({ hasText: nothingSignedLine });
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  await capture(page, 'send-fee-page-nothing-signed');
+  await expect(highOption).toBeVisible();
+  await expect(sendPage.confirmationDetails).toBeHidden();
+  expect(sent).toEqual([]);
+});
+
+test('the review page says why nothing was signed again, and stays', async ({
+  context,
+  page,
+  extensionId,
+  onboardingPage,
+  homePage,
+  sendPage,
+}) => {
+  const sent = await mockPlainSendAccount(context, [paymentCoin('a1', 100_000)]);
+  const rates = await mockFeeRates(context, false);
+  await context.clock.install();
+  await page.goto(`chrome-extension://${extensionId}/index.html`);
+  await onboardingPage.signInWithTestAccount(extensionId);
+  await openFeePage(homePage, sendPage);
+  await sendPage.feesListItem.filter({ hasText: 'High' }).click();
+  await expect(sendPage.confirmationDetails).toContainText('Chosen rate: 3.01 sat/vB');
+  rates.answer = higherRates;
+  const answered = page.waitForResponse('**/v1/fees/precise');
+  await passTime(page, '10:01');
+  await answered;
+  await failStorageReads(page);
+  await sendPage.clickInfoCardButton();
+  const notice = page.getByRole('alert').filter({ hasText: nothingSignedLine });
+  await expect(notice).toBeInViewport({ ratio: 1 });
+  await capture(page, 'send-review-page-nothing-signed');
+  await expect(sendPage.confirmationDetails).toContainText('Chosen rate: 3.01 sat/vB');
+  await notice.getByRole('button', { name: 'Close' }).click();
+  await expect(notice).toBeHidden();
+  expect(sent).toEqual([]);
+});

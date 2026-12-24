@@ -94,7 +94,9 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
       // it back by id). Runs in an extension page so `chrome.storage` exists.
       await page.evaluate(
         async ([id, value]) => {
-          await chrome.storage.session.set({ [`cat21-request-${id}`]: value });
+          const idKey = 'cat21:wallet-generation';
+          const { [idKey]: walletId = null } = await chrome.storage.local.get(idKey);
+          await chrome.storage.session.set({ [`cat21-request-${id}`]: { ...value, walletId } });
         },
         [
           requestId,
@@ -237,7 +239,9 @@ test.describe('CAT-21 approval dialogs (UX round 2 capture)', () => {
     const requestId = `denial-${Date.now()}`;
     await page.evaluate(
       async ([id, value]) => {
-        await chrome.storage.session.set({ [`cat21-request-${id}`]: value });
+        const idKey = 'cat21:wallet-generation';
+        const { [idKey]: walletId = null } = await chrome.storage.local.get(idKey);
+        await chrome.storage.session.set({ [`cat21-request-${id}`]: { ...value, walletId } });
       },
       [
         requestId,
