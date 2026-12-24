@@ -2519,20 +2519,39 @@ describe.each<WayIn>(['signPsbt', 'legacy'])(
       await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
     });
 
+    /** From here on the timers of the window run only when a test lets time pass. */
+    function holdTime() {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      onTestFinished(() => void vi.useRealTimers());
+    }
+    /** The sentence that the fee is known now, once the read after Confirm is over. No time passes. */
+    async function newFee(): Promise<HTMLElement> {
+      const news = screen.queryByTestId(SendCryptoAssetSelectors.PsbtFeeKnownNow);
+      if (news && confirmButton().getAttribute('aria-busy') !== 'true') return news;
+      await act(() => new Promise<void>(resolve => setImmediate(resolve)));
+      return newFee();
+    }
+    /** Confirm is off for a whole second after the fee came on screen, however slow the machine is. */
+    async function expectHeldForASecond() {
+      await act(() => vi.advanceTimersByTimeAsync(999));
+      expect(confirmButton()).toHaveProperty('disabled', true);
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(confirmButton()).toHaveProperty('disabled', false);
+      vi.useRealTimers();
+    }
+
     it('takes a press of its own once it is known, after it was on screen for a second', async () => {
       answerSecond(undefined);
       openRequest(wayIn, { inputs, signAtIndex });
       await tickFee();
       await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
       serveCoins(inputs);
+      holdTime();
       fireEvent.click(confirmButton(), { detail: 1 });
-      await screen.findByTestId(SendCryptoAssetSelectors.PsbtFeeKnownNow);
-      await waitFor(() => expect(confirmButton().getAttribute('aria-busy')).not.toBe('true'));
-      const shownAt = performance.now();
+      await newFee();
       expect(confirmButton()).toHaveProperty('disabled', true);
       fireEvent.click(confirmButton(), { detail: 2 });
-      await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
-      expect(performance.now() - shownAt).toBeGreaterThan(800);
+      await expectHeldForASecond();
       fireEvent.click(confirmButton(), { detail: 2 });
       await settled();
       expect(mocks.sendMessage).not.toHaveBeenCalled();
@@ -2546,17 +2565,14 @@ describe.each<WayIn>(['signPsbt', 'legacy'])(
       await tickFee();
       await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
       serveCoins(inputs);
+      holdTime();
       act(() => {
         confirmButton().click();
         feeBox()?.click();
       });
-      const news = await screen.findByTestId(SendCryptoAssetSelectors.PsbtFeeKnownNow);
+      const news = await newFee();
       expect(news.textContent).toBe(feeKnownNow);
-      await waitFor(() => expect(confirmButton().getAttribute('aria-busy')).not.toBe('true'));
-      const shownAt = performance.now();
-      expect(confirmButton()).toHaveProperty('disabled', true);
-      await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
-      expect(performance.now() - shownAt).toBeGreaterThan(800);
+      await expectHeldForASecond();
       expect(mocks.sendMessage).not.toHaveBeenCalled();
       fireEvent.click(confirmButton());
       expect(signatures(await signedPsbt())).toEqual([1, 0]);
