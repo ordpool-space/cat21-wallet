@@ -163,6 +163,17 @@ describe('catFundingCoins', () => {
     ]);
   });
 
+  it('keeps the mark of a coin that came free again, which pays only when no other does', () => {
+    const freed = { ...plain, isFreedAgain: true };
+    const freedCat = { ...cat, isFreedAgain: true };
+    expect(
+      catFundingCoins({ available: [freed], protected: [freedCat], outbound: [], dust: [] })
+    ).toEqual([
+      { txid: plain.txid, vout: 0, value: 10_000, isFreedAgain: true },
+      { txid: cat.txid, vout: 0, value: 546, isFreedAgain: true },
+    ]);
+  });
+
   it('leaves out a cat-bearing coin a pending transaction spends or that is dust', () => {
     expect(
       catFundingCoins({
