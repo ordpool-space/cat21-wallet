@@ -266,7 +266,7 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     await expect(popup.getByRole('button', { name: 'Confirm' })).toBeDisabled();
     await closeOnceAnswered(popup);
     expect(await response).toMatchObject({
-      error: { code: -32600, message: 'The wallet did not sign this request.' },
+      error: { code: -32600, message: 'The wallet returned no signature for this request.' },
     });
   });
 
@@ -289,7 +289,7 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     await expect(popup.getByRole('button', { name: 'Confirm' })).toBeDisabled();
     await closeOnceAnswered(popup);
     expect(await response).toMatchObject({
-      error: { code: -32600, message: 'The wallet did not sign this request.' },
+      error: { code: -32600, message: 'The wallet returned no signature for this request.' },
     });
   });
 
@@ -325,7 +325,7 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     await expect(popup.getByRole('button', { name: 'Confirm' })).toBeDisabled();
     await closeOnceAnswered(popup);
     expect(await response).toMatchObject({
-      error: { code: -32600, message: 'The wallet did not sign this request.' },
+      error: { code: -32600, message: 'The wallet returned no signature for this request.' },
     });
   });
 
@@ -431,7 +431,7 @@ test.describe('signPsbt on the network the request names (regtest)', () => {
     await expect(popup.getByRole('button', { name: 'Confirm' })).toBeDisabled();
     await closeOnceAnswered(popup);
     expect(await response).toMatchObject({
-      error: { code: -32600, message: 'The wallet did not sign this request.' },
+      error: { code: -32600, message: 'The wallet returned no signature for this request.' },
     });
   });
 

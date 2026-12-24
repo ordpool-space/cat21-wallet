@@ -64,6 +64,7 @@ import { answerSendPort } from './cat21/send-port';
 import { createNoteTransaction, createSendTransaction } from './cat21/send-transaction';
 import { createSpendLedger } from './cat21/spend-ledger';
 import { createSpentCoins } from './cat21/spent-coins';
+import { readKnownRoot } from './cat21/stored-root';
 import { createWalletChangeMark } from './cat21/wallet-change-mark';
 import { initContextMenuActions } from './init-context-menus';
 import { answerClosedRequests, answerReturnedDocument } from './messaging/answer-closed-request';
@@ -418,7 +419,9 @@ setTimeout(() => {
     resolveAcceptBid: payload =>
       resolveAcceptBid(payload, {
         walletNetwork: async () => {
-          const network = decodeWalletProbeState(await readPersistedRoot()).bitcoinNetwork;
+          const network = decodeWalletProbeState(
+            await readKnownRoot(readPersistedRoot)
+          ).bitcoinNetwork;
           if (network === null) throw new Error('The wallet is on no known network.');
           return toBidNetwork(network);
         },

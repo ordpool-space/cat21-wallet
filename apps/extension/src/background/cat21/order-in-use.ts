@@ -8,6 +8,7 @@ import type { SendOrder } from '@shared/cat21/send-order';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
 
 import { decodeWalletProbeState, storedNetworkOf } from './decode-wallet-probe-state';
+import { isRootUnreadable } from './stored-root';
 
 interface OrderInUseDeps {
   /** The id of the unlock the wallet is in; null while it is locked. */
@@ -99,6 +100,7 @@ export async function assertOrderInUse(
     throw new SendRefusedError('storage-failed', { cause });
   }
   if (walletId === null || walletId !== storedId) throw new SendRefusedError('wallet-changed');
+  if (isRootUnreadable(root)) throw new SendRefusedError('storage-failed');
   const wallets = walletsIn(root);
   const isLedgerOnly = wallets.length > 0 && wallets.every(({ type }) => type === 'ledger');
   const isSameUnlock = current !== null && unlockId === current;

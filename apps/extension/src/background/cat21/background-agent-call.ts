@@ -68,6 +68,7 @@ import { assertOrderInUse } from './order-in-use';
 import type { Cat21ActionKind } from './popup-bridge';
 import type { SpentBeside } from './spend-ledger';
 import type { TouchedCoins } from './spent-coins';
+import { isRootUnreadable } from './stored-root';
 import type { Cat21Intent, Cat21RpcDenyReason, Cat21RpcResult, SignPurpose } from './types';
 
 /** The signer one call uses, pinned to the account and policy it checked. */
@@ -172,6 +173,10 @@ const ACTION_OF_TYPE: Record<string, Cat21ActionKind> = {
   cat21_place_bid: 'place_bid',
 };
 
+/** The call ends before a key is read. */
+const STATE_NOT_READ =
+  'storage-failed: The wallet could not read its own state, so nothing was signed. Try again.';
+
 function denied(reason: Cat21RpcDenyReason, detail: string): Cat21RpcResult {
   return { ok: false, value: { reason, detail } };
 }
@@ -209,6 +214,15 @@ async function touchedOrRefuse(
   } catch {
     throw new Error(spentCoinText('spent-coins-unreadable'));
   }
+}
+
+/** The stored state after a signature, or a refusal: from here on no step says "nothing was signed". */
+async function readStateToSend(wires: AgentCallWires): Promise<unknown> {
+  const root = await wires.readRoot().catch((cause: unknown) => {
+    throw new SendRefusedError('storage-failed', { cause });
+  });
+  if (isRootUnreadable(root)) throw new SendRefusedError('storage-failed');
+  return root;
 }
 
 /** A refusal of the send as an agent reads it: `<reason>: <sentence>`. */
@@ -251,7 +265,7 @@ async function assertAsBegun(
  * Gives `take` the order for what the call signed, while the wallet is on the account and
  * the network the call began on.
  */
-async function handOver<T>(
+function handOver<T>(
   rawTx: string,
   signedIn: Pick<SendOrder, 'unlockId' | 'walletId'>,
   { expected, networkConfiguration }: StoredAccount,
@@ -260,7 +274,8 @@ async function handOver<T>(
 ): Promise<T> {
   const { accountId } = expected;
   return asAgentReads(async () => {
-    const now = storedAgentAccount(await wires.readRoot(), () => wires.readRoot());
+    const root = await readStateToSend(wires);
+    const now = storedAgentAccount(root, () => wires.readRoot());
     if (now?.expected.accountId !== accountId) throw new SendRefusedError('account-changed');
     return take({
       rawTx,
@@ -293,13 +308,20 @@ export async function runAutonomousCat21Call(
   if (declared.intent.mode !== 'autonomous') {
     return denied('intent-shape-invalid', 'not-autonomous: the background runs autonomous calls');
   }
-  if (!(await wires.isUnlocked())) return denied('agent-disabled', 'wallet-locked');
-  // Read before any key, so a lock from here on is seen before anything is sent.
-  const signedIn = { unlockId: await wires.readUnlockId(), walletId: await wires.readWalletId() };
+  let signedIn: Pick<SendOrder, 'unlockId' | 'walletId'>;
+  let root: unknown;
+  let keptBids: ReturnType<AgentCallWires['keptBids']['forCall']>;
+  try {
+    if (!(await wires.isUnlocked())) return denied('agent-disabled', 'wallet-locked');
+    // Read before any key, so a lock from here on is seen before anything is sent.
+    signedIn = { unlockId: await wires.readUnlockId(), walletId: await wires.readWalletId() };
+    keptBids = wires.keptBids.forCall();
+    root = await wires.readRoot();
+  } catch {
+    return denied('agent-disabled', STATE_NOT_READ);
+  }
+  if (isRootUnreadable(root)) return denied('agent-disabled', STATE_NOT_READ);
   const { unlockId } = signedIn;
-  const keptBids = wires.keptBids.forCall();
-
-  const root = await wires.readRoot();
   const stored = storedAgentAccount(root, () => wires.readRoot());
   if (!stored) return denied('agent-disabled', 'no-active-account');
   const { expected, policy } = stored;

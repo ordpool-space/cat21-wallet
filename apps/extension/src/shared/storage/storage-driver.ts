@@ -58,7 +58,13 @@ export const storage = new ExtensionStorage(chrome.storage.local, chrome.runtime
 */
 import { logger } from '@shared/logger';
 
-import { openStoredWallet, writeOwnState } from './wallet-of-window';
+import { holdsWallet, openStoredWallet, writeOwnState } from './wallet-of-window';
+
+let hasReadWallet = false;
+/** Whether what this window read holds a wallet, in the layout it is stored in. */
+export function wasWalletRead() {
+  return hasReadWallet;
+}
 
 let isLastWriteStored = true;
 
@@ -69,7 +75,11 @@ export function wasLastStateStored() {
 
 /** What redux-persist reads and stores the state with. It says nothing of a refused write. */
 export const storage = {
-  getItem: () => openStoredWallet(),
+  async getItem(_key?: string) {
+    const root = await openStoredWallet();
+    hasReadWallet = holdsWallet(root);
+    return root;
+  },
   async setItem(_key: string, state: Record<string, unknown>) {
     try {
       // redux-persist puts the next slices into the same object while the write waits. The

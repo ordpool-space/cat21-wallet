@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { defaultCurrentNetwork } from '@leather.io/models';
 
 import { makeBackgroundProbeStateCache } from './background-probe-state';
+import { decodeWalletProbeState } from './decode-wallet-probe-state';
 import { type SessionStorageLike } from './popup-bridge';
 
 function makeFakeStorage(initial?: Record<string, unknown>): SessionStorageLike & {
@@ -108,6 +109,26 @@ describe('makeBackgroundProbeStateCache', () => {
       activeAccountAddress: 'tb1qbbb',
       agentModeEnabled: true,
     });
+  });
+
+  it('names no network after a read that failed or was not understood, so nobody is greeted', async () => {
+    const failing = {
+      ...makeFakeStorage(),
+      get: () => Promise.reject(new Error('IO error')),
+    };
+    for (const area of [failing, makeFakeStorage({ 'persist:root': 'corrupt' })]) {
+      const cache = makeBackgroundProbeStateCache({
+        storage: area,
+        onChanged: makeFakeOnChanged(),
+        decode: decodeWalletProbeState,
+      });
+      await cache.bootstrap().catch(() => undefined);
+      expect(cache.read()).toMatchObject({
+        bitcoinNetwork: null,
+        accountId: '',
+        agentModeEnabled: false,
+      });
+    }
   });
 
   it('onChanged updates the cache live so an account switch reaches the probes', async () => {

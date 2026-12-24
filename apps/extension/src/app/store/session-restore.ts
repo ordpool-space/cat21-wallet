@@ -5,9 +5,9 @@ import { logger } from '@shared/logger';
 /* HACK -- Cat21: see `UNLOCKED_KEY`. */
 import { UNLOCKED_KEY, UNLOCK_ID_KEY } from '@shared/storage/unlocked-key';
 // HACK -- Cat21: see `initalizeWalletSession`.
-import { whileOwnWallet } from '@shared/storage/wallet-of-window';
+import { stateAtStart, subscribeToStart, whileOwnWallet } from '@shared/storage/wallet-of-window';
 
-import { persistor, store } from '@app/store';
+import { store } from '@app/store';
 import { selectSoftwareKeys } from '@app/store/software-keys/software-key.selectors';
 
 import { inMemoryKeyActions } from './in-memory-key/in-memory-key.actions';
@@ -50,15 +50,16 @@ async function getWalletSessionKey() {
    comes from chrome.storage.session. Either read can finish first. Reading the
    keys before rehydration decrypts an empty list and the popup boots to the
    Unlock screen although the session key exists, so the restore waits for
-   `bootstrapped`. */
-function whenPersistedStateRehydrated() {
-  return new Promise<void>(resolve => {
-    if (persistor.getState().bootstrapped) return resolve();
-    const unsubscribe = persistor.subscribe(() => {
-      if (!persistor.getState().bootstrapped) return;
+   the end of the start (`endStart`). Answers whether the state was taken over. */
+function whenStartEnded() {
+  return new Promise<boolean>(resolve => {
+    function look() {
+      if (stateAtStart() === 'reading') return;
       unsubscribe();
-      resolve();
-    });
+      resolve(stateAtStart() === 'loaded');
+    }
+    const unsubscribe = subscribeToStart(look);
+    look();
   });
 }
 
@@ -67,8 +68,8 @@ export async function restoreWalletSession() {
 
   if (!keyResult.success) return;
 
-  /* HACK -- Cat21: see `whenPersistedStateRehydrated` */
-  await whenPersistedStateRehydrated();
+  /* HACK -- Cat21: see `whenStartEnded` */
+  if (!(await whenStartEnded())) return;
 
   try {
     const encryptedKeys = selectSoftwareKeys(store.getState());

@@ -8,6 +8,7 @@ import {
   MNEMONIC,
   areas,
   storedRoot,
+  unreadableRoots,
 } from '@tests/unit/key-access-fixtures';
 import type { AgentPolicy } from 'ordpool-sdk/core';
 import { describe, expect, it, vi } from 'vitest';
@@ -246,6 +247,28 @@ describe('answerCat21SpendPort: the service worker answers on the spend port', (
     port.ask({ source: 'cat21-spend', kind: 'book-anything' });
     await settled();
     expect(port.postMessage).toHaveBeenCalledWith({ ok: false, reason: 'invalid-request' });
+  });
+
+  it('refuses while the stored state is not read, and does not say there is no account', async () => {
+    const { wires, ledger } = await harness();
+    async function answers() {
+      return [
+        await answerCat21SpendRequest(BOOK, OWN_PAGE, wires),
+        await answerCat21SpendRequest(
+          { source: 'cat21-spend', kind: 'spent-today', accountId: ACCOUNT_ID },
+          OWN_PAGE,
+          wires
+        ),
+      ];
+    }
+    const refused = { ok: false, reason: 'storage-failed' };
+    for (const [name, root] of await unreadableRoots()) {
+      wires.readRoot.mockImplementation(() => Promise.resolve<any>(root));
+      expect(await answers(), name).toEqual([refused, refused]);
+    }
+    wires.readRoot.mockImplementation(() => Promise.reject(new Error('IO error')));
+    expect(await answers()).toEqual([refused, refused]);
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
   });
 
   it('answers a failure underneath as a refusal', async () => {

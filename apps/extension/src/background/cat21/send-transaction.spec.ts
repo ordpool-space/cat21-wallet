@@ -143,6 +143,40 @@ describe('one place sends every transaction', () => {
   });
 });
 
+describe('a stored state that cannot be read', () => {
+  it('names no network, so nothing is noted and nothing leaves', async () => {
+    const { post, startWorker } = browserSession();
+    const { coins, heldNow } = startWorker();
+    const deps = {
+      coins,
+      networkOf: () => Promise.reject(new Error('IO error')),
+      conditions: [],
+    };
+    const refused = { reason: 'storage-failed' };
+    const send = createSendTransaction({ ...deps, post });
+    await expect(send(order(TX_A))).rejects.toMatchObject(refused);
+    const note = createNoteTransaction(deps);
+    await expect(note(order(TX_A), [COIN], OWN)).rejects.toMatchObject(refused);
+    expect(post).not.toHaveBeenCalled();
+    expect(await heldNow()).toEqual({});
+  });
+
+  it.each([1, 2])('ends the order in check %i of the wallet, before any request', async check => {
+    const { condition, post, readSpend, startWorker } = browserSession();
+    const { send, heldNow } = startWorker();
+    const asked = vi.spyOn(globalThis, 'fetch');
+    for (let passed = 1; passed < check; passed++) condition.mockResolvedValueOnce();
+    condition.mockRejectedValueOnce(new SendRefusedError('storage-failed'));
+    await expect(send(order(TX_A))).rejects.toThrow(
+      'The wallet could not read its own state, so nothing was sent.'
+    );
+    expect(condition).toHaveBeenCalledTimes(check);
+    for (const request of [post, readSpend, asked]) expect(request).not.toHaveBeenCalled();
+    asked.mockRestore();
+    expect(await heldNow()).toEqual({});
+  });
+});
+
 describe('a transaction somebody else may finish and send', () => {
   const both = rawTxPaying(1, ['22'.repeat(32), '11'.repeat(32)]);
   const own = rawTxPaying(3, ['33'.repeat(32)]);

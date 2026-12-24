@@ -13,6 +13,9 @@ const storageSilentText =
   'The wallet could not reach its storage, so nothing was changed. Restart the browser and try again.';
 export const storageUnreadableText =
   'The wallet could not read what is stored in this browser, so nothing was changed. Restart the browser and try again.';
+/** In place of every page, while what is stored was not read. */
+export const stateUnreadableText =
+  'The wallet could not read what is stored in this browser, so it stopped and deleted nothing. Reload to try again. If this message stays, close the browser completely and open it again. Do not remove the extension: that would delete a wallet stored here.';
 const notStoredText =
   'The wallet could not save your Secret Key, so nothing was stored. Your Secret Key stays the same. Try again.';
 const saveUnknownText =

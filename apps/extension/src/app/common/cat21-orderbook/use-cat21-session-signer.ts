@@ -18,7 +18,7 @@ import * as bitcoin from 'bitcoinjs-lib';
 
 import { createBitcoinAddress, signBip322MessageSimple } from '@leather.io/bitcoin';
 
-import { assertSigningOwnWallet } from '@app/common/assert-signing-own-wallet';
+import { assertSignedForOwnWallet } from '@app/common/assert-signing-own-wallet';
 import { useSignBitcoinTx } from '@app/store/accounts/blockchain/bitcoin/bitcoin.hooks';
 import { useCurrentAccountTaprootPayer } from '@app/store/accounts/blockchain/bitcoin/taproot-account.hooks';
 import { useCurrentNetwork } from '@app/store/networks/networks.selectors';
@@ -72,7 +72,7 @@ export function useCat21SessionSigner(): Cat21SessionSigner {
       network: network.chain.bitcoin.mode,
     });
     // The login is kept beside the wallet it belongs to.
-    await assertSigningOwnWallet();
+    await assertSignedForOwnWallet();
     return signature;
   }
 

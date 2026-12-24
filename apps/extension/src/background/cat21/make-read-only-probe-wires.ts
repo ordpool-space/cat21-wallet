@@ -42,6 +42,7 @@ import { type CoinSats, coinSats } from './coin-sats';
 import { storedAgentAccount } from './decode-agent-policy';
 import { decodeWalletProbeState } from './decode-wallet-probe-state';
 import type { TouchedCoins } from './spent-coins';
+import { readKnownRoot } from './stored-root';
 
 /** The amounts of the coins an action chooses from; all null while locked or not known. */
 type AmountsOrNull = { [Amount in keyof CoinSats]: CoinSats[Amount] | null };
@@ -448,7 +449,9 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
    * posts its bids and asks) and its scure form, for checking addresses.
    */
   async function walletNetwork(): Promise<{ network: ScureNetwork; orderbookNetwork: string }> {
-    const bitcoinNetwork = decodeWalletProbeState(await args.readRoot()).bitcoinNetwork;
+    const bitcoinNetwork = decodeWalletProbeState(
+      await readKnownRoot(args.readRoot)
+    ).bitcoinNetwork;
     if (bitcoinNetwork === null) throw new Error('The wallet is on no known network.');
     return {
       network: getBtcSignerLibNetworkConfigByMode(bitcoinNetworkToNetworkMode(bitcoinNetwork)),
@@ -461,7 +464,7 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
     if (!(await args.isUnlocked())) {
       throw new Error('The wallet is locked: ask the person to unlock it.');
     }
-    const stored = storedAgentAccount(await args.readRoot(), args.readRoot);
+    const stored = storedAgentAccount(await readKnownRoot(args.readRoot), args.readRoot);
     if (!stored) throw new Error('The wallet has no active account on a known network.');
     return { stored, account: await readAccountOnce(stored.expected) };
   }
@@ -470,7 +473,7 @@ export function makeReadOnlyProbeWires(args: MakeProbeWiresArgs) {
     async readWalletStatus(): Promise<WalletStatusAnswer> {
       const limit = AbortSignal.timeout(STATUS_TIMEOUT_MS);
       const unlocked = await args.isUnlocked();
-      const root = await args.readRoot();
+      const root = await readKnownRoot(args.readRoot);
       const network = decodeWalletProbeState(root).bitcoinNetwork;
       const stored = storedAgentAccount(root, args.readRoot);
       const policy = stored?.policy ?? null;

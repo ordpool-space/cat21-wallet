@@ -13,7 +13,7 @@ export const RpcErrorMessage = {
     'Request rejected: an input to sign uses a sighash type not covered by allowedSighash',
   /* HACK -- Cat21: the wallet's own answers to signPsbt and sendTransfer. None says which
    * coin, asset or address was the reason; the person reads that in the window. */
-  RefusedByWallet: 'The wallet did not sign this request.',
+  RefusedByWallet: 'The wallet returned no signature for this request.',
   ClosedBeforeSigning:
     'The wallet window was closed before the transaction was signed. Nothing was signed.',
   NotSent: 'The transaction was not sent.',

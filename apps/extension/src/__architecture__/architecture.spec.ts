@@ -4650,11 +4650,53 @@ describe('a window writes only the wallet it was opened with', () => {
     ]);
   });
 
+  it('every page waits behind the start of the window, which one place ends as loaded', () => {
+    const app = liveCode(read(join(SRC, 'app/app.tsx')));
+    expect(app).toMatch(
+      /<StoredState>\s*<PersistGate[\s\S]*<ConnectedApp \/>[\s\S]*<\/PersistGate>\s*<\/StoredState>/u
+    );
+    expect(app.match(/<ConnectedApp/gu)).toHaveLength(1);
+    expect(filesWith(/endStart\('loaded'\)/u)).toEqual(['app/store/index.ts']);
+    expect(filesWith(/\bbootstrapped\b/u)).toEqual([]);
+  });
+
+  it('every request of a site runs in the step that tells an unreadable state', () => {
+    const code = liveCode(read(join(SRC, 'background/messaging/rpc-message-handler.ts')));
+    expect(code.match(/\bhandler\(request, port\)/gu)).toHaveLength(1);
+    expect(code).toContain('answerUnreadableState(request, port, () => handler(request, port))');
+  });
+
+  it('the two sentences without an outcome are said only where a call begins', () => {
+    // The agent's: the read tools, the lookup of the bid to accept, and the booking before
+    // a signature, which answers with a reason instead.
+    expect(filesWith(/\breadKnownRoot\(/u)).toEqual([
+      'background/background.ts',
+      'background/cat21/make-read-only-probe-wires.ts',
+      'background/cat21/manual-spend-booking.ts',
+      'background/cat21/stored-root.ts',
+    ]);
+    expect(filesWith(/new StateUnreadableError\(/u)).toEqual(['background/cat21/stored-root.ts']);
+    // The site's: the permission read before a window opens.
+    expect(filesWith(/\bgetRootState\(/u)).toEqual([
+      'background/messaging/rpc-methods/open.ts',
+      'shared/permissions/permission.helpers.ts',
+      'shared/storage/get-root-state.ts',
+    ]);
+    expect(filesWith(/\bgetPermissionsByOrigin\(/u)).toEqual([
+      'background/messaging/rpc-request-utils.ts',
+      'shared/permissions/permission.helpers.ts',
+    ]);
+  });
+
   it('every signature asks for the own wallet', () => {
     expect(filesWith(/await assertSigningOwnWallet\(\)/u)).toEqual([
-      'app/common/cat21-orderbook/use-cat21-session-signer.ts',
       'app/features/psbt-signer/hooks/use-psbt-signing-gate.ts',
       'app/pages/cat21-confirm/use-cat21-rpc-deps.ts',
+      'app/store/accounts/blockchain/bitcoin/bitcoin.hooks.ts',
+    ]);
+    // The check of a finished signature has sentences of its own.
+    expect(filesWith(/await assertSignedForOwnWallet\(\)/u)).toEqual([
+      'app/common/cat21-orderbook/use-cat21-session-signer.ts',
       'app/pages/rpc-sign-bip322-message/use-sign-bip322-message.ts',
       'app/pages/rpc-sign-psbt/descriptor-psbt.hooks.ts',
       'app/store/accounts/blockchain/bitcoin/bitcoin.hooks.ts',

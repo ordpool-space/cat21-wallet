@@ -40,6 +40,24 @@ export async function storedRoot(
   };
 }
 
+/** The stored states the readers of the service worker refuse, each a wallet beyond doubt. */
+export async function unreadableRoots(): Promise<[string, unknown][]> {
+  const root = await storedRoot();
+  const { active: _active, ...withoutActive } = root;
+  return [
+    ['text', JSON.stringify(root)],
+    ['a list', [root]],
+    ['a number', 5],
+    ['a wallet of an older layout, without an active account', withoutActive],
+    ['an active slice of another shape', { ...root, active: 'none' }],
+    ['an account without its index', { ...root, active: { account: { fingerprint: 'a' } } }],
+    ['no word about the account', { ...root, active: {} }],
+    ['networks of another shape', { ...root, networks: 'mainnet' }],
+    ['wallets of another shape', { ...root, wallets: [] }],
+    ['keys of another shape', { ...root, softwareKeys: 'a' }],
+  ];
+}
+
 export function areas(root: unknown, opts: { unlocked?: boolean; sessionKey?: string } = {}) {
   // What `initalizeWalletSession` writes; a locked wallet has none of the entries.
   const held: Record<string, unknown> =

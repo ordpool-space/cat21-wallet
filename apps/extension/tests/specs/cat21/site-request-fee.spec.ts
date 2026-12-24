@@ -222,7 +222,7 @@ const notChecked = {
     'The coins in this request could not be checked just now, so nothing was signed. Start the request again from the site.',
   ],
   code: -32600,
-  message: 'The wallet did not sign this request.',
+  message: 'The wallet returned no signature for this request.',
 };
 
 test('a coin whose transaction cannot be read after the approval: nothing is sent, and the window says why', async ({

@@ -375,7 +375,10 @@ test.describe('Sign PSBT', () => {
     test
       .expect(result)
       .toEqual(
-        createExpectedError(RpcErrorCode.INVALID_REQUEST, 'The wallet did not sign this request.')
+        createExpectedError(
+          RpcErrorCode.INVALID_REQUEST,
+          'The wallet returned no signature for this request.'
+        )
       );
   });
 
@@ -933,7 +936,10 @@ test.describe('Sign PSBT', () => {
       test
         .expect(result)
         .toEqual(
-          createExpectedError(RpcErrorCode.INVALID_REQUEST, 'The wallet did not sign this request.')
+          createExpectedError(
+            RpcErrorCode.INVALID_REQUEST,
+            'The wallet returned no signature for this request.'
+          )
         );
     });
 

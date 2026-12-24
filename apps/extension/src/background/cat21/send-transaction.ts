@@ -173,6 +173,14 @@ async function toldWithEarlierTries(
     : err;
 }
 
+async function networkFor(networkOf: SendDeps['networkOf'], { networkId }: SendOrder) {
+  const network = await networkOf(networkId).catch((cause: unknown) => {
+    throw new SendRefusedError('storage-failed', { cause });
+  });
+  if (!network) throw new SendRefusedError('network-unknown');
+  return network;
+}
+
 /** The one step that asks every condition and notes the coins, or refuses. */
 async function holdCoins(
   { coins, conditions }: Pick<SendDeps, 'coins' | 'conditions'>,
@@ -227,8 +235,7 @@ export function createNoteTransaction({ networkOf, ...deps }: Omit<SendDeps, 'po
     const outpoints = spent.filter(outpoint => signed.includes(outpoint));
     if (outpoints.length === 0 || outpoints.length !== new Set(signed).size)
       throw new SendRefusedError('transaction-unreadable');
-    const network = await networkOf(order.networkId);
-    if (!network) throw new SendRefusedError('network-unknown');
+    const network = await networkFor(networkOf, order);
     const attempt = attemptOf(order, { txid, outpoints }, network);
     await holdCoins(deps, attempt, order, { lastLook, mayShareUnclear });
   };
@@ -299,10 +306,9 @@ export function createSendTransaction({ coins, networkOf, conditions, post }: Se
    */
   return async function sendTransaction(order: SendOrder, step: SendStep = {}): Promise<string> {
     const spend = readTransaction(order);
-    const network = await networkOf(order.networkId);
-    if (!network) {
-      throw await toldWithEarlierTries(coins, spend.txid, new SendRefusedError('network-unknown'));
-    }
+    const network = await networkFor(networkOf, order).catch(async (err: unknown) => {
+      throw await toldWithEarlierTries(coins, spend.txid, err);
+    });
 
     const key = `${order.networkId} ${spend.txid}`;
     const found = underway.get(key);

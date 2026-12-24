@@ -116,7 +116,7 @@ it('hands out nothing when the wallet changed while it was signed, and keeps the
   expect(mocks.answer).not.toHaveBeenCalled();
   expect(mocks.success).not.toHaveBeenCalled();
   expect(mocks.error.mock.calls).toEqual([
-    ['Your wallet was changed in another window, so nothing was signed.'],
+    ['Your wallet was changed in another window, so the website got no signature.'],
   ]);
   expect(mocks.closeWindow).not.toHaveBeenCalled();
   expect(result.current.isLoading).toBe(false);
@@ -125,6 +125,49 @@ it('hands out nothing when the wallet changed while it was signed, and keeps the
   expect(mocks.answer).toHaveBeenCalledTimes(1);
   expect(mocks.answer.mock.calls[0][1]).toHaveProperty('error');
   expect(mocks.closeWindow).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  [
+    'the wallet changed',
+    () => browser.local.put({ [ID]: 'two' }),
+    'Your wallet was changed in another window, so the website got no signature.',
+  ],
+  [
+    'the stored wallet cannot be read',
+    () => {
+      browser.local.before.set('get', () => Promise.reject(new Error('IO error')));
+      return Promise.resolve();
+    },
+    'The wallet could not read its own state, so the website got no signature.',
+  ],
+])('drops a finished signature everywhere once %s', async (_label, change, sentence) => {
+  const { logger } = await import('@shared/logger');
+  const logged = (['debug', 'info', 'warn', 'error'] as const).map(level =>
+    vi.spyOn(logger, level).mockImplementation(() => undefined)
+  );
+  const { approve } = await openRequest();
+  await approve();
+  const { signature } = Object(mocks.answer.mock.calls[0][1].result);
+  expect(signature).toMatch(/^[A-Za-z0-9+/]{80,}=*$/u);
+  mocks.answer.mockClear();
+  mocks.closeWindow.mockClear();
+
+  // The same message has the same signature.
+  const sign = mocks.sign.getMockImplementation();
+  mocks.sign.mockImplementation(async psbt => {
+    const signed = await sign?.(psbt);
+    await change();
+    return signed;
+  });
+  await approve();
+  expect(mocks.error.mock.calls).toEqual([[sentence]]);
+  expect(mocks.answer).not.toHaveBeenCalled();
+  expect(mocks.closeWindow).not.toHaveBeenCalled();
+  const kept = [browser.local.all(), browser.session.all(), browser.local.writes];
+  const said = logged.flatMap(({ mock }) => mock.calls);
+  expect(said.length).toBeGreaterThan(0);
+  expect(JSON.stringify([kept, said])).not.toContain(signature);
 });
 
 it('says why the signer signed nothing, and keeps the request', async () => {

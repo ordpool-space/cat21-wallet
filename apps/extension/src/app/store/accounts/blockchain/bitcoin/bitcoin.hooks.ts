@@ -25,7 +25,10 @@ import {
 import { analytics } from '@shared/utils/analytics';
 
 // HACK -- Cat21: see useSignBitcoinTx.
-import { assertSigningOwnWallet } from '@app/common/assert-signing-own-wallet';
+import {
+  assertSignedForOwnWallet,
+  assertSigningOwnWallet,
+} from '@app/common/assert-signing-own-wallet';
 import { useWalletType } from '@app/common/use-wallet-type';
 import { listenForBitcoinTxLedgerSigning } from '@app/features/ledger/flows/bitcoin-tx-signing/bitcoin-tx-signing-event-listeners';
 import { useLedgerNavigate } from '@app/features/ledger/hooks/use-ledger-navigate';
@@ -352,7 +355,7 @@ export function useSignBitcoinTx() {
         return listenForBitcoinTxLedgerSigning(bytesToHex(psbt));
         */
         const signed = await listenForBitcoinTxLedgerSigning(bytesToHex(psbt));
-        await assertSigningOwnWallet();
+        await assertSignedForOwnWallet();
         return signed;
       },
       software() {

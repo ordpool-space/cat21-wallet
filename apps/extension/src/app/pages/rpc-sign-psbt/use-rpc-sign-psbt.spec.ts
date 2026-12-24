@@ -478,15 +478,15 @@ describe(useRpcSignPsbt.name, () => {
       replace: true,
       state: {
         message:
-          'This coin is used by a transaction that is still waiting for a block, so nothing was signed. Try again once it is confirmed.',
-        title: 'Failed to sign',
+          'This coin is used by a transaction that is still waiting for a block, so the website got no signature. Try again once it is confirmed.',
+        title: 'Request not completed',
       },
     });
   });
 
   test.each([
     ['the wallet was to send it', true, 'nothing was sent', 'Failed to broadcast'],
-    ['the site is to send it', false, 'nothing was signed', 'Failed to sign'],
+    ['the site is to send it', false, 'the website got no signature', 'Request not completed'],
   ])('says after a lock what did not happen: %s', async (_, broadcast, whatDidNotHappen, title) => {
     const tx = buildTransferTx({ signed: true });
     setRpcSignPsbtParams({ broadcast, psbtHex: bytesToHex(tx.toPSBT()) });
@@ -504,6 +504,31 @@ describe(useRpcSignPsbt.name, () => {
       state: { message, title },
     });
   });
+
+  test.each([
+    ['a transfer without one', undefined, false, 'Failed to sign'],
+    ['a transfer with one', undefined, true, 'Request not completed'],
+    ['a descriptor without one', singleSigDescriptor, false, 'Failed to sign'],
+    ['a descriptor with one', singleSigDescriptor, true, 'Request not completed'],
+  ])(
+    'says that signing failed only without a signature: %s',
+    async (_, descriptor, made, title) => {
+      const tx = descriptor ? buildPolicyTx(descriptor, [1]) : buildTransferTx({ signed: true });
+      setRpcSignPsbtParams({ broadcast: false, descriptor, psbtHex: bytesToHex(tx.toPSBT()) });
+      mocks.getPsbtAsTransaction.mockReturnValue(tx);
+      if (!descriptor) ownKeyIs(5);
+      const failure = new Error('The reason');
+      const sign = descriptor ? mocks.signDescriptorPsbt : mocks.signPsbt;
+      if (made) sign.mockResolvedValue(tx);
+      else sign.mockRejectedValue(failure);
+      mocks.noteTransaction.mockRejectedValue(failure);
+      await useRpcSignPsbt().onSignPsbt({ inputs: [] });
+      expect(mocks.navigate).toHaveBeenCalledWith(RouteUrls.RequestError, {
+        replace: true,
+        state: { message: 'The reason', title },
+      });
+    }
+  );
 
   test.each(SEND_REFUSALS)(
     'tells the site the same for every reason, and no coin: %s',

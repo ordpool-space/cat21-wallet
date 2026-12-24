@@ -4,7 +4,6 @@ import { useNavigate } from 'react-router';
 import { bytesToHex } from '@noble/hashes/utils';
 
 import { finalizePsbt } from '@shared/actions/finalize-psbt';
-import { signingFailure } from '@shared/cat21/send-refusals';
 import { RouteUrls } from '@shared/route-urls';
 import { analytics } from '@shared/utils/analytics';
 
@@ -15,6 +14,7 @@ import { useOwnPublicKeys } from '@app/features/psbt-signer/hooks/use-own-public
 import { usePsbtSigner } from '@app/features/psbt-signer/hooks/use-psbt-signer';
 import { signingRequestOf } from '@app/features/psbt-signer/psbt-signing-plan';
 import { RequestClosedError } from '@app/features/psbt-signer/request-closed-error';
+import { noSignatureState } from '@app/features/psbt-signer/signature-not-given';
 import { nothingShown } from '@app/features/psbt-signer/signed-as-shown';
 import { transactionToNote } from '@app/features/psbt-signer/transaction-to-note';
 import { useNoteTransaction } from '@app/query/bitcoin/transaction/use-send-transaction';
@@ -57,6 +57,7 @@ export function usePsbtRequest() {
         analytics.track('request_sign_psbt_submit');
 
         const tx = getPsbtAsTransaction(payload.hex);
+        let hasSignature = false;
 
         try {
           // HACK -- Cat21: the signer works out the inputs to sign. Upstream:
@@ -67,6 +68,7 @@ export function usePsbtRequest() {
             approval: { coins: approvedCoins, shown, isOpen },
             request: signingRequestOf(signAtIndex),
           });
+          hasSignature = true;
 
           // HACK -- Cat21: others may finish and send it, so its coins are noted first.
           const toNote = transactionToNote(signedTx, { segwit, taproot });
@@ -87,8 +89,11 @@ export function usePsbtRequest() {
           // HACK -- Cat21: nobody waits for the answer of a closed request.
           if (e instanceof RequestClosedError) return;
           return navigate(RouteUrls.RequestError, {
-            // HACK -- Cat21: Upstream: message: isError(e) ? e.message : ''
-            state: { message: signingFailure(e), title: 'Failed to sign' },
+            // HACK -- Cat21: no way back to a second Confirm, and a dropped signature is told
+            // as one. Upstream:
+            // state: { message: isError(e) ? e.message : '', title: 'Failed to sign' },
+            replace: true,
+            state: noSignatureState(e, { hasSignature }),
           });
         }
       },

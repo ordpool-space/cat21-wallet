@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@tests/unit/jsdom-bytes';
 
-import { Route, Routes, useLocation } from 'react-router';
+import { Route, Routes, useLocation, useNavigate } from 'react-router';
 
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils';
 import * as RadixTooltip from '@radix-ui/react-tooltip';
@@ -46,6 +46,8 @@ import {
 import { truncateMiddle } from '@leather.io/utils';
 
 import { askTouchedAmong } from '@shared/cat21/send-messages';
+import { type SendRefusal, SendRefusedError } from '@shared/cat21/send-refusals';
+import { logger } from '@shared/logger';
 import { keepRequest, requestKeyParam } from '@shared/messaging/answer-on-window-close';
 
 import {
@@ -58,6 +60,7 @@ import { RpcSignPsbt } from '@app/pages/rpc-sign-psbt/rpc-sign-psbt';
 import type { CoinSpend } from '@background/cat21/outspend-read';
 
 import { PsbtSigner } from './psbt-signer';
+import type { RequestApproval } from './psbt-signing.types';
 
 /**
  * A site's request to sign a PSBT through the real page, the real signer and a
@@ -71,7 +74,23 @@ const mocks = vi.hoisted(() => ({
   broadcast: vi.fn(),
   scan: vi.fn(),
   highestUsedIndices: vi.fn(),
+  /** What the check of the finished signature takes for shown; null for what the dialog showed. */
+  shownInstead: { current: null as object | null },
 }));
+// The real check. A test can give it another request than the one on the screen.
+vi.mock('./signed-as-shown', async importOriginal => {
+  const real = await importOriginal<typeof import('./signed-as-shown')>();
+  function check(
+    before: btc.Transaction,
+    after: btc.Transaction | undefined,
+    shown: RequestApproval['shown'],
+    ours: Parameters<typeof real.assertSignedAsShown>[3]
+  ) {
+    const assertShown: typeof real.assertSignedAsShown = real.assertSignedAsShown;
+    assertShown(before, after, { ...shown, ...mocks.shownInstead.current }, ours);
+  }
+  return { ...real, assertSignedAsShown: check };
+});
 // No scan ran yet: the wallet knows its addresses from its keys alone.
 vi.mock('@leather.io/services', async importOriginal => ({
   ...(await importOriginal<object>()),
@@ -215,7 +234,13 @@ interface Request {
 
 function LocationState() {
   const { state } = useLocation();
-  return <output data-testid="error">{JSON.stringify(state)}</output>;
+  const navigate = useNavigate();
+  return (
+    <>
+      <output data-testid="error">{JSON.stringify(state)}</output>
+      <button onClick={() => void navigate(-1)}>Back of the browser</button>
+    </>
+  );
 }
 
 const requestKey = 'request-key';
@@ -281,7 +306,7 @@ function expectNoSignature(wayIn: WayIn) {
   const refusal = {
     jsonrpc: '2.0',
     id: 'request',
-    error: { code: -32600, message: 'The wallet did not sign this request.' },
+    error: { code: -32600, message: 'The wallet returned no signature for this request.' },
   };
   expect(mocks.sendMessage.mock.calls).toEqual(
     wayIn === 'signPsbt' ? [[7, refusal, { documentId: 'DOC' }]] : []
@@ -311,6 +336,7 @@ beforeEach(async () => {
   vi.stubGlobal('chrome', chromeOf());
   mocks.sendMessage.mockReset();
   mocks.broadcast.mockReset();
+  mocks.shownInstead.current = null;
   mocks.scan.mockReset();
   mocks.highestUsedIndices.mockReturnValue({ receive: -1, change: -1 });
   mocks.scan.mockResolvedValue(cleanScan);
@@ -475,7 +501,10 @@ describe.each<WayIn>(['signPsbt', 'legacy'])('a request through %s', wayIn => {
     };
     fireEvent.click(confirmButton());
     const error = await screen.findByTestId('error');
-    expect(error.textContent).toContain(differently);
+    expect(JSON.parse(error.textContent ?? '')).toEqual({
+      message: differently,
+      title: 'Failed to sign',
+    });
     expect(api.calls).toHaveLength(2);
     expectNoSignature(wayIn);
   });
@@ -2041,8 +2070,95 @@ describe('a coin this wallet signed for before', () => {
       fireEvent.click(confirmButton());
       const error = await screen.findByTestId('error');
       expect(error.textContent).toContain(
-        'The wallet could not check which coins are already spent, so nothing was signed.'
+        'The wallet could not check which coins are already spent, so the website got no signature.'
       );
+      expectNoSignature(wayIn);
+    }
+  );
+
+  it.each<[WayIn, SendRefusal, string]>(
+    (['signPsbt', 'legacy'] as const).flatMap(wayIn => [
+      [
+        wayIn,
+        'storage-failed',
+        'The wallet could not read its own state, so the website got no signature.',
+      ],
+      [
+        wayIn,
+        'wallet-changed',
+        'Your wallet was changed in another window, so the website got no signature.',
+      ],
+    ])
+  )('gives a finished signature to nobody (%s, %s)', async (wayIn, reason, sentence) => {
+    const logged = (['debug', 'info', 'warn', 'error'] as const).map(level =>
+      vi.spyOn(logger, level).mockImplementation(() => undefined)
+    );
+    worker = sendingWorker(
+      () => Promise.reject(new Error('nothing is sent here')),
+      () => Promise.reject(new SendRefusedError(reason)),
+      spend
+    );
+    const page = requestWindow();
+    const runtime = { ...page.chrome.runtime, connect: worker.connect };
+    vi.stubGlobal('chrome', {
+      ...page.chrome,
+      runtime,
+      tabs: { sendMessage: mocks.sendMessage },
+    });
+    await keepSiteRequest();
+    serveCoins(inputs);
+    openRequest(wayIn, { inputs });
+    await confirm();
+    const error = await screen.findByTestId('error');
+    expect(JSON.parse(error.textContent ?? '')).toEqual({
+      message: sentence,
+      title: 'Request not completed',
+    });
+    expectNoSignature(wayIn);
+
+    // What the worker was asked to note carries the finished signature.
+    const [{ rawTx }] = worker.orders();
+    const [signature] = btc.Transaction.fromRaw(hexToBytes(rawTx)).getInput(0)
+      .finalScriptWitness ?? [new Uint8Array()];
+    expect(signature.length).toBeGreaterThan(60);
+    const kept = [mocks.sendMessage.mock.calls, page.stored(), [...worker.session]];
+    const said = logged.flatMap(({ mock }) => mock.calls);
+    expect(JSON.stringify([kept, said])).not.toContain(bytesToHex(signature));
+    expect(mocks.broadcast).not.toHaveBeenCalled();
+    logged.forEach(spy => spy.mockRestore());
+  });
+
+  it.each<WayIn>(['signPsbt', 'legacy'])(
+    'takes no second Confirm once the signature differs from what was shown (%s)',
+    async wayIn => {
+      serveCoins(inputs);
+      mocks.shownInstead.current = { inputs: [] };
+      const page = openRequest(wayIn, { inputs });
+      await confirm();
+      const error = await screen.findByTestId('error');
+      expect(JSON.parse(error.textContent ?? '')).toEqual({
+        message:
+          'The signature differs from what this request showed, so the website got no signature.',
+        title: 'Request not completed',
+      });
+      expectNoSignature(wayIn);
+      // Every signature from here on would be the right one.
+      mocks.shownInstead.current = null;
+      fireEvent.click(screen.getByText('Back of the browser'));
+      expect(await screen.findByTestId('error')).toBe(error);
+      expect(screen.queryByTestId('sign-psbt-confirm-button')).toBeNull();
+      expect(worker.orders()).toEqual([]);
+
+      if (wayIn === 'legacy') return;
+      // The same request in a page that loads again in its window.
+      page.unmount();
+      openRequest(wayIn, { inputs });
+      await waitFor(() =>
+        expect(screen.getByTestId(SendCryptoAssetSelectors.PsbtRefusal).textContent).toContain(
+          'This request was already answered.'
+        )
+      );
+      expect(confirmButton()).toHaveProperty('disabled', true);
       expectNoSignature(wayIn);
     }
   );

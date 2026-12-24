@@ -114,6 +114,20 @@ it('hands out nothing a device signed when the wallet changed meanwhile', async 
     await browser.local.put({ [ID]: 'two' });
     return 'what the device signed';
   });
-  await expect(sign()).rejects.toThrow(CHANGED);
+  await expect(sign()).rejects.toThrow(
+    'Your wallet was changed in another window, so nothing was sent.'
+  );
+  expect(mocks.toDevice).toHaveBeenCalledTimes(1);
+});
+
+it('hands out nothing a device signed when the storage cannot be read any more', async () => {
+  const { sign } = await openWindow('ledger');
+  mocks.device.mockImplementation(() => {
+    browser.local.before.set('get', () => Promise.reject(new Error('IO error')));
+    return Promise.resolve('what the device signed');
+  });
+  await expect(sign()).rejects.toThrow(
+    'The wallet could not read its own state, so nothing was sent.'
+  );
   expect(mocks.toDevice).toHaveBeenCalledTimes(1);
 });

@@ -10,6 +10,7 @@ import {
   MNEMONIC,
   areas,
   storedRoot,
+  unreadableRoots,
 } from '@tests/unit/key-access-fixtures';
 import { verifyBip322Signature } from 'ordpool-sdk/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -214,6 +215,18 @@ describe('key access: refusals', () => {
       new KeyAccessError('account-changed')
     );
     expect(run).not.toHaveBeenCalled();
+  });
+
+  it('does not take a state it cannot understand for one without an account', async () => {
+    for (const [name, root] of await unreadableRoots()) {
+      await expect(readAccountPublic(areas(root), null), name).rejects.toEqual(
+        new KeyAccessError('storage-failed')
+      );
+    }
+    await expect(readAccountPublic(areas(undefined), null)).rejects.toEqual(
+      new KeyAccessError('no-active-account')
+    );
+    expect(decryptMnemonic).not.toHaveBeenCalled();
   });
 
   it('turns a storage failure into a typed error', async () => {

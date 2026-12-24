@@ -22,6 +22,7 @@ import { LIMITS_UNREADABLE } from '@shared/cat21/stored-agent-policy';
 
 import { type ExpectedAccount, SignerError } from './background-signer';
 import { storedAgentAccount } from './decode-agent-policy';
+import { StateUnreadableError, readKnownRoot } from './stored-root';
 
 interface Cat21SpendWires {
   /** Whether the sender is one of our own extension pages (`isOwnExtensionPageSender`). */
@@ -55,7 +56,8 @@ export async function answerCat21SpendRequest(
 ): Promise<Cat21SpendReply> {
   if (!wires.isOwnPage(sender)) return refused('sender-refused');
   try {
-    const stored = storedAgentAccount(await wires.readRoot(), () => wires.readRoot());
+    const root = await readKnownRoot(() => wires.readRoot());
+    const stored = storedAgentAccount(root, () => wires.readRoot());
     if (!stored) return refused('no-active-account');
     const { expected } = stored;
     if (expected.accountId !== request.accountId) return refused('account-changed');
@@ -77,6 +79,7 @@ export async function answerCat21SpendRequest(
       sats: await signer.bookManualSpend(psbt, request.inputIndexes, request.account),
     };
   } catch (err) {
+    if (err instanceof StateUnreadableError) return refused('storage-failed');
     return refused(err instanceof SignerError ? err.reason : 'spend-ledger-failed');
   }
 }

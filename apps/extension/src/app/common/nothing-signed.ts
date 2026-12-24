@@ -1,3 +1,5 @@
+import { SendRefusedError } from '@shared/cat21/send-refusals';
+
 /** What a person reads when nothing was signed, all in one place. */
 export const nothingSignedText =
   'Your wallet was changed in another window, so nothing was signed.';
@@ -21,6 +23,8 @@ const ownTexts = {
  */
 export function whyNotSigned(error: unknown) {
   if (!(error instanceof Error)) return { text: notSignedText, kind: typeof error };
+  // The signature was made, and dropped before anything was sent.
+  if (error instanceof SendRefusedError) return { text: error.message, kind: error.reason };
   for (const [kind, text] of Object.entries(ownTexts))
     if (error.message === text) return { text, kind };
   return { text: notSignedText, kind: error.name };

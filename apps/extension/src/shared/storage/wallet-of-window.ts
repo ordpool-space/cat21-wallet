@@ -17,8 +17,8 @@ const ROOT_KEY = 'persist:root';
 export const WALLET_ID_KEY = 'cat21:wallet-generation';
 const LOCK_NAME = 'cat21-stored-wallet';
 
-/** Below the 5 s after which redux-persist starts without a state (its `timeout`). */
-const READ_LIMIT_MS = 4_000;
+/** How long a window waits for what is stored. Its start has no other limit, see `state-at-start.ts`. */
+export const READ_LIMIT_MS = 4_000;
 /**
  * How long a person waits for a wallet to be stored or removed: "about the limit for
  * keeping the user's attention focused on the dialogue",
@@ -246,6 +246,40 @@ export function removeStoredWallet(id: string | null, removal: Removal) {
 }
 
 //
+// The start of the window
+
+type StateAtStart =
+  | 'reading'
+  /** What is stored was read, brought to the layout of today and taken over. */
+  | 'loaded'
+  /** It was not. The window shows and writes no state until it is loaded again. */
+  | 'failed';
+
+let start: StateAtStart = 'reading';
+const startListeners = new Set<() => void>();
+
+export function stateAtStart() {
+  return start;
+}
+
+export function subscribeToStart(listener: () => void) {
+  startListeners.add(listener);
+  return () => void startListeners.delete(listener);
+}
+
+/** The start ends once: what is answered afterwards changes nothing. */
+export function endStart(as: Exclude<StateAtStart, 'reading'>) {
+  if (start !== 'reading') return;
+  start = as;
+  for (const listener of [...startListeners]) listener();
+}
+
+/** Before the window writes a state: one that could not be read is not an empty one. */
+function assertLoaded() {
+  if (start !== 'loaded') throw new StoredWalletError('unreadable');
+}
+
+//
 // The window's own wallet
 
 /** The id of the wallet this window shows, null for none, `undefined` while it is not read. */
@@ -343,7 +377,7 @@ export async function openStoredWallet(): Promise<unknown> {
       begin();
       await chrome.storage.local.set({ [WALLET_ID_KEY]: next });
     }
-    // redux-persist goes on without a state after its time, and this window with it.
+    // The start of the window ended meanwhile, so this answer comes too late.
     begin();
     // Another read of this window had its turn before.
     if (own === undefined) own = next;
@@ -366,6 +400,7 @@ export async function lookAtStoredWallet(): Promise<{ root: unknown; id: string 
  * goes only by its removal.
  */
 export async function writeOwnState(root: unknown): Promise<void> {
+  assertLoaded();
   const wasOwn = own;
   if (isChanging) {
     heldBack = { root };
@@ -458,6 +493,7 @@ export function createStoredWallet(root: unknown, beforeWrite: () => void): Prom
   return changing(() =>
     forgettingWhenUnknown(() =>
       inTurnWithin(CHANGE_LIMIT_MS, async begin => {
+        assertLoaded();
         const stored = await readStored();
         assertOwn(stored);
         // The window shows none and what is stored is its own: it could not read it.
@@ -486,6 +522,7 @@ export function replaceStoredWallet(
   return changing(() =>
     forgettingWhenUnknown(() =>
       inTurnWithin(CHANGE_LIMIT_MS, async begin => {
+        assertLoaded();
         const stored = await readStored();
         assertOwn(stored);
         if (stored.id !== replacedId) throw new StoredWalletError('changed');

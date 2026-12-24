@@ -326,7 +326,10 @@ function answered(error: { code: number; message: string; data?: object }) {
   return { jsonrpc: '2.0', id: requestId, error };
 }
 const rejected = answered({ code: 4001, message: 'User rejected request' });
-const refused = answered({ code: -32600, message: 'The wallet did not sign this request.' });
+const refused = answered({
+  code: -32600,
+  message: 'The wallet returned no signature for this request.',
+});
 const notSigned = answered({
   code: 4002,
   message: 'The wallet window was closed before the transaction was signed. Nothing was signed.',

@@ -47,6 +47,7 @@ async function newWindow() {
 async function openWindow() {
   const page = await newWindow();
   await page.openStoredWallet();
+  page.endStart('loaded');
   return page;
 }
 const everything = { keep: ['cat21:spend-ledger'], isOfSession: () => true };
@@ -64,6 +65,41 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+describe('the start of a window', () => {
+  it.each(['reading', 'failed'] as const)('writes no state while it is %s', async is => {
+    for (const root of [undefined, emptyRoot, walletRoot('first')]) {
+      start(root === undefined ? {} : { [ROOT]: root });
+      const page = await newWindow();
+      await page.openStoredWallet();
+      if (is === 'failed') page.endStart('failed');
+      expect(page.stateAtStart()).toBe(is);
+      const was = browser.local.all();
+      const refused = { refusal: 'unreadable' };
+      for (const state of [emptyRoot, walletRoot('second')]) {
+        await expect(page.writeOwnState(state)).rejects.toMatchObject(refused);
+        await expect(page.createStoredWallet(state, whileShown)).rejects.toMatchObject(refused);
+        const replacing = page.replaceStoredWallet(state, {
+          replacedId: page.ownWalletId() ?? '',
+          other: null,
+          beforeWrite: whileShown,
+        });
+        await expect(replacing).rejects.toMatchObject(refused);
+      }
+      expect(browser.local.all()).toEqual(was);
+    }
+  });
+
+  it('ends once', async () => {
+    const page = await newWindow();
+    const told = vi.fn<() => void>();
+    page.subscribeToStart(told);
+    page.endStart('failed');
+    page.endStart('loaded');
+    expect(page.stateAtStart()).toBe('failed');
+    expect(told).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('the id of the stored wallet', () => {
@@ -275,6 +311,7 @@ describe('a change while the window opens', () => {
     const page = await newWindow();
     await anotherWallet();
     expect(await page.openStoredWallet()).toEqual(walletRoot('second'));
+    page.endStart('loaded');
     await page.writeOwnState(walletRoot('second', 'dark'));
     expect(browser.local.all()[ROOT]).toEqual(walletRoot('second', 'dark'));
   });

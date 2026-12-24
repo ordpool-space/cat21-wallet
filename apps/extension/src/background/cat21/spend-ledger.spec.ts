@@ -333,6 +333,33 @@ describe('spend ledger: carry-over from agentPolicy.spentToday while the ledger 
     expect(await ledger.spentToday(ACCOUNT)).toBe(1_200);
   });
 
+  it.each([
+    ['the whole state', 'corrupt'],
+    ['the agent policy', { agentPolicy: 'corrupt' }],
+    ['the amounts', { agentPolicy: { spentToday: ['corrupt'] } }],
+    [
+      'the amount of an account',
+      { agentPolicy: { spentToday: { [ACCOUNT]: { sats: '3000', dayKey: '2026-12-12' } } } },
+    ],
+  ])('refuses instead of reading nothing spent from %s', async (_label, root) => {
+    const local = memoryArea({ 'persist:root': root });
+    const ledger = createSpendLedger({ local, now: clockAt(AT_NOON).now });
+    await expect(ledger.spentToday(ACCOUNT)).rejects.toEqual(new SpendLedgerError('read-failed'));
+    await expect(ledger.book(ACCOUNT, 1)).rejects.toEqual(new SpendLedgerError('read-failed'));
+    expect(local.set).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['no stored state', undefined],
+    ['no agent policy', {}],
+    ['no amounts', { agentPolicy: { policies: {} } }],
+    ['an entry no account has', { agentPolicy: { spentToday: { ':0': 'corrupt' } } }],
+  ])('reads nothing spent from %s', async (_label, root) => {
+    const local = memoryArea(root === undefined ? {} : { 'persist:root': root });
+    const ledger = createSpendLedger({ local, now: clockAt(AT_NOON).now });
+    expect(await ledger.spentToday(ACCOUNT)).toBe(0);
+  });
+
   it('refuses when the carry-over cannot be written', async () => {
     const local = memoryArea(legacyRoot({ [ACCOUNT]: { sats: 3_000, dayKey: '2026-12-12' } }));
     local.set.mockRejectedValueOnce(new Error('QUOTA_BYTES quota exceeded'));

@@ -335,7 +335,7 @@ describe(useSignDescriptorPsbt.name, () => {
       const read = vi.spyOn(chrome.storage.local, 'get');
       read.mockImplementation(() => Promise.reject(new Error('IO error')));
       await expect(useSignDescriptorPsbt()(psbtHex, multiSigDescriptor, approval)).rejects.toThrow(
-        'The wallet could not read its own state, so nothing was signed. Try again.'
+        'The wallet could not read its own state, so nothing was sent.'
       );
       read.mockRestore();
     });

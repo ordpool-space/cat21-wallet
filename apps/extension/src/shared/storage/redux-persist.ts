@@ -3,7 +3,10 @@ import autoMergeLevel2 from 'redux-persist/lib/stateReconciler/autoMergeLevel2';
 
 import type { LocalRootState } from '@app/store';
 
+/* HACK -- Cat21: see `getStoredState` and `migrate` below. Upstream:
 import { migrations } from './migrations/migrations';
+*/
+import { migratedAtStart, readAtStart } from './state-at-start';
 import { storage } from './storage-driver';
 
 /* HACK -- Cat21: the service worker removes the wallet a window names, see
@@ -22,7 +25,14 @@ export const persistConfig: PersistConfig<LocalRootState> & HiddenUntypeDeserial
   version: 3,
   storage,
   serialize: false,
+  /* HACK -- Cat21: a state that could not be read or migrated is not an empty one, see
+     `state-at-start.ts`. redux-persist itself would go on without a state after its
+     `timeout`, so it has none. Upstream:
   migrate: migrations,
+  */
+  timeout: 0,
+  getStoredState: readAtStart,
+  migrate: migratedAtStart,
   deserialize: false,
   whitelist: [
     'active',

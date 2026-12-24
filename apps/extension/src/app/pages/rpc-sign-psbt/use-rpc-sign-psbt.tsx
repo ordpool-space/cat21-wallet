@@ -14,7 +14,7 @@ import { createMoney, isError, sumMoney } from '@leather.io/utils';
 /* HACK -- Cat21: `requestAnswers` answers only the requesting document. Upstream a6460b4d answers
  * with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
 import { lateState, requestErrorState, resultOfError } from '@shared/cat21/outcome-unknown';
-import { refusalForSite, signingFailure } from '@shared/cat21/send-refusals';
+import { refusalForSite } from '@shared/cat21/send-refusals';
 import { RouteUrls } from '@shared/route-urls';
 import { closeWindow } from '@shared/utils';
 import { analytics } from '@shared/utils/analytics';
@@ -36,6 +36,7 @@ import { signingRequestOf } from '@app/features/psbt-signer/psbt-signing-plan';
 import { type ApprovedRequest, requestAnswers } from '@app/features/psbt-signer/request-answers';
 import { RequestClosedError } from '@app/features/psbt-signer/request-closed-error';
 import { RequestEndedError } from '@app/features/psbt-signer/request-ended-error';
+import { noSignatureState } from '@app/features/psbt-signer/signature-not-given';
 import { nothingShown } from '@app/features/psbt-signer/signed-as-shown';
 import { transactionToNote } from '@app/features/psbt-signer/transaction-to-note';
 import { useBitcoinBroadcastTransaction } from '@app/query/bitcoin/transaction/use-bitcoin-broadcast-transaction';
@@ -224,6 +225,8 @@ export function useRpcSignPsbt() {
       // HACK -- Cat21: after signing, `answers` has told the site, or keeps for it,
       // that nothing was sent.
       let isSigned = false;
+      // HACK -- Cat21: the signer handed a signature out, also when the site gets none.
+      let hasSignature = false;
       if (descriptor) {
         try {
           // HACK -- Cat21: a window closed from here on was closed after the approval.
@@ -233,6 +236,7 @@ export function useRpcSignPsbt() {
             shown,
             isOpen,
           });
+          hasSignature = true;
           const signedPsbtHex = bytesToHex(signedTx.toPSBT());
           // HACK -- Cat21: worked out here, since a transaction the policy does not complete
           // goes to the site also when the wallet was to send it. Others may finish and send
@@ -309,8 +313,9 @@ export function useRpcSignPsbt() {
           if (!isSigned) await answers.refuse();
           return navigate(RouteUrls.RequestError, {
             replace: true,
-            // HACK -- Cat21: a refusal says that nothing was signed. Upstream: isError(e) ? e.message : ''
-            state: failedState({ message: signingFailure(e), title: 'Failed to sign' }, of),
+            // HACK -- Cat21: a dropped signature is told as one. Upstream:
+            // state: { message: isError(e) ? e.message : '', title: 'Failed to sign' },
+            state: failedState(noSignatureState(e, { hasSignature }), of),
           });
         }
       }
@@ -331,6 +336,7 @@ export function useRpcSignPsbt() {
           approval: { coins: approvedCoins, shown, isOpen },
           request: signingRequestOf(signAtIndex),
         });
+        hasSignature = true;
 
         // HACK -- Cat21: others may finish and send it, so its coins are noted first.
         const toNote = broadcast ? null : transactionToNote(signedTx, keys);
@@ -396,8 +402,9 @@ export function useRpcSignPsbt() {
         if (!isSigned) await answers.refuse();
         return navigate(RouteUrls.RequestError, {
           replace: true,
-          // HACK -- Cat21: a refusal says that nothing was signed. Upstream: isError(e) ? e.message : ''
-          state: failedState({ message: signingFailure(e), title: 'Failed to sign' }, of),
+          // HACK -- Cat21: a dropped signature is told as one. Upstream:
+          // state: { message: isError(e) ? e.message : '', title: 'Failed to sign' },
+          state: failedState(noSignatureState(e, { hasSignature }), of),
         });
       }
     },

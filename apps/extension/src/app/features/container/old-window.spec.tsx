@@ -8,7 +8,11 @@
  */
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { browserStorage, lockManager } from '@tests/unit/browser-storage';
+import { givePagesTime } from '@tests/unit/whole-page';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// Every window loads its modules anew.
+givePagesTime();
 
 const ID = 'cat21:wallet-generation';
 

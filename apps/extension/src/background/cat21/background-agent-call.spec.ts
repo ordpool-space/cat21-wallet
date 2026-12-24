@@ -10,6 +10,7 @@ import {
   UNLOCK_ID,
   areas,
   storedRoot,
+  unreadableRoots,
 } from '@tests/unit/key-access-fixtures';
 import {
   type AgentActionKind,
@@ -266,6 +267,47 @@ function spendOf(rawHex: string, ownInputSats: number): number {
     if (out.script && hex.encode(out.script) === hex.encode(PAYMENT)) back += Number(out.amount);
   }
   return ownInputSats - back;
+}
+
+/** A signed bid of 50,000 sats for the cat, the call that accepts it, and the coin it pays with. */
+function bidToAccept() {
+  const buyerKey = new Uint8Array(32).fill(7);
+  const buyer = btc.p2wpkh(pubECDSA(buyerKey));
+  const paid = { txid: 'ad'.repeat(32), vout: 3 };
+  const offer = new btc.Transaction({ lockTime: 21, allowUnknownInputs: true });
+  offer.addInput({
+    txid: CAT_TXID,
+    index: 0,
+    sequence: 0xfffffffd,
+    witnessUtxo: {
+      script: btc.OutScript.encode(btc.Address(btc.NETWORK).decode(BIP86_FIRST_ADDRESS)),
+      amount: 546n,
+    },
+  });
+  offer.addInput({
+    txid: paid.txid,
+    index: paid.vout,
+    sequence: 0xfffffffd,
+    witnessUtxo: { script: buyer.script, amount: 60_000n },
+  });
+  offer.addOutput({ script: buyer.script, amount: 546n });
+  offer.addOutput({ script: PAYMENT, amount: 50_546n });
+  offer.addOutput({ script: buyer.script, amount: 9_000n });
+  offer.signIdx(buyerKey, 1);
+  offer.finalizeIdx(1);
+  const accept = {
+    type: 'cat21_accept_bid',
+    payload: {
+      bidPsbt: hex.encode(offer.toPSBT()),
+      expectedPriceSats: 50_000,
+      expectedCatId: CAT_ID,
+      expectedCatIds: [CAT_ID],
+      expectedInscriptionIds: [],
+      expectedSellerUtxo: { txid: CAT_TXID, vout: 0 },
+      mode: 'autonomous' as const,
+    },
+  };
+  return { accept, paid };
 }
 
 describe('an autonomous call runs in the background: the real service, signer, key access and ledger', () => {
@@ -791,6 +833,24 @@ describe('a bid whose post failed', () => {
     expect(await bid()).toBe('posted');
   });
 
+  it('remembers a try that ended open when the stored state cannot be read later', async () => {
+    const { bid, wires, root, postBid } = await refusedWith('network-error');
+    expect(await bid()).toContain('may or may not be posted');
+    const { noteTransaction } = wires;
+    const before = structuredClone(root);
+    wires.noteTransaction = (...asked) => {
+      Object.assign(root, { active: 'corrupt' });
+      return noteTransaction(...asked);
+    };
+    const told = await bid();
+    expect(told).toContain('An earlier try of this bid may be posted.');
+    expect(told).not.toMatch(/nothing was (?:sent|signed)|ask the person/u);
+    expect(postBid).toHaveBeenCalledTimes(1);
+    Object.assign(root, before);
+    wires.noteTransaction = noteTransaction;
+    expect(await bid()).toBe('posted');
+  });
+
   it('is counted as a try while its answer is out', async () => {
     const { bid, postBid } = await refusedWith('cats-bundle-drift');
     const asked = Promise.withResolvers<() => void>();
@@ -1022,6 +1082,31 @@ describe('an autonomous call refused before anything is decrypted', () => {
     expect(result).toEqual({ ok: false, value: { reason, detail } });
     expect(decryptMnemonic).not.toHaveBeenCalled();
     expect(broadcast).not.toHaveBeenCalled();
+  });
+
+  it('a stored state that is not read is not "no account"', async () => {
+    const reads: [string, () => Promise<any>][] = [
+      ['a read that fails', () => Promise.reject(new Error('IO error'))],
+      ...(await unreadableRoots()).map(([name, root]): [string, () => Promise<any>] => [
+        name,
+        () => Promise.resolve(root),
+      ]),
+    ];
+    for (const [name, readRoot] of reads) {
+      const { wires, broadcast, ledger } = await harness();
+      const call = { type: 'cat21_mint', payload: MINT };
+      expect(await runAutonomousCat21Call(call, { ...wires, readRoot }), name).toEqual({
+        ok: false,
+        value: {
+          reason: 'agent-disabled',
+          detail:
+            'storage-failed: The wallet could not read its own state, so nothing was signed. Try again.',
+        },
+      });
+      expect(broadcast).not.toHaveBeenCalled();
+      expect(await ledger.spentToday(ACCOUNT_ID)).toBe(0);
+    }
+    expect(decryptMnemonic).not.toHaveBeenCalled();
   });
 
   it('a locked wallet reads no stored state at all', async () => {
@@ -1417,42 +1502,7 @@ describe('a coin another transaction of this wallet holds', () => {
   });
 
   it('may be the buyer’s: a bid over it is accepted once the network freed it', async () => {
-    const buyerKey = new Uint8Array(32).fill(7);
-    const buyer = btc.p2wpkh(pubECDSA(buyerKey));
-    const paid = { txid: 'ad'.repeat(32), vout: 3 };
-    const offer = new btc.Transaction({ lockTime: 21, allowUnknownInputs: true });
-    offer.addInput({
-      txid: CAT_TXID,
-      index: 0,
-      sequence: 0xfffffffd,
-      witnessUtxo: {
-        script: btc.OutScript.encode(btc.Address(btc.NETWORK).decode(BIP86_FIRST_ADDRESS)),
-        amount: 546n,
-      },
-    });
-    offer.addInput({
-      txid: paid.txid,
-      index: paid.vout,
-      sequence: 0xfffffffd,
-      witnessUtxo: { script: buyer.script, amount: 60_000n },
-    });
-    offer.addOutput({ script: buyer.script, amount: 546n });
-    offer.addOutput({ script: PAYMENT, amount: 50_546n });
-    offer.addOutput({ script: buyer.script, amount: 9_000n });
-    offer.signIdx(buyerKey, 1);
-    offer.finalizeIdx(1);
-    const accept = {
-      type: 'cat21_accept_bid',
-      payload: {
-        bidPsbt: hex.encode(offer.toPSBT()),
-        expectedPriceSats: 50_000,
-        expectedCatId: CAT_ID,
-        expectedCatIds: [CAT_ID],
-        expectedInscriptionIds: [],
-        expectedSellerUtxo: { txid: CAT_TXID, vout: 0 },
-        mode: 'autonomous' as const,
-      },
-    };
+    const { accept, paid } = bidToAccept();
     const { wires, broadcast, spentCoins, clock } = await account([], []);
     await spentCoins.hold({
       id: 'an earlier sale',
@@ -1562,11 +1612,25 @@ describe('what the agent signed is sent only from the wallet as the call found i
     ],
     ['another network is set', { networks: { currentNetworkId: 'testnet4' } }, 'network-changed: '],
     ['the wallet is gone', { wallets: { ids: [], entities: {} } }, 'account-changed: '],
+    ['the stored state cannot be understood', { active: 'corrupt' }, 'storage-failed: '],
   ])('not once %s', async (_label, stored, reason) => {
     const { result, broadcast, session } = await mintWith(({ root }) => {
       Object.assign(root, stored);
     });
     expect(result).toMatchObject({ ok: false, value: { detail: expect.stringContaining(reason) } });
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(session.size).toBe(0);
+  });
+
+  it('not once the stored state cannot be read', async () => {
+    const { result, broadcast, session } = await mintWith(({ wires }) => {
+      // From the read of the transaction's own account on; the policy was read before.
+      vi.mocked(wires.readRoot).mockRejectedValue(new Error('IO error'));
+    });
+    expect(result).toMatchObject({ ok: false, value: { reason: expect.any(String) } });
+    expect(JSON.stringify(result)).toContain(
+      'storage-failed: The wallet could not read its own state, so nothing was sent.'
+    );
     expect(broadcast).not.toHaveBeenCalled();
     expect(session.size).toBe(0);
   });
@@ -2087,4 +2151,140 @@ describe('the limits are read once more right before what the agent signed leave
     await all.sendTransaction(orderOfAPerson(all));
     expect(all.broadcast).toHaveBeenCalledTimes(1);
   });
+});
+
+describe('a stored state that cannot be read any more once the agent signed', () => {
+  type Harness = Awaited<ReturnType<typeof harness>>;
+  const cat = { catId: CAT_ID, expectedCatIds: [CAT_ID], expectedInscriptionIds: [] };
+  const common = { feeRate: 2, mode: 'autonomous' as const };
+  const ways = {
+    'a mint': { type: 'cat21_mint', payload: { recipient: BIP86_FIRST_ADDRESS, ...common } },
+    'a transfer': {
+      type: 'cat21_transfer',
+      payload: { catId: CAT_ID, recipient: BIP84_SECOND_ADDRESS, ...common },
+    },
+    'an accepted bid': bidToAccept().accept,
+    'a bid': {
+      type: 'cat21_place_bid',
+      payload: {
+        ...cat,
+        catNumber: 7,
+        bidSats: 30_000,
+        sellerPaymentAddress: BIP84_SECOND_ADDRESS,
+        ...common,
+      },
+    },
+  };
+  type Way = keyof typeof ways;
+  const names: Way[] = ['a mint', 'a transfer', 'an accepted bid', 'a bid'];
+
+  function damage({ root }: Harness) {
+    Object.assign(root, { active: 'corrupt' });
+  }
+  function accountFor(way: Way, broadcastOutcomeUnknown = false) {
+    return harness({
+      broadcastOutcomeUnknown,
+      ...(way === 'a bid' ? { cat: { ...CAT, address: BIP84_SECOND_ADDRESS } } : {}),
+    });
+  }
+  /** Runs `then` right after each signature over a transaction, and counts them. */
+  function afterSigning({ wires }: Harness, then: () => void) {
+    const { signerFor } = wires;
+    const signatures = { count: 0 };
+    function done() {
+      signatures.count += 1;
+      then();
+    }
+    wires.signerFor = (...args) => {
+      const signer = signerFor(...args);
+      return {
+        ...signer,
+        signSilently: (...asked) => signer.signSilently(...asked).finally(done),
+        signBidInputs: (...asked) => signer.signBidInputs(...asked).finally(done),
+      };
+    };
+    return signatures;
+  }
+
+  const moments: [string, (all: Harness) => { count: number }][] = [
+    [
+      'the read fails after the signature',
+      all =>
+        afterSigning(
+          all,
+          () => void vi.mocked(all.wires.readRoot).mockRejectedValue(new Error('IO error'))
+        ),
+    ],
+    ['it is damaged after the signature', all => afterSigning(all, () => damage(all))],
+    [
+      'it is damaged in the step that sends',
+      all => {
+        const { sendTransaction, noteTransaction } = all.wires;
+        all.wires.sendTransaction = (...asked) => {
+          damage(all);
+          return sendTransaction(...asked);
+        };
+        all.wires.noteTransaction = (...asked) => {
+          damage(all);
+          return noteTransaction(...asked);
+        };
+        return afterSigning(all, () => undefined);
+      },
+    ],
+  ];
+
+  it.each(moments.flatMap(([moment, prepare]) => names.map(way => ({ moment, prepare, way }))))(
+    '$moment, $way: nothing leaves, and only that is said',
+    async ({ prepare, way }) => {
+      const all = await accountFor(way);
+      const signatures = prepare(all);
+      const asked = vi.spyOn(globalThis, 'fetch');
+      const result = await runAutonomousCat21Call(ways[way], all.wires);
+      expect(signatures.count).toBe(1);
+      expect(result).toMatchObject({
+        ok: false,
+        value: {
+          reason: 'broadcast-failed',
+          detail: expect.stringMatching(
+            /storage-failed: The wallet could not read its own state, so nothing was sent\.$/u
+          ),
+        },
+      });
+      expect(JSON.stringify(result)).not.toMatch(/ask the person|nothing was signed|Try again/u);
+      expect(all.broadcast).not.toHaveBeenCalled();
+      expect(all.postBid).not.toHaveBeenCalled();
+      expect(asked).not.toHaveBeenCalled();
+      asked.mockRestore();
+      expect(all.session.size).toBe(0);
+    }
+  );
+
+  it.each(names)('is not asked for once it left: %s', async way => {
+    const all = await accountFor(way);
+    const { broadcast, postBid } = all;
+    const answer = broadcast.getMockImplementation();
+    broadcast.mockImplementation(rawTx => {
+      damage(all);
+      return answer?.(rawTx) ?? Promise.reject(new Error('no answer'));
+    });
+    postBid.mockImplementation(() => Promise.resolve(damage(all)));
+    expect(await runAutonomousCat21Call(ways[way], all.wires)).toMatchObject({ ok: true });
+    expect(broadcast.mock.calls.length + postBid.mock.calls.length).toBe(1);
+  });
+
+  it.each(names.filter(way => way !== 'a bid'))(
+    'leaves an unknown outcome an unknown one: %s',
+    async way => {
+      const all = await accountFor(way, true);
+      const answer = all.broadcast.getMockImplementation();
+      all.broadcast.mockImplementation(rawTx => {
+        damage(all);
+        return answer?.(rawTx) ?? Promise.reject(new Error('no answer'));
+      });
+      const result = await runAutonomousCat21Call(ways[way], all.wires);
+      expect(result).toMatchObject({ ok: false, value: { reason: 'result-unknown' } });
+      expect(JSON.stringify(result)).not.toMatch(/read its own state|nothing was/u);
+      expect(all.broadcast).toHaveBeenCalledTimes(1);
+    }
+  );
 });

@@ -42,16 +42,25 @@ export function refusalForSite(err: unknown): unknown {
     : err;
 }
 
-/**
- * What a page says when a request is not signed. The coins of a transaction a site gets
- * are noted before it gets it, so for the person nothing was signed then.
- */
-export function signingFailure(err: unknown): string {
+function toldWithOutcome(err: unknown, outcome: string): string {
   const told = refusalForSite(err);
   if (!(told instanceof Error)) return '';
   return err instanceof SendRefusedError
-    ? told.message.replace('nothing was sent', 'nothing was signed')
+    ? told.message.replace('nothing was sent', outcome)
     : told.message;
+}
+
+/** What a page says when a request is refused before a signature is made. */
+export function signingFailure(err: unknown): string {
+  return toldWithOutcome(err, 'nothing was signed');
+}
+
+/**
+ * What a page says when a request for a signature fails after Confirm. Only a signature
+ * that was made is refused with a `SendRefusedError` there, and it is dropped.
+ */
+export function signatureNotGiven(err: unknown): string {
+  return toldWithOutcome(err, 'the website got no signature');
 }
 
 function textOf(reason: SendRefusal): string {

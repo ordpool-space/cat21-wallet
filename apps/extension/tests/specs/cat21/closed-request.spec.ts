@@ -131,7 +131,7 @@ test.describe('the closed window of a signPsbt request', () => {
     await popup.getByTestId(SendCryptoAssetSelectors.PsbtRefusal).waitFor();
     await closeOnceAnswered(popup);
     expect(await answer).toMatchObject({
-      error: { code: -32600, message: 'The wallet did not sign this request.' },
+      error: { code: -32600, message: 'The wallet returned no signature for this request.' },
     });
   });
 
@@ -221,7 +221,9 @@ test.describe('the closed window of a signPsbt request', () => {
     );
     await confirmButton(popup).click();
     await popup.waitForURL(/request-error/u);
-    const refusal = { error: { code: -32600, message: 'The wallet did not sign this request.' } };
+    const refusal = {
+      error: { code: -32600, message: 'The wallet returned no signature for this request.' },
+    };
     expect(await answer).toMatchObject(refusal);
 
     await popup.goBack();

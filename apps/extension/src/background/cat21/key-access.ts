@@ -57,6 +57,7 @@ import { getAssumedZeroIndexSigningConfig } from '@shared/crypto/bitcoin/signer-
 import { UNLOCKED_KEY, UNLOCK_ID_KEY } from '@shared/storage/unlocked-key';
 
 import { decodeWalletProbeState } from './decode-wallet-probe-state';
+import { isRootUnreadable } from './stored-root';
 
 const SESSION_KEY = 'encryptionKey';
 const ROOT_KEY = 'persist:root';
@@ -187,6 +188,7 @@ async function readActiveSoftwareAccount(local: StorageAreaLike): Promise<{
   network: BitcoinNetworkModes;
 }> {
   const root = await readArea(local, ROOT_KEY);
+  if (isRootUnreadable(root)) throw new KeyAccessError('storage-failed');
   if (!isRecord(root)) throw new KeyAccessError('no-active-account');
   const { accountId, bitcoinNetwork } = decodeWalletProbeState(root);
   const [fingerprint, index] = accountId.split(':');

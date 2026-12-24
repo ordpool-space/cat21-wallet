@@ -1,3 +1,4 @@
+import { unreadableRoots } from '@tests/unit/key-access-fixtures';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { coinTypeMap } from '@leather.io/bitcoin';
@@ -182,6 +183,12 @@ describe('an order is sent only while the wallet stands behind it', () => {
     await expect(check(rootWith({ networkId: 'gone' }), 'first', unknown)).rejects.toMatchObject({
       reason: 'network-changed',
     });
+  });
+
+  it('not when the stored state cannot be understood', async () => {
+    for (const [name, root] of await unreadableRoots()) {
+      await expect(check(root), name).rejects.toMatchObject({ reason: 'storage-failed' });
+    }
   });
 
   it('not when the storage cannot be read', async () => {

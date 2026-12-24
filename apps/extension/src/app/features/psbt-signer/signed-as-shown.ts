@@ -13,12 +13,13 @@ import type {
   ShownRequest,
   WalletAddresses,
 } from './psbt-signing.types';
+import { SignatureDiffersError } from './signature-not-given';
 import type { AddressAmount, AmountGroup, SignedAmounts } from './signed-amounts';
 import { type AssetsAtRisk, type OpenAfterSigning, unknownAsset } from './what-can-change';
 
 /** @knipignore -- the spec compares the sentence with it. */
 export const signedAsShownCopy = {
-  differs: 'The signature differs from what this request showed, so nothing was handed out.',
+  differs: 'The signature differs from what this request showed, so the website got no signature.',
 };
 
 /**
@@ -330,10 +331,10 @@ export function assertSignedAsShown(
   ours: OursArgs
 ): asserts after is Transaction {
   if (!after || bytesToHex(before.unsignedTx) !== bytesToHex(after.unsignedTx)) {
-    throw new Error(signedAsShownCopy.differs);
+    throw new SignatureDiffersError(signedAsShownCopy.differs);
   }
   const expected = toBeShown(before, after, shown.contents, ours);
-  if (expected === null) throw new Error(signedAsShownCopy.differs);
+  if (expected === null) throw new SignatureDiffersError(signedAsShownCopy.differs);
   const { signed, amounts, change } = expected;
 
   const areInputsShown =
@@ -360,6 +361,6 @@ export function assertSignedAsShown(
     textOf({ open: shown.change.open, assets: boxes }) !== textOf(change) ||
     !shown.change.assets.every(({ token }) => shown.ticked.includes(token))
   ) {
-    throw new Error(signedAsShownCopy.differs);
+    throw new SignatureDiffersError(signedAsShownCopy.differs);
   }
 }

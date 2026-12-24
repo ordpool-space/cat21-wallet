@@ -95,6 +95,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** A part of the stored state; what is there in another shape is not "nothing spent". */
+function partOf(whole: unknown, name: string): unknown {
+  if (whole === undefined) return undefined;
+  if (!isRecord(whole)) throw new SpendLedgerError('read-failed');
+  return whole[name];
+}
+
 function isSats(value: unknown): value is number {
   return (
     typeof value === 'number' &&
@@ -194,15 +201,14 @@ export function createSpendLedger(deps: { local: LocalAreaLike; now(): Date }) {
   }
 
   async function carryOver(today: string): Promise<StoredLedger> {
-    const root = await readKey(ROOT_KEY);
-    const policy = isRecord(root) ? root.agentPolicy : undefined;
-    const spent = isRecord(policy) ? policy.spentToday : undefined;
+    const policy = partOf(await readKey(ROOT_KEY), 'agentPolicy');
+    const spent = partOf(policy, 'spentToday') ?? {};
     const accounts = new Map<string, LedgerEntry>();
-    if (isRecord(spent)) {
-      for (const [accountId, old] of Object.entries(spent)) {
-        if (!ACCOUNT_ID.test(accountId) || !isEntry(old) || old.dayKey < today) continue;
-        accounts.set(accountId, { dayKey: old.dayKey, sats: old.sats });
-      }
+    if (!isRecord(spent)) throw new SpendLedgerError('read-failed');
+    for (const [accountId, old] of Object.entries(spent)) {
+      if (!ACCOUNT_ID.test(accountId)) continue;
+      if (!isEntry(old)) throw new SpendLedgerError('read-failed');
+      if (old.dayKey >= today) accounts.set(accountId, { dayKey: old.dayKey, sats: old.sats });
     }
     const ledger = { accounts };
     await write(ledger);

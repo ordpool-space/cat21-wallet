@@ -455,6 +455,16 @@ describe('transactions that replace one another', () => {
     expect(await add(TX_C, [THIRD], TX_B)).toBeNull();
   });
 
+  it('a replaced one asked for again without a name hears that the other one is in a block', async () => {
+    const { add, worker, clock, readSpend } = line();
+    await add(TX_A, [COIN]);
+    await add(TX_B, [COIN], TX_A);
+    clock.ms += RELEASE_MS;
+    readSpend.mockResolvedValue('confirmed');
+    await worker.touchedAmong([COIN]);
+    expect(await add(TX_A, [COIN])).toBe('replaced-confirmed');
+  });
+
   it('a name nobody noted says nothing, also later', async () => {
     const { add } = line();
     expect(await add(TX_D, [THIRD], TX_A)).toBeNull();

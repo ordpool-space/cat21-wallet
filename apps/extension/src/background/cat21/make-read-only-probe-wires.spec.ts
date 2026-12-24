@@ -3,6 +3,7 @@ import {
   BIP86_FIRST_ADDRESS,
   FINGERPRINT,
   storedRoot,
+  unreadableRoots,
 } from '@tests/unit/key-access-fixtures';
 import {
   type AgentPolicy,
@@ -105,6 +106,7 @@ async function wires(
     policy?: AgentPolicy | null;
     spentToday?(): Promise<number>;
     root?: unknown;
+    readRoot?(): Promise<unknown>;
   } = {}
 ) {
   const policy = opts.policy === undefined ? POLICY : opts.policy;
@@ -188,7 +190,7 @@ async function wires(
   };
   const probes = makeReadOnlyProbeWires({
     isUnlocked: () => Promise.resolve(opts.unlocked ?? true),
-    readRoot: () => Promise.resolve(root),
+    readRoot: opts.readRoot ?? (() => Promise.resolve(root)),
     readAccount,
     spentToday: opts.spentToday ?? (() => Promise.resolve(120_000)),
     accountCoins,
@@ -685,6 +687,31 @@ describe('wallet_status still answers when a read it can do without fails', () =
     expect(status.spendableSats).toBeNull();
     expect(status.heldSats).toBeNull();
     expect(status.paymentAddress).toBe('bc1q-payment');
+  });
+
+  it('a stored state that is not read is not "no account": every tool that needs it says so', async () => {
+    const sentence = 'The wallet could not read its own state: ask the person to open the wallet.';
+    const reads: [string, () => Promise<unknown>][] = [
+      ['a read that fails', () => Promise.reject(new Error('IO error'))],
+      ...(await unreadableRoots()).map(([name, root]): [string, () => Promise<unknown>] => [
+        name,
+        () => Promise.resolve(root),
+      ]),
+    ];
+    for (const [name, readRoot] of reads) {
+      const { probes, readAccount, orderbook, cat21OrdClient } = await wires({ readRoot });
+      for (const ask of [
+        () => probes.readWalletStatus(),
+        () => probes.listCatsAtActiveAccount(),
+        () => probes.orderbookAsks(1),
+        () => probes.orderbookBids(1),
+      ]) {
+        await expect(ask(), name).rejects.toThrow(sentence);
+      }
+      expect(readAccount).not.toHaveBeenCalled();
+      expect(orderbook.asksPage).not.toHaveBeenCalled();
+      expect(cat21OrdClient.fetchAddressCat21s).not.toHaveBeenCalled();
+    }
   });
 
   it('no active account: says so in next, reads no keys', async () => {

@@ -27,6 +27,8 @@ import { keychainSlice } from '@leather.io/state/keychains';
 import { walletSlice } from '@leather.io/state/wallet';
 
 import { persistConfig } from '@shared/storage/redux-persist';
+// HACK -- Cat21: see `persistor`.
+import { endStart } from '@shared/storage/wallet-of-window';
 
 // HACK -- Cat21: see `persistor`.
 import { matchLocalStorageToWallet } from '@app/common/store-utils';
@@ -126,10 +128,14 @@ export const store = configureStore({
     ),
 });
 
-/* HACK -- Cat21: once the stored wallet is known, so is whose the local storage is. Upstream:
+/* HACK -- Cat21: once the stored state is taken over the window may write it, and it is known
+   whose the local storage is. Upstream:
 export const persistor = persistStore(store);
 */
-export const persistor = persistStore(store, null, matchLocalStorageToWallet);
+export const persistor = persistStore(store, null, () => {
+  endStart('loaded');
+  matchLocalStorageToWallet();
+});
 
 export type AppThunk<ReturnType = void> = ThunkAction<
   Promise<ReturnType> | ReturnType,

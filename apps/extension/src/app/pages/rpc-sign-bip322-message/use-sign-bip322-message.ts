@@ -12,6 +12,7 @@ import {
   createRpcSuccessResponse,
 } from '@leather.io/rpc';
 
+import { signatureNotGiven } from '@shared/cat21/send-refusals';
 import { logger } from '@shared/logger';
 /* HACK -- Cat21: answers only the requesting document (documentId; 2fd3af365: frameId). Upstream
  * a6460b4d answers with `chrome.tabs.sendMessage(tabId, ...)`, which reaches every frame. */
@@ -20,7 +21,7 @@ import { closeWindow, createDelay } from '@shared/utils';
 import { analytics } from '@shared/utils/analytics';
 
 // HACK -- Cat21: see onUserApproveBip322MessageSigningRequest.
-import { assertSigningOwnWallet } from '@app/common/assert-signing-own-wallet';
+import { assertSignedForOwnWallet } from '@app/common/assert-signing-own-wallet';
 import { useDefaultRequestParams } from '@app/common/hooks/use-default-request-search-params';
 import { initialSearchParams } from '@app/common/initial-search-params';
 import { useToast } from '@app/features/toasts/use-toast';
@@ -113,10 +114,10 @@ function useSignBip322MessageFactory({ address, signPsbt }: SignBip322MessageFac
           network: network.chain.bitcoin.mode,
         }));
         await shortPauseBeforeToast();
-        await assertSigningOwnWallet();
+        await assertSignedForOwnWallet();
       } catch (error) {
         logger.error('The message was not signed', { error: String(error) });
-        toast.error(error instanceof Error ? error.message : String(error));
+        toast.error(signatureNotGiven(error) || String(error));
         setIsLoading(false);
         return;
       }
