@@ -96,6 +96,8 @@ export function usePsbtRequest() {
           // is answered shows no second Confirm. Upstream:
           // setIsLoading(false);
 
+          // HACK -- Cat21: the signature is the one answer, also before the next render.
+          close();
           finalizePsbt({
             data: { hex: bytesToHex(signedPsbt) },
             documentId,

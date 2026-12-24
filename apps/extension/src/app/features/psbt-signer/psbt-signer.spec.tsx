@@ -2212,6 +2212,28 @@ describe.each<WayIn>(['signPsbt', 'legacy'])(
       expect(signatures(await signedPsbt())).toEqual([1, 0]);
     });
 
+    it('is shown when it is known after Confirm, also when its box was clicked in its render', async () => {
+      answerForeign(undefined);
+      openRequest(wayIn, { inputs });
+      await tickFee();
+      await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+      serveCoins(inputs);
+      act(() => {
+        confirmButton().click();
+        feeBox()?.click();
+      });
+      const news = await screen.findByTestId(SendCryptoAssetSelectors.PsbtFeeKnownNow);
+      expect(news.textContent).toBe(feeKnownNow);
+      await waitFor(() => expect(confirmButton().getAttribute('aria-busy')).not.toBe('true'));
+      const shownAt = performance.now();
+      expect(confirmButton()).toHaveProperty('disabled', true);
+      await waitFor(() => expect(confirmButton()).toHaveProperty('disabled', false));
+      expect(performance.now() - shownAt).toBeGreaterThan(800);
+      expect(mocks.sendMessage).not.toHaveBeenCalled();
+      fireEvent.click(confirmButton());
+      expect(signatures(await signedPsbt())).toEqual([1, 0]);
+    });
+
     it('is not signed when its tick is taken back within the render of Confirm', async () => {
       answerForeign(undefined);
       openRequest(wayIn, { inputs });
@@ -2293,6 +2315,12 @@ describe.each<WayIn>(['signPsbt', 'legacy'])(
         await pass(1);
         vi.useRealTimers();
         expect(signatures(await signedPsbt())).toEqual([...open.map(() => 0), 1]);
+      });
+
+      it('is read again beginning with the coins that had an answer', async () => {
+        const asked = await confirmWithoutAnswers(() => null);
+        await pass(0);
+        expect(isOwnCoin(asked.mock.calls[0][0])).toBe(true);
       });
 
       it('signs nothing when a coin that was known has no answer either', async () => {
@@ -2423,6 +2451,37 @@ describe.each<WayIn>(['signPsbt', 'legacy'])(
       expect(screen.queryByTestId('error')).toBeNull();
     });
 
+    it.each([0, 1, 2, 3, 5, 8, 12, 18, 26, 40, 60, 100, 170])(
+      'has one answer when Cancel is pressed %i microtasks after the read of the window',
+      async count => {
+        const { cancel, held } = await confirmDuringRead();
+        held.resolve(undefined);
+        for (let passed = 0; passed < count; passed += 1) await Promise.resolve();
+        cancel.click();
+        await waitFor(() => expect(mocks.sendMessage).toHaveBeenCalled());
+        await settled();
+        expect(mocks.sendMessage).toHaveBeenCalledTimes(1);
+        expect(screen.queryByTestId('error')).toBeNull();
+      }
+    );
+
+    it.each([0, 1, 2, 3, 4, 5, 6, 8, 10, 15])(
+      'has the signature as its one answer when Cancel is pressed %i microtasks after it',
+      async count => {
+        const { cancel, held } = await confirmDuringRead();
+        const pressed = Promise.withResolvers<undefined>();
+        mocks.sendMessage.mockImplementationOnce(async () => {
+          for (let passed = 0; passed < count; passed += 1) await Promise.resolve();
+          cancel.click();
+          pressed.resolve(undefined);
+        });
+        held.resolve(undefined);
+        await pressed.promise;
+        await settled();
+        expect(signatures(await signedPsbt())).toEqual([1, 0]);
+      }
+    );
+
     it('is cancelled within the render of Confirm', async () => {
       answerForeign(undefined);
       openRequest(wayIn, { inputs });
@@ -2491,6 +2550,17 @@ describe.each<WayIn>(['signPsbt', 'legacy'])(
     });
   }
 );
+
+it('the legacy popup shows no buttons once a request with an unchecked fee is signed', async () => {
+  serveCoins([ordinalsInput]);
+  openRequest('legacy', { inputs: [ordinalsInput, foreign(0)] });
+  await tickFee();
+  await confirm();
+  await signedPsbt();
+  await waitFor(() => expect(screen.queryByTestId('sign-psbt-confirm-button')).toBeNull());
+  expect(screen.queryByTestId('sign-psbt-deny-button')).toBeNull();
+  expect(screen.queryByTestId('error')).toBeNull();
+});
 
 describe('the tick for a fee that could not be checked', () => {
   const single = { ...ordinalsInput, sighashType: SINGLE };

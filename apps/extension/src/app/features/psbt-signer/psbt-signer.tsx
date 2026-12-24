@@ -279,7 +279,8 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
 
   /**
    * Signs what is on screen. An unchecked fee that can be checked by now is shown
-   * first, and one whose box was clicked in the meantime is not signed.
+   * first, whatever was clicked in the meantime. One that stays unchecked is not
+   * signed after a click on a box.
    */
   async function onConfirm(): Promise<void> {
     setIsFeeNew(false);
@@ -292,9 +293,9 @@ function PsbtSignerDialog(props: PsbtSignerProps) {
       const wait = feeRead.start();
       try {
         const { approvedCoins, isKnown } = await review.readFeeNow(wait.signal);
-        if (wait.isEnded() || isBoxClicked.current) return;
+        if (wait.isEnded()) return;
         if (isKnown) setIsFeeNew(true);
-        else await sign({ approvedCoins, wait });
+        else if (!isBoxClicked.current) await sign({ approvedCoins, wait });
       } finally {
         wait.over();
       }
