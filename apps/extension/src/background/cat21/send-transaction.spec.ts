@@ -221,6 +221,7 @@ describe('between the note of the coins and the sending', () => {
           steps.push('noted');
           return taken;
         },
+        hasNoteLeft: attemptId => coins.hasNoteLeft(attemptId),
         mayBeOut: txid => coins.mayBeOut(txid),
         settle(...args) {
           steps.push('settled');
@@ -662,6 +663,156 @@ describe('what became of it', () => {
   });
 });
 
+describe('the last look, once the coins are noted', () => {
+  function refuses() {
+    return Promise.reject(new SendRefusedError('limits-changed'));
+  }
+
+  it('comes after the note and after another send, right before the request', async () => {
+    const { post, startWorker } = browserSession();
+    const { send, heldNow, coins } = startWorker();
+    const other = Promise.withResolvers<void>();
+    const steps: string[] = [];
+    const first = send(order(rawTxPaying(1, ['22'.repeat(32)])), {
+      assertMaySend: () => other.promise,
+    });
+    post.mockImplementation((_url, rawTx) => {
+      steps.push(rawTx === TX_A ? 'request' : 'the other request');
+      return Promise.resolve(new Response('ab'.repeat(32)));
+    });
+    const second = send(order(TX_A), {
+      lastLook: () => {
+        steps.push('look');
+        // What the caller does next runs before anything that waits for its turn.
+        void coins.touchedAmong([]).then(() => steps.push('whoever is next'));
+        return Promise.resolve();
+      },
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(steps).toEqual([]);
+    other.resolve();
+    await Promise.all([first, second]);
+    expect(steps.indexOf('request')).toBe(steps.indexOf('look') + 1);
+    expect(await heldNow()).toEqual({ [COIN]: 'sent' });
+  });
+
+  it('refuses: nothing leaves, and the coin pays for the next one', async () => {
+    const { post, startWorker } = browserSession();
+    const { send, heldNow } = startWorker();
+    await expect(send(order(TX_A), { lastLook: refuses })).rejects.toMatchObject({
+      reason: 'limits-changed',
+    });
+    expect(post).not.toHaveBeenCalled();
+    expect(await heldNow()).toEqual({});
+    await send(order(TX_B));
+    expect(post.mock.calls.map(([, rawTx]) => rawTx)).toEqual([TX_B]);
+  });
+
+  /** An agent's send whose last look waits, and a person's of the same transaction. */
+  async function joinedByAPerson() {
+    const all = browserSession();
+    const worker = all.startWorker();
+    const answer = Promise.withResolvers<void>();
+    const isAsked = Promise.withResolvers<void>();
+    const agent = worker.send(order(TX_A), {
+      lastLook() {
+        isAsked.resolve();
+        return answer.promise;
+      },
+    });
+    await isAsked.promise;
+    const onJoined = vi.fn();
+    const person = worker.send(order(TX_A), { onJoined });
+    await vi.waitFor(() => expect(onJoined).toHaveBeenCalledTimes(1));
+    return { ...all, ...worker, agent, person, answer };
+  }
+  const refusal = new SendRefusedError('limits-changed');
+
+  it('refuses the agent: a person who joined sends it once, with a note of their own', async () => {
+    const { agent, person, answer, post, items, heldNow } = await joinedByAPerson();
+    const notes: unknown[] = [];
+    post.mockImplementation(async () => {
+      notes.push(structuredClone(items.get('cat21:spent-coins')));
+      expect(await heldNow()).toEqual({ [COIN]: 'unclear' });
+      return new Response('ab'.repeat(32));
+    });
+    answer.reject(refusal);
+    const [ofAgent, ofPerson] = await Promise.allSettled([agent, person]);
+    expect(ofAgent).toEqual({ status: 'rejected', reason: refusal });
+    expect(ofPerson).toEqual({ status: 'fulfilled', value: spendOf(TX_A).txid });
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(notes).toEqual([{ [COIN]: expect.objectContaining({ notes: [expect.anything()] }) }]);
+    expect(await heldNow()).toEqual({ [COIN]: 'sent' });
+  });
+
+  it('refuses the agent: of two persons who joined, one sends it and the other hears that', async () => {
+    const { agent, person, answer, post, send } = await joinedByAPerson();
+    const other = send(order(TX_A));
+    answer.reject(refusal);
+    const ends = await Promise.allSettled([agent, person, other]);
+    expect(ends.map(({ status }) => status)).toEqual(['rejected', 'fulfilled', 'fulfilled']);
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses the agent and its note stays: the person who joined sends nothing over it', async () => {
+    const { agent, person, answer, post, storage, heldNow } = await joinedByAPerson();
+    storage.isFull = true;
+    answer.reject(refusal);
+    const [ofAgent, ofPerson] = await Promise.allSettled([agent, person]);
+    expect(ofAgent).toEqual({ status: 'rejected', reason: refusal });
+    expect(ofPerson).toMatchObject({
+      status: 'rejected',
+      reason: { reason: 'spent-coins-unreadable' },
+    });
+    expect(post).not.toHaveBeenCalled();
+    expect(await heldNow()).toEqual({ [COIN]: 'unclear' });
+  });
+
+  it('allows it and the outcome is unknown: the person who joined hears just that', async () => {
+    const { agent, person, answer, post } = await joinedByAPerson();
+    post.mockResolvedValue(new Response('oops', { status: 502 }));
+    answer.resolve();
+    const ends = await Promise.allSettled([agent, person]);
+    for (const end of ends) {
+      expect(end).toMatchObject({
+        status: 'rejected',
+        reason: expect.any(BroadcastOutcomeUnknownError),
+      });
+    }
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses: the note another transaction has for the same coin stays', async () => {
+    const { items, startWorker } = browserSession();
+    const { note, heldNow } = startWorker();
+    await note(order(TX_A), [COIN]);
+    const noted = structuredClone(items.get('cat21:spent-coins'));
+    await expect(note(order(TX_B), [COIN], { lastLook: refuses })).rejects.toMatchObject({
+      reason: 'limits-changed',
+    });
+    expect(items.get('cat21:spent-coins')).toEqual(noted);
+    expect(await heldNow()).toEqual({ [COIN]: 'unclear' });
+  });
+
+  it('refuses while the storage does not let the note go: the coin stays held, nothing was sent', async () => {
+    const { post, startWorker, storage } = browserSession();
+    const { send, heldNow } = startWorker();
+    const refused = send(order(TX_A), {
+      lastLook() {
+        storage.isFull = true;
+        return refuses();
+      },
+    });
+    await expect(refused).rejects.toMatchObject({
+      reason: 'limits-changed',
+      message: expect.stringContaining('so nothing was sent.'),
+    });
+    storage.isFull = false;
+    expect(post).not.toHaveBeenCalled();
+    expect(await heldNow()).toEqual({ [COIN]: 'unclear' });
+  });
+});
+
 describe('a transaction whose earlier try may have been sent', () => {
   /** A session in which the bitcoin API answered the first try of TX_A with a 502. */
   async function afterUnknownTry() {
@@ -686,6 +837,16 @@ describe('a transaction whose earlier try may have been sent', () => {
     expect(told).toContain('it was signed before and may already be on its way');
     // Another one over the same coin was never sent.
     await expect(worker.send(order(TX_B))).rejects.toMatchObject({ reason });
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not called unsent when the last look refuses it now', async () => {
+    const { post, worker } = await afterUnknownTry();
+    function lastLook() {
+      return Promise.reject(new SendRefusedError('limits-changed'));
+    }
+    expect(await toldOf(worker.send(order(TX_A), { lastLook }))).toMatch(maybeSent);
+    expect(await worker.heldNow()).toEqual({ [COIN]: 'unclear' });
     expect(post).toHaveBeenCalledTimes(1);
   });
 

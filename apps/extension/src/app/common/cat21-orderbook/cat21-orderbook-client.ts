@@ -65,6 +65,16 @@ function mapHttpError(err: unknown): Cat21OrderbookError {
   return { code: 'rejected', detail: candidates[0] ?? `http-${status}` };
 }
 
+/**
+ * Whether a failed ask may be published all the same: no answer, a 5xx, or a 401 that is
+ * none of the orderbook's own, whose check of the sign-in is the same for asks and bids.
+ */
+function mayBePublished(err: unknown): boolean {
+  if (!isAxiosError(err) || !err.response) return true;
+  const { status, data } = err.response;
+  return status >= 500 || (status === 401 && bidRefusalOf(status, data) === null);
+}
+
 /** A code only for a listed answer (`bidRefusalOf`); a 5xx and any other one is `rejected`. */
 function mapBidHttpError(err: unknown): Cat21OrderbookBidError {
   if (!isAxiosError(err) || !err.response) {
@@ -115,15 +125,15 @@ export async function publishCat21Ask(args: {
   request: Cat21OrderbookCreateAskRequest;
   headers: Cat21SessionHeaders;
   baseUrl?: string;
-}): Promise<Cat21OrderbookResult<void>> {
+}): Promise<{ ok: true } | { ok: false; error: Cat21OrderbookError; mayBePublished: boolean }> {
   const baseUrl = args.baseUrl ?? CAT21_ORDERBOOK_BASE_URL;
   try {
     await axios.post(`${baseUrl}/api/v1/asks`, args.request, {
       headers: { 'Content-Type': 'application/json', ...args.headers },
     });
-    return { ok: true, value: undefined };
+    return { ok: true };
   } catch (err) {
-    return { ok: false, error: mapHttpError(err) };
+    return { ok: false, error: mapHttpError(err), mayBePublished: mayBePublished(err) };
   }
 }
 

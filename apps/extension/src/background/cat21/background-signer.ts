@@ -464,7 +464,8 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
   async function sign(
     given: Uint8Array,
     inputIndexes: 'all' | number[],
-    purpose: SignPurpose
+    purpose: SignPurpose,
+    bookingId?: string
   ): Promise<btc.Transaction> {
     // A copy: the bytes checked are the bytes signed, whatever the caller does with its buffer.
     const psbt = given.slice();
@@ -474,12 +475,12 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
     // change (limits, floor, allowlist), since the pipeline checked the old values.
     const policy = await activePolicy(p.expected.accountId);
     if (p.spendSats > 0) {
-      await deps.ledger.bookIfAllowed(
-        p.expected.accountId,
-        p.spendSats,
-        (spentToday, sats) =>
-          sats <= policy.maxSpendPerActionSats && spentToday + sats <= policy.dailyCapSats
-      );
+      const { accountId } = p.expected;
+      function allow(spentToday: number, sats: number) {
+        return sats <= policy.maxSpendPerActionSats && spentToday + sats <= policy.dailyCapSats;
+      }
+      if (bookingId === undefined) await deps.ledger.bookIfAllowed(accountId, p.spendSats, allow);
+      else await deps.ledger.bookIfAllowed(accountId, p.spendSats, allow, bookingId);
     }
     return deps.keyAccess.withAccountKeys(p.expected, async keys => {
       if (
@@ -607,9 +608,18 @@ export function createBackgroundSigner(deps: BackgroundSignerDeps) {
       });
     },
 
-    /** Signs a bid's buyer inputs and returns the PSBT, not finalised: input 0 is the seller's. */
-    signBidInputs(psbt: Uint8Array, inputIndexes: number[]): Promise<Uint8Array> {
-      return refusing(async () => (await sign(psbt, inputIndexes, { kind: 'no-cat' })).toPSBT());
+    /**
+     * Signs a bid's buyer inputs and returns the PSBT, not finalised: input 0 is the
+     * seller's. The ledger finds its booking again by `bookingId`.
+     */
+    signBidInputs(
+      psbt: Uint8Array,
+      inputIndexes: number[],
+      bookingId?: string
+    ): Promise<Uint8Array> {
+      return refusing(async () =>
+        (await sign(psbt, inputIndexes, { kind: 'no-cat' }, bookingId)).toPSBT()
+      );
     },
   };
 }

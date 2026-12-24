@@ -101,14 +101,18 @@ type SessionStorage = Parameters<typeof clearCat21Session>[1];
  * worker's memory).
  *
  * `beforePosting` runs once the session is signed and holds by the orderbook's clock, right
- * before the bid leaves; when it rejects, the bid stays here. A post that fails after it
- * rejects with a `BidPostError`, which says whether the bid may be posted, also by an earlier
- * try of the same signed bid (`tries`).
+ * before the bid leaves; when it rejects, the bid stays here. `assertMayPostAgain` is asked
+ * before the one retry after a refused sign-in; when it rejects, there is none, and the
+ * outcome counts as open. A post that fails after `beforePosting` rejects with a
+ * `BidPostError`, which says whether the bid may be posted, also by an earlier try of the
+ * same signed bid (`tries`).
  */
 export function postBidWithSession(session: {
   signBip322(message: string): Promise<string>;
   storage?: SessionStorage;
   beforePosting(bid: PostBidArgs): Promise<void>;
+  /** Null for a bid the person confirmed. */
+  assertMayPostAgain: (() => Promise<void>) | null;
   tries: BidTries;
 }): Cat21RpcDeps['postBid'] {
   return async postArgs => {
@@ -157,6 +161,11 @@ export function postBidWithSession(session: {
         headers = await signIn();
       } catch {
         throw err;
+      }
+      try {
+        await session.assertMayPostAgain?.();
+      } catch (refusal) {
+        throw attempt.endAfterSignInRefusal(refusal);
       }
       await post();
     }
@@ -221,6 +230,9 @@ interface AskToPublish {
  *   3. `posting`: the POST; a session the orderbook rejects is cleared, signed
  *      afresh and the POST retried once.
  *
+ * `assertMayPost` is asked right before each POST; when it rejects, that one stays here.
+ * Its refusal is the answer unless the first POST left open whether the ask is published.
+ *
  * Resolves the headline cat number; rejects with the orderbook's error code (and
  * detail) when the ask is not published. `onStep` reports each step.
  */
@@ -229,6 +241,8 @@ export function askPublisher(session: {
   ord: Parameters<typeof resolveAskBundle>[0];
   signBip322(message: string): Promise<string>;
   storage?: SessionStorage;
+  /** Null for an ask the person confirmed. */
+  assertMayPost: (() => Promise<void>) | null;
   onStep?(step: AskPublishStep): void;
 }) {
   function step(name: AskPublishStep) {
@@ -257,16 +271,25 @@ export function askPublisher(session: {
     step('signing-session');
     let headers = await getOrCreateCat21Session({ address, signBip322, storage: session.storage });
     step('posting');
+    await session.assertMayPost?.();
     let result = await publishCat21Ask({ request, headers });
+    let mayBePublished = !result.ok && result.mayBePublished;
     if (!result.ok && result.error.code === 'session-rejected') {
+      const { error } = result;
       clearCat21Session(address, session.storage);
       step('signing-session');
-      headers = await getOrCreateCat21Session({ address, signBip322, storage: session.storage });
-      step('posting');
+      try {
+        headers = await getOrCreateCat21Session({ address, signBip322, storage: session.storage });
+        step('posting');
+        await session.assertMayPost?.();
+      } catch (refusal) {
+        throw mayBePublished ? new Cat21AskPublishError(error, { mayBePublished }) : refusal;
+      }
       result = await publishCat21Ask({ request, headers });
+      if (!result.ok) mayBePublished ||= result.mayBePublished;
     }
     if (!result.ok) {
-      throw new Cat21AskPublishError(result.error);
+      throw new Cat21AskPublishError(result.error, { mayBePublished });
     }
     return { catNumber: request.catNumber };
   };
@@ -280,6 +303,7 @@ export function publishAskWithSession(session: {
   ord: Parameters<typeof resolveAskBundle>[0];
   signBip322(message: string): Promise<string>;
   storage?: SessionStorage;
+  assertMayPost: (() => Promise<void>) | null;
 }): Cat21RpcDeps['publishAsk'] {
   const publish = askPublisher(session);
   return async args => {

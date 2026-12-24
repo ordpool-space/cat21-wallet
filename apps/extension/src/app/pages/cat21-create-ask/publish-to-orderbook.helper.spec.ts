@@ -141,7 +141,10 @@ describe('publishFailureOf: what the sell form shows for a failed publish', () =
   it("shows the orderbook's own error when it refused the ask", () => {
     expect(
       publishFailureOf(
-        new Cat21AskPublishError({ code: 'cats-bundle-drift', detail: 'bundle changed' })
+        new Cat21AskPublishError(
+          { code: 'cats-bundle-drift', detail: 'bundle changed' },
+          { mayBePublished: false }
+        )
       )
     ).toEqual({ code: 'cats-bundle-drift', detail: 'bundle changed' });
   });

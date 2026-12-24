@@ -156,9 +156,9 @@ function detectIntentKind(intent: Cat21Intent): AgentActionKind {
  *     separately validated to pay at least that, so the floor binds the
  *     real proceeds. No spend (the seller receives, not pays).
  *
- * `resolved.spendSats` is used only by transfer, the one kind whose spend is
- * resolution-derived: the caller supplies the resolved cat UTXO value so the
- * amount caps see the real outflow.
+ * `resolved.spendSats` is used by transfer, whose spend is resolution-derived: the
+ * caller supplies the resolved cat UTXO value so the amount caps see the real
+ * outflow. A bid that is booked already names what it booked, fee included.
  */
 function cat21IntentToAgentContext(
   intent: Cat21Intent,
@@ -242,7 +242,7 @@ function cat21IntentToAgentContext(
       const buyIntent = intent as Cat21PlaceBidIntent;
       return {
         ...base,
-        spendSats: buyIntent.bidSats,
+        spendSats: resolved.spendSats ?? buyIntent.bidSats,
         feeRateSatPerVbyte: buyIntent.feeRate,
         counterpartyAddresses: withResolved([buyIntent.sellerPaymentAddress]),
       };

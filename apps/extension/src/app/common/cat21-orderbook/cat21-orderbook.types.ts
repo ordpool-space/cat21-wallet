@@ -150,14 +150,18 @@ export interface Cat21OrderbookError {
   detail?: string;
 }
 
-/** An ask the orderbook did not take, carrying its mapped error. */
+/** Told behind the code when nobody knows whether the ask arrived. */
+const ASK_IS_OPEN = 'The orderbook did not confirm the ask, so it may or may not be published.';
+
+/** An ask the orderbook did not take or did not confirm, carrying its mapped error. */
 export class Cat21AskPublishError extends Error {
-  constructor(readonly orderbookError: Cat21OrderbookError) {
-    super(
-      orderbookError.detail
-        ? `${orderbookError.code}: ${orderbookError.detail}`
-        : orderbookError.code
-    );
+  constructor(
+    readonly orderbookError: Cat21OrderbookError,
+    { mayBePublished }: { mayBePublished: boolean }
+  ) {
+    const { code, detail } = orderbookError;
+    const reason = detail ? `${code}: ${detail}` : code;
+    super(mayBePublished ? `${reason}. ${ASK_IS_OPEN}` : reason);
     this.name = 'Cat21AskPublishError';
   }
 }

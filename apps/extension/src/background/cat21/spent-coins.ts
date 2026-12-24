@@ -315,6 +315,8 @@ interface HoldOptions {
   assertMayHold?(): Promise<void>;
   /** Session records by their keys. */
   alsoStore?: Record<string, unknown>;
+  /** Asked once the notes are written, as the last thing; see `hold`. */
+  lastLook?(): Promise<void>;
 }
 
 /** The coins of a list this wallet's transactions touched. */
@@ -326,6 +328,9 @@ export interface TouchedCoins {
 }
 
 export function createSpentCoins({ area, inTurn, now, readSpend }: SpentCoinsDeps) {
+  /** The tries `lastLook` refused whose note the storage did not let go: they never went out. */
+  const refusedAtLast = new Set<string>();
+
   async function load(): Promise<SpentCoinMap> {
     let stored: unknown;
     try {
@@ -425,13 +430,24 @@ export function createSpentCoins({ area, inTurn, now, readSpend }: SpentCoinsDep
      * `assertMayHold` is asked in the same step, right before the write; when it
      * rejects, so does this, and nothing is written. `alsoStore` goes out in the
      * one call that writes the notes, so both are stored or neither is.
+     *
+     * `lastLook` is asked in the same step after the write, so nothing is waited for
+     * between it and what the caller does next. When it rejects, so does this, and the
+     * notes are again what they were; what `alsoStore` wrote stays.
      */
     hold(
       attempt: SpendAttempt,
-      { replacedTxid = null, mayShareUnclear = false, assertMayHold, alsoStore }: HoldOptions = {}
+      {
+        replacedTxid = null,
+        mayShareUnclear = false,
+        assertMayHold,
+        alsoStore,
+        lastLook,
+      }: HoldOptions = {}
     ): Promise<HoldRefusal | null> {
       return inTurn(async () => {
         const coins = await load();
+        const before = structuredClone(coins);
         const own = lineOf(coins, attempt.network, attempt.txid);
         const isReplacement = replacedTxid !== attempt.txid;
         const replaced = isReplacement ? lineOf(coins, attempt.network, replacedTxid) : null;
@@ -457,6 +473,12 @@ export function createSpentCoins({ area, inTurn, now, readSpend }: SpentCoinsDep
         changeNotes(coins, note => (lines.has(note.line) ? { ...note, line } : note));
         withNote(coins, attempt, { outcome: 'unclear', at: now(), line });
         await write(coins, alsoStore);
+        try {
+          await lastLook?.();
+        } catch (refusal) {
+          await write(before).catch(() => void refusedAtLast.add(attempt.id));
+          throw refusal;
+        }
         return null;
       });
     },
@@ -535,7 +557,14 @@ export function createSpentCoins({ area, inTurn, now, readSpend }: SpentCoinsDep
      */
     async mayBeOut(txid: string): Promise<boolean> {
       const coins = await inTurn(load);
-      return [...coins.values()].some(coin => holdingNotes(coin).some(note => note.txid === txid));
+      return [...coins.values()]
+        .flatMap(holdingNotes)
+        .some(note => note.txid === txid && !refusedAtLast.has(note.id));
+    },
+
+    /** Whether the storage did not let the note of a try go that `lastLook` refused. */
+    hasNoteLeft(attemptId: string): boolean {
+      return refusedAtLast.has(attemptId);
     },
 
     /** Which of `outpoints` are held or freed. Rejects when that cannot be known. */

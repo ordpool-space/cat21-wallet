@@ -53,7 +53,10 @@ export const SEND_TIMEOUT_MS = 20_000;
 export const MAX_TX_BYTES = 400_000;
 
 interface SendDeps {
-  coins: Pick<ReturnType<typeof createSpentCoins>, 'hold' | 'mayBeOut' | 'settle' | 'touchedAmong'>;
+  coins: Pick<
+    ReturnType<typeof createSpentCoins>,
+    'hasNoteLeft' | 'hold' | 'mayBeOut' | 'settle' | 'touchedAmong'
+  >;
   /** The network configuration the wallet has stored under this id; undefined for none. */
   networkOf(networkId: string): Promise<NetworkConfiguration | undefined>;
   /**
@@ -72,10 +75,26 @@ interface SendStep {
   /** Session records written in the one call that writes the notes. */
   alsoStore?: Record<string, unknown>;
   /**
+   * Asked last, once the coins are noted and right before the transaction leaves; rejects
+   * with a `SendRefusedError`, and then the note is taken back (`SpentCoins.hold`).
+   */
+  lastLook?(): Promise<void>;
+  /**
    * Called when the same transaction is under way already and this call only
-   * waits for what becomes of it: `assertMaySend` and `alsoStore` are not used then.
+   * waits for what becomes of it: nothing else of this step is used then, unless the
+   * last look refused the other call.
    */
   onJoined?(): void;
+}
+
+/** One call that sends a transaction, while it is under way. */
+interface Underway {
+  sending: Promise<string>;
+  /**
+   * What the last look of this call left behind when it refused: nothing of it went out.
+   * Null while it did not refuse.
+   */
+  refusedAtLast: 'nothing' | 'its note' | null;
 }
 
 function readTransaction({ rawTx, replacedTxid }: SendOrder): TransactionSpend {
@@ -159,7 +178,7 @@ async function holdCoins(
   { coins, conditions }: Pick<SendDeps, 'coins' | 'conditions'>,
   attempt: SpendAttempt,
   order: SendOrder,
-  { assertMaySend, alsoStore, mayShareUnclear }: SendStep & { mayShareUnclear?: boolean }
+  { assertMaySend, alsoStore, lastLook, mayShareUnclear }: SendStep & { mayShareUnclear?: boolean }
 ): Promise<void> {
   let taken: HoldRefusal | null;
   async function assertInUse(): Promise<void> {
@@ -177,6 +196,7 @@ async function holdCoins(
       replacedTxid: order.replacedTxid,
       mayShareUnclear,
       alsoStore,
+      lastLook,
       async assertMayHold() {
         await assertInUse();
         await assertMaySend?.();
@@ -200,7 +220,8 @@ async function holdCoins(
 export function createNoteTransaction({ networkOf, ...deps }: Omit<SendDeps, 'post'>) {
   return async function noteTransaction(
     order: SendOrder,
-    signed: readonly string[]
+    signed: readonly string[],
+    { lastLook }: Pick<SendStep, 'lastLook'> = {}
   ): Promise<void> {
     const { txid, outpoints: spent } = readTransaction(order);
     const outpoints = spent.filter(outpoint => signed.includes(outpoint));
@@ -209,22 +230,38 @@ export function createNoteTransaction({ networkOf, ...deps }: Omit<SendDeps, 'po
     const network = await networkOf(order.networkId);
     if (!network) throw new SendRefusedError('network-unknown');
     const attempt = attemptOf(order, { txid, outpoints }, network);
-    await holdCoins(deps, attempt, order, { mayShareUnclear: true });
+    await holdCoins(deps, attempt, order, { lastLook, mayShareUnclear: true });
   };
 }
 
 export function createSendTransaction({ coins, networkOf, conditions, post }: SendDeps) {
-  const underway = new Map<string, Promise<string>>();
+  const underway = new Map<string, Underway>();
 
   async function sendOnce(
     order: SendOrder,
     step: SendStep,
     spend: TransactionSpend,
-    network: NetworkConfiguration
+    network: NetworkConfiguration,
+    call: Pick<Underway, 'refusedAtLast'>
   ): Promise<string> {
     const { rawTx, replacedTxid } = order;
     const attempt = attemptOf(order, spend, network);
-    await holdCoins({ coins, conditions }, attempt, order, step);
+    let isRefusedAtLast = false;
+    async function lastLook(): Promise<void> {
+      try {
+        await step.lastLook?.();
+      } catch (refusal) {
+        isRefusedAtLast = true;
+        throw refusal;
+      }
+    }
+    try {
+      await holdCoins({ coins, conditions }, attempt, order, { ...step, lastLook });
+    } catch (refusal) {
+      if (isRefusedAtLast)
+        call.refusedAtLast = coins.hasNoteLeft(attempt.id) ? 'its note' : 'nothing';
+      throw refusal;
+    }
     const { bitcoinUrl } = network.chain.bitcoin;
     try {
       const signal = AbortSignal.timeout(SEND_TIMEOUT_MS);
@@ -241,10 +278,24 @@ export function createSendTransaction({ coins, networkOf, conditions, post }: Se
     return spend.txid;
   }
 
+  function start(
+    order: SendOrder,
+    step: SendStep,
+    spend: TransactionSpend,
+    network: NetworkConfiguration
+  ): Underway {
+    const call: Pick<Underway, 'refusedAtLast'> = { refusedAtLast: null };
+    return Object.assign(call, { sending: sendOnce(order, step, spend, network, call) });
+  }
+
   /**
    * Sends the transaction and answers its txid. Rejects with a `SendRefusedError`
    * or `BroadcastNotSentError` when nothing was sent, also not by an earlier try, with the server's words when
    * that turned it down, and else with a `BroadcastOutcomeUnknownError`.
+   *
+   * A call for a transaction that is under way hears what becomes of it. Only the refusal of
+   * another call's last look is no answer for one without such a look: nothing went out, so
+   * it goes its own way from the start, unless that call's note could not be taken back.
    */
   return async function sendTransaction(order: SendOrder, step: SendStep = {}): Promise<string> {
     const spend = readTransaction(order);
@@ -254,16 +305,24 @@ export function createSendTransaction({ coins, networkOf, conditions, post }: Se
     }
 
     const key = `${order.networkId} ${spend.txid}`;
-    const earlier = underway.get(key);
-    const sending = earlier ?? sendOnce(order, step, spend, network);
+    const found = underway.get(key);
+    const earlier = found?.refusedAtLast === null ? found : undefined;
+    const call = earlier ?? start(order, step, spend, network);
     if (earlier) step.onJoined?.();
-    else underway.set(key, sending);
+    else underway.set(key, call);
     try {
-      return await sending;
+      return await call.sending;
     } catch (err) {
-      throw await toldWithEarlierTries(coins, spend.txid, err);
+      const isOfAnother = earlier !== undefined && !step.lastLook;
+      if (isOfAnother && earlier.refusedAtLast === 'nothing')
+        return await sendTransaction(order, step);
+      const told =
+        isOfAnother && earlier.refusedAtLast === 'its note'
+          ? new SendRefusedError('spent-coins-unreadable', { cause: err })
+          : err;
+      throw await toldWithEarlierTries(coins, spend.txid, told);
     } finally {
-      if (!earlier) underway.delete(key);
+      if (underway.get(key) === call && !earlier) underway.delete(key);
     }
   };
 }

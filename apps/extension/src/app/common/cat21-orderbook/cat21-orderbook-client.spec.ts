@@ -56,35 +56,39 @@ describe('publishCat21Ask', () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.post).mockRejectedValueOnce(axiosError(401));
     const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS });
-    expect(res).toEqual({ ok: false, error: { code: 'session-rejected' } });
+    expect(res).toEqual({ ok: false, error: { code: 'session-rejected' }, mayBePublished: true });
   });
 
   it('422 not-current-owner → mapped verbatim', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.post).mockRejectedValueOnce(axiosError(422, { message: 'not-current-owner' }));
     const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS });
-    expect(res).toEqual({ ok: false, error: { code: 'not-current-owner' } });
+    expect(res).toEqual({ ok: false, error: { code: 'not-current-owner' }, mayBePublished: false });
   });
 
   it('422 cats-bundle-drift → mapped verbatim', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.post).mockRejectedValueOnce(axiosError(422, { code: 'cats-bundle-drift' }));
     const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS });
-    expect(res).toEqual({ ok: false, error: { code: 'cats-bundle-drift' } });
+    expect(res).toEqual({ ok: false, error: { code: 'cats-bundle-drift' }, mayBePublished: false });
   });
 
   it('422 with an unknown backend code → rejected with the code in detail', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.post).mockRejectedValueOnce(axiosError(422, { message: 'some-new-code' }));
     const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS });
-    expect(res).toEqual({ ok: false, error: { code: 'rejected', detail: 'some-new-code' } });
+    expect(res).toEqual({
+      ok: false,
+      error: { code: 'rejected', detail: 'some-new-code' },
+      mayBePublished: false,
+    });
   });
 
   it('429 → rate-limited', async () => {
     vi.mocked(axios.isAxiosError).mockReturnValue(true);
     vi.mocked(axios.post).mockRejectedValueOnce(axiosError(429));
     const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS });
-    expect(res).toEqual({ ok: false, error: { code: 'rate-limited' } });
+    expect(res).toEqual({ ok: false, error: { code: 'rate-limited' }, mayBePublished: false });
   });
 
   it('no response (network failure) → network-error', async () => {
@@ -93,6 +97,19 @@ describe('publishCat21Ask', () => {
     const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.code).toBe('network-error');
+    expect(res).toMatchObject({ mayBePublished: true });
+  });
+
+  it.each([
+    ['session-expired', false],
+    ['session-headers-missing', false],
+    ['session-signature-does-not-verify', false],
+    ['some-other-code', true],
+  ])('a 401 with the code %s: may be published is %s', async (code, mayBePublished) => {
+    vi.mocked(axios.isAxiosError).mockReturnValue(true);
+    vi.mocked(axios.post).mockRejectedValueOnce(axiosError(401, { code }));
+    const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS });
+    expect(res).toEqual({ ok: false, error: { code: 'session-rejected' }, mayBePublished });
   });
 });
 
@@ -122,6 +139,7 @@ describe('publishCat21Ask error mapping: shapes verified against the real backen
     expect(res).toEqual({
       ok: false,
       error: { code: 'rejected', detail: 'catNumber must not be less than 0' },
+      mayBePublished: false,
     });
   });
 
@@ -133,7 +151,7 @@ describe('publishCat21Ask error mapping: shapes verified against the real backen
 
     const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS });
 
-    expect(res).toEqual({ ok: false, error: { code: 'outpoint-mismatch' } });
+    expect(res).toEqual({ ok: false, error: { code: 'outpoint-mismatch' }, mayBePublished: false });
   });
 
   it('falls back to http-<status> in detail when the error body is empty', async () => {
@@ -142,7 +160,11 @@ describe('publishCat21Ask error mapping: shapes verified against the real backen
 
     const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS });
 
-    expect(res).toEqual({ ok: false, error: { code: 'rejected', detail: 'http-500' } });
+    expect(res).toEqual({
+      ok: false,
+      error: { code: 'rejected', detail: 'http-500' },
+      mayBePublished: true,
+    });
   });
 
   it.each([
@@ -157,7 +179,7 @@ describe('publishCat21Ask error mapping: shapes verified against the real backen
 
     const res = await publishCat21Ask({ request: REQUEST, headers: HEADERS });
 
-    expect(res).toEqual({ ok: false, error: { code } });
+    expect(res).toEqual({ ok: false, error: { code }, mayBePublished: false });
   });
 });
 

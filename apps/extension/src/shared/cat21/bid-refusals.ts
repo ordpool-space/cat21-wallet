@@ -210,6 +210,14 @@ export function createBidAttempt(tries: BidTries) {
       if (failure.isRefusal) tries.open -= 1;
       throw failure;
     },
+    /**
+     * Why the bid is not posted a second time after its sign-in was refused. The signed bid
+     * has left the wallet, so its outcome counts as open.
+     */
+    endAfterSignInRefusal(cause: unknown): BidPostError {
+      tries.open = Math.max(tries.open, 1);
+      return new BidPostError('session-rejected', false, { cause });
+    },
   };
 }
 

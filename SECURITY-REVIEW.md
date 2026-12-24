@@ -130,15 +130,17 @@ account's own payment address, and only the cat input is signed.
 session for the account's ordinals address. The wallet signs that session over
 its own fixed message (`buildCat21SessionMessage`); the background signer
 refuses any other text (`session-message-refused`), so no tool signs text an
-agent supplies. An autonomous ask or bid from the service worker is
-posted only while the policy checked at the start of the call still holds
-(`confirmPolicy` in `background-agent-call.ts`); the popup's autoconfirm path,
-which the e2e lanes drive, posts without that second read. An ask over MCP
-pays the account's own payment address and nothing else
-(`ask-payment-address-not-own`), and so does one from the popup sell form:
-the agent passes that address and chooses only the cat and the price, and no
-ask under this wallet's session points buyers elsewhere, since the wallet
-settles a sale only to its own payment address.
+agent supplies. An autonomous transaction, ask or bid from the service worker
+leaves only while the wallet is in the same unlock, on the same account and
+network, and the policy checked at the start of the call still holds; all of it
+is read once more right before each request (`lastLook` in
+`background-agent-call.ts`);
+the popup's autoconfirm path, which the e2e lanes drive, posts without that
+second read. An ask over MCP pays the account's own payment address and nothing
+else (`ask-payment-address-not-own`), and so does one from the popup sell form:
+the agent passes that address and chooses only the cat and the price, and no ask
+under this wallet's session points buyers elsewhere, since the wallet settles a
+sale only to its own payment address.
 
 The host process Chrome spawns for the extension listens on the wallet socket;
 the host process an MCP client spawns connects to it and forwards the client's
@@ -538,6 +540,14 @@ Before the request leaves, the coins of the transaction are noted in
 `chrome.storage.session` (`spent-coins.ts`), in one step with the check that no
 other transaction holds them. When the note cannot be read or written, nothing is
 sent. The coin lists of the windows and of the agent leave noted coins out.
+
+After the note, right before what an agent signed leaves, the wallet's lock, account,
+network and limits are read once more, together and within 5 seconds. When one of them
+changed or cannot be read, nothing is sent and the note of this call is taken back. The
+booked amount stays. A bid whose sign-in the orderbook refused is not posted a second
+time when the look refuses; its coins stay noted and the outcome counts as unknown,
+since the signed bid has left the wallet. A bid that was kept is posted again only while
+the limits cover the amount booked for it beside the rest of the day.
 
 - A certain refusal by the server frees the coins of that try and of no other.
 - Any other outcome keeps the note, and the text says that the transaction may

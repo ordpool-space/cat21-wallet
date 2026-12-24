@@ -75,7 +75,12 @@ function hasAccount(root: unknown, accountId: string, mode: BitcoinNetworkModes)
  * locked. Which account is the active one is not asked: a window may show another.
  */
 export async function assertOrderInUse(
-  { accountId, unlockId, networkId, isNetworkNamedBySite }: SendOrder,
+  {
+    accountId,
+    unlockId,
+    networkId,
+    isNetworkNamedBySite,
+  }: Pick<SendOrder, 'accountId' | 'unlockId' | 'networkId' | 'isNetworkNamedBySite'>,
   { readUnlockId, readRoot }: OrderInUseDeps
 ): Promise<void> {
   let root: unknown;

@@ -52,12 +52,15 @@ export function bidRequestOf(
   return JSON.stringify([unlockId, accountId, networkId, catCoin, values]);
 }
 
-/** Whether a bid that could not be noted can be on the next try: the wallet only could not read its state. */
+/**
+ * Whether a bid that could not be noted can be on the next try: the wallet only could not read
+ * its state, or the limits for agents have to allow it again.
+ */
 export function canBeNotedLater(err: unknown): boolean {
   const refusal = err instanceof Error && !(err instanceof SendRefusedError) ? err.cause : err;
   return (
     refusal instanceof SendRefusedError &&
-    ['spent-coins-unreadable', 'storage-failed'].includes(refusal.reason)
+    ['spent-coins-unreadable', 'storage-failed', 'limits-changed'].includes(refusal.reason)
   );
 }
 

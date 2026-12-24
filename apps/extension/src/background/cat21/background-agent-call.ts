@@ -49,6 +49,7 @@ import { SendRefusedError } from '@shared/cat21/send-refusals';
 import { LEFT_TO_THE_PERSON, refusalOf, spentCoinText } from '@shared/cat21/spent-coin-refusals';
 import { type HeldAs, worstOf } from '@shared/cat21/spent-outpoints';
 import { LIMITS_UNREADABLE, withLimitsSentence } from '@shared/cat21/stored-agent-policy';
+import { within } from '@shared/storage/within';
 
 import { notEnoughText } from '@app/features/plain-send-coins/not-enough-text';
 import { stripCat21Prefix, toNetworkLabel } from '@app/pages/cat21-confirm/cat21-rpc-deps.helper';
@@ -63,7 +64,9 @@ import { type AccountPublic, type ExpectedAccount, SignerError } from './backgro
 import { validateBidPsbtWithSdk } from './builders/validate-bid-psbt';
 import { type Cat21PostBidArgs, type Cat21RpcDeps, Cat21RpcService } from './cat21-rpc.service';
 import { storedAgentAccount } from './decode-agent-policy';
+import { assertOrderInUse } from './order-in-use';
 import type { Cat21ActionKind } from './popup-bridge';
+import type { SpentBeside } from './spend-ledger';
 import type { TouchedCoins } from './spent-coins';
 import type { Cat21Intent, Cat21RpcDenyReason, Cat21RpcResult, SignPurpose } from './types';
 
@@ -75,9 +78,14 @@ interface AgentCallSigner {
     inputIndexes: 'all' | number[],
     purpose: SignPurpose
   ): ReturnType<Cat21RpcDeps['signSilently']>;
-  signBidInputs(psbt: Uint8Array, inputIndexes: number[]): Promise<Uint8Array>;
+  signBidInputs(psbt: Uint8Array, inputIndexes: number[], bookingId: string): Promise<Uint8Array>;
   signOrderbookSessionMessage(message: string): Promise<string>;
   confirmPolicy(): Promise<void>;
+}
+
+/** A signed bid of an agent, with the id of its booking in the spend ledger. */
+export interface AgentKeptBid extends KeptBid<Cat21PostBidArgs> {
+  bookingId: string;
 }
 
 export interface AgentCallWires {
@@ -99,6 +107,10 @@ export interface AgentCallWires {
   ): AgentCallSigner;
   /** The account's booked spend today (`SpendLedger.spentToday`). */
   spentToday(accountId: string): Promise<number>;
+  /** The same beside one booking (`SpendLedger.spentBeside`). */
+  spentBeside(accountId: string, bookingId: string): Promise<SpentBeside>;
+  /** Another one after every change of the stored wallet and its unlock (`createWalletChangeMark`). */
+  changeMark(): unknown;
   /** The cat `catId` as cat21-ord has it now (`fetchCatById`). */
   fetchCat(catId: CatId): Promise<Cat21OrdCat>;
   /** The `available` bucket (no cat, no asset) of the native-segwit descriptor. */
@@ -108,27 +120,42 @@ export interface AgentCallWires {
   contentPorts(
     network: BitcoinNetworkModes
   ): Pick<Cat21RpcDeps, 'classifyOutpoint' | 'catUtxoContent'>;
-  /** The one way out for a signed transaction (`createSendTransaction`); answers its txid. */
-  sendTransaction(order: SendOrder): Promise<string>;
+  /**
+   * The one way out for a signed transaction (`createSendTransaction`); answers its txid.
+   * `lastLook` is asked right before it leaves.
+   */
+  sendTransaction(order: SendOrder, step: LastLook): Promise<string>;
   /**
    * Notes the coins this wallet signed for in a transaction somebody else may finish and
-   * send (`createNoteTransaction`).
+   * send (`createNoteTransaction`). `lastLook` is asked right before it may leave.
    */
-  noteTransaction(order: SendOrder, outpoints: readonly string[]): Promise<void>;
+  noteTransaction(order: SendOrder, outpoints: readonly string[], step: LastLook): Promise<void>;
   /**
    * The bid post, its session signed by `signBip322`; `beforePosting` runs right before
-   * the bid leaves, and the bid stays here when it rejects (`postBidWithSession`).
+   * the bid leaves, `assertMayPostAgain` right before a retry, and the bid stays here when one
+   * rejects (`postBidWithSession`).
    */
   bidPoster(session: {
     signBip322(message: string): Promise<string>;
     beforePosting(bid: Cat21PostBidArgs): Promise<void>;
+    assertMayPostAgain(): Promise<void>;
     tries: BidTries;
   }): Cat21RpcDeps['postBid'];
   /** The signed bids of this service worker's calls that are not posted, or not surely. */
-  keptBids: ReturnType<typeof createKeptBids<KeptBid<Cat21PostBidArgs>>>;
-  /** The ask publish, its orderbook session signed with the given BIP-322 signer. */
-  askPublisher(signBip322: (message: string) => Promise<string>): Cat21RpcDeps['publishAsk'];
+  keptBids: ReturnType<typeof createKeptBids<AgentKeptBid>>;
+  /** The ask publish; `assertMayPost` is asked right before each POST (`askPublisher`). */
+  askPublisher(session: {
+    signBip322(message: string): Promise<string>;
+    assertMayPost(): Promise<void>;
+  }): Cat21RpcDeps['publishAsk'];
 }
+
+interface LastLook {
+  lastLook(): Promise<void>;
+}
+
+/** How long the last look may take: another send can wait behind it. */
+const LAST_LOOK_MS = 5_000;
 
 /** The mutating NMH request types and the action each declares. */
 const ACTION_OF_TYPE: Record<string, Cat21ActionKind> = {
@@ -178,9 +205,41 @@ async function touchedOrRefuse(
   }
 }
 
+/** A refusal of the send as an agent reads it: `<reason>: <sentence>`. */
+async function asAgentReads<T>(step: () => Promise<T>): Promise<T> {
+  try {
+    return await step();
+  } catch (err) {
+    if (!(err instanceof SendRefusedError)) throw err;
+    throw new Error(`${err.reason}: ${err.message}`, { cause: err });
+  }
+}
+
+/**
+ * Refuses unless the wallet is as the call began: in the same unlock, on the same account
+ * and the same network. All of it is read at the same time.
+ */
+async function assertAsBegun(
+  unlockId: string | null,
+  {
+    expected: { accountId },
+    networkConfiguration,
+  }: Pick<StoredAccount, 'expected' | 'networkConfiguration'>,
+  wires: AgentCallWires
+): Promise<void> {
+  const reads = Promise.all([wires.readRoot(), wires.readUnlockId()]);
+  await assertOrderInUse(
+    { accountId, unlockId, networkId: networkConfiguration.id, isNetworkNamedBySite: false },
+    { readRoot: async () => (await reads)[0], readUnlockId: async () => (await reads)[1] }
+  );
+  const [root] = await reads;
+  const now = storedAgentAccount(root, () => Promise.resolve(root));
+  if (now?.expected.accountId !== accountId) throw new SendRefusedError('account-changed');
+}
+
 /**
  * Gives `take` the order for what the call signed, while the wallet is on the account and
- * the network the call began on. An agent reads a refusal as `<reason>: <sentence>`.
+ * the network the call began on.
  */
 async function handOver<T>(
   rawTx: string,
@@ -190,10 +249,10 @@ async function handOver<T>(
   take: (order: SendOrder) => Promise<T>
 ): Promise<T> {
   const { accountId } = expected;
-  try {
+  return asAgentReads(async () => {
     const now = storedAgentAccount(await wires.readRoot(), () => wires.readRoot());
     if (now?.expected.accountId !== accountId) throw new SendRefusedError('account-changed');
-    return await take({
+    return take({
       rawTx,
       accountId,
       unlockId,
@@ -201,10 +260,7 @@ async function handOver<T>(
       isNetworkNamedBySite: false,
       replacedTxid: null,
     });
-  } catch (err) {
-    if (!(err instanceof SendRefusedError)) throw err;
-    throw new Error(`${err.reason}: ${err.message}`, { cause: err });
-  }
+  });
 }
 
 /** Whether no coin could pay: the SDK's own refusal, raised before anything is signed. */
@@ -294,18 +350,52 @@ export async function runAutonomousCat21Call(
         )
       : '';
   const keptBid = keptBids.get(bidRequest) ?? null;
+  const bookingId = crypto.randomUUID();
+  const keptSpend = keptBid
+    ? await wires.spentBeside(expected.accountId, keptBid.bookingId).catch(() => null)
+    : null;
+  const { networkConfiguration } = stored;
+  // What is signed leaves only while the wallet is as the call began, in the same unlock and
+  // on the same account and network, and the policy still holds: any difference and no answer
+  // send nothing (the booking stays).
+  async function lastLook(): Promise<void> {
+    let isWalletRead = false;
+    async function look(): Promise<void> {
+      const mark = wires.changeMark();
+      isWalletRead = false;
+      const limits = signer.confirmPolicy().then(
+        () => null,
+        (cause: unknown) => new SendRefusedError('limits-changed', { cause })
+      );
+      const wallet = await assertAsBegun(unlockId, { expected, networkConfiguration }, wires).then(
+        () => null,
+        (cause: unknown) =>
+          cause instanceof SendRefusedError
+            ? cause
+            : new SendRefusedError('storage-failed', { cause })
+      );
+      isWalletRead = true;
+      const refusal = wallet ?? (await limits);
+      // One answer can be older than a change that another one waited through.
+      if (wires.changeMark() !== mark) return look();
+      if (refusal) throw refusal;
+    }
+    try {
+      await within(LAST_LOOK_MS, 'the last look', look());
+    } catch (cause) {
+      if (cause instanceof SendRefusedError) throw cause;
+      throw new SendRefusedError(isWalletRead ? 'limits-changed' : 'storage-failed', { cause });
+    }
+  }
   const bidSession = {
     signBip322: (message: string) => signer.signOrderbookSessionMessage(message),
-    // The signed bid leaves only while the policy still holds: agent mode
-    // switched off or the policy changed after the signature posts nothing
-    // (the booking stays).
+    assertMayPostAgain: () => asAgentReads(lastLook),
     // The seller finishes and sends a bid, so its coins are noted before it leaves.
     beforePosting: async (bid: Cat21PostBidArgs) => {
-      await signer.confirmPolicy();
       const { rawTx, outpoints } = bidToNote(bid.psbtBase64);
       try {
         await handOver(rawTx, unlockId, stored, wires, order =>
-          wires.noteTransaction(order, outpoints)
+          wires.noteTransaction(order, outpoints, { lastLook })
         );
       } catch (err) {
         // Else it is of no use any more, and the next try signs a new one.
@@ -314,7 +404,10 @@ export async function runAutonomousCat21Call(
       }
     },
   };
-  const publishAsk = wires.askPublisher(message => signer.signOrderbookSessionMessage(message));
+  const publishAsk = wires.askPublisher({
+    signBip322: message => signer.signOrderbookSessionMessage(message),
+    assertMayPost: () => asAgentReads(lastLook),
+  });
   const deps: Cat21RpcDeps = {
     getAccountContext: () => ({
       paymentAddress: account.paymentAddress,
@@ -329,12 +422,13 @@ export async function runAutonomousCat21Call(
       evaluateCat21Caps(
         {
           policy,
-          // A kept bid is booked already, and posting it again spends nothing more.
-          spentToday: () => (keptBid ? 0 : spentTodaySats),
+          // A kept bid is booked already: it counts once, beside all others. Without its own
+          // booking everything counts, and the bid once more.
+          spentToday: () => keptSpend?.others ?? spentTodaySats,
           ownAddresses: [account.paymentAddress, account.ordinalsAddress],
         },
         intent,
-        resolved
+        keptSpend?.own ? { ...resolved, spendSats: keptSpend.own } : resolved
       ),
     spendableUtxos: async () => {
       try {
@@ -365,11 +459,11 @@ export async function runAutonomousCat21Call(
     validateBidPsbt: args => validateBidPsbtWithSdk(args),
     signWithConfirmation: () => Promise.reject(new Error('manual signing runs in the popup')),
     signSilently: (psbt, inputIndexes, purpose) => signer.signSilently(psbt, inputIndexes, purpose),
-    signBidInputs: (psbt, inputIndexes) => signer.signBidInputs(psbt, inputIndexes),
+    signBidInputs: (psbt, inputIndexes) => signer.signBidInputs(psbt, inputIndexes, bookingId),
     keptBid: () => keptBid?.bid ?? null,
     postBid: async bid => {
       // It is signed and booked, so whatever fails from here on, the next try posts it.
-      const kept = keptBid?.bid === bid ? keptBid : { bid, tries: { open: 0 } };
+      const kept = keptBid?.bid === bid ? keptBid : { bid, tries: { open: 0 }, bookingId };
       keptBids.set(bidRequest, kept);
       try {
         await wires.bidPoster({ ...bidSession, tries: kept.tries })(bid);
@@ -379,14 +473,10 @@ export async function runAutonomousCat21Call(
       }
       keptBids.delete(bidRequest);
     },
-    // An ask leaves only while the policy still holds, like a bid.
-    publishAsk: async ask => {
-      await signer.confirmPolicy();
-      await publishAsk(ask);
-    },
+    publishAsk,
     broadcast: rawTx =>
       handOver(rawTx, unlockId, stored, wires, async order => ({
-        txid: await wires.sendTransaction(order),
+        txid: await wires.sendTransaction(order, { lastLook }),
         channel: 'mempool',
       })),
   };

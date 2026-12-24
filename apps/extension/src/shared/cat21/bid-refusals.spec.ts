@@ -234,6 +234,11 @@ const BEFORE_IT_LEAVES: [string, Error, string][] = [
     new SendRefusedError('transaction-unreadable'),
     'The transaction could not be read, so the bid was not posted this time.',
   ],
+  [
+    'the last look at the limits',
+    new SendRefusedError('limits-changed'),
+    'The limits for agents were changed or turned off after this was signed, or could not be read, so the bid was not posted this time.',
+  ],
   ['the limits', new Error(LIMITS_UNREADABLE), `${LIMITS_UNREADABLE}.`],
 ];
 

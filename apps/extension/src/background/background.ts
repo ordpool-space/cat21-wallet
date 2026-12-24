@@ -19,7 +19,7 @@ import {
 import { listenForSessionDurationPort } from '@shared/analytics/session-duration-tracking';
 import { CAT21_SPEND_PORT } from '@shared/cat21-spend-messages';
 import { fetchCatById } from '@shared/cat21/cat21-ord-cats';
-import { type KeptBid, createKeptBids } from '@shared/cat21/kept-bids';
+import { createKeptBids } from '@shared/cat21/kept-bids';
 import { SEND_PORT } from '@shared/cat21/send-messages';
 import type { SendOrder } from '@shared/cat21/send-order';
 import { logger } from '@shared/logger';
@@ -33,7 +33,7 @@ import { queueAnalyticsRequest } from './background-analytics';
 import { resolveAcceptBid } from './cat21/accept-bid-resolver';
 import { createAgentCheckSignals } from './cat21/agent-check-signals';
 import { createAgentUtxoCache } from './cat21/agent-utxo-cache';
-import { runAutonomousCat21Call } from './cat21/background-agent-call';
+import { type AgentKeptBid, runAutonomousCat21Call } from './cat21/background-agent-call';
 import { makeBackgroundProbeStateCache } from './cat21/background-probe-state';
 import {
   type ExpectedAccount,
@@ -49,7 +49,6 @@ import {
   publishAskWithSession,
 } from './cat21/cat21-deps-io';
 import { isOwnExtensionPageSender } from './cat21/cat21-result-bus';
-import type { Cat21PostBidArgs } from './cat21/cat21-rpc.service';
 import { decodeWalletProbeState, storedNetworkOf } from './cat21/decode-wallet-probe-state';
 import { initBackgroundServices } from './cat21/init-background-services';
 import { installCat21NmhAgent } from './cat21/install-cat21-nmh-agent';
@@ -63,6 +62,7 @@ import { answerSendPort } from './cat21/send-port';
 import { createNoteTransaction, createSendTransaction } from './cat21/send-transaction';
 import { createSpendLedger } from './cat21/spend-ledger';
 import { createSpentCoins } from './cat21/spent-coins';
+import { createWalletChangeMark } from './cat21/wallet-change-mark';
 import { initContextMenuActions } from './init-context-menus';
 import { answerClosedRequests, answerReturnedDocument } from './messaging/answer-closed-request';
 import { internalBackgroundMessageHandler } from './messaging/internal-methods/message-handler';
@@ -192,7 +192,9 @@ cat21ProbeStateCache.bootstrap().catch(e => {
 });
 // HACK -- Cat21: the agent's signed bids that are not posted, or not surely. The port of the
 // native host keeps this worker alive while an agent is connected.
-const agentKeptBids = createKeptBids<KeptBid<Cat21PostBidArgs>>();
+const agentKeptBids = createKeptBids<AgentKeptBid>();
+// HACK -- Cat21: tells an agent call whether the stored wallet changed while it was read.
+const walletChangeMark = createWalletChangeMark({ onChanged: chrome.storage.onChanged });
 // HACK -- Cat21: an agent call's coin checks end with a lock or a change of account.
 const agentCheckSignals = createAgentCheckSignals({
   onChanged: chrome.storage.onChanged,
@@ -323,8 +325,10 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
     isUnlocked: () => keyAccess.isUnlocked(),
     readUnlockId: () => keyAccess.readUnlockId(),
     readRoot: readPersistedRoot,
+    changeMark: walletChangeMark,
     signerFor: signerOnLedger,
     spentToday: accountId => spendLedger.spentToday(accountId),
+    spentBeside: (accountId, bookingId) => spendLedger.spentBeside(accountId, bookingId),
     // Read now, not from a cache: a cat that moved is checked where it is.
     fetchCat: catId => fetchCatById(getCat21OrdApiClient(), catId, { skipCache: true }),
     availableUtxos: readAvailableUtxos,
@@ -334,10 +338,10 @@ function runAutonomous(request: Parameters<typeof runAutonomousCat21Call>[0]) {
     noteTransaction,
     bidPoster: session => postBidWithSession({ ...session, storage: orderbookSessionStorage }),
     keptBids: agentKeptBids,
-    askPublisher: signBip322 =>
+    askPublisher: session =>
       publishAskWithSession({
+        ...session,
         ord: getCat21OrdApiClient(),
-        signBip322,
         storage: orderbookSessionStorage,
       }),
   });

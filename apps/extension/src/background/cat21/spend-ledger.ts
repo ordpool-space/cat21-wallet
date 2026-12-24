@@ -71,6 +71,12 @@ interface LedgerEntry {
   sats: number;
 }
 
+/** The day's spend beside one booking, and that booking; `own` is null when it is not known. */
+export interface SpentBeside {
+  others: number;
+  own: number | null;
+}
+
 interface StoredLedger {
   accounts: Map<string, LedgerEntry>;
 }
@@ -123,6 +129,8 @@ function laterDay(a: string, b: string): string {
 
 export function createSpendLedger(deps: { local: LocalAreaLike; now(): Date }) {
   let queue: Promise<unknown> = Promise.resolve();
+  /** The bookings that were given an id, in memory only: without one everything counts. */
+  const named = new Map<string, LedgerEntry & { accountId: string }>();
 
   /** Runs `step` after every earlier one; its result and failure go to its caller. */
   function oneAtATime<T>(step: () => Promise<T>): Promise<T> {
@@ -209,21 +217,25 @@ export function createSpendLedger(deps: { local: LocalAreaLike; now(): Date }) {
     ledger: StoredLedger,
     accountId: string,
     sats: number,
-    today: string
+    today: string,
+    bookingId?: string
   ): Promise<number> {
     const entry = ledger.accounts.get(accountId);
     const total = totalOn(entry, today) + sats;
     if (!isSats(total)) throw new SpendLedgerError('invalid-amount');
     const accounts = new Map(ledger.accounts);
-    accounts.set(accountId, { dayKey: laterDay(entry?.dayKey ?? today, today), sats: total });
+    const dayKey = laterDay(entry?.dayKey ?? today, today);
+    accounts.set(accountId, { dayKey, sats: total });
     await write({ accounts });
+    if (bookingId !== undefined) named.set(bookingId, { accountId, dayKey, sats });
     return total;
   }
 
   function bookIfAllowed(
     accountId: string,
     sats: unknown,
-    allow: (spentToday: number, sats: number) => boolean
+    allow: (spentToday: number, sats: number) => boolean,
+    bookingId?: string
   ): Promise<number> {
     if (!ACCOUNT_ID.test(accountId)) {
       return Promise.reject(new SpendLedgerError('invalid-account'));
@@ -235,7 +247,7 @@ export function createSpendLedger(deps: { local: LocalAreaLike; now(): Date }) {
       if (!allow(totalOn(ledger.accounts.get(accountId), today), sats)) {
         throw new SpendLedgerError('over-limit');
       }
-      return addTo(ledger, accountId, sats, today);
+      return addTo(ledger, accountId, sats, today, bookingId);
     });
   }
 
@@ -251,6 +263,26 @@ export function createSpendLedger(deps: { local: LocalAreaLike; now(): Date }) {
       });
     },
 
+    /**
+     * Today's total of `accountId` without the booking `bookingId`, and what that one booked.
+     * It is found by its id alone. One the total does not hold, booked on another day, takes
+     * nothing away from it, and an unknown one says so with `own: null`.
+     */
+    spentBeside(accountId: string, bookingId: string): Promise<SpentBeside> {
+      if (!ACCOUNT_ID.test(accountId)) {
+        return Promise.reject(new SpendLedgerError('invalid-account'));
+      }
+      return oneAtATime(async () => {
+        const today = utcDayKey(deps.now());
+        const entry = (await read(today)).accounts.get(accountId);
+        const total = totalOn(entry, today);
+        const booking = named.get(bookingId);
+        if (booking?.accountId !== accountId) return { others: total, own: null };
+        const isHeld = entry?.dayKey === booking.dayKey && total >= booking.sats;
+        return { others: isHeld ? total - booking.sats : total, own: booking.sats };
+      });
+    },
+
     /** Adds `sats` to today's total of `accountId` and returns the new total. */
     book(accountId: string, sats: unknown): Promise<number> {
       return bookIfAllowed(accountId, sats, () => true);
@@ -259,6 +291,7 @@ export function createSpendLedger(deps: { local: LocalAreaLike; now(): Date }) {
     /**
      * Books `sats` only if `allow(spentToday, sats)` says so, both in one step,
      * so no other booking runs in between; refuses with `over-limit` otherwise.
+     * `spentBeside` finds the booking again by `bookingId`.
      */
     bookIfAllowed,
   };

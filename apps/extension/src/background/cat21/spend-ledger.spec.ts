@@ -128,7 +128,53 @@ describe('spend ledger: booking', () => {
 
   it('offers no way to lower, reset or set a total', () => {
     const ledger = createSpendLedger({ local: memoryArea(), now: clockAt(AT_NOON).now });
-    expect(Object.keys(ledger).sort()).toEqual(['book', 'bookIfAllowed', 'spentToday']);
+    expect(Object.keys(ledger).sort()).toEqual([
+      'book',
+      'bookIfAllowed',
+      'spentBeside',
+      'spentToday',
+    ]);
+  });
+
+  it('finds a booking by its id, and says what the others are', async () => {
+    const ledger = createSpendLedger({ local: memoryArea(), now: clockAt(AT_NOON).now });
+    await ledger.book(ACCOUNT, 500);
+    await ledger.bookIfAllowed(ACCOUNT, 1_000, () => true, 'mine');
+    await ledger.bookIfAllowed(ACCOUNT, 1_000, () => true, 'another of the same amount');
+    expect(await ledger.spentBeside(ACCOUNT, 'mine')).toEqual({ others: 1_500, own: 1_000 });
+    expect(await ledger.spentToday(ACCOUNT)).toBe(2_500);
+  });
+
+  it.each([
+    ['an id nobody booked under', ACCOUNT, 'unknown'],
+    ['a booking of another account', OTHER, 'mine'],
+  ])('counts everything for %s', async (_label, accountId, bookingId) => {
+    const ledger = createSpendLedger({ local: memoryArea(), now: clockAt(AT_NOON).now });
+    await ledger.bookIfAllowed(ACCOUNT, 1_000, () => true, 'mine');
+    await ledger.book(OTHER, 1_000);
+    expect(await ledger.spentBeside(accountId, bookingId)).toEqual({ others: 1_000, own: null });
+  });
+
+  it('counts everything for a booking of another day, also when the clock goes back', async () => {
+    const clock = clockAt('2026-12-12T23:59:00Z');
+    const ledger = createSpendLedger({ local: memoryArea(), now: clock.now });
+    await ledger.bookIfAllowed(ACCOUNT, 1_000, () => true, 'mine');
+    clock.set('2026-12-13T00:01:00Z');
+    expect(await ledger.spentBeside(ACCOUNT, 'mine')).toEqual({ others: 0, own: 1_000 });
+    await ledger.book(ACCOUNT, 3_000);
+    expect(await ledger.spentBeside(ACCOUNT, 'mine')).toEqual({ others: 3_000, own: 1_000 });
+    clock.set('2026-12-12T23:59:00Z');
+    expect(await ledger.spentBeside(ACCOUNT, 'mine')).toEqual({ others: 3_000, own: 1_000 });
+  });
+
+  it('knows no booking that was not stored', async () => {
+    const local = memoryArea(carried());
+    const ledger = createSpendLedger({ local, now: clockAt(AT_NOON).now });
+    local.set.mockRejectedValueOnce(new Error('QUOTA_BYTES'));
+    await expect(ledger.bookIfAllowed(ACCOUNT, 1_000, () => true, 'mine')).rejects.toEqual(
+      new SpendLedgerError('persist-failed')
+    );
+    expect(await ledger.spentBeside(ACCOUNT, 'mine')).toEqual({ others: 0, own: null });
   });
 
   it('starts a new day at zero when the UTC day moves forward', async () => {

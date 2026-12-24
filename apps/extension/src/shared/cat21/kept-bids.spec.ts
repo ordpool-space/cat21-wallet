@@ -57,9 +57,9 @@ describe('createKeptBids', () => {
 });
 
 describe('canBeNotedLater', () => {
-  it('is so only while the wallet could not read its own state', () => {
+  it('is so only while the wallet could not read its own state or the limits do not allow it', () => {
     const later = SEND_REFUSALS.filter(reason => canBeNotedLater(new SendRefusedError(reason)));
-    expect(later).toEqual(['spent-coins-unreadable', 'storage-failed']);
+    expect(later).toEqual(['spent-coins-unreadable', 'storage-failed', 'limits-changed']);
     const wrapped = new Error('text', { cause: new SendRefusedError('spent-coins-unreadable') });
     expect(canBeNotedLater(wrapped)).toBe(true);
     expect(canBeNotedLater(new Error('text'))).toBe(false);

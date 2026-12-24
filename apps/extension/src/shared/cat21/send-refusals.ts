@@ -11,6 +11,7 @@ export const SEND_REFUSALS = [
   'network-unknown',
   'transaction-unreadable',
   'replaced-confirmed',
+  'limits-changed',
 ] as const;
 
 export type SendRefusal = (typeof SEND_REFUSALS)[number];
@@ -76,6 +77,9 @@ function textOf(reason: SendRefusal): string {
       return 'The transaction could not be read, so nothing was sent.';
     case 'replaced-confirmed':
       return 'The earlier transaction is already in a block and can no longer be replaced, so nothing was sent.';
+    // For an agent's own transaction alone: what a person confirms is not asked about.
+    case 'limits-changed':
+      return 'The limits for agents were changed or turned off after this was signed, or could not be read, so nothing was sent.';
     default: {
       const exhaustive: never = reason;
       return exhaustive;

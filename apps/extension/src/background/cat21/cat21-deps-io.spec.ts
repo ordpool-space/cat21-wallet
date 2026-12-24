@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { OrdCat21, OrdOutput } from '@leather.io/services';
 
+import { BidPostError } from '@shared/cat21/bid-refusals';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
 
 import {
@@ -163,15 +164,25 @@ describe('postBidWithSession: what can fail comes before the coins are noted', (
       steps.push('note');
       return Promise.resolve();
     });
+    const assertMayPostAgain = vi.fn(() => {
+      steps.push('look');
+      return Promise.resolve();
+    });
     const storage = {
       getItem: (key: string) => items.get(key) ?? null,
       setItem: (key: string, value: string) => void items.set(key, value),
       removeItem: (key: string) => void items.delete(key),
     };
     function run() {
-      return postBidWithSession({ signBip322, storage, beforePosting, tries })(bid);
+      return postBidWithSession({
+        signBip322,
+        storage,
+        beforePosting,
+        assertMayPostAgain,
+        tries,
+      })(bid);
     }
-    return { run, steps, fetched, post, signBip322, beforePosting };
+    return { run, steps, fetched, post, signBip322, beforePosting, assertMayPostAgain, tries };
   }
   // It names neither the coin of the cat nor an address.
   const read = 'read https://backend2.cat21.space/api/v1/asks/1/1';
@@ -312,7 +323,7 @@ describe('postBidWithSession: what can fail comes before the coins are noted', (
       const { run, steps, post } = poster({});
       post.mockResolvedValueOnce({ ok: false, error: { code } });
       await run();
-      expect(steps).toEqual(['sign in', read, 'note', 'sign in', 'post fresh']);
+      expect(steps).toEqual(['sign in', read, 'note', 'sign in', 'look', 'post fresh']);
       const [[first], [second]] = post.mock.calls;
       expect(second.request).toEqual(first.request);
     }
@@ -328,6 +339,22 @@ describe('postBidWithSession: what can fail comes before the coins are noted', (
     await expect(run()).rejects.toThrow(text);
     expect(post).toHaveBeenCalledTimes(1);
   });
+
+  it.each(['session-expired', 'session-rejected'] as const)(
+    'is not posted a second time when it may not after a 401 (%s), and its outcome is open',
+    async code => {
+      const { run, post, assertMayPostAgain, tries } = poster({});
+      post.mockResolvedValue({ ok: false, error: { code } });
+      assertMayPostAgain.mockRejectedValue(new SendRefusedError('limits-changed'));
+      const failure: unknown = await run().catch((err: unknown) => err);
+      expect(failure).toBeInstanceOf(BidPostError);
+      expect(String(failure)).toContain(
+        'session-rejected. The orderbook did not confirm the bid, so it may or may not be posted'
+      );
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(tries.open).toBe(1);
+    }
+  );
 
   it('a clear refusal after a 401 without a code leaves the outcome open', async () => {
     const { run, post } = poster({});
@@ -400,7 +427,7 @@ describe('askPublisher: the one ask pipeline of the sell form and the agent', ()
   });
 
   it('posts the ask with the live bundle and a session for the ordinals address', async () => {
-    vi.mocked(publishCat21Ask).mockResolvedValue({ ok: true, value: undefined });
+    vi.mocked(publishCat21Ask).mockResolvedValue({ ok: true });
     const signed: string[] = [];
     const steps: string[] = [];
     const publish = askPublisher({
@@ -410,6 +437,7 @@ describe('askPublisher: the one ask pipeline of the sell form and the agent', ()
         return Promise.resolve('sig');
       },
       storage: memoryStorage(),
+      assertMayPost: null,
       onStep: step => steps.push(step),
     });
     expect(await publish(ask)).toEqual({ catNumber: 7 });
@@ -431,24 +459,69 @@ describe('askPublisher: the one ask pipeline of the sell form and the agent', ()
 
   it('a rejected session is signed afresh and the POST retried once', async () => {
     vi.mocked(publishCat21Ask)
-      .mockResolvedValueOnce({ ok: false, error: { code: 'session-rejected' } })
-      .mockResolvedValueOnce({ ok: true, value: undefined });
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { code: 'session-rejected' },
+        mayBePublished: false,
+      })
+      .mockResolvedValueOnce({ ok: true });
     const signBip322 = vi.fn(() => Promise.resolve('sig'));
-    const publish = askPublisher({ ord: ord(), signBip322, storage: memoryStorage() });
+    const publish = askPublisher({
+      ord: ord(),
+      signBip322,
+      storage: memoryStorage(),
+      assertMayPost: null,
+    });
     expect(await publish(ask)).toEqual({ catNumber: 7 });
     expect(publishCat21Ask).toHaveBeenCalledTimes(2);
     expect(signBip322).toHaveBeenCalledTimes(2);
+  });
+
+  it('asks right before each POST, and posts nothing more once it may not', async () => {
+    const steps: string[] = [];
+    vi.mocked(publishCat21Ask).mockImplementation(() => {
+      steps.push('post');
+      return Promise.resolve({
+        ok: false,
+        error: { code: 'session-rejected' },
+        mayBePublished: false,
+      });
+    });
+    const assertMayPost = vi.fn(() => {
+      steps.push('look');
+      return Promise.resolve();
+    });
+    const publish = askPublisher({
+      ord: ord(),
+      signBip322: () => {
+        steps.push('sign in');
+        return Promise.resolve('sig');
+      },
+      storage: memoryStorage(),
+      assertMayPost,
+    });
+    await expect(publish(ask)).rejects.toThrow(Cat21AskPublishError);
+    expect(steps).toEqual(['sign in', 'look', 'post', 'sign in', 'look', 'post']);
+
+    const refusal = new SendRefusedError('limits-changed');
+    assertMayPost.mockResolvedValueOnce().mockRejectedValue(refusal);
+    await expect(publish(ask)).rejects.toBe(refusal);
+    expect(publishCat21Ask).toHaveBeenCalledTimes(3);
+    await expect(publish(ask)).rejects.toBe(refusal);
+    expect(publishCat21Ask).toHaveBeenCalledTimes(3);
   });
 
   it('a second rejection is not retried again: the publish fails with the orderbook error', async () => {
     vi.mocked(publishCat21Ask).mockResolvedValue({
       ok: false,
       error: { code: 'session-rejected' },
+      mayBePublished: false,
     });
     const publish = askPublisher({
       ord: ord(),
       signBip322: () => Promise.resolve('sig'),
       storage: memoryStorage(),
+      assertMayPost: null,
     });
     await expect(publish(ask)).rejects.toThrow(Cat21AskPublishError);
     expect(publishCat21Ask).toHaveBeenCalledTimes(2);
@@ -458,17 +531,64 @@ describe('askPublisher: the one ask pipeline of the sell form and the agent', ()
     vi.mocked(publishCat21Ask).mockResolvedValue({
       ok: false,
       error: { code: 'cats-bundle-drift', detail: 'bundle changed' },
+      mayBePublished: false,
     });
     const publish = askPublisher({
       ord: ord(),
       signBip322: () => Promise.resolve('sig'),
       storage: memoryStorage(),
+      assertMayPost: null,
     });
     const failure = await publish(ask).catch((err: unknown) => err);
     expect(failure).toBeInstanceOf(Cat21AskPublishError);
     if (!(failure instanceof Cat21AskPublishError)) return;
     expect(failure.orderbookError).toEqual({ code: 'cats-bundle-drift', detail: 'bundle changed' });
     expect(failure.message).toBe('cats-bundle-drift: bundle changed');
+  });
+
+  const askIsOpen = 'The orderbook did not confirm the ask, so it may or may not be published.';
+
+  it.each([
+    ['is refused', () => Promise.resolve('sig'), () => Promise.reject(new Error('not now'))],
+    ['cannot sign in again', () => Promise.reject(new Error('locked')), () => Promise.resolve()],
+  ])(
+    'after a 401 that is not the own one of the orderbook, a retry that %s leaves it open',
+    async (_label, signAgain, mayPostAgain) => {
+      vi.mocked(publishCat21Ask).mockResolvedValue({
+        ok: false,
+        error: { code: 'session-rejected' },
+        mayBePublished: true,
+      });
+      const publish = askPublisher({
+        ord: ord(),
+        signBip322: vi.fn(signAgain).mockResolvedValueOnce('sig'),
+        storage: memoryStorage(),
+        assertMayPost: vi.fn(mayPostAgain).mockResolvedValueOnce(undefined),
+      });
+      await expect(publish(ask)).rejects.toThrow(`session-rejected. ${askIsOpen}`);
+      expect(publishCat21Ask).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it('a clear refusal of the second POST leaves open what the first one did', async () => {
+    vi.mocked(publishCat21Ask)
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { code: 'session-rejected' },
+        mayBePublished: true,
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { code: 'rate-limited' },
+        mayBePublished: false,
+      });
+    const publish = askPublisher({
+      ord: ord(),
+      signBip322: () => Promise.resolve('sig'),
+      storage: memoryStorage(),
+      assertMayPost: null,
+    });
+    await expect(publish(ask)).rejects.toThrow(`rate-limited. ${askIsOpen}`);
   });
 });
 

@@ -150,7 +150,9 @@ async function agentCall(): Promise<unknown> {
         confirmPolicy: notReached,
       };
     },
+    changeMark: notReached,
     spentToday: notReached,
+    spentBeside: notReached,
     fetchCat: notReached,
     availableUtxos: notReached,
     touchedAmong: notReached,

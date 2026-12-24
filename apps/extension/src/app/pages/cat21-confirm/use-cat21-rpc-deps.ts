@@ -470,6 +470,7 @@ export function useCat21RpcDeps(
         const post = postBidWithSession({
           tries: kept.tries,
           signBip322: message => signBip322Ref.current(message),
+          assertMayPostAgain: null,
           async beforePosting() {
             try {
               await noteTransaction(note);
@@ -495,6 +496,7 @@ export function useCat21RpcDeps(
         await publishAskWithSession({
           ord: getCat21OrdApiClient(),
           signBip322: message => signBip322Ref.current(message),
+          assertMayPost: null,
         })(ask);
       },
     };

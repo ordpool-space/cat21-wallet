@@ -24,14 +24,16 @@ import { WalletDefaultNetworkConfigurationIds, defaultNetworksKeyedById } from '
 
 import { createBidAttempt } from '@shared/cat21/bid-refusals';
 import type { Cat21OrdCat } from '@shared/cat21/cat21-ord-cats';
-import { bidRequestOf, createKeptBids } from '@shared/cat21/kept-bids';
+import { BID_IS_KEPT, bidRequestOf, createKeptBids } from '@shared/cat21/kept-bids';
 import type { SendOrder } from '@shared/cat21/send-order';
 import { SendRefusedError } from '@shared/cat21/send-refusals';
 import { AGENT_OPERATION_KINDS } from '@shared/cat21/stored-agent-policy';
 
+import { postBidToCat21Orderbook } from '@app/common/cat21-orderbook/cat21-orderbook-client';
+
 import { type AgentCallWires, runAutonomousCat21Call } from './background-agent-call';
 import { type ExpectedAccount, createBackgroundSigner, keyAccessOn } from './background-signer';
-import { ordContentPorts } from './cat21-deps-io';
+import { ordContentPorts, postBidWithSession } from './cat21-deps-io';
 import type { Cat21RpcDeps } from './cat21-rpc.service';
 import { createOneAtATime } from './one-at-a-time';
 import { assertOrderInUse } from './order-in-use';
@@ -47,6 +49,11 @@ vi.mock('@stacks/encryption', async importOriginal => {
   return { ...actual, decryptMnemonic: vi.fn(actual.decryptMnemonic) };
 });
 
+vi.mock('@app/common/cat21-orderbook/cat21-orderbook-client', async importOriginal => ({
+  ...(await importOriginal<typeof import('@app/common/cat21-orderbook/cat21-orderbook-client')>()),
+  postBidToCat21Orderbook: vi.fn(),
+}));
+
 // Every call decrypts the seed anew for each step, which is slow on purpose.
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -54,6 +61,11 @@ afterEach(() => {
   vi.mocked(decryptMnemonic).mockClear();
 });
 
+/** What an agent reads when the last look at the limits stops what it signed. */
+const LIMITS_CHANGED =
+  'limits-changed: The limits for agents were changed or turned off after this was signed, or could not be read, so nothing was sent.';
+const LOCKED =
+  'locked: The wallet was locked or reloaded after this was signed, so nothing was sent. Start again.';
 const ACCOUNT_ID = `${FINGERPRINT}:0`;
 const PAYMENT = btc.OutScript.encode(btc.Address(btc.NETWORK).decode(BIP84_FIRST_ADDRESS));
 const CAT_TXID = 'bb'.repeat(32);
@@ -121,7 +133,7 @@ async function harness(
         return Promise.resolve();
       },
     },
-    now: () => new Date('2026-12-12T12:00:00Z'),
+    now: () => today.now,
   });
   const broadcast = vi.fn((rawHex: string) =>
     opts.broadcastOutcomeUnknown
@@ -138,6 +150,7 @@ async function harness(
   const unlock = { id: await keyAccess.readUnlockId() };
   const clock = { ms: Date.parse('2026-12-12T12:00:00Z') };
   const storage = { fails: false };
+  const today = { now: new Date('2026-12-12T12:00:00Z') };
   const spentCoins = createSpentCoins({
     area: {
       get: key =>
@@ -173,6 +186,8 @@ async function harness(
     isUnlocked: () => keyAccess.isUnlocked(),
     readUnlockId: () => Promise.resolve(unlock.id),
     readRoot: vi.fn(() => Promise.resolve(root)),
+    // The harness changes the stored wallet in place.
+    changeMark: () => JSON.stringify([root, unlock.id]),
     signerFor: (expected: ExpectedAccount, readPolicy, checkedPolicy) =>
       createBackgroundSigner({
         keyAccess,
@@ -183,6 +198,7 @@ async function harness(
         now: () => Date.parse('2026-12-12T12:00:00Z'),
       }),
     spentToday: id => ledger.spentToday(id),
+    spentBeside: (id, bookingId) => ledger.spentBeside(id, bookingId),
     fetchCat: vi.fn(() => Promise.resolve(opts.cat ?? CAT)),
     availableUtxos: vi.fn(() => Promise.resolve([FUNDING])),
     touchedAmong: outpoints => spentCoins.touchedAmong(outpoints),
@@ -201,9 +217,12 @@ async function harness(
         await postBid(bid);
       },
     keptBids: createKeptBids(),
-    askPublisher: signBip322 => {
+    askPublisher: ({ signBip322, assertMayPost }) => {
       sessionSigners.push(signBip322);
-      return publishAsk;
+      return async ask => {
+        await assertMayPost();
+        await publishAsk(ask);
+      };
     },
   };
   /** Switches agent mode off in the stored policy, as the settings screen would. */
@@ -229,6 +248,8 @@ async function harness(
     root,
     session,
     unlock,
+    sendTransaction,
+    today,
   };
 }
 
@@ -365,9 +386,9 @@ it('an agent hears that the outcome is unknown when the notes cannot be read, an
     },
     {
       ...wires,
-      sendTransaction(order) {
+      sendTransaction(order, step) {
         storage.fails = true;
-        return wires.sendTransaction(order);
+        return wires.sendTransaction(order, step);
       },
     }
   );
@@ -839,9 +860,9 @@ describe('a bid whose booking with the cat coin and fee is over the per-action c
 
 describe('the policy between the signed bid and its post', () => {
   it.each([
-    ['agent mode switched off', { ...POLICY, enabled: false }, 'no-policy'],
-    ['a lower daily cap', { ...POLICY, dailyCapSats: 100_000 }, 'policy-changed'],
-  ])('%s: posts nothing, the booking stays', async (_label, stored, reason) => {
+    ['agent mode switched off', { ...POLICY, enabled: false }],
+    ['a lower daily cap', { ...POLICY, dailyCapSats: 100_000 }],
+  ])('%s: posts nothing, the booking stays', async (_label, stored) => {
     const sellerCat: Cat21OrdCat = { ...CAT, address: BIP84_SECOND_ADDRESS };
     const { wires, ledger, postBid, storePolicy } = await harness({ cat: sellerCat });
     const makeSigner = wires.signerFor;
@@ -849,8 +870,8 @@ describe('the policy between the signed bid and its post', () => {
       const signer = makeSigner(expected, readPolicy, checkedPolicy);
       return {
         ...signer,
-        signBidInputs: async (psbt, inputIndexes) => {
-          const signed = await signer.signBidInputs(psbt, inputIndexes);
+        signBidInputs: async (...asked) => {
+          const signed = await signer.signBidInputs(...asked);
           storePolicy(stored);
           return signed;
         },
@@ -874,7 +895,7 @@ describe('the policy between the signed bid and its post', () => {
     );
     expect(result).toEqual({
       ok: false,
-      value: { reason: 'broadcast-failed', detail: `bid-post-failed: ${reason}` },
+      value: { reason: 'broadcast-failed', detail: `bid-post-failed: ${LIMITS_CHANGED}` },
     });
     expect(postBid).not.toHaveBeenCalled();
     expect(await ledger.spentToday(ACCOUNT_ID)).toBeGreaterThan(30_000);
@@ -1140,9 +1161,9 @@ describe('an ask over MCP is published by the wallet', () => {
   });
 
   it.each([
-    ['agent mode switched off', { ...POLICY, enabled: false }, 'no-policy'],
-    ['a higher floor price', { ...POLICY, floorPriceSatsPerCat: 60_000 }, 'policy-changed'],
-  ])('%s while the call runs: publishes nothing', async (_label, stored, reason) => {
+    ['agent mode switched off', { ...POLICY, enabled: false }],
+    ['a higher floor price', { ...POLICY, floorPriceSatsPerCat: 60_000 }],
+  ])('%s while the call runs: publishes nothing', async (_label, stored) => {
     const { wires, publishAsk, storePolicy } = await harness();
     wires.contentPorts = () => ({
       classifyOutpoint: () => Promise.resolve('clean' as const),
@@ -1156,7 +1177,7 @@ describe('an ask over MCP is published by the wallet', () => {
     const result = await runAutonomousCat21Call(askCall, wires);
     expect(result).toEqual({
       ok: false,
-      value: { reason: 'broadcast-failed', detail: `ask-publish-failed: ${reason}` },
+      value: { reason: 'broadcast-failed', detail: `ask-publish-failed: ${LIMITS_CHANGED}` },
     });
     expect(publishAsk).not.toHaveBeenCalled();
   });
@@ -1531,5 +1552,475 @@ describe('what the agent signed is sent only from the wallet as the call found i
     expect(JSON.stringify(result)).not.toContain(UNLOCK_ID);
     expect(broadcast).not.toHaveBeenCalled();
     expect(session.size).toBe(0);
+  });
+});
+
+describe('the limits are read once more right before what the agent signed leaves', () => {
+  const COIN = `${FUNDING.txid}:${FUNDING.vout}`;
+  const mint = {
+    type: 'cat21_mint',
+    payload: { recipient: BIP86_FIRST_ADDRESS, feeRate: 2, mode: 'autonomous' as const },
+  };
+  const bid = {
+    type: 'cat21_place_bid',
+    payload: {
+      catId: CAT_ID,
+      expectedCatIds: [CAT_ID],
+      expectedInscriptionIds: [],
+      catNumber: 7,
+      bidSats: 30_000,
+      sellerPaymentAddress: BIP84_SECOND_ADDRESS,
+      feeRate: 2,
+      mode: 'autonomous' as const,
+    },
+  };
+  type Harness = Awaited<ReturnType<typeof harness>>;
+
+  /** An account whose signer tells once it has signed. */
+  async function account(policy: AgentPolicy = POLICY) {
+    const all = await harness({ policy, cat: { ...CAT, address: BIP84_SECOND_ADDRESS } });
+    const signed = Promise.withResolvers<void>();
+    const { signerFor } = all.wires;
+    all.wires.signerFor = (...args) => {
+      const signer = signerFor(...args);
+      return {
+        ...signer,
+        signSilently: (...asked) => signer.signSilently(...asked).finally(signed.resolve),
+        signBidInputs: (...asked) => signer.signBidInputs(...asked).finally(signed.resolve),
+      };
+    };
+    /** Runs `change` while the network is asked about the coins of what was signed. */
+    function duringTheCoinQuestion(change: () => void) {
+      const { touchedAmong } = all.spentCoins;
+      let isSigned = false;
+      void signed.promise.then(() => (isSigned = true));
+      vi.spyOn(all.spentCoins, 'touchedAmong').mockImplementation(async outpoints => {
+        const touched = await touchedAmong(outpoints);
+        if (isSigned) change();
+        return touched;
+      });
+    }
+    return { ...all, signed: signed.promise, duringTheCoinQuestion };
+  }
+  /** A transaction the person sends with another coin. */
+  function orderOfAPerson({ unlock }: Pick<Harness, 'unlock'>): SendOrder {
+    const key = new Uint8Array(32).fill(1);
+    const { script } = btc.p2wpkh(pubECDSA(key));
+    const tx = new btc.Transaction();
+    const witnessUtxo = { script, amount: 2_000n };
+    tx.addInput({ txid: 'ad'.repeat(32), index: 0, witnessUtxo });
+    tx.addOutput({ script: PAYMENT, amount: 1_000n });
+    tx.sign(key);
+    tx.finalize();
+    return {
+      rawTx: hex.encode(tx.extract()),
+      accountId: ACCOUNT_ID,
+      unlockId: unlock.id,
+      networkId: WalletDefaultNetworkConfigurationIds.mainnet,
+      isNetworkNamedBySite: false,
+      replacedTxid: null,
+    };
+  }
+  async function heldOf({ spentCoins }: Pick<Harness, 'spentCoins'>) {
+    return Object.fromEntries((await spentCoins.touchedAmong([COIN])).held);
+  }
+
+  const changes: [string, unknown][] = [
+    ['agent mode turned off', { ...POLICY, enabled: false }],
+    ['a lower limit per action', { ...POLICY, maxSpendPerActionSats: 99_999 }],
+    ['a lower limit per day', { ...POLICY, dailyCapSats: 499_999 }],
+    ['limits that cannot be read', { ...POLICY, dailyCapSats: 'many' }],
+    ['no limits any more', undefined],
+  ];
+
+  it.each(changes)('%s: a send stays here, and its coin is free', async (_label, stored) => {
+    const all = await account();
+    all.duringTheCoinQuestion(() => {
+      Object.assign(all.root.agentPolicy.policies, { [ACCOUNT_ID]: stored });
+    });
+    const result = await runAutonomousCat21Call(mint, all.wires);
+    expect(result).toEqual({
+      ok: false,
+      value: { reason: 'broadcast-failed', detail: LIMITS_CHANGED },
+    });
+    expect(all.broadcast).not.toHaveBeenCalled();
+    expect(await heldOf(all)).toEqual({});
+    expect(await all.ledger.spentToday(ACCOUNT_ID)).toBeGreaterThan(0);
+  });
+
+  it.each(changes)('%s: a bid stays here, and its coin is free', async (_label, stored) => {
+    const all = await account();
+    all.duringTheCoinQuestion(() => {
+      Object.assign(all.root.agentPolicy.policies, { [ACCOUNT_ID]: stored });
+    });
+    expect(await runAutonomousCat21Call(bid, all.wires)).toEqual({
+      ok: false,
+      value: { reason: 'broadcast-failed', detail: `bid-post-failed: ${LIMITS_CHANGED}` },
+    });
+    expect(all.postBid).not.toHaveBeenCalled();
+    expect(await heldOf(all)).toEqual({});
+  });
+
+  it.each(changes.slice(0, 3))(
+    '%s while another send is first: only that one leaves',
+    async (_label, stored) => {
+      const all = await account();
+      const other = Promise.withResolvers<void>();
+      const isFirst = Promise.withResolvers<void>();
+      const order = orderOfAPerson(all);
+      const first = all.sendTransaction(order, {
+        assertMaySend() {
+          isFirst.resolve();
+          return other.promise;
+        },
+      });
+      await isFirst.promise;
+      const call = runAutonomousCat21Call(mint, {
+        ...all.wires,
+        // The coin list needs its turn as well, so it is read before.
+        touchedAmong: () => Promise.resolve({ held: new Map(), freed: new Set() }),
+      });
+      await all.signed;
+      Object.assign(all.root.agentPolicy.policies, { [ACCOUNT_ID]: stored });
+      other.resolve();
+      await first;
+      expect(await call).toMatchObject({
+        ok: false,
+        value: { detail: LIMITS_CHANGED },
+      });
+      expect(all.broadcast.mock.calls).toEqual([[order.rawTx]]);
+    }
+  );
+
+  it('no answer about the limits: nothing leaves, and the next send gets its turn', async () => {
+    const all = await account();
+    const { signerFor } = all.wires;
+    const asked = Promise.withResolvers<void>();
+    all.wires.signerFor = (...args) => ({
+      ...signerFor(...args),
+      confirmPolicy() {
+        asked.resolve();
+        return new Promise(() => undefined);
+      },
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const call = runAutonomousCat21Call(mint, all.wires);
+    await asked.promise;
+    await vi.advanceTimersByTimeAsync(5_000);
+    const result = await call;
+    vi.useRealTimers();
+    expect(result).toMatchObject({
+      ok: false,
+      value: { detail: LIMITS_CHANGED },
+    });
+    expect(all.broadcast).not.toHaveBeenCalled();
+    all.wires.signerFor = signerFor;
+    expect(await runAutonomousCat21Call(mint, all.wires)).toMatchObject({ ok: true });
+  });
+
+  it('exactly at the limit of the day it goes out once, and with a sat less it stays', async () => {
+    const measured = await account();
+    await runAutonomousCat21Call(mint, measured.wires);
+    const spent = await measured.ledger.spentToday(ACCOUNT_ID);
+
+    const exact = { ...POLICY, dailyCapSats: spent };
+    const all = await account(exact);
+    expect(await runAutonomousCat21Call(mint, all.wires)).toMatchObject({ ok: true });
+    expect(all.broadcast).toHaveBeenCalledTimes(1);
+    expect(await all.ledger.spentToday(ACCOUNT_ID)).toBe(spent);
+
+    const less = await account(exact);
+    less.duringTheCoinQuestion(() => less.storePolicy({ ...exact, dailyCapSats: spent - 1 }));
+    expect(await runAutonomousCat21Call(mint, less.wires)).toMatchObject({ ok: false });
+    expect(less.broadcast).not.toHaveBeenCalled();
+  });
+
+  it('a request that is on its way ends as it does without a change', async () => {
+    const all = await account();
+    const { broadcast, switchAgentModeOff } = all;
+    const txid = 'cd'.repeat(32);
+    broadcast.mockImplementationOnce(() => {
+      switchAgentModeOff();
+      return Promise.resolve({ txid, channel: 'mempool' });
+    });
+    expect(await runAutonomousCat21Call(mint, all.wires)).toMatchObject({ ok: true });
+    expect(await heldOf(all)).toEqual({ [COIN]: 'sent' });
+  });
+
+  it('a kept bid is looked at before every post, and goes out once the limits allow it', async () => {
+    const all = await account();
+    const { wires, postBid, storePolicy, ledger } = all;
+    postBid.mockRejectedValueOnce(new Error('network-error'));
+    await runAutonomousCat21Call(bid, wires);
+    const booked = await ledger.spentToday(ACCOUNT_ID);
+    all.duringTheCoinQuestion(() => storePolicy({ ...POLICY, enabled: false }));
+    // A call that began while agent mode was on.
+    expect(await runAutonomousCat21Call(bid, wires)).toMatchObject({ ok: false });
+    expect(postBid).toHaveBeenCalledTimes(1);
+    vi.mocked(all.spentCoins.touchedAmong).mockRestore();
+    storePolicy(POLICY);
+    expect(await runAutonomousCat21Call(bid, wires)).toMatchObject({ ok: true });
+    const [[first], [second]] = postBid.mock.calls;
+    expect(second.psbtBase64).toBe(first.psbtBase64);
+    expect(await ledger.spentToday(ACCOUNT_ID)).toBe(booked);
+  });
+
+  const states: [string, (all: Harness) => void, string][] = [
+    ['locked', ({ unlock }) => void (unlock.id = null), LOCKED],
+    ['locked and unlocked again', ({ unlock }) => void (unlock.id = 'another unlock'), LOCKED],
+    [
+      'on another account',
+      ({ root }) =>
+        void Object.assign(root, {
+          active: { account: { fingerprint: FINGERPRINT, accountIndex: 1 } },
+        }),
+      'account-changed: The wallet is on another account now, so nothing was sent. Start again.',
+    ],
+    [
+      'on another network',
+      ({ root }) => void Object.assign(root, { networks: { currentNetworkId: 'testnet4' } }),
+      'network-changed: The wallet is on another network now, so nothing was sent. Start again.',
+    ],
+  ];
+  /** Makes the last look wait, and runs `change` before its limits are answered. */
+  function whileTheLookWaits(all: Harness, change: (all: Harness) => void) {
+    const { signerFor } = all.wires;
+    all.wires.signerFor = (...args) => {
+      const signer = signerFor(...args);
+      return {
+        ...signer,
+        async confirmPolicy() {
+          // The other answers of the look are in by then.
+          await new Promise(resolve => setTimeout(resolve, 10));
+          change(all);
+          await signer.confirmPolicy();
+        },
+      };
+    };
+  }
+  const ask = {
+    type: 'cat21_create_ask',
+    payload: {
+      catId: CAT_ID,
+      expectedCatIds: [CAT_ID],
+      expectedInscriptionIds: [],
+      priceSats: 60_000,
+      paymentAddress: BIP84_FIRST_ADDRESS,
+      mode: 'autonomous' as const,
+    },
+  };
+
+  it.each(states)(
+    '%s while the look waits: a send stays here, its coin is free',
+    async (_label, change, told) => {
+      const all = await account();
+      whileTheLookWaits(all, change);
+      expect(await runAutonomousCat21Call(mint, all.wires)).toEqual({
+        ok: false,
+        value: { reason: 'broadcast-failed', detail: told },
+      });
+      expect(all.broadcast).not.toHaveBeenCalled();
+      expect(await heldOf(all)).toEqual({});
+    }
+  );
+
+  it.each(states)(
+    '%s while the look waits: a bid stays here, its coin is free',
+    async (_label, change, told) => {
+      const all = await account();
+      whileTheLookWaits(all, change);
+      expect(await runAutonomousCat21Call(bid, all.wires)).toEqual({
+        ok: false,
+        value: { reason: 'broadcast-failed', detail: `bid-post-failed: ${told}` },
+      });
+      expect(all.postBid).not.toHaveBeenCalled();
+      expect(await heldOf(all)).toEqual({});
+    }
+  );
+
+  it.each(states)('%s while the look waits: an ask stays here', async (_label, change, told) => {
+    const all = await harness();
+    whileTheLookWaits(all, change);
+    expect(await runAutonomousCat21Call(ask, all.wires)).toEqual({
+      ok: false,
+      value: { reason: 'broadcast-failed', detail: `ask-publish-failed: ${told}` },
+    });
+    expect(all.publishAsk).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['fails', () => Promise.reject(new Error('storage is gone')), 0],
+    ['does not answer', () => new Promise<never>(() => undefined), 5_000],
+  ])('says so when the read of the wallet %s', async (_label, readUnlockId, ms) => {
+    const all = await account();
+    const looks = vi.fn();
+    const { changeMark } = all.wires;
+    all.wires.changeMark = () => {
+      looks();
+      all.wires.readUnlockId = readUnlockId;
+      return changeMark();
+    };
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const answer = runAutonomousCat21Call(mint, all.wires);
+      await vi.waitFor(() => expect(looks).toHaveBeenCalled());
+      await vi.advanceTimersByTimeAsync(ms);
+      expect(await answer).toEqual({
+        ok: false,
+        value: {
+          reason: 'broadcast-failed',
+          detail: 'storage-failed: The wallet could not read its own state, so nothing was sent.',
+        },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(all.broadcast).not.toHaveBeenCalled();
+    expect(await heldOf(all)).toEqual({});
+  });
+
+  it('reads all of it at the same time', async () => {
+    const all = await account();
+    const { signerFor, readUnlockId } = all.wires;
+    const steps: string[] = [];
+    let isLooking = false;
+    all.wires.signerFor = (...args) => {
+      const signer = signerFor(...args);
+      return {
+        ...signer,
+        confirmPolicy() {
+          steps.push('limits');
+          return signer.confirmPolicy();
+        },
+      };
+    };
+    all.wires.changeMark = () => {
+      isLooking = true;
+      return 'the same';
+    };
+    all.wires.readUnlockId = async () => {
+      if (isLooking) steps.push('unlock');
+      await new Promise(resolve => setTimeout(resolve, 10));
+      if (isLooking) steps.push('answered');
+      return readUnlockId();
+    };
+    expect(await runAutonomousCat21Call(mint, all.wires)).toMatchObject({ ok: true });
+    expect(steps).toEqual(['limits', 'unlock', 'answered']);
+  });
+
+  it('a bid whose sign-in is refused is not posted again under other limits, and its outcome is open', async () => {
+    vi.useFakeTimers({ now: Date.parse('2026-12-12T12:00:00Z'), toFake: ['Date'] });
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response('[]')));
+    const all = await account();
+    const items = new Map<string, string>();
+    all.wires.bidPoster = session =>
+      postBidWithSession({
+        ...session,
+        storage: {
+          getItem: key => items.get(key) ?? null,
+          setItem: (key, value) => void items.set(key, value),
+          removeItem: key => void items.delete(key),
+        },
+      });
+    const post = vi.mocked(postBidToCat21Orderbook).mockReset();
+    post.mockImplementation(() => {
+      all.storePolicy({ ...POLICY, maxFeeRateSatPerVbyte: POLICY.maxFeeRateSatPerVbyte - 1 });
+      return Promise.resolve({ ok: false, error: { code: 'session-expired' } });
+    });
+    // The sign-in is signed under the limits of the call; the look comes after it.
+    const { signerFor } = all.wires;
+    all.wires.signerFor = (...args) => {
+      const signer = signerFor(...args);
+      return { ...signer, signOrderbookSessionMessage: () => Promise.resolve('signed in') };
+    };
+    const result = await runAutonomousCat21Call(bid, all.wires);
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    expect(result).toEqual({
+      ok: false,
+      value: {
+        reason: 'broadcast-failed',
+        detail: `bid-post-failed: session-rejected. ${BID_IS_KEPT}`,
+      },
+    });
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(await heldOf(all)).toEqual({ [COIN]: 'unclear' });
+  });
+
+  describe('a kept bid under limits that changed meanwhile', () => {
+    /** An account that has booked `others` sats and keeps a bid that was not posted. */
+    async function keeping(others = 0) {
+      const all = await account();
+      if (others > 0) await all.ledger.book(ACCOUNT_ID, others);
+      all.postBid.mockRejectedValueOnce(new Error('network-error'));
+      expect(await runAutonomousCat21Call(bid, all.wires)).toMatchObject({ ok: false });
+      const total = await all.ledger.spentToday(ACCOUNT_ID);
+      return { ...all, total, own: total - others };
+    }
+
+    it.each([
+      ['which it exceeds alone', 0],
+      ['which only all of the day exceed together', 100_000],
+    ])(
+      'stays here over a limit of the day %s, and goes out exactly at it',
+      async (_label, others) => {
+        const { wires, storePolicy, postBid, ledger, total } = await keeping(others);
+        storePolicy({ ...POLICY, dailyCapSats: total - 1 });
+        expect(await runAutonomousCat21Call(bid, wires)).toMatchObject({
+          ok: false,
+          value: { detail: expect.stringContaining('spend-above-daily-cap') },
+        });
+        expect(postBid).toHaveBeenCalledTimes(1);
+        storePolicy({ ...POLICY, dailyCapSats: total });
+        expect(await runAutonomousCat21Call(bid, wires)).toMatchObject({ ok: true });
+        expect(postBid).toHaveBeenCalledTimes(2);
+        expect(await ledger.spentToday(ACCOUNT_ID)).toBe(total);
+      }
+    );
+
+    it('stays here over a limit per action one sat below what it booked, fee included', async () => {
+      const { wires, storePolicy, postBid, own } = await keeping();
+      expect(own).toBeGreaterThan(bid.payload.bidSats);
+      storePolicy({ ...POLICY, maxSpendPerActionSats: own - 1 });
+      expect(await runAutonomousCat21Call(bid, wires)).toMatchObject({
+        ok: false,
+        value: { detail: expect.stringContaining('spend-above-action-cap') },
+      });
+      expect(postBid).toHaveBeenCalledTimes(1);
+      storePolicy({ ...POLICY, maxSpendPerActionSats: own });
+      expect(await runAutonomousCat21Call(bid, wires)).toMatchObject({ ok: true });
+    });
+
+    it('is not told apart by its amount: with an unknown booking everything counts', async () => {
+      const { wires, storePolicy, postBid, total } = await keeping();
+      storePolicy({ ...POLICY, dailyCapSats: total + bid.payload.bidSats - 1 });
+      const unknown = {
+        ...wires,
+        spentBeside: (id: string) => wires.spentBeside(id, 'another booking'),
+      };
+      expect(await runAutonomousCat21Call(bid, unknown)).toMatchObject({ ok: false });
+      const unread = { ...wires, spentBeside: () => Promise.reject(new Error('read-failed')) };
+      expect(await runAutonomousCat21Call(bid, unread)).toMatchObject({ ok: false });
+      expect(postBid).toHaveBeenCalledTimes(1);
+    });
+
+    it('counts beside all of today when it was booked yesterday, and is not booked again', async () => {
+      const { wires, storePolicy, postBid, ledger, today, own } = await keeping();
+      today.now = new Date('2026-12-13T12:00:00Z');
+      await ledger.book(ACCOUNT_ID, 50_000);
+      storePolicy({ ...POLICY, dailyCapSats: 50_000 + own - 1 });
+      expect(await runAutonomousCat21Call(bid, wires)).toMatchObject({ ok: false });
+      expect(postBid).toHaveBeenCalledTimes(1);
+      storePolicy({ ...POLICY, dailyCapSats: 50_000 + own });
+      expect(await runAutonomousCat21Call(bid, wires)).toMatchObject({ ok: true });
+      expect(postBid).toHaveBeenCalledTimes(2);
+      expect(await ledger.spentToday(ACCOUNT_ID)).toBe(50_000);
+    });
+  });
+
+  it('what a person sends does not ask the limits for agents', async () => {
+    const all = await harness({ policy: { ...POLICY, enabled: false } });
+    await all.sendTransaction(orderOfAPerson(all));
+    expect(all.broadcast).toHaveBeenCalledTimes(1);
   });
 });
